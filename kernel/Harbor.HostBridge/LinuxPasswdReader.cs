@@ -238,6 +238,43 @@ public sealed class LinuxPasswdReader
     }
 
     /// <summary>
+    /// 构建数字 UID 与 GID 到名称的轻量映射快照用于文件列表元数据填充
+    /// </summary>
+    /// <returns>包含 UID 到用户名和 GID 到组名的只读字典元组</returns>
+    internal (IReadOnlyDictionary<int, string> UsersByUid, IReadOnlyDictionary<int, string> GroupsByGid) ReadIdentityMaps()
+    {
+        var users = new Dictionary<int, string>();
+        if (File.Exists(_passwdPath))
+        {
+            try
+            {
+                foreach (var rawLine in File.ReadAllLines(_passwdPath))
+                {
+                    var line = rawLine.Trim();
+                    if (line.Length == 0 || line[0] == '#')
+                    {
+                        continue;
+                    }
+
+                    var parts = line.Split(':');
+                    if (parts.Length >= 4
+                        && !string.IsNullOrWhiteSpace(parts[0])
+                        && int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var uid))
+                    {
+                        users.TryAdd(uid, parts[0].Trim());
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+
+        var (groups, _) = ReadGroups();
+        return (users, groups);
+    }
+
+    /// <summary>
     /// 解析 group 文件建立 GID 到组名及用户附加组映射
     /// </summary>
     /// <returns>主组字典与用户附加组字典</returns>

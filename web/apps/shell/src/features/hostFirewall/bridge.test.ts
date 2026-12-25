@@ -31,10 +31,10 @@ const app: AppManifest = {
 beforeEach(() => vi.resetAllMocks());
 
 describe("hostFirewall shell bridge", () => {
-  it("enforces hostFirewall capability and read/manage permissions", () => {
+  it("checks the hostFirewall capability and app grant", () => {
     expect(canUseHostFirewall(app, app, [read, manage], manage)).toBe(true);
     expect(canUseHostFirewall(app, app, [read], read)).toBe(true);
-    expect(canUseHostFirewall(app, app, [read], manage)).toBe(false);
+    expect(canUseHostFirewall(app, app, [read], manage)).toBe(true);
     expect(canUseHostFirewall(app, { ...app, hostFirewall: false }, [read, manage], read)).toBe(
       false,
     );

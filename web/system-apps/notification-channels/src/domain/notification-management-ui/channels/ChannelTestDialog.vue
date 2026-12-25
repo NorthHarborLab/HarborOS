@@ -2,7 +2,7 @@
 import type { DesktopNotificationsAdmin, DesktopNotificationChannel } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { reactive, ref } from "vue";
-import { testTarget } from "./channelSettings";
+import { channelKind, testTarget } from "./channelSettings";
 import { errorMessage } from "../api";
 const props = defineProps<{
   admin: DesktopNotificationsAdmin;
@@ -13,14 +13,16 @@ const initial = { target: "", dryRun: true };
 const draft = reactive({ ...initial });
 const error = ref(""),
   busy = ref(false);
-const email = props.channel.id === "email";
+const kind = channelKind(props.channel);
+const email = kind === "email";
+const webhook = kind === "webhook";
 function reset() {
   Object.assign(draft, initial);
   error.value = "";
 }
 async function submit() {
   if (busy.value) return;
-  error.value = testTarget(props.channel.id, draft.target);
+  error.value = testTarget(kind || props.channel.id, draft.target);
   if (error.value) return;
   busy.value = true;
   try {
@@ -55,12 +57,14 @@ async function submit() {
   >
     <div class="channel-form-grid">
       <label class="field">
-        <span class="field-label">{{ email ? "收件邮箱" : "Telegram Chat ID" }}</span>
+        <span class="field-label">{{
+          email ? "收件邮箱" : webhook ? "Webhook 测试目标" : "Telegram Chat ID"
+        }}</span>
         <input
           v-model="draft.target"
           name="target"
-          :type="email ? 'email' : 'text'"
-          :maxlength="email ? 320 : 64"
+          :type="email ? 'email' : webhook ? 'url' : 'text'"
+          :maxlength="email ? 320 : webhook ? 500 : 64"
           required
           :disabled="busy"
       /></label>

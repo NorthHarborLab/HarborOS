@@ -76,7 +76,7 @@ internal sealed partial class CoreApi
     /// <param name="value">待验证的配置</param>
     /// <returns>参数是否有效</returns>
     private static bool ValidSettings(SystemSettingsDto value) =>
-        value.SessionDurationHours is >= 1 and <= 8760 && value.SudoElevationTtlMinutes is >= 1 and <= 120 &&
+        value.MaxSessions > 0 && value.SessionDurationHours is >= 1 and <= 8760 && value.SudoElevationTtlMinutes is >= 1 and <= 120 &&
         value.LoginFailureLimit is >= 1 and <= 100 && value.LoginLockMinutes is >= 1 and <= 1440 &&
         value.PasswordMinLength is >= 8 and <= 128 && value.AuditRetentionDays is >= 1 and <= 3650 &&
         value.PackageIdleTimeoutSeconds is >= 10 and <= 86400 && ValidLocale(value.DefaultLocale, value.DefaultTimeZoneId);

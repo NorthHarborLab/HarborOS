@@ -76,9 +76,10 @@ const record = {
   createdBy: "admin",
 };
 it("lists and creates backups with native passphrases", async () => {
-  reply("backups", { items: [record] });
+  reply("backups", { items: [record], backupRootPath: "/srv/backups" });
   expect(await client.list()).toMatchObject({
     totalSizeBytes: 5,
+    backupRootPath: "/srv/backups",
     items: [{ sha256: "hash", encryptionMode: "password" }],
   });
   reply("backups", record, "POST", {

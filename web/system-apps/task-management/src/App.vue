@@ -37,7 +37,7 @@ const [TaskGrid, gridApi] = useVbenVxeGrid<TaskRow>({
     cellConfig: { height: 56, padding: false },
     height: "100%",
     pagerConfig: { enabled: true, pageSize: 20 },
-    rowConfig: { height: 56, isHover: true, keyField: "id" },
+    rowConfig: { isHover: true, keyField: "id" },
     toolbarConfig: { custom: true },
     proxyConfig: {
       ajax: {

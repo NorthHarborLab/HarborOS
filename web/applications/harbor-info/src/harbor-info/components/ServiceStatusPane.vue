@@ -23,7 +23,7 @@ function stateLabel(service: AggregatedModuleStatus) {
   >
     <header class="context-toolbar">
       <div class="toolbar-meta">
-        <span>单体宿主 10 个内嵌基础模块实时运行状态</span>
+        <span>微内核 8 个基础子系统实时运行状态</span>
         <span v-if="checkedAt" class="checked-time">上次检查：{{ checkedAt }}</span>
       </div>
       <button

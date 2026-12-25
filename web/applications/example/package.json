@@ -15,7 +15,7 @@
     "package": "desktop-package"
   },
   "dependencies": {
-    "@harbor/desktop-sdk": "file:vendor/harbor-desktop-sdk-1.0.218.tgz",
+    "@harbor/desktop-sdk": "file:vendor/harbor-desktop-sdk-1.0.219.tgz",
     "vue": "^3.5.34"
   },
   "devDependencies": {

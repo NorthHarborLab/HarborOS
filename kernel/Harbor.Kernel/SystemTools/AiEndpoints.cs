@@ -19,6 +19,14 @@ internal sealed partial class CoreApi
     /// <param name="invoke">请求处理器</param>
     private static void MapAi(RouteGroupBuilder routes, Func<Func<CoreApi, Task<IResult>>, RequestDelegate> invoke)
     {
+        routes.MapGet("/ai/jobs", invoke(api => api.WithAccess(null, () => Task.FromResult(Json(new()
+        {
+            ["items"] = new System.Text.Json.Nodes.JsonArray(), ["total"] = 0, ["page"] = api.Number("page"),
+            ["pageSize"] = api.Number("pageSize", 20, 500),
+            ["readableFields"] = new System.Text.Json.Nodes.JsonArray("id", "status", "createdAt", "completedAt"),
+            ["exportableFields"] = new System.Text.Json.Nodes.JsonArray("id", "status", "createdAt", "completedAt")
+        })))));
+        routes.MapGet("/ai/jobs/{id}", invoke(api => api.WithAccess(null, () => Task.FromResult(api.Error(404, "not_found")))));
         routes.MapGet("/system/ai/config", invoke(api =>
             api.WithAccess("ai-playground", () => api.AiConfiguration())));
         routes.MapPost("/system/ai/providers", invoke(api =>

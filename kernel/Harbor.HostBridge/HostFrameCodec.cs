@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 
@@ -21,6 +22,14 @@ public static class HostFrameCodec
     private const int HeaderBytes = sizeof(int);
 
     /// <summary>
+    /// 套接字外层信封无需 HTML 转义, 防止内层 Base64 加号被扩展为六个字符
+    /// </summary>
+    private static readonly HostBridgeJsonContext EnvelopeJson = new(new JsonSerializerOptions(HostBridgeJsonContext.Default.Options)
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    });
+
+    /// <summary>
     /// 使用源生成类型信息将消息序列化为长度前缀帧并写入目标流
     /// </summary>
     /// <param name="stream">已打开的双向字节流</param>
@@ -38,7 +47,14 @@ public static class HostFrameCodec
         ArgumentNullException.ThrowIfNull(stream);
         ArgumentNullException.ThrowIfNull(typeInfo);
 
-        var payload = JsonSerializer.SerializeToUtf8Bytes(message, typeInfo);
+        var payload = message switch
+        {
+            HostRpcRequest request when ReferenceEquals(typeInfo, HostBridgeJsonContext.Default.HostRpcRequest) =>
+                JsonSerializer.SerializeToUtf8Bytes(request, EnvelopeJson.HostRpcRequest),
+            HostRpcResponse response when ReferenceEquals(typeInfo, HostBridgeJsonContext.Default.HostRpcResponse) =>
+                JsonSerializer.SerializeToUtf8Bytes(response, EnvelopeJson.HostRpcResponse),
+            _ => JsonSerializer.SerializeToUtf8Bytes(message, typeInfo)
+        };
         if (payload.Length <= 0 || payload.Length > MaxFrameBytes)
         {
             throw new HostBridgeException(

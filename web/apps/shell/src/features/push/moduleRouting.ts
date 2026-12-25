@@ -1,5 +1,10 @@
 import { canOpenApp, type AppManifest } from "@desktop/core";
-import { canUseModulePermission } from "../desktop/moduleAccess";
+// Push topics are subscriptions shared across apps, independent of internal actions.
+function subscribes(running: AppManifest, installed: AppManifest, permission: string) {
+  return [running, installed].every(
+    (app) => app.permissions.includes(permission) || app.optionalPermissions?.includes(permission),
+  );
+}
 
 export function canReceiveResourceChange(options: {
   running: AppManifest;
@@ -16,6 +21,7 @@ export function canReceiveResourceChange(options: {
     !canOpenApp(options.installed, options.permissions)
   )
     return false;
+  const { installed } = options;
   const resource = options.permissionResource ?? options.resource;
   let actions = options.permissionAction ? [options.permissionAction] : ["read", "list"];
   if (options.resource === "audit.export") {
@@ -24,23 +30,11 @@ export function canReceiveResourceChange(options: {
       return (
         options.replay === true &&
         ["audit.event/export", "audit.system/export"].some((permission) =>
-          canUseModulePermission(
-            options.running,
-            options.installed,
-            options.permissions,
-            permission,
-          ),
+          subscribes(options.running, installed, permission),
         )
       );
     }
     actions = [options.permissionAction ?? "export"];
   }
-  return actions.some((action) =>
-    canUseModulePermission(
-      options.running,
-      options.installed,
-      options.permissions,
-      `${resource}/${action}`,
-    ),
-  );
+  return actions.some((action) => subscribes(options.running, installed, `${resource}/${action}`));
 }

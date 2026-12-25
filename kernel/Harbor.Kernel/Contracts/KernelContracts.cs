@@ -203,6 +203,13 @@ public sealed record KernelErrorResponse(
 [JsonSerializable(typeof(AppRuntimeActionInput))]
 [JsonSerializable(typeof(TrustPublisherInput))]
 [JsonSerializable(typeof(string[]))]
+[JsonSerializable(typeof(System.Text.Json.Nodes.JsonObject))]
+[JsonSerializable(typeof(System.Text.Json.Nodes.JsonArray))]
+[JsonSerializable(typeof(System.Text.Json.Nodes.JsonNode))]
+[JsonSerializable(typeof(TerminalLaunch))]
+[JsonSerializable(typeof(Harbor.Kernel.Packages.FileGrantStore.Grant))]
+[JsonSerializable(typeof(float[]))]
+[JsonSerializable(typeof(Harbor.AppSdk.HarborSdkAiStreamChunk))]
 public sealed partial class KernelJsonContext : JsonSerializerContext
 {
 }

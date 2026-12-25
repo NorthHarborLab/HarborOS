@@ -337,8 +337,16 @@ public sealed record SystemJournalResponse(
 /// 描述宿主机开发运维工具链巡检响应
 /// </summary>
 /// <param name="Items">15 项工具探测结果</param>
+/// <param name="OsDescription">系统发行版</param>
+/// <param name="KernelVersion">内核版本</param>
+/// <param name="Architecture">处理器架构</param>
+/// <param name="AptSources">软件源列表</param>
 public sealed record ToolchainInspectionResponse(
-    HostToolchainEntry[] Items);
+    HostToolchainEntry[] Items,
+    string OsDescription,
+    string KernelVersion,
+    string Architecture,
+    HostAptSourceEntry[] AptSources);
 
 /// <summary>
 /// 描述宿主机网卡 IP 地址与链路状态摘要
@@ -365,6 +373,7 @@ public sealed record NetworkInterfaceAddressDto(
 /// <param name="Pid">所属进程 PID (无权限读取时为 null)</param>
 /// <param name="ProcessName">所属进程名</param>
 /// <param name="IsLoopback">是否仅绑定本地回环</param>
+/// <param name="Cwd">监听进程工作目录</param>
 public sealed record ListeningPortDto(
     string Protocol,
     string LocalAddress,
@@ -372,7 +381,8 @@ public sealed record ListeningPortDto(
     string State,
     int? Pid,
     string ProcessName,
-    bool IsLoopback);
+    bool IsLoopback,
+    string? Cwd = null);
 
 /// <summary>
 /// 描述宿主机网络接口与监听端口综合快照响应

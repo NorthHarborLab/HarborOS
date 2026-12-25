@@ -443,4 +443,171 @@ internal static class HostCommandRunner
             return new HostToolchainEntry(tool.Name, tool.Category, version.ExitCode != 127, path, first);
         }));
     }
+
+    /// <summary>
+    /// 扫描所有可访问的描述符并保留共享套接字的所有进程
+    /// </summary>
+    /// <param name="ct">取消信号</param>
+    /// <returns>套接字与进程对应表</returns>
+    internal static HostSocketInodeEntry[] SocketInodes(CancellationToken ct)
+    {
+        var entries = new List<HostSocketInodeEntry>();
+        foreach (var dir in Directory.EnumerateDirectories("/proc"))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!int.TryParse(Path.GetFileName(dir), out var pid))
+            {
+                continue;
+            }
+            try
+            {
+                var inodes = new HashSet<ulong>();
+                foreach (var fd in Directory.EnumerateFiles(Path.Combine(dir, "fd")))
+                {
+                    try
+                    {
+                        var link = new FileInfo(fd).LinkTarget;
+                        if (link != null && link.StartsWith("socket:[", StringComparison.Ordinal)
+                            && link.EndsWith(']') && ulong.TryParse(link.AsSpan(8, link.Length - 9), out var inode))
+                        {
+                            inodes.Add(inode);
+                        }
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                    }
+                }
+                if (inodes.Count == 0)
+                {
+                    continue;
+                }
+                var name = File.ReadAllText(Path.Combine(dir, "comm")).TrimEnd();
+                string? cwd = null;
+                try
+                {
+                    cwd = new DirectoryInfo(Path.Combine(dir, "cwd")).LinkTarget;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                }
+                entries.AddRange(inodes.Select(i => new HostSocketInodeEntry(i, pid, name, cwd)));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+        return entries.ToArray();
+    }
+
+    /// <summary>
+    /// 以独立参数启动程序, 按需切换身份并有界收集两条输出流
+    /// </summary>
+    /// <param name="request">程序与参数</param>
+    /// <param name="ct">取消信号</param>
+    /// <param name="input">仅通过输入管道传递的可选文本</param>
+    /// <returns>程序执行结果</returns>
+    internal static async Task<HostSdkExecResult> ExecuteProgramAsync(HostSdkExecPayload request,
+        CancellationToken ct, string? input = null)
+    {
+        if (string.IsNullOrEmpty(request.Executable) || !Path.IsPathFullyQualified(request.Executable)
+            || request.Executable.Contains('\0') || request.Arguments == null
+            || request.Arguments.Any(a => a == null || a.Contains('\0'))
+            || string.IsNullOrEmpty(request.WorkingDirectory) || !Path.IsPathFullyQualified(request.WorkingDirectory)
+            || request.WorkingDirectory.Contains('\0') || request.TimeoutSeconds is < 1 or > 3600
+            || request.Uid is < 0 || request.Gid is < 0 || request.Uid == null && request.Gid != null)
+        {
+            throw new HostBridgeException(400, "validation_failed", "程序路径或执行参数无效");
+        }
+        ct.ThrowIfCancellationRequested();
+        var info = new ProcessStartInfo(request.Executable)
+        {
+            WorkingDirectory = request.WorkingDirectory,
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        HostEnvironmentSanitizer.Sanitize(info);
+        info.Environment["PATH"] = HostEnvironmentSanitizer.DefaultUnixPath;
+        info.Environment["LC_ALL"] = "C.UTF-8";
+        if (request.Uid is int uid)
+        {
+            var user = new LinuxPasswdReader(shadowPath: null).FindByUid(uid);
+            var gid = request.Gid ?? user?.Gid ?? throw new HostBridgeException(400, "gid_required", "缺少目标主组");
+            var current = LinuxPeerCredentials.GetCurrentEffectiveUid();
+            if (current != 0 && (uid != current || gid != user?.Gid))
+            {
+                throw new HostBridgeException(403, "host_agent_required", "无法切换执行身份");
+            }
+            if (current == 0)
+            {
+                info.FileName = "/usr/bin/setpriv";
+                foreach (var arg in new[] { "--no-new-privs", "--clear-groups", $"--regid={gid}", $"--reuid={uid}",
+                             "--", request.Executable })
+                {
+                    info.ArgumentList.Add(arg);
+                }
+            }
+            info.Environment["HOME"] = user?.HomeDirectory ?? "/";
+            info.Environment["USER"] = info.Environment["LOGNAME"] = user?.Username ?? uid.ToString(CultureInfo.InvariantCulture);
+            info.Environment["XDG_RUNTIME_DIR"] = $"/run/user/{uid}";
+        }
+        foreach (var arg in request.Arguments)
+        {
+            info.ArgumentList.Add(arg);
+        }
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(request.TimeoutSeconds));
+        using var process = Process.Start(info) ?? throw new IOException("程序无法启动");
+        using var stdout = new MemoryStream();
+        using var stderr = new MemoryStream();
+        var output = DrainProgramAsync(process.StandardOutput.BaseStream, stdout, timeout.Token);
+        var error = DrainProgramAsync(process.StandardError.BaseStream, stderr, timeout.Token);
+        try
+        {
+            if (input != null)
+            {
+                await process.StandardInput.WriteLineAsync(input.AsMemory(), timeout.Token);
+            }
+            process.StandardInput.Close();
+            await Task.WhenAll(output, error, process.WaitForExitAsync(timeout.Token));
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return new(124, Encoding.UTF8.GetString(stdout.ToArray()), Encoding.UTF8.GetString(stderr.ToArray()), true,
+                output.IsCompletedSuccessfully && output.Result || error.IsCompletedSuccessfully && error.Result);
+        }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                await process.WaitForExitAsync();
+            }
+        }
+        return new(process.ExitCode, Encoding.UTF8.GetString(stdout.ToArray()), Encoding.UTF8.GetString(stderr.ToArray()),
+            false, await output || await error);
+    }
+
+    /// <summary>
+    /// 每条输出流保留至多一兆字节并持续排空防止阻塞
+    /// </summary>
+    /// <param name="stream">子进程管道</param>
+    /// <param name="saved">保存的输出</param>
+    /// <param name="ct">超时和取消信号</param>
+    /// <returns>是否有数据被截断</returns>
+    private static async Task<bool> DrainProgramAsync(Stream stream, MemoryStream saved, CancellationToken ct)
+    {
+        var buffer = new byte[16384];
+        var truncated = false;
+        int count;
+        while ((count = await stream.ReadAsync(buffer, ct)) > 0)
+        {
+            var keep = Math.Min(count, 1024 * 1024 - (int)saved.Length);
+            saved.Write(buffer, 0, keep);
+            truncated |= keep != count;
+        }
+        return truncated;
+    }
 }

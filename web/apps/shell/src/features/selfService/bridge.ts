@@ -4,7 +4,7 @@ import type {
 } from "@desktop/contracts";
 import { requestBlob } from "../auth/api";
 import { kernelClient, pageOf, unsupported } from "../identityAdministration/kernel";
-import { sessionsPath, sessionRow, type Session } from "./sessions";
+import { currentSessionLimit, sessionsPath, sessionRow, type Session } from "./sessions";
 
 interface Profile {
   account: { id: string; username: string };
@@ -115,7 +115,7 @@ export function createSelfServiceBridge(options: {
         mfaEnabled: me.totpEnabled,
         mfaRequired: false,
         mfaEmergencyDisabled: false,
-        currentSessionLimit: 0,
+        currentSessionLimit,
         passwordPolicy: { minLength: 8, maxLength: 128 },
         linuxUid: me.linuxUid ?? undefined,
         linuxGid: me.linuxGid ?? undefined,

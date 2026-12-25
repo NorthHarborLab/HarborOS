@@ -126,6 +126,16 @@ internal sealed partial class CoreApi
                 Navigation: new AppNavigationDto(true, 100, [installedCat]), HpkgBackend: package.HasBackend));
         }
 
+        foreach (var dev in Supervisor.DevSessions.Values)
+        {
+            var manifest = dev.Manifest;
+            var text = manifest.Locales?.GetValueOrDefault(locale);
+            items.RemoveAll(item => item.Id == dev.AppId);
+            items.Add(new(dev.AppId, text?.Name ?? manifest.Name, "package", "apps", manifest.Icon,
+                manifest.DefaultSize, manifest.MinSize, false, PreviewUrl(dev), text?.Description ?? manifest.Description,
+                NormalizeWidgets(manifest.Widgets, locale), manifest.FileHandlers?.ToArray() ?? [], true,
+                Version: manifest.Version, Navigation: new(true, 100, [installedCat]), HpkgBackend: manifest.Backend != null));
+        }
         var grants = User.Profile.GrantedAppIds.ToHashSet(StringComparer.Ordinal);
         return items.Where(i => User.Profile.IsAdmin || i.AlwaysAllowed || grants.Contains(i.Id)).ToArray();
     }

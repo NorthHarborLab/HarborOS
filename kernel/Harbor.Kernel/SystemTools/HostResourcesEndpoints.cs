@@ -18,6 +18,12 @@ internal sealed partial class CoreApi
     /// <param name="invoke">请求处理器</param>
     internal static void MapHostResources(RouteGroupBuilder routes, Func<Func<CoreApi, Task<IResult>>, RequestDelegate> invoke)
     {
+        routes.MapGet("/system/host/monitor/snapshot", invoke(api =>
+            api.WithAccess("harbor-resources", () => api.HostResult(api.MonitorSnapshot))));
+        routes.MapGet("/system/host/monitor/processes/{pid:int}", invoke(api =>
+            api.WithAccess("harbor-resources", () => api.HostResult(api.MonitorDetail))));
+        routes.MapPost("/system/host/monitor/processes/{pid:int}/priority", invoke(api =>
+            api.WithAccess("harbor-resources", () => api.HostResult(api.MonitorPriority), "host.process.priority")));
         routes.MapGet("/system/host/resources", invoke(api =>
             api.WithAccess("harbor-resources", () => api.GetHostResources())));
         routes.MapPost("/system/host/processes/{pid:int}/signal", invoke(api =>
@@ -95,5 +101,74 @@ internal sealed partial class CoreApi
         {
             return false;
         }
+    }
+
+    /// <summary>
+    /// 在所有请求之间共享进程采样基线
+    /// </summary>
+    private HostResourceMonitor MonitorService => context.RequestServices.GetRequiredService<HostResourceMonitor>();
+
+    /// <summary>
+    /// 返回筛选后的主机资源快照
+    /// </summary>
+    /// <returns>接口响应</returns>
+    private async Task<IResult> MonitorSnapshot()
+    {
+        var query = new HostMonitorSnapshotQuery(Query("search"), Query("user"), Query("state"), Query("sortBy"),
+            Query("sortOrder"), Number("limit", 300, 2000), Environment.ProcessId, Flag("summaryOnly"));
+        var json = HostBridgeJsonContext.Default;
+        var connected = HostBridge.IsSocketPresent;
+        HostResourceSnapshot? snapshot = null;
+        if (connected)
+        {
+            try
+            {
+                snapshot = await Bridge("host.monitor.snapshot", query, json.HostMonitorSnapshotQuery, json.HostResourceSnapshot);
+            }
+            catch (Exception ex) when (!Ct.IsCancellationRequested && ex is System.Net.Sockets.SocketException or
+                IOException or HostBridgeException { StatusCode: >= 500 } or OperationCanceledException)
+            {
+                connected = false;
+            }
+        }
+        snapshot ??= await MonitorService.GetSnapshotAsync(query, false, Ct);
+        var node = JsonSerializer.SerializeToNode(snapshot, json.HostResourceSnapshot)!.AsObject();
+        node["allowSudo"] = User.Profile.AllowSudo;
+        node["sudoElevated"] = Elevated;
+        node["hostAgentConnected"] = connected;
+        node["canManage"] = true;
+        return Json(node);
+    }
+
+    /// <summary>
+    /// 查询单个进程的信息
+    /// </summary>
+    /// <returns>接口响应</returns>
+    private async Task<IResult> MonitorDetail()
+    {
+        var json = HostBridgeJsonContext.Default;
+        var detail = HostBridge.IsSocketPresent ? await Bridge("host.monitor.process-detail",
+            new HostProcessDetailQuery(HostPid, Environment.ProcessId), json.HostProcessDetailQuery, json.HostProcessDetail)
+            : await MonitorService.GetProcessDetailAsync(HostPid, Environment.ProcessId, Ct);
+        return detail == null ? Error(404, "monitor_process_not_found") : Results.Json(detail, json.HostProcessDetail);
+    }
+
+    /// <summary>
+    /// 由监控器在修改前核对进程归属和原调度值
+    /// </summary>
+    /// <returns>接口响应</returns>
+    private async Task<IResult> MonitorPriority()
+    {
+        var json = HostBridgeJsonContext.Default;
+        var input = await Read(KernelJsonContext.Default.JsonObject);
+        if (!int.TryParse(input["nice"]?.ToString(), out var nice))
+        {
+            return Error();
+        }
+        var request = new HostProcessPriorityPayload(HostPid, nice, ActorUid, Elevated, Environment.ProcessId);
+        var result = HostBridge.IsSocketPresent ? await Bridge("host.monitor.set-priority", request,
+            json.HostProcessPriorityPayload, json.HostProcessPriorityResult)
+            : await MonitorService.SetProcessPriorityAsync(HostPid, nice, ActorUid, Elevated, Environment.ProcessId, Ct);
+        return Results.Json(result, json.HostProcessPriorityResult);
     }
 }

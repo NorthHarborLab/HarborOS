@@ -29,9 +29,9 @@ internal static class SystemAppCatalog
     {
         var en = locale == "en-US";
         var catSystem = en ? "System" : "系统与安全";
-        var catStorage = en ? "Storage" : "文件与存储";
-        var catAi = en ? "AI Center" : "AI 中心";
-        var catHost = en ? "Host Ops" : "宿主机管理";
+        var catStorage = en ? "Storage" : "文件存储";
+        var catAi = en ? "AI Center" : "AI 服务";
+        var catHost = en ? "Host Ops" : "主机与系统";
 
         return
         [
@@ -43,7 +43,7 @@ internal static class SystemAppCatalog
                 Navigation: Nav("system", catSystem, "ShieldCheck", 10, 10),
                 SelfService: true, PersonalProfile: "edit"),
 
-            new("harbor-info", "Harbor Info", "system", "utilities", "harbor:harbor-info",
+            new("harbor-info", en ? "Harbor Info" : "系统信息", "system", "utilities", "harbor:harbor-info",
                 new(1060, 680), new(720, 500), true, null,
                 en ? "Kernel module status and global security settings" : "聚合查看内核运行状态并维护全局安全策略",
                 [], [], false, Version: "1.0.0",
@@ -76,7 +76,7 @@ internal static class SystemAppCatalog
                 [], [], true, Version: "1.2.4",
                 Permissions: ["secret.vault/read"],
                 OptionalPermissions: ["secret.vault/reveal", "secret.vault/create", "secret.vault/edit",
-                    "secret.vault/export", "secret.vault/delete"],
+                    "secret.vault/export", "secret.vault/delete", "secret.vault/manage-device"],
                 Navigation: Nav("system", catSystem, "ShieldCheck", 10, 50),
                 SecretManagement: true),
 
@@ -138,7 +138,7 @@ internal static class SystemAppCatalog
                 Navigation: Nav("ai", catAi, "Sparkles", 20, 30),
                 AiManagement: "invocations"),
 
-            new("local-files", "Harbor File", "system", "storage", "harbor:local-files",
+            new("local-files", en ? "Harbor File" : "文件管理", "system", "storage", "harbor:local-files",
                 new(1200, 760), new(840, 540), false, null,
                 en ? "Browse host files, archives and mounted object buckets" : "管理宿主机文件、归档解压与已挂载对象存储桶",
                 [], [], true, Version: "1.1.0",
@@ -161,7 +161,7 @@ internal static class SystemAppCatalog
                 Navigation: Nav("storage", catStorage, "FolderOpen", 30, 20),
                 StorageManagement: "object-storage"),
 
-            new("host-monitor", "Harbor Resources", "system", "host", "harbor:host-monitor",
+            new("host-monitor", en ? "Harbor Resources" : "资源监控", "system", "host", "harbor:host-monitor",
                 new(1220, 780), new(920, 600), false, null,
                 en ? "Live CPU, memory, disk, network and process monitor" : "实时监控 CPU、内存、磁盘、网卡与进程状态",
                 [new("resource-monitor", en ? "Resource Monitor" : "资源监控", "harbor:host-monitor",
@@ -171,7 +171,7 @@ internal static class SystemAppCatalog
                 Navigation: Nav("host", catHost, "Server", 40, 10),
                 HostMonitor: true),
 
-            new("host-disks", "Harbor Disks", "system", "host", "harbor:host-disks",
+            new("host-disks", en ? "Harbor Disks" : "磁盘管理", "system", "host", "harbor:host-disks",
                 new(1320, 820), new(920, 560), false, null,
                 en ? "Disk partitions, SMART health, LUKS2 and MD RAID" : "物理磁盘分区、挂载、SMART 健康与阵列管理",
                 [], [], true, Version: "1.0.0",
@@ -182,7 +182,7 @@ internal static class SystemAppCatalog
                 Navigation: Nav("host", catHost, "Server", 40, 20),
                 HostDisks: true),
 
-            new("host-services", "Harbor Services", "system", "host", "harbor:host-services",
+            new("host-services", en ? "Harbor Services" : "系统服务", "system", "host", "harbor:host-services",
                 new(1240, 760), new(860, 540), false, null,
                 en ? "Manage systemd units and view journal logs" : "管理宿主机 systemd 服务状态与单元日志",
                 [], [], true, Version: "1.2.1",
@@ -190,7 +190,7 @@ internal static class SystemAppCatalog
                 Navigation: Nav("host", catHost, "Server", 40, 30),
                 HostServices: true),
 
-            new("host-packages", "Harbor Apt", "system", "host", "harbor:host-packages",
+            new("host-packages", en ? "Harbor Apt" : "软件包管理", "system", "host", "harbor:host-packages",
                 new(1220, 760), new(880, 560), false, null,
                 en ? "Debian/Ubuntu APT packages and repositories" : "浏览与管理宿主机 APT 软件包及软件源",
                 [], [new("inspect-deb-info", en ? "Inspect Package" : "查看软件包信息", "lucide:package", [".deb", ".list"])],
@@ -208,7 +208,7 @@ internal static class SystemAppCatalog
                 Navigation: Nav("host", catHost, "Server", 40, 50),
                 HostLogs: true),
 
-            new("host-terminal", "Harbor Terminal", "system", "host", "harbor:host-terminal",
+            new("host-terminal", en ? "Harbor Terminal" : "终端", "system", "host", "harbor:host-terminal",
                 new(1180, 740), new(880, 560), false, null,
                 en ? "Local and SSH pseudo-terminals with SFTP" : "本机与远程 SSH 终端及 SFTP 文件传输",
                 [], [new("open-terminal-here", en ? "Open Terminal Here" : "在此打开终端", "lucide:terminal", SupportsDirectories: true)],
@@ -219,7 +219,7 @@ internal static class SystemAppCatalog
                 Navigation: Nav("host", catHost, "Server", 40, 60),
                 HostTerminal: true, HostSftp: true),
 
-            new("host-firewall", "Harbor FW", "system", "host", "harbor:host-firewall",
+            new("host-firewall", en ? "Harbor FW" : "防火墙", "system", "host", "harbor:host-firewall",
                 new(1220, 760), new(900, 560), false, null,
                 en ? "Host firewall rules with auto rollback" : "宿主机防火墙规则与 30 秒防锁死自动回滚",
                 [], [], true, Version: "1.1.0",
@@ -227,7 +227,7 @@ internal static class SystemAppCatalog
                 Navigation: Nav("host", catHost, "Server", 40, 70),
                 HostFirewall: true),
 
-            new("host-ports", "Harbor Net", "system", "host", "harbor:host-ports",
+            new("host-ports", en ? "Harbor Net" : "网络端口", "system", "host", "harbor:host-ports",
                 new(1260, 800), new(820, 520), false, null,
                 en ? "Listening ports and secure dev preview proxy" : "监听端口巡检与 :83 开发预览安全代理",
                 [], [], true, Version: "1.1.1",
@@ -235,7 +235,7 @@ internal static class SystemAppCatalog
                 Navigation: Nav("host", catHost, "Server", 40, 80),
                 HostPorts: true),
 
-            new("host-gateway", "Harbor Gateway", "system", "host", "harbor:host-gateway",
+            new("host-gateway", en ? "Harbor Gateway" : "网关管理", "system", "host", "harbor:host-gateway",
                 new(1260, 800), new(820, 520), false, null,
                 en ? "Reverse proxy routes and configuration preview" : "管理反向代理路由与配置预览",
                 [], [], true, Version: "1.1.6",
@@ -243,7 +243,7 @@ internal static class SystemAppCatalog
                 Navigation: Nav("host", catHost, "Server", 40, 90),
                 HostGateway: true),
 
-            new("host-backup", "Harbor Backup", "system", "host", "harbor:host-backup",
+            new("host-backup", en ? "Harbor Backup" : "系统备份", "system", "host", "harbor:host-backup",
                 new(1240, 780), new(820, 520), false, null,
                 en ? "Encrypted online backup archives and verification" : "创建、校验与下载系统在线备份归档",
                 [], [], true, Version: "2.0.5",

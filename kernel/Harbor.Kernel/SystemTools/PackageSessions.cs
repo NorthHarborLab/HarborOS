@@ -1,0 +1,137 @@
+using Harbor.AppSdk;
+using Harbor.HostBridge;
+using Harbor.Kernel.Contracts;
+using Harbor.Kernel.Gateway;
+using Harbor.Kernel.Packages;
+
+namespace Harbor.Kernel.Core;
+
+/// <summary>
+/// 处理应用的临时授权与开发会话
+/// </summary>
+internal sealed partial class CoreApi
+{
+    /// <summary>
+    /// 仅由单次流票据解密得到的登录会话摘要
+    /// </summary>
+    private string? streamSessionHash;
+
+    /// <summary>
+    /// 生成绑定应用和当前登录会话的短时凭据
+    /// </summary>
+    /// <returns>接口响应</returns>
+    private async Task<IResult> StreamTicket()
+    {
+        var app = RouteAppId;
+        if (!User.Profile.IsAdmin && !User.Profile.GrantedAppIds.Contains(app))
+        {
+            return Error(403, "app_access_denied");
+        }
+        if (!Supervisor.DevSessions.ContainsKey(app) && await db.QueryScalarInt64Async(
+            "SELECT count(*) FROM installed_apps WHERE app_id=$id AND enabled=1 AND has_backend=1",
+            p => p.AddWithValue("$id", app), Ct) == 0)
+        {
+            return Error(404, "not_found");
+        }
+        var input = context.Request.ContentLength > 0 ? await Read(KernelJsonContext.Default.JsonObject) : new();
+        var path = input["path"]?.ToString() ?? "/";
+        if (path.Contains("..") || path.IndexOfAny(['?', '#', '\\', '%']) >= 0)
+        {
+            return Error();
+        }
+        var ticket = Tickets.IssueTicket("stream:" + app, TokenHash(), TimeSpan.FromSeconds(60));
+        var query = QueryString.Create("__harbor_ticket", ticket);
+        if (input["query"] is System.Text.Json.Nodes.JsonObject args)
+        {
+            foreach (var pair in args.Where(pair => !pair.Key.Equals("__harbor_ticket", StringComparison.OrdinalIgnoreCase)))
+            {
+                query = query.Add(pair.Key, pair.Value?.ToString() ?? "");
+            }
+        }
+        var origin = ThreeOriginResolver.BuildDesktopConfig(context, options, KernelApplication.KernelVersion).ShellOrigin.TrimEnd('/');
+        var url = $"{origin}/api/apps/{app}/{path.TrimStart('/')}{query}";
+        return Json(new() { ["ticket"] = ticket, ["directUrl"] = url, ["wsUrl"] = "ws" + url[4..],
+            ["expiresInSeconds"] = 60, ["expiresAtMs"] = Now + 60000 });
+    }
+
+    /// <summary>
+    /// 生成基于当前主机的预览引导地址
+    /// </summary>
+    /// <param name="dev">开发预览会话</param>
+    /// <returns>处理结果</returns>
+    private string PreviewUrl(HarborDevSessionRequest dev)
+    {
+        var ticket = Tickets.IssueTicket(KernelApplication.DevPreviewTicketPurpose, $"port={dev.FrontendPort}", TimeSpan.FromSeconds(60));
+        var origin = ThreeOriginResolver.BuildDesktopConfig(context, options, KernelApplication.KernelVersion).DevPreviewOrigin.TrimEnd('/');
+        return $"{origin}/_harbor/preview/bootstrap?ticket={Uri.EscapeDataString(ticket)}&redirect=%2F";
+    }
+
+    /// <summary>
+    /// 注册或撤销本地开发预览
+    /// </summary>
+    /// <returns>接口响应</returns>
+    private async Task<IResult> DevSession()
+    {
+        if (!User.Profile.IsAdmin)
+        {
+            return Error(403, "auth_admin_required");
+        }
+        if (HttpMethods.IsDelete(context.Request.Method))
+        {
+            Supervisor.DevSessions.TryRemove(RouteAppId, out _);
+            return Results.NoContent();
+        }
+        var json = HarborAppSdkJsonContext.Default;
+        var dev = await Read(json.HarborDevSessionRequest);
+        if (dev.AppId is not { Length: > 0 and <= 100 } || dev.AppId != dev.Manifest?.Id ||
+            dev.AppId.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-') || SystemAppCatalog.IsSystemPackage(dev.AppId) ||
+            !Path.IsPathFullyQualified(dev.BackendSocket ?? "") || dev.FrontendPort is < 1024 or > 65535 ||
+            dev.FrontendPort == options.ShellPort || dev.FrontendPort == options.PackagePort || dev.FrontendPort == options.DevPreviewPort)
+        {
+            return Error();
+        }
+        Supervisor.DevSessions[dev.AppId] = dev;
+        return Results.Json(new HarborDevSessionResponse(dev.AppId, PreviewUrl(dev)), json.HarborDevSessionResponse);
+    }
+
+    /// <summary>
+    /// 从已校验的文件元数据创建选择器授权
+    /// </summary>
+    /// <returns>接口响应</returns>
+    private async Task<IResult> GrantFile()
+    {
+        var body = await Read(KernelJsonContext.Default.JsonObject);
+        var app = body["appId"]?.ToString();
+        var path = (body["targetPath"] ?? body["path"])?.ToString();
+        if (string.IsNullOrEmpty(app) || string.IsNullOrEmpty(path) || !Path.IsPathFullyQualified(path) ||
+            (!User.Profile.IsAdmin && !User.Profile.GrantedAppIds.Contains(app)))
+        {
+            return Error(403, "app_access_denied");
+        }
+        var writable = (body["writable"] ?? body["canWrite"])?.ToString() == "true";
+        path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        HostFileEntryItem entry;
+        try
+        {
+            entry = (await FileOp(new() { Operation = HostFileOperationKind.Properties, Path = path })).Properties!.Entry;
+        }
+        catch (HostBridgeException ex) when (ex.StatusCode == 404 && writable && path != AccountHome)
+        {
+            var parent = (await FileOp(new() { Operation = HostFileOperationKind.Properties, Path = Path.GetDirectoryName(path) })).Properties!.Entry;
+            if (parent.EntryKind != "directory" || !parent.Writable)
+            {
+                return Error(403, "path_forbidden");
+            }
+            entry = parent with { Name = Path.GetFileName(path), Path = path, SizeBytes = 0, EntryKind = "file" };
+        }
+        if (entry.EntryKind == "symlink" || writable && (!entry.Writable || ProtectedDatabase(path)))
+        {
+            return Error(403, "path_forbidden");
+        }
+        var expires = Now + 3600000;
+        var token = context.RequestServices.GetRequiredService<FileGrantStore>().Issue(new(app, User.Profile.Id, ActorUid,
+            AccountHome, entry.Path, entry.EntryKind == "directory", writable, expires));
+        return Json(new() { ["path"] = entry.Path, ["token"] = token, ["grantToken"] = token, ["name"] = entry.Name, ["isDirectory"] = entry.EntryKind == "directory",
+            ["canWrite"] = writable, ["sizeBytes"] = entry.SizeBytes, ["expiresAtMs"] = expires });
+    }
+}

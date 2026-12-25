@@ -35,6 +35,7 @@ import TaskCenter from "../features/tasks/TaskCenter.vue";
 import { useDesktopTaskStore } from "../features/tasks/store";
 import CommonServicesHost from "../features/common/CommonServicesHost.vue";
 import DataUpdateNotices from "../features/desktop/components/DataUpdateNotices.vue";
+import SystemFileDialogModal from "../features/dialogs/SystemFileDialogModal.vue";
 import SudoElevationModal from "../features/sudo/SudoElevationModal.vue";
 import { useSudoStore } from "../features/sudo/store";
 const LocalDataDialog = defineAsyncComponent(
@@ -803,6 +804,7 @@ const commandEntries = computed<CommandEntry[]>(() => {
     <MotionTransition preset="drawer">
       <TaskCenter v-if="taskCenterOpen" :apps="availableApps" @close="taskCenterOpen = false" />
     </MotionTransition>
+    <SystemFileDialogModal v-if="desktop.fileDialog.value" :dialog="desktop.fileDialog.value" />
     <SudoElevationModal />
     <CommonServicesHost :service="desktop.commonServices" />
     <DataUpdateNotices v-if="!locked" />

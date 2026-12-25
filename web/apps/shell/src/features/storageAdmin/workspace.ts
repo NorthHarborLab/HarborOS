@@ -26,7 +26,7 @@ export interface FileText {
 export interface Bucket {
   id: string;
   name: string;
-  provider: "s3" | "minio" | "r2" | "oss";
+  provider: "local" | "s3" | "minio" | "r2" | "oss";
   endpoint: string;
   bucketName: string;
   region: string;
@@ -70,7 +70,11 @@ export function bucketConfigs(items: Bucket[]) {
   return configs;
 }
 export function bucketRoot(b: Bucket, appId?: string) {
-  return relative("buckets", leaf(b.id), appId === undefined ? "" : "apps/" + leaf(appId));
+  return relative(
+    "buckets",
+    leaf(b.provider === "local" ? b.bucketName : b.id),
+    appId === undefined ? "" : "apps/" + leaf(appId),
+  );
 }
 
 export function relative(...parts: (string | undefined | null)[]) {
@@ -116,7 +120,17 @@ export function blobTicket(blob: Blob, signal: AbortSignal) {
     expiresAt: new Date(Date.now() + 60000).toISOString(),
   };
 }
-export function workspace(signal: AbortSignal, check: () => void) {
+export function workspace(signal: AbortSignal, check: () => void, bucket?: Bucket) {
+  const local = bucket?.provider === "local" ? bucket : undefined;
+  const endpoint = local ? files + "/buckets/" + encodeURIComponent(local.id) : files;
+  function scopedPath(path: string) {
+    const value = relative(path);
+    if (!local) return value;
+    const root = bucketRoot(local);
+    if (value === root) return "";
+    if (!value.startsWith(root + "/")) throw new Error("path_forbidden");
+    return value.slice(root.length + 1);
+  }
   async function send<T>(path: string, method = "GET", body?: object) {
     check();
     const value = await request<T>(
@@ -128,7 +142,7 @@ export function workspace(signal: AbortSignal, check: () => void) {
     return value;
   }
   const url = (action: string, path: string) =>
-    requestUrl(files + action, { path: relative(path) });
+    requestUrl(endpoint + action, { path: scopedPath(path) });
   const list = (path = "") => send<FileList>(url("/list", path));
   async function existing(path: string) {
     try {
@@ -159,10 +173,10 @@ export function workspace(signal: AbortSignal, check: () => void) {
         sourcePath: relative(path),
         targetName: leaf(name),
       }),
-    remove: (path: string) => send<void>(url("", path), "DELETE"),
+    remove: (path: string) => send<void>(requestUrl(files, { path: relative(path) }), "DELETE"),
     upload: (path: string, bytes: Uint8Array) =>
-      send<FileEntry>(files + "/upload", "POST", {
-        directoryPath: parent(path),
+      send<FileEntry>(endpoint + "/upload", "POST", {
+        directoryPath: scopedPath(parent(path)),
         fileName: leaf(baseName(path)),
         contentBase64: base64(bytes),
       }),

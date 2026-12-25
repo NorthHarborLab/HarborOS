@@ -262,8 +262,11 @@ internal sealed class HostFirewallCoordinator
         _gate.Wait();
         try
         {
-            var pending = _status.PendingConfirmation;
-            return pending == null ? _status : _status with
+            var backend = LinuxPeerCredentials.GetCurrentEffectiveUid() == 0 && Tool("iptables-restore") != null
+                ? "iptables" : "managed-preview";
+            var status = _status with { LiveBackend = backend };
+            var pending = status.PendingConfirmation;
+            return pending == null ? status : status with
             {
                 PendingConfirmation = pending with
                 {

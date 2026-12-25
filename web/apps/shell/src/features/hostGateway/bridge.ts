@@ -1,4 +1,5 @@
-import type { DesktopHostGateway } from "@desktop/contracts";
+import { secretOptions } from "../hostShared/metadata";
+import type { DesktopHostGateway, DesktopHostGatewayOverview } from "@desktop/contracts";
 import type { DesktopSaveHostProxySiteInput } from "@desktop/contracts";
 import { nativeClient, unavailable } from "../hostServices/native";
 import { parseProxySite } from "./json";
@@ -77,23 +78,29 @@ export function createHostGatewayBridge(options: HostAccess): DesktopHostGateway
   return {
     async overview() {
       const sites = (await list()).map(site);
+      const [status, secrets] = await Promise.all([
+        api.get<Partial<DesktopHostGatewayOverview>>(root + "/status"),
+        secretOptions(api),
+      ]);
       return {
+        hostAgentConnected: status.hostAgentConnected ?? false,
+        builtinInstalled: status.builtinInstalled ?? false,
+        builtinActive: status.builtinActive ?? false,
+        builtinVersion: status.builtinVersion ?? "",
+        builtinListeningPorts: status.builtinListeningPorts ?? [],
+        caddyInstalled: status.caddyInstalled ?? false,
+        caddyVersion: status.caddyVersion ?? null,
+        caddyActive: status.caddyActive ?? false,
+        nginxInstalled: status.nginxInstalled ?? false,
+        nginxVersion: status.nginxVersion ?? null,
+        nginxActive: status.nginxActive ?? false,
+        preferredEngine:
+          status.preferredEngine ??
+          (status.nginxActive ? "nginx" : status.caddyActive ? "caddy" : "builtin"),
         canManage: api.can("manage"),
-        hostAgentConnected: false,
-        builtinInstalled: false,
-        builtinVersion: "",
-        builtinActive: false,
-        builtinListeningPorts: [],
-        caddyInstalled: false,
-        caddyVersion: null,
-        caddyActive: false,
-        nginxInstalled: false,
-        nginxVersion: null,
-        nginxActive: false,
-        preferredEngine: "caddy",
         sites,
         certificates: [],
-        secretOptions: [],
+        secretOptions: secrets,
       };
     },
     createSite: (i) => save(i),

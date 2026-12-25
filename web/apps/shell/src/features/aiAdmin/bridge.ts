@@ -1,5 +1,7 @@
 import type {
   DesktopAiAdmin,
+  DesktopAiJob,
+  DesktopAiUsageSummary,
   DesktopAiAdminKind,
   DesktopAiInvocationQuery,
   DesktopAiModel,
@@ -10,6 +12,9 @@ import type {
   DesktopAiInvocation,
   DesktopAiPage,
 } from "@desktop/contracts";
+import { formatDesktopDate } from "@desktop/ui/dateTime";
+import { ApiError } from "../auth/api";
+import { requestUrl } from "../auth/requestUrl";
 import { createSnowflakeId, type AppManifest } from "@desktop/core";
 import {
   appAccess,
@@ -80,6 +85,11 @@ interface Completion extends Tokens {
 interface Invocation extends Omit<Completion, "reply"> {
   id: string;
   callerSource: string;
+  providerName?: string;
+  provider?: string;
+  providerId?: string;
+  costCurrency?: string;
+  currency?: string;
   upstreamModel: string;
   status: string;
   errorMessage: string | null;
@@ -121,18 +131,110 @@ function summary(rows: Invocation[]) {
     }),
     { promptTokens: 0, completionTokens: 0 },
   );
-  const succeeded = rows.filter((row) => row.status === "success").length;
+  const succeeded = rows.filter((row) => ["success", "succeeded"].includes(row.status)).length;
+  const unknown = rows.filter((row) => row.status === "unknown").length;
   return {
     ...tokens(total),
     requestCount: String(rows.length),
     succeededCount: String(succeeded),
-    failedCount: String(rows.length - succeeded),
+    failedCount: String(rows.length - succeeded - unknown),
+    unknownCount: String(unknown),
+    usageUnknownCount: "0",
+    costUnknownCount: String(rows.filter((row) => !knownCost(row)).length),
+    cacheHitInputTokens: null,
+    cacheMissInputTokens: null,
+    images: null,
+    characters: null,
+    videoSeconds: null,
+  };
+}
+const providerOf = (row: Invocation) => row.providerName || row.provider || row.providerId || "—";
+const currencyOf = (row: Invocation) => row.costCurrency || row.currency || "XXX";
+const knownCost = (row: Invocation) => /^-?\d+(?:\.\d+)?$/.test(row.costDecimal);
+const dayOf = (row: Invocation) => formatDesktopDate(row.createdAtMs);
+
+function groups(rows: Invocation[], key: (row: Invocation) => string) {
+  const values = new Map<string, Invocation[]>();
+  for (const row of rows) {
+    const name = key(row);
+    const group = values.get(name);
+    if (group) group.push(row);
+    else values.set(name, [row]);
+  }
+  return [...values];
+}
+
+// Keep decimal strings exact even for sub-cent amounts and differently scaled prices.
+function decimalTotal(rows: Invocation[]) {
+  const values = rows.map((row) => row.costDecimal);
+  const scale = Math.max(0, ...values.map((value) => value.split(".")[1]?.length ?? 0));
+  const sum = values.reduce((total, value) => {
+    const [whole, fraction = ""] = value.split(".");
+    return total + BigInt(whole + fraction.padEnd(scale, "0"));
+  }, 0n);
+  if (!scale) return String(sum);
+  const digits = (sum < 0n ? -sum : sum).toString().padStart(scale + 1, "0");
+  return (sum < 0n ? "-" : "") + digits.slice(0, -scale) + "." + digits.slice(-scale);
+}
+
+function breakdowns(rows: Invocation[]) {
+  return groups(rows.filter(knownCost), currencyOf).map(([currency, group]) => ({
+    currency,
+    aiAmount: decimalTotal(group),
+    aiCalculatedCount: String(group.length),
+    videoConfirmedAmount: "0",
+    videoConfirmedCount: "0",
+    videoEstimatedAmount: "0",
+    videoEstimatedCount: "0",
+  }));
+}
+
+function period(rows: Invocation[]) {
+  const costs = breakdowns(rows).map(({ currency, aiAmount }) => ({ currency, amount: aiAmount }));
+  return { ...summary(rows), costs };
+}
+
+function usageSummary(rows: Invocation[]): DesktopAiUsageSummary {
+  const days = groups(rows, dayOf).sort(([a], [b]) => a.localeCompare(b));
+  const rank = (items: Invocation[]) => ({ ...summary(items), costs: breakdowns(items) });
+  const totals = period(rows);
+  const result = {
+    ...totals,
+    totalCostDecimal: totals.costs.length === 1 ? totals.costs[0]?.amount : undefined,
+    costBreakdowns: breakdowns(rows),
+    dailyUsage: days.map(([date, items]) => ({ date, ...summary(items) })),
+    dailyCosts: days.map(([date, items]) => ({
+      date,
+      costs: breakdowns(items),
+      costUnknownCount: summary(items).costUnknownCount,
+    })),
+    modelSummaries: groups(rows, (row) => row.modelLogicalName).map(([model, items]) => ({
+      model,
+      source: "ai" as const,
+      ...rank(items),
+    })),
+    providerSummaries: groups(rows, providerOf).map(([provider, items]) => ({
+      provider,
+      ...rank(items),
+    })),
+    sceneSummaries: groups(rows, (row) => row.callerSource).map(([scene, items]) => ({
+      scene,
+      ...rank(items),
+    })),
+    sources: [{ source: "ai" as const, ...totals }],
+  };
+  return {
+    id: "summary",
+    ...result,
+    readableFields: [...Object.keys(result), "model", "provider", "scene", "source"],
   };
 }
 function filter(rows: Invocation[], query: DesktopAiInvocationQuery | DesktopAiUsageQuery) {
   return rows.filter(
     (row) =>
       (!query.model || row.modelLogicalName === query.model) &&
+      (!query.provider || providerOf(row) === query.provider) &&
+      (!query.source || query.source === "ai") &&
       (!query.scene || row.callerSource === query.scene) &&
       (!query.status || row.status === query.status) &&
       (!query.from || row.createdAtMs >= Date.parse(query.from)) &&
@@ -407,6 +509,8 @@ export function createAiManagementBridge(options: {
         createdAt: new Date(row.createdAtMs).toISOString(),
         source: "ai" as const,
         scene: row.callerSource,
+        provider: providerOf(row),
+        costCurrency: currencyOf(row),
         model: row.modelLogicalName,
         ...tokens(row),
         costAmount: row.costDecimal,
@@ -421,24 +525,19 @@ export function createAiManagementBridge(options: {
       };
     },
     async usage(query) {
-      const { items, totalCostDecimal } = await ledger();
-      const rows = filter(items, query);
-      return {
-        id: "summary",
-        ...summary(rows),
-        totalCostDecimal: rows.length === items.length ? totalCostDecimal : undefined,
-      };
+      return usageSummary(filter((await ledger()).items, query));
     },
     async usageOverview() {
       const { items } = await ledger();
-      const todayDate = new Date().toISOString().slice(0, 10);
+      const todayDate = formatDesktopDate(Date.now());
+      const allTime = period(items);
       return {
         id: "overview",
         scope: "recent",
         todayDate,
-        today: summary(
-          items.filter((row) => new Date(row.createdAtMs).toISOString().startsWith(todayDate)),
-        ),
+        allTime,
+        today: period(items.filter((row) => dayOf(row) === todayDate)),
+        readableFields: [...Object.keys(allTime), "today", "allTime", "todayDate", "cliQuotas"],
       };
     },
     embedding: unsupported,
@@ -446,7 +545,22 @@ export function createAiManagementBridge(options: {
     mediaTest: unsupported,
     mediaTestContent: unsupported,
     createJob: unsupported,
-    jobs: unsupported,
+    async jobs(query) {
+      const jobs = client("jobs", "invocations");
+      const load = (path: string) =>
+        jobs.send<DesktopAiPage<DesktopAiJob>>(requestUrl(path, query));
+      const data = await load(root + "/jobs").catch((error: unknown) => {
+        // Kernels that only register the shared Task Center route.
+        if (error instanceof ApiError && error.status === 404) return load("/api/ai/jobs");
+        throw error;
+      });
+      return {
+        ...data,
+        total: data.total ?? data.items.length,
+        page: data.page ?? Number(query.page ?? 1),
+        pageSize: data.pageSize ?? Number(query.pageSize ?? 20),
+      };
+    },
     job: unsupported,
     cancelJob: unsupported,
     cliQuotas: unsupported,

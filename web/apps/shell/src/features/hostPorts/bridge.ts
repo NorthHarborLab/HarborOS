@@ -26,6 +26,7 @@ interface Listener {
   state: string;
   pid?: number | null;
   processName: string;
+  cwd?: string | null;
   isLoopback: boolean;
 }
 export function createHostPortsBridge(options: {
@@ -44,7 +45,7 @@ export function createHostPortsBridge(options: {
       const canPreview = api.can("preview"),
         canManage = api.can("manage");
       const items = listeningPorts
-        .map((p) => {
+        .map((p, index) => {
           const protocol = p.protocol.replace(/6$/, "");
           const addr = p.localAddress;
           const exposure = p.isLoopback
@@ -55,13 +56,14 @@ export function createHostPortsBridge(options: {
           const isHarborPort = [81, 82, 83].includes(p.port);
           const isProtected = isHarborPort || !p.pid || p.pid <= 1;
           return {
-            key: [p.protocol, addr, p.port, p.pid].join(":"),
+            key: [p.protocol, addr, p.port, p.pid, index].join(":"),
             protocol,
             localAddress: addr,
             port: p.port,
             state: p.state,
             pid: p.pid ?? null,
             processName: p.processName || null,
+            workingDirectory: p.cwd ?? null,
             ipFamily: addr.includes(":") ? "ipv6" : "ipv4",
             exposure,
             isProtected,

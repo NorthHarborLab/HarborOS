@@ -31,10 +31,10 @@ const app: AppManifest = {
 beforeEach(() => vi.resetAllMocks());
 
 describe("hostPackages shell bridge", () => {
-  it("enforces hostPackages capability and read/manage permissions", () => {
+  it("checks the hostPackages capability and app grant", () => {
     expect(canUseHostPackages(app, app, [read, manage], manage)).toBe(true);
     expect(canUseHostPackages(app, app, [read], read)).toBe(true);
-    expect(canUseHostPackages(app, app, [read], manage)).toBe(false);
+    expect(canUseHostPackages(app, app, [read], manage)).toBe(true);
     expect(canUseHostPackages(app, { ...app, hostPackages: false }, [read, manage], read)).toBe(
       false,
     );

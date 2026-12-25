@@ -36,6 +36,13 @@ interface Account {
   grantedAppIds: string[];
   preferredLocale: string;
   timeZoneId: string;
+  email?: string | null;
+  phoneNumber?: string | null;
+  birthday?: string | null;
+  allowMultipleSessions?: boolean;
+  maxSessions?: number | null;
+  lastLoginAt?: string | null;
+  lastLoginIp?: string | null;
 }
 interface AppOption {
   id: string;
@@ -112,6 +119,13 @@ export function createUserManagementBridge(options: {
       homeDirectory: row.homeDirectory || undefined,
       loginShell: row.loginShell || undefined,
       linuxGroups: row.linuxGroups ?? [],
+      email: row.email ?? null,
+      phoneNumber: row.phoneNumber ?? null,
+      birthday: row.birthday ?? null,
+      allowMultipleSessions: row.allowMultipleSessions ?? true,
+      maxSessions: row.maxSessions ?? 10,
+      lastLoginAt: row.lastLoginAt ?? null,
+      lastLoginIp: row.lastLoginIp ?? null,
       isSuperAdmin: row.isAdmin,
       roleIds: row.grantedAppIds.map(roleId),
       isActive: row.status === "active",

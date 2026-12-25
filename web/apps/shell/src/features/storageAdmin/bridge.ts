@@ -2,10 +2,6 @@ import type {
   DesktopStorageAdmin,
   DesktopStorageAdminKind,
   DesktopTasks,
-  DesktopLocalFileEntry,
-  DesktopLocalDeleteJob,
-  DesktopLocalArchiveJob,
-  DesktopLocalUploadSession,
   DesktopStorageBucket,
   DesktopStorageProvider,
   DesktopStorageProviderCreate,
@@ -19,23 +15,21 @@ import { canOpenApp, createSnowflakeId, type AppManifest } from "@desktop/core";
 import { canUseModulePermission } from "../desktop/moduleAccess";
 import { parseSecretRecordPaths } from "../secrets/recordPaths";
 import { pageItems, required, unavailable } from "../hostServices/native";
+import { localClient, uploadPath } from "./localClient";
+import { requestUrl } from "../auth/requestUrl";
+import { parseLocalDownloadTicket, parseLocalFileMediaTicket } from "./localFiles";
 import { startLocalDownload } from "./localDownload";
 import {
-  absolute,
   bucketEntries,
   bucketConfigs,
   bucketRoot,
   baseName,
-  blobTicket,
+  downloadBlob,
   files,
-  leaf,
   maxFileBytes,
-  parent,
   relative,
   workspace,
   type Bucket,
-  type FileEntry,
-  type FileList,
 } from "./workspace";
 export function canUseStorageAdmin(
   running: AppManifest,
@@ -92,14 +86,16 @@ function provider(b: Bucket): DesktopStorageProvider {
   const updatedAt = new Date(b.updatedAtMs).toISOString();
   return {
     id: b.id,
-    key: b.accessKeyId,
+    key: b.provider === "local" ? b.bucketName : b.accessKeyId,
     name: b.name,
     kind:
-      b.provider === "r2"
-        ? "cloudflare-r2"
-        : b.provider === "oss"
-          ? "alibaba-oss"
-          : "s3-compatible",
+      b.provider === "local"
+        ? "local"
+        : b.provider === "r2"
+          ? "cloudflare-r2"
+          : b.provider === "oss"
+            ? "alibaba-oss"
+            : "s3-compatible",
     endpoint: b.endpoint,
     region: b.region,
     bucket: b.bucketName,
@@ -123,23 +119,8 @@ function page<T extends { name: string; key: string }>(items: T[], q: DesktopSto
     q.pageSize,
   );
 }
-function mediaType(path: string) {
-  const ext = path.split(".").at(-1)?.toLowerCase() ?? "";
-  const types: Record<string, string> = {
-    jpg: "image/jpeg",
-    jpeg: "image/jpeg",
-    png: "image/png",
-    gif: "image/gif",
-    webp: "image/webp",
-    mp3: "audio/mpeg",
-    wav: "audio/wav",
-    mp4: "video/mp4",
-    webm: "video/webm",
-    txt: "text/plain",
-    json: "application/json",
-  };
-  return types[ext] ?? "application/octet-stream";
-}
+const archivePath = (id: string) => "archives/jobs/" + encodeURIComponent(id);
+
 export function createStorageAdminBridge(options: {
   accountId: string;
   active(): boolean;
@@ -182,8 +163,6 @@ export function createStorageAdminBridge(options: {
     requireKind("object-storage");
     requireAccess("storage." + permission);
   }
-  const fs = workspace(options.signal, () => local());
-  const actionFs = (action: string) => workspace(options.signal, () => local(action));
   const bucketFs = (permission: string) => workspace(options.signal, () => object(permission));
   async function mutate<T>(check: () => void, operation: () => Promise<T>) {
     check();
@@ -199,14 +178,18 @@ export function createStorageAdminBridge(options: {
       saving = false;
     }
   }
+  const { localRequest, createFile } = localClient(options.signal);
+  function read<T>(path: string, query?: object, check = () => local()): Promise<T> {
+    return localRequest(requestUrl(path, query), check);
+  }
   function change<T>(
     action: string,
-    operation: (client: ReturnType<typeof workspace>) => Promise<T>,
-  ) {
-    return mutate(
-      () => local(action),
-      () => operation(actionFs(action)),
-    );
+    path: string,
+    body?: object,
+    method: "POST" | "PUT" | "DELETE" = "POST",
+  ): Promise<T> {
+    const check = () => local(action);
+    return mutate(check, () => localRequest<T>(path, check, method, body));
   }
   async function configs(permission = "bucket/read") {
     return (await bucketFs(permission).send<{ items: Bucket[] }>(bucketPath)).items;
@@ -228,7 +211,7 @@ export function createStorageAdminBridge(options: {
   ) {
     const permission = id ? "provider/edit" : "provider/create";
     object(permission);
-    if (i.kind === "local" || i.kind === "tencent-cos") return unavailable();
+    if (i.kind === "tencent-cos") return unavailable();
     const key =
       "key" in i
         ? i.key
@@ -239,13 +222,15 @@ export function createStorageAdminBridge(options: {
         {
           name: i.name,
           provider:
-            i.kind === "alibaba-oss"
-              ? "oss"
-              : i.kind === "cloudflare-r2"
-                ? "r2"
-                : i.forcePathStyle
-                  ? "minio"
-                  : "s3",
+            i.kind === "local"
+              ? "local"
+              : i.kind === "alibaba-oss"
+                ? "oss"
+                : i.kind === "cloudflare-r2"
+                  ? "r2"
+                  : i.forcePathStyle
+                    ? "minio"
+                    : "s3",
           endpoint: i.endpoint ?? "",
           bucketName: i.bucket ?? "",
           region: i.region || "auto",
@@ -294,34 +279,10 @@ export function createStorageAdminBridge(options: {
       () => bucketFs(permission).send<void>(bucketPath + "/" + encodeURIComponent(id), "DELETE"),
     );
   }
-  const entry = (e: FileEntry): DesktopLocalFileEntry => {
-    const writable = options.can("storage.local-file/edit");
-    return {
-      path: absolute(e.relativePath),
-      parentPath: absolute(parent(e.relativePath)),
-      name: e.name,
-      extension: e.extension,
-      entryKind: e.isDirectory ? "directory" : "file",
-      sizeBytes: e.sizeBytes,
-      sizeIndexed: false,
-      recursiveFileCount: 0,
-      recursiveDirectoryCount: 0,
-      unixMode: null,
-      modeText: "",
-      modeOctal: "",
-      ownerName: "",
-      groupName: "",
-      isHidden: e.name.startsWith("."),
-      isReadOnly: !writable,
-      writable,
-      symlinkTarget: null,
-      contentType: mediaType(e.name),
-      modifiedAt: new Date(e.modifiedAtMs).toISOString(),
-    };
-  };
-  async function stat(path: string) {
-    return required(
-      (await fs.list(parent(path))).items.find((e) => e.relativePath === relative(path)),
+  async function downloadTicket(paths: string[], sudo?: boolean) {
+    return parseLocalDownloadTicket(
+      await localRequest("download-tickets", () => local(), "POST", { paths, sudo }),
+      options.origin?.(),
     );
   }
   const transfers = new Map<string, DesktopStorageTransferJob>();
@@ -342,13 +303,26 @@ export function createStorageAdminBridge(options: {
       const client = workspace(options.signal, check);
       const bucketKey = toBucket ? i.targetBucketKey : i.sourceBucketKey;
       const configs = bucketConfigs((await client.send<{ items: Bucket[] }>(bucketPath)).items);
-      const root = bucketRoot(required(configs.get(bucketKey)));
+      const bucket = required(configs.get(bucketKey));
+      const root = bucketRoot(bucket);
+      const objects = workspace(options.signal, check, bucket);
       const sources = toBucket ? i.localPaths : i.entryIds.map((id) => resolve(root, id));
       const dir = toBucket ? resolve(root, i.targetParentId) : i.targetLocalDirectory;
       let totalBytes = 0;
       for (const source of sources) {
-        const item = await client.copy(source, relative(dir, baseName(source)));
-        totalBytes += item.sizeBytes;
+        if (toBucket) {
+          const target = relative(dir, baseName(source));
+          await objects.requireVacant(target);
+          const ticket = await downloadTicket([source], i.sudo);
+          if (ticket.isArchiveStream) return unavailable();
+          const blob = await downloadBlob(ticket.downloadUrl, options.signal, check);
+          if (blob.size > maxFileBytes) throw new Error("file_too_large");
+          totalBytes += (await objects.upload(target, new Uint8Array(await blob.arrayBuffer())))
+            .sizeBytes;
+        } else {
+          const blob = await objects.download(source);
+          totalBytes += (await createFile(dir, baseName(source), blob, check, i.sudo)).sizeBytes;
+        }
       }
       const job: DesktopStorageTransferJob = {
         jobId: createSnowflakeId(),
@@ -367,40 +341,6 @@ export function createStorageAdminBridge(options: {
       transfers.set(job.jobId, job);
       return job;
     });
-  }
-  const archives = new Map<string, DesktopLocalArchiveJob>();
-  const deletions = new Map<string, DesktopLocalDeleteJob>();
-  const uploads = new Map<
-    string,
-    { session: DesktopLocalUploadSession; bytes: Uint8Array; overwrite: boolean }
-  >();
-  options.signal.addEventListener("abort", () => uploads.clear(), { once: true });
-  function upload(id: string) {
-    const u = required(uploads.get(id));
-    if (Date.parse(u.session.expiresAt) <= Date.now()) {
-      uploads.delete(id);
-      throw new Error("upload_expired");
-    }
-    return u;
-  }
-  function archive(operation: "compress" | "extract", targetPath: string, items: FileEntry[]) {
-    const size = items.reduce((sum, i) => sum + i.sizeBytes, 0),
-      now = new Date().toISOString();
-    const job: DesktopLocalArchiveJob = {
-      id: createSnowflakeId(),
-      operation,
-      status: "completed",
-      targetPath: absolute(targetPath),
-      processedEntries: items.length,
-      totalEntries: items.length,
-      processedBytes: size,
-      totalBytes: size,
-      error: null,
-      createdAt: now,
-      updatedAt: now,
-    };
-    archives.set(job.id, job);
-    return job;
   }
   const disabled = {
     scheduleKind: "interval" as const,
@@ -480,366 +420,82 @@ export function createStorageAdminBridge(options: {
       return required(transfers.get(id));
     },
     cancelTransferJob: unavailable,
-    async localPlaces() {
-      local();
-      return {
-        hostName: options.origin?.() ?? "HarborOS",
-        operatingSystem: "Linux",
-        homePath: "/",
-        supportsUnixMode: false,
-        blockedReadPaths: [],
-        blockedWritePaths: [],
-        places: [{ id: "workspace", name: "/", path: "/", icon: "Folder" }],
-        mounts: [],
-      };
-    },
+    localPlaces: (sudo) => read("places", { sudo }),
     async localEntries(q) {
       requireKind("local-files");
-      const picker = () =>
+      return read("entries", q, () =>
         requireAccess(
           () =>
             options.can("storage.local-file/read") ||
             (!q.sudo && options.canListLocalEntries?.() === true),
-        );
-      const data = await workspace(options.signal, picker).list(q.path);
-      const path = relative(data.currentPath);
-      const items = data.items
-        .map(entry)
-        .filter(
-          (e) =>
-            (q.showHidden || !e.isHidden) &&
-            (!q.search || e.name.toLowerCase().includes(q.search.toLowerCase())),
-        );
-      const key = q.sortBy === "kind" ? "entryKind" : q.sortBy === "size" ? "sizeBytes" : q.sortBy;
-      if (key)
-        items.sort(
-          (a, b) =>
-            (key === "sizeBytes"
-              ? a.sizeBytes - b.sizeBytes
-              : String(a[key]).localeCompare(String(b[key]))) * (q.sortOrder === "desc" ? -1 : 1),
-        );
-      const breadcrumbs = path
-        .split("/")
-        .filter(Boolean)
-        .map((name, i, parts) => ({ name, path: "/" + parts.slice(0, i + 1).join("/") }));
-      breadcrumbs.unshift({ name: "/", path: "/" });
-      return {
-        currentPath: absolute(path),
-        parentPath: path ? absolute(parent(path)) : null,
-        writable: options.can("storage.local-file/create"),
-        blockedReason: null,
-        indexed: false,
-        breadcrumbs,
-        ...pageItems(items, q.page, q.pageSize),
-      };
-    },
-    async localTree(path, showHidden) {
-      return (await fs.list(path)).items
-        .filter((e) => e.isDirectory && (showHidden || !e.name.startsWith(".")))
-        .map((e) => ({
-          name: e.name,
-          path: absolute(e.relativePath),
-          hasChildren: true,
-          isHidden: e.name.startsWith("."),
-          isSymlink: false,
-          writable: options.can("storage.local-file/create"),
-        }));
-    },
-    async localProperties(path) {
-      const item = entry(await stat(path));
-      return {
-        entry: item,
-        accessedAt: item.modifiedAt,
-        blockedWriteReason: null,
-        supportsUnixMode: false,
-        directChildCount: item.entryKind === "directory" ? (await fs.list(path)).items.length : 0,
-      };
-    },
-    async localSearch(q) {
-      const items = (await fs.list(q.rootPath)).items
-        .map(entry)
-        .filter(
-          (e) =>
-            (!q.query || e.name.toLowerCase().includes(q.query.toLowerCase())) &&
-            (q.showHidden || !e.isHidden) &&
-            (!q.entryKind || e.entryKind === q.entryKind) &&
-            (!q.extension || q.extension === e.extension) &&
-            e.sizeBytes >= (q.minBytes ?? 0) &&
-            e.sizeBytes <= (q.maxBytes ?? Infinity),
-        );
-      return {
-        query: q.query ?? "",
-        rootPath: q.rootPath ?? "/",
-        ...pageItems(items, q.page, q.pageSize),
-      };
-    },
-    async localCalculateSize(path) {
-      const pending = [await stat(path)];
-      let fileCount = 0,
-        directoryCount = 0,
-        totalBytes = 0;
-      while (pending.length) {
-        const e = required(pending.pop());
-        if (e.isDirectory) {
-          directoryCount++;
-          for (const child of (await fs.list(e.relativePath)).items) pending.push(child);
-        } else {
-          fileCount++;
-          totalBytes += e.sizeBytes;
-        }
-      }
-      return {
-        path,
-        totalBytes,
-        fileCount,
-        directoryCount,
-        skippedCount: 0,
-        calculatedAt: new Date().toISOString(),
-      };
-    },
-    localCreateDirectory: (path, name) =>
-      change("create", async (c) => entry(await c.mkdir(relative(path, leaf(name))))),
-    localRename: (path, name) => change("edit", async (c) => entry(await c.rename(path, name))),
-    localCopy: (i) =>
-      change("copy", async (c) => {
-        const targetPaths = [];
-        for (const path of i.sourcePaths) {
-          const e = await c.copy(
-            path,
-            relative(i.destinationDirectory, baseName(path)),
-            i.conflictPolicy === "overwrite",
-          );
-          targetPaths.push(absolute(e.relativePath));
-        }
-        return { affectedCount: targetPaths.length, targetPaths };
-      }),
-    localMove: unavailable,
-    async localStartDelete(paths, permanent) {
-      local("delete");
-      if (!permanent) return unavailable();
-      return change("delete", async (c) => {
-        const createdAt = new Date().toISOString();
-        for (const path of paths) await c.remove(path);
-        const job: DesktopLocalDeleteJob = {
-          id: createSnowflakeId(),
-          status: "succeeded",
-          permanent,
-          total: paths.length,
-          deletedCount: paths.length,
-          failedCount: 0,
-          error: null,
-          createdAt,
-          completedAt: new Date().toISOString(),
-        };
-        deletions.set(job.id, job);
-        return job;
-      });
-    },
-    async localDeleteStatus(id) {
-      local("delete");
-      return required(deletions.get(id));
-    },
-    async localTrashList() {
-      local("delete");
-      return { items: [], total: 0 };
-    },
-    async localTrashPolicy() {
-      local();
-      return { ...disabled, enabled: false, retentionDays: 0 };
-    },
-    updateLocalTrashPolicy: unavailable,
-    localStartPurge: unavailable,
-    localStartRestore: unavailable,
-    localSetPermissions: unavailable,
-    async localReadContent(path) {
-      const t = await fs.read(path),
-        name = baseName(t.relativePath),
-        extension = name.includes(".") ? name.slice(name.lastIndexOf(".")) : "",
-        writable = options.can("storage.local-file/edit");
-      return {
-        path: absolute(t.relativePath),
-        name,
-        extension,
-        language: extension.slice(1) || "plaintext",
-        sizeBytes: t.sizeBytes,
-        truncated: false,
-        isBinary: false,
-        editable: writable,
-        writable,
-        canSudoWrite: false,
-        modeOctal: "",
-        ownerName: "",
-        groupName: "",
-        modifiedAt: new Date(t.modifiedAtMs).toISOString(),
-        sha256: null,
-        content: t.content,
-      };
-    },
-    localWriteContent: (i) =>
-      change("edit", async (c) => {
-        if (i.expectedSha256) return unavailable();
-        const e = entry(await c.write(i.path, i.content));
-        return {
-          path: e.path,
-          sizeBytes: e.sizeBytes,
-          modifiedAt: e.modifiedAt,
-          sha256: "",
-          entry: e,
-        };
-      }),
-    async localCreateMediaTicket(path) {
-      const blob = await fs.download(path),
-        contentType = mediaType(path);
-      const { downloadUrl, expiresAt } = blobTicket(
-        blob.slice(0, blob.size, contentType),
-        options.signal,
+        ),
       );
-      return {
-        url: downloadUrl,
-        mediaKind: contentType.startsWith("audio")
-          ? "audio"
-          : contentType.startsWith("video")
-            ? "video"
-            : "image",
-        contentType,
-        sizeBytes: blob.size,
-        name: baseName(path),
-        expiresAt,
-      };
     },
-    async localIndexStatus() {
-      local();
-      return { databasePath: "", databaseBytes: 0, totalEntries: 0, scanningCount: 0, roots: [] };
+    localTree: (path, showHidden, sudo) => read("tree", { path, showHidden, sudo }),
+    localProperties: (path, sudo) => read("properties", { path, sudo }),
+    localSearch: (q) => read("search", q),
+    localCalculateSize: (path, sudo) =>
+      localRequest("calculate-size", () => local(), "POST", { path, sudo }),
+    localCreateDirectory: (parentPath, name, sudo) =>
+      change("create", "directories", { parentPath, name, sudo }),
+    localRename: (path, newName, sudo) => change("edit", "rename", { path, newName, sudo }),
+    localCopy: (input) => change("copy", "copy", input),
+    localMove: (input) => change("move", "move", input),
+    localStartDelete: (paths, permanent, sudo) =>
+      change("delete", "delete", { paths, permanent, sudo }),
+    localDeleteStatus: (id) =>
+      read("delete-jobs/" + encodeURIComponent(id), undefined, () => local("delete")),
+    localTrashList: (page, pageSize) => read("trash", { page, pageSize }, () => local("delete")),
+    localTrashPolicy: () => read("trash/policy"),
+    updateLocalTrashPolicy: (input) => change("delete", "trash/policy", input, "PUT"),
+    localStartPurge: (selection) => change("delete", "trash/purge", selection),
+    localStartRestore: (selection) => change("delete", "trash/restore", selection),
+    localSetPermissions: (input) => change("edit", "permissions", input),
+    localReadContent: (path, sudo) => read("content", { path, sudo }),
+    localWriteContent: (input) => change("edit", "content", input, "PUT"),
+    async localCreateMediaTicket(path, sudo) {
+      return parseLocalFileMediaTicket(
+        await localRequest("media-tickets", () => local(), "POST", { path, sudo }),
+        options.origin?.(),
+      );
     },
-    localScanIndex: unavailable,
-    localRemoveIndexRoot: unavailable,
-    localArchiveEntries: unavailable,
-    localCompress: (i) =>
-      change("create", async (c) => {
-        if (i.format !== "zip" || i.sourcePaths.length !== 1) return unavailable();
-        const sourcePath = relative(i.sourcePaths[0]),
-          targetPath = relative(i.targetPath);
-        if (
-          !sourcePath ||
-          !targetPath ||
-          sourcePath === targetPath ||
-          targetPath.startsWith(sourcePath + "/")
-        )
-          throw new Error("invalid_archive_path");
-        const archivePath = /\.zip$/i.test(targetPath) ? targetPath : targetPath + ".zip";
-        if (sourcePath === archivePath) throw new Error("invalid_archive_path");
-        if (!i.overwrite) await c.requireVacant(archivePath);
-        const item = await c.send<FileEntry>(files + "/zip", "POST", { sourcePath, targetPath });
-        return archive("compress", item.relativePath, [item]);
-      }),
-    localExtract: (i) =>
-      change("create", async (c) => {
-        if (i.conflictPolicy !== "overwrite" && (await c.existing(i.targetDirectory)).length)
-          return unavailable();
-        const d = await c.send<FileList>(files + "/unzip", "POST", {
-          sourcePath: relative(i.archivePath),
-          targetPath: relative(i.targetDirectory),
-        });
-        return archive("extract", d.currentPath, d.items);
-      }),
-    async localArchiveJob(id) {
-      local();
-      return required(archives.get(id));
-    },
-    localCancelArchiveJob: unavailable,
-
-    async localCreateUploadSession(i) {
-      local("create");
-      const chunkSizeBytes = i.chunkSizeBytes ?? maxFileBytes;
-      if (
-        !Number.isSafeInteger(i.totalBytes) ||
-        i.totalBytes < 0 ||
-        i.totalBytes > maxFileBytes ||
-        !Number.isSafeInteger(chunkSizeBytes) ||
-        chunkSizeBytes < 1
-      )
-        throw new Error("invalid_upload_size");
-      for (const [id, u] of uploads)
-        if (Date.parse(u.session.expiresAt) <= Date.now()) uploads.delete(id);
-      const session: DesktopLocalUploadSession = {
-        sessionId: createSnowflakeId(),
-        targetPath: absolute(relative(i.directoryPath, i.relativePath)),
-        totalBytes: i.totalBytes,
-        chunkSizeBytes,
-        totalParts: Math.ceil(i.totalBytes / chunkSizeBytes),
-        uploadedParts: [],
-        expiresAt: new Date(Date.now() + 3600000).toISOString(),
-      };
-      uploads.set(session.sessionId, {
-        session,
-        bytes: new Uint8Array(i.totalBytes),
-        overwrite: i.overwrite === true,
-      });
-      return { ...session };
-    },
-    async localGetUploadSession(id) {
-      local();
-      return { ...upload(id).session };
-    },
-    async localUploadPart(sessionId, partNumber, chunk) {
-      local("create");
-      const { session, bytes } = upload(sessionId);
-      const offset = (partNumber - 1) * session.chunkSizeBytes;
-      if (
-        !Number.isInteger(partNumber) ||
-        partNumber < 1 ||
-        partNumber > session.totalParts ||
-        chunk.length !== Math.min(session.chunkSizeBytes, bytes.length - offset)
-      )
-        throw new Error("invalid_part");
-      bytes.set(chunk, offset);
-      if (!session.uploadedParts.includes(partNumber))
-        session.uploadedParts = [...session.uploadedParts, partNumber].sort((a, b) => a - b);
-      return { sessionId, partNumber, uploadedParts: session.uploadedParts };
-    },
-    localCompleteUploadSession: (id) =>
-      change("create", async (c) => {
-        const { session, bytes, overwrite } = upload(id);
-        if (session.uploadedParts.length !== session.totalParts) throw new Error("missing_parts");
-        if (!overwrite) await c.requireVacant(session.targetPath);
-        if (!uploads.has(id)) throw new DOMException("cancelled", "AbortError");
-        const e = await c.upload(session.targetPath, bytes);
-        uploads.delete(id);
-        return { targetPath: absolute(e.relativePath), sizeBytes: e.sizeBytes };
-      }),
-    async localAbortUploadSession(id) {
-      local("create");
-      return { aborted: uploads.delete(id) };
-    },
+    localIndexStatus: (sudo) => read("index/status", { sudo }),
+    localScanIndex: (rootPath, watchEnabled, sudo) =>
+      change("edit", "index/scan", { rootPath, watchEnabled, sudo }),
+    localRemoveIndexRoot: (rootPath, sudo) =>
+      change("edit", requestUrl("index/roots", { rootPath, sudo }), undefined, "DELETE"),
+    localArchiveEntries: (path) => read("archives/entries", { path }),
+    localCompress: (input) => change("create", "archives/compress", input),
+    localExtract: (input) => change("create", "archives/extract", input),
+    localArchiveJob: (id) => read(archivePath(id)),
+    localCancelArchiveJob: (id) => change("create", archivePath(id) + "/cancel"),
+    localCreateUploadSession: (input) =>
+      localRequest("uploads", () => local("create"), "POST", input),
+    localGetUploadSession: (id) => read(uploadPath(id)),
+    localUploadPart: (id, partNumber, chunk) =>
+      localRequest(uploadPath(id) + "/parts/" + partNumber, () => local("create"), "PUT", chunk),
+    localCompleteUploadSession: (id) => change("create", uploadPath(id) + "/complete"),
+    localAbortUploadSession: (id) => localRequest(uploadPath(id), () => local("create"), "DELETE"),
     async localDownload(paths) {
       local();
-      for (const path of paths) {
-        if (options.tasks)
-          await startLocalDownload({
-            paths: [path],
-            tasks: options.tasks,
-            signal: options.signal,
-            registerCancellation: options.registerTaskCancellation,
-            checkAccess: () => local(),
-            ticket: () => this.localCreateDownloadTicket([path]),
-          });
-        else {
-          const t = await this.localCreateDownloadTicket([path]);
-          const a = document.createElement("a");
-          a.href = t.downloadUrl;
-          a.download = t.fileName;
-          a.click();
-        }
+      const ticket = () => this.localCreateDownloadTicket(paths);
+      if (options.tasks) {
+        await startLocalDownload({
+          paths,
+          tasks: options.tasks,
+          signal: options.signal,
+          registerCancellation: options.registerTaskCancellation,
+          checkAccess: () => local(),
+          ticket,
+        });
+      } else {
+        const t = await ticket();
+        const a = document.createElement("a");
+        a.href = t.downloadUrl;
+        a.download = t.fileName;
+        a.click();
       }
     },
-    async localCreateDownloadTicket(paths) {
-      if (paths.length !== 1) return unavailable();
-      const path = required(paths[0]);
-      return {
-        ...blobTicket(await fs.download(path), options.signal),
-        fileName: baseName(path),
-        isArchiveStream: false,
-      };
-    },
+    localCreateDownloadTicket: downloadTicket,
   };
 }

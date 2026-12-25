@@ -37,6 +37,7 @@ export interface CurrentUser {
   sudoElevated?: boolean;
   sudoElevatedUntil?: string | null;
   hostAgentConnected?: boolean;
+  preferredLocale?: string;
 }
 
 export interface MfaSetup {

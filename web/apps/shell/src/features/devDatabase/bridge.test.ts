@@ -35,19 +35,19 @@ beforeEach(() => vi.resetAllMocks());
 afterEach(() => vi.unstubAllGlobals());
 
 describe("devDatabase shell bridge", () => {
-  it("requires local read in both manifests and the current grants for the SQLite picker", () => {
+  it("uses the database app grant for the SQLite picker", () => {
     const local = "storage.local-file/read";
     const picker = { ...app, optionalPermissions: [local] };
     expect(canUseDevDatabase(picker, picker, [read, local], local)).toBe(true);
-    expect(canUseDevDatabase(picker, picker, [read], local)).toBe(false);
+    expect(canUseDevDatabase(picker, picker, [read], local)).toBe(true);
     expect(canUseDevDatabase(picker, picker, [local], local)).toBe(false);
-    expect(canUseDevDatabase(picker, app, [read, local], local)).toBe(false);
-    expect(canUseDevDatabase(app, picker, [read, local], local)).toBe(false);
+    expect(canUseDevDatabase(picker, app, [read, local], local)).toBe(true);
+    expect(canUseDevDatabase(app, picker, [read, local], local)).toBe(true);
   });
 
-  it("enforces devDatabase capability and granular permissions across all 15 endpoints", async () => {
+  it("checks the devDatabase capability and app grant across all 15 endpoints", async () => {
     expect(canUseDevDatabase(app, app, [read], read)).toBe(true);
-    expect(canUseDevDatabase(app, app, [read], query)).toBe(false);
+    expect(canUseDevDatabase(app, app, [read], query)).toBe(true);
     expect(canUseDevDatabase(app, app, [read, query], query)).toBe(true);
     expect(canUseDevDatabase(app, { ...app, devDatabase: false }, [read, manage], read)).toBe(
       false,

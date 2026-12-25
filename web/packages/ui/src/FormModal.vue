@@ -61,14 +61,21 @@ watch(
       maximized.value = false;
       if (!dialog.value.open) dialog.value.showModal();
       layout?.refresh();
-      const field = Array.from(
-        dialog.value.querySelectorAll<HTMLElement>(
-          '[data-modal-title-field]:not(:disabled):not([readonly]), .modal-body input:not([type="hidden"]):not(:disabled):not([readonly]), .modal-body textarea:not(:disabled):not([readonly]), .modal-body select:not(:disabled), .modal-body [contenteditable="true"]',
-        ),
-      ).find((element) => element.getClientRects().length > 0);
-      (props.initialFocus === "field" ? (field ?? cancelButton.value) : cancelButton.value)?.focus({
-        preventScroll: true,
-      });
+      const skipFocus =
+        window !== window.top && navigator.userActivation && !navigator.userActivation.isActive;
+      if (!skipFocus) {
+        const field = Array.from(
+          dialog.value.querySelectorAll<HTMLElement>(
+            '[data-modal-title-field]:not(:disabled):not([readonly]), .modal-body input:not([type="hidden"]):not(:disabled):not([readonly]), .modal-body textarea:not(:disabled):not([readonly]), .modal-body select:not(:disabled), .modal-body [contenteditable="true"]',
+          ),
+        ).find((element) => element.getClientRects().length > 0);
+        (props.initialFocus === "field"
+          ? (field ?? cancelButton.value)
+          : cancelButton.value
+        )?.focus({
+          preventScroll: true,
+        });
+      }
       motion.enter(dialog.value, undefined, "dialog");
     } else {
       motion.leave(

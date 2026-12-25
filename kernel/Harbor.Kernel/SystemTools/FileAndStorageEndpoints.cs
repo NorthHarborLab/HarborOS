@@ -367,6 +367,10 @@ internal sealed partial class CoreApi
             Directory.CreateDirectory(parent);
         }
 
+        if (ProtectedDatabase(destFull))
+        {
+            return Error(403, "path_forbidden");
+        }
         await File.WriteAllBytesAsync(destFull, rawBytes, Ct);
         var root = Path.GetFullPath(options.WorkspaceDirectory);
         return Results.Json(
@@ -587,9 +591,13 @@ internal sealed partial class CoreApi
         Ops.ExecuteInWriteTransactionAsync<IResult>(async (tx, _) =>
         {
             var isCreate = HttpMethods.IsPost(context.Request.Method);
+            if (input.Provider == "local")
+            {
+                input = input with { Endpoint = "local://~/.harbor/oss", AccessKeyId = "local", Region = "local" };
+            }
             if (string.IsNullOrWhiteSpace(input.Name) ||
-                input.Provider is not ("s3" or "r2" or "minio" or "oss") ||
-                !WebUrl(input.Endpoint) ||
+                input.Provider is not ("s3" or "r2" or "minio" or "oss" or "local") ||
+                (input.Provider != "local" && !WebUrl(input.Endpoint)) ||
                 string.IsNullOrWhiteSpace(input.BucketName) ||
                 string.IsNullOrWhiteSpace(input.AccessKeyId))
             {

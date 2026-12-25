@@ -47,10 +47,11 @@ export function createHostBackupBridge(options: HostAccess): DesktopHostBackup {
   }
   return {
     async list() {
-      const items = (await api.get<{ items: Backup[] }>(root)).items.map(item);
+      const data = await api.get<{ items: Backup[]; backupRootPath: string }>(root);
+      const items = data.items.map(item);
       return {
         canManage: api.can("manage"),
-        backupRootPath: "",
+        backupRootPath: data.backupRootPath,
         detectedSqliteDatabases: databases,
         totalSizeBytes: items.reduce((sum, r) => sum + r.sizeBytes, 0),
         items,

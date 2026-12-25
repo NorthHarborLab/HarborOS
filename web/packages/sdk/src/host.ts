@@ -137,14 +137,24 @@ import {
 import type {
   DesktopWidgets,
   DesktopAppBackend,
+  DesktopAppBackendStreamTicketRequest,
+  DesktopAppIntentEnvelope,
+  DesktopClipboard,
+  DesktopDialogs,
+  DesktopIntents,
   DesktopFileHandlers,
+  DesktopSaveFileDialogOptions,
   WidgetBounds,
   MonitorFrame,
   MonitorSubscription,
 } from "@desktop/contracts";
 export interface DesktopHostOptions {
   widgets?: DesktopWidgets;
-  appBackend?: DesktopAppBackend;
+  appBackend?: Pick<DesktopAppBackend, "request"> &
+    Partial<Pick<DesktopAppBackend, "createStreamTicket">>;
+  dialogs?: DesktopDialogs;
+  clipboard?: DesktopClipboard;
+  intents?: DesktopIntents;
   fileHandlers?: DesktopFileHandlers;
   monitor?: (id: string, options?: MonitorSubscription) => void;
   operationBridges?: readonly DesktopOperationBridge[];
@@ -391,6 +401,36 @@ export function createDesktopHost(options: DesktopHostOptions) {
           body: params.body,
         });
       }
+      case "appBackend.createStreamTicket": {
+        exactKeys(params, ["path", "query"]);
+        const backend = requireCapability(options.appBackend);
+        return requireCapability(backend.createStreamTicket).call(backend, {
+          path: requireString(params.path, "path"),
+          query: streamQuery(params.query),
+        });
+      }
+      case "dialogs.openFile":
+        return requireCapability(options.dialogs).openFile(fileDialogOptions(raw));
+      case "dialogs.openFiles":
+        return requireCapability(options.dialogs).openFiles(fileDialogOptions(raw));
+      case "dialogs.selectDirectory":
+        return requireCapability(options.dialogs).selectDirectory(fileDialogOptions(raw));
+      case "dialogs.saveFile":
+        return requireCapability(options.dialogs).saveFile(fileDialogOptions(raw, true));
+      case "clipboard.readText":
+        exactKeys(params, []);
+        return requireCapability(options.clipboard).readText();
+      case "clipboard.writeText":
+        exactKeys(params, ["text"]);
+        if (typeof params.text !== "string") throw invalid("text must be a string");
+        return requireCapability(options.clipboard).writeText(params.text);
+      case "intents.send":
+        exactKeys(params, ["appId", "intent", "payload"]);
+        return requireCapability(options.intents).send({
+          appId: requireString(params.appId, "appId"),
+          intent: requireString(params.intent, "intent"),
+          payload: params.payload,
+        });
       case "fileHandlers.list":
         exactKeys(params, ["extension", "isDirectory"]);
         return requireCapability(options.fileHandlers).list({
@@ -709,11 +749,17 @@ export function createDesktopHost(options: DesktopHostOptions) {
   resources.listen(window, "message", (event) => {
     void receive(event as MessageEvent);
   });
+  const emitIntent = (envelope: DesktopAppIntentEnvelope) => {
+    if (!context.widget && envelope.appId === context.appId) emit("intent-received", envelope);
+  };
+  if (!context.widget && options.intents)
+    resources.onDispose(options.intents.onReceive(emitIntent));
   const stopStorage = options.storage.onChange?.((value) => emit("storage-invalidated", value));
   if (stopStorage) resources.onDispose(stopStorage);
   let stopBadge: (() => void) | undefined;
   let stopNotifications: (() => void) | undefined;
   return {
+    emitIntent,
     emitWidgetResize(value: WidgetBounds) {
       if (context.widget) Object.assign(context.widget, value);
       emit("widget-resize", value);
@@ -853,6 +899,48 @@ function requireCapability<T>(value: T | undefined): T {
     throw Object.assign(new Error("Desktop capability is unavailable"), { code: "NOT_SUPPORTED" });
   return value;
 }
+
+function portalParams(value: unknown) {
+  const params = record(value);
+  const prototype: unknown = Object.getPrototypeOf(params);
+  if (prototype !== null && prototype !== Object.prototype)
+    throw invalid("Expected a plain object");
+  return params;
+}
+
+function streamQuery(value: unknown): DesktopAppBackendStreamTicketRequest["query"] {
+  if (value === undefined) return undefined;
+  const query = portalParams(value);
+  if (
+    Object.values(query).some(
+      (item) =>
+        item !== null &&
+        item !== undefined &&
+        typeof item !== "string" &&
+        typeof item !== "boolean" &&
+        !Number.isFinite(item),
+    )
+  )
+    throw invalid("Invalid stream query");
+  return query as DesktopAppBackendStreamTicketRequest["query"];
+}
+
+function fileDialogOptions(value: unknown, save = false): DesktopSaveFileDialogOptions | undefined {
+  if (value === undefined) return undefined;
+  const options = portalParams(value);
+  exactKeys(options, ["title", "initialPath", "accept", ...(save ? ["suggestedName"] : [])]);
+  optionalString(options.title, "title");
+  optionalString(options.initialPath, "initialPath");
+  optionalString(options.suggestedName, "suggestedName");
+  if (
+    options.accept !== undefined &&
+    (!Array.isArray(options.accept) ||
+      !options.accept.every((entry) => typeof entry === "string" && entry.length > 0))
+  )
+    throw invalid("Invalid file types");
+  return options;
+}
+
 function storageOptions(value: unknown) {
   const item = record(value);
   if (

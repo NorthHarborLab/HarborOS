@@ -33,7 +33,7 @@ const [ExecutorGrid, gridApi] = useVbenVxeGrid<ConfiguredTaskExecutorRecord>({
     cellConfig: { height: 52, padding: false },
     height: "100%",
     pagerConfig: { enabled: false },
-    rowConfig: { height: 52, isHover: true, keyField: "id" },
+    rowConfig: { isHover: true, keyField: "id" },
     toolbarConfig: { custom: true },
     proxyConfig: {
       ajax: {

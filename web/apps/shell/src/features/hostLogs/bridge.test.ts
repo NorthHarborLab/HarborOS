@@ -74,12 +74,20 @@ it("encodes journal filters and adapts entries and units", async () => {
 });
 it("maps toolchain binaries", async () => {
   reply("host/toolchain", {
+    osDescription: "Ubuntu",
+    kernelVersion: "6.18",
+    architecture: "X64",
+    aptSources: [{ entry: "deb stable", filePath: "/etc/apt/sources.list" }],
     items: [
       { name: "git", category: "tools", installed: true, binaryPath: "/bin/git", version: "1" },
     ],
   });
   expect(await client.toolchains()).toMatchObject({
     installedCount: 1,
+    osDescription: "Ubuntu",
+    kernelVersion: "6.18",
+    architecture: "X64",
+    registries: [{ ecosystem: "apt", source: "deb stable", configPath: "/etc/apt/sources.list" }],
     toolchains: [{ executablePath: "/bin/git" }],
   });
 });

@@ -50,59 +50,57 @@ vi.mock("@harbor/desktop-sdk/ui/theme", () => ({
   bindModuleTheme: () => ({ initialize: vi.fn(), stop: vi.fn() }),
 }));
 describe("Harbor Info foundation modules aggregation", () => {
-  it("registers all 10 embedded foundation modules in canonical order", () => {
+  it("registers all 8 embedded microkernel subsystems in canonical order", () => {
     expect(FOUNDATION_MODULES.map((item) => item.appId)).toEqual([
-      "harbor-identity",
-      "harbor-secrets",
-      "harbor-packages",
-      "harbor-audit",
-      "harbor-notification",
-      "harbor-ai",
-      "harbor-storage",
-      "harbor-tasks",
-      "harbor-host",
-      "harbor-dev-agent",
+      "coreDb",
+      "secretsDb",
+      "opsDb",
+      "aiDb",
+      "auditStore",
+      "hostAgent",
+      "packageSupervisor",
+      "cronScheduler",
     ]);
   });
 
-  it("aggregates all 10 healthy foundation modules", () => {
+  it("aggregates all 8 healthy microkernel subsystems", () => {
     const result = aggregateSystemStatus({
       project: "Harbor",
       ready: true,
       services: FOUNDATION_MODULES.map((item) => ({ appId: item.appId, ready: true })),
     });
     expect(result.ready).toBe(true);
-    expect(result.foundationTotal).toBe(10);
-    expect(result.foundationReadyCount).toBe(10);
+    expect(result.foundationTotal).toBe(8);
+    expect(result.foundationReadyCount).toBe(8);
     expect(result.degradedCount).toBe(0);
-    expect(result.modules).toHaveLength(10);
+    expect(result.modules).toHaveLength(8);
     expect(result.modules.every((item) => item.ready && item.reported)).toBe(true);
   });
 
-  it("marks unreported or unready foundation modules as degraded", () => {
+  it("marks unreported or unready microkernel subsystems as degraded", () => {
     const result = aggregateSystemStatus({
       project: "Harbor",
       ready: false,
       services: [
-        { appId: "harbor-identity", ready: true },
-        { appId: "harbor-secrets", ready: true },
-        { appId: "harbor-packages", ready: true },
-        { appId: "harbor-host", ready: false },
+        { appId: "coreDb", ready: true },
+        { appId: "secretsDb", ready: true },
+        { appId: "opsDb", ready: true },
+        { appId: "hostAgent", ready: false },
       ],
     });
     expect(result.ready).toBe(false);
-    expect(result.foundationTotal).toBe(10);
+    expect(result.foundationTotal).toBe(8);
     expect(result.foundationReadyCount).toBe(3);
-    expect(result.degradedCount).toBe(7);
-    const secrets = result.modules.find((item) => item.appId === "harbor-secrets");
-    expect(secrets).toMatchObject({ ready: true, reported: true, name: "密钥库" });
-    const packages = result.modules.find((item) => item.appId === "harbor-packages");
-    expect(packages).toMatchObject({ ready: true, reported: true, name: "桌面应用包" });
-    const devAgent = result.modules.find((item) => item.appId === "harbor-dev-agent");
-    expect(devAgent).toMatchObject({ ready: false, reported: false, name: "研发工作台" });
-    const host = result.modules.find((item) => item.appId === "harbor-host");
-    expect(host).toMatchObject({ ready: false, reported: true, name: "宿主机服务" });
-    expect(serviceMeta("harbor-host").recoveryHint).toContain("单体宿主");
+    expect(result.degradedCount).toBe(5);
+    const secrets = result.modules.find((item) => item.appId === "secretsDb");
+    expect(secrets).toMatchObject({ ready: true, reported: true });
+    const ops = result.modules.find((item) => item.appId === "opsDb");
+    expect(ops).toMatchObject({ ready: true, reported: true });
+    const cron = result.modules.find((item) => item.appId === "cronScheduler");
+    expect(cron).toMatchObject({ ready: false, reported: false });
+    const host = result.modules.find((item) => item.appId === "hostAgent");
+    expect(host).toMatchObject({ ready: false, reported: true });
+    expect(serviceMeta("hostAgent").recoveryHint).toBeTruthy();
   });
 });
 const values: SecurityValues = {
@@ -239,7 +237,7 @@ describe("useHarborInfo", () => {
   it("loads status first, reads security lazily and retains both tab snapshots", async () => {
     const manager = await mount();
     expect(manager.activeTab.value).toBe("status");
-    expect(manager.aggregated.value?.foundationReadyCount).toBe(10);
+    expect(manager.aggregated.value?.foundationReadyCount).toBe(8);
     expect(mocks.security).not.toHaveBeenCalled();
     await manager.selectTab("security");
     expect(manager.security.value).toEqual(initial);

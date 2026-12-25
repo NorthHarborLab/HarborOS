@@ -50,13 +50,16 @@ interface ChannelBridge extends DesktopNotificationsAdmin {
     input: DesktopNotificationChannelTestInput | NotificationInput,
   ): Promise<DesktopNotificationChannelTestResult>;
 }
-function channelInput(input: ChannelInput | DesktopNotificationChannelUpdate): ChannelInput {
+function channelInput(
+  input: ChannelInput | DesktopNotificationChannelUpdate,
+  fallbackKind?: Channel["kind"],
+): ChannelInput {
   if ("settingsJson" in input) {
-    const { kind, endpointOrTarget, minSeverity } = JSON.parse(input.settingsJson) as ChannelInput;
+    const parsed = JSON.parse(input.settingsJson) as Partial<ChannelInput> & { host?: string };
     return {
-      kind,
-      endpointOrTarget,
-      minSeverity,
+      kind: parsed.kind ?? fallbackKind ?? "webhook",
+      endpointOrTarget: parsed.endpointOrTarget ?? parsed.host ?? "",
+      minSeverity: parsed.minSeverity ?? "info",
       name: input.name,
       enabled: input.isEnabled,
       secretKeyRef: input.secretReference,
@@ -116,7 +119,11 @@ export function createNotificationsAdminBridge(options: {
       }),
     updateChannel: (id, input) =>
       write(async () => {
-        const row = await send<Channel>(target(id), "PUT", channelInput(input));
+        const row = await send<Channel>(
+          target(id),
+          "PUT",
+          channelInput(input, kinds.get(id) as Channel["kind"] | undefined),
+        );
         kinds.set(row.id, row.kind);
         return {
           code: row.id,

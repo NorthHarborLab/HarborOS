@@ -1,6 +1,7 @@
 import { reply } from "../hostServices/nativeTest";
 import type { AppManifest } from "@desktop/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { request } from "../auth/api";
 import type * as AuthApi from "../auth/api";
 import { canUseHostTerminal, createHostTerminalBridge } from "./bridge";
 import { resolveHostWebSocketUrl } from "./json";
@@ -58,9 +59,9 @@ describe("hostTerminal shell bridge and WebSocket URL resolution", () => {
     }
   });
 
-  it("enforces hostTerminal capability and distinct read, connect, and remote manage permissions", async () => {
+  it("checks the hostTerminal capability and app grant", async () => {
     expect(canUseHostTerminal(app, app, [read], read)).toBe(true);
-    expect(canUseHostTerminal(app, app, [read], connect)).toBe(false);
+    expect(canUseHostTerminal(app, app, [read], connect)).toBe(true);
     expect(canUseHostTerminal(app, app, [read, connect], connect)).toBe(true);
     expect(canUseHostTerminal(app, app, [read, manageRemote], manageRemote)).toBe(true);
 
@@ -107,7 +108,22 @@ describe("hostTerminal shell bridge and WebSocket URL resolution", () => {
       secretReference: "key",
     };
     reply("terminal/profiles", { items: [profile] });
-    expect((await bridge.remoteHosts()).items[0]).toMatchObject({
+    vi.mocked(request).mockResolvedValueOnce({
+      username: "dev",
+      homeDirectory: "/home/dev",
+      hostAgentConnected: true,
+      sudoActive: false,
+      allowSudo: true,
+    });
+    const hosts = await bridge.remoteHosts();
+    expect(hosts).toMatchObject({
+      localUsername: "dev",
+      localHomePath: "/home/dev",
+      allowSudo: true,
+      sudoElevated: false,
+      hostAgentConnected: true,
+    });
+    expect(hosts.items[0]).toMatchObject({
       id: profile.id,
       authType: "private-key",
       secretReference: "key",
@@ -120,7 +136,15 @@ describe("hostTerminal shell bridge and WebSocket URL resolution", () => {
       "terminal/ticket",
       { ticket: "a+b", wsPath: "/api/system/terminal/ws?ticket=a%2Bb", targetLabel: "Node" },
       "POST",
-      { profileId: profile.id, cols: 120, rows: 32 },
+      {
+        targetKind: "remote",
+        sudo: false,
+        cwd: null,
+        shell: null,
+        profileId: profile.id,
+        cols: 120,
+        rows: 32,
+      },
     );
     expect(
       await bridge.createTerminalTicket({
@@ -147,8 +171,63 @@ describe("hostTerminal shell bridge and WebSocket URL resolution", () => {
       "terminal/ticket",
       { ticket: "a", wsPath: "https://evil.test/ws?ticket=a", targetLabel: "local" },
       "POST",
-      { profileId: null, cols: 100, rows: 28 },
+      {
+        targetKind: "local",
+        sudo: false,
+        cwd: null,
+        shell: null,
+        profileId: null,
+        cols: 100,
+        rows: 28,
+      },
     );
     await expect(bridge.createTerminalTicket({ targetKind: "local" })).rejects.toThrow();
+  });
+});
+
+it("only elevates sudo tickets and reads secret and probe metadata", async () => {
+  const requestElevation = vi.fn(async () => ({
+    allowSudo: true,
+    isSuperAdmin: false,
+    elevated: true,
+    elevatedUntil: null,
+    remainingSeconds: 60,
+    requireMfa: false,
+    hostAgentConnected: true,
+  }));
+  const api = createHostTerminalBridge({
+    signal: new AbortController().signal,
+    active: () => true,
+    can: () => true,
+    origin: () => "https://desk.test",
+    coordinator: { requestElevation, status: undefined, isElevated: false },
+  });
+  const result = {
+    ticket: "local",
+    wsPath: "/api/system/terminal/ws?ticket=local",
+    targetLabel: "Dev",
+  };
+  const body = {
+    targetKind: "local",
+    profileId: null,
+    cwd: "/home/dev",
+    shell: "/bin/bash",
+    cols: 100,
+    rows: 28,
+  };
+  const input = { targetKind: "local" as const, cwd: body.cwd, shell: body.shell };
+  reply("terminal/ticket", result, "POST", { ...body, sudo: false });
+  await api.createTerminalTicket(input);
+  expect(requestElevation).not.toHaveBeenCalled();
+  reply("terminal/ticket", result, "POST", { ...body, sudo: true });
+  await api.createTerminalTicket({ ...input, sudo: true });
+  expect(requestElevation).toHaveBeenCalledOnce();
+  reply("secrets", { items: [{ secretKey: "test", name: "Key" }] });
+  expect(await api.secretOptions()).toMatchObject([{ reference: "test", label: "Key" }]);
+  reply("terminal/profiles/123/probe", { ok: true, banner: "SSH-2.0", latencyMs: 5 }, "POST");
+  expect(await api.probeRemoteHost("123")).toMatchObject({
+    reachable: true,
+    authenticated: false,
+    latencyMs: 5,
   });
 });

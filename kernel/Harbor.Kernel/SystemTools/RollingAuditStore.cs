@@ -127,8 +127,9 @@ public sealed class RollingAuditStore(string directory) : IDisposable
     /// <param name="search">关键词</param>
     /// <param name="limit">条数</param>
     /// <param name="ct">取消信号</param>
+    /// <param name="kind">可选的人员或系统审计范围</param>
     /// <returns>事件列表</returns>
-    internal async Task<AuditPage> Query(string month, string category, string search, int limit, CancellationToken ct)
+    internal async Task<AuditPage> Query(string month, string category, string search, int limit, CancellationToken ct, string? kind = null)
     {
         if (!Months().Contains(month))
         {
@@ -139,12 +140,14 @@ public sealed class RollingAuditStore(string directory) : IDisposable
         var items = await database.QueryListAsync("""
             SELECT id,category,action,actor_username,target,outcome,detail,client_ip,created_at_ms FROM audit_events
             WHERE ($category='' OR category=$category)
+            AND ($kind IS NULL OR ($kind='person')=(actor_account_id IS NOT NULL))
             AND instr(lower(concat_ws(' ',category,action,actor_username,target,outcome,detail,client_ip)),lower($search))>0
             ORDER BY created_at_ms DESC,id DESC LIMIT $limit
             """, r => new AuditEventDto(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3),
                 r.GetString(4), r.GetString(5), r.GetString(6), r.GetString(7), r.GetInt64(8)), p =>
         {
             p.AddWithValue("$category", category);
+            p.AddWithValue("$kind", (object?)kind ?? DBNull.Value);
             p.AddWithValue("$search", search);
             p.AddWithValue("$limit", limit);
         }, ct);

@@ -361,6 +361,11 @@ public static partial class HpkgArchiveBuilder
 
         if (manifest.Backend is not null)
         {
+            if (manifest.Backend.Lifecycle is not ("on-demand" or "daemon"))
+            {
+                throw new InvalidOperationException($"后端生命周期模式非法: {manifest.Backend.Lifecycle}");
+            }
+
             if (string.IsNullOrWhiteSpace(manifest.Backend.Entrypoint) ||
                 manifest.Backend.Entrypoint.Contains('/', StringComparison.Ordinal) ||
                 manifest.Backend.Entrypoint.Contains('\\', StringComparison.Ordinal) ||

@@ -27,6 +27,7 @@ internal sealed partial class CoreApi
     /// <param name="invoke">请求处理器包装委托</param>
     internal static void MapGatewayAndBackups(RouteGroupBuilder routes, Func<Func<CoreApi, Task<IResult>>, RequestDelegate> invoke)
     {
+        routes.MapGet("/system/gateway/status", invoke(api => api.WithAccess("harbor-gateway", api.GatewayStatus)));
         routes.MapGet("/system/gateway/routes", invoke(api =>
             api.WithAccess("harbor-gateway", () => api.ListGatewayRoutes())));
         routes.MapPost("/system/gateway/routes", invoke(api =>
@@ -340,7 +341,7 @@ internal sealed partial class CoreApi
                 r.GetString(8),
                 r.GetInt64(9)),
             cancellationToken: Ct);
-        return Results.Json(new BackupListResponse(items.ToArray()), KernelJsonContext.Default.BackupListResponse);
+        return Results.Json(new BackupListResponse(items.ToArray(), options.BackupsDirectory), KernelJsonContext.Default.BackupListResponse);
     }
 
     /// <summary>

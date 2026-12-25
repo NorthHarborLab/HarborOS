@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
@@ -77,7 +78,7 @@ public sealed class HarborKernelSdkClient : IDisposable
         _http = new HttpClient(handler)
         {
             BaseAddress = new Uri("http://harbor-kernel-sdk.local"),
-            Timeout = TimeSpan.FromSeconds(30),
+            Timeout = Timeout.InfiniteTimeSpan,
         };
         _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", instanceToken);
     }
@@ -104,7 +105,7 @@ public sealed class HarborKernelSdkClient : IDisposable
         SendAsync(
             HttpMethod.Get,
             "/sdk/v1/context",
-            bodyJson: null,
+            content: null,
             HarborAppSdkJsonContext.Default.HarborSdkContextResponse,
             cancellationToken);
 
@@ -118,7 +119,7 @@ public sealed class HarborKernelSdkClient : IDisposable
         SendAsync(
             HttpMethod.Get,
             $"/sdk/v1/secrets/{Uri.EscapeDataString(secretKey)}",
-            bodyJson: null,
+            content: null,
             HarborAppSdkJsonContext.Default.HarborSdkSecretResponse,
             cancellationToken);
 
@@ -134,7 +135,7 @@ public sealed class HarborKernelSdkClient : IDisposable
         SendAsync(
             HttpMethod.Post,
             "/sdk/v1/notifications/send",
-            JsonSerializer.Serialize(request, HarborAppSdkJsonContext.Default.HarborSdkNotificationRequest),
+            JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkNotificationRequest),
             HarborAppSdkJsonContext.Default.HarborSdkNotificationResponse,
             cancellationToken);
 
@@ -150,7 +151,7 @@ public sealed class HarborKernelSdkClient : IDisposable
         SendAsync(
             HttpMethod.Post,
             "/sdk/v1/ai/chat",
-            JsonSerializer.Serialize(request, HarborAppSdkJsonContext.Default.HarborSdkAiChatRequest),
+            JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkAiChatRequest),
             HarborAppSdkJsonContext.Default.HarborSdkAiChatResponse,
             cancellationToken);
 
@@ -166,7 +167,7 @@ public sealed class HarborKernelSdkClient : IDisposable
         SendAsync(
             HttpMethod.Get,
             $"/sdk/v1/workspace/list?path={Uri.EscapeDataString(relativePath)}",
-            bodyJson: null,
+            content: null,
             HarborAppSdkJsonContext.Default.HarborSdkWorkspaceListResponse,
             cancellationToken);
 
@@ -182,7 +183,7 @@ public sealed class HarborKernelSdkClient : IDisposable
         SendAsync(
             HttpMethod.Get,
             $"/sdk/v1/workspace/text?path={Uri.EscapeDataString(relativePath)}",
-            bodyJson: null,
+            content: null,
             HarborAppSdkJsonContext.Default.HarborSdkWorkspaceTextPayload,
             cancellationToken);
 
@@ -198,9 +199,496 @@ public sealed class HarborKernelSdkClient : IDisposable
         SendAsync(
             HttpMethod.Put,
             "/sdk/v1/workspace/text",
-            JsonSerializer.Serialize(payload, HarborAppSdkJsonContext.Default.HarborSdkWorkspaceTextPayload),
+            JsonBody(payload, HarborAppSdkJsonContext.Default.HarborSdkWorkspaceTextPayload),
             HarborAppSdkJsonContext.Default.HarborSdkWorkspaceTextPayload,
             cancellationToken);
+
+    /// <summary>
+    /// 查询用户所选文件或目录的授权信息
+    /// </summary>
+    /// <param name="grantToken">文件授权令牌</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>授权信息</returns>
+    public Task<HarborSdkFileGrantInfo> GetFileGrantInfoAsync(
+        string grantToken,
+        CancellationToken cancellationToken = default) =>
+        SendAsync(
+            HttpMethod.Get,
+            GrantPath(grantToken, "info"),
+            null,
+            HarborAppSdkJsonContext.Default.HarborSdkFileGrantInfo,
+            cancellationToken);
+
+    /// <summary>
+    /// 列举用户授权目录中的条目
+    /// </summary>
+    /// <param name="grantToken">文件授权令牌</param>
+    /// <param name="relativePath">授权目录内的可选相对路径</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>目录条目列表</returns>
+    public Task<HarborSdkFileGrantListResponse> ListFileGrantAsync(
+        string grantToken,
+        string? relativePath = null,
+        CancellationToken cancellationToken = default) =>
+        SendAsync(
+            HttpMethod.Get,
+            GrantPath(grantToken, "list", relativePath),
+            null,
+            HarborAppSdkJsonContext.Default.HarborSdkFileGrantListResponse,
+            cancellationToken);
+
+    /// <summary>
+    /// 读取授权文件的原始字节
+    /// </summary>
+    /// <param name="grantToken">文件授权令牌</param>
+    /// <param name="relativePath">授权目录内的可选相对路径</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>文件字节数组</returns>
+    public async Task<byte[]> ReadFileGrantBytesAsync(
+        string grantToken,
+        string? relativePath = null,
+        CancellationToken cancellationToken = default)
+    {
+        using (var request = new HttpRequestMessage(HttpMethod.Get, GrantPath(grantToken, "read", relativePath)))
+        {
+            using (var response = await SendCheckedAsync(request, cancellationToken).ConfigureAwait(false))
+            {
+                return await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 按 UTF-8 解码授权文件
+    /// </summary>
+    /// <param name="grantToken">文件授权令牌</param>
+    /// <param name="relativePath">授权目录内的可选相对路径</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>文件文本</returns>
+    public async Task<string> ReadFileGrantTextAsync(
+        string grantToken,
+        string? relativePath = null,
+        CancellationToken cancellationToken = default) =>
+        Encoding.UTF8.GetString(await ReadFileGrantBytesAsync(grantToken, relativePath, cancellationToken).ConfigureAwait(false));
+
+    /// <summary>
+    /// 向授权文件写入原始字节
+    /// </summary>
+    /// <param name="grantToken">文件授权令牌</param>
+    /// <param name="content">文件字节数组</param>
+    /// <param name="relativePath">授权目录内的可选相对路径</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>写入任务</returns>
+    public Task WriteFileGrantBytesAsync(
+        string grantToken,
+        byte[] content,
+        string? relativePath = null,
+        CancellationToken cancellationToken = default) =>
+        SendCommandAsync(
+            HttpMethod.Put,
+            GrantPath(grantToken, "write", relativePath),
+            new ByteArrayContent(content) { Headers = { ContentType = new MediaTypeHeaderValue("application/octet-stream") } },
+            cancellationToken);
+
+    /// <summary>
+    /// 列举当前软件的定时任务 (需 cron.schedule 能力)
+    /// </summary>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>定时任务列表</returns>
+    public Task<HarborSdkCronListResponse> ListCronJobsAsync(
+        CancellationToken cancellationToken = default) =>
+        SendAsync(
+            HttpMethod.Get,
+            "/sdk/v1/cron",
+            null,
+            HarborAppSdkJsonContext.Default.HarborSdkCronListResponse,
+            cancellationToken);
+
+    /// <summary>
+    /// 创建或更新定时任务 (需 cron.schedule 能力)
+    /// </summary>
+    /// <param name="request">任务配置</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>已保存的定时任务</returns>
+    public Task<HarborSdkCronJob> UpsertCronJobAsync(
+        HarborSdkCronJobRequest request,
+        CancellationToken cancellationToken = default) =>
+        SendAsync(
+            HttpMethod.Post,
+            "/sdk/v1/cron",
+            JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkCronJobRequest),
+            HarborAppSdkJsonContext.Default.HarborSdkCronJob,
+            cancellationToken);
+
+    /// <summary>
+    /// 删除定时任务 (需 cron.schedule 能力)
+    /// </summary>
+    /// <param name="jobKey">软件内任务键</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>删除任务</returns>
+    public Task DeleteCronJobAsync(
+        string jobKey,
+        CancellationToken cancellationToken = default) =>
+        SendCommandAsync(
+            HttpMethod.Delete,
+            $"/sdk/v1/cron/{Segment(jobKey)}",
+            null,
+            cancellationToken);
+
+    /// <summary>
+    /// 投递系统事件 (需 events.bus 能力)
+    /// </summary>
+    /// <param name="request">事件主题与载荷</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>事件回执</returns>
+    public Task<HarborSdkEventPublishResponse> PublishEventAsync(
+        HarborSdkEventPublishRequest request,
+        CancellationToken cancellationToken = default) =>
+        SendAsync(
+            HttpMethod.Post,
+            "/sdk/v1/events/publish",
+            JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkEventPublishRequest),
+            HarborAppSdkJsonContext.Default.HarborSdkEventPublishResponse,
+            cancellationToken);
+
+    /// <summary>
+    /// 从游标之后拉取系统事件 (需 events.bus 能力)
+    /// </summary>
+    /// <param name="topic">事件主题</param>
+    /// <param name="afterId">上次读取的事件序号</param>
+    /// <param name="limit">单次读取上限</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>新事件列表</returns>
+    public Task<HarborSdkEventPollResponse> PollEventsAsync(
+        string topic,
+        long afterId = 0,
+        int limit = 100,
+        CancellationToken cancellationToken = default) =>
+        SendAsync(
+            HttpMethod.Get,
+            FormattableString.Invariant($"/sdk/v1/events/poll?topic={Uri.EscapeDataString(topic)}&afterId={afterId}&limit={limit}"),
+            null,
+            HarborAppSdkJsonContext.Default.HarborSdkEventPollResponse,
+            cancellationToken);
+
+    /// <summary>
+    /// 通过内核执行受控宿主机命令
+    /// </summary>
+    /// <param name="request">命令参数与执行约束</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>命令执行结果</returns>
+    public Task<HarborSdkHostExecResponse> ExecHostCommandAsync(
+        HarborSdkHostExecRequest request,
+        CancellationToken cancellationToken = default) =>
+        SendAsync(
+            HttpMethod.Post,
+            "/sdk/v1/host/exec",
+            JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkHostExecRequest),
+            HarborAppSdkJsonContext.Default.HarborSdkHostExecResponse,
+            cancellationToken,
+            request.TimeoutSeconds);
+
+    /// <summary>
+    /// 创建受控宿主机伪终端
+    /// </summary>
+    /// <param name="request">伪终端启动配置</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>新会话信息</returns>
+    public Task<HarborSdkHostPtyOpenResponse> OpenHostPtyAsync(
+        HarborSdkHostPtyOpenRequest request,
+        CancellationToken cancellationToken = default) =>
+        SendAsync(
+            HttpMethod.Post,
+            "/sdk/v1/host/pty",
+            JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkHostPtyOpenRequest),
+            HarborAppSdkJsonContext.Default.HarborSdkHostPtyOpenResponse,
+            cancellationToken);
+
+    /// <summary>
+    /// 向伪终端写入输入文本
+    /// </summary>
+    /// <param name="sessionId">伪终端会话标识</param>
+    /// <param name="data">输入文本</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>写入任务</returns>
+    public Task WriteHostPtyInputAsync(
+        string sessionId,
+        string data,
+        CancellationToken cancellationToken = default) =>
+        SendCommandAsync(
+            HttpMethod.Post,
+            $"/sdk/v1/host/pty/{Segment(sessionId)}/input",
+            JsonBody(new HarborSdkHostPtyInputRequest(data), HarborAppSdkJsonContext.Default.HarborSdkHostPtyInputRequest),
+            cancellationToken);
+
+    /// <summary>
+    /// 调整伪终端的行列数
+    /// </summary>
+    /// <param name="sessionId">伪终端会话标识</param>
+    /// <param name="cols">终端列数</param>
+    /// <param name="rows">终端行数</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>调整任务</returns>
+    public Task ResizeHostPtyAsync(
+        string sessionId,
+        int cols,
+        int rows,
+        CancellationToken cancellationToken = default) =>
+        SendCommandAsync(
+            HttpMethod.Post,
+            $"/sdk/v1/host/pty/{Segment(sessionId)}/resize",
+            JsonBody(new HarborSdkHostPtyResizeRequest(cols, rows), HarborAppSdkJsonContext.Default.HarborSdkHostPtyResizeRequest),
+            cancellationToken);
+
+    /// <summary>
+    /// 读取伪终端增量输出
+    /// </summary>
+    /// <param name="sessionId">伪终端会话标识</param>
+    /// <param name="afterOffset">上次读取的偏移量</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>输出文本与下一偏移量</returns>
+    public Task<HarborSdkHostPtyOutputResponse> ReadHostPtyOutputAsync(
+        string sessionId,
+        long? afterOffset = null,
+        CancellationToken cancellationToken = default) =>
+        SendAsync(
+            HttpMethod.Get,
+            $"/sdk/v1/host/pty/{Segment(sessionId)}/read" +
+            (afterOffset is null ? "" : FormattableString.Invariant($"?afterOffset={afterOffset}")),
+            null,
+            HarborAppSdkJsonContext.Default.HarborSdkHostPtyOutputResponse,
+            cancellationToken);
+
+    /// <summary>
+    /// 关闭伪终端会话
+    /// </summary>
+    /// <param name="sessionId">伪终端会话标识</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>关闭任务</returns>
+    public Task CloseHostPtyAsync(
+        string sessionId,
+        CancellationToken cancellationToken = default) =>
+        SendCommandAsync(
+            HttpMethod.Delete,
+            $"/sdk/v1/host/pty/{Segment(sessionId)}",
+            null,
+            cancellationToken);
+
+    /// <summary>
+    /// 通过内核转发受控 Docker 请求
+    /// </summary>
+    /// <param name="request">Docker 请求参数</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>代理响应</returns>
+    public Task<HarborSdkDockerProxyResponse> ProxyDockerAsync(
+        HarborSdkDockerProxyRequest request,
+        CancellationToken cancellationToken = default) =>
+        SendAsync(
+            HttpMethod.Post,
+            "/sdk/v1/host/docker",
+            JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkDockerProxyRequest),
+            HarborAppSdkJsonContext.Default.HarborSdkDockerProxyResponse,
+            cancellationToken);
+
+    /// <summary>
+    /// 申请软件专属托管数据库
+    /// </summary>
+    /// <param name="request">数据库配置请求</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>数据库配置</returns>
+    public Task<HarborSdkDatabaseProvisionResponse> ProvisionDatabaseAsync(
+        HarborSdkDatabaseProvisionRequest request,
+        CancellationToken cancellationToken = default) =>
+        SendAsync(
+            HttpMethod.Post,
+            "/sdk/v1/databases/provision",
+            JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkDatabaseProvisionRequest),
+            HarborAppSdkJsonContext.Default.HarborSdkDatabaseProvisionResponse,
+            cancellationToken);
+
+    /// <summary>
+    /// 申请软件专属托管缓存
+    /// </summary>
+    /// <param name="request">缓存配置请求</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>缓存配置</returns>
+    public Task<HarborSdkCacheProvisionResponse> ProvisionCacheAsync(
+        HarborSdkCacheProvisionRequest request,
+        CancellationToken cancellationToken = default) =>
+        SendAsync(
+            HttpMethod.Post,
+            "/sdk/v1/cache/provision",
+            JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkCacheProvisionRequest),
+            HarborAppSdkJsonContext.Default.HarborSdkCacheProvisionResponse,
+            cancellationToken);
+
+    /// <summary>
+    /// 调用系统 AI 生成文本向量 (需 ai.invoke 能力)
+    /// </summary>
+    /// <param name="request">文本向量请求</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>文本向量与用量</returns>
+    public Task<HarborSdkAiEmbeddingResponse> CreateEmbeddingsAsync(
+        HarborSdkAiEmbeddingRequest request,
+        CancellationToken cancellationToken = default) =>
+        SendAsync(
+            HttpMethod.Post,
+            "/sdk/v1/ai/embeddings",
+            JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkAiEmbeddingRequest),
+            HarborAppSdkJsonContext.Default.HarborSdkAiEmbeddingResponse,
+            cancellationToken);
+
+    /// <summary>
+    /// 逐行读取系统 AI 推送的 SSE 对话增量 (需 ai.invoke 能力)
+    /// </summary>
+    /// <param name="request">对话请求</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>按到达顺序返回的增量序列</returns>
+    public async IAsyncEnumerable<HarborSdkAiStreamChunk> StreamChatCompletionAsync(
+        HarborSdkAiChatRequest request,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        using (var message = new HttpRequestMessage(HttpMethod.Post, "/sdk/v1/ai/chat/stream"))
+        {
+            message.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+            message.Content = JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkAiChatRequest);
+            using (var response = await SendCheckedAsync(message, cancellationToken, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false))
+            {
+                var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+                using (var reader = new StreamReader(stream, Encoding.UTF8))
+                {
+                    while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        if (!line.StartsWith("data:", StringComparison.Ordinal))
+                        {
+                            continue;
+                        }
+
+                        var data = line[5..].Trim();
+                        if (data == "[DONE]")
+                        {
+                            yield break;
+                        }
+
+                        if (data.Length == 0)
+                        {
+                            continue;
+                        }
+
+                        var chunk = JsonSerializer.Deserialize(data, HarborAppSdkJsonContext.Default.HarborSdkAiStreamChunk)
+                                    ?? throw new HarborSdkException(502, "sdk_empty_response", "Kernel SDK returned null chunk");
+                        yield return chunk;
+                        if (chunk.Done)
+                        {
+                            yield break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// 校验并编码单个路由段, 避免标识被解释为相对路径
+    /// </summary>
+    /// <param name="value">未经编码的标识</param>
+    /// <returns>可嵌入路径的标识</returns>
+    private static string Segment(string value)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(value);
+        if (value is "." or "..")
+        {
+            throw new ArgumentException("路由标识不能为相对目录", nameof(value));
+        }
+
+        return Uri.EscapeDataString(value);
+    }
+
+    /// <summary>
+    /// 生成授权文件操作的请求路径
+    /// </summary>
+    /// <param name="token">授权令牌</param>
+    /// <param name="operation">操作名称</param>
+    /// <param name="relativePath">可选相对路径</param>
+    /// <returns>包含可选路径参数的请求地址</returns>
+    private static string GrantPath(string token, string operation, string? relativePath = null) =>
+        $"/sdk/v1/file-grants/{Segment(token)}/{operation}" +
+        (relativePath is null ? "" : $"?path={Uri.EscapeDataString(relativePath)}");
+
+    /// <summary>
+    /// 使用源生成元数据构造具有明确字节长度的 JSON 请求体
+    /// </summary>
+    /// <typeparam name="T">请求契约类型</typeparam>
+    /// <param name="value">请求数据</param>
+    /// <param name="typeInfo">源生成请求元数据</param>
+    /// <returns>UTF-8 编码的 JSON 请求内容</returns>
+    private static HttpContent JsonBody<T>(T value, JsonTypeInfo<T> typeInfo) =>
+        new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(value, typeInfo))
+        {
+            Headers = { ContentType = new MediaTypeHeaderValue("application/json") },
+        };
+
+    /// <summary>
+    /// 执行无需解析成功响应体的命令
+    /// </summary>
+    /// <param name="method">请求方法</param>
+    /// <param name="path">请求路径</param>
+    /// <param name="content">可选请求内容</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>请求完成任务</returns>
+    private async Task SendCommandAsync(HttpMethod method, string path, HttpContent? content, CancellationToken ct)
+    {
+        using (var request = new HttpRequestMessage(method, path) { Content = content })
+        {
+            var response = await SendCheckedAsync(request, ct).ConfigureAwait(false);
+            response.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// 发送认证请求并将网关错误统一转换为 SDK 异常
+    /// </summary>
+    /// <param name="request">请求消息</param>
+    /// <param name="ct">取消令牌</param>
+    /// <param name="completion">响应缓冲策略</param>
+    /// <param name="executionSeconds">可选命令执行时限, 为长命令额外预留传输时间</param>
+    /// <returns>交由调用方释放的成功响应</returns>
+    private async Task<HttpResponseMessage> SendCheckedAsync(
+        HttpRequestMessage request,
+        CancellationToken ct,
+        HttpCompletionOption completion = HttpCompletionOption.ResponseContentRead,
+        int? executionSeconds = null)
+    {
+        HttpResponseMessage response;
+        using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct))
+        {
+            var seconds = Math.Max(30L, executionSeconds.GetValueOrDefault() + 5L);
+            timeout.CancelAfter(TimeSpan.FromMilliseconds(Math.Min(seconds * 1000, uint.MaxValue - 1)));
+            response = await _http.SendAsync(request, completion, timeout.Token).ConfigureAwait(false);
+        }
+
+        if (response.IsSuccessStatusCode)
+        {
+            return response;
+        }
+
+        using (response)
+        {
+            HarborSdkErrorResponse? error = null;
+            try
+            {
+                error = await response.Content.ReadFromJsonAsync(HarborAppSdkJsonContext.Default.HarborSdkErrorResponse, ct).ConfigureAwait(false);
+            }
+            catch (JsonException)
+            {
+                // 非 JSON 错误页保留原始状态码
+            }
+
+            var status = (int)response.StatusCode;
+            throw new HarborSdkException(status, error?.Code ?? $"http_{status}", error?.Message ?? $"Kernel SDK returned HTTP {status}");
+        }
+    }
 
     /// <summary>
     /// 释放内部套接字 HTTP 客户端资源
@@ -213,46 +701,26 @@ public sealed class HarborKernelSdkClient : IDisposable
     /// <typeparam name="TResult">响应契约类型</typeparam>
     /// <param name="method">HTTP 方法</param>
     /// <param name="path">请求路径</param>
-    /// <param name="bodyJson">可选序列化请求体</param>
+    /// <param name="content">可选序列化请求体</param>
     /// <param name="typeInfo">源生成响应类型元数据</param>
     /// <param name="ct">取消令牌</param>
+    /// <param name="executionSeconds">可选命令执行时限秒数</param>
     /// <returns>反序列化后的强类型结果</returns>
     private async Task<TResult> SendAsync<TResult>(
         HttpMethod method,
         string path,
-        string? bodyJson,
+        HttpContent? content,
         JsonTypeInfo<TResult> typeInfo,
-        CancellationToken ct)
+        CancellationToken ct,
+        int? executionSeconds = null)
     {
-        using var req = new HttpRequestMessage(method, path);
-        if (bodyJson is not null)
+        using (var request = new HttpRequestMessage(method, path) { Content = content })
         {
-            req.Content = new StringContent(bodyJson, Encoding.UTF8, "application/json");
-        }
-
-        using var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
-        var raw = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        if (!resp.IsSuccessStatusCode)
-        {
-            HarborSdkErrorResponse? err = null;
-            if (!string.IsNullOrWhiteSpace(raw))
+            using (var response = await SendCheckedAsync(request, ct, executionSeconds: executionSeconds).ConfigureAwait(false))
             {
-                try
-                {
-                    err = JsonSerializer.Deserialize(raw, HarborAppSdkJsonContext.Default.HarborSdkErrorResponse);
-                }
-                catch (JsonException)
-                {
-                }
+                return await response.Content.ReadFromJsonAsync(typeInfo, ct).ConfigureAwait(false)
+                       ?? throw new HarborSdkException(502, "sdk_empty_response", "Kernel SDK returned null payload");
             }
-
-            throw new HarborSdkException(
-                (int)resp.StatusCode,
-                err?.Code ?? $"http_{(int)resp.StatusCode}",
-                err?.Message ?? $"Kernel SDK returned HTTP {(int)resp.StatusCode}");
         }
-
-        return JsonSerializer.Deserialize(raw, typeInfo)
-               ?? throw new HarborSdkException(502, "sdk_empty_response", "Kernel SDK returned null payload");
     }
 }

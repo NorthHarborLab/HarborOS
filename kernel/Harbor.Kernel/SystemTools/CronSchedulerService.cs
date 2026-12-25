@@ -14,8 +14,9 @@ namespace Harbor.Kernel.SystemTools;
 /// <param name="client">外部客户端</param>
 /// <param name="audit">审计服务</param>
 /// <param name="logger">日志服务</param>
+/// <param name="supervisor">应用进程监管器</param>
 internal sealed class CronSchedulerService(SqliteDatabase core, SqliteDatabase ops, HttpClient client,
-    RollingAuditStore audit, ILogger<CronSchedulerService> logger) : BackgroundService
+    RollingAuditStore audit, ILogger<CronSchedulerService> logger, Packages.AppProcessSupervisor? supervisor = null) : BackgroundService
 {
     /// <summary>
     /// 任务查询列
@@ -65,6 +66,10 @@ internal sealed class CronSchedulerService(SqliteDatabase core, SqliteDatabase o
         {
             try
             {
+                if (supervisor != null)
+                {
+                    await RunAppJobs(stoppingToken);
+                }
                 var ids = await core.QueryListAsync("SELECT id FROM cron_jobs WHERE enabled=1 AND next_run_ms<=$now ORDER BY next_run_ms",
                     r => r.GetString(0), p => p.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()), stoppingToken);
                 foreach (var id in ids)
@@ -187,6 +192,69 @@ internal sealed class CronSchedulerService(SqliteDatabase core, SqliteDatabase o
                 response.EnsureSuccessStatusCode();
                 return $"HTTP {(int)response.StatusCode}";
             }
+        }
+    }
+
+    /// <summary>
+    /// 领取当前到期的应用回调并重新核验能力
+    /// </summary>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>异步任务</returns>
+    private async Task RunAppJobs(CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var due = await ops.QueryListAsync("""
+            SELECT app_id,job_key,cron_expression,target_url,payload_json,next_run_ms
+            FROM cron_jobs WHERE enabled=1 AND next_run_ms<=$now ORDER BY next_run_ms
+            """, r => (App: r.GetString(0), Key: r.GetString(1), Cron: r.GetString(2), Url: r.GetString(3),
+                Payload: r.GetNullableString(4), Due: r.GetInt64(5)), p => p.AddWithValue("$now", now.ToUnixTimeMilliseconds()), ct);
+        foreach (var job in due)
+        {
+            var prefix = $"app://{job.App}/";
+            if (!job.Url.StartsWith(prefix, StringComparison.Ordinal) || !CronScheduleParser.TryComputeNextUtc(job.Cron, now, out var next))
+            {
+                continue;
+            }
+            var claimed = await ops.ExecuteWriteAsync("""
+                UPDATE cron_jobs SET next_run_ms=$next,last_status='running'
+                WHERE app_id=$app AND job_key=$key AND next_run_ms=$due AND enabled=1
+                """, p =>
+            {
+                p.AddWithValue("$next", next.ToUnixTimeMilliseconds());
+                p.AddWithValue("$app", job.App);
+                p.AddWithValue("$key", job.Key);
+                p.AddWithValue("$due", job.Due);
+            }, ct);
+            if (claimed == 0)
+            {
+                continue;
+            }
+            var status = "denied";
+            try
+            {
+                if (await core.QueryScalarInt64Async("""
+                    SELECT count(*) FROM installed_apps i JOIN app_capability_grants g ON i.app_id=g.app_id
+                    WHERE i.enabled=1 AND g.app_id=$id AND g.capability='cron.schedule'
+                    """, p => p.AddWithValue("$id", job.App), ct) != 0)
+                {
+                    await supervisor!.RunCronAsync(job.App, job.Url[prefix.Length..], job.Payload, ct);
+                    status = "success";
+                }
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                logger.LogWarning(ex, "Cron failed for {AppId}", job.App);
+                status = "failed";
+            }
+            await ops.ExecuteWriteAsync("""
+                UPDATE cron_jobs SET last_status=$status WHERE app_id=$app AND job_key=$key AND next_run_ms=$next
+                """, p =>
+            {
+                p.AddWithValue("$status", status);
+                p.AddWithValue("$app", job.App);
+                p.AddWithValue("$key", job.Key);
+                p.AddWithValue("$next", next.ToUnixTimeMilliseconds());
+            }, ct);
         }
     }
 }

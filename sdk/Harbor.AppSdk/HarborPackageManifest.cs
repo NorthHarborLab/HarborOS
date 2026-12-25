@@ -16,9 +16,56 @@ public sealed record HarborWindowSize(
 /// </summary>
 /// <param name="Entrypoint">server/&lt;rid&gt;/ 目录下的相对可执行文件名</param>
 /// <param name="IdleTimeoutSeconds">无活跃请求与流连接后的自动休眠秒数, 默认 300 秒</param>
+/// <param name="Lifecycle">运行模式 (on-demand 或 daemon)</param>
+/// <param name="MaxMemoryMb">可选内存上限 (MB)</param>
+/// <param name="CpuQuotaPercent">可选 CPU 配额百分比</param>
+/// <param name="Hooks">可选生命周期回调配置</param>
 public sealed record HarborAppBackendSpec(
     string Entrypoint,
-    int IdleTimeoutSeconds = 300);
+    int IdleTimeoutSeconds = 300,
+    string Lifecycle = "on-demand",
+    int? MaxMemoryMb = null,
+    int? CpuQuotaPercent = null,
+    HarborAppLifecycleHooks? Hooks = null);
+
+/// <summary>
+/// 描述软件生命周期各阶段的可选回调路径
+/// </summary>
+/// <param name="OnInstallPath">首次安装路径</param>
+/// <param name="OnUpgradePath">版本升级路径</param>
+/// <param name="OnUninstallPath">卸载路径</param>
+/// <param name="OnShutdownPath">进程关闭路径</param>
+public sealed record HarborAppLifecycleHooks(
+    string? OnInstallPath = null,
+    string? OnUpgradePath = null,
+    string? OnUninstallPath = null,
+    string? OnShutdownPath = null);
+
+/// <summary>
+/// 描述软件可接收的桌面意图
+/// </summary>
+/// <param name="Id">意图标识</param>
+/// <param name="Name">默认名称</param>
+/// <param name="Description">用途说明</param>
+/// <param name="Locales">可选本地化名称与说明</param>
+public sealed record HarborAppIntentDefinition(
+    string Id,
+    string Name,
+    string Description,
+    IReadOnlyDictionary<string, HarborPackageLocalizedText>? Locales = null);
+
+/// <summary>
+/// 描述软件向桌面命令面板注册的命令
+/// </summary>
+/// <param name="Id">命令标识</param>
+/// <param name="Title">默认标题</param>
+/// <param name="Keywords">检索关键词</param>
+/// <param name="Locales">可选本地化名称与说明</param>
+public sealed record HarborAppCommandDefinition(
+    string Id,
+    string Title,
+    IReadOnlyList<string>? Keywords = null,
+    IReadOnlyDictionary<string, HarborPackageLocalizedText>? Locales = null);
 
 /// <summary>
 /// 描述 .hpkg 安装包在特定语言区域下的本地化显示名称与简介
@@ -118,6 +165,8 @@ public sealed record HarborFileHandlerDefinition(
 /// <param name="AptDependencies">可选宿主机系统级 APT 软件包及最低版本依赖列表</param>
 /// <param name="Widgets">可选向桌面注册的小组件声明列表</param>
 /// <param name="FileHandlers">可选向 Harbor File 注册的文件扩展名与文件夹右键打开方式列表</param>
+/// <param name="Intents">可选桌面意图声明列表</param>
+/// <param name="Commands">可选桌面命令声明列表</param>
 public sealed record HarborPackageManifest(
     int SchemaVersion,
     string Id,
@@ -133,7 +182,9 @@ public sealed record HarborPackageManifest(
     IReadOnlyDictionary<string, HarborPackageLocalizedText>? Locales = null,
     IReadOnlyList<HarborAptDependency>? AptDependencies = null,
     IReadOnlyList<HarborWidgetDefinition>? Widgets = null,
-    IReadOnlyList<HarborFileHandlerDefinition>? FileHandlers = null);
+    IReadOnlyList<HarborFileHandlerDefinition>? FileHandlers = null,
+    IReadOnlyList<HarborAppIntentDefinition>? Intents = null,
+    IReadOnlyList<HarborAppCommandDefinition>? Commands = null);
 
 /// <summary>
 /// 描述 .hpkg 安装包内单个已归档成员文件的摘要条目
@@ -180,6 +231,13 @@ public sealed record HarborPackageSignature(
 [JsonSerializable(typeof(HarborFileHandlerDefinition))]
 [JsonSerializable(typeof(HarborFileHandlerDefinition[]))]
 [JsonSerializable(typeof(IReadOnlyList<HarborFileHandlerDefinition>))]
+[JsonSerializable(typeof(HarborAppLifecycleHooks))]
+[JsonSerializable(typeof(HarborAppIntentDefinition))]
+[JsonSerializable(typeof(HarborAppCommandDefinition))]
+[JsonSerializable(typeof(IReadOnlyList<HarborAppIntentDefinition>))]
+[JsonSerializable(typeof(IReadOnlyList<HarborAppCommandDefinition>))]
+[JsonSerializable(typeof(HarborAppIntentDefinition[]))]
+[JsonSerializable(typeof(HarborAppCommandDefinition[]))]
 [JsonSerializable(typeof(HarborPackageManifest))]
 [JsonSerializable(typeof(HarborPackageFileDigest))]
 [JsonSerializable(typeof(HarborPackageSignature))]
@@ -194,6 +252,36 @@ public sealed record HarborPackageSignature(
 [JsonSerializable(typeof(HarborSdkWorkspaceEntry[]))]
 [JsonSerializable(typeof(HarborSdkWorkspaceListResponse))]
 [JsonSerializable(typeof(HarborSdkWorkspaceTextPayload))]
+[JsonSerializable(typeof(HarborSdkFileGrantInfo))]
+[JsonSerializable(typeof(HarborSdkFileGrantListResponse))]
+[JsonSerializable(typeof(HarborSdkCronJobRequest))]
+[JsonSerializable(typeof(HarborSdkCronJob))]
+[JsonSerializable(typeof(HarborSdkCronListResponse))]
+[JsonSerializable(typeof(HarborSdkEventPublishRequest))]
+[JsonSerializable(typeof(HarborSdkEventPublishResponse))]
+[JsonSerializable(typeof(HarborSdkEvent))]
+[JsonSerializable(typeof(HarborSdkEventPollResponse))]
+[JsonSerializable(typeof(HarborSdkHostExecRequest))]
+[JsonSerializable(typeof(HarborSdkHostExecResponse))]
+[JsonSerializable(typeof(HarborSdkHostPtyOpenRequest))]
+[JsonSerializable(typeof(HarborSdkHostPtyOpenResponse))]
+[JsonSerializable(typeof(HarborSdkHostPtyInputRequest))]
+[JsonSerializable(typeof(HarborSdkHostPtyResizeRequest))]
+[JsonSerializable(typeof(HarborSdkHostPtyOutputResponse))]
+[JsonSerializable(typeof(HarborSdkDockerProxyRequest))]
+[JsonSerializable(typeof(HarborSdkDockerProxyResponse))]
+[JsonSerializable(typeof(HarborSdkDatabaseProvisionRequest))]
+[JsonSerializable(typeof(HarborSdkDatabaseProvisionResponse))]
+[JsonSerializable(typeof(HarborSdkCacheProvisionRequest))]
+[JsonSerializable(typeof(HarborSdkCacheProvisionResponse))]
+[JsonSerializable(typeof(HarborSdkAiMessage))]
+[JsonSerializable(typeof(HarborSdkAiToolDefinition))]
+[JsonSerializable(typeof(HarborSdkAiToolCall))]
+[JsonSerializable(typeof(HarborSdkAiStreamChunk))]
+[JsonSerializable(typeof(HarborSdkAiEmbeddingRequest))]
+[JsonSerializable(typeof(HarborSdkAiEmbeddingResponse))]
+[JsonSerializable(typeof(HarborDevSessionRequest))]
+[JsonSerializable(typeof(HarborDevSessionResponse))]
 [JsonSerializable(typeof(HarborSdkErrorResponse))]
 public sealed partial class HarborAppSdkJsonContext : JsonSerializerContext
 {

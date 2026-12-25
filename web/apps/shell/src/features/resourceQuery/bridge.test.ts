@@ -16,51 +16,43 @@ const schema: DesktopResourceQuerySchema = {
   view: { filters: [], sortableFields: [], defaultSort: [] },
 };
 
-it("uses the fixed access endpoint and never permits undeclared module resources", async () => {
+it("returns null without a snapshot and never calls the retired access endpoint", async () => {
   const bridge = createResourceQueryBridge({
     signal: new AbortController().signal,
     active: () => true,
     can: (permission) => permission === "config.parameter/read",
   });
-  vi.mocked(request).mockResolvedValue({ querySchema: schema });
-  await expect(bridge.schema("config.parameter", "read")).resolves.toEqual(schema);
-  expect(request).toHaveBeenCalledWith(
-    "/api/identity/admin/access?queryResource=config.parameter&queryAction=read",
-    expect.objectContaining({ signal: expect.any(AbortSignal) }),
-  );
+  await expect(bridge.schema("config.parameter", "read")).resolves.toBeNull();
   await expect(bridge.schema("identity.person", "read")).rejects.toMatchObject({ status: 403 });
   await expect(bridge.schema("../identity", "read")).rejects.toMatchObject({ status: 400 });
-  expect(request).toHaveBeenCalledTimes(1);
+  expect(request).not.toHaveBeenCalled();
 });
 
-it("discards a schema after lock, close or permission revocation while the request is pending", async () => {
+it("discards a cached schema on lock and rejects mismatched schemas", async () => {
   let active = true;
+  const entry = {
+    resource: schema.resource,
+    action: schema.action,
+    querySchema: schema,
+    resourceFields: [],
+    visibleFields: [],
+    plaintextFields: [],
+    editableFields: [],
+  };
   const bridge = createResourceQueryBridge({
     signal: new AbortController().signal,
     active: () => active,
     can: () => true,
+    snapshot: () => ({ version: "1", entries: [entry] }),
   });
-  vi.mocked(request).mockImplementation(async () => {
-    active = false;
-    return { querySchema: schema };
-  });
-  await expect(bridge.schema("config.parameter", "read")).rejects.toMatchObject({ status: 403 });
-});
-
-it("accepts explicit absent capabilities but rejects broken, mismatched and failed schema responses", async () => {
-  const bridge = createResourceQueryBridge({
-    signal: new AbortController().signal,
-    active: () => true,
-    can: () => true,
-  });
-  vi.mocked(request).mockResolvedValue({ querySchema: null });
-  await expect(bridge.schema("config.parameter", "read")).resolves.toBeNull();
-  for (const response of [{}, { querySchema: { ...schema, resource: "identity.person" } }]) {
-    vi.mocked(request).mockResolvedValue(response);
-    await expect(bridge.schema("config.parameter", "read")).rejects.toThrow("响应无效");
-  }
-  vi.mocked(request).mockRejectedValue(Object.assign(new Error("无权限"), { status: 403 }));
-  await expect(bridge.schema("config.parameter", "read")).rejects.toMatchObject({ status: 403 });
+  const result = bridge.schema(schema.resource, "read");
+  active = false;
+  await expect(result).rejects.toMatchObject({ status: 403 });
+  active = true;
+  entry.querySchema = { ...schema, resource: "identity.person" };
+  await expect(bridge.schema(schema.resource, "read")).rejects.toThrow("响应无效");
+  await expect(bridge.schema("identity.person", "read")).resolves.toBeNull();
+  expect(request).not.toHaveBeenCalled();
 });
 
 it("caches complete options across windows, fences permissions and invalidates without querying tables", async () => {

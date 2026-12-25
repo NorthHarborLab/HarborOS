@@ -59,7 +59,7 @@ internal sealed partial class CoreApi
             return ex switch
             {
                 { ErrorCode: "protected_pid" } => Error(403, "protected_pid"),
-                { StatusCode: 400 } => Error(),
+                { StatusCode: >= 400 and < 500 } => Error(ex.StatusCode, ex.ErrorCode),
                 { StatusCode: 503 } => Error(503, "host_bridge_unavailable"),
                 _ => Error(502, "host_command_failed")
             };
@@ -264,7 +264,11 @@ internal sealed partial class CoreApi
     {
         var items = HostBridge.IsSocketPresent ? await HostBridge.InvokeAsync("host.toolchain.inspect", null,
             HostBridgeJsonContext.Default.HostToolchainEntryArray, Ct) : await HostCommandRunner.InspectAsync(Ct);
-        return Results.Json(new ToolchainInspectionResponse(items), KernelJsonContext.Default.ToolchainInspectionResponse);
+        return Results.Json(new ToolchainInspectionResponse(items,
+            File.Exists("/etc/os-release") ? File.ReadLines("/etc/os-release").FirstOrDefault(line =>
+                line.StartsWith("PRETTY_NAME=", StringComparison.Ordinal))?[12..].Trim('"') ?? "" : "",
+            File.Exists("/proc/sys/kernel/osrelease") ? File.ReadAllText("/proc/sys/kernel/osrelease").Trim() : "",
+            System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString(), HostCommandRunner.Sources()), KernelJsonContext.Default.ToolchainInspectionResponse);
     }
 
     /// <summary>

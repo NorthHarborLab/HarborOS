@@ -6,6 +6,7 @@
     <OptimizationPreference>Size</OptimizationPreference>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Templates/*.tpl" LogicalName="%(Filename)" WithCulture="false" />
     <ProjectReference Include="../Harbor.AppSdk/Harbor.AppSdk.csproj" />
     <ProjectReference Include="../../kernel/Harbor.Crypto/Harbor.Crypto.csproj" />
   </ItemGroup>

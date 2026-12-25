@@ -32,7 +32,7 @@ beforeEach(() => vi.resetAllMocks());
 describe("hostDocker shell bridge", () => {
   it("enforces hostDocker capability, resolves container exec wsUrl, and routes all Docker endpoints", async () => {
     expect(canUseHostDocker(app, app, [read], read)).toBe(true);
-    expect(canUseHostDocker(app, app, [read], manage)).toBe(false);
+    expect(canUseHostDocker(app, app, [read], manage)).toBe(true);
     expect(canUseHostDocker(app, app, [read, manage], manage)).toBe(true);
 
     const signal = new AbortController().signal;

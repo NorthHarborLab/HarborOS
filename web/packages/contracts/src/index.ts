@@ -1,5 +1,11 @@
 import type { DesktopWidgetContext, DesktopWidgets } from "./widgets";
-import type { DesktopAppBackendMethod, DesktopFileHandlersMethod } from "./appBackend";
+import type {
+  DesktopAppBackendMethod,
+  DesktopClipboardMethod,
+  DesktopDialogsMethod,
+  DesktopFileHandlersMethod,
+  DesktopIntentsMethod,
+} from "./appBackend";
 export * from "./id";
 export * from "./intents";
 export type * from "./appBackend";
@@ -171,6 +177,7 @@ export type DesktopEventName =
   | "badge-changed"
   | "notification"
   | "notification-opened"
+  | "intent-received"
   | "window-opened"
   | "window-settings"
   | "reminder-fired"
@@ -182,7 +189,10 @@ export type DesktopEventName =
 export type DesktopMethod =
   | `widgets.${keyof DesktopWidgets}`
   | DesktopAppBackendMethod
+  | DesktopClipboardMethod
+  | DesktopDialogsMethod
   | DesktopFileHandlersMethod
+  | DesktopIntentsMethod
   | "monitor.start"
   | "monitor.stop"
   | DesktopScheduledTaskMethod
@@ -399,6 +409,7 @@ const DESKTOP_EVENTS = new Set<unknown>([
   "badge-changed",
   "notification",
   "notification-opened",
+  "intent-received",
   "window-opened",
   "window-settings",
   "reminder-fired",

@@ -515,6 +515,9 @@ public sealed partial class HpkgPackageInstaller
             }
         }
 
+        var upgrade = await _coreDb.QueryScalarInt64Async("SELECT count(*) FROM installed_apps WHERE app_id=$id",
+            p => p.AddWithValue("$id", manifest.Id), ct) != 0;
+        using var pause = _supervisor.PauseDaemon(manifest.Id);
         await _supervisor.StopAppAsync(manifest.Id, ct);
 
         var publicWebDir = Path.GetFullPath(Path.Combine(_options.PublicPackagesDirectory, manifest.Id, manifest.Version));
@@ -643,6 +646,8 @@ public sealed partial class HpkgPackageInstaller
             }
         }, ct);
 
+        var hooks = manifest.Backend?.Hooks;
+        await _supervisor.HookAsync(manifest.Id, upgrade ? hooks?.OnUpgradePath : hooks?.OnInstallPath, ct);
         return (manifest, sigDoc.KeyId, aptInstallLog);
     }
 
@@ -667,6 +672,11 @@ public sealed partial class HpkgPackageInstaller
                 $"System package '{appId}' cannot be uninstalled");
         }
 
+        using var pause = _supervisor.PauseDaemon(appId);
+        var hook = await _coreDb.QueryScalarStringAsync(
+            "SELECT json_extract(manifest_json,'$.backend.hooks.onUninstallPath') FROM installed_apps WHERE app_id=$id AND enabled=1",
+            p => p.AddWithValue("$id", appId), ct);
+        await _supervisor.HookAsync(appId, hook, ct);
         await _supervisor.StopAppAsync(appId, ct);
 
         var deleted = await _coreDb.ExecuteInWriteTransactionAsync(async (tx, token) =>

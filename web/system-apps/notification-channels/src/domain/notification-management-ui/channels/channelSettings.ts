@@ -6,11 +6,19 @@ import type {
 } from "@harbor/desktop-sdk";
 import { senderSecretReferenceView } from "./senderSecretReference";
 
+export type ChannelKind = "email" | "telegram" | "webhook";
+export function channelKind(row: Pick<Channel, "id" | "adapterCode"> | string): ChannelKind | "" {
+  const value = typeof row === "string" ? row : (row.adapterCode ?? row.id);
+  if (value === "email" || value === "smtp") return "email";
+  if (value === "telegram") return "telegram";
+  if (value === "webhook") return "webhook";
+  return "";
+}
 type ConfigurableChannel = Channel &
   Required<Pick<Channel, "name" | "isEnabled" | "version" | "settingsJson" | "secretReference">>;
 export function canConfigure(row: Channel): row is ConfigurableChannel {
   return (
-    (row.id === "email" || row.id === "telegram") &&
+    channelKind(row) !== "" &&
     row.name !== undefined &&
     row.isEnabled !== undefined &&
     row.version !== undefined &&
@@ -46,6 +54,7 @@ export function channelDraft(
     fromAddress: text("fromAddress"),
     fromName: text("fromName"),
     timeoutSeconds: Number(values.timeoutSeconds ?? 10),
+    endpointOrTarget: text("endpointOrTarget"),
   };
 }
 export type ChannelDraft = ReturnType<typeof channelDraft>;
@@ -61,11 +70,13 @@ export function channelUpdate(code: string, draft: ChannelDraft): DesktopNotific
   const secretReference = draft.secretReference || null;
   if (secretReference && senderSecretReferenceView(secretReference).kind === "invalid")
     throw new Error("请选择有效的密钥库引用");
+  const kind = channelKind(code);
   const host = draft.host.trim(),
     fromAddress = draft.fromAddress.trim(),
     username = draft.username.trim(),
-    fromName = draft.fromName.trim();
-  if (code === "email") {
+    fromName = draft.fromName.trim(),
+    endpointOrTarget = draft.endpointOrTarget.trim();
+  if (kind === "email") {
     if (isEnabled && (!host || !fromAddress))
       throw new Error("启用邮件前请填写 SMTP 主机和发件地址");
     if (fromAddress && !rules.email.test(fromAddress)) throw new Error("发件地址格式无效");
@@ -73,18 +84,22 @@ export function channelUpdate(code: string, draft: ChannelDraft): DesktopNotific
       throw new Error("SMTP 端口应为 1 至 65535 的整数");
     if ([host, fromAddress, username, fromName].some((value) => value.length > 500))
       throw new Error("邮件设置每项最多 500 字");
-  } else if (code === "telegram") {
+  } else if (kind === "telegram") {
     if (
       !Number.isInteger(timeoutSeconds) ||
       timeoutSeconds < rules.timeout.min ||
       timeoutSeconds > rules.timeout.max
     )
       throw new Error("超时应为 2 至 60 秒的整数");
+  } else if (kind === "webhook") {
+    if (isEnabled && !endpointOrTarget) throw new Error("启用 Webhook 前请填写回调地址");
+    if (endpointOrTarget && !/^https?:\/\/\S+$/i.test(endpointOrTarget))
+      throw new Error("Webhook 地址必须以 http:// 或 https:// 开头");
   } else throw new Error("不支持的渠道");
-  if (isEnabled && (code === "telegram" || username) && !secretReference)
+  if (isEnabled && (kind === "telegram" || (kind === "email" && username)) && !secretReference)
     throw new Error("请为此渠道选择密钥库引用");
   const settings =
-    code === "email"
+    kind === "email"
       ? {
           host: host || undefined,
           port,
@@ -93,14 +108,19 @@ export function channelUpdate(code: string, draft: ChannelDraft): DesktopNotific
           fromAddress: fromAddress || undefined,
           fromName: fromName || undefined,
         }
-      : { timeoutSeconds };
+      : kind === "webhook"
+        ? { kind: "webhook", endpointOrTarget, minSeverity: "info" }
+        : { timeoutSeconds };
   return { name, isEnabled, secretReference, version, settingsJson: JSON.stringify(settings) };
 }
 export function testTarget(code: string, target: string) {
+  const kind = channelKind(code);
   const value = target.trim();
-  if (code === "email" && (!rules.email.test(value) || value.length > 320))
+  if (kind === "email" && (!rules.email.test(value) || value.length > 320))
     return "请填写有效的收件邮箱";
-  if (code === "telegram" && (!value || value.length > 64))
+  if (kind === "telegram" && (!value || value.length > 64))
     return "请填写不超过 64 字的 Telegram 会话标识";
+  if (kind === "webhook" && (!value || !/^https?:\/\/\S+$/i.test(value)))
+    return "请填写有效的 http:// 或 https:// 目标地址";
   return "";
 }

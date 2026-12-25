@@ -1680,9 +1680,9 @@ describe("devWorkbench shell bridge", () => {
     protocol = "app-server";
     await expect(bridge.discoverEngine(id, "custom")).rejects.toThrow("协议");
   });
-  it("enforces devWorkbench capability and granular project, session execute, and approval permissions", async () => {
+  it("checks the devWorkbench capability and app grant", async () => {
     expect(canUseDevWorkbench(app, app, [readProject], readProject)).toBe(true);
-    expect(canUseDevWorkbench(app, app, [readProject], executeSession)).toBe(false);
+    expect(canUseDevWorkbench(app, app, [readProject], executeSession)).toBe(true);
     expect(canUseDevWorkbench(app, app, [readProject, executeSession], executeSession)).toBe(true);
     expect(canUseDevWorkbench(app, app, [readProject, approveSession], approveSession)).toBe(true);
 

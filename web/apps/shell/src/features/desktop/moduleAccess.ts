@@ -1,21 +1,15 @@
 import type { AppManifest } from "@desktop/core";
 import { canOpenApp } from "@desktop/core";
 
-const declares = (app: AppManifest, permission: string) =>
-  app.permissions.includes(permission) || (app.optionalPermissions?.includes(permission) ?? false);
-
 export function canUseModulePermission(
   app: AppManifest,
   current: AppManifest | undefined,
   permissions: readonly string[],
-  permission: string,
+  permission?: string,
 ): boolean {
-  return Boolean(
-    current &&
-    declares(app, permission) &&
-    declares(current, permission) &&
-    permissions.includes(permission),
-  );
+  // The legacy SDK supplies an action name. The OS grants access to the application.
+  void permission;
+  return !!current && canOpenApp(app, permissions) && canOpenApp(current, permissions);
 }
 
 /** Resolve notification scope from both trusted manifests, never from iframe parameters. */

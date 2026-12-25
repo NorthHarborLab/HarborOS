@@ -3,12 +3,12 @@ using Harbor.Crypto;
 namespace Harbor.Packager;
 
 /// <summary>
-/// HarborOS 全栈安装包 (.hpkg) 密钥生成, 打包签名与离线校验 CLI 入口
+/// HarborOS 全栈软件开发与打包签名 CLI 入口
 /// </summary>
 public static class Program
 {
     /// <summary>
-    /// 执行打包器子命令 (keygen, pack, verify)
+    /// 执行开发工具子命令 (new, dev, keygen, pack, verify)
     /// </summary>
     /// <param name="args">命令行参数</param>
     /// <returns>零表示成功, 非零表示参数或校验失败</returns>
@@ -23,6 +23,24 @@ public static class Program
         try
         {
             var command = args[0];
+            if (args.Length >= 2 && !args[1].StartsWith("--", StringComparison.Ordinal))
+            {
+                if (command == "new")
+                {
+                    var options = ParseOptions(args, "--dir", "--name", "--daemon");
+                    AppScaffolder.Create(args[1], options.GetValueOrDefault("--dir", args[1]),
+                        options.GetValueOrDefault("--name", args[1]), options.ContainsKey("--daemon"));
+                    return 0;
+                }
+
+                if (command == "dev")
+                {
+                    var options = ParseOptions(args, "--kernel", "--frontend-port", "--backend-socket", "--cookie");
+                    DevSessionRunner.RunAsync(args[1], options).GetAwaiter().GetResult();
+                    return 0;
+                }
+            }
+
             if (command == "keygen" && args.Length == 3)
             {
                 var (pubPem, privPem) = PackageSigner.GenerateKeyPair();
@@ -86,11 +104,47 @@ public static class Program
     }
 
     /// <summary>
+    /// 解析开发命令的位置参数之后的选项
+    /// </summary>
+    /// <param name="args">原始命令行参数</param>
+    /// <param name="allowed">允许的选项名称</param>
+    /// <returns>已校验的选项字典</returns>
+    private static Dictionary<string, string> ParseOptions(string[] args, params string[] allowed)
+    {
+        var options = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (var i = 2; i < args.Length; i++)
+        {
+            var key = args[i];
+            if (!allowed.Contains(key) || options.ContainsKey(key))
+            {
+                throw new ArgumentException("Unknown or duplicate option");
+            }
+
+            if (key == "--daemon")
+            {
+                options.Add(key, "true");
+                continue;
+            }
+
+            if (++i == args.Length || args[i].StartsWith("--", StringComparison.Ordinal) || string.IsNullOrWhiteSpace(args[i]))
+            {
+                throw new ArgumentException($"Missing value for {key}");
+            }
+
+            options.Add(key, args[i]);
+        }
+
+        return options;
+    }
+
+    /// <summary>
     /// 打印 CLI 标准用法说明
     /// </summary>
     private static void PrintUsage()
     {
         Console.Error.WriteLine("Usage:");
+        Console.Error.WriteLine("  harbor-cli new <app-id> [--dir <output-dir>] [--name <display-name>] [--daemon]");
+        Console.Error.WriteLine("  harbor-cli dev <project-dir> [--kernel http://127.0.0.1:81] [--frontend-port 5173] [--backend-socket /tmp/harbor-dev.sock] [--cookie <cookie>]");
         Console.Error.WriteLine("  harbor-packager keygen <private.pem> <public.pem>");
         Console.Error.WriteLine("  harbor-packager pack <source-dir> <output.hpkg> <private.pem> <public.pem>");
         Console.Error.WriteLine("  harbor-packager verify <package.hpkg> <public.pem>");

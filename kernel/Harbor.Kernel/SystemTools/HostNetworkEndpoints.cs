@@ -1,3 +1,4 @@
+using Harbor.HostBridge;
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Net;
@@ -21,7 +22,7 @@ internal sealed partial class CoreApi
     internal static void MapHostNetwork(RouteGroupBuilder routes, Func<Func<CoreApi, Task<IResult>>, RequestDelegate> invoke)
     {
         routes.MapGet("/system/host/network", invoke(api =>
-            api.WithAccess("harbor-net", () => api.GetHostNetworkSnapshot())));
+            api.WithAccess("harbor-net", () => api.HostResult(api.GetHostNetworkSnapshot))));
         routes.MapPost("/system/host/network/preview-ticket", invoke(api =>
             api.WithAccess("harbor-net", async () => await api.IssueDevPreviewTicket(await api.Read(KernelJsonContext.Default.DevPreviewTicketInput)), "network.preview-ticket")));
     }
@@ -30,10 +31,13 @@ internal sealed partial class CoreApi
     /// 采集宿主机网络接口地址与活动 TCP/UDP 监听端口快照
     /// </summary>
     /// <returns>网络综合快照响应</returns>
-    private Task<IResult> GetHostNetworkSnapshot()
+    private async Task<IResult> GetHostNetworkSnapshot()
     {
         var interfaces = CollectNetworkInterfaces();
-        var inodeMap = BuildSocketInodeProcessMap();
+        var entries = HostBridge.IsSocketPresent
+            ? await HostBridge.InvokeAsync("host.network.inodes", null, HostBridgeJsonContext.Default.HostSocketInodeEntryArray, Ct)
+            : BuildSocketInodeProcessMap().ToArray();
+        var inodeMap = entries.ToLookup(entry => entry.Inode);
         var ports = new List<ListeningPortDto>();
         ParseProcNetTable("/proc/net/tcp", "tcp", isIpv6: false, onlyListen: true, inodeMap, ports);
         ParseProcNetTable("/proc/net/tcp6", "tcp6", isIpv6: true, onlyListen: true, inodeMap, ports);
@@ -43,6 +47,11 @@ internal sealed partial class CoreApi
         var orderedPorts = ports
             .OrderBy(p => p.Port)
             .ThenBy(p => p.Protocol, StringComparer.Ordinal)
+            .ThenBy(p => p.LocalAddress, StringComparer.Ordinal)
+            .ThenBy(p => p.Pid)
+            .ThenBy(p => p.ProcessName, StringComparer.Ordinal)
+            .ThenBy(p => p.Cwd, StringComparer.Ordinal)
+            .DistinctBy(p => (p.Protocol, p.LocalAddress, p.Port, p.Pid))
             .ToArray();
         var desktopConfig = ThreeOriginResolver.BuildDesktopConfig(context, options, KernelApplication.KernelVersion);
         var dto = new HostNetworkSnapshotDto(
@@ -50,7 +59,7 @@ internal sealed partial class CoreApi
             orderedPorts,
             desktopConfig.DevPreviewOrigin,
             Now);
-        return Task.FromResult(Results.Json(dto, KernelJsonContext.Default.HostNetworkSnapshotDto));
+        return Results.Json(dto, KernelJsonContext.Default.HostNetworkSnapshotDto);
     }
 
     /// <summary>
@@ -127,9 +136,9 @@ internal sealed partial class CoreApi
     /// 扫描当前可见 /proc/[pid]/fd 符号链接以建立 socket inode 到进程 PID 和名称的映射表
     /// </summary>
     /// <returns>以 inode 编号为键的进程元组字典</returns>
-    private static Dictionary<ulong, (int Pid, string Name)> BuildSocketInodeProcessMap()
+    private static List<HostSocketInodeEntry> BuildSocketInodeProcessMap()
     {
-        var map = new Dictionary<ulong, (int Pid, string Name)>();
+        var map = new List<HostSocketInodeEntry>();
         if (!Directory.Exists("/proc"))
         {
             return map;
@@ -168,7 +177,7 @@ internal sealed partial class CoreApi
                             procName = File.Exists(commPath) ? File.ReadAllText(commPath).Trim() : $"pid:{pid}";
                         }
 
-                        map.TryAdd(inode, (pid, procName));
+                        map.Add(new(inode, pid, procName, new DirectoryInfo(Path.Combine(procDir, "cwd")).LinkTarget));
                     }
                 }
             }
@@ -194,7 +203,7 @@ internal sealed partial class CoreApi
         string protocol,
         bool isIpv6,
         bool onlyListen,
-        Dictionary<ulong, (int Pid, string Name)> inodeMap,
+        ILookup<ulong, HostSocketInodeEntry> inodeMap,
         List<ListeningPortDto> results)
     {
         if (!File.Exists(procFilePath))
@@ -244,22 +253,12 @@ internal sealed partial class CoreApi
                 continue;
             }
 
-            int? ownerPid = null;
-            var ownerName = string.Empty;
-            if (ulong.TryParse(cols[9], out var inode) && inode > 0 && inodeMap.TryGetValue(inode, out var owner))
+            ulong.TryParse(cols[9], out var inode);
+            foreach (var owner in inodeMap[inode].DefaultIfEmpty())
             {
-                ownerPid = owner.Pid;
-                ownerName = owner.Name;
+                results.Add(new ListeningPortDto(protocol, ipText, port, onlyListen ? "LISTEN" : "UNCONN",
+                    owner?.Pid, owner?.ProcessName ?? "", isLoopback, owner?.Cwd));
             }
-
-            results.Add(new ListeningPortDto(
-                protocol,
-                ipText,
-                port,
-                onlyListen ? "LISTEN" : "UNCONN",
-                ownerPid,
-                ownerName,
-                isLoopback));
         }
     }
 

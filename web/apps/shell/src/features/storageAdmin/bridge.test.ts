@@ -152,100 +152,123 @@ it("lists metadata only with both grants and rechecks them after a read", async 
   await expect(bridge.providerSecretRecords()).rejects.toMatchObject({ status: 403 });
   expect(request).toHaveBeenCalledTimes(3);
 });
-it("lists relative paths and converts file metadata", async () => {
-  reply("files/list?path=docs", { currentPath: "docs", rootPath: "/var/workspace", items: [item] });
-  expect(await local.localEntries({ path: "/docs", page: 1, pageSize: 10 })).toMatchObject({
+function localReply(path: string, result: unknown, method = "GET", body?: object) {
+  vi.mocked(request).mockImplementationOnce(async (url, init) => {
+    expect(url).toBe("/api/storage/local-files/" + path);
+    expect(init?.signal).toBe(options.signal);
+    expect(init?.method).toBe(method);
+    expect(typeof init?.body === "string" ? JSON.parse(init.body) : init?.body).toEqual(body);
+    return result;
+  });
+}
+it("passes through Linux places, mounts, indexed listings and POSIX metadata", async () => {
+  const places = {
+    homePath: "/home/dev",
+    currentUser: "dev",
+    currentUid: 1001,
+    allowSudo: true,
+    sudoElevated: false,
+    hostAgentConnected: true,
+    places: ["主目录", "桌面", "文档", "下载", "图片"].map((name) => ({ name })),
+    mounts: [{ mountPath: "/data" }],
+  };
+  localReply("places", places);
+  expect(await local.localPlaces()).toEqual(places);
+  const listing = {
     currentPath: "/docs",
-    parentPath: "/",
-    items: [{ path: "/docs/a.txt", entryKind: "file" }],
-  });
+    indexed: true,
+    writable: false,
+    blockedReason: "readonly",
+    items: [
+      {
+        modeOctal: "0640",
+        ownerName: "dev",
+        groupName: "users",
+        symlinkTarget: "a.txt",
+        sizeIndexed: true,
+      },
+    ],
+  };
+  localReply("entries?path=%2Fdocs&page=1&pageSize=10", listing);
+  expect(await local.localEntries({ path: "/docs", page: 1, pageSize: 10 })).toEqual(listing);
 });
-it("uses GET and PUT text and never sends shell-only fields", async () => {
-  reply("files/text?path=docs%2Fa.txt", { ...item, content: "hi" });
-  expect((await local.localReadContent("/docs/a.txt", true)).content).toBe("hi");
-  reply("files/text", item, "PUT", { relativePath: "docs/a.txt", content: "hi" });
-  expect(
-    (await local.localWriteContent({ path: "/docs/a.txt", content: "hi", sudo: true })).sizeBytes,
-  ).toBe(2);
+it("forwards content hashes and sudo without rewriting absolute paths", async () => {
+  const path = "/docs/a.txt";
+  localReply("content?path=%2Fdocs%2Fa.txt&sudo=true", { content: "hi" });
+  expect((await local.localReadContent(path, true)).content).toBe("hi");
+  const input = { path, content: "hi", expectedSha256: "hash", sudo: true };
+  localReply("content", { sizeBytes: 2 }, "PUT", input);
+  expect((await local.localWriteContent(input)).sizeBytes).toBe(2);
 });
-it("creates, renames and permanently deletes workspace paths", async () => {
-  reply("files/mkdir", { ...item, name: "docs", relativePath: "docs", isDirectory: true }, "POST", {
-    relativePath: "docs",
-  });
+it("creates and renames files and waits for kernel deletion and restore jobs", async () => {
+  localReply("directories", { entryKind: "directory" }, "POST", { parentPath: "/", name: "docs" });
   expect((await local.localCreateDirectory("/", "docs")).entryKind).toBe("directory");
-  reply("files/rename", item, "POST", { sourcePath: "docs/b.txt", targetName: "a.txt" });
-  await local.localRename("/docs/b.txt", "a.txt");
-  reply("files?path=docs%2Fa.txt", undefined, "DELETE");
-  const job = await local.localStartDelete(["/docs/a.txt"], true, false);
+  localReply("rename", {}, "POST", { path: "/docs/b", newName: "a" });
+  await local.localRename("/docs/b", "a");
+  localReply("delete", { id: "job" }, "POST", { paths: ["/docs"], permanent: false, sudo: false });
+  const job = await local.localStartDelete(["/docs"], false, false);
+  localReply("delete-jobs/job", { deletedCount: 1 });
   expect((await local.localDeleteStatus(job.id)).deletedCount).toBe(1);
-  await expect(local.localStartDelete(["/docs"], false, false)).rejects.toMatchObject({
-    code: "UNSUPPORTED",
-  });
+  localReply("trash/restore", { id: "restore" }, "POST", { ids: ["a"] });
+  expect((await local.localStartRestore({ ids: ["a"] })).id).toBe("restore");
 });
-it("translates ZIP and unzip results into completed jobs", async () => {
-  reply("files/zip", { ...item, relativePath: "a.zip" }, "POST", {
-    sourcePath: "docs",
-    targetPath: "a.zip",
-  });
-  const job = await local.localCompress({
-    format: "zip",
+it("preserves archive conflict policies and reports kernel job state", async () => {
+  const input = {
+    format: "zip" as const,
     sourcePaths: ["/docs"],
     targetPath: "/a.zip",
-    overwrite: true,
-  });
-  expect((await local.localArchiveJob(job.id)).status).toBe("completed");
-  reply("files/unzip", { items: [item], currentPath: "docs" }, "POST", {
-    sourcePath: "a.zip",
-    targetPath: "docs",
-  });
-  expect(
-    (
-      await local.localExtract({
-        archivePath: "/a.zip",
-        targetDirectory: "/docs",
-        conflictPolicy: "overwrite",
-      })
-    ).targetPath,
-  ).toBe("/docs");
+    overwrite: false,
+  };
+  localReply("archives/compress", { id: "job" }, "POST", input);
+  const job = await local.localCompress(input);
+  localReply("archives/jobs/job", { status: "running" });
+  expect((await local.localArchiveJob(job.id)).status).toBe("running");
+  const extract = {
+    archivePath: "/a.zip",
+    targetDirectory: "/docs",
+    conflictPolicy: "skip" as const,
+  };
+  localReply("archives/extract", { targetPath: "/docs" }, "POST", extract);
+  expect((await local.localExtract(extract)).targetPath).toBe("/docs");
 });
-it("assembles out-of-order byte views and submits one bounded Base64 upload", async () => {
+it("streams only the requested byte view to the server upload session", async () => {
   const input = {
     directoryPath: "/docs",
     relativePath: "sub/x",
-    totalBytes: 4,
+    totalBytes: 4194305,
     chunkSizeBytes: 2,
-    overwrite: true,
   };
+  localReply("uploads", { sessionId: "upload" }, "POST", input);
   const { sessionId } = await local.localCreateUploadSession(input);
+  localReply("uploads/upload/parts/2", { uploadedParts: [2] }, "PUT", new Uint8Array([3, 4]));
   await local.localUploadPart(sessionId, 2, new Uint8Array([99, 3, 4, 99]).subarray(1, 3));
-  await expect(local.localCompleteUploadSession(sessionId)).rejects.toThrow("missing_parts");
-  await local.localUploadPart(sessionId, 1, new Uint8Array([1, 2]));
-  reply("files/upload", { ...item, relativePath: "docs/sub/x", sizeBytes: 4 }, "POST", {
-    directoryPath: "docs/sub",
-    fileName: "x",
-    contentBase64: "AQIDBA==",
-  });
-  expect((await local.localCompleteUploadSession(sessionId)).sizeBytes).toBe(4);
-  await expect(local.localCreateUploadSession({ ...input, totalBytes: 4194305 })).rejects.toThrow();
+  localReply("uploads/other", { aborted: true }, "DELETE");
+  expect(await local.localAbortUploadSession("other")).toEqual({ aborted: true });
+  localReply("uploads/upload/complete", { sizeBytes: 4194305 }, "POST");
+  expect((await local.localCompleteUploadSession(sessionId)).sizeBytes).toBe(4194305);
 });
-it("authenticates binary downloads and revokes blob URLs on abort", async () => {
-  const controller = new AbortController();
-  const revoke = vi.spyOn(URL, "revokeObjectURL");
+it("requests one archive ticket for a selection and resolves it on the desktop origin", async () => {
+  const paths = ["/a", "/b"];
   const bridge = createStorageAdminBridge({
     ...options,
     kind: "local-files",
-    signal: controller.signal,
+    origin: () => "https://desktop.test",
   });
-  vi.mocked(requestBlob).mockResolvedValueOnce(new Blob(["hi"]));
-  const ticket = await bridge.localCreateDownloadTicket(["/docs/a.txt"]);
-  expect(requestBlob).toHaveBeenCalledWith(
-    "/api/system/files/download?path=docs%2Fa.txt",
-    expect.objectContaining({ method: "GET" }),
-    "application/octet-stream",
+  localReply(
+    "download-tickets",
+    {
+      ticket: "t",
+      downloadUrl: "/api/storage/local-files/download/t",
+      fileName: "a.zip",
+      isArchiveStream: true,
+      expiresAt: "later",
+    },
+    "POST",
+    { paths },
   );
-  controller.abort();
-  expect(revoke).toHaveBeenCalledWith(ticket.downloadUrl);
-  revoke.mockRestore();
+  expect((await bridge.localCreateDownloadTicket(paths)).downloadUrl).toBe(
+    "https://desktop.test/api/storage/local-files/download/t",
+  );
 });
 it("limits file pickers to non-elevated directory listings and rechecks access", async () => {
   let granted = true;
@@ -286,13 +309,15 @@ it("transfers bucket entries only within the window that listed them", async () 
   const { items } = await bridge.listEntries({ bucketKey: "test" });
   const input = { sourceBucketKey: "test", entryIds: [items[0]!.id], targetLocalDirectory: "/out" };
   reply("files/buckets", { items: [record] });
-  reply("files/list?path=out", { items: [] });
   vi.mocked(requestBlob).mockResolvedValueOnce(new Blob(["hi"]));
-  reply("files/upload", item, "POST", {
-    directoryPath: "out",
-    fileName: "a.txt",
-    contentBase64: "aGk=",
+  localReply("uploads", { sessionId: "u", chunkSizeBytes: 2, totalParts: 1 }, "POST", {
+    directoryPath: "/out",
+    relativePath: "a.txt",
+    totalBytes: 2,
+    overwrite: false,
   });
+  localReply("uploads/u/parts/1", {}, "PUT", new TextEncoder().encode("hi"));
+  localReply("uploads/u/complete", { sizeBytes: 2 }, "POST");
   const job = await local.transferBucketToLocal(input);
   expect((await local.transferJobStatus(job.jobId)).transferredBytes).toBe(2);
   const other = createStorageAdminBridge({
@@ -303,14 +328,26 @@ it("transfers bucket entries only within the window that listed them", async () 
   reply("files/buckets", { items: [record] });
   await expect(other.transferBucketToLocal(input)).rejects.toThrow("path_forbidden");
 });
-it("prevents implicit ZIP replacement and extraction over existing files", async () => {
-  reply("files/list?path=", { items: [{ ...item, name: "a.zip", relativePath: "a.zip" }] });
-  await expect(
-    local.localCompress({ format: "zip", sourcePaths: ["/docs"], targetPath: "/a" }),
-  ).rejects.toThrow("duplicate_key");
-  reply("files/list?path=docs", { items: [item] });
-  await expect(
-    local.localExtract({ archivePath: "/a.zip", targetDirectory: "/docs", conflictPolicy: "skip" }),
-  ).rejects.toMatchObject({ code: "UNSUPPORTED" });
-  expect(request).toHaveBeenCalledTimes(2);
+it("recognizes the seeded local provider and bucket", async () => {
+  const seeded = {
+    ...record,
+    provider: "local",
+    bucketName: "local-oss",
+    name: "本地对象存储",
+    accessKeyId: "",
+  };
+  const q = { page: 1, pageSize: 10 };
+  reply("files/buckets", { items: [seeded] });
+  expect((await admin.providers(q)).items[0]).toMatchObject({ kind: "local", key: "local-oss" });
+  reply("files/buckets", { items: [seeded] });
+  expect((await admin.buckets(q)).items[0]).toMatchObject({ provider: "local", key: "local-oss" });
+  reply("files/buckets", { items: [seeded] });
+  const buckets = createBucketsBridge({ ...options, mode: "full", appId: "local-files" });
+  expect((await buckets.list())[0]).toMatchObject({ providerKind: "local", key: "local-oss" });
+  reply("files/buckets/" + id + "/list?path=", {
+    items: [{ ...item, relativePath: "buckets/local-oss/a.txt" }],
+  });
+  const entries = await buckets.listEntries({ bucketKey: "local-oss" });
+  reply("files/buckets/" + id + "/text?path=a.txt", { ...item, content: "hello" });
+  expect((await buckets.readText("local-oss", entries.items[0]!.id)).content).toBe("hello");
 });

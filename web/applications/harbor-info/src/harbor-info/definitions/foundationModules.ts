@@ -22,66 +22,108 @@ export interface AggregatedSystemStatus {
   readonly modules: AggregatedModuleStatus[];
 }
 
+function t(zhCN: string, enUS: string): string {
+  return typeof document !== "undefined" && /^en(?:-|$)/i.test(document.documentElement.lang)
+    ? enUS
+    : zhCN;
+}
+
 export const FOUNDATION_MODULES: readonly FoundationModuleMeta[] = [
   {
-    appId: "harbor-identity",
-    name: "身份与权限",
-    summary: "账号认证、角色授权、会话与受信任设备",
-    recoveryHint: "请检查身份模块与数据库连接；登录、鉴权和权限目录读取可能受影响。",
+    appId: "coreDb",
+    name: t("核心身份库", "Core identity database"),
+    summary: t(
+      "存储账号、登录会话与应用授权。",
+      "Stores accounts, sign-in sessions and app grants.",
+    ),
+    recoveryHint: t(
+      "检查 os_core.db 的访问权限和账号表迁移日志。",
+      "Check access to os_core.db and the account table migration logs.",
+    ),
   },
   {
-    appId: "harbor-secrets",
-    name: "密钥库",
-    summary: "个人与服务分区加密密钥库、三级硬件/主密码保护与短期 SSH CA",
-    recoveryHint: "请检查密钥库模块与密钥保护器状态；密钥引用读取与 SSH 证书签发可能受影响。",
+    appId: "secretsDb",
+    name: t("加密凭据库", "Encrypted credential database"),
+    summary: t(
+      "保存加密的密钥、密码和其他凭据。",
+      "Stores encrypted keys, passwords and other credentials.",
+    ),
+    recoveryHint: t(
+      "检查 os_secrets.db 是否可读，并查看凭据表迁移日志。",
+      "Check read access to os_secrets.db and the credential table migration logs.",
+    ),
   },
   {
-    appId: "harbor-packages",
-    name: "桌面应用包",
-    summary: "桌面应用包登记、版本管理与跨源静态资源分发",
-    recoveryHint: "请检查桌面应用包模块与对象存储逻辑桶；应用安装与静态资源加载可能受影响。",
+    appId: "opsDb",
+    name: t("宿主机运维库", "Host operations database"),
+    summary: t(
+      "存储通知渠道、防火墙规则和网关路由等运维数据。",
+      "Stores notification channels, firewall rules and gateway routes.",
+    ),
+    recoveryHint: t(
+      "检查 os_ops.db 的访问权限和通知渠道表迁移日志。",
+      "Check access to os_ops.db and the notification channel table migration logs.",
+    ),
   },
   {
-    appId: "harbor-audit",
-    name: "系统审计",
-    summary: "人员审计、系统操作审计、导出任务与审计配置",
-    recoveryHint: "请检查审计模块与存储状态；审计检索、导出与保留清理可能延迟。",
+    appId: "aiDb",
+    name: t("AI 路由与账本库", "AI routing and usage database"),
+    summary: t(
+      "存储模型供应商、路由配置与调用用量记录。",
+      "Stores model providers, routing settings and usage records.",
+    ),
+    recoveryHint: t(
+      "检查 os_ai.db 是否可读，并查看供应商表迁移日志。",
+      "Check read access to os_ai.db and the provider table migration logs.",
+    ),
   },
   {
-    appId: "harbor-notification",
-    name: "消息与通知",
-    summary: "站内通知中心、通知渠道、发送账号与业务模板",
-    recoveryHint: "请检查通知模块与外部发送渠道配置；站内消息和外部通知分发可能受影响。",
+    appId: "auditStore",
+    name: t("月度滚动审计库", "Monthly audit store"),
+    summary: t(
+      "按 UTC 月份分库保存系统操作审计记录。",
+      "Stores system audit records in a separate database for each UTC month.",
+    ),
+    recoveryHint: t(
+      "检查审计目录的可用空间与读写权限，确认当月 os_audit_YYYY_MM.db 可打开。",
+      "Check free space and permissions in the audit directory and verify that this month's os_audit_YYYY_MM.db opens.",
+    ),
   },
   {
-    appId: "harbor-ai",
-    name: "AI 服务",
-    summary: "模型供应商路由、对话演练、调用记录与异步任务",
-    recoveryHint: "请检查 AI 模块与上游供应商连通性；模型调用与异步生成任务可能延迟。",
+    appId: "hostAgent",
+    name: t("宿主机特权守护进程", "Privileged host agent"),
+    summary: t(
+      "通过本地套接字接收内核请求，执行宿主机特权操作。",
+      "Performs privileged host operations requested by the kernel over a local socket.",
+    ),
+    recoveryHint: t(
+      "检查 HostAgent 服务状态、套接字权限和响应超时日志。",
+      "Check the HostAgent service, socket permissions and timeout logs.",
+    ),
   },
   {
-    appId: "harbor-storage",
-    name: "文件与对象存储",
-    summary: "本机文件、对象文件管理、逻辑桶与存储供应商",
-    recoveryHint: "请检查存储模块、本地挂载点与对象存储桶连通性；文件上传下载可能受阻。",
+    appId: "packageSupervisor",
+    name: t("软件包按需监管器", "On-demand package supervisor"),
+    summary: t(
+      "按需启动软件包后端，转发请求并回收空闲进程。",
+      "Starts package backends on demand, forwards requests and stops idle processes.",
+    ),
+    recoveryHint: t(
+      "查看内核中 AppProcessSupervisor 的启动和停止日志，确认监管服务正在运行。",
+      "Check the kernel's AppProcessSupervisor startup and shutdown logs and verify that the supervisor is running.",
+    ),
   },
   {
-    appId: "harbor-tasks",
-    name: "任务调度",
-    summary: "进程内定时调度、后台作业编排与执行状态",
-    recoveryHint: "请检查任务调度模块与执行队列；周期性后台作业可能暂停触发。",
-  },
-  {
-    appId: "harbor-host",
-    name: "宿主机服务",
-    summary: "单机宿主工作台、系统运行态探针与本地运维桥接",
-    recoveryHint: "请检查单体宿主进程与本地系统服务权限；宿主状态与运维操作可能不可用。",
-  },
-  {
-    appId: "harbor-dev-agent",
-    name: "研发工作台",
-    summary: "AI 研发会话、Git 协同、在线代码编辑、数据库与接口调试",
-    recoveryHint: "请检查研发工作台模块与本机工具链状态；研发会话与工程调试可能受影响。",
+    appId: "cronScheduler",
+    name: t("周期任务调度器", "Periodic job scheduler"),
+    summary: t(
+      "按 Cron 表达式触发到期任务并记录执行结果。",
+      "Runs jobs when their cron schedules are due and records the results.",
+    ),
+    recoveryHint: t(
+      "查看 CronSchedulerService 异常日志，检查核心库中的 cron_jobs 和 cron_runs 表。",
+      "Review CronSchedulerService errors and check cron_jobs and cron_runs in the core database.",
+    ),
   },
 ];
 
@@ -93,9 +135,12 @@ export function serviceMeta(appId: string): FoundationModuleMeta {
   return (
     moduleMap.get(appId) ?? {
       appId,
-      name: "扩展模块",
-      summary: "内嵌扩展运行模块",
-      recoveryHint: "请记录模块编号并检查单体宿主近期运行日志与就绪探针。",
+      name: t("扩展模块", "Extension"),
+      summary: t("由内核报告的扩展服务。", "An additional service reported by the kernel."),
+      recoveryHint: t(
+        "记录服务编号并检查内核日志与就绪探针。",
+        "Record the service ID and check the kernel logs and readiness probe.",
+      ),
     }
   );
 }
@@ -116,7 +161,7 @@ export function aggregateSystemStatus(status: DesktopSystemStatus): AggregatedSy
   });
 
   for (const service of status.services) {
-    if (!FOUNDATION_MODULES.some((item) => item.appId === service.appId)) {
+    if (!moduleMap.has(service.appId)) {
       modules.push({
         ...serviceMeta(service.appId),
         appId: service.appId,

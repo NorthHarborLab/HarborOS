@@ -30,10 +30,10 @@ const app: AppManifest = {
 beforeEach(() => vi.resetAllMocks());
 
 describe("hostMonitor shell bridge and catalog boundary", () => {
-  it("enforces hostMonitor capability and read/manage permissions", () => {
+  it("checks the hostMonitor capability and app grant", () => {
     expect(canUseHostMonitor(app, app, [read, manage], manage)).toBe(true);
     expect(canUseHostMonitor(app, app, [read], read)).toBe(true);
-    expect(canUseHostMonitor(app, app, [read], manage)).toBe(false);
+    expect(canUseHostMonitor(app, app, [read], manage)).toBe(true);
     expect(canUseHostMonitor(app, app, [manage], manage)).toBe(false);
     expect(canUseHostMonitor(app, { ...app, hostMonitor: false }, [read, manage], read)).toBe(
       false,
@@ -58,47 +58,45 @@ describe("hostMonitor shell bridge and catalog boundary", () => {
     active: () => true,
     can: () => true,
   });
-  it("projects /proc samples, rates and protected PIDs", async () => {
-    reply("host/resources", {
-      hostname: "nas",
-      logicalCores: 8,
-      cpuPercent: 24,
-      uptimeSeconds: 31,
-      load1: 1,
-      load5: 2,
-      load15: 3,
-      memTotalBytes: 100,
-      memUsedBytes: 60,
-      memAvailableBytes: 40,
-      swapTotalBytes: 0,
-      swapUsedBytes: 0,
-      mounts: [
-        { mountPoint: "/", driveFormat: "ext4", usedBytes: 3, totalBytes: 12, availableBytes: 9 },
-      ],
-      interfaces: [{ name: "eth0", rxBytes: 9, txBytes: 20, rxBytesPerSec: 3, txBytesPerSec: 4 }],
-      sensors: [{ zone: "z", label: "cpu", celsius: 41 }],
-      processes: [
-        {
-          pid: 1,
-          name: "init",
-          state: "R",
-          rssBytes: 4,
-          cpuPercent: 2,
-          command: "/init",
-          isProtected: true,
-        },
-      ],
-      collectedAtMs: 1000,
-    });
-    expect(await bridge.snapshot()).toMatchObject({
-      protectedPids: [1],
-      cpu: { logicalProcessors: 8 },
+  it("forwards the query and preserves host metrics and process metadata", async () => {
+    const sample = {
+      cpu: { modelName: "Host", physicalCores: 8, loadAvg1: 1, cores: [{ index: 0, mhz: 3000 }] },
       memory: { utilizationPercent: 60 },
-      disks: [{ mounts: [{ utilizationPercent: 25 }] }],
-      networks: [{ rxTotalBytes: 9 }],
-      sensors: { temperatures: [{ id: "z" }] },
-      processes: [{ memoryRssBytes: 4, commandLine: "/init" }],
+      disks: [{ name: "nvme0n1", mounts: [] }],
+      networks: [{ name: "eth0", isPhysical: true, isVirtual: false, mtu: 1500 }],
+      sensors: { temperatures: [{ id: "cpu" }], gpus: [{ name: "GPU" }] },
+      users: [{ username: "dev", memoryRssBytes: 400 }],
+      processes: [{ pid: 1, uid: 0, threads: 5, isProtected: true }],
+      sudoElevated: true,
+      allowSudo: true,
+    };
+    reply(
+      "host/monitor/snapshot?search=test&user=dev&state=R&sortBy=cpu&sortOrder=desc&limit=5",
+      sample,
+    );
+    const result = await bridge.snapshot({
+      search: "test",
+      user: "dev",
+      state: "R",
+      sortBy: "cpu",
+      sortOrder: "desc",
+      limit: 5,
     });
+    expect(result).toMatchObject(sample);
+    expect(result.cpu.loadAvg1m).toBe(1);
+    expect(result.users[0]?.memoryBytes).toBe(400);
+    reply("host/monitor/processes/23", { pid: 23, cwd: "/home/dev" });
+    expect((await bridge.processDetail(23)).cwd).toBe("/home/dev");
+    reply("host/monitor/processes/23/priority", { ok: true }, "POST", { nice: 5, sudo: true });
+    expect((await bridge.setProcessPriority(23, { nice: 5, sudo: true })).ok).toBe(true);
+  });
+  it("requests only a summary for a widget", async () => {
+    reply("host/monitor/snapshot?summaryOnly=true", {
+      cpu: { loadAvg1m: 2 },
+      users: [],
+      processes: [],
+    });
+    expect((await bridge.snapshot({ summaryOnly: true })).cpu.loadAvg1m).toBe(2);
   });
   it("maps startup units and enable actions", async () => {
     reply("host/services", { items: [{ unit: "demo.service", enabledState: "enabled" }] });

@@ -3,6 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test": "vitest run --root ../.. --configLoader runner --no-cache apps/shell/src",
+    "typecheck": "vue-tsc --noEmit -p tsconfig.json",
+    "lint": "eslint src vite.config.ts --max-warnings=0",
     "dev": "vite --config vite.config.ts",
     "preview": "vite preview --config vite.config.ts"
   }

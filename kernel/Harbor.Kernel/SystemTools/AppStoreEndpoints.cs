@@ -65,6 +65,10 @@ internal sealed partial class CoreApi
         routes.MapDelete("/system/apps/publishers/{keyId}", invoke(api =>
             api.WithSudoAccess("app-store", () => api.DeleteTrustedPublisher(), "apps.publisher.remove")));
 
+        routes.MapPost("/system/apps/dev-sessions", invoke(api => api.WithSudoAccess("app-store", api.DevSession, "apps.dev.register")));
+        routes.MapDelete("/system/apps/dev-sessions/{appId}", invoke(api => api.WithSudoAccess("app-store", api.DevSession, "apps.dev.remove")));
+        routes.MapPost("/system/file-grants", invoke(api => api.WithAccess(null, () => api.HostResult(api.GrantFile))));
+        routes.MapPost("/apps/{appId}/_stream-ticket", invoke(api => api.WithAccess(null, api.StreamTicket)));
         routes.Map("/apps/{appId}/{**subPath}", ProxyInstalledAppBackendAsync);
         routes.Map("/apps/{appId}", ProxyInstalledAppBackendAsync);
     }
@@ -678,6 +682,15 @@ internal sealed partial class CoreApi
         var bridge = http.RequestServices.GetRequiredService<IHarborHostBridge>();
         var api = new CoreApi(http, db, keys, opts, bridge);
 
+        if (api.Query("__harbor_ticket") is { } ticket)
+        {
+            if (!api.Tickets.TryConsumeTicket(ticket, "stream:" + api.RouteAppId, out var hash))
+            {
+                await api.Error(401, "auth_session_required").ExecuteAsync(http);
+                return;
+            }
+            api.streamSessionHash = hash;
+        }
         if (await api.Authenticate(null, false) is { } authErr)
         {
             await authErr.ExecuteAsync(http);
@@ -696,13 +709,14 @@ internal sealed partial class CoreApi
             r => new { Enabled = r.GetBoolean(0), HasBackend = r.GetBoolean(1) },
             p => p.AddWithValue("$id", appId),
             http.RequestAborted);
-        if (appRow is null || !appRow.HasBackend)
+        var dev = api.Supervisor.DevSessions.ContainsKey(appId);
+        if (!dev && (appRow is null || !appRow.HasBackend))
         {
             await api.Error(404, "not_found").ExecuteAsync(http);
             return;
         }
 
-        if (!appRow.Enabled)
+        if (!dev && appRow?.Enabled != true)
         {
             await api.Error(403, "app_disabled").ExecuteAsync(http);
             return;
@@ -721,7 +735,7 @@ internal sealed partial class CoreApi
         {
             await api.Supervisor.ProxyHttpAsync(http, appId, subPath, caller);
         }
-        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or IOException)
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or IOException or System.Net.WebSockets.WebSocketException)
         {
             if (!http.Response.HasStarted)
             {

@@ -138,7 +138,7 @@ it("uses the controlled bridge for administrator endpoint access overrides", asy
   expect(onChanged).toHaveBeenCalledTimes(2);
 });
 
-it("requires matching installed capability and declared permission for permissions and audit settings", () => {
+it("requires matching installed capability and app access for permissions and audit settings", () => {
   expect(
     canUseFoundationManagement(
       permissionsApp,
@@ -147,7 +147,7 @@ it("requires matching installed capability and declared permission for permissio
       "permissions",
       "identity.permission/edit",
     ),
-  ).toBe(false);
+  ).toBe(true);
   expect(
     canUseFoundationManagement(
       permissionsApp,
@@ -183,7 +183,7 @@ it("requires matching installed capability and declared permission for permissio
       "audit-settings",
       "audit.settings/cleanup",
     ),
-  ).toBe(false);
+  ).toBe(true);
 });
 
 it("denies methods belonging to another foundation kind", async () => {

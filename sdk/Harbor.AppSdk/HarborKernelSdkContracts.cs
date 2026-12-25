@@ -41,15 +41,21 @@ public sealed record HarborSdkNotificationResponse(
     string MessageId);
 
 /// <summary>
-/// 描述软件包调用 OS AI 底座单轮对话请求
+/// 描述软件包调用 OS AI 底座单轮或多轮对话请求
 /// </summary>
 /// <param name="Prompt">用户输入提示词</param>
 /// <param name="ModelLogicalName">可选指定逻辑模型名 (为空使用系统默认模型)</param>
 /// <param name="SystemPrompt">可选系统角色设定</param>
+/// <param name="Messages">可选多轮对话消息</param>
+/// <param name="Tools">可选工具定义列表</param>
+/// <param name="Temperature">可选采样温度</param>
 public sealed record HarborSdkAiChatRequest(
-    string Prompt,
+    string Prompt = "",
     string? ModelLogicalName = null,
-    string? SystemPrompt = null);
+    string? SystemPrompt = null,
+    IReadOnlyList<HarborSdkAiMessage>? Messages = null,
+    IReadOnlyList<HarborSdkAiToolDefinition>? Tools = null,
+    double? Temperature = null);
 
 /// <summary>
 /// 描述软件包调用 OS AI 底座推理响应
@@ -59,12 +65,14 @@ public sealed record HarborSdkAiChatRequest(
 /// <param name="PromptTokens">输入 Token 数</param>
 /// <param name="CompletionTokens">输出 Token 数</param>
 /// <param name="CostDecimal">精确十进制成本字符串</param>
+/// <param name="ToolCalls">模型请求的工具调用列表</param>
 public sealed record HarborSdkAiChatResponse(
     string ModelLogicalName,
     string Reply,
     int PromptTokens,
     int CompletionTokens,
-    string CostDecimal);
+    string CostDecimal,
+    IReadOnlyList<HarborSdkAiToolCall>? ToolCalls = null);
 
 /// <summary>
 /// 描述软件包通过 workspace 能力枚举的单个受控工作区条目

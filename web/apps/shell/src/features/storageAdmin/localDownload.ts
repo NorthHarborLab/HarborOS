@@ -36,7 +36,7 @@ export async function startLocalDownload(options: DownloadOptions): Promise<void
     const response = await fetch(ticket.downloadUrl, {
       signal,
       redirect: "error",
-      credentials: "omit",
+      credentials: "same-origin",
     });
     if (!response.ok || !response.body) throw new Error(`下载失败 (HTTP ${response.status})`);
     const total = Number(response.headers.get("content-length"));

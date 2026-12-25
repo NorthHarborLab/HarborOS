@@ -1,5 +1,6 @@
 import type {
   DesktopSecretManagement,
+  DesktopSecretAccess,
   DesktopJsonValue,
   DesktopSecretMaterial,
   DesktopSecretPage,
@@ -161,11 +162,12 @@ export function createSecretManagementBridge(options: {
       return {
         mfaRequired: false,
         tpmReady: false,
-        activeProtectionMode: "host-key",
+        // Software mode is already understood on the wire, ahead of the SDK union.
+        activeProtectionMode: "software" as DesktopSecretAccess["activeProtectionMode"],
         hasUsbKey: false,
-        hasMasterPassword: false,
+        hasMasterPassword: true,
         canUseUsbKey: false,
-        canSetPassword: false,
+        canSetPassword: true,
       };
     },
     async list(query) {

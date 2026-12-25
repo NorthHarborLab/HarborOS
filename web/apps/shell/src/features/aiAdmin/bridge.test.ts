@@ -227,3 +227,67 @@ it("replaces a new desktop provider code with the kernel ID before creating its 
     isDefault: false,
   });
 });
+
+it("builds exact currency totals, daily series, all rankings, and job pages", async () => {
+  const item = {
+    ...completion,
+    callerSource: "editor",
+    providerName: "Test",
+    currency: "USD",
+    createdAtMs: Date.now(),
+    status: "success",
+  };
+  const items = [
+    item,
+    { ...item, status: "failed", costDecimal: "1.2" },
+    { ...item, currency: "EUR", callerSource: "file", createdAtMs: 0 },
+  ];
+  reply({ items }, { items }, { items: [{ id: "job" }], total: 1 });
+  const api = bridge("invocations");
+  const usage = await api.usage({});
+  expect(usage.readableFields).toEqual(
+    expect.arrayContaining([
+      "costs",
+      "costBreakdowns",
+      "dailyCosts",
+      "dailyUsage",
+      "modelSummaries",
+      "providerSummaries",
+      "sceneSummaries",
+      "sources",
+    ]),
+  );
+  expect(usage.costs).toEqual([
+    { amount: "1.20000012", currency: "USD" },
+    { amount: "0.00000012", currency: "EUR" },
+  ]);
+  expect(usage.dailyUsage).toHaveLength(2);
+  expect(usage.dailyCosts?.[1]?.costs?.[0]?.aiAmount).toBe("1.20000012");
+  expect(usage.modelSummaries?.[0]).toMatchObject({ model: "demo", totalTokens: "15" });
+  expect(usage.providerSummaries?.[0]).toMatchObject({ provider: "Test", failedCount: "1" });
+  expect(usage.sceneSummaries).toHaveLength(2);
+  expect(usage.sources?.[0]?.costs).toEqual(usage.costs);
+  expect(await api.usageOverview()).toMatchObject({
+    today: { requestCount: "2" },
+    allTime: { requestCount: "3", costs: usage.costs },
+  });
+  expect(await bridge("jobs").jobs({ page: 1, pageSize: 5 })).toMatchObject({
+    total: 1,
+    items: [{ id: "job" }],
+  });
+  check(2, "GET", root + "/jobs?page=1&pageSize=5");
+});
+
+it("retries the Task Center jobs route only when the system route is missing", async () => {
+  reply(
+    new Response(null, { status: 404 }),
+    { items: [], total: 0 },
+    new Response(null, { status: 403 }),
+  );
+  const api = bridge("jobs");
+  expect(await api.jobs({ page: 1 })).toMatchObject({ items: [], total: 0 });
+  check(0, "GET", root + "/jobs?page=1");
+  check(1, "GET", "/api/ai/jobs?page=1");
+  await expect(api.jobs({})).rejects.toMatchObject({ status: 403 });
+  expect(http).toHaveBeenCalledTimes(3);
+});

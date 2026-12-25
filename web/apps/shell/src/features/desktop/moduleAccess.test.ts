@@ -18,23 +18,23 @@ const app: AppManifest = {
   minSize: { width: 640, height: 440 },
 };
 describe("notification module permissions", () => {
-  it("admits read-only users but requires the write grant even for direct SDK calls", () => {
+  it("allows internal actions while scoping the shared notification inbox", () => {
     expect(canOpenApp(app, [read])).toBe(true);
     expect(canOpenApp(app, [])).toBe(false);
     expect(notificationModuleId(app, app, [read])).toBe("");
-    expect(canUseModulePermission(app, app, [read], write)).toBe(false);
+    expect(canUseModulePermission(app, app, [read], write)).toBe(true);
     expect(() => notificationModuleId(app, app, [read], "mark-read")).toThrow();
     expect(notificationModuleId(app, app, [read, write], "mark-read")).toBe("");
   });
-  it("revokes broad scope when the installed catalog removes its capability or permission", () => {
+  it("revokes broad scope when the installed catalog removes its inbox capability", () => {
     expect(() =>
       notificationModuleId(app, { ...app, notificationScope: "module" }, [read]),
     ).toThrow();
     expect(() => notificationModuleId(app, undefined, [read])).toThrow();
     expect(() => notificationModuleId(app, app, [])).toThrow();
-    expect(() =>
+    expect(
       notificationModuleId(app, { ...app, optionalPermissions: [] }, [read, write], "mark-read"),
-    ).toThrow();
+    ).toBe("");
   });
   it("cannot silently expand the scope of an already running regular module", () => {
     const regular = { ...app, id: "ordinary", notificationScope: "module" as const };

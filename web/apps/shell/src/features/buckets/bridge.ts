@@ -65,7 +65,7 @@ export function createBucketsBridge(options: {
       });
   }
 
-  // Bucket configuration is native. Object contents are scoped workspace files.
+  // The local provider exposes a bucket-scoped list, read, upload and download API.
   const fs = workspace(options.signal, requireAccess);
   let configs = new Map<string, Bucket>();
   const { identify, resolve } = bucketEntries(options.signal);
@@ -103,7 +103,8 @@ export function createBucketsBridge(options: {
     };
   }
   async function listing(key: string, b: Bucket, dir: string) {
-    const items = dir === root(b) ? await fs.existing(dir) : (await fs.list(dir)).items;
+    const client = workspace(options.signal, requireAccess, b);
+    const items = dir === root(b) ? await client.existing(dir) : (await client.list(dir)).items;
     return items.map((e) => entry(key, b, e));
   }
   async function stat(key: string, id: string, version?: string) {
@@ -123,6 +124,7 @@ export function createBucketsBridge(options: {
         name: b.name,
         description: b.prefix || null,
         providerKind: b.provider,
+        ...(b.provider === "local" ? { kind: "local" as const } : {}),
         maxFileBytes: String(maxFileBytes),
         defaultGrantSeconds: 60,
         maximumGrantSeconds: 60,
@@ -182,10 +184,14 @@ export function createBucketsBridge(options: {
       try {
         const data = new Uint8Array(await i.file.arrayBuffer());
         signal.throwIfAborted();
-        const client = workspace(signal, () => {
-          signal.throwIfAborted();
-          requireAccess();
-        });
+        const client = workspace(
+          signal,
+          () => {
+            signal.throwIfAborted();
+            requireAccess();
+          },
+          b,
+        );
         await client.requireVacant(target);
         const result = entry(i.bucketKey, b, await client.upload(target, data));
         if (task) {
@@ -204,8 +210,9 @@ export function createBucketsBridge(options: {
       }
     },
     async readText(key, id) {
-      const file = path(await config(key), id),
-        t = await fs.read(file);
+      const b = await config(key);
+      const file = path(b, id),
+        t = await workspace(options.signal, requireAccess, b).read(file);
       return {
         id,
         name: baseName(file),
@@ -222,8 +229,9 @@ export function createBucketsBridge(options: {
       return entry(key, b, await fs.write(path(b, id), content));
     },
     async readBlob(key, id) {
-      const file = path(await config(key), id),
-        blob = await fs.download(file);
+      const b = await config(key);
+      const file = path(b, id),
+        blob = await workspace(options.signal, requireAccess, b).download(file);
       return { blob, contentType: blob.type || "application/octet-stream", name: baseName(file) };
     },
     async createMediaTicket(key, id) {

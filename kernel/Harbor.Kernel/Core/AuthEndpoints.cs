@@ -286,7 +286,7 @@ internal sealed partial class CoreApi
         return Results.Json(new AuthMeResponse(a.Id, a.Username, a.DisplayName, a.LinuxUid, a.IsAdmin,
             a.AllowSudo || a.IsAdmin || a.LinuxUid == 0, active, active ? User.Until : null, a.TotpEnabled,
             a.PreferredLocale, a.TimeZoneId, items.Select(i => i.Id).ToArray(),
-            a.LinuxGid, a.HomeDirectory, a.LoginShell, a.LinuxGroups, hostBridge.IsSocketPresent),
+            a.LinuxGid, a.HomeDirectory, a.LoginShell, a.LinuxGroups, hostBridge.IsSocketPresent, (await ReadSettings(tx)).MaxSessions),
             KernelJsonContext.Default.AuthMeResponse);
     }
 

@@ -28,6 +28,7 @@ const me = {
 it("combines profile contacts with the current identity and sudo expiry", async () => {
   reply(profile, me);
   expect(await createSelfServiceBridge(options()).state()).toMatchObject({
+    currentSessionLimit: 10,
     username: "ada",
     displayName: "Ada",
     phoneNumber: "123",

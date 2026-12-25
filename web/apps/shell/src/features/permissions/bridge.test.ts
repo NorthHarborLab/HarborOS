@@ -38,7 +38,7 @@ const app: AppManifest = {
 const id = "a1234567-1111-4111-8111-123456789abc";
 beforeEach(() => vi.resetAllMocks());
 describe("permission management host authorization", () => {
-  it("requires installed and running capability, read access and declared operation", () => {
+  it("requires installed and running capability, and an app launch grant", () => {
     expect(canUsePermissionManagement(app, app, [read, edit], edit)).toBe(true);
     expect(canUsePermissionManagement(app, undefined, [read, edit], edit)).toBe(false);
     expect(
@@ -48,16 +48,16 @@ describe("permission management host authorization", () => {
       canUsePermissionManagement({ ...app, permissionManagement: false }, app, [read, edit], edit),
     ).toBe(false);
     expect(canUsePermissionManagement(app, app, ["identity.permission/read", edit], edit)).toBe(
-      false,
+      true,
     );
     expect(canUsePermissionManagement(app, app, [edit], edit)).toBe(false);
     expect(
       canUsePermissionManagement(app, { ...app, optionalPermissions: [] }, [read, edit], edit),
-    ).toBe(false);
+    ).toBe(true);
     expect(
       canUsePermissionManagement({ ...app, optionalPermissions: [] }, app, [read, edit], edit),
-    ).toBe(false);
-    expect(canUsePermissionManagement(app, app, [read], edit)).toBe(false);
+    ).toBe(true);
+    expect(canUsePermissionManagement(app, app, [read], edit)).toBe(true);
   });
   it("uses separate lookup permissions and correct server pagination contracts", async () => {
     const can = vi.fn(() => true),

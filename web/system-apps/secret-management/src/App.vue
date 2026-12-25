@@ -276,7 +276,8 @@ const [Grid, gridApi] = useVbenVxeGrid<SecretRow>({
     height: "100%",
     pagerConfig: { enabled: true, pageSize: PAGE_SIZE },
     proxyConfig: { ajax: { query: loadPage } },
-    rowConfig: { keyField: "path", height: 52, isHover: true },
+    cellConfig: { height: 52 },
+    rowConfig: { keyField: "path", isHover: true },
     toolbarConfig: { enabled: false },
   },
 });

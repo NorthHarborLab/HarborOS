@@ -92,6 +92,9 @@ function parseHarborMe(value: unknown, profile?: Record<string, unknown>): Curre
     sudoElevatedUntil: sudoExpiresAtMs ? new Date(sudoExpiresAtMs).toISOString() : null,
     hostAgentConnected:
       typeof value.hostAgentConnected === "boolean" ? value.hostAgentConnected : true,
+    ...(typeof value.preferredLocale === "string" && value.preferredLocale
+      ? { preferredLocale: value.preferredLocale }
+      : {}),
   };
 }
 
@@ -102,6 +105,19 @@ function synthesizeAccess(
 ): AccessResponse {
   const isAdmin = Boolean(me.isSuperAdmin);
   const permSet = new Set<string>(["notification.inbox/read", "notification.inbox/mark-read"]);
+  const granted = (...ids: string[]) => isAdmin || ids.some((id) => allowedAppIds.includes(id));
+  // Quick Settings is available to every signed-in desktop session.
+  for (const resource of ["host.audio", "host.wifi"]) {
+    permSet.add(resource + "/read");
+    permSet.add(resource + "/manage");
+  }
+  if (granted("secret-management", "secret-vault")) permSet.add("secret.vault/manage-device");
+  if (granted("ai-invocations", "ai-settings", "ai-playground", "task-management"))
+    permSet.add("ai.job/read");
+  if (granted("system-audit")) {
+    permSet.add("audit.event/export");
+    permSet.add("audit.system/export");
+  }
   if (isAdmin) {
     permSet.add("desktop.package/read");
     permSet.add("desktop.package/manage");
@@ -371,10 +387,14 @@ export const authApi = {
     return parseHarborMe(rawMe, isRecord(rawProfile) ? rawProfile : undefined);
   },
   async access(): Promise<AccessResponse> {
-    const [rawMe, catalog] = await Promise.all([
-      rawRequest("/api/auth/me"),
-      rawRequest("/api/desktop/catalog"),
-    ]);
+    const rawMe = await rawRequest("/api/auth/me");
+    const locale =
+      isRecord(rawMe) && typeof rawMe.preferredLocale === "string" ? rawMe.preferredLocale : "";
+    const catalog = await rawRequest(
+      locale === "zh-CN" || locale === "en-US"
+        ? `/api/desktop/catalog?locale=${encodeURIComponent(locale)}`
+        : "/api/desktop/catalog",
+    );
     const allowedAppIds =
       isRecord(rawMe) && Array.isArray(rawMe.allowedAppIds)
         ? rawMe.allowedAppIds.filter((id): id is string => typeof id === "string")

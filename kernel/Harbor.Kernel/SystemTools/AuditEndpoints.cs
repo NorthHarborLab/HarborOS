@@ -17,6 +17,12 @@ internal sealed partial class CoreApi
     /// <param name="invoke">请求处理器</param>
     private static void MapAudit(RouteGroupBuilder routes, Func<Func<CoreApi, Task<IResult>>, RequestDelegate> invoke)
     {
+        foreach (var route in new[] { "GET ", "POST ", "GET /{id}", "POST /{id}/cancel", "POST /{id}/publish", "GET /{id}/download" })
+        {
+            var parts = route.Split(' ');
+            routes.MapMethods("/audit/exports" + parts[1], [parts[0]], invoke(api =>
+                api.WithAccess("system-audit", () => api.AuditExport(parts[1]))));
+        }
         routes.MapGet("/system/audit/months", invoke(api =>
             api.WithAccess("system-audit", () => api.AuditMonths())));
         routes.MapGet("/system/audit/events", invoke(api =>

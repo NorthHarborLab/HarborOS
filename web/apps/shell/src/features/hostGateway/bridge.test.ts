@@ -79,7 +79,21 @@ const body = {
 const route = { ...body, id: "9007199254740993", updatedAtMs: 1000 };
 it("reads routes and translates site CRUD including versionless deletion", async () => {
   reply("gateway/routes", { items: [route] });
-  expect((await client.overview()).sites[0]).toMatchObject({
+  reply("gateway/status", {
+    hostAgentConnected: true,
+    builtinActive: true,
+    caddyVersion: "2.1",
+    nginxInstalled: false,
+  });
+  reply("secrets", { items: [{ secretKey: "gateway", name: "Gateway" }] });
+  const overview = await client.overview();
+  expect(overview).toMatchObject({
+    hostAgentConnected: true,
+    builtinActive: true,
+    caddyVersion: "2.1",
+    secretOptions: [{ reference: "gateway", label: "Gateway" }],
+  });
+  expect(overview.sites[0]).toMatchObject({
     id: route.id,
     enableWebSocket: true,
     preserveHostHeader: true,

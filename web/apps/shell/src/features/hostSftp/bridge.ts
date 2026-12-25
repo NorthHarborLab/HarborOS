@@ -1,6 +1,7 @@
 import type { DesktopHostSftp } from "@desktop/contracts";
 import type { DesktopSftpTransferJob } from "@desktop/contracts";
 import { nativeClient, unavailable } from "../hostServices/native";
+import { localAccount } from "../hostShared/metadata";
 import { profiles, type Profile } from "../hostTerminal/profiles";
 import { workspace, baseName, absolute, parent, blobTicket } from "../storageAdmin/workspace";
 import { canOpenApp, type AppManifest } from "@desktop/core";
@@ -45,7 +46,10 @@ export function createHostSftpBridge(options: {
   }
   return {
     async hosts() {
-      const { items } = await api.get<{ items: Profile[] }>(profiles);
+      const [{ items }, me] = await Promise.all([
+        api.get<{ items: Profile[] }>(profiles),
+        localAccount(api),
+      ]);
       const hosts = items.map((p) => ({
         id: p.id,
         name: p.name,
@@ -62,15 +66,15 @@ export function createHostSftpBridge(options: {
         name: "HarborOS",
         host: "local",
         port: 0,
-        username: "",
+        username: me.username,
         authType: "local",
-        defaultCwd: "/",
+        defaultCwd: me.homeDirectory,
         pinnedFingerprint: null,
         hasPinnedFingerprint: false,
       });
       return {
         items: hosts,
-        localHomePath: "/",
+        localHomePath: me.homeDirectory,
         canWrite: api.can("write"),
         canTransfer: api.can("transfer"),
       };

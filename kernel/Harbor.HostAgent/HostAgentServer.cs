@@ -221,6 +221,12 @@ public sealed class HostAgentServer : IAsyncDisposable
                         break;
                     }
 
+                    if (request.Operation == "host.pty.stream")
+                    {
+                        await StreamTerminalAsync(stream, request, cancellationToken);
+                        return;
+                    }
+
                     var response = await DispatchRequestAsync(request, cancellationToken).ConfigureAwait(false);
                     await HostFrameCodec.WriteFrameAsync(
                         stream,
@@ -255,6 +261,46 @@ public sealed class HostAgentServer : IAsyncDisposable
                 {
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// 完成一次终端握手并将连接交给二进制流转发器
+    /// </summary>
+    /// <param name="stream">已验证对端的连接</param>
+    /// <param name="request">启动请求</param>
+    /// <param name="ct">停止信号</param>
+    /// <returns>流会话任务</returns>
+    private static async Task StreamTerminalAsync(Stream stream, HostRpcRequest request, CancellationToken ct)
+    {
+        var json = HostBridgeJsonContext.Default;
+        HostPtySession session;
+        try
+        {
+            var start = JsonSerializer.Deserialize(request.PayloadJson ?? "{}", json.HostPtyStartPayload)
+                ?? throw new JsonException();
+            if (start.Uid == 0 && !start.Sudo)
+            {
+                throw new HostBridgeException(403, "sudo_elevation_required", "管理员终端需要提权");
+            }
+            session = await HostPtySession.StartLocalAsync(start, ct);
+        }
+        catch (Exception error) when (error is JsonException or HostBridgeException or IOException
+            or System.ComponentModel.Win32Exception or OperationCanceledException)
+        {
+            var failure = error as HostBridgeException;
+            await HostFrameCodec.WriteFrameAsync(stream, new HostRpcResponse(request.RequestId, false,
+                failure?.StatusCode ?? (error is JsonException ? 400 : 502),
+                failure?.ErrorCode ?? "pty_start_failed", error.Message), json.HostRpcResponse, ct);
+            return;
+        }
+
+        await using (session)
+        {
+            var handshake = JsonSerializer.Serialize(session.Handshake, json.HostPtyHandshakeResponse);
+            await HostFrameCodec.WriteFrameAsync(stream, new HostRpcResponse(request.RequestId, true, 200,
+                ResultJson: handshake), json.HostRpcResponse, ct);
+            await session.RelayAsync(stream, ct);
         }
     }
 

@@ -49,9 +49,9 @@ describe("hostSftp shell bridge and download ticket URL validation", () => {
     ).toThrow(/无效/);
   });
 
-  it("enforces hostSftp capability and read/write/transfer permissions", async () => {
+  it("checks the hostSftp capability and app grant", async () => {
     expect(canUseHostSftp(app, app, [read], read)).toBe(true);
-    expect(canUseHostSftp(app, app, [read], write)).toBe(false);
+    expect(canUseHostSftp(app, app, [read], write)).toBe(true);
     expect(canUseHostSftp(app, app, [read, transfer], transfer)).toBe(true);
     expect(canUseHostSftp(app, { ...app, hostSftp: false }, [read, write, transfer], read)).toBe(
       false,
@@ -68,7 +68,7 @@ describe("hostSftp shell bridge and download ticket URL validation", () => {
       hostSftp: true,
     };
     expect(canUseHostSftp(terminalApp, terminalApp, ["host.terminal/read", read], read)).toBe(true);
-    expect(canUseHostSftp(terminalApp, terminalApp, ["host.terminal/read"], read)).toBe(false);
+    expect(canUseHostSftp(terminalApp, terminalApp, ["host.terminal/read"], read)).toBe(true);
 
     const parsedCatalog = parseCatalog(
       { apps: [app] },
@@ -120,14 +120,16 @@ describe("hostSftp shell bridge and download ticket URL validation", () => {
         },
       ],
     });
+    vi.mocked(request).mockResolvedValueOnce({ username: "dev", homeDirectory: "/home/dev" });
     const [local, remote] = (await bridge.hosts()).items;
+    expect(local?.defaultCwd).toBe("/home/dev");
     expect(remote?.id).toBe(hostId);
     granted.add(write);
     granted.add(transfer);
     await expect(bridge.createDirectory(hostId, "/shared")).rejects.toMatchObject({
       code: "UNSUPPORTED",
     });
-    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledTimes(2);
     const id = local!.id;
     const item = {
       name: "x",

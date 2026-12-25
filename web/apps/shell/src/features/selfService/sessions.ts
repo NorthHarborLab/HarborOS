@@ -1,5 +1,6 @@
 import type { DesktopSelfSession } from "@desktop/contracts";
 
+export const currentSessionLimit = 10;
 export const sessionsPath = "/api/auth/sessions";
 export interface Session {
   id: string;

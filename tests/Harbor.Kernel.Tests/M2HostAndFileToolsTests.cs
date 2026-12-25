@@ -119,8 +119,16 @@ public sealed class M2HostAndFileToolsTests : IAsyncDisposable
             201);
         var bucketId = bucket.GetProperty("id").GetString()!;
         var bucketList = await SendJsonAsync("system/files/buckets");
-        Assert.Single(bucketList.GetProperty("items").EnumerateArray());
+        var bucketNames = bucketList.GetProperty("items").EnumerateArray()
+            .Select(item => item.GetProperty("bucketName").GetString() ?? string.Empty)
+            .ToArray();
+        Assert.Equal(2, bucketNames.Length);
+        Assert.Contains("local-oss", bucketNames);
+        Assert.Contains("harbor", bucketNames);
         await SendRawAsync($"system/files/buckets/{bucketId}", null, 204, "DELETE");
+        var remainingBuckets = await SendJsonAsync("system/files/buckets");
+        var remainingItem = Assert.Single(remainingBuckets.GetProperty("items").EnumerateArray());
+        Assert.Equal("local-oss", remainingItem.GetProperty("bucketName").GetString());
     }
 
     /// <summary>

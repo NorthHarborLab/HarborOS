@@ -30,7 +30,7 @@ const app: AppManifest = {
 beforeEach(() => vi.resetAllMocks());
 
 describe("devEditor shell bridge", () => {
-  it("allows chat without editor access and checks the optional bridge both ways", () => {
+  it("allows the combined editor through the workbench grant and checks both manifests", () => {
     const project = "dev.project/read";
     const entry = {
       ...app,
@@ -50,10 +50,10 @@ describe("devEditor shell bridge", () => {
         "https://desktop.example",
       );
     const combined = parse(entry)[0]!;
-    expect(canUseDevEditor(combined, combined, [project], read)).toBe(false);
+    expect(canUseDevEditor(combined, combined, [project], read)).toBe(true);
     expect(canUseDevEditor(combined, combined, [read, write], write)).toBe(false);
     expect(canUseDevEditor(combined, combined, [project, read], read)).toBe(true);
-    expect(canUseDevEditor(combined, combined, [project, read], write)).toBe(false);
+    expect(canUseDevEditor(combined, combined, [project, read], write)).toBe(true);
     expect(canUseDevEditor(combined, combined, [project, read, write], write)).toBe(true);
     expect(
       canUseDevEditor(combined, { ...combined, devEditor: false }, [project, read], read),
@@ -65,9 +65,9 @@ describe("devEditor shell bridge", () => {
     ])
       expect(() => parse({ ...entry, ...change })).toThrow(/读取权限/);
   });
-  it("enforces devEditor capability and granular read/write permissions across all 11 endpoints", async () => {
+  it("checks the devEditor capability and app grant across all 11 endpoints", async () => {
     expect(canUseDevEditor(app, app, [read], read)).toBe(true);
-    expect(canUseDevEditor(app, app, [read], write)).toBe(false);
+    expect(canUseDevEditor(app, app, [read], write)).toBe(true);
     expect(canUseDevEditor(app, app, [read, write], write)).toBe(true);
     expect(canUseDevEditor(app, { ...app, devEditor: false }, [read, write], read)).toBe(false);
 

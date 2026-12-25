@@ -6,14 +6,19 @@ import { onMounted, onBeforeUnmount, ref, watch } from "vue";
 import { gridPage, errorMessage, type PaneProps } from "../api";
 import { channelColumns } from "../definitions/columns";
 import { dateTime, stateText } from "../shared/presentation";
-import { canConfigure, channelDraft, type ChannelDraft } from "./channelSettings";
+import { canConfigure, channelDraft, channelKind, type ChannelDraft } from "./channelSettings";
 import ChannelEditor from "./ChannelEditor.vue";
 import ChannelTestDialog from "./ChannelTestDialog.vue";
 const props = defineProps<PaneProps>();
 const emit = defineEmits<{ dirty: [value: boolean] }>();
 const error = props.toast.feedback("error"),
   success = props.toast.feedback("success");
-const editing = ref<{ code: string; draft: ChannelDraft; references: string[] }>();
+const editing = ref<{
+  code: string;
+  kind: string;
+  draft: ChannelDraft;
+  references: string[];
+}>();
 const testing = ref<Channel>();
 const opening = ref(false);
 let disposed = false;
@@ -40,9 +45,7 @@ const [Grid, api] = useVbenVxeGrid<Channel>({
         query: () =>
           gridPage(
             async () => {
-              const rows = (await props.admin.channels()).filter(
-                (row) => row.id === "email" || row.id === "telegram",
-              );
+              const rows = await props.admin.channels();
               const fields = new Set(rows.flatMap((row) => Object.keys(row) as (keyof Channel)[]));
               if (!disposed)
                 api.setGridOptions({
@@ -67,7 +70,8 @@ async function configure(row: Channel) {
     if (disposed) return;
     const draft = channelDraft(row, access);
     const references = await props.admin.channelSecretReferences();
-    if (!disposed) editing.value = { code: row.id, draft, references };
+    if (!disposed)
+      editing.value = { code: row.id, kind: channelKind(row), draft, references };
   } catch (caught) {
     if (!disposed) error.value = errorMessage(caught);
   } finally {
@@ -130,6 +134,7 @@ function tested(message: string) {
     v-if="editing"
     :admin="admin"
     :code="editing.code"
+    :kind="editing.kind"
     :initial="editing.draft"
     :references="editing.references"
     @cancel="editing = undefined"

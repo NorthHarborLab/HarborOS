@@ -35,6 +35,31 @@ internal sealed class HostOpsDispatcher(HostRpcRequest request)
         {
             switch (request.Operation)
             {
+                case "host.network.inodes":
+                    return Reply(SocketInodes(ct), json.HostSocketInodeEntryArray);
+                case "host.desktop.audio":
+                    return Reply(await HostDesktopDevices.AudioAsync(Read(json.HostAudioPayload), ct), json.HostAudioState);
+                case "host.desktop.wifi":
+                    return Reply(await HostDesktopDevices.WifiAsync(Read(json.HostWifiRequest), ct), json.HostWifiState);
+                case "host.sdk.exec":
+                    return Reply(await ExecuteProgramAsync(Read(json.HostSdkExecPayload), ct), json.HostSdkExecResult);
+                case "host.docker.proxy":
+                    return Reply(await HostDockerProxy.SendAsync(Read(json.HostDockerProxyPayload), ct), json.HostDockerProxyResult);
+                case "host.files.exec":
+                    return Reply(new HostLocalFileExecutor(Read(json.HostFileOperationRequest)).Execute(ct),
+                        json.HostFileOperationResponse);
+                case "host.monitor.snapshot":
+                    return Reply(await Resources.GetSnapshotAsync(Read(json.HostMonitorSnapshotQuery), true, ct),
+                        json.HostResourceSnapshot);
+                case "host.monitor.process-detail":
+                    var query = Read(json.HostProcessDetailQuery);
+                    var detail = await Resources.GetProcessDetailAsync(query.Pid, query.CallerPid, ct);
+                    return detail == null ? new(request.RequestId, false, 404, "monitor_process_not_found")
+                        : Reply(detail, json.HostProcessDetail);
+                case "host.monitor.set-priority":
+                    var priority = Read(json.HostProcessPriorityPayload);
+                    return Reply(await Resources.SetProcessPriorityAsync(priority.Pid, priority.Nice, priority.ActorUid,
+                        priority.Sudo, priority.CallerPid, ct), json.HostProcessPriorityResult);
                 case "host.process.signal":
                     var signal = Read(json.HostProcessSignalPayload);
                     if (signal.Pid <= 2 || signal.Pid == Environment.ProcessId)
@@ -168,15 +193,24 @@ internal sealed class HostOpsDispatcher(HostRpcRequest request)
         {
             return new(request.RequestId, false, ex.StatusCode, ex.ErrorCode, ex.Message);
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or ArgumentException)
         {
             return invalid;
+        }
+        catch (UnauthorizedAccessException) when (request.Operation == "host.files.exec")
+        {
+            return new(request.RequestId, false, 403, "file_path_denied");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
             return new(request.RequestId, false, 502, "host_command_failed");
         }
     }
+
+    /// <summary>
+    /// 保留跨请求的采样基线
+    /// </summary>
+    private static HostResourceMonitor Resources { get; } = new();
 
     /// <summary>
     /// 共享真实系统根下的磁盘协调器和日志同步锁

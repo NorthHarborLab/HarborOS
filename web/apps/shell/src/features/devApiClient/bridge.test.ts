@@ -63,9 +63,9 @@ describe("devApiClient shell bridge and stream WebSocket URL validation", () => 
     ).toThrow(/票据缺失/);
   });
 
-  it("enforces devApiClient capability and read/execute/manage permissions across all 16 endpoints", async () => {
+  it("checks the devApiClient capability and app grant across all 16 endpoints", async () => {
     expect(canUseDevApiClient(app, app, [read], read)).toBe(true);
-    expect(canUseDevApiClient(app, app, [read], execute)).toBe(false);
+    expect(canUseDevApiClient(app, app, [read], execute)).toBe(true);
     expect(canUseDevApiClient(app, app, [read, execute], execute)).toBe(true);
     expect(canUseDevApiClient(app, { ...app, devApiClient: false }, [read, manage], read)).toBe(
       false,

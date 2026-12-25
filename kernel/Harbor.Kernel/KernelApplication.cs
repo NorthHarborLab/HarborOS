@@ -97,15 +97,20 @@ public static class KernelApplication
         builder.Services.AddSingleton(sp => new SecretVaultService(sp.GetRequiredKeyedService<SqliteDatabase>("Secrets"), keys.Vault));
         builder.Services.AddSingleton(sp => new CronSchedulerService(sp.GetRequiredService<SqliteDatabase>(),
             sp.GetRequiredKeyedService<SqliteDatabase>("Ops"), sp.GetRequiredService<HttpClient>(),
-            sp.GetRequiredService<RollingAuditStore>(), sp.GetRequiredService<ILogger<CronSchedulerService>>()));
+            sp.GetRequiredService<RollingAuditStore>(), sp.GetRequiredService<ILogger<CronSchedulerService>>(), sp.GetRequiredService<AppProcessSupervisor>()));
         builder.Services.AddHostedService(sp => sp.GetRequiredService<CronSchedulerService>());
+        builder.Services.AddSingleton<HostResourceMonitor>();
+        builder.Services.AddSingleton<LocalFileSqliteIndexService>();
+        builder.Services.AddSingleton<FileOperations>();
         builder.Services.AddSingleton(ticketStore);
         builder.Services.TryAddSingleton(hostBridge);
         builder.Services.AddSingleton<LocalPublisherKeyStore>();
         builder.Services.AddSingleton<AppProcessSupervisor>();
-        builder.Services.AddHostedService(sp => sp.GetRequiredService<AppProcessSupervisor>());
+
+        builder.Services.AddSingleton<FileGrantStore>();
         builder.Services.AddSingleton<KernelSdkSocketHost>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<KernelSdkSocketHost>());
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<AppProcessSupervisor>());
         builder.Services.AddSingleton<HpkgPackageInstaller>();
 
         var app = builder.Build();
@@ -127,6 +132,34 @@ public static class KernelApplication
                     message_id INTEGER REFERENCES inbox_messages(id) ON DELETE CASCADE,
                     account_id INTEGER NOT NULL, PRIMARY KEY(message_id,account_id))
                 """);
+            await ops.ExecuteWriteAsync("""
+                INSERT OR IGNORE INTO storage_buckets(id,name,provider,endpoint,bucket_name,region,access_key_id,prefix,enabled,created_at_ms,updated_at_ms)
+                SELECT $id,'本地对象存储','local','local://~/.harbor/oss','local-oss','local','local','',1,$now,$now
+                WHERE NOT EXISTS(SELECT 1 FROM storage_buckets WHERE provider='local' AND bucket_name='local-oss')
+                """, p =>
+            {
+                p.AddWithValue("$id", SnowflakeId.NewId());
+                p.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            });
+            await ops.ExecuteInWriteTransactionAsync(async (tx, ct) =>
+            {
+                if (await tx.QueryScalarInt64Async("SELECT count(*) FROM notification_channels", cancellationToken: ct) == 0)
+                {
+                    foreach (var (kind, name) in new[] { ("smtp", "SMTP 邮件通知"), ("telegram", "Telegram 机器人"), ("webhook", "Webhook 回调") })
+                    {
+                        await tx.ExecuteAsync("""
+                            INSERT INTO notification_channels(id,name,kind,endpoint_or_target,enabled,created_at_ms,updated_at_ms)
+                            VALUES($id,$name,$kind,'',0,$now,$now)
+                            """, p =>
+                        {
+                            p.AddWithValue("$id", SnowflakeId.NewId());
+                            p.AddWithValue("$name", name);
+                            p.AddWithValue("$kind", kind);
+                            p.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                        }, ct);
+                    }
+                }
+            });
             var audit = app.Services.GetRequiredService<RollingAuditStore>();
             app.Lifetime.ApplicationStopped.Register(audit.Dispose);
             await app.Services.GetRequiredService<LocalPublisherKeyStore>().EnsureSeededAsync(coreDb);
@@ -362,12 +395,15 @@ public static class KernelApplication
             return;
         }
 
+        var isImmutableAsset = parts[2].StartsWith("assets/", StringComparison.Ordinal);
         context.Response.StatusCode = StatusCodes.Status200OK;
         context.Response.ContentType = ResolveStaticContentType(targetFile);
         context.Response.ContentLength = fileInfo.Length;
         context.Response.Headers["X-Content-Type-Options"] = "nosniff";
         context.Response.Headers["Cross-Origin-Resource-Policy"] = "cross-origin";
-        context.Response.Headers.CacheControl = "public, max-age=31536000, immutable";
+        context.Response.Headers.CacheControl = isImmutableAsset
+            ? "public, max-age=31536000, immutable"
+            : "no-cache";
 
         if (isGet)
         {

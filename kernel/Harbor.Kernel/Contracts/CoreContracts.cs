@@ -107,6 +107,7 @@ public sealed record TotpDisableRequest(
 /// <param name="LoginShell">宿主机用户登录 Shell 路径</param>
 /// <param name="LinuxGroups">宿主机所属用户组列表</param>
 /// <param name="HostAgentConnected">特权守护进程是否在线</param>
+/// <param name="MaxSessions">配置的最大会话数</param>
 public sealed record AuthMeResponse(
     string Id,
     string Username,
@@ -124,7 +125,8 @@ public sealed record AuthMeResponse(
     string? HomeDirectory = null,
     string? LoginShell = null,
     IReadOnlyList<string>? LinuxGroups = null,
-    bool HostAgentConnected = true);
+    bool HostAgentConnected = true,
+    int MaxSessions = 10);
 
 /// <summary>
 /// 桌面开始菜单导航分类节点
@@ -541,6 +543,7 @@ public sealed record SystemStatusResponse(
 /// <param name="DefaultLocale">默认语言</param>
 /// <param name="DefaultTimeZoneId">默认时区</param>
 /// <param name="PackageIdleTimeoutSeconds">应用空闲超时秒数</param>
+/// <param name="MaxSessions">单个账号的会话上限</param>
 public sealed record SystemSettingsDto(
     int SessionDurationHours = 168,
     int SudoElevationTtlMinutes = 15,
@@ -551,4 +554,5 @@ public sealed record SystemSettingsDto(
     int AuditRetentionDays = 90,
     string DefaultLocale = "zh-CN",
     string DefaultTimeZoneId = "Asia/Shanghai",
-    int PackageIdleTimeoutSeconds = 300);
+    int PackageIdleTimeoutSeconds = 300,
+    int MaxSessions = 10);

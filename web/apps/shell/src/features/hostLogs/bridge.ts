@@ -1,4 +1,4 @@
-import type { DesktopHostLogs } from "@desktop/contracts";
+import type { DesktopHostLogs, DesktopHostRegistry } from "@desktop/contracts";
 import {
   nativeClient,
   ensureSuccess,
@@ -110,7 +110,14 @@ export function createHostLogsBridge(options: HostAccess): DesktopHostLogs {
       return { journaldAvailable: true, notice: null, totalReturned: items.length, items };
     },
     async toolchains() {
-      const { items } = await api.get<{
+      const data = await api.get<{
+        osDescription: string;
+        kernelVersion: string;
+        architecture: string;
+        registries?: DesktopHostRegistry[];
+        sources?: DesktopHostRegistry[];
+        aptSources?: { entry: string; filePath: string }[];
+        collectedAtMs?: number;
         items: {
           name: string;
           category: string;
@@ -119,6 +126,7 @@ export function createHostLogsBridge(options: HostAccess): DesktopHostLogs {
           version: string;
         }[];
       }>(root + "/toolchain");
+      const { items } = data;
       const toolchains = items.map((t) => ({
         id: t.name,
         name: t.name,
@@ -129,14 +137,22 @@ export function createHostLogsBridge(options: HostAccess): DesktopHostLogs {
         hint: null,
       }));
       return {
-        osDescription: "",
-        kernelVersion: "",
-        architecture: "",
-        capturedAt: new Date().toISOString(),
+        osDescription: data.osDescription,
+        kernelVersion: data.kernelVersion,
+        architecture: data.architecture,
+        capturedAt: new Date(data.collectedAtMs ?? Date.now()).toISOString(),
         installedCount: items.filter((t) => t.installed).length,
         totalProbed: items.length,
         toolchains,
-        registries: [],
+        registries:
+          data.registries ??
+          data.sources ??
+          data.aptSources?.map(({ entry, filePath }) => ({
+            ecosystem: "apt",
+            source: entry,
+            configPath: filePath,
+          })) ??
+          [],
       };
     },
   };

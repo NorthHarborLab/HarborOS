@@ -10,10 +10,15 @@ public static class Program
     /// <summary>
     /// 解析命令行参数并运行宿主机特权守护循环直至收到终止信号
     /// </summary>
-    /// <param name="args">命令行参数 (--socket, --allow-uid, --version)</param>
+    /// <param name="args">命令行参数 (--socket, --allow-uid, --version, --pty-worker)</param>
     /// <returns>进程退出码</returns>
     public static async Task<int> Main(string[] args)
     {
+        if (args is ["--pty-worker", ..])
+        {
+            return await HostPtyWorkerRunner.RunAsync(args);
+        }
+
         if (args.Contains("--disk-smart-worker", StringComparer.Ordinal))
         {
             return await Harbor.HostBridge.Disks.HostNativeSmartReader.RunSmartWorkerModeAsync().ConfigureAwait(false);

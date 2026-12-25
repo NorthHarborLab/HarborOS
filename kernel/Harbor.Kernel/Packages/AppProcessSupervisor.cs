@@ -33,7 +33,7 @@ public sealed record RunningAppSession(string AppId, string Version, int Pid, st
 /// <param name="options">内核配置</param>
 /// <param name="coreDb">核心数据库</param>
 /// <param name="logger">监管日志</param>
-public sealed class AppProcessSupervisor(KernelOptions options, SqliteDatabase coreDb,
+public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDatabase coreDb,
     ILogger<AppProcessSupervisor> logger) : IHostedService, IAsyncDisposable
 {
     /// <summary>
@@ -64,6 +64,11 @@ public sealed class AppProcessSupervisor(KernelOptions options, SqliteDatabase c
         /// 正在处理的请求数
         /// </summary>
         internal int Active;
+
+        /// <summary>
+        /// 后端运行期间固定的生命周期策略
+        /// </summary>
+        internal HarborAppBackendSpec? Policy { get; init; }
 
         /// <summary>
         /// 最后活动时间
@@ -258,6 +263,13 @@ public sealed class AppProcessSupervisor(KernelOptions options, SqliteDatabase c
             WorkingDirectory = data.FullName, UseShellExecute = false,
             RedirectStandardOutput = true, RedirectStandardError = true
         };
+        if (spec.MaxMemoryMb is > 0 && File.Exists("/usr/bin/prlimit"))
+        {
+            start.FileName = "/usr/bin/prlimit";
+            start.ArgumentList.Add($"--as={spec.MaxMemoryMb.Value * 1048576L}");
+            start.ArgumentList.Add("--");
+            start.ArgumentList.Add(exe);
+        }
         HostEnvironmentSanitizer.Sanitize(start, new Dictionary<string, string>
         {
             [HarborAppHost.EnvAppSocket] = socket,
@@ -279,7 +291,7 @@ public sealed class AppProcessSupervisor(KernelOptions options, SqliteDatabase c
                 ct.ThrowIfCancellationRequested();
                 var child = Process.Start(start) ?? throw new InvalidOperationException("Backend start failed");
                 entry = new Instance(child, new RunningAppSession(appId, row.Version, child.Id, socket,
-                    data.FullName, spec.IdleTimeoutSeconds, 0, Now), token, client);
+                    data.FullName, spec.IdleTimeoutSeconds, 0, Now), token, client) { Policy = spec };
                 instances.Add(appId, entry);
             }
         }
@@ -461,6 +473,13 @@ public sealed class AppProcessSupervisor(KernelOptions options, SqliteDatabase c
         await gate.WaitAsync(ct);
         try
         {
+            lock (registry)
+            {
+                if (idleOnly && instances.GetValueOrDefault(appId)?.Policy?.Lifecycle == "daemon")
+                {
+                    return;
+                }
+            }
             if (idleOnly && GetSessionSnapshot(appId) is { } info &&
                 (info.ActiveRequests != 0 || Now - info.LastActiveAtMs < info.IdleTimeoutSeconds * 1000L))
             {
@@ -499,6 +518,10 @@ public sealed class AppProcessSupervisor(KernelOptions options, SqliteDatabase c
                 {
                     if (!child.HasExited && OperatingSystem.IsLinux() && File.Exists("/bin/kill"))
                     {
+                        if (entry.Policy?.Hooks?.OnShutdownPath is { Length: > 0 } path)
+                        {
+                            await SendHookAsync(entry.Client, appId, path);
+                        }
                         using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2)))
                         {
                             try
@@ -544,6 +567,16 @@ public sealed class AppProcessSupervisor(KernelOptions options, SqliteDatabase c
     public async Task ProxyHttpAsync(HttpContext context, string appId, string subPath, HarborCallerIdentity caller)
     {
         var ct = context.RequestAborted;
+        if (DevSessions.TryGetValue(appId, out var dev))
+        {
+            using var devClient = new HttpClient(new SocketsHttpHandler
+            {
+                UseCookies = false, AllowAutoRedirect = false, UseProxy = false,
+                ConnectCallback = (_, cancel) => ConnectAsync(dev.BackendSocket, cancel)
+            });
+            await ForwardAsync(context, devClient, subPath, caller);
+            return;
+        }
         Instance entry;
         while (true)
         {
@@ -571,64 +604,100 @@ public sealed class AppProcessSupervisor(KernelOptions options, SqliteDatabase c
 
         try
         {
-            var req = context.Request;
-            using (var message = new HttpRequestMessage(new HttpMethod(req.Method),
-                "http://harbor-app.local/" + subPath.TrimStart('/') + req.QueryString.Value))
-            {
-                if (req.ContentLength > 0 || req.Headers.ContainsKey("Transfer-Encoding") ||
-                    context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true)
-                {
-                    message.Content = new StreamContent(req.Body);
-                }
-
-                var excluded = HopHeaders(req.Headers.Connection.ToString());
-                excluded.UnionWith(["Cookie", "Authorization", "Host", "Accept-Language"]);
-                foreach (var header in req.Headers)
-                {
-                    if (excluded.Contains(header.Key) || header.Key.StartsWith("X-Harbor-", StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
-
-                    if (!message.Headers.TryAddWithoutValidation(header.Key, header.Value.ToArray()))
-                    {
-                        message.Content?.Headers.TryAddWithoutValidation(header.Key, header.Value.ToArray());
-                    }
-                }
-
-                message.Headers.Add(HarborAppHost.HeaderAccountId, caller.AccountId.ToString(CultureInfo.InvariantCulture));
-                message.Headers.Add(HarborAppHost.HeaderUsername, caller.Username);
-                if (caller.LinuxUid is { } uid)
-                {
-                    message.Headers.Add(HarborAppHost.HeaderLinuxUid, uid.ToString(CultureInfo.InvariantCulture));
-                }
-
-                message.Headers.Add(HarborAppHost.HeaderIsAdmin, caller.IsAdmin ? "1" : "0");
-                message.Headers.Add(HarborAppHost.HeaderSudoActive, caller.SudoActive ? "1" : "0");
-                message.Headers.Add(HarborAppHost.HeaderTraceId, caller.TraceId);
-                message.Headers.TryAddWithoutValidation("Accept-Language", req.Headers.AcceptLanguage.Count > 0
-                    ? req.Headers.AcceptLanguage.ToString() : Core.KernelLocalizer.Locale(context));
-                using (var response = await entry.Client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct))
-                {
-                    context.Response.StatusCode = (int)response.StatusCode;
-                    var blocked = HopHeaders(response.Headers.Connection.ToString());
-                    blocked.Add("Set-Cookie");
-                    foreach (var header in response.Headers.Concat(response.Content.Headers))
-                    {
-                        if (!blocked.Contains(header.Key))
-                        {
-                            context.Response.Headers[header.Key] = header.Value.ToArray();
-                        }
-                    }
-
-                    await response.Content.CopyToAsync(context.Response.Body, ct);
-                }
-            }
+            callers[(appId, caller.TraceId)] = caller;
+            await ForwardAsync(context, entry.Client, subPath, caller);
         }
         finally
         {
+            callers.TryRemove((appId, caller.TraceId), out _);
             Interlocked.Exchange(ref entry.Last, Now);
             Interlocked.Decrement(ref entry.Active);
+        }
+    }
+
+    /// <summary>
+    /// 转发应用请求并保留流式响应语义
+    /// </summary>
+    /// <param name="context">HTTP 上下文</param>
+    /// <param name="client">套接字客户端</param>
+    /// <param name="subPath">后端相对路径</param>
+    /// <param name="caller">可信调用身份</param>
+    /// <returns>异步任务</returns>
+    private static async Task ForwardAsync(HttpContext context, HttpClient client, string subPath, HarborCallerIdentity caller)
+    {
+        var ct = context.RequestAborted;
+        var req = context.Request;
+        var query = req.Query.ContainsKey("__harbor_ticket")
+            ? QueryString.Create(req.Query.Where(q => !q.Key.Equals("__harbor_ticket", StringComparison.OrdinalIgnoreCase))).Value : req.QueryString.Value;
+        if (context.WebSockets.IsWebSocketRequest)
+        {
+            await ProxyWebSocketAsync(context, client, subPath, query, caller);
+            return;
+        }
+        using (var message = new HttpRequestMessage(new HttpMethod(req.Method),
+            "http://harbor-app.local/" + subPath.TrimStart('/') + query))
+        {
+            if (req.ContentLength > 0 || req.Headers.ContainsKey("Transfer-Encoding") ||
+                context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true)
+            {
+                message.Content = new StreamContent(req.Body);
+            }
+
+            var excluded = HopHeaders(req.Headers.Connection.ToString());
+            excluded.UnionWith(["Cookie", "Authorization", "Host", "Accept-Language"]);
+            foreach (var header in req.Headers)
+            {
+                if (excluded.Contains(header.Key) || header.Key.StartsWith("X-Harbor-", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (!message.Headers.TryAddWithoutValidation(header.Key, header.Value.ToArray()))
+                {
+                    message.Content?.Headers.TryAddWithoutValidation(header.Key, header.Value.ToArray());
+                }
+            }
+
+            message.Headers.Add(HarborAppHost.HeaderAccountId, caller.AccountId.ToString(CultureInfo.InvariantCulture));
+            message.Headers.Add(HarborAppHost.HeaderUsername, caller.Username);
+            if (caller.LinuxUid is { } uid)
+            {
+                message.Headers.Add(HarborAppHost.HeaderLinuxUid, uid.ToString(CultureInfo.InvariantCulture));
+            }
+
+            message.Headers.Add(HarborAppHost.HeaderIsAdmin, caller.IsAdmin ? "1" : "0");
+            message.Headers.Add(HarborAppHost.HeaderSudoActive, caller.SudoActive ? "1" : "0");
+            message.Headers.Add(HarborAppHost.HeaderTraceId, caller.TraceId);
+            message.Headers.TryAddWithoutValidation("Accept-Language", req.Headers.AcceptLanguage.Count > 0
+                ? req.Headers.AcceptLanguage.ToString() : Core.KernelLocalizer.Locale(context));
+            using (var response = await client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct))
+            {
+                context.Response.StatusCode = (int)response.StatusCode;
+                var blocked = HopHeaders(response.Headers.Connection.ToString());
+                blocked.Add("Set-Cookie");
+                foreach (var header in response.Headers.Concat(response.Content.Headers))
+                {
+                    if (!blocked.Contains(header.Key))
+                    {
+                        context.Response.Headers[header.Key] = header.Value.ToArray();
+                    }
+                }
+
+                if (response.Content.Headers.ContentType?.MediaType == "text/event-stream")
+                {
+                    context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpResponseBodyFeature>()?.DisableBuffering();
+                    await context.Response.StartAsync(ct);
+                    var stream = await response.Content.ReadAsStreamAsync(ct);
+                    var bytes = new byte[16384];
+                    while (await stream.ReadAsync(bytes, ct) is var read && read > 0)
+                    {
+                        await context.Response.Body.WriteAsync(bytes.AsMemory(0, read), ct);
+                        await context.Response.Body.FlushAsync(ct);
+                    }
+                    return;
+                }
+                await response.Content.CopyToAsync(context.Response.Body, ct);
+            }
         }
     }
 
@@ -653,11 +722,11 @@ public sealed class AppProcessSupervisor(KernelOptions options, SqliteDatabase c
     /// </summary>
     /// <param name="cancellationToken">启动取消信号</param>
     /// <returns>启动任务</returns>
-    public Task StartAsync(CancellationToken cancellationToken)
+    public async Task StartAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        await StartDaemonsAsync(cancellationToken);
         reaper = ReapAsync(shutdown.Token);
-        return Task.CompletedTask;
     }
 
     /// <summary>
@@ -673,6 +742,7 @@ public sealed class AppProcessSupervisor(KernelOptions options, SqliteDatabase c
             {
                 while (await timer.WaitForNextTickAsync(ct))
                 {
+                    await StartDaemonsAsync(ct);
                     string[] ids;
                     lock (registry)
                     {

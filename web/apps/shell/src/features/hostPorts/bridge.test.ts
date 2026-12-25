@@ -32,9 +32,9 @@ const app: AppManifest = {
 beforeEach(() => vi.resetAllMocks());
 
 describe("hostPorts shell bridge and preview URL validation", () => {
-  it("enforces hostPorts capability and separate read, preview, and manage permissions", async () => {
+  it("checks the hostPorts capability and app grant", async () => {
     expect(canUseHostPorts(app, app, [read], read)).toBe(true);
-    expect(canUseHostPorts(app, app, [read], preview)).toBe(false);
+    expect(canUseHostPorts(app, app, [read], preview)).toBe(true);
     expect(canUseHostPorts(app, app, [read, preview], preview)).toBe(true);
     expect(canUseHostPorts(app, app, [read, manage], manage)).toBe(true);
     expect(canUseHostPorts(app, { ...app, hostPorts: false }, [read, preview, manage], read)).toBe(
@@ -84,6 +84,7 @@ describe("hostPorts shell bridge and preview URL validation", () => {
           state: "LISTEN",
           pid: 4321,
           processName: "node",
+          cwd: "/srv/dev",
           isLoopback: true,
         },
       ],
@@ -91,7 +92,7 @@ describe("hostPorts shell bridge and preview URL validation", () => {
     expect(await bridge.list({ protocol: "tcp" })).toMatchObject({
       previewOrigin,
       summary: { loopbackCount: 1 },
-      items: [{ ipFamily: "ipv6", canPreviewPort: true }],
+      items: [{ ipFamily: "ipv6", canPreviewPort: true, workingDirectory: "/srv/dev" }],
     });
     reply(
       "host/network/preview-ticket",

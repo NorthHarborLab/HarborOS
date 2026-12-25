@@ -1,3 +1,5 @@
+import { createStreamTicket, createSessionClipboard, intentParams } from "./portals";
+import { createFileDialogs } from "../dialogs/fileDialogs";
 import { createMonitorHub } from "../hostMonitor/stream";
 import { createWidgets } from "./widgets";
 import { createSnowflakeId } from "@desktop/core";
@@ -14,6 +16,7 @@ import { useDesktopTaskStore } from "../tasks/store";
 import { createCommandRegistry } from "../commands/commandRegistry";
 import type {
   DesktopOpenParams,
+  DesktopAppIntentEnvelope,
   DesktopFoundationAdminBridgeKind,
   DesktopStorageAdminKind,
 } from "@desktop/contracts";
@@ -135,6 +138,8 @@ import { isBuiltin, withBuiltins } from "../builtins/registry";
 import { createEnumDictionariesBridge } from "./enumDictionaries";
 
 interface Runtime {
+  receiveIntent?: (intent: DesktopAppIntentEnvelope) => void;
+  pendingIntents?: DesktopAppIntentEnvelope[];
   src: string;
   context: DesktopContext;
   host?: ReturnType<typeof createDesktopHost>;
@@ -156,6 +161,8 @@ export function useDesktop() {
   const recentAppIds = ref<string[]>([]);
   const auth = useAuthStore();
   const sudo = useSudoStore();
+  const fileDialogs = createFileDialogs();
+  const clipboard = createSessionClipboard();
   const notifications = useNotificationStore();
   const feedback = useDesktopFeedbackStore();
   const dataUpdates = useDataUpdateStore();
@@ -264,11 +271,14 @@ export function useDesktop() {
   }
   async function readCatalog(signal?: AbortSignal) {
     if (!config.value) throw new Error("桌面配置尚未加载");
-    return parseCatalog(
-      await request(config.value.catalogUrl, { signal }),
-      config.value,
-      location.origin,
-    );
+    const baseUrl = config.value.catalogUrl;
+    const preferredLocale = auth.user?.preferredLocale;
+    const catalogUrl =
+      (preferredLocale === "zh-CN" || preferredLocale === "en-US") &&
+      !/[?&]locale=/.test(baseUrl)
+        ? `${baseUrl}${baseUrl.includes("?") ? "&" : "?"}locale=${encodeURIComponent(preferredLocale)}`
+        : baseUrl;
+    return parseCatalog(await request(catalogUrl, { signal }), config.value, location.origin);
   }
   // Ready sends initial visibility. Only subsequent minimization changes need an event.
   watch(
@@ -972,11 +982,45 @@ export function useDesktop() {
       if (!connection.disposed && runtimes.get(item.id) === runtime)
         runtime.host?.emitTaskCancelRequested(id);
     });
+    function checkPortal() {
+      if (
+        !hostSession.active() ||
+        !canUseModulePermission(item.app, currentApp(), auth.permissions)
+      )
+        throw Object.assign(new Error("app_access_denied"), { code: "FORBIDDEN", status: 403 });
+    }
     runtime.host = createDesktopHost({
+      dialogs: fileDialogs.bind(item.app.id, item.app.name, connection.signal, checkPortal),
+      clipboard: clipboard.bind(checkPortal),
+      intents: {
+        async send(envelope) {
+          checkPortal();
+          const target = availableApps.value.find((app) => app.id === envelope.appId);
+          if (!target) throw new Error("target_app_unavailable");
+          const opened = await open(target, intentParams(envelope));
+          if (!opened) throw new Error("target_app_unavailable");
+          const destination = runtimes.get(opened.id);
+          if (!destination || isBuiltin(target.id)) return;
+          if (opened.status === "ready" && destination.receiveIntent)
+            destination.receiveIntent(envelope);
+          else (destination.pendingIntents ??= []).push(envelope);
+        },
+        onReceive(listener) {
+          runtime.receiveIntent = listener;
+          return () => {
+            if (runtime.receiveIntent === listener) runtime.receiveIntent = undefined;
+          };
+        },
+      },
       widgets: widgets.api(item.app, connection.signal),
       appBackend:
         item.app.hpkgBackend === true
           ? {
+              async createStreamTicket(input) {
+                checkPortal();
+                if (!currentApp()?.hpkgBackend) throw new Error("backend_unavailable");
+                return createStreamTicket(item.app.id, input, connection.signal);
+              },
               async request(input) {
                 if (
                   connection.disposed ||
@@ -1253,6 +1297,8 @@ export function useDesktop() {
         : undefined,
       hostTerminal: hostTerminalEnabled
         ? createHostTerminalBridge({
+            coordinator: sudo,
+            appName: item.app.name,
             signal: connection.signal,
             origin: () => window.location.origin,
             active: () =>
@@ -1281,6 +1327,10 @@ export function useDesktop() {
         : undefined,
       hostMonitor: hostMonitorEnabled
         ? createHostMonitorBridge({
+            sudoState: () => ({
+              allowSudo: sudo.status?.allowSudo ?? false,
+              sudoElevated: sudo.isElevated,
+            }),
             signal: connection.signal,
             active: () =>
               !connection.disposed &&
@@ -1700,6 +1750,12 @@ export function useDesktop() {
         runtime.timer?.();
         item.status = "ready";
         runtime.host?.emitVisibility(!item.minimized);
+        if (runtime.pendingIntents?.length) {
+          connection.timeout(() => {
+            for (const intent of runtime.pendingIntents?.splice(0) ?? [])
+              runtime.receiveIntent?.(intent);
+          }, 0);
+        }
         if (runtime.notificationId) {
           const notificationId = runtime.notificationId;
           runtime.notificationId = undefined;
@@ -2040,6 +2096,7 @@ export function useDesktop() {
     }
   }
   function teardown() {
+    clipboard.clear();
     push.stop(true);
     accountPermissions.clear();
     queuedControls.clear();
@@ -2132,6 +2189,7 @@ export function useDesktop() {
     window.removeEventListener(SERVER_TASK_CHANGED_EVENT, serverTaskChanged);
   });
   return {
+    fileDialog: fileDialogs.active,
     widgets,
     storageCoordinator,
     wrapStorage: storageCoordinator.createSyncedStorage,

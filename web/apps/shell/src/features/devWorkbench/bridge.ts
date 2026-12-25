@@ -112,8 +112,14 @@ export function devWorkbenchMediaPolicy(
   const granted =
     installed?.id === running.id &&
     installed.entryUrl === running.entryUrl &&
-    ["dev.session/media", "dev.session/read", "dev.session/execute"].every((permission) =>
-      canUseDevWorkbench(running, installed, permissions, permission),
+    ["dev.session/media", "dev.session/read", "dev.session/execute"].every(
+      (permission) =>
+        permissions.includes(permission) &&
+        [running, installed].every(
+          (app) =>
+            app.permissions.includes(permission) || app.optionalPermissions?.includes(permission),
+        ) &&
+        canUseDevWorkbench(running, installed, permissions, permission),
     );
   return granted
     ? "microphone 'src'; on-device-speech-recognition 'src'"

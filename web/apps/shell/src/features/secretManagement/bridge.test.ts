@@ -43,6 +43,12 @@ it("creates, edits and deletes without dropping app grants or sending a master p
   const opts = options(),
     bridge = createSecretManagementBridge(opts);
   reply(row, { items: [row] }, row, { items: [row] }, row, { items: [row] }, undefined);
+  expect(await bridge.access()).toMatchObject({
+    activeProtectionMode: "software",
+    hasMasterPassword: true,
+    canSetPassword: true,
+    tpmReady: false,
+  });
   await bridge.create(data.secretKey, { value: "token" }, { ...data, kind: "token" });
   check(0, "POST", "/api/system/secrets", { ...data, plaintext: "token" });
   await bridge.update(data.secretKey, 1, { apiKey: "test" }, undefined, "unused");

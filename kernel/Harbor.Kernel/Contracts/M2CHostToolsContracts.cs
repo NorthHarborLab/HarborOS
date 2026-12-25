@@ -58,10 +58,18 @@ public sealed record SshProfileListResponse(
 /// <param name="ProfileId">可选远端 SSH 档案标识 (为空表示本机 Shell)</param>
 /// <param name="Cols">终端列宽</param>
 /// <param name="Rows">终端行高</param>
+/// <param name="TargetKind">目标类型</param>
+/// <param name="Sudo">是否申请提权</param>
+/// <param name="Cwd">初始工作目录</param>
+/// <param name="Shell">终端程序</param>
 public sealed record TerminalTicketInput(
     string? ProfileId = null,
-    int Cols = 100,
-    int Rows = 28);
+    int? Cols = 100,
+    int? Rows = 28,
+    string? TargetKind = null,
+    bool? Sudo = null,
+    string? Cwd = null,
+    string? Shell = null);
 
 /// <summary>
 /// 描述已签发的交互式终端 WebSocket 票据响应
@@ -80,10 +88,20 @@ public sealed record TerminalTicketDto(
 /// <param name="Type">帧类型 (input, output, exit, error, ready)</param>
 /// <param name="Data">数据内容</param>
 /// <param name="ExitCode">可选退出码</param>
+/// <param name="Cols">列数</param>
+/// <param name="Rows">行数</param>
+/// <param name="Shell">终端程序</param>
+/// <param name="Title">窗口标题</param>
+/// <param name="Timestamp">心跳时间戳</param>
 public sealed record TerminalWsFrame(
     string Type,
-    string Data,
-    int? ExitCode = null);
+    string? Data = null,
+    int? ExitCode = null,
+    int? Cols = null,
+    int? Rows = null,
+    string? Shell = null,
+    string? Title = null,
+    long? Timestamp = null);
 
 /// <summary>
 /// 描述带双语自然语言解释的宿主机防火墙规则 DTO
@@ -308,8 +326,10 @@ public sealed record BackupVerifyResultDto(
 /// 描述备份记录列表响应
 /// </summary>
 /// <param name="Items">备份记录数组</param>
+/// <param name="BackupRootPath">备份根目录</param>
 public sealed record BackupListResponse(
-    BackupRecordDto[] Items);
+    BackupRecordDto[] Items,
+    string BackupRootPath);
 
 /// <summary>
 /// 描述宿主机磁盘 SMART 健康报告列表响应
@@ -324,3 +344,11 @@ public sealed record HostSmartReportListResponse(
 /// <param name="Items">操作执行流水数组</param>
 public sealed record HostDiskJournalListResponse(
     HostDiskOperationExecutionResult[] Items);
+
+/// <summary>
+/// 封装一次性终端连接所需的受信参数
+/// </summary>
+/// <param name="Start">伪终端启动参数</param>
+/// <param name="Title">标题</param>
+/// <param name="Until">提权截止时间</param>
+public sealed record TerminalLaunch(HostPtyStartPayload Start, string Title, long? Until);

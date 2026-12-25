@@ -52,20 +52,11 @@ export function createResourceQueryBridge(options: {
       )
         throw Object.assign(new Error("资源或操作无效"), { code: "INVALID_ARGUMENT", status: 400 });
       ensure(resource, action);
-      const query = new URLSearchParams({ queryResource: resource, queryAction: action });
       const cached = options.snapshot?.();
-      const response = cached
-        ? {
-            querySchema:
-              cached.entries.find((entry) => entry.resource === resource && entry.action === action)
-                ?.querySchema ?? null,
-          }
-        : await request<{ querySchema: DesktopResourceQuerySchema | null }>(
-            `/api/identity/admin/access?${query}`,
-            { signal: options.signal },
-          );
-      ensure(resource, action);
-      const schema = response?.querySchema;
+      if (!cached) return null;
+      const schema =
+        cached.entries.find((entry) => entry.resource === resource && entry.action === action)
+          ?.querySchema ?? null;
       if (schema === null) return null;
       if (
         !schema ||

@@ -8,24 +8,37 @@ namespace Harbor.Kernel.Core;
 internal static class KernelLocalizer
 {
     /// <summary>
-    /// 查询语言优先于请求头和账号偏好
+    /// 按查询参数、请求头权重与账号偏好解析界面语言
     /// </summary>
     /// <param name="context">请求上下文</param>
     /// <returns>支持的语言标识</returns>
     internal static string Locale(HttpContext context)
     {
         var language = context.Request.Query["locale"].ToString();
-        if (string.IsNullOrWhiteSpace(language))
+        if (language is "zh-CN" or "en-US")
         {
-            language = context.Request.Headers.AcceptLanguage.ToString();
+            return language;
         }
 
-        if (string.IsNullOrWhiteSpace(language))
+        var accept = context.Request.GetTypedHeaders().AcceptLanguage;
+        if (accept is { Count: > 0 })
         {
-            return context.Items["preferred_locale"] as string ?? "zh-CN";
+            var best = accept
+                .Where(item => item.Quality is null or > 0)
+                .OrderByDescending(item => item.Quality ?? 1)
+                .FirstOrDefault()?.Value.ToString();
+            if (!string.IsNullOrWhiteSpace(best))
+            {
+                return best.StartsWith("en", StringComparison.OrdinalIgnoreCase) ? "en-US" : "zh-CN";
+            }
         }
 
-        return language.Contains("en", StringComparison.OrdinalIgnoreCase) ? "en-US" : "zh-CN";
+        if (context.Items["preferred_locale"] is string preferred && !string.IsNullOrWhiteSpace(preferred))
+        {
+            return preferred;
+        }
+
+        return "zh-CN";
     }
 
     /// <summary>

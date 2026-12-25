@@ -4,8 +4,12 @@ import { bindDesktopFrameworkTasks } from "./frameworkTasks";
 import { createCommandsClient } from "./commands";
 import { captureGridExport } from "./gridExport";
 import type {
+  DesktopAppBackend,
   DesktopAppBackendRequest,
   DesktopAppBackendResponse,
+  DesktopClipboard,
+  DesktopDialogs,
+  DesktopIntents,
   DesktopMatchedFileHandler,
   DesktopOpenWithRequest,
   DesktopSystemStatus,
@@ -412,6 +416,23 @@ export function createDesktopClient(options: DesktopClientOptions = {}) {
       void commands.open().catch(() => undefined);
     }
   });
+  const createStreamTicket: DesktopAppBackend["createStreamTicket"] = (input) =>
+    call("appBackend.createStreamTicket", input, 60_000);
+  const dialogTimeoutMs = 300_000;
+  const dialogs: DesktopDialogs = {
+    openFile: (options) => call("dialogs.openFile", options, dialogTimeoutMs),
+    openFiles: (options) => call("dialogs.openFiles", options, dialogTimeoutMs),
+    selectDirectory: (options) => call("dialogs.selectDirectory", options, dialogTimeoutMs),
+    saveFile: (options) => call("dialogs.saveFile", options, dialogTimeoutMs),
+  };
+  const clipboard: DesktopClipboard = {
+    readText: () => call("clipboard.readText"),
+    writeText: (text) => call("clipboard.writeText", { text }),
+  };
+  const intents: DesktopIntents = {
+    send: (envelope) => call("intents.send", envelope),
+    onReceive: (listener) => subscribe("intent-received", listener),
+  };
   const enumDictionaries = createEnumDictionariesClient(call);
   bindDesktopEnumDictionaries(enumDictionaries);
   return {
@@ -612,7 +633,22 @@ export function createDesktopClient(options: DesktopClientOptions = {}) {
           },
         };
       },
-    },
+      createStreamTicket,
+      async resolveDirectUrl(input) {
+        return (await createStreamTicket(input)).directUrl;
+      },
+      async openWebSocket(path, options = {}) {
+        const { wsUrl } = await createStreamTicket({ path, query: options.query });
+        return new WebSocket(wsUrl, options.protocols);
+      },
+      async openEventStream(path, options = {}) {
+        const { directUrl } = await createStreamTicket({ path, query: options.query });
+        return new EventSource(directUrl);
+      },
+    } satisfies DesktopAppBackend,
+    dialogs,
+    clipboard,
+    intents,
     fileHandlers: {
       list: (query: { extension?: string; isDirectory?: boolean }) =>
         call<DesktopMatchedFileHandler[]>("fileHandlers.list", query),

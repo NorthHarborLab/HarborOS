@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
@@ -33,8 +32,9 @@ internal sealed partial class CoreApi
             api.WithAccess("harbor-terminal", async () => await api.SaveSshProfile(await api.Read(KernelJsonContext.Default.SshProfileInput)), "terminal.profile.updated")));
         routes.MapDelete("/system/terminal/profiles/{id}", invoke(api =>
             api.WithAccess("harbor-terminal", () => api.DeleteRecord(api.Ops, "DELETE FROM ssh_profiles WHERE id=$id"), "terminal.profile.deleted")));
+        routes.MapPost("/system/terminal/profiles/{id}/probe", invoke(api => api.WithAccess("harbor-terminal", api.ProbeSsh)));
         routes.MapPost("/system/terminal/ticket", invoke(api =>
-            api.WithSudoAccess("harbor-terminal", async () => await api.IssueTerminalTicket(await api.Read(KernelJsonContext.Default.TerminalTicketInput)), "terminal.session.ticket")));
+            api.WithAccess("harbor-terminal", async () => await api.IssueTerminalTicket(await api.Read(KernelJsonContext.Default.TerminalTicketInput)), "terminal.session.ticket")));
 
         routes.Map("/system/terminal/ws", HandleTerminalWebSocketAsync);
     }
@@ -142,228 +142,243 @@ internal sealed partial class CoreApi
     /// <returns>票据与相对 WebSocket 地址</returns>
     private async Task<IResult> IssueTerminalTicket(TerminalTicketInput input)
     {
-        var label = $"local@{Environment.MachineName}";
-        var payload = "local";
-
+        var sudo = input.Sudo == true;
+        if (sudo && !Elevated)
+        {
+            return Error(403, "sudo_elevation_required");
+        }
+        var cwd = sudo ? "/root" : AccountHome;
+        if (!sudo && !string.IsNullOrWhiteSpace(input.Cwd))
+        {
+            if (!Path.IsPathFullyQualified(input.Cwd) || input.Cwd.Contains('\0'))
+            {
+                return Error();
+            }
+            cwd = Path.GetFullPath(input.Cwd);
+            if (!Within(AccountHome, cwd) || !Directory.Exists(cwd))
+            {
+                return Error(403, "path_forbidden");
+            }
+        }
+        var shell = !sudo && Path.IsPathFullyQualified(User.Profile.LoginShell ?? "") ? User.Profile.LoginShell : "/bin/bash";
+        var title = $"{(sudo ? "root" : User.Profile.Username)}@{Environment.MachineName}";
+        string[]? arguments = null;
         if (!string.IsNullOrWhiteSpace(input.ProfileId))
         {
-            var profile = await Ops.QuerySingleOrDefaultAsync(
-                "SELECT id, host, port, username FROM ssh_profiles WHERE id=$id",
-                r => new { Id = r.GetString(0), Host = r.GetString(1), Port = (int)r.GetInt64(2), User = r.GetString(3) },
-                p => p.AddWithValue("$id", input.ProfileId.Trim()),
-                Ct);
-            if (profile is null)
+            var profile = await Ops.QuerySingleOrDefaultAsync("SELECT host, port, username FROM ssh_profiles WHERE id=$id",
+                r => new { Host = r.GetString(0), Port = r.GetString(1), User = r.GetString(2) },
+                p => p.AddWithValue("$id", input.ProfileId), Ct);
+            if (profile == null)
             {
                 return Error(404, "not_found");
             }
-
-            label = $"{profile.User}@{profile.Host}:{profile.Port}";
-            payload = $"ssh|{profile.Host}|{profile.Port.ToString(CultureInfo.InvariantCulture)}|{profile.User}";
+            shell = "/usr/bin/ssh";
+            arguments = ["-tt", "-o", "ConnectTimeout=8", "-p", profile.Port, "--", $"{profile.User}@{profile.Host}"];
+            title = $"{profile.User}@{profile.Host}:{profile.Port}";
         }
-
-        AuditTarget = label;
+        var start = new HostPtyStartPayload(sudo ? 0 : ActorUid, cwd, shell, Math.Clamp(input.Cols ?? 100, 2, 1000),
+            Math.Clamp(input.Rows ?? 28, 2, 1000), arguments, sudo);
+        AuditTarget = title;
+        var payload = JsonSerializer.Serialize(new TerminalLaunch(start, title, sudo ? User.Until : null), KernelJsonContext.Default.TerminalLaunch);
         var ticket = Tickets.IssueTicket(TerminalTicketPurpose, payload, TimeSpan.FromSeconds(60));
         var wsPath = $"/api/system/terminal/ws?ticket={Uri.EscapeDataString(ticket)}";
-        return Results.Json(new TerminalTicketDto(ticket, wsPath, label), KernelJsonContext.Default.TerminalTicketDto);
+        return Results.Json(new TerminalTicketDto(ticket, wsPath, title), KernelJsonContext.Default.TerminalTicketDto);
     }
 
     /// <summary>
-    /// 核销单次终端票据并将连接升级为双向环境净化 Shell 或 SSH WebSocket 会话
+    /// 校验工作目录位于指定根目录下
     /// </summary>
-    /// <param name="http">当前 HTTP 上下文</param>
-    /// <returns>会话执行任务</returns>
-    private static async Task HandleTerminalWebSocketAsync(HttpContext http)
+    /// <param name="root">工作区根目录</param>
+    /// <param name="path">目标路径</param>
+    /// <returns>处理结果</returns>
+    internal static bool Within(string root, string path) =>
+        path == root || path.StartsWith(root == "/" ? "/" : root + "/", StringComparison.Ordinal);
+
+    /// <summary>
+    /// 探测远程服务的协议标识与响应时间
+    /// </summary>
+    /// <returns>接口响应</returns>
+    private async Task<IResult> ProbeSsh()
     {
-        var ticketStore = http.RequestServices.GetRequiredService<Harbor.Crypto.OneTimeTicketStore>();
-        var ticket = http.Request.Query["ticket"].ToString();
-        if (string.IsNullOrWhiteSpace(ticket) ||
-            !ticketStore.TryConsumeTicket(ticket, TerminalTicketPurpose, out var payload))
+        var profile = await Ops.QuerySingleOrDefaultAsync("SELECT host,port FROM ssh_profiles WHERE id=$id",
+            r => new { Host = r.GetString(0), Port = r.GetInt32(1) }, p => p.AddWithValue("$id", TargetId), Ct);
+        if (profile == null)
         {
-            await KernelLocalizer.Error(http, StatusCodes.Status401Unauthorized, "terminal_ticket_invalid")
-                .ExecuteAsync(http);
-            return;
+            return Error(404, "not_found");
         }
-
-        if (!http.WebSockets.IsWebSocketRequest)
-        {
-            await KernelLocalizer.Error(http, StatusCodes.Status400BadRequest, "validation_failed")
-                .ExecuteAsync(http);
-            return;
-        }
-
-        var kernelOptions = http.RequestServices.GetRequiredService<Configuration.KernelOptions>();
-        using var ws = await http.WebSockets.AcceptWebSocketAsync();
-        using var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted);
-        using var sendGate = new SemaphoreSlim(1, 1);
-
-        var psi = BuildTerminalProcessStartInfo(payload, kernelOptions.WorkspaceDirectory);
-        using var process = Process.Start(psi);
-        if (process is null)
-        {
-            await SendTerminalFrameAsync(ws, sendGate, new TerminalWsFrame("error", "Failed to start shell process"), sessionCts.Token);
-            return;
-        }
-
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(5));
+        using var tcp = new System.Net.Sockets.TcpClient();
+        var timer = Stopwatch.StartNew();
+        var banner = "";
         try
         {
-            await SendTerminalFrameAsync(ws, sendGate, new TerminalWsFrame("ready", $"Connected ({payload})\n"), sessionCts.Token);
-            var stdoutPump = PumpStreamToWebSocketAsync(process.StandardOutput.BaseStream, ws, sendGate, sessionCts.Token);
-            var stderrPump = PumpStreamToWebSocketAsync(process.StandardError.BaseStream, ws, sendGate, sessionCts.Token);
-            var inputPump = PumpWebSocketToProcessAsync(ws, process, sessionCts);
-
-            var exitTask = process.WaitForExitAsync(sessionCts.Token);
-            await Task.WhenAny(inputPump, exitTask);
-            await Task.WhenAny(Task.WhenAll(stdoutPump, stderrPump), Task.Delay(350));
-
-            if (ws.State == WebSocketState.Open)
+            await tcp.ConnectAsync(profile.Host, profile.Port, limit.Token);
+            var buffer = new byte[256];
+            var stream = tcp.GetStream();
+            for (var i = 0; i < buffer.Length; i++)
             {
-                var code = process.HasExited ? process.ExitCode : 0;
-                await SendTerminalFrameAsync(ws, sendGate, new TerminalWsFrame("exit", string.Empty, code), CancellationToken.None);
-                await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "closed", CancellationToken.None);
+                if (await stream.ReadAsync(buffer.AsMemory(i, 1), limit.Token) == 0 || buffer[i] == 10)
+                {
+                    banner = Encoding.ASCII.GetString(buffer, 0, i).TrimEnd();
+                    break;
+                }
             }
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (!Ct.IsCancellationRequested && ex is IOException or System.Net.Sockets.SocketException or OperationCanceledException)
         {
+            banner = "";
         }
-        catch (WebSocketException)
+        return Json(new() { ["ok"] = banner.StartsWith("SSH-", StringComparison.Ordinal), ["banner"] = banner,
+            ["latencyMs"] = timer.ElapsedMilliseconds, ["host"] = profile.Host, ["port"] = profile.Port });
+    }
+
+    /// <summary>
+    /// 启动同身份本地终端或通过主机代理切换身份
+    /// </summary>
+    /// <param name="socket">主机代理套接字路径</param>
+    /// <param name="start">经过身份核验的终端启动参数</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>处理结果</returns>
+    internal static Task<HostPtySession> StartPty(string socket, HostPtyStartPayload start, CancellationToken ct)
+    {
+        var binary = Path.Combine(AppContext.BaseDirectory, "harbor-host-agent");
+        if (!File.Exists(binary))
         {
+            var output = new DirectoryInfo(AppContext.BaseDirectory);
+            var project = output.Parent?.Parent?.Parent;
+            if (project?.Name == "Harbor.Kernel" && output.Parent?.Parent?.Name == "bin")
+            {
+                binary = Path.GetFullPath(Path.Combine(project.FullName, "..", "Harbor.HostAgent", "bin",
+                    output.Parent.Name, output.Name, "harbor-host-agent"));
+            }
+        }
+        if (!File.Exists(binary) && File.Exists(socket))
+        {
+            return HostPtySession.StartViaHostAgentAsync(socket, start, ct);
+        }
+        return HostPtySession.StartAsync(socket, start, ct, File.Exists(binary) ? new HostAgentWorkerCommand(binary, []) : null);
+    }
+
+    /// <summary>
+    /// 消费一次性票据并双向转发终端消息
+    /// </summary>
+    /// <param name="http">当前 HTTP 上下文</param>
+    /// <returns>异步任务</returns>
+    private static async Task HandleTerminalWebSocketAsync(HttpContext http)
+    {
+        var store = http.RequestServices.GetRequiredService<Harbor.Crypto.OneTimeTicketStore>();
+        if (!http.WebSockets.IsWebSocketRequest || !store.TryConsumeTicket(http.Request.Query["ticket"].ToString(),
+            TerminalTicketPurpose, out var payload) ||
+            JsonSerializer.Deserialize(payload, KernelJsonContext.Default.TerminalLaunch) is not { } launch ||
+            launch.Start.Sudo && !(launch.Until > Now))
+        {
+            await KernelLocalizer.Error(http, 401, "terminal_ticket_invalid").ExecuteAsync(http);
+            return;
+        }
+        var config = http.RequestServices.GetRequiredService<Configuration.KernelOptions>();
+        using var ws = await http.WebSockets.AcceptWebSocketAsync();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted);
+        using var gate = new SemaphoreSlim(1, 1);
+        var ct = stop.Token;
+        try
+        {
+            await using var pty = await StartPty(config.HostAgentSocketPath, launch.Start, ct);
+            await SendTerminalFrameAsync(ws, gate, new("ready", Cols: pty.Handshake.Cols, Rows: pty.Handshake.Rows,
+                Shell: launch.Start.Shell, Title: launch.Title), ct);
+            var output = PumpPty(pty, frame => SendTerminalFrameAsync(ws, gate, frame, ct), ct);
+            var input = TerminalInput(ws, pty, gate, ct);
+            var completed = await Task.WhenAny(input, output);
+            if (ws.State is WebSocketState.Open or WebSocketState.CloseReceived)
+            {
+                await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "closed", ct);
+            }
+            if (completed == output)
+            {
+                await Task.WhenAny(input, Task.Delay(500, ct));
+            }
+            await stop.CancelAsync();
+            await Task.WhenAll(input, output);
+        }
+        catch (Exception ex) when (ex is IOException or WebSocketException or OperationCanceledException or HostBridgeException
+            or System.ComponentModel.Win32Exception or JsonException or System.Net.Sockets.SocketException)
+        {
+            if (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
+            {
+                await SendTerminalFrameAsync(ws, gate, new("error", "terminal_unavailable"), ct);
+            }
         }
         finally
         {
-            await sessionCts.CancelAsync();
-            if (!process.HasExited)
-            {
-                try
-                {
-                    process.Kill(entireProcessTree: true);
-                }
-                catch (InvalidOperationException)
-                {
-                }
-            }
+            await stop.CancelAsync();
         }
     }
 
     /// <summary>
-    /// 按票据载荷构造经过环境变量白名单净化的本机 Bash 或远端 SSH 启动参数
+    /// 跨帧保留未完成的多字节字符并报告退出状态
     /// </summary>
-    /// <param name="payload">已核验的票据载荷</param>
-    /// <param name="workspaceDir">默认工作区根目录</param>
-    /// <returns>安全的 ProcessStartInfo 实例</returns>
-    private static ProcessStartInfo BuildTerminalProcessStartInfo(string payload, string workspaceDir)
+    /// <param name="pty">主机伪终端会话</param>
+    /// <param name="send">终端帧发送委托</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>异步任务</returns>
+    internal static async Task PumpPty(HostPtySession pty, Func<TerminalWsFrame, Task> send, CancellationToken ct)
     {
-        ProcessStartInfo psi;
-        if (payload.StartsWith("ssh|", StringComparison.Ordinal))
+        var decoder = Encoding.UTF8.GetDecoder();
+        var code = -1;
+        while (await pty.ReadOutputAsync(ct) is { } frame)
         {
-            var parts = payload.Split('|', 4);
-            var sshBinary = File.Exists("/usr/bin/ssh") ? "/usr/bin/ssh" : "ssh";
-            psi = new ProcessStartInfo(sshBinary)
+            if (frame.FrameType == HostPtyWireProtocol.FrameExited)
             {
-                UseShellExecute = false,
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                WorkingDirectory = workspaceDir,
-            };
-            psi.ArgumentList.Add("-tt");
-            psi.ArgumentList.Add("-o");
-            psi.ArgumentList.Add("BatchMode=yes");
-            psi.ArgumentList.Add("-o");
-            psi.ArgumentList.Add("ConnectTimeout=8");
-            psi.ArgumentList.Add("-p");
-            psi.ArgumentList.Add(parts[2]);
-            psi.ArgumentList.Add($"{parts[3]}@{parts[1]}");
-        }
-        else
-        {
-            var shell = File.Exists("/bin/bash") ? "/bin/bash" : "/bin/sh";
-            psi = new ProcessStartInfo(shell)
+                code = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(frame.Payload);
+                break;
+            }
+            var chars = new char[frame.Payload.Length + 2];
+            var count = decoder.GetChars(frame.Payload, chars, false);
+            if (count > 0)
             {
-                UseShellExecute = false,
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                WorkingDirectory = Directory.Exists(workspaceDir) ? workspaceDir : Environment.CurrentDirectory,
-            };
-            if (shell.EndsWith("bash", StringComparison.Ordinal))
-            {
-                psi.ArgumentList.Add("--noprofile");
-                psi.ArgumentList.Add("--norc");
+                await send(new(frame.FrameType == HostPtyWireProtocol.FrameError ? "error" : "output", new string(chars, 0, count)));
             }
         }
-
-        HostEnvironmentSanitizer.Sanitize(psi, new Dictionary<string, string>
-        {
-            ["TERM"] = "xterm-256color",
-            ["LC_ALL"] = "C.UTF-8",
-        });
-        return psi;
+        await send(new("exit", ExitCode: code));
     }
 
     /// <summary>
-    /// 持续读取子进程输出流并封装为 JSON 文本帧推送至 WebSocket
+    /// 重组客户端分片并转发输入和窗口调整
     /// </summary>
-    /// <param name="stream">标准输出或错误流</param>
-    /// <param name="ws">活跃 WebSocket</param>
-    /// <param name="sendGate">发送互斥信号量</param>
-    /// <param name="ct">取消信号</param>
-    /// <returns>流转发任务</returns>
-    private static async Task PumpStreamToWebSocketAsync(
-        Stream stream,
-        WebSocket ws,
-        SemaphoreSlim sendGate,
-        CancellationToken ct)
+    /// <param name="ws">目标 WebSocket</param>
+    /// <param name="pty">主机伪终端会话</param>
+    /// <param name="gate">终端发送互斥信号量</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>异步任务</returns>
+    private static async Task TerminalInput(WebSocket ws, HostPtySession pty, SemaphoreSlim gate, CancellationToken ct)
     {
-        var buffer = new byte[4096];
-        while (!ct.IsCancellationRequested && ws.State == WebSocketState.Open)
+        var buffer = new byte[HostPtyWireProtocol.MaxFramePayloadBytes];
+        var used = 0;
+        while (ws.State == WebSocketState.Open && used < buffer.Length)
         {
-            var read = await stream.ReadAsync(buffer, ct);
-            if (read <= 0)
+            var received = await ws.ReceiveAsync(buffer.AsMemory(used), ct);
+            if (received.MessageType == WebSocketMessageType.Close)
             {
                 break;
             }
-
-            var chunk = Encoding.UTF8.GetString(buffer, 0, read);
-            await SendTerminalFrameAsync(ws, sendGate, new TerminalWsFrame("output", chunk), ct);
-        }
-    }
-
-    /// <summary>
-    /// 持续接收前端 WebSocket 指令帧并写入子进程标准输入
-    /// </summary>
-    /// <param name="ws">活跃 WebSocket</param>
-    /// <param name="process">目标 Shell 子进程</param>
-    /// <param name="sessionCts">会话取消源</param>
-    /// <returns>接收转发任务</returns>
-    private static async Task PumpWebSocketToProcessAsync(
-        WebSocket ws,
-        Process process,
-        CancellationTokenSource sessionCts)
-    {
-        var buffer = new byte[8192];
-        while (!sessionCts.IsCancellationRequested && ws.State == WebSocketState.Open)
-        {
-            var result = await ws.ReceiveAsync(buffer, sessionCts.Token);
-            if (result.MessageType == WebSocketMessageType.Close)
+            used += received.Count;
+            if (!received.EndOfMessage)
             {
-                break;
+                continue;
             }
-
-            var rawText = Encoding.UTF8.GetString(buffer, 0, result.Count);
-            TerminalWsFrame? frame = null;
-            try
+            var frame = JsonSerializer.Deserialize(buffer.AsSpan(0, used), KernelJsonContext.Default.TerminalWsFrame);
+            used = 0;
+            switch (frame?.Type)
             {
-                frame = JsonSerializer.Deserialize(rawText, KernelJsonContext.Default.TerminalWsFrame);
-            }
-            catch (JsonException)
-            {
-            }
-
-            var inputData = frame?.Type == "input" ? frame.Data : rawText;
-            if (!string.IsNullOrEmpty(inputData) && !process.HasExited)
-            {
-                await process.StandardInput.WriteAsync(inputData.AsMemory(), sessionCts.Token);
-                await process.StandardInput.FlushAsync(sessionCts.Token);
+                case "input" when frame.Data != null:
+                    await pty.WriteInputAsync(Encoding.UTF8.GetBytes(frame.Data), ct);
+                    break;
+                case "resize" when frame.Cols is > 0 and <= 1000 && frame.Rows is > 0 and <= 1000:
+                    await pty.ResizeAsync(frame.Cols.Value, frame.Rows.Value, ct);
+                    break;
+                case "ping":
+                    await SendTerminalFrameAsync(ws, gate, new("pong", Timestamp: frame.Timestamp ?? Now), ct);
+                    break;
             }
         }
     }

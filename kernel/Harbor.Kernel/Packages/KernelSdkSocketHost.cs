@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Net.Http.Headers;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -18,7 +17,7 @@ namespace Harbor.Kernel.Packages;
 /// <summary>
 /// 仅通过本地套接字向已授权的软件实例提供内核服务
 /// </summary>
-public sealed class KernelSdkSocketHost : IHostedService, IAsyncDisposable
+public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposable
 {
     /// <summary>
     /// 内核配置
@@ -81,6 +80,8 @@ public sealed class KernelSdkSocketHost : IHostedService, IAsyncDisposable
             services.GetRequiredService<HttpClient>(), services.GetRequiredService<RollingAuditStore>(),
             services.GetRequiredService<ILogger<KernelSdkSocketHost>>())
     {
+        fileGrants = services.GetRequiredService<FileGrantStore>();
+        agent = services.GetRequiredService<Harbor.HostBridge.IHarborHostBridge>();
     }
 
     /// <summary>
@@ -144,6 +145,7 @@ public sealed class KernelSdkSocketHost : IHostedService, IAsyncDisposable
             });
 
             var routes = app.MapGroup("/sdk/v1");
+            MapExtended(routes);
             routes.MapGet("/context", Handle(null, ContextAsync));
             routes.MapGet("/secrets/{secretKey}", Handle("secrets.read", SecretAsync));
             routes.MapPost("/notifications/send", Handle("notifications.send", NotifyAsync));
@@ -171,6 +173,13 @@ public sealed class KernelSdkSocketHost : IHostedService, IAsyncDisposable
     /// <returns>停止任务</returns>
     public async Task StopAsync(CancellationToken cancellationToken)
     {
+        foreach (var pair in terminals)
+        {
+            if (terminals.TryRemove(pair.Key, out var terminal))
+            {
+                await terminal.Session.DisposeAsync();
+            }
+        }
         var app = Interlocked.Exchange(ref host, null);
         if (app != null)
         {
@@ -263,6 +272,8 @@ public sealed class KernelSdkSocketHost : IHostedService, IAsyncDisposable
             {
                 result = ex switch
                 {
+                    Harbor.HostBridge.HostBridgeException bridge => Error(context, bridge.StatusCode, bridge.ErrorCode),
+                    System.Net.Sockets.SocketException => Error(context, 503, "host_bridge_unavailable"),
                     JsonException or ArgumentException or BadHttpRequestException => Error(context, 400, "invalid_request"),
                     UnauthorizedAccessException => Error(context, 403, "path_forbidden"),
                     FileNotFoundException or DirectoryNotFoundException => Error(context, 404, "not_found"),
@@ -345,11 +356,15 @@ public sealed class KernelSdkSocketHost : IHostedService, IAsyncDisposable
     {
         var ct = context.RequestAborted;
         var input = await JsonSerializer.DeserializeAsync(context.Request.Body, HarborAppSdkJsonContext.Default.HarborSdkAiChatRequest, ct);
-        if (string.IsNullOrWhiteSpace(input?.Prompt))
+        if (input == null || string.IsNullOrWhiteSpace(input.Prompt) && input.Messages is not { Count: > 0 })
         {
             return Error(context, 400, "invalid_request");
         }
-
+        var streaming = context.Request.Path.Value!.EndsWith("/stream", StringComparison.Ordinal);
+        var prompt = input.Messages?.LastOrDefault()?.Content ?? input.Prompt;
+        string? reason = null;
+        IReadOnlyList<HarborSdkAiToolCall>? calls = null;
+        var sent = false;
         var route = await aiDb.QuerySingleOrDefaultAsync("""
             SELECT m.logical_name,m.upstream_model,m.input_price_per_1m,m.output_price_per_1m,
                 p.protocol,p.base_url,p.secret_key_ref
@@ -374,20 +389,17 @@ public sealed class KernelSdkSocketHost : IHostedService, IAsyncDisposable
             UpstreamUsage usage;
             if (route.Protocol == "mock" || route.Url.StartsWith("mock://", StringComparison.OrdinalIgnoreCase))
             {
-                reply = "Mock: " + string.Concat(input.Prompt.EnumerateRunes().Take(256));
-                usage = new UpstreamUsage((input.Prompt.Length + (input.SystemPrompt?.Length ?? 0) + 3) / 4, (reply.Length + 3) / 4);
+                reply = "Mock: " + string.Concat(prompt.EnumerateRunes().Take(256));
+                usage = new UpstreamUsage((prompt.Length + (input.SystemPrompt?.Length ?? 0) + 3) / 4, (reply.Length + 3) / 4);
             }
             else
             {
-                AiChatMessageInput[] messages = string.IsNullOrWhiteSpace(input.SystemPrompt)
-                    ? [new("user", input.Prompt)]
-                    : [new("system", input.SystemPrompt), new("user", input.Prompt)];
-                (reply, usage) = await CompleteAsync(route.Url, route.Key, new UpstreamRequest(route.Model, messages, null), ct);
+                (reply, usage, calls, reason, sent) = await CompleteAsync(context, route.Url, route.Key, route.Model, input, streaming, ct);
             }
 
             var cost = (usage.PromptTokens * decimal.Parse(route.Input, CultureInfo.InvariantCulture) +
                 usage.CompletionTokens * decimal.Parse(route.Output, CultureInfo.InvariantCulture)) / 1_000_000m;
-            result = new(route.Name, reply, usage.PromptTokens, usage.CompletionTokens, cost.ToString(CultureInfo.InvariantCulture));
+            result = new(route.Name, reply, usage.PromptTokens, usage.CompletionTokens, cost.ToString(CultureInfo.InvariantCulture), calls);
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException or
             InvalidDataException or JsonException or CryptographicException or FormatException or OverflowException or InvalidOperationException)
@@ -414,42 +426,18 @@ public sealed class KernelSdkSocketHost : IHostedService, IAsyncDisposable
             p.AddWithValue("$error", result == null ? "ai_upstream_failed" : DBNull.Value);
             p.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         });
+        if (streaming && (result != null || context.Response.HasStarted))
+        {
+            if (!sent && result != null)
+            {
+                await SendChunk(context, new(result.Reply), ct);
+            }
+            await SendChunk(context, new(Done: true, ToolCalls: calls,
+                FinishReason: result == null ? "error" : reason ?? (calls?.Count > 0 ? "tool_calls" : "stop")), ct);
+            return Results.Empty;
+        }
         return result == null ? Error(context, 502, "ai_upstream_failed") :
             Results.Json(result, HarborAppSdkJsonContext.Default.HarborSdkAiChatResponse);
-    }
-
-    /// <summary>
-    /// 仅向已配置的模型服务发送上游凭证
-    /// </summary>
-    /// <param name="url">服务地址</param>
-    /// <param name="keyRef">密钥引用</param>
-    /// <param name="input">模型请求</param>
-    /// <param name="ct">取消信号</param>
-    /// <returns>回复与用量</returns>
-    private async Task<(string, UpstreamUsage)> CompleteAsync(string url, string? keyRef, UpstreamRequest input, CancellationToken ct)
-    {
-        using (var request = new HttpRequestMessage(HttpMethod.Post, url.TrimEnd('/') + "/chat/completions"))
-        {
-            if (!string.IsNullOrWhiteSpace(keyRef))
-            {
-                var key = await secretVault.TryResolveSecretByKeyAsync(keyRef, null, ct) ?? throw new InvalidDataException();
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
-            }
-
-            request.Content = JsonContent.Create(input, KernelJsonContext.Default.UpstreamRequest);
-            using (var response = await externalHttp.SendAsync(request, ct))
-            {
-                response.EnsureSuccessStatusCode();
-                var data = await response.Content.ReadFromJsonAsync(KernelJsonContext.Default.UpstreamResponse, ct);
-                if (data?.Choices is not [{ Message.Content: { } reply }, ..] ||
-                    data.Usage is not { PromptTokens: >= 0, CompletionTokens: >= 0 })
-                {
-                    throw new InvalidDataException();
-                }
-
-                return (reply, data.Usage);
-            }
-        }
     }
 
     /// <summary>

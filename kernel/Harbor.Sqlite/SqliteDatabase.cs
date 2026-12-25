@@ -25,6 +25,11 @@ public sealed class SqliteDatabase : IAsyncDisposable, IDisposable
     private readonly string initializationSql;
 
     /// <summary>
+    /// 标记当前数据库实例是否为只读无写入模式
+    /// </summary>
+    private readonly bool isReadOnly;
+
+    /// <summary>
     /// 标记数据库实例是否已释放
     /// </summary>
     private volatile bool disposed;
@@ -39,25 +44,38 @@ public sealed class SqliteDatabase : IAsyncDisposable, IDisposable
     /// </summary>
     /// <param name="databaseFilePath">数据库文件路径</param>
     /// <param name="busyTimeoutMs">数据库繁忙时的等待毫秒数</param>
-    public SqliteDatabase(string databaseFilePath, int busyTimeoutMs = 5000)
+    /// <param name="readOnly">是否以严格只读模式打开现有数据库而不切换 WAL 日志模式</param>
+    public SqliteDatabase(string databaseFilePath, int busyTimeoutMs = 5000, bool readOnly = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(databaseFilePath);
         ArgumentOutOfRangeException.ThrowIfNegative(busyTimeoutMs);
+        isReadOnly = readOnly;
         FilePath = Path.GetFullPath(databaseFilePath);
-        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+        if (!readOnly)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+        }
+
         connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = FilePath,
+            Mode = readOnly ? SqliteOpenMode.ReadOnly : SqliteOpenMode.ReadWriteCreate,
             Pooling = false,
             DefaultTimeout = Math.Max(1, (int)Math.Ceiling(busyTimeoutMs / 1000d))
         }.ToString();
-        initializationSql = FormattableString.Invariant($"""
-            PRAGMA busy_timeout = {busyTimeoutMs};
-            PRAGMA journal_mode = WAL;
-            PRAGMA synchronous = NORMAL;
-            PRAGMA foreign_keys = ON;
-            PRAGMA temp_store = MEMORY;
-            """);
+        initializationSql = readOnly
+            ? FormattableString.Invariant($"""
+                PRAGMA busy_timeout = {busyTimeoutMs};
+                PRAGMA query_only = ON;
+                PRAGMA temp_store = MEMORY;
+                """)
+            : FormattableString.Invariant($"""
+                PRAGMA busy_timeout = {busyTimeoutMs};
+                PRAGMA journal_mode = WAL;
+                PRAGMA synchronous = NORMAL;
+                PRAGMA foreign_keys = ON;
+                PRAGMA temp_store = MEMORY;
+                """);
     }
 
     /// <summary>
@@ -70,12 +88,17 @@ public sealed class SqliteDatabase : IAsyncDisposable, IDisposable
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         cancellationToken.ThrowIfCancellationRequested();
+        if (!isReadOnly && readOnly)
+        {
+            // 查询路径在读写实例上附加只读保护
+        }
+
         var connection = new SqliteConnection(connectionString);
         try
         {
             await connection.OpenAsync(cancellationToken);
             await using var command = connection.CreateCommand();
-            command.CommandText = readOnly ? initializationSql + " PRAGMA query_only = ON;" : initializationSql;
+            command.CommandText = !isReadOnly && readOnly ? initializationSql + " PRAGMA query_only = ON;" : initializationSql;
             await command.ExecuteNonQueryAsync(cancellationToken);
             return connection;
         }

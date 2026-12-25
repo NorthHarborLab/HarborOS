@@ -70,6 +70,8 @@ internal sealed partial class CoreApi(HttpContext context, SqliteDatabase db, Ma
         MapAi(routes, Invoke);
         MapFilesAndStorage(routes, Invoke);
         MapHostResources(routes, Invoke);
+        MapDesktopDevices(routes, Invoke);
+        MapHostLocalFiles(routes, Invoke);
         MapHostOps(routes, Invoke);
         MapHostNetwork(routes, Invoke);
         MapTerminal(routes, Invoke);
@@ -115,6 +117,10 @@ internal sealed partial class CoreApi(HttpContext context, SqliteDatabase db, Ma
     /// <returns>小写十六进制摘要</returns>
     private string TokenHash()
     {
+        if (streamSessionHash != null)
+        {
+            return streamSessionHash;
+        }
         var header = context.Request.Headers.Authorization.ToString();
         var token = header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
             ? header[7..].Trim()

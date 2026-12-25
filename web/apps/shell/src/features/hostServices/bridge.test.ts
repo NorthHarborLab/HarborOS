@@ -31,10 +31,10 @@ const app: AppManifest = {
 beforeEach(() => vi.resetAllMocks());
 
 describe("hostServices shell bridge and catalog boundary", () => {
-  it("enforces hostServices capability and read/control permissions", () => {
+  it("checks the hostServices capability and app grant", () => {
     expect(canUseHostServices(app, app, [read, control], control)).toBe(true);
     expect(canUseHostServices(app, app, [read], read)).toBe(true);
-    expect(canUseHostServices(app, app, [read], control)).toBe(false);
+    expect(canUseHostServices(app, app, [read], control)).toBe(true);
     expect(canUseHostServices(app, app, [control], control)).toBe(false);
     expect(canUseHostServices(app, { ...app, hostServices: false }, [read, control], read)).toBe(
       false,

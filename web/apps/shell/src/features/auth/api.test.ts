@@ -101,3 +101,37 @@ describe("HarborOS authApi (HttpOnly cookie session)", () => {
     expect(await request("/api/auth/logout", { method: "POST" })).toBeUndefined();
   });
 });
+
+it.each([true, false])(
+  "synthesizes device, vault and task actions for granted apps (admin %s)",
+  async (isAdmin) => {
+    vi.stubGlobal("fetch", async (path: string) =>
+      Response.json(
+        path === "/api/auth/me"
+          ? {
+              id: "1",
+              username: "dev",
+              isAdmin,
+              allowedAppIds: isAdmin ? [] : ["secret-management", "system-audit", "ai-invocations"],
+            }
+          : { apps: [] },
+      ),
+    );
+    const { permissions } = await authApi.access();
+    const flat = permissions.flatMap(({ resource, actions }) =>
+      actions.map((action) => resource + "/" + action),
+    );
+    expect(flat).toEqual(
+      expect.arrayContaining([
+        "host.audio/read",
+        "host.audio/manage",
+        "host.wifi/read",
+        "host.wifi/manage",
+        "secret.vault/manage-device",
+        "ai.job/read",
+        "audit.event/export",
+        "audit.system/export",
+      ]),
+    );
+  },
+);

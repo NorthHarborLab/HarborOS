@@ -190,7 +190,9 @@ public sealed class M2CHostToolsTests : IAsyncDisposable
             201);
         Assert.Equal(2222, profile.GetProperty("port").GetInt32());
 
-        await SendJsonAsync("system/terminal/ticket", """{"profileId":null}""", 403);
+        await SendJsonAsync("system/terminal/ticket", """{"profileId":null,"sudo":true}""", 403);
+        var userTicketRes = await SendJsonAsync("system/terminal/ticket", """{"profileId":null,"sudo":false}""");
+        Assert.False(string.IsNullOrWhiteSpace(userTicketRes.GetProperty("wsPath").GetString()));
         await SendJsonAsync("auth/sudo", """{"password":"password123"}""");
         var ticketRes = await SendJsonAsync("system/terminal/ticket", """{"profileId":null}""");
         var wsPath = ticketRes.GetProperty("wsPath").GetString()!;
