@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <AssemblyName>harbor-kernel</AssemblyName>
+    <PublishAot>true</PublishAot>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <GarbageCollectionAdaptationMode>1</GarbageCollectionAdaptationMode>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Migrations/**/*.sql" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Harbor.Sqlite/Harbor.Sqlite.csproj" />
+    <ProjectReference Include="../Harbor.Crypto/Harbor.Crypto.csproj" />
+    <ProjectReference Include="../Harbor.HostBridge/Harbor.HostBridge.csproj" />
+    <ProjectReference Include="../../sdk/Harbor.AppSdk/Harbor.AppSdk.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Harbor.Kernel.Tests" />
+  </ItemGroup>
+</Project>

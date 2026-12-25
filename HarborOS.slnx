@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/kernel/">
+    <Project Path="kernel/Harbor.Crypto/Harbor.Crypto.csproj" />
+    <Project Path="kernel/Harbor.HostAgent/Harbor.HostAgent.csproj" />
+    <Project Path="kernel/Harbor.HostBridge/Harbor.HostBridge.csproj" />
+    <Project Path="kernel/Harbor.Kernel/Harbor.Kernel.csproj" />
+    <Project Path="kernel/Harbor.Sqlite/Harbor.Sqlite.csproj" />
+  </Folder>
+  <Folder Name="/sdk/">
+    <Project Path="sdk/Harbor.AppSdk/Harbor.AppSdk.csproj" />
+    <Project Path="sdk/Harbor.Packager/Harbor.Packager.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Harbor.Kernel.Tests/Harbor.Kernel.Tests.csproj" />
+  </Folder>
+</Solution>

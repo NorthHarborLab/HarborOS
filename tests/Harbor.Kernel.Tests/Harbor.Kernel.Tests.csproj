@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../kernel/Harbor.Sqlite/Harbor.Sqlite.csproj" />
+    <ProjectReference Include="../../kernel/Harbor.Crypto/Harbor.Crypto.csproj" />
+    <ProjectReference Include="../../kernel/Harbor.HostBridge/Harbor.HostBridge.csproj" />
+    <ProjectReference Include="../../kernel/Harbor.HostAgent/Harbor.HostAgent.csproj" />
+    <ProjectReference Include="../../kernel/Harbor.Kernel/Harbor.Kernel.csproj" />
+    <ProjectReference Include="../../sdk/Harbor.AppSdk/Harbor.AppSdk.csproj" />
+    <ProjectReference Include="../../sdk/Harbor.Packager/Harbor.Packager.csproj" />
+  </ItemGroup>
+</Project>

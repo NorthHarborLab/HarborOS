@@ -1,0 +1,40 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+
+[*.cs]
+indent_size = 4
+dotnet_sort_system_directives_first = true
+csharp_style_namespace_declarations = file_scoped:error
+dotnet_diagnostic.IDE0130.severity = error
+csharp_prefer_braces = true:error
+dotnet_diagnostic.IDE0011.severity = error
+dotnet_diagnostic.IDE0005.severity = warning
+resharper_redundant_using_directive_highlighting = warning
+resharper_csharp_braces_for_ifelse = required
+resharper_csharp_braces_for_for = required
+resharper_csharp_braces_for_foreach = required
+resharper_csharp_braces_for_while = required
+resharper_csharp_braces_for_dowhile = required
+resharper_csharp_braces_for_using = required
+resharper_csharp_braces_for_lock = required
+resharper_csharp_braces_for_fixed = required
+resharper_csharp_braces_redundant = false
+resharper_csharp_brace_style = next_line
+resharper_csharp_keep_existing_embedded_block_arrangement = false
+resharper_csharp_place_simple_blocks_on_single_line = never
+resharper_csharp_place_simple_embedded_statement_on_same_line = false
+resharper_xmldoc_keep_user_linebreaks = true
+resharper_xmldoc_wrap_text = false
+resharper_xmldoc_indent_text = zero_indent
+resharper_xmldoc_linebreak_before_elements = summary,param,typeparam,returns,remarks,exception,value,example,permission,seealso,include,inheritdoc
+resharper_xmldoc_linebreaks_inside_tags_for_multiline_elements = true
+
+[*.md]
+trim_trailing_whitespace = false

@@ -1,0 +1,56 @@
+using System.Text.Json.Serialization;
+
+namespace Harbor.Kernel.Contracts;
+
+/// <summary>
+/// 描述微内核存活与就绪探针响应结构
+/// </summary>
+/// <param name="Status">健康状态文本 (ok 或 degraded)</param>
+/// <param name="Version">微内核版本号</param>
+/// <param name="CoreDatabaseReady">核心 SQLite 数据库是否已迁移并可读写</param>
+/// <param name="TimestampUnixMs">当前服务器 UTC 毫秒时间戳</param>
+public sealed record HealthResponse(
+    string Status,
+    string Version,
+    bool CoreDatabaseReady,
+    long TimestampUnixMs);
+
+/// <summary>
+/// 描述下发给桌面 Shell 的动态三源地址与传输安全上下文配置
+/// </summary>
+/// <param name="OsName">操作系统产品名称</param>
+/// <param name="Version">微内核版本号</param>
+/// <param name="ShellOrigin">当前请求对应的主管理源 Origin</param>
+/// <param name="PackageOrigin">按当前请求 Host/IP 动态对齐的跨源软件包沙箱 Origin</param>
+/// <param name="DevPreviewOrigin">按当前请求 Host/IP 动态对齐的本地开发预览 Origin</param>
+/// <param name="IsHttps">当前连接是否为 HTTPS 加密传输 (决定前端 Cookie Secure 与 WebAuthn 可用提示)</param>
+public sealed record DesktopConfigResponse(
+    string OsName,
+    string Version,
+    string ShellOrigin,
+    string PackageOrigin,
+    string DevPreviewOrigin,
+    bool IsHttps);
+
+/// <summary>
+/// 描述统一机器可读 API 错误响应体
+/// </summary>
+/// <param name="Code">稳定错误标识</param>
+/// <param name="Message">面向客户端的中文错误说明</param>
+public sealed record KernelErrorResponse(
+    string Code,
+    string Message);
+
+/// <summary>
+/// 为 Harbor.Kernel Minimal APIs 提供零反射 Native AOT JSON 源生成序列化上下文
+/// </summary>
+[JsonSourceGenerationOptions(
+    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    WriteIndented = false)]
+[JsonSerializable(typeof(HealthResponse))]
+[JsonSerializable(typeof(DesktopConfigResponse))]
+[JsonSerializable(typeof(KernelErrorResponse))]
+public sealed partial class KernelJsonContext : JsonSerializerContext
+{
+}

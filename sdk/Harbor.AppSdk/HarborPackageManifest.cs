@@ -1,0 +1,88 @@
+using System.Text.Json.Serialization;
+
+namespace Harbor.AppSdk;
+
+/// <summary>
+/// 描述 .hpkg 全栈安装包内默认与最小窗口像素尺寸约束
+/// </summary>
+/// <param name="Width">窗口宽度像素值</param>
+/// <param name="Height">窗口高度像素值</param>
+public sealed record HarborWindowSize(
+    int Width,
+    int Height);
+
+/// <summary>
+/// 描述 .hpkg 全栈软件后端可执行入口与按需休眠运行参数
+/// </summary>
+/// <param name="Entrypoint">server/&lt;rid&gt;/ 目录下的相对可执行文件名</param>
+/// <param name="IdleTimeoutSeconds">无活跃请求与流连接后的自动休眠秒数, 默认 300 秒</param>
+public sealed record HarborAppBackendSpec(
+    string Entrypoint,
+    int IdleTimeoutSeconds = 300);
+
+/// <summary>
+/// 描述 .hpkg 全栈软件包根目录 manifest.json 的权威安装清单契约
+/// </summary>
+/// <param name="SchemaVersion">清单协议版本号 (当前固定为 1)</param>
+/// <param name="Id">全局唯一应用稳定标识 (小写字母, 数字与连字符)</param>
+/// <param name="Name">桌面与开始菜单展示名称</param>
+/// <param name="Description">应用用途简要说明</param>
+/// <param name="Version">语义化版本号 (如 1.0.0)</param>
+/// <param name="Icon">图标标识 (lucide:&lt;name&gt;, harbor:&lt;id&gt; 或 web/ 内相对图标路径)</param>
+/// <param name="WebEntry">web/ 目录下的前端入口相对路径 (通常为 index.html)</param>
+/// <param name="DefaultSize">首次打开窗口的默认尺寸</param>
+/// <param name="MinSize">允许缩放的最小窗口尺寸</param>
+/// <param name="Capabilities">软件向 OS 申请的系统 SDK 能力列表 (如 secrets.read, ai.invoke, workspace.rw)</param>
+/// <param name="Backend">可选后端服务配置, 纯前端沙箱应用可为空</param>
+public sealed record HarborPackageManifest(
+    int SchemaVersion,
+    string Id,
+    string Name,
+    string Description,
+    string Version,
+    string Icon,
+    string WebEntry,
+    HarborWindowSize DefaultSize,
+    HarborWindowSize MinSize,
+    IReadOnlyList<string> Capabilities,
+    HarborAppBackendSpec? Backend = null);
+
+/// <summary>
+/// 描述 .hpkg 安装包内单个已归档成员文件的摘要条目
+/// </summary>
+/// <param name="Path">归档内规范化正斜杠相对路径</param>
+/// <param name="SizeBytes">解压后精确字节长度</param>
+/// <param name="Sha256">小写十六进制 SHA-256 内容摘要</param>
+public sealed record HarborPackageFileDigest(
+    string Path,
+    long SizeBytes,
+    string Sha256);
+
+/// <summary>
+/// 描述 .hpkg 安装包根目录 signature.json 的完整性清单与发布者签名契约
+/// </summary>
+/// <param name="KeyId">发布者公钥 16 位十六进制指纹</param>
+/// <param name="Algorithm">签名算法标识 (固定为 ecdsa-p256-sha256)</param>
+/// <param name="Files">除 signature.json 外全部归档成员的排序哈希列表</param>
+/// <param name="Signature">对规范化文件摘要清单 UTF-8 字节的 Base64Url 分离签名</param>
+public sealed record HarborPackageSignature(
+    string KeyId,
+    string Algorithm,
+    IReadOnlyList<HarborPackageFileDigest> Files,
+    string Signature);
+
+/// <summary>
+/// 为 Harbor.AppSdk 提供零反射 Native AOT JSON 源生成序列化上下文
+/// </summary>
+[JsonSourceGenerationOptions(
+    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    WriteIndented = true)]
+[JsonSerializable(typeof(HarborWindowSize))]
+[JsonSerializable(typeof(HarborAppBackendSpec))]
+[JsonSerializable(typeof(HarborPackageManifest))]
+[JsonSerializable(typeof(HarborPackageFileDigest))]
+[JsonSerializable(typeof(HarborPackageSignature))]
+public sealed partial class HarborAppSdkJsonContext : JsonSerializerContext
+{
+}

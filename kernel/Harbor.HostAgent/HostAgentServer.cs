@@ -1,0 +1,288 @@
+using System.Diagnostics;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using Harbor.HostBridge;
+
+namespace Harbor.HostAgent;
+
+/// <summary>
+/// 承载宿主机特权 Unix 域套接字监听, SO_PEERCRED 对端 UID 校验与请求分发循环
+/// </summary>
+public sealed class HostAgentServer : IAsyncDisposable
+{
+    /// <summary>
+    /// 守护进程版本号常量
+    /// </summary>
+    public const string AgentVersion = "0.1.0";
+
+    /// <summary>
+    /// 监听的 Unix 域套接字文件绝对路径
+    /// </summary>
+    private readonly string _socketPath;
+
+    /// <summary>
+    /// 允许连接的对端 Linux UID 白名单集合
+    /// </summary>
+    private readonly HashSet<uint> _allowedUids;
+
+    /// <summary>
+    /// 守护进程启动高精度计时起点
+    /// </summary>
+    private readonly long _startTimestamp;
+
+    /// <summary>
+    /// 底层监听套接字实例
+    /// </summary>
+    private Socket? _listener;
+
+    /// <summary>
+    /// 后台接收连接循环取消源
+    /// </summary>
+    private CancellationTokenSource? _loopCts;
+
+    /// <summary>
+    /// 后台接收连接主循环任务
+    /// </summary>
+    private Task? _acceptTask;
+
+    /// <summary>
+    /// 初始化宿主机特权守护服务器
+    /// </summary>
+    /// <param name="socketPath">监听的 Unix 域套接字路径</param>
+    /// <param name="allowedUids">允许发起特权调用的对端 UID 列表 (始终自动允许当前守护自身 UID 与 root UID 0)</param>
+    public HostAgentServer(string socketPath, IEnumerable<uint>? allowedUids = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(socketPath);
+        _socketPath = Path.GetFullPath(socketPath);
+        _startTimestamp = Stopwatch.GetTimestamp();
+        _allowedUids = [0u, LinuxPeerCredentials.GetCurrentEffectiveUid()];
+        if (allowedUids is not null)
+        {
+            foreach (var uid in allowedUids)
+            {
+                _allowedUids.Add(uid);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 获取当前监听的 Unix 域套接字完整路径
+    /// </summary>
+    public string SocketPath => _socketPath;
+
+    /// <summary>
+    /// 绑定 Unix 域套接字文件并启动后台并发连接受理循环
+    /// </summary>
+    /// <param name="cancellationToken">启动阶段取消令牌</param>
+    /// <returns>表示启动完成的任务</returns>
+    public Task StartAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var parentDir = Path.GetDirectoryName(_socketPath);
+        if (!string.IsNullOrEmpty(parentDir))
+        {
+            Directory.CreateDirectory(parentDir);
+        }
+
+        if (File.Exists(_socketPath))
+        {
+            File.Delete(_socketPath);
+        }
+
+        var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        listener.Bind(new UnixDomainSocketEndPoint(_socketPath));
+        if (OperatingSystem.IsLinux())
+        {
+            File.SetUnixFileMode(
+                _socketPath,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.GroupWrite);
+        }
+
+        listener.Listen(64);
+        _listener = listener;
+        _loopCts = new CancellationTokenSource();
+        _acceptTask = AcceptLoopAsync(listener, _loopCts.Token);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// 停止接收新连接并清理监听套接字文件
+    /// </summary>
+    /// <returns>表示异步清理完成的任务</returns>
+    public async ValueTask DisposeAsync()
+    {
+        if (_loopCts is not null)
+        {
+            await _loopCts.CancelAsync().ConfigureAwait(false);
+        }
+
+        _listener?.Dispose();
+        _listener = null;
+
+        if (_acceptTask is not null)
+        {
+            try
+            {
+                await _acceptTask.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
+
+        _loopCts?.Dispose();
+        _loopCts = null;
+
+        if (File.Exists(_socketPath))
+        {
+            try
+            {
+                File.Delete(_socketPath);
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+
+    /// <summary>
+    /// 持续受理客户端 Unix 域套接字连接并派发独立会话处理
+    /// </summary>
+    /// <param name="listener">监听套接字</param>
+    /// <param name="cancellationToken">循环停止令牌</param>
+    /// <returns>后台循环任务</returns>
+    private async Task AcceptLoopAsync(Socket listener, CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            Socket client;
+            try
+            {
+                client = await listener.AcceptAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch (ObjectDisposedException)
+            {
+                break;
+            }
+
+            _ = HandleClientAsync(client, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// 校验单条客户端连接的对端 UID 凭据并处理帧请求
+    /// </summary>
+    /// <param name="client">已接受的客户端套接字</param>
+    /// <param name="cancellationToken">服务器关闭取消令牌</param>
+    /// <returns>连接处理任务</returns>
+    private async Task HandleClientAsync(Socket client, CancellationToken cancellationToken)
+    {
+        using (client)
+        {
+            await using var stream = new NetworkStream(client, ownsSocket: false);
+            try
+            {
+                if (OperatingSystem.IsLinux())
+                {
+                    var peer = LinuxPeerCredentials.ReadFromSocket(client);
+                    if (!_allowedUids.Contains(peer.Uid))
+                    {
+                        var denied = new HostRpcResponse(
+                            string.Empty,
+                            Ok: false,
+                            StatusCode: 403,
+                            ErrorCode: "host_peer_uid_forbidden",
+                            ErrorMessage: $"拒绝未授权对端 UID {peer.Uid} 访问 HostAgent");
+                        await HostFrameCodec.WriteFrameAsync(
+                            stream,
+                            denied,
+                            HostBridgeJsonContext.Default.HostRpcResponse,
+                            cancellationToken).ConfigureAwait(false);
+                        return;
+                    }
+                }
+
+                while (!cancellationToken.IsCancellationRequested)
+                {
+                    var request = await HostFrameCodec.ReadFrameAsync(
+                        stream,
+                        HostBridgeJsonContext.Default.HostRpcRequest,
+                        cancellationToken).ConfigureAwait(false);
+                    if (request is null)
+                    {
+                        break;
+                    }
+
+                    var response = DispatchRequest(request);
+                    await HostFrameCodec.WriteFrameAsync(
+                        stream,
+                        response,
+                        HostBridgeJsonContext.Default.HostRpcResponse,
+                        cancellationToken).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (IOException)
+            {
+            }
+            catch (HostBridgeException ex)
+            {
+                try
+                {
+                    var errFrame = new HostRpcResponse(
+                        string.Empty,
+                        Ok: false,
+                        StatusCode: ex.StatusCode,
+                        ErrorCode: ex.ErrorCode,
+                        ErrorMessage: ex.Message);
+                    await HostFrameCodec.WriteFrameAsync(
+                        stream,
+                        errFrame,
+                        HostBridgeJsonContext.Default.HostRpcResponse,
+                        CancellationToken.None).ConfigureAwait(false);
+                }
+                catch
+                {
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// 分发并执行单条已通过 UID 鉴权的宿主机特权操作
+    /// </summary>
+    /// <param name="request">客户端请求信封</param>
+    /// <returns>对应的 RPC 响应信封</returns>
+    private HostRpcResponse DispatchRequest(HostRpcRequest request)
+    {
+        if (string.Equals(request.Operation, "host.status", StringComparison.Ordinal))
+        {
+            var uptime = (long)Stopwatch.GetElapsedTime(_startTimestamp).TotalMilliseconds;
+            var status = new HostAgentStatus(
+                Version: AgentVersion,
+                Pid: Environment.ProcessId,
+                EffectiveUid: LinuxPeerCredentials.GetCurrentEffectiveUid(),
+                OsDescription: RuntimeInformation.OSDescription,
+                UptimeMs: uptime);
+            var json = JsonSerializer.Serialize(status, HostBridgeJsonContext.Default.HostAgentStatus);
+            return new HostRpcResponse(request.RequestId, Ok: true, StatusCode: 200, ResultJson: json);
+        }
+
+        return new HostRpcResponse(
+            request.RequestId,
+            Ok: false,
+            StatusCode: 404,
+            ErrorCode: "host_operation_unknown",
+            ErrorMessage: $"未知的宿主机守护操作: {request.Operation}");
+    }
+}
