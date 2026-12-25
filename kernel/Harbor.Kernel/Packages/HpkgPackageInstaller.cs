@@ -185,6 +185,21 @@ public sealed partial class HpkgPackageInstaller
                                string.Equals(PackageSigner.ComputeKeyId(trustedPem), sigDoc.KeyId, StringComparison.Ordinal) &&
                                PackageSigner.VerifyDetached(BuildCanonicalDigestPayload(sigDoc.Files), sigDoc.Signature, trustedPem);
 
+        var sysItem = SystemAppCatalog.Find(manifest.Id, locale);
+        var dbActiveVer = await _coreDb.QuerySingleOrDefaultAsync(
+            "SELECT active_version FROM installed_apps WHERE app_id = $id",
+            r => r.GetString(0),
+            p => p.AddWithValue("$id", manifest.Id),
+            ct);
+        if (sysItem is not null &&
+            HostAptDependencyProbe.CompareDebianVersionPure(manifest.Version, sysItem.Version) < 0)
+        {
+            throw new HpkgInstallException(
+                409,
+                "system_package_downgrade_forbidden",
+                $"Base package '{manifest.Id}' version '{manifest.Version}' is older than factory version '{sysItem.Version}'");
+        }
+
         var aptStatuses = await CheckAptDependenciesAsync(manifest.AptDependencies, ct);
         var localized = manifest.Locales?.GetValueOrDefault(locale);
 
@@ -197,7 +212,9 @@ public sealed partial class HpkgPackageInstaller
             signatureTrusted,
             manifest.Capabilities.ToArray(),
             aptStatuses,
-            AllAptSatisfied: aptStatuses.All(s => s.Satisfied));
+            AllAptSatisfied: aptStatuses.All(s => s.Satisfied),
+            IsSystemPackage: sysItem is not null,
+            InstalledVersion: dbActiveVer ?? sysItem?.Version);
     }
 
     /// <summary>
@@ -410,10 +427,14 @@ public sealed partial class HpkgPackageInstaller
             throw new HpkgInstallException(400, "hpkg_invalid_package", "Cryptographic signature verification failed");
         }
 
-        var reservedSystemIds = SystemAppCatalog.Items("zh-CN").Select(i => i.Id).ToHashSet(StringComparer.Ordinal);
-        if (reservedSystemIds.Contains(manifest.Id))
+        var sysItem = SystemAppCatalog.Find(manifest.Id);
+        if (sysItem is not null &&
+            HostAptDependencyProbe.CompareDebianVersionPure(manifest.Version, sysItem.Version) < 0)
         {
-            throw new HpkgInstallException(409, "hpkg_system_id_reserved", $"App ID '{manifest.Id}' is reserved");
+            throw new HpkgInstallException(
+                409,
+                "system_package_downgrade_forbidden",
+                $"Base package '{manifest.Id}' version '{manifest.Version}' is older than factory version '{sysItem.Version}'");
         }
 
         string? aptInstallLog = null;
@@ -638,6 +659,14 @@ public sealed partial class HpkgPackageInstaller
             return false;
         }
 
+        if (SystemAppCatalog.IsSystemPackage(appId))
+        {
+            throw new HpkgInstallException(
+                StatusCodes.Status409Conflict,
+                "system_package_uninstall_forbidden",
+                $"System package '{appId}' cannot be uninstalled");
+        }
+
         await _supervisor.StopAppAsync(appId, ct);
 
         var deleted = await _coreDb.ExecuteInWriteTransactionAsync(async (tx, token) =>
@@ -671,6 +700,41 @@ public sealed partial class HpkgPackageInstaller
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// 将已更新的 T0 系统基础软件包回退至系统出厂基线版本, 保留用户授权与桌面存储
+    /// </summary>
+    /// <param name="appId">系统基础软件包标识</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>存在更新覆盖记录并成功回退时返回真</returns>
+    public async Task<bool> RollbackSystemPackageAsync(string appId, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(appId) || !AppIdRegex.IsMatch(appId) || !SystemAppCatalog.IsSystemPackage(appId))
+        {
+            return false;
+        }
+
+        await _supervisor.StopAppAsync(appId, ct);
+
+        var deleted = await _coreDb.ExecuteWriteAsync(
+            "DELETE FROM installed_apps WHERE app_id = $id",
+            p => p.AddWithValue("$id", appId),
+            ct);
+
+        var pubDir = Path.GetFullPath(Path.Combine(_options.PublicPackagesDirectory, appId));
+        var privDir = Path.GetFullPath(Path.Combine(_options.PrivateAppsDirectory, appId));
+        if (Directory.Exists(pubDir))
+        {
+            Directory.Delete(pubDir, recursive: true);
+        }
+
+        if (Directory.Exists(privDir))
+        {
+            Directory.Delete(privDir, recursive: true);
+        }
+
+        return deleted > 0;
     }
 
     /// <summary>

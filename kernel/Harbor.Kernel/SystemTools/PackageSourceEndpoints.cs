@@ -369,7 +369,7 @@ internal sealed partial class CoreApi
             return denied;
         }
 
-        if (!User.Profile.AllowSudo || !(User.Until > Now))
+        if ((!User.Profile.AllowSudo && !User.Profile.IsAdmin && User.Profile.LinuxUid != 0) || !(User.Until > Now))
         {
             return Error(403, "sudo_elevation_required");
         }
@@ -436,11 +436,14 @@ internal sealed partial class CoreApi
             var text = item.Locales?.GetValueOrDefault(locale);
             var url = source.IsBuiltin ? "/api/system/apps/local-repo/" + Uri.EscapeDataString(item.FileName) :
                 source.Kind == "http" ? item.DownloadUrl : null;
+            var isTrusted = source.IsBuiltin && source.Kind == "local"
+                ? trusted
+                : publishers.ContainsKey(item.PublisherKeyId);
             return new StoreCatalogPackageDto(item.FileName, item.AppId, text?.Name ?? item.Name,
                 text?.Description ?? item.Description, item.Version, item.Icon, item.HasBackend, item.PublisherKeyId,
-                trusted, item.Capabilities, HpkgPackageInstaller.ResolveMappedAptStatuses(item.AptDependencies, lookup),
+                isTrusted, item.Capabilities, HpkgPackageInstaller.ResolveMappedAptStatuses(item.AptDependencies, lookup),
                 versions.GetValueOrDefault(item.AppId), source.Id, source.Name, url, item.SizeBytes, item.Sha256,
-                item.Widgets, item.FileHandlers);
+                item.Widgets, item.FileHandlers, SystemAppCatalog.IsSystemPackage(item.AppId));
         }).OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ThenByDescending(p => p.Version, StringComparer.Ordinal).ToArray();
     }
 }

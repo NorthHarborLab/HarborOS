@@ -33,17 +33,70 @@ internal sealed partial class CoreApi
     {
         var locale = KernelLocalizer.Locale(context);
         var origin = ThreeOriginResolver.BuildDesktopConfig(context, options, KernelApplication.KernelVersion).PackageOrigin;
-        var items = SystemAppCatalog.Items(locale)
-            .Select(i => i with { EntryUrl = $"{origin}/system-packages/{i.Id}/{i.Version}/index.html" })
-            .ToList();
-        var ids = items.Select(i => i.Id).ToHashSet(StringComparer.Ordinal);
         var packages = await db.QueryListAsync("""
-            SELECT app_id,active_version,manifest_json,has_backend FROM installed_apps WHERE enabled=1 ORDER BY app_id
-            """, row => (Id: row.GetString(0), Version: row.GetString(1), Json: row.GetString(2), HasBackend: row.GetBoolean(3)), cancellationToken: Ct);
+            SELECT app_id,active_version,enabled,manifest_json,has_backend FROM installed_apps ORDER BY app_id
+            """, row => (Id: row.GetString(0), Version: row.GetString(1), Enabled: row.GetBoolean(2), Json: row.GetString(3), HasBackend: row.GetBoolean(4)), cancellationToken: Ct);
+        var packageMap = packages.ToDictionary(p => p.Id, StringComparer.Ordinal);
+        var systemIds = new HashSet<string>(StringComparer.Ordinal);
+        var items = new List<DesktopCatalogItemDto>();
+
+        foreach (var sysItem in SystemAppCatalog.Items(locale))
+        {
+            systemIds.Add(sysItem.Id);
+            if (packageMap.TryGetValue(sysItem.Id, out var overlay))
+            {
+                if (!overlay.Enabled && !sysItem.AlwaysAllowed)
+                {
+                    continue;
+                }
+
+                HarborPackageManifest? manifest = null;
+                try
+                {
+                    manifest = JsonSerializer.Deserialize(overlay.Json, HarborAppSdkJsonContext.Default.HarborPackageManifest);
+                }
+                catch (JsonException)
+                {
+                    manifest = null;
+                }
+
+                var overlayWebDir = Path.Combine(options.PublicPackagesDirectory, sysItem.Id, overlay.Version);
+                if (manifest is not null &&
+                    !string.IsNullOrWhiteSpace(manifest.WebEntry) &&
+                    Directory.Exists(overlayWebDir))
+                {
+                    var locText = manifest.Locales?.GetValueOrDefault(locale);
+                    var entryUrl = $"{origin}/packages/{sysItem.Id}/{overlay.Version}/{manifest.WebEntry.TrimStart('/')}";
+                    var widgets = manifest.Widgets is { Count: > 0 }
+                        ? NormalizeWidgets(manifest.Widgets, locale)
+                        : sysItem.Widgets;
+                    var handlers = manifest.FileHandlers is { Count: > 0 }
+                        ? manifest.FileHandlers.Select(h => h with { Name = h.Locales?.GetValueOrDefault(locale)?.Name ?? h.Name }).ToArray()
+                        : sysItem.FileHandlers;
+                    items.Add(sysItem with
+                    {
+                        Name = locText?.Name ?? manifest.Name,
+                        Description = locText?.Description ?? manifest.Description,
+                        Icon = string.IsNullOrWhiteSpace(manifest.Icon) ? sysItem.Icon : manifest.Icon,
+                        DefaultSize = manifest.DefaultSize,
+                        MinSize = manifest.MinSize,
+                        Version = overlay.Version,
+                        EntryUrl = entryUrl,
+                        Widgets = widgets,
+                        FileHandlers = handlers,
+                        HpkgBackend = overlay.HasBackend ? true : null
+                    });
+                    continue;
+                }
+            }
+
+            items.Add(sysItem with { EntryUrl = $"{origin}/system-packages/{sysItem.Id}/{sysItem.Version}/index.html" });
+        }
+
         var installedCat = new AppNavigationCategoryDto("packages", locale == "en-US" ? "Installed Apps" : "已安装软件", "Package", 90);
         foreach (var package in packages)
         {
-            if (!ids.Add(package.Id))
+            if (!package.Enabled || systemIds.Contains(package.Id))
             {
                 continue;
             }
@@ -67,21 +120,7 @@ internal sealed partial class CoreApi
             var url = $"{origin}/packages/{package.Id}/{package.Version}/{manifest.WebEntry.TrimStart('/')}";
             items.Add(new(package.Id, text?.Name ?? manifest.Name, "package", "apps", manifest.Icon,
                 manifest.DefaultSize, manifest.MinSize, false, url, text?.Description ?? manifest.Description,
-                manifest.Widgets?.Select(w =>
-                {
-                    var min = w.MinSize ?? new HarborWidgetSize(
-                        Math.Clamp(w.DefaultSize.Columns, 1, 12),
-                        Math.Clamp(w.DefaultSize.Rows, 1, 12));
-                    var max = w.MaxSize ?? new HarborWidgetSize(
-                        Math.Clamp(Math.Max(w.DefaultSize.Columns, 6), w.DefaultSize.Columns, 12),
-                        Math.Clamp(Math.Max(w.DefaultSize.Rows, 4), w.DefaultSize.Rows, 12));
-                    return w with
-                    {
-                        Name = w.Locales?.GetValueOrDefault(locale)?.Name ?? w.Name,
-                        MinSize = min,
-                        MaxSize = max
-                    };
-                }).ToArray() ?? [],
+                NormalizeWidgets(manifest.Widgets, locale),
                 manifest.FileHandlers?.Select(h => h with { Name = h.Locales?.GetValueOrDefault(locale)?.Name ?? h.Name }).ToArray() ?? [],
                 true, Version: package.Version, ProtocolVersion: 1, Permissions: [], OptionalPermissions: [],
                 Navigation: new AppNavigationDto(true, 100, [installedCat]), HpkgBackend: package.HasBackend));
@@ -89,6 +128,36 @@ internal sealed partial class CoreApi
 
         var grants = User.Profile.GrantedAppIds.ToHashSet(StringComparer.Ordinal);
         return items.Where(i => User.Profile.IsAdmin || i.AlwaysAllowed || grants.Contains(i.Id)).ToArray();
+    }
+
+    /// <summary>
+    /// 规范化小组件清单并补齐缺失的最小与最大网格尺寸约束
+    /// </summary>
+    /// <param name="widgets">清单小组件列表</param>
+    /// <param name="locale">目标语言</param>
+    /// <returns>规范化小组件数组</returns>
+    private static HarborWidgetDefinition[] NormalizeWidgets(IReadOnlyList<HarborWidgetDefinition>? widgets, string locale)
+    {
+        if (widgets is null || widgets.Count == 0)
+        {
+            return [];
+        }
+
+        return widgets.Select(w =>
+        {
+            var min = w.MinSize ?? new HarborWidgetSize(
+                Math.Clamp(w.DefaultSize.Columns, 1, 12),
+                Math.Clamp(w.DefaultSize.Rows, 1, 12));
+            var max = w.MaxSize ?? new HarborWidgetSize(
+                Math.Clamp(Math.Max(w.DefaultSize.Columns, 6), w.DefaultSize.Columns, 12),
+                Math.Clamp(Math.Max(w.DefaultSize.Rows, 4), w.DefaultSize.Rows, 12));
+            return w with
+            {
+                Name = w.Locales?.GetValueOrDefault(locale)?.Name ?? w.Name,
+                MinSize = min,
+                MaxSize = max
+            };
+        }).ToArray();
     }
 
     /// <summary>

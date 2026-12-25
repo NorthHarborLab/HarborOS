@@ -17,4 +17,19 @@ describe("packageStoreApi", () => {
     );
     fetchSpy.mockRestore();
   });
+
+  it("posts rollback-factory for updated system packages", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ appId: "harbor-info", activeVersion: "1.0.0" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    await packageStoreApi.rollbackFactory("harbor-info");
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "/api/system/apps/harbor-info/rollback-factory",
+      expect.objectContaining({ method: "POST", body: "{}" }),
+    );
+    fetchSpy.mockRestore();
+  });
 });

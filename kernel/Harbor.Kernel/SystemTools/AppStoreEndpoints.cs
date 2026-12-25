@@ -55,6 +55,8 @@ internal sealed partial class CoreApi
             api.WithSudoAccess("app-store", async () => await api.UpdateInstalledApp(await api.Read(KernelJsonContext.Default.UpdateInstalledAppInput)), "apps.update")));
         routes.MapPost("/system/apps/{appId}/runtime", invoke(api =>
             api.WithAccess("app-store", async () => await api.ControlAppRuntime(await api.Read(KernelJsonContext.Default.AppRuntimeActionInput)), "apps.runtime")));
+        routes.MapPost("/system/apps/{appId}/rollback-factory", invoke(api =>
+            api.WithSudoAccess("app-store", () => api.RollbackSystemPackage(), "apps.rollback-factory")));
         routes.MapDelete("/system/apps/{appId}", invoke(api =>
             api.WithSudoAccess("app-store", () => api.UninstallPackage(), "apps.uninstall")));
 
@@ -195,11 +197,95 @@ internal sealed partial class CoreApi
         }
 
         var aptLookup = await Installer.BatchCheckSpecsLookupAsync(distinctSpecs.Values.ToArray(), Ct);
-        var list = new List<InstalledAppDto>(rows.Count);
+        var rowMap = parsedRows.ToDictionary(entry => rows[entry.Index].AppId, entry => (Row: rows[entry.Index], entry.Manifest), StringComparer.Ordinal);
+        var systemItems = SystemAppCatalog.Items(locale);
+        var systemIds = systemItems.Select(i => i.Id).ToHashSet(StringComparer.Ordinal);
+        var list = new List<InstalledAppDto>(systemItems.Count + rows.Count);
+        var defaultPublisherName = locale == "en-US" ? "HarborOS System" : "HarborOS 系统";
+
+        foreach (var sysItem in systemItems)
+        {
+            if (rowMap.TryGetValue(sysItem.Id, out var overlay))
+            {
+                var row = overlay.Row;
+                var manifest = overlay.Manifest;
+                var loc = manifest?.Locales?.GetValueOrDefault(locale);
+                var dbVersions = JsonSerializer.Deserialize(row.VersionsJson, KernelJsonContext.Default.StringArray) ?? [row.ActiveVersion];
+                var versions = dbVersions.Append(sysItem.Version).Distinct(StringComparer.Ordinal).ToArray();
+                var grants = JsonSerializer.Deserialize(row.GrantsJson, KernelJsonContext.Default.StringArray) ?? [];
+                var session = row.HasBackend ? Supervisor.GetSessionSnapshot(row.AppId) : null;
+                var state = !row.HasBackend ? "system" : session is not null ? "running" : "stopped";
+                var aptStatuses = HpkgPackageInstaller.ResolveMappedAptStatuses(manifest?.AptDependencies, aptLookup);
+                var pubName = row.PublisherKeyId == "harbor-os"
+                    ? defaultPublisherName
+                    : names.GetValueOrDefault(row.PublisherKeyId, row.PublisherKeyId);
+
+                list.Add(new InstalledAppDto(
+                    sysItem.Id,
+                    loc?.Name ?? manifest?.Name ?? sysItem.Name,
+                    loc?.Description ?? manifest?.Description ?? sysItem.Description,
+                    row.ActiveVersion,
+                    versions,
+                    manifest?.Icon ?? sysItem.Icon,
+                    sysItem.AlwaysAllowed || row.Enabled,
+                    row.HasBackend,
+                    state,
+                    session?.Pid,
+                    session?.ActiveRequests ?? 0,
+                    manifest?.Backend?.IdleTimeoutSeconds ?? 300,
+                    session?.LastActiveAtMs,
+                    row.PublisherKeyId,
+                    pubName,
+                    manifest?.Capabilities.ToArray() ?? [],
+                    grants,
+                    aptStatuses,
+                    row.InstalledAt,
+                    row.UpdatedAt,
+                    manifest?.Widgets is { Count: > 0 } ? manifest.Widgets.ToArray() : sysItem.Widgets,
+                    manifest?.FileHandlers is { Count: > 0 } ? manifest.FileHandlers.ToArray() : sysItem.FileHandlers,
+                    IsSystemPackage: true,
+                    CanUninstall: false,
+                    FactoryVersion: sysItem.Version));
+            }
+            else
+            {
+                list.Add(new InstalledAppDto(
+                    sysItem.Id,
+                    sysItem.Name,
+                    sysItem.Description,
+                    sysItem.Version,
+                    [sysItem.Version],
+                    sysItem.Icon,
+                    Enabled: true,
+                    HasBackend: false,
+                    RuntimeState: "system",
+                    Pid: null,
+                    ActiveRequests: 0,
+                    IdleTimeoutSeconds: 0,
+                    LastActiveAtMs: null,
+                    PublisherKeyId: "harbor-os",
+                    PublisherName: defaultPublisherName,
+                    RequestedCapabilities: [],
+                    GrantedCapabilities: [],
+                    AptDependencies: [],
+                    InstalledAtMs: 0,
+                    UpdatedAtMs: 0,
+                    Widgets: sysItem.Widgets,
+                    FileHandlers: sysItem.FileHandlers,
+                    IsSystemPackage: true,
+                    CanUninstall: false,
+                    FactoryVersion: sysItem.Version));
+            }
+        }
 
         foreach (var (idx, manifest) in parsedRows)
         {
             var row = rows[idx];
+            if (systemIds.Contains(row.AppId))
+            {
+                continue;
+            }
+
             var loc = manifest?.Locales?.GetValueOrDefault(locale);
             var versions = JsonSerializer.Deserialize(row.VersionsJson, KernelJsonContext.Default.StringArray) ?? [row.ActiveVersion];
             var grants = JsonSerializer.Deserialize(row.GrantsJson, KernelJsonContext.Default.StringArray) ?? [];
@@ -229,7 +315,10 @@ internal sealed partial class CoreApi
                 row.InstalledAt,
                 row.UpdatedAt,
                 manifest?.Widgets?.ToArray() ?? [],
-                manifest?.FileHandlers?.ToArray() ?? []));
+                manifest?.FileHandlers?.ToArray() ?? [],
+                IsSystemPackage: false,
+                CanUninstall: true,
+                FactoryVersion: null));
         }
 
         return list.ToArray();
@@ -329,14 +418,55 @@ internal sealed partial class CoreApi
     private async Task<IResult> UpdateInstalledApp(UpdateInstalledAppInput input)
     {
         var appId = AuditTarget = RouteAppId;
+        var sysItem = SystemAppCatalog.Find(appId, KernelLocalizer.Locale(context));
+        if (sysItem is { AlwaysAllowed: true } && !input.Enabled)
+        {
+            return Error(409, "system_package_core_required");
+        }
+
         var manifestJson = await db.QuerySingleOrDefaultAsync(
             "SELECT manifest_json FROM installed_apps WHERE app_id = $id",
             r => r.GetString(0),
             p => p.AddWithValue("$id", appId),
             Ct);
+        var now = Now;
         if (manifestJson is null)
         {
-            return Error(404, "not_found");
+            if (sysItem is null)
+            {
+                return Error(404, "not_found");
+            }
+
+            var baseline = new HarborPackageManifest(
+                SchemaVersion: 1,
+                sysItem.Id,
+                sysItem.Name,
+                sysItem.Description,
+                sysItem.Version,
+                sysItem.Icon,
+                WebEntry: "index.html",
+                sysItem.DefaultSize,
+                sysItem.MinSize,
+                Capabilities: []);
+            manifestJson = JsonSerializer.Serialize(baseline, HarborAppSdkJsonContext.Default.HarborPackageManifest);
+            await db.ExecuteWriteAsync(
+                """
+                INSERT INTO installed_apps(
+                    app_id, name, active_version, enabled, has_backend, publisher_key_id, manifest_json, installed_at_ms, updated_at_ms)
+                VALUES($id, $name, $ver, $en, 0, 'harbor-os', $json, $now, $now)
+                """,
+                p =>
+                {
+                    p.AddWithValue("$id", sysItem.Id);
+                    p.AddWithValue("$name", sysItem.Name);
+                    p.AddWithValue("$ver", sysItem.Version);
+                    p.AddWithValue("$en", input.Enabled ? 1 : 0);
+                    p.AddWithValue("$json", manifestJson);
+                    p.AddWithValue("$now", now);
+                },
+                Ct);
+            var sysUpdated = (await LoadInstalledAppDtosAsync(KernelLocalizer.Locale(context))).First(a => a.AppId == appId);
+            return Results.Json(sysUpdated, KernelJsonContext.Default.InstalledAppDto);
         }
 
         if (!input.Enabled)
@@ -351,7 +481,6 @@ internal sealed partial class CoreApi
             .Distinct(StringComparer.Ordinal)
             .ToArray();
         var actorId = SnowflakeId.Parse(User.Profile.Id);
-        var now = Now;
 
         await db.ExecuteInWriteTransactionAsync(async (tx, token) =>
         {
@@ -439,8 +568,32 @@ internal sealed partial class CoreApi
     private async Task<IResult> UninstallPackage()
     {
         var appId = AuditTarget = RouteAppId;
-        var ok = await Installer.UninstallAsync(appId, Ct);
-        return ok ? Results.NoContent() : Error(404, "not_found");
+        try
+        {
+            var ok = await Installer.UninstallAsync(appId, Ct);
+            return ok ? Results.NoContent() : Error(404, "not_found");
+        }
+        catch (HpkgInstallException ex)
+        {
+            return Error(ex.StatusCode, ex.ErrorCode);
+        }
+    }
+
+    /// <summary>
+    /// 将已更新的 T0 系统基础软件包回退至出厂基线版本
+    /// </summary>
+    /// <returns>回退后的软件详情 DTO</returns>
+    private async Task<IResult> RollbackSystemPackage()
+    {
+        var appId = AuditTarget = RouteAppId;
+        if (!SystemAppCatalog.IsSystemPackage(appId))
+        {
+            return Error(404, "not_found");
+        }
+
+        await Installer.RollbackSystemPackageAsync(appId, Ct);
+        var dto = (await LoadInstalledAppDtosAsync(KernelLocalizer.Locale(context))).First(a => a.AppId == appId);
+        return Results.Json(dto, KernelJsonContext.Default.InstalledAppDto);
     }
 
     /// <summary>

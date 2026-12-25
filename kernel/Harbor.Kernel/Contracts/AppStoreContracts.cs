@@ -29,6 +29,9 @@ namespace Harbor.Kernel.Contracts;
 /// <param name="Widgets">小组件列表</param>
 /// <param name="FileHandlers">文件处理器列表</param>
 /// <param name="AptInstallLog">安装日志</param>
+/// <param name="IsSystemPackage">是否为系统内置 T0 基础软件包</param>
+/// <param name="CanUninstall">是否允许卸载</param>
+/// <param name="FactoryVersion">系统基础软件包的出厂基线版本</param>
 public sealed record InstalledAppDto(
     string AppId,
     string Name,
@@ -52,7 +55,10 @@ public sealed record InstalledAppDto(
     long UpdatedAtMs,
     HarborWidgetDefinition[] Widgets,
     HarborFileHandlerDefinition[] FileHandlers,
-    string? AptInstallLog = null);
+    string? AptInstallLog = null,
+    bool IsSystemPackage = false,
+    bool CanUninstall = true,
+    string? FactoryVersion = null);
 
 /// <summary>
 /// 描述离线软件源目录中可供一键安装的预置或已放入 .hpkg 包条目
@@ -76,6 +82,7 @@ public sealed record InstalledAppDto(
 /// <param name="Sha256">文件摘要</param>
 /// <param name="Widgets">小组件列表</param>
 /// <param name="FileHandlers">文件处理器列表</param>
+/// <param name="IsSystemPackage">是否为系统基础软件包更新包</param>
 public sealed record StoreCatalogPackageDto(
     string PackageFileName,
     string AppId,
@@ -95,7 +102,8 @@ public sealed record StoreCatalogPackageDto(
     long SizeBytes,
     string? Sha256,
     HarborWidgetDefinition[] Widgets,
-    HarborFileHandlerDefinition[] FileHandlers);
+    HarborFileHandlerDefinition[] FileHandlers,
+    bool IsSystemPackage = false);
 
 /// <summary>
 /// 描述受信任的 .hpkg 发布者 ECDSA P-256 公钥记录 DTO
@@ -144,6 +152,8 @@ public sealed record HpkgPreflightInput(
 /// <param name="Capabilities">申请的系统能力列表</param>
 /// <param name="AptDependencies">宿主机 APT 依赖满足详情列表</param>
 /// <param name="AllAptSatisfied">全部 APT 依赖是否已在宿主机满足</param>
+/// <param name="IsSystemPackage">是否为系统基础软件包更新包</param>
+/// <param name="InstalledVersion">当前已安装或出厂基线版本</param>
 public sealed record HpkgPreflightResponse(
     string AppId,
     string Name,
@@ -153,7 +163,9 @@ public sealed record HpkgPreflightResponse(
     bool SignatureTrusted,
     string[] Capabilities,
     HostAptDependencyStatus[] AptDependencies,
-    bool AllAptSatisfied);
+    bool AllAptSatisfied,
+    bool IsSystemPackage = false,
+    string? InstalledVersion = null);
 
 /// <summary>
 /// 描述通过 Base64 上传并安装 .hpkg 归档请求

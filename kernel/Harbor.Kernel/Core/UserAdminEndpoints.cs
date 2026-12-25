@@ -49,9 +49,25 @@ internal sealed partial class CoreApi
         }
 
         var users = await db.QueryListAsync(ProfileSql + "ORDER BY a.id", row => MapAccount(row).Profile, cancellationToken: Ct);
-        var apps = (await Catalog()).Where(i => !i.AlwaysAllowed)
-            .Select(i => new AssignableAppOptionDto(i.Id, i.Name, i.Category, i.Icon)).ToArray();
-        return Results.Json(new AdminUsersResponse(users.ToArray(), apps), KernelJsonContext.Default.AdminUsersResponse);
+        var locale = KernelLocalizer.Locale(context);
+        var map = new Dictionary<string, AssignableAppOptionDto>(StringComparer.Ordinal);
+        foreach (var sysItem in SystemAppCatalog.Items(locale))
+        {
+            if (!sysItem.AlwaysAllowed)
+            {
+                map[sysItem.Id] = new AssignableAppOptionDto(sysItem.Id, sysItem.Name, sysItem.Category, sysItem.Icon);
+            }
+        }
+
+        foreach (var item in await Catalog())
+        {
+            if (!item.AlwaysAllowed)
+            {
+                map[item.Id] = new AssignableAppOptionDto(item.Id, item.Name, item.Category, item.Icon);
+            }
+        }
+
+        return Results.Json(new AdminUsersResponse(users.ToArray(), map.Values.ToArray()), KernelJsonContext.Default.AdminUsersResponse);
     }
 
     /// <summary>
@@ -153,7 +169,11 @@ internal sealed partial class CoreApi
             return false;
         }
 
-        var available = (await Catalog()).Where(i => !i.AlwaysAllowed).Select(i => i.Id).ToHashSet(StringComparer.Ordinal);
+        var available = SystemAppCatalog.Items("zh-CN")
+            .Where(i => !i.AlwaysAllowed)
+            .Select(i => i.Id)
+            .Concat((await Catalog()).Where(i => !i.AlwaysAllowed).Select(i => i.Id))
+            .ToHashSet(StringComparer.Ordinal);
         return ids.All(available.Contains);
     }
 

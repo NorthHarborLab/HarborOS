@@ -34,6 +34,9 @@ export interface InstalledAppDto {
   widgets: DesktopWidgetDefinition[];
   fileHandlers: DesktopFileHandlerDefinition[];
   aptInstallLog?: string | null;
+  isSystemPackage: boolean;
+  canUninstall: boolean;
+  factoryVersion?: string | null;
 }
 
 export interface StoreCatalogPackageDto {
@@ -56,6 +59,7 @@ export interface StoreCatalogPackageDto {
   sha256: string | null;
   widgets: DesktopWidgetDefinition[];
   fileHandlers: DesktopFileHandlerDefinition[];
+  isSystemPackage?: boolean;
 }
 
 export interface TrustedPublisherDto {
@@ -97,6 +101,8 @@ export interface HpkgPreflightDto {
   capabilities: string[];
   aptDependencies: AptDependencyStatusDto[];
   allAptSatisfied: boolean;
+  isSystemPackage?: boolean;
+  installedVersion?: string | null;
 }
 
 export function fileToBase64(file: File): Promise<string> {
@@ -164,6 +170,11 @@ export const packageStoreApi = {
   uninstall: (appId: string) =>
     request<void>(`/api/system/apps/${encodeURIComponent(appId)}`, {
       method: "DELETE",
+    }),
+  rollbackFactory: (appId: string) =>
+    request<InstalledAppDto>(`/api/system/apps/${encodeURIComponent(appId)}/rollback-factory`, {
+      method: "POST",
+      body: "{}",
     }),
   saveSource: (
     input: { name: string; kind: "local" | "http"; url: string; enabled: boolean },

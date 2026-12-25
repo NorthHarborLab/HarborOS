@@ -48,7 +48,9 @@ const feedback = useDesktopFeedbackStore();
 const sudo = useSudoStore();
 
 type Tab = "installed" | "catalog" | "sources" | "publishers";
+type InstalledFilter = "all" | "system" | "extension" | "updatable";
 const activeTab = ref<Tab>("installed");
+const installedFilter = ref<InstalledFilter>("all");
 const loading = ref(false);
 const busy = ref(false);
 const error = ref("");
@@ -88,13 +90,67 @@ const canManage = computed(
   () => auth.isHighestAdministrator || auth.permissions.includes("desktop.package/manage"),
 );
 
+function compareVersions(a: string, b: string): number {
+  const split = (v: string) =>
+    v
+      .trim()
+      .replace(/^v/i, "")
+      .split(/[.\-+~]/)
+      .map((part) => (/^\d+$/.test(part) ? Number(part) : part));
+  const pa = split(a);
+  const pb = split(b);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i += 1) {
+    const x = pa[i];
+    const y = pb[i];
+    if (x === undefined && y === undefined) return 0;
+    if (x === undefined) return -1;
+    if (y === undefined) return 1;
+    if (typeof x === "number" && typeof y === "number") {
+      if (x !== y) return x - y;
+    } else {
+      const cmp = String(x).localeCompare(String(y));
+      if (cmp !== 0) return cmp;
+    }
+  }
+  return 0;
+}
+
+function availableUpdateFor(item: InstalledAppDto): StoreCatalogPackageDto | undefined {
+  return overview.value.catalog
+    .filter(
+      (pkg) =>
+        pkg.appId === item.appId &&
+        pkg.signatureTrusted &&
+        compareVersions(pkg.version, item.activeVersion) > 0,
+    )
+    .sort((a, b) => compareVersions(b.version, a.version))[0];
+}
+
+const systemCount = computed(
+  () => overview.value.installed.filter((a) => a.isSystemPackage).length,
+);
+const extensionCount = computed(
+  () => overview.value.installed.filter((a) => !a.isSystemPackage).length,
+);
+const updatableCount = computed(
+  () => overview.value.installed.filter((a) => Boolean(availableUpdateFor(a))).length,
+);
+
 const filteredInstalled = computed(() => {
   const term = query.value.trim().toLowerCase();
-  if (!term) return overview.value.installed;
-  return overview.value.installed.filter((a) =>
-    `${a.name} ${a.appId} ${a.description}`.toLowerCase().includes(term),
-  );
+  return overview.value.installed.filter((a) => {
+    if (installedFilter.value === "system" && !a.isSystemPackage) return false;
+    if (installedFilter.value === "extension" && a.isSystemPackage) return false;
+    if (installedFilter.value === "updatable" && !availableUpdateFor(a)) return false;
+    if (!term) return true;
+    return `${a.name} ${a.appId} ${a.description}`.toLowerCase().includes(term);
+  });
 });
+
+const selectedUpdate = computed(() =>
+  selectedInstalled.value ? availableUpdateFor(selectedInstalled.value) : undefined,
+);
 
 const filteredCatalog = computed(() => {
   const term = query.value.trim().toLowerCase();
@@ -284,6 +340,7 @@ async function controlRuntime(item: InstalledAppDto, action: "wake" | "stop" | "
 }
 
 async function uninstall(item: InstalledAppDto) {
+  if (!item.canUninstall) return;
   const ok = await feedback.question(
     `确定卸载「${item.name}」吗？其小组件、文件关联与个人桌面缓存将被一并清理。`,
     "卸载软件包",
@@ -296,6 +353,22 @@ async function uninstall(item: InstalledAppDto) {
       selectedAppId.value = null;
     },
     `${item.name} 已卸载`,
+    true,
+  );
+}
+
+async function rollbackFactory(item: InstalledAppDto) {
+  const ok = await feedback.question(
+    `确定将「${item.name}」回退至系统出厂基线 v${item.factoryVersion} 吗？桌面存储与用户授权将保留。`,
+    "回退系统基线版本",
+    "回退",
+  );
+  if (!ok || !(await ensureSudo())) return;
+  await runAction(
+    async () => {
+      await packageStoreApi.rollbackFactory(item.appId);
+    },
+    `${item.name} 已回退至出厂基线 v${item.factoryVersion}`,
     true,
   );
 }
@@ -459,6 +532,29 @@ onMounted(() => {
           </div>
           <div class="detail-actions">
             <button
+              v-if="selectedUpdate && canManage"
+              type="button"
+              class="button primary"
+              :disabled="busy"
+              @click="installFromCatalog(selectedUpdate)"
+            >
+              <Download :size="14" />更新至 v{{ selectedUpdate.version }}
+            </button>
+            <button
+              v-if="
+                selectedInstalled.isSystemPackage &&
+                selectedInstalled.factoryVersion &&
+                selectedInstalled.activeVersion !== selectedInstalled.factoryVersion &&
+                canManage
+              "
+              type="button"
+              class="button"
+              :disabled="busy"
+              @click="rollbackFactory(selectedInstalled)"
+            >
+              <RotateCcw :size="14" />回退基线 (v{{ selectedInstalled.factoryVersion }})
+            </button>
+            <button
               type="button"
               class="button"
               :disabled="busy"
@@ -467,6 +563,7 @@ onMounted(() => {
               {{ selectedInstalled.enabled ? "停用" : "启用" }}
             </button>
             <button
+              v-if="selectedInstalled.canUninstall"
               type="button"
               class="button danger"
               :disabled="busy"
@@ -474,6 +571,7 @@ onMounted(() => {
             >
               <Trash2 :size="14" />卸载
             </button>
+            <span v-else class="pill system protected-tag">系统基础软件（不可卸载）</span>
           </div>
         </div>
         <p class="detail-desc">{{ selectedInstalled.description }}</p>
@@ -483,7 +581,17 @@ onMounted(() => {
             <h3>运行状态</h3>
             <dl class="kv">
               <dt>类型</dt>
-              <dd>{{ selectedInstalled.hasBackend ? "全栈软件 (前后端)" : "纯前端沙箱" }}</dd>
+              <dd>
+                {{
+                  selectedInstalled.isSystemPackage
+                    ? selectedInstalled.hasBackend
+                      ? "系统基础软件 (含后端)"
+                      : "系统基础软件 (T0)"
+                    : selectedInstalled.hasBackend
+                      ? "扩展全栈软件 (前后端)"
+                      : "扩展纯前端沙箱"
+                }}
+              </dd>
               <dt>状态</dt>
               <dd>
                 {{ selectedInstalled.runtimeState
@@ -491,12 +599,18 @@ onMounted(() => {
                   (PID {{ selectedInstalled.pid }})</template
                 >
               </dd>
+              <template v-if="selectedInstalled.factoryVersion">
+                <dt>出厂基线</dt>
+                <dd>v{{ selectedInstalled.factoryVersion }}</dd>
+              </template>
               <dt>发布者</dt>
               <dd>
                 {{ selectedInstalled.publisherName }} ({{ selectedInstalled.publisherKeyId }})
               </dd>
-              <dt>休眠超时</dt>
-              <dd>{{ selectedInstalled.idleTimeoutSeconds }} 秒</dd>
+              <template v-if="selectedInstalled.hasBackend">
+                <dt>休眠超时</dt>
+                <dd>{{ selectedInstalled.idleTimeoutSeconds }} 秒</dd>
+              </template>
             </dl>
             <div v-if="selectedInstalled.hasBackend" class="runtime-buttons">
               <button
@@ -596,36 +710,86 @@ onMounted(() => {
         </div>
       </div>
 
-      <div v-else-if="!filteredInstalled.length" class="store-empty">
-        <PackageOpen :size="38" />
-        <strong>暂无已安装的 .hpkg 软件包</strong>
-        <span>可切换至「软件仓库」一键安装，或上传本地 .hpkg 包。</span>
-      </div>
+      <template v-else>
+        <div class="filter-pills" role="group" aria-label="筛选已安装软件">
+          <button
+            type="button"
+            class="filter-pill"
+            :aria-pressed="installedFilter === 'all'"
+            @click="installedFilter = 'all'"
+          >
+            全部 ({{ overview.installed.length }})
+          </button>
+          <button
+            type="button"
+            class="filter-pill"
+            :aria-pressed="installedFilter === 'system'"
+            @click="installedFilter = 'system'"
+          >
+            基础软件 ({{ systemCount }})
+          </button>
+          <button
+            type="button"
+            class="filter-pill"
+            :aria-pressed="installedFilter === 'extension'"
+            @click="installedFilter = 'extension'"
+          >
+            扩展软件 ({{ extensionCount }})
+          </button>
+          <button
+            v-if="updatableCount > 0"
+            type="button"
+            class="filter-pill update"
+            :aria-pressed="installedFilter === 'updatable'"
+            @click="installedFilter = 'updatable'"
+          >
+            可更新 ({{ updatableCount }})
+          </button>
+        </div>
 
-      <div v-else class="card-grid">
-        <article
-          v-for="item in filteredInstalled"
-          :key="item.appId"
-          class="pkg-card"
-          @click="selectInstalled(item)"
-        >
-          <div class="pkg-card-head">
-            <AppIcon :name="item.icon" :size="30" />
-            <div>
-              <strong>{{ item.name }}</strong>
-              <small>{{ item.appId }} · v{{ item.activeVersion }}</small>
+        <div v-if="!filteredInstalled.length" class="store-empty">
+          <PackageOpen :size="38" />
+          <strong>当前筛选下暂无软件包</strong>
+          <span>可切换筛选条件，或前往「软件仓库」安装与更新 .hpkg 软件包。</span>
+        </div>
+
+        <div v-else class="card-grid">
+          <article
+            v-for="item in filteredInstalled"
+            :key="item.appId"
+            class="pkg-card"
+            @click="selectInstalled(item)"
+          >
+            <div class="pkg-card-head">
+              <AppIcon :name="item.icon" :size="30" />
+              <div class="pkg-card-title">
+                <strong>{{ item.name }}</strong>
+                <small>{{ item.appId }} · v{{ item.activeVersion }}</small>
+              </div>
+              <div class="head-pills">
+                <span v-if="item.isSystemPackage" class="pill system">基础</span>
+                <span v-if="availableUpdateFor(item)" class="pill update">
+                  可更新 v{{ availableUpdateFor(item)!.version }}
+                </span>
+                <span class="pill" :class="item.enabled ? 'ok' : 'muted'">{{
+                  item.enabled ? "已启用" : "已停用"
+                }}</span>
+              </div>
             </div>
-            <span class="pill" :class="item.enabled ? 'ok' : 'muted'">{{
-              item.enabled ? "已启用" : "已停用"
-            }}</span>
-          </div>
-          <p>{{ item.description }}</p>
-          <footer>
-            <span>{{ item.hasBackend ? `后端: ${item.runtimeState}` : "纯前端" }}</span>
-            <span>{{ item.widgets.length }} 小组件 · {{ item.fileHandlers.length }} 关联</span>
-          </footer>
-        </article>
-      </div>
+            <p>{{ item.description }}</p>
+            <footer>
+              <span>{{
+                item.hasBackend
+                  ? `后端: ${item.runtimeState}`
+                  : item.isSystemPackage
+                    ? "系统基础包 · 不可卸载"
+                    : "纯前端"
+              }}</span>
+              <span>{{ item.widgets.length }} 小组件 · {{ item.fileHandlers.length }} 关联</span>
+            </footer>
+          </article>
+        </div>
+      </template>
     </section>
 
     <section v-else-if="activeTab === 'catalog'" class="store-body">
@@ -642,17 +806,25 @@ onMounted(() => {
         >
           <div class="pkg-card-head">
             <AppIcon :name="pkg.icon" :size="30" />
-            <div>
+            <div class="pkg-card-title">
               <strong>{{ pkg.name }}</strong>
               <small>{{ pkg.appId }} · v{{ pkg.version }} · {{ pkg.sourceName }}</small>
             </div>
-            <span class="pill" :class="pkg.signatureTrusted ? 'ok' : 'warn'">
-              {{ pkg.signatureTrusted ? "已验签" : "未信任" }}
-            </span>
+            <div class="head-pills">
+              <span v-if="pkg.isSystemPackage" class="pill system">基础软件</span>
+              <span class="pill" :class="pkg.signatureTrusted ? 'ok' : 'warn'">
+                {{ pkg.signatureTrusted ? "已验签" : "未信任" }}
+              </span>
+            </div>
           </div>
           <p>{{ pkg.description }}</p>
           <footer>
-            <span>{{ formatSize(pkg.sizeBytes) }}</span>
+            <span>
+              {{ formatSize(pkg.sizeBytes) }}
+              <template v-if="pkg.installedVersion && pkg.installedVersion !== pkg.version">
+                · v{{ pkg.installedVersion }} → v{{ pkg.version }}
+              </template>
+            </span>
             <button
               type="button"
               class="button primary"
@@ -663,7 +835,7 @@ onMounted(() => {
                 pkg.installedVersion === pkg.version
                   ? "重装"
                   : pkg.installedVersion
-                    ? "升级"
+                    ? "更新"
                     : "安装"
               }}
             </button>
@@ -787,7 +959,19 @@ onMounted(() => {
           <div class="preflight-head">
             <CheckCircle2 v-if="preflight.signatureTrusted" :size="16" class="ok-text" />
             <AlertTriangle v-else :size="16" class="warn-text" />
-            <strong>{{ preflight.name }} ({{ preflight.appId }} v{{ preflight.version }})</strong>
+            <strong>
+              {{ preflight.name }} ({{ preflight.appId }}
+              <template
+                v-if="
+                  preflight.installedVersion && preflight.installedVersion !== preflight.version
+                "
+              >
+                v{{ preflight.installedVersion }} → v{{ preflight.version }}
+              </template>
+              <template v-else>v{{ preflight.version }}</template
+              >)
+            </strong>
+            <span v-if="preflight.isSystemPackage" class="pill system">基础软件</span>
             <span class="pill" :class="preflight.signatureTrusted ? 'ok' : 'warn'">
               {{ preflight.signatureTrusted ? "签名可信" : "未知发布者" }}
             </span>
@@ -991,7 +1175,56 @@ onMounted(() => {
   color: var(--text-muted);
 }
 .pkg-card-head .pill {
-  margin-left: auto;
+  margin-left: 0;
+}
+.pkg-card-title {
+  min-width: 0;
+  flex: 1;
+}
+.head-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.filter-pill {
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.filter-pill[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+}
+.filter-pill.update[aria-pressed="true"] {
+  border-color: #0067c0;
+  color: #0067c0;
+}
+.pill.system {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+}
+.pill.update {
+  background: color-mix(in srgb, #0078d4 16%, transparent);
+  color: #0067c0;
+  font-weight: 600;
+}
+.protected-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 10px;
 }
 .pkg-card p {
   margin: 0;

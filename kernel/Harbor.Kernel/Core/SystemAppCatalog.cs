@@ -252,4 +252,20 @@ internal static class SystemAppCatalog
                 HostBackup: true),
         ];
     }
+
+    /// <summary>
+    /// 按应用标识查找系统内置 T0 基础软件包定义
+    /// </summary>
+    /// <param name="appId">应用唯一标识</param>
+    /// <param name="locale">目标语言</param>
+    /// <returns>匹配的 T0 定义或空值</returns>
+    internal static DesktopCatalogItemDto? Find(string appId, string locale = "zh-CN") =>
+        Items(locale).FirstOrDefault(item => string.Equals(item.Id, appId, StringComparison.Ordinal));
+
+    /// <summary>
+    /// 判断指定应用标识是否属于受保护的系统内置 T0 基础软件包
+    /// </summary>
+    /// <param name="appId">应用唯一标识</param>
+    /// <returns>属于 T0 基础包返回真</returns>
+    internal static bool IsSystemPackage(string appId) => Find(appId) is not null;
 }

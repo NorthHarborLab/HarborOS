@@ -2,9 +2,11 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Harbor.Crypto;
+using Harbor.Kernel.Packages;
 using Harbor.Packager;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Harbor.Kernel.Tests;
@@ -173,6 +175,107 @@ public sealed class DesktopOverhaulApiTests : IAsyncDisposable
         Assert.DoesNotContain(
             storageAfter.GetProperty("entries").EnumerateArray(),
             e => e.GetProperty("appId").GetString() == "widget-demo");
+    }
+
+    /// <summary>
+    /// 验证全部 23 项 T0 基础软件纳入软件中心管理, 禁止卸载与降级, 支持 .hpkg 升级及回退至出厂基线
+    /// </summary>
+    /// <returns>异步测试任务</returns>
+    [Fact]
+    public async Task SystemBasePackagesAreManagedUpdatableProtectedAndRollbackable()
+    {
+        await StartAsync();
+        await SendJsonAsync("auth/sudo", """{"password":"password123"}""");
+
+        var overview = await SendJsonAsync("system/apps/overview");
+        var installed = overview.GetProperty("installed").EnumerateArray().ToArray();
+        Assert.Equal(23, installed.Length);
+        Assert.All(installed, item =>
+        {
+            Assert.True(item.GetProperty("isSystemPackage").GetBoolean());
+            Assert.False(item.GetProperty("canUninstall").GetBoolean());
+        });
+
+        var uninstallBlocked = await SendJsonAsync("system/apps/harbor-info", null, 409, "DELETE");
+        Assert.Equal("system_package_uninstall_forbidden", uninstallBlocked.GetProperty("code").GetString());
+
+        var coreDisableBlocked = await SendJsonAsync(
+            "system/apps/harbor-info",
+            """{"enabled":false,"grantedCapabilities":[]}""",
+            409,
+            "PUT");
+        Assert.Equal("system_package_core_required", coreDisableBlocked.GetProperty("code").GetString());
+
+        var localPub = _app!.Services.GetRequiredService<LocalPublisherKeyStore>();
+        var privPem = await File.ReadAllTextAsync(localPub.PrivateKeyPath);
+        var pubPem = localPub.PublicKeyPem;
+
+        string PackInfoVersion(string version, string html)
+        {
+            var stage = Path.Combine(_directory, $"stage-harbor-info-{version}");
+            Directory.CreateDirectory(Path.Combine(stage, "web"));
+            File.WriteAllText(Path.Combine(stage, "web", "index.html"), html);
+            File.WriteAllText(
+                Path.Combine(stage, "manifest.json"),
+                $$"""
+                {
+                  "schemaVersion": 1,
+                  "id": "harbor-info",
+                  "name": "Harbor Info",
+                  "description": "Updated base package",
+                  "version": "{{version}}",
+                  "icon": "harbor:harbor-info",
+                  "webEntry": "index.html",
+                  "defaultSize": { "width": 1060, "height": 680 },
+                  "minSize": { "width": 720, "height": 500 },
+                  "capabilities": []
+                }
+                """);
+            using var ms = new MemoryStream();
+            HpkgArchiveBuilder.PackDirectory(stage, ms, privPem, pubPem);
+            return Convert.ToBase64String(ms.ToArray());
+        }
+
+        var oldB64 = PackInfoVersion("0.9.0", "<!doctype html><title>Old</title>");
+        var downgradeBlocked = await SendJsonAsync(
+            "system/apps/install",
+            $$"""{"fileName":"harbor-info-0.9.0.hpkg","contentBase64":"{{oldB64}}","grantedCapabilities":[]}""",
+            409);
+        Assert.Equal("system_package_downgrade_forbidden", downgradeBlocked.GetProperty("code").GetString());
+
+        var newB64 = PackInfoVersion("1.0.1", "<!doctype html><title>HarborInfoUpdated</title>");
+        var preflight = await SendJsonAsync("system/apps/preflight", $$"""{"contentBase64":"{{newB64}}"}""");
+        Assert.True(preflight.GetProperty("isSystemPackage").GetBoolean());
+        Assert.Equal("1.0.0", preflight.GetProperty("installedVersion").GetString());
+
+        var updated = await SendJsonAsync(
+            "system/apps/install",
+            $$"""{"fileName":"harbor-info-1.0.1.hpkg","contentBase64":"{{newB64}}","grantedCapabilities":[]}""",
+            201);
+        Assert.Equal("1.0.1", updated.GetProperty("activeVersion").GetString());
+        Assert.Equal("1.0.0", updated.GetProperty("factoryVersion").GetString());
+        Assert.True(updated.GetProperty("isSystemPackage").GetBoolean());
+        Assert.False(updated.GetProperty("canUninstall").GetBoolean());
+
+        var catalogAfter = await SendJsonAsync("desktop/catalog");
+        var infoItem = catalogAfter.GetProperty("items").EnumerateArray()
+            .First(i => i.GetProperty("id").GetString() == "harbor-info");
+        Assert.Equal("1.0.1", infoItem.GetProperty("version").GetString());
+        Assert.Equal("http://192.168.1.50:82/packages/harbor-info/1.0.1/index.html", infoItem.GetProperty("entryUrl").GetString());
+        Assert.True(infoItem.GetProperty("systemStatus").GetBoolean());
+        Assert.Equal("security", infoItem.GetProperty("identityAdministration").GetString());
+
+        using var rawClient = _app.GetTestClient();
+        var updatedHtml = await rawClient.GetStringAsync("http://192.168.1.50:82/packages/harbor-info/1.0.1/index.html");
+        Assert.Contains("HarborInfoUpdated", updatedHtml, StringComparison.Ordinal);
+
+        var rolledBack = await SendJsonAsync("system/apps/harbor-info/rollback-factory", "{}");
+        Assert.Equal("1.0.0", rolledBack.GetProperty("activeVersion").GetString());
+        var catalogRestored = await SendJsonAsync("desktop/catalog");
+        var infoRestored = catalogRestored.GetProperty("items").EnumerateArray()
+            .First(i => i.GetProperty("id").GetString() == "harbor-info");
+        Assert.Equal("1.0.0", infoRestored.GetProperty("version").GetString());
+        Assert.Equal("http://192.168.1.50:82/system-packages/harbor-info/1.0.0/index.html", infoRestored.GetProperty("entryUrl").GetString());
     }
 
     /// <summary>
