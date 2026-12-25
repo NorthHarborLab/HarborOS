@@ -49,6 +49,16 @@ public static partial class HpkgArchiveBuilder
     private static readonly Regex AppIdPattern = CreateAppIdRegex();
 
     /// <summary>
+    /// 校验合法 Debian APT 依赖包名的编译期源生成正则表达式
+    /// </summary>
+    private static readonly Regex AptPackagePattern = CreateAptPackageRegex();
+
+    /// <summary>
+    /// 校验合法 Debian APT 最低版本号的编译期源生成正则表达式
+    /// </summary>
+    private static readonly Regex AptVersionPattern = CreateAptVersionRegex();
+
+    /// <summary>
     /// 将输入源目录中的 manifest.json, web/ 与可选 server/ 打包并签名为标准 .hpkg 归档流
     /// </summary>
     /// <param name="sourceDirectory">包含 manifest.json, web/ 与可选 server/ 的打包源根目录</param>
@@ -359,6 +369,22 @@ public static partial class HpkgArchiveBuilder
                 throw new InvalidOperationException($"后端可执行入口文件名非法: {manifest.Backend.Entrypoint}");
             }
         }
+
+        if (manifest.AptDependencies is not null)
+        {
+            foreach (var dep in manifest.AptDependencies)
+            {
+                if (dep is null || string.IsNullOrWhiteSpace(dep.Package) || !AptPackagePattern.IsMatch(dep.Package))
+                {
+                    throw new InvalidOperationException($"APT 依赖包名格式非法: '{dep?.Package}'");
+                }
+
+                if (!string.IsNullOrWhiteSpace(dep.MinVersion) && !AptVersionPattern.IsMatch(dep.MinVersion))
+                {
+                    throw new InvalidOperationException($"APT 依赖最低版本号格式非法: '{dep.Package}' -> '{dep.MinVersion}'");
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -549,4 +575,18 @@ public static partial class HpkgArchiveBuilder
     /// <returns>编译期生成的正则实例</returns>
     [GeneratedRegex("^[a-z][a-z0-9-]{1,47}$", RegexOptions.CultureInvariant)]
     private static partial Regex CreateAppIdRegex();
+
+    /// <summary>
+    /// 生成编译期 Debian 软件包名校验正则表达式
+    /// </summary>
+    /// <returns>编译期生成的正则实例</returns>
+    [GeneratedRegex("^[a-z0-9][a-z0-9+.-]{1,63}$", RegexOptions.CultureInvariant)]
+    private static partial Regex CreateAptPackageRegex();
+
+    /// <summary>
+    /// 生成编译期 Debian 版本号校验正则表达式
+    /// </summary>
+    /// <returns>编译期生成的正则实例</returns>
+    [GeneratedRegex("^[0-9][0-9A-Za-z.+:~-]{0,63}$", RegexOptions.CultureInvariant)]
+    private static partial Regex CreateAptVersionRegex();
 }

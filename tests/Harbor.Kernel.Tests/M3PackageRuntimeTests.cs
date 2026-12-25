@@ -1,10 +1,14 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Harbor.Crypto;
+using Harbor.HostBridge;
+using Harbor.Kernel.Packages;
 using Harbor.Packager;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Harbor.Kernel.Tests;
@@ -144,6 +148,67 @@ public sealed class M3PackageRuntimeTests : IAsyncDisposable
     }
 
     /// <summary>
+    /// 验证 Debian 版本比较器与 .hpkg 安装前的宿主机 APT 包及版本核验, 未满足拦截以及自动触发 APT 补齐并记录运维日志
+    /// </summary>
+    /// <returns>异步测试任务</returns>
+    [Fact]
+    public async Task HpkgAptDependencyAndVersionCheckAutoInstallsMissingPackagesDuringSetup()
+    {
+        Assert.True(HostAptDependencyProbe.CompareDebianVersionPure("1:2.0.0-1", "9.9.9-1") > 0);
+        Assert.True(HostAptDependencyProbe.CompareDebianVersionPure("2.40~rc1-1", "2.40-1") < 0);
+        Assert.True(HostAptDependencyProbe.CompareDebianVersionPure("7.88.1-10+deb12u8", "7.80") > 0);
+
+        var fakeHost = new FakeAptHostBridge();
+        await StartKernelAsync(fakeHost);
+        await SendJsonAsync("auth/sudo", """{"password":"password123"}""");
+
+        var localPub = _app!.Services.GetRequiredService<LocalPublisherKeyStore>();
+        var privPem = await File.ReadAllTextAsync(localPub.PrivateKeyPath);
+        var pubPem = localPub.PublicKeyPem;
+
+        var hpkgBytes = BuildStaticHpkgWithAptDeps(
+            privPem,
+            pubPem,
+            """
+            [
+              { "package": "git", "minVersion": "2.39" },
+              { "package": "ripgrep", "minVersion": "14.1" }
+            ]
+            """);
+        var base64 = Convert.ToBase64String(hpkgBytes);
+
+        var preflight = await SendJsonAsync(
+            "system/apps/preflight",
+            $$"""{"contentBase64":"{{base64}}"}""");
+        Assert.True(preflight.GetProperty("signatureTrusted").GetBoolean());
+        Assert.False(preflight.GetProperty("allAptSatisfied").GetBoolean());
+        Assert.Equal(2, preflight.GetProperty("aptDependencies").GetArrayLength());
+
+        var rejectedNoAuto = await SendJsonAsync(
+            "system/apps/install",
+            $$"""{"fileName":"apt-demo.hpkg","contentBase64":"{{base64}}","grantedCapabilities":[],"autoInstallAptDependencies":false}""",
+            424);
+        Assert.Equal("hpkg_apt_dependency_unsatisfied", rejectedNoAuto.GetProperty("code").GetString());
+        Assert.Equal(0, fakeHost.SatisfyCallCount);
+
+        var autoInstalled = await SendJsonAsync(
+            "system/apps/install",
+            $$"""{"fileName":"apt-demo.hpkg","contentBase64":"{{base64}}","grantedCapabilities":[],"autoInstallAptDependencies":true}""",
+            201);
+        Assert.Equal(1, fakeHost.SatisfyCallCount);
+        Assert.Contains("Setting up ripgrep (14.1.0-1)", autoInstalled.GetProperty("aptInstallLog").GetString(), StringComparison.Ordinal);
+        Assert.All(
+            autoInstalled.GetProperty("aptDependencies").EnumerateArray(),
+            d => Assert.True(d.GetProperty("satisfied").GetBoolean()));
+
+        var aptHistory = await SendJsonAsync("system/host/apt/history");
+        Assert.Contains(
+            aptHistory.GetProperty("items").EnumerateArray(),
+            item => item.GetProperty("action").GetString() == "hpkg-deps:apt-demo" &&
+                    item.GetProperty("packageName").GetString() == "ripgrep");
+    }
+
+    /// <summary>
     /// 构建包含前端静态页与真实 Unix 域套接字双端通信后端脚本的签名 .hpkg 字节数组
     /// </summary>
     /// <param name="privateKeyPem">签名私钥</param>
@@ -260,10 +325,45 @@ public sealed class M3PackageRuntimeTests : IAsyncDisposable
     }
 
     /// <summary>
+    /// 构建带自定义 aptDependencies 清单的纯前端签名 .hpkg 字节数组
+    /// </summary>
+    /// <param name="privateKeyPem">签名私钥</param>
+    /// <param name="publicKeyPem">签名公钥</param>
+    /// <param name="aptDepsJson">APT 依赖 JSON 数组文本</param>
+    /// <returns>归档字节</returns>
+    private byte[] BuildStaticHpkgWithAptDeps(string privateKeyPem, string publicKeyPem, string aptDepsJson)
+    {
+        var src = Path.Combine(_tempDir, "apt-pkg-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(Path.Combine(src, "web"));
+        File.WriteAllText(
+            Path.Combine(src, "manifest.json"),
+            $$"""
+            {
+              "schemaVersion": 1,
+              "id": "apt-demo",
+              "name": "APT Demo",
+              "description": "Verifies host APT package and version resolution",
+              "version": "1.0.0",
+              "icon": "lucide:package-check",
+              "webEntry": "index.html",
+              "defaultSize": { "width": 720, "height": 520 },
+              "minSize": { "width": 480, "height": 360 },
+              "capabilities": [],
+              "aptDependencies": {{aptDepsJson}}
+            }
+            """);
+        File.WriteAllText(Path.Combine(src, "web", "index.html"), "<!doctype html><title>APT Demo</title>");
+        using var ms = new MemoryStream();
+        HpkgArchiveBuilder.PackDirectory(src, ms, privateKeyPem, publicKeyPem);
+        return ms.ToArray();
+    }
+
+    /// <summary>
     /// 启动测试微内核并引导初始管理员会话
     /// </summary>
+    /// <param name="customHostBridge">可选注入的模拟宿主机守护桥接</param>
     /// <returns>异步启动任务</returns>
-    private async Task StartKernelAsync()
+    private async Task StartKernelAsync(IHarborHostBridge? customHostBridge = null)
     {
         _app = await KernelApplication.BuildInitializedAsync(
             [],
@@ -272,13 +372,98 @@ public sealed class M3PackageRuntimeTests : IAsyncDisposable
                 opts.DataDirectory = _tempDir;
             },
             bindKestrelPorts: false,
-            configureBuilder: b => b.WebHost.UseTestServer());
+            configureBuilder: b =>
+            {
+                b.WebHost.UseTestServer();
+                if (customHostBridge is not null)
+                {
+                    b.Services.AddSingleton(customHostBridge);
+                }
+            });
         await _app.StartAsync();
         _client = _app.GetTestClient();
         _client.BaseAddress = new Uri("http://192.168.1.232:81/api/");
         await SendJsonAsync(
             "auth/bootstrap",
             """{"username":"admin","displayName":"OS Admin","password":"password123"}""");
+    }
+
+    /// <summary>
+    /// 模拟宿主机特权守护进程以验证 .hpkg 安装前 APT 版本比对与缺失包自动安装事务
+    /// </summary>
+    private sealed class FakeAptHostBridge : IHarborHostBridge
+    {
+        /// <summary>
+        /// 模拟宿主机当前已安装包及版本表
+        /// </summary>
+        private readonly Dictionary<string, string> _installed = new(StringComparer.Ordinal)
+        {
+            ["git"] = "1:2.43.0-1",
+        };
+
+        /// <summary>
+        /// 记录触发自动 APT 补齐调用次数
+        /// </summary>
+        public int SatisfyCallCount { get; private set; }
+
+        /// <summary>
+        /// 获取模拟套接字始终在线标记
+        /// </summary>
+        public bool IsSocketPresent => true;
+
+        /// <summary>
+        /// 返回模拟守护进程在线状态
+        /// </summary>
+        /// <param name="cancellationToken">取消令牌</param>
+        /// <returns>守护状态</returns>
+        public Task<HostAgentStatus> GetStatusAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(new HostAgentStatus("0.1.0", Environment.ProcessId, 0, "Linux", 1000));
+
+        /// <summary>
+        /// 处理宿主机 APT 依赖检查与自动补齐模拟 RPC
+        /// </summary>
+        /// <typeparam name="TResult">响应类型</typeparam>
+        /// <param name="operation">操作标识</param>
+        /// <param name="payloadJson">请求载荷</param>
+        /// <param name="resultTypeInfo">响应源生成元数据</param>
+        /// <param name="cancellationToken">取消令牌</param>
+        /// <returns>模拟执行结果</returns>
+        public Task<TResult> InvokeAsync<TResult>(
+            string operation,
+            string? payloadJson,
+            JsonTypeInfo<TResult> resultTypeInfo,
+            CancellationToken cancellationToken = default)
+        {
+            var specs = JsonSerializer.Deserialize(payloadJson ?? "[]", HostBridgeJsonContext.Default.HostAptDependencySpecArray) ?? [];
+            if (operation == "host.apt.check-deps")
+            {
+                var checkedItems = HostAptDependencyProbe.CheckDependencies(
+                    specs,
+                    pkg => _installed.TryGetValue(pkg, out var ver) ? (true, ver) : (false, null));
+                var raw = JsonSerializer.Serialize(checkedItems, HostBridgeJsonContext.Default.HostAptDependencyStatusArray);
+                return Task.FromResult(JsonSerializer.Deserialize(raw, resultTypeInfo)!);
+            }
+
+            if (operation == "host.apt.satisfy-deps")
+            {
+                SatisfyCallCount++;
+                _installed["ripgrep"] = "14.1.0-1";
+                var after = HostAptDependencyProbe.CheckDependencies(
+                    specs,
+                    pkg => _installed.TryGetValue(pkg, out var ver) ? (true, ver) : (false, null));
+                var result = new HostAptSatisfyPayload(
+                    AllSatisfied: after.All(x => x.Satisfied),
+                    InstalledOrUpgradedPackages: ["ripgrep"],
+                    Statuses: after,
+                    ExitCode: 0,
+                    Output: "Get:1 deb.debian.org ripgrep 14.1.0-1\nSetting up ripgrep (14.1.0-1) ...",
+                    DurationMs: 420);
+                var raw = JsonSerializer.Serialize(result, HostBridgeJsonContext.Default.HostAptSatisfyPayload);
+                return Task.FromResult(JsonSerializer.Deserialize(raw, resultTypeInfo)!);
+            }
+
+            throw new HostBridgeException(404, "host_operation_unknown", operation);
+        }
     }
 
     /// <summary>

@@ -30,6 +30,15 @@ public sealed record HarborPackageLocalizedText(
     string Description);
 
 /// <summary>
+/// 描述 .hpkg 软件包依赖的宿主机 Debian/Ubuntu APT 系统包及可选最低版本约束
+/// </summary>
+/// <param name="Package">Debian 系统软件包名称 (如 git, curl, docker.io, postgresql-client)</param>
+/// <param name="MinVersion">可选最低 Debian 版本号约束 (采用 dpkg --compare-versions ge 语义, 为空则仅要求已安装)</param>
+public sealed record HarborAptDependency(
+    string Package,
+    string? MinVersion = null);
+
+/// <summary>
 /// 描述 .hpkg 全栈软件包根目录 manifest.json 的权威安装清单契约
 /// </summary>
 /// <param name="SchemaVersion">清单协议版本号 (当前固定为 1)</param>
@@ -44,6 +53,7 @@ public sealed record HarborPackageLocalizedText(
 /// <param name="Capabilities">软件向 OS 申请的系统 SDK 能力列表 (如 secrets.read, ai.invoke, workspace.rw)</param>
 /// <param name="Backend">可选后端服务配置, 纯前端沙箱应用可为空</param>
 /// <param name="Locales">可选多语言名称与描述映射字典 (键为 zh-CN, en-US 等 BCP-47 语言标签)</param>
+/// <param name="AptDependencies">可选宿主机系统级 APT 软件包及最低版本依赖列表</param>
 public sealed record HarborPackageManifest(
     int SchemaVersion,
     string Id,
@@ -56,7 +66,8 @@ public sealed record HarborPackageManifest(
     HarborWindowSize MinSize,
     IReadOnlyList<string> Capabilities,
     HarborAppBackendSpec? Backend = null,
-    IReadOnlyDictionary<string, HarborPackageLocalizedText>? Locales = null);
+    IReadOnlyDictionary<string, HarborPackageLocalizedText>? Locales = null,
+    IReadOnlyList<HarborAptDependency>? AptDependencies = null);
 
 /// <summary>
 /// 描述 .hpkg 安装包内单个已归档成员文件的摘要条目
@@ -92,6 +103,9 @@ public sealed record HarborPackageSignature(
 [JsonSerializable(typeof(HarborWindowSize))]
 [JsonSerializable(typeof(HarborAppBackendSpec))]
 [JsonSerializable(typeof(HarborPackageLocalizedText))]
+[JsonSerializable(typeof(HarborAptDependency))]
+[JsonSerializable(typeof(HarborAptDependency[]))]
+[JsonSerializable(typeof(IReadOnlyList<HarborAptDependency>))]
 [JsonSerializable(typeof(HarborPackageManifest))]
 [JsonSerializable(typeof(HarborPackageFileDigest))]
 [JsonSerializable(typeof(HarborPackageSignature))]

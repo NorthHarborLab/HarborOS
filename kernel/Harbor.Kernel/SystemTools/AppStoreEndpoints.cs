@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Harbor.AppSdk;
 using Harbor.Crypto;
+using Harbor.HostBridge;
 using Harbor.Kernel.Contracts;
 using Harbor.Kernel.Packages;
 using Harbor.Sqlite;
@@ -9,7 +10,7 @@ using Harbor.Sqlite;
 namespace Harbor.Kernel.Core;
 
 /// <summary>
-/// 承载 Harbor Store (.hpkg 软件中心) 安装管理, 能力开关, 发布者公钥信任及 /api/apps 按需唤醒 UDS 反向代理网关
+/// 承载 Harbor Store (.hpkg 软件中心) 签名与 APT 依赖预检, 安装管理, 能力开关, 发布者公钥信任及 /api/apps 按需唤醒 UDS 反向代理网关
 /// </summary>
 internal sealed partial class CoreApi
 {
@@ -32,6 +33,8 @@ internal sealed partial class CoreApi
     {
         routes.MapGet("/system/apps/overview", invoke(api =>
             api.WithAccess("app-store", () => api.GetAppStoreOverview())));
+        routes.MapPost("/system/apps/preflight", invoke(api =>
+            api.WithAccess("app-store", async () => await api.PreflightUploadedPackage(await api.Read(KernelJsonContext.Default.HpkgPreflightInput)))));
         routes.MapPost("/system/apps/install", invoke(api =>
             api.WithSudoAccess("app-store", async () => await api.InstallUploadedPackage(await api.Read(KernelJsonContext.Default.InstallHpkgUploadInput)), "apps.install")));
         routes.MapPost("/system/apps/install-catalog", invoke(api =>
@@ -58,7 +61,7 @@ internal sealed partial class CoreApi
     private string RouteAppId => (context.Request.RouteValues["appId"] as string ?? string.Empty).Trim();
 
     /// <summary>
-    /// 获取软件中心完整视图 (已安装软件 + 运行时状态 + 本地软件源 + 受信任发布者)
+    /// 获取软件中心完整视图 (已安装软件 + 运行时状态 + 本地软件源 + APT 依赖满足情况 + 受信任发布者)
     /// </summary>
     /// <returns>软件中心聚合响应</returns>
     private async Task<IResult> GetAppStoreOverview()
@@ -74,7 +77,7 @@ internal sealed partial class CoreApi
 
         var installedList = await LoadInstalledAppDtosAsync(locale, pubNameMap);
         var installedVerMap = installedList.ToDictionary(a => a.AppId, a => a.ActiveVersion, StringComparer.Ordinal);
-        var catalog = Installer.ScanCatalogPackages(pubPemMap, installedVerMap, locale);
+        var catalog = await Installer.ScanCatalogPackagesAsync(pubPemMap, installedVerMap, locale, Ct);
 
         return Results.Json(
             new AppStoreOverviewResponse(installedList, catalog, publishers.ToArray()),
@@ -82,7 +85,41 @@ internal sealed partial class CoreApi
     }
 
     /// <summary>
-    /// 组装全部已安装软件的本地化清单, 授权能力与实时进程监管状态
+    /// 对前端上传的 Base64 .hpkg 执行不落盘签名与宿主机 APT 依赖版本预检
+    /// </summary>
+    /// <param name="input">预检请求体</param>
+    /// <returns>预检结果响应</returns>
+    private async Task<IResult> PreflightUploadedPackage(HpkgPreflightInput input)
+    {
+        if (string.IsNullOrWhiteSpace(input.ContentBase64))
+        {
+            return Error();
+        }
+
+        byte[] rawBytes;
+        try
+        {
+            rawBytes = Convert.FromBase64String(input.ContentBase64);
+        }
+        catch (FormatException)
+        {
+            return Error();
+        }
+
+        try
+        {
+            using var ms = new MemoryStream(rawBytes, writable: false);
+            var preflight = await Installer.PreflightAsync(ms, KernelLocalizer.Locale(context), Ct);
+            return Results.Json(preflight, KernelJsonContext.Default.HpkgPreflightResponse);
+        }
+        catch (HpkgInstallException ex)
+        {
+            return Error(ex.StatusCode, ex.ErrorCode);
+        }
+    }
+
+    /// <summary>
+    /// 组装全部已安装软件的本地化清单, 授权能力, APT 依赖状态与实时进程监管快照
     /// </summary>
     /// <param name="locale">目标语言</param>
     /// <param name="publisherNames">发布者名称字典</param>
@@ -125,15 +162,37 @@ internal sealed partial class CoreApi
             },
             cancellationToken: Ct);
 
-        var list = new List<InstalledAppDto>(rows.Count);
-        foreach (var row in rows)
+        var distinctSpecs = new Dictionary<string, HostAptDependencySpec>(StringComparer.Ordinal);
+        var parsedRows = new List<(int Index, HarborPackageManifest? Manifest)>(rows.Count);
+        for (var idx = 0; idx < rows.Count; idx++)
         {
-            var manifest = JsonSerializer.Deserialize(row.ManifestJson, HarborAppSdkJsonContext.Default.HarborPackageManifest);
+            var manifest = JsonSerializer.Deserialize(rows[idx].ManifestJson, HarborAppSdkJsonContext.Default.HarborPackageManifest);
+            parsedRows.Add((idx, manifest));
+            if (manifest?.AptDependencies is not null)
+            {
+                foreach (var dep in manifest.AptDependencies)
+                {
+                    if (HostAptDependencyProbe.IsValidSpec(dep.Package, dep.MinVersion))
+                    {
+                        var key = $"{dep.Package.Trim()}|{dep.MinVersion?.Trim() ?? string.Empty}";
+                        distinctSpecs.TryAdd(key, new HostAptDependencySpec(dep.Package.Trim(), dep.MinVersion?.Trim()));
+                    }
+                }
+            }
+        }
+
+        var aptLookup = await Installer.BatchCheckSpecsLookupAsync(distinctSpecs.Values.ToArray(), Ct);
+        var list = new List<InstalledAppDto>(rows.Count);
+
+        foreach (var (idx, manifest) in parsedRows)
+        {
+            var row = rows[idx];
             var loc = manifest?.Locales?.GetValueOrDefault(locale);
             var versions = JsonSerializer.Deserialize(row.VersionsJson, KernelJsonContext.Default.StringArray) ?? [row.ActiveVersion];
             var grants = JsonSerializer.Deserialize(row.GrantsJson, KernelJsonContext.Default.StringArray) ?? [];
             var session = row.HasBackend ? Supervisor.GetSessionSnapshot(row.AppId) : null;
             var state = !row.HasBackend ? "static" : session is not null ? "running" : "stopped";
+            var aptStatuses = HpkgPackageInstaller.ResolveMappedAptStatuses(manifest?.AptDependencies, aptLookup);
 
             list.Add(new InstalledAppDto(
                 row.AppId,
@@ -153,6 +212,7 @@ internal sealed partial class CoreApi
                 names.GetValueOrDefault(row.PublisherKeyId, row.PublisherKeyId),
                 manifest?.Capabilities.ToArray() ?? [],
                 grants,
+                aptStatuses,
                 row.InstalledAt,
                 row.UpdatedAt));
         }
@@ -161,7 +221,7 @@ internal sealed partial class CoreApi
     }
 
     /// <summary>
-    /// 接收前端上传的 Base64 .hpkg 归档并完成验签安装
+    /// 接收前端上传的 Base64 .hpkg 归档并完成验签, APT 依赖核验补齐与分流安装
     /// </summary>
     /// <param name="input">上传安装请求</param>
     /// <returns>安装后的软件 DTO</returns>
@@ -183,11 +243,11 @@ internal sealed partial class CoreApi
         }
 
         using var ms = new MemoryStream(rawBytes, writable: false);
-        return await ExecuteInstallStreamAsync(ms, input.GrantedCapabilities ?? []);
+        return await ExecuteInstallStreamAsync(ms, input.GrantedCapabilities ?? [], input.AutoInstallAptDependencies);
     }
 
     /// <summary>
-    /// 从本地软件源仓库目录一键安装指定的 .hpkg 包文件
+    /// 从本地软件源仓库目录一键安装指定的 .hpkg 包文件 (自动检查并按需安装 APT 依赖包)
     /// </summary>
     /// <param name="input">软件源安装请求</param>
     /// <returns>安装后的软件 DTO</returns>
@@ -207,24 +267,31 @@ internal sealed partial class CoreApi
         }
 
         await using var fs = File.OpenRead(fullFile);
-        return await ExecuteInstallStreamAsync(fs, input.GrantedCapabilities ?? []);
+        return await ExecuteInstallStreamAsync(fs, input.GrantedCapabilities ?? [], input.AutoInstallAptDependencies);
     }
 
     /// <summary>
-    /// 调用安装器执行归档流验签解包并返回最新软件详情 DTO
+    /// 调用安装器执行归档流验签, APT 依赖满足与解包并返回最新软件详情 DTO
     /// </summary>
     /// <param name="stream">归档读取流</param>
     /// <param name="grants">批准的能力集合</param>
+    /// <param name="autoInstallApt">是否自动补齐缺失 APT 依赖</param>
     /// <returns>HTTP 结果</returns>
-    private async Task<IResult> ExecuteInstallStreamAsync(Stream stream, string[] grants)
+    private async Task<IResult> ExecuteInstallStreamAsync(Stream stream, string[] grants, bool autoInstallApt)
     {
         try
         {
             var actorId = SnowflakeId.Parse(User.Profile.Id);
-            var (manifest, _) = await Installer.InstallAsync(stream, grants, actorId, Ct);
+            var (manifest, _, aptLog) = await Installer.InstallAsync(
+                stream,
+                grants,
+                autoInstallApt,
+                actorId,
+                User.Profile.Username,
+                Ct);
             AuditTarget = $"{manifest.Id}@{manifest.Version}";
             var all = await LoadInstalledAppDtosAsync(KernelLocalizer.Locale(context));
-            var item = all.First(a => a.AppId == manifest.Id);
+            var item = all.First(a => a.AppId == manifest.Id) with { AptInstallLog = aptLog };
             return Results.Json(item, KernelJsonContext.Default.InstalledAppDto, statusCode: StatusCodes.Status201Created);
         }
         catch (HpkgInstallException ex)

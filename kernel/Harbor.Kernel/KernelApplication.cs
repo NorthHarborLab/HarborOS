@@ -100,7 +100,7 @@ public static class KernelApplication
             sp.GetRequiredService<RollingAuditStore>(), sp.GetRequiredService<ILogger<CronSchedulerService>>()));
         builder.Services.AddHostedService(sp => sp.GetRequiredService<CronSchedulerService>());
         builder.Services.AddSingleton(ticketStore);
-        builder.Services.AddSingleton(hostBridge);
+        builder.Services.TryAddSingleton(hostBridge);
         builder.Services.AddSingleton<LocalPublisherKeyStore>();
         builder.Services.AddSingleton<AppProcessSupervisor>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<AppProcessSupervisor>());

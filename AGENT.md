@@ -29,6 +29,7 @@
 5. **同仓物理隔离与数据库自治**：
    - `apps/*` 不得加入根 `HarborOS.slnx` 或 `web/pnpm-workspace.yaml`，严禁通过 `<ProjectReference>` 或相对路径引用 `kernel/*` 与 `web/shell/*` 源码，仅消费构建导出的 `.artifacts/sdk/` 版本化制品。
    - T0 内核仅使用 5 个本地嵌入式 SQLite（WAL）数据库（`os_core.db`、`os_secrets.db`、`os_ops.db`、`os_ai.db`、`os_audit_YYYY_MM.db`）；`.hpkg` 软件默认使用私有数据目录，重型软件由用户通过系统 `Harbor Apt` 或 `Harbor Docker` 安装外部 PostgreSQL / MySQL / Redis 后自行管理连接（密码按 `os_secrets.db` 引用取用）。
+   - **`.hpkg` 系统级 APT 软件包与版本依赖强约束**：所有依赖宿主机命令行或系统组件的 `.hpkg` 软件包必须在 `manifest.json` 的 `aptDependencies` 中显式声明 Debian/Ubuntu 软件包名及可选最低版本约束 `minVersion`（遵循 `dpkg --compare-versions ge` 语义）。内核在安装 `.hpkg` 时遵循**先验签、再核验宿主机 APT 依赖与版本、未满足时自动调用特权 `HostAgent` 执行非交互 `apt-get` 安装/升级并二次核验版本达标、最后解包激活**的严格顺序；依赖补齐未达标时拒绝半成品安装。
 
 6. **全栈原生国际化（i18n）强制支持**：
    - 全仓内置 **`zh-CN`（简体中文，默认）** 与 **`en-US`（English）** 完整双语字典并支持扩展任意 BCP-47 语言标识；严禁在 Svelte 5 组件模板、交互提示或系统工具目录中硬编码未接入 `t(...)` 字典的单一语言用户可见文案。

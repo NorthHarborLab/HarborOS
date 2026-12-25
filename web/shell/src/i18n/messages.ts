@@ -434,6 +434,13 @@ export const SHELL_MESSAGES: TranslationCatalog = {
     "store.pubPem": "ECDSA P-256 公钥 (PEM)",
     "store.pubKeyId": "公钥指纹 (KeyId)",
     "store.copyPem": "复制公钥 PEM",
+    "store.apt.title": "系统 APT 软件包及版本依赖检查",
+    "store.apt.none": "无额外宿主机 APT 系统包依赖",
+    "store.apt.satisfied": "已满足",
+    "store.apt.missing": "未安装",
+    "store.apt.outdated": "版本过低",
+    "store.apt.autoInstall": "自动通过宿主机 APT 安装或升级未满足的系统依赖包",
+    "store.apt.logTitle": "APT 依赖自动补齐执行日志",
   },
   "en-US": {
     "os.title": "HarborOS",
@@ -867,6 +874,13 @@ export const SHELL_MESSAGES: TranslationCatalog = {
     "store.pubPem": "ECDSA P-256 Public Key (PEM)",
     "store.pubKeyId": "Key Fingerprint (KeyId)",
     "store.copyPem": "Copy Public PEM",
+    "store.apt.title": "Host APT Package & Version Dependencies",
+    "store.apt.none": "No host APT system package dependencies",
+    "store.apt.satisfied": "Satisfied",
+    "store.apt.missing": "Missing",
+    "store.apt.outdated": "Version < Min",
+    "store.apt.autoInstall": "Automatically install or upgrade missing host APT dependencies during setup",
+    "store.apt.logTitle": "APT Dependency Resolution Output",
   },
 };
 

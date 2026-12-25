@@ -9,6 +9,10 @@
   "defaultSize": { "width": 980, "height": 640 },
   "minSize": { "width": 680, "height": 460 },
   "capabilities": ["notifications.send", "workspace.read", "ai.invoke", "secrets.read"],
+  "aptDependencies": [
+    { "package": "curl", "minVersion": "7.80" },
+    { "package": "git", "minVersion": "2.30" }
+  ],
   "backend": { "entrypoint": "harbor-devkit-server", "idleTimeoutSeconds": 300 },
   "locales": {
     "zh-CN": {

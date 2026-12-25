@@ -1,7 +1,9 @@
+using Harbor.HostBridge;
+
 namespace Harbor.Kernel.Contracts;
 
 /// <summary>
-/// 描述已安装 .hpkg 软件包及其按需唤醒后端运行时状态与能力授权 DTO
+/// 描述已安装 .hpkg 软件包及其按需唤醒后端运行时状态, 系统能力授权与 APT 依赖快照 DTO
 /// </summary>
 /// <param name="AppId">应用稳定标识</param>
 /// <param name="Name">当前语言下的应用名称</param>
@@ -20,8 +22,10 @@ namespace Harbor.Kernel.Contracts;
 /// <param name="PublisherName">受信任发布者名称</param>
 /// <param name="RequestedCapabilities">manifest.json 声明申请的能力列表</param>
 /// <param name="GrantedCapabilities">管理员当前批准的能力列表</param>
+/// <param name="AptDependencies">声明的系统 APT 软件包及当前满足状态列表</param>
 /// <param name="InstalledAtMs">首次安装时间戳</param>
 /// <param name="UpdatedAtMs">最近更新时间戳</param>
+/// <param name="AptInstallLog">本次安装过程中若触发了 APT 补齐则附带终端日志</param>
 public sealed record InstalledAppDto(
     string AppId,
     string Name,
@@ -40,8 +44,10 @@ public sealed record InstalledAppDto(
     string PublisherName,
     string[] RequestedCapabilities,
     string[] GrantedCapabilities,
+    HostAptDependencyStatus[] AptDependencies,
     long InstalledAtMs,
-    long UpdatedAtMs);
+    long UpdatedAtMs,
+    string? AptInstallLog = null);
 
 /// <summary>
 /// 描述离线软件源目录中可供一键安装的预置或已放入 .hpkg 包条目
@@ -56,6 +62,7 @@ public sealed record InstalledAppDto(
 /// <param name="PublisherKeyId">签名公钥指纹</param>
 /// <param name="SignatureTrusted">当前签名公钥是否受信任</param>
 /// <param name="Capabilities">申请的系统 SDK 能力列表</param>
+/// <param name="AptDependencies">宿主机 APT 依赖及当前版本满足状态列表</param>
 /// <param name="InstalledVersion">若已安装则为当前激活版本号</param>
 public sealed record StoreCatalogPackageDto(
     string PackageFileName,
@@ -68,6 +75,7 @@ public sealed record StoreCatalogPackageDto(
     string PublisherKeyId,
     bool SignatureTrusted,
     string[] Capabilities,
+    HostAptDependencyStatus[] AptDependencies,
     string? InstalledVersion);
 
 /// <summary>
@@ -97,24 +105,58 @@ public sealed record AppStoreOverviewResponse(
     TrustedPublisherDto[] Publishers);
 
 /// <summary>
+/// 描述安装前对本地上传 .hpkg 执行签名与宿主机 APT 依赖预检请求
+/// </summary>
+/// <param name="ContentBase64">.hpkg 归档 Base64 编码</param>
+public sealed record HpkgPreflightInput(
+    string ContentBase64);
+
+/// <summary>
+/// 描述 .hpkg 安装前签名, 能力清单与宿主机 APT 依赖版本预检结果
+/// </summary>
+/// <param name="AppId">应用唯一标识</param>
+/// <param name="Name">本地化应用名称</param>
+/// <param name="Description">本地化应用说明</param>
+/// <param name="Version">版本号</param>
+/// <param name="PublisherKeyId">签名公钥指纹</param>
+/// <param name="SignatureTrusted">签名是否通过受信任发布者校验</param>
+/// <param name="Capabilities">申请的系统能力列表</param>
+/// <param name="AptDependencies">宿主机 APT 依赖满足详情列表</param>
+/// <param name="AllAptSatisfied">全部 APT 依赖是否已在宿主机满足</param>
+public sealed record HpkgPreflightResponse(
+    string AppId,
+    string Name,
+    string Description,
+    string Version,
+    string PublisherKeyId,
+    bool SignatureTrusted,
+    string[] Capabilities,
+    HostAptDependencyStatus[] AptDependencies,
+    bool AllAptSatisfied);
+
+/// <summary>
 /// 描述通过 Base64 上传并安装 .hpkg 归档请求
 /// </summary>
 /// <param name="FileName">原始 .hpkg 文件名</param>
 /// <param name="ContentBase64">归档字节 Base64 文本</param>
 /// <param name="GrantedCapabilities">安装时批准授予的系统 SDK 能力列表</param>
+/// <param name="AutoInstallAptDependencies">当宿主机缺少所需 APT 依赖或版本偏低时是否自动执行 APT 安装升级</param>
 public sealed record InstallHpkgUploadInput(
     string FileName,
     string ContentBase64,
-    string[] GrantedCapabilities);
+    string[] GrantedCapabilities,
+    bool AutoInstallAptDependencies = true);
 
 /// <summary>
 /// 描述从软件源目录一键安装指定 .hpkg 文件请求
 /// </summary>
 /// <param name="PackageFileName">软件源目录中的 .hpkg 文件名</param>
 /// <param name="GrantedCapabilities">安装时批准授予的系统 SDK 能力列表</param>
+/// <param name="AutoInstallAptDependencies">当宿主机缺少所需 APT 依赖或版本偏低时是否自动执行 APT 安装升级</param>
 public sealed record InstallCatalogHpkgInput(
     string PackageFileName,
-    string[] GrantedCapabilities);
+    string[] GrantedCapabilities,
+    bool AutoInstallAptDependencies = true);
 
 /// <summary>
 /// 描述更新已安装软件的启用状态与系统 SDK 能力开关请求

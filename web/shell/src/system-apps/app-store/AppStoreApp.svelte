@@ -6,6 +6,7 @@
   import { FileUp, Plus, RefreshCw, ShieldCheck } from "@lucide/svelte";
   import {
     appStoreApi, type AppStoreOverviewResponse, type InstalledAppDto,
+    type HostAptDependencyStatusDto, type HpkgPreflightResponse,
     type StoreCatalogPackageDto, type TrustedPublisherDto,
   } from "../../core/appStoreApi";
   import { t } from "../../i18n/messages";
@@ -18,7 +19,6 @@
 
   const en = $derived(harborEnv.locale === "en-US");
   const tabs = ["catalog", "installed", "upload", "publishers"] as const;
-  const commonCaps = ["notifications.send", "secrets.read", "ai.invoke", "workspace.read", "workspace.rw"];
   type Dialog =
     | { kind: "install"; pkg: StoreCatalogPackageDto }
     | { kind: "permissions" | "uninstall"; app: InstalledAppDto }
@@ -37,7 +37,23 @@
   let pem = $state("");
   let file = $state<File | null>(null);
   let uploadCaps = $state<string[]>([]);
-  let extraCaps = $state("");
+  let preflight = $state.raw<HpkgPreflightResponse | null>(null);
+  let base64 = "";
+  let autoInstallApt = $state(true);
+  let uploadAutoInstallApt = $state(true);
+  let aptLog = $state("");
+
+  function requirement(dep: HostAptDependencyStatusDto) {
+    return dep.minVersion ? `${dep.package} >= ${dep.minVersion}` : dep.package;
+  }
+
+  function aptStatus(dep: HostAptDependencyStatusDto) {
+    return t(dep.satisfied ? "store.apt.satisfied" : dep.installed ? "store.apt.outdated" : "store.apt.missing");
+  }
+
+  function showInstallLog(app: InstalledAppDto) {
+    if (app.aptInstallLog?.trim()) aptLog = app.aptInstallLog;
+  }
 
   const destructive = $derived(dialog?.kind === "removePublisher" || dialog?.kind === "uninstall");
   const title = $derived(!dialog ? ""
@@ -92,6 +108,7 @@
   function resetDialog() {
     error = "";
     if (dialog?.kind === "install") {
+      autoInstallApt = true;
       approved = [...dialog.pkg.capabilities];
     } else if (dialog?.kind === "permissions") {
       enabled = dialog.app.enabled;
@@ -117,7 +134,7 @@
     if (!current) return;
     switch (current.kind) {
       case "install":
-        await appStoreApi.installFromCatalog(current.pkg.packageFileName, approved);
+        showInstallLog(await appStoreApi.installFromCatalog(current.pkg.packageFileName, approved, autoInstallApt));
         break;
       case "permissions":
         await appStoreApi.updateInstalledApp(current.app.appId, enabled, approved);
@@ -160,13 +177,24 @@
     if (!selected) return;
     input.value = "";
     file = selected.name.toLowerCase().endsWith(".hpkg") ? selected : null;
-    error = file ? "" : t("store.selectFile");
+    preflight = null;
+    base64 = "";
     uploadCaps = [];
-    extraCaps = "";
+    uploadAutoInstallApt = true;
+    if (!file) {
+      error = t("store.selectFile");
+      return;
+    }
+    void perform(async () => {
+      const encoded = await encodeFile(selected);
+      const result = await appStoreApi.preflightUpload(encoded);
+      base64 = encoded;
+      preflight = result;
+      uploadCaps = [...result.capabilities];
+    });
   }
 
-  async function upload() {
-    if (!file) return;
+  async function encodeFile(file: File) {
     const bytes = new Uint8Array(await file.arrayBuffer());
     // 每段按 3 字节对齐，只有末段可能产生 Base64 填充。
     const chunk = 3 * 8192;
@@ -174,19 +202,47 @@
     for (let i = 0; i < bytes.length; i += chunk) {
       parts.push(btoa(String.fromCharCode(...bytes.subarray(i, i + chunk))));
     }
-    const selected = new Set([...uploadCaps, ...extraCaps.split(/[\s,，]+/).filter(Boolean)]);
-    await appStoreApi.installUploadBase64(file.name, parts.join(""), [...selected]);
+    return parts.join("");
+  }
+
+  async function upload() {
+    if (!file || !preflight) return;
+    showInstallLog(await appStoreApi.installUploadBase64(file.name, base64, uploadCaps, uploadAutoInstallApt));
     file = null;
+    preflight = null;
+    base64 = "";
     uploadCaps = [];
-    extraCaps = "";
     tab = "installed";
     onCatalogChanged?.();
     await refresh();
   }
 </script>
 
+{#snippet signature(trusted: boolean)}
+  {#if trusted}
+    <span class="badge trusted"><ShieldCheck size={14} />{en ? "Trusted signature" : "签名受信任"}</span>
+  {:else}
+    <span class="badge warning">{en ? "Untrusted signature" : "签名未受信任"}</span>
+  {/if}
+{/snippet}
+
+{#snippet dependencies(deps: readonly HostAptDependencyStatusDto[])}
+  <section class="apt">
+    <strong>{t("store.apt.title")}</strong>
+    {#each deps as dep}
+      <div class="dependency">
+        <code>{requirement(dep)}</code>
+        <span class="muted">{en ? "Installed" : "当前版本"} {dep.installed ? dep.installedVersion ?? "—" : t("store.apt.missing")}</span>
+        <span class={["badge", dep.satisfied ? "trusted" : "warning"]}>{aptStatus(dep)}</span>
+      </div>
+    {:else}
+      <span class="muted">{t("store.apt.none")}</span>
+    {/each}
+  </section>
+{/snippet}
+
 <div class="store">
-  <div class="content" inert={dialog !== null}>
+  <div class="content" inert={dialog !== null || !!aptLog}>
     <div class="toolbar">
       <div class="tabs">
         {#each tabs as key}
@@ -209,17 +265,16 @@
               <div><strong>{pkg.name}</strong><div class="muted">v{pkg.version}</div></div>
             </header>
             <div class="line">
-              {#if pkg.signatureTrusted}
-                <span class="badge trusted"><ShieldCheck size={14} />{en ? "Trusted" : "已信任"}</span>
-              {:else}
-                <span class="badge warning">{en ? "Untrusted" : "未信任"}</span>
-              {/if}
+              {@render signature(pkg.signatureTrusted)}
               <span class="badge">{pkg.hasBackend ? (en ? "Backend" : "含后端") : t("store.state.static")}</span>
             </div>
             <div class="muted">{t("store.pubKeyId")} <code>{pkg.publisherKeyId}</code></div>
             <p>{pkg.description}</p>
             <div class="line">
               {#each pkg.capabilities as cap}<code class="badge">{cap}</code>{/each}
+              {#each pkg.aptDependencies as dep}
+                <code class={["badge", dep.satisfied ? "trusted" : "warning"]}>apt: {requirement(dep)} ({dep.satisfied ? "✓" : aptStatus(dep)}{dep.installedVersion ? " " + dep.installedVersion : ""})</code>
+              {/each}
             </div>
             <footer class="line">
               <button class="button primary" disabled={busy} onclick={() => show({ kind: "install", pkg })}>{installLabel(pkg)}</button>
@@ -262,16 +317,31 @@
             <input type="file" accept=".hpkg" disabled={busy} aria-label={t("store.selectFile")}
               onchange={event => selectFile(event.currentTarget)} />
           </label>
-          <fieldset disabled={busy || !file}>
-            <legend>{t("store.capabilitiesHint")}</legend>
-            {#each commonCaps as cap}
-              <label class="line"><input type="checkbox" value={cap} bind:group={uploadCaps} />{cap}</label>
-            {/each}
-            <label>{en ? "Other capabilities (comma-separated)" : "其他能力（逗号分隔）"}
-              <input type="text" spellcheck={false} bind:value={extraCaps} />
-            </label>
-          </fieldset>
-          <button class="button primary" disabled={busy || !file} onclick={() => perform(upload)}>{t("store.install")}</button>
+          {#if preflight}
+            <header class="line">
+              <strong>{preflight.name} v{preflight.version}</strong>
+              {@render signature(preflight.signatureTrusted)}
+            </header>
+            <div>
+              <div><code>{preflight.appId}</code></div>
+              <div class="muted">{t("store.pubKeyId")} <code>{preflight.publisherKeyId}</code></div>
+            </div>
+            <fieldset disabled={busy}>
+              <legend>{t("store.capabilitiesHint")}</legend>
+              {#each preflight.capabilities as cap}
+                <label class="line"><input type="checkbox" value={cap} bind:group={uploadCaps} />{cap}</label>
+              {:else}
+                <span class="muted">{t("store.noCapabilities")}</span>
+              {/each}
+            </fieldset>
+            {@render dependencies(preflight.aptDependencies)}
+            {#if preflight.aptDependencies.length > 0}
+              <Switch bind:checked={uploadAutoInstallApt} label={t("store.apt.autoInstall")} disabled={busy} />
+            {/if}
+            <button class="button primary" disabled={busy} onclick={() => perform(upload)}>{t("store.install")}</button>
+          {:else if busy && file}
+            <p role="status">{en ? "Checking package…" : "正在检查软件包…"}</p>
+          {/if}
         </article>
       </div>
     {:else}
@@ -329,9 +399,25 @@
           {:else}
             <span class="muted">{t("store.noCapabilities")}</span>
           {/each}
+          {#if dialog.kind === "install"}
+            {@render dependencies(dialog.pkg.aptDependencies)}
+            {#if dialog.pkg.aptDependencies.some(dep => !dep.satisfied)}
+              <Switch bind:checked={autoInstallApt} label={t("store.apt.autoInstall")} disabled={busy} />
+            {/if}
+          {:else}
+            {@render dependencies(dialog.app.aptDependencies)}
+          {/if}
         {/if}
       </fieldset>
     </FormModal>
+  {:else if aptLog}
+    <div class="log">
+      <FormModal open={true} title={t("store.apt.logTitle")} maximizable={false}
+        cancelLabel={t("common.cancel")} confirmLabel={en ? "Close" : "关闭"}
+        onclose={() => aptLog = ""} onconfirm={() => aptLog = ""}>
+        <pre>{aptLog}</pre>
+      </FormModal>
+    </div>
   {/if}
 </div>
 
@@ -397,6 +483,21 @@
   .warning { background: var(--warning-soft); color: var(--warning); }
   footer { margin-top: auto; border-top: 1px solid var(--border); padding-top: 12px; }
   .upload { max-width: 620px; margin: auto; gap: 18px; }
+  .apt { display: grid; gap: 10px; border-top: 1px solid var(--border); padding-top: 12px; }
+  .dependency { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+  .dependency code { flex: 1 1 140px; }
+  .store :global(.harbor-switch .switch-label) { white-space: normal; }
+  .store .log :global(.modal-panel) { max-width: 760px; }
+  .log :global(.footer-right button[type="button"]) { display: none; }
+  pre {
+    margin: 0;
+    padding: 12px;
+    background: var(--surface-subtle);
+    border-radius: 6px;
+    font: 12px/1.6 var(--font-mono);
+    white-space: pre-wrap;
+    user-select: text;
+  }
   .drop {
     position: relative;
     justify-items: center;

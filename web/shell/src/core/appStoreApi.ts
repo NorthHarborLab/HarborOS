@@ -41,6 +41,14 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   return parsed as T;
 }
 
+export interface HostAptDependencyStatusDto {
+  readonly package: string;
+  readonly minVersion: string | null;
+  readonly installed: boolean;
+  readonly installedVersion: string | null;
+  readonly satisfied: boolean;
+}
+
 export interface InstalledAppDto {
   readonly appId: string;
   readonly name: string;
@@ -59,8 +67,10 @@ export interface InstalledAppDto {
   readonly publisherName: string;
   readonly requestedCapabilities: readonly string[];
   readonly grantedCapabilities: readonly string[];
+  readonly aptDependencies: readonly HostAptDependencyStatusDto[];
   readonly installedAtMs: number;
   readonly updatedAtMs: number;
+  readonly aptInstallLog?: string | null;
 }
 
 export interface StoreCatalogPackageDto {
@@ -74,6 +84,7 @@ export interface StoreCatalogPackageDto {
   readonly publisherKeyId: string;
   readonly signatureTrusted: boolean;
   readonly capabilities: readonly string[];
+  readonly aptDependencies: readonly HostAptDependencyStatusDto[];
   readonly installedVersion: string | null;
 }
 
@@ -91,23 +102,55 @@ export interface AppStoreOverviewResponse {
   readonly publishers: readonly TrustedPublisherDto[];
 }
 
+export interface HpkgPreflightResponse {
+  readonly appId: string;
+  readonly name: string;
+  readonly description: string;
+  readonly version: string;
+  readonly publisherKeyId: string;
+  readonly signatureTrusted: boolean;
+  readonly capabilities: readonly string[];
+  readonly aptDependencies: readonly HostAptDependencyStatusDto[];
+  readonly allAptSatisfied: boolean;
+}
+
 export const appStoreApi = {
   getOverview: () => requestJson<AppStoreOverviewResponse>("/api/system/apps/overview"),
 
-  installFromCatalog: (packageFileName: string, grantedCapabilities: readonly string[]) =>
+  preflightUpload: (contentBase64: string) =>
+    requestJson<HpkgPreflightResponse>("/api/system/apps/preflight", {
+      method: "POST",
+      body: JSON.stringify({ contentBase64 }),
+    }),
+
+  installFromCatalog: (
+    packageFileName: string,
+    grantedCapabilities: readonly string[],
+    autoInstallAptDependencies = true,
+  ) =>
     requestJson<InstalledAppDto>("/api/system/apps/install-catalog", {
       method: "POST",
-      body: JSON.stringify({ packageFileName, grantedCapabilities }),
+      body: JSON.stringify({
+        packageFileName,
+        grantedCapabilities,
+        autoInstallAptDependencies,
+      }),
     }),
 
   installUploadBase64: (
     fileName: string,
     contentBase64: string,
     grantedCapabilities: readonly string[],
+    autoInstallAptDependencies = true,
   ) =>
     requestJson<InstalledAppDto>("/api/system/apps/install", {
       method: "POST",
-      body: JSON.stringify({ fileName, contentBase64, grantedCapabilities }),
+      body: JSON.stringify({
+        fileName,
+        contentBase64,
+        grantedCapabilities,
+        autoInstallAptDependencies,
+      }),
     }),
 
   updateInstalledApp: (

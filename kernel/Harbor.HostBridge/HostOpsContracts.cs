@@ -119,6 +119,47 @@ public sealed record HostAptActionPayload(
     string? PackageName = null);
 
 /// <summary>
+/// 描述单个待核验或自动安装的宿主机 APT 依赖包规格
+/// </summary>
+/// <param name="Package">Debian 软件包名称</param>
+/// <param name="MinVersion">可选最低版本要求</param>
+public sealed record HostAptDependencySpec(
+    string Package,
+    string? MinVersion = null);
+
+/// <summary>
+/// 描述单个宿主机 APT 依赖包的当前安装状态与版本满足结果
+/// </summary>
+/// <param name="Package">Debian 软件包名称</param>
+/// <param name="MinVersion">要求的最低版本</param>
+/// <param name="Installed">宿主机当前是否处于已安装状态</param>
+/// <param name="InstalledVersion">宿主机当前已安装版本</param>
+/// <param name="Satisfied">是否已满足安装与最低版本要求</param>
+public sealed record HostAptDependencyStatus(
+    string Package,
+    string? MinVersion,
+    bool Installed,
+    string? InstalledVersion,
+    bool Satisfied);
+
+/// <summary>
+/// 描述宿主机批量检查并自动通过 APT 安装缺失或低版本依赖包的执行结果
+/// </summary>
+/// <param name="AllSatisfied">执行完成后全部依赖及版本要求是否均已满足</param>
+/// <param name="InstalledOrUpgradedPackages">本次触发 apt-get 安装或升级的包名列表</param>
+/// <param name="Statuses">执行后的逐项依赖状态清单</param>
+/// <param name="ExitCode">底层 apt-get 退出码 (无需安装时为零)</param>
+/// <param name="Output">合并的 apt-get update/install 终端输出日志</param>
+/// <param name="DurationMs">总耗时毫秒数</param>
+public sealed record HostAptSatisfyPayload(
+    bool AllSatisfied,
+    string[] InstalledOrUpgradedPackages,
+    HostAptDependencyStatus[] Statuses,
+    int ExitCode,
+    string Output,
+    long DurationMs);
+
+/// <summary>
 /// 描述宿主机 journald 系统日志查询请求载荷
 /// </summary>
 /// <param name="Unit">可选服务单元名筛选</param>

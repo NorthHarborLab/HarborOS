@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
@@ -5,6 +6,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Harbor.AppSdk;
 using Harbor.Crypto;
+using Harbor.HostBridge;
 using Harbor.Kernel.Configuration;
 using Harbor.Kernel.Contracts;
 using Harbor.Kernel.Core;
@@ -42,7 +44,7 @@ public sealed class HpkgInstallException : Exception
 }
 
 /// <summary>
-/// 负责 .hpkg 全栈软件包的 ECDSA P-256 验签, 离线仓库扫描, 前后端物理隔离分流解包与卸载清理
+/// 负责 .hpkg 全栈软件包的 ECDSA P-256 验签, 宿主机 APT 依赖及版本核验/自动安装, 前后端物理分流解包与卸载清理
 /// </summary>
 public sealed partial class HpkgPackageInstaller
 {
@@ -77,40 +79,144 @@ public sealed partial class HpkgPackageInstaller
     private readonly SqliteDatabase _coreDb;
 
     /// <summary>
+    /// 运维数据库实例 (记录 APT 依赖自动安装历史)
+    /// </summary>
+    private readonly SqliteDatabase _opsDb;
+
+    /// <summary>
     /// 进程按需唤醒监管器
     /// </summary>
     private readonly AppProcessSupervisor _supervisor;
+
+    /// <summary>
+    /// 宿主机特权守护桥接客户端
+    /// </summary>
+    private readonly IHarborHostBridge _hostBridge;
 
     /// <summary>
     /// 初始化 .hpkg 软件包安装器
     /// </summary>
     /// <param name="options">微内核配置</param>
     /// <param name="coreDb">核心数据库</param>
+    /// <param name="opsDb">运维数据库</param>
     /// <param name="supervisor">软件后端进程监管器</param>
+    /// <param name="hostBridge">宿主机特权守护桥接客户端</param>
     public HpkgPackageInstaller(
         KernelOptions options,
         SqliteDatabase coreDb,
-        AppProcessSupervisor supervisor)
+        [FromKeyedServices("Ops")] SqliteDatabase opsDb,
+        AppProcessSupervisor supervisor,
+        IHarborHostBridge hostBridge)
     {
         _options = options;
         _coreDb = coreDb;
+        _opsDb = opsDb;
         _supervisor = supervisor;
+        _hostBridge = hostBridge;
     }
 
     /// <summary>
-    /// 扫描本地软件仓库目录中的 .hpkg 文件并解析摘要元数据与签名可信状态
+    /// 检查清单声明的宿主机 APT 软件包及最低版本依赖状态
+    /// </summary>
+    /// <param name="dependencies">清单 APT 依赖列表</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>逐项依赖满足状态数组</returns>
+    public async Task<HostAptDependencyStatus[]> CheckAptDependenciesAsync(
+        IReadOnlyList<HarborAptDependency>? dependencies,
+        CancellationToken ct = default)
+    {
+        if (dependencies is null || dependencies.Count == 0)
+        {
+            return [];
+        }
+
+        var specs = dependencies
+            .Select(d => new HostAptDependencySpec(d.Package, d.MinVersion))
+            .ToArray();
+
+        foreach (var spec in specs)
+        {
+            if (!HostAptDependencyProbe.IsValidSpec(spec.Package, spec.MinVersion))
+            {
+                throw new HpkgInstallException(400, "hpkg_invalid_package", $"Invalid APT dependency spec: {spec.Package}");
+            }
+        }
+
+        if (_hostBridge.IsSocketPresent)
+        {
+            try
+            {
+                var payload = JsonSerializer.Serialize(specs, HostBridgeJsonContext.Default.HostAptDependencySpecArray);
+                return await _hostBridge.InvokeAsync(
+                    "host.apt.check-deps",
+                    payload,
+                    HostBridgeJsonContext.Default.HostAptDependencyStatusArray,
+                    ct);
+            }
+            catch (HostBridgeException)
+            {
+            }
+        }
+
+        return HostAptDependencyProbe.CheckDependencies(specs);
+    }
+
+    /// <summary>
+    /// 对上传的 .hpkg 归档流执行不落盘预检, 返回签名可信度, 能力清单及宿主机 APT 依赖版本核验结果
+    /// </summary>
+    /// <param name="hpkgStream">可读的 .hpkg 流</param>
+    /// <param name="locale">请求语言标识</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>预检结果响应</returns>
+    public async Task<HpkgPreflightResponse> PreflightAsync(
+        Stream hpkgStream,
+        string locale,
+        CancellationToken ct = default)
+    {
+        var (_, sigDoc, manifest) = ParseAndVerifyArchiveStructure(hpkgStream);
+
+        var trustedPem = await _coreDb.QuerySingleOrDefaultAsync(
+            "SELECT public_key_pem FROM trusted_publishers WHERE key_id = $id",
+            r => r.GetString(0),
+            p => p.AddWithValue("$id", sigDoc.KeyId),
+            ct);
+
+        var signatureTrusted = !string.IsNullOrWhiteSpace(trustedPem) &&
+                               string.Equals(PackageSigner.ComputeKeyId(trustedPem), sigDoc.KeyId, StringComparison.Ordinal) &&
+                               PackageSigner.VerifyDetached(BuildCanonicalDigestPayload(sigDoc.Files), sigDoc.Signature, trustedPem);
+
+        var aptStatuses = await CheckAptDependenciesAsync(manifest.AptDependencies, ct);
+        var localized = manifest.Locales?.GetValueOrDefault(locale);
+
+        return new HpkgPreflightResponse(
+            manifest.Id,
+            localized?.Name ?? manifest.Name,
+            localized?.Description ?? manifest.Description,
+            manifest.Version,
+            sigDoc.KeyId,
+            signatureTrusted,
+            manifest.Capabilities.ToArray(),
+            aptStatuses,
+            AllAptSatisfied: aptStatuses.All(s => s.Satisfied));
+    }
+
+    /// <summary>
+    /// 扫描本地软件仓库目录中的 .hpkg 文件并解析摘要元数据, 签名可信状态与宿主机 APT 依赖状态
     /// </summary>
     /// <param name="trustedPublishers">当前受信任公钥字典 (KeyId -> PEM)</param>
     /// <param name="installedVersions">当前已安装激活版本字典 (AppId -> Version)</param>
     /// <param name="locale">当前请求语言标识</param>
+    /// <param name="ct">取消令牌</param>
     /// <returns>软件源包列表</returns>
-    public StoreCatalogPackageDto[] ScanCatalogPackages(
+    public async Task<StoreCatalogPackageDto[]> ScanCatalogPackagesAsync(
         IReadOnlyDictionary<string, string> trustedPublishers,
         IReadOnlyDictionary<string, string> installedVersions,
-        string locale)
+        string locale,
+        CancellationToken ct = default)
     {
         Directory.CreateDirectory(_options.PackagesCatalogDirectory);
-        var list = new List<StoreCatalogPackageDto>();
+        var parsedItems = new List<(string FileName, HarborPackageManifest Manifest, HarborPackageSignature Sig, bool Trusted)>();
+        var distinctSpecs = new Dictionary<string, HostAptDependencySpec>(StringComparer.Ordinal);
 
         foreach (var filePath in Directory.EnumerateFiles(_options.PackagesCatalogDirectory, "*.hpkg"))
         {
@@ -142,27 +248,49 @@ public sealed partial class HpkgPackageInstaller
                     continue;
                 }
 
+                if (manifest.AptDependencies is not null)
+                {
+                    foreach (var dep in manifest.AptDependencies)
+                    {
+                        if (HostAptDependencyProbe.IsValidSpec(dep.Package, dep.MinVersion))
+                        {
+                            var key = $"{dep.Package.Trim()}|{dep.MinVersion?.Trim() ?? string.Empty}";
+                            distinctSpecs.TryAdd(key, new HostAptDependencySpec(dep.Package.Trim(), dep.MinVersion?.Trim()));
+                        }
+                    }
+                }
+
                 var trusted = trustedPublishers.TryGetValue(sig.KeyId, out var pem) &&
                               PackageSigner.VerifyDetached(BuildCanonicalDigestPayload(sig.Files), sig.Signature, pem);
-                var localized = manifest.Locales?.GetValueOrDefault(locale);
-                installedVersions.TryGetValue(manifest.Id, out var currentVer);
-
-                list.Add(new StoreCatalogPackageDto(
-                    Path.GetFileName(filePath),
-                    manifest.Id,
-                    localized?.Name ?? manifest.Name,
-                    localized?.Description ?? manifest.Description,
-                    manifest.Version,
-                    manifest.Icon,
-                    HasBackend: manifest.Backend is not null,
-                    sig.KeyId,
-                    trusted,
-                    manifest.Capabilities.ToArray(),
-                    currentVer));
+                parsedItems.Add((Path.GetFileName(filePath), manifest, sig, trusted));
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException)
             {
             }
+        }
+
+        var statusLookup = await BatchCheckSpecsLookupAsync(distinctSpecs.Values.ToArray(), ct);
+        var list = new List<StoreCatalogPackageDto>(parsedItems.Count);
+
+        foreach (var (fileName, manifest, sig, trusted) in parsedItems)
+        {
+            var localized = manifest.Locales?.GetValueOrDefault(locale);
+            installedVersions.TryGetValue(manifest.Id, out var currentVer);
+            var aptStatuses = ResolveMappedAptStatuses(manifest.AptDependencies, statusLookup);
+
+            list.Add(new StoreCatalogPackageDto(
+                fileName,
+                manifest.Id,
+                localized?.Name ?? manifest.Name,
+                localized?.Description ?? manifest.Description,
+                manifest.Version,
+                manifest.Icon,
+                HasBackend: manifest.Backend is not null,
+                sig.KeyId,
+                trusted,
+                manifest.Capabilities.ToArray(),
+                aptStatuses,
+                currentVer));
         }
 
         return list
@@ -172,73 +300,104 @@ public sealed partial class HpkgPackageInstaller
     }
 
     /// <summary>
-    /// 验签并安装或升级 .hpkg 软件包, 将前端与后端物理分流落盘并更新数据库元数据与能力授权
+    /// 批量去重检查一组 APT 依赖规格并返回查找字典
+    /// </summary>
+    /// <param name="specs">去重后的依赖规格数组</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>以 Package|MinVersion 为键的状态字典</returns>
+    public async Task<Dictionary<string, HostAptDependencyStatus>> BatchCheckSpecsLookupAsync(
+        HostAptDependencySpec[] specs,
+        CancellationToken ct = default)
+    {
+        var map = new Dictionary<string, HostAptDependencyStatus>(StringComparer.Ordinal);
+        if (specs.Length == 0)
+        {
+            return map;
+        }
+
+        HostAptDependencyStatus[] statuses;
+        if (_hostBridge.IsSocketPresent)
+        {
+            try
+            {
+                var payload = JsonSerializer.Serialize(specs, HostBridgeJsonContext.Default.HostAptDependencySpecArray);
+                statuses = await _hostBridge.InvokeAsync(
+                    "host.apt.check-deps",
+                    payload,
+                    HostBridgeJsonContext.Default.HostAptDependencyStatusArray,
+                    ct);
+            }
+            catch (HostBridgeException)
+            {
+                statuses = HostAptDependencyProbe.CheckDependencies(specs);
+            }
+        }
+        else
+        {
+            statuses = HostAptDependencyProbe.CheckDependencies(specs);
+        }
+
+        foreach (var item in statuses)
+        {
+            map[$"{item.Package}|{item.MinVersion ?? string.Empty}"] = item;
+        }
+
+        return map;
+    }
+
+    /// <summary>
+    /// 从批量探测字典映射单个应用清单对应的 APT 状态数组
+    /// </summary>
+    /// <param name="deps">清单依赖集合</param>
+    /// <param name="lookup">探测字典</param>
+    /// <returns>应用对应的依赖状态数组</returns>
+    public static HostAptDependencyStatus[] ResolveMappedAptStatuses(
+        IReadOnlyList<HarborAptDependency>? deps,
+        IReadOnlyDictionary<string, HostAptDependencyStatus> lookup)
+    {
+        if (deps is null || deps.Count == 0)
+        {
+            return [];
+        }
+
+        var list = new List<HostAptDependencyStatus>(deps.Count);
+        foreach (var dep in deps)
+        {
+            var pkg = dep.Package.Trim();
+            var min = string.IsNullOrWhiteSpace(dep.MinVersion) ? null : dep.MinVersion.Trim();
+            var key = $"{pkg}|{min ?? string.Empty}";
+            if (lookup.TryGetValue(key, out var found))
+            {
+                list.Add(found);
+            }
+            else
+            {
+                list.Add(new HostAptDependencyStatus(pkg, min, Installed: false, InstalledVersion: null, Satisfied: false));
+            }
+        }
+
+        return list.ToArray();
+    }
+
+    /// <summary>
+    /// 验签并核验或自动通过 APT 安装系统依赖包后, 将前端与后端物理分流落盘并更新数据库元数据与能力授权
     /// </summary>
     /// <param name="hpkgStream">可读的 .hpkg 归档流</param>
     /// <param name="grantedCapabilities">管理员批准授予的能力集合</param>
+    /// <param name="autoInstallAptDependencies">存在未满足 APT 依赖时是否自动触发 APT 安装升级</param>
     /// <param name="actorAccountId">执行安装的管理员账号雪花 ID</param>
+    /// <param name="actorUsername">执行安装的管理员用户名</param>
     /// <param name="ct">取消令牌</param>
-    /// <returns>安装成功的软件清单与发布者指纹元组</returns>
-    public async Task<(HarborPackageManifest Manifest, string PublisherKeyId)> InstallAsync(
+    /// <returns>安装成功的软件清单, 发布者指纹与可选 APT 终端日志</returns>
+    public async Task<(HarborPackageManifest Manifest, string PublisherKeyId, string? AptInstallLog)> InstallAsync(
         Stream hpkgStream,
         string[] grantedCapabilities,
+        bool autoInstallAptDependencies,
         long actorAccountId,
+        string actorUsername,
         CancellationToken ct = default)
     {
-        SortedDictionary<string, byte[]> entries;
-        HarborPackageSignature sigDoc;
-        HarborPackageManifest manifest;
-
-        try
-        {
-            using var archive = new ZipArchive(hpkgStream, ZipArchiveMode.Read, leaveOpen: true);
-            if (archive.Entries.Count == 0 || archive.Entries.Count > MaxEntryCount + 1)
-            {
-                throw new HpkgInstallException(400, "hpkg_invalid_package", "Invalid entry count");
-            }
-
-            entries = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
-            long totalBytes = 0;
-
-            foreach (var entry in archive.Entries)
-            {
-                ValidateEntryPath(entry.FullName);
-                if (entry.Length < 0 || entry.Length > MaxSingleFileBytes || entries.ContainsKey(entry.FullName))
-                {
-                    throw new HpkgInstallException(400, "hpkg_invalid_package", $"Invalid entry: {entry.FullName}");
-                }
-
-                using var es = entry.Open();
-                var bytes = ReadBounded(es, MaxSingleFileBytes);
-                totalBytes += bytes.LongLength;
-                if (totalBytes > MaxTotalBytes)
-                {
-                    throw new HpkgInstallException(400, "hpkg_invalid_package", "Archive exceeds 64 MiB limit");
-                }
-
-                entries[entry.FullName] = bytes;
-            }
-
-            if (!entries.TryGetValue("signature.json", out var sigBytes) ||
-                !entries.TryGetValue("manifest.json", out var manifestBytes))
-            {
-                throw new HpkgInstallException(400, "hpkg_invalid_package", "Missing manifest.json or signature.json");
-            }
-
-            sigDoc = JsonSerializer.Deserialize(sigBytes, HarborAppSdkJsonContext.Default.HarborPackageSignature)
-                     ?? throw new HpkgInstallException(400, "hpkg_invalid_package", "Malformed signature.json");
-            manifest = JsonSerializer.Deserialize(manifestBytes, HarborAppSdkJsonContext.Default.HarborPackageManifest)
-                       ?? throw new HpkgInstallException(400, "hpkg_invalid_package", "Malformed manifest.json");
-        }
-        catch (Exception ex) when (ex is InvalidDataException or JsonException)
-        {
-            throw new HpkgInstallException(400, "hpkg_invalid_package", ex.Message);
-        }
-
-        if (!string.Equals(sigDoc.Algorithm, "ecdsa-p256-sha256", StringComparison.Ordinal))
-        {
-            throw new HpkgInstallException(400, "hpkg_invalid_package", "Unsupported signature algorithm");
-        }
+        var (entries, sigDoc, manifest) = ParseAndVerifyArchiveStructure(hpkgStream);
 
         var trustedPem = await _coreDb.QuerySingleOrDefaultAsync(
             "SELECT public_key_pem FROM trusted_publishers WHERE key_id = $id",
@@ -256,27 +415,88 @@ public sealed partial class HpkgPackageInstaller
             throw new HpkgInstallException(400, "hpkg_invalid_package", "Cryptographic signature verification failed");
         }
 
-        if (sigDoc.Files.Count != entries.Count - 1)
-        {
-            throw new HpkgInstallException(400, "hpkg_invalid_package", "Unsigned extra files detected");
-        }
-
-        foreach (var digest in sigDoc.Files)
-        {
-            if (!entries.TryGetValue(digest.Path, out var actual) ||
-                actual.LongLength != digest.SizeBytes ||
-                !string.Equals(Convert.ToHexStringLower(SHA256.HashData(actual)), digest.Sha256, StringComparison.Ordinal))
-            {
-                throw new HpkgInstallException(400, "hpkg_invalid_package", $"Digest mismatch: {digest.Path}");
-            }
-        }
-
-        ValidateManifest(manifest, entries);
-
         var reservedSystemIds = SystemAppCatalog.Items("zh-CN").Select(i => i.Id).ToHashSet(StringComparer.Ordinal);
         if (reservedSystemIds.Contains(manifest.Id))
         {
             throw new HpkgInstallException(409, "hpkg_system_id_reserved", $"App ID '{manifest.Id}' is reserved");
+        }
+
+        string? aptInstallLog = null;
+        if (manifest.AptDependencies is { Count: > 0 })
+        {
+            var aptStatuses = await CheckAptDependenciesAsync(manifest.AptDependencies, ct);
+            if (aptStatuses.Any(s => !s.Satisfied))
+            {
+                if (!autoInstallAptDependencies)
+                {
+                    throw new HpkgInstallException(
+                        StatusCodes.Status424FailedDependency,
+                        "hpkg_apt_dependency_unsatisfied",
+                        "Required APT dependencies or minimum versions are unsatisfied");
+                }
+
+                if (!_hostBridge.IsSocketPresent)
+                {
+                    throw new HpkgInstallException(
+                        StatusCodes.Status503ServiceUnavailable,
+                        "host_bridge_unavailable",
+                        "HostAgent privilege daemon is required to auto-install APT dependencies");
+                }
+
+                var specs = manifest.AptDependencies
+                    .Select(d => new HostAptDependencySpec(d.Package.Trim(), string.IsNullOrWhiteSpace(d.MinVersion) ? null : d.MinVersion.Trim()))
+                    .ToArray();
+                var payloadJson = JsonSerializer.Serialize(specs, HostBridgeJsonContext.Default.HostAptDependencySpecArray);
+
+                HostAptSatisfyPayload satisfy;
+                try
+                {
+                    satisfy = await _hostBridge.InvokeAsync(
+                        "host.apt.satisfy-deps",
+                        payloadJson,
+                        HostBridgeJsonContext.Default.HostAptSatisfyPayload,
+                        ct);
+                }
+                catch (HostBridgeException ex)
+                {
+                    throw new HpkgInstallException(
+                        StatusCodes.Status424FailedDependency,
+                        "hpkg_apt_dependency_unsatisfied",
+                        ex.Message);
+                }
+
+                var logId = SnowflakeId.NewId().ToString(CultureInfo.InvariantCulture);
+                var logNow = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                await _opsDb.ExecuteWriteAsync(
+                    """
+                    INSERT INTO apt_operation_logs(
+                        id, action, package_name, actor_username, exit_code, status, output_text, duration_ms, created_at_ms)
+                    VALUES($id, $action, $pkg, $actor, $exit, $status, $out, $dur, $now)
+                    """,
+                    p =>
+                    {
+                        p.AddWithValue("$id", logId);
+                        p.AddWithValue("$action", $"hpkg-deps:{manifest.Id}");
+                        p.AddWithValue("$pkg", string.Join(',', satisfy.InstalledOrUpgradedPackages));
+                        p.AddWithValue("$actor", actorUsername);
+                        p.AddWithValue("$exit", satisfy.ExitCode);
+                        p.AddWithValue("$status", satisfy.AllSatisfied ? "success" : "failed");
+                        p.AddWithValue("$out", satisfy.Output);
+                        p.AddWithValue("$dur", satisfy.DurationMs);
+                        p.AddWithValue("$now", logNow);
+                    },
+                    ct);
+
+                if (!satisfy.AllSatisfied)
+                {
+                    throw new HpkgInstallException(
+                        StatusCodes.Status424FailedDependency,
+                        "hpkg_apt_dependency_unsatisfied",
+                        satisfy.Output);
+                }
+
+                aptInstallLog = satisfy.Output;
+            }
         }
 
         await _supervisor.StopAppAsync(manifest.Id, ct);
@@ -407,7 +627,7 @@ public sealed partial class HpkgPackageInstaller
             }
         }, ct);
 
-        return (manifest, sigDoc.KeyId);
+        return (manifest, sigDoc.KeyId, aptInstallLog);
     }
 
     /// <summary>
@@ -452,7 +672,85 @@ public sealed partial class HpkgPackageInstaller
     }
 
     /// <summary>
-    /// 校验清单字段与前端入口存在性
+    /// 解压并核验归档结构, 单文件哈希清单及 manifest 字段合法性
+    /// </summary>
+    /// <param name="hpkgStream">归档流</param>
+    /// <returns>条目字典, 签名对象与清单对象元组</returns>
+    private static (SortedDictionary<string, byte[]> Entries, HarborPackageSignature Sig, HarborPackageManifest Manifest)
+        ParseAndVerifyArchiveStructure(Stream hpkgStream)
+    {
+        SortedDictionary<string, byte[]> entries;
+        HarborPackageSignature sigDoc;
+        HarborPackageManifest manifest;
+
+        try
+        {
+            using var archive = new ZipArchive(hpkgStream, ZipArchiveMode.Read, leaveOpen: true);
+            if (archive.Entries.Count == 0 || archive.Entries.Count > MaxEntryCount + 1)
+            {
+                throw new HpkgInstallException(400, "hpkg_invalid_package", "Invalid entry count");
+            }
+
+            entries = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
+            long totalBytes = 0;
+
+            foreach (var entry in archive.Entries)
+            {
+                ValidateEntryPath(entry.FullName);
+                if (entry.Length < 0 || entry.Length > MaxSingleFileBytes || entries.ContainsKey(entry.FullName))
+                {
+                    throw new HpkgInstallException(400, "hpkg_invalid_package", $"Invalid entry: {entry.FullName}");
+                }
+
+                using var es = entry.Open();
+                var bytes = ReadBounded(es, MaxSingleFileBytes);
+                totalBytes += bytes.LongLength;
+                if (totalBytes > MaxTotalBytes)
+                {
+                    throw new HpkgInstallException(400, "hpkg_invalid_package", "Archive exceeds 64 MiB limit");
+                }
+
+                entries[entry.FullName] = bytes;
+            }
+
+            if (!entries.TryGetValue("signature.json", out var sigBytes) ||
+                !entries.TryGetValue("manifest.json", out var manifestBytes))
+            {
+                throw new HpkgInstallException(400, "hpkg_invalid_package", "Missing manifest.json or signature.json");
+            }
+
+            sigDoc = JsonSerializer.Deserialize(sigBytes, HarborAppSdkJsonContext.Default.HarborPackageSignature)
+                     ?? throw new HpkgInstallException(400, "hpkg_invalid_package", "Malformed signature.json");
+            manifest = JsonSerializer.Deserialize(manifestBytes, HarborAppSdkJsonContext.Default.HarborPackageManifest)
+                       ?? throw new HpkgInstallException(400, "hpkg_invalid_package", "Malformed manifest.json");
+        }
+        catch (Exception ex) when (ex is InvalidDataException or JsonException)
+        {
+            throw new HpkgInstallException(400, "hpkg_invalid_package", ex.Message);
+        }
+
+        if (!string.Equals(sigDoc.Algorithm, "ecdsa-p256-sha256", StringComparison.Ordinal) ||
+            sigDoc.Files.Count != entries.Count - 1)
+        {
+            throw new HpkgInstallException(400, "hpkg_invalid_package", "Signature metadata mismatch");
+        }
+
+        foreach (var digest in sigDoc.Files)
+        {
+            if (!entries.TryGetValue(digest.Path, out var actual) ||
+                actual.LongLength != digest.SizeBytes ||
+                !string.Equals(Convert.ToHexStringLower(SHA256.HashData(actual)), digest.Sha256, StringComparison.Ordinal))
+            {
+                throw new HpkgInstallException(400, "hpkg_invalid_package", $"Digest mismatch: {digest.Path}");
+            }
+        }
+
+        ValidateManifest(manifest, entries);
+        return (entries, sigDoc, manifest);
+    }
+
+    /// <summary>
+    /// 校验清单字段, 前端入口存在性与 APT 依赖规格合法性
     /// </summary>
     /// <param name="manifest">清单实例</param>
     /// <param name="entries">归档条目集合</param>
@@ -485,6 +783,17 @@ public sealed partial class HpkgPackageInstaller
             if (string.IsNullOrWhiteSpace(ep) || ep.Contains('/', StringComparison.Ordinal) || ep.Contains('\\', StringComparison.Ordinal))
             {
                 throw new HpkgInstallException(400, "hpkg_invalid_package", "Invalid backend entrypoint");
+            }
+        }
+
+        if (manifest.AptDependencies is not null)
+        {
+            foreach (var dep in manifest.AptDependencies)
+            {
+                if (dep is null || !HostAptDependencyProbe.IsValidSpec(dep.Package, dep.MinVersion))
+                {
+                    throw new HpkgInstallException(400, "hpkg_invalid_package", $"Invalid aptDependencies entry: '{dep?.Package}'");
+                }
             }
         }
     }

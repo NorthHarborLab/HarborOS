@@ -64,6 +64,18 @@ internal sealed class HostOpsDispatcher(HostRpcRequest request)
                     return Reply(await PackagesAsync(Read(json.HostAptQueryPayload), ct), json.HostAptPackageEntryArray);
                 case "host.apt.sources":
                     return Reply(Sources(), json.HostAptSourceEntryArray);
+                case "host.apt.check-deps":
+                case "host.apt.satisfy-deps":
+                    var specs = Read(json.HostAptDependencySpecArray);
+                    if (specs.Any(spec => spec is null))
+                    {
+                        return invalid;
+                    }
+                    if (request.Operation == "host.apt.check-deps")
+                    {
+                        return Reply(HostAptDependencyProbe.CheckDependencies(specs), json.HostAptDependencyStatusArray);
+                    }
+                    return Reply(await HostAptDependencyInstaller.SatisfyAsync(specs, ct), json.HostAptSatisfyPayload);
                 case "host.apt.action":
                     var apt = Read(json.HostAptActionPayload);
                     if (!ValidApt(apt))
@@ -79,7 +91,8 @@ internal sealed class HostOpsDispatcher(HostRpcRequest request)
                         "remove" => ["-y", "-q", "remove", apt.PackageName!],
                         _ => throw new JsonException()
                     };
-                    return Action(await RunAsync("apt-get", args, ct, 120), apt.PackageName ?? "", apt.Action);
+                    return Action(await HostAptDependencyInstaller.RunExclusiveAsync(
+                        () => RunAsync("/usr/bin/apt-get", args, ct, 120), ct), apt.PackageName ?? "", apt.Action);
                 case "host.logs.query":
                     var journal = Read(json.HostJournalQueryPayload);
                     return ValidJournal(journal) ? Reply(await JournalAsync(journal, ct), json.HostJournalEntryArray) : invalid;
