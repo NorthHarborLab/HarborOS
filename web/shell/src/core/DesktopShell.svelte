@@ -2,10 +2,12 @@
   import { BUILTIN_LOCALES, formatDesktopClock, generateSafeId } from "@harbor/app-sdk";
   import { harborEnv } from "@harbor/app-sdk/svelte";
   import { AppIcon, WindowFrame, type SnapZone } from "@harbor/ui";
-  import { Globe, LayoutGrid, Lock, Moon, Search, ShieldCheck, Sun } from "@lucide/svelte";
+  import { Bell, Globe, LayoutGrid, Lock, Moon, Search, ShieldCheck, Sun } from "@lucide/svelte";
   import { kernelApi, type AuthMeDto, type DesktopCatalogItemDto, type DesktopConfigDto } from "./api";
+  import { systemApi, type InboxMessageDto } from "./systemApi";
   import { desktopStorage } from "./storage.svelte";
   import CommandPalette from "./CommandPalette.svelte";
+  import InboxDrawer from "./InboxDrawer.svelte";
   import LockScreen from "./LockScreen.svelte";
   import PackageSandboxFrame from "./PackageSandboxFrame.svelte";
   import StartMenu from "./StartMenu.svelte";
@@ -15,6 +17,12 @@
   import HarborInfoApp from "../builtins/HarborInfoApp.svelte";
   import MemosApp from "../builtins/MemosApp.svelte";
   import PersonalSettingsApp from "../builtins/PersonalSettingsApp.svelte";
+  import AiPlaygroundApp from "../system-apps/ai-playground/AiPlaygroundApp.svelte";
+  import AiSettingsApp from "../system-apps/ai-settings/AiSettingsApp.svelte";
+  import NotificationChannelsApp from "../system-apps/notification-channels/NotificationChannelsApp.svelte";
+  import SecretVaultApp from "../system-apps/secret-vault/SecretVaultApp.svelte";
+  import SystemAuditApp from "../system-apps/system-audit/SystemAuditApp.svelte";
+  import TaskSchedulerApp from "../system-apps/task-scheduler/TaskSchedulerApp.svelte";
   import UserAdminApp from "../system-apps/user-admin/UserAdminApp.svelte";
   import { t } from "../i18n/messages";
 
@@ -47,6 +55,9 @@
   let startOpen = $state(false);
   let cmdOpen = $state(false);
   let sudoOpen = $state(false);
+  let inboxOpen = $state(false);
+  let inboxItems = $state<InboxMessageDto[]>([]);
+  let unreadCount = $state(0);
   let locked = $state(false);
   let nowMs = $state(Date.now());
 
@@ -63,10 +74,30 @@
     catalog = res.items;
   }
 
+  async function refreshInbox() {
+    try {
+      const res = await systemApi.listInbox();
+      inboxItems = res.items;
+      unreadCount = res.unreadCount;
+    } catch {
+      // Non-fatal during initial load
+    }
+  }
+
   // Re-fetch localized catalog names/descriptions whenever user switches language
   $effect(() => {
     void harborEnv.locale;
     void refreshCatalog();
+  });
+
+  $effect(() => {
+    void refreshInbox();
+    const inboxPoll = setInterval(() => {
+      void refreshInbox();
+    }, 20000);
+    return () => {
+      clearInterval(inboxPoll);
+    };
   });
 
   $effect(() => {
@@ -248,6 +279,18 @@
         <HarborInfoApp {config} {me} />
       {:else if win.appId === "user-admin"}
         <UserAdminApp {me} />
+      {:else if win.appId === "secret-vault"}
+        <SecretVaultApp />
+      {:else if win.appId === "system-audit"}
+        <SystemAuditApp />
+      {:else if win.appId === "task-scheduler"}
+        <TaskSchedulerApp />
+      {:else if win.appId === "notification-channels"}
+        <NotificationChannelsApp onNoticeSent={refreshInbox} />
+      {:else if win.appId === "ai-settings"}
+        <AiSettingsApp />
+      {:else if win.appId === "ai-playground"}
+        <AiPlaygroundApp />
       {:else if meta.kind === "package" && meta.entryUrl}
         <PackageSandboxFrame
           appId={win.appId}
@@ -288,6 +331,13 @@
     {me}
     onclose={() => (sudoOpen = false)}
     onelevated={onUserChanged}
+  />
+
+  <InboxDrawer
+    open={inboxOpen}
+    items={inboxItems}
+    onrefresh={refreshInbox}
+    onclose={() => (inboxOpen = false)}
   />
 
   {#if locked}
@@ -368,6 +418,21 @@
           <Sun size={15} />
         {:else}
           <Moon size={15} />
+        {/if}
+      </button>
+
+      <button
+        type="button"
+        class="tray-icon-btn bell-btn"
+        onclick={() => {
+          inboxOpen = !inboxOpen;
+          if (inboxOpen) void refreshInbox();
+        }}
+        aria-label={t("inbox.title")}
+      >
+        <Bell size={15} />
+        {#if unreadCount > 0}
+          <span class="unread-dot tabular-nums">{unreadCount > 99 ? "99+" : unreadCount}</span>
         {/if}
       </button>
 
@@ -643,6 +708,26 @@
 
   .tray-icon-btn:hover {
     background: var(--control-hover);
+  }
+
+  .bell-btn {
+    position: relative;
+  }
+
+  .unread-dot {
+    position: absolute;
+    top: 2px;
+    right: 1px;
+    min-width: 15px;
+    height: 15px;
+    padding: 0 3px;
+    font-size: 10px;
+    line-height: 15px;
+    font-weight: 600;
+    text-align: center;
+    border-radius: 8px;
+    background: var(--accent);
+    color: var(--on-accent);
   }
 
   .tray-clock {

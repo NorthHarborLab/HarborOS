@@ -1,0 +1,340 @@
+using Harbor.Kernel.Contracts;
+using Harbor.Sqlite;
+using System.Globalization;
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace Harbor.Kernel.Core;
+
+/// <summary>
+/// 管理模型路由和调试成本
+/// </summary>
+internal sealed partial class CoreApi
+{
+    /// <summary>
+    /// 注册模型路由接口
+    /// </summary>
+    /// <param name="routes">路由组</param>
+    /// <param name="invoke">请求处理器</param>
+    private static void MapAi(RouteGroupBuilder routes, Func<Func<CoreApi, Task<IResult>>, RequestDelegate> invoke)
+    {
+        routes.MapGet("/system/ai/config", invoke(api =>
+            api.WithAccess("ai-playground", () => api.AiConfiguration())));
+        routes.MapPost("/system/ai/providers", invoke(api =>
+            api.WithAccess("ai-settings", async () => await api.SaveProvider(await api.Read(KernelJsonContext.Default.ProviderInput)), "ai.provider.created")));
+        routes.MapPut("/system/ai/providers/{id}", invoke(api =>
+            api.WithAccess("ai-settings", async () => await api.SaveProvider(await api.Read(KernelJsonContext.Default.ProviderInput)), "ai.provider.updated")));
+        routes.MapDelete("/system/ai/providers/{id}", invoke(api =>
+            api.WithAccess("ai-settings", () => api.DeleteProvider(), "ai.provider.deleted")));
+        routes.MapPost("/system/ai/models", invoke(api =>
+            api.WithAccess("ai-settings", async () => await api.SaveModel(await api.Read(KernelJsonContext.Default.ModelInput)), "ai.model.created")));
+        routes.MapPut("/system/ai/models/{id}", invoke(api =>
+            api.WithAccess("ai-settings", async () => await api.SaveModel(await api.Read(KernelJsonContext.Default.ModelInput)), "ai.model.updated")));
+        routes.MapDelete("/system/ai/models/{id}", invoke(api =>
+            api.WithAccess("ai-settings", () => api.DeleteModel(), "ai.model.deleted")));
+        routes.MapGet("/system/ai/invocations", invoke(api =>
+            api.WithAccess("ai-settings", () => api.Invocations())));
+        routes.MapPost("/system/ai/chat", invoke(api =>
+            api.WithAccess("ai-playground", async () => await api.Chat(await api.Read(KernelJsonContext.Default.ChatInput)), "ai.chat")));
+    }
+
+    /// <summary>
+    /// 模型服务数据库
+    /// </summary>
+    private SqliteDatabase Ai => context.RequestServices.GetRequiredKeyedService<SqliteDatabase>("Ai");
+
+    /// <summary>
+    /// 供应商投影
+    /// </summary>
+    private const string ProvidersSql = "SELECT id,name,protocol,base_url,secret_key_ref,enabled,updated_at_ms FROM ai_providers";
+
+    /// <summary>
+    /// 模型与所属供应商
+    /// </summary>
+    private const string ModelsSql = """
+        SELECT m.id,m.provider_id,p.name,m.logical_name,m.upstream_model,m.input_price_per_1m,
+            m.output_price_per_1m,m.is_default,m.enabled,p.protocol,p.base_url,p.secret_key_ref
+        FROM ai_models m JOIN ai_providers p ON p.id=m.provider_id
+        """;
+
+    /// <summary>
+    /// 转换模型记录
+    /// </summary>
+    /// <param name="r">模型数据</param>
+    /// <returns>模型配置</returns>
+    private static AiModelDto MapModel(SqliteRow r) => new(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3),
+        r.GetString(4), r.GetString(5), r.GetString(6), r.GetBoolean(7), r.GetBoolean(8));
+
+    /// <summary>
+    /// 读取供应商与模型
+    /// </summary>
+    /// <returns>路由配置</returns>
+    private async Task<IResult> AiConfiguration()
+    {
+        var providers = await Ai.QueryListAsync(ProvidersSql + " ORDER BY id DESC",
+            r => new AiProviderDto(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3),
+                r.GetNullableString(4), r.GetBoolean(5), r.GetInt64(6)), cancellationToken: Ct);
+        var models = await Ai.QueryListAsync(ModelsSql + " ORDER BY m.is_default DESC,m.id DESC", MapModel, cancellationToken: Ct);
+        return Results.Json(new AiConfig(providers.ToArray(), models.ToArray()), KernelJsonContext.Default.AiConfig);
+    }
+
+    /// <summary>
+    /// 识别本地模拟协议
+    /// </summary>
+    /// <param name="protocol">协议</param>
+    /// <param name="url">服务地址</param>
+    /// <returns>是否离线</returns>
+    private static bool Mock(string protocol, string url) => protocol == "mock" || url.StartsWith("mock://", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 写入供应商配置
+    /// </summary>
+    /// <param name="input">供应商参数</param>
+    /// <returns>保存的供应商</returns>
+    private async Task<IResult> SaveProvider(ProviderInput input)
+    {
+        if (string.IsNullOrWhiteSpace(input.Name) || string.IsNullOrWhiteSpace(input.BaseUrl) ||
+            string.IsNullOrWhiteSpace(input.Protocol) || (!Mock(input.Protocol, input.BaseUrl) &&
+            (input.Protocol != "openai-compatible" || !WebUrl(input.BaseUrl) || input.BaseUrl.IndexOfAny(['?', '#']) >= 0)))
+        {
+            return Error();
+        }
+
+        var create = HttpMethods.IsPost(context.Request.Method);
+        var id = AuditTarget = create ? NewId() : TargetId;
+        var now = Now;
+        var changed = await Ai.ExecuteWriteAsync(create ? """
+            INSERT INTO ai_providers(id,name,protocol,base_url,secret_key_ref,enabled,created_at_ms,updated_at_ms)
+            VALUES($id,$name,$protocol,$url,$key,$enabled,$now,$now)
+            """ : """
+            UPDATE ai_providers SET name=$name,protocol=$protocol,base_url=$url,secret_key_ref=$key,
+                enabled=$enabled,updated_at_ms=$now WHERE id=$id
+            """, p =>
+        {
+            p.AddWithValue("$id", id);
+            p.AddWithValue("$name", input.Name);
+            p.AddWithValue("$protocol", input.Protocol);
+            p.AddWithValue("$url", input.BaseUrl);
+            p.AddWithValue("$key", (object?)input.SecretKeyRef ?? DBNull.Value);
+            p.AddWithValue("$enabled", input.Enabled);
+            p.AddWithValue("$now", now);
+        }, Ct);
+        return changed == 0 ? Error(404, "not_found") : Results.Json(new AiProviderDto(id, input.Name, input.Protocol,
+            input.BaseUrl, input.SecretKeyRef, input.Enabled, now), KernelJsonContext.Default.AiProviderDto, statusCode: create ? 201 : 200);
+    }
+
+    /// <summary>
+    /// 检查十进制单价
+    /// </summary>
+    /// <param name="text">价格文本</param>
+    /// <returns>价格是否合法</returns>
+    private static bool Price(string text) => decimal.TryParse(text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out _);
+
+    /// <summary>
+    /// 原子切换默认模型并保存价格
+    /// </summary>
+    /// <param name="input">模型参数</param>
+    /// <returns>保存的模型</returns>
+    private async Task<IResult> SaveModel(ModelInput input)
+    {
+        if (!SnowflakeId.TryParse(input.ProviderId, out var provider) || string.IsNullOrWhiteSpace(input.LogicalName) ||
+            string.IsNullOrWhiteSpace(input.UpstreamModel) || !Price(input.InputPricePer1M) || !Price(input.OutputPricePer1M))
+        {
+            return Error();
+        }
+
+        var create = HttpMethods.IsPost(context.Request.Method);
+        var id = AuditTarget = create ? NewId() : TargetId;
+        return await Ai.ExecuteInWriteTransactionAsync<IResult>(async (tx, token) =>
+        {
+            if (await tx.QueryScalarInt64Async("SELECT COUNT(*) FROM ai_providers WHERE id=$id",
+                p => p.AddWithValue("$id", provider), token) == 0)
+            {
+                return Error(404, "not_found");
+            }
+
+            var changed = await tx.ExecuteAsync(create ? """
+                INSERT INTO ai_models(id,provider_id,logical_name,upstream_model,input_price_per_1m,output_price_per_1m,
+                    is_default,enabled,created_at_ms,updated_at_ms)
+                VALUES($id,$provider,$logical,$upstream,$input,$output,$default,$enabled,$now,$now)
+                """ : """
+                UPDATE ai_models SET provider_id=$provider,logical_name=$logical,upstream_model=$upstream,
+                    input_price_per_1m=$input,output_price_per_1m=$output,is_default=$default,
+                    enabled=$enabled,updated_at_ms=$now WHERE id=$id
+                """, p =>
+            {
+                p.AddWithValue("$id", id);
+                p.AddWithValue("$provider", provider);
+                p.AddWithValue("$logical", input.LogicalName);
+                p.AddWithValue("$upstream", input.UpstreamModel);
+                p.AddWithValue("$input", input.InputPricePer1M);
+                p.AddWithValue("$output", input.OutputPricePer1M);
+                p.AddWithValue("$default", input.IsDefault);
+                p.AddWithValue("$enabled", input.Enabled);
+                p.AddWithValue("$now", Now);
+            }, token);
+            if (changed == 0)
+            {
+                return Error(404, "not_found");
+            }
+
+            if (input.IsDefault)
+            {
+                await tx.ExecuteAsync("UPDATE ai_models SET is_default=0 WHERE id<>$id AND is_default=1",
+                    p => p.AddWithValue("$id", id), token);
+            }
+
+            var model = await tx.QuerySingleOrDefaultAsync(ModelsSql + " WHERE m.id=$id", MapModel,
+                p => p.AddWithValue("$id", id), token);
+            return Results.Json(model!, KernelJsonContext.Default.AiModelDto, statusCode: create ? 201 : 200);
+        }, Ct);
+    }
+
+    /// <summary>
+    /// 删除供应商及所属模型
+    /// </summary>
+    /// <returns>操作结果</returns>
+    private Task<IResult> DeleteProvider() => DeleteRecord(Ai, "DELETE FROM ai_providers WHERE id=$id");
+
+    /// <summary>
+    /// 删除模型
+    /// </summary>
+    /// <returns>操作结果</returns>
+    private Task<IResult> DeleteModel() => DeleteRecord(Ai, "DELETE FROM ai_models WHERE id=$id");
+
+    /// <summary>
+    /// 读取最近调用并按十进制合计
+    /// </summary>
+    /// <returns>调用账本</returns>
+    private async Task<IResult> Invocations()
+    {
+        var items = await Ai.QueryListAsync("""
+            SELECT id,caller_source,model_logical_name,upstream_model,prompt_tokens,completion_tokens,
+                cost_decimal,duration_ms,status,error_message,created_at_ms
+            FROM ai_invocations ORDER BY created_at_ms DESC,id DESC LIMIT 100
+            """, r => new AiInvocationDto(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetInt32(4),
+                r.GetInt32(5), r.GetString(6), r.GetInt64(7), r.GetString(8), r.GetNullableString(9), r.GetInt64(10)), cancellationToken: Ct);
+        var total = items.Sum(i => decimal.Parse(i.CostDecimal, CultureInfo.InvariantCulture));
+        return Results.Json(new AiLedger(items.ToArray(), total.ToString(CultureInfo.InvariantCulture)), KernelJsonContext.Default.AiLedger);
+    }
+
+    /// <summary>
+    /// 调用启用的逻辑模型并记录开销
+    /// </summary>
+    /// <param name="input">对话内容</param>
+    /// <returns>模型回复</returns>
+    private async Task<IResult> Chat(ChatInput input)
+    {
+        if (input.Messages is not { Length: > 0 } || input.Messages.Any(m => m == null ||
+            m.Role is not ("system" or "user" or "assistant") || m.Content == null) ||
+            input.Temperature is < 0 or > 2 || string.IsNullOrWhiteSpace(input.ModelLogicalName))
+        {
+            return Error();
+        }
+
+        var route = await Ai.QuerySingleOrDefaultAsync(ModelsSql + " WHERE m.enabled=1 AND p.enabled=1 AND m.logical_name=$name",
+            r => new { Model = MapModel(r), Protocol = r.GetString(9), Url = r.GetString(10), Key = r.GetNullableString(11) },
+            p => p.AddWithValue("$name", input.ModelLogicalName), Ct);
+        if (route == null)
+        {
+            return Error(404, "not_found");
+        }
+
+        var model = route.Model;
+        AuditTarget = model.LogicalName;
+        var watch = Stopwatch.StartNew();
+        AiChatCompletionDto result;
+        try
+        {
+            string? key = null;
+            if (!string.IsNullOrWhiteSpace(route.Key))
+            {
+                key = await Vault.TryResolveSecretByKeyAsync(route.Key, null, Ct) ?? throw new InvalidDataException();
+            }
+
+            var (reply, usage) = Mock(route.Protocol, route.Url)
+                ? Simulate(input)
+                : await Complete(route.Url, key, new UpstreamRequest(model.UpstreamModel, input.Messages, input.Temperature));
+            var amount = (usage.PromptTokens * decimal.Parse(model.InputPricePer1M, CultureInfo.InvariantCulture) +
+                usage.CompletionTokens * decimal.Parse(model.OutputPricePer1M, CultureInfo.InvariantCulture)) / 1_000_000m;
+            result = new(model.LogicalName, reply, usage.PromptTokens, usage.CompletionTokens,
+                amount.ToString(CultureInfo.InvariantCulture), watch.ElapsedMilliseconds);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException or
+            InvalidDataException or JsonException or CryptographicException or FormatException or OverflowException or InvalidOperationException)
+        {
+            await LogInvocation(model, new(model.LogicalName, "", 0, 0, "0", watch.ElapsedMilliseconds), "ai_upstream_failed");
+            return Error(502, "ai_upstream_failed");
+        }
+
+        await LogInvocation(model, result, null);
+        return Results.Json(result, KernelJsonContext.Default.AiChatCompletionDto);
+    }
+
+    /// <summary>
+    /// 生成确定性的本地回复
+    /// </summary>
+    /// <param name="input">对话内容</param>
+    /// <returns>回复和估算用量</returns>
+    private static (string, UpstreamUsage) Simulate(ChatInput input)
+    {
+        var text = input.Messages.LastOrDefault(m => m.Role == "user")?.Content ?? "";
+        var reply = "Mock: " + string.Concat(text.EnumerateRunes().Take(256));
+        return (reply, new UpstreamUsage(Math.Max(1, (input.Messages.Sum(m => m.Content.Length) + 3) / 4), (reply.Length + 3) / 4));
+    }
+
+    /// <summary>
+    /// 使用源生成契约调用上游服务
+    /// </summary>
+    /// <param name="url">服务地址</param>
+    /// <param name="key">接口凭据</param>
+    /// <param name="input">请求体</param>
+    /// <returns>回复和实际用量</returns>
+    private async Task<(string, UpstreamUsage)> Complete(string url, string? key, UpstreamRequest input)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, url.TrimEnd('/') + "/chat/completions");
+        if (key != null)
+        {
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", key);
+        }
+
+        request.Content = JsonContent.Create(input, KernelJsonContext.Default.UpstreamRequest);
+        using var response = await Client.SendAsync(request, Ct);
+        response.EnsureSuccessStatusCode();
+        var data = await response.Content.ReadFromJsonAsync(KernelJsonContext.Default.UpstreamResponse, Ct);
+        if (data?.Choices is not [{ Message.Content: { } reply }, ..] ||
+            data.Usage is not { PromptTokens: >= 0, CompletionTokens: >= 0 })
+        {
+            throw new InvalidDataException();
+        }
+
+        return (reply, data.Usage);
+    }
+
+    /// <summary>
+    /// 持久化去除上游敏感内容的账本条目
+    /// </summary>
+    /// <param name="model">调用模型</param>
+    /// <param name="result">计费结果</param>
+    /// <param name="error">失败代码</param>
+    /// <returns>写入任务</returns>
+    private Task LogInvocation(AiModelDto model, AiChatCompletionDto result, string? error) => Ai.ExecuteWriteAsync("""
+        INSERT INTO ai_invocations(id,account_id,caller_source,model_logical_name,upstream_model,prompt_tokens,
+            completion_tokens,cost_decimal,duration_ms,status,error_message,created_at_ms)
+        VALUES($id,$account,'ai-playground',$name,$upstream,$prompt,$completion,$cost,$duration,$status,$error,$now)
+        """, p =>
+    {
+        p.AddWithValue("$id", SnowflakeId.NewId());
+        p.AddWithValue("$account", User.Profile.Id);
+        p.AddWithValue("$name", model.LogicalName);
+        p.AddWithValue("$upstream", model.UpstreamModel);
+        p.AddWithValue("$prompt", result.PromptTokens);
+        p.AddWithValue("$completion", result.CompletionTokens);
+        p.AddWithValue("$cost", result.CostDecimal);
+        p.AddWithValue("$duration", result.DurationMs);
+        p.AddWithValue("$status", error == null ? "success" : "failed");
+        p.AddWithValue("$error", (object?)error ?? DBNull.Value);
+        p.AddWithValue("$now", Now);
+    });
+}

@@ -9,7 +9,7 @@
   }
 </script>
 
-<script lang="ts" generics="TRow extends Record<string, unknown>">
+<script lang="ts" generics="TRow extends object">
   import type { Snippet } from "svelte";
 
   interface Props {
@@ -99,7 +99,7 @@
                   class={{ "tabular-nums": Boolean(col.numeric) }}
                   style:text-align={col.align ?? (col.numeric ? "right" : "left")}
                 >
-                  {col.render ? col.render(row) : String(row[col.key] ?? "")}
+                  {col.render ? col.render(row) : String((row as Record<string, unknown>)[col.key] ?? "")}
                 </td>
               {/each}
               {#if actions}

@@ -19,13 +19,20 @@ internal sealed partial class CoreApi
     private static void MapAuth(RouteGroupBuilder routes, Func<Func<CoreApi, Task<IResult>>, RequestDelegate> invoke)
     {
         routes.MapGet("/auth/bootstrap-status", invoke(api => api.Status()));
-        routes.MapPost("/auth/bootstrap", invoke(async api => await api.Bootstrap(await api.Read(KernelJsonContext.Default.BootstrapRequest))));
-        routes.MapPost("/auth/login", invoke(async api => await api.Login(await api.Read(KernelJsonContext.Default.LoginRequest))));
+        routes.MapPost("/auth/bootstrap", invoke(async api => await api.Audited(
+            await api.Bootstrap(await api.Read(KernelJsonContext.Default.BootstrapRequest)), "user.bootstrap")));
+        routes.MapPost("/auth/login", invoke(async api =>
+        {
+            var input = await api.Read(KernelJsonContext.Default.LoginRequest);
+            return await api.Audited(await api.Login(input), "auth.login", input.Username);
+        }));
         routes.MapPost("/auth/logout", invoke(api => api.Logout()));
         routes.MapGet("/auth/me", invoke(api => api.Me()));
         routes.MapPut("/auth/preferences", invoke(async api => await api.Preferences(await api.Read(KernelJsonContext.Default.PreferencesRequest))));
-        routes.MapPost("/auth/password", invoke(async api => await api.Password(await api.Read(KernelJsonContext.Default.PasswordRequest))));
-        routes.MapPost("/auth/sudo", invoke(async api => await api.Sudo(await api.Read(KernelJsonContext.Default.SudoRequest))));
+        routes.MapPost("/auth/password", invoke(async api => await api.Audited(
+            await api.Password(await api.Read(KernelJsonContext.Default.PasswordRequest)), "user.password")));
+        routes.MapPost("/auth/sudo", invoke(async api => await api.Audited(
+            await api.Sudo(await api.Read(KernelJsonContext.Default.SudoRequest)), "auth.sudo")));
         routes.MapPost("/auth/totp/setup", invoke(api => api.Setup()));
         routes.MapPost("/auth/totp/enable", invoke(async api => await api.Enable(await api.Read(KernelJsonContext.Default.TotpEnableRequest))));
         routes.MapPost("/auth/totp/disable", invoke(async api => await api.Disable(await api.Read(KernelJsonContext.Default.TotpDisableRequest))));

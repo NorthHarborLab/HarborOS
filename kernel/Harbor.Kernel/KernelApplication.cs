@@ -1,3 +1,5 @@
+using Harbor.Kernel.SystemTools;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Net;
 using Harbor.Kernel.Core;
 using Harbor.Crypto;
@@ -68,27 +70,63 @@ public static class KernelApplication
             json.SerializerOptions.TypeInfoResolverChain.Insert(0, KernelJsonContext.Default);
         });
 
-        var coreDbPath = Path.Combine(options.SystemDatabaseDirectory, "os_core.db");
-        var coreDb = new SqliteDatabase(coreDbPath);
-        var coreMigrations = SqliteEmbeddedMigrations.LoadFromAssembly(
-            typeof(KernelApplication).Assembly,
-            "Harbor.Kernel.Migrations.Core.");
-        await coreDb.ApplyMigrationsAsync(coreMigrations).ConfigureAwait(false);
-
         var keys = new MasterKeyProvider(options.SystemDatabaseDirectory);
         var ticketStore = new OneTimeTicketStore(keys.Tickets);
         IHarborHostBridge hostBridge = new UnixSocketHostClient(options.HostAgentSocketPath);
 
         builder.Services.AddSingleton(options);
-        builder.Services.AddSingleton(coreDb);
+        builder.Services.AddSingleton(_ => new SqliteDatabase(Path.Combine(options.SystemDatabaseDirectory, "os_core.db")));
+        foreach (var name in new[] { "Secrets", "Ops", "Ai" })
+        {
+            builder.Services.AddKeyedSingleton<SqliteDatabase>(name, (_, _) =>
+                new SqliteDatabase(Path.Combine(options.SystemDatabaseDirectory, $"os_{name.ToLowerInvariant()}.db")));
+        }
+
+        builder.Services.TryAddSingleton(_ => new HttpClient(new HttpClientHandler
+        {
+            AllowAutoRedirect = false, UseCookies = false
+        }) { Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = 4 * 1024 * 1024 });
+        builder.Services.AddSingleton(_ => new RollingAuditStore(options.SystemDatabaseDirectory));
+        builder.Services.AddSingleton(sp => new SecretVaultService(sp.GetRequiredKeyedService<SqliteDatabase>("Secrets"), keys.Vault));
+        builder.Services.AddSingleton(sp => new CronSchedulerService(sp.GetRequiredService<SqliteDatabase>(),
+            sp.GetRequiredKeyedService<SqliteDatabase>("Ops"), sp.GetRequiredService<HttpClient>(),
+            sp.GetRequiredService<RollingAuditStore>(), sp.GetRequiredService<ILogger<CronSchedulerService>>()));
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<CronSchedulerService>());
         builder.Services.AddSingleton(ticketStore);
         builder.Services.AddSingleton(hostBridge);
 
         var app = builder.Build();
-        ConfigurePipeline(app, options, coreDb, ticketStore);
-        CoreApi.Map(app, coreDb, keys, options);
-        app.MapFallback("/{**path}", context => ServeShell(context, options.WebRootDirectory));
-        return app;
+        try
+        {
+            var coreDb = app.Services.GetRequiredService<SqliteDatabase>();
+            foreach (var name in new[] { "Core", "Secrets", "Ops", "Ai" })
+            {
+                var database = name == "Core" ? coreDb : app.Services.GetRequiredKeyedService<SqliteDatabase>(name);
+                var migrations = SqliteEmbeddedMigrations.LoadFromAssembly(
+                    typeof(KernelApplication).Assembly, $"Harbor.Kernel.Migrations.{name}.");
+                await database.ApplyMigrationsAsync(migrations);
+                app.Lifetime.ApplicationStopped.Register(database.Dispose);
+            }
+
+            var ops = app.Services.GetRequiredKeyedService<SqliteDatabase>("Ops");
+            await ops.ExecuteWriteAsync("""
+                CREATE TABLE IF NOT EXISTS inbox_receipts(
+                    message_id INTEGER REFERENCES inbox_messages(id) ON DELETE CASCADE,
+                    account_id INTEGER NOT NULL, PRIMARY KEY(message_id,account_id))
+                """);
+            var audit = app.Services.GetRequiredService<RollingAuditStore>();
+            app.Lifetime.ApplicationStopped.Register(audit.Dispose);
+            await app.Services.GetRequiredService<CronSchedulerService>().SeedAsync();
+            ConfigurePipeline(app, options, coreDb, ticketStore);
+            CoreApi.Map(app, coreDb, keys, options);
+            app.MapFallback("/{**path}", context => ServeShell(context, options.WebRootDirectory));
+            return app;
+        }
+        catch
+        {
+            await app.DisposeAsync();
+            throw;
+        }
     }
 
     /// <summary>

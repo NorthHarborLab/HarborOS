@@ -17,9 +17,12 @@ internal sealed partial class CoreApi
     private static void MapUsers(RouteGroupBuilder routes, Func<Func<CoreApi, Task<IResult>>, RequestDelegate> invoke)
     {
         routes.MapGet("/system/users", invoke(api => api.Users()));
-        routes.MapPost("/system/users", invoke(async api => await api.Create(await api.Read(KernelJsonContext.Default.CreateUserRequest))));
-        routes.MapPut("/system/users/{id}", invoke(async api => await api.Update(await api.Read(KernelJsonContext.Default.UpdateUserRequest))));
-        routes.MapPost("/system/users/{id}/reset-password", invoke(async api => await api.Reset(await api.Read(KernelJsonContext.Default.ResetPasswordRequest))));
+        routes.MapPost("/system/users", invoke(async api => await api.Audited(
+            await api.Create(await api.Read(KernelJsonContext.Default.CreateUserRequest)), "user.created")));
+        routes.MapPut("/system/users/{id}", invoke(async api => await api.Audited(
+            await api.Update(await api.Read(KernelJsonContext.Default.UpdateUserRequest)), "user.updated")));
+        routes.MapPost("/system/users/{id}/reset-password", invoke(async api => await api.Audited(
+            await api.Reset(await api.Read(KernelJsonContext.Default.ResetPasswordRequest)), "user.reset-password")));
     }
 
     /// <summary>
@@ -111,6 +114,7 @@ internal sealed partial class CoreApi
         }
 
         var id = await InsertUser(tx, input, "zh-CN", "Asia/Shanghai");
+        AuditTarget = id.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return await ReplaceGrants(tx, id.ToString(System.Globalization.CultureInfo.InvariantCulture), input.GrantedAppIds, 201);
     }, admin: true);
 

@@ -9,6 +9,11 @@ namespace Harbor.Kernel.Core;
 internal sealed class MasterKeyProvider
 {
     /// <summary>
+    /// 密钥库专用加密子密钥
+    /// </summary>
+    internal byte[] Vault { get; }
+
+    /// <summary>
     /// 个人存储密钥
     /// </summary>
     internal byte[] Storage { get; }
@@ -43,6 +48,7 @@ internal sealed class MasterKeyProvider
                 throw new CryptographicException("主密钥必须为 32 字节");
             }
 
+            Vault = AesGcmEnvelope.DeriveSubkey(key, "harbor.secret-vault.v1");
             Storage = AesGcmEnvelope.DeriveSubkey(key, "harbor.desktop-storage.v1");
             Totp = AesGcmEnvelope.DeriveSubkey(key, "harbor.totp-secret.v1");
             Tickets = AesGcmEnvelope.DeriveSubkey(key, "harbor.tickets.v1");

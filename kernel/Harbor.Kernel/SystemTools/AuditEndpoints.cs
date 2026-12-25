@@ -1,0 +1,130 @@
+using Harbor.Kernel.Contracts;
+using Harbor.Kernel.SystemTools;
+using Harbor.Sqlite;
+using System.Globalization;
+
+namespace Harbor.Kernel.Core;
+
+/// <summary>
+/// 应用访问控制与月度审计
+/// </summary>
+internal sealed partial class CoreApi
+{
+    /// <summary>
+    /// 注册月度审计接口
+    /// </summary>
+    /// <param name="routes">路由组</param>
+    /// <param name="invoke">请求处理器</param>
+    private static void MapAudit(RouteGroupBuilder routes, Func<Func<CoreApi, Task<IResult>>, RequestDelegate> invoke)
+    {
+        routes.MapGet("/system/audit/months", invoke(api =>
+            api.WithAccess("system-audit", () => api.AuditMonths())));
+        routes.MapGet("/system/audit/events", invoke(api =>
+            api.WithAccess("system-audit", () => api.AuditEvents())));
+    }
+
+    /// <summary>
+    /// 当前审计服务
+    /// </summary>
+    private RollingAuditStore Audit => context.RequestServices.GetRequiredService<RollingAuditStore>();
+
+    /// <summary>
+    /// 本次写操作的目标标识
+    /// </summary>
+    private string? AuditTarget { get; set; }
+
+    /// <summary>
+    /// 生成十进制雪花标识
+    /// </summary>
+    /// <returns>记录标识</returns>
+    private static string NewId() => SnowflakeId.NewId().ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// 判断外部服务地址是否有效
+    /// </summary>
+    /// <param name="url">候选地址</param>
+    /// <returns>是否允许请求</returns>
+    private static bool WebUrl(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
+        uri.Scheme is "http" or "https" && uri.UserInfo.Length == 0 && uri.Host.Length > 0;
+
+    /// <summary>
+    /// 校验登录态与软件授权后执行请求
+    /// </summary>
+    /// <param name="appId">软件标识</param>
+    /// <param name="handler">业务操作</param>
+    /// <param name="action">审计动作</param>
+    /// <returns>接口结果</returns>
+    private async Task<IResult> WithAccess(string? appId, Func<Task<IResult>> handler, string? action = null)
+    {
+        if (await Authenticate(null, false) is { } failure)
+        {
+            return failure;
+        }
+
+        var grants = User.Profile.GrantedAppIds;
+        if (appId != null && !User.Profile.IsAdmin && !grants.Contains(appId) &&
+            !(appId == "ai-playground" && grants.Contains("ai-settings")))
+        {
+            return Error(403, "app_access_denied");
+        }
+
+        IResult result;
+        try
+        {
+            result = await handler();
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex) when (ex.SqliteExtendedErrorCode == 2067)
+        {
+            result = Error(409, "duplicate_key");
+        }
+
+        return action == null ? result : await Audited(result, action);
+    }
+
+    /// <summary>
+    /// 记录操作及结果并保留原响应
+    /// </summary>
+    /// <param name="result">业务响应</param>
+    /// <param name="action">动作</param>
+    /// <param name="username">登录名</param>
+    /// <returns>原始响应</returns>
+    private async Task<IResult> Audited(IResult result, string action, string? username = null)
+    {
+        var failed = result is IStatusCodeHttpResult { StatusCode: >= 400 } ||
+            result is IValueHttpResult { Value: CronRunDto { Status: "failed" } };
+        await Audit.RecordAsync(action.Split('.')[0], action, User?.Profile.Username ?? username ?? "",
+            User == null ? null : SnowflakeId.Parse(User.Profile.Id), AuditTarget ?? TargetId,
+            failed ? "failed" : "success", "", context.Connection.RemoteIpAddress?.ToString() ?? "");
+        return result;
+    }
+
+    /// <summary>
+    /// 列出月份
+    /// </summary>
+    /// <returns>月份响应</returns>
+    private Task<IResult> AuditMonths() => Task.FromResult(Results.Json(
+        new AuditMonths(Audit.Months()), KernelJsonContext.Default.AuditMonths));
+
+    /// <summary>
+    /// 筛选审计事件
+    /// </summary>
+    /// <returns>事件响应</returns>
+    private async Task<IResult> AuditEvents()
+    {
+        var q = context.Request.Query;
+        var month = q["month"].ToString();
+        if (month.Length == 0)
+        {
+            month = RollingAuditStore.Month(DateTimeOffset.UtcNow);
+        }
+
+        var limit = 200;
+        if (!RollingAuditStore.Valid(month) || (q.ContainsKey("limit") && !int.TryParse(q["limit"], out limit)) || limit < 1)
+        {
+            return Error();
+        }
+
+        var page = await Audit.Query(month, q["category"].ToString(), q["search"].ToString(), Math.Min(limit, 1000), Ct);
+        return Results.Json(page, KernelJsonContext.Default.AuditPage);
+    }
+}
