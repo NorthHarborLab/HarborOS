@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <AssemblyName>harbor-db-server</AssemblyName>
+    <RootNamespace>Harbor.Db.Server</RootNamespace>
+    <PublishAot>true</PublishAot>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Harbor.AppSdk" Version="0.1.0" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
+    <PackageReference Include="Npgsql" Version="11.0.0" />
+    <PackageReference Include="MySqlConnector" Version="2.6.2" />
+  </ItemGroup>
+</Project>

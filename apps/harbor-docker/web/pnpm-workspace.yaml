@@ -1,0 +1,6 @@
+packages:
+  - .
+allowBuilds:
+  esbuild: true
+patchedDependencies:
+  "@harbor/desktop-sdk@1.0.221": patches/grid-toolbar.patch

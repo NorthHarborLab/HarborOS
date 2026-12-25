@@ -1,0 +1,411 @@
+using Harbor.AppSdk;
+using System.Diagnostics;
+using System.Net;
+using System.Text.Json;
+
+namespace Harbor.Ladder.Server;
+
+/// <summary>
+/// Harbor Ladder 独立全栈软件后端启动入口
+/// </summary>
+internal static class Program
+{
+    /// <summary>
+    /// 在应用专属 Unix 域套接字上注册分流策略管理与受控宿主机桥接路由
+    /// </summary>
+    /// <param name="args">命令行参数</param>
+    public static void Main(string[] args)
+    {
+        var builder = HarborAppHost.CreateSlimSocketBuilder(args);
+        var dataDir = Environment.GetEnvironmentVariable(HarborAppHost.EnvAppDataDir);
+        ArgumentException.ThrowIfNullOrWhiteSpace(dataDir);
+        var store = new LadderStore(dataDir);
+        using var sdk = HarborKernelSdkClient.CreateFromEnvironment();
+        var json = LadderJsonContext.Default;
+        var sdkJson = HarborAppSdkJsonContext.Default;
+
+        builder.Services.ConfigureHttpJsonOptions(options =>
+        {
+            options.SerializerOptions.TypeInfoResolverChain.Insert(0, json);
+            options.SerializerOptions.TypeInfoResolverChain.Insert(1, sdkJson);
+        });
+
+        var app = builder.Build();
+        app.Use(async (ctx, next) =>
+        {
+            try
+            {
+                ctx.Features.Set(HarborAppHost.RequireCaller(ctx));
+            }
+            catch (UnauthorizedAccessException)
+            {
+                await Results.Json(new LadderErrorDto("caller_required", "请从桌面打开 Harbor Ladder"), json.LadderErrorDto, statusCode: 401).ExecuteAsync(ctx);
+                return;
+            }
+
+            try
+            {
+                await next(ctx);
+            }
+            catch (HarborSdkException ex)
+            {
+                await Results.Json(new LadderErrorDto(ex.ErrorCode, ex.Message), json.LadderErrorDto, statusCode: ex.StatusCode).ExecuteAsync(ctx);
+            }
+            catch (InvalidOperationException ex) when (ex.Message is "ladder_conflict" or "ladder_schedule_conflict")
+            {
+                await Results.Json(new LadderErrorDto(ex.Message, "配置版本冲突, 请刷新后重试"), json.LadderErrorDto, statusCode: 409).ExecuteAsync(ctx);
+            }
+            catch (ArgumentException ex)
+            {
+                await Results.Json(new LadderErrorDto("ladder_invalid", ex.Message), json.LadderErrorDto, statusCode: 400).ExecuteAsync(ctx);
+            }
+        });
+
+        async Task<LadderRuntimeDto> QueryRuntimeAsync(string action, CancellationToken ct)
+        {
+            try
+            {
+                var payload = $"{{\"action\":\"{action}\",\"version\":0,\"target\":\"\",\"config\":\"\",\"policy\":null,\"nodes\":[]}}";
+                var reply = await sdk.InvokeLadderAsync(new HarborSdkLadderRequest(action, payload), ct).ConfigureAwait(false);
+                using var doc = JsonDocument.Parse(reply.ResultJson);
+                if (doc.RootElement.TryGetProperty("runtime", out var rtElem))
+                {
+                    return rtElem.Deserialize(json.LadderRuntimeDto) ?? LadderLogic.UnavailableRuntime(0, "无法解析内核运行态");
+                }
+
+                return LadderLogic.UnavailableRuntime(0, "内核未返回运行态快照");
+            }
+            catch (HarborSdkException ex)
+            {
+                return LadderLogic.UnavailableRuntime(0, ex.ErrorCode == "capability_denied" ? "未获 host.network 能力授权" : "请先安装并启动 Harbor Ladder 分流核心");
+            }
+        }
+
+        app.MapGet("/status", (RequestDelegate)(async ctx =>
+        {
+            var caller = ctx.Features.Get<HarborCallerIdentity>()!;
+            var profile = await store.ReadProfileAsync(ctx.RequestAborted);
+            await Results.Json(new LadderStatusResponse(caller.Username, caller.SudoActive, Environment.ProcessId, dataDir, profile.Version), json.LadderStatusResponse).ExecuteAsync(ctx);
+        }));
+
+        app.MapGet("/state", (RequestDelegate)(async ctx =>
+        {
+            var profile = await store.ReadProfileAsync(ctx.RequestAborted);
+            var runtime = await QueryRuntimeAsync("state", ctx.RequestAborted);
+            await Results.Json(LadderLogic.ToView(profile, runtime), json.LadderStateDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapGet("/snapshot", (RequestDelegate)(async ctx =>
+            await Results.Json(await QueryRuntimeAsync("sample", ctx.RequestAborted), json.LadderRuntimeDto).ExecuteAsync(ctx)));
+
+        app.MapGet("/connections", (RequestDelegate)(async ctx =>
+        {
+            var runtime = await QueryRuntimeAsync("connections", ctx.RequestAborted);
+            await Results.Json(runtime.Connections, json.LadderConnectionDtoArray).ExecuteAsync(ctx);
+        }));
+
+        app.MapGet("/logs", (RequestDelegate)(async ctx =>
+        {
+            try
+            {
+                var payload = "{\"action\":\"logs\",\"version\":0,\"target\":\"\",\"config\":\"\",\"policy\":null,\"nodes\":[]}";
+                var reply = await sdk.InvokeLadderAsync(new HarborSdkLadderRequest("logs", payload), ctx.RequestAborted);
+                using var doc = JsonDocument.Parse(reply.ResultJson);
+                var lines = doc.RootElement.TryGetProperty("lines", out var linesElem)
+                    ? linesElem.Deserialize(json.StringArray) ?? []
+                    : [];
+                await Results.Json(lines, json.StringArray).ExecuteAsync(ctx);
+            }
+            catch (HarborSdkException)
+            {
+                await Results.Json(Array.Empty<string>(), json.StringArray).ExecuteAsync(ctx);
+            }
+        }));
+
+        app.MapGet("/refresh-schedule", (RequestDelegate)(async ctx =>
+            await Results.Json(await store.ReadScheduleAsync(ctx.RequestAborted), json.LadderRefreshScheduleDto).ExecuteAsync(ctx)));
+
+        app.MapPut("/refresh-schedule", (RequestDelegate)(async ctx =>
+        {
+            var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, json.LadderRefreshScheduleUpdateRequest, ctx.RequestAborted)
+                ?? throw new ArgumentException("无效调度请求");
+            var saved = await store.SaveScheduleAsync(input, ctx.RequestAborted);
+            var cronExpr = input.ScheduleKind == "cron" && !string.IsNullOrWhiteSpace(input.CronExpression)
+                ? input.CronExpression.Trim()
+                : $"*/{Math.Clamp(input.IntervalSeconds / 60, 1, 59)} * * * *";
+            try
+            {
+                await sdk.UpsertCronJobAsync(new HarborSdkCronJobRequest("ladder-refresh", cronExpr, "/internal/cron/refresh", "{}", input.AutoRefreshEnabled, "Harbor Ladder 订阅刷新"), ctx.RequestAborted);
+            }
+            catch (HarborSdkException)
+            {
+            }
+
+            await Results.Json(saved, json.LadderRefreshScheduleDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPut("/policy", (RequestDelegate)(async ctx =>
+        {
+            var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, json.LadderSavePolicyRequest, ctx.RequestAborted)
+                ?? throw new ArgumentException("策略载荷为空");
+            var current = await store.ReadProfileAsync(ctx.RequestAborted);
+            var normalizedRules = input.Policy.Rules.Select(r => string.IsNullOrEmpty(r.Id) ? r with { Id = Guid.NewGuid().ToString("N") } : r).ToArray();
+            var next = current with { Policy = input.Policy with { Rules = normalizedRules } };
+            var saved = await store.SaveProfileAsync(input.Version, next, ctx.RequestAborted);
+            await TryAuditAsync(sdk, "policy.save", $"v{saved.Version}", ctx.RequestAborted);
+            var runtime = await QueryRuntimeAsync("state", ctx.RequestAborted);
+            await Results.Json(LadderLogic.ToView(saved, runtime), json.LadderStateDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/import-nodes", (RequestDelegate)(async ctx =>
+        {
+            var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, json.LadderImportNodesRequest, ctx.RequestAborted)
+                ?? throw new ArgumentException("导入请求为空");
+            var current = await store.ReadProfileAsync(ctx.RequestAborted);
+            var raw = input.Data.Trim();
+            var subId = input.Subscription;
+            var subs = current.Subscriptions.ToList();
+            if (!string.IsNullOrWhiteSpace(input.Name) && Uri.TryCreate(raw, UriKind.Absolute, out var subUri) && subUri.Scheme == "https")
+            {
+                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+                raw = await http.GetStringAsync(subUri, ctx.RequestAborted);
+                subId = string.IsNullOrWhiteSpace(subId) ? Guid.NewGuid().ToString("N") : subId;
+            }
+
+            var (imported, skipped) = LadderLogic.ParseNodes(raw, subId);
+            if (imported.Length == 0)
+            {
+                throw new ArgumentException("未识别到任何可导入的节点链接");
+            }
+
+            if (!string.IsNullOrWhiteSpace(subId) && !string.IsNullOrWhiteSpace(input.Name))
+            {
+                subs.RemoveAll(s => s.Id == subId);
+                subs.Add(new LadderSubscriptionDto(subId, input.Name.Trim(), input.Interval, DateTimeOffset.UtcNow.ToString("O"), "", new LadderImportReportDto(imported.Length, skipped), input.Data.Trim()));
+            }
+
+            var mergedNodes = current.Nodes.Where(n => string.IsNullOrEmpty(subId) || n.Subscription != subId).Concat(imported).ToArray();
+            var saved = await store.SaveProfileAsync(input.Version, current with { Nodes = mergedNodes, Subscriptions = subs.ToArray() }, ctx.RequestAborted);
+            await TryAuditAsync(sdk, "nodes.import", $"{imported.Length} nodes", ctx.RequestAborted);
+            var runtime = await QueryRuntimeAsync("state", ctx.RequestAborted);
+            await Results.Json(LadderLogic.ToView(saved, runtime), json.LadderStateDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/remove", (RequestDelegate)(async ctx =>
+        {
+            var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, json.LadderRemoveRequest, ctx.RequestAborted)
+                ?? throw new ArgumentException("删除请求为空");
+            var current = await store.ReadProfileAsync(ctx.RequestAborted);
+            var nextSubs = current.Subscriptions.Where(s => s.Id != input.Id).ToArray();
+            var nextNodes = current.Nodes.Where(n => n.Id != input.Id && n.Subscription != input.Id).ToArray();
+            var saved = await store.SaveProfileAsync(input.Version, current with { Subscriptions = nextSubs, Nodes = nextNodes }, ctx.RequestAborted);
+            var runtime = await QueryRuntimeAsync("state", ctx.RequestAborted);
+            await Results.Json(LadderLogic.ToView(saved, runtime), json.LadderStateDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/preview", (RequestDelegate)(async ctx =>
+        {
+            var profile = await store.ReadProfileAsync(ctx.RequestAborted);
+            var lines = profile.Policy.Rules.Where(r => r.Enabled)
+                .Select(r => $"{(r.MatchAll ? "AND" : "OR")} [{string.Join(", ", r.Conditions.Select(c => $"{c.Kind}={c.Value}"))}] => {r.Outbound}")
+                .ToArray();
+            await Results.Json(lines, json.StringArray).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/evaluate", (RequestDelegate)(async ctx =>
+        {
+            var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, json.LadderSimulationRequest, ctx.RequestAborted)
+                ?? throw new ArgumentException("评估请求为空");
+            var profile = await store.ReadProfileAsync(ctx.RequestAborted);
+            await Results.Json(LadderLogic.Evaluate(profile.Policy, input.Probe), json.LadderEvaluationDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/validate", (RequestDelegate)(async ctx =>
+        {
+            var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, json.LadderSavePolicyRequest, ctx.RequestAborted)
+                ?? throw new ArgumentException("校验请求为空");
+            var dummyProbe = new LadderProbeDto("", "", "", "", 0, "tcp", "");
+            await Results.Json(LadderLogic.Evaluate(input.Policy, dummyProbe), json.LadderEvaluationDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/rule-sets", (RequestDelegate)(async ctx =>
+        {
+            var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, json.LadderSetInputRequest, ctx.RequestAborted)
+                ?? throw new ArgumentException("规则集请求为空");
+            var current = await store.ReadProfileAsync(ctx.RequestAborted);
+            var text = input.Data;
+            var sources = new Dictionary<string, string>(current.Sources, StringComparer.Ordinal);
+            var id = string.IsNullOrWhiteSpace(input.Id) ? Guid.NewGuid().ToString("N") : input.Id;
+            if (input.Remote)
+            {
+                var urlText = string.IsNullOrWhiteSpace(text) ? sources.GetValueOrDefault(id) : text;
+                if (!Uri.TryCreate(urlText, UriKind.Absolute, out var uri) || uri.Scheme != "https")
+                {
+                    throw new ArgumentException("请输入有效的 HTTPS 规则集地址");
+                }
+
+                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+                text = await http.GetStringAsync(uri, ctx.RequestAborted);
+                sources[id] = uri.AbsoluteUri;
+            }
+
+            var entries = LadderLogic.ParseRuleSet(text, input.Kind);
+            var sets = (current.Policy.Sets ?? []).ToList();
+            var prev = sets.FirstOrDefault(s => s.Id == id);
+            var updatedSet = new LadderRuleSetDto(
+                id,
+                input.Name.Trim(),
+                input.Kind,
+                entries,
+                input.Remote,
+                input.Remote ? input.Interval : 0,
+                DateTimeOffset.UtcNow.ToString("O"),
+                prev is null ? entries.Length : entries.Except(prev.Entries, StringComparer.Ordinal).Count(),
+                prev is null ? 0 : prev.Entries.Except(entries, StringComparer.Ordinal).Count());
+            sets.RemoveAll(s => s.Id == id);
+            sets.Add(updatedSet);
+            var saved = await store.SaveProfileAsync(input.Version, current with { Policy = current.Policy with { Sets = sets.ToArray() }, Sources = sources }, ctx.RequestAborted);
+            var runtime = await QueryRuntimeAsync("state", ctx.RequestAborted);
+            await Results.Json(LadderLogic.ToView(saved, runtime), json.LadderStateDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/rule-sets/refresh", (RequestDelegate)(async ctx =>
+        {
+            var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, json.LadderRefreshSetRequest, ctx.RequestAborted)
+                ?? throw new ArgumentException("刷新请求为空");
+            var current = await store.ReadProfileAsync(ctx.RequestAborted);
+            var set = current.Policy.Sets?.FirstOrDefault(s => s.Id == input.Id && s.Remote)
+                ?? throw new ArgumentException("未找到指定远程规则集");
+            if (!current.Sources.TryGetValue(set.Id, out var urlText) || !Uri.TryCreate(urlText, UriKind.Absolute, out var uri))
+            {
+                throw new ArgumentException("规则集来源地址丢失");
+            }
+
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+            var entries = LadderLogic.ParseRuleSet(await http.GetStringAsync(uri, ctx.RequestAborted), set.Kind);
+            var nextSets = current.Policy.Sets!.Select(s => s.Id == set.Id
+                ? s with
+                {
+                    Entries = entries,
+                    Updated = DateTimeOffset.UtcNow.ToString("O"),
+                    Added = entries.Except(s.Entries, StringComparer.Ordinal).Count(),
+                    Removed = s.Entries.Except(entries, StringComparer.Ordinal).Count(),
+                }
+                : s).ToArray();
+            var saved = await store.SaveProfileAsync(input.Version, current with { Policy = current.Policy with { Sets = nextSets } }, ctx.RequestAborted);
+            var runtime = await QueryRuntimeAsync("state", ctx.RequestAborted);
+            await Results.Json(LadderLogic.ToView(saved, runtime), json.LadderStateDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/dns/preview", (RequestDelegate)(async ctx =>
+        {
+            var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, json.LadderSimulationRequest, ctx.RequestAborted)
+                ?? throw new ArgumentException("DNS 预览请求为空");
+            var profile = await store.ReadProfileAsync(ctx.RequestAborted);
+            await Results.Json(new LadderDnsPreviewDto(LadderLogic.ResolveDnsDescription(profile.Policy, input.Probe.Host)), json.LadderDnsPreviewDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/dns/test", (RequestDelegate)(async ctx =>
+        {
+            var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, json.LadderSimulationRequest, ctx.RequestAborted)
+                ?? throw new ArgumentException("DNS 探测请求为空");
+            var profile = await store.ReadProfileAsync(ctx.RequestAborted);
+            var desc = LadderLogic.ResolveDnsDescription(profile.Policy, input.Probe.Host);
+            var watch = Stopwatch.StartNew();
+            string[] addrs = [];
+            if (!string.IsNullOrWhiteSpace(input.Probe.Host))
+            {
+                try
+                {
+                    var ips = await Dns.GetHostAddressesAsync(input.Probe.Host.Trim(), ctx.RequestAborted);
+                    addrs = ips.Select(ip => ip.ToString()).Take(16).ToArray();
+                }
+                catch (Exception ex) when (ex is System.Net.Sockets.SocketException or ArgumentException)
+                {
+                    desc = $"DNS 解析失败: {ex.Message}";
+                }
+            }
+
+            await Results.Json(new LadderDnsTestDto(desc, (int)watch.ElapsedMilliseconds, addrs), json.LadderDnsTestDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/control", (RequestDelegate)(async ctx =>
+        {
+            var caller = ctx.Features.Get<HarborCallerIdentity>()!;
+            if (!caller.SudoActive)
+            {
+                await Results.Json(new LadderErrorDto("sudo_elevation_required", "需要 Sudo 提权确认"), json.LadderErrorDto, statusCode: 403).ExecuteAsync(ctx);
+                return;
+            }
+
+            var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, json.LadderControlRequest, ctx.RequestAborted)
+                ?? throw new ArgumentException("控制参数为空");
+            if (input.Action is not ("apply" or "stop" or "confirm" or "rollback"))
+            {
+                throw new ArgumentException("未知控制指令");
+            }
+
+            var rawPayload = $"{{\"action\":\"{input.Action}\",\"version\":{input.Version},\"target\":\"\",\"config\":\"\",\"policy\":null,\"nodes\":[]}}";
+            var reply = await sdk.InvokeLadderAsync(new HarborSdkLadderRequest(input.Action, rawPayload), ctx.RequestAborted);
+            await TryAuditAsync(sdk, $"control.{input.Action}", $"v{input.Version}", ctx.RequestAborted);
+            using var doc = JsonDocument.Parse(reply.ResultJson);
+            var runtime = doc.RootElement.TryGetProperty("runtime", out var rt)
+                ? rt.Deserialize(json.LadderRuntimeDto) ?? LadderLogic.UnavailableRuntime(input.Version, "控制已发送")
+                : LadderLogic.UnavailableRuntime(input.Version, "控制已发送");
+            await Results.Json(runtime, json.LadderRuntimeDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/connections/disconnect", (RequestDelegate)(async ctx =>
+        {
+            var caller = ctx.Features.Get<HarborCallerIdentity>()!;
+            if (!caller.SudoActive)
+            {
+                await Results.Json(new LadderErrorDto("sudo_elevation_required", "需要 Sudo 提权确认"), json.LadderErrorDto, statusCode: 403).ExecuteAsync(ctx);
+                return;
+            }
+
+            var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, json.LadderIdRequest, ctx.RequestAborted)
+                ?? throw new ArgumentException("目标连接标识为空");
+            var safeId = JsonEncodedText.Encode(input.Id).Value;
+            await sdk.InvokeLadderAsync(new HarborSdkLadderRequest("disconnect", $"{{\"action\":\"disconnect\",\"version\":0,\"target\":\"{safeId}\",\"config\":\"\",\"policy\":null,\"nodes\":[]}}"), ctx.RequestAborted);
+            ctx.Response.StatusCode = 204;
+        }));
+
+        app.MapPost("/nodes/test", (RequestDelegate)(async ctx =>
+        {
+            var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, json.LadderIdRequest, ctx.RequestAborted)
+                ?? throw new ArgumentException("节点标识为空");
+            var safeId = JsonEncodedText.Encode(input.Id).Value;
+            var reply = await sdk.InvokeLadderAsync(new HarborSdkLadderRequest("test", $"{{\"action\":\"test\",\"version\":0,\"target\":\"{safeId}\",\"config\":\"\",\"policy\":null,\"nodes\":[]}}"), ctx.RequestAborted);
+            using var doc = JsonDocument.Parse(reply.ResultJson);
+            var delay = doc.RootElement.TryGetProperty("delay", out var d) ? d.GetInt32() : 0;
+            await Results.Json(delay, json.Int32).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/internal/cron/refresh", (RequestDelegate)(ctx =>
+        {
+            ctx.Response.StatusCode = 200;
+            return Task.CompletedTask;
+        }));
+        app.Run();
+    }
+
+    /// <summary>
+    /// 尽力向系统审计库上报分流操作事件
+    /// </summary>
+    /// <param name="sdk">内核 SDK 客户端</param>
+    /// <param name="action">操作名称</param>
+    /// <param name="target">目标描述</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>异步任务</returns>
+    private static async Task TryAuditAsync(HarborKernelSdkClient sdk, string action, string target, CancellationToken ct)
+    {
+        try
+        {
+            await sdk.WriteAuditAsync(new HarborSdkAuditWriteRequest("host.network", action, target, "success", "harbor-ladder"), ct).ConfigureAwait(false);
+        }
+        catch (HarborSdkException)
+        {
+        }
+    }
+}

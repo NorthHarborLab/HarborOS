@@ -1,0 +1,46 @@
+import {
+  House,
+  Library,
+  Globe,
+  Route,
+  Layers,
+  Server,
+  Network,
+  Rss,
+  Activity,
+  ScrollText,
+} from "lucide-vue-next";
+export const navigation = [
+  { name: "概览", icon: House },
+  { name: "应用分流", icon: Layers },
+  { name: "分流策略", icon: Network },
+  { name: "规则集", icon: Library },
+  { name: "DNS 管理", icon: Globe },
+  { name: "代理节点", icon: Server },
+  { name: "订阅", icon: Rss },
+  { name: "实时连接", icon: Activity },
+  { name: "分流测试", icon: Route },
+  { name: "日志", icon: ScrollText },
+] as const;
+export const fields = {
+  "PROCESS-PATH": "可执行路径",
+  "PROCESS-NAME": "进程名",
+  UID: "Linux UID",
+  "RULE-SET": "规则集",
+  DOMAIN: "完整域名",
+  "DOMAIN-SUFFIX": "域名后缀",
+  "DOMAIN-KEYWORD": "域名关键词",
+  "DOMAIN-REGEX": "域名正则",
+  "IP-CIDR": "目标网段",
+  "SRC-IP-CIDR": "来源网段",
+  NETWORK: "协议",
+  "DST-PORT": "目标端口",
+  GEOIP: "GeoIP",
+  GEOSITE: "GeoSite",
+};
+export const modes = {
+  select: "手动选择",
+  "url-test": "自动选择",
+  fallback: "故障切换",
+  "load-balance": "负载均衡",
+};

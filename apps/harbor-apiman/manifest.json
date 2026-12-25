@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "id": "harbor-apiman",
+  "name": "Harbor ApiMan",
+  "description": "管理接口集合与环境变量，调试 HTTP、SSE 和 WebSocket，导入导出 .http 文件",
+  "version": "1.0.0",
+  "icon": "lucide:Send",
+  "webEntry": "index.html",
+  "defaultSize": { "width": 1180, "height": 760 },
+  "minSize": { "width": 760, "height": 480 },
+  "backend": { "entrypoint": "harbor-apiman-server", "idleTimeoutSeconds": 300 },
+  "capabilities": ["secrets.read", "secrets.write", "audit.write", "notifications.send"],
+  "aptDependencies": [{ "package": "ca-certificates" }],
+  "intents": [{
+    "id": "debug-http-endpoint",
+    "name": "调试 HTTP 端点",
+    "description": "在新请求标签页中打开端点",
+    "locales": {
+      "zh-CN": { "name": "调试 HTTP 端点", "description": "在新请求标签页中打开端点" },
+      "en-US": { "name": "Debug HTTP endpoint", "description": "Open an endpoint in a new request tab" }
+    }
+  }],
+  "fileHandlers": [{
+    "id": "import-http",
+    "name": "用 ApiMan 导入",
+    "icon": "lucide:FileInput",
+    "extensions": [".http", ".rest"],
+    "supportsDirectories": false,
+    "locales": {
+      "zh-CN": { "name": "用 ApiMan 导入", "description": "将 .http 或 .rest 文件导入请求集合" },
+      "en-US": { "name": "Import into ApiMan", "description": "Import an .http or .rest file as a collection" }
+    }
+  }],
+  "widgets": [{
+    "id": "apiman-recent",
+    "name": "最近请求",
+    "icon": "lucide:History",
+    "defaultSize": { "columns": 2, "rows": 2 },
+    "minSize": { "columns": 2, "rows": 1 },
+    "maxSize": { "columns": 4, "rows": 3 },
+    "locales": {
+      "zh-CN": { "name": "最近请求", "description": "查看最近请求的状态和耗时" },
+      "en-US": { "name": "Recent requests", "description": "View recent response codes and durations" }
+    }
+  }],
+  "commands": [{
+    "id": "new-request",
+    "title": "新建 HTTP 请求",
+    "keywords": ["ApiMan", "HTTP", "request", "请求"],
+    "locales": {
+      "zh-CN": { "name": "新建 HTTP 请求", "description": "打开空白请求标签页" },
+      "en-US": { "name": "New HTTP request", "description": "Open a blank request tab" }
+    }
+  }],
+  "locales": {
+    "zh-CN": { "name": "Harbor ApiMan", "description": "管理接口集合与环境变量，调试 HTTP、SSE 和 WebSocket，导入导出 .http 文件" },
+    "en-US": { "name": "Harbor ApiMan", "description": "Manage collections and environments, debug HTTP, SSE and WebSocket connections, and import or export .http files" }
+  }
+}

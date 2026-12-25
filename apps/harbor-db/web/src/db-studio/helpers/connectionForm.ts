@@ -1,0 +1,145 @@
+import { t } from "../locale";
+import { ENGINE_META } from "../definitions/constants";
+import type {
+  ConnectionFormDraft,
+  DesktopDbConnection,
+  DesktopDbConnectionInput,
+  DesktopDbEngine,
+} from "../definitions/types";
+
+export function createEmptyConnectionDraft(
+  engine: DesktopDbEngine = "postgres",
+): ConnectionFormDraft {
+  const meta = ENGINE_META[engine];
+  return {
+    name: "",
+    engine,
+    host: engine === "sqlite" ? "" : "127.0.0.1",
+    port: meta.defaultPort !== null ? String(meta.defaultPort) : "",
+    database: "",
+    username: "",
+    passwordSecretReference: "",
+    sqliteFilePath: "",
+    redisDatabase: "0",
+    sslMode: engine === "redis" ? "disable" : "prefer",
+    readOnly: true,
+  };
+}
+
+export function draftFromConnection(conn: DesktopDbConnection): ConnectionFormDraft {
+  return {
+    id: conn.id,
+    version: conn.version,
+    name: conn.name,
+    engine: conn.engine,
+    host: conn.host ?? "",
+    port: conn.port !== null ? String(conn.port) : "",
+    database: conn.database ?? "",
+    username: conn.username ?? "",
+    passwordSecretReference: conn.passwordSecretReference ?? "",
+    sqliteFilePath: conn.sqliteFilePath ?? "",
+    redisDatabase: conn.redisDatabase !== null ? String(conn.redisDatabase) : "0",
+    sslMode: conn.sslMode ?? "prefer",
+    readOnly: conn.readOnly,
+  };
+}
+
+/**
+ * Counts visible form fields for a selected engine so `FormModal` switches to
+ * a 2-column grid whenever visible items > 6 on desktop (> 720px).
+ * - sqlite: name, engine, sqliteFilePath, readOnly = 4 fields (1 column)
+ * - postgres / mysql: name, engine, host, port, database, username, passwordSecretReference, sslMode, readOnly = 9 fields (> 6 -> 2 columns)
+ * - redis: name, engine, host, port, redisDatabase, username, passwordSecretReference, sslMode, readOnly = 9 fields (> 6 -> 2 columns)
+ */
+export function countVisibleConnectionFormFields(engine: DesktopDbEngine): number {
+  if (engine === "sqlite") {
+    return 4;
+  }
+  return 9;
+}
+
+export function validateAndBuildConnectionPayload(draft: ConnectionFormDraft):
+  | {
+      ok: true;
+      payload: DesktopDbConnectionInput;
+    }
+  | {
+      ok: false;
+      error: string;
+    } {
+  const name = draft.name.trim();
+  if (!name) {
+    return { ok: false, error: t("连接名称不能为空") };
+  }
+  if (name.length > 100 || /[\0\r\n]/.test(name)) {
+    return { ok: false, error: t("连接名称不能超过 100 字符或包含控制字符") };
+  }
+
+  if (draft.engine === "sqlite") {
+    if (!draft.sqliteFilePath || /[/\\\0\r\n]/.test(draft.sqliteFilePath)) {
+      return { ok: false, error: t("请通过系统文件选择器授权 SQLite 文件") };
+    }
+    return {
+      ok: true,
+      payload: {
+        name,
+        engine: "sqlite",
+        sqliteFilePath: draft.sqliteFilePath,
+        readOnly: draft.readOnly,
+      },
+    };
+  }
+
+  const host = draft.host.trim();
+  if (!host) {
+    return {
+      ok: false,
+      error: t(
+        `${ENGINE_META[draft.engine].label} 连接必须填写主机地址`,
+        `Enter a host for ${ENGINE_META[draft.engine].label}`,
+      ),
+    };
+  }
+  if (host.length > 255 || /[\0\r\n]/.test(host)) {
+    return { ok: false, error: t("主机地址格式无效") };
+  }
+
+  const rawPort = String(draft.port).trim();
+  const defaultPort = ENGINE_META[draft.engine].defaultPort ?? 5432;
+  const port = rawPort ? Number(rawPort) : defaultPort;
+  if (!Number.isSafeInteger(port) || port < 1 || port > 65535) {
+    return { ok: false, error: t("端口号必须为 1 至 65535 之间的整数") };
+  }
+
+  let redisDatabase: number | null = null;
+  if (draft.engine === "redis") {
+    const rawRedisDb = String(draft.redisDatabase).trim();
+    const parsedDb = rawRedisDb === "" ? 0 : Number(rawRedisDb);
+    if (!Number.isSafeInteger(parsedDb) || parsedDb < 0 || parsedDb > 63) {
+      return { ok: false, error: t("Redis 逻辑库编号必须为 0 至 63 之间的整数") };
+    }
+    redisDatabase = parsedDb;
+  }
+
+  const database = draft.engine === "redis" ? null : draft.database.trim() || null;
+  const username = draft.username.trim() || null;
+  const passwordSecretReference = draft.passwordSecretReference.trim() || null;
+  const sslMode = draft.sslMode.trim() || "prefer";
+
+  return {
+    ok: true,
+    payload: {
+      name,
+      engine: draft.engine,
+      host,
+      port,
+      database,
+      username,
+      passwordSecretReference,
+      sqliteFilePath: null,
+      redisDatabase,
+      sslMode,
+      readOnly: draft.readOnly,
+    },
+  };
+}
