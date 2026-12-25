@@ -9,10 +9,10 @@
    - Web 路由统一采用 `WebApplication.CreateSlimBuilder` + **Minimal APIs**；JSON 序列化统一使用 `System.Text.Json` 编译期源生成（`[JsonSerializable]` 派生 `JsonSerializerContext`）。
    - **严禁在 `kernel/` 与 `sdk/` 引入 `Microsoft.EntityFrameworkCore*`、`ControllerBase` MVC 反射路由、`Quartz.NET` 或未标注 AOT 安全的动态反射序列化**。
 
-2. **Svelte 5 (Runes) 零 VDOM 桌面与 T0 同源直载**：
-   - `web/` 桌面外壳（`web/shell`）、共享组件库（`web/packages/ui`）与全部 21 项 T0 基础系统工具统一使用 **Svelte 5（`$state` / `$derived` / `$effect` / Snippets）** 构建。
-   - **T0 基础系统工具直接作为 `:81` Shell 内部的异步懒加载组件同源运行**（共享单一 V8 堆与样式 Token，消除跨源 iframe 重复进程与握手延迟）；`:82` 跨源沙箱 `<iframe>` 仅用于隔离已安装的 `.hpkg` 软件包前端。
-   - 严禁引入 `vxe-table` 等重型表格包，统一使用 `@harbor/ui` 轻量虚拟滚动 `<DataGrid>`；视觉严格遵循 Windows 11 Fluent Design 双模语义 CSS Token 与 `gsap`（`^3.15.0`）合成层克制动效。
+2. **Vue 3 原生桌面与 `:82` 双源跨源沙箱**：
+   - `web/` 桌面外壳（`web/apps/shell`）、共享组件库（`web/packages/ui`，含 `vxe-table` `useVbenVxeGrid`、`FormModal`、`AppIcon` 多层 `harbor:*` 矢量图标、`MotionTransition` / `useMotion` GSAP 动效、`theme.css`）以及 23 项 T0 基础系统应用（`web/applications/harbor-info` + `web/system-apps/*`）统一使用 **Vue 3 + Pinia + Vue Router** 构建，完整复刻 `HarborWorkbench` 桌面视觉与交互体验。
+   - **`:82` 跨源沙箱双路径物理隔离**：T0 系统 Vue 应用构建输出至 `system-packages/{appId}/{version}/`，经 `:82/system-packages/...` 只读分发；已安装的 `.hpkg` 软件包前端输出至 `public-packages/{appId}/{version}/`，经 `:82/packages/...` 只读分发。所有跨源应用统一通过 `@harbor/desktop-sdk`（`postMessage` 受控协议）与 `:81` Shell 通信，全栈 `.hpkg` 通过 `client.appBackend.request(...)` 转发至内核按需唤醒的 UDS 进程。
+   - 视觉严格遵循 Windows 11 Fluent Design 双模语义 CSS Token 与 `gsap`（`^3.15.0`）合成层克制动效；浏览器本地缓存启用 OPFS SQLite（安全上下文），并在纯 HTTP IP 下自动平滑降级为 IndexedDB / 内存，实时双写同步至内核 `os_core.db`。
 
 3. **极简 OS 权限模型**：
    - 彻底废除应用内行级、列级、字段脱敏与按钮级权限目录（`module.jsonc`）。
@@ -33,7 +33,7 @@
 
 6. **全栈原生国际化（i18n）强制支持**：
    - 全仓内置 **`zh-CN`（简体中文，默认）** 与 **`en-US`（English）** 完整双语字典并支持扩展任意 BCP-47 语言标识；严禁在 Svelte 5 组件模板、交互提示或系统工具目录中硬编码未接入 `t(...)` 字典的单一语言用户可见文案。
-   - 桌面 Shell 与 T0 系统工具通过 Svelte 5 `$state` 语言信号实现**免刷新实时热切换**，同时经 `@harbor/app-sdk` 的 `locale-changed` 消息向全部打开的 `:82` `.hpkg` 窗口广播当前语言；时间、日期与数值统一结合当前 `locale` 与桌面 `timeZoneId` 使用 `Intl` 标准格式化。
+   - 桌面 Shell 与 T0 系统工具支持**免刷新实时语言与时区同步**，同时向全部打开的 `:82` 窗口广播事件；时间、日期与数值统一结合当前 `locale` 与桌面 `timeZoneId` 使用 `Intl` 标准格式化。
    - `.hpkg` 清单 `manifest.json` 支持 `locales` 多语言名称与描述映射；微内核后端 API 统一返回稳定机器错误码 `code` 并依据请求 `Accept-Language`（及用户持久化的 `preferred_locale`）通过零反射字典返回本地化 `message`。
 
 ## 二、 C# 编码规范与强制门禁

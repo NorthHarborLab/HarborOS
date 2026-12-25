@@ -1,0 +1,22 @@
+{
+  "id": "personal-center",
+  "packageName": "@harbor/personal-center",
+  "menuId": "system",
+  "name": "个人中心",
+  "description": "维护本人资料、通知策略、密码、多因素认证、会话与受信任设备",
+  "icon": "CircleUserRound",
+  "version": "1.1.37",
+  "entry": "index.html",
+  "protocolVersion": 1,
+  "permissions": [],
+  "personalProfile": "edit",
+  "selfService": true,
+  "defaultSize": {
+    "width": 860,
+    "height": 600
+  },
+  "minSize": {
+    "width": 560,
+    "height": 420
+  }
+}

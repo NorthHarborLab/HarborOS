@@ -32,12 +32,15 @@ internal sealed partial class CoreApi
     private async Task<DesktopCatalogItemDto[]> Catalog()
     {
         var locale = KernelLocalizer.Locale(context);
-        var items = SystemAppCatalog.Items(locale);
-        var ids = items.Select(i => i.Id).ToHashSet(StringComparer.Ordinal);
         var origin = ThreeOriginResolver.BuildDesktopConfig(context, options, KernelApplication.KernelVersion).PackageOrigin;
+        var items = SystemAppCatalog.Items(locale)
+            .Select(i => i with { EntryUrl = $"{origin}/system-packages/{i.Id}/{i.Version}/index.html" })
+            .ToList();
+        var ids = items.Select(i => i.Id).ToHashSet(StringComparer.Ordinal);
         var packages = await db.QueryListAsync("""
-            SELECT app_id,active_version,manifest_json FROM installed_apps WHERE enabled=1 ORDER BY app_id
-            """, row => (Id: row.GetString(0), Version: row.GetString(1), Json: row.GetString(2)), cancellationToken: Ct);
+            SELECT app_id,active_version,manifest_json,has_backend FROM installed_apps WHERE enabled=1 ORDER BY app_id
+            """, row => (Id: row.GetString(0), Version: row.GetString(1), Json: row.GetString(2), HasBackend: row.GetBoolean(3)), cancellationToken: Ct);
+        var installedCat = new AppNavigationCategoryDto("packages", locale == "en-US" ? "Installed Apps" : "已安装软件", "Package", 90);
         foreach (var package in packages)
         {
             if (!ids.Add(package.Id))
@@ -66,7 +69,8 @@ internal sealed partial class CoreApi
                 manifest.DefaultSize, manifest.MinSize, false, url, text?.Description ?? manifest.Description,
                 manifest.Widgets?.Select(w => w with { Name = w.Locales?.GetValueOrDefault(locale)?.Name ?? w.Name }).ToArray() ?? [],
                 manifest.FileHandlers?.Select(h => h with { Name = h.Locales?.GetValueOrDefault(locale)?.Name ?? h.Name }).ToArray() ?? [],
-                true));
+                true, Version: package.Version, ProtocolVersion: 1, Permissions: [], OptionalPermissions: [],
+                Navigation: new AppNavigationDto(true, 100, [installedCat]), HpkgBackend: package.HasBackend));
         }
 
         var grants = User.Profile.GrantedAppIds.ToHashSet(StringComparer.Ordinal);
@@ -77,8 +81,16 @@ internal sealed partial class CoreApi
     /// 获取当前桌面目录
     /// </summary>
     /// <returns>可见软件列表</returns>
-    private async Task<IResult> Desktop() => await Authenticate(null, false) ??
-        Results.Json(new DesktopCatalogResponse(await Catalog()), KernelJsonContext.Default.DesktopCatalogResponse);
+    private async Task<IResult> Desktop()
+    {
+        if (await Authenticate(null, false) is { } failure)
+        {
+            return failure;
+        }
+
+        var items = await Catalog();
+        return Results.Json(new DesktopCatalogResponse(items, items), KernelJsonContext.Default.DesktopCatalogResponse);
+    }
 
     /// <summary>
     /// 构建存储条目的附加认证数据
@@ -119,20 +131,41 @@ internal sealed partial class CoreApi
     /// <returns>应用数量和时间</returns>
     private Task<IResult> Mutate(DesktopMutationRequest input) => Write(async tx =>
     {
-        if (input.Mutations == null || input.Mutations.Any(m => m == null || string.IsNullOrWhiteSpace(m.AppId) ||
+        var mutations = input.Mutations ?? [];
+        var clearApps = input.ClearAppIds ?? [];
+        if (mutations.Any(m => m == null || string.IsNullOrWhiteSpace(m.AppId) ||
             m.AppId.Contains(':') || string.IsNullOrWhiteSpace(m.Key) ||
-            (m.ValueJson != null && Encoding.UTF8.GetByteCount(m.ValueJson) > 256 * 1024)))
+            (m.ValueJson != null && Encoding.UTF8.GetByteCount(m.ValueJson) > 256 * 1024)) ||
+            clearApps.Any(a => string.IsNullOrWhiteSpace(a) || a.Contains(':')))
         {
             return Error();
         }
 
         var now = Now;
-        foreach (var m in input.Mutations)
+        var applied = 0;
+        if (input.ClearAccount)
         {
-            await Store(tx, m, now);
+            applied += await tx.ExecuteAsync("DELETE FROM desktop_storage WHERE account_id=$id",
+                p => p.AddWithValue("$id", User.Profile.Id), Ct);
         }
 
-        return Results.Json(new DesktopMutationResponse(input.Mutations.Length, now),
+        foreach (var appId in clearApps.Distinct(StringComparer.Ordinal))
+        {
+            applied += await tx.ExecuteAsync("DELETE FROM desktop_storage WHERE account_id=$id AND app_id=$app",
+                p =>
+                {
+                    p.AddWithValue("$id", User.Profile.Id);
+                    p.AddWithValue("$app", appId);
+                }, Ct);
+        }
+
+        foreach (var m in mutations)
+        {
+            await Store(tx, m, now);
+            applied += 1;
+        }
+
+        return Results.Json(new DesktopMutationResponse(applied, now),
             KernelJsonContext.Default.DesktopMutationResponse);
     });
 

@@ -1,0 +1,39 @@
+{
+  "name": "@harbor/host-disks",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --config vite.config.ts",
+    "preview": "vite preview --config vite.config.ts",
+    "build": "vite build --config vite.config.ts",
+    "lint": "eslint . --max-warnings=0",
+    "format": "oxfmt .",
+    "format:check": "oxfmt --check .",
+    "typecheck": "vue-tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "package": "desktop-package"
+  },
+  "dependencies": {
+    "@harbor/desktop-sdk": "file:vendor/harbor-desktop-sdk-1.0.218.tgz",
+    "lucide-vue-next": "^0.577.0",
+    "vue": "^3.5.34"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.33.0",
+    "@types/json-bigint": "^1.0.4",
+    "@types/node": "^24.3.0",
+    "@types/qrcode": "^1.5.6",
+    "@vitejs/plugin-vue": "^6.0.1",
+    "eslint": "^9.33.0",
+    "eslint-plugin-vue": "^10.4.0",
+    "globals": "^16.3.0",
+    "oxfmt": "^0.71.0",
+    "typescript": "~5.9.2",
+    "typescript-eslint": "^8.40.0",
+    "vite": "^7.1.3",
+    "vitest": "^4.1.7",
+    "vue-tsc": "^3.0.6"
+  },
+  "packageManager": "pnpm@10.26.0"
+}

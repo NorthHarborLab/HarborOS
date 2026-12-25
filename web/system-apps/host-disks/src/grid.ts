@@ -1,0 +1,53 @@
+import {
+  useVbenVxeGrid,
+  type VxeGridQueryResult,
+  type VxeTableGridOptions,
+} from "@harbor/desktop-sdk/ui/grid";
+import { onMounted, watch, type WatchSource } from "vue";
+import { useWorkspace } from "./api";
+import { message } from "./rules";
+export function useDiskGrid<T extends object>(
+  columns: VxeTableGridOptions<T>["columns"],
+  source: WatchSource,
+  load: (page: number, size: number) => T[] | Promise<T[] | VxeGridQueryResult<T>>,
+  paged = false,
+) {
+  const w = useWorkspace();
+  const pair = useVbenVxeGrid<T>({
+    permissionResource: "host.disk",
+    tableFeatures: { export: false, refresh: false, settings: false, filter: false, views: false },
+    gridOptions: {
+      columns,
+      height: "100%",
+      showOverflow: "ellipsis",
+      toolbarConfig: { enabled: false },
+      pagerConfig: { enabled: paged, pageSize: 20 },
+      proxyConfig: {
+        response: { list: "result" },
+        ajax: {
+          query: async ({ page }) => {
+            try {
+              const data = await load(page?.currentPage ?? 1, page?.pageSize ?? 20);
+              return Array.isArray(data) ? { result: data, page: { total: data.length } } : data;
+            } catch (e) {
+              w.notice = message(e);
+              return { page: { total: 0 }, result: [] };
+            }
+          },
+        },
+      },
+    },
+  });
+  const api = pair[1];
+  onMounted(() => {
+    if (api.isMounted) void api.query();
+  });
+  watch(
+    source,
+    () => {
+      if (api.isMounted) void api.query();
+    },
+    { flush: "post" },
+  );
+  return pair;
+}

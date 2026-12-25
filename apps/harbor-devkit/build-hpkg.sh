@@ -6,13 +6,17 @@ if (( $# != 0 && $# != 3 )); then
   exit 2
 fi
 
+if ! command -v node >/dev/null 2>&1 && [[ -d "/home/hope/infrastructure/toolchains/node-v24.22.2-linux-x64/bin" ]]; then
+  export PATH="/home/hope/infrastructure/toolchains/node-v24.22.2-linux-x64/bin:$PATH"
+fi
+
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 stage="$root/stage"
 dotnet publish "$root/server/Harbor.DevKit.Server.csproj" -c Release -r linux-x64 -p:RestoreLockedMode=true
 (
   cd "$root/web"
-  npm ci --no-fund --no-audit --prefer-offline
-  npm run build
+  pnpm install --frozen-lockfile --prefer-offline --ignore-scripts
+  pnpm run build
 )
 
 # Only stage the executable, never symbols, source files or old hashed assets.

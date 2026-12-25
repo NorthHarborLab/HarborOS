@@ -1,0 +1,56 @@
+nginx	NGINX	NGINX 服务器	轻量、可扩展的 Web 服务器，可用作反向代理
+nginx-common	NGINX	NGINX 公共文件	NGINX Web 服务器和代理共用的配置与文件
+nginx-core	NGINX Core	NGINX 核心版	标准版 NGINX Web 和代理服务器
+nginx-light	NGINX Light	NGINX 精简版	提供基本功能的 NGINX Web 和代理服务器
+nginx-full	NGINX Full	NGINX 完整版	带第三方模块的标准版 NGINX Web 和代理服务器
+nginx-extras	NGINX Extras	NGINX 扩展版	带扩展模块的 NGINX Web 和代理服务器
+nginx-dev	NGINX	NGINX 开发包	开发 NGINX 模块所用的头文件
+nginx-doc	NGINX	NGINX 文档	NGINX Web 和代理服务器文档
+nginx-confgen	NGINX Confgen	NGINX 配置生成器	为 NGINX 配置文件提供宏语言和预处理工具
+nginx-snippets	NGINX Snippets	NGINX 配置片段	常用的 NGINX 配置片段
+libnginx-mod-http-geoip2	NGINX GeoIP2	NGINX IP 地理定位模块	为 HTTP 请求提供基于 IP 的地理位置查询
+libnginx-mod-http-image-filter	NGINX Image Filter	NGINX 图像处理模块	处理 HTTP 响应中的图像
+libnginx-mod-http-xslt-filter	NGINX XSLT Filter	NGINX XSLT 转换模块	使用 XSLT 转换 HTTP 响应中的 XML 文档
+libnginx-mod-mail	NGINX Mail	NGINX 邮件代理模块	提供邮件协议代理功能
+libnginx-mod-stream	NGINX Stream	NGINX 流代理模块	代理 TCP 和 UDP 流量
+libnginx-mod-stream-geoip2	NGINX Stream GeoIP2	NGINX 流地理定位模块	为流代理提供基于 IP 的地理位置查询
+krb5-locales	MIT Kerberos	MIT Kerberos 语言包	为 MIT Kerberos 提供多语言支持
+libgssapi-krb5-2	MIT Kerberos	MIT Kerberos 安全接口库	为 GSS-API 提供 Kerberos 5 认证机制
+libk5crypto3	MIT Kerberos	MIT Kerberos 加密库	提供 Kerberos 运行时所需的加密功能
+libkrb5-3	MIT Kerberos	MIT Kerberos 运行库	为应用程序提供 Kerberos 身份认证功能
+libkrb5support0	MIT Kerberos	MIT Kerberos 支持库	为 Kerberos 运行库提供通用支持功能
+apt	APT	高级软件包工具	用于查询、安装、更新及卸载软件包的命令行工具
+dpkg	dpkg	Debian 软件包管理器	安装、卸载和管理本地 Debian 软件包
+curl	curl	curl 数据传输工具	使用 URL 在命令行中传输数据
+wget	GNU Wget	文件下载工具	从网络下载文件
+git	Git	Git 版本控制系统	快速、可扩展的分布式版本控制系统
+openssh-server	OpenSSH Server	OpenSSH 服务端	通过 SSH 提供安全的远程登录服务
+openssh-client	OpenSSH Client	OpenSSH 客户端	通过 SSH 连接远程主机并传输文件
+openssl	OpenSSL	OpenSSL 工具包	管理证书、密钥并执行加密操作的命令行工具
+docker.io	Docker	Docker 容器引擎	在 Linux 上运行和管理容器
+containerd	containerd	容器运行时	管理容器的镜像、运行和生命周期
+podman	Podman	Podman 容器管理工具	管理容器、容器组和镜像
+apache2	Apache HTTP Server	阿帕奇网页服务器	提供 HTTP 网站服务，支持模块扩展
+caddy	Caddy	Caddy 网站服务器	支持自动 HTTPS 的 Web 服务器和反向代理
+haproxy	HAProxy	高可用代理	提供 TCP 和 HTTP 负载均衡与反向代理
+redis-server	Redis Server	Redis 数据库服务端	通过网络提供可持久化的键值数据库服务
+redis-tools	Redis Tools	Redis 工具集	包含 Redis 命令行客户端及管理工具
+postgresql	PostgreSQL	PostgreSQL 数据库	安装受支持版本的对象关系型数据库服务器
+mariadb-server	MariaDB Server	MariaDB 数据库服务端	提供兼容 MySQL 的关系型数据库服务
+default-mysql-server	MySQL-compatible Server	默认 MySQL 兼容数据库服务端	安装发行版默认的 MySQL 兼容数据库服务器
+sqlite3	SQLite	SQLite 数据库命令行工具	在命令行中查询和管理 SQLite 数据库文件
+htop	htop	交互式进程查看器	实时查看进程及其 CPU 和内存使用情况
+jq	jq	JSON 处理工具	在命令行中筛选和转换 JSON 数据
+vim	Vim	Vim 文本编辑器	功能丰富的 Vi 兼容文本编辑器
+nano	GNU nano	nano 文本编辑器	易于使用的终端文本编辑器
+python3	Python 3	Python 3 解释器	提供系统默认的 Python 3 解释器
+nodejs	Node.js	Node.js 运行环境	在浏览器外运行 JavaScript 程序
+bash	GNU Bash	Bash 命令解释器	执行交互式命令和 Shell 脚本
+systemd	systemd	系统和服务管理器	负责 Linux 系统启动、服务管理和进程监控
+libc6	GNU C Library	GNU C 运行库	为 Linux 程序提供标准 C 库及运行时支持
+coreutils	GNU Coreutils	GNU 核心工具集	提供常用文件、文本和系统命令
+ca-certificates	CA Certificates	根证书集合	提供常用的受信任证书颁发机构证书
+sudo	sudo	授权提权工具	允许获授权的用户以其他用户身份执行命令
+rsync	rsync	文件同步工具	在本地或远程主机之间增量同步文件
+tar	GNU tar	归档工具	创建、读取和解包 tar 归档文件
+unzip	UnZip	ZIP 解压工具	列出、测试并解压 ZIP 归档文件

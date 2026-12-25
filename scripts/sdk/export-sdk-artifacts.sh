@@ -15,14 +15,16 @@ dotnet pack "${ROOT_DIR}/sdk/Harbor.AppSdk/Harbor.AppSdk.csproj" \
   -o "${NUGET_OUT}" \
   -v q
 
-(
-  cd "${ROOT_DIR}/web/packages/app-sdk"
-  pnpm pack --pack-destination "${NPM_OUT}" >/dev/null
-)
-
-(
-  cd "${ROOT_DIR}/web/packages/ui"
-  pnpm pack --pack-destination "${NPM_OUT}" >/dev/null
-)
+SDK_VERSION="$(node -p "require('${ROOT_DIR}/web/packages/module-sdk/package.json').version")"
+SDK_TGZ="${ROOT_DIR}/web/.artifacts/sdk/harbor-desktop-sdk-${SDK_VERSION}.tgz"
+if [[ ! -f "${SDK_TGZ}" ]]; then
+  (
+    cd "${ROOT_DIR}/web"
+    node scripts/build-sdk.mjs
+  )
+fi
+rm -f "${NPM_OUT}"/harbor-desktop-sdk*.tgz
+cp -f "${SDK_TGZ}" "${NPM_OUT}/harbor-desktop-sdk-${SDK_VERSION}.tgz"
+cp -f "${SDK_TGZ}" "${NPM_OUT}/harbor-desktop-sdk.tgz"
 
 echo "Exported HarborOS SDK artifacts to ${ROOT_DIR}/.artifacts/sdk/"

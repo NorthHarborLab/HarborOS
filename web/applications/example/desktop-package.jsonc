@@ -1,0 +1,24 @@
+{
+  "id": "desktop-example",
+  "packageName": "@harbor/desktop-example",
+  "menuId": "laboratory",
+  "name": "桌面实验室",
+  "description": "桌面 SDK 通用能力交互实验与验证",
+  "icon": "FlaskConical",
+  "version": "1.1.34",
+  "entry": "index.html",
+  "protocolVersion": 1,
+  "permissions": [],
+  "notificationScope": "module",
+  "defaultSize": {
+    "width": 1100,
+    "height": 760
+  },
+  "minSize": {
+    "width": 480,
+    "height": 560
+  },
+  "personalProfile": "edit",
+  "systemStatus": true,
+  "optionalPermissions": ["desktop.package/read"]
+}

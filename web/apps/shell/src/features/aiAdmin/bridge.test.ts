@@ -1,0 +1,229 @@
+import { expect, it } from "vitest";
+import type { DesktopAiAdminKind, DesktopAiRequest } from "@desktop/contracts";
+import { check, http, manifest, options, reply } from "../identityAdministration/kernelTest";
+import { canUseAiManagement, createAiManagementBridge } from "./bridge";
+const root = "/api/system/ai";
+const providerInput = {
+  name: "Test",
+  protocol: "mock",
+  baseUrl: "mock://test",
+  secretKeyRef: null,
+  enabled: true,
+};
+const provider = { ...providerInput, id: "9007199254740993", updatedAtMs: 7 };
+const modelInput = {
+  providerId: provider.id,
+  logicalName: "demo",
+  upstreamModel: "actual",
+  inputPricePer1M: "1.250000001",
+  outputPricePer1M: "2",
+  isDefault: true,
+  enabled: true,
+};
+const model = { ...modelInput, id: "12", providerName: "Test" };
+const config = { providers: [provider], models: [model] };
+const chat: DesktopAiRequest = {
+  model: "demo",
+  mode: "complete",
+  requiredCapabilities: "text",
+  scene: "test",
+  messages: [
+    { role: "System", parts: [{ type: "text", text: "instruction" }] },
+    {
+      role: "User",
+      parts: [
+        { type: "text", text: "he" },
+        { type: "text", text: "llo" },
+      ],
+    },
+  ],
+};
+const completion = {
+  modelLogicalName: "demo",
+  reply: "Hi",
+  promptTokens: 4,
+  completionTokens: 1,
+  costDecimal: "0.00000012",
+  durationMs: 42,
+};
+const bridge = (kind: DesktopAiAdminKind = "settings") =>
+  createAiManagementBridge({ ...options(), kind });
+it("requires matching AI app kinds but no independent write grants", () => {
+  const app = manifest({ aiManagement: "settings" });
+  expect(canUseAiManagement(app, app, ["read"], "settings", "ai.settings/edit")).toBe(true);
+  expect(canUseAiManagement(app, app, ["read"], "playground", "ai.model/read")).toBe(false);
+  expect(canUseAiManagement(app, app, [], "settings", "ai.settings/edit")).toBe(false);
+});
+it("maps config and enabled logical model options and keeps precise string prices", async () => {
+  reply(config, config);
+  const api = bridge();
+  expect(await api.settings()).toMatchObject({
+    providers: [{ code: provider.id }],
+    models: [
+      {
+        id: "demo",
+        provider: provider.id,
+        tokenPricing: { inputCacheMissPerMillion: "1.250000001" },
+      },
+    ],
+  });
+  expect(await api.models()).toMatchObject({
+    items: [{ id: "demo", enabled: true, upstreamModel: "actual", protocol: "mock" }],
+  });
+  check(0, "GET", root + "/config");
+  check(1, "GET", root + "/config");
+});
+it("uses native create, update and delete for providers and models with exact DTOs", async () => {
+  const api = bridge();
+  reply(provider, provider, model, model, undefined, undefined);
+  await api.createProvider(provider);
+  await api.updateProvider(provider.id, provider);
+  await api.createModel(model);
+  await api.updateModel(model.id, model);
+  await api.deleteModel(model.id);
+  await api.deleteProvider(provider.id);
+  check(0, "POST", root + "/providers", providerInput);
+  check(1, "PUT", root + "/providers/" + provider.id, providerInput);
+  check(2, "POST", root + "/models", modelInput);
+  check(3, "PUT", root + "/models/12", modelInput);
+  check(4, "DELETE", root + "/models/12");
+  check(5, "DELETE", root + "/providers/" + provider.id);
+});
+it("diffs desktop settings, preserving mock protocol, prices and default flag", async () => {
+  const api = bridge();
+  reply(config, config, model, config);
+  const settings = await api.settings();
+  await api.updateSettings({
+    version: settings.version!,
+    providers: settings.providers,
+    models: [{ ...settings.models![0]!, enabled: false }],
+  });
+  check(2, "PUT", root + "/models/12", { ...modelInput, enabled: false });
+  check(3, "GET", root + "/config");
+});
+it("deletes removed models before providers and reloads the configuration", async () => {
+  const api = bridge();
+  reply(config, config, undefined, undefined, { providers: [], models: [] });
+  const settings = await api.settings();
+  await api.updateSettings({ version: settings.version!, providers: [], models: [] });
+  check(2, "DELETE", root + "/models/12");
+  check(3, "DELETE", root + "/providers/" + provider.id);
+});
+it("refuses stale bulk replacements and writes from the playground", async () => {
+  const api = bridge();
+  reply(config, { ...config, models: [] });
+  const settings = await api.settings();
+  await expect(
+    api.updateSettings({ version: settings.version!, providers: [] }),
+  ).rejects.toMatchObject({ status: 409 });
+  await expect(bridge("playground").deleteProvider("1")).rejects.toMatchObject({ status: 403 });
+  expect(http).toHaveBeenCalledTimes(2);
+});
+it("posts text messages and maps completion usage", async () => {
+  reply(completion);
+  expect(await bridge("playground").complete({ ...chat, temperature: 0 })).toMatchObject({
+    model: "demo",
+    message: { role: "Assistant", parts: [{ type: "text", text: "Hi" }] },
+    usage: { inputTokens: "4", outputTokens: "1", totalTokens: "5" },
+  });
+  check(0, "POST", root + "/chat", {
+    modelLogicalName: "demo",
+    temperature: 0,
+    messages: [
+      { role: "system", content: "instruction" },
+      { role: "user", content: "hello" },
+    ],
+  });
+});
+it("adapts a nonstreaming kernel reply to desktop events", async () => {
+  const opts = options();
+  reply(completion);
+  await createAiManagementBridge({ ...opts, kind: "playground" }).stream(
+    { ...chat, mode: "stream" },
+    "request",
+  );
+  expect(opts.emitStream.mock.calls.map((call) => call[0].event)).toEqual([
+    "textdelta",
+    "usage",
+    "done",
+  ]);
+  expect(http).toHaveBeenCalledOnce();
+});
+it("pages recent invocations locally without losing decimal costs or IDs", async () => {
+  const item = {
+    id: "9007199254740993",
+    callerSource: "ai-playground",
+    modelLogicalName: "demo",
+    upstreamModel: "actual",
+    promptTokens: 2,
+    completionTokens: 1,
+    costDecimal: "0.00000000000000001",
+    durationMs: 5,
+    status: "success",
+    errorMessage: null,
+    createdAtMs: 1000,
+  };
+  const ledger = { items: [item], totalCostDecimal: item.costDecimal };
+  reply(ledger, ledger);
+  const api = bridge("invocations");
+  expect(await api.invocations({ page: 1, pageSize: 5 })).toMatchObject({
+    total: 1,
+    totalCostDecimal: item.costDecimal,
+    items: [
+      {
+        id: item.id,
+        costAmount: item.costDecimal,
+        model: "demo",
+        totalTokens: "3",
+        createdAt: "1970-01-01T00:00:01.000Z",
+      },
+    ],
+  });
+  expect(await api.usage({})).toMatchObject({
+    requestCount: "1",
+    succeededCount: "1",
+    totalTokens: "3",
+  });
+  check(0, "GET", root + "/invocations");
+  check(1, "GET", root + "/invocations");
+});
+it("replaces a new desktop provider code with the kernel ID before creating its model", async () => {
+  const api = bridge();
+  const empty = { providers: [], models: [] };
+  reply(empty, empty, provider, model, config);
+  const { version } = await api.settings();
+  await api.updateSettings({
+    version: version!,
+    providers: [
+      {
+        code: "local",
+        displayName: "Test",
+        allowInsecureHttp: false,
+        protocol: "openai-compatible",
+        baseUrl: "mock://test",
+        capabilities: "text",
+        maxDataImageBytes: 0,
+        timeoutSeconds: 60,
+        enabled: true,
+      },
+    ],
+    models: [
+      {
+        id: "demo",
+        provider: "local",
+        enabled: true,
+        upstreamModel: "actual",
+        capabilities: "text",
+        requestsPerMinute: 10,
+        maxConcurrent: 1,
+      },
+    ],
+  });
+  check(2, "POST", root + "/providers", { ...providerInput, protocol: "openai-compatible" });
+  check(3, "POST", root + "/models", {
+    ...modelInput,
+    inputPricePer1M: "0",
+    outputPricePer1M: "0",
+    isDefault: false,
+  });
+});

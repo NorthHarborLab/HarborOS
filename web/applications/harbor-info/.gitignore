@@ -1,0 +1,3 @@
+!/vendor/
+/vendor/*
+!/vendor/harbor-desktop-sdk-1.0.204.tgz

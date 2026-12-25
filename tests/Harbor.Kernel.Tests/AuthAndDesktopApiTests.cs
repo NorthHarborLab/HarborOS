@@ -46,7 +46,7 @@ public sealed class AuthAndDesktopApiTests : IAsyncDisposable
     /// </summary>
     private const string Member = """
         {"username":"alex","password":"password2","displayName":"Alex","isAdmin":false,"allowSudo":false,
-         "linuxUid":1001,"grantedAppIds":["harbor-file","harbor-terminal"]}
+         "linuxUid":1001,"grantedAppIds":["local-files","host-terminal"]}
         """;
 
     /// <summary>
@@ -169,9 +169,9 @@ public sealed class AuthAndDesktopApiTests : IAsyncDisposable
         Assert.Equal("请先登录", (await Send("auth/me", status: 401)).GetProperty("message").GetString());
         await Send("auth/bootstrap", Admin);
         var zh = (await Send("desktop/catalog")).GetProperty("items");
-        Assert.Equal(25, zh.GetArrayLength());
-        Assert.Equal("计算器", zh[0].GetProperty("name").GetString());
-        Assert.Equal(JsonValueKind.Null, zh[0].GetProperty("entryUrl").ValueKind);
+        Assert.Equal(23, zh.GetArrayLength());
+        Assert.Equal("个人中心", zh[0].GetProperty("name").GetString());
+        Assert.Equal("http://192.168.1.50:82/system-packages/personal-center/1.1.37/index.html", zh[0].GetProperty("entryUrl").GetString());
         await Db.ExecuteWriteAsync("""
             INSERT INTO installed_apps(app_id,name,active_version,publisher_key_id,manifest_json,installed_at_ms,updated_at_ms)
             VALUES('demo','示例','1.0','test',
@@ -180,10 +180,10 @@ public sealed class AuthAndDesktopApiTests : IAsyncDisposable
         client.DefaultRequestHeaders.AcceptLanguage.Clear();
         client.DefaultRequestHeaders.Add("Accept-Language", "en-US");
         var en = (await Send("desktop/catalog")).GetProperty("items");
-        Assert.Equal("Calculator", en[0].GetProperty("name").GetString());
-        Assert.Equal("Demo", en[25].GetProperty("name").GetString());
-        Assert.Equal("http://192.168.1.50:82/packages/demo/1.0/index.html", en[25].GetProperty("entryUrl").GetString());
-        Assert.Equal("计算器", (await Send("desktop/catalog?locale=zh-CN")).GetProperty("items")[0].GetProperty("name").GetString());
+        Assert.Equal("Personal Center", en[0].GetProperty("name").GetString());
+        Assert.Equal("Demo", en[23].GetProperty("name").GetString());
+        Assert.Equal("http://192.168.1.50:82/packages/demo/1.0/index.html", en[23].GetProperty("entryUrl").GetString());
+        Assert.Equal("个人中心", (await Send("desktop/catalog?locale=zh-CN")).GetProperty("items")[0].GetProperty("name").GetString());
     }
 
     /// <summary>
@@ -197,7 +197,7 @@ public sealed class AuthAndDesktopApiTests : IAsyncDisposable
         var root = (await Send("auth/me")).GetProperty("id").GetString();
         await Send("system/users", Member, 201);
         await Send("system/users", Member, 409);
-        Assert.Equal(19, (await Send("system/users")).GetProperty("assignableApps").GetArrayLength());
+        Assert.Equal(20, (await Send("system/users")).GetProperty("assignableApps").GetArrayLength());
         foreach (var change in new[] { "\"isAdmin\":false,\"status\":\"active\"", "\"isAdmin\":true,\"status\":\"disabled\"" })
         {
             var body = "{\"displayName\":\"Root\",\"allowSudo\":true,\"grantedAppIds\":[]," + change + "}";
@@ -207,7 +207,7 @@ public sealed class AuthAndDesktopApiTests : IAsyncDisposable
         await Send("auth/login", Member);
         var ids = (await Send("desktop/catalog")).GetProperty("items").EnumerateArray()
             .Select(i => i.GetProperty("id").GetString()!).ToArray();
-        Assert.Equal(["calculator", "calendar", "memos", "system-settings", "my-profile", "harbor-info", "harbor-file", "harbor-terminal"], ids);
+        Assert.Equal(["personal-center", "harbor-info", "notification-center", "local-files", "host-terminal"], ids);
         await Send("system/users", status: 403);
         await Send("auth/sudo", Member, 403);
     }

@@ -1,6 +1,5 @@
-import { mount } from "svelte";
-import "@harbor/app-sdk/theme.css";
-import "./style.css";
-import App from "./App.svelte";
+import "@harbor/desktop-sdk/ui/theme.css";
+import { createApp } from "vue";
+import App from "./App.vue";
 
-mount(App, { target: document.getElementById("app")! });
+createApp(App).mount("#app");

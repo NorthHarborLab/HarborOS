@@ -31,6 +31,8 @@ internal sealed partial class CoreApi
             api.WithAccess(null, () => api.MarkRead(false), "inbox.read")));
         routes.MapPost("/desktop/inbox/read-all", invoke(api =>
             api.WithAccess(null, () => api.MarkRead(true), "inbox.read-all")));
+        routes.MapPost("/desktop/inbox/clear", invoke(api =>
+            api.WithAccess(null, async () => await api.ClearInbox(await api.Read(KernelJsonContext.Default.ClearInboxRequest)), "inbox.clear")));
     }
 
     /// <summary>
@@ -214,5 +216,30 @@ internal sealed partial class CoreApi
             p.AddWithValue("$id", TargetId);
         }, Ct);
         return Results.NoContent();
+    }
+
+    /// <summary>
+    /// 清理当前账号的个人站内信并将共享公告标记为已读
+    /// </summary>
+    /// <param name="input">清理范围请求</param>
+    /// <returns>清理后的收件箱摘要</returns>
+    private async Task<IResult> ClearInbox(ClearInboxRequest input)
+    {
+        if (input.Scope is not ("read" or "all"))
+        {
+            return Error();
+        }
+
+        var all = input.Scope == "all";
+        await Ops.ExecuteWriteAsync("""
+            DELETE FROM inbox_messages WHERE account_id=$account AND ($all OR is_read=1);
+            INSERT OR IGNORE INTO inbox_receipts(message_id,account_id)
+                SELECT id,$account FROM inbox_messages WHERE account_id IS NULL AND ($all OR is_read=1)
+            """, p =>
+        {
+            p.AddWithValue("$account", User.Profile.Id);
+            p.AddWithValue("$all", all);
+        }, Ct);
+        return await Inbox();
     }
 }

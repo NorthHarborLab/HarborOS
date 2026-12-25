@@ -1,0 +1,459 @@
+import type {
+  DesktopAiAdmin,
+  DesktopAiAdminKind,
+  DesktopAiInvocationQuery,
+  DesktopAiModel,
+  DesktopAiRequest,
+  DesktopAiSettings,
+  DesktopAiStreamEvent,
+  DesktopAiUsageQuery,
+  DesktopAiInvocation,
+  DesktopAiPage,
+} from "@desktop/contracts";
+import { createSnowflakeId, type AppManifest } from "@desktop/core";
+import {
+  appAccess,
+  kernelClient,
+  pageOf,
+  required,
+  unsupported,
+} from "../identityAdministration/kernel";
+
+const reads: Record<DesktopAiAdminKind, string> = {
+  settings: "ai.settings/read",
+  playground: "ai.model/read",
+  invocations: "ai.invocation/read",
+  jobs: "ai.job/read",
+};
+export function canUseAiManagement(
+  running: AppManifest,
+  installed: AppManifest | undefined,
+  permissions: readonly string[],
+  kind: DesktopAiAdminKind,
+  permission: string,
+) {
+  return appAccess((app) => !!kind && app.aiManagement === kind)(
+    running,
+    installed,
+    permissions,
+    permission,
+  );
+}
+interface ProviderInput {
+  name: string;
+  protocol: string;
+  baseUrl: string;
+  secretKeyRef: string | null;
+  enabled: boolean;
+}
+interface Provider extends ProviderInput {
+  id: string;
+  updatedAtMs: number;
+}
+interface ModelInput {
+  providerId: string;
+  logicalName: string;
+  upstreamModel: string;
+  inputPricePer1M: string;
+  outputPricePer1M: string;
+  isDefault: boolean;
+  enabled: boolean;
+}
+interface Model extends ModelInput {
+  id: string;
+  providerName: string;
+}
+interface Config {
+  providers: Provider[];
+  models: Model[];
+}
+interface Tokens {
+  promptTokens: number;
+  completionTokens: number;
+}
+interface Completion extends Tokens {
+  modelLogicalName: string;
+  reply: string;
+  costDecimal: string;
+  durationMs: number;
+}
+interface Invocation extends Omit<Completion, "reply"> {
+  id: string;
+  callerSource: string;
+  upstreamModel: string;
+  status: string;
+  errorMessage: string | null;
+  createdAtMs: number;
+}
+interface Ledger {
+  items: Invocation[];
+  totalCostDecimal: string;
+}
+type Chat = DesktopAiRequest & { temperature?: number | null };
+type SettingsModel = DesktopAiModel & { isDefault?: boolean; kernelId?: string };
+interface AiBridge extends DesktopAiAdmin {
+  config(): Promise<Config>;
+  createProvider(input: ProviderInput): Promise<Provider>;
+  updateProvider(id: string, input: ProviderInput): Promise<Provider>;
+  deleteProvider(id: string): Promise<void>;
+  createModel(input: ModelInput): Promise<Model>;
+  updateModel(id: string, input: ModelInput): Promise<Model>;
+  deleteModel(id: string): Promise<void>;
+  complete(input: Chat): ReturnType<DesktopAiAdmin["complete"]>;
+  invocations(
+    query: DesktopAiInvocationQuery,
+  ): Promise<DesktopAiPage<DesktopAiInvocation> & { totalCostDecimal: string }>;
+}
+const root = "/api/system/ai";
+const fields = ["providers", "models"];
+function tokens({ promptTokens, completionTokens }: Tokens) {
+  return {
+    inputTokens: String(promptTokens),
+    outputTokens: String(completionTokens),
+    totalTokens: String(promptTokens + completionTokens),
+  };
+}
+function summary(rows: Invocation[]) {
+  const total = rows.reduce(
+    (sum, item) => ({
+      promptTokens: sum.promptTokens + item.promptTokens,
+      completionTokens: sum.completionTokens + item.completionTokens,
+    }),
+    { promptTokens: 0, completionTokens: 0 },
+  );
+  const succeeded = rows.filter((row) => row.status === "success").length;
+  return {
+    ...tokens(total),
+    requestCount: String(rows.length),
+    succeededCount: String(succeeded),
+    failedCount: String(rows.length - succeeded),
+  };
+}
+function filter(rows: Invocation[], query: DesktopAiInvocationQuery | DesktopAiUsageQuery) {
+  return rows.filter(
+    (row) =>
+      (!query.model || row.modelLogicalName === query.model) &&
+      (!query.scene || row.callerSource === query.scene) &&
+      (!query.status || row.status === query.status) &&
+      (!query.from || row.createdAtMs >= Date.parse(query.from)) &&
+      (!query.to || row.createdAtMs <= Date.parse(query.to)),
+  );
+}
+function providerBody({
+  name,
+  protocol,
+  baseUrl,
+  secretKeyRef,
+  enabled,
+}: ProviderInput): ProviderInput {
+  return { name, protocol, baseUrl, secretKeyRef, enabled };
+}
+function modelBody({
+  providerId,
+  logicalName,
+  upstreamModel,
+  inputPricePer1M,
+  outputPricePer1M,
+  isDefault,
+  enabled,
+}: ModelInput): ModelInput {
+  return {
+    providerId,
+    logicalName,
+    upstreamModel,
+    inputPricePer1M,
+    outputPricePer1M,
+    isDefault,
+    enabled,
+  };
+}
+
+export function createAiManagementBridge(options: {
+  kind: DesktopAiAdminKind;
+  signal: AbortSignal;
+  active(): boolean;
+  can(permission: string): boolean;
+  onChanged(): Promise<void>;
+  emitStream(event: DesktopAiStreamEvent): void;
+}): AiBridge {
+  const client = (...kinds: DesktopAiAdminKind[]) =>
+    kernelClient(options, () => kinds.includes(options.kind) && options.can(reads[options.kind]));
+  const settings = client("settings");
+  const playground = client("playground");
+  const invocations = client("invocations");
+  const configReader = client("settings", "playground");
+  let stream: AbortController | undefined;
+  let snapshot: { version: string; config: Config } | undefined;
+  const providersByModel = new Map<string, string>();
+  async function config() {
+    const data = await configReader.send<Config>(root + "/config");
+    providersByModel.clear();
+    for (const row of data.models) providersByModel.set(row.logicalName, row.providerName);
+    return data;
+  }
+  const ledger = () => invocations.send<Ledger>(root + "/invocations");
+  const saveProvider = (input: ProviderInput, id?: string) =>
+    settings.send<Provider>(
+      root + "/providers" + (id ? "/" + encodeURIComponent(id) : ""),
+      id ? "PUT" : "POST",
+      providerBody(input),
+    );
+  const saveModel = (input: ModelInput, id?: string) =>
+    settings.send<Model>(
+      root + "/models" + (id ? "/" + encodeURIComponent(id) : ""),
+      id ? "PUT" : "POST",
+      modelBody(input),
+    );
+  const remove = (resource: "providers" | "models", id: string) =>
+    settings.send<void>(root + "/" + resource + "/" + encodeURIComponent(id), "DELETE");
+
+  async function readSettings(): Promise<DesktopAiSettings> {
+    settings.ensure();
+    const data = await config();
+    snapshot = { version: createSnowflakeId(), config: data };
+    return {
+      id: "global",
+      version: snapshot.version,
+      readableFields: [...fields],
+      editableFields: [...fields],
+      providers: data.providers.map((row) => ({
+        code: row.id,
+        displayName: row.name,
+        enabled: row.enabled,
+        baseUrl: row.baseUrl,
+        secretReference: row.secretKeyRef,
+        protocol: "openai-compatible",
+        kernelProtocol: row.protocol,
+        capabilities: "text",
+        timeoutSeconds: 60,
+        allowInsecureHttp: row.baseUrl.startsWith("http:"),
+        maxDataImageBytes: 0,
+      })),
+      models: data.models.map((row): SettingsModel => ({
+        id: row.logicalName,
+        kernelId: row.id,
+        provider: row.providerId,
+        upstreamModel: row.upstreamModel,
+        isDefault: row.isDefault,
+        enabled: row.enabled,
+        capabilities: "text",
+        maxConcurrent: 1,
+        requestsPerMinute: 0,
+        tokenPricing: {
+          // The kernel supplies unit prices without a currency.
+          currency: "XXX",
+          inputCacheHitPerMillion: row.inputPricePer1M,
+          inputCacheMissPerMillion: row.inputPricePer1M,
+          outputPerMillion: row.outputPricePer1M,
+        },
+      })),
+    };
+  }
+  async function chat(input: Chat, signal = options.signal) {
+    playground.ensure();
+    const messages = input.messages.map((message) => {
+      if (message.role === "Tool" || message.parts.some((part) => part.type !== "text"))
+        throw new Error("unsupported_chat_content");
+      return {
+        role: message.role.toLowerCase(),
+        content: message.parts.map((part) => part.text).join(""),
+      };
+    });
+    const result = await playground.send<Completion>(
+      root + "/chat",
+      "POST",
+      { modelLogicalName: input.model, messages, temperature: input.temperature ?? null },
+      signal,
+    );
+    signal.throwIfAborted();
+    return {
+      model: result.modelLogicalName,
+      provider: providersByModel.get(result.modelLogicalName) ?? "",
+      message: {
+        role: "Assistant" as const,
+        parts: [{ type: "text" as const, text: result.reply }],
+      },
+      usage: tokens(result),
+      finishReason: "stop",
+      costDecimal: result.costDecimal,
+      durationMs: result.durationMs,
+    };
+  }
+  return {
+    config,
+    createProvider: (input) => settings.write(() => saveProvider(input)),
+    updateProvider: (id, input) => settings.write(() => saveProvider(input, id)),
+    deleteProvider: (id) => settings.write(() => remove("providers", id)),
+    createModel: (input) => settings.write(() => saveModel(input)),
+    updateModel: (id, input) => settings.write(() => saveModel(input, id)),
+    deleteModel: (id) => settings.write(() => remove("models", id)),
+    async providerSecretRecords() {
+      const { items } = await settings.send<{ items: { secretKey: string }[] }>(
+        "/api/system/secrets",
+      );
+      return items.map((item) => item.secretKey);
+    },
+    settings: readSettings,
+    async settingsEditAccess() {
+      settings.ensure();
+      return { editableFields: [...fields] };
+    },
+    updateSettings: (input) =>
+      settings.write(async () => {
+        // A desktop save replaces each supplied collection. Refuse a stale snapshot before diffing.
+        if (input.cliEngines?.length) return unsupported();
+        const current = await config();
+        if (
+          !snapshot ||
+          snapshot.version !== input.version ||
+          JSON.stringify(snapshot.config) !== JSON.stringify(current)
+        )
+          throw Object.assign(new Error("settings_changed"), { status: 409, code: "CONFLICT" });
+        const ids = new Map(current.providers.map((row) => [row.id, row.id]));
+        for (const provider of input.providers ?? []) {
+          const old = current.providers.find((row) => row.id === provider.code);
+          const next: ProviderInput = {
+            name: provider.displayName ?? provider.code,
+            protocol: old?.protocol === "mock" ? "mock" : provider.protocol,
+            baseUrl: provider.baseUrl,
+            secretKeyRef: provider.secretReference ?? null,
+            enabled: provider.enabled,
+          };
+          if (!old || JSON.stringify(providerBody(old)) !== JSON.stringify(next)) {
+            ids.set(provider.code, (await saveProvider(next, old?.id)).id);
+          }
+        }
+        if (input.models) {
+          const keep = new Set<string>();
+          for (const model of input.models as SettingsModel[]) {
+            const old = current.models.find((row) =>
+              model.kernelId ? row.id === model.kernelId : row.logicalName === model.id,
+            );
+            if (old) keep.add(old.id);
+            const next: ModelInput = {
+              providerId: required(ids.get(model.provider)),
+              logicalName: model.id,
+              upstreamModel: model.upstreamModel,
+              inputPricePer1M:
+                model.tokenPricing?.inputCacheMissPerMillion ?? old?.inputPricePer1M ?? "0",
+              outputPricePer1M:
+                model.tokenPricing?.outputPerMillion ?? old?.outputPricePer1M ?? "0",
+              isDefault: model.isDefault ?? old?.isDefault ?? false,
+              enabled: model.enabled,
+            };
+            if (!old || JSON.stringify(modelBody(old)) !== JSON.stringify(next))
+              await saveModel(next, old?.id);
+          }
+          for (const old of current.models) if (!keep.has(old.id)) await remove("models", old.id);
+        }
+        if (input.providers) {
+          for (const old of current.providers)
+            if (!input.providers.some((row) => row.code === old.id))
+              await remove("providers", old.id);
+        }
+        return readSettings();
+      }),
+    async models() {
+      const { providers, models } = await config();
+      return {
+        items: models.map((row) => {
+          const provider = providers.find((p) => p.id === row.providerId);
+          return {
+            id: row.logicalName,
+            provider: row.providerName,
+            upstreamModel: row.upstreamModel,
+            protocol: provider?.protocol,
+            enabled: row.enabled && !!provider?.enabled,
+            capabilities: "text",
+            source: "ai" as const,
+            isDefault: row.isDefault,
+          };
+        }),
+      };
+    },
+    complete: chat,
+    async stream(input, requestId) {
+      playground.ensure();
+      if (stream) throw Object.assign(new Error("busy"), { status: 409, code: "BUSY" });
+      stream = new AbortController();
+      try {
+        const result = await chat(input, AbortSignal.any([stream.signal, options.signal]));
+        options.emitStream({
+          requestId,
+          event: "textdelta",
+          data: JSON.stringify({ kind: "TextDelta", textDelta: result.message.parts[0]?.text }),
+          done: false,
+        });
+        options.emitStream({
+          requestId,
+          event: "usage",
+          data: JSON.stringify({ kind: "Usage", usage: result.usage }),
+          done: false,
+        });
+        options.emitStream({ requestId, event: "done", data: "", done: true });
+      } finally {
+        stream = undefined;
+      }
+    },
+    async cancelStream() {
+      stream?.abort();
+    },
+    async invocations(query) {
+      const { items, totalCostDecimal } = await ledger();
+      const page = Number(query.page ?? 1),
+        pageSize = Number(query.pageSize ?? 20);
+      const rows = filter(items, query).map((row) => ({
+        ...row,
+        createdAt: new Date(row.createdAtMs).toISOString(),
+        source: "ai" as const,
+        scene: row.callerSource,
+        model: row.modelLogicalName,
+        ...tokens(row),
+        costAmount: row.costDecimal,
+        costStatus: "calculated" as const,
+      }));
+      return {
+        ...pageOf(rows, { page, pageSize }),
+        page,
+        pageSize,
+        totalCostDecimal,
+        readableFields: Object.keys(rows[0] ?? {}),
+      };
+    },
+    async usage(query) {
+      const { items, totalCostDecimal } = await ledger();
+      const rows = filter(items, query);
+      return {
+        id: "summary",
+        ...summary(rows),
+        totalCostDecimal: rows.length === items.length ? totalCostDecimal : undefined,
+      };
+    },
+    async usageOverview() {
+      const { items } = await ledger();
+      const todayDate = new Date().toISOString().slice(0, 10);
+      return {
+        id: "overview",
+        scope: "recent",
+        todayDate,
+        today: summary(
+          items.filter((row) => new Date(row.createdAtMs).toISOString().startsWith(todayDate)),
+        ),
+      };
+    },
+    embedding: unsupported,
+    createMediaTest: unsupported,
+    mediaTest: unsupported,
+    mediaTestContent: unsupported,
+    createJob: unsupported,
+    jobs: unsupported,
+    job: unsupported,
+    cancelJob: unsupported,
+    cliQuotas: unsupported,
+    cliEngines: unsupported,
+    discoverCliEngine: unsupported,
+    cliExtensions: unsupported,
+    changeCliExtension: unsupported,
+    cliExtensionLifecycle: unsupported,
+  };
+}

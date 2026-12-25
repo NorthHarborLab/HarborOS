@@ -1,0 +1,28 @@
+{
+  "id": "system-audit",
+  "packageName": "@harbor/system-audit",
+  "menuId": "audit.system",
+  "name": "系统审计",
+  "description": "检索人员与系统操作审计事件、查看统计图表、管理导出任务及审计配置",
+  "icon": "harbor:system-audit",
+  "version": "1.1.1",
+  "entry": "index.html",
+  "protocolVersion": 1,
+  "permissionMode": "any",
+  "permissions": ["audit.event/read", "audit.system/read", "audit.settings/read"],
+  "optionalPermissions": [
+    "audit.event/export",
+    "audit.system/export",
+    "audit.settings/edit",
+    "audit.settings/cleanup"
+  ],
+  "auditManagement": "person",
+  "defaultSize": {
+    "width": 1180,
+    "height": 720
+  },
+  "minSize": {
+    "width": 820,
+    "height": 520
+  }
+}

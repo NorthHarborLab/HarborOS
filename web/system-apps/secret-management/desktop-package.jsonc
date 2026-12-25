@@ -1,0 +1,25 @@
+{
+  "id": "secret-management",
+  "packageName": "@harbor/secret-management",
+  "menuId": "secret.vault",
+  "name": "密钥管理",
+  "description": "个人与服务密钥管理、TPM 2.0 / 随身 U 盘 / 密码三级保护与 SSH CA 授权",
+  "icon": "harbor:secret-management",
+  "version": "1.2.4",
+  "entry": "index.html",
+  "protocolVersion": 1,
+  "permissions": ["secret.vault/read"],
+  "optionalPermissions": [
+    "secret.vault/reveal",
+    "secret.vault/create",
+    "secret.vault/edit",
+    "secret.vault/export",
+    "secret.vault/delete",
+    "secret.vault/manage-device",
+    "secret.ssh-ca/read",
+    "secret.ssh-ca/edit"
+  ],
+  "secretManagement": true,
+  "defaultSize": { "width": 1120, "height": 720 },
+  "minSize": { "width": 820, "height": 520 }
+}

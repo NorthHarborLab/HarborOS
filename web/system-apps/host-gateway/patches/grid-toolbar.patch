@@ -1,0 +1,12 @@
+diff --git a/dist/internal/ui/grid/useVbenVxeGrid.js b/dist/internal/ui/grid/useVbenVxeGrid.js
+--- a/dist/internal/ui/grid/useVbenVxeGrid.js
++++ b/dist/internal/ui/grid/useVbenVxeGrid.js
+@@ -459,7 +459,7 @@
+         "aria-pressed": options.active || undefined,
+         class: ["desktop-vxe-grid__tool", { active: options.active, busy: options.busy }],
+         disabled: options.busy || options.disabled,
+-        title: options.label,
++        "aria-label": options.label,
+         type: "button",
+         onClick: options.onClick,
+     }, [

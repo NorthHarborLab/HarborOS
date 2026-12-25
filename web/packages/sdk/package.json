@@ -1,0 +1,12 @@
+{
+  "name": "@desktop/sdk",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./host": "./src/host.ts"
+  },
+  "dependencies": {
+    "@desktop/contracts": "workspace:*"
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "id": "local-files",
+  "packageName": "@harbor/local-files",
+  "menuId": "storage.local-file",
+  "name": "Harbor File",
+  "description": "统一浏览与管理宿主机本地文件及已授权对象存储逻辑桶，支持逻辑桶挂载、Range 206 流式媒体预览、在线文本编辑、分片断点上传、单文件与目录流式 ZIP 下载、本地与逻辑桶服务端直传、Sudo 提权模式、POSIX 权限及 SQLite 本地索引",
+  "icon": "harbor:local-files",
+  "version": "1.1.0",
+  "entry": "index.html",
+  "protocolVersion": 1,
+  "permissions": ["storage.local-file/read"],
+  "optionalPermissions": [
+    "storage.local-file/create",
+    "storage.local-file/edit",
+    "storage.local-file/delete",
+    "storage.local-file/move",
+    "storage.local-file/copy",
+    "storage.local-file/chmod",
+    "storage.local-file/index",
+    "storage.file/read",
+    "storage.bucket/read",
+    "storage.bucket/edit"
+  ],
+  "storageManagement": "local-files",
+  "bucketStorage": "full",
+  "defaultSize": {
+    "width": 1200,
+    "height": 760
+  },
+  "minSize": {
+    "width": 840,
+    "height": 540
+  }
+}

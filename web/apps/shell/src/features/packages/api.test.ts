@@ -1,0 +1,20 @@
+import { describe, expect, it, vi } from "vitest";
+import { packageStoreApi } from "./api";
+
+describe("packageStoreApi", () => {
+  it("requests HarborOS /api/system/apps/overview", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ installed: [], catalog: [], publishers: [], sources: [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    const data = await packageStoreApi.overview();
+    expect(data.installed).toEqual([]);
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "/api/system/apps/overview",
+      expect.objectContaining({ credentials: "same-origin" }),
+    );
+    fetchSpy.mockRestore();
+  });
+});

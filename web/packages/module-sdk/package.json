@@ -1,0 +1,64 @@
+{
+  "name": "@harbor/desktop-sdk",
+  "version": "1.0.218",
+  "description": "Harbor independent management module client, contracts and common UI",
+  "bin": {
+    "desktop-package": "./dist/packager.mjs"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "type": "module",
+  "sideEffects": [
+    "**/*.css",
+    "**/*.vue"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./contracts": {
+      "types": "./dist/internal/contracts/index.d.ts",
+      "import": "./dist/internal/contracts/index.js"
+    },
+    "./devtools": {
+      "types": "./dist/devtools.d.ts",
+      "import": "./dist/devtools.js"
+    },
+    "./theme.css": "./dist/internal/ui/theme.css",
+    "./ui/grid": {
+      "types": "./dist/internal/ui/grid/index.d.ts",
+      "import": "./dist/internal/ui/grid/index.js"
+    },
+    "./ui/query": {
+      "types": "./dist/internal/ui/query/index.d.ts",
+      "import": "./dist/internal/ui/query/index.js"
+    },
+    "./ui/*.vue": {
+      "types": "./dist/internal/ui/*.vue.d.ts",
+      "import": "./dist/internal/ui/*.vue"
+    },
+    "./ui/*.css": "./dist/internal/ui/*.css",
+    "./ui/*": {
+      "types": "./dist/internal/ui/*.d.ts",
+      "import": "./dist/internal/ui/*.js"
+    }
+  },
+  "scripts": {
+    "build": "node ../../scripts/build-sdk.mjs"
+  },
+  "dependencies": {
+    "ajv": "^8.17.1",
+    "gsap": "^3.15.0",
+    "jsonc-parser": "^3.3.1",
+    "lucide-vue-next": "^0.577.0",
+    "vxe-pc-ui": "4.14.16",
+    "vxe-table": "4.18.13",
+    "xe-utils": "4.0.8"
+  },
+  "peerDependencies": {
+    "vue": "^3.5.34"
+  }
+}

@@ -185,6 +185,7 @@ public static class KernelApplication
         }
 
         options.WebRootDirectory = configuration["Harbor:WebRootDirectory"] ?? options.WebRootDirectory;
+        options.SystemPackagesDirectory = configuration["Harbor:SystemPackagesDirectory"] ?? options.SystemPackagesDirectory;
         options.PublicPackageOrigin = configuration["Harbor:PublicPackageOrigin"];
         options.PublicDevPreviewOrigin = configuration["Harbor:PublicDevPreviewOrigin"];
         return options;
@@ -234,6 +235,8 @@ public static class KernelApplication
             var path = context.Request.Path.Value ?? string.Empty;
             if (path.StartsWith("/packages/", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(path, "/packages", StringComparison.OrdinalIgnoreCase) ||
+                path.StartsWith("/system-packages/", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(path, "/system-packages", StringComparison.OrdinalIgnoreCase) ||
                 path.StartsWith("/_harbor/preview", StringComparison.OrdinalIgnoreCase))
             {
                 context.Response.StatusCode = StatusCodes.Status404NotFound;
@@ -299,8 +302,21 @@ public static class KernelApplication
         }
 
         var rawPath = context.Request.Path.Value ?? string.Empty;
-        const string prefix = "/packages/";
-        if (!rawPath.StartsWith(prefix, StringComparison.Ordinal))
+        const string packagePrefix = "/packages/";
+        const string systemPrefix = "/system-packages/";
+        string prefix;
+        string rootDir;
+        if (rawPath.StartsWith(packagePrefix, StringComparison.Ordinal))
+        {
+            prefix = packagePrefix;
+            rootDir = options.PublicPackagesDirectory;
+        }
+        else if (rawPath.StartsWith(systemPrefix, StringComparison.Ordinal))
+        {
+            prefix = systemPrefix;
+            rootDir = options.SystemPackagesDirectory;
+        }
+        else
         {
             context.Response.StatusCode = StatusCodes.Status404NotFound;
             return;
@@ -317,7 +333,7 @@ public static class KernelApplication
             return;
         }
 
-        var publicRoot = Path.GetFullPath(options.PublicPackagesDirectory);
+        var publicRoot = Path.GetFullPath(rootDir);
         var rootWithSep = publicRoot.EndsWith(Path.DirectorySeparatorChar)
             ? publicRoot
             : publicRoot + Path.DirectorySeparatorChar;
@@ -569,9 +585,13 @@ public static class KernelApplication
             ".json" => "application/json; charset=utf-8",
             ".svg" => "image/svg+xml",
             ".png" => "image/png",
+            ".jpg" or ".jpeg" => "image/jpeg",
+            ".gif" => "image/gif",
             ".webp" => "image/webp",
             ".ico" => "image/x-icon",
+            ".woff" => "font/woff",
             ".woff2" => "font/woff2",
+            ".ttf" => "font/ttf",
             ".wasm" => "application/wasm",
             _ => "application/octet-stream",
         };

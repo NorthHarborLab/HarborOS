@@ -1,0 +1,7 @@
+import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
+
+export function formatChinaTime(value: unknown): string {
+  if (typeof value !== "string" || !value.trim()) return "—";
+  const time = new Date(value);
+  return Number.isNaN(time.getTime()) ? "—" : formatDesktopDateTime(value);
+}

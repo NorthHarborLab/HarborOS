@@ -1,0 +1,391 @@
+:root {
+  font-family: var(--font-sans);
+  color: var(--text);
+  background: var(--surface);
+  font-synthesis: none;
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+small {
+  font-size: 12px;
+}
+.notification-management {
+  position: relative;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--text);
+  background: var(--surface);
+}
+.notification-context-bar {
+  flex: none;
+  min-height: 42px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 10px;
+  background: var(--canvas, var(--surface));
+  border-bottom: 1px solid var(--border);
+}
+.fluent-tablist {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.fluent-tab {
+  position: relative;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+.fluent-tab:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--control-hover);
+}
+.fluent-tab.active {
+  color: var(--text-strong);
+  font-weight: 600;
+  background: var(--control);
+  border-color: var(--border);
+}
+.fluent-tab.active::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+.fluent-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.notification-toast-portal {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  overflow: visible;
+  pointer-events: none;
+  background: transparent;
+  border: 0;
+}
+.notification-toast-portal .feedback-toast {
+  pointer-events: auto;
+}
+.notification-grid-shell {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 4px 8px 8px;
+  overflow: hidden;
+}
+.button {
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 14px;
+  color: var(--text);
+  line-height: 1;
+  text-align: center;
+  vertical-align: middle;
+  white-space: nowrap;
+  background: var(--control);
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+}
+.button > svg {
+  display: block;
+  flex: none;
+}
+.button:hover:not(:disabled),
+.button.active {
+  background: var(--control-hover);
+}
+.button.active {
+  color: var(--accent);
+}
+.button.primary {
+  color: var(--on-accent);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.button.primary:disabled {
+  color: var(--on-accent);
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.channel-form-grid,
+.recipient-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 14px 16px;
+}
+.recipient-grid {
+  gap: 8px;
+  align-items: stretch;
+}
+.field-span-2 {
+  grid-column: 1 / -1;
+}
+@media (max-width: 720px) {
+  .channel-form-grid,
+  .recipient-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+}
+.field-label {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--text-strong);
+}
+.field-hint {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.field input:not([type="checkbox"]):not([type="radio"]),
+.field select,
+.toggle-box {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 10px;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--control);
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+}
+.toggle-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--surface-muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.toggle-box:hover:not(:has(:disabled)) {
+  background: var(--control-hover);
+}
+.toggle-box:has(:disabled) {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+.field input:not([type="checkbox"]):not([type="radio"]):focus,
+.field select:focus,
+.field textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+.field input:disabled,
+.field select:disabled,
+.field textarea:disabled {
+  color: var(--text-muted);
+  background: var(--surface-muted);
+}
+.form-modal {
+  width: min(810px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  overflow: hidden;
+  color: var(--text);
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.form-modal[open] {
+  display: flex;
+  flex-direction: column;
+}
+.form-modal.expanded {
+  width: calc(100vw - 24px);
+  max-width: calc(100vw - 24px);
+  height: calc(100dvh - 24px);
+  max-height: calc(100dvh - 24px);
+}
+.form-modal-form {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.modal-title {
+  flex: none;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 9px 14px 9px 20px;
+  border-bottom: 1px solid var(--border);
+}
+.modal-title h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.modal-title > div {
+  display: flex;
+  gap: 4px;
+}
+.modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+}
+.modal-footer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 18px;
+  border-top: 1px solid var(--border);
+}
+.modal-footer .spacer {
+  flex: 1;
+}
+.notification-management {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-rendering: optimizeLegibility;
+}
+.notice {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--text-muted);
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  margin: 8px 12px 0;
+  padding: 10px 12px;
+  line-height: 20px;
+}
+.notice svg {
+  color: var(--accent);
+  flex: none;
+}
+.notification-grid-shell > .desktop-vxe-grid {
+  height: 100%;
+}
+.fluent-tab {
+  border-radius: 6px;
+}
+.fluent-tab:active:not(:disabled),
+.button.secondary:active:not(:disabled) {
+  background: var(--control-active);
+}
+.button.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  color: var(--on-accent);
+}
+.button.primary:active:not(:disabled) {
+  background: var(--accent-pressed);
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+button > svg {
+  display: block;
+  flex: none;
+}
+.tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  white-space: nowrap;
+  flex: none;
+}
+input[type="checkbox"] {
+  height: 18px;
+  width: 18px;
+  min-width: 18px;
+  min-height: 18px;
+  margin: 0;
+  padding: 0;
+  flex: none;
+  border-radius: 4px;
+  accent-color: var(--accent);
+}
+.tag {
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  padding: 3px 8px;
+  font-size: 12px;
+  line-height: 18px;
+  border-radius: 4px;
+}
+.tag.ready {
+  background: var(--success-soft);
+  color: var(--success);
+}
+.warning {
+  color: var(--warning);
+}
+code {
+  font-family: var(--font-mono);
+}
+.form-modal.compact {
+  width: min(520px, calc(100vw - 32px));
+}
+@media (prefers-reduced-motion: reduce) {
+  .fluent-tab {
+    transition: none;
+  }
+}

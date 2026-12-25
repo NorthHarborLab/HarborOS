@@ -60,6 +60,43 @@ internal sealed partial class CoreApi
         uri.Scheme is "http" or "https" && uri.UserInfo.Length == 0 && uri.Host.Length > 0;
 
     /// <summary>
+    /// 校验软件标识或其 Vue 等价标识是否已获授权
+    /// </summary>
+    /// <param name="appId">接口要求的软件标识</param>
+    /// <param name="grants">当前账号获授的软件集合</param>
+    /// <returns>是否放行访问</returns>
+    private static bool MatchesAppGrant(string appId, string[] grants)
+    {
+        if (grants.Contains(appId))
+        {
+            return true;
+        }
+
+        return appId switch
+        {
+            "ai-playground" => grants.Contains("ai-settings"),
+            "ai-settings" => grants.Contains("ai-invocations"),
+            "harbor-file" => grants.Contains("local-files") || grants.Contains("object-storage"),
+            "harbor-terminal" => grants.Contains("host-terminal"),
+            "harbor-resources" => grants.Contains("host-monitor"),
+            "harbor-disks" => grants.Contains("host-disks"),
+            "harbor-services" => grants.Contains("host-services"),
+            "harbor-apt" => grants.Contains("host-packages"),
+            "system-logs" => grants.Contains("host-logs"),
+            "harbor-fw" => grants.Contains("host-firewall"),
+            "harbor-net" => grants.Contains("host-ports"),
+            "harbor-gateway" => grants.Contains("host-gateway"),
+            "harbor-backup" => grants.Contains("host-backup"),
+            "task-scheduler" => grants.Contains("task-management"),
+            "secret-vault" => grants.Contains("secret-management"),
+            "user-admin" => grants.Contains("user-management"),
+            "system-settings" => grants.Contains("harbor-info"),
+            "app-store" => grants.Contains("builtin-package-manager"),
+            _ => false,
+        };
+    }
+
+    /// <summary>
     /// 校验登录态与软件授权后执行请求
     /// </summary>
     /// <param name="appId">软件标识</param>
@@ -74,8 +111,7 @@ internal sealed partial class CoreApi
         }
 
         var grants = User.Profile.GrantedAppIds;
-        if (appId != null && !User.Profile.IsAdmin && !grants.Contains(appId) &&
-            !(appId == "ai-playground" && grants.Contains("ai-settings")))
+        if (appId != null && !User.Profile.IsAdmin && !MatchesAppGrant(appId, grants))
         {
             return Error(403, "app_access_denied");
         }

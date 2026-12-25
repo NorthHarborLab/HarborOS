@@ -117,6 +117,30 @@ public sealed record AuthMeResponse(
     IReadOnlyList<string> AllowedAppIds);
 
 /// <summary>
+/// 桌面开始菜单导航分类节点
+/// </summary>
+/// <param name="Key">分类唯一键</param>
+/// <param name="Name">本地化显示名</param>
+/// <param name="Icon">分类图标</param>
+/// <param name="Sort">升序排序值</param>
+public sealed record AppNavigationCategoryDto(
+    string Key,
+    string Name,
+    string Icon,
+    int Sort);
+
+/// <summary>
+/// 桌面开始菜单应用导航信息
+/// </summary>
+/// <param name="Visible">是否在开始菜单展示</param>
+/// <param name="Sort">菜单内升序排序值</param>
+/// <param name="Categories">一二级分类路径</param>
+public sealed record AppNavigationDto(
+    bool Visible,
+    int Sort,
+    AppNavigationCategoryDto[] Categories);
+
+/// <summary>
 /// 桌面入口
 /// </summary>
 /// <param name="Id">唯一标识</param>
@@ -132,6 +156,37 @@ public sealed record AuthMeResponse(
 /// <param name="Widgets">小组件列表</param>
 /// <param name="FileHandlers">文件处理器列表</param>
 /// <param name="ShowOnDesktopByDefault">默认显示桌面图标</param>
+/// <param name="Version">应用版本</param>
+/// <param name="ProtocolVersion">桌面通信协议版本</param>
+/// <param name="Permissions">启动权限声明</param>
+/// <param name="OptionalPermissions">可选权限声明</param>
+/// <param name="PermissionMode">权限匹配模式</param>
+/// <param name="Navigation">开始菜单分类导航</param>
+/// <param name="NotificationScope">通知中心作用域</param>
+/// <param name="SelfService">是否具备个人自助能力</param>
+/// <param name="SystemStatus">是否具备系统状态读取能力</param>
+/// <param name="PersonalProfile">个人资料能力模式</param>
+/// <param name="UserManagement">是否具备用户管理能力</param>
+/// <param name="SecretManagement">是否具备密钥管理能力</param>
+/// <param name="ScheduledTaskManagement">是否具备任务调度能力</param>
+/// <param name="AuditManagement">审计管理能力模式</param>
+/// <param name="IdentityAdministration">身份安全策略模式</param>
+/// <param name="NotificationManagement">通知渠道管理模式</param>
+/// <param name="AiManagement">AI 管理能力模式</param>
+/// <param name="StorageManagement">存储管理能力模式</param>
+/// <param name="BucketStorage">对象存储桶能力模式</param>
+/// <param name="HostServices">是否具备服务管理能力</param>
+/// <param name="HostPackages">是否具备软件包管理能力</param>
+/// <param name="HostFirewall">是否具备防火墙管理能力</param>
+/// <param name="HostTerminal">是否具备终端能力</param>
+/// <param name="HostSftp">是否具备 SFTP 文件传输能力</param>
+/// <param name="HostMonitor">是否具备系统监控能力</param>
+/// <param name="HostPorts">是否具备端口与开发预览能力</param>
+/// <param name="HostGateway">是否具备网关代理能力</param>
+/// <param name="HostLogs">是否具备系统日志能力</param>
+/// <param name="HostBackup">是否具备备份能力</param>
+/// <param name="HostDisks">是否具备磁盘管理能力</param>
+/// <param name="HpkgBackend">是否为包含按需唤醒后端的 .hpkg 软件包</param>
 public sealed record DesktopCatalogItemDto(
     string Id,
     string Name,
@@ -145,14 +200,47 @@ public sealed record DesktopCatalogItemDto(
     string Description,
     HarborWidgetDefinition[] Widgets,
     HarborFileHandlerDefinition[] FileHandlers,
-    bool ShowOnDesktopByDefault);
+    bool ShowOnDesktopByDefault,
+    string Version = "1.0.0",
+    int ProtocolVersion = 1,
+    string[]? Permissions = null,
+    string[]? OptionalPermissions = null,
+    string? PermissionMode = null,
+    AppNavigationDto? Navigation = null,
+    string? NotificationScope = null,
+    bool? SelfService = null,
+    bool? SystemStatus = null,
+    string? PersonalProfile = null,
+    bool? UserManagement = null,
+    bool? SecretManagement = null,
+    bool? ScheduledTaskManagement = null,
+    string? AuditManagement = null,
+    string? IdentityAdministration = null,
+    string? NotificationManagement = null,
+    string? AiManagement = null,
+    string? StorageManagement = null,
+    string? BucketStorage = null,
+    bool? HostServices = null,
+    bool? HostPackages = null,
+    bool? HostFirewall = null,
+    bool? HostTerminal = null,
+    bool? HostSftp = null,
+    bool? HostMonitor = null,
+    bool? HostPorts = null,
+    bool? HostGateway = null,
+    bool? HostLogs = null,
+    bool? HostBackup = null,
+    bool? HostDisks = null,
+    bool? HpkgBackend = null);
 
 /// <summary>
 /// 可见应用目录
 /// </summary>
 /// <param name="Items">应用列表</param>
+/// <param name="Apps">兼容 Vue 桌面 parseCatalog 的应用列表别名</param>
 public sealed record DesktopCatalogResponse(
-    DesktopCatalogItemDto[] Items);
+    DesktopCatalogItemDto[] Items,
+    DesktopCatalogItemDto[]? Apps = null);
 
 /// <summary>
 /// 个人存储条目
@@ -191,8 +279,19 @@ public sealed record DesktopMutationDto(
 /// 批量存储变更
 /// </summary>
 /// <param name="Mutations">变更列表</param>
+/// <param name="ClearAppIds">需要按应用清空的数据命名空间</param>
+/// <param name="ClearAccount">是否清空当前账号全部桌面数据</param>
 public sealed record DesktopMutationRequest(
-    DesktopMutationDto[] Mutations);
+    DesktopMutationDto[]? Mutations = null,
+    string[]? ClearAppIds = null,
+    bool ClearAccount = false);
+
+/// <summary>
+/// 清理个人站内信请求
+/// </summary>
+/// <param name="Scope">清理范围 (read 或 all)</param>
+public sealed record ClearInboxRequest(
+    string Scope);
 
 /// <summary>
 /// 存储变更结果

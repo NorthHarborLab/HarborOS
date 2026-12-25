@@ -1,0 +1,47 @@
+/* 以弹窗内容区为断点；保留 DOM 顺序，避免视觉顺序与键盘顺序不同。 */
+.form-modal .modal-body {
+  container: desktop-form / inline-size;
+}
+.form-modal .modal-body .desktop-form-grid {
+  --desktop-form-columns: 1;
+  --desktop-form-wide: 1;
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  grid-template-columns: repeat(var(--desktop-form-columns), minmax(0, 1fr));
+  gap: 14px 16px;
+  align-items: start;
+}
+.form-modal .modal-body .desktop-form-grid > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.form-modal
+  .modal-body
+  .desktop-form-grid
+  > :is(.desktop-form-field-wide, [data-form-content-span="wide"]) {
+  grid-column: span var(--desktop-form-wide);
+}
+.form-modal
+  .modal-body
+  .desktop-form-grid
+  > :is(.desktop-form-field-full, [data-form-content-span="full"], :has(> textarea)) {
+  grid-column: 1 / -1;
+}
+.form-modal .modal-body .desktop-form-grid textarea {
+  width: 100%;
+  min-width: 0;
+}
+@container desktop-form (min-width: 721px) {
+  .form-modal .modal-body .desktop-form-grid {
+    --desktop-form-columns: 2;
+    --desktop-form-wide: 2;
+  }
+}
+@container desktop-form (min-width: 1100px) {
+  .form-modal .modal-body .desktop-form-grid {
+    --desktop-form-columns: 3;
+  }
+}

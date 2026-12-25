@@ -94,4 +94,9 @@ public sealed class KernelOptions
     /// 主源桌面静态文件目录
     /// </summary>
     public string WebRootDirectory { get; set; } = Path.Combine(AppContext.BaseDirectory, "wwwroot");
+
+    /// <summary>
+    /// 供 :82 只读分发的 T0 系统 Vue 应用静态包根目录
+    /// </summary>
+    public string SystemPackagesDirectory { get; set; } = Path.Combine(AppContext.BaseDirectory, "system-packages");
 }

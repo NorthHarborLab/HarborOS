@@ -1,0 +1,12 @@
+{
+  "name": "@desktop/storage",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@desktop/contracts": "workspace:*",
+    "@sqlite.org/sqlite-wasm": "3.53.4-build2"
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "apps": [
+    {
+      "id": "desktop-example",
+      "name": "桌面实验室",
+      "description": "探索窗口与本地数据",
+      "icon": "FlaskConical",
+      "version": "1.0.0",
+      "entryUrl": "http://127.0.0.1:5681/",
+      "protocolVersion": 1,
+      "permissions": [],
+      "defaultSize": {
+        "width": 820,
+        "height": 560
+      },
+      "minSize": {
+        "width": 480,
+        "height": 320
+      }
+    },
+    {
+      "id": "notification-center",
+      "packageName": "@harbor/notification-center",
+      "name": "通知中心",
+      "description": "查看系统消息与业务通知",
+      "icon": "Mail",
+      "version": "1.0.0",
+      "entryUrl": "http://127.0.0.1:5682/",
+      "protocolVersion": 1,
+      "permissions": ["notification.inbox/read"],
+      "optionalPermissions": ["notification.inbox/mark-read"],
+      "notificationScope": "inbox",
+      "defaultSize": {
+        "width": 960,
+        "height": 640
+      },
+      "minSize": {
+        "width": 640,
+        "height": 440
+      }
+    },
+    {
+      "id": "personal-center",
+      "packageName": "@harbor/personal-center",
+      "name": "个人中心",
+      "description": "查看本人资料与修改显示名称",
+      "icon": "UserRound",
+      "version": "1.1.0",
+      "entryUrl": "http://127.0.0.1:5683/",
+      "protocolVersion": 1,
+      "permissions": [],
+      "personalProfile": "edit",
+      "defaultSize": {
+        "width": 860,
+        "height": 600
+      },
+      "minSize": {
+        "width": 560,
+        "height": 420
+      },
+      "selfService": true
+    }
+  ]
+}
