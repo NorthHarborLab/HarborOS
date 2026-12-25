@@ -86,12 +86,31 @@ export interface DesktopAppIntentEnvelope {
   payload?: unknown;
 }
 
+/** 描述软件清单声明的跨应用意图能力。 */
+export interface DesktopAppIntentDefinition {
+  id: string;
+  name: string;
+  description?: string;
+}
+
+/** 描述经过桌面目录匹配后的已安装/已授权意图处理应用。 */
+export interface DesktopMatchedIntentHandler {
+  appId: string;
+  appName: string;
+  appIcon: string;
+  intentId: string;
+  intentName: string;
+  description?: string;
+  isPackage: boolean;
+}
+
 export interface DesktopIntents {
+  list(intentId?: string): Promise<DesktopMatchedIntentHandler[]>;
   send(envelope: DesktopAppIntentEnvelope): Promise<void>;
   onReceive(listener: (envelope: DesktopAppIntentEnvelope) => void): () => void;
 }
 
-export type DesktopIntentsMethod = "intents.send";
+export type DesktopIntentsMethod = "intents.send" | "intents.list";
 
 /** 描述软件向 Harbor File 注册的文件后缀或目录右键打开动作。 */
 export interface DesktopFileHandlerDefinition {

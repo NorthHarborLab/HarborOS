@@ -424,6 +424,11 @@ export function createDesktopHost(options: DesktopHostOptions) {
         exactKeys(params, ["text"]);
         if (typeof params.text !== "string") throw invalid("text must be a string");
         return requireCapability(options.clipboard).writeText(params.text);
+      case "intents.list":
+        exactKeys(params, ["intentId"]);
+        return requireCapability(options.intents).list(
+          optionalString(params.intentId, "intentId"),
+        );
       case "intents.send":
         exactKeys(params, ["appId", "intent", "payload"]);
         return requireCapability(options.intents).send({

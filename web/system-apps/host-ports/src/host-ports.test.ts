@@ -530,7 +530,8 @@ describe("Harbor Net package metadata & compact action column layout", () => {
     const moreMenu = moreMenuMatch![1]!;
     expect(moreMenu).toContain("Web 预览");
     expect(moreMenu).toContain("新标签打开");
-    expect(moreMenu).toContain("接口调试");
+    expect(moreMenu).not.toContain(">\n          接口调试\n        </button>");
+    expect(moreMenu).toContain("debugHttpHandlers");
     expect(moreMenu).toContain("反向代理");
     expect(moreMenu).toContain("防火墙规则");
   });

@@ -117,8 +117,11 @@ describe("desktop app portals", () => {
   it("routes intents only to their target and releases both subscriptions", async () => {
     const stop = vi.fn();
     const onReceive = vi.fn<DesktopIntents["onReceive"]>(() => stop);
+    const list = vi.fn(async () => []);
     const send = vi.fn(async () => {});
-    const { client, host } = connect({ intents: { send, onReceive } });
+    const { client, host } = connect({ intents: { list, send, onReceive } });
+    await expect(client.intents.list("open-proxy-port")).resolves.toEqual([]);
+    expect(list).toHaveBeenCalledExactlyOnceWith("open-proxy-port");
     const listener = vi.fn();
     const unsubscribe = client.intents.onReceive(listener);
     const envelope: DesktopAppIntentEnvelope = {
@@ -150,7 +153,7 @@ describe("desktop app portals", () => {
         selectDirectory: openFile,
         saveFile: openFile,
       },
-      intents: { send, onReceive: () => () => {} },
+      intents: { list: async () => [], send, onReceive: () => () => {} },
     });
     const invalid = { code: "INVALID_ARGUMENT" };
     const forged = { path: "/events", appId: "other" };
@@ -188,7 +191,7 @@ describe("desktop app portals", () => {
     const { client, host } = connect(
       {
         appBackend: { request, createStreamTicket: async () => ticket },
-        intents: { send: async () => {}, onReceive },
+        intents: { list: async () => [], send: async () => {}, onReceive },
       },
       { id: "clock", mode, width: 100, height: 100, columns: 1, rows: 1 },
     );

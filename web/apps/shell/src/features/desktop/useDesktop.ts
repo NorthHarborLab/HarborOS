@@ -993,6 +993,37 @@ export function useDesktop() {
       dialogs: fileDialogs.bind(item.app.id, item.app.name, connection.signal, checkPortal),
       clipboard: clipboard.bind(checkPortal),
       intents: {
+        async list(intentId) {
+          checkPortal();
+          const targetId = intentId?.trim() ?? "";
+          const matches: Array<{
+            appId: string;
+            appName: string;
+            appIcon: string;
+            intentId: string;
+            intentName: string;
+            description?: string;
+            isPackage: boolean;
+          }> = [];
+          for (const candidate of availableApps.value) {
+            for (const entry of candidate.intents ?? []) {
+              if (!targetId || entry.id === targetId) {
+                matches.push({
+                  appId: candidate.id,
+                  appName: candidate.name,
+                  appIcon: candidate.icon,
+                  intentId: entry.id,
+                  intentName: entry.name,
+                  ...(entry.description ? { description: entry.description } : {}),
+                  isPackage:
+                    candidate.hpkgBackend === true ||
+                    !candidate.entryUrl.includes("/system-packages/"),
+                });
+              }
+            }
+          }
+          return matches;
+        },
         async send(envelope) {
           checkPortal();
           const target = availableApps.value.find((app) => app.id === envelope.appId);
@@ -1133,6 +1164,9 @@ export function useDesktop() {
             intent: input.handlerId,
             filePath: input.path,
             isDirectory: input.isDirectory === true,
+            ...(input.isDirectory
+              ? { cwd: input.path, rootPath: input.path, localPath: input.path }
+              : {}),
           });
         },
       },

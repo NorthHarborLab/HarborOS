@@ -11,6 +11,7 @@ import type {
   DesktopDialogs,
   DesktopIntents,
   DesktopMatchedFileHandler,
+  DesktopMatchedIntentHandler,
   DesktopOpenWithRequest,
   DesktopSystemStatus,
   DesktopOpenParams,
@@ -430,6 +431,7 @@ export function createDesktopClient(options: DesktopClientOptions = {}) {
     writeText: (text) => call("clipboard.writeText", { text }),
   };
   const intents: DesktopIntents = {
+    list: (intentId?: string) => call<DesktopMatchedIntentHandler[]>("intents.list", { intentId }),
     send: (envelope) => call("intents.send", envelope),
     onReceive: (listener) => subscribe("intent-received", listener),
   };

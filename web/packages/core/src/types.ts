@@ -1,4 +1,8 @@
-import type { DesktopFileHandlerDefinition, DesktopWidgetDefinition } from "@desktop/contracts";
+import type {
+  DesktopAppIntentDefinition,
+  DesktopFileHandlerDefinition,
+  DesktopWidgetDefinition,
+} from "@desktop/contracts";
 export interface Size {
   width: number;
   height: number;
@@ -51,6 +55,7 @@ export interface AppManifest {
   hostDocker?: boolean;
   widgets?: DesktopWidgetDefinition[];
   fileHandlers?: DesktopFileHandlerDefinition[];
+  intents?: DesktopAppIntentDefinition[];
   hpkgBackend?: boolean;
   hostMonitor?: boolean;
   hostPorts?: boolean;

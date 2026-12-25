@@ -3,6 +3,7 @@ import type {
   DesktopLocalFileContent,
   DesktopLocalFileEntry,
   DesktopLocalFileMediaTicket,
+  DesktopMatchedFileHandler,
   DesktopSudoStatus,
   DesktopWriteLocalFileContentInput,
   DesktopWriteLocalFileContentResult,
@@ -16,7 +17,6 @@ import {
   Code2,
   Columns2,
   Copy,
-  Database,
   Download,
   Edit3,
   Eye,
@@ -38,7 +38,6 @@ import { computed, nextTick, ref, watch } from "vue";
 import { resolveFileVisual } from "./fileIcons";
 import { errorMessage, formatBytes } from "./format";
 import { isSupportedArchiveEntry, resolveSudoBulkGuard } from "./bulkOperations";
-import { isSqliteDatabaseFile } from "./intents";
 import LocalFileCodeViewer from "./LocalFileCodeViewer.vue";
 import LocalFileMarkdownView from "./LocalFileMarkdownView.vue";
 import LocalFileMediaPreview from "./LocalFileMediaPreview.vue";
@@ -75,6 +74,7 @@ const props = defineProps<{
   allowSudo?: boolean;
   canEditPermission: boolean;
   canCreatePermission?: boolean;
+  fileHandlers?: DesktopMatchedFileHandler[];
   readContent: (path: string, sudo: boolean) => Promise<DesktopLocalFileContent>;
   writeContent: (
     input: DesktopWriteLocalFileContentInput,
@@ -88,10 +88,9 @@ const emit = defineEmits<{
   saved: [result: DesktopWriteLocalFileContentResult];
   elevated: [status: DesktopSudoStatus];
   notify: [message: string, kind: "success" | "error"];
-  "open-in-editor": [entry: DesktopLocalFileEntry];
+  "open-with": [handler: DesktopMatchedFileHandler];
   "browse-archive": [entry: DesktopLocalFileEntry];
   "extract-archive": [entry: DesktopLocalFileEntry];
-  "open-sqlite": [entry: DesktopLocalFileEntry];
   "download-entry": [entry: DesktopLocalFileEntry];
 }>();
 
@@ -146,7 +145,7 @@ const isSvgFile = computed(() => {
 const isPureMedia = computed(() => isPureMediaVisual(visual.value, isSvgFile.value));
 
 const isArchiveEntry = computed(() => (props.entry ? isSupportedArchiveEntry(props.entry) : false));
-const isSqliteEntry = computed(() => (props.entry ? isSqliteDatabaseFile(props.entry) : false));
+const registeredHandlers = computed(() => props.fileHandlers ?? []);
 const previewExtractGuard = computed(() =>
   resolveSudoBulkGuard(props.sudoMode, "将当前归档文件解压到指定目录"),
 );
@@ -561,14 +560,15 @@ function handleModalConfirm(): void {
           解压到…
         </button>
         <button
-          v-if="isSqliteEntry"
+          v-for="handler in registeredHandlers"
+          :key="`${handler.appId}:${handler.handlerId}`"
           type="button"
           class="button"
-          data-testid="local-file-preview-open-sqlite"
-          @click="emit('open-sqlite', entry)"
+          :data-testid="`local-file-preview-handler-${handler.appId}-${handler.handlerId}`"
+          @click="emit('open-with', handler)"
         >
-          <Database :size="14" />
-          Harbor DB
+          <Sparkles :size="14" />
+          {{ handler.handlerName }}
         </button>
         <button
           type="button"
@@ -777,13 +777,14 @@ function handleModalConfirm(): void {
               解压到…
             </button>
             <button
-              v-if="isSqliteEntry"
+              v-for="handler in registeredHandlers"
+              :key="`${handler.appId}:${handler.handlerId}`"
               type="button"
               class="lf-btn primary"
-              @click="emit('open-sqlite', entry)"
+              @click="emit('open-with', handler)"
             >
-              <Database :size="14" />
-              Harbor DB
+              <Sparkles :size="14" />
+              {{ handler.handlerName }}
             </button>
             <button type="button" class="lf-btn" @click="emit('download-entry', entry)">
               <Download :size="14" />
@@ -993,14 +994,14 @@ function handleModalConfirm(): void {
               </button>
 
               <button
-                v-if="entry"
+                v-for="handler in entry ? registeredHandlers : []"
+                :key="`${handler.appId}:${handler.handlerId}`"
                 type="button"
                 class="lf-btn"
-                data-testid="local-file-preview-open-editor"
-                @click="emit('open-in-editor', entry)"
+                @click="emit('open-with', handler)"
               >
-                <Code2 :size="14" />
-                用编辑器打开
+                <Sparkles :size="14" />
+                {{ handler.handlerName }}
               </button>
 
               <button type="button" class="lf-btn" @click="copyContent">

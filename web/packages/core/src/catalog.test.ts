@@ -475,6 +475,13 @@ it("accepts null optional fields emitted by backend catalog JSON", () => {
               supportsDirectories: false,
             },
           ],
+          intents: [
+            {
+              id: "open-proxy-port",
+              name: "反向代理",
+              description: "在网关管理中预填上游端口",
+            },
+          ],
         },
       ],
     },
@@ -486,6 +493,7 @@ it("accepts null optional fields emitted by backend catalog JSON", () => {
     aiManagement: "playground",
     widgets: [{ id: "ai-usage-monitor" }],
     fileHandlers: [{ id: "explain-file-with-ai" }],
+    intents: [{ id: "open-proxy-port", name: "反向代理" }],
   });
   expect(parsed?.permissionMode).toBeUndefined();
   expect(parsed?.hpkgBackend).toBeUndefined();

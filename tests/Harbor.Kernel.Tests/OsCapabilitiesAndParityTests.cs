@@ -96,8 +96,28 @@ public sealed class OsCapabilitiesAndParityTests : IAsyncDisposable
         _client!.DefaultRequestHeaders.AcceptLanguage.Clear();
         _client.DefaultRequestHeaders.Add("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8,en-US;q=0.7");
         var catalog = await GetJsonAsync("desktop/catalog");
-        var first = catalog.GetProperty("items")[0];
-        Assert.Equal("通知中心", first.GetProperty("name").GetString());
+        var catalogItems = catalog.GetProperty("items").EnumerateArray().ToArray();
+        Assert.Equal("通知中心", catalogItems[0].GetProperty("name").GetString());
+
+        var catalogIds = catalogItems.Select(item => item.GetProperty("id").GetString() ?? string.Empty).ToArray();
+        Assert.DoesNotContain("code-studio", catalogIds);
+        Assert.DoesNotContain("dev-workbench", catalogIds);
+        Assert.DoesNotContain("db-studio", catalogIds);
+        Assert.DoesNotContain("api-client", catalogIds);
+
+        var terminal = catalogItems.Single(item => item.GetProperty("id").GetString() == "host-terminal");
+        var dirHandlers = terminal.GetProperty("fileHandlers").EnumerateArray()
+            .Where(handler => handler.GetProperty("supportsDirectories").GetBoolean())
+            .Select(handler => handler.GetProperty("id").GetString() ?? string.Empty)
+            .ToArray();
+        Assert.Contains("open-local-cwd", dirHandlers);
+        Assert.Contains("open-remote-files", dirHandlers);
+
+        var gatewayItem = catalogItems.Single(item => item.GetProperty("id").GetString() == "host-gateway");
+        var gatewayIntents = gatewayItem.GetProperty("intents").EnumerateArray()
+            .Select(intent => intent.GetProperty("id").GetString() ?? string.Empty)
+            .ToArray();
+        Assert.Contains("open-proxy-port", gatewayIntents);
 
         var deleteJobs = await GetJsonAsync("storage/local-files/delete-jobs?page=1&pageSize=100&view=active");
         Assert.True(deleteJobs.TryGetProperty("items", out _));

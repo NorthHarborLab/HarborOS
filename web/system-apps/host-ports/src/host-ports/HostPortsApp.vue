@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { createDesktopClient, type DesktopOpenParams } from "@harbor/desktop-sdk";
+import {
+  createDesktopClient,
+  type DesktopMatchedIntentHandler,
+  type DesktopOpenParams,
+} from "@harbor/desktop-sdk";
 import FeedbackToast from "@harbor/desktop-sdk/ui/FeedbackToast.vue";
 import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
@@ -63,6 +67,30 @@ const serverCanPreview = ref(true);
 const serverCanManage = ref(true);
 const serverAllowSudo = ref(false);
 const previewOrigin = ref("");
+const debugHttpHandlers = ref<DesktopMatchedIntentHandler[]>([]);
+const canRevealDir = ref(false);
+const canProxyPort = ref(false);
+const canPrefillFirewall = ref(false);
+
+async function refreshRegisteredIntents(): Promise<void> {
+  try {
+    const [debugList, revealList, proxyList, firewallList] = await Promise.all([
+      client.intents.list("debug-http-endpoint"),
+      client.intents.list("reveal-path"),
+      client.intents.list("open-proxy-port"),
+      client.intents.list("prefill-firewall-port"),
+    ]);
+    debugHttpHandlers.value = debugList;
+    canRevealDir.value = revealList.length > 0;
+    canProxyPort.value = proxyList.length > 0;
+    canPrefillFirewall.value = firewallList.length > 0;
+  } catch {
+    debugHttpHandlers.value = [];
+    canRevealDir.value = false;
+    canProxyPort.value = false;
+    canPrefillFirewall.value = false;
+  }
+}
 const summary = ref<DesktopHostPortsSummary>({
   total: 0,
   tcpCount: 0,
@@ -368,11 +396,18 @@ async function handleProxyPort(port: number): Promise<void> {
   }
 }
 
-async function handleDebugHttpEndpoint(port: number): Promise<void> {
+async function handleDebugHttpEndpoint(
+  handler: DesktopMatchedIntentHandler,
+  port: number,
+): Promise<void> {
   try {
-    await api.openApiClientDebug(port);
+    await client.intents.send({
+      appId: handler.appId,
+      intent: handler.intentId,
+      payload: { baseUrl: `http://127.0.0.1:${port}` },
+    });
   } catch (error) {
-    notify(errorMessage(error, `唤起接口调试台失败 (:${port})`), "error");
+    notify(errorMessage(error, `唤起「${handler.intentName}」失败 (:${port})`), "error");
   }
 }
 
@@ -486,7 +521,7 @@ onMounted(async () => {
   try {
     const context = await client.ready();
     theme.initialize(context);
-    await Promise.all([refreshPermissions(), refreshSudoStatus()]);
+    await Promise.all([refreshPermissions(), refreshSudoStatus(), refreshRegisteredIntents()]);
 
     const startupIntent = resolveIncomingHostPortsIntent(context.params);
     if (startupIntent?.kind === "focus-port") {
@@ -581,6 +616,10 @@ onBeforeUnmount(() => {
           :preview-busy="previewBusy"
           :terminate-busy="terminateBusy"
           :modal-blocking="terminateModalOpen || previewDrawerOpen"
+          :debug-http-handlers="debugHttpHandlers"
+          :can-reveal-dir="canRevealDir"
+          :can-proxy-port="canProxyPort"
+          :can-prefill-firewall="canPrefillFirewall"
           @notify="notify"
           @list-loaded="handleListLoaded"
           @filter-pid="filterByPid"

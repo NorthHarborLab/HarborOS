@@ -57,6 +57,7 @@ import {
   LayoutGrid,
   Link2,
   List,
+  Package,
   RefreshCw,
   Trash,
   Scissors,
@@ -101,14 +102,6 @@ import {
   resolveSudoExitState,
 } from "./homeScope";
 import {
-  isEditorCompatibleFile,
-  isSqliteDatabaseFile,
-  launchCodeStudioWorkspace,
-  launchDbStudioForSqliteFile,
-  launchDevWorkbenchAtDirectory,
-  launchEntryInCodeStudio,
-  launchRemoteFilesAtLocalDirectory,
-  launchTerminalAtDirectory,
   normalizePosixPath,
   parseLocalFilesRevealIntent,
   resolveRevealPathNavigation,
@@ -372,13 +365,6 @@ const hasMoreCommands = computed(() =>
     singleEntry.value || canCreateInView.value || canCopyInView.value || canMoveSelection.value,
   ),
 );
-const externalDirectory = computed(() => {
-  if (isBucketView.value) return "";
-  if (contextMenu.value?.kind === "directory") return currentPath.value;
-  return contextMenu.value?.kind === "entry" && singleEntry.value?.entryKind === "directory"
-    ? singleEntry.value.path
-    : "";
-});
 const isSearchingIndex = computed(
   () => !isBucketView.value && searchMode.value === "index" && searchQuery.value.trim().length > 0,
 );
@@ -1310,6 +1296,7 @@ function openDirectoryMenu(event: MouseEvent): void {
   if (isMountsPanel.value || !currentPath.value || event.target instanceof HTMLInputElement) return;
   event.preventDefault();
   contextMenu.value = { kind: "directory", x: event.clientX, y: event.clientY };
+  void loadMatchedFileHandlers("", true);
 }
 
 function openWorkspaceMenu(event: MouseEvent): void {
@@ -1329,25 +1316,119 @@ function openWorkspaceMenu(event: MouseEvent): void {
 }
 
 const matchedFileHandlers = ref<DesktopMatchedFileHandler[]>([]);
+const previewFileHandlers = ref<DesktopMatchedFileHandler[]>([]);
+const rowHandlersCache = ref<Record<string, DesktopMatchedFileHandler[]>>({});
+let handlerQueryGeneration = 0;
 
-async function loadMatchedFileHandlers(extension: string, isDirectory: boolean): Promise<void> {
-  matchedFileHandlers.value = [];
-  if (isBucketView.value) return;
-  try {
-    matchedFileHandlers.value = await client.fileHandlers.list({ extension, isDirectory });
-  } catch {
-    matchedFileHandlers.value = [];
+function fileExtensionOf(name: string): string {
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? name.slice(dot).toLowerCase() : "";
+}
+
+function fileHandlerIcon(icon?: string) {
+  switch (icon) {
+    case "lucide:terminal":
+      return Terminal;
+    case "lucide:globe":
+      return Globe;
+    case "lucide:package":
+      return Package;
+    case "lucide:database":
+      return Database;
+    case "lucide:code":
+    case "lucide:code-xml":
+      return Code2;
+    default:
+      return Sparkles;
   }
 }
 
-async function openWithHandler(handler: DesktopMatchedFileHandler, path: string, isDirectory: boolean): Promise<void> {
+const contextHandlerTarget = computed<{ path: string; isDirectory: boolean } | null>(() => {
+  if (isBucketView.value) return null;
+  if (contextMenu.value?.kind === "directory" && currentPath.value) {
+    return { path: currentPath.value, isDirectory: true };
+  }
+  if (contextMenu.value?.kind === "entry" && singleEntry.value) {
+    return {
+      path: singleEntry.value.path,
+      isDirectory: singleEntry.value.entryKind === "directory",
+    };
+  }
+  return null;
+});
+
+function handlersForRow(row: DesktopLocalFileEntry): DesktopMatchedFileHandler[] {
+  if (isBucketView.value) return [];
+  const key = row.entryKind === "directory" ? "__dir__" : fileExtensionOf(row.name);
+  return rowHandlersCache.value[key] ?? [];
+}
+
+async function queryHandlersForKey(
+  key: string,
+  extension: string,
+  isDirectory: boolean,
+): Promise<DesktopMatchedFileHandler[]> {
+  try {
+    const items = await client.fileHandlers.list({ extension, isDirectory });
+    rowHandlersCache.value = { ...rowHandlersCache.value, [key]: items };
+    return items;
+  } catch {
+    return [];
+  }
+}
+
+watch(
+  [displayRows, isBucketView],
+  ([list, bucket]) => {
+    if (bucket) return;
+    const needed = new Map<string, { ext: string; isDir: boolean }>();
+    if (!Object.hasOwn(rowHandlersCache.value, "__dir__")) {
+      needed.set("__dir__", { ext: "", isDir: true });
+    }
+    for (const row of list) {
+      if ("progress" in row) continue;
+      if (row.entryKind === "directory") continue;
+      const ext = fileExtensionOf(row.name);
+      if (ext && !Object.hasOwn(rowHandlersCache.value, ext)) {
+        needed.set(ext, { ext, isDir: false });
+      }
+    }
+    for (const [key, query] of needed) {
+      void queryHandlersForKey(key, query.ext, query.isDir);
+    }
+  },
+  { flush: "post" },
+);
+
+async function loadMatchedFileHandlers(extension: string, isDirectory: boolean): Promise<void> {
+  const expected = ++handlerQueryGeneration;
+  matchedFileHandlers.value = [];
+  if (isBucketView.value) return;
+  try {
+    const items = await client.fileHandlers.list({ extension, isDirectory });
+    if (expected === handlerQueryGeneration) matchedFileHandlers.value = items;
+  } catch {
+    if (expected === handlerQueryGeneration) matchedFileHandlers.value = [];
+  }
+}
+
+async function openWithHandler(
+  handler: DesktopMatchedFileHandler,
+  path: string,
+  isDirectory: boolean,
+): Promise<void> {
   closeContextMenu();
-  await client.fileHandlers.openWith({
-    appId: handler.appId,
-    handlerId: handler.handlerId,
-    path,
-    isDirectory,
-  });
+  previewOpen.value = false;
+  try {
+    await client.fileHandlers.openWith({
+      appId: handler.appId,
+      handlerId: handler.handlerId,
+      path,
+      isDirectory,
+    });
+  } catch (error) {
+    notify(errorMessage(error, `无法用「${handler.handlerName}」打开`), "error");
+  }
 }
 
 function openContextMenu(entry: FileRow, event: MouseEvent): void {
@@ -1357,8 +1438,7 @@ function openContextMenu(entry: FileRow, event: MouseEvent): void {
     select([entry.path]);
   }
   contextMenu.value = { kind: "entry", x: event.clientX, y: event.clientY };
-  const ext = entry.name.includes(".") ? entry.name.slice(entry.name.lastIndexOf(".")).toLowerCase() : "";
-  void loadMatchedFileHandlers(ext, entry.entryKind === "directory");
+  void loadMatchedFileHandlers(fileExtensionOf(entry.name), entry.entryKind === "directory");
 }
 
 function closeContextMenu(): void {
@@ -1373,7 +1453,19 @@ function openPreview(entry: DesktopLocalFileEntry): void {
     return;
   }
   previewEntry.value = entry;
+  previewFileHandlers.value = [];
   previewOpen.value = true;
+  if (!isBucketView.value) {
+    const ext = fileExtensionOf(entry.name);
+    void client.fileHandlers
+      .list({ extension: ext, isDirectory: false })
+      .then((items) => {
+        if (previewEntry.value?.path === entry.path) previewFileHandlers.value = items;
+      })
+      .catch(() => {
+        if (previewEntry.value?.path === entry.path) previewFileHandlers.value = [];
+      });
+  }
 }
 
 function contextEntryPreviewLabel(entry: DesktopLocalFileEntry): string {
@@ -1466,46 +1558,6 @@ function requestPreviewElevation(reason: string) {
 async function onPreviewSaved(): Promise<void> {
   await reloadView(false);
   await loadIndexStatus();
-}
-
-// Cross-App Intent Linkages (Terminal / Code Studio / AI Dev Workbench / Reveal Path)
-const directoryLaunchers = {
-  terminal: launchTerminalAtDirectory,
-  code: launchCodeStudioWorkspace,
-  agent: launchDevWorkbenchAtDirectory,
-  remote: launchRemoteFilesAtLocalDirectory,
-};
-
-async function openDirectoryWith(
-  app: keyof typeof directoryLaunchers,
-  path: string,
-): Promise<void> {
-  closeContextMenu();
-  const dir = normalizePosixPath(path);
-  if (!dir) return;
-  try {
-    await directoryLaunchers[app](client, dir);
-  } catch (error) {
-    notify(errorMessage(error, "无法在外部应用中打开目录"), "error");
-  }
-}
-
-async function handleOpenEntryInCodeStudio(entry: DesktopLocalFileEntry): Promise<void> {
-  closeContextMenu();
-  try {
-    await launchEntryInCodeStudio(client, entry, currentPath.value);
-  } catch (error) {
-    notify(errorMessage(error, "用 Harbor Code 打开失败"), "error");
-  }
-}
-
-async function handleOpenSqliteInDbStudio(entry: DesktopLocalFileEntry): Promise<void> {
-  closeContextMenu();
-  try {
-    await launchDbStudioForSqliteFile(client, entry.path);
-  } catch (error) {
-    notify(errorMessage(error, "唤起 Harbor DB 失败"), "error");
-  }
 }
 
 // Streaming Download (Single File, Directory, or Multi-Selection ZIP Stream)
@@ -3135,16 +3187,11 @@ onBeforeUnmount(() => {
                         压缩为…
                       </TableRowMoreItem>
                       <TableRowMoreItem
-                        v-if="!isBucketView"
-                        @click="handleOpenEntryInCodeStudio(row)"
+                        v-for="handler in handlersForRow(row)"
+                        :key="`${handler.appId}:${handler.handlerId}`"
+                        @click="openWithHandler(handler, row.path, true)"
                       >
-                        用编辑器打开
-                      </TableRowMoreItem>
-                      <TableRowMoreItem
-                        v-if="!isBucketView"
-                        @click="openDirectoryWith('terminal', row.path)"
-                      >
-                        在此打开终端
+                        {{ handler.handlerName }}
                       </TableRowMoreItem>
                     </template>
                     <template v-else>
@@ -3171,16 +3218,11 @@ onBeforeUnmount(() => {
                         </TableRowMoreItem>
                       </template>
                       <TableRowMoreItem
-                        v-if="!isBucketView && isSqliteDatabaseFile(row)"
-                        @click="handleOpenSqliteInDbStudio(row)"
+                        v-for="handler in handlersForRow(row)"
+                        :key="`${handler.appId}:${handler.handlerId}`"
+                        @click="openWithHandler(handler, row.path, false)"
                       >
-                        Harbor DB
-                      </TableRowMoreItem>
-                      <TableRowMoreItem
-                        v-if="!isBucketView && isEditorCompatibleFile(row)"
-                        @click="handleOpenEntryInCodeStudio(row)"
-                      >
-                        用编辑器打开
+                        {{ handler.handlerName }}
                       </TableRowMoreItem>
                       <TableRowMoreItem
                         v-if="canDownloadInView"
@@ -3358,65 +3400,26 @@ onBeforeUnmount(() => {
           <button v-if="singleArchive" type="button" @click="openPreview(singleArchive)">
             <FileCode2 :size="14" />预览
           </button>
-          <button
-            v-if="!isBucketView && singleEntry && isSqliteDatabaseFile(singleEntry)"
-            type="button"
-            @click="handleOpenSqliteInDbStudio(singleEntry)"
-          >
-            <Database :size="14" />Harbor DB
-          </button>
-          <button
-            v-if="
-              !isBucketView &&
-              singleEntry &&
-              singleEntry.entryKind !== 'directory' &&
-              isEditorCompatibleFile(singleEntry)
-            "
-            type="button"
-            @click="handleOpenEntryInCodeStudio(singleEntry)"
-          >
-            <Code2 :size="14" />用编辑器打开
-          </button>
-          <template v-if="!isBucketView && singleEntry && matchedFileHandlers.length">
-            <div class="lf-context-sep" />
-            <button
-              v-for="handler in matchedFileHandlers"
-              :key="`${handler.appId}:${handler.handlerId}`"
-              type="button"
-              @click="openWithHandler(handler, singleEntry.path, singleEntry.entryKind === 'directory')"
-            >
-              <Sparkles :size="14" />{{ handler.handlerName }}
-            </button>
-          </template>
         </template>
-        <template v-if="externalDirectory">
+        <template v-if="contextHandlerTarget && matchedFileHandlers.length">
+          <div
+            v-if="contextMenu.kind === 'entry' && singleEntry"
+            class="lf-context-sep"
+          />
           <button
+            v-for="handler in matchedFileHandlers"
+            :key="`${handler.appId}:${handler.handlerId}`"
             type="button"
-            data-testid="local-file-open-terminal"
-            @click="openDirectoryWith('terminal', externalDirectory)"
+            :data-testid="`local-file-handler-${handler.appId}-${handler.handlerId}`"
+            @click="
+              openWithHandler(
+                handler,
+                contextHandlerTarget.path,
+                contextHandlerTarget.isDirectory,
+              )
+            "
           >
-            <Terminal :size="14" />在此打开终端
-          </button>
-          <button
-            type="button"
-            data-testid="local-file-open-code-studio"
-            @click="openDirectoryWith('code', externalDirectory)"
-          >
-            <Code2 :size="14" />Harbor Code
-          </button>
-          <button
-            type="button"
-            data-testid="local-file-open-dev-workbench"
-            @click="openDirectoryWith('agent', externalDirectory)"
-          >
-            <Sparkles :size="14" />Harbor Agent
-          </button>
-          <button
-            type="button"
-            data-testid="local-file-open-remote-files"
-            @click="openDirectoryWith('remote', externalDirectory)"
-          >
-            <Globe :size="14" />远程传输
+            <component :is="fileHandlerIcon(handler.icon)" :size="14" />{{ handler.handlerName }}
           </button>
         </template>
         <template v-if="contextMenu.kind === 'directory'">
@@ -3668,6 +3671,7 @@ onBeforeUnmount(() => {
       :allow-sudo="isBucketView ? false : allowSudo"
       :can-edit-permission="canEditInView"
       :can-create-permission="canCreateInView"
+      :file-handlers="previewFileHandlers"
       :read-content="readPreviewContent"
       :write-content="writePreviewContent"
       :create-media-ticket="createPreviewMediaTicket"
@@ -3676,7 +3680,7 @@ onBeforeUnmount(() => {
       @saved="onPreviewSaved"
       @elevated="onElevatedFromOperation"
       @notify="notify"
-      @open-in-editor="handleOpenEntryInCodeStudio"
+      @open-with="(handler) => previewEntry && void openWithHandler(handler, previewEntry.path, false)"
       @browse-archive="
         (entry) => {
           previewOpen = false;
@@ -3687,12 +3691,6 @@ onBeforeUnmount(() => {
         (entry) => {
           previewOpen = false;
           openExtractModal(entry);
-        }
-      "
-      @open-sqlite="
-        (entry) => {
-          previewOpen = false;
-          void handleOpenSqliteInDbStudio(entry);
         }
       "
       @download-entry="(entry) => void handleDownloadPaths([entry.path])"

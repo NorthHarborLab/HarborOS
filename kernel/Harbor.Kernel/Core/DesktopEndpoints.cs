@@ -84,7 +84,8 @@ internal sealed partial class CoreApi
                         EntryUrl = entryUrl,
                         Widgets = widgets,
                         FileHandlers = handlers,
-                        HpkgBackend = overlay.HasBackend ? true : null
+                        HpkgBackend = overlay.HasBackend ? true : null,
+                        Intents = manifest.Intents is { Count: > 0 } ? NormalizeIntents(manifest.Intents, locale) : sysItem.Intents
                     });
                     continue;
                 }
@@ -123,7 +124,8 @@ internal sealed partial class CoreApi
                 NormalizeWidgets(manifest.Widgets, locale),
                 manifest.FileHandlers?.Select(h => h with { Name = h.Locales?.GetValueOrDefault(locale)?.Name ?? h.Name }).ToArray() ?? [],
                 true, Version: package.Version, ProtocolVersion: 1, Permissions: [], OptionalPermissions: [],
-                Navigation: new AppNavigationDto(true, 100, [installedCat]), HpkgBackend: package.HasBackend));
+                Navigation: new AppNavigationDto(true, 100, [installedCat]), HpkgBackend: package.HasBackend,
+                Intents: NormalizeIntents(manifest.Intents, locale)));
         }
 
         foreach (var dev in Supervisor.DevSessions.Values)
@@ -134,7 +136,8 @@ internal sealed partial class CoreApi
             items.Add(new(dev.AppId, text?.Name ?? manifest.Name, "package", "apps", manifest.Icon,
                 manifest.DefaultSize, manifest.MinSize, false, PreviewUrl(dev), text?.Description ?? manifest.Description,
                 NormalizeWidgets(manifest.Widgets, locale), manifest.FileHandlers?.ToArray() ?? [], true,
-                Version: manifest.Version, Navigation: new(true, 100, [installedCat]), HpkgBackend: manifest.Backend != null));
+                Version: manifest.Version, Navigation: new(true, 100, [installedCat]), HpkgBackend: manifest.Backend != null,
+                Intents: NormalizeIntents(manifest.Intents, locale)));
         }
         var grants = User.Profile.GrantedAppIds.ToHashSet(StringComparer.Ordinal);
         return items.Where(i => User.Profile.IsAdmin || i.AlwaysAllowed || grants.Contains(i.Id)).ToArray();
@@ -166,6 +169,30 @@ internal sealed partial class CoreApi
                 Name = w.Locales?.GetValueOrDefault(locale)?.Name ?? w.Name,
                 MinSize = min,
                 MaxSize = max
+            };
+        }).ToArray();
+    }
+
+    /// <summary>
+    /// 规范化跨应用意图清单并应用目标语言文案
+    /// </summary>
+    /// <param name="intents">清单意图列表</param>
+    /// <param name="locale">目标语言</param>
+    /// <returns>规范化意图数组</returns>
+    private static HarborAppIntentDefinition[] NormalizeIntents(IReadOnlyList<HarborAppIntentDefinition>? intents, string locale)
+    {
+        if (intents is null || intents.Count == 0)
+        {
+            return [];
+        }
+
+        return intents.Select(item =>
+        {
+            var localized = item.Locales?.GetValueOrDefault(locale);
+            return item with
+            {
+                Name = localized?.Name ?? item.Name,
+                Description = localized?.Description ?? item.Description
             };
         }).ToArray();
     }

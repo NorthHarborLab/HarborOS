@@ -131,7 +131,8 @@ internal static class SystemAppCatalog
                     "storage.local-file/move", "storage.local-file/copy", "storage.local-file/chmod", "storage.local-file/index",
                     "storage.file/read", "storage.bucket/read", "storage.bucket/edit"],
                 Navigation: Nav("storage", catStorage, "FolderOpen", 30, 10),
-                StorageManagement: "local-files", BucketStorage: "full"),
+                StorageManagement: "local-files", BucketStorage: "full",
+                Intents: [new("reveal-path", en ? "Reveal in Files" : "打开目录", en ? "Reveal path in Harbor File" : "在文件管理中定位目录")]),
 
             new("object-storage", en ? "Object Storage" : "对象存储", "system", "storage", "harbor:object-storage",
                 new(1120, 720), new(780, 520), false, null,
@@ -195,7 +196,10 @@ internal static class SystemAppCatalog
             new("host-terminal", en ? "Harbor Terminal" : "终端", "system", "host", "harbor:host-terminal",
                 new(1180, 740), new(880, 560), false, null,
                 en ? "Local and SSH pseudo-terminals with SFTP" : "本机与远程 SSH 终端及 SFTP 文件传输",
-                [], [new("open-terminal-here", en ? "Open Terminal Here" : "在此打开终端", "lucide:terminal", SupportsDirectories: true)],
+                [], [
+                    new("open-local-cwd", en ? "Open Terminal Here" : "在此打开终端", "lucide:terminal", SupportsDirectories: true),
+                    new("open-remote-files", en ? "Remote Transfer" : "远程传输", "lucide:globe", SupportsDirectories: true)
+                ],
                 true, Version: "1.2.1",
                 Permissions: ["host.terminal/read"],
                 OptionalPermissions: ["host.terminal/connect", "host.remote/manage", "host.sftp/read",
@@ -209,7 +213,8 @@ internal static class SystemAppCatalog
                 [], [], true, Version: "1.1.0",
                 Permissions: ["host.firewall/read"], OptionalPermissions: ["host.firewall/manage"],
                 Navigation: Nav("host", catHost, "Server", 40, 70),
-                HostFirewall: true),
+                HostFirewall: true,
+                Intents: [new("prefill-firewall-port", en ? "Firewall Rule" : "防火墙规则", en ? "Prefill port rule in Harbor FW" : "在防火墙中预填端口规则")]),
 
             new("host-ports", en ? "Harbor Net" : "网络端口", "system", "host", "harbor:host-ports",
                 new(1260, 800), new(820, 520), false, null,
@@ -217,7 +222,8 @@ internal static class SystemAppCatalog
                 [], [], true, Version: "1.1.1",
                 Permissions: ["host.ports/read"], OptionalPermissions: ["host.ports/preview", "host.ports/manage"],
                 Navigation: Nav("host", catHost, "Server", 40, 80),
-                HostPorts: true),
+                HostPorts: true,
+                Intents: [new("focus-process-ports", en ? "Inspect Ports" : "查看进程端口", en ? "Filter listening ports by PID" : "按进程 PID 筛选监听端口")]),
 
             new("host-gateway", en ? "Harbor Gateway" : "网关管理", "system", "host", "harbor:host-gateway",
                 new(1260, 800), new(820, 520), false, null,
@@ -225,7 +231,8 @@ internal static class SystemAppCatalog
                 [], [], true, Version: "1.1.6",
                 Permissions: ["host.gateway/read"], OptionalPermissions: ["host.gateway/manage"],
                 Navigation: Nav("host", catHost, "Server", 40, 90),
-                HostGateway: true),
+                HostGateway: true,
+                Intents: [new("open-proxy-port", en ? "Reverse Proxy" : "反向代理", en ? "Prefill upstream port in Harbor Gateway" : "在网关管理中预填上游端口")]),
 
             new("host-backup", en ? "Harbor Backup" : "系统备份", "system", "host", "harbor:host-backup",
                 new(1240, 780), new(820, 520), false, null,

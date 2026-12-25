@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { DesktopMatchedIntentHandler } from "@harbor/desktop-sdk";
 import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
 import { ChevronDown, Shield } from "lucide-vue-next";
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
@@ -31,6 +32,10 @@ const props = defineProps<{
   previewBusy: boolean;
   terminateBusy: boolean;
   modalBlocking: boolean;
+  debugHttpHandlers?: DesktopMatchedIntentHandler[];
+  canRevealDir?: boolean;
+  canProxyPort?: boolean;
+  canPrefillFirewall?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -42,7 +47,7 @@ const emit = defineEmits<{
   "reveal-dir": [workingDirectory: string];
   "prefill-firewall": [port: number, protocol: DesktopHostPortProtocol];
   "proxy-port": [port: number];
-  "debug-http": [port: number];
+  "debug-http": [handler: DesktopMatchedIntentHandler, port: number];
   "request-terminate": [item: DesktopHostPortItem];
 }>();
 
@@ -302,6 +307,7 @@ onBeforeUnmount(() => {
       <template #actions="{ row }">
         <div class="table-row-actions">
           <button
+            v-if="canRevealDir"
             type="button"
             class="table-row-action"
             :disabled="!row.workingDirectory"
@@ -315,6 +321,7 @@ onBeforeUnmount(() => {
             打开目录
           </button>
           <button
+            v-if="canRevealDir"
             type="button"
             class="table-row-action"
             data-danger="true"
@@ -366,17 +373,20 @@ onBeforeUnmount(() => {
         >
           新标签打开
         </button>
+        <template v-if="isValidTcpPort(selectedRow)">
+          <button
+            v-for="handler in debugHttpHandlers ?? []"
+            :key="`${handler.appId}:${handler.intentId}`"
+            type="button"
+            :aria-description="`发送到「${handler.intentName}」(http://127.0.0.1:${selectedRow.port})`"
+            :data-testid="`port-debug-http-${handler.appId}-${selectedRow.port}`"
+            @click="runMenuAction((row) => emit('debug-http', handler, row.port))"
+          >
+            {{ handler.intentName }}
+          </button>
+        </template>
         <button
-          v-if="isValidTcpPort(selectedRow)"
-          type="button"
-          :aria-description="`发送到接口调试台 (http://127.0.0.1:${selectedRow.port})`"
-          :data-testid="`port-debug-http-${selectedRow.port}`"
-          @click="runMenuAction((row) => emit('debug-http', row.port))"
-        >
-          接口调试
-        </button>
-        <button
-          v-if="isValidTcpPort(selectedRow)"
+          v-if="canProxyPort && isValidTcpPort(selectedRow)"
           type="button"
           :aria-description="`在反向代理网关中预填上游端口 ${selectedRow.port}`"
           @click="runMenuAction((row) => emit('proxy-port', row.port))"
@@ -384,6 +394,7 @@ onBeforeUnmount(() => {
           反向代理
         </button>
         <button
+          v-if="canPrefillFirewall"
           type="button"
           :aria-description="`在宿主机防火墙中预填端口 ${selectedRow.port}/${selectedRow.protocol.toUpperCase()} 规则`"
           @click="runMenuAction((row) => emit('prefill-firewall', row.port, row.protocol))"
