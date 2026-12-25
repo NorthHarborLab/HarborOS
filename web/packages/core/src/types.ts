@@ -1,4 +1,5 @@
 import type {
+  DesktopAppCommandDefinition,
   DesktopAppIntentDefinition,
   DesktopFileHandlerDefinition,
   DesktopWidgetDefinition,
@@ -56,6 +57,7 @@ export interface AppManifest {
   widgets?: DesktopWidgetDefinition[];
   fileHandlers?: DesktopFileHandlerDefinition[];
   intents?: DesktopAppIntentDefinition[];
+  commands?: DesktopAppCommandDefinition[];
   hpkgBackend?: boolean;
   hostMonitor?: boolean;
   hostPorts?: boolean;

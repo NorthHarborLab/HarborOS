@@ -62,12 +62,25 @@ export interface DesktopFileDialogResultItem {
   grantToken: string;
 }
 
+export interface DesktopSecretPickerOptions {
+  title?: string;
+  category?: string;
+  allowCreate?: boolean;
+}
+
+export interface DesktopPickedSecret {
+  secretKey: string;
+  name: string;
+  category: string;
+}
+
 /** 取消单选或保存时返回 null，取消多选时返回空数组。 */
 export interface DesktopDialogs {
   openFile(options?: DesktopFileDialogOptions): Promise<DesktopFileDialogResultItem | null>;
   openFiles(options?: DesktopFileDialogOptions): Promise<DesktopFileDialogResultItem[]>;
   selectDirectory(options?: DesktopFileDialogOptions): Promise<DesktopFileDialogResultItem | null>;
   saveFile(options?: DesktopSaveFileDialogOptions): Promise<DesktopFileDialogResultItem | null>;
+  pickSecret?(options?: DesktopSecretPickerOptions): Promise<DesktopPickedSecret | null>;
 }
 
 export type DesktopDialogsMethod = `dialogs.${keyof DesktopDialogs}`;
@@ -91,6 +104,13 @@ export interface DesktopAppIntentDefinition {
   id: string;
   name: string;
   description?: string;
+}
+
+/** 描述软件清单声明的静态桌面命令面板条目。 */
+export interface DesktopAppCommandDefinition {
+  id: string;
+  title: string;
+  keywords?: string[];
 }
 
 /** 描述经过桌面目录匹配后的已安装/已授权意图处理应用。 */

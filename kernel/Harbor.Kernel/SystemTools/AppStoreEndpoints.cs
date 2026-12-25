@@ -46,9 +46,17 @@ internal sealed partial class CoreApi
         routes.MapGet("/system/apps/overview", invoke(api =>
             api.WithAccess("app-store", () => api.GetAppStoreOverview())));
         routes.MapPost("/system/apps/preflight", invoke(api =>
-            api.WithAccess("app-store", async () => await api.PreflightUploadedPackage(await api.Read(KernelJsonContext.Default.HpkgPreflightInput)))));
+            api.WithAccess("app-store", async () =>
+            {
+                api.AllowLargePackageBody();
+                return await api.PreflightUploadedPackage(await api.Read(KernelJsonContext.Default.HpkgPreflightInput));
+            })));
         routes.MapPost("/system/apps/install", invoke(api =>
-            api.WithSudoAccess("app-store", async () => await api.InstallUploadedPackage(await api.Read(KernelJsonContext.Default.InstallHpkgUploadInput)), "apps.install")));
+            api.WithSudoAccess("app-store", async () =>
+            {
+                api.AllowLargePackageBody();
+                return await api.InstallUploadedPackage(await api.Read(KernelJsonContext.Default.InstallHpkgUploadInput));
+            }, "apps.install")));
         routes.MapPost("/system/apps/install-catalog", invoke(api =>
             api.WithSudoAccess("app-store", async () => await api.InstallCatalogPackage(await api.Read(KernelJsonContext.Default.InstallCatalogHpkgInput)), "apps.install-catalog")));
         routes.MapPut("/system/apps/{appId}", invoke(api =>
@@ -71,6 +79,18 @@ internal sealed partial class CoreApi
         routes.MapPost("/apps/{appId}/_stream-ticket", invoke(api => api.WithAccess(null, api.StreamTicket)));
         routes.Map("/apps/{appId}/{**subPath}", ProxyInstalledAppBackendAsync);
         routes.Map("/apps/{appId}", ProxyInstalledAppBackendAsync);
+    }
+
+    /// <summary>
+    /// 放宽软件包上传接口的单次请求体字节上限以容纳重型前端资源与 Native AOT 二进制
+    /// </summary>
+    private void AllowLargePackageBody()
+    {
+        var maxBody = context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
+        if (maxBody is { IsReadOnly: false })
+        {
+            maxBody.MaxRequestBodySize = 360L * 1024 * 1024;
+        }
     }
 
     /// <summary>

@@ -9,9 +9,9 @@
     "typecheck": "vue-tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@harbor/desktop-sdk": "file:vendor/harbor-desktop-sdk-1.0.220.tgz",
     "lucide-vue-next": "^0.577.0",
-    "vue": "^3.5.34"
+    "vue": "^3.5.34",
+    "@harbor/desktop-sdk": "file:vendor/harbor-desktop-sdk-1.0.221.tgz"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^6.0.1",

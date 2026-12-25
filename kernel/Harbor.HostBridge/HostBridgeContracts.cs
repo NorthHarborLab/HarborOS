@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Harbor.HostBridge.Disks;
+using Harbor.HostBridge.Ladder;
 
 namespace Harbor.HostBridge;
 
@@ -113,6 +114,39 @@ public readonly record struct UnixPeerCredentials(
 [JsonSerializable(typeof(HostSdkExecResult))]
 [JsonSerializable(typeof(HostDockerProxyPayload))]
 [JsonSerializable(typeof(HostDockerProxyResult))]
+[JsonSerializable(typeof(HostProcessStreamStartPayload))]
+[JsonSerializable(typeof(HostProcessStreamFrame))]
+[JsonSerializable(typeof(LadderSettings))]
+[JsonSerializable(typeof(LadderAppBinding))]
+[JsonSerializable(typeof(LadderAppBinding[]))]
+[JsonSerializable(typeof(LadderGroup))]
+[JsonSerializable(typeof(LadderGroup[]))]
+[JsonSerializable(typeof(LadderCondition))]
+[JsonSerializable(typeof(LadderCondition[]))]
+[JsonSerializable(typeof(LadderRule))]
+[JsonSerializable(typeof(LadderRule[]))]
+[JsonSerializable(typeof(LadderPolicy))]
+[JsonSerializable(typeof(LadderNode))]
+[JsonSerializable(typeof(LadderNode[]))]
+[JsonSerializable(typeof(LadderApp))]
+[JsonSerializable(typeof(LadderApp[]))]
+[JsonSerializable(typeof(LadderConnection))]
+[JsonSerializable(typeof(LadderConnection[]))]
+[JsonSerializable(typeof(LadderRuntime))]
+[JsonSerializable(typeof(LadderRequest))]
+[JsonSerializable(typeof(LadderResult))]
+[JsonSerializable(typeof(LadderRuleSet))]
+[JsonSerializable(typeof(LadderRuleSet[]))]
+[JsonSerializable(typeof(LadderDnsPolicy))]
+[JsonSerializable(typeof(LadderDnsRule))]
+[JsonSerializable(typeof(LadderDnsRule[]))]
+[JsonSerializable(typeof(LadderProbe))]
+[JsonSerializable(typeof(LadderStep))]
+[JsonSerializable(typeof(LadderStep[]))]
+[JsonSerializable(typeof(LadderTrace))]
+[JsonSerializable(typeof(LadderTrace[]))]
+[JsonSerializable(typeof(LadderEvaluation))]
+[JsonSerializable(typeof(Dictionary<string, int>))]
 [JsonSerializable(typeof(HostSocketInodeEntry[]))]
 [JsonSerializable(typeof(HostRpcRequest))]
 [JsonSerializable(typeof(HostRpcResponse))]

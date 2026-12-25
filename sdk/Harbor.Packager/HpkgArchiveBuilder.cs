@@ -16,17 +16,17 @@ public static partial class HpkgArchiveBuilder
     /// <summary>
     /// 单个 .hpkg 归档允许的最大成员文件总数
     /// </summary>
-    public const int MaxEntryCount = 2000;
+    public const int MaxEntryCount = 5000;
 
     /// <summary>
-    /// .hpkg 解压后总字节上限 (64 MiB)
+    /// .hpkg 解压后总字节上限 (256 MiB)
     /// </summary>
-    public const long MaxTotalUncompressedBytes = 64L * 1024 * 1024;
+    public const long MaxTotalUncompressedBytes = 256L * 1024 * 1024;
 
     /// <summary>
-    /// 单个成员文件允许的最大解压字节上限 (32 MiB, 容纳 Native AOT 单文件二进制)
+    /// 单个成员文件允许的最大解压字节上限 (96 MiB, 容纳 Native AOT 单文件二进制与前端静态资源)
     /// </summary>
-    public const long MaxSingleFileBytes = 32L * 1024 * 1024;
+    public const long MaxSingleFileBytes = 96L * 1024 * 1024;
 
     /// <summary>
     /// 清单与签名算法固定标识

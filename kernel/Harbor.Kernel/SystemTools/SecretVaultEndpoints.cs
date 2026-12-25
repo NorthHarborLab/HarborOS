@@ -24,8 +24,12 @@ internal sealed partial class CoreApi
             api.WithAccess("secret-vault", async () => await api.SaveSecret(await api.Read(KernelJsonContext.Default.SecretInput)), "secret.updated")));
         routes.MapPost("/system/secrets/{id}/reveal", invoke(api =>
             api.WithAccess("secret-vault", () => api.Reveal(), "secret.revealed")));
+        routes.MapPost("/system/secrets/{id}/grant-app", invoke(api =>
+            api.WithAccess("secret-vault", async () => await api.GrantSecretToApp(await api.Read(KernelJsonContext.Default.SecretGrantAppInput)), "secret.granted")));
         routes.MapDelete("/system/secrets/{id}", invoke(api =>
             api.WithAccess("secret-vault", () => api.DeleteSecret(), "secret.deleted")));
+        routes.MapGet("/system/app-tasks", invoke(api => api.WithAccess(null, () => api.ListAppTasks())));
+        routes.MapPost("/system/app-tasks/{taskId}/cancel", invoke(api => api.WithAccess(null, () => api.RequestAppTaskCancel())));
     }
 
     /// <summary>
@@ -107,6 +111,92 @@ internal sealed partial class CoreApi
     /// <returns>明文响应</returns>
     private async Task<IResult> Reveal() => await Vault.Resolve(null, TargetId, null, Ct) is { } record
         ? Results.Json(record, KernelJsonContext.Default.SecretRevealDto) : Error(404, "not_found");
+
+    /// <summary>
+    /// 授权指定应用借用某条密钥引用 (不返回明文)
+    /// </summary>
+    /// <param name="input">目标应用标识</param>
+    /// <returns>更新后的密钥元数据</returns>
+    private Task<IResult> GrantSecretToApp(SecretGrantAppInput input) => Vault.Database.ExecuteInWriteTransactionAsync<IResult>(async (tx, _) =>
+    {
+        if (string.IsNullOrWhiteSpace(input.AppId) || input.AppId.Contains(','))
+        {
+            return Error();
+        }
+
+        var id = AuditTarget = TargetId;
+        var row = await tx.QuerySingleOrDefaultAsync(
+            "SELECT secret_key,name,category,description,allowed_apps_csv,created_at_ms FROM secret_records WHERE id=$id",
+            r => new
+            {
+                Key = r.GetString(0),
+                Name = r.GetString(1),
+                Category = r.GetString(2),
+                Description = r.GetString(3),
+                Apps = r.GetString(4).Split(',', StringSplitOptions.RemoveEmptyEntries),
+                Created = r.GetInt64(5),
+            },
+            p => p.AddWithValue("$id", id), Ct);
+        if (row is null)
+        {
+            return Error(404, "not_found");
+        }
+
+        var merged = row.Apps.Append(input.AppId.Trim()).Distinct(StringComparer.Ordinal).ToArray();
+        var now = Now;
+        await tx.ExecuteAsync(
+            "UPDATE secret_records SET allowed_apps_csv=$apps,updated_at_ms=$now WHERE id=$id",
+            p =>
+            {
+                p.AddWithValue("$apps", string.Join(',', merged));
+                p.AddWithValue("$now", now);
+                p.AddWithValue("$id", id);
+            }, Ct);
+        return Results.Json(
+            new SecretRecordDto(id, row.Key, row.Name, row.Category, row.Description, merged, row.Created, now),
+            KernelJsonContext.Default.SecretRecordDto);
+    }, Ct);
+
+    /// <summary>
+    /// 列出全部已上报的应用后台任务供桌面任务中心展示
+    /// </summary>
+    /// <returns>任务列表响应</returns>
+    private async Task<IResult> ListAppTasks()
+    {
+        var ops = context.RequestServices.GetRequiredKeyedService<SqliteDatabase>("Ops");
+        var items = await ops.QueryListAsync("""
+            SELECT task_id,app_id,title,status,progress,message,cancellable,cancel_requested,updated_at_ms
+            FROM sdk_app_tasks ORDER BY updated_at_ms DESC LIMIT 100
+            """, r => new Harbor.AppSdk.HarborSdkTaskItem(
+                r.GetString(0),
+                r.GetString(1),
+                r.GetString(2),
+                r.GetString(3),
+                r.GetNullableDouble(4),
+                r.GetNullableString(5),
+                r.GetBoolean(6),
+                r.GetBoolean(7),
+                r.GetInt64(8)), cancellationToken: Ct);
+        return Results.Json(new Harbor.AppSdk.HarborSdkTaskListResponse(items), Harbor.AppSdk.HarborAppSdkJsonContext.Default.HarborSdkTaskListResponse);
+    }
+
+    /// <summary>
+    /// 为指定应用后台任务标记用户取消请求
+    /// </summary>
+    /// <returns>操作结果</returns>
+    private async Task<IResult> RequestAppTaskCancel()
+    {
+        var taskId = context.Request.RouteValues["taskId"]?.ToString() ?? string.Empty;
+        var ops = context.RequestServices.GetRequiredKeyedService<SqliteDatabase>("Ops");
+        var rows = await ops.ExecuteWriteAsync(
+            "UPDATE sdk_app_tasks SET cancel_requested=1,updated_at_ms=$now WHERE task_id=$id AND cancellable=1",
+            p =>
+            {
+                p.AddWithValue("$id", taskId);
+                p.AddWithValue("$now", Now);
+            }, Ct);
+        return rows == 0 ? Error(404, "not_found") : Results.NoContent();
+    }
 
     /// <summary>
     /// 删除密钥记录

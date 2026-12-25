@@ -167,6 +167,7 @@ public sealed record HarborFileHandlerDefinition(
 /// <param name="FileHandlers">可选向 Harbor File 注册的文件扩展名与文件夹右键打开方式列表</param>
 /// <param name="Intents">可选桌面意图声明列表</param>
 /// <param name="Commands">可选桌面命令声明列表</param>
+/// <param name="Backup">可选备份路径与钩子声明</param>
 public sealed record HarborPackageManifest(
     int SchemaVersion,
     string Id,
@@ -184,7 +185,8 @@ public sealed record HarborPackageManifest(
     IReadOnlyList<HarborWidgetDefinition>? Widgets = null,
     IReadOnlyList<HarborFileHandlerDefinition>? FileHandlers = null,
     IReadOnlyList<HarborAppIntentDefinition>? Intents = null,
-    IReadOnlyList<HarborAppCommandDefinition>? Commands = null);
+    IReadOnlyList<HarborAppCommandDefinition>? Commands = null,
+    HarborAppBackupSpec? Backup = null);
 
 /// <summary>
 /// 描述 .hpkg 安装包内单个已归档成员文件的摘要条目
@@ -283,6 +285,54 @@ public sealed record HarborPackageSignature(
 [JsonSerializable(typeof(HarborDevSessionRequest))]
 [JsonSerializable(typeof(HarborDevSessionResponse))]
 [JsonSerializable(typeof(HarborSdkErrorResponse))]
+[JsonSerializable(typeof(HarborAppBackupSpec))]
+[JsonSerializable(typeof(HarborSdkSecretMetadata))]
+[JsonSerializable(typeof(HarborSdkSecretMetadata[]))]
+[JsonSerializable(typeof(HarborSdkSecretListResponse))]
+[JsonSerializable(typeof(HarborSdkSecretPutRequest))]
+[JsonSerializable(typeof(HarborSdkFileGrantMkdirRequest))]
+[JsonSerializable(typeof(HarborSdkFileGrantRenameRequest))]
+[JsonSerializable(typeof(HarborSdkFileGrantResolvedPath))]
+[JsonSerializable(typeof(HarborSdkAuditWriteRequest))]
+[JsonSerializable(typeof(HarborSdkTaskUpsertRequest))]
+[JsonSerializable(typeof(HarborSdkTaskItem))]
+[JsonSerializable(typeof(HarborSdkTaskItem[]))]
+[JsonSerializable(typeof(HarborSdkTaskListResponse))]
+[JsonSerializable(typeof(HarborSdkPreviewTicketRequest))]
+[JsonSerializable(typeof(HarborSdkPreviewTicketResponse))]
+[JsonSerializable(typeof(HarborSdkAiModelInfo))]
+[JsonSerializable(typeof(HarborSdkAiModelInfo[]))]
+[JsonSerializable(typeof(HarborSdkAiModelListResponse))]
+[JsonSerializable(typeof(HarborSdkAiCliEngineInfo))]
+[JsonSerializable(typeof(HarborSdkAiCliEngineInfo[]))]
+[JsonSerializable(typeof(HarborSdkAiCliEngineListResponse))]
+[JsonSerializable(typeof(HarborSdkDockerStreamRequest))]
+[JsonSerializable(typeof(HarborSdkHostPtySignalRequest))]
+[JsonSerializable(typeof(HarborSdkNetworkInterfaceInfo))]
+[JsonSerializable(typeof(HarborSdkNetworkInterfaceInfo[]))]
+[JsonSerializable(typeof(HarborSdkListeningPortInfo))]
+[JsonSerializable(typeof(HarborSdkListeningPortInfo[]))]
+[JsonSerializable(typeof(HarborSdkNetworkSnapshotResponse))]
+[JsonSerializable(typeof(HarborSdkLadderRequest))]
+[JsonSerializable(typeof(HarborSdkLadderResponse))]
+[JsonSerializable(typeof(HarborSdkSharedWorkspace))]
+[JsonSerializable(typeof(HarborSdkSharedWorkspace[]))]
+[JsonSerializable(typeof(HarborSdkSharedWorkspaceListResponse))]
+[JsonSerializable(typeof(HarborSdkSharedWorkspaceRegisterRequest))]
+[JsonSerializable(typeof(HarborSdkSharedWorkspaceEntry))]
+[JsonSerializable(typeof(HarborSdkSharedWorkspaceEntry[]))]
+[JsonSerializable(typeof(HarborSdkSharedWorkspaceTreeResponse))]
+[JsonSerializable(typeof(HarborSdkWorkspaceFileLockInfo))]
+[JsonSerializable(typeof(HarborSdkSharedWorkspaceFileResponse))]
+[JsonSerializable(typeof(HarborSdkSharedWorkspaceWriteRequest))]
+[JsonSerializable(typeof(HarborSdkSharedWorkspaceWriteResponse))]
+[JsonSerializable(typeof(HarborSdkSharedWorkspaceEntryRequest))]
+[JsonSerializable(typeof(HarborSdkSharedWorkspaceSearchRequest))]
+[JsonSerializable(typeof(HarborSdkSharedWorkspaceSearchMatch))]
+[JsonSerializable(typeof(HarborSdkSharedWorkspaceSearchMatch[]))]
+[JsonSerializable(typeof(HarborSdkSharedWorkspaceSearchResponse))]
+[JsonSerializable(typeof(HarborSdkWorkspaceLockRequest))]
+[JsonSerializable(typeof(HarborSdkWorkspaceWatchEvent))]
 public sealed partial class HarborAppSdkJsonContext : JsonSerializerContext
 {
 }

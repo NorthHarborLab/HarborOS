@@ -10,8 +10,10 @@ import { localClient } from "../storageAdmin/localClient";
 import { ApiError, request } from "../auth/api";
 import { requestUrl } from "../auth/requestUrl";
 
+export type FileDialogMode = "openFile" | "openFiles" | "selectDirectory" | "saveFile";
+
 export interface FileDialog {
-  mode: keyof DesktopDialogs;
+  mode: FileDialogMode;
   appName: string;
   options: DesktopSaveFileDialogOptions;
   places(): Promise<DesktopLocalFilePlaces>;
@@ -28,7 +30,7 @@ export function createFileDialogs() {
     signal: AbortSignal,
     check: () => void,
   ): DesktopDialogs {
-    async function show(mode: keyof DesktopDialogs, options: DesktopSaveFileDialogOptions = {}) {
+    async function show(mode: FileDialogMode, options: DesktopSaveFileDialogOptions = {}) {
       check();
       if (active.value) throw Object.assign(new Error("dialog_busy"), { code: "BUSY" });
       const controller = new AbortController();
@@ -124,7 +126,7 @@ export function createFileDialogs() {
         active.value = dialog;
       });
     }
-    const single = async (mode: keyof DesktopDialogs, options?: DesktopSaveFileDialogOptions) =>
+    const single = async (mode: FileDialogMode, options?: DesktopSaveFileDialogOptions) =>
       (await show(mode, options))[0] ?? null;
     return {
       openFile: (options) => single("openFile", options),

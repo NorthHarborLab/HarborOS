@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Harbor.AppSdk;
+using Harbor.Crypto;
 using Harbor.Kernel.Configuration;
 using Harbor.Kernel.Contracts;
 using Harbor.Kernel.Core;
@@ -55,6 +56,11 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
     private readonly HttpClient externalHttp;
 
     /// <summary>
+    /// 单次加密票据存储
+    /// </summary>
+    private readonly OneTimeTicketStore ticketStore;
+
+    /// <summary>
     /// 滚动审计库
     /// </summary>
     private readonly RollingAuditStore auditStore;
@@ -82,6 +88,7 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
     {
         fileGrants = services.GetRequiredService<FileGrantStore>();
         agent = services.GetRequiredService<Harbor.HostBridge.IHarborHostBridge>();
+        ticketStore = services.GetRequiredService<OneTimeTicketStore>();
     }
 
     /// <summary>
@@ -110,6 +117,7 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
         this.externalHttp = externalHttp;
         this.auditStore = auditStore;
         this.logger = logger;
+        ticketStore = new OneTimeTicketStore(new byte[32]);
     }
 
     /// <summary>
@@ -130,6 +138,10 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
         host = app;
         try
         {
+            app.UseWebSockets(new WebSocketOptions
+            {
+                KeepAliveInterval = TimeSpan.FromSeconds(25),
+            });
             app.Use(async (HttpContext context, RequestDelegate next) =>
             {
                 var raw = context.Request.Headers.Authorization.ToString();
@@ -146,6 +158,7 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
 
             var routes = app.MapGroup("/sdk/v1");
             MapExtended(routes);
+            MapV2Endpoints(routes);
             routes.MapGet("/context", Handle(null, ContextAsync));
             routes.MapGet("/secrets/{secretKey}", Handle("secrets.read", SecretAsync));
             routes.MapPost("/notifications/send", Handle("notifications.send", NotifyAsync));
@@ -219,6 +232,11 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
             "file_too_large" => ("文件过大", "File too large"),
             "ai_upstream_failed" => ("模型服务调用失败", "Model service failed"),
             "sdk_failed" => ("内核请求失败", "Kernel request failed"),
+            "sudo_elevation_required" => ("需要 Sudo 提权确认", "Sudo elevation is required"),
+            "workspace_file_locked" => ("文件已被其他应用锁定", "File is locked by another application"),
+            "workspace_etag_conflict" => ("文件已被外部修改，请重新加载", "File modified externally, reload required"),
+            "workspace_invalid_path" => ("工作区路径无效或受保护", "Workspace path is invalid or protected"),
+            "task_not_found" => ("任务不存在", "Task not found"),
             _ => ("请求参数无效", "Invalid request")
         };
         return Results.Json(new HarborSdkErrorResponse(code, KernelLocalizer.Locale(context) == "en-US" ? en : zh),
@@ -257,7 +275,8 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
             try
             {
                 if (capability != null && !await HasCapabilityAsync(appId, capability, ct) &&
-                    !(capability == "workspace.read" && await HasCapabilityAsync(appId, "workspace.rw", ct)))
+                    !(capability == "workspace.read" && await HasCapabilityAsync(appId, "workspace.rw", ct)) &&
+                    !(capability == "workspaces.read" && await HasCapabilityAsync(appId, "workspaces.rw", ct)))
                 {
                     await auditStore.RecordAsync("sdk", "capability_denied", $"app:{appId}", null,
                         capability, "denied", context.Request.Path, "unix");

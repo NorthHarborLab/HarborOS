@@ -3,7 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Harbor.HostBridge;
 using Harbor.HostBridge.Disks;
-using static Harbor.HostAgent.HostCommandRunner;
+using Harbor.HostBridge.Ladder;
 
 namespace Harbor.HostAgent;
 
@@ -36,15 +36,17 @@ internal sealed class HostOpsDispatcher(HostRpcRequest request)
             switch (request.Operation)
             {
                 case "host.network.inodes":
-                    return Reply(SocketInodes(ct), json.HostSocketInodeEntryArray);
+                    return Reply(HostCommandRunner.SocketInodes(ct), json.HostSocketInodeEntryArray);
                 case "host.desktop.audio":
                     return Reply(await HostDesktopDevices.AudioAsync(Read(json.HostAudioPayload), ct), json.HostAudioState);
                 case "host.desktop.wifi":
                     return Reply(await HostDesktopDevices.WifiAsync(Read(json.HostWifiRequest), ct), json.HostWifiState);
                 case "host.sdk.exec":
-                    return Reply(await ExecuteProgramAsync(Read(json.HostSdkExecPayload), ct), json.HostSdkExecResult);
+                    return Reply(await HostCommandRunner.ExecuteProgramAsync(Read(json.HostSdkExecPayload), ct), json.HostSdkExecResult);
                 case "host.docker.proxy":
                     return Reply(await HostDockerProxy.SendAsync(Read(json.HostDockerProxyPayload), ct), json.HostDockerProxyResult);
+                case "host.ladder.exec":
+                    return Reply(await LadderAgent.ExecuteAsync(Read(json.LadderRequest), ct), json.LadderResult);
                 case "host.files.exec":
                     return Reply(new HostLocalFileExecutor(Read(json.HostFileOperationRequest)).Execute(ct),
                         json.HostFileOperationResponse);
@@ -71,24 +73,24 @@ internal sealed class HostOpsDispatcher(HostRpcRequest request)
                         return invalid;
                     }
                     var pid = signal.Pid.ToString(CultureInfo.InvariantCulture);
-                    return Action(await RunAsync("/bin/kill", [signal.Signal == "SIGKILL" ? "-KILL" : "-TERM", pid], ct),
+                    return Action(await HostCommandRunner.RunAsync("/bin/kill", [signal.Signal == "SIGKILL" ? "-KILL" : "-TERM", pid], ct),
                         pid, signal.Signal);
                 case "host.services.list":
-                    return Reply(await ServicesAsync(Read(json.HostServiceQueryPayload), ct), json.HostServiceEntryArray);
+                    return Reply(await HostCommandRunner.ServicesAsync(Read(json.HostServiceQueryPayload), ct), json.HostServiceEntryArray);
                 case "host.services.logs":
                     var logs = Read(json.HostServiceLogsPayload);
-                    return ValidUnit(logs.Unit) ? Reply(await LogsAsync(logs, ct), json.StringArray) : invalid;
+                    return HostCommandRunner.ValidUnit(logs.Unit) ? Reply(await HostCommandRunner.LogsAsync(logs, ct), json.StringArray) : invalid;
                 case "host.services.action":
                     var service = Read(json.HostServiceActionPayload);
-                    if (!ValidUnit(service.Unit) || service.Action is not ("start" or "stop" or "restart" or "enable" or "disable"))
+                    if (!HostCommandRunner.ValidUnit(service.Unit) || service.Action is not ("start" or "stop" or "restart" or "enable" or "disable"))
                     {
                         return invalid;
                     }
-                    return Action(await RunAsync("systemctl", [service.Action, service.Unit], ct), service.Unit, service.Action);
+                    return Action(await HostCommandRunner.RunAsync("systemctl", [service.Action, service.Unit], ct), service.Unit, service.Action);
                 case "host.apt.packages":
-                    return Reply(await PackagesAsync(Read(json.HostAptQueryPayload), ct), json.HostAptPackageEntryArray);
+                    return Reply(await HostCommandRunner.PackagesAsync(Read(json.HostAptQueryPayload), ct), json.HostAptPackageEntryArray);
                 case "host.apt.sources":
-                    return Reply(Sources(), json.HostAptSourceEntryArray);
+                    return Reply(HostCommandRunner.Sources(), json.HostAptSourceEntryArray);
                 case "host.apt.check-deps":
                 case "host.apt.satisfy-deps":
                     var specs = Read(json.HostAptDependencySpecArray);
@@ -103,7 +105,7 @@ internal sealed class HostOpsDispatcher(HostRpcRequest request)
                     return Reply(await HostAptDependencyInstaller.SatisfyAsync(specs, ct), json.HostAptSatisfyPayload);
                 case "host.apt.action":
                     var apt = Read(json.HostAptActionPayload);
-                    if (!ValidApt(apt))
+                    if (!HostCommandRunner.ValidApt(apt))
                     {
                         return invalid;
                     }
@@ -117,10 +119,10 @@ internal sealed class HostOpsDispatcher(HostRpcRequest request)
                         _ => throw new JsonException()
                     };
                     return Action(await HostAptDependencyInstaller.RunExclusiveAsync(
-                        () => RunAsync("/usr/bin/apt-get", args, ct, 120), ct), apt.PackageName ?? "", apt.Action);
+                        () => HostCommandRunner.RunAsync("/usr/bin/apt-get", args, ct, 120), ct), apt.PackageName ?? "", apt.Action);
                 case "host.logs.query":
                     var journal = Read(json.HostJournalQueryPayload);
-                    return ValidJournal(journal) ? Reply(await JournalAsync(journal, ct), json.HostJournalEntryArray) : invalid;
+                    return HostCommandRunner.ValidJournal(journal) ? Reply(await HostCommandRunner.JournalAsync(journal, ct), json.HostJournalEntryArray) : invalid;
                 case "host.logs.vacuum":
                     var size = Read(json.HostJournalVacuumPayload).MaxSizeMb;
                     if (size is < 16 or > 10240)
@@ -128,9 +130,9 @@ internal sealed class HostOpsDispatcher(HostRpcRequest request)
                         return invalid;
                     }
                     var target = size.ToString(CultureInfo.InvariantCulture) + "M";
-                    return Action(await RunAsync("journalctl", ["--vacuum-size=" + target], ct), target, "vacuum");
+                    return Action(await HostCommandRunner.RunAsync("journalctl", ["--vacuum-size=" + target], ct), target, "vacuum");
                 case "host.toolchain.inspect":
-                    return Reply(await InspectAsync(ct), json.HostToolchainEntryArray);
+                    return Reply(await HostCommandRunner.InspectAsync(ct), json.HostToolchainEntryArray);
                 case "host.firewall.status":
                     return Reply(HostFirewallCoordinator.Shared.GetStatus(), json.HostFirewallDaemonStatusPayload);
                 case "host.firewall.apply":

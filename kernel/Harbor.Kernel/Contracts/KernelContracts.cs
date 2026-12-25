@@ -50,6 +50,7 @@ public sealed record KernelErrorResponse(
     WriteIndented = false)]
 [JsonSerializable(typeof(Harbor.AppSdk.HarborWidgetDefinition[]))]
 [JsonSerializable(typeof(Harbor.AppSdk.HarborFileHandlerDefinition[]))]
+[JsonSerializable(typeof(SecretGrantAppInput))]
 [JsonSerializable(typeof(SessionDto[]))]
 [JsonSerializable(typeof(PackageSourceDto))]
 [JsonSerializable(typeof(UpsertPackageSourceInput))]

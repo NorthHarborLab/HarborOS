@@ -141,6 +141,7 @@ import type {
   DesktopAppIntentEnvelope,
   DesktopClipboard,
   DesktopDialogs,
+  DesktopSecretPickerOptions,
   DesktopIntents,
   DesktopFileHandlers,
   DesktopSaveFileDialogOptions,
@@ -277,6 +278,7 @@ export function createDesktopHost(options: DesktopHostOptions) {
         "ready",
         "theme.get",
         "timezone.get",
+        "locale.get",
         "window.focus",
         "widgets.openPopover",
         "widgets.closePopover",
@@ -417,6 +419,13 @@ export function createDesktopHost(options: DesktopHostOptions) {
         return requireCapability(options.dialogs).selectDirectory(fileDialogOptions(raw));
       case "dialogs.saveFile":
         return requireCapability(options.dialogs).saveFile(fileDialogOptions(raw, true));
+      case "dialogs.pickSecret": {
+        const dialogsApi = requireCapability(options.dialogs);
+        if (!dialogsApi.pickSecret) {
+          throw Object.assign(new Error("Secret picker is unavailable"), { code: "NOT_SUPPORTED" });
+        }
+        return dialogsApi.pickSecret(secretPickerOptions(raw));
+      }
       case "clipboard.readText":
         exactKeys(params, []);
         return requireCapability(options.clipboard).readText();
@@ -563,6 +572,9 @@ export function createDesktopHost(options: DesktopHostOptions) {
       case "timezone.get":
         if (Object.keys(params).length) throw invalid("timezone.get does not accept parameters");
         return context.timeZone ?? "Asia/Shanghai";
+      case "locale.get":
+        if (Object.keys(params).length) throw invalid("locale.get does not accept parameters");
+        return context.locale ?? "zh-CN";
       case "profile.get":
         exactKeys(params, []);
         return requireCapability(options.profile).get();
@@ -798,6 +810,13 @@ export function createDesktopHost(options: DesktopHostOptions) {
       context.timeZone = trimmed;
       emit("timezone-changed", { timeZone: trimmed });
     },
+    emitLocale(locale: string) {
+      if (destroyed) return;
+      const trimmed = locale.trim();
+      if (!trimmed || trimmed.length > 32) throw invalid("Invalid desktop locale");
+      context.locale = trimmed;
+      emit("locale-changed", { locale: trimmed });
+    },
     emitVisibility(visible: boolean) {
       emit("visibility", { visible });
     },
@@ -928,6 +947,18 @@ function streamQuery(value: unknown): DesktopAppBackendStreamTicketRequest["quer
   )
     throw invalid("Invalid stream query");
   return query as DesktopAppBackendStreamTicketRequest["query"];
+}
+
+function secretPickerOptions(value: unknown): DesktopSecretPickerOptions | undefined {
+  if (value === undefined) return undefined;
+  const options = portalParams(value);
+  exactKeys(options, ["title", "category", "allowCreate"]);
+  optionalString(options.title, "title");
+  optionalString(options.category, "category");
+  if (options.allowCreate !== undefined && typeof options.allowCreate !== "boolean") {
+    throw invalid("Invalid allowCreate option");
+  }
+  return options as DesktopSecretPickerOptions;
 }
 
 function fileDialogOptions(value: unknown, save = false): DesktopSaveFileDialogOptions | undefined {

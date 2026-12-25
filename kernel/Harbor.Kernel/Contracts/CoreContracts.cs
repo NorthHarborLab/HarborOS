@@ -200,6 +200,7 @@ public sealed record AppNavigationDto(
 /// <param name="HostDisks">是否具备磁盘管理能力</param>
 /// <param name="HpkgBackend">是否为包含按需唤醒后端的 .hpkg 软件包</param>
 /// <param name="Intents">注册的跨应用意图列表</param>
+/// <param name="Commands">软件声明的静态桌面命令列表</param>
 public sealed record DesktopCatalogItemDto(
     string Id,
     string Name,
@@ -245,7 +246,8 @@ public sealed record DesktopCatalogItemDto(
     bool? HostBackup = null,
     bool? HostDisks = null,
     bool? HpkgBackend = null,
-    HarborAppIntentDefinition[]? Intents = null);
+    HarborAppIntentDefinition[]? Intents = null,
+    HarborAppCommandDefinition[]? Commands = null);
 
 /// <summary>
 /// 可见应用目录

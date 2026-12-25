@@ -1,6 +1,6 @@
 {
   "name": "@harbor/desktop-sdk",
-  "version": "1.0.220",
+  "version": "1.0.221",
   "description": "Harbor independent management module client, contracts and common UI",
   "bin": {
     "desktop-package": "./dist/packager.mjs"

@@ -12,9 +12,9 @@ namespace Harbor.Kernel.Core;
 internal sealed partial class CoreApi
 {
     /// <summary>
-    /// 软件包传输字节上限
+    /// 软件包传输字节上限 (256 MiB)
     /// </summary>
-    private const int PackageLimit = 64 * 1024 * 1024;
+    private const int PackageLimit = 256 * 1024 * 1024;
 
     /// <summary>
     /// 当前操作的软件源标识

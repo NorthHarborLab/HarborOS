@@ -691,6 +691,334 @@ public sealed class HarborKernelSdkClient : IDisposable
     }
 
     /// <summary>
+    /// 列出当前应用获准访问的密钥脱敏元数据列表
+    /// </summary>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>密钥元数据响应</returns>
+    public Task<HarborSdkSecretListResponse> ListSecretsAsync(CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, "/sdk/v1/secrets", null, HarborAppSdkJsonContext.Default.HarborSdkSecretListResponse, ct);
+
+    /// <summary>
+    /// 写入或更新归属当前应用的加密密钥记录
+    /// </summary>
+    /// <param name="secretKey">密钥唯一键名</param>
+    /// <param name="request">写入载荷</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>脱敏密钥元数据</returns>
+    public Task<HarborSdkSecretMetadata> PutSecretAsync(string secretKey, HarborSdkSecretPutRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Put, $"/sdk/v1/secrets/{Uri.EscapeDataString(secretKey)}",
+            JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkSecretPutRequest),
+            HarborAppSdkJsonContext.Default.HarborSdkSecretMetadata, ct);
+
+    /// <summary>
+    /// 在授权目录内创建子目录
+    /// </summary>
+    /// <param name="token">授权令牌</param>
+    /// <param name="relativePath">相对路径</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>完成任务</returns>
+    public Task FileGrantMkdirAsync(string token, string relativePath, CancellationToken ct = default) =>
+        SendCommandAsync(HttpMethod.Post, $"/sdk/v1/file-grants/{Uri.EscapeDataString(token)}/mkdir",
+            JsonContent.Create(new HarborSdkFileGrantMkdirRequest(relativePath), HarborAppSdkJsonContext.Default.HarborSdkFileGrantMkdirRequest), ct);
+
+    /// <summary>
+    /// 在授权目录内重命名条目
+    /// </summary>
+    /// <param name="token">授权令牌</param>
+    /// <param name="relativePath">源相对路径</param>
+    /// <param name="newName">新名称</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>完成任务</returns>
+    public Task FileGrantRenameAsync(string token, string relativePath, string newName, CancellationToken ct = default) =>
+        SendCommandAsync(HttpMethod.Post, $"/sdk/v1/file-grants/{Uri.EscapeDataString(token)}/rename",
+            JsonContent.Create(new HarborSdkFileGrantRenameRequest(relativePath, newName), HarborAppSdkJsonContext.Default.HarborSdkFileGrantRenameRequest), ct);
+
+    /// <summary>
+    /// 删除授权目录内的条目
+    /// </summary>
+    /// <param name="token">授权令牌</param>
+    /// <param name="relativePath">相对路径</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>完成任务</returns>
+    public Task FileGrantDeleteAsync(string token, string relativePath, CancellationToken ct = default) =>
+        SendCommandAsync(HttpMethod.Delete, $"/sdk/v1/file-grants/{Uri.EscapeDataString(token)}/delete?path={Uri.EscapeDataString(relativePath)}", null, ct);
+
+    /// <summary>
+    /// 解析授权文件的受控本地真实路径 (需 file-grants.realpath 能力)
+    /// </summary>
+    /// <param name="token">授权令牌</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>真实路径解析结果</returns>
+    public Task<HarborSdkFileGrantResolvedPath> ResolveFileGrantPathAsync(string token, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, $"/sdk/v1/file-grants/{Uri.EscapeDataString(token)}/resolve-path", null,
+            HarborAppSdkJsonContext.Default.HarborSdkFileGrantResolvedPath, ct);
+
+    /// <summary>
+    /// 写入结构化安全审计事件 (需 audit.write 能力)
+    /// </summary>
+    /// <param name="request">审计请求</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>完成任务</returns>
+    public Task WriteAuditAsync(HarborSdkAuditWriteRequest request, CancellationToken ct = default) =>
+        SendCommandAsync(HttpMethod.Post, "/sdk/v1/audit",
+            JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkAuditWriteRequest), ct);
+
+    /// <summary>
+    /// 查询当前应用上报的全部后台任务
+    /// </summary>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>任务列表</returns>
+    public Task<HarborSdkTaskListResponse> ListTasksAsync(CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, "/sdk/v1/tasks", null, HarborAppSdkJsonContext.Default.HarborSdkTaskListResponse, ct);
+
+    /// <summary>
+    /// 创建或更新后台任务进度 (需 tasks.write 能力)
+    /// </summary>
+    /// <param name="request">任务快照</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>保存后的任务条目</returns>
+    public Task<HarborSdkTaskItem> UpsertTaskAsync(HarborSdkTaskUpsertRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "/sdk/v1/tasks",
+            JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkTaskUpsertRequest),
+            HarborAppSdkJsonContext.Default.HarborSdkTaskItem, ct);
+
+    /// <summary>
+    /// 删除已上报的后台任务记录
+    /// </summary>
+    /// <param name="taskId">任务标识</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>完成任务</returns>
+    public Task DeleteTaskAsync(string taskId, CancellationToken ct = default) =>
+        SendCommandAsync(HttpMethod.Delete, $"/sdk/v1/tasks/{Uri.EscapeDataString(taskId)}", null, ct);
+
+    /// <summary>
+    /// 签发 :83 端口本地开发服务预览票据 (需 preview.ticket 能力)
+    /// </summary>
+    /// <param name="request">预览票据请求</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>预览票据响应</returns>
+    public Task<HarborSdkPreviewTicketResponse> IssuePreviewTicketAsync(HarborSdkPreviewTicketRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "/sdk/v1/preview/tickets",
+            JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkPreviewTicketRequest),
+            HarborAppSdkJsonContext.Default.HarborSdkPreviewTicketResponse, ct);
+
+    /// <summary>
+    /// 获取系统 AI 底座已启用的逻辑模型清单
+    /// </summary>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>逻辑模型清单</returns>
+    public Task<HarborSdkAiModelListResponse> ListAiModelsAsync(CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, "/sdk/v1/ai/models", null, HarborAppSdkJsonContext.Default.HarborSdkAiModelListResponse, ct);
+
+    /// <summary>
+    /// 探测本机可用的 AI CLI 引擎与 OS Custom AI 可用状态
+    /// </summary>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>引擎信息目录</returns>
+    public Task<HarborSdkAiCliEngineListResponse> ListAiCliEnginesAsync(CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, "/sdk/v1/ai/cli-engines", null, HarborAppSdkJsonContext.Default.HarborSdkAiCliEngineListResponse, ct);
+
+    /// <summary>
+    /// 发起流式 Docker 代理请求并返回需由调用方释放的原始 HTTP 响应
+    /// </summary>
+    /// <param name="request">流式容器请求</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>流式 HTTP 响应</returns>
+    public Task<HttpResponseMessage> OpenDockerStreamAsync(HarborSdkDockerStreamRequest request, CancellationToken ct = default)
+    {
+        var msg = new HttpRequestMessage(HttpMethod.Post, "/sdk/v1/host/docker/stream")
+        {
+            Content = JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkDockerStreamRequest),
+        };
+        return SendCheckedAsync(msg, ct, HttpCompletionOption.ResponseHeadersRead, request.TimeoutSeconds ?? 3600);
+    }
+
+    /// <summary>
+    /// 向伪终端会话投递控制信号
+    /// </summary>
+    /// <param name="sessionId">会话标识</param>
+    /// <param name="signal">目标信号 (SIGINT, SIGTERM 或 SIGKILL)</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>完成任务</returns>
+    public Task SignalPtyAsync(string sessionId, string signal, CancellationToken ct = default) =>
+        SendCommandAsync(HttpMethod.Post, $"/sdk/v1/host/pty/{Uri.EscapeDataString(sessionId)}/signal",
+            JsonContent.Create(new HarborSdkHostPtySignalRequest(signal), HarborAppSdkJsonContext.Default.HarborSdkHostPtySignalRequest), ct);
+
+    /// <summary>
+    /// 查询宿主机网卡与活动监听端口快照 (需 host.network 能力)
+    /// </summary>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>网络快照</returns>
+    public Task<HarborSdkNetworkSnapshotResponse> GetNetworkSnapshotAsync(CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, "/sdk/v1/host/network/snapshot", null,
+            HarborAppSdkJsonContext.Default.HarborSdkNetworkSnapshotResponse, ct);
+
+    /// <summary>
+    /// 调用受控 Ladder 分流内核桥接 (需 host.network 能力, 写操作需 Sudo)
+    /// </summary>
+    /// <param name="request">分流操作请求</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>分流操作响应</returns>
+    public Task<HarborSdkLadderResponse> InvokeLadderAsync(HarborSdkLadderRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "/sdk/v1/host/network/ladder",
+            JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkLadderRequest),
+            HarborAppSdkJsonContext.Default.HarborSdkLadderResponse, ct);
+
+    /// <summary>
+    /// 列出共享项目工作区列表
+    /// </summary>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>工作区列表</returns>
+    public Task<HarborSdkSharedWorkspaceListResponse> ListSharedWorkspacesAsync(CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, "/sdk/v1/workspaces", null,
+            HarborAppSdkJsonContext.Default.HarborSdkSharedWorkspaceListResponse, ct);
+
+    /// <summary>
+    /// 注册或更新共享项目工作区
+    /// </summary>
+    /// <param name="request">注册载荷</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>注册后的工作区元数据</returns>
+    public Task<HarborSdkSharedWorkspace> RegisterSharedWorkspaceAsync(HarborSdkSharedWorkspaceRegisterRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "/sdk/v1/workspaces",
+            JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkSharedWorkspaceRegisterRequest),
+            HarborAppSdkJsonContext.Default.HarborSdkSharedWorkspace, ct);
+
+    /// <summary>
+    /// 注销共享项目工作区
+    /// </summary>
+    /// <param name="workspaceId">工作区标识</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>完成任务</returns>
+    public Task DeleteSharedWorkspaceAsync(string workspaceId, CancellationToken ct = default) =>
+        SendCommandAsync(HttpMethod.Delete, $"/sdk/v1/workspaces/{Uri.EscapeDataString(workspaceId)}", null, ct);
+
+    /// <summary>
+    /// 列出共享工作区指定子目录内容
+    /// </summary>
+    /// <param name="workspaceId">工作区标识</param>
+    /// <param name="relativePath">相对子目录</param>
+    /// <param name="showHidden">是否显示隐藏文件</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>目录树响应</returns>
+    public Task<HarborSdkSharedWorkspaceTreeResponse> GetSharedWorkspaceTreeAsync(
+        string workspaceId,
+        string relativePath = "",
+        bool showHidden = false,
+        CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get,
+            $"/sdk/v1/workspaces/{Uri.EscapeDataString(workspaceId)}/tree?path={Uri.EscapeDataString(relativePath)}&showHidden={(showHidden ? "true" : "false")}",
+            null, HarborAppSdkJsonContext.Default.HarborSdkSharedWorkspaceTreeResponse, ct);
+
+    /// <summary>
+    /// 读取共享工作区文件内容与协作锁状态
+    /// </summary>
+    /// <param name="workspaceId">工作区标识</param>
+    /// <param name="relativePath">相对文件路径</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>文件内容响应</returns>
+    public Task<HarborSdkSharedWorkspaceFileResponse> ReadSharedWorkspaceFileAsync(
+        string workspaceId,
+        string relativePath,
+        CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get,
+            $"/sdk/v1/workspaces/{Uri.EscapeDataString(workspaceId)}/file?path={Uri.EscapeDataString(relativePath)}",
+            null, HarborAppSdkJsonContext.Default.HarborSdkSharedWorkspaceFileResponse, ct);
+
+    /// <summary>
+    /// 写入共享工作区文件 (支持乐观并发 ETag 与协作锁校验)
+    /// </summary>
+    /// <param name="workspaceId">工作区标识</param>
+    /// <param name="request">写入请求</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>写入结果</returns>
+    public Task<HarborSdkSharedWorkspaceWriteResponse> WriteSharedWorkspaceFileAsync(
+        string workspaceId,
+        HarborSdkSharedWorkspaceWriteRequest request,
+        CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Put,
+            $"/sdk/v1/workspaces/{Uri.EscapeDataString(workspaceId)}/file",
+            JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkSharedWorkspaceWriteRequest),
+            HarborAppSdkJsonContext.Default.HarborSdkSharedWorkspaceWriteResponse, ct);
+
+    /// <summary>
+    /// 变更共享工作区条目 (mkdir, rename 或 delete)
+    /// </summary>
+    /// <param name="workspaceId">工作区标识</param>
+    /// <param name="request">条目变更请求</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>完成任务</returns>
+    public Task MutateSharedWorkspaceEntryAsync(
+        string workspaceId,
+        HarborSdkSharedWorkspaceEntryRequest request,
+        CancellationToken ct = default) =>
+        SendCommandAsync(HttpMethod.Post,
+            $"/sdk/v1/workspaces/{Uri.EscapeDataString(workspaceId)}/entries",
+            JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkSharedWorkspaceEntryRequest), ct);
+
+    /// <summary>
+    /// 在共享工作区内执行全文或正则搜索
+    /// </summary>
+    /// <param name="workspaceId">工作区标识</param>
+    /// <param name="request">搜索请求</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>搜索命中列表</returns>
+    public Task<HarborSdkSharedWorkspaceSearchResponse> SearchSharedWorkspaceAsync(
+        string workspaceId,
+        HarborSdkSharedWorkspaceSearchRequest request,
+        CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post,
+            $"/sdk/v1/workspaces/{Uri.EscapeDataString(workspaceId)}/search",
+            JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkSharedWorkspaceSearchRequest),
+            HarborAppSdkJsonContext.Default.HarborSdkSharedWorkspaceSearchResponse, ct);
+
+    /// <summary>
+    /// 申请或续租共享工作区协作文件写锁
+    /// </summary>
+    /// <param name="workspaceId">工作区标识</param>
+    /// <param name="request">锁请求</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>锁信息</returns>
+    public Task<HarborSdkWorkspaceFileLockInfo> LockSharedWorkspaceFileAsync(
+        string workspaceId,
+        HarborSdkWorkspaceLockRequest request,
+        CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post,
+            $"/sdk/v1/workspaces/{Uri.EscapeDataString(workspaceId)}/locks",
+            JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkWorkspaceLockRequest),
+            HarborAppSdkJsonContext.Default.HarborSdkWorkspaceFileLockInfo, ct);
+
+    /// <summary>
+    /// 释放共享工作区协作文件写锁
+    /// </summary>
+    /// <param name="workspaceId">工作区标识</param>
+    /// <param name="relativePath">相对文件路径</param>
+    /// <param name="lockToken">持锁令牌</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>完成任务</returns>
+    public Task ReleaseSharedWorkspaceFileLockAsync(
+        string workspaceId,
+        string relativePath,
+        string? lockToken = null,
+        CancellationToken ct = default) =>
+        SendCommandAsync(HttpMethod.Post,
+            $"/sdk/v1/workspaces/{Uri.EscapeDataString(workspaceId)}/locks",
+            JsonContent.Create(new HarborSdkWorkspaceLockRequest("release", relativePath, LockToken: lockToken),
+                HarborAppSdkJsonContext.Default.HarborSdkWorkspaceLockRequest), ct);
+
+    /// <summary>
+    /// 打开共享工作区变更监听 SSE 响应流
+    /// </summary>
+    /// <param name="workspaceId">工作区标识</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>SSE 响应消息</returns>
+    public Task<HttpResponseMessage> OpenSharedWorkspaceWatchAsync(string workspaceId, CancellationToken ct = default)
+    {
+        var msg = new HttpRequestMessage(HttpMethod.Get, $"/sdk/v1/workspaces/{Uri.EscapeDataString(workspaceId)}/watch");
+        return SendCheckedAsync(msg, ct, HttpCompletionOption.ResponseHeadersRead, 86400);
+    }
+
+    /// <summary>
     /// 释放内部套接字 HTTP 客户端资源
     /// </summary>
     public void Dispose() => _http.Dispose();

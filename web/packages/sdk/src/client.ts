@@ -9,6 +9,8 @@ import type {
   DesktopAppBackendResponse,
   DesktopClipboard,
   DesktopDialogs,
+  DesktopPickedSecret,
+  DesktopSecretPickerOptions,
   DesktopIntents,
   DesktopMatchedFileHandler,
   DesktopMatchedIntentHandler,
@@ -63,6 +65,7 @@ import {
   isDesktopTimeZoneEvent,
   type DesktopTheme,
   type DesktopTimeZoneEvent,
+  type DesktopLocaleEvent,
   type DesktopContext,
   type DesktopWidgetClient,
   type DesktopHostMonitorClient,
@@ -425,6 +428,8 @@ export function createDesktopClient(options: DesktopClientOptions = {}) {
     openFiles: (options) => call("dialogs.openFiles", options, dialogTimeoutMs),
     selectDirectory: (options) => call("dialogs.selectDirectory", options, dialogTimeoutMs),
     saveFile: (options) => call("dialogs.saveFile", options, dialogTimeoutMs),
+    pickSecret: (options?: DesktopSecretPickerOptions) =>
+      call<DesktopPickedSecret | null>("dialogs.pickSecret", options ?? {}, dialogTimeoutMs),
   };
   const clipboard: DesktopClipboard = {
     readText: () => call("clipboard.readText"),
@@ -565,6 +570,16 @@ export function createDesktopClient(options: DesktopClientOptions = {}) {
         return subscribe<DesktopTimeZoneEvent>("timezone-changed", (event) =>
           listener(event.timeZone),
         );
+      },
+    },
+    locale: {
+      async get(): Promise<string> {
+        const value = await call<string>("locale.get");
+        if (typeof value !== "string" || !value.trim()) throw new Error("Invalid desktop locale");
+        return value;
+      },
+      subscribe(listener: (locale: string) => void) {
+        return subscribe<DesktopLocaleEvent>("locale-changed", (event) => listener(event.locale));
       },
     },
     foundationAdmin: createFoundationAdminClient(call),

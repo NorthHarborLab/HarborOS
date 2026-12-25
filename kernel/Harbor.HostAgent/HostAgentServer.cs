@@ -227,6 +227,18 @@ public sealed class HostAgentServer : IAsyncDisposable
                         return;
                     }
 
+                    if (request.Operation == "host.process.stream")
+                    {
+                        await HostProcessStreamRunner.RunAsync(stream, request, cancellationToken).ConfigureAwait(false);
+                        return;
+                    }
+
+                    if (request.Operation == "host.docker.raw")
+                    {
+                        await StreamDockerRawAsync(stream, request, cancellationToken).ConfigureAwait(false);
+                        return;
+                    }
+
                     var response = await DispatchRequestAsync(request, cancellationToken).ConfigureAwait(false);
                     await HostFrameCodec.WriteFrameAsync(
                         stream,
@@ -301,6 +313,48 @@ public sealed class HostAgentServer : IAsyncDisposable
             await HostFrameCodec.WriteFrameAsync(stream, new HostRpcResponse(request.RequestId, true, 200,
                 ResultJson: handshake), json.HostRpcResponse, ct);
             await session.RelayAsync(stream, ct);
+        }
+    }
+
+    /// <summary>
+    /// 建立宿主机 Docker 套接字原始双向字节转发隧道 (供实时日志, 事件与 exec attach 使用)
+    /// </summary>
+    /// <param name="stream">已完成对端 UID 鉴权的连接流</param>
+    /// <param name="request">启动请求信封</param>
+    /// <param name="ct">守护进程停止信号</param>
+    /// <returns>双向隧道任务</returns>
+    private static async Task StreamDockerRawAsync(Stream stream, HostRpcRequest request, CancellationToken ct)
+    {
+        var json = HostBridgeJsonContext.Default;
+        NetworkStream dockerStream;
+        try
+        {
+            dockerStream = await HostDockerProxy.ConnectRawAsync(ct).ConfigureAwait(false);
+        }
+        catch (HostBridgeException ex)
+        {
+            await HostFrameCodec.WriteFrameAsync(
+                stream,
+                new HostRpcResponse(request.RequestId, false, ex.StatusCode, ex.ErrorCode, ex.Message),
+                json.HostRpcResponse,
+                ct).ConfigureAwait(false);
+            return;
+        }
+
+        await using (dockerStream)
+        {
+            await HostFrameCodec.WriteFrameAsync(
+                stream,
+                new HostRpcResponse(request.RequestId, true, 200, ResultJson: "{}"),
+                json.HostRpcResponse,
+                ct).ConfigureAwait(false);
+
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var up = stream.CopyToAsync(dockerStream, 32768, stop.Token);
+            var down = dockerStream.CopyToAsync(stream, 32768, stop.Token);
+            _ = await Task.WhenAny(up, down).ConfigureAwait(false);
+            await stop.CancelAsync().ConfigureAwait(false);
+            await Task.WhenAll(up, down).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
     }
 

@@ -3,6 +3,13 @@ using System.Text.Json.Serialization;
 namespace Harbor.Kernel.Contracts;
 
 /// <summary>
+/// 授权应用借用密钥请求
+/// </summary>
+/// <param name="AppId">目标应用标识</param>
+public sealed record SecretGrantAppInput(
+    string AppId);
+
+/// <summary>
 /// 密钥元数据
 /// </summary>
 /// <param name="Id">标识</param>

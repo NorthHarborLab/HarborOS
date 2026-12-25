@@ -159,6 +159,27 @@ function intents(value: unknown): value is NonNullable<AppManifest["intents"]> {
     })
   );
 }
+function commands(value: unknown): value is NonNullable<AppManifest["commands"]> {
+  const ids = new Set<string>();
+  return (
+    Array.isArray(value) &&
+    value.length <= 64 &&
+    value.every((entry: unknown) => {
+      if (
+        !record(entry) ||
+        !nonempty(entry.id) ||
+        !/^[a-z][a-z0-9-]{0,63}$/.test(entry.id) ||
+        ids.has(entry.id) ||
+        !nonempty(entry.title) ||
+        entry.title.length > 100 ||
+        (entry.keywords !== undefined && entry.keywords !== null && !strings(entry.keywords))
+      )
+        return false;
+      ids.add(entry.id);
+      return true;
+    })
+  );
+}
 export function parseConfig(value: unknown, base: string): DesktopConfig {
   if (!record(value)) throw new Error("桌面运行配置无效");
   if (
@@ -220,6 +241,7 @@ export function parseCatalog(
       (entry.widgets !== undefined && !widgets(entry.widgets)) ||
       (entry.fileHandlers !== undefined && !fileHandlers(entry.fileHandlers)) ||
       (entry.intents !== undefined && !intents(entry.intents)) ||
+      (entry.commands !== undefined && !commands(entry.commands)) ||
       (entry.hpkgBackend !== undefined &&
         entry.hpkgBackend !== null &&
         typeof entry.hpkgBackend !== "boolean") ||
@@ -483,6 +505,9 @@ export function parseCatalog(
       ...(entry.intents === undefined
         ? {}
         : { intents: entry.intents as AppManifest["intents"] }),
+      ...(entry.commands === undefined
+        ? {}
+        : { commands: entry.commands as AppManifest["commands"] }),
       ...(typeof entry.hpkgBackend === "boolean" ? { hpkgBackend: entry.hpkgBackend } : {}),
       hostMonitor: entry.hostMonitor as boolean | undefined,
       hostPorts: entry.hostPorts as boolean | undefined,

@@ -1,0 +1,533 @@
+using Harbor.AppSdk;
+using Harbor.Kernel.Core;
+using Harbor.Sqlite;
+using System.Diagnostics;
+using System.Globalization;
+using System.Text.Json;
+
+namespace Harbor.Kernel.Packages;
+
+/// <summary>
+/// 提供授权文件操作增强, 密钥列表与写入, 审计上报, 任务中心联动, :83 预览票据与 AI 引擎发现端点
+/// </summary>
+public sealed partial class KernelSdkSocketHost
+{
+    /// <summary>
+    /// 在授权目录内执行创建目录, 重命名或删除操作
+    /// </summary>
+    /// <param name="ctx">HTTP 上下文</param>
+    /// <param name="identity">调用应用身份</param>
+    /// <returns>操作响应</returns>
+    private async Task<IResult> GrantMutateAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    {
+        var ct = ctx.RequestAborted;
+        var grant = fileGrants.Resolve(ctx.Request.RouteValues["token"]!.ToString()!, identity.AppId);
+        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+        if (grant is null || !grant.Writable || !grant.IsDirectory ||
+            (caller is not null && (caller.AccountId.ToString(CultureInfo.InvariantCulture) != grant.AccountId ||
+                (caller.LinuxUid is not null && caller.LinuxUid != grant.LinuxUid))))
+        {
+            return Error(ctx, 403, "path_forbidden");
+        }
+
+        var op = ctx.Request.Path.Value!.Split('/')[^1];
+        if (op == "mkdir")
+        {
+            var input = await Input(ctx, Sdk.HarborSdkFileGrantMkdirRequest).ConfigureAwait(false);
+            var (full, _) = ResolveWorkspaceChild(grant.TargetPath, input.Path, allowEmpty: false);
+            var parent = Path.GetDirectoryName(full)!;
+            var name = Path.GetFileName(full);
+            await GrantedOp(new Harbor.HostBridge.HostFileOperationRequest
+            {
+                HomeDirectory = grant.Home,
+                Path = parent,
+                Name = name,
+                Operation = Harbor.HostBridge.HostFileOperationKind.CreateDirectory,
+            }, ct).ConfigureAwait(false);
+            return Results.NoContent();
+        }
+
+        if (op == "rename")
+        {
+            var input = await Input(ctx, Sdk.HarborSdkFileGrantRenameRequest).ConfigureAwait(false);
+            var (full, _) = ResolveWorkspaceChild(grant.TargetPath, input.Path, allowEmpty: false);
+            if (string.IsNullOrWhiteSpace(input.NewName) || input.NewName.IndexOfAny(['/', '\\', '\0']) >= 0)
+            {
+                return Error(ctx, 400, "invalid_request");
+            }
+
+            await GrantedOp(new Harbor.HostBridge.HostFileOperationRequest
+            {
+                HomeDirectory = grant.Home,
+                Path = full,
+                Name = input.NewName.Trim(),
+                Operation = Harbor.HostBridge.HostFileOperationKind.Rename,
+            }, ct).ConfigureAwait(false);
+            return Results.NoContent();
+        }
+
+        var rel = ctx.Request.Query["path"].ToString();
+        var (delFull, _) = ResolveWorkspaceChild(grant.TargetPath, rel, allowEmpty: false);
+        await GrantedOp(new Harbor.HostBridge.HostFileOperationRequest
+        {
+            HomeDirectory = grant.Home,
+            Path = delFull,
+            Operation = Harbor.HostBridge.HostFileOperationKind.Delete,
+        }, ct).ConfigureAwait(false);
+        return Results.NoContent();
+    }
+
+    /// <summary>
+    /// 在通过 file-grants.realpath 能力与受保护库校验后返回授权文件真实路径
+    /// </summary>
+    /// <param name="ctx">HTTP 上下文</param>
+    /// <param name="identity">调用应用身份</param>
+    /// <returns>真实路径响应</returns>
+    private async Task<IResult> GrantResolvePathAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    {
+        var grant = fileGrants.Resolve(ctx.Request.RouteValues["token"]!.ToString()!, identity.AppId);
+        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+        if (grant is null || (caller is not null && (caller.AccountId.ToString(CultureInfo.InvariantCulture) != grant.AccountId ||
+            (caller.LinuxUid is not null && caller.LinuxUid != grant.LinuxUid))) || CoreApi.ProtectedDatabase(grant.TargetPath))
+        {
+            return Error(ctx, 403, "path_forbidden");
+        }
+
+        await auditStore.RecordAsync("sdk", "file_grant.realpath", $"app:{identity.AppId}", caller?.AccountId,
+            grant.TargetPath, "success", grant.Writable ? "rw" : "ro", "unix", ct: ctx.RequestAborted).ConfigureAwait(false);
+        return Results.Json(
+            new HarborSdkFileGrantResolvedPath(grant.TargetPath, grant.IsDirectory, grant.Writable),
+            Sdk.HarborSdkFileGrantResolvedPath);
+    }
+
+    /// <summary>
+    /// 以 SSE 方式实时订阅事件总线新消息
+    /// </summary>
+    /// <param name="ctx">HTTP 上下文</param>
+    /// <param name="identity">调用应用身份</param>
+    /// <returns>SSE 事件流</returns>
+    private async Task<IResult> EventsStreamAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    {
+        _ = identity;
+        var ct = ctx.RequestAborted;
+        var topic = ctx.Request.Query["topic"].ToString();
+        long.TryParse(ctx.Request.Query["afterId"], out var cursor);
+        ctx.Response.ContentType = "text/event-stream";
+        ctx.Response.Headers.CacheControl = "no-cache";
+        ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpResponseBodyFeature>()?.DisableBuffering();
+        await ctx.Response.StartAsync(ct).ConfigureAwait(false);
+
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                var page = bus.Poll(topic, cursor, 100);
+                foreach (var evt in page.Items)
+                {
+                    cursor = Math.Max(cursor, evt.Id);
+                    var line = "data: " + JsonSerializer.Serialize(evt, Sdk.HarborSdkEvent) + "\n\n";
+                    await ctx.Response.WriteAsync(line, ct).ConfigureAwait(false);
+                }
+
+                if (page.Items.Count > 0)
+                {
+                    await ctx.Response.Body.FlushAsync(ct).ConfigureAwait(false);
+                }
+                else
+                {
+                    await Task.Delay(200, ct).ConfigureAwait(false);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+
+        return Results.Empty;
+    }
+
+    /// <summary>
+    /// 列出当前应用获准借用的密钥脱敏元数据列表 (绝不包含明文)
+    /// </summary>
+    /// <param name="ctx">HTTP 上下文</param>
+    /// <param name="identity">调用应用身份</param>
+    /// <returns>密钥元数据集合</returns>
+    private async Task<IResult> ListSecretsAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    {
+        var all = await secretVault.Database.QueryListAsync("""
+            SELECT secret_key,name,category,description,allowed_apps_csv,updated_at_ms
+            FROM secret_records ORDER BY updated_at_ms DESC,secret_key ASC
+            """, r => new
+            {
+                Key = r.GetString(0),
+                Name = r.GetString(1),
+                Category = r.GetString(2),
+                Desc = r.GetString(3),
+                Apps = r.GetString(4).Split(',', StringSplitOptions.RemoveEmptyEntries),
+                Updated = r.GetInt64(5),
+            }, cancellationToken: ctx.RequestAborted).ConfigureAwait(false);
+
+        var visible = all
+            .Where(row => row.Apps.Contains(identity.AppId, StringComparer.Ordinal) || row.Apps.Contains("*", StringComparer.Ordinal))
+            .Select(row => new HarborSdkSecretMetadata(row.Key, row.Name, row.Category, row.Desc, row.Updated))
+            .ToArray();
+        return Results.Json(new HarborSdkSecretListResponse(visible), Sdk.HarborSdkSecretListResponse);
+    }
+
+    /// <summary>
+    /// 写入或更新归属当前应用权限范围内的加密密钥记录
+    /// </summary>
+    /// <param name="ctx">HTTP 上下文</param>
+    /// <param name="identity">调用应用身份</param>
+    /// <returns>保存后的脱敏密钥元数据</returns>
+    private async Task<IResult> PutSecretAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    {
+        var key = ctx.Request.RouteValues["secretKey"]?.ToString()?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(key) || key.Length > 128 || key.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch is not ('.' or '_' or '-' or ':')))
+        {
+            return Error(ctx, 400, "invalid_request");
+        }
+
+        var input = await Input(ctx, Sdk.HarborSdkSecretPutRequest).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(input.Name) || string.IsNullOrEmpty(input.Plaintext))
+        {
+            return Error(ctx, 400, "invalid_request");
+        }
+
+        var ct = ctx.RequestAborted;
+        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var existing = await secretVault.Database.QuerySingleOrDefaultAsync(
+            "SELECT id,allowed_apps_csv FROM secret_records WHERE secret_key=$key",
+            r => (Id: r.GetString(0), Apps: r.GetString(1)),
+            p => p.AddWithValue("$key", key), ct).ConfigureAwait(false);
+
+        if (existing.Id is not null)
+        {
+            var apps = existing.Apps.Split(',', StringSplitOptions.RemoveEmptyEntries);
+            if (!apps.Contains(identity.AppId, StringComparer.Ordinal) && !apps.Contains("*", StringComparer.Ordinal))
+            {
+                return Error(ctx, 403, "capability_denied");
+            }
+
+            await secretVault.Database.ExecuteWriteAsync("""
+                UPDATE secret_records SET name=$name,category=$cat,description=$desc,ciphertext=$data,updated_at_ms=$now
+                WHERE id=$id
+                """, p =>
+            {
+                p.AddWithValue("$id", existing.Id);
+                p.AddWithValue("$name", input.Name.Trim());
+                p.AddWithValue("$cat", input.Category.Trim());
+                p.AddWithValue("$desc", input.Description.Trim());
+                p.AddWithValue("$data", secretVault.Encrypt(key, input.Plaintext));
+                p.AddWithValue("$now", now);
+            }, ct).ConfigureAwait(false);
+        }
+        else
+        {
+            var newId = SnowflakeId.NewId();
+            await secretVault.Database.ExecuteWriteAsync("""
+                INSERT INTO secret_records(id,secret_key,name,category,description,ciphertext,allowed_apps_csv,created_by,created_at_ms,updated_at_ms)
+                VALUES($id,$key,$name,$cat,$desc,$data,$apps,$actor,$now,$now)
+                """, p =>
+            {
+                p.AddWithValue("$id", newId);
+                p.AddWithValue("$key", key);
+                p.AddWithValue("$name", input.Name.Trim());
+                p.AddWithValue("$cat", input.Category.Trim());
+                p.AddWithValue("$desc", input.Description.Trim());
+                p.AddWithValue("$data", secretVault.Encrypt(key, input.Plaintext));
+                p.AddWithValue("$apps", identity.AppId);
+                p.AddWithValue("$actor", caller?.AccountId ?? 0);
+                p.AddWithValue("$now", now);
+            }, ct).ConfigureAwait(false);
+        }
+
+        return Results.Json(
+            new HarborSdkSecretMetadata(key, input.Name.Trim(), input.Category.Trim(), input.Description.Trim(), now),
+            Sdk.HarborSdkSecretMetadata);
+    }
+
+    /// <summary>
+    /// 写入结构化安全审计事件 (强制绑定真实调用应用来源)
+    /// </summary>
+    /// <param name="ctx">HTTP 上下文</param>
+    /// <param name="identity">调用应用身份</param>
+    /// <returns>写入结果</returns>
+    private async Task<IResult> WriteAuditAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    {
+        var input = await Input(ctx, Sdk.HarborSdkAuditWriteRequest).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(input.Category) || string.IsNullOrWhiteSpace(input.Action) || string.IsNullOrWhiteSpace(input.Target))
+        {
+            return Error(ctx, 400, "invalid_request");
+        }
+
+        var outcome = input.Outcome is "success" or "failed" or "denied" ? input.Outcome : "success";
+        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+        var actorName = caller is not null ? $"{caller.Username} ({identity.AppId})" : $"app:{identity.AppId}";
+        await auditStore.RecordAsync(
+            input.Category.Trim(),
+            input.Action.Trim(),
+            actorName,
+            caller?.AccountId,
+            input.Target.Trim(),
+            outcome,
+            input.Detail.Length > 2000 ? input.Detail[..2000] : input.Detail,
+            "unix",
+            ct: ctx.RequestAborted).ConfigureAwait(false);
+        return Results.NoContent();
+    }
+
+    /// <summary>
+    /// 查询当前应用上报的全部后台任务与用户取消请求状态
+    /// </summary>
+    /// <param name="ctx">HTTP 上下文</param>
+    /// <param name="identity">调用应用身份</param>
+    /// <returns>任务列表响应</returns>
+    private async Task<IResult> ListTasksAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    {
+        var items = await opsDb.QueryListAsync("""
+            SELECT task_id,app_id,title,status,progress,message,cancellable,cancel_requested,updated_at_ms
+            FROM sdk_app_tasks WHERE app_id=$app ORDER BY updated_at_ms DESC LIMIT 100
+            """, r => new HarborSdkTaskItem(
+                r.GetString(0),
+                r.GetString(1),
+                r.GetString(2),
+                r.GetString(3),
+                r.GetNullableDouble(4),
+                r.GetNullableString(5),
+                r.GetBoolean(6),
+                r.GetBoolean(7),
+                r.GetInt64(8)),
+            p => p.AddWithValue("$app", identity.AppId), ctx.RequestAborted).ConfigureAwait(false);
+        return Results.Json(new HarborSdkTaskListResponse(items), Sdk.HarborSdkTaskListResponse);
+    }
+
+    /// <summary>
+    /// 创建或更新当前应用在系统任务中心的进度条目
+    /// </summary>
+    /// <param name="ctx">HTTP 上下文</param>
+    /// <param name="identity">调用应用身份</param>
+    /// <returns>更新后的任务快照</returns>
+    private async Task<IResult> UpsertTaskAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    {
+        var input = await Input(ctx, Sdk.HarborSdkTaskUpsertRequest).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(input.TaskId) || string.IsNullOrWhiteSpace(input.Title) ||
+            input.Status is not ("running" or "completed" or "failed" or "cancelled"))
+        {
+            return Error(ctx, 400, "invalid_request");
+        }
+
+        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var taskKey = $"{identity.AppId}:{input.TaskId.Trim()}";
+        await opsDb.ExecuteWriteAsync("""
+            INSERT INTO sdk_app_tasks(task_id,app_id,account_id,title,status,progress,message,cancellable,cancel_requested,created_at_ms,updated_at_ms)
+            VALUES($id,$app,$account,$title,$status,$progress,$msg,$cancel,0,$now,$now)
+            ON CONFLICT(task_id) DO UPDATE SET title=$title,status=$status,progress=$progress,message=$msg,cancellable=$cancel,updated_at_ms=$now
+            WHERE app_id=$app
+            """, p =>
+        {
+            p.AddWithValue("$id", taskKey);
+            p.AddWithValue("$app", identity.AppId);
+            p.AddWithValue("$account", caller?.AccountId ?? 0);
+            p.AddWithValue("$title", input.Title.Trim());
+            p.AddWithValue("$status", input.Status);
+            p.AddWithValue("$progress", input.Progress.HasValue ? Math.Clamp(input.Progress.Value, 0, 100) : DBNull.Value);
+            p.AddWithValue("$msg", (object?)input.Message ?? DBNull.Value);
+            p.AddWithValue("$cancel", input.Cancellable ? 1 : 0);
+            p.AddWithValue("$now", now);
+        }, ctx.RequestAborted).ConfigureAwait(false);
+
+        var row = await opsDb.QuerySingleOrDefaultAsync("""
+            SELECT task_id,app_id,title,status,progress,message,cancellable,cancel_requested,updated_at_ms
+            FROM sdk_app_tasks WHERE task_id=$id AND app_id=$app
+            """, r => new HarborSdkTaskItem(
+                r.GetString(0),
+                r.GetString(1),
+                r.GetString(2),
+                r.GetString(3),
+                r.GetNullableDouble(4),
+                r.GetNullableString(5),
+                r.GetBoolean(6),
+                r.GetBoolean(7),
+                r.GetInt64(8)),
+            p =>
+            {
+                p.AddWithValue("$id", taskKey);
+                p.AddWithValue("$app", identity.AppId);
+            }, ctx.RequestAborted).ConfigureAwait(false);
+        return row is null ? Error(ctx, 404, "task_not_found") : Results.Json(row, Sdk.HarborSdkTaskItem);
+    }
+
+    /// <summary>
+    /// 移除当前应用的任务记录
+    /// </summary>
+    /// <param name="ctx">HTTP 上下文</param>
+    /// <param name="identity">调用应用身份</param>
+    /// <returns>删除响应</returns>
+    private async Task<IResult> DeleteTaskAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    {
+        var raw = ctx.Request.RouteValues["taskId"]?.ToString() ?? string.Empty;
+        var fullId = raw.StartsWith(identity.AppId + ":", StringComparison.Ordinal) ? raw : $"{identity.AppId}:{raw}";
+        await opsDb.ExecuteWriteAsync("DELETE FROM sdk_app_tasks WHERE task_id=$id AND app_id=$app", p =>
+        {
+            p.AddWithValue("$id", fullId);
+            p.AddWithValue("$app", identity.AppId);
+        }, ctx.RequestAborted).ConfigureAwait(false);
+        return Results.NoContent();
+    }
+
+    /// <summary>
+    /// 为目标本机监听端口签发 60 秒单次 :83 预览票据
+    /// </summary>
+    /// <param name="ctx">HTTP 上下文</param>
+    /// <param name="identity">调用应用身份</param>
+    /// <returns>预览票据响应</returns>
+    private async Task<IResult> IssuePreviewTicketAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    {
+        _ = identity;
+        var input = await Input(ctx, Sdk.HarborSdkPreviewTicketRequest).ConfigureAwait(false);
+        if (input.Port < 1024 || input.Port > 65535 ||
+            input.Port == options.ShellPort ||
+            input.Port == options.PackagePort ||
+            input.Port == options.DevPreviewPort)
+        {
+            return Error(ctx, 400, "invalid_request");
+        }
+
+        var redirect = string.IsNullOrWhiteSpace(input.RedirectPath) ? "/" : input.RedirectPath.Trim();
+        if (!redirect.StartsWith('/') || redirect.StartsWith("//", StringComparison.Ordinal))
+        {
+            return Error(ctx, 400, "invalid_request");
+        }
+
+        var ticket = ticketStore.IssueTicket(
+            KernelApplication.DevPreviewTicketPurpose,
+            $"port={input.Port.ToString(CultureInfo.InvariantCulture)}",
+            TimeSpan.FromSeconds(60));
+        var host = string.IsNullOrWhiteSpace(input.ForwardedHost) ? "127.0.0.1" : input.ForwardedHost.Split(':')[0].Trim();
+        var previewOrigin = options.PublicDevPreviewOrigin?.TrimEnd('/')
+            ?? $"http://{host}:{options.DevPreviewPort}";
+        var bootstrapUrl = $"{previewOrigin}/_harbor/preview/bootstrap?ticket={Uri.EscapeDataString(ticket)}&redirect={Uri.EscapeDataString(redirect)}";
+        return Results.Json(
+            new HarborSdkPreviewTicketResponse(input.Port, ticket, previewOrigin, bootstrapUrl, 60),
+            Sdk.HarborSdkPreviewTicketResponse);
+    }
+
+    /// <summary>
+    /// 列出系统 AI 底座当前启用的逻辑模型列表
+    /// </summary>
+    /// <param name="ctx">HTTP 上下文</param>
+    /// <param name="identity">调用应用身份</param>
+    /// <returns>逻辑模型清单</returns>
+    private async Task<IResult> ListAiModelsAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    {
+        _ = identity;
+        var items = await aiDb.QueryListAsync("""
+            SELECT m.logical_name,m.upstream_model,p.name,p.protocol,m.is_default,m.input_price_per_1m,m.output_price_per_1m
+            FROM ai_models m JOIN ai_providers p ON p.id=m.provider_id
+            WHERE m.enabled=1 AND p.enabled=1
+            ORDER BY m.is_default DESC,m.logical_name ASC
+            """, r => new HarborSdkAiModelInfo(
+                r.GetString(0),
+                r.GetString(1),
+                r.GetString(2),
+                r.GetString(3),
+                r.GetBoolean(4),
+                r.GetString(5),
+                r.GetString(6)), cancellationToken: ctx.RequestAborted).ConfigureAwait(false);
+        return Results.Json(new HarborSdkAiModelListResponse(items), Sdk.HarborSdkAiModelListResponse);
+    }
+
+    /// <summary>
+    /// 探测本机可用的 AI CLI 引擎 (agy, codex, claude) 与 OS Custom AI 状态
+    /// </summary>
+    /// <param name="ctx">HTTP 上下文</param>
+    /// <param name="identity">调用应用身份</param>
+    /// <returns>AI 引擎目录</returns>
+    private async Task<IResult> ListAiCliEnginesAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    {
+        _ = identity;
+        var modelCount = await aiDb.QueryScalarInt64Async(
+            "SELECT count(*) FROM ai_models m JOIN ai_providers p ON p.id=m.provider_id WHERE m.enabled=1 AND p.enabled=1",
+            cancellationToken: ctx.RequestAborted).ConfigureAwait(false);
+        var items = new List<HarborSdkAiCliEngineInfo>
+        {
+            ProbeCliEngine("codex", "Codex CLI", "codex", ctx.RequestAborted),
+            ProbeCliEngine("agy", "Antigravity CLI", "agy", ctx.RequestAborted),
+            ProbeCliEngine("claude", "Claude Code CLI", "claude", ctx.RequestAborted),
+            new HarborSdkAiCliEngineInfo(
+                "custom",
+                "HarborOS AI",
+                modelCount > 0,
+                null,
+                "v1",
+                modelCount > 0 ? $"已启用 {modelCount} 个系统逻辑模型" : "请先在 AI 设置中启用至少一个模型"),
+        };
+        return Results.Json(new HarborSdkAiCliEngineListResponse(items), Sdk.HarborSdkAiCliEngineListResponse);
+    }
+
+    /// <summary>
+    /// 在常见可执行路径中探测 CLI 引擎位置与版本号
+    /// </summary>
+    /// <param name="engine">引擎标识</param>
+    /// <param name="displayName">展示名称</param>
+    /// <param name="binaryName">可执行文件名</param>
+    /// <param name="ct">取消信号</param>
+    /// <returns>探测到的引擎信息</returns>
+    private static HarborSdkAiCliEngineInfo ProbeCliEngine(string engine, string displayName, string binaryName, CancellationToken ct)
+    {
+        var searchDirs = new[]
+        {
+            "/usr/local/bin",
+            "/usr/bin",
+            "/home/hope/.local/bin",
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local/bin"),
+        };
+        var envPath = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+        var candidates = envPath.Split(':', StringSplitOptions.RemoveEmptyEntries).Concat(searchDirs).Distinct(StringComparer.Ordinal);
+        foreach (var dir in candidates)
+        {
+            var full = Path.Combine(dir, binaryName);
+            if (!File.Exists(full))
+            {
+                continue;
+            }
+
+            string? version = null;
+            try
+            {
+                var psi = new ProcessStartInfo(full)
+                {
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    ArgumentList = { "--version" },
+                };
+                using var proc = Process.Start(psi);
+                if (proc is not null && proc.WaitForExit(1500))
+                {
+                    version = proc.StandardOutput.ReadToEnd().Trim();
+                    if (string.IsNullOrEmpty(version))
+                    {
+                        version = proc.StandardError.ReadToEnd().Trim();
+                    }
+
+                    if (version.Length > 80)
+                    {
+                        version = version[..80];
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or InvalidOperationException)
+            {
+            }
+
+            _ = ct;
+            return new HarborSdkAiCliEngineInfo(engine, displayName, true, full, version, null);
+        }
+
+        return new HarborSdkAiCliEngineInfo(engine, displayName, false, null, null, $"未在宿主机找到 {binaryName} 可执行文件");
+    }
+}

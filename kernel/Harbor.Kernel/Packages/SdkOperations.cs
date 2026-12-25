@@ -42,11 +42,16 @@ public sealed partial class KernelSdkSocketHost
         routes.MapGet("/file-grants/{token}/list", Handle(null, GrantAsync));
         routes.MapGet("/file-grants/{token}/read", Handle(null, GrantAsync));
         routes.MapPut("/file-grants/{token}/write", Handle(null, GrantAsync));
+        routes.MapPost("/file-grants/{token}/mkdir", Handle(null, GrantMutateAsync));
+        routes.MapPost("/file-grants/{token}/rename", Handle(null, GrantMutateAsync));
+        routes.MapDelete("/file-grants/{token}/delete", Handle(null, GrantMutateAsync));
+        routes.MapPost("/file-grants/{token}/resolve-path", Handle("file-grants.realpath", GrantResolvePathAsync));
         routes.MapGet("/cron", Handle("cron.schedule", SdkCron));
         routes.MapPost("/cron", Handle("cron.schedule", SdkCron));
         routes.MapDelete("/cron/{jobKey}", Handle("cron.schedule", SdkCron));
         routes.MapPost("/events/publish", Handle("events.bus", Events));
         routes.MapGet("/events/poll", Handle("events.bus", Events));
+        routes.MapGet("/events/stream", Handle("events.bus", EventsStreamAsync));
         routes.MapPost("/host/exec", Handle("host.exec", ExecuteHost));
         routes.MapPost("/host/docker", Handle("host.docker", Docker));
         routes.MapPost("/host/pty", Handle("host.pty", Pty));

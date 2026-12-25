@@ -62,6 +62,14 @@ public readonly ref struct SqliteRow
         IsNull(ordinal) ? null : GetInt32(ordinal);
 
     /// <summary>
+    /// 读取可空的浮点数
+    /// </summary>
+    /// <param name="ordinal">从零开始的列序号</param>
+    /// <returns>浮点数或空值</returns>
+    public double? GetNullableDouble(int ordinal) =>
+        IsNull(ordinal) ? null : reader.GetDouble(ordinal);
+
+    /// <summary>
     /// 读取布尔值
     /// </summary>
     /// <param name="ordinal">从零开始的列序号</param>

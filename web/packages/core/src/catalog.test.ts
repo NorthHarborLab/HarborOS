@@ -482,6 +482,13 @@ it("accepts null optional fields emitted by backend catalog JSON", () => {
               description: "在网关管理中预填上游端口",
             },
           ],
+          commands: [
+            {
+              id: "open-new-tab",
+              title: "新建调试标签",
+              keywords: ["new", "tab"],
+            },
+          ],
         },
       ],
     },
@@ -494,6 +501,7 @@ it("accepts null optional fields emitted by backend catalog JSON", () => {
     widgets: [{ id: "ai-usage-monitor" }],
     fileHandlers: [{ id: "explain-file-with-ai" }],
     intents: [{ id: "open-proxy-port", name: "反向代理" }],
+    commands: [{ id: "open-new-tab", title: "新建调试标签", keywords: ["new", "tab"] }],
   });
   expect(parsed?.permissionMode).toBeUndefined();
   expect(parsed?.hpkgBackend).toBeUndefined();

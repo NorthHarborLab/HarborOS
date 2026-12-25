@@ -1,5 +1,6 @@
 import { createStreamTicket, createSessionClipboard, intentParams } from "./portals";
 import { createFileDialogs } from "../dialogs/fileDialogs";
+import { createSecretDialogs } from "../dialogs/secretDialogs";
 import { createMonitorHub } from "../hostMonitor/stream";
 import { createWidgets } from "./widgets";
 import { createSnowflakeId } from "@desktop/core";
@@ -140,6 +141,7 @@ import { createEnumDictionariesBridge } from "./enumDictionaries";
 interface Runtime {
   receiveIntent?: (intent: DesktopAppIntentEnvelope) => void;
   pendingIntents?: DesktopAppIntentEnvelope[];
+  pendingCommands?: string[];
   src: string;
   context: DesktopContext;
   host?: ReturnType<typeof createDesktopHost>;
@@ -162,6 +164,7 @@ export function useDesktop() {
   const auth = useAuthStore();
   const sudo = useSudoStore();
   const fileDialogs = createFileDialogs();
+  const secretDialogs = createSecretDialogs();
   const clipboard = createSessionClipboard();
   const notifications = useNotificationStore();
   const feedback = useDesktopFeedbackStore();
@@ -422,6 +425,65 @@ export function useDesktop() {
         runtime.host?.emitTimeZone(zone);
       }
       widgets.forEachFrame((_, host) => host.emitTimeZone(zone));
+    },
+    { immediate: true },
+  );
+  watch(
+    () => auth.user?.preferredLocale,
+    (locale) => {
+      if (!locale) return;
+      for (const runtime of runtimes.values()) {
+        runtime.context.locale = locale;
+        runtime.host?.emitLocale(locale);
+      }
+      widgets.forEachFrame((_, host) => host.emitLocale(locale));
+    },
+  );
+  watch(
+    availableApps,
+    (list) => {
+      for (const app of list) {
+        const key = `static:${app.id}`;
+        if (!app.commands?.length) {
+          commandRegistry.remove(key);
+          continue;
+        }
+        commandRegistry.register(
+          key,
+          app.id,
+          app.commands.map((cmd) => ({
+            id: cmd.id,
+            title: cmd.title,
+            keywords: cmd.keywords ?? [],
+          })),
+          (commandId) => {
+            void (async () => {
+              const target = availableApps.value.find((candidate) => candidate.id === app.id);
+              if (!target) return;
+              const existing = windows.find((win) => win.app.id === target.id);
+              if (existing) {
+                focus(existing);
+                const rt = runtimes.get(existing.id);
+                if (existing.status === "ready" && rt?.host) {
+                  rt.host.emitCommand(commandId);
+                } else if (rt) {
+                  (rt.pendingCommands ??= []).push(commandId);
+                }
+                return;
+              }
+              await open(target);
+              const opened = windows.find((win) => win.app.id === target.id);
+              if (!opened) return;
+              const rt = runtimes.get(opened.id);
+              if (opened.status === "ready" && rt?.host) {
+                rt.host.emitCommand(commandId);
+              } else if (rt) {
+                (rt.pendingCommands ??= []).push(commandId);
+              }
+            })();
+          },
+        );
+      }
     },
     { immediate: true },
   );
@@ -990,7 +1052,10 @@ export function useDesktop() {
         throw Object.assign(new Error("app_access_denied"), { code: "FORBIDDEN", status: 403 });
     }
     runtime.host = createDesktopHost({
-      dialogs: fileDialogs.bind(item.app.id, item.app.name, connection.signal, checkPortal),
+      dialogs: {
+        ...fileDialogs.bind(item.app.id, item.app.name, connection.signal, checkPortal),
+        pickSecret: secretDialogs.bind(item.app.id, item.app.name, connection.signal, checkPortal),
+      },
       clipboard: clipboard.bind(checkPortal),
       intents: {
         async list(intentId) {
@@ -1790,6 +1855,12 @@ export function useDesktop() {
               runtime.receiveIntent?.(intent);
           }, 0);
         }
+        if (runtime.pendingCommands?.length) {
+          connection.timeout(() => {
+            for (const commandId of runtime.pendingCommands?.splice(0) ?? [])
+              runtime.host?.emitCommand(commandId);
+          }, 0);
+        }
         if (runtime.notificationId) {
           const notificationId = runtime.notificationId;
           runtime.notificationId = undefined;
@@ -2235,6 +2306,7 @@ export function useDesktop() {
   });
   return {
     fileDialog: fileDialogs.active,
+    secretDialog: secretDialogs.active,
     widgets,
     storageCoordinator,
     wrapStorage: storageCoordinator.createSyncedStorage,

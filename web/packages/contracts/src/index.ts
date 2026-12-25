@@ -103,6 +103,9 @@ export type * from "./widgets";
 export interface DesktopTimeZoneEvent {
   timeZone: string;
 }
+export interface DesktopLocaleEvent {
+  locale: string;
+}
 export interface DesktopContext {
   mode?: "window" | "widget" | "widget-popover";
   widget?: DesktopWidgetContext;
@@ -171,6 +174,7 @@ export type DesktopEventName =
   | "dev-session-stream"
   | "theme-changed"
   | "timezone-changed"
+  | "locale-changed"
   | "visibility"
   | "session-ended"
   | "storage-invalidated"
@@ -240,6 +244,7 @@ export type DesktopMethod =
   | DesktopDiagnosticMethod
   | "theme.get"
   | "timezone.get"
+  | "locale.get"
   | "ready"
   | "window.setTitle"
   | "window.setDirty"

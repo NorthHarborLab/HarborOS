@@ -51,17 +51,17 @@ public sealed partial class HpkgPackageInstaller
     /// <summary>
     /// 单个归档允许的最大成员数
     /// </summary>
-    private const int MaxEntryCount = 2000;
+    private const int MaxEntryCount = 5000;
 
     /// <summary>
-    /// 单文件最大解压字节上限 (32 MiB)
+    /// 单文件最大解压字节上限 (96 MiB)
     /// </summary>
-    private const long MaxSingleFileBytes = 32L * 1024 * 1024;
+    private const long MaxSingleFileBytes = 96L * 1024 * 1024;
 
     /// <summary>
-    /// 整个归档最大解压总字节上限 (64 MiB)
+    /// 整个归档最大解压总字节上限 (256 MiB)
     /// </summary>
-    private const long MaxTotalBytes = 64L * 1024 * 1024;
+    private const long MaxTotalBytes = 256L * 1024 * 1024;
 
     /// <summary>
     /// 应用 ID 正则模式
