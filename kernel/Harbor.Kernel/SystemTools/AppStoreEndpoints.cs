@@ -31,6 +31,18 @@ internal sealed partial class CoreApi
     /// <param name="invoke">请求处理器包装委托</param>
     internal static void MapAppStoreAndGateway(RouteGroupBuilder routes, Func<Func<CoreApi, Task<IResult>>, RequestDelegate> invoke)
     {
+        routes.MapGet("/system/apps/local-repo/index.json", invoke(api => api.WithAccess(null, api.LocalIndex)));
+        routes.MapGet("/system/apps/local-repo/{fileName}", invoke(api => api.WithAccess(null, api.LocalFile)));
+        routes.MapPost("/system/apps/sources", invoke(api => api.WithSudoAccess("app-store", async () =>
+            await api.SaveSource(await api.Read(KernelJsonContext.Default.UpsertPackageSourceInput), null), "apps.source.create")));
+        routes.MapPut("/system/apps/sources/{sourceId}", invoke(api => api.WithSudoAccess("app-store", async () =>
+            await api.SaveSource(await api.Read(KernelJsonContext.Default.UpsertPackageSourceInput), api.SourceId), "apps.source.update")));
+        routes.MapDelete("/system/apps/sources/{sourceId}", invoke(api =>
+            api.WithSudoAccess("app-store", api.DeleteSource, "apps.source.delete")));
+        routes.MapPost("/system/apps/sources/{sourceId}/refresh", invoke(api =>
+            api.WithSudoAccess("app-store", api.RefreshSource, "apps.source.refresh")));
+        routes.MapPost("/system/apps/install-source", invoke(api => api.WithSudoAccess("app-store", async () =>
+            await api.InstallSource(await api.Read(KernelJsonContext.Default.InstallSourcePackageInput)), "apps.install-source")));
         routes.MapGet("/system/apps/overview", invoke(api =>
             api.WithAccess("app-store", () => api.GetAppStoreOverview())));
         routes.MapPost("/system/apps/preflight", invoke(api =>
@@ -77,10 +89,11 @@ internal sealed partial class CoreApi
 
         var installedList = await LoadInstalledAppDtosAsync(locale, pubNameMap);
         var installedVerMap = installedList.ToDictionary(a => a.AppId, a => a.ActiveVersion, StringComparer.Ordinal);
-        var catalog = await Installer.ScanCatalogPackagesAsync(pubPemMap, installedVerMap, locale, Ct);
+        var sources = await LoadSources();
+        var catalog = await SourceCatalog(sources, pubPemMap, installedVerMap, locale);
 
         return Results.Json(
-            new AppStoreOverviewResponse(installedList, catalog, publishers.ToArray()),
+            new AppStoreOverviewResponse(installedList, catalog, publishers.ToArray(), sources.Select(s => s.Source).ToArray()),
             KernelJsonContext.Default.AppStoreOverviewResponse);
     }
 
@@ -214,7 +227,9 @@ internal sealed partial class CoreApi
                 grants,
                 aptStatuses,
                 row.InstalledAt,
-                row.UpdatedAt));
+                row.UpdatedAt,
+                manifest?.Widgets?.ToArray() ?? [],
+                manifest?.FileHandlers?.ToArray() ?? []));
         }
 
         return list.ToArray();
@@ -253,20 +268,24 @@ internal sealed partial class CoreApi
     /// <returns>安装后的软件 DTO</returns>
     private async Task<IResult> InstallCatalogPackage(InstallCatalogHpkgInput input)
     {
-        if (string.IsNullOrWhiteSpace(input.PackageFileName) ||
-            input.PackageFileName.IndexOfAny(['/', '\\', ':', '\0']) >= 0 ||
-            input.PackageFileName.Contains("..", StringComparison.Ordinal))
+        if (!HpkgPackageInstaller.ValidPackageName(input.PackageFileName))
         {
             return Error();
         }
 
-        var fullFile = Path.Combine(options.PackagesCatalogDirectory, input.PackageFileName.Trim());
-        if (!File.Exists(fullFile))
+        var source = (await LoadSources("local-default")).SingleOrDefault().Source;
+        var fullFile = Path.Combine(options.PackagesCatalogDirectory, input.PackageFileName);
+        if (source is not { Enabled: true } || !File.Exists(fullFile) || File.ResolveLinkTarget(fullFile, false) != null)
         {
             return Error(404, "not_found");
         }
 
         await using var fs = File.OpenRead(fullFile);
+        if (fs.Length > PackageLimit)
+        {
+            return Error(413, "hpkg_invalid_package");
+        }
+
         return await ExecuteInstallStreamAsync(fs, input.GrantedCapabilities ?? [], input.AutoInstallAptDependencies);
     }
 
@@ -276,8 +295,10 @@ internal sealed partial class CoreApi
     /// <param name="stream">归档读取流</param>
     /// <param name="grants">批准的能力集合</param>
     /// <param name="autoInstallApt">是否自动补齐缺失 APT 依赖</param>
+    /// <param name="expected">软件源中的目标包</param>
     /// <returns>HTTP 结果</returns>
-    private async Task<IResult> ExecuteInstallStreamAsync(Stream stream, string[] grants, bool autoInstallApt)
+    private async Task<IResult> ExecuteInstallStreamAsync(Stream stream, string[] grants, bool autoInstallApt,
+        HarborRepositoryPackageItemDto? expected = null)
     {
         try
         {
@@ -288,7 +309,7 @@ internal sealed partial class CoreApi
                 autoInstallApt,
                 actorId,
                 User.Profile.Username,
-                Ct);
+                Ct, expected);
             AuditTarget = $"{manifest.Id}@{manifest.Version}";
             var all = await LoadInstalledAppDtosAsync(KernelLocalizer.Locale(context));
             var item = all.First(a => a.AppId == manifest.Id) with { AptInstallLog = aptLog };

@@ -12,6 +12,7 @@
     "@harbor/app-sdk": "workspace:*",
     "@harbor/ui": "workspace:*",
     "@lucide/svelte": "^0.544.0",
+    "@sqlite.org/sqlite-wasm": "3.53.4-build2",
     "gsap": "^3.15.0",
     "svelte": "^5.39.0"
   }

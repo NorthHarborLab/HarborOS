@@ -3,6 +3,8 @@
     HarborAppContext,
     HarborAppRequestInput,
     HarborBridgeEnvelope,
+    HarborLaunchIntent,
+    HarborWidgetContext,
   } from "@harbor/app-sdk";
   import { harborEnv } from "@harbor/app-sdk/svelte";
   import type { DesktopConfigDto } from "./api";
@@ -12,12 +14,24 @@
     instanceId: string;
     entryUrl: string;
     config: DesktopConfigDto;
+    widgetContext?: HarborWidgetContext;
+    initialIntent?: HarborLaunchIntent;
+    intentSequence?: number;
   }
 
-  let { appId, instanceId, entryUrl, config }: Props = $props();
+  let {
+    appId,
+    instanceId,
+    entryUrl,
+    config,
+    widgetContext,
+    initialIntent,
+    intentSequence = 0,
+  }: Props = $props();
 
   let iframeEl = $state<HTMLIFrameElement | null>(null);
   let readyCompleted = $state(false);
+  let lastDispatchedSeq = 0;
 
   const safeOrigin = $derived.by(() => {
     try {
@@ -40,10 +54,13 @@
       accentColor: harborEnv.accentColor,
       timeZoneId: harborEnv.timeZoneId,
       gpuProfile: harborEnv.gpuProfile,
+      motionLevel: harborEnv.effectiveMotion,
+      ...(widgetContext ? { widget: widgetContext } : {}),
+      ...(initialIntent ? { intent: initialIntent } : {}),
     };
   }
 
-  // Broadcast live language, theme, accent, and GPU profile changes to running .hpkg iframe
+  // Broadcast live language, theme, accent, motionLevel, and GPU profile changes to running .hpkg iframe
   $effect(() => {
     const snapshot = buildContextSnapshot();
     if (!readyCompleted || !iframeEl?.contentWindow || !safeOrigin) {
@@ -56,6 +73,23 @@
       payload: snapshot,
     };
     iframeEl.contentWindow.postMessage(eventFrame, safeOrigin);
+  });
+
+  // Deliver live launch intents to already-running .hpkg windows
+  $effect(() => {
+    const seq = intentSequence;
+    const intent = initialIntent;
+    if (!readyCompleted || !intent || seq === lastDispatchedSeq || !iframeEl?.contentWindow || !safeOrigin) {
+      return;
+    }
+    lastDispatchedSeq = seq;
+    const frame: HarborBridgeEnvelope = {
+      channel: "harbor-os:v1",
+      kind: "event",
+      method: "launch-intent",
+      payload: intent,
+    };
+    iframeEl.contentWindow.postMessage(frame, safeOrigin);
   });
 
   $effect(() => {
@@ -92,7 +126,13 @@
 
       if (event.data.method === "app.handshake") {
         readyCompleted = true;
+        lastDispatchedSeq = intentSequence;
         reply(true, buildContextSnapshot());
+        return;
+      }
+
+      if (event.data.method === "widget.popover") {
+        reply(true, { ok: true });
         return;
       }
 

@@ -12,7 +12,9 @@
   } from "../../core/hostApi";
   import { t } from "../../i18n/messages";
 
-  let {}: Record<string, never> = $props();
+  let { onPrefillFirewallPort }: {
+    onPrefillFirewallPort?: (port: number, protocol: string) => void;
+  } = $props();
 
   const en = $derived(harborEnv.locale === "en-US");
   let activeTab = $state<"ports" | "interfaces" | "preview">("ports");
@@ -27,10 +29,17 @@
   let busy = $state(false);
   let error = $state("");
 
+  let exposure = $state(0);
+  let embedded = $state("");
+  const localCount = $derived(ports.filter(p => p.isLoopback).length);
+  const counts = $derived([ports.length, localCount, ports.length - localCount]);
+  const scopes = $derived([en ? "All" : "全部", t("net.scope.loopback"), t("net.scope.external")]);
+
   const filteredPorts = $derived.by(() => {
     const q = portSearch.trim().toLowerCase();
-    if (!q) return ports;
-    return ports.filter(
+    const scoped = ports.filter(p => !exposure || p.isLoopback === (exposure === 1));
+    if (!q) return scoped;
+    return scoped.filter(
       (p) =>
         String(p.port).includes(q) ||
         p.protocol.toLowerCase().includes(q) ||
@@ -47,24 +56,13 @@
     {
       key: "processName",
       title: t("net.col.proc"),
-      render: (r) => (r.pid ? `${r.processName || "process"} (PID ${r.pid})` : "—"),
+      render: (r) => (r.pid ? `${r.processName || (en ? "Process" : "进程")} (PID ${r.pid})` : "—"),
     },
     {
       key: "isLoopback",
       title: t("net.col.scope"),
       width: "130px",
       render: (r) => (r.isLoopback ? t("net.scope.loopback") : t("net.scope.external")),
-    },
-  ]);
-
-  const nicColumns = $derived<DataGridColumn<NetworkInterfaceAddressDto>[]>([
-    { key: "name", title: en ? "Interface" : "网卡名称", width: "140px" },
-    { key: "status", title: t("net.col.state"), width: "100px" },
-    { key: "macAddress", title: "MAC", width: "165px", render: (r) => r.macAddress || "—" },
-    {
-      key: "addresses",
-      title: "IPv4 / IPv6",
-      render: (r) => r.addresses.join(", ") || "—",
     },
   ]);
 
@@ -90,7 +88,7 @@
     }
   }
 
-  async function issuePreviewForPort(port: number, redirect = "/") {
+  async function issuePreviewForPort(port: number, redirect = "/", embed = false) {
     if (busy) return;
     busy = true;
     error = "";
@@ -98,7 +96,11 @@
     try {
       previewPort = port;
       previewPath = redirect;
-      issuedTicket = await hostApi.issuePreviewTicket(port, redirect);
+      issuedTicket = null;
+      embedded = "";
+      const ticket = await hostApi.issuePreviewTicket(port, redirect);
+      if (embed) embedded = ticket.bootstrapUrl;
+      else issuedTicket = ticket;
       activeTab = "preview";
     } catch (err) {
       error = err instanceof Error ? err.message : en ? "Failed to issue preview ticket" : "签发预览票据失败";
@@ -107,14 +109,41 @@
     }
   }
 
+  async function launchTab(port: number) {
+    if (busy) return;
+    // Open during the user gesture so the ticket request cannot trigger popup blocking.
+    const tab = window.open("about:blank", "_blank");
+    if (!tab) {
+      await issuePreviewForPort(port);
+      return;
+    }
+    tab.opener = null;
+    busy = true;
+    error = "";
+    try {
+      const ticket = await hostApi.issuePreviewTicket(port, "/");
+      tab.location.replace(ticket.bootstrapUrl);
+    } catch (cause) {
+      tab.close();
+      error = cause instanceof Error ? cause.message : en ? "Preview failed" : "预览失败";
+    } finally {
+      busy = false;
+    }
+  }
+
   async function copyBootstrapUrl() {
     if (!issuedTicket) return;
-    await copyTextSafe(issuedTicket.bootstrapUrl);
-    copied = true;
+    copied = await copyTextSafe(issuedTicket.bootstrapUrl);
+    if (!copied) error = en ? "Copy failed. Select the link manually." : "复制失败，请手动选择链接。";
   }
 </script>
 
 <div class="net-layout">
+  <div class="metrics">
+    {#each [t("net.tab.interfaces"), t("net.tab.ports"), ...scopes.slice(1)] as label, index}
+      <div><span>{label}</span><strong>{[interfaces.length, ...counts][index].toLocaleString(harborEnv.locale)}</strong></div>
+    {/each}
+  </div>
   <div class="net-toolbar">
     <div class="tab-group">
       <button
@@ -147,6 +176,7 @@
       {#if activeTab === "ports"}
         <input
           class="search-input"
+          aria-label={t("net.searchPort")}
           bind:value={portSearch}
           placeholder={t("net.searchPort")}
         />
@@ -163,38 +193,52 @@
   {/if}
 
   {#if activeTab === "ports"}
+    <div class="tab-group">
+      {#each scopes as label, index}
+        <button class={["scope", { selected: exposure === index }]} aria-pressed={exposure === index}
+          onclick={() => exposure = index}>{label} · {counts[index].toLocaleString(harborEnv.locale)}</button>
+      {/each}
+    </div>
     <div class="grid-region">
       <DataGrid
         columns={portColumns}
         rows={filteredPorts}
-        rowKey={(r) => `${r.protocol}:${r.localAddress}:${r.port}`}
+        rowKey={(r) => `${r.protocol}:${r.localAddress}:${r.port}:${r.pid}`}
         actionsTitle={t("common.actions")}
-        actionsWidth="130px"
+        actionsWidth={en ? "238px" : "180px"} loading={busy}
         emptyText={en ? "No active listening sockets" : "未发现活动监听套接字"}
       >
         {#snippet actions(row)}
-          {#if row.protocol.startsWith("tcp") && row.port >= 1024 && row.port !== 81 && row.port !== 82 && row.port !== 83}
+          {#if row.protocol.toLowerCase().startsWith("tcp") && row.port >= 1024}
             <button
               type="button"
               class="link-btn"
-              onclick={() => void issuePreviewForPort(row.port, "/")}
+              disabled={busy} onclick={() => void issuePreviewForPort(row.port, "/", true)}
             >
-              {t("net.previewBtn")}
+              {en ? "Embed :83" : "内嵌 :83"}
             </button>
-          {:else}
-            <span class="muted-dash">—</span>
+            <button class="link-btn" title={t("net.openPreview")} aria-label={t("net.openPreview")}
+              disabled={busy} onclick={() => launchTab(row.port)}><ExternalLink size={14}/></button>
+          {/if}
+          {#if !row.isLoopback && onPrefillFirewallPort}
+            <button class="link-btn" onclick={() => onPrefillFirewallPort?.(row.port, row.protocol)}>
+              <Shield size={13}/> {en ? "Firewall" : "防火墙"}
+            </button>
           {/if}
         {/snippet}
       </DataGrid>
     </div>
   {:else if activeTab === "interfaces"}
-    <div class="grid-region">
-      <DataGrid
-        columns={nicColumns}
-        rows={interfaces}
-        rowKey={(r) => r.name}
-        emptyText={en ? "No network interfaces detected" : "未检测到网络接口"}
-      />
+    <div class="interfaces">
+      {#each interfaces as nic (nic.name)}
+        <article>
+          <header><Network size={16}/><strong>{nic.name}</strong><span>{nic.status}</span></header>
+          <small>MAC · {nic.macAddress || "—"}</small>
+          {#each nic.addresses as address}<code>{address}</code>{/each}
+        </article>
+      {:else}
+        {en ? "No network interfaces detected" : "未检测到网络接口"}
+      {/each}
     </div>
   {:else}
     <div class="preview-card">
@@ -235,10 +279,22 @@
         </div>
       </form>
 
+      <div class="ticket-actions">
+        <button class="btn" disabled={busy || !(previewPort >= 1024 && previewPort <= 65535) || !previewPath}
+          onclick={() => issuePreviewForPort(previewPort, previewPath, true)}>
+          {en ? "Embed preview" : "内嵌预览"}
+        </button>
+        {#if embedded}
+          <button class="btn" onclick={() => embedded = ""}>{en ? "Close preview" : "关闭预览"}</button>
+        {/if}
+      </div>
+      {#if embedded}
+        <iframe title={t("net.tab.preview")} src={embedded} sandbox="allow-scripts allow-forms allow-same-origin" referrerpolicy="no-referrer"></iframe>
+      {/if}
       {#if issuedTicket}
         <div class="ticket-box">
           <div class="ticket-meta">
-            <span>127.0.0.1:{issuedTicket.port} → {issuedTicket.previewOrigin}</span>
+            <span>:{issuedTicket.port} → {issuedTicket.previewOrigin}</span>
             <span>TTL: {issuedTicket.expiresInSeconds}s</span>
           </div>
           <code class="ticket-url">{issuedTicket.bootstrapUrl}</code>
@@ -297,17 +353,18 @@
     height: 30px;
     padding: 0 12px;
     border-radius: 6px;
-    border: 1px solid var(--border-subtle);
-    background: var(--surface-card);
-    color: var(--text-secondary);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-muted);
     font-size: 12.5px;
     cursor: pointer;
   }
 
   .tab-btn.active {
-    background: var(--accent);
-    color: var(--on-accent);
-    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--text);
+    border-color: transparent;
+    box-shadow: inset 0 -2px var(--accent);
   }
 
   .search-input,
@@ -315,9 +372,9 @@
     height: 30px;
     padding: 0 10px;
     border-radius: 6px;
-    border: 1px solid var(--border-subtle);
-    background: var(--surface-input, var(--surface-card));
-    color: var(--text-primary);
+    border: 1px solid var(--border);
+    background: var(--surface-input, var(--surface));
+    color: var(--text);
     font-size: 12.5px;
   }
 
@@ -338,9 +395,9 @@
     padding: 0 12px;
     line-height: 1;
     border-radius: 6px;
-    border: 1px solid var(--border-subtle);
-    background: var(--surface-card);
-    color: var(--text-primary);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
     font-size: 12.5px;
     text-decoration: none;
     cursor: pointer;
@@ -372,7 +429,7 @@
 
   .grid-region {
     flex: 1;
-    min-height: 0;
+    min-height: 160px;
   }
 
   .link-btn {
@@ -389,9 +446,21 @@
     text-decoration: underline;
   }
 
-  .muted-dash {
-    color: var(--text-muted);
-  }
+  .metrics, .interfaces { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); align-content: start; }
+  .metrics { grid-template-columns: repeat(4, 1fr); }
+  .metrics div, article { display: grid; gap: 6px; border: 1px solid var(--border); background: var(--surface); border-radius: 8px; padding: 12px; overflow-wrap: anywhere; }
+  .metrics span, small { color: var(--text-muted); font-size: 12px; }
+  .metrics strong { font-size: 21px; font-weight: 600; }
+  .metrics div:last-child strong { color: var(--warning); }
+  header { display: flex; align-items: center; gap: 8px; }
+  header span { margin-left: auto; color: var(--accent); }
+  .scope { color: var(--text); background: var(--control); border: 1px solid var(--border); border-radius: 16px; padding: 5px 12px; cursor: pointer; }
+  .scope.selected { background: var(--accent-soft); border-color: var(--accent); }
+  .grid-region :global(.harbor-grid) { min-width: 960px; }
+  .link-btn { display: inline-flex; align-items: center; gap: 4px; }
+  .net-layout { overflow: auto; }
+  .preview-card { flex: 1 0 auto; }
+  iframe { flex: 1; min-height: 260px; border: 1px solid var(--border); border-radius: 6px; }
 
   .preview-card {
     display: flex;
@@ -399,15 +468,15 @@
     gap: 14px;
     padding: 16px;
     border-radius: 8px;
-    border: 1px solid var(--border-subtle);
-    background: var(--surface-card);
+    border: 1px solid var(--border);
+    background: var(--surface);
   }
 
   .preview-desc {
     margin: 0;
     font-size: 13px;
     line-height: 1.55;
-    color: var(--text-secondary);
+    color: var(--text-muted);
   }
 
   .origin-pill {
@@ -417,15 +486,15 @@
     align-self: flex-start;
     padding: 5px 10px;
     border-radius: 6px;
-    background: var(--surface-elevated, var(--surface-card));
-    border: 1px solid var(--border-subtle);
+    background: var(--surface-elevated, var(--surface));
+    border: 1px solid var(--border);
     font-size: 12px;
-    color: var(--text-secondary);
+    color: var(--text-muted);
   }
 
   .preview-form {
     display: grid;
-    grid-template-columns: 220px 1fr auto;
+    grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
     align-items: end;
     gap: 10px;
   }
@@ -435,7 +504,7 @@
     flex-direction: column;
     gap: 5px;
     font-size: 12.5px;
-    color: var(--text-secondary);
+    color: var(--text-muted);
   }
 
   .form-btn-row {
@@ -449,15 +518,15 @@
     gap: 10px;
     padding: 12px;
     border-radius: 6px;
-    border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border-subtle));
-    background: color-mix(in srgb, var(--accent) 7%, var(--surface-card));
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+    background: color-mix(in srgb, var(--accent) 7%, var(--surface));
   }
 
   .ticket-meta {
     display: flex;
     justify-content: space-between;
     font-size: 12px;
-    color: var(--text-secondary);
+    color: var(--text-muted);
     font-family: var(--font-mono);
   }
 
@@ -465,8 +534,8 @@
     display: block;
     padding: 8px 10px;
     border-radius: 5px;
-    background: var(--surface-card);
-    border: 1px solid var(--border-subtle);
+    background: var(--surface);
+    border: 1px solid var(--border);
     font-family: var(--font-mono);
     font-size: 12px;
     word-break: break-all;

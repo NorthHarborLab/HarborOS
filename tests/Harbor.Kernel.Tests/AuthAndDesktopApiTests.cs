@@ -169,7 +169,7 @@ public sealed class AuthAndDesktopApiTests : IAsyncDisposable
         Assert.Equal("请先登录", (await Send("auth/me", status: 401)).GetProperty("message").GetString());
         await Send("auth/bootstrap", Admin);
         var zh = (await Send("desktop/catalog")).GetProperty("items");
-        Assert.Equal(24, zh.GetArrayLength());
+        Assert.Equal(25, zh.GetArrayLength());
         Assert.Equal("计算器", zh[0].GetProperty("name").GetString());
         Assert.Equal(JsonValueKind.Null, zh[0].GetProperty("entryUrl").ValueKind);
         await Db.ExecuteWriteAsync("""
@@ -181,8 +181,8 @@ public sealed class AuthAndDesktopApiTests : IAsyncDisposable
         client.DefaultRequestHeaders.Add("Accept-Language", "en-US");
         var en = (await Send("desktop/catalog")).GetProperty("items");
         Assert.Equal("Calculator", en[0].GetProperty("name").GetString());
-        Assert.Equal("Demo", en[24].GetProperty("name").GetString());
-        Assert.Equal("http://192.168.1.50:82/packages/demo/1.0/index.html", en[24].GetProperty("entryUrl").GetString());
+        Assert.Equal("Demo", en[25].GetProperty("name").GetString());
+        Assert.Equal("http://192.168.1.50:82/packages/demo/1.0/index.html", en[25].GetProperty("entryUrl").GetString());
         Assert.Equal("计算器", (await Send("desktop/catalog?locale=zh-CN")).GetProperty("items")[0].GetProperty("name").GetString());
     }
 
@@ -207,7 +207,7 @@ public sealed class AuthAndDesktopApiTests : IAsyncDisposable
         await Send("auth/login", Member);
         var ids = (await Send("desktop/catalog")).GetProperty("items").EnumerateArray()
             .Select(i => i.GetProperty("id").GetString()!).ToArray();
-        Assert.Equal(["calculator", "calendar", "memos", "personal-settings", "harbor-info", "harbor-file", "harbor-terminal"], ids);
+        Assert.Equal(["calculator", "calendar", "memos", "system-settings", "my-profile", "harbor-info", "harbor-file", "harbor-terminal"], ids);
         await Send("system/users", status: 403);
         await Send("auth/sudo", Member, 403);
     }

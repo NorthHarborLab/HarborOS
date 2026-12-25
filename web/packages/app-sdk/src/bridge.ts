@@ -7,7 +7,72 @@ import { computeAccentForeground, generateSafeId } from "./safeBrowser";
 import { normalizeLocale, type LocaleCode } from "./i18n";
 
 export type ThemeMode = "light" | "dark";
+export type ThemePreference = "light" | "dark" | "system";
 export type GpuProfile = "standard" | "low";
+export type MotionLevel = "full" | "reduced" | "off";
+
+export interface HarborWidgetSize {
+  readonly columns: number;
+  readonly rows: number;
+}
+
+export interface HarborWidgetPopoverSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface HarborPackageLocalizedText {
+  readonly name: string;
+  readonly description: string;
+}
+
+export interface HarborWidgetDefinition {
+  readonly id: string;
+  readonly name: string;
+  readonly icon: string;
+  readonly defaultSize: HarborWidgetSize;
+  readonly minSize?: HarborWidgetSize;
+  readonly maxSize?: HarborWidgetSize;
+  readonly contentOnly?: boolean;
+  readonly snapToGrid?: boolean;
+  readonly popover?: HarborWidgetPopoverSize;
+  readonly entry?: string;
+  readonly locales?: Record<string, HarborPackageLocalizedText>;
+}
+
+export interface HarborFileHandlerDefinition {
+  readonly id: string;
+  readonly name: string;
+  readonly icon?: string;
+  readonly extensions?: readonly string[];
+  readonly supportsDirectories?: boolean;
+  readonly locales?: Record<string, HarborPackageLocalizedText>;
+}
+
+export interface HarborWidgetContext {
+  readonly id: string;
+  readonly mode: "widget" | "widget-popover";
+  readonly columns: number;
+  readonly rows: number;
+}
+
+export interface HarborLaunchIntent {
+  readonly kind:
+    | "open-file"
+    | "open-directory"
+    | "open-service-logs"
+    | "prefill-firewall-port"
+    | "sideload-hpkg"
+    | "custom";
+  readonly actionId?: string;
+  readonly path?: string;
+  readonly isDirectory?: boolean;
+  readonly contentPreview?: string;
+  readonly unitName?: string;
+  readonly port?: number;
+  readonly protocol?: string;
+  readonly params?: Record<string, string>;
+}
 
 export interface HarborAppContext {
   readonly appId: string;
@@ -17,6 +82,9 @@ export interface HarborAppContext {
   readonly accentColor: string;
   readonly timeZoneId: string;
   readonly gpuProfile: GpuProfile;
+  readonly motionLevel?: MotionLevel;
+  readonly widget?: HarborWidgetContext;
+  readonly intent?: HarborLaunchIntent;
 }
 
 export interface HarborAppRequestInput {
@@ -36,12 +104,13 @@ export interface HarborBridgeEnvelope {
 }
 
 /**
- * 将宿主下发的主题、强调色与 GPU 毛玻璃档位同步应用到当前文档根节点。
+ * 将宿主下发的主题、强调色、动效级别与 GPU 毛玻璃档位同步应用到当前文档根节点。
  */
 export function applyHarborDocumentTheme(options: {
   theme: ThemeMode;
   accentColor: string;
   gpuProfile?: GpuProfile;
+  motionLevel?: MotionLevel;
   locale?: LocaleCode;
 }): void {
   if (typeof document === "undefined") {
@@ -50,6 +119,7 @@ export function applyHarborDocumentTheme(options: {
   const root = document.documentElement;
   root.dataset.theme = options.theme;
   root.dataset.gpuProfile = options.gpuProfile ?? "standard";
+  root.dataset.motion = options.motionLevel ?? "full";
   if (options.locale) {
     root.lang = options.locale;
   }
@@ -61,6 +131,8 @@ export interface HarborAppClient {
   ready(): Promise<HarborAppContext>;
   request<TResponse = unknown>(input: HarborAppRequestInput): Promise<TResponse>;
   onContextChanged(listener: (ctx: HarborAppContext) => void): () => void;
+  onIntent(listener: (intent: HarborLaunchIntent) => void): () => void;
+  requestWidgetPopover(open: boolean): Promise<void>;
   destroy(): void;
 }
 
@@ -73,6 +145,7 @@ export function createHarborAppClient(hostOrigin: string): HarborAppClient {
     { resolve: (val: unknown) => void; reject: (err: Error) => void; timer: ReturnType<typeof setTimeout> }
   >();
   const listeners = new Set<(ctx: HarborAppContext) => void>();
+  const intentListeners = new Set<(intent: HarborLaunchIntent) => void>();
   let currentContext: HarborAppContext | null = null;
 
   const onMessage = (event: MessageEvent<HarborBridgeEnvelope>) => {
@@ -98,6 +171,11 @@ export function createHarborAppClient(hostOrigin: string): HarborAppClient {
       applyHarborDocumentTheme(currentContext);
       for (const fn of listeners) {
         fn(currentContext);
+      }
+    } else if (msg.kind === "event" && msg.method === "launch-intent" && msg.payload) {
+      const intent = msg.payload as HarborLaunchIntent;
+      for (const fn of intentListeners) {
+        fn(intent);
       }
     }
   };
@@ -144,6 +222,15 @@ export function createHarborAppClient(hostOrigin: string): HarborAppClient {
         listeners.delete(listener);
       };
     },
+    onIntent(listener) {
+      intentListeners.add(listener);
+      return () => {
+        intentListeners.delete(listener);
+      };
+    },
+    async requestWidgetPopover(open: boolean) {
+      await sendRpc("widget.popover", { open });
+    },
     destroy() {
       if (typeof window !== "undefined") {
         window.removeEventListener("message", onMessage);
@@ -154,6 +241,7 @@ export function createHarborAppClient(hostOrigin: string): HarborAppClient {
       }
       pending.clear();
       listeners.clear();
+      intentListeners.clear();
     },
   };
 }

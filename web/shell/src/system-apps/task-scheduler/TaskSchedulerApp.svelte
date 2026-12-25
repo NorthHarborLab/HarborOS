@@ -19,11 +19,35 @@
   const cleanup = "system://sessions.cleanup";
   const heartbeat = "system://inbox.heartbeat";
   let jobs = $state.raw<Job[]>([]);
+  let tab = $state(0);
+  let jobId = $state("");
+  let output = $state.raw<Run>();
+  const selected = $derived(jobs.find(job => job.id === jobId) ?? jobs[0]);
+
+  function streams(summary: string): [string,string][] {
+    try {
+      const data = JSON.parse(summary);
+      if (typeof data?.stdout === "string" || typeof data?.stderr === "string") {
+        return [
+          ["stdout", typeof data.stdout === "string" ? data.stdout : ""],
+          ["stderr", typeof data.stderr === "string" ? data.stderr : ""],
+        ];
+      }
+    } catch { /* Plain-text summary */ }
+    return [[en ? "Output summary" : "输出摘要", summary]];
+  }
+
+  async function toggle(job: Job) {
+    const { name, cronExpression, payloadJson, targetEndpoint } = job;
+    await systemApi.updateCronJob(job.id, {name, cronExpression, targetEndpoint, payloadJson, enabled: !job.enabled});
+    await refresh();
+  }
+
   let runs = $state.raw<Run[]>([]);
   let busy = $state(false);
   let error = $state("");
   let loadError = $state("");
-  let mode = $state<"create" | "edit" | "delete" | "history" | null>(null);
+  let mode = $state<"create" | "edit" | "delete" | null>(null);
   let id = $state("");
   let name = $state("");
   let cronExpression = $state("");
@@ -51,8 +75,6 @@
     { key: "cronExpression", title: en ? "Cron (UTC)" : "Cron 表达式", width: "146px" },
     { key: "targetEndpoint", title: en ? "Target" : "执行目标" },
     { key: "nextRunMs", title: t("tasks.nextRun"), width: "185px", render: row => row.nextRunMs === null ? "—" : date(row.nextRunMs) },
-    { key: "lastStatus", title: t("tasks.lastStatus"), width: "108px", render: row => status(row.lastStatus) },
-    { key: "enabled", title: t("common.enabled"), width: "94px", render: row => t(row.enabled ? "common.enabled" : "common.disabled") },
   ]);
   const historyColumns = $derived<DataGridColumn<Run>[]>([
     { key: "startedAtMs", title: en ? "Started" : "开始时间", width: "185px", render: row => date(row.startedAtMs) },
@@ -114,13 +136,20 @@
     runs = [];
   }
 
+  function showHistory() {
+    const job = selected;
+    if (job) void perform(() => history(job));
+  }
+
   async function history(row: Job, execute = false) {
     if (execute) {
       await systemApi.runCronJobNow(row.id);
       await refresh();
     }
-    name = row.name;
-    mode = "history";
+    jobId = row.id;
+    tab = 1;
+    runs = [];
+    output = undefined;
     runs = (await systemApi.listCronRuns(row.id)).items;
   }
 
@@ -160,16 +189,25 @@
   }
 </script>
 
-<div class="scheduler tabular-nums" {@attach cellTitles}>
-  <div class="jobs" inert={mode !== null}>
+<div class="scheduler workspace tabular-nums" {@attach cellTitles}>
+  <nav>
+    <button disabled={busy} aria-pressed={tab === 0} onclick={() => tab = 0}>{en ? "Scheduled tasks" : "定时任务"}</button>
+    <button disabled={busy || !selected} aria-pressed={tab === 1} onclick={showHistory}>{en ? "Run history" : "执行历史"}</button>
+  </nav>
+  {#if tab === 0}
+  <div class="jobs grid" inert={mode !== null}>
     <DataGrid rows={jobs} {columns} rowKey={row => row.id} loading={busy}
-      emptyText={en ? "No scheduled tasks" : "暂无计划任务"} actionsTitle={t("common.actions")} actionsWidth={en ? "288px" : "226px"}>
+      emptyText={en ? "No scheduled tasks" : "暂无计划任务"} actionsTitle={t("common.actions")} actionsWidth={en ? "460px" : "392px"}>
       {#snippet toolbar()}
         <button class="button primary" disabled={busy} onclick={() => open("create")}><Plus size={15} />{t("tasks.create")}</button>
         {#if loadError || (error && !mode)}<span role="alert">{loadError || error}</span>{/if}
         <button class="button" disabled={busy} onclick={() => perform(refresh)}><RefreshCw size={14} />{t("common.refresh")}</button>
       {/snippet}
       {#snippet actions(row)}
+        <span class={["chip", {bad: /fail|error/i.test(row.lastStatus ?? ""), good: /success|succeeded|ok/i.test(row.lastStatus ?? "")}]}>{status(row.lastStatus)}</span>
+        {#key [row.enabled, busy]}
+          <Switch checked={row.enabled} label={t(row.enabled ? "common.enabled" : "common.disabled")} disabled={busy} onchange={() => perform(() => toggle(row))}/>
+        {/key}
         <button class="table-row-action" disabled={busy} onclick={() => perform(() => history(row, true))}>{t("tasks.runNow")}</button>
         <button class="table-row-action" disabled={busy} onclick={() => perform(() => history(row))}>{t("tasks.history")}</button>
         <button class="table-row-action" disabled={busy} onclick={() => open("edit", row)}>{t("common.edit")}</button>
@@ -178,18 +216,38 @@
     </DataGrid>
   </div>
 
-  <div class="viewer">
-    <FormModal open={mode === "history"} title={t("tasks.history") + " · " + name} saving={busy}
-      cancelLabel={t("common.cancel")} confirmLabel={en ? "Close" : "关闭"} onclose={close} onconfirm={close}>
-      {#if error}<p role="alert">{error}</p>{/if}
-      <div class="history" tabindex="-1" {@attach node => node.focus()}>
-        <DataGrid rows={runs} columns={historyColumns} rowKey={row => row.id} rowHeight={32}
-          loading={busy} emptyText={en ? "No runs yet" : "暂无执行记录"} />
-      </div>
-    </FormModal>
-  </div>
+  {:else}
+    {#if error || loadError}<span role="alert">{error || loadError}</span>{/if}
+    <div class="history grid">
+      <DataGrid rows={runs} columns={historyColumns} rowKey={row => row.id} loading={busy}
+        actionsTitle={en ? "Output" : "输出"} actionsWidth="110px" emptyText={en ? "No runs yet" : "暂无执行记录"}>
+        {#snippet toolbar()}
+          <select disabled={busy} aria-label={t("tasks.name")} value={jobId} onchange={event => {
+            const job = jobs.find(j => j.id === event.currentTarget.value);
+            if (job) void perform(() => history(job));
+          }}>
+            {#each jobs as job}<option value={job.id}>{job.name}</option>{/each}
+          </select>
+          <button class="button" disabled={busy} onclick={showHistory}>{t("common.refresh")}</button>
+        {/snippet}
+        {#snippet actions(row)}
+          <button class="table-row-action" aria-expanded={output === row} onclick={() => output = output === row ? undefined : row}>
+            {output === row ? (en ? "Collapse" : "收起") : (en ? "Expand" : "展开")}
+          </button>
+        {/snippet}
+      </DataGrid>
+    </div>
+    {#if output}
+      <section>
+        <strong>{date(output.startedAtMs)} · {status(output.status)} · {output.durationMs} ms</strong>
+        {#each streams(output.outputSummary) as [label, value]}
+          <details open><summary>{label}</summary><pre>{value || "—"}</pre></details>
+        {/each}
+      </section>
+    {/if}
+  {/if}
 
-  <FormModal open={mode !== null && mode !== "history"} saving={busy} maximizable={mode !== "delete"}
+  <FormModal open={mode !== null} saving={busy} maximizable={mode !== "delete"}
     title={t(mode === "delete" ? "common.delete" : mode === "edit" ? "tasks.edit" : "tasks.create")}
     cancelLabel={t("common.cancel")} confirmLabel={t(mode === "delete" ? "common.delete" : "common.save")}
     onclose={close} onconfirm={() => perform(save)}>
@@ -225,14 +283,32 @@
 </div>
 
 <style>
-  .scheduler, .jobs { position: relative; height: 100%; min-height: 0; }
+  .grid { container-type:inline-size; }
+  @container (min-width:730px) {
+    .grid :global(td:last-child:not(:first-child)), .grid :global(th:last-child) {
+      position:sticky; right:0; background:var(--surface); box-shadow:-1px 0 var(--border);
+    }
+    .grid :global(th:last-child) { background:var(--surface-muted); z-index:3; }
+  }
+  nav { display:flex; gap:4px; align-items:center; overflow:auto; flex:none; border-bottom:1px solid var(--border); padding:0 8px; }
+  nav button { flex:none; border:0; background:transparent; color:var(--text-muted); padding:12px 14px; cursor:pointer; }
+  nav button:hover { background:var(--surface-muted); }
+  nav button[aria-pressed=true] { color:var(--text-strong); font-weight:600; box-shadow:inset 0 -3px var(--accent); }
+  .workspace { height:100%; min-height:0; display:flex; flex-direction:column; gap:10px; position:relative; overflow:auto; }
+  .grid { flex:1; min-height:210px; min-width:0; }
+
+  .scheduler { position: relative; height: 100%; min-height: 0; }
   .jobs :global(.grid-toolbar) { flex-wrap: wrap; }
   .jobs :global(.harbor-grid) { min-width: 1220px; }
   .jobs :global(td:nth-child(2)), .cron, textarea { font-family: ui-monospace, monospace; }
   .scheduler :global(.modal-backdrop) { position: absolute; padding: 12px; }
   .scheduler :global(.modal-panel) { max-width: 100%; max-height: 100%; }
-  .viewer :global(.footer-right button[type="button"]) { display: none; }
-  .history { height: min(42vh, 360px); }
+  .chip { background:var(--surface-muted); border-radius:12px; padding:3px 8px; }
+  .bad { color:var(--danger); }
+  .good { color:var(--success); }
+  section { padding:14px; overflow:auto; max-height:38%; background:var(--surface-muted); border-radius:8px; }
+  summary { cursor:pointer; margin-top:10px; }
+  pre { white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; }
   .history :global(.harbor-grid) { min-width: 710px; }
   fieldset { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px; align-items: end; min-width: 0; border: none; padding: 0; margin: 0; }
   label { display: grid; gap: 5px; min-width: 0; }

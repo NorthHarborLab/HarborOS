@@ -39,6 +39,68 @@ public sealed record HarborAptDependency(
     string? MinVersion = null);
 
 /// <summary>
+/// 描述桌面小组件在网格系统中的行列尺寸约束
+/// </summary>
+/// <param name="Columns">占用网格列数 (1 到 12)</param>
+/// <param name="Rows">占用网格行数 (1 到 12)</param>
+public sealed record HarborWidgetSize(
+    int Columns,
+    int Rows);
+
+/// <summary>
+/// 描述桌面小组件展开详情浮层的像素尺寸
+/// </summary>
+/// <param name="Width">浮层宽度像素值</param>
+/// <param name="Height">浮层高度像素值</param>
+public sealed record HarborWidgetPopoverSize(
+    int Width,
+    int Height);
+
+/// <summary>
+/// 描述软件向 HarborOS 桌面注册的小组件清单条目
+/// </summary>
+/// <param name="Id">软件内唯一小组件标识 (小写字母, 数字与连字符)</param>
+/// <param name="Name">默认语言下的小组件标题</param>
+/// <param name="Icon">图标标识 (lucide:&lt;name&gt; 等)</param>
+/// <param name="DefaultSize">默认网格尺寸</param>
+/// <param name="MinSize">最小允许缩放网格尺寸</param>
+/// <param name="MaxSize">最大允许缩放网格尺寸</param>
+/// <param name="ContentOnly">是否隐藏标题栏仅渲染内容区</param>
+/// <param name="SnapToGrid">是否吸附至桌面网格单元</param>
+/// <param name="Popover">可选详情展开浮层像素尺寸</param>
+/// <param name="Entry">可选小组件专属前端入口相对路径 (默认复用应用入口并附加 ?widget=&lt;id&gt;)</param>
+/// <param name="Locales">可选多语言名称与说明字典</param>
+public sealed record HarborWidgetDefinition(
+    string Id,
+    string Name,
+    string Icon,
+    HarborWidgetSize DefaultSize,
+    HarborWidgetSize? MinSize = null,
+    HarborWidgetSize? MaxSize = null,
+    bool ContentOnly = false,
+    bool SnapToGrid = true,
+    HarborWidgetPopoverSize? Popover = null,
+    string? Entry = null,
+    IReadOnlyDictionary<string, HarborPackageLocalizedText>? Locales = null);
+
+/// <summary>
+/// 描述软件向 Harbor File 注册的文件后缀或文件夹右键打开方式处理器
+/// </summary>
+/// <param name="Id">软件内唯一处理器动作标识 (小写字母, 数字与连字符)</param>
+/// <param name="Name">默认语言下的右键菜单动作名称</param>
+/// <param name="Icon">可选菜单图标标识</param>
+/// <param name="Extensions">支持的文件扩展名列表 (如 .md, .json 或 *)</param>
+/// <param name="SupportsDirectories">是否支持在文件夹上显示该右键动作</param>
+/// <param name="Locales">可选多语言动作标题映射</param>
+public sealed record HarborFileHandlerDefinition(
+    string Id,
+    string Name,
+    string? Icon = null,
+    IReadOnlyList<string>? Extensions = null,
+    bool SupportsDirectories = false,
+    IReadOnlyDictionary<string, HarborPackageLocalizedText>? Locales = null);
+
+/// <summary>
 /// 描述 .hpkg 全栈软件包根目录 manifest.json 的权威安装清单契约
 /// </summary>
 /// <param name="SchemaVersion">清单协议版本号 (当前固定为 1)</param>
@@ -54,6 +116,8 @@ public sealed record HarborAptDependency(
 /// <param name="Backend">可选后端服务配置, 纯前端沙箱应用可为空</param>
 /// <param name="Locales">可选多语言名称与描述映射字典 (键为 zh-CN, en-US 等 BCP-47 语言标签)</param>
 /// <param name="AptDependencies">可选宿主机系统级 APT 软件包及最低版本依赖列表</param>
+/// <param name="Widgets">可选向桌面注册的小组件声明列表</param>
+/// <param name="FileHandlers">可选向 Harbor File 注册的文件扩展名与文件夹右键打开方式列表</param>
 public sealed record HarborPackageManifest(
     int SchemaVersion,
     string Id,
@@ -67,7 +131,9 @@ public sealed record HarborPackageManifest(
     IReadOnlyList<string> Capabilities,
     HarborAppBackendSpec? Backend = null,
     IReadOnlyDictionary<string, HarborPackageLocalizedText>? Locales = null,
-    IReadOnlyList<HarborAptDependency>? AptDependencies = null);
+    IReadOnlyList<HarborAptDependency>? AptDependencies = null,
+    IReadOnlyList<HarborWidgetDefinition>? Widgets = null,
+    IReadOnlyList<HarborFileHandlerDefinition>? FileHandlers = null);
 
 /// <summary>
 /// 描述 .hpkg 安装包内单个已归档成员文件的摘要条目
@@ -106,6 +172,14 @@ public sealed record HarborPackageSignature(
 [JsonSerializable(typeof(HarborAptDependency))]
 [JsonSerializable(typeof(HarborAptDependency[]))]
 [JsonSerializable(typeof(IReadOnlyList<HarborAptDependency>))]
+[JsonSerializable(typeof(HarborWidgetSize))]
+[JsonSerializable(typeof(HarborWidgetPopoverSize))]
+[JsonSerializable(typeof(HarborWidgetDefinition))]
+[JsonSerializable(typeof(HarborWidgetDefinition[]))]
+[JsonSerializable(typeof(IReadOnlyList<HarborWidgetDefinition>))]
+[JsonSerializable(typeof(HarborFileHandlerDefinition))]
+[JsonSerializable(typeof(HarborFileHandlerDefinition[]))]
+[JsonSerializable(typeof(IReadOnlyList<HarborFileHandlerDefinition>))]
 [JsonSerializable(typeof(HarborPackageManifest))]
 [JsonSerializable(typeof(HarborPackageFileDigest))]
 [JsonSerializable(typeof(HarborPackageSignature))]

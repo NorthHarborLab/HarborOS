@@ -46,7 +46,19 @@
   }
 
   let rows = $state.raw<GatewayRouteDto[]>([]);
-  let config = $state(false);
+  let tab = $state(0);
+  let previewOpen = $state(false);
+  const config = $derived(tab === 1);
+  const labels = $derived(en ? ["Reverse proxy sites", "Generated configuration", "TLS certificates"]
+    : ["反向代理站点", "生成配置预览", "TLS 证书概览"]);
+  const tlsColumns = $derived<DataGridColumn<GatewayRouteDto>[]>([
+    { key: "domain", title: t("gw.domain") },
+    { key: "name", title: t("gw.name") },
+    { key: "tlsMode", title: t("gw.tls"), render: row => row.tlsMode === "auto" ? (en ? "Automatic" : "自动")
+      : row.tlsMode === "custom" ? (en ? "Custom" : "自定义") : (en ? "Off" : "未启用") },
+    { key: "certSecretRef", title: t("gw.certSecret"), render: row => row.certSecretRef || "—" },
+    { key: "enabled", title: t("common.enabled"), render: row => t(row.enabled ? "common.yes" : "common.no") },
+  ]);
   let engine = $state<"caddy" | "nginx">("caddy");
   let text = $state("");
   let probe = $state.raw<GatewayProbeResultDto | null>(null);
@@ -125,12 +137,12 @@
 </script>
 
 <div class="app">
-  <div class="content" inert={!!mode} onmouseover={showOverflow} onfocus={showOverflow} role="presentation">
+  <div class="content" inert={!!mode || previewOpen} onmouseover={showOverflow} onfocus={showOverflow} role="presentation">
     <div class="toolbar">
-      <button class={["button tab-btn", { active: !config }]} disabled={busy} aria-pressed={!config}
-        onclick={() => { config = false; void run(refresh); }}>{t("gw.tab.routes")}</button>
-      <button class={["button tab-btn", { active: config }]} disabled={busy} aria-pressed={config}
-        onclick={() => { config = true; void run(refresh); }}>{t("gw.tab.config")}</button>
+      {#each labels as label, index}
+        <button class={["button tab-btn", { active: tab === index }]} disabled={busy} aria-pressed={tab === index}
+          onclick={() => { tab = index; void run(refresh); }}>{label}</button>
+      {/each}
       {#if config}
         <select aria-label={en ? "Proxy engine" : "代理引擎"} disabled={busy} value={engine}
           onchange={event => {
@@ -139,10 +151,11 @@
           }}>
           <option value="caddy">Caddy</option><option value="nginx">Nginx</option>
         </select>
+        <button class="button" disabled={busy || !text} onclick={() => previewOpen = true}>{en ? "Expand" : "展开预览"}</button>
         <button class="button primary" disabled={busy || !text} onclick={() => run(() => copy(text))}>
           {copied ? (en ? "Copied" : "已复制") : (en ? "Copy config" : "复制配置")}
         </button>
-      {:else}
+      {:else if tab === 0}
         <button class="button primary" disabled={busy} onclick={() => open("edit")}><Plus size={14}/>{t("gw.addRoute")}</button>
       {/if}
       <button class="button" disabled={busy} onclick={() => run(refresh)}><RefreshCw size={14}/>{t("common.refresh")}</button>
@@ -150,9 +163,20 @@
     {#if error && !mode}<div role="alert">{error}</div>{/if}
     {#if config}
       <pre>{text}</pre>
+    {:else if tab === 2}
+      <div class="overview">
+        <strong>{en ? "TLS enabled" : "已设置 TLS"} · {rows.filter(r => r.tlsMode !== "none").length.toLocaleString(harborEnv.locale)} / {rows.length.toLocaleString(harborEnv.locale)}</strong>
+        {en ? "Route settings only. Issuance and expiry data are unavailable." : "仅展示路由配置，未提供证书签发状态与有效期。"}
+      </div>
+      <DataGrid {rows} columns={tlsColumns} rowKey={r => r.id} loading={busy}
+        emptyText={en ? "No sites" : "暂无站点"} actionsTitle={t("common.actions")} actionsWidth="90px">
+        {#snippet actions(row)}
+          <button class="table-row-action" disabled={busy} onclick={() => open("edit", row)}>{t("common.edit")}</button>
+        {/snippet}
+      </DataGrid>
     {:else}
       {#if probe}
-        <div role="status" class={{ failed: !probe.healthy }}>
+        <div role="status" class={["probe", { failed: !probe.healthy }]}>
           <strong>{rows.find(r => r.id === probe?.id)?.name} · {probe.healthy ? healthy : unhealthy}</strong>
           {#if probe.statusCode} · HTTP {probe.statusCode}{/if} · {probe.latencyMs.toLocaleString(harborEnv.locale)} ms
           {#if probe.detail === "unreachable"} · {en ? "Upstream unreachable" : "无法连接上游服务"}{/if}
@@ -168,6 +192,12 @@
       </DataGrid>
     {/if}
   </div>
+  <FormModal open={previewOpen} title={labels[1] + " · " + engine} saving={busy}
+    confirmLabel={copied ? (en ? "Copied" : "已复制") : (en ? "Copy config" : "复制配置")}
+    cancelLabel={en ? "Close" : "关闭"} onclose={() => previewOpen = false} onconfirm={() => run(() => copy(text))}>
+    {#if error}<p role="alert">{error}</p>{/if}
+    <pre>{text}</pre>
+  </FormModal>
   <FormModal open={!!mode} title={t(mode === "delete" ? "common.delete" : selected ? "gw.editRoute" : "gw.addRoute")}
     maximizable={mode !== "delete"} saving={busy} resetLabel={t("common.reset")} cancelLabel={t("common.cancel")}
     confirmLabel={t(mode === "delete" ? "common.delete" : "common.save")} onclose={() => open(null)}
@@ -196,6 +226,11 @@
 </div>
 
 <style>
+  .app { font-variant-numeric: tabular-nums; }
+  .overview, .toolbar { padding: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
+  .overview { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; }
+  .overview strong { color: var(--accent); }
+  :global(.modal-body) pre { max-height: 55vh; }
   .app { position: relative; height: 100%; min-height: 0; }
   .content { display: flex; flex-direction: column; gap: 8px; height: 100%; overflow: auto; }
   .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

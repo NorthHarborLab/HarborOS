@@ -1,101 +1,196 @@
 <script lang="ts">
-  import { onMount } from "svelte";
-  import { copyTextSafe, formatDesktopDateTime } from "@harbor/app-sdk";
+  import { untrack } from "svelte";
+  import { copyTextSafe, formatDesktopDateTime, type HarborLaunchIntent } from "@harbor/app-sdk";
   import { harborEnv } from "@harbor/app-sdk/svelte";
   import { AppIcon, DataGrid, FormModal, Switch, type DataGridColumn } from "@harbor/ui";
-  import { FileUp, Plus, RefreshCw, ShieldCheck } from "@lucide/svelte";
   import {
-    appStoreApi, type AppStoreOverviewResponse, type InstalledAppDto,
-    type HostAptDependencyStatusDto, type HpkgPreflightResponse,
-    type StoreCatalogPackageDto, type TrustedPublisherDto,
+    ArrowLeft,
+    CheckCircle2,
+    Copy,
+    Database,
+    Download,
+    FileCode2,
+    FileUp,
+    Globe,
+    HardDrive,
+    LayoutGrid,
+    Package,
+    PackageOpen,
+    Play,
+    Plus,
+    RefreshCw,
+    RotateCw,
+    Search,
+    ShieldCheck,
+    Square,
+    Trash2,
+    TriangleAlert,
+  } from "@lucide/svelte";
+  import {
+    appStoreApi,
+    type AppStoreOverviewResponse,
+    type HostAptDependencyStatusDto,
+    type HpkgPreflightResponse,
+    type InstalledAppDto,
+    type PackageSourceDto,
+    type StoreCatalogPackageDto,
+    type TrustedPublisherDto,
   } from "../../core/appStoreApi";
-  import { t } from "../../i18n/messages";
 
   interface Props {
     onCatalogChanged?: () => void;
+    onAppUninstalled?: (appId: string) => void;
     onLaunchApp?: (appId: string) => void;
+    initialIntent?: HarborLaunchIntent;
+    intentSequence?: number;
   }
-  let { onCatalogChanged, onLaunchApp }: Props = $props();
 
+  let { onCatalogChanged, onAppUninstalled, onLaunchApp, initialIntent, intentSequence = 0 }: Props = $props();
   const en = $derived(harborEnv.locale === "en-US");
-  const tabs = ["catalog", "installed", "upload", "publishers"] as const;
-  type Dialog =
-    | { kind: "install"; pkg: StoreCatalogPackageDto }
-    | { kind: "permissions" | "uninstall"; app: InstalledAppDto }
-    | { kind: "addPublisher" }
-    | { kind: "removePublisher"; publisher: TrustedPublisherDto };
 
-  let tab = $state<typeof tabs[number]>("catalog");
-  let overview = $state.raw<AppStoreOverviewResponse>({ installed: [], catalog: [], publishers: [] });
+  type Section = "store" | "installed" | "sources" | "sideload" | "publishers";
+  let section = $state<Section>("store");
+  let overview = $state.raw<AppStoreOverviewResponse>({
+    installed: [],
+    catalog: [],
+    publishers: [],
+    sources: [],
+  });
   let busy = $state(false);
   let error = $state("");
-  let copied = $state(false);
-  let dialog = $state.raw<Dialog | null>(null);
-  let approved = $state<string[]>([]);
-  let enabled = $state(true);
-  let publisherName = $state("");
-  let pem = $state("");
-  let file = $state<File | null>(null);
-  let uploadCaps = $state<string[]>([]);
-  let preflight = $state.raw<HpkgPreflightResponse | null>(null);
-  let base64 = "";
-  let autoInstallApt = $state(true);
-  let uploadAutoInstallApt = $state(true);
+  let notice = $state("");
   let aptLog = $state("");
 
-  function requirement(dep: HostAptDependencyStatusDto) {
-    return dep.minVersion ? `${dep.package} >= ${dep.minVersion}` : dep.package;
-  }
+  // Store filters & details
+  let search = $state("");
+  let sourceFilter = $state("all");
+  let detailPkg = $state.raw<StoreCatalogPackageDto | null>(null);
+  let installCaps = $state<string[]>([]);
+  let autoInstallApt = $state(true);
 
-  function aptStatus(dep: HostAptDependencyStatusDto) {
-    return t(dep.satisfied ? "store.apt.satisfied" : dep.installed ? "store.apt.outdated" : "store.apt.missing");
-  }
+  // Installed modals
+  let capApp = $state.raw<InstalledAppDto | null>(null);
+  let capEnabled = $state(true);
+  let capGrants = $state<string[]>([]);
+  let uninstallTarget = $state.raw<InstalledAppDto | null>(null);
 
-  function showInstallLog(app: InstalledAppDto) {
-    if (app.aptInstallLog?.trim()) aptLog = app.aptInstallLog;
-  }
+  // Sources modal & index preview
+  let sourceModalOpen = $state(false);
+  let editingSourceId = $state<string | null>(null);
+  let srcName = $state("");
+  let srcKind = $state<"local" | "http">("http");
+  let srcUrl = $state("");
+  let srcEnabled = $state(true);
+  let indexPreviewJson = $state("");
+  let indexPreviewOpen = $state(false);
 
-  const destructive = $derived(dialog?.kind === "removePublisher" || dialog?.kind === "uninstall");
-  const title = $derived(!dialog ? ""
-    : dialog.kind === "install" ? installLabel(dialog.pkg)
-    : dialog.kind === "removePublisher" ? (en ? "Remove trusted publisher" : "移除受信任发布者")
-    : t(`store.${dialog.kind}`));
-  const caps = $derived(dialog?.kind === "install" ? dialog.pkg.capabilities
-    : dialog?.kind === "permissions" ? dialog.app.requestedCapabilities : []);
+  // Sideload upload
+  let uploadFile = $state<File | null>(null);
+  let uploadBase64 = "";
+  let uploadPreflight = $state.raw<HpkgPreflightResponse | null>(null);
+  let uploadCaps = $state<string[]>([]);
+  let uploadAutoApt = $state(true);
+  let fileInputEl: HTMLInputElement | undefined = $state();
 
-  function date(ms: number) {
-    return formatDesktopDateTime(ms, harborEnv.locale, harborEnv.timeZoneId);
-  }
+  // Publishers
+  let pubModalOpen = $state(false);
+  let pubName = $state("");
+  let pubPem = $state("");
+  let pubToDelete = $state.raw<TrustedPublisherDto | null>(null);
 
-  const appColumns = $derived<DataGridColumn<InstalledAppDto>[]>([
-    { key: "name", title: en ? "App & version" : "软件与版本",
-      render: row => `${row.name} v${row.activeVersion}${row.enabled ? "" : " · " + t("common.disabled")}` },
-    { key: "runtimeState", title: en ? "Runtime" : "运行状态", width: "182px",
-      render: row => row.runtimeState === "running"
-        ? `${t("store.state.running")} (PID ${row.pid ?? "-"})` : t(`store.state.${row.runtimeState}`) },
-    { key: "grantedCapabilities", title: en ? "Granted" : "已授权", width: "88px", align: "center",
-      render: row => `${row.grantedCapabilities.length}/${row.requestedCapabilities.length}` },
-    { key: "publisherName", title: en ? "Publisher" : "发布者",
-      render: row => `${row.publisherName} [${row.publisherKeyId.slice(0, 8)}]` },
-    { key: "updatedAtMs", title: en ? "Updated" : "更新时间", width: "198px", render: row => date(row.updatedAtMs) },
+  const filteredCatalog = $derived.by(() => {
+    const q = search.trim().toLowerCase();
+    return overview.catalog.filter((pkg) => {
+      if (sourceFilter !== "all" && pkg.sourceId !== sourceFilter) return false;
+      if (!q) return true;
+      return (
+        pkg.name.toLowerCase().includes(q) ||
+        pkg.appId.toLowerCase().includes(q) ||
+        pkg.description.toLowerCase().includes(q)
+      );
+    });
+  });
+
+  const installedColumns = $derived<DataGridColumn<InstalledAppDto>[]>([
+    {
+      key: "name",
+      title: en ? "Application" : "软件名称",
+      render: (r) => `${r.name} v${r.activeVersion}${r.enabled ? "" : (en ? " (disabled)" : "（已停用）")}`,
+    },
+    {
+      key: "runtimeState",
+      title: en ? "Runtime" : "后端状态",
+      width: "160px",
+      render: (r) =>
+        r.runtimeState === "running"
+          ? `${en ? "Running" : "运行中"} (PID ${r.pid ?? "-"})`
+          : r.runtimeState === "stopped"
+            ? (en ? "Idle / Stopped" : "按需休眠")
+            : (en ? "Static Web" : "纯前端"),
+    },
+    {
+      key: "grantedCapabilities",
+      title: en ? "Caps" : "能力授权",
+      width: "84px",
+      align: "center",
+      render: (r) => `${r.grantedCapabilities.length}/${r.requestedCapabilities.length}`,
+    },
+    {
+      key: "publisherName",
+      title: en ? "Publisher" : "发布者",
+      render: (r) => `${r.publisherName} [${r.publisherKeyId.slice(0, 8)}]`,
+    },
   ]);
-  const publisherColumns = $derived<DataGridColumn<TrustedPublisherDto>[]>([
-    { key: "name", title: t("store.pubName"), width: "174px" },
-    { key: "keyId", title: t("store.pubKeyId") },
-    { key: "createdAtMs", title: en ? "Added" : "添加时间", width: "198px", render: row => date(row.createdAtMs) },
+
+  const sourceColumns = $derived<DataGridColumn<PackageSourceDto>[]>([
+    { key: "name", title: en ? "Source Name" : "软件源名称", width: "170px" },
+    {
+      key: "kind",
+      title: en ? "Type" : "类型",
+      width: "80px",
+      render: (r) => (r.kind === "local" ? (en ? "Local" : "本地") : "HTTP"),
+    },
+    { key: "url", title: en ? "URL / Path" : "源地址" },
+    {
+      key: "packageCount",
+      title: en ? "Pkgs" : "包数",
+      width: "70px",
+      align: "right",
+    },
+    {
+      key: "enabled",
+      title: en ? "State" : "状态",
+      width: "84px",
+      render: (r) =>
+        r.lastError
+          ? (en ? "Error" : "异常")
+          : r.enabled
+            ? (en ? "Enabled" : "启用")
+            : (en ? "Disabled" : "停用"),
+    },
   ]);
 
-  onMount(() => { void perform(refresh); });
+  const pubColumns = $derived<DataGridColumn<TrustedPublisherDto>[]>([
+    { key: "name", title: en ? "Publisher" : "发布者名称", width: "180px" },
+    { key: "keyId", title: en ? "Key ID" : "公钥指纹" },
+    {
+      key: "createdAtMs",
+      title: en ? "Added" : "添加时间",
+      width: "172px",
+      render: (r) => formatDesktopDateTime(r.createdAtMs, harborEnv.locale, harborEnv.timeZoneId),
+    },
+  ]);
 
-  async function perform(action: () => Promise<void>) {
+  async function perform(action: () => Promise<void>, okText = "") {
     if (busy) return;
     busy = true;
     error = "";
-    copied = false;
+    notice = "";
     try {
       await action();
-    } catch (cause) {
-      error = cause instanceof Error ? cause.message : (en ? "Operation failed" : "操作失败");
+      if (okText) notice = okText;
+    } catch (err) {
+      error = err instanceof Error ? err.message : (en ? "Operation failed" : "操作失败");
     } finally {
       busy = false;
     }
@@ -105,416 +200,608 @@
     overview = await appStoreApi.getOverview();
   }
 
-  function resetDialog() {
-    error = "";
-    if (dialog?.kind === "install") {
-      autoInstallApt = true;
-      approved = [...dialog.pkg.capabilities];
-    } else if (dialog?.kind === "permissions") {
-      enabled = dialog.app.enabled;
-      approved = [...dialog.app.grantedCapabilities];
-    } else if (dialog?.kind === "addPublisher") {
-      publisherName = "";
-      pem = "";
+  $effect(() => {
+    untrack(() => void perform(refresh));
+  });
+
+  let lastIntentSeq = 0;
+  $effect(() => {
+    if (initialIntent && intentSequence !== lastIntentSeq) {
+      lastIntentSeq = intentSequence;
+      if (initialIntent.kind === "sideload-hpkg") {
+        section = "sideload";
+      }
     }
+  });
+
+  function openDetail(pkg: StoreCatalogPackageDto) {
+    detailPkg = pkg;
+    installCaps = [...pkg.capabilities];
+    autoInstallApt = true;
   }
 
-  function show(next: Dialog | null) {
-    dialog = next;
-    copied = false;
-    resetDialog();
-  }
-
-  function installLabel(pkg: StoreCatalogPackageDto) {
-    return t(pkg.installedVersion ? "store.reinstall" : "store.install");
-  }
-
-  async function confirmDialog() {
-    const current = dialog;
-    if (!current) return;
-    switch (current.kind) {
-      case "install":
-        showInstallLog(await appStoreApi.installFromCatalog(current.pkg.packageFileName, approved, autoInstallApt));
-        break;
-      case "permissions":
-        await appStoreApi.updateInstalledApp(current.app.appId, enabled, approved);
-        break;
-      case "uninstall":
-        await appStoreApi.uninstallApp(current.app.appId);
-        break;
-      case "addPublisher":
-        if (!publisherName.trim() || !pem.trim()) {
-          error = en ? "Enter a name and a public key." : "请填写发布者名称和公钥。";
-          return;
-        }
-        await appStoreApi.trustPublisher(publisherName.trim(), pem.trim());
-        break;
-      case "removePublisher":
-        await appStoreApi.removePublisher(current.publisher.keyId);
-        break;
-    }
-    show(null);
-    if (current.kind !== "addPublisher" && current.kind !== "removePublisher") {
-      onCatalogChanged?.();
-    }
-    await refresh();
-  }
-
-  function control(appId: string, action: "wake" | "stop" | "restart") {
-    return perform(async () => {
-      await appStoreApi.controlRuntime(appId, action);
+  async function installPackage(pkg: StoreCatalogPackageDto) {
+    await perform(async () => {
+      const installed = await appStoreApi.installFromSource(
+        pkg.sourceId,
+        pkg.appId,
+        pkg.version,
+        installCaps,
+        autoInstallApt,
+      );
+      if (installed.aptInstallLog?.trim()) {
+        aptLog = installed.aptInstallLog;
+      }
+      detailPkg = null;
       await refresh();
+      onCatalogChanged?.();
+    }, en ? `Installed ${pkg.name} v${pkg.version}.` : `已安装 ${pkg.name} v${pkg.version}。`);
+  }
+
+  function openCapEditor(app: InstalledAppDto) {
+    capApp = app;
+    capEnabled = app.enabled;
+    capGrants = [...app.grantedCapabilities];
+  }
+
+  async function saveCaps() {
+    if (!capApp) return;
+    const target = capApp;
+    await perform(async () => {
+      await appStoreApi.updateInstalledApp(target.appId, capEnabled, capGrants);
+      capApp = null;
+      await refresh();
+      onCatalogChanged?.();
+    }, en ? "App settings updated." : "软件状态与能力授权已更新。");
+  }
+
+  async function confirmUninstall() {
+    if (!uninstallTarget) return;
+    const appId = uninstallTarget.appId;
+    const name = uninstallTarget.name;
+    await perform(async () => {
+      await appStoreApi.uninstallApp(appId);
+      uninstallTarget = null;
+      await refresh();
+      onAppUninstalled?.(appId);
+      onCatalogChanged?.();
+    }, en ? `Uninstalled ${name}. Widgets and file associations removed.` : `已卸载 ${name}，相关小组件与文件关联已自动反注册。`);
+  }
+
+  function openSourceModal(src?: PackageSourceDto) {
+    editingSourceId = src?.id ?? null;
+    srcName = src?.name ?? "";
+    srcKind = src?.kind ?? "http";
+    srcUrl = src?.url ?? "https://";
+    srcEnabled = src?.enabled ?? true;
+    sourceModalOpen = true;
+  }
+
+  async function saveSource() {
+    const payload = {
+      name: srcName.trim(),
+      kind: srcKind,
+      url: srcUrl.trim(),
+      enabled: srcEnabled,
+    };
+    if (!payload.name || !payload.url) return;
+    await perform(async () => {
+      if (editingSourceId) {
+        await appStoreApi.updateSource(editingSourceId, payload);
+      } else {
+        await appStoreApi.createSource(payload);
+      }
+      sourceModalOpen = false;
+      await refresh();
+    }, en ? "Package source saved." : "软件源已保存。");
+  }
+
+  async function previewLocalRepo() {
+    await perform(async () => {
+      const idx = await appStoreApi.getLocalRepoIndex();
+      indexPreviewJson = JSON.stringify(idx, null, 2);
+      indexPreviewOpen = true;
     });
   }
 
-  async function copyKey(row: TrustedPublisherDto) {
-    copied = await copyTextSafe(row.publicKeyPem);
-    if (!copied) error = en ? "Could not copy the public key." : "复制公钥失败。";
-  }
-
-  function selectFile(input: HTMLInputElement) {
-    const selected = input.files?.[0];
-    if (!selected) return;
-    input.value = "";
-    file = selected.name.toLowerCase().endsWith(".hpkg") ? selected : null;
-    preflight = null;
-    base64 = "";
-    uploadCaps = [];
-    uploadAutoInstallApt = true;
-    if (!file) {
-      error = t("store.selectFile");
-      return;
-    }
-    void perform(async () => {
-      const encoded = await encodeFile(selected);
-      const result = await appStoreApi.preflightUpload(encoded);
-      base64 = encoded;
-      preflight = result;
-      uploadCaps = [...result.capabilities];
-    });
-  }
-
-  async function encodeFile(file: File) {
+  async function encodeFile(file: File): Promise<string> {
     const bytes = new Uint8Array(await file.arrayBuffer());
-    // 每段按 3 字节对齐，只有末段可能产生 Base64 填充。
     const chunk = 3 * 8192;
-    const parts: string[] = [];
+    let out = "";
     for (let i = 0; i < bytes.length; i += chunk) {
-      parts.push(btoa(String.fromCharCode(...bytes.subarray(i, i + chunk))));
+      let binary = "";
+      const slice = bytes.subarray(i, i + chunk);
+      for (let j = 0; j < slice.length; j++) {
+        binary += String.fromCharCode(slice[j]!);
+      }
+      out += btoa(binary);
     }
-    return parts.join("");
+    return out;
   }
 
-  async function upload() {
-    if (!file || !preflight) return;
-    showInstallLog(await appStoreApi.installUploadBase64(file.name, base64, uploadCaps, uploadAutoInstallApt));
-    file = null;
-    preflight = null;
-    base64 = "";
+  function handleSelectUpload(files: FileList | null) {
+    const f = files?.[0];
+    if (!f) return;
+    uploadFile = f;
+    uploadPreflight = null;
+    uploadBase64 = "";
     uploadCaps = [];
-    tab = "installed";
-    onCatalogChanged?.();
-    await refresh();
+    void perform(async () => {
+      const enc = await encodeFile(f);
+      const res = await appStoreApi.preflightUpload(enc);
+      uploadBase64 = enc;
+      uploadPreflight = res;
+      uploadCaps = [...res.capabilities];
+    });
+  }
+
+  async function installUpload() {
+    if (!uploadFile || !uploadBase64 || !uploadPreflight) return;
+    await perform(async () => {
+      const app = await appStoreApi.installUploadBase64(uploadFile!.name, uploadBase64, uploadCaps, uploadAutoApt);
+      if (app.aptInstallLog?.trim()) aptLog = app.aptInstallLog;
+      uploadFile = null;
+      uploadPreflight = null;
+      uploadBase64 = "";
+      await refresh();
+      onCatalogChanged?.();
+      section = "installed";
+    }, en ? "Uploaded package installed." : "本地 .hpkg 安装成功。");
+  }
+
+  function depTone(dep: HostAptDependencyStatusDto): string {
+    return dep.satisfied ? "ok" : dep.installed ? "warn" : "bad";
+  }
+
+  function fmtSize(bytes?: number): string {
+    if (!bytes) return "—";
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
   }
 </script>
 
-{#snippet signature(trusted: boolean)}
-  {#if trusted}
-    <span class="badge trusted"><ShieldCheck size={14} />{en ? "Trusted signature" : "签名受信任"}</span>
-  {:else}
-    <span class="badge warning">{en ? "Untrusted signature" : "签名未受信任"}</span>
-  {/if}
-{/snippet}
-
-{#snippet dependencies(deps: readonly HostAptDependencyStatusDto[])}
-  <section class="apt">
-    <strong>{t("store.apt.title")}</strong>
-    {#each deps as dep}
-      <div class="dependency">
-        <code>{requirement(dep)}</code>
-        <span class="muted">{en ? "Installed" : "当前版本"} {dep.installed ? dep.installedVersion ?? "—" : t("store.apt.missing")}</span>
-        <span class={["badge", dep.satisfied ? "trusted" : "warning"]}>{aptStatus(dep)}</span>
+<div class="store-shell">
+  <aside class="store-nav">
+    <div class="store-brand">
+      <Package size={20} />
+      <div>
+        <strong>Harbor Store</strong>
+        <span>{en ? ".hpkg Package Center" : ".hpkg 软件中心"}</span>
       </div>
-    {:else}
-      <span class="muted">{t("store.apt.none")}</span>
-    {/each}
-  </section>
-{/snippet}
-
-<div class="store">
-  <div class="content" inert={dialog !== null || !!aptLog}>
-    <div class="toolbar">
-      <div class="tabs">
-        {#each tabs as key}
-          <button class={["tab-btn", { active: tab === key }]} aria-pressed={tab === key}
-            onclick={() => { tab = key; copied = false; error = ""; }}>{t(`store.tab.${key}`)}</button>
-        {/each}
-      </div>
-      <button class="button" disabled={busy} onclick={() => perform(refresh)}>
-        <RefreshCw size={14} />{t("common.refresh")}
-      </button>
     </div>
-    {#if error && !dialog}<div role="alert">{error}</div>{/if}
 
-    {#if tab === "catalog"}
-      <div class="catalog">
-        {#each overview.catalog as pkg (pkg.packageFileName)}
-          <article>
-            <header>
-              <span class="icon"><AppIcon icon={pkg.icon} size={28} /></span>
-              <div><strong>{pkg.name}</strong><div class="muted">v{pkg.version}</div></div>
-            </header>
-            <div class="line">
-              {@render signature(pkg.signatureTrusted)}
-              <span class="badge">{pkg.hasBackend ? (en ? "Backend" : "含后端") : t("store.state.static")}</span>
+    <button type="button" class={["nav-btn", { active: section === "store" }]} onclick={() => { section = "store"; detailPkg = null; }}>
+      <LayoutGrid size={16} /><span>{en ? "Repository" : "软件仓库"}</span>
+      <b class="count tabular-nums">{overview.catalog.length}</b>
+    </button>
+    <button type="button" class={["nav-btn", { active: section === "installed" }]} onclick={() => (section = "installed")}>
+      <HardDrive size={16} /><span>{en ? "Installed" : "已安装与进程"}</span>
+      <b class="count tabular-nums">{overview.installed.length}</b>
+    </button>
+    <button type="button" class={["nav-btn", { active: section === "sources" }]} onclick={() => (section = "sources")}>
+      <Globe size={16} /><span>{en ? "Package Sources" : "软件源管理"}</span>
+      <b class="count tabular-nums">{overview.sources.length}</b>
+    </button>
+    <button type="button" class={["nav-btn", { active: section === "sideload" }]} onclick={() => (section = "sideload")}>
+      <FileUp size={16} /><span>{en ? "Sideload .hpkg" : "本地安装"}</span>
+    </button>
+    <button type="button" class={["nav-btn", { active: section === "publishers" }]} onclick={() => (section = "publishers")}>
+      <ShieldCheck size={16} /><span>{en ? "Publishers" : "信任公钥"}</span>
+    </button>
+  </aside>
+
+  <main class="store-main">
+    {#if error}<div class="banner err" role="alert">{error}</div>{/if}
+    {#if notice}<div class="banner ok" role="status">{notice}</div>{/if}
+    {#if aptLog}
+      <details class="apt-log" open>
+        <summary>{en ? "APT Dependency Install Log" : "APT 系统依赖安装日志"}</summary>
+        <pre>{aptLog}</pre>
+      </details>
+    {/if}
+
+    {#if section === "store"}
+      {#if detailPkg}
+        <section class="detail-pane">
+          <header class="detail-head">
+            <button type="button" class="button icon-btn" onclick={() => (detailPkg = null)} aria-label="Back">
+              <ArrowLeft size={16} />
+            </button>
+            <div class="detail-icon"><AppIcon icon={detailPkg.icon} size={28} /></div>
+            <div class="detail-title">
+              <h2>{detailPkg.name}</h2>
+              <p class="mono">{detailPkg.appId} · v{detailPkg.version} · {detailPkg.sourceName}</p>
             </div>
-            <div class="muted">{t("store.pubKeyId")} <code>{pkg.publisherKeyId}</code></div>
-            <p>{pkg.description}</p>
-            <div class="line">
-              {#each pkg.capabilities as cap}<code class="badge">{cap}</code>{/each}
-              {#each pkg.aptDependencies as dep}
-                <code class={["badge", dep.satisfied ? "trusted" : "warning"]}>apt: {requirement(dep)} ({dep.satisfied ? "✓" : aptStatus(dep)}{dep.installedVersion ? " " + dep.installedVersion : ""})</code>
-              {/each}
-            </div>
-            <footer class="line">
-              <button class="button primary" disabled={busy} onclick={() => show({ kind: "install", pkg })}>{installLabel(pkg)}</button>
-              {#if pkg.installedVersion && onLaunchApp}
-                <button class="button" onclick={() => onLaunchApp?.(pkg.appId)}>{t("store.open")}</button>
+            <div class="detail-actions">
+              {#if detailPkg.installedVersion && onLaunchApp}
+                <button type="button" class="button" onclick={() => onLaunchApp?.(detailPkg!.appId)}>
+                  <Play size={14} />{en ? "Open" : "打开"}
+                </button>
               {/if}
-            </footer>
-          </article>
-        {:else}
-          <p class="muted">{busy ? "…" : en ? "No packages in the repository" : "软件仓库暂无安装包"}</p>
-        {/each}
-      </div>
-    {:else if tab === "installed"}
-      <div class="installed">
-        <DataGrid rows={overview.installed} columns={appColumns} rowKey={row => row.appId} rowHeight={60}
-          loading={busy} emptyText={en ? "No installed apps" : "暂无已安装软件"}
-          actionsTitle={t("common.actions")} actionsWidth="290px">
+              <button
+                type="button"
+                class="button primary"
+                disabled={busy || !detailPkg.signatureTrusted}
+                onclick={() => void installPackage(detailPkg!)}
+              >
+                <Download size={14} />
+                {detailPkg.installedVersion ? (en ? "Reinstall / Update" : "更新 / 重装") : (en ? "Install Package" : "安装软件包")}
+              </button>
+            </div>
+          </header>
+
+          <p class="detail-desc">{detailPkg.description || (en ? "No description provided." : "暂无应用说明。")}</p>
+
+          <div class="fact-grid tabular-nums">
+            <div><span>{en ? "Trust" : "签名状态"}</span><strong class={detailPkg.signatureTrusted ? "ok" : "bad"}>{detailPkg.signatureTrusted ? (en ? "Trusted Publisher" : "受信任签名") : (en ? "Untrusted Key" : "未受信任公钥")}</strong></div>
+            <div><span>{en ? "Architecture" : "架构形态"}</span><strong>{detailPkg.hasBackend ? (en ? "Full-Stack (Web + UDS Backend)" : "全栈独立包（前端 + 按需后端）") : (en ? "Static Sandbox" : "纯前端沙箱")}</strong></div>
+            <div><span>{en ? "Archive Size" : "包体积"}</span><strong>{fmtSize(detailPkg.sizeBytes)}</strong></div>
+            <div><span>{en ? "Publisher Key" : "公钥指纹"}</span><strong class="mono">{detailPkg.publisherKeyId}</strong></div>
+          </div>
+
+          {#if !detailPkg.signatureTrusted}
+            <div class="banner err">
+              <TriangleAlert size={14} />
+              {en ? "Trust this publisher's ECDSA P-256 public key in the Publishers tab before installing." : "安装前需在「信任公钥」页添加并信任该发布者的 ECDSA P-256 公钥。"}
+            </div>
+          {/if}
+
+          <div class="two-pane">
+            <section class="sub-card">
+              <h3>{en ? "Host APT Dependencies" : "宿主机 APT 系统依赖检查"}</h3>
+              {#if detailPkg.aptDependencies.length === 0}
+                <p class="muted">{en ? "No system APT dependencies declared." : "该软件包未声明额外宿主机 APT 依赖。"}</p>
+              {:else}
+                <div class="dep-list">
+                  {#each detailPkg.aptDependencies as dep (dep.package)}
+                    <div class="dep-row">
+                      <code class="mono">{dep.minVersion ? `${dep.package} >= ${dep.minVersion}` : dep.package}</code>
+                      <span class="dep-ver">{dep.installedVersion ?? (en ? "not installed" : "未安装")}</span>
+                      <span class={`badge ${depTone(dep)}`}>
+                        {dep.satisfied ? (en ? "OK" : "已满足") : dep.installed ? (en ? "Outdated" : "版本偏低") : (en ? "Missing" : "缺失")}
+                      </span>
+                    </div>
+                  {/each}
+                </div>
+                <Switch
+                  bind:checked={autoInstallApt}
+                  label={en ? "Auto-install/upgrade missing APT packages during install" : "安装时自动通过 APT 补齐缺失或低版本系统依赖"}
+                />
+              {/if}
+            </section>
+
+            <section class="sub-card">
+              <h3>{en ? "Requested OS Capabilities" : "申请的系统 SDK 能力授权"}</h3>
+              {#if detailPkg.capabilities.length === 0}
+                <p class="muted">{en ? "No privileged OS capabilities requested." : "纯沙箱运行，未申请额外系统能力。"}</p>
+              {:else}
+                <div class="cap-checks">
+                  {#each detailPkg.capabilities as cap (cap)}
+                    <label class="cap-item">
+                      <input type="checkbox" value={cap} bind:group={installCaps} />
+                      <code class="mono">{cap}</code>
+                    </label>
+                  {/each}
+                </div>
+              {/if}
+            </section>
+          </div>
+
+          {#if (detailPkg.widgets?.length ?? 0) > 0 || (detailPkg.fileHandlers?.length ?? 0) > 0}
+            <div class="two-pane">
+              <section class="sub-card">
+                <h3><LayoutGrid size={14} /> {en ? "Registered Desktop Widgets" : "注册的桌面小组件"}</h3>
+                {#each detailPkg.widgets ?? [] as w (w.id)}
+                  <div class="ext-row"><strong>{w.name}</strong><span class="mono">{w.defaultSize.columns}×{w.defaultSize.rows}</span></div>
+                {:else}
+                  <p class="muted">{en ? "None" : "无"}</p>
+                {/each}
+              </section>
+              <section class="sub-card">
+                <h3><FileCode2 size={14} /> {en ? "File & Folder Context Menu" : "注册的文件 / 文件夹右键关联"}</h3>
+                {#each detailPkg.fileHandlers ?? [] as fh (fh.id)}
+                  <div class="ext-row">
+                    <strong>{fh.name}</strong>
+                    <span class="mono">{fh.supportsDirectories ? "DIR " : ""}{(fh.extensions ?? []).join(", ")}</span>
+                  </div>
+                {:else}
+                  <p class="muted">{en ? "None" : "无"}</p>
+                {/each}
+              </section>
+            </div>
+          {/if}
+        </section>
+      {:else}
+        <header class="toolbar">
+          <label class="search-box">
+            <Search size={15} />
+            <input type="search" bind:value={search} placeholder={en ? "Search packages or IDs…" : "搜索软件包名称或标识…"} />
+          </label>
+          <select class="src-select" bind:value={sourceFilter}>
+            <option value="all">{en ? "All Sources" : "全部软件源"}</option>
+            {#each overview.sources as s (s.id)}
+              <option value={s.id}>{s.name}</option>
+            {/each}
+          </select>
+          <button type="button" class="button" disabled={busy} onclick={() => void perform(refresh)}>
+            <RefreshCw size={14} />{en ? "Refresh" : "刷新"}
+          </button>
+        </header>
+
+        <div class="pkg-grid">
+          {#each filteredCatalog as pkg (`${pkg.sourceId}:${pkg.appId}:${pkg.version}`)}
+            <button type="button" class="pkg-card" onclick={() => openDetail(pkg)}>
+              <div class="pkg-top">
+                <div class="pkg-ico"><AppIcon icon={pkg.icon} size={24} /></div>
+                <div class="pkg-meta">
+                  <strong>{pkg.name}</strong>
+                  <span class="mono">v{pkg.version} · {pkg.sourceName}</span>
+                </div>
+                {#if pkg.installedVersion}
+                  <span class="badge ok"><CheckCircle2 size={11} />{en ? "Installed" : "已安装"}</span>
+                {/if}
+              </div>
+              <p class="pkg-desc">{pkg.description}</p>
+              <div class="pkg-tags">
+                {#if pkg.signatureTrusted}
+                  <span class="tag ok">{en ? "Verified" : "已验签"}</span>
+                {:else}
+                  <span class="tag bad">{en ? "Untrusted" : "未信任"}</span>
+                {/if}
+                {#if pkg.hasBackend}<span class="tag">{en ? "Full-Stack" : "含后端"}</span>{/if}
+                {#if (pkg.widgets?.length ?? 0) > 0}<span class="tag">{pkg.widgets!.length} {en ? "Widget" : "小组件"}</span>{/if}
+                {#if (pkg.fileHandlers?.length ?? 0) > 0}<span class="tag">{en ? "File Assoc" : "文件关联"}</span>{/if}
+                {#if pkg.aptDependencies.length > 0}<span class="tag">APT ({pkg.aptDependencies.length})</span>{/if}
+              </div>
+            </button>
+          {:else}
+            <div class="empty-state">
+              <PackageOpen size={38} />
+              <strong>{en ? "No packages found" : "暂无匹配软件包"}</strong>
+              <span>{en ? "Add or refresh a local / HTTP JSON package source." : "可在「软件源管理」中刷新本地源或添加 HTTP JSON 软件源。"}</span>
+            </div>
+          {/each}
+        </div>
+      {/if}
+    {:else if section === "installed"}
+      <header class="toolbar">
+        <strong class="pane-title">{en ? "Installed Packages & Process Supervisor" : "已安装软件包与进程监管"}</strong>
+        <button type="button" class="button" disabled={busy} onclick={() => void perform(refresh)}>
+          <RefreshCw size={14} />{en ? "Refresh" : "刷新"}
+        </button>
+      </header>
+      <div class="grid-wrap">
+        <DataGrid rows={[...overview.installed]} columns={installedColumns} rowKey={(r) => r.appId} actionsTitle={en ? "Actions" : "操作"} actionsWidth="260px">
           {#snippet actions(row)}
-            {#if row.enabled && onLaunchApp}
-              <button class="table-row-action" onclick={() => onLaunchApp?.(row.appId)}>{t("store.open")}</button>
+            {#if onLaunchApp}
+              <button class="table-row-action" onclick={() => onLaunchApp?.(row.appId)}>{en ? "Open" : "打开"}</button>
             {/if}
-            {#if row.hasBackend && row.runtimeState === "stopped"}
-              <button class="table-row-action" disabled={busy} onclick={() => control(row.appId, "wake")}>{t("store.wake")}</button>
-            {:else if row.hasBackend && row.runtimeState === "running"}
-              <button class="table-row-action" disabled={busy} onclick={() => control(row.appId, "stop")}>{t("store.stop")}</button>
-              <button class="table-row-action" disabled={busy} onclick={() => control(row.appId, "restart")}>{t("store.restart")}</button>
+            {#if row.hasBackend}
+              {#if row.runtimeState === "running"}
+                <button class="table-row-action" onclick={() => void perform(async () => { await appStoreApi.controlRuntime(row.appId, "restart"); await refresh(); })}>
+                  <RotateCw size={11} /> {en ? "Restart" : "重启"}
+                </button>
+                <button class="table-row-action" onclick={() => void perform(async () => { await appStoreApi.controlRuntime(row.appId, "stop"); await refresh(); })}>
+                  <Square size={11} /> {en ? "Stop" : "休眠"}
+                </button>
+              {:else}
+                <button class="table-row-action" onclick={() => void perform(async () => { await appStoreApi.controlRuntime(row.appId, "wake"); await refresh(); })}>
+                  <Play size={11} /> {en ? "Wake" : "唤醒"}
+                </button>
+              {/if}
             {/if}
-            <button class="table-row-action" disabled={busy} onclick={() => show({ kind: "permissions", app: row })}>{t("store.permissions")}</button>
-            <button class="table-row-action danger" disabled={busy} onclick={() => show({ kind: "uninstall", app: row })}>{t("store.uninstall")}</button>
+            <button class="table-row-action" onclick={() => openCapEditor(row)}>{en ? "Caps" : "授权"}</button>
+            <button class="table-row-action danger" onclick={() => (uninstallTarget = row)}>{en ? "Uninstall" : "卸载"}</button>
           {/snippet}
         </DataGrid>
       </div>
-    {:else if tab === "upload"}
-      <div class="scroll">
-        <article class="upload">
-          <label class="drop">
-            <FileUp size={30} />
-            <strong>{file?.name ?? t("store.selectFile")}</strong>
-            <span class="muted">{en ? "Drop a .hpkg here or click to browse" : "将 .hpkg 拖到此处，或点击选择文件"}</span>
-            <input type="file" accept=".hpkg" disabled={busy} aria-label={t("store.selectFile")}
-              onchange={event => selectFile(event.currentTarget)} />
-          </label>
-          {#if preflight}
-            <header class="line">
-              <strong>{preflight.name} v{preflight.version}</strong>
-              {@render signature(preflight.signatureTrusted)}
-            </header>
-            <div>
-              <div><code>{preflight.appId}</code></div>
-              <div class="muted">{t("store.pubKeyId")} <code>{preflight.publisherKeyId}</code></div>
-            </div>
-            <fieldset disabled={busy}>
-              <legend>{t("store.capabilitiesHint")}</legend>
-              {#each preflight.capabilities as cap}
-                <label class="line"><input type="checkbox" value={cap} bind:group={uploadCaps} />{cap}</label>
-              {:else}
-                <span class="muted">{t("store.noCapabilities")}</span>
-              {/each}
-            </fieldset>
-            {@render dependencies(preflight.aptDependencies)}
-            {#if preflight.aptDependencies.length > 0}
-              <Switch bind:checked={uploadAutoInstallApt} label={t("store.apt.autoInstall")} disabled={busy} />
-            {/if}
-            <button class="button primary" disabled={busy} onclick={() => perform(upload)}>{t("store.install")}</button>
-          {:else if busy && file}
-            <p role="status">{en ? "Checking package…" : "正在检查软件包…"}</p>
-          {/if}
-        </article>
-      </div>
-    {:else}
-      <div class="publishers">
-        <DataGrid rows={overview.publishers} columns={publisherColumns} rowKey={row => row.keyId}
-          loading={busy} emptyText={en ? "No trusted publishers" : "暂无受信任发布者"}
-          actionsTitle={t("common.actions")} actionsWidth="230px">
-          {#snippet toolbar()}
-            <button class="button primary" disabled={busy} onclick={() => show({ kind: "addPublisher" })}>
-              <Plus size={15} />{t("store.addPublisher")}
-            </button>
-            {#if copied}<span role="status">{en ? "Public key copied" : "公钥已复制"}</span>{/if}
-          {/snippet}
+    {:else if section === "sources"}
+      <header class="toolbar">
+        <strong class="pane-title">{en ? "Package Repository Sources (Local & HTTP JSON)" : "包源管理（本地目录与 HTTP GET JSON 软件源）"}</strong>
+        <button type="button" class="button" onclick={() => void previewLocalRepo()}>
+          <Database size={14} />{en ? "Preview Local index.json" : "查看本地 index.json"}
+        </button>
+        <button type="button" class="button primary" onclick={() => openSourceModal()}>
+          <Plus size={14} />{en ? "Add Source" : "添加软件源"}
+        </button>
+      </header>
+      <p class="hint-strip">
+        {en
+          ? "Local test repo API: GET /api/system/apps/local-repo/index.json — remote HTTP sources fetch JSON matching HarborRepositoryIndexDto."
+          : "本地测试源索引地址：GET /api/system/apps/local-repo/index.json；远程源通过 HTTP GET 拉取标准 JSON 包源索引并校验 SHA-256 与签名。"}
+      </p>
+      <div class="grid-wrap">
+        <DataGrid rows={[...overview.sources]} columns={sourceColumns} rowKey={(r) => r.id} actionsTitle={en ? "Actions" : "操作"} actionsWidth="210px">
           {#snippet actions(row)}
-            <button class="table-row-action" disabled={busy} onclick={() => perform(() => copyKey(row))}>{t("store.copyPem")}</button>
-            {#if row.isBuiltin}
-              <span class="badge trusted">{en ? "Built-in" : "内置"}</span>
-            {:else}
-              <button class="table-row-action danger" disabled={busy}
-                onclick={() => show({ kind: "removePublisher", publisher: row })}>{t("common.delete")}</button>
+            <button class="table-row-action" onclick={() => void perform(async () => { await appStoreApi.refreshSource(row.id); await refresh(); }, en ? `Synced ${row.name}.` : `已刷新 ${row.name}。`)}>
+              {en ? "Refresh" : "同步"}
+            </button>
+            <button class="table-row-action" onclick={() => openSourceModal(row)}>{en ? "Edit" : "编辑"}</button>
+            {#if !row.isBuiltin}
+              <button class="table-row-action danger" onclick={() => void perform(async () => { await appStoreApi.deleteSource(row.id); await refresh(); }, en ? "Source removed." : "已移除软件源。")}>
+                {en ? "Delete" : "删除"}
+              </button>
+            {/if}
+          {/snippet}
+        </DataGrid>
+      </div>
+    {:else if section === "sideload"}
+      <section class="card sideload-card">
+        <h2>{en ? "Install Local .hpkg Archive" : "上传并安装本地 .hpkg 软件包"}</h2>
+        <p class="muted">{en ? "Select a signed .hpkg file to verify signature, inspect widgets/file handlers, and check host APT dependencies before installing." : "选择已签名的 .hpkg 安装包，系统将自动完成签名校验、APT 依赖版本预检与能力审查。"}</p>
+        <div class="upload-zone">
+          <FileUp size={28} />
+          <strong>{uploadFile ? uploadFile.name : (en ? "Choose a .hpkg package file" : "请选择 .hpkg 安装包文件")}</strong>
+          <button type="button" class="button primary" onclick={() => fileInputEl?.click()}>
+            {en ? "Select File" : "选择文件"}
+          </button>
+          <input bind:this={fileInputEl} type="file" accept=".hpkg" class="hidden" onchange={(e) => handleSelectUpload((e.currentTarget as HTMLInputElement).files)} />
+        </div>
+
+        {#if uploadPreflight}
+          <div class="sub-card">
+            <h3>{uploadPreflight.name} <span class="mono">v{uploadPreflight.version}</span></h3>
+            <p class="muted">{uploadPreflight.description}</p>
+            <div class="cap-checks">
+              {#each uploadPreflight.capabilities as cap (cap)}
+                <label class="cap-item"><input type="checkbox" value={cap} bind:group={uploadCaps} /><code class="mono">{cap}</code></label>
+              {/each}
+            </div>
+            {#if uploadPreflight.aptDependencies.length > 0}
+              <Switch bind:checked={uploadAutoApt} label={en ? "Auto-install missing APT dependencies" : "缺失时自动通过 APT 补齐依赖"} />
+            {/if}
+            <button type="button" class="button primary" disabled={busy || !uploadPreflight.signatureTrusted} onclick={() => void installUpload()}>
+              <Download size={14} />{en ? "Confirm Install" : "确认安装"}
+            </button>
+          </div>
+        {/if}
+      </section>
+    {:else}
+      <header class="toolbar">
+        <strong class="pane-title">{en ? "Trusted ECDSA P-256 Publishers" : "受信任的 .hpkg 发布者公钥"}</strong>
+        <button type="button" class="button primary" onclick={() => { pubName = ""; pubPem = ""; pubModalOpen = true; }}>
+          <Plus size={14} />{en ? "Trust Publisher" : "添加公钥"}
+        </button>
+      </header>
+      <div class="grid-wrap">
+        <DataGrid rows={[...overview.publishers]} columns={pubColumns} rowKey={(r) => r.keyId} actionsTitle={en ? "Actions" : "操作"} actionsWidth="150px">
+          {#snippet actions(row)}
+            <button class="table-row-action" onclick={() => void copyTextSafe(row.publicKeyPem)}>
+              <Copy size={11} /> {en ? "Copy PEM" : "复制"}
+            </button>
+            {#if !row.isBuiltin}
+              <button class="table-row-action danger" onclick={() => (pubToDelete = row)}>
+                <Trash2 size={11} /> {en ? "Remove" : "移除"}
+              </button>
             {/if}
           {/snippet}
         </DataGrid>
       </div>
     {/if}
-  </div>
+  </main>
 
-  {#if dialog}
-    <FormModal open={true} {title} maximizable={false} saving={busy}
-      resetLabel={t("common.reset")} cancelLabel={t("common.cancel")}
-      confirmLabel={dialog.kind === "removePublisher" ? t("common.delete")
-        : dialog.kind === "permissions" ? t("common.save") : title}
-      onclose={() => show(null)} onreset={destructive ? undefined : resetDialog} onconfirm={() => perform(confirmDialog)}>
-      {#if error}<p role="alert">{error}</p>{/if}
-      <fieldset disabled={busy}>
-        {#if dialog.kind === "addPublisher"}
-          <label>{t("store.pubName")}<input type="text" required bind:value={publisherName} /></label>
-          <label>{t("store.pubPem")}<textarea required rows="7" spellcheck={false} bind:value={pem}></textarea></label>
-        {:else if dialog.kind === "removePublisher"}
-          <strong>{en ? `Stop trusting “${dialog.publisher.name}”?` : `确认取消信任“${dialog.publisher.name}”？`}</strong>
-          <code>{dialog.publisher.keyId}</code>
-        {:else if dialog.kind === "uninstall"}
-          <strong>{en ? `Uninstall “${dialog.app.name}”?` : `确认卸载“${dialog.app.name}”？`}</strong>
-          <code>{dialog.app.appId} · v{dialog.app.activeVersion}</code>
-        {:else}
-          {#if dialog.kind === "install"}
-            <strong>{dialog.pkg.name} v{dialog.pkg.version}</strong>
-          {:else}
-            <strong>{dialog.app.name} v{dialog.app.activeVersion}</strong>
-            <Switch bind:checked={enabled} label={t("common.enabled")} disabled={busy} />
-          {/if}
-          <p>{t("store.capabilitiesHint")}</p>
-          {#each caps as cap}
-            <label class="line"><input type="checkbox" value={cap} bind:group={approved} />{cap}</label>
-          {:else}
-            <span class="muted">{t("store.noCapabilities")}</span>
-          {/each}
-          {#if dialog.kind === "install"}
-            {@render dependencies(dialog.pkg.aptDependencies)}
-            {#if dialog.pkg.aptDependencies.some(dep => !dep.satisfied)}
-              <Switch bind:checked={autoInstallApt} label={t("store.apt.autoInstall")} disabled={busy} />
-            {/if}
-          {:else}
-            {@render dependencies(dialog.app.aptDependencies)}
-          {/if}
-        {/if}
-      </fieldset>
-    </FormModal>
-  {:else if aptLog}
-    <div class="log">
-      <FormModal open={true} title={t("store.apt.logTitle")} maximizable={false}
-        cancelLabel={t("common.cancel")} confirmLabel={en ? "Close" : "关闭"}
-        onclose={() => aptLog = ""} onconfirm={() => aptLog = ""}>
-        <pre>{aptLog}</pre>
-      </FormModal>
+  <!-- Modals -->
+  <FormModal open={sourceModalOpen} title={editingSourceId ? (en ? "Edit Package Source" : "编辑软件源") : (en ? "Add Package Source" : "添加软件源")} maximizable={false} onclose={() => (sourceModalOpen = false)} onconfirm={saveSource}>
+    <div class="form-stack">
+      <label class="field"><span>{en ? "Source Name" : "名称"}</span><input type="text" bind:value={srcName} placeholder="My Harbor Repo" /></label>
+      <label class="field">
+        <span>{en ? "Source Type" : "类型"}</span>
+        <select bind:value={srcKind}>
+          <option value="http">{en ? "Remote HTTP/HTTPS JSON Index" : "远程 HTTP/HTTPS JSON 包源"}</option>
+          <option value="local">{en ? "Local Directory" : "本地目录"}</option>
+        </select>
+      </label>
+      <label class="field"><span>{en ? "Index URL / Directory Path" : "索引 URL 或本地目录路径"}</span><input type="text" bind:value={srcUrl} placeholder="http://127.0.0.1:9000/index.json" /></label>
+      <Switch bind:checked={srcEnabled} label={en ? "Enabled" : "启用该软件源"} />
     </div>
-  {/if}
+  </FormModal>
+
+  <FormModal open={indexPreviewOpen} title={en ? "Local Repository index.json" : "本地包源 index.json 预览"} confirmLabel={en ? "Close" : "关闭"} cancelLabel="" onclose={() => (indexPreviewOpen = false)} onconfirm={() => (indexPreviewOpen = false)}>
+    <pre class="json-pre">{indexPreviewJson}</pre>
+  </FormModal>
+
+  <FormModal open={capApp !== null} title={capApp ? `${capApp.name}` : ""} maximizable={false} onclose={() => (capApp = null)} onconfirm={saveCaps}>
+    {#if capApp}
+      <div class="form-stack">
+        <Switch bind:checked={capEnabled} label={en ? "Enable application" : "启用此软件"} />
+        <div class="cap-checks">
+          {#each capApp.requestedCapabilities as cap (cap)}
+            <label class="cap-item"><input type="checkbox" value={cap} bind:group={capGrants} /><code class="mono">{cap}</code></label>
+          {/each}
+        </div>
+      </div>
+    {/if}
+  </FormModal>
+
+  <FormModal open={uninstallTarget !== null} title={en ? "Uninstall Package" : "卸载软件包"} confirmLabel={en ? "Uninstall" : "确认卸载"} maximizable={false} onclose={() => (uninstallTarget = null)} onconfirm={confirmUninstall}>
+    {#if uninstallTarget}
+      <p>{en ? `Uninstall "${uninstallTarget.name}"? Its desktop widgets, file handlers, and cached app data will be unregistered and removed.` : `确认卸载「${uninstallTarget.name}」吗？其注册的桌面小组件、文件右键关联与缓存数据将一并反注册清理。`}</p>
+    {/if}
+  </FormModal>
+
+  <FormModal open={pubModalOpen} title={en ? "Trust Publisher Key" : "添加受信任发布者公钥"} maximizable={false} onclose={() => (pubModalOpen = false)} onconfirm={async () => { await perform(async () => { await appStoreApi.trustPublisher(pubName.trim(), pubPem.trim()); pubModalOpen = false; await refresh(); }, en ? "Publisher trusted." : "发布者公钥已信任。"); }}>
+    <div class="form-stack">
+      <label class="field"><span>{en ? "Publisher Name" : "发布者名称"}</span><input type="text" bind:value={pubName} /></label>
+      <label class="field"><span>{en ? "ECDSA P-256 Public Key (PEM)" : "ECDSA P-256 公钥 PEM"}</span><textarea rows="6" bind:value={pubPem}></textarea></label>
+    </div>
+  </FormModal>
+
+  <FormModal open={pubToDelete !== null} title={en ? "Remove Publisher" : "移除发布者公钥"} confirmLabel={en ? "Remove" : "确认移除"} maximizable={false} onclose={() => (pubToDelete = null)} onconfirm={async () => { const id = pubToDelete!.keyId; await perform(async () => { await appStoreApi.removePublisher(id); pubToDelete = null; await refresh(); }); }}>
+    <p>{en ? "Remove this trusted publisher key?" : "确定移除该受信任发布者公钥？"}</p>
+  </FormModal>
 </div>
 
 <style>
-  .store, .content { height: 100%; min-height: 0; }
-  .store { position: relative; font-size: 13px; overflow-wrap: anywhere; }
-  .content { display: flex; flex-direction: column; gap: 10px; }
-  .toolbar, .tabs, header, .line { display: flex; align-items: center; gap: 8px; }
-  .toolbar { justify-content: space-between; flex: none; }
-  .tabs { overflow-x: auto; gap: 3px; padding: 3px; }
-  .tab-btn {
-    position: relative;
-    padding: 8px 12px;
-    white-space: nowrap;
-    background: transparent;
-    border: 0;
-    border-radius: 5px;
-    color: var(--text-muted);
-    cursor: pointer;
-  }
-  .tab-btn:hover { background: var(--control-hover); }
-  .active { color: var(--text-strong); background: var(--accent-soft); }
-  .active::after {
-    content: "";
-    position: absolute;
-    bottom: 0;
-    left: calc(50% - 10px);
-    width: 20px;
-    height: 3px;
-    border-radius: 2px;
-    background: var(--accent);
-  }
-  .installed, .publishers, .scroll, .catalog { flex: 1; min-height: 0; }
-  .installed :global(.harbor-grid) { min-width: 1150px; }
-  .installed :global(.table-row-actions) { display: flex; flex-wrap: wrap; gap: 5px 12px; }
-  .publishers :global(.harbor-grid) { min-width: 1150px; }
-  .publishers :global(td:nth-child(2)), code, textarea { font-family: var(--font-mono); }
-  .catalog, .scroll { overflow: auto; padding: 4px; }
-  .catalog {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
-    align-content: start;
-    gap: 12px;
-  }
-  article {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    padding: 16px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    box-shadow: var(--shadow-soft);
-  }
-  strong { color: var(--text-strong); font-size: 15px; }
-  .muted { color: var(--text-muted); font-size: 12px; }
-  p { margin: 0; line-height: 1.5; }
-  .line { flex-wrap: wrap; }
-  .badge, .icon { display: inline-flex; align-items: center; justify-content: center; }
-  .icon { flex: none; width: 46px; height: 46px; color: var(--accent); background: var(--accent-soft); border-radius: 9px; }
-  .badge { gap: 4px; padding: 3px 7px; border-radius: 5px; background: var(--surface-subtle); font-size: 12px; }
-  .trusted { background: var(--success-soft); color: var(--success); }
-  .warning { background: var(--warning-soft); color: var(--warning); }
-  footer { margin-top: auto; border-top: 1px solid var(--border); padding-top: 12px; }
-  .upload { max-width: 620px; margin: auto; gap: 18px; }
-  .apt { display: grid; gap: 10px; border-top: 1px solid var(--border); padding-top: 12px; }
-  .dependency { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
-  .dependency code { flex: 1 1 140px; }
-  .store :global(.harbor-switch .switch-label) { white-space: normal; }
-  .store .log :global(.modal-panel) { max-width: 760px; }
-  .log :global(.footer-right button[type="button"]) { display: none; }
-  pre {
-    margin: 0;
-    padding: 12px;
-    background: var(--surface-subtle);
-    border-radius: 6px;
-    font: 12px/1.6 var(--font-mono);
-    white-space: pre-wrap;
-    user-select: text;
-  }
-  .drop {
-    position: relative;
-    justify-items: center;
-    text-align: center;
-    padding: 28px 12px;
-    border: 1px dashed var(--accent-border);
-    border-radius: 6px;
-    color: var(--accent);
-    background: var(--accent-subtle);
-  }
-  .drop:hover, .drop:focus-within { background: var(--accent-soft); border-color: var(--accent); }
-  .drop input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-  fieldset, label { display: grid; gap: 8px; min-width: 0; }
-  fieldset { gap: 12px; padding: 0; border: 0; margin: 0; }
-  legend { margin-bottom: 12px; }
-  [role=alert] { padding: 8px; color: var(--danger); background: var(--danger-soft); }
-  [role=status] { color: var(--success); }
-  .store :global(.modal-backdrop) { position: absolute; padding: 12px; }
-  .store :global(.modal-panel) { max-width: 520px; max-height: 100%; }
+  .store-shell { display: grid; grid-template-columns: 206px minmax(0, 1fr); height: 100%; background: var(--canvas); }
+  .store-nav { display: flex; flex-direction: column; gap: 4px; padding: 14px 10px; background: var(--surface-muted); border-right: 1px solid var(--border); }
+  .store-brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 14px; margin-bottom: 6px; border-bottom: 1px solid var(--border); color: var(--accent); }
+  .store-brand div { display: grid; }
+  .store-brand strong { font-size: 14px; color: var(--text-strong); }
+  .store-brand span { font-size: 11px; color: var(--text-subtle); }
+  .nav-btn { display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 10px; border: none; border-radius: 6px; background: transparent; color: var(--text); font-size: 13px; text-align: left; cursor: pointer; }
+  .nav-btn:hover { background: var(--control-hover); }
+  .nav-btn.active { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+  .count { margin-left: auto; font-size: 11px; padding: 1px 6px; border-radius: 10px; background: var(--surface-subtle); color: var(--text-muted); }
+
+  .store-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 14px 18px; gap: 12px; overflow: hidden; }
+  .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .pane-title { margin-right: auto; font-size: 15px; color: var(--text-strong); }
+  .search-box { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 180px; padding: 0 10px; background: var(--control); border: 1px solid var(--border-strong); border-radius: 5px; color: var(--text-muted); }
+  .search-box input { border: none; background: transparent; box-shadow: none; }
+  .src-select { width: auto; min-width: 150px; }
+  .banner { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 6px; font-size: 12px; }
+  .banner.err { background: var(--danger-soft); color: var(--danger); }
+  .banner.ok { background: var(--success-soft); color: var(--success); }
+  .apt-log { background: var(--surface-muted); border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; font-size: 12px; }
+  .apt-log pre { max-height: 120px; overflow: auto; font-family: var(--font-mono); font-size: 11px; margin: 6px 0 0; }
+  .hint-strip { margin: 0; padding: 7px 10px; border-radius: 6px; background: var(--surface-subtle); font-size: 12px; color: var(--text-muted); }
+
+  .pkg-grid { flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); align-content: start; gap: 12px; overflow-y: auto; }
+  .pkg-card { display: flex; flex-direction: column; gap: 10px; padding: 14px; text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-soft); cursor: pointer; transition: border-color 120ms ease; }
+  .pkg-card:hover { border-color: var(--accent); }
+  .pkg-top { display: flex; align-items: center; gap: 10px; }
+  .pkg-ico { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); flex: none; }
+  .pkg-meta { display: grid; flex: 1; min-width: 0; }
+  .pkg-meta strong { font-size: 14px; color: var(--text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pkg-meta span { font-size: 11px; color: var(--text-subtle); }
+  .pkg-desc { margin: 0; font-size: 12px; color: var(--text-muted); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .pkg-tags { display: flex; flex-wrap: wrap; gap: 5px; }
+  .tag, .badge { display: inline-flex; align-items: center; gap: 3px; padding: 2px 7px; border-radius: 4px; font-size: 10px; font-weight: 600; background: var(--surface-subtle); color: var(--text-muted); }
+  .tag.ok, .badge.ok { background: var(--success-soft); color: var(--success); }
+  .tag.bad, .badge.bad { background: var(--danger-soft); color: var(--danger); }
+  .badge.warn { background: var(--warning-soft); color: var(--warning); }
+
+  .detail-pane { flex: 1; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; }
+  .detail-head { display: flex; align-items: center; gap: 12px; }
+  .icon-btn { width: 32px; padding: 0; }
+  .detail-icon { display: flex; align-items: center; justify-content: center; width: 52px; height: 52px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); }
+  .detail-title { flex: 1; min-width: 0; }
+  .detail-title h2 { margin: 0; font-size: 18px; color: var(--text-strong); }
+  .detail-title p { margin: 2px 0 0; font-size: 12px; color: var(--text-muted); }
+  .detail-actions { display: flex; gap: 8px; }
+  .detail-desc { margin: 0; padding: 12px 14px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); font-size: 13px; }
+  .fact-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  .fact-grid div { display: grid; gap: 3px; padding: 10px 12px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); font-size: 12px; }
+  .fact-grid span { color: var(--text-subtle); font-size: 11px; }
+  .fact-grid strong.ok { color: var(--success); }
+  .fact-grid strong.bad { color: var(--danger); }
+  .two-pane { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .sub-card { display: grid; gap: 10px; padding: 14px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); }
+  .sub-card h3 { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; color: var(--text-strong); }
+  .dep-list { display: grid; gap: 6px; }
+  .dep-row, .ext-row { display: flex; align-items: center; gap: 8px; justify-content: space-between; font-size: 12px; padding: 6px 8px; border-radius: 5px; background: var(--surface-muted); }
+  .dep-ver { color: var(--text-subtle); margin-left: auto; }
+  .cap-checks { display: flex; flex-wrap: wrap; gap: 8px; }
+  .cap-item { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface-muted); font-size: 12px; cursor: pointer; }
+  .grid-wrap { flex: 1; min-height: 0; }
+  .card { display: grid; gap: 12px; padding: 18px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); }
+  .upload-zone { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 36px; border: 2px dashed var(--border-strong); border-radius: 10px; color: var(--text-muted); }
+  .hidden { display: none; }
+  .empty-state { grid-column: 1 / -1; display: grid; place-items: center; gap: 8px; padding: 60px 16px; color: var(--text-subtle); text-align: center; }
+  .muted { margin: 0; font-size: 12px; color: var(--text-muted); }
+  .mono { font-family: var(--font-mono); }
+  .form-stack { display: grid; gap: 12px; min-width: min(440px, 80vw); }
+  .field { display: grid; gap: 5px; font-size: 12px; color: var(--text-muted); }
+  .json-pre { max-height: 55vh; min-width: min(560px, 80vw); overflow: auto; padding: 12px; background: var(--surface-muted); border-radius: 6px; font-family: var(--font-mono); font-size: 11px; }
 </style>

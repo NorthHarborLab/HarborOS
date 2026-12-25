@@ -13,7 +13,13 @@
 
   let {}: Record<string, never> = $props();
 
-  let activeTab = $state<"providers" | "models" | "ledger">("providers");
+  const en = $derived(harborEnv.locale === "en-US");
+  let tab = $state(0);
+  let detail = $state<AiInvocationDto>();
+  let testing = $state<AiModelDto>();
+  let prompt = $state("");
+  let reply = $state("");
+  let removing = $state<{id:string; name:string; provider:boolean}>();
   let providers = $state<AiProviderDto[]>([]);
   let models = $state<AiModelDto[]>([]);
   let invocations = $state<AiInvocationDto[]>([]);
@@ -42,23 +48,56 @@
   let modDefault = $state(true);
   let modEnabled = $state(true);
 
-  const providerCols = $derived<DataGridColumn<AiProviderDto>[]>([
-    { key: "name", title: t("ai.providerName"), width: "170px" },
-    { key: "protocol", title: "Protocol", width: "150px" },
-    { key: "baseUrl", title: t("ai.baseUrl") },
-    {
-      key: "secretKeyRef",
-      title: t("ai.apiKeyRef"),
-      width: "160px",
-      render: (r) => r.secretKeyRef ?? "—",
-    },
-    {
-      key: "enabled",
-      title: t("users.col.status"),
-      width: "90px",
-      render: (r) => (r.enabled ? t("common.enabled") : t("common.disabled")),
-    },
-  ]);
+  function testProvider(provider: AiProviderDto) {
+    const candidates = models.filter(m => m.providerId === provider.id && available(m));
+    const model = candidates.find(m => m.isDefault) ?? candidates[0];
+    if (model) test(model);
+  }
+
+  function test(model: AiModelDto) {
+    testing = model;
+    errorMsg = reply = "";
+    prompt = en ? "Reply with OK" : "请回复 OK";
+  }
+
+  async function invoke() {
+    if (saving || !testing || !prompt.trim()) return;
+    saving = true;
+    reply = errorMsg = "";
+    try {
+      const result = await systemApi.invokeAiChat({
+        modelLogicalName: testing.logicalName,
+        messages: [{role:"user", content:prompt.trim()}],
+      });
+      reply = result.reply + "\n\n" + result.durationMs + " ms · $" + result.costDecimal;
+      await refreshAll();
+    } catch (err) {
+      errorMsg = err instanceof Error ? err.message : (en ? "Test failed" : "测试失败");
+    } finally { saving = false; }
+  }
+
+  async function remove() {
+    if (!removing || saving) return;
+    saving = true;
+    try {
+      if (removing.provider) await systemApi.deleteAiProvider(removing.id);
+      else await systemApi.deleteAiModel(removing.id);
+      removing = undefined;
+      await refreshAll();
+    } catch (err) {
+      errorMsg = err instanceof Error ? err.message : (en ? "Delete failed" : "删除失败");
+    } finally { saving = false; }
+  }
+
+  const tokens = (r:AiInvocationDto) => r.promptTokens + r.completionTokens;
+  const totalTokens = $derived(invocations.reduce((n,r) => n + tokens(r),0));
+  const latency = $derived(Math.round(invocations.reduce((n,r) => n + r.durationMs,0) / (invocations.length || 1)));
+  const recent = $derived(invocations.slice(0,30).reverse());
+  const maxTokens = $derived(Math.max(1,...recent.map(tokens)));
+  const maxTime = $derived(Math.max(1,...recent.map(r => r.durationMs)));
+  function available(model: AiModelDto) {
+    return model.enabled && providers.some(p => p.id === model.providerId && p.enabled);
+  }
 
   const modelCols = $derived<DataGridColumn<AiModelDto>[]>([
     {
@@ -88,18 +127,18 @@
       render: (r) => formatDesktopDateTime(r.createdAtMs, harborEnv.locale, harborEnv.timeZoneId),
     },
     { key: "modelLogicalName", title: t("ai.logicalName"), width: "150px" },
-    { key: "callerSource", title: "Source", width: "130px" },
-    { key: "promptTokens", title: "Prompt", width: "90px", numeric: true },
-    { key: "completionTokens", title: "Output", width: "90px", numeric: true },
+    { key: "callerSource", title: en ? "Source" : "来源", width: "130px" },
+    { key: "promptTokens", title: en ? "Input" : "输入", width: "90px", numeric: true },
+    { key: "completionTokens", title: en ? "Output" : "输出", width: "90px", numeric: true },
     {
       key: "costDecimal",
-      title: "Cost ($)",
+      title: en ? "Cost ($)" : "费用 ($)",
       width: "110px",
       numeric: true,
       render: (r) => `$${r.costDecimal}`,
     },
-    { key: "durationMs", title: "Latency (ms)", width: "110px", numeric: true },
-    { key: "status", title: t("users.col.status"), width: "90px" },
+    { key: "durationMs", title: en ? "Latency (ms)" : "耗时 (ms)", width: "110px", numeric: true },
+    { key: "status", title: t("users.col.status"), width: "90px", render: row => row.status === "success" ? (en ? "Success" : "成功") : row.status === "failed" ? (en ? "Failed" : "失败") : row.status },
   ]);
 
   async function refreshAll() {
@@ -115,7 +154,7 @@
       invocations = led.items;
       totalCost = led.totalCostDecimal;
     } catch (err) {
-      errorMsg = err instanceof Error ? err.message : "Failed to load AI configuration";
+      errorMsg = err instanceof Error ? err.message : (en ? "Operation failed" : "操作失败");
     } finally {
       loading = false;
     }
@@ -140,7 +179,7 @@
     provName = p.name;
     provProtocol = p.protocol;
     provBaseUrl = p.baseUrl;
-    provSecretRef = p.secretKeyRef ?? "";
+    provSecretRef = p.secretKeyRef ? "vault:kv:" + p.secretKeyRef : "";
     provEnabled = p.enabled;
     provOpen = true;
   }
@@ -154,7 +193,7 @@
         name: provName.trim(),
         protocol: provProtocol,
         baseUrl: provBaseUrl.trim(),
-        secretKeyRef: provSecretRef.trim() || null,
+        secretKeyRef: provSecretRef.trim().replace(/^vault:kv:/, "") || null,
         enabled: provEnabled,
       };
       if (editProvId) {
@@ -165,7 +204,7 @@
       provOpen = false;
       await refreshAll();
     } catch (err) {
-      errorMsg = err instanceof Error ? err.message : "Failed to save provider";
+      errorMsg = err instanceof Error ? err.message : (en ? "Operation failed" : "操作失败");
     } finally {
       saving = false;
     }
@@ -217,124 +256,100 @@
       modOpen = false;
       await refreshAll();
     } catch (err) {
-      errorMsg = err instanceof Error ? err.message : "Failed to save model";
+      errorMsg = err instanceof Error ? err.message : (en ? "Operation failed" : "操作失败");
     } finally {
       saving = false;
     }
   }
 </script>
 
-<div class="ai-page">
-  <header class="context-bar">
-    <div class="tab-strip">
-      <button
-        type="button"
-        class={["tab-btn", { active: activeTab === "providers" }]}
-        onclick={() => (activeTab = "providers")}
-      >
-        {t("ai.tab.providers")}
-      </button>
-      <button
-        type="button"
-        class={["tab-btn", { active: activeTab === "models" }]}
-        onclick={() => (activeTab = "models")}
-      >
-        {t("ai.tab.models")}
-      </button>
-      <button
-        type="button"
-        class={["tab-btn", { active: activeTab === "ledger" }]}
-        onclick={() => (activeTab = "ledger")}
-      >
-        {t("ai.tab.ledger")}
-      </button>
-    </div>
-
-    <div class="bar-right">
-      <span class="cost-badge tabular-nums">{t("ai.totalCost")}: ${totalCost}</span>
-      <button type="button" class="button" onclick={refreshAll}>
-        <RefreshCw size={14} />
-        <span>{t("common.refresh")}</span>
-      </button>
-    </div>
-  </header>
-
-  {#if errorMsg}
-    <div class="err-strip">{errorMsg}</div>
-  {/if}
-
-  <div class="grid-area">
-    {#if activeTab === "providers"}
-      <DataGrid
-        rows={providers}
-        columns={providerCols}
-        rowKey={(r) => r.id}
-        {loading}
-        actionsTitle={t("common.actions")}
-        actionsWidth="130px"
-      >
-        {#snippet toolbar()}
-          <button type="button" class="button primary" onclick={openNewProvider}>
-            <Plus size={14} />
-            <span>{t("ai.addProvider")}</span>
-          </button>
-        {/snippet}
-        {#snippet actions(row)}
-          <button type="button" class="table-row-action" onclick={() => openEditProvider(row)}>
-            {t("common.edit")}
-          </button>
-          <button
-            type="button"
-            class="table-row-action danger"
-            onclick={async () => {
-              await systemApi.deleteAiProvider(row.id);
-              await refreshAll();
-            }}
-          >
-            {t("common.delete")}
-          </button>
-        {/snippet}
-      </DataGrid>
-    {:else if activeTab === "models"}
-      <DataGrid
-        rows={models}
-        columns={modelCols}
-        rowKey={(r) => r.id}
-        {loading}
-        actionsTitle={t("common.actions")}
-        actionsWidth="130px"
-      >
-        {#snippet toolbar()}
-          <button
-            type="button"
-            class="button primary"
-            disabled={providers.length === 0}
-            onclick={openNewModel}
-          >
-            <Plus size={14} />
-            <span>{t("ai.addModel")}</span>
-          </button>
-        {/snippet}
-        {#snippet actions(row)}
-          <button type="button" class="table-row-action" onclick={() => openEditModel(row)}>
-            {t("common.edit")}
-          </button>
-          <button
-            type="button"
-            class="table-row-action danger"
-            onclick={async () => {
-              await systemApi.deleteAiModel(row.id);
-              await refreshAll();
-            }}
-          >
-            {t("common.delete")}
-          </button>
-        {/snippet}
-      </DataGrid>
-    {:else}
-      <DataGrid rows={invocations} columns={ledgerCols} rowKey={(r) => r.id} {loading} />
+<div class="workspace tabular-nums">
+  <nav>
+    {#each [en ? "Providers & models" : "服务商与模型", en ? "Usage & logs" : "调用统计与日志"] as label, i}
+      <button aria-pressed={tab === i} onclick={() => { tab = i; detail = undefined; }}>{label}</button>
+    {/each}
+  </nav>
+  <div class="line">
+    <button class="button" disabled={loading || saving} onclick={refreshAll}><RefreshCw size={14}/>{t("common.refresh")}</button>
+    {#if tab === 0}
+      <button class="button primary" onclick={openNewProvider}><Plus size={14}/>{t("ai.addProvider")}</button>
+      <button class="button" disabled={!providers.length} onclick={openNewModel}><Plus size={14}/>{t("ai.addModel")}</button>
     {/if}
+    {#if errorMsg}<span role="alert">{errorMsg}</span>{/if}
   </div>
+  {#if tab === 0}
+    <div class="cards">
+      {#each providers as p (p.id)}
+        <article>
+          <div class="line"><strong>{p.name}</strong><span class="badge">{p.protocol}</span>{t(p.enabled ? "common.enabled" : "common.disabled")}</div>
+          <small>{p.baseUrl}</small>
+          <code>{p.secretKeyRef ? "vault:kv:" + p.secretKeyRef : "—"}</code>
+          <div class="line">
+            <button class="button" disabled={!models.some(m => m.providerId === p.id && available(m))}
+              onclick={() => testProvider(p)}>{en ? "Test" : "测试"}</button>
+            <button class="button" onclick={() => openEditProvider(p)}>{t("common.edit")}</button>
+            <button class="button" onclick={() => { openNewModel(); modProviderId = p.id; }}>{t("ai.addModel")}</button>
+            <button class="table-row-action danger" onclick={() => removing = {id:p.id,name:p.name,provider:true}}>{t("common.delete")}</button>
+          </div>
+        </article>
+      {:else}<small>{en ? "Add a provider to configure models." : "请先添加服务商，再配置模型。"}</small>{/each}
+    </div>
+    <div class="grid">
+      <DataGrid rows={models} columns={modelCols} rowKey={row => row.id} {loading} actionsTitle={t("common.actions")} actionsWidth="200px" emptyText={en ? "No models" : "暂无模型"}>
+        {#snippet actions(row)}
+          <button class="table-row-action" disabled={!available(row)} onclick={() => test(row)}>{en ? "Test" : "测试"}</button>
+          <button class="table-row-action" onclick={() => openEditModel(row)}>{t("common.edit")}</button>
+          <button class="table-row-action danger" onclick={() => removing = {id:row.id,name:row.logicalName,provider:false}}>{t("common.delete")}</button>
+        {/snippet}
+      </DataGrid>
+    </div>
+  {:else}
+    <article>
+      <div class="line">
+        <span class="badge">{en ? "Recent calls" : "近期调用"} · {invocations.length}</span>
+        <strong>{totalTokens.toLocaleString(harborEnv.locale)} Tokens</strong>
+        <strong>{en ? "Mean latency" : "平均耗时"} · {latency} ms</strong>
+        <strong>{t("ai.totalCost")} · ${totalCost}</strong>
+      </div>
+      <small>{en ? "Latest 30 calls · Tokens (left) / latency (right), independently scaled" : "最近 30 次调用 · 左柱 Token 数 / 右柱耗时，分别按峰值缩放"}</small>
+      <div class="chart">
+        {#each recent as r}
+          <button onclick={() => detail = r} aria-label={r.modelLogicalName} title={r.modelLogicalName + " · " + tokens(r) + " tokens · " + r.durationMs + " ms"}>
+            <svg width="100%" height="72" viewBox="0 0 20 72" preserveAspectRatio="none">
+              <rect x="1" y={72-72*tokens(r)/maxTokens} width="8" height={72*tokens(r)/maxTokens} rx="2" fill="var(--accent)"/>
+              <rect x="11" y={72-72*r.durationMs/maxTime} width="8" height={72*r.durationMs/maxTime} rx="2" fill="var(--success)"/>
+            </svg>
+          </button>
+        {/each}
+      </div>
+    </article>
+    <div class="grid">
+      <DataGrid rows={invocations} columns={ledgerCols} rowKey={r => r.id} {loading} actionsWidth="100px" actionsTitle={t("common.actions")} emptyText={en ? "No calls" : "暂无调用"}>
+        {#snippet actions(row)}
+          <button class="table-row-action" onclick={() => detail = row}>{en ? "Details" : "详情"}</button>
+        {/snippet}
+      </DataGrid>
+    </div>
+    {#if detail}
+      <aside>
+        <button class="button" onclick={() => detail = undefined}>{en ? "Close" : "关闭"}</button>
+        <h3>{detail.modelLogicalName} · {detail.status}</h3>
+        <small>{formatDesktopDateTime(detail.createdAtMs,harborEnv.locale,harborEnv.timeZoneId)}</small>
+        <pre>{JSON.stringify(detail,null,2)}</pre>
+      </aside>
+    {/if}
+  {/if}
+  <FormModal open={!!testing} title={(en ? "Test " : "测试 ") + testing?.logicalName} {saving} onclose={() => testing = undefined}
+    onconfirm={invoke} cancelLabel={en ? "Close" : "关闭"} confirmLabel={t("ai.pg.send")}>
+    <label class="field">{en ? "Live request · usage charges may apply" : "实际调用，可能产生费用"}<textarea required rows="4" bind:value={prompt}></textarea></label>
+    {#if reply}<pre>{reply}</pre>{/if}
+    {#if errorMsg}<div role="alert">{errorMsg}</div>{/if}
+  </FormModal>
+  <FormModal open={!!removing} title={t("common.delete")} {saving} onclose={() => removing = undefined}
+    onconfirm={remove} cancelLabel={t("common.cancel")} confirmLabel={t("common.delete")}>
+    {removing?.name}
+    {#if errorMsg}<div role="alert">{errorMsg}</div>{/if}
+  </FormModal>
 
   <FormModal
     open={provOpen}
@@ -347,15 +362,16 @@
     onconfirm={saveProvider}
   >
     <div class="form-stack">
+      {#if errorMsg}<div role="alert">{errorMsg}</div>{/if}
       <label class="field">
         <span>{t("ai.providerName")}</span>
         <input type="text" required bind:value={provName} placeholder="OpenAI / DeepSeek / Ark" />
       </label>
       <label class="field">
-        <span>Protocol</span>
+        <span>{en ? "Protocol" : "协议"}</span>
         <select bind:value={provProtocol}>
           <option value="openai-compatible">openai-compatible</option>
-          <option value="mock">mock (Local Offline Deterministic)</option>
+          <option value="mock">{en ? "Mock (offline)" : "模拟（离线）"}</option>
         </select>
       </label>
       <label class="field">
@@ -364,8 +380,9 @@
       </label>
       <label class="field">
         <span>{t("ai.apiKeyRef")}</span>
-        <input type="text" bind:value={provSecretRef} placeholder="openai-api-key" />
+        <input type="text" bind:value={provSecretRef} placeholder="vault:kv:openai-api-key" />
       </label>
+      <small>{en ? "Paste a vault reference or key name. Keep API keys in Secret Vault." : "粘贴密钥库引用或键名。请将 API 密钥保存在密钥库中。"}</small>
       <Switch bind:checked={provEnabled} label={t("common.enabled")} />
     </div>
   </FormModal>
@@ -381,6 +398,7 @@
     onconfirm={saveModel}
   >
     <div class="form-stack">
+      {#if errorMsg}<div role="alert">{errorMsg}</div>{/if}
       <label class="field">
         <span>{t("ai.providerName")}</span>
         <select bind:value={modProviderId}>
@@ -418,95 +436,37 @@
 </div>
 
 <style>
-  .ai-page {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    padding: 12px;
-    gap: 10px;
+  .grid { container-type:inline-size; }
+  @container (min-width:480px) {
+    .grid :global(td:last-child:not(:first-child)), .grid :global(th:last-child) {
+      position:sticky; right:0; background:var(--surface); box-shadow:-1px 0 var(--border);
+    }
+    .grid :global(th:last-child) { background:var(--surface-muted); z-index:3; }
   }
+  nav { display:flex; gap:4px; align-items:center; overflow:auto; flex:none; border-bottom:1px solid var(--border); padding:0 8px; }
+  nav button { flex:none; border:0; background:transparent; color:var(--text-muted); padding:12px 14px; cursor:pointer; }
+  nav button:hover { background:var(--surface-muted); }
+  nav button[aria-pressed=true] { color:var(--text-strong); font-weight:600; box-shadow:inset 0 -3px var(--accent); }
+  .workspace { height:100%; min-height:0; display:flex; flex-direction:column; gap:10px; position:relative; overflow:auto; }
+  .grid { flex:1; min-height:210px; min-width:0; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(265px,100%),1fr)); gap:10px; }
+  article, aside { border:1px solid var(--border); background:var(--surface); padding:16px; border-radius:8px; overflow-wrap:anywhere; }
+  article { display:flex; flex-direction:column; gap:10px; }
+  aside { width:min(320px,90%); overflow:auto; }
+  .line { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  small { color:var(--text-muted); }
+  .badge { padding:3px 9px; border-radius:12px; background:var(--accent-subtle); color:var(--accent); font-size:12px; }
+  .form-stack, .field { display:flex; flex-direction:column; gap:12px; }
+  .field { gap:5px; min-width:0; }
+  .two-col { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+  .workspace :global(.modal-backdrop) { position:absolute; padding:12px; }
+  .workspace :global(.modal-panel) { max-width:100%; max-height:100%; }
+  [role=alert] { color:var(--danger); overflow-wrap:anywhere; }
 
-  .context-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    min-height: 40px;
-    flex: none;
-  }
-
-  .tab-strip {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-
-  .tab-btn {
-    height: 32px;
-    padding: 0 14px;
-    font-size: 13px;
-    font-weight: 500;
-    background: var(--control);
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    color: var(--text);
-    cursor: pointer;
-  }
-
-  .tab-btn.active {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: var(--on-accent);
-  }
-
-  .bar-right {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-
-  .cost-badge {
-    padding: 5px 10px;
-    font-size: 12px;
-    font-weight: 600;
-    background: var(--surface-muted);
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    color: var(--text-strong);
-  }
-
-  .err-strip {
-    padding: 8px 12px;
-    font-size: 12px;
-    color: var(--danger);
-    background: var(--danger-soft);
-    border-radius: 4px;
-  }
-
-  .grid-area {
-    flex: 1;
-    min-height: 0;
-  }
-
-  .form-stack {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .two-col {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
-  }
-
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-  }
-
-  .field > span {
-    font-size: 13px;
-    font-weight: 500;
-  }
+  .grid :global(.harbor-grid) { min-width:1110px; }
+  .chart { display:flex; gap:4px; border-bottom:1px solid var(--border); }
+  .chart button { flex:1; max-width:38px; background:transparent; border:0; padding:0; cursor:pointer; }
+  .chart button:hover { background:var(--accent-subtle); }
+  aside { position:absolute; inset:44px 0 0 auto; z-index:4; box-shadow:0 8px 24px #0002; }
+  pre { white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; }
 </style>

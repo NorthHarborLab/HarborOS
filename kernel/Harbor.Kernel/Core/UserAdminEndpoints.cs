@@ -102,7 +102,9 @@ internal sealed partial class CoreApi
     /// <returns>新建账号</returns>
     private Task<IResult> Create(CreateUserRequest input) => Write(async tx =>
     {
-        if (!ValidUser(input.Username, input.DisplayName, input.Password) || !await ValidGrants(input.GrantedAppIds))
+        var settings = await ReadSettings(tx);
+        if (input.Password == null || input.Password.Length < settings.PasswordMinLength ||
+            !ValidUser(input.Username, input.DisplayName, input.Password) || !await ValidGrants(input.GrantedAppIds))
         {
             return Error();
         }
@@ -113,7 +115,7 @@ internal sealed partial class CoreApi
             return Error(409, "user_duplicate_username");
         }
 
-        var id = await InsertUser(tx, input, "zh-CN", "Asia/Shanghai");
+        var id = await InsertUser(tx, input, settings.DefaultLocale, settings.DefaultTimeZoneId);
         AuditTarget = id.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return await ReplaceGrants(tx, id.ToString(System.Globalization.CultureInfo.InvariantCulture), input.GrantedAppIds, 201);
     }, admin: true);
@@ -210,7 +212,7 @@ internal sealed partial class CoreApi
     /// <returns>修改结果</returns>
     private async Task<IResult> ChangePassword(SqliteWriteSession tx, string id, string password, long keep)
     {
-        if (password is not { Length: >= 8 })
+        if (password == null || password.Length < (await ReadSettings(tx)).PasswordMinLength)
         {
             return Error();
         }

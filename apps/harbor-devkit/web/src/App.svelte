@@ -16,6 +16,8 @@
   const hostOrigin = document.referrer ? new URL(document.referrer).origin :
     (location.ancestorOrigins?.[0] ?? `${location.protocol}//${location.hostname}:81`);
   const client = createHarborAppClient(hostOrigin);
+  const urlParams = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : new URLSearchParams();
+  const isWidgetMode = urlParams.get("widget") === "devkit-snippets";
   let context = $state<HarborAppContext>();
   let locale = $derived(context?.locale ?? "zh-CN");
   const t = (key: keyof typeof messages) => messages[key][locale === "en-US" ? 1 : 0];
@@ -33,14 +35,25 @@
   let files = $state<Entry[]>([]), result = $state("");
   const detail = (error: unknown) => error instanceof Error ? error.message : String(error);
 
+  function applyLaunchIntent(intent: HarborAppContext["intent"]) {
+    if (!intent || intent.kind !== "open-file") {
+      return;
+    }
+    const name = intent.params?.name ?? intent.path?.split("/").pop() ?? "imported-file";
+    title = name.slice(0, 120);
+    kind = name.toLowerCase().endsWith(".json") ? "api" : "code";
+    content = (intent.contentPreview ?? `// Opened from: ${intent.path ?? ""}`).slice(0, 65000);
+  }
+
   onMount(() => {
     const stop = client.onContextChanged(next => context = next);
+    const stopIntent = client.onIntent(intent => applyLaunchIntent(intent));
     void refresh();
     const motion = gsap.matchMedia();
     motion.add("(prefers-reduced-motion: no-preference)", () => {
       gsap.from("section", { y: 5, opacity: 0, duration: 0.2, stagger: 0.04 });
     });
-    return () => { motion.revert(); stop(); client.destroy(); };
+    return () => { motion.revert(); stop(); stopIntent(); client.destroy(); };
   });
 
   async function refresh() {
@@ -48,6 +61,7 @@
     loadError = "";
     try {
       context = await client.ready();
+      applyLaunchIntent(context.intent);
       await Promise.all([
         client.request<Runtime>({ path: "/status", method: "GET" }).then(data => runtime = data)
           .catch(error => { runtime = undefined; loadError = detail(error); }),
@@ -105,6 +119,31 @@
 </script>
 
 <svelte:head><title>{t("name")}</title></svelte:head>
+{#if isWidgetMode}
+  <main style="padding: 10px; display: flex; flex-direction: column; gap: 6px; height: 100vh; overflow: auto;">
+    <div style="display: flex; align-items: center; justify-content: space-between; font-size: 12px;">
+      <strong>{t("library")} ({number(items.length)})</strong>
+      <button class="button icon" style="width: 24px; height: 24px; min-height: 24px; padding: 0;" onclick={refresh} aria-label={t("refresh")}>
+        <RefreshCw size={12}/>
+      </button>
+    </div>
+    {#if loadError}
+      <p role="alert" style="margin: 0; font-size: 11px;">{loadError}</p>
+    {:else if items.length === 0}
+      <p class="empty" style="margin: auto; font-size: 11px;">{t("empty")}</p>
+    {:else}
+      {#each items.slice(0, 5) as item (item.id)}
+        <div style="padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-muted); font-size: 11px;">
+          <div style="display: flex; align-items: center; gap: 5px; font-weight: 600;">
+            {#if item.kind === "api"}<Braces size={12}/>{:else}<CodeXml size={12}/>{/if}
+            <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{item.title}</span>
+          </div>
+          <div style="opacity: 0.7; font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px;">{item.content.slice(0, 80)}</div>
+        </div>
+      {/each}
+    {/if}
+  </main>
+{:else}
 <main>
   <header>
     <span class="brand"><Blocks size={22}/></span>
@@ -192,3 +231,4 @@
     </div>
   </section>
 </main>
+{/if}

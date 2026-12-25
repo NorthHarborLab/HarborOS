@@ -1,18 +1,31 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { formatDesktopDateTime } from "@harbor/app-sdk";
+  import { formatDesktopDateTime, type HarborLaunchIntent } from "@harbor/app-sdk";
   import { harborEnv } from "@harbor/app-sdk/svelte";
-  import { DataGrid, FormModal, Switch, type DataGridColumn } from "@harbor/ui";
+  import { AppIcon, DataGrid, FormModal, Switch, fluentEnter, type DataGridColumn } from "@harbor/ui";
   import {
+    Archive,
     ArrowUp,
     Database,
+    Download,
+    ExternalLink,
+    FileCode2,
     FilePlus,
+    FileText,
     Folder,
+    FolderOpen,
     FolderPlus,
     HardDrive,
+    LayoutGrid,
+    List,
+    Pencil,
     RefreshCw,
+    Search,
+    Trash2,
     Upload,
   } from "@lucide/svelte";
+  import type { DesktopCatalogItemDto } from "../../core/api";
+  import { matchFileHandlers, type MatchedFileHandler } from "../../core/desktop/fileHandlers";
   import {
     hostApi,
     type FileEntryDto,
@@ -21,16 +34,30 @@
   } from "../../core/hostApi";
   import { t } from "../../i18n/messages";
 
-  let {}: Record<string, never> = $props();
+  interface Props {
+    catalog?: readonly DesktopCatalogItemDto[];
+    onLaunchIntent?: (appId: string, intent: HarborLaunchIntent) => void;
+  }
+
+  let { catalog = [], onLaunchIntent }: Props = $props();
 
   const en = $derived(harborEnv.locale === "en-US");
   let activeTab = $state<"workspace" | "buckets">("workspace");
+  let viewMode = $state<"list" | "grid">("list");
   let currentPath = $state("");
   let rootPath = $state("");
+  let searchQuery = $state("");
+  let dragOver = $state(false);
   let entries = $state.raw<FileEntryDto[]>([]);
   let buckets = $state.raw<StorageBucketDto[]>([]);
   let busy = $state(false);
   let error = $state("");
+  let selectedPath = $state<string | null>(null);
+
+  // Context menu state
+  let ctxMenu = $state<{ x: number; y: number; entry: FileEntryDto } | null>(null);
+  let ctxEl = $state<HTMLElement | null>(null);
+  let ctxPos = $state<{ left: number; top: number }>({ left: 0, top: 0 });
 
   // Workspace modals
   let folderModalOpen = $state(false);
@@ -39,6 +66,8 @@
   let renameModalOpen = $state(false);
   let renameSource = $state("");
   let renameTarget = $state("");
+
+  let propsModalEntry = $state<FileEntryDto | null>(null);
 
   let editorOpen = $state(false);
   let editorPath = $state("");
@@ -60,6 +89,45 @@
   let bPrefix = $state("");
   let bEnabled = $state(true);
 
+  const breadcrumbs = $derived.by(() => {
+    const parts = currentPath ? currentPath.split("/").filter(Boolean) : [];
+    const out: Array<{ label: string; path: string }> = [{ label: en ? "Workspace" : "工作空间", path: "" }];
+    let acc = "";
+    for (const part of parts) {
+      acc = acc ? `${acc}/${part}` : part;
+      out.push({ label: part, path: acc });
+    }
+    return out;
+  });
+
+  const filteredEntries = $derived.by(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return entries;
+    return entries.filter((e) => e.name.toLowerCase().includes(q));
+  });
+
+  const matchedCtxHandlers = $derived<MatchedFileHandler[]>(
+    ctxMenu ? matchFileHandlers(catalog, ctxMenu.entry.name, ctxMenu.entry.isDirectory) : [],
+  );
+
+  $effect(() => {
+    if (!ctxMenu) return;
+    const rawX = ctxMenu.x;
+    const rawY = ctxMenu.y;
+    const el = ctxEl;
+    if (!el) {
+      ctxPos = { left: rawX, top: rawY };
+      return;
+    }
+    const r = el.getBoundingClientRect();
+    const w = r.width || 220;
+    const h = r.height || 260;
+    ctxPos = {
+      left: rawX + w > window.innerWidth - 8 ? Math.max(8, window.innerWidth - w - 8) : Math.max(8, rawX),
+      top: rawY + h > window.innerHeight - 54 ? Math.max(8, window.innerHeight - h - 54) : Math.max(8, rawY),
+    };
+  });
+
   function formatBytes(bytes: number): string {
     if (bytes <= 0) return "0 B";
     const units = ["B", "KB", "MB", "GB", "TB"];
@@ -69,81 +137,27 @@
   }
 
   const textExtensions = new Set([
-    "",
-    ".txt",
-    ".md",
-    ".json",
-    ".jsonc",
-    ".yaml",
-    ".yml",
-    ".toml",
-    ".ini",
-    ".conf",
-    ".cfg",
-    ".env",
-    ".sh",
-    ".sql",
-    ".xml",
-    ".html",
-    ".css",
-    ".js",
-    ".ts",
-    ".svelte",
-    ".cs",
-    ".py",
-    ".go",
-    ".rs",
-    ".log",
-    ".csv",
+    "", ".txt", ".md", ".json", ".jsonc", ".yaml", ".yml", ".toml", ".ini", ".conf",
+    ".cfg", ".env", ".sh", ".sql", ".xml", ".html", ".css", ".js", ".ts", ".svelte",
+    ".cs", ".py", ".go", ".rs", ".log", ".csv",
   ]);
 
   function isEditableText(row: FileEntryDto): boolean {
-    return !row.isDirectory && row.sizeBytes <= 4 * 1024 * 1024 && textExtensions.has(row.extension);
+    return !row.isDirectory && row.sizeBytes <= 4 * 1024 * 1024 && textExtensions.has(row.extension.toLowerCase());
   }
 
-  const fileColumns = $derived<DataGridColumn<FileEntryDto>[]>([
-    {
-      key: "name",
-      title: t("files.col.name"),
-      render: (row) => (row.isDirectory ? `[DIR] ${row.name}` : row.name),
-    },
-    {
-      key: "isDirectory",
-      title: t("files.col.type"),
-      width: "110px",
-      render: (row) => (row.isDirectory ? t("files.type.dir") : row.extension || t("files.type.file")),
-    },
-    {
-      key: "sizeBytes",
-      title: t("files.col.size"),
-      width: "105px",
-      align: "right",
-      render: (row) => (row.isDirectory ? "—" : formatBytes(row.sizeBytes)),
-    },
-    {
-      key: "modifiedAtMs",
-      title: t("files.col.modified"),
-      width: "178px",
-      render: (row) => formatDesktopDateTime(row.modifiedAtMs, harborEnv.locale, harborEnv.timeZoneId),
-    },
-  ]);
+  function fullHostPath(rel: string): string {
+    const cleanRoot = rootPath.replace(/\/+$/, "");
+    const cleanRel = rel.replace(/^\/+/, "");
+    return cleanRel ? `${cleanRoot}/${cleanRel}` : cleanRoot;
+  }
 
   const bucketColumns = $derived<DataGridColumn<StorageBucketDto>[]>([
     { key: "name", title: t("files.bucket.name") },
-    {
-      key: "provider",
-      title: t("files.bucket.provider"),
-      width: "90px",
-      render: (row) => row.provider.toUpperCase(),
-    },
+    { key: "provider", title: t("files.bucket.provider"), width: "90px", render: (row) => row.provider.toUpperCase() },
     { key: "bucketName", title: t("files.bucket.bucketName"), width: "150px" },
     { key: "endpoint", title: t("files.bucket.endpoint") },
-    {
-      key: "enabled",
-      title: en ? "State" : "状态",
-      width: "92px",
-      render: (row) => (row.enabled ? t("common.enabled") : t("common.disabled")),
-    },
+    { key: "enabled", title: en ? "State" : "状态", width: "92px", render: (row) => (row.enabled ? t("common.enabled") : t("common.disabled")) },
   ]);
 
   $effect(() => {
@@ -187,13 +201,45 @@
   function goUp() {
     if (!currentPath) return;
     const idx = currentPath.lastIndexOf("/");
-    const parent = idx < 0 ? "" : currentPath.slice(0, idx);
-    void loadFiles(parent);
+    void loadFiles(idx < 0 ? "" : currentPath.slice(0, idx));
   }
 
   function joinRel(name: string): string {
     const trimmed = name.trim().replace(/^\/+|\/+$/g, "");
     return currentPath ? `${currentPath}/${trimmed}` : trimmed;
+  }
+
+  function openEntry(entry: FileEntryDto) {
+    if (entry.isDirectory) {
+      void loadFiles(entry.relativePath);
+    } else if (isEditableText(entry)) {
+      void openEditor(entry);
+    } else {
+      propsModalEntry = entry;
+    }
+  }
+
+  async function openWithHandler(entry: FileEntryDto, match: MatchedFileHandler) {
+    ctxMenu = null;
+    if (!onLaunchIntent) return;
+    const absPath = fullHostPath(entry.relativePath);
+    let contentPreview: string | undefined;
+    if (!entry.isDirectory && isEditableText(entry) && entry.sizeBytes <= 65536) {
+      try {
+        const fileRes = await hostApi.readFileText(entry.relativePath);
+        contentPreview = fileRes.content;
+      } catch {
+        contentPreview = undefined;
+      }
+    }
+    onLaunchIntent(match.appId, {
+      kind: entry.isDirectory ? "open-directory" : match.handler.id === "sideload-hpkg" ? "sideload-hpkg" : "open-file",
+      actionId: match.handler.id,
+      path: absPath,
+      isDirectory: entry.isDirectory,
+      contentPreview,
+      params: { relativePath: entry.relativePath, name: entry.name },
+    });
   }
 
   async function submitNewFolder() {
@@ -207,24 +253,24 @@
     });
   }
 
-  function openNewTextEditor() {
+  function openNewFile() {
     editorIsNew = true;
-    editorPath = joinRel("notes.txt");
+    editorPath = joinRel(en ? "untitled.txt" : "新建文本.txt");
     editorContent = "";
     editorOpen = true;
   }
 
-  async function openExistingTextEditor(row: FileEntryDto) {
+  async function openEditor(row: FileEntryDto) {
     await runGuarded(async () => {
-      const doc = await hostApi.readFileText(row.relativePath);
+      const res = await hostApi.readFileText(row.relativePath);
       editorIsNew = false;
-      editorPath = doc.relativePath;
-      editorContent = doc.content;
+      editorPath = res.relativePath;
+      editorContent = res.content;
       editorOpen = true;
     });
   }
 
-  async function submitEditorSave() {
+  async function saveEditor() {
     if (!editorPath.trim()) return;
     await runGuarded(async () => {
       await hostApi.saveFileText(editorPath.trim(), editorContent);
@@ -241,7 +287,10 @@
   }
 
   async function submitRename() {
-    if (!renameTarget.trim()) return;
+    if (!renameTarget.trim() || renameTarget.trim() === renameSource.split("/").pop()) {
+      renameModalOpen = false;
+      return;
+    }
     await runGuarded(async () => {
       await hostApi.renameFile(renameSource, renameTarget.trim());
       renameModalOpen = false;
@@ -250,43 +299,7 @@
     });
   }
 
-  async function handleFileUploadChange(ev: Event) {
-    const input = ev.currentTarget as HTMLInputElement;
-    const file = input.files?.[0];
-    input.value = "";
-    if (!file) return;
-    const buffer = await file.arrayBuffer();
-    const bytes = new Uint8Array(buffer);
-    let binary = "";
-    for (let i = 0; i < bytes.length; i += 1) {
-      binary += String.fromCharCode(bytes[i]!);
-    }
-    const base64 = btoa(binary);
-    await runGuarded(async () => {
-      await hostApi.uploadFileBase64(currentPath, file.name, base64);
-      const res = await hostApi.listFiles(currentPath);
-      entries = res.items;
-    });
-  }
-
-  async function handleZip(row: FileEntryDto) {
-    await runGuarded(async () => {
-      await hostApi.zipEntry(row.relativePath, `${row.relativePath}.zip`);
-      const res = await hostApi.listFiles(currentPath);
-      entries = res.items;
-    });
-  }
-
-  async function handleUnzip(row: FileEntryDto) {
-    const folderBase = row.name.replace(/\.zip$/i, "") || "extracted";
-    await runGuarded(async () => {
-      await hostApi.unzipArchive(row.relativePath, joinRel(folderBase));
-      const res = await hostApi.listFiles(currentPath);
-      entries = res.items;
-    });
-  }
-
-  async function handleDeleteEntry(row: FileEntryDto) {
+  async function removeEntry(row: FileEntryDto) {
     await runGuarded(async () => {
       await hostApi.deleteFileEntry(row.relativePath);
       const res = await hostApi.listFiles(currentPath);
@@ -294,24 +307,67 @@
     });
   }
 
-  function openBucketForm(bucket?: StorageBucketDto) {
-    editingBucketId = bucket?.id ?? null;
-    bName = bucket?.name ?? "";
-    bProvider = bucket?.provider ?? "s3";
-    bEndpoint = bucket?.endpoint ?? "https://s3.amazonaws.com";
-    bBucketName = bucket?.bucketName ?? "";
-    bRegion = bucket?.region ?? "auto";
-    bAccessKey = bucket?.accessKeyId ?? "";
-    bSecretRef = bucket?.secretKeyRef ?? "";
-    bPrefix = bucket?.prefix ?? "";
-    bEnabled = bucket?.enabled ?? true;
+  async function zipEntry(row: FileEntryDto) {
+    await runGuarded(async () => {
+      await hostApi.zipEntry(row.relativePath, `${row.relativePath}.zip`);
+      const res = await hostApi.listFiles(currentPath);
+      entries = res.items;
+    });
+  }
+
+  async function unzipEntry(row: FileEntryDto) {
+    await runGuarded(async () => {
+      const outDir = row.relativePath.replace(/\.zip$/i, "") || `${row.relativePath}_unzipped`;
+      await hostApi.unzipArchive(row.relativePath, outDir);
+      const res = await hostApi.listFiles(currentPath);
+      entries = res.items;
+    });
+  }
+
+  async function uploadFiles(fileList: FileList | null) {
+    if (!fileList || fileList.length === 0) return;
+    await runGuarded(async () => {
+      for (const file of Array.from(fileList)) {
+        const buffer = new Uint8Array(await file.arrayBuffer());
+        let binary = "";
+        for (let i = 0; i < buffer.length; i += 0x8000) {
+          binary += String.fromCharCode(...buffer.subarray(i, i + 0x8000));
+        }
+        await hostApi.uploadFileBase64(currentPath, file.name, btoa(binary));
+      }
+      if (uploadInputEl) uploadInputEl.value = "";
+      const res = await hostApi.listFiles(currentPath);
+      entries = res.items;
+    });
+  }
+
+  function downloadEntry(row: FileEntryDto) {
+    const a = document.createElement("a");
+    a.href = hostApi.downloadUrl(row.relativePath);
+    a.download = row.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  function openBucketCreate() {
+    editingBucketId = null;
+    bName = ""; bProvider = "s3"; bEndpoint = "https://s3.amazonaws.com"; bBucketName = "";
+    bRegion = "auto"; bAccessKey = ""; bSecretRef = ""; bPrefix = ""; bEnabled = true;
     bucketModalOpen = true;
   }
 
-  async function submitBucketForm() {
+  function openBucketEdit(row: StorageBucketDto) {
+    editingBucketId = row.id;
+    bName = row.name; bProvider = row.provider; bEndpoint = row.endpoint; bBucketName = row.bucketName;
+    bRegion = row.region; bAccessKey = row.accessKeyId; bSecretRef = row.secretKeyRef ?? ""; bPrefix = row.prefix; bEnabled = row.enabled;
+    bucketModalOpen = true;
+  }
+
+  async function submitBucket() {
     const payload: StorageBucketInput = {
       name: bName.trim(),
-      provider: bProvider,
+      provider: bProvider.trim().toLowerCase(),
       endpoint: bEndpoint.trim(),
       bucketName: bBucketName.trim(),
       region: bRegion.trim() || "auto",
@@ -321,17 +377,14 @@
       enabled: bEnabled,
     };
     await runGuarded(async () => {
-      if (editingBucketId) {
-        await hostApi.updateBucket(editingBucketId, payload);
-      } else {
-        await hostApi.createBucket(payload);
-      }
+      if (editingBucketId) await hostApi.updateBucket(editingBucketId, payload);
+      else await hostApi.createBucket(payload);
       bucketModalOpen = false;
       await loadBuckets();
     });
   }
 
-  async function handleDeleteBucket(row: StorageBucketDto) {
+  async function removeBucket(row: StorageBucketDto) {
     await runGuarded(async () => {
       await hostApi.deleteBucket(row.id);
       await loadBuckets();
@@ -339,467 +392,573 @@
   }
 </script>
 
-<div class="app-layout">
-  <div class="app-toolbar">
-    <div class="tab-group">
+<div class="file-shell">
+  <!-- Left Explorer Sidebar -->
+  <aside class="file-sidebar">
+    <div class="sb-section">
+      <span class="sb-label">{en ? "Locations" : "位置"}</span>
       <button
         type="button"
-        class={["tab-btn", { active: activeTab === "workspace" }]}
-        onclick={() => (activeTab = "workspace")}
+        class={["sb-item", { active: activeTab === "workspace" && currentPath === "" }]}
+        onclick={() => { activeTab = "workspace"; void loadFiles(""); }}
       >
-        <HardDrive size={14} />
-        <span>{t("files.tab.workspace")}</span>
+        <HardDrive size={15} />
+        <span>{en ? "Workspace Root" : "工作空间根目录"}</span>
       </button>
       <button
         type="button"
-        class={["tab-btn", { active: activeTab === "buckets" }]}
-        onclick={() => (activeTab = "buckets")}
+        class={["sb-item", { active: activeTab === "buckets" }]}
+        onclick={() => { activeTab = "buckets"; void loadBuckets(); }}
       >
-        <Database size={14} />
+        <Database size={15} />
         <span>{t("files.tab.buckets")}</span>
       </button>
     </div>
 
     {#if activeTab === "workspace"}
-      <div class="toolbar-actions">
-        <button type="button" class="btn" disabled={!currentPath || busy} onclick={goUp}>
-          <ArrowUp size={14} />
-          <span>{t("files.up")}</span>
-        </button>
-        <button
-          type="button"
-          class="btn"
-          disabled={busy}
-          onclick={() => {
-            newFolderName = "";
-            folderModalOpen = true;
-          }}
-        >
-          <FolderPlus size={14} />
-          <span>{t("files.newFolder")}</span>
-        </button>
-        <button type="button" class="btn" disabled={busy} onclick={openNewTextEditor}>
-          <FilePlus size={14} />
-          <span>{t("files.newFile")}</span>
-        </button>
-        <button type="button" class="btn" disabled={busy} onclick={() => uploadInputEl?.click()}>
-          <Upload size={14} />
-          <span>{t("files.upload")}</span>
-        </button>
-        <input
-          bind:this={uploadInputEl}
-          type="file"
-          class="hidden-file"
-          onchange={handleFileUploadChange}
-        />
-        <button type="button" class="btn" disabled={busy} onclick={() => void loadFiles(currentPath)}>
-          <RefreshCw size={14} />
-          <span>{t("common.refresh")}</span>
-        </button>
+      <div class="sb-section">
+        <span class="sb-label">{en ? "Folders Here" : "当前子目录"}</span>
+        {#each entries.filter((e) => e.isDirectory).slice(0, 14) as dir (dir.relativePath)}
+          <button
+            type="button"
+            class="sb-item"
+            onclick={() => void loadFiles(dir.relativePath)}
+          >
+            <Folder size={14} />
+            <span class="ellipsis">{dir.name}</span>
+          </button>
+        {:else}
+          <span class="sb-empty">{en ? "No subfolders" : "无子目录"}</span>
+        {/each}
       </div>
-    {:else}
-      <div class="toolbar-actions">
-        <button type="button" class="btn primary" onclick={() => openBucketForm()}>
-          <span>{t("files.addBucket")}</span>
-        </button>
-        <button type="button" class="btn" disabled={busy} onclick={() => void loadBuckets()}>
-          <RefreshCw size={14} />
-          <span>{t("common.refresh")}</span>
-        </button>
+    {:else if buckets.length > 0}
+      <div class="sb-section">
+        <span class="sb-label">{en ? "Configured Buckets" : "已配置存储桶"}</span>
+        {#each buckets.slice(0, 10) as b (b.id)}
+          <button type="button" class="sb-item" onclick={() => openBucketEdit(b)}>
+            <Database size={14} />
+            <span class="ellipsis">{b.name}</span>
+          </button>
+        {/each}
       </div>
     {/if}
-  </div>
 
-  {#if activeTab === "workspace"}
-    <div class="path-bar">
-      <Folder size={14} />
-      <span class="mono-path">{rootPath || "/workspace"}{currentPath ? `/${currentPath}` : ""}</span>
+    <div class="sb-footer">
+      <span class="sb-hint">
+        {en ? "Right-click any file or folder for app Open With actions." : "右键文件或文件夹可调用已注册应用的打开方式。"}
+      </span>
+    </div>
+  </aside>
+
+  <!-- Main Pane -->
+  <section
+    class={["file-main", { "drag-over": dragOver }]}
+    ondragover={(e) => {
+      if (activeTab === "workspace") {
+        e.preventDefault();
+        dragOver = true;
+      }
+    }}
+    ondragleave={() => (dragOver = false)}
+    ondrop={(e) => {
+      e.preventDefault();
+      dragOver = false;
+      if (activeTab === "workspace") void uploadFiles(e.dataTransfer?.files ?? null);
+    }}
+    aria-label="Harbor File workspace"
+  >
+    {#if activeTab === "workspace"}
+      <header class="toolbar">
+        <button type="button" class="button icon-btn" disabled={!currentPath || busy} onclick={goUp} title={en ? "Up" : "上一级"}>
+          <ArrowUp size={14} />
+        </button>
+
+        <nav class="breadcrumbs" aria-label="Breadcrumb">
+          {#each breadcrumbs as crumb, idx (crumb.path)}
+            {#if idx > 0}<span class="bc-sep">/</span>{/if}
+            <button type="button" class="bc-btn" onclick={() => void loadFiles(crumb.path)}>
+              {crumb.label}
+            </button>
+          {/each}
+        </nav>
+
+        <label class="search-wrap">
+          <Search size={13} />
+          <input type="search" bind:value={searchQuery} placeholder={en ? "Filter…" : "筛选…"} />
+        </label>
+
+        <div class="view-toggle">
+          <button type="button" class={["vt-btn", { active: viewMode === "list" }]} onclick={() => (viewMode = "list")} title={en ? "List" : "列表"}>
+            <List size={14} />
+          </button>
+          <button type="button" class={["vt-btn", { active: viewMode === "grid" }]} onclick={() => (viewMode = "grid")} title={en ? "Grid" : "网格"}>
+            <LayoutGrid size={14} />
+          </button>
+        </div>
+
+        <button type="button" class="button" onclick={() => { newFolderName = ""; folderModalOpen = true; }}>
+          <FolderPlus size={14} />{en ? "Folder" : "新建文件夹"}
+        </button>
+        <button type="button" class="button" onclick={openNewFile}>
+          <FilePlus size={14} />{en ? "File" : "新建文件"}
+        </button>
+        <button type="button" class="button primary" onclick={() => uploadInputEl?.click()}>
+          <Upload size={14} />{en ? "Upload" : "上传"}
+        </button>
+        <button type="button" class="button icon-btn" disabled={busy} onclick={() => void loadFiles(currentPath)} title={en ? "Refresh" : "刷新"}>
+          <RefreshCw size={14} />
+        </button>
+        <input bind:this={uploadInputEl} type="file" multiple class="hidden-input" onchange={(e) => void uploadFiles((e.currentTarget as HTMLInputElement).files)} />
+      </header>
+
+      {#if error}<div class="err-bar" role="alert">{error}</div>{/if}
+
+      {#if viewMode === "list"}
+        <div class="list-wrap">
+          <table class="explorer-table tabular-nums">
+            <thead>
+              <tr>
+                <th>{t("files.col.name")}</th>
+                <th style="width: 108px;">{t("files.col.type")}</th>
+                <th style="width: 102px; text-align: right;">{t("files.col.size")}</th>
+                <th style="width: 176px;">{t("files.col.modified")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each filteredEntries as row (row.relativePath)}
+                <tr
+                  class={{ selected: selectedPath === row.relativePath }}
+                  onclick={() => (selectedPath = row.relativePath)}
+                  ondblclick={() => openEntry(row)}
+                  oncontextmenu={(e) => {
+                    e.preventDefault();
+                    selectedPath = row.relativePath;
+                    ctxMenu = { x: e.clientX, y: e.clientY, entry: row };
+                  }}
+                >
+                  <td class="name-cell">
+                    {#if row.isDirectory}
+                      <Folder size={16} class="ico-dir" />
+                    {:else if isEditableText(row)}
+                      <FileCode2 size={16} class="ico-code" />
+                    {:else}
+                      <FileText size={16} class="ico-file" />
+                    {/if}
+                    <span>{row.name}</span>
+                  </td>
+                  <td class="muted">{row.isDirectory ? t("files.type.dir") : row.extension || t("files.type.file")}</td>
+                  <td class="muted" style="text-align: right;">{row.isDirectory ? "—" : formatBytes(row.sizeBytes)}</td>
+                  <td class="muted">{formatDesktopDateTime(row.modifiedAtMs, harborEnv.locale, harborEnv.timeZoneId)}</td>
+                </tr>
+              {:else}
+                <tr>
+                  <td colspan="4" class="empty-cell">
+                    {busy ? (en ? "Loading…" : "正在加载…") : (en ? "Empty directory (drop files here to upload)" : "目录为空（可拖拽文件到此处上传）")}
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {:else}
+        <div class="grid-wrap">
+          {#each filteredEntries as row (row.relativePath)}
+            <button
+              type="button"
+              class={["grid-card", { selected: selectedPath === row.relativePath }]}
+              onclick={() => (selectedPath = row.relativePath)}
+              ondblclick={() => openEntry(row)}
+              oncontextmenu={(e) => {
+                e.preventDefault();
+                selectedPath = row.relativePath;
+                ctxMenu = { x: e.clientX, y: e.clientY, entry: row };
+              }}
+            >
+              <div class="gc-icon">
+                {#if row.isDirectory}
+                  <Folder size={30} />
+                {:else if isEditableText(row)}
+                  <FileCode2 size={28} />
+                {:else}
+                  <FileText size={28} />
+                {/if}
+              </div>
+              <span class="gc-name">{row.name}</span>
+            </button>
+          {/each}
+        </div>
+      {/if}
+
+      <footer class="status-strip tabular-nums">
+        <span>{filteredEntries.length} {en ? "items" : "项"}</span>
+        <span class="mono">{fullHostPath(currentPath)}</span>
+      </footer>
+    {:else}
+      <header class="toolbar">
+        <strong class="pane-title">{t("files.tab.buckets")}</strong>
+        <button type="button" class="button primary" onclick={openBucketCreate}>{en ? "Add Bucket" : "新建存储桶"}</button>
+        <button type="button" class="button icon-btn" onclick={() => void loadBuckets()}><RefreshCw size={14} /></button>
+      </header>
+      {#if error}<div class="err-bar" role="alert">{error}</div>{/if}
+      <div class="bucket-grid-wrap">
+        <DataGrid rows={buckets} columns={bucketColumns} rowKey={(r) => r.id} actionsTitle={t("common.actions")} actionsWidth="140px">
+          {#snippet actions(row)}
+            <button class="table-row-action" onclick={() => openBucketEdit(row)}>{t("common.edit")}</button>
+            <button class="table-row-action danger" onclick={() => void removeBucket(row)}>{t("common.delete")}</button>
+          {/snippet}
+        </DataGrid>
+      </div>
+    {/if}
+  </section>
+
+  <!-- Right-Click Context Menu with Dynamic App File/Folder Handlers -->
+  {#if ctxMenu}
+    <!-- svelte-ignore a11y_click_events_have_key_events -->
+    <div class="ctx-back" role="presentation" onclick={() => (ctxMenu = null)} oncontextmenu={(e) => { e.preventDefault(); ctxMenu = null; }}></div>
+    <div
+      bind:this={ctxEl}
+      class="lf-ctx acrylic"
+      role="menu"
+      style={`left: ${ctxPos.left}px; top: ${ctxPos.top}px;`}
+      {@attach fluentEnter({ y: 4, scale: 0.97, duration: 0.14 })}
+    >
+      <button type="button" role="menuitem" class="ctx-btn" onclick={() => { const t = ctxMenu!.entry; ctxMenu = null; openEntry(t); }}>
+        <FolderOpen size={14} />
+        <span>{ctxMenu.entry.isDirectory ? (en ? "Open folder" : "打开文件夹") : (en ? "Open / Edit" : "打开 / 编辑")}</span>
+      </button>
+
+      {#if matchedCtxHandlers.length > 0}
+        <div class="ctx-sep"></div>
+        <span class="ctx-label">{en ? "Open With (Registered Apps)" : "打开方式（已注册软件）"}</span>
+        {#each matchedCtxHandlers as match (`${match.appId}:${match.handler.id}`)}
+          <button type="button" role="menuitem" class="ctx-btn handler" onclick={() => void openWithHandler(ctxMenu!.entry, match)}>
+            <AppIcon icon={match.handler.icon || match.appIcon} size={14} />
+            <span>{match.handler.name}</span>
+            <ExternalLink size={11} class="ext-ico" />
+          </button>
+        {/each}
+      {/if}
+
+      <div class="ctx-sep"></div>
+      <button type="button" role="menuitem" class="ctx-btn" onclick={() => { const t = ctxMenu!.entry; ctxMenu = null; openRename(t); }}>
+        <Pencil size={14} /><span>{en ? "Rename / Move" : "重命名 / 移动"}</span>
+      </button>
+      {#if !ctxMenu.entry.isDirectory}
+        <button type="button" role="menuitem" class="ctx-btn" onclick={() => { const t = ctxMenu!.entry; ctxMenu = null; downloadEntry(t); }}>
+          <Download size={14} /><span>{en ? "Download" : "下载"}</span>
+        </button>
+      {/if}
+      <button type="button" role="menuitem" class="ctx-btn" onclick={() => { const t = ctxMenu!.entry; ctxMenu = null; void zipEntry(t); }}>
+        <Archive size={14} /><span>{en ? "Compress (.zip)" : "压缩为 ZIP"}</span>
+      </button>
+      {#if !ctxMenu.entry.isDirectory && ctxMenu.entry.extension.toLowerCase() === ".zip"}
+        <button type="button" role="menuitem" class="ctx-btn" onclick={() => { const t = ctxMenu!.entry; ctxMenu = null; void unzipEntry(t); }}>
+          <Archive size={14} /><span>{en ? "Extract here" : "解压到当前目录"}</span>
+        </button>
+      {/if}
+      <div class="ctx-sep"></div>
+      <button type="button" role="menuitem" class="ctx-btn" onclick={() => { const t = ctxMenu!.entry; ctxMenu = null; propsModalEntry = t; }}>
+        <FileText size={14} /><span>{en ? "Properties" : "属性"}</span>
+      </button>
+      <button type="button" role="menuitem" class="ctx-btn danger" onclick={() => { const t = ctxMenu!.entry; ctxMenu = null; void removeEntry(t); }}>
+        <Trash2 size={14} /><span>{en ? "Delete" : "删除"}</span>
+      </button>
     </div>
   {/if}
 
-  {#if error}
-    <div class="error-banner">{error}</div>
-  {/if}
+  <!-- Modals -->
+  <FormModal open={folderModalOpen} title={en ? "New Folder" : "新建文件夹"} maximizable={false} onclose={() => (folderModalOpen = false)} onconfirm={submitNewFolder}>
+    <label class="field"><span>{en ? "Folder Name" : "文件夹名称"}</span><input type="text" bind:value={newFolderName} /></label>
+  </FormModal>
 
-  <div class="grid-region">
-    {#if activeTab === "workspace"}
-      <DataGrid
-        columns={fileColumns}
-        rows={entries}
-        rowKey={(r) => r.relativePath}
-        actionsTitle={t("common.actions")}
-        actionsWidth="250px"
-        emptyText={en ? "Directory is empty" : "当前目录为空"}
-      >
-        {#snippet actions(row)}
-          <div class="row-actions">
-            {#if row.isDirectory}
-              <button type="button" class="link-btn" onclick={() => void loadFiles(row.relativePath)}>
-                {en ? "Open" : "打开"}
-              </button>
-            {:else}
-              {#if isEditableText(row)}
-                <button type="button" class="link-btn" onclick={() => void openExistingTextEditor(row)}>
-                  {t("files.openEdit")}
-                </button>
-              {/if}
-              <a class="link-btn" href={hostApi.downloadUrl(row.relativePath)} download={row.name}>
-                {t("files.download")}
-              </a>
-            {/if}
-            <button type="button" class="link-btn" onclick={() => openRename(row)}>
-              {t("files.rename")}
-            </button>
-            {#if row.extension === ".zip" && !row.isDirectory}
-              <button type="button" class="link-btn" onclick={() => void handleUnzip(row)}>
-                {t("files.unzip")}
-              </button>
-            {:else}
-              <button type="button" class="link-btn" onclick={() => void handleZip(row)}>
-                {t("files.zip")}
-              </button>
-            {/if}
-            <button type="button" class="link-btn danger" onclick={() => void handleDeleteEntry(row)}>
-              {t("common.delete")}
-            </button>
-          </div>
-        {/snippet}
-      </DataGrid>
-    {:else}
-      <DataGrid
-        columns={bucketColumns}
-        rows={buckets}
-        rowKey={(r) => r.id}
-        actionsTitle={t("common.actions")}
-        emptyText={en ? "No object storage buckets mounted" : "暂未挂载对象存储桶"}
-      >
-        {#snippet actions(row)}
-          <div class="row-actions">
-            <button type="button" class="link-btn" onclick={() => openBucketForm(row)}>
-              {t("common.edit")}
-            </button>
-            <button type="button" class="link-btn danger" onclick={() => void handleDeleteBucket(row)}>
-              {t("common.delete")}
-            </button>
-          </div>
-        {/snippet}
-      </DataGrid>
+  <FormModal open={renameModalOpen} title={en ? "Rename" : "重命名"} maximizable={false} onclose={() => (renameModalOpen = false)} onconfirm={submitRename}>
+    <label class="field"><span>{en ? "New Name" : "新名称"}</span><input type="text" bind:value={renameTarget} /></label>
+  </FormModal>
+
+  <FormModal open={editorOpen} title={editorIsNew ? (en ? "New File" : "新建文件") : editorPath} confirmLabel={t("common.save")} onclose={() => (editorOpen = false)} onconfirm={saveEditor}>
+    <div class="editor-box">
+      {#if editorIsNew}
+        <label class="field"><span>{en ? "Relative Path" : "相对路径"}</span><input type="text" bind:value={editorPath} /></label>
+      {/if}
+      <textarea class="code-area" bind:value={editorContent} rows="14"></textarea>
+    </div>
+  </FormModal>
+
+  <FormModal open={propsModalEntry !== null} title={en ? "Properties" : "属性"} maximizable={false} confirmLabel={en ? "Close" : "关闭"} cancelLabel="" onclose={() => (propsModalEntry = null)} onconfirm={() => (propsModalEntry = null)}>
+    {#if propsModalEntry}
+      <dl class="props-dl tabular-nums">
+        <dt>{en ? "Name" : "名称"}</dt><dd>{propsModalEntry.name}</dd>
+        <dt>{en ? "Path" : "完整路径"}</dt><dd class="mono">{fullHostPath(propsModalEntry.relativePath)}</dd>
+        <dt>{en ? "Type" : "类型"}</dt><dd>{propsModalEntry.isDirectory ? t("files.type.dir") : propsModalEntry.extension || t("files.type.file")}</dd>
+        <dt>{en ? "Size" : "大小"}</dt><dd>{propsModalEntry.isDirectory ? "—" : `${formatBytes(propsModalEntry.sizeBytes)} (${propsModalEntry.sizeBytes} B)`}</dd>
+        <dt>{en ? "Modified" : "修改时间"}</dt><dd>{formatDesktopDateTime(propsModalEntry.modifiedAtMs, harborEnv.locale, harborEnv.timeZoneId)}</dd>
+      </dl>
     {/if}
-  </div>
+  </FormModal>
+
+  <FormModal open={bucketModalOpen} title={editingBucketId ? (en ? "Edit Bucket" : "编辑存储桶") : (en ? "Add Bucket" : "新建存储桶")} onclose={() => (bucketModalOpen = false)} onconfirm={submitBucket}>
+    <div class="two-col">
+      <label class="field"><span>{t("files.bucket.name")}</span><input type="text" bind:value={bName} /></label>
+      <label class="field"><span>{t("files.bucket.provider")}</span><select bind:value={bProvider}><option value="s3">S3</option><option value="r2">Cloudflare R2</option><option value="minio">MinIO</option><option value="oss">Aliyun OSS</option></select></label>
+      <label class="field"><span>{t("files.bucket.bucketName")}</span><input type="text" bind:value={bBucketName} /></label>
+      <label class="field"><span>Region</span><input type="text" bind:value={bRegion} /></label>
+      <label class="field span-2"><span>{t("files.bucket.endpoint")}</span><input type="url" bind:value={bEndpoint} /></label>
+      <label class="field"><span>Access Key ID</span><input type="text" bind:value={bAccessKey} /></label>
+      <label class="field"><span>Secret Key Ref</span><input type="text" bind:value={bSecretRef} placeholder="vault:kv:s3-secret" /></label>
+      <label class="field span-2"><span>Prefix</span><input type="text" bind:value={bPrefix} /></label>
+      <div class="span-2"><Switch bind:checked={bEnabled} label={t("common.enabled")} /></div>
+    </div>
+  </FormModal>
 </div>
 
-<FormModal
-  open={folderModalOpen}
-  title={t("files.newFolder")}
-  maximizable={false}
-  saving={busy}
-  confirmLabel={t("common.create")}
-  cancelLabel={t("common.cancel")}
-  resetLabel={t("common.reset")}
-  onclose={() => (folderModalOpen = false)}
-  onreset={() => (newFolderName = "")}
-  onconfirm={() => void submitNewFolder()}
->
-  <label class="field">
-    <span>{t("files.folderName")}</span>
-    <input class="input" bind:value={newFolderName} required placeholder="configs" />
-  </label>
-</FormModal>
-
-<FormModal
-  open={renameModalOpen}
-  title={t("files.rename")}
-  maximizable={false}
-  saving={busy}
-  confirmLabel={t("common.save")}
-  cancelLabel={t("common.cancel")}
-  resetLabel={t("common.reset")}
-  onclose={() => (renameModalOpen = false)}
-  onreset={() => (renameTarget = "")}
-  onconfirm={() => void submitRename()}
->
-  <label class="field">
-    <span>{t("files.targetName")}</span>
-    <input class="input" bind:value={renameTarget} required />
-  </label>
-</FormModal>
-
-<FormModal
-  open={editorOpen}
-  title={t("files.editorTitle")}
-  saving={busy}
-  confirmLabel={t("common.save")}
-  cancelLabel={t("common.cancel")}
-  resetLabel={t("common.reset")}
-  onclose={() => (editorOpen = false)}
-  onreset={() => {
-    if (editorIsNew) editorContent = "";
-  }}
-  onconfirm={() => void submitEditorSave()}
->
-  <div class="editor-stack">
-    <label class="field">
-      <span>{t("files.fileName")}</span>
-      <input class="input mono-input" bind:value={editorPath} readonly={!editorIsNew} required />
-    </label>
-    <textarea class="code-editor" bind:value={editorContent} rows={14}></textarea>
-  </div>
-</FormModal>
-
-<FormModal
-  open={bucketModalOpen}
-  title={editingBucketId ? t("files.editBucket") : t("files.addBucket")}
-  saving={busy}
-  confirmLabel={t("common.save")}
-  cancelLabel={t("common.cancel")}
-  resetLabel={t("common.reset")}
-  onclose={() => (bucketModalOpen = false)}
-  onreset={() => openBucketForm()}
-  onconfirm={() => void submitBucketForm()}
->
-  <div class="two-col-form">
-    <label class="field">
-      <span>{t("files.bucket.name")}</span>
-      <input class="input" bind:value={bName} required placeholder="prod-backups" />
-    </label>
-    <label class="field">
-      <span>{t("files.bucket.provider")}</span>
-      <select class="input" bind:value={bProvider}>
-        <option value="s3">AWS S3</option>
-        <option value="r2">Cloudflare R2</option>
-        <option value="minio">MinIO / RustFS</option>
-        <option value="oss">Aliyun OSS</option>
-      </select>
-    </label>
-    <label class="field full-span">
-      <span>{t("files.bucket.endpoint")}</span>
-      <input class="input" bind:value={bEndpoint} required placeholder="https://s3.amazonaws.com" />
-    </label>
-    <label class="field">
-      <span>{t("files.bucket.bucketName")}</span>
-      <input class="input" bind:value={bBucketName} required placeholder="harbor-archive" />
-    </label>
-    <label class="field">
-      <span>{t("files.bucket.region")}</span>
-      <input class="input" bind:value={bRegion} required placeholder="auto" />
-    </label>
-    <label class="field">
-      <span>{t("files.bucket.accessKey")}</span>
-      <input class="input" bind:value={bAccessKey} required />
-    </label>
-    <label class="field">
-      <span>{t("files.bucket.secretRef")}</span>
-      <input class="input" bind:value={bSecretRef} placeholder="s3_secret_key" />
-    </label>
-    <label class="field">
-      <span>{t("files.bucket.prefix")}</span>
-      <input class="input" bind:value={bPrefix} placeholder="snapshots/" />
-    </label>
-    <div class="field switch-field">
-      <Switch checked={bEnabled} onchange={(v) => (bEnabled = v)} label={t("common.enabled")} />
-    </div>
-  </div>
-</FormModal>
-
 <style>
-  .app-layout {
-    display: flex;
-    flex-direction: column;
+  .file-shell {
+    position: relative;
+    display: grid;
+    grid-template-columns: 204px minmax(0, 1fr);
     height: 100%;
-    min-height: 0;
-    gap: 8px;
-    padding: 10px 12px;
+    background: var(--canvas);
   }
 
-  .app-toolbar {
+  .file-sidebar {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 12px 10px;
+    background: var(--surface-muted);
+    border-right: 1px solid var(--border);
+    overflow-y: auto;
+  }
+
+  .sb-section {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .sb-label {
+    padding: 0 8px 4px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-subtle);
+    text-transform: uppercase;
+  }
+
+  .sb-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 30px;
+    padding: 0 8px;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--text);
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .sb-item:hover { background: var(--control-hover); }
+  .sb-item.active { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+  .sb-empty { padding: 4px 8px; font-size: 11px; color: var(--text-subtle); }
+  .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .sb-footer {
+    margin-top: auto;
+    padding: 8px;
+    border-radius: 6px;
+    background: var(--surface-subtle);
+  }
+
+  .sb-hint {
+    font-size: 11px;
+    line-height: 15px;
+    color: var(--text-muted);
+  }
+
+  .file-main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: var(--surface);
+  }
+
+  .file-main.drag-over {
+    outline: 2px dashed var(--accent);
+    outline-offset: -4px;
+  }
+
+  .toolbar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-elevated);
+    flex-wrap: wrap;
+  }
+
+  .pane-title { margin-right: auto; font-size: 14px; color: var(--text-strong); }
+  .icon-btn { width: 32px; padding: 0; }
+  .hidden-input { display: none; }
+
+  .breadcrumbs {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex: 1;
+    min-width: 140px;
+    padding: 3px 8px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--control);
+    overflow-x: auto;
+  }
+
+  .bc-btn {
+    border: none;
+    background: transparent;
+    color: var(--text);
+    font-size: 12px;
+    padding: 2px 4px;
+    border-radius: 3px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .bc-btn:hover { background: var(--control-hover); color: var(--accent); }
+  .bc-sep { color: var(--text-subtle); font-size: 12px; }
+
+  .search-wrap {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    width: 140px;
+    padding: 0 8px;
+    border: 1px solid var(--border-strong);
+    border-radius: 4px;
+    background: var(--control);
+    color: var(--text-subtle);
+  }
+
+  .search-wrap input { min-height: 28px; border: none; background: transparent; padding: 2px 0; box-shadow: none; font-size: 12px; }
+
+  .view-toggle { display: flex; border: 1px solid var(--border-strong); border-radius: 4px; overflow: hidden; }
+  .vt-btn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 30px; border: none; background: var(--control); color: var(--text-muted); cursor: pointer; }
+  .vt-btn.active { background: var(--accent-soft); color: var(--accent); }
+
+  .err-bar { padding: 8px 12px; background: var(--danger-soft); color: var(--danger); font-size: 12px; border-bottom: 1px solid var(--border); }
+
+  .list-wrap { flex: 1; overflow: auto; }
+  .explorer-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .explorer-table thead { position: sticky; top: 0; background: var(--surface-muted); z-index: 1; }
+  .explorer-table th { padding: 8px 12px; text-align: left; font-size: 12px; font-weight: 600; color: var(--text-muted); border-bottom: 1px solid var(--border); }
+  .explorer-table td { padding: 7px 12px; border-bottom: 1px solid var(--border); user-select: none; }
+  .explorer-table tbody tr:hover { background: var(--control-hover); }
+  .explorer-table tbody tr.selected { background: var(--accent-soft); }
+  .name-cell { display: flex; align-items: center; gap: 8px; }
+  .name-cell :global(.ico-dir) { color: #e5a93b; flex: none; }
+  .name-cell :global(.ico-code) { color: var(--accent); flex: none; }
+  .name-cell :global(.ico-file) { color: var(--text-muted); flex: none; }
+  .muted { color: var(--text-muted); font-size: 12px; }
+  .empty-cell { padding: 48px !important; text-align: center; color: var(--text-subtle); }
+
+  .grid-wrap {
+    flex: 1;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+    align-content: start;
+    gap: 8px;
+    padding: 14px;
+    overflow: auto;
+  }
+
+  .grid-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 6px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    cursor: default;
+  }
+
+  .grid-card:hover { background: var(--control-hover); border-color: var(--border); }
+  .grid-card.selected { background: var(--accent-soft); border-color: var(--accent); }
+  .gc-icon { color: var(--accent); }
+  .gc-name { font-size: 12px; text-align: center; word-break: break-word; max-width: 100%; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+  .bucket-grid-wrap { flex: 1; min-height: 0; padding: 10px; }
+
+  .status-strip {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
-    flex-wrap: wrap;
-    min-height: 36px;
-  }
-
-  .tab-group,
-  .toolbar-actions {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-  }
-
-  .tab-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 30px;
+    height: 26px;
     padding: 0 12px;
-    border-radius: 6px;
-    border: 1px solid var(--border-subtle);
-    background: var(--surface-card);
-    color: var(--text-secondary);
-    font-size: 12.5px;
-    cursor: pointer;
+    border-top: 1px solid var(--border);
+    background: var(--surface-muted);
+    font-size: 11px;
+    color: var(--text-subtle);
   }
 
-  .tab-btn.active {
-    background: var(--accent);
-    color: var(--on-accent);
-    border-color: var(--accent);
-  }
+  .mono { font-family: var(--font-mono); }
 
-  .btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    height: 30px;
-    padding: 0 12px;
-    line-height: 1;
-    border-radius: 6px;
-    border: 1px solid var(--border-subtle);
-    background: var(--surface-card);
-    color: var(--text-primary);
-    font-size: 12.5px;
-    cursor: pointer;
-  }
-
-  .btn:hover:not(:disabled) {
-    background: var(--control-hover);
-  }
-
-  .btn.primary {
-    background: var(--accent);
-    color: var(--on-accent);
-    border-color: var(--accent);
-  }
-
-  .btn:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-
-  .hidden-file {
-    display: none;
-  }
-
-  .path-bar {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 10px;
-    border-radius: 6px;
-    background: var(--surface-card);
-    border: 1px solid var(--border-subtle);
-    color: var(--text-secondary);
-    font-size: 12px;
-  }
-
-  .mono-path {
-    font-family: var(--font-mono);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .error-banner {
-    padding: 8px 10px;
-    border-radius: 6px;
-    background: color-mix(in srgb, var(--danger) 14%, transparent);
-    border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent);
-    color: var(--danger);
-    font-size: 12.5px;
-  }
-
-  .grid-region {
-    flex: 1;
-    min-height: 0;
-  }
-
-  .row-actions {
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
-  }
-
-  .link-btn {
-    border: none;
-    background: transparent;
-    padding: 0;
-    color: var(--accent);
-    font-size: 12.5px;
-    text-decoration: none;
-    cursor: pointer;
-    white-space: nowrap;
-  }
-
-  .link-btn:hover {
-    text-decoration: underline;
-  }
-
-  .link-btn.danger {
-    color: var(--danger);
-  }
-
-  .field {
+  .ctx-back { position: fixed; inset: 0; z-index: 12000; }
+  .lf-ctx {
+    position: fixed;
+    z-index: 12010;
+    min-width: 224px;
+    padding: 5px;
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    box-shadow: var(--shadow-elevated);
     display: flex;
     flex-direction: column;
-    gap: 5px;
-    font-size: 12.5px;
-    color: var(--text-secondary);
+    gap: 2px;
   }
 
-  .input {
-    height: 32px;
-    padding: 0 10px;
-    border-radius: 6px;
-    border: 1px solid var(--border-subtle);
-    background: var(--surface-input, var(--surface-card));
-    color: var(--text-primary);
-    font-size: 13px;
+  .ctx-label {
+    padding: 4px 10px 2px;
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--text-subtle);
+    text-transform: uppercase;
   }
 
-  .mono-input {
-    font-family: var(--font-mono);
-  }
-
-  .editor-stack {
+  .ctx-btn {
     display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-
-  .code-editor {
+    align-items: center;
+    gap: 9px;
     width: 100%;
-    padding: 10px;
-    border-radius: 6px;
-    border: 1px solid var(--border-subtle);
-    background: var(--surface-input, var(--surface-card));
-    color: var(--text-primary);
-    font-family: var(--font-mono);
-    font-size: 12.5px;
-    line-height: 1.5;
-    resize: vertical;
+    height: 30px;
+    padding: 0 10px;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--text);
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+    white-space: nowrap;
   }
 
-  .two-col-form {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-  }
+  .ctx-btn:hover { background: var(--control-hover); }
+  .ctx-btn.handler { color: var(--accent); font-weight: 500; }
+  .ctx-btn.danger { color: var(--danger); }
+  .ctx-btn :global(.ext-ico) { margin-left: auto; opacity: 0.65; }
+  .ctx-sep { height: 1px; margin: 3px 8px; background: var(--border); }
 
-  .full-span {
-    grid-column: 1 / -1;
-  }
-
-  .switch-field {
-    justify-content: flex-end;
-    padding-bottom: 4px;
-  }
-
-  @media (max-width: 720px) {
-    .two-col-form {
-      grid-template-columns: 1fr;
-    }
-  }
+  .field { display: grid; gap: 5px; font-size: 12px; }
+  .editor-box { display: grid; gap: 10px; min-width: min(640px, 80vw); }
+  .code-area { font-family: var(--font-mono); font-size: 12px; line-height: 1.5; min-height: 280px; resize: vertical; }
+  .props-dl { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px 12px; margin: 0; font-size: 13px; }
+  .props-dl dt { color: var(--text-muted); }
+  .props-dl dd { margin: 0; overflow-wrap: anywhere; }
+  .two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; min-width: min(520px, 80vw); }
+  .span-2 { grid-column: 1 / -1; }
 </style>

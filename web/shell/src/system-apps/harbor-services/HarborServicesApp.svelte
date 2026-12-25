@@ -6,7 +6,7 @@
   import { RefreshCw } from "@lucide/svelte";
   import { t } from "../../i18n/messages";
 
-  let {}: Record<string, never> = $props();
+  let { onOpenServiceLogs }: { onOpenServiceLogs?: (unitName: string) => void } = $props();
   const en = $derived(harborEnv.locale === "en-US");
   const emptyText = $derived(en ? "No matching records" : "暂无匹配记录");
   let loading = $state(false);
@@ -32,11 +32,19 @@
         cell.title = cell.innerText;
       }
     }
+    function openRow(event: MouseEvent) {
+      if (!(event.target instanceof HTMLTableCellElement) || window.getSelection()?.toString()) return;
+      event.target.closest("tr")?.querySelector<HTMLButtonElement>("button[data-details]")?.click();
+    }
+    node.addEventListener("click", openRow);
     node.addEventListener("mouseover", title);
-    return () => node.removeEventListener("mouseover", title);
+    return () => {
+      node.removeEventListener("click", openRow);
+      node.removeEventListener("mouseover", title);
+    };
   }
 
-  let rows = $state.raw<HostServiceEntry[]>([]);
+  let services = $state.raw<HostServiceEntry[]>([]);
   let search = $state("");
   let stateFilter = $state("");
   let connected = $state<boolean>();
@@ -46,6 +54,17 @@
   let reading = $state(false);
   let logRequest = 0;
   const states = ["active", "inactive", "failed"] as const;
+  const filters = $derived([
+    ["", en ? "All" : "全部"], ...states.map(key => [key, t(`svc.${key}`)]),
+    ["enabled", en ? "Enabled" : "已启用"],
+  ]);
+  function matches(row: HostServiceEntry, filter: string) {
+    return !filter || (filter === "enabled" ? ["enabled", "enabled-runtime"].includes(row.enabledState) : row.activeState === filter);
+  }
+  const query = $derived(search.trim().toLowerCase());
+  const results = $derived(services.filter(row => !query || [row.unit, row.description].some(value => value.toLowerCase().includes(query))));
+  const rows = $derived(results.filter(row => matches(row, stateFilter)));
+  const detail = $derived(services.find(row => row.unit === unit));
   const actionsList = ["start", "stop", "restart", "enable", "disable"] as const;
   const columns = $derived<DataGridColumn<HostServiceEntry>[]>([
     { key: "unit", title: t("svc.col.unit"), width: "205px" },
@@ -80,13 +99,13 @@
 
   async function load(id: number) {
     try {
-      const result = await hostApi.listServices(search.trim(), stateFilter);
+      const result = await hostApi.listServices();
       if (request !== id) return;
-      rows = result.items;
+      services = result.items;
       connected = result.agentConnected;
     } catch (cause) {
       if (request !== id) return;
-      rows = [];
+      services = [];
       connected = undefined;
       error = message(cause);
     } finally {
@@ -128,12 +147,13 @@
 <div class="app">
   <div class="content" inert={!!unit} {@attach cellTitles}>
     <div class="bar">
-      <input type="search" aria-label={t("svc.search")} placeholder={t("svc.search")} bind:value={search} oninput={() => refresh(250)} />
-      <select aria-label={t("svc.col.active")} value={stateFilter}
-        onchange={event => { stateFilter = event.currentTarget.value; refresh(); }}>
-        <option value="">{t("svc.allStates")}</option>
-        {#each states as value}<option {value}>{t(`svc.${value}`)}</option>{/each}
-      </select>
+      <input type="search" aria-label={t("svc.search")} placeholder={t("svc.search")} bind:value={search} />
+      {#each filters as [key, label]}
+        <button class={["chip", { active: stateFilter === key }]} aria-pressed={stateFilter === key}
+          onclick={() => stateFilter = key}>{label} · {results.filter(row => matches(row, key)).length}</button>
+      {/each}
+    </div>
+    <div class="bar">
       <span class={["badge", { offline: connected === false }]}>HostAgent · {connected === undefined ? "—" : connected ? (en ? "Online" : "在线") : (en ? "Offline" : "离线")}</span>
       <small title={t("svc.sudoHint")}>{t("svc.sudoHint")}</small>
       <button class="button" disabled={loading || busy} onclick={() => refresh()}><RefreshCw size={14} />{t("common.refresh")}</button>
@@ -142,7 +162,7 @@
       <div class="banner" role="status">
         <div>
           {#if busy}{en ? "Working…" : "正在执行…"}{/if}
-          {#if notice}<span class={{ failed }}>{notice}</span>{/if}
+          {#if notice}<span class={[{ failed }]}>{notice}</span>{/if}
           {#if error}<div role="alert">{error}</div>{/if}
         </div>
         {#if error || notice}
@@ -151,19 +171,37 @@
       </div>
     {/if}
     <DataGrid {rows} {columns} {loading} {emptyText} rowKey={row => row.unit}
-      actionsTitle={t("common.actions")} actionsWidth={en ? "345px" : "275px"}>
+      actionsTitle={t("common.actions")} actionsWidth="108px">
       {#snippet actions(row)}
-        {#each actionsList as action}
-          <button class="table-row-action" disabled={busy || loading || !connected}
-            onclick={() => control(row.unit, action)}>{t(`svc.${action}`)}</button>
-        {/each}
-        <button class="table-row-action" onclick={() => logs(row.unit)}>{t("svc.logs")}</button>
+        <button data-details class="table-row-action" onclick={() => logs(row.unit)}>{en ? "Details" : "详情"}</button>
       {/snippet}
     </DataGrid>
   </div>
-  <FormModal open={!!unit} title={t("svc.logsTitle") + " · " + unit}
+  <FormModal open={!!unit} title={unit}
     onclose={() => unit = ""} onconfirm={() => { if (!reading) void logs(unit); }}
     cancelLabel={en ? "Close" : "关闭"} confirmLabel={t("common.refresh")}>
+    {#if detail}
+      <strong>{detail.description}</strong>
+      <dl>
+        <dt>{en ? "Load state" : "加载状态"}</dt><dd>{detail.loadState}</dd>
+        <dt>{t("svc.col.active")}</dt><dd>{detail.activeState} · {detail.subState}</dd>
+        <dt>{t("svc.col.enabled")}</dt><dd>{detail.enabledState}</dd>
+      </dl>
+      <div class="bar">
+        {#each actionsList as action}
+          <button type="button" class="button" disabled={busy || loading || !connected}
+            onclick={() => { void control(unit, action); unit = ""; }}>{t(`svc.${action}`)}</button>
+        {/each}
+      </div>
+    {/if}
+    <div class="heading">
+      <strong>{t("svc.logsTitle")}</strong>
+      {#if onOpenServiceLogs}
+        <button type="button" class="button primary" onclick={() => { onOpenServiceLogs?.(unit); unit = ""; }}>
+          {en ? "Open System Logs" : "在系统日志中打开"} ↗
+        </button>
+      {/if}
+    </div>
     {#if logError}<p role="alert">{logError}</p>{/if}
     <pre>{reading ? "…" : logText || emptyText}</pre>
   </FormModal>
@@ -182,10 +220,20 @@
   .banner > div { max-height: 90px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
   .failed, [role=alert] { color: var(--danger); }
 
-  select { width: auto; }
+  .chip { border: 1px solid var(--border); border-radius: 18px; background: var(--surface); padding: 5px 12px; color: inherit; cursor: pointer; }
+  .chip:hover { background: var(--control-hover); }
+  .chip.active { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 10px 18px; padding: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
+  dt { color: var(--text-muted); }
+  dd { margin: 0; }
+
+  .heading { display: flex; justify-content: space-between; margin: 16px 0 8px; align-items: center; }
   small { flex: 1 1 200px; color: var(--text-muted); }
   .badge { padding: 3px 8px; border-radius: 12px; background: var(--success-soft); color: var(--success); }
   .offline { background: var(--warning-soft); color: var(--warning); }
-  .content :global(.harbor-grid) { min-width: 1080px; }
-  pre { background: #16191e; color: #edf2f7; padding: 12px; margin: 0; border-radius: 5px; font: 12px/1.6 var(--font-mono); overflow: auto; max-height: 50vh; }
+  .content :global(.harbor-grid) { min-width: 770px; }
+  pre { background: #16191e; color: #edf2f7; padding: 12px; margin: 0; border-radius: 5px; font: 12px/1.6 var(--font-mono); overflow: auto; max-height: 240px; }
+  .content :global(tr:has(button[data-details])) { cursor: pointer; }
+  .content :global(td:has(button[data-details])) { position: sticky; right: 0; background: var(--surface); }
+  .content :global(th:last-child) { right: 0; }
 </style>

@@ -129,6 +129,9 @@ public sealed record AuthMeResponse(
 /// <param name="AlwaysAllowed">是否无需授权</param>
 /// <param name="EntryUrl">沙箱入口地址</param>
 /// <param name="Description">本地化说明</param>
+/// <param name="Widgets">小组件列表</param>
+/// <param name="FileHandlers">文件处理器列表</param>
+/// <param name="ShowOnDesktopByDefault">默认显示桌面图标</param>
 public sealed record DesktopCatalogItemDto(
     string Id,
     string Name,
@@ -139,7 +142,10 @@ public sealed record DesktopCatalogItemDto(
     HarborWindowSize MinSize,
     bool AlwaysAllowed,
     string? EntryUrl,
-    string Description);
+    string Description,
+    HarborWidgetDefinition[] Widgets,
+    HarborFileHandlerDefinition[] FileHandlers,
+    bool ShowOnDesktopByDefault);
 
 /// <summary>
 /// 可见应用目录
@@ -288,3 +294,123 @@ public sealed record UpdateUserRequest(
 /// <param name="NewPassword">新密码</param>
 public sealed record ResetPasswordRequest(
     string NewPassword);
+
+/// <summary>
+/// 更新个人资料请求
+/// </summary>
+/// <param name="DisplayName">显示名称</param>
+/// <param name="Email">邮箱</param>
+/// <param name="Phone">电话</param>
+/// <param name="Birthday">生日</param>
+/// <param name="NotificationPolicyJson">通知策略</param>
+public sealed record UpdateProfileRequest(
+    string DisplayName,
+    string? Email,
+    string? Phone,
+    string? Birthday,
+    string? NotificationPolicyJson);
+
+/// <summary>
+/// 当前账号和个人资料
+/// </summary>
+/// <param name="Account">账号信息</param>
+/// <param name="DisplayName">显示名称</param>
+/// <param name="Email">邮箱</param>
+/// <param name="Phone">电话</param>
+/// <param name="Birthday">生日</param>
+/// <param name="NotificationPolicyJson">通知策略</param>
+/// <param name="HasAvatar">是否有头像</param>
+/// <param name="AvatarMime">头像类型</param>
+/// <param name="UpdatedAtMs">更新时间</param>
+public sealed record ProfileResponse(
+    AdminUserItemDto Account,
+    string DisplayName,
+    string? Email,
+    string? Phone,
+    string? Birthday,
+    string? NotificationPolicyJson,
+    bool HasAvatar,
+    string? AvatarMime,
+    long? UpdatedAtMs);
+
+/// <summary>
+/// 上传头像请求
+/// </summary>
+/// <param name="Mime">图片类型</param>
+/// <param name="ContentBase64">图片编码</param>
+public sealed record UploadAvatarRequest(
+    string Mime,
+    string ContentBase64);
+
+/// <summary>
+/// 账号的有效会话
+/// </summary>
+/// <param name="Id">会话标识</param>
+/// <param name="UserAgent">客户端标识</param>
+/// <param name="ClientIp">客户端地址</param>
+/// <param name="CreatedAtMs">创建时间</param>
+/// <param name="ExpiresAtMs">过期时间</param>
+/// <param name="SudoUntilMs">提权截止时间</param>
+/// <param name="IsCurrent">是否当前会话</param>
+public sealed record SessionDto(
+    string Id,
+    string UserAgent,
+    string ClientIp,
+    long CreatedAtMs,
+    long ExpiresAtMs,
+    long? SudoUntilMs,
+    bool IsCurrent);
+
+/// <summary>
+/// 系统运行状态
+/// </summary>
+/// <param name="CoreDb">核心库就绪</param>
+/// <param name="SecretsDb">密钥库就绪</param>
+/// <param name="OpsDb">运维库就绪</param>
+/// <param name="AiDb">智能服务库就绪</param>
+/// <param name="AuditStore">审计库就绪</param>
+/// <param name="HostAgent">宿主代理就绪</param>
+/// <param name="PackageSupervisor">进程监管就绪</param>
+/// <param name="CronScheduler">定时调度就绪</param>
+/// <param name="OsDescription">操作系统说明</param>
+/// <param name="KernelVersion">内核版本</param>
+/// <param name="UptimeSeconds">运行秒数</param>
+/// <param name="Architecture">系统架构</param>
+public sealed record SystemStatusResponse(
+    bool CoreDb,
+    bool SecretsDb,
+    bool OpsDb,
+    bool AiDb,
+    bool AuditStore,
+    bool HostAgent,
+    bool PackageSupervisor,
+    bool CronScheduler,
+    string OsDescription,
+    string KernelVersion,
+    long UptimeSeconds,
+    string Architecture);
+
+/// <summary>
+/// 系统全局参数
+/// </summary>
+/// <param name="SessionDurationHours">会话有效小时数</param>
+/// <param name="SudoElevationTtlMinutes">提权有效分钟数</param>
+/// <param name="RequireMfaForSudo">提权是否强制多因素验证</param>
+/// <param name="LoginFailureLimit">登录失败上限</param>
+/// <param name="LoginLockMinutes">登录锁定分钟数</param>
+/// <param name="PasswordMinLength">密码最短长度</param>
+/// <param name="AuditRetentionDays">审计保留天数</param>
+/// <param name="DefaultLocale">默认语言</param>
+/// <param name="DefaultTimeZoneId">默认时区</param>
+/// <param name="PackageIdleTimeoutSeconds">应用空闲超时秒数</param>
+public sealed record SystemSettingsDto(
+    int SessionDurationHours = 168,
+    int SudoElevationTtlMinutes = 15,
+    bool RequireMfaForSudo = false,
+    int LoginFailureLimit = 5,
+    int LoginLockMinutes = 15,
+    int PasswordMinLength = 8,
+    int AuditRetentionDays = 90,
+    string DefaultLocale = "zh-CN",
+    string DefaultTimeZoneId = "Asia/Shanghai",
+    int PackageIdleTimeoutSeconds = 300);

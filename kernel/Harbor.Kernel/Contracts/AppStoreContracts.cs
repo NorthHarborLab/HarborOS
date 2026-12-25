@@ -1,3 +1,4 @@
+using Harbor.AppSdk;
 using Harbor.HostBridge;
 
 namespace Harbor.Kernel.Contracts;
@@ -25,7 +26,9 @@ namespace Harbor.Kernel.Contracts;
 /// <param name="AptDependencies">声明的系统 APT 软件包及当前满足状态列表</param>
 /// <param name="InstalledAtMs">首次安装时间戳</param>
 /// <param name="UpdatedAtMs">最近更新时间戳</param>
-/// <param name="AptInstallLog">本次安装过程中若触发了 APT 补齐则附带终端日志</param>
+/// <param name="Widgets">小组件列表</param>
+/// <param name="FileHandlers">文件处理器列表</param>
+/// <param name="AptInstallLog">安装日志</param>
 public sealed record InstalledAppDto(
     string AppId,
     string Name,
@@ -47,6 +50,8 @@ public sealed record InstalledAppDto(
     HostAptDependencyStatus[] AptDependencies,
     long InstalledAtMs,
     long UpdatedAtMs,
+    HarborWidgetDefinition[] Widgets,
+    HarborFileHandlerDefinition[] FileHandlers,
     string? AptInstallLog = null);
 
 /// <summary>
@@ -64,6 +69,13 @@ public sealed record InstalledAppDto(
 /// <param name="Capabilities">申请的系统 SDK 能力列表</param>
 /// <param name="AptDependencies">宿主机 APT 依赖及当前版本满足状态列表</param>
 /// <param name="InstalledVersion">若已安装则为当前激活版本号</param>
+/// <param name="SourceId">软件源标识</param>
+/// <param name="SourceName">软件源名称</param>
+/// <param name="DownloadUrl">下载地址</param>
+/// <param name="SizeBytes">软件包字节数</param>
+/// <param name="Sha256">文件摘要</param>
+/// <param name="Widgets">小组件列表</param>
+/// <param name="FileHandlers">文件处理器列表</param>
 public sealed record StoreCatalogPackageDto(
     string PackageFileName,
     string AppId,
@@ -76,7 +88,14 @@ public sealed record StoreCatalogPackageDto(
     bool SignatureTrusted,
     string[] Capabilities,
     HostAptDependencyStatus[] AptDependencies,
-    string? InstalledVersion);
+    string? InstalledVersion,
+    string SourceId,
+    string SourceName,
+    string? DownloadUrl,
+    long SizeBytes,
+    string? Sha256,
+    HarborWidgetDefinition[] Widgets,
+    HarborFileHandlerDefinition[] FileHandlers);
 
 /// <summary>
 /// 描述受信任的 .hpkg 发布者 ECDSA P-256 公钥记录 DTO
@@ -99,10 +118,12 @@ public sealed record TrustedPublisherDto(
 /// <param name="Installed">已安装软件包列表</param>
 /// <param name="Catalog">本地软件源目录可用安装包列表</param>
 /// <param name="Publishers">受信任发布者公钥列表</param>
+/// <param name="Sources">软件源列表</param>
 public sealed record AppStoreOverviewResponse(
     InstalledAppDto[] Installed,
     StoreCatalogPackageDto[] Catalog,
-    TrustedPublisherDto[] Publishers);
+    TrustedPublisherDto[] Publishers,
+    PackageSourceDto[] Sources);
 
 /// <summary>
 /// 描述安装前对本地上传 .hpkg 执行签名与宿主机 APT 依赖预检请求
@@ -182,3 +203,112 @@ public sealed record AppRuntimeActionInput(
 public sealed record TrustPublisherInput(
     string Name,
     string PublicKeyPem);
+
+/// <summary>
+/// 软件源配置和同步状态
+/// </summary>
+/// <param name="Id">软件源标识</param>
+/// <param name="Name">软件源名称</param>
+/// <param name="Kind">软件源类型</param>
+/// <param name="Url">软件源地址</param>
+/// <param name="Enabled">是否启用</param>
+/// <param name="IsBuiltin">是否内置</param>
+/// <param name="LastSyncedAtMs">最近同步时间</param>
+/// <param name="LastError">最近错误码</param>
+/// <param name="PackageCount">软件包数量</param>
+/// <param name="CreatedAtMs">创建时间</param>
+/// <param name="UpdatedAtMs">更新时间</param>
+public sealed record PackageSourceDto(
+    string Id,
+    string Name,
+    string Kind,
+    string Url,
+    bool Enabled,
+    bool IsBuiltin,
+    long? LastSyncedAtMs,
+    string? LastError,
+    int PackageCount,
+    long CreatedAtMs,
+    long UpdatedAtMs);
+
+/// <summary>
+/// 新增或更新软件源的请求
+/// </summary>
+/// <param name="Name">软件源名称</param>
+/// <param name="Kind">软件源类型</param>
+/// <param name="Url">软件源地址</param>
+/// <param name="Enabled">是否启用</param>
+public sealed record UpsertPackageSourceInput(
+    string Name,
+    string Kind,
+    string Url,
+    bool Enabled);
+
+/// <summary>
+/// 仓库索引中的软件包元数据
+/// </summary>
+/// <param name="AppId">应用标识</param>
+/// <param name="Name">名称</param>
+/// <param name="Description">描述</param>
+/// <param name="Version">版本</param>
+/// <param name="Icon">图标</param>
+/// <param name="HasBackend">是否包含后端</param>
+/// <param name="FileName">文件名</param>
+/// <param name="DownloadUrl">下载地址</param>
+/// <param name="SizeBytes">软件包字节数</param>
+/// <param name="Sha256">文件摘要</param>
+/// <param name="PublisherKeyId">发布者密钥标识</param>
+/// <param name="Capabilities">请求能力</param>
+/// <param name="AptDependencies">系统依赖</param>
+/// <param name="Widgets">小组件列表</param>
+/// <param name="FileHandlers">文件处理器列表</param>
+/// <param name="Locales">多语言文本</param>
+/// <param name="Category">分类</param>
+public sealed record HarborRepositoryPackageItemDto(
+    string AppId,
+    string Name,
+    string Description,
+    string Version,
+    string Icon,
+    bool HasBackend,
+    string FileName,
+    string? DownloadUrl,
+    long SizeBytes,
+    string? Sha256,
+    string PublisherKeyId,
+    string[] Capabilities,
+    HarborAptDependency[] AptDependencies,
+    HarborWidgetDefinition[] Widgets,
+    HarborFileHandlerDefinition[] FileHandlers,
+    IReadOnlyDictionary<string, HarborPackageLocalizedText>? Locales,
+    string? Category);
+
+/// <summary>
+/// 软件仓库索引
+/// </summary>
+/// <param name="SchemaVersion">格式版本</param>
+/// <param name="Name">仓库名称</param>
+/// <param name="Description">仓库说明</param>
+/// <param name="UpdatedAtMs">更新时间</param>
+/// <param name="Packages">软件包列表</param>
+public sealed record HarborRepositoryIndexDto(
+    int SchemaVersion,
+    string Name,
+    string Description,
+    long UpdatedAtMs,
+    HarborRepositoryPackageItemDto[] Packages);
+
+/// <summary>
+/// 按软件源安装指定版本
+/// </summary>
+/// <param name="SourceId">软件源标识</param>
+/// <param name="AppId">应用标识</param>
+/// <param name="Version">版本</param>
+/// <param name="GrantedCapabilities">批准能力</param>
+/// <param name="AutoInstallAptDependencies">是否自动补齐系统依赖</param>
+public sealed record InstallSourcePackageInput(
+    string SourceId,
+    string AppId,
+    string Version,
+    string[] GrantedCapabilities,
+    bool AutoInstallAptDependencies = true);

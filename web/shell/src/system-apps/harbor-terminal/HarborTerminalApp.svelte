@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import type { HarborLaunchIntent } from "@harbor/app-sdk";
+  import { untrack, tick } from "svelte";
   import { harborEnv } from "@harbor/app-sdk/svelte";
   import { FormModal, type DataGridColumn, DataGrid } from "@harbor/ui";
   import {
@@ -22,16 +23,25 @@
   } from "../../core/m2cApi";
   import { t } from "../../i18n/messages";
 
-  let {}: Record<string, never> = $props();
+  let { initialIntent, intentSequence = 0 }: {
+    initialIntent?: HarborLaunchIntent;
+    intentSequence?: number;
+  } = $props();
 
   const en = $derived(harborEnv.locale === "en-US");
   let profiles = $state.raw<SshProfileDto[]>([]);
-  let selectedProfileId = $state<string | null>(null);
-  let connected = $state(false);
-  let connecting = $state(false);
-  let targetLabel = $state("");
-  let outputText = $state("");
-  let commandInput = $state("");
+  let nextId = 0;
+  function makeSession(selectedProfileId: string | null = null) {
+    return {
+      id: ++nextId, selectedProfileId, connected: false, connecting: false,
+      targetLabel: "", outputText: "", commandInput: "", socket: null as WebSocket | null,
+      generation: 0, pendingInput: "", failure: "",
+    };
+  }
+  type Session = ReturnType<typeof makeSession>;
+  let sessions = $state([makeSession()]);
+  let activeId = $state(1);
+  const active = $derived(sessions.find(session => session.id === activeId) ?? sessions[0]);
   let error = $state("");
   let busy = $state(false);
 
@@ -51,14 +61,13 @@
   let pSecret = $state("");
   let pDir = $state("~");
 
-  let activeSocket: WebSocket | null = null;
   let consoleEl: HTMLPreElement | undefined = $state();
 
   const transferCols = $derived<DataGridColumn<FileEntryDto>[]>([
     {
       key: "name",
       title: t("files.col.name"),
-      render: (r) => (r.isDirectory ? `[DIR] ${r.name}` : r.name),
+      render: (r) => (r.isDirectory ? `[${en ? "DIR" : "目录"}] ${r.name}` : r.name),
     },
     {
       key: "sizeBytes",
@@ -73,12 +82,12 @@
     return raw.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, "").replace(/\u001b\][^\u0007]*\u0007/g, "");
   }
 
-  function appendOutput(chunk: string) {
+  function appendOutput(chunk: string, session = active) {
     const cleaned = stripAnsi(chunk);
-    const next = outputText + cleaned;
-    outputText = next.length > 120_000 ? next.slice(next.length - 120_000) : next;
+    const next = session.outputText + cleaned;
+    session.outputText = next.length > 120_000 ? next.slice(next.length - 120_000) : next;
     queueMicrotask(() => {
-      if (consoleEl) {
+      if (active === session && consoleEl) {
         consoleEl.scrollTop = consoleEl.scrollHeight;
       }
     });
@@ -90,7 +99,7 @@
       void loadTransferFiles();
     });
     return () => {
-      disconnectSocket();
+      sessions.forEach(disconnectSocket);
     };
   });
 
@@ -112,83 +121,152 @@
     }
   }
 
-  function disconnectSocket() {
-    if (activeSocket) {
+  function disconnectSocket(session: Session) {
+    session.generation++;
+    session.pendingInput = "";
+    if (session.socket) {
       try {
-        activeSocket.close();
+        session.socket.close();
       } catch {
         // Ignore close errors
       }
-      activeSocket = null;
+      session.socket = null;
     }
-    connected = false;
-    connecting = false;
+    session.connected = false;
+    session.connecting = false;
   }
 
-  async function connectSession(profileId: string | null = selectedProfileId) {
-    disconnectSocket();
-    selectedProfileId = profileId;
-    connecting = true;
+  async function connectSession(session: Session, input = "") {
+    disconnectSocket(session);
+    const generation = session.generation;
+    session.pendingInput = input;
+    session.failure = "";
+    session.connecting = true;
     error = "";
     try {
-      const ticketDto = await m2cApi.issueTerminalTicket(profileId);
-      targetLabel = ticketDto.targetLabel;
+      const ticketDto = await m2cApi.issueTerminalTicket(session.selectedProfileId);
+      if (session.generation !== generation) return;
+      session.targetLabel = ticketDto.targetLabel;
       const wsProto = window.location.protocol === "https:" ? "wss:" : "ws:";
       const wsUrl = `${wsProto}//${window.location.host}${ticketDto.wsPath}`;
       const ws = new WebSocket(wsUrl);
-      activeSocket = ws;
+      session.socket = ws;
 
       ws.onopen = () => {
-        connecting = false;
-        connected = true;
+        if (session.generation !== generation) return;
+        session.connecting = false;
+        session.connected = true;
+        if (session.pendingInput) {
+          sendInput(session.pendingInput, session);
+          session.pendingInput = "";
+        }
       };
 
+      ws.binaryType = "arraybuffer";
+      const decoder = new TextDecoder();
       ws.onmessage = (ev) => {
+        if (session.generation !== generation) return;
+        if (ev.data instanceof ArrayBuffer) {
+          appendOutput(decoder.decode(ev.data, { stream: true }), session);
+          return;
+        }
         try {
           const frame = JSON.parse(String(ev.data)) as TerminalWsFrame;
           if (frame.type === "ready" || frame.type === "output") {
-            appendOutput(frame.data);
+            appendOutput(frame.data, session);
           } else if (frame.type === "error") {
-            appendOutput(`\n[ERROR] ${frame.data}\n`);
+            appendOutput(`\n[ERROR] ${frame.data}\n`, session);
           } else if (frame.type === "exit") {
-            appendOutput(`\n[Process exited with code ${frame.exitCode ?? 0}]\n`);
-            connected = false;
+            appendOutput(`\n[${en ? "Process exited with code" : "进程已退出，退出码"} ${frame.exitCode ?? 0}]\n`, session);
+            session.connected = false;
           }
         } catch {
-          appendOutput(String(ev.data));
+          appendOutput(String(ev.data), session);
         }
       };
 
       ws.onerror = () => {
-        error = en ? "Terminal WebSocket error" : "终端 WebSocket 连接异常";
+        if (session.generation !== generation) return;
+        session.failure = en ? "Terminal WebSocket error" : "终端 WebSocket 连接异常";
       };
 
       ws.onclose = () => {
-        connected = false;
-        connecting = false;
+        if (session.generation !== generation) return;
+        session.connected = false;
+        session.connecting = false;
       };
     } catch (err) {
-      connecting = false;
-      error = err instanceof Error ? err.message : en ? "Failed to open terminal" : "打开终端会话失败";
+      if (session.generation !== generation) return;
+      session.connecting = false;
+      session.failure = err instanceof Error ? err.message : en ? "Failed to open terminal" : "打开终端会话失败";
     }
   }
 
-  function sendInput(raw: string) {
-    if (!activeSocket || activeSocket.readyState !== WebSocket.OPEN) return;
+  function sendInput(raw: string, session = active) {
+    if (!session.socket || session.socket.readyState !== WebSocket.OPEN) return;
     const frame: TerminalWsFrame = { type: "input", data: raw };
-    activeSocket.send(JSON.stringify(frame));
+    session.socket.send(JSON.stringify(frame));
   }
+
+  function activate(id: number) {
+    activeId = id;
+    void tick().then(() => {
+      if (consoleEl) consoleEl.scrollTop = consoleEl.scrollHeight;
+    });
+  }
+
+  function addSession(profileId: string | null = null) {
+    sessions.push(makeSession(profileId));
+    activate(nextId);
+  }
+
+  function chooseTarget(profileId: string | null) {
+    if (active.connected || active.connecting || active.outputText) addSession(profileId);
+    else active.selectedProfileId = profileId;
+  }
+
+  function closeSession(session: Session) {
+    disconnectSocket(session);
+    const index = sessions.indexOf(session);
+    if (sessions.length === 1) addSession();
+    sessions.splice(index, 1);
+    if (activeId === session.id) activate(sessions[Math.max(0, index - 1)].id);
+  }
+
+  function openDirectory(path: string) {
+    if (/[\x00-\x1f\x7f]/.test(path)) {
+      error = en ? "Unsupported control character in path" : "路径包含不支持的控制字符";
+      return;
+    }
+    // Workspace paths belong to the host, never to a remote SSH session.
+    error = "";
+    if (active.selectedProfileId) addSession();
+    const safePath = path.startsWith("-") ? "./" + path : path || ".";
+    const input = 'cd "' + safePath.replace(/["\\$`]/g, "\\$&").replace(/!/g, '"\'!\'"') + '"\n';
+    if (active.connected) sendInput(input);
+    else if (active.connecting) active.pendingInput = input;
+    else void connectSession(active, input);
+  }
+
+  $effect(() => {
+    void intentSequence;
+    const path = initialIntent?.path;
+    if (initialIntent?.kind === "open-directory" && path !== undefined) {
+      untrack(() => openDirectory(path));
+    }
+  });
 
   function handleCommandSubmit(e: Event) {
     e.preventDefault();
-    if (!connected) return;
-    const line = commandInput;
-    commandInput = "";
+    if (!active.connected) return;
+    const line = active.commandInput;
+    active.commandInput = "";
     appendOutput(`$ ${line}\n`);
     sendInput(`${line}\n`);
   }
 
   function openProfileModal(item?: SshProfileDto) {
+    error = "";
     editingId = item?.id ?? null;
     pName = item?.name ?? "";
     pHost = item?.host ?? "";
@@ -231,8 +309,8 @@
   async function removeProfile(id: string) {
     try {
       await m2cApi.deleteSshProfile(id);
-      if (selectedProfileId === id) {
-        selectedProfileId = null;
+      if (!active.connected && !active.connecting && active.selectedProfileId === id) {
+        active.selectedProfileId = null;
       }
       await loadProfiles();
     } catch (err) {
@@ -265,11 +343,11 @@
       <div class="side-heading">{t("term.localShell")}</div>
       <button
         type="button"
-        class={["host-item", { active: selectedProfileId === null }]}
-        onclick={() => (selectedProfileId = null)}
+        class={["host-item", { active: active.selectedProfileId === null }]}
+        onclick={() => chooseTarget(null)}
       >
         <Terminal size={14} />
-        <span>HarborOS Host Bash</span>
+        <span>{en ? "HarborOS host Bash" : "HarborOS 主机 Bash"}</span>
       </button>
     </div>
 
@@ -283,11 +361,11 @@
 
       <div class="profile-list">
         {#each profiles as prof (prof.id)}
-          <div class={["profile-card", { active: selectedProfileId === prof.id }]}>
+          <div class={["profile-card", { active: active.selectedProfileId === prof.id }]}>
             <button
               type="button"
               class="profile-select"
-              onclick={() => (selectedProfileId = prof.id)}
+              onclick={() => chooseTarget(prof.id)}
             >
               <Server size={14} />
               <div class="profile-meta">
@@ -299,7 +377,7 @@
               <button type="button" class="mini-link" onclick={() => openProfileModal(prof)}>
                 {t("common.edit")}
               </button>
-              <button type="button" class="mini-link danger" onclick={() => void removeProfile(prof.id)}>
+              <button type="button" class="mini-link danger" aria-label={t("common.delete")} onclick={() => void removeProfile(prof.id)}>
                 <Trash2 size={12} />
               </button>
             </div>
@@ -310,25 +388,38 @@
   </aside>
 
   <section class="term-main">
+    <div class="session-tabs">
+      {#each sessions as session (session.id)}
+        <div class={["session", { current: session === active }]}>
+          <button aria-pressed={session === active} onclick={() => activate(session.id)}>
+            <span class={["status-dot", { online: session.connected }]}></span>
+            {session.targetLabel || profiles.find(p => p.id === session.selectedProfileId)?.name || t("term.localShell")} · {session.id}
+          </button>
+          <button aria-label={en ? "Close session" : "关闭会话"} onclick={() => closeSession(session)}>×</button>
+        </div>
+      {/each}
+      <button title={en ? "New session" : "新建会话"} onclick={() => addSession()}><Plus size={15}/></button>
+    </div>
     <div class="term-toolbar">
       <div class="status-group">
-        <span class={["status-dot", { online: connected }]}></span>
+        <span class={["status-dot", { online: active.connected }]}></span>
+        {active.connected ? (en ? "Connected" : "已连接") : active.connecting ? (en ? "Connecting…" : "连接中…") : (en ? "Offline" : "未连接")}
         <span class="target-text">
-          {connected
-            ? targetLabel
-            : selectedProfileId
-              ? (profiles.find((p) => p.id === selectedProfileId)?.name ?? "SSH")
+          {active.connected
+            ? active.targetLabel
+            : active.selectedProfileId
+              ? (profiles.find((p) => p.id === active.selectedProfileId)?.name ?? "SSH")
               : t("term.localShell")}
         </span>
       </div>
 
       <div class="toolbar-btns">
-        {#if !connected}
+        {#if !active.connected}
           <button
             type="button"
             class="btn primary"
-            disabled={connecting}
-            onclick={() => void connectSession(selectedProfileId)}
+            disabled={active.connecting}
+            onclick={() => void connectSession(active)}
           >
             <Play size={14} />
             <span>{t("term.connect")}</span>
@@ -337,12 +428,12 @@
           <button type="button" class="btn" onclick={() => sendInput("\u0003")}>
             <span>Ctrl+C</span>
           </button>
-          <button type="button" class="btn" onclick={disconnectSocket}>
+          <button type="button" class="btn" onclick={() => disconnectSocket(active)}>
             <Square size={13} />
             <span>{t("term.disconnect")}</span>
           </button>
         {/if}
-        <button type="button" class="btn" onclick={() => (outputText = "")}>
+        <button type="button" class="btn" onclick={() => (active.outputText = "")}>
           <span>{t("term.clear")}</span>
         </button>
         <button
@@ -359,8 +450,8 @@
       </div>
     </div>
 
-    {#if error}
-      <div class="error-banner">{error}</div>
+    {#if error || active.failure}
+      <div class="error-banner" role="alert">{error || active.failure}</div>
     {/if}
 
     <div class="quick-Macro-bar">
@@ -368,7 +459,7 @@
         <button
           type="button"
           class="macro-chip"
-          disabled={!connected}
+          disabled={!active.connected}
           onclick={() => {
             appendOutput(`$ ${cmd}\n`);
             sendInput(`${cmd}\n`);
@@ -381,16 +472,16 @@
 
     <div class="console-split">
       <div class="console-pane">
-        <pre bind:this={consoleEl} class="terminal-screen">{outputText || (en ? "Click 'Connect Session' (requires active Sudo elevation) to open an isolated shell stream." : "点击上方「新建会话」（需已激活 Sudo 提权）连接受控交互式 Shell 终端。")}</pre>
+        <pre bind:this={consoleEl} class="terminal-screen">{active.outputText || (en ? "Click 'Connect Session' (requires active Sudo elevation) to open an isolated shell stream." : "点击上方「新建会话」（需已激活 Sudo 提权）连接受控交互式 Shell 终端。")}</pre>
         <form class="cmd-bar" onsubmit={handleCommandSubmit}>
           <span class="prompt-glyph">$</span>
           <input
             class="cmd-input"
-            bind:value={commandInput}
-            disabled={!connected}
+            bind:value={active.commandInput}
+            disabled={!active.connected}
             placeholder={t("term.cmdPlaceholder")}
           />
-          <button type="submit" class="btn primary" disabled={!connected || !commandInput.trim()}>
+          <button type="submit" class="btn primary" disabled={!active.connected || !active.commandInput.trim()}>
             <span>{t("term.send")}</span>
           </button>
         </form>
@@ -406,7 +497,7 @@
                 <span>{t("files.upload")}</span>
               </button>
               <input bind:this={uploadEl} type="file" class="hidden-file" onchange={handleQuickUpload} />
-              <button type="button" class="btn" onclick={() => void loadTransferFiles()}>
+              <button type="button" class="btn" aria-label={t("common.refresh")} onclick={() => void loadTransferFiles()}>
                 <RefreshCw size={13} />
               </button>
             </div>
@@ -445,9 +536,10 @@
   cancelLabel={t("common.cancel")}
   resetLabel={t("common.reset")}
   onclose={() => (profileModalOpen = false)}
-  onreset={() => openProfileModal()}
+  onreset={() => openProfileModal(profiles.find(p => p.id === editingId))}
   onconfirm={() => void saveProfile()}
 >
+  {#if error}<div class="error-banner" role="alert">{error}</div>{/if}
   <div class="two-col">
     <label class="field">
       <span>{t("secrets.name")}</span>
@@ -468,8 +560,8 @@
     <label class="field">
       <span>{t("term.authKind")}</span>
       <select class="input" bind:value={pAuth}>
-        <option value="key">SSH Private Key</option>
-        <option value="password">Password</option>
+        <option value="key">{en ? "SSH private key" : "SSH 私钥"}</option>
+        <option value="password">{en ? "Password" : "密码"}</option>
       </select>
     </label>
     <label class="field">
@@ -484,9 +576,18 @@
 </FormModal>
 
 <style>
+  .session-tabs, .session, .session-tabs button { display: flex; align-items: center; gap: 5px; }
+  .session-tabs { overflow-x: auto; flex: none; font-variant-numeric: tabular-nums; }
+  .session { border-radius: 6px; background: var(--surface-muted); }
+  .session.current { background: var(--accent-soft); box-shadow: inset 0 -2px var(--accent); }
+  .session-tabs button { background: transparent; border: none; border-radius: 6px; color: var(--text); cursor: pointer; padding: 7px; white-space: nowrap; }
+  .session-tabs button:hover { background: var(--control-hover); }
+  .status-group { background: var(--surface-subtle); border-radius: 16px; padding: 5px 10px; font-size: 12px; }
   .term-shell {
     display: grid;
-    grid-template-columns: 225px 1fr;
+    grid-template-columns: 225px minmax(0, 1fr);
+    font-variant-numeric: tabular-nums;
+    overflow: auto;
     height: 100%;
     min-height: 0;
   }
@@ -496,8 +597,8 @@
     flex-direction: column;
     gap: 12px;
     padding: 10px;
-    border-right: 1px solid var(--border-subtle);
-    background: var(--surface-card);
+    border-right: 1px solid var(--border);
+    background: var(--surface);
     min-height: 0;
   }
 
@@ -530,9 +631,9 @@
     width: 24px;
     height: 24px;
     border-radius: 5px;
-    border: 1px solid var(--border-subtle);
+    border: 1px solid var(--border);
     background: transparent;
-    color: var(--text-primary);
+    color: var(--text);
     cursor: pointer;
   }
 
@@ -542,9 +643,9 @@
     gap: 8px;
     padding: 7px 9px;
     border-radius: 6px;
-    border: 1px solid var(--border-subtle);
+    border: 1px solid var(--border);
     background: transparent;
-    color: var(--text-primary);
+    color: var(--text);
     font-size: 12.5px;
     cursor: pointer;
     text-align: left;
@@ -570,7 +671,7 @@
     gap: 4px;
     padding: 6px 8px;
     border-radius: 6px;
-    border: 1px solid var(--border-subtle);
+    border: 1px solid var(--border);
   }
 
   .profile-select {
@@ -579,7 +680,7 @@
     gap: 8px;
     border: none;
     background: transparent;
-    color: var(--text-primary);
+    color: var(--text);
     padding: 0;
     text-align: left;
     cursor: pointer;
@@ -621,6 +722,7 @@
   }
 
   .term-main {
+    overflow: auto;
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -659,7 +761,7 @@
   .target-text {
     font-size: 12.5px;
     font-family: var(--font-mono);
-    color: var(--text-secondary);
+    color: var(--text-muted);
   }
 
   .btn {
@@ -671,9 +773,9 @@
     padding: 0 12px;
     line-height: 1;
     border-radius: 6px;
-    border: 1px solid var(--border-subtle);
-    background: var(--surface-card);
-    color: var(--text-primary);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
     font-size: 12.5px;
     cursor: pointer;
   }
@@ -709,9 +811,9 @@
   .macro-chip {
     padding: 3px 8px;
     border-radius: 5px;
-    border: 1px solid var(--border-subtle);
-    background: var(--surface-card);
-    color: var(--text-secondary);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-muted);
     font-family: var(--font-mono);
     font-size: 11.5px;
     cursor: pointer;
@@ -726,7 +828,7 @@
     display: flex;
     flex: 1;
     gap: 10px;
-    min-height: 0;
+    min-height: 165px;
   }
 
   .console-pane {
@@ -743,7 +845,8 @@
     margin: 0;
     padding: 12px;
     border-radius: 8px;
-    border: 1px solid var(--border-subtle);
+    border: 1px solid var(--border);
+    user-select: text;
     background: #141414;
     color: #e5e7eb;
     font-family: var(--font-mono);
@@ -771,9 +874,9 @@
     height: 32px;
     padding: 0 10px;
     border-radius: 6px;
-    border: 1px solid var(--border-subtle);
-    background: var(--surface-input, var(--surface-card));
-    color: var(--text-primary);
+    border: 1px solid var(--border);
+    background: var(--surface-input, var(--surface));
+    color: var(--text);
     font-family: var(--font-mono);
     font-size: 12.5px;
   }
@@ -785,8 +888,8 @@
     gap: 8px;
     padding: 8px;
     border-radius: 8px;
-    border: 1px solid var(--border-subtle);
-    background: var(--surface-card);
+    border: 1px solid var(--border);
+    background: var(--surface);
     min-height: 0;
   }
 
@@ -827,16 +930,16 @@
     flex-direction: column;
     gap: 5px;
     font-size: 12.5px;
-    color: var(--text-secondary);
+    color: var(--text-muted);
   }
 
   .input {
     height: 32px;
     padding: 0 10px;
     border-radius: 6px;
-    border: 1px solid var(--border-subtle);
-    background: var(--surface-input, var(--surface-card));
-    color: var(--text-primary);
+    border: 1px solid var(--border);
+    background: var(--surface-input, var(--surface));
+    color: var(--text);
     font-size: 13px;
   }
 

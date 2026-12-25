@@ -57,6 +57,7 @@ internal sealed partial class CoreApi(HttpContext context, SqliteDatabase db, Ma
     {
         var routes = app.MapGroup("/api");
         MapAuth(routes, Invoke);
+        MapSystemSettings(routes, Invoke);
         MapDesktop(routes, Invoke);
         MapUsers(routes, Invoke);
         MapAudit(routes, Invoke);

@@ -1,13 +1,16 @@
 <script lang="ts">
-  import { copyTextSafe } from "@harbor/app-sdk";
+  import { copyTextSafe, type HarborLaunchIntent } from "@harbor/app-sdk";
   import { m2cApi, type FirewallStateDto, type FirewallRuleDto, type FirewallRuleInput } from "../../core/m2cApi";
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { harborEnv } from "@harbor/app-sdk/svelte";
   import { DataGrid, FormModal, Switch, type DataGridColumn } from "@harbor/ui";
   import { Plus, RefreshCw } from "@lucide/svelte";
   import { t } from "../../i18n/messages";
 
-  let {}: Record<string, never> = $props();
+  let { initialIntent, intentSequence = 0 }: {
+    initialIntent?: HarborLaunchIntent;
+    intentSequence?: number;
+  } = $props();
   const en = $derived(harborEnv.locale === "en-US");
   let busy = $state(false);
   let error = $state("");
@@ -102,7 +105,36 @@
     mode = next;
   }
 
+  const presets = [
+    ["SSH", "22"], ["HTTP", "80"], ["HTTPS", "443"],
+    ["HarborOS", "81:83"], ["PostgreSQL", "5432"], ["Redis", "6379"],
+  ] as const;
+
+  function prefill(port: string, protocol = "tcp", comment = "") {
+    open("edit");
+    draft = { ...fields(), portRange: port, protocol, comment };
+  }
+
+  let queued = $state.raw<HarborLaunchIntent>();
+  $effect(() => {
+    void intentSequence;
+    queued = initialIntent?.kind === "prefill-firewall-port" ? initialIntent : undefined;
+  });
+
+  $effect(() => {
+    if (locked || !queued) return;
+    const { port, protocol } = queued;
+    queued = undefined;
+    const transport = (protocol ?? "tcp").toLowerCase().replace(/[46]$/, "");
+    if (port && Number.isInteger(port) && port > 0 && port <= 65535 && ["tcp", "udp"].includes(transport)) {
+      untrack(() => prefill(String(port), transport));
+    } else {
+      error = en ? "Invalid port or protocol" : "端口或协议无效";
+    }
+  });
+
   async function save() {
+    if (locked) return;
     if (mode === "delete" && selected) {
       await m2cApi.deleteFirewallRule(selected.id);
     } else {
@@ -119,6 +151,7 @@
   <div class="content" inert={!!mode} onmouseover={showOverflow} onfocus={showOverflow} role="presentation">
     {#if pending}
       <div class="warning toolbar" role="status">
+        <div class="countdown" style:--time={Math.min(100, remaining / 30 * 100) + "%"}>{remaining}s</div>
         <strong>{t("fw.pendingBanner", { sec: remaining })}</strong>
         <button class="button primary" disabled={busy || !remaining} onclick={() => run(async () => sync(await m2cApi.confirmFirewall()))}>{t("fw.confirmNow")}</button>
         <button class="button" disabled={busy || !remaining} onclick={() => run(async () => sync(await m2cApi.rollbackFirewall()))}>{t("fw.rollbackNow")}</button>
@@ -148,6 +181,14 @@
       {/if}
       <pre>{firewall?.generatedRuleset ?? ""}</pre>
     {:else}
+      <div class="toolbar templates">
+        <strong>{en ? "Inbound TCP presets" : "入站 TCP 模板"}</strong>
+        {#each presets as [service, port]}
+          <button class="button" disabled={locked} onclick={() => prefill(port, "tcp", service)}>
+            {service} <code>{port.replace(":", "–")}</code>
+          </button>
+        {/each}
+      </div>
       <DataGrid rows={firewall?.rules ?? []} {columns} rowKey={r => r.id} loading={busy}
         emptyText={en ? "No firewall rules" : "暂无防火墙规则"} actionsTitle={t("common.actions")} actionsWidth="144px">
         {#snippet actions(row)}
@@ -181,6 +222,12 @@
 </div>
 
 <style>
+  .app { font-variant-numeric: tabular-nums; }
+  .templates { background: var(--surface); padding: 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 12px; }
+  code { color: var(--accent); }
+  .warning { border: 1px solid var(--warning); }
+  .countdown { display: grid; place-items: center; width: 54px; height: 54px; border-radius: 50%; font-weight: 650;
+    background: radial-gradient(closest-side, var(--surface) 84%, transparent 86%), conic-gradient(var(--warning) var(--time), var(--border) 0); }
   .app { position: relative; height: 100%; min-height: 0; }
   .content { display: flex; flex-direction: column; gap: 8px; height: 100%; overflow: auto; }
   .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

@@ -3,7 +3,7 @@
   import AuthScreen from "./core/AuthScreen.svelte";
   import DesktopShell from "./core/DesktopShell.svelte";
   import { kernelApi, type AuthMeDto, type DesktopConfigDto } from "./core/api";
-  import { desktopStorage } from "./core/storage.svelte";
+  import { desktopStorage } from "./core/browserStorage/storageCoordinator.svelte";
 
   let booting = $state(true);
   let initialized = $state(true);
@@ -11,14 +11,9 @@
   let me = $state<AuthMeDto | null>(null);
 
   async function hydrateSession(authenticatedUser: AuthMeDto) {
-    harborEnv.setLocale(authenticatedUser.preferredLocale);
+    harborEnv.setLocale(authenticatedUser.preferredLocale as "zh-CN" | "en-US");
     harborEnv.setTimeZone(authenticatedUser.timeZoneId);
-    try {
-      const storageRes = await kernelApi.getStorage();
-      desktopStorage.hydrate(storageRes.entries);
-    } catch {
-      desktopStorage.hydrate([]);
-    }
+    await desktopStorage.hydrateForAccount(authenticatedUser.id);
     me = authenticatedUser;
   }
 

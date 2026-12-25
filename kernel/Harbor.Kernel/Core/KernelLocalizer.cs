@@ -60,6 +60,7 @@ internal static class KernelLocalizer
             "backup_verification_failed" => ("备份归档校验或口令解密失败", "Backup archive integrity check or passphrase decryption failed."),
             "disk_operation_rejected" => ("磁盘存储变更校验未通过或目标设备繁忙", "Disk storage operation rejected by safety preflight or device lock."),
             "hpkg_untrusted_publisher" => ("软件包发布者公钥未受信任，请先在软件中心核验并信任该发布者", "Package publisher key is untrusted. Trust the publisher public key first."),
+            "package_source_failed" => ("软件源不可用或索引无效", "Package source unavailable or index invalid."),
             "hpkg_invalid_package" => ("软件包签名、文件摘要或清单结构校验失败", "Package signature, file digest, or manifest verification failed."),
             "hpkg_system_id_reserved" => ("软件包 ID 与系统内置工具标识冲突", "Package ID conflicts with a reserved T0 system utility."),
             "hpkg_apt_dependency_unsatisfied" => ("软件包依赖的宿主机系统 APT 包缺失或版本不满足要求，且自动 APT 安装未启用或执行失败", "Required host APT dependencies or minimum versions are unsatisfied and automatic APT installation did not complete."),

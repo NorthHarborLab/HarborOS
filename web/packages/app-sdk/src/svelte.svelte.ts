@@ -6,7 +6,9 @@
 import {
   applyHarborDocumentTheme,
   type GpuProfile,
+  type MotionLevel,
   type ThemeMode,
+  type ThemePreference,
 } from "./bridge";
 import {
   detectInitialLocale,
@@ -19,44 +21,96 @@ import {
 import { detectRecommendedGpuProfile } from "./safeBrowser";
 
 export const ACCENT_PRESETS = [
-  { id: "win-blue", light: "#0067c0", dark: "#60cdff", labelZh: "Windows 默认蓝", labelEn: "Windows Blue" },
-  { id: "seafoam", light: "#008272", dark: "#4ad4c2", labelZh: "海沫青", labelEn: "Seafoam Teal" },
-  { id: "iris", light: "#5c2d91", dark: "#b4a0ff", labelZh: "鸢尾紫", labelEn: "Iris Purple" },
-  { id: "crimson", light: "#a4262c", dark: "#ff99a4", labelZh: "绯红", labelEn: "Crimson" },
-  { id: "forest", light: "#107c10", dark: "#6ccb5f", labelZh: "松林绿", labelEn: "Forest Green" },
-  { id: "slate", light: "#4a5459", dark: "#9fb0b8", labelZh: "岩石灰", labelEn: "Slate Gray" },
+  { id: "win-blue", light: "#0067c0", dark: "#60cdff", labelZh: "Windows 蓝", labelEn: "Windows Blue" },
+  { id: "violet", light: "#7c3aed", dark: "#b4a0ff", labelZh: "紫罗兰", labelEn: "Violet" },
+  { id: "seafoam", light: "#0f766e", dark: "#4ad4c2", labelZh: "松石绿", labelEn: "Seafoam Teal" },
+  { id: "rose", light: "#be185d", dark: "#ff99c2", labelZh: "玫瑰红", labelEn: "Rose" },
+  { id: "sunset", light: "#c2410c", dark: "#ffb37c", labelZh: "落日橙", labelEn: "Sunset Orange" },
+  { id: "slate", light: "#475569", dark: "#9fb0b8", labelZh: "石墨灰", labelEn: "Slate Gray" },
 ] as const;
+
+function resolveSystemTheme(): ThemeMode {
+  if (typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: light)").matches) {
+    return "light";
+  }
+  return "dark";
+}
+
+function isHexColor(value: string | null | undefined): value is string {
+  return typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value);
+}
 
 class HarborEnvironmentState {
   locale = $state<LocaleCode>(detectInitialLocale());
-  theme = $state<ThemeMode>("dark");
+  themePreference = $state<ThemePreference>("dark");
+  systemTheme = $state<ThemeMode>(resolveSystemTheme());
   presetId = $state<string>("win-blue");
+  customAccentColor = $state<string | null>(null);
   timeZoneId = $state<string>("Asia/Shanghai");
   gpuProfile = $state<GpuProfile>(detectRecommendedGpuProfile());
+  motionLevel = $state<MotionLevel>("full");
+
+  readonly theme = $derived<ThemeMode>(
+    this.themePreference === "system" ? this.systemTheme : this.themePreference,
+  );
 
   readonly accentColor = $derived.by(() => {
+    if (isHexColor(this.customAccentColor)) {
+      return this.customAccentColor;
+    }
     const preset = ACCENT_PRESETS.find((p) => p.id === this.presetId) ?? ACCENT_PRESETS[0];
     return this.theme === "dark" ? preset.dark : preset.light;
+  });
+
+  readonly effectiveMotion = $derived.by<MotionLevel>(() => {
+    if (this.motionLevel === "off") {
+      return "off";
+    }
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return this.motionLevel === "reduced" ? "off" : "reduced";
+    }
+    return this.motionLevel;
   });
 
   constructor() {
     if (typeof localStorage !== "undefined") {
       try {
-        const savedTheme = localStorage.getItem("harbor.theme");
-        if (savedTheme === "light" || savedTheme === "dark") {
-          this.theme = savedTheme;
+        const savedPref = localStorage.getItem("harbor.themePreference") ?? localStorage.getItem("harbor.theme");
+        if (savedPref === "light" || savedPref === "dark" || savedPref === "system") {
+          this.themePreference = savedPref;
         }
         const savedPreset = localStorage.getItem("harbor.accentPreset");
         if (savedPreset && ACCENT_PRESETS.some((p) => p.id === savedPreset)) {
           this.presetId = savedPreset;
         }
+        const savedCustom = localStorage.getItem("harbor.customAccent");
+        if (isHexColor(savedCustom)) {
+          this.customAccentColor = savedCustom;
+        }
         const savedGpu = localStorage.getItem("harbor.gpuProfile");
         if (savedGpu === "standard" || savedGpu === "low") {
           this.gpuProfile = savedGpu;
         }
+        const savedMotion = localStorage.getItem("harbor.motionLevel");
+        if (savedMotion === "full" || savedMotion === "reduced" || savedMotion === "off") {
+          this.motionLevel = savedMotion;
+        }
       } catch {
         // Ignore storage errors
       }
+    }
+    if (typeof window !== "undefined" && window.matchMedia) {
+      const mql = window.matchMedia("(prefers-color-scheme: light)");
+      const handler = (ev: MediaQueryListEvent) => {
+        this.systemTheme = ev.matches ? "light" : "dark";
+        if (this.themePreference === "system") {
+          this.syncDocument();
+        }
+      };
+      mql.addEventListener?.("change", handler);
     }
     this.syncDocument();
   }
@@ -71,10 +125,11 @@ class HarborEnvironmentState {
     this.syncDocument();
   }
 
-  setTheme(next: ThemeMode): void {
-    this.theme = next;
+  setTheme(next: ThemePreference): void {
+    this.themePreference = next;
     try {
-      localStorage.setItem("harbor.theme", next);
+      localStorage.setItem("harbor.themePreference", next);
+      localStorage.setItem("harbor.theme", this.theme);
     } catch {
       // Ignore
     }
@@ -84,13 +139,34 @@ class HarborEnvironmentState {
   setAccentPreset(id: string): void {
     if (ACCENT_PRESETS.some((p) => p.id === id)) {
       this.presetId = id;
+      this.customAccentColor = null;
       try {
         localStorage.setItem("harbor.accentPreset", id);
+        localStorage.removeItem("harbor.customAccent");
       } catch {
         // Ignore
       }
       this.syncDocument();
     }
+  }
+
+  setCustomAccent(hex: string | null): void {
+    if (hex && isHexColor(hex)) {
+      this.customAccentColor = hex;
+      try {
+        localStorage.setItem("harbor.customAccent", hex);
+      } catch {
+        // Ignore
+      }
+    } else {
+      this.customAccentColor = null;
+      try {
+        localStorage.removeItem("harbor.customAccent");
+      } catch {
+        // Ignore
+      }
+    }
+    this.syncDocument();
   }
 
   setGpuProfile(profile: GpuProfile): void {
@@ -103,8 +179,76 @@ class HarborEnvironmentState {
     this.syncDocument();
   }
 
+  setMotionLevel(level: MotionLevel): void {
+    this.motionLevel = level;
+    try {
+      localStorage.setItem("harbor.motionLevel", level);
+    } catch {
+      // Ignore
+    }
+    this.syncDocument();
+  }
+
   setTimeZone(tz: string): void {
     this.timeZoneId = tz || "Asia/Shanghai";
+  }
+
+  applyRemoteAppearance(appearance: {
+    themePreference?: ThemePreference;
+    accentPresetId?: string;
+    customAccentColor?: string | null;
+    gpuProfile?: GpuProfile;
+    motionLevel?: MotionLevel;
+    timeZoneId?: string;
+  }): void {
+    if (appearance.themePreference === "light" || appearance.themePreference === "dark" || appearance.themePreference === "system") {
+      this.themePreference = appearance.themePreference;
+      try {
+        localStorage.setItem("harbor.themePreference", appearance.themePreference);
+      } catch {
+        // Ignore
+      }
+    }
+    if (appearance.accentPresetId && ACCENT_PRESETS.some((p) => p.id === appearance.accentPresetId)) {
+      this.presetId = appearance.accentPresetId;
+      try {
+        localStorage.setItem("harbor.accentPreset", appearance.accentPresetId);
+      } catch {
+        // Ignore
+      }
+    }
+    if (appearance.customAccentColor !== undefined) {
+      this.customAccentColor = isHexColor(appearance.customAccentColor) ? appearance.customAccentColor : null;
+      try {
+        if (this.customAccentColor) {
+          localStorage.setItem("harbor.customAccent", this.customAccentColor);
+        } else {
+          localStorage.removeItem("harbor.customAccent");
+        }
+      } catch {
+        // Ignore
+      }
+    }
+    if (appearance.gpuProfile === "standard" || appearance.gpuProfile === "low") {
+      this.gpuProfile = appearance.gpuProfile;
+      try {
+        localStorage.setItem("harbor.gpuProfile", appearance.gpuProfile);
+      } catch {
+        // Ignore
+      }
+    }
+    if (appearance.motionLevel === "full" || appearance.motionLevel === "reduced" || appearance.motionLevel === "off") {
+      this.motionLevel = appearance.motionLevel;
+      try {
+        localStorage.setItem("harbor.motionLevel", appearance.motionLevel);
+      } catch {
+        // Ignore
+      }
+    }
+    if (appearance.timeZoneId) {
+      this.timeZoneId = appearance.timeZoneId;
+    }
+    this.syncDocument();
   }
 
   syncDocument(): void {
@@ -112,6 +256,7 @@ class HarborEnvironmentState {
       theme: this.theme,
       accentColor: this.accentColor,
       gpuProfile: this.gpuProfile,
+      motionLevel: this.effectiveMotion,
       locale: this.locale,
     });
   }

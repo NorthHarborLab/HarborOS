@@ -1,3 +1,4 @@
+import type { HarborFileHandlerDefinition, HarborWidgetDefinition } from "@harbor/app-sdk";
 import { harborEnv } from "@harbor/app-sdk/svelte";
 
 export interface DesktopConfigDto {
@@ -35,11 +36,13 @@ export interface DesktopCatalogItemDto {
   readonly name: string;
   readonly description: string;
   readonly icon: string;
-  readonly version: string;
   readonly defaultSize: { readonly width: number; readonly height: number };
   readonly minSize: { readonly width: number; readonly height: number };
   readonly entryUrl: string | null;
   readonly alwaysAllowed: boolean;
+  readonly widgets?: readonly HarborWidgetDefinition[];
+  readonly fileHandlers?: readonly HarborFileHandlerDefinition[];
+  readonly showOnDesktopByDefault?: boolean;
 }
 
 export interface DesktopStorageEntryDto {
@@ -60,9 +63,10 @@ export interface AdminUserItemDto {
   readonly status: "active" | "disabled";
   readonly totpEnabled: boolean;
   readonly preferredLocale: string;
-  readonly activeSessions: number;
+  readonly timeZoneId?: string;
+  readonly activeSessions?: number;
   readonly grantedAppIds: readonly string[];
-  readonly createdAtMs: number;
+  readonly createdAtMs?: number;
 }
 
 export interface AssignableAppOptionDto {
@@ -70,6 +74,56 @@ export interface AssignableAppOptionDto {
   readonly name: string;
   readonly category: string;
   readonly icon: string;
+}
+
+export interface ProfileResponseDto {
+  readonly account: AdminUserItemDto;
+  readonly displayName: string;
+  readonly email: string | null;
+  readonly phone: string | null;
+  readonly birthday: string | null;
+  readonly notificationPolicyJson: string | null;
+  readonly hasAvatar: boolean;
+  readonly avatarMime: string | null;
+  readonly updatedAtMs: number | null;
+}
+
+export interface SessionItemDto {
+  readonly id: string;
+  readonly userAgent: string;
+  readonly clientIp: string;
+  readonly createdAtMs: number;
+  readonly expiresAtMs: number;
+  readonly sudoUntilMs: number | null;
+  readonly isCurrent: boolean;
+}
+
+export interface SystemStatusResponseDto {
+  readonly coreDb: boolean;
+  readonly secretsDb: boolean;
+  readonly opsDb: boolean;
+  readonly aiDb: boolean;
+  readonly auditStore: boolean;
+  readonly hostAgent: boolean;
+  readonly packageSupervisor: boolean;
+  readonly cronScheduler: boolean;
+  readonly osDescription: string;
+  readonly kernelVersion: string;
+  readonly uptimeSeconds: number;
+  readonly architecture: string;
+}
+
+export interface SystemSettingsDto {
+  readonly sessionDurationHours: number;
+  readonly sudoElevationTtlMinutes: number;
+  readonly requireMfaForSudo: boolean;
+  readonly loginFailureLimit: number;
+  readonly loginLockMinutes: number;
+  readonly passwordMinLength: number;
+  readonly auditRetentionDays: number;
+  readonly defaultLocale: string;
+  readonly defaultTimeZoneId: string;
+  readonly packageIdleTimeoutSeconds: number;
 }
 
 export class HarborApiError extends Error {
@@ -151,12 +205,33 @@ export const kernelApi = {
     requestJson<void>("POST", "/api/auth/password", input),
   elevateSudo: (input: { password: string; totpCode?: string }) =>
     requestJson<AuthMeDto>("POST", "/api/auth/sudo", input),
+  revokeSudo: () => requestJson<void>("DELETE", "/api/auth/sudo"),
   setupTotp: () =>
     requestJson<{ secretBase32: string; otpauthUri: string }>("POST", "/api/auth/totp/setup"),
   enableTotp: (code: string) =>
     requestJson<AuthMeDto>("POST", "/api/auth/totp/enable", { code }),
   disableTotp: (password: string) =>
     requestJson<AuthMeDto>("POST", "/api/auth/totp/disable", { password }),
+
+  getProfile: () => requestJson<ProfileResponseDto>("GET", "/api/auth/profile"),
+  updateProfile: (input: {
+    displayName: string;
+    email: string | null;
+    phone: string | null;
+    birthday: string | null;
+    notificationPolicyJson: string | null;
+  }) => requestJson<void>("PUT", "/api/auth/profile", input),
+  uploadAvatar: (mime: "image/png" | "image/jpeg", contentBase64: string) =>
+    requestJson<void>("PUT", "/api/auth/avatar", { mime, contentBase64 }),
+  deleteAvatar: () => requestJson<void>("DELETE", "/api/auth/avatar"),
+  listSessions: () => requestJson<SessionItemDto[]>("GET", "/api/auth/sessions"),
+  revokeSession: (sessionId: string) =>
+    requestJson<void>("DELETE", `/api/auth/sessions/${encodeURIComponent(sessionId)}`),
+
+  getSystemStatus: () => requestJson<SystemStatusResponseDto>("GET", "/api/system/status"),
+  getSystemSettings: () => requestJson<SystemSettingsDto>("GET", "/api/system/settings"),
+  updateSystemSettings: (input: SystemSettingsDto) =>
+    requestJson<SystemSettingsDto>("PUT", "/api/system/settings", input),
 
   getCatalog: () =>
     requestJson<{ items: DesktopCatalogItemDto[] }>(

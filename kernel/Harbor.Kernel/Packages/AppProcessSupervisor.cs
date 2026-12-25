@@ -112,6 +112,11 @@ public sealed class AppProcessSupervisor(KernelOptions options, SqliteDatabase c
     private Task reaper = Task.CompletedTask;
 
     /// <summary>
+    /// 进程回收任务是否正常运行
+    /// </summary>
+    internal bool IsRunning => !shutdown.IsCancellationRequested && !reaper.IsCompleted;
+
+    /// <summary>
     /// 当前毫秒时间戳
     /// </summary>
     private static long Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();

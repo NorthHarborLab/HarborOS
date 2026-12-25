@@ -385,6 +385,98 @@ public static partial class HpkgArchiveBuilder
                 }
             }
         }
+
+        if (manifest.Widgets is not null)
+        {
+            var widgetIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var widget in manifest.Widgets)
+            {
+                if (widget is null || string.IsNullOrWhiteSpace(widget.Id) || !AppIdPattern.IsMatch(widget.Id))
+                {
+                    throw new InvalidOperationException($"小组件 ID 格式非法: '{widget?.Id}'");
+                }
+
+                if (!widgetIds.Add(widget.Id))
+                {
+                    throw new InvalidOperationException($"小组件 ID 重复: '{widget.Id}'");
+                }
+
+                if (string.IsNullOrWhiteSpace(widget.Name))
+                {
+                    throw new InvalidOperationException($"小组件名称不能为空: '{widget.Id}'");
+                }
+
+                ValidateWidgetSize(widget.DefaultSize, widget.Id, "defaultSize");
+                if (widget.MinSize is not null)
+                {
+                    ValidateWidgetSize(widget.MinSize, widget.Id, "minSize");
+                }
+
+                if (widget.MaxSize is not null)
+                {
+                    ValidateWidgetSize(widget.MaxSize, widget.Id, "maxSize");
+                }
+
+                if (!string.IsNullOrWhiteSpace(widget.Entry))
+                {
+                    ValidateArchiveEntryPath("web/" + widget.Entry.TrimStart('/'));
+                }
+            }
+        }
+
+        if (manifest.FileHandlers is not null)
+        {
+            var handlerIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var handler in manifest.FileHandlers)
+            {
+                if (handler is null || string.IsNullOrWhiteSpace(handler.Id) || !AppIdPattern.IsMatch(handler.Id))
+                {
+                    throw new InvalidOperationException($"文件处理器 ID 格式非法: '{handler?.Id}'");
+                }
+
+                if (!handlerIds.Add(handler.Id))
+                {
+                    throw new InvalidOperationException($"文件处理器 ID 重复: '{handler.Id}'");
+                }
+
+                if (string.IsNullOrWhiteSpace(handler.Name))
+                {
+                    throw new InvalidOperationException($"文件处理器名称不能为空: '{handler.Id}'");
+                }
+
+                var hasExt = handler.Extensions is { Count: > 0 };
+                if (!hasExt && !handler.SupportsDirectories)
+                {
+                    throw new InvalidOperationException($"文件处理器至少需声明 extensions 或 supportsDirectories: '{handler.Id}'");
+                }
+
+                if (handler.Extensions is not null)
+                {
+                    foreach (var ext in handler.Extensions)
+                    {
+                        if (string.IsNullOrWhiteSpace(ext) ||
+                            (ext != "*" && (!ext.StartsWith('.') || ext.Length < 2 || ext.Contains('/', StringComparison.Ordinal))))
+                        {
+                            throw new InvalidOperationException($"文件扩展名格式非法: '{ext}'");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// 校验桌面小组件网格尺寸是否在合法范围 1..12 内
+    /// </summary>
+    /// <param name="size">待校验网格尺寸</param>
+    /// <param name="widgetId">所属小组件标识</param>
+    /// <param name="fieldName">字段名称</param>
+    private static void ValidateWidgetSize(HarborWidgetSize size, string widgetId, string fieldName)
+    {
+        if (size.Columns < 1 || size.Columns > 12 || size.Rows < 1 || size.Rows > 12)
+        {
+            throw new InvalidOperationException($"小组件 '{widgetId}' 的 {fieldName} 越界 (要求 1..12)");
+        }
     }
 
     /// <summary>

@@ -201,102 +201,90 @@ public sealed partial class HpkgPackageInstaller
     }
 
     /// <summary>
-    /// 扫描本地软件仓库目录中的 .hpkg 文件并解析摘要元数据, 签名可信状态与宿主机 APT 依赖状态
+    /// 验证软件包文件名是否为独立路径段
     /// </summary>
-    /// <param name="trustedPublishers">当前受信任公钥字典 (KeyId -> PEM)</param>
-    /// <param name="installedVersions">当前已安装激活版本字典 (AppId -> Version)</param>
-    /// <param name="locale">当前请求语言标识</param>
-    /// <param name="ct">取消令牌</param>
-    /// <returns>软件源包列表</returns>
-    public async Task<StoreCatalogPackageDto[]> ScanCatalogPackagesAsync(
-        IReadOnlyDictionary<string, string> trustedPublishers,
-        IReadOnlyDictionary<string, string> installedVersions,
-        string locale,
-        CancellationToken ct = default)
-    {
-        Directory.CreateDirectory(_options.PackagesCatalogDirectory);
-        var parsedItems = new List<(string FileName, HarborPackageManifest Manifest, HarborPackageSignature Sig, bool Trusted)>();
-        var distinctSpecs = new Dictionary<string, HostAptDependencySpec>(StringComparer.Ordinal);
+    /// <param name="name">仓库文件名</param>
+    /// <returns>文件名是否安全</returns>
+    internal static bool ValidPackageName(string? name) =>
+        !string.IsNullOrWhiteSpace(name) && name.EndsWith(".hpkg", StringComparison.OrdinalIgnoreCase) &&
+        name.IndexOfAny(['/', '\\', ':', '\0']) < 0 && !name.Contains("..", StringComparison.Ordinal);
 
-        foreach (var filePath in Directory.EnumerateFiles(_options.PackagesCatalogDirectory, "*.hpkg"))
+    /// <summary>
+    /// 扫描本地软件包并原子更新内置仓库索引
+    /// </summary>
+    /// <param name="directory">自定义仓库目录或空值</param>
+    /// <param name="publishers">受信任的发布者密钥</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>仓库索引和已验签的文件名</returns>
+    internal async Task<(HarborRepositoryIndexDto Index, HashSet<string> Trusted)> ScanCatalogPackagesAsync(
+        string? directory, IReadOnlyDictionary<string, string>? publishers, CancellationToken ct)
+    {
+        var root = directory ?? _options.PackagesCatalogDirectory;
+        if (directory == null)
         {
+            Directory.CreateDirectory(root);
+        }
+
+        var packages = new List<HarborRepositoryPackageItemDto>();
+        var trusted = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var path in Directory.EnumerateFiles(root, "*.hpkg").Order(StringComparer.Ordinal))
+        {
+            ct.ThrowIfCancellationRequested();
+            var name = Path.GetFileName(path);
             try
             {
-                using var fs = File.OpenRead(filePath);
-                using var zip = new ZipArchive(fs, ZipArchiveMode.Read);
-                var manifestEntry = zip.GetEntry("manifest.json");
-                var sigEntry = zip.GetEntry("signature.json");
-                if (manifestEntry is null || sigEntry is null)
+                if (!ValidPackageName(name) || File.ResolveLinkTarget(path, false) != null)
                 {
                     continue;
                 }
 
-                HarborPackageManifest? manifest;
-                using (var ms = manifestEntry.Open())
-                {
-                    manifest = JsonSerializer.Deserialize(ms, HarborAppSdkJsonContext.Default.HarborPackageManifest);
-                }
-
-                HarborPackageSignature? sig;
-                using (var ss = sigEntry.Open())
-                {
-                    sig = JsonSerializer.Deserialize(ss, HarborAppSdkJsonContext.Default.HarborPackageSignature);
-                }
-
-                if (manifest is null || sig is null)
+                await using var file = File.OpenRead(path);
+                if (file.Length > MaxTotalBytes)
                 {
                     continue;
                 }
 
-                if (manifest.AptDependencies is not null)
+                var (_, sig, manifest) = ParseAndVerifyArchiveStructure(file);
+                file.Position = 0;
+                var hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(file, ct));
+                if (publishers != null && publishers.TryGetValue(sig.KeyId, out var pem) &&
+                    PackageSigner.VerifyDetached(BuildCanonicalDigestPayload(sig.Files), sig.Signature, pem))
                 {
-                    foreach (var dep in manifest.AptDependencies)
-                    {
-                        if (HostAptDependencyProbe.IsValidSpec(dep.Package, dep.MinVersion))
-                        {
-                            var key = $"{dep.Package.Trim()}|{dep.MinVersion?.Trim() ?? string.Empty}";
-                            distinctSpecs.TryAdd(key, new HostAptDependencySpec(dep.Package.Trim(), dep.MinVersion?.Trim()));
-                        }
-                    }
+                    trusted.Add(name);
                 }
 
-                var trusted = trustedPublishers.TryGetValue(sig.KeyId, out var pem) &&
-                              PackageSigner.VerifyDetached(BuildCanonicalDigestPayload(sig.Files), sig.Signature, pem);
-                parsedItems.Add((Path.GetFileName(filePath), manifest, sig, trusted));
+                packages.Add(new(manifest.Id, manifest.Name, manifest.Description, manifest.Version, manifest.Icon,
+                    manifest.Backend != null, name, Uri.EscapeDataString(name), file.Length, hash, sig.KeyId,
+                    manifest.Capabilities.ToArray(), manifest.AptDependencies?.ToArray() ?? [],
+                    manifest.Widgets?.ToArray() ?? [], manifest.FileHandlers?.ToArray() ?? [], manifest.Locales, "apps"));
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException)
+            catch (Exception ex) when (ex is HpkgInstallException or IOException or InvalidDataException or
+                UnauthorizedAccessException or FormatException or CryptographicException)
             {
+                // 单个损坏的归档不应阻断其他软件包的同步
             }
         }
 
-        var statusLookup = await BatchCheckSpecsLookupAsync(distinctSpecs.Values.ToArray(), ct);
-        var list = new List<StoreCatalogPackageDto>(parsedItems.Count);
-
-        foreach (var (fileName, manifest, sig, trusted) in parsedItems)
+        var index = new HarborRepositoryIndexDto(1, "Harbor", "", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), packages.ToArray());
+        if (directory == null)
         {
-            var localized = manifest.Locales?.GetValueOrDefault(locale);
-            installedVersions.TryGetValue(manifest.Id, out var currentVer);
-            var aptStatuses = ResolveMappedAptStatuses(manifest.AptDependencies, statusLookup);
+            var temp = Path.Combine(root, Path.GetRandomFileName());
+            try
+            {
+                await using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    await JsonSerializer.SerializeAsync(output, index, KernelJsonContext.Default.HarborRepositoryIndexDto, ct);
+                }
 
-            list.Add(new StoreCatalogPackageDto(
-                fileName,
-                manifest.Id,
-                localized?.Name ?? manifest.Name,
-                localized?.Description ?? manifest.Description,
-                manifest.Version,
-                manifest.Icon,
-                HasBackend: manifest.Backend is not null,
-                sig.KeyId,
-                trusted,
-                manifest.Capabilities.ToArray(),
-                aptStatuses,
-                currentVer));
+                File.Move(temp, Path.Combine(root, "index.json"), true);
+            }
+            finally
+            {
+                File.Delete(temp);
+            }
         }
 
-        return list
-            .OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
-            .ThenByDescending(p => p.Version, StringComparer.Ordinal)
-            .ToArray();
+        return (index, trusted);
     }
 
     /// <summary>
@@ -387,6 +375,7 @@ public sealed partial class HpkgPackageInstaller
     /// <param name="autoInstallAptDependencies">存在未满足 APT 依赖时是否自动触发 APT 安装升级</param>
     /// <param name="actorAccountId">执行安装的管理员账号雪花 ID</param>
     /// <param name="actorUsername">执行安装的管理员用户名</param>
+    /// <param name="expected">软件源选定的元数据</param>
     /// <param name="ct">取消令牌</param>
     /// <returns>安装成功的软件清单, 发布者指纹与可选 APT 终端日志</returns>
     public async Task<(HarborPackageManifest Manifest, string PublisherKeyId, string? AptInstallLog)> InstallAsync(
@@ -395,9 +384,15 @@ public sealed partial class HpkgPackageInstaller
         bool autoInstallAptDependencies,
         long actorAccountId,
         string actorUsername,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        HarborRepositoryPackageItemDto? expected = null)
     {
         var (entries, sigDoc, manifest) = ParseAndVerifyArchiveStructure(hpkgStream);
+        if (expected != null && (manifest.Id != expected.AppId || manifest.Version != expected.Version ||
+            sigDoc.KeyId != expected.PublisherKeyId))
+        {
+            throw new HpkgInstallException(400, "hpkg_invalid_package", "Repository metadata mismatch");
+        }
 
         var trustedPem = await _coreDb.QuerySingleOrDefaultAsync(
             "SELECT public_key_pem FROM trusted_publishers WHERE key_id = $id",
@@ -647,6 +642,13 @@ public sealed partial class HpkgPackageInstaller
 
         var deleted = await _coreDb.ExecuteInWriteTransactionAsync(async (tx, token) =>
         {
+            if (await tx.QueryScalarInt64Async("SELECT EXISTS(SELECT 1 FROM installed_apps WHERE app_id=$id)",
+                p => p.AddWithValue("$id", appId), token) == 0)
+            {
+                return 0;
+            }
+
+            await tx.ExecuteAsync("DELETE FROM desktop_storage WHERE app_id = $id", p => p.AddWithValue("$id", appId), token);
             await tx.ExecuteAsync("DELETE FROM user_app_grants WHERE app_id = $id", p => p.AddWithValue("$id", appId), token);
             return await tx.ExecuteAsync("DELETE FROM installed_apps WHERE app_id = $id", p => p.AddWithValue("$id", appId), token);
         }, ct);
@@ -676,7 +678,7 @@ public sealed partial class HpkgPackageInstaller
     /// </summary>
     /// <param name="hpkgStream">归档流</param>
     /// <returns>条目字典, 签名对象与清单对象元组</returns>
-    private static (SortedDictionary<string, byte[]> Entries, HarborPackageSignature Sig, HarborPackageManifest Manifest)
+    internal static (SortedDictionary<string, byte[]> Entries, HarborPackageSignature Sig, HarborPackageManifest Manifest)
         ParseAndVerifyArchiveStructure(Stream hpkgStream)
     {
         SortedDictionary<string, byte[]> entries;
@@ -730,23 +732,80 @@ public sealed partial class HpkgPackageInstaller
         }
 
         if (!string.Equals(sigDoc.Algorithm, "ecdsa-p256-sha256", StringComparison.Ordinal) ||
-            sigDoc.Files.Count != entries.Count - 1)
+            string.IsNullOrWhiteSpace(sigDoc.KeyId) || string.IsNullOrWhiteSpace(sigDoc.Signature) ||
+            sigDoc.Files == null || sigDoc.Files.Count != entries.Count - 1)
         {
             throw new HpkgInstallException(400, "hpkg_invalid_package", "Signature metadata mismatch");
         }
 
+        var covered = new HashSet<string>(StringComparer.Ordinal);
         foreach (var digest in sigDoc.Files)
         {
-            if (!entries.TryGetValue(digest.Path, out var actual) ||
+            if (digest == null || string.IsNullOrEmpty(digest.Path) || digest.Path == "signature.json" ||
+                !covered.Add(digest.Path) || !entries.TryGetValue(digest.Path, out var actual) ||
                 actual.LongLength != digest.SizeBytes ||
                 !string.Equals(Convert.ToHexStringLower(SHA256.HashData(actual)), digest.Sha256, StringComparison.Ordinal))
             {
-                throw new HpkgInstallException(400, "hpkg_invalid_package", $"Digest mismatch: {digest.Path}");
+                throw new HpkgInstallException(400, "hpkg_invalid_package", $"Digest mismatch: {digest?.Path}");
             }
         }
 
         ValidateManifest(manifest, entries);
         return (entries, sigDoc, manifest);
+    }
+
+    /// <summary>
+    /// 检查小组件尺寸和入口以及文件处理器的匹配范围
+    /// </summary>
+    /// <param name="widgets">小组件列表</param>
+    /// <param name="handlers">文件处理器列表</param>
+    /// <param name="entries">安装时归档内容</param>
+    /// <returns>扩展定义是否合法</returns>
+    internal static bool ValidExtensions(IReadOnlyList<HarborWidgetDefinition>? widgets,
+        IReadOnlyList<HarborFileHandlerDefinition>? handlers, SortedDictionary<string, byte[]>? entries = null)
+    {
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var widget in widgets ?? [])
+        {
+            if (widget == null || string.IsNullOrWhiteSpace(widget.Id) || !AppIdRegex.IsMatch(widget.Id) ||
+                !ids.Add(widget.Id) || string.IsNullOrWhiteSpace(widget.Name) || widget.DefaultSize == null ||
+                widget.Popover is { Width: <= 0 } or { Height: <= 0 })
+            {
+                return false;
+            }
+
+            var min = widget.MinSize ?? new HarborWidgetSize(1, 1);
+            var max = widget.MaxSize ?? new HarborWidgetSize(12, 12);
+            var size = widget.DefaultSize;
+            if (min.Columns < 1 || min.Rows < 1 || max.Columns > 12 || max.Rows > 12 ||
+                size.Columns < min.Columns || size.Columns > max.Columns || size.Rows < min.Rows || size.Rows > max.Rows)
+            {
+                return false;
+            }
+
+            if (widget.Entry is { } entry && (string.IsNullOrWhiteSpace(entry) || entry.Contains('\\') ||
+                entry.Contains(':') || entry.StartsWith("//", StringComparison.Ordinal) ||
+                entry.TrimStart('/').Split('/').Any(s => s is "" or "." or "..") ||
+                (entries != null && !entries.ContainsKey("web/" + entry.TrimStart('/')))))
+            {
+                return false;
+            }
+        }
+
+        ids.Clear();
+        foreach (var handler in handlers ?? [])
+        {
+            if (handler == null || string.IsNullOrWhiteSpace(handler.Id) || !AppIdRegex.IsMatch(handler.Id) ||
+                !ids.Add(handler.Id) || string.IsNullOrWhiteSpace(handler.Name) ||
+                (!handler.SupportsDirectories && handler.Extensions is not { Count: > 0 }) ||
+                handler.Extensions?.Any(e => e != "*" && (string.IsNullOrWhiteSpace(e) || e.Length < 2 ||
+                    !e.StartsWith('.') || e.Contains('/') || e.Contains('\\') || e.Any(char.IsWhiteSpace))) == true)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -756,7 +815,9 @@ public sealed partial class HpkgPackageInstaller
     /// <param name="entries">归档条目集合</param>
     private static void ValidateManifest(HarborPackageManifest manifest, SortedDictionary<string, byte[]> entries)
     {
-        if (manifest.SchemaVersion != 1 ||
+        if (manifest.SchemaVersion != 1 || manifest.Version == "." || manifest.DefaultSize == null ||
+            manifest.MinSize == null || manifest.Capabilities == null || string.IsNullOrWhiteSpace(manifest.WebEntry) ||
+            !ValidExtensions(manifest.Widgets, manifest.FileHandlers, entries) ||
             string.IsNullOrWhiteSpace(manifest.Id) ||
             !AppIdRegex.IsMatch(manifest.Id) ||
             string.IsNullOrWhiteSpace(manifest.Name) ||

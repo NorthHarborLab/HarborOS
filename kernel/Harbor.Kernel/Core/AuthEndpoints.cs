@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Harbor.Crypto;
 using Harbor.Kernel.Contracts;
 using Harbor.Sqlite;
@@ -33,6 +34,14 @@ internal sealed partial class CoreApi
             await api.Password(await api.Read(KernelJsonContext.Default.PasswordRequest)), "user.password")));
         routes.MapPost("/auth/sudo", invoke(async api => await api.Audited(
             await api.Sudo(await api.Read(KernelJsonContext.Default.SudoRequest)), "auth.sudo")));
+        routes.MapDelete("/auth/sudo", invoke(api => api.RevokeSudo()));
+        routes.MapGet("/auth/profile", invoke(api => api.WithAccess(null, api.Profile)));
+        routes.MapPut("/auth/profile", invoke(async api => await api.SaveProfile(await api.Read(KernelJsonContext.Default.UpdateProfileRequest))));
+        routes.MapGet("/auth/avatar", invoke(api => api.WithAccess(null, api.Avatar)));
+        routes.MapPut("/auth/avatar", invoke(api => api.WithAccess(null, api.UploadAvatar)));
+        routes.MapDelete("/auth/avatar", invoke(api => api.SaveAvatar(null)));
+        routes.MapGet("/auth/sessions", invoke(api => api.WithAccess(null, api.Sessions)));
+        routes.MapDelete("/auth/sessions/{sessionId}", invoke(api => api.RevokeSession()));
         routes.MapPost("/auth/totp/setup", invoke(api => api.Setup()));
         routes.MapPost("/auth/totp/enable", invoke(async api => await api.Enable(await api.Read(KernelJsonContext.Default.TotpEnableRequest))));
         routes.MapPost("/auth/totp/disable", invoke(async api => await api.Disable(await api.Read(KernelJsonContext.Default.TotpDisableRequest))));
@@ -137,7 +146,7 @@ internal sealed partial class CoreApi
     private async Task<IResult> Issue(SqliteWriteSession tx, long id)
     {
         var token = Base64UrlCodec.Encode(RandomNumberGenerator.GetBytes(32));
-        var ttl = TimeSpan.FromDays(7);
+        var ttl = TimeSpan.FromHours((await ReadSettings(tx)).SessionDurationHours);
         var now = Now;
         await tx.ExecuteAsync("""
             INSERT INTO sessions(id, account_id, token_hash, user_agent, client_ip, expires_at_ms, created_at_ms)
@@ -269,9 +278,15 @@ internal sealed partial class CoreApi
             return failure;
         }
 
+        var settings = await ReadSettings(tx);
+        if (settings.RequireMfaForSudo && !User.Profile.TotpEnabled)
+        {
+            return Error(403, "mfa_totp_required");
+        }
+
         await tx.ExecuteAsync("UPDATE sessions SET sudo_until_ms=$until WHERE id=$sid", p =>
         {
-            p.AddWithValue("$until", Now + 900_000);
+            p.AddWithValue("$until", Now + settings.SudoElevationTtlMinutes * 60_000L);
             p.AddWithValue("$sid", User.Session);
         }, Ct);
         return await Identity(tx);
@@ -373,5 +388,197 @@ internal sealed partial class CoreApi
 
         await tx.ExecuteAsync("DELETE FROM totp_factors WHERE account_id=$id", p => p.AddWithValue("$id", User.Profile.Id), Ct);
         return await Identity(tx);
+    });
+
+    /// <summary>
+    /// 撤销当前会话的提权
+    /// </summary>
+    /// <returns>操作结果</returns>
+    private Task<IResult> RevokeSudo() => Write(async tx =>
+    {
+        await tx.ExecuteAsync("UPDATE sessions SET sudo_until_ms=NULL WHERE id=$id",
+            p => p.AddWithValue("$id", User.Session), Ct);
+        return Results.NoContent();
+    });
+
+    /// <summary>
+    /// 读取当前账号资料
+    /// </summary>
+    /// <returns>个人资料响应</returns>
+    private async Task<IResult> Profile()
+    {
+        var account = User.Profile;
+        var profile = await db.QuerySingleOrDefaultAsync("""
+            SELECT email,phone,birthday,notification_policy_json,avatar_bytes IS NOT NULL,avatar_mime,updated_at_ms
+            FROM account_profiles WHERE account_id=$id
+            """, r => new ProfileResponse(account, account.DisplayName, r.GetNullableString(0), r.GetNullableString(1),
+                r.GetNullableString(2), r.GetNullableString(3), r.GetBoolean(4), r.GetNullableString(5), r.GetInt64(6)),
+            p => p.AddWithValue("$id", account.Id), Ct);
+        return Results.Json(profile ?? new ProfileResponse(account, account.DisplayName, null, null, null, null, false, null, null),
+            KernelJsonContext.Default.ProfileResponse);
+    }
+
+    /// <summary>
+    /// 同时保存显示名与扩展资料
+    /// </summary>
+    /// <param name="input">资料请求</param>
+    /// <returns>保存结果</returns>
+    private Task<IResult> SaveProfile(UpdateProfileRequest input) => Write(async tx =>
+    {
+        if (string.IsNullOrWhiteSpace(input.DisplayName) || input.DisplayName.Length > 128 ||
+            input.Email is { Length: > 254 } || input.Phone is { Length: > 64 } ||
+            input.NotificationPolicyJson is { Length: > 16384 } ||
+            (!string.IsNullOrEmpty(input.Birthday) && !DateOnly.TryParseExact(input.Birthday, "yyyy-MM-dd",
+                System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _)))
+        {
+            return Error();
+        }
+
+        if (input.NotificationPolicyJson is { } policy)
+        {
+            using var document = JsonDocument.Parse(policy);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return Error();
+            }
+        }
+
+        await tx.ExecuteAsync("""
+            UPDATE accounts SET display_name=$name,updated_at_ms=$now WHERE id=$id;
+            INSERT INTO account_profiles(account_id,email,phone,birthday,notification_policy_json,updated_at_ms)
+            VALUES($id,$email,$phone,$birthday,$policy,$now)
+            ON CONFLICT(account_id) DO UPDATE SET email=$email,phone=$phone,birthday=$birthday,
+                notification_policy_json=$policy,updated_at_ms=$now
+            """, p =>
+        {
+            p.AddWithValue("$id", User.Profile.Id);
+            p.AddWithValue("$name", input.DisplayName.Trim());
+            p.AddWithValue("$email", (object?)input.Email ?? DBNull.Value);
+            p.AddWithValue("$phone", (object?)input.Phone ?? DBNull.Value);
+            p.AddWithValue("$birthday", (object?)input.Birthday ?? DBNull.Value);
+            p.AddWithValue("$policy", (object?)input.NotificationPolicyJson ?? DBNull.Value);
+            p.AddWithValue("$now", Now);
+        }, Ct);
+        return Results.NoContent();
+    });
+
+    /// <summary>
+    /// 读取当前账号的头像
+    /// </summary>
+    /// <returns>图片或未找到响应</returns>
+    private async Task<IResult> Avatar()
+    {
+        var image = await db.QuerySingleOrDefaultAsync("""
+            SELECT avatar_bytes,avatar_mime FROM account_profiles WHERE account_id=$id AND avatar_bytes IS NOT NULL
+            """, r => (Bytes: r.GetBytes(0), Mime: r.GetString(1)), p => p.AddWithValue("$id", User.Profile.Id), Ct);
+        context.Response.Headers.XContentTypeOptions = "nosniff";
+        return image.Bytes == null ? Error(404, "not_found") : Results.Bytes(image.Bytes, image.Mime);
+    }
+
+    /// <summary>
+    /// 在解码前限制头像请求体的大小
+    /// </summary>
+    /// <returns>上传结果</returns>
+    private async Task<IResult> UploadAvatar()
+    {
+        var limit = context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
+        if (limit is { IsReadOnly: false })
+        {
+            limit.MaxRequestBodySize = 3 * 1024 * 1024;
+        }
+
+        return await SaveAvatar(await Read(KernelJsonContext.Default.UploadAvatarRequest));
+    }
+
+    /// <summary>
+    /// 验证并替换或清空当前头像
+    /// </summary>
+    /// <param name="input">头像数据或空值</param>
+    /// <returns>操作结果</returns>
+    private Task<IResult> SaveAvatar(UploadAvatarRequest? input) => Write(async tx =>
+    {
+        byte[]? bytes = null;
+        if (input != null)
+        {
+            if (input.ContentBase64 is not { Length: > 0 and <= 2796204 } || input.Mime is not ("image/png" or "image/jpeg"))
+            {
+                return Error();
+            }
+
+            try
+            {
+                bytes = Convert.FromBase64String(input.ContentBase64);
+            }
+            catch (FormatException)
+            {
+                return Error();
+            }
+
+            byte[] header = input.Mime == "image/png" ? [137, 80, 78, 71, 13, 10, 26, 10] : [255, 216, 255];
+            if (bytes.Length > 2 * 1024 * 1024 || !bytes.AsSpan().StartsWith(header) ||
+                (input.Mime == "image/png" ? bytes.Length < 45 || !bytes.AsSpan(12, 4).SequenceEqual("IHDR"u8) :
+                    bytes.Length < 4 || bytes[^2] != 255 || bytes[^1] != 217))
+            {
+                return Error();
+            }
+        }
+
+        await tx.ExecuteAsync("""
+            INSERT INTO account_profiles(account_id,avatar_mime,avatar_bytes,updated_at_ms) VALUES($id,$mime,$bytes,$now)
+            ON CONFLICT(account_id) DO UPDATE SET avatar_mime=$mime,avatar_bytes=$bytes,updated_at_ms=$now
+            """, p =>
+        {
+            p.AddWithValue("$id", User.Profile.Id);
+            p.AddWithValue("$mime", (object?)input?.Mime ?? DBNull.Value);
+            p.AddWithValue("$bytes", (object?)bytes ?? DBNull.Value);
+            p.AddWithValue("$now", Now);
+        }, Ct);
+        return Results.NoContent();
+    });
+
+    /// <summary>
+    /// 列出当前账号未过期且未撤销的会话
+    /// </summary>
+    /// <returns>有效会话列表</returns>
+    private async Task<IResult> Sessions()
+    {
+        var sessions = await db.QueryListAsync("""
+            SELECT id,user_agent,client_ip,created_at_ms,expires_at_ms,sudo_until_ms FROM sessions
+            WHERE account_id=$id AND revoked_at_ms IS NULL AND expires_at_ms>$now ORDER BY created_at_ms DESC
+            """, r => new SessionDto(r.GetString(0), r.GetString(1), r.GetString(2), r.GetInt64(3), r.GetInt64(4),
+                r.GetNullableInt64(5), r.GetInt64(0) == User.Session), p =>
+        {
+            p.AddWithValue("$id", User.Profile.Id);
+            p.AddWithValue("$now", Now);
+        }, Ct);
+        return Results.Json(sessions.ToArray(), KernelJsonContext.Default.SessionDtoArray);
+    }
+
+    /// <summary>
+    /// 仅撤销本人持有的会话
+    /// </summary>
+    /// <returns>撤销结果</returns>
+    private Task<IResult> RevokeSession() => Write(async tx =>
+    {
+        if (!SnowflakeId.TryParse(context.Request.RouteValues["sessionId"] as string, out var id))
+        {
+            return Error();
+        }
+
+        var changed = await tx.ExecuteAsync("""
+            UPDATE sessions SET revoked_at_ms=$now,sudo_until_ms=NULL
+            WHERE account_id=$account AND id=$id AND revoked_at_ms IS NULL
+            """, p =>
+        {
+            p.AddWithValue("$id", id);
+            p.AddWithValue("$account", User.Profile.Id);
+            p.AddWithValue("$now", Now);
+        }, Ct);
+        if (id == User.Session)
+        {
+            context.Response.Cookies.Delete(CookieName, new CookieOptions { Path = "/", Secure = context.Request.IsHttps });
+        }
+
+        return changed == 0 ? Error(404, "not_found") : Results.NoContent();
     });
 }

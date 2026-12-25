@@ -1,3 +1,4 @@
+import type { HarborFileHandlerDefinition, HarborWidgetDefinition } from "@harbor/app-sdk";
 import { harborEnv } from "@harbor/app-sdk/svelte";
 import { HarborApiError } from "./api";
 
@@ -49,6 +50,27 @@ export interface HostAptDependencyStatusDto {
   readonly satisfied: boolean;
 }
 
+export interface PackageSourceDto {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: "local" | "http";
+  readonly url: string;
+  readonly enabled: boolean;
+  readonly isBuiltin: boolean;
+  readonly lastSyncedAtMs: number | null;
+  readonly lastError: string | null;
+  readonly packageCount: number;
+  readonly createdAtMs: number;
+  readonly updatedAtMs: number;
+}
+
+export interface UpsertPackageSourceInput {
+  readonly name: string;
+  readonly kind: "local" | "http";
+  readonly url: string;
+  readonly enabled: boolean;
+}
+
 export interface InstalledAppDto {
   readonly appId: string;
   readonly name: string;
@@ -70,6 +92,8 @@ export interface InstalledAppDto {
   readonly aptDependencies: readonly HostAptDependencyStatusDto[];
   readonly installedAtMs: number;
   readonly updatedAtMs: number;
+  readonly widgets?: readonly HarborWidgetDefinition[];
+  readonly fileHandlers?: readonly HarborFileHandlerDefinition[];
   readonly aptInstallLog?: string | null;
 }
 
@@ -86,6 +110,13 @@ export interface StoreCatalogPackageDto {
   readonly capabilities: readonly string[];
   readonly aptDependencies: readonly HostAptDependencyStatusDto[];
   readonly installedVersion: string | null;
+  readonly sourceId: string;
+  readonly sourceName: string;
+  readonly downloadUrl?: string | null;
+  readonly sizeBytes?: number;
+  readonly sha256?: string | null;
+  readonly widgets?: readonly HarborWidgetDefinition[];
+  readonly fileHandlers?: readonly HarborFileHandlerDefinition[];
 }
 
 export interface TrustedPublisherDto {
@@ -100,6 +131,7 @@ export interface AppStoreOverviewResponse {
   readonly installed: readonly InstalledAppDto[];
   readonly catalog: readonly StoreCatalogPackageDto[];
   readonly publishers: readonly TrustedPublisherDto[];
+  readonly sources: readonly PackageSourceDto[];
 }
 
 export interface HpkgPreflightResponse {
@@ -132,6 +164,24 @@ export const appStoreApi = {
       method: "POST",
       body: JSON.stringify({
         packageFileName,
+        grantedCapabilities,
+        autoInstallAptDependencies,
+      }),
+    }),
+
+  installFromSource: (
+    sourceId: string,
+    appId: string,
+    version: string,
+    grantedCapabilities: readonly string[],
+    autoInstallAptDependencies = true,
+  ) =>
+    requestJson<InstalledAppDto>("/api/system/apps/install-source", {
+      method: "POST",
+      body: JSON.stringify({
+        sourceId,
+        appId,
+        version,
         grantedCapabilities,
         autoInstallAptDependencies,
       }),
@@ -184,4 +234,29 @@ export const appStoreApi = {
     requestJson<void>(`/api/system/apps/publishers/${encodeURIComponent(keyId)}`, {
       method: "DELETE",
     }),
+
+  createSource: (input: UpsertPackageSourceInput) =>
+    requestJson<PackageSourceDto>("/api/system/apps/sources", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  updateSource: (sourceId: string, input: UpsertPackageSourceInput) =>
+    requestJson<PackageSourceDto>(`/api/system/apps/sources/${encodeURIComponent(sourceId)}`, {
+      method: "PUT",
+      body: JSON.stringify(input),
+    }),
+
+  refreshSource: (sourceId: string) =>
+    requestJson<PackageSourceDto>(`/api/system/apps/sources/${encodeURIComponent(sourceId)}/refresh`, {
+      method: "POST",
+      body: "{}",
+    }),
+
+  deleteSource: (sourceId: string) =>
+    requestJson<void>(`/api/system/apps/sources/${encodeURIComponent(sourceId)}`, {
+      method: "DELETE",
+    }),
+
+  getLocalRepoIndex: () => requestJson<unknown>("/api/system/apps/local-repo/index.json"),
 };

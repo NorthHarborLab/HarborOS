@@ -63,7 +63,10 @@ internal sealed partial class CoreApi
             var text = manifest.Locales?.GetValueOrDefault(locale);
             var url = $"{origin}/packages/{package.Id}/{package.Version}/{manifest.WebEntry.TrimStart('/')}";
             items.Add(new(package.Id, text?.Name ?? manifest.Name, "package", "apps", manifest.Icon,
-                manifest.DefaultSize, manifest.MinSize, false, url, text?.Description ?? manifest.Description));
+                manifest.DefaultSize, manifest.MinSize, false, url, text?.Description ?? manifest.Description,
+                manifest.Widgets?.Select(w => w with { Name = w.Locales?.GetValueOrDefault(locale)?.Name ?? w.Name }).ToArray() ?? [],
+                manifest.FileHandlers?.Select(h => h with { Name = h.Locales?.GetValueOrDefault(locale)?.Name ?? h.Name }).ToArray() ?? [],
+                true));
         }
 
         var grants = User.Profile.GrantedAppIds.ToHashSet(StringComparer.Ordinal);
