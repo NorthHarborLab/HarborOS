@@ -1,0 +1,21 @@
+[Unit]
+Description=HarborOS Linux Privileged HostAgent (Native AOT)
+After=local-fs.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+RuntimeDirectory=harbor
+RuntimeDirectoryMode=0755
+UMask=0077
+ProtectKernelModules=true
+MemoryAccounting=true
+MemoryHigh=48M
+MemoryMax=96M
+ExecStart=/opt/harbor/harbor-host-agent --socket /run/harbor/host-agent.sock
+Restart=on-failure
+RestartSec=2s
+
+[Install]
+WantedBy=multi-user.target

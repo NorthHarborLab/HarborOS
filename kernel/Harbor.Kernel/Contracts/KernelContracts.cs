@@ -46,11 +46,35 @@ public sealed record KernelErrorResponse(
 /// </summary>
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    DefaultIgnoreCondition = JsonIgnoreCondition.Never,
     WriteIndented = false)]
 [JsonSerializable(typeof(HealthResponse))]
 [JsonSerializable(typeof(DesktopConfigResponse))]
 [JsonSerializable(typeof(KernelErrorResponse))]
+[JsonSerializable(typeof(BootstrapStatusResponse))]
+[JsonSerializable(typeof(BootstrapRequest))]
+[JsonSerializable(typeof(LoginRequest))]
+[JsonSerializable(typeof(PreferencesRequest))]
+[JsonSerializable(typeof(PasswordRequest))]
+[JsonSerializable(typeof(SudoRequest))]
+[JsonSerializable(typeof(TotpSetupResponse))]
+[JsonSerializable(typeof(TotpEnableRequest))]
+[JsonSerializable(typeof(TotpDisableRequest))]
+[JsonSerializable(typeof(AuthMeResponse))]
+[JsonSerializable(typeof(DesktopCatalogItemDto))]
+[JsonSerializable(typeof(DesktopCatalogResponse))]
+[JsonSerializable(typeof(DesktopStorageEntryDto))]
+[JsonSerializable(typeof(DesktopStorageResponse))]
+[JsonSerializable(typeof(DesktopMutationDto))]
+[JsonSerializable(typeof(DesktopMutationRequest))]
+[JsonSerializable(typeof(DesktopMutationResponse))]
+[JsonSerializable(typeof(AssignableAppOptionDto))]
+[JsonSerializable(typeof(AdminUserItemDto))]
+[JsonSerializable(typeof(AdminUsersResponse))]
+[JsonSerializable(typeof(CreateUserRequest))]
+[JsonSerializable(typeof(UpdateUserRequest))]
+[JsonSerializable(typeof(ResetPasswordRequest))]
+[JsonSerializable(typeof(string[]))]
 public sealed partial class KernelJsonContext : JsonSerializerContext
 {
 }

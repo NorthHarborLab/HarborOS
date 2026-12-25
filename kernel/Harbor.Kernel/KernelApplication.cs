@@ -1,5 +1,5 @@
 using System.Net;
-using System.Security.Cryptography;
+using Harbor.Kernel.Core;
 using Harbor.Crypto;
 using Harbor.HostBridge;
 using Harbor.Kernel.Configuration;
@@ -75,8 +75,8 @@ public static class KernelApplication
             "Harbor.Kernel.Migrations.Core.");
         await coreDb.ApplyMigrationsAsync(coreMigrations).ConfigureAwait(false);
 
-        var ticketKey = RandomNumberGenerator.GetBytes(32);
-        var ticketStore = new OneTimeTicketStore(ticketKey);
+        var keys = new MasterKeyProvider(options.SystemDatabaseDirectory);
+        var ticketStore = new OneTimeTicketStore(keys.Tickets);
         IHarborHostBridge hostBridge = new UnixSocketHostClient(options.HostAgentSocketPath);
 
         builder.Services.AddSingleton(options);
@@ -86,6 +86,8 @@ public static class KernelApplication
 
         var app = builder.Build();
         ConfigurePipeline(app, options, coreDb, ticketStore);
+        CoreApi.Map(app, coreDb, keys, options);
+        app.MapFallback("/{**path}", context => ServeShell(context, options.WebRootDirectory));
         return app;
     }
 
@@ -130,6 +132,7 @@ public static class KernelApplication
             options.HostAgentSocketPath = socketPath;
         }
 
+        options.WebRootDirectory = configuration["Harbor:WebRootDirectory"] ?? options.WebRootDirectory;
         options.PublicPackageOrigin = configuration["Harbor:PublicPackageOrigin"];
         options.PublicDevPreviewOrigin = configuration["Harbor:PublicDevPreviewOrigin"];
         return options;
@@ -302,10 +305,7 @@ public static class KernelApplication
                 !ticketStore.TryConsumeTicket(ticket, DevPreviewTicketPurpose, out var targetPayload))
             {
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-                await Results.Json(
-                        new KernelErrorResponse("preview_ticket_invalid", "开发预览引导票据无效, 已过期或已被单次核销"),
-                        KernelJsonContext.Default.KernelErrorResponse,
-                        statusCode: StatusCodes.Status401Unauthorized)
+                await KernelLocalizer.Error(context, 401, "preview_ticket_invalid")
                     .ExecuteAsync(context)
                     .ConfigureAwait(false);
                 return;
@@ -352,5 +352,64 @@ public static class KernelApplication
             ".wasm" => "application/wasm",
             _ => "application/octet-stream",
         };
+    }
+
+    /// <summary>
+    /// 仅在主源提供无链接跳转的桌面资源与单页入口
+    /// </summary>
+    /// <param name="context">请求上下文</param>
+    /// <param name="directory">桌面根目录</param>
+    /// <returns>响应任务</returns>
+    private static async Task ServeShell(HttpContext context, string directory)
+    {
+        var path = context.Request.Path;
+        if (path.StartsWithSegments("/api"))
+        {
+            await KernelLocalizer.Error(context, 404, "not_found").ExecuteAsync(context);
+            return;
+        }
+
+        var get = HttpMethods.IsGet(context.Request.Method);
+        context.Response.StatusCode = 404;
+        if ((!get && !HttpMethods.IsHead(context.Request.Method)) || path.StartsWithSegments("/health") ||
+            path.StartsWithSegments("/desktop-config.json") || !Directory.Exists(directory))
+        {
+            return;
+        }
+
+        var root = Path.GetFullPath(directory);
+        var file = root;
+        foreach (var segment in (path.Value ?? "").Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (segment is "." or ".." || segment.IndexOfAny(['\\', ':', '\0']) >= 0)
+            {
+                return;
+            }
+
+            file = Path.Combine(file, segment);
+            if (new FileInfo(file).LinkTarget != null)
+            {
+                return;
+            }
+        }
+
+        if (!File.Exists(file))
+        {
+            file = Path.Combine(root, "index.html");
+            if (!File.Exists(file) || new FileInfo(file).LinkTarget != null)
+            {
+                return;
+            }
+        }
+
+        context.Response.StatusCode = 200;
+        context.Response.ContentType = ResolveStaticContentType(file);
+        context.Response.ContentLength = new FileInfo(file).Length;
+        context.Response.Headers.CacheControl = "no-cache";
+        context.Response.Headers.XContentTypeOptions = "nosniff";
+        if (get)
+        {
+            await context.Response.SendFileAsync(file, context.RequestAborted);
+        }
     }
 }

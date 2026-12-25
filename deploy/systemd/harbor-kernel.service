@@ -1,0 +1,32 @@
+[Unit]
+Description=HarborOS Native AOT Microkernel
+After=network-online.target harbor-host-agent.service
+Wants=network-online.target harbor-host-agent.service
+
+[Service]
+Type=simple
+User=harbor
+Group=harbor
+WorkingDirectory=/opt/harbor
+StateDirectory=harbor-os
+StateDirectoryMode=0750
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/harbor-os /run/harbor
+MemoryAccounting=true
+MemoryHigh=128M
+MemoryMax=256M
+Environment=Harbor__BindAddress=0.0.0.0
+Environment=Harbor__ShellPort=8080
+Environment=Harbor__PackagePort=8081
+Environment=Harbor__DevPreviewPort=8082
+Environment=Harbor__DataDirectory=/var/lib/harbor-os
+Environment=Harbor__HostAgentSocketPath=/run/harbor/host-agent.sock
+ExecStart=/opt/harbor/harbor-kernel
+Restart=on-failure
+RestartSec=2s
+
+[Install]
+WantedBy=multi-user.target

@@ -30,6 +30,11 @@
    - `apps/*` 不得加入根 `HarborOS.slnx` 或 `web/pnpm-workspace.yaml`，严禁通过 `<ProjectReference>` 或相对路径引用 `kernel/*` 与 `web/shell/*` 源码，仅消费构建导出的 `.artifacts/sdk/` 版本化制品。
    - T0 内核仅使用 5 个本地嵌入式 SQLite（WAL）数据库（`os_core.db`、`os_secrets.db`、`os_ops.db`、`os_ai.db`、`os_audit_YYYY_MM.db`）；`.hpkg` 软件默认使用私有数据目录，重型软件由用户通过系统 `Harbor Apt` 或 `Harbor Docker` 安装外部 PostgreSQL / MySQL / Redis 后自行管理连接（密码按 `os_secrets.db` 引用取用）。
 
+6. **全栈原生国际化（i18n）强制支持**：
+   - 全仓内置 **`zh-CN`（简体中文，默认）** 与 **`en-US`（English）** 完整双语字典并支持扩展任意 BCP-47 语言标识；严禁在 Svelte 5 组件模板、交互提示或系统工具目录中硬编码未接入 `t(...)` 字典的单一语言用户可见文案。
+   - 桌面 Shell 与 T0 系统工具通过 Svelte 5 `$state` 语言信号实现**免刷新实时热切换**，同时经 `@harbor/app-sdk` 的 `locale-changed` 消息向全部打开的 `:8081` `.hpkg` 窗口广播当前语言；时间、日期与数值统一结合当前 `locale` 与桌面 `timeZoneId` 使用 `Intl` 标准格式化。
+   - `.hpkg` 清单 `manifest.json` 支持 `locales` 多语言名称与描述映射；微内核后端 API 统一返回稳定机器错误码 `code` 并依据请求 `Accept-Language`（及用户持久化的 `preferred_locale`）通过零反射字典返回本地化 `message`。
+
 ## 二、 C# 编码规范与强制门禁
 
 - Git commit 消息统一使用中文。

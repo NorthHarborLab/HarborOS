@@ -59,4 +59,9 @@ public sealed class KernelOptions
     /// 获取与 :8081 物理隔离的私有软件后端可执行文件根目录路径
     /// </summary>
     public string PrivateAppsDirectory => Path.Combine(Path.GetFullPath(DataDirectory), "private-apps");
+
+    /// <summary>
+    /// 主源桌面静态文件目录
+    /// </summary>
+    public string WebRootDirectory { get; set; } = Path.Combine(AppContext.BaseDirectory, "wwwroot");
 }

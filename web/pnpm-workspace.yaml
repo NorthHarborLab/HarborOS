@@ -1,0 +1,5 @@
+packages:
+  - "packages/*"
+  - "shell"
+allowBuilds:
+  esbuild: true

@@ -21,12 +21,21 @@ public sealed record HarborAppBackendSpec(
     int IdleTimeoutSeconds = 300);
 
 /// <summary>
+/// 描述 .hpkg 安装包在特定语言区域下的本地化显示名称与简介
+/// </summary>
+/// <param name="Name">对应语言下的桌面与应用中心显示名称</param>
+/// <param name="Description">对应语言下的功能简介</param>
+public sealed record HarborPackageLocalizedText(
+    string Name,
+    string Description);
+
+/// <summary>
 /// 描述 .hpkg 全栈软件包根目录 manifest.json 的权威安装清单契约
 /// </summary>
 /// <param name="SchemaVersion">清单协议版本号 (当前固定为 1)</param>
 /// <param name="Id">全局唯一应用稳定标识 (小写字母, 数字与连字符)</param>
-/// <param name="Name">桌面与开始菜单展示名称</param>
-/// <param name="Description">应用用途简要说明</param>
+/// <param name="Name">默认语言下的桌面与开始菜单展示名称</param>
+/// <param name="Description">默认语言下的应用用途简要说明</param>
 /// <param name="Version">语义化版本号 (如 1.0.0)</param>
 /// <param name="Icon">图标标识 (lucide:&lt;name&gt;, harbor:&lt;id&gt; 或 web/ 内相对图标路径)</param>
 /// <param name="WebEntry">web/ 目录下的前端入口相对路径 (通常为 index.html)</param>
@@ -34,6 +43,7 @@ public sealed record HarborAppBackendSpec(
 /// <param name="MinSize">允许缩放的最小窗口尺寸</param>
 /// <param name="Capabilities">软件向 OS 申请的系统 SDK 能力列表 (如 secrets.read, ai.invoke, workspace.rw)</param>
 /// <param name="Backend">可选后端服务配置, 纯前端沙箱应用可为空</param>
+/// <param name="Locales">可选多语言名称与描述映射字典 (键为 zh-CN, en-US 等 BCP-47 语言标签)</param>
 public sealed record HarborPackageManifest(
     int SchemaVersion,
     string Id,
@@ -45,7 +55,8 @@ public sealed record HarborPackageManifest(
     HarborWindowSize DefaultSize,
     HarborWindowSize MinSize,
     IReadOnlyList<string> Capabilities,
-    HarborAppBackendSpec? Backend = null);
+    HarborAppBackendSpec? Backend = null,
+    IReadOnlyDictionary<string, HarborPackageLocalizedText>? Locales = null);
 
 /// <summary>
 /// 描述 .hpkg 安装包内单个已归档成员文件的摘要条目
@@ -80,6 +91,7 @@ public sealed record HarborPackageSignature(
     WriteIndented = true)]
 [JsonSerializable(typeof(HarborWindowSize))]
 [JsonSerializable(typeof(HarborAppBackendSpec))]
+[JsonSerializable(typeof(HarborPackageLocalizedText))]
 [JsonSerializable(typeof(HarborPackageManifest))]
 [JsonSerializable(typeof(HarborPackageFileDigest))]
 [JsonSerializable(typeof(HarborPackageSignature))]

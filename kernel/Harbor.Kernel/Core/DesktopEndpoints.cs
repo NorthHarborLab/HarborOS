@@ -1,0 +1,165 @@
+using System.Text;
+using System.Text.Json;
+using Harbor.AppSdk;
+using Harbor.Crypto;
+using Harbor.Kernel.Contracts;
+using Harbor.Kernel.Gateway;
+using Harbor.Sqlite;
+
+namespace Harbor.Kernel.Core;
+
+/// <summary>
+/// 提供本地化软件目录与个人存储
+/// </summary>
+internal sealed partial class CoreApi
+{
+    /// <summary>
+    /// 注册桌面接口
+    /// </summary>
+    /// <param name="routes">接口组</param>
+    /// <param name="invoke">请求处理器工厂</param>
+    private static void MapDesktop(RouteGroupBuilder routes, Func<Func<CoreApi, Task<IResult>>, RequestDelegate> invoke)
+    {
+        routes.MapGet("/desktop/catalog", invoke(api => api.Desktop()));
+        routes.MapGet("/desktop/storage", invoke(api => api.Storage()));
+        routes.MapPost("/desktop/storage/mutate", invoke(async api => await api.Mutate(await api.Read(KernelJsonContext.Default.DesktopMutationRequest))));
+    }
+
+    /// <summary>
+    /// 合并系统入口与启用的软件包并应用授权
+    /// </summary>
+    /// <returns>当前可见目录</returns>
+    private async Task<DesktopCatalogItemDto[]> Catalog()
+    {
+        var locale = KernelLocalizer.Locale(context);
+        var items = SystemAppCatalog.Items(locale);
+        var ids = items.Select(i => i.Id).ToHashSet(StringComparer.Ordinal);
+        var origin = ThreeOriginResolver.BuildDesktopConfig(context, options, KernelApplication.KernelVersion).PackageOrigin;
+        var packages = await db.QueryListAsync("""
+            SELECT app_id,active_version,manifest_json FROM installed_apps WHERE enabled=1 ORDER BY app_id
+            """, row => (Id: row.GetString(0), Version: row.GetString(1), Json: row.GetString(2)), cancellationToken: Ct);
+        foreach (var package in packages)
+        {
+            if (!ids.Add(package.Id))
+            {
+                continue;
+            }
+
+            HarborPackageManifest? manifest;
+            try
+            {
+                manifest = JsonSerializer.Deserialize(package.Json, HarborAppSdkJsonContext.Default.HarborPackageManifest);
+            }
+            catch (JsonException)
+            {
+                continue;
+            }
+
+            if (manifest == null || string.IsNullOrWhiteSpace(manifest.WebEntry))
+            {
+                continue;
+            }
+
+            var text = manifest.Locales?.GetValueOrDefault(locale);
+            var url = $"{origin}/packages/{package.Id}/{package.Version}/{manifest.WebEntry.TrimStart('/')}";
+            items.Add(new(package.Id, text?.Name ?? manifest.Name, "package", "apps", manifest.Icon,
+                manifest.DefaultSize, manifest.MinSize, false, url, text?.Description ?? manifest.Description));
+        }
+
+        var grants = User.Profile.GrantedAppIds.ToHashSet(StringComparer.Ordinal);
+        return items.Where(i => User.Profile.IsAdmin || i.AlwaysAllowed || grants.Contains(i.Id)).ToArray();
+    }
+
+    /// <summary>
+    /// 获取当前桌面目录
+    /// </summary>
+    /// <returns>可见软件列表</returns>
+    private async Task<IResult> Desktop() => await Authenticate(null, false) ??
+        Results.Json(new DesktopCatalogResponse(await Catalog()), KernelJsonContext.Default.DesktopCatalogResponse);
+
+    /// <summary>
+    /// 构建存储条目的附加认证数据
+    /// </summary>
+    /// <param name="appId">软件标识</param>
+    /// <param name="key">条目键</param>
+    /// <returns>认证字节</returns>
+    private byte[] StorageAad(string appId, string key) => Encoding.UTF8.GetBytes($"{User.Profile.Id}:{appId}:{key}");
+
+    /// <summary>
+    /// 解密当前账号的存储快照
+    /// </summary>
+    /// <returns>明文条目列表</returns>
+    private async Task<IResult> Storage()
+    {
+        if (await Authenticate(null, false) is { } failure)
+        {
+            return failure;
+        }
+
+        var entries = await db.QueryListAsync("""
+            SELECT app_id,entry_key,envelope,revision,updated_at_ms FROM desktop_storage
+            WHERE account_id=$id ORDER BY app_id,entry_key
+            """, row =>
+        {
+            var app = row.GetString(0);
+            var key = row.GetString(1);
+            var bytes = AesGcmEnvelope.Decrypt(keys.Storage, row.GetBytes(2), StorageAad(app, key));
+            return new DesktopStorageEntryDto(app, key, Encoding.UTF8.GetString(bytes), row.GetInt64(3), row.GetInt64(4));
+        }, p => p.AddWithValue("$id", User.Profile.Id), Ct);
+        return Results.Json(new DesktopStorageResponse(entries.ToArray()), KernelJsonContext.Default.DesktopStorageResponse);
+    }
+
+    /// <summary>
+    /// 批量加密更新或删除个人数据
+    /// </summary>
+    /// <param name="input">变更集合</param>
+    /// <returns>应用数量和时间</returns>
+    private Task<IResult> Mutate(DesktopMutationRequest input) => Write(async tx =>
+    {
+        if (input.Mutations == null || input.Mutations.Any(m => m == null || string.IsNullOrWhiteSpace(m.AppId) ||
+            m.AppId.Contains(':') || string.IsNullOrWhiteSpace(m.Key) ||
+            (m.ValueJson != null && Encoding.UTF8.GetByteCount(m.ValueJson) > 256 * 1024)))
+        {
+            return Error();
+        }
+
+        var now = Now;
+        foreach (var m in input.Mutations)
+        {
+            await Store(tx, m, now);
+        }
+
+        return Results.Json(new DesktopMutationResponse(input.Mutations.Length, now),
+            KernelJsonContext.Default.DesktopMutationResponse);
+    });
+
+    /// <summary>
+    /// 执行单条存储操作
+    /// </summary>
+    /// <param name="tx">写事务</param>
+    /// <param name="m">条目变更</param>
+    /// <param name="now">批次时间戳</param>
+    /// <returns>写入任务</returns>
+    private Task<int> Store(SqliteWriteSession tx, DesktopMutationDto m, long now)
+    {
+        const string delete = "DELETE FROM desktop_storage WHERE account_id=$id AND app_id=$app AND entry_key=$key";
+        const string upsert = """
+            INSERT INTO desktop_storage(account_id,app_id,entry_key,envelope,revision,updated_at_ms)
+            VALUES($id,$app,$key,$data,1,$now)
+            ON CONFLICT(account_id,app_id,entry_key) DO UPDATE SET
+                envelope=$data,revision=revision+1,updated_at_ms=$now
+            """;
+        return tx.ExecuteAsync(m.ValueJson == null ? delete : upsert, p =>
+        {
+            p.AddWithValue("$id", User.Profile.Id);
+            p.AddWithValue("$app", m.AppId);
+            p.AddWithValue("$key", m.Key);
+            if (m.ValueJson != null)
+            {
+                p.AddWithValue("$data", AesGcmEnvelope.Encrypt(keys.Storage,
+                    Encoding.UTF8.GetBytes(m.ValueJson), StorageAad(m.AppId, m.Key)));
+                p.AddWithValue("$now", now);
+            }
+        }, Ct);
+    }
+}
