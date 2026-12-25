@@ -10,11 +10,31 @@ namespace Harbor.HostBridge;
 public interface IHarborHostBridge
 {
     /// <summary>
+    /// 获取宿主机特权守护进程套接字文件当前是否存在
+    /// </summary>
+    bool IsSocketPresent { get; }
+
+    /// <summary>
     /// 探测宿主机特权守护进程当前在线状态与进程身份信息
     /// </summary>
     /// <param name="cancellationToken">异步取消令牌</param>
     /// <returns>守护进程状态快照</returns>
     Task<HostAgentStatus> GetStatusAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// 发送强类型 RPC 请求并按源生成类型信息解析响应结果
+    /// </summary>
+    /// <param name="operation">目标操作名称</param>
+    /// <param name="payloadJson">可选序列化后的请求参数 JSON</param>
+    /// <param name="resultTypeInfo">响应结果源生成 JSON 类型元数据</param>
+    /// <param name="cancellationToken">外部取消令牌</param>
+    /// <typeparam name="TResult">期望的返回结果类型</typeparam>
+    /// <returns>守护进程返回的强类型结果</returns>
+    Task<TResult> InvokeAsync<TResult>(
+        string operation,
+        string? payloadJson,
+        JsonTypeInfo<TResult> resultTypeInfo,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -48,6 +68,11 @@ public sealed class UnixSocketHostClient : IHarborHostBridge
     /// 获取配置的 Unix 域套接字完整路径
     /// </summary>
     public string SocketPath => _socketPath;
+
+    /// <summary>
+    /// 获取宿主机特权守护进程套接字文件当前是否存在
+    /// </summary>
+    public bool IsSocketPresent => File.Exists(_socketPath);
 
     /// <summary>
     /// 探测宿主机特权守护进程当前在线状态与进程身份信息

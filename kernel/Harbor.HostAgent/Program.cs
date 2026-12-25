@@ -44,7 +44,13 @@ public static class Program
         };
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {
-            shutdownCts.Cancel();
+            try
+            {
+                shutdownCts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
         };
 
         await using var server = new HostAgentServer(socketPath, allowedUids);

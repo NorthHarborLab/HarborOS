@@ -19,9 +19,15 @@
   import PersonalSettingsApp from "../builtins/PersonalSettingsApp.svelte";
   import AiPlaygroundApp from "../system-apps/ai-playground/AiPlaygroundApp.svelte";
   import AiSettingsApp from "../system-apps/ai-settings/AiSettingsApp.svelte";
+  import HarborAptApp from "../system-apps/harbor-apt/HarborAptApp.svelte";
+  import HarborFileApp from "../system-apps/harbor-file/HarborFileApp.svelte";
+  import HarborNetApp from "../system-apps/harbor-net/HarborNetApp.svelte";
+  import HarborResourcesApp from "../system-apps/harbor-resources/HarborResourcesApp.svelte";
+  import HarborServicesApp from "../system-apps/harbor-services/HarborServicesApp.svelte";
   import NotificationChannelsApp from "../system-apps/notification-channels/NotificationChannelsApp.svelte";
   import SecretVaultApp from "../system-apps/secret-vault/SecretVaultApp.svelte";
   import SystemAuditApp from "../system-apps/system-audit/SystemAuditApp.svelte";
+  import SystemLogsApp from "../system-apps/system-logs/SystemLogsApp.svelte";
   import TaskSchedulerApp from "../system-apps/task-scheduler/TaskSchedulerApp.svelte";
   import UserAdminApp from "../system-apps/user-admin/UserAdminApp.svelte";
   import { t } from "../i18n/messages";
@@ -291,6 +297,18 @@
         <AiSettingsApp />
       {:else if win.appId === "ai-playground"}
         <AiPlaygroundApp />
+      {:else if win.appId === "harbor-file"}
+        <HarborFileApp />
+      {:else if win.appId === "harbor-resources"}
+        <HarborResourcesApp />
+      {:else if win.appId === "harbor-services"}
+        <HarborServicesApp />
+      {:else if win.appId === "harbor-apt"}
+        <HarborAptApp />
+      {:else if win.appId === "system-logs"}
+        <SystemLogsApp />
+      {:else if win.appId === "harbor-net"}
+        <HarborNetApp />
       {:else if meta.kind === "package" && meta.entryUrl}
         <PackageSandboxFrame
           appId={win.appId}

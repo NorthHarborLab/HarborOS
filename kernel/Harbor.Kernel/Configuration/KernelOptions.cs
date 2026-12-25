@@ -61,6 +61,11 @@ public sealed class KernelOptions
     public string PrivateAppsDirectory => Path.Combine(Path.GetFullPath(DataDirectory), "private-apps");
 
     /// <summary>
+    /// 获取供 Harbor File 在线浏览与编辑的受控宿主机工作区根目录路径
+    /// </summary>
+    public string WorkspaceDirectory => Path.Combine(Path.GetFullPath(DataDirectory), "workspace");
+
+    /// <summary>
     /// 主源桌面静态文件目录
     /// </summary>
     public string WebRootDirectory { get; set; } = Path.Combine(AppContext.BaseDirectory, "wwwroot");

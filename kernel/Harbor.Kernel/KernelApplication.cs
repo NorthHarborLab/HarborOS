@@ -53,6 +53,7 @@ public static class KernelApplication
         Directory.CreateDirectory(options.SystemDatabaseDirectory);
         Directory.CreateDirectory(options.PublicPackagesDirectory);
         Directory.CreateDirectory(options.PrivateAppsDirectory);
+        Directory.CreateDirectory(options.WorkspaceDirectory);
 
         if (bindKestrelPorts)
         {
@@ -117,7 +118,7 @@ public static class KernelApplication
             var audit = app.Services.GetRequiredService<RollingAuditStore>();
             app.Lifetime.ApplicationStopped.Register(audit.Dispose);
             await app.Services.GetRequiredService<CronSchedulerService>().SeedAsync();
-            ConfigurePipeline(app, options, coreDb, ticketStore);
+            ConfigurePipeline(app, options, coreDb, ticketStore, keys);
             CoreApi.Map(app, coreDb, keys, options);
             app.MapFallback("/{**path}", context => ServeShell(context, options.WebRootDirectory));
             return app;
@@ -183,11 +184,13 @@ public static class KernelApplication
     /// <param name="options">微内核配置</param>
     /// <param name="coreDb">核心 SQLite 数据库</param>
     /// <param name="ticketStore">单次加密票据存储</param>
+    /// <param name="keys">主密钥派生提供器</param>
     private static void ConfigurePipeline(
         WebApplication app,
         KernelOptions options,
         SqliteDatabase coreDb,
-        OneTimeTicketStore ticketStore)
+        OneTimeTicketStore ticketStore,
+        MasterKeyProvider keys)
     {
         app.Use(async (context, next) =>
         {
@@ -206,7 +209,7 @@ public static class KernelApplication
 
             if (role == OriginRole.DevPreview)
             {
-                await HandleDevPreviewOriginAsync(context, ticketStore).ConfigureAwait(false);
+                await HandleDevPreviewOriginAsync(context, options, ticketStore, keys).ConfigureAwait(false);
                 return;
             }
 
@@ -328,13 +331,20 @@ public static class KernelApplication
     }
 
     /// <summary>
-    /// 处理 :8082 本地开发预览源的单次票据引导兑换, 自动适配纯 HTTP IP 调试下的 Cookie Secure 属性
+    /// 处理 :8082 本地开发预览源的单次票据引导兑换与 127.0.0.1 目标端口安全反向代理
     /// </summary>
     /// <param name="context">HTTP 上下文</param>
+    /// <param name="options">微内核三源端口配置</param>
     /// <param name="ticketStore">单次原子消费票据库</param>
+    /// <param name="keys">主密钥派生提供器</param>
     /// <returns>请求处理任务</returns>
-    private static async Task HandleDevPreviewOriginAsync(HttpContext context, OneTimeTicketStore ticketStore)
+    private static async Task HandleDevPreviewOriginAsync(
+        HttpContext context,
+        KernelOptions options,
+        OneTimeTicketStore ticketStore,
+        MasterKeyProvider keys)
     {
+        var aad = System.Text.Encoding.UTF8.GetBytes("harbor.dev-preview.cookie.v1");
         var path = context.Request.Path.Value ?? string.Empty;
         if (string.Equals(path, "/_harbor/preview/bootstrap", StringComparison.Ordinal))
         {
@@ -349,9 +359,13 @@ public static class KernelApplication
                 return;
             }
 
+            var expiresMs = DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeMilliseconds();
+            var sessionPlain = System.Text.Encoding.UTF8.GetBytes($"{expiresMs}|{targetPayload}");
+            var sealedCookie = Base64UrlCodec.Encode(AesGcmEnvelope.Encrypt(keys.Tickets, sessionPlain, aad));
+
             context.Response.Cookies.Append(
                 DevPreviewCookieName,
-                targetPayload,
+                sealedCookie,
                 new CookieOptions
                 {
                     HttpOnly = true,
@@ -361,11 +375,164 @@ public static class KernelApplication
                     Path = "/",
                 });
             context.Response.Headers.CacheControl = "no-store";
+            var redirect = context.Request.Query["redirect"].ToString();
+            if (!string.IsNullOrWhiteSpace(redirect) &&
+                redirect.StartsWith('/') &&
+                !redirect.StartsWith("//", StringComparison.Ordinal))
+            {
+                context.Response.StatusCode = StatusCodes.Status302Found;
+                context.Response.Headers.Location = redirect;
+                return;
+            }
+
             context.Response.StatusCode = StatusCodes.Status204NoContent;
             return;
         }
 
-        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        var rawCookie = context.Request.Cookies[DevPreviewCookieName];
+        if (string.IsNullOrWhiteSpace(rawCookie) || !TryResolvePreviewTargetPort(rawCookie, keys.Tickets, aad, options, out var targetPort))
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            await KernelLocalizer.Error(context, 401, "preview_ticket_invalid")
+                .ExecuteAsync(context)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        await ProxyLoopbackDevPreviewAsync(context, targetPort).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 解密并校验 :8082 开发预览会话 Cookie 中的过期时间与安全本地端口
+    /// </summary>
+    /// <param name="rawCookie">Cookie 中的 Base64Url 信封文本</param>
+    /// <param name="ticketKey">32 字节票据子密钥</param>
+    /// <param name="aad">关联认证上下文</param>
+    /// <param name="options">内核端口配置</param>
+    /// <param name="port">解析出的合法本地端口</param>
+    /// <returns>会话有效且目标端口允许代理时返回真</returns>
+    private static bool TryResolvePreviewTargetPort(
+        string rawCookie,
+        byte[] ticketKey,
+        byte[] aad,
+        KernelOptions options,
+        out int port)
+    {
+        port = 0;
+        string decoded;
+        try
+        {
+            var plain = AesGcmEnvelope.Decrypt(ticketKey, Base64UrlCodec.Decode(rawCookie), aad);
+            decoded = System.Text.Encoding.UTF8.GetString(plain);
+        }
+        catch (Exception ex) when (ex is FormatException or System.Security.Cryptography.CryptographicException)
+        {
+            return false;
+        }
+
+        var sep = decoded.IndexOf('|');
+        if (sep <= 0 || !long.TryParse(decoded.AsSpan(0, sep), out var expiresMs) ||
+            expiresMs <= DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
+        {
+            return false;
+        }
+
+        var payload = decoded[(sep + 1)..];
+        var portSpan = payload.StartsWith("port=", StringComparison.Ordinal)
+            ? payload.AsSpan(5)
+            : payload.AsSpan();
+        if (!int.TryParse(portSpan, out var parsed) || parsed < 1024 || parsed > 65535)
+        {
+            return false;
+        }
+
+        if (parsed == options.ShellPort || parsed == options.PackagePort || parsed == options.DevPreviewPort)
+        {
+            return false;
+        }
+
+        port = parsed;
+        return true;
+    }
+
+    /// <summary>
+    /// 将已通过预览会话校验的 HTTP 请求安全转发至宿主机 127.0.0.1 指定开发端口
+    /// </summary>
+    /// <param name="context">当前 HTTP 请求上下文</param>
+    /// <param name="targetPort">目标本地回环端口</param>
+    /// <returns>异步转发任务</returns>
+    private static async Task ProxyLoopbackDevPreviewAsync(HttpContext context, int targetPort)
+    {
+        var client = context.RequestServices.GetRequiredService<HttpClient>();
+        var pathAndQuery = (context.Request.Path.Value ?? "/") + context.Request.QueryString.Value;
+        var upstreamUri = new Uri($"http://127.0.0.1:{targetPort}{pathAndQuery}");
+        using var forward = new HttpRequestMessage(new HttpMethod(context.Request.Method), upstreamUri);
+
+        if (context.Request.ContentLength is > 0 || context.Request.Headers.ContainsKey("Transfer-Encoding"))
+        {
+            forward.Content = new StreamContent(context.Request.Body);
+            if (!string.IsNullOrWhiteSpace(context.Request.ContentType))
+            {
+                forward.Content.Headers.TryAddWithoutValidation("Content-Type", context.Request.ContentType);
+            }
+        }
+
+        foreach (var header in context.Request.Headers)
+        {
+            if (string.Equals(header.Key, "Host", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(header.Key, "Cookie", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(header.Key, "Connection", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(header.Key, "Transfer-Encoding", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(header.Key, "Content-Type", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(header.Key, "Content-Length", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            forward.Headers.TryAddWithoutValidation(header.Key, header.Value.ToArray());
+        }
+
+        HttpResponseMessage upstream;
+        try
+        {
+            upstream = await client.SendAsync(
+                forward,
+                HttpCompletionOption.ResponseHeadersRead,
+                context.RequestAborted).ConfigureAwait(false);
+        }
+        catch (HttpRequestException)
+        {
+            await KernelLocalizer.Error(context, 502, "preview_upstream_unreachable")
+                .ExecuteAsync(context)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        using (upstream)
+        {
+            context.Response.StatusCode = (int)upstream.StatusCode;
+            foreach (var header in upstream.Headers)
+            {
+                if (!string.Equals(header.Key, "Transfer-Encoding", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(header.Key, "Connection", StringComparison.OrdinalIgnoreCase))
+                {
+                    context.Response.Headers[header.Key] = header.Value.ToArray();
+                }
+            }
+
+            foreach (var header in upstream.Content.Headers)
+            {
+                if (!string.Equals(header.Key, "Transfer-Encoding", StringComparison.OrdinalIgnoreCase))
+                {
+                    context.Response.Headers[header.Key] = header.Value.ToArray();
+                }
+            }
+
+            if (!HttpMethods.IsHead(context.Request.Method) && context.Response.StatusCode != StatusCodes.Status204NoContent)
+            {
+                await upstream.Content.CopyToAsync(context.Response.Body, context.RequestAborted).ConfigureAwait(false);
+            }
+        }
     }
 
     /// <summary>

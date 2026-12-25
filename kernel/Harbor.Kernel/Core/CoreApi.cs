@@ -64,6 +64,10 @@ internal sealed partial class CoreApi(HttpContext context, SqliteDatabase db, Ma
         MapTasks(routes, Invoke);
         MapNotifications(routes, Invoke);
         MapAi(routes, Invoke);
+        MapFilesAndStorage(routes, Invoke);
+        MapHostResources(routes, Invoke);
+        MapHostOps(routes, Invoke);
+        MapHostNetwork(routes, Invoke);
 
         RequestDelegate Invoke(Func<CoreApi, Task<IResult>> handler) => async http =>
         {

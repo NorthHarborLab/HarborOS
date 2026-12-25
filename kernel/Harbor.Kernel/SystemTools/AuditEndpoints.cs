@@ -29,6 +29,18 @@ internal sealed partial class CoreApi
     private RollingAuditStore Audit => context.RequestServices.GetRequiredService<RollingAuditStore>();
 
     /// <summary>
+    /// 宿主机特权守护桥接客户端
+    /// </summary>
+    private Harbor.HostBridge.IHarborHostBridge HostBridge =>
+        context.RequestServices.GetRequiredService<Harbor.HostBridge.IHarborHostBridge>();
+
+    /// <summary>
+    /// 单次加密票据签发与消费库
+    /// </summary>
+    private Harbor.Crypto.OneTimeTicketStore Tickets =>
+        context.RequestServices.GetRequiredService<Harbor.Crypto.OneTimeTicketStore>();
+
+    /// <summary>
     /// 本次写操作的目标标识
     /// </summary>
     private string? AuditTarget { get; set; }
@@ -80,6 +92,29 @@ internal sealed partial class CoreApi
 
         return action == null ? result : await Audited(result, action);
     }
+
+    /// <summary>
+    /// 校验软件访问授权与有效 Sudo 短时提权会话后执行高危宿主机操作
+    /// </summary>
+    /// <param name="appId">软件标识</param>
+    /// <param name="handler">特权业务操作</param>
+    /// <param name="action">审计动作标识</param>
+    /// <returns>接口结果</returns>
+    private Task<IResult> WithSudoAccess(string appId, Func<Task<IResult>> handler, string action) =>
+        WithAccess(appId, async () =>
+        {
+            if (!User.Profile.AllowSudo)
+            {
+                return Error(403, "sudo_not_permitted");
+            }
+
+            if ((User.Until ?? 0) <= Now)
+            {
+                return Error(403, "sudo_elevation_required");
+            }
+
+            return await handler();
+        }, action);
 
     /// <summary>
     /// 记录操作及结果并保留原响应

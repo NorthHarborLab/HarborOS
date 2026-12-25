@@ -221,7 +221,7 @@ public sealed class HostAgentServer : IAsyncDisposable
                         break;
                     }
 
-                    var response = DispatchRequest(request);
+                    var response = await DispatchRequestAsync(request, cancellationToken).ConfigureAwait(false);
                     await HostFrameCodec.WriteFrameAsync(
                         stream,
                         response,
@@ -262,8 +262,9 @@ public sealed class HostAgentServer : IAsyncDisposable
     /// 分发并执行单条已通过 UID 鉴权的宿主机特权操作
     /// </summary>
     /// <param name="request">客户端请求信封</param>
+    /// <param name="cancellationToken">服务器关闭取消令牌</param>
     /// <returns>对应的 RPC 响应信封</returns>
-    private HostRpcResponse DispatchRequest(HostRpcRequest request)
+    private async Task<HostRpcResponse> DispatchRequestAsync(HostRpcRequest request, CancellationToken cancellationToken)
     {
         if (string.Equals(request.Operation, "host.status", StringComparison.Ordinal))
         {
@@ -278,11 +279,6 @@ public sealed class HostAgentServer : IAsyncDisposable
             return new HostRpcResponse(request.RequestId, Ok: true, StatusCode: 200, ResultJson: json);
         }
 
-        return new HostRpcResponse(
-            request.RequestId,
-            Ok: false,
-            StatusCode: 404,
-            ErrorCode: "host_operation_unknown",
-            ErrorMessage: $"未知的宿主机守护操作: {request.Operation}");
+        return await HostOpsDispatcher.DispatchAsync(request, cancellationToken).ConfigureAwait(false);
     }
 }
