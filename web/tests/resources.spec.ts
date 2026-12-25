@@ -175,7 +175,7 @@ test("catalog removal force-closes a dirty module and aborts its pending host re
   let available = true;
   await page.route("**/api/identity/auth/desktop-catalog", (route) =>
     json(route, {
-      apps: fixtureCatalog.apps.filter((app) => available || app.id !== "personal-center"),
+      apps: fixtureCatalog.apps.filter((app) => available || app.id !== "user-management"),
     }),
   );
   await page.addInitScript(() => {

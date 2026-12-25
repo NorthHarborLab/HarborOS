@@ -21,7 +21,7 @@ internal static class SystemAppCatalog
         new(true, appSort, [new(key, name, icon, categorySort)]);
 
     /// <summary>
-    /// 构建指定语言的 23 项 T0 系统 Vue 应用目录
+    /// 构建指定语言的 21 项 T0 系统 Vue 应用目录
     /// </summary>
     /// <param name="locale">有效语言</param>
     /// <returns>完整系统应用目录</returns>
@@ -35,22 +35,6 @@ internal static class SystemAppCatalog
 
         return
         [
-            new("personal-center", en ? "Personal Center" : "个人中心", "system", "utilities", "CircleUserRound",
-                new(860, 600), new(560, 420), true, null,
-                en ? "Profile, avatar, password, MFA and active sessions" : "个人资料、头像、密码、双因子验证与活跃会话",
-                [], [], false, Version: "1.1.37",
-                Permissions: [], OptionalPermissions: [],
-                Navigation: Nav("system", catSystem, "ShieldCheck", 10, 10),
-                SelfService: true, PersonalProfile: "edit"),
-
-            new("harbor-info", en ? "Harbor Info" : "系统信息", "system", "utilities", "harbor:harbor-info",
-                new(1060, 680), new(720, 500), true, null,
-                en ? "Kernel module status and global security settings" : "聚合查看内核运行状态并维护全局安全策略",
-                [], [], false, Version: "1.0.0",
-                Permissions: [], OptionalPermissions: ["identity.security/read", "identity.security/edit"],
-                Navigation: Nav("system", catSystem, "ShieldCheck", 10, 20),
-                SystemStatus: true, IdentityAdministration: "security"),
-
             new("notification-center", en ? "Notifications" : "通知中心", "system", "utilities", "Mail",
                 new(960, 640), new(640, 440), true, null,
                 en ? "Unified desktop notification inbox" : "统一桌面站内信收件箱与已读管理",

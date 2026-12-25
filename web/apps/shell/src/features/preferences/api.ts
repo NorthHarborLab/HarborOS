@@ -34,8 +34,6 @@ function defaultPreferences(): DesktopPreferences {
       "task-management",
       "notification-channels",
       "notification-center",
-      "personal-center",
-      "harbor-info",
       "builtin-memos",
       "builtin-calendar",
       "builtin-calculator",

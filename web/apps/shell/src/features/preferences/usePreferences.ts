@@ -61,7 +61,6 @@ export function usePreferences(options: Options) {
         preferences.value = result;
         setDesktopTimeZone(result.timeZone);
         await options.storage()?.set("preferences", result, { ttlMs: null });
-        preferencesOpen.value = false;
       }
       return true;
     } catch (reason) {

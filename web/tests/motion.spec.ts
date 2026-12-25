@@ -17,7 +17,7 @@ async function prepare(page: Page) {
     json(route, {
       wallpaperId: "aurora",
       backgroundColor: "#12243b",
-      shortcutAppIds: ["notification-center", "personal-center", "desktop-example"],
+      shortcutAppIds: ["notification-center", "user-management", "desktop-example"],
       version: 1,
     }),
   );

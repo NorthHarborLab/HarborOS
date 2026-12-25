@@ -104,7 +104,12 @@ function synthesizeAccess(
   catalogPayload: unknown,
 ): AccessResponse {
   const isAdmin = Boolean(me.isSuperAdmin);
-  const permSet = new Set<string>(["notification.inbox/read", "notification.inbox/mark-read"]);
+  const permSet = new Set<string>([
+    "notification.inbox/read",
+    "notification.inbox/mark-read",
+    "identity.security/read",
+  ]);
+  if (isAdmin) permSet.add("identity.security/edit");
   const granted = (...ids: string[]) => isAdmin || ids.some((id) => allowedAppIds.includes(id));
   // Quick Settings is available to every signed-in desktop session.
   for (const resource of ["host.audio", "host.wifi"]) {

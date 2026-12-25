@@ -361,8 +361,23 @@ test("storage capabilities require their isolated read permissions", () => {
 });
 
 test("Harbor Info combines status with optional security access and replaces both old packages", () => {
-  const path = resolve(resolveApplication("harbor-info").directory, "desktop-package.jsonc");
-  const app = validateManifest(parseSourceManifest(readFileSync(path, "utf8"), path));
+  const app = validateManifest({
+    id: "harbor-info",
+    packageName: "@harbor/harbor-info",
+    name: "Harbor Info",
+    description: "System status and security",
+    icon: "harbor:harbor-info",
+    version: "1.0.0",
+    entry: "index.html",
+    protocolVersion: 1,
+    menuId: "identity.security",
+    systemStatus: true,
+    identityAdministration: "security",
+    permissions: [],
+    optionalPermissions: ["identity.security/read", "identity.security/edit"],
+    defaultSize: { width: 1060, height: 680 },
+    minSize: { width: 720, height: 500 },
+  });
   assert.equal(app.id, "harbor-info");
   assert.equal(app.menuId, "identity.security");
   assert.equal(app.systemStatus, true);
@@ -389,9 +404,9 @@ test("Harbor Info combines status with optional security access and replaces bot
 
 test("all active applications carry valid independent package and version declarations", () => {
   const applications = discoverApplications();
-  assert.equal(applications.length, 30);
+  assert.equal(applications.length, 22);
   for (const name of ["host-gateway", "host-logs", "host-backup"]) {
-    assert.equal(resolveApplication(name).owner, "Host");
+    assert.equal(resolveApplication(name).owner, "system");
   }
   for (const application of applications) {
     const resolved = resolveApplication(application.name);

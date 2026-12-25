@@ -810,7 +810,7 @@ export function useDesktop() {
       instanceId: item.id,
       sessionId: createSnowflakeId(),
       generation,
-      locale: "zh-CN",
+      locale: auth.user.preferredLocale ?? "zh-CN",
       theme: theme.value.mode,
       accentColor: theme.value.accentColor,
       timeZone: preferences.value.timeZone,
@@ -1925,31 +1925,42 @@ export function useDesktop() {
       if (current(expected) && queuedControls.size) void refresh([...queuedControls]);
     }
   }
+  let storageInspectGeneration = 0;
   async function inspectStorage() {
     if (!auth.user || !config.value) return;
+    const expected = ++storageInspectGeneration;
     storageOpen.value = true;
-    storageRows.value = [];
+    const nextRows: typeof storageRows.value = [];
+    const seen = new Set<string>();
     try {
-      if (systemStorage)
-        storageRows.value.push({
+      if (systemStorage) {
+        nextRows.push({
           id: "__desktop__",
           name: "桌面与公共设置",
           status: await systemStorage.status(),
         });
+        seen.add("__desktop__");
+      }
       for (const app of availableApps.value) {
+        if (expected !== storageInspectGeneration) return;
+        if (seen.has(app.id)) continue;
+        seen.add(app.id);
         const service = createStorageService({
           accountId: auth.user.id,
           environmentId: config.value.environment,
           appId: app.id,
         });
         try {
-          storageRows.value.push({ id: app.id, name: app.name, status: await service.status() });
+          nextRows.push({ id: app.id, name: app.name, status: await service.status() });
         } finally {
           service.dispose?.();
         }
       }
+      if (expected === storageInspectGeneration) {
+        storageRows.value = nextRows;
+      }
     } catch (reason) {
-      message(reason);
+      if (expected === storageInspectGeneration) message(reason);
     }
   }
   async function maintainStorage(

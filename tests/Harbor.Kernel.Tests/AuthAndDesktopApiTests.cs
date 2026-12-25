@@ -169,9 +169,9 @@ public sealed class AuthAndDesktopApiTests : IAsyncDisposable
         Assert.Equal("请先登录", (await Send("auth/me", status: 401)).GetProperty("message").GetString());
         await Send("auth/bootstrap", Admin);
         var zh = (await Send("desktop/catalog")).GetProperty("items");
-        Assert.Equal(23, zh.GetArrayLength());
-        Assert.Equal("个人中心", zh[0].GetProperty("name").GetString());
-        Assert.Equal("http://192.168.1.50:82/system-packages/personal-center/1.1.37/index.html", zh[0].GetProperty("entryUrl").GetString());
+        Assert.Equal(21, zh.GetArrayLength());
+        Assert.Equal("通知中心", zh[0].GetProperty("name").GetString());
+        Assert.Equal("http://192.168.1.50:82/system-packages/notification-center/1.0.28/index.html", zh[0].GetProperty("entryUrl").GetString());
         Assert.False(zh[0].TryGetProperty("permissionMode", out _));
         Assert.False(zh[0].TryGetProperty("aiManagement", out _));
         Assert.False(zh[0].TryGetProperty("hpkgBackend", out _));
@@ -183,10 +183,10 @@ public sealed class AuthAndDesktopApiTests : IAsyncDisposable
         client.DefaultRequestHeaders.AcceptLanguage.Clear();
         client.DefaultRequestHeaders.Add("Accept-Language", "en-US");
         var en = (await Send("desktop/catalog")).GetProperty("items");
-        Assert.Equal("Personal Center", en[0].GetProperty("name").GetString());
-        Assert.Equal("Demo", en[23].GetProperty("name").GetString());
-        Assert.Equal("http://192.168.1.50:82/packages/demo/1.0/index.html", en[23].GetProperty("entryUrl").GetString());
-        Assert.Equal("个人中心", (await Send("desktop/catalog?locale=zh-CN")).GetProperty("items")[0].GetProperty("name").GetString());
+        Assert.Equal("Notifications", en[0].GetProperty("name").GetString());
+        Assert.Equal("Demo", en[21].GetProperty("name").GetString());
+        Assert.Equal("http://192.168.1.50:82/packages/demo/1.0/index.html", en[21].GetProperty("entryUrl").GetString());
+        Assert.Equal("通知中心", (await Send("desktop/catalog?locale=zh-CN")).GetProperty("items")[0].GetProperty("name").GetString());
     }
 
     /// <summary>
@@ -210,7 +210,7 @@ public sealed class AuthAndDesktopApiTests : IAsyncDisposable
         await Send("auth/login", Member);
         var ids = (await Send("desktop/catalog")).GetProperty("items").EnumerateArray()
             .Select(i => i.GetProperty("id").GetString()!).ToArray();
-        Assert.Equal(["personal-center", "harbor-info", "notification-center", "local-files", "host-terminal"], ids);
+        Assert.Equal(["notification-center", "local-files", "host-terminal"], ids);
         await Send("system/users", status: 403);
         await Send("auth/sudo", Member, 403);
     }

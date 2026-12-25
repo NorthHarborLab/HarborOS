@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { formatDesktopDate, formatDesktopDateTime, formatDesktopTime } from "@desktop/ui/dateTime";
-import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ListTodo, LayoutGrid, ShieldCheck, X } from "lucide-vue-next";
 import DesktopWindows from "./DesktopWindows.vue";
 import AppIcon from "@desktop/ui/AppIcon.vue";
@@ -14,14 +14,12 @@ import WidgetThumbnail from "../features/desktop/components/WidgetThumbnail.vue"
 import StartMenu from "../features/desktop/components/StartMenu.vue";
 import { snapLabels } from "../features/desktop/snapLayouts";
 import { snapSides, TASKBAR_HEIGHT, type AppManifest } from "@desktop/core";
-import PreferencesDialog from "../features/preferences/PreferencesDialog.vue";
+import SystemSettingsModal from "../features/settings/SystemSettingsModal.vue";
+import type { SettingsTab, SupportedLocale } from "../features/settings/types";
 import { useAuthStore } from "../features/auth/store";
 import { useDesktop } from "../features/desktop/useDesktop";
 import { useNotificationStore } from "../features/notifications/store";
 import { useDesktopFeedbackStore } from "../features/feedback/store";
-import { useScreenLock } from "../features/builtins/lock/useScreenLock";
-import SetLockPassword from "../features/builtins/lock/SetLockPassword.vue";
-import LockScreen from "../features/builtins/lock/LockScreen.vue";
 import QuickSettings from "../features/quickSettings/QuickSettings.vue";
 import ClockPanel from "../features/desktop/components/ClockPanel.vue";
 import DesktopContextMenu from "../features/desktop/components/DesktopContextMenu.vue";
@@ -38,9 +36,6 @@ import DataUpdateNotices from "../features/desktop/components/DataUpdateNotices.
 import SystemFileDialogModal from "../features/dialogs/SystemFileDialogModal.vue";
 import SudoElevationModal from "../features/sudo/SudoElevationModal.vue";
 import { useSudoStore } from "../features/sudo/store";
-const LocalDataDialog = defineAsyncComponent(
-  () => import("../features/localData/LocalDataDialog.vue"),
-);
 const taskStore = useDesktopTaskStore();
 const taskCenterOpen = ref(false);
 const commandOpen = ref(false);
@@ -48,24 +43,6 @@ const commandQuery = ref("");
 const auth = useAuthStore();
 const sudo = useSudoStore();
 const desktop = useDesktop();
-const screenLock = useScreenLock({
-  identity: () => desktop.identity.value,
-  storage: () => desktop.lockStorage.value,
-});
-const {
-  locked,
-  hasPassword: hasLockPassword,
-  setupOpen,
-  setupMode,
-  busy: lockBusy,
-  error: lockError,
-} = screenLock;
-watch(
-  () => desktop.status.value,
-  (ready) => {
-    if (ready === "ready") void screenLock.reloadVerifier();
-  },
-);
 const notifications = useNotificationStore();
 const feedback = useDesktopFeedbackStore();
 const {
@@ -82,13 +59,35 @@ const {
   pending,
   storageStatus,
   storageRows,
-  preferencesOpen,
-  storageOpen,
 } = desktop;
 const menuOpen = ref(false),
-  aboutOpen = ref(false),
+  settingsOpen = ref(false),
+  settingsTab = ref<SettingsTab>("personalization"),
   clockOpen = ref(false);
 const quickOpen = ref(false);
+function clearLegacyScreenLockFlags(): void {
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < sessionStorage.length; i += 1) {
+      const key = sessionStorage.key(i);
+      if (key?.startsWith("harbor:screen-lock:active:v2:")) keys.push(key);
+    }
+    for (const key of keys) sessionStorage.removeItem(key);
+  } catch {
+    // Ignore storage access errors in restricted contexts.
+  }
+}
+onMounted(() => {
+  clearLegacyScreenLockFlags();
+  desktop.setLocked(false);
+});
+watch(
+  () => auth.user?.preferredLocale,
+  (locale) => {
+    document.documentElement.lang = locale === "en-US" ? "en-US" : "zh-CN";
+  },
+  { immediate: true },
+);
 const devicePermissions = computed(() =>
   auth.permissions
     .filter((p) => p.startsWith("host.audio/") || p.startsWith("host.wifi/"))
@@ -97,7 +96,7 @@ const devicePermissions = computed(() =>
 watch([menuOpen, clockOpen, taskCenterOpen, commandOpen], (visible) => {
   if (visible.some(Boolean)) quickOpen.value = false;
 });
-watch([locked, devicePermissions, status], () => {
+watch([devicePermissions, status], () => {
   quickOpen.value = false;
 });
 watch(quickOpen, (visible) => {
@@ -112,7 +111,7 @@ const desktopElement = ref<HTMLElement>();
 const desktopGrid = ref<InstanceType<typeof DesktopGrid>>();
 const gridSettingsOpen = ref(false);
 const gridSaving = ref(false);
-watch([desktop.resolution, locked, status], () => {
+watch([desktop.resolution, status], () => {
   gridSettingsOpen.value = false;
   closeDesktopMenu();
 });
@@ -180,7 +179,7 @@ function closeDesktopMenu(restoreFocus = false) {
   if (restoreFocus) desktopElement.value?.focus({ preventScroll: true });
 }
 function showDesktopMenu(event: MouseEvent | KeyboardEvent) {
-  if (status.value !== "ready" || locked.value || !(event.target instanceof Element)) return;
+  if (status.value !== "ready" || !(event.target instanceof Element)) return;
   const target = event.target;
   const entryId = target.closest<HTMLElement>(".shortcut-group[data-entry-id]")?.dataset.entryId;
   if (
@@ -220,18 +219,24 @@ function createDesktopFolder() {
   closeDesktopMenu();
   desktopGrid.value?.createFolder();
 }
-function openDesktopSettings() {
+function openSettings(tab: SettingsTab = "personalization") {
+  settingsTab.value = tab;
+  settingsOpen.value = true;
+  menuOpen.value = false;
+  clockOpen.value = false;
   closeDesktopMenu();
-  showPreferences();
 }
-watch([menuOpen, preferencesOpen, storageOpen, aboutOpen, clockOpen], (values) => {
+function openDesktopSettings() {
+  openSettings("personalization");
+}
+watch([menuOpen, settingsOpen, clockOpen], (values) => {
   if (values.some(Boolean)) closeDesktopMenu();
 });
-watch([menuOpen, preferencesOpen, storageOpen, aboutOpen], (values) => {
+watch([menuOpen, settingsOpen], (values) => {
   if (values.some(Boolean)) clockOpen.value = false;
 });
 function openDesktopTab() {
-  if (locked.value || status.value !== "ready") return;
+  if (status.value !== "ready") return;
   menuOpen.value = false;
   desktop.openTab();
 }
@@ -253,66 +258,53 @@ watch(desktop.lockRequested, (requested) => {
   desktop.lockRequested.value = false;
   void requestLock();
 });
-watch(
-  locked,
-  (value) => {
-    desktop.setLocked(value);
-    if (!value) return;
-    taskCenterOpen.value = false;
-    commandOpen.value = false;
-    menuOpen.value = false;
-    aboutOpen.value = false;
-    clockOpen.value = false;
-    closeDesktopMenu();
-    preferencesOpen.value = false;
-    storageOpen.value = false;
-  },
-  { flush: "sync", immediate: true },
-);
 async function requestLock() {
   if (
-    windows.some((item) => item.dirty) &&
+    (windows.some((item) => item.dirty) || pending.value) &&
     !(await feedback.question(
-      "锁屏会重新加载应用，未保存内容将丢失，仍然锁屏？",
-      "锁定桌面",
-      "仍然锁定",
+      "锁屏将退出当前会话并返回登录页，未保存内容将丢失，仍然锁屏？",
+      "锁屏",
+      "锁定并退出",
     ))
   )
     return;
   menuOpen.value = false;
-  await screenLock.requestLock();
-}
-function configureLockFromPreferences() {
-  preferencesOpen.value = false;
-  void screenLock.openConfigure();
-}
-async function saveLockPassword(password: string, currentPassword?: string) {
-  await screenLock.savePassword(password, currentPassword);
-}
-async function lockLogout() {
+  settingsOpen.value = false;
+  clockOpen.value = false;
+  taskCenterOpen.value = false;
+  commandOpen.value = false;
+  closeDesktopMenu();
   try {
     await auth.logout();
   } catch {
     auth.error = "本机凭据已清除，但服务端会话撤销未完成";
   } finally {
-    screenLock.reset();
+    clearLegacyScreenLockFlags();
   }
+}
+async function refreshLocale(nextLocale: SupportedLocale) {
+  document.documentElement.lang = nextLocale;
+  await auth.refreshAccess();
+  await desktop.refreshCatalog();
 }
 const now = ref(new Date());
 const currentTime = () => now.value;
 const memoReminders = useMemoReminders({
   identity: () => (status.value === "ready" ? desktop.identity.value : undefined),
   storage: desktop.wrapStorage,
-  enabled: () => status.value === "ready" && !locked.value,
+  enabled: () => status.value === "ready",
   now: currentTime,
 });
 const selectedMemoId = ref<string>();
 const selectedMemo = computed(() =>
   memoReminders.items.value.find((memo) => memo.id === selectedMemoId.value),
 );
-watch([locked, () => desktop.identity.value?.accountId], () => {
-  selectedMemoId.value = undefined;
-});
+watch(
+  () => desktop.identity.value?.accountId,
+  () => {
+    selectedMemoId.value = undefined;
+  },
+);
 function openMemo(id: string) {
   clockOpen.value = false;
   menuOpen.value = false;
@@ -349,39 +341,12 @@ function openFromMenu(app: AppManifest) {
   void desktop.open(app);
   menuOpen.value = false;
 }
-function showPreferences() {
-  preferencesOpen.value = true;
-  menuOpen.value = false;
-}
-function showStorage() {
-  void desktop.inspectStorage();
-  menuOpen.value = false;
-}
-function showAbout() {
-  aboutOpen.value = true;
-  menuOpen.value = false;
-}
 async function revokeSudoSession() {
   try {
     await sudo.revoke();
     await feedback.tip({ type: "info", content: "已退出当前会话的 Sudo 提权模式" });
   } catch (caught) {
     error.value = caught instanceof Error ? caught.message : "退出 Sudo 提权失败";
-  }
-}
-
-async function logout() {
-  if (
-    (windows.some((w) => w.dirty) || pending.value) &&
-    !(await feedback.question("有未保存或未同步内容，仍然退出？", "退出登录", "仍然退出"))
-  )
-    return;
-  try {
-    await auth.logout();
-  } catch {
-    auth.error = "本机凭据已清除，但服务端会话撤销未完成";
-  } finally {
-    screenLock.reset();
   }
 }
 const activeWindowId = computed(() => {
@@ -413,7 +378,7 @@ async function openToast() {
   notifications.toast = undefined;
 }
 function showCommands(query = "") {
-  if (locked.value || status.value !== "ready") return;
+  if (status.value !== "ready") return;
   commandQuery.value = query;
   commandOpen.value = true;
   menuOpen.value = false;
@@ -510,7 +475,7 @@ const commandEntries = computed<CommandEntry[]>(() => {
         });
       },
     },
-    { id: "desktop:lock", title: "锁定屏幕", detail: "锁屏", run: requestLock },
+    { id: "desktop:lock", title: "锁定屏幕", detail: "退出当前会话并返回登录页", run: requestLock },
     {
       id: "desktop:tasks",
       title: "任务与下载中心",
@@ -520,16 +485,40 @@ const commandEntries = computed<CommandEntry[]>(() => {
       },
     },
     {
-      id: "desktop:preferences",
-      title: "桌面设置",
-      detail: "主题、外观与偏好",
-      run: showPreferences,
+      id: "desktop:settings:personalization",
+      title: "设置 · 个性化",
+      detail: "主题、强调色与壁纸",
+      run: () => openSettings("personalization"),
     },
     {
-      id: "desktop:storage",
-      title: "应用数据与本地缓存",
+      id: "desktop:settings:locale",
+      title: "设置 · 语言与时区",
+      detail: "界面语言与显示时区",
+      run: () => openSettings("locale"),
+    },
+    {
+      id: "desktop:settings:storage",
+      title: "设置 · 应用数据",
       detail: "服务器双写与缓存管理",
-      run: showStorage,
+      run: () => openSettings("storage"),
+    },
+    {
+      id: "desktop:settings:status",
+      title: "设置 · 服务状态",
+      detail: "微内核 8 个基础子系统状态",
+      run: () => openSettings("status"),
+    },
+    {
+      id: "desktop:settings:security",
+      title: "设置 · 安全策略",
+      detail: "会话、Sudo 与系统默认参数",
+      run: () => openSettings("security"),
+    },
+    {
+      id: "desktop:settings:about",
+      title: "设置 · 关于桌面",
+      detail: "版本、运行环境与当前账号",
+      run: () => openSettings("about"),
     },
     {
       id: "desktop:show",
@@ -585,13 +574,12 @@ const commandEntries = computed<CommandEntry[]>(() => {
       <h2>桌面暂时无法加载</h2>
       <p>{{ error }}</p>
       <button class="button primary" @click="desktop.initialize()">重新连接</button>
-      <button class="button secondary" @click="logout">退出登录</button>
+      <button class="button secondary" @click="requestLock">锁屏</button>
     </div>
     <div v-else class="desktop-loading" role="status"><span class="spinner" />正在连接桌面…</div>
   </section>
-  <!-- 先读取本机锁状态，再挂载桌面；锁定时卸载内容，不能用遮罩或 v-show 替代。 -->
   <main
-    v-if="desktop.identity.value && !locked"
+    v-if="desktop.identity.value"
     class="desktop"
     :style="{ background, '--taskbar-height': `${TASKBAR_HEIGHT}px` }"
     ref="desktopElement"
@@ -615,7 +603,7 @@ const commandEntries = computed<CommandEntry[]>(() => {
       :key="desktop.resolution.value"
       ref="desktopGrid"
       :apps="shortcuts"
-      :widget-apps="locked ? [] : availableApps"
+      :widget-apps="availableApps"
       :services="desktop.widgets"
       :layout="layout"
       :badges="appBadges"
@@ -654,11 +642,8 @@ const commandEntries = computed<CommandEntry[]>(() => {
         @new-tab="openDesktopTab"
         @pin="desktop.pin"
         @close="menuOpen = false"
-        @logout="logout"
+        @settings="openSettings('personalization')"
         @lock="requestLock"
-        @preferences="showPreferences"
-        @storage="showStorage"
-        @about="showAbout"
     /></MotionTransition>
     <MotionTransition>
       <DesktopContextMenu
@@ -749,7 +734,6 @@ const commandEntries = computed<CommandEntry[]>(() => {
         <QuickSettings
           v-if="
             status === 'ready' &&
-            !locked &&
             (auth.can('host.audio/read') || auth.can('host.wifi/read'))
           "
           :key="auth.user?.sessionId + devicePermissions"
@@ -807,7 +791,7 @@ const commandEntries = computed<CommandEntry[]>(() => {
     <SystemFileDialogModal v-if="desktop.fileDialog.value" :dialog="desktop.fileDialog.value" />
     <SudoElevationModal />
     <CommonServicesHost :service="desktop.commonServices" />
-    <DataUpdateNotices v-if="!locked" />
+    <DataUpdateNotices />
     <MotionTransition preset="toast"
       ><button
         v-if="notifications.toast"
@@ -819,32 +803,30 @@ const commandEntries = computed<CommandEntry[]>(() => {
         <span>{{ notifications.toast.body ?? "点击查看" }}</span>
       </button></MotionTransition
     >
-    <PreferencesDialog
-      :open="preferencesOpen"
-      :value="preferences"
-      :busy="saving"
-      :error="syncError"
-      :has-lock-password="hasLockPassword"
-      @close="preferencesOpen = false"
-      @save="desktop.persistPreferences"
-      @reload="desktop.reloadPreferences"
-      @configure-lock="configureLockFromPreferences"
-    />
-    <LocalDataDialog
-      v-if="storageOpen"
-      :open="storageOpen"
+    <SystemSettingsModal
+      :open="settingsOpen"
+      :tab="settingsTab"
+      :preferences="preferences"
+      :saving-preferences="saving"
+      :preferences-error="syncError"
       :coordinator="desktop.storageCoordinator"
-      :rows="storageRows"
-      :maintenance-busy="desktop.storageMaintenanceBusy.value"
-      @close="storageOpen = false"
+      :storage-rows="storageRows"
+      :storage-busy="desktop.storageMaintenanceBusy.value"
+      :user="auth.user"
+      :is-admin="auth.isHighestAdministrator"
+      :save-preferences="desktop.persistPreferences"
+      :refresh-locale="refreshLocale"
+      @update:tab="settingsTab = $event"
+      @close="settingsOpen = false"
+      @reload-preferences="desktop.reloadPreferences"
       @clear-app="desktop.clearAppData"
       @clear-all="desktop.clearLocalData"
-      @rebuild="desktop.rebuildLocalData"
-      @reload="desktop.reloadStorageFromServer"
-      @inspect="desktop.inspectStorage"
+      @rebuild-storage="desktop.rebuildLocalData"
+      @reload-storage="desktop.reloadStorageFromServer"
+      @inspect-storage="desktop.inspectStorage"
     />
     <GridSettingsDialog
-      :open="gridSettingsOpen && !locked"
+      :open="gridSettingsOpen"
       :resolution="desktop.resolution.value"
       :value="layout.grid ?? defaultGrid"
       :background="background"
@@ -853,7 +835,7 @@ const commandEntries = computed<CommandEntry[]>(() => {
       @cancel="gridSettingsOpen = false"
     />
     <FormModal
-      :open="widgetPicker && !locked"
+      :open="widgetPicker"
       title="添加小组件"
       :class="{ 'single-widget-picker': widgetChoices.length <= 1 }"
       confirm-text="添加"
@@ -876,19 +858,6 @@ const commandEntries = computed<CommandEntry[]>(() => {
         />
       </div>
     </FormModal>
-    <FormModal
-      :open="aboutOpen"
-      title="关于 Harbor Desktop"
-      :show-reset="false"
-      :maximizable="false"
-      confirm-text="知道了"
-      @cancel="aboutOpen = false"
-      @confirm="aboutOpen = false"
-      ><img class="about-mark" src="/login-assets/harbor-mark.png" alt="Harbor Desktop Logo" />
-      <h2>属于你的工作桌面</h2>
-      <p class="section-description">Harbor Desktop 0.1.0</p>
-      <p>应用独立运行，桌面保持轻盈。通过开始菜单打开应用，在任务栏之间自由切换。</p>
-    </FormModal>
     <div class="small-screen">
       <img
         class="small-screen-mark"
@@ -899,24 +868,6 @@ const commandEntries = computed<CommandEntry[]>(() => {
       <p>将窗口扩大至至少 1024 × 640，以使用完整桌面。</p>
     </div>
   </main>
-  <SetLockPassword
-    v-if="!locked"
-    :open="setupOpen"
-    :busy="lockBusy"
-    :error="lockError"
-    :mode="setupMode"
-    @close="setupOpen = false"
-    @save="saveLockPassword"
-  />
-  <LockScreen
-    v-if="locked"
-    :name="auth.user?.displayName ?? ''"
-    :background="background"
-    :busy="lockBusy"
-    :error="lockError"
-    @unlock="screenLock.unlock"
-    @logout="lockLogout"
-  />
 </template>
 
 <style scoped>

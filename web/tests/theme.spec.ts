@@ -12,7 +12,7 @@ async function prepare(page: Page) {
       accentColor: "#2674df",
       wallpaperId: "aurora",
       backgroundColor: "#12243b",
-      shortcutAppIds: ["desktop-example", "personal-center", "notification-center"],
+      shortcutAppIds: ["desktop-example", "user-management", "notification-center"],
       version: 1,
     } as DesktopPreferences,
     writes: [] as DesktopPreferences[],

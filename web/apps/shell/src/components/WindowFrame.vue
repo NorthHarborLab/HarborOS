@@ -41,9 +41,7 @@ const emit = defineEmits<{
 }>();
 const frame = ref<HTMLIFrameElement>();
 const sandbox = computed(() => {
-  const base = "allow-scripts allow-same-origin allow-forms allow-downloads";
-  const app = props.item.app;
-  return app.id === "personal-center" && app.selfService === true ? base + " allow-popups" : base;
+  return "allow-scripts allow-same-origin allow-forms allow-downloads";
 });
 const frameReady = ref(props.src.startsWith("about:blank"));
 let mountFrame = 0;

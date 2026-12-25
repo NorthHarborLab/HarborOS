@@ -13,7 +13,7 @@ function fixture(t) {
 function moduleAt(root, owner, name, overrides = {}) {
   const directory = resolve(
     root,
-    owner === "desktop" ? "web/desktop/applications" : `src/services/Harbor.${owner}/management`,
+    owner === "desktop" ? "web/applications" : "web/system-apps",
     name,
   );
   mkdirSync(directory, { recursive: true });
@@ -44,23 +44,23 @@ test("discovers desktop and service modules in deterministic order with their ow
   moduleAt(root, "Secrets", "z-secrets");
   moduleAt(root, "Identity", "a-users");
   moduleAt(root, "desktop", "example");
-  mkdirSync(resolve(root, "src/services/Harbor.Identity/management/not-a-module"));
+  mkdirSync(resolve(root, "web/system-apps/not-a-module"));
   const apps = discoverApplications(root);
   assert.deepEqual(
     apps.map(({ name, owner }) => ({ name, owner })),
     [
-      { name: "a-users", owner: "Identity" },
+      { name: "a-users", owner: "system" },
       { name: "example", owner: "desktop" },
-      { name: "z-secrets", owner: "Secrets" },
+      { name: "z-secrets", owner: "system" },
     ],
   );
-  assert.equal(apps[0].path, "src/services/Harbor.Identity/management/a-users");
+  assert.equal(apps[0].path, "web/system-apps/a-users");
 });
 for (const field of ["name", "id", "packageName"]) {
   test(`rejects duplicate module ${field} across different services`, (t) => {
     const root = fixture(t);
-    moduleAt(root, "Identity", "users");
-    moduleAt(root, "Secrets", field === "name" ? "users" : "settings", {
+    moduleAt(root, "desktop", "users");
+    moduleAt(root, "system", field === "name" ? "users" : "settings", {
       id: field === "id" ? "users" : "settings",
       packageName: field === "packageName" ? "@fixture/users" : "@fixture/settings",
     });
@@ -72,33 +72,28 @@ for (const field of ["name", "id", "packageName"]) {
 }
 test("rejects missing module identifiers", (t) => {
   const root = fixture(t);
-  moduleAt(root, "Identity", "users", { id: "" });
+  moduleAt(root, "system", "users", { id: "" });
   assert.throws(() => discoverApplications(root), /缺少 id/);
 });
 test("resolves a single named module without scanning unrelated broken directories", (t) => {
   const root = fixture(t);
-  moduleAt(root, "Secrets", "secret-management");
-  const broken = resolve(root, "src/services/Harbor.Identity/management/invalid-module");
+  moduleAt(root, "system", "secret-management");
+  const broken = resolve(root, "web/system-apps/invalid-module");
   mkdirSync(broken, { recursive: true });
   writeFileSync(resolve(broken, "desktop-package.jsonc"), '{"invalid": true}');
-  assert.equal(resolveApplication("secret-management", root).owner, "Secrets");
+  assert.equal(resolveApplication("secret-management", root).owner, "system");
   assert.throws(() => resolveApplication("missing", root), /Unknown module: missing/);
 });
-test("discovers all 30 repository desktop applications across 9 services and desktop framework", () => {
+test("discovers all 22 repository HarborOS applications across desktop framework and system apps", () => {
   const apps = discoverApplications();
-  assert.equal(apps.length, 30);
+  assert.equal(apps.length, 22);
   const framework = apps.filter((app) => app.owner === "desktop");
-  const management = apps.filter((app) => app.owner !== "desktop");
-  assert.deepEqual(framework.map((app) => app.name).sort(), ["example", "harbor-info"]);
-  assert.equal(management.length, 28);
+  const system = apps.filter((app) => app.owner === "system");
   assert.deepEqual(
-    management
-      .filter((app) => app.owner === "Identity")
-      .map((app) => app.name)
-      .sort(),
-    ["permission-management", "personal-center", "user-management"],
+    framework.map((app) => app.name),
+    ["example"],
   );
-  assert.equal(new Set(management.map((app) => app.owner)).size, 9);
+  assert.equal(system.length, 21);
   for (const required of [
     "local-files",
     "object-storage",
@@ -106,24 +101,30 @@ test("discovers all 30 repository desktop applications across 9 services and des
     "host-services",
     "host-packages",
     "host-firewall",
-    "host-ladder",
     "host-terminal",
-    "host-docker",
+    "host-disks",
     "host-ports",
     "host-gateway",
     "host-logs",
     "host-backup",
-    "dev-workbench",
-    "code-studio",
-    "db-studio",
-    "api-client",
+    "user-management",
+    "secret-management",
+    "system-audit",
+    "task-management",
+    "notification-center",
+    "notification-channels",
+    "ai-settings",
+    "ai-playground",
+    "ai-invocations",
   ]) {
     assert.ok(
-      management.some((app) => app.name === required),
+      system.some((app) => app.name === required),
       required,
     );
   }
   for (const retired of [
+    "personal-center",
+    "harbor-info",
     "permission-catalog",
     "remote-files",
     "identity-security",

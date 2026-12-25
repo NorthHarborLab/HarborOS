@@ -4,20 +4,17 @@ import {
   ChevronDown,
   Ellipsis,
   LayoutGrid,
-  HardDrive,
-  Info,
-  LogOut,
   LockKeyhole,
   Pin,
   Search,
   Settings,
-  UserRound,
   X,
 } from "lucide-vue-next";
 import type { AppManifest } from "@desktop/core";
 import AppIcon from "@desktop/ui/AppIcon.vue";
 import { isGraphicAppIcon } from "@desktop/ui/appIcons";
 import type { CurrentUser } from "../../auth/types";
+import { getShellLabels } from "../../settings/i18n";
 import { buildStartMenu, filterStartMenu } from "../menu";
 import { vInteractive } from "@desktop/ui/interaction";
 import { appIconStyle } from "@desktop/ui/appAppearance";
@@ -59,10 +56,7 @@ const emit = defineEmits<{
   open: [app: AppManifest];
   pin: [app: AppManifest];
   newTab: [];
-  preferences: [];
-  storage: [];
-  about: [];
-  logout: [];
+  settings: [];
   lock: [];
   close: [];
 }>();
@@ -93,12 +87,16 @@ const overflowGroups = computed(() => groups.value.slice(visibleCategoryCount.va
 const selectedOverflowGroup = computed(() =>
   overflowGroups.value.find((group) => group.key === selected.value),
 );
-const overflowLabel = computed(() => selectedOverflowGroup.value?.name ?? "更多");
-const displayName = computed(() => props.user?.displayName || props.user?.username || "当前用户");
+const labels = computed(() => getShellLabels(props.user?.preferredLocale));
+const overflowLabel = computed(
+  () => selectedOverflowGroup.value?.name ?? labels.value.moreCategories,
+);
+const displayName = computed(
+  () => props.user?.displayName || props.user?.username || labels.value.defaultUser,
+);
 const initial = computed(() => displayName.value.slice(0, 1).toUpperCase());
-const role = computed(() => (props.isHighestAdministrator ? "平台管理员" : "工作账号"));
-const profileApp = computed(() =>
-  props.apps.find((app) => app.id === "personal-center" && app.personalProfile),
+const role = computed(() =>
+  props.isHighestAdministrator ? labels.value.adminRole : labels.value.userRole,
 );
 const badgeText = (count: number) => (count > 99 ? "99+" : String(count));
 const badge = (appId: string) => props.badges[appId] ?? 0;
@@ -206,23 +204,26 @@ onBeforeUnmount(() => {
         <span v-if="user?.email" class="account-email">{{ user.email }}</span>
       </div>
       <div class="account-actions">
-        <button v-if="profileApp" type="button" @click="open(profileApp)">
-          <UserRound :size="18" />我的资料
+        <button type="button" data-testid="start-menu-settings" @click="emit('settings')">
+          <Settings :size="18" />{{ labels.settings }}
         </button>
-        <button type="button" @click="emit('preferences')"><Settings :size="18" />个性化</button>
-        <button type="button" @click="emit('storage')"><HardDrive :size="18" />应用数据</button>
-        <button type="button" @click="emit('about')"><Info :size="18" />关于桌面</button>
-        <button type="button" @click="emit('lock')"><LockKeyhole :size="18" />锁屏</button>
-        <button type="button" class="logout-action" @click="emit('logout')">
-          <LogOut :size="18" />退出登录
+        <button type="button" data-testid="start-menu-lock" @click="emit('lock')">
+          <LockKeyhole :size="18" />{{ labels.lock }}
         </button>
       </div>
     </aside>
     <div class="start-content">
       <header class="start-heading">
-        <strong>应用</strong>
-        <button type="button" class="button" @click="emit('newTab')">新建浏览器标签页</button>
-        <button type="button" class="icon-button" aria-label="关闭开始菜单" @click="emit('close')">
+        <strong>{{ labels.applications }}</strong>
+        <button type="button" class="button" @click="emit('newTab')">
+          {{ labels.newBrowserTab }}
+        </button>
+        <button
+          type="button"
+          class="icon-button"
+          :aria-label="labels.closeStartMenu"
+          @click="emit('close')"
+        >
           <X :size="18" />
         </button>
       </header>
@@ -230,11 +231,11 @@ onBeforeUnmount(() => {
         ><Search :size="18" /><input
           ref="searchInput"
           v-model="query"
-          aria-label="搜索应用"
-          placeholder="搜索应用或分类" /><button
+          :aria-label="labels.searchLabel"
+          :placeholder="labels.searchPlaceholder" /><button
           v-if="query"
           type="button"
-          aria-label="清除搜索"
+          :aria-label="labels.clearSearch"
           @click="query = ''"
         >
           <X :size="14" /></button
@@ -247,7 +248,7 @@ onBeforeUnmount(() => {
             :aria-pressed="!selected"
             @click="select('')"
           >
-            <LayoutGrid :size="16" /><span>全部功能</span
+            <LayoutGrid :size="16" /><span>{{ labels.allApps }}</span
             ><span class="category-count">{{ appCount }}</span>
           </button>
           <button
@@ -307,7 +308,7 @@ onBeforeUnmount(() => {
           </div>
           <div ref="categoryMeasure" class="category-measure" aria-hidden="true" inert>
             <button type="button" data-category-size="all">
-              <LayoutGrid :size="16" /><span>全部功能</span
+              <LayoutGrid :size="16" /><span>{{ labels.allApps }}</span
               ><span class="category-count">{{ appCount }}</span>
             </button>
             <button
@@ -319,13 +320,14 @@ onBeforeUnmount(() => {
               <AppIcon :name="group.icon" :size="16" /><span>{{ group.name }}</span>
             </button>
             <button type="button" data-category-size="overflow">
-              <Ellipsis :size="16" /><span>更多</span><ChevronDown :size="14" />
+              <Ellipsis :size="16" /><span>{{ labels.moreCategories }}</span
+              ><ChevronDown :size="14" />
             </button>
           </div>
         </nav>
         <div class="start-apps">
           <p v-if="!displayed.length" class="start-empty">
-            {{ query ? "没有匹配的应用或分类" : "暂无可使用的应用" }}
+            {{ query ? labels.emptySearch : labels.emptyApps }}
           </p>
           <section
             v-for="group in displayed"
@@ -513,11 +515,6 @@ onBeforeUnmount(() => {
 .account-actions button:hover {
   color: var(--text-strong);
   background: var(--control-hover);
-}
-.account-actions .logout-action {
-  margin-top: 8px;
-  border-top: 1px solid var(--border);
-  border-radius: 0;
 }
 .start-content {
   display: flex;

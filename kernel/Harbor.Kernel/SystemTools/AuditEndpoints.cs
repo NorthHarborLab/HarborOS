@@ -96,7 +96,6 @@ internal sealed partial class CoreApi
             "task-scheduler" => grants.Contains("task-management"),
             "secret-vault" => grants.Contains("secret-management"),
             "user-admin" => grants.Contains("user-management"),
-            "system-settings" => grants.Contains("harbor-info"),
             "app-store" => grants.Contains("builtin-package-manager"),
             _ => false,
         };

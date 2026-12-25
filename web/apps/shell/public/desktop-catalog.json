@@ -38,27 +38,6 @@
         "width": 640,
         "height": 440
       }
-    },
-    {
-      "id": "personal-center",
-      "packageName": "@harbor/personal-center",
-      "name": "个人中心",
-      "description": "查看本人资料与修改显示名称",
-      "icon": "UserRound",
-      "version": "1.1.0",
-      "entryUrl": "http://127.0.0.1:5683/",
-      "protocolVersion": 1,
-      "permissions": [],
-      "personalProfile": "edit",
-      "defaultSize": {
-        "width": 860,
-        "height": 600
-      },
-      "minSize": {
-        "width": 560,
-        "height": 420
-      },
-      "selfService": true
     }
   ]
 }

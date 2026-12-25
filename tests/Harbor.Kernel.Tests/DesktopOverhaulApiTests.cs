@@ -189,18 +189,18 @@ public sealed class DesktopOverhaulApiTests : IAsyncDisposable
 
         var overview = await SendJsonAsync("system/apps/overview");
         var installed = overview.GetProperty("installed").EnumerateArray().ToArray();
-        Assert.Equal(23, installed.Length);
+        Assert.Equal(21, installed.Length);
         Assert.All(installed, item =>
         {
             Assert.True(item.GetProperty("isSystemPackage").GetBoolean());
             Assert.False(item.GetProperty("canUninstall").GetBoolean());
         });
 
-        var uninstallBlocked = await SendJsonAsync("system/apps/harbor-info", null, 409, "DELETE");
+        var uninstallBlocked = await SendJsonAsync("system/apps/notification-center", null, 409, "DELETE");
         Assert.Equal("system_package_uninstall_forbidden", uninstallBlocked.GetProperty("code").GetString());
 
         var coreDisableBlocked = await SendJsonAsync(
-            "system/apps/harbor-info",
+            "system/apps/notification-center",
             """{"enabled":false,"grantedCapabilities":[]}""",
             409,
             "PUT");
@@ -212,7 +212,7 @@ public sealed class DesktopOverhaulApiTests : IAsyncDisposable
 
         string PackInfoVersion(string version, string html)
         {
-            var stage = Path.Combine(_directory, $"stage-harbor-info-{version}");
+            var stage = Path.Combine(_directory, $"stage-notification-center-{version}");
             Directory.CreateDirectory(Path.Combine(stage, "web"));
             File.WriteAllText(Path.Combine(stage, "web", "index.html"), html);
             File.WriteAllText(
@@ -220,14 +220,14 @@ public sealed class DesktopOverhaulApiTests : IAsyncDisposable
                 $$"""
                 {
                   "schemaVersion": 1,
-                  "id": "harbor-info",
-                  "name": "Harbor Info",
+                  "id": "notification-center",
+                  "name": "Notifications",
                   "description": "Updated base package",
                   "version": "{{version}}",
-                  "icon": "harbor:harbor-info",
+                  "icon": "Mail",
                   "webEntry": "index.html",
-                  "defaultSize": { "width": 1060, "height": 680 },
-                  "minSize": { "width": 720, "height": 500 },
+                  "defaultSize": { "width": 960, "height": 640 },
+                  "minSize": { "width": 640, "height": 440 },
                   "capabilities": []
                 }
                 """);
@@ -236,46 +236,45 @@ public sealed class DesktopOverhaulApiTests : IAsyncDisposable
             return Convert.ToBase64String(ms.ToArray());
         }
 
-        var oldB64 = PackInfoVersion("0.9.0", "<!doctype html><title>Old</title>");
+        var oldB64 = PackInfoVersion("1.0.0", "<!doctype html><title>Old</title>");
         var downgradeBlocked = await SendJsonAsync(
             "system/apps/install",
-            $$"""{"fileName":"harbor-info-0.9.0.hpkg","contentBase64":"{{oldB64}}","grantedCapabilities":[]}""",
+            $$"""{"fileName":"notification-center-1.0.0.hpkg","contentBase64":"{{oldB64}}","grantedCapabilities":[]}""",
             409);
         Assert.Equal("system_package_downgrade_forbidden", downgradeBlocked.GetProperty("code").GetString());
 
-        var newB64 = PackInfoVersion("1.0.1", "<!doctype html><title>HarborInfoUpdated</title>");
+        var newB64 = PackInfoVersion("1.0.29", "<!doctype html><title>NotificationsUpdated</title>");
         var preflight = await SendJsonAsync("system/apps/preflight", $$"""{"contentBase64":"{{newB64}}"}""");
         Assert.True(preflight.GetProperty("isSystemPackage").GetBoolean());
-        Assert.Equal("1.0.0", preflight.GetProperty("installedVersion").GetString());
+        Assert.Equal("1.0.28", preflight.GetProperty("installedVersion").GetString());
 
         var updated = await SendJsonAsync(
             "system/apps/install",
-            $$"""{"fileName":"harbor-info-1.0.1.hpkg","contentBase64":"{{newB64}}","grantedCapabilities":[]}""",
+            $$"""{"fileName":"notification-center-1.0.29.hpkg","contentBase64":"{{newB64}}","grantedCapabilities":[]}""",
             201);
-        Assert.Equal("1.0.1", updated.GetProperty("activeVersion").GetString());
-        Assert.Equal("1.0.0", updated.GetProperty("factoryVersion").GetString());
+        Assert.Equal("1.0.29", updated.GetProperty("activeVersion").GetString());
+        Assert.Equal("1.0.28", updated.GetProperty("factoryVersion").GetString());
         Assert.True(updated.GetProperty("isSystemPackage").GetBoolean());
         Assert.False(updated.GetProperty("canUninstall").GetBoolean());
 
         var catalogAfter = await SendJsonAsync("desktop/catalog");
         var infoItem = catalogAfter.GetProperty("items").EnumerateArray()
-            .First(i => i.GetProperty("id").GetString() == "harbor-info");
-        Assert.Equal("1.0.1", infoItem.GetProperty("version").GetString());
-        Assert.Equal("http://192.168.1.50:82/packages/harbor-info/1.0.1/index.html", infoItem.GetProperty("entryUrl").GetString());
-        Assert.True(infoItem.GetProperty("systemStatus").GetBoolean());
-        Assert.Equal("security", infoItem.GetProperty("identityAdministration").GetString());
+            .First(i => i.GetProperty("id").GetString() == "notification-center");
+        Assert.Equal("1.0.29", infoItem.GetProperty("version").GetString());
+        Assert.Equal("http://192.168.1.50:82/packages/notification-center/1.0.29/index.html", infoItem.GetProperty("entryUrl").GetString());
+        Assert.Equal("inbox", infoItem.GetProperty("notificationScope").GetString());
 
         using var rawClient = _app.GetTestClient();
-        var updatedHtml = await rawClient.GetStringAsync("http://192.168.1.50:82/packages/harbor-info/1.0.1/index.html");
-        Assert.Contains("HarborInfoUpdated", updatedHtml, StringComparison.Ordinal);
+        var updatedHtml = await rawClient.GetStringAsync("http://192.168.1.50:82/packages/notification-center/1.0.29/index.html");
+        Assert.Contains("NotificationsUpdated", updatedHtml, StringComparison.Ordinal);
 
-        var rolledBack = await SendJsonAsync("system/apps/harbor-info/rollback-factory", "{}");
-        Assert.Equal("1.0.0", rolledBack.GetProperty("activeVersion").GetString());
+        var rolledBack = await SendJsonAsync("system/apps/notification-center/rollback-factory", "{}");
+        Assert.Equal("1.0.28", rolledBack.GetProperty("activeVersion").GetString());
         var catalogRestored = await SendJsonAsync("desktop/catalog");
         var infoRestored = catalogRestored.GetProperty("items").EnumerateArray()
-            .First(i => i.GetProperty("id").GetString() == "harbor-info");
-        Assert.Equal("1.0.0", infoRestored.GetProperty("version").GetString());
-        Assert.Equal("http://192.168.1.50:82/system-packages/harbor-info/1.0.0/index.html", infoRestored.GetProperty("entryUrl").GetString());
+            .First(i => i.GetProperty("id").GetString() == "notification-center");
+        Assert.Equal("1.0.28", infoRestored.GetProperty("version").GetString());
+        Assert.Equal("http://192.168.1.50:82/system-packages/notification-center/1.0.28/index.html", infoRestored.GetProperty("entryUrl").GetString());
     }
 
     /// <summary>

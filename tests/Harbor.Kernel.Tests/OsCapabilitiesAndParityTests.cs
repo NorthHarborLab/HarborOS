@@ -97,7 +97,7 @@ public sealed class OsCapabilitiesAndParityTests : IAsyncDisposable
         _client.DefaultRequestHeaders.Add("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8,en-US;q=0.7");
         var catalog = await GetJsonAsync("desktop/catalog");
         var first = catalog.GetProperty("items")[0];
-        Assert.Equal("个人中心", first.GetProperty("name").GetString());
+        Assert.Equal("通知中心", first.GetProperty("name").GetString());
 
         var deleteJobs = await GetJsonAsync("storage/local-files/delete-jobs?page=1&pageSize=100&view=active");
         Assert.True(deleteJobs.TryGetProperty("items", out _));

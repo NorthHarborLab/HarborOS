@@ -49,7 +49,7 @@ const definitions = [
     id: "builtin-lock",
     name: "锁屏",
     icon: "harbor:builtin-lock",
-    description: "暂时离开，锁定当前桌面",
+    description: "锁定桌面并退出当前登录会话",
     width: 400,
     height: 480,
     minWidth: 320,
