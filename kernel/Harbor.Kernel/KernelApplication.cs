@@ -131,8 +131,19 @@ public static class KernelApplication
             app.Lifetime.ApplicationStopped.Register(audit.Dispose);
             await app.Services.GetRequiredService<LocalPublisherKeyStore>().EnsureSeededAsync(coreDb);
             await app.Services.GetRequiredService<CronSchedulerService>().SeedAsync();
+            options.AutoSyncLinuxUsersOnStartup ??= bindKestrelPorts;
+            var resolvedBridge = app.Services.GetRequiredService<IHarborHostBridge>();
+            if (options.AutoSyncLinuxUsersOnStartup == true && resolvedBridge.IsSocketPresent)
+            {
+                await LinuxAccountSynchronizer.SyncAllAsync(
+                    coreDb,
+                    resolvedBridge,
+                    app.Configuration["Harbor:BootstrapSuperAdminUser"],
+                    CancellationToken.None);
+            }
+
             ConfigurePipeline(app, options, coreDb, ticketStore, keys);
-            CoreApi.Map(app, coreDb, keys, options);
+            CoreApi.Map(app, coreDb, keys, options, resolvedBridge);
             app.MapFallback("/{**path}", context => ServeShell(context, options.WebRootDirectory));
             return app;
         }

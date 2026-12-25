@@ -92,6 +92,7 @@ public sealed record KernelErrorResponse(
 [JsonSerializable(typeof(CreateUserRequest))]
 [JsonSerializable(typeof(UpdateUserRequest))]
 [JsonSerializable(typeof(ResetPasswordRequest))]
+[JsonSerializable(typeof(LinuxUserSyncResponse))]
 [JsonSerializable(typeof(SecretRecordDto))]
 [JsonSerializable(typeof(SecretRevealDto))]
 [JsonSerializable(typeof(SecretInput))]

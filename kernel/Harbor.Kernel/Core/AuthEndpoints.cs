@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Harbor.Crypto;
+using Harbor.HostBridge;
 using Harbor.Kernel.Contracts;
 using Harbor.Sqlite;
 
@@ -51,10 +52,19 @@ internal sealed partial class CoreApi
     /// 检查系统是否已初始化
     /// </summary>
     /// <returns>初始化状态</returns>
-    private async Task<IResult> Status() =>
-        Results.Json(new BootstrapStatusResponse(await db.QueryScalarInt64Async(
+    private async Task<IResult> Status()
+    {
+        if (options.AutoSyncLinuxUsersOnStartup == true &&
+            hostBridge.IsSocketPresent &&
+            await db.QueryScalarInt64Async("SELECT COUNT(*) FROM accounts WHERE linux_uid IS NOT NULL", cancellationToken: Ct) == 0)
+        {
+            await LinuxAccountSynchronizer.SyncAllAsync(db, hostBridge, null, Ct);
+        }
+
+        return Results.Json(new BootstrapStatusResponse(await db.QueryScalarInt64Async(
             "SELECT EXISTS(SELECT 1 FROM accounts)", cancellationToken: Ct) != 0),
             KernelJsonContext.Default.BootstrapStatusResponse);
+    }
 
     /// <summary>
     /// 校验登录名和初始凭据
@@ -108,18 +118,79 @@ internal sealed partial class CoreApi
     private const string ProfileSql = AccountSql + " LEFT JOIN sessions s ON 0 ";
 
     /// <summary>
+    /// 按账号类型通过宿主机 PAM 或本地摘要验证登录口令
+    /// </summary>
+    /// <param name="account">目标账号</param>
+    /// <param name="password">明文口令</param>
+    /// <returns>验证是否通过与可选错误码</returns>
+    private async Task<(bool Ok, string? ErrorCode)> VerifyAccountPasswordAsync(Account account, string? password)
+    {
+        if (string.IsNullOrEmpty(password) || password.Length > 4096)
+        {
+            return (false, "auth_invalid_credentials");
+        }
+
+        if (account.Profile.LinuxUid is { } linuxUid)
+        {
+            if (options.AutoSyncLinuxUsersOnStartup == true && hostBridge.IsSocketPresent)
+            {
+                var payload = JsonSerializer.Serialize(
+                    new HostLinuxPasswordPayload(account.Profile.Username, password),
+                    HostBridgeJsonContext.Default.HostLinuxPasswordPayload);
+                var result = await hostBridge.InvokeAsync(
+                    "host.pam.auth",
+                    payload,
+                    HostBridgeJsonContext.Default.HostOperationResult,
+                    Ct);
+                return (result.Success, result.ErrorCode);
+            }
+
+            if (options.AutoSyncLinuxUsersOnStartup == true &&
+                LinuxPeerCredentials.GetCurrentEffectiveUid() == linuxUid &&
+                LinuxPamInterop.IsSupported())
+            {
+                var local = LinuxPamInterop.Authenticate(account.Profile.Username, password);
+                return (local.Success, local.ErrorCode);
+            }
+
+            if (!string.IsNullOrEmpty(account.PasswordHash))
+            {
+                return (PasswordHasher.VerifyPassword(password, account.PasswordHash), null);
+            }
+
+            return (false, "host_agent_required");
+        }
+
+        return (PasswordHasher.VerifyPassword(password, account.PasswordHash), null);
+    }
+
+    /// <summary>
     /// 验证密码及已启用的动态口令后签发会话
     /// </summary>
     /// <param name="input">登录凭据</param>
     /// <returns>登录结果</returns>
-    private Task<IResult> Login(LoginRequest input) =>
-        db.ExecuteInWriteTransactionAsync(async (tx, _) =>
+    private async Task<IResult> Login(LoginRequest input)
+    {
+        if (options.AutoSyncLinuxUsersOnStartup == true && hostBridge.IsSocketPresent)
+        {
+            await LinuxAccountSynchronizer.SyncSingleForLoginAsync(db, hostBridge, input.Username, Ct);
+        }
+
+        return await db.ExecuteInWriteTransactionAsync(async (tx, _) =>
         {
             var account = await tx.QuerySingleOrDefaultAsync(ProfileSql + "WHERE a.username=$name",
                 MapAccount, p => p.AddWithValue("$name", input.Username ?? ""), Ct);
-            if (account == null || !PasswordHasher.VerifyPassword(input.Password, account.PasswordHash))
+            if (account == null)
             {
                 return Error(401, "auth_invalid_credentials");
+            }
+
+            var (ok, errCode) = await VerifyAccountPasswordAsync(account, input.Password);
+            if (!ok)
+            {
+                return errCode == "host_agent_required"
+                    ? Error(503, "host_agent_required")
+                    : Error(401, "auth_invalid_credentials");
             }
 
             User = account;
@@ -136,6 +207,7 @@ internal sealed partial class CoreApi
 
             return await Issue(tx, SnowflakeId.Parse(User.Profile.Id));
         }, Ct);
+    }
 
     /// <summary>
     /// 插入令牌摘要并设置浏览器凭据
@@ -209,11 +281,13 @@ internal sealed partial class CoreApi
         }
 
         var a = User.Profile;
-        var active = a.AllowSudo && User.Until > Now;
+        var active = (a.AllowSudo || a.IsAdmin || a.LinuxUid == 0) && User.Until > Now;
         var items = await Catalog();
         return Results.Json(new AuthMeResponse(a.Id, a.Username, a.DisplayName, a.LinuxUid, a.IsAdmin,
-            a.AllowSudo, active, active ? User.Until : null, a.TotpEnabled, a.PreferredLocale, a.TimeZoneId,
-            items.Select(i => i.Id).ToArray()), KernelJsonContext.Default.AuthMeResponse);
+            a.AllowSudo || a.IsAdmin || a.LinuxUid == 0, active, active ? User.Until : null, a.TotpEnabled,
+            a.PreferredLocale, a.TimeZoneId, items.Select(i => i.Id).ToArray(),
+            a.LinuxGid, a.HomeDirectory, a.LoginShell, a.LinuxGroups, hostBridge.IsSocketPresent),
+            KernelJsonContext.Default.AuthMeResponse);
     }
 
     /// <summary>
@@ -248,6 +322,44 @@ internal sealed partial class CoreApi
     /// <returns>修改结果</returns>
     private Task<IResult> Password(PasswordRequest input) => Write(async tx =>
     {
+        if (User.Profile.LinuxUid is not null && string.IsNullOrEmpty(User.PasswordHash))
+        {
+            if (!hostBridge.IsSocketPresent)
+            {
+                return Error(503, "host_agent_required");
+            }
+
+            if (string.IsNullOrEmpty(input.NewPassword) || input.NewPassword.Length < (await ReadSettings(tx)).PasswordMinLength)
+            {
+                return Error();
+            }
+
+            var payload = JsonSerializer.Serialize(
+                new HostLinuxPasswordPayload(User.Profile.Username, input.CurrentPassword, input.NewPassword),
+                HostBridgeJsonContext.Default.HostLinuxPasswordPayload);
+            var changed = await hostBridge.InvokeAsync(
+                "host.pam.chauthtok",
+                payload,
+                HostBridgeJsonContext.Default.HostOperationResult,
+                Ct);
+            if (!changed.Success)
+            {
+                return changed.ErrorCode == "pam_auth_failed"
+                    ? Error(401, "auth_invalid_credentials")
+                    : Error(400, changed.ErrorCode ?? "validation_failed");
+            }
+
+            await tx.ExecuteAsync("""
+                UPDATE sessions SET revoked_at_ms=$now WHERE account_id=$id AND id<>$keep AND revoked_at_ms IS NULL
+                """, p =>
+            {
+                p.AddWithValue("$now", Now);
+                p.AddWithValue("$keep", User.Session);
+                p.AddWithValue("$id", User.Profile.Id);
+            }, Ct);
+            return Results.NoContent();
+        }
+
         if (!PasswordHasher.VerifyPassword(input.CurrentPassword, User.PasswordHash))
         {
             return Error(401, "auth_invalid_credentials");
@@ -263,14 +375,17 @@ internal sealed partial class CoreApi
     /// <returns>更新后的身份</returns>
     private Task<IResult> Sudo(SudoRequest input) => Write(async tx =>
     {
-        if (!User.Profile.AllowSudo)
+        if (!User.Profile.AllowSudo && !User.Profile.IsAdmin && User.Profile.LinuxUid != 0)
         {
             return Error(403, "sudo_not_permitted");
         }
 
-        if (!PasswordHasher.VerifyPassword(input.Password, User.PasswordHash))
+        var (ok, errCode) = await VerifyAccountPasswordAsync(User, input.Password);
+        if (!ok)
         {
-            return Error(401, "auth_invalid_credentials");
+            return errCode == "host_agent_required"
+                ? Error(503, "host_agent_required")
+                : Error(401, "auth_invalid_credentials");
         }
 
         if (User.Profile.TotpEnabled && CheckCode(input.TotpCode) is { } failure)

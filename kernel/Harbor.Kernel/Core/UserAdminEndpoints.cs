@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Harbor.Crypto;
+using Harbor.HostBridge;
 using Harbor.Kernel.Contracts;
 using Harbor.Sqlite;
 
@@ -17,10 +19,14 @@ internal sealed partial class CoreApi
     private static void MapUsers(RouteGroupBuilder routes, Func<Func<CoreApi, Task<IResult>>, RequestDelegate> invoke)
     {
         routes.MapGet("/system/users", invoke(api => api.Users()));
+        routes.MapPost("/system/users/sync-linux", invoke(async api => await api.Audited(
+            await api.SyncLinuxUsers(), "user.linux_synced")));
         routes.MapPost("/system/users", invoke(async api => await api.Audited(
             await api.Create(await api.Read(KernelJsonContext.Default.CreateUserRequest)), "user.created")));
         routes.MapPut("/system/users/{id}", invoke(async api => await api.Audited(
             await api.Update(await api.Read(KernelJsonContext.Default.UpdateUserRequest)), "user.updated")));
+        routes.MapDelete("/system/users/{id}", invoke(async api => await api.Audited(
+            await api.DeleteUser(), "user.deleted")));
         routes.MapPost("/system/users/{id}/reset-password", invoke(async api => await api.Audited(
             await api.Reset(await api.Read(KernelJsonContext.Default.ResetPasswordRequest)), "user.reset-password")));
     }
@@ -49,27 +55,83 @@ internal sealed partial class CoreApi
     }
 
     /// <summary>
+    /// 管理员手动触发宿主机 Linux 可登录用户全量同步
+    /// </summary>
+    /// <returns>同步统计结果</returns>
+    private async Task<IResult> SyncLinuxUsers()
+    {
+        if (await Authenticate(null, true) is { } failure)
+        {
+            return failure;
+        }
+
+        var result = await LinuxAccountSynchronizer.SyncAllAsync(db, hostBridge, null, Ct);
+        return Results.Json(result, KernelJsonContext.Default.LinuxUserSyncResponse);
+    }
+
+    /// <summary>
+    /// 删除指定 Harbor 系统账号并保护最后一名活跃管理员
+    /// </summary>
+    /// <returns>删除结果</returns>
+    private Task<IResult> DeleteUser() => Write(async tx =>
+    {
+        var id = TargetId;
+        if (await tx.QueryScalarInt64Async("SELECT COUNT(*) FROM accounts WHERE id=$id", p => p.AddWithValue("$id", id), Ct) == 0)
+        {
+            return Error(404, "not_found");
+        }
+
+        if (await tx.QueryScalarInt64Async(
+            "SELECT COUNT(*) FROM accounts WHERE is_admin=1 AND status='active' AND id<>$id",
+            p => p.AddWithValue("$id", id), Ct) == 0)
+        {
+            return Error(409, "user_last_admin_protected");
+        }
+
+        await tx.ExecuteAsync("DELETE FROM account_profiles WHERE account_id=$id", p => p.AddWithValue("$id", id), Ct);
+        await tx.ExecuteAsync("DELETE FROM accounts WHERE id=$id", p => p.AddWithValue("$id", id), Ct);
+        AuditTarget = id;
+        return Results.NoContent();
+    }, admin: true);
+
+    /// <summary>
     /// 插入账号及偏好
     /// </summary>
     /// <param name="tx">写事务</param>
     /// <param name="input">账号参数</param>
     /// <param name="locale">首选语言</param>
     /// <param name="zone">时区标识</param>
+    /// <param name="linuxRecord">可选宿主机 Linux 用户快照</param>
     /// <returns>新账号编号</returns>
-    private async Task<long> InsertUser(SqliteWriteSession tx, CreateUserRequest input, string locale, string zone)
+    private async Task<long> InsertUser(
+        SqliteWriteSession tx,
+        CreateUserRequest input,
+        string locale,
+        string zone,
+        HostLinuxUserRecord? linuxRecord = null)
     {
         var id = SnowflakeId.NewId();
+        var hash = linuxRecord is null ? PasswordHasher.HashPassword(input.Password) : string.Empty;
+        var uid = linuxRecord is not null ? (object)linuxRecord.Uid : (object?)input.LinuxUid ?? DBNull.Value;
+        var gid = linuxRecord is not null ? (object)linuxRecord.Gid : DBNull.Value;
+        var home = linuxRecord is not null ? linuxRecord.HomeDirectory : input.HomeDirectory ?? string.Empty;
+        var shell = linuxRecord is not null ? linuxRecord.Shell : input.LoginShell ?? "/bin/bash";
+        var groupsJson = linuxRecord is not null ? LinuxAccountSynchronizer.SerializeGroups(linuxRecord) : "[]";
         await tx.ExecuteAsync("""
-            INSERT INTO accounts(id,username,display_name,password_hash,linux_uid,is_admin,allow_sudo,
-                                 created_at_ms,updated_at_ms,preferred_locale,time_zone_id)
-            VALUES($id,$username,$name,$hash,$uid,$admin,$sudo,$now,$now,$locale,$zone)
+            INSERT INTO accounts(id,username,display_name,password_hash,linux_uid,linux_gid,home_directory,login_shell,linux_groups_json,
+                                 is_admin,allow_sudo,created_at_ms,updated_at_ms,preferred_locale,time_zone_id)
+            VALUES($id,$username,$name,$hash,$uid,$gid,$home,$shell,$groups,$admin,$sudo,$now,$now,$locale,$zone)
             """, p =>
         {
             p.AddWithValue("$id", id);
             p.AddWithValue("$username", input.Username);
             p.AddWithValue("$name", input.DisplayName);
-            p.AddWithValue("$hash", PasswordHasher.HashPassword(input.Password));
-            p.AddWithValue("$uid", (object?)input.LinuxUid ?? DBNull.Value);
+            p.AddWithValue("$hash", hash);
+            p.AddWithValue("$uid", uid);
+            p.AddWithValue("$gid", gid);
+            p.AddWithValue("$home", home);
+            p.AddWithValue("$shell", shell);
+            p.AddWithValue("$groups", groupsJson);
             p.AddWithValue("$admin", input.IsAdmin);
             p.AddWithValue("$sudo", input.AllowSudo);
             p.AddWithValue("$now", Now);
@@ -115,7 +177,43 @@ internal sealed partial class CoreApi
             return Error(409, "user_duplicate_username");
         }
 
-        var id = await InsertUser(tx, input, settings.DefaultLocale, settings.DefaultTimeZoneId);
+        HostLinuxUserRecord? linuxRecord = null;
+        if (options.AutoSyncLinuxUsersOnStartup == true && hostBridge.IsSocketPresent)
+        {
+            if (!LinuxPasswdReader.IsValidLinuxUsername(input.Username))
+            {
+                return Error(400, "invalid_linux_username");
+            }
+
+            var hostUsers = await LinuxAccountSynchronizer.FetchHostUsersAsync(hostBridge, includeSystemAccounts: true, Ct);
+            linuxRecord = hostUsers.FirstOrDefault(u => string.Equals(u.Username, input.Username, StringComparison.Ordinal));
+            if (linuxRecord is null)
+            {
+                var createPayload = JsonSerializer.Serialize(
+                    new CreateLinuxUserRequest(
+                        Username: input.Username,
+                        Password: input.Password,
+                        HomeDirectory: input.HomeDirectory,
+                        Shell: string.IsNullOrWhiteSpace(input.LoginShell) ? "/bin/bash" : input.LoginShell.Trim(),
+                        Gecos: input.DisplayName,
+                        CreateHome: true),
+                    HostBridgeJsonContext.Default.CreateLinuxUserRequest);
+                var createRes = await hostBridge.InvokeAsync(
+                    "host.users.create",
+                    createPayload,
+                    HostBridgeJsonContext.Default.HostOperationResult,
+                    Ct);
+                if (!createRes.Success)
+                {
+                    return Error(400, createRes.ErrorCode ?? "linux_user_create_failed");
+                }
+
+                hostUsers = await LinuxAccountSynchronizer.FetchHostUsersAsync(hostBridge, includeSystemAccounts: true, Ct);
+                linuxRecord = hostUsers.FirstOrDefault(u => string.Equals(u.Username, input.Username, StringComparison.Ordinal));
+            }
+        }
+
+        var id = await InsertUser(tx, input, settings.DefaultLocale, settings.DefaultTimeZoneId, linuxRecord);
         AuditTarget = id.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return await ReplaceGrants(tx, id.ToString(System.Globalization.CultureInfo.InvariantCulture), input.GrantedAppIds, 201);
     }, admin: true);
@@ -157,7 +255,9 @@ internal sealed partial class CoreApi
     private Task<IResult> Update(UpdateUserRequest input) => Write(async tx =>
     {
         var id = TargetId;
-        if (await tx.QueryScalarInt64Async("SELECT COUNT(*) FROM accounts WHERE id=$id", p => p.AddWithValue("$id", id), Ct) == 0)
+        var current = await tx.QuerySingleOrDefaultAsync(ProfileSql + "WHERE a.id=$id", MapAccount,
+            p => p.AddWithValue("$id", id), Ct);
+        if (current == null)
         {
             return Error(404, "not_found");
         }
@@ -175,16 +275,63 @@ internal sealed partial class CoreApi
             return Error();
         }
 
+        var nextHome = string.IsNullOrWhiteSpace(input.HomeDirectory) ? current.Profile.HomeDirectory ?? string.Empty : input.HomeDirectory.Trim();
+        var nextShell = string.IsNullOrWhiteSpace(input.LoginShell) ? current.Profile.LoginShell ?? "/bin/bash" : input.LoginShell.Trim();
+
+        if (options.AutoSyncLinuxUsersOnStartup == true && hostBridge.IsSocketPresent && current.Profile.LinuxUid is { } linuxUid)
+        {
+            var gecosChanged = !string.Equals(current.Profile.DisplayName, input.DisplayName, StringComparison.Ordinal);
+            var homeChanged = !string.IsNullOrWhiteSpace(input.HomeDirectory) && !string.Equals(current.Profile.HomeDirectory, nextHome, StringComparison.Ordinal);
+            var shellChanged = !string.IsNullOrWhiteSpace(input.LoginShell) && !string.Equals(current.Profile.LoginShell, nextShell, StringComparison.Ordinal);
+            if (gecosChanged || homeChanged || shellChanged)
+            {
+                var updatePayload = JsonSerializer.Serialize(
+                    new UpdateLinuxUserRequest(
+                        current.Profile.Username,
+                        HomeDirectory: homeChanged ? nextHome : null,
+                        Shell: shellChanged ? nextShell : null,
+                        Gecos: gecosChanged ? input.DisplayName : null),
+                    HostBridgeJsonContext.Default.UpdateLinuxUserRequest);
+                var updateRes = await hostBridge.InvokeAsync(
+                    "host.users.update",
+                    updatePayload,
+                    HostBridgeJsonContext.Default.HostOperationResult,
+                    Ct);
+                if (!updateRes.Success)
+                {
+                    return Error(400, updateRes.ErrorCode ?? "linux_user_update_failed");
+                }
+            }
+
+            if (linuxUid != 0 && !string.Equals(current.Profile.Status, input.Status, StringComparison.Ordinal))
+            {
+                var lockPayload = JsonSerializer.Serialize(
+                    new HostLinuxLockPayload(current.Profile.Username, input.Status == "disabled"),
+                    HostBridgeJsonContext.Default.HostLinuxLockPayload);
+                var lockRes = await hostBridge.InvokeAsync(
+                    "host.users.lock",
+                    lockPayload,
+                    HostBridgeJsonContext.Default.HostOperationResult,
+                    Ct);
+                if (!lockRes.Success)
+                {
+                    return Error(400, lockRes.ErrorCode ?? "linux_user_lock_failed");
+                }
+            }
+        }
+
         await tx.ExecuteAsync("""
-            UPDATE accounts SET display_name=$name,linux_uid=$uid,is_admin=$admin,allow_sudo=$sudo,
-                status=$status,updated_at_ms=$now WHERE id=$id;
+            UPDATE accounts SET display_name=$name,linux_uid=$uid,home_directory=$home,login_shell=$shell,
+                is_admin=$admin,allow_sudo=$sudo,status=$status,updated_at_ms=$now WHERE id=$id;
             UPDATE sessions SET sudo_until_ms=NULL,
                 revoked_at_ms=CASE WHEN $status='disabled' THEN $now ELSE NULL END
                 WHERE account_id=$id AND revoked_at_ms IS NULL AND ($sudo=0 OR $status='disabled');
             """, p =>
         {
             p.AddWithValue("$name", input.DisplayName);
-            p.AddWithValue("$uid", (object?)input.LinuxUid ?? DBNull.Value);
+            p.AddWithValue("$uid", (object?)(input.LinuxUid ?? current.Profile.LinuxUid) ?? DBNull.Value);
+            p.AddWithValue("$home", nextHome);
+            p.AddWithValue("$shell", nextShell);
             p.AddWithValue("$admin", input.IsAdmin);
             p.AddWithValue("$sudo", input.AllowSudo);
             p.AddWithValue("$status", input.Status);
@@ -200,7 +347,49 @@ internal sealed partial class CoreApi
     /// <param name="input">新密码参数</param>
     /// <returns>重置结果</returns>
     private Task<IResult> Reset(ResetPasswordRequest input) =>
-        Write(tx => ChangePassword(tx, TargetId, input.NewPassword, 0), admin: true);
+        Write(async tx =>
+        {
+            var id = TargetId;
+            var target = await tx.QuerySingleOrDefaultAsync(ProfileSql + "WHERE a.id=$id", MapAccount,
+                p => p.AddWithValue("$id", id), Ct);
+            if (target == null)
+            {
+                return Error(404, "not_found");
+            }
+
+            if (options.AutoSyncLinuxUsersOnStartup == true && hostBridge.IsSocketPresent && target.Profile.LinuxUid is not null)
+            {
+                if (input.NewPassword == null || input.NewPassword.Length < (await ReadSettings(tx)).PasswordMinLength)
+                {
+                    return Error();
+                }
+
+                var payload = JsonSerializer.Serialize(
+                    new HostLinuxPasswordPayload(target.Profile.Username, input.NewPassword),
+                    HostBridgeJsonContext.Default.HostLinuxPasswordPayload);
+                var result = await hostBridge.InvokeAsync(
+                    "host.users.password",
+                    payload,
+                    HostBridgeJsonContext.Default.HostOperationResult,
+                    Ct);
+                if (!result.Success)
+                {
+                    return Error(400, result.ErrorCode ?? "linux_password_set_failed");
+                }
+
+                await tx.ExecuteAsync("""
+                    UPDATE accounts SET password_hash='',updated_at_ms=$now WHERE id=$id;
+                    UPDATE sessions SET revoked_at_ms=$now WHERE account_id=$id AND revoked_at_ms IS NULL;
+                    """, p =>
+                {
+                    p.AddWithValue("$now", Now);
+                    p.AddWithValue("$id", id);
+                }, Ct);
+                return Results.NoContent();
+            }
+
+            return await ChangePassword(tx, id, input.NewPassword, 0);
+        }, admin: true);
 
     /// <summary>
     /// 修改凭据并撤销指定范围的会话

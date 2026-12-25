@@ -522,7 +522,8 @@ internal sealed partial class CoreApi
         var db = http.RequestServices.GetRequiredService<SqliteDatabase>();
         var keys = http.RequestServices.GetRequiredService<MasterKeyProvider>();
         var opts = http.RequestServices.GetRequiredService<Configuration.KernelOptions>();
-        var api = new CoreApi(http, db, keys, opts);
+        var bridge = http.RequestServices.GetRequiredService<IHarborHostBridge>();
+        var api = new CoreApi(http, db, keys, opts, bridge);
 
         if (await api.Authenticate(null, false) is { } authErr)
         {

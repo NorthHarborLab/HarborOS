@@ -67,6 +67,8 @@ it("creates users and resets passwords through the original DesktopUsers contrac
   check(0, "POST", "/api/system/users", {
     ...base,
     linuxUid: null,
+    homeDirectory: null,
+    loginShell: null,
     username: "ada",
     password: created.temporaryPassword,
   });
@@ -80,7 +82,13 @@ it("accepts explicit native credentials and grants", async () => {
   reply(row, undefined);
   const bridge = createUserManagementBridge(options());
   await bridge.create({ ...base, username: "ada", password: "password" });
-  check(0, "POST", "/api/system/users", { ...base, username: "ada", password: "password" });
+  check(0, "POST", "/api/system/users", {
+    ...base,
+    homeDirectory: null,
+    loginShell: null,
+    username: "ada",
+    password: "password",
+  });
   await bridge.resetPassword(row.id, { newPassword: "changed" });
   check(1, "POST", "/api/system/users/" + row.id + "/reset-password", { newPassword: "changed" });
 });
@@ -90,12 +98,19 @@ it("preserves UID and grants on patch, clears grants explicitly and disables on 
   await bridge.update(row.id, { roleIds: [], allowSudo: false });
   check(1, "PUT", "/api/system/users/" + row.id, {
     ...base,
+    homeDirectory: null,
+    loginShell: null,
     grantedAppIds: [],
     allowSudo: false,
     status: "active",
   });
   await bridge.archive(row.id, reason);
-  check(3, "PUT", "/api/system/users/" + row.id, { ...base, status: "disabled" });
+  check(3, "PUT", "/api/system/users/" + row.id, {
+    ...base,
+    homeDirectory: null,
+    loginShell: null,
+    status: "disabled",
+  });
 });
 it("never attributes the caller's sessions to another user", async () => {
   const bridge = createUserManagementBridge(options());
@@ -122,5 +137,21 @@ it("round-trips numeric desktop role IDs as native app grants", async () => {
   expect(roleId).toMatch(/^\d{1,20}$/);
   expect((await bridge.get(row.id)).roleIds).toEqual([roleId]);
   await bridge.update(row.id, { roleIds: [roleId] });
-  check(3, "PUT", "/api/system/users/" + row.id, { ...base, status: "active" });
+  check(3, "PUT", "/api/system/users/" + row.id, {
+    ...base,
+    homeDirectory: null,
+    loginShell: null,
+    status: "active",
+  });
+});
+
+it("syncs host Linux users via kernel endpoint", async () => {
+  const bridge = createUserManagementBridge(options());
+  reply({ syncedCount: 2, createdCount: 1, updatedCount: 1 });
+  expect(await bridge.syncLinuxUsers()).toEqual({
+    syncedCount: 2,
+    createdCount: 1,
+    updatedCount: 1,
+  });
+  check(0, "POST", "/api/system/users/sync-linux");
 });

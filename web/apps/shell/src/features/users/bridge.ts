@@ -25,6 +25,10 @@ interface Account {
   username: string;
   displayName: string;
   linuxUid: number | null;
+  linuxGid?: number | null;
+  homeDirectory?: string | null;
+  loginShell?: string | null;
+  linuxGroups?: string[];
   isAdmin: boolean;
   allowSudo: boolean;
   status: "active" | "disabled";
@@ -68,12 +72,15 @@ const editable = [
   "isSuperAdmin",
   "allowSudo",
   "linuxUid",
+  "homeDirectory",
+  "loginShell",
   "grantedAppIds",
 ];
-// The desktop create/reset contracts expect a generated credential. The kernel's
-// configurable minimum can be as high as 128 characters.
+// Generate a clean 16-character temporary credential safe for Linux chpasswd/PAM.
 function temporaryPassword() {
-  return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(96))));
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%";
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
 }
 export function createUserManagementBridge(options: {
   signal: AbortSignal;
@@ -101,6 +108,10 @@ export function createUserManagementBridge(options: {
     return {
       ...row,
       linuxUid: row.linuxUid ?? undefined,
+      linuxGid: row.linuxGid ?? undefined,
+      homeDirectory: row.homeDirectory || undefined,
+      loginShell: row.loginShell || undefined,
+      linuxGroups: row.linuxGroups ?? [],
       isSuperAdmin: row.isAdmin,
       roleIds: row.grantedAppIds.map(roleId),
       isActive: row.status === "active",
@@ -117,6 +128,8 @@ export function createUserManagementBridge(options: {
       const saved = await send<Account>(target(id), "PUT", {
         displayName: input.displayName ?? row.displayName,
         linuxUid: input.linuxUid === undefined ? row.linuxUid : input.linuxUid,
+        homeDirectory: input.homeDirectory ?? row.homeDirectory ?? null,
+        loginShell: input.loginShell ?? row.loginShell ?? null,
         isAdmin: input.isAdmin ?? input.isSuperAdmin ?? row.isAdmin,
         allowSudo: input.allowSudo ?? row.allowSudo,
         status:
@@ -168,6 +181,8 @@ export function createUserManagementBridge(options: {
           displayName: input.displayName ?? input.username,
           password,
           linuxUid: input.linuxUid ?? null,
+          homeDirectory: input.homeDirectory ?? null,
+          loginShell: input.loginShell ?? null,
           isAdmin: input.isAdmin ?? input.isSuperAdmin ?? false,
           allowSudo: input.allowSudo ?? false,
           grantedAppIds: grants(input) ?? [],
@@ -209,6 +224,12 @@ export function createUserManagementBridge(options: {
     revokeDevice: unsupported,
     resetMfa: unsupported,
     unlock: unsupported,
-    syncLinuxUsers: unsupported,
+    syncLinuxUsers: () =>
+      write(() =>
+        send<{ syncedCount: number; createdCount: number; updatedCount: number }>(
+          path + "/sync-linux",
+          "POST",
+        ),
+      ),
   };
 }

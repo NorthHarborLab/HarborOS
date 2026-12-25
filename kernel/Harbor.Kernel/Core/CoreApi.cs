@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using Harbor.HostBridge;
 using Harbor.Kernel.Configuration;
 using Harbor.Kernel.Contracts;
 using Harbor.Sqlite;
@@ -15,7 +16,8 @@ namespace Harbor.Kernel.Core;
 /// <param name="db">核心数据库</param>
 /// <param name="keys">用途密钥</param>
 /// <param name="options">内核配置</param>
-internal sealed partial class CoreApi(HttpContext context, SqliteDatabase db, MasterKeyProvider keys, KernelOptions options)
+/// <param name="hostBridge">宿主机特权守护桥接客户端</param>
+internal sealed partial class CoreApi(HttpContext context, SqliteDatabase db, MasterKeyProvider keys, KernelOptions options, IHarborHostBridge hostBridge)
 {
     /// <summary>
     /// 浏览器会话名称
@@ -53,7 +55,8 @@ internal sealed partial class CoreApi(HttpContext context, SqliteDatabase db, Ma
     /// <param name="db">核心数据库</param>
     /// <param name="keys">用途密钥</param>
     /// <param name="options">内核配置</param>
-    internal static void Map(WebApplication app, SqliteDatabase db, MasterKeyProvider keys, KernelOptions options)
+    /// <param name="hostBridge">宿主机特权守护桥接客户端</param>
+    internal static void Map(WebApplication app, SqliteDatabase db, MasterKeyProvider keys, KernelOptions options, IHarborHostBridge hostBridge)
     {
         var routes = app.MapGroup("/api");
         MapAuth(routes, Invoke);
@@ -78,7 +81,7 @@ internal sealed partial class CoreApi(HttpContext context, SqliteDatabase db, Ma
         RequestDelegate Invoke(Func<CoreApi, Task<IResult>> handler) => async http =>
         {
             http.Response.Headers.CacheControl = "no-store";
-            var api = new CoreApi(http, db, keys, options);
+            var api = new CoreApi(http, db, keys, options, hostBridge);
             IResult result;
             try
             {
@@ -134,7 +137,8 @@ internal sealed partial class CoreApi(HttpContext context, SqliteDatabase db, Ma
         SELECT a.id, a.username, a.display_name, a.linux_uid, a.is_admin, a.allow_sudo, a.status,
                a.preferred_locale, a.time_zone_id, a.password_hash, coalesce(f.enabled,0), f.secret_ciphertext,
                (SELECT json_group_array(app_id ORDER BY app_id) FROM user_app_grants WHERE account_id=a.id),
-               s.id, s.sudo_until_ms
+               s.id, s.sudo_until_ms,
+               a.linux_gid, a.home_directory, a.login_shell, a.linux_groups_json
         FROM accounts a LEFT JOIN totp_factors f ON f.account_id=a.id
         """;
 
@@ -166,8 +170,32 @@ internal sealed partial class CoreApi(HttpContext context, SqliteDatabase db, Ma
         new(new AdminUserItemDto(row.GetString(0), row.GetString(1), row.GetString(2),
             (uint?)row.GetNullableInt64(3), row.GetBoolean(4), row.GetBoolean(5), row.GetString(6),
             row.GetBoolean(10), JsonSerializer.Deserialize(row.GetString(12), KernelJsonContext.Default.StringArray)!,
-            row.GetString(7), row.GetString(8)), row.GetString(9), row.GetNullableBytes(11),
+            row.GetString(7), row.GetString(8),
+            (uint?)row.GetNullableInt64(15), row.GetString(16), row.GetString(17),
+            ParseGroupsJson(row.GetString(18))), row.GetString(9), row.GetNullableBytes(11),
             row.GetNullableInt64(13) ?? 0, row.GetNullableInt64(14));
+
+    /// <summary>
+    /// 安全解析账号保存的 Linux 用户组 JSON 数组
+    /// </summary>
+    /// <param name="json">用户组 JSON 文本</param>
+    /// <returns>用户组名称数组</returns>
+    private static string[] ParseGroupsJson(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return [];
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize(json, KernelJsonContext.Default.StringArray) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
 
     /// <summary>
     /// 在当前读连接或写事务中鉴权

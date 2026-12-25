@@ -19,6 +19,11 @@ interface Me {
   id: string;
   username: string;
   linuxUid: number | null;
+  linuxGid?: number | null;
+  homeDirectory?: string | null;
+  loginShell?: string | null;
+  linuxGroups?: string[];
+  hostAgentConnected?: boolean;
   isAdmin: boolean;
   allowSudo: boolean;
   sudoActive: boolean;
@@ -113,6 +118,10 @@ export function createSelfServiceBridge(options: {
         currentSessionLimit: 0,
         passwordPolicy: { minLength: 8, maxLength: 128 },
         linuxUid: me.linuxUid ?? undefined,
+        linuxGid: me.linuxGid ?? undefined,
+        homeDirectory: me.homeDirectory || undefined,
+        loginShell: me.loginShell || undefined,
+        linuxGroups: me.linuxGroups ?? [],
         isSuperAdmin: me.isAdmin,
         allowSudo: me.allowSudo,
         sudoElevated: me.sudoActive,

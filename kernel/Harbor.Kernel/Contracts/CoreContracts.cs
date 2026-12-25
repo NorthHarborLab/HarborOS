@@ -102,6 +102,11 @@ public sealed record TotpDisableRequest(
 /// <param name="PreferredLocale">首选语言</param>
 /// <param name="TimeZoneId">时区标识</param>
 /// <param name="AllowedAppIds">可用软件标识</param>
+/// <param name="LinuxGid">宿主机主用户组编号</param>
+/// <param name="HomeDirectory">宿主机用户主目录路径</param>
+/// <param name="LoginShell">宿主机用户登录 Shell 路径</param>
+/// <param name="LinuxGroups">宿主机所属用户组列表</param>
+/// <param name="HostAgentConnected">特权守护进程是否在线</param>
 public sealed record AuthMeResponse(
     string Id,
     string Username,
@@ -114,7 +119,12 @@ public sealed record AuthMeResponse(
     bool TotpEnabled,
     string PreferredLocale,
     string TimeZoneId,
-    IReadOnlyList<string> AllowedAppIds);
+    IReadOnlyList<string> AllowedAppIds,
+    uint? LinuxGid = null,
+    string? HomeDirectory = null,
+    string? LoginShell = null,
+    IReadOnlyList<string>? LinuxGroups = null,
+    bool HostAgentConnected = true);
 
 /// <summary>
 /// 桌面开始菜单导航分类节点
@@ -329,6 +339,10 @@ public sealed record AssignableAppOptionDto(
 /// <param name="GrantedAppIds">显式授权软件标识</param>
 /// <param name="PreferredLocale">首选语言</param>
 /// <param name="TimeZoneId">时区标识</param>
+/// <param name="LinuxGid">宿主机主用户组编号</param>
+/// <param name="HomeDirectory">宿主机用户主目录路径</param>
+/// <param name="LoginShell">宿主机用户登录 Shell 路径</param>
+/// <param name="LinuxGroups">宿主机所属用户组列表</param>
 public sealed record AdminUserItemDto(
     string Id,
     string Username,
@@ -340,7 +354,11 @@ public sealed record AdminUserItemDto(
     bool TotpEnabled,
     string[] GrantedAppIds,
     string PreferredLocale,
-    string TimeZoneId);
+    string TimeZoneId,
+    uint? LinuxGid = null,
+    string? HomeDirectory = null,
+    string? LoginShell = null,
+    string[]? LinuxGroups = null);
 
 /// <summary>
 /// 系统账号和可授权软件
@@ -361,6 +379,8 @@ public sealed record AdminUsersResponse(
 /// <param name="IsAdmin">是否为管理员</param>
 /// <param name="AllowSudo">是否允许提权</param>
 /// <param name="GrantedAppIds">显式授权软件标识</param>
+/// <param name="HomeDirectory">可选宿主机主目录路径</param>
+/// <param name="LoginShell">可选宿主机登录 Shell 路径</param>
 public sealed record CreateUserRequest(
     string Username,
     string DisplayName,
@@ -368,7 +388,9 @@ public sealed record CreateUserRequest(
     uint? LinuxUid,
     bool IsAdmin,
     bool AllowSudo,
-    string[] GrantedAppIds);
+    string[] GrantedAppIds,
+    string? HomeDirectory = null,
+    string? LoginShell = null);
 
 /// <summary>
 /// 更新账号
@@ -379,13 +401,30 @@ public sealed record CreateUserRequest(
 /// <param name="AllowSudo">是否允许提权</param>
 /// <param name="Status">账号状态</param>
 /// <param name="GrantedAppIds">显式授权软件标识</param>
+/// <param name="HomeDirectory">可选宿主机主目录路径</param>
+/// <param name="LoginShell">可选宿主机登录 Shell 路径</param>
 public sealed record UpdateUserRequest(
     string DisplayName,
     uint? LinuxUid,
     bool IsAdmin,
     bool AllowSudo,
     string Status,
-    string[] GrantedAppIds);
+    string[] GrantedAppIds,
+    string? HomeDirectory = null,
+    string? LoginShell = null);
+
+/// <summary>
+/// 宿主机 Linux 用户同步结果
+/// </summary>
+/// <param name="SyncedCount">本次扫描的可登录用户数</param>
+/// <param name="CreatedCount">新建入库数量</param>
+/// <param name="UpdatedCount">更新数量</param>
+/// <param name="SuperAdminUsername">本次自动选举的管理员用户名</param>
+public sealed record LinuxUserSyncResponse(
+    int SyncedCount,
+    int CreatedCount,
+    int UpdatedCount,
+    string? SuperAdminUsername = null);
 
 /// <summary>
 /// 管理员重置密码

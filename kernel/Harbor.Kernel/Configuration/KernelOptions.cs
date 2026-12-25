@@ -36,6 +36,11 @@ public sealed class KernelOptions
     public string HostAgentSocketPath { get; set; } = "/run/harbor/host-agent.sock";
 
     /// <summary>
+    /// 是否自动同步宿主机 Linux 用户并启用 PAM 认证 (为空时在正式监听模式下默认开启)
+    /// </summary>
+    public bool? AutoSyncLinuxUsersOnStartup { get; set; }
+
+    /// <summary>
     /// 可选显式覆写的公开包源 Origin (为空时根据当前请求实际 Host/IP 动态派生)
     /// </summary>
     public string? PublicPackageOrigin { get; set; }

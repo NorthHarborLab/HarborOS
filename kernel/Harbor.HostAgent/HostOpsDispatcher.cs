@@ -134,6 +134,32 @@ internal sealed class HostOpsDispatcher(HostRpcRequest request)
                 case "host.disks.journal":
                     return Reply(LinuxPeerCredentials.GetCurrentEffectiveUid() == 0 ? Disks.ListOperations(50) : [],
                         json.HostDiskOperationExecutionResultArray);
+                case "host.users.list":
+                    var usersQuery = Read(json.HostLinuxUsersQueryPayload);
+                    var users = new LinuxPasswdReader().ReadUsers(usersQuery.IncludeSystemAccounts).ToArray();
+                    return Reply(users, json.HostLinuxUserRecordArray);
+                case "host.users.create":
+                    return Reply(await HostLinuxUserManager.CreateUserAsync(Read(json.CreateLinuxUserRequest), ct),
+                        json.HostOperationResult);
+                case "host.users.update":
+                    return Reply(await HostLinuxUserManager.UpdateUserAsync(Read(json.UpdateLinuxUserRequest), ct),
+                        json.HostOperationResult);
+                case "host.users.password":
+                    var pwdPayload = Read(json.HostLinuxPasswordPayload);
+                    return Reply(await HostLinuxUserManager.SetPasswordAsync(pwdPayload.Username, pwdPayload.Password, ct),
+                        json.HostOperationResult);
+                case "host.users.lock":
+                    var lockPayload = Read(json.HostLinuxLockPayload);
+                    return Reply(await HostLinuxUserManager.SetUserLockAsync(lockPayload.Username, lockPayload.Locked, ct),
+                        json.HostOperationResult);
+                case "host.pam.auth":
+                    var authPayload = Read(json.HostLinuxPasswordPayload);
+                    return Reply(LinuxPamInterop.Authenticate(authPayload.Username, authPayload.Password),
+                        json.HostOperationResult);
+                case "host.pam.chauthtok":
+                    var chPayload = Read(json.HostLinuxPasswordPayload);
+                    return Reply(LinuxPamInterop.ChangePassword(chPayload.Username, chPayload.Password, chPayload.NewPassword ?? string.Empty),
+                        json.HostOperationResult);
                 default:
                     return new(request.RequestId, false, 404, "host_operation_unknown");
             }

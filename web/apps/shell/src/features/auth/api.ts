@@ -74,11 +74,24 @@ function parseHarborMe(value: unknown, profile?: Record<string, unknown>): Curre
     ...(typeof value.linuxUid === "number" && Number.isSafeInteger(value.linuxUid)
       ? { linuxUid: value.linuxUid }
       : {}),
+    ...(typeof value.linuxGid === "number" && Number.isSafeInteger(value.linuxGid)
+      ? { linuxGid: value.linuxGid }
+      : {}),
+    ...(typeof value.homeDirectory === "string" && value.homeDirectory
+      ? { homeDirectory: value.homeDirectory }
+      : {}),
+    ...(typeof value.loginShell === "string" && value.loginShell
+      ? { loginShell: value.loginShell }
+      : {}),
+    ...(Array.isArray(value.linuxGroups)
+      ? { linuxGroups: value.linuxGroups.filter((g): g is string => typeof g === "string") }
+      : {}),
     isSuperAdmin: Boolean(value.isAdmin),
     allowSudo: Boolean(value.allowSudo),
     sudoElevated: sudoActive,
     sudoElevatedUntil: sudoExpiresAtMs ? new Date(sudoExpiresAtMs).toISOString() : null,
-    hostAgentConnected: true,
+    hostAgentConnected:
+      typeof value.hostAgentConnected === "boolean" ? value.hostAgentConnected : true,
   };
 }
 
