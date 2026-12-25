@@ -213,6 +213,29 @@ public sealed class SqliteDatabase : IAsyncDisposable, IDisposable
     }
 
     /// <summary>
+    /// 在进程内写门控保护下执行无外层事务包裹的在线 VACUUM INTO 一致性备份快照
+    /// </summary>
+    /// <param name="destinationFilePath">目标快照文件绝对路径</param>
+    /// <param name="cancellationToken">操作取消令牌</param>
+    /// <returns>快照完成任务</returns>
+    public async Task VacuumIntoAsync(string destinationFilePath, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(destinationFilePath);
+        await writeGate.WaitAsync(cancellationToken);
+        try
+        {
+            await using var connection = await OpenAsync(false, cancellationToken);
+            await using var command = new SqliteCommand("VACUUM INTO $dest;", connection);
+            command.Parameters.AddWithValue("$dest", Path.GetFullPath(destinationFilePath));
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+        finally
+        {
+            writeGate.Release();
+        }
+    }
+
+    /// <summary>
     /// 执行写入语句
     /// </summary>
     /// <param name="sql">待执行的参数化语句</param>

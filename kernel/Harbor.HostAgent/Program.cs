@@ -14,6 +14,16 @@ public static class Program
     /// <returns>进程退出码</returns>
     public static async Task<int> Main(string[] args)
     {
+        if (args.Contains("--disk-smart-worker", StringComparer.Ordinal))
+        {
+            return await Harbor.HostBridge.Disks.HostNativeSmartReader.RunSmartWorkerModeAsync().ConfigureAwait(false);
+        }
+
+        if (args.Contains("--disk-op-worker", StringComparer.Ordinal))
+        {
+            return await Harbor.HostBridge.Disks.HostDiskOperationCoordinator.RunOperationWorkerModeAsync().ConfigureAwait(false);
+        }
+
         var socketPath = Environment.GetEnvironmentVariable("HARBOR_HOST_AGENT_SOCKET")
                          ?? "/run/harbor/host-agent.sock";
         var allowedUids = new List<uint>();

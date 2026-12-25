@@ -66,6 +66,11 @@ public sealed class KernelOptions
     public string WorkspaceDirectory => Path.Combine(Path.GetFullPath(DataDirectory), "workspace");
 
     /// <summary>
+    /// 获取系统在线加密备份归档 (.hbk) 存放目录路径
+    /// </summary>
+    public string BackupsDirectory => Path.Combine(Path.GetFullPath(DataDirectory), "backups");
+
+    /// <summary>
     /// 主源桌面静态文件目录
     /// </summary>
     public string WebRootDirectory { get; set; } = Path.Combine(AppContext.BaseDirectory, "wwwroot");

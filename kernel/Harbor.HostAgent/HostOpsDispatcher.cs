@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Harbor.HostBridge;
+using Harbor.HostBridge.Disks;
 using static Harbor.HostAgent.HostCommandRunner;
 
 namespace Harbor.HostAgent;
@@ -92,9 +93,41 @@ internal sealed class HostOpsDispatcher(HostRpcRequest request)
                     return Action(await RunAsync("journalctl", ["--vacuum-size=" + target], ct), target, "vacuum");
                 case "host.toolchain.inspect":
                     return Reply(await InspectAsync(ct), json.HostToolchainEntryArray);
+                case "host.firewall.status":
+                    return Reply(HostFirewallCoordinator.Shared.GetStatus(), json.HostFirewallDaemonStatusPayload);
+                case "host.firewall.apply":
+                    return Reply(await HostFirewallCoordinator.Shared.ApplyAsync(Read(json.HostFirewallApplyPayload)),
+                        json.HostFirewallDaemonStatusPayload);
+                case "host.firewall.confirm":
+                    return Reply(HostFirewallCoordinator.Shared.Confirm(), json.HostFirewallDaemonStatusPayload);
+                case "host.firewall.rollback":
+                    return Reply(await HostFirewallCoordinator.Shared.RollbackAsync(), json.HostFirewallDaemonStatusPayload);
+                case "host.disks.topology":
+                    return Reply(new HostStorageTopologyInspector().InspectTopology(hostAgentConnected: true),
+                        json.HostStorageTopologySnapshot);
+                case "host.disks.smart":
+                    return Reply(await new HostNativeSmartReader().ReadSmartAsync(Read(json.HostSmartReadRequest), ct),
+                        json.HostSmartDeviceReportArray);
+                case "host.disks.preview":
+                    return Reply(await Disks.PreviewAsync(Read(json.HostDiskOperationPreviewRequest)),
+                        json.HostDiskOperationPreviewResult);
+                case "host.disks.submit":
+                    if (LinuxPeerCredentials.GetCurrentEffectiveUid() != 0)
+                    {
+                        return new(request.RequestId, false, 403, "disk_operation_rejected");
+                    }
+                    return Reply(await Disks.SubmitAsync(Read(json.HostDiskOperationSubmitRequest)),
+                        json.HostDiskOperationExecutionResult);
+                case "host.disks.journal":
+                    return Reply(LinuxPeerCredentials.GetCurrentEffectiveUid() == 0 ? Disks.ListOperations(50) : [],
+                        json.HostDiskOperationExecutionResultArray);
                 default:
                     return new(request.RequestId, false, 404, "host_operation_unknown");
             }
+        }
+        catch (HostBridgeException ex)
+        {
+            return new(request.RequestId, false, ex.StatusCode, ex.ErrorCode, ex.Message);
         }
         catch (JsonException)
         {
@@ -105,6 +138,11 @@ internal sealed class HostOpsDispatcher(HostRpcRequest request)
             return new(request.RequestId, false, 502, "host_command_failed");
         }
     }
+
+    /// <summary>
+    /// 共享真实系统根下的磁盘协调器和日志同步锁
+    /// </summary>
+    private static HostDiskOperationCoordinator Disks { get; } = new();
 
     /// <summary>
     /// 解码操作参数

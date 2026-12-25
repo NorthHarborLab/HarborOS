@@ -1,4 +1,6 @@
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
+using Harbor.HostBridge.Disks;
 
 namespace Harbor.HostBridge;
 
@@ -85,7 +87,75 @@ public readonly record struct UnixPeerCredentials(
 [JsonSerializable(typeof(HostJournalVacuumPayload))]
 [JsonSerializable(typeof(HostToolchainEntry))]
 [JsonSerializable(typeof(HostToolchainEntry[]))]
+[JsonSerializable(typeof(HostAgentWorkerCommand))]
+[JsonSerializable(typeof(HostFirewallRulePayload))]
+[JsonSerializable(typeof(HostFirewallRulePayload[]))]
+[JsonSerializable(typeof(HostFirewallApplyPayload))]
+[JsonSerializable(typeof(HostFirewallPendingPayload))]
+[JsonSerializable(typeof(HostFirewallDaemonStatusPayload))]
+[JsonSerializable(typeof(HostDiskSafetyState))]
+[JsonSerializable(typeof(HostBlockDeviceIdentity))]
+[JsonSerializable(typeof(HostDiskToolCapabilities))]
+[JsonSerializable(typeof(HostDiskFreeRegion))]
+[JsonSerializable(typeof(HostDiskFreeRegion[]))]
+[JsonSerializable(typeof(HostDiskMountUsage))]
+[JsonSerializable(typeof(HostDiskMountUsage[]))]
+[JsonSerializable(typeof(HostManagedFstabEntry))]
+[JsonSerializable(typeof(HostManagedFstabEntry[]))]
+[JsonSerializable(typeof(HostBlockNodeSnapshot))]
+[JsonSerializable(typeof(HostBlockNodeSnapshot[]))]
+[JsonSerializable(typeof(HostMdRaidMemberSnapshot))]
+[JsonSerializable(typeof(HostMdRaidMemberSnapshot[]))]
+[JsonSerializable(typeof(HostMdRaidArraySnapshot))]
+[JsonSerializable(typeof(HostMdRaidArraySnapshot[]))]
+[JsonSerializable(typeof(HostLuksKeySlotSummary))]
+[JsonSerializable(typeof(HostLuksKeySlotSummary[]))]
+[JsonSerializable(typeof(HostLuksVolumeSnapshot))]
+[JsonSerializable(typeof(HostLuksVolumeSnapshot[]))]
+[JsonSerializable(typeof(HostStorageTopologySnapshot))]
+[JsonSerializable(typeof(HostSmartAssessmentStatus))]
+[JsonSerializable(typeof(HostSmartPowerPolicy))]
+[JsonSerializable(typeof(HostSmartRawAttribute))]
+[JsonSerializable(typeof(HostSmartRawAttribute[]))]
+[JsonSerializable(typeof(HostSmartDeviceReport))]
+[JsonSerializable(typeof(HostSmartDeviceReport[]))]
+[JsonSerializable(typeof(IReadOnlyList<HostSmartDeviceReport>))]
+[JsonSerializable(typeof(HostSmartReadRequest))]
+[JsonSerializable(typeof(HostSmartSelfTestRequest))]
+[JsonSerializable(typeof(HostDiskOperationKind))]
+[JsonSerializable(typeof(HostDiskOperationState))]
+[JsonSerializable(typeof(HostDiskMountOptionFlags))]
+[JsonSerializable(typeof(HostDiskOperationPreviewRequest))]
+[JsonSerializable(typeof(HostDiskOperationPreviewResult))]
+[JsonSerializable(typeof(HostDiskOperationSubmitRequest))]
+[JsonSerializable(typeof(HostDiskOperationJournalRecord))]
+[JsonSerializable(typeof(HostDiskOperationExecutionResult))]
+[JsonSerializable(typeof(HostDiskOperationExecutionResult[]))]
+[JsonSerializable(typeof(IReadOnlyList<HostDiskOperationExecutionResult>))]
+[JsonSerializable(typeof(HostLuksHeaderBackupRequest))]
+[JsonSerializable(typeof(HostLuksHeaderBackupResult))]
+[JsonSerializable(typeof(Dictionary<string, string>))]
+[JsonSerializable(typeof(IReadOnlyDictionary<string, string>))]
 [JsonSerializable(typeof(string[]))]
+[JsonSerializable(typeof(IReadOnlyList<string>))]
+[JsonSerializable(typeof(int[]))]
+[JsonSerializable(typeof(IReadOnlyList<int>))]
+[JsonSerializable(typeof(long[]))]
+[JsonSerializable(typeof(IReadOnlyList<long>))]
 public sealed partial class HostBridgeJsonContext : JsonSerializerContext
 {
+    /// <summary>
+    /// 从源生成 JSON 上下文解析已登记契约的强类型元数据
+    /// </summary>
+    /// <typeparam name="T">目标契约类型</typeparam>
+    /// <returns>零反射 JSON 类型元数据</returns>
+    public static JsonTypeInfo<T> GetRequiredTypeInfo<T>()
+    {
+        if (Default.GetTypeInfo(typeof(T)) is JsonTypeInfo<T> typed)
+        {
+            return typed;
+        }
+
+        throw new InvalidOperationException($"Type '{typeof(T).FullName}' is not registered in {nameof(HostBridgeJsonContext)}");
+    }
 }

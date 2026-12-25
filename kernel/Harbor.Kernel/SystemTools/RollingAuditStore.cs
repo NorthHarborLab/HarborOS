@@ -152,6 +152,18 @@ public sealed class RollingAuditStore(string directory) : IDisposable
     }
 
     /// <summary>
+    /// 通过写门控对当前活跃月度审计库执行在线一致性快照备份
+    /// </summary>
+    /// <param name="destinationPath">快照目标文件完整路径</param>
+    /// <param name="ct">异步取消信号</param>
+    /// <returns>异步备份任务</returns>
+    internal async Task SnapshotActiveMonthAsync(string destinationPath, CancellationToken ct = default)
+    {
+        var active = await Open(Month(DateTimeOffset.UtcNow), ct);
+        await active.VacuumIntoAsync(destinationPath, ct);
+    }
+
+    /// <summary>
     /// 释放缓存的所有月库
     /// </summary>
     public void Dispose()

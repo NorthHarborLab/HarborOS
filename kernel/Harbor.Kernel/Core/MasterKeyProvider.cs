@@ -29,6 +29,11 @@ internal sealed class MasterKeyProvider
     internal byte[] Tickets { get; }
 
     /// <summary>
+    /// 系统在线备份归档 AEAD 加密子密钥
+    /// </summary>
+    internal byte[] Backup { get; }
+
+    /// <summary>
     /// 从环境或本机受限文件派生子密钥
     /// </summary>
     /// <param name="directory">系统数据库目录</param>
@@ -52,6 +57,7 @@ internal sealed class MasterKeyProvider
             Storage = AesGcmEnvelope.DeriveSubkey(key, "harbor.desktop-storage.v1");
             Totp = AesGcmEnvelope.DeriveSubkey(key, "harbor.totp-secret.v1");
             Tickets = AesGcmEnvelope.DeriveSubkey(key, "harbor.tickets.v1");
+            Backup = AesGcmEnvelope.DeriveSubkey(key, "harbor.system-backup.v1");
         }
         finally
         {

@@ -54,6 +54,7 @@ public static class KernelApplication
         Directory.CreateDirectory(options.PublicPackagesDirectory);
         Directory.CreateDirectory(options.PrivateAppsDirectory);
         Directory.CreateDirectory(options.WorkspaceDirectory);
+        Directory.CreateDirectory(options.BackupsDirectory);
 
         if (bindKestrelPorts)
         {
@@ -192,6 +193,11 @@ public static class KernelApplication
         OneTimeTicketStore ticketStore,
         MasterKeyProvider keys)
     {
+        app.UseWebSockets(new WebSocketOptions
+        {
+            KeepAliveInterval = TimeSpan.FromSeconds(25),
+        });
+
         app.Use(async (context, next) =>
         {
             var role = ThreeOriginResolver.ResolveRole(context, options);

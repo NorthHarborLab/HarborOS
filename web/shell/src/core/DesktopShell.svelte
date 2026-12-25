@@ -20,10 +20,15 @@
   import AiPlaygroundApp from "../system-apps/ai-playground/AiPlaygroundApp.svelte";
   import AiSettingsApp from "../system-apps/ai-settings/AiSettingsApp.svelte";
   import HarborAptApp from "../system-apps/harbor-apt/HarborAptApp.svelte";
+  import HarborBackupApp from "../system-apps/harbor-backup/HarborBackupApp.svelte";
+  import HarborDisksApp from "../system-apps/harbor-disks/HarborDisksApp.svelte";
   import HarborFileApp from "../system-apps/harbor-file/HarborFileApp.svelte";
+  import HarborFwApp from "../system-apps/harbor-fw/HarborFwApp.svelte";
+  import HarborGatewayApp from "../system-apps/harbor-gateway/HarborGatewayApp.svelte";
   import HarborNetApp from "../system-apps/harbor-net/HarborNetApp.svelte";
   import HarborResourcesApp from "../system-apps/harbor-resources/HarborResourcesApp.svelte";
   import HarborServicesApp from "../system-apps/harbor-services/HarborServicesApp.svelte";
+  import HarborTerminalApp from "../system-apps/harbor-terminal/HarborTerminalApp.svelte";
   import NotificationChannelsApp from "../system-apps/notification-channels/NotificationChannelsApp.svelte";
   import SecretVaultApp from "../system-apps/secret-vault/SecretVaultApp.svelte";
   import SystemAuditApp from "../system-apps/system-audit/SystemAuditApp.svelte";
@@ -309,6 +314,16 @@
         <SystemLogsApp />
       {:else if win.appId === "harbor-net"}
         <HarborNetApp />
+      {:else if win.appId === "harbor-terminal"}
+        <HarborTerminalApp />
+      {:else if win.appId === "harbor-fw"}
+        <HarborFwApp />
+      {:else if win.appId === "harbor-gateway"}
+        <HarborGatewayApp />
+      {:else if win.appId === "harbor-backup"}
+        <HarborBackupApp />
+      {:else if win.appId === "harbor-disks"}
+        <HarborDisksApp />
       {:else if meta.kind === "package" && meta.entryUrl}
         <PackageSandboxFrame
           appId={win.appId}
