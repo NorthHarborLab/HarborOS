@@ -1,0 +1,6 @@
+.local/
+stage/
+web/node_modules/
+web/dist/
+server/bin/
+server/obj/

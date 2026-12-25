@@ -1,0 +1,332 @@
+// Run after build-hpkg.sh. Keep the kernel, account data and Git fixture isolated.
+import assert from "node:assert/strict";
+import { spawn, spawnSync, execFileSync } from "node:child_process";
+import { createServer, request } from "node:http";
+import { once } from "node:events";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+
+const root = resolve(import.meta.dirname, "..");
+mkdirSync(root + "/.local", { recursive: true });
+const tmp = mkdtempSync(root + "/.local/test-");
+const cwd = tmp + "/repo";
+const app = tmp + "/app.sock";
+const sdk = tmp + "/sdk.sock";
+const executable = process.argv[2] || root + "/stage/server/linux-x64/harbor-agent-server";
+const workspace = {
+  id: "w",
+  rootPath: cwd,
+  name: "demo",
+  ownerAccountId: "1",
+  createdAtMs: 1,
+  updatedAtMs: 1,
+};
+const actions = [];
+let version = 1;
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url, "http://sdk");
+  const path = url.pathname.slice("/sdk/v1".length);
+  assert.equal(req.headers.authorization, "Bearer test");
+  let raw = "";
+  for await (const data of req) raw += data;
+  const body = JSON.parse(raw || "{}");
+  const json = (value) => {
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify(value));
+  };
+  actions.push(path);
+  switch (path) {
+    case "/workspaces":
+      return json(req.method === "GET" ? { items: [workspace] } : workspace);
+    case "/ai/cli-engines":
+      return json({ items: [{ engine: "codex", available: true, displayName: "Codex" }] });
+    case "/ai/models":
+      return json({
+        items: [
+          {
+            logicalName: "model",
+            upstreamModel: "up",
+            providerName: "test",
+            protocol: "test",
+            isDefault: true,
+            inputPricePer1M: "0",
+            outputPricePer1M: "0",
+          },
+        ],
+      });
+    case "/ai/chat/stream": {
+      res.setHeader("content-type", "text/event-stream");
+      const emit = (chunk) => res.write("data: " + JSON.stringify(chunk) + "\n\n");
+      const last = body.messages.at(-1);
+      if (last.content === "wait") {
+        emit({ delta: "waiting" });
+        return;
+      }
+      if (body.tools && last.role === "user") {
+        emit({ toolCalls: [{ id: "r", name: "read_file", argumentsJson: '{"path":"demo.md"}' }] });
+      } else if (last.toolCallId === "r") {
+        emit({
+          toolCalls: [
+            { id: "w", name: "write_file", argumentsJson: '{"path":"demo.md","content":"edited"}' },
+          ],
+        });
+      } else {
+        emit({ delta: "hello " });
+        await delay(60);
+        emit({ delta: "world" });
+      }
+      emit({ done: true });
+      return res.end();
+    }
+    case "/workspaces/w/tree":
+      return json({
+        workspaceId: "w",
+        relativePath: "",
+        items: [
+          {
+            name: "demo.md",
+            relativePath: "demo.md",
+            sizeBytes: 6,
+            isDirectory: false,
+            modifiedAtMs: 1,
+          },
+        ],
+      });
+    case "/workspaces/w/locks":
+      actions.push(body.action);
+      return json({
+        lockToken: "lease",
+        ownerTag: "test",
+        holderAppId: "harbor-agent",
+        relativePath: body.relativePath,
+        expiresAtMs: Date.now() + 30000,
+      });
+    case "/workspaces/w/file":
+      if (req.method === "PUT") {
+        assert.equal(body.lockToken, "lease");
+        if (body.expectedEtag !== String(version)) {
+          res.statusCode = 409;
+          return json({ code: "etag_conflict", message: "stale file" });
+        }
+        assert.equal(body.relativePath, "demo.md");
+        version++;
+        writeFileSync(cwd + "/demo.md", body.content);
+      }
+      return json({
+        workspaceId: "w",
+        relativePath: "demo.md",
+        content: readFileSync(cwd + "/demo.md", "utf8"),
+        etag: String(version),
+        sizeBytes: 6,
+        modifiedAtMs: 1,
+      });
+    case "/host/exec": {
+      if (body.executable === "agy") {
+        assert.equal(body.runAsCallerUid, true);
+        return json({ exitCode: 0, stdout: "cli fallback", stderr: "" });
+      }
+      assert.equal(body.executable, "git");
+      assert.equal(body.workingDirectory, cwd);
+      assert.equal(body.runAsCallerUid, true);
+      const result = spawnSync("git", body.arguments, { cwd, encoding: "utf8" });
+      return json({ exitCode: result.status, stdout: result.stdout, stderr: result.stderr });
+    }
+    case "/host/pty":
+      assert.equal(body.runAsCallerUid, true);
+      if (body.executable === "agy") {
+        res.statusCode = 501;
+        return json({ code: "unavailable", message: "use exec" });
+      }
+      return json({ sessionId: "p" });
+    case "/host/pty/p/read":
+      return json({
+        data: '{"item":{"type":"agent_message","text":"cli"}}\r\n',
+        nextOffset: 100,
+        exited: true,
+        exitCode: 0,
+      });
+    case "/tasks":
+      return json({ ...body, appId: "harbor-agent", cancelRequested: false, updatedAtMs: 1 });
+    case "/notifications/send":
+      return json({ messageId: "ok" });
+    case "/preview/tickets":
+      return json({
+        port: body.port,
+        ticket: "ok",
+        previewOrigin: "http://test:83",
+        bootstrapUrl: "http://test:83/start",
+        expiresInSeconds: 60,
+      });
+    case "/audit":
+    case "/host/pty/p":
+    case "/host/pty/p/input":
+    case "/host/pty/p/resize":
+      return json({});
+    default:
+      throw Error(path);
+  }
+});
+function call(path, body, status = 200, account = "1") {
+  return new Promise((ok, fail) => {
+    const headers = account ? { "X-Harbor-Account-Id": account } : {};
+    const out = request(
+      { socketPath: app, method: body ? "POST" : "GET", path, headers },
+      (res) => {
+        let text = "";
+        res.setEncoding("utf8");
+        res.on("data", (data) => {
+          text += data;
+        });
+        res.on("end", () => {
+          if (res.statusCode !== status)
+            return fail(Error(path + " " + res.statusCode + " " + text));
+          ok(text.startsWith("{") || text.startsWith("[") ? JSON.parse(text) : text);
+        });
+        res.on("error", fail);
+      },
+    );
+    out.on("error", fail);
+    out.setTimeout(5000, () => out.destroy(Error("timeout: " + path)));
+    out.end(body && JSON.stringify(body));
+  });
+}
+let child;
+async function start() {
+  child = spawn(executable, [], {
+    cwd: tmp,
+    env: {
+      ...process.env,
+      HARBOR_APP_DATA_DIR: tmp,
+      HARBOR_APP_SOCKET: app,
+      HARBOR_KERNEL_SDK_SOCKET: sdk,
+      HARBOR_APP_INSTANCE_TOKEN: "test",
+      Logging__LogLevel__Default: "Warning",
+    },
+    stdio: "inherit",
+  });
+  for (let i = 0; i < 100 && !existsSync(app); i++) await delay(25);
+  assert.equal((await call("/status")).version, "1.0.0");
+}
+async function stop() {
+  if (child?.exitCode === null && child.kill()) await once(child, "exit");
+}
+try {
+  mkdirSync(cwd);
+  const git = (...args) => execFileSync("git", args, { cwd });
+  git("init", "-q", "-b", "main");
+  git("config", "user.name", "test");
+  git("config", "user.email", "test@example.invalid");
+  writeFileSync(cwd + "/demo.md", "before");
+  git("add", "demo.md");
+  git("commit", "-qm", "初始提交");
+  server.listen(sdk);
+  await once(server, "listening");
+  await start();
+  await call("/status", null, 401, "");
+  assert.equal((await call("/engines")).engines.length, 4);
+  assert.equal((await call("/engines?engine=custom")).models[0].id, "model");
+  assert.equal((await call("/projects", workspace)).id, "w");
+  assert.equal((await call("/projects"))[0].rootPath, cwd);
+  assert.equal((await call("/workspaces?projectId=w"))[0].worktreePath, cwd);
+  const ws = { workspaceId: "w" };
+  const post = (path, body = {}) => call(path, { ...ws, ...body });
+  assert.equal((await post("/git/status")).isClean, true);
+  assert.equal((await post("/git/branches")).current, "main");
+  assert.equal((await post("/git/worktrees")).items.length, 1);
+  assert.equal((await post("/editor/tree")).items[0].name, "demo.md");
+  await call(
+    "/editor/writeFile",
+    { ...ws, relativePath: "demo.md", content: "stale", expectedEtag: "0" },
+    409,
+  );
+  assert.equal(actions.at(-1), "release");
+  const [cp] = await post("/checkpoints/create", { paths: ["demo.md"], label: "before" });
+  const input = {
+    engine: "custom",
+    initialPrompt: "edit",
+    clientRequestId: "create",
+    model: "model",
+    workspaceTools: true,
+    mode: "accept-edits",
+  };
+  const { id } = await post("/sessions", input);
+  const path = "/sessions/" + id;
+  assert.equal((await post("/sessions", input)).id, id);
+  const events = await call(path + "/stream?afterSeq=1");
+  assert.match(events, /hello/);
+  assert.match(events, /event: done/);
+  assert.equal((await call(path)).session.status, "completed");
+  await call(path, null, 404, "2");
+  assert.equal((await call(path + "/events?afterSeq=1")).events[0].sequence, 2);
+  assert.ok(actions.indexOf("release") > actions.indexOf("acquire"));
+  assert.equal((await post("/editor/readFile", { relativePath: "demo.md" })).content, "edited");
+  assert.match((await post("/git/diff")).diff, /edited/);
+  assert.equal((await post("/git/stage", { paths: ["demo.md"] })).files[0].staged, true);
+  const view = await post("/checkpoints/preview", { id: cp.id });
+  await post("/checkpoints/restore", { id: cp.id, revision: view.revision, scope: "both" });
+  assert.equal((await post("/git/status")).isClean, true);
+  await post("/editor/writeFile", {
+    relativePath: "demo.md",
+    content: "updated",
+    expectedEtag: String(version),
+  });
+  assert.ok((await post("/git/commit", { message: "提交更改", stageAll: true })).commitSha);
+  const { latestSequence, events: history } = await call(path);
+  const first = history.find((e) => e.kind === "assistant").sequence;
+  const review = await post("/reviews/create", {
+    source: { sessionId: id, startSequence: first, endSequence: first + 1, ordinal: 1 },
+    excerpt: "hello world",
+    comment: "note",
+    recipientAccountId: "2",
+    minutes: 15,
+    first: 1,
+    last: 1,
+    requestId: "rev",
+  });
+  assert.equal(
+    (await post("/reviews/thread", { reviewId: review.reviewId, action: "resolve", revision: 1 }))
+      .resolved,
+    true,
+  );
+  const invited = { reviewId: review.reviewId, direction: "received", action: "open", revision: 2 };
+  assert.equal((await call("/reviews/thread", invited, 200, "2")).excerpt, "hello world");
+  await call("/reviews/thread", invited, 404, "3");
+  await post("/reviews/thread", { reviewId: review.reviewId, action: "revoke", revision: 2 });
+  await call("/reviews/thread", invited, 404, "2");
+  const turn = { clientRequestId: "next", prompt: "more" };
+  const queue = await call(path + "/queue", { action: "enqueue", revision: 0, turn });
+  await call(path + "/queue", { action: "pause", revision: 0 }, 409);
+  await call(path + "/dispatch", {
+    clientRequestId: "next",
+    queueRevision: queue.revision,
+    expectedSequence: latestSequence,
+  });
+  await call(path + "/stream");
+  assert.equal((await call(path + "/queue", { action: "snapshot" })).items.length, 0);
+  await call(path + "/turns", { prompt: "wait", mode: "plan" });
+  await delay(100);
+  await call(path + "/interrupt", {});
+  await call(path + "/stream");
+  assert.equal((await call(path)).session.status, "interrupted");
+  for (const engine of ["agy", "codex"]) {
+    const cli = await post("/sessions", { engine, initialPrompt: "hello" });
+    assert.match(await call("/sessions/" + cli.id + "/stream"), /cli/);
+  }
+  const pty = await post("/pty/open");
+  await call("/pty/read", pty, 404, "2");
+  for (const action of ["read", "input", "resize", "close"]) await post("/pty/" + action, pty);
+  assert.equal((await post("/preview", { port: 3000 })).ticket, "ok");
+  for (const route of ["/tasks", "/audit", "/notifications/send"])
+    assert.ok(actions.includes(route));
+  await stop();
+  await start();
+  assert.equal((await call(path)).session.status, "interrupted");
+  console.log(
+    "Native UDS smoke passed: projects, models, Git, files, checkpoints, lock, reviews, stream, queue, interrupt, CLI, PTY, preview, reporting and restart",
+  );
+} finally {
+  await stop();
+  server.close();
+  rmSync(tmp, { recursive: true, force: true });
+}

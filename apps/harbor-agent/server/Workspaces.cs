@@ -1,0 +1,255 @@
+namespace Harbor.Agent.Server;
+
+/// <summary>
+/// 在系统共享工作区之上维护项目设置和工作树关系
+/// </summary>
+internal sealed partial class Agent
+{
+    /// <summary>
+    /// 从系统读取当前可用的共享根目录
+    /// </summary>
+    /// <param name="id">工作区标识</param>
+    /// <returns>受内核授权的工作区</returns>
+    private async Task<HarborSdkSharedWorkspace> Resolve(string id) =>
+        (await sdk.ListSharedWorkspacesAsync(ct)).Items.FirstOrDefault(w => w.Id == id) ?? throw new KeyNotFoundException();
+
+    /// <summary>
+    /// 合并本地设置和系统根目录
+    /// </summary>
+    /// <param name="w">共享工作区</param>
+    /// <returns>项目快照</returns>
+    private JsonObject Project(HarborSdkSharedWorkspace w)
+    {
+        var p = db.Find(owner, "project", w.Id) ?? new JsonObject
+        {
+            ["defaultEngine"] = "codex", ["defaultModel"] = null, ["defaultMode"] = "plan",
+            ["defaultEffort"] = "medium", ["version"] = 0, ["apiKeySecretReference"] = null
+        };
+        p["id"] = w.Id;
+        p["name"] = w.Name;
+        p["rootPath"] = w.RootPath;
+        p["ownerAccountId"] = w.OwnerAccountId;
+        p["createdAt"] = DateTimeOffset.FromUnixTimeMilliseconds(w.CreatedAtMs).ToString("O");
+        p["updatedAt"] = DateTimeOffset.FromUnixTimeMilliseconds(w.UpdatedAtMs).ToString("O");
+        return p;
+    }
+
+    /// <summary>
+    /// 将共享根目录映射为编辑器和会话使用的工作树
+    /// </summary>
+    /// <param name="w">共享工作区</param>
+    /// <returns>工作树信息</returns>
+    private JsonObject Workspace(HarborSdkSharedWorkspace w)
+    {
+        var tree = db.Find(owner, "worktree", w.Id);
+        return new JsonObject
+        {
+            ["id"] = w.Id, ["projectId"] = tree?.Str("projectId") ?? w.Id,
+            ["name"] = w.Name, ["worktreePath"] = w.RootPath, ["branchName"] = tree?.Str("branchName") ?? "",
+            ["isPrimary"] = tree is null, ["createdAt"] = DateTimeOffset.FromUnixTimeMilliseconds(w.CreatedAtMs).ToString("O")
+        };
+    }
+
+    /// <summary>
+    /// 以系统实时目录为准列出项目
+    /// </summary>
+    /// <returns>项目列表</returns>
+    public async Task<JsonArray> Projects()
+    {
+        var list = (await sdk.ListSharedWorkspacesAsync(ct)).Items;
+        var trees = db.List(owner, "worktree");
+        return new JsonArray(list.Where(w => !trees.Any(t => t.Str("id") == w.Id && list.Any(p => p.Id == t.Str("projectId"))))
+            .Select(w =>
+            {
+                var project = Project(w);
+                project["workspacesCount"] = 1 + trees.Count(t => t.Str("projectId") == w.Id && list.Any(x => x.Id == t.Str("id")));
+                return project;
+            }).ToArray());
+    }
+
+    /// <summary>
+    /// 从系统同步工作区并按项目筛选
+    /// </summary>
+    /// <param name="project">可选项目标识</param>
+    /// <returns>工作区列表</returns>
+    public async Task<JsonArray> Workspaces(string project) =>
+        new((await sdk.ListSharedWorkspacesAsync(ct)).Items.Select(Workspace)
+            .Where(w => project == "" || w.Str("projectId") == project || w.Str("id") == project)
+            .OrderByDescending(w => w.Flag("isPrimary")).ToArray());
+
+    /// <summary>
+    /// 注册共享根目录并保存独立的模型首选项
+    /// </summary>
+    /// <param name="input">项目属性</param>
+    /// <param name="id">编辑时的原项目标识</param>
+    /// <returns>当前项目</returns>
+    public async Task<JsonObject> Register(JsonObject input, string? id = null)
+    {
+        var original = id is null ? null : await Resolve(id);
+        var root = input.Str("rootPath", original?.RootPath ?? "");
+        if (!Path.IsPathFullyQualified(root) || root == "/" || root.Split('/').Contains(".."))
+        {
+            throw new ArgumentException();
+        }
+        if (original is not null)
+        {
+            var version = Project(original).Num("version");
+            Check(original.RootPath == root && input.Num("version", version) == version);
+        }
+        var w = await sdk.RegisterSharedWorkspaceAsync(new(root, input.Need("name")), ct);
+        return db.Atomic(() =>
+        {
+            var project = Project(w);
+            Check(id is null || input.Num("version", project.Num("version")) == project.Num("version"));
+            foreach (var key in new[] { "defaultEngine", "defaultModel", "defaultEffort", "defaultMode", "apiKeySecretReference", "gitAuthMode", "gitSshKeyName", "gitSecretReference" })
+            {
+                if (input.ContainsKey(key))
+                {
+                    project[key] = input[key]?.DeepClone();
+                }
+            }
+            project["version"] = project.Num("version") + 1;
+            return db.Save(owner, "project", w.Id, project);
+        });
+    }
+
+    /// <summary>
+    /// 创建分支工作树并向系统登记对应目录
+    /// </summary>
+    /// <param name="input">项目和分支信息</param>
+    /// <returns>新工作区</returns>
+    public async Task<JsonObject> CreateWorkspace(JsonObject input)
+    {
+        var project = await Resolve(input.Need("projectId"));
+        var branch = RefName(input.Need("branchName"));
+        var path = project.RootPath.TrimEnd('/') + "-agent-" + NewId[..10];
+        await Git(project, "worktree", "add", "-b", branch, path, RefName(input.Str("baseRef", "HEAD")));
+        var w = await sdk.RegisterSharedWorkspaceAsync(new(path, input.Str("name", branch)), ct);
+        db.Save(owner, "worktree", w.Id, new JsonObject { ["id"] = w.Id, ["projectId"] = project.Id, ["branchName"] = branch });
+        return Workspace(w);
+    }
+
+    /// <summary>
+    /// 注销共享目录或移除本应用创建的干净工作树
+    /// </summary>
+    /// <param name="id">工作区标识</param>
+    /// <param name="primary">是否删除项目登记</param>
+    /// <returns>删除结果</returns>
+    public async Task<JsonObject> RemoveWorkspace(string id, bool primary)
+    {
+        var w = await Resolve(id);
+        Check(!db.List(owner, "session").Any(s => s.Str("workspaceId") == id && s.Str("status") == "running"));
+        if (!primary)
+        {
+            var project = await Resolve(Get("worktree", id).Need("projectId"));
+            await Git(project, "worktree", "remove", "--", w.RootPath);
+        }
+        else
+        {
+            Check(!db.List(owner, "worktree").Any(t => t.Str("projectId") == id));
+        }
+        await sdk.DeleteSharedWorkspaceAsync(id, ct);
+        db.Delete(owner, primary ? "project" : "worktree", id);
+        return new JsonObject { ["deleted"] = true, ["id"] = id };
+    }
+
+    /// <summary>
+    /// 列出系统逻辑模型和本机引擎探测结果
+    /// </summary>
+    /// <param name="engine">可选的目标引擎</param>
+    /// <returns>总览或模型目录</returns>
+    public async Task<JsonObject> Engines(string engine)
+    {
+        IReadOnlyList<HarborSdkAiCliEngineInfo> cli;
+        IReadOnlyList<HarborSdkAiModelInfo> models;
+        try
+        {
+            cli = (await sdk.ListAiCliEnginesAsync(ct)).Items;
+        }
+        catch (HarborSdkException ex) when (ex.StatusCode is 403 or 404 or 503)
+        {
+            cli = [];
+        }
+        try
+        {
+            models = (await sdk.ListAiModelsAsync(ct)).Items;
+        }
+        catch (HarborSdkException ex) when (ex.StatusCode is 403 or 404 or 503)
+        {
+            models = [];
+        }
+        var catalog = new JsonArray();
+        foreach (var name in new[] { "codex", "agy", "claude", "custom" })
+        {
+            var info = cli.FirstOrDefault(e => e.Engine == name);
+            var custom = name == "custom";
+            var available = custom ? models.Count > 0 : info?.Available == true;
+            var names = custom ? models.Select(m => m.LogicalName).ToArray() : new[] { "default" };
+            var modes = custom ? Strings("plan", "accept-edits") : Strings("plan", "accept-edits", "auto", "default");
+            var efforts = name == "codex" ? Strings("low", "medium", "high", "xhigh") : new JsonArray();
+            if (name == engine)
+            {
+                return new JsonObject
+                {
+                    ["engine"] = name, ["protocol"] = custom ? "harbor-ai" : name == "agy" ? "acp" : "app-server",
+                    ["accountType"] = null, ["modes"] = modes, ["commands"] = new JsonArray(), ["quotas"] = new JsonArray(),
+                    ["warnings"] = available ? new JsonArray() : Strings("engine_unavailable"), ["capturedAt"] = Now,
+                    ["models"] = new JsonArray(names.Select(n => new JsonObject
+                    {
+                        ["id"] = n, ["name"] = custom ? n : "CLI default", ["isDefault"] = !custom || models.Any(m => m.LogicalName == n && m.IsDefault),
+                        ["efforts"] = efforts.DeepClone(), ["defaultEffort"] = name == "codex" ? "medium" : null,
+                        ["inputs"] = Strings("text"), ["serviceTiers"] = new JsonArray(), ["workspaceTools"] = custom
+                    }).ToArray())
+                };
+            }
+            catalog.Add((JsonNode)new JsonObject
+            {
+                ["engine"] = name, ["available"] = available, ["displayName"] = custom ? "HarborOS AI" : info?.DisplayName ?? name,
+                ["version"] = info?.Version, ["executablePath"] = info?.ExecutablePath, ["supportedModes"] = modes,
+                ["supportedEfforts"] = efforts, ["models"] = Strings(names)
+            });
+        }
+        return new JsonObject
+        {
+            ["engines"] = catalog, ["hostAgentConnected"] = cli.Count > 0, ["secretReferences"] = new JsonArray(),
+            ["models"] = JsonSerializer.SerializeToNode(new HarborSdkAiModelListResponse(models), HarborAppSdkJsonContext.Default.HarborSdkAiModelListResponse)!["items"]?.DeepClone()
+        };
+    }
+
+    /// <summary>
+    /// 在协作锁内提交带版本条件的文件写入
+    /// </summary>
+    /// <param name="id">工作区标识</param>
+    /// <param name="path">相对文件路径</param>
+    /// <param name="text">目标内容</param>
+    /// <param name="etag">读取时的版本</param>
+    /// <param name="token">取消信号</param>
+    /// <param name="createOnly">是否禁止覆盖已有文件</param>
+    /// <param name="base64">是否为二进制编码</param>
+    /// <returns>写入后的版本</returns>
+    private async Task<HarborSdkSharedWorkspaceWriteResponse> Write(string id, string path, string text, string? etag, CancellationToken token, bool createOnly = false, bool base64 = false)
+    {
+        var lease = await sdk.LockSharedWorkspaceFileAsync(id, new("acquire", path, "harbor-agent-" + NewId), token);
+        ArgumentException.ThrowIfNullOrWhiteSpace(lease.LockToken);
+        try
+        {
+            if (createOnly)
+            {
+                try
+                {
+                    await sdk.ReadSharedWorkspaceFileAsync(id, path, token);
+                    throw new HarborSdkException(409, "state_changed", "文件已存在");
+                }
+                catch (HarborSdkException ex) when (ex.StatusCode == 404)
+                {
+                    // 在租约内确认目标仍为空
+                }
+            }
+            return await sdk.WriteSharedWorkspaceFileAsync(id, new(path, text, etag, lease.LockToken, base64, CreateParents: true), token);
+        }
+        finally
+        {
+            await sdk.ReleaseSharedWorkspaceFileLockAsync(id, path, lease.LockToken, CancellationToken.None);
+        }
+    }
+}

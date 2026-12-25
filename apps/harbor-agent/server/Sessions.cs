@@ -1,0 +1,254 @@
+namespace Harbor.Agent.Server;
+
+/// <summary>
+/// 管理持久会话和带乐观版本控制的待发队列
+/// </summary>
+internal sealed partial class Agent
+{
+    /// <summary>
+    /// 列出当前账号的会话
+    /// </summary>
+    /// <param name="workspace">可选工作区标识</param>
+    /// <returns>按更新顺序排列的会话</returns>
+    public JsonArray Sessions(string workspace) =>
+        new(db.List(owner, "session").Where(s => workspace == "" || s.Str("workspaceId") == workspace).ToArray());
+
+    /// <summary>
+    /// 原子读取会话状态及其增量历史
+    /// </summary>
+    /// <param name="id">会话标识</param>
+    /// <param name="after">已消费的序号</param>
+    /// <returns>会话快照</returns>
+    public JsonObject Snapshot(string id, int after) => db.Atomic(() =>
+    {
+        var session = Get("session", id);
+        var events = new JsonArray(db.Events(owner, id, after).ToArray());
+        return new JsonObject
+        {
+            ["sessionId"] = id, ["session"] = session, ["events"] = events, ["items"] = events.DeepClone(),
+            ["status"] = session.Str("status"), ["latestSequence"] = session.Num("latestSequence"),
+            ["nextSeq"] = session.Num("latestSequence") + 1, ["pendingApproval"] = null
+        };
+    });
+
+    /// <summary>
+    /// 从持久游标追赶历史并推送运行中的事件
+    /// </summary>
+    /// <param name="ctx">请求上下文</param>
+    /// <param name="id">会话标识</param>
+    /// <param name="after">已发送的序号</param>
+    /// <returns>流结束任务</returns>
+    public async Task Stream(HttpContext ctx, string id, int after)
+    {
+        var response = ctx.Response;
+        response.ContentType = "text/event-stream";
+        response.Headers.CacheControl = "no-cache";
+        var heartbeat = 0;
+        while (!ct.IsCancellationRequested)
+        {
+            var session = Get("session", id);
+            foreach (var entry in db.Events(owner, id, after))
+            {
+                after = entry.Num("sequence");
+                await response.WriteAsync($"id: {after}\ndata: {Encode(entry)}\n\n", ct);
+            }
+            if (session.Str("status") != "running")
+            {
+                await response.WriteAsync("event: done\ndata: {}\n\n", ct);
+                break;
+            }
+            if (heartbeat++ % 100 == 0)
+            {
+                await response.WriteAsync(": keepalive\n\n", ct);
+            }
+            await response.Body.FlushAsync(ct);
+            await Task.Delay(120, ct);
+        }
+    }
+
+    /// <summary>
+    /// 保存会话标题和归档收藏信息
+    /// </summary>
+    /// <param name="id">会话标识</param>
+    /// <param name="input">版本化变更</param>
+    /// <returns>变更后的会话</returns>
+    public JsonObject Organize(string id, JsonObject input) => db.Atomic(() =>
+    {
+        var session = Get("session", id);
+        var field = input.Need("field");
+        Check(input.Num("revision") == session.Num("organizationRevision"));
+        if (field is not ("title" or "archived" or "favorite"))
+        {
+            throw new ArgumentException();
+        }
+        session[field] = field == "title" ? JsonValue.Create(input.Need("value")) : JsonValue.Create(input.Flag("value"));
+        session["organizationRevision"] = input.Num("revision") + 1;
+        return db.Save(owner, "session", id, session);
+    });
+
+    /// <summary>
+    /// 读取会话的待发队列
+    /// </summary>
+    /// <param name="id">会话标识</param>
+    /// <returns>当前队列或初始值</returns>
+    private JsonObject Pending(string id) => db.Find(owner, "queue", id) ??
+        new JsonObject { ["revision"] = 0, ["paused"] = false, ["items"] = new JsonArray() };
+
+    /// <summary>
+    /// 在同一事务内检查队列版本并调整顺序
+    /// </summary>
+    /// <param name="id">会话标识</param>
+    /// <param name="input">待发指令操作</param>
+    /// <returns>队列及关联会话状态</returns>
+    public JsonObject Queue(string id, JsonObject input) => db.Atomic(() =>
+    {
+        var session = Get("session", id);
+        var queue = Pending(id);
+        var items = queue["items"]!.AsArray();
+        var action = input.Str("action", "snapshot");
+        if (action != "snapshot")
+        {
+            Check(input.Num("revision", -1) == queue.Num("revision"));
+            switch (action)
+            {
+                case "enqueue":
+                    var turn = input["turn"]?.AsObject() ?? throw new ArgumentException();
+                    var key = turn.Need("clientRequestId");
+                    turn.Need("prompt");
+                    Check(items.Count < 100 && !items.Any(i => i!.Str("clientRequestId") == key));
+                    items.Add(turn.DeepClone());
+                    break;
+                case "pause":
+                case "resume":
+                    Check(action == "pause" || input.Num("expectedSequence") == session.Num("latestSequence"));
+                    queue["paused"] = action == "pause";
+                    break;
+                case "up":
+                case "down":
+                case "cancel":
+                    var item = items.FirstOrDefault(i => i!.Str("clientRequestId") == input.Str("clientRequestId")) ?? throw new KeyNotFoundException();
+                    var dest = items.IndexOf(item) + (action == "up" ? -1 : 1);
+                    items.Remove(item);
+                    if (action != "cancel")
+                    {
+                        items.Insert(Math.Clamp(dest, 0, items.Count), item);
+                    }
+                    break;
+                default:
+                    throw new ArgumentException();
+            }
+            queue["revision"] = queue.Num("revision") + 1;
+            db.Save(owner, "queue", id, queue);
+        }
+        queue["status"] = session.Str("status");
+        queue["latestSequence"] = session.Num("latestSequence");
+        return queue;
+    });
+
+    /// <summary>
+    /// 原子接收新轮次并在请求结束后继续运行
+    /// </summary>
+    /// <param name="id">现有会话标识或空串</param>
+    /// <param name="input">轮次参数</param>
+    /// <param name="dispatch">是否从队首派发</param>
+    /// <returns>已接受的会话快照</returns>
+    public async Task<JsonObject> Submit(string id, JsonObject input, bool dispatch = false)
+    {
+        var isNew = id == "";
+        var workspace = await Resolve(isNew ? input.Need("workspaceId") : Get("session", id).Need("workspaceId"));
+        var request = (isNew ? workspace.Id + "/new" : id) + "/" + input.Str("clientRequestId", NewId);
+        var launch = false;
+        if (isNew)
+        {
+            id = NewId;
+        }
+        var accepted = db.Atomic(() =>
+        {
+            if (db.Find(owner, "receipt", request) is { } receipt)
+            {
+                return Get("session", receipt.Need("id"));
+            }
+            var session = isNew ? new JsonObject
+            {
+                ["id"] = id, ["ownerAccountId"] = owner, ["workspaceId"] = workspace.Id,
+                ["projectId"] = Workspace(workspace).Str("projectId"), ["engine"] = input.Str("engine", "custom"),
+                ["title"] = input.Str("title", "Harbor Agent"), ["createdAt"] = Now, ["updatedAt"] = Now,
+                ["status"] = "idle", ["mode"] = "plan", ["model"] = null, ["effort"] = null,
+                ["latestSequence"] = 0, ["lastSequence"] = 0, ["externalSessionId"] = null, ["pendingApproval"] = null,
+                ["organizationRevision"] = 0, ["organizationEdits"] = Strings("title", "favorite", "archived")
+            } : Get("session", id);
+            Check(session.Str("status") != "running" && input.Num("expectedSequence", session.Num("latestSequence")) == session.Num("latestSequence"));
+            if (dispatch)
+            {
+                var queue = Pending(id);
+                var items = queue["items"]!.AsArray();
+                Check(!queue.Flag("paused") && input.Num("queueRevision") == queue.Num("revision") && items.Count > 0 &&
+                    items[0]!.Str("clientRequestId") == input.Need("clientRequestId"));
+                input = items[0]!.AsObject();
+                items.RemoveAt(0);
+                queue["revision"] = queue.Num("revision") + 1;
+                db.Save(owner, "queue", id, queue);
+            }
+            if (input["browserPreview"] is not null || input["mcpTool"] is not null || input["knowledge"] is not null ||
+                input["quotes"] is JsonArray { Count: > 0 } || input["references"] is JsonArray { Count: > 0 } ||
+                input["attachments"] is JsonArray { Count: > 0 })
+            {
+                throw new NotSupportedException();
+            }
+            if (session.Str("engine") is not ("codex" or "agy" or "custom"))
+            {
+                throw new NotSupportedException();
+            }
+            foreach (var key in new[] { "model", "mode", "effort" })
+            {
+                if (input.ContainsKey(key))
+                {
+                    session[key] = input[key]?.DeepClone();
+                }
+            }
+            db.Save(owner, "receipt", request, new JsonObject { ["id"] = id });
+            var prompt = input.Str("initialPrompt", input.Str("prompt")).Trim();
+            if (isNew && prompt.Length == 0)
+            {
+                return db.Save(owner, "session", id, session);
+            }
+            ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
+            if (isNew && input["title"] is null)
+            {
+                session["title"] = string.Concat(prompt.EnumerateRunes().Take(64));
+            }
+            session["lastError"] = null;
+            session["status"] = "running";
+            launch = true;
+            return db.Append(session, "user", prompt);
+        });
+        if (launch)
+        {
+            var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(30));
+            Running[id] = cancellation;
+            _ = Task.Run(() => ExecuteTurn(accepted, workspace, input.Flag("workspaceTools"), cancellation));
+        }
+        return accepted;
+    }
+
+    /// <summary>
+    /// 取消当前运行并等待执行器收尾
+    /// </summary>
+    /// <param name="id">会话标识</param>
+    /// <returns>当前会话状态</returns>
+    public JsonObject Interrupt(string id)
+    {
+        var session = Get("session", id);
+        if (Running.TryGetValue(id, out var source))
+        {
+            lock (source)
+            {
+                if (Running.TryGetValue(id, out var current) && current == source)
+                {
+                    source.Cancel();
+                }
+            }
+        }
+        return session;
+    }
+}

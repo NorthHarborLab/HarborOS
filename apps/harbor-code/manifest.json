@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "id": "harbor-code",
+  "name": "Harbor Code",
+  "description": "Monaco 多标签代码编辑器、共享工作区文件锁、全文搜索替换、Git 与 LSP/DAP 集成 IDE",
+  "version": "1.0.0",
+  "icon": "harbor:code-studio",
+  "webEntry": "index.html",
+  "defaultSize": { "width": 1240, "height": 780 },
+  "minSize": { "width": 800, "height": 520 },
+  "capabilities": ["workspaces.read", "workspaces.rw", "host.pty", "host.exec", "ai.invoke", "secrets.read", "preview.ticket", "tasks.write", "audit.write", "notifications.send"],
+  "aptDependencies": [
+    { "package": "git", "minVersion": "2.30" }
+  ],
+  "fileHandlers": [
+    {
+      "id": "open-in-code",
+      "name": "用 Harbor Code 打开",
+      "icon": "lucide:code-xml",
+      "extensions": [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".cs", ".sln", ".slnx", ".csproj", ".json", ".jsonc", ".md", ".yaml", ".yml", ".toml", ".xml", ".html", ".css", ".scss", ".sh", ".py", ".go", ".rs", ".c", ".cpp", ".h", ".java", ".sql"],
+      "supportsDirectories": true,
+      "locales": {
+        "zh-CN": { "name": "用 Harbor Code 打开", "description": "在代码编辑器中打开文件或项目目录" },
+        "en-US": { "name": "Open in Harbor Code", "description": "Open file or project folder in Harbor Code" }
+      }
+    }
+  ],
+  "intents": [
+    {
+      "id": "open-workspace",
+      "name": "打开代码工作区",
+      "description": "在 Harbor Code 中打开指定项目目录",
+      "locales": {
+        "zh-CN": { "name": "打开代码工作区", "description": "在 Harbor Code 中打开指定项目目录" },
+        "en-US": { "name": "Open Workspace", "description": "Open project folder in Harbor Code" }
+      }
+    }
+  ],
+  "commands": [
+    {
+      "id": "open-folder",
+      "title": "Harbor Code：打开文件夹",
+      "keywords": ["code", "ide", "editor", "workspace", "代码"],
+      "locales": {
+        "zh-CN": { "name": "Harbor Code：打开文件夹", "description": "选择并打开本地项目目录" },
+        "en-US": { "name": "Harbor Code: Open Folder", "description": "Choose and open a local project directory" }
+      }
+    }
+  ],
+  "backend": { "entrypoint": "harbor-code-server", "idleTimeoutSeconds": 900 },
+  "locales": {
+    "zh-CN": {
+      "name": "Harbor Code",
+      "description": "独立全栈代码工作台：Monaco 多标签编辑、共享工作区写锁、全文检索与 Git"
+    },
+    "en-US": {
+      "name": "Harbor Code",
+      "description": "Full-stack code studio: Monaco editor, shared workspace locks, search and Git"
+    }
+  }
+}
