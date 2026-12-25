@@ -35,4 +35,8 @@ cp -r web/shell/dist kernel/Harbor.Kernel/bin/Release/net11.0/linux-x64/publish/
 dotnet publish kernel/Harbor.HostAgent/Harbor.HostAgent.csproj -c Release -r linux-x64 --no-restore
 dotnet publish sdk/Harbor.Packager/Harbor.Packager.csproj -c Release -r linux-x64 --no-restore
 
+echo "==> Exporting SDK artifacts and verifying isolated full-stack .hpkg package (apps/harbor-devkit)"
+bash scripts/sdk/export-sdk-artifacts.sh
+bash apps/harbor-devkit/build-hpkg.sh
+
 echo "All HarborOS backend, Svelte 5 frontend, and Native AOT verification gates passed."

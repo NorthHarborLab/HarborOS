@@ -170,6 +170,15 @@ public sealed record KernelErrorResponse(
 [JsonSerializable(typeof(Harbor.HostBridge.Disks.HostDiskOperationExecutionResult))]
 [JsonSerializable(typeof(HostSmartReportListResponse))]
 [JsonSerializable(typeof(HostDiskJournalListResponse))]
+[JsonSerializable(typeof(InstalledAppDto))]
+[JsonSerializable(typeof(StoreCatalogPackageDto))]
+[JsonSerializable(typeof(TrustedPublisherDto))]
+[JsonSerializable(typeof(AppStoreOverviewResponse))]
+[JsonSerializable(typeof(InstallHpkgUploadInput))]
+[JsonSerializable(typeof(InstallCatalogHpkgInput))]
+[JsonSerializable(typeof(UpdateInstalledAppInput))]
+[JsonSerializable(typeof(AppRuntimeActionInput))]
+[JsonSerializable(typeof(TrustPublisherInput))]
 [JsonSerializable(typeof(string[]))]
 public sealed partial class KernelJsonContext : JsonSerializerContext
 {

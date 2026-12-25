@@ -1,0 +1,611 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Net.Http.Headers;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Harbor.AppSdk;
+using Harbor.Kernel.Configuration;
+using Harbor.Kernel.Contracts;
+using Harbor.Kernel.Core;
+using Harbor.Kernel.SystemTools;
+using Harbor.Sqlite;
+using Microsoft.Win32.SafeHandles;
+
+namespace Harbor.Kernel.Packages;
+
+/// <summary>
+/// 仅通过本地套接字向已授权的软件实例提供内核服务
+/// </summary>
+public sealed class KernelSdkSocketHost : IHostedService, IAsyncDisposable
+{
+    /// <summary>
+    /// 内核配置
+    /// </summary>
+    private readonly KernelOptions options;
+
+    /// <summary>
+    /// 后端实例注册表
+    /// </summary>
+    private readonly AppProcessSupervisor supervisor;
+
+    /// <summary>
+    /// 软件授权数据库
+    /// </summary>
+    private readonly SqliteDatabase coreDb;
+
+    /// <summary>
+    /// 通知数据库
+    /// </summary>
+    private readonly SqliteDatabase opsDb;
+
+    /// <summary>
+    /// 模型数据库
+    /// </summary>
+    private readonly SqliteDatabase aiDb;
+
+    /// <summary>
+    /// 密钥保管服务
+    /// </summary>
+    private readonly SecretVaultService secretVault;
+
+    /// <summary>
+    /// 上游模型客户端
+    /// </summary>
+    private readonly HttpClient externalHttp;
+
+    /// <summary>
+    /// 滚动审计库
+    /// </summary>
+    private readonly RollingAuditStore auditStore;
+
+    /// <summary>
+    /// 服务日志
+    /// </summary>
+    private readonly ILogger<KernelSdkSocketHost> logger;
+
+    /// <summary>
+    /// 独立套接字宿主
+    /// </summary>
+    private WebApplication? host;
+
+    /// <summary>
+    /// 从容器解析内核内部依赖
+    /// </summary>
+    /// <param name="services">内核服务容器</param>
+    public KernelSdkSocketHost(IServiceProvider services)
+        : this(services.GetRequiredService<KernelOptions>(), services.GetRequiredService<AppProcessSupervisor>(),
+            services.GetRequiredService<SqliteDatabase>(), services.GetRequiredKeyedService<SqliteDatabase>("Ops"),
+            services.GetRequiredKeyedService<SqliteDatabase>("Ai"), services.GetRequiredService<SecretVaultService>(),
+            services.GetRequiredService<HttpClient>(), services.GetRequiredService<RollingAuditStore>(),
+            services.GetRequiredService<ILogger<KernelSdkSocketHost>>())
+    {
+    }
+
+    /// <summary>
+    /// 配置内核套接字服务
+    /// </summary>
+    /// <param name="options">内核配置</param>
+    /// <param name="supervisor">进程监管器</param>
+    /// <param name="coreDb">核心数据库</param>
+    /// <param name="opsDb">运维数据库</param>
+    /// <param name="aiDb">模型数据库</param>
+    /// <param name="secretVault">密钥保管服务</param>
+    /// <param name="externalHttp">外部客户端</param>
+    /// <param name="auditStore">审计库</param>
+    /// <param name="logger">服务日志</param>
+    internal KernelSdkSocketHost(KernelOptions options, AppProcessSupervisor supervisor, SqliteDatabase coreDb,
+        [FromKeyedServices("Ops")] SqliteDatabase opsDb, [FromKeyedServices("Ai")] SqliteDatabase aiDb,
+        SecretVaultService secretVault, HttpClient externalHttp, RollingAuditStore auditStore,
+        ILogger<KernelSdkSocketHost> logger)
+    {
+        this.options = options;
+        this.supervisor = supervisor;
+        this.coreDb = coreDb;
+        this.opsDb = opsDb;
+        this.aiDb = aiDb;
+        this.secretVault = secretVault;
+        this.externalHttp = externalHttp;
+        this.auditStore = auditStore;
+        this.logger = logger;
+    }
+
+    /// <summary>
+    /// 启动仅绑定私有套接字的接口
+    /// </summary>
+    /// <param name="cancellationToken">取消信号</param>
+    /// <returns>启动任务</returns>
+    public async Task StartAsync(CancellationToken cancellationToken)
+    {
+        var socket = options.KernelSdkSocketPath;
+        Directory.CreateDirectory(options.RuntimeSocketsDirectory);
+        File.Delete(socket);
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Configuration.Sources.Clear();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(server => server.ListenUnixSocket(socket));
+        var app = builder.Build();
+        host = app;
+        try
+        {
+            app.Use(async (HttpContext context, RequestDelegate next) =>
+            {
+                var raw = context.Request.Headers.Authorization.ToString();
+                if (!raw.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ||
+                    !supervisor.TryResolveInstanceToken(raw[7..], out var id, out var version, out var directory))
+                {
+                    await Error(context, 401, "sdk_unauthorized").ExecuteAsync(context);
+                    return;
+                }
+
+                context.Items[typeof(HarborSdkContextResponse)] = new HarborSdkContextResponse(id, version, [], directory);
+                await next(context);
+            });
+
+            var routes = app.MapGroup("/sdk/v1");
+            routes.MapGet("/context", Handle(null, ContextAsync));
+            routes.MapGet("/secrets/{secretKey}", Handle("secrets.read", SecretAsync));
+            routes.MapPost("/notifications/send", Handle("notifications.send", NotifyAsync));
+            routes.MapPost("/ai/chat", Handle("ai.invoke", ChatAsync));
+            routes.MapGet("/workspace/list", Handle("workspace.read", (context, _) => WorkspaceAsync(context, list: true)));
+            routes.MapGet("/workspace/text", Handle("workspace.read", (context, _) => WorkspaceAsync(context, list: false)));
+            routes.MapPut("/workspace/text", Handle("workspace.rw", (context, _) => WorkspaceAsync(context, list: false)));
+            await app.StartAsync(cancellationToken);
+            if (OperatingSystem.IsLinux())
+            {
+                File.SetUnixFileMode(socket, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            }
+        }
+        catch
+        {
+            await DisposeAsync();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// 停止监听并删除套接字
+    /// </summary>
+    /// <param name="cancellationToken">停止信号</param>
+    /// <returns>停止任务</returns>
+    public async Task StopAsync(CancellationToken cancellationToken)
+    {
+        var app = Interlocked.Exchange(ref host, null);
+        if (app != null)
+        {
+            try
+            {
+                await app.StopAsync(cancellationToken);
+            }
+            finally
+            {
+                await app.DisposeAsync();
+                File.Delete(options.KernelSdkSocketPath);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 释放套接字宿主
+    /// </summary>
+    /// <returns>释放任务</returns>
+    public async ValueTask DisposeAsync() => await StopAsync(CancellationToken.None);
+
+    /// <summary>
+    /// 生成双语接口错误
+    /// </summary>
+    /// <param name="context">请求上下文</param>
+    /// <param name="status">响应状态</param>
+    /// <param name="code">错误代码</param>
+    /// <returns>错误响应</returns>
+    private static IResult Error(HttpContext context, int status, string code)
+    {
+        var (zh, en) = code switch
+        {
+            "sdk_unauthorized" => ("实例令牌无效", "Invalid instance token"),
+            "capability_denied" => ("软件未获此能力授权", "Capability denied"),
+            "not_found" => ("资源不存在", "Resource not found"),
+            "path_forbidden" => ("路径不允许访问", "Path forbidden"),
+            "file_too_large" => ("文件过大", "File too large"),
+            "ai_upstream_failed" => ("模型服务调用失败", "Model service failed"),
+            "sdk_failed" => ("内核请求失败", "Kernel request failed"),
+            _ => ("请求参数无效", "Invalid request")
+        };
+        return Results.Json(new HarborSdkErrorResponse(code, KernelLocalizer.Locale(context) == "en-US" ? en : zh),
+            HarborAppSdkJsonContext.Default.HarborSdkErrorResponse, statusCode: status);
+    }
+
+    /// <summary>
+    /// 逐次核实软件授权
+    /// </summary>
+    /// <param name="appId">软件标识</param>
+    /// <param name="capability">能力名称</param>
+    /// <param name="ct">取消信号</param>
+    /// <returns>是否已授权</returns>
+    private Task<bool> HasCapabilityAsync(string appId, string capability, CancellationToken ct) =>
+        coreDb.QuerySingleOrDefaultAsync("""
+            SELECT EXISTS(SELECT 1 FROM app_capability_grants WHERE app_id=$app AND capability=$cap)
+            """, r => r.GetBoolean(0), p =>
+        {
+            p.AddWithValue("$app", appId);
+            p.AddWithValue("$cap", capability);
+        }, ct);
+
+    /// <summary>
+    /// 执行授权检查与错误转换
+    /// </summary>
+    /// <param name="capability">所需能力</param>
+    /// <param name="action">业务处理函数</param>
+    /// <returns>请求处理委托</returns>
+    private RequestDelegate Handle(string? capability, Func<HttpContext, HarborSdkContextResponse, Task<IResult>> action) =>
+        async context =>
+        {
+            var identity = (HarborSdkContextResponse)context.Items[typeof(HarborSdkContextResponse)]!;
+            var appId = identity.AppId;
+            var ct = context.RequestAborted;
+            IResult result;
+            try
+            {
+                if (capability != null && !await HasCapabilityAsync(appId, capability, ct) &&
+                    !(capability == "workspace.read" && await HasCapabilityAsync(appId, "workspace.rw", ct)))
+                {
+                    await auditStore.RecordAsync("sdk", "capability_denied", $"app:{appId}", null,
+                        capability, "denied", context.Request.Path, "unix");
+                    result = Error(context, 403, "capability_denied");
+                }
+                else
+                {
+                    result = await action(context, identity);
+                }
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                result = ex switch
+                {
+                    JsonException or ArgumentException or BadHttpRequestException => Error(context, 400, "invalid_request"),
+                    UnauthorizedAccessException => Error(context, 403, "path_forbidden"),
+                    FileNotFoundException or DirectoryNotFoundException => Error(context, 404, "not_found"),
+                    _ => Error(context, 500, "sdk_failed")
+                };
+                logger.LogDebug("SDK request failed for {AppId} on {Method}", appId, context.Request.Method);
+            }
+
+            await result.ExecuteAsync(context);
+        };
+
+    /// <summary>
+    /// 返回实例信息及实时能力清单
+    /// </summary>
+    /// <param name="context">请求上下文</param>
+    /// <param name="identity">实例身份</param>
+    /// <returns>实例响应</returns>
+    private async Task<IResult> ContextAsync(HttpContext context, HarborSdkContextResponse identity)
+    {
+        var caps = await coreDb.QueryListAsync("SELECT capability FROM app_capability_grants WHERE app_id=$app ORDER BY capability",
+            r => r.GetString(0), p => p.AddWithValue("$app", identity.AppId), context.RequestAborted);
+        return Results.Json(identity with { GrantedCapabilities = caps.ToArray() }, HarborAppSdkJsonContext.Default.HarborSdkContextResponse);
+    }
+
+    /// <summary>
+    /// 按密钥授权名单读取明文
+    /// </summary>
+    /// <param name="context">请求上下文</param>
+    /// <param name="identity">实例身份</param>
+    /// <returns>密钥响应</returns>
+    private async Task<IResult> SecretAsync(HttpContext context, HarborSdkContextResponse identity)
+    {
+        var key = context.Request.RouteValues["secretKey"] as string;
+        var record = await secretVault.Resolve(key, null, identity.AppId, context.RequestAborted);
+        context.Response.Headers.CacheControl = "no-store";
+        return record == null ? Error(context, 404, "not_found") :
+            Results.Json(new HarborSdkSecretResponse(record.SecretKey, record.Plaintext), HarborAppSdkJsonContext.Default.HarborSdkSecretResponse);
+    }
+
+    /// <summary>
+    /// 写入软件发出的公共站内信
+    /// </summary>
+    /// <param name="context">请求上下文</param>
+    /// <param name="identity">实例身份</param>
+    /// <returns>消息编号响应</returns>
+    private async Task<IResult> NotifyAsync(HttpContext context, HarborSdkContextResponse identity)
+    {
+        var ct = context.RequestAborted;
+        var input = await JsonSerializer.DeserializeAsync(context.Request.Body, HarborAppSdkJsonContext.Default.HarborSdkNotificationRequest, ct);
+        if (string.IsNullOrWhiteSpace(input?.Title) || string.IsNullOrWhiteSpace(input.Body) ||
+            input.Severity is not ("info" or "warning" or "critical"))
+        {
+            return Error(context, 400, "invalid_request");
+        }
+
+        var id = SnowflakeId.NewId();
+        await opsDb.ExecuteWriteAsync("""
+            INSERT INTO inbox_messages(id,account_id,severity,source,title,body,is_read,created_at_ms)
+            VALUES($id,NULL,$severity,$source,$title,$body,0,$now)
+            """, p =>
+        {
+            p.AddWithValue("$id", id);
+            p.AddWithValue("$severity", input.Severity);
+            p.AddWithValue("$source", identity.AppId);
+            p.AddWithValue("$title", input.Title);
+            p.AddWithValue("$body", input.Body);
+            p.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        }, ct);
+        return Results.Json(new HarborSdkNotificationResponse(id.ToString(CultureInfo.InvariantCulture)),
+            HarborAppSdkJsonContext.Default.HarborSdkNotificationResponse);
+    }
+
+    /// <summary>
+    /// 选择模型并记录软件调用的用量和费用
+    /// </summary>
+    /// <param name="context">请求上下文</param>
+    /// <param name="identity">实例身份</param>
+    /// <returns>模型回复</returns>
+    private async Task<IResult> ChatAsync(HttpContext context, HarborSdkContextResponse identity)
+    {
+        var ct = context.RequestAborted;
+        var input = await JsonSerializer.DeserializeAsync(context.Request.Body, HarborAppSdkJsonContext.Default.HarborSdkAiChatRequest, ct);
+        if (string.IsNullOrWhiteSpace(input?.Prompt))
+        {
+            return Error(context, 400, "invalid_request");
+        }
+
+        var route = await aiDb.QuerySingleOrDefaultAsync("""
+            SELECT m.logical_name,m.upstream_model,m.input_price_per_1m,m.output_price_per_1m,
+                p.protocol,p.base_url,p.secret_key_ref
+            FROM ai_models m JOIN ai_providers p ON p.id=m.provider_id
+            WHERE m.enabled=1 AND p.enabled=1 AND (($name IS NULL AND m.is_default=1) OR m.logical_name=$name)
+            ORDER BY m.id DESC LIMIT 1
+            """, r => new
+            {
+                Name = r.GetString(0), Model = r.GetString(1), Input = r.GetString(2), Output = r.GetString(3),
+                Protocol = r.GetString(4), Url = r.GetString(5), Key = r.GetNullableString(6)
+            }, p => p.AddWithValue("$name", string.IsNullOrWhiteSpace(input.ModelLogicalName) ? DBNull.Value : input.ModelLogicalName), ct);
+        if (route == null)
+        {
+            return Error(context, 404, "not_found");
+        }
+
+        var watch = Stopwatch.StartNew();
+        HarborSdkAiChatResponse? result = null;
+        try
+        {
+            string reply;
+            UpstreamUsage usage;
+            if (route.Protocol == "mock" || route.Url.StartsWith("mock://", StringComparison.OrdinalIgnoreCase))
+            {
+                reply = "Mock: " + string.Concat(input.Prompt.EnumerateRunes().Take(256));
+                usage = new UpstreamUsage((input.Prompt.Length + (input.SystemPrompt?.Length ?? 0) + 3) / 4, (reply.Length + 3) / 4);
+            }
+            else
+            {
+                AiChatMessageInput[] messages = string.IsNullOrWhiteSpace(input.SystemPrompt)
+                    ? [new("user", input.Prompt)]
+                    : [new("system", input.SystemPrompt), new("user", input.Prompt)];
+                (reply, usage) = await CompleteAsync(route.Url, route.Key, new UpstreamRequest(route.Model, messages, null), ct);
+            }
+
+            var cost = (usage.PromptTokens * decimal.Parse(route.Input, CultureInfo.InvariantCulture) +
+                usage.CompletionTokens * decimal.Parse(route.Output, CultureInfo.InvariantCulture)) / 1_000_000m;
+            result = new(route.Name, reply, usage.PromptTokens, usage.CompletionTokens, cost.ToString(CultureInfo.InvariantCulture));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException or
+            InvalidDataException or JsonException or CryptographicException or FormatException or OverflowException or InvalidOperationException)
+        {
+            logger.LogWarning("Model invocation failed for {AppId} and {Model}", identity.AppId, route.Name);
+        }
+
+        // 当前账本使用来源字段记录软件身份, 账号零表示无登录用户
+        await aiDb.ExecuteWriteAsync("""
+            INSERT INTO ai_invocations(id,account_id,caller_source,model_logical_name,upstream_model,prompt_tokens,
+                completion_tokens,cost_decimal,duration_ms,status,error_message,created_at_ms)
+            VALUES($id,0,$actor,$name,$upstream,$prompt,$completion,$cost,$duration,$status,$error,$now)
+            """, p =>
+        {
+            p.AddWithValue("$id", SnowflakeId.NewId());
+            p.AddWithValue("$actor", $"app:{identity.AppId}");
+            p.AddWithValue("$name", route.Name);
+            p.AddWithValue("$upstream", route.Model);
+            p.AddWithValue("$prompt", result?.PromptTokens ?? 0);
+            p.AddWithValue("$completion", result?.CompletionTokens ?? 0);
+            p.AddWithValue("$cost", result?.CostDecimal ?? "0");
+            p.AddWithValue("$duration", watch.ElapsedMilliseconds);
+            p.AddWithValue("$status", result == null ? "failed" : "success");
+            p.AddWithValue("$error", result == null ? "ai_upstream_failed" : DBNull.Value);
+            p.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        });
+        return result == null ? Error(context, 502, "ai_upstream_failed") :
+            Results.Json(result, HarborAppSdkJsonContext.Default.HarborSdkAiChatResponse);
+    }
+
+    /// <summary>
+    /// 仅向已配置的模型服务发送上游凭证
+    /// </summary>
+    /// <param name="url">服务地址</param>
+    /// <param name="keyRef">密钥引用</param>
+    /// <param name="input">模型请求</param>
+    /// <param name="ct">取消信号</param>
+    /// <returns>回复与用量</returns>
+    private async Task<(string, UpstreamUsage)> CompleteAsync(string url, string? keyRef, UpstreamRequest input, CancellationToken ct)
+    {
+        using (var request = new HttpRequestMessage(HttpMethod.Post, url.TrimEnd('/') + "/chat/completions"))
+        {
+            if (!string.IsNullOrWhiteSpace(keyRef))
+            {
+                var key = await secretVault.TryResolveSecretByKeyAsync(keyRef, null, ct) ?? throw new InvalidDataException();
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+            }
+
+            request.Content = JsonContent.Create(input, KernelJsonContext.Default.UpstreamRequest);
+            using (var response = await externalHttp.SendAsync(request, ct))
+            {
+                response.EnsureSuccessStatusCode();
+                var data = await response.Content.ReadFromJsonAsync(KernelJsonContext.Default.UpstreamResponse, ct);
+                if (data?.Choices is not [{ Message.Content: { } reply }, ..] ||
+                    data.Usage is not { PromptTokens: >= 0, CompletionTokens: >= 0 })
+                {
+                    throw new InvalidDataException();
+                }
+
+                return (reply, data.Usage);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 工作区文本字节上限
+    /// </summary>
+    private const int TextLimit = 4 * 1024 * 1024;
+
+    /// <summary>
+    /// 严格校验文本编码
+    /// </summary>
+    private static readonly UTF8Encoding Utf8 = new(false, true);
+
+    /// <summary>
+    /// 调用系统打开文件且禁止跟随末级链接
+    /// </summary>
+    /// <param name="path">文件路径</param>
+    /// <param name="flags">打开标志</param>
+    /// <returns>文件描述符</returns>
+    [DllImport("libc", EntryPoint = "open", SetLastError = true)]
+    private static extern int OpenFile([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags);
+
+    /// <summary>
+    /// 固定目录或文件句柄以防路径被并发替换
+    /// </summary>
+    /// <param name="path">路径</param>
+    /// <param name="directory">是否要求目录</param>
+    /// <returns>受控文件句柄</returns>
+    private static SafeFileHandle OpenPinned(string path, bool directory)
+    {
+        // Linux x64 的 O_CLOEXEC, O_NOFOLLOW, O_DIRECTORY 和 O_NONBLOCK
+        var fd = OpenFile(path, 0x80000 | 0x20000 | (directory ? 0x10000 : 0x800));
+        if (fd < 0)
+        {
+            if (Marshal.GetLastPInvokeError() == 2)
+            {
+                throw new FileNotFoundException();
+            }
+
+            throw new UnauthorizedAccessException();
+        }
+
+        return new SafeFileHandle(fd, ownsHandle: true);
+    }
+
+    /// <summary>
+    /// 在已固定的目录下逐段访问工作区
+    /// </summary>
+    /// <param name="context">请求上下文</param>
+    /// <param name="list">是否列出目录</param>
+    /// <returns>目录清单或文本</returns>
+    private async Task<IResult> WorkspaceAsync(HttpContext context, bool list)
+    {
+        var ct = context.RequestAborted;
+        var write = HttpMethods.IsPut(context.Request.Method);
+        var payload = write ? await JsonSerializer.DeserializeAsync(context.Request.Body,
+            HarborAppSdkJsonContext.Default.HarborSdkWorkspaceTextPayload, ct) : null;
+        var path = write ? payload?.RelativePath : context.Request.Query["path"].ToString();
+        if (path == null || Path.IsPathRooted(path) || path.IndexOfAny(['\\', '\0']) >= 0 ||
+            (write && payload?.Content == null))
+        {
+            return Error(context, 403, "path_forbidden");
+        }
+
+        var parts = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Any(part => part is "." or "..") || (!list && parts.Length == 0))
+        {
+            return Error(context, 403, "path_forbidden");
+        }
+
+        if (write && Utf8.GetByteCount(payload!.Content) > TextLimit)
+        {
+            return Error(context, 413, "file_too_large");
+        }
+
+        var relative = string.Join('/', parts);
+        Directory.CreateDirectory(options.WorkspaceDirectory);
+        var parent = OpenPinned(options.WorkspaceDirectory, true);
+        try
+        {
+            var current = $"/proc/self/fd/{parent.DangerousGetHandle()}";
+            for (var i = 0; i < parts.Length - (list ? 0 : 1); i++)
+            {
+                var next = Path.Combine(current, parts[i]);
+                if (write && !Directory.Exists(next) && new DirectoryInfo(next).LinkTarget == null)
+                {
+                    Directory.CreateDirectory(next);
+                }
+
+                var child = OpenPinned(next, true);
+                parent.Dispose();
+                parent = child;
+                current = $"/proc/self/fd/{parent.DangerousGetHandle()}";
+            }
+
+            if (list)
+            {
+                var entries = new DirectoryInfo(current).EnumerateFileSystemInfos()
+                    .Where(item => item.LinkTarget == null)
+                    .Select(item => new HarborSdkWorkspaceEntry(item.Name, Path.Combine(relative, item.Name),
+                        item is DirectoryInfo, item is FileInfo file ? file.Length : 0))
+                    .OrderByDescending(item => item.IsDirectory).ThenBy(item => item.Name, StringComparer.Ordinal).ToArray();
+                return Results.Json(new HarborSdkWorkspaceListResponse(relative, entries),
+                    HarborAppSdkJsonContext.Default.HarborSdkWorkspaceListResponse);
+            }
+
+            var target = Path.Combine(current, parts[^1]);
+            if (new FileInfo(target).LinkTarget != null || Directory.Exists(target))
+            {
+                return Error(context, 403, "path_forbidden");
+            }
+
+            string content;
+            if (write)
+            {
+                content = payload!.Content;
+                var temp = Path.Combine(current, Path.GetRandomFileName());
+                await using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    try
+                    {
+                        await stream.WriteAsync(Utf8.GetBytes(content), ct);
+                        await stream.FlushAsync(ct);
+                        File.Move(temp, target, overwrite: true);
+                    }
+                    catch
+                    {
+                        File.Delete(temp);
+                        throw;
+                    }
+                }
+            }
+            else
+            {
+                using (var handle = OpenPinned(target, false))
+                {
+                    using (var stream = new FileStream(handle, FileAccess.Read))
+                    {
+                        var length = stream.CanSeek ? stream.Length : long.MaxValue;
+                        if (length > TextLimit)
+                        {
+                            return Error(context, 413, "file_too_large");
+                        }
+
+                        var bytes = new byte[length];
+                        await stream.ReadExactlyAsync(bytes, ct);
+                        content = Utf8.GetString(bytes);
+                    }
+                }
+            }
+
+            return Results.Json(new HarborSdkWorkspaceTextPayload(relative, content),
+                HarborAppSdkJsonContext.Default.HarborSdkWorkspaceTextPayload);
+        }
+        finally
+        {
+            parent.Dispose();
+        }
+    }
+}

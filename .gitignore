@@ -15,6 +15,8 @@ artifacts/
 /data/
 **/data/
 .local/
+**/.local/
+**/stage/
 .runtime/
 .env
 .env.*

@@ -34,10 +34,8 @@ for pid_file in "${RUNTIME_DIR}/harbor-kernel.pid" "${RUNTIME_DIR}/harbor-host-a
   fi
 done
 
+cp -rf "${KERNEL_PUB}/"* "${BIN_DIR}/"
 cp -f "${AGENT_PUB}/harbor-host-agent" "${BIN_DIR}/harbor-host-agent"
-cp -f "${KERNEL_PUB}/harbor-kernel" "${BIN_DIR}/harbor-kernel"
-rm -rf "${BIN_DIR}/wwwroot"
-cp -r "${KERNEL_PUB}/wwwroot" "${BIN_DIR}/wwwroot"
 chmod +x "${BIN_DIR}/harbor-host-agent" "${BIN_DIR}/harbor-kernel"
 
 # Grant CAP_NET_BIND_SERVICE so non-root harbor-kernel can bind 0.0.0.0:81 / :82 / :83
@@ -69,4 +67,13 @@ done
 
 curl -fsS http://127.0.0.1:81/health/ready
 echo ""
+
+PACKAGER_PUB="${ROOT_DIR}/sdk/Harbor.Packager/bin/Release/net11.0/linux-x64/publish/harbor-packager"
+PRIV_PEM="${DATA_DIR}/system/local-publisher-private.pem"
+PUB_PEM="${DATA_DIR}/system/local-publisher-public.pem"
+if [[ -x "${PACKAGER_PUB}" && -f "${PRIV_PEM}" && -f "${PUB_PEM}" && -d "${ROOT_DIR}/apps/harbor-devkit/stage" ]]; then
+  mkdir -p "${DATA_DIR}/package-repo"
+  "${PACKAGER_PUB}" pack "${ROOT_DIR}/apps/harbor-devkit/stage" "${DATA_DIR}/package-repo/harbor-devkit-1.0.0.hpkg" "${PRIV_PEM}" "${PUB_PEM}" >/dev/null
+fi
+
 echo "HarborOS running on 0.0.0.0:81 (Shell), 0.0.0.0:82 (Package Sandbox), 0.0.0.0:83 (DevPreview)"

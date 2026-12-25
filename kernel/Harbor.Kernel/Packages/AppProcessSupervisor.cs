@@ -1,0 +1,722 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Globalization;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Harbor.AppSdk;
+using Harbor.HostBridge;
+using Harbor.Kernel.Configuration;
+using Harbor.Sqlite;
+
+namespace Harbor.Kernel.Packages;
+
+/// <summary>
+/// 软件后端运行快照
+/// </summary>
+/// <param name="AppId">软件标识</param>
+/// <param name="Version">运行版本</param>
+/// <param name="Pid">进程号</param>
+/// <param name="SocketPath">套接字路径</param>
+/// <param name="DataDirectory">私有数据目录</param>
+/// <param name="IdleTimeoutSeconds">空闲回收秒数</param>
+/// <param name="ActiveRequests">活动请求数</param>
+/// <param name="LastActiveAtMs">最后活动毫秒时间戳</param>
+public sealed record RunningAppSession(string AppId, string Version, int Pid, string SocketPath,
+    string DataDirectory, int IdleTimeoutSeconds, int ActiveRequests, long LastActiveAtMs);
+
+/// <summary>
+/// 按需启动软件后端并代理网关请求
+/// </summary>
+/// <param name="options">内核配置</param>
+/// <param name="coreDb">核心数据库</param>
+/// <param name="logger">监管日志</param>
+public sealed class AppProcessSupervisor(KernelOptions options, SqliteDatabase coreDb,
+    ILogger<AppProcessSupervisor> logger) : IHostedService, IAsyncDisposable
+{
+    /// <summary>
+    /// 单次启动拥有的进程与连接池
+    /// </summary>
+    /// <param name="process">后端进程</param>
+    /// <param name="session">初始运行快照</param>
+    /// <param name="token">实例令牌</param>
+    /// <param name="client">私有连接池</param>
+    private sealed class Instance(Process process, RunningAppSession session, string token, HttpClient client)
+    {
+        /// <summary>
+        /// 子进程句柄
+        /// </summary>
+        internal Process Child => process;
+
+        /// <summary>
+        /// 实例凭证
+        /// </summary>
+        internal string Token => token;
+
+        /// <summary>
+        /// 本地代理客户端
+        /// </summary>
+        internal HttpClient Client => client;
+
+        /// <summary>
+        /// 正在处理的请求数
+        /// </summary>
+        internal int Active;
+
+        /// <summary>
+        /// 最后活动时间
+        /// </summary>
+        internal long Last = session.LastActiveAtMs;
+
+        /// <summary>
+        /// 套接字文件
+        /// </summary>
+        internal string SocketPath => session.SocketPath;
+
+        /// <summary>
+        /// 合并活动计数和时间戳
+        /// </summary>
+        /// <returns>当前快照</returns>
+        internal RunningAppSession Snapshot() => session with
+        {
+            ActiveRequests = Volatile.Read(ref Active),
+            LastActiveAtMs = Interlocked.Read(ref Last)
+        };
+    }
+
+    /// <summary>
+    /// 按软件串行化启动与停止
+    /// </summary>
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> gates = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// 同步令牌查询与进程句柄摘除
+    /// </summary>
+    private readonly Lock registry = new();
+
+    /// <summary>
+    /// 包含正在启动和已经就绪的实例
+    /// </summary>
+    private readonly Dictionary<string, Instance> instances = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// 内核停止信号
+    /// </summary>
+    private readonly CancellationTokenSource shutdown = new();
+
+    /// <summary>
+    /// 周期回收任务
+    /// </summary>
+    private Task reaper = Task.CompletedTask;
+
+    /// <summary>
+    /// 当前毫秒时间戳
+    /// </summary>
+    private static long Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+    /// <summary>
+    /// 获取仍存活的后端快照
+    /// </summary>
+    /// <param name="appId">软件标识</param>
+    /// <returns>运行快照或空值</returns>
+    public RunningAppSession? GetSessionSnapshot(string appId)
+    {
+        lock (registry)
+        {
+            return instances.TryGetValue(appId, out var entry) && !entry.Child.HasExited ? entry.Snapshot() : null;
+        }
+    }
+
+    /// <summary>
+    /// 固定时间比较全部实例凭证并核实进程存活
+    /// </summary>
+    /// <param name="bearerToken">待查令牌</param>
+    /// <param name="appId">软件标识</param>
+    /// <param name="version">运行版本</param>
+    /// <param name="dataDirectory">私有目录</param>
+    /// <returns>凭证是否有效</returns>
+    public bool TryResolveInstanceToken(string bearerToken, out string appId, out string version, out string dataDirectory)
+    {
+        appId = version = dataDirectory = "";
+        if (bearerToken is not { Length: 64 })
+        {
+            return false;
+        }
+
+        lock (registry)
+        {
+            Instance? match = null;
+            foreach (var entry in instances.Values)
+            {
+                if (CryptographicOperations.FixedTimeEquals(MemoryMarshal.AsBytes(bearerToken.AsSpan()),
+                    MemoryMarshal.AsBytes(entry.Token.AsSpan())))
+                {
+                    match = entry;
+                }
+            }
+
+            if (match == null || match.Child.HasExited)
+            {
+                return false;
+            }
+
+            var info = match.Snapshot();
+            appId = info.AppId;
+            version = info.Version;
+            dataDirectory = info.DataDirectory;
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// 获取或唤醒指定软件
+    /// </summary>
+    /// <param name="appId">软件标识</param>
+    /// <param name="ct">取消信号</param>
+    /// <returns>就绪快照</returns>
+    public async Task<RunningAppSession> EnsureRunningAsync(string appId, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(appId) || appId is "." or ".." || appId.IndexOfAny(['/', '\\', '\0']) >= 0)
+        {
+            throw new InvalidOperationException("Invalid application id");
+        }
+
+        var gate = gates.GetOrAdd(appId, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        try
+        {
+            shutdown.Token.ThrowIfCancellationRequested();
+            lock (registry)
+            {
+                if (instances.TryGetValue(appId, out var current) && !current.Child.HasExited && File.Exists(current.SocketPath))
+                {
+                    Interlocked.Exchange(ref current.Last, Now);
+                    return current.Snapshot();
+                }
+            }
+
+            await RemoveAsync(appId);
+            using (var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, shutdown.Token))
+            {
+                return await LaunchAsync(appId, linked.Token);
+            }
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// 根据生效版本启动子进程并在就绪前允许其调用内核
+    /// </summary>
+    /// <param name="appId">软件标识</param>
+    /// <param name="ct">取消信号</param>
+    /// <returns>就绪快照</returns>
+    private async Task<RunningAppSession> LaunchAsync(string appId, CancellationToken ct)
+    {
+        var row = await coreDb.QuerySingleOrDefaultAsync("""
+            SELECT i.active_version, i.enabled, i.has_backend, v.private_server_dir, v.manifest_json
+            FROM installed_apps i JOIN app_versions v ON v.app_id=i.app_id AND v.version=i.active_version
+            WHERE i.app_id=$id
+            """, r => new
+            {
+                Version = r.GetString(0), Enabled = r.GetBoolean(1), Backend = r.GetBoolean(2),
+                Server = r.GetNullableString(3), Manifest = r.GetString(4)
+            }, p => p.AddWithValue("$id", appId), ct);
+        if (row == null || !row.Enabled || !row.Backend || string.IsNullOrWhiteSpace(row.Server) ||
+            JsonSerializer.Deserialize(row.Manifest, HarborAppSdkJsonContext.Default.HarborPackageManifest)?.Backend is not { } spec)
+        {
+            throw new InvalidOperationException("Application backend unavailable");
+        }
+
+        var exe = ResolveExecutable(row.Server, spec.Entrypoint);
+        var sockets = Directory.CreateDirectory(Path.Combine(options.RuntimeSocketsDirectory, "apps"));
+        var socket = Path.Combine(sockets.FullName, appId + ".sock");
+        var data = Directory.CreateDirectory(Path.Combine(options.AppDataRootDirectory, appId));
+        if (data.LinkTarget != null || sockets.LinkTarget != null)
+        {
+            throw new InvalidOperationException("Invalid runtime directory");
+        }
+
+        if (OperatingSystem.IsLinux())
+        {
+            File.SetUnixFileMode(sockets.FullName, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        File.Delete(socket);
+        var token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+        var start = new ProcessStartInfo(exe)
+        {
+            WorkingDirectory = data.FullName, UseShellExecute = false,
+            RedirectStandardOutput = true, RedirectStandardError = true
+        };
+        HostEnvironmentSanitizer.Sanitize(start, new Dictionary<string, string>
+        {
+            [HarborAppHost.EnvAppSocket] = socket,
+            [HarborAppHost.EnvAppDataDir] = data.FullName,
+            [HarborAppHost.EnvKernelSdkSocket] = options.KernelSdkSocketPath,
+            [HarborAppHost.EnvInstanceToken] = token
+        });
+
+        var client = new HttpClient(new SocketsHttpHandler
+        {
+            UseCookies = false, AllowAutoRedirect = false, UseProxy = false,
+            ConnectCallback = (_, cancel) => ConnectAsync(socket, cancel)
+        });
+        Instance entry;
+        try
+        {
+            lock (registry)
+            {
+                ct.ThrowIfCancellationRequested();
+                var child = Process.Start(start) ?? throw new InvalidOperationException("Backend start failed");
+                entry = new Instance(child, new RunningAppSession(appId, row.Version, child.Id, socket,
+                    data.FullName, spec.IdleTimeoutSeconds, 0, Now), token, client);
+                instances.Add(appId, entry);
+            }
+        }
+        catch
+        {
+            client.Dispose();
+            throw;
+        }
+
+        try
+        {
+            _ = DrainAsync(entry.Child.StandardOutput, null);
+            var errors = new StringBuilder();
+            var drained = DrainAsync(entry.Child.StandardError, errors);
+            using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
+                timeout.CancelAfter(TimeSpan.FromSeconds(8));
+                while (!entry.Child.HasExited)
+                {
+                    if (File.Exists(socket))
+                    {
+                        try
+                        {
+                            using (await ConnectAsync(socket, timeout.Token))
+                            {
+                                Interlocked.Exchange(ref entry.Last, Now);
+                                return entry.Snapshot();
+                            }
+                        }
+                        catch (SocketException)
+                        {
+                            // 套接字已创建但尚未开始监听
+                        }
+                    }
+
+                    await Task.Delay(40, timeout.Token);
+                }
+
+                await Task.WhenAny(drained, Task.Delay(200, ct));
+                lock (errors)
+                {
+                    throw new InvalidOperationException($"Backend exited ({entry.Child.ExitCode}): {errors.ToString().Replace(token, "[redacted]")}");
+                }
+            }
+        }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            await RemoveAsync(appId);
+            throw new InvalidOperationException("Backend startup timed out", ex);
+        }
+        catch
+        {
+            await RemoveAsync(appId);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// 检查相对入口及其逐级目录并设置执行权限
+    /// </summary>
+    /// <param name="directory">私有服务目录</param>
+    /// <param name="entrypoint">入口文件</param>
+    /// <returns>可执行文件路径</returns>
+    private static string ResolveExecutable(string directory, string entrypoint)
+    {
+        var root = Path.GetFullPath(directory);
+        if (string.IsNullOrWhiteSpace(entrypoint) || Path.IsPathRooted(entrypoint) ||
+            entrypoint.Split('/').Contains("..") || new DirectoryInfo(root).LinkTarget != null)
+        {
+            throw new InvalidOperationException("Invalid backend path");
+        }
+
+        foreach (var rid in new[] { RuntimeInformation.RuntimeIdentifier, "linux-x64", "" })
+        {
+            var path = root;
+            foreach (var part in Path.Combine(rid, entrypoint).Split('/'))
+            {
+                path = Path.Combine(path, part);
+                if (new FileInfo(path).LinkTarget != null)
+                {
+                    throw new InvalidOperationException("Backend links are forbidden");
+                }
+            }
+
+            if (File.Exists(path))
+            {
+                if (OperatingSystem.IsLinux())
+                {
+                    File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                }
+
+                return path;
+            }
+        }
+
+        throw new InvalidOperationException("Missing backend executable");
+    }
+
+    /// <summary>
+    /// 持续排空进程输出并限制诊断缓存
+    /// </summary>
+    /// <param name="reader">输出流</param>
+    /// <param name="errors">可选错误缓存</param>
+    /// <returns>读取任务</returns>
+    private static async Task DrainAsync(StreamReader reader, StringBuilder? errors)
+    {
+        await Task.Yield();
+        var buffer = new char[4096];
+        try
+        {
+            int count;
+            while ((count = await reader.ReadAsync(buffer.AsMemory())) > 0)
+            {
+                if (errors != null)
+                {
+                    lock (errors)
+                    {
+                        errors.Append(buffer, 0, count);
+                        if (errors.Length > 8192)
+                        {
+                            errors.Remove(0, errors.Length - 8192);
+                        }
+                    }
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+        {
+            // 停止实例时管道随进程关闭
+        }
+    }
+
+    /// <summary>
+    /// 建立私有套接字连接
+    /// </summary>
+    /// <param name="path">套接字路径</param>
+    /// <param name="ct">取消信号</param>
+    /// <returns>持有套接字的网络流</returns>
+    private static async ValueTask<Stream> ConnectAsync(string path, CancellationToken ct)
+    {
+        var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        try
+        {
+            await socket.ConnectAsync(new UnixDomainSocketEndPoint(path), ct);
+            return new NetworkStream(socket, ownsSocket: true);
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// 停止指定后端
+    /// </summary>
+    /// <param name="appId">软件标识</param>
+    /// <param name="ct">取消信号</param>
+    /// <returns>停止任务</returns>
+    public async Task StopAppAsync(string appId, CancellationToken ct = default)
+    {
+        await StopUnderGateAsync(appId, false, ct);
+    }
+
+    /// <summary>
+    /// 串行停止实例并在持锁后复核空闲状态
+    /// </summary>
+    /// <param name="appId">软件标识</param>
+    /// <param name="idleOnly">是否仅回收空闲实例</param>
+    /// <param name="ct">取消信号</param>
+    /// <returns>清理任务</returns>
+    private async Task StopUnderGateAsync(string appId, bool idleOnly, CancellationToken ct)
+    {
+        if (!gates.TryGetValue(appId, out var gate))
+        {
+            return;
+        }
+
+        await gate.WaitAsync(ct);
+        try
+        {
+            if (idleOnly && GetSessionSnapshot(appId) is { } info &&
+                (info.ActiveRequests != 0 || Now - info.LastActiveAtMs < info.IdleTimeoutSeconds * 1000L))
+            {
+                return;
+            }
+
+            await RemoveAsync(appId);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// 撤销令牌并终止子进程
+    /// </summary>
+    /// <param name="appId">软件标识</param>
+    /// <returns>清理任务</returns>
+    private async Task RemoveAsync(string appId)
+    {
+        Instance? entry;
+        lock (registry)
+        {
+            if (!instances.Remove(appId, out entry))
+            {
+                return;
+            }
+        }
+
+        using (entry.Client)
+        {
+            using (var child = entry.Child)
+            {
+                try
+                {
+                    if (!child.HasExited && OperatingSystem.IsLinux() && File.Exists("/bin/kill"))
+                    {
+                        using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2)))
+                        {
+                            try
+                            {
+                                using (var signal = Process.Start("/bin/kill", $"-TERM {child.Id}"))
+                                {
+                                    await child.WaitForExitAsync(deadline.Token);
+                                }
+                            }
+                            catch (Exception ex) when (ex is OperationCanceledException or System.ComponentModel.Win32Exception)
+                            {
+                                logger.LogDebug(ex, "Graceful stop failed for {AppId}", appId);
+                            }
+                        }
+                    }
+
+                    if (!child.HasExited)
+                    {
+                        child.Kill(entireProcessTree: true);
+                        await child.WaitForExitAsync();
+                    }
+                }
+                catch (InvalidOperationException) when (child.HasExited)
+                {
+                    // 进程已自行退出
+                }
+                finally
+                {
+                    File.Delete(entry.SocketPath);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// 转发已授权的应用请求并持有活动计数
+    /// </summary>
+    /// <param name="context">网关请求</param>
+    /// <param name="appId">软件标识</param>
+    /// <param name="subPath">后端相对路径</param>
+    /// <param name="caller">可信调用身份</param>
+    /// <returns>代理任务</returns>
+    public async Task ProxyHttpAsync(HttpContext context, string appId, string subPath, HarborCallerIdentity caller)
+    {
+        var ct = context.RequestAborted;
+        Instance entry;
+        while (true)
+        {
+            var session = await EnsureRunningAsync(appId, ct);
+            var gate = gates[appId];
+            await gate.WaitAsync(ct);
+            try
+            {
+                lock (registry)
+                {
+                    if (instances.TryGetValue(appId, out var live) && live.Child.Id == session.Pid && !live.Child.HasExited)
+                    {
+                        entry = live;
+                        Interlocked.Increment(ref entry.Active);
+                        Interlocked.Exchange(ref entry.Last, Now);
+                        break;
+                    }
+                }
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }
+
+        try
+        {
+            var req = context.Request;
+            using (var message = new HttpRequestMessage(new HttpMethod(req.Method),
+                "http://harbor-app.local/" + subPath.TrimStart('/') + req.QueryString.Value))
+            {
+                if (req.ContentLength > 0 || req.Headers.ContainsKey("Transfer-Encoding") ||
+                    context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true)
+                {
+                    message.Content = new StreamContent(req.Body);
+                }
+
+                var excluded = HopHeaders(req.Headers.Connection.ToString());
+                excluded.UnionWith(["Cookie", "Authorization", "Host", "Accept-Language"]);
+                foreach (var header in req.Headers)
+                {
+                    if (excluded.Contains(header.Key) || header.Key.StartsWith("X-Harbor-", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    if (!message.Headers.TryAddWithoutValidation(header.Key, header.Value.ToArray()))
+                    {
+                        message.Content?.Headers.TryAddWithoutValidation(header.Key, header.Value.ToArray());
+                    }
+                }
+
+                message.Headers.Add(HarborAppHost.HeaderAccountId, caller.AccountId.ToString(CultureInfo.InvariantCulture));
+                message.Headers.Add(HarborAppHost.HeaderUsername, caller.Username);
+                if (caller.LinuxUid is { } uid)
+                {
+                    message.Headers.Add(HarborAppHost.HeaderLinuxUid, uid.ToString(CultureInfo.InvariantCulture));
+                }
+
+                message.Headers.Add(HarborAppHost.HeaderIsAdmin, caller.IsAdmin ? "1" : "0");
+                message.Headers.Add(HarborAppHost.HeaderSudoActive, caller.SudoActive ? "1" : "0");
+                message.Headers.Add(HarborAppHost.HeaderTraceId, caller.TraceId);
+                message.Headers.TryAddWithoutValidation("Accept-Language", req.Headers.AcceptLanguage.Count > 0
+                    ? req.Headers.AcceptLanguage.ToString() : Core.KernelLocalizer.Locale(context));
+                using (var response = await entry.Client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct))
+                {
+                    context.Response.StatusCode = (int)response.StatusCode;
+                    var blocked = HopHeaders(response.Headers.Connection.ToString());
+                    blocked.Add("Set-Cookie");
+                    foreach (var header in response.Headers.Concat(response.Content.Headers))
+                    {
+                        if (!blocked.Contains(header.Key))
+                        {
+                            context.Response.Headers[header.Key] = header.Value.ToArray();
+                        }
+                    }
+
+                    await response.Content.CopyToAsync(context.Response.Body, ct);
+                }
+            }
+        }
+        finally
+        {
+            Interlocked.Exchange(ref entry.Last, Now);
+            Interlocked.Decrement(ref entry.Active);
+        }
+    }
+
+    /// <summary>
+    /// 汇总逐跳头与连接指定的扩展头
+    /// </summary>
+    /// <param name="connection">连接头值</param>
+    /// <returns>禁止转发的头集合</returns>
+    private static HashSet<string> HopHeaders(string connection)
+    {
+        var headers = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Connection", "Transfer-Encoding", "Upgrade", "Keep-Alive", "TE", "Trailer",
+            "Proxy-Authenticate", "Proxy-Authorization", "Proxy-Connection"
+        };
+        headers.UnionWith(connection.Split(',', StringSplitOptions.TrimEntries));
+        return headers;
+    }
+
+    /// <summary>
+    /// 启动空闲回收循环
+    /// </summary>
+    /// <param name="cancellationToken">启动取消信号</param>
+    /// <returns>启动任务</returns>
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        reaper = ReapAsync(shutdown.Token);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// 定期回收空闲或异常退出的实例
+    /// </summary>
+    /// <param name="ct">停止信号</param>
+    /// <returns>循环任务</returns>
+    private async Task ReapAsync(CancellationToken ct)
+    {
+        using (var timer = new PeriodicTimer(TimeSpan.FromSeconds(5)))
+        {
+            try
+            {
+                while (await timer.WaitForNextTickAsync(ct))
+                {
+                    string[] ids;
+                    lock (registry)
+                    {
+                        ids = instances.Keys.ToArray();
+                    }
+
+                    foreach (var id in ids)
+                    {
+                        try
+                        {
+                            await StopUnderGateAsync(id, true, ct);
+                        }
+                        catch (Exception ex) when (!ct.IsCancellationRequested)
+                        {
+                            logger.LogWarning(ex, "Cannot reap {AppId}", id);
+                        }
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                // 内核正在退出
+            }
+        }
+    }
+
+    /// <summary>
+    /// 取消启动并等待全部后端退出
+    /// </summary>
+    /// <param name="cancellationToken">宿主停止信号</param>
+    /// <returns>停机任务</returns>
+    public async Task StopAsync(CancellationToken cancellationToken)
+    {
+        await shutdown.CancelAsync();
+        await reaper;
+        await Task.WhenAll(gates.Keys.Select(id => StopAppAsync(id)));
+    }
+
+    /// <summary>
+    /// 释放监管资源
+    /// </summary>
+    /// <returns>释放任务</returns>
+    public async ValueTask DisposeAsync()
+    {
+        if (!shutdown.IsCancellationRequested)
+        {
+            await StopAsync(CancellationToken.None);
+        }
+
+        shutdown.Dispose();
+    }
+}

@@ -1,0 +1,490 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Harbor.AppSdk;
+using Harbor.Crypto;
+using Harbor.Kernel.Contracts;
+using Harbor.Kernel.Packages;
+using Harbor.Sqlite;
+
+namespace Harbor.Kernel.Core;
+
+/// <summary>
+/// 承载 Harbor Store (.hpkg 软件中心) 安装管理, 能力开关, 发布者公钥信任及 /api/apps 按需唤醒 UDS 反向代理网关
+/// </summary>
+internal sealed partial class CoreApi
+{
+    /// <summary>
+    /// 获取软件包安装器服务
+    /// </summary>
+    private HpkgPackageInstaller Installer => context.RequestServices.GetRequiredService<HpkgPackageInstaller>();
+
+    /// <summary>
+    /// 获取软件包按需唤醒进程监管器
+    /// </summary>
+    private AppProcessSupervisor Supervisor => context.RequestServices.GetRequiredService<AppProcessSupervisor>();
+
+    /// <summary>
+    /// 注册软件中心管理路由与已安装软件包统一 UDS 代理入口
+    /// </summary>
+    /// <param name="routes">API 路由组</param>
+    /// <param name="invoke">请求处理器包装委托</param>
+    internal static void MapAppStoreAndGateway(RouteGroupBuilder routes, Func<Func<CoreApi, Task<IResult>>, RequestDelegate> invoke)
+    {
+        routes.MapGet("/system/apps/overview", invoke(api =>
+            api.WithAccess("app-store", () => api.GetAppStoreOverview())));
+        routes.MapPost("/system/apps/install", invoke(api =>
+            api.WithSudoAccess("app-store", async () => await api.InstallUploadedPackage(await api.Read(KernelJsonContext.Default.InstallHpkgUploadInput)), "apps.install")));
+        routes.MapPost("/system/apps/install-catalog", invoke(api =>
+            api.WithSudoAccess("app-store", async () => await api.InstallCatalogPackage(await api.Read(KernelJsonContext.Default.InstallCatalogHpkgInput)), "apps.install-catalog")));
+        routes.MapPut("/system/apps/{appId}", invoke(api =>
+            api.WithSudoAccess("app-store", async () => await api.UpdateInstalledApp(await api.Read(KernelJsonContext.Default.UpdateInstalledAppInput)), "apps.update")));
+        routes.MapPost("/system/apps/{appId}/runtime", invoke(api =>
+            api.WithAccess("app-store", async () => await api.ControlAppRuntime(await api.Read(KernelJsonContext.Default.AppRuntimeActionInput)), "apps.runtime")));
+        routes.MapDelete("/system/apps/{appId}", invoke(api =>
+            api.WithSudoAccess("app-store", () => api.UninstallPackage(), "apps.uninstall")));
+
+        routes.MapPost("/system/apps/publishers", invoke(api =>
+            api.WithSudoAccess("app-store", async () => await api.TrustPublisherKey(await api.Read(KernelJsonContext.Default.TrustPublisherInput)), "apps.publisher.trust")));
+        routes.MapDelete("/system/apps/publishers/{keyId}", invoke(api =>
+            api.WithSudoAccess("app-store", () => api.DeleteTrustedPublisher(), "apps.publisher.remove")));
+
+        routes.Map("/apps/{appId}/{**subPath}", ProxyInstalledAppBackendAsync);
+        routes.Map("/apps/{appId}", ProxyInstalledAppBackendAsync);
+    }
+
+    /// <summary>
+    /// 读取路由中的软件标识参数
+    /// </summary>
+    private string RouteAppId => (context.Request.RouteValues["appId"] as string ?? string.Empty).Trim();
+
+    /// <summary>
+    /// 获取软件中心完整视图 (已安装软件 + 运行时状态 + 本地软件源 + 受信任发布者)
+    /// </summary>
+    /// <returns>软件中心聚合响应</returns>
+    private async Task<IResult> GetAppStoreOverview()
+    {
+        var locale = KernelLocalizer.Locale(context);
+        var publishers = await db.QueryListAsync(
+            "SELECT key_id, name, public_key_pem, is_builtin, created_at_ms FROM trusted_publishers ORDER BY is_builtin DESC, created_at_ms DESC",
+            r => new TrustedPublisherDto(r.GetString(0), r.GetString(1), r.GetString(2), r.GetBoolean(3), r.GetInt64(4)),
+            cancellationToken: Ct);
+
+        var pubNameMap = publishers.ToDictionary(p => p.KeyId, p => p.Name, StringComparer.Ordinal);
+        var pubPemMap = publishers.ToDictionary(p => p.KeyId, p => p.PublicKeyPem, StringComparer.Ordinal);
+
+        var installedList = await LoadInstalledAppDtosAsync(locale, pubNameMap);
+        var installedVerMap = installedList.ToDictionary(a => a.AppId, a => a.ActiveVersion, StringComparer.Ordinal);
+        var catalog = Installer.ScanCatalogPackages(pubPemMap, installedVerMap, locale);
+
+        return Results.Json(
+            new AppStoreOverviewResponse(installedList, catalog, publishers.ToArray()),
+            KernelJsonContext.Default.AppStoreOverviewResponse);
+    }
+
+    /// <summary>
+    /// 组装全部已安装软件的本地化清单, 授权能力与实时进程监管状态
+    /// </summary>
+    /// <param name="locale">目标语言</param>
+    /// <param name="publisherNames">发布者名称字典</param>
+    /// <returns>已安装软件 DTO 数组</returns>
+    private async Task<InstalledAppDto[]> LoadInstalledAppDtosAsync(
+        string locale,
+        IReadOnlyDictionary<string, string>? publisherNames = null)
+    {
+        var names = publisherNames;
+        if (names is null)
+        {
+            var pubs = await db.QueryListAsync(
+                "SELECT key_id, name FROM trusted_publishers",
+                r => (Key: r.GetString(0), Name: r.GetString(1)),
+                cancellationToken: Ct);
+            names = pubs.ToDictionary(x => x.Key, x => x.Name, StringComparer.Ordinal);
+        }
+
+        var rows = await db.QueryListAsync(
+            """
+            SELECT app_id, name, active_version, enabled, has_backend, publisher_key_id, manifest_json, installed_at_ms, updated_at_ms,
+                   (SELECT json_group_array(version ORDER BY installed_at_ms DESC) FROM app_versions v WHERE v.app_id = installed_apps.app_id),
+                   (SELECT json_group_array(capability ORDER BY capability) FROM app_capability_grants g WHERE g.app_id = installed_apps.app_id)
+            FROM installed_apps
+            ORDER BY updated_at_ms DESC, app_id ASC
+            """,
+            r => new
+            {
+                AppId = r.GetString(0),
+                Name = r.GetString(1),
+                ActiveVersion = r.GetString(2),
+                Enabled = r.GetBoolean(3),
+                HasBackend = r.GetBoolean(4),
+                PublisherKeyId = r.GetString(5),
+                ManifestJson = r.GetString(6),
+                InstalledAt = r.GetInt64(7),
+                UpdatedAt = r.GetInt64(8),
+                VersionsJson = r.GetString(9),
+                GrantsJson = r.GetString(10),
+            },
+            cancellationToken: Ct);
+
+        var list = new List<InstalledAppDto>(rows.Count);
+        foreach (var row in rows)
+        {
+            var manifest = JsonSerializer.Deserialize(row.ManifestJson, HarborAppSdkJsonContext.Default.HarborPackageManifest);
+            var loc = manifest?.Locales?.GetValueOrDefault(locale);
+            var versions = JsonSerializer.Deserialize(row.VersionsJson, KernelJsonContext.Default.StringArray) ?? [row.ActiveVersion];
+            var grants = JsonSerializer.Deserialize(row.GrantsJson, KernelJsonContext.Default.StringArray) ?? [];
+            var session = row.HasBackend ? Supervisor.GetSessionSnapshot(row.AppId) : null;
+            var state = !row.HasBackend ? "static" : session is not null ? "running" : "stopped";
+
+            list.Add(new InstalledAppDto(
+                row.AppId,
+                loc?.Name ?? manifest?.Name ?? row.Name,
+                loc?.Description ?? manifest?.Description ?? string.Empty,
+                row.ActiveVersion,
+                versions,
+                manifest?.Icon ?? "lucide:box",
+                row.Enabled,
+                row.HasBackend,
+                state,
+                session?.Pid,
+                session?.ActiveRequests ?? 0,
+                manifest?.Backend?.IdleTimeoutSeconds ?? 300,
+                session?.LastActiveAtMs,
+                row.PublisherKeyId,
+                names.GetValueOrDefault(row.PublisherKeyId, row.PublisherKeyId),
+                manifest?.Capabilities.ToArray() ?? [],
+                grants,
+                row.InstalledAt,
+                row.UpdatedAt));
+        }
+
+        return list.ToArray();
+    }
+
+    /// <summary>
+    /// 接收前端上传的 Base64 .hpkg 归档并完成验签安装
+    /// </summary>
+    /// <param name="input">上传安装请求</param>
+    /// <returns>安装后的软件 DTO</returns>
+    private async Task<IResult> InstallUploadedPackage(InstallHpkgUploadInput input)
+    {
+        if (string.IsNullOrWhiteSpace(input.ContentBase64))
+        {
+            return Error();
+        }
+
+        byte[] rawBytes;
+        try
+        {
+            rawBytes = Convert.FromBase64String(input.ContentBase64);
+        }
+        catch (FormatException)
+        {
+            return Error();
+        }
+
+        using var ms = new MemoryStream(rawBytes, writable: false);
+        return await ExecuteInstallStreamAsync(ms, input.GrantedCapabilities ?? []);
+    }
+
+    /// <summary>
+    /// 从本地软件源仓库目录一键安装指定的 .hpkg 包文件
+    /// </summary>
+    /// <param name="input">软件源安装请求</param>
+    /// <returns>安装后的软件 DTO</returns>
+    private async Task<IResult> InstallCatalogPackage(InstallCatalogHpkgInput input)
+    {
+        if (string.IsNullOrWhiteSpace(input.PackageFileName) ||
+            input.PackageFileName.IndexOfAny(['/', '\\', ':', '\0']) >= 0 ||
+            input.PackageFileName.Contains("..", StringComparison.Ordinal))
+        {
+            return Error();
+        }
+
+        var fullFile = Path.Combine(options.PackagesCatalogDirectory, input.PackageFileName.Trim());
+        if (!File.Exists(fullFile))
+        {
+            return Error(404, "not_found");
+        }
+
+        await using var fs = File.OpenRead(fullFile);
+        return await ExecuteInstallStreamAsync(fs, input.GrantedCapabilities ?? []);
+    }
+
+    /// <summary>
+    /// 调用安装器执行归档流验签解包并返回最新软件详情 DTO
+    /// </summary>
+    /// <param name="stream">归档读取流</param>
+    /// <param name="grants">批准的能力集合</param>
+    /// <returns>HTTP 结果</returns>
+    private async Task<IResult> ExecuteInstallStreamAsync(Stream stream, string[] grants)
+    {
+        try
+        {
+            var actorId = SnowflakeId.Parse(User.Profile.Id);
+            var (manifest, _) = await Installer.InstallAsync(stream, grants, actorId, Ct);
+            AuditTarget = $"{manifest.Id}@{manifest.Version}";
+            var all = await LoadInstalledAppDtosAsync(KernelLocalizer.Locale(context));
+            var item = all.First(a => a.AppId == manifest.Id);
+            return Results.Json(item, KernelJsonContext.Default.InstalledAppDto, statusCode: StatusCodes.Status201Created);
+        }
+        catch (HpkgInstallException ex)
+        {
+            return Error(ex.StatusCode, ex.ErrorCode);
+        }
+    }
+
+    /// <summary>
+    /// 更新已安装软件的启用状态与系统 SDK 能力授权清单
+    /// </summary>
+    /// <param name="input">更新参数</param>
+    /// <returns>更新后的软件 DTO</returns>
+    private async Task<IResult> UpdateInstalledApp(UpdateInstalledAppInput input)
+    {
+        var appId = AuditTarget = RouteAppId;
+        var manifestJson = await db.QuerySingleOrDefaultAsync(
+            "SELECT manifest_json FROM installed_apps WHERE app_id = $id",
+            r => r.GetString(0),
+            p => p.AddWithValue("$id", appId),
+            Ct);
+        if (manifestJson is null)
+        {
+            return Error(404, "not_found");
+        }
+
+        if (!input.Enabled)
+        {
+            await Supervisor.StopAppAsync(appId, Ct);
+        }
+
+        var manifest = JsonSerializer.Deserialize(manifestJson, HarborAppSdkJsonContext.Default.HarborPackageManifest);
+        var allowedSet = (manifest?.Capabilities ?? []).ToHashSet(StringComparer.Ordinal);
+        var cleanGrants = (input.GrantedCapabilities ?? [])
+            .Where(c => allowedSet.Contains(c))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        var actorId = SnowflakeId.Parse(User.Profile.Id);
+        var now = Now;
+
+        await db.ExecuteInWriteTransactionAsync(async (tx, token) =>
+        {
+            await tx.ExecuteAsync(
+                "UPDATE installed_apps SET enabled = $en, updated_at_ms = $now WHERE app_id = $id",
+                p =>
+                {
+                    p.AddWithValue("$en", input.Enabled ? 1 : 0);
+                    p.AddWithValue("$now", now);
+                    p.AddWithValue("$id", appId);
+                },
+                token);
+
+            await tx.ExecuteAsync("DELETE FROM app_capability_grants WHERE app_id = $id", p => p.AddWithValue("$id", appId), token);
+            foreach (var cap in cleanGrants)
+            {
+                await tx.ExecuteAsync(
+                    "INSERT INTO app_capability_grants(app_id, capability, approved_by, approved_at_ms) VALUES($id, $cap, $actor, $now)",
+                    p =>
+                    {
+                        p.AddWithValue("$id", appId);
+                        p.AddWithValue("$cap", cap);
+                        p.AddWithValue("$actor", actorId);
+                        p.AddWithValue("$now", now);
+                    },
+                    token);
+            }
+        }, Ct);
+
+        var updated = (await LoadInstalledAppDtosAsync(KernelLocalizer.Locale(context))).First(a => a.AppId == appId);
+        return Results.Json(updated, KernelJsonContext.Default.InstalledAppDto);
+    }
+
+    /// <summary>
+    /// 手动唤醒, 停止或重启已安装软件的后端 UDS 子进程
+    /// </summary>
+    /// <param name="input">进程控制参数</param>
+    /// <returns>最新软件运行状态 DTO</returns>
+    private async Task<IResult> ControlAppRuntime(AppRuntimeActionInput input)
+    {
+        var appId = AuditTarget = RouteAppId;
+        if (input.Action is not ("wake" or "stop" or "restart"))
+        {
+            return Error();
+        }
+
+        var exists = await db.QueryScalarInt64Async(
+            "SELECT EXISTS(SELECT 1 FROM installed_apps WHERE app_id = $id)",
+            p => p.AddWithValue("$id", appId),
+            Ct);
+        if (exists == 0)
+        {
+            return Error(404, "not_found");
+        }
+
+        try
+        {
+            if (input.Action == "stop")
+            {
+                await Supervisor.StopAppAsync(appId, Ct);
+            }
+            else if (input.Action == "restart")
+            {
+                await Supervisor.StopAppAsync(appId, Ct);
+                await Supervisor.EnsureRunningAsync(appId, Ct);
+            }
+            else
+            {
+                await Supervisor.EnsureRunningAsync(appId, Ct);
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            return Error(502, "app_backend_unavailable");
+        }
+
+        var dto = (await LoadInstalledAppDtosAsync(KernelLocalizer.Locale(context))).First(a => a.AppId == appId);
+        return Results.Json(dto, KernelJsonContext.Default.InstalledAppDto);
+    }
+
+    /// <summary>
+    /// 卸载指定的已安装软件包
+    /// </summary>
+    /// <returns>无内容响应</returns>
+    private async Task<IResult> UninstallPackage()
+    {
+        var appId = AuditTarget = RouteAppId;
+        var ok = await Installer.UninstallAsync(appId, Ct);
+        return ok ? Results.NoContent() : Error(404, "not_found");
+    }
+
+    /// <summary>
+    /// 校验并导入新的受信任发布者 ECDSA P-256 公钥
+    /// </summary>
+    /// <param name="input">公钥导入参数</param>
+    /// <returns>受信任发布者 DTO</returns>
+    private async Task<IResult> TrustPublisherKey(TrustPublisherInput input)
+    {
+        if (string.IsNullOrWhiteSpace(input.Name) || string.IsNullOrWhiteSpace(input.PublicKeyPem))
+        {
+            return Error();
+        }
+
+        string keyId;
+        try
+        {
+            keyId = PackageSigner.ComputeKeyId(input.PublicKeyPem.Trim());
+        }
+        catch (Exception ex) when (ex is ArgumentException or CryptographicException)
+        {
+            return Error();
+        }
+
+        AuditTarget = keyId;
+        var now = Now;
+        await db.ExecuteWriteAsync(
+            """
+            INSERT INTO trusted_publishers(key_id, name, public_key_pem, is_builtin, created_at_ms)
+            VALUES($id, $name, $pem, 0, $now)
+            ON CONFLICT(key_id) DO UPDATE SET name = excluded.name
+            """,
+            p =>
+            {
+                p.AddWithValue("$id", keyId);
+                p.AddWithValue("$name", input.Name.Trim());
+                p.AddWithValue("$pem", input.PublicKeyPem.Trim());
+                p.AddWithValue("$now", now);
+            },
+            Ct);
+
+        var dto = new TrustedPublisherDto(keyId, input.Name.Trim(), input.PublicKeyPem.Trim(), IsBuiltin: false, now);
+        return Results.Json(dto, KernelJsonContext.Default.TrustedPublisherDto, statusCode: StatusCodes.Status201Created);
+    }
+
+    /// <summary>
+    /// 移除非内置的受信任发布者公钥
+    /// </summary>
+    /// <returns>无内容响应</returns>
+    private async Task<IResult> DeleteTrustedPublisher()
+    {
+        var keyId = AuditTarget = (context.Request.RouteValues["keyId"] as string ?? string.Empty).Trim();
+        var builtin = await db.QuerySingleOrDefaultAsync(
+            "SELECT is_builtin FROM trusted_publishers WHERE key_id = $id",
+            r => (bool?)r.GetBoolean(0),
+            p => p.AddWithValue("$id", keyId),
+            Ct);
+        if (builtin is null)
+        {
+            return Error(404, "not_found");
+        }
+
+        if (builtin.Value)
+        {
+            return Error(409, "publisher_builtin_protected");
+        }
+
+        await db.ExecuteWriteAsync("DELETE FROM trusted_publishers WHERE key_id = $id", p => p.AddWithValue("$id", keyId), Ct);
+        return Results.NoContent();
+    }
+
+    /// <summary>
+    /// 验证用户软件访问授权后按需唤醒 .hpkg 后端进程并将 HTTP 请求经专属 Unix 域套接字转发
+    /// </summary>
+    /// <param name="http">当前 HTTP 上下文</param>
+    /// <returns>异步代理任务</returns>
+    private static async Task ProxyInstalledAppBackendAsync(HttpContext http)
+    {
+        var db = http.RequestServices.GetRequiredService<SqliteDatabase>();
+        var keys = http.RequestServices.GetRequiredService<MasterKeyProvider>();
+        var opts = http.RequestServices.GetRequiredService<Configuration.KernelOptions>();
+        var api = new CoreApi(http, db, keys, opts);
+
+        if (await api.Authenticate(null, false) is { } authErr)
+        {
+            await authErr.ExecuteAsync(http);
+            return;
+        }
+
+        var appId = api.RouteAppId;
+        if (!api.User.Profile.IsAdmin && !api.User.Profile.GrantedAppIds.Contains(appId))
+        {
+            await api.Error(403, "app_access_denied").ExecuteAsync(http);
+            return;
+        }
+
+        var appRow = await db.QuerySingleOrDefaultAsync(
+            "SELECT enabled, has_backend FROM installed_apps WHERE app_id = $id",
+            r => new { Enabled = r.GetBoolean(0), HasBackend = r.GetBoolean(1) },
+            p => p.AddWithValue("$id", appId),
+            http.RequestAborted);
+        if (appRow is null || !appRow.HasBackend)
+        {
+            await api.Error(404, "not_found").ExecuteAsync(http);
+            return;
+        }
+
+        if (!appRow.Enabled)
+        {
+            await api.Error(403, "app_disabled").ExecuteAsync(http);
+            return;
+        }
+
+        var subPath = http.Request.RouteValues["subPath"] as string ?? string.Empty;
+        var caller = new HarborCallerIdentity(
+            SnowflakeId.Parse(api.User.Profile.Id),
+            api.User.Profile.Username,
+            api.User.Profile.LinuxUid,
+            api.User.Profile.IsAdmin,
+            SudoActive: (api.User.Until ?? 0) > Now,
+            http.TraceIdentifier);
+
+        try
+        {
+            await api.Supervisor.ProxyHttpAsync(http, appId, subPath, caller);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or IOException)
+        {
+            if (!http.Response.HasStarted)
+            {
+                await api.Error(502, "app_backend_unavailable").ExecuteAsync(http);
+            }
+        }
+    }
+}

@@ -71,6 +71,26 @@ public sealed class KernelOptions
     public string BackupsDirectory => Path.Combine(Path.GetFullPath(DataDirectory), "backups");
 
     /// <summary>
+    /// 获取每个已安装 .hpkg 软件专属隔离持久化数据根目录路径
+    /// </summary>
+    public string AppDataRootDirectory => Path.Combine(Path.GetFullPath(DataDirectory), "app-data");
+
+    /// <summary>
+    /// 获取软件中心本地预置/离线 .hpkg 软件仓库扫描目录路径
+    /// </summary>
+    public string PackagesCatalogDirectory => Path.Combine(Path.GetFullPath(DataDirectory), "package-repo");
+
+    /// <summary>
+    /// 获取受控软件入站与内核 SDK 出站 Unix 域套接字运行目录路径
+    /// </summary>
+    public string RuntimeSocketsDirectory => Path.Combine(Path.GetFullPath(DataDirectory), "run-sockets");
+
+    /// <summary>
+    /// 获取内核系统能力网关监听的 Unix 域套接字完整路径
+    /// </summary>
+    public string KernelSdkSocketPath => Path.Combine(RuntimeSocketsDirectory, "kernel-sdk.sock");
+
+    /// <summary>
     /// 主源桌面静态文件目录
     /// </summary>
     public string WebRootDirectory { get; set; } = Path.Combine(AppContext.BaseDirectory, "wwwroot");

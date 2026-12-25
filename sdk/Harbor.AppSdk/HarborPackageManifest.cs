@@ -95,6 +95,18 @@ public sealed record HarborPackageSignature(
 [JsonSerializable(typeof(HarborPackageManifest))]
 [JsonSerializable(typeof(HarborPackageFileDigest))]
 [JsonSerializable(typeof(HarborPackageSignature))]
+[JsonSerializable(typeof(HarborCallerIdentity))]
+[JsonSerializable(typeof(HarborSdkContextResponse))]
+[JsonSerializable(typeof(HarborSdkSecretResponse))]
+[JsonSerializable(typeof(HarborSdkNotificationRequest))]
+[JsonSerializable(typeof(HarborSdkNotificationResponse))]
+[JsonSerializable(typeof(HarborSdkAiChatRequest))]
+[JsonSerializable(typeof(HarborSdkAiChatResponse))]
+[JsonSerializable(typeof(HarborSdkWorkspaceEntry))]
+[JsonSerializable(typeof(HarborSdkWorkspaceEntry[]))]
+[JsonSerializable(typeof(HarborSdkWorkspaceListResponse))]
+[JsonSerializable(typeof(HarborSdkWorkspaceTextPayload))]
+[JsonSerializable(typeof(HarborSdkErrorResponse))]
 public sealed partial class HarborAppSdkJsonContext : JsonSerializerContext
 {
 }

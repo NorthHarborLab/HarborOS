@@ -7,6 +7,7 @@ using Harbor.HostBridge;
 using Harbor.Kernel.Configuration;
 using Harbor.Kernel.Contracts;
 using Harbor.Kernel.Gateway;
+using Harbor.Kernel.Packages;
 using Harbor.Sqlite;
 
 namespace Harbor.Kernel;
@@ -55,6 +56,9 @@ public static class KernelApplication
         Directory.CreateDirectory(options.PrivateAppsDirectory);
         Directory.CreateDirectory(options.WorkspaceDirectory);
         Directory.CreateDirectory(options.BackupsDirectory);
+        Directory.CreateDirectory(options.AppDataRootDirectory);
+        Directory.CreateDirectory(options.PackagesCatalogDirectory);
+        Directory.CreateDirectory(options.RuntimeSocketsDirectory);
 
         if (bindKestrelPorts)
         {
@@ -77,6 +81,7 @@ public static class KernelApplication
         IHarborHostBridge hostBridge = new UnixSocketHostClient(options.HostAgentSocketPath);
 
         builder.Services.AddSingleton(options);
+        builder.Services.AddSingleton(keys);
         builder.Services.AddSingleton(_ => new SqliteDatabase(Path.Combine(options.SystemDatabaseDirectory, "os_core.db")));
         foreach (var name in new[] { "Secrets", "Ops", "Ai" })
         {
@@ -96,6 +101,12 @@ public static class KernelApplication
         builder.Services.AddHostedService(sp => sp.GetRequiredService<CronSchedulerService>());
         builder.Services.AddSingleton(ticketStore);
         builder.Services.AddSingleton(hostBridge);
+        builder.Services.AddSingleton<LocalPublisherKeyStore>();
+        builder.Services.AddSingleton<AppProcessSupervisor>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<AppProcessSupervisor>());
+        builder.Services.AddSingleton<KernelSdkSocketHost>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<KernelSdkSocketHost>());
+        builder.Services.AddSingleton<HpkgPackageInstaller>();
 
         var app = builder.Build();
         try
@@ -118,6 +129,7 @@ public static class KernelApplication
                 """);
             var audit = app.Services.GetRequiredService<RollingAuditStore>();
             app.Lifetime.ApplicationStopped.Register(audit.Dispose);
+            await app.Services.GetRequiredService<LocalPublisherKeyStore>().EnsureSeededAsync(coreDb);
             await app.Services.GetRequiredService<CronSchedulerService>().SeedAsync();
             ConfigurePipeline(app, options, coreDb, ticketStore, keys);
             CoreApi.Map(app, coreDb, keys, options);

@@ -1,0 +1,144 @@
+import { harborEnv } from "@harbor/app-sdk/svelte";
+import { HarborApiError } from "./api";
+
+async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers);
+  headers.set("Accept", "application/json");
+  headers.set("Accept-Language", harborEnv.locale);
+  if (init?.body !== undefined && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  const resp = await fetch(path, {
+    ...init,
+    credentials: "include",
+    headers,
+  });
+
+  if (resp.status === 204) {
+    return undefined as T;
+  }
+
+  const text = await resp.text();
+  let parsed: unknown = null;
+  if (text) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = null;
+    }
+  }
+
+  if (!resp.ok) {
+    const err = parsed as { code?: string; message?: string } | null;
+    throw new HarborApiError(
+      resp.status,
+      err?.code ?? `http_${resp.status}`,
+      err?.message ?? `HTTP ${resp.status}`,
+    );
+  }
+
+  return parsed as T;
+}
+
+export interface InstalledAppDto {
+  readonly appId: string;
+  readonly name: string;
+  readonly description: string;
+  readonly activeVersion: string;
+  readonly installedVersions: readonly string[];
+  readonly icon: string;
+  readonly enabled: boolean;
+  readonly hasBackend: boolean;
+  readonly runtimeState: "static" | "stopped" | "running";
+  readonly pid: number | null;
+  readonly activeRequests: number;
+  readonly idleTimeoutSeconds: number;
+  readonly lastActiveAtMs: number | null;
+  readonly publisherKeyId: string;
+  readonly publisherName: string;
+  readonly requestedCapabilities: readonly string[];
+  readonly grantedCapabilities: readonly string[];
+  readonly installedAtMs: number;
+  readonly updatedAtMs: number;
+}
+
+export interface StoreCatalogPackageDto {
+  readonly packageFileName: string;
+  readonly appId: string;
+  readonly name: string;
+  readonly description: string;
+  readonly version: string;
+  readonly icon: string;
+  readonly hasBackend: boolean;
+  readonly publisherKeyId: string;
+  readonly signatureTrusted: boolean;
+  readonly capabilities: readonly string[];
+  readonly installedVersion: string | null;
+}
+
+export interface TrustedPublisherDto {
+  readonly keyId: string;
+  readonly name: string;
+  readonly publicKeyPem: string;
+  readonly isBuiltin: boolean;
+  readonly createdAtMs: number;
+}
+
+export interface AppStoreOverviewResponse {
+  readonly installed: readonly InstalledAppDto[];
+  readonly catalog: readonly StoreCatalogPackageDto[];
+  readonly publishers: readonly TrustedPublisherDto[];
+}
+
+export const appStoreApi = {
+  getOverview: () => requestJson<AppStoreOverviewResponse>("/api/system/apps/overview"),
+
+  installFromCatalog: (packageFileName: string, grantedCapabilities: readonly string[]) =>
+    requestJson<InstalledAppDto>("/api/system/apps/install-catalog", {
+      method: "POST",
+      body: JSON.stringify({ packageFileName, grantedCapabilities }),
+    }),
+
+  installUploadBase64: (
+    fileName: string,
+    contentBase64: string,
+    grantedCapabilities: readonly string[],
+  ) =>
+    requestJson<InstalledAppDto>("/api/system/apps/install", {
+      method: "POST",
+      body: JSON.stringify({ fileName, contentBase64, grantedCapabilities }),
+    }),
+
+  updateInstalledApp: (
+    appId: string,
+    enabled: boolean,
+    grantedCapabilities: readonly string[],
+  ) =>
+    requestJson<InstalledAppDto>(`/api/system/apps/${encodeURIComponent(appId)}`, {
+      method: "PUT",
+      body: JSON.stringify({ enabled, grantedCapabilities }),
+    }),
+
+  controlRuntime: (appId: string, action: "wake" | "stop" | "restart") =>
+    requestJson<InstalledAppDto>(`/api/system/apps/${encodeURIComponent(appId)}/runtime`, {
+      method: "POST",
+      body: JSON.stringify({ action }),
+    }),
+
+  uninstallApp: (appId: string) =>
+    requestJson<void>(`/api/system/apps/${encodeURIComponent(appId)}`, {
+      method: "DELETE",
+    }),
+
+  trustPublisher: (name: string, publicKeyPem: string) =>
+    requestJson<TrustedPublisherDto>("/api/system/apps/publishers", {
+      method: "POST",
+      body: JSON.stringify({ name, publicKeyPem }),
+    }),
+
+  removePublisher: (keyId: string) =>
+    requestJson<void>(`/api/system/apps/publishers/${encodeURIComponent(keyId)}`, {
+      method: "DELETE",
+    }),
+};

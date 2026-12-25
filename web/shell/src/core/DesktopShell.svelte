@@ -19,6 +19,7 @@
   import PersonalSettingsApp from "../builtins/PersonalSettingsApp.svelte";
   import AiPlaygroundApp from "../system-apps/ai-playground/AiPlaygroundApp.svelte";
   import AiSettingsApp from "../system-apps/ai-settings/AiSettingsApp.svelte";
+  import AppStoreApp from "../system-apps/app-store/AppStoreApp.svelte";
   import HarborAptApp from "../system-apps/harbor-apt/HarborAptApp.svelte";
   import HarborBackupApp from "../system-apps/harbor-backup/HarborBackupApp.svelte";
   import HarborDisksApp from "../system-apps/harbor-disks/HarborDisksApp.svelte";
@@ -288,6 +289,14 @@
         <PersonalSettingsApp {me} onUserUpdated={onUserChanged} />
       {:else if win.appId === "harbor-info"}
         <HarborInfoApp {config} {me} />
+      {:else if win.appId === "app-store"}
+        <AppStoreApp
+          onCatalogChanged={() => void refreshCatalog()}
+          onLaunchApp={(targetId) => {
+            const target = catalog.find((c) => c.id === targetId);
+            if (target) launchApp(target);
+          }}
+        />
       {:else if win.appId === "user-admin"}
         <UserAdminApp {me} />
       {:else if win.appId === "secret-vault"}
