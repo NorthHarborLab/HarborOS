@@ -418,3 +418,75 @@ it("enforces required read permissions for hostPackages, hostFirewall, hostTermi
     ).toThrow(/清单/);
   }
 });
+
+it("accepts null optional fields emitted by backend catalog JSON", () => {
+  const config = {
+    environment: "harbor-os",
+    catalogUrl: "http://192.168.1.232:81/api/desktop/catalog",
+    allowedAppOrigins: ["http://192.168.1.232:82"],
+  };
+  const [parsed] = parseCatalog(
+    {
+      items: [
+        {
+          id: "ai-playground",
+          name: "AI 测试",
+          description: "在线演练模型",
+          icon: "harbor:ai-playground",
+          version: "1.0.45",
+          entryUrl: "http://192.168.1.232:82/system-packages/ai-playground/1.0.45/index.html",
+          protocolVersion: 1,
+          permissions: ["ai.model/read"],
+          defaultSize: { width: 1260, height: 820 },
+          minSize: { width: 760, height: 560 },
+          packageName: null,
+          menuId: null,
+          permissionMode: null,
+          selfService: null,
+          personalProfile: null,
+          aiManagement: "playground",
+          hpkgBackend: null,
+          navigation: {
+            visible: true,
+            menuKey: null,
+            iconBackground: null,
+            sort: 20,
+            categories: [
+              { key: "ai", name: "AI 中心", icon: "Sparkles", iconBackground: null, sort: 20 },
+            ],
+          },
+          widgets: [
+            {
+              id: "ai-usage-monitor",
+              name: "AI 余量与账单",
+              icon: "Gauge",
+              defaultSize: { columns: 4, rows: 3 },
+              minSize: { columns: 3, rows: 2 },
+              maxSize: { columns: 6, rows: 4 },
+              popover: null,
+            },
+          ],
+          fileHandlers: [
+            {
+              id: "explain-file-with-ai",
+              name: "用 AI 解读文件",
+              icon: null,
+              extensions: [".md"],
+              supportsDirectories: false,
+            },
+          ],
+        },
+      ],
+    },
+    config,
+    "http://192.168.1.232:81",
+  );
+  expect(parsed).toMatchObject({
+    id: "ai-playground",
+    aiManagement: "playground",
+    widgets: [{ id: "ai-usage-monitor" }],
+    fileHandlers: [{ id: "explain-file-with-ai" }],
+  });
+  expect(parsed?.permissionMode).toBeUndefined();
+  expect(parsed?.hpkgBackend).toBeUndefined();
+});

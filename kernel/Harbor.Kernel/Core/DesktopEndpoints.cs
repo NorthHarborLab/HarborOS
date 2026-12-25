@@ -67,7 +67,21 @@ internal sealed partial class CoreApi
             var url = $"{origin}/packages/{package.Id}/{package.Version}/{manifest.WebEntry.TrimStart('/')}";
             items.Add(new(package.Id, text?.Name ?? manifest.Name, "package", "apps", manifest.Icon,
                 manifest.DefaultSize, manifest.MinSize, false, url, text?.Description ?? manifest.Description,
-                manifest.Widgets?.Select(w => w with { Name = w.Locales?.GetValueOrDefault(locale)?.Name ?? w.Name }).ToArray() ?? [],
+                manifest.Widgets?.Select(w =>
+                {
+                    var min = w.MinSize ?? new HarborWidgetSize(
+                        Math.Clamp(w.DefaultSize.Columns, 1, 12),
+                        Math.Clamp(w.DefaultSize.Rows, 1, 12));
+                    var max = w.MaxSize ?? new HarborWidgetSize(
+                        Math.Clamp(Math.Max(w.DefaultSize.Columns, 6), w.DefaultSize.Columns, 12),
+                        Math.Clamp(Math.Max(w.DefaultSize.Rows, 4), w.DefaultSize.Rows, 12));
+                    return w with
+                    {
+                        Name = w.Locales?.GetValueOrDefault(locale)?.Name ?? w.Name,
+                        MinSize = min,
+                        MaxSize = max
+                    };
+                }).ToArray() ?? [],
                 manifest.FileHandlers?.Select(h => h with { Name = h.Locales?.GetValueOrDefault(locale)?.Name ?? h.Name }).ToArray() ?? [],
                 true, Version: package.Version, ProtocolVersion: 1, Permissions: [], OptionalPermissions: [],
                 Navigation: new AppNavigationDto(true, 100, [installedCat]), HpkgBackend: package.HasBackend));
@@ -89,7 +103,7 @@ internal sealed partial class CoreApi
         }
 
         var items = await Catalog();
-        return Results.Json(new DesktopCatalogResponse(items, items), KernelJsonContext.Default.DesktopCatalogResponse);
+        return Results.Json(new DesktopCatalogResponse(items, items), DesktopCatalogJsonContext.Default.DesktopCatalogResponse);
     }
 
     /// <summary>

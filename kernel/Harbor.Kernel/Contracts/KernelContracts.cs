@@ -205,3 +205,15 @@ public sealed record KernelErrorResponse(
 public sealed partial class KernelJsonContext : JsonSerializerContext
 {
 }
+
+/// <summary>
+/// 为桌面目录提供忽略空可选字段的零反射 JSON 序列化上下文
+/// </summary>
+[JsonSourceGenerationOptions(
+    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    WriteIndented = false)]
+[JsonSerializable(typeof(DesktopCatalogResponse))]
+public sealed partial class DesktopCatalogJsonContext : JsonSerializerContext
+{
+}

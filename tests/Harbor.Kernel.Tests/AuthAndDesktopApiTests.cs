@@ -172,6 +172,9 @@ public sealed class AuthAndDesktopApiTests : IAsyncDisposable
         Assert.Equal(23, zh.GetArrayLength());
         Assert.Equal("个人中心", zh[0].GetProperty("name").GetString());
         Assert.Equal("http://192.168.1.50:82/system-packages/personal-center/1.1.37/index.html", zh[0].GetProperty("entryUrl").GetString());
+        Assert.False(zh[0].TryGetProperty("permissionMode", out _));
+        Assert.False(zh[0].TryGetProperty("aiManagement", out _));
+        Assert.False(zh[0].TryGetProperty("hpkgBackend", out _));
         await Db.ExecuteWriteAsync("""
             INSERT INTO installed_apps(app_id,name,active_version,publisher_key_id,manifest_json,installed_at_ms,updated_at_ms)
             VALUES('demo','示例','1.0','test',

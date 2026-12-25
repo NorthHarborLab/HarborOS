@@ -13,6 +13,16 @@ import type { AppManifest, AppNavigation, DesktopConfig } from "./types";
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
+function stripNulls(value: unknown, preserveKeys: ReadonlySet<string> = new Set()): unknown {
+  if (Array.isArray(value)) return value.map((item) => stripNulls(item));
+  if (!record(value)) return value;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (v === null && !preserveKeys.has(k)) continue;
+    out[k] = v === null ? null : stripNulls(v);
+  }
+  return out;
+}
 function strings(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((v: unknown) => typeof v === "string");
 }
@@ -179,7 +189,9 @@ export function parseCatalog(
     : null;
   if (!list) throw new Error("应用目录无效");
   const ids = new Set<string>();
-  return list.map((entry: unknown) => {
+  const preservedNullKeys = new Set(["navigation"]);
+  return list.map((rawEntry: unknown) => {
+    const entry = stripNulls(rawEntry, preservedNullKeys);
     if (
       !record(entry) ||
       (entry.widgets !== undefined && !widgets(entry.widgets)) ||
