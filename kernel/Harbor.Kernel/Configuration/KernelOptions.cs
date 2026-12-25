@@ -13,17 +13,17 @@ public sealed class KernelOptions
     /// <summary>
     /// 主管理源监听端口 (承载 Svelte 5 桌面外壳, T0 系统工具与受控 API)
     /// </summary>
-    public int ShellPort { get; set; } = 8080;
+    public int ShellPort { get; set; } = 81;
 
     /// <summary>
     /// 独立跨源软件包沙箱端口 (仅只读分发已安装 .hpkg 的前端静态资产)
     /// </summary>
-    public int PackagePort { get; set; } = 8081;
+    public int PackagePort { get; set; } = 82;
 
     /// <summary>
     /// 独立跨源本地开发服预览端口 (凭一次性引导票据兑换预览会话)
     /// </summary>
-    public int DevPreviewPort { get; set; } = 8082;
+    public int DevPreviewPort { get; set; } = 83;
 
     /// <summary>
     /// 系统持久化数据根目录 (存放 system/*.db, public-packages/ 与 private-apps/)
@@ -51,12 +51,12 @@ public sealed class KernelOptions
     public string SystemDatabaseDirectory => Path.Combine(Path.GetFullPath(DataDirectory), "system");
 
     /// <summary>
-    /// 获取供 :8081 只读分发的公开软件包前端资产根目录路径
+    /// 获取供 :82 只读分发的公开软件包前端资产根目录路径
     /// </summary>
     public string PublicPackagesDirectory => Path.Combine(Path.GetFullPath(DataDirectory), "public-packages");
 
     /// <summary>
-    /// 获取与 :8081 物理隔离的私有软件后端可执行文件根目录路径
+    /// 获取与 :82 物理隔离的私有软件后端可执行文件根目录路径
     /// </summary>
     public string PrivateAppsDirectory => Path.Combine(Path.GetFullPath(DataDirectory), "private-apps");
 

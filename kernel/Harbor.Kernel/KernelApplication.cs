@@ -263,7 +263,7 @@ public static class KernelApplication
     }
 
     /// <summary>
-    /// 处理 :8081 软件包跨源沙箱请求: 强制剥离凭据并仅从公开前端目录只读返回静态资产
+    /// 处理 :82 软件包跨源沙箱请求: 强制剥离凭据并仅从公开前端目录只读返回静态资产
     /// </summary>
     /// <param name="context">HTTP 上下文</param>
     /// <param name="options">微内核配置</param>
@@ -337,7 +337,7 @@ public static class KernelApplication
     }
 
     /// <summary>
-    /// 处理 :8082 本地开发预览源的单次票据引导兑换与 127.0.0.1 目标端口安全反向代理
+    /// 处理 :83 本地开发预览源的单次票据引导兑换与 127.0.0.1 目标端口安全反向代理
     /// </summary>
     /// <param name="context">HTTP 上下文</param>
     /// <param name="options">微内核三源端口配置</param>
@@ -409,7 +409,7 @@ public static class KernelApplication
     }
 
     /// <summary>
-    /// 解密并校验 :8082 开发预览会话 Cookie 中的过期时间与安全本地端口
+    /// 解密并校验 :83 开发预览会话 Cookie 中的过期时间与安全本地端口
     /// </summary>
     /// <param name="rawCookie">Cookie 中的 Base64Url 信封文本</param>
     /// <param name="ticketKey">32 字节票据子密钥</param>

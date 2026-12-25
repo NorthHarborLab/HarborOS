@@ -10,7 +10,7 @@ using Xunit;
 namespace Harbor.Kernel.Tests;
 
 /// <summary>
-/// 验证 M2-B 宿主机文件工作区, 对象存储挂载, /proc 资源采样, HostAgent RPC 与 :8082 本地开发预览反向代理
+/// 验证 M2-B 宿主机文件工作区, 对象存储挂载, /proc 资源采样, HostAgent RPC 与 :83 本地开发预览反向代理
 /// </summary>
 public sealed class M2HostAndFileToolsTests : IAsyncDisposable
 {
@@ -158,7 +158,7 @@ public sealed class M2HostAndFileToolsTests : IAsyncDisposable
     }
 
     /// <summary>
-    /// 验证 Harbor Network 签发的 :8082 单次票据按局域网 IP 动态对齐且真实反向代理本地回环开发端口并拒绝伪造 Cookie
+    /// 验证 Harbor Network 签发的 :83 单次票据按局域网 IP 动态对齐且真实反向代理本地回环开发端口并拒绝伪造 Cookie
     /// </summary>
     /// <returns>异步测试任务</returns>
     [Fact]
@@ -182,7 +182,7 @@ public sealed class M2HostAndFileToolsTests : IAsyncDisposable
 
         using var ticketReq = new HttpRequestMessage(
             HttpMethod.Post,
-            "http://192.168.31.88:8080/api/system/host/network/preview-ticket")
+            "http://192.168.31.88:81/api/system/host/network/preview-ticket")
         {
             Content = new StringContent(
                 $$"""{"port":{{localDevPort}},"redirectPath":"/app?hot=1"}""",
@@ -198,7 +198,7 @@ public sealed class M2HostAndFileToolsTests : IAsyncDisposable
         Assert.Equal(HttpStatusCode.OK, ticketResp.StatusCode);
         using var ticketDoc = JsonDocument.Parse(await ticketResp.Content.ReadAsStringAsync());
         var bootstrapUrl = ticketDoc.RootElement.GetProperty("bootstrapUrl").GetString()!;
-        Assert.StartsWith("http://192.168.31.88:8082/_harbor/preview/bootstrap?ticket=", bootstrapUrl, StringComparison.Ordinal);
+        Assert.StartsWith("http://192.168.31.88:83/_harbor/preview/bootstrap?ticket=", bootstrapUrl, StringComparison.Ordinal);
 
         using var rawClient = _app!.GetTestClient();
         using var bootstrapResp = await rawClient.GetAsync(bootstrapUrl);
@@ -206,12 +206,12 @@ public sealed class M2HostAndFileToolsTests : IAsyncDisposable
         Assert.Equal("/app?hot=1", bootstrapResp.Headers.Location?.OriginalString);
         var setCookie = Assert.Single(bootstrapResp.Headers.GetValues("Set-Cookie")).Split(';')[0];
 
-        using var forgedReq = new HttpRequestMessage(HttpMethod.Get, "http://192.168.31.88:8082/app?hot=1");
+        using var forgedReq = new HttpRequestMessage(HttpMethod.Get, "http://192.168.31.88:83/app?hot=1");
         forgedReq.Headers.Add("Cookie", $"__harbor_preview=port={localDevPort}");
         using var forgedResp = await rawClient.SendAsync(forgedReq);
         Assert.Equal(HttpStatusCode.Unauthorized, forgedResp.StatusCode);
 
-        using var proxyReq = new HttpRequestMessage(HttpMethod.Get, "http://192.168.31.88:8082/app?hot=1");
+        using var proxyReq = new HttpRequestMessage(HttpMethod.Get, "http://192.168.31.88:83/app?hot=1");
         proxyReq.Headers.Add("Cookie", setCookie);
         using var proxyResp = await rawClient.SendAsync(proxyReq);
         Assert.Equal(HttpStatusCode.OK, proxyResp.StatusCode);
@@ -240,7 +240,7 @@ public sealed class M2HostAndFileToolsTests : IAsyncDisposable
             configureBuilder: b => b.WebHost.UseTestServer());
         await _app.StartAsync();
         _client = _app.GetTestClient();
-        _client.BaseAddress = new Uri("http://localhost:8080/api/");
+        _client.BaseAddress = new Uri("http://localhost:81/api/");
         await SendJsonAsync(
             "auth/bootstrap",
             """{"username":"admin","displayName":"OS Admin","password":"password123"}""");

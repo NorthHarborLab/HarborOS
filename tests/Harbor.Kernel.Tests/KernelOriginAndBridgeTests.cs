@@ -39,7 +39,7 @@ public sealed class KernelOriginAndBridgeTests
 
             using var client = app.GetTestClient();
 
-            using var readyResp = await client.GetAsync("http://127.0.0.1:8080/health/ready");
+            using var readyResp = await client.GetAsync("http://127.0.0.1:81/health/ready");
             Assert.Equal(HttpStatusCode.OK, readyResp.StatusCode);
             var ready = JsonSerializer.Deserialize(
                 await readyResp.Content.ReadAsStringAsync(),
@@ -47,26 +47,26 @@ public sealed class KernelOriginAndBridgeTests
             Assert.NotNull(ready);
             Assert.True(ready.CoreDatabaseReady);
 
-            using var kioskResp = await client.GetAsync("http://127.0.0.1:8080/desktop-config.json");
+            using var kioskResp = await client.GetAsync("http://127.0.0.1:81/desktop-config.json");
             Assert.Equal(HttpStatusCode.OK, kioskResp.StatusCode);
             var kioskCfg = JsonSerializer.Deserialize(
                 await kioskResp.Content.ReadAsStringAsync(),
                 KernelJsonContext.Default.DesktopConfigResponse);
             Assert.NotNull(kioskCfg);
-            Assert.Equal("http://127.0.0.1:8080", kioskCfg.ShellOrigin);
-            Assert.Equal("http://127.0.0.1:8081", kioskCfg.PackageOrigin);
-            Assert.Equal("http://127.0.0.1:8082", kioskCfg.DevPreviewOrigin);
+            Assert.Equal("http://127.0.0.1:81", kioskCfg.ShellOrigin);
+            Assert.Equal("http://127.0.0.1:82", kioskCfg.PackageOrigin);
+            Assert.Equal("http://127.0.0.1:83", kioskCfg.DevPreviewOrigin);
             Assert.False(kioskCfg.IsHttps);
 
-            using var lanResp = await client.GetAsync("http://192.168.31.88:8080/desktop-config.json");
+            using var lanResp = await client.GetAsync("http://192.168.31.88:81/desktop-config.json");
             Assert.Equal(HttpStatusCode.OK, lanResp.StatusCode);
             var lanCfg = JsonSerializer.Deserialize(
                 await lanResp.Content.ReadAsStringAsync(),
                 KernelJsonContext.Default.DesktopConfigResponse);
             Assert.NotNull(lanCfg);
-            Assert.Equal("http://192.168.31.88:8080", lanCfg.ShellOrigin);
-            Assert.Equal("http://192.168.31.88:8081", lanCfg.PackageOrigin);
-            Assert.Equal("http://192.168.31.88:8082", lanCfg.DevPreviewOrigin);
+            Assert.Equal("http://192.168.31.88:81", lanCfg.ShellOrigin);
+            Assert.Equal("http://192.168.31.88:82", lanCfg.PackageOrigin);
+            Assert.Equal("http://192.168.31.88:83", lanCfg.DevPreviewOrigin);
             Assert.False(lanCfg.IsHttps);
         }
         finally
@@ -76,11 +76,11 @@ public sealed class KernelOriginAndBridgeTests
     }
 
     /// <summary>
-    /// 验证 .hpkg 签名打包与物理分流解包后 :8081 仅提供前端静态资产且物理隔离后端可执行程序
+    /// 验证 .hpkg 签名打包与物理分流解包后 :82 仅提供前端静态资产且物理隔离后端可执行程序
     /// </summary>
     /// <returns>异步验证任务</returns>
     [Fact]
-    public async Task HpkgPhysicalSplitServesFrontendOn8081AndIsolatesBackendBinary()
+    public async Task HpkgPhysicalSplitServesFrontendOn82AndIsolatesBackendBinary()
     {
         var tempDir = CreateTempDirectory();
         try
@@ -137,12 +137,12 @@ public sealed class KernelOriginAndBridgeTests
 
             using var client = app.GetTestClient();
 
-            using var shellBlocked = await client.GetAsync("http://192.168.31.88:8080/packages/harbor-apiman/1.0.0/index.html");
+            using var shellBlocked = await client.GetAsync("http://192.168.31.88:81/packages/harbor-apiman/1.0.0/index.html");
             Assert.Equal(HttpStatusCode.NotFound, shellBlocked.StatusCode);
 
             using var pkgReq = new HttpRequestMessage(
                 HttpMethod.Get,
-                "http://192.168.31.88:8081/packages/harbor-apiman/1.0.0/index.html");
+                "http://192.168.31.88:82/packages/harbor-apiman/1.0.0/index.html");
             pkgReq.Headers.Add("Cookie", "harbor_session=secret");
             pkgReq.Headers.Add("Authorization", "Bearer top-secret");
             using var pkgResp = await client.SendAsync(pkgReq);
@@ -151,10 +151,10 @@ public sealed class KernelOriginAndBridgeTests
             Assert.Contains("Harbor ApiMan", await pkgResp.Content.ReadAsStringAsync(), StringComparison.Ordinal);
 
             using var backendAttempt = await client.GetAsync(
-                "http://192.168.31.88:8081/packages/harbor-apiman/1.0.0/linux-x64/harbor-apiman");
+                "http://192.168.31.88:82/packages/harbor-apiman/1.0.0/linux-x64/harbor-apiman");
             Assert.Equal(HttpStatusCode.NotFound, backendAttempt.StatusCode);
 
-            using var apiOnPackageOrigin = await client.GetAsync("http://192.168.31.88:8081/desktop-config.json");
+            using var apiOnPackageOrigin = await client.GetAsync("http://192.168.31.88:82/desktop-config.json");
             Assert.Equal(HttpStatusCode.NotFound, apiOnPackageOrigin.StatusCode);
         }
         finally
@@ -164,7 +164,7 @@ public sealed class KernelOriginAndBridgeTests
     }
 
     /// <summary>
-    /// 验证 :8082 开发预览单次票据在纯 HTTP 局域网 IP 下签发不带 Secure 标记的 HttpOnly Cookie 且拒绝二次重放
+    /// 验证 :83 开发预览单次票据在纯 HTTP 局域网 IP 下签发不带 Secure 标记的 HttpOnly Cookie 且拒绝二次重放
     /// </summary>
     /// <returns>异步验证任务</returns>
     [Fact]
@@ -191,7 +191,7 @@ public sealed class KernelOriginAndBridgeTests
 
             using var client = app.GetTestClient();
             using var first = await client.GetAsync(
-                $"http://192.168.31.88:8082/_harbor/preview/bootstrap?ticket={Uri.EscapeDataString(ticket)}");
+                $"http://192.168.31.88:83/_harbor/preview/bootstrap?ticket={Uri.EscapeDataString(ticket)}");
             Assert.Equal(HttpStatusCode.NoContent, first.StatusCode);
             Assert.True(first.Headers.TryGetValues("Set-Cookie", out var cookies));
             var cookieHeader = string.Join(";", cookies);
@@ -200,7 +200,7 @@ public sealed class KernelOriginAndBridgeTests
             Assert.DoesNotContain("secure", cookieHeader, StringComparison.OrdinalIgnoreCase);
 
             using var replay = await client.GetAsync(
-                $"http://192.168.31.88:8082/_harbor/preview/bootstrap?ticket={Uri.EscapeDataString(ticket)}");
+                $"http://192.168.31.88:83/_harbor/preview/bootstrap?ticket={Uri.EscapeDataString(ticket)}");
             Assert.Equal(HttpStatusCode.Unauthorized, replay.StatusCode);
         }
         finally

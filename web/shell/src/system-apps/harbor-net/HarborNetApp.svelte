@@ -173,7 +173,7 @@
         emptyText={en ? "No active listening sockets" : "未发现活动监听套接字"}
       >
         {#snippet actions(row)}
-          {#if row.protocol.startsWith("tcp") && row.port >= 1024 && row.port !== 8080 && row.port !== 8081 && row.port !== 8082}
+          {#if row.protocol.startsWith("tcp") && row.port >= 1024 && row.port !== 81 && row.port !== 82 && row.port !== 83}
             <button
               type="button"
               class="link-btn"
@@ -201,7 +201,7 @@
       <p class="preview-desc">{t("net.previewDesc")}</p>
       {#if devPreviewOrigin}
         <div class="origin-pill">
-          <span>{en ? "Active :8082 Origin:" : "当前动态对齐 :8082 预览源:"}</span>
+          <span>{en ? "Active :83 Origin:" : "当前动态对齐 :83 预览源:"}</span>
           <code>{devPreviewOrigin}</code>
         </div>
       {/if}

@@ -44,7 +44,7 @@ public sealed class M2SystemToolsTests : IAsyncDisposable
         });
         await app.StartAsync();
         client = app.GetTestClient();
-        client.BaseAddress = new Uri("http://localhost:8080/api/");
+        client.BaseAddress = new Uri("http://localhost:81/api/");
         await Send("auth/bootstrap", """{"username":"root","displayName":"管理员","password":"password1"}""");
     }
 

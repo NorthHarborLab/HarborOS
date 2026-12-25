@@ -11,7 +11,8 @@ WorkingDirectory=/opt/harbor
 StateDirectory=harbor-os
 StateDirectoryMode=0750
 UMask=0077
-NoNewPrivileges=true
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 PrivateTmp=true
 ProtectSystem=strict
 ReadWritePaths=/var/lib/harbor-os /run/harbor
@@ -19,9 +20,9 @@ MemoryAccounting=true
 MemoryHigh=128M
 MemoryMax=256M
 Environment=Harbor__BindAddress=0.0.0.0
-Environment=Harbor__ShellPort=8080
-Environment=Harbor__PackagePort=8081
-Environment=Harbor__DevPreviewPort=8082
+Environment=Harbor__ShellPort=81
+Environment=Harbor__PackagePort=82
+Environment=Harbor__DevPreviewPort=83
 Environment=Harbor__DataDirectory=/var/lib/harbor-os
 Environment=Harbor__HostAgentSocketPath=/run/harbor/host-agent.sock
 ExecStart=/opt/harbor/harbor-kernel

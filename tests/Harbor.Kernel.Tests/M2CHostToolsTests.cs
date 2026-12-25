@@ -158,7 +158,7 @@ public sealed class M2CHostToolsTests : IAsyncDisposable
         Assert.NotEqual(JsonValueKind.Null, applied.GetProperty("pendingConfirmation").ValueKind);
         var ruleset = applied.GetProperty("generatedRuleset").GetString()!;
         Assert.Contains("--dport 22 -j ACCEPT", ruleset, StringComparison.Ordinal);
-        Assert.Contains("--dport 8080 -j ACCEPT", ruleset, StringComparison.Ordinal);
+        Assert.Contains("--dport 81 -j ACCEPT", ruleset, StringComparison.Ordinal);
         Assert.Contains("5432", ruleset, StringComparison.Ordinal);
 
         var confirmed = await SendJsonAsync("system/host/firewall/confirm", "{}");
@@ -196,7 +196,7 @@ public sealed class M2CHostToolsTests : IAsyncDisposable
         var wsPath = ticketRes.GetProperty("wsPath").GetString()!;
 
         var wsClient = _app!.GetTestServer().CreateWebSocketClient();
-        using var ws = await wsClient.ConnectAsync(new Uri($"ws://localhost:8080{wsPath}"), CancellationToken.None);
+        using var ws = await wsClient.ConnectAsync(new Uri($"ws://localhost:81{wsPath}"), CancellationToken.None);
 
         var sendBytes = Encoding.UTF8.GetBytes("""{"type":"input","data":"echo HARBOR_M2C_PTY_OK\nexit\n"}""");
         await ws.SendAsync(sendBytes, WebSocketMessageType.Text, endOfMessage: true, CancellationToken.None);
@@ -247,7 +247,7 @@ public sealed class M2CHostToolsTests : IAsyncDisposable
             configureBuilder: b => b.WebHost.UseTestServer());
         await _app.StartAsync();
         _client = _app.GetTestClient();
-        _client.BaseAddress = new Uri("http://localhost:8080/api/");
+        _client.BaseAddress = new Uri("http://localhost:81/api/");
         await SendJsonAsync(
             "auth/bootstrap",
             """{"username":"admin","displayName":"OS Admin","password":"password123"}""");

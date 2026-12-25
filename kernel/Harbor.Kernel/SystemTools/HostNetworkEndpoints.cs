@@ -9,12 +9,12 @@ using Harbor.Kernel.Gateway;
 namespace Harbor.Kernel.Core;
 
 /// <summary>
-/// 承载宿主机网络接口, /proc/net 监听端口进程解析与 :8082 本地开发预览单次票据签发接口
+/// 承载宿主机网络接口, /proc/net 监听端口进程解析与 :83 本地开发预览单次票据签发接口
 /// </summary>
 internal sealed partial class CoreApi
 {
     /// <summary>
-    /// 注册宿主机网络监控与 :8082 预览票据路由
+    /// 注册宿主机网络监控与 :83 预览票据路由
     /// </summary>
     /// <param name="routes">API 路由组</param>
     /// <param name="invoke">请求处理器包装委托</param>
@@ -54,7 +54,7 @@ internal sealed partial class CoreApi
     }
 
     /// <summary>
-    /// 为宿主机本地回环端口签发 60 秒单次 :8082 开发预览加密引导票据
+    /// 为宿主机本地回环端口签发 60 秒单次 :83 开发预览加密引导票据
     /// </summary>
     /// <param name="input">目标端口与初始跳转路径</param>
     /// <returns>动态对齐当前访问 IP 的预览引导响应</returns>

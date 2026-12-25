@@ -63,7 +63,7 @@ public sealed class AuthAndDesktopApiTests : IAsyncDisposable
         }, false, b => b.WebHost.UseTestServer());
         await app.StartAsync();
         client = app.GetTestClient();
-        client.BaseAddress = new Uri("http://192.168.1.50:8080/api/");
+        client.BaseAddress = new Uri("http://192.168.1.50:81/api/");
         if (bootstrap)
         {
             await Send("auth/bootstrap", Admin);
@@ -182,7 +182,7 @@ public sealed class AuthAndDesktopApiTests : IAsyncDisposable
         var en = (await Send("desktop/catalog")).GetProperty("items");
         Assert.Equal("Calculator", en[0].GetProperty("name").GetString());
         Assert.Equal("Demo", en[24].GetProperty("name").GetString());
-        Assert.Equal("http://192.168.1.50:8081/packages/demo/1.0/index.html", en[24].GetProperty("entryUrl").GetString());
+        Assert.Equal("http://192.168.1.50:82/packages/demo/1.0/index.html", en[24].GetProperty("entryUrl").GetString());
         Assert.Equal("计算器", (await Send("desktop/catalog?locale=zh-CN")).GetProperty("items")[0].GetProperty("name").GetString());
     }
 

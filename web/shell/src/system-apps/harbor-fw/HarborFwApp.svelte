@@ -130,7 +130,7 @@
       <label>{t("fw.defaultPolicy")}
         <select disabled={locked} bind:value={policy}><option>ACCEPT</option><option>DROP</option></select>
       </label>
-      <span class="pill">{t("fw.protectedPorts")} · {(firewall?.protectedPorts ?? [22, 8080, 8081, 8082]).join(", ")}</span>
+      <span class="pill">{t("fw.protectedPorts")} · {(firewall?.protectedPorts ?? [22, 81, 82, 83]).join(", ")}</span>
       {#if preview}
         <button class="button" disabled={busy || !firewall?.generatedRuleset} onclick={() => run(() => copy(firewall?.generatedRuleset ?? ""))}>
           {copied ? (en ? "Copied" : "已复制") : (en ? "Copy" : "复制")}

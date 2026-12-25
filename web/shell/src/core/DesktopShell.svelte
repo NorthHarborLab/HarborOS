@@ -242,7 +242,7 @@
     <div class="snap-ghost acrylic" style={snapGhostStyle}></div>
   {/if}
 
-  <!-- Open Windows (Same-Origin T0 Svelte 5 Components + Cross-Origin :8081 .hpkg Sandboxes) -->
+  <!-- Open Windows (Same-Origin T0 Svelte 5 Components + Cross-Origin :82 .hpkg Sandboxes) -->
   {#each resolvedWindows as { win, meta } (win.instanceId)}
     <WindowFrame
       title={meta.name}

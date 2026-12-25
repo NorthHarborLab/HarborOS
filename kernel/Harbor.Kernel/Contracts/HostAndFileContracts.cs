@@ -379,7 +379,7 @@ public sealed record ListeningPortDto(
 /// </summary>
 /// <param name="Interfaces">网络接口列表</param>
 /// <param name="ListeningPorts">监听端口列表</param>
-/// <param name="DevPreviewOrigin">当前连接对应的 :8082 开发预览源 Origin</param>
+/// <param name="DevPreviewOrigin">当前连接对应的 :83 开发预览源 Origin</param>
 /// <param name="CollectedAtMs">采集时间戳</param>
 public sealed record HostNetworkSnapshotDto(
     NetworkInterfaceAddressDto[] Interfaces,
@@ -388,7 +388,7 @@ public sealed record HostNetworkSnapshotDto(
     long CollectedAtMs);
 
 /// <summary>
-/// 描述签发 :8082 本地开发预览单次引导票据请求
+/// 描述签发 :83 本地开发预览单次引导票据请求
 /// </summary>
 /// <param name="Port">宿主机本地回环目标端口 (1024..65535)</param>
 /// <param name="RedirectPath">兑换票据后自动跳转的相对路径</param>
@@ -397,11 +397,11 @@ public sealed record DevPreviewTicketInput(
     string? RedirectPath = "/");
 
 /// <summary>
-/// 描述已签发的 :8082 本地开发预览单次票据响应
+/// 描述已签发的 :83 本地开发预览单次票据响应
 /// </summary>
 /// <param name="Port">代理的目标本地端口</param>
 /// <param name="Ticket">60 秒单次加密票据</param>
-/// <param name="PreviewOrigin">动态对齐当前访问 IP 的 :8082 Origin</param>
+/// <param name="PreviewOrigin">动态对齐当前访问 IP 的 :83 Origin</param>
 /// <param name="BootstrapUrl">可直接打开完成 Cookie 兑换与跳转的引导 URL</param>
 /// <param name="ExpiresInSeconds">票据有效秒数</param>
 public sealed record DevPreviewTicketDto(

@@ -166,8 +166,8 @@ public static partial class HpkgArchiveBuilder
     /// </summary>
     /// <param name="hpkgStream">可读的 .hpkg 归档输入流</param>
     /// <param name="trustedPublicKeyPem">受信任发布者公钥 PEM</param>
-    /// <param name="publicWebOutputDir">供 :8081 暴露的纯前端静态资产输出目录</param>
-    /// <param name="privateServerOutputDir">供内核受控唤醒的私有后端二进制输出目录 (不可被 :8081 访问)</param>
+    /// <param name="publicWebOutputDir">供 :82 暴露的纯前端静态资产输出目录</param>
+    /// <param name="privateServerOutputDir">供内核受控唤醒的私有后端二进制输出目录 (不可被 :82 访问)</param>
     /// <returns>验签与写后回读全部通过的应用清单</returns>
     public static HarborPackageManifest VerifyAndExtractSplit(
         Stream hpkgStream,

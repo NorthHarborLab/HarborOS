@@ -11,7 +11,7 @@
 
 2. **Svelte 5 (Runes) 零 VDOM 桌面与 T0 同源直载**：
    - `web/` 桌面外壳（`web/shell`）、共享组件库（`web/packages/ui`）与全部 21 项 T0 基础系统工具统一使用 **Svelte 5（`$state` / `$derived` / `$effect` / Snippets）** 构建。
-   - **T0 基础系统工具直接作为 `:8080` Shell 内部的异步懒加载组件同源运行**（共享单一 V8 堆与样式 Token，消除跨源 iframe 重复进程与握手延迟）；`:8081` 跨源沙箱 `<iframe>` 仅用于隔离已安装的 `.hpkg` 软件包前端。
+   - **T0 基础系统工具直接作为 `:81` Shell 内部的异步懒加载组件同源运行**（共享单一 V8 堆与样式 Token，消除跨源 iframe 重复进程与握手延迟）；`:82` 跨源沙箱 `<iframe>` 仅用于隔离已安装的 `.hpkg` 软件包前端。
    - 严禁引入 `vxe-table` 等重型表格包，统一使用 `@harbor/ui` 轻量虚拟滚动 `<DataGrid>`；视觉严格遵循 Windows 11 Fluent Design 双模语义 CSS Token 与 `gsap`（`^3.15.0`）合成层克制动效。
 
 3. **极简 OS 权限模型**：
@@ -22,8 +22,8 @@
      3. **Sudo 短时提权**：宿主机高危特权写操作强制核验账号 `allow_sudo = 1` 与短时提权会话。
 
 4. **双模访问兼容（IP 远程/局域网直连 + 可选开机直进桌面）**：
-   - 系统默认以无头后台服务运行（零 X11/Chromium 强依赖），同时支持 **`http://<局域网或远程IP>:8080` 调试/运维访问** 与 **`deploy/kiosk-optional/` 开机直进 Chromium 全屏桌面**（两者可在同一主机同时并用）。
-   - **三源动态 Host/IP 派生**：`:8080`（Shell 与受控 API）、`:8081`（`.hpkg` 静态沙箱，自动剥离 Cookie/Authorization 且物理隔离后端二进制）、`:8082`（60 秒单次加密票据兑换的本地开发预览代理）。`GET /desktop-config.json` 必须按当前请求实际 `Host`（或显式 `PublicOrigin`）动态派生 `:8081` 与 `:8082` 地址，**严禁硬编码下发 `127.0.0.1`**。
+   - 系统默认以无头后台服务运行（零 X11/Chromium 强依赖），同时支持 **`http://<局域网或远程IP>:81` 调试/运维访问** 与 **`deploy/kiosk-optional/` 开机直进 Chromium 全屏桌面**（两者可在同一主机同时并用）。
+   - **三源动态 Host/IP 派生**：`:81`（Shell 与受控 API）、`:82`（`.hpkg` 静态沙箱，自动剥离 Cookie/Authorization 且物理隔离后端二进制）、`:83`（60 秒单次加密票据兑换的本地开发预览代理）。`GET /desktop-config.json` 必须按当前请求实际 `Host`（或显式 `PublicOrigin`）动态派生 `:82` 与 `:83` 地址，**严禁硬编码下发 `127.0.0.1`**。
    - **非安全上下文（`http://<IP>`，`!window.isSecureContext`）强制兼容**：前端严禁裸调在纯 HTTP IP 下为 `undefined` 的 `crypto.randomUUID()`、`crypto.subtle`、`navigator.clipboard` 与 OPFS，统一走 `@harbor/app-sdk` / `@harbor/ui` 兼容封装；纯 HTTP 请求下会话 Cookie 不附加 `Secure` 属性，WebAuthn/Passkey 不可用时自动平滑回退密码 + TOTP。
 
 5. **同仓物理隔离与数据库自治**：
@@ -32,7 +32,7 @@
 
 6. **全栈原生国际化（i18n）强制支持**：
    - 全仓内置 **`zh-CN`（简体中文，默认）** 与 **`en-US`（English）** 完整双语字典并支持扩展任意 BCP-47 语言标识；严禁在 Svelte 5 组件模板、交互提示或系统工具目录中硬编码未接入 `t(...)` 字典的单一语言用户可见文案。
-   - 桌面 Shell 与 T0 系统工具通过 Svelte 5 `$state` 语言信号实现**免刷新实时热切换**，同时经 `@harbor/app-sdk` 的 `locale-changed` 消息向全部打开的 `:8081` `.hpkg` 窗口广播当前语言；时间、日期与数值统一结合当前 `locale` 与桌面 `timeZoneId` 使用 `Intl` 标准格式化。
+   - 桌面 Shell 与 T0 系统工具通过 Svelte 5 `$state` 语言信号实现**免刷新实时热切换**，同时经 `@harbor/app-sdk` 的 `locale-changed` 消息向全部打开的 `:82` `.hpkg` 窗口广播当前语言；时间、日期与数值统一结合当前 `locale` 与桌面 `timeZoneId` 使用 `Intl` 标准格式化。
    - `.hpkg` 清单 `manifest.json` 支持 `locales` 多语言名称与描述映射；微内核后端 API 统一返回稳定机器错误码 `code` 并依据请求 `Accept-Language`（及用户持久化的 `preferred_locale`）通过零反射字典返回本地化 `message`。
 
 ## 二、 C# 编码规范与强制门禁

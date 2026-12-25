@@ -379,7 +379,7 @@ export const hostApi = {
       body: JSON.stringify({ maxSizeMb }),
     }),
 
-  // Harbor Network & :8082 DevPreview
+  // Harbor Network & :83 DevPreview
   getNetworkSnapshot: () => requestJson<HostNetworkSnapshotDto>("/api/system/host/network"),
   issuePreviewTicket: (port: number, redirectPath = "/") =>
     requestJson<DevPreviewTicketDto>("/api/system/host/network/preview-ticket", {

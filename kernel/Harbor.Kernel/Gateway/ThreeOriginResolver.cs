@@ -9,17 +9,17 @@ namespace Harbor.Kernel.Gateway;
 public enum OriginRole
 {
     /// <summary>
-    /// 主管理源 (:8080), 承载桌面 Shell, 内置系统工具与受控 API
+    /// 主管理源 (:81), 承载桌面 Shell, 内置系统工具与受控 API
     /// </summary>
     Shell = 0,
 
     /// <summary>
-    /// 跨源软件包静态沙箱源 (:8081), 仅提供无凭据只读前端静态资源
+    /// 跨源软件包静态沙箱源 (:82), 仅提供无凭据只读前端静态资源
     /// </summary>
     Package = 1,
 
     /// <summary>
-    /// 本地开发预览隔离源 (:8082), 凭单次引导票据建立预览会话
+    /// 本地开发预览隔离源 (:83), 凭单次引导票据建立预览会话
     /// </summary>
     DevPreview = 2,
 

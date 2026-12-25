@@ -65,7 +65,7 @@ export interface HarborAppClient {
 }
 
 /**
- * 在 :8081 .hpkg 沙箱 iframe 内创建与 :8080 桌面宿主通信的轻量客户端。
+ * 在 :82 .hpkg 沙箱 iframe 内创建与 :81 桌面宿主通信的轻量客户端。
  */
 export function createHarborAppClient(hostOrigin: string): HarborAppClient {
   const pending = new Map<
