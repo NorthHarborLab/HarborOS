@@ -204,7 +204,7 @@ function handleTabKeydown(event: KeyboardEvent): void {
             </button>
           </nav>
 
-          <main class="settings-content">
+          <main class="settings-content" :class="{ 'is-storage': tab === 'storage' }">
             <PersonalizationPane
               v-if="tab === 'personalization'"
               :value="preferences"
@@ -374,10 +374,15 @@ function handleTabKeydown(event: KeyboardEvent): void {
   color: var(--danger);
 }
 .settings-content {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
   padding: 20px 24px;
+}
+.settings-content.is-storage {
+  overflow: hidden;
 }
 @media (max-width: 720px) {
   .settings-shell {

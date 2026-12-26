@@ -191,7 +191,8 @@ async function save(): Promise<void> {
 .settings-pane {
   display: flex;
   flex-direction: column;
-  min-height: 100%;
+  flex: 1 0 auto;
+  width: 100%;
   gap: 16px;
 }
 .pane-header h2 {

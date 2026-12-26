@@ -2,7 +2,6 @@
 import { computed, onMounted, ref } from "vue";
 import { Pencil, RefreshCw } from "lucide-vue-next";
 import FormModal from "@desktop/ui/FormModal.vue";
-import TimeZoneSelect from "@desktop/ui/TimeZoneSelect.vue";
 import { request } from "../auth/api";
 import { useSudoStore } from "../sudo/store";
 import { getShellLabels, isEnglish } from "./i18n";
@@ -98,18 +97,6 @@ const cards = computed(() => {
       value: en.value ? `${s.packageIdleTimeoutSeconds} s` : `${s.packageIdleTimeoutSeconds} 秒`,
       desc: en.value ? "10–86400 seconds" : "按需唤醒后端空闲回收时长（10–86400 秒）",
     },
-    {
-      key: "defaultLocale",
-      label: en.value ? "System Default Language" : "系统默认语言",
-      value: s.defaultLocale === "en-US" ? "English (en-US)" : "简体中文 (zh-CN)",
-      desc: en.value ? "Default locale for new sessions" : "未指定语言时的默认界面语言",
-    },
-    {
-      key: "defaultTimeZoneId",
-      label: en.value ? "System Default Time Zone" : "系统默认时区",
-      value: s.defaultTimeZoneId,
-      desc: en.value ? "Default IANA time zone" : "系统默认 IANA 时区标识",
-    },
   ];
 });
 
@@ -148,7 +135,10 @@ async function savePolicy(): Promise<void> {
   if (!draft.value || saving.value) return;
   const payload: SystemSettingsModel = {
     ...draft.value,
-    defaultTimeZoneId: resolveBackendTimeZoneId(draft.value.defaultTimeZoneId),
+    defaultLocale: settings.value?.defaultLocale ?? draft.value.defaultLocale,
+    defaultTimeZoneId: resolveBackendTimeZoneId(
+      settings.value?.defaultTimeZoneId ?? draft.value.defaultTimeZoneId,
+    ),
   };
   const validation = validateSystemSettings(payload, props.locale);
   if (validation) {
@@ -204,8 +194,8 @@ onMounted(() => {
         <p>
           {{
             en
-              ? "Global session, Sudo elevation, password, audit retention and default locale policies."
-              : "Sudo 提权策略、密码与会话安全、审计保留周期及默认区域全局配置"
+              ? "Global session, Sudo elevation, password, audit retention and backend idle timeout policies."
+              : "Sudo 提权策略、密码与会话安全、审计保留周期及后端回收全局配置"
           }}
         </p>
       </div>
@@ -313,21 +303,6 @@ onMounted(() => {
             max="86400"
           />
         </label>
-        <label class="field">
-          <span>{{ en ? "System Default Language" : "系统默认语言" }}</span>
-          <select v-model="draft.defaultLocale">
-            <option value="zh-CN">简体中文 (zh-CN)</option>
-            <option value="en-US">English (en-US)</option>
-          </select>
-        </label>
-        <div class="field field-span-2">
-          <span>{{ en ? "System Default Time Zone" : "系统默认时区" }}</span>
-          <TimeZoneSelect
-            v-model="draft.defaultTimeZoneId"
-            :aria-label="en ? 'System Default Time Zone' : '系统默认时区'"
-            :include-system="false"
-          />
-        </div>
       </div>
     </FormModal>
   </section>
@@ -338,7 +313,8 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  min-height: 100%;
+  flex: 1 0 auto;
+  width: 100%;
 }
 .pane-header {
   display: flex;
@@ -448,11 +424,7 @@ onMounted(() => {
   font-size: 13px;
   color: var(--text);
 }
-.field-span-2 {
-  grid-column: span 2;
-}
-.field input,
-.field select {
+.field input {
   height: 32px;
   padding: 0 10px;
   border-radius: 4px;
@@ -476,9 +448,6 @@ onMounted(() => {
   .security-grid,
   .policy-form-grid {
     grid-template-columns: 1fr;
-  }
-  .field-span-2 {
-    grid-column: span 1;
   }
 }
 </style>

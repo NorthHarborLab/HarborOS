@@ -146,7 +146,10 @@ function submit(): void {
 .settings-pane {
   display: flex;
   flex-direction: column;
-  min-height: 100%;
+  flex: 1 0 auto;
+  width: 100%;
+  max-width: 560px;
+  margin-inline: auto;
   gap: 16px;
 }
 .pane-header h2 {

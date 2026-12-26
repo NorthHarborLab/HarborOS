@@ -102,14 +102,6 @@ const originPort = computed(() => window.location.port || "80");
         </dl>
       </article>
     </div>
-
-    <p class="about-note">
-      {{
-        en
-          ? "Applications run isolated in the :82 package sandbox, keeping the :81 desktop shell lightweight and responsive."
-          : "系统应用与第三方 .hpkg 软件包运行在独立的 :82 跨源沙箱中，:81 桌面外壳始终保持轻盈稳定。点击开始菜单“锁屏”将安全退出当前会话，重新登录需输入用户名与密码。"
-      }}
-    </p>
   </section>
 </template>
 
@@ -118,7 +110,8 @@ const originPort = computed(() => window.location.port || "80");
   display: flex;
   flex-direction: column;
   gap: 16px;
-  min-height: 100%;
+  flex: 1 0 auto;
+  width: 100%;
 }
 .pane-header h2 {
   margin: 0;
@@ -194,12 +187,6 @@ const originPort = computed(() => window.location.port || "80");
   text-align: right;
   word-break: break-word;
   font-variant-numeric: tabular-nums;
-}
-.about-note {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 13px;
-  line-height: 1.6;
 }
 @media (max-width: 720px) {
   .info-grid {
