@@ -643,6 +643,7 @@ const commandEntries = computed<CommandEntry[]>(() => {
         @new-tab="openDesktopTab"
         @pin="desktop.pin"
         @close="menuOpen = false"
+        @profile="openSettings('profile')"
         @settings="openSettings('personalization')"
         @lock="requestLock"
     /></MotionTransition>
@@ -826,6 +827,7 @@ const commandEntries = computed<CommandEntry[]>(() => {
       @rebuild-storage="desktop.rebuildLocalData"
       @reload-storage="desktop.reloadStorageFromServer"
       @inspect-storage="desktop.inspectStorage"
+      @profile-updated="() => void auth.refreshAccess()"
     />
     <GridSettingsDialog
       :open="gridSettingsOpen"

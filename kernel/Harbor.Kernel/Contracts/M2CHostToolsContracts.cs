@@ -293,12 +293,14 @@ public sealed record BackupRecordDto(
 /// <param name="Name">备份显示名称</param>
 /// <param name="IncludeDatabases">是否包含系统 SQLite 在线快照</param>
 /// <param name="IncludeWorkspace">是否包含受控文件工作区</param>
-/// <param name="Passphrase">可选自定义恢复口令 (留空使用内核主密钥备份子密钥)</param>
+/// <param name="Passphrase">可选自定义恢复口令 (留空使用内核或 TPM 2.0 密钥)</param>
+/// <param name="EncryptionMode">可选加密模式 (host-key, password 或 tpm2)</param>
 public sealed record CreateBackupInput(
     string Name,
     bool IncludeDatabases = true,
     bool IncludeWorkspace = true,
-    string? Passphrase = null);
+    string? Passphrase = null,
+    string? EncryptionMode = null);
 
 /// <summary>
 /// 描述校验加密备份完整性请求

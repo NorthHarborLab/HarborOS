@@ -45,9 +45,38 @@ export function createHostBackupBridge(options: HostAccess): DesktopHostBackup {
     records.set(r.id, result);
     return result;
   }
+  async function queryTpmStatus(): Promise<{
+    available: boolean;
+    devicePath: string;
+    manufacturer?: string | null;
+    firmwareVersion?: string | null;
+    error?: string | null;
+  }> {
+    try {
+      const status = await api.get<{
+        available?: boolean;
+        devicePath?: string;
+        manufacturer?: string | null;
+        firmwareVersion?: string | null;
+        error?: string | null;
+      } | undefined>("/api/system/tpm/status");
+      return {
+        available: status?.available === true,
+        devicePath: status?.devicePath || "/dev/tpmrm0",
+        manufacturer: status?.manufacturer ?? null,
+        firmwareVersion: status?.firmwareVersion ?? null,
+        error: status?.error ?? null,
+      };
+    } catch {
+      return { available: false, devicePath: "/dev/tpmrm0", error: "TPM status unavailable" };
+    }
+  }
   return {
     async list() {
-      const data = await api.get<{ items: Backup[]; backupRootPath: string }>(root);
+      const [data, tpm] = await Promise.all([
+        api.get<{ items: Backup[]; backupRootPath: string }>(root),
+        queryTpmStatus(),
+      ]);
       const items = data.items.map(item);
       return {
         canManage: api.can("manage"),
@@ -56,14 +85,13 @@ export function createHostBackupBridge(options: HostAccess): DesktopHostBackup {
         totalSizeBytes: items.reduce((sum, r) => sum + r.sizeBytes, 0),
         items,
         total: items.length,
-        tpmAvailable: false,
+        tpmAvailable: tpm.available === true,
       };
     },
     async create(i = {}) {
       api.check("manage");
       if (
         (i.destinationKind && i.destinationKind !== "local") ||
-        i.encryptionMode === "tpm2" ||
         i.excludePatterns?.length ||
         i.extraPaths?.some((p) => p !== "/")
       )
@@ -76,6 +104,7 @@ export function createHostBackupBridge(options: HostAccess): DesktopHostBackup {
           includeWorkspace:
             i.extraPaths === undefined || i.extraPaths.length > 0 || i.includeDatabases === false,
           passphrase: i.password || null,
+          encryptionMode: i.encryptionMode ?? (i.password ? "password" : "host-key"),
         }),
       );
     },
@@ -132,13 +161,17 @@ export function createHostBackupBridge(options: HostAccess): DesktopHostBackup {
     },
     async listTargets() {
       api.check();
+      const tpm = await queryTpmStatus();
+      const details = tpm.available
+        ? [tpm.devicePath, tpm.manufacturer, tpm.firmwareVersion].filter(Boolean).join(" · ")
+        : tpm.error || "";
       return {
         blockDevices: [],
         ossBuckets: [],
         sftpHosts: [],
         secretOptions: [],
-        tpmAvailable: false,
-        tpmDetails: "",
+        tpmAvailable: tpm.available === true,
+        tpmDetails: details,
       };
     },
     async listPlans() {

@@ -1,9 +1,13 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Harbor.Crypto;
+using Harbor.HostBridge;
+using Harbor.HostBridge.Tpm2;
 using Harbor.Kernel.Contracts;
 using Harbor.Kernel.SystemTools;
 using Harbor.Sqlite;
@@ -19,6 +23,11 @@ internal sealed partial class CoreApi
     /// 备份信封关联认证数据常量
     /// </summary>
     private static readonly byte[] BackupEnvelopeAad = Encoding.UTF8.GetBytes("harbor.os.backup.hbk.v1");
+
+    /// <summary>
+    /// TPM 2.0 硬件密封备份归档魔数头
+    /// </summary>
+    private static readonly byte[] BackupTpmMagic = "HTPM\x01"u8.ToArray();
 
     /// <summary>
     /// 注册反向代理网关与在线加密备份路由
@@ -421,15 +430,50 @@ internal sealed partial class CoreApi
                 zipBytes = ms.ToArray();
             }
 
-            var key = ResolveBackupKey(input.Passphrase, id);
+            var mode = (input.EncryptionMode ?? (hasCustomPassphrase ? "password" : "host-key")).Trim().ToLowerInvariant();
             byte[] encryptedEnvelope;
-            try
+            if (mode == "tpm2")
             {
-                encryptedEnvelope = AesGcmEnvelope.Encrypt(key, zipBytes, BackupEnvelopeAad);
+                var dek = RandomNumberGenerator.GetBytes(32);
+                try
+                {
+                    var sealedDek = await hostBridge.InvokeAsync(
+                        "host.tpm.seal",
+                        JsonSerializer.Serialize(
+                            new HostTpmSealRequest(Convert.ToBase64String(dek)),
+                            HostBridgeJsonContext.Default.HostTpmSealRequest),
+                        HostBridgeJsonContext.Default.HostTpmSealResult,
+                        Ct);
+                    var innerCipher = AesGcmEnvelope.Encrypt(dek, zipBytes, BackupEnvelopeAad);
+                    var headerJson = JsonSerializer.SerializeToUtf8Bytes(
+                        sealedDek,
+                        HostBridgeJsonContext.Default.HostTpmSealResult);
+                    encryptedEnvelope = new byte[BackupTpmMagic.Length + 4 + headerJson.Length + innerCipher.Length];
+                    BackupTpmMagic.CopyTo(encryptedEnvelope, 0);
+                    BinaryPrimitives.WriteInt32LittleEndian(encryptedEnvelope.AsSpan(BackupTpmMagic.Length, 4), headerJson.Length);
+                    headerJson.CopyTo(encryptedEnvelope, BackupTpmMagic.Length + 4);
+                    innerCipher.CopyTo(encryptedEnvelope, BackupTpmMagic.Length + 4 + headerJson.Length);
+                }
+                catch (HostBridgeException ex)
+                {
+                    return Error(ex.StatusCode, ex.ErrorCode ?? "tpm_seal_failed");
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(dek);
+                }
             }
-            finally
+            else
             {
-                CryptographicOperations.ZeroMemory(key);
+                var key = ResolveBackupKey(input.Passphrase, id);
+                try
+                {
+                    encryptedEnvelope = AesGcmEnvelope.Encrypt(key, zipBytes, BackupEnvelopeAad);
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(key);
+                }
             }
 
             var sha256Hex = Convert.ToHexStringLower(SHA256.HashData(encryptedEnvelope));
@@ -523,19 +567,64 @@ internal sealed partial class CoreApi
             return Error(400, "backup_verification_failed");
         }
 
-        var key = ResolveBackupKey(row.Custom ? input.Passphrase : null, id);
         byte[] decryptedZip;
-        try
+        if (envelope.Length > BackupTpmMagic.Length + 4 && envelope.AsSpan(0, BackupTpmMagic.Length).SequenceEqual(BackupTpmMagic))
         {
-            decryptedZip = AesGcmEnvelope.Decrypt(key, envelope, BackupEnvelopeAad);
+            var headerLen = BinaryPrimitives.ReadInt32LittleEndian(envelope.AsSpan(BackupTpmMagic.Length, 4));
+            var headerStart = BackupTpmMagic.Length + 4;
+            if (headerLen <= 0 || headerStart + headerLen >= envelope.Length)
+            {
+                return Error(400, "backup_verification_failed");
+            }
+
+            var sealedBlob = JsonSerializer.Deserialize(
+                envelope.AsSpan(headerStart, headerLen),
+                HostBridgeJsonContext.Default.HostTpmSealResult);
+            if (sealedBlob is null)
+            {
+                return Error(400, "backup_verification_failed");
+            }
+
+            byte[]? unsealedKey = null;
+            try
+            {
+                var unsealResp = await hostBridge.InvokeAsync(
+                    "host.tpm.unseal",
+                    JsonSerializer.Serialize(
+                        new HostTpmUnsealRequest(sealedBlob.PrivateBlobBase64, sealedBlob.PublicBlobBase64),
+                        HostBridgeJsonContext.Default.HostTpmUnsealRequest),
+                    HostBridgeJsonContext.Default.HostTpmUnsealResult,
+                    Ct);
+                unsealedKey = Convert.FromBase64String(unsealResp.PlaintextBase64);
+                decryptedZip = AesGcmEnvelope.Decrypt(unsealedKey, envelope.AsSpan(headerStart + headerLen), BackupEnvelopeAad);
+            }
+            catch (Exception ex) when (ex is CryptographicException or HostBridgeException or FormatException)
+            {
+                return Error(400, "backup_verification_failed");
+            }
+            finally
+            {
+                if (unsealedKey is not null)
+                {
+                    CryptographicOperations.ZeroMemory(unsealedKey);
+                }
+            }
         }
-        catch (CryptographicException)
+        else
         {
-            return Error(400, "backup_verification_failed");
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(key);
+            var key = ResolveBackupKey(row.Custom ? input.Passphrase : null, id);
+            try
+            {
+                decryptedZip = AesGcmEnvelope.Decrypt(key, envelope, BackupEnvelopeAad);
+            }
+            catch (CryptographicException)
+            {
+                return Error(400, "backup_verification_failed");
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(key);
+            }
         }
 
         string[] entries;

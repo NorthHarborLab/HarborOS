@@ -56,7 +56,7 @@ it("rechecks installed capability, entry permission and session before returning
   granted.delete(read);
   await expect(pending).rejects.toMatchObject({ code: "FORBIDDEN" });
   await expect(client.list()).rejects.toMatchObject({ code: "FORBIDDEN" });
-  expect(request).toHaveBeenCalledTimes(1);
+  expect(request).toHaveBeenCalledTimes(2);
 });
 
 it("rejects malformed records", async () => {
@@ -77,9 +77,16 @@ const record = {
 };
 it("lists and creates backups with native passphrases", async () => {
   reply("backups", { items: [record], backupRootPath: "/srv/backups" });
+  vi.mocked(request).mockResolvedValueOnce({
+    available: true,
+    devicePath: "/dev/tpmrm0",
+    manufacturer: "INTC",
+    firmwareVersion: "1.2",
+  });
   expect(await client.list()).toMatchObject({
     totalSizeBytes: 5,
     backupRootPath: "/srv/backups",
+    tpmAvailable: true,
     items: [{ sha256: "hash", encryptionMode: "password" }],
   });
   reply("backups", record, "POST", {
@@ -87,6 +94,7 @@ it("lists and creates backups with native passphrases", async () => {
     includeDatabases: true,
     includeWorkspace: true,
     passphrase: "passphrase",
+    encryptionMode: "password",
   });
   await bridge.create({ name: "test", password: "passphrase", encryptionMode: "password" });
 });

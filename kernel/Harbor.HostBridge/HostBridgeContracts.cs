@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Harbor.HostBridge.Disks;
 using Harbor.HostBridge.Ladder;
+using Harbor.HostBridge.Tpm2;
 
 namespace Harbor.HostBridge;
 
@@ -230,6 +231,11 @@ public readonly record struct UnixPeerCredentials(
 [JsonSerializable(typeof(IReadOnlyList<HostDiskOperationExecutionResult>))]
 [JsonSerializable(typeof(HostLuksHeaderBackupRequest))]
 [JsonSerializable(typeof(HostLuksHeaderBackupResult))]
+[JsonSerializable(typeof(HostTpmStatusPayload))]
+[JsonSerializable(typeof(HostTpmSealRequest))]
+[JsonSerializable(typeof(HostTpmSealResult))]
+[JsonSerializable(typeof(HostTpmUnsealRequest))]
+[JsonSerializable(typeof(HostTpmUnsealResult))]
 [JsonSerializable(typeof(Dictionary<string, string>))]
 [JsonSerializable(typeof(IReadOnlyDictionary<string, string>))]
 [JsonSerializable(typeof(string[]))]

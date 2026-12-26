@@ -1,3 +1,5 @@
+using Harbor.HostBridge;
+using Harbor.HostBridge.Tpm2;
 using Harbor.Kernel.Contracts;
 using Harbor.Kernel.SystemTools;
 using Harbor.Sqlite;
@@ -16,6 +18,8 @@ internal sealed partial class CoreApi
     /// <param name="invoke">请求处理器</param>
     private static void MapSecrets(RouteGroupBuilder routes, Func<Func<CoreApi, Task<IResult>>, RequestDelegate> invoke)
     {
+        routes.MapGet("/system/tpm/status", invoke(api =>
+            api.WithAccess(null, () => api.TpmStatus())));
         routes.MapGet("/system/secrets", invoke(api =>
             api.WithAccess("secret-vault", () => api.Secrets())));
         routes.MapPost("/system/secrets", invoke(api =>
@@ -36,6 +40,41 @@ internal sealed partial class CoreApi
     /// 内核密钥服务
     /// </summary>
     private SecretVaultService Vault => context.RequestServices.GetRequiredService<SecretVaultService>();
+
+    /// <summary>
+    /// 查询宿主机特权代理探测到的硬件 TPM 2.0 状态
+    /// </summary>
+    /// <returns>TPM 2.0 状态快照响应</returns>
+    internal async Task<HostTpmStatusPayload> QueryTpmStatusAsync()
+    {
+        if (!hostBridge.IsSocketPresent)
+        {
+            return new HostTpmStatusPayload(false, "/dev/tpmrm0", Error: "HostAgent socket unavailable");
+        }
+
+        try
+        {
+            return await hostBridge.InvokeAsync(
+                "host.tpm.status",
+                "{}",
+                HostBridgeJsonContext.Default.HostTpmStatusPayload,
+                Ct);
+        }
+        catch (Exception ex) when (ex is IOException or HostBridgeException or TimeoutException)
+        {
+            return new HostTpmStatusPayload(false, "/dev/tpmrm0", Error: ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 返回宿主机硬件 TPM 2.0 就绪状态、厂商与固件版本
+    /// </summary>
+    /// <returns>TPM 2.0 JSON 响应</returns>
+    private async Task<IResult> TpmStatus()
+    {
+        var status = await QueryTpmStatusAsync();
+        return Results.Json(status, HostBridgeJsonContext.Default.HostTpmStatusPayload);
+    }
 
     /// <summary>
     /// 读取密钥列表

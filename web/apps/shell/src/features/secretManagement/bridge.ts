@@ -156,22 +156,39 @@ export function createSecretManagementBridge(options: {
         }),
       );
     });
+  let cachedTpmReady: boolean | undefined;
+  async function loadTpmReady(): Promise<boolean> {
+    if (cachedTpmReady !== undefined) return cachedTpmReady;
+    try {
+      const status = await send<{ available?: boolean } | undefined>(
+        "/api/system/tpm/status",
+        "GET",
+      );
+      cachedTpmReady = status?.available === true;
+    } catch {
+      cachedTpmReady = false;
+    }
+    return cachedTpmReady;
+  }
   return {
     async access() {
       ensure();
+      const tpmReady = await loadTpmReady();
       return {
         mfaRequired: false,
-        tpmReady: false,
-        // Software mode is already understood on the wire, ahead of the SDK union.
-        activeProtectionMode: "software" as DesktopSecretAccess["activeProtectionMode"],
+        tpmReady,
+        activeProtectionMode: (tpmReady
+          ? "tpm2"
+          : "software") as DesktopSecretAccess["activeProtectionMode"],
         hasUsbKey: false,
-        hasMasterPassword: true,
+        hasMasterPassword: !tpmReady,
         canUseUsbKey: false,
         canSetPassword: true,
       };
     },
     async list(query) {
       const term = query.search?.toLowerCase();
+      const tpmReady = await loadTpmReady();
       const rows = (await load()).filter(
         (row) =>
           query.view !== "folders" &&
@@ -186,7 +203,7 @@ export function createSecretManagementBridge(options: {
         allowedAppIds: [...row.allowedAppIds],
         path: row.secretKey,
         isDirectory: false,
-        protectionMode: "host-key" as const,
+        protectionMode: (tpmReady ? "tpm2" : "host-key") as "tpm2" | "host-key",
         kind: row.category,
         updatedAt: new Date(row.updatedAtMs).toISOString(),
       }));

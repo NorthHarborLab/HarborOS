@@ -4,6 +4,7 @@ using System.Text.Json.Serialization.Metadata;
 using Harbor.HostBridge;
 using Harbor.HostBridge.Disks;
 using Harbor.HostBridge.Ladder;
+using Harbor.HostBridge.Tpm2;
 
 namespace Harbor.HostAgent;
 
@@ -183,6 +184,12 @@ internal sealed class HostOpsDispatcher(HostRpcRequest request)
                     var authPayload = Read(json.HostLinuxPasswordPayload);
                     return Reply(LinuxPamInterop.Authenticate(authPayload.Username, authPayload.Password),
                         json.HostOperationResult);
+                case "host.tpm.status":
+                    return Reply(await HostTpmService.GetStatusAsync(ct), json.HostTpmStatusPayload);
+                case "host.tpm.seal":
+                    return Reply(await HostTpmService.SealAsync(Read(json.HostTpmSealRequest), ct), json.HostTpmSealResult);
+                case "host.tpm.unseal":
+                    return Reply(await HostTpmService.UnsealAsync(Read(json.HostTpmUnsealRequest), ct), json.HostTpmUnsealResult);
                 case "host.pam.chauthtok":
                     var chPayload = Read(json.HostLinuxPasswordPayload);
                     return Reply(LinuxPamInterop.ChangePassword(chPayload.Username, chPayload.Password, chPayload.NewPassword ?? string.Empty),

@@ -8,6 +8,7 @@ import {
   Pin,
   Search,
   Settings,
+  UserRound,
   X,
 } from "lucide-vue-next";
 import type { AppManifest } from "@desktop/core";
@@ -56,6 +57,7 @@ const emit = defineEmits<{
   open: [app: AppManifest];
   pin: [app: AppManifest];
   newTab: [];
+  profile: [];
   settings: [];
   lock: [];
   close: [];
@@ -190,7 +192,12 @@ onBeforeUnmount(() => {
 <template>
   <section class="start-menu" aria-label="开始菜单" @keydown.esc.stop="emit('close')">
     <aside class="start-account">
-      <div class="account-profile">
+      <button
+        type="button"
+        class="account-profile"
+        data-testid="start-menu-profile-card"
+        @click="emit('profile')"
+      >
         <span class="account-avatar">
           <img v-if="avatarUrl" :src="avatarUrl" alt="我的头像" @error="avatarUrl = ''" />
           <span v-else aria-hidden="true">{{ initial }}</span>
@@ -202,8 +209,11 @@ onBeforeUnmount(() => {
           }}<template v-if="user.linuxUid !== undefined"> · UID {{ user.linuxUid }}</template></span
         >
         <span v-if="user?.email" class="account-email">{{ user.email }}</span>
-      </div>
+      </button>
       <div class="account-actions">
+        <button type="button" data-testid="start-menu-profile" @click="emit('profile')">
+          <UserRound :size="18" />{{ labels.profile }}
+        </button>
         <button type="button" data-testid="start-menu-settings" @click="emit('settings')">
           <Settings :size="18" />{{ labels.settings }}
         </button>
@@ -437,8 +447,18 @@ onBeforeUnmount(() => {
   flex-direction: column;
   align-items: flex-start;
   gap: 6px;
+  width: 100%;
   min-width: 0;
-  padding: 0 8px;
+  padding: 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.account-profile:hover {
+  background: var(--control-hover);
 }
 .account-avatar {
   overflow: hidden;

@@ -1,6 +1,7 @@
 import { normalizeLocale, type SettingsTab, type SupportedLocale } from "./types";
 
 export interface ShellLabels {
+  profile: string;
   settings: string;
   lock: string;
   applications: string;
@@ -29,6 +30,7 @@ export interface ShellLabels {
 }
 
 const ZH: ShellLabels = {
+  profile: "个人中心",
   settings: "设置",
   lock: "锁屏",
   applications: "应用",
@@ -54,6 +56,7 @@ const ZH: ShellLabels = {
   cancel: "取消",
   saved: "已保存",
   tabs: {
+    profile: "个人中心",
     personalization: "个性化",
     locale: "语言与时区",
     storage: "应用数据",
@@ -64,6 +67,7 @@ const ZH: ShellLabels = {
 };
 
 const EN: ShellLabels = {
+  profile: "Personal Center",
   settings: "Settings",
   lock: "Lock",
   applications: "Applications",
@@ -89,6 +93,7 @@ const EN: ShellLabels = {
   cancel: "Cancel",
   saved: "Saved",
   tabs: {
+    profile: "Personal Center",
     personalization: "Personalization",
     locale: "Language & Time Zone",
     storage: "App Data",
