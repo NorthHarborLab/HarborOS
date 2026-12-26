@@ -14,12 +14,15 @@ import { client } from "../api";
 
 const messages = {
   "zh-CN": {
-    manual: "连接时在终端输入",
-    hint: "自动登录和 SFTP 传输需要密钥库凭据。主机档案仅保存凭据引用。",
+    placeholder: "请选择密钥库加密凭据引用…",
+    emptyHint: "当前未读取到可用密钥引用，请先在「密钥管理」模块创建加密凭据。",
+    hint: "安全策略：本工作台绝不接收或持久化任何明文 SSH 私钥与口令，连接与 SFTP 传输期间仅在匿名内存描述符（memfd）中瞬时解密。",
   },
   "en-US": {
-    manual: "Prompt in terminal",
-    hint: "Automatic sign-in and SFTP require vault credentials. Profiles store references only.",
+    placeholder: "Select a vault credential reference…",
+    emptyHint:
+      "No vault credentials found. Create an encrypted credential in Secret Management first.",
+    hint: "Security policy: plaintext SSH keys and passwords are never stored; credentials are decrypted transiently in memfd during connection and SFTP.",
   },
 };
 const language = ref("zh-CN");
@@ -103,8 +106,7 @@ function resetToSnapshot(): void {
 
 function handleConfirm(): void {
   if (props.busy) return;
-  if (!draft.value.secretReference) draft.value.passphraseSecretReference = "";
-  const errors = validateRemoteHostDraft(draft.value, props.editing);
+  const errors = validateRemoteHostDraft(draft.value);
   fieldErrors.value = errors;
   if (Object.keys(errors).length > 0) {
     return;
@@ -240,6 +242,7 @@ function handleConfirm(): void {
         <span class="ht-field-label-row">
           <span class="ht-field-label">
             {{ draft.authType === "private-key" ? "SSH 私钥密钥库引用" : "SSH 密码密钥库引用" }}
+            <em class="ht-req">*</em>
           </span>
           <button
             type="button"
@@ -259,7 +262,7 @@ function handleConfirm(): void {
           data-testid="remote-host-secret-select"
           @change="clearFieldError('secretReference')"
         >
-          <option value="">{{ labels.manual }}</option>
+          <option value="">{{ labels.placeholder }}</option>
           <option v-for="opt in mergedSecretOptions" :key="opt.reference" :value="opt.reference">
             {{ opt.label }} ({{ opt.reference }})
           </option>
@@ -267,9 +270,12 @@ function handleConfirm(): void {
         <small v-if="fieldErrors.secretReference" class="ht-field-error" role="alert">
           {{ fieldErrors.secretReference }}
         </small>
+        <small v-else-if="mergedSecretOptions.length === 0" class="ht-field-hint">
+          {{ labels.emptyHint }}
+        </small>
       </label>
 
-      <label v-if="draft.authType === 'private-key' && draft.secretReference" class="field">
+      <label v-if="draft.authType === 'private-key'" class="field">
         <span class="ht-field-label">私钥保护口令引用（可选）</span>
         <select
           v-model="draft.passphraseSecretReference"

@@ -31,3 +31,4 @@ Thumbs.db
 /.codex-tmp/
 /.pnpm-store/
 .codegraph/
+docs/blueprint

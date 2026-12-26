@@ -172,7 +172,7 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
             MapExtended(routes);
             MapV2Endpoints(routes);
             routes.MapGet("/context", Handle(null, ContextAsync));
-            routes.MapGet("/secrets/{secretKey}", Handle("secrets.read", SecretAsync));
+            routes.MapGet("/secrets/{**secretKey}", Handle("secrets.read", SecretAsync));
             routes.MapPost("/notifications/send", Handle("notifications.send", NotifyAsync));
             routes.MapPost("/ai/chat", Handle("ai.invoke", ChatAsync));
             routes.MapGet("/workspace/list", Handle("workspace.read", (context, _) => WorkspaceAsync(context, list: true)));
@@ -339,9 +339,31 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
     /// <returns>密钥响应</returns>
     private async Task<IResult> SecretAsync(HttpContext context, HarborSdkContextResponse identity)
     {
-        var key = context.Request.RouteValues["secretKey"] as string;
-        var record = await secretVault.Resolve(key, null, identity.AppId, context.RequestAborted);
+        var rawKey = context.Request.RouteValues["secretKey"] as string;
+        var key = string.IsNullOrWhiteSpace(rawKey) ? null : Uri.UnescapeDataString(rawKey);
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            return Error(context, 400, "invalid_request");
+        }
+
         context.Response.Headers.CacheControl = "no-store";
+        if (string.Equals(identity.AppId, "host-terminal", StringComparison.Ordinal))
+        {
+            var caller = supervisor.CallerOrLast(identity.AppId, context.Request.Headers[HarborAppHost.HeaderTraceId]);
+            var plaintext = caller is { AccountId: > 0 }
+                ? await secretVault.ResolveTerminalSecretRawAsync(
+                    key,
+                    "account:" + caller.AccountId.ToString(CultureInfo.InvariantCulture),
+                    context.RequestAborted)
+                : await secretVault.TryResolveReferenceAsync(key, null, context.RequestAborted);
+            return plaintext is null
+                ? Error(context, 404, "not_found")
+                : Results.Json(
+                    new HarborSdkSecretResponse(key, plaintext),
+                    HarborAppSdkJsonContext.Default.HarborSdkSecretResponse);
+        }
+
+        var record = await secretVault.Resolve(key, null, identity.AppId, context.RequestAborted);
         return record == null ? Error(context, 404, "not_found") :
             Results.Json(new HarborSdkSecretResponse(record.SecretKey, record.Plaintext), HarborAppSdkJsonContext.Default.HarborSdkSecretResponse);
     }
