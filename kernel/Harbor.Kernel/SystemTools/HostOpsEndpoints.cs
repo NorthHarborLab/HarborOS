@@ -23,10 +23,14 @@ internal sealed partial class CoreApi
     {
         routes.MapGet("/system/host/services", invoke(api =>
             api.WithAccess("harbor-services", () => api.HostResult(api.HostServices))));
+        routes.MapGet("/system/host/services/{unit}/detail", invoke(api =>
+            api.WithAccess("harbor-services", () => api.HostResult(api.HostUnitDetail))));
         routes.MapGet("/system/host/services/{unit}/logs", invoke(api =>
             api.WithAccess("harbor-services", () => api.HostResult(api.HostUnitLogs))));
         routes.MapPost("/system/host/services/{unit}/action", invoke(api =>
             api.WithSudoAccess("harbor-services", () => api.HostResult(api.HostServiceAction), "host.service.action")));
+        routes.MapPost("/system/host/services/daemon-reload", invoke(api =>
+            api.WithSudoAccess("harbor-services", () => api.HostResult(api.HostServiceDaemonReload), "host.service.daemon-reload")));
         routes.MapGet("/system/host/apt/packages", invoke(api =>
             api.WithAccess("harbor-apt", () => api.HostResult(api.HostPackages))));
         routes.MapGet("/system/host/apt/sources", invoke(api =>
@@ -93,7 +97,7 @@ internal sealed partial class CoreApi
     private string HostUnit => context.Request.RouteValues["unit"] as string ?? "";
 
     /// <summary>
-    /// 查询服务状态
+    /// 查询服务状态与汇总内存占用
     /// </summary>
     /// <returns>服务和连接状态</returns>
     private async Task<IResult> HostServices()
@@ -105,7 +109,37 @@ internal sealed partial class CoreApi
         var items = connected ? await HostBridge.InvokeAsync("host.services.list",
             JsonSerializer.Serialize(input, json.HostServiceQueryPayload), json.HostServiceEntryArray, Ct) :
             await HostCommandRunner.ServicesAsync(input, Ct);
-        return Results.Json(new HostServiceListResponse(items, connected), KernelJsonContext.Default.HostServiceListResponse);
+        var totalMemory = 0L;
+        foreach (var item in items)
+        {
+            if (item.MemoryCurrentBytes is > 0)
+            {
+                totalMemory += item.MemoryCurrentBytes.Value;
+            }
+        }
+        return Results.Json(new HostServiceListResponse(items, connected, totalMemory), KernelJsonContext.Default.HostServiceListResponse);
+    }
+
+    /// <summary>
+    /// 查询单个服务的实时指标与 Unit 配置文件正文
+    /// </summary>
+    /// <returns>服务详情响应</returns>
+    private async Task<IResult> HostUnitDetail()
+    {
+        var unit = HostUnit;
+        if (!HostCommandRunner.ValidUnit(unit))
+        {
+            return Error();
+        }
+        var json = HostBridgeJsonContext.Default;
+        var detail = HostBridge.IsSocketPresent
+            ? await HostBridge.InvokeAsync("host.services.detail",
+                JsonSerializer.Serialize(new HostServiceDetailPayload(unit), json.HostServiceDetailPayload),
+                json.HostServiceDetailEntry, Ct)
+            : await HostSystemdInspector.Shared.GetDetailAsync(unit, Ct);
+        return detail == null
+            ? Error(404, "not_found")
+            : Results.Json(detail, KernelJsonContext.Default.HostServiceDetailEntry);
     }
 
     /// <summary>
@@ -134,7 +168,7 @@ internal sealed partial class CoreApi
     {
         var input = await Read(KernelJsonContext.Default.HostServiceActionInput);
         var unit = AuditTarget = HostUnit;
-        if (!HostCommandRunner.ValidUnit(unit) || input.Action is not ("start" or "stop" or "restart" or "enable" or "disable"))
+        if (!HostCommandRunner.ValidUnit(unit) || input.Action is not ("start" or "stop" or "restart" or "reload" or "enable" or "disable"))
         {
             return Error();
         }
@@ -145,6 +179,23 @@ internal sealed partial class CoreApi
         var json = HostBridgeJsonContext.Default;
         var result = await HostBridge.InvokeAsync("host.services.action",
             JsonSerializer.Serialize(new HostServiceActionPayload(unit, input.Action), json.HostServiceActionPayload),
+            json.HostActionResultPayload, Ct);
+        return Results.Json(result, KernelJsonContext.Default.HostActionResultPayload);
+    }
+
+    /// <summary>
+    /// 重载宿主机 systemd 守护进程单元配置
+    /// </summary>
+    /// <returns>命令执行响应</returns>
+    private async Task<IResult> HostServiceDaemonReload()
+    {
+        AuditTarget = "systemd";
+        if (!HostBridge.IsSocketPresent)
+        {
+            return Error(503, "host_bridge_unavailable");
+        }
+        var json = HostBridgeJsonContext.Default;
+        var result = await HostBridge.InvokeAsync("host.services.daemon-reload", null,
             json.HostActionResultPayload, Ct);
         return Results.Json(result, KernelJsonContext.Default.HostActionResultPayload);
     }
@@ -498,48 +549,13 @@ internal static class HostCommandRunner
         result.Ok ? result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries) : [];
 
     /// <summary>
-    /// 查询服务状态与自启设置
+    /// 查询服务状态、自启设置与实时 PID、内存、CPU 指标
     /// </summary>
     /// <param name="query">筛选条件</param>
     /// <param name="ct">取消信号</param>
     /// <returns>匹配的服务</returns>
-    internal static async Task<HostServiceEntry[]> ServicesAsync(HostServiceQueryPayload query, CancellationToken ct)
-    {
-        var units = await RunAsync("systemctl",
-            ["list-units", "--type=service", "--all", "--no-pager", "--no-legend", "--plain"], ct,
-            accept: line => line.Contains(query.Search ?? "", StringComparison.OrdinalIgnoreCase));
-        if (!units.Ok)
-        {
-            return [];
-        }
-        var files = await RunAsync("systemctl", ["list-unit-files", "--type=service", "--no-pager", "--no-legend"],
-            ct, accept: _ => true);
-        var states = new Dictionary<string, string>();
-        foreach (var line in Lines(files))
-        {
-            var fields = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (fields.Length >= 2)
-            {
-                states[fields[0]] = fields[1];
-            }
-        }
-        var items = new List<HostServiceEntry>();
-        var search = query.Search ?? "";
-        foreach (var line in Lines(units))
-        {
-            var f = line.Split(' ', 5, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            if (f.Length >= 4 && (string.IsNullOrEmpty(query.ActiveState) || f[2] == query.ActiveState))
-            {
-                var description = f.ElementAtOrDefault(4) ?? "";
-                if (f[0].Contains(search, StringComparison.OrdinalIgnoreCase) ||
-                    description.Contains(search, StringComparison.OrdinalIgnoreCase))
-                {
-                    items.Add(new(f[0], f[1], f[2], f[3], description, states.GetValueOrDefault(f[0], "")));
-                }
-            }
-        }
-        return items.ToArray();
-    }
+    internal static Task<HostServiceEntry[]> ServicesAsync(HostServiceQueryPayload query, CancellationToken ct) =>
+        HostSystemdInspector.Shared.ListServicesAsync(query, ct);
 
     /// <summary>
     /// 读取单元尾部日志

@@ -193,6 +193,8 @@ const [ServiceGrid, gridApi] = useVbenVxeGrid<DesktopHostServiceItem>({
   gridOptions: {
     columns: hostServiceColumns(),
     height: "100%",
+    cellConfig: { height: 48, padding: false },
+    headerCellConfig: { height: 36, padding: false },
     rowConfig: { keyField: "unitName", isHover: true },
     showOverflow: "ellipsis",
     showHeaderOverflow: "ellipsis",

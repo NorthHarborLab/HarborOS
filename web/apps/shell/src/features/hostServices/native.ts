@@ -57,6 +57,7 @@ export function nativeClient(options: HostAccess, resource: string) {
 }
 export interface ServiceList {
   agentConnected: boolean;
+  totalMemoryBytes?: number;
   items: {
     unit: string;
     loadState: string;
@@ -64,6 +65,11 @@ export interface ServiceList {
     subState: string;
     description: string;
     enabledState: string;
+    mainPid?: number;
+    memoryCurrentBytes?: number | null;
+    cpuUsageNanoseconds?: number | null;
+    cpuUsagePercent?: number | null;
+    activeSince?: string | null;
   }[];
 }
 export function serviceItem(s: ServiceList["items"][number]) {
@@ -75,11 +81,20 @@ export function serviceItem(s: ServiceList["items"][number]) {
     activeState: s.activeState,
     subState: s.subState,
     unitFileState: s.enabledState,
-    mainPid: 0,
-    memoryCurrentBytes: null,
-    cpuUsageNanoseconds: null,
-    cpuUsagePercent: null,
-    activeSince: null,
+    mainPid: typeof s.mainPid === "number" && Number.isFinite(s.mainPid) ? Math.max(0, s.mainPid) : 0,
+    memoryCurrentBytes:
+      typeof s.memoryCurrentBytes === "number" && Number.isFinite(s.memoryCurrentBytes)
+        ? s.memoryCurrentBytes
+        : null,
+    cpuUsageNanoseconds:
+      typeof s.cpuUsageNanoseconds === "number" && Number.isFinite(s.cpuUsageNanoseconds)
+        ? s.cpuUsageNanoseconds
+        : null,
+    cpuUsagePercent:
+      typeof s.cpuUsagePercent === "number" && Number.isFinite(s.cpuUsagePercent)
+        ? s.cpuUsagePercent
+        : null,
+    activeSince: typeof s.activeSince === "string" && s.activeSince.length > 0 ? s.activeSince : null,
   };
 }
 export function pageItems<T>(items: T[], page = 1, pageSize = 50) {

@@ -100,4 +100,63 @@ describe("hostServices shell bridge and catalog boundary", () => {
     });
     await expect(bridge.control(unit, "stop")).rejects.toThrow("denied");
   });
+  it("maps live PID, memory, CPU telemetry, summary totalMemoryBytes, and numeric sorting", async () => {
+    reply("host/services", {
+      agentConnected: true,
+      totalMemoryBytes: 102_400,
+      items: [
+        {
+          unit: "alpha.service",
+          loadState: "loaded",
+          activeState: "active",
+          subState: "running",
+          description: "Alpha service",
+          enabledState: "enabled",
+          mainPid: 111,
+          memoryCurrentBytes: 20_480,
+          cpuUsageNanoseconds: 1_000_000,
+          cpuUsagePercent: 1.5,
+          activeSince: "2026-12-26T00:00:00.0000000Z",
+        },
+        {
+          unit: "beta.service",
+          loadState: "loaded",
+          activeState: "active",
+          subState: "running",
+          description: "Beta service",
+          enabledState: "enabled",
+          mainPid: 222,
+          memoryCurrentBytes: 81_920,
+          cpuUsageNanoseconds: 5_000_000,
+          cpuUsagePercent: 4.2,
+          activeSince: "2026-12-26T00:00:00.0000000Z",
+        },
+        {
+          unit: "idle.service",
+          loadState: "loaded",
+          activeState: "inactive",
+          subState: "dead",
+          description: "Idle service",
+          enabledState: "disabled",
+          mainPid: 0,
+          memoryCurrentBytes: null,
+          cpuUsageNanoseconds: null,
+          cpuUsagePercent: null,
+          activeSince: null,
+        },
+      ],
+    });
+    const byMem = await bridge.list({ state: "all", sortBy: "memory", sortOrder: "desc" });
+    expect(byMem.summary.totalMemoryBytes).toBe(102_400);
+    expect(byMem.items.map((i) => i.unitName)).toEqual([
+      "beta.service",
+      "alpha.service",
+      "idle.service",
+    ]);
+    expect(byMem.items[0]).toMatchObject({
+      mainPid: 222,
+      memoryCurrentBytes: 81_920,
+      cpuUsagePercent: 4.2,
+    });
+  });
 });

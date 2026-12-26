@@ -27,13 +27,45 @@ public sealed record HostServiceQueryPayload(
 /// <param name="SubState">运行子状态</param>
 /// <param name="Description">服务说明文本</param>
 /// <param name="EnabledState">开机自启配置状态</param>
+/// <param name="MainPid">当前主进程 PID</param>
+/// <param name="MemoryCurrentBytes">当前 cgroup 或进程常驻内存字节数</param>
+/// <param name="CpuUsageNanoseconds">累计 CPU 纳秒数</param>
+/// <param name="CpuUsagePercent">实时差分计算得到的 CPU 使用率百分比</param>
+/// <param name="ActiveSince">服务本次进入活跃状态的 UTC ISO8601 时间戳</param>
 public sealed record HostServiceEntry(
     string Unit,
     string LoadState,
     string ActiveState,
     string SubState,
     string Description,
-    string EnabledState);
+    string EnabledState,
+    int MainPid = 0,
+    long? MemoryCurrentBytes = null,
+    long? CpuUsageNanoseconds = null,
+    double? CpuUsagePercent = null,
+    string? ActiveSince = null);
+
+/// <summary>
+/// 描述宿主机 systemd 单元详情读取请求载荷
+/// </summary>
+/// <param name="Unit">目标单元名称</param>
+public sealed record HostServiceDetailPayload(
+    string Unit);
+
+/// <summary>
+/// 描述单个宿主机 systemd 服务单元详情与 Unit 配置文件正文
+/// </summary>
+/// <param name="Service">服务运行状态与实时资源指标</param>
+/// <param name="FragmentPath">Unit 文件路径</param>
+/// <param name="ExecMainStatus">主进程最近退出码</param>
+/// <param name="CpuTimeMs">累计 CPU 毫秒数</param>
+/// <param name="UnitFileContent">Unit 配置文件正文</param>
+public sealed record HostServiceDetailEntry(
+    HostServiceEntry Service,
+    string? FragmentPath,
+    int? ExecMainStatus,
+    long? CpuTimeMs,
+    string UnitFileContent);
 
 /// <summary>
 /// 描述宿主机 systemd 单元日志读取请求载荷
@@ -48,7 +80,7 @@ public sealed record HostServiceLogsPayload(
 /// 描述宿主机 systemd 单元状态变更请求载荷
 /// </summary>
 /// <param name="Unit">目标单元名称</param>
-/// <param name="Action">执行动作 (start, stop, restart, enable, disable)</param>
+/// <param name="Action">执行动作 (start, stop, restart, reload, enable, disable, daemon-reload)</param>
 public sealed record HostServiceActionPayload(
     string Unit,
     string Action);

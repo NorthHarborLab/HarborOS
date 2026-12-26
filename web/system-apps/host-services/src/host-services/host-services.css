@@ -602,13 +602,24 @@ textarea {
   fill: currentColor;
 }
 
+.hs-grid-wrap .vxe-body--column > .vxe-cell {
+  padding-block: 7px;
+}
+
+.hs-grid-wrap .vxe-body--column > .vxe-cell > .vxe-cell--wrapper {
+  width: 100%;
+  min-width: 0;
+}
+
 .hs-unit-cell {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  justify-content: center;
   gap: 1px;
+  width: 100%;
   min-width: 0;
-  padding: 2px 0;
+  padding: 0;
 }
 
 .hs-unit-link {
@@ -619,7 +630,7 @@ textarea {
   color: var(--text-strong);
   font-size: 13px;
   font-weight: 600;
-  line-height: 18px;
+  line-height: 16px;
   text-align: left;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -636,7 +647,7 @@ textarea {
   max-width: 100%;
   color: var(--text-muted);
   font-size: 12px;
-  line-height: 16px;
+  line-height: 14px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -688,9 +699,10 @@ textarea {
   flex-direction: column;
   align-items: flex-end;
   justify-content: center;
-  gap: 4px;
+  gap: 3px;
   width: 100%;
   min-width: 0;
+  padding: 0;
 }
 
 .hs-cpu-value {

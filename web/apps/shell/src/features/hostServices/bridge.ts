@@ -5,7 +5,6 @@ import {
   pageItems,
   required,
   ensureSuccess,
-  unavailable,
   type ActionResult,
   type ServiceList,
 } from "./native";
@@ -37,14 +36,23 @@ export function createHostServicesBridge(options: {
   const root = "/api/system/host/services";
   const favorites = new Set<string>();
   async function services(search?: string) {
-    const { items, agentConnected } = await api.get<ServiceList>(root, { search });
+    const { items, agentConnected, totalMemoryBytes } = await api.get<ServiceList>(root, { search });
+    const mapped = items.map((s) => ({
+      ...serviceItem(s),
+      favorite: favorites.has(s.unit),
+      canControl: agentConnected && api.can("control"),
+    }));
+    const computedMemory = mapped.reduce(
+      (sum, item) => sum + (item.memoryCurrentBytes !== null && item.memoryCurrentBytes > 0 ? item.memoryCurrentBytes : 0),
+      0,
+    );
     return {
       hostAgentConnected: agentConnected,
-      items: items.map((s) => ({
-        ...serviceItem(s),
-        favorite: favorites.has(s.unit),
-        canControl: agentConnected && api.can("control"),
-      })),
+      totalMemoryBytes:
+        typeof totalMemoryBytes === "number" && Number.isFinite(totalMemoryBytes) && totalMemoryBytes > 0
+          ? totalMemoryBytes
+          : computedMemory,
+      items: mapped,
     };
   }
   async function find(unit: string) {
@@ -52,25 +60,67 @@ export function createHostServicesBridge(options: {
   }
   return {
     async list(q = {}) {
-      const { items, hostAgentConnected } = await services(q.search);
-      const running = items.filter((i) => i.activeState === "active"),
-        failed = items.filter((i) => i.activeState === "failed"),
-        enabled = items.filter((i) => i.unitFileState === "enabled"),
-        starred = items.filter((i) => i.favorite);
-      const filtered = {
+      const { items, hostAgentConnected, totalMemoryBytes } = await services();
+      const isRunning = (state: string) => state === "active" || state === "reloading";
+      const running = items.filter((i) => isRunning(i.activeState));
+      const failed = items.filter((i) => i.activeState === "failed");
+      const enabled = items.filter((i) => /^enabled/i.test(i.unitFileState));
+      const starred = items.filter((i) => i.favorite);
+      const stateFiltered = {
         all: items,
         running,
         failed,
         enabled,
         favorites: starred,
-        inactive: items.filter((i) => i.activeState === "inactive"),
+        inactive: items.filter((i) => !isRunning(i.activeState) && i.activeState !== "failed"),
       }[q.state ?? "all"];
-      const key = q.sortBy === "cpu" || q.sortBy === "memory" ? "unitName" : q.sortBy;
-      if (key)
-        filtered.sort(
-          (a, b) =>
-            String(a[key]).localeCompare(String(b[key])) * (q.sortOrder === "desc" ? -1 : 1),
-        );
+      const needle = (q.search ?? "").trim().toLowerCase();
+      const filtered = needle
+        ? stateFiltered.filter(
+            (item) =>
+              item.unitName.toLowerCase().includes(needle) ||
+              item.displayName.toLowerCase().includes(needle) ||
+              item.description.toLowerCase().includes(needle),
+          )
+        : [...stateFiltered];
+      const descending = q.sortOrder === "desc";
+      const sortBy = q.sortBy ?? "favorite";
+      filtered.sort((a, b) => {
+        if (sortBy === "memory") {
+          const left = a.memoryCurrentBytes;
+          const right = b.memoryCurrentBytes;
+          if (left === null && right === null) return a.unitName.localeCompare(b.unitName);
+          if (left === null) return 1;
+          if (right === null) return -1;
+          return left !== right
+            ? (left - right) * (descending ? -1 : 1)
+            : a.unitName.localeCompare(b.unitName);
+        }
+        if (sortBy === "cpu") {
+          const left = a.cpuUsagePercent;
+          const right = b.cpuUsagePercent;
+          if (left === null && right === null) return a.unitName.localeCompare(b.unitName);
+          if (left === null) return 1;
+          if (right === null) return -1;
+          return left !== right
+            ? (left - right) * (descending ? -1 : 1)
+            : a.unitName.localeCompare(b.unitName);
+        }
+        if (sortBy === "favorite") {
+          const diff = Number(a.favorite) - Number(b.favorite);
+          return diff !== 0
+            ? diff * (descending ? -1 : 1)
+            : a.unitName.localeCompare(b.unitName);
+        }
+        if (sortBy === "unitFileState") {
+          const diff = Number(/^enabled/i.test(a.unitFileState)) - Number(/^enabled/i.test(b.unitFileState));
+          if (diff !== 0) return diff * (descending ? -1 : 1);
+          const stateDiff = a.unitFileState.localeCompare(b.unitFileState);
+          return stateDiff !== 0 ? stateDiff : a.unitName.localeCompare(b.unitName);
+        }
+        const cmp = String(a[sortBy]).localeCompare(String(b[sortBy]));
+        return cmp !== 0 ? cmp * (descending ? -1 : 1) : a.unitName.localeCompare(b.unitName);
+      });
       return {
         hostAgentConnected,
         summary: {
@@ -79,17 +129,30 @@ export function createHostServicesBridge(options: {
           failed: failed.length,
           enabled: enabled.length,
           favorites: starred.length,
+          totalMemoryBytes,
         },
         ...pageItems(filtered, q.page, q.pageSize),
       };
     },
     async detail(unit) {
+      const response = await api.get<{
+        service: ServiceList["items"][number];
+        fragmentPath: string | null;
+        execMainStatus: number | null;
+        cpuTimeMs: number | null;
+        unitFileContent: string;
+      }>(root + "/" + encodeURIComponent(unit) + "/detail");
+      const mapped = serviceItem(response.service);
       return {
-        service: await find(unit),
-        fragmentPath: null,
-        execMainStatus: null,
-        cpuTimeMs: null,
-        unitFileContent: "",
+        service: {
+          ...mapped,
+          favorite: favorites.has(mapped.unitName),
+          canControl: api.can("control"),
+        },
+        fragmentPath: response.fragmentPath ?? null,
+        execMainStatus: response.execMainStatus ?? null,
+        cpuTimeMs: response.cpuTimeMs ?? null,
+        unitFileContent: response.unitFileContent ?? "",
       };
     },
     async logs(unit, q = {}) {
@@ -112,7 +175,6 @@ export function createHostServicesBridge(options: {
     },
     async control(unit, action) {
       api.check("control");
-      if (action === "reload") return unavailable();
       ensureSuccess(
         await api.write<ActionResult>(
           root + "/" + encodeURIComponent(unit) + "/action",
@@ -122,7 +184,11 @@ export function createHostServicesBridge(options: {
       );
       return find(unit);
     },
-    daemonReload: unavailable,
+    async daemonReload() {
+      api.check("control");
+      ensureSuccess(await api.write<ActionResult>(root + "/daemon-reload", {}, "control"));
+      return { reloaded: true };
+    },
     async setFavorite(unitName, favorite) {
       api.check();
       if (favorite) favorites.add(unitName);

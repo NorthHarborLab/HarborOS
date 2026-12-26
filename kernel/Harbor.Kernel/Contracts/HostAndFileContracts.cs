@@ -258,9 +258,11 @@ public sealed record ProcessSignalInput(
 /// </summary>
 /// <param name="Items">服务单元列表</param>
 /// <param name="AgentConnected">是否经特权 HostAgent 采集</param>
+/// <param name="TotalMemoryBytes">全部活跃服务占用内存字节汇总</param>
 public sealed record HostServiceListResponse(
     HostServiceEntry[] Items,
-    bool AgentConnected);
+    bool AgentConnected,
+    long TotalMemoryBytes = 0);
 
 /// <summary>
 /// 描述宿主机服务单元尾部日志响应

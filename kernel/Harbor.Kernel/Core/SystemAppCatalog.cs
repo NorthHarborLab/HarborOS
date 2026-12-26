@@ -170,7 +170,7 @@ internal static class SystemAppCatalog
             new("host-services", en ? "Harbor Services" : "系统服务", "system", "host", "harbor:host-services",
                 new(1240, 760), new(860, 540), false, null,
                 en ? "Manage systemd units and view journal logs" : "管理宿主机 systemd 服务状态与单元日志",
-                [], [], true, Version: "1.2.1",
+                [], [], true, Version: "1.2.2",
                 Permissions: ["host.service/read"], OptionalPermissions: ["host.service/control"],
                 Navigation: Nav("host", catHost, "Server", 40, 30),
                 HostServices: true),

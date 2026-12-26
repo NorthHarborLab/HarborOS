@@ -79,16 +79,31 @@ internal sealed class HostOpsDispatcher(HostRpcRequest request)
                         pid, signal.Signal);
                 case "host.services.list":
                     return Reply(await HostCommandRunner.ServicesAsync(Read(json.HostServiceQueryPayload), ct), json.HostServiceEntryArray);
+                case "host.services.detail":
+                    var detailQuery = Read(json.HostServiceDetailPayload);
+                    if (!HostCommandRunner.ValidUnit(detailQuery.Unit))
+                    {
+                        return invalid;
+                    }
+                    var serviceDetail = await HostSystemdInspector.Shared.GetDetailAsync(detailQuery.Unit, ct);
+                    return serviceDetail == null ? new(request.RequestId, false, 404, "not_found")
+                        : Reply(serviceDetail, json.HostServiceDetailEntry);
                 case "host.services.logs":
                     var logs = Read(json.HostServiceLogsPayload);
                     return HostCommandRunner.ValidUnit(logs.Unit) ? Reply(await HostCommandRunner.LogsAsync(logs, ct), json.StringArray) : invalid;
                 case "host.services.action":
                     var service = Read(json.HostServiceActionPayload);
-                    if (!HostCommandRunner.ValidUnit(service.Unit) || service.Action is not ("start" or "stop" or "restart" or "enable" or "disable"))
+                    if (service.Action == "daemon-reload")
+                    {
+                        return Action(await HostCommandRunner.RunAsync("systemctl", ["daemon-reload"], ct), "systemd", "daemon-reload");
+                    }
+                    if (!HostCommandRunner.ValidUnit(service.Unit) || service.Action is not ("start" or "stop" or "restart" or "reload" or "enable" or "disable"))
                     {
                         return invalid;
                     }
                     return Action(await HostCommandRunner.RunAsync("systemctl", [service.Action, service.Unit], ct), service.Unit, service.Action);
+                case "host.services.daemon-reload":
+                    return Action(await HostCommandRunner.RunAsync("systemctl", ["daemon-reload"], ct), "systemd", "daemon-reload");
                 case "host.apt.packages":
                     return Reply(await HostCommandRunner.PackagesAsync(Read(json.HostAptQueryPayload), ct), json.HostAptPackageEntryArray);
                 case "host.apt.sources":

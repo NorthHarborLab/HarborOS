@@ -165,6 +165,8 @@ public readonly record struct UnixPeerCredentials(
 [JsonSerializable(typeof(HostServiceQueryPayload))]
 [JsonSerializable(typeof(HostServiceEntry))]
 [JsonSerializable(typeof(HostServiceEntry[]))]
+[JsonSerializable(typeof(HostServiceDetailPayload))]
+[JsonSerializable(typeof(HostServiceDetailEntry))]
 [JsonSerializable(typeof(HostServiceLogsPayload))]
 [JsonSerializable(typeof(HostServiceActionPayload))]
 [JsonSerializable(typeof(HostActionResultPayload))]

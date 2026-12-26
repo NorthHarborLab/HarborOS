@@ -210,48 +210,13 @@ internal static class HostCommandRunner
         result.Ok ? result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries) : [];
 
     /// <summary>
-    /// 查询服务状态与自启设置
+    /// 查询服务状态、自启设置与实时 PID、内存、CPU 指标
     /// </summary>
     /// <param name="query">筛选条件</param>
     /// <param name="ct">取消信号</param>
     /// <returns>匹配的服务</returns>
-    internal static async Task<HostServiceEntry[]> ServicesAsync(HostServiceQueryPayload query, CancellationToken ct)
-    {
-        var units = await RunAsync("systemctl",
-            ["list-units", "--type=service", "--all", "--no-pager", "--no-legend", "--plain"], ct,
-            accept: line => line.Contains(query.Search ?? "", StringComparison.OrdinalIgnoreCase));
-        if (!units.Ok)
-        {
-            return [];
-        }
-        var files = await RunAsync("systemctl", ["list-unit-files", "--type=service", "--no-pager", "--no-legend"],
-            ct, accept: _ => true);
-        var states = new Dictionary<string, string>();
-        foreach (var line in Lines(files))
-        {
-            var fields = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (fields.Length >= 2)
-            {
-                states[fields[0]] = fields[1];
-            }
-        }
-        var items = new List<HostServiceEntry>();
-        var search = query.Search ?? "";
-        foreach (var line in Lines(units))
-        {
-            var f = line.Split(' ', 5, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            if (f.Length >= 4 && (string.IsNullOrEmpty(query.ActiveState) || f[2] == query.ActiveState))
-            {
-                var description = f.ElementAtOrDefault(4) ?? "";
-                if (f[0].Contains(search, StringComparison.OrdinalIgnoreCase) ||
-                    description.Contains(search, StringComparison.OrdinalIgnoreCase))
-                {
-                    items.Add(new(f[0], f[1], f[2], f[3], description, states.GetValueOrDefault(f[0], "")));
-                }
-            }
-        }
-        return items.ToArray();
-    }
+    internal static Task<HostServiceEntry[]> ServicesAsync(HostServiceQueryPayload query, CancellationToken ct) =>
+        HostSystemdInspector.Shared.ListServicesAsync(query, ct);
 
     /// <summary>
     /// 读取单元尾部日志

@@ -172,6 +172,7 @@ public sealed record KernelErrorResponse(
 [JsonSerializable(typeof(HostResourcesSnapshotDto))]
 [JsonSerializable(typeof(ProcessSignalInput))]
 [JsonSerializable(typeof(HostServiceListResponse))]
+[JsonSerializable(typeof(Harbor.HostBridge.HostServiceDetailEntry))]
 [JsonSerializable(typeof(HostUnitLogsResponse))]
 [JsonSerializable(typeof(HostServiceActionInput))]
 [JsonSerializable(typeof(Harbor.HostBridge.HostActionResultPayload))]
