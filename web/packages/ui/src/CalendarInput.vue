@@ -12,10 +12,13 @@ import {
   calendarMonth,
   inCalendarBounds,
   localToday,
+  matchDateRangePreset,
   orderedRange,
+  resolveDateRangePreset,
   validCalendarValue,
   type DateRange,
   type DateRangePickerProps,
+  type DateRangePreset,
 } from "./calendarPicker";
 import { useCalendarPopover } from "./useCalendarPopover";
 
@@ -23,11 +26,17 @@ defineOptions({ inheritAttrs: false });
 const props = defineProps<
   Omit<DateRangePickerProps, "modelValue"> & { range?: boolean; modelValue?: string | DateRange }
 >();
-const emit = defineEmits<{ commit: [value: DateRange] }>();
+const emit = defineEmits<{ commit: [value: DateRange, presetId?: string] }>();
 const { root, panel, portal, show, close } = useCalendarPopover();
 const panelId = useId();
 const timed = computed(() => props.mode === "datetime" || props.enableTime);
 const label = computed(() => props.ariaLabel || (props.range ? "日期区间" : "日期"));
+const hasPresets = computed(() => Boolean(props.range && props.presets?.length));
+const matchedPreset = computed(() =>
+  props.range
+    ? matchDateRangePreset(props.presets, props.start, props.end, props.activePresetId)
+    : undefined,
+);
 const today = ref("");
 const month = ref("");
 const months = computed(() =>
@@ -120,6 +129,40 @@ function confirm() {
   );
   close(true);
 }
+function isPresetActive(preset: DateRangePreset): boolean {
+  if (pickingEnd.value) return false;
+  if (props.activePresetId) {
+    return (
+      props.activePresetId === preset.id &&
+      startDay.value === (props.start?.slice(0, 10) ?? "") &&
+      endDay.value === (props.end?.slice(0, 10) ?? "")
+    );
+  }
+  const [from, to] = resolveDateRangePreset(preset);
+  return startDay.value === from.slice(0, 10) && endDay.value === to.slice(0, 10);
+}
+function choosePreset(preset: DateRangePreset) {
+  const [from, to] = resolveDateRangePreset(preset);
+  startDay.value = from.slice(0, 10);
+  endDay.value = to.slice(0, 10);
+  pickingEnd.value = false;
+  preview.value = "";
+  if (timed.value) {
+    startTime.value = from.slice(11, 16) || "00:00";
+    endTime.value = to.slice(11, 16) || "23:59";
+    if (validCalendarValue(startDay.value, false)) {
+      month.value = startDay.value.slice(0, 7);
+      if (props.range && month.value === "9999-12") month.value = "9999-11";
+    }
+    if (valid(startValue.value) && valid(endValue.value)) {
+      emit("commit", orderedRange(startValue.value, endValue.value), preset.id);
+      close(true);
+    }
+    return;
+  }
+  emit("commit", [startDay.value, endDay.value], preset.id);
+  close(true);
+}
 function clear() {
   text.value = "";
   emit("commit", ["", ""]);
@@ -178,13 +221,16 @@ function dayClass(day: ReturnType<typeof calendarMonth>["days"][number]) {
       :aria-expanded="Boolean(portal)"
       :aria-controls="portal ? panelId : undefined"
     >
-      <span :data-testid="startTestId" :class="{ empty: !start }">{{
-        start?.replace("T", " ") || placeholderStart || placeholder || "开始日期"
-      }}</span>
-      <span aria-hidden="true">—</span>
-      <span :data-testid="endTestId" :class="{ empty: !end }">{{
-        end?.replace("T", " ") || placeholderEnd || placeholder || "结束日期"
-      }}</span>
+      <span v-if="matchedPreset" class="calendar-preset-badge">{{ matchedPreset.label }}</span>
+      <span class="calendar-range-dates">
+        <span :data-testid="startTestId" :class="{ empty: !start }">{{
+          start?.replace("T", " ") || placeholderStart || placeholder || "开始日期"
+        }}</span>
+        <span aria-hidden="true">—</span>
+        <span :data-testid="endTestId" :class="{ empty: !end }">{{
+          end?.replace("T", " ") || placeholderEnd || placeholder || "结束日期"
+        }}</span>
+      </span>
     </button>
     <input
       v-else
@@ -219,55 +265,70 @@ function dayClass(day: ReturnType<typeof calendarMonth>["days"][number]) {
       ref="panel"
       :id="panelId"
       class="calendar-panel"
-      :class="{ dual: range }"
+      :class="{ dual: range, 'with-presets': hasPresets }"
       role="dialog"
       :aria-label="label"
       popover="manual"
       @keydown.esc.stop.prevent="close(true)"
     >
-      <div class="calendar-months">
-        <div v-for="(page, index) in months" :key="index" class="calendar-month">
-          <div class="calendar-navigation">
-            <div v-if="!index" class="calendar-prev">
-              <button type="button" aria-label="上一年" @click="navigate(-12)">
-                <ChevronsLeft :size="16" />
-              </button>
-              <button type="button" aria-label="上一月" @click="navigate(-1)">
-                <ChevronLeft :size="16" />
+      <div class="calendar-body">
+        <div v-if="hasPresets" class="calendar-presets" role="group" aria-label="快捷日期">
+          <button
+            v-for="preset in presets"
+            :key="preset.id"
+            type="button"
+            class="calendar-preset-btn"
+            :class="{ active: isPresetActive(preset) }"
+            :data-testid="`date-preset-${preset.id}`"
+            @click="choosePreset(preset)"
+          >
+            {{ preset.label }}
+          </button>
+        </div>
+        <div class="calendar-months">
+          <div v-for="(page, index) in months" :key="index" class="calendar-month">
+            <div class="calendar-navigation">
+              <div v-if="!index" class="calendar-prev">
+                <button type="button" aria-label="上一年" @click="navigate(-12)">
+                  <ChevronsLeft :size="16" />
+                </button>
+                <button type="button" aria-label="上一月" @click="navigate(-1)">
+                  <ChevronLeft :size="16" />
+                </button>
+              </div>
+              <strong aria-live="polite">{{ page.title }}</strong>
+              <div v-if="index === months.length - 1" class="calendar-next">
+                <button type="button" aria-label="下一月" @click="navigate(1)">
+                  <ChevronRight :size="16" />
+                </button>
+                <button type="button" aria-label="下一年" @click="navigate(12)">
+                  <ChevronsRight :size="16" />
+                </button>
+              </div>
+            </div>
+            <div class="calendar-week">
+              <span v-for="day in weekdays" :key="day">{{ day }}</span>
+            </div>
+            <div class="calendar-days" @keydown="moveFocus" @mouseleave="preview = ''">
+              <button
+                v-for="day in page.days"
+                :key="day.value"
+                type="button"
+                :class="dayClass(day)"
+                :aria-label="day.outside ? undefined : day.value"
+                :aria-hidden="day.outside || undefined"
+                :aria-pressed="!day.outside && selection.includes(day.value)"
+                :aria-current="day.value === today && !day.outside ? 'date' : undefined"
+                :disabled="day.outside || !inCalendarBounds(day.value, min, max)"
+                @mouseenter="
+                  pickingEnd &&
+                  (preview = !day.outside && inCalendarBounds(day.value, min, max) ? day.value : '')
+                "
+                @click="choose(day.value)"
+              >
+                <span>{{ day.day }}</span>
               </button>
             </div>
-            <strong aria-live="polite">{{ page.title }}</strong>
-            <div v-if="index === months.length - 1" class="calendar-next">
-              <button type="button" aria-label="下一月" @click="navigate(1)">
-                <ChevronRight :size="16" />
-              </button>
-              <button type="button" aria-label="下一年" @click="navigate(12)">
-                <ChevronsRight :size="16" />
-              </button>
-            </div>
-          </div>
-          <div class="calendar-week">
-            <span v-for="day in weekdays" :key="day">{{ day }}</span>
-          </div>
-          <div class="calendar-days" @keydown="moveFocus" @mouseleave="preview = ''">
-            <button
-              v-for="day in page.days"
-              :key="day.value"
-              type="button"
-              :class="dayClass(day)"
-              :aria-label="day.outside ? undefined : day.value"
-              :aria-hidden="day.outside || undefined"
-              :aria-pressed="!day.outside && selection.includes(day.value)"
-              :aria-current="day.value === today && !day.outside ? 'date' : undefined"
-              :disabled="day.outside || !inCalendarBounds(day.value, min, max)"
-              @mouseenter="
-                pickingEnd &&
-                (preview = !day.outside && inCalendarBounds(day.value, min, max) ? day.value : '')
-              "
-              @click="choose(day.value)"
-            >
-              <span>{{ day.day }}</span>
-            </button>
           </div>
         </div>
       </div>

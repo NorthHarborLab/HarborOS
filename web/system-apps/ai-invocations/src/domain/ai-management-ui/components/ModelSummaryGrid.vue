@@ -4,7 +4,7 @@ import EnumTag from "@harbor/desktop-sdk/ui/EnumTag.vue";
 import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
 import { nextTick, onMounted, ref, watch } from "vue";
 import type { connectAi } from "../api";
-import { modelCostLines, modelUsageHeadline } from "../definitions/costPresentation";
+import { modelCostLines } from "../definitions/costPresentation";
 import { modelSummaryColumns } from "../definitions/columns";
 import type { ModelSummaryRow } from "../definitions/types";
 import { exactPercent, formatGroupedDecimal } from "../definitions/usageAnalytics";
@@ -20,10 +20,10 @@ const gridReady = ref(false);
 const [Grid, gridApi] = useVbenVxeGrid<ModelSummaryRow>({
   dataResources: ["ai.usage"],
   gridOptions: {
-    cellConfig: { padding: false, verticalAlign: "center" },
+    cellConfig: { height: 64, padding: false, verticalAlign: "center" },
     columns: modelSummaryColumns(props.readableFields),
-    height: Math.min(300, 84 + (props.rows?.length ?? 0) * 52),
-    maxHeight: 340,
+    headerCellConfig: { height: 38, padding: false },
+    maxHeight: 440,
     pagerConfig: { enabled: false },
     proxyConfig: {
       ajax: {
@@ -52,7 +52,6 @@ watch(
   () => [props.rows, props.readableFields],
   () => {
     gridApi.setGridOptions({
-      height: Math.min(300, 84 + (props.rows?.length ?? 0) * 52),
       columns: modelSummaryColumns(props.readableFields),
     });
     if (gridReady.value) void gridApi.reload();
@@ -68,6 +67,21 @@ async function mountGrid(): Promise<void> {
 
 function modelLabel(row: DesktopAiModelUsageSummary): string {
   return row.model || "未选择模型";
+}
+
+function formattedUsageHeadline(row: DesktopAiModelUsageSummary): string {
+  const measures = [
+    ["images", "张图片"],
+    ["characters", "个计费字符"],
+    ["videoSeconds", "秒"],
+    ["totalTokens", "Tokens"],
+  ] as const;
+  for (const [field, unit] of measures) {
+    if (!props.readableFields.has(field)) continue;
+    const value = row[field];
+    if (typeof value === "string") return `${formatGroupedDecimal(value)} ${unit}`;
+  }
+  return "用量未知";
 }
 
 function rowSuccessRate(row: DesktopAiModelUsageSummary): string | undefined {
@@ -93,14 +107,36 @@ function rowCacheRate(row: DesktopAiModelUsageSummary): string | undefined {
 </script>
 
 <template>
-  <section class="model-summary-section" data-testid="model-summary-grid">
-    <div v-if="rows === undefined" class="section-state">无查看模型汇总的权限</div>
-    <div v-else-if="rows.length === 0" class="section-state">当前筛选范围暂无模型用量</div>
+  <section
+    class="chart-card model-summary-section"
+    aria-labelledby="model-summary-title"
+    data-testid="model-summary-grid"
+  >
+    <template v-if="rows === undefined || rows.length === 0">
+      <header class="section-heading">
+        <div>
+          <h2 id="model-summary-title">按模型汇总</h2>
+          <p>汇总各模型请求次数、执行成功率、Token 明细与已知计费成本</p>
+        </div>
+      </header>
+      <div class="section-state">
+        {{ rows === undefined ? "无查看模型汇总的权限" : "当前筛选范围暂无模型用量" }}
+      </div>
+    </template>
     <Grid v-show="rows !== undefined && rows.length > 0">
+      <template #table-title>
+        <div class="model-summary-heading">
+          <div class="model-summary-title-row">
+            <h2 id="model-summary-title">按模型汇总</h2>
+            <span v-if="rows?.length" class="chart-summary-pill">共 {{ rows.length }} 个模型</span>
+          </div>
+          <p>汇总各模型请求次数、执行成功率、Token 明细与已知计费成本</p>
+        </div>
+      </template>
       <template #identity="{ row }">
         <div class="cell-stack">
-          <strong>{{ modelLabel(row) }}</strong>
-          <span v-if="row.source === 'speech'">配音</span>
+          <strong class="cell-primary-title" :title="modelLabel(row)">{{ modelLabel(row) }}</strong>
+          <span v-if="row.source === 'speech'" class="cell-secondary">配音</span>
           <EnumTag
             v-else
             :dictionaries="dictionaries"
@@ -109,11 +145,17 @@ function rowCacheRate(row: DesktopAiModelUsageSummary): string | undefined {
           />
         </div>
       </template>
+      <template #requests="{ row }">
+        <div class="cell-inline-metric">
+          <strong class="numeric-value">{{ formatGroupedDecimal(row.requestCount) }}</strong>
+          <span class="cell-secondary">次</span>
+        </div>
+      </template>
       <template #result="{ row }">
         <div class="cell-stack compact-stack">
           <div class="inline-values">
             <span class="success-text">{{ formatGroupedDecimal(row.succeededCount) }}</span>
-            <span aria-hidden="true">/</span>
+            <span class="cell-secondary" aria-hidden="true">/</span>
             <span class="danger-text">{{ formatGroupedDecimal(row.failedCount) }}</span>
           </div>
           <span v-if="rowSuccessRate(row)" class="cell-secondary">
@@ -123,7 +165,7 @@ function rowCacheRate(row: DesktopAiModelUsageSummary): string | undefined {
       </template>
       <template #usage="{ row }">
         <div class="cell-stack compact-stack">
-          <strong>{{ modelUsageHeadline(row, readableFields) }}</strong>
+          <strong class="numeric-value">{{ formattedUsageHeadline(row) }}</strong>
           <span
             v-if="
               (row.source === 'ai' || row.source === 'embedding') && row.inputTokens !== undefined
@@ -138,15 +180,29 @@ function rowCacheRate(row: DesktopAiModelUsageSummary): string | undefined {
       </template>
       <template #costs="{ row }">
         <div v-if="modelCostLines(row).length" class="cell-stack compact-stack">
-          <span v-for="line in modelCostLines(row)" :key="line">{{ line }}</span>
+          <span v-for="line in modelCostLines(row)" :key="line" class="numeric-value">{{
+            line
+          }}</span>
         </div>
         <span v-else class="cell-secondary">暂无已知成本</span>
       </template>
       <template #unknown="{ row }">
-        <span>{{ row.costUnknownCount ?? "—" }}</span>
+        <span
+          class="numeric-value"
+          :class="{
+            'cell-secondary': !row.costUnknownCount || row.costUnknownCount === '0',
+            'warning-text': Boolean(row.costUnknownCount && row.costUnknownCount !== '0'),
+          }"
+        >
+          {{
+            row.costUnknownCount !== undefined && row.costUnknownCount !== null
+              ? `${formatGroupedDecimal(row.costUnknownCount)} 笔`
+              : "—"
+          }}
+        </span>
       </template>
-      <template #actions="{ row }"
-        ><div class="table-row-actions">
+      <template #actions="{ row }">
+        <div class="table-row-actions">
           <button
             v-if="row.model"
             class="table-row-action link-button"
@@ -156,8 +212,8 @@ function rowCacheRate(row: DesktopAiModelUsageSummary): string | undefined {
             查看调用记录
           </button>
           <span v-else class="cell-secondary">无法筛选</span>
-        </div></template
-      >
+        </div>
+      </template>
     </Grid>
   </section>
 </template>

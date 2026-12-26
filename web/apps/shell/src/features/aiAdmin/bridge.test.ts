@@ -187,6 +187,27 @@ it("pages recent invocations locally without losing decimal costs or IDs", async
   check(0, "GET", root + "/invocations");
   check(1, "GET", root + "/invocations");
 });
+it("normalizes kernel success status when filtering invocations by succeeded", async () => {
+  const succeededRow = {
+    id: "101",
+    callerSource: "harbor-agent",
+    modelLogicalName: "demo",
+    upstreamModel: "actual",
+    promptTokens: 10,
+    completionTokens: 2,
+    costDecimal: "0",
+    durationMs: 12,
+    status: "success",
+    errorMessage: null,
+    createdAtMs: 2000,
+  };
+  const failedRow = { ...succeededRow, id: "102", status: "failed", createdAtMs: 1000 };
+  reply({ items: [succeededRow, failedRow], totalCostDecimal: "0" });
+  const api = bridge("invocations");
+  const result = await api.invocations({ page: 1, pageSize: 20, status: "succeeded" });
+  expect(result.total).toBe(1);
+  expect(result.items.map((row) => [row.id, row.status])).toEqual([["101", "succeeded"]]);
+});
 it("replaces a new desktop provider code with the kernel ID before creating its model", async () => {
   const api = bridge();
   const empty = { providers: [], models: [] };
@@ -295,7 +316,12 @@ it("retries the Task Center jobs route only when the system route is missing", a
 it("wires cliEngines settings, probing, discovery, quotas and extensions", async () => {
   const cliConfig = [
     { code: "agy" as const, displayName: "Antigravity CLI", enabled: true, executablePath: null },
-    { code: "codex" as const, displayName: "Codex App Server", enabled: true, executablePath: null },
+    {
+      code: "codex" as const,
+      displayName: "Codex App Server",
+      enabled: true,
+      executablePath: null,
+    },
   ];
   const fullConfig = { ...config, cliEngines: cliConfig };
   const probe = { engines: [], capturedAt: "2026-12-26T00:00:00Z", fromCache: false };

@@ -1,102 +1,99 @@
 <script setup lang="ts">
+import type { DateRange, DateRangePreset } from "@harbor/desktop-sdk/ui/calendarPicker";
 import DateRangePicker from "@harbor/desktop-sdk/ui/DateRangePicker.vue";
-import type { DatePreset } from "../definitions/dateRange";
+import { RotateCcw } from "lucide-vue-next";
+import { computed } from "vue";
+import { presetDateRange, type DatePreset } from "../definitions/dateRange";
 import type { InvocationFilters } from "../definitions/types";
 
-defineProps<{
+const props = defineProps<{
   busy?: boolean;
   filters: InvocationFilters;
   modelOptions: string[];
-  sceneOptions: string[];
   showStatus: boolean;
 }>();
+
 const emit = defineEmits<{
-  apply: [];
-  preset: [value: Exclude<DatePreset, "custom">];
+  dateChange: [range: { startDate: string; endDate: string; preset: DatePreset }];
   reset: [];
-  update: [key: "endDate" | "model" | "scene" | "startDate" | "status", value: string];
+  update: [key: "model" | "status", value: string];
 }>();
 
-const presets: Array<{ label: string; value: Exclude<DatePreset, "custom"> }> = [
-  { label: "今天", value: "today" },
-  { label: "昨天", value: "yesterday" },
-  { label: "近 7 天", value: "last-7-days" },
-  { label: "近 30 天", value: "last-30-days" },
+const presetIds: Array<{ id: Exclude<DatePreset, "custom">; label: string }> = [
+  { id: "today", label: "今天" },
+  { id: "yesterday", label: "昨天" },
+  { id: "last-7-days", label: "近 7 天" },
+  { id: "last-30-days", label: "近 30 天" },
 ];
+
+const datePresets: DateRangePreset[] = presetIds.map((item) => ({
+  id: item.id,
+  label: item.label,
+  range: () => {
+    const next = presetDateRange(item.id);
+    return [next.startDate, next.endDate];
+  },
+}));
+
+const resolvedModelOptions = computed(() => {
+  const unique = new Set(props.modelOptions);
+  if (props.filters.model) unique.add(props.filters.model);
+  return [...unique].sort((left, right) => left.localeCompare(right));
+});
+
+function onDateRangeChange(value: DateRange, presetId?: string): void {
+  const [startDate, endDate] = value;
+  if (!startDate || !endDate) return;
+  const matchedPreset = presetIds.some((item) => item.id === presetId)
+    ? (presetId as Exclude<DatePreset, "custom">)
+    : "custom";
+  emit("dateChange", {
+    startDate,
+    endDate,
+    preset: matchedPreset,
+  });
+}
 </script>
 
 <template>
   <section class="invocation-filter-bar" aria-label="调用筛选">
-    <div class="date-filter-row">
-      <div class="date-presets" aria-label="快捷日期">
-        <button
-          v-for="item in presets"
-          :key="item.value"
-          class="filter-chip"
-          :class="{ active: filters.preset === item.value }"
-          type="button"
-          :disabled="busy"
-          @click="emit('preset', item.value)"
-        >
-          {{ item.label }}
-        </button>
-        <button
-          class="filter-chip"
-          :class="{ active: filters.preset === 'custom' }"
-          type="button"
-          :disabled="busy"
-          @click="emit('update', 'startDate', filters.startDate)"
-        >
-          自定义
-        </button>
-      </div>
+    <div class="filter-toolbar-row">
       <div class="date-inputs">
         <DateRangePicker
           aria-label="调用日期范围"
-          :start="filters.startDate"
-          :end="filters.endDate"
+          :active-preset-id="filters.preset === 'custom' ? undefined : filters.preset"
+          :clearable="false"
           :disabled="busy"
-          start-test-id="usage-from-date"
+          :end="filters.endDate"
+          :presets="datePresets"
+          :start="filters.startDate"
           end-test-id="usage-to-date"
-          @update:start="emit('update', 'startDate', $event)"
-          @update:end="emit('update', 'endDate', $event)"
+          start-test-id="usage-from-date"
+          @change="onDateRangeChange"
         />
       </div>
-      <span class="filter-scope">北京时间 · 当前账号</span>
-    </div>
-    <div class="dimension-filter-row">
-      <label class="filter-field">
-        <span>业务</span>
-        <input
-          list="invocation-scenes"
-          placeholder="全部业务或历史编码"
-          :value="filters.scene"
-          :disabled="busy"
-          @input="emit('update', 'scene', ($event.target as HTMLInputElement).value)"
-        />
-        <datalist id="invocation-scenes">
-          <option v-for="item in sceneOptions" :key="item" :value="item" />
-        </datalist>
-      </label>
-      <label class="filter-field">
+
+      <label class="filter-field filter-field--model">
         <span>模型</span>
-        <input
-          list="invocation-models"
-          placeholder="全部模型或历史编码"
-          :value="filters.model"
+        <select
+          aria-label="模型"
+          data-testid="filter-model-select"
           :disabled="busy"
-          @input="emit('update', 'model', ($event.target as HTMLInputElement).value)"
-        />
-        <datalist id="invocation-models">
-          <option v-for="item in modelOptions" :key="item" :value="item" />
-        </datalist>
+          :value="filters.model"
+          @change="emit('update', 'model', ($event.target as HTMLSelectElement).value)"
+        >
+          <option value="">全部模型</option>
+          <option v-for="item in resolvedModelOptions" :key="item" :value="item">{{ item }}</option>
+        </select>
       </label>
-      <label v-if="showStatus" class="filter-field">
+
+      <label v-if="showStatus" class="filter-field filter-field--status">
         <span>状态</span>
         <select
           aria-label="状态"
-          :value="filters.status"
+          data-testid="filter-status-select"
           :disabled="busy"
+          :value="filters.status"
           @change="emit('update', 'status', ($event.target as HTMLSelectElement).value)"
         >
           <option value="">全部状态</option>
@@ -107,18 +104,21 @@ const presets: Array<{ label: string; value: Exclude<DatePreset, "custom"> }> = 
           <option value="unknown">未知</option>
         </select>
       </label>
-      <div class="filter-actions">
-        <button
-          class="button primary"
-          type="button"
-          data-testid="apply-invocation-filters"
-          :disabled="busy"
-          @click="emit('apply')"
-        >
-          {{ busy ? "查询中" : "查询" }}
-        </button>
-        <button class="button" type="button" :disabled="busy" @click="emit('reset')">重置</button>
-      </div>
+
+      <button
+        class="button filter-reset-btn"
+        data-testid="reset-invocation-filters"
+        type="button"
+        :disabled="busy"
+        @click="emit('reset')"
+      >
+        <RotateCcw :size="14" aria-hidden="true" />
+        <span>重置</span>
+      </button>
+
+      <span class="filter-scope" :class="{ busy }">
+        {{ busy ? "正在同步…" : "北京时间 · 当前账号" }}
+      </span>
     </div>
   </section>
 </template>

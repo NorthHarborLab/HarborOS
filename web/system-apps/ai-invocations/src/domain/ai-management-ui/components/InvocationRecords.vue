@@ -9,8 +9,8 @@ import {
   invocationCostHeadline,
   invocationPricingDetails,
   invocationUsageDetails,
-  modelUsageHeadline,
 } from "../definitions/costPresentation";
+import { formatGroupedDecimal } from "../definitions/usageAnalytics";
 
 const props = defineProps<{
   dictionaries: ReturnType<typeof connectAi>["enumDictionaries"];
@@ -28,8 +28,9 @@ const [Grid, gridApi] = useVbenVxeGrid<DesktopAiInvocation>({
     },
   },
   gridOptions: {
-    cellConfig: { padding: false, verticalAlign: "center" },
+    cellConfig: { height: 52, padding: false, verticalAlign: "center" },
     columns: [],
+    headerCellConfig: { height: 38, padding: false },
     height: "100%",
     pagerConfig: { enabled: true, pageSize: 20 },
     proxyConfig: {
@@ -70,6 +71,25 @@ async function initialLoad(): Promise<void> {
 function textValue(value: unknown): string {
   return typeof value === "string" && value ? value : "—";
 }
+
+function formattedUsageHeadline(row: DesktopAiInvocation): string {
+  const measures = [
+    ["images", "张图片"],
+    ["characters", "个计费字符"],
+    ["videoSeconds", "秒"],
+    ["totalTokens", "Tokens"],
+  ] as const;
+  for (const [field, unit] of measures) {
+    if (!props.readableFields.has(field)) continue;
+    const value = row[field];
+    if (typeof value === "string") return `${formatGroupedDecimal(value)} ${unit}`;
+  }
+  return "用量未知";
+}
+
+function formatOptionalCount(value: unknown): string {
+  return typeof value === "string" && value ? formatGroupedDecimal(value) : "未知";
+}
 </script>
 
 <template>
@@ -99,7 +119,7 @@ function textValue(value: unknown): string {
         />
       </template>
       <template #usage="{ row }">
-        <span class="numeric-value">{{ modelUsageHeadline(row, readableFields) }}</span>
+        <span class="numeric-value">{{ formattedUsageHeadline(row) }}</span>
       </template>
       <template #cost="{ row }">
         <div class="cell-stack compact-stack" data-testid="invocation-cost">
@@ -112,16 +132,16 @@ function textValue(value: unknown): string {
           <div v-if="row.source === 'ai'" class="expanded-group">
             <strong>Token 用量</strong>
             <span v-if="readableFields.has('inputTokens')"
-              >输入 {{ row.inputTokens ?? "未知" }}</span
+              >输入 {{ formatOptionalCount(row.inputTokens) }}</span
             >
             <span v-if="readableFields.has('outputTokens')"
-              >输出 {{ row.outputTokens ?? "未知" }}</span
+              >输出 {{ formatOptionalCount(row.outputTokens) }}</span
             >
             <span v-if="readableFields.has('cacheHitInputTokens')">
-              缓存命中 {{ row.cacheHitInputTokens ?? "未知" }}
+              缓存命中 {{ formatOptionalCount(row.cacheHitInputTokens) }}
             </span>
             <span v-if="readableFields.has('cacheMissInputTokens')">
-              缓存未命中 {{ row.cacheMissInputTokens ?? "未知" }}
+              缓存未命中 {{ formatOptionalCount(row.cacheMissInputTokens) }}
             </span>
           </div>
           <div v-if="row.source !== 'ai'" class="expanded-group">

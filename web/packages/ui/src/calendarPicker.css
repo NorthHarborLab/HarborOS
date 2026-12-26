@@ -71,6 +71,24 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.calendar-preset-badge {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--accent-soft, color-mix(in srgb, var(--accent) 14%, transparent));
+  color: var(--accent-text, var(--accent));
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.calendar-range-dates {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
 .calendar-trigger .empty,
 .calendar-trigger::placeholder {
   color: var(--text-muted);
@@ -109,8 +127,52 @@
 .calendar-panel.dual {
   width: 690px;
 }
+.calendar-panel.dual.with-presets {
+  width: 792px;
+}
+.calendar-body {
+  display: flex;
+  gap: 12px;
+}
+.calendar-presets {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 108px;
+  flex: none;
+  padding: 12px 10px 4px 0;
+  border-right: 1px solid var(--border);
+}
+.calendar-preset-btn {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.calendar-preset-btn:hover {
+  background: var(--control-hover);
+}
+.calendar-preset-btn.active {
+  border-color: var(--accent-border, var(--accent));
+  background: var(--accent-soft, color-mix(in srgb, var(--accent) 14%, transparent));
+  color: var(--accent-text, var(--accent));
+  font-weight: 600;
+}
 .calendar-months {
   display: flex;
+  flex: 1;
+  min-width: 0;
   gap: 10px;
 }
 .calendar-month {
@@ -278,6 +340,26 @@
   }
   .dual .calendar-days {
     row-gap: 8px;
+  }
+}
+@media (max-width: 760px) {
+  .calendar-panel.dual.with-presets {
+    width: min(690px, calc(100vw - 16px));
+  }
+  .calendar-body {
+    flex-direction: column;
+    gap: 6px;
+  }
+  .calendar-presets {
+    width: 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    padding: 10px 0 8px;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .calendar-preset-btn {
+    width: auto;
   }
 }
 @media (max-width: 490px) {

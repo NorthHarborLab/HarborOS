@@ -47,7 +47,6 @@ const emit = defineEmits<{
   refreshBilling: [];
   refreshCliQuotas: [];
   selectModel: [model: string];
-  selectScene: [scene: string];
   toggleWidget: [];
 }>();
 
@@ -245,11 +244,7 @@ function currencyTotalText(item: {
 
         <div class="charts-two-col" aria-label="多维分布与排行图表">
           <UsageDistributionChart :usage="usage" />
-          <DimensionRankingChart
-            :usage="usage"
-            @select-model="emit('selectModel', $event)"
-            @select-scene="emit('selectScene', $event)"
-          />
+          <DimensionRankingChart :usage="usage" @select-model="emit('selectModel', $event)" />
         </div>
 
         <ModelSummaryGrid

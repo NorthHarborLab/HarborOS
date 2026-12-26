@@ -79,7 +79,7 @@ export function invocationColumns(readableFields: ReadonlySet<string>): Invocati
       ].find((field) => readableFields.has(field)),
       slots: { default: "usage" },
       title: "用量",
-      width: 98,
+      minWidth: 120,
     });
   const costField = costFields.find((field) => readableFields.has(field));
   if (costField)
@@ -97,33 +97,38 @@ type ModelSummaryColumns = NonNullable<VxeTableGridOptions<ModelSummaryRow>["col
 
 export function modelSummaryColumns(readableFields: ReadonlySet<string>): ModelSummaryColumns {
   const columns: ModelSummaryColumns = [
-    { field: "model", minWidth: 190, slots: { default: "identity" }, title: "模型" },
+    { field: "model", minWidth: 220, slots: { default: "identity" }, title: "模型" },
   ];
   if (readableFields.has("requestCount"))
-    columns.push({ field: "requestCount", title: "调用次数", width: 108 });
+    columns.push({
+      field: "requestCount",
+      slots: { default: "requests" },
+      title: "调用次数",
+      width: 112,
+    });
   const resultField = ["succeededCount", "failedCount"].find((field) => readableFields.has(field));
   if (resultField)
     columns.push({
       field: resultField,
       slots: { default: "result" },
       title: "成功 / 失败",
-      width: 132,
+      width: 148,
     });
   const usageField = ["totalTokens", "videoSeconds", "images", "characters"].find((field) =>
     readableFields.has(field),
   );
   if (usageField)
-    columns.push({ field: usageField, minWidth: 170, slots: { default: "usage" }, title: "用量" });
+    columns.push({ field: usageField, minWidth: 196, slots: { default: "usage" }, title: "用量" });
   if (readableFields.has("costs"))
-    columns.push({ field: "costs", minWidth: 210, slots: { default: "costs" }, title: "成本" });
+    columns.push({ field: "costs", minWidth: 196, slots: { default: "costs" }, title: "已知成本" });
   if (readableFields.has("costUnknownCount"))
     columns.push({
       field: "costUnknownCount",
       slots: { default: "unknown" },
-      title: "未知",
-      width: 94,
+      title: "成本未知",
+      width: 108,
     });
-  columns.push({ fixed: "right", slots: { default: "actions" }, title: "操作", width: 112 });
+  columns.push({ fixed: "right", slots: { default: "actions" }, title: "操作", width: 120 });
   return columns;
 }
 

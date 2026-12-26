@@ -94,7 +94,7 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption | undefined
       },
     ],
     tooltip: {
-      triggerOn: "click",
+      triggerOn: "mousemove|click|mousewheel",
       backgroundColor: tokens.surfaceElevated,
       borderColor: tokens.border,
       textStyle: { color: tokens.text, fontSize: 12 },
@@ -119,21 +119,23 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption | undefined
     aria-labelledby="usage-distribution-title"
     data-testid="usage-distribution-chart"
   >
-    <header class="section-heading">
-      <div>
+    <header class="section-heading section-heading--stacked">
+      <div class="section-heading-copy">
         <h2 id="usage-distribution-title">多维构成与状态占比</h2>
         <p>切换查看能力来源分布、调用状态健康度与 Token 读写缓存构成</p>
       </div>
-      <div v-if="views.length > 1" class="segmented-tabs" aria-label="占比分析维度">
-        <button
-          v-for="view in views"
-          :key="view.mode"
-          type="button"
-          :class="{ active: selectedMode === view.mode }"
-          @click="selectedMode = view.mode"
-        >
-          {{ view.label }}
-        </button>
+      <div v-if="views.length > 1" class="chart-toolbar-row">
+        <div class="segmented-tabs" aria-label="占比分析维度">
+          <button
+            v-for="view in views"
+            :key="view.mode"
+            type="button"
+            :class="{ active: selectedMode === view.mode }"
+            @click="selectedMode = view.mode"
+          >
+            {{ view.label }}
+          </button>
+        </div>
       </div>
     </header>
 

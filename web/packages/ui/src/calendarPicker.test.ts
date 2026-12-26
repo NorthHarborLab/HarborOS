@@ -4,8 +4,11 @@ import {
   calendarPosition,
   inCalendarBounds,
   localToday,
+  matchDateRangePreset,
   orderedRange,
+  resolveDateRangePreset,
   validCalendarValue,
+  type DateRangePreset,
 } from "./calendarPicker";
 
 describe("calendar picker", () => {
@@ -58,5 +61,17 @@ describe("calendar picker", () => {
       left: "8px",
       top: "48px",
     });
+  });
+  it("resolves static and lazy presets and matches active id or date bounds", () => {
+    const presets: DateRangePreset[] = [
+      { id: "today", label: "今天", range: ["2026-12-26", "2026-12-26"] },
+      { id: "last-7-days", label: "近 7 天", range: () => ["2026-12-26", "2026-12-20"] },
+    ];
+    expect(resolveDateRangePreset(presets[0]!)).toEqual(["2026-12-26", "2026-12-26"]);
+    expect(resolveDateRangePreset(presets[1]!)).toEqual(["2026-12-20", "2026-12-26"]);
+    expect(matchDateRangePreset(presets, "2026-12-20", "2026-12-26")?.id).toBe("last-7-days");
+    expect(matchDateRangePreset(presets, "2026-12-20", "2026-12-26", "today")?.id).toBe("today");
+    expect(matchDateRangePreset(presets, "2026-12-01", "2026-12-10")).toBeUndefined();
+    expect(matchDateRangePreset(undefined, "2026-12-26", "2026-12-26")).toBeUndefined();
   });
 });

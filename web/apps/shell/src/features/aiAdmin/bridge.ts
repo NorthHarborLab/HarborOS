@@ -133,6 +133,9 @@ function tokens({ promptTokens, completionTokens }: Tokens) {
     totalTokens: String(promptTokens + completionTokens),
   };
 }
+const normalizeStatus = (status: string) =>
+  status === "success" || status === "completed" ? "succeeded" : status;
+
 function summary(rows: Invocation[]) {
   const total = rows.reduce(
     (sum, item) => ({
@@ -141,7 +144,7 @@ function summary(rows: Invocation[]) {
     }),
     { promptTokens: 0, completionTokens: 0 },
   );
-  const succeeded = rows.filter((row) => ["success", "succeeded"].includes(row.status)).length;
+  const succeeded = rows.filter((row) => normalizeStatus(row.status) === "succeeded").length;
   const unknown = rows.filter((row) => row.status === "unknown").length;
   return {
     ...tokens(total),
@@ -260,7 +263,7 @@ function filter(rows: Invocation[], query: DesktopAiInvocationQuery | DesktopAiU
       (!query.provider || providerOf(row) === query.provider) &&
       (!query.source || query.source === "ai") &&
       (!query.scene || row.callerSource === query.scene) &&
-      (!query.status || row.status === query.status) &&
+      (!query.status || normalizeStatus(row.status) === normalizeStatus(String(query.status))) &&
       (!query.from || row.createdAtMs >= Date.parse(query.from)) &&
       (!query.to || row.createdAtMs <= Date.parse(query.to)),
   );
@@ -422,7 +425,9 @@ export function createAiManagementBridge(options: {
           ...(meta.embeddingPricing !== undefined
             ? { embeddingPricing: meta.embeddingPricing as SettingsModel["embeddingPricing"] }
             : {}),
-          ...(meta.pricing !== undefined ? { pricing: meta.pricing as SettingsModel["pricing"] } : {}),
+          ...(meta.pricing !== undefined
+            ? { pricing: meta.pricing as SettingsModel["pricing"] }
+            : {}),
           ...(meta.maxOutputTokenParameter !== undefined
             ? {
                 maxOutputTokenParameter:
@@ -596,7 +601,9 @@ export function createAiManagementBridge(options: {
         }
         if (input.providers) {
           for (const old of current.providers)
-            if (!input.providers.some((row) => row.code === old.id || row.code === providerCode(old)))
+            if (
+              !input.providers.some((row) => row.code === old.id || row.code === providerCode(old))
+            )
               await remove("providers", old.id);
         }
         return readSettings();
@@ -659,6 +666,7 @@ export function createAiManagementBridge(options: {
         provider: providerOf(row),
         costCurrency: currencyOf(row),
         model: row.modelLogicalName,
+        status: normalizeStatus(row.status),
         ...tokens(row),
         costAmount: row.costDecimal,
         costStatus: "calculated" as const,

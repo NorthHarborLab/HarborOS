@@ -192,86 +192,62 @@
 }
 .invocation-filter-bar {
   flex: none;
-  display: grid;
-  gap: 10px;
-  padding: 12px 0;
+  padding: 10px 0;
 }
-.date-filter-row,
-.dimension-filter-row,
-.date-presets,
-.date-inputs,
-.filter-actions {
+.filter-toolbar-row {
   display: flex;
-  align-items: center;
-}
-.date-filter-row,
-.dimension-filter-row {
-  gap: 12px;
   flex-wrap: wrap;
-}
-.date-presets,
-.filter-actions {
-  gap: 4px;
+  align-items: center;
+  gap: 10px 12px;
 }
 .date-inputs {
-  width: min(100%, 260px);
-}
-.filter-chip {
-  min-height: 34px;
-  padding: 6px 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
-  background: var(--control);
-  color: var(--text);
-  cursor: pointer;
-  font: inherit;
-}
-.filter-chip:hover {
-  background: var(--control-hover);
-}
-.filter-chip.active {
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
-.filter-chip:disabled {
-  cursor: wait;
-  opacity: 0.6;
+  flex: 0 1 304px;
+  min-width: min(260px, 100%);
+  display: flex;
+  align-items: center;
 }
 .filter-scope {
   margin-left: auto;
   color: var(--text-muted);
+  font-size: 12px;
   white-space: nowrap;
 }
+.filter-scope.busy {
+  color: var(--accent-text);
+}
 .filter-field {
-  min-width: min(230px, 100%);
-  display: grid;
-  grid-template-columns: auto minmax(130px, 1fr);
+  display: inline-flex;
   align-items: center;
   gap: 8px;
   color: var(--text-muted);
+  font-size: 13px;
+  white-space: nowrap;
 }
-.filter-field input,
+.filter-field--model {
+  min-width: min(240px, 100%);
+  flex: 0 1 280px;
+}
+.filter-field--status {
+  min-width: 148px;
+}
 .filter-field select {
-  min-height: 34px;
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 8px;
 }
-.filter-actions {
-  margin-left: auto;
+.filter-reset-btn {
+  flex: none;
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 13px;
 }
-.filter-actions .button {
-  min-width: 76px;
-}
-.pending-filter,
 .page-error {
   flex: none;
   margin: 0;
   padding: 7px 10px;
   border-bottom: 1px solid var(--border);
   font-size: 12px;
-}
-.pending-filter {
-  background: var(--warning-soft);
-  color: var(--warning);
 }
 .page-error {
   background: var(--danger-soft);
@@ -371,9 +347,46 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.cost-overview,
-.model-summary-section {
+.cost-overview {
   padding-top: 16px;
+}
+.model-summary-section {
+  margin-top: 16px;
+  min-height: 0;
+  padding: 14px 14px 12px;
+}
+.model-summary-section :is(.desktop-vxe-grid, .vxe-grid, .vxe-table) {
+  height: auto;
+}
+.model-summary-section .vxe-toolbar {
+  padding-top: 0;
+  padding-bottom: 10px;
+  margin-bottom: 2px;
+  border-bottom: 0;
+  background: transparent;
+}
+.model-summary-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.model-summary-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.model-summary-heading h2 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 16px;
+  font-weight: 600;
+}
+.model-summary-heading p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
 }
 .charts-two-col {
   display: grid;
@@ -382,6 +395,8 @@
   margin-top: 16px;
 }
 .chart-card {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
   padding: 14px 14px 10px;
   border: 1px solid var(--border);
@@ -401,6 +416,20 @@
   justify-content: flex-end;
   gap: 6px;
 }
+.chart-toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+.chart-toolbar-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
 .chart-summary-pill,
 .currency-total-chip {
   padding: 3px 8px;
@@ -414,6 +443,8 @@
 }
 .segmented-tabs {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   padding: 2px;
   border: 1px solid var(--border);
   border-radius: 5px;
@@ -444,6 +475,7 @@
 }
 .distribution-body {
   display: grid;
+  flex: 1;
   grid-template-columns: minmax(190px, 0.95fr) minmax(0, 1.05fr);
   align-items: center;
   gap: 12px;
@@ -555,7 +587,23 @@
   gap: 12px;
 }
 .section-heading {
+  flex-wrap: wrap;
   margin-bottom: 12px;
+}
+.section-heading:not(.section-heading--stacked) > div:first-child {
+  min-width: min(220px, 100%);
+  flex: 1 1 220px;
+}
+.section-heading--stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.section-heading--stacked > .section-heading-copy {
+  flex: 0 0 auto;
+  min-width: 0;
+  width: 100%;
 }
 .section-heading h2,
 .drawer-section h3 {
@@ -661,7 +709,7 @@
   height: 180px;
 }
 .model-summary-section {
-  min-height: 180px;
+  min-height: 0;
 }
 .section-state,
 .empty-state,
@@ -706,16 +754,44 @@
 .cell-stack {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 4px 0;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
   line-height: 18px;
 }
+.cell-stack > strong,
+.cell-primary-title {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cell-stack .desktop-enum-tag {
+  width: fit-content;
+  min-height: 20px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+.cell-inline-metric {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
 .compact-stack {
-  line-height: 16px;
+  gap: 3px;
+  line-height: 17px;
 }
 .cell-secondary {
   color: var(--text-muted);
   font-size: 12px;
+}
+.warning-text {
+  color: var(--warning);
+  font-weight: 600;
 }
 .numeric-value,
 .inline-values {
@@ -999,35 +1075,22 @@
     min-width: 0;
     flex: 1;
   }
-  .date-filter-row,
-  .dimension-filter-row {
+  .filter-toolbar-row {
     align-items: stretch;
   }
-  .date-presets {
+  .date-inputs,
+  .filter-field--model,
+  .filter-field--status {
+    flex: 1 1 100%;
     width: 100%;
-    overflow-x: auto;
-  }
-  .filter-chip {
-    flex: none;
-    white-space: nowrap;
-  }
-  .date-inputs {
-    width: 100%;
+    min-width: 0;
   }
   .filter-scope {
     width: 100%;
     margin-left: 0;
   }
-  .filter-field {
+  .filter-reset-btn {
     width: 100%;
-    grid-template-columns: 52px minmax(0, 1fr);
-  }
-  .filter-actions {
-    width: 100%;
-    margin-left: 0;
-  }
-  .filter-actions .button {
-    flex: 1;
   }
   .metric-strip {
     grid-template-columns: 1fr 1fr;

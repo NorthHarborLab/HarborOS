@@ -36,6 +36,8 @@ export function useInvocationManagement(existingClient?: ReturnType<typeof conne
   });
   const knownModels = reactive(new Set<string>());
   const knownScenes = reactive(new Set<string>());
+  let usageRequestSeq = 0;
+  let recordsRequestSeq = 0;
   const readableFields = computed(() => new Set(state.readableFields ?? []));
   const filtersDirty = computed(() => JSON.stringify(filters) !== JSON.stringify(appliedFilters));
   const modelOptions = computed(() =>
@@ -141,6 +143,7 @@ export function useInvocationManagement(existingClient?: ReturnType<typeof conne
   }
 
   async function queryInvocations(page: number, pageSize: number) {
+    const requestSeq = ++recordsRequestSeq;
     state.loadingRecords = true;
     state.error = "";
     try {
@@ -154,14 +157,21 @@ export function useInvocationManagement(existingClient?: ReturnType<typeof conne
         status: appliedFilters.status || undefined,
       };
       const result = await client.aiAdmin.invocations(query);
+      if (requestSeq !== recordsRequestSeq) {
+        return { result: [], page: { total: 0 } };
+      }
       state.readableFields = result.readableFields ?? [];
       for (const row of result.items) rememberRowOptions(row);
       return { result: result.items, page: { total: safeTotal(result.total) } };
     } catch (error) {
-      state.error = errorMessage(error);
+      if (requestSeq === recordsRequestSeq) {
+        state.error = errorMessage(error);
+      }
       return { result: [], page: { total: 0 } };
     } finally {
-      state.loadingRecords = false;
+      if (requestSeq === recordsRequestSeq) {
+        state.loadingRecords = false;
+      }
     }
   }
 
@@ -170,9 +180,9 @@ export function useInvocationManagement(existingClient?: ReturnType<typeof conne
       state.usage = undefined;
       return;
     }
+    const requestSeq = ++usageRequestSeq;
     state.loadingUsage = true;
     state.error = "";
-    state.usage = undefined;
     try {
       const range = utcDateRange(appliedFilters);
       const query: DesktopAiUsageQuery = {
@@ -180,18 +190,30 @@ export function useInvocationManagement(existingClient?: ReturnType<typeof conne
         model: appliedFilters.model || undefined,
         scene: appliedFilters.scene || undefined,
       };
-      state.usage = await client.aiAdmin.usage(query);
-      for (const row of state.usage.modelSummaries ?? []) if (row.model) knownModels.add(row.model);
-      for (const row of state.usage.sceneSummaries ?? []) if (row.scene) knownScenes.add(row.scene);
+      const nextUsage = await client.aiAdmin.usage(query);
+      if (requestSeq !== usageRequestSeq) return;
+      state.usage = nextUsage;
+      for (const row of nextUsage.modelSummaries ?? []) if (row.model) knownModels.add(row.model);
+      for (const row of nextUsage.sceneSummaries ?? []) if (row.scene) knownScenes.add(row.scene);
     } catch (error) {
-      state.error = errorMessage(error);
+      if (requestSeq === usageRequestSeq) {
+        state.error = errorMessage(error);
+      }
     } finally {
-      state.loadingUsage = false;
+      if (requestSeq === usageRequestSeq) {
+        state.loadingUsage = false;
+      }
     }
   }
 
   function applyPreset(preset: Exclude<DatePreset, "custom">): void {
     Object.assign(filters, presetDateRange(preset));
+  }
+
+  function setDateRange(next: { startDate: string; endDate: string; preset: DatePreset }): void {
+    filters.startDate = next.startDate;
+    filters.endDate = next.endDate;
+    filters.preset = next.preset;
   }
 
   function updateFilter(
@@ -251,6 +273,7 @@ export function useInvocationManagement(existingClient?: ReturnType<typeof conne
     resetFilters,
     sceneOptions,
     selectInvocation,
+    setDateRange,
     state,
     toggleWidget,
     updateFilter,

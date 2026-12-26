@@ -8,6 +8,7 @@ import InvocationDetailDrawer from "./components/InvocationDetailDrawer.vue";
 import InvocationFilters from "./components/InvocationFilters.vue";
 import InvocationRecords from "./components/InvocationRecords.vue";
 import UsageOverview from "./components/UsageOverview.vue";
+import type { DatePreset } from "./definitions/dateRange";
 import type { InvocationView } from "./definitions/types";
 import { useInvocationManagement } from "./useInvocationManagement";
 import "./style.css";
@@ -51,7 +52,7 @@ const navTabs: NavTabItem[] = [
     label: "调用记录",
     testId: "records-tab",
     icon: ListOrdered,
-    description: "按时间区间、业务、模型与状态检索逐笔调用流水与计价明细",
+    description: "按时间区间、模型与状态检索逐笔调用流水与计价明细",
   },
 ];
 
@@ -100,6 +101,20 @@ async function applyFilters(): Promise<void> {
   await Promise.all(tasks);
 }
 
+async function onDateChange(range: {
+  startDate: string;
+  endDate: string;
+  preset: DatePreset;
+}): Promise<void> {
+  manager.setDateRange(range);
+  await applyFilters();
+}
+
+async function onFilterUpdate(key: "model" | "status", value: string): Promise<void> {
+  manager.updateFilter(key, value);
+  await applyFilters();
+}
+
 async function resetFilters(): Promise<void> {
   manager.resetFilters();
   await applyFilters();
@@ -107,15 +122,6 @@ async function resetFilters(): Promise<void> {
 
 async function openModelRecords(model: string): Promise<void> {
   manager.updateFilter("model", model);
-  manager.updateFilter("status", "");
-  manager.commitFilters();
-  view.value = "records";
-  await nextTick();
-  await manager.loadUsage();
-}
-
-async function openSceneRecords(scene: string): Promise<void> {
-  manager.updateFilter("scene", scene);
   manager.updateFilter("status", "");
   manager.commitFilters();
   view.value = "records";
@@ -188,16 +194,11 @@ async function changeView(next: InvocationView): Promise<void> {
           :busy="busy"
           :filters="manager.filters"
           :model-options="manager.modelOptions.value"
-          :scene-options="manager.sceneOptions.value"
           :show-status="view === 'records'"
-          @apply="applyFilters"
-          @preset="manager.applyPreset"
+          @date-change="onDateChange"
           @reset="resetFilters"
-          @update="manager.updateFilter"
+          @update="onFilterUpdate"
         />
-        <p v-if="manager.filtersDirty.value" class="pending-filter" role="status">
-          筛选条件已修改，点击“查询”后应用
-        </p>
       </div>
 
       <p v-if="manager.state.error" class="page-error workspace-error" role="alert">
@@ -227,7 +228,6 @@ async function changeView(next: InvocationView): Promise<void> {
           @refresh-billing="manager.loadOverview"
           @refresh-cli-quotas="manager.loadCliQuotas(true)"
           @select-model="openModelRecords"
-          @select-scene="openSceneRecords"
           @toggle-widget="manager.toggleWidget"
         />
 

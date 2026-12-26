@@ -1,6 +1,12 @@
 export type DatePickerMode = "date" | "datetime";
 export type DateRange = [string, string];
 
+export interface DateRangePreset {
+  id: string;
+  label: string;
+  range: DateRange | (() => DateRange);
+}
+
 export interface CalendarOptions {
   mode?: DatePickerMode;
   enableTime?: boolean;
@@ -24,6 +30,8 @@ export interface DateRangePickerProps extends CalendarOptions {
   placeholderEnd?: string;
   startTestId?: string;
   endTestId?: string;
+  presets?: readonly DateRangePreset[];
+  activePresetId?: string;
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -58,6 +66,29 @@ export function calendarMonth(month: string, offset: number) {
 
 export function orderedRange(first: string, second: string): DateRange {
   return second < first ? [second, first] : [first, second];
+}
+
+export function resolveDateRangePreset(preset: DateRangePreset): DateRange {
+  const raw = typeof preset.range === "function" ? preset.range() : preset.range;
+  return orderedRange(raw[0], raw[1]);
+}
+
+export function matchDateRangePreset(
+  presets: readonly DateRangePreset[] | undefined,
+  start: string | undefined,
+  end: string | undefined,
+  activePresetId?: string,
+): DateRangePreset | undefined {
+  if (!presets?.length) return undefined;
+  if (activePresetId) {
+    const matchedById = presets.find((preset) => preset.id === activePresetId);
+    if (matchedById) return matchedById;
+  }
+  if (!start || !end) return undefined;
+  return presets.find((preset) => {
+    const [from, to] = resolveDateRangePreset(preset);
+    return from === start && to === end;
+  });
 }
 
 export function inCalendarBounds(value: string, min?: string, max?: string) {

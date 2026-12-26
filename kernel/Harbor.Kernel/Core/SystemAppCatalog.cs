@@ -117,7 +117,7 @@ internal static class SystemAppCatalog
                 en ? "AI invocation ledger and usage widget" : "查询 AI 调用账本与桌面余量监控小组件",
                 [new("ai-usage-monitor", en ? "AI Usage" : "AI 余量与账单", "Gauge",
                     new(4, 3), new(3, 2), new(6, 4), Popover: new HarborWidgetPopoverSize(460, 540))],
-                [], true, Version: "1.0.51",
+                [], true, Version: "1.0.52",
                 Permissions: ["ai.invocation/read"], OptionalPermissions: ["ai.usage/read"],
                 Navigation: Nav("ai", catAi, "Sparkles", 20, 30),
                 AiManagement: "invocations"),

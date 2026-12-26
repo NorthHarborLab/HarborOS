@@ -18,7 +18,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   selectModel: [model: string];
-  selectScene: [scene: string];
 }>();
 
 const dimension = ref<RankingDimension>("model");
@@ -32,8 +31,6 @@ const availableDimensions = computed<Array<{ key: RankingDimension; label: strin
     items.push({ key: "model", label: "按模型" });
   if (usageFieldReadable(props.usage, "providerSummaries"))
     items.push({ key: "provider", label: "按供应商" });
-  if (usageFieldReadable(props.usage, "sceneSummaries"))
-    items.push({ key: "scene", label: "按业务" });
   return items;
 });
 
@@ -84,7 +81,6 @@ function onBarSelect(dataIndex: number): void {
   const target = ordered[dataIndex];
   if (!target?.filterKey) return;
   if (dimension.value === "model") emit("selectModel", target.filterKey);
-  else if (dimension.value === "scene") emit("selectScene", target.filterKey);
 }
 
 function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption | undefined {
@@ -194,7 +190,7 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption | undefined
     },
     series,
     tooltip: {
-      triggerOn: "click",
+      triggerOn: "mousemove|click|mousewheel",
       backgroundColor: tokens.surfaceElevated,
       borderColor: tokens.border,
       textStyle: { color: tokens.text, fontSize: 12 },
@@ -230,6 +226,7 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption | undefined
     },
     xAxis: {
       axisLabel: { color: tokens.textMuted },
+      minInterval: data.metric === "cost" ? 0 : 1,
       splitLine: { lineStyle: { color: tokens.border, type: "dashed" } },
       type: "value",
     },
@@ -237,7 +234,7 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption | undefined
       axisLabel: {
         color: tokens.text,
         overflow: "truncate",
-        width: 148,
+        width: 184,
       },
       axisLine: { lineStyle: { color: tokens.border } },
       axisTick: { show: false },
@@ -254,16 +251,16 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption | undefined
     aria-labelledby="dimension-ranking-title"
     data-testid="dimension-ranking-chart"
   >
-    <header class="section-heading">
-      <div>
+    <header class="section-heading section-heading--stacked">
+      <div class="section-heading-copy">
         <h2 id="dimension-ranking-title">多维 Top 排行对比</h2>
         <p>
-          按模型、供应商与业务场景对比核心消耗排行<span v-if="dimension !== 'provider'"
+          按模型与供应商对比核心消耗排行<span v-if="dimension === 'model'"
             >，点击柱条可筛选调用记录</span
           >
         </p>
       </div>
-      <div class="chart-header-controls">
+      <div class="chart-toolbar-row">
         <div v-if="availableDimensions.length > 1" class="segmented-tabs" aria-label="排行统计维度">
           <button
             v-for="item in availableDimensions"
@@ -275,31 +272,33 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption | undefined
             {{ item.label }}
           </button>
         </div>
-        <div v-if="availableMetrics.length > 1" class="segmented-tabs" aria-label="排行统计指标">
-          <button
-            v-for="item in availableMetrics"
-            :key="item"
-            type="button"
-            :class="{ active: metric === item }"
-            @click="metric = item"
+        <div class="chart-toolbar-group">
+          <div v-if="availableMetrics.length > 1" class="segmented-tabs" aria-label="排行统计指标">
+            <button
+              v-for="item in availableMetrics"
+              :key="item"
+              type="button"
+              :class="{ active: metric === item }"
+              @click="metric = item"
+            >
+              {{ metricLabels[item] }}
+            </button>
+          </div>
+          <div
+            v-if="metric === 'cost' && ranking.currencies.length > 1"
+            class="currency-tabs"
+            aria-label="排行币种"
           >
-            {{ metricLabels[item] }}
-          </button>
-        </div>
-        <div
-          v-if="metric === 'cost' && ranking.currencies.length > 1"
-          class="currency-tabs"
-          aria-label="排行币种"
-        >
-          <button
-            v-for="currency in ranking.currencies"
-            :key="currency"
-            type="button"
-            :class="{ active: selectedCurrency === currency }"
-            @click="selectedCurrency = currency"
-          >
-            {{ currency }}
-          </button>
+            <button
+              v-for="currency in ranking.currencies"
+              :key="currency"
+              type="button"
+              :class="{ active: selectedCurrency === currency }"
+              @click="selectedCurrency = currency"
+            >
+              {{ currency }}
+            </button>
+          </div>
         </div>
       </div>
     </header>

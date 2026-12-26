@@ -180,18 +180,28 @@ textarea {
   white-space: nowrap;
   word-break: normal;
 }
-/* Preserve the SDK density as a minimum while allowing multi-line cost content to grow. */
-.invocation-grid-shell .vxe-body--column .vxe-cell[style*="height: 30px"] {
+/* Preserve the SDK density as a minimum while allowing multi-line cells to breathe without clipping. */
+.model-summary-section .vxe-body--column > .vxe-cell {
+  display: flex;
+  align-items: center;
   height: auto !important;
-  min-height: 30px;
+  min-height: 64px;
+  padding: 10px 12px;
 }
-.invocation-grid-shell .vxe-body--column .vxe-cell[style*="height: 36px"] {
-  height: auto !important;
-  min-height: 36px;
+.model-summary-section .vxe-body--column .vxe-cell--wrapper {
+  width: 100%;
+  min-width: 0;
 }
-.invocation-grid-shell .vxe-body--column .vxe-cell[style*="height: 44px"] {
+.records-grid-shell .vxe-body--column > .vxe-cell {
+  display: flex;
+  align-items: center;
   height: auto !important;
-  min-height: 44px;
+  min-height: 52px;
+  padding: 7px 10px;
+}
+.records-grid-shell .vxe-body--column .vxe-cell--wrapper {
+  width: 100%;
+  min-width: 0;
 }
 .muted {
   color: var(--text-muted);
