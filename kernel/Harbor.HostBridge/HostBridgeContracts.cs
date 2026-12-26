@@ -12,10 +12,12 @@ namespace Harbor.HostBridge;
 /// <param name="RequestId">调用方生成的请求追踪标识</param>
 /// <param name="Operation">目标特权操作名称</param>
 /// <param name="PayloadJson">可选源生成序列化后的参数 JSON 文本</param>
+/// <param name="AuthToken">可选内核与守护进程共享的高熵认证令牌</param>
 public sealed record HostRpcRequest(
     string RequestId,
     string Operation,
-    string? PayloadJson = null);
+    string? PayloadJson = null,
+    string? AuthToken = null);
 
 /// <summary>
 /// 描述宿主机特权守护进程返回的单次 RPC 响应信封
@@ -111,6 +113,10 @@ public readonly record struct UnixPeerCredentials(
 [JsonSerializable(typeof(HostWifiState))]
 [JsonSerializable(typeof(HostWifiRequest))]
 [JsonSerializable(typeof(HostSocketInodeEntry))]
+[JsonSerializable(typeof(HostCleanroomSpec))]
+[JsonSerializable(typeof(HostCgroupQuotaSpec))]
+[JsonSerializable(typeof(HostProcessControlPayload))]
+[JsonSerializable(typeof(HostProcessControlResult))]
 [JsonSerializable(typeof(HostSdkExecPayload))]
 [JsonSerializable(typeof(HostSdkExecResult))]
 [JsonSerializable(typeof(HostDockerProxyPayload))]

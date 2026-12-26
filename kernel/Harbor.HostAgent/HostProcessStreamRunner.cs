@@ -7,9 +7,68 @@ using Harbor.HostBridge;
 namespace Harbor.HostAgent;
 
 /// <summary>
-/// 在 HostAgent 内执行支持双向 stdio, 无限输出与进程树中断的流式子进程会话
+/// 表示带自动临时目录清理能力的子进程隔离启动上下文
 /// </summary>
-internal static class HostProcessStreamRunner
+/// <param name="StartInfo">配置完成的进程启动对象</param>
+/// <param name="TempCleanroomRoot">需要在退出后递归清理的沙箱临时根目录</param>
+public sealed class PreparedProcessLaunch(ProcessStartInfo StartInfo, string? TempCleanroomRoot) : IDisposable
+{
+    /// <summary>
+    /// 获取已配置完成的进程启动对象
+    /// </summary>
+    public ProcessStartInfo StartInfo { get; } = StartInfo;
+
+    /// <summary>
+    /// 获取可选临时沙箱根目录路径
+    /// </summary>
+    public string? TempCleanroomRoot { get; } = TempCleanroomRoot;
+
+    /// <summary>
+    /// 递归清理隔离沙箱创建的临时目录树
+    /// </summary>
+    public void Dispose()
+    {
+        if (string.IsNullOrWhiteSpace(TempCleanroomRoot) || !Directory.Exists(TempCleanroomRoot))
+        {
+            return;
+        }
+
+        try
+        {
+            if (OperatingSystem.IsLinux())
+            {
+                foreach (var dir in Directory.EnumerateDirectories(TempCleanroomRoot, "*", SearchOption.AllDirectories))
+                {
+                    try
+                    {
+                        File.SetUnixFileMode(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                    }
+                }
+
+                try
+                {
+                    File.SetUnixFileMode(TempCleanroomRoot, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                }
+            }
+
+            Directory.Delete(TempCleanroomRoot, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+}
+
+/// <summary>
+/// 在 HostAgent 内执行支持双向 stdio, Bubblewrap 无污染沙箱, cgroup v2 配额与进程树中断的流式子进程会话
+/// </summary>
+public static class HostProcessStreamRunner
 {
     /// <summary>
     /// 允许透传给受控子进程的安全环境变量白名单
@@ -39,6 +98,24 @@ internal static class HostProcessStreamRunner
     };
 
     /// <summary>
+    /// Bubblewrap 沙箱内只读挂载的系统基础目录与只读配置文件列表
+    /// </summary>
+    private static readonly string[] BaseSystemReadOnlyBinds =
+    [
+        "/usr",
+        "/lib",
+        "/lib64",
+        "/bin",
+        "/sbin",
+        "/etc/alternatives",
+        "/etc/ld.so.cache",
+        "/etc/ld.so.conf",
+        "/etc/ld.so.conf.d",
+        "/etc/ssl",
+        "/etc/ca-certificates",
+    ];
+
+    /// <summary>
     /// 握手启动流式子进程并在同一连接上双向转发帧直至退出或断开
     /// </summary>
     /// <param name="stream">已完成对端 UID 鉴权的 Unix 域套接字流</param>
@@ -63,7 +140,10 @@ internal static class HostProcessStreamRunner
                 throw new HostBridgeException(403, "sudo_elevation_required", "以管理员身份执行流式命令需要提权");
             }
 
-            if (string.IsNullOrWhiteSpace(start.WorkingDirectory) || !Path.IsPathFullyQualified(start.WorkingDirectory) || !Directory.Exists(start.WorkingDirectory))
+            if (start.Cleanroom is not { Enabled: true } &&
+                (string.IsNullOrWhiteSpace(start.WorkingDirectory) ||
+                 !Path.IsPathFullyQualified(start.WorkingDirectory) ||
+                 !Directory.Exists(start.WorkingDirectory)))
             {
                 throw new HostBridgeException(400, "process_invalid_cwd", "工作目录不存在或不是绝对路径");
             }
@@ -79,15 +159,17 @@ internal static class HostProcessStreamRunner
             return;
         }
 
+        PreparedProcessLaunch? prepared = null;
         Process? process = null;
         try
         {
-            var psi = BuildStartInfo(start);
-            process = Process.Start(psi) ?? throw new HostBridgeException(502, "process_start_failed", "无法启动目标子进程");
+            prepared = BuildPreparedStartInfo(start);
+            process = Process.Start(prepared.StartInfo) ?? throw new HostBridgeException(502, "process_start_failed", "无法启动目标子进程");
         }
         catch (Exception ex) when (ex is HostBridgeException or System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
         {
             process?.Dispose();
+            prepared?.Dispose();
             var err = ex as HostBridgeException;
             await HostFrameCodec.WriteFrameAsync(
                 stream,
@@ -97,72 +179,451 @@ internal static class HostProcessStreamRunner
             return;
         }
 
-        using (process)
+        using (prepared)
         {
-            await HostFrameCodec.WriteFrameAsync(
-                stream,
-                new HostRpcResponse(request.RequestId, true, 200, ResultJson: "{}"),
-                json.HostRpcResponse,
-                ct).ConfigureAwait(false);
-
-            using var writeLock = new SemaphoreSlim(1, 1);
-            using var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-
-            async Task SendFrameAsync(HostProcessStreamFrame frame)
+            using (process)
             {
-                await writeLock.WaitAsync(sessionCts.Token).ConfigureAwait(false);
+                await HostFrameCodec.WriteFrameAsync(
+                    stream,
+                    new HostRpcResponse(request.RequestId, true, 200, ResultJson: "{}"),
+                    json.HostRpcResponse,
+                    ct).ConfigureAwait(false);
+
+                using var writeLock = new SemaphoreSlim(1, 1);
+                using var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+                async Task SendFrameAsync(HostProcessStreamFrame frame)
+                {
+                    await writeLock.WaitAsync(sessionCts.Token).ConfigureAwait(false);
+                    try
+                    {
+                        await HostFrameCodec.WriteFrameAsync(stream, frame, json.HostProcessStreamFrame, sessionCts.Token).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        writeLock.Release();
+                    }
+                }
+
+                var stdoutTask = PumpOutputAsync(process.StandardOutput.BaseStream, "stdout", SendFrameAsync, sessionCts.Token);
+                var stderrTask = PumpOutputAsync(process.StandardError.BaseStream, "stderr", SendFrameAsync, sessionCts.Token);
+                var stdinTask = PumpInputAsync(stream, process, sessionCts.Token);
+
                 try
                 {
-                    await HostFrameCodec.WriteFrameAsync(stream, frame, json.HostProcessStreamFrame, sessionCts.Token).ConfigureAwait(false);
-                }
-                finally
-                {
-                    writeLock.Release();
-                }
-            }
+                    var finished = await Task.WhenAny(stdinTask, process.WaitForExitAsync(sessionCts.Token)).ConfigureAwait(false);
+                    if (finished == stdinTask && !process.HasExited)
+                    {
+                        KillProcessTree(process, 15);
+                        await Task.WhenAny(process.WaitForExitAsync(CancellationToken.None), Task.Delay(1500, CancellationToken.None)).ConfigureAwait(false);
+                        if (!process.HasExited)
+                        {
+                            KillProcessTree(process, 9);
+                        }
+                    }
 
-            var stdoutTask = PumpOutputAsync(process.StandardOutput.BaseStream, "stdout", SendFrameAsync, sessionCts.Token);
-            var stderrTask = PumpOutputAsync(process.StandardError.BaseStream, "stderr", SendFrameAsync, sessionCts.Token);
-            var stdinTask = PumpInputAsync(stream, process, sessionCts.Token);
-
-            try
-            {
-                var finished = await Task.WhenAny(stdinTask, process.WaitForExitAsync(sessionCts.Token)).ConfigureAwait(false);
-                if (finished == stdinTask && !process.HasExited)
+                    await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+                    await Task.WhenAll(stdoutTask, stderrTask).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                    await SendFrameAsync(new HostProcessStreamFrame("exit", ExitCode: process.ExitCode)).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException)
                 {
-                    KillProcessTree(process, 15);
-                    await Task.WhenAny(process.WaitForExitAsync(CancellationToken.None), Task.Delay(1500, CancellationToken.None)).ConfigureAwait(false);
                     if (!process.HasExited)
                     {
                         KillProcessTree(process, 9);
                     }
                 }
-
-                await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
-                await Task.WhenAll(stdoutTask, stderrTask).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-                await SendFrameAsync(new HostProcessStreamFrame("exit", ExitCode: process.ExitCode)).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException)
-            {
-                if (!process.HasExited)
+                finally
                 {
-                    KillProcessTree(process, 9);
+                    await sessionCts.CancelAsync().ConfigureAwait(false);
+                    await Task.WhenAll(stdoutTask, stderrTask, stdinTask).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 }
-            }
-            finally
-            {
-                await sessionCts.CancelAsync().ConfigureAwait(false);
-                await Task.WhenAll(stdoutTask, stderrTask, stdinTask).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             }
         }
     }
 
     /// <summary>
-    /// 构造受控子进程启动信息并在必要时降权至调用者 Linux 用户身份
+    /// 探测当前环境是否具备通过 systemd-run --scope 施加 cgroup v2 配额的条件
+    /// </summary>
+    /// <param name="asRoot">是否以 root 系统作用域运行</param>
+    /// <returns>可执行 systemd-run --scope 时返回 true</returns>
+    public static bool CanUseSystemdRunScope(bool asRoot)
+    {
+        if (!OperatingSystem.IsLinux() || !File.Exists("/usr/bin/systemd-run"))
+        {
+            return false;
+        }
+
+        if (asRoot)
+        {
+            return File.Exists("/run/systemd/private") || File.Exists("/run/dbus/system_bus_socket");
+        }
+
+        var runtimeDir = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");
+        if (string.IsNullOrWhiteSpace(runtimeDir))
+        {
+            runtimeDir = $"/run/user/{LinuxPeerCredentials.GetCurrentEffectiveUid()}";
+        }
+
+        return File.Exists(Path.Combine(runtimeDir, "systemd", "private")) ||
+               File.Exists(Path.Combine(runtimeDir, "bus"));
+    }
+
+    /// <summary>
+    /// 构建 Bubblewrap 无污染沙箱完整参数列表 (空白只读工作区, 隔离临时 HOME, 可选断网与清空环境变量)
+    /// </summary>
+    /// <param name="spec">无污染沙箱规格</param>
+    /// <param name="executable">沙箱内要执行的程序绝对路径</param>
+    /// <param name="arguments">独立程序参数列表</param>
+    /// <param name="emptyWorkdirHostPath">宿主机临时空白工作区路径</param>
+    /// <param name="tempHomeHostPath">宿主机临时隔离 HOME 目录路径</param>
+    /// <param name="effectivePath">沙箱内受控 PATH 环境变量</param>
+    /// <returns>可直接传递给 /usr/bin/bwrap 的独立参数数组</returns>
+    public static string[] BuildCleanroomArguments(
+        HostCleanroomSpec spec,
+        string executable,
+        IReadOnlyList<string> arguments,
+        string emptyWorkdirHostPath,
+        string tempHomeHostPath,
+        string effectivePath)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+        ArgumentException.ThrowIfNullOrWhiteSpace(executable);
+
+        var workdirMount = NormalizeSandboxMountPath(spec.WorkdirMountPath, "/workspace");
+        var args = new List<string>
+        {
+            "--unshare-pid",
+            "--die-with-parent",
+            "--clearenv",
+        };
+
+        if (spec.DisableNetwork)
+        {
+            args.Add("--unshare-net");
+        }
+
+        var boundPaths = new HashSet<string>(StringComparer.Ordinal);
+        void AddReadOnlyBind(string hostPath)
+        {
+            if (string.IsNullOrWhiteSpace(hostPath) ||
+                !Path.IsPathFullyQualified(hostPath) ||
+                hostPath.Contains('\0') ||
+                hostPath.Split('/').Contains(".."))
+            {
+                return;
+            }
+
+            if ((Directory.Exists(hostPath) || File.Exists(hostPath)) && boundPaths.Add(hostPath))
+            {
+                args.Add("--ro-bind");
+                args.Add(hostPath);
+                args.Add(hostPath);
+            }
+        }
+
+        foreach (var sysPath in BaseSystemReadOnlyBinds)
+        {
+            AddReadOnlyBind(sysPath);
+        }
+
+        if (!spec.DisableNetwork)
+        {
+            AddReadOnlyBind("/etc/resolv.conf");
+            AddReadOnlyBind("/etc/hosts");
+            AddReadOnlyBind("/etc/nsswitch.conf");
+        }
+
+        if (Path.IsPathFullyQualified(executable))
+        {
+            var exeDir = Path.GetDirectoryName(executable);
+            if (!string.IsNullOrWhiteSpace(exeDir) &&
+                !exeDir.StartsWith("/usr", StringComparison.Ordinal) &&
+                !exeDir.StartsWith("/bin", StringComparison.Ordinal) &&
+                !exeDir.StartsWith("/sbin", StringComparison.Ordinal))
+            {
+                AddReadOnlyBind(exeDir);
+            }
+        }
+
+        if (spec.ReadOnlyBinds is not null)
+        {
+            foreach (var extra in spec.ReadOnlyBinds)
+            {
+                if (string.IsNullOrWhiteSpace(extra) ||
+                    !Path.IsPathFullyQualified(extra) ||
+                    extra.Contains('\0') ||
+                    extra.Split('/').Contains(".."))
+                {
+                    throw new HostBridgeException(400, "cleanroom_invalid_bind", $"非法的只读挂载路径: {extra}");
+                }
+
+                AddReadOnlyBind(extra);
+            }
+        }
+
+        args.Add("--proc");
+        args.Add("/proc");
+        args.Add("--dev");
+        args.Add("/dev");
+        args.Add("--tmpfs");
+        args.Add("/tmp");
+
+        if (spec.IsolateTempHome)
+        {
+            args.Add("--bind");
+            args.Add(tempHomeHostPath);
+            args.Add("/cleanroom/home");
+        }
+
+        if (spec.MountEmptyReadOnlyWorkdir)
+        {
+            args.Add("--ro-bind");
+            args.Add(emptyWorkdirHostPath);
+            args.Add(workdirMount);
+            args.Add("--chdir");
+            args.Add(workdirMount);
+        }
+
+        args.Add("--setenv");
+        args.Add("HOME");
+        args.Add("/cleanroom/home");
+        args.Add("--setenv");
+        args.Add("PATH");
+        args.Add(string.IsNullOrWhiteSpace(effectivePath) ? HostEnvironmentSanitizer.DefaultUnixPath : effectivePath);
+        args.Add("--setenv");
+        args.Add("LANG");
+        args.Add("C.UTF-8");
+        args.Add("--setenv");
+        args.Add("TMPDIR");
+        args.Add("/tmp");
+        args.Add("--setenv");
+        args.Add("HARBOR_CLEANROOM");
+        args.Add("1");
+
+        if (spec.AllowedNetworkEndpoints is { Length: > 0 } && !spec.DisableNetwork)
+        {
+            args.Add("--setenv");
+            args.Add("HARBOR_CLEANROOM_NET_ALLOWLIST");
+            args.Add(string.Join(',', spec.AllowedNetworkEndpoints));
+        }
+
+        if (spec.ExplicitEnvironment is not null)
+        {
+            foreach (var pair in spec.ExplicitEnvironment)
+            {
+                if (string.IsNullOrWhiteSpace(pair.Key) ||
+                    pair.Key.Contains('=') ||
+                    pair.Key.Contains('\0') ||
+                    pair.Value is null ||
+                    pair.Value.Contains('\0'))
+                {
+                    throw new HostBridgeException(400, "cleanroom_invalid_env", $"非法的沙箱环境变量: {pair.Key}");
+                }
+
+                args.Add("--setenv");
+                args.Add(pair.Key);
+                args.Add(pair.Value);
+            }
+        }
+
+        args.Add("--");
+        args.Add(executable);
+        foreach (var arg in arguments)
+        {
+            args.Add(arg);
+        }
+
+        return args.ToArray();
+    }
+
+    /// <summary>
+    /// 构建 systemd-run --scope cgroup v2 资源硬配额包装参数列表
+    /// </summary>
+    /// <param name="quota">cgroup v2 配额规格</param>
+    /// <param name="asRoot">是否使用系统级作用域 (false 时附加 --user)</param>
+    /// <param name="innerExecutable">被包装的内层可执行程序</param>
+    /// <param name="innerArguments">被包装的内层参数列表</param>
+    /// <returns>可直接传递给 /usr/bin/systemd-run 的独立参数数组</returns>
+    public static string[] BuildCgroupScopeArguments(
+        HostCgroupQuotaSpec quota,
+        bool asRoot,
+        string innerExecutable,
+        IReadOnlyList<string> innerArguments)
+    {
+        ArgumentNullException.ThrowIfNull(quota);
+        ArgumentException.ThrowIfNullOrWhiteSpace(innerExecutable);
+
+        var args = new List<string>();
+        if (!asRoot)
+        {
+            args.Add("--user");
+        }
+
+        args.Add("--scope");
+        args.Add("--quiet");
+        args.Add("--collect");
+
+        if (quota.MemoryHighMb is > 0)
+        {
+            args.Add("-p");
+            args.Add($"MemoryHigh={quota.MemoryHighMb.Value}M");
+        }
+
+        if (quota.MemoryMaxMb is > 0)
+        {
+            args.Add("-p");
+            args.Add($"MemoryMax={quota.MemoryMaxMb.Value}M");
+        }
+
+        if (quota.CpuQuotaPercent is > 0)
+        {
+            args.Add("-p");
+            args.Add($"CPUQuota={quota.CpuQuotaPercent.Value}%");
+        }
+
+        if (quota.TasksMax is > 0)
+        {
+            args.Add("-p");
+            args.Add($"TasksMax={quota.TasksMax.Value}");
+        }
+
+        if (quota.NiceLevel is >= -20 and <= 19)
+        {
+            args.Add("-p");
+            args.Add($"Nice={quota.NiceLevel.Value}");
+        }
+
+        args.Add("--");
+        args.Add(innerExecutable);
+        foreach (var arg in innerArguments)
+        {
+            args.Add(arg);
+        }
+
+        return args.ToArray();
+    }
+
+    /// <summary>
+    /// 判断 cgroup 配额规格是否包含至少一项有效资源限制
+    /// </summary>
+    /// <param name="quota">可选配额规格</param>
+    /// <returns>存在任意有效配额字段时返回 true</returns>
+    public static bool HasEffectiveQuota(HostCgroupQuotaSpec? quota) =>
+        quota is not null &&
+        (quota.MemoryHighMb is > 0 ||
+         quota.MemoryMaxMb is > 0 ||
+         quota.CpuQuotaPercent is > 0 ||
+         quota.TasksMax is > 0 ||
+         quota.NiceLevel is >= -20 and <= 19);
+
+    /// <summary>
+    /// 对给定命令应用可选 Bubblewrap 无污染沙箱与 cgroup v2 资源配额包装
+    /// </summary>
+    /// <param name="executable">内层目标可执行程序</param>
+    /// <param name="arguments">内层目标参数</param>
+    /// <param name="workingDirectory">默认工作目录</param>
+    /// <param name="effectivePath">有效 PATH 环境变量</param>
+    /// <param name="cleanroom">可选无污染沙箱规格</param>
+    /// <param name="cgroupQuota">可选 cgroup v2 配额规格</param>
+    /// <param name="asRoot">是否以 root 作用域调用 systemd-run</param>
+    /// <returns>包含包装后启动信息与临时目录清理句柄的上下文</returns>
+    internal static PreparedProcessLaunch WrapCommandWithIsolation(
+        string executable,
+        IReadOnlyList<string> arguments,
+        string workingDirectory,
+        string effectivePath,
+        HostCleanroomSpec? cleanroom,
+        HostCgroupQuotaSpec? cgroupQuota,
+        bool asRoot)
+    {
+        var currentExe = executable;
+        var currentArgs = new List<string>(arguments);
+        string? tempRoot = null;
+        var effectiveCwd = workingDirectory;
+
+        try
+        {
+            if (cleanroom is { Enabled: true })
+            {
+                var bwrapPath = ResolveBwrapPath();
+                if (bwrapPath is null)
+                {
+                    throw new HostBridgeException(503, "cleanroom_bwrap_unavailable", "宿主机未安装 Bubblewrap (bwrap) 隔离工具");
+                }
+
+                tempRoot = Path.Combine(Path.GetTempPath(), $"harbor-cleanroom-{Guid.NewGuid():N}");
+                var tempHome = Path.Combine(tempRoot, "home");
+                var emptyWork = Path.Combine(tempRoot, "work");
+                Directory.CreateDirectory(tempHome);
+                Directory.CreateDirectory(emptyWork);
+                if (OperatingSystem.IsLinux())
+                {
+                    File.SetUnixFileMode(tempRoot, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                    File.SetUnixFileMode(tempHome, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                    File.SetUnixFileMode(emptyWork, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+                }
+
+                var bwrapArgs = BuildCleanroomArguments(cleanroom, currentExe, currentArgs, emptyWork, tempHome, effectivePath);
+                currentExe = bwrapPath;
+                currentArgs = [.. bwrapArgs];
+                effectiveCwd = tempRoot;
+            }
+
+            if (HasEffectiveQuota(cgroupQuota))
+            {
+                if (CanUseSystemdRunScope(asRoot))
+                {
+                    var scopeArgs = BuildCgroupScopeArguments(cgroupQuota!, asRoot, currentExe, currentArgs);
+                    currentExe = "/usr/bin/systemd-run";
+                    currentArgs = [.. scopeArgs];
+                }
+                else if (cgroupQuota!.MemoryMaxMb is > 0 && File.Exists("/usr/bin/prlimit"))
+                {
+                    var prlimitArgs = new List<string>
+                    {
+                        $"--as={cgroupQuota.MemoryMaxMb.Value * 1048576L}",
+                        "--",
+                        currentExe,
+                    };
+                    prlimitArgs.AddRange(currentArgs);
+                    currentExe = "/usr/bin/prlimit";
+                    currentArgs = prlimitArgs;
+                }
+            }
+
+            var psi = new ProcessStartInfo(currentExe)
+            {
+                WorkingDirectory = effectiveCwd,
+                UseShellExecute = false,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            foreach (var arg in currentArgs)
+            {
+                psi.ArgumentList.Add(arg);
+            }
+
+            return new PreparedProcessLaunch(psi, tempRoot);
+        }
+        catch
+        {
+            if (tempRoot is not null)
+            {
+                using var cleanup = new PreparedProcessLaunch(new ProcessStartInfo(), tempRoot);
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// 构造受控子进程启动信息并在必要时叠加降权, Bubblewrap 洁净室与 cgroup v2 资源配额
     /// </summary>
     /// <param name="start">流式进程启动载荷</param>
-    /// <returns>配置完成的 ProcessStartInfo</returns>
-    private static ProcessStartInfo BuildStartInfo(HostProcessStreamStartPayload start)
+    /// <returns>带清理句柄的启动上下文</returns>
+    private static PreparedProcessLaunch BuildPreparedStartInfo(HostProcessStreamStartPayload start)
     {
         var currentUid = LinuxPeerCredentials.GetCurrentEffectiveUid();
         var passwd = new LinuxPasswdReader(shadowPath: null);
@@ -183,55 +644,59 @@ internal static class HostProcessStreamRunner
         var resolvedPathVar = BuildEffectivePath(start.Environment, targetHome);
         var resolvedExecutable = ResolveExecutable(start.Executable, resolvedPathVar);
 
-        ProcessStartInfo psi;
-        if (runAsUser is not null && File.Exists("/usr/sbin/runuser"))
+        string innerExe = resolvedExecutable;
+        var innerArgs = new List<string>(start.Arguments ?? []);
+
+        if (runAsUser is not null && start.Cleanroom is not { Enabled: true })
         {
-            psi = new ProcessStartInfo("/usr/sbin/runuser")
+            if (File.Exists("/usr/sbin/runuser"))
             {
-                WorkingDirectory = start.WorkingDirectory,
-                UseShellExecute = false,
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-            };
+                var runuserArgs = new List<string> { "-u", runAsUser, "--", resolvedExecutable };
+                runuserArgs.AddRange(innerArgs);
+                innerExe = "/usr/sbin/runuser";
+                innerArgs = runuserArgs;
+            }
+            else if (File.Exists("/bin/su"))
+            {
+                var suArgs = new List<string> { "-s", resolvedExecutable, runAsUser };
+                suArgs.AddRange(innerArgs);
+                innerExe = "/bin/su";
+                innerArgs = suArgs;
+            }
+        }
+
+        var workingDir = !string.IsNullOrWhiteSpace(start.WorkingDirectory) && Directory.Exists(start.WorkingDirectory)
+            ? start.WorkingDirectory
+            : Path.GetTempPath();
+
+        var prepared = WrapCommandWithIsolation(
+            innerExe,
+            innerArgs,
+            workingDir,
+            resolvedPathVar,
+            start.Cleanroom,
+            start.CgroupQuota,
+            asRoot: currentUid == 0);
+
+        var psi = prepared.StartInfo;
+        if (runAsUser is not null && start.Cleanroom is { Enabled: true } && File.Exists("/usr/sbin/runuser"))
+        {
+            var wrappedExe = psi.FileName;
+            var wrappedArgs = psi.ArgumentList.ToArray();
+            psi.FileName = "/usr/sbin/runuser";
+            psi.ArgumentList.Clear();
             psi.ArgumentList.Add("-u");
             psi.ArgumentList.Add(runAsUser);
             psi.ArgumentList.Add("--");
-            psi.ArgumentList.Add(resolvedExecutable);
-        }
-        else if (runAsUser is not null && File.Exists("/bin/su"))
-        {
-            psi = new ProcessStartInfo("/bin/su")
+            psi.ArgumentList.Add(wrappedExe);
+            foreach (var arg in wrappedArgs)
             {
-                WorkingDirectory = start.WorkingDirectory,
-                UseShellExecute = false,
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-            };
-            psi.ArgumentList.Add("-s");
-            psi.ArgumentList.Add(resolvedExecutable);
-            psi.ArgumentList.Add(runAsUser);
-        }
-        else
-        {
-            psi = new ProcessStartInfo(resolvedExecutable)
-            {
-                WorkingDirectory = start.WorkingDirectory,
-                UseShellExecute = false,
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-            };
-        }
-
-        foreach (var arg in start.Arguments ?? [])
-        {
-            psi.ArgumentList.Add(arg);
+                psi.ArgumentList.Add(arg);
+            }
         }
 
         HostEnvironmentSanitizer.Sanitize(psi);
-        if (targetHome is not null)
+        if (targetHome is not null && start.Cleanroom is not { Enabled: true })
         {
             psi.Environment["HOME"] = targetHome;
         }
@@ -242,7 +707,7 @@ internal static class HostProcessStreamRunner
             psi.Environment["LOGNAME"] = targetUser.Username;
         }
 
-        if (start.Environment is not null)
+        if (start.Environment is not null && start.Cleanroom is not { Enabled: true })
         {
             foreach (var pair in start.Environment)
             {
@@ -254,7 +719,43 @@ internal static class HostProcessStreamRunner
         }
 
         psi.Environment["PATH"] = resolvedPathVar;
-        return psi;
+        return prepared;
+    }
+
+    /// <summary>
+    /// 规范化沙箱内挂载绝对路径
+    /// </summary>
+    /// <param name="candidate">候选挂载路径</param>
+    /// <param name="fallback">默认挂载路径</param>
+    /// <returns>合法的沙箱内绝对路径</returns>
+    private static string NormalizeSandboxMountPath(string? candidate, string fallback)
+    {
+        if (string.IsNullOrWhiteSpace(candidate) ||
+            !candidate.StartsWith('/') ||
+            candidate.Contains('\0') ||
+            candidate.Split('/').Contains(".."))
+        {
+            return fallback;
+        }
+
+        return candidate;
+    }
+
+    /// <summary>
+    /// 解析宿主机 Bubblewrap 可执行文件绝对路径
+    /// </summary>
+    /// <returns>存在时返回 bwrap 路径, 否则返回 null</returns>
+    public static string? ResolveBwrapPath()
+    {
+        foreach (var candidate in new[] { "/usr/bin/bwrap", "/bin/bwrap", "/usr/local/bin/bwrap" })
+        {
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -405,7 +906,7 @@ internal static class HostProcessStreamRunner
                 }
                 else if (frame.Kind == "signal")
                 {
-                    var sig = frame.Signal is 2 or 9 or 15 ? frame.Signal.Value : 15;
+                    var sig = frame.Signal is 2 or 9 or 15 or 18 or 19 ? frame.Signal.Value : 15;
                     KillProcessTree(process, sig);
                 }
             }
@@ -419,7 +920,7 @@ internal static class HostProcessStreamRunner
     /// 向子进程及其全部后代进程投递指定 POSIX 信号
     /// </summary>
     /// <param name="process">目标进程</param>
-    /// <param name="signal">信号编号 (2, 9 或 15)</param>
+    /// <param name="signal">信号编号 (2, 9, 15, 18 或 19)</param>
     private static void KillProcessTree(Process process, int signal)
     {
         try
@@ -437,7 +938,13 @@ internal static class HostProcessStreamRunner
 
             if (OperatingSystem.IsLinux() && File.Exists("/bin/kill"))
             {
-                var flag = signal == 2 ? "-INT" : "-TERM";
+                var flag = signal switch
+                {
+                    2 => "-INT",
+                    18 => "-CONT",
+                    19 => "-STOP",
+                    _ => "-TERM",
+                };
                 using var killer = Process.Start(new ProcessStartInfo("/bin/kill")
                 {
                     UseShellExecute = false,

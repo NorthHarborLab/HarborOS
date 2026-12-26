@@ -12,6 +12,19 @@ using Harbor.Sqlite;
 namespace Harbor.Kernel.SystemTools;
 
 /// <summary>
+/// 描述本机 AI CLI 的 Bubblewrap 洁净室隔离执行配置
+/// </summary>
+/// <param name="DisableNetwork">是否附加 --unshare-net 彻底禁用沙箱网络访问</param>
+/// <param name="McpStdioBridgeEnv">显式注入沙箱的 MCP stdio 桥接环境变量键值集合</param>
+/// <param name="ReadOnlyBinds">额外允许只读挂载进入沙箱的宿主机绝对路径列表</param>
+/// <param name="RequireBubblewrap">当宿主机未安装 bwrap 时是否强制拒绝执行而非降级</param>
+public sealed record AiCliCleanroomOptions(
+    bool DisableNetwork = false,
+    IReadOnlyDictionary<string, string>? McpStdioBridgeEnv = null,
+    IReadOnlyList<string>? ReadOnlyBinds = null,
+    bool RequireBubblewrap = true);
+
+/// <summary>
 /// 统一托管本机 agy 与 codex CLI 的配置, 探测, 模型与配额发现, 扩展管理与只读纯文本调用
 /// </summary>
 public sealed class AiCliService
@@ -571,7 +584,7 @@ public sealed class AiCliService
     }
 
     /// <summary>
-    /// 在只读隔离目录中执行无状态单轮 CLI 纯文本生成并写入调用账本
+    /// 在只读隔离目录中执行无状态单轮 CLI 纯文本生成并写入准确遥测调用账本
     /// </summary>
     /// <param name="accountId">调用者账号标识</param>
     /// <param name="linuxUid">可选 Linux UID</param>
@@ -582,6 +595,30 @@ public sealed class AiCliService
     /// <param name="scene">调用来源场景</param>
     /// <param name="ct">取消令牌</param>
     /// <returns>净化后的文本回复与完成时间</returns>
+    public Task<(string Text, string CompletedAt)> CompleteTextAsync(
+        long accountId,
+        uint? linuxUid,
+        bool sudoActive,
+        string engine,
+        string model,
+        string prompt,
+        string scene,
+        CancellationToken ct) =>
+        CompleteTextAsync(accountId, linuxUid, sudoActive, engine, model, prompt, scene, cleanroom: null, ct);
+
+    /// <summary>
+    /// 在只读目录或 Bubblewrap 洁净室沙箱中执行无状态单轮 CLI 纯文本生成并记录准确 Token 遥测
+    /// </summary>
+    /// <param name="accountId">调用者账号标识</param>
+    /// <param name="linuxUid">可选 Linux UID</param>
+    /// <param name="sudoActive">是否提权</param>
+    /// <param name="engine">引擎代码</param>
+    /// <param name="model">目标模型标识</param>
+    /// <param name="prompt">输入提示词</param>
+    /// <param name="scene">调用来源场景</param>
+    /// <param name="cleanroom">可选 Bubblewrap 洁净室执行选项</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>净化后的文本回复与完成时间</returns>
     public async Task<(string Text, string CompletedAt)> CompleteTextAsync(
         long accountId,
         uint? linuxUid,
@@ -590,6 +627,7 @@ public sealed class AiCliService
         string model,
         string prompt,
         string scene,
+        AiCliCleanroomOptions? cleanroom,
         CancellationToken ct)
     {
         ValidateEngine(engine);
@@ -612,59 +650,357 @@ public sealed class AiCliService
             throw new FileNotFoundException($"CLI executable for {engine} not found");
         }
 
-        var sandboxDir = Path.Combine(Path.GetTempPath(), $"harbor-ai-cli-{Guid.NewGuid():N}");
+        var sandboxRoot = Path.Combine(Path.GetTempPath(), $"harbor-ai-cli-{Guid.NewGuid():N}");
+        var sandboxDir = Path.Combine(sandboxRoot, "work");
+        var tempHome = Path.Combine(sandboxRoot, "home");
         Directory.CreateDirectory(sandboxDir);
+        Directory.CreateDirectory(tempHome);
         if (OperatingSystem.IsLinux())
         {
             try
             {
                 File.SetUnixFileMode(sandboxDir, UnixFileMode.UserRead | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+                File.SetUnixFileMode(tempHome, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
             }
         }
 
+        var estimatedPromptTokens = EstimateTokenCount(prompt);
         var sw = Stopwatch.StartNew();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(90));
         try
         {
-            var text = engine == EngineAgy
-                ? await RunAgyTextAsync(actor, probe.ExecutablePath, sandboxDir, model, prompt, timeout.Token).ConfigureAwait(false)
-                : await RunCodexTextAsync(actor, probe.ExecutablePath, sandboxDir, model, prompt, timeout.Token).ConfigureAwait(false);
+            var effectiveExe = probe.ExecutablePath;
+            string[]? bwrapPrefix = null;
+            if (cleanroom is not null)
+            {
+                var bwrapPath = ResolveBwrapBinary();
+                if (bwrapPath is null)
+                {
+                    if (cleanroom.RequireBubblewrap)
+                    {
+                        throw new InvalidOperationException("Bubblewrap (bwrap) is required for cleanroom execution");
+                    }
+                }
+                else
+                {
+                    var effectivePath = AiCliRpcClient.BuildPathVar(actor.HomeDirectory);
+                    bwrapPrefix = BuildCleanroomArguments(
+                        probe.ExecutablePath,
+                        [],
+                        sandboxDir,
+                        tempHome,
+                        cleanroom,
+                        effectivePath);
+                    effectiveExe = bwrapPath;
+                }
+            }
+
+            var (text, reportedPromptTokens, reportedCompletionTokens) = engine == EngineAgy
+                ? await RunAgyTextAsync(actor, effectiveExe, bwrapPrefix, sandboxDir, model, prompt, timeout.Token).ConfigureAwait(false)
+                : await RunCodexTextAsync(actor, effectiveExe, bwrapPrefix, sandboxDir, model, prompt, timeout.Token).ConfigureAwait(false);
             var cleaned = text.Trim();
             if (string.IsNullOrWhiteSpace(cleaned))
             {
                 throw new InvalidOperationException("CLI returned empty reply");
             }
 
-            await RecordInvocationAsync(accountId, scene, engine, model, Math.Max(1, prompt.Length / 4), Math.Max(1, cleaned.Length / 4), sw.ElapsedMilliseconds, "success", null, CancellationToken.None).ConfigureAwait(false);
+            var promptTokens = reportedPromptTokens is > 0 ? reportedPromptTokens.Value : estimatedPromptTokens;
+            var completionTokens = reportedCompletionTokens is > 0 ? reportedCompletionTokens.Value : EstimateTokenCount(cleaned);
+            await RecordInvocationAsync(accountId, scene, engine, model, promptTokens, completionTokens, sw.ElapsedMilliseconds, "success", null, CancellationToken.None).ConfigureAwait(false);
             return (cleaned, DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
         }
         catch (Exception ex)
         {
-            await RecordInvocationAsync(accountId, scene, engine, model, 0, 0, sw.ElapsedMilliseconds, "failed", ex.Message.Length > 240 ? ex.Message[..240] : ex.Message, CancellationToken.None).ConfigureAwait(false);
+            await RecordInvocationAsync(accountId, scene, engine, model, estimatedPromptTokens, 0, sw.ElapsedMilliseconds, "failed", ex.Message.Length > 240 ? ex.Message[..240] : ex.Message, CancellationToken.None).ConfigureAwait(false);
             throw;
         }
         finally
         {
-            try
-            {
-                if (Directory.Exists(sandboxDir))
-                {
-                    if (OperatingSystem.IsLinux())
-                    {
-                        File.SetUnixFileMode(sandboxDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-                    }
+            CleanupDirectoryTree(sandboxRoot);
+        }
+    }
 
-                    Directory.Delete(sandboxDir, recursive: true);
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+    /// <summary>
+    /// 构造基于 Bubblewrap 的无污染 CLI 隔离参数数组 (空白只读工作区, 隔离临时 HOME, 可选断网与显式 MCP stdio 桥接环境)
+    /// </summary>
+    /// <param name="executable">沙箱内目标可执行程序绝对路径</param>
+    /// <param name="arguments">目标程序独立参数列表</param>
+    /// <param name="emptyWorkdir">空白宿主机临时目录 (以只读方式挂载至 /workspace)</param>
+    /// <param name="tempHome">独立宿主机临时目录 (挂载至 /cleanroom/home)</param>
+    /// <param name="options">洁净室隔离选项</param>
+    /// <param name="effectivePath">沙箱内受控 PATH 环境变量</param>
+    /// <returns>可直接传递给 /usr/bin/bwrap 的参数数组</returns>
+    public static string[] BuildCleanroomArguments(
+        string executable,
+        IReadOnlyList<string> arguments,
+        string emptyWorkdir,
+        string tempHome,
+        AiCliCleanroomOptions options,
+        string effectivePath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(executable);
+        ArgumentNullException.ThrowIfNull(options);
+
+        var args = new List<string>
+        {
+            "--unshare-pid",
+            "--die-with-parent",
+            "--clearenv",
+        };
+
+        if (options.DisableNetwork)
+        {
+            args.Add("--unshare-net");
+        }
+
+        var bound = new HashSet<string>(StringComparer.Ordinal);
+        void AddRoBind(string hostPath)
+        {
+            if (string.IsNullOrWhiteSpace(hostPath) ||
+                !Path.IsPathFullyQualified(hostPath) ||
+                hostPath.Contains('\0') ||
+                hostPath.Split('/').Contains(".."))
             {
+                return;
+            }
+
+            if ((Directory.Exists(hostPath) || File.Exists(hostPath)) && bound.Add(hostPath))
+            {
+                args.Add("--ro-bind");
+                args.Add(hostPath);
+                args.Add(hostPath);
             }
         }
+
+        foreach (var sysPath in new[]
+                 {
+                     "/usr",
+                     "/lib",
+                     "/lib64",
+                     "/bin",
+                     "/sbin",
+                     "/etc/alternatives",
+                     "/etc/ld.so.cache",
+                     "/etc/ld.so.conf",
+                     "/etc/ld.so.conf.d",
+                     "/etc/ssl",
+                     "/etc/ca-certificates",
+                 })
+        {
+            AddRoBind(sysPath);
+        }
+
+        if (!options.DisableNetwork)
+        {
+            AddRoBind("/etc/resolv.conf");
+            AddRoBind("/etc/hosts");
+            AddRoBind("/etc/nsswitch.conf");
+        }
+
+        if (Path.IsPathFullyQualified(executable))
+        {
+            var exeDir = Path.GetDirectoryName(executable);
+            if (!string.IsNullOrWhiteSpace(exeDir) &&
+                !exeDir.StartsWith("/usr", StringComparison.Ordinal) &&
+                !exeDir.StartsWith("/bin", StringComparison.Ordinal) &&
+                !exeDir.StartsWith("/sbin", StringComparison.Ordinal))
+            {
+                AddRoBind(exeDir);
+            }
+        }
+
+        if (options.ReadOnlyBinds is not null)
+        {
+            foreach (var bindPath in options.ReadOnlyBinds)
+            {
+                if (string.IsNullOrWhiteSpace(bindPath) ||
+                    !Path.IsPathFullyQualified(bindPath) ||
+                    bindPath.Contains('\0') ||
+                    bindPath.Split('/').Contains(".."))
+                {
+                    throw new ArgumentException($"Invalid cleanroom read-only bind path: {bindPath}");
+                }
+
+                AddRoBind(bindPath);
+            }
+        }
+
+        args.Add("--proc");
+        args.Add("/proc");
+        args.Add("--dev");
+        args.Add("/dev");
+        args.Add("--tmpfs");
+        args.Add("/tmp");
+        args.Add("--bind");
+        args.Add(tempHome);
+        args.Add("/cleanroom/home");
+        args.Add("--ro-bind");
+        args.Add(emptyWorkdir);
+        args.Add("/workspace");
+        args.Add("--chdir");
+        args.Add("/workspace");
+
+        args.Add("--setenv");
+        args.Add("HOME");
+        args.Add("/cleanroom/home");
+        args.Add("--setenv");
+        args.Add("PATH");
+        args.Add(string.IsNullOrWhiteSpace(effectivePath) ? HostEnvironmentSanitizer.DefaultUnixPath : effectivePath);
+        args.Add("--setenv");
+        args.Add("LANG");
+        args.Add("C.UTF-8");
+        args.Add("--setenv");
+        args.Add("TMPDIR");
+        args.Add("/tmp");
+        args.Add("--setenv");
+        args.Add("HARBOR_AI_CLEANROOM");
+        args.Add("1");
+
+        if (options.McpStdioBridgeEnv is not null)
+        {
+            foreach (var pair in options.McpStdioBridgeEnv)
+            {
+                if (string.IsNullOrWhiteSpace(pair.Key) ||
+                    pair.Key.Contains('=') ||
+                    pair.Key.Contains('\0') ||
+                    pair.Value is null ||
+                    pair.Value.Contains('\0'))
+                {
+                    throw new ArgumentException($"Invalid MCP bridge environment variable: {pair.Key}");
+                }
+
+                args.Add("--setenv");
+                args.Add(pair.Key);
+                args.Add(pair.Value);
+            }
+        }
+
+        args.Add("--");
+        args.Add(executable);
+        foreach (var arg in arguments)
+        {
+            args.Add(arg);
+        }
+
+        return args.ToArray();
+    }
+
+    /// <summary>
+    /// 在真实 Bubblewrap 洁净室沙箱中执行一次性命令并返回退出码与输出, 退出后自动清理全部临时目录
+    /// </summary>
+    /// <param name="executable">沙箱内目标可执行程序绝对路径</param>
+    /// <param name="arguments">程序参数</param>
+    /// <param name="options">洁净室隔离配置</param>
+    /// <param name="timeout">最长超时时间</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>退出码, 标准输出与标准错误元组</returns>
+    public static async Task<(int ExitCode, string Stdout, string Stderr)> RunCommandInCleanroomAsync(
+        string executable,
+        string[] arguments,
+        AiCliCleanroomOptions options,
+        TimeSpan timeout,
+        CancellationToken ct = default)
+    {
+        var bwrapPath = ResolveBwrapBinary()
+            ?? throw new FileNotFoundException("Bubblewrap (bwrap) binary not found on host");
+
+        var sandboxRoot = Path.Combine(Path.GetTempPath(), $"harbor-ai-cleanroom-{Guid.NewGuid():N}");
+        var emptyWorkdir = Path.Combine(sandboxRoot, "work");
+        var tempHome = Path.Combine(sandboxRoot, "home");
+        Directory.CreateDirectory(emptyWorkdir);
+        Directory.CreateDirectory(tempHome);
+        if (OperatingSystem.IsLinux())
+        {
+            File.SetUnixFileMode(sandboxRoot, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            File.SetUnixFileMode(tempHome, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            File.SetUnixFileMode(emptyWorkdir, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        }
+
+        try
+        {
+            var bwrapArgs = BuildCleanroomArguments(
+                executable,
+                arguments,
+                emptyWorkdir,
+                tempHome,
+                options,
+                HostEnvironmentSanitizer.DefaultUnixPath);
+            var psi = new ProcessStartInfo(bwrapPath)
+            {
+                WorkingDirectory = sandboxRoot,
+                UseShellExecute = false,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            foreach (var arg in bwrapArgs)
+            {
+                psi.ArgumentList.Add(arg);
+            }
+
+            HostEnvironmentSanitizer.Sanitize(psi);
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            linked.CancelAfter(timeout);
+            using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start cleanroom process");
+            proc.StandardInput.Close();
+            try
+            {
+                var stdoutTask = proc.StandardOutput.ReadToEndAsync(linked.Token);
+                var stderrTask = proc.StandardError.ReadToEndAsync(linked.Token);
+                await proc.WaitForExitAsync(linked.Token).ConfigureAwait(false);
+                return (proc.ExitCode, await stdoutTask.ConfigureAwait(false), await stderrTask.ConfigureAwait(false));
+            }
+            catch (OperationCanceledException)
+            {
+                try
+                {
+                    proc.Kill(entireProcessTree: true);
+                }
+                catch (InvalidOperationException)
+                {
+                }
+
+                throw;
+            }
+        }
+        finally
+        {
+            CleanupDirectoryTree(sandboxRoot);
+        }
+    }
+
+    /// <summary>
+    /// 按 UTF-8 字节与标点密度估算中英文混合提示词或回复的非零令牌数量
+    /// </summary>
+    /// <param name="text">输入文本</param>
+    /// <returns>非空文本保证至少返回 1 的估算令牌数</returns>
+    public static int EstimateTokenCount(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return 0;
+        }
+
+        var cjkCount = 0;
+        var asciiChars = 0;
+        foreach (var ch in text)
+        {
+            if (ch > 0x7F)
+            {
+                cjkCount++;
+            }
+            else if (!char.IsWhiteSpace(ch))
+            {
+                asciiChars++;
+            }
+        }
+
+        var estimated = cjkCount + (int)Math.Ceiling(asciiChars / 3.8);
+        return Math.Max(1, estimated);
     }
 
     /// <summary>
@@ -1327,30 +1663,38 @@ public sealed class AiCliService
     }
 
     /// <summary>
-    /// 通过 Antigravity ACP 计划模式执行单轮只读纯文本推理
+    /// 通过 Antigravity ACP 计划模式执行单轮只读纯文本推理并采集上报的令牌用量
     /// </summary>
     /// <param name="actor">目标 Linux 用户</param>
-    /// <param name="executable">agy 路径</param>
+    /// <param name="executable">agy 或 bwrap 路径</param>
+    /// <param name="bwrapPrefix">可选 bwrap 前置参数</param>
     /// <param name="sandboxDir">临时只读目录</param>
     /// <param name="model">选定模型</param>
     /// <param name="prompt">文本提示词</param>
     /// <param name="ct">取消令牌</param>
-    /// <returns>回复文本</returns>
-    private async Task<string> RunAgyTextAsync(
+    /// <returns>回复文本与可选上报输入输出令牌数</returns>
+    private async Task<(string Text, int? PromptTokens, int? CompletionTokens)> RunAgyTextAsync(
         AiCliActor actor,
         string executable,
+        string[]? bwrapPrefix,
         string sandboxDir,
         string model,
         string prompt,
         CancellationToken ct)
     {
         var buffer = new StringBuilder();
+        int? reportedPrompt = null;
+        int? reportedCompletion = null;
         AiCliRpcClient? clientRef = null;
+        string[] cliArgs = ["acp", "--stdio", "--disable-telemetry", "--sandbox"];
+        var startArgs = bwrapPrefix is null ? cliArgs : [.. bwrapPrefix, .. cliArgs];
+        var rpcCwd = bwrapPrefix is null ? sandboxDir : "/workspace";
+
         await using var rpc = await AiCliRpcClient.StartAsync(
             _options.HostAgentSocketPath,
             actor,
             executable,
-            ["acp", "--stdio", "--disable-telemetry", "--sandbox"],
+            startArgs,
             sandboxDir,
             async (frame, token) =>
             {
@@ -1378,6 +1722,7 @@ public sealed class AiCliService
                 if (method == "session/update")
                 {
                     var update = frame.GetField("params").GetField("update");
+                    ExtractReportedTokenUsage(update, ref reportedPrompt, ref reportedCompletion);
                     if (update.GetString("sessionUpdate") == "agent_message_chunk")
                     {
                         var chunk = update.GetField("content").GetString("text") ?? update.GetString("text");
@@ -1410,7 +1755,7 @@ public sealed class AiCliService
         var session = await rpc.RequestAsync("session/new", w =>
         {
             w.WriteStartObject();
-            w.WriteString("cwd", sandboxDir);
+            w.WriteString("cwd", rpcCwd);
             w.WriteStartArray("mcpServers");
             w.WriteEndArray();
             w.WriteEndObject();
@@ -1440,7 +1785,7 @@ public sealed class AiCliService
             }
         }
 
-        _ = await rpc.RequestAsync("session/prompt", w =>
+        var promptResult = await rpc.RequestAsync("session/prompt", w =>
         {
             w.WriteStartObject();
             w.WriteString("sessionId", sessionId);
@@ -1452,26 +1797,29 @@ public sealed class AiCliService
             w.WriteEndArray();
             w.WriteEndObject();
         }, ct).ConfigureAwait(false);
+        ExtractReportedTokenUsage(promptResult, ref reportedPrompt, ref reportedCompletion);
 
         lock (buffer)
         {
-            return buffer.ToString();
+            return (buffer.ToString(), reportedPrompt, reportedCompletion);
         }
     }
 
     /// <summary>
-    /// 通过 Codex app-server 只读临时线程执行单轮纯文本推理
+    /// 通过 Codex app-server 只读临时线程执行单轮纯文本推理并采集上报的令牌用量
     /// </summary>
     /// <param name="actor">目标 Linux 用户</param>
-    /// <param name="executable">codex 路径</param>
+    /// <param name="executable">codex 或 bwrap 路径</param>
+    /// <param name="bwrapPrefix">可选 bwrap 前置参数</param>
     /// <param name="sandboxDir">临时只读目录</param>
     /// <param name="model">选定模型</param>
     /// <param name="prompt">文本提示词</param>
     /// <param name="ct">取消令牌</param>
-    /// <returns>回复文本</returns>
-    private async Task<string> RunCodexTextAsync(
+    /// <returns>回复文本与可选上报输入输出令牌数</returns>
+    private async Task<(string Text, int? PromptTokens, int? CompletionTokens)> RunCodexTextAsync(
         AiCliActor actor,
         string executable,
+        string[]? bwrapPrefix,
         string sandboxDir,
         string model,
         string prompt,
@@ -1479,14 +1827,19 @@ public sealed class AiCliService
     {
         var deltaBuffer = new StringBuilder();
         string? completedText = null;
+        int? reportedPrompt = null;
+        int? reportedCompletion = null;
         var turnDone = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         AiCliRpcClient? clientRef = null;
+        string[] cliArgs = ["app-server", "--stdio"];
+        var startArgs = bwrapPrefix is null ? cliArgs : [.. bwrapPrefix, .. cliArgs];
+        var rpcCwd = bwrapPrefix is null ? sandboxDir : "/workspace";
 
         await using var rpc = await AiCliRpcClient.StartAsync(
             _options.HostAgentSocketPath,
             actor,
             executable,
-            ["app-server", "--stdio"],
+            startArgs,
             sandboxDir,
             async (frame, token) =>
             {
@@ -1513,6 +1866,7 @@ public sealed class AiCliService
                 }
 
                 var parameters = frame.GetField("params");
+                ExtractReportedTokenUsage(parameters, ref reportedPrompt, ref reportedCompletion);
                 if (method == "item/agentMessage/delta")
                 {
                     var delta = parameters.GetString("delta");
@@ -1535,6 +1889,7 @@ public sealed class AiCliService
                 else if (method == "turn/completed")
                 {
                     var turn = parameters.GetField("turn");
+                    ExtractReportedTokenUsage(turn, ref reportedPrompt, ref reportedCompletion);
                     var status = turn.GetString("status");
                     if (status is "failed" or "error")
                     {
@@ -1554,7 +1909,7 @@ public sealed class AiCliService
         var threadResp = await rpc.RequestAsync("thread/start", w =>
         {
             w.WriteStartObject();
-            w.WriteString("cwd", sandboxDir);
+            w.WriteString("cwd", rpcCwd);
             if (!string.IsNullOrWhiteSpace(model) && model != "default")
             {
                 w.WriteString("model", model);
@@ -1571,7 +1926,7 @@ public sealed class AiCliService
         {
             w.WriteStartObject();
             w.WriteString("threadId", threadId);
-            w.WriteString("cwd", sandboxDir);
+            w.WriteString("cwd", rpcCwd);
             if (!string.IsNullOrWhiteSpace(model) && model != "default")
             {
                 w.WriteString("model", model);
@@ -1592,7 +1947,116 @@ public sealed class AiCliService
         _ = await turnDone.Task.ConfigureAwait(false);
         lock (deltaBuffer)
         {
-            return deltaBuffer.Length > 0 ? deltaBuffer.ToString() : completedText ?? string.Empty;
+            var output = deltaBuffer.Length > 0 ? deltaBuffer.ToString() : completedText ?? string.Empty;
+            return (output, reportedPrompt, reportedCompletion);
+        }
+    }
+
+    /// <summary>
+    /// 从 ACP 或 Codex JSON-RPC 负载节点中提取上报的输入与输出令牌计数
+    /// </summary>
+    /// <param name="element">JSON 对象元素</param>
+    /// <param name="promptTokens">累计捕获的输入令牌数引用</param>
+    /// <param name="completionTokens">累计捕获的输出令牌数引用</param>
+    private static void ExtractReportedTokenUsage(JsonElement element, ref int? promptTokens, ref int? completionTokens)
+    {
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            return;
+        }
+
+        static void InspectUsageObject(JsonElement obj, ref int? prompt, ref int? completion)
+        {
+            if (obj.ValueKind != JsonValueKind.Object)
+            {
+                return;
+            }
+
+            foreach (var key in new[] { "input_tokens", "inputTokens", "prompt_tokens", "promptTokens" })
+            {
+                if (obj.TryGetProperty(key, out var val) && val.ValueKind == JsonValueKind.Number && val.TryGetInt32(out var parsed) && parsed > 0)
+                {
+                    prompt = parsed;
+                    break;
+                }
+            }
+
+            foreach (var key in new[] { "output_tokens", "outputTokens", "completion_tokens", "completionTokens" })
+            {
+                if (obj.TryGetProperty(key, out var val) && val.ValueKind == JsonValueKind.Number && val.TryGetInt32(out var parsed) && parsed > 0)
+                {
+                    completion = parsed;
+                    break;
+                }
+            }
+        }
+
+        InspectUsageObject(element, ref promptTokens, ref completionTokens);
+        foreach (var childKey in new[] { "usage", "tokenUsage", "totalTokenUsage", "lastTokenUsage" })
+        {
+            if (element.TryGetProperty(childKey, out var child))
+            {
+                InspectUsageObject(child, ref promptTokens, ref completionTokens);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 解析宿主机 Bubblewrap 二进制绝对路径
+    /// </summary>
+    /// <returns>存在时返回路径, 否则返回空</returns>
+    public static string? ResolveBwrapBinary()
+    {
+        foreach (var path in new[] { "/usr/bin/bwrap", "/bin/bwrap", "/usr/local/bin/bwrap" })
+        {
+            if (File.Exists(path))
+            {
+                return path;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// 恢复目录写权限并递归清理临时沙箱目录树
+    /// </summary>
+    /// <param name="rootDir">临时沙箱根目录</param>
+    private static void CleanupDirectoryTree(string rootDir)
+    {
+        if (!Directory.Exists(rootDir))
+        {
+            return;
+        }
+
+        try
+        {
+            if (OperatingSystem.IsLinux())
+            {
+                foreach (var dir in Directory.EnumerateDirectories(rootDir, "*", SearchOption.AllDirectories))
+                {
+                    try
+                    {
+                        File.SetUnixFileMode(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                    }
+                }
+
+                try
+                {
+                    File.SetUnixFileMode(rootDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                }
+            }
+
+            Directory.Delete(rootDir, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
         }
     }
 
