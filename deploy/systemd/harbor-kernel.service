@@ -23,6 +23,8 @@ Environment=Harbor__PackagePort=82
 Environment=Harbor__DevPreviewPort=83
 Environment=Harbor__DataDirectory=/var/lib/harbor-os
 Environment=Harbor__HostAgentSocketPath=/run/harbor/host-agent.sock
+LoadCredential=host-agent-token:/run/harbor/host-agent.token
+Environment=Harbor__HostAgentAuthTokenFile=%d/host-agent-token
 Environment=Harbor__WebRootDirectory=/opt/harbor/os/wwwroot
 Environment=Harbor__SystemPackagesDirectory=/opt/harbor/os/system-packages
 ExecStart=/opt/harbor/os/harbor-kernel

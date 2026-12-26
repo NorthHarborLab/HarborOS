@@ -53,21 +53,74 @@ public sealed class UnixSocketHostClient : IHarborHostBridge
     private readonly TimeSpan _timeout;
 
     /// <summary>
+    /// 可选发往 HostAgent 的共享认证令牌
+    /// </summary>
+    private readonly string? _authToken;
+
+    /// <summary>
     /// 初始化指向指定 Unix 域套接字路径的宿主机桥接客户端
     /// </summary>
     /// <param name="socketPath">守护进程监听的 Unix 域套接字路径</param>
     /// <param name="timeout">可选单次请求超时时间, 默认 15 秒</param>
-    public UnixSocketHostClient(string socketPath, TimeSpan? timeout = null)
+    /// <param name="authToken">可选与 HostAgent 约定的共享认证令牌</param>
+    public UnixSocketHostClient(string socketPath, TimeSpan? timeout = null, string? authToken = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(socketPath);
         _socketPath = Path.GetFullPath(socketPath);
         _timeout = timeout ?? TimeSpan.FromSeconds(15);
+        _authToken = string.IsNullOrWhiteSpace(authToken) ? null : authToken.Trim();
+    }
+
+    /// <summary>
+    /// 从可选令牌文件读取共享密钥并构造宿主机桥接客户端
+    /// </summary>
+    /// <param name="socketPath">守护进程监听的 Unix 域套接字路径</param>
+    /// <param name="authTokenFile">可选令牌文件绝对路径</param>
+    /// <param name="timeout">可选单次请求超时时间</param>
+    /// <returns>配置完成的宿主机桥接客户端</returns>
+    public static UnixSocketHostClient CreateFromTokenFile(
+        string socketPath,
+        string? authTokenFile,
+        TimeSpan? timeout = null) =>
+        new(socketPath, timeout, ReadAuthTokenFile(authTokenFile));
+
+    /// <summary>
+    /// 安全读取宿主机守护进程共享认证令牌文件内容
+    /// </summary>
+    /// <param name="authTokenFile">令牌文件路径</param>
+    /// <returns>去除首尾空白后的令牌文本, 文件缺失或不可读时返回空</returns>
+    public static string? ReadAuthTokenFile(string? authTokenFile)
+    {
+        if (string.IsNullOrWhiteSpace(authTokenFile))
+        {
+            return null;
+        }
+
+        try
+        {
+            if (!File.Exists(authTokenFile))
+            {
+                return null;
+            }
+
+            var content = File.ReadAllText(authTokenFile).Trim();
+            return string.IsNullOrEmpty(content) ? null : content;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     /// <summary>
     /// 获取配置的 Unix 域套接字完整路径
     /// </summary>
     public string SocketPath => _socketPath;
+
+    /// <summary>
+    /// 获取当前客户端携带的可选共享认证令牌
+    /// </summary>
+    public string? AuthToken => _authToken;
 
     /// <summary>
     /// 获取宿主机特权守护进程套接字文件当前是否存在
@@ -119,7 +172,7 @@ public sealed class UnixSocketHostClient : IHarborHostBridge
         await socket.ConnectAsync(new UnixDomainSocketEndPoint(_socketPath), cts.Token).ConfigureAwait(false);
         await using var stream = new NetworkStream(socket, ownsSocket: false);
 
-        var request = new HostRpcRequest(Guid.NewGuid().ToString("N"), operation, payloadJson);
+        var request = new HostRpcRequest(Guid.NewGuid().ToString("N"), operation, payloadJson, _authToken);
         await HostFrameCodec.WriteFrameAsync(
             stream,
             request,

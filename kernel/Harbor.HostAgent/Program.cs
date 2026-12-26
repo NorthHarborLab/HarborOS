@@ -31,6 +31,7 @@ public static class Program
 
         var socketPath = Environment.GetEnvironmentVariable("HARBOR_HOST_AGENT_SOCKET")
                          ?? "/run/harbor/host-agent.sock";
+        var authTokenFile = Environment.GetEnvironmentVariable("HARBOR_HOST_AGENT_AUTH_TOKEN_FILE");
         var allowedUids = new List<uint>();
 
         for (var i = 0; i < args.Length; i++)
@@ -48,6 +49,10 @@ public static class Program
             else if (args[i] == "--allow-uid" && i + 1 < args.Length && uint.TryParse(args[++i], out var uid))
             {
                 allowedUids.Add(uid);
+            }
+            else if (args[i] == "--auth-token-file" && i + 1 < args.Length)
+            {
+                authTokenFile = args[++i];
             }
         }
 
@@ -68,7 +73,7 @@ public static class Program
             }
         };
 
-        await using var server = new HostAgentServer(socketPath, allowedUids);
+        await using var server = new HostAgentServer(socketPath, allowedUids, authTokenFile);
         await server.StartAsync(shutdownCts.Token).ConfigureAwait(false);
         Console.WriteLine($"Harbor.HostAgent {HostAgentServer.AgentVersion} listening on {server.SocketPath} (euid={LinuxPeerCredentials.GetCurrentEffectiveUid()})");
 

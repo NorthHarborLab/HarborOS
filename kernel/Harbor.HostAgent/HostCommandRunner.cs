@@ -484,42 +484,64 @@ internal static class HostCommandRunner
             throw new HostBridgeException(400, "validation_failed", "程序路径或执行参数无效");
         }
         ct.ThrowIfCancellationRequested();
-        var info = new ProcessStartInfo(request.Executable)
-        {
-            WorkingDirectory = request.WorkingDirectory,
-            UseShellExecute = false,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true
-        };
-        HostEnvironmentSanitizer.Sanitize(info);
-        info.Environment["PATH"] = HostEnvironmentSanitizer.DefaultUnixPath;
-        info.Environment["LC_ALL"] = "C.UTF-8";
+        var current = LinuxPeerCredentials.GetCurrentEffectiveUid();
+        var effectiveExe = request.Executable;
+        var effectiveArgs = new List<string>(request.Arguments);
+        string? targetHome = null;
+        string? targetUser = null;
+        int? targetUid = null;
+        int? targetGid = null;
+
         if (request.Uid is int uid)
         {
             var user = new LinuxPasswdReader(shadowPath: null).FindByUid(uid);
             var gid = request.Gid ?? user?.Gid ?? throw new HostBridgeException(400, "gid_required", "缺少目标主组");
-            var current = LinuxPeerCredentials.GetCurrentEffectiveUid();
             if (current != 0 && (uid != current || gid != user?.Gid))
             {
                 throw new HostBridgeException(403, "host_agent_required", "无法切换执行身份");
             }
-            if (current == 0)
-            {
-                info.FileName = "/usr/bin/setpriv";
-                foreach (var arg in new[] { "--no-new-privs", "--clear-groups", $"--regid={gid}", $"--reuid={uid}",
-                             "--", request.Executable })
-                {
-                    info.ArgumentList.Add(arg);
-                }
-            }
-            info.Environment["HOME"] = user?.HomeDirectory ?? "/";
-            info.Environment["USER"] = info.Environment["LOGNAME"] = user?.Username ?? uid.ToString(CultureInfo.InvariantCulture);
-            info.Environment["XDG_RUNTIME_DIR"] = $"/run/user/{uid}";
+
+            targetUid = uid;
+            targetGid = gid;
+            targetHome = user?.HomeDirectory ?? "/";
+            targetUser = user?.Username ?? uid.ToString(CultureInfo.InvariantCulture);
         }
-        foreach (var arg in request.Arguments)
+
+        using var prepared = HostProcessStreamRunner.WrapCommandWithIsolation(
+            effectiveExe,
+            effectiveArgs,
+            request.WorkingDirectory,
+            HostEnvironmentSanitizer.DefaultUnixPath,
+            request.Cleanroom,
+            request.CgroupQuota,
+            asRoot: current == 0);
+
+        var info = prepared.StartInfo;
+        if (current == 0 && targetUid is int dropUid && targetGid is int dropGid)
         {
-            info.ArgumentList.Add(arg);
+            var wrappedExe = info.FileName;
+            var wrappedArgs = info.ArgumentList.ToArray();
+            info.FileName = "/usr/bin/setpriv";
+            info.ArgumentList.Clear();
+            info.ArgumentList.Add("--no-new-privs");
+            info.ArgumentList.Add("--clear-groups");
+            info.ArgumentList.Add($"--regid={dropGid}");
+            info.ArgumentList.Add($"--reuid={dropUid}");
+            info.ArgumentList.Add("--");
+            info.ArgumentList.Add(wrappedExe);
+            foreach (var arg in wrappedArgs)
+            {
+                info.ArgumentList.Add(arg);
+            }
+        }
+        HostEnvironmentSanitizer.Sanitize(info);
+        info.Environment["PATH"] = HostEnvironmentSanitizer.DefaultUnixPath;
+        info.Environment["LC_ALL"] = "C.UTF-8";
+        if (targetUid is int resolvedUid && request.Cleanroom is not { Enabled: true })
+        {
+            info.Environment["HOME"] = targetHome ?? "/";
+            info.Environment["USER"] = info.Environment["LOGNAME"] = targetUser ?? resolvedUid.ToString(CultureInfo.InvariantCulture);
+            info.Environment["XDG_RUNTIME_DIR"] = $"/run/user/{resolvedUid}";
         }
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
