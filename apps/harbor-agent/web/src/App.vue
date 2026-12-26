@@ -3,18 +3,18 @@ import { onBeforeUnmount, ref, shallowRef } from "vue";
 import type { DesktopDevSession } from "@harbor/desktop-sdk";
 import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
 import { agentClient as client } from "./agentBackendClient";
+import { isAgentEnglish, setAgentLocale } from "./dev-workbench/agentLocale";
 import DevWorkbenchApp from "./dev-workbench/DevWorkbenchApp.vue";
 
 const mode = ref<"window" | "widget">();
 const sessions = shallowRef<DesktopDevSession[]>([]);
 const error = ref(false);
-const english = ref(false);
+const english = isAgentEnglish;
 let timer: ReturnType<typeof setInterval> | undefined;
 let stopTheme: (() => void) | undefined;
 
 function locale(value?: string) {
-  document.documentElement.lang = value || "zh-CN";
-  english.value = /^en/i.test(document.documentElement.lang);
+  setAgentLocale(value);
 }
 const stopLocale = client.on("locale-changed", (value) => {
   if (value && typeof value === "object" && "locale" in value) locale(String(value.locale));

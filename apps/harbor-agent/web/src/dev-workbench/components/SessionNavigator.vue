@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { MessageSquareCode, Plus } from "lucide-vue-next";
+import { tAgent } from "../agentLocale";
 import type { DesktopDevSession } from "../definitions/types";
 import SessionLibrary from "./SessionLibrary.vue";
 import type { SessionLibraryApi } from "../useSessionLibrary";
@@ -25,7 +26,7 @@ const emit = defineEmits<{
     <div class="dw-section-head">
       <span class="dw-section-title">
         <MessageSquareCode :size="14" />
-        <span>持久会话</span>
+        <span>{{ tAgent("持久会话", "Sessions") }}</span>
         <em class="dw-count-badge dw-num">{{ sessions.length }}</em>
       </span>
       <button
@@ -38,7 +39,7 @@ const emit = defineEmits<{
         @click="emit('new-session')"
       >
         <Plus :size="14" />
-        <span>新会话</span>
+        <span>{{ tAgent("新会话", "New Session") }}</span>
       </button>
     </div>
 
@@ -49,10 +50,15 @@ const emit = defineEmits<{
       data-testid="native-history-btn"
       @click="emit('open-history')"
     >
-      本机历史与分支
+      {{ tAgent("本机历史与分支", "Local History & Branches") }}
     </button>
     <p v-if="sessionReadDenied" class="dw-muted-hint">
-      当前账号缺少研发会话读取权限 (dev.session/read)
+      {{
+        tAgent(
+          "当前账号缺少研发会话读取权限 (dev.session/read)",
+          "Missing session read permission (dev.session/read)",
+        )
+      }}
     </p>
     <SessionLibrary
       v-else-if="activeWorkspaceId"

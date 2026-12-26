@@ -4,6 +4,7 @@ import type { DesktopDevSession } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { Star, Search } from "lucide-vue-next";
 import { computed, ref, shallowRef, watch } from "vue";
+import { tAgent } from "../agentLocale";
 import { formatSessionStatusMeta } from "../definitions/constants";
 import { formatShortTime } from "../helpers/validationAndState";
 import { useSessionLibrary, type SessionLibraryApi } from "../useSessionLibrary";
@@ -30,11 +31,11 @@ const model = useSessionLibrary(
 );
 const { query, keyword, section, loading, saving, rows, issue, before, searchIssue, allowed } =
   model;
-const sections = [
-  { id: "recent", name: "最近" },
-  { id: "favorites", name: "收藏" },
-  { id: "archive", name: "归档" },
-] as const;
+const sections = computed(() => [
+  { id: "recent", name: tAgent("最近", "Recent") },
+  { id: "favorites", name: tAgent("收藏", "Favorites") },
+  { id: "archive", name: tAgent("归档", "Archive") },
+] as const);
 const editing = shallowRef<DesktopDevSession>();
 const title = ref("");
 const canSubmit = computed(
@@ -86,8 +87,8 @@ function toggle(row: DesktopDevSession, field: "favorite" | "archived") {
         v-model="query"
         type="search"
         maxlength="120"
-        placeholder="搜索标题和对话"
-        aria-label="搜索会话标题和对话正文"
+        :placeholder="tAgent('搜索标题和对话', 'Search titles and conversations')"
+        :aria-label="tAgent('搜索会话标题和对话正文', 'Search session titles and messages')"
         @keydown.esc="!isCompositionKey($event) && (query = '')"
       />
     </label>

@@ -36,10 +36,12 @@ import {
   computed,
   onBeforeUnmount,
   onMounted,
+  reactive,
   ref,
   shallowRef,
   watch,
 } from "vue";
+import { isAgentEnglish, tAgent } from "./agentLocale";
 import { editingModel } from "./helpers/inlineEdit";
 import { preventComposingSubmit } from "./helpers/keyboard";
 import type { DebugSources, DebugReveal } from "./helpers/debugSources";
@@ -102,68 +104,86 @@ useWindowSettings(wb.client, {
   open: maintenanceOpen,
   label: "工作区与后台任务设置",
 });
-const dock = useWorkspace(
-  "agent",
-  [
-    {
-      id: "projects",
-      label: "项目与工作区",
-      icon: FolderGit2,
-      edge: "left",
-      initial: true,
-      testId: "toggle-left-pane",
-    },
-    { id: "sessions", label: "会话", icon: MessageSquareText, edge: "left" },
-    { id: "files", label: "资源管理器", icon: Files, edge: "left" },
-    {
-      id: "git",
-      label: "Git 源代码管理",
-      icon: GitFork,
-      edge: "right",
-      initial: true,
-      testId: "toggle-right-pane",
-    },
-    { id: "extensions", label: "扩展", icon: Blocks, edge: "left" as const, keep: true },
-    { id: "gitLog", label: "Git 日志", icon: GitBranch, edge: "bottom" },
-    { id: "artifacts", label: "会话产物", icon: Boxes, edge: "right" },
-    { id: "side", label: "侧聊", icon: MessagesSquare, edge: "right" },
-    {
-      id: "editor",
-      label: "内嵌编辑器",
-      icon: CodeXml,
-      edge: "right",
-      keep: true,
-      testId: "layout-ide",
-    },
-    {
-      id: "terminal",
-      label: "工作区终端",
-      icon: Terminal,
-      edge: "bottom",
-      keep: true,
-      transient: true,
-      testId: "toggle-terminal",
-    },
-    {
-      id: "tasks",
-      label: "任务中心",
-      icon: ListChecks,
-      edge: "bottom",
-      testId: "task-center",
-      transient: true,
-    },
-    {
-      id: "shares",
-      label: "受限分享",
-      icon: Share2,
-      edge: "right",
-      testId: "share-center",
-      transient: true,
-    },
-    { id: "forge", label: "代码托管", icon: NotebookTabs, edge: "bottom", transient: true },
-  ],
-  wb.client.storage,
-);
+const dockViews = reactive([
+  {
+    id: "projects",
+    label: tAgent("项目与工作区", "Projects & Workspaces"),
+    icon: FolderGit2,
+    edge: "left" as const,
+    initial: true,
+    testId: "toggle-left-pane",
+  },
+  { id: "sessions", label: tAgent("会话", "Sessions"), icon: MessageSquareText, edge: "left" as const },
+  { id: "files", label: tAgent("资源管理器", "Explorer"), icon: Files, edge: "left" as const },
+  {
+    id: "git",
+    label: tAgent("Git 源代码管理", "Source Control"),
+    icon: GitFork,
+    edge: "right" as const,
+    initial: true,
+    testId: "toggle-right-pane",
+  },
+  { id: "extensions", label: tAgent("扩展", "Extensions"), icon: Blocks, edge: "left" as const, keep: true },
+  { id: "gitLog", label: tAgent("Git 日志", "Git Log"), icon: GitBranch, edge: "bottom" as const },
+  { id: "artifacts", label: tAgent("会话产物", "Artifacts"), icon: Boxes, edge: "right" as const },
+  { id: "side", label: tAgent("侧聊", "Side Chat"), icon: MessagesSquare, edge: "right" as const },
+  {
+    id: "editor",
+    label: tAgent("内嵌编辑器", "Editor"),
+    icon: CodeXml,
+    edge: "right" as const,
+    keep: true,
+    testId: "layout-ide",
+  },
+  {
+    id: "terminal",
+    label: tAgent("工作区终端", "Terminal"),
+    icon: Terminal,
+    edge: "bottom" as const,
+    keep: true,
+    transient: true,
+    testId: "toggle-terminal",
+  },
+  {
+    id: "tasks",
+    label: tAgent("任务中心", "Tasks"),
+    icon: ListChecks,
+    edge: "bottom" as const,
+    testId: "task-center",
+    transient: true,
+  },
+  {
+    id: "shares",
+    label: tAgent("受限分享", "Shares"),
+    icon: Share2,
+    edge: "right" as const,
+    testId: "share-center",
+    transient: true,
+  },
+  { id: "forge", label: tAgent("代码托管", "Forge"), icon: NotebookTabs, edge: "bottom" as const, transient: true },
+]);
+const dockViewLabels: Record<string, [string, string]> = {
+  projects: ["项目与工作区", "Projects & Workspaces"],
+  sessions: ["会话", "Sessions"],
+  files: ["资源管理器", "Explorer"],
+  git: ["Git 源代码管理", "Source Control"],
+  extensions: ["扩展", "Extensions"],
+  gitLog: ["Git 日志", "Git Log"],
+  artifacts: ["会话产物", "Artifacts"],
+  side: ["侧聊", "Side Chat"],
+  editor: ["内嵌编辑器", "Editor"],
+  terminal: ["工作区终端", "Terminal"],
+  tasks: ["任务中心", "Tasks"],
+  shares: ["受限分享", "Shares"],
+  forge: ["代码托管", "Forge"],
+};
+watch(isAgentEnglish, () => {
+  for (const view of dockViews) {
+    const pair = dockViewLabels[view.id];
+    if (pair) view.label = tAgent(pair[0], pair[1]);
+  }
+});
+const dock = useWorkspace("agent", dockViews, wb.client.storage);
 watch(
   () => dock.layout.value.gitTab,
   (tab) => {
@@ -689,7 +709,7 @@ onBeforeUnmount(() => {
             >
               <FolderGit2 :size="14" />
               <strong class="dw-truncate">
-                {{ wb.activeProject.value?.name ?? "未绑定项目" }}
+                {{ wb.activeProject.value?.name ?? tAgent("未绑定项目", "No project bound") }}
               </strong>
             </button>
 
@@ -741,7 +761,7 @@ onBeforeUnmount(() => {
               data-testid="isolated-agent"
               @click="isolatedOpen = true"
             >
-              <ShieldCheck :size="14" /><span>隔离 Agent</span>
+              <ShieldCheck :size="14" /><span>{{ tAgent("隔离 Agent", "Isolated Agent") }}</span>
             </button>
             <button
               type="button"
@@ -764,7 +784,7 @@ onBeforeUnmount(() => {
               @click="wb.openInHostTerminal"
             >
               <Terminal :size="14" />
-              <span>独立终端</span>
+              <span>{{ tAgent("独立终端", "Terminal") }}</span>
             </button>
 
             <button
@@ -775,7 +795,7 @@ onBeforeUnmount(() => {
               @click="wb.openInHostPorts()"
             >
               <Globe :size="14" />
-              <span>端口预览</span>
+              <span>{{ tAgent("端口预览", "Port Preview") }}</span>
             </button>
             <WorkspaceBrowser
               v-if="wb.workspaceBrowserAllowed.value && wb.activeWorkspace.value"
@@ -787,7 +807,11 @@ onBeforeUnmount(() => {
 
           <span class="dw-host-pill" :data-connected="wb.hostAgentConnected.value">
             <ServerCog :size="14" />
-            <span>{{ wb.hostAgentConnected.value ? "CLI 桥接就绪" : "本地回退模式" }}</span>
+            <span>{{
+              wb.hostAgentConnected.value
+                ? tAgent("CLI 桥接就绪", "CLI Bridge Ready")
+                : tAgent("本地回退模式", "Local Fallback")
+            }}</span>
           </span>
 
           <button
@@ -798,7 +822,7 @@ onBeforeUnmount(() => {
             @click="wb.refreshAll"
           >
             <RefreshCw :size="14" />
-            <span>刷新</span>
+            <span>{{ tAgent("刷新", "Refresh") }}</span>
           </button>
         </div>
       </header>
@@ -839,7 +863,9 @@ onBeforeUnmount(() => {
             class="dw-session-link"
             @click="dock.show('sessions')"
           >
-            <MessageSquareText :size="16" />浏览会话 ({{ wb.sessions.value.length }})
+            <MessageSquareText :size="16" />{{
+              tAgent("浏览会话", "Browse Sessions")
+            }} ({{ wb.sessions.value.length }})
           </button>
         </template>
         <template #extensions><ExtensionPanel /></template>
@@ -870,7 +896,14 @@ onBeforeUnmount(() => {
           />
         </template>
         <template #editor>
-          <p v-if="!editorTarget" class="hw-note">请选择有编辑器读取权限的工作区。</p>
+          <p v-if="!editorTarget" class="hw-note">
+            {{
+              tAgent(
+                "请选择有编辑器读取权限的工作区。",
+                "Select a workspace with editor read access.",
+              )
+            }}
+          </p>
           <EditorDock
             :key="editorVersion"
             :client="wb.client"
@@ -1001,7 +1034,14 @@ onBeforeUnmount(() => {
             @open="wb.selectSession($event)"
             @copy="wb.copyText($event, '侧聊代码')"
           />
-          <div v-else class="dw-pane-empty">请选择具有会话读取和执行权限的工作区</div>
+          <div v-else class="dw-pane-empty">
+            {{
+              tAgent(
+                "请选择具有会话读取和执行权限的工作区",
+                "Select a workspace with session read and execute access",
+              )
+            }}
+          </div>
         </template>
         <template #artifacts>
           <SessionArtifacts
@@ -1025,7 +1065,9 @@ onBeforeUnmount(() => {
             @locate="locateArtifact"
             @copy="wb.copyText($event, '产物内容')"
           />
-          <div v-else class="dw-pane-empty">请选择有读取权限的会话</div>
+          <div v-else class="dw-pane-empty">
+            {{ tAgent("请选择有读取权限的会话", "Select a readable session") }}
+          </div>
         </template>
         <template v-if="review" #review>
           <template v-if="review === 'working'">
@@ -1225,8 +1267,11 @@ onBeforeUnmount(() => {
     <section v-else class="dw-app-empty" role="status">
       {{
         wb.ready.value
-          ? "当前账号没有 Harbor Agent 查看权限 (dev.project/read)"
-          : "正在连接 Harbor Agent…"
+          ? tAgent(
+              "当前账号没有 Harbor Agent 查看权限 (dev.project/read)",
+              "This account lacks Harbor Agent read permission (dev.project/read)",
+            )
+          : tAgent("正在连接 Harbor Agent…", "Connecting to Harbor Agent…")
       }}
     </section>
 

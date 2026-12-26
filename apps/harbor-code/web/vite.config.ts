@@ -25,6 +25,27 @@ const harborCodeSdkShimPlugin: Plugin = {
   },
 };
 
+const harborCodeTerminalFocusGuardPlugin: Plugin = {
+  name: "harbor-code-terminal-focus-guard",
+  enforce: "pre",
+  transform(code, id) {
+    const cleanId = id.split("?")[0]?.replaceAll("\\", "/") ?? "";
+    if (!cleanId.endsWith("/@harbor/dev-editor/src/components/WorkspaceTerminal.vue")) {
+      return null;
+    }
+    const next = code
+      .replace(
+        "if (value === \"ready\" && props.visible && !pending.value) active.focus();",
+        "if (value === \"ready\" && props.visible && !pending.value && document.hasFocus()) active.focus();",
+      )
+      .replace(
+        "    scheduleFit();\n    term?.focus();",
+        "    scheduleFit();\n    if (document.hasFocus()) term?.focus();",
+      );
+    return next === code ? null : { code: next, map: null };
+  },
+};
+
 const isolationHeaders = {
   "Cross-Origin-Opener-Policy": "same-origin",
   "Cross-Origin-Embedder-Policy": "require-corp",
@@ -35,7 +56,7 @@ const port = Number(process.env.HARBOR_MODULE_PORT ?? 5737);
 
 export default defineConfig({
   root: fileURLToPath(new URL(".", import.meta.url)),
-  plugins: [harborCodeSdkShimPlugin, vue(), grammarNotices],
+  plugins: [harborCodeSdkShimPlugin, harborCodeTerminalFocusGuardPlugin, vue(), grammarNotices],
   worker: { format: "es" },
   optimizeDeps: {
     include: [

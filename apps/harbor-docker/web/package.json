@@ -14,7 +14,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@harbor/desktop-sdk": "file:vendor/harbor-desktop-sdk-1.0.221.tgz",
+    "@harbor/desktop-sdk": "file:vendor/harbor-desktop-sdk-1.0.222.tgz",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "lucide-vue-next": "^0.577.0",

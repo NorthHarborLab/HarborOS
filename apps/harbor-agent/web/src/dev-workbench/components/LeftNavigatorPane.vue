@@ -11,6 +11,7 @@ import {
   XCircle,
 } from "lucide-vue-next";
 import { computed } from "vue";
+import { tAgent } from "../agentLocale";
 
 import type {
   DesktopDevEngineInfo,
@@ -67,7 +68,11 @@ function onProjectSelectChange(event: Event): void {
         <XCircle v-else :size="14" />
         <strong class="dw-mono">{{ item.shortLabel }}</strong>
         <span class="dw-engine-ver dw-num">
-          {{ item.available ? item.version || "已就绪" : "未安装" }}
+          {{
+            item.available
+              ? item.version || tAgent("已就绪", "Ready")
+              : tAgent("未安装", "Not installed")
+          }}
         </span>
       </div>
       <button
@@ -87,7 +92,7 @@ function onProjectSelectChange(event: Event): void {
       <div class="dw-section-head">
         <span class="dw-section-title">
           <FolderGit2 :size="14" />
-          <span>研发项目</span>
+          <span>{{ tAgent("研发项目", "Projects") }}</span>
           <em class="dw-count-badge dw-num">{{ projects.length }}</em>
         </span>
         <div class="dw-head-actions">
@@ -99,7 +104,7 @@ function onProjectSelectChange(event: Event): void {
             @click="emit('open-project-directory')"
           >
             <Layers :size="14" />
-            <span>列表</span>
+            <span>{{ tAgent("列表", "List") }}</span>
           </button>
           <button
             v-if="canManageProject && activeProject"
@@ -120,7 +125,7 @@ function onProjectSelectChange(event: Event): void {
             @click="emit('create-project')"
           >
             <Plus :size="14" />
-            <span>新建</span>
+            <span>{{ tAgent("新建", "New") }}</span>
           </button>
         </div>
       </div>
@@ -142,7 +147,7 @@ function onProjectSelectChange(event: Event): void {
         </p>
       </div>
       <div v-else class="dw-inline-empty">
-        <span>尚未登记宿主机 Git 仓库</span>
+        <span>{{ tAgent("尚未登记宿主机 Git 仓库", "No host Git repositories registered yet") }}</span>
         <button
           v-if="canManageProject"
           type="button"
@@ -150,7 +155,7 @@ function onProjectSelectChange(event: Event): void {
           @click="emit('create-project')"
         >
           <Plus :size="14" />
-          <span>绑定首个项目</span>
+          <span>{{ tAgent("绑定首个项目", "Bind First Project") }}</span>
         </button>
       </div>
     </section>
@@ -160,7 +165,7 @@ function onProjectSelectChange(event: Event): void {
       <div class="dw-section-head">
         <span class="dw-section-title">
           <GitBranch :size="14" />
-          <span>并行工作区</span>
+          <span>{{ tAgent("并行工作区", "Workspaces") }}</span>
           <em class="dw-count-badge dw-num">{{ workspaces.length }}</em>
         </span>
         <button
@@ -172,7 +177,7 @@ function onProjectSelectChange(event: Event): void {
           @click="emit('create-workspace')"
         >
           <Plus :size="14" />
-          <span>并行分支</span>
+          <span>{{ tAgent("并行分支", "Worktree") }}</span>
         </button>
       </div>
 
@@ -193,13 +198,13 @@ function onProjectSelectChange(event: Event): void {
             <div class="dw-worktree-top">
               <strong class="dw-truncate">{{ ws.name }}</strong>
               <span class="dw-tag" :data-tone="ws.isPrimary ? 'info' : 'neutral'">
-                {{ ws.isPrimary ? "主工作区" : "Worktree" }}
+                {{ ws.isPrimary ? tAgent("主工作区", "Primary") : "Worktree" }}
               </span>
             </div>
             <div class="dw-worktree-sub">
               <span class="dw-mono dw-truncate">{{ ws.branchName }}</span>
               <span v-if="ws.existsOnDisk === false" class="dw-tag" data-tone="danger">
-                目录缺失
+                {{ tAgent("目录缺失", "Missing") }}
               </span>
             </div>
           </button>
@@ -214,7 +219,9 @@ function onProjectSelectChange(event: Event): void {
           </button>
         </div>
       </div>
-      <p v-else class="dw-muted-hint">请先选择或创建研发项目</p>
+      <p v-else class="dw-muted-hint">
+        {{ tAgent("请先选择或创建研发项目", "Select or create a project first") }}
+      </p>
     </section>
   </aside>
 </template>

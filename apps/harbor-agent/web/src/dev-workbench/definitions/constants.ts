@@ -1,3 +1,4 @@
+import { tAgent } from "../agentLocale";
 import type {
   BranchCreateDraft,
   DesktopDevEffortLevel,
@@ -121,15 +122,15 @@ export function formatEngineLabel(engine: DesktopDevEngineKind): string {
 export function formatModeLabel(mode: DesktopDevSessionMode): string {
   switch (mode) {
     case "default":
-      return "引擎默认";
+      return tAgent("引擎默认", "Default");
     case "sandbox":
-      return "隔离任务";
+      return tAgent("隔离任务", "Sandbox");
     case "plan":
-      return "只读规划";
+      return tAgent("只读规划", "Plan");
     case "accept-edits":
-      return "自动改文件";
+      return tAgent("自动改文件", "Accept edits");
     case "auto":
-      return "自动执行";
+      return tAgent("自动执行", "Auto");
   }
 }
 
@@ -144,18 +145,18 @@ export function formatSessionStatusMeta(status: DesktopDevSessionStatus): {
 } {
   switch (status) {
     case "running":
-      return { label: "运行中", tone: "info" };
+      return { label: tAgent("运行中", "Running"), tone: "info" };
     case "waiting-approval":
-      return { label: "待审批", tone: "warning" };
+      return { label: tAgent("待审批", "Waiting approval"), tone: "warning" };
     case "completed":
-      return { label: "已完成", tone: "success" };
+      return { label: tAgent("已完成", "Completed"), tone: "success" };
     case "failed":
-      return { label: "失败", tone: "danger" };
+      return { label: tAgent("失败", "Failed"), tone: "danger" };
     case "interrupted":
-      return { label: "已中断", tone: "neutral" };
+      return { label: tAgent("已中断", "Interrupted"), tone: "neutral" };
     case "idle":
     default:
-      return { label: "空闲", tone: "neutral" };
+      return { label: tAgent("空闲", "Idle"), tone: "neutral" };
   }
 }
 

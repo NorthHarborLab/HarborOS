@@ -76,6 +76,7 @@ import {
   X,
 } from "lucide-vue-next";
 import { computed, defineAsyncComponent, nextTick, ref, watch } from "vue";
+import { tAgent } from "../agentLocale";
 import {
   EFFORT_OPTIONS,
   chatEngineName,
@@ -195,20 +196,29 @@ const emit = defineEmits<{
   "copy-code": [code: string];
 }>();
 
-const QUICK_TEMPLATES: ReadonlyArray<{ title: string; prompt: string }> = [
+const QUICK_TEMPLATES = computed<ReadonlyArray<{ title: string; prompt: string }>>(() => [
   {
-    title: "梳理仓库架构与关键入口",
-    prompt: "请分析当前工作区代码结构、核心模块职责边界与构建测试命令，并输出清晰的架构摘要。",
+    title: tAgent("梳理仓库架构与关键入口", "Summarize repo architecture"),
+    prompt: tAgent(
+      "请分析当前工作区代码结构、核心模块职责边界与构建测试命令，并输出清晰的架构摘要。",
+      "Analyze this workspace structure, core module boundaries, and build/test commands, then summarize the architecture.",
+    ),
   },
   {
-    title: "审阅当前分支修改并补齐测试",
-    prompt: "请检查当前分支尚未提交的代码改动，评估潜在边界问题并补充对应的单元测试。",
+    title: tAgent("审阅当前分支修改并补齐测试", "Review diff and add tests"),
+    prompt: tAgent(
+      "请检查当前分支尚未提交的代码改动，评估潜在边界问题并补充对应的单元测试。",
+      "Review uncommitted changes on the current branch, identify edge cases, and add unit tests.",
+    ),
   },
   {
-    title: "规划特性实现方案 (Plan)",
-    prompt: "请先在不修改文件的前提下，针对当前模块给出分步实施方案、涉及文件清单与验证计划。",
+    title: tAgent("规划特性实现方案 (Plan)", "Plan feature implementation"),
+    prompt: tAgent(
+      "请先在不修改文件的前提下，针对当前模块给出分步实施方案、涉及文件清单与验证计划。",
+      "Without modifying files yet, draft a step-by-step plan, affected files, and verification steps for this module.",
+    ),
   },
-];
+]);
 
 const custom = computed(() => props.composerParams.engine === "custom");
 const model = computed(() =>
@@ -460,17 +470,33 @@ const steerTarget = computed(() =>
     : undefined,
 );
 const composerPlaceholder = computed(() => {
-  if (!props.workspace) return "请先在左侧选择或创建研发项目与工作区…";
+  if (!props.workspace)
+    return tAgent(
+      "请先在左侧选择或创建研发项目与工作区…",
+      "Select or create a project and workspace on the left…",
+    );
   if (!props.canExecuteSession)
-    return "当前账号仅可只读浏览会话记录（缺少 dev.session/execute 权限）";
+    return tAgent(
+      "当前账号仅可只读浏览会话记录（缺少 dev.session/execute 权限）",
+      "Read-only mode (missing dev.session/execute permission)",
+    );
   if (queueNext.value)
     return steerTarget.value
-      ? "追加指令影响本轮，Ctrl+Enter 排到下一轮…"
-      : "输入下一轮指令，Ctrl+Enter 加入待发…";
-  const hint = props.session ? "继续对话" : "描述你想完成的任务";
+      ? tAgent(
+          "追加指令影响本轮，Ctrl+Enter 排到下一轮…",
+          "Steer current turn, or Ctrl+Enter to queue next…",
+        )
+      : tAgent(
+          "输入下一轮指令，Ctrl+Enter 加入待发…",
+          "Enter next turn prompt, Ctrl+Enter to queue…",
+        );
+  const hint = props.session
+    ? tAgent("继续对话", "Continue conversation")
+    : tAgent("描述你想完成的任务", "Describe what you want to build");
   if (props.composerParams.projectKey) return hint + "…";
-  if (props.catalog?.engine === "codex") return hint + "，输入 @ 引用文件、技能或插件…";
-  return hint + (props.sourceApi ? "，输入 @ 引用文件…" : "…");
+  if (props.catalog?.engine === "codex")
+    return hint + tAgent("，输入 @ 引用文件、技能或插件…", ", type @ to mention files, skills or plugins…");
+  return hint + (props.sourceApi ? tAgent("，输入 @ 引用文件…", ", type @ to mention files…") : "…");
 });
 function steer() {
   if (steerTarget.value && !props.sendingTurn && props.promptDraft.trim())
@@ -979,19 +1005,33 @@ function handleApprove(
         <div v-if="!workspace" class="dw-canvas-welcome">
           <div class="dw-welcome-card">
             <Sparkles :size="36" :stroke-width="1.5" />
-            <h2>选择工作区，开始对话</h2>
-            <p>在「项目与工作区」打开已有项目，或绑定一个 Git 仓库。</p>
+            <h2>{{ tAgent("选择工作区，开始对话", "Select a workspace to start") }}</h2>
+            <p>
+              {{
+                tAgent(
+                  "在「项目与工作区」打开已有项目，或绑定一个 Git 仓库。",
+                  "Open an existing project or bind a Git repository in Projects & Workspaces.",
+                )
+              }}
+            </p>
           </div>
         </div>
 
         <div v-else-if="loading && blocks.length === 0" class="dw-canvas-welcome" role="status">
-          <span>正在恢复持久会话事件流…</span>
+          <span>{{ tAgent("正在恢复持久会话事件流…", "Restoring session event stream…") }}</span>
         </div>
 
         <div v-else-if="blocks.length === 0" class="dw-canvas-welcome">
           <div class="dw-welcome-card">
             <Bot :size="36" :stroke-width="1.5" />
-            <h2>想在 {{ project?.name || workspace.name }} 中做什么？</h2>
+            <h2>
+              {{
+                tAgent(
+                  `想在 ${project?.name || workspace.name} 中做什么？`,
+                  `What would you like to do in ${project?.name || workspace.name}?`,
+                )
+              }}
+            </h2>
             <p>
               {{ workspace.branchName }} · {{ formatEngineLabel(composerParams.engine) }} ·
               {{ formatModeLabel(composerParams.mode) }}
@@ -1082,7 +1122,7 @@ function handleApprove(
                   <ChevronDown v-if="isThinkingExpanded(block, index)" :size="14" />
                   <ChevronRight v-else :size="14" />
                   <BrainCircuit :size="14" />
-                  <span>推理思考过程</span>
+                  <span>{{ tAgent("推理思考过程", "Thinking") }}</span>
                   <span class="dw-seq-meta dw-mono dw-num">
                     #{{ block.startSequence
                     }}<template v-if="block.endSequence > block.startSequence"
@@ -1233,7 +1273,12 @@ function handleApprove(
             role="status"
           >
             <span class="dw-pulse-dot" />
-            <span>Agent 正在当前 Worktree 流式推理与执行中…</span>
+            <span>{{
+              tAgent(
+                "Agent 正在当前 Worktree 流式推理与执行中…",
+                "Agent is streaming and executing in the active worktree…",
+              )
+            }}</span>
           </div>
         </div>
       </div>
@@ -1937,7 +1982,7 @@ function handleApprove(
               data-testid="steer-turn-btn"
               @click="steer"
             >
-              {{ sendingTurn ? "追加中…" : "追加指令" }}
+              {{ sendingTurn ? tAgent("追加中…", "Sending…") : tAgent("追加指令", "Steer") }}
             </button>
             <button
               v-if="queueNext"
@@ -1948,7 +1993,7 @@ function handleApprove(
               data-testid="enqueue-turn-btn"
               @click="emit('enqueue')"
             >
-              加入待发
+              {{ tAgent("加入待发", "Queue") }}
             </button>
             <button
               v-if="running"
@@ -1959,7 +2004,9 @@ function handleApprove(
               @click="emit('interrupt')"
             >
               <Square :size="14" />
-              <span>{{ interrupting ? "中断中…" : "中断轮次" }}</span>
+              <span>{{
+                interrupting ? tAgent("中断中…", "Stopping…") : tAgent("中断轮次", "Stop")
+              }}</span>
             </button>
             <button
               v-else-if="!queueNext"
