@@ -209,7 +209,7 @@ function createSampleSnapshot(index: number): HostMonitorSnapshot {
       {
         pid: 1024,
         ppid: 1,
-        name: "Harbor.Workbench",
+        name: "Harbor.Kernel",
         state: "running",
         username: "hope",
         uid: 1000,
@@ -224,7 +224,7 @@ function createSampleSnapshot(index: number): HostMonitorSnapshot {
         startTimeUtc: "2026-12-19T00:00:00Z",
         cpuTimeSeconds: 382.45,
         unitName: "harbor-workbench.service",
-        commandLine: "/opt/harbor/Harbor.Workbench",
+        commandLine: "/opt/harbor/Harbor.Kernel",
         isProtected: true,
       },
     ],
@@ -412,9 +412,9 @@ describe("Harbor Resources", () => {
     expect(
       processDisplayName({
         name: "dotnet",
-        commandLine: "/usr/bin/dotnet /opt/Harbor.Workbench.dll --urls value",
+        commandLine: "/usr/bin/dotnet /opt/Harbor.Kernel.dll --urls value",
       }),
-    ).toBe("Harbor.Workbench");
+    ).toBe("Harbor.Kernel");
     expect(
       processDisplayName({ name: "python3", commandLine: "python3 -m http.server 8000" }),
     ).toBe("http.server");
@@ -678,7 +678,7 @@ describe("host-monitor VxeGrid columns, sorting, filters & Sudo auto-elevation",
     expect(normalizeProcessDirectory("/opt/harbor/runtime/")).toBe("/opt/harbor/runtime");
     expect(normalizeProcessDirectory("/")).toBe("/");
     expect(normalizeProcessDirectory("")).toBeNull();
-    expect(extractExecutableParentDirectory("/opt/harbor/Harbor.Workbench")).toBe("/opt/harbor");
+    expect(extractExecutableParentDirectory("/opt/harbor/Harbor.Kernel")).toBe("/opt/harbor");
     expect(extractExecutableParentDirectory("/usr/sbin/nginx (deleted)")).toBe("/usr/sbin");
     expect(extractExecutableParentDirectory("/init")).toBe("/");
     expect(extractExecutableParentDirectory("/")).toBeNull();
@@ -686,10 +686,10 @@ describe("host-monitor VxeGrid columns, sorting, filters & Sudo auto-elevation",
     // Prefers cwd when available
     expect(
       resolveProcessTargetDirectory({
-        cwd: "/home/hope/development/HarborWorkbench",
+        cwd: "/home/hope/development/HarborOS",
         executablePath: "/usr/bin/node",
       }),
-    ).toBe("/home/hope/development/HarborWorkbench");
+    ).toBe("/home/hope/development/HarborOS");
 
     // Falls back to executablePath / exePath parent directory when cwd is unreadable
     expect(
