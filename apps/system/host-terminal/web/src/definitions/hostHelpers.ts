@@ -240,10 +240,7 @@ export function isValidSecretReferenceValue(reference: string): boolean {
   );
 }
 
-export function validateRemoteHostDraft(
-  draft: RemoteHostFormDraft,
-  isEditing = false,
-): Record<string, string> {
+export function validateRemoteHostDraft(draft: RemoteHostFormDraft): Record<string, string> {
   const errors: Record<string, string> = {};
 
   const name = draft.name.trim();
@@ -283,15 +280,14 @@ export function validateRemoteHostDraft(
   }
 
   const secretRef = draft.secretReference.trim();
-  if (secretRef && !isValidSecretReferenceValue(secretRef)) {
+  if (!secretRef) {
+    errors.secretReference = "请选择密钥库中的加密凭据引用";
+  } else if (!isValidSecretReferenceValue(secretRef)) {
     errors.secretReference = "必须选择合法的密钥库引用路径";
   }
 
   const passphraseRef = draft.passphraseSecretReference.trim();
   if (draft.authType === "private-key" && passphraseRef) {
-    if (!secretRef && !isEditing) {
-      errors.secretReference = "请选择私钥引用";
-    }
     if (!isValidSecretReferenceValue(passphraseRef)) {
       errors.passphraseSecretReference = "私钥口令引用必须是合法的密钥库路径";
     }

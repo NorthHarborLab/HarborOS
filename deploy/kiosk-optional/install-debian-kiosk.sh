@@ -59,6 +59,7 @@ CHROMIUM_FLAGS=(
   "--noerrdialogs"
   "--disable-infobars"
   "--no-first-run"
+  "--overscroll-history-navigation=0"
   "--enable-gpu-rasterization"
   "--enable-zero-copy"
   "--ignore-gpu-blocklist"

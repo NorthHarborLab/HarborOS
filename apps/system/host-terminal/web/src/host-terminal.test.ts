@@ -365,7 +365,7 @@ describe("Remote host 2-column form validation and DTO mapping", () => {
       defaultCwd: "relative/path",
     };
 
-    const errors = validateRemoteHostDraft(invalidDraft, false);
+    const errors = validateRemoteHostDraft(invalidDraft);
     expect(errors.name).toBeTruthy();
     expect(errors.host).toBeTruthy();
     expect(errors.port).toBeTruthy();
@@ -390,7 +390,7 @@ describe("Remote host 2-column form validation and DTO mapping", () => {
       description: "边缘接入网关",
     };
 
-    expect(validateRemoteHostDraft(validDraft, false)).toEqual({});
+    expect(validateRemoteHostDraft(validDraft)).toEqual({});
     expect(isRemoteHostDraftEqual(validDraft, { ...validDraft })).toBe(true);
 
     const createDto = toCreateRemoteHostInput(validDraft);
@@ -412,43 +412,37 @@ describe("Remote host 2-column form validation and DTO mapping", () => {
     expect(updateDto.version).toBe(5);
 
     expect(
-      validateRemoteHostDraft(
-        {
-          ...validDraft,
-          secretReference: "ssh/id_ed25519",
-          passphraseSecretReference: "ssh/id_ed25519_pass",
-        },
-        false,
-      ),
+      validateRemoteHostDraft({
+        ...validDraft,
+        secretReference: "ssh/id_ed25519",
+        passphraseSecretReference: "ssh/id_ed25519_pass",
+      }),
     ).toEqual({});
     expect(
-      validateRemoteHostDraft(
-        {
-          ...validDraft,
-          secretReference: "personal:ssh/test_key",
-          passphraseSecretReference: "personal:ssh/test_pass",
-        },
-        false,
-      ),
+      validateRemoteHostDraft({
+        ...validDraft,
+        secretReference: "personal:ssh/test_key",
+        passphraseSecretReference: "personal:ssh/test_pass",
+      }),
     ).toEqual({});
     expect(
-      validateRemoteHostDraft(
-        {
-          ...validDraft,
-          secretReference: "service:ssh/prod_key",
-          passphraseSecretReference: "",
-        },
-        false,
-      ),
+      validateRemoteHostDraft({
+        ...validDraft,
+        secretReference: "service:ssh/prod_key",
+        passphraseSecretReference: "",
+      }),
     ).toEqual({});
     expect(
-      validateRemoteHostDraft(
-        {
-          ...validDraft,
-          secretReference: "../id_ed25519",
-        },
-        false,
-      ).secretReference,
+      validateRemoteHostDraft({
+        ...validDraft,
+        secretReference: "",
+      }).secretReference,
+    ).toBeTruthy();
+    expect(
+      validateRemoteHostDraft({
+        ...validDraft,
+        secretReference: "../id_ed25519",
+      }).secretReference,
     ).toBeTruthy();
     for (const invalidScoped of [
       "personal:",
@@ -459,13 +453,10 @@ describe("Remote host 2-column form validation and DTO mapping", () => {
       "personal:service:ssh/test_key",
     ]) {
       expect(
-        validateRemoteHostDraft(
-          {
-            ...validDraft,
-            secretReference: invalidScoped,
-          },
-          false,
-        ).secretReference,
+        validateRemoteHostDraft({
+          ...validDraft,
+          secretReference: invalidScoped,
+        }).secretReference,
       ).toBeTruthy();
     }
   });

@@ -16,6 +16,7 @@ import type { ServerTaskResource } from "../tasks/models";
 import { useDesktopTaskStore } from "../tasks/store";
 import { createCommandRegistry } from "../commands/commandRegistry";
 import type {
+  DesktopNavigationDirection,
   DesktopAppIntentEnvelope,
   DesktopChoreographyPlan,
   DesktopCompanionState,
@@ -729,10 +730,12 @@ export function useDesktop() {
     focus(item);
     scheduleBounds(item);
   }
+  const userInteractionRevision = ref(0);
   function focus(item: DesktopWindow) {
     item.minimized = false;
     item.zIndex = ++z;
     reorderWindows();
+    userInteractionRevision.value += 1;
   }
   function minimize(item: DesktopWindow) {
     if (item.minimized) return;
@@ -2058,6 +2061,14 @@ export function useDesktop() {
     focus(item);
     runtimes.get(item.id)?.host?.emitWindowSettings();
   }
+  function navigateWindow(windowId: string, direction: DesktopNavigationDirection): boolean {
+    const item = windows.find((entry) => entry.id === windowId && !entry.minimized);
+    if (!item) return false;
+    const host = runtimes.get(item.id)?.host;
+    if (!host) return false;
+    host.emitNavigation(direction);
+    return true;
+  }
   function showDesktop() {
     const visible = windows.some((w) => !w.minimized);
     windows.forEach((w) => (visible ? minimize(w) : focus(w)));
@@ -2493,6 +2504,8 @@ export function useDesktop() {
     close,
     reload,
     openSettings,
+    navigateWindow,
+    userInteractionRevision,
     showDesktop,
     persistPreferences,
     pin,

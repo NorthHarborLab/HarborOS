@@ -653,7 +653,8 @@ async function openCreateRemoteHostModal(): Promise<void> {
   await loadSecretOptionsQuietly();
   hostEditorEditing.value = false;
   hostEditorError.value = "";
-  hostEditorInitial.value = createEmptyRemoteHostDraft();
+  const firstRef = secretOptions.value[0]?.reference ?? "";
+  hostEditorInitial.value = createEmptyRemoteHostDraft(firstRef);
   hostEditorOpen.value = true;
 }
 

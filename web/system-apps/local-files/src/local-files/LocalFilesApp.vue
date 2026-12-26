@@ -252,6 +252,7 @@ let toastSeq = 0;
 let toastTimer: number | undefined;
 let stopWindowOpened: (() => void) | undefined;
 let stopVisibility: (() => void) | undefined;
+let stopNavigation: (() => void) | undefined;
 let prefetchedDirectoryList: DesktopLocalFileList | null = null;
 let pendingRevealPath: string | null = null;
 
@@ -2716,6 +2717,15 @@ onMounted(async () => {
       invalidateFileHandlersCache();
     }
   });
+  stopNavigation = client.navigation.onNavigate(({ direction }) => {
+    if (hasOpenModal()) return;
+    if (isMountsPanel.value) {
+      if (direction === "back") void backToFilesPanel();
+      return;
+    }
+    if (direction === "back") void goBack();
+    else void goForward();
+  });
   try {
     const context = await client.ready();
     theme.initialize(context);
@@ -2755,6 +2765,7 @@ onBeforeUnmount(() => {
   window.removeEventListener("resize", closeContextMenu);
   stopWindowOpened?.();
   stopVisibility?.();
+  stopNavigation?.();
   window.removeEventListener("keydown", onKeyDown);
   window.removeEventListener("click", closeContextMenu);
   if (sudoTicker !== undefined) window.clearInterval(sudoTicker);

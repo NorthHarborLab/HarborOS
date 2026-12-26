@@ -108,6 +108,10 @@ export interface DesktopTimeZoneEvent {
 export interface DesktopLocaleEvent {
   locale: string;
 }
+export type DesktopNavigationDirection = "back" | "forward";
+export interface DesktopNavigationEvent {
+  direction: DesktopNavigationDirection;
+}
 export interface DesktopContext {
   mode?: "window" | "widget" | "widget-popover";
   widget?: DesktopWidgetContext;
@@ -186,6 +190,7 @@ export type DesktopEventName =
   | "intent-received"
   | "window-opened"
   | "window-settings"
+  | "navigation"
   | "reminder-fired"
   | "data-refresh-requested"
   | "widget-resize"
@@ -405,6 +410,12 @@ export function isDesktopTimeZoneEvent(value: unknown): value is DesktopTimeZone
   return typeof event.timeZone === "string" && event.timeZone.trim().length > 0;
 }
 
+export function isDesktopNavigationEvent(value: unknown): value is DesktopNavigationEvent {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const event = value as Record<string, unknown>;
+  return event.direction === "back" || event.direction === "forward";
+}
+
 const DESKTOP_EVENTS = new Set<unknown>([
   "permissions-changed",
   "task-cancel-requested",
@@ -423,6 +434,7 @@ const DESKTOP_EVENTS = new Set<unknown>([
   "intent-received",
   "window-opened",
   "window-settings",
+  "navigation",
   "reminder-fired",
   "data-refresh-requested",
   "widget-resize",

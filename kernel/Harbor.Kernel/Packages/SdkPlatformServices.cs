@@ -193,6 +193,45 @@ public sealed partial class KernelSdkSocketHost
     /// <returns>密钥元数据集合</returns>
     private async Task<IResult> ListSecretsAsync(HttpContext ctx, HarborSdkContextResponse identity)
     {
+        if (string.Equals(identity.AppId, "host-terminal", StringComparison.Ordinal))
+        {
+            var caller = supervisor.CallerOrLast(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+            var personalScope = caller is { AccountId: > 0 }
+                ? "account:" + caller.AccountId.ToString(CultureInfo.InvariantCulture)
+                : null;
+            var en = string.Equals(Core.KernelLocalizer.Locale(ctx), "en-US", StringComparison.Ordinal);
+            var rows = await secretVault.Database.QueryListAsync(
+                personalScope is not null
+                    ? """
+                      SELECT owner_scope,secret_key,name,category,description,updated_at_ms
+                      FROM secret_records
+                      WHERE owner_scope='service' OR owner_scope=$personal
+                      ORDER BY updated_at_ms DESC,secret_key ASC
+                      """
+                    : """
+                      SELECT owner_scope,secret_key,name,category,description,updated_at_ms
+                      FROM secret_records
+                      WHERE owner_scope='service'
+                      ORDER BY updated_at_ms DESC,secret_key ASC
+                      """,
+                r =>
+                {
+                    var scope = r.GetString(0);
+                    var key = r.GetString(1);
+                    var rawName = r.GetString(2);
+                    var display = string.IsNullOrWhiteSpace(rawName) ? key : rawName;
+                    var isPersonal = !string.Equals(scope, "service", StringComparison.OrdinalIgnoreCase);
+                    var reference = isPersonal ? $"personal:{key}" : key;
+                    var label = isPersonal
+                        ? (en ? $"Personal · {display}" : $"个人 · {display}")
+                        : (en ? $"Service · {display}" : $"服务 · {display}");
+                    return new HarborSdkSecretMetadata(reference, label, r.GetString(3), r.GetString(4), r.GetInt64(5));
+                },
+                personalScope is not null ? p => p.AddWithValue("$personal", personalScope) : null,
+                ctx.RequestAborted).ConfigureAwait(false);
+            return Results.Json(new HarborSdkSecretListResponse(rows), Sdk.HarborSdkSecretListResponse);
+        }
+
         var all = await secretVault.Database.QueryListAsync("""
             SELECT secret_key,name,category,description,allowed_apps_csv,updated_at_ms
             FROM secret_records WHERE owner_scope='service' ORDER BY updated_at_ms DESC,secret_key ASC

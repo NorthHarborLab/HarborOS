@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DesktopContext } from "@harbor/desktop-sdk";
+import { useNavigationHistory, type DesktopContext } from "@harbor/desktop-sdk";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
   AlertTriangle,
@@ -580,6 +580,34 @@ const stopIntent = props.client.intents.onReceive((envelope) => {
   }
 });
 
+const navHistory = useNavigationHistory<{ tab: Tab; selectedAppId: string | null }>({
+  source: () => ({ tab: activeTab.value, selectedAppId: selectedAppId.value }),
+  equals: (left, right) => left.tab === right.tab && left.selectedAppId === right.selectedAppId,
+  apply: (state) => {
+    activeTab.value = state.tab;
+    selectedAppId.value = state.selectedAppId;
+  },
+});
+
+const stopNavigation = props.client.navigation.onNavigate((event) => {
+  if (event.direction === "back") {
+    if (uploadOpen.value) {
+      uploadOpen.value = false;
+      return;
+    }
+    if (sourceModalOpen.value) {
+      sourceModalOpen.value = false;
+      return;
+    }
+    if (publisherModalOpen.value) {
+      publisherModalOpen.value = false;
+      return;
+    }
+  }
+  if (uploadOpen.value || sourceModalOpen.value || publisherModalOpen.value) return;
+  void navHistory.handleNavigation(event);
+});
+
 onMounted(() => {
   if (props.context.params?.intent === "sideload-hpkg") {
     uploadOpen.value = true;
@@ -590,6 +618,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   stopLocale();
   stopIntent();
+  stopNavigation();
 });
 </script>
 

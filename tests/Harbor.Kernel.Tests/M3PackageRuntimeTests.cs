@@ -209,6 +209,129 @@ public sealed class M3PackageRuntimeTests : IAsyncDisposable
     }
 
     /// <summary>
+    /// 验证 host-terminal 系统应用通过内核 SDK 列表并按 URL 编码路径解析个人与服务分区密钥
+    /// </summary>
+    /// <returns>异步测试任务</returns>
+    [Fact]
+    public async Task HostTerminalSdkListsAndResolvesPersonalAndServiceSecretsWithSlashes()
+    {
+        await StartKernelAsync();
+        await SendJsonAsync("auth/sudo", """{"password":"password123"}""");
+        await SendJsonAsync(
+            "system/secrets",
+            """{"secretKey":"ssh/test_key","name":"test_key","category":"ssh","description":"personal ssh key","plaintext":"PERSONAL-SSH-PEM","scope":"personal","allowedAppIds":[]}""",
+            201);
+        await SendJsonAsync(
+            "system/secrets",
+            """{"secretKey":"ssh/svc_key","name":"svc_key","category":"ssh","description":"service ssh key","plaintext":"SERVICE-SSH-PEM","scope":"service","allowedAppIds":[]}""",
+            201);
+
+        var localPub = _app!.Services.GetRequiredService<LocalPublisherKeyStore>();
+        var privPem = await File.ReadAllTextAsync(localPub.PrivateKeyPath);
+        var pubPem = localPub.PublicKeyPem;
+
+        var pkgSrc = Path.Combine(_tempDir, "host-terminal-sdk-src");
+        Directory.CreateDirectory(Path.Combine(pkgSrc, "web"));
+        Directory.CreateDirectory(Path.Combine(pkgSrc, "server", "linux-x64"));
+        File.WriteAllText(
+            Path.Combine(pkgSrc, "manifest.json"),
+            """
+            {
+              "schemaVersion": 1,
+              "id": "host-terminal",
+              "name": "Harbor Terminal Test",
+              "description": "Verifies host-terminal secret SDK listing and resolution",
+              "version": "1.3.0",
+              "icon": "harbor:host-terminal",
+              "webEntry": "index.html",
+              "defaultSize": { "width": 800, "height": 600 },
+              "minSize": { "width": 480, "height": 360 },
+              "backend": { "entrypoint": "terminal-probe", "idleTimeoutSeconds": 60 },
+              "capabilities": ["secrets.read"]
+            }
+            """);
+        File.WriteAllText(Path.Combine(pkgSrc, "web", "index.html"), "<!doctype html><title>Terminal</title>");
+
+        var pyServer = """
+            #!/usr/bin/env python3
+            import http.client, http.server, json, os, socket, socketserver, urllib.parse
+
+            APP_SOCK = os.environ["HARBOR_APP_SOCKET"]
+            SDK_SOCK = os.environ["HARBOR_KERNEL_SDK_SOCKET"]
+            TOKEN = os.environ["HARBOR_APP_INSTANCE_TOKEN"]
+
+            class UdsConn(http.client.HTTPConnection):
+                def __init__(self, path):
+                    super().__init__("harbor-kernel-sdk.local")
+                    self._path = path
+                def connect(self):
+                    self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                    self.sock.connect(self._path)
+
+            def call_sdk(path):
+                conn = UdsConn(SDK_SOCK)
+                conn.request("GET", path, headers={"Authorization": f"Bearer {TOKEN}"})
+                resp = conn.getresponse()
+                data = resp.read().decode("utf-8")
+                conn.close()
+                return resp.status, (json.loads(data) if data else {})
+
+            class Handler(http.server.BaseHTTPRequestHandler):
+                def log_message(self, fmt, *args):
+                    pass
+                def do_GET(self):
+                    if self.path == "/list":
+                        st, body = call_sdk("/sdk/v1/secrets")
+                    elif self.path.startswith("/get?key="):
+                        key = urllib.parse.unquote(self.path.split("key=", 1)[1])
+                        st, body = call_sdk("/sdk/v1/secrets/" + urllib.parse.quote(key, safe=""))
+                    else:
+                        st, body = 404, {}
+                    out = json.dumps(body).encode("utf-8")
+                    self.send_response(st)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(out)))
+                    self.end_headers()
+                    self.wfile.write(out)
+
+            if os.path.exists(APP_SOCK):
+                os.unlink(APP_SOCK)
+
+            class UnixHttpServer(socketserver.UnixStreamServer):
+                allow_reuse_address = True
+
+            with UnixHttpServer(APP_SOCK, Handler) as srv:
+                srv.serve_forever()
+            """;
+        File.WriteAllText(
+            Path.Combine(pkgSrc, "server", "linux-x64", "terminal-probe"),
+            pyServer.Replace("\r\n", "\n", StringComparison.Ordinal));
+        using var ms = new MemoryStream();
+        HpkgArchiveBuilder.PackDirectory(pkgSrc, ms, privPem, pubPem);
+        var base64 = Convert.ToBase64String(ms.ToArray());
+
+        await SendJsonAsync(
+            "system/apps/install",
+            $$"""{"fileName":"host-terminal-1.3.0.hpkg","contentBase64":"{{base64}}","grantedCapabilities":["secrets.read"]}""",
+            201);
+
+        var listed = await SendJsonAsync("apps/host-terminal/list");
+        var items = listed.GetProperty("items").EnumerateArray().ToArray();
+        Assert.Contains(items, x =>
+            x.GetProperty("secretKey").GetString() == "personal:ssh/test_key" &&
+            x.GetProperty("name").GetString() == "个人 · test_key");
+        Assert.Contains(items, x =>
+            x.GetProperty("secretKey").GetString() == "ssh/svc_key" &&
+            x.GetProperty("name").GetString() == "服务 · svc_key");
+
+        var personal = await SendJsonAsync("apps/host-terminal/get?key=" + Uri.EscapeDataString("personal:ssh/test_key"));
+        Assert.Equal("PERSONAL-SSH-PEM", personal.GetProperty("plaintext").GetString());
+
+        var service = await SendJsonAsync("apps/host-terminal/get?key=" + Uri.EscapeDataString("ssh/svc_key"));
+        Assert.Equal("SERVICE-SSH-PEM", service.GetProperty("plaintext").GetString());
+    }
+
+    /// <summary>
     /// 构建包含前端静态页与真实 Unix 域套接字双端通信后端脚本的签名 .hpkg 字节数组
     /// </summary>
     /// <param name="privateKeyPem">签名私钥</param>

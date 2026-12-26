@@ -124,6 +124,7 @@ import {
   type DesktopBadge,
   type DesktopEventName,
   type DesktopMethod,
+  type DesktopNavigationDirection,
   type DesktopWindowSettingsState,
   type DesktopNotification,
   type DesktopNotificationPage,
@@ -884,6 +885,13 @@ export function createDesktopHost(options: DesktopHostOptions) {
     },
     emitWindowSettings() {
       emit("window-settings");
+    },
+    emitNavigation(direction: DesktopNavigationDirection) {
+      if (destroyed) return;
+      if (direction !== "back" && direction !== "forward") {
+        throw invalid("Invalid navigation direction");
+      }
+      emit("navigation", { direction });
     },
     emitNotificationOpened(notificationId: string) {
       emit("notification-opened", { notificationId });

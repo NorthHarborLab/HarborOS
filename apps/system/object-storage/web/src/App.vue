@@ -2,6 +2,7 @@
 import {
   createDesktopClient,
   formatBytes,
+  useNavigationHistory,
   type DesktopStorageBucket,
   type DesktopStorageBucketCreate,
   type DesktopStorageBucketUpdate,
@@ -41,6 +42,21 @@ const ready = ref(false);
 const activeTab = ref<"buckets" | "providers">("buckets");
 const bucketSearch = ref("");
 const providerSearch = ref("");
+
+const tabHistory = useNavigationHistory<"buckets" | "providers">({
+  source: () => activeTab.value,
+  client,
+  enabled: () =>
+    ready.value &&
+    !settingsOpen.value &&
+    !bucketEditorOpen.value &&
+    !aclModalOpen.value &&
+    !providerEditorOpen.value &&
+    deleteTarget.value === null,
+  apply: (next) => {
+    activeTab.value = next;
+  },
+});
 
 const perms = reactive({
   bucketRead: false,
@@ -274,6 +290,7 @@ async function refreshPermissions() {
   } else if (perms.bucketRead && !perms.providerRead) {
     activeTab.value = "buckets";
   }
+  tabHistory.reset(activeTab.value);
 }
 
 async function reloadCurrentTab(reset = false) {

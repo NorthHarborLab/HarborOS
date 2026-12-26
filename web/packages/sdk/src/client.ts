@@ -63,6 +63,7 @@ import {
   isDesktopChoreographyPlan,
   isDesktopCompanionState,
   isDesktopEnvelope,
+  isDesktopNavigationEvent,
   isDesktopSnapSide,
   isDesktopTheme,
   isDesktopTimeZoneEvent,
@@ -74,6 +75,8 @@ import {
   type DesktopTheme,
   type DesktopTimeZoneEvent,
   type DesktopLocaleEvent,
+  type DesktopNavigationDirection,
+  type DesktopNavigationEvent,
   type DesktopContext,
   type DesktopWidgetClient,
   type DesktopHostMonitorClient,
@@ -163,6 +166,7 @@ export function createDesktopClient(options: DesktopClientOptions = {}) {
     } else if (message.kind === "event") {
       if (message.event === "theme-changed" && !isDesktopTheme(message.payload)) return;
       if (message.event === "timezone-changed" && !isDesktopTimeZoneEvent(message.payload)) return;
+      if (message.event === "navigation" && !isDesktopNavigationEvent(message.payload)) return;
       try {
         listeners.get(message.event)?.forEach((listener) => listener(message.payload));
       } finally {
@@ -426,6 +430,22 @@ export function createDesktopClient(options: DesktopClientOptions = {}) {
     ) {
       key.preventDefault();
       void commands.open().catch(() => undefined);
+      return;
+    }
+    if (
+      key.altKey &&
+      !key.ctrlKey &&
+      !key.metaKey &&
+      !key.shiftKey &&
+      !key.repeat &&
+      !key.defaultPrevented &&
+      (key.key === "ArrowLeft" || key.key === "ArrowRight") &&
+      !isNavigationShortcutBlockedTarget(key.target)
+    ) {
+      key.preventDefault();
+      const direction: DesktopNavigationDirection =
+        key.key === "ArrowLeft" ? "back" : "forward";
+      listeners.get("navigation")?.forEach((listener) => listener({ direction }));
     }
   });
   const createStreamTicket: DesktopAppBackend["createStreamTicket"] = (input) =>
@@ -565,6 +585,10 @@ export function createDesktopClient(options: DesktopClientOptions = {}) {
     },
     onWindowOpened: (listener: (params: DesktopOpenParams) => void) =>
       subscribe("window-opened", listener),
+    navigation: {
+      onNavigate: (listener: (event: DesktopNavigationEvent) => void) =>
+        subscribe("navigation", listener),
+    },
     storage,
     theme: {
       async get(): Promise<DesktopTheme> {
@@ -924,4 +948,16 @@ function hasPermission(
     snapshot?.entries.some((entry) => entry.resource === resource && entry.action === action) ??
     false
   );
+}
+
+function isNavigationShortcutBlockedTarget(target: EventTarget | null): boolean {
+  if (!target || typeof Element === "undefined" || !(target instanceof Element)) return false;
+  if (
+    target.closest(
+      "input, textarea, select, [contenteditable=''], [contenteditable='true'], .xterm, .monaco-editor",
+    )
+  ) {
+    return true;
+  }
+  return target instanceof HTMLElement && target.isContentEditable;
 }

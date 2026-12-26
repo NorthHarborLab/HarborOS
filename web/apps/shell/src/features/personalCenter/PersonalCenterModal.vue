@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type {
   DesktopMfaEnrollment,
+  DesktopNavigationDirection,
   DesktopSelfDevice,
   DesktopSelfService,
   DesktopSelfSession,
@@ -9,6 +10,7 @@ import type {
 import EnumTag from "@desktop/ui/EnumTag.vue";
 import FormModal from "@desktop/ui/FormModal.vue";
 import { useVbenVxeGrid, type VxeTableGridOptions } from "@desktop/ui/grid";
+import { useNavigationHistory } from "@desktop/ui/useNavigationHistory";
 import WindowControls from "@desktop/ui/WindowControls.vue";
 import { CircleUserRound, RefreshCw } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
@@ -344,6 +346,51 @@ async function changeSection(next: ProfileSection) {
     await devicesGridApi.reload();
   }
 }
+
+const sectionHistory = useNavigationHistory<ProfileSection>({
+  source: () => section.value,
+  enabled: () => props.open,
+  apply: async (next) => {
+    await changeSection(next);
+    return section.value === next;
+  },
+});
+
+watch(
+  () => props.open,
+  (open) => {
+    if (open) sectionHistory.reset("profile");
+  },
+);
+
+async function handleNavigation(direction: DesktopNavigationDirection): Promise<boolean> {
+  if (!props.open) return false;
+  if (direction === "back") {
+    if (unbindTelegramOpen.value) {
+      unbindTelegramOpen.value = false;
+      return true;
+    }
+    if (telegramOpen.value) {
+      telegramOpen.value = false;
+      return true;
+    }
+    if (mfaOpen.value) {
+      closeMfa();
+      return true;
+    }
+    if (passwordOpen.value) {
+      passwordOpen.value = false;
+      return true;
+    }
+    if (profileOpen.value) {
+      profileOpen.value = false;
+      return true;
+    }
+  }
+  return sectionHistory.navigate(direction);
+}
+
+defineExpose({ handleNavigation });
 
 async function run(work: () => Promise<void>, done: string, reload = true, forModal = false) {
   if (busy.value) return;

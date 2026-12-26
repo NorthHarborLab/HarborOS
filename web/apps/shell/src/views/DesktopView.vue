@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { DesktopNavigationDirection } from "@desktop/contracts";
 import { formatDesktopDate, formatDesktopDateTime, formatDesktopTime } from "@desktop/ui/dateTime";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ListTodo, LayoutGrid, ShieldCheck, X } from "lucide-vue-next";
@@ -21,6 +22,10 @@ import PersonalCenterModal from "../features/personalCenter/PersonalCenterModal.
 import type { SettingsTab, SupportedLocale } from "../features/settings/types";
 import { useAuthStore } from "../features/auth/store";
 import { useDesktop } from "../features/desktop/useDesktop";
+import {
+  installDesktopNavigationGuard,
+  type DesktopNavigationGuard,
+} from "../features/desktop/navigationGuard";
 import { useNotificationStore } from "../features/notifications/store";
 import { useDesktopFeedbackStore } from "../features/feedback/store";
 import QuickSettings from "../features/quickSettings/QuickSettings.vue";
@@ -71,6 +76,8 @@ const menuOpen = ref(false),
   personalCenterOpen = ref(false),
   settingsTab = ref<SettingsTab>("personalization"),
   clockOpen = ref(false);
+const settingsModalRef = ref<InstanceType<typeof SystemSettingsModal>>();
+const personalCenterModalRef = ref<InstanceType<typeof PersonalCenterModal>>();
 const quickOpen = ref(false);
 function clearLegacyScreenLockFlags(): void {
   try {
@@ -84,9 +91,22 @@ function clearLegacyScreenLockFlags(): void {
     // Ignore storage access errors in restricted contexts.
   }
 }
+let navigationGuard: DesktopNavigationGuard | undefined;
+watch(desktop.userInteractionRevision, () => {
+  navigationGuard?.notifyUserInteraction();
+});
 onMounted(() => {
   clearLegacyScreenLockFlags();
   desktop.setLocked(false);
+  navigationGuard = installDesktopNavigationGuard({
+    onNavigate: (direction) => {
+      void handleDesktopNavigation(direction);
+    },
+  });
+});
+onBeforeUnmount(() => {
+  navigationGuard?.stop();
+  navigationGuard = undefined;
 });
 watch(
   () => auth.user?.preferredLocale,
@@ -371,6 +391,58 @@ const activeWindowId = computed(() => {
   if (!visible.length) return undefined;
   return visible.reduce((top, item) => (item.zIndex > top.zIndex ? item : top)).id;
 });
+async function handleDesktopNavigation(direction: DesktopNavigationDirection): Promise<void> {
+  if (settingsOpen.value) {
+    await settingsModalRef.value?.handleNavigation(direction);
+    return;
+  }
+  if (personalCenterOpen.value) {
+    await personalCenterModalRef.value?.handleNavigation(direction);
+    return;
+  }
+  if (direction === "back") {
+    if (contextPoint.value) {
+      closeDesktopMenu(true);
+      return;
+    }
+    if (commandOpen.value) {
+      commandOpen.value = false;
+      return;
+    }
+    if (gridSettingsOpen.value) {
+      gridSettingsOpen.value = false;
+      return;
+    }
+    if (widgetPicker.value) {
+      widgetPicker.value = false;
+      return;
+    }
+    if (selectedMemoId.value) {
+      selectedMemoId.value = undefined;
+      return;
+    }
+    if (taskCenterOpen.value) {
+      taskCenterOpen.value = false;
+      return;
+    }
+    if (quickOpen.value) {
+      quickOpen.value = false;
+      return;
+    }
+    if (clockOpen.value) {
+      closeClock();
+      return;
+    }
+    if (menuOpen.value) {
+      menuOpen.value = false;
+      return;
+    }
+  }
+  const activeId = activeWindowId.value;
+  if (activeId) {
+    desktop.navigateWindow(activeId, direction);
+  }
+}
 function taskClick(id: string) {
   const item = windows.find((w) => w.id === id);
   if (!item) return;
@@ -860,6 +932,7 @@ const commandEntries = computed<CommandEntry[]>(() => {
       </button></MotionTransition
     >
     <SystemSettingsModal
+      ref="settingsModalRef"
       :open="settingsOpen"
       :tab="settingsTab"
       :preferences="preferences"
@@ -882,6 +955,7 @@ const commandEntries = computed<CommandEntry[]>(() => {
       @inspect-storage="desktop.inspectStorage"
     />
     <PersonalCenterModal
+      ref="personalCenterModalRef"
       :open="personalCenterOpen"
       :user="auth.user"
       @close="personalCenterOpen = false"

@@ -575,3 +575,41 @@ it("exposes window.snap, desktop choreography, and companion state with strict v
 
   client.destroy();
 });
+
+it("delivers validated navigation events and handles Alt+Arrow shortcuts safely", () => {
+  const { client, receive } = setup();
+  const seen: string[] = [];
+  const stop = client.navigation.onNavigate((event) => seen.push(event.direction));
+
+  receive({ kind: "event", event: "navigation", payload: { direction: "invalid" } });
+  receive({ kind: "event", event: "navigation", payload: { direction: "back" } });
+  receive({ kind: "event", event: "navigation", payload: { direction: "forward" } });
+  expect(seen).toEqual(["back", "forward"]);
+
+  const altLeft = Object.assign(new Event("keydown", { cancelable: true }), {
+    altKey: true,
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+    repeat: false,
+    key: "ArrowLeft",
+  });
+  window.dispatchEvent(altLeft);
+  expect(altLeft.defaultPrevented).toBe(true);
+  expect(seen).toEqual(["back", "forward", "back"]);
+
+  const altRight = Object.assign(new Event("keydown", { cancelable: true }), {
+    altKey: true,
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+    repeat: false,
+    key: "ArrowRight",
+  });
+  window.dispatchEvent(altRight);
+  expect(altRight.defaultPrevented).toBe(true);
+  expect(seen).toEqual(["back", "forward", "back", "forward"]);
+
+  stop();
+  client.destroy();
+});

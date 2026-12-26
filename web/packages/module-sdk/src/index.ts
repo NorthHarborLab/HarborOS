@@ -5,6 +5,7 @@ export * from "@desktop/ui/dateTime";
 export * from "@desktop/ui/cron";
 export * from "@desktop/ui/formatters";
 export * from "@desktop/ui/clipboard";
+export * from "@desktop/ui/useNavigationHistory";
 
 export type {
   CalendarOptions,
