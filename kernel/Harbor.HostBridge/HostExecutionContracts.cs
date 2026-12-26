@@ -55,6 +55,16 @@ public static partial class LinuxProcessControl
     private static partial int PosixGetPgid(int pid);
 
     /// <summary>
+    /// 调用 Linux libc chown 系统调用修改路径属主与属组
+    /// </summary>
+    /// <param name="path">目标绝对路径</param>
+    /// <param name="uid">目标用户 UID</param>
+    /// <param name="gid">目标用户组 GID</param>
+    /// <returns>成功返回 0, 失败返回 -1</returns>
+    public static int Chown(string path, int uid, int gid) =>
+        OperatingSystem.IsLinux() ? PosixChown(path, checked((uint)uid), checked((uint)gid)) : -1;
+
+    /// <summary>
     /// 调用 Linux libc kill 系统调用向单进程或进程组 (-pgid) 投递信号
     /// </summary>
     /// <param name="pid">正数为单进程号, 负数为目标进程组号</param>
@@ -62,6 +72,16 @@ public static partial class LinuxProcessControl
     /// <returns>成功返回 0, 失败返回 -1</returns>
     [LibraryImport("libc", EntryPoint = "kill", SetLastError = true)]
     private static partial int PosixKill(int pid, int sig);
+
+    /// <summary>
+    /// 调用 Linux libc chown 系统调用变更文件或目录的 UID/GID
+    /// </summary>
+    /// <param name="path">目标路径</param>
+    /// <param name="owner">目标 UID</param>
+    /// <param name="group">目标 GID</param>
+    /// <returns>成功返回 0, 失败返回 -1</returns>
+    [LibraryImport("libc", EntryPoint = "chown", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int PosixChown(string path, uint owner, uint group);
 }
 
 /// <summary>

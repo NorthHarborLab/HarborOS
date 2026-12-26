@@ -38,6 +38,11 @@ internal sealed class AiCliRpcClient : IAsyncDisposable
     private readonly Process? _process;
 
     /// <summary>
+    /// 经 HostAgent 流式桥接模式下的默认共享认证令牌
+    /// </summary>
+    internal static string? DefaultHostAgentAuthToken { get; set; }
+
+    /// <summary>
     /// 经 HostAgent 流式桥接模式下的 Unix 域套接字流
     /// </summary>
     private readonly NetworkStream? _hostStream;
@@ -703,7 +708,8 @@ internal sealed class AiCliRpcClient : IAsyncDisposable
             var request = new HostRpcRequest(
                 Guid.NewGuid().ToString("N"),
                 "host.process.stream",
-                JsonSerializer.Serialize(payload, json.HostProcessStreamStartPayload));
+                JsonSerializer.Serialize(payload, json.HostProcessStreamStartPayload),
+                DefaultHostAgentAuthToken);
             await HostFrameCodec.WriteFrameAsync(stream, request, json.HostRpcRequest, ct).ConfigureAwait(false);
             var response = await HostFrameCodec.ReadFrameAsync(stream, json.HostRpcResponse, ct).ConfigureAwait(false);
             if (response is null || !response.Ok)

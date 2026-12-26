@@ -32,10 +32,55 @@ public sealed record AiBudgetPolicyRecord(
     long UpdatedAtMs);
 
 /// <summary>
+/// 描述桌面实时 SSE 推送事件帧契约
+/// </summary>
+/// <param name="Version">协议版本号 (固定为 1)</param>
+/// <param name="EventId">事件唯一标识</param>
+/// <param name="Cursor">单调递增十进制游标字符串</param>
+/// <param name="Type">事件类型 (data.changed, heartbeat 或 reset)</param>
+/// <param name="OccurredAt">ISO-8601 UTC 发生时间</param>
+/// <param name="Resource">可选资源或事件主题标识</param>
+/// <param name="Resources">可选关联资源列表</param>
+public sealed record DesktopSseEventFrame(
+    [property: JsonPropertyName("version")] int Version,
+    [property: JsonPropertyName("eventId")] string EventId,
+    [property: JsonPropertyName("cursor")] string Cursor,
+    [property: JsonPropertyName("type")] string Type,
+    [property: JsonPropertyName("occurredAt")] string OccurredAt,
+    [property: JsonPropertyName("resource")] string? Resource = null,
+    [property: JsonPropertyName("resources")] string[]? Resources = null);
+
+/// <summary>
+/// 描述桌面事件版本快照中的单个资源版本
+/// </summary>
+/// <param name="Resource">资源或事件主题标识</param>
+/// <param name="Version">最新事件游标版本字符串</param>
+public sealed record DesktopPushVersionDto(
+    [property: JsonPropertyName("resource")] string Resource,
+    [property: JsonPropertyName("version")] string Version);
+
+/// <summary>
+/// 描述桌面事件版本快照响应
+/// </summary>
+/// <param name="Version">协议版本号 (固定为 1)</param>
+/// <param name="Cursor">当前最新游标字符串</param>
+/// <param name="Versions">按主题聚合的最新版本列表</param>
+/// <param name="Resources">涉及的资源主题集合</param>
+public sealed record DesktopPushVersionsResponse(
+    [property: JsonPropertyName("version")] int Version,
+    [property: JsonPropertyName("cursor")] string Cursor,
+    [property: JsonPropertyName("versions")] DesktopPushVersionDto[] Versions,
+    [property: JsonPropertyName("resources")] string[] Resources);
+
+/// <summary>
 /// 为事件总线, MCP 能力票据网关与出站密钥代理补充零反射 AOT 序列化元数据
 /// </summary>
 [JsonSerializable(typeof(McpTicketScopeConfig))]
 [JsonSerializable(typeof(AiBudgetPolicyRecord))]
+[JsonSerializable(typeof(DesktopSseEventFrame))]
+[JsonSerializable(typeof(DesktopPushVersionDto))]
+[JsonSerializable(typeof(DesktopPushVersionDto[]))]
+[JsonSerializable(typeof(DesktopPushVersionsResponse))]
 [JsonSerializable(typeof(List<string>))]
 [JsonSerializable(typeof(IReadOnlyList<string>))]
 [JsonSerializable(typeof(Dictionary<string, string>))]

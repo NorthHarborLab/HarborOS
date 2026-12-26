@@ -67,7 +67,8 @@ public sealed partial class KernelSdkSocketHost
             await socket.ConnectAsync(new UnixDomainSocketEndPoint(options.HostAgentSocketPath), ct).ConfigureAwait(false);
             stream = new NetworkStream(socket, ownsSocket: true);
             var json = HostBridgeJsonContext.Default;
-            var request = new HostRpcRequest(Guid.NewGuid().ToString("N"), operation, payloadJson);
+            var authToken = (agent as UnixSocketHostClient)?.AuthToken;
+            var request = new HostRpcRequest(Guid.NewGuid().ToString("N"), operation, payloadJson, authToken);
             await HostFrameCodec.WriteFrameAsync(stream, request, json.HostRpcRequest, ct).ConfigureAwait(false);
             var response = await HostFrameCodec.ReadFrameAsync(stream, json.HostRpcResponse, ct).ConfigureAwait(false)
                 ?? throw new HostBridgeException(502, "host_bridge_closed", "HostAgent 连接提前断开");

@@ -135,6 +135,11 @@ public static class HostProcessStreamRunner
                 throw new HostBridgeException(400, "process_invalid_executable", "可执行程序名无效");
             }
 
+            if (start.Uid < 0)
+            {
+                throw new HostBridgeException(400, "process_invalid_uid", "目标 Linux UID 不能为负数");
+            }
+
             if (start.Uid == 0 && !start.Sudo)
             {
                 throw new HostBridgeException(403, "sudo_elevation_required", "以管理员身份执行流式命令需要提权");
@@ -663,6 +668,10 @@ public static class HostProcessStreamRunner
                 innerExe = "/bin/su";
                 innerArgs = suArgs;
             }
+            else
+            {
+                throw new HostBridgeException(503, "privilege_drop_unavailable", "宿主机缺少 runuser/su 降权工具, 拒绝以高权限身份执行");
+            }
         }
 
         var workingDir = !string.IsNullOrWhiteSpace(start.WorkingDirectory) && Directory.Exists(start.WorkingDirectory)
@@ -679,8 +688,29 @@ public static class HostProcessStreamRunner
             asRoot: currentUid == 0);
 
         var psi = prepared.StartInfo;
-        if (runAsUser is not null && start.Cleanroom is { Enabled: true } && File.Exists("/usr/sbin/runuser"))
+        if (runAsUser is not null && start.Cleanroom is { Enabled: true })
         {
+            if (!File.Exists("/usr/sbin/runuser"))
+            {
+                prepared.Dispose();
+                throw new HostBridgeException(503, "privilege_drop_unavailable", "宿主机缺少 runuser 降权工具, 拒绝以高权限身份启动洁净室");
+            }
+
+            if (prepared.TempCleanroomRoot is not null && OperatingSystem.IsLinux())
+            {
+                // 严格将洁净室临时根目录, HOME 与空工作区 chown 给目标非 root 用户 (维持 0700/0555)
+                var tempHome = Path.Combine(prepared.TempCleanroomRoot, "home");
+                var emptyWork = Path.Combine(prepared.TempCleanroomRoot, "work");
+                if (targetUser is null ||
+                    LinuxProcessControl.Chown(prepared.TempCleanroomRoot, targetUser.Uid, targetUser.Gid) != 0 ||
+                    (Directory.Exists(tempHome) && LinuxProcessControl.Chown(tempHome, targetUser.Uid, targetUser.Gid) != 0) ||
+                    (Directory.Exists(emptyWork) && LinuxProcessControl.Chown(emptyWork, targetUser.Uid, targetUser.Gid) != 0))
+                {
+                    prepared.Dispose();
+                    throw new HostBridgeException(500, "cleanroom_chown_failed", "无法将洁净室临时目录属主切换为目标用户");
+                }
+            }
+
             var wrappedExe = psi.FileName;
             var wrappedArgs = psi.ArgumentList.ToArray();
             psi.FileName = "/usr/sbin/runuser";

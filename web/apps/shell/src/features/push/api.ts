@@ -330,7 +330,26 @@ export const desktopPushApi = {
   ): Promise<void> {
     const stream = await openEventStream(cursor, signal, callbacks);
     if (stream && !signal.aborted) {
-      await consumeSseResponse(stream, signal, receive, callbacks);
+      let monitorTimer: ReturnType<typeof setInterval> | undefined;
+      if (callbacks?.monitorHeader && callbacks.monitor) {
+        let pending = false;
+        const tick = async () => {
+          if (pending || signal.aborted) return;
+          pending = true;
+          try {
+            await pollMonitorSample(signal, callbacks);
+          } finally {
+            pending = false;
+          }
+        };
+        monitorTimer = setInterval(() => void tick(), MONITOR_POLL_INTERVAL_MS);
+        void tick();
+      }
+      try {
+        await consumeSseResponse(stream, signal, receive, callbacks);
+      } finally {
+        if (monitorTimer !== undefined) clearInterval(monitorTimer);
+      }
       return;
     }
     if (signal.aborted) {

@@ -159,9 +159,10 @@ public sealed class HostPtySession : IAsyncDisposable
     /// <param name="socketPath">代理套接字路径</param>
     /// <param name="start">终端参数</param>
     /// <param name="ct">取消信号</param>
+    /// <param name="authToken">可选 HostAgent 共享认证令牌</param>
     /// <returns>已握手的代理会话</returns>
     public static async Task<HostPtySession> StartViaHostAgentAsync(string socketPath, HostPtyStartPayload start,
-        CancellationToken ct = default)
+        CancellationToken ct = default, string? authToken = null)
     {
         var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
         try
@@ -170,7 +171,7 @@ public sealed class HostPtySession : IAsyncDisposable
             var stream = new NetworkStream(socket, ownsSocket: true);
             var json = HostBridgeJsonContext.Default;
             var request = new HostRpcRequest(Guid.NewGuid().ToString("N"), "host.pty.stream",
-                JsonSerializer.Serialize(start, json.HostPtyStartPayload));
+                JsonSerializer.Serialize(start, json.HostPtyStartPayload), authToken);
             await HostFrameCodec.WriteFrameAsync(stream, request, json.HostRpcRequest, ct);
             var reply = await HostFrameCodec.ReadFrameAsync(stream, json.HostRpcResponse, ct)
                 ?? throw new EndOfStreamException();

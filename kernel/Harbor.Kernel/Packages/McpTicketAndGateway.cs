@@ -644,8 +644,17 @@ internal sealed class SentinelProxyException(int statusCode, string errorCode, s
 /// </summary>
 /// <param name="secretVault">密钥保管服务</param>
 /// <param name="externalHttp">外部 HTTP 客户端</param>
-internal sealed partial class SentinelSecretProxy(SecretVaultService secretVault, HttpClient externalHttp)
+/// <param name="hostResolver">可选 DNS 解析委托 (生产默认调用系统 DNS)</param>
+internal sealed partial class SentinelSecretProxy(
+    SecretVaultService secretVault,
+    HttpClient externalHttp,
+    Func<string, CancellationToken, Task<System.Net.IPAddress[]>>? hostResolver = null)
 {
+    /// <summary>
+    /// 出站目标主机 DNS 解析函数
+    /// </summary>
+    private readonly Func<string, CancellationToken, Task<System.Net.IPAddress[]>> resolveHostAsync =
+        hostResolver ?? System.Net.Dns.GetHostAddressesAsync;
     /// <summary>
     /// 密钥脱敏固定替换掩码
     /// </summary>
@@ -826,6 +835,34 @@ internal sealed partial class SentinelSecretProxy(SecretVaultService secretVault
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeoutCts.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
 
+        // 拒绝云元数据与链路本地/未指定地址, 防止 SSRF 探测宿主机凭据
+        if (System.Net.IPAddress.TryParse(finalUri.Host.Trim('[', ']'), out var directIp))
+        {
+            if (IsDisallowedProxyAddress(directIp))
+            {
+                throw new SentinelProxyException(403, "secret_proxy_destination_denied", "Destination IP is denied by egress policy");
+            }
+        }
+        else
+        {
+            try
+            {
+                var resolved = await resolveHostAsync(finalUri.Host, timeoutCts.Token).ConfigureAwait(false);
+                if (resolved.Length == 0 || resolved.Any(IsDisallowedProxyAddress))
+                {
+                    throw new SentinelProxyException(403, "secret_proxy_destination_denied", "Resolved destination IP is denied by egress policy");
+                }
+            }
+            catch (SentinelProxyException)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                throw new SentinelProxyException(502, "secret_proxy_upstream_failed", "Destination resolution failed " + RedactionMask);
+            }
+        }
+
         try
         {
             using var response = await externalHttp.SendAsync(httpReq, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token).ConfigureAwait(false);
@@ -850,11 +887,52 @@ internal sealed partial class SentinelSecretProxy(SecretVaultService secretVault
         {
             throw new OperationCanceledException(ct);
         }
+        catch (SentinelProxyException)
+        {
+            throw;
+        }
         catch (Exception)
         {
             // 上游异常及内部异常可能含有完整请求地址或部分密钥, 不传递异常链
             throw new SentinelProxyException(502, "secret_proxy_upstream_failed", "Upstream request failed " + RedactionMask);
         }
+    }
+
+    /// <summary>
+    /// 判断目标 IP 是否属于云元数据, 链路本地, 未指定或多播禁止出站地址
+    /// </summary>
+    /// <param name="address">待校验 IP 地址</param>
+    /// <returns>命中禁连范围时返回 true</returns>
+    private static bool IsDisallowedProxyAddress(System.Net.IPAddress address)
+    {
+        if (address.IsIPv4MappedToIPv6)
+        {
+            address = address.MapToIPv4();
+        }
+
+        if (System.Net.IPAddress.Any.Equals(address) || System.Net.IPAddress.IPv6Any.Equals(address))
+        {
+            return true;
+        }
+
+        if (address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
+        {
+            var bytes = address.GetAddressBytes();
+            // 禁止 0.0.0.0/8, 169.254.0.0/16 (链路本地/云元数据) 与 224.0.0.0/4 (多播)
+            if (bytes[0] == 0 || (bytes[0] == 169 && bytes[1] == 254) || bytes[0] >= 224)
+            {
+                return true;
+            }
+        }
+        else if (address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
+        {
+            if (address.IsIPv6LinkLocal || address.IsIPv6Multicast || address.IsIPv6SiteLocal)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -961,12 +1039,19 @@ internal sealed partial class SentinelSecretProxy(SecretVaultService secretVault
         using var ms = new MemoryStream();
         var buffer = new byte[16384];
         var remaining = maxBytes;
-        while (remaining > 0)
+        while (true)
         {
-            var read = await stream.ReadAsync(buffer.AsMemory(0, Math.Min(buffer.Length, remaining)), ct).ConfigureAwait(false);
+            var toRead = Math.Min(buffer.Length, remaining + 1);
+            var read = await stream.ReadAsync(buffer.AsMemory(0, toRead), ct).ConfigureAwait(false);
             if (read <= 0)
             {
                 break;
+            }
+
+            if (read > remaining)
+            {
+                // 超出响应上限时直接拒绝, 严禁截断导致密钥半段绕过精确脱敏
+                throw new SentinelProxyException(502, "secret_proxy_response_too_large", "Upstream response exceeds maximum size " + RedactionMask);
             }
 
             ms.Write(buffer, 0, read);

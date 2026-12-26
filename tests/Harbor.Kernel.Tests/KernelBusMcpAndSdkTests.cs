@@ -303,7 +303,10 @@ public sealed class KernelBusMcpAndSdkTests : IAsyncDisposable
             return resp;
         }));
 
-        var proxy = new SentinelSecretProxy(vault, stubHttp);
+        var proxy = new SentinelSecretProxy(
+            vault,
+            stubHttp,
+            static (_, _) => Task.FromResult(new[] { IPAddress.Parse("93.184.216.34") }));
         var recordRef = "vault:record:" + Base64UrlCodec.Encode(Encoding.UTF8.GetBytes("openai.key"));
         var kvRef = "vault:kv:" + Base64UrlCodec.Encode(Encoding.UTF8.GetBytes("""{"path":"github.creds","key":"token"}"""));
         var deniedRef = "vault:record:" + Base64UrlCodec.Encode(Encoding.UTF8.GetBytes("private.only"));

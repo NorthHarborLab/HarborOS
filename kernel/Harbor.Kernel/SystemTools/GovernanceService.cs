@@ -234,7 +234,7 @@ internal sealed class GovernanceService(
         var nowMonotonic = _monotonicNowMs();
 
         var record = await coreDb.QuerySingleOrDefaultAsync("""
-            SELECT id,operation_kind,operation_digest,created_at_monotonic_ms,unlock_at_monotonic_ms,expires_at_ms,status
+            SELECT id,operation_kind,operation_digest,created_at_monotonic_ms,unlock_at_monotonic_ms,expires_at_ms,status,requested_by_account_id
             FROM governance_timelocks
             WHERE challenge_token_hash=$hash
             """, r => new TimeLockRow(
@@ -244,7 +244,8 @@ internal sealed class GovernanceService(
             r.GetInt64(3),
             r.GetInt64(4),
             r.GetInt64(5),
-            r.GetString(6)), p => p.AddWithValue("$hash", tokenHash), ct);
+            r.GetString(6),
+            r.GetInt64(7)), p => p.AddWithValue("$hash", tokenHash), ct);
 
         if (record is null)
         {
@@ -252,6 +253,11 @@ internal sealed class GovernanceService(
         }
 
         var idText = record.Id.ToString(CultureInfo.InvariantCulture);
+        if (!isAdmin && record.RequestedByAccountId != actorAccountId)
+        {
+            return new TimeLockConsumeResult(idText, false, false, 0, record.Status, "timelock_owner_required", null);
+        }
+
         if (record.Status != "cooling_off")
         {
             return new TimeLockConsumeResult(idText, false, false, 0, record.Status, "timelock_not_active", null);
@@ -402,13 +408,15 @@ internal sealed class GovernanceService(
     /// <param name="actorUsername">操作人用户名</param>
     /// <param name="clientIp">来源 IP</param>
     /// <param name="ct">异步取消信号</param>
+    /// <param name="isAdmin">当前操作人是否为管理员</param>
     /// <returns>成功取消返回 true, 否则返回 false</returns>
     internal async Task<bool> CancelTimeLockAsync(
         string idText,
         long actorAccountId,
         string actorUsername,
         string clientIp,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool isAdmin = false)
     {
         if (!long.TryParse(idText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id))
         {
@@ -419,11 +427,13 @@ internal sealed class GovernanceService(
         var updated = await coreDb.ExecuteWriteAsync("""
             UPDATE governance_timelocks
             SET status='cancelled', cancelled_at_ms=$now
-            WHERE id=$id AND status='cooling_off'
+            WHERE id=$id AND status='cooling_off' AND ($isAdmin=1 OR requested_by_account_id=$actor)
             """, p =>
         {
             p.AddWithValue("$id", id);
             p.AddWithValue("$now", nowUtc.ToUnixTimeMilliseconds());
+            p.AddWithValue("$isAdmin", isAdmin ? 1 : 0);
+            p.AddWithValue("$actor", actorAccountId);
         }, ct);
 
         if (updated == 0)
@@ -451,14 +461,19 @@ internal sealed class GovernanceService(
     /// </summary>
     /// <param name="limit">最大返回条数</param>
     /// <param name="ct">异步取消信号</param>
+    /// <param name="ownerAccountId">可选申请人账号过滤标识 (非管理员传入自身账号 ID)</param>
     /// <returns>时间锁摘要数组</returns>
-    internal async Task<TimeLockSummaryDto[]> ListTimeLocksAsync(int limit = 100, CancellationToken ct = default)
+    internal async Task<TimeLockSummaryDto[]> ListTimeLocksAsync(
+        int limit = 100,
+        CancellationToken ct = default,
+        long? ownerAccountId = null)
     {
         var items = await coreDb.QueryListAsync("""
             SELECT id,operation_kind,operation_digest,requested_by_username,reason,cooling_off_seconds,
                    protected_window_active,status,break_glass_used,audit_event_id,
                    created_at_ms,expires_at_ms,executed_at_ms,cancelled_at_ms
             FROM governance_timelocks
+            WHERE ($owner IS NULL OR requested_by_account_id=$owner)
             ORDER BY created_at_ms DESC, id DESC
             LIMIT $limit
             """, r => new TimeLockSummaryDto(
@@ -475,7 +490,11 @@ internal sealed class GovernanceService(
             r.GetInt64(10),
             r.GetInt64(11),
             r.GetNullableInt64(12),
-            r.GetNullableInt64(13)), p => p.AddWithValue("$limit", Math.Clamp(limit, 1, 500)), ct);
+            r.GetNullableInt64(13)), p =>
+        {
+            p.AddWithValue("$owner", (object?)ownerAccountId ?? DBNull.Value);
+            p.AddWithValue("$limit", Math.Clamp(limit, 1, 500));
+        }, ct);
         return items.ToArray();
     }
 
@@ -684,8 +703,12 @@ internal sealed class GovernanceService(
     /// </summary>
     /// <param name="ticketId">票据标识</param>
     /// <param name="ct">异步取消信号</param>
+    /// <param name="requiredOwnerAccountId">非管理员读取时必须匹配的申请人账号标识</param>
     /// <returns>票据详情或空值</returns>
-    internal async Task<ConsentTicketDto?> GetConsentTicketAsync(string ticketId, CancellationToken ct = default)
+    internal async Task<ConsentTicketDto?> GetConsentTicketAsync(
+        string ticketId,
+        CancellationToken ct = default,
+        long? requiredOwnerAccountId = null)
     {
         if (!long.TryParse(ticketId, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id))
         {
@@ -693,9 +716,13 @@ internal sealed class GovernanceService(
         }
 
         var ticket = await coreDb.QuerySingleOrDefaultAsync(
-            SelectConsentSql + " WHERE id=$id",
+            SelectConsentSql + " WHERE id=$id AND ($owner IS NULL OR requested_by_account_id=$owner)",
             MapConsentTicket,
-            p => p.AddWithValue("$id", id),
+            p =>
+            {
+                p.AddWithValue("$id", id);
+                p.AddWithValue("$owner", (object?)requiredOwnerAccountId ?? DBNull.Value);
+            },
             ct);
         if (ticket is null)
         {
@@ -721,38 +748,44 @@ internal sealed class GovernanceService(
     /// <param name="statusFilter">可选状态过滤</param>
     /// <param name="limit">最大返回条数</param>
     /// <param name="ct">异步取消信号</param>
+    /// <param name="ownerAccountId">可选申请人账号过滤标识 (非管理员传入自身账号 ID)</param>
     /// <returns>审批票据数组</returns>
     internal async Task<ConsentTicketDto[]> ListConsentTicketsAsync(
         string? statusFilter = null,
         int limit = 100,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        long? ownerAccountId = null)
     {
         var nowMs = _utcNow().ToUnixTimeMilliseconds();
         var normalizedFilter = string.IsNullOrWhiteSpace(statusFilter) ? null : statusFilter.Trim();
         var items = await coreDb.QueryListAsync(
             SelectConsentSql + """
 
-                WHERE ($status IS NULL OR status=$status)
+                WHERE ($owner IS NULL OR requested_by_account_id=$owner)
                 ORDER BY created_at_ms DESC, id DESC
                 LIMIT $limit
                 """,
             MapConsentTicket,
             p =>
             {
-                p.AddWithValue("$status", (object?)normalizedFilter ?? DBNull.Value);
+                p.AddWithValue("$owner", (object?)ownerAccountId ?? DBNull.Value);
                 p.AddWithValue("$limit", Math.Clamp(limit, 1, 500));
             },
             ct);
 
-        for (var i = 0; i < items.Count; i++)
+        var results = new List<ConsentTicketDto>(items.Count);
+        foreach (var item in items)
         {
-            if (items[i].Status == "pending" && nowMs >= items[i].ExpiresAtMs)
+            var effective = item.Status == "pending" && nowMs >= item.ExpiresAtMs
+                ? item with { Status = "expired" }
+                : item;
+            if (normalizedFilter is null || string.Equals(effective.Status, normalizedFilter, StringComparison.Ordinal))
             {
-                items[i] = items[i] with { Status = "expired" };
+                results.Add(effective);
             }
         }
 
-        return items.ToArray();
+        return results.ToArray();
     }
 
     /// <summary>
@@ -854,6 +887,7 @@ internal sealed class GovernanceService(
     /// <param name="UnlockAtMonotonicMs">解锁单调毫秒时钟</param>
     /// <param name="ExpiresAtMs">过期 UTC 毫秒时间戳</param>
     /// <param name="Status">当前状态</param>
+    /// <param name="RequestedByAccountId">申请人账号标识</param>
     private sealed record TimeLockRow(
         long Id,
         string OperationKind,
@@ -861,5 +895,6 @@ internal sealed class GovernanceService(
         long CreatedAtMonotonicMs,
         long UnlockAtMonotonicMs,
         long ExpiresAtMs,
-        string Status);
+        string Status,
+        long RequestedByAccountId);
 }

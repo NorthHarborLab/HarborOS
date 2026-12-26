@@ -433,7 +433,7 @@ public sealed partial class KernelSdkSocketHost
         }
 
         var route = await aiDb.QuerySingleOrDefaultAsync("""
-            SELECT m.logical_name,m.upstream_model,p.protocol,p.base_url,p.secret_key_ref
+            SELECT m.logical_name,m.upstream_model,p.protocol,p.base_url,p.secret_key_ref,m.input_price_per_1m
             FROM ai_models m JOIN ai_providers p ON p.id=m.provider_id WHERE m.enabled=1 AND p.enabled=1
             AND (($name IS NULL AND m.is_default=1) OR m.logical_name=$name) ORDER BY m.id DESC LIMIT 1
             """, r => new
@@ -443,6 +443,7 @@ public sealed partial class KernelSdkSocketHost
                 Protocol = r.GetString(2),
                 Url = r.GetString(3),
                 Key = r.GetNullableString(4),
+                InputPrice = r.GetString(5),
             },
             p => p.AddWithValue("$name", string.IsNullOrWhiteSpace(input.ModelLogicalName) ? DBNull.Value : input.ModelLogicalName), ct);
 
@@ -483,6 +484,26 @@ public sealed partial class KernelSdkSocketHost
                     .Select(row => row!["embedding"]!.Deserialize(KernelJsonContext.Default.SingleArray)!).ToArray();
                 tokens = body["usage"]?["prompt_tokens"]?.GetValue<int>() ?? 0;
             }
+
+            var unitPrice = decimal.TryParse(route.InputPrice, NumberStyles.Number, CultureInfo.InvariantCulture, out var parsedPrice) && parsedPrice > 0m
+                ? parsedPrice
+                : 0m;
+            var costDecimal = (tokens * unitPrice / 1_000_000m).ToString("0.000000", CultureInfo.InvariantCulture);
+            await aiDb.ExecuteWriteAsync("""
+                INSERT INTO ai_invocations(id,account_id,caller_source,model_logical_name,upstream_model,prompt_tokens,
+                    completion_tokens,cost_decimal,duration_ms,status,error_message,created_at_ms)
+                VALUES($id,$account,$source,$logical,$upstream,$prompt,0,$cost,0,'success',NULL,$now);
+                """, p =>
+            {
+                p.AddWithValue("$id", Harbor.Sqlite.SnowflakeId.NewId());
+                p.AddWithValue("$account", accountId);
+                p.AddWithValue("$source", $"app:{identity.AppId}");
+                p.AddWithValue("$logical", route.Name);
+                p.AddWithValue("$upstream", route.Model);
+                p.AddWithValue("$prompt", tokens);
+                p.AddWithValue("$cost", costDecimal);
+                p.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            }, ct).ConfigureAwait(false);
 
             return Results.Json(new HarborSdkAiEmbeddingResponse(route.Name, vectors, tokens),
                 Sdk.HarborSdkAiEmbeddingResponse);

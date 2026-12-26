@@ -269,12 +269,14 @@ internal sealed class KernelEventBus
     /// <param name="afterId">已读取的事件序号</param>
     /// <param name="limit">返回条数上限</param>
     /// <param name="ct">取消令牌</param>
+    /// <param name="callerAccountId">可选调用方账号过滤标识 (传入时仅返回公共与本账号事件)</param>
     /// <returns>按序号升序排列的事件响应</returns>
     internal async Task<HarborSdkEventPollResponse> PollAsync(
         string topic,
         long afterId,
         int limit,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        long? callerAccountId = null)
     {
         var clamped = Math.Clamp(limit, 1, 512);
         var pattern = string.IsNullOrWhiteSpace(topic) ? "*" : topic.Trim();
@@ -282,48 +284,66 @@ internal sealed class KernelEventBus
         if (opsDb is not null)
         {
             List<HarborSdkEvent> rows;
+            var accountFilter = callerAccountId.HasValue
+                ? " AND (account_id = 0 OR account_id = $account)"
+                : string.Empty;
             if (pattern == "*")
             {
-                rows = await opsDb.QueryListAsync("""
+                rows = await opsDb.QueryListAsync($"""
                     SELECT sequence, topic, payload_json, publisher_app_id, created_at_ms
                     FROM os_event_log
-                    WHERE sequence > $after
+                    WHERE sequence > $after{accountFilter}
                     ORDER BY sequence ASC
                     LIMIT $limit;
                     """, MapEventRow, p =>
                 {
                     p.AddWithValue("$after", afterId);
+                    if (callerAccountId.HasValue)
+                    {
+                        p.AddWithValue("$account", callerAccountId.Value);
+                    }
+
                     p.AddWithValue("$limit", clamped);
                 }, ct).ConfigureAwait(false);
             }
             else if (pattern.EndsWith('*'))
             {
                 var prefix = pattern[..^1];
-                rows = await opsDb.QueryListAsync("""
+                rows = await opsDb.QueryListAsync($"""
                     SELECT sequence, topic, payload_json, publisher_app_id, created_at_ms
                     FROM os_event_log
-                    WHERE sequence > $after AND substr(topic, 1, length($prefix)) = $prefix
+                    WHERE sequence > $after AND substr(topic, 1, length($prefix)) = $prefix{accountFilter}
                     ORDER BY sequence ASC
                     LIMIT $limit;
                     """, MapEventRow, p =>
                 {
                     p.AddWithValue("$after", afterId);
                     p.AddWithValue("$prefix", prefix);
+                    if (callerAccountId.HasValue)
+                    {
+                        p.AddWithValue("$account", callerAccountId.Value);
+                    }
+
                     p.AddWithValue("$limit", clamped);
                 }, ct).ConfigureAwait(false);
             }
             else
             {
-                rows = await opsDb.QueryListAsync("""
+                rows = await opsDb.QueryListAsync($"""
                     SELECT sequence, topic, payload_json, publisher_app_id, created_at_ms
                     FROM os_event_log
-                    WHERE topic = $topic AND sequence > $after
+                    WHERE topic = $topic AND sequence > $after{accountFilter}
                     ORDER BY sequence ASC
                     LIMIT $limit;
                     """, MapEventRow, p =>
                 {
                     p.AddWithValue("$topic", pattern);
                     p.AddWithValue("$after", afterId);
+                    if (callerAccountId.HasValue)
+                    {
+                        p.AddWithValue("$account", callerAccountId.Value);
+                    }
+
                     p.AddWithValue("$limit", clamped);
                 }, ct).ConfigureAwait(false);
             }

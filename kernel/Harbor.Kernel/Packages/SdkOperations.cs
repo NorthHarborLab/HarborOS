@@ -103,7 +103,13 @@ public sealed partial class KernelSdkSocketHost
         }
         var query = ctx.Request.Query;
         long.TryParse(query["afterId"], out var after);
-        var polled = await bus.PollAsync(query["topic"].ToString(), after, int.TryParse(query["limit"], out var limit) ? limit : 100, ct).ConfigureAwait(false);
+        var pollAccountId = supervisor.ResolveAttributionAccountId(identity.AppId, ctx.Request.Headers);
+        var polled = await bus.PollAsync(
+            query["topic"].ToString(),
+            after,
+            int.TryParse(query["limit"], out var limit) ? limit : 100,
+            ct,
+            callerAccountId: pollAccountId > 0 ? pollAccountId : 0L).ConfigureAwait(false);
         return Results.Json(polled, Sdk.HarborSdkEventPollResponse);
     }
 

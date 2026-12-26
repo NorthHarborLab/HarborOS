@@ -581,7 +581,11 @@ public sealed class IsolationCgroupAndCleanroomTests
             var storedManifestJson = await coreDb.QueryScalarStringAsync(
                 "SELECT manifest_json FROM installed_apps WHERE app_id = 'bg-worker-daemon'");
             Assert.NotNull(storedManifestJson);
-            Assert.Contains("\"headless\":true", storedManifestJson, StringComparison.Ordinal);
+            using (var manifestDoc = System.Text.Json.JsonDocument.Parse(storedManifestJson))
+            {
+                Assert.True(manifestDoc.RootElement.TryGetProperty("headless", out var headlessProp));
+                Assert.True(headlessProp.GetBoolean());
+            }
 
             // 预置一个已存在的安装目录内容以验证 APT 失败时不会被破坏
             var existingSeedDir = Path.Combine(tempDir, "public-packages", "harbor-store", "9.9.9");

@@ -1318,32 +1318,10 @@ public sealed partial class HpkgPackageInstaller
     /// <returns>规范化 JSON 字符串</returns>
     private static string SerializeCanonicalManifest(HarborPackageManifest manifest, bool isHeadless)
     {
-        var baseJson = JsonSerializer.Serialize(manifest, HarborAppSdkJsonContext.Default.HarborPackageManifest);
-        if (!isHeadless)
-        {
-            return baseJson;
-        }
-
-        using var doc = JsonDocument.Parse(baseJson);
-        if (doc.RootElement.TryGetProperty("headless", out var existing) && existing.ValueKind == JsonValueKind.True)
-        {
-            return baseJson;
-        }
-
-        using var ms = new MemoryStream();
-        using (var writer = new Utf8JsonWriter(ms))
-        {
-            writer.WriteStartObject();
-            foreach (var prop in doc.RootElement.EnumerateObject())
-            {
-                prop.WriteTo(writer);
-            }
-
-            writer.WriteBoolean("headless", true);
-            writer.WriteEndObject();
-        }
-
-        return Encoding.UTF8.GetString(ms.ToArray());
+        var normalized = isHeadless && !manifest.Headless
+            ? manifest with { Headless = true }
+            : manifest;
+        return JsonSerializer.Serialize(normalized, HarborAppSdkJsonContext.Default.HarborPackageManifest);
     }
 
     /// <summary>

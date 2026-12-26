@@ -78,10 +78,11 @@ public static class KernelApplication
             json.SerializerOptions.TypeInfoResolverChain.Insert(0, KernelJsonContext.Default);
         });
 
-        var keys = new MasterKeyProvider(options.SystemDatabaseDirectory);
-        var ticketStore = new OneTimeTicketStore(keys.Tickets);
         var authTokenFile = ResolveHostAgentAuthTokenFile(builder.Configuration);
         IHarborHostBridge hostBridge = UnixSocketHostClient.CreateFromTokenFile(options.HostAgentSocketPath, authTokenFile);
+        Harbor.Kernel.SystemTools.AiCliRpcClient.DefaultHostAgentAuthToken = (hostBridge as UnixSocketHostClient)?.AuthToken;
+        var keys = new MasterKeyProvider(options.SystemDatabaseDirectory, hostBridge);
+        var ticketStore = new OneTimeTicketStore(keys.Tickets);
 
         builder.Services.AddSingleton(options);
         builder.Services.AddSingleton(keys);
@@ -115,6 +116,7 @@ public static class KernelApplication
         builder.Services.AddSingleton<TelegramNotificationService>();
         builder.Services.AddSingleton<AiCliService>();
         builder.Services.AddSingleton<KernelSdkSocketHost>();
+        builder.Services.AddSingleton(sp => sp.GetRequiredService<KernelSdkSocketHost>().EventBus);
         builder.Services.AddHostedService(sp => sp.GetRequiredService<KernelSdkSocketHost>());
         builder.Services.AddHostedService(sp => sp.GetRequiredService<AppProcessSupervisor>());
         builder.Services.AddSingleton<HpkgPackageInstaller>();
@@ -187,6 +189,8 @@ public static class KernelApplication
 
             ConfigurePipeline(app, options, coreDb, ticketStore, keys);
             CoreApi.Map(app, coreDb, keys, options, resolvedBridge);
+            CoreApi.MapGovernance(app, coreDb, keys, options, resolvedBridge);
+            CoreApi.MapSystemEvents(app, coreDb, keys, options, resolvedBridge);
             app.MapFallback("/{**path}", context => ServeShell(context, options.WebRootDirectory));
             return app;
         }
@@ -789,6 +793,22 @@ public static class KernelApplication
         int targetPort,
         string pathAndQuery)
     {
+        // 严格校验 Origin, 防止同站点 :82 包源或跨站页面劫持活跃开发预览 WebSocket
+        var origin = context.Request.Headers.Origin.ToString();
+        if (!string.IsNullOrWhiteSpace(origin))
+        {
+            var expectedScheme = context.Request.IsHttps ? "https" : "http";
+            var expectedHost = context.Request.Host.Host;
+            var expectedPort = context.Request.Host.Port ?? (context.Request.IsHttps ? 443 : 80);
+            if (!MatchesExpectedOrigin(origin, expectedScheme, expectedHost, expectedPort))
+            {
+                await KernelLocalizer.Error(context, 403, "preview_origin_forbidden")
+                    .ExecuteAsync(context)
+                    .ConfigureAwait(false);
+                return;
+            }
+        }
+
         using var upstream = new ClientWebSocket();
         foreach (var protocol in context.WebSockets.WebSocketRequestedProtocols)
         {

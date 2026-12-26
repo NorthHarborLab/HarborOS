@@ -279,18 +279,27 @@ public sealed class RollingAuditStore(string directory) : IDisposable
 
         var time = timestampUtc ?? DateTimeOffset.UtcNow;
         var createdAtMs = time.ToUnixTimeMilliseconds();
-        var id = SnowflakeId.NewId();
         var database = await Open(Month(time), ct);
 
-        await database.ExecuteInWriteTransactionAsync(async (tx, token) =>
+        var id = await database.ExecuteInWriteTransactionAsync(async (tx, token) =>
         {
-            var latestHash = await tx.QueryScalarStringAsync(
-                "SELECT entry_hash FROM audit_events ORDER BY rowid DESC LIMIT 1",
+            var latestRow = await tx.QuerySingleOrDefaultAsync(
+                "SELECT id, entry_hash FROM audit_events ORDER BY rowid DESC LIMIT 1",
+                r => new AuditChainTip(r.GetInt64(0), r.GetString(1)),
                 cancellationToken: token);
-            var prevHash = string.IsNullOrEmpty(latestHash) ? GenesisHash : latestHash;
+            // 事务内分配严格递增 ID, 防止并发写入反序破坏 rowid 哈希链
+            var allocatedId = SnowflakeId.NewId();
+            if (latestRow is not null && allocatedId <= latestRow.Id)
+            {
+                allocatedId = latestRow.Id + 1;
+            }
+
+            var prevHash = latestRow is null || string.IsNullOrEmpty(latestRow.Hash)
+                ? GenesisHash
+                : latestRow.Hash;
             var entryHash = ComputeEntryHash(
                 prevHash,
-                id,
+                allocatedId,
                 category,
                 action,
                 actorAccountId,
@@ -308,7 +317,7 @@ public sealed class RollingAuditStore(string directory) : IDisposable
                 VALUES($id,$category,$action,$actor,$name,$target,$outcome,$detail,$ip,$time,$prevHash,$entryHash,$entryKind)
                 """, p =>
             {
-                p.AddWithValue("$id", id);
+                p.AddWithValue("$id", allocatedId);
                 p.AddWithValue("$category", category);
                 p.AddWithValue("$action", action);
                 p.AddWithValue("$actor", (object?)actorAccountId ?? DBNull.Value);
@@ -322,6 +331,7 @@ public sealed class RollingAuditStore(string directory) : IDisposable
                 p.AddWithValue("$entryHash", entryHash);
                 p.AddWithValue("$entryKind", entryKind);
             }, token);
+            return allocatedId;
         }, ct);
 
         return id.ToString(CultureInfo.InvariantCulture);
@@ -542,4 +552,13 @@ public sealed class RollingAuditStore(string directory) : IDisposable
         string PrevHash,
         string EntryHash,
         string EntryKind);
+
+    /// <summary>
+    /// 审计哈希链最新节点快照
+    /// </summary>
+    /// <param name="Id">最新审计记录标识</param>
+    /// <param name="Hash">最新条目 SHA-256 哈希</param>
+    private sealed record AuditChainTip(
+        long Id,
+        string Hash);
 }

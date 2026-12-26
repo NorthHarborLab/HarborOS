@@ -398,14 +398,16 @@ internal sealed partial class FileIndex
                     }
                 }
 
-                // 严格过滤隐私盲区路径与重命名原路径, 严禁向事件总线泄漏
+                // 严格过滤隐私盲区路径与重命名原路径, 且仅投递相对路径摘要避免暴露宿主机绝对目录
                 if (!pathExcluded && !oldExcluded)
                 {
+                    var relPath = Path.GetRelativePath(root, delta.Path).Replace('\\', '/');
+                    var relOldPath = delta.OldPath is null ? null : Path.GetRelativePath(root, delta.OldPath).Replace('\\', '/');
                     publishedDeltas.Add((JsonNode)new JsonObject
                     {
                         ["kind"] = delta.Kind,
-                        ["path"] = delta.Path,
-                        ["oldPath"] = delta.OldPath,
+                        ["relativePath"] = relPath,
+                        ["oldRelativePath"] = relOldPath,
                         ["timestampMs"] = delta.TimestampMs
                     });
                 }
@@ -447,9 +449,10 @@ internal sealed partial class FileIndex
             return;
         }
 
+        var rootId = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(root)))[..16];
         var payload = new JsonObject
         {
-            ["rootPath"] = root,
+            ["rootId"] = rootId,
             ["changes"] = changes,
             ["publishedAtMs"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
         };

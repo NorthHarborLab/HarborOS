@@ -172,7 +172,8 @@ internal sealed partial class CoreApi
     /// <returns>列表响应</returns>
     private async Task<IResult> ListTimeLocks()
     {
-        var items = await Governance.ListTimeLocksAsync(Number("limit", 100, 500), Ct);
+        long? ownerFilter = User.Profile.IsAdmin ? null : SnowflakeId.Parse(User.Profile.Id);
+        var items = await Governance.ListTimeLocksAsync(Number("limit", 100, 500), Ct, ownerFilter);
         return Results.Json(new TimeLockListResponse(items), KernelJsonContext.Default.TimeLockListResponse);
     }
 
@@ -187,7 +188,8 @@ internal sealed partial class CoreApi
             SnowflakeId.Parse(User.Profile.Id),
             User.Profile.Username,
             ClientIp,
-            Ct);
+            Ct,
+            isAdmin: User.Profile.IsAdmin);
         return cancelled ? Results.NoContent() : GovernanceError(404, "not_found");
     }
 
@@ -213,7 +215,8 @@ internal sealed partial class CoreApi
     /// <returns>审批票据列表响应</returns>
     private async Task<IResult> ListConsentTickets()
     {
-        var items = await Governance.ListConsentTicketsAsync(Query("status"), Number("limit", 100, 500), Ct);
+        long? ownerFilter = User.Profile.IsAdmin ? null : SnowflakeId.Parse(User.Profile.Id);
+        var items = await Governance.ListConsentTicketsAsync(Query("status"), Number("limit", 100, 500), Ct, ownerFilter);
         return Results.Json(new ConsentTicketListResponse(items), KernelJsonContext.Default.ConsentTicketListResponse);
     }
 
@@ -223,7 +226,8 @@ internal sealed partial class CoreApi
     /// <returns>票据详情响应</returns>
     private async Task<IResult> GetConsentTicket()
     {
-        var ticket = await Governance.GetConsentTicketAsync(TargetId, Ct);
+        long? requiredOwner = User.Profile.IsAdmin ? null : SnowflakeId.Parse(User.Profile.Id);
+        var ticket = await Governance.GetConsentTicketAsync(TargetId, Ct, requiredOwner);
         return ticket is null
             ? Error(404, "not_found")
             : Results.Json(ticket, KernelJsonContext.Default.ConsentTicketDto);

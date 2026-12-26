@@ -519,6 +519,18 @@ internal static class HostCommandRunner
         var info = prepared.StartInfo;
         if (current == 0 && targetUid is int dropUid && targetGid is int dropGid)
         {
+            if (prepared.TempCleanroomRoot is not null && OperatingSystem.IsLinux())
+            {
+                var tempHome = Path.Combine(prepared.TempCleanroomRoot, "home");
+                var emptyWork = Path.Combine(prepared.TempCleanroomRoot, "work");
+                if (LinuxProcessControl.Chown(prepared.TempCleanroomRoot, dropUid, dropGid) != 0 ||
+                    (Directory.Exists(tempHome) && LinuxProcessControl.Chown(tempHome, dropUid, dropGid) != 0) ||
+                    (Directory.Exists(emptyWork) && LinuxProcessControl.Chown(emptyWork, dropUid, dropGid) != 0))
+                {
+                    throw new HostBridgeException(500, "cleanroom_chown_failed", "无法将洁净室临时目录属主切换为目标用户");
+                }
+            }
+
             var wrappedExe = info.FileName;
             var wrappedArgs = info.ArgumentList.ToArray();
             info.FileName = "/usr/bin/setpriv";

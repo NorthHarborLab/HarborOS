@@ -225,10 +225,16 @@ public sealed record HarborSdkDatabaseProvisionRequest(
 /// <param name="Engine">数据库引擎</param>
 /// <param name="Name">数据库名称</param>
 /// <param name="ConnectionString">数据库连接字符串</param>
+/// <param name="SecretKeyRef">可选的数据库口令密钥库引用</param>
+/// <param name="PostgresVersion">可选探测到的 PostgreSQL 主版本号</param>
+/// <param name="PgVectorAvailable">可选标记是否检测到 pgvector 扩展</param>
 public sealed record HarborSdkDatabaseProvisionResponse(
     string Engine,
     string Name,
-    string ConnectionString);
+    string ConnectionString,
+    string? SecretKeyRef = null,
+    int? PostgresVersion = null,
+    bool? PgVectorAvailable = null);
 
 /// <summary>
 /// 描述申请托管缓存的请求
