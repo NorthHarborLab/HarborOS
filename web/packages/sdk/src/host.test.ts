@@ -476,3 +476,18 @@ it("validates window.setSettings, emits window-settings events, and blocks widge
   void target;
   void messages;
 });
+
+it("emits validated navigation events to active module windows", () => {
+  const { messages, host } = setup();
+  host.emitNavigation("back");
+  host.emitNavigation("forward");
+  expect(messages).toHaveLength(2);
+  expect(messages[0]).toMatchObject({ event: "navigation", payload: { direction: "back" } });
+  expect(messages[1]).toMatchObject({ event: "navigation", payload: { direction: "forward" } });
+  expect(isDesktopEnvelope(messages[0])).toBe(true);
+  expect(() => host.emitNavigation("sideways" as never)).toThrow("Invalid navigation direction");
+  host.destroy();
+  const countAfterDestroy = messages.length;
+  host.emitNavigation("back");
+  expect(messages).toHaveLength(countAfterDestroy);
+});

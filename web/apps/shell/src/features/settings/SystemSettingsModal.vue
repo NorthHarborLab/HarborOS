@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { Activity, Globe, HardDrive, Info, Palette, ShieldCheck, X } from "lucide-vue-next";
+import type { DesktopNavigationDirection } from "@desktop/contracts";
 import { formatDesktopDateTime } from "@desktop/ui/dateTime";
+import { useNavigationHistory } from "@desktop/ui/useNavigationHistory";
 import type { DesktopPreferences } from "@desktop/core";
 import type { CurrentUser } from "../auth/types";
 import { request } from "../auth/api";
@@ -111,6 +113,29 @@ onMounted(() => {
 function selectTab(next: SettingsTab): void {
   emit("update:tab", next);
 }
+
+const tabHistory = useNavigationHistory<SettingsTab>({
+  source: () => props.tab,
+  enabled: () => props.open,
+  apply: async (next) => {
+    emit("update:tab", next);
+    await nextTick();
+  },
+});
+
+watch(
+  () => props.open,
+  (open) => {
+    if (open) tabHistory.reset(props.tab);
+  },
+);
+
+async function handleNavigation(direction: DesktopNavigationDirection): Promise<boolean> {
+  if (!props.open) return false;
+  return tabHistory.navigate(direction);
+}
+
+defineExpose({ handleNavigation });
 
 function handleTabKeydown(event: KeyboardEvent): void {
   const order = navItems.value.map((item) => item.id);
