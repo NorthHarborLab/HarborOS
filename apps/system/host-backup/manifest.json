@@ -8,7 +8,7 @@
   "webEntry": "index.html",
   "defaultSize": { "width": 1240, "height": 780 },
   "minSize": { "width": 820, "height": 520 },
-  "backend": { "entrypoint": "harbor-backup-server", "idleTimeoutSeconds": 300 },
+  "backend": { "entrypoint": "harbor-backup-server", "lifecycle": "daemon" },
   "capabilities": [
     "host.exec",
     "secrets.read",
