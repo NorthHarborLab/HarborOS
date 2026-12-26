@@ -1,42 +1,189 @@
+<div align="center">
+
+<img src="web/apps/shell/public/login-assets/harbor-mark.png" alt="HarborOS Logo" width="84" />
+
 # HarborOS
 
-**HarborOS** 是面向开发者与自托管服务器的 **Linux 原生微内核 Web OS**。
+**把任意一台 Linux 服务器，变成一台开箱即用的原生微内核 Web 桌面与全栈研发工作站**
 
-底层采用 **100% `.NET 11` Native AOT** 单文件微内核（`harbor-kernel` + `harbor-host-agent`）与原生嵌入式 **SQLite (WAL)**，前端采用完整迁自 `HarborWorkbench` 的 **Vue 3 + Pinia + `@desktop/ui` + `@harbor/desktop-sdk`** 桌面环境（含 Fluent 双模视觉、`vxe-table` 统一表格、OPFS SQLite 双写同步、GSAP 合成层动效、小组件与 `Ctrl+K` 命令面板）。既支持通过 **局域网/远程 IP 地址（`http://<IP>:81`）** 随时访问与调试，也支持通过可选配置一键变为 **最小 Debian + Xorg/Wayland + Chromium 开机直进系统桌面**。
+**简体中文** · [English](README.en.md)
+
+[![.NET 11 Native AOT](https://img.shields.io/badge/.NET%2011-Native%20AOT-512BD4?style=flat-square&logo=dotnet)](https://dotnet.microsoft.com/)
+[![Vue 3](https://img.shields.io/badge/Vue%203-Pinia%20%2B%20Fluent%20UI-42B883?style=flat-square&logo=vuedotjs)](https://vuejs.org/)
+[![SQLite WAL](https://img.shields.io/badge/Storage-Embedded%20SQLite%20WAL-003B57?style=flat-square&logo=sqlite)](https://www.sqlite.org/)
+[![Linux](https://img.shields.io/badge/OS-Debian%20%2F%20Ubuntu%20x64-E95420?style=flat-square&logo=linux)](#快速开始)
+[![License](https://img.shields.io/badge/License-MITNC--1.0%20%2B%20Commercial%20Notice-0067C0?style=flat-square)](LICENSE)
+
+<br />
+
+<img src="docs/screenshots/desktop-hero.png" alt="HarborOS 深色桌面全景与开始菜单" width="100%" />
+
+</div>
+
+---
+
+## HarborOS 是什么？
+
+**HarborOS** 是一款面向开发者与自托管服务器的 **Linux 原生微内核 Web OS**。
+
+它不是传统运维面板，也不是套壳网页——底层由 **100% `.NET 11` Native AOT** 单文件微内核与特权守护进程驱动，上层提供 **Windows 11 Fluent 级多窗口桌面**、**签名隔离的 `.hpkg` 全栈软件包生态**，以及覆盖 **服务器运维、文件存储、Docker、数据库、API 调试、在线 IDE 与 AI 编程** 的完整套件。
+
+你既可以通过浏览器直连 `http://<服务器IP>:81` 随时办公与运维，也可以用一条命令将它配置为接显示器开机直进的 **全屏 Linux 桌面系统**。
+
+---
 
 ## 核心特性
 
-- **微内核 + `.hpkg` 全栈软件包生态**：系统基座仅提供身份、软件中心、密钥库、审计、通知、Cron 调度、系统 AI 路由、存储/宿主机基础运维工具及平台 SDK；上层生产力软件（如 `Harbor DevKit`、`Harbor ApiMan`、`Harbor DB`、`Harbor Docker`、`Harbor Code`、`Harbor Agent`）打包为前后端一体的 `.hpkg` 安装包，通过双 Unix Domain Socket 实现 **20ms 按需唤醒、闲置 0 内存休眠**。
-- **三源动态隔离（IP 直连友好）**：
-  - `:81`（`Shell`）：Vue 3 桌面外壳、内置小工具（计算器/日历/备忘录/软件中心）、系统 API 与 `.hpkg` 受控 UDS 网关。
-  - `:82`（`Package`）：跨源只读静态资源沙箱，同时隔离分发 T0 系统 Vue 应用（`/system-packages/{appId}/{version}/`）与已安装 `.hpkg` 软件包前端（`/packages/{appId}/{version}/`），自动剥离凭据并物理隔离后端二进制。
-  - `:83`（`DevPreview`）：60 秒单次加密票据兑换的本地开发服 HTTP / WebSocket HMR 预览源。
-  - 三源地址按当前请求的 `Host` IP/域名动态对齐，完整兼容 `http://<IP>` 非安全上下文。
-
-## 目录结构
-
-| 目录 | 职责 |
+| 维度 | 核心能力 |
 | --- | --- |
-| [AGENT.md](AGENT.md) | 全仓 Native AOT、Vue 3、极简权限与物理隔离强制规范 |
-| `kernel/` | T0 Native AOT 核心工程（`Harbor.Kernel`、`Harbor.HostAgent`、`Harbor.HostBridge`、`Harbor.Sqlite`、`Harbor.Crypto`） |
-| `sdk/` | 面向 `.hpkg` 全栈软件的 `Harbor.AppSdk` 与打包签名工具 `Harbor.Packager` |
-| `web/` | Vue 3 桌面 Shell（`apps/shell`）、`@desktop/*` 共享包、`@harbor/desktop-sdk`（`packages/module-sdk`）、`applications/` 与 22 项 T0 系统 Vue 应用（`system-apps/`） |
-| `apps/` | 同仓物理隔离的官方 `.hpkg` 全栈软件源码（如 `harbor-devkit`，仅消费 `.artifacts/sdk/` 编译制品） |
-| `deploy/` | 默认无头 `systemd` / 容器编排，以及可选 `kiosk-optional/` Debian Chromium 开机桌面配置 |
-| `tests/` | 内核、SQLite 迁移、密码学、三源动态网关与 UDS 运行时自动化测试 |
+| **极轻 Native AOT 微内核** | `harbor-kernel` + `harbor-host-agent` 全量 `.NET 11` Native AOT 零反射编译为原生单文件二进制；内置 5 个本地嵌入式 SQLite（WAL）数据库，零外部数据库依赖，启动极快、常驻内存仅数十 MB。 |
+| **真操作系统级桌面体验** | Vue 3 + Pinia + GSAP 合成层动效；支持深浅双模、自定义强调色与壁纸、多窗口吸附/置顶/最小化、`Ctrl+K` 全局命令面板、桌面小组件、鼠标前进/后退侧键导航（桌面防退出）与中英双语免刷新热切换。 |
+| **`.hpkg` 全栈软件生态** | 所有系统工具与第三方应用均以 Ed25519 签名 `.hpkg` 形式分发；支持 APT 系统依赖自动预检补齐、能力声明审批、桌面小组件与文件关联注册；后端通过双 Unix Domain Socket 实现 **约 20ms 按需唤醒、闲置自动休眠（0 内存）**。 |
+| **三源物理隔离 · IP 直连友好** | `:81`（Shell 与受控 API）、`:82`（跨源只读应用沙箱，自动剥离 Cookie/Authorization）、`:83`（60 秒单次加密票据本地开发预览代理）；三源按请求 `Host` 动态派生，在纯 `http://<IP>` 非安全上下文下完整可用。 |
+| **宿主机原生身份与安全** | 直接对接 Linux PAM 账号体系，支持 TOTP 双因素认证、可选硬件 **TPM 2.0** 密钥保护、Sudo 短时提权、30 秒防失联防火墙回滚、按月滚动审计库与分级外部通知（Webhook / SMTP / Telegram）。 |
+| **无头服务 + 开机直进双模** | 默认以无头 `systemd` 服务运行（零 X11/桌面环境强依赖）；需要接显示器时，可一键安装最小 `Debian + Xorg/Wayland + Chromium` Kiosk 模式，两者可在同一主机并存。 |
 
-## 快速构建与验证
+---
+
+## 界面预览
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/software-center.png" alt="软件中心与 .hpkg 生态" />
+      <p align="center"><b>软件中心（.hpkg 生态）</b><br />签名校验、能力授权审批、实时进程唤醒/休眠状态管理</p>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/resource-monitor.png" alt="实时资源监控" />
+      <p align="center"><b>Harbor Resources 资源监控</b><br />CPU、内存、磁盘、网卡与进程实时遥测（HostAgent 直采）</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/system-settings.png" alt="微内核子系统状态与系统设置" />
+      <p align="center"><b>微内核子系统健康面板</b><br />浅色 Fluent 视觉 · 8 大微内核核心子系统实时状态总览</p>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/command-palette.png" alt="Ctrl+K 全局命令面板" />
+      <p align="center"><b>Ctrl+K 全局命令面板</b><br />一键检索并启动应用、切换窗口布局、执行系统与模块命令</p>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="docs/screenshots/login-screen.png" alt="HarborOS 登录界面" width="76%" />
+      <p align="center"><b>登录界面</b> · 对接 Linux PAM 账号体系与 TOTP 双因素认证，支持深浅模式一键切换</p>
+    </td>
+  </tr>
+</table>
+
+---
+
+## 内置套件与官方 `.hpkg` 生态
+
+### 1. 七款官方全栈生产力套件（独立 `.hpkg`）
+
+安装后即可在浏览器里获得一站式研发与容器运维环境，按需唤醒、闲置零常驻内存：
+
+| 应用 | 核心功能 |
+| --- | --- |
+| **Harbor Code** | 独立全栈代码工作台：Monaco 多标签编辑、共享工作区文件锁、全文检索、LSP/语言支持与 Git 集成 |
+| **Harbor Agent** | AI 编程工作台：对接系统 AI 路由与 CLI 工具，在共享工作区审阅 Diff 变更、管理 Git 与交互终端 |
+| **Harbor Docker** | 容器与 Compose 管理：容器/镜像/网络/数据卷全生命周期控制、实时日志流与交互式 Exec 终端 |
+| **Harbor DB** | 多引擎数据库客户端：管理 SQLite、PostgreSQL、MySQL 与 Redis，表结构浏览、SQL 查询与键值编辑 |
+| **Harbor ApiMan** | 接口调试工作台：集合与环境变量管理，支持 HTTP、SSE 与 WebSocket 调试及 `.http` 导入导出 |
+| **Harbor Ladder** | 宿主机应用分流编排：策略规则集、节点订阅、DNS 探测与受控 TUN 代理编排 |
+| **Harbor DevKit** | 官方全栈 SDK 示例包：演示私有数据持久化、桌面小组件、文件关联与系统能力桥接 |
+
+### 2. 二十二项内置系统应用（受保护系统 `.hpkg`，支持在线升级与出厂回退）
+
+- **文件与存储**：`文件管理 (Harbor File)`（本地目录树、归档解压与云桶统一挂载）、`对象存储`（S3 / R2 / MinIO / OSS 供应商与逻辑桶）、`磁盘管理 (Harbor Disks)`（分区、挂载、SMART 健康、LUKS2 与 RAID）、`系统备份 (Harbor Backup)`（五库在线加密归档与校验）
+- **宿主机运维与网络**：`终端 (Harbor Terminal)`（本机/SSH 伪终端 + SFTP）、`资源监控 (Harbor Resources)`、`系统服务 (Harbor Services)`（systemd 单元与日志）、`软件包管理 (Harbor Apt)`、`Harbor FW`（iptables 防火墙 + 30 秒防失联自动回滚）、`网关管理 (Harbor Gateway)`（反向代理）、`网络端口 (Harbor Net)`（端口巡检与 `:83` 开发预览）、`系统日志`
+- **AI 与自动化**：`AI 配置`（多供应商模型路由与计费）、`AI 测试`（多模态演练）、`调用与用量`（调用账本与桌面余量小组件）、`任务管理`（Cron 定时调度器）
+- **平台治理与安全**：`软件中心`、`用户管理`（账号、Sudo 提权与软件授权开关）、`密钥管理`（加密保管库与软件借用白名单）、`系统审计`（按月滚动审计库与导出）、`通知中心`、`通知配置`（Webhook / SMTP / Telegram 分级路由）
+- **桌面原生小工具**：`计算器`、`日历（含农历）`、`备忘列表（带定时提醒）`
+
+---
+
+## 系统架构
+
+```mermaid
+flowchart TB
+    Browser["浏览器 / Kiosk Chromium"]
+    Browser -->|":81 Shell + 受控网关"| Kernel["harbor-kernel (.NET 11 Native AOT)"]
+    Browser -->|":82 跨源只读静态沙箱"| Kernel
+    Browser -->|":83 加密票据开发预览"| Kernel
+
+    Kernel -->|"SQLite WAL"| DBs["5 个嵌入式数据库<br/>core / secrets / ops / ai / audit"]
+    Kernel -->|"Unix Socket"| Agent["harbor-host-agent<br/>特权宿主机原语 (PTY / 磁盘 / iptables / systemd / APT)"]
+    Kernel <-->|"双 Unix Domain Socket<br/>20ms 按需唤醒 · 闲置休眠"| Apps[".hpkg 全栈独立应用<br/>Harbor Code / Agent / Docker / DB / ApiMan / File..."]
+```
+
+### 三源端口说明
+
+| 默认端口 | 角色 | 说明 |
+| --- | --- | --- |
+| `:81` | **Shell & API** | Vue 3 桌面外壳、身份认证、系统控制 API 与 `.hpkg` 受控反向网关 |
+| `:82` | **Package Sandbox** | 跨源只读静态资源沙箱，隔离加载全部系统包与第三方 `.hpkg` 前端，自动剥离 Cookie/Authorization |
+| `:83` | **Dev Preview** | 通过 60 秒单次加密票据兑换的本地开发服 HTTP / WebSocket HMR 预览代理 |
+
+---
+
+## 快速开始
+
+### 环境要求
+
+- **操作系统**：Debian 12 / 13 或 Ubuntu 22.04 / 24.04（`linux-x64`）
+- **构建依赖**：`.NET 11 SDK`、`Node.js 24+`、`pnpm 10+`、`clang` / `zlib1g-dev`（Native AOT 链接所需）
+
+### 1. 全量构建与自动化验收
 
 ```bash
-# 运行全仓 Roslyn 门禁、Vue 3 类型/单测/构建、23 项 T0 应用构建、.NET 测试与 Native AOT 发布
+git clone https://github.com/NorthHarborLab/HarborOS.git
+cd HarborOS
+
+# 依次执行 C# Roslyn 门禁、Vue 3 类型/单测/构建、22 项系统应用构建、.NET 测试、Native AOT 发布及 7 款 .hpkg 打包
 bash scripts/verify/verify-harbor-os.sh
 ```
 
+### 2. 一键启动运行（支持局域网 / 远程 IP 直连）
+
+```bash
+bash scripts/dev/start-harbor-os.sh
+```
+
+启动后在浏览器访问 `http://<服务器IP>:81`（或本机 `http://127.0.0.1:81`），使用宿主机 Linux 账号登录即可进入桌面。
+
+### 3. 可选：配置接显示器开机直进桌面（Kiosk 模式）
+
+如需将最小安装的 Debian 主机直接变为接显示器开机进入 HarborOS 的桌面一体机，按需执行：
+
+```bash
+# 支持 xorg (Xorg + Openbox + Chromium) 或 wayland (Cage + Chromium)
+sudo bash deploy/kiosk-optional/install-debian-kiosk.sh wayland
+```
+
+---
+
+## 仓库结构
+
+| 目录 | 职责 |
+| --- | --- |
+| `kernel/` | T0 Native AOT 核心工程（`Harbor.Kernel`、`Harbor.HostAgent`、`Harbor.HostBridge`、`Harbor.Sqlite`、`Harbor.Crypto`） |
+| `sdk/` | 面向 `.hpkg` 全栈软件的 `Harbor.AppSdk` 与 Ed25519 签名打包工具 `Harbor.Packager` |
+| `web/` | Vue 3 桌面 Shell（`apps/shell`）、共享 UI/协议/存储包（`packages/*`）及前端自动化测试 |
+| `apps/system/` | 22 项内置系统 `.hpkg` 软件包源码与打包脚本 |
+| `apps/harbor-*/` | 物理隔离的 7 款官方全栈 `.hpkg` 软件包（`harbor-code`、`harbor-agent`、`harbor-docker`、`harbor-db`、`harbor-apiman`、`harbor-ladder`、`harbor-devkit`） |
+| `deploy/` | `systemd` 后台服务单元与可选 `kiosk-optional/` 开机桌面安装脚本 |
+| `tests/` | 内核、SQLite 迁移、密码学、三源网关与 `.hpkg` 运行时自动化测试 |
+| `AGENT.md` | 全仓 Native AOT、物理隔离、编码规范与验证门禁标准 |
+
+---
+
 ## 许可协议
 
-本项目采用基于 **MIT + NO CLAUDE License (MITNC-1.0)** 扩展的自定义许可协议（见 [LICENSE](LICENSE)）：
+本项目采用基于 **MIT + NO CLAUDE License (MITNC-1.0)** 扩展的自定义许可协议（完整条款见 [LICENSE](LICENSE)）：
 
-- 个人自托管、学习与非商业研究可免费使用与修改（受第 2 条 `NO CLAUDE EXCLUSION` 限制）；
-- **商用前置要求**：任何商业用途（包括但不限于商业产品集成、SaaS/托管服务、收费分发或企业营利性生产部署）**必须提前联系仓库拥有者获取书面授权**：
+- 个人自托管、学习与非商业研究可免费使用、修改与分发（须遵守第 2 条 `NO CLAUDE EXCLUSION` 条款）；
+- **商业用途前置要求**：在将本项目（或其衍生作品）用于任何商业用途（包括但不限于商业产品集成、SaaS / 托管服务、收费分发或企业营利性生产部署）**之前，必须先联系仓库拥有者获取书面授权**：
   - 仓库拥有者：[NorthHarborLab](https://github.com/NorthHarborLab)
   - 联系邮箱：`hopeyan788@gmail.com`
