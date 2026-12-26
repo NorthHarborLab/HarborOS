@@ -574,6 +574,10 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
                 UseCookies = false, AllowAutoRedirect = false, UseProxy = false,
                 ConnectCallback = (_, cancel) => ConnectAsync(dev.BackendSocket, cancel)
             });
+            if (caller.AccountId > 0)
+            {
+                lastCallers[appId] = caller;
+            }
             await ForwardAsync(context, devClient, subPath, caller);
             return;
         }
@@ -605,6 +609,10 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
         try
         {
             callers[(appId, caller.TraceId)] = caller;
+            if (caller.AccountId > 0)
+            {
+                lastCallers[appId] = caller;
+            }
             await ForwardAsync(context, entry.Client, subPath, caller);
         }
         finally

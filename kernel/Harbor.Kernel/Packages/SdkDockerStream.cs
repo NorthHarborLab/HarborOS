@@ -34,6 +34,11 @@ public sealed partial class KernelSdkSocketHost
         routes.MapPost("/preview/tickets", Handle("preview.ticket", IssuePreviewTicketAsync));
         routes.MapGet("/ai/models", Handle("ai.invoke", ListAiModelsAsync));
         routes.MapGet("/ai/cli-engines", Handle("ai.invoke", ListAiCliEnginesAsync));
+        routes.MapPost("/ai/cli/discover", Handle("ai.invoke", DiscoverAiCliEngineAsync));
+        routes.MapPost("/ai/cli/complete", Handle("ai.invoke", CompleteAiCliTextAsync));
+        routes.MapPost("/ai/cli/extensions/list", Handle("ai.invoke", ListAiCliExtensionsAsync));
+        routes.MapPost("/ai/cli/extensions/change", Handle("ai.invoke", ChangeAiCliExtensionAsync));
+        routes.MapPost("/ai/cli/invocations", Handle("ai.invoke", RecordAiCliInvocationAsync));
         routes.MapGet("/workspaces", Handle("workspaces.read", ListWorkspacesAsync));
         routes.MapPost("/workspaces", Handle("workspaces.read", RegisterWorkspaceAsync));
         routes.MapDelete("/workspaces/{workspaceId}", Handle("workspaces.rw", DeleteWorkspaceAsync));

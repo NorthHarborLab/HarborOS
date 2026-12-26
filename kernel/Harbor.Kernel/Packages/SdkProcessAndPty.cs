@@ -197,34 +197,81 @@ public sealed partial class KernelSdkSocketHost
             return Results.Empty;
         }
 
-        var execReq = JsonSerializer.Deserialize(startJson, Sdk.HarborSdkHostExecRequest) ?? throw new JsonException();
-        var uid = ExecutionUid(ctx, identity.AppId, execReq.RunAsCallerUid);
-        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
-        var cwd = string.IsNullOrWhiteSpace(execReq.WorkingDirectory) ? identity.DataDirectory : execReq.WorkingDirectory;
-        var env = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (Environment.GetEnvironmentVariable("SSH_AUTH_SOCK") is { Length: > 0 } sshSock)
-        {
-            env["SSH_AUTH_SOCK"] = sshSock;
-        }
-
-        if (Environment.GetEnvironmentVariable("PATH") is { Length: > 0 } pathEnv)
-        {
-            env["PATH"] = pathEnv;
-        }
-
         var hostJson = HostBridgeJsonContext.Default;
-        var startPayload = new HostProcessStreamStartPayload(
-            uid,
-            caller?.SudoActive == true,
-            cwd,
-            execReq.Executable,
-            execReq.Arguments.ToArray(),
-            env);
+        Stream stream;
+        try
+        {
+            var execReq = JsonSerializer.Deserialize(startJson, Sdk.HarborSdkHostExecRequest) ?? throw new JsonException("Invalid process start payload");
+            var uid = ExecutionUid(ctx, identity.AppId, execReq.RunAsCallerUid, allowLastCaller: true);
+            var caller = supervisor.CallerOrLast(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+            var executable = ResolveExecutablePath(execReq.Executable, caller);
+            var cwd = string.IsNullOrWhiteSpace(execReq.WorkingDirectory) ? identity.DataDirectory : execReq.WorkingDirectory;
+            var env = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (Environment.GetEnvironmentVariable("SSH_AUTH_SOCK") is { Length: > 0 } sshSock)
+            {
+                env["SSH_AUTH_SOCK"] = sshSock;
+            }
 
-        await using var stream = await OpenHostRawStreamAsync(
-            "host.process.stream",
-            JsonSerializer.Serialize(startPayload, hostJson.HostProcessStreamStartPayload),
-            ct).ConfigureAwait(false);
+            var pathDirs = new List<string>();
+            var targetUser = OperatingSystem.IsLinux() ? new LinuxPasswdReader(shadowPath: null).FindByUid(uid) : null;
+            if (!string.IsNullOrWhiteSpace(targetUser?.HomeDirectory))
+            {
+                env["HOME"] = targetUser.HomeDirectory;
+                pathDirs.Add(Path.Combine(targetUser.HomeDirectory, ".local", "bin"));
+                pathDirs.Add(Path.Combine(targetUser.HomeDirectory, "bin"));
+            }
+
+            if (!string.IsNullOrWhiteSpace(targetUser?.Username))
+            {
+                env["USER"] = targetUser.Username;
+                env["LOGNAME"] = targetUser.Username;
+            }
+
+            if (Environment.GetEnvironmentVariable("PATH") is { Length: > 0 } pathEnv)
+            {
+                pathDirs.AddRange(pathEnv.Split(':', StringSplitOptions.RemoveEmptyEntries));
+            }
+
+            if (pathDirs.Count > 0)
+            {
+                env["PATH"] = string.Join(':', pathDirs.Distinct(StringComparer.Ordinal));
+            }
+
+            var startPayload = new HostProcessStreamStartPayload(
+                uid,
+                caller?.SudoActive == true,
+                cwd,
+                executable,
+                execReq.Arguments.ToArray(),
+                env);
+
+            stream = await OpenHostRawStreamAsync(
+                "host.process.stream",
+                JsonSerializer.Serialize(startPayload, hostJson.HostProcessStreamStartPayload),
+                ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is JsonException or UnauthorizedAccessException or IOException or InvalidOperationException)
+        {
+            if (ws.State == WebSocketState.Open)
+            {
+                var errFrame = new HostProcessStreamFrame("stderr", ex.Message, IsBase64: false);
+                var errBytes = JsonSerializer.SerializeToUtf8Bytes(errFrame, hostJson.HostProcessStreamFrame);
+                await ws.SendAsync(errBytes, WebSocketMessageType.Text, true, CancellationToken.None)
+                    .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+
+                var exitFrame = new HostProcessStreamFrame("exit", ExitCode: 126);
+                var exitBytes = JsonSerializer.SerializeToUtf8Bytes(exitFrame, hostJson.HostProcessStreamFrame);
+                await ws.SendAsync(exitBytes, WebSocketMessageType.Text, true, CancellationToken.None)
+                    .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+
+                await ws.CloseAsync(WebSocketCloseStatus.PolicyViolation, "startup_failed", CancellationToken.None)
+                    .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            }
+
+            return Results.Empty;
+        }
+
+        await using var hostStream = stream;
 
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var fromHost = Task.Run(async () =>
@@ -233,7 +280,7 @@ public sealed partial class KernelSdkSocketHost
             {
                 while (!stop.IsCancellationRequested && ws.State == WebSocketState.Open)
                 {
-                    var frame = await HostFrameCodec.ReadFrameAsync(stream, hostJson.HostProcessStreamFrame, stop.Token).ConfigureAwait(false);
+                    var frame = await HostFrameCodec.ReadFrameAsync(hostStream, hostJson.HostProcessStreamFrame, stop.Token).ConfigureAwait(false);
                     if (frame is null)
                     {
                         break;
@@ -269,7 +316,7 @@ public sealed partial class KernelSdkSocketHost
                     var frame = JsonSerializer.Deserialize(text, hostJson.HostProcessStreamFrame);
                     if (frame is not null)
                     {
-                        await HostFrameCodec.WriteFrameAsync(stream, frame, hostJson.HostProcessStreamFrame, stop.Token).ConfigureAwait(false);
+                        await HostFrameCodec.WriteFrameAsync(hostStream, frame, hostJson.HostProcessStreamFrame, stop.Token).ConfigureAwait(false);
                     }
                 }
             }

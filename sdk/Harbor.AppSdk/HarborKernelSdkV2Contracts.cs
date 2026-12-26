@@ -196,13 +196,252 @@ public sealed record HarborSdkAiModelListResponse(
 /// <param name="ExecutablePath">探测到的可执行文件路径</param>
 /// <param name="Version">探测到的版本字符串</param>
 /// <param name="Note">不可用原因或使用提示</param>
+/// <param name="Enabled">系统设置中是否启用</param>
+/// <param name="ConfiguredExecutablePath">管理员配置的覆写路径</param>
+/// <param name="SupportedModes">支持的执行模式</param>
+/// <param name="SupportedEfforts">支持的推理强度</param>
 public sealed record HarborSdkAiCliEngineInfo(
     string Engine,
     string DisplayName,
     bool Available,
     string? ExecutablePath = null,
     string? Version = null,
-    string? Note = null);
+    string? Note = null,
+    bool Enabled = true,
+    string? ConfiguredExecutablePath = null,
+    IReadOnlyList<string>? SupportedModes = null,
+    IReadOnlyList<string>? SupportedEfforts = null);
+
+/// <summary>
+/// 描述发现本机 CLI 引擎目录请求
+/// </summary>
+/// <param name="Engine">引擎代码 (agy 或 codex)</param>
+/// <param name="WorkingDirectory">可选工作区绝对路径</param>
+/// <param name="Refresh">是否强制刷新当日缓存</param>
+public sealed record HarborSdkAiCliDiscoverRequest(
+    string Engine,
+    string? WorkingDirectory = null,
+    bool Refresh = false);
+
+/// <summary>
+/// 描述 CLI 引擎发现的单个模型选项
+/// </summary>
+/// <param name="Id">模型标识</param>
+/// <param name="DisplayName">模型展示名</param>
+/// <param name="Description">可选说明</param>
+/// <param name="IsDefault">是否为默认模型</param>
+/// <param name="Efforts">支持的推理强度</param>
+/// <param name="DefaultEffort">默认推理强度</param>
+/// <param name="InputModalities">支持的输入模态</param>
+/// <param name="ServiceTiers">支持的服务档位</param>
+public sealed record HarborSdkAiCliModelOption(
+    string Id,
+    string DisplayName,
+    string? Description,
+    bool IsDefault,
+    IReadOnlyList<string> Efforts,
+    string? DefaultEffort,
+    IReadOnlyList<string> InputModalities,
+    IReadOnlyList<string> ServiceTiers);
+
+/// <summary>
+/// 描述 CLI 引擎发现的命令或技能条目
+/// </summary>
+/// <param name="Name">命令名称</param>
+/// <param name="Description">说明文本</param>
+/// <param name="InputHint">可选输入提示</param>
+/// <param name="Scope">作用域</param>
+public sealed record HarborSdkAiCliCommand(
+    string Name,
+    string Description,
+    string? InputHint,
+    string Scope);
+
+/// <summary>
+/// 描述 CLI 订阅额度窗口
+/// </summary>
+/// <param name="Label">窗口标签</param>
+/// <param name="RemainingPercent">剩余百分比</param>
+/// <param name="ResetsAt">可选重置 UTC 时间</param>
+public sealed record HarborSdkAiCliQuotaWindow(
+    string Label,
+    int RemainingPercent,
+    string? ResetsAt);
+
+/// <summary>
+/// 描述 CLI 引擎发现完整目录响应
+/// </summary>
+/// <param name="Engine">引擎代码</param>
+/// <param name="Protocol">交互协议标识</param>
+/// <param name="AccountType">账号订阅类型</param>
+/// <param name="LoginRequired">是否需要宿主机登录</param>
+/// <param name="Models">模型列表</param>
+/// <param name="Modes">支持模式列表</param>
+/// <param name="Commands">命令技能列表</param>
+/// <param name="Quotas">额度窗口列表</param>
+/// <param name="CapturedAt">采样时间</param>
+/// <param name="FromCache">是否命中缓存</param>
+/// <param name="Warnings">警告信息列表</param>
+public sealed record HarborSdkAiCliCatalogResponse(
+    string Engine,
+    string Protocol,
+    string? AccountType,
+    bool LoginRequired,
+    IReadOnlyList<HarborSdkAiCliModelOption> Models,
+    IReadOnlyList<string> Modes,
+    IReadOnlyList<HarborSdkAiCliCommand> Commands,
+    IReadOnlyList<HarborSdkAiCliQuotaWindow> Quotas,
+    string CapturedAt,
+    bool FromCache,
+    IReadOnlyList<string> Warnings);
+
+/// <summary>
+/// 描述经本机 CLI 执行无状态只读纯文本生成的请求
+/// </summary>
+/// <param name="Engine">引擎代码 (agy 或 codex)</param>
+/// <param name="Model">目标模型标识</param>
+/// <param name="Prompt">纯文本提示词</param>
+/// <param name="Scene">调用场景标识</param>
+public sealed record HarborSdkAiCliCompleteRequest(
+    string Engine,
+    string Model,
+    string Prompt,
+    string Scene = "app.cli");
+
+/// <summary>
+/// 描述本机 CLI 只读纯文本生成响应
+/// </summary>
+/// <param name="Engine">引擎代码</param>
+/// <param name="Model">模型标识</param>
+/// <param name="Text">生成的纯文本回复</param>
+/// <param name="CompletedAt">完成 UTC 时间</param>
+public sealed record HarborSdkAiCliCompleteResponse(
+    string Engine,
+    string Model,
+    string Text,
+    string CompletedAt);
+
+/// <summary>
+/// 描述查询 CLI 扩展清单请求
+/// </summary>
+/// <param name="Engine">引擎代码</param>
+/// <param name="Kind">扩展类别 (mcp, plugin 或 hook)</param>
+/// <param name="WorkingDirectory">可选工作区路径</param>
+public sealed record HarborSdkAiCliExtensionsRequest(
+    string Engine,
+    string Kind,
+    string? WorkingDirectory = null);
+
+/// <summary>
+/// 描述 CLI 钩子脱敏元数据
+/// </summary>
+/// <param name="EventName">触发事件名</param>
+/// <param name="HandlerType">处理器类型</param>
+/// <param name="Source">来源层级</param>
+/// <param name="TrustStatus">信任状态</param>
+/// <param name="Managed">是否允许受控启停</param>
+/// <param name="DisplayOrder">显示序号</param>
+public sealed record HarborSdkAiCliHookInfo(
+    string EventName,
+    string HandlerType,
+    string Source,
+    string TrustStatus,
+    bool Managed,
+    int DisplayOrder);
+
+/// <summary>
+/// 描述 CLI 扩展条目
+/// </summary>
+/// <param name="Name">扩展名</param>
+/// <param name="Transport">传输或类型</param>
+/// <param name="Enabled">是否启用</param>
+/// <param name="Manageable">是否允许切换启停</param>
+/// <param name="Lifecycle">可选生命周期动作</param>
+/// <param name="Hook">可选钩子详情</param>
+public sealed record HarborSdkAiCliExtensionItem(
+    string Name,
+    string Transport,
+    bool Enabled,
+    bool? Manageable = null,
+    string? Lifecycle = null,
+    HarborSdkAiCliHookInfo? Hook = null);
+
+/// <summary>
+/// 描述 CLI 扩展清单响应
+/// </summary>
+/// <param name="Engine">引擎代码</param>
+/// <param name="Kind">扩展类别</param>
+/// <param name="Items">条目集合</param>
+public sealed record HarborSdkAiCliExtensionsResponse(
+    string Engine,
+    string Kind,
+    IReadOnlyList<HarborSdkAiCliExtensionItem> Items);
+
+/// <summary>
+/// 描述 CLI 扩展启停变更请求
+/// </summary>
+/// <param name="Engine">引擎代码</param>
+/// <param name="Kind">扩展类别</param>
+/// <param name="Name">扩展名称</param>
+/// <param name="Enabled">目标状态</param>
+/// <param name="ReviewId">可选二次确认码</param>
+public sealed record HarborSdkAiCliExtensionChangeRequest(
+    string Engine,
+    string Kind,
+    string Name,
+    bool Enabled,
+    string? ReviewId = null);
+
+/// <summary>
+/// 描述 CLI 扩展启停变更响应
+/// </summary>
+/// <param name="Engine">引擎代码</param>
+/// <param name="Kind">扩展类别</param>
+/// <param name="Name">扩展名称</param>
+/// <param name="Enabled">目标状态</param>
+/// <param name="ReviewId">预览阶段确认码</param>
+public sealed record HarborSdkAiCliExtensionChangeResponse(
+    string Engine,
+    string Kind,
+    string Name,
+    bool Enabled,
+    string? ReviewId);
+
+/// <summary>
+/// 描述向系统 AI 账本上报一次 CLI 调用记录的请求
+/// </summary>
+/// <param name="Engine">引擎代码 (agy 或 codex)</param>
+/// <param name="Model">模型标识</param>
+/// <param name="PromptTokens">输入令牌数</param>
+/// <param name="CompletionTokens">输出令牌数</param>
+/// <param name="DurationMs">耗时毫秒数</param>
+/// <param name="Status">状态 (success 或 failed)</param>
+/// <param name="Scene">可选来源场景</param>
+/// <param name="ErrorMessage">可选错误摘要</param>
+public sealed record HarborSdkAiCliInvocationRecordRequest(
+    string Engine,
+    string Model,
+    int PromptTokens,
+    int CompletionTokens,
+    long DurationMs,
+    string Status,
+    string? Scene = null,
+    string? ErrorMessage = null);
+
+/// <summary>
+/// 描述内核流式子进程桥接的双向协议帧
+/// </summary>
+/// <param name="Kind">帧类型 (stdout, stderr, stdin, eof, signal 或 exit)</param>
+/// <param name="Data">载荷文本或 Base64 内容</param>
+/// <param name="ExitCode">退出码</param>
+/// <param name="Signal">信号编号</param>
+/// <param name="IsBase64">是否 Base64 编码</param>
+public sealed record HarborSdkProcessStreamFrame(
+    string Kind,
+    string? Data = null,
+    int? ExitCode = null,
+    int? Signal = null,
+    bool IsBase64 = false);
 
 /// <summary>
 /// 描述宿主机全部可用 AI 引擎目录

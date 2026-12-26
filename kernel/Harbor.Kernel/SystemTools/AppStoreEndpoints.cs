@@ -704,6 +704,18 @@ internal sealed partial class CoreApi
 
         if (api.Query("__harbor_ticket") is { } ticket)
         {
+            var reqOrigin = http.Request.Headers.Origin.ToString();
+            if (!string.IsNullOrWhiteSpace(reqOrigin))
+            {
+                var origins = Gateway.ThreeOriginResolver.BuildDesktopConfig(http, opts, KernelApplication.KernelVersion);
+                if (string.Equals(reqOrigin, origins.PackageOrigin, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(reqOrigin, origins.DevPreviewOrigin, StringComparison.OrdinalIgnoreCase))
+                {
+                    http.Response.Headers.AccessControlAllowOrigin = reqOrigin;
+                    http.Response.Headers.Vary = "Origin";
+                }
+            }
+
             if (!api.Tickets.TryConsumeTicket(ticket, "stream:" + api.RouteAppId, out var hash))
             {
                 await api.Error(401, "auth_session_required").ExecuteAsync(http);

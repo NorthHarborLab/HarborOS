@@ -68,9 +68,17 @@ interface Model extends ModelInput {
   id: string;
   providerName: string;
 }
+interface CliEngineConfig {
+  code: "agy" | "codex";
+  displayName?: string | null;
+  enabled: boolean;
+  executablePath?: string | null;
+  updatedAtMs?: number;
+}
 interface Config {
   providers: Provider[];
   models: Model[];
+  cliEngines?: CliEngineConfig[];
 }
 interface Tokens {
   promptTokens: number;
@@ -115,7 +123,7 @@ interface AiBridge extends DesktopAiAdmin {
   ): Promise<DesktopAiPage<DesktopAiInvocation> & { totalCostDecimal: string }>;
 }
 const root = "/api/system/ai";
-const fields = ["providers", "models"];
+const fields = ["providers", "models", "cliEngines"];
 function tokens({ promptTokens, completionTokens }: Tokens) {
   return {
     inputTokens: String(promptTokens),
@@ -148,9 +156,23 @@ function summary(rows: Invocation[]) {
     videoSeconds: null,
   };
 }
-const providerOf = (row: Invocation) => row.providerName || row.provider || row.providerId || "—";
-const currencyOf = (row: Invocation) => row.costCurrency || row.currency || "XXX";
+const isCliRow = (row: Invocation) =>
+  row.modelLogicalName.startsWith("agy:") || row.modelLogicalName.startsWith("codex:");
+const providerOf = (row: Invocation) =>
+  row.providerName ||
+  row.provider ||
+  row.providerId ||
+  (row.modelLogicalName.startsWith("agy:")
+    ? "agy"
+    : row.modelLogicalName.startsWith("codex:")
+      ? "codex"
+      : "—");
+const currencyOf = (row: Invocation) =>
+  row.costCurrency || row.currency || (isCliRow(row) ? "" : "USD");
 const knownCost = (row: Invocation) => /^-?\d+(?:\.\d+)?$/.test(row.costDecimal);
+const billableCost = (row: Invocation) =>
+  knownCost(row) &&
+  !(isCliRow(row) && !row.costCurrency && !row.currency && /^0(?:\.0+)?$/.test(row.costDecimal));
 const dayOf = (row: Invocation) => formatDesktopDate(row.createdAtMs);
 
 function groups(rows: Invocation[], key: (row: Invocation) => string) {
@@ -178,7 +200,7 @@ function decimalTotal(rows: Invocation[]) {
 }
 
 function breakdowns(rows: Invocation[]) {
-  return groups(rows.filter(knownCost), currencyOf).map(([currency, group]) => ({
+  return groups(rows.filter(billableCost), currencyOf).map(([currency, group]) => ({
     currency,
     aiAmount: decimalTotal(group),
     aiCalculatedCount: String(group.length),
@@ -349,6 +371,16 @@ export function createAiManagementBridge(options: {
           outputPerMillion: row.outputPricePer1M,
         },
       })),
+      ...(data.cliEngines
+        ? {
+            cliEngines: data.cliEngines.map((row) => ({
+              code: row.code,
+              displayName: row.displayName ?? null,
+              enabled: row.enabled,
+              executablePath: row.executablePath ?? null,
+            })),
+          }
+        : {}),
     };
   }
   async function chat(input: Chat, signal = options.signal) {
@@ -403,7 +435,6 @@ export function createAiManagementBridge(options: {
     updateSettings: (input) =>
       settings.write(async () => {
         // A desktop save replaces each supplied collection. Refuse a stale snapshot before diffing.
-        if (input.cliEngines?.length) return unsupported();
         const current = await config();
         if (
           !snapshot ||
@@ -411,6 +442,16 @@ export function createAiManagementBridge(options: {
           JSON.stringify(snapshot.config) !== JSON.stringify(current)
         )
           throw Object.assign(new Error("settings_changed"), { status: 409, code: "CONFLICT" });
+        if (input.cliEngines?.length) {
+          await settings.send(root + "/cli/engines", "PUT", {
+            cliEngines: input.cliEngines.map((item) => ({
+              code: item.code,
+              displayName: item.displayName ?? null,
+              enabled: item.enabled,
+              executablePath: item.executablePath ?? null,
+            })),
+          });
+        }
         const ids = new Map(current.providers.map((row) => [row.id, row.id]));
         for (const provider of input.providers ?? []) {
           const old = current.providers.find((row) => row.id === provider.code);
@@ -521,7 +562,24 @@ export function createAiManagementBridge(options: {
         page,
         pageSize,
         totalCostDecimal,
-        readableFields: Object.keys(rows[0] ?? {}),
+        readableFields:
+          rows.length > 0
+            ? Object.keys(rows[0]!)
+            : [
+                "id",
+                "source",
+                "scene",
+                "provider",
+                "model",
+                "status",
+                "inputTokens",
+                "outputTokens",
+                "totalTokens",
+                "costAmount",
+                "costCurrency",
+                "costStatus",
+                "createdAt",
+              ],
       };
     },
     async usage(query) {
@@ -563,11 +621,46 @@ export function createAiManagementBridge(options: {
     },
     job: unsupported,
     cancelJob: unsupported,
-    cliQuotas: unsupported,
-    cliEngines: unsupported,
-    discoverCliEngine: unsupported,
-    cliExtensions: unsupported,
-    changeCliExtension: unsupported,
+    cliQuotas: (values) =>
+      invocations.send(
+        requestUrl(
+          root + "/cli/quotas",
+          values
+            ? {
+                engine: values.engine,
+                refresh: values.refresh === undefined ? undefined : String(values.refresh),
+              }
+            : undefined,
+        ),
+      ),
+    cliEngines: (values) =>
+      settings.send(
+        requestUrl(
+          root + "/cli/engines",
+          values?.refresh === undefined ? undefined : { refresh: String(values.refresh) },
+        ),
+      ),
+    discoverCliEngine: (engine, values) =>
+      settings.send(
+        requestUrl(
+          `${root}/cli/engines/${encodeURIComponent(engine)}/discover`,
+          values?.refresh === undefined ? undefined : { refresh: String(values.refresh) },
+        ),
+        "POST",
+      ),
+    cliExtensions: (engine, kind) =>
+      settings.send(
+        `${root}/cli/engines/${encodeURIComponent(engine)}/extensions/${encodeURIComponent(kind)}`,
+        "POST",
+      ),
+    changeCliExtension: (engine, kind, input) =>
+      settings.write(() =>
+        settings.send(
+          `${root}/cli/engines/${encodeURIComponent(engine)}/extensions/${encodeURIComponent(kind)}/change`,
+          "POST",
+          input,
+        ),
+      ),
     cliExtensionLifecycle: unsupported,
   };
 }

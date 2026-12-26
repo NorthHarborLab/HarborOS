@@ -66,6 +66,11 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
     private readonly RollingAuditStore auditStore;
 
     /// <summary>
+    /// 宿主机本机 CLI 引擎托管服务
+    /// </summary>
+    private readonly AiCliService? aiCli;
+
+    /// <summary>
     /// 服务日志
     /// </summary>
     private readonly ILogger<KernelSdkSocketHost> logger;
@@ -89,6 +94,7 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
         fileGrants = services.GetRequiredService<FileGrantStore>();
         agent = services.GetRequiredService<Harbor.HostBridge.IHarborHostBridge>();
         ticketStore = services.GetRequiredService<OneTimeTicketStore>();
+        aiCli = services.GetRequiredService<AiCliService>();
     }
 
     /// <summary>

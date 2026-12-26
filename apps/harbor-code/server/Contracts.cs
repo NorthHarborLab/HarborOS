@@ -604,12 +604,26 @@ public sealed record CodeErrorDto(
     string Message);
 
 /// <summary>
+/// 描述 AI 生成提交消息响应
+/// </summary>
+/// <param name="Engine">引擎标识</param>
+/// <param name="Model">模型标识</param>
+/// <param name="Message">生成的提交消息纯文本</param>
+public sealed record CodeCommitDraftResultDto(
+    string Engine,
+    string Model,
+    string Message);
+
+/// <summary>
 /// 提供 Harbor Code Native AOT 零反射 JSON 序列化元数据
 /// </summary>
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     WriteIndented = false)]
+[JsonSerializable(typeof(CodeCommitDraftResultDto))]
+[JsonSerializable(typeof(System.Text.Json.Nodes.JsonObject))]
+[JsonSerializable(typeof(System.Text.Json.Nodes.JsonNode))]
 [JsonSerializable(typeof(CodeWorkspaceItemDto))]
 [JsonSerializable(typeof(CodeWorkspaceListDto))]
 [JsonSerializable(typeof(CodeInspectRequest))]

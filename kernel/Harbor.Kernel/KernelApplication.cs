@@ -108,6 +108,7 @@ public static class KernelApplication
         builder.Services.AddSingleton<AppProcessSupervisor>();
 
         builder.Services.AddSingleton<FileGrantStore>();
+        builder.Services.AddSingleton<AiCliService>();
         builder.Services.AddSingleton<KernelSdkSocketHost>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<KernelSdkSocketHost>());
         builder.Services.AddHostedService(sp => sp.GetRequiredService<AppProcessSupervisor>());

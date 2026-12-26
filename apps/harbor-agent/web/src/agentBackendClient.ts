@@ -51,8 +51,14 @@ export function createAgentClient(client = createDesktopClient()): Client {
   const session = (id: string) => "/sessions/" + segment(id);
 
   const workbench: Partial<Workbench> = {
-    engines: () => get("/engines"),
-    discoverEngine: (workspaceId, engine) => get("/engines", { workspaceId, engine }),
+    engines: (options) =>
+      get("/engines", options?.refresh !== undefined ? { refresh: options.refresh } : undefined),
+    discoverEngine: (workspaceId, engine, options) =>
+      get("/engines", {
+        workspaceId,
+        engine,
+        ...(options?.refresh !== undefined ? { refresh: options.refresh } : {}),
+      }),
     projects: () => get("/projects"),
     createProject: (body) => post("/projects", body),
     updateProject: (id, body) =>

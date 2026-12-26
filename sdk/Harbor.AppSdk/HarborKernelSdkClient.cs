@@ -47,6 +47,16 @@ public sealed class HarborKernelSdkClient : IDisposable
     private readonly HttpClient _http;
 
     /// <summary>
+    /// 供流式 WebSocket 连接复用的无默认鉴权头套接字调用器
+    /// </summary>
+    private readonly HttpMessageInvoker _wsInvoker;
+
+    /// <summary>
+    /// 当前软件实例认证令牌
+    /// </summary>
+    private readonly string _instanceToken;
+
+    /// <summary>
     /// 使用指定套接字路径与实例令牌初始化内核能力客户端
     /// </summary>
     /// <param name="kernelSdkSocketPath">内核 SDK Unix 域套接字路径</param>
@@ -56,8 +66,9 @@ public sealed class HarborKernelSdkClient : IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(kernelSdkSocketPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(instanceToken);
 
+        _instanceToken = instanceToken;
         var fullPath = Path.GetFullPath(kernelSdkSocketPath);
-        var handler = new SocketsHttpHandler
+        SocketsHttpHandler CreateHandler() => new()
         {
             ConnectCallback = async (_, ct) =>
             {
@@ -75,12 +86,13 @@ public sealed class HarborKernelSdkClient : IDisposable
             },
         };
 
-        _http = new HttpClient(handler)
+        _http = new HttpClient(CreateHandler())
         {
             BaseAddress = new Uri("http://harbor-kernel-sdk.local"),
             Timeout = Timeout.InfiniteTimeSpan,
         };
         _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", instanceToken);
+        _wsInvoker = new HttpMessageInvoker(CreateHandler());
     }
 
     /// <summary>
@@ -811,12 +823,135 @@ public sealed class HarborKernelSdkClient : IDisposable
         SendAsync(HttpMethod.Get, "/sdk/v1/ai/models", null, HarborAppSdkJsonContext.Default.HarborSdkAiModelListResponse, ct);
 
     /// <summary>
-    /// 探测本机可用的 AI CLI 引擎与 OS Custom AI 可用状态
+    /// 探测本机可用 CLI 引擎列表
     /// </summary>
     /// <param name="ct">取消令牌</param>
-    /// <returns>引擎信息目录</returns>
+    /// <returns>CLI 引擎目录</returns>
     public Task<HarborSdkAiCliEngineListResponse> ListAiCliEnginesAsync(CancellationToken ct = default) =>
-        SendAsync(HttpMethod.Get, "/sdk/v1/ai/cli-engines", null, HarborAppSdkJsonContext.Default.HarborSdkAiCliEngineListResponse, ct);
+        ListAiCliEnginesAsync(refresh: false, ct);
+
+    /// <summary>
+    /// 探测本机可用 CLI 引擎列表并支持强制刷新缓存
+    /// </summary>
+    /// <param name="refresh">是否忽略当日缓存</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>CLI 引擎目录</returns>
+    public Task<HarborSdkAiCliEngineListResponse> ListAiCliEnginesAsync(bool refresh, CancellationToken ct = default) =>
+        SendAsync(
+            HttpMethod.Get,
+            refresh ? "/sdk/v1/ai/cli-engines?refresh=true" : "/sdk/v1/ai/cli-engines",
+            null,
+            HarborAppSdkJsonContext.Default.HarborSdkAiCliEngineListResponse,
+            ct);
+
+    /// <summary>
+    /// 发现指定本机 CLI 引擎的模型, 执行模式, 技能命令与订阅额度
+    /// </summary>
+    /// <param name="request">发现请求</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>完整引擎目录</returns>
+    public Task<HarborSdkAiCliCatalogResponse> DiscoverAiCliEngineAsync(
+        HarborSdkAiCliDiscoverRequest request,
+        CancellationToken ct = default) =>
+        SendAsync(
+            HttpMethod.Post,
+            "/sdk/v1/ai/cli/discover",
+            JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkAiCliDiscoverRequest),
+            HarborAppSdkJsonContext.Default.HarborSdkAiCliCatalogResponse,
+            ct,
+            executionSeconds: 60);
+
+    /// <summary>
+    /// 经本机 CLI 执行无状态只读纯文本生成
+    /// </summary>
+    /// <param name="request">生成请求</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>回复结果</returns>
+    public Task<HarborSdkAiCliCompleteResponse> CompleteAiCliTextAsync(
+        HarborSdkAiCliCompleteRequest request,
+        CancellationToken ct = default) =>
+        SendAsync(
+            HttpMethod.Post,
+            "/sdk/v1/ai/cli/complete",
+            JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkAiCliCompleteRequest),
+            HarborAppSdkJsonContext.Default.HarborSdkAiCliCompleteResponse,
+            ct,
+            executionSeconds: 100);
+
+    /// <summary>
+    /// 查询账号级 CLI 扩展清单
+    /// </summary>
+    /// <param name="request">扩展查询请求</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>扩展列表</returns>
+    public Task<HarborSdkAiCliExtensionsResponse> ListAiCliExtensionsAsync(
+        HarborSdkAiCliExtensionsRequest request,
+        CancellationToken ct = default) =>
+        SendAsync(
+            HttpMethod.Post,
+            "/sdk/v1/ai/cli/extensions/list",
+            JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkAiCliExtensionsRequest),
+            HarborAppSdkJsonContext.Default.HarborSdkAiCliExtensionsResponse,
+            ct,
+            executionSeconds: 40);
+
+    /// <summary>
+    /// 通过两阶段确认切换账号级 CLI 扩展启停状态
+    /// </summary>
+    /// <param name="request">变更请求</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>预览确认码或完成状态</returns>
+    public Task<HarborSdkAiCliExtensionChangeResponse> ChangeAiCliExtensionAsync(
+        HarborSdkAiCliExtensionChangeRequest request,
+        CancellationToken ct = default) =>
+        SendAsync(
+            HttpMethod.Post,
+            "/sdk/v1/ai/cli/extensions/change",
+            JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkAiCliExtensionChangeRequest),
+            HarborAppSdkJsonContext.Default.HarborSdkAiCliExtensionChangeResponse,
+            ct,
+            executionSeconds: 45);
+
+    /// <summary>
+    /// 向系统 AI 账本上报一次 CLI 引擎调用记录
+    /// </summary>
+    /// <param name="request">调用记录载荷</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>异步完成任务</returns>
+    public Task RecordAiCliInvocationAsync(
+        HarborSdkAiCliInvocationRecordRequest request,
+        CancellationToken ct = default) =>
+        SendCommandAsync(
+            HttpMethod.Post,
+            "/sdk/v1/ai/cli/invocations",
+            JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkAiCliInvocationRecordRequest),
+            ct);
+
+    /// <summary>
+    /// 通过内核 Unix 域套接字 WebSocket 启动无 PTY 双向流式子进程
+    /// </summary>
+    /// <param name="startRequest">启动参数</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>已完成启动握手的 ClientWebSocket 连接</returns>
+    public async Task<System.Net.WebSockets.ClientWebSocket> OpenProcessStreamWebSocketAsync(
+        HarborSdkHostExecRequest startRequest,
+        CancellationToken ct = default)
+    {
+        var ws = new System.Net.WebSockets.ClientWebSocket();
+        ws.Options.SetRequestHeader("Authorization", $"Bearer {_instanceToken}");
+        try
+        {
+            await ws.ConnectAsync(new Uri("ws://harbor-kernel-sdk.local/sdk/v1/host/process/ws"), _wsInvoker, ct).ConfigureAwait(false);
+            var startBytes = JsonSerializer.SerializeToUtf8Bytes(startRequest, HarborAppSdkJsonContext.Default.HarborSdkHostExecRequest);
+            await ws.SendAsync(startBytes, System.Net.WebSockets.WebSocketMessageType.Text, true, ct).ConfigureAwait(false);
+            return ws;
+        }
+        catch
+        {
+            ws.Dispose();
+            throw;
+        }
+    }
 
     /// <summary>
     /// 发起流式 Docker 代理请求并返回需由调用方释放的原始 HTTP 响应
@@ -1021,7 +1156,11 @@ public sealed class HarborKernelSdkClient : IDisposable
     /// <summary>
     /// 释放内部套接字 HTTP 客户端资源
     /// </summary>
-    public void Dispose() => _http.Dispose();
+    public void Dispose()
+    {
+        _http.Dispose();
+        _wsInvoker.Dispose();
+    }
 
     /// <summary>
     /// 执行零反射 HTTP 请求并解析响应或错误信封

@@ -361,6 +361,131 @@ internal static class Program
             await Results.Json(new CodeReplaceResultDto(modified.Count, totalCount, modified.ToArray()), json.CodeReplaceResultDto).ExecuteAsync(ctx);
         }));
 
+        app.MapGet("/engines", (RequestDelegate)(async ctx =>
+        {
+            var wsId = ctx.Request.Query["workspaceId"].ToString();
+            var engine = ctx.Request.Query["engine"].ToString();
+            var refresh = string.Equals(ctx.Request.Query["refresh"], "true", StringComparison.OrdinalIgnoreCase);
+
+            var cli = (await sdk.ListAiCliEnginesAsync(refresh, ctx.RequestAborted)).Items;
+            var models = (await sdk.ListAiModelsAsync(ctx.RequestAborted)).Items;
+
+            if (engine is "agy" or "codex")
+            {
+                var ws = await FindWorkspaceAsync(wsId, ctx.RequestAborted);
+                var discovered = await sdk.DiscoverAiCliEngineAsync(new(engine, ws?.RootPath, refresh), ctx.RequestAborted);
+                var cat = new System.Text.Json.Nodes.JsonObject
+                {
+                    ["engine"] = discovered.Engine,
+                    ["protocol"] = discovered.Protocol,
+                    ["accountType"] = discovered.AccountType,
+                    ["loginRequired"] = discovered.LoginRequired,
+                    ["modes"] = new System.Text.Json.Nodes.JsonArray(discovered.Modes.Select(x => (System.Text.Json.Nodes.JsonNode)System.Text.Json.Nodes.JsonValue.Create(x)!).ToArray()),
+                    ["commands"] = new System.Text.Json.Nodes.JsonArray(discovered.Commands.Select(c => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
+                    {
+                        ["name"] = c.Name,
+                        ["description"] = c.Description,
+                        ["inputHint"] = c.InputHint,
+                        ["scope"] = c.Scope,
+                    }).ToArray()),
+                    ["quotas"] = new System.Text.Json.Nodes.JsonArray(discovered.Quotas.Select(q => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
+                    {
+                        ["label"] = q.Label,
+                        ["remainingPercent"] = q.RemainingPercent,
+                        ["resetsAt"] = q.ResetsAt,
+                    }).ToArray()),
+                    ["warnings"] = new System.Text.Json.Nodes.JsonArray(discovered.Warnings.Select(x => (System.Text.Json.Nodes.JsonNode)System.Text.Json.Nodes.JsonValue.Create(x)!).ToArray()),
+                    ["capturedAt"] = discovered.CapturedAt,
+                    ["models"] = new System.Text.Json.Nodes.JsonArray(discovered.Models.Select(m => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
+                    {
+                        ["id"] = m.Id,
+                        ["name"] = m.DisplayName,
+                        ["isDefault"] = m.IsDefault,
+                        ["efforts"] = new System.Text.Json.Nodes.JsonArray(m.Efforts.Select(x => (System.Text.Json.Nodes.JsonNode)System.Text.Json.Nodes.JsonValue.Create(x)!).ToArray()),
+                        ["defaultEffort"] = m.DefaultEffort,
+                        ["inputs"] = new System.Text.Json.Nodes.JsonArray(m.InputModalities.Select(x => (System.Text.Json.Nodes.JsonNode)System.Text.Json.Nodes.JsonValue.Create(x)!).ToArray()),
+                        ["serviceTiers"] = new System.Text.Json.Nodes.JsonArray(m.ServiceTiers.Select(x => (System.Text.Json.Nodes.JsonNode)System.Text.Json.Nodes.JsonValue.Create(x)!).ToArray()),
+                    }).ToArray()),
+                };
+                await Results.Json(cat, json.JsonObject).ExecuteAsync(ctx);
+                return;
+            }
+
+            if (engine == "custom")
+            {
+                var cat = new System.Text.Json.Nodes.JsonObject
+                {
+                    ["engine"] = "custom",
+                    ["protocol"] = "harbor-ai",
+                    ["accountType"] = null,
+                    ["modes"] = new System.Text.Json.Nodes.JsonArray("plan", "accept-edits"),
+                    ["commands"] = new System.Text.Json.Nodes.JsonArray(),
+                    ["quotas"] = new System.Text.Json.Nodes.JsonArray(),
+                    ["warnings"] = models.Count > 0 ? new System.Text.Json.Nodes.JsonArray() : new System.Text.Json.Nodes.JsonArray("engine_unavailable"),
+                    ["capturedAt"] = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture),
+                    ["models"] = new System.Text.Json.Nodes.JsonArray(models.Select(m => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
+                    {
+                        ["id"] = m.LogicalName,
+                        ["name"] = m.LogicalName,
+                        ["isDefault"] = m.IsDefault,
+                        ["efforts"] = new System.Text.Json.Nodes.JsonArray(),
+                        ["defaultEffort"] = null,
+                        ["inputs"] = new System.Text.Json.Nodes.JsonArray("text"),
+                        ["serviceTiers"] = new System.Text.Json.Nodes.JsonArray(),
+                    }).ToArray()),
+                };
+                await Results.Json(cat, json.JsonObject).ExecuteAsync(ctx);
+                return;
+            }
+
+            var list = new System.Text.Json.Nodes.JsonArray();
+            foreach (var item in cli)
+            {
+                list.Add((System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
+                {
+                    ["engine"] = item.Engine,
+                    ["available"] = item.Available,
+                    ["displayName"] = item.DisplayName,
+                    ["version"] = item.Version,
+                    ["executablePath"] = item.ExecutablePath,
+                });
+            }
+
+            await Results.Json(new System.Text.Json.Nodes.JsonObject
+            {
+                ["engines"] = list,
+                ["hostAgentConnected"] = cli.Count > 0,
+            }, json.JsonObject).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/git/commit-draft", (RequestDelegate)(async ctx =>
+        {
+            using var body = await JsonDocument.ParseAsync(ctx.Request.Body, cancellationToken: ctx.RequestAborted);
+            var inp = body.RootElement.TryGetProperty("input", out var inputEl) ? inputEl : body.RootElement;
+            var engine = GetStringProperty(inp, "engine");
+            var model = GetStringProperty(inp, "model");
+            var prompt = GetStringProperty(inp, "prompt");
+            if (string.IsNullOrWhiteSpace(prompt))
+            {
+                throw new ArgumentException("提交草稿提示词为空");
+            }
+
+            if (engine == "custom")
+            {
+                var reply = await sdk.ChatCompletionAsync(
+                    new HarborSdkAiChatRequest(Prompt: prompt, ModelLogicalName: string.IsNullOrWhiteSpace(model) ? null : model),
+                    ctx.RequestAborted);
+                await Results.Json(new CodeCommitDraftResultDto(engine, reply.ModelLogicalName, reply.Reply.Trim()), json.CodeCommitDraftResultDto).ExecuteAsync(ctx);
+                return;
+            }
+
+            var selectedEngine = engine is "agy" or "codex" ? engine : "codex";
+            var completed = await sdk.CompleteAiCliTextAsync(
+                new HarborSdkAiCliCompleteRequest(selectedEngine, string.IsNullOrWhiteSpace(model) ? "default" : model, prompt, "harbor-code.commit-draft"),
+                ctx.RequestAborted);
+            await Results.Json(new CodeCommitDraftResultDto(completed.Engine, completed.Model, completed.Text), json.CodeCommitDraftResultDto).ExecuteAsync(ctx);
+        }));
+
         app.MapGet("/git/status", (RequestDelegate)(async ctx =>
         {
             var wsId = ctx.Request.Query["workspaceId"].ToString();

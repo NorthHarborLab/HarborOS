@@ -291,3 +291,105 @@ it("retries the Task Center jobs route only when the system route is missing", a
   await expect(api.jobs({})).rejects.toMatchObject({ status: 403 });
   expect(http).toHaveBeenCalledTimes(3);
 });
+
+it("wires cliEngines settings, probing, discovery, quotas and extensions", async () => {
+  const cliConfig = [
+    { code: "agy" as const, displayName: "Antigravity CLI", enabled: true, executablePath: null },
+    { code: "codex" as const, displayName: "Codex App Server", enabled: true, executablePath: null },
+  ];
+  const fullConfig = { ...config, cliEngines: cliConfig };
+  const probe = { engines: [], capturedAt: "2026-12-26T00:00:00Z", fromCache: false };
+  const catalog = {
+    engine: "agy" as const,
+    protocol: "acp",
+    accountType: "antigravity",
+    loginRequired: false,
+    models: [],
+    modes: ["plan"],
+    commands: [],
+    quotas: [],
+    capturedAt: "2026-12-26T00:00:00Z",
+    fromCache: false,
+    warnings: [],
+  };
+  const quotas = { engines: [], capturedAt: "2026-12-26T00:00:00Z" };
+  const exts = { engine: "codex" as const, kind: "mcp" as const, items: [] };
+  const changed = {
+    engine: "codex" as const,
+    kind: "mcp" as const,
+    name: "demo",
+    enabled: false,
+    reviewId: "a".repeat(32),
+  };
+
+  reply(fullConfig, fullConfig, cliConfig, fullConfig, probe, catalog, quotas, exts, changed);
+  const api = bridge("settings");
+  const snapshot = await api.settings();
+  expect(snapshot.readableFields).toContain("cliEngines");
+  expect(snapshot.cliEngines).toHaveLength(2);
+  await api.updateSettings({ version: snapshot.version!, cliEngines: cliConfig });
+  check(2, "PUT", root + "/cli/engines", { cliEngines: cliConfig });
+  expect(await api.cliEngines({ refresh: true })).toEqual(probe);
+  check(4, "GET", root + "/cli/engines?refresh=true");
+  expect(await api.discoverCliEngine("agy", { refresh: true })).toEqual(catalog);
+  check(5, "POST", root + "/cli/engines/agy/discover?refresh=true");
+  expect(await bridge("invocations").cliQuotas({ engine: "agy", refresh: true })).toEqual(quotas);
+  check(6, "GET", root + "/cli/quotas?engine=agy&refresh=true");
+  expect(await api.cliExtensions("codex", "mcp")).toEqual(exts);
+  check(7, "POST", root + "/cli/engines/codex/extensions/mcp");
+  expect(
+    await api.changeCliExtension("codex", "mcp", { name: "demo", enabled: false, reviewId: null }),
+  ).toEqual(changed);
+  check(8, "POST", root + "/cli/engines/codex/extensions/mcp/change", {
+    name: "demo",
+    enabled: false,
+    reviewId: null,
+  });
+});
+
+it("excludes zero-cost subscription CLI invocations from API billing currency breakdowns", async () => {
+  const now = Date.now();
+  const items = [
+    {
+      id: "1",
+      callerSource: "harbor-agent",
+      modelLogicalName: "agy:gemini-4-neon",
+      upstreamModel: "gemini-4-neon",
+      promptTokens: 100,
+      completionTokens: 20,
+      costDecimal: "0",
+      durationMs: 200,
+      status: "success",
+      errorMessage: null,
+      createdAtMs: now,
+    },
+    {
+      id: "2",
+      callerSource: "harbor-agent",
+      modelLogicalName: "codex:gpt-5.4-mini",
+      upstreamModel: "gpt-5.4-mini",
+      promptTokens: 80,
+      completionTokens: 15,
+      costDecimal: "0.00",
+      durationMs: 180,
+      status: "failed",
+      errorMessage: "disconnected",
+      createdAtMs: now,
+    },
+  ];
+  reply({ items }, { items });
+  const api = bridge("invocations");
+  const page = await api.invocations({ page: 1, pageSize: 10 });
+  expect(page.items).toMatchObject([
+    { provider: "agy", costCurrency: "", costAmount: "0" },
+    { provider: "codex", costCurrency: "", costAmount: "0.00" },
+  ]);
+  const overview = await api.usageOverview();
+  expect(overview.today).toMatchObject({
+    requestCount: "2",
+    succeededCount: "1",
+    failedCount: "1",
+    costUnknownCount: "0",
+    costs: [],
+  });
+});

@@ -67,7 +67,11 @@ internal static class Program
                 }));
                 app.MapGet("/engines", (RequestDelegate)(async ctx =>
                 {
-                    await Reply(ctx, await Service(ctx).Engines(ctx.Request.Query["engine"].ToString()));
+                    var refresh = string.Equals(ctx.Request.Query["refresh"], "true", StringComparison.OrdinalIgnoreCase);
+                    await Reply(ctx, await Service(ctx).Engines(
+                        ctx.Request.Query["workspaceId"].ToString(),
+                        ctx.Request.Query["engine"].ToString(),
+                        refresh));
                 }));
                 app.MapGet("/projects", (RequestDelegate)(async ctx =>
                 {
@@ -169,7 +173,7 @@ internal static class Program
                 }));
                 app.MapPost("/workbench/{operation}", (RequestDelegate)(async ctx =>
                 {
-                    await Reply(ctx, Service(ctx).Workbench(Id(ctx, "operation"), await Body(ctx)));
+                    await Reply(ctx, await Service(ctx).WorkbenchAsync(Id(ctx, "operation"), await Body(ctx)));
                 }));
                 app.Run();
             }

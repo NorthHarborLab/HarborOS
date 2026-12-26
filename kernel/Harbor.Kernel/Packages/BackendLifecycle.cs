@@ -21,6 +21,11 @@ public sealed partial class AppProcessSupervisor
     private readonly ConcurrentDictionary<(string App, string Trace), HarborCallerIdentity> callers = new();
 
     /// <summary>
+    /// 保存每个软件最近一次已认证的调用者, 供后台任务回退使用
+    /// </summary>
+    private readonly ConcurrentDictionary<string, HarborCallerIdentity> lastCallers = new();
+
+    /// <summary>
     /// 按请求标识或唯一活跃账号查找调用者
     /// </summary>
     /// <param name="app">软件标识</param>
@@ -36,6 +41,15 @@ public sealed partial class AppProcessSupervisor
             .DistinctBy(value => value.AccountId).Take(2).ToArray();
         return active.Length == 1 ? active[0] : null;
     }
+
+    /// <summary>
+    /// 查找请求级活跃调用者, 无活跃请求时回退至最近一次已认证调用者
+    /// </summary>
+    /// <param name="app">软件标识</param>
+    /// <param name="trace">调用链路标识</param>
+    /// <returns>调用者身份</returns>
+    internal HarborCallerIdentity? CallerOrLast(string app, string? trace) =>
+        Caller(app, trace) ?? lastCallers.GetValueOrDefault(app);
 
     /// <summary>
     /// 记录最近一次重启和下一次尝试时间

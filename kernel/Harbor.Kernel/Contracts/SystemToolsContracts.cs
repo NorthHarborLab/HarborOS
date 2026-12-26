@@ -314,9 +314,272 @@ public sealed record ModelInput(
 /// </summary>
 /// <param name="Providers">供应商集合</param>
 /// <param name="Models">模型集合</param>
+/// <param name="CliEngines">本机 CLI 引擎配置集合</param>
 public sealed record AiConfig(
     AiProviderDto[] Providers,
-    AiModelDto[] Models);
+    AiModelDto[] Models,
+    AiCliEngineConfigItem[]? CliEngines = null);
+
+/// <summary>
+/// 本机 CLI 引擎配置项
+/// </summary>
+/// <param name="Code">引擎代码 (agy 或 codex)</param>
+/// <param name="DisplayName">展示名称</param>
+/// <param name="Enabled">是否启用</param>
+/// <param name="ExecutablePath">可选可执行文件绝对路径覆写</param>
+/// <param name="UpdatedAtMs">最后更新毫秒时间戳</param>
+public sealed record AiCliEngineConfigItem(
+    string Code,
+    string? DisplayName,
+    bool Enabled,
+    string? ExecutablePath,
+    long UpdatedAtMs = 0);
+
+/// <summary>
+/// 更新本机 CLI 引擎配置请求
+/// </summary>
+/// <param name="CliEngines">目标 CLI 引擎配置列表</param>
+public sealed record AiCliEnginesConfigUpdateRequest(
+    AiCliEngineConfigItem[] CliEngines);
+
+/// <summary>
+/// 本机 CLI 引擎探测状态条目
+/// </summary>
+/// <param name="Engine">引擎代码</param>
+/// <param name="DisplayName">展示名称</param>
+/// <param name="Enabled">是否启用</param>
+/// <param name="Available">宿主机是否可执行</param>
+/// <param name="ExecutablePath">实际探测到的可执行文件路径</param>
+/// <param name="ConfiguredExecutablePath">配置覆写的可执行文件路径</param>
+/// <param name="Version">探测到的版本文本</param>
+/// <param name="SupportedModes">支持的执行模式</param>
+/// <param name="SupportedEfforts">支持的推理强度</param>
+public sealed record AiCliEngineProbeItemDto(
+    string Engine,
+    string DisplayName,
+    bool Enabled,
+    bool Available,
+    string? ExecutablePath,
+    string? ConfiguredExecutablePath,
+    string? Version,
+    string[] SupportedModes,
+    string[] SupportedEfforts);
+
+/// <summary>
+/// 本机 CLI 引擎探测汇总响应
+/// </summary>
+/// <param name="Engines">探测状态列表</param>
+/// <param name="CapturedAt">采样 UTC ISO-8601 时间</param>
+/// <param name="FromCache">是否命中当日缓存</param>
+public sealed record AiCliEnginesResultDto(
+    AiCliEngineProbeItemDto[] Engines,
+    string CapturedAt,
+    bool FromCache);
+
+/// <summary>
+/// CLI 引擎发现的模型选项
+/// </summary>
+/// <param name="Id">模型标识</param>
+/// <param name="DisplayName">模型展示名</param>
+/// <param name="Description">可选说明</param>
+/// <param name="IsDefault">是否为默认模型</param>
+/// <param name="Efforts">支持的推理强度集合</param>
+/// <param name="DefaultEffort">默认推理强度</param>
+/// <param name="InputModalities">支持的输入模态</param>
+/// <param name="ServiceTiers">支持的服务档位</param>
+public sealed record AiCliModelOptionDto(
+    string Id,
+    string DisplayName,
+    string? Description,
+    bool IsDefault,
+    string[] Efforts,
+    string? DefaultEffort,
+    string[] InputModalities,
+    string[] ServiceTiers);
+
+/// <summary>
+/// CLI 引擎发现的斜杠命令或技能条目
+/// </summary>
+/// <param name="Name">命令或技能名称</param>
+/// <param name="Description">描述文本</param>
+/// <param name="InputHint">可选输入提示</param>
+/// <param name="Scope">作用域 (user 或 workspace)</param>
+public sealed record AiCliCommandDto(
+    string Name,
+    string Description,
+    string? InputHint,
+    string Scope);
+
+/// <summary>
+/// CLI 订阅配额窗口
+/// </summary>
+/// <param name="Label">配额窗口标签</param>
+/// <param name="RemainingPercent">剩余百分比 (0 到 100)</param>
+/// <param name="ResetsAt">可选重置 UTC ISO-8601 时间</param>
+public sealed record AiCliQuotaWindowDto(
+    string Label,
+    int RemainingPercent,
+    string? ResetsAt);
+
+/// <summary>
+/// 单个 CLI 引擎的完整发现目录
+/// </summary>
+/// <param name="Engine">引擎代码</param>
+/// <param name="Protocol">交互协议标识</param>
+/// <param name="AccountType">账号或订阅类型</param>
+/// <param name="LoginRequired">是否需要宿主机登录</param>
+/// <param name="Models">可用模型列表</param>
+/// <param name="Modes">可用执行模式列表</param>
+/// <param name="Commands">可用命令或技能列表</param>
+/// <param name="Quotas">订阅额度窗口列表</param>
+/// <param name="CapturedAt">采样时间</param>
+/// <param name="FromCache">是否命中缓存</param>
+/// <param name="Warnings">非致命警告列表</param>
+public sealed record AiCliCatalogDto(
+    string Engine,
+    string Protocol,
+    string? AccountType,
+    bool LoginRequired,
+    AiCliModelOptionDto[] Models,
+    string[] Modes,
+    AiCliCommandDto[] Commands,
+    AiCliQuotaWindowDto[] Quotas,
+    string CapturedAt,
+    bool FromCache,
+    string[] Warnings);
+
+/// <summary>
+/// 单个 CLI 引擎的订阅余量状态摘要
+/// </summary>
+/// <param name="Engine">引擎代码</param>
+/// <param name="DisplayName">展示名称</param>
+/// <param name="Enabled">是否启用</param>
+/// <param name="Available">宿主机是否可用</param>
+/// <param name="Version">版本号</param>
+/// <param name="AccountType">账号订阅类型</param>
+/// <param name="LoginRequired">是否需要登录</param>
+/// <param name="Quotas">配额窗口列表</param>
+/// <param name="CapturedAt">采样时间</param>
+/// <param name="FromCache">是否来自缓存</param>
+/// <param name="Warnings">警告信息列表</param>
+public sealed record AiCliEngineQuotaStatusDto(
+    string Engine,
+    string DisplayName,
+    bool Enabled,
+    bool Available,
+    string? Version,
+    string? AccountType,
+    bool LoginRequired,
+    AiCliQuotaWindowDto[] Quotas,
+    string CapturedAt,
+    bool FromCache,
+    string[] Warnings);
+
+/// <summary>
+/// 全部本机 CLI 引擎余量汇总响应
+/// </summary>
+/// <param name="Engines">各引擎余量状态</param>
+/// <param name="CapturedAt">汇总采样时间</param>
+public sealed record AiCliQuotasResultDto(
+    AiCliEngineQuotaStatusDto[] Engines,
+    string CapturedAt);
+
+/// <summary>
+/// CLI 生命周期钩子脱敏元数据
+/// </summary>
+/// <param name="EventName">触发事件名</param>
+/// <param name="HandlerType">处理器类型</param>
+/// <param name="Source">来源层级</param>
+/// <param name="TrustStatus">信任状态</param>
+/// <param name="Managed">是否允许受控启停</param>
+/// <param name="DisplayOrder">显示序号</param>
+public sealed record AiCliHookInfoDto(
+    string EventName,
+    string HandlerType,
+    string Source,
+    string TrustStatus,
+    bool Managed,
+    int DisplayOrder);
+
+/// <summary>
+/// CLI 扩展条目 (MCP, 插件或钩子)
+/// </summary>
+/// <param name="Name">扩展名称</param>
+/// <param name="Transport">传输或类别标识</param>
+/// <param name="Enabled">是否启用</param>
+/// <param name="Manageable">是否允许切换启停</param>
+/// <param name="Lifecycle">可选生命周期动作标识</param>
+/// <param name="Hook">可选钩子元数据</param>
+public sealed record AiCliExtensionItemDto(
+    string Name,
+    string Transport,
+    bool Enabled,
+    bool? Manageable = null,
+    string? Lifecycle = null,
+    AiCliHookInfoDto? Hook = null);
+
+/// <summary>
+/// CLI 扩展列表响应
+/// </summary>
+/// <param name="Engine">引擎代码</param>
+/// <param name="Kind">扩展类别 (mcp, plugin 或 hook)</param>
+/// <param name="Items">扩展条目集合</param>
+public sealed record AiCliExtensionsResultDto(
+    string Engine,
+    string Kind,
+    AiCliExtensionItemDto[] Items);
+
+/// <summary>
+/// CLI 扩展启停变更请求
+/// </summary>
+/// <param name="Name">扩展名称</param>
+/// <param name="Enabled">目标启用状态</param>
+/// <param name="ReviewId">可选二次确认码</param>
+public sealed record AiCliExtensionChangeRequest(
+    string Name,
+    bool Enabled,
+    string? ReviewId = null);
+
+/// <summary>
+/// CLI 扩展启停变更响应
+/// </summary>
+/// <param name="Engine">引擎代码</param>
+/// <param name="Kind">扩展类别</param>
+/// <param name="Name">扩展名称</param>
+/// <param name="Enabled">目标启用状态</param>
+/// <param name="ReviewId">预览阶段确认码, 完成时为空</param>
+public sealed record AiCliExtensionChangeResultDto(
+    string Engine,
+    string Kind,
+    string Name,
+    bool Enabled,
+    string? ReviewId);
+
+/// <summary>
+/// CLI 扩展安装或移除请求
+/// </summary>
+/// <param name="Name">扩展名称</param>
+/// <param name="Operation">操作 (install 或 remove)</param>
+/// <param name="ReviewId">可选二次确认码</param>
+public sealed record AiCliExtensionLifecycleRequest(
+    string Name,
+    string Operation,
+    string? ReviewId = null);
+
+/// <summary>
+/// CLI 扩展安装或移除响应
+/// </summary>
+/// <param name="Engine">引擎代码</param>
+/// <param name="Kind">扩展类别</param>
+/// <param name="Name">扩展名称</param>
+/// <param name="Operation">操作名</param>
+/// <param name="ReviewId">预览阶段确认码, 完成时为空</param>
+public sealed record AiCliExtensionLifecycleResultDto(
+    string Engine,
+    string Kind,
+    string Name,
+    string Operation,
+    string? ReviewId);
 
 /// <summary>
 /// 推理开销

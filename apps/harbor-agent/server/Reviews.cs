@@ -117,11 +117,79 @@ internal sealed partial class Agent
     /// <param name="operation">工作台方法名</param>
     /// <param name="input">查询参数</param>
     /// <returns>工作台视图</returns>
-    public JsonNode Workbench(string operation, JsonObject input)
+    public async Task<JsonNode> WorkbenchAsync(string operation, JsonObject input)
     {
         var args = input["args"]?.AsArray() ?? throw new ArgumentException();
         switch (operation)
         {
+            case "extensions":
+            {
+                var wsId = args[0]?.ToString() ?? string.Empty;
+                var engine = args[1]?.ToString() ?? string.Empty;
+                var kind = args[2]?.ToString() ?? string.Empty;
+                string? rootPath = null;
+                if (!string.IsNullOrWhiteSpace(wsId))
+                {
+                    try
+                    {
+                        rootPath = (await Resolve(wsId)).RootPath;
+                    }
+                    catch (KeyNotFoundException)
+                    {
+                    }
+                }
+
+                var result = await sdk.ListAiCliExtensionsAsync(new(engine, kind, rootPath), ct);
+                return new JsonObject
+                {
+                    ["engine"] = result.Engine,
+                    ["kind"] = result.Kind,
+                    ["items"] = new JsonArray(result.Items.Select(item => (JsonNode)new JsonObject
+                    {
+                        ["name"] = item.Name,
+                        ["transport"] = item.Transport,
+                        ["enabled"] = item.Enabled,
+                        ["manageable"] = item.Manageable,
+                        ["lifecycle"] = item.Lifecycle,
+                    }).ToArray()),
+                };
+            }
+            case "changeExtension":
+            {
+                var engine = args[1]?.ToString() ?? string.Empty;
+                var kind = args[2]?.ToString() ?? string.Empty;
+                var name = args[3]?.ToString() ?? string.Empty;
+                var enabled = args[4]?.GetValue<bool>() ?? false;
+                var reviewId = args.Count > 5 ? args[5]?.ToString() : null;
+                var result = await sdk.ChangeAiCliExtensionAsync(new(engine, kind, name, enabled, reviewId), ct);
+                return new JsonObject
+                {
+                    ["engine"] = result.Engine,
+                    ["kind"] = result.Kind,
+                    ["name"] = result.Name,
+                    ["enabled"] = result.Enabled,
+                    ["reviewId"] = result.ReviewId,
+                };
+            }
+            case "draftGitCommitMessage":
+            {
+                var payload = args.Count > 1 ? args[1]?.AsObject() : input;
+                var engine = payload?.Str("engine", "codex") ?? "codex";
+                var model = payload?.Str("model", "default") ?? "default";
+                var prompt = payload?.Str("prompt") ?? throw new ArgumentException();
+                if (engine == "custom")
+                {
+                    var reply = await sdk.ChatCompletionAsync(
+                        new HarborSdkAiChatRequest(Prompt: prompt, ModelLogicalName: model == "default" ? null : model),
+                        ct);
+                    return new JsonObject { ["engine"] = engine, ["model"] = reply.ModelLogicalName, ["message"] = reply.Reply.Trim() };
+                }
+
+                var completed = await sdk.CompleteAiCliTextAsync(
+                    new HarborSdkAiCliCompleteRequest(engine, model, prompt, "harbor-agent.commit-draft"),
+                    ct);
+                return new JsonObject { ["engine"] = completed.Engine, ["model"] = completed.Model, ["message"] = completed.Text };
+            }
             case "taskCenter":
                 var query = args[0]!;
                 var tasks = db.List(owner, "session").Select(s =>

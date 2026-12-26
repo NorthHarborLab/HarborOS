@@ -465,31 +465,225 @@ public sealed partial class KernelSdkSocketHost
     }
 
     /// <summary>
-    /// 探测本机可用的 AI CLI 引擎 (agy, codex, claude) 与 OS Custom AI 状态
+    /// 探测本机可用的 AI CLI 引擎 (agy, codex) 与 OS Custom AI 状态
     /// </summary>
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>AI 引擎目录</returns>
     private async Task<IResult> ListAiCliEnginesAsync(HttpContext ctx, HarborSdkContextResponse identity)
     {
-        _ = identity;
+        var ct = ctx.RequestAborted;
+        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+        var refresh = string.Equals(ctx.Request.Query["refresh"], "true", StringComparison.OrdinalIgnoreCase);
         var modelCount = await aiDb.QueryScalarInt64Async(
             "SELECT count(*) FROM ai_models m JOIN ai_providers p ON p.id=m.provider_id WHERE m.enabled=1 AND p.enabled=1",
-            cancellationToken: ctx.RequestAborted).ConfigureAwait(false);
-        var items = new List<HarborSdkAiCliEngineInfo>
+            cancellationToken: ct).ConfigureAwait(false);
+
+        var items = new List<HarborSdkAiCliEngineInfo>();
+        if (aiCli is not null)
         {
-            ProbeCliEngine("codex", "Codex CLI", "codex", ctx.RequestAborted),
-            ProbeCliEngine("agy", "Antigravity CLI", "agy", ctx.RequestAborted),
-            ProbeCliEngine("claude", "Claude Code CLI", "claude", ctx.RequestAborted),
-            new HarborSdkAiCliEngineInfo(
-                "custom",
-                "HarborOS AI",
-                modelCount > 0,
-                null,
-                "v1",
-                modelCount > 0 ? $"已启用 {modelCount} 个系统逻辑模型" : "请先在 AI 设置中启用至少一个模型"),
-        };
+            var probe = await aiCli.ProbeEnginesAsync(caller?.AccountId ?? 0, caller?.LinuxUid, caller?.SudoActive == true, refresh, ct).ConfigureAwait(false);
+            foreach (var entry in probe.Engines)
+            {
+                items.Add(new HarborSdkAiCliEngineInfo(
+                    entry.Engine,
+                    entry.DisplayName,
+                    entry.Enabled && entry.Available,
+                    entry.ExecutablePath,
+                    entry.Version,
+                    !entry.Enabled ? "已在 AI 设置中停用" : !entry.Available ? $"未在宿主机找到 {entry.Engine} 可执行文件" : null,
+                    entry.Enabled,
+                    entry.ConfiguredExecutablePath,
+                    entry.SupportedModes,
+                    entry.SupportedEfforts));
+            }
+        }
+        else
+        {
+            items.Add(ProbeCliEngine("codex", "Codex CLI", "codex", ct));
+            items.Add(ProbeCliEngine("agy", "Antigravity CLI", "agy", ct));
+        }
+
+        items.Add(new HarborSdkAiCliEngineInfo(
+            "custom",
+            "HarborOS AI",
+            modelCount > 0,
+            null,
+            "v1",
+            modelCount > 0 ? $"已启用 {modelCount} 个系统逻辑模型" : "请先在 AI 设置中启用至少一个模型",
+            Enabled: true,
+            SupportedModes: ["plan", "accept-edits"],
+            SupportedEfforts: []));
         return Results.Json(new HarborSdkAiCliEngineListResponse(items), Sdk.HarborSdkAiCliEngineListResponse);
+    }
+
+    /// <summary>
+    /// 发现指定 CLI 引擎的模型, 执行模式, 技能命令与订阅额度
+    /// </summary>
+    /// <param name="ctx">HTTP 上下文</param>
+    /// <param name="identity">调用应用身份</param>
+    /// <returns>完整引擎目录</returns>
+    private async Task<IResult> DiscoverAiCliEngineAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    {
+        if (aiCli is null)
+        {
+            return Error(ctx, 503, "sdk_failed");
+        }
+
+        var input = await Input(ctx, Sdk.HarborSdkAiCliDiscoverRequest).ConfigureAwait(false);
+        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+        var catalog = await aiCli.DiscoverEngineAsync(
+            caller?.AccountId ?? 0,
+            caller?.LinuxUid,
+            caller?.SudoActive == true,
+            input.Engine,
+            input.WorkingDirectory,
+            input.Refresh,
+            ctx.RequestAborted).ConfigureAwait(false);
+        var mapped = new HarborSdkAiCliCatalogResponse(
+            catalog.Engine,
+            catalog.Protocol,
+            catalog.AccountType,
+            catalog.LoginRequired,
+            catalog.Models.Select(m => new HarborSdkAiCliModelOption(
+                m.Id, m.DisplayName, m.Description, m.IsDefault, m.Efforts, m.DefaultEffort, m.InputModalities, m.ServiceTiers)).ToArray(),
+            catalog.Modes,
+            catalog.Commands.Select(c => new HarborSdkAiCliCommand(c.Name, c.Description, c.InputHint, c.Scope)).ToArray(),
+            catalog.Quotas.Select(q => new HarborSdkAiCliQuotaWindow(q.Label, q.RemainingPercent, q.ResetsAt)).ToArray(),
+            catalog.CapturedAt,
+            catalog.FromCache,
+            catalog.Warnings);
+        return Results.Json(mapped, Sdk.HarborSdkAiCliCatalogResponse);
+    }
+
+    /// <summary>
+    /// 通过本机 CLI 执行只读单轮纯文本生成
+    /// </summary>
+    /// <param name="ctx">HTTP 上下文</param>
+    /// <param name="identity">调用应用身份</param>
+    /// <returns>生成的纯文本结果</returns>
+    private async Task<IResult> CompleteAiCliTextAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    {
+        if (aiCli is null)
+        {
+            return Error(ctx, 503, "sdk_failed");
+        }
+
+        var input = await Input(ctx, Sdk.HarborSdkAiCliCompleteRequest).ConfigureAwait(false);
+        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+        var (text, completedAt) = await aiCli.CompleteTextAsync(
+            caller?.AccountId ?? 0,
+            caller?.LinuxUid,
+            caller?.SudoActive == true,
+            input.Engine,
+            input.Model,
+            input.Prompt,
+            string.IsNullOrWhiteSpace(input.Scene) ? identity.AppId : input.Scene,
+            ctx.RequestAborted).ConfigureAwait(false);
+        return Results.Json(
+            new HarborSdkAiCliCompleteResponse(input.Engine, input.Model, text, completedAt),
+            Sdk.HarborSdkAiCliCompleteResponse);
+    }
+
+    /// <summary>
+    /// 查询账号级 CLI 扩展清单
+    /// </summary>
+    /// <param name="ctx">HTTP 上下文</param>
+    /// <param name="identity">调用应用身份</param>
+    /// <returns>扩展列表</returns>
+    private async Task<IResult> ListAiCliExtensionsAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    {
+        if (aiCli is null)
+        {
+            return Error(ctx, 503, "sdk_failed");
+        }
+
+        var input = await Input(ctx, Sdk.HarborSdkAiCliExtensionsRequest).ConfigureAwait(false);
+        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+        var result = await aiCli.ListExtensionsAsync(
+            caller?.AccountId ?? 0,
+            caller?.LinuxUid,
+            caller?.SudoActive == true,
+            input.Engine,
+            input.Kind,
+            input.WorkingDirectory,
+            ctx.RequestAborted).ConfigureAwait(false);
+        var mapped = new HarborSdkAiCliExtensionsResponse(
+            result.Engine,
+            result.Kind,
+            result.Items.Select(item => new HarborSdkAiCliExtensionItem(
+                item.Name,
+                item.Transport,
+                item.Enabled,
+                item.Manageable,
+                item.Lifecycle,
+                item.Hook is null
+                    ? null
+                    : new HarborSdkAiCliHookInfo(
+                        item.Hook.EventName,
+                        item.Hook.HandlerType,
+                        item.Hook.Source,
+                        item.Hook.TrustStatus,
+                        item.Hook.Managed,
+                        item.Hook.DisplayOrder))).ToArray());
+        return Results.Json(mapped, Sdk.HarborSdkAiCliExtensionsResponse);
+    }
+
+    /// <summary>
+    /// 通过两阶段确认切换账号级 CLI 扩展启停状态
+    /// </summary>
+    /// <param name="ctx">HTTP 上下文</param>
+    /// <param name="identity">调用应用身份</param>
+    /// <returns>确认码或完成状态</returns>
+    private async Task<IResult> ChangeAiCliExtensionAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    {
+        if (aiCli is null)
+        {
+            return Error(ctx, 503, "sdk_failed");
+        }
+
+        var input = await Input(ctx, Sdk.HarborSdkAiCliExtensionChangeRequest).ConfigureAwait(false);
+        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+        var result = await aiCli.ChangeExtensionAsync(
+            caller?.AccountId ?? 0,
+            caller?.LinuxUid,
+            caller?.SudoActive == true,
+            input.Engine,
+            input.Kind,
+            new Harbor.Kernel.Contracts.AiCliExtensionChangeRequest(input.Name, input.Enabled, input.ReviewId),
+            ctx.RequestAborted).ConfigureAwait(false);
+        return Results.Json(
+            new HarborSdkAiCliExtensionChangeResponse(result.Engine, result.Kind, result.Name, result.Enabled, result.ReviewId),
+            Sdk.HarborSdkAiCliExtensionChangeResponse);
+    }
+
+    /// <summary>
+    /// 将应用运行的 CLI 轮次上报至系统 AI 账本
+    /// </summary>
+    /// <param name="ctx">HTTP 上下文</param>
+    /// <param name="identity">调用应用身份</param>
+    /// <returns>无内容响应</returns>
+    private async Task<IResult> RecordAiCliInvocationAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    {
+        if (aiCli is null)
+        {
+            return Error(ctx, 503, "sdk_failed");
+        }
+
+        var input = await Input(ctx, Sdk.HarborSdkAiCliInvocationRecordRequest).ConfigureAwait(false);
+        var caller = supervisor.CallerOrLast(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+        await aiCli.RecordInvocationAsync(
+            caller?.AccountId ?? 0,
+            string.IsNullOrWhiteSpace(input.Scene) ? identity.AppId : input.Scene,
+            input.Engine,
+            input.Model,
+            input.PromptTokens,
+            input.CompletionTokens,
+            input.DurationMs,
+            input.Status,
+            input.ErrorMessage,
+            ctx.RequestAborted).ConfigureAwait(false);
+        return Results.NoContent();
     }
 
     /// <summary>

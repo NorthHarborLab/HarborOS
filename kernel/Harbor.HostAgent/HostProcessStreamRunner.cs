@@ -34,6 +34,8 @@ internal static class HostProcessStreamRunner
         "NO_COLOR",
         "FORCE_COLOR",
         "CI",
+        "CODEX_HOME",
+        "GEMINI_CLI_HOME",
     };
 
     /// <summary>
@@ -163,18 +165,23 @@ internal static class HostProcessStreamRunner
     private static ProcessStartInfo BuildStartInfo(HostProcessStreamStartPayload start)
     {
         var currentUid = LinuxPeerCredentials.GetCurrentEffectiveUid();
+        var passwd = new LinuxPasswdReader(shadowPath: null);
+        var lookupUid = start.Uid > 0 ? start.Uid : checked((int)currentUid);
+        var targetUser = OperatingSystem.IsLinux() ? passwd.FindByUid(lookupUid) : null;
         string? runAsUser = null;
         if (OperatingSystem.IsLinux() && currentUid == 0 && start.Uid > 0)
         {
-            var matched = new LinuxPasswdReader().ReadUsers(includeSystemAccounts: true)
-                .FirstOrDefault(u => u.Uid == (uint)start.Uid);
-            if (matched is null || string.IsNullOrWhiteSpace(matched.Username))
+            if (targetUser is null || string.IsNullOrWhiteSpace(targetUser.Username))
             {
                 throw new HostBridgeException(403, "process_uid_not_found", $"未找到目标 Linux UID {start.Uid}");
             }
 
-            runAsUser = matched.Username;
+            runAsUser = targetUser.Username;
         }
+
+        var targetHome = !string.IsNullOrWhiteSpace(targetUser?.HomeDirectory) ? targetUser!.HomeDirectory : null;
+        var resolvedPathVar = BuildEffectivePath(start.Environment, targetHome);
+        var resolvedExecutable = ResolveExecutable(start.Executable, resolvedPathVar);
 
         ProcessStartInfo psi;
         if (runAsUser is not null && File.Exists("/usr/sbin/runuser"))
@@ -190,7 +197,7 @@ internal static class HostProcessStreamRunner
             psi.ArgumentList.Add("-u");
             psi.ArgumentList.Add(runAsUser);
             psi.ArgumentList.Add("--");
-            psi.ArgumentList.Add(start.Executable);
+            psi.ArgumentList.Add(resolvedExecutable);
         }
         else if (runAsUser is not null && File.Exists("/bin/su"))
         {
@@ -203,12 +210,12 @@ internal static class HostProcessStreamRunner
                 RedirectStandardError = true,
             };
             psi.ArgumentList.Add("-s");
-            psi.ArgumentList.Add(start.Executable);
+            psi.ArgumentList.Add(resolvedExecutable);
             psi.ArgumentList.Add(runAsUser);
         }
         else
         {
-            psi = new ProcessStartInfo(start.Executable)
+            psi = new ProcessStartInfo(resolvedExecutable)
             {
                 WorkingDirectory = start.WorkingDirectory,
                 UseShellExecute = false,
@@ -224,6 +231,17 @@ internal static class HostProcessStreamRunner
         }
 
         HostEnvironmentSanitizer.Sanitize(psi);
+        if (targetHome is not null)
+        {
+            psi.Environment["HOME"] = targetHome;
+        }
+
+        if (!string.IsNullOrWhiteSpace(targetUser?.Username))
+        {
+            psi.Environment["USER"] = targetUser.Username;
+            psi.Environment["LOGNAME"] = targetUser.Username;
+        }
+
         if (start.Environment is not null)
         {
             foreach (var pair in start.Environment)
@@ -235,12 +253,89 @@ internal static class HostProcessStreamRunner
             }
         }
 
-        if (!psi.Environment.ContainsKey("PATH"))
+        psi.Environment["PATH"] = resolvedPathVar;
+        return psi;
+    }
+
+    /// <summary>
+    /// 构建包含目标用户个人工具目录与系统工具链的受控 PATH 变量
+    /// </summary>
+    /// <param name="requestedEnv">请求附带的环境变量字典</param>
+    /// <param name="targetHome">目标 Linux 用户主目录</param>
+    /// <returns>合并去重后的 PATH 字符串</returns>
+    private static string BuildEffectivePath(Dictionary<string, string>? requestedEnv, string? targetHome)
+    {
+        var entries = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        void Add(string? dir)
         {
-            psi.Environment["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/home/hope/.local/bin:/home/hope/infrastructure/toolchains/node-v24.22.2-linux-x64/bin";
+            if (string.IsNullOrWhiteSpace(dir) || dir.Contains('\0'))
+            {
+                return;
+            }
+
+            if (seen.Add(dir))
+            {
+                entries.Add(dir);
+            }
         }
 
-        return psi;
+        if (targetHome is not null)
+        {
+            Add(Path.Combine(targetHome, ".local", "bin"));
+            Add(Path.Combine(targetHome, "bin"));
+        }
+
+        if (requestedEnv is not null && requestedEnv.TryGetValue("PATH", out var reqPath) && !string.IsNullOrWhiteSpace(reqPath))
+        {
+            foreach (var dir in reqPath.Split(':', StringSplitOptions.RemoveEmptyEntries))
+            {
+                Add(dir);
+            }
+        }
+
+        foreach (var dir in new[]
+                 {
+                     "/usr/local/sbin",
+                     "/usr/local/bin",
+                     "/usr/sbin",
+                     "/usr/bin",
+                     "/sbin",
+                     "/bin",
+                     "/home/hope/.local/bin",
+                     "/home/hope/infrastructure/toolchains/node-v24.22.2-linux-x64/bin",
+                     "/home/hope/infrastructure/toolchains/dotnet",
+                 })
+        {
+            Add(dir);
+        }
+
+        return string.Join(':', entries);
+    }
+
+    /// <summary>
+    /// 将裸可执行程序名在有效 PATH 目录中解析为绝对路径
+    /// </summary>
+    /// <param name="executable">原始可执行程序名或绝对路径</param>
+    /// <param name="pathVar">有效 PATH 搜索变量</param>
+    /// <returns>解析后的绝对路径或原始名称</returns>
+    private static string ResolveExecutable(string executable, string pathVar)
+    {
+        if (Path.IsPathFullyQualified(executable) || executable.Contains('/') || executable.Contains('\\'))
+        {
+            return executable;
+        }
+
+        foreach (var dir in pathVar.Split(':', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var candidate = Path.Combine(dir, executable);
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return executable;
     }
 
     /// <summary>

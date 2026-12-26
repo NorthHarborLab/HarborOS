@@ -119,6 +119,20 @@ export function createCodeStudioHostClient(): BaseClient {
   };
 
   const devWorkbenchAdapter = {
+    engines: (options?: { refresh?: boolean }) =>
+      callBackend(
+        base,
+        "GET",
+        "/engines",
+        undefined,
+        options?.refresh !== undefined ? { refresh: options.refresh } : undefined,
+      ),
+    discoverEngine: (workspaceId: string, engine: string, options?: { refresh?: boolean }) =>
+      callBackend(base, "GET", "/engines", undefined, {
+        workspaceId,
+        engine,
+        ...(options?.refresh !== undefined ? { refresh: options.refresh } : {}),
+      }),
     projects: () => callBackend(base, "GET", "/projects"),
     gitStatus: (workspaceId: string) =>
       callBackend(base, "GET", "/git/status", undefined, { workspaceId }),

@@ -1,4 +1,5 @@
 using Harbor.Kernel.Contracts;
+using Harbor.Kernel.SystemTools;
 using Harbor.Sqlite;
 using System.Globalization;
 using System.Diagnostics;
@@ -45,7 +46,32 @@ internal sealed partial class CoreApi
             api.WithAccess("ai-settings", () => api.Invocations())));
         routes.MapPost("/system/ai/chat", invoke(api =>
             api.WithAccess("ai-playground", async () => await api.Chat(await api.Read(KernelJsonContext.Default.ChatInput)), "ai.chat")));
+        routes.MapPut("/system/ai/cli/engines", invoke(api =>
+            api.WithAccess("ai-settings", async () => await api.UpdateCliEngines(await api.Read(KernelJsonContext.Default.AiCliEnginesConfigUpdateRequest)), "ai.cli.config.updated")));
+        routes.MapGet("/system/ai/cli/engines", invoke(api =>
+            api.WithAccess("ai-settings", () => api.ProbeCliEngines())));
+        routes.MapPost("/system/ai/cli/engines/{engine}/discover", invoke(api =>
+            api.WithAccess("ai-settings", () => api.DiscoverCliEngine())));
+        routes.MapGet("/system/ai/cli/quotas", invoke(api =>
+            api.WithAccess("ai-invocations", () => api.CliQuotas())));
+        routes.MapPost("/system/ai/cli/engines/{engine}/extensions/{kind}", invoke(api =>
+            api.WithAccess("ai-settings", () => api.ListCliExtensions())));
+        routes.MapPost("/system/ai/cli/engines/{engine}/extensions/{kind}/change", invoke(api =>
+            api.WithAccess("ai-settings", async () => await api.ChangeCliExtension(await api.Read(KernelJsonContext.Default.AiCliExtensionChangeRequest)), "ai.cli.extension.changed")));
+        routes.MapPost("/system/ai/cli/engines/{engine}/extensions/{kind}/lifecycle", invoke(api =>
+            api.WithAccess("ai-settings", () => Task.FromResult(api.Error(501, "unsupported")))));
     }
+
+    /// <summary>
+    /// 本机 CLI 托管服务
+    /// </summary>
+    private AiCliService AiCli => context.RequestServices.GetRequiredService<AiCliService>();
+
+    /// <summary>
+    /// 解析当前认证用户的数值账号标识
+    /// </summary>
+    /// <returns>雪花账号数值标识</returns>
+    private long CurrentAccountId => long.TryParse(User.Profile.Id, CultureInfo.InvariantCulture, out var id) ? id : 0L;
 
     /// <summary>
     /// 模型服务数据库
@@ -84,7 +110,125 @@ internal sealed partial class CoreApi
             r => new AiProviderDto(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3),
                 r.GetNullableString(4), r.GetBoolean(5), r.GetInt64(6)), cancellationToken: Ct);
         var models = await Ai.QueryListAsync(ModelsSql + " ORDER BY m.is_default DESC,m.id DESC", MapModel, cancellationToken: Ct);
-        return Results.Json(new AiConfig(providers.ToArray(), models.ToArray()), KernelJsonContext.Default.AiConfig);
+        var cliEngines = await AiCli.GetConfigItemsAsync(Ct);
+        return Results.Json(new AiConfig(providers.ToArray(), models.ToArray(), cliEngines), KernelJsonContext.Default.AiConfig);
+    }
+
+    /// <summary>
+    /// 更新本机 CLI 引擎配置
+    /// </summary>
+    /// <param name="input">目标配置集合</param>
+    /// <returns>更新后的配置集合</returns>
+    private async Task<IResult> UpdateCliEngines(AiCliEnginesConfigUpdateRequest input)
+    {
+        if (input.CliEngines is not { Length: > 0 })
+        {
+            return Error();
+        }
+
+        try
+        {
+            var saved = await AiCli.UpdateConfigItemsAsync(input.CliEngines, Ct);
+            return Results.Json(saved, KernelJsonContext.Default.AiCliEngineConfigItemArray);
+        }
+        catch (ArgumentException)
+        {
+            return Error();
+        }
+    }
+
+    /// <summary>
+    /// 探测本机 agy 与 codex CLI 可用状态
+    /// </summary>
+    /// <returns>探测汇总结果</returns>
+    private async Task<IResult> ProbeCliEngines()
+    {
+        var refresh = string.Equals(context.Request.Query["refresh"], "true", StringComparison.OrdinalIgnoreCase);
+        var sudoActive = User.Until is { } until && until > Now;
+        var result = await AiCli.ProbeEnginesAsync(CurrentAccountId, User.Profile.LinuxUid, sudoActive, refresh, Ct);
+        return Results.Json(result, KernelJsonContext.Default.AiCliEnginesResultDto);
+    }
+
+    /// <summary>
+    /// 发现指定 CLI 引擎的模型, 模式, 技能与配额
+    /// </summary>
+    /// <returns>完整引擎目录</returns>
+    private async Task<IResult> DiscoverCliEngine()
+    {
+        var engine = context.Request.RouteValues["engine"]?.ToString() ?? string.Empty;
+        var refresh = string.Equals(context.Request.Query["refresh"], "true", StringComparison.OrdinalIgnoreCase);
+        var sudoActive = User.Until is { } until && until > Now;
+        try
+        {
+            var result = await AiCli.DiscoverEngineAsync(CurrentAccountId, User.Profile.LinuxUid, sudoActive, engine, null, refresh, Ct);
+            return Results.Json(result, KernelJsonContext.Default.AiCliCatalogDto);
+        }
+        catch (ArgumentException)
+        {
+            return Error();
+        }
+    }
+
+    /// <summary>
+    /// 查询本机 CLI 引擎订阅额度窗口
+    /// </summary>
+    /// <returns>额度汇总结果</returns>
+    private async Task<IResult> CliQuotas()
+    {
+        var engine = context.Request.Query["engine"].ToString();
+        var refresh = string.Equals(context.Request.Query["refresh"], "true", StringComparison.OrdinalIgnoreCase);
+        var sudoActive = User.Until is { } until && until > Now;
+        var result = await AiCli.QuotasAsync(CurrentAccountId, User.Profile.LinuxUid, sudoActive, engine, refresh, Ct);
+        return Results.Json(result, KernelJsonContext.Default.AiCliQuotasResultDto);
+    }
+
+    /// <summary>
+    /// 列出指定 CLI 引擎的扩展清单
+    /// </summary>
+    /// <returns>扩展列表</returns>
+    private async Task<IResult> ListCliExtensions()
+    {
+        var engine = context.Request.RouteValues["engine"]?.ToString() ?? string.Empty;
+        var kind = context.Request.RouteValues["kind"]?.ToString() ?? string.Empty;
+        var sudoActive = User.Until is { } until && until > Now;
+        try
+        {
+            var result = await AiCli.ListExtensionsAsync(CurrentAccountId, User.Profile.LinuxUid, sudoActive, engine, kind, null, Ct);
+            return Results.Json(result, KernelJsonContext.Default.AiCliExtensionsResultDto);
+        }
+        catch (ArgumentException)
+        {
+            return Error();
+        }
+    }
+
+    /// <summary>
+    /// 执行两阶段确认的 CLI 扩展启停变更
+    /// </summary>
+    /// <param name="input">变更请求</param>
+    /// <returns>确认码或完成结果</returns>
+    private async Task<IResult> ChangeCliExtension(AiCliExtensionChangeRequest input)
+    {
+        var engine = context.Request.RouteValues["engine"]?.ToString() ?? string.Empty;
+        var kind = context.Request.RouteValues["kind"]?.ToString() ?? string.Empty;
+        var sudoActive = User.Until is { } until && until > Now;
+        try
+        {
+            var result = await AiCli.ChangeExtensionAsync(CurrentAccountId, User.Profile.LinuxUid, sudoActive, engine, kind, input, Ct);
+            return Results.Json(result, KernelJsonContext.Default.AiCliExtensionChangeResultDto);
+        }
+        catch (ArgumentException)
+        {
+            return Error();
+        }
+        catch (InvalidOperationException ex) when (ex.Message == "review_expired")
+        {
+            return Error(409, "ai_cli_review_expired");
+        }
+        catch (NotSupportedException)
+        {
+            return Error(501, "unsupported");
+        }
     }
 
     /// <summary>

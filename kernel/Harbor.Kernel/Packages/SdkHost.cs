@@ -113,10 +113,13 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">当前请求上下文</param>
     /// <param name="app">软件标识</param>
     /// <param name="asCaller">是否使用调用账号身份</param>
+    /// <param name="allowLastCaller">无活跃请求时是否允许回退至最近一次已认证调用者</param>
     /// <returns>处理结果</returns>
-    private int ExecutionUid(HttpContext ctx, string app, bool? asCaller)
+    private int ExecutionUid(HttpContext ctx, string app, bool? asCaller, bool allowLastCaller = false)
     {
-        var caller = supervisor.Caller(app, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+        var caller = allowLastCaller
+            ? supervisor.CallerOrLast(app, ctx.Request.Headers[HarborAppHost.HeaderTraceId])
+            : supervisor.Caller(app, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
         if (asCaller == true && caller == null)
         {
             throw new UnauthorizedAccessException();
@@ -229,8 +232,10 @@ public sealed partial class KernelSdkSocketHost
         if (ctx.Request.RouteValues["sessionId"] is not string id)
         {
             var input = await Input(ctx, Sdk.HarborSdkHostPtyOpenRequest);
+            var caller = supervisor.Caller(app, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+            var executable = ResolveExecutablePath(input.Executable, caller);
             var uid = ExecutionUid(ctx, app, input.RunAsCallerUid);
-            var start = new HostPtyStartPayload(uid, input.WorkingDirectory ?? identity.DataDirectory, input.Executable,
+            var start = new HostPtyStartPayload(uid, input.WorkingDirectory ?? identity.DataDirectory, executable,
                 input.Cols, input.Rows, input.Arguments?.ToArray(), uid == 0);
             var created = new Terminal(await CoreApi.StartPty(options.HostAgentSocketPath, start, ct));
             var token = Guid.NewGuid().ToString("N");
