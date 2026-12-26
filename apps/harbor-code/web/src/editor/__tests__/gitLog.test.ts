@@ -1,5 +1,5 @@
 import { it, expect } from "vitest";
-import { ancestors, filePatch, outgoingCommits } from "../helpers/gitLog";
+import { commitWorkspacePaths, ancestors, filePatch, outgoingCommits } from "../helpers/gitLog";
 const make = (hash: string, ...parents: string[]) => ({
   hash,
   shortHash: hash,
@@ -57,4 +57,29 @@ it("分叉和截断的历史只标记能确定的父链", () => {
 it("不把上游或空历史误标为未推送", () => {
   expect(outgoingCommits(history, tracking, "head").size).toBe(0);
   expect(outgoingCommits([], tracking).size).toBe(0);
+});
+
+it("selects the workspace file in a repository patch and guards outside paths", () => {
+  const files = [
+    "README.md",
+    "other/web/src/App.vue",
+    "apps/harbor-code/web/src/App.vue",
+    "apps/harbor-code/server/a.cs",
+    "apps/harbor-code2/web/src/App.vue",
+  ];
+  const paths = commitWorkspacePaths(files, "/repo/apps/harbor-code", "web/src/App.vue");
+  expect(paths.selected).toBe(files[2]);
+  expect(paths.toWorkspace(files[2]!)).toBe("web/src/App.vue");
+  expect(paths.toWorkspace(files[3]!)).toBe("server/a.cs");
+  expect(paths.toWorkspace(files[4]!)).toBeNull();
+  expect(paths.toWorkspace("README.md")).toBeNull();
+  expect(commitWorkspacePaths(files, "/repo", "README.md").toWorkspace("README.md")).toBe(
+    "README.md",
+  );
+  expect(
+    commitWorkspacePaths(files, "/repo/apps/harbor-code", "renamed.vue").toWorkspace(files[3]!),
+  ).toBe("server/a.cs");
+  expect(
+    commitWorkspacePaths(files, "/repo/outside", "README.md", "outside/").toWorkspace("README.md"),
+  ).toBeNull();
 });

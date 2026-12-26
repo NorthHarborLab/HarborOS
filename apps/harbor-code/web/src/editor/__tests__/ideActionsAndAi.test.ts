@@ -13,13 +13,15 @@ import {
   detectAiCodeContext,
   detectDeclarationAtLine,
   formatRenameSummary,
+  extractCodeFromAiReply,
   parseImplementationLocations,
   parseLspCodeActions,
   parseLspWorkspaceEdit,
   type LspRequestAdapter,
   type TextLineView,
 } from "../helpers/ideActionsAndAi";
-import { toFileUri } from "../helpers/lspClient";
+import { score } from "monaco-editor/esm/vs/editor/common/languageSelector.js";
+import { normalizeWorkspaceEdit, toFileUri } from "../helpers/lspClient";
 
 function createFakeTextModel(source: string, eol: "\n" | "\r\n" = "\n"): TextLineView {
   const lines = source.replace(/\r\n?/gu, "\n").split("\n");
@@ -106,6 +108,7 @@ describe("LSP CodeAction & WorkspaceEdit 解析", () => {
       },
       {
         relativePath: "src/Models/UserDto.cs",
+        version: 1,
         edits: [
           {
             range: { start: { line: 0, character: 18 }, end: { line: 0, character: 25 } },
@@ -735,7 +738,7 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function bindFixture() {
+function bindFixture(language = "typescript") {
   const rootPath = "/repo";
   const text = "export function old() {}";
   const state = { readOnly: false, editable: true, version: 7, rootPath };
@@ -744,7 +747,7 @@ function bindFixture() {
   const model = {
     ...createFakeTextModel(text),
     uri: { path: "a.ts" },
-    getLanguageId: () => "typescript",
+    getLanguageId: () => language,
     isDisposed: () => false,
     getWordAtPosition: () => ({ word: "old", startColumn: 17, endColumn: 20 }),
     getVersionId: () => state.version,
@@ -772,8 +775,16 @@ function bindFixture() {
     },
   };
   const register = <P>() =>
-    vi.fn<(selector: string, provider: P) => Monaco.IDisposable>(() => disposable);
+    vi.fn<(selector: Monaco.languages.LanguageSelector, provider: P) => Monaco.IDisposable>(
+      () => disposable,
+    );
+  const activations = new Map<string, () => void>();
   const languages = {
+    onLanguage(id: string, activate: () => void) {
+      activations.set(id, activate);
+      return { dispose: () => activations.delete(id) };
+    },
+    typescript: { getTypeScriptWorker: async () => {}, getJavaScriptWorker: async () => {} },
     CodeActionTriggerType: { Invoke: 1 },
     registerCodeActionProvider: register<Monaco.languages.CodeActionProvider>(),
     registerImplementationProvider: register<Monaco.languages.ImplementationProvider>(),
@@ -844,6 +855,9 @@ function bindFixture() {
     implementation.provideImplementation(active, position as Monaco.Position, token);
   return {
     binding,
+    activations,
+    languages,
+    resolveRename: () => rename.resolveRenameLocation!(active, position as Monaco.Position, token),
     state,
     position,
     token,
@@ -877,6 +891,201 @@ describe("bindIdeActionsAndAi Monaco integration", () => {
       "b.ts": [edit],
     },
   };
+
+  it("registers one F2 provider with exact scores and wildcard fallback", async () => {
+    const f = bindFixture();
+    const register = f.languages.registerRenameProvider;
+    expect(register).toHaveBeenCalledOnce();
+    const selector = register.mock.calls[0]![0];
+    for (const language of [
+      "csharp",
+      "typescript",
+      "javascript",
+      "typescriptreact",
+      "javascriptreact",
+    ]) {
+      expect(score(selector, undefined, language, true)).toBe(10);
+    }
+    expect(score(selector, undefined, "elixir", true)).toBe(5);
+    expect(await f.resolveRename()).toMatchObject({ text: "old" });
+  });
+
+  it("keeps a single live F2 provider after a lazy worker claims the same score", async () => {
+    const f = bindFixture();
+    const register = f.languages.registerRenameProvider;
+    const first = register.mock.results[0]!.value;
+    f.activations.get("typescript")!();
+    await Promise.resolve();
+    expect(first.dispose).toHaveBeenCalledOnce();
+    expect(register).toHaveBeenCalledTimes(2);
+    expect(register.mock.calls[1]).toEqual(register.mock.calls[0]);
+    f.activations.get("javascript")!();
+    f.binding.dispose();
+    await Promise.resolve();
+    expect(register).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["typescript", "javascript", "typescriptreact", "javascriptreact", "python", "csharp"])(
+    "yields to an offline worker only for editable script languages (%s)",
+    async (language) => {
+      const f = bindFixture(language);
+      Object.assign(f.bridge, { currentState: "connecting" });
+      for (const result of [await f.resolveRename(), await f.requestRename()]) {
+        if (["python", "csharp"].includes(language)) expect(result?.rejectReason).toBeTruthy();
+        else expect(result).toBeUndefined();
+      }
+      f.state.readOnly = true;
+      expect((await f.resolveRename())?.rejectReason).toBeTruthy();
+      expect((await f.requestRename())?.rejectReason).toBeTruthy();
+      expect(f.bridge.requestRename).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps the LSP version through F2 and aborts stale workspace edits", async () => {
+    const f = bindFixture();
+    f.bridge.requestRename.mockResolvedValue(
+      normalizeWorkspaceEdit(
+        {
+          changes: { [b.uri]: [edit] },
+          documentChanges: [{ textDocument: { uri: a.uri, version: 6 }, edits: [edit] }],
+        },
+        "/repo",
+      ),
+    );
+    await f.requestRename();
+    expect(f.notify).toHaveBeenCalledWith("error", expect.stringContaining("版本"));
+    expect(f.write).not.toHaveBeenCalled();
+    expect(f.editor.executeEdits).not.toHaveBeenCalled();
+  });
+
+  it.each(["readOnly", "conflict", "saving", "isBinary", "isTooLarge", "missingModel"])(
+    "rejects a protected background tab before any mutation (%s)",
+    async (flag) => {
+      const f = bindFixture();
+      const model = f.model as unknown as Monaco.editor.ITextModel;
+      await expect(
+        applyWorkspaceTextEdits(
+          ["a.ts", "disk.ts", "b.ts"].map((relativePath) => ({ relativePath, edits: [edit] })),
+          {
+            rootPath: "/repo",
+            inspectOpenTab: (path) =>
+              path === "disk.ts"
+                ? null
+                : path === "a.ts"
+                  ? { model }
+                  : { model: flag === "missingModel" ? null : model, [flag]: true },
+            activeEditor: f.editor as unknown as Monaco.editor.ICodeEditor,
+            readFile: f.read,
+            writeFile: f.write,
+          },
+        ),
+      ).rejects.toThrow("b.ts");
+      expect(f.editor.executeEdits).not.toHaveBeenCalled();
+      expect(f.write).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["readOnly", "isBinary"])("reads all disk targets before writing (%s)", async (flag) => {
+    const f = bindFixture();
+    f.read
+      .mockResolvedValueOnce({ content: "old" })
+      .mockResolvedValueOnce({ content: "old", [flag]: true });
+    await expect(
+      applyWorkspaceTextEdits(
+        ["a", "b"].map((relativePath) => ({ relativePath, edits: [edit] })),
+        { rootPath: "/repo", readFile: f.read, writeFile: f.write },
+      ),
+    ).rejects.toThrow();
+    expect(f.read).toHaveBeenCalledTimes(2);
+    expect(f.write).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])(
+    "rolls back completed writes in reverse order, reports rollback failure=%s",
+    async (fail) => {
+      const f = bindFixture();
+      const modified = vi.fn();
+      f.write
+        .mockResolvedValueOnce({ etag: "updated" })
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new Error("disk full"));
+      if (fail) f.write.mockRejectedValueOnce(new Error("etag"));
+      await expect(
+        applyWorkspaceTextEdits(
+          ["a", "b", "c"].map((relativePath) => ({ relativePath, edits: [edit] })),
+          {
+            rootPath: "/repo",
+            readFile: f.read,
+            writeFile: f.write,
+            onDiskFilesModified: modified,
+          },
+        ),
+      ).rejects.toThrow(fail ? /回滚未完全成功.*b/ : /已回滚/);
+      expect(f.write.mock.calls[3]![0]).toMatchObject({ relativePath: "b", content: "old" });
+      expect(f.write.mock.calls[3]![0]).not.toHaveProperty("expectedEtag");
+      expect(f.write.mock.calls[4]![0]).toMatchObject({
+        relativePath: "a",
+        content: "old",
+        expectedEtag: "updated",
+      });
+      expect(modified).toHaveBeenCalledExactlyOnceWith(["a", "b"]);
+    },
+  );
+
+  it("notifies about rollback even after cancellation during a rename write", async () => {
+    const f = bindFixture();
+    f.bridge.requestRename.mockResolvedValue({
+      changes: { ...renameResult.changes, "c.ts": [edit] },
+    });
+    f.write.mockImplementationOnce(async () => {
+      f.token.isCancellationRequested = true;
+      return { etag: "new" };
+    });
+    await f.requestRename();
+    expect(f.write).toHaveBeenCalledTimes(2);
+    expect(f.write.mock.calls[1]![0]).toMatchObject({
+      relativePath: "b.ts",
+      content: "old",
+      expectedEtag: "new",
+    });
+    expect(f.notify).toHaveBeenCalledWith("error", expect.stringContaining("已回滚"));
+    expect(f.editor.executeEdits).not.toHaveBeenCalled();
+  });
+
+  it("rechecks background tab protection after an asynchronous disk read", async () => {
+    const f = bindFixture();
+    let saving = false;
+    await expect(
+      applyWorkspaceTextEdits(
+        ["a.ts", "b.ts"].map((relativePath) => ({ relativePath, edits: [edit] })),
+        {
+          rootPath: "/repo",
+          inspectOpenTab: (path) =>
+            path === "a.ts"
+              ? { model: f.model as unknown as Monaco.editor.ITextModel, saving }
+              : null,
+          readFile: async () => {
+            saving = true;
+            return { content: "old" };
+          },
+          writeFile: f.write,
+        },
+      ),
+    ).rejects.toThrow("a.ts");
+    expect(f.write).not.toHaveBeenCalled();
+  });
+
+  it("reports the first failed write when the rename token was cancelled in flight", async () => {
+    const f = bindFixture();
+    f.bridge.requestRename.mockResolvedValue(renameResult);
+    f.write.mockImplementationOnce(async () => {
+      f.token.isCancellationRequested = true;
+      throw new Error("disk full");
+    });
+    await f.requestRename();
+    expect(f.notify).toHaveBeenCalledWith("error", expect.stringMatching(/b.ts.*disk full/));
+    expect(f.editor.executeEdits).not.toHaveBeenCalled();
+  });
 
   it("Alt+Enter lists LSP and AI actions without opening AI and awaits invoked commands", async () => {
     const f = bindFixture();
@@ -1066,5 +1275,130 @@ describe("bindIdeActionsAndAi Monaco integration", () => {
     expect(f.model.getValue).not.toHaveBeenCalled();
     expect(f.bridge.sendCustomRequest).toHaveBeenCalledTimes(2);
     expect(f.bridge.requestRename).not.toHaveBeenCalled();
+  });
+});
+
+describe("AI replacement whitespace", () => {
+  it.each(["    return x;", "\t  return x;  "])("preserves the exact indentation of %j", (code) => {
+    for (const reply of [
+      code,
+      "\r\n" + code + "\n\n",
+      "Text\n\x60\x60\x60python\n\n" + code + "\r\n\x60\x60\x60\n",
+    ]) {
+      expect(extractCodeFromAiReply(reply)).toBe(code);
+      expect(extractCodeFromAiReply(reply, "old")).toBe(code);
+      expect(extractCodeFromAiReply(reply, "old\n")).toBe(code + "\n");
+      expect(extractCodeFromAiReply(reply, "old\r\n")).toBe(code + "\r\n");
+    }
+  });
+
+  it("preserves leading horizontal indentation end-to-end through createDefaultIdeAiInvoker", async () => {
+    const { createDefaultIdeAiInvoker, applyWorkspaceTextEdits } =
+      await import("../helpers/ideActionsAndAi");
+    const indented = "    return 1;\n    next();";
+    const invokerViaAdmin = createDefaultIdeAiInvoker({
+      aiAdmin: {
+        models: async () => ({ items: [{ id: "m1", enabled: true, source: "ai" as const }] }),
+        complete: async () => ({
+          model: "m1",
+          provider: "p1",
+          message: {
+            role: "Assistant" as const,
+            parts: [{ type: "text" as const, text: indented }],
+          },
+        }),
+      },
+      appBackend: { request: vi.fn() },
+    } as never);
+    const adminOut = await invokerViaAdmin({
+      actionKind: "fix-diagnostic",
+      mode: "replace",
+      systemPrompt: "sys",
+      userPrompt: "usr",
+      combinedPrompt: "sys\nusr",
+      languageId: "python",
+      relativePath: "a.py",
+    });
+    expect(extractCodeFromAiReply(adminOut, "    old()\n")).toBe(indented + "\n");
+
+    const invokerViaBackend = createDefaultIdeAiInvoker({
+      aiAdmin: {
+        models: async () => ({ items: [] }),
+        complete: vi.fn(),
+      },
+      appBackend: {
+        request: vi.fn(async (req: { path: string }) => {
+          if (req.path === "/engines") {
+            return {
+              status: 200,
+              bodyText: JSON.stringify({ models: [{ id: "codex-1", isDefault: true }] }),
+            };
+          }
+          return {
+            status: 200,
+            bodyText: JSON.stringify({ engine: "codex", model: "codex-1", message: indented }),
+          };
+        }),
+      },
+    } as never);
+    const backendOut = await invokerViaBackend({
+      actionKind: "fix-diagnostic",
+      mode: "replace",
+      systemPrompt: "sys",
+      userPrompt: "usr",
+      combinedPrompt: "sys\nusr",
+      languageId: "python",
+      relativePath: "a.py",
+    });
+    expect(extractCodeFromAiReply(backendOut, "    old()\n")).toBe(indented + "\n");
+
+    // Closed-tab positive version & open-tab version: 0 mismatch rejection
+    await expect(
+      applyWorkspaceTextEdits(
+        [
+          {
+            relativePath: "closed.ts",
+            version: 3,
+            edits: [
+              {
+                range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } },
+                newText: "x",
+              },
+            ],
+          },
+        ],
+        {
+          rootPath: "/ws",
+          readFile: async () => ({ content: "a" }),
+          writeFile: async () => ({}),
+        },
+      ),
+    ).rejects.toThrow(/版本不匹配|version mismatch/i);
+
+    const openModel = {
+      isDisposed: () => false,
+      getVersionId: () => 5,
+      pushEditOperations: vi.fn(),
+    };
+    await expect(
+      applyWorkspaceTextEdits(
+        [
+          {
+            relativePath: "open.ts",
+            version: 0,
+            edits: [
+              {
+                range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } },
+                newText: "x",
+              },
+            ],
+          },
+        ],
+        {
+          rootPath: "/ws",
+          findOpenModel: () => openModel as never,
+        },
+      ),
+    ).rejects.toThrow(/版本不匹配|version mismatch/i);
   });
 });

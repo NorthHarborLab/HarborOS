@@ -6,6 +6,7 @@
     <PublishAot>true</PublishAot>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Harbor.Code.Server.Tests" />
     <PackageReference Include="Harbor.AppSdk" Version="0.1.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
   </ItemGroup>

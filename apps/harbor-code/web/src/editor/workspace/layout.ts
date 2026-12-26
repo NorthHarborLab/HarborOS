@@ -76,6 +76,9 @@ export interface EditorTypographyPreferences {
   fontLigatures: boolean;
   wordWrap: "off" | "on";
   minimap: boolean;
+  stickyScroll: boolean;
+  inlayHints: boolean;
+  codeVision: boolean;
   colorScheme: keyof typeof editorSchemes | "extension";
   extensionThemeId?: string;
 }
@@ -86,6 +89,9 @@ export const defaultEditorTypography: EditorTypographyPreferences = {
   fontLigatures: true,
   wordWrap: "off",
   minimap: false,
+  stickyScroll: true,
+  inlayHints: true,
+  codeVision: true,
   colorScheme: "rider-auto",
 };
 export const editorPrefsKey: InjectionKey<Ref<EditorTypographyPreferences>> = Symbol("editorPrefs");
@@ -122,6 +128,9 @@ function restoreEditor(saved?: Partial<EditorTypographyPreferences>) {
     editor.lineHeight = lineHeight;
   if (typeof saved.fontLigatures === "boolean") editor.fontLigatures = saved.fontLigatures;
   if (typeof saved.minimap === "boolean") editor.minimap = saved.minimap;
+  if (typeof saved.stickyScroll === "boolean") editor.stickyScroll = saved.stickyScroll;
+  if (typeof saved.inlayHints === "boolean") editor.inlayHints = saved.inlayHints;
+  if (typeof saved.codeVision === "boolean") editor.codeVision = saved.codeVision;
   if (saved.wordWrap === "on" || saved.wordWrap === "off") editor.wordWrap = saved.wordWrap;
   if (
     typeof colorScheme === "string" &&

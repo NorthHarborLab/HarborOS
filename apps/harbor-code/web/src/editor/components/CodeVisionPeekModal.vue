@@ -24,7 +24,7 @@ import type {
   CodeVisionPeekLocationsPayload,
   CodeVisionPeekRequest,
 } from "../helpers/codeVision";
-import { filePatch } from "../helpers/gitLog";
+import { commitWorkspacePaths, filePatch } from "../helpers/gitLog";
 import { useEditorText } from "../workspace/layout";
 
 export interface CodeVisionCommitDetail {
@@ -37,6 +37,7 @@ export interface CodeVisionCommitDetail {
   subject: string;
   body?: string;
   filesChanged: string[];
+  workspacePrefix?: string;
   diff: string;
   truncated?: boolean;
 }
@@ -285,6 +286,17 @@ function jumpToLocation(loc: CodeVisionLocationItem | null): void {
 const ALL_FILES_KEY = "";
 
 const commitDetail = shallowRef<CodeVisionCommitDetail | null>(null);
+const commitPaths = computed(() => {
+  const detail = commitDetail.value;
+  const req = commitRequest.value;
+  if (!detail || !req) return null;
+  return commitWorkspacePaths(
+    detail.filesChanged,
+    props.rootPath || req.rootPath,
+    req.relativePath,
+    detail.workspacePrefix,
+  );
+});
 const commitLoading = ref(false);
 const commitError = ref("");
 const selectedCommitFile = ref<string>(ALL_FILES_KEY);
@@ -312,13 +324,7 @@ async function fetchCommitDetailForActive(): Promise<void> {
       return;
     }
     commitDetail.value = detail ?? null;
-    if (detail && detail.filesChanged.length > 0) {
-      selectedCommitFile.value = detail.filesChanged.includes(req.relativePath)
-        ? req.relativePath
-        : (detail.filesChanged[0] ?? ALL_FILES_KEY);
-    } else {
-      selectedCommitFile.value = ALL_FILES_KEY;
-    }
+    selectedCommitFile.value = commitPaths.value?.selected ?? ALL_FILES_KEY;
   } catch (err) {
     if (token === commitGeneration) {
       commitError.value =
@@ -493,7 +499,12 @@ async function copyCommitHash(sha: string): Promise<void> {
   }
 }
 
-function jumpToCommitFile(relPath: string, line?: number): void {
+function jumpToCommitFile(repoPath: string, line?: number): void {
+  const relativePath = commitPaths.value?.toWorkspace(repoPath);
+  if (relativePath) jumpToWorkspaceFile(relativePath, line);
+}
+
+function jumpToWorkspaceFile(relPath: string, line?: number): void {
   if (!relPath) {
     return;
   }
@@ -567,7 +578,7 @@ function onDialogKeydown(event: KeyboardEvent): void {
     if (locationsRequest.value) jumpToLocation(activeLocation.value);
     else if (selectedCommitFile.value)
       jumpToCommitFile(selectedCommitFile.value, firstNewLineForActiveCommitFile());
-    else if (commitRequest.value) jumpToCommitFile(commitRequest.value.relativePath);
+    else if (commitRequest.value) jumpToWorkspaceFile(commitRequest.value.relativePath);
   } else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(key)) {
     const files = [ALL_FILES_KEY, ...(commitDetail.value?.filesChanged ?? [])];
     const count = locationsRequest.value?.locations.length ?? files.length;
@@ -832,7 +843,7 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 class="cv-btn cv-btn-primary"
-                @click="jumpToCommitFile(commitRequest.relativePath, commitRequest.line)"
+                @click="jumpToWorkspaceFile(commitRequest.relativePath, commitRequest.line)"
               >
                 <CornerDownLeft :size="14" />
                 <span>{{ tr("跳转至符号位置", "Jump to Symbol") }}</span>
@@ -940,6 +951,7 @@ onBeforeUnmount(() => {
                   class="cv-icon-btn cv-icon-btn-sm"
                   :title="tr('在编辑器中打开该文件', 'Open file in editor')"
                   :aria-label="tr('打开文件', 'Open file')"
+                  :disabled="!commitPaths?.toWorkspace(changedPath)"
                   @click.stop="jumpToCommitFile(changedPath)"
                 >
                   <ExternalLink :size="13" />
@@ -961,6 +973,7 @@ onBeforeUnmount(() => {
                 <button
                   type="button"
                   class="cv-btn cv-btn-ghost"
+                  :disabled="!commitPaths?.toWorkspace(selectedCommitFile)"
                   @click="jumpToCommitFile(selectedCommitFile, firstNewLineForActiveCommitFile())"
                 >
                   <ExternalLink :size="13" />
@@ -1012,7 +1025,12 @@ onBeforeUnmount(() => {
                       :key="idx"
                       class="cv-code-row cv-diff-row"
                       :data-tone="row.tone"
-                      :class="{ 'is-jumpable': row.filePath && row.newLine !== null }"
+                      :class="{
+                        'is-jumpable':
+                          row.filePath &&
+                          commitPaths?.toWorkspace(row.filePath) &&
+                          row.newLine !== null,
+                      }"
                       @click="
                         row.filePath &&
                         row.newLine !== null &&

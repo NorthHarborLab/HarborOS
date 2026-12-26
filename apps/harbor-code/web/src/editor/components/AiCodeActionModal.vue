@@ -29,13 +29,15 @@ import {
   type ImplementationLocationItem,
   type UnifiedDiffLine,
 } from "../helpers/ideActionsAndAi";
+import { useEditorText } from "../workspace/layout";
 
-const REFACTOR_PRESETS = [
-  t("简化分支结构并提升可读性", "Simplify branching for readability"),
-  t("提取独立辅助函数并消除重复逻辑", "Extract helpers and remove duplication"),
-  t("补充边界条件与空值防护", "Handle edge cases and nulls"),
-  t("优化循环与集合内存分配", "Optimize loops and collection allocations"),
-] as const;
+const tr = useEditorText();
+const refactorPresets = computed(() => [
+  tr("简化分支结构并提升可读性", "Simplify branching for readability"),
+  tr("提取独立辅助函数并消除重复逻辑", "Extract helpers and remove duplication"),
+  tr("补充边界条件与空值防护", "Handle edge cases and nulls"),
+  tr("优化循环与集合内存分配", "Optimize loops and collection allocations"),
+]);
 
 const props = defineProps<{
   open: boolean;
@@ -240,7 +242,7 @@ async function startAiGeneration(): Promise<void> {
     } else if (action.actionKind === "generate-doc-comment") {
       proposedText.value = assembleDocCommentReplacement(action, rawReply);
     } else {
-      proposedText.value = extractCodeFromAiReply(rawReply);
+      proposedText.value = extractCodeFromAiReply(rawReply, action.beforeText);
     }
     if (isPatchMode.value && !proposedText.value.trim()) {
       throw new Error(t("AI 未返回有效代码", "AI returned no usable code"));
@@ -578,7 +580,7 @@ onBeforeUnmount(() => {
         </label>
         <div class="cs-ai-preset-row">
           <button
-            v-for="preset in REFACTOR_PRESETS"
+            v-for="preset in refactorPresets"
             :key="preset"
             type="button"
             class="cs-ai-preset-chip"

@@ -396,6 +396,21 @@ const rows = computed(() =>
               false-value="off"
             />{{ t("自动换行", "Word wrap") }}</label
           >
+          <label
+            ><input v-model="settings.editor.stickyScroll" type="checkbox" />{{
+              t("粘性滚动", "Sticky scroll")
+            }}</label
+          >
+          <label
+            ><input v-model="settings.editor.inlayHints" type="checkbox" />{{
+              t("内联提示", "Inlay hints")
+            }}</label
+          >
+          <label
+            ><input v-model="settings.editor.codeVision" type="checkbox" />{{
+              t("代码透镜", "Code Vision")
+            }}</label
+          >
         </fieldset>
         <div v-if="settings && state.enabled('git')" class="hw-commit-settings">
           <label

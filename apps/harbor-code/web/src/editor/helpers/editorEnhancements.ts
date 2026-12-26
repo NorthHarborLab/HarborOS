@@ -39,6 +39,7 @@ export interface GitHeadContentResponse {
   path: string;
   isGitRepository: boolean;
   existsInHead: boolean;
+  isTooLarge?: boolean;
   content: string;
 }
 
@@ -88,6 +89,7 @@ export interface DiscoveredUnitTest {
   filter: string;
   attributeLine: number;
   declarationLine: number;
+  isParameterized?: boolean;
 }
 
 export interface ActiveTabEnhancementContext {
@@ -1251,8 +1253,19 @@ function discoverCSharpUnitTests(sourceText: string): DiscoveredUnitTest[] {
   return tests;
 }
 
-function testCallName(call: CallExpression): string | null {
+function testCallInfo(
+  call: CallExpression,
+): { name: "describe" | "it" | "test"; isEach: boolean } | null {
   let callee = call.callee;
+  let isEach = false;
+  while (
+    callee.type === "MemberExpression" &&
+    !callee.computed &&
+    callee.property.type === "Identifier" &&
+    ["only", "concurrent"].includes(callee.property.name)
+  ) {
+    callee = callee.object;
+  }
   if (callee.type === "CallExpression") {
     const each = callee.callee;
     if (
@@ -1262,6 +1275,7 @@ function testCallName(call: CallExpression): string | null {
       each.property.name !== "each"
     )
       return null;
+    isEach = true;
     callee = each.object;
   }
   while (
@@ -1272,8 +1286,9 @@ function testCallName(call: CallExpression): string | null {
   ) {
     callee = callee.object;
   }
-  return callee.type === "Identifier" && ["describe", "it", "test"].includes(callee.name)
-    ? callee.name
+  return callee.type === "Identifier" &&
+    (callee.name === "describe" || callee.name === "it" || callee.name === "test")
+    ? { name: callee.name, isEach }
     : null;
 }
 
@@ -1300,27 +1315,31 @@ function discoverJsTsUnitTests(
   }
 
   // Traverse only parser nodes. Keep @babel/types type-only in the browser bundle.
-  const callbacks = new Map<Node, string[]>();
-  const pending: Array<{ node: Node; suites: string[] }> = [{ node: root, suites: [] }];
+  const callbacks = new Map<Node, { suites: string[]; parameterized: boolean }>();
+  const pending: Array<{ node: Node; suites: string[]; parameterized: boolean }> = [
+    { node: root, suites: [], parameterized: false },
+  ];
   const isNode = (value: unknown): value is Node =>
     isRecord(value) && typeof value.type === "string";
   while (pending.length) {
     const item = pending.pop()!;
     const node = item.node;
-    const suites = callbacks.get(node) ?? item.suites;
+    const scoped = callbacks.get(node);
+    const suites = scoped?.suites ?? item.suites;
+    const parameterized = scoped?.parameterized ?? item.parameterized;
     const children: unknown[] = Object.values(node);
     for (const child of children.reverse()) {
       if (Array.isArray(child)) {
         for (let i = child.length - 1; i >= 0; i--) {
           const entry: unknown = child[i];
-          if (isNode(entry)) pending.push({ node: entry, suites });
+          if (isNode(entry)) pending.push({ node: entry, suites, parameterized });
         }
       } else if (isNode(child)) {
-        pending.push({ node: child, suites });
+        pending.push({ node: child, suites, parameterized });
       }
     }
     if (node.type !== "CallExpression" || !node.loc) continue;
-    const call = testCallName(node);
+    const call = testCallInfo(node);
     if (!call) continue;
     const arg = node.arguments[0];
     const title = (
@@ -1331,9 +1350,15 @@ function discoverJsTsUnitTests(
           : null
     )?.trim();
     if (!title) continue;
-    if (call === "describe") {
+    const isParameterized = parameterized || call.isEach;
+    if (call.name === "describe") {
       const callback = node.arguments[1];
-      if (callback) callbacks.set(callback, [...suites, title]);
+      if (callback) {
+        callbacks.set(callback, {
+          suites: [...suites, title],
+          parameterized: isParameterized,
+        });
+      }
       continue;
     }
 
@@ -1343,7 +1368,7 @@ function discoverJsTsUnitTests(
     tests.push({
       id: `js:${filePrefix}${fullyQualifiedName}:${line}:${node.loc.start.column}`,
       framework: "js",
-      attributeOrCall: call,
+      attributeOrCall: call.name,
       name: title,
       namespaceName: null,
       className: suites.length ? suites.join(" > ") : null,
@@ -1351,6 +1376,7 @@ function discoverJsTsUnitTests(
       filter: title,
       attributeLine: line,
       declarationLine: line,
+      isParameterized,
     });
   }
   return tests;
@@ -1499,6 +1525,7 @@ function inferTestRunOutcome(result: unknown): "passed" | "failed" {
     return "failed";
   }
   if (isRecord(result)) {
+    if (result.total === 0) return "failed";
     if (result.succeeded === false || result.success === false || result.failed === true) {
       return "failed";
     }
@@ -1562,6 +1589,7 @@ export function bindEditorEnhancements(
   const runUnitTestCommandId = `harbor.editorEnhancements.runUnitTest.${instanceId}`;
   const debounceMs = options.editDebounceMs ?? 180;
 
+  const maxHeadEntries = 64;
   const headCache = new Map<
     string,
     { path: string; request: Promise<GitHeadContentResponse | null> }
@@ -1610,6 +1638,7 @@ export function bindEditorEnhancements(
   };
   let stickyEnabled: boolean | undefined;
   let prevInlayEnabled: boolean | undefined;
+  let prevInlayBridge: LspInlayBridgeLike | undefined;
   let prevUnitTestEnabled = isUnitTestGutterEnabled();
 
   const syncSticky = (top: number) => {
@@ -1625,10 +1654,14 @@ export function bindEditorEnhancements(
     if (disposed) return;
     syncSticky(editor.getScrollTop());
     const inlay = isInlayHintsEnabled();
-    if (inlay !== prevInlayEnabled) {
+    const model = editor.getModel();
+    const bridge = inlay && model ? options.resolveModelContext?.(model)?.bridge : undefined;
+    const readyBridge = bridge?.currentState === "ready" ? bridge : undefined;
+    if (inlay !== prevInlayEnabled || readyBridge !== prevInlayBridge) {
+      cancelHints();
+      if (inlay !== prevInlayEnabled) applyInlayHintsOption(editor, inlay);
       prevInlayEnabled = inlay;
-      if (!inlay) cancelHints();
-      applyInlayHintsOption(editor, inlay);
+      prevInlayBridge = readyBridge;
       inlayHintsEmitter.fire();
     }
 
@@ -1751,7 +1784,7 @@ export function bindEditorEnhancements(
     )
       return;
     clearDiff();
-    if (!head?.isGitRepository) return;
+    if (!head?.isGitRepository || head.isTooLarge) return;
     activeDiff = { model, version, key, head };
     currentHunks = computeGitHunks(head.content, model.getValue(), {
       existsInHead: head.existsInHead,
@@ -1785,8 +1818,10 @@ export function bindEditorEnhancements(
       request = Promise.resolve()
         .then(() => fetch(snapshot))
         .catch(() => null);
-      headCache.set(key, { path: ctx.relativePath, request });
     }
+    headCache.delete(key);
+    headCache.set(key, { path: ctx.relativePath, request });
+    if (headCache.size > maxHeadEntries) headCache.delete(headCache.keys().next().value!);
     const head = await request;
     if (disposed || headCache.get(key)?.request !== request) return;
     if (!head) headCache.delete(key);

@@ -596,7 +596,7 @@ internal static class Program
                 var reply = await sdk.ChatCompletionAsync(
                     new HarborSdkAiChatRequest(Prompt: prompt, ModelLogicalName: string.IsNullOrWhiteSpace(model) ? null : model),
                     ctx.RequestAborted);
-                await Results.Json(new CodeCommitDraftResultDto(engine, reply.ModelLogicalName, reply.Reply.Trim()), json.CodeCommitDraftResultDto).ExecuteAsync(ctx);
+                await Results.Json(new CodeCommitDraftResultDto(engine, reply.ModelLogicalName, reply.Reply.Trim('\r', '\n')), json.CodeCommitDraftResultDto).ExecuteAsync(ctx);
                 return;
             }
 

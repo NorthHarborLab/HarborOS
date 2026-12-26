@@ -127,6 +127,7 @@ export interface CodeVisionModelTarget {
 }
 
 export interface BindCodeVisionOptions {
+  isDirty?: (target: CodeVisionModelTarget) => boolean;
   /** Maps a Monaco text model to workspace rootPath & relativePath; return null to ignore model. */
   resolveModel: (model: Monaco.editor.ITextModel) => CodeVisionModelTarget | null;
   /** Returns an active host LSP bridge when available for the target file. */
@@ -1531,18 +1532,27 @@ export function bindCodeVision(
         models.delete(model);
       },
     };
+    const refreshAfterEdit = () => {
+      if (disposed || model.isDisposed()) return;
+      for (const other of models.values()) {
+        if (other === state) continue;
+        invalidate(other);
+        other.locations.clear();
+      }
+      changeEmitter.fire(provider);
+    };
     const contentSub = model.onDidChangeContent(() => {
       invalidate(state, true);
       clearTimeout(state.timer);
       if (debounceMs === 0) {
-        changeEmitter.fire(provider);
+        refreshAfterEdit();
         return;
       }
       state.debounce = new Promise<void>((resolve) => {
         state.timer = setTimeout(() => {
           state.debounce = undefined;
           resolve();
-          if (!disposed && !model.isDisposed()) changeEmitter.fire(provider);
+          refreshAfterEdit();
         }, debounceMs);
       });
     });
@@ -1715,7 +1725,8 @@ export function bindCodeVision(
       const bridge = options.getLspBridge?.(target);
       const lspReady = Boolean(bridge && bridge.currentState === "ready");
       const wantRefs = enabled.references && lspReady;
-      const wantBlame = enabled.gitBlame && Boolean(options.fetchGitBlame);
+      const wantBlame =
+        enabled.gitBlame && Boolean(options.fetchGitBlame) && !options.isDirty?.(target);
 
       if (!wantRefs && !wantBlame) {
         return { lenses: [], dispose: () => {} };
@@ -1730,6 +1741,7 @@ export function bindCodeVision(
       });
       if (!result || stale()) return { lenses: [], dispose: () => {} };
       const [symbols, blameDto] = result;
+      const showBlame = wantBlame && !options.isDirty?.(target);
 
       const locale = resolveCodeVisionLocale(options.locale);
       const currentNowMs = nowFn();
@@ -1767,7 +1779,7 @@ export function bindCodeVision(
           }
         }
 
-        if (wantBlame && blameDto && blameDto.isTracked && blameDto.lines.length > 0) {
+        if (showBlame && blameDto && blameDto.isTracked && blameDto.lines.length > 0) {
           const summary = aggregateSymbolBlame(
             blameSpan(blameDto.lines, symbol.startLine, symbol.endLine),
             symbol.startLine,

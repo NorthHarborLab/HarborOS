@@ -853,6 +853,8 @@ describe("Code Vision — Reference Deduplication, Concurrency Limiter & Caching
       peekedLocations,
       peekedCommits,
       provider,
+      mockModel,
+      token,
       provide,
       resolve,
       edit() {
@@ -1018,6 +1020,71 @@ describe("Code Vision — Reference Deduplication, Concurrency Limiter & Caching
     expect((await provide())?.lenses).toHaveLength(2);
     expect(sendCustomRequest).toHaveBeenCalledTimes(2);
     controller.dispose();
+  });
+
+  it("hides disk attribution until the edited file is saved, then refetches", async () => {
+    let dirty = false;
+    const f = setup({ isDirty: () => dirty, debounceMs: 0 });
+    expect((await f.provide())?.lenses).toHaveLength(3);
+    dirty = true;
+    f.edit();
+    expect((await f.provide())?.lenses).toHaveLength(2);
+    expect(f.fetchGitBlame).toHaveBeenCalledOnce();
+    dirty = false;
+    f.controller.invalidateBlame("src/greeter.ts");
+    expect((await f.provide())?.lenses).toHaveLength(3);
+    expect(f.fetchGitBlame).toHaveBeenCalledTimes(2);
+    f.controller.dispose();
+  });
+
+  it("invalidates another model's reference and implementation counts after debounce", async () => {
+    vi.useFakeTimers();
+    const f = setup({
+      debounceMs: 40,
+      resolveModel: (model) => ({
+        rootPath: "/workspace",
+        relativePath: model.uri.toString().split("/").pop()!,
+      }),
+    });
+    try {
+      let editOther = () => {};
+      const other = {
+        ...f.mockModel,
+        uri: { toString: () => "file:///workspace/src/other.ts" },
+        onDidChangeContent(cb: () => void) {
+          editOther = cb;
+          return { dispose() {} };
+        },
+        onWillDispose() {
+          return { dispose() {} };
+        },
+      } as unknown as Monaco.editor.ITextModel;
+      await f.provider.provideCodeLenses(other, f.token);
+      const resolveCounts = async () => {
+        const list = (await f.provide())!;
+        await f.resolve(list.lenses[0]!);
+        await f.resolve(list.lenses[1]!);
+      };
+      await resolveCounts();
+      f.sendCustomRequest.mockClear();
+      editOther();
+      await vi.advanceTimersByTimeAsync(39);
+      await resolveCounts();
+      expect(f.sendCustomRequest).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await resolveCounts();
+      expect(f.sendCustomRequest.mock.calls.map(([name]) => name)).toEqual([
+        "textDocument/references",
+        "textDocument/implementation",
+      ]);
+      f.controller.clearCaches();
+      await resolveCounts();
+      expect(f.sendCustomRequest).toHaveBeenCalledTimes(5);
+      expect(f.fetchGitBlame).toHaveBeenCalledTimes(3);
+    } finally {
+      f.controller.dispose();
+      vi.useRealTimers();
+    }
   });
 
   it("retries failed blame and invalidates only the requested file", async () => {

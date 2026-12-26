@@ -21,6 +21,11 @@ internal static class GitService
     private const long MaxBlameFileBytes = 2 * 1024 * 1024;
 
     /// <summary>
+    /// 读取 HEAD 文件内容允许的最大字节数 (2 MiB)
+    /// </summary>
+    private const long MaxHeadContentBytes = 2 * 1024 * 1024;
+
+    /// <summary>
     /// 单文件逐行归属追踪允许解析的最大行数
     /// </summary>
     private const int MaxBlameLines = 20000;
@@ -774,10 +779,15 @@ internal static class GitService
         // 只解析文件名之前的模式, 类型, 对象哈希和字节数, 排除目录及子模块
         var separator = entry.Stdout.IndexOf('\t');
         var fields = separator < 0 ? [] : entry.Stdout[..separator].Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (entry.ExitCode != 0 || fields.Length != 4 || fields[1] != "blob" ||
-            !long.TryParse(fields[3], NumberStyles.None, CultureInfo.InvariantCulture, out var size))
+        if (entry.ExitCode != 0 || fields.Length != 4 || fields[1] != "blob")
         {
             return new CodeGitHeadContentDto(gitRelativePath, true, false, string.Empty);
+        }
+
+        if (!long.TryParse(fields[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out var size) ||
+            size < 0 || size > MaxHeadContentBytes)
+        {
+            return new CodeGitHeadContentDto(gitRelativePath, IsGitRepository: true, ExistsInHead: true, Content: string.Empty, IsTooLarge: true);
         }
 
         // 固定已验证的 HEAD 文件对象, 避免读取期间分支切换导致对象类型或内容变化
@@ -789,7 +799,13 @@ internal static class GitService
 
         // 进程的标准输出读取器会移除开头的 UTF-8 BOM, 根据原始字节数恢复
         var content = result.Stdout;
-        if (size == (long)Encoding.UTF8.GetByteCount(content) + Encoding.UTF8.Preamble.Length)
+        var outputBytes = Encoding.UTF8.GetByteCount(content);
+        if (outputBytes > MaxHeadContentBytes)
+        {
+            return new CodeGitHeadContentDto(gitRelativePath, IsGitRepository: true, ExistsInHead: true, Content: string.Empty, IsTooLarge: true);
+        }
+
+        if (size == outputBytes + Encoding.UTF8.Preamble.Length)
         {
             content = "\uFEFF" + content;
         }
@@ -892,11 +908,12 @@ internal static class GitService
     internal static async Task<CodeGitCommitDetailDto> GetCommitDetailAsync(string rootPath, string sha, CancellationToken ct)
     {
         var item = (await LogAsync(rootPath, CommitId(sha), 1, ct)).Single();
+        var prefix = await ReadAsync(rootPath, ct, "rev-parse", "--show-prefix");
         var body = await ReadAsync(rootPath, ct, "show", "-s", "--format=%b", item.Hash, "--");
         var files = await ReadAsync(rootPath, ct, "show", "--format=", "--diff-merges=first-parent", "--name-only", "-z", item.Hash, "--");
         var diff = await ReadAsync(rootPath, ct, "show", "--format=", "--diff-merges=first-parent", "--no-ext-diff", "--no-color", item.Hash, "--");
         return new(item.Hash, item.ShortHash, item.Parents, item.AuthorName, item.AuthorEmail, item.CommittedAt, item.Subject,
-            body.TrimEnd(), files.Split('\0', StringSplitOptions.RemoveEmptyEntries), LimitDiff(diff), diff.Length > MaxDiffChars);
+            body.TrimEnd(), files.Split('\0', StringSplitOptions.RemoveEmptyEntries), LimitDiff(diff), diff.Length > MaxDiffChars, prefix.TrimEnd('\r', '\n'));
     }
 
     /// <summary>

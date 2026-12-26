@@ -935,6 +935,20 @@ describe("bindEditorEnhancements", () => {
     controller.dispose();
   });
 
+  it("refreshes inlay hints when the LSP becomes ready without toggling preferences", () => {
+    const bridge = { currentState: "connecting", sendCustomRequest: vi.fn() };
+    const { controller, hints } = bindMock("x", {
+      resolveModelContext: () => ({ rootPath: "/repo", relativePath: "suite.ts", bridge }),
+    });
+    const changed = vi.fn();
+    hints.onDidChangeInlayHints?.(changed);
+    bridge.currentState = "ready";
+    controller.syncPreferences();
+    controller.syncPreferences();
+    expect(changed).toHaveBeenCalledTimes(1);
+    controller.dispose();
+  });
+
   it("clamps outgoing and incoming LSP coordinates and filters malformed edits", async () => {
     const { controller, bridge, provideHints } = bindMock("first\nxy");
     const start = { line: -10, character: -1 };
@@ -1063,6 +1077,17 @@ describe("bindEditorEnhancements", () => {
     controller.dispose();
   });
 
+  it("marks a zero-test result as failed even on exit code zero", async () => {
+    const { controller, model, lenses, command } = bindMock('test("nothing", fn)', {
+      onRunUnitTest: () => ({ succeeded: true, exitCode: 0, total: 0 }),
+    });
+    const provide = () => lenses.provideCodeLenses(model.monaco, makeToken().token);
+    const list = await provide();
+    await command(null, ...list!.lenses[0]!.command!.arguments!);
+    expect((await provide())?.lenses[0]?.command?.title).toContain("✗");
+    controller.dispose();
+  });
+
   it("keeps late test outcomes scoped to the initiating workspace", async () => {
     const pending = deferred<unknown>();
     const { controller, model, ctx, lenses, command } = bindMock('test("same name", fn)', {
@@ -1157,6 +1182,41 @@ describe("bindEditorEnhancements", () => {
     expect(editor.pushUndoStop).toHaveBeenCalledTimes(2);
     expect(editor.focus).toHaveBeenCalledOnce();
     expect(close).toHaveBeenCalledOnce();
+    controller.dispose();
+  });
+
+  it("clears previous decorations instead of showing an oversized HEAD as new", async () => {
+    const fetchHeadContent = vi
+      .fn()
+      .mockResolvedValueOnce(head("old"))
+      .mockResolvedValue({ ...head(""), isTooLarge: true });
+    const { controller, diff } = bindMock("working", { fetchHeadContent });
+    await controller.refresh();
+    expect(diff.items).toHaveLength(1);
+    await controller.refresh({ reloadHead: true });
+    expect(controller.getCurrentHunks()).toEqual([]);
+    expect(diff.items).toHaveLength(0);
+    controller.dispose();
+  });
+
+  it("retains only the 64 most recently used HEAD requests, with explicit close eviction", async () => {
+    const fetchHeadContent = vi.fn(async () => head("base"));
+    const { controller, ctx } = bindMock("working", { fetchHeadContent });
+    await controller.refresh();
+    const visit = async (path: string) => {
+      ctx.relativePath = path;
+      await controller.refresh();
+    };
+    for (let i = 1; i < 64; i++) await visit(i + ".ts");
+    await visit("suite.ts");
+    await visit("64.ts");
+    await visit("suite.ts");
+    expect(fetchHeadContent).toHaveBeenCalledTimes(65);
+    await visit("1.ts");
+    expect(fetchHeadContent).toHaveBeenCalledTimes(66);
+    controller.invalidateHeadCache("1.ts");
+    await visit("1.ts");
+    expect(fetchHeadContent).toHaveBeenCalledTimes(67);
     controller.dispose();
   });
 

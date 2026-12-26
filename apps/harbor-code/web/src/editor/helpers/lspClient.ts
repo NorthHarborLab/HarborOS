@@ -74,6 +74,7 @@ export interface LspHoverResult {
 }
 
 export interface LspWorkspaceEdit {
+  versions?: Record<string, number>;
   changes: Record<string, LspTextEdit[]>;
 }
 
@@ -279,10 +280,67 @@ function parseTextEdit(value: unknown): LspTextEdit | null {
     return null;
   }
   const range = parseRange(value.range);
-  if (!range) {
+  if (
+    !range ||
+    !Number.isFinite(range.start.line) ||
+    !Number.isFinite(range.start.character) ||
+    !Number.isFinite(range.end.line) ||
+    !Number.isFinite(range.end.character) ||
+    range.end.line < range.start.line ||
+    (range.end.line === range.start.line && range.end.character < range.start.character)
+  ) {
     return null;
   }
   return { range, newText: value.newText };
+}
+
+export function normalizeWorkspaceEdit(result: unknown, rootPath: string): LspWorkspaceEdit | null {
+  if (!isRecord(result)) {
+    return null;
+  }
+
+  const changes: Record<string, LspTextEdit[]> = Object.create(null);
+  const versions: Record<string, number> = Object.create(null);
+  const appendEdit = (uri: string, rawEdits: unknown[], version?: unknown): void => {
+    const relPath = fromFileUri(uri, rootPath);
+    if (!relPath) {
+      return;
+    }
+    const list = changes[relPath] ?? [];
+    for (const rawEdit of rawEdits) {
+      const parsed = parseTextEdit(rawEdit);
+      if (parsed) {
+        list.push(parsed);
+      }
+    }
+    if (list.length > 0) {
+      changes[relPath] = list;
+      if (typeof version === "number") versions[relPath] = version;
+    }
+  };
+
+  if (isRecord(result.changes)) {
+    for (const [uri, rawEdits] of Object.entries(result.changes)) {
+      if (Array.isArray(rawEdits)) {
+        appendEdit(uri, rawEdits);
+      }
+    }
+  }
+
+  if (Array.isArray(result.documentChanges)) {
+    for (const change of result.documentChanges) {
+      if (
+        isRecord(change) &&
+        isRecord(change.textDocument) &&
+        typeof change.textDocument.uri === "string" &&
+        Array.isArray(change.edits)
+      ) {
+        appendEdit(change.textDocument.uri, change.edits, change.textDocument.version);
+      }
+    }
+  }
+
+  return { changes, versions };
 }
 
 function parseCompletionItem(value: unknown): LspCompletionItem | null {
@@ -743,50 +801,7 @@ export class MonacoLspBridge {
       position: { line, character },
       newName,
     });
-    if (!isRecord(result)) {
-      return null;
-    }
-
-    const changes: Record<string, LspTextEdit[]> = {};
-    const appendEdit = (uri: string, rawEdits: unknown[]): void => {
-      const relPath = fromFileUri(uri, this.rootPath);
-      if (relPath === null) {
-        return;
-      }
-      const list = changes[relPath] ?? [];
-      for (const rawEdit of rawEdits) {
-        const parsed = parseTextEdit(rawEdit);
-        if (parsed) {
-          list.push(parsed);
-        }
-      }
-      if (list.length > 0) {
-        changes[relPath] = list;
-      }
-    };
-
-    if (isRecord(result.changes)) {
-      for (const [uri, rawEdits] of Object.entries(result.changes)) {
-        if (Array.isArray(rawEdits)) {
-          appendEdit(uri, rawEdits);
-        }
-      }
-    }
-
-    if (Array.isArray(result.documentChanges)) {
-      for (const change of result.documentChanges) {
-        if (
-          isRecord(change) &&
-          isRecord(change.textDocument) &&
-          typeof change.textDocument.uri === "string" &&
-          Array.isArray(change.edits)
-        ) {
-          appendEdit(change.textDocument.uri, change.edits);
-        }
-      }
-    }
-
-    return { changes };
+    return normalizeWorkspaceEdit(result, this.rootPath);
   }
 
   public dispose(): void {

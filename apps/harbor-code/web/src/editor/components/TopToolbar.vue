@@ -370,6 +370,27 @@ const aiDisabled = computed(
               @change="update({ wordWrap: prefs.wordWrap === 'on' ? 'off' : 'on' })"
             />{{ t("自动换行", "Word wrap") }}</label
           >
+          <label
+            ><input
+              :checked="prefs.stickyScroll"
+              @change="update({ stickyScroll: !prefs.stickyScroll })"
+              type="checkbox"
+            />{{ t("粘性滚动", "Sticky scroll") }}</label
+          >
+          <label
+            ><input
+              :checked="prefs.inlayHints"
+              @change="update({ inlayHints: !prefs.inlayHints })"
+              type="checkbox"
+            />{{ t("内联提示", "Inlay hints") }}</label
+          >
+          <label
+            ><input
+              :checked="prefs.codeVision"
+              @change="update({ codeVision: !prefs.codeVision })"
+              type="checkbox"
+            />{{ t("代码透镜", "Code Vision") }}</label
+          >
         </div>
       </div>
       <button
@@ -407,8 +428,7 @@ const aiDisabled = computed(
   gap: 10px;
 }
 .cs-appearance label,
-.cs-size,
-.cs-switches {
+.cs-size {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -433,8 +453,17 @@ const aiDisabled = computed(
   margin-right: auto;
 }
 .cs-switches {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(125px, 100%), 1fr));
+  gap: 8px;
   border-top: 1px solid var(--border);
   padding-top: 10px;
+}
+.cs-switches label {
+  justify-content: flex-start;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .cs-switches input {
   accent-color: var(--accent);

@@ -462,7 +462,11 @@ internal sealed class RunTargetService
         start.ArgumentList.Add(script);
         if (args.Length != 0)
         {
-            start.ArgumentList.Add("--");
+            // npm 需要分隔符, pnpm 会把分隔符原样传给 Vitest 导致 -t 失效
+            if (manager != "pnpm")
+            {
+                start.ArgumentList.Add("--");
+            }
             foreach (var arg in args)
             {
                 start.ArgumentList.Add(arg);
@@ -483,6 +487,10 @@ internal sealed class RunTargetService
         var path = WorkspacePath(root, target.RelativePath);
         var cwd = WorkspacePath(root, target.CwdRelativePath);
         string[] args = [.. target.DefaultArgs, .. SplitArgs(extraArgs)];
+        if (target.Kind == "npm-script" && args is ["--", ..])
+        {
+            args = args[1..];
+        }
         var start = target.Kind switch
         {
             "npm-script" => ScriptStart(target.PackageManager!, target.ScriptName!, cwd, args),

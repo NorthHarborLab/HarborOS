@@ -466,11 +466,13 @@ public sealed record CodeGitBlameResultDto(
 /// <param name="IsGitRepository">工作区是否为 Git 仓库</param>
 /// <param name="ExistsInHead">文件是否存在于当前 HEAD 提交</param>
 /// <param name="Content">HEAD 中的 UTF-8 文本内容</param>
+/// <param name="IsTooLarge">文件大小超限或无法安全确定时跳过差异计算</param>
 public sealed record CodeGitHeadContentDto(
     string Path,
     bool IsGitRepository,
     bool ExistsInHead,
-    string Content);
+    string Content,
+    bool IsTooLarge = false);
 
 /// <summary>
 /// 描述 Git 提交结果
@@ -563,6 +565,7 @@ public sealed record CodeGitLogResultDto(
 /// <param name="FilesChanged">变更文件数组</param>
 /// <param name="Diff">差异文本</param>
 /// <param name="Truncated">是否截断</param>
+/// <param name="WorkspacePrefix">工作区相对于仓库根目录的路径前缀</param>
 public sealed record CodeGitCommitDetailDto(
     string Hash,
     string ShortHash,
@@ -574,7 +577,8 @@ public sealed record CodeGitCommitDetailDto(
     string Body,
     string[] FilesChanged,
     string Diff,
-    bool Truncated);
+    bool Truncated,
+    string WorkspacePrefix);
 
 /// <summary>
 /// 描述 Git 分支对比中的单个变更文件

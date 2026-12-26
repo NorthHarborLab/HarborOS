@@ -19,6 +19,8 @@ vi.mock("@harbor/desktop-sdk", async (importOriginal) => {
   };
 });
 
+import { runJavaScriptTest } from "../../editor/helpers/runJavaScriptTest";
+import type { CodeRunTarget } from "../../editor/components/ServicesDebugDock.vue";
 import { createCodeStudioHostClient } from "../../codeBackendClient";
 import {
   extractDebugExpressionAtPosition,
@@ -179,6 +181,48 @@ describe("Harbor Code v1.1.0 overhaul helpers", () => {
     });
   });
 
+  it.each([
+    ["gitBlame", "/git/blame"],
+    ["gitHeadContent", "/git/head-content"],
+  ] as const)("requests %s using workspace and root selectors", async (method, path) => {
+    const client = createCodeStudioHostClient();
+    const file = "src/a b.ts";
+    for (const selectors of [
+      { workspaceId: "ws-1", rootPath: "/repo" },
+      { rootPath: "/repo" },
+      { workspaceId: "ws-1" },
+    ]) {
+      const result =
+        method === "gitBlame"
+          ? { path: file, isTracked: true, lines: [] }
+          : { path: file, isGitRepository: true, existsInHead: true, content: "example" };
+      mockRequest.mockResolvedValueOnce({ status: 200, bodyText: JSON.stringify(result) });
+      await expect(
+        client[method](selectors.workspaceId, file, selectors.rootPath),
+      ).resolves.toEqual(result);
+      expect(mockRequest).toHaveBeenLastCalledWith({
+        method: "GET",
+        path,
+        body: undefined,
+        query: { ...selectors, path: file },
+      });
+    }
+  });
+
+  it("defaults editor enhancements on and persists each switch independently", () => {
+    resetFallbackLayoutStorage();
+    const open = () => useWorkspace("editor-enhancements", []);
+    const state = open();
+    const defaults = { stickyScroll: true, inlayHints: true, codeVision: true };
+    expect(state.layout.value.editor).toMatchObject(defaults);
+    for (const key of Object.keys(defaults)) {
+      const prefs = { ...defaults, [key]: false };
+      Object.assign(state.layout.value.editor, prefs);
+      state.persist();
+      expect(open().layout.value.editor).toMatchObject(prefs);
+    }
+  });
+
   it("unwraps /projects CodeWorkspaceListDto wrapper into DesktopDevProject[]", async () => {
     mockRequest.mockResolvedValueOnce({
       status: 200,
@@ -200,5 +244,89 @@ describe("Harbor Code v1.1.0 overhaul helpers", () => {
     const projects = await client.devWorkbench.projects();
     expect(Array.isArray(projects)).toBe(true);
     expect(projects.find((p) => p.id === "proj-1")?.name).toBe("HarborOS");
+  });
+});
+
+describe("JavaScript gutter tests", () => {
+  function setup(dirs = [".", "pkg", "pkg/other"]) {
+    const socket = { readyState: 1, close: vi.fn() } as unknown as WebSocket;
+    const run = vi.fn(async () => socket);
+    const listTargets = async () => ({
+      items: dirs.map(
+        (dir) =>
+          ({
+            id: dir,
+            kind: "npm-script",
+            scriptName: "test",
+            cwdRelativePath: dir,
+          }) as CodeRunTarget,
+      ),
+    });
+    const controller = new AbortController();
+    const result = runJavaScriptTest(
+      { listTargets, openRunStream: run },
+      "/repo",
+      "pkg/test file.ts",
+      'handles "a+b" (v2)',
+      controller.signal,
+    );
+    return { socket, run, result, controller };
+  }
+
+  it.each([0, 1])("uses the closest test script and returns exit code %i", async (exitCode) => {
+    const { socket, run, result } = setup();
+    await vi.waitFor(() => expect(socket.onmessage).toBeTypeOf("function"));
+    expect(run).toHaveBeenCalledWith({
+      rootPath: "/repo",
+      targetId: "pkg",
+      extraArgs: String.raw`-- -t "^handles \"a\\+b\" \\(v2\\)$" "./test file.ts"`,
+    });
+    for (const frame of [
+      { type: "ready" },
+      { type: "output", data: "ok" },
+      { type: "exit", exitCode },
+    ]) {
+      socket.onmessage?.(new MessageEvent("message", { data: JSON.stringify(frame) }));
+    }
+    await expect(result).resolves.toEqual({ exitCode, succeeded: exitCode === 0 });
+    expect(socket.close).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["", "", false],
+    ["Tests  \x1b[32m0 pas", "sed\x1b[39m", false],
+    ["No test", "s found", false],
+    ["Test Files  1 passed\n", "Tests  3 skipped", false],
+    ["Test Files  1 skipped\n", "Tests  1 todo (1)", false],
+    ["Tests  10 passed", " | 2 skipped", true],
+  ] as const)("interprets a split zero-exit summary %s", async (first, second, succeeded) => {
+    const { socket, result } = setup();
+    await vi.waitFor(() => expect(socket.onmessage).toBeTypeOf("function"));
+    for (const frame of [
+      { type: "stdout", data: first },
+      { type: "stderr", data: second },
+      { type: "exit", exitCode: 0 },
+    ])
+      socket.onmessage?.(new MessageEvent("message", { data: JSON.stringify(frame) }));
+    await expect(result).resolves.toEqual({
+      exitCode: 0,
+      succeeded,
+      ...(!succeeded ? { reason: "no-tests-matched" } : {}),
+    });
+  });
+
+  it("does not run an unrelated package when no test script matches", async () => {
+    const { run, result } = setup(["pkg2"]);
+    await expect(result).rejects.toThrow(/npm test/);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it.each(["close", "abort"])("rejects a stream without an exit frame on %s", async (reason) => {
+    const { socket, result, controller } = setup();
+    await vi.waitFor(() => expect(socket.onclose).toBeTypeOf("function"));
+    if (reason === "abort") controller.abort();
+    else socket.onclose?.(new Event("close") as CloseEvent);
+    await expect(result).rejects.toThrow();
+    expect(socket.close).toHaveBeenCalledOnce();
   });
 });

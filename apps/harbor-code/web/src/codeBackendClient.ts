@@ -1,5 +1,13 @@
 import { createDesktopClient, type DesktopOpenParams } from "@harbor/desktop-sdk";
-import type { CodeRunApi, CodeRunSession, CodeRunTarget } from "./editor/components/ServicesDebugDock.vue";
+import type {
+  CodeRunApi,
+  CodeRunSession,
+  CodeRunTarget,
+} from "./editor/components/ServicesDebugDock.vue";
+
+import type { GitBlameResponseDto } from "./editor/helpers/codeVision";
+import type { GitHeadContentResponse } from "./editor/helpers/editorEnhancements";
+import { createDefaultIdeAiInvoker, type IdeAiInvokeFn } from "./editor/helpers/ideActionsAndAi";
 
 type BaseClient = ReturnType<typeof createDesktopClient>;
 
@@ -7,9 +15,7 @@ const APP_ID_ALIASES: Record<string, string> = {
   "dev-workbench": "harbor-agent",
 };
 
-function normalizeCodeOpenParams(
-  params?: DesktopOpenParams | null,
-): DesktopOpenParams | undefined {
+function normalizeCodeOpenParams(params?: DesktopOpenParams | null): DesktopOpenParams | undefined {
   if (!params || typeof params !== "object") {
     return undefined;
   }
@@ -84,7 +90,20 @@ async function callBackend<T>(
 
 export interface CodeStudioExtendedClient extends BaseClient {
   codeRun: CodeRunApi;
-  deleteSharedWorkspace(workspaceIdOrRootPath: string): Promise<{ deleted: boolean; workspaceId: string; rootPath: string }>;
+  gitBlame(
+    workspaceId: string | undefined,
+    path: string,
+    rootPath?: string,
+  ): Promise<GitBlameResponseDto>;
+  gitHeadContent(
+    workspaceId: string | undefined,
+    path: string,
+    rootPath?: string,
+  ): Promise<GitHeadContentResponse>;
+  invokeIdeAi: IdeAiInvokeFn;
+  deleteSharedWorkspace(
+    workspaceIdOrRootPath: string,
+  ): Promise<{ deleted: boolean; workspaceId: string; rootPath: string }>;
 }
 
 export function createCodeStudioHostClient(): CodeStudioExtendedClient {
@@ -334,8 +353,7 @@ export function createCodeStudioHostClient(): CodeStudioExtendedClient {
         undefined,
         { rootPath },
       ),
-    listSessions: () =>
-      callBackend<{ items: CodeRunSession[] }>(base, "GET", "/run/sessions"),
+    listSessions: () => callBackend<{ items: CodeRunSession[] }>(base, "GET", "/run/sessions"),
     stopSession: (sessionId: string) =>
       callBackend<{ stopped: boolean }>(base, "POST", "/run/stop", { sessionId }),
     openRunStream: async (input) => {
@@ -354,6 +372,19 @@ export function createCodeStudioHostClient(): CodeStudioExtendedClient {
   return {
     ...base,
     codeRun,
+    gitBlame: (workspaceId, path, rootPath) =>
+      callBackend<GitBlameResponseDto>(base, "GET", "/git/blame", undefined, {
+        ...(workspaceId ? { workspaceId } : {}),
+        ...(rootPath ? { rootPath } : {}),
+        path,
+      }),
+    gitHeadContent: (workspaceId, path, rootPath) =>
+      callBackend<GitHeadContentResponse>(base, "GET", "/git/head-content", undefined, {
+        ...(workspaceId ? { workspaceId } : {}),
+        ...(rootPath ? { rootPath } : {}),
+        path,
+      }),
+    invokeIdeAi: createDefaultIdeAiInvoker(base),
     deleteSharedWorkspace: (workspaceIdOrRootPath: string) =>
       callBackend(base, "DELETE", "/workspaces", undefined, {
         workspaceId: workspaceIdOrRootPath,

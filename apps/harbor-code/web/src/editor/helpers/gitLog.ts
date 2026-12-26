@@ -74,3 +74,47 @@ export function outgoingCommits(
   }
   return result;
 }
+
+// Keep repository paths for patch lookup and translate only when navigating.
+export function commitWorkspacePaths(
+  files: readonly string[],
+  rootPath: string,
+  relativePath: string,
+  workspacePrefix?: string,
+) {
+  const root = rootPath.replaceAll("\\", "/").replace(/\/+$/u, "");
+  const changed = new Set(files);
+  let prefix = workspacePrefix;
+  if (prefix === undefined) {
+    // Older servers omit --show-prefix. Prefer the longest matching directory
+    // suffix, then an exact path when the workspace is the repository itself.
+    const parts = root.split("/").filter(Boolean);
+    const candidates = parts.map((_, index) => parts.slice(index).join("/") + "/");
+    prefix = candidates.find((dir) => changed.has(dir + relativePath));
+    if (!prefix && !changed.has(relativePath)) {
+      const suffixMatches = files.filter((path) => path.endsWith("/" + relativePath));
+      prefix =
+        suffixMatches.length === 1
+          ? suffixMatches[0]!.slice(0, -relativePath.length)
+          : candidates.find((dir) => files.some((path) => path.startsWith(dir)));
+    }
+  }
+  const base = prefix ?? "";
+  const toWorkspace = (file: string) => {
+    if (!changed.has(file) || !file.startsWith(base)) return null;
+    const local = file.slice(base.length);
+    if (
+      !local ||
+      local.includes("\\") ||
+      local.split("/").some((part) => !part || part === "." || part === "..")
+    )
+      return null;
+    return local;
+  };
+  return {
+    selected: changed.has(base + relativePath)
+      ? base + relativePath
+      : (files.find(toWorkspace) ?? files[0]),
+    toWorkspace,
+  };
+}

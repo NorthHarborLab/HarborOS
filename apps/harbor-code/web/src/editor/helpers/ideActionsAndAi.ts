@@ -2,6 +2,7 @@ import type { createDesktopClient } from "@harbor/desktop-sdk";
 import type * as Monaco from "monaco-editor";
 import {
   fromFileUri,
+  normalizeWorkspaceEdit,
   toFileUri,
   type LspBridgeState,
   type LspRange,
@@ -21,6 +22,7 @@ export interface LspRequestAdapter {
 }
 
 export interface WorkspaceFileTextEdits {
+  version?: number | null;
   relativePath: string;
   edits: LspTextEdit[];
 }
@@ -46,6 +48,7 @@ export interface WorkspaceDiskFileSnapshot {
   etag?: string | null;
   lineEnding?: "lf" | "crlf" | null;
   isBinary?: boolean;
+  isTooLarge?: boolean;
   readOnly?: boolean;
 }
 
@@ -64,6 +67,17 @@ export interface ApplyWorkspaceEditsContext {
     Monaco.editor.ICodeEditor,
     "getModel" | "pushUndoStop" | "executeEdits"
   > | null;
+  inspectOpenTab?: (
+    relativePath: string,
+    rootPath: string,
+  ) => {
+    model: Monaco.editor.ITextModel | null;
+    readOnly?: boolean;
+    conflict?: boolean;
+    saving?: boolean;
+    isBinary?: boolean;
+    isTooLarge?: boolean;
+  } | null;
   findOpenModel?: (
     relativePath: string,
     rootPath: string,
@@ -195,6 +209,7 @@ export interface BindIdeActionsAndAiOptions {
   getLspBridge?: (languageId: string, rootPath: string) => LspRequestAdapter | null | undefined;
   lspBridge?: LspRequestAdapter | null;
   resolveRelativePath: (model: Monaco.editor.ITextModel) => string | null;
+  inspectOpenTab?: ApplyWorkspaceEditsContext["inspectOpenTab"];
   findOpenModel?: (
     relativePath: string,
     rootPath: string,
@@ -290,54 +305,17 @@ export function parseLspTextEditList(raw: unknown): LspTextEdit[] {
   return list;
 }
 
+function workspaceFiles(edit: LspWorkspaceEdit | null): WorkspaceFileTextEdits[] {
+  if (!edit) return [];
+  return Object.entries(edit.changes).flatMap(([relativePath, edits]) => {
+    if (!relativePath || !edits.length) return [];
+    const version = edit.versions?.[relativePath];
+    return [{ relativePath, edits, ...(version !== undefined ? { version } : {}) }];
+  });
+}
+
 export function parseLspWorkspaceEdit(raw: unknown, rootPath: string): WorkspaceFileTextEdits[] {
-  if (!isRecord(raw) || !rootPath) {
-    return [];
-  }
-  const byPath = new Map<string, LspTextEdit[]>();
-  const appendEdits = (uri: string, rawEdits: unknown[]): void => {
-    const relPath = fromFileUri(uri, rootPath);
-    if (!relPath) {
-      return;
-    }
-    const parsedEdits = parseLspTextEditList(rawEdits);
-    if (parsedEdits.length === 0) {
-      return;
-    }
-    const existing = byPath.get(relPath);
-    if (existing) {
-      existing.push(...parsedEdits);
-    } else {
-      byPath.set(relPath, parsedEdits);
-    }
-  };
-
-  if (isRecord(raw.changes)) {
-    for (const [uri, edits] of Object.entries(raw.changes)) {
-      if (Array.isArray(edits)) {
-        appendEdits(uri, edits);
-      }
-    }
-  }
-
-  if (Array.isArray(raw.documentChanges)) {
-    for (const entry of raw.documentChanges) {
-      if (
-        isRecord(entry) &&
-        isRecord(entry.textDocument) &&
-        typeof entry.textDocument.uri === "string" &&
-        Array.isArray(entry.edits)
-      ) {
-        appendEdits(entry.textDocument.uri, entry.edits);
-      }
-    }
-  }
-
-  const results: WorkspaceFileTextEdits[] = [];
-  for (const [relativePath, edits] of byPath.entries()) {
-    results.push({ relativePath, edits });
-  }
-  return results;
+  return rootPath ? workspaceFiles(normalizeWorkspaceEdit(raw, rootPath)) : [];
 }
 
 function parseLspCommandObject(raw: unknown): ParsedLspCommand | undefined {
@@ -543,6 +521,8 @@ export function toMonacoTextEditOperations(
   }));
 }
 
+class WorkspaceWriteError extends Error {}
+
 export async function applyWorkspaceTextEdits(
   fileEdits: readonly WorkspaceFileTextEdits[],
   context: ApplyWorkspaceEditsContext,
@@ -568,16 +548,39 @@ export async function applyWorkspaceTextEdits(
   }
 
   const open = new Map<string, { model: Monaco.editor.ITextModel; version: number }>();
-  const writes: WorkspaceDiskWriteInput[] = [];
+  const writes: { input: WorkspaceDiskWriteInput; original: string }[] = [];
+  const rollback: WorkspaceDiskWriteInput[] = [];
   const findOpen = (path: string) => {
-    const model = context.findOpenModel?.(path, context.rootPath);
+    const tab = context.inspectOpenTab?.(path, context.rootPath);
+    if (
+      tab &&
+      (!tab.model ||
+        tab.model.isDisposed() ||
+        tab.readOnly ||
+        tab.conflict ||
+        tab.saving ||
+        tab.isBinary ||
+        tab.isTooLarge)
+    ) {
+      throw new Error(
+        t(
+          "标签页只读、冲突、正在保存或不可编辑",
+          "Tab is read-only, conflicted, saving or unavailable",
+        ) +
+          " " +
+          path,
+      );
+    }
+    const model = tab?.model ?? context.findOpenModel?.(path, context.rootPath);
     return model && !model.isDisposed() ? model : null;
   };
   function ensureCurrent() {
     if (context.canApply?.() === false)
       throw new Error(t("操作已取消或目标文件已更改", "Operation cancelled or target changed"));
-    for (const [path, { model, version }] of open) {
-      if (findOpen(path) !== model || model.getVersionId?.() !== version) {
+    for (const path of grouped.keys()) {
+      const snapshot = open.get(path);
+      const model = findOpen(path);
+      if (model !== (snapshot?.model ?? null) || model?.getVersionId?.() !== snapshot?.version) {
         throw new Error(t("文件已更改，请重试", "File changed, please retry") + " " + path);
       }
     }
@@ -592,6 +595,20 @@ export async function applyWorkspaceTextEdits(
     const model = findOpen(relativePath);
     if (model) open.set(relativePath, { model, version: model.getVersionId?.() });
   }
+  for (const { relativePath, version } of fileEdits) {
+    if (version == null) continue;
+    const snapshot = open.get(relativePath);
+    const versionMismatch = !Number.isInteger(version)
+      ? true
+      : snapshot
+        ? version !== snapshot.version
+        : version > 0;
+    if (versionMismatch) {
+      throw new Error(
+        t("文档版本不匹配，请重试", "Document version mismatch, please retry") + " " + relativePath,
+      );
+    }
+  }
   for (const [relativePath, edits] of grouped) {
     if (open.has(relativePath)) continue;
     if (!context.readFile || !context.writeFile) {
@@ -599,29 +616,42 @@ export async function applyWorkspaceTextEdits(
     }
     ensureCurrent();
     const file = await context.readFile(context.rootPath, relativePath);
-    if (file.isBinary || file.readOnly) {
+    if (file.isBinary || file.readOnly || file.isTooLarge) {
       throw new Error(
-        t("无法修改二进制或只读文件", "Cannot edit binary or read-only file") + " " + relativePath,
+        t("无法修改二进制、超大或只读文件", "Cannot edit binary, oversized or read-only file") +
+          " " +
+          relativePath,
       );
     }
     writes.push({
-      rootPath: context.rootPath,
-      relativePath,
-      content: applyLspTextEditsToText(file.content, edits, file.lineEnding),
-      expectedEtag: file.etag ?? null,
-      lineEnding: file.lineEnding ?? null,
+      original: file.content,
+      input: {
+        rootPath: context.rootPath,
+        relativePath,
+        content: applyLspTextEditsToText(file.content, edits, file.lineEnding),
+        expectedEtag: file.etag ?? null,
+        lineEnding: file.lineEnding ?? null,
+      },
     });
   }
 
+  let writingPath: string | undefined;
   try {
-    for (const write of writes) {
+    for (const { input, original } of writes) {
       ensureCurrent();
-      if (findOpen(write.relativePath))
-        throw new Error(
-          t("文件已打开，请重试", "File opened, please retry") + " " + write.relativePath,
-        );
-      await context.writeFile!(write);
-      diskFilesModified.push(write.relativePath);
+      writingPath = input.relativePath;
+      const result = await context.writeFile!(input);
+      diskFilesModified.push(input.relativePath);
+      rollback.push({
+        rootPath: input.rootPath,
+        relativePath: input.relativePath,
+        content: original,
+        lineEnding: input.lineEnding,
+        ...(isRecord(result) && typeof result.etag === "string"
+          ? { expectedEtag: result.etag }
+          : {}),
+      });
+      writingPath = undefined;
     }
     ensureCurrent();
     // Editing the active model cancels Monaco's rename token synchronously.
@@ -644,6 +674,28 @@ export async function applyWorkspaceTextEdits(
         model.pushStackElement();
       }
     }
+  } catch (err) {
+    if (!writingPath && !rollback.length) throw err;
+    const failed: string[] = [];
+    for (const restore of rollback.reverse()) {
+      try {
+        await context.writeFile!(restore);
+      } catch {
+        failed.push(restore.relativePath);
+      }
+    }
+    const details = err instanceof Error ? err.message : String(err);
+    const status = failed.length
+      ? t("磁盘回滚未完全成功，请检查", "Disk rollback incomplete, check") + " " + failed.join(", ")
+      : rollback.length
+        ? t("磁盘更改已回滚", "Disk changes rolled back")
+        : "";
+    throw new WorkspaceWriteError(
+      [t("工作区写入失败", "Workspace write failed"), writingPath, details, status]
+        .filter(Boolean)
+        .join(" · "),
+      { cause: err },
+    );
   } finally {
     if (diskFilesModified.length) context.onDiskFilesModified?.(diskFilesModified);
   }
@@ -1547,17 +1599,10 @@ export function detectAiCodeContext(
   return actions;
 }
 
-export function extractCodeFromAiReply(rawReply: string): string {
-  const trimmed = rawReply.trim();
-  const fencedMatch = /^```[A-Za-z0-9_+#.-]*\s*\r?\n([\s\S]*?)\r?\n```$/u.exec(trimmed);
-  if (fencedMatch) {
-    return fencedMatch[1]!;
-  }
-  const firstFenceMatch = /```[A-Za-z0-9_+#.-]*\s*\r?\n([\s\S]*?)\r?\n```/u.exec(trimmed);
-  if (firstFenceMatch) {
-    return firstFenceMatch[1]!;
-  }
-  return trimmed;
+export function extractCodeFromAiReply(rawReply: string, beforeText = ""): string {
+  const fenced = /```[A-Za-z0-9_+#.-]*[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*```/u.exec(rawReply);
+  const code = (fenced?.[1] ?? rawReply).replace(/^(?:[ \t]*\r?\n)+|(?:\r?\n[ \t]*)+$/gu, "");
+  return code + (beforeText.match(/\r?\n$/u)?.[0] ?? "");
 }
 
 export function extractAllCodeBlocksFromMarkdown(markdown: string): string {
@@ -2115,9 +2160,8 @@ export function createDefaultIdeAiInvoker(client: MinimalDesktopAiHostClient): I
         }
         const replyText = (completion.message?.parts ?? [])
           .map((part) => (part.type === "text" && typeof part.text === "string" ? part.text : ""))
-          .join("")
-          .trim();
-        if (replyText) {
+          .join("");
+        if (replyText.trim()) {
           return replyText;
         }
       }
@@ -2191,13 +2235,13 @@ export function createDefaultIdeAiInvoker(client: MinimalDesktopAiHostClient): I
             );
       throw new Error(msg);
     }
-    const text = typeof body?.message === "string" ? body.message.trim() : "";
-    if (!text) {
+    const rawText = typeof body?.message === "string" ? body.message : "";
+    if (!rawText.trim()) {
       throw new Error(
         t("AI 未返回有效内容，请稍后重试", "AI returned an empty response. Try again."),
       );
     }
-    return text;
+    return rawText;
   };
 }
 
@@ -2273,6 +2317,7 @@ export function bindIdeActionsAndAi(
     canApply,
     rootPath,
     activeEditor: editor,
+    inspectOpenTab: options.inspectOpenTab,
     findOpenModel: (relativePath, targetRoot) => {
       const found = options.findOpenModel?.(relativePath, targetRoot);
       if (found) {
@@ -2605,7 +2650,10 @@ export function bindIdeActionsAndAi(
                     "harbor.lsp.executeCommand",
                   );
               } catch (err) {
-                if (!token.isCancellationRequested && source.matches())
+                if (
+                  err instanceof WorkspaceWriteError ||
+                  (!token.isCancellationRequested && source.matches())
+                )
                   options.onNotify?.(
                     "error",
                     t("应用快速修复失败", "Quick fix failed") +
@@ -2716,152 +2764,193 @@ export function bindIdeActionsAndAi(
   );
 
   // Provider 3: F2 Cross-file Rename Provider
-  disposables.push(
-    api.languages.registerRenameProvider("*", {
-      resolveRenameLocation(model, position, token) {
-        if (!capture(model, token)) {
-          return undefined;
-        }
-        if (!checkEditable()) {
-          return {
-            range: new api.Range(
-              position.lineNumber,
-              position.column,
-              position.lineNumber,
-              position.column,
-            ),
-            text: "",
-            rejectReason: t("当前文件为只读，无法执行重命名", "Cannot rename in a read-only file"),
-          };
-        }
-        const bridge = getBridgeForModel(model);
-        if (!bridge || bridge.currentState !== "ready") {
-          return {
-            range: new api.Range(
-              position.lineNumber,
-              position.column,
-              position.lineNumber,
-              position.column,
-            ),
-            text: "",
-            rejectReason: t(
-              "当前语言服务尚未就绪，无法执行跨文件重命名",
-              "Cross-file rename requires a running language server",
-            ),
-          };
-        }
-        const word = model.getWordAtPosition(position);
-        if (!word) {
-          return {
-            range: new api.Range(
-              position.lineNumber,
-              position.column,
-              position.lineNumber,
-              position.column,
-            ),
-            text: "",
-            rejectReason: t("请将光标置于可重命名的标识符上", "Place the cursor on an identifier"),
-          };
-        }
+  const scriptLanguages = ["typescript", "javascript", "typescriptreact", "javascriptreact"];
+  const selector = [
+    "csharp",
+    ...scriptLanguages,
+    "python",
+    "go",
+    "rust",
+    "vue",
+    "json",
+    "jsonc",
+    "css",
+    "scss",
+    "less",
+    "html",
+    "markdown",
+    "yaml",
+    "toml",
+    "xml",
+    "shell",
+    "sql",
+    "c",
+    "cpp",
+    "java",
+    "*",
+  ];
+  const renameProvider: Monaco.languages.RenameProvider = {
+    resolveRenameLocation(model, position, token) {
+      if (!capture(model, token)) {
+        return undefined;
+      }
+      if (!checkEditable()) {
         return {
           range: new api.Range(
             position.lineNumber,
-            word.startColumn,
+            position.column,
             position.lineNumber,
-            word.endColumn,
+            position.column,
           ),
-          text: word.word,
+          text: "",
+          rejectReason: t("当前文件为只读，无法执行重命名", "Cannot rename in a read-only file"),
         };
-      },
+      }
+      const bridge = getBridgeForModel(model);
+      if (!bridge || bridge.currentState !== "ready") {
+        if (scriptLanguages.includes(model.getLanguageId())) return undefined;
+        return {
+          range: new api.Range(
+            position.lineNumber,
+            position.column,
+            position.lineNumber,
+            position.column,
+          ),
+          text: "",
+          rejectReason: t(
+            "当前语言服务尚未就绪，无法执行跨文件重命名",
+            "Cross-file rename requires a running language server",
+          ),
+        };
+      }
+      const word = model.getWordAtPosition(position);
+      if (!word) {
+        return {
+          range: new api.Range(
+            position.lineNumber,
+            position.column,
+            position.lineNumber,
+            position.column,
+          ),
+          text: "",
+          rejectReason: t("请将光标置于可重命名的标识符上", "Place the cursor on an identifier"),
+        };
+      }
+      return {
+        range: new api.Range(
+          position.lineNumber,
+          word.startColumn,
+          position.lineNumber,
+          word.endColumn,
+        ),
+        text: word.word,
+      };
+    },
 
-      async provideRenameEdits(model, position, newName, token) {
-        const source = capture(model, token);
-        if (!source) return undefined;
-        const id = ++renameId;
-        const current = () => id === renameId && source.current() && checkEditable();
-        const trimmedName = newName.trim();
-        if (!trimmedName) {
-          return { edits: [], rejectReason: t("新标识符名称不能为空", "Enter a new identifier") };
-        }
-        if (!checkEditable()) {
-          return {
-            edits: [],
-            rejectReason: t("当前文件为只读，无法执行重命名", "Cannot rename in a read-only file"),
-          };
-        }
-        const { rootPath, relativePath } = source;
-        const bridge = getBridgeForModel(model);
-        if (!rootPath || !relativePath || !bridge || bridge.currentState !== "ready") {
-          return {
-            edits: [],
-            rejectReason: t(
-              "当前语言服务尚未就绪，无法执行跨文件重命名",
-              "Cross-file rename requires a running language server",
-            ),
-          };
-        }
+    async provideRenameEdits(model, position, newName, token) {
+      const source = capture(model, token);
+      if (!source) return undefined;
+      const id = ++renameId;
+      const current = () => id === renameId && source.current() && checkEditable();
+      if (!checkEditable()) {
+        return {
+          edits: [],
+          rejectReason: t("当前文件为只读，无法执行重命名", "Cannot rename in a read-only file"),
+        };
+      }
+      const { rootPath, relativePath } = source;
+      const bridge = getBridgeForModel(model);
+      if (!rootPath || !relativePath || !bridge || bridge.currentState !== "ready") {
+        if (scriptLanguages.includes(model.getLanguageId())) return undefined;
+        return {
+          edits: [],
+          rejectReason: t(
+            "当前语言服务尚未就绪，无法执行跨文件重命名",
+            "Cross-file rename requires a running language server",
+          ),
+        };
+      }
 
-        let workspaceEdit: LspWorkspaceEdit | null;
-        try {
-          workspaceEdit = await bridge.requestRename(
-            relativePath,
-            position.lineNumber - 1,
-            position.column - 1,
-            trimmedName,
+      const trimmedName = newName.trim();
+      if (!trimmedName) {
+        return { edits: [], rejectReason: t("新标识符名称不能为空", "Enter a new identifier") };
+      }
+      // Monaco tries the next provider on rejectReason. Once the host takes
+      // ownership of F2, don't turn a failed operation into a local rename.
+      const reportFailure = (message: string) => {
+        options.onNotify?.("error", message);
+        return { edits: [] };
+      };
+      let workspaceEdit: LspWorkspaceEdit | null;
+      try {
+        workspaceEdit = await bridge.requestRename(
+          relativePath,
+          position.lineNumber - 1,
+          position.column - 1,
+          trimmedName,
+        );
+      } catch (err) {
+        if (!current()) return { edits: [] };
+        return reportFailure(
+          err instanceof Error ? err.message : t("LSP 重命名请求失败", "LSP rename request failed"),
+        );
+      }
+
+      if (!current()) return { edits: [] };
+      const fileEdits = workspaceFiles(workspaceEdit);
+      if (fileEdits.length === 0) {
+        return reportFailure(t("未找到可重命名的符号引用", "No references found to rename"));
+      }
+
+      try {
+        const summary = await applyWorkspaceTextEdits(
+          fileEdits,
+          buildWorkspaceEditContext(rootPath, current),
+          "harbor.rename",
+        );
+        if (source.matches() && id === renameId)
+          options.onNotify?.("success", formatRenameSummary(summary));
+        return { edits: [] };
+      } catch (err) {
+        if (!(err instanceof WorkspaceWriteError) && !current()) return { edits: [] };
+        const message =
+          err instanceof Error
+            ? err.message
+            : t("写入跨文件重命名变更失败", "Cross-file rename failed");
+        return reportFailure(message);
+      }
+    },
+  };
+  let renameRegistration = api.languages.registerRenameProvider(selector, renameProvider);
+  disposables.push({ dispose: () => renameRegistration.dispose() });
+  // Monaco lazily installs its worker providers on first use. Equal scores prefer
+  // the latest registration, so move our one provider after each worker setup.
+  if (api.languages.onLanguage && api.languages.typescript) {
+    const ts = api.languages.typescript;
+    for (const [language, ready] of [
+      ["typescript", ts.getTypeScriptWorker],
+      ["javascript", ts.getJavaScriptWorker],
+    ] as const) {
+      disposables.push(
+        api.languages.onLanguage(language, () => {
+          void ready().then(
+            () => {
+              if (disposed) return;
+              renameRegistration.dispose();
+              renameRegistration = api.languages.registerRenameProvider(selector, renameProvider);
+            },
+            () => {
+              /* The worker may be disabled. Keep the host provider. */
+            },
           );
-        } catch (err) {
-          if (!current()) return { edits: [] };
-          return {
-            edits: [],
-            rejectReason:
-              err instanceof Error
-                ? err.message
-                : t("LSP 重命名请求失败", "LSP rename request failed"),
-          };
-        }
-
-        if (!current()) {
-          return { edits: [] };
-        }
-
-        const fileEdits: WorkspaceFileTextEdits[] = [];
-        for (const [relPath, edits] of Object.entries(workspaceEdit?.changes ?? {})) {
-          if (relPath && edits.length > 0) {
-            fileEdits.push({ relativePath: relPath, edits });
-          }
-        }
-        if (fileEdits.length === 0) {
-          return {
-            edits: [],
-            rejectReason: t("未找到可重命名的符号引用", "No references found to rename"),
-          };
-        }
-
-        try {
-          const summary = await applyWorkspaceTextEdits(
-            fileEdits,
-            buildWorkspaceEditContext(rootPath, current),
-            "harbor.rename",
-          );
-          if (source.matches() && id === renameId)
-            options.onNotify?.("success", formatRenameSummary(summary));
-          return { edits: [] };
-        } catch (err) {
-          if (!current()) return { edits: [] };
-          const message =
-            err instanceof Error
-              ? err.message
-              : t("写入跨文件重命名变更失败", "Cross-file rename failed");
-          options.onNotify?.("error", message);
-          return { edits: [], rejectReason: message };
-        }
-      },
-    }),
-  );
+        }),
+      );
+    }
+  }
 
   // Provider 4: DocumentFormattingEditProvider (LSP textDocument/formatting + Prettier fallback)
   disposables.push(
-    api.languages.registerDocumentFormattingEditProvider("*", {
+    api.languages.registerDocumentFormattingEditProvider(selector, {
       displayName: "Harbor Code Formatter",
       async provideDocumentFormattingEdits(model, fmtOptions, token) {
         const source = capture(model, token);

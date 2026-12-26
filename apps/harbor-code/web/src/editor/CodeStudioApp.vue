@@ -53,11 +53,31 @@ import UploadFilesModal from "./components/UploadFilesModal.vue";
 import WorkspaceManagerModal from "./components/WorkspaceManagerModal.vue";
 import ServicesDebugDock, { type CodeRunApi } from "./components/ServicesDebugDock.vue";
 import Workspace from "./workspace/DockWorkspace.vue";
-import type { DapAdapterItem, DapBreakpoint, DapSessionClient, DapVariable } from "./helpers/dapClient";
+import type {
+  DapAdapterItem,
+  DapBreakpoint,
+  DapSessionClient,
+  DapVariable,
+} from "./helpers/dapClient";
+import type { CodeStudioExtendedClient } from "../codeBackendClient";
+import type { CodeVisionModelTarget } from "./helpers/codeVision";
+import type { ActiveTabEnhancementContext, DiscoveredUnitTest } from "./helpers/editorEnhancements";
+import {
+  noTestsExecuted,
+  prepareTestWorkspace,
+  resolveOwningCSharpTestProject,
+  vstestFilter,
+} from "./helpers/singleUnitTest";
+import { runJavaScriptTest } from "./helpers/runJavaScriptTest";
 import type { LspServerItem } from "./helpers/lspClient";
 import { useExtensions } from "./extensions/center";
 import { languageToolsKey, type LanguageTools } from "./extensions/languagePacks";
-import { useWorkspace, editorPrefsKey, type EditorTypographyPreferences } from "./workspace/layout";
+import {
+  useWorkspace,
+  useEditorText,
+  editorPrefsKey,
+  type EditorTypographyPreferences,
+} from "./workspace/layout";
 import DirectoryChanges from "./components/DirectoryChanges.vue";
 import EditorRepository from "./components/EditorRepository.vue";
 
@@ -281,9 +301,10 @@ provide(languageToolsKey, {
   api: languageToolsApi,
   visible: () => workspace.visible("extensions"),
 });
+const t = useEditorText();
+const extendedClient = studio.client as CodeStudioExtendedClient;
 const codeRunApi = computed<CodeRunApi>(() => {
-  const extended = studio.client as unknown as { codeRun?: CodeRunApi };
-  if (extended.codeRun) return extended.codeRun;
+  if (extendedClient.codeRun) return extendedClient.codeRun;
   return {
     listTargets: async () => ({ items: [] }),
     openRunStream: async () => {
@@ -291,6 +312,141 @@ const codeRunApi = computed<CodeRunApi>(() => {
     },
   };
 });
+
+async function fetchGitBlame(target: CodeVisionModelTarget) {
+  if (props.host || !studio.canRead.value) return null;
+  return extendedClient.gitBlame(
+    studio.currentWorkspace.value?.workspaceId ?? undefined,
+    target.relativePath,
+    target.rootPath,
+  );
+}
+
+async function fetchGitHeadContent(ctx: ActiveTabEnhancementContext) {
+  if (props.host || !studio.canRead.value) return null;
+  return extendedClient.gitHeadContent(
+    studio.currentWorkspace.value?.workspaceId ?? undefined,
+    ctx.relativePath,
+    ctx.rootPath,
+  );
+}
+
+async function loadCommitDetail(sha: string) {
+  const wsId = studio.currentWorkspace.value?.workspaceId || studio.currentRootPath.value;
+  if (!wsId || props.host || !studio.canRead.value) return null;
+  return studio.client.devWorkbench.gitCommitDetail(wsId, sha);
+}
+
+function showIdeNotice({
+  kind,
+  message,
+}: {
+  kind: "success" | "error" | "info" | "warning";
+  message: string;
+}) {
+  // SDK 1.0.226 的 toast 运行时可显示 info, 类型声明只列出了 success 和 error。
+  const feedback = studio.toast.feedback as (
+    type: "success" | "error" | "info",
+  ) => ReturnType<typeof studio.toast.feedback>;
+  feedback(kind === "warning" ? "info" : kind).value = message;
+}
+
+let testRuns = new AbortController();
+watch([studio.currentRootPath, studio.canWrite], () => {
+  testRuns.abort();
+  testRuns = new AbortController();
+});
+
+async function runSingleUnitTest(test: DiscoveredUnitTest, ctx: ActiveTabEnhancementContext) {
+  if (props.host || !studio.canWrite.value || studio.currentRootPath.value !== ctx.rootPath) {
+    showIdeNotice({
+      kind: "warning",
+      message: t("当前工作区无法运行单测", "Cannot run tests in this workspace"),
+    });
+    return { succeeded: false };
+  }
+  const { signal } = testRuns;
+  const failed = (reason?: string | null) => {
+    if (!signal.aborted)
+      showIdeNotice({
+        kind: "error",
+        message:
+          t(`单测失败：${test.name}`, `Test failed: ${test.name}`) + (reason ? "\n" + reason : ""),
+      });
+  };
+  const unmatched = () => {
+    if (!signal.aborted)
+      showIdeNotice({
+        kind: "error",
+        message: t(`未匹配到可执行的单测：${test.name}`, `No runnable tests matched: ${test.name}`),
+      });
+  };
+  try {
+    await prepareTestWorkspace(() => studio.visibleTabs.value, studio.saveAllDirtyTabs);
+    signal.throwIfAborted();
+  } catch (error) {
+    if (!signal.aborted)
+      showIdeNotice({
+        kind: "error",
+        message: error instanceof Error ? error.message : String(error),
+      });
+    return { succeeded: false };
+  }
+  showIdeNotice({
+    kind: "info",
+    message: t(`正在运行单测：${test.name}…`, `Running test: ${test.name}…`),
+  });
+  try {
+    if (test.framework === "csharp") {
+      const targets = await codeRunApi.value.listTargets(ctx.rootPath).catch(() => ({ items: [] }));
+      signal.throwIfAborted();
+      const targetRelativePath = resolveOwningCSharpTestProject(targets.items, ctx.relativePath);
+      const res = await studio.client.devEditor.testSolution({
+        rootPath: ctx.rootPath,
+        ...(targetRelativePath ? { targetRelativePath } : {}),
+        filter: vstestFilter(test.fullyQualifiedName),
+      });
+      if (noTestsExecuted(res)) {
+        unmatched();
+        return { ...res, succeeded: false };
+      }
+      if (res.succeeded && !signal.aborted) {
+        showIdeNotice({
+          kind: "success",
+          message: t(
+            `单测通过：${test.name} (${res.durationMs} ms)`,
+            `Test passed: ${test.name} (${res.durationMs} ms)`,
+          ),
+        });
+      } else if (!res.succeeded) {
+        failed(res.cases?.find((item) => item.outcome === "failed")?.errorMessage);
+      }
+      return res;
+    }
+    const result = await runJavaScriptTest(
+      codeRunApi.value,
+      ctx.rootPath,
+      ctx.relativePath,
+      test.fullyQualifiedName || test.name,
+      signal,
+      Boolean(test.isParameterized),
+    );
+    if (result.reason === "no-tests-matched") {
+      unmatched();
+    } else if (result.succeeded && !signal.aborted) {
+      showIdeNotice({
+        kind: "success",
+        message: t(`单测通过：${test.name}`, `Test passed: ${test.name}`),
+      });
+    } else if (!result.succeeded) {
+      failed(t(`退出码 ${result.exitCode}`, `Exit code ${result.exitCode}`));
+    }
+    return result;
+  } catch (error) {
+    failed(error instanceof Error ? error.message : String(error));
+    return { succeeded: false };
+  }
+}
 
 function toggleBreakpoint(relativePath: string, line: number) {
   const idx = breakpoints.value.findIndex(
@@ -693,6 +849,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  testRuns.abort();
   window.removeEventListener("keydown", onGlobalKeyDown);
 });
 </script>
@@ -1007,6 +1164,21 @@ onBeforeUnmount(() => {
               :project-reader="studio.client.devEditor"
               :project-enabled="projectEnabled"
               :project-revision="projectRevision"
+              :git-revision="revision"
+              :invoke-ai="extendedClient.invokeIdeAi"
+              :read-workspace-file="
+                (rootPath, relativePath) => studio.client.devEditor.readFile(rootPath, relativePath)
+              "
+              :write-workspace-file="(input) => studio.client.devEditor.writeFile(input)"
+              :fetch-git-blame="fetchGitBlame"
+              :fetch-git-head-content="fetchGitHeadContent"
+              :load-commit-detail="loadCommitDetail"
+              :run-unit-test="runSingleUnitTest"
+              @ide-notice="showIdeNotice"
+              @disk-files-modified="
+                revision++;
+                void studio.refreshTree();
+              "
               @project-state="projectState = $event"
               @project-open="openDefinition"
               @editor-error="studio.toast.feedback('error').value = $event"

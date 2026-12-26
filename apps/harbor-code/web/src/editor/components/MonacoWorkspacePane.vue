@@ -34,6 +34,8 @@ import {
   onBeforeUnmount,
   onMounted,
   ref,
+  shallowReactive,
+  shallowRef,
   watch,
 } from "vue";
 import { formatByteSize, formatLanguageLabel, gitStatusTone } from "../definitions/constants";
@@ -69,8 +71,40 @@ import {
 } from "../helpers/monacoDebugBridge";
 import {
   defaultEditorTypography,
+  useEditorText,
   type EditorTypographyPreferences,
 } from "../workspace/layout";
+import AiCodeActionModal from "./AiCodeActionModal.vue";
+import CodeVisionPeekModal, {
+  type CodeVisionCommitDetail,
+  type CodeVisionNavigateTarget,
+} from "./CodeVisionPeekModal.vue";
+import GutterHunkPopover from "./GutterHunkPopover.vue";
+import {
+  bindIdeActionsAndAi,
+  type AiModalSession,
+  type IdeAiInvokeFn,
+  type ImplementationLocationItem,
+  type WorkspaceDiskFileSnapshot,
+  type WorkspaceDiskWriteInput,
+} from "../helpers/ideActionsAndAi";
+import {
+  bindCodeVision,
+  type CodeVisionController,
+  type CodeVisionModelTarget,
+  type CodeVisionPeekRequest,
+  type GitBlameResponseDto,
+} from "../helpers/codeVision";
+import {
+  bindEditorEnhancements,
+  type ActiveTabEnhancementContext,
+  type DiscoveredUnitTest,
+  type EditorEnhancementsController,
+  type GitDiffHunk,
+  type GitHeadContentResponse,
+  type GutterHunkPopoverPayload,
+} from "../helpers/editorEnhancements";
+
 const props = defineProps<{
   embedded: boolean;
   searchEnabled: boolean;
@@ -80,6 +114,24 @@ const props = defineProps<{
   projectEnabled: boolean;
   nativeEnabled: boolean;
   projectRevision: number;
+  gitRevision?: number;
+  invokeAi?: IdeAiInvokeFn;
+  readWorkspaceFile?: (
+    rootPath: string,
+    relativePath: string,
+  ) => Promise<WorkspaceDiskFileSnapshot>;
+  writeWorkspaceFile?: (input: WorkspaceDiskWriteInput) => Promise<unknown>;
+  fetchGitBlame?: (
+    target: CodeVisionModelTarget,
+  ) => Promise<GitBlameResponseDto | null | undefined>;
+  fetchGitHeadContent?: (
+    ctx: ActiveTabEnhancementContext,
+  ) => Promise<GitHeadContentResponse | null>;
+  loadCommitDetail?: (sha: string) => Promise<CodeVisionCommitDetail | null | undefined>;
+  runUnitTest?: (
+    test: DiscoveredUnitTest,
+    ctx: ActiveTabEnhancementContext,
+  ) => unknown | Promise<unknown>;
   syntaxChecking: boolean;
   currentRootPath: string;
   canRead: boolean;
@@ -114,6 +166,8 @@ const emit = defineEmits<{
   "project-state": [state: ProjectState];
   "project-open": [location: ProjectLocation];
   "editor-error": [message: string];
+  "ide-notice": [payload: { kind: "success" | "error" | "info" | "warning"; message: string }];
+  "disk-files-modified": [paths: string[]];
   "project-error": [message: string];
   "native-error": [message: string];
   "native-state": [state: ProjectState];
@@ -142,7 +196,14 @@ const emit = defineEmits<{
   "toggle-breakpoint": [relativePath: string, line: number];
 }>();
 
+const t = useEditorText();
 const extensions = useExtensions();
+const aiModalSession = shallowRef<AiModalSession | null>(null);
+const codeVisionPeek = shallowRef<CodeVisionPeekRequest | null>(null);
+const hunkPopover = shallowRef<GutterHunkPopoverPayload | null>(null);
+let ideActions: Monaco.IDisposable | undefined;
+let codeVisionController: CodeVisionController | undefined;
+let enhancementsController: EditorEnhancementsController | undefined;
 const MarkdownPreview = defineAsyncComponent(() => import("../extensions/MarkdownPreview.vue"));
 const previewMode = ref<"code" | "split" | "preview">("code");
 const previewHost = ref<HTMLElement>();
@@ -186,7 +247,8 @@ let suppressContentSync = false;
 let dapDecorations: Monaco.editor.IEditorDecorationsCollection | undefined;
 let inlineVarDecorations: Monaco.editor.IEditorDecorationsCollection | undefined;
 let disposeDebugHover: Monaco.IDisposable | undefined;
-const lspBridges = new Map<string, MonacoLspBridge>();
+const lspBridges = shallowReactive(new Map<string, MonacoLspBridge>());
+let lspGeneration = 0;
 const lspConnecting = new Map<string, Promise<MonacoLspBridge | undefined>>();
 const lspOpenedDocs = new Map<string, number>();
 const lspProviderDisposables = new Map<string, Monaco.IDisposable[]>();
@@ -197,6 +259,7 @@ function findAvailableLspServer(languageId: string): LspServerItem | undefined {
 }
 
 function disposeAllLsp(): void {
+  lspGeneration++;
   for (const timer of lspDiagTimers.values()) clearTimeout(timer);
   lspDiagTimers.clear();
   for (const list of lspProviderDisposables.values()) {
@@ -209,7 +272,11 @@ function disposeAllLsp(): void {
   lspOpenedDocs.clear();
 }
 
-function scheduleLspDiagnostics(bridge: MonacoLspBridge, relativePath: string, delayMs = 250): void {
+function scheduleLspDiagnostics(
+  bridge: MonacoLspBridge,
+  relativePath: string,
+  delayMs = 250,
+): void {
   if (!bridge.supportsPullDiagnostics) return;
   const timerKey = `${bridge.serverLanguageId}::${relativePath}`;
   const prev = lspDiagTimers.get(timerKey);
@@ -257,12 +324,8 @@ function registerLspProviders(
     25: kinds.TypeParameter,
   };
   const activeRelPath = (model: Monaco.editor.ITextModel): string | null => {
-    for (const tab of props.tabs) {
-      if (tab.rootPath === rootPath && tabModels.get(tab.key) === model) {
-        return tab.relativePath;
-      }
-    }
-    return null;
+    const target = resolveModel(model);
+    return target?.rootPath === rootPath ? target.relativePath : null;
   };
   const disposables: Monaco.IDisposable[] = [
     api.languages.registerCompletionItemProvider(languageId, {
@@ -433,6 +496,7 @@ async function ensureLspForActiveTab(): Promise<void> {
     if (!pending) {
       const api = monacoApi;
       const lspApi = props.lspApi;
+      const generation = lspGeneration;
       pending = (async () => {
         let ticket;
         try {
@@ -443,11 +507,23 @@ async function ensureLspForActiveTab(): Promise<void> {
         } catch {
           return undefined;
         }
+        if (generation !== lspGeneration) return undefined;
         const created = new MonacoLspBridge({
           rootPath,
           languageId: server.languageId,
           ticket,
           onStateChange: (state) => {
+            if (generation !== lspGeneration) return;
+            if (state === "closed" && lspBridges.get(key) === created) {
+              lspBridges.delete(key);
+              codeVisionController?.clearCaches();
+              enhancementsController?.syncPreferences();
+              for (const provider of lspProviderDisposables.get(key) ?? []) provider.dispose();
+              lspProviderDisposables.delete(key);
+              for (const doc of lspOpenedDocs.keys()) {
+                if (doc.startsWith(key + "::")) lspOpenedDocs.delete(doc);
+              }
+            }
             if (props.activeTab?.language !== server.languageId) return;
             if (state === "connecting") {
               emit("native-state", {
@@ -502,7 +578,7 @@ async function ensureLspForActiveTab(): Promise<void> {
         });
         try {
           await created.connect();
-          if (props.currentRootPath !== rootPath) {
+          if (generation !== lspGeneration || props.currentRootPath !== rootPath) {
             created.dispose();
             return undefined;
           }
@@ -512,30 +588,36 @@ async function ensureLspForActiveTab(): Promise<void> {
         } catch {
           created.dispose();
           return undefined;
-        } finally {
-          lspConnecting.delete(key);
         }
-      })();
+      })().finally(() => {
+        if (generation === lspGeneration) lspConnecting.delete(key);
+      });
       lspConnecting.set(key, pending);
     }
     bridge = await pending;
     if (!bridge || props.currentRootPath !== rootPath) return;
   }
   const activeModel = tabModels.get(tab.key);
-  if (activeModel && !activeModel.isDisposed()) {
+  if (!activeModel || activeModel.isDisposed()) return;
+  if (props.activeTab?.key === tab.key) {
     monacoApi.editor.setModelMarkers(activeModel, "harbor.roslyn", []);
     monacoApi.editor.setModelMarkers(activeModel, "harbor.pyright", []);
   }
   const docKey = `${key}::${tab.relativePath}`;
   const prevVer = lspOpenedDocs.get(docKey);
+  const version = activeModel.getVersionId();
   if (prevVer === undefined) {
-    lspOpenedDocs.set(docKey, 1);
-    bridge.didOpen(tab.relativePath, server.languageId, 1, tab.content);
+    lspOpenedDocs.set(docKey, version);
+    bridge.didOpen(tab.relativePath, server.languageId, version, activeModel.getValue());
     scheduleLspDiagnostics(bridge, tab.relativePath, 300);
-  } else {
-    const nextVer = prevVer + 1;
-    lspOpenedDocs.set(docKey, nextVer);
-    bridge.didChange(tab.relativePath, nextVer, tab.content);
+    // connect() 在桥接器注册前发出 ready, 等 didOpen 后再请求文档信息。
+    if (bridge.currentState === "ready") {
+      codeVisionController?.clearCaches();
+      enhancementsController?.syncPreferences();
+    }
+  } else if (version !== prevVer) {
+    lspOpenedDocs.set(docKey, version);
+    bridge.didChange(tab.relativePath, version, activeModel.getValue());
     scheduleLspDiagnostics(bridge, tab.relativePath, 500);
   }
 }
@@ -554,12 +636,18 @@ watch(
 watch(
   [() => props.activeTab?.key, () => props.activeTab?.content, () => props.lspServers],
   () => void ensureLspForActiveTab(),
+  { flush: "post" },
 );
 watch(
   () => props.currentRootPath,
   () => {
     disposeAllLsp();
+    aiModalSession.value = null;
+    codeVisionPeek.value = null;
+    codeVisionController?.clearCaches();
+    enhancementsController?.invalidateHeadCache();
   },
+  { flush: "sync" },
 );
 
 const tabModels = new Map<string, Monaco.editor.ITextModel>();
@@ -608,6 +696,14 @@ const markdown = computed(
     /\.(md|markdown|mdown|mkd)$/i.test(props.activeTab?.relativePath ?? ""),
 );
 const preview = computed(() => (markdown.value ? previewMode.value : "code"));
+const hasFormatter = computed(() => {
+  const tab = props.activeTab;
+  return (
+    !!tab &&
+    (!!parserFor(tab.relativePath) ||
+      lspBridges.get(`${tab.rootPath}::${tab.language}`)?.currentState === "ready")
+  );
+});
 const canFormat = computed(
   () =>
     !!(
@@ -615,7 +711,7 @@ const canFormat = computed(
       props.activeTabEditable &&
       props.activeTab &&
       !props.activeTab.saving &&
-      parserFor(props.activeTab.relativePath) &&
+      hasFormatter.value &&
       !formatting.value
     ),
 );
@@ -624,13 +720,55 @@ const views = [
   { id: "split", title: "Markdown 分屏预览", icon: Columns2 },
   { id: "preview", title: "Markdown 预览", icon: BookOpen },
 ] as const;
+watch([() => props.activeTab?.key, () => props.activeTab?.viewMode], () => {
+  previewMode.value = "code";
+  hunkPopover.value = null;
+  aiModalSession.value = null;
+  codeVisionPeek.value = null;
+});
+watch(preview, () => nextTick(layoutEditors));
 watch(
-  () => props.activeTab?.key,
-  () => {
-    previewMode.value = "code";
+  [() => props.activeTab?.key, () => props.activeTab?.etag],
+  ([key, etag], [prevKey, prevEtag]) => {
+    const tab = props.activeTab;
+    if (!tab || key !== prevKey || etag === prevEtag || tab.dirty) return;
+    lspBridges.get(`${tab.rootPath}::${tab.language}`)?.didSave(tab.relativePath, tab.content);
   },
 );
-watch(preview, () => nextTick(layoutEditors));
+watch(
+  () =>
+    props.tabs.map(({ key, dirty, etag, relativePath }) => ({ key, dirty, etag, relativePath })),
+  (tabs, previous) => {
+    const old = new Map(previous.map((tab) => [tab.key, tab]));
+    for (const tab of tabs) {
+      const before = old.get(tab.key);
+      if (!before) continue;
+      if (!tab.dirty && (before.dirty || before.etag !== tab.etag)) {
+        codeVisionController?.invalidateBlame(tab.relativePath);
+      } else if (tab.dirty && !before.dirty) {
+        codeVisionController?.refresh();
+      }
+    }
+  },
+);
+watch(
+  () => props.editorPrefs?.codeVision,
+  () => codeVisionController?.refresh(),
+);
+watch(
+  () => props.breakpoints,
+  () => enhancementsController?.syncPreferences(),
+  { deep: true },
+);
+watch(
+  () => props.gitRevision,
+  () => {
+    codeVisionController?.clearCaches();
+    enhancementsController?.invalidateHeadCache();
+    void enhancementsController?.refresh({ reloadHead: true });
+  },
+  { flush: "post" },
+);
 let disposeLanguages: (() => void) | undefined;
 function resolveTypographyOptions(
   prefs?: EditorTypographyPreferences,
@@ -654,11 +792,7 @@ function applyExtensions() {
   disposeLanguages = registerExtensions(monacoApi, extensions.active.value, (reason) =>
     emit("editor-error", reason),
   );
-  syncMonacoThemeFromDocument(
-    monacoApi,
-    extensions.theme.value,
-    props.editorPrefs?.colorScheme,
-  );
+  syncMonacoThemeFromDocument(monacoApi, extensions.theme.value, props.editorPrefs?.colorScheme);
 }
 
 watch(
@@ -666,6 +800,7 @@ watch(
   (next) => {
     const opts = resolveTypographyOptions(next);
     codeEditor?.updateOptions(opts);
+    enhancementsController?.syncPreferences();
     diffEditor?.updateOptions(opts);
     if (monacoApi) {
       syncMonacoThemeFromDocument(monacoApi, extensions?.theme.value, next?.colorScheme);
@@ -696,6 +831,10 @@ async function formatDocument() {
   const { tabSize, insertSpaces } = model.getOptions();
   formatting.value = true;
   try {
+    if (!parserFor(tab.relativePath)) {
+      await editor.getAction("editor.action.formatDocument")?.run();
+      return;
+    }
     const output = await formatSource(tab.relativePath, model.getValue(), tabSize, !insertSpaces);
     if (
       model.isDisposed() ||
@@ -775,6 +914,18 @@ function ensureTabModel(tab: EditorTabItem): Monaco.editor.ITextModel | null {
   const sub = created.onDidChangeContent((event) => {
     debug.changed(tabKey, event.isFlush);
     if (suppressContentSync) return;
+    if (props.activeTab?.key !== tabKey) {
+      const background = props.tabs.find((item) => item.key === tabKey);
+      if (background) {
+        const key = background.rootPath + "::" + background.language;
+        const doc = key + "::" + background.relativePath;
+        if (lspOpenedDocs.has(doc)) {
+          const version = created.getVersionId();
+          lspOpenedDocs.set(doc, version);
+          lspBridges.get(key)?.didChange(background.relativePath, version, created.getValue());
+        }
+      }
+    }
     emit("content-change", {
       tabKey,
       content: created.getValue(),
@@ -785,8 +936,20 @@ function ensureTabModel(tab: EditorTabItem): Monaco.editor.ITextModel | null {
   return created;
 }
 
-function pruneClosedTabModels(activeTabs: readonly EditorTabItem[]): void {
+function pruneClosedTabModels(
+  activeTabs: readonly EditorTabItem[],
+  previous: readonly EditorTabItem[],
+): void {
   const validKeys = new Set(activeTabs.map((item) => item.key));
+  for (const closedTab of previous) {
+    if (validKeys.has(closedTab.key)) continue;
+    enhancementsController?.invalidateHeadCache(closedTab.relativePath);
+    const key = closedTab.rootPath + "::" + closedTab.language;
+    if (lspOpenedDocs.delete(key + "::" + closedTab.relativePath)) {
+      lspBridges.get(key)?.didClose(closedTab.relativePath);
+      codeVisionController?.clearCaches();
+    }
+  }
   for (const [key, model] of tabModels.entries()) {
     if (validKeys.has(key)) continue;
     debug.forget(key);
@@ -806,11 +969,155 @@ function pruneClosedTabModels(activeTabs: readonly EditorTabItem[]): void {
   }
 }
 
+function resolveModel(model: Monaco.editor.ITextModel) {
+  if (!props.canRead || model.isDisposed()) return null;
+  const tab = props.tabs.find(
+    (item) => item.rootPath === props.currentRootPath && tabModels.get(item.key) === model,
+  );
+  if (!tab) return null;
+  return {
+    rootPath: tab.rootPath,
+    relativePath: tab.relativePath,
+    languageId: model.getLanguageId(),
+  };
+}
+
+function getActiveContext(): ActiveTabEnhancementContext | null {
+  const model = codeEditor?.getModel();
+  if (
+    !model ||
+    !isCodeCanvasVisible.value ||
+    !props.activeTab ||
+    tabModels.get(props.activeTab.key) !== model
+  )
+    return null;
+  const target = resolveModel(model);
+  return target && { ...target, readOnly: !props.activeTabEditable };
+}
+
+function inspectOpenTab(relativePath: string, rootPath: string) {
+  const tab = props.tabs.find(
+    (item) => item.rootPath === rootPath && item.relativePath === relativePath,
+  );
+  if (!tab) return null;
+  return {
+    model: tabModels.get(tab.key) ?? null,
+    readOnly: !props.canWrite || tab.readOnly || tab.isBinary || tab.isTooLarge,
+    conflict: Boolean(tab.conflict),
+    saving: tab.saving,
+  };
+}
+
+async function readPeekFile(rootPath: string, relativePath: string) {
+  const tab = props.tabs.find(
+    (item) =>
+      item.rootPath === rootPath &&
+      item.relativePath === relativePath &&
+      !item.isBinary &&
+      !item.isTooLarge,
+  );
+  if (tab) return tab.content;
+  if (!props.readWorkspaceFile) throw new Error(t("未配置源码读取接口", "File reader unavailable"));
+  return props.readWorkspaceFile(rootPath, relativePath);
+}
+
+function openLocation(target: CodeVisionNavigateTarget | ImplementationLocationItem) {
+  const rootPath = props.currentRootPath;
+  emit("project-open", {
+    path: target.relativePath,
+    line: "lineNumber" in target ? target.lineNumber : target.line,
+    column: target.column,
+    valid: () => props.canRead && props.currentRootPath === rootPath,
+  });
+}
+
+function rollbackHunk(hunk: GitDiffHunk) {
+  if (!enhancementsController?.rollbackActiveHunk(hunk)) {
+    emit("ide-notice", {
+      kind: "warning",
+      message: t("无法回滚，请重新打开变更预览", "Unable to roll back. Reopen the change preview."),
+    });
+  }
+  hunkPopover.value = null;
+}
+
+function bindWorkspaceFeatures(api: typeof Monaco, editor: Monaco.editor.IStandaloneCodeEditor) {
+  ideActions = bindIdeActionsAndAi(api, editor, {
+    rootPath: () => props.currentRootPath,
+    getLspBridge: (languageId, rootPath) => lspBridges.get(`${rootPath}::${languageId}`),
+    resolveRelativePath: (model) => resolveModel(model)?.relativePath ?? null,
+    inspectOpenTab,
+    readFile: props.readWorkspaceFile,
+    writeFile: props.writeWorkspaceFile,
+    isEditable: () => props.canRead && props.canWrite && props.activeTabEditable,
+    onOpenModal: (session) => {
+      aiModalSession.value = session;
+    },
+    onOpenLocation: openLocation,
+    onDiskFilesModified: (paths) => {
+      codeVisionController?.clearCaches();
+      emit("disk-files-modified", paths);
+    },
+    onNotify: (kind, message) => emit("ide-notice", { kind, message }),
+  });
+
+  codeVisionController = bindCodeVision(api, {
+    resolveModel,
+    isDirty: (target) =>
+      Boolean(
+        props.tabs.find(
+          (tab) => tab.rootPath === target.rootPath && tab.relativePath === target.relativePath,
+        )?.dirty,
+      ),
+    getLspBridge: (target) => lspBridges.get(`${target.rootPath}::${target.languageId ?? ""}`),
+    fetchGitBlame: (target) => props.fetchGitBlame?.(target) ?? Promise.resolve(null),
+    enabled: () => ({
+      references: props.editorPrefs?.codeVision ?? true,
+      gitBlame: props.editorPrefs?.codeVision ?? true,
+    }),
+    onPeekLocations: (payload) => {
+      codeVisionPeek.value = payload;
+    },
+    onPeekCommit: (payload) => {
+      codeVisionPeek.value = payload;
+    },
+  });
+
+  enhancementsController = bindEditorEnhancements(api, editor, {
+    getActiveContext,
+    resolveModelContext: (model) => {
+      const target = resolveModel(model);
+      return (
+        target && { ...target, bridge: lspBridges.get(`${target.rootPath}::${target.languageId}`) }
+      );
+    },
+    fetchHeadContent: (ctx) => props.fetchGitHeadContent?.(ctx) ?? Promise.resolve(null),
+    stickyScrollEnabled: () => props.editorPrefs?.stickyScroll ?? true,
+    inlayHintsEnabled: () => props.editorPrefs?.inlayHints ?? true,
+    unitTestGutterEnabled: () => !props.embedded,
+    getActiveBreakpointLines: () =>
+      (props.breakpoints ?? [])
+        .filter((bp) => bp.enabled && bp.relativePath === props.activeTab?.relativePath)
+        .map((bp) => bp.line),
+    onOpenHunkPopover: (payload) => {
+      hunkPopover.value = payload;
+    },
+    onCloseHunkPopover: () => {
+      hunkPopover.value = null;
+    },
+    onRunUnitTest: (test, ctx) => props.runUnitTest?.(test, ctx) ?? false,
+  });
+}
+
 function syncActiveEditorBinding(): void {
   if (!monacoApi || !codeEditor || !diffEditor) return;
   const tab = props.activeTab;
 
-  if (currentBoundTabKey && currentBoundTabKey !== tab?.key && codeEditor.getModel()) {
+  if (
+    currentBoundTabKey &&
+    (currentBoundTabKey !== tab?.key || tab?.viewMode === "diff") &&
+    codeEditor.getModel()
+  ) {
     const state = codeEditor.saveViewState();
     // Monaco 0.52.2 在恢复旧的同词高亮时会取消新模型正在等待的请求。
     // 高亮随光标重算，只保存滚动、选区、折叠等可恢复状态。
@@ -837,6 +1144,7 @@ function syncActiveEditorBinding(): void {
   diffEditor.updateOptions({ readOnly: !editable });
 
   if (tab.viewMode === "diff") {
+    codeEditor.setModel(null);
     const originalText =
       tab.diffSource === "conflict"
         ? (tab.conflict?.diskContent ?? "")
@@ -1050,13 +1358,19 @@ onMounted(() => {
   // Monaco 0.52 在短文件整段替换后可能按旧折叠区间取行。首行可见时无需固定标题。
   function bindStickyScroll(editor: Monaco.editor.ICodeEditor) {
     let active = false;
-    editor.onDidScrollChange((event) => {
-      if (!event.scrollTopChanged) return;
-      const enabled = event.scrollTop > 0;
+    const sync = (scrollTop: number) => {
+      const enabled = Boolean(props.editorPrefs?.stickyScroll ?? true) && scrollTop > 0;
       if (active === enabled) return;
       active = enabled;
-      editor.updateOptions({ stickyScroll: { enabled } });
+      editor.updateOptions({ stickyScroll: { enabled, maxLineCount: 4 } });
+    };
+    editor.onDidScrollChange((event) => {
+      if (event.scrollTopChanged) sync(event.scrollTop);
     });
+    watch(
+      () => props.editorPrefs?.stickyScroll,
+      () => sync(editor.getScrollTop()),
+    );
   }
   if (codeHostRef.value) {
     codeEditor = api.editor.create(codeHostRef.value, {
@@ -1074,8 +1388,10 @@ onMounted(() => {
         client: ctx?.client ?? null,
         isFileInWorkspace: (uri) => {
           const activeModel = codeEditor?.getModel();
-          return Boolean(activeModel && activeModel.uri.toString() === uri.toString()) ||
-            Array.from(tabModels.values()).some((m) => m.uri.toString() === uri.toString());
+          return (
+            Boolean(activeModel && activeModel.uri.toString() === uri.toString()) ||
+            Array.from(tabModels.values()).some((m) => m.uri.toString() === uri.toString())
+          );
         },
       };
     });
@@ -1090,7 +1406,7 @@ onMounted(() => {
       }
     });
     syncDapDecorations();
-    bindStickyScroll(codeEditor);
+    bindWorkspaceFeatures(api, codeEditor);
     if (!props.embedded) {
       codeEditor.addAction({
         id: "harbor.toggleBreakpoint",
@@ -1235,9 +1551,9 @@ useProjectChecking(
 );
 
 watch(
-  () => props.tabs,
-  (nextTabs) => {
-    pruneClosedTabModels(nextTabs);
+  () => props.tabs.slice(),
+  (nextTabs, previous) => {
+    pruneClosedTabModels(nextTabs, previous);
   },
 );
 
@@ -1289,6 +1605,9 @@ watch(
   { flush: "post" },
 );
 onBeforeUnmount(() => {
+  ideActions?.dispose();
+  codeVisionController?.dispose();
+  enhancementsController?.dispose();
   disposeAllLsp();
   disposeDebugHover?.dispose();
   disposeLanguages?.();
@@ -1414,11 +1733,11 @@ onBeforeUnmount(() => {
           v-if="isCodeCanvasVisible"
           class="cs-tabbar-tool-btn"
           type="button"
-          aria-label="格式化文档"
+          :aria-label="t('格式化文档', 'Format document')"
           :title="
-            !parserFor(activeTab?.relativePath ?? '')
-              ? '当前语言暂无格式化器'
-              : '格式化文档 (Shift+Alt+F)'
+            hasFormatter
+              ? t('格式化文档 (Shift+Alt+F)', 'Format document (Shift+Alt+F)')
+              : t('当前语言暂无格式化器', 'No formatter for this language')
           "
           :disabled="!canFormat"
           @click="formatDocument"
@@ -1633,5 +1952,33 @@ onBeforeUnmount(() => {
       </div>
       <div v-show="isDiffCanvasVisible" ref="diffHostRef" class="cs-monaco-host" />
     </div>
+    <AiCodeActionModal
+      :open="!!aiModalSession"
+      :session="aiModalSession"
+      :invoke-ai="invokeAi"
+      @close="aiModalSession = null"
+      @select-implementation="openLocation"
+      @notify="emit('ide-notice', $event)"
+    />
+    <CodeVisionPeekModal
+      :request="codeVisionPeek"
+      :root-path="currentRootPath"
+      :read-file="readPeekFile"
+      :load-commit-detail="loadCommitDetail"
+      @close="codeVisionPeek = null"
+      @navigate="openLocation"
+    />
+    <GutterHunkPopover
+      :visible="!!hunkPopover"
+      :hunk="hunkPopover?.hunk ?? null"
+      :hunk-index="hunkPopover?.hunkIndex"
+      :total-hunks="hunkPopover?.totalHunks"
+      :anchor="hunkPopover?.anchor"
+      :read-only="!activeTabEditable || hunkPopover?.readOnly"
+      @close="hunkPopover = null"
+      @navigate="enhancementsController?.navigateHunk($event)"
+      @rollback="rollbackHunk"
+      @error="emit('ide-notice', { kind: 'error', message: $event })"
+    />
   </main>
 </template>
