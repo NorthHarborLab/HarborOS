@@ -34,4 +34,9 @@ bash scripts/verify/verify-harbor-os.sh
 
 ## 许可协议
 
-本项目采用 **MIT + NO CLAUDE License (MITNC-1.0)**（`SPDX-License-Identifier: LicenseRef-MITNC-1.0`），完整条款见 [LICENSE](LICENSE)。
+本项目采用基于 **MIT + NO CLAUDE License (MITNC-1.0)** 扩展的自定义许可协议（见 [LICENSE](LICENSE)）：
+
+- 个人自托管、学习与非商业研究可免费使用与修改（受第 2 条 `NO CLAUDE EXCLUSION` 限制）；
+- **商用前置要求**：任何商业用途（包括但不限于商业产品集成、SaaS/托管服务、收费分发或企业营利性生产部署）**必须提前联系仓库拥有者获取书面授权**：
+  - 仓库拥有者：[NorthHarborLab](https://github.com/NorthHarborLab)
+  - 联系邮箱：`hopeyan788@gmail.com`

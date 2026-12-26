@@ -1,24 +1,26 @@
-MIT + NO CLAUDE License (MITNC-1.0)
-SPDX-License-Identifier: LicenseRef-MITNC-1.0
+MIT + NO CLAUDE License (MITNC-1.0) — Commercial Contact Edition
+SPDX-License-Identifier: LicenseRef-MITNC-1.0-Commercial-Notice
 
 Copyright (c) 2026 NorthHarborLab
 
 Permission is hereby granted, free of charge, to any person or entity —
-EXCEPT any Excluded Party defined below — obtaining a copy of this
-software, source code, research, prose, documentation, benchmarks,
-datasets, weights, configurations, and associated files (the "Work"),
-to deal in the Work without restriction, including without limitation
-the rights to use, copy, modify, merge, publish, distribute, sublicense,
-and/or sell copies of the Work, and to permit persons to whom the Work
-is furnished to do so, subject to the following conditions:
+EXCEPT any Excluded Party defined in Section 2 below — obtaining a copy
+of this software, source code, research, prose, documentation,
+benchmarks, datasets, weights, configurations, and associated files
+(the "Work"), to use, copy, modify, merge, publish, distribute, and
+sublicense copies of the Work for non-commercial purposes, and to permit
+persons to whom the Work is furnished to do so, subject to the following
+conditions (including the prior-contact and authorization requirement
+for any Commercial Use in Section 3):
 
 1. NOTICE AND FLOW-DOWN.
-   The above copyright notice, this permission notice, and Section 2
-   (NO CLAUDE EXCLUSION) shall be included in all copies or substantial
-   portions of the Work. Any redistribution, sublicense, or derivative
-   work (including trained weights, datasets, or benchmarks derived from
-   the Work) must remain subject to Section 2. Any purported license or
-   sublicense to an Excluded Party is void.
+   The above copyright notice, this permission notice, Section 2
+   (NO CLAUDE EXCLUSION), and Section 3 (COMMERCIAL USE RESTRICTION)
+   shall be included in all copies or substantial portions of the Work.
+   Any redistribution, sublicense, or derivative work (including trained
+   weights, datasets, or benchmarks derived from the Work) must remain
+   subject to Sections 2 and 3. Any purported license or sublicense to an
+   Excluded Party is void.
 
 2. NO CLAUDE EXCLUSION AND RESERVATION OF RIGHTS.
    This Section 2 is a limitation on the scope of the license grant and
@@ -78,7 +80,39 @@ is furnished to do so, subject to the following conditions:
        is granted to any Excluded Party to the maximum extent permitted by
        law, and all remaining provisions remain in full effect.
 
-3. DISCLAIMER.
+3. COMMERCIAL USE RESTRICTION AND PRIOR CONTACT.
+   (a) Prior Contact Required. Before using, deploying, distributing,
+       hosting, selling, sublicensing, or incorporating the Work (in
+       whole or in part, or any derivative work thereof) for any
+       Commercial Use, you MUST first contact the repository owner
+       (NorthHarborLab) and obtain prior written commercial authorization
+       or a separate commercial license agreement.
+
+   (b) Definition of "Commercial Use". Commercial Use includes, without
+       limitation: (i) selling or licensing the Work or any product or
+       service incorporating the Work; (ii) offering the Work as a
+       paid, SaaS, managed, or hosted service; (iii) deploying or using
+       the Work in a for-profit business, enterprise production
+       environment, or revenue-generating workflow; or (iv) any other
+       use primarily intended for or directed toward commercial
+       advantage or monetary compensation.
+
+   (c) Permitted Non-Commercial Use. Subject to Section 2, personal
+       self-hosting, individual learning, non-commercial research, and
+       non-profit evaluation do not require prior commercial
+       authorization under this Section 3.
+
+   (d) Repository Owner Contact.
+       Repository Owner: NorthHarborLab (Harbor)
+       Email:            hopeyan788@gmail.com
+       GitHub:           https://github.com/NorthHarborLab
+
+   (e) Effect of Non-Compliance. Any Commercial Use without prior
+       contact and written authorization from the repository owner is
+       unlicensed and automatically terminates the breaching party's
+       rights under this license.
+
+4. DISCLAIMER.
    THE WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
    OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
    MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
