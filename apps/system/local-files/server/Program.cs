@@ -1,0 +1,128 @@
+global using System.Text.Json;
+global using System.Text.Json.Nodes;
+global using Harbor.AppSdk;
+global using static Harbor.Files.Server.HostFileOperationKind;
+using System.Text.Json.Serialization;
+
+namespace Harbor.Files.Server;
+
+/// <summary>
+/// 绑定应用套接字并统一校验网关身份
+/// </summary>
+internal static class Program
+{
+    /// <summary>
+    /// 应用私有数据路径
+    /// </summary>
+    internal static readonly string DataDirectory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(
+        Environment.GetEnvironmentVariable(HarborAppHost.EnvAppDataDir) ?? throw new InvalidOperationException()));
+
+    /// <summary>
+    /// 挂载桶根目录
+    /// </summary>
+    internal static readonly string BucketDirectory = Path.Combine(DataDirectory, "buckets");
+
+    /// <summary>
+    /// 注册原生文件接口
+    /// </summary>
+    /// <param name="args">进程参数</param>
+    public static void Main(string[] args)
+    {
+        var builder = HarborAppHost.CreateSlimSocketBuilder(args);
+        using var sdk = HarborKernelSdkClient.CreateFromEnvironment();
+        Directory.CreateDirectory(DataDirectory);
+        builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.TypeInfoResolverChain.Insert(0, FilesJson.Default));
+        var app = builder.Build();
+        foreach (var route in new[]
+        {
+            "GET places", "GET entries", "GET tree", "GET properties", "POST calculate-size", "GET content", "PUT content",
+            "POST directories", "POST rename", "POST copy", "POST move", "POST permissions", "POST delete",
+            "GET delete-jobs", "GET delete-jobs/{id}", "GET trash", "GET trash/policy", "PUT trash/policy",
+            "POST trash/restore", "POST trash/purge", "GET index/status", "POST index/scan", "PUT index/ignore-rules",
+            "DELETE index/roots", "GET search", "GET index/search", "POST index/sizes",
+            "POST uploads", "GET uploads/{id}", "DELETE uploads/{id}", "PUT uploads/{id}/parts/{partNumber}",
+            "POST uploads/{id}/complete", "POST download-tickets", "GET download/{ticket}", "POST media-tickets",
+            "GET media/{ticket}", "GET archives/entries", "POST archives/compress", "POST archives/extract",
+            "GET archives/jobs/{id}", "POST archives/jobs/{id}/cancel", "GET buckets", "GET buckets/list",
+            "GET buckets/entries", "GET buckets/tree", "GET buckets/stat", "GET buckets/text", "PUT buckets/text",
+            "POST buckets/directories", "POST buckets/uploads", "POST buckets/rename", "POST buckets/delete",
+            "POST buckets/copy", "POST buckets/move", "POST buckets/media-tickets", "POST buckets/download-tickets",
+            "POST buckets/share-links", "POST buckets/from-local", "POST buckets/to-local", "GET buckets/jobs/{id}",
+            "POST buckets/jobs/{id}/cancel"
+        })
+        {
+            var parts = route.Split(' ');
+            RequestDelegate handler = ctx => Handle(ctx, parts[1]);
+            app.MapMethods("/" + parts[1], [parts[0]], handler);
+        }
+        app.Run();
+    }
+
+    /// <summary>
+    /// 解析网关账号并流式返回数据或本地化错误
+    /// </summary>
+    /// <param name="ctx">请求上下文</param>
+    /// <param name="action">路由操作</param>
+    /// <returns>响应任务</returns>
+    private static async Task Handle(HttpContext ctx, string action)
+    {
+        var english = ctx.Request.Headers.AcceptLanguage.ToString().StartsWith("en", StringComparison.OrdinalIgnoreCase);
+        try
+        {
+            var caller = HarborAppHost.RequireCaller(ctx);
+            var req = ctx.Request;
+            var part = action.Contains("/parts/");
+            var raw = part && !req.HasJsonContentType();
+            var body = !raw && !HttpMethods.IsGet(req.Method) && (req.ContentLength > 0 || req.Headers.ContainsKey("Transfer-Encoding"))
+                ? await JsonSerializer.DeserializeAsync(req.Body, FilesJson.Default.JsonObject, ctx.RequestAborted) ?? throw new JsonException()
+                : new JsonObject();
+            var api = new FileApi(caller, req, body, english);
+            if (action is "media/{ticket}" or "download/{ticket}")
+            {
+                ctx.Response.Headers.XContentTypeOptions = "nosniff";
+                ctx.Response.Headers.ContentSecurityPolicy = "sandbox; default-src 'none'";
+                ctx.Response.Headers.CacheControl = "private, no-store";
+            }
+            var result = await api.Dispatch(action, raw ? req.Body : null, ctx.RequestAborted);
+            await result.ExecuteAsync(ctx);
+        }
+        catch (Exception ex) when (!ctx.Response.HasStarted && !ctx.RequestAborted.IsCancellationRequested)
+        {
+            var (status, code, zh, en) = ex switch
+            {
+                FileFault f => (f.StatusCode, f.ErrorCode, f.Message, f.ErrorCode switch
+                {
+                    "sudo_elevation_required" => "Sudo elevation required",
+                    "file_changed" => "File changed. Refresh and retry",
+                    "file_exists" => "Target already exists",
+                    "file_missing" or "not_found" => "Item not found",
+                    "upload_incomplete" => "Missing upload parts",
+                    _ => f.StatusCode == 403 ? "Access denied" : "File operation failed (" + f.ErrorCode + ")"
+                }),
+                UnauthorizedAccessException => (403, "access_denied", "拒绝访问", "Access denied"),
+                FileNotFoundException or DirectoryNotFoundException => (404, "file_missing", "文件不存在", "File not found"),
+                InvalidDataException or EndOfStreamException or JsonException or FormatException or ArgumentException
+                    or OverflowException or BadHttpRequestException => (400, "file_invalid", "请求参数或数据无效", "Invalid input"),
+                IOException => (409, "file_conflict", "文件操作冲突", "File operation conflict"),
+                _ => (500, "file_failed", "文件操作失败", "File operation failed")
+            };
+            if (status == 500)
+            {
+                ctx.RequestServices.GetRequiredService<ILogger<FileApi>>().LogError(ex, "文件操作失败 {Action}", action);
+            }
+            ctx.Response.StatusCode = status;
+            await ctx.Response.WriteAsJsonAsync(new HarborSdkErrorResponse(code, english ? en : zh),
+                HarborAppSdkJsonContext.Default.HarborSdkErrorResponse);
+        }
+    }
+}
+
+/// <summary>
+/// 文件接口编译期序列化元数据
+/// </summary>
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSerializable(typeof(JsonObject))]
+[JsonSerializable(typeof(JsonArray))]
+[JsonSerializable(typeof(string[]))]
+[JsonSerializable(typeof(HostFileOperationResponse))]
+internal partial class FilesJson : JsonSerializerContext;

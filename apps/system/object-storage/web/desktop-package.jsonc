@@ -1,0 +1,34 @@
+{
+  "id": "object-storage",
+  "packageName": "@harbor/object-storage",
+  "menuId": "storage.bucket",
+  "name": "对象存储",
+  "description": "统一配置对象存储供应商、逻辑桶、逐用户访问权限（只读、仅上传投递箱、读写与删除）、只读对象缓存状态及后台清理策略",
+  "icon": "harbor:object-storage",
+  "version": "1.0.2",
+  "entry": "index.html",
+  "protocolVersion": 1,
+  "permissionMode": "any",
+  "permissions": ["storage.bucket/read", "storage.provider/read"],
+  "optionalPermissions": [
+    "storage.bucket/create",
+    "storage.bucket/edit",
+    "storage.bucket/delete",
+    "storage.provider/create",
+    "storage.provider/edit",
+    "storage.provider/delete",
+    "storage.provider/test",
+    "secret.vault/read",
+    "storage.file/read",
+    "storage.file/edit"
+  ],
+  "storageManagement": "object-storage",
+  "defaultSize": {
+    "width": 1120,
+    "height": 720
+  },
+  "minSize": {
+    "width": 780,
+    "height": 520
+  }
+}

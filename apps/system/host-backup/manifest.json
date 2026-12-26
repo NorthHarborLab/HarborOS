@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "host-backup",
+  "name": "系统备份",
+  "description": "创建、校验与下载系统在线备份归档",
+  "version": "2.1.0",
+  "icon": "harbor:host-backup",
+  "webEntry": "index.html",
+  "defaultSize": { "width": 1240, "height": 780 },
+  "minSize": { "width": 820, "height": 520 },
+  "backend": { "entrypoint": "harbor-backup-server", "idleTimeoutSeconds": 300 },
+  "capabilities": [
+    "host.exec",
+    "secrets.read",
+    "secrets.write",
+    "audit.write",
+    "notifications.send"
+  ],
+  "locales": {
+    "zh-CN": {
+      "name": "系统备份",
+      "description": "创建、校验与下载系统在线备份归档"
+    },
+    "en-US": {
+      "name": "Harbor Backup",
+      "description": "Encrypted online backup archives and verification"
+    }
+  }
+}

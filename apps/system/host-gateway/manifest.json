@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "id": "host-gateway",
+  "name": "网关管理",
+  "description": "管理反向代理路由与配置预览",
+  "version": "1.2.0",
+  "icon": "harbor:host-gateway",
+  "webEntry": "index.html",
+  "defaultSize": { "width": 1260, "height": 800 },
+  "minSize": { "width": 820, "height": 520 },
+  "backend": { "entrypoint": "harbor-gateway-server", "idleTimeoutSeconds": 300 },
+  "capabilities": ["host.exec", "host.network", "secrets.read", "audit.write"],
+  "intents": [
+    {
+      "id": "open-proxy-port",
+      "name": "反向代理",
+      "description": "在网关管理中预填上游端口",
+      "locales": {
+        "zh-CN": { "name": "反向代理", "description": "在网关管理中预填上游端口" },
+        "en-US": { "name": "Reverse Proxy", "description": "Prefill upstream port in Harbor Gateway" }
+      }
+    }
+  ],
+  "locales": {
+    "zh-CN": {
+      "name": "网关管理",
+      "description": "管理反向代理路由与配置预览"
+    },
+    "en-US": {
+      "name": "Harbor Gateway",
+      "description": "Reverse proxy routes and configuration preview"
+    }
+  }
+}
