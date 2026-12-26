@@ -38,9 +38,11 @@ public sealed record HostTpmSealResult(
 /// </summary>
 /// <param name="PrivateBlobBase64">Base64 编码的 TPM2B_PRIVATE 主体</param>
 /// <param name="PublicBlobBase64">Base64 编码的 TPM2B_PUBLIC 主体</param>
+/// <param name="AuthorizationBase64">可选的 Base64 编码密封对象授权值</param>
 public sealed record HostTpmUnsealRequest(
     string PrivateBlobBase64,
-    string PublicBlobBase64);
+    string PublicBlobBase64,
+    string? AuthorizationBase64 = null);
 
 /// <summary>
 /// 描述 TPM 2.0 解封输出的秘密字节

@@ -79,7 +79,8 @@ public sealed partial class KernelSdkSocketHost
         using var request = new HttpRequestMessage(HttpMethod.Post, url);
         if (!string.IsNullOrWhiteSpace(keyRef))
         {
-            var token = await secretVault.TryResolveSecretByKeyAsync(keyRef, null, ct) ?? throw new InvalidDataException();
+            var rawToken = await secretVault.TryResolveReferenceAsync(keyRef, null, ct);
+            var token = Harbor.Kernel.SystemTools.SecretVaultService.ExtractCredentialField(rawToken, "apiKey", "api_key", "token", "value") ?? throw new InvalidDataException();
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         }
         request.Content = JsonContent.Create(body, KernelJsonContext.Default.JsonObject);

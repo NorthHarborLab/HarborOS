@@ -135,3 +135,28 @@ it("blocks calls after disposal", async () => {
   await expect(createSelfServiceBridge(opts).state()).rejects.toMatchObject({ status: 403 });
   expect(http).not.toHaveBeenCalled();
 });
+
+it("wires Telegram binding start, verify, and unbind endpoints", async () => {
+  const challenge = {
+    botUsername: "harbor_bot",
+    botDisplayName: "Harbor Bot",
+    bindingCode: "HB-ABCDEFGH23",
+    startCommand: "/start HB-ABCDEFGH23",
+    deepLinkUrl: "https://t.me/harbor_bot?start=HB-ABCDEFGH23",
+    expiresAt: "2026-12-26T10:00:00.000Z",
+  };
+  const verified = {
+    bound: true,
+    telegramUsername: "demo_user",
+    telegramDisplayName: "Demo",
+    telegramBoundAt: "2026-12-26T09:55:00.000Z",
+  };
+  reply(challenge, verified, undefined);
+  const bridge = createSelfServiceBridge(options());
+  expect(await bridge.startTelegramBinding()).toEqual(challenge);
+  expect(await bridge.verifyTelegramBinding()).toEqual(verified);
+  await bridge.unbindTelegram();
+  check(0, "POST", "/api/auth/telegram-binding/start");
+  check(1, "POST", "/api/auth/telegram-binding/verify");
+  check(2, "DELETE", "/api/auth/telegram-binding");
+});

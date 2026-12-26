@@ -97,7 +97,8 @@ public static class KernelApplication
         builder.Services.AddSingleton(sp => new SecretVaultService(sp.GetRequiredKeyedService<SqliteDatabase>("Secrets"), keys.Vault));
         builder.Services.AddSingleton(sp => new CronSchedulerService(sp.GetRequiredService<SqliteDatabase>(),
             sp.GetRequiredKeyedService<SqliteDatabase>("Ops"), sp.GetRequiredService<HttpClient>(),
-            sp.GetRequiredService<RollingAuditStore>(), sp.GetRequiredService<ILogger<CronSchedulerService>>(), sp.GetRequiredService<AppProcessSupervisor>()));
+            sp.GetRequiredService<RollingAuditStore>(), sp.GetRequiredService<ILogger<CronSchedulerService>>(),
+            sp.GetRequiredService<AppProcessSupervisor>(), sp.GetRequiredService<TelegramNotificationService>()));
         builder.Services.AddHostedService(sp => sp.GetRequiredService<CronSchedulerService>());
         builder.Services.AddSingleton<HostResourceMonitor>();
         builder.Services.AddSingleton<LocalFileSqliteIndexService>();
@@ -108,6 +109,7 @@ public static class KernelApplication
         builder.Services.AddSingleton<AppProcessSupervisor>();
 
         builder.Services.AddSingleton<FileGrantStore>();
+        builder.Services.AddSingleton<TelegramNotificationService>();
         builder.Services.AddSingleton<AiCliService>();
         builder.Services.AddSingleton<KernelSdkSocketHost>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<KernelSdkSocketHost>());
@@ -146,14 +148,15 @@ public static class KernelApplication
             {
                 if (await tx.QueryScalarInt64Async("SELECT count(*) FROM notification_channels", cancellationToken: ct) == 0)
                 {
-                    foreach (var (kind, name) in new[] { ("smtp", "SMTP 邮件通知"), ("telegram", "Telegram 机器人"), ("webhook", "Webhook 回调") })
+                    foreach (var (code, kind, name) in new[] { ("email", "smtp", "SMTP 邮件通知"), ("telegram", "telegram", "Telegram 机器人"), ("webhook", "webhook", "Webhook 回调") })
                     {
                         await tx.ExecuteAsync("""
-                            INSERT INTO notification_channels(id,name,kind,endpoint_or_target,enabled,created_at_ms,updated_at_ms)
-                            VALUES($id,$name,$kind,'',0,$now,$now)
+                            INSERT INTO notification_channels(id,code,name,kind,endpoint_or_target,settings_json,enabled,created_at_ms,updated_at_ms)
+                            VALUES($id,$code,$name,$kind,'','{}',0,$now,$now)
                             """, p =>
                         {
                             p.AddWithValue("$id", SnowflakeId.NewId());
+                            p.AddWithValue("$code", code);
                             p.AddWithValue("$name", name);
                             p.AddWithValue("$kind", kind);
                             p.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());

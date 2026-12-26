@@ -38,6 +38,9 @@ internal sealed partial class CoreApi
         routes.MapDelete("/auth/sudo", invoke(api => api.RevokeSudo()));
         routes.MapGet("/auth/profile", invoke(api => api.WithAccess(null, api.Profile)));
         routes.MapPut("/auth/profile", invoke(async api => await api.SaveProfile(await api.Read(KernelJsonContext.Default.UpdateProfileRequest))));
+        routes.MapPost("/auth/telegram-binding/start", invoke(api => api.WithAccess(null, api.StartTelegramBinding)));
+        routes.MapPost("/auth/telegram-binding/verify", invoke(api => api.WithAccess(null, api.VerifyTelegramBinding, "profile.telegram-bound")));
+        routes.MapDelete("/auth/telegram-binding", invoke(api => api.WithAccess(null, api.UnbindTelegram, "profile.telegram-unbound")));
         routes.MapGet("/auth/avatar", invoke(api => api.WithAccess(null, api.Avatar)));
         routes.MapPut("/auth/avatar", invoke(api => api.WithAccess(null, api.UploadAvatar)));
         routes.MapDelete("/auth/avatar", invoke(api => api.SaveAvatar(null)));
@@ -527,13 +530,178 @@ internal sealed partial class CoreApi
     {
         var account = User.Profile;
         var profile = await db.QuerySingleOrDefaultAsync("""
-            SELECT email,phone,birthday,notification_policy_json,avatar_bytes IS NOT NULL,avatar_mime,updated_at_ms
+            SELECT email,phone,birthday,notification_policy_json,avatar_bytes IS NOT NULL,avatar_mime,updated_at_ms,
+                telegram_chat_id,telegram_username,telegram_display_name,telegram_bound_at_ms
             FROM account_profiles WHERE account_id=$id
-            """, r => new ProfileResponse(account, account.DisplayName, r.GetNullableString(0), r.GetNullableString(1),
-                r.GetNullableString(2), r.GetNullableString(3), r.GetBoolean(4), r.GetNullableString(5), r.GetInt64(6)),
+            """, r => new ProfileResponse(
+                account,
+                account.DisplayName,
+                r.GetNullableString(0),
+                r.GetNullableString(1),
+                r.GetNullableString(2),
+                r.GetNullableString(3),
+                r.GetBoolean(4),
+                r.GetNullableString(5),
+                r.GetInt64(6),
+                !string.IsNullOrWhiteSpace(r.GetNullableString(7)),
+                r.GetNullableString(8),
+                r.GetNullableString(9),
+                r.GetNullableInt64(10)),
             p => p.AddWithValue("$id", account.Id), Ct);
         return Results.Json(profile ?? new ProfileResponse(account, account.DisplayName, null, null, null, null, false, null, null),
             KernelJsonContext.Default.ProfileResponse);
+    }
+
+    /// <summary>
+    /// 生成一次性 Telegram 私聊绑定口令与深链
+    /// </summary>
+    /// <returns>绑定挑战信息</returns>
+    private async Task<IResult> StartTelegramBinding()
+    {
+        var telegram = context.RequestServices.GetRequiredService<Harbor.Kernel.SystemTools.TelegramNotificationService>();
+        string botUsername;
+        string botDisplayName;
+        try
+        {
+            (botUsername, botDisplayName) = await telegram.GetBotProfileAsync(Ct);
+        }
+        catch (Harbor.Kernel.SystemTools.TelegramOperationException ex)
+        {
+            return Error(ex.StatusCode, ex.Code);
+        }
+
+        var now = Now;
+        var expiresAt = now + (long)TimeSpan.FromMinutes(10).TotalMilliseconds;
+        var code = "HB-" + RandomNumberGenerator.GetString("ABCDEFGHJKLMNPQRSTUVWXYZ23456789", 10);
+        await db.ExecuteWriteAsync("""
+            INSERT INTO account_profiles(account_id,telegram_pending_code,telegram_pending_created_at_ms,telegram_pending_expires_at_ms,updated_at_ms)
+            VALUES($id,$code,$created,$expires,$now)
+            ON CONFLICT(account_id) DO UPDATE SET
+                telegram_pending_code=$code,
+                telegram_pending_created_at_ms=$created,
+                telegram_pending_expires_at_ms=$expires,
+                updated_at_ms=$now
+            """, p =>
+        {
+            p.AddWithValue("$id", User.Profile.Id);
+            p.AddWithValue("$code", code);
+            p.AddWithValue("$created", now);
+            p.AddWithValue("$expires", expiresAt);
+            p.AddWithValue("$now", now);
+        }, Ct);
+
+        context.Response.Headers.CacheControl = "no-store";
+        var dto = new TelegramBindingChallengeDto(
+            botUsername,
+            botDisplayName,
+            code,
+            $"/start {code}",
+            $"https://t.me/{botUsername}?start={Uri.EscapeDataString(code)}",
+            DateTimeOffset.FromUnixTimeMilliseconds(expiresAt).ToString("O"));
+        return Results.Json(dto, KernelJsonContext.Default.TelegramBindingChallengeDto);
+    }
+
+    /// <summary>
+    /// 在机器人最近私聊中核验一次性绑定口令并持久化绑定身份
+    /// </summary>
+    /// <returns>绑定核验结果</returns>
+    private async Task<IResult> VerifyTelegramBinding()
+    {
+        var pending = await db.QuerySingleOrDefaultAsync("""
+            SELECT telegram_pending_code,telegram_pending_created_at_ms,telegram_pending_expires_at_ms
+            FROM account_profiles WHERE account_id=$id
+            """, r => (Code: r.GetNullableString(0), CreatedAt: r.GetNullableInt64(1), ExpiresAt: r.GetNullableInt64(2)),
+            p => p.AddWithValue("$id", User.Profile.Id), Ct);
+        if (string.IsNullOrWhiteSpace(pending.Code) || pending.CreatedAt is not { } createdAt ||
+            pending.ExpiresAt is not { } expiresAt || expiresAt <= Now)
+        {
+            return Error(409, "telegram-binding-expired");
+        }
+
+        var telegram = context.RequestServices.GetRequiredService<Harbor.Kernel.SystemTools.TelegramNotificationService>();
+        (bool Matched, string? ChatId, string? Username, string? DisplayName) match;
+        try
+        {
+            match = await telegram.MatchBindingAsync(
+                pending.Code,
+                createdAt,
+                $"{User.Profile.DisplayName} (@{User.Profile.Username})",
+                Ct);
+        }
+        catch (Harbor.Kernel.SystemTools.TelegramOperationException ex)
+        {
+            return Error(ex.StatusCode, ex.Code);
+        }
+
+        if (!match.Matched)
+        {
+            return Results.Json(
+                new TelegramBindingVerifyDto(false, null, null, null),
+                KernelJsonContext.Default.TelegramBindingVerifyDto);
+        }
+
+        if (string.IsNullOrWhiteSpace(match.ChatId))
+        {
+            return Error(503, "notification_telegram_unavailable");
+        }
+
+        var boundAt = Now;
+        var saved = await db.ExecuteWriteAsync("""
+            UPDATE account_profiles SET
+                telegram_chat_id=$chat,
+                telegram_username=$user,
+                telegram_display_name=$display,
+                telegram_bound_at_ms=$boundAt,
+                telegram_pending_code=NULL,
+                telegram_pending_created_at_ms=NULL,
+                telegram_pending_expires_at_ms=NULL,
+                updated_at_ms=$boundAt
+            WHERE account_id=$id AND telegram_pending_code=$code AND telegram_pending_created_at_ms=$created AND telegram_pending_expires_at_ms>$boundAt
+            """, p =>
+        {
+            p.AddWithValue("$chat", match.ChatId);
+            p.AddWithValue("$user", (object?)match.Username ?? DBNull.Value);
+            p.AddWithValue("$display", (object?)match.DisplayName ?? DBNull.Value);
+            p.AddWithValue("$boundAt", boundAt);
+            p.AddWithValue("$id", User.Profile.Id);
+            p.AddWithValue("$code", pending.Code);
+            p.AddWithValue("$created", createdAt);
+        }, Ct);
+        if (saved == 0)
+        {
+            return Error(409, "telegram-binding-expired");
+        }
+
+        AuditTarget = User.Profile.Id;
+        return Results.Json(
+            new TelegramBindingVerifyDto(true, match.Username, match.DisplayName, DateTimeOffset.FromUnixTimeMilliseconds(boundAt).ToString("O")),
+            KernelJsonContext.Default.TelegramBindingVerifyDto);
+    }
+
+    /// <summary>
+    /// 解除当前账号的 Telegram 绑定与待核验口令
+    /// </summary>
+    /// <returns>无内容响应</returns>
+    private async Task<IResult> UnbindTelegram()
+    {
+        AuditTarget = User.Profile.Id;
+        await db.ExecuteWriteAsync("""
+            UPDATE account_profiles SET
+                telegram_chat_id=NULL,
+                telegram_username=NULL,
+                telegram_display_name=NULL,
+                telegram_bound_at_ms=NULL,
+                telegram_pending_code=NULL,
+                telegram_pending_created_at_ms=NULL,
+                telegram_pending_expires_at_ms=NULL,
+                updated_at_ms=$now
+            WHERE account_id=$id
+            """, p =>
+        {
+            p.AddWithValue("$id", User.Profile.Id);
+            p.AddWithValue("$now", Now);
+        }, Ct);
+        return Results.NoContent();
     }
 
     /// <summary>

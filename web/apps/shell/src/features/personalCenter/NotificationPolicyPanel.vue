@@ -13,6 +13,7 @@ import {
   policySnapshot,
   profileError,
 } from "./definitions";
+import TelegramAccount from "./TelegramAccount.vue";
 
 const props = defineProps<{
   self: DesktopSelfService;
@@ -24,6 +25,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   dirty: [value: boolean];
   busy: [value: boolean];
+  bindTelegram: [];
+  unbindTelegram: [];
 }>();
 
 const en = computed(() => props.locale === "en-US");
@@ -32,18 +35,19 @@ const contacts = computed(() => [
     icon: Inbox,
     name: en.value ? "Desktop Inbox" : "桌面站内信",
     detail: en.value ? "Built-in & enabled" : "已内置启用",
+    telegram: false,
   },
   {
     icon: Send,
     name: "Telegram",
-    detail: en.value
-      ? "Configured in system notification channels"
-      : "由系统通知渠道统一配置",
+    detail: "",
+    telegram: true,
   },
   {
     icon: Mail,
     name: en.value ? "Email" : "邮件",
     detail: props.state.email || (en.value ? "No email set" : "未填写邮箱"),
+    telegram: false,
   },
   {
     icon: Smartphone,
@@ -51,6 +55,7 @@ const contacts = computed(() => [
     detail:
       (props.state.phoneNumber || (en.value ? "No phone set" : "未填写手机号")) +
       (en.value ? " · SMS gateway pending" : " · 短信通道待接入"),
+    telegram: false,
   },
 ]);
 
@@ -133,7 +138,17 @@ async function save() {
           <component :is="contact.icon" :size="16" />
           <span>{{ contact.name }}</span>
         </dt>
-        <dd>{{ contact.detail }}</dd>
+        <dd v-if="contact.telegram">
+          <TelegramAccount
+            compact
+            :state="state"
+            :busy="busy"
+            :locale="locale"
+            @bind="emit('bindTelegram')"
+            @unbind="emit('unbindTelegram')"
+          />
+        </dd>
+        <dd v-else>{{ contact.detail }}</dd>
       </div>
     </dl>
 

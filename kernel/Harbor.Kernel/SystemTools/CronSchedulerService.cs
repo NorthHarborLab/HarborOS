@@ -15,8 +15,10 @@ namespace Harbor.Kernel.SystemTools;
 /// <param name="audit">审计服务</param>
 /// <param name="logger">日志服务</param>
 /// <param name="supervisor">应用进程监管器</param>
+/// <param name="telegram">可选外部通知与 Telegram 投递服务</param>
 internal sealed class CronSchedulerService(SqliteDatabase core, SqliteDatabase ops, HttpClient client,
-    RollingAuditStore audit, ILogger<CronSchedulerService> logger, Packages.AppProcessSupervisor? supervisor = null) : BackgroundService
+    RollingAuditStore audit, ILogger<CronSchedulerService> logger, Packages.AppProcessSupervisor? supervisor = null,
+    TelegramNotificationService? telegram = null) : BackgroundService
 {
     /// <summary>
     /// 任务查询列
@@ -118,6 +120,17 @@ internal sealed class CronSchedulerService(SqliteDatabase core, SqliteDatabase o
 
         var run = new CronRunDto(SnowflakeId.NewId().ToString(CultureInfo.InvariantCulture), id,
             scheduled ? "scheduled" : "manual", status, output, start.ToUnixTimeMilliseconds(), watch.ElapsedMilliseconds);
+        if (telegram is not null && status == "failed")
+        {
+            try
+            {
+                await telegram.DispatchExternalAsync(null, "warning", "task-scheduler", $"定时任务执行失败: {job.Name}", output, CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Cron failure alert delivery failed for job {JobId}", job.Id);
+            }
+        }
         var valid = CronScheduleParser.TryComputeNextUtc(job.CronExpression, DateTimeOffset.UtcNow, out var next);
         return await core.ExecuteInWriteTransactionAsync(async (tx, token) =>
         {

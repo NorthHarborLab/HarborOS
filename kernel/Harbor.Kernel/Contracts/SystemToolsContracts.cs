@@ -167,6 +167,8 @@ public sealed record JobInput(
 /// <param name="MinSeverity">最低级别</param>
 /// <param name="Enabled">是否启用</param>
 /// <param name="UpdatedAtMs">更新时间戳</param>
+/// <param name="Code">稳定渠道代码</param>
+/// <param name="SettingsJson">结构化渠道设置 JSON</param>
 public sealed record NotificationChannelDto(
     string Id,
     string Name,
@@ -175,7 +177,9 @@ public sealed record NotificationChannelDto(
     string? SecretKeyRef,
     string MinSeverity,
     bool Enabled,
-    long UpdatedAtMs);
+    long UpdatedAtMs,
+    string? Code = null,
+    string? SettingsJson = null);
 
 /// <summary>
 /// 渠道配置
@@ -186,13 +190,95 @@ public sealed record NotificationChannelDto(
 /// <param name="SecretKeyRef">密钥引用</param>
 /// <param name="MinSeverity">最低级别</param>
 /// <param name="Enabled">是否启用</param>
+/// <param name="Code">可选稳定渠道代码</param>
+/// <param name="SettingsJson">可选结构化渠道设置 JSON</param>
 public sealed record ChannelInput(
     string Name,
     string Kind,
     string EndpointOrTarget,
     string? SecretKeyRef,
     string MinSeverity,
-    bool Enabled);
+    bool Enabled,
+    string? Code = null,
+    string? SettingsJson = null);
+
+/// <summary>
+/// 单渠道连通性测试输入
+/// </summary>
+/// <param name="Target">测试目标地址或 Chat ID</param>
+/// <param name="DryRun">是否仅执行干跑校验</param>
+public sealed record NotificationChannelTestInput(
+    string Target,
+    bool DryRun);
+
+/// <summary>
+/// 单渠道连通性测试结果
+/// </summary>
+/// <param name="Code">渠道代码</param>
+/// <param name="AdapterCode">适配器代码</param>
+/// <param name="DryRun">是否仅干跑校验</param>
+/// <param name="Succeeded">测试是否成功</param>
+/// <param name="ErrorCode">失败错误码</param>
+/// <param name="ErrorMessage">失败说明</param>
+public sealed record NotificationChannelTestResultDto(
+    string Code,
+    string AdapterCode,
+    bool DryRun,
+    bool Succeeded,
+    string? ErrorCode = null,
+    string? ErrorMessage = null);
+
+/// <summary>
+/// 系统级通知级别投递策略
+/// </summary>
+/// <param name="Level">级别标识</param>
+/// <param name="Name">显示名称</param>
+/// <param name="IsEnabled">是否启用外发</param>
+/// <param name="TargetAccountIds">目标账号 ID 列表</param>
+/// <param name="UpdatedAtMs">更新时间戳</param>
+public sealed record NotificationLevelPolicyDto(
+    string Level,
+    string Name,
+    bool IsEnabled,
+    string[] TargetAccountIds,
+    long UpdatedAtMs);
+
+/// <summary>
+/// 更新通知级别投递策略请求
+/// </summary>
+/// <param name="IsEnabled">是否启用外发</param>
+/// <param name="TargetAccountIds">目标账号 ID 列表</param>
+public sealed record NotificationLevelPolicyInput(
+    bool IsEnabled,
+    string[] TargetAccountIds);
+
+/// <summary>
+/// 通知接收人可选项摘要
+/// </summary>
+/// <param name="AccountId">账号雪花标识</param>
+/// <param name="Username">登录名</param>
+/// <param name="DisplayName">显示名</param>
+/// <param name="HasEmail">是否填写邮箱</param>
+/// <param name="HasTelegram">是否已绑定 Telegram</param>
+/// <param name="TelegramLabel">Telegram 展示标签</param>
+/// <param name="HasPhoneNumber">是否填写手机号</param>
+public sealed record NotificationRecipientOptionDto(
+    string AccountId,
+    string Username,
+    string DisplayName,
+    bool HasEmail,
+    bool HasTelegram,
+    string? TelegramLabel,
+    bool HasPhoneNumber);
+
+/// <summary>
+/// Telegram sendMessage 请求体
+/// </summary>
+/// <param name="ChatId">目标私聊会话 ID</param>
+/// <param name="Text">消息正文</param>
+public sealed record TelegramSendMessagePayload(
+    [property: System.Text.Json.Serialization.JsonPropertyName("chat_id")] string ChatId,
+    [property: System.Text.Json.Serialization.JsonPropertyName("text")] string Text);
 
 /// <summary>
 /// 测试通知
@@ -243,6 +329,7 @@ public sealed record InboxPage(
 /// <param name="SecretKeyRef">密钥引用</param>
 /// <param name="Enabled">是否启用</param>
 /// <param name="UpdatedAtMs">更新时间戳</param>
+/// <param name="MetadataJson">可选扩展元数据 JSON</param>
 public sealed record AiProviderDto(
     string Id,
     string Name,
@@ -250,7 +337,8 @@ public sealed record AiProviderDto(
     string BaseUrl,
     string? SecretKeyRef,
     bool Enabled,
-    long UpdatedAtMs);
+    long UpdatedAtMs,
+    string? MetadataJson = null);
 
 /// <summary>
 /// 供应商配置
@@ -260,12 +348,14 @@ public sealed record AiProviderDto(
 /// <param name="BaseUrl">服务地址</param>
 /// <param name="SecretKeyRef">密钥引用</param>
 /// <param name="Enabled">是否启用</param>
+/// <param name="MetadataJson">可选扩展元数据 JSON</param>
 public sealed record ProviderInput(
     string Name,
     string Protocol,
     string BaseUrl,
     string? SecretKeyRef,
-    bool Enabled);
+    bool Enabled,
+    string? MetadataJson = null);
 
 /// <summary>
 /// 模型路由
@@ -279,6 +369,7 @@ public sealed record ProviderInput(
 /// <param name="OutputPricePer1M">每百万输出单价</param>
 /// <param name="IsDefault">是否默认</param>
 /// <param name="Enabled">是否启用</param>
+/// <param name="MetadataJson">可选扩展元数据 JSON</param>
 public sealed record AiModelDto(
     string Id,
     string ProviderId,
@@ -288,7 +379,8 @@ public sealed record AiModelDto(
     string InputPricePer1M,
     string OutputPricePer1M,
     bool IsDefault,
-    bool Enabled);
+    bool Enabled,
+    string? MetadataJson = null);
 
 /// <summary>
 /// 模型配置
@@ -300,6 +392,7 @@ public sealed record AiModelDto(
 /// <param name="OutputPricePer1M">每百万输出单价</param>
 /// <param name="IsDefault">是否默认</param>
 /// <param name="Enabled">是否启用</param>
+/// <param name="MetadataJson">可选扩展元数据 JSON</param>
 public sealed record ModelInput(
     string ProviderId,
     string LogicalName,
@@ -307,7 +400,8 @@ public sealed record ModelInput(
     string InputPricePer1M,
     string OutputPricePer1M,
     bool IsDefault,
-    bool Enabled);
+    bool Enabled,
+    string? MetadataJson = null);
 
 /// <summary>
 /// 路由配置

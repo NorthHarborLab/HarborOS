@@ -181,7 +181,22 @@ public static class HostTpmService
                     var loadResp = await Tpm2DeviceChannel.ExchangeAsync(session, loadCmd, ct).ConfigureAwait(false);
                     sealedHandle = Tpm2CommandCodec.ParseLoadResponse(loadResp);
 
-                    var unsealCmd = Tpm2CommandCodec.BuildUnsealCommand(sealedHandle);
+                    byte[] authBytes = [];
+                    byte[] unsealCmd;
+                    try
+                    {
+                        if (!string.IsNullOrWhiteSpace(request.AuthorizationBase64))
+                        {
+                            authBytes = Convert.FromBase64String(request.AuthorizationBase64);
+                        }
+
+                        unsealCmd = Tpm2CommandCodec.BuildUnsealCommand(sealedHandle, authBytes);
+                    }
+                    finally
+                    {
+                        CryptographicOperations.ZeroMemory(authBytes);
+                    }
+
                     var unsealResp = await Tpm2DeviceChannel.ExchangeAsync(session, unsealCmd, ct).ConfigureAwait(false);
                     var unsealed = Tpm2CommandCodec.ParseUnsealResponse(unsealResp);
                     try

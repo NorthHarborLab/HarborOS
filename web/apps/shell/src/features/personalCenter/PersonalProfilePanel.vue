@@ -18,6 +18,7 @@ import {
   isLinuxRootUid,
   resolveSudoViewState,
 } from "./definitions";
+import TelegramAccount from "./TelegramAccount.vue";
 
 const props = defineProps<{
   state: DesktopSelfState;
@@ -32,6 +33,8 @@ const emit = defineEmits<{
   security: [];
   elevateSudo: [];
   revokeSudo: [];
+  bindTelegram: [];
+  unbindTelegram: [];
 }>();
 
 const en = computed(() => props.locale === "en-US");
@@ -125,12 +128,14 @@ const sudoView = computed(() => resolveSudoViewState(props.state, props.sudoStat
       </div>
       <div>
         <dt>Telegram</dt>
-        <dd class="pc-muted-readonly">
-          {{
-            en
-              ? "Configured in system notification channels"
-              : "由系统通知渠道统一配置"
-          }}
+        <dd>
+          <TelegramAccount
+            :state="state"
+            :busy="busy"
+            :locale="locale"
+            @bind="emit('bindTelegram')"
+            @unbind="emit('unbindTelegram')"
+          />
         </dd>
       </div>
       <div>

@@ -466,6 +466,10 @@ public sealed record UpdateProfileRequest(
 /// <param name="HasAvatar">是否有头像</param>
 /// <param name="AvatarMime">头像类型</param>
 /// <param name="UpdatedAtMs">更新时间</param>
+/// <param name="TelegramBound">是否已绑定 Telegram 私聊</param>
+/// <param name="TelegramUsername">已绑定的 Telegram 用户名</param>
+/// <param name="TelegramDisplayName">已绑定的 Telegram 昵称</param>
+/// <param name="TelegramBoundAtMs">绑定成功时间戳</param>
 public sealed record ProfileResponse(
     AdminUserItemDto Account,
     string DisplayName,
@@ -475,7 +479,41 @@ public sealed record ProfileResponse(
     string? NotificationPolicyJson,
     bool HasAvatar,
     string? AvatarMime,
-    long? UpdatedAtMs);
+    long? UpdatedAtMs,
+    bool TelegramBound = false,
+    string? TelegramUsername = null,
+    string? TelegramDisplayName = null,
+    long? TelegramBoundAtMs = null);
+
+/// <summary>
+/// 发起 Telegram 账号绑定时返回的一次性挑战信息
+/// </summary>
+/// <param name="BotUsername">机器人不含 @ 前缀的用户名</param>
+/// <param name="BotDisplayName">机器人显示名称</param>
+/// <param name="BindingCode">一次性绑定口令</param>
+/// <param name="StartCommand">私聊启动命令</param>
+/// <param name="DeepLinkUrl">Telegram 深链地址</param>
+/// <param name="ExpiresAt">过期时间 ISO8601 字符串</param>
+public sealed record TelegramBindingChallengeDto(
+    string BotUsername,
+    string BotDisplayName,
+    string BindingCode,
+    string StartCommand,
+    string DeepLinkUrl,
+    string ExpiresAt);
+
+/// <summary>
+/// 校验 Telegram 账号绑定结果
+/// </summary>
+/// <param name="Bound">是否已成功绑定</param>
+/// <param name="TelegramUsername">已绑定的 Telegram 用户名</param>
+/// <param name="TelegramDisplayName">已绑定的 Telegram 昵称</param>
+/// <param name="TelegramBoundAt">绑定完成时间 ISO8601 字符串</param>
+public sealed record TelegramBindingVerifyDto(
+    bool Bound,
+    string? TelegramUsername,
+    string? TelegramDisplayName,
+    string? TelegramBoundAt);
 
 /// <summary>
 /// 上传头像请求

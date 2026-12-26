@@ -71,6 +71,11 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
     private readonly AiCliService? aiCli;
 
     /// <summary>
+    /// 外部通知与 Telegram 投递服务
+    /// </summary>
+    private readonly TelegramNotificationService? telegram;
+
+    /// <summary>
     /// 服务日志
     /// </summary>
     private readonly ILogger<KernelSdkSocketHost> logger;
@@ -95,6 +100,7 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
         agent = services.GetRequiredService<Harbor.HostBridge.IHarborHostBridge>();
         ticketStore = services.GetRequiredService<OneTimeTicketStore>();
         aiCli = services.GetRequiredService<AiCliService>();
+        telegram = services.GetService<TelegramNotificationService>();
     }
 
     /// <summary>
@@ -367,6 +373,10 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
             p.AddWithValue("$body", input.Body);
             p.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         }, ct);
+        if (telegram is not null)
+        {
+            await telegram.DispatchExternalAsync(null, input.Severity, identity.AppId, input.Title, input.Body, ct);
+        }
         return Results.Json(new HarborSdkNotificationResponse(id.ToString(CultureInfo.InvariantCulture)),
             HarborAppSdkJsonContext.Default.HarborSdkNotificationResponse);
     }

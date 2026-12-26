@@ -14,6 +14,10 @@ interface Profile {
   birthday: string | null;
   notificationPolicyJson: string | null;
   hasAvatar: boolean;
+  telegramBound?: boolean;
+  telegramUsername?: string | null;
+  telegramDisplayName?: string | null;
+  telegramBoundAtMs?: number | null;
 }
 interface Me {
   id: string;
@@ -87,9 +91,27 @@ export function createSelfServiceBridge(options: {
     });
   let currentSession: string | undefined;
   return {
-    startTelegramBinding: unsupported,
-    verifyTelegramBinding: unsupported,
-    unbindTelegram: unsupported,
+    startTelegramBinding: () =>
+      write(() =>
+        send<{
+          botUsername: string;
+          botDisplayName: string;
+          bindingCode: string;
+          startCommand: string;
+          deepLinkUrl: string;
+          expiresAt: string;
+        }>("/api/auth/telegram-binding/start", "POST"),
+      ),
+    verifyTelegramBinding: () =>
+      write(() =>
+        send<{
+          bound: boolean;
+          telegramUsername: string | null;
+          telegramDisplayName: string | null;
+          telegramBoundAt: string | null;
+        }>("/api/auth/telegram-binding/verify", "POST"),
+      ),
+    unbindTelegram: () => write(() => send<void>("/api/auth/telegram-binding", "DELETE")),
     async notificationPolicy() {
       return policies((await profile()).notificationPolicyJson);
     },
@@ -113,6 +135,11 @@ export function createSelfServiceBridge(options: {
         phoneNumber: row.phone,
         birthday: row.birthday,
         hasAvatar: row.hasAvatar,
+        telegramBound: Boolean(row.telegramBound),
+        telegramUsername: row.telegramUsername ?? null,
+        telegramDisplayName: row.telegramDisplayName ?? null,
+        telegramBoundAt:
+          row.telegramBoundAtMs == null ? null : new Date(row.telegramBoundAtMs).toISOString(),
         mfaEnabled: me.totpEnabled,
         mfaRequired: false,
         mfaEmergencyDisabled: false,

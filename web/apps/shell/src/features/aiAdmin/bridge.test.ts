@@ -393,3 +393,122 @@ it("excludes zero-cost subscription CLI invocations from API billing currency br
     costs: [],
   });
 });
+
+it("projects metadata code and USD token pricing and preserves updated metadataJson", async () => {
+  const providerMeta = JSON.stringify({
+    code: "openai",
+    capabilities: "Text, Vision",
+    timeoutSeconds: 120,
+    allowInsecureHttp: false,
+    maxDataImageBytes: 1500000,
+  });
+  const modelMeta = JSON.stringify({
+    capabilities: "Text, Vision",
+    maxConcurrent: 4,
+    requestsPerMinute: 60,
+    tokenPricing: {
+      currency: "USD",
+      inputCacheHitPerMillion: "0.4",
+      inputCacheMissPerMillion: "8",
+      outputPerMillion: "40",
+    },
+    embeddingPricing: null,
+    pricing: null,
+    maxOutputTokenParameter: "max_completion_tokens",
+    speech: null,
+  });
+  const richProvider = {
+    ...provider,
+    name: "ChatGPT",
+    protocol: "openai-compatible",
+    baseUrl: "https://api.openai.com/v1",
+    secretKeyRef: "ai/openai",
+    metadataJson: providerMeta,
+  };
+  const richModel = {
+    ...model,
+    providerName: "ChatGPT",
+    logicalName: "gpt-6.3-astra",
+    upstreamModel: "gpt-6.3-astra",
+    inputPricePer1M: "8",
+    outputPricePer1M: "40",
+    metadataJson: modelMeta,
+  };
+  const richConfig = { providers: [richProvider], models: [richModel] };
+  const api = bridge();
+  reply(richConfig, richConfig, richProvider, richModel, richConfig);
+  const settings = await api.settings();
+  expect(settings.providers).toMatchObject([
+    {
+      code: "openai",
+      displayName: "ChatGPT",
+      timeoutSeconds: 120,
+      maxDataImageBytes: 1500000,
+    },
+  ]);
+  expect(settings.models).toMatchObject([
+    {
+      id: "gpt-6.3-astra",
+      provider: "openai",
+      tokenPricing: {
+        currency: "USD",
+        inputCacheHitPerMillion: "0.4",
+        inputCacheMissPerMillion: "8",
+        outputPerMillion: "40",
+      },
+    },
+  ]);
+  await api.updateSettings({
+    version: settings.version!,
+    providers: [{ ...settings.providers![0]!, timeoutSeconds: 90 }],
+    models: [
+      {
+        ...settings.models![0]!,
+        tokenPricing: {
+          currency: "USD",
+          inputCacheHitPerMillion: "0.5",
+          inputCacheMissPerMillion: "9",
+          outputPerMillion: "45",
+        },
+      },
+    ],
+  });
+  check(2, "PUT", root + "/providers/" + richProvider.id, {
+    name: "ChatGPT",
+    protocol: "openai-compatible",
+    baseUrl: "https://api.openai.com/v1",
+    secretKeyRef: "ai/openai",
+    enabled: true,
+    metadataJson: JSON.stringify({
+      code: "openai",
+      capabilities: "Text, Vision",
+      timeoutSeconds: 90,
+      allowInsecureHttp: false,
+      maxDataImageBytes: 1500000,
+    }),
+  });
+  check(3, "PUT", root + "/models/12", {
+    providerId: richProvider.id,
+    logicalName: "gpt-6.3-astra",
+    upstreamModel: "gpt-6.3-astra",
+    inputPricePer1M: "9",
+    outputPricePer1M: "45",
+    isDefault: true,
+    enabled: true,
+    metadataJson: JSON.stringify({
+      capabilities: "Text, Vision",
+      maxConcurrent: 4,
+      requestsPerMinute: 60,
+      tokenPricing: {
+        currency: "USD",
+        inputCacheHitPerMillion: "0.5",
+        inputCacheMissPerMillion: "9",
+        outputPerMillion: "45",
+      },
+      embeddingPricing: null,
+      pricing: null,
+      maxOutputTokenParameter: "max_completion_tokens",
+      speech: null,
+    }),
+  });
+});

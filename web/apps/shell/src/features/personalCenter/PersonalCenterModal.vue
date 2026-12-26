@@ -7,6 +7,7 @@ import type {
   DesktopSelfState,
 } from "@desktop/contracts";
 import EnumTag from "@desktop/ui/EnumTag.vue";
+import FormModal from "@desktop/ui/FormModal.vue";
 import { useVbenVxeGrid, type VxeTableGridOptions } from "@desktop/ui/grid";
 import WindowControls from "@desktop/ui/WindowControls.vue";
 import { CircleUserRound, RefreshCw } from "lucide-vue-next";
@@ -32,6 +33,7 @@ import PasswordEditor from "./PasswordEditor.vue";
 import PersonalProfilePanel from "./PersonalProfilePanel.vue";
 import ProfileEditor from "./ProfileEditor.vue";
 import ProfileSidebar from "./ProfileSidebar.vue";
+import TelegramBindModal from "./TelegramBindModal.vue";
 import "./personalCenter.css";
 
 const props = defineProps<{
@@ -66,6 +68,8 @@ const success = ref("");
 const profileOpen = ref(false);
 const passwordOpen = ref(false);
 const mfaOpen = ref(false);
+const telegramOpen = ref(false);
+const unbindTelegramOpen = ref(false);
 const enrollment = ref<DesktopMfaEnrollment>();
 const modalError = ref("");
 
@@ -300,6 +304,8 @@ watch(
       profileOpen.value = false;
       passwordOpen.value = false;
       mfaOpen.value = false;
+      telegramOpen.value = false;
+      unbindTelegramOpen.value = false;
       enrollment.value = undefined;
       initBridge();
       await load();
@@ -307,6 +313,8 @@ watch(
       profileOpen.value = false;
       passwordOpen.value = false;
       mfaOpen.value = false;
+      telegramOpen.value = false;
+      unbindTelegramOpen.value = false;
       enrollment.value = undefined;
       state.value = undefined;
       tpmStatus.value = null;
@@ -459,6 +467,26 @@ function closeMfa() {
   mfaOpen.value = false;
   enrollment.value = undefined;
   modalError.value = "";
+}
+
+async function handleTelegramBound() {
+  telegramOpen.value = false;
+  success.value = en.value ? "Telegram bound successfully" : "Telegram 已绑定";
+  if (props.open) await load();
+}
+
+async function confirmUnbindTelegram() {
+  const bridge = selfBridge.value;
+  if (!bridge) return;
+  await run(
+    async () => {
+      await bridge.unbindTelegram();
+      unbindTelegramOpen.value = false;
+    },
+    en.value ? "Telegram unbound" : "已解除 Telegram 绑定",
+    true,
+    true,
+  );
 }
 
 async function elevateSudo() {
@@ -632,6 +660,14 @@ function titleDoubleClick(event: MouseEvent) {
               @security="changeSection('security')"
               @elevate-sudo="elevateSudo"
               @revoke-sudo="revokeSudoSession"
+              @bind-telegram="
+                modalError = '';
+                telegramOpen = true;
+              "
+              @unbind-telegram="
+                modalError = '';
+                unbindTelegramOpen = true;
+              "
             />
             <NotificationPolicyPanel
               v-else-if="selfBridge && state && section === 'policy'"
@@ -643,6 +679,14 @@ function titleDoubleClick(event: MouseEvent) {
               @dirty="
                 policyDirty = $event;
                 error = '';
+              "
+              @bind-telegram="
+                modalError = '';
+                telegramOpen = true;
+              "
+              @unbind-telegram="
+                modalError = '';
+                unbindTelegramOpen = true;
               "
             />
             <AccountSecurityPanel
@@ -752,5 +796,32 @@ function titleDoubleClick(event: MouseEvent) {
       @confirm="confirmMfa"
       @disable="disableMfa"
     />
+    <TelegramBindModal
+      v-if="telegramOpen && selfBridge"
+      :self="selfBridge"
+      :locale="locale"
+      @cancel="telegramOpen = false"
+      @bound="handleTelegramBound"
+    />
+    <FormModal
+      v-if="unbindTelegramOpen"
+      open
+      :maximizable="false"
+      :show-reset="false"
+      :busy="busy"
+      :title="en ? 'Unbind Telegram' : '解除 Telegram 绑定'"
+      :confirm-text="en ? 'Unbind' : '解除绑定'"
+      :draft-error="modalError"
+      @cancel="unbindTelegramOpen = false"
+      @confirm="confirmUnbindTelegram"
+    >
+      <p>
+        {{
+          en
+            ? "Are you sure you want to unbind your Telegram account? External Telegram alerts will stop immediately."
+            : "确认解除当前账号与 Telegram 的绑定吗？解除后将停止向该私聊推送外部通知。"
+        }}
+      </p>
+    </FormModal>
   </Teleport>
 </template>

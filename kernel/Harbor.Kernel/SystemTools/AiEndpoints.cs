@@ -81,14 +81,14 @@ internal sealed partial class CoreApi
     /// <summary>
     /// 供应商投影
     /// </summary>
-    private const string ProvidersSql = "SELECT id,name,protocol,base_url,secret_key_ref,enabled,updated_at_ms FROM ai_providers";
+    private const string ProvidersSql = "SELECT id,name,protocol,base_url,secret_key_ref,enabled,updated_at_ms,metadata_json FROM ai_providers";
 
     /// <summary>
     /// 模型与所属供应商
     /// </summary>
     private const string ModelsSql = """
         SELECT m.id,m.provider_id,p.name,m.logical_name,m.upstream_model,m.input_price_per_1m,
-            m.output_price_per_1m,m.is_default,m.enabled,p.protocol,p.base_url,p.secret_key_ref
+            m.output_price_per_1m,m.is_default,m.enabled,m.metadata_json,p.protocol,p.base_url,p.secret_key_ref
         FROM ai_models m JOIN ai_providers p ON p.id=m.provider_id
         """;
 
@@ -98,7 +98,7 @@ internal sealed partial class CoreApi
     /// <param name="r">模型数据</param>
     /// <returns>模型配置</returns>
     private static AiModelDto MapModel(SqliteRow r) => new(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3),
-        r.GetString(4), r.GetString(5), r.GetString(6), r.GetBoolean(7), r.GetBoolean(8));
+        r.GetString(4), r.GetString(5), r.GetString(6), r.GetBoolean(7), r.GetBoolean(8), r.GetNullableString(9));
 
     /// <summary>
     /// 读取供应商与模型
@@ -108,7 +108,7 @@ internal sealed partial class CoreApi
     {
         var providers = await Ai.QueryListAsync(ProvidersSql + " ORDER BY id DESC",
             r => new AiProviderDto(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3),
-                r.GetNullableString(4), r.GetBoolean(5), r.GetInt64(6)), cancellationToken: Ct);
+                r.GetNullableString(4), r.GetBoolean(5), r.GetInt64(6), r.GetNullableString(7)), cancellationToken: Ct);
         var models = await Ai.QueryListAsync(ModelsSql + " ORDER BY m.is_default DESC,m.id DESC", MapModel, cancellationToken: Ct);
         var cliEngines = await AiCli.GetConfigItemsAsync(Ct);
         return Results.Json(new AiConfig(providers.ToArray(), models.ToArray(), cliEngines), KernelJsonContext.Default.AiConfig);
@@ -257,11 +257,11 @@ internal sealed partial class CoreApi
         var id = AuditTarget = create ? NewId() : TargetId;
         var now = Now;
         var changed = await Ai.ExecuteWriteAsync(create ? """
-            INSERT INTO ai_providers(id,name,protocol,base_url,secret_key_ref,enabled,created_at_ms,updated_at_ms)
-            VALUES($id,$name,$protocol,$url,$key,$enabled,$now,$now)
+            INSERT INTO ai_providers(id,name,protocol,base_url,secret_key_ref,enabled,metadata_json,created_at_ms,updated_at_ms)
+            VALUES($id,$name,$protocol,$url,$key,$enabled,$meta,$now,$now)
             """ : """
             UPDATE ai_providers SET name=$name,protocol=$protocol,base_url=$url,secret_key_ref=$key,
-                enabled=$enabled,updated_at_ms=$now WHERE id=$id
+                enabled=$enabled,metadata_json=coalesce($meta,metadata_json),updated_at_ms=$now WHERE id=$id
             """, p =>
         {
             p.AddWithValue("$id", id);
@@ -270,10 +270,11 @@ internal sealed partial class CoreApi
             p.AddWithValue("$url", input.BaseUrl);
             p.AddWithValue("$key", (object?)input.SecretKeyRef ?? DBNull.Value);
             p.AddWithValue("$enabled", input.Enabled);
+            p.AddWithValue("$meta", (object?)input.MetadataJson ?? DBNull.Value);
             p.AddWithValue("$now", now);
         }, Ct);
         return changed == 0 ? Error(404, "not_found") : Results.Json(new AiProviderDto(id, input.Name, input.Protocol,
-            input.BaseUrl, input.SecretKeyRef, input.Enabled, now), KernelJsonContext.Default.AiProviderDto, statusCode: create ? 201 : 200);
+            input.BaseUrl, input.SecretKeyRef, input.Enabled, now, input.MetadataJson), KernelJsonContext.Default.AiProviderDto, statusCode: create ? 201 : 200);
     }
 
     /// <summary>
@@ -308,12 +309,12 @@ internal sealed partial class CoreApi
 
             var changed = await tx.ExecuteAsync(create ? """
                 INSERT INTO ai_models(id,provider_id,logical_name,upstream_model,input_price_per_1m,output_price_per_1m,
-                    is_default,enabled,created_at_ms,updated_at_ms)
-                VALUES($id,$provider,$logical,$upstream,$input,$output,$default,$enabled,$now,$now)
+                    is_default,enabled,metadata_json,created_at_ms,updated_at_ms)
+                VALUES($id,$provider,$logical,$upstream,$input,$output,$default,$enabled,$meta,$now,$now)
                 """ : """
                 UPDATE ai_models SET provider_id=$provider,logical_name=$logical,upstream_model=$upstream,
                     input_price_per_1m=$input,output_price_per_1m=$output,is_default=$default,
-                    enabled=$enabled,updated_at_ms=$now WHERE id=$id
+                    enabled=$enabled,metadata_json=coalesce($meta,metadata_json),updated_at_ms=$now WHERE id=$id
                 """, p =>
             {
                 p.AddWithValue("$id", id);
@@ -324,6 +325,7 @@ internal sealed partial class CoreApi
                 p.AddWithValue("$output", input.OutputPricePer1M);
                 p.AddWithValue("$default", input.IsDefault);
                 p.AddWithValue("$enabled", input.Enabled);
+                p.AddWithValue("$meta", (object?)input.MetadataJson ?? DBNull.Value);
                 p.AddWithValue("$now", Now);
             }, token);
             if (changed == 0)
@@ -386,7 +388,7 @@ internal sealed partial class CoreApi
         }
 
         var route = await Ai.QuerySingleOrDefaultAsync(ModelsSql + " WHERE m.enabled=1 AND p.enabled=1 AND m.logical_name=$name",
-            r => new { Model = MapModel(r), Protocol = r.GetString(9), Url = r.GetString(10), Key = r.GetNullableString(11) },
+            r => new { Model = MapModel(r), Protocol = r.GetString(10), Url = r.GetString(11), Key = r.GetNullableString(12) },
             p => p.AddWithValue("$name", input.ModelLogicalName), Ct);
         if (route == null)
         {
@@ -402,7 +404,8 @@ internal sealed partial class CoreApi
             string? key = null;
             if (!string.IsNullOrWhiteSpace(route.Key))
             {
-                key = await Vault.TryResolveSecretByKeyAsync(route.Key, null, Ct) ?? throw new InvalidDataException();
+                var rawKey = await Vault.TryResolveReferenceAsync(route.Key, null, Ct);
+                key = SecretVaultService.ExtractCredentialField(rawKey, "apiKey", "api_key", "token", "value") ?? throw new InvalidDataException();
             }
 
             var (reply, usage) = Mock(route.Protocol, route.Url)

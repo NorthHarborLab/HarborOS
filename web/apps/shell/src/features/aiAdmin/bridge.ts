@@ -50,6 +50,7 @@ interface ProviderInput {
   baseUrl: string;
   secretKeyRef: string | null;
   enabled: boolean;
+  metadataJson?: string | null;
 }
 interface Provider extends ProviderInput {
   id: string;
@@ -63,6 +64,7 @@ interface ModelInput {
   outputPricePer1M: string;
   isDefault: boolean;
   enabled: boolean;
+  metadataJson?: string | null;
 }
 interface Model extends ModelInput {
   id: string;
@@ -263,14 +265,39 @@ function filter(rows: Invocation[], query: DesktopAiInvocationQuery | DesktopAiU
       (!query.to || row.createdAtMs <= Date.parse(query.to)),
   );
 }
+function parseMetadata(raw?: string | null): Record<string, unknown> {
+  if (!raw) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    // Ignore malformed metadata JSON and fall back to core columns.
+  }
+  return {};
+}
+function providerCode(row: Provider): string {
+  const meta = parseMetadata(row.metadataJson);
+  return typeof meta.code === "string" && meta.code.length > 0 ? meta.code : row.id;
+}
+
 function providerBody({
   name,
   protocol,
   baseUrl,
   secretKeyRef,
   enabled,
+  metadataJson,
 }: ProviderInput): ProviderInput {
-  return { name, protocol, baseUrl, secretKeyRef, enabled };
+  return {
+    name,
+    protocol,
+    baseUrl,
+    secretKeyRef,
+    enabled,
+    ...(metadataJson !== undefined && metadataJson !== null ? { metadataJson } : {}),
+  };
 }
 function modelBody({
   providerId,
@@ -280,6 +307,7 @@ function modelBody({
   outputPricePer1M,
   isDefault,
   enabled,
+  metadataJson,
 }: ModelInput): ModelInput {
   return {
     providerId,
@@ -289,6 +317,7 @@ function modelBody({
     outputPricePer1M,
     isDefault,
     enabled,
+    ...(metadataJson !== undefined && metadataJson !== null ? { metadataJson } : {}),
   };
 }
 
@@ -335,42 +364,74 @@ export function createAiManagementBridge(options: {
     settings.ensure();
     const data = await config();
     snapshot = { version: createSnowflakeId(), config: data };
+    const providerCodesById = new Map(data.providers.map((row) => [row.id, providerCode(row)]));
     return {
       id: "global",
       version: snapshot.version,
       readableFields: [...fields],
       editableFields: [...fields],
-      providers: data.providers.map((row) => ({
-        code: row.id,
-        displayName: row.name,
-        enabled: row.enabled,
-        baseUrl: row.baseUrl,
-        secretReference: row.secretKeyRef,
-        protocol: "openai-compatible",
-        kernelProtocol: row.protocol,
-        capabilities: "text",
-        timeoutSeconds: 60,
-        allowInsecureHttp: row.baseUrl.startsWith("http:"),
-        maxDataImageBytes: 0,
-      })),
-      models: data.models.map((row): SettingsModel => ({
-        id: row.logicalName,
-        kernelId: row.id,
-        provider: row.providerId,
-        upstreamModel: row.upstreamModel,
-        isDefault: row.isDefault,
-        enabled: row.enabled,
-        capabilities: "text",
-        maxConcurrent: 1,
-        requestsPerMinute: 0,
-        tokenPricing: {
-          // The kernel supplies unit prices without a currency.
-          currency: "XXX",
-          inputCacheHitPerMillion: row.inputPricePer1M,
-          inputCacheMissPerMillion: row.inputPricePer1M,
-          outputPerMillion: row.outputPricePer1M,
-        },
-      })),
+      providers: data.providers.map((row) => {
+        const meta = parseMetadata(row.metadataJson);
+        return {
+          code: providerCodesById.get(row.id) ?? row.id,
+          displayName: row.name,
+          enabled: row.enabled,
+          baseUrl: row.baseUrl,
+          secretReference: row.secretKeyRef,
+          protocol: "openai-compatible",
+          kernelProtocol: row.protocol,
+          capabilities: typeof meta.capabilities === "string" ? meta.capabilities : "text",
+          timeoutSeconds:
+            typeof meta.timeoutSeconds === "number" && meta.timeoutSeconds > 0
+              ? meta.timeoutSeconds
+              : 60,
+          allowInsecureHttp:
+            typeof meta.allowInsecureHttp === "boolean"
+              ? meta.allowInsecureHttp
+              : row.baseUrl.startsWith("http:"),
+          maxDataImageBytes:
+            typeof meta.maxDataImageBytes === "number" ? meta.maxDataImageBytes : 0,
+        };
+      }),
+      models: data.models.map((row): SettingsModel => {
+        const meta = parseMetadata(row.metadataJson);
+        const tokenPricing =
+          meta.tokenPricing && typeof meta.tokenPricing === "object"
+            ? (meta.tokenPricing as SettingsModel["tokenPricing"])
+            : meta.embeddingPricing || meta.pricing
+              ? null
+              : {
+                  // The kernel supplies unit prices without a currency.
+                  currency: "XXX",
+                  inputCacheHitPerMillion: row.inputPricePer1M,
+                  inputCacheMissPerMillion: row.inputPricePer1M,
+                  outputPerMillion: row.outputPricePer1M,
+                };
+        return {
+          id: row.logicalName,
+          kernelId: row.id,
+          provider: providerCodesById.get(row.providerId) ?? row.providerId,
+          upstreamModel: row.upstreamModel,
+          isDefault: row.isDefault,
+          enabled: row.enabled,
+          capabilities: typeof meta.capabilities === "string" ? meta.capabilities : "text",
+          maxConcurrent: typeof meta.maxConcurrent === "number" ? meta.maxConcurrent : 1,
+          requestsPerMinute:
+            typeof meta.requestsPerMinute === "number" ? meta.requestsPerMinute : 0,
+          tokenPricing,
+          ...(meta.embeddingPricing !== undefined
+            ? { embeddingPricing: meta.embeddingPricing as SettingsModel["embeddingPricing"] }
+            : {}),
+          ...(meta.pricing !== undefined ? { pricing: meta.pricing as SettingsModel["pricing"] } : {}),
+          ...(meta.maxOutputTokenParameter !== undefined
+            ? {
+                maxOutputTokenParameter:
+                  meta.maxOutputTokenParameter as SettingsModel["maxOutputTokenParameter"],
+              }
+            : {}),
+          ...(meta.speech !== undefined ? { speech: meta.speech as SettingsModel["speech"] } : {}),
+        };
+      }),
       ...(data.cliEngines
         ? {
             cliEngines: data.cliEngines.map((row) => ({
@@ -452,15 +513,37 @@ export function createAiManagementBridge(options: {
             })),
           });
         }
-        const ids = new Map(current.providers.map((row) => [row.id, row.id]));
+        const ids = new Map<string, string>();
+        for (const row of current.providers) {
+          ids.set(row.id, row.id);
+          ids.set(providerCode(row), row.id);
+        }
         for (const provider of input.providers ?? []) {
-          const old = current.providers.find((row) => row.id === provider.code);
+          const old = current.providers.find(
+            (row) => row.id === provider.code || providerCode(row) === provider.code,
+          );
+          const hasRichProviderMeta =
+            (old?.metadataJson !== undefined && old?.metadataJson !== null) ||
+            provider.capabilities !== "text" ||
+            provider.timeoutSeconds !== 60 ||
+            provider.maxDataImageBytes > 0;
           const next: ProviderInput = {
             name: provider.displayName ?? provider.code,
             protocol: old?.protocol === "mock" ? "mock" : provider.protocol,
             baseUrl: provider.baseUrl,
             secretKeyRef: provider.secretReference ?? null,
             enabled: provider.enabled,
+            ...(hasRichProviderMeta
+              ? {
+                  metadataJson: JSON.stringify({
+                    code: provider.code,
+                    capabilities: provider.capabilities,
+                    timeoutSeconds: provider.timeoutSeconds,
+                    allowInsecureHttp: provider.allowInsecureHttp,
+                    maxDataImageBytes: provider.maxDataImageBytes,
+                  }),
+                }
+              : {}),
           };
           if (!old || JSON.stringify(providerBody(old)) !== JSON.stringify(next)) {
             ids.set(provider.code, (await saveProvider(next, old?.id)).id);
@@ -473,6 +556,14 @@ export function createAiManagementBridge(options: {
               model.kernelId ? row.id === model.kernelId : row.logicalName === model.id,
             );
             if (old) keep.add(old.id);
+            const hasRichModelMeta =
+              (old?.metadataJson !== undefined && old?.metadataJson !== null) ||
+              model.capabilities !== "text" ||
+              (model.tokenPricing != null && model.tokenPricing.currency !== "XXX") ||
+              model.embeddingPricing !== undefined ||
+              model.pricing !== undefined ||
+              model.maxOutputTokenParameter !== undefined ||
+              model.speech !== undefined;
             const next: ModelInput = {
               providerId: required(ids.get(model.provider)),
               logicalName: model.id,
@@ -483,6 +574,20 @@ export function createAiManagementBridge(options: {
                 model.tokenPricing?.outputPerMillion ?? old?.outputPricePer1M ?? "0",
               isDefault: model.isDefault ?? old?.isDefault ?? false,
               enabled: model.enabled,
+              ...(hasRichModelMeta
+                ? {
+                    metadataJson: JSON.stringify({
+                      capabilities: model.capabilities,
+                      maxConcurrent: model.maxConcurrent,
+                      requestsPerMinute: model.requestsPerMinute,
+                      tokenPricing: model.tokenPricing ?? null,
+                      embeddingPricing: model.embeddingPricing ?? null,
+                      pricing: model.pricing ?? null,
+                      maxOutputTokenParameter: model.maxOutputTokenParameter ?? null,
+                      speech: model.speech ?? null,
+                    }),
+                  }
+                : {}),
             };
             if (!old || JSON.stringify(modelBody(old)) !== JSON.stringify(next))
               await saveModel(next, old?.id);
@@ -491,7 +596,7 @@ export function createAiManagementBridge(options: {
         }
         if (input.providers) {
           for (const old of current.providers)
-            if (!input.providers.some((row) => row.code === old.id))
+            if (!input.providers.some((row) => row.code === old.id || row.code === providerCode(old)))
               await remove("providers", old.id);
         }
         return readSettings();
@@ -501,13 +606,14 @@ export function createAiManagementBridge(options: {
       return {
         items: models.map((row) => {
           const provider = providers.find((p) => p.id === row.providerId);
+          const meta = parseMetadata(row.metadataJson);
           return {
             id: row.logicalName,
             provider: row.providerName,
             upstreamModel: row.upstreamModel,
             protocol: provider?.protocol,
             enabled: row.enabled && !!provider?.enabled,
-            capabilities: "text",
+            capabilities: typeof meta.capabilities === "string" ? meta.capabilities : "text",
             source: "ai" as const,
             isDefault: row.isDefault,
           };

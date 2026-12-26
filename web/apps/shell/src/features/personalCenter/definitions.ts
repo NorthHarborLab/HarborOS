@@ -202,6 +202,19 @@ export function personalDetailsError(
   return "";
 }
 
+export function formatTelegramAccount(
+  state: Pick<DesktopSelfState, "telegramBound" | "telegramDisplayName" | "telegramUsername">,
+  locale: SupportedLocale = "zh-CN",
+): string {
+  const name = state.telegramDisplayName?.trim();
+  const username = state.telegramUsername?.trim();
+  if (username && name && name !== username) return `${name} (@${username})`;
+  if (username) return `@${username}`;
+  if (name) return name;
+  if (state.telegramBound) return locale === "en-US" ? "Bound" : "已绑定";
+  return locale === "en-US" ? "Not bound" : "未绑定";
+}
+
 export function profileError(reason: unknown, locale: SupportedLocale = "zh-CN"): string {
   if (reason instanceof Error && reason.message) return reason.message;
   return locale === "en-US" ? "Operation failed. Please try again." : "操作失败，请重试";

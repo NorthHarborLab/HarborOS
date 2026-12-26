@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Harbor.Crypto;
 using Harbor.Sqlite;
 using Harbor.Kernel.Contracts;
@@ -53,6 +54,130 @@ internal sealed class SecretVaultService(SqliteDatabase database, byte[] key)
     /// <returns>可用明文或空值</returns>
     internal async Task<string?> TryResolveSecretByKeyAsync(string secretKey, string? callerAppId, CancellationToken ct) =>
         (await Resolve(secretKey, null, callerAppId, ct))?.Plaintext;
+
+    /// <summary>
+    /// 解析 vault:record:, vault:kv: 或原始 secret_key 格式的密钥引用
+    /// </summary>
+    /// <param name="reference">密钥引用文本</param>
+    /// <param name="callerAppId">调用软件</param>
+    /// <param name="ct">取消信号</param>
+    /// <returns>解析到的原始密钥文本或空值</returns>
+    internal async Task<string?> TryResolveReferenceAsync(string? reference, string? callerAppId, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(reference))
+        {
+            return null;
+        }
+
+        var trimmed = reference.Trim();
+        if (trimmed.StartsWith("vault:record:", StringComparison.Ordinal))
+        {
+            string path;
+            try
+            {
+                path = Encoding.UTF8.GetString(Base64UrlCodec.Decode(trimmed["vault:record:".Length..]));
+            }
+            catch (FormatException)
+            {
+                return null;
+            }
+
+            return string.IsNullOrWhiteSpace(path) ? null : await TryResolveSecretByKeyAsync(path, callerAppId, ct);
+        }
+
+        if (trimmed.StartsWith("vault:kv:", StringComparison.Ordinal))
+        {
+            try
+            {
+                var json = Encoding.UTF8.GetString(Base64UrlCodec.Decode(trimmed["vault:kv:".Length..]));
+                using var doc = JsonDocument.Parse(json);
+                if (doc.RootElement.ValueKind != JsonValueKind.Object ||
+                    !doc.RootElement.TryGetProperty("path", out var pathProp) ||
+                    pathProp.ValueKind != JsonValueKind.String ||
+                    !doc.RootElement.TryGetProperty("key", out var keyProp) ||
+                    keyProp.ValueKind != JsonValueKind.String)
+                {
+                    return null;
+                }
+
+                var path = pathProp.GetString();
+                var field = keyProp.GetString();
+                if (string.IsNullOrWhiteSpace(path) || string.IsNullOrWhiteSpace(field))
+                {
+                    return null;
+                }
+
+                var raw = await TryResolveSecretByKeyAsync(path, callerAppId, ct);
+                return ExtractCredentialField(raw, field);
+            }
+            catch (Exception ex) when (ex is FormatException or JsonException)
+            {
+                return null;
+            }
+        }
+
+        return await TryResolveSecretByKeyAsync(trimmed, callerAppId, ct);
+    }
+
+    /// <summary>
+    /// 从结构化 JSON 凭据对象或纯文本密钥中提取目标凭据字段
+    /// </summary>
+    /// <param name="rawSecret">原始解密文本</param>
+    /// <param name="preferredKeys">优先匹配的 JSON 属性名列表</param>
+    /// <returns>提取后的凭据文本或空值</returns>
+    internal static string? ExtractCredentialField(string? rawSecret, params string[] preferredKeys)
+    {
+        if (string.IsNullOrWhiteSpace(rawSecret))
+        {
+            return null;
+        }
+
+        var trimmed = rawSecret.Trim();
+        if (!trimmed.StartsWith('{'))
+        {
+            return trimmed;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(trimmed);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            foreach (var candidate in preferredKeys)
+            {
+                foreach (var prop in doc.RootElement.EnumerateObject())
+                {
+                    if (string.Equals(prop.Name, candidate, StringComparison.OrdinalIgnoreCase) &&
+                        prop.Value.ValueKind == JsonValueKind.String &&
+                        !string.IsNullOrWhiteSpace(prop.Value.GetString()))
+                    {
+                        return prop.Value.GetString()!.Trim();
+                    }
+                }
+            }
+
+            string? singleString = null;
+            var stringCount = 0;
+            foreach (var prop in doc.RootElement.EnumerateObject())
+            {
+                if (prop.Value.ValueKind == JsonValueKind.String &&
+                    !string.IsNullOrWhiteSpace(prop.Value.GetString()))
+                {
+                    stringCount++;
+                    singleString = prop.Value.GetString()!.Trim();
+                }
+            }
+
+            return stringCount == 1 ? singleString : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>
     /// 按唯一键或记录编号解密
