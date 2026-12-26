@@ -67,9 +67,10 @@ internal sealed partial class CoreApi
     {
         const int pageSize = 100;
         var current = afterSequence;
+        var activeAccountFilter = callerAccountId;
         while (!ct.IsCancellationRequested)
         {
-            var page = await eventBus.PollAsync("*", current, pageSize, ct, callerAccountId).ConfigureAwait(false);
+            var page = await eventBus.PollAsync("*", current, pageSize, ct, activeAccountFilter).ConfigureAwait(false);
             if (page.Items.Count == 0)
             {
                 break;
@@ -99,11 +100,13 @@ internal sealed partial class CoreApi
                 break;
             }
 
-            // 长分页回放期间每页复核会话有效性
+            // 长分页回放期间每页复核会话有效性并刷新管理员降权状态
             if (await Authenticate(null, admin: false).ConfigureAwait(false) is not null)
             {
                 return (current, false);
             }
+
+            activeAccountFilter = User.Profile.IsAdmin ? null : SnowflakeId.Parse(User.Profile.Id);
         }
 
         return (current, true);
@@ -201,7 +204,7 @@ internal sealed partial class CoreApi
                     {
                     }
 
-                    // 实时事件到达前复核会话是否已被吊销或账号已停用
+                    // 实时事件到达前复核会话是否已被吊销或管理员已被降权
                     if (await Authenticate(null, admin: false).ConfigureAwait(false) is not null)
                     {
                         await WriteDesktopEventFrameAsync(
@@ -215,6 +218,7 @@ internal sealed partial class CoreApi
                         break;
                     }
 
+                    callerAccountId = User.Profile.IsAdmin ? null : SnowflakeId.Parse(User.Profile.Id);
                     var replayed = await ReplayDesktopEventsAsync(eventBus, lastSequence, callerAccountId, ct).ConfigureAwait(false);
                     lastSequence = replayed.Sequence;
                     if (!replayed.SessionValid)
@@ -245,6 +249,7 @@ internal sealed partial class CoreApi
                         break;
                     }
 
+                    callerAccountId = User.Profile.IsAdmin ? null : SnowflakeId.Parse(User.Profile.Id);
                     // 心跳同时兜底补齐任何极端并发下未及时唤醒的持久化事件
                     var replayed = await ReplayDesktopEventsAsync(eventBus, lastSequence, callerAccountId, ct).ConfigureAwait(false);
                     lastSequence = replayed.Sequence;

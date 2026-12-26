@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Globalization;
 using System.Net.WebSockets;
 using System.Text;
 using Harbor.AppSdk;
@@ -154,27 +153,15 @@ public sealed partial class AppProcessSupervisor
     }
 
     /// <summary>
-    /// 解析用于成本账本与审计归属的账号标识 (优先可核验身份, 其次显式账号头, 无身份返回 0)
+    /// 解析用于成本账本, 票据归属与事件隔离的可核验账号标识 (拒绝信任未验签请求头, 无身份返回 0)
     /// </summary>
     /// <param name="app">软件标识</param>
     /// <param name="headers">请求头集合</param>
-    /// <returns>归属账号标识</returns>
+    /// <returns>经内核核验的归属账号标识</returns>
     internal long ResolveAttributionAccountId(string app, IHeaderDictionary headers)
     {
         var verified = ResolveCaller(app, headers);
-        if (verified is { AccountId: > 0 })
-        {
-            return verified.AccountId;
-        }
-
-        if (headers.TryGetValue(HarborAppHost.HeaderAccountId, out var rawAccountId) &&
-            long.TryParse(rawAccountId.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) &&
-            parsed > 0)
-        {
-            return parsed;
-        }
-
-        return 0;
+        return verified is { AccountId: > 0 } ? verified.AccountId : 0;
     }
 
     /// <summary>
