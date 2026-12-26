@@ -762,6 +762,12 @@ internal sealed class GovernanceService(
             SelectConsentSql + """
 
                 WHERE ($owner IS NULL OR requested_by_account_id=$owner)
+                  AND (
+                    $status IS NULL
+                    OR ($status='pending' AND status='pending' AND expires_at_ms>$now)
+                    OR ($status='expired' AND (status='expired' OR (status='pending' AND expires_at_ms<=$now)))
+                    OR ($status NOT IN ('pending','expired') AND status=$status)
+                  )
                 ORDER BY created_at_ms DESC, id DESC
                 LIMIT $limit
                 """,
@@ -769,23 +775,21 @@ internal sealed class GovernanceService(
             p =>
             {
                 p.AddWithValue("$owner", (object?)ownerAccountId ?? DBNull.Value);
+                p.AddWithValue("$status", (object?)normalizedFilter ?? DBNull.Value);
+                p.AddWithValue("$now", nowMs);
                 p.AddWithValue("$limit", Math.Clamp(limit, 1, 500));
             },
             ct);
 
-        var results = new List<ConsentTicketDto>(items.Count);
-        foreach (var item in items)
+        for (var i = 0; i < items.Count; i++)
         {
-            var effective = item.Status == "pending" && nowMs >= item.ExpiresAtMs
-                ? item with { Status = "expired" }
-                : item;
-            if (normalizedFilter is null || string.Equals(effective.Status, normalizedFilter, StringComparison.Ordinal))
+            if (items[i].Status == "pending" && nowMs >= items[i].ExpiresAtMs)
             {
-                results.Add(effective);
+                items[i] = items[i] with { Status = "expired" };
             }
         }
 
-        return results.ToArray();
+        return items.ToArray();
     }
 
     /// <summary>

@@ -298,7 +298,12 @@ public sealed partial class KernelSdkSocketHost
             return HostPtySession.StartViaHostAgentAsync(socket, start, ct, SystemTools.AiCliRpcClient.DefaultHostAgentAuthToken);
         }
 
-        return HostPtySession.StartAsync(socket, start, ct, File.Exists(binary) ? new HostAgentWorkerCommand(binary, []) : null);
+        return HostPtySession.StartAsync(
+            socket,
+            start,
+            ct,
+            File.Exists(binary) ? new HostAgentWorkerCommand(binary, []) : null,
+            SystemTools.AiCliRpcClient.DefaultHostAgentAuthToken);
     }
 
     /// <summary>

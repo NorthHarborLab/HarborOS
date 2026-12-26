@@ -101,12 +101,13 @@ public sealed class HostPtySession : IAsyncDisposable
     /// <param name="start">终端参数</param>
     /// <param name="ct">取消信号</param>
     /// <param name="command">本机代理启动命令</param>
+    /// <param name="authToken">可选 HostAgent 共享认证令牌</param>
     /// <returns>就绪的会话</returns>
     public static Task<HostPtySession> StartAsync(string socketPath, HostPtyStartPayload start,
-        CancellationToken ct = default, HostAgentWorkerCommand? command = null) =>
+        CancellationToken ct = default, HostAgentWorkerCommand? command = null, string? authToken = null) =>
         start.Uid == LinuxPeerCredentials.GetCurrentEffectiveUid()
             ? StartLocalAsync(start, ct, command)
-            : StartViaHostAgentAsync(socketPath, start, ct);
+            : StartViaHostAgentAsync(socketPath, start, ct, authToken);
 
     /// <summary>
     /// 本机同身份启动或由特权代理在独立工作进程中降权

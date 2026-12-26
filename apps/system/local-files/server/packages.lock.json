@@ -6,7 +6,7 @@
         "type": "Direct",
         "requested": "[0.1.0, )",
         "resolved": "0.1.0",
-        "contentHash": "D0pBJZW+mCKU9yqBUTy8ez7ay1Uuw8XTRsO0OQovhDlEGLTY931fHpp8xBp+lMu31sDu/lK5ipEr4Lm1XtQQWw=="
+        "contentHash": "NAzhq2twBp69T1ECpm9D7h7EH5U18z+z25bOdAILuOVum6a3WcsDllXxW13/lJbaUALGcG1OY/43Sx7pghHz8A=="
       },
       "Microsoft.Data.Sqlite": {
         "type": "Direct",

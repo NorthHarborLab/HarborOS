@@ -43,7 +43,7 @@
       "Harbor.AppSdk": {
         "type": "Transitive",
         "resolved": "0.1.0",
-        "contentHash": "qjZSGZ5Bs9IGevSMVMz7imIpkfM1swGGB5GDPer97N+HVNGPF5OXgF2KUH9fUEZizTevXybjyDE2XVDX/bgM5Q=="
+        "contentHash": "NAzhq2twBp69T1ECpm9D7h7EH5U18z+z25bOdAILuOVum6a3WcsDllXxW13/lJbaUALGcG1OY/43Sx7pghHz8A=="
       },
       "Microsoft.CodeCoverage": {
         "type": "Transitive",

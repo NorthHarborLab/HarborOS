@@ -144,6 +144,7 @@ public sealed partial class KernelSdkSocketHost
         ctx.Response.Headers.CacheControl = "no-cache";
         ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpResponseBodyFeature>()?.DisableBuffering();
 
+        var streamAccountId = supervisor.ResolveAttributionAccountId(identity.AppId, ctx.Request.Headers);
         using var subscription = bus.Subscribe(topic);
         await ctx.Response.StartAsync(ct).ConfigureAwait(false);
 
@@ -151,7 +152,7 @@ public sealed partial class KernelSdkSocketHost
         {
             while (!ct.IsCancellationRequested)
             {
-                var replay = await bus.PollAsync(topic, cursor, 512, ct).ConfigureAwait(false);
+                var replay = await bus.PollAsync(topic, cursor, 512, ct, streamAccountId > 0 ? streamAccountId : 0L).ConfigureAwait(false);
                 if (replay.Items.Count == 0)
                 {
                     // 通道仅用于唤醒, 按持久化游标回放以避免并发乱序或通道溢出丢失事件

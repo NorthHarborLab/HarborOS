@@ -1316,7 +1316,7 @@ internal sealed class McpStaticGateway(
                 var topic = arguments?["topic"]?.GetValue<string>() ?? "*";
                 var afterId = arguments?["afterId"]?.GetValue<long>() ?? 0L;
                 var limit = arguments?["limit"]?.GetValue<int>() ?? 50;
-                var polled = await eventBus.PollAsync(topic, afterId, limit, ct).ConfigureAwait(false);
+                var polled = await eventBus.PollAsync(topic, afterId, limit, ct, accountId > 0 ? accountId : 0L).ConfigureAwait(false);
                 return JsonSerializer.Serialize(polled, HarborAppSdkJsonContext.Default.HarborSdkEventPollResponse);
             }
             case "tasks.list":

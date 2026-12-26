@@ -56,15 +56,20 @@ internal sealed partial class CoreApi
     /// </summary>
     /// <param name="eventBus">事件总线实例</param>
     /// <param name="afterSequence">起始已确认游标</param>
+    /// <param name="callerAccountId">可选调用方账号过滤标识 (非管理员传入自身账号 ID)</param>
     /// <param name="ct">取消令牌</param>
-    /// <returns>回放后的最新游标</returns>
-    private async Task<long> ReplayDesktopEventsAsync(KernelEventBus eventBus, long afterSequence, CancellationToken ct)
+    /// <returns>回放后的最新游标与会话是否仍有效</returns>
+    private async Task<(long Sequence, bool SessionValid)> ReplayDesktopEventsAsync(
+        KernelEventBus eventBus,
+        long afterSequence,
+        long? callerAccountId,
+        CancellationToken ct)
     {
         const int pageSize = 100;
         var current = afterSequence;
         while (!ct.IsCancellationRequested)
         {
-            var page = await eventBus.PollAsync("*", current, pageSize, ct).ConfigureAwait(false);
+            var page = await eventBus.PollAsync("*", current, pageSize, ct, callerAccountId).ConfigureAwait(false);
             if (page.Items.Count == 0)
             {
                 break;
@@ -93,9 +98,15 @@ internal sealed partial class CoreApi
             {
                 break;
             }
+
+            // 长分页回放期间每页复核会话有效性
+            if (await Authenticate(null, admin: false).ConfigureAwait(false) is not null)
+            {
+                return (current, false);
+            }
         }
 
-        return current;
+        return (current, true);
     }
 
     /// <summary>
@@ -131,22 +142,36 @@ internal sealed partial class CoreApi
         context.Response.Headers.CacheControl = "no-store";
         context.Response.Headers["X-Accel-Buffering"] = "no";
 
+        long? callerAccountId = User.Profile.IsAdmin ? null : SnowflakeId.Parse(User.Profile.Id);
         // 先建立实时订阅再分页回放历史游标, 避免切换窗口丢失事件
         using var subscription = eventBus.Subscribe("*", capacity: 512);
         try
         {
             if (lastSequence > 0)
             {
-                lastSequence = await ReplayDesktopEventsAsync(eventBus, lastSequence, ct).ConfigureAwait(false);
+                var replayed = await ReplayDesktopEventsAsync(eventBus, lastSequence, callerAccountId, ct).ConfigureAwait(false);
+                lastSequence = replayed.Sequence;
+                if (!replayed.SessionValid)
+                {
+                    await WriteDesktopEventFrameAsync(
+                        new DesktopSseEventFrame(1, $"revoked-{lastSequence}", lastSequence.ToString(), "session.revoked", DateTimeOffset.UtcNow.ToString("O")),
+                        ct).ConfigureAwait(false);
+                    return;
+                }
             }
             else
             {
                 var opsDb = context.RequestServices.GetKeyedService<SqliteDatabase>("Ops");
                 if (opsDb is not null)
                 {
-                    lastSequence = await opsDb.QueryScalarInt64Async(
-                        "SELECT coalesce(max(sequence), 0) FROM os_event_log;",
-                        cancellationToken: ct).ConfigureAwait(false);
+                    lastSequence = callerAccountId.HasValue
+                        ? await opsDb.QueryScalarInt64Async(
+                            "SELECT coalesce(max(sequence), 0) FROM os_event_log WHERE account_id = 0 OR account_id = $accountId;",
+                            p => p.AddWithValue("$accountId", callerAccountId.Value),
+                            cancellationToken: ct).ConfigureAwait(false)
+                        : await opsDb.QueryScalarInt64Async(
+                            "SELECT coalesce(max(sequence), 0) FROM os_event_log;",
+                            cancellationToken: ct).ConfigureAwait(false);
                 }
 
                 await WriteDesktopEventFrameAsync(
@@ -171,6 +196,11 @@ internal sealed partial class CoreApi
                         break;
                     }
 
+                    // 先清空当前通道信号再回放持久化日志, 确保回放期间新写入的事件仍会触发下次唤醒
+                    while (subscription.Reader.TryRead(out _))
+                    {
+                    }
+
                     // 实时事件到达前复核会话是否已被吊销或账号已停用
                     if (await Authenticate(null, admin: false).ConfigureAwait(false) is not null)
                     {
@@ -185,16 +215,40 @@ internal sealed partial class CoreApi
                         break;
                     }
 
-                    // 从持久化日志补齐任何可能因通道背压溢出的中间序号
-                    lastSequence = await ReplayDesktopEventsAsync(eventBus, lastSequence, ct).ConfigureAwait(false);
-                    while (subscription.Reader.TryRead(out _))
+                    var replayed = await ReplayDesktopEventsAsync(eventBus, lastSequence, callerAccountId, ct).ConfigureAwait(false);
+                    lastSequence = replayed.Sequence;
+                    if (!replayed.SessionValid)
                     {
-                        // 清空已由持久化日志回放覆盖的通道通知
+                        await WriteDesktopEventFrameAsync(
+                            new DesktopSseEventFrame(
+                                1,
+                                $"revoked-{lastSequence}",
+                                lastSequence.ToString(),
+                                "session.revoked",
+                                DateTimeOffset.UtcNow.ToString("O")),
+                            ct).ConfigureAwait(false);
+                        break;
                     }
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                 {
                     if (await Authenticate(null, admin: false).ConfigureAwait(false) is not null)
+                    {
+                        await WriteDesktopEventFrameAsync(
+                            new DesktopSseEventFrame(
+                                1,
+                                $"revoked-{lastSequence}",
+                                lastSequence.ToString(),
+                                "session.revoked",
+                                DateTimeOffset.UtcNow.ToString("O")),
+                            ct).ConfigureAwait(false);
+                        break;
+                    }
+
+                    // 心跳同时兜底补齐任何极端并发下未及时唤醒的持久化事件
+                    var replayed = await ReplayDesktopEventsAsync(eventBus, lastSequence, callerAccountId, ct).ConfigureAwait(false);
+                    lastSequence = replayed.Sequence;
+                    if (!replayed.SessionValid)
                     {
                         await WriteDesktopEventFrameAsync(
                             new DesktopSseEventFrame(
