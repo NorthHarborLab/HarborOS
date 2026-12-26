@@ -31,3 +31,7 @@
 # 运行全仓 Roslyn 门禁、Vue 3 类型/单测/构建、23 项 T0 应用构建、.NET 测试与 Native AOT 发布
 bash scripts/verify/verify-harbor-os.sh
 ```
+
+## 许可协议
+
+本项目采用 **MIT + NO CLAUDE License (MITNC-1.0)**（`SPDX-License-Identifier: LicenseRef-MITNC-1.0`），完整条款见 [LICENSE](LICENSE)。
