@@ -24,6 +24,7 @@ interface Me {
   loginShell?: string | null;
   linuxGroups?: string[];
   hostAgentConnected?: boolean;
+  maxSessions?: number;
   isAdmin: boolean;
   allowSudo: boolean;
   sudoActive: boolean;
@@ -115,7 +116,7 @@ export function createSelfServiceBridge(options: {
         mfaEnabled: me.totpEnabled,
         mfaRequired: false,
         mfaEmergencyDisabled: false,
-        currentSessionLimit,
+        currentSessionLimit: me.maxSessions ?? currentSessionLimit,
         passwordPolicy: { minLength: 8, maxLength: 128 },
         linuxUid: me.linuxUid ?? undefined,
         linuxGid: me.linuxGid ?? undefined,

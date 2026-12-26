@@ -2,7 +2,6 @@ import { DEFAULT_DESKTOP_TIME_ZONE, isValidDesktopTimeZone } from "@desktop/ui/d
 import type { StorageStatus } from "@desktop/contracts";
 
 export type SettingsTab =
-  | "profile"
   | "personalization"
   | "locale"
   | "storage"

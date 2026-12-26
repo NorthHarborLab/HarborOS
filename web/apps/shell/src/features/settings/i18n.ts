@@ -56,7 +56,6 @@ const ZH: ShellLabels = {
   cancel: "取消",
   saved: "已保存",
   tabs: {
-    profile: "个人中心",
     personalization: "个性化",
     locale: "语言与时区",
     storage: "应用数据",
@@ -93,7 +92,6 @@ const EN: ShellLabels = {
   cancel: "Cancel",
   saved: "Saved",
   tabs: {
-    profile: "Personal Center",
     personalization: "Personalization",
     locale: "Language & Time Zone",
     storage: "App Data",

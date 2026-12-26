@@ -15,6 +15,7 @@ import StartMenu from "../features/desktop/components/StartMenu.vue";
 import { snapLabels } from "../features/desktop/snapLayouts";
 import { snapSides, TASKBAR_HEIGHT, type AppManifest } from "@desktop/core";
 import SystemSettingsModal from "../features/settings/SystemSettingsModal.vue";
+import PersonalCenterModal from "../features/personalCenter/PersonalCenterModal.vue";
 import type { SettingsTab, SupportedLocale } from "../features/settings/types";
 import { useAuthStore } from "../features/auth/store";
 import { useDesktop } from "../features/desktop/useDesktop";
@@ -63,6 +64,7 @@ const {
 } = desktop;
 const menuOpen = ref(false),
   settingsOpen = ref(false),
+  personalCenterOpen = ref(false),
   settingsTab = ref<SettingsTab>("personalization"),
   clockOpen = ref(false);
 const quickOpen = ref(false);
@@ -220,9 +222,17 @@ function createDesktopFolder() {
   closeDesktopMenu();
   desktopGrid.value?.createFolder();
 }
+function openPersonalCenter() {
+  personalCenterOpen.value = true;
+  settingsOpen.value = false;
+  menuOpen.value = false;
+  clockOpen.value = false;
+  closeDesktopMenu();
+}
 function openSettings(tab: SettingsTab = "personalization") {
   settingsTab.value = tab;
   settingsOpen.value = true;
+  personalCenterOpen.value = false;
   menuOpen.value = false;
   clockOpen.value = false;
   closeDesktopMenu();
@@ -230,10 +240,10 @@ function openSettings(tab: SettingsTab = "personalization") {
 function openDesktopSettings() {
   openSettings("personalization");
 }
-watch([menuOpen, settingsOpen, clockOpen], (values) => {
+watch([menuOpen, settingsOpen, personalCenterOpen, clockOpen], (values) => {
   if (values.some(Boolean)) closeDesktopMenu();
 });
-watch([menuOpen, settingsOpen], (values) => {
+watch([menuOpen, settingsOpen, personalCenterOpen], (values) => {
   if (values.some(Boolean)) clockOpen.value = false;
 });
 function openDesktopTab() {
@@ -271,6 +281,7 @@ async function requestLock() {
     return;
   menuOpen.value = false;
   settingsOpen.value = false;
+  personalCenterOpen.value = false;
   clockOpen.value = false;
   taskCenterOpen.value = false;
   commandOpen.value = false;
@@ -643,7 +654,7 @@ const commandEntries = computed<CommandEntry[]>(() => {
         @new-tab="openDesktopTab"
         @pin="desktop.pin"
         @close="menuOpen = false"
-        @profile="openSettings('profile')"
+        @profile="openPersonalCenter"
         @settings="openSettings('personalization')"
         @lock="requestLock"
     /></MotionTransition>
@@ -827,7 +838,13 @@ const commandEntries = computed<CommandEntry[]>(() => {
       @rebuild-storage="desktop.rebuildLocalData"
       @reload-storage="desktop.reloadStorageFromServer"
       @inspect-storage="desktop.inspectStorage"
-      @profile-updated="() => void auth.refreshAccess()"
+    />
+    <PersonalCenterModal
+      :open="personalCenterOpen"
+      :user="auth.user"
+      @close="personalCenterOpen = false"
+      @updated="() => void auth.refreshAccess()"
+      @signed-out="() => void auth.logout()"
     />
     <GridSettingsDialog
       :open="gridSettingsOpen"

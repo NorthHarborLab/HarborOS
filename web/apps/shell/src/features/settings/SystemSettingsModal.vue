@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import { Activity, Globe, HardDrive, Info, Palette, ShieldCheck, UserRound, X } from "lucide-vue-next";
+import { Activity, Globe, HardDrive, Info, Palette, ShieldCheck, X } from "lucide-vue-next";
 import { formatDesktopDateTime } from "@desktop/ui/dateTime";
 import type { DesktopPreferences } from "@desktop/core";
 import type { CurrentUser } from "../auth/types";
@@ -12,7 +12,6 @@ import HarborSecurityPane from "./HarborSecurityPane.vue";
 import HarborStatusPane from "./HarborStatusPane.vue";
 import LocaleRegionPane from "./LocaleRegionPane.vue";
 import PersonalizationPane from "./PersonalizationPane.vue";
-import ProfilePane from "./ProfilePane.vue";
 import { getShellLabels } from "./i18n";
 import {
   aggregateKernelStatus,
@@ -48,7 +47,6 @@ const emit = defineEmits<{
   rebuildStorage: [];
   reloadStorage: [];
   inspectStorage: [];
-  profileUpdated: [];
 }>();
 
 const locale = computed<SupportedLocale>(() => normalizeLocale(props.user?.preferredLocale));
@@ -68,7 +66,6 @@ function setTabRef(id: SettingsTab, el: unknown): void {
 }
 
 const navItems = computed<Array<{ id: SettingsTab; label: string; icon: typeof Palette }>>(() => [
-  { id: "profile", label: labels.value.tabs.profile, icon: UserRound },
   { id: "personalization", label: labels.value.tabs.personalization, icon: Palette },
   { id: "locale", label: labels.value.tabs.locale, icon: Globe },
   { id: "storage", label: labels.value.tabs.storage, icon: HardDrive },
@@ -208,14 +205,8 @@ function handleTabKeydown(event: KeyboardEvent): void {
           </nav>
 
           <main class="settings-content">
-            <ProfilePane
-              v-if="tab === 'profile'"
-              :user="user"
-              :locale="locale"
-              @updated="emit('profileUpdated')"
-            />
             <PersonalizationPane
-              v-else-if="tab === 'personalization'"
+              v-if="tab === 'personalization'"
               :value="preferences"
               :locale="locale"
               :busy="savingPreferences"

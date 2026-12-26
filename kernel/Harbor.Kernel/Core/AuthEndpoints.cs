@@ -496,9 +496,12 @@ internal sealed partial class CoreApi
     /// <returns>最新身份</returns>
     private Task<IResult> Disable(TotpDisableRequest input) => Write(async tx =>
     {
-        if (!PasswordHasher.VerifyPassword(input.Password, User.PasswordHash))
+        var (ok, errCode) = await VerifyAccountPasswordAsync(User, input.Password);
+        if (!ok)
         {
-            return Error(401, "auth_invalid_credentials");
+            return errCode == "host_agent_required"
+                ? Error(503, "host_agent_required")
+                : Error(401, "auth_invalid_credentials");
         }
 
         await tx.ExecuteAsync("DELETE FROM totp_factors WHERE account_id=$id", p => p.AddWithValue("$id", User.Profile.Id), Ct);
