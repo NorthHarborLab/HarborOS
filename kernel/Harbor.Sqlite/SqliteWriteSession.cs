@@ -135,7 +135,7 @@ public sealed class SqliteWriteSession
     /// <param name="bind">命令参数绑定操作</param>
     /// <param name="cancellationToken">操作取消令牌</param>
     /// <returns>按读取顺序排列的结果列表</returns>
-    internal async Task<List<T>> QueryListAsync<T>(
+    public async Task<List<T>> QueryListAsync<T>(
         string sql,
         Func<SqliteRow, T> map,
         Action<SqliteParameterCollection>? bind = null,

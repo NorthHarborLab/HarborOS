@@ -222,8 +222,16 @@ it("only elevates sudo tickets and reads secret and probe metadata", async () =>
   reply("terminal/ticket", result, "POST", { ...body, sudo: true });
   await api.createTerminalTicket({ ...input, sudo: true });
   expect(requestElevation).toHaveBeenCalledOnce();
-  reply("secrets", { items: [{ secretKey: "test", name: "Key" }] });
-  expect(await api.secretOptions()).toMatchObject([{ reference: "test", label: "Key" }]);
+  reply("secrets?scope=all", {
+    items: [
+      { secretKey: "ssh/server", name: "server", scope: "service" },
+      { secretKey: "ssh/personal", name: "personal", scope: "personal" },
+    ],
+  });
+  expect(await api.secretOptions()).toMatchObject([
+    { reference: "ssh/server", label: "服务 · server" },
+    { reference: "personal:ssh/personal", label: "个人 · personal" },
+  ]);
   reply("terminal/profiles/123/probe", { ok: true, banner: "SSH-2.0", latencyMs: 5 }, "POST");
   expect(await api.probeRemoteHost("123")).toMatchObject({
     reachable: true,

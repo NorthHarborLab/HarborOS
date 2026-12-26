@@ -10,8 +10,11 @@ namespace Harbor.HostBridge;
 /// <param name="Rows">初始行数</param>
 /// <param name="Arguments">传给交互程序的独立参数</param>
 /// <param name="Sudo">内核已验证的管理员提权状态</param>
+/// <param name="SshPrivateKeyPem">仅在握手瞬间写入匿名 memfd 的 SSH 私钥 PEM 内容</param>
+/// <param name="OneTimePromptSecret">仅用于无回显口令或密码提示的单次注入凭据</param>
 public sealed record HostPtyStartPayload(int Uid = -1, string? WorkingDirectory = null, string? Shell = null,
-    int Cols = 120, int Rows = 32, string[]? Arguments = null, bool Sudo = false);
+    int Cols = 120, int Rows = 32, string[]? Arguments = null, bool Sudo = false,
+    string? SshPrivateKeyPem = null, string? OneTimePromptSecret = null);
 
 /// <summary>
 /// 描述终端就绪时的进程和窗口状态

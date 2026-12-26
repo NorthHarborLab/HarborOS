@@ -57,7 +57,7 @@ internal static class SystemAppCatalog
             new("secret-management", en ? "Secret Vault" : "密钥管理", "system", "security", "harbor:secret-management",
                 new(1120, 720), new(820, 520), false, null,
                 en ? "Encrypted secrets and app credential allowlists" : "管理加密密钥、单次解密与软件包借用白名单",
-                [], [], true, Version: "1.2.4",
+                [], [], true, Version: "1.2.5",
                 Permissions: ["secret.vault/read"],
                 OptionalPermissions: ["secret.vault/reveal", "secret.vault/create", "secret.vault/edit",
                     "secret.vault/export", "secret.vault/delete", "secret.vault/manage-device"],

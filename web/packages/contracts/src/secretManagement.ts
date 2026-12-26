@@ -79,7 +79,7 @@ export interface DesktopSecretDeleteResult {
 }
 
 export interface DesktopSecretMaterial {
-  kind: "folder" | "apiKey" | "token" | "signing" | "ssh" | "tls" | "custom";
+  kind: "folder" | "apiKey" | "token" | "signing" | "ssh" | "sshPassword" | "tls" | "custom";
   generate?: boolean;
   hosts?: string;
   days?: number;

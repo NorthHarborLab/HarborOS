@@ -1,12 +1,13 @@
 import { formatDesktopDate } from "@harbor/desktop-sdk/ui/dateTime";
 import type { VxeTableGridOptions } from "@harbor/desktop-sdk/ui/grid";
-import { Braces, FileBadge, KeyRound, Terminal, Ticket } from "lucide-vue-next";
+import { Braces, FileBadge, KeyRound, LockKeyhole, Terminal, Ticket } from "lucide-vue-next";
 import type { SecretRow } from "./types";
 
 export const kinds = {
   custom: "自定义",
   apiKey: "API Key",
-  ssh: "SSH 密钥对",
+  ssh: "SSH 连接密钥",
+  sshPassword: "SSH 登录密码",
   tls: "TLS / SSL 证书",
   token: "访问令牌",
   signing: "签名密钥",
@@ -18,6 +19,8 @@ export function materialIcon(kind?: string) {
   switch (kind) {
     case "ssh":
       return Terminal;
+    case "sshPassword":
+      return LockKeyhole;
     case "tls":
       return FileBadge;
     case "token":

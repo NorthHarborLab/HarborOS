@@ -56,6 +56,21 @@ internal static class LinuxPtyInterop
     public const int ErrnoEintr = 4;
 
     /// <summary>
+    /// 定义匿名内存文件描述符 execve 自动关闭标志 MFD_CLOEXEC
+    /// </summary>
+    private const uint MemFdCloseOnExec = 0x0001U;
+
+    /// <summary>
+    /// 定义终端本地回显控制位 ECHO
+    /// </summary>
+    private const uint TermiosEchoBit = 0x0008U;
+
+    /// <summary>
+    /// 定义进程可访问 /proc/pid/fd 属性控制项 PR_SET_DUMPABLE
+    /// </summary>
+    private const int PrSetDumpable = 4;
+
+    /// <summary>
     /// 分配并初始化一对全新的 Linux 伪终端主端描述符与从端路径并写入初始行列尺寸
     /// </summary>
     /// <param name="cols">初始终端列宽</param>
@@ -303,6 +318,65 @@ internal static class LinuxPtyInterop
     }
 
     /// <summary>
+    /// 检查指定伪终端描述符是否关闭了本地回显位 ECHO
+    /// </summary>
+    /// <param name="fd">伪终端主端或从端描述符</param>
+    /// <returns>处于无回显提示态时返回 true</returns>
+    public static bool IsEchoDisabled(int fd)
+    {
+        if (!OperatingSystem.IsLinux() || fd < 0)
+        {
+            return false;
+        }
+
+        if (NativeTcGetAttr(fd, out var termios) != 0)
+        {
+            return false;
+        }
+
+        return (termios.CLfLag & TermiosEchoBit) == 0;
+    }
+
+    /// <summary>
+    /// 在内核匿名 RAM 页创建 0600 权限的内存文件描述符并写入敏感材料
+    /// </summary>
+    /// <param name="logicalName">仅供内核识别的短名称</param>
+    /// <param name="content">待写入字节切片</param>
+    /// <returns>已定位到起始位置的 memfd 文件描述符</returns>
+    public static int CreateSecretMemFd(string logicalName, ReadOnlySpan<byte> content)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            throw new PlatformNotSupportedException("memfd_create is only supported on Linux");
+        }
+
+        var fd = NativeMemFdCreate(logicalName, MemFdCloseOnExec);
+        if (fd < 0)
+        {
+            var errno = Marshal.GetLastPInvokeError();
+            throw new HostBridgeException(500, "memfd_create_failed", $"memfd_create failed with errno {errno}");
+        }
+
+        try
+        {
+            if (NativeFChmod(fd, 0x180U) != 0)
+            {
+                var errno = Marshal.GetLastPInvokeError();
+                throw new HostBridgeException(500, "memfd_chmod_failed", $"fchmod(0600) failed with errno {errno}");
+            }
+
+            WriteAllFd(fd, content);
+            _ = NativeLSeek(fd, 0, 0);
+            return fd;
+        }
+        catch
+        {
+            _ = NativeClose(fd);
+            throw;
+        }
+    }
+
+    /// <summary>
     /// 向指定进程组发送 POSIX 信号如 SIGHUP 1
     /// </summary>
     /// <param name="processGroupId">目标进程组 PGID</param>
@@ -437,6 +511,104 @@ internal static class LinuxPtyInterop
     private static extern int NativeKill(int pid, int sig);
 
     /// <summary>
+    /// 调用 libc memfd_create 创建匿名内存文件描述符
+    /// </summary>
+    /// <param name="name">内核调试名称</param>
+    /// <param name="flags">创建标志位</param>
+    /// <returns>文件描述符或 -1</returns>
+    [DllImport("libc.so.6", EntryPoint = "memfd_create", SetLastError = true, ExactSpelling = true)]
+    private static extern int NativeMemFdCreate(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string name,
+        uint flags);
+
+    /// <summary>
+    /// 调用 libc fchmod 设置文件描述符权限位
+    /// </summary>
+    /// <param name="fd">文件描述符</param>
+    /// <param name="mode">八进制权限位</param>
+    /// <returns>成功返回 0, 失败返回 -1</returns>
+    [DllImport("libc.so.6", EntryPoint = "fchmod", SetLastError = true, ExactSpelling = true)]
+    private static extern int NativeFChmod(int fd, uint mode);
+
+    /// <summary>
+    /// 调用 libc lseek 重置文件描述符读写偏移量
+    /// </summary>
+    /// <param name="fd">文件描述符</param>
+    /// <param name="offset">目标偏移</param>
+    /// <param name="whence">基准位置</param>
+    /// <returns>新偏移量或 -1</returns>
+    [DllImport("libc.so.6", EntryPoint = "lseek", SetLastError = true, ExactSpelling = true)]
+    private static extern long NativeLSeek(int fd, long offset, int whence);
+
+    /// <summary>
+    /// 调用 libc tcgetattr 读取终端行规程属性
+    /// </summary>
+    /// <param name="fd">终端描述符</param>
+    /// <param name="termiosP">输出 termios 结构</param>
+    /// <returns>成功返回 0, 失败返回 -1</returns>
+    [DllImport("libc.so.6", EntryPoint = "tcgetattr", SetLastError = true, ExactSpelling = true)]
+    private static extern int NativeTcGetAttr(int fd, out TermiosNative termiosP);
+
+    /// <summary>
+    /// 调用 libc prctl 设置当前进程 dumpable 等内核属性
+    /// </summary>
+    /// <param name="option">控制项编号</param>
+    /// <param name="arg2">参数二</param>
+    /// <param name="arg3">参数三</param>
+    /// <param name="arg4">参数四</param>
+    /// <param name="arg5">参数五</param>
+    /// <returns>成功返回 0, 失败返回 -1</returns>
+    [DllImport("libc.so.6", EntryPoint = "prctl", SetLastError = true, ExactSpelling = true)]
+    private static extern int NativePrCtl(int option, ulong arg2, ulong arg3, ulong arg4, ulong arg5);
+
+    /// <summary>
+    /// 表示 Linux glibc struct termios 固定 60 字节布局结构
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private unsafe struct TermiosNative
+    {
+        /// <summary>
+        /// 保存输入模式标志 c_iflag
+        /// </summary>
+        public uint CIfLag;
+
+        /// <summary>
+        /// 保存输出模式标志 c_oflag
+        /// </summary>
+        public uint COfLag;
+
+        /// <summary>
+        /// 保存控制模式标志 c_cflag
+        /// </summary>
+        public uint CCfLag;
+
+        /// <summary>
+        /// 保存本地行规程标志 c_lflag
+        /// </summary>
+        public uint CLfLag;
+
+        /// <summary>
+        /// 保存行规程编号 c_line
+        /// </summary>
+        public byte CLine;
+
+        /// <summary>
+        /// 保存控制字符表 c_cc[32]
+        /// </summary>
+        public fixed byte CCc[32];
+
+        /// <summary>
+        /// 保存输入波特率 c_ispeed
+        /// </summary>
+        public uint CIspeed;
+
+        /// <summary>
+        /// 保存输出波特率 c_ospeed
+        /// </summary>
+        public uint COspeed;
+    }
+
+    /// <summary>
     /// 表示 Linux 内核 struct winsize 固定 8 字节布局结构
     /// </summary>
     [StructLayout(LayoutKind.Sequential)]
@@ -509,6 +681,8 @@ internal static class LinuxPtyInterop
                 throw new UnauthorizedAccessException("终端身份切换失败");
             }
         }
+
+        _ = NativePrCtl(PrSetDumpable, 1, 0, 0, 0);
     }
 
     /// <summary>

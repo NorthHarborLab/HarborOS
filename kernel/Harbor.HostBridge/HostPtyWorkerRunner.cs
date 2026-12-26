@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using static Harbor.HostBridge.HostPtyWireProtocol;
@@ -7,10 +8,15 @@ using static Harbor.HostBridge.HostPtyWireProtocol;
 namespace Harbor.HostBridge;
 
 /// <summary>
-/// 在独立工作进程中完成降权, 终端分配与双向帧传输
+/// 在独立工作进程中完成降权, 终端分配, memfd 凭据注入与双向帧传输
 /// </summary>
 public static class HostPtyWorkerRunner
 {
+    /// <summary>
+    /// 命令行参数中引用匿名内存私钥描述符路径的占位符
+    /// </summary>
+    public const string SshKeyMemFdPlaceholder = "__HARBOR_SSH_KEY_MEMFD__";
+
     /// <summary>
     /// 解析工作模式并将生命周期限制在单次终端会话内
     /// </summary>
@@ -42,6 +48,8 @@ public static class HostPtyWorkerRunner
             {
                 throw new InvalidDataException("终端启动参数缺失");
             }
+
+            CryptographicOperations.ZeroMemory(first.Value.Payload);
 
             var user = new LinuxPasswdReader(shadowPath: null).FindByUid(start.Uid)
                 ?? throw new InvalidDataException("终端用户不存在");
@@ -87,7 +95,7 @@ public static class HostPtyWorkerRunner
     }
 
     /// <summary>
-    /// 启动会话首进程, 从端接管标准流后报告就绪并转发输出
+    /// 启动会话首进程, 注入匿名 memfd 私钥并在无回显提示时单次写入凭据
     /// </summary>
     /// <param name="input">控制输入</param>
     /// <param name="output">控制输出</param>
@@ -99,58 +107,141 @@ public static class HostPtyWorkerRunner
     private static async Task RunTerminalAsync(Stream input, Stream output, AllocatedLinuxPty pty,
         HostPtyStartPayload start, HostLinuxUserRecord user, string shell)
     {
-        var info = HostPtySession.WorkerInfo();
-        info.WorkingDirectory = start.WorkingDirectory ?? user.HomeDirectory;
-        info.RedirectStandardError = true;
-        info.ArgumentList.Add("--exec");
-        info.ArgumentList.Add(pty.SlavePath);
-        info.ArgumentList.Add(shell);
-        foreach (var arg in start.Arguments ?? [])
-        {
-            info.ArgumentList.Add(arg);
-        }
-        info.Environment["HOME"] = user.HomeDirectory;
-        info.Environment["SHELL"] = shell;
-        info.Environment["USER"] = info.Environment["LOGNAME"] = user.Username;
-        info.Environment["TERM"] = "xterm-256color";
-        using var child = Process.Start(info) ?? throw new IOException("无法启动终端");
+        var keyMemFd = -1;
+        byte[]? oneTimeSecretBytes = null;
         try
         {
-            // 从端绑定会关闭原错误管道, 绑定前的失败仍可传回
-            var error = await child.StandardError.ReadToEndAsync();
-            if (error.Length != 0 || !LinuxPtyInterop.TryGetWindowSize(pty.MasterFd, out var cols, out var rows))
+            if (!string.IsNullOrEmpty(start.SshPrivateKeyPem))
             {
-                throw new IOException(error.Length == 0 ? "终端窗口不可用" : error);
-            }
-            await WriteFrameAsync(output, FrameReady, EncodeReadyPayload(child.Id, cols, rows, pty.SlavePath));
-            var controls = Task.Run(() => ReceiveAsync(input, pty.MasterFd));
-            var pump = Task.Run(async () =>
-            {
-                var buffer = new byte[16384];
-                int count;
-                while ((count = LinuxPtyInterop.ReadFd(pty.MasterFd, buffer)) > 0)
+                var normalizedPem = start.SshPrivateKeyPem.EndsWith('\n')
+                    ? start.SshPrivateKeyPem
+                    : start.SshPrivateKeyPem + "\n";
+                var pemBytes = Encoding.UTF8.GetBytes(normalizedPem);
+                try
                 {
-                    await WriteFrameAsync(output, FrameOutputData, buffer.AsMemory(0, count));
+                    keyMemFd = LinuxPtyInterop.CreateSecretMemFd("harbor_ssh_key", pemBytes);
                 }
-            });
-            var exited = child.WaitForExitAsync();
-            var completed = await Task.WhenAny(controls, pump, exited);
-            await completed;
-            if (completed == controls || completed == pump && !child.WaitForExit(300))
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(pemBytes);
+                }
+            }
+
+            if (!string.IsNullOrEmpty(start.OneTimePromptSecret))
+            {
+                oneTimeSecretBytes = Encoding.UTF8.GetBytes(start.OneTimePromptSecret);
+            }
+
+            var info = HostPtySession.WorkerInfo();
+            info.WorkingDirectory = start.WorkingDirectory ?? user.HomeDirectory;
+            info.RedirectStandardError = true;
+            info.ArgumentList.Add("--exec");
+            info.ArgumentList.Add(pty.SlavePath);
+            info.ArgumentList.Add(shell);
+            var selfPid = Environment.ProcessId;
+            foreach (var arg in start.Arguments ?? [])
+            {
+                if (arg == SshKeyMemFdPlaceholder && keyMemFd >= 0)
+                {
+                    info.ArgumentList.Add($"/proc/{selfPid}/fd/{keyMemFd}");
+                }
+                else
+                {
+                    info.ArgumentList.Add(arg);
+                }
+            }
+
+            info.Environment["HOME"] = user.HomeDirectory;
+            info.Environment["SHELL"] = shell;
+            info.Environment["USER"] = info.Environment["LOGNAME"] = user.Username;
+            info.Environment["TERM"] = "xterm-256color";
+            using var child = Process.Start(info) ?? throw new IOException("无法启动终端");
+            try
+            {
+                // 从端绑定会关闭原错误管道, 绑定前的失败仍可传回
+                var error = await child.StandardError.ReadToEndAsync();
+                if (error.Length != 0 || !LinuxPtyInterop.TryGetWindowSize(pty.MasterFd, out var cols, out var rows))
+                {
+                    throw new IOException(error.Length == 0 ? "终端窗口不可用" : error);
+                }
+                await WriteFrameAsync(output, FrameReady, EncodeReadyPayload(child.Id, cols, rows, pty.SlavePath));
+                var controls = Task.Run(() => ReceiveAsync(input, pty.MasterFd));
+                var pump = Task.Run(async () =>
+                {
+                    var buffer = new byte[16384];
+                    var promptTail = new StringBuilder(256);
+                    var secretConsumed = oneTimeSecretBytes is null;
+                    int count;
+                    while ((count = LinuxPtyInterop.ReadFd(pty.MasterFd, buffer)) > 0)
+                    {
+                        if (!secretConsumed && oneTimeSecretBytes is not null)
+                        {
+                            var snippet = Encoding.UTF8.GetString(buffer, 0, count);
+                            promptTail.Append(snippet);
+                            if (promptTail.Length > 256)
+                            {
+                                promptTail.Remove(0, promptTail.Length - 256);
+                            }
+
+                            var tailText = promptTail.ToString();
+                            if (LooksLikePasswordOrPassphrasePrompt(tailText) &&
+                                LinuxPtyInterop.IsEchoDisabled(pty.MasterFd))
+                            {
+                                secretConsumed = true;
+                                try
+                                {
+                                    LinuxPtyInterop.WriteAllFd(pty.MasterFd, oneTimeSecretBytes);
+                                    LinuxPtyInterop.WriteAllFd(pty.MasterFd, "\n"u8);
+                                }
+                                finally
+                                {
+                                    CryptographicOperations.ZeroMemory(oneTimeSecretBytes);
+                                    oneTimeSecretBytes = null;
+                                    promptTail.Clear();
+                                }
+                            }
+                        }
+
+                        await WriteFrameAsync(output, FrameOutputData, buffer.AsMemory(0, count));
+                    }
+                });
+                var exited = child.WaitForExitAsync();
+                var completed = await Task.WhenAny(controls, pump, exited);
+                await completed;
+                if (completed == controls || completed == pump && !child.WaitForExit(300))
+                {
+                    Stop(child);
+                }
+                await exited;
+                await pump.WaitAsync(TimeSpan.FromSeconds(2));
+                var code = new byte[4];
+                BinaryPrimitives.WriteInt32BigEndian(code, child.ExitCode);
+                await WriteFrameAsync(output, FrameExited, code);
+            }
+            finally
             {
                 Stop(child);
             }
-            await exited;
-            await pump.WaitAsync(TimeSpan.FromSeconds(2));
-            var code = new byte[4];
-            BinaryPrimitives.WriteInt32BigEndian(code, child.ExitCode);
-            await WriteFrameAsync(output, FrameExited, code);
         }
         finally
         {
-            Stop(child);
+            if (oneTimeSecretBytes is not null)
+            {
+                CryptographicOperations.ZeroMemory(oneTimeSecretBytes);
+            }
+
+            LinuxPtyInterop.SafeCloseFd(keyMemFd);
         }
     }
+
+    /// <summary>
+    /// 识别 OpenSSH 无回显密码或私钥口令提示文本
+    /// </summary>
+    /// <param name="tailText">近期终端输出尾段</param>
+    /// <returns>匹配提示模式时返回 true</returns>
+    private static bool LooksLikePasswordOrPassphrasePrompt(string tailText) =>
+        tailText.Contains("password:", StringComparison.OrdinalIgnoreCase) ||
+        tailText.Contains("passphrase", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// 断开控制连接时挂断终端并回收未响应的进程

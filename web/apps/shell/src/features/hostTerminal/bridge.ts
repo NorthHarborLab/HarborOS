@@ -1,4 +1,4 @@
-import { localAccount, secretOptions } from "../hostShared/metadata";
+import { localAccount, terminalSecretOptions } from "../hostShared/metadata";
 import type { useSudoStore } from "../sudo/store";
 import type { DesktopHostTerminal, DesktopRemoteHostProbeResult } from "@desktop/contracts";
 import type { DesktopUpdateRemoteHostInput } from "@desktop/contracts";
@@ -75,7 +75,7 @@ export function createHostTerminalBridge(options: {
         canManageRemote: remote.can("manage"),
       };
     },
-    secretOptions: () => secretOptions(api),
+    secretOptions: () => terminalSecretOptions(api),
     createRemoteHost: (i) => save(i),
     updateRemoteHost: (id, i) => save(i, id),
     async deleteRemoteHost(id) {

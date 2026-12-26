@@ -328,6 +328,72 @@ public sealed class M2SystemToolsTests : IAsyncDisposable
     }
 
     /// <summary>
+    /// 验证个人与服务分区隔离、文件夹增删改重加密及服务端 SSH 密钥生成
+    /// </summary>
+    /// <returns>测试任务</returns>
+    [Fact]
+    public async Task SecretScopesFoldersAndSshGeneration()
+    {
+        await Start();
+        var serviceSecret = await Send("system/secrets", """
+            {"secretKey":"ai/openai","name":"openai","category":"apiKey","description":"","allowedAppIds":[],"plaintext":"{\"apiKey\":\"svc\"}","scope":"service"}
+            """, 201);
+        Assert.Equal("service", serviceSecret.GetProperty("scope").GetString());
+
+        var sshGenerated = await Send("system/secrets", """
+            {"secretKey":"ssh/node1","name":"node1","category":"ssh","description":"","allowedAppIds":[],"plaintext":null,"scope":"personal","generate":true}
+            """, 201);
+        Assert.Equal("personal", sshGenerated.GetProperty("scope").GetString());
+
+        var sshPass = await Send("system/secrets", """
+            {"secretKey":"ssh/pass1","name":"pass1","category":"sshPassword","description":"","allowedAppIds":[],"plaintext":null,"scope":"personal","generate":true}
+            """, 201);
+        Assert.Equal("personal", sshPass.GetProperty("scope").GetString());
+
+        var serviceList = await Send("system/secrets?scope=service");
+        Assert.Single(serviceList.GetProperty("items").EnumerateArray());
+        Assert.Equal("ai/openai", serviceList.GetProperty("items")[0].GetProperty("secretKey").GetString());
+
+        var personalList = await Send("system/secrets?scope=personal");
+        Assert.Equal(2, personalList.GetProperty("items").GetArrayLength());
+
+        var allList = await Send("system/secrets?scope=all");
+        Assert.Equal(3, allList.GetProperty("items").GetArrayLength());
+
+        var sshReveal = await Send("system/secrets/" + sshGenerated.GetProperty("id").GetString() + "/reveal", method: "POST");
+        using (var sshDoc = JsonDocument.Parse(sshReveal.GetProperty("plaintext").GetString()!))
+        {
+            Assert.Contains("PRIVATE KEY", sshDoc.RootElement.GetProperty("privateKey").GetString());
+            Assert.StartsWith("ecdsa-sha2-nistp256 ", sshDoc.RootElement.GetProperty("publicKey").GetString());
+        }
+
+        await Send("system/secrets/folders", """
+            {"path":"empty-dir","scope":"service"}
+            """, 201);
+        await Send("system/secrets/folders?path=ai&scope=service", status: 409, method: "DELETE");
+        var renamed = await Send("system/secrets/folders", """
+            {"path":"ai","name":"llm","scope":"service"}
+            """, 200, "PUT");
+        Assert.Equal(1, renamed.GetProperty("affectedCount").GetInt32());
+
+        var revealedRenamed = await Send("system/secrets/" + serviceSecret.GetProperty("id").GetString() + "/reveal", method: "POST");
+        Assert.Equal("llm/openai", revealedRenamed.GetProperty("secretKey").GetString());
+        Assert.Equal("{\"apiKey\":\"svc\"}", revealedRenamed.GetProperty("plaintext").GetString());
+
+        await Send("system/secrets/folders?path=empty-dir&scope=service", status: 200, method: "DELETE");
+
+        var sshProfile = await Send("system/terminal/profiles", """
+            {"name":"node1","host":"127.0.0.1","port":22,"username":"dev","authKind":"key","secretKeyRef":"personal:ssh/node1","defaultDirectory":"~"}
+            """, 201);
+        var profileId = sshProfile.GetProperty("id").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(profileId));
+        var ticket = await Send("system/terminal/ticket", $$"""
+            {"profileId":"{{profileId}}","cwd":"~"}
+            """, 200);
+        Assert.False(string.IsNullOrWhiteSpace(ticket.GetProperty("ticket").GetString()));
+    }
+
+    /// <summary>
     /// 离线检查上游协议并模拟网络故障
     /// </summary>
     private sealed class Upstream : HttpMessageHandler

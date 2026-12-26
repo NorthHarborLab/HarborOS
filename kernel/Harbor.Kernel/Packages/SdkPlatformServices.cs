@@ -180,7 +180,7 @@ public sealed partial class KernelSdkSocketHost
     {
         var all = await secretVault.Database.QueryListAsync("""
             SELECT secret_key,name,category,description,allowed_apps_csv,updated_at_ms
-            FROM secret_records ORDER BY updated_at_ms DESC,secret_key ASC
+            FROM secret_records WHERE owner_scope='service' ORDER BY updated_at_ms DESC,secret_key ASC
             """, r => new
             {
                 Key = r.GetString(0),
@@ -222,7 +222,7 @@ public sealed partial class KernelSdkSocketHost
         var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var existing = await secretVault.Database.QuerySingleOrDefaultAsync(
-            "SELECT id,allowed_apps_csv FROM secret_records WHERE secret_key=$key",
+            "SELECT id,allowed_apps_csv FROM secret_records WHERE owner_scope='service' AND secret_key=$key",
             r => (Id: r.GetString(0), Apps: r.GetString(1)),
             p => p.AddWithValue("$key", key), ct).ConfigureAwait(false);
 
@@ -251,8 +251,8 @@ public sealed partial class KernelSdkSocketHost
         {
             var newId = SnowflakeId.NewId();
             await secretVault.Database.ExecuteWriteAsync("""
-                INSERT INTO secret_records(id,secret_key,name,category,description,ciphertext,allowed_apps_csv,created_by,created_at_ms,updated_at_ms)
-                VALUES($id,$key,$name,$cat,$desc,$data,$apps,$actor,$now,$now)
+                INSERT INTO secret_records(id,owner_scope,secret_key,name,category,description,ciphertext,allowed_apps_csv,version,created_by,created_at_ms,updated_at_ms)
+                VALUES($id,'service',$key,$name,$cat,$desc,$data,$apps,1,$actor,$now,$now)
                 """, p =>
             {
                 p.AddWithValue("$id", newId);

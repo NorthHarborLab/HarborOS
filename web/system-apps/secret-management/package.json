@@ -1,6 +1,6 @@
 {
   "name": "@harbor/secret-management",
-  "version": "1.2.4",
+  "version": "1.2.5",
   "private": true,
   "type": "module",
   "scripts": {
@@ -14,7 +14,7 @@
     "package": "desktop-package"
   },
   "dependencies": {
-    "@harbor/desktop-sdk": "file:vendor/harbor-desktop-sdk-1.0.221.tgz",
+    "@harbor/desktop-sdk": "file:vendor/harbor-desktop-sdk-1.0.225.tgz",
     "json-bigint": "^1.0.0",
     "lucide-vue-next": "^0.577.0",
     "vue": "^3.5.34"

@@ -20,6 +20,9 @@ public sealed record SecretGrantAppInput(
 /// <param name="AllowedAppIds">授权软件</param>
 /// <param name="CreatedAtMs">创建时间戳</param>
 /// <param name="UpdatedAtMs">更新时间戳</param>
+/// <param name="Scope">分区范围 service 或 personal</param>
+/// <param name="Version">版本号</param>
+/// <param name="ExpiresAtMs">可选到期时间戳</param>
 public sealed record SecretRecordDto(
     string Id,
     string SecretKey,
@@ -28,7 +31,10 @@ public sealed record SecretRecordDto(
     string Description,
     string[] AllowedAppIds,
     long CreatedAtMs,
-    long UpdatedAtMs);
+    long UpdatedAtMs,
+    string Scope = "service",
+    int Version = 1,
+    long? ExpiresAtMs = null);
 
 /// <summary>
 /// 单次解密结果
@@ -50,13 +56,52 @@ public sealed record SecretRevealDto(
 /// <param name="Description">描述</param>
 /// <param name="Plaintext">明文</param>
 /// <param name="AllowedAppIds">授权软件</param>
+/// <param name="Scope">可选分区范围 service 或 personal</param>
+/// <param name="Generate">是否由服务端生成密钥材料</param>
+/// <param name="Hosts">自签证书域名或 IP 列表</param>
+/// <param name="Days">自签证书有效天数</param>
+/// <param name="ExpiresAtMs">可选到期时间戳</param>
+/// <param name="ExpectedVersion">可选并发控制版本号</param>
 public sealed record SecretInput(
     string? SecretKey,
     string Name,
     string Category,
     string Description,
     string? Plaintext,
-    string[] AllowedAppIds);
+    string[] AllowedAppIds,
+    string? Scope = null,
+    bool Generate = false,
+    string? Hosts = null,
+    int? Days = null,
+    long? ExpiresAtMs = null,
+    int? ExpectedVersion = null);
+
+/// <summary>
+/// 新建密钥文件夹请求
+/// </summary>
+/// <param name="Path">文件夹相对路径</param>
+/// <param name="Scope">可选分区范围 service 或 personal</param>
+public sealed record SecretFolderCreateInput(
+    string Path,
+    string? Scope = null);
+
+/// <summary>
+/// 重命名密钥文件夹请求
+/// </summary>
+/// <param name="Path">原文件夹相对路径</param>
+/// <param name="Name">新文件夹名称</param>
+/// <param name="Scope">可选分区范围 service 或 personal</param>
+public sealed record SecretFolderRenameInput(
+    string Path,
+    string Name,
+    string? Scope = null);
+
+/// <summary>
+/// 密钥文件夹变更结果
+/// </summary>
+/// <param name="AffectedCount">受影响的目录与密钥数量</param>
+public sealed record SecretFolderMutationResult(
+    int AffectedCount);
 
 /// <summary>
 /// 审计事件
@@ -788,8 +833,10 @@ public sealed record UpstreamUsage(
 /// 密钥列表
 /// </summary>
 /// <param name="Items">记录</param>
+/// <param name="Folders">可选文件夹相对路径列表</param>
 public sealed record SecretList(
-    SecretRecordDto[] Items);
+    SecretRecordDto[] Items,
+    string[]? Folders = null);
 
 /// <summary>
 /// 任务列表

@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Harbor.HostBridge;
 using Harbor.Kernel.Contracts;
+using Harbor.Kernel.SystemTools;
 
 namespace Harbor.Kernel.Core;
 
@@ -148,7 +149,7 @@ internal sealed partial class CoreApi
             return Error(403, "sudo_elevation_required");
         }
         var cwd = sudo ? "/root" : AccountHome;
-        if (!sudo && !string.IsNullOrWhiteSpace(input.Cwd))
+        if (string.IsNullOrWhiteSpace(input.ProfileId) && !sudo && !string.IsNullOrWhiteSpace(input.Cwd))
         {
             if (!Path.IsPathFullyQualified(input.Cwd) || input.Cwd.Contains('\0'))
             {
@@ -163,21 +164,110 @@ internal sealed partial class CoreApi
         var shell = !sudo && Path.IsPathFullyQualified(User.Profile.LoginShell ?? "") ? User.Profile.LoginShell : "/bin/bash";
         var title = $"{(sudo ? "root" : User.Profile.Username)}@{Environment.MachineName}";
         string[]? arguments = null;
+        string? sshPrivateKeyPem = null;
+        string? oneTimePromptSecret = null;
         if (!string.IsNullOrWhiteSpace(input.ProfileId))
         {
-            var profile = await Ops.QuerySingleOrDefaultAsync("SELECT host, port, username FROM ssh_profiles WHERE id=$id",
-                r => new { Host = r.GetString(0), Port = r.GetString(1), User = r.GetString(2) },
+            var profile = await Ops.QuerySingleOrDefaultAsync(
+                "SELECT host, port, username, auth_kind, secret_key_ref FROM ssh_profiles WHERE id=$id",
+                r => new
+                {
+                    Host = r.GetString(0),
+                    Port = r.GetString(1),
+                    User = r.GetString(2),
+                    AuthKind = r.GetString(3),
+                    SecretKeyRef = r.GetNullableString(4),
+                },
                 p => p.AddWithValue("$id", input.ProfileId), Ct);
             if (profile == null)
             {
                 return Error(404, "not_found");
             }
+
             shell = "/usr/bin/ssh";
-            arguments = ["-tt", "-o", "ConnectTimeout=8", "-p", profile.Port, "--", $"{profile.User}@{profile.Host}"];
             title = $"{profile.User}@{profile.Host}:{profile.Port}";
+            if (!string.IsNullOrWhiteSpace(profile.SecretKeyRef))
+            {
+                var rawSecret = await Vault.ResolveTerminalSecretRawAsync(
+                    profile.SecretKeyRef,
+                    PersonalSecretScope,
+                    Ct);
+                if (string.Equals(profile.AuthKind, "key", StringComparison.OrdinalIgnoreCase))
+                {
+                    sshPrivateKeyPem = SecretVaultService.ExtractCredentialField(
+                        rawSecret,
+                        "privateKey",
+                        "privateKeyPem",
+                        "sshPrivateKey",
+                        "identityKey",
+                        "key",
+                        "pem",
+                        "value");
+                    if (string.IsNullOrWhiteSpace(sshPrivateKeyPem))
+                    {
+                        return Error(422, "ssh_secret_invalid");
+                    }
+
+                    oneTimePromptSecret = SecretVaultService.ExtractOptionalField(
+                        rawSecret,
+                        "passphrase",
+                        "keyPassphrase");
+                    arguments =
+                    [
+                        "-tt",
+                        "-i",
+                        HostPtyWorkerRunner.SshKeyMemFdPlaceholder,
+                        "-o",
+                        "IdentitiesOnly=yes",
+                        "-o",
+                        "StrictHostKeyChecking=accept-new",
+                        "-o",
+                        "ConnectTimeout=10",
+                        "-p",
+                        profile.Port,
+                        "--",
+                        $"{profile.User}@{profile.Host}",
+                    ];
+                }
+                else
+                {
+                    oneTimePromptSecret = SecretVaultService.ExtractCredentialField(
+                        rawSecret,
+                        "password",
+                        "sshPassword",
+                        "secret",
+                        "passphrase",
+                        "value");
+                    if (string.IsNullOrWhiteSpace(oneTimePromptSecret))
+                    {
+                        return Error(422, "ssh_secret_invalid");
+                    }
+
+                    arguments =
+                    [
+                        "-tt",
+                        "-o",
+                        "PreferredAuthentications=keyboard-interactive,password",
+                        "-o",
+                        "PubkeyAuthentication=no",
+                        "-o",
+                        "StrictHostKeyChecking=accept-new",
+                        "-o",
+                        "ConnectTimeout=10",
+                        "-p",
+                        profile.Port,
+                        "--",
+                        $"{profile.User}@{profile.Host}",
+                    ];
+                }
+            }
+            else
+            {
+                arguments = ["-tt", "-o", "ConnectTimeout=8", "-p", profile.Port, "--", $"{profile.User}@{profile.Host}"];
+            }
         }
         var start = new HostPtyStartPayload(sudo ? 0 : ActorUid, cwd, shell, Math.Clamp(input.Cols ?? 100, 2, 1000),
-            Math.Clamp(input.Rows ?? 28, 2, 1000), arguments, sudo);
+            Math.Clamp(input.Rows ?? 28, 2, 1000), arguments, sudo, sshPrivateKeyPem, oneTimePromptSecret);
         AuditTarget = title;
         var payload = JsonSerializer.Serialize(new TerminalLaunch(start, title, sudo ? User.Until : null), KernelJsonContext.Default.TerminalLaunch);
         var ticket = Tickets.IssueTicket(TerminalTicketPurpose, payload, TimeSpan.FromSeconds(60));

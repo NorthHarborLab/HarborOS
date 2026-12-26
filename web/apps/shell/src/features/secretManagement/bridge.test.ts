@@ -55,6 +55,12 @@ it("creates, edits and deletes without dropping app grants or sending a master p
     undefined,
   );
   expect(await bridge.access()).toMatchObject({
+    activeProtectionMode: "host-key",
+    hasMasterPassword: false,
+    canSetPassword: false,
+    tpmReady: false,
+  });
+  expect(await bridge.access("personal")).toMatchObject({
     activeProtectionMode: "software",
     hasMasterPassword: true,
     canSetPassword: true,
@@ -127,4 +133,93 @@ it("round-trips desktop versions and rejects a stale write when the native times
   const next = await bridge.list({ offset: 0, limit: 10 });
   await bridge.update(data.secretKey, next.items[0]!.version!, { value: "text" });
   check(5, "PUT", target, { ...data, allowedAppIds: [], plaintext: "text" });
+});
+
+it("isolates personal vs service scopes, synthesizes folders and supports folder mutations", async () => {
+  const opts = options(),
+    bridge = createSecretManagementBridge(opts);
+  const serviceRows = [
+    {
+      ...row,
+      id: "1",
+      secretKey: "ai/openai",
+      name: "openai",
+      category: "apiKey",
+      scope: "service",
+    },
+    {
+      ...row,
+      id: "2",
+      secretKey: "telegram/harbor_workbench_bot",
+      name: "harbor_workbench_bot",
+      category: "apiKey",
+      scope: "service",
+    },
+  ];
+  reply(
+    { available: true },
+    { items: serviceRows, folders: ["ssh/prod"] },
+    { items: [], folders: [] },
+    { items: serviceRows, folders: ["ssh/prod"] },
+    { items: serviceRows, folders: [] },
+    { affectedCount: 1 },
+    { affectedCount: 2 },
+    { affectedCount: 1 },
+    { ...row, id: "3", secretKey: "ssh/main", name: "main", category: "ssh", scope: "personal" },
+  );
+
+  const folders = await bridge.list({ view: "folders", scope: "service", offset: 0, limit: 50 });
+  expect(folders.items.map((item) => item.path)).toEqual([
+    "ai",
+    "ssh",
+    "ssh/prod",
+    "telegram",
+  ]);
+  check(1, "GET", "/api/system/secrets");
+
+  const personal = await bridge.list({ view: "keys", scope: "personal", offset: 0, limit: 50 });
+  expect(personal.total).toBe(0);
+  check(2, "GET", "/api/system/secrets?scope=personal");
+
+  const rootKeys = await bridge.list({ view: "keys", scope: "service", offset: 0, limit: 50 });
+  expect(rootKeys.items.map((item) => item.name)).toEqual([
+    "ai/openai",
+    "telegram/harbor_workbench_bot",
+  ]);
+
+  const aiKeys = await bridge.list({
+    view: "keys",
+    scope: "service",
+    prefix: "ai",
+    offset: 0,
+    limit: 50,
+  });
+  expect(aiKeys.items.map((item) => item.name)).toEqual(["openai"]);
+
+  await bridge.create("ssh", {}, { kind: "folder" }, undefined, "personal");
+  check(5, "POST", "/api/system/secrets/folders", { path: "ssh", scope: "personal" });
+
+  expect(await bridge.renameFolder({ path: "ai", name: "llm", scope: "service" })).toBe(2);
+  check(6, "PUT", "/api/system/secrets/folders", { path: "ai", name: "llm" });
+
+  expect(await bridge.deleteFolder({ path: "ssh", scope: "personal" })).toBe(1);
+  check(7, "DELETE", "/api/system/secrets/folders?path=ssh&scope=personal");
+
+  await bridge.create(
+    "ssh/main",
+    {},
+    { kind: "ssh", generate: true },
+    undefined,
+    "personal",
+  );
+  check(8, "POST", "/api/system/secrets", {
+    secretKey: "ssh/main",
+    name: "main",
+    category: "ssh",
+    description: "",
+    plaintext: null,
+    allowedAppIds: [],
+    scope: "personal",
+    generate: true,
+  });
 });
