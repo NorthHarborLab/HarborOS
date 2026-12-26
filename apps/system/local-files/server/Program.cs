@@ -2,7 +2,10 @@ global using System.Text.Json;
 global using System.Text.Json.Nodes;
 global using Harbor.AppSdk;
 global using static Harbor.Files.Server.HostFileOperationKind;
+using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
+
+[assembly: InternalsVisibleTo("Harbor.Files.Server.Tests")]
 
 namespace Harbor.Files.Server;
 
@@ -23,6 +26,11 @@ internal static class Program
     internal static readonly string BucketDirectory = Path.Combine(DataDirectory, "buckets");
 
     /// <summary>
+    /// 可供监听任务发布事件总线消息的内核 SDK 客户端
+    /// </summary>
+    internal static HarborKernelSdkClient? SdkClient { get; private set; }
+
+    /// <summary>
     /// 注册原生文件接口
     /// </summary>
     /// <param name="args">进程参数</param>
@@ -30,6 +38,7 @@ internal static class Program
     {
         var builder = HarborAppHost.CreateSlimSocketBuilder(args);
         using var sdk = HarborKernelSdkClient.CreateFromEnvironment();
+        SdkClient = sdk;
         Directory.CreateDirectory(DataDirectory);
         builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.TypeInfoResolverChain.Insert(0, FilesJson.Default));
         var app = builder.Build();
@@ -39,7 +48,8 @@ internal static class Program
             "POST directories", "POST rename", "POST copy", "POST move", "POST permissions", "POST delete",
             "GET delete-jobs", "GET delete-jobs/{id}", "GET trash", "GET trash/policy", "PUT trash/policy",
             "POST trash/restore", "POST trash/purge", "GET index/status", "POST index/scan", "PUT index/ignore-rules",
-            "DELETE index/roots", "GET search", "GET index/search", "POST index/sizes",
+            "DELETE index/roots", "GET privacy-exclusions", "POST privacy-exclusions",
+            "DELETE privacy-exclusions/{id}", "GET search", "GET index/search", "POST index/sizes",
             "POST uploads", "GET uploads/{id}", "DELETE uploads/{id}", "PUT uploads/{id}/parts/{partNumber}",
             "POST uploads/{id}/complete", "POST download-tickets", "GET download/{ticket}", "POST media-tickets",
             "GET media/{ticket}", "GET archives/entries", "POST archives/compress", "POST archives/extract",
@@ -55,7 +65,56 @@ internal static class Program
             RequestDelegate handler = ctx => Handle(ctx, parts[1]);
             app.MapMethods("/" + parts[1], [parts[0]], handler);
         }
-        app.Run();
+        try
+        {
+            app.Run();
+        }
+        finally
+        {
+            SdkClient = null;
+        }
+    }
+
+    /// <summary>
+    /// 处理物理隐私盲区规则的查询、新增与删除请求
+    /// </summary>
+    /// <param name="ctx">请求上下文</param>
+    /// <param name="caller">已认证调用账号</param>
+    /// <param name="body">解析后的请求体</param>
+    /// <param name="action">隐私盲区路由</param>
+    /// <returns>接口响应</returns>
+    private static IResult HandlePrivacyExclusion(
+        HttpContext ctx,
+        HarborCallerIdentity caller,
+        JsonObject body,
+        string action)
+    {
+        var home = LinuxAccounts.Home(caller);
+        var sudo = (body["sudo"]?.ToString() ?? ctx.Request.Query["sudo"].FirstOrDefault()) is "true" or "1" && caller.SudoActive;
+        var executor = new HostLocalFileExecutor(new HostFileOperationRequest
+        {
+            HomeDirectory = home,
+            Operation = List,
+            ShowHidden = true,
+            Sudo = sudo
+        });
+        using var index = new FileIndex(caller.AccountId, home, executor, sudo);
+        if (action == "privacy-exclusions" && HttpMethods.IsGet(ctx.Request.Method))
+        {
+            return FileApi.Json(index.ListPrivacyExclusions());
+        }
+        if (action == "privacy-exclusions" && HttpMethods.IsPost(ctx.Request.Method))
+        {
+            var rawPath = body["path"]?.ToString() ?? throw new JsonException();
+            var reason = body["reason"]?.ToString();
+            return FileApi.Json(index.AddPrivacyExclusion(rawPath, reason));
+        }
+        if (action == "privacy-exclusions/{id}" && HttpMethods.IsDelete(ctx.Request.Method))
+        {
+            var exclusionId = ctx.Request.RouteValues["id"]?.ToString() ?? throw new JsonException();
+            return FileApi.Json(index.RemovePrivacyExclusion(exclusionId));
+        }
+        throw new JsonException();
     }
 
     /// <summary>
@@ -76,15 +135,32 @@ internal static class Program
             var body = !raw && !HttpMethods.IsGet(req.Method) && (req.ContentLength > 0 || req.Headers.ContainsKey("Transfer-Encoding"))
                 ? await JsonSerializer.DeserializeAsync(req.Body, FilesJson.Default.JsonObject, ctx.RequestAborted) ?? throw new JsonException()
                 : new JsonObject();
-            var api = new FileApi(caller, req, body, english);
-            if (action is "media/{ticket}" or "download/{ticket}")
+
+            if (action is "privacy-exclusions" or "privacy-exclusions/{id}")
             {
-                ctx.Response.Headers.XContentTypeOptions = "nosniff";
-                ctx.Response.Headers.ContentSecurityPolicy = "sandbox; default-src 'none'";
-                ctx.Response.Headers.CacheControl = "private, no-store";
+                var privacyResult = HandlePrivacyExclusion(ctx, caller, body, action);
+                await privacyResult.ExecuteAsync(ctx);
+                return;
             }
-            var result = await api.Dispatch(action, raw ? req.Body : null, ctx.RequestAborted);
-            await result.ExecuteAsync(ctx);
+
+            var previousExclusions = HostLocalFileExecutor.ActivePrivacyExclusions.Value;
+            HostLocalFileExecutor.ActivePrivacyExclusions.Value = FileIndex.LoadPrivacyExclusions(caller.AccountId, LinuxAccounts.Home(caller));
+            try
+            {
+                var api = new FileApi(caller, req, body, english);
+                if (action is "media/{ticket}" or "download/{ticket}")
+                {
+                    ctx.Response.Headers.XContentTypeOptions = "nosniff";
+                    ctx.Response.Headers.ContentSecurityPolicy = "sandbox; default-src 'none'";
+                    ctx.Response.Headers.CacheControl = "private, no-store";
+                }
+                var result = await api.Dispatch(action, raw ? req.Body : null, ctx.RequestAborted);
+                await result.ExecuteAsync(ctx);
+            }
+            finally
+            {
+                HostLocalFileExecutor.ActivePrivacyExclusions.Value = previousExclusions;
+            }
         }
         catch (Exception ex) when (!ctx.Response.HasStarted && !ctx.RequestAborted.IsCancellationRequested)
         {
@@ -93,6 +169,7 @@ internal static class Program
                 FileFault f => (f.StatusCode, f.ErrorCode, f.Message, f.ErrorCode switch
                 {
                     "sudo_elevation_required" => "Sudo elevation required",
+                    "file_privacy_excluded" => "Path excluded by privacy blind-zone",
                     "file_changed" => "File changed. Refresh and retry",
                     "file_exists" => "Target already exists",
                     "file_missing" or "not_found" => "Item not found",

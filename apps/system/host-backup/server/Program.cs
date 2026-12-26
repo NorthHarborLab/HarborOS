@@ -1,7 +1,32 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Harbor.AppSdk;
 
+[assembly: InternalsVisibleTo("Harbor.Backup.Server.Tests")]
+
 namespace Harbor.Backup.Server;
+
+/// <summary>
+/// 恢复演练请求参数
+/// </summary>
+/// <param name="Id">可选备份标识</param>
+/// <param name="Password">备份口令</param>
+/// <param name="Passphrase">兼容口令</param>
+internal sealed record RestoreDrillInput(
+    string? Id = null,
+    string? Password = null,
+    string? Passphrase = null);
+
+/// <summary>
+/// 恢复演练接口的编译期序列化契约
+/// </summary>
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSerializable(typeof(RestoreDrillInput))]
+[JsonSerializable(typeof(RestoreDrillResult))]
+[JsonSerializable(typeof(RestoreDbCheck))]
+[JsonSerializable(typeof(RestoreDbCheck[]))]
+internal sealed partial class RestoreJson : JsonSerializerContext;
 
 /// <summary>
 /// 通过应用专属套接字提供加密备份服务
@@ -112,7 +137,10 @@ internal static class Program
         }
         File.SetUnixFileMode(archives.Root, mode);
         builder.Services.ConfigureHttpJsonOptions(options =>
-            options.SerializerOptions.TypeInfoResolverChain.Insert(0, BackupJson.Default));
+        {
+            options.SerializerOptions.TypeInfoResolverChain.Insert(0, BackupJson.Default);
+            options.SerializerOptions.TypeInfoResolverChain.Insert(1, RestoreJson.Default);
+        });
         builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
         builder.Services.AddSingleton(sp => new Plans(store, archives, sdk, gate, sp.GetRequiredService<ILogger<Plans>>()));
         builder.Services.AddHostedService(sp => sp.GetRequiredService<Plans>());
@@ -149,12 +177,24 @@ internal static class Program
             var items = store.Items();
             var all = store.Plans();
             return new BackupList(true, archives.Root, sources.Databases().Keys.ToArray(), items.Sum(i => i.SizeBytes),
-                items, items.Length, File.Exists(TpmDevice), Archives.MaxSourceBytes, all.Length, all.Count(p => p.Enabled));
+                items, items.Length, File.Exists(TpmDevice), (int)Math.Min(Archives.MaxSourceBytes, int.MaxValue), all.Length, all.Count(p => p.Enabled));
         });
         app.MapPost("/backups", (HttpContext ctx, BackupInput? input, CancellationToken ct) =>
             archives.CreateAsync(input ?? new BackupInput(), Actor(ctx), ct));
         app.MapPost("/backups/{id}/verify", (HttpContext ctx, string id, VerifyInput? input) =>
             archives.Verify(id, input?.Password ?? input?.Passphrase, English(ctx)));
+        app.MapPost("/backups/{id}/verify-restore", (HttpContext ctx, string id, VerifyInput? input) =>
+            Results.Json(archives.VerifyRestore(id, input?.Password ?? input?.Passphrase, English(ctx)),
+                RestoreJson.Default.RestoreDrillResult));
+        app.MapPost("/verify-restore", (HttpContext ctx, RestoreDrillInput input) =>
+        {
+            if (string.IsNullOrWhiteSpace(input.Id))
+            {
+                throw new ArgumentException();
+            }
+            return Results.Json(archives.VerifyRestore(input.Id, input.Password ?? input.Passphrase, English(ctx)),
+                RestoreJson.Default.RestoreDrillResult);
+        });
         app.MapGet("/backups/{id}/download", (string id) =>
         {
             var item = store.Item(id);

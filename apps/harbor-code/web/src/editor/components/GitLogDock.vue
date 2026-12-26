@@ -366,10 +366,34 @@ function selectRef(key: string) {
   void load(key);
 }
 async function copyHash(hash: string) {
+  let ok = false;
   try {
-    await navigator.clipboard.writeText(hash);
-    copied.value = hash;
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(hash);
+      ok = true;
+    }
   } catch {
+    ok = false;
+  }
+  if (!ok) {
+    try {
+      const textarea = document.createElement("textarea");
+      textarea.value = hash;
+      textarea.setAttribute("readonly", "");
+      textarea.style.position = "fixed";
+      textarea.style.top = "-9999px";
+      textarea.style.left = "-9999px";
+      document.body.appendChild(textarea);
+      textarea.select();
+      ok = document.execCommand("copy");
+      document.body.removeChild(textarea);
+    } catch {
+      ok = false;
+    }
+  }
+  if (ok) {
+    copied.value = hash;
+  } else {
     detailError.value = "无法复制，请手动选择提交哈希。";
   }
 }

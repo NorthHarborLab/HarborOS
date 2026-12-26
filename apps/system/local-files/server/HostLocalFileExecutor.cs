@@ -16,6 +16,28 @@ internal sealed partial class HostLocalFileExecutor
     private static readonly Lock WriteGate = new();
 
     /// <summary>
+    /// 当前请求上下文生效的物理隐私盲区路径列表
+    /// </summary>
+    internal static readonly AsyncLocal<string[]?> ActivePrivacyExclusions = new();
+
+    /// <summary>
+    /// 判断目标路径是否命中当前索引或请求上下文中的隐私盲区
+    /// </summary>
+    /// <param name="path">已规范化的绝对路径</param>
+    /// <returns>命中盲区时返回真</returns>
+    private bool IsPrivacyExcluded(string path) =>
+        (_index != null && _index.IsPrivacyExcluded(path)) ||
+        FileIndex.IsPathExcluded(path, ActivePrivacyExclusions.Value);
+
+    /// <summary>
+    /// 判断规范化路径是否处于当前执行器允许的主目录边界内
+    /// </summary>
+    /// <param name="path">已规范化的绝对路径</param>
+    /// <returns>在边界内时返回真</returns>
+    internal bool IsWithinBoundary(string path) =>
+        _request.Sudo || Within(_home, path);
+
+    /// <summary>
     /// 禁止写入的内核目录
     /// </summary>
     private static readonly string[] Blocked = ["/proc", "/sys", "/dev"];
@@ -124,6 +146,7 @@ internal sealed partial class HostLocalFileExecutor
                     return result with { Entry = Entry(created) };
                 case Rename:
                     var renamed = Child(Parent(path), _request.Name);
+                    EnsureNoPrivacyExcludedDescendants(path, ct);
                     ValidateMutation(path, ct);
                     MoveEntry(Check(path, true), renamed, false);
                     return result with { Entry = Entry(renamed) };
@@ -204,6 +227,10 @@ internal sealed partial class HostLocalFileExecutor
         if (!_request.Sudo && !Within(_home, path))
         {
             throw new FileFault(403, "local-file-outside-home", "访问超出主目录");
+        }
+        if (IsPrivacyExcluded(path))
+        {
+            throw new FileFault(403, "file_privacy_excluded", "路径已被隐私盲区排除");
         }
         if (PrivatePath(path) || write && (path == "/" || Protected(path) || path == _home ||
             Database(path) || Within(path, Program.DataDirectory)))
@@ -320,7 +347,8 @@ internal sealed partial class HostLocalFileExecutor
     /// <param name="path">目录路径</param>
     /// <returns>可见子项</returns>
     internal IEnumerable<HostFileEntryItem> Children(string path) =>
-        ChildPaths(Check(path, false)).Where(p => !PrivatePath(p) && (_request.ShowHidden || !Path.GetFileName(p).StartsWith('.')))
+        ChildPaths(Check(path, false)).Where(p => !PrivatePath(p) && !IsPrivacyExcluded(p) &&
+            (_request.ShowHidden || !Path.GetFileName(p).StartsWith('.')))
             .Select(Entry).Where(x => x.EntryKind != "special");
 
     /// <summary>
@@ -569,6 +597,58 @@ internal sealed partial class HostLocalFileExecutor
     }
 
     /// <summary>
+    /// 在重命名、移动或删除前拒绝包含隐私盲区后代的目录操作
+    /// </summary>
+    /// <param name="path">待修改路径</param>
+    /// <param name="ct">取消信号</param>
+    private void EnsureNoPrivacyExcludedDescendants(string path, CancellationToken ct)
+    {
+        if (IsPrivacyExcluded(path))
+        {
+            throw new FileFault(403, "file_privacy_excluded", "路径已被隐私盲区排除");
+        }
+
+        if (_index != null)
+        {
+            var stack = new Stack<string>();
+            stack.Push(path);
+            while (stack.TryPop(out var current))
+            {
+                ct.ThrowIfCancellationRequested();
+                using var node = Existing(current);
+                if (node is not { Directory: true })
+                {
+                    continue;
+                }
+                foreach (var child in ChildPaths(current))
+                {
+                    if (IsPrivacyExcluded(child))
+                    {
+                        throw new FileFault(403, "file_privacy_excluded", "路径包含已被隐私盲区排除的子项");
+                    }
+                    stack.Push(child);
+                }
+            }
+            return;
+        }
+
+        var active = ActivePrivacyExclusions.Value;
+        if (active is null || active.Length == 0)
+        {
+            return;
+        }
+        var prefix = path.TrimEnd('/') + "/";
+        for (var i = 0; i < active.Length; i++)
+        {
+            var zone = active[i];
+            if (zone == path || zone.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                throw new FileFault(403, "file_privacy_excluded", "路径包含已被隐私盲区排除的子项");
+            }
+        }
+    }
+
+    /// <summary>
     /// 先处理子项再处理目录自身, 始终跳过链接目标
     /// </summary>
     /// <param name="path">起始路径</param>
@@ -582,6 +662,10 @@ internal sealed partial class HostLocalFileExecutor
         while (stack.TryPop(out var next))
         {
             ct.ThrowIfCancellationRequested();
+            if (IsPrivacyExcluded(next.Path))
+            {
+                continue;
+            }
             var item = Entry(next.Path);
             if (recursive && !next.Visited && item.EntryKind == "directory")
             {
@@ -747,6 +831,7 @@ internal sealed partial class HostLocalFileExecutor
         {
             foreach (var source in paths)
             {
+                EnsureNoPrivacyExcludedDescendants(source, ct);
                 ValidateMutation(source, ct);
             }
         }

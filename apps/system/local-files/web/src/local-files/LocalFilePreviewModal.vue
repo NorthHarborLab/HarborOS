@@ -412,15 +412,41 @@ function onEditorKeydown(event: KeyboardEvent): void {
 }
 
 async function copyContent(): Promise<void> {
+  const text = activeText.value;
+  let ok = false;
   try {
-    await navigator.clipboard.writeText(activeText.value);
-    copied.value = true;
-    if (copyTimer !== undefined) window.clearTimeout(copyTimer);
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      ok = true;
+    }
+  } catch {
+    ok = false;
+  }
+  if (!ok) {
+    const host = document.querySelector("dialog[open]") ?? document.body;
+    const textarea = document.createElement("textarea");
+    try {
+      textarea.value = text;
+      textarea.setAttribute("readonly", "");
+      textarea.style.position = "fixed";
+      textarea.style.top = "-9999px";
+      textarea.style.left = "-9999px";
+      host.appendChild(textarea);
+      textarea.focus();
+      textarea.select();
+      ok = document.execCommand("copy");
+    } catch {
+      ok = false;
+    } finally {
+      textarea.remove();
+    }
+  }
+  copied.value = ok;
+  if (copyTimer !== undefined) window.clearTimeout(copyTimer);
+  if (ok) {
     copyTimer = window.setTimeout(() => {
       copied.value = false;
     }, 1600);
-  } catch {
-    copied.value = false;
   }
 }
 
