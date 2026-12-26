@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Harbor.HostBridge.Disks;
+using Harbor.HostBridge.Firewall;
 using Harbor.HostBridge.Ladder;
 using Harbor.HostBridge.Tpm2;
 
@@ -236,6 +237,27 @@ public readonly record struct UnixPeerCredentials(
 [JsonSerializable(typeof(HostTpmSealResult))]
 [JsonSerializable(typeof(HostTpmUnsealRequest))]
 [JsonSerializable(typeof(HostTpmUnsealResult))]
+[JsonSerializable(typeof(HostFirewallRule))]
+[JsonSerializable(typeof(HostFirewallRule[]))]
+[JsonSerializable(typeof(IReadOnlyList<HostFirewallRule>))]
+[JsonSerializable(typeof(HostFirewallChain))]
+[JsonSerializable(typeof(HostFirewallChain[]))]
+[JsonSerializable(typeof(IReadOnlyList<HostFirewallChain>))]
+[JsonSerializable(typeof(HostFirewallTableSummary))]
+[JsonSerializable(typeof(HostFirewallTableSummary[]))]
+[JsonSerializable(typeof(IReadOnlyList<HostFirewallTableSummary>))]
+[JsonSerializable(typeof(HostFirewallPendingRollback))]
+[JsonSerializable(typeof(HostFirewallState))]
+[JsonSerializable(typeof(HostFirewallRuleInput))]
+[JsonSerializable(typeof(HostFirewallRuleInput[]))]
+[JsonSerializable(typeof(IReadOnlyList<HostFirewallRuleInput>))]
+[JsonSerializable(typeof(HostFirewallProtectionContext))]
+[JsonSerializable(typeof(HostFirewallChangeSetRequest))]
+[JsonSerializable(typeof(HostFirewallPreviewResult))]
+[JsonSerializable(typeof(HostFirewallApplyResult))]
+[JsonSerializable(typeof(HostFirewallRollbackActionResult))]
+[JsonSerializable(typeof(HostFirewallConfirmPayload))]
+[JsonSerializable(typeof(HostFirewallRollbackPayload))]
 [JsonSerializable(typeof(Dictionary<string, string>))]
 [JsonSerializable(typeof(IReadOnlyDictionary<string, string>))]
 [JsonSerializable(typeof(string[]))]

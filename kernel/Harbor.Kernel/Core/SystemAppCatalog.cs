@@ -207,7 +207,7 @@ internal static class SystemAppCatalog
                 Navigation: Nav("host", catHost, "Server", 40, 60),
                 HostTerminal: true, HostSftp: true),
 
-            new("host-firewall", en ? "Harbor FW" : "防火墙", "system", "host", "harbor:host-firewall",
+            new("host-firewall", "Harbor FW", "system", "host", "harbor:host-firewall",
                 new(1220, 760), new(900, 560), false, null,
                 en ? "Host firewall rules with auto rollback" : "宿主机防火墙规则与 30 秒防锁死自动回滚",
                 [], [], true, Version: "1.1.0",

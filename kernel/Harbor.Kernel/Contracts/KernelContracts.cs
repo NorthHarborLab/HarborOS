@@ -239,6 +239,23 @@ public sealed record KernelErrorResponse(
 [JsonSerializable(typeof(Harbor.Kernel.Packages.FileGrantStore.Grant))]
 [JsonSerializable(typeof(float[]))]
 [JsonSerializable(typeof(Harbor.AppSdk.HarborSdkAiStreamChunk))]
+[JsonSerializable(typeof(DesktopHostFirewallRuleDto))]
+[JsonSerializable(typeof(DesktopHostFirewallRuleDto[]))]
+[JsonSerializable(typeof(DesktopHostFirewallChainDto))]
+[JsonSerializable(typeof(DesktopHostFirewallChainDto[]))]
+[JsonSerializable(typeof(DesktopHostFirewallPendingRollbackDto))]
+[JsonSerializable(typeof(DesktopHostFirewallStateDto))]
+[JsonSerializable(typeof(HostFirewallRuleMutationDto))]
+[JsonSerializable(typeof(HostFirewallRuleMutationDto[]))]
+[JsonSerializable(typeof(HostFirewallChainMutationDto))]
+[JsonSerializable(typeof(HostFirewallChainMutationDto[]))]
+[JsonSerializable(typeof(HostFirewallMutationRequest))]
+[JsonSerializable(typeof(DesktopHostFirewallPreviewResultDto))]
+[JsonSerializable(typeof(DesktopHostFirewallApplyResultDto))]
+[JsonSerializable(typeof(ConfirmHostFirewallRequest))]
+[JsonSerializable(typeof(DesktopHostFirewallConfirmResultDto))]
+[JsonSerializable(typeof(RollbackHostFirewallRequest))]
+[JsonSerializable(typeof(DesktopHostFirewallRollbackResultDto))]
 public sealed partial class KernelJsonContext : JsonSerializerContext
 {
 }

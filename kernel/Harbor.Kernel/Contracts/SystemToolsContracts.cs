@@ -811,3 +811,230 @@ public sealed record RunList(
 /// <param name="Items">记录</param>
 public sealed record ChannelList(
     NotificationChannelDto[] Items);
+
+/// <summary>
+/// 表示宿主机 iptables 防火墙链中的单条结构化规则与中文白话语义 DTO
+/// </summary>
+/// <param name="Id">链内规则标识如 INPUT-1</param>
+/// <param name="Chain">所属链名称如 INPUT 或 OUTPUT</param>
+/// <param name="Index">从 1 开始的匹配顺序号</param>
+/// <param name="Target">动作目标如 ACCEPT, DROP 或 REJECT</param>
+/// <param name="Protocol">传输协议如 tcp, udp, icmp 或 all</param>
+/// <param name="Source">源 IP 或 CIDR 网段, 取反时带前导感叹号</param>
+/// <param name="Destination">目的 IP 或 CIDR 网段, 取反时带前导感叹号</param>
+/// <param name="InInterface">入站网卡名称</param>
+/// <param name="OutInterface">出站网卡名称</param>
+/// <param name="SourcePorts">源端口或端口区间</param>
+/// <param name="DestinationPorts">目的端口或端口区间</param>
+/// <param name="ConnectionStates">连接跟踪状态数组</param>
+/// <param name="Comment">规则备注文本</param>
+/// <param name="RawSpec">无损保留的原始 -A 规则表达式</param>
+/// <param name="Packets">内核已匹配的数据包计数</param>
+/// <param name="Bytes">内核已匹配的字节总数</param>
+/// <param name="Editable">是否允许在可视化面板中编辑</param>
+/// <param name="Protected">是否属于防自锁死或容器保护规则</param>
+/// <param name="HumanSummary">面向普通管理员生成的中文白话语义摘要</param>
+public sealed record DesktopHostFirewallRuleDto(
+    string Id,
+    string Chain,
+    int Index,
+    string Target,
+    string Protocol,
+    string? Source,
+    string? Destination,
+    string? InInterface,
+    string? OutInterface,
+    string? SourcePorts,
+    string? DestinationPorts,
+    string[] ConnectionStates,
+    string? Comment,
+    string RawSpec,
+    long Packets,
+    long Bytes,
+    bool Editable,
+    bool Protected,
+    string HumanSummary);
+
+/// <summary>
+/// 表示宿主机防火墙 filter 表中的单条链状态与规则集合 DTO
+/// </summary>
+/// <param name="Name">链名称如 INPUT, FORWARD, OUTPUT 或 DOCKER</param>
+/// <param name="Table">所属表名称如 filter</param>
+/// <param name="Policy">内置链默认策略 ACCEPT 或 DROP, 自定义链为 null</param>
+/// <param name="Packets">默认策略命中的数据包计数</param>
+/// <param name="Bytes">默认策略命中的字节计数</param>
+/// <param name="Editable">是否允许工作台修改该链</param>
+/// <param name="Rules">链内按匹配顺序排列的规则数组</param>
+public sealed record DesktopHostFirewallChainDto(
+    string Name,
+    string Table,
+    string? Policy,
+    long Packets,
+    long Bytes,
+    bool Editable,
+    DesktopHostFirewallRuleDto[] Rules);
+
+/// <summary>
+/// 表示当前正在倒计时的 30 秒死人开关待确认自动回滚状态 DTO
+/// </summary>
+/// <param name="Active">当前是否存在待确认的防火墙变更</param>
+/// <param name="RollbackToken">可选待确认令牌</param>
+/// <param name="ExpiresAt">超时自动回滚截止时间 ISO 字符串</param>
+/// <param name="RemainingSeconds">距离自动回滚剩余秒数</param>
+public sealed record DesktopHostFirewallPendingRollbackDto(
+    bool Active,
+    string? RollbackToken,
+    string? ExpiresAt,
+    int RemainingSeconds);
+
+/// <summary>
+/// 表示宿主机 iptables 防火墙完整状态, 保护端口与无损保留表链视图响应
+/// </summary>
+/// <param name="HostAgentConnected">特权守护进程当前是否在线</param>
+/// <param name="Available">宿主机是否安装了可用的 iptables 工具链</param>
+/// <param name="Backend">防火墙后端标识固定为 iptables</param>
+/// <param name="CanManage">当前操作者是否具备防火墙管理资格</param>
+/// <param name="ProtectedPorts">防自锁死强制保护的 SSH 与 HarborOS 管理端口数组</param>
+/// <param name="ManagementClientIp">当前管理连接命中的客户端或本机管理 IP</param>
+/// <param name="PreservedTables">应用变更时 100% 原样保留的防火墙表名列表</param>
+/// <param name="PreservedChains">应用变更时 100% 原样保留的 DOCKER 等系统自定义链名列表</param>
+/// <param name="PendingRollback">30 秒死人开关待确认回滚倒计时状态</param>
+/// <param name="Chains">filter 表内置链与自定义链详情数组</param>
+public sealed record DesktopHostFirewallStateDto(
+    bool HostAgentConnected,
+    bool Available,
+    string Backend,
+    bool CanManage,
+    int[] ProtectedPorts,
+    string? ManagementClientIp,
+    string[] PreservedTables,
+    string[] PreservedChains,
+    DesktopHostFirewallPendingRollbackDto PendingRollback,
+    DesktopHostFirewallChainDto[] Chains);
+
+/// <summary>
+/// 表示前端提交的单条防火墙规则编辑或新增输入项
+/// </summary>
+/// <param name="Id">可选既有规则标识</param>
+/// <param name="Chain">可选所属链名称</param>
+/// <param name="Target">匹配动作 ACCEPT, DROP 或 REJECT</param>
+/// <param name="Protocol">可选协议 all, tcp, udp 或 icmp</param>
+/// <param name="Source">可选源 IP 或 CIDR 网段</param>
+/// <param name="Destination">可选目的 IP 或 CIDR 网段</param>
+/// <param name="InInterface">可选入站网卡名称</param>
+/// <param name="OutInterface">可选出站网卡名称</param>
+/// <param name="SourcePorts">可选源端口或范围</param>
+/// <param name="DestinationPorts">可选目的端口或范围</param>
+/// <param name="ConnectionStates">可选连接跟踪状态数组</param>
+/// <param name="Comment">可选单行备注文本</param>
+/// <param name="RawSpec">可选无损保留的原始 -A 规则行</param>
+public sealed record HostFirewallRuleMutationDto(
+    string? Id = null,
+    string? Chain = null,
+    string Target = "ACCEPT",
+    string? Protocol = null,
+    string? Source = null,
+    string? Destination = null,
+    string? InInterface = null,
+    string? OutInterface = null,
+    string? SourcePorts = null,
+    string? DestinationPorts = null,
+    string[]? ConnectionStates = null,
+    string? Comment = null,
+    string? RawSpec = null);
+
+/// <summary>
+/// 表示前端提交的单个可编辑防火墙链策略与规则集合输入项
+/// </summary>
+/// <param name="Name">目标链名称 INPUT 或 OUTPUT</param>
+/// <param name="Policy">目标内置链默认策略 ACCEPT 或 DROP</param>
+/// <param name="Rules">按匹配优先级排列的规则列表</param>
+public sealed record HostFirewallChainMutationDto(
+    string Name,
+    string? Policy = null,
+    HostFirewallRuleMutationDto[]? Rules = null);
+
+/// <summary>
+/// 表示预览或原子应用宿主机防火墙变更的请求体契约
+/// </summary>
+/// <param name="Chains">按链组织的防火墙变更集合</param>
+/// <param name="TimeoutSeconds">未确认自动回滚倒计时秒数, 默认 30 秒</param>
+/// <param name="EnsureAntiLockout">是否在编译前自动补齐防自锁死保护规则</param>
+/// <param name="InputPolicy">可选直接指定的 INPUT 链默认策略</param>
+/// <param name="InputRules">可选直接指定的 INPUT 链规则数组</param>
+public sealed record HostFirewallMutationRequest(
+    HostFirewallChainMutationDto[]? Chains = null,
+    int? TimeoutSeconds = null,
+    bool? EnsureAntiLockout = null,
+    string? InputPolicy = null,
+    HostFirewallRuleMutationDto[]? InputRules = null);
+
+/// <summary>
+/// 表示宿主机防火墙规则编译与防自锁死模拟校验的预览响应
+/// </summary>
+/// <param name="Valid">语法预检与防自锁死校验是否全部通过</param>
+/// <param name="AntiLockoutPassed">防自锁死包路径校验是否通过</param>
+/// <param name="Warnings">非阻断风险提示数组</param>
+/// <param name="BlockingReasons">阻断应用的防自锁死违规原因数组</param>
+/// <param name="HumanSummaries">编译后 INPUT 链规则的中文白话摘要数组</param>
+/// <param name="CompiledRestoreText">即将喂入 iptables-restore 的无损完整快照文本</param>
+/// <param name="Chains">编译后的预览链结构数组</param>
+public sealed record DesktopHostFirewallPreviewResultDto(
+    bool Valid,
+    bool AntiLockoutPassed,
+    string[] Warnings,
+    string[] BlockingReasons,
+    string[] HumanSummaries,
+    string CompiledRestoreText,
+    DesktopHostFirewallChainDto[] Chains);
+
+/// <summary>
+/// 表示原子应用新防火墙规则并启动 30 秒死人开关后的响应
+/// </summary>
+/// <param name="Applied">新规则是否已原子加载生效</param>
+/// <param name="RollbackToken">用于确认保留或立即回滚的一次性随机令牌</param>
+/// <param name="ExpiresAt">超时自动回滚截止时间 ISO 字符串</param>
+/// <param name="TimeoutSeconds">回滚倒计时窗口总秒数</param>
+/// <param name="Warnings">应用过程中的风险提示数组</param>
+/// <param name="State">应用后的最新防火墙状态快照</param>
+public sealed record DesktopHostFirewallApplyResultDto(
+    bool Applied,
+    string RollbackToken,
+    string ExpiresAt,
+    int TimeoutSeconds,
+    string[] Warnings,
+    DesktopHostFirewallStateDto State);
+
+/// <summary>
+/// 表示在自动回滚超时前确认保留新防火墙规则的请求体
+/// </summary>
+/// <param name="RollbackToken">apply 接口返回的一次性确认令牌</param>
+public sealed record ConfirmHostFirewallRequest(
+    string RollbackToken);
+
+/// <summary>
+/// 表示确认保留新防火墙规则后的响应
+/// </summary>
+/// <param name="Confirmed">是否确认成功</param>
+/// <param name="RollbackToken">已消费的确认令牌</param>
+/// <param name="State">确认后的最新防火墙状态快照</param>
+public sealed record DesktopHostFirewallConfirmResultDto(
+    bool Confirmed,
+    string RollbackToken,
+    DesktopHostFirewallStateDto State);
+
+/// <summary>
+/// 表示手动立即回滚挂起防火墙变更的可选请求体
+/// </summary>
+/// <param name="RollbackToken">可选校验令牌</param>
+public sealed record RollbackHostFirewallRequest(
+    string? RollbackToken = null);
+
+/// <summary>
+/// 表示执行手动防火墙回滚后的响应
+/// </summary>
+/// <param name="RolledBack">是否回滚成功</param>
+/// <param name="State">回滚后的最新防火墙状态快照</param>
+public sealed record DesktopHostFirewallRollbackResultDto(
+    bool RolledBack,
+    DesktopHostFirewallStateDto State);

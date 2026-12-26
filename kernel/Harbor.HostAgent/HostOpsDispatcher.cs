@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Harbor.HostBridge;
 using Harbor.HostBridge.Disks;
+using Harbor.HostBridge.Firewall;
 using Harbor.HostBridge.Ladder;
 using Harbor.HostBridge.Tpm2;
 
@@ -143,6 +144,20 @@ internal sealed class HostOpsDispatcher(HostRpcRequest request)
                     return Reply(HostFirewallCoordinator.Shared.Confirm(), json.HostFirewallDaemonStatusPayload);
                 case "host.firewall.rollback":
                     return Reply(await HostFirewallCoordinator.Shared.RollbackAsync(), json.HostFirewallDaemonStatusPayload);
+                case "host.firewall.live.state":
+                    return Reply(await LiveFirewall.GetStateAsync(true, ct), json.HostFirewallState);
+                case "host.firewall.live.preview":
+                    return Reply(await LiveFirewall.PreviewAsync(Read(json.HostFirewallChangeSetRequest), ct),
+                        json.HostFirewallPreviewResult);
+                case "host.firewall.live.apply":
+                    return Reply(await LiveFirewall.ApplyAsync(Read(json.HostFirewallChangeSetRequest), true, ct),
+                        json.HostFirewallApplyResult);
+                case "host.firewall.live.confirm":
+                    return Reply(await LiveFirewall.ConfirmAsync(Read(json.HostFirewallConfirmPayload).RollbackToken, true, ct),
+                        json.HostFirewallRollbackActionResult);
+                case "host.firewall.live.rollback":
+                    return Reply(await LiveFirewall.RollbackAsync(Read(json.HostFirewallRollbackPayload).RollbackToken, true, ct),
+                        json.HostFirewallRollbackActionResult);
                 case "host.disks.topology":
                     return Reply(new HostStorageTopologyInspector().InspectTopology(hostAgentConnected: true),
                         json.HostStorageTopologySnapshot);
@@ -225,6 +240,11 @@ internal sealed class HostOpsDispatcher(HostRpcRequest request)
     /// 共享真实系统根下的磁盘协调器和日志同步锁
     /// </summary>
     private static HostDiskOperationCoordinator Disks { get; } = new();
+
+    /// <summary>
+    /// 共享宿主机真实 iptables 多表无损引擎与自动回滚协调器
+    /// </summary>
+    private static FirewallRollbackCoordinator LiveFirewall { get; } = new();
 
     /// <summary>
     /// 解码操作参数
