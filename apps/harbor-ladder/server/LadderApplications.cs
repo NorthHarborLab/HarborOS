@@ -1,4 +1,4 @@
-namespace Harbor.HostBridge.Ladder;
+namespace Harbor.Ladder.Server;
 
 /// <summary>
 /// 以实际可执行文件为聚合键, 桌面条目仅提供候选和展示名

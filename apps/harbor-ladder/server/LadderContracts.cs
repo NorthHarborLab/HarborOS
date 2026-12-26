@@ -1,4 +1,4 @@
-namespace Harbor.HostBridge.Ladder;
+namespace Harbor.Ladder.Server;
 
 /// <summary>
 /// 透明接管与本机代理入口
@@ -211,3 +211,18 @@ public sealed record LadderResult(
     LadderRuntime Runtime,
     string[] Lines,
     int Delay);
+
+/// <summary>
+/// 描述经内核流式进程网关传输的双向帧
+/// </summary>
+/// <param name="Kind">帧类型 (stdout, stderr, stdin, eof, signal 或 exit)</param>
+/// <param name="Data">文本或 Base64 编码的负载数据</param>
+/// <param name="ExitCode">进程退出码 (仅 exit 帧携带)</param>
+/// <param name="Signal">目标信号编号 (仅 signal 帧携带)</param>
+/// <param name="IsBase64">负载数据是否采用 Base64 编码</param>
+internal sealed record LadderProcessFrame(
+    string Kind,
+    string? Data = null,
+    int? ExitCode = null,
+    int? Signal = null,
+    bool IsBase64 = false);

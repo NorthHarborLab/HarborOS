@@ -1,7 +1,7 @@
 using System.Net;
 using System.Text.Json.Nodes;
 
-namespace Harbor.HostBridge.Ladder;
+namespace Harbor.Ladder.Server;
 
 /// <summary>
 /// 生成白名单内的内联集合与 DNS 配置, 无远程规则执行入口

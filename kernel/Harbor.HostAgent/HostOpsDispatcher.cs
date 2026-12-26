@@ -4,7 +4,6 @@ using System.Text.Json.Serialization.Metadata;
 using Harbor.HostBridge;
 using Harbor.HostBridge.Disks;
 using Harbor.HostBridge.Firewall;
-using Harbor.HostBridge.Ladder;
 using Harbor.HostBridge.Tpm2;
 
 namespace Harbor.HostAgent;
@@ -47,8 +46,6 @@ internal sealed class HostOpsDispatcher(HostRpcRequest request)
                     return Reply(await HostCommandRunner.ExecuteProgramAsync(Read(json.HostSdkExecPayload), ct), json.HostSdkExecResult);
                 case "host.docker.proxy":
                     return Reply(await HostDockerProxy.SendAsync(Read(json.HostDockerProxyPayload), ct), json.HostDockerProxyResult);
-                case "host.ladder.exec":
-                    return Reply(await LadderAgent.ExecuteAsync(Read(json.LadderRequest), ct), json.LadderResult);
                 case "host.files.exec":
                     return Reply(new HostLocalFileExecutor(Read(json.HostFileOperationRequest)).Execute(ct),
                         json.HostFileOperationResponse);
