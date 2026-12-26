@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "host-logs",
+  "name": "系统日志",
+  "description": "查看与清理系统日志及巡检开发工具链",
+  "version": "1.1.5",
+  "icon": "harbor:host-logs",
+  "webEntry": "index.html",
+  "defaultSize": {
+    "width": 1120,
+    "height": 740
+  },
+  "minSize": {
+    "width": 760,
+    "height": 500
+  },
+  "capabilities": [
+    "host.logs/read",
+    "host.logs/manage"
+  ],
+  "backend": null,
+  "locales": {
+    "zh-CN": {
+      "name": "系统日志",
+      "description": "查看与清理系统日志及巡检开发工具链"
+    },
+    "en-US": {
+      "name": "System Logs",
+      "description": "Journald logs and toolchain inspection"
+    }
+  }
+}

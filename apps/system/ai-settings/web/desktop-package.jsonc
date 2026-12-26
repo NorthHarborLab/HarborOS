@@ -1,0 +1,22 @@
+{
+  "id": "ai-settings",
+  "packageName": "@harbor/ai-settings",
+  "menuId": "ai.settings",
+  "name": "AI 配置",
+  "description": "接入 AI 供应商与本机 CLI 引擎，统一管理模型、能力、计费规则及 CLI 扩展",
+  "icon": "harbor:ai-settings",
+  "version": "1.0.54",
+  "entry": "index.html",
+  "protocolVersion": 1,
+  "permissions": ["ai.settings/read"],
+  "optionalPermissions": ["ai.settings/edit", "ai.model/read"],
+  "aiManagement": "settings",
+  "defaultSize": {
+    "width": 1180,
+    "height": 720
+  },
+  "minSize": {
+    "width": 820,
+    "height": 520
+  }
+}

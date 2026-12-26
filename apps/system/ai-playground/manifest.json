@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "id": "ai-playground",
+  "name": "AI 测试",
+  "description": "在线演练对话模型与多模态能力",
+  "version": "1.0.45",
+  "icon": "harbor:ai-playground",
+  "webEntry": "index.html",
+  "defaultSize": {
+    "width": 1260,
+    "height": 820
+  },
+  "minSize": {
+    "width": 760,
+    "height": 560
+  },
+  "capabilities": [
+    "ai.model/read",
+    "ai.embedding/invoke",
+    "ai.invocation/invoke",
+    "ai.media-test/create",
+    "ai.media-test/read"
+  ],
+  "backend": null,
+  "locales": {
+    "zh-CN": {
+      "name": "AI 测试",
+      "description": "在线演练对话模型与多模态能力"
+    },
+    "en-US": {
+      "name": "AI Playground",
+      "description": "Interactive prompt and model testing workbench"
+    }
+  },
+  "fileHandlers": [
+    {
+      "id": "explain-file-with-ai",
+      "name": "用 AI 解读文件",
+      "icon": "lucide:sparkles",
+      "extensions": [
+        ".md",
+        ".txt",
+        ".json",
+        ".yaml",
+        ".yml",
+        ".sh",
+        ".py",
+        ".cs",
+        ".ts",
+        ".js",
+        ".sql",
+        ".log"
+      ],
+      "supportsDirectories": false,
+      "locales": {
+        "zh-CN": {
+          "name": "用 AI 解读文件",
+          "description": "用 AI 解读文件内容"
+        },
+        "en-US": {
+          "name": "Explain File with AI",
+          "description": "Explain file contents with AI"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "id": "harbor-store",
+  "name": "软件中心",
+  "description": "浏览、安装、更新、卸载与管理 .hpkg 签名软件包、包源和受信任发布者",
+  "version": "1.0.0",
+  "icon": "harbor:app-store",
+  "webEntry": "index.html",
+  "defaultSize": { "width": 1180, "height": 760 },
+  "minSize": { "width": 820, "height": 540 },
+  "capabilities": ["system.apps.manage"],
+  "backend": null,
+  "intents": [
+    {
+      "id": "sideload-hpkg",
+      "name": "安装本地软件包",
+      "description": "打开软件中心并预置本地 .hpkg 安装弹窗",
+      "locales": {
+        "zh-CN": {
+          "name": "安装本地软件包",
+          "description": "打开软件中心并预置本地 .hpkg 安装弹窗"
+        },
+        "en-US": {
+          "name": "Sideload .hpkg",
+          "description": "Open Software Center with the local .hpkg installer"
+        }
+      }
+    }
+  ],
+  "locales": {
+    "zh-CN": {
+      "name": "软件中心",
+      "description": "浏览、安装、更新、卸载与管理 .hpkg 签名软件包、包源和受信任发布者"
+    },
+    "en-US": {
+      "name": "Software Center",
+      "description": "Browse, install, update, uninstall and manage signed .hpkg packages, sources and trusted publishers"
+    }
+  }
+}

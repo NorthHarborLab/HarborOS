@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "id": "notification-channels",
+  "name": "通知配置",
+  "description": "维护外部通知发送渠道与级别路由策略",
+  "version": "1.0.48",
+  "icon": "harbor:notification-channels",
+  "webEntry": "index.html",
+  "defaultSize": {
+    "width": 1240,
+    "height": 760
+  },
+  "minSize": {
+    "width": 860,
+    "height": 540
+  },
+  "capabilities": [
+    "notification.channel/read",
+    "notification.channel/edit",
+    "notification.channel/test",
+    "secret.vault/read"
+  ],
+  "backend": null,
+  "locales": {
+    "zh-CN": {
+      "name": "通知配置",
+      "description": "维护外部通知发送渠道与级别路由策略"
+    },
+    "en-US": {
+      "name": "Notification Channels",
+      "description": "External webhook, SMTP and Telegram notification channels"
+    }
+  }
+}

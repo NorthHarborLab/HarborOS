@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "id": "host-packages",
+  "name": "软件包管理",
+  "description": "浏览与管理宿主机 APT 软件包及软件源",
+  "version": "1.1.5",
+  "icon": "harbor:host-packages",
+  "webEntry": "index.html",
+  "defaultSize": {
+    "width": 1220,
+    "height": 760
+  },
+  "minSize": {
+    "width": 880,
+    "height": 560
+  },
+  "capabilities": [
+    "host.package/read",
+    "host.package/manage",
+    "host.package.source/read",
+    "host.package.source/manage"
+  ],
+  "backend": null,
+  "locales": {
+    "zh-CN": {
+      "name": "软件包管理",
+      "description": "浏览与管理宿主机 APT 软件包及软件源"
+    },
+    "en-US": {
+      "name": "Harbor Apt",
+      "description": "Debian/Ubuntu APT packages and repositories"
+    }
+  },
+  "fileHandlers": [
+    {
+      "id": "inspect-deb-info",
+      "name": "查看软件包信息",
+      "icon": "lucide:package",
+      "extensions": [
+        ".deb",
+        ".list"
+      ],
+      "supportsDirectories": false,
+      "locales": {
+        "zh-CN": {
+          "name": "查看软件包信息",
+          "description": "查看 Debian 软件包或软件源列表信息"
+        },
+        "en-US": {
+          "name": "Inspect Package",
+          "description": "Inspect Debian package or APT source list"
+        }
+      }
+    }
+  ]
+}

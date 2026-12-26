@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "id": "host-firewall",
+  "name": "Harbor FW",
+  "description": "宿主机防火墙规则与 30 秒防锁死自动回滚",
+  "version": "1.1.0",
+  "icon": "harbor:host-firewall",
+  "webEntry": "index.html",
+  "defaultSize": {
+    "width": 1220,
+    "height": 760
+  },
+  "minSize": {
+    "width": 900,
+    "height": 560
+  },
+  "capabilities": [
+    "host.firewall/read",
+    "host.firewall/manage"
+  ],
+  "backend": null,
+  "locales": {
+    "zh-CN": {
+      "name": "Harbor FW",
+      "description": "宿主机防火墙规则与 30 秒防锁死自动回滚"
+    },
+    "en-US": {
+      "name": "Harbor FW",
+      "description": "Host firewall rules with auto rollback"
+    }
+  },
+  "intents": [
+    {
+      "id": "prefill-firewall-port",
+      "name": "防火墙规则",
+      "description": "在防火墙中预填端口规则",
+      "locales": {
+        "zh-CN": {
+          "name": "防火墙规则",
+          "description": "在防火墙中预填端口规则"
+        },
+        "en-US": {
+          "name": "Firewall Rule",
+          "description": "Prefill port rule in Harbor FW"
+        }
+      }
+    }
+  ]
+}

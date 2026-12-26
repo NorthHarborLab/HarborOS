@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "notification-center",
+  "name": "通知中心",
+  "description": "统一桌面站内信收件箱与已读管理",
+  "version": "1.0.28",
+  "icon": "Mail",
+  "webEntry": "index.html",
+  "defaultSize": {
+    "width": 960,
+    "height": 640
+  },
+  "minSize": {
+    "width": 640,
+    "height": 440
+  },
+  "capabilities": [
+    "notification.inbox/read",
+    "notification.inbox/mark-read"
+  ],
+  "backend": null,
+  "locales": {
+    "zh-CN": {
+      "name": "通知中心",
+      "description": "统一桌面站内信收件箱与已读管理"
+    },
+    "en-US": {
+      "name": "Notifications",
+      "description": "Unified desktop notification inbox"
+    }
+  }
+}

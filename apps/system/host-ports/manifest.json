@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "id": "host-ports",
+  "name": "网络端口",
+  "description": "监听端口巡检与 :83 开发预览安全代理",
+  "version": "1.1.1",
+  "icon": "harbor:host-ports",
+  "webEntry": "index.html",
+  "defaultSize": {
+    "width": 1260,
+    "height": 800
+  },
+  "minSize": {
+    "width": 820,
+    "height": 520
+  },
+  "capabilities": [
+    "host.ports/read",
+    "host.ports/preview",
+    "host.ports/manage"
+  ],
+  "backend": null,
+  "locales": {
+    "zh-CN": {
+      "name": "网络端口",
+      "description": "监听端口巡检与 :83 开发预览安全代理"
+    },
+    "en-US": {
+      "name": "Harbor Net",
+      "description": "Listening ports and secure dev preview proxy"
+    }
+  },
+  "intents": [
+    {
+      "id": "focus-process-ports",
+      "name": "查看进程端口",
+      "description": "按进程 PID 筛选监听端口",
+      "locales": {
+        "zh-CN": {
+          "name": "查看进程端口",
+          "description": "按进程 PID 筛选监听端口"
+        },
+        "en-US": {
+          "name": "Inspect Ports",
+          "description": "Filter listening ports by PID"
+        }
+      }
+    }
+  ]
+}

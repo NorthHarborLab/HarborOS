@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "id": "system-audit",
+  "name": "系统审计",
+  "description": "检索按月归档的系统与操作审计事件",
+  "version": "1.1.1",
+  "icon": "harbor:system-audit",
+  "webEntry": "index.html",
+  "defaultSize": {
+    "width": 1180,
+    "height": 720
+  },
+  "minSize": {
+    "width": 820,
+    "height": 520
+  },
+  "capabilities": [
+    "audit.event/read",
+    "audit.system/read",
+    "audit.settings/read",
+    "audit.event/export",
+    "audit.system/export",
+    "audit.settings/edit",
+    "audit.settings/cleanup"
+  ],
+  "backend": null,
+  "locales": {
+    "zh-CN": {
+      "name": "系统审计",
+      "description": "检索按月归档的系统与操作审计事件"
+    },
+    "en-US": {
+      "name": "System Audit",
+      "description": "Monthly audit logs, statistics and exports"
+    }
+  }
+}
