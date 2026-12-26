@@ -13,11 +13,6 @@ namespace Harbor.Kernel.Packages;
 public sealed partial class KernelSdkSocketHost
 {
     /// <summary>
-    /// 当前内核实例的事件队列
-    /// </summary>
-    private readonly KernelEventBus bus = new();
-
-    /// <summary>
     /// 由桌面与套接字服务共享的授权表
     /// </summary>
     private readonly FileGrantStore fileGrants = new();
@@ -52,6 +47,13 @@ public sealed partial class KernelSdkSocketHost
         routes.MapPost("/events/publish", Handle("events.bus", Events));
         routes.MapGet("/events/poll", Handle("events.bus", Events));
         routes.MapGet("/events/stream", Handle("events.bus", EventsStreamAsync));
+        routes.MapGet("/host/pulse", Handle("host.pulse", GetHostPulseAsync));
+        routes.MapPost("/tickets/issue", Handle("mcp.tickets", IssueMcpTicketAsync));
+        routes.MapPost("/tickets/revoke-batch", Handle("mcp.tickets", RevokeMcpTicketBatchAsync));
+        routes.MapGet("/tickets/{ticketId}", Handle("mcp.tickets", GetMcpTicketStatusAsync));
+        routes.MapDelete("/tickets/{ticketId}", Handle("mcp.tickets", RevokeMcpTicketAsync));
+        routes.MapPost("/mcp/rpc", Handle("mcp.invoke", HandleMcpRpcAsync));
+        routes.MapPost("/secrets/proxy", Handle("secrets.proxy", ProxySecretRequestAsync));
         routes.MapPost("/host/exec", Handle("host.exec", ExecuteHost));
         routes.MapPost("/host/docker", Handle("host.docker", Docker));
         routes.MapPost("/host/pty", Handle("host.pty", Pty));
@@ -76,23 +78,253 @@ public sealed partial class KernelSdkSocketHost
         await JsonSerializer.DeserializeAsync(ctx.Request.Body, type, ctx.RequestAborted) ?? throw new JsonException();
 
     /// <summary>
-    /// 发布或按主题轮询事件
+    /// 发布或按主题与通配前缀拉取持久化事件
     /// </summary>
     /// <param name="ctx">当前请求上下文</param>
     /// <param name="identity">实例身份</param>
     /// <returns>接口响应</returns>
     private async Task<IResult> Events(HttpContext ctx, HarborSdkContextResponse identity)
     {
+        var ct = ctx.RequestAborted;
         if (HttpMethods.IsPost(ctx.Request.Method))
         {
-            var input = await Input(ctx, Sdk.HarborSdkEventPublishRequest);
+            var input = await Input(ctx, Sdk.HarborSdkEventPublishRequest).ConfigureAwait(false);
             using var json = JsonDocument.Parse(input.PayloadJson);
-            return Results.Json(new HarborSdkEventPublishResponse(bus.Publish(identity.AppId, input)), Sdk.HarborSdkEventPublishResponse);
+            var accountId = supervisor.ResolveAttributionAccountId(identity.AppId, ctx.Request.Headers);
+            try
+            {
+                var id = await bus.PublishAsync(identity.AppId, input, accountId, isKernelInternal: false, ct).ConfigureAwait(false);
+                return Results.Json(new HarborSdkEventPublishResponse(id), Sdk.HarborSdkEventPublishResponse);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return Error(ctx, 403, "topic_forbidden");
+            }
         }
         var query = ctx.Request.Query;
         long.TryParse(query["afterId"], out var after);
-        return Results.Json(bus.Poll(query["topic"].ToString(), after, int.TryParse(query["limit"], out var limit) ? limit : 100),
-            Sdk.HarborSdkEventPollResponse);
+        var polled = await bus.PollAsync(query["topic"].ToString(), after, int.TryParse(query["limit"], out var limit) ? limit : 100, ct).ConfigureAwait(false);
+        return Results.Json(polled, Sdk.HarborSdkEventPollResponse);
+    }
+
+    /// <summary>
+    /// 采集宿主机 CPU, 内存, 负载, 温度传感器与持久化 SMART 摘要构成轻量脉冲响应
+    /// </summary>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>宿主机脉冲快照</returns>
+    internal async Task<HarborSdkHostPulseResponse> BuildHostPulseAsync(CancellationToken ct = default)
+    {
+        var sampled = LinuxProcSampler.Sample();
+        var thermals = sampled.Sensors
+            .Select(sensor => new HarborSdkHostPulseThermal(sensor.Zone, sensor.Label, sensor.Celsius))
+            .ToArray();
+        double? maxThermal = thermals.Length > 0 ? thermals.Max(t => t.TemperatureC) : null;
+
+        var disks = await opsDb.QueryListAsync("""
+            SELECT current_device_path, model, health_grade, assessment, latest_temperature_c, latest_life_used_percent
+            FROM disk_assets
+            ORDER BY current_device_path ASC
+            LIMIT 64;
+            """, r => new HarborSdkHostPulseDisk(
+                r.GetString(0),
+                r.GetNullableString(1),
+                r.GetString(2),
+                r.GetString(3),
+                r.GetNullableInt32(4),
+                r.GetNullableInt32(5)),
+            cancellationToken: ct).ConfigureAwait(false);
+
+        var activeAlerts = (int)await opsDb.QueryScalarInt64Async(
+            "SELECT count(*) FROM disk_alert_states WHERE is_active = 1;",
+            cancellationToken: ct).ConfigureAwait(false);
+
+        var healthyCount = disks.Count(d =>
+            string.Equals(d.HealthGrade, "healthy", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(d.Assessment, "passed", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(d.HealthGrade, "good", StringComparison.OrdinalIgnoreCase));
+        var warningCount = Math.Max(0, disks.Count - healthyCount);
+        int? maxDiskTemp = disks.Where(d => d.TemperatureC.HasValue).Select(d => d.TemperatureC!.Value).DefaultIfEmpty().Max();
+        if (!disks.Any(d => d.TemperatureC.HasValue))
+        {
+            maxDiskTemp = null;
+        }
+
+        var memPercent = sampled.MemTotalBytes > 0
+            ? Math.Round(100d * sampled.MemUsedBytes / sampled.MemTotalBytes, 2)
+            : 0d;
+
+        return new HarborSdkHostPulseResponse(
+            sampled.LogicalCores,
+            Math.Round(sampled.CpuPercent, 2),
+            sampled.Load1,
+            sampled.Load5,
+            sampled.Load15,
+            sampled.UptimeSeconds,
+            sampled.MemTotalBytes,
+            sampled.MemUsedBytes,
+            sampled.MemAvailableBytes,
+            memPercent,
+            maxThermal,
+            thermals,
+            disks.Count,
+            healthyCount,
+            warningCount,
+            activeAlerts,
+            maxDiskTemp,
+            disks,
+            sampled.CollectedAtMs);
+    }
+
+    /// <summary>
+    /// 响应 /sdk/v1/host/pulse 请求并返回轻量宿主机状态脉冲
+    /// </summary>
+    /// <param name="ctx">当前请求上下文</param>
+    /// <param name="identity">实例身份</param>
+    /// <returns>脉冲响应</returns>
+    private async Task<IResult> GetHostPulseAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    {
+        _ = identity;
+        var pulse = await BuildHostPulseAsync(ctx.RequestAborted).ConfigureAwait(false);
+        return Results.Json(pulse, Sdk.HarborSdkHostPulseResponse);
+    }
+
+    /// <summary>
+    /// 为当前应用签发任务级签名 MCP 能力票据
+    /// </summary>
+    /// <param name="ctx">当前请求上下文</param>
+    /// <param name="identity">实例身份</param>
+    /// <returns>签发结果</returns>
+    private async Task<IResult> IssueMcpTicketAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    {
+        var input = await Input(ctx, Sdk.HarborSdkMcpTicketIssueRequest).ConfigureAwait(false);
+        var accountId = supervisor.ResolveAttributionAccountId(identity.AppId, ctx.Request.Headers);
+        var issued = await mcpTickets.IssueTicketAsync(identity.AppId, accountId, input, ctx.RequestAborted).ConfigureAwait(false);
+        await auditStore.RecordAsync(
+            "mcp",
+            "ticket.issue",
+            $"app:{identity.AppId}",
+            accountId > 0 ? accountId : null,
+            issued.TicketId,
+            "success",
+            $"batch={issued.BatchId};maxCalls={issued.MaxCalls}",
+            "unix",
+            ct: ctx.RequestAborted).ConfigureAwait(false);
+        return Results.Json(issued, Sdk.HarborSdkMcpTicketIssueResponse);
+    }
+
+    /// <summary>
+    /// 按任务批次即时吊销当前应用签发的全部 MCP 能力票据
+    /// </summary>
+    /// <param name="ctx">当前请求上下文</param>
+    /// <param name="identity">实例身份</param>
+    /// <returns>吊销结果</returns>
+    private async Task<IResult> RevokeMcpTicketBatchAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    {
+        var input = await Input(ctx, Sdk.HarborSdkMcpTicketRevokeBatchRequest).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(input.BatchId))
+        {
+            return Error(ctx, 400, "invalid_request");
+        }
+
+        var count = await mcpTickets.RevokeBatchAsync(input.BatchId, identity.AppId, ctx.RequestAborted).ConfigureAwait(false);
+        await auditStore.RecordAsync(
+            "mcp",
+            "ticket.revoke_batch",
+            $"app:{identity.AppId}",
+            null,
+            input.BatchId.Trim(),
+            "success",
+            $"revoked={count}",
+            "unix",
+            ct: ctx.RequestAborted).ConfigureAwait(false);
+        return Results.Json(new HarborSdkMcpTicketRevokeBatchResponse(input.BatchId.Trim(), count), Sdk.HarborSdkMcpTicketRevokeBatchResponse);
+    }
+
+    /// <summary>
+    /// 查询单张 MCP 能力票据的实时状态
+    /// </summary>
+    /// <param name="ctx">当前请求上下文</param>
+    /// <param name="identity">实例身份</param>
+    /// <returns>票据状态或 404</returns>
+    private async Task<IResult> GetMcpTicketStatusAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    {
+        var ticketId = ctx.Request.RouteValues["ticketId"]?.ToString() ?? string.Empty;
+        var status = await mcpTickets.GetStatusAsync(ticketId, identity.AppId, ctx.RequestAborted).ConfigureAwait(false);
+        return status is null ? Error(ctx, 404, "ticket_not_found") : Results.Json(status, Sdk.HarborSdkMcpTicketStatusResponse);
+    }
+
+    /// <summary>
+    /// 即时吊销单张 MCP 能力票据
+    /// </summary>
+    /// <param name="ctx">当前请求上下文</param>
+    /// <param name="identity">实例身份</param>
+    /// <returns>无内容响应或 404</returns>
+    private async Task<IResult> RevokeMcpTicketAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    {
+        var ticketId = ctx.Request.RouteValues["ticketId"]?.ToString() ?? string.Empty;
+        var revoked = await mcpTickets.RevokeTicketAsync(ticketId, identity.AppId, ctx.RequestAborted).ConfigureAwait(false);
+        return revoked ? Results.NoContent() : Error(ctx, 404, "ticket_not_found");
+    }
+
+    /// <summary>
+    /// 处理零反射静态多工具 MCP JSON-RPC 2.0 请求
+    /// </summary>
+    /// <param name="ctx">当前请求上下文</param>
+    /// <param name="identity">实例身份</param>
+    /// <returns>JSON-RPC 2.0 响应</returns>
+    private async Task<IResult> HandleMcpRpcAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    {
+        var input = await Input(ctx, Sdk.HarborSdkMcpRpcRequest).ConfigureAwait(false);
+        if (input.Method == "tools/call")
+        {
+            var capability = input.Params?["name"]?.GetValue<string>()?.Trim() switch
+            {
+                "events.poll" or "events.publish" => "events.bus",
+                "workspace.list" or "workspace.read" => "workspace.read",
+                "tasks.list" => "tasks.write",
+                "secrets.proxy" => "secrets.proxy",
+                "host.pulse" => "host.pulse",
+                _ => null,
+            };
+            if (capability is not null && !await HasCapabilityAsync(identity.AppId, capability, ctx.RequestAborted) &&
+                !(capability == "workspace.read" && await HasCapabilityAsync(identity.AppId, "workspace.rw", ctx.RequestAborted)))
+            {
+                await auditStore.RecordAsync("sdk", "capability_denied", $"app:{identity.AppId}", null,
+                    capability, "denied", ctx.Request.Path, "unix");
+                return Error(ctx, 403, "capability_denied");
+            }
+        }
+
+        var ticketHeader = ctx.Request.Headers[HarborAppHost.HeaderMcpTicket].ToString();
+        var response = await mcpGateway.HandleRpcAsync(
+            input,
+            ticketHeader,
+            identity.AppId,
+            BuildHostPulseAsync,
+            options.WorkspaceDirectory,
+            ctx.RequestAborted).ConfigureAwait(false);
+        return Results.Json(response, Sdk.HarborSdkMcpRpcResponse);
+    }
+
+    /// <summary>
+    /// 处理不透明出站密钥代理请求并对返回内容与错误执行强制脱敏
+    /// </summary>
+    /// <param name="ctx">当前请求上下文</param>
+    /// <param name="identity">实例身份</param>
+    /// <returns>脱敏后的代理响应</returns>
+    private async Task<IResult> ProxySecretRequestAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    {
+        ctx.Response.Headers.CacheControl = "no-store";
+        var input = await Input(ctx, Sdk.HarborSdkSecretProxyRequest).ConfigureAwait(false);
+        try
+        {
+            var result = await secretProxy.ExecuteAsync(identity.AppId, input, scope: null, ctx.RequestAborted).ConfigureAwait(false);
+            return Results.Json(result, Sdk.HarborSdkSecretProxyResponse);
+        }
+        catch (SentinelProxyException ex)
+        {
+            return Error(ctx, ex.StatusCode, ex.ErrorCode);
+        }
     }
 
     /// <summary>

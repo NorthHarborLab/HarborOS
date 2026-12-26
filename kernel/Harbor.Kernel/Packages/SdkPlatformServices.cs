@@ -1,7 +1,11 @@
 using Harbor.AppSdk;
+using Harbor.Kernel.Configuration;
+using Harbor.Kernel.Contracts;
 using Harbor.Sqlite;
 using System.Diagnostics;
 using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
 using System.Text.Json;
 
 namespace Harbor.Kernel.Packages;
@@ -125,7 +129,7 @@ public sealed partial class KernelSdkSocketHost
     }
 
     /// <summary>
-    /// 以 SSE 方式实时订阅事件总线新消息
+    /// 基于实时通道推送以 SSE 方式零轮询订阅事件总线新消息 (先订阅后回放避免事件漏读)
     /// </summary>
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
@@ -139,28 +143,38 @@ public sealed partial class KernelSdkSocketHost
         ctx.Response.ContentType = "text/event-stream";
         ctx.Response.Headers.CacheControl = "no-cache";
         ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpResponseBodyFeature>()?.DisableBuffering();
+
+        using var subscription = bus.Subscribe(topic);
         await ctx.Response.StartAsync(ct).ConfigureAwait(false);
 
         try
         {
             while (!ct.IsCancellationRequested)
             {
-                var page = bus.Poll(topic, cursor, 100);
-                foreach (var evt in page.Items)
+                var replay = await bus.PollAsync(topic, cursor, 512, ct).ConfigureAwait(false);
+                if (replay.Items.Count == 0)
+                {
+                    // 通道仅用于唤醒, 按持久化游标回放以避免并发乱序或通道溢出丢失事件
+                    if (!await subscription.Reader.WaitToReadAsync(ct).ConfigureAwait(false))
+                    {
+                        break;
+                    }
+
+                    while (subscription.Reader.TryRead(out _))
+                    {
+                    }
+
+                    continue;
+                }
+
+                foreach (var evt in replay.Items)
                 {
                     cursor = Math.Max(cursor, evt.Id);
-                    var line = "data: " + JsonSerializer.Serialize(evt, Sdk.HarborSdkEvent) + "\n\n";
+                    var line = "data: " + JsonSerializer.Serialize(evt, KernelJsonContext.Default.HarborSdkEvent) + "\n\n";
                     await ctx.Response.WriteAsync(line, ct).ConfigureAwait(false);
                 }
 
-                if (page.Items.Count > 0)
-                {
-                    await ctx.Response.Body.FlushAsync(ct).ConfigureAwait(false);
-                }
-                else
-                {
-                    await Task.Delay(200, ct).ConfigureAwait(false);
-                }
+                await ctx.Response.Body.FlushAsync(ct).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException)
@@ -426,17 +440,206 @@ public sealed partial class KernelSdkSocketHost
             return Error(ctx, 400, "invalid_request");
         }
 
+        var previewOrigin = ResolvePreviewOrigin(input.ForwardedHost, input.ForwardedProto, options, ctx);
+        if (previewOrigin is null)
+        {
+            return Error(ctx, 400, "preview_host_required");
+        }
+
         var ticket = ticketStore.IssueTicket(
             KernelApplication.DevPreviewTicketPurpose,
             $"port={input.Port.ToString(CultureInfo.InvariantCulture)}",
             TimeSpan.FromSeconds(60));
-        var host = string.IsNullOrWhiteSpace(input.ForwardedHost) ? "127.0.0.1" : input.ForwardedHost.Split(':')[0].Trim();
-        var previewOrigin = options.PublicDevPreviewOrigin?.TrimEnd('/')
-            ?? $"http://{host}:{options.DevPreviewPort}";
         var bootstrapUrl = $"{previewOrigin}/_harbor/preview/bootstrap?ticket={Uri.EscapeDataString(ticket)}&redirect={Uri.EscapeDataString(redirect)}";
         return Results.Json(
             new HarborSdkPreviewTicketResponse(input.Port, ticket, previewOrigin, bootstrapUrl, 60),
             Sdk.HarborSdkPreviewTicketResponse);
+    }
+
+    /// <summary>
+    /// 解析 :83 开发预览源地址 (支持 IPv6 方括号, 协议感知, 拒绝在缺失有效主机时盲目回退 127.0.0.1)
+    /// </summary>
+    /// <param name="forwardedHost">请求体传入的转发主机或完整源文本</param>
+    /// <param name="forwardedProto">可选显式协议名 (http 或 https)</param>
+    /// <param name="kernelOptions">内核端口与显式公开源配置</param>
+    /// <param name="ctx">可选 HTTP 上下文用于读取代理转发头</param>
+    /// <returns>不含末尾斜杠的规范预览源地址或无法解析时的空值</returns>
+    internal static string? ResolvePreviewOrigin(
+        string? forwardedHost,
+        string? forwardedProto,
+        KernelOptions kernelOptions,
+        HttpContext? ctx = null)
+    {
+        if (!string.IsNullOrWhiteSpace(kernelOptions.PublicDevPreviewOrigin))
+        {
+            return kernelOptions.PublicDevPreviewOrigin.Trim().TrimEnd('/');
+        }
+
+        var rawHost = FirstForwardedValue(forwardedHost)
+            ?? FirstForwardedValue(ctx?.Request.Headers["X-Forwarded-Host"].ToString())
+            ?? FirstForwardedValue(ctx?.Request.Headers.Origin.ToString());
+
+        if (string.IsNullOrWhiteSpace(rawHost) && ctx is not null && ctx.Request.Host.HasValue)
+        {
+            var reqHost = ctx.Request.Host.Value;
+            if (!string.Equals(ctx.Request.Host.Host, "harbor-kernel-sdk.local", StringComparison.OrdinalIgnoreCase))
+            {
+                rawHost = reqHost;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(rawHost))
+        {
+            return null;
+        }
+
+        var explicitProto = NormalizeScheme(FirstForwardedValue(forwardedProto))
+            ?? NormalizeScheme(FirstForwardedValue(ctx?.Request.Headers["X-Forwarded-Proto"].ToString()));
+        string? hostOnly = null;
+        string? uriScheme = null;
+
+        if (rawHost.Contains("://", StringComparison.Ordinal))
+        {
+            if (!Uri.TryCreate(rawHost, UriKind.Absolute, out var parsedUri) ||
+                (parsedUri.Scheme != Uri.UriSchemeHttp && parsedUri.Scheme != Uri.UriSchemeHttps) ||
+                string.IsNullOrWhiteSpace(parsedUri.Host) || parsedUri.UserInfo.Length != 0 ||
+                parsedUri.AbsolutePath != "/" || parsedUri.Query.Length != 0 || parsedUri.Fragment.Length != 0)
+            {
+                return null;
+            }
+
+            uriScheme = parsedUri.Scheme.ToLowerInvariant();
+            hostOnly = FormatHostComponent(parsedUri.Host);
+        }
+        else if (rawHost.StartsWith('['))
+        {
+            var closeIdx = rawHost.IndexOf(']');
+            if (closeIdx <= 1)
+            {
+                return null;
+            }
+
+            var ipv6Candidate = rawHost[1..closeIdx];
+            if (!IPAddress.TryParse(ipv6Candidate, out var parsedIpv6) || parsedIpv6.AddressFamily != AddressFamily.InterNetworkV6)
+            {
+                return null;
+            }
+
+            var suffix = rawHost[(closeIdx + 1)..];
+            if (suffix.Length > 0 && (!suffix.StartsWith(':') || !int.TryParse(suffix[1..], NumberStyles.None, CultureInfo.InvariantCulture, out var p) || p is < 1 or > 65535))
+            {
+                return null;
+            }
+
+            hostOnly = $"[{parsedIpv6}]";
+        }
+        else if (IPAddress.TryParse(rawHost, out var bareIp))
+        {
+            hostOnly = bareIp.AddressFamily == AddressFamily.InterNetworkV6 ? $"[{bareIp}]" : bareIp.ToString();
+        }
+        else
+        {
+            var colonCount = rawHost.Count(ch => ch == ':');
+            if (colonCount > 1)
+            {
+                return null;
+            }
+
+            var candidate = rawHost;
+            if (colonCount == 1)
+            {
+                var idx = rawHost.IndexOf(':');
+                var portPart = rawHost[(idx + 1)..];
+                if (!int.TryParse(portPart, NumberStyles.None, CultureInfo.InvariantCulture, out var parsedPort) || parsedPort is < 1 or > 65535)
+                {
+                    return null;
+                }
+
+                candidate = rawHost[..idx];
+            }
+
+            if (Uri.CheckHostName(candidate) == UriHostNameType.Unknown ||
+                candidate.Any(ch => char.IsWhiteSpace(ch) || char.IsControl(ch) || ch is '/' or '\\' or '@' or '?' or '#'))
+            {
+                return null;
+            }
+
+            hostOnly = FormatHostComponent(candidate);
+        }
+
+        if (string.IsNullOrWhiteSpace(hostOnly) ||
+            string.Equals(hostOnly, "harbor-kernel-sdk.local", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var scheme = explicitProto
+            ?? uriScheme
+            ?? (ctx is not null && string.Equals(ctx.Request.Scheme, "https", StringComparison.OrdinalIgnoreCase) ? "https" : "http");
+        var port = kernelOptions.DevPreviewPort;
+        var isDefaultPort = (scheme == "http" && port == 80) || (scheme == "https" && port == 443);
+        return isDefaultPort ? $"{scheme}://{hostOnly}" : $"{scheme}://{hostOnly}:{port}";
+    }
+
+    /// <summary>
+    /// 提取可能包含逗号分隔的转发头首段有效值
+    /// </summary>
+    /// <param name="raw">原始头值</param>
+    /// <returns>去除空白的首段文本或空值</returns>
+    private static string? FirstForwardedValue(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        var first = raw.Split(',', 2)[0].Trim();
+        return first.Length == 0 ? null : first;
+    }
+
+    /// <summary>
+    /// 规范化受支持的 HTTP/HTTPS 协议名称
+    /// </summary>
+    /// <param name="scheme">原始协议文本</param>
+    /// <returns>规范化小写协议名或空值</returns>
+    private static string? NormalizeScheme(string? scheme)
+    {
+        if (string.Equals(scheme, "http", StringComparison.OrdinalIgnoreCase))
+        {
+            return "http";
+        }
+
+        if (string.Equals(scheme, "https", StringComparison.OrdinalIgnoreCase))
+        {
+            return "https";
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// 将主机名或 IP 地址规范化为合法的 URI 主机段 (IPv6 自动附加方括号)
+    /// </summary>
+    /// <param name="host">原始主机字符串</param>
+    /// <returns>规范化主机段</returns>
+    private static string FormatHostComponent(string host)
+    {
+        var trimmed = host.Trim();
+        if (trimmed.StartsWith('[') && trimmed.EndsWith(']'))
+        {
+            var inner = trimmed[1..^1];
+            if (IPAddress.TryParse(inner, out var ip6) && ip6.AddressFamily == AddressFamily.InterNetworkV6)
+            {
+                return $"[{ip6}]";
+            }
+        }
+
+        if (IPAddress.TryParse(trimmed, out var ip))
+        {
+            return ip.AddressFamily == AddressFamily.InterNetworkV6 ? $"[{ip}]" : ip.ToString();
+        }
+
+        return trimmed;
     }
 
     /// <summary>
@@ -671,9 +874,9 @@ public sealed partial class KernelSdkSocketHost
         }
 
         var input = await Input(ctx, Sdk.HarborSdkAiCliInvocationRecordRequest).ConfigureAwait(false);
-        var caller = supervisor.CallerOrLast(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+        var accountId = supervisor.ResolveAttributionAccountId(identity.AppId, ctx.Request.Headers);
         await aiCli.RecordInvocationAsync(
-            caller?.AccountId ?? 0,
+            accountId,
             string.IsNullOrWhiteSpace(input.Scene) ? identity.AppId : input.Scene,
             input.Engine,
             input.Model,
