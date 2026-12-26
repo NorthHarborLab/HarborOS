@@ -8,6 +8,8 @@ import type {
 } from "./appBackend";
 export * from "./id";
 export * from "./intents";
+export * from "./choreography";
+import type { DesktopChoreographyMethod } from "./choreography";
 export type * from "./appBackend";
 import type { DesktopScheduledTaskMethod } from "./scheduledTasks";
 export type * from "./scheduledTasks";
@@ -194,9 +196,12 @@ export type DesktopEventName =
   | "widget-resize"
   | "monitor-frame"
   | "push-state"
-  | "data-invalidated";
+  | "data-invalidated"
+  | "companion-state-changed"
+  | "presence-changed";
 export type DesktopMethod =
   | `widgets.${keyof DesktopWidgets}`
+  | DesktopChoreographyMethod
   | DesktopAppBackendMethod
   | DesktopClipboardMethod
   | DesktopDialogsMethod
@@ -436,6 +441,8 @@ const DESKTOP_EVENTS = new Set<unknown>([
   "monitor-frame",
   "push-state",
   "data-invalidated",
+  "companion-state-changed",
+  "presence-changed",
 ]);
 export * from "./modulePermissions";
 import type { DesktopModulePermissionSnapshot } from "./modulePermissions";

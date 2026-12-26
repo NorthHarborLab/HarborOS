@@ -1,0 +1,1393 @@
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Harbor.AppSdk;
+using Harbor.Crypto;
+using Harbor.Kernel.Contracts;
+using Harbor.Kernel.SystemTools;
+using Harbor.Sqlite;
+
+namespace Harbor.Kernel.Packages;
+
+/// <summary>
+/// 描述任务级 MCP 能力票据校验与扣减结果
+/// </summary>
+/// <param name="Allowed">是否放行本次工具调用</param>
+/// <param name="ErrorCode">拒绝时的稳定机器错误码</param>
+/// <param name="TicketId">解析出的票据标识</param>
+/// <param name="BatchId">所属任务批次标识</param>
+/// <param name="AccountId">归属账号标识</param>
+/// <param name="AppId">归属软件标识</param>
+/// <param name="RemainingCalls">扣减后的剩余调用次数</param>
+/// <param name="AllowedTools">票据允许的工具列表</param>
+/// <param name="Scope">解析后的资源范围约束</param>
+internal sealed record McpTicketValidationResult(
+    bool Allowed,
+    string? ErrorCode,
+    string? TicketId = null,
+    string? BatchId = null,
+    long AccountId = 0,
+    string? AppId = null,
+    int RemainingCalls = 0,
+    IReadOnlyList<string>? AllowedTools = null,
+    McpTicketScopeConfig? Scope = null);
+
+/// <summary>
+/// 管理任务级签名并持久化于 SQLite 的 MCP 能力票据签发, 核验扣减与即时批量吊销
+/// </summary>
+internal sealed class McpTicketManager
+{
+    /// <summary>
+    /// 持久化票据记录行快照
+    /// </summary>
+    /// <param name="TicketId">票据标识</param>
+    /// <param name="BatchId">批次标识</param>
+    /// <param name="AccountId">账号标识</param>
+    /// <param name="AppId">软件标识</param>
+    /// <param name="AllowedToolsJson">允许工具列表 JSON</param>
+    /// <param name="ScopeJson">范围约束 JSON</param>
+    /// <param name="MaxCalls">最大调用次数</param>
+    /// <param name="UsedCalls">已使用调用次数</param>
+    /// <param name="ExpiresAtMs">过期毫秒时间戳</param>
+    /// <param name="Revoked">是否已吊销</param>
+    /// <param name="CreatedAtMs">创建毫秒时间戳</param>
+    private sealed record StoredTicketRow(
+        string TicketId,
+        string BatchId,
+        long AccountId,
+        string AppId,
+        string AllowedToolsJson,
+        string ScopeJson,
+        int MaxCalls,
+        int UsedCalls,
+        long ExpiresAtMs,
+        bool Revoked,
+        long CreatedAtMs);
+
+    /// <summary>
+    /// 运维数据库连接
+    /// </summary>
+    private readonly SqliteDatabase opsDb;
+
+    /// <summary>
+    /// 用于计算与核验票据 HMAC-SHA256 签名的密钥副本
+    /// </summary>
+    private readonly byte[] signingKey;
+
+    /// <summary>
+    /// 获取当前 UTC 毫秒时间戳的时钟委托
+    /// </summary>
+    private readonly Func<long> utcNowMs;
+
+    /// <summary>
+    /// 使用运维数据库与签名密钥初始化 MCP 能力票据管理器
+    /// </summary>
+    /// <param name="opsDb">运维数据库连接</param>
+    /// <param name="signingKey">签名主密钥字节数组</param>
+    /// <param name="utcNowMs">可选时钟委托 (默认取系统 UTC 时间)</param>
+    internal McpTicketManager(SqliteDatabase opsDb, byte[] signingKey, Func<long>? utcNowMs = null)
+    {
+        ArgumentNullException.ThrowIfNull(opsDb);
+        this.opsDb = opsDb;
+        this.signingKey = signingKey is { Length: >= 16 }
+            ? signingKey.ToArray()
+            : RandomNumberGenerator.GetBytes(32);
+        this.utcNowMs = utcNowMs ?? (() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+    }
+
+    /// <summary>
+    /// 签发并持久化一张绑定任务批次, 工具白名单, 范围约束与调用预算的签名票据
+    /// </summary>
+    /// <param name="appId">申请票据的软件标识</param>
+    /// <param name="accountId">触发账号标识</param>
+    /// <param name="request">票据签发参数</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>包含签名令牌的票据签发响应</returns>
+    internal async Task<HarborSdkMcpTicketIssueResponse> IssueTicketAsync(
+        string appId,
+        long accountId,
+        HarborSdkMcpTicketIssueRequest request,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(appId);
+        ArgumentNullException.ThrowIfNull(request);
+
+        var batchId = request.BatchId?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(batchId) || batchId.Length > 128)
+        {
+            throw new ArgumentException("BatchId is required and must be at most 128 characters", nameof(request));
+        }
+
+        var normalizedTools = (request.AllowedTools ?? [])
+            .Where(t => !string.IsNullOrWhiteSpace(t))
+            .Select(t => t.Trim())
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        if (normalizedTools.Length == 0)
+        {
+            throw new ArgumentException("AllowedTools must contain at least one tool", nameof(request));
+        }
+
+        var scopeText = string.IsNullOrWhiteSpace(request.ScopeJson) ? "{}" : request.ScopeJson.Trim();
+        _ = ParseScopeOrThrow(scopeText);
+
+        var maxCalls = Math.Clamp(request.MaxCalls, 1, 10_000);
+        var ttlSeconds = Math.Clamp(request.TtlSeconds, 5, 86_400);
+        var now = utcNowMs();
+        var expiresAtMs = now + ttlSeconds * 1000L;
+        var ticketId = "hmt_" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
+        var allowedToolsJson = JsonSerializer.Serialize(normalizedTools, KernelJsonContext.Default.StringArray);
+
+        await opsDb.ExecuteWriteAsync("""
+            INSERT INTO mcp_capability_tickets(
+                ticket_id, batch_id, account_id, app_id, allowed_tools_json, scope_json,
+                max_calls, used_calls, expires_at_ms, revoked, created_at_ms)
+            VALUES($id, $batch, $account, $app, $tools, $scope, $maxCalls, 0, $expires, 0, $now);
+            """, p =>
+        {
+            p.AddWithValue("$id", ticketId);
+            p.AddWithValue("$batch", batchId);
+            p.AddWithValue("$account", accountId);
+            p.AddWithValue("$app", appId);
+            p.AddWithValue("$tools", allowedToolsJson);
+            p.AddWithValue("$scope", scopeText);
+            p.AddWithValue("$maxCalls", maxCalls);
+            p.AddWithValue("$expires", expiresAtMs);
+            p.AddWithValue("$now", now);
+        }, ct).ConfigureAwait(false);
+
+        var signedToken = BuildSignedToken(ticketId, batchId, appId, accountId, expiresAtMs);
+        return new HarborSdkMcpTicketIssueResponse(
+            ticketId,
+            batchId,
+            signedToken,
+            normalizedTools,
+            scopeText,
+            maxCalls,
+            expiresAtMs);
+    }
+
+    /// <summary>
+    /// 在不扣减调用预算的前提下验证票据合法性并返回允许的工具清单 (供 tools/list 使用)
+    /// </summary>
+    /// <param name="signedToken">待验证签名票据令牌</param>
+    /// <param name="callerAppId">调用软件标识</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>票据核验结果</returns>
+    internal async Task<McpTicketValidationResult> InspectTicketAsync(
+        string? signedToken,
+        string callerAppId,
+        CancellationToken ct = default)
+    {
+        var (ok, error, row, allowedTools, scope) = await LoadAndVerifyTicketAsync(signedToken, callerAppId, ct).ConfigureAwait(false);
+        if (!ok || row is null)
+        {
+            return new McpTicketValidationResult(false, error ?? "ticket_invalid", row?.TicketId, row?.BatchId, row?.AccountId ?? 0, row?.AppId);
+        }
+
+        return new McpTicketValidationResult(
+            true,
+            null,
+            row.TicketId,
+            row.BatchId,
+            row.AccountId,
+            row.AppId,
+            Math.Max(0, row.MaxCalls - row.UsedCalls),
+            allowedTools,
+            scope);
+    }
+
+    /// <summary>
+    /// 原子校验票据签名, 归属, 有效期, 吊销状态, 工具白名单与资源范围约束并扣减一次调用预算
+    /// </summary>
+    /// <param name="signedToken">待验证签名票据令牌</param>
+    /// <param name="callerAppId">调用软件标识</param>
+    /// <param name="toolName">目标工具名称</param>
+    /// <param name="arguments">工具调用参数 JSON 对象</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>核验与扣减结果 (任意异常或越权默认拒绝)</returns>
+    internal async Task<McpTicketValidationResult> ValidateAndConsumeAsync(
+        string? signedToken,
+        string callerAppId,
+        string toolName,
+        JsonObject? arguments,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(toolName))
+        {
+            return new McpTicketValidationResult(false, "tool_not_allowed");
+        }
+
+        var (ok, error, row, allowedTools, scope) = await LoadAndVerifyTicketAsync(signedToken, callerAppId, ct).ConfigureAwait(false);
+        if (!ok || row is null || allowedTools is null)
+        {
+            return new McpTicketValidationResult(false, error ?? "ticket_invalid", row?.TicketId, row?.BatchId, row?.AccountId ?? 0, row?.AppId);
+        }
+
+        var toolPermitted = allowedTools.Contains(toolName, StringComparer.Ordinal)
+            || allowedTools.Contains("*", StringComparer.Ordinal);
+        if (!toolPermitted)
+        {
+            return new McpTicketValidationResult(false, "tool_not_allowed", row.TicketId, row.BatchId, row.AccountId, row.AppId);
+        }
+
+        if (!IsWithinScope(toolName, arguments, scope))
+        {
+            return new McpTicketValidationResult(false, "ticket_scope_denied", row.TicketId, row.BatchId, row.AccountId, row.AppId);
+        }
+
+        var now = utcNowMs();
+        var updated = await opsDb.ExecuteWriteAsync("""
+            UPDATE mcp_capability_tickets
+            SET used_calls = used_calls + 1
+            WHERE ticket_id = $id AND revoked = 0 AND expires_at_ms > $now AND used_calls < max_calls;
+            """, p =>
+        {
+            p.AddWithValue("$id", row.TicketId);
+            p.AddWithValue("$now", now);
+        }, ct).ConfigureAwait(false);
+
+        if (updated != 1)
+        {
+            var latest = await LoadRowAsync(row.TicketId, ct).ConfigureAwait(false);
+            var failCode = latest switch
+            {
+                null => "ticket_not_found",
+                { Revoked: true } => "ticket_revoked",
+                { ExpiresAtMs: var exp } when exp <= now => "ticket_expired",
+                _ => "ticket_budget_exceeded",
+            };
+            return new McpTicketValidationResult(false, failCode, row.TicketId, row.BatchId, row.AccountId, row.AppId);
+        }
+
+        return new McpTicketValidationResult(
+            true,
+            null,
+            row.TicketId,
+            row.BatchId,
+            row.AccountId,
+            row.AppId,
+            Math.Max(0, row.MaxCalls - (row.UsedCalls + 1)),
+            allowedTools,
+            scope);
+    }
+
+    /// <summary>
+    /// 按任务批次即时吊销关联的全部能力票据
+    /// </summary>
+    /// <param name="batchId">任务批次标识</param>
+    /// <param name="appId">可选限定归属软件标识</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>本次新吊销的票据数量</returns>
+    internal async Task<int> RevokeBatchAsync(string batchId, string? appId = null, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(batchId))
+        {
+            return 0;
+        }
+
+        if (string.IsNullOrWhiteSpace(appId))
+        {
+            return await opsDb.ExecuteWriteAsync(
+                "UPDATE mcp_capability_tickets SET revoked = 1 WHERE batch_id = $batch AND revoked = 0;",
+                p => p.AddWithValue("$batch", batchId.Trim()),
+                ct).ConfigureAwait(false);
+        }
+
+        return await opsDb.ExecuteWriteAsync(
+            "UPDATE mcp_capability_tickets SET revoked = 1 WHERE batch_id = $batch AND app_id = $app AND revoked = 0;",
+            p =>
+            {
+                p.AddWithValue("$batch", batchId.Trim());
+                p.AddWithValue("$app", appId);
+            },
+            ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 即时吊销单张指定的能力票据
+    /// </summary>
+    /// <param name="ticketId">票据唯一标识</param>
+    /// <param name="appId">可选限定归属软件标识</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>是否成功吊销</returns>
+    internal async Task<bool> RevokeTicketAsync(string ticketId, string? appId = null, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(ticketId))
+        {
+            return false;
+        }
+
+        var affected = string.IsNullOrWhiteSpace(appId)
+            ? await opsDb.ExecuteWriteAsync(
+                "UPDATE mcp_capability_tickets SET revoked = 1 WHERE ticket_id = $id;",
+                p => p.AddWithValue("$id", ticketId.Trim()),
+                ct).ConfigureAwait(false)
+            : await opsDb.ExecuteWriteAsync(
+                "UPDATE mcp_capability_tickets SET revoked = 1 WHERE ticket_id = $id AND app_id = $app;",
+                p =>
+                {
+                    p.AddWithValue("$id", ticketId.Trim());
+                    p.AddWithValue("$app", appId);
+                },
+                ct).ConfigureAwait(false);
+        return affected > 0;
+    }
+
+    /// <summary>
+    /// 查询单张票据的实时脱敏状态快照
+    /// </summary>
+    /// <param name="ticketId">票据标识</param>
+    /// <param name="appId">归属软件标识</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>票据状态或空值</returns>
+    internal async Task<HarborSdkMcpTicketStatusResponse?> GetStatusAsync(string ticketId, string appId, CancellationToken ct = default)
+    {
+        var row = await LoadRowAsync(ticketId, ct).ConfigureAwait(false);
+        if (row is null || !string.Equals(row.AppId, appId, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var tools = JsonSerializer.Deserialize(row.AllowedToolsJson, KernelJsonContext.Default.StringArray) ?? [];
+        return new HarborSdkMcpTicketStatusResponse(
+            row.TicketId,
+            row.BatchId,
+            row.AppId,
+            row.AccountId,
+            tools,
+            row.ScopeJson,
+            row.MaxCalls,
+            row.UsedCalls,
+            row.ExpiresAtMs,
+            row.Revoked,
+            row.CreatedAtMs);
+    }
+
+    /// <summary>
+    /// 校验令牌格式, 签名, 归属, 吊销与有效期并反序列化白名单与范围配置
+    /// </summary>
+    /// <param name="signedToken">签名票据令牌</param>
+    /// <param name="callerAppId">调用软件标识</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>加载与基础校验结果元组</returns>
+    private async Task<(bool Ok, string? Error, StoredTicketRow? Row, string[]? AllowedTools, McpTicketScopeConfig? Scope)> LoadAndVerifyTicketAsync(
+        string? signedToken,
+        string callerAppId,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(signedToken))
+        {
+            return (false, "ticket_missing", null, null, null);
+        }
+
+        var parts = signedToken.Trim().Split('.');
+        if (parts.Length != 3 || !string.Equals(parts[0], "hmt1", StringComparison.Ordinal) ||
+            string.IsNullOrWhiteSpace(parts[1]) || string.IsNullOrWhiteSpace(parts[2]))
+        {
+            return (false, "ticket_invalid", null, null, null);
+        }
+
+        var row = await LoadRowAsync(parts[1], ct).ConfigureAwait(false);
+        if (row is null)
+        {
+            return (false, "ticket_not_found", null, null, null);
+        }
+
+        byte[] providedSig;
+        try
+        {
+            providedSig = Base64UrlCodec.Decode(parts[2]);
+        }
+        catch (FormatException)
+        {
+            return (false, "ticket_invalid_signature", row, null, null);
+        }
+
+        var expectedSig = ComputeSignature(row.TicketId, row.BatchId, row.AppId, row.AccountId, row.ExpiresAtMs);
+        if (providedSig.Length != expectedSig.Length || !CryptographicOperations.FixedTimeEquals(providedSig, expectedSig))
+        {
+            return (false, "ticket_invalid_signature", row, null, null);
+        }
+
+        if (!string.Equals(row.AppId, callerAppId, StringComparison.Ordinal))
+        {
+            return (false, "ticket_app_mismatch", row, null, null);
+        }
+
+        if (row.Revoked)
+        {
+            return (false, "ticket_revoked", row, null, null);
+        }
+
+        var now = utcNowMs();
+        if (row.ExpiresAtMs <= now)
+        {
+            return (false, "ticket_expired", row, null, null);
+        }
+
+        string[]? allowedTools;
+        McpTicketScopeConfig? scope;
+        try
+        {
+            allowedTools = JsonSerializer.Deserialize(row.AllowedToolsJson, KernelJsonContext.Default.StringArray);
+            scope = ParseScopeOrThrow(row.ScopeJson);
+        }
+        catch (JsonException)
+        {
+            return (false, "ticket_corrupted", row, null, null);
+        }
+
+        if (allowedTools is not { Length: > 0 })
+        {
+            return (false, "tool_not_allowed", row, null, null);
+        }
+
+        return (true, null, row, allowedTools, scope);
+    }
+
+    /// <summary>
+    /// 按票据标识从 SQLite 读取持久化票据记录
+    /// </summary>
+    /// <param name="ticketId">票据标识</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>票据行或空值</returns>
+    private Task<StoredTicketRow?> LoadRowAsync(string ticketId, CancellationToken ct) =>
+        opsDb.QuerySingleOrDefaultAsync("""
+            SELECT ticket_id, batch_id, account_id, app_id, allowed_tools_json, scope_json,
+                   max_calls, used_calls, expires_at_ms, revoked, created_at_ms
+            FROM mcp_capability_tickets
+            WHERE ticket_id = $id;
+            """, r => new StoredTicketRow(
+                r.GetString(0),
+                r.GetString(1),
+                r.GetInt64(2),
+                r.GetString(3),
+                r.GetString(4),
+                r.GetString(5),
+                r.GetInt32(6),
+                r.GetInt32(7),
+                r.GetInt64(8),
+                r.GetBoolean(9),
+                r.GetInt64(10)),
+            p => p.AddWithValue("$id", ticketId),
+            ct);
+
+    /// <summary>
+    /// 解析并校验范围约束 JSON 文本
+    /// </summary>
+    /// <param name="scopeJson">范围 JSON 字符串</param>
+    /// <returns>强类型范围约束对象</returns>
+    private static McpTicketScopeConfig ParseScopeOrThrow(string scopeJson)
+    {
+        using var doc = JsonDocument.Parse(scopeJson);
+        if (doc.RootElement.ValueKind != JsonValueKind.Object)
+        {
+            throw new JsonException("ScopeJson must be a JSON object");
+        }
+
+        var scope = doc.RootElement.Deserialize(KernelJsonContext.Default.McpTicketScopeConfig)
+            ?? throw new JsonException("Invalid scope");
+        if (scope.AllowedTopics?.Any(string.IsNullOrWhiteSpace) == true ||
+            scope.AllowedPaths?.Any(string.IsNullOrWhiteSpace) == true ||
+            scope.AllowedHosts?.Any(string.IsNullOrWhiteSpace) == true ||
+            scope.AllowedSecrets?.Any(string.IsNullOrWhiteSpace) == true)
+        {
+            throw new JsonException("Empty scope entry");
+        }
+
+        return scope;
+    }
+
+    /// <summary>
+    /// 核对目标工具调用参数是否满足票据声明的资源范围约束
+    /// </summary>
+    /// <param name="toolName">目标工具名</param>
+    /// <param name="arguments">工具调用参数对象</param>
+    /// <param name="scope">票据范围约束</param>
+    /// <returns>在允许范围内返回 true, 否则默认拒绝</returns>
+    internal static bool IsWithinScope(string toolName, JsonObject? arguments, McpTicketScopeConfig? scope)
+    {
+        if (scope is null)
+        {
+            return true;
+        }
+
+        if (toolName is "events.publish" or "events.poll" && scope.AllowedTopics is not null)
+        {
+            var topic = arguments?["topic"]?.GetValue<string>()?.Trim();
+            if (string.IsNullOrWhiteSpace(topic))
+            {
+                return false;
+            }
+
+            if (!scope.AllowedTopics.Any(pattern => KernelEventBus.MatchesTopic(pattern, topic)))
+            {
+                return false;
+            }
+        }
+
+        if (toolName is "workspace.list" or "workspace.read" && scope.AllowedPaths is not null)
+        {
+            var relPath = (arguments?["path"]?.GetValue<string>() ?? string.Empty).Replace('\\', '/').TrimStart('/');
+            var parts = relPath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Any(part => part is "." or ".."))
+            {
+                return false;
+            }
+
+            var normalized = string.Join('/', parts);
+            var matched = scope.AllowedPaths.Any(allowed =>
+            {
+                var prefix = allowed.Replace('\\', '/').Trim('/');
+                if (prefix.Length == 0 || prefix == "*")
+                {
+                    return true;
+                }
+
+                return string.Equals(normalized, prefix, StringComparison.Ordinal)
+                    || normalized.StartsWith(prefix + "/", StringComparison.Ordinal);
+            });
+            if (!matched)
+            {
+                return false;
+            }
+        }
+
+        if (toolName == "secrets.proxy")
+        {
+            if (arguments?["url"] is not JsonValue url || !url.TryGetValue<string>(out var urlText) ||
+                !Uri.TryCreate(urlText, UriKind.Absolute, out var uri) ||
+                uri.Scheme is not ("http" or "https") || uri.UserInfo.Length != 0 ||
+                (scope.AllowedHosts is not null &&
+                 !scope.AllowedHosts.Any(host => string.Equals(host.Trim(), uri.Host, StringComparison.OrdinalIgnoreCase))))
+            {
+                return false;
+            }
+
+            if (scope.AllowedSecrets is { } allowed)
+            {
+                if (!SentinelSecretProxy.AreReferencesAllowed(urlText, allowed) ||
+                    !SentinelSecretProxy.AreReferencesAllowed(arguments["body"]?.ToString(), allowed) ||
+                    !SentinelSecretProxy.AreReferencesAllowed(arguments["contentType"]?.ToString(), allowed))
+                {
+                    return false;
+                }
+
+                if (arguments["headers"] is JsonObject headers &&
+                    headers.Any(header => !SentinelSecretProxy.AreReferencesAllowed(header.Value?.ToString(), allowed)))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// 构造标准签名票据令牌字符串
+    /// </summary>
+    /// <param name="ticketId">票据标识</param>
+    /// <param name="batchId">批次标识</param>
+    /// <param name="appId">软件标识</param>
+    /// <param name="accountId">账号标识</param>
+    /// <param name="expiresAtMs">过期毫秒时间戳</param>
+    /// <returns>签名后的票据令牌</returns>
+    private string BuildSignedToken(string ticketId, string batchId, string appId, long accountId, long expiresAtMs)
+    {
+        var sig = ComputeSignature(ticketId, batchId, appId, accountId, expiresAtMs);
+        return $"hmt1.{ticketId}.{Base64UrlCodec.Encode(sig)}";
+    }
+
+    /// <summary>
+    /// 计算票据绑定字段的 HMAC-SHA256 认证标签
+    /// </summary>
+    /// <param name="ticketId">票据标识</param>
+    /// <param name="batchId">批次标识</param>
+    /// <param name="appId">软件标识</param>
+    /// <param name="accountId">账号标识</param>
+    /// <param name="expiresAtMs">过期毫秒时间戳</param>
+    /// <returns>32 字节摘要签名</returns>
+    private byte[] ComputeSignature(string ticketId, string batchId, string appId, long accountId, long expiresAtMs)
+    {
+        var payload = FormattableString.Invariant($"hmt1:{ticketId}:{batchId}:{appId}:{accountId}:{expiresAtMs}");
+        return HMACSHA256.HashData(signingKey, Encoding.UTF8.GetBytes(payload));
+    }
+}
+
+/// <summary>
+/// 表示不透明出站密钥代理失败且错误信息已完成脱敏处理的异常
+/// </summary>
+/// <param name="statusCode">HTTP 状态码</param>
+/// <param name="errorCode">稳定错误码</param>
+/// <param name="redactedMessage">已脱敏的错误消息</param>
+internal sealed class SentinelProxyException(int statusCode, string errorCode, string redactedMessage)
+    : Exception(redactedMessage)
+{
+    /// <summary>
+    /// 获取建议返回的 HTTP 状态码
+    /// </summary>
+    internal int StatusCode { get; } = statusCode;
+
+    /// <summary>
+    /// 获取稳定机器错误码
+    /// </summary>
+    internal string ErrorCode { get; } = errorCode;
+}
+
+/// <summary>
+/// 实现不透明出站密钥代理 (服务端注入 vault 引用并对响应体与异常执行强制脱敏)
+/// </summary>
+/// <param name="secretVault">密钥保管服务</param>
+/// <param name="externalHttp">外部 HTTP 客户端</param>
+/// <param name="hostResolver">可选 DNS 解析委托 (生产默认调用系统 DNS)</param>
+internal sealed partial class SentinelSecretProxy(
+    SecretVaultService secretVault,
+    HttpClient externalHttp,
+    Func<string, CancellationToken, Task<System.Net.IPAddress[]>>? hostResolver = null)
+{
+    /// <summary>
+    /// 出站目标主机 DNS 解析函数
+    /// </summary>
+    private readonly Func<string, CancellationToken, Task<System.Net.IPAddress[]>> resolveHostAsync =
+        hostResolver ?? System.Net.Dns.GetHostAddressesAsync;
+    /// <summary>
+    /// 密钥脱敏固定替换掩码
+    /// </summary>
+    internal const string RedactionMask = "••••";
+
+    /// <summary>
+    /// 上游响应体读取字节上限 (2 MB)
+    /// </summary>
+    private const int MaxResponseBytes = 2 * 1024 * 1024;
+
+    /// <summary>
+    /// 匹配请求头或正文中的 vault:record: 与 vault:kv: 密钥引用占位符
+    /// </summary>
+    /// <returns>源生成的密钥引用正则表达式</returns>
+    [GeneratedRegex(@"(?:\{\{\s*)?(vault:(?:record|kv):[A-Za-z0-9_-]+)(?:\s*\}\})?", RegexOptions.CultureInvariant)]
+    private static partial Regex VaultReferencePattern();
+
+    /// <summary>
+    /// 在扣减票据预算前按代理实际使用的匹配规则检查每个密钥引用
+    /// </summary>
+    /// <param name="text">可能包含引用的原始文本</param>
+    /// <param name="allowed">票据允许的密钥列表</param>
+    /// <returns>所有引用均在授权范围内时返回 true</returns>
+    internal static bool AreReferencesAllowed(string? text, IReadOnlyList<string> allowed) =>
+        string.IsNullOrEmpty(text) || VaultReferencePattern().Matches(text)
+            .All(match => IsSecretAllowedByScope(match.Groups[1].Value, allowed));
+
+    /// <summary>
+    /// 解析出站请求中的密钥引用, 发起代理调用并彻底脱敏响应内容与错误消息
+    /// </summary>
+    /// <param name="callerAppId">调用软件标识</param>
+    /// <param name="request">代理请求参数</param>
+    /// <param name="scope">可选票据范围约束</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>脱敏后的代理响应</returns>
+    internal async Task<HarborSdkSecretProxyResponse> ExecuteAsync(
+        string callerAppId,
+        HarborSdkSecretProxyRequest request,
+        McpTicketScopeConfig? scope = null,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(callerAppId);
+        ArgumentNullException.ThrowIfNull(request);
+
+        var method = request.Method?.Trim().ToUpperInvariant() ?? string.Empty;
+        if (method is not ("GET" or "POST" or "PUT" or "PATCH" or "DELETE" or "HEAD"))
+        {
+            throw new ArgumentException("Unsupported HTTP method", nameof(request));
+        }
+
+        if (!Uri.TryCreate(request.Url?.Trim(), UriKind.Absolute, out var targetUri) ||
+            targetUri.Scheme is not ("http" or "https") || targetUri.UserInfo.Length != 0)
+        {
+            throw new ArgumentException("Target URL must be an absolute HTTP or HTTPS URI", nameof(request));
+        }
+
+        if (scope?.AllowedHosts is not null &&
+            !scope.AllowedHosts.Any(host => string.Equals(host.Trim(), targetUri.Host, StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new SentinelProxyException(403, "ticket_scope_denied", "Target host is not permitted by ticket scope");
+        }
+
+        var resolvedSecrets = new List<string>();
+        var secretRefCount = 0;
+
+        // 解析已授权的引用并按目标位置编码密钥值
+        async Task<string> ResolvePlaceholdersAsync(string rawText, bool encodeUrl = false)
+        {
+            var matches = VaultReferencePattern().Matches(rawText);
+            if (matches.Count == 0)
+            {
+                return rawText;
+            }
+
+            var sb = new StringBuilder(rawText.Length);
+            var lastIndex = 0;
+            foreach (Match match in matches)
+            {
+                sb.Append(rawText, lastIndex, match.Index - lastIndex);
+                var vaultRef = match.Groups[1].Value;
+                if (scope?.AllowedSecrets is not null && !IsSecretAllowedByScope(vaultRef, scope.AllowedSecrets))
+                {
+                    throw new SentinelProxyException(403, "secret_access_denied", "Secret reference is outside ticket scope");
+                }
+
+                var plaintext = await secretVault.TryResolveReferenceAsync(vaultRef, callerAppId, ct).ConfigureAwait(false);
+                if (string.IsNullOrEmpty(plaintext))
+                {
+                    throw new SentinelProxyException(403, "secret_access_denied", "Secret reference could not be resolved for caller");
+                }
+
+                secretRefCount++;
+                RegisterRedactionVariants(resolvedSecrets, plaintext);
+                sb.Append(encodeUrl ? Uri.EscapeDataString(plaintext) : plaintext);
+                lastIndex = match.Index + match.Length;
+            }
+
+            sb.Append(rawText, lastIndex, rawText.Length - lastIndex);
+            return sb.ToString();
+        }
+
+        var resolvedUrl = await ResolvePlaceholdersAsync(request.Url.Trim(), encodeUrl: true).ConfigureAwait(false);
+        if (!Uri.TryCreate(resolvedUrl, UriKind.Absolute, out var finalUri) ||
+            finalUri.Scheme != targetUri.Scheme || finalUri.Port != targetUri.Port ||
+            !string.Equals(finalUri.Host, targetUri.Host, StringComparison.OrdinalIgnoreCase) || finalUri.UserInfo.Length != 0)
+        {
+            throw new SentinelProxyException(400, "invalid_request", RedactText("Resolved target URL is invalid", resolvedSecrets));
+        }
+
+        foreach (var pair in Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(finalUri.Query))
+        {
+            if (pair.Key.ToLowerInvariant() is "key" or "api_key" or "apikey" or "api-key" or "token" or
+                "access_token" or "secret" or "client_secret" or "password" or "signature" or "sig")
+            {
+                foreach (var value in pair.Value)
+                {
+                    if (!string.IsNullOrEmpty(value))
+                    {
+                        RegisterRedactionVariants(resolvedSecrets, value);
+                    }
+                }
+            }
+        }
+
+        using var httpReq = new HttpRequestMessage(new HttpMethod(method), finalUri);
+        if (request.Body is not null)
+        {
+            var resolvedBody = await ResolvePlaceholdersAsync(request.Body).ConfigureAwait(false);
+            httpReq.Content = new StringContent(resolvedBody, Encoding.UTF8, "application/json");
+            if (!string.IsNullOrWhiteSpace(request.ContentType))
+            {
+                if (!MediaTypeHeaderValue.TryParse(request.ContentType, out var mediaType))
+                {
+                    throw new ArgumentException("Invalid content type", nameof(request));
+                }
+
+                httpReq.Content.Headers.ContentType = mediaType;
+            }
+        }
+
+        if (request.Headers is not null)
+        {
+            foreach (var header in request.Headers)
+            {
+                if (string.IsNullOrWhiteSpace(header.Key))
+                {
+                    continue;
+                }
+
+                var key = header.Key.Trim();
+                if (key.Equals("Host", StringComparison.OrdinalIgnoreCase) ||
+                    key.Equals("Transfer-Encoding", StringComparison.OrdinalIgnoreCase) ||
+                    key.Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var resolvedVal = await ResolvePlaceholdersAsync(header.Value ?? string.Empty).ConfigureAwait(false);
+                if (resolvedVal.IndexOfAny(['\r', '\n', '\0']) >= 0)
+                {
+                    throw new ArgumentException("Invalid header value", nameof(request));
+                }
+
+                if (key.StartsWith("Content-", StringComparison.OrdinalIgnoreCase) ||
+                    !httpReq.Headers.TryAddWithoutValidation(key, resolvedVal))
+                {
+                    httpReq.Content ??= new ByteArrayContent([]);
+                    httpReq.Content.Headers.Remove(key);
+                    if (!httpReq.Content.Headers.TryAddWithoutValidation(key, resolvedVal))
+                    {
+                        throw new ArgumentException("Invalid content header", nameof(request));
+                    }
+                }
+            }
+        }
+
+        var timeoutSeconds = Math.Clamp(request.TimeoutSeconds ?? 30, 1, 60);
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
+
+        // 拒绝云元数据与链路本地/未指定地址, 防止 SSRF 探测宿主机凭据
+        if (System.Net.IPAddress.TryParse(finalUri.Host.Trim('[', ']'), out var directIp))
+        {
+            if (IsDisallowedProxyAddress(directIp))
+            {
+                throw new SentinelProxyException(403, "secret_proxy_destination_denied", "Destination IP is denied by egress policy");
+            }
+        }
+        else
+        {
+            try
+            {
+                var resolved = await resolveHostAsync(finalUri.Host, timeoutCts.Token).ConfigureAwait(false);
+                if (resolved.Length == 0 || resolved.Any(IsDisallowedProxyAddress))
+                {
+                    throw new SentinelProxyException(403, "secret_proxy_destination_denied", "Resolved destination IP is denied by egress policy");
+                }
+            }
+            catch (SentinelProxyException)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                throw new SentinelProxyException(502, "secret_proxy_upstream_failed", "Destination resolution failed " + RedactionMask);
+            }
+        }
+
+        try
+        {
+            using var response = await externalHttp.SendAsync(httpReq, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token).ConfigureAwait(false);
+            var rawBody = await ReadBoundedTextAsync(response.Content, MaxResponseBytes, timeoutCts.Token).ConfigureAwait(false);
+            var redactedBody = RedactText(rawBody, resolvedSecrets);
+
+            var redactedHeaders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var h in response.Headers.Concat(response.Content.Headers))
+            {
+                var joined = string.Join(", ", h.Value);
+                redactedHeaders[RedactText(h.Key, resolvedSecrets)] = RedactText(joined, resolvedSecrets);
+            }
+
+            return new HarborSdkSecretProxyResponse(
+                (int)response.StatusCode,
+                redactedHeaders,
+                redactedBody,
+                response.Content.Headers.ContentType?.MediaType is { } type ? RedactText(type, resolvedSecrets) : null,
+                secretRefCount);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(ct);
+        }
+        catch (SentinelProxyException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            // 上游异常及内部异常可能含有完整请求地址或部分密钥, 不传递异常链
+            throw new SentinelProxyException(502, "secret_proxy_upstream_failed", "Upstream request failed " + RedactionMask);
+        }
+    }
+
+    /// <summary>
+    /// 判断目标 IP 是否属于云元数据, 链路本地, 未指定或多播禁止出站地址
+    /// </summary>
+    /// <param name="address">待校验 IP 地址</param>
+    /// <returns>命中禁连范围时返回 true</returns>
+    private static bool IsDisallowedProxyAddress(System.Net.IPAddress address)
+    {
+        if (address.IsIPv4MappedToIPv6)
+        {
+            address = address.MapToIPv4();
+        }
+
+        if (System.Net.IPAddress.Any.Equals(address) || System.Net.IPAddress.IPv6Any.Equals(address))
+        {
+            return true;
+        }
+
+        if (address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
+        {
+            var bytes = address.GetAddressBytes();
+            // 禁止 0.0.0.0/8, 169.254.0.0/16 (链路本地/云元数据) 与 224.0.0.0/4 (多播)
+            if (bytes[0] == 0 || (bytes[0] == 169 && bytes[1] == 254) || bytes[0] >= 224)
+            {
+                return true;
+            }
+        }
+        else if (address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
+        {
+            if (address.IsIPv6LinkLocal || address.IsIPv6Multicast || address.IsIPv6SiteLocal)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 将输入文本中出现的全部密钥明文及常见编码变形替换为固定脱敏掩码
+    /// </summary>
+    /// <param name="input">待脱敏原始文本</param>
+    /// <param name="secretValues">已解析的密钥明文及其变形集合</param>
+    /// <returns>脱敏后的安全文本</returns>
+    internal static string RedactText(string? input, IReadOnlyList<string> secretValues)
+    {
+        if (string.IsNullOrEmpty(input) || secretValues.Count == 0)
+        {
+            return input ?? string.Empty;
+        }
+
+        var output = input;
+        foreach (var secret in secretValues
+            .Where(s => !string.IsNullOrEmpty(s))
+            .Distinct(StringComparer.Ordinal)
+            .OrderByDescending(s => s.Length))
+        {
+            output = output.Replace(secret, RedactionMask, StringComparison.Ordinal);
+        }
+
+        return output;
+    }
+
+    /// <summary>
+    /// 收集密钥明文及其 URL 编码与 Base64 变形以确保无旁路泄露
+    /// </summary>
+    /// <param name="target">脱敏目标集合</param>
+    /// <param name="plaintext">原始密钥明文</param>
+    private static void RegisterRedactionVariants(List<string> target, string plaintext)
+    {
+        target.Add(plaintext);
+        target.Add(Uri.EscapeDataString(plaintext));
+        target.Add(System.Net.WebUtility.UrlEncode(plaintext));
+        target.Add(Convert.ToBase64String(Encoding.UTF8.GetBytes(plaintext)));
+        target.Add(Base64UrlCodec.Encode(Encoding.UTF8.GetBytes(plaintext)));
+        target.Add(JsonEncodedText.Encode(plaintext).ToString());
+    }
+
+    /// <summary>
+    /// 校验密钥引用是否在票据允许的密钥白名单内
+    /// </summary>
+    /// <param name="vaultRef">规范化密钥引用文本</param>
+    /// <param name="allowedSecrets">允许列表</param>
+    /// <returns>在允许范围内返回 true</returns>
+    private static bool IsSecretAllowedByScope(string vaultRef, IReadOnlyList<string> allowedSecrets)
+    {
+        string? secretKey = null;
+        if (vaultRef.StartsWith("vault:record:", StringComparison.Ordinal))
+        {
+            try
+            {
+                secretKey = Encoding.UTF8.GetString(Base64UrlCodec.Decode(vaultRef["vault:record:".Length..]));
+            }
+            catch (FormatException)
+            {
+                return false;
+            }
+        }
+        else if (vaultRef.StartsWith("vault:kv:", StringComparison.Ordinal))
+        {
+            try
+            {
+                var json = Encoding.UTF8.GetString(Base64UrlCodec.Decode(vaultRef["vault:kv:".Length..]));
+                using var doc = JsonDocument.Parse(json);
+                if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                    doc.RootElement.TryGetProperty("path", out var pathProp) &&
+                    pathProp.ValueKind == JsonValueKind.String)
+                {
+                    secretKey = pathProp.GetString();
+                }
+            }
+            catch (Exception ex) when (ex is FormatException or JsonException)
+            {
+                return false;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(secretKey))
+        {
+            return false;
+        }
+
+        return allowedSecrets.Any(pattern =>
+            pattern == "*" ||
+            string.Equals(pattern, vaultRef, StringComparison.Ordinal) ||
+            string.Equals(pattern, secretKey, StringComparison.Ordinal) ||
+            (pattern.EndsWith('*') && secretKey.StartsWith(pattern[..^1], StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    /// 以字节上限安全读取上游响应正文文本
+    /// </summary>
+    /// <param name="content">HTTP 响应内容</param>
+    /// <param name="maxBytes">最大读取字节数</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>解码后的响应文本</returns>
+    private static async Task<string> ReadBoundedTextAsync(HttpContent content, int maxBytes, CancellationToken ct)
+    {
+        await using var stream = await content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        using var ms = new MemoryStream();
+        var buffer = new byte[16384];
+        var remaining = maxBytes;
+        while (true)
+        {
+            var toRead = Math.Min(buffer.Length, remaining + 1);
+            var read = await stream.ReadAsync(buffer.AsMemory(0, toRead), ct).ConfigureAwait(false);
+            if (read <= 0)
+            {
+                break;
+            }
+
+            if (read > remaining)
+            {
+                // 超出响应上限时直接拒绝, 严禁截断导致密钥半段绕过精确脱敏
+                throw new SentinelProxyException(502, "secret_proxy_response_too_large", "Upstream response exceeds maximum size " + RedactionMask);
+            }
+
+            ms.Write(buffer, 0, read);
+            remaining -= read;
+        }
+
+        return Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
+    }
+}
+
+/// <summary>
+/// 提供零反射静态多工具分发与强制票据鉴权审计的 MCP JSON-RPC 2.0 网关
+/// </summary>
+/// <param name="ticketManager">任务级能力票据管理器</param>
+/// <param name="eventBus">持久化内核事件总线</param>
+/// <param name="secretProxy">不透明出站密钥代理</param>
+/// <param name="opsDb">运维数据库</param>
+/// <param name="auditStore">滚动审计库</param>
+internal sealed class McpStaticGateway(
+    McpTicketManager ticketManager,
+    KernelEventBus eventBus,
+    SentinelSecretProxy secretProxy,
+    SqliteDatabase opsDb,
+    RollingAuditStore auditStore)
+{
+    /// <summary>
+    /// 静态注册的零反射内建工具目录
+    /// </summary>
+    private static readonly HarborSdkMcpToolDescriptor[] StaticToolCatalog =
+    [
+        new(
+            "host.pulse",
+            "读取宿主机 CPU, 内存, 负载, 温度传感器与磁盘 SMART 轻量脉冲摘要",
+            """{"type":"object","properties":{},"additionalProperties":false}"""),
+        new(
+            "events.publish",
+            "向持久化内核事件总线发布应用事件 (受 os.* 主题 ACL 约束)",
+            """{"type":"object","required":["topic","payloadJson"],"properties":{"topic":{"type":"string"},"payloadJson":{"type":"string"}}}"""),
+        new(
+            "events.poll",
+            "从持久化内核事件总线按游标与通配模式拉取有序事件",
+            """{"type":"object","required":["topic"],"properties":{"topic":{"type":"string"},"afterId":{"type":"integer"},"limit":{"type":"integer"}}}"""),
+        new(
+            "tasks.list",
+            "列出当前应用上报至系统任务中心的后台任务快照",
+            """{"type":"object","properties":{},"additionalProperties":false}"""),
+        new(
+            "workspace.list",
+            "列举受控工作区指定相对目录下的文件与子目录",
+            """{"type":"object","properties":{"path":{"type":"string"}}}"""),
+        new(
+            "workspace.read",
+            "读取受控工作区内的 UTF-8 文本文件内容",
+            """{"type":"object","required":["path"],"properties":{"path":{"type":"string"}}}"""),
+        new(
+            "secrets.proxy",
+            "通过不透明出站密钥代理发起外部 HTTP 请求并对返回内容执行强制脱敏",
+            """{"type":"object","required":["method","url"],"properties":{"method":{"type":"string"},"url":{"type":"string"},"headers":{"type":"object"},"body":{"type":"string"},"contentType":{"type":"string"}}}"""),
+    ];
+
+    /// <summary>
+    /// 处理单次 MCP JSON-RPC 2.0 协议请求并执行票据验证与全量审计记账
+    /// </summary>
+    /// <param name="request">JSON-RPC 2.0 请求对象</param>
+    /// <param name="headerTicket">请求头中携带的能力票据</param>
+    /// <param name="callerAppId">调用软件标识</param>
+    /// <param name="pulseProvider">宿主机脉冲采样委托</param>
+    /// <param name="workspaceDirectory">受控工作区根目录</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>JSON-RPC 2.0 响应对象</returns>
+    internal async Task<HarborSdkMcpRpcResponse> HandleRpcAsync(
+        HarborSdkMcpRpcRequest request,
+        string? headerTicket,
+        string callerAppId,
+        Func<CancellationToken, Task<HarborSdkHostPulseResponse>> pulseProvider,
+        string workspaceDirectory,
+        CancellationToken ct = default)
+    {
+        var id = string.IsNullOrEmpty(request.Id) ? "0" : request.Id;
+        if (!string.Equals(request.Jsonrpc, "2.0", StringComparison.Ordinal))
+        {
+            return new HarborSdkMcpRpcResponse("2.0", id, Error: new HarborSdkMcpRpcError(-32600, "Invalid JSON-RPC version", "invalid_request"));
+        }
+
+        var ticketToken = !string.IsNullOrWhiteSpace(headerTicket)
+            ? headerTicket.Trim()
+            : request.Params?["ticket"]?.GetValue<string>()?.Trim();
+
+        switch (request.Method)
+        {
+            case "initialize":
+            {
+                var initNode = new JsonObject
+                {
+                    ["protocolVersion"] = "2024-11-05",
+                    ["serverInfo"] = new JsonObject
+                    {
+                        ["name"] = "harbor-kernel-mcp",
+                        ["version"] = KernelApplication.KernelVersion,
+                    },
+                    ["capabilities"] = new JsonObject
+                    {
+                        ["tools"] = new JsonObject(),
+                    },
+                };
+                return new HarborSdkMcpRpcResponse("2.0", id, Result: initNode);
+            }
+            case "tools/list":
+            {
+                var inspection = await ticketManager.InspectTicketAsync(ticketToken, callerAppId, ct).ConfigureAwait(false);
+                if (!inspection.Allowed || inspection.AllowedTools is null)
+                {
+                    await auditStore.RecordAsync(
+                        "mcp",
+                        "tools.list",
+                        $"app:{callerAppId}",
+                        inspection.AccountId > 0 ? inspection.AccountId : null,
+                        inspection.TicketId ?? "unknown",
+                        "denied",
+                        inspection.ErrorCode ?? "ticket_invalid",
+                        "unix",
+                        ct: ct).ConfigureAwait(false);
+                    return new HarborSdkMcpRpcResponse(
+                        "2.0",
+                        id,
+                        Error: new HarborSdkMcpRpcError(-32001, "MCP ticket rejected", inspection.ErrorCode ?? "ticket_invalid"));
+                }
+
+                var allowAll = inspection.AllowedTools.Contains("*", StringComparer.Ordinal);
+                var visible = StaticToolCatalog
+                    .Where(tool => allowAll || inspection.AllowedTools.Contains(tool.Name, StringComparer.Ordinal))
+                    .ToArray();
+                var listResult = new HarborSdkMcpToolsListResult(visible);
+                var node = JsonSerializer.SerializeToNode(listResult, KernelJsonContext.Default.HarborSdkMcpToolsListResult);
+                return new HarborSdkMcpRpcResponse("2.0", id, Result: node);
+            }
+            case "tools/call":
+            {
+                var toolName = request.Params?["name"]?.GetValue<string>()?.Trim() ?? string.Empty;
+                var arguments = request.Params?["arguments"] as JsonObject;
+                var validation = await ticketManager.ValidateAndConsumeAsync(ticketToken, callerAppId, toolName, arguments, ct).ConfigureAwait(false);
+                if (!validation.Allowed)
+                {
+                    await auditStore.RecordAsync(
+                        "mcp",
+                        $"tool.{toolName}",
+                        $"app:{callerAppId}",
+                        validation.AccountId > 0 ? validation.AccountId : null,
+                        validation.TicketId ?? toolName,
+                        "denied",
+                        validation.ErrorCode ?? "ticket_denied",
+                        "unix",
+                        ct: ct).ConfigureAwait(false);
+                    return new HarborSdkMcpRpcResponse(
+                        "2.0",
+                        id,
+                        Error: new HarborSdkMcpRpcError(-32001, "MCP tool call denied by capability ticket", validation.ErrorCode ?? "ticket_denied"));
+                }
+
+                try
+                {
+                    var textResult = await ExecuteStaticToolAsync(
+                        toolName,
+                        arguments,
+                        callerAppId,
+                        validation.AccountId,
+                        validation.Scope,
+                        pulseProvider,
+                        workspaceDirectory,
+                        ct).ConfigureAwait(false);
+
+                    await auditStore.RecordAsync(
+                        "mcp",
+                        $"tool.{toolName}",
+                        $"app:{callerAppId}",
+                        validation.AccountId > 0 ? validation.AccountId : null,
+                        validation.TicketId ?? toolName,
+                        "success",
+                        $"batch={validation.BatchId};remaining={validation.RemainingCalls}",
+                        "unix",
+                        ct: ct).ConfigureAwait(false);
+
+                    var callResult = new HarborSdkMcpToolCallResult([new HarborSdkMcpToolContent("text", textResult)], IsError: false);
+                    var node = JsonSerializer.SerializeToNode(callResult, KernelJsonContext.Default.HarborSdkMcpToolCallResult);
+                    return new HarborSdkMcpRpcResponse("2.0", id, Result: node);
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+                {
+                    var errCode = ex switch
+                    {
+                        SentinelProxyException spe => spe.ErrorCode,
+                        UnauthorizedAccessException => "access_denied",
+                        FileNotFoundException or DirectoryNotFoundException => "not_found",
+                        ArgumentException or JsonException => "invalid_request",
+                        _ => "tool_execution_failed",
+                    };
+                    await auditStore.RecordAsync(
+                        "mcp",
+                        $"tool.{toolName}",
+                        $"app:{callerAppId}",
+                        validation.AccountId > 0 ? validation.AccountId : null,
+                        validation.TicketId ?? toolName,
+                        "failed",
+                        errCode,
+                        "unix",
+                        ct: ct).ConfigureAwait(false);
+
+                    var errResult = new HarborSdkMcpToolCallResult([new HarborSdkMcpToolContent("text", errCode)], IsError: true);
+                    var node = JsonSerializer.SerializeToNode(errResult, KernelJsonContext.Default.HarborSdkMcpToolCallResult);
+                    return new HarborSdkMcpRpcResponse("2.0", id, Result: node);
+                }
+            }
+            default:
+                return new HarborSdkMcpRpcResponse("2.0", id, Error: new HarborSdkMcpRpcError(-32601, "Method not found", "method_not_found"));
+        }
+    }
+
+    /// <summary>
+    /// 使用零反射静态分发执行单个受票据约束的内核工具
+    /// </summary>
+    /// <param name="toolName">目标工具名</param>
+    /// <param name="arguments">工具输入参数</param>
+    /// <param name="callerAppId">调用软件标识</param>
+    /// <param name="accountId">归属账号标识</param>
+    /// <param name="scope">票据资源范围约束</param>
+    /// <param name="pulseProvider">宿主机脉冲采样委托</param>
+    /// <param name="workspaceDirectory">受控工作区根目录</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>工具返回的 JSON 文本结果</returns>
+    private async Task<string> ExecuteStaticToolAsync(
+        string toolName,
+        JsonObject? arguments,
+        string callerAppId,
+        long accountId,
+        McpTicketScopeConfig? scope,
+        Func<CancellationToken, Task<HarborSdkHostPulseResponse>> pulseProvider,
+        string workspaceDirectory,
+        CancellationToken ct)
+    {
+        switch (toolName)
+        {
+            case "host.pulse":
+            {
+                var pulse = await pulseProvider(ct).ConfigureAwait(false);
+                return JsonSerializer.Serialize(pulse, KernelJsonContext.Default.HarborSdkHostPulseResponse);
+            }
+            case "events.publish":
+            {
+                var topic = arguments?["topic"]?.GetValue<string>() ?? throw new ArgumentException("Missing topic");
+                var payloadJson = arguments?["payloadJson"]?.GetValue<string>() ?? "{}";
+                using var doc = JsonDocument.Parse(payloadJson);
+                var eventId = await eventBus.PublishAsync(
+                    callerAppId,
+                    new HarborSdkEventPublishRequest(topic, payloadJson),
+                    accountId,
+                    isKernelInternal: false,
+                    ct).ConfigureAwait(false);
+                return JsonSerializer.Serialize(new HarborSdkEventPublishResponse(eventId), HarborAppSdkJsonContext.Default.HarborSdkEventPublishResponse);
+            }
+            case "events.poll":
+            {
+                var topic = arguments?["topic"]?.GetValue<string>() ?? "*";
+                var afterId = arguments?["afterId"]?.GetValue<long>() ?? 0L;
+                var limit = arguments?["limit"]?.GetValue<int>() ?? 50;
+                var polled = await eventBus.PollAsync(topic, afterId, limit, ct, accountId > 0 ? accountId : 0L).ConfigureAwait(false);
+                return JsonSerializer.Serialize(polled, HarborAppSdkJsonContext.Default.HarborSdkEventPollResponse);
+            }
+            case "tasks.list":
+            {
+                var items = await opsDb.QueryListAsync("""
+                    SELECT task_id, app_id, title, status, progress, message, cancellable, cancel_requested, updated_at_ms
+                    FROM sdk_app_tasks WHERE app_id = $app ORDER BY updated_at_ms DESC LIMIT 100;
+                    """, r => new HarborSdkTaskItem(
+                        r.GetString(0),
+                        r.GetString(1),
+                        r.GetString(2),
+                        r.GetString(3),
+                        r.GetNullableDouble(4),
+                        r.GetNullableString(5),
+                        r.GetBoolean(6),
+                        r.GetBoolean(7),
+                        r.GetInt64(8)),
+                    p => p.AddWithValue("$app", callerAppId),
+                    ct).ConfigureAwait(false);
+                return JsonSerializer.Serialize(new HarborSdkTaskListResponse(items), HarborAppSdkJsonContext.Default.HarborSdkTaskListResponse);
+            }
+            case "workspace.list":
+            case "workspace.read":
+            {
+                var list = toolName == "workspace.list";
+                var path = arguments?["path"]?.GetValue<string>() ?? string.Empty;
+                var parts = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+                if (Path.IsPathRooted(path) || path.IndexOfAny(['\\', '\0']) >= 0 ||
+                    parts.Any(part => part is "." or "..") || (!list && parts.Length == 0))
+                {
+                    throw new UnauthorizedAccessException();
+                }
+
+                using var parent = KernelSdkSocketHost.OpenWorkspaceDirectory(workspaceDirectory, parts, list, write: false);
+                var current = $"/proc/self/fd/{parent.DangerousGetHandle()}";
+                var relative = string.Join('/', parts);
+                if (list)
+                {
+                    var entries = KernelSdkSocketHost.ListWorkspaceDirectory(current, relative);
+                    return JsonSerializer.Serialize(entries, HarborAppSdkJsonContext.Default.HarborSdkWorkspaceListResponse);
+                }
+
+                var text = await KernelSdkSocketHost.ReadWorkspaceTextAsync(Path.Combine(current, parts[^1]), ct)
+                    ?? throw new InvalidDataException();
+                return JsonSerializer.Serialize(new HarborSdkWorkspaceTextPayload(relative, text), HarborAppSdkJsonContext.Default.HarborSdkWorkspaceTextPayload);
+            }
+            case "secrets.proxy":
+            {
+                var method = arguments?["method"]?.GetValue<string>() ?? throw new ArgumentException("Missing method");
+                var url = arguments?["url"]?.GetValue<string>() ?? throw new ArgumentException("Missing url");
+                Dictionary<string, string>? headers = null;
+                if (arguments?["headers"] is JsonObject headerObj)
+                {
+                    headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var kv in headerObj)
+                    {
+                        if (kv.Value is not null)
+                        {
+                            headers[kv.Key] = kv.Value.GetValue<string>();
+                        }
+                    }
+                }
+
+                var body = arguments?["body"]?.GetValue<string>();
+                var contentType = arguments?["contentType"]?.GetValue<string>();
+                var proxyReq = new HarborSdkSecretProxyRequest(method, url, headers, body, contentType);
+                var proxyResp = await secretProxy.ExecuteAsync(callerAppId, proxyReq, scope, ct).ConfigureAwait(false);
+                return JsonSerializer.Serialize(proxyResp, KernelJsonContext.Default.HarborSdkSecretProxyResponse);
+            }
+            default:
+                throw new ArgumentException($"Unknown MCP tool: {toolName}");
+        }
+    }
+}

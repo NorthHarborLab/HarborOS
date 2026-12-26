@@ -108,8 +108,16 @@ import { createResourceScope } from "./resourceScope";
 import type { DesktopOperationBridge } from "./operations";
 import {
   DESKTOP_CHANNEL,
+  isDesktopChoreographyPlan,
+  isDesktopCompanionState,
   isDesktopEnvelope,
+  isDesktopSnapSide,
   isDesktopTheme,
+  type DesktopChoreographyPlan,
+  type DesktopChoreographyResult,
+  type DesktopCompanionState,
+  type DesktopSnapSide,
+  type DesktopWindowTopologyItem,
   type DesktopTheme,
   type DesktopContext,
   type DesktopModulePermissionSnapshot,
@@ -237,7 +245,17 @@ export interface DesktopHostOptions {
     setSettings?(state: DesktopWindowSettingsState): void | Promise<void>;
     focus(): void | Promise<void>;
     close(): void | Promise<void>;
+    snap?(side: DesktopSnapSide | "restore"): void | Promise<void>;
     open(appId: string, params?: DesktopOpenParams): void | Promise<void>;
+  };
+  desktop?: {
+    getTopology(): DesktopWindowTopologyItem[] | Promise<DesktopWindowTopologyItem[]>;
+    choreograph(
+      plan: DesktopChoreographyPlan,
+    ): DesktopChoreographyResult | Promise<DesktopChoreographyResult>;
+  };
+  companion?: {
+    setState(state: DesktopCompanionState): void | Promise<void>;
   };
   onReady?(context: DesktopContext): void | Promise<void>;
   onRequestSuccess?(method: DesktopMethod): void | Promise<void>;
@@ -652,6 +670,36 @@ export function createDesktopHost(options: DesktopHostOptions) {
         return options.window.focus();
       case "window.close":
         return options.window.close();
+      case "window.snap": {
+        exactKeys(portalParams(params), ["side"]);
+        if (params.side !== "restore" && !isDesktopSnapSide(params.side)) {
+          throw invalid("无效的分屏方向");
+        }
+        return requireCapability(options.window.snap)(params.side);
+      }
+      case "desktop.getTopology":
+        exactKeys(portalParams(params), []);
+        return requireCapability(options.desktop).getTopology();
+      case "desktop.choreograph": {
+        exactKeys(portalParams(params), ["plan"]);
+        if (!isDesktopChoreographyPlan(params.plan)) {
+          throw invalid("窗口编排计划无效");
+        }
+        return requireCapability(options.desktop).choreograph(params.plan);
+      }
+      case "companion.setState": {
+        exactKeys(portalParams(params), ["state"]);
+        if (
+          !isDesktopCompanionState(params.state) ||
+          (params.state.appId !== undefined && params.state.appId !== context.appId)
+        ) {
+          throw invalid("伴生状态参数无效");
+        }
+        return requireCapability(options.companion).setState({
+          ...params.state,
+          appId: context.appId,
+        });
+      }
       case "window.open":
         return options.window.open(requireString(params.appId, "appId"), openParams(params.params));
       case "permissions.can":

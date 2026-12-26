@@ -1,4 +1,6 @@
 import type { MonitorSubscription, MonitorFrame } from "@desktop/contracts";
+import { parseHostMonitorSnapshot, parseMonitorSummary } from "../hostMonitor/json";
+import { monitorDecoder } from "../hostMonitor/stream";
 import { monitorSnapshot } from "../hostMonitor/bridge";
 import type { DesktopNotificationEvent } from "../notifications/types";
 
@@ -36,17 +38,41 @@ export interface DesktopPushVersions {
   resources: string[];
 }
 export interface DesktopPushCallbacks {
+  versions?(snapshot: DesktopPushVersions): void;
   monitorHeader?: string;
   monitor?(event: MonitorFrame): void;
   notificationCursor: string;
   notification(event: DesktopNotificationEvent): void;
 }
 
+export const SSE_STREAM_ENDPOINTS = [
+  "/api/system/events/stream",
+  "/api/desktop/events/stream",
+] as const;
+
+export const VERSIONS_ENDPOINT = "/api/desktop/events/versions";
+const FALLBACK_POLL_INTERVAL_MS = 15_000;
+const MONITOR_POLL_INTERVAL_MS = 2_500;
+
 export function parsePushEvent(value: unknown): DesktopPushEvent {
   const data = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
   if (
     data.version !== 1 ||
     typeof data.eventId !== "string" ||
+    !data.eventId ||
+    typeof data.type !== "string" ||
+    ![
+      "data.changed",
+      "control.changed",
+      "task.changed",
+      "reset",
+      "heartbeat",
+      "session.revoked",
+    ].includes(data.type) ||
+    (data.resources != null &&
+      (!Array.isArray(data.resources) ||
+        data.resources.some((item) => typeof item !== "string"))) ||
+    (data.resource != null && typeof data.resource !== "string") ||
     typeof data.cursor !== "string" ||
     !/^\d+$/.test(data.cursor)
   ) {
@@ -64,7 +90,10 @@ export function parsePushVersions(value: unknown): DesktopPushVersions {
     data.version !== 1 ||
     typeof data.cursor !== "string" ||
     !/^\d+$/.test(data.cursor) ||
-    !Array.isArray(data.versions)
+    !Array.isArray(data.versions) ||
+    data.versions.some(
+      (entry) => !entry || typeof entry.resource !== "string" || typeof entry.version !== "string",
+    )
   ) {
     throw new Error("桌面推送版本快照无效");
   }
@@ -77,55 +106,312 @@ export function parsePushVersions(value: unknown): DesktopPushVersions {
   };
 }
 
+export interface ParsedSseFrame {
+  event?: string;
+  id?: string;
+  data: string;
+}
+
+export function parseSseBuffer(buffer: string): { frames: ParsedSseFrame[]; rest: string } {
+  // Preserve the unfinished block verbatim: a CR/LF pair can span reads.
+  const blocks = buffer.split(/(?:\r\n|\r(?!\n)|\n)(?:\r\n|\r(?!\n)|\n)/);
+  const rest = (blocks.pop() ?? "").replace(/^[\r\n]+/, "");
+  const frames: ParsedSseFrame[] = [];
+  for (const block of blocks) {
+    if (!block.trim()) continue;
+    let event: string | undefined;
+    let id: string | undefined;
+    const dataLines: string[] = [];
+    for (const line of block.split(/\r\n?|\n/)) {
+      if (line.startsWith(":")) continue;
+      const sep = line.indexOf(":");
+      const field = sep >= 0 ? line.slice(0, sep) : line;
+      const rawValue = sep >= 0 ? line.slice(sep + 1) : "";
+      const value = rawValue.startsWith(" ") ? rawValue.slice(1) : rawValue;
+      if (field === "event") event = value;
+      else if (field === "id" && !value.includes("\0")) id = value;
+      else if (field === "data") dataLines.push(value);
+    }
+    if (dataLines.length) {
+      frames.push({
+        ...(event ? { event } : {}),
+        ...(id ? { id } : {}),
+        data: dataLines.join("\n"),
+      });
+    }
+  }
+  return { frames, rest };
+}
+
+function buildStreamUrl(
+  endpoint: string,
+  cursor: string,
+  callbacks?: DesktopPushCallbacks,
+): string {
+  const params = new URLSearchParams();
+  if (cursor) params.set("cursor", cursor);
+  if (callbacks?.notificationCursor) params.set("notificationCursor", callbacks.notificationCursor);
+  const query = params.toString();
+  return query ? `${endpoint}?${query}` : endpoint;
+}
+
+function emptyVersionsSnapshot(): DesktopPushVersions {
+  return {
+    version: 1,
+    cursor: String(Date.now()),
+    versions: [],
+    resources: [],
+  };
+}
+
+function dispatchSseFrame(
+  frame: ParsedSseFrame,
+  receive: (event: DesktopPushEvent) => void,
+  decodeMonitor: ReturnType<typeof monitorDecoder>,
+  callbacks?: DesktopPushCallbacks,
+): void {
+  try {
+    const payload: unknown = JSON.parse(frame.data);
+    if (!payload || typeof payload !== "object") return;
+    if (frame.event === "notification") {
+      const event = payload as DesktopNotificationEvent;
+      if (
+        event.protocolVersion === 1 &&
+        typeof event.eventId === "string" &&
+        typeof event.cursor === "string" &&
+        ["notification.created", "notifications.read", "reset", "heartbeat"].includes(event.type) &&
+        typeof event.summary?.cursor === "string" &&
+        typeof event.summary.inboxUnreadCount === "number" &&
+        Array.isArray(event.summary.modules)
+      )
+        callbacks?.notification(event);
+      return;
+    }
+    if (frame.event === "monitor") {
+      if (!callbacks?.monitor) return;
+      if ("monitor" in payload) return decodeMonitor(payload);
+      const event = payload as MonitorFrame;
+      if (event.kind === "summary") {
+        callbacks.monitor({ kind: "summary", sample: parseMonitorSummary(event.sample) });
+      } else if (event.kind === "snapshot") {
+        callbacks.monitor({ kind: "snapshot", sample: parseHostMonitorSnapshot(event.sample) });
+      } else if (
+        event.kind === "status" &&
+        ["paused", "disconnected", "unavailable", "forbidden"].includes(event.state)
+      ) {
+        callbacks.monitor(event);
+      }
+      return;
+    }
+    receive(parsePushEvent(payload));
+  } catch {
+    // A malformed frame must not interrupt subsequent events.
+  }
+}
+
+async function consumeSseResponse(
+  response: Response,
+  signal: AbortSignal,
+  receive: (event: DesktopPushEvent) => void,
+  callbacks?: DesktopPushCallbacks,
+): Promise<void> {
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error("推送流响应正文不可读");
+  const decoder = new TextDecoder();
+  const decodeMonitor = monitorDecoder((event) => callbacks?.monitor?.(event));
+  let buffer = "";
+  const abortReader = () => {
+    void reader.cancel().catch(() => undefined);
+  };
+  signal.addEventListener("abort", abortReader, { once: true });
+  try {
+    while (!signal.aborted) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const { frames, rest } = parseSseBuffer(buffer);
+      if (rest.length > 1_048_576) throw new Error("推送事件过大");
+      buffer = rest;
+      for (const frame of frames) {
+        if (signal.aborted) return;
+        dispatchSseFrame(frame, receive, decodeMonitor, callbacks);
+      }
+    }
+    // SSE requires a blank line. Discard an incomplete event at EOF.
+  } catch (error) {
+    if (!signal.aborted) throw error;
+  } finally {
+    signal.removeEventListener("abort", abortReader);
+    if (!signal.aborted) abortReader();
+    reader.releaseLock();
+  }
+}
+
+async function openEventStream(
+  cursor: string,
+  signal: AbortSignal,
+  callbacks?: DesktopPushCallbacks,
+): Promise<Response | null> {
+  const headers = new Headers({ Accept: "text/event-stream" });
+  if (callbacks?.monitorHeader) headers.set("X-Desktop-Monitor", callbacks.monitorHeader);
+  for (const endpoint of SSE_STREAM_ENDPOINTS) {
+    if (signal.aborted) return null;
+    try {
+      const response = await fetch(buildStreamUrl(endpoint, cursor, callbacks), {
+        method: "GET",
+        headers,
+        mode: "same-origin",
+        credentials: "same-origin",
+        cache: "no-store",
+        signal,
+      });
+      if (
+        !signal.aborted &&
+        response.ok &&
+        response.body &&
+        response.headers.get("Content-Type")?.split(";")[0]?.trim().toLowerCase() ===
+          "text/event-stream"
+      ) {
+        return response;
+      }
+      void response.body?.cancel().catch(() => undefined);
+      if ([401, 403, 429].includes(response.status)) return null;
+    } catch {
+      if (signal.aborted) return null;
+    }
+  }
+  return null;
+}
+
+async function pollMonitorSample(
+  signal: AbortSignal,
+  callbacks?: DesktopPushCallbacks,
+): Promise<void> {
+  if (signal.aborted || !callbacks?.monitorHeader || !callbacks.monitor) return;
+  try {
+    // The hub omits the query for widget-only subscriptions.
+    const header = Uint8Array.from(atob(callbacks.monitorHeader), (c) => c.charCodeAt(0));
+    const { query }: MonitorSubscription = JSON.parse(new TextDecoder().decode(header));
+    const sample = await monitorSnapshot(signal, query ?? { summaryOnly: true });
+    if (!signal.aborted) callbacks.monitor({ kind: query ? "snapshot" : "summary", sample });
+  } catch {
+    if (!signal.aborted) {
+      callbacks.monitor({ kind: "status", state: "unavailable" });
+    }
+  }
+}
+
 export const desktopPushApi = {
-  versions: async (_signal: AbortSignal): Promise<DesktopPushVersions> => {
-    void _signal;
-    return {
-      version: 1,
-      cursor: String(Date.now()),
-      versions: [],
-      resources: [],
-    };
+  async versions(signal: AbortSignal): Promise<DesktopPushVersions> {
+    signal.throwIfAborted();
+    try {
+      const response = await fetch(VERSIONS_ENDPOINT, {
+        method: "GET",
+        headers: { Accept: "application/json" },
+        credentials: "same-origin",
+        cache: "no-store",
+        signal,
+      });
+      signal.throwIfAborted();
+      if (!response.ok) return emptyVersionsSnapshot();
+      const payload: unknown = await response.json();
+      signal.throwIfAborted();
+      return parsePushVersions(payload);
+    } catch {
+      if (signal.aborted) throw new DOMException("Aborted", "AbortError");
+      return emptyVersionsSnapshot();
+    }
   },
   async events(
-    _cursor: string,
+    cursor: string,
     signal: AbortSignal,
     receive: (event: DesktopPushEvent) => void,
     callbacks?: DesktopPushCallbacks,
   ): Promise<void> {
-    receive({
-      version: 1,
-      eventId: `hb-${Date.now()}`,
-      cursor: String(Date.now()),
-      type: "heartbeat",
-      occurredAt: new Date().toISOString(),
-      resources: [],
-    });
-
-    const pollMonitor = async () => {
-      if (signal.aborted || !callbacks?.monitorHeader || !callbacks.monitor) return;
+    const stream = await openEventStream(cursor, signal, callbacks);
+    if (stream && !signal.aborted) {
+      let monitorTimer: ReturnType<typeof setInterval> | undefined;
+      if (callbacks?.monitorHeader && callbacks.monitor) {
+        let pending = false;
+        const tick = async () => {
+          if (pending || signal.aborted) return;
+          pending = true;
+          try {
+            await pollMonitorSample(signal, callbacks);
+          } finally {
+            pending = false;
+          }
+        };
+        monitorTimer = setInterval(() => void tick(), MONITOR_POLL_INTERVAL_MS);
+        void tick();
+      }
       try {
-        // The hub omits the query for widget-only subscriptions.
-        const header = Uint8Array.from(atob(callbacks.monitorHeader), (c) => c.charCodeAt(0));
-        const { query }: MonitorSubscription = JSON.parse(new TextDecoder().decode(header));
-        const sample = await monitorSnapshot(signal, query ?? { summaryOnly: true });
-        if (!signal.aborted) callbacks.monitor({ kind: query ? "snapshot" : "summary", sample });
-      } catch {
-        if (!signal.aborted) {
-          callbacks.monitor({ kind: "status", state: "unavailable" });
+        await consumeSseResponse(stream, signal, receive, callbacks);
+      } finally {
+        if (monitorTimer !== undefined) clearInterval(monitorTimer);
+      }
+      return;
+    }
+    if (signal.aborted) {
+      void stream?.body?.cancel().catch(() => undefined);
+      return;
+    }
+
+    // Graceful polling fallback when backend SSE streams are unavailable.
+    let lastPolledCursor = cursor;
+    const pollVersions = async () => {
+      if (signal.aborted) return;
+      try {
+        const response = await fetch(VERSIONS_ENDPOINT, {
+          method: "GET",
+          headers: { Accept: "application/json" },
+          credentials: "same-origin",
+          cache: "no-store",
+          signal,
+        });
+        if (!response.ok) return;
+        const snapshot = parsePushVersions((await response.json()) as unknown);
+        if (signal.aborted) return;
+        callbacks?.versions?.(snapshot);
+        if (!signal.aborted && snapshot.cursor !== lastPolledCursor) {
+          lastPolledCursor = snapshot.cursor;
+          receive({
+            version: 1,
+            eventId: `poll-${snapshot.cursor}`,
+            cursor: snapshot.cursor,
+            type: "heartbeat",
+            occurredAt: new Date().toISOString(),
+            resources: snapshot.resources,
+          });
         }
+      } catch {
+        // Stay quiet during transient polling failures; caller handles reconnects.
       }
     };
 
-    let timer: ReturnType<typeof setInterval> | undefined;
-    if (callbacks?.monitorHeader) {
-      void pollMonitor();
-      timer = setInterval(() => void pollMonitor(), 2500);
+    const timers: ReturnType<typeof setInterval>[] = [];
+    function poll(sample: () => Promise<void>, interval: number) {
+      let pending = false;
+      const tick = async () => {
+        if (pending || signal.aborted) return;
+        pending = true;
+        try {
+          await sample();
+        } finally {
+          pending = false;
+        }
+      };
+      timers.push(setInterval(() => void tick(), interval));
+      void tick();
+    }
+    poll(pollVersions, FALLBACK_POLL_INTERVAL_MS);
+    if (callbacks?.monitorHeader && callbacks.monitor) {
+      poll(() => pollMonitorSample(signal, callbacks), MONITOR_POLL_INTERVAL_MS);
     }
 
     await new Promise<void>((resolve) => {
       const done = () => {
-        if (timer) clearInterval(timer);
+        for (const timer of timers) clearInterval(timer);
         resolve();
       };
       if (signal.aborted) done();

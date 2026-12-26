@@ -490,6 +490,92 @@ it("configures titlebar settings after handshake and triggers handler only while
   client.destroy();
 });
 
+it("exposes window.snap, desktop choreography, and companion state with strict validation", async () => {
+  const { client, requests, receive } = setup();
+  await expect(client.window.snap("invalid" as "left")).rejects.toMatchObject({
+    code: "INVALID_ARGUMENT",
+  });
+  await expect(
+    client.companion.setState({
+      status: "invalid" as "idle",
+      updatedAt: "2026-12-26T10:00:00.000Z",
+    }),
+  ).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+  expect(requests).toHaveLength(0);
+
+  const step = { appId: "editor", slot: "center" } as const;
+  const intent = { intent: "preview-port", port: 80 } as const;
+  for (const steps of [
+    Array(1),
+    [step, step],
+    [{ ...step, appId: "../editor" }],
+    [{ ...step, intent: { ...intent, extra: {} } }],
+    [{ ...step, params: { intent: "unknown" } }],
+    [{ ...step, intent, params: Object.fromEntries(Array.from({ length: 15 }, (_, i) => [i, i])) }],
+  ]) {
+    await expect(client.desktop.choreograph({ steps })).rejects.toMatchObject({
+      code: "INVALID_ARGUMENT",
+    });
+  }
+  expect(requests).toHaveLength(0);
+
+  const snapCall = client.window.snap("top-left");
+  expect(requests[0]).toMatchObject({ method: "window.snap", params: { side: "top-left" } });
+  receive({ kind: "response", requestId: requests[0]?.requestId, ok: true });
+  await snapCall;
+
+  const topoCall = client.desktop.getTopology();
+  expect(requests[1]).toMatchObject({ method: "desktop.getTopology" });
+  receive({ kind: "response", requestId: requests[1]?.requestId, ok: true, result: [] });
+  await expect(topoCall).resolves.toEqual([]);
+
+  const choreoCall = client.desktop.choreograph({
+    steps: [{ appId: "editor", slot: "left" }],
+  });
+  expect(requests[2]).toMatchObject({
+    method: "desktop.choreograph",
+    params: { plan: { steps: [{ appId: "editor", slot: "left" }] } },
+  });
+  receive({
+    kind: "response",
+    requestId: requests[2]?.requestId,
+    ok: true,
+    result: {
+      ok: true,
+      rolledBack: false,
+      usedStackFallback: false,
+      outcomes: [],
+      rejectedAppIds: [],
+      topology: [],
+    },
+  });
+  await expect(choreoCall).resolves.toMatchObject({ ok: true });
+
+  const companionCall = client.companion.setState({
+    status: "thinking",
+    summary: "Planning layout",
+    badgeText: "1",
+    appId: "assistant",
+    updatedAt: "2026-12-26T10:00:00.000Z",
+  });
+  expect(requests[3]).toMatchObject({
+    method: "companion.setState",
+    params: {
+      state: {
+        status: "thinking",
+        summary: "Planning layout",
+        badgeText: "1",
+        appId: "assistant",
+        updatedAt: "2026-12-26T10:00:00.000Z",
+      },
+    },
+  });
+  receive({ kind: "response", requestId: requests[3]?.requestId, ok: true });
+  await companionCall;
+
+  client.destroy();
+});
+
 it("delivers validated navigation events and handles Alt+Arrow shortcuts safely", () => {
   const { client, receive } = setup();
   const seen: string[] = [];

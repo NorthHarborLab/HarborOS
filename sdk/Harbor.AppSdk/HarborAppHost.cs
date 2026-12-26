@@ -57,6 +57,16 @@ public static class HarborAppHost
     public const string HeaderTraceId = "X-Harbor-Trace-Id";
 
     /// <summary>
+    /// 后台受托任务传递的任务身份令牌请求头名称
+    /// </summary>
+    public const string HeaderDelegatedTaskToken = "X-Harbor-Task-Token";
+
+    /// <summary>
+    /// 调用静态 MCP 网关时传递能力票据的请求头名称
+    /// </summary>
+    public const string HeaderMcpTicket = "X-Harbor-Mcp-Ticket";
+
+    /// <summary>
     /// 内核启动软件进程时注入的入站监听 Unix 域套接字路径环境变量名
     /// </summary>
     public const string EnvAppSocket = "HARBOR_APP_SOCKET";

@@ -102,6 +102,10 @@ internal sealed partial class FileApi
         var fs = Executor(bucket);
         var root = fs.Check(directory, false);
         var target = fs.Check(ChildPath(root, Value("relativePath") ?? Require("fileName")), true);
+        if (bucket == null && FileIndex.IsPathExcluded(target, FileIndex.LoadPrivacyExclusions(caller.AccountId, home)))
+        {
+            throw new FileFault(403, "file_privacy_excluded", "路径已被隐私盲区排除");
+        }
         var length = long.Parse(Require("totalBytes"));
         var chunk = Math.Clamp(Number("chunkSizeBytes", 512 * 1024), 1, 4 * 1024 * 1024);
         var count = length > 0 ? (length - 1) / chunk + 1 : 0;
@@ -250,7 +254,16 @@ internal sealed partial class FileApi
             throw new JsonException();
         }
         var fs = Executor(bucket);
-        var entries = paths.Select(p => fs.Entry(fs.Check(p, false))).ToArray();
+        var privacy = bucket == null ? FileIndex.LoadPrivacyExclusions(caller.AccountId, home) : [];
+        var entries = paths.Select(p =>
+        {
+            var checkedPath = fs.Check(p, false);
+            if (bucket == null && FileIndex.IsPathExcluded(checkedPath, privacy))
+            {
+                throw new FileFault(403, "file_privacy_excluded", "路径已被隐私盲区排除");
+            }
+            return fs.Entry(checkedPath);
+        }).ToArray();
         if (entries.Any(e => e.EntryKind is not ("directory" or "file")))
         {
             throw new UnauthorizedAccessException();
@@ -293,6 +306,14 @@ internal sealed partial class FileApi
             throw Missing();
         }
         var fs = Executor(grant.Root, grant.Sudo);
+        if (grant.Root == null)
+        {
+            var privacy = FileIndex.LoadPrivacyExclusions(caller.AccountId, home);
+            if (grant.Paths.Any(p => FileIndex.IsPathExcluded(p, privacy)))
+            {
+                throw new FileFault(403, "file_privacy_excluded", "路径已被隐私盲区排除");
+            }
+        }
         if (grant.Zip)
         {
             return Results.Stream(async output => await Pack(fs, output, grant.Paths, "zip", ct), "application/zip", "files.zip");

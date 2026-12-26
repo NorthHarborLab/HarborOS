@@ -74,6 +74,8 @@ internal sealed class HostOpsDispatcher(HostRpcRequest request)
                     var pid = signal.Pid.ToString(CultureInfo.InvariantCulture);
                     return Action(await HostCommandRunner.RunAsync("/bin/kill", [signal.Signal == "SIGKILL" ? "-KILL" : "-TERM", pid], ct),
                         pid, signal.Signal);
+                case "host.process.control":
+                    return Reply(ControlProcessGroup(Read(json.HostProcessControlPayload)), json.HostProcessControlResult);
                 case "host.services.list":
                     return Reply(await HostCommandRunner.ServicesAsync(Read(json.HostServiceQueryPayload), ct), json.HostServiceEntryArray);
                 case "host.services.detail":
@@ -295,4 +297,123 @@ internal sealed class HostOpsDispatcher(HostRpcRequest request)
     /// <returns>响应信封</returns>
     private HostRpcResponse Reply<T>(T value, JsonTypeInfo<T> type) =>
         new(request.RequestId, true, 200, ResultJson: JsonSerializer.Serialize(value, type));
+
+    /// <summary>
+    /// 通过原生 POSIX kill/getpgid 对非受保护目标进程或进程组执行亚毫秒级冻结, 恢复或强杀控制
+    /// </summary>
+    /// <param name="payload">进程控制载荷</param>
+    /// <returns>信号投递结果</returns>
+    private static HostProcessControlResult ControlProcessGroup(HostProcessControlPayload payload)
+    {
+        if (payload.Pid <= 2 || payload.Pid == Environment.ProcessId)
+        {
+            throw new HostBridgeException(403, "protected_pid", "禁止控制核心系统或守护进程自身");
+        }
+
+        var normalizedAction = payload.Action?.Trim().ToLowerInvariant();
+        var sigNum = normalizedAction switch
+        {
+            "freeze" => 19,
+            "resume" => 18,
+            "kill-group" => 9,
+            _ => throw new HostBridgeException(400, "validation_failed", "不支持的进程控制动作 (仅支持 freeze, resume, kill-group)"),
+        };
+
+        if (!OperatingSystem.IsLinux())
+        {
+            throw new HostBridgeException(501, "unsupported_platform", "进程组控制仅支持 Linux 平台");
+        }
+
+        if (IsProtectedTargetPid(payload.Pid))
+        {
+            throw new HostBridgeException(403, "protected_pid", "目标进程受内核保护, 禁止发送冻结或终止信号");
+        }
+
+        var pgid = LinuxProcessControl.GetProcessGroupId(payload.Pid);
+        if (pgid < 0)
+        {
+            var errno = LinuxProcessControl.GetLastError();
+            if (errno == 3)
+            {
+                throw new HostBridgeException(404, "monitor_process_not_found", $"目标进程 {payload.Pid} 不存在或已退出");
+            }
+
+            throw new HostBridgeException(502, "host_command_failed", $"读取进程 {payload.Pid} 进程组失败 (errno={errno})");
+        }
+
+        var selfPgid = LinuxProcessControl.GetProcessGroupId(Environment.ProcessId);
+        var signalGroup = payload.UseProcessGroup && pgid > 1 && pgid != selfPgid;
+        var targetId = signalGroup ? -pgid : payload.Pid;
+        if (!LinuxProcessControl.TrySendSignal(targetId, sigNum, out var killErrno))
+        {
+            if (killErrno == 3)
+            {
+                throw new HostBridgeException(404, "monitor_process_not_found", $"目标进程 {payload.Pid} 已退出");
+            }
+
+            if (killErrno is 1 or 13)
+            {
+                throw new HostBridgeException(403, "host_process_control_denied", $"权限不足, 无法向进程 {payload.Pid} 发送信号 {sigNum}");
+            }
+
+            throw new HostBridgeException(502, "host_command_failed", $"投递信号 {sigNum} 失败 (errno={killErrno})");
+        }
+
+        return new HostProcessControlResult(
+            Ok: true,
+            TargetPid: payload.Pid,
+            TargetPgid: signalGroup ? pgid : payload.Pid,
+            Action: normalizedAction,
+            SignalNumber: sigNum,
+            Message: signalGroup ? $"已向进程组 -{pgid} 投递信号 {sigNum}" : $"已向进程 {payload.Pid} 投递信号 {sigNum}");
+    }
+
+    /// <summary>
+    /// 通过读取 /proc 检查目标 PID 是否命中核心系统或 Harbor 守护进程防误杀规则
+    /// </summary>
+    /// <param name="pid">目标进程号</param>
+    /// <returns>受保护进程时返回 true</returns>
+    private static bool IsProtectedTargetPid(int pid)
+    {
+        var procDir = $"/proc/{pid}";
+        if (!Directory.Exists(procDir))
+        {
+            return false;
+        }
+
+        try
+        {
+            var comm = File.Exists(Path.Combine(procDir, "comm"))
+                ? File.ReadAllText(Path.Combine(procDir, "comm")).Trim()
+                : string.Empty;
+            var cmdlineRaw = File.Exists(Path.Combine(procDir, "cmdline"))
+                ? File.ReadAllBytes(Path.Combine(procDir, "cmdline"))
+                : [];
+            var hasCmdline = cmdlineRaw.Length > 0;
+            var cmdline = hasCmdline
+                ? System.Text.Encoding.UTF8.GetString(cmdlineRaw).Replace('\0', ' ').Trim()
+                : string.Empty;
+            var ppid = 0;
+            var statPath = Path.Combine(procDir, "stat");
+            if (File.Exists(statPath))
+            {
+                var stat = File.ReadAllText(statPath);
+                var closeParen = stat.LastIndexOf(')');
+                if (closeParen > 0 && closeParen + 2 < stat.Length)
+                {
+                    var rest = stat[(closeParen + 2)..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    if (rest.Length >= 2)
+                    {
+                        _ = int.TryParse(rest[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out ppid);
+                    }
+                }
+            }
+
+            return HostResourceMonitor.IsProtectedProcess(pid, ppid, comm, hasCmdline, cmdline);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
 }

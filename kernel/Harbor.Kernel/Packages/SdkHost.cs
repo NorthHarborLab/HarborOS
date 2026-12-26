@@ -196,7 +196,10 @@ public sealed partial class KernelSdkSocketHost
         var payload = new HostSdkExecPayload(executable, input.Arguments.ToArray(), input.WorkingDirectory ?? identity.DataDirectory,
             timeout, ExecutionUid(ctx, identity.AppId, input.RunAsCallerUid));
         var json = HostBridgeJsonContext.Default;
-        var client = agent is UnixSocketHostClient or null ? new UnixSocketHostClient(options.HostAgentSocketPath, TimeSpan.FromSeconds(timeout + 5)) : agent;
+        var authToken = (agent as UnixSocketHostClient)?.AuthToken;
+        var client = agent is UnixSocketHostClient or null
+            ? new UnixSocketHostClient(options.HostAgentSocketPath, TimeSpan.FromSeconds(timeout + 5), authToken)
+            : agent;
         var result = await client.InvokeAsync("host.sdk.exec", JsonSerializer.Serialize(payload, json.HostSdkExecPayload),
             json.HostSdkExecResult, ctx.RequestAborted);
         return Results.Json(new HarborSdkHostExecResponse(result.ExitCode, result.Stdout, result.Stderr, result.TimedOut), Sdk.HarborSdkHostExecResponse);
@@ -292,10 +295,15 @@ public sealed partial class KernelSdkSocketHost
 
         if (!File.Exists(binary) && File.Exists(socket))
         {
-            return HostPtySession.StartViaHostAgentAsync(socket, start, ct);
+            return HostPtySession.StartViaHostAgentAsync(socket, start, ct, SystemTools.AiCliRpcClient.DefaultHostAgentAuthToken);
         }
 
-        return HostPtySession.StartAsync(socket, start, ct, File.Exists(binary) ? new HostAgentWorkerCommand(binary, []) : null);
+        return HostPtySession.StartAsync(
+            socket,
+            start,
+            ct,
+            File.Exists(binary) ? new HostAgentWorkerCommand(binary, []) : null,
+            SystemTools.AiCliRpcClient.DefaultHostAgentAuthToken);
     }
 
     /// <summary>

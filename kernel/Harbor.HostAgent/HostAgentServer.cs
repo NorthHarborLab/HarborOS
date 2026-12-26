@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Harbor.HostBridge;
 
@@ -27,6 +29,16 @@ public sealed class HostAgentServer : IAsyncDisposable
     private readonly HashSet<uint> _allowedUids;
 
     /// <summary>
+    /// 可选共享认证令牌文件路径 (用于阻断同 UID 子进程绕过内核直连 HostAgent)
+    /// </summary>
+    private readonly string? _authTokenFile;
+
+    /// <summary>
+    /// 期望认证令牌的 SHA-256 固定长度摘要 (用于常量时间比对)
+    /// </summary>
+    private byte[]? _expectedAuthTokenHash;
+
+    /// <summary>
     /// 守护进程启动高精度计时起点
     /// </summary>
     private readonly long _startTimestamp;
@@ -51,10 +63,12 @@ public sealed class HostAgentServer : IAsyncDisposable
     /// </summary>
     /// <param name="socketPath">监听的 Unix 域套接字路径</param>
     /// <param name="allowedUids">允许发起特权调用的对端 UID 列表 (始终自动允许当前守护自身 UID 与 root UID 0)</param>
-    public HostAgentServer(string socketPath, IEnumerable<uint>? allowedUids = null)
+    /// <param name="authTokenFile">可选 32 字节共享认证令牌文件路径 (为空时仅校验对端 UID 以兼容旧测试)</param>
+    public HostAgentServer(string socketPath, IEnumerable<uint>? allowedUids = null, string? authTokenFile = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(socketPath);
         _socketPath = Path.GetFullPath(socketPath);
+        _authTokenFile = string.IsNullOrWhiteSpace(authTokenFile) ? null : Path.GetFullPath(authTokenFile);
         _startTimestamp = Stopwatch.GetTimestamp();
         _allowedUids = [0u, LinuxPeerCredentials.GetCurrentEffectiveUid()];
         if (allowedUids is not null)
@@ -72,6 +86,16 @@ public sealed class HostAgentServer : IAsyncDisposable
     public string SocketPath => _socketPath;
 
     /// <summary>
+    /// 获取可选共享认证令牌文件完整路径
+    /// </summary>
+    public string? AuthTokenFile => _authTokenFile;
+
+    /// <summary>
+    /// 获取当前服务器是否启用了强制共享令牌鉴权
+    /// </summary>
+    public bool RequiresAuthToken => _expectedAuthTokenHash is not null;
+
+    /// <summary>
     /// 绑定 Unix 域套接字文件并启动后台并发连接受理循环
     /// </summary>
     /// <param name="cancellationToken">启动阶段取消令牌</param>
@@ -79,6 +103,8 @@ public sealed class HostAgentServer : IAsyncDisposable
     public Task StartAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        LoadOrCreateAuthToken();
+
         var parentDir = Path.GetDirectoryName(_socketPath);
         if (!string.IsNullOrEmpty(parentDir))
         {
@@ -219,6 +245,22 @@ public sealed class HostAgentServer : IAsyncDisposable
                     if (request is null)
                     {
                         break;
+                    }
+
+                    if (!VerifyAuthToken(request.AuthToken))
+                    {
+                        var forbidden = new HostRpcResponse(
+                            request.RequestId,
+                            Ok: false,
+                            StatusCode: 403,
+                            ErrorCode: "host_auth_token_invalid",
+                            ErrorMessage: "拒绝未提供有效共享认证令牌的 HostAgent 请求");
+                        await HostFrameCodec.WriteFrameAsync(
+                            stream,
+                            forbidden,
+                            HostBridgeJsonContext.Default.HostRpcResponse,
+                            cancellationToken).ConfigureAwait(false);
+                        return;
                     }
 
                     if (request.Operation == "host.pty.stream")
@@ -380,5 +422,78 @@ public sealed class HostAgentServer : IAsyncDisposable
         }
 
         return await HostOpsDispatcher.DispatchAsync(request, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 加载或在缺失时以严格 0600 权限自动生成 32 字节共享认证令牌文件
+    /// </summary>
+    private void LoadOrCreateAuthToken()
+    {
+        if (string.IsNullOrWhiteSpace(_authTokenFile))
+        {
+            _expectedAuthTokenHash = null;
+            return;
+        }
+
+        var parentDir = Path.GetDirectoryName(_authTokenFile);
+        if (!string.IsNullOrEmpty(parentDir))
+        {
+            Directory.CreateDirectory(parentDir);
+        }
+
+        string tokenText;
+        if (!File.Exists(_authTokenFile))
+        {
+            tokenText = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+            if (OperatingSystem.IsLinux())
+            {
+                using var fs = new FileStream(_authTokenFile, new FileStreamOptions
+                {
+                    Mode = FileMode.CreateNew,
+                    Access = FileAccess.Write,
+                    Share = FileShare.None,
+                    UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite,
+                });
+                using var writer = new StreamWriter(fs, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                writer.Write(tokenText);
+                writer.Flush();
+            }
+            else
+            {
+                File.WriteAllText(_authTokenFile, tokenText);
+            }
+        }
+        else
+        {
+            tokenText = File.ReadAllText(_authTokenFile).Trim();
+        }
+
+        if (string.IsNullOrWhiteSpace(tokenText))
+        {
+            throw new InvalidOperationException($"HostAgent auth token file '{_authTokenFile}' is empty");
+        }
+
+        _expectedAuthTokenHash = SHA256.HashData(Encoding.UTF8.GetBytes(tokenText));
+    }
+
+    /// <summary>
+    /// 使用常量时间摘要比对校验请求信封携带的共享认证令牌
+    /// </summary>
+    /// <param name="presentedToken">客户端请求携带的令牌文本</param>
+    /// <returns>未启用令牌校验或令牌匹配时返回 true</returns>
+    private bool VerifyAuthToken(string? presentedToken)
+    {
+        if (_expectedAuthTokenHash is null)
+        {
+            return true;
+        }
+
+        if (string.IsNullOrWhiteSpace(presentedToken))
+        {
+            return false;
+        }
+
+        var presentedHash = SHA256.HashData(Encoding.UTF8.GetBytes(presentedToken.Trim()));
+        return CryptographicOperations.FixedTimeEquals(presentedHash, _expectedAuthTokenHash);
     }
 }

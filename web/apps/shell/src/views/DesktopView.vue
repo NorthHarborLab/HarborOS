@@ -4,6 +4,8 @@ import { formatDesktopDate, formatDesktopDateTime, formatDesktopTime } from "@de
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ListTodo, LayoutGrid, ShieldCheck, X } from "lucide-vue-next";
 import DesktopWindows from "./DesktopWindows.vue";
+import CompanionCapsule from "../components/CompanionCapsule.vue";
+import MicaOverlayHost from "../components/MicaOverlayHost.vue";
 import AppIcon from "@desktop/ui/AppIcon.vue";
 import MotionTransition from "@desktop/ui/MotionTransition.vue";
 import { vInteractive } from "@desktop/ui/interaction";
@@ -47,6 +49,8 @@ const taskStore = useDesktopTaskStore();
 const taskCenterOpen = ref(false);
 const commandOpen = ref(false);
 const commandQuery = ref("");
+const overlayOpen = ref(false);
+const overlayPinned = ref(false);
 const auth = useAuthStore();
 const sudo = useSudoStore();
 const desktop = useDesktop();
@@ -305,6 +309,7 @@ async function requestLock() {
   clockOpen.value = false;
   taskCenterOpen.value = false;
   commandOpen.value = false;
+  overlayOpen.value = false;
   closeDesktopMenu();
   try {
     await auth.logout();
@@ -463,13 +468,37 @@ async function openToast() {
 }
 function showCommands(query = "") {
   if (status.value !== "ready") return;
+  if (!overlayPinned.value) overlayOpen.value = false;
   commandQuery.value = query;
   commandOpen.value = true;
   menuOpen.value = false;
   clockOpen.value = false;
   taskCenterOpen.value = false;
 }
+function toggleOverlay() {
+  if (status.value !== "ready") return;
+  overlayOpen.value = !overlayOpen.value;
+  if (overlayOpen.value) {
+    menuOpen.value = clockOpen.value = quickOpen.value = false;
+    taskCenterOpen.value = commandOpen.value = false;
+    closeDesktopMenu();
+  }
+}
 function commandShortcut(event: KeyboardEvent) {
+  if (
+    event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.shiftKey &&
+    (event.code === "Space" || event.key === " ") &&
+    !event.defaultPrevented &&
+    !event.isComposing
+  ) {
+    if (status.value !== "ready") return;
+    event.preventDefault();
+    if (!event.repeat) toggleOverlay();
+    return;
+  }
   if (
     (event.ctrlKey || event.metaKey) &&
     !event.altKey &&
@@ -786,6 +815,12 @@ const commandEntries = computed<CommandEntry[]>(() => {
         </button>
       </div>
       <div class="taskbar-status">
+        <CompanionCapsule
+          :locale="auth.user?.preferredLocale"
+          :state="desktop.companionState.value"
+          :active="overlayOpen"
+          @toggle="toggleOverlay"
+        />
         <button
           v-if="sudo.isElevated"
           type="button"
@@ -863,6 +898,13 @@ const commandEntries = computed<CommandEntry[]>(() => {
       @dismiss="memoReminders.dismiss"
     />
     <MemoDetail :memo="selectedMemo" @close="selectedMemoId = undefined" />
+    <MicaOverlayHost
+      v-model:open="overlayOpen"
+      v-model:pinned="overlayPinned"
+      :locale="auth.user?.preferredLocale"
+      :companion-state="desktop.companionState.value"
+      :presence="desktop.presenceSnapshot.value"
+    />
     <CommandPalette
       :open="commandOpen"
       :initial-query="commandQuery"

@@ -40,6 +40,7 @@ const windowLeave = (element: Element, done: () => void) => {
       :item="item"
       :media-policy="desktop.mediaPolicy(item)"
       :src="desktop.source(item)"
+      :allowed-origins="desktop.allowedAppOrigins.value"
       :update-available="desktop.updated(item)"
       @focus="desktop.focus(item)"
       @minimize="desktop.minimize(item)"

@@ -20,13 +20,15 @@ public sealed record HarborWindowSize(
 /// <param name="MaxMemoryMb">可选内存上限 (MB)</param>
 /// <param name="CpuQuotaPercent">可选 CPU 配额百分比</param>
 /// <param name="Hooks">可选生命周期回调配置</param>
+/// <param name="Headless">是否为无界面纯后台运行模式</param>
 public sealed record HarborAppBackendSpec(
     string Entrypoint,
     int IdleTimeoutSeconds = 300,
     string Lifecycle = "on-demand",
     int? MaxMemoryMb = null,
     int? CpuQuotaPercent = null,
-    HarborAppLifecycleHooks? Hooks = null);
+    HarborAppLifecycleHooks? Hooks = null,
+    bool Headless = false);
 
 /// <summary>
 /// 描述软件生命周期各阶段的可选回调路径
@@ -186,6 +188,7 @@ public sealed record HarborAppServiceDefinition(
 /// <param name="Commands">可选桌面命令声明列表</param>
 /// <param name="Backup">可选备份路径与钩子声明</param>
 /// <param name="Services">可选向内核注册的跨应用服务声明列表</param>
+/// <param name="Headless">是否为无桌面窗口的后台服务型软件包</param>
 public sealed record HarborPackageManifest(
     int SchemaVersion,
     string Id,
@@ -205,7 +208,8 @@ public sealed record HarborPackageManifest(
     IReadOnlyList<HarborAppIntentDefinition>? Intents = null,
     IReadOnlyList<HarborAppCommandDefinition>? Commands = null,
     HarborAppBackupSpec? Backup = null,
-    IReadOnlyList<HarborAppServiceDefinition>? Services = null);
+    IReadOnlyList<HarborAppServiceDefinition>? Services = null,
+    bool Headless = false);
 
 /// <summary>
 /// 描述 .hpkg 安装包内单个已归档成员文件的摘要条目
@@ -376,6 +380,31 @@ public sealed record HarborPackageSignature(
 [JsonSerializable(typeof(HarborSdkSharedWorkspaceSearchResponse))]
 [JsonSerializable(typeof(HarborSdkWorkspaceLockRequest))]
 [JsonSerializable(typeof(HarborSdkWorkspaceWatchEvent))]
+[JsonSerializable(typeof(HarborSdkHostPulseThermal))]
+[JsonSerializable(typeof(HarborSdkHostPulseThermal[]))]
+[JsonSerializable(typeof(HarborSdkHostPulseDisk))]
+[JsonSerializable(typeof(HarborSdkHostPulseDisk[]))]
+[JsonSerializable(typeof(HarborSdkHostPulseResponse))]
+[JsonSerializable(typeof(HarborSdkMcpTicketIssueRequest))]
+[JsonSerializable(typeof(HarborSdkMcpTicketIssueResponse))]
+[JsonSerializable(typeof(HarborSdkMcpTicketRevokeBatchRequest))]
+[JsonSerializable(typeof(HarborSdkMcpTicketRevokeBatchResponse))]
+[JsonSerializable(typeof(HarborSdkMcpTicketStatusResponse))]
+[JsonSerializable(typeof(HarborSdkMcpRpcRequest))]
+[JsonSerializable(typeof(HarborSdkMcpRpcError))]
+[JsonSerializable(typeof(HarborSdkMcpRpcResponse))]
+[JsonSerializable(typeof(HarborSdkMcpToolDescriptor))]
+[JsonSerializable(typeof(HarborSdkMcpToolDescriptor[]))]
+[JsonSerializable(typeof(HarborSdkMcpToolsListResult))]
+[JsonSerializable(typeof(HarborSdkMcpToolContent))]
+[JsonSerializable(typeof(HarborSdkMcpToolContent[]))]
+[JsonSerializable(typeof(HarborSdkMcpToolCallResult))]
+[JsonSerializable(typeof(HarborSdkSecretProxyRequest))]
+[JsonSerializable(typeof(HarborSdkSecretProxyResponse))]
+[JsonSerializable(typeof(Dictionary<string, string>))]
+[JsonSerializable(typeof(IReadOnlyDictionary<string, string>))]
+[JsonSerializable(typeof(System.Text.Json.Nodes.JsonObject))]
+[JsonSerializable(typeof(System.Text.Json.Nodes.JsonNode))]
 public sealed partial class HarborAppSdkJsonContext : JsonSerializerContext
 {
 }

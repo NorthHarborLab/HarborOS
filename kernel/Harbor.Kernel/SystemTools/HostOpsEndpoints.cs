@@ -314,7 +314,7 @@ internal sealed partial class CoreApi
 
         var json = HostBridgeJsonContext.Default;
         var bridge = HostBridge is UnixSocketHostClient client
-            ? new UnixSocketHostClient(client.SocketPath, TimeSpan.FromSeconds(130)) : HostBridge;
+            ? new UnixSocketHostClient(client.SocketPath, TimeSpan.FromSeconds(130), client.AuthToken) : HostBridge;
         Ct.ThrowIfCancellationRequested();
         // 已提交的包操作在浏览器断开后仍需记录执行结果
         var result = await bridge.InvokeAsync("host.apt.action", JsonSerializer.Serialize(input, json.HostAptActionPayload),

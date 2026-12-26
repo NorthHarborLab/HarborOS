@@ -406,7 +406,7 @@ public sealed partial class HpkgPackageInstaller
         CancellationToken ct = default,
         HarborRepositoryPackageItemDto? expected = null)
     {
-        var (entries, sigDoc, manifest) = ParseAndVerifyArchiveStructure(hpkgStream);
+        var (entries, sigDoc, manifest, isHeadless) = ParseAndVerifyArchiveStructureWithMetadata(hpkgStream);
         if (expected != null && (manifest.Id != expected.AppId || manifest.Version != expected.Version ||
             sigDoc.KeyId != expected.PublisherKeyId))
         {
@@ -534,48 +534,9 @@ public sealed partial class HpkgPackageInstaller
             ? Path.GetFullPath(Path.Combine(_options.PrivateAppsDirectory, manifest.Id, manifest.Version))
             : null;
 
-        if (Directory.Exists(publicWebDir))
-        {
-            Directory.Delete(publicWebDir, recursive: true);
-        }
+        ExtractEntriesAtomically(entries, manifest, publicWebDir, privateServerDir);
 
-        Directory.CreateDirectory(publicWebDir);
-        if (privateServerDir is not null)
-        {
-            if (Directory.Exists(privateServerDir))
-            {
-                Directory.Delete(privateServerDir, recursive: true);
-            }
-
-            Directory.CreateDirectory(privateServerDir);
-        }
-
-        foreach (var (entryPath, content) in entries)
-        {
-            if (entryPath is "manifest.json" or "signature.json")
-            {
-                continue;
-            }
-
-            if (entryPath.StartsWith("web/", StringComparison.Ordinal))
-            {
-                WriteExtractedFile(publicWebDir, entryPath["web/".Length..], content, executable: false);
-            }
-            else if (entryPath.StartsWith("server/", StringComparison.Ordinal) && privateServerDir is not null)
-            {
-                var rel = entryPath["server/".Length..];
-                var isExec = manifest.Backend is not null &&
-                             (string.Equals(rel, manifest.Backend.Entrypoint, StringComparison.Ordinal) ||
-                              rel.EndsWith("/" + manifest.Backend.Entrypoint, StringComparison.Ordinal));
-                WriteExtractedFile(privateServerDir, rel, content, executable: isExec);
-            }
-            else
-            {
-                throw new HpkgInstallException(400, "hpkg_invalid_package", $"Unexpected entry prefix: {entryPath}");
-            }
-        }
-
-        var manifestCanonicalJson = JsonSerializer.Serialize(manifest, HarborAppSdkJsonContext.Default.HarborPackageManifest);
+        var manifestCanonicalJson = SerializeCanonicalManifest(manifest, isHeadless);
         var requestedSet = manifest.Capabilities.ToHashSet(StringComparer.Ordinal);
         var cleanGrants = (grantedCapabilities ?? [])
             .Where(c => !string.IsNullOrWhiteSpace(c) && requestedSet.Contains(c))
@@ -669,12 +630,14 @@ public sealed partial class HpkgPackageInstaller
     /// </summary>
     /// <param name="hpkgStream">可读的系统 .hpkg 归档流</param>
     /// <param name="ct">取消令牌</param>
+    /// <param name="checkAptDependencies">是否在安装前强制核验宿主机 APT 依赖并拒绝缺失依赖的种子包</param>
     /// <returns>安装后的软件清单与发布者指纹</returns>
     public async Task<(HarborPackageManifest Manifest, string PublisherKeyId)> InstallSystemSeedAsync(
         Stream hpkgStream,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool checkAptDependencies = false)
     {
-        var (entries, sigDoc, manifest) = ParseAndVerifyArchiveStructure(hpkgStream);
+        var (entries, sigDoc, manifest, isHeadless) = ParseAndVerifyArchiveStructureWithMetadata(hpkgStream);
         if (!SystemPackageWhitelist.IsSystemPackage(manifest.Id))
         {
             throw new HpkgInstallException(403, "hpkg_invalid_package", $"App '{manifest.Id}' is not in SystemPackageWhitelist");
@@ -692,6 +655,18 @@ public sealed partial class HpkgPackageInstaller
             throw new HpkgInstallException(403, "hpkg_untrusted_publisher", $"Untrusted system package publisher keyId: {sigDoc.KeyId}");
         }
 
+        if (checkAptDependencies && manifest.AptDependencies is { Count: > 0 })
+        {
+            var aptStatuses = await CheckAptDependenciesAsync(manifest.AptDependencies, ct);
+            if (aptStatuses.Any(s => !s.Satisfied))
+            {
+                throw new HpkgInstallException(
+                    StatusCodes.Status424FailedDependency,
+                    "hpkg_apt_dependency_unsatisfied",
+                    "Required host APT dependencies for system seed package are unsatisfied");
+            }
+        }
+
         var upgrade = await _coreDb.QueryScalarInt64Async("SELECT count(*) FROM installed_apps WHERE app_id=$id",
             p => p.AddWithValue("$id", manifest.Id), ct) != 0;
         using var pause = _supervisor.PauseDaemon(manifest.Id);
@@ -702,48 +677,9 @@ public sealed partial class HpkgPackageInstaller
             ? Path.GetFullPath(Path.Combine(_options.PrivateAppsDirectory, manifest.Id, manifest.Version))
             : null;
 
-        if (Directory.Exists(publicWebDir))
-        {
-            Directory.Delete(publicWebDir, recursive: true);
-        }
+        ExtractEntriesAtomically(entries, manifest, publicWebDir, privateServerDir);
 
-        Directory.CreateDirectory(publicWebDir);
-        if (privateServerDir is not null)
-        {
-            if (Directory.Exists(privateServerDir))
-            {
-                Directory.Delete(privateServerDir, recursive: true);
-            }
-
-            Directory.CreateDirectory(privateServerDir);
-        }
-
-        foreach (var (entryPath, content) in entries)
-        {
-            if (entryPath is "manifest.json" or "signature.json")
-            {
-                continue;
-            }
-
-            if (entryPath.StartsWith("web/", StringComparison.Ordinal))
-            {
-                WriteExtractedFile(publicWebDir, entryPath["web/".Length..], content, executable: false);
-            }
-            else if (entryPath.StartsWith("server/", StringComparison.Ordinal) && privateServerDir is not null)
-            {
-                var rel = entryPath["server/".Length..];
-                var isExec = manifest.Backend is not null &&
-                             (string.Equals(rel, manifest.Backend.Entrypoint, StringComparison.Ordinal) ||
-                              rel.EndsWith("/" + manifest.Backend.Entrypoint, StringComparison.Ordinal));
-                WriteExtractedFile(privateServerDir, rel, content, executable: isExec);
-            }
-            else
-            {
-                throw new HpkgInstallException(400, "hpkg_invalid_package", $"Unexpected entry prefix: {entryPath}");
-            }
-        }
-
-        var manifestCanonicalJson = JsonSerializer.Serialize(manifest, HarborAppSdkJsonContext.Default.HarborPackageManifest);
+        var manifestCanonicalJson = SerializeCanonicalManifest(manifest, isHeadless);
         var cleanGrants = manifest.Capabilities
             .Where(static c => !string.IsNullOrWhiteSpace(c))
             .Distinct(StringComparer.Ordinal)
@@ -984,9 +920,22 @@ public sealed partial class HpkgPackageInstaller
     internal static (SortedDictionary<string, byte[]> Entries, HarborPackageSignature Sig, HarborPackageManifest Manifest)
         ParseAndVerifyArchiveStructure(Stream hpkgStream)
     {
+        var (entries, sig, manifest, _) = ParseAndVerifyArchiveStructureWithMetadata(hpkgStream);
+        return (entries, sig, manifest);
+    }
+
+    /// <summary>
+    /// 解压并核验归档结构, 同时识别清单中声明的无头后台服务标记
+    /// </summary>
+    /// <param name="hpkgStream">归档流</param>
+    /// <returns>条目字典, 签名对象, 清单对象与无头服务标记元组</returns>
+    internal static (SortedDictionary<string, byte[]> Entries, HarborPackageSignature Sig, HarborPackageManifest Manifest, bool IsHeadless)
+        ParseAndVerifyArchiveStructureWithMetadata(Stream hpkgStream)
+    {
         SortedDictionary<string, byte[]> entries;
         HarborPackageSignature sigDoc;
         HarborPackageManifest manifest;
+        bool isHeadless;
 
         try
         {
@@ -1028,6 +977,7 @@ public sealed partial class HpkgPackageInstaller
                      ?? throw new HpkgInstallException(400, "hpkg_invalid_package", "Malformed signature.json");
             manifest = JsonSerializer.Deserialize(manifestBytes, HarborAppSdkJsonContext.Default.HarborPackageManifest)
                        ?? throw new HpkgInstallException(400, "hpkg_invalid_package", "Malformed manifest.json");
+            isHeadless = ReadHeadlessFlag(manifestBytes);
         }
         catch (Exception ex) when (ex is InvalidDataException or JsonException)
         {
@@ -1053,8 +1003,8 @@ public sealed partial class HpkgPackageInstaller
             }
         }
 
-        ValidateManifest(manifest, entries);
-        return (entries, sigDoc, manifest);
+        ValidateManifest(manifest, entries, isHeadless);
+        return (entries, sigDoc, manifest, isHeadless);
     }
 
     /// <summary>
@@ -1112,33 +1062,75 @@ public sealed partial class HpkgPackageInstaller
     }
 
     /// <summary>
-    /// 校验清单字段, 前端入口存在性与 APT 依赖规格合法性
+    /// 校验清单字段, 前端入口存在性, 无头后台服务约束与 APT 依赖规格合法性
     /// </summary>
     /// <param name="manifest">清单实例</param>
     /// <param name="entries">归档条目集合</param>
-    private static void ValidateManifest(HarborPackageManifest manifest, SortedDictionary<string, byte[]> entries)
+    /// <param name="isHeadless">是否声明为 headless 无界面后台服务包</param>
+    private static void ValidateManifest(
+        HarborPackageManifest manifest,
+        SortedDictionary<string, byte[]> entries,
+        bool isHeadless = false)
     {
-        if (manifest.SchemaVersion != 1 || manifest.Version == "." || manifest.DefaultSize == null ||
-            manifest.MinSize == null || manifest.Capabilities == null || string.IsNullOrWhiteSpace(manifest.WebEntry) ||
+        if (manifest.SchemaVersion != 1 || manifest.Version == "." ||
+            manifest.Capabilities == null ||
             !ValidExtensions(manifest.Widgets, manifest.FileHandlers, entries) ||
             string.IsNullOrWhiteSpace(manifest.Id) ||
             !AppIdRegex.IsMatch(manifest.Id) ||
             string.IsNullOrWhiteSpace(manifest.Name) ||
             string.IsNullOrWhiteSpace(manifest.Version) ||
             manifest.Version.Contains("..", StringComparison.Ordinal) ||
-            manifest.Version.IndexOfAny(['/', '\\']) >= 0 ||
-            manifest.DefaultSize.Width < 240 ||
-            manifest.DefaultSize.Height < 180 ||
-            manifest.MinSize.Width < 200 ||
-            manifest.MinSize.Height < 150)
+            manifest.Version.IndexOfAny(['/', '\\']) >= 0)
         {
             throw new HpkgInstallException(400, "hpkg_invalid_package", "Invalid manifest metadata");
         }
 
-        var webEntry = "web/" + manifest.WebEntry.TrimStart('/');
-        if (!entries.ContainsKey(webEntry))
+        if (isHeadless)
         {
-            throw new HpkgInstallException(400, "hpkg_invalid_package", $"Missing webEntry {webEntry}");
+            if (manifest.Backend is null)
+            {
+                throw new HpkgInstallException(400, "hpkg_invalid_package", "Headless package must declare a backend");
+            }
+
+            if (manifest.DefaultSize is not null &&
+                (manifest.DefaultSize.Width < 240 || manifest.DefaultSize.Height < 180))
+            {
+                throw new HpkgInstallException(400, "hpkg_invalid_package", "Invalid defaultSize");
+            }
+
+            if (manifest.MinSize is not null &&
+                (manifest.MinSize.Width < 200 || manifest.MinSize.Height < 150))
+            {
+                throw new HpkgInstallException(400, "hpkg_invalid_package", "Invalid minSize");
+            }
+
+            if (!string.IsNullOrWhiteSpace(manifest.WebEntry))
+            {
+                var optionalWebEntry = "web/" + manifest.WebEntry.TrimStart('/');
+                if (!entries.ContainsKey(optionalWebEntry))
+                {
+                    throw new HpkgInstallException(400, "hpkg_invalid_package", $"Missing webEntry {optionalWebEntry}");
+                }
+            }
+        }
+        else
+        {
+            if (manifest.DefaultSize == null ||
+                manifest.MinSize == null ||
+                string.IsNullOrWhiteSpace(manifest.WebEntry) ||
+                manifest.DefaultSize.Width < 240 ||
+                manifest.DefaultSize.Height < 180 ||
+                manifest.MinSize.Width < 200 ||
+                manifest.MinSize.Height < 150)
+            {
+                throw new HpkgInstallException(400, "hpkg_invalid_package", "Invalid manifest metadata");
+            }
+
+            var webEntry = "web/" + manifest.WebEntry.TrimStart('/');
+            if (!entries.ContainsKey(webEntry))
+            {
+                throw new HpkgInstallException(400, "hpkg_invalid_package", $"Missing webEntry {webEntry}");
+            }
         }
 
         if (manifest.Backend is not null)
@@ -1286,6 +1278,189 @@ public sealed partial class HpkgPackageInstaller
         }
 
         return Encoding.UTF8.GetBytes(sb.ToString());
+    }
+
+    /// <summary>
+    /// 从原始 manifest.json 字节中解析根级或 backend 下的 headless 布尔声明
+    /// </summary>
+    /// <param name="manifestBytes">manifest.json UTF-8 字节</param>
+    /// <returns>声明为无头后台服务时返回 true</returns>
+    private static bool ReadHeadlessFlag(byte[] manifestBytes)
+    {
+        using var doc = JsonDocument.Parse(manifestBytes);
+        var root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        if (root.TryGetProperty("headless", out var rootHeadless) && rootHeadless.ValueKind == JsonValueKind.True)
+        {
+            return true;
+        }
+
+        if (root.TryGetProperty("backend", out var backendEl) &&
+            backendEl.ValueKind == JsonValueKind.Object &&
+            backendEl.TryGetProperty("headless", out var backendHeadless) &&
+            backendHeadless.ValueKind == JsonValueKind.True)
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 序列化规范化清单 JSON 并确保 headless 标记在持久化记录中完整保留
+    /// </summary>
+    /// <param name="manifest">清单对象</param>
+    /// <param name="isHeadless">是否为无头后台服务</param>
+    /// <returns>规范化 JSON 字符串</returns>
+    private static string SerializeCanonicalManifest(HarborPackageManifest manifest, bool isHeadless)
+    {
+        var normalized = isHeadless && !manifest.Headless
+            ? manifest with { Headless = true }
+            : manifest;
+        return JsonSerializer.Serialize(normalized, HarborAppSdkJsonContext.Default.HarborPackageManifest);
+    }
+
+    /// <summary>
+    /// 将软件包全部条目先解包至同级暂存目录, 校验无误后再原子切换覆盖目标安装目录并在异常时自动回滚
+    /// </summary>
+    /// <param name="entries">归档内全部成员字节映射</param>
+    /// <param name="manifest">已验签清单对象</param>
+    /// <param name="publicWebDir">目标公开前端目录</param>
+    /// <param name="privateServerDir">可选目标私有后端目录</param>
+    private static void ExtractEntriesAtomically(
+        SortedDictionary<string, byte[]> entries,
+        HarborPackageManifest manifest,
+        string publicWebDir,
+        string? privateServerDir)
+    {
+        var suffix = Guid.NewGuid().ToString("N");
+        var publicParent = Path.GetDirectoryName(publicWebDir)!;
+        Directory.CreateDirectory(publicParent);
+        var publicStaging = Path.Combine(publicParent, $".staging-{Path.GetFileName(publicWebDir)}-{suffix}");
+        var publicBackup = Path.Combine(publicParent, $".backup-{Path.GetFileName(publicWebDir)}-{suffix}");
+
+        string? privateStaging = null;
+        string? privateBackup = null;
+        if (privateServerDir is not null)
+        {
+            var privateParent = Path.GetDirectoryName(privateServerDir)!;
+            Directory.CreateDirectory(privateParent);
+            privateStaging = Path.Combine(privateParent, $".staging-{Path.GetFileName(privateServerDir)}-{suffix}");
+            privateBackup = Path.Combine(privateParent, $".backup-{Path.GetFileName(privateServerDir)}-{suffix}");
+        }
+
+        var publicSwapped = false;
+        var privateSwapped = false;
+        try
+        {
+            Directory.CreateDirectory(publicStaging);
+            if (privateStaging is not null)
+            {
+                Directory.CreateDirectory(privateStaging);
+            }
+
+            foreach (var (entryPath, content) in entries)
+            {
+                if (entryPath is "manifest.json" or "signature.json")
+                {
+                    continue;
+                }
+
+                if (entryPath.StartsWith("web/", StringComparison.Ordinal))
+                {
+                    WriteExtractedFile(publicStaging, entryPath["web/".Length..], content, executable: false);
+                }
+                else if (entryPath.StartsWith("server/", StringComparison.Ordinal) && privateStaging is not null)
+                {
+                    var rel = entryPath["server/".Length..];
+                    var isExec = manifest.Backend is not null &&
+                                 (string.Equals(rel, manifest.Backend.Entrypoint, StringComparison.Ordinal) ||
+                                  rel.EndsWith("/" + manifest.Backend.Entrypoint, StringComparison.Ordinal));
+                    WriteExtractedFile(privateStaging, rel, content, executable: isExec);
+                }
+                else
+                {
+                    throw new HpkgInstallException(400, "hpkg_invalid_package", $"Unexpected entry prefix: {entryPath}");
+                }
+            }
+
+            if (Directory.Exists(publicWebDir))
+            {
+                Directory.Move(publicWebDir, publicBackup);
+            }
+
+            Directory.Move(publicStaging, publicWebDir);
+            publicSwapped = true;
+
+            if (privateServerDir is not null && privateStaging is not null && privateBackup is not null)
+            {
+                if (Directory.Exists(privateServerDir))
+                {
+                    Directory.Move(privateServerDir, privateBackup);
+                }
+
+                Directory.Move(privateStaging, privateServerDir);
+                privateSwapped = true;
+            }
+
+            SafeDeleteDirectory(publicBackup);
+            if (privateBackup is not null)
+            {
+                SafeDeleteDirectory(privateBackup);
+            }
+        }
+        catch
+        {
+            if (privateSwapped && privateServerDir is not null && privateBackup is not null)
+            {
+                SafeDeleteDirectory(privateServerDir);
+                if (Directory.Exists(privateBackup))
+                {
+                    Directory.Move(privateBackup, privateServerDir);
+                }
+            }
+
+            if (publicSwapped)
+            {
+                SafeDeleteDirectory(publicWebDir);
+                if (Directory.Exists(publicBackup))
+                {
+                    Directory.Move(publicBackup, publicWebDir);
+                }
+            }
+
+            SafeDeleteDirectory(publicStaging);
+            if (privateStaging is not null)
+            {
+                SafeDeleteDirectory(privateStaging);
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// 尽力递归删除临时或备份目录并忽略不存在错误
+    /// </summary>
+    /// <param name="directoryPath">待删除目录路径</param>
+    private static void SafeDeleteDirectory(string directoryPath)
+    {
+        if (!Directory.Exists(directoryPath))
+        {
+            return;
+        }
+
+        try
+        {
+            Directory.Delete(directoryPath, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
     }
 
     /// <summary>

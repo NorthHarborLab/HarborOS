@@ -2,6 +2,8 @@ using System.IO.Compression;
 using Harbor.Kernel.SystemTools;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Net;
+using System.Net.Sockets;
+using System.Net.WebSockets;
 using Harbor.Kernel.Core;
 using Harbor.Crypto;
 using Harbor.HostBridge;
@@ -77,12 +79,15 @@ public static class KernelApplication
             json.SerializerOptions.TypeInfoResolverChain.Insert(0, KernelJsonContext.Default);
         });
 
-        var keys = new MasterKeyProvider(options.SystemDatabaseDirectory);
+        var authTokenFile = ResolveHostAgentAuthTokenFile(builder.Configuration);
+        IHarborHostBridge hostBridge = UnixSocketHostClient.CreateFromTokenFile(options.HostAgentSocketPath, authTokenFile);
+        Harbor.Kernel.SystemTools.AiCliRpcClient.DefaultHostAgentAuthToken = (hostBridge as UnixSocketHostClient)?.AuthToken;
+        var keys = new MasterKeyProvider(options.SystemDatabaseDirectory, hostBridge);
         var ticketStore = new OneTimeTicketStore(keys.Tickets);
-        IHarborHostBridge hostBridge = new UnixSocketHostClient(options.HostAgentSocketPath);
 
         builder.Services.AddSingleton(options);
         builder.Services.AddSingleton(keys);
+        builder.Services.TryAddSingleton<ITidalExecutionGate>(_ => new TidalExecutionGate());
         builder.Services.AddSingleton(_ => new SqliteDatabase(Path.Combine(options.SystemDatabaseDirectory, "os_core.db")));
         foreach (var name in new[] { "Secrets", "Ops", "Ai" })
         {
@@ -112,6 +117,7 @@ public static class KernelApplication
         builder.Services.AddSingleton<TelegramNotificationService>();
         builder.Services.AddSingleton<AiCliService>();
         builder.Services.AddSingleton<KernelSdkSocketHost>();
+        builder.Services.AddSingleton(sp => sp.GetRequiredService<KernelSdkSocketHost>().EventBus);
         builder.Services.AddHostedService(sp => sp.GetRequiredService<KernelSdkSocketHost>());
         builder.Services.AddHostedService(sp => sp.GetRequiredService<AppProcessSupervisor>());
         builder.Services.AddSingleton<HpkgPackageInstaller>();
@@ -184,6 +190,8 @@ public static class KernelApplication
 
             ConfigurePipeline(app, options, coreDb, ticketStore, keys);
             CoreApi.Map(app, coreDb, keys, options, resolvedBridge);
+            CoreApi.MapGovernance(app, coreDb, keys, options, resolvedBridge);
+            CoreApi.MapSystemEvents(app, coreDb, keys, options, resolvedBridge);
             app.MapFallback("/{**path}", context => ServeShell(context, options.WebRootDirectory));
             return app;
         }
@@ -291,6 +299,14 @@ public static class KernelApplication
                 path.StartsWith("/_harbor/preview", StringComparison.OrdinalIgnoreCase))
             {
                 context.Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
+            }
+
+            if (!IsAllowedShellOriginRequest(context, options))
+            {
+                await KernelLocalizer.Error(context, StatusCodes.Status403Forbidden, "csrf_origin_forbidden")
+                    .ExecuteAsync(context)
+                    .ConfigureAwait(false);
                 return;
             }
 
@@ -542,15 +558,152 @@ public static class KernelApplication
     }
 
     /// <summary>
-    /// 将已通过预览会话校验的 HTTP 请求安全转发至宿主机 127.0.0.1 指定开发端口
+    /// 解析 HostAgent 共享认证令牌文件路径 (依次读取配置项, 环境变量与 systemd LoadCredential 目录)
+    /// </summary>
+    /// <param name="configuration">应用配置根</param>
+    /// <returns>存在时返回令牌文件路径, 否则返回空</returns>
+    private static string? ResolveHostAgentAuthTokenFile(IConfiguration configuration)
+    {
+        var configured = configuration["Harbor:HostAgentAuthTokenFile"];
+        if (!string.IsNullOrWhiteSpace(configured))
+        {
+            return configured.Trim();
+        }
+
+        var envPath = Environment.GetEnvironmentVariable("HARBOR_HOST_AGENT_AUTH_TOKEN_FILE");
+        if (!string.IsNullOrWhiteSpace(envPath))
+        {
+            return envPath.Trim();
+        }
+
+        var credsDir = Environment.GetEnvironmentVariable("CREDENTIALS_DIRECTORY");
+        if (!string.IsNullOrWhiteSpace(credsDir))
+        {
+            var candidate = Path.Combine(credsDir, "host-agent-token");
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// 对 :81 主管理源上的状态变更接口与 WebSocket 升级请求执行严格 Origin/Referer CSRF 边界校验 (防御 RFC 6265 跨端口 Cookie 越权)
+    /// </summary>
+    /// <param name="context">当前 HTTP 请求上下文</param>
+    /// <param name="options">微内核三源端口配置</param>
+    /// <returns>允许放行时返回 true, 跨源或伪造来源返回 false</returns>
+    internal static bool IsAllowedShellOriginRequest(HttpContext context, KernelOptions options)
+    {
+        var method = context.Request.Method;
+        var isSafeMethod = HttpMethods.IsGet(method) ||
+                           HttpMethods.IsHead(method) ||
+                           HttpMethods.IsOptions(method) ||
+                           HttpMethods.IsTrace(method);
+        var isWebSocket = context.WebSockets.IsWebSocketRequest ||
+                          string.Equals(context.Request.Headers.Upgrade.ToString(), "websocket", StringComparison.OrdinalIgnoreCase);
+
+        if (isSafeMethod && !isWebSocket)
+        {
+            return true;
+        }
+
+        var expectedScheme = string.IsNullOrWhiteSpace(context.Request.Scheme)
+            ? "http"
+            : context.Request.Scheme.ToLowerInvariant();
+        var expectedHost = context.Request.Host.Host;
+        var expectedPort = context.Request.Host.Port ??
+                           (context.Connection.LocalPort > 0
+                               ? context.Connection.LocalPort
+                               : (expectedScheme == "https" ? 443 : options.ShellPort));
+
+        var rawOrigin = context.Request.Headers.Origin.ToString().Trim();
+        if (!string.IsNullOrEmpty(rawOrigin))
+        {
+            if (string.Equals(rawOrigin, "null", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            return MatchesExpectedOrigin(rawOrigin, expectedScheme, expectedHost, expectedPort);
+        }
+
+        var fetchSite = context.Request.Headers["Sec-Fetch-Site"].ToString().Trim();
+        if (string.Equals(fetchSite, "cross-site", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var rawReferer = context.Request.Headers.Referer.ToString().Trim();
+        if (!string.IsNullOrEmpty(rawReferer))
+        {
+            return MatchesExpectedOrigin(rawReferer, expectedScheme, expectedHost, expectedPort);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// 比较请求携带的 Origin 或 Referer URI 是否与当前主管理源协议, 主机与精确端口完全一致
+    /// </summary>
+    /// <param name="rawUri">Origin 或 Referer 原始头文本</param>
+    /// <param name="expectedScheme">期望协议 (http 或 https)</param>
+    /// <param name="expectedHost">期望主机名或 IP</param>
+    /// <param name="expectedPort">期望精确端口号</param>
+    /// <returns>完全匹配时返回 true</returns>
+    private static bool MatchesExpectedOrigin(
+        string rawUri,
+        string expectedScheme,
+        string expectedHost,
+        int expectedPort)
+    {
+        if (!Uri.TryCreate(rawUri, UriKind.Absolute, out var uri))
+        {
+            return false;
+        }
+
+        var scheme = uri.Scheme.ToLowerInvariant();
+        if (scheme is not ("http" or "https"))
+        {
+            return false;
+        }
+
+        if (!string.Equals(scheme, expectedScheme, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var actualHost = uri.Host.Trim('[', ']');
+        var targetHost = expectedHost.Trim('[', ']');
+        if (!string.Equals(actualHost, targetHost, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var actualPort = uri.IsDefaultPort
+            ? (scheme == "https" ? 443 : 80)
+            : uri.Port;
+        return actualPort == expectedPort;
+    }
+
+    /// <summary>
+    /// 将已通过预览会话校验的 HTTP 或 WebSocket/HMR 请求安全转发至宿主机 127.0.0.1 指定开发端口
     /// </summary>
     /// <param name="context">当前 HTTP 请求上下文</param>
     /// <param name="targetPort">目标本地回环端口</param>
     /// <returns>异步转发任务</returns>
     private static async Task ProxyLoopbackDevPreviewAsync(HttpContext context, int targetPort)
     {
-        var client = context.RequestServices.GetRequiredService<HttpClient>();
         var pathAndQuery = (context.Request.Path.Value ?? "/") + context.Request.QueryString.Value;
+        if (context.WebSockets.IsWebSocketRequest)
+        {
+            await ProxyLoopbackDevPreviewWebSocketAsync(context, targetPort, pathAndQuery).ConfigureAwait(false);
+            return;
+        }
+
+        var client = context.RequestServices.GetRequiredService<HttpClient>();
         var upstreamUri = new Uri($"http://127.0.0.1:{targetPort}{pathAndQuery}");
         using var forward = new HttpRequestMessage(new HttpMethod(context.Request.Method), upstreamUri);
 
@@ -567,7 +720,10 @@ public static class KernelApplication
         {
             if (string.Equals(header.Key, "Host", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(header.Key, "Cookie", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(header.Key, "Authorization", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(header.Key, "Proxy-Authorization", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(header.Key, "Connection", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(header.Key, "Upgrade", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(header.Key, "Transfer-Encoding", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(header.Key, "Content-Type", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(header.Key, "Content-Length", StringComparison.OrdinalIgnoreCase))
@@ -600,7 +756,8 @@ public static class KernelApplication
             foreach (var header in upstream.Headers)
             {
                 if (!string.Equals(header.Key, "Transfer-Encoding", StringComparison.OrdinalIgnoreCase) &&
-                    !string.Equals(header.Key, "Connection", StringComparison.OrdinalIgnoreCase))
+                    !string.Equals(header.Key, "Connection", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(header.Key, "Set-Cookie", StringComparison.OrdinalIgnoreCase))
                 {
                     context.Response.Headers[header.Key] = header.Value.ToArray();
                 }
@@ -608,7 +765,8 @@ public static class KernelApplication
 
             foreach (var header in upstream.Content.Headers)
             {
-                if (!string.Equals(header.Key, "Transfer-Encoding", StringComparison.OrdinalIgnoreCase))
+                if (!string.Equals(header.Key, "Transfer-Encoding", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(header.Key, "Set-Cookie", StringComparison.OrdinalIgnoreCase))
                 {
                     context.Response.Headers[header.Key] = header.Value.ToArray();
                 }
@@ -618,6 +776,112 @@ public static class KernelApplication
             {
                 await upstream.Content.CopyToAsync(context.Response.Body, context.RequestAborted).ConfigureAwait(false);
             }
+        }
+    }
+
+    /// <summary>
+    /// 在 :83 开发预览源上建立去凭据的 WebSocket/HMR 双向帧中继连接至 127.0.0.1 目标开发服
+    /// </summary>
+    /// <param name="context">当前 WebSocket 升级 HTTP 上下文</param>
+    /// <param name="targetPort">目标本地回环端口</param>
+    /// <param name="pathAndQuery">请求路径与查询字符串</param>
+    /// <returns>双向中继任务</returns>
+    private static async Task ProxyLoopbackDevPreviewWebSocketAsync(
+        HttpContext context,
+        int targetPort,
+        string pathAndQuery)
+    {
+        // 严格校验 Origin, 防止同站点 :82 包源或跨站页面劫持活跃开发预览 WebSocket
+        var origin = context.Request.Headers.Origin.ToString();
+        if (!string.IsNullOrWhiteSpace(origin))
+        {
+            var expectedScheme = context.Request.IsHttps ? "https" : "http";
+            var expectedHost = context.Request.Host.Host;
+            var expectedPort = context.Request.Host.Port ?? (context.Request.IsHttps ? 443 : 80);
+            if (!MatchesExpectedOrigin(origin, expectedScheme, expectedHost, expectedPort))
+            {
+                await KernelLocalizer.Error(context, 403, "preview_origin_forbidden")
+                    .ExecuteAsync(context)
+                    .ConfigureAwait(false);
+                return;
+            }
+        }
+
+        using var upstream = new ClientWebSocket();
+        foreach (var protocol in context.WebSockets.WebSocketRequestedProtocols)
+        {
+            if (!string.IsNullOrWhiteSpace(protocol))
+            {
+                upstream.Options.AddSubProtocol(protocol);
+            }
+        }
+
+        upstream.Options.SetRequestHeader("Origin", $"http://127.0.0.1:{targetPort}");
+        var upstreamUri = new Uri($"ws://127.0.0.1:{targetPort}{pathAndQuery}");
+        try
+        {
+            await upstream.ConnectAsync(upstreamUri, context.RequestAborted).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is WebSocketException or HttpRequestException or SocketException)
+        {
+            await KernelLocalizer.Error(context, 502, "preview_upstream_unreachable")
+                .ExecuteAsync(context)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        using var downstream = await context.WebSockets
+            .AcceptWebSocketAsync(upstream.SubProtocol)
+            .ConfigureAwait(false);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+
+        var clientToUpstream = RelayPreviewWebSocketAsync(downstream, upstream, stop.Token);
+        var upstreamToClient = RelayPreviewWebSocketAsync(upstream, downstream, stop.Token);
+        await Task.WhenAny(clientToUpstream, upstreamToClient).ConfigureAwait(false);
+        stop.CancelAfter(1000);
+        await Task.WhenAll(clientToUpstream, upstreamToClient).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+    }
+
+    /// <summary>
+    /// 按原始帧类型与分片边界单向转发开发预览 WebSocket 消息
+    /// </summary>
+    /// <param name="source">源 WebSocket 连接</param>
+    /// <param name="destination">目标 WebSocket 连接</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>单向中继任务</returns>
+    private static async Task RelayPreviewWebSocketAsync(
+        WebSocket source,
+        WebSocket destination,
+        CancellationToken ct)
+    {
+        var buffer = new byte[65536];
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                var result = await source.ReceiveAsync(buffer.AsMemory(), ct).ConfigureAwait(false);
+                if (result.MessageType == WebSocketMessageType.Close)
+                {
+                    if (destination.State is WebSocketState.Open or WebSocketState.CloseReceived)
+                    {
+                        await destination.CloseOutputAsync(
+                            source.CloseStatus ?? WebSocketCloseStatus.NormalClosure,
+                            source.CloseStatusDescription,
+                            ct).ConfigureAwait(false);
+                    }
+
+                    return;
+                }
+
+                await destination.SendAsync(
+                    buffer.AsMemory(0, result.Count),
+                    result.MessageType,
+                    result.EndOfMessage,
+                    ct).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or IOException or ObjectDisposedException)
+        {
         }
     }
 

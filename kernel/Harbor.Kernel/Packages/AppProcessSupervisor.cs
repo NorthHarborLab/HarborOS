@@ -33,8 +33,9 @@ public sealed record RunningAppSession(string AppId, string Version, int Pid, st
 /// <param name="options">内核配置</param>
 /// <param name="coreDb">核心数据库</param>
 /// <param name="logger">监管日志</param>
+/// <param name="hostBridge">可选宿主机特权守护桥接客户端</param>
 public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDatabase coreDb,
-    ILogger<AppProcessSupervisor> logger) : IHostedService, IAsyncDisposable
+    ILogger<AppProcessSupervisor> logger, IHarborHostBridge? hostBridge = null) : IHostedService, IAsyncDisposable
 {
     /// <summary>
     /// 单次启动拥有的进程与连接池
@@ -263,13 +264,7 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
             WorkingDirectory = data.FullName, UseShellExecute = false,
             RedirectStandardOutput = true, RedirectStandardError = true
         };
-        if (spec.MaxMemoryMb is > 0 && File.Exists("/usr/bin/prlimit"))
-        {
-            start.FileName = "/usr/bin/prlimit";
-            start.ArgumentList.Add($"--as={spec.MaxMemoryMb.Value * 1048576L}");
-            start.ArgumentList.Add("--");
-            start.ArgumentList.Add(exe);
-        }
+        ConfigureResourceQuotaStartInfo(start, exe, spec);
         HostEnvironmentSanitizer.Sanitize(start, new Dictionary<string, string>
         {
             [HarborAppHost.EnvAppSocket] = socket,
@@ -277,6 +272,7 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
             [HarborAppHost.EnvKernelSdkSocket] = options.KernelSdkSocketPath,
             [HarborAppHost.EnvInstanceToken] = token
         });
+        StripSensitiveKernelEnvironment(start);
 
         var client = new HttpClient(new SocketsHttpHandler
         {
@@ -454,6 +450,220 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
     public async Task StopAppAsync(string appId, CancellationToken ct = default)
     {
         await StopUnderGateAsync(appId, false, ct);
+    }
+
+    /// <summary>
+    /// 使用 SIGSTOP 即时冻结指定正在运行的应用后端进程或进程组
+    /// </summary>
+    /// <param name="appId">软件标识</param>
+    /// <param name="ct">取消信号</param>
+    /// <returns>成功冻结运行中后端时返回 true</returns>
+    public Task<bool> PauseAppAsync(string appId, CancellationToken ct = default) =>
+        ControlRunningAppAsync(appId, "freeze", 19, ct);
+
+    /// <summary>
+    /// 使用 SIGCONT 恢复已被冻结的应用后端进程或进程组
+    /// </summary>
+    /// <param name="appId">软件标识</param>
+    /// <param name="ct">取消信号</param>
+    /// <returns>成功恢复运行中后端时返回 true</returns>
+    public Task<bool> ResumeAppAsync(string appId, CancellationToken ct = default) =>
+        ControlRunningAppAsync(appId, "resume", 18, ct);
+
+    /// <summary>
+    /// 使用 SIGKILL 对应用后端进程组执行即时急停并清理套接字注册表
+    /// </summary>
+    /// <param name="appId">软件标识</param>
+    /// <param name="ct">取消信号</param>
+    /// <returns>命中运行中实例并发送急停信号时返回 true</returns>
+    public async Task<bool> KillAppGroupAsync(string appId, CancellationToken ct = default)
+    {
+        var signaled = await ControlRunningAppAsync(appId, "kill-group", 9, ct).ConfigureAwait(false);
+        await RemoveAsync(appId).ConfigureAwait(false);
+        return signaled;
+    }
+
+    /// <summary>
+    /// 为应用后端进程配置基于 cgroup v2 (systemd-run --scope) 或 prlimit 回退的 CPU 与内存硬配额
+    /// </summary>
+    /// <param name="start">待配置的进程启动信息</param>
+    /// <param name="executable">应用后端可执行文件绝对路径</param>
+    /// <param name="spec">清单声明的后端运行规格</param>
+    /// <param name="forceSystemdScope">可选测试覆写开关 (为空时自动探测宿主机 systemd 作用域可用性)</param>
+    public static void ConfigureResourceQuotaStartInfo(
+        ProcessStartInfo start,
+        string executable,
+        HarborAppBackendSpec spec,
+        bool? forceSystemdScope = null)
+    {
+        ArgumentNullException.ThrowIfNull(start);
+        ArgumentException.ThrowIfNullOrWhiteSpace(executable);
+        ArgumentNullException.ThrowIfNull(spec);
+
+        var hasCpuQuota = spec.CpuQuotaPercent is > 0;
+        var hasMemoryLimit = spec.MaxMemoryMb is > 0;
+        if (!hasCpuQuota && !hasMemoryLimit)
+        {
+            return;
+        }
+
+        var isRoot = OperatingSystem.IsLinux() && LinuxPeerCredentials.GetCurrentEffectiveUid() == 0;
+        var useSystemdScope = forceSystemdScope ?? CanUseSystemdScope(isRoot);
+        if (useSystemdScope)
+        {
+            start.FileName = "/usr/bin/systemd-run";
+            start.ArgumentList.Clear();
+            if (!isRoot)
+            {
+                start.ArgumentList.Add("--user");
+            }
+
+            start.ArgumentList.Add("--scope");
+            start.ArgumentList.Add("--quiet");
+            start.ArgumentList.Add("--collect");
+
+            if (hasCpuQuota)
+            {
+                start.ArgumentList.Add("-p");
+                start.ArgumentList.Add($"CPUQuota={spec.CpuQuotaPercent!.Value}%");
+            }
+
+            if (hasMemoryLimit)
+            {
+                var maxMb = spec.MaxMemoryMb!.Value;
+                if (maxMb >= 32)
+                {
+                    var highMb = Math.Max(16, (int)Math.Round(maxMb * 0.85));
+                    start.ArgumentList.Add("-p");
+                    start.ArgumentList.Add($"MemoryHigh={highMb}M");
+                }
+
+                start.ArgumentList.Add("-p");
+                start.ArgumentList.Add($"MemoryMax={maxMb}M");
+            }
+
+            start.ArgumentList.Add("--");
+            start.ArgumentList.Add(executable);
+            return;
+        }
+
+        if (hasMemoryLimit && File.Exists("/usr/bin/prlimit"))
+        {
+            start.FileName = "/usr/bin/prlimit";
+            start.ArgumentList.Clear();
+            start.ArgumentList.Add($"--as={spec.MaxMemoryMb!.Value * 1048576L}");
+            start.ArgumentList.Add("--");
+            start.ArgumentList.Add(executable);
+        }
+    }
+
+    /// <summary>
+    /// 从子进程启动环境中彻底剥离内核 HostAgent 认证令牌与 systemd 凭据目录变量
+    /// </summary>
+    /// <param name="start">子进程启动信息</param>
+    public static void StripSensitiveKernelEnvironment(ProcessStartInfo start)
+    {
+        ArgumentNullException.ThrowIfNull(start);
+        var toRemove = new List<string>();
+        foreach (var key in start.Environment.Keys)
+        {
+            if (string.Equals(key, "HARBOR_HOST_AGENT_AUTH_TOKEN", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(key, "HARBOR_HOST_AGENT_AUTH_TOKEN_FILE", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(key, "Harbor__HostAgentAuthTokenFile", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(key, "CREDENTIALS_DIRECTORY", StringComparison.OrdinalIgnoreCase) ||
+                key.Contains("HOST_AGENT_AUTH", StringComparison.OrdinalIgnoreCase) ||
+                key.Contains("HOSTAGENTAUTH", StringComparison.OrdinalIgnoreCase))
+            {
+                toRemove.Add(key);
+            }
+        }
+
+        foreach (var key in toRemove)
+        {
+            start.Environment.Remove(key);
+        }
+    }
+
+    /// <summary>
+    /// 检测当前进程环境是否可通过 systemd-run 创建瞬态 cgroup v2 作用域
+    /// </summary>
+    /// <param name="isRoot">是否以 root 身份使用系统总线</param>
+    /// <returns>可用时返回 true</returns>
+    private static bool CanUseSystemdScope(bool isRoot)
+    {
+        if (!OperatingSystem.IsLinux() || !File.Exists("/usr/bin/systemd-run"))
+        {
+            return false;
+        }
+
+        if (isRoot)
+        {
+            return File.Exists("/run/systemd/private") || File.Exists("/run/dbus/system_bus_socket");
+        }
+
+        var runtimeDir = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");
+        if (string.IsNullOrWhiteSpace(runtimeDir))
+        {
+            runtimeDir = $"/run/user/{LinuxPeerCredentials.GetCurrentEffectiveUid()}";
+        }
+
+        return File.Exists(Path.Combine(runtimeDir, "systemd", "private")) ||
+               File.Exists(Path.Combine(runtimeDir, "bus"));
+    }
+
+    /// <summary>
+    /// 向运行中的应用后端进程组发送冻结, 恢复或急停控制信号 (优先经 HostAgent, 不可用时直调 POSIX kill)
+    /// </summary>
+    /// <param name="appId">软件标识</param>
+    /// <param name="action">控制动作名称</param>
+    /// <param name="signalNumber">POSIX 信号编号</param>
+    /// <param name="ct">取消信号</param>
+    /// <returns>投递成功返回 true</returns>
+    private async Task<bool> ControlRunningAppAsync(string appId, string action, int signalNumber, CancellationToken ct)
+    {
+        int pid;
+        lock (registry)
+        {
+            if (!instances.TryGetValue(appId, out var entry) || entry.Child.HasExited)
+            {
+                return false;
+            }
+
+            pid = entry.Child.Id;
+        }
+
+        if (hostBridge is { IsSocketPresent: true })
+        {
+            try
+            {
+                var payload = JsonSerializer.Serialize(
+                    new HostProcessControlPayload(pid, action, UseProcessGroup: true),
+                    HostBridgeJsonContext.Default.HostProcessControlPayload);
+                var result = await hostBridge.InvokeAsync(
+                    "host.process.control",
+                    payload,
+                    HostBridgeJsonContext.Default.HostProcessControlResult,
+                    ct).ConfigureAwait(false);
+                if (result.Ok)
+                {
+                    return true;
+                }
+            }
+            catch (HostBridgeException ex)
+            {
+                logger.LogDebug(ex, "HostAgent process control fallback for {AppId} ({Action})", appId, action);
+            }
+        }
+
+        if (!OperatingSystem.IsLinux())
+        {
+            return false;
+        }
+
+        var pgid = LinuxProcessControl.GetProcessGroupId(pid);
+        var selfPgid = LinuxProcessControl.GetProcessGroupId(Environment.ProcessId);
+        var target = pgid > 1 && pgid != selfPgid ? -pgid : pid;
+        return LinuxProcessControl.TrySendSignal(target, signalNumber, out _);
     }
 
     /// <summary>

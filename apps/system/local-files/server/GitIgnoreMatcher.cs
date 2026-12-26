@@ -60,12 +60,24 @@ internal sealed class GitIgnoreMatcher
     private readonly IgnoreRule[] _rules;
 
     /// <summary>
+    /// 是否无条件排除当前目录及全部后代路径
+    /// </summary>
+    private readonly bool _excludeSubtree;
+
+    /// <summary>
+    /// 获取当前匹配器是否触发整棵子树无条件排除
+    /// </summary>
+    internal bool IsSubtreeExcluded => _excludeSubtree;
+
+    /// <summary>
     /// 初始化忽略规则匹配器
     /// </summary>
     /// <param name="rules">已解析的规则列表</param>
-    private GitIgnoreMatcher(IgnoreRule[] rules)
+    /// <param name="excludeSubtree">是否无条件排除整棵子树</param>
+    private GitIgnoreMatcher(IgnoreRule[] rules, bool excludeSubtree = false)
     {
         _rules = rules;
+        _excludeSubtree = excludeSubtree;
     }
 
     /// <summary>
@@ -91,6 +103,11 @@ internal sealed class GitIgnoreMatcher
     /// <returns>被忽略时返回真</returns>
     internal bool IsIgnored(string relativePath, bool isDirectory)
     {
+        if (_excludeSubtree)
+        {
+            return true;
+        }
+
         if (_rules.Length == 0 || string.IsNullOrEmpty(relativePath))
         {
             return false;
@@ -119,7 +136,7 @@ internal sealed class GitIgnoreMatcher
     }
 
     /// <summary>
-    /// 读取指定目录下的 .gitignore 与 .harborignore 并返回追加局部规则后的子匹配器
+    /// 读取指定目录下的 .nomedia、.gitignore 与 .harborignore 并返回子匹配器
     /// </summary>
     /// <param name="directoryFullPath">当前目录绝对路径</param>
     /// <param name="directoryRelativePath">当前目录相对于扫描根的路径</param>
@@ -130,6 +147,16 @@ internal sealed class GitIgnoreMatcher
         string directoryRelativePath,
         bool respectGitignore)
     {
+        if (_excludeSubtree)
+        {
+            return this;
+        }
+
+        if (HasUnconditionalSubtreeExclusion(directoryFullPath))
+        {
+            return new GitIgnoreMatcher(_rules, excludeSubtree: true);
+        }
+
         if (!respectGitignore)
         {
             return this;
@@ -173,6 +200,37 @@ internal sealed class GitIgnoreMatcher
         Array.Copy(_rules, merged, _rules.Length);
         extra.CopyTo(merged, _rules.Length);
         return new GitIgnoreMatcher(merged);
+    }
+
+    /// <summary>
+    /// 检查目录是否包含 .nomedia 或零字节 .harborignore 以无条件排除整棵子树
+    /// </summary>
+    /// <param name="directoryFullPath">当前目录绝对路径</param>
+    /// <returns>命中无条件排除标记时返回真</returns>
+    private static bool HasUnconditionalSubtreeExclusion(string directoryFullPath)
+    {
+        foreach (var marker in new[] { ".nomedia", ".harborignore" })
+        {
+            var candidate = Path.Combine(directoryFullPath, marker);
+            try
+            {
+                using var info = new LinuxFileNode(candidate);
+                if (!info.Regular || info.Stat.Links != 1)
+                {
+                    continue;
+                }
+
+                if (marker == ".nomedia" || info.Stat.Size == 0)
+                {
+                    return true;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FileFault)
+            {
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

@@ -1,0 +1,180 @@
+using Harbor.AppSdk;
+using Xunit;
+
+namespace Harbor.Files.Server.Tests;
+
+/// <summary>
+/// 验证忽略规则短路、隐私盲区隔离与内容摘要去重及重命名继承行为
+/// </summary>
+public sealed class LocalFilesDataFixTests : IDisposable
+{
+    /// <summary>
+    /// 隔离测试使用的临时根目录
+    /// </summary>
+    private readonly string _tempRoot;
+
+    /// <summary>
+    /// 初始化测试临时主目录与服务数据目录
+    /// </summary>
+    public LocalFilesDataFixTests()
+    {
+        _tempRoot = Path.Combine(Path.GetTempPath(), "harbor-files-tests-" + Guid.NewGuid().ToString("N"));
+        var dataDir = Path.Combine(_tempRoot, "app-data");
+        Directory.CreateDirectory(dataDir);
+        Environment.SetEnvironmentVariable(HarborAppHost.EnvAppDataDir, dataDir);
+    }
+
+    /// <summary>
+    /// 清理临时目录
+    /// </summary>
+    public void Dispose()
+    {
+        try
+        {
+            if (Directory.Exists(_tempRoot))
+            {
+                Directory.Delete(_tempRoot, true);
+            }
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    /// <summary>
+    /// 创建指向指定测试主目录的文件执行器
+    /// </summary>
+    /// <param name="home">测试主目录</param>
+    /// <returns>受控文件执行器</returns>
+    private static HostLocalFileExecutor CreateExecutor(string home) => new(new HostFileOperationRequest
+    {
+        HomeDirectory = home,
+        Operation = HostFileOperationKind.List,
+        ShowHidden = true,
+        Sudo = false
+    });
+
+    /// <summary>
+    /// 验证零字节 .harborignore 即使在关闭 respectGitignore 时仍无条件排除整棵子树
+    /// </summary>
+    [Fact]
+    public void EmptyHarborIgnore_ShortCircuitsSubtreeEvenWhenRespectGitignoreIsFalse()
+    {
+        var dir = Path.Combine(_tempRoot, "empty-ignore");
+        Directory.CreateDirectory(dir);
+        File.WriteAllBytes(Path.Combine(dir, ".harborignore"), []);
+        File.WriteAllText(Path.Combine(dir, "secret.txt"), "hidden");
+
+        var rootMatcher = GitIgnoreMatcher.Parse("");
+        var childMatcher = rootMatcher.ExtendForDirectory(dir, "empty-ignore", respectGitignore: false);
+
+        Assert.True(childMatcher.IsSubtreeExcluded);
+        Assert.True(childMatcher.IsIgnored("empty-ignore/secret.txt", isDirectory: false));
+    }
+
+    /// <summary>
+    /// 验证 .nomedia 标记即使在关闭 respectGitignore 时仍无条件排除整棵子树
+    /// </summary>
+    [Fact]
+    public void NoMediaMarker_ShortCircuitsSubtreeUnconditionally()
+    {
+        var dir = Path.Combine(_tempRoot, "media-off");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, ".nomedia"), "");
+        File.WriteAllText(Path.Combine(dir, "photo.jpg"), "bytes");
+
+        var rootMatcher = GitIgnoreMatcher.Parse("");
+        var childMatcher = rootMatcher.ExtendForDirectory(dir, "media-off", respectGitignore: false);
+
+        Assert.True(childMatcher.IsSubtreeExcluded);
+        Assert.True(childMatcher.IsIgnored("media-off/photo.jpg", isDirectory: false));
+    }
+
+    /// <summary>
+    /// 验证新增隐私盲区会立即清除既有索引行并拒绝列表与路径访问
+    /// </summary>
+    [Fact]
+    public void PrivacyExclusion_PurgesExistingIndexRowsAndBlocksAccess()
+    {
+        var home = Path.Combine(_tempRoot, "home-privacy");
+        var secretDir = Path.Combine(home, "private");
+        var publicDir = Path.Combine(home, "docs");
+        Directory.CreateDirectory(secretDir);
+        Directory.CreateDirectory(publicDir);
+        var secretFile = Path.Combine(secretDir, "diary.txt");
+        var publicFile = Path.Combine(publicDir, "notes.txt");
+        File.WriteAllText(secretFile, "top secret");
+        File.WriteAllText(publicFile, "hello");
+
+        var executor = CreateExecutor(home);
+        using var index = new FileIndex(42, home, executor, sudo: false);
+        index.Scan(home, watch: false, CancellationToken.None);
+
+        Assert.NotNull(index.ReadEntryMeta(secretFile));
+        Assert.NotNull(index.ReadEntryMeta(publicFile));
+
+        var added = index.AddPrivacyExclusion(secretDir, "personal");
+        Assert.True(added["purgedEntries"]!.GetValue<long>() >= 1);
+        Assert.Null(index.ReadEntryMeta(secretFile));
+        Assert.NotNull(index.ReadEntryMeta(publicFile));
+
+        var checkedExec = new HostLocalFileExecutor(new HostFileOperationRequest
+        {
+            HomeDirectory = home,
+            Operation = HostFileOperationKind.ReadContent,
+            Path = secretFile,
+            ShowHidden = true
+        }, index);
+        var fault = Assert.Throws<FileFault>(() => checkedExec.Execute());
+        Assert.Equal("file_privacy_excluded", fault.ErrorCode);
+
+        var listing = new HostLocalFileExecutor(new HostFileOperationRequest
+        {
+            HomeDirectory = home,
+            Operation = HostFileOperationKind.List,
+            Path = home,
+            ShowHidden = true
+        }, index).Execute();
+        Assert.DoesNotContain(listing.List!.Items, item => item.Path == secretDir);
+        Assert.Contains(listing.List!.Items, item => item.Path == publicDir);
+    }
+
+    /// <summary>
+    /// 验证未变更文件跳过 SHA-256 重算且重命名后可通过 content_sha256 继承元数据
+    /// </summary>
+    [Fact]
+    public void ContentSha256_SkipsUnchangedRehashAndCarriesMetadataOnRename()
+    {
+        var home = Path.Combine(_tempRoot, "home-sha");
+        Directory.CreateDirectory(home);
+        var originalPath = Path.Combine(home, "report.txt");
+        File.WriteAllText(originalPath, "deterministic content for hash test");
+
+        var executor = CreateExecutor(home);
+        using var index = new FileIndex(7, home, executor, sudo: false);
+
+        index.Scan(home, watch: false, CancellationToken.None);
+        var firstMeta = index.ReadEntryMeta(originalPath);
+        Assert.NotNull(firstMeta);
+        Assert.NotNull(firstMeta.Value.ContentSha256);
+        Assert.Equal(1, index.LastScanHashesComputed);
+        Assert.Equal(0, index.LastScanHashesSkipped);
+
+        index.SetEntryMetadata(originalPath, """{"tag":"important"}""");
+
+        // 未改变大小和修改时间时应直接跳过重算
+        index.Scan(home, watch: false, CancellationToken.None);
+        Assert.Equal(0, index.LastScanHashesComputed);
+        Assert.Equal(1, index.LastScanHashesSkipped);
+
+        // 重命名文件后应通过 content_sha256 继承既有元数据
+        var renamedPath = Path.Combine(home, "report-final.txt");
+        File.Move(originalPath, renamedPath);
+        index.Scan(home, watch: false, CancellationToken.None);
+        var renamedMeta = index.ReadEntryMeta(renamedPath);
+        Assert.NotNull(renamedMeta);
+        Assert.Equal(firstMeta.Value.ContentSha256, renamedMeta.Value.ContentSha256);
+        Assert.Equal("""{"tag":"important"}""", renamedMeta.Value.MetadataJson);
+        Assert.Equal(1, index.LastScanRenamesMatched);
+    }
+}
