@@ -408,6 +408,7 @@ const DESKTOP_EVENTS = new Set<unknown>([
   "dev-session-stream",
   "theme-changed",
   "timezone-changed",
+  "locale-changed",
   "visibility",
   "session-ended",
   "storage-invalidated",

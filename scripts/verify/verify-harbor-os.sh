@@ -10,8 +10,8 @@ fi
 export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 
 echo "==> Running C# Roslyn AST guards (XML comments, style, Native AOT & SQLite boundary)"
-bash scripts/verify/csharp-xml-comments.sh
-bash scripts/verify/csharp-style.sh
+bash scripts/verify/csharp-xml-comments.sh --roots kernel sdk tests apps
+bash scripts/verify/csharp-style.sh --roots kernel sdk tests apps
 bash scripts/verify/aot-boundary.sh
 
 echo "==> Running Vue 3 desktop checks, SDK build, shell build, and 23 T0 system apps"
@@ -43,8 +43,11 @@ cp -r web/.artifacts/system-packages kernel/Harbor.Kernel/bin/Release/net11.0/li
 dotnet publish kernel/Harbor.HostAgent/Harbor.HostAgent.csproj -c Release -r linux-x64 --no-restore
 dotnet publish sdk/Harbor.Packager/Harbor.Packager.csproj -c Release -r linux-x64 --no-restore
 
-echo "==> Exporting SDK artifacts and verifying isolated full-stack .hpkg package (apps/harbor-devkit)"
+echo "==> Exporting SDK artifacts and verifying all 7 isolated full-stack .hpkg packages"
 bash scripts/sdk/export-sdk-artifacts.sh
-bash apps/harbor-devkit/build-hpkg.sh
+for app in harbor-devkit harbor-apiman harbor-db harbor-docker harbor-ladder harbor-code harbor-agent; do
+  echo "--> Building apps/${app}"
+  bash "apps/${app}/build-hpkg.sh"
+done
 
 echo "All HarborOS backend, Vue 3 frontend, and Native AOT verification gates passed."

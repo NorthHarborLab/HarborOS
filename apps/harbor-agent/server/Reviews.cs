@@ -159,6 +159,8 @@ internal sealed partial class Agent
                 return new JsonObject { ["sessionId"] = id, ["status"] = "empty", ["revision"] = 0, ["latestSequence"] = Get("session", id).Num("latestSequence") };
             case "projectTeam" when args[1]!.Str("action") == "snapshot":
                 return new JsonObject { ["projectId"] = args[0]!.ToString(), ["revision"] = 0, ["members"] = new JsonArray(), ["unavailable"] = true };
+            case "listSshKeys":
+                return new JsonObject { ["sshDirectory"] = "", ["items"] = new JsonArray(), ["total"] = 0 };
             default:
                 throw new NotSupportedException();
         }

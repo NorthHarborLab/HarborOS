@@ -659,7 +659,11 @@ async function chooseSecret(): Promise<void> {
               </span>
 
               <span v-if="tab.response.httpVersion" class="ac-meta-tag ac-mono">
-                HTTP/{{ tab.response.httpVersion }}
+                {{
+                  tab.response.httpVersion.toUpperCase().startsWith("HTTP/")
+                    ? tab.response.httpVersion
+                    : `HTTP/${tab.response.httpVersion}`
+                }}
               </span>
 
               <span class="ac-timing-chip ac-num"

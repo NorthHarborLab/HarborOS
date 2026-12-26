@@ -55,6 +55,7 @@ nohup "${BIN_DIR}/harbor-kernel" \
   --Harbor:DataDirectory="${DATA_DIR}" \
   --Harbor:HostAgentSocketPath="${AGENT_SOCK}" \
   --Harbor:WebRootDirectory="${BIN_DIR}/wwwroot" \
+  --Harbor:SystemPackagesDirectory="${BIN_DIR}/system-packages" \
   > "${LOG_DIR}/kernel.log" 2>&1 &
 echo $! > "${RUNTIME_DIR}/harbor-kernel.pid"
 
@@ -71,9 +72,16 @@ echo ""
 PACKAGER_PUB="${ROOT_DIR}/sdk/Harbor.Packager/bin/Release/net11.0/linux-x64/publish/harbor-packager"
 PRIV_PEM="${DATA_DIR}/system/local-publisher-private.pem"
 PUB_PEM="${DATA_DIR}/system/local-publisher-public.pem"
-if [[ -x "${PACKAGER_PUB}" && -f "${PRIV_PEM}" && -f "${PUB_PEM}" && -d "${ROOT_DIR}/apps/harbor-devkit/stage" ]]; then
+if [[ -x "${PACKAGER_PUB}" && -f "${PRIV_PEM}" && -f "${PUB_PEM}" ]]; then
   mkdir -p "${DATA_DIR}/package-repo"
-  "${PACKAGER_PUB}" pack "${ROOT_DIR}/apps/harbor-devkit/stage" "${DATA_DIR}/package-repo/harbor-devkit-1.0.0.hpkg" "${PRIV_PEM}" "${PUB_PEM}" >/dev/null
+  for app in harbor-devkit harbor-apiman harbor-db harbor-docker harbor-ladder harbor-code harbor-agent; do
+    stage_dir="${ROOT_DIR}/apps/${app}/stage"
+    if [[ -d "${stage_dir}" ]]; then
+      out_hpkg="${DATA_DIR}/package-repo/${app}-1.0.0.hpkg"
+      "${PACKAGER_PUB}" pack "${stage_dir}" "${out_hpkg}" "${PRIV_PEM}" "${PUB_PEM}" >/dev/null
+      "${PACKAGER_PUB}" verify "${out_hpkg}" "${PUB_PEM}" >/dev/null
+    fi
+  done
 fi
 
 echo "HarborOS running on 0.0.0.0:81 (Shell), 0.0.0.0:82 (Package Sandbox), 0.0.0.0:83 (DevPreview)"

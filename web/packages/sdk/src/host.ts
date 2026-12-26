@@ -448,7 +448,10 @@ export function createDesktopHost(options: DesktopHostOptions) {
       case "fileHandlers.list":
         exactKeys(params, ["extension", "isDirectory"]);
         return requireCapability(options.fileHandlers).list({
-          extension: optionalString(params.extension, "extension"),
+          extension:
+            typeof params.extension === "string" && params.extension.length > 0
+              ? params.extension
+              : undefined,
           isDirectory: typeof params.isDirectory === "boolean" ? params.isDirectory : undefined,
         });
       case "fileHandlers.openWith":

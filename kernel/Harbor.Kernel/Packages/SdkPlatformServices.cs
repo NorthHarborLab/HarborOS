@@ -1,5 +1,4 @@
 using Harbor.AppSdk;
-using Harbor.Kernel.Core;
 using Harbor.Sqlite;
 using System.Diagnostics;
 using System.Globalization;
@@ -78,6 +77,31 @@ public sealed partial class KernelSdkSocketHost
     }
 
     /// <summary>
+    /// 判断目标路径是否指向 HarborOS 内核或个人索引受保护数据库
+    /// </summary>
+    /// <param name="targetPath">规范化目标路径</param>
+    /// <returns>命中受保护系统库时返回 true</returns>
+    private bool IsProtectedSystemDatabase(string targetPath)
+    {
+        var full = Path.GetFullPath(targetPath);
+        var dataRoot = Path.GetFullPath(options.DataDirectory).TrimEnd(Path.DirectorySeparatorChar);
+        if (string.Equals(full, dataRoot, StringComparison.Ordinal) ||
+            full.StartsWith(dataRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        var normalized = full.Replace('\\', '/');
+        if (normalized.EndsWith("-wal", StringComparison.OrdinalIgnoreCase) ||
+            normalized.EndsWith("-shm", StringComparison.OrdinalIgnoreCase))
+        {
+            normalized = normalized[..^4];
+        }
+
+        return normalized.EndsWith("/.harbor/local-file-index.db", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
     /// 在通过 file-grants.realpath 能力与受保护库校验后返回授权文件真实路径
     /// </summary>
     /// <param name="ctx">HTTP 上下文</param>
@@ -88,7 +112,7 @@ public sealed partial class KernelSdkSocketHost
         var grant = fileGrants.Resolve(ctx.Request.RouteValues["token"]!.ToString()!, identity.AppId);
         var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
         if (grant is null || (caller is not null && (caller.AccountId.ToString(CultureInfo.InvariantCulture) != grant.AccountId ||
-            (caller.LinuxUid is not null && caller.LinuxUid != grant.LinuxUid))) || CoreApi.ProtectedDatabase(grant.TargetPath))
+            (caller.LinuxUid is not null && caller.LinuxUid != grant.LinuxUid))) || IsProtectedSystemDatabase(grant.TargetPath))
         {
             return Error(ctx, 403, "path_forbidden");
         }

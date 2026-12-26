@@ -841,11 +841,12 @@ async function applyIncomingParams(params?: DesktopOpenParams | null): Promise<v
   if (!intent && params.intent !== "open-sqlite-file") return;
   try {
     const path = intent?.filePath || String(params.name ?? params.path ?? "");
+    const parentDir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) || "/" : undefined;
     const token = typeof params.grantToken === "string" ? params.grantToken : undefined;
     if (/\.sql$/i.test(path)) {
       const grant =
         token ||
-        (await client.dialogs.openFile({ accept: [".sql"], initialPath: path }))?.grantToken;
+        (await client.dialogs.openFile({ accept: [".sql"], initialPath: parentDir }))?.grantToken;
       if (!grant) return;
       pendingScript = (await api.readScript(grant)).text;
       openPendingScript();
@@ -857,7 +858,7 @@ async function applyIncomingParams(params?: DesktopOpenParams | null): Promise<v
       (
         await client.dialogs.openFile({
           accept: [".db", ".sqlite", ".sqlite3"],
-          initialPath: path || undefined,
+          initialPath: parentDir,
         })
       )?.grantToken;
     if (grant) await handleAdhocModalSubmit(grant);

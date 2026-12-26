@@ -219,6 +219,7 @@ const toast = ref<{ id: number; type: "success" | "error"; message: string } | u
 let toastSeq = 0;
 let toastTimer: number | undefined;
 let stopWindowOpened: (() => void) | undefined;
+let stopVisibility: (() => void) | undefined;
 let prefetchedDirectoryList: DesktopLocalFileList | null = null;
 let pendingRevealPath: string | null = null;
 
@@ -1369,7 +1370,9 @@ async function queryHandlersForKey(
   isDirectory: boolean,
 ): Promise<DesktopMatchedFileHandler[]> {
   try {
-    const items = await client.fileHandlers.list({ extension, isDirectory });
+    const items = await client.fileHandlers.list(
+      isDirectory ? { isDirectory: true } : { extension, isDirectory: false },
+    );
     rowHandlersCache.value = { ...rowHandlersCache.value, [key]: items };
     return items;
   } catch {
@@ -1400,12 +1403,20 @@ watch(
   { flush: "post" },
 );
 
+function invalidateFileHandlersCache(): void {
+  rowHandlersCache.value = {};
+  if (isBucketView.value) return;
+  void queryHandlersForKey("__dir__", "", true);
+}
+
 async function loadMatchedFileHandlers(extension: string, isDirectory: boolean): Promise<void> {
   const expected = ++handlerQueryGeneration;
   matchedFileHandlers.value = [];
   if (isBucketView.value) return;
   try {
-    const items = await client.fileHandlers.list({ extension, isDirectory });
+    const items = await client.fileHandlers.list(
+      isDirectory ? { isDirectory: true } : { extension, isDirectory: false },
+    );
     if (expected === handlerQueryGeneration) matchedFileHandlers.value = items;
   } catch {
     if (expected === handlerQueryGeneration) matchedFileHandlers.value = [];
@@ -2589,7 +2600,13 @@ onMounted(async () => {
   window.addEventListener("click", closeContextMenu);
   window.addEventListener("resize", closeContextMenu);
   stopWindowOpened = client.onWindowOpened((params) => {
+    invalidateFileHandlersCache();
     handleIncomingWindowParams(params);
+  });
+  stopVisibility = client.on("visibility", (event) => {
+    if (event && typeof event === "object" && "visible" in event && event.visible === true) {
+      invalidateFileHandlersCache();
+    }
   });
   try {
     const context = await client.ready();
@@ -2629,6 +2646,7 @@ onBeforeUnmount(() => {
   transfers.dispose();
   window.removeEventListener("resize", closeContextMenu);
   stopWindowOpened?.();
+  stopVisibility?.();
   window.removeEventListener("keydown", onKeyDown);
   window.removeEventListener("click", closeContextMenu);
   if (sudoTicker !== undefined) window.clearInterval(sudoTicker);

@@ -130,6 +130,56 @@ public sealed partial class KernelSdkSocketHost
     }
 
     /// <summary>
+    /// 将裸可执行程序名按受控路径列表解析为绝对路径
+    /// </summary>
+    /// <param name="executable">原始可执行程序名或绝对路径</param>
+    /// <param name="caller">可选调用者身份用于探测个人工具目录</param>
+    /// <returns>解析后的绝对路径或原始输入</returns>
+    private static string ResolveExecutablePath(string executable, HarborCallerIdentity? caller)
+    {
+        if (string.IsNullOrWhiteSpace(executable) || Path.IsPathFullyQualified(executable))
+        {
+            return executable;
+        }
+
+        if (executable.Contains('/') || executable.Contains('\\') || executable.Contains('\0'))
+        {
+            return executable;
+        }
+
+        var searchDirs = new List<string>();
+        var pathEnv = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+        foreach (var dir in pathEnv.Split(':', StringSplitOptions.RemoveEmptyEntries))
+        {
+            searchDirs.Add(dir);
+        }
+
+        if (caller?.LinuxUid is { } callerUid)
+        {
+            var home = new LinuxPasswdReader(shadowPath: null).FindByUid(checked((int)callerUid))?.HomeDirectory;
+            if (!string.IsNullOrWhiteSpace(home))
+            {
+                searchDirs.Add(Path.Combine(home, ".local", "bin"));
+            }
+        }
+
+        searchDirs.Add("/usr/local/bin");
+        searchDirs.Add("/usr/bin");
+        searchDirs.Add("/bin");
+
+        foreach (var dir in searchDirs)
+        {
+            var candidate = Path.Combine(dir, executable);
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return executable;
+    }
+
+    /// <summary>
     /// 将命令参数与服务端确定的身份发送至代理
     /// </summary>
     /// <param name="ctx">当前请求上下文</param>
@@ -139,7 +189,9 @@ public sealed partial class KernelSdkSocketHost
     {
         var input = await Input(ctx, Sdk.HarborSdkHostExecRequest);
         var timeout = Math.Clamp(input.TimeoutSeconds ?? 30, 1, 300);
-        var payload = new HostSdkExecPayload(input.Executable, input.Arguments.ToArray(), input.WorkingDirectory ?? identity.DataDirectory,
+        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+        var executable = ResolveExecutablePath(input.Executable, caller);
+        var payload = new HostSdkExecPayload(executable, input.Arguments.ToArray(), input.WorkingDirectory ?? identity.DataDirectory,
             timeout, ExecutionUid(ctx, identity.AppId, input.RunAsCallerUid));
         var json = HostBridgeJsonContext.Default;
         var client = agent is UnixSocketHostClient or null ? new UnixSocketHostClient(options.HostAgentSocketPath, TimeSpan.FromSeconds(timeout + 5)) : agent;

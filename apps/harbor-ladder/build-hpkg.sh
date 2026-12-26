@@ -22,6 +22,7 @@ dotnet publish "$root/server/Harbor.Ladder.Server.csproj" -c Release -r linux-x6
 rm -rf -- "$stage"
 mkdir -p "$stage/server/linux-x64"
 install -m 755 "$root/server/bin/Release/net11.0/linux-x64/publish/harbor-ladder-server" "$stage/server/linux-x64/"
+install -m 644 "$root/server/bin/Release/net11.0/linux-x64/publish/libe_sqlite3.so" "$stage/server/linux-x64/"
 cp -R "$root/web/dist" "$stage/web"
 cp "$root/manifest.json" "$stage/manifest.json"
 
