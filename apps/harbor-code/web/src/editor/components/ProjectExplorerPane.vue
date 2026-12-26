@@ -120,6 +120,8 @@ watch(
       :can-write="canWrite && !readOnly"
       :api="panelApi"
       :active-file-path="activeFilePath"
+      :changes="changes"
+      :git-colors="preferences.gitColors"
       :revision="panelRevision"
       @open-file="(path, reveal) => emit('open-file', path, reveal)"
       @refresh-explorer="emit('refresh-explorer')"

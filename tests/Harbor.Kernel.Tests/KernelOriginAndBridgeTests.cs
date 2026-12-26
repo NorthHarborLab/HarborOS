@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Text.Json;
 using Harbor.AppSdk;
@@ -156,6 +157,89 @@ public sealed class KernelOriginAndBridgeTests
 
             using var apiOnPackageOrigin = await client.GetAsync("http://192.168.31.88:82/desktop-config.json");
             Assert.Equal(HttpStatusCode.NotFound, apiOnPackageOrigin.StatusCode);
+        }
+        finally
+        {
+            DeleteTempDirectory(tempDir);
+        }
+    }
+
+    /// <summary>
+    /// 验证 :82 软件包沙箱源对大型 WebAssembly 静态资产按 Accept-Encoding 启用 GZip 与 Brotli 流式压缩并保持字节无损还原
+    /// </summary>
+    /// <returns>异步验证任务</returns>
+    [Fact]
+    public async Task PackageOriginCompressesLargeWasmAssetsWithGzipAndBrotli()
+    {
+        var tempDir = CreateTempDirectory();
+        try
+        {
+            var dataDir = Path.Combine(tempDir, "kernel-data");
+            var assetsDir = Path.Combine(dataDir, "public-packages", "harbor-code", "1.1.0", "assets", "csharp");
+            Directory.CreateDirectory(assetsDir);
+
+            var payload = new byte[64 * 1024];
+            for (var i = 0; i < payload.Length; i++)
+            {
+                payload[i] = (byte)(i % 64);
+            }
+
+            var wasmPath = Path.Combine(assetsDir, "sample.wasm");
+            await File.WriteAllBytesAsync(wasmPath, payload);
+
+            await using var app = await KernelApplication.BuildInitializedAsync(
+                [],
+                opts =>
+                {
+                    opts.DataDirectory = dataDir;
+                },
+                bindKestrelPorts: false,
+                configureBuilder: b => b.WebHost.UseTestServer());
+            await app.StartAsync();
+
+            using var client = app.GetTestClient();
+            const string url = "http://192.168.31.88:82/packages/harbor-code/1.1.0/assets/csharp/sample.wasm";
+
+            using var gzipReq = new HttpRequestMessage(HttpMethod.Get, url);
+            gzipReq.Headers.Add("Accept-Encoding", "gzip, deflate");
+            using var gzipResp = await client.SendAsync(gzipReq);
+            Assert.Equal(HttpStatusCode.OK, gzipResp.StatusCode);
+            Assert.Equal("application/wasm", gzipResp.Content.Headers.ContentType?.MediaType);
+            Assert.Contains("gzip", gzipResp.Content.Headers.ContentEncoding);
+            Assert.Contains("Accept-Encoding", gzipResp.Headers.Vary);
+            var gzipWire = await gzipResp.Content.ReadAsByteArrayAsync();
+            Assert.True(gzipWire.Length < payload.Length / 4);
+            using (var gzipStream = new GZipStream(new MemoryStream(gzipWire), CompressionMode.Decompress))
+            {
+                using (var decoded = new MemoryStream())
+                {
+                    await gzipStream.CopyToAsync(decoded);
+                    Assert.Equal(payload, decoded.ToArray());
+                }
+            }
+
+            using var brReq = new HttpRequestMessage(HttpMethod.Get, url);
+            brReq.Headers.Add("Accept-Encoding", "gzip, deflate, br");
+            using var brResp = await client.SendAsync(brReq);
+            Assert.Equal(HttpStatusCode.OK, brResp.StatusCode);
+            Assert.Contains("br", brResp.Content.Headers.ContentEncoding);
+            var brWire = await brResp.Content.ReadAsByteArrayAsync();
+            Assert.True(brWire.Length < payload.Length / 4);
+            using (var brStream = new BrotliStream(new MemoryStream(brWire), CompressionMode.Decompress))
+            {
+                using (var decoded = new MemoryStream())
+                {
+                    await brStream.CopyToAsync(decoded);
+                    Assert.Equal(payload, decoded.ToArray());
+                }
+            }
+
+            using var plainReq = new HttpRequestMessage(HttpMethod.Get, url);
+            plainReq.Headers.Add("Accept-Encoding", "br;q=0, gzip;q=0");
+            using var plainResp = await client.SendAsync(plainReq);
+            Assert.Equal(HttpStatusCode.OK, plainResp.StatusCode);
+            Assert.Empty(plainResp.Content.Headers.ContentEncoding);
+            Assert.Equal(payload, await plainResp.Content.ReadAsByteArrayAsync());
         }
         finally
         {

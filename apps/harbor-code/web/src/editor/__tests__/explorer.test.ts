@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { DesktopDevGitFileStatus } from "@harbor/desktop-sdk";
 import type { FlattenedTreeRow } from "../definitions/types";
-import { explorerRows } from "../helpers/explorer";
+import { buildGitStatusMap, explorerRows } from "../helpers/explorer";
 import { gitStatusTone } from "../definitions/constants";
 
 function row(relativePath: string, depth: number, expanded = false): FlattenedTreeRow {
@@ -72,4 +72,59 @@ it("冲突不标为新增或缺失，不改动原文件记录", () => {
   const [first] = explorerRows([item], [{ ...deletion("old.ts"), conflicted: true }]);
   expect(gitStatusTone(first?.entry.gitStatus)).toBe("warning");
   expect(item.entry.gitStatus).toBeNull();
+});
+it("将修改、新增、未跟踪和删除状态同步并聚合到文件与父目录", () => {
+  const files: DesktopDevGitFileStatus[] = [
+    {
+      path: "src/app/Main.cs",
+      originalPath: null,
+      indexStatus: " ",
+      worktreeStatus: "M",
+      staged: false,
+      unstaged: true,
+      conflicted: false,
+      untracked: false,
+    },
+    {
+      path: "src/new/Added.cs",
+      originalPath: null,
+      indexStatus: "A",
+      worktreeStatus: " ",
+      staged: true,
+      unstaged: false,
+      conflicted: false,
+      untracked: false,
+    },
+    {
+      path: "src/new/Untracked.cs",
+      originalPath: null,
+      indexStatus: "?",
+      worktreeStatus: "?",
+      staged: false,
+      unstaged: false,
+      conflicted: false,
+      untracked: true,
+    },
+    deletion("src/removed/Gone.cs"),
+  ];
+  const map = buildGitStatusMap(files);
+  expect(map.get("src/app/Main.cs")).toBe("M");
+  expect(map.get("src/app")).toBe("M");
+  expect(map.get("src/new/Added.cs")).toBe("A");
+  expect(map.get("src/new/Untracked.cs")).toBe("??");
+  expect(map.get("src/new")).toBe("A");
+  expect(map.get("src/removed")).toBe("D");
+  expect(map.get("src")).toBe("M");
+
+  const srcRow = row("src", 0, true);
+  const mainRow = row("src/app/Main.cs", 2, false);
+  const addedRow = row("src/new/Added.cs", 2, false);
+  const result = explorerRows([srcRow, row("src/app", 1, true), mainRow, addedRow], files);
+  expect(result.find((r) => r.entry.relativePath === "src")?.entry.gitStatus).toBe("M");
+  expect(result.find((r) => r.entry.relativePath === "src/app/Main.cs")?.entry.gitStatus).toBe("M");
+  expect(result.find((r) => r.entry.relativePath === "src/new/Added.cs")?.entry.gitStatus).toBe(
+    "A",
+  );
+  expect(result.find((r) => r.entry.relativePath === "src/removed/Gone.cs")?.missing).toBe(true);
+  expect(mainRow.entry.gitStatus).toBeNull();
 });

@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using Harbor.Kernel.SystemTools;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Net;
@@ -405,17 +406,14 @@ public static class KernelApplication
         var isImmutableAsset = parts[2].StartsWith("assets/", StringComparison.Ordinal);
         context.Response.StatusCode = StatusCodes.Status200OK;
         context.Response.ContentType = ResolveStaticContentType(targetFile);
-        context.Response.ContentLength = fileInfo.Length;
         context.Response.Headers["X-Content-Type-Options"] = "nosniff";
         context.Response.Headers["Cross-Origin-Resource-Policy"] = "cross-origin";
         context.Response.Headers.CacheControl = isImmutableAsset
             ? "public, max-age=31536000, immutable"
             : "no-cache";
 
-        if (isGet)
-        {
-            await context.Response.SendFileAsync(targetFile, context.RequestAborted).ConfigureAwait(false);
-        }
+        await WriteStaticFileResponseAsync(context, targetFile, fileInfo.Length, isGet, context.RequestAborted)
+            .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -701,12 +699,142 @@ public static class KernelApplication
 
         context.Response.StatusCode = 200;
         context.Response.ContentType = ResolveStaticContentType(file);
-        context.Response.ContentLength = new FileInfo(file).Length;
         context.Response.Headers.CacheControl = "no-cache";
         context.Response.Headers.XContentTypeOptions = "nosniff";
-        if (get)
+        var fileInfo = new FileInfo(file);
+        await WriteStaticFileResponseAsync(context, file, fileInfo.Length, get, context.RequestAborted)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 按客户端协商编码写出静态文件响应, 对大于 1 KiB 的可压缩文本与 WASM 资产启用流式 Brotli 或 GZip 压缩
+    /// </summary>
+    /// <param name="context">当前 HTTP 上下文</param>
+    /// <param name="targetFile">目标静态文件绝对路径</param>
+    /// <param name="fileLength">原始文件字节长度</param>
+    /// <param name="isGet">当前请求是否为 GET (非 HEAD)</param>
+    /// <param name="ct">请求取消令牌</param>
+    /// <returns>异步响应写出任务</returns>
+    private static async Task WriteStaticFileResponseAsync(
+        HttpContext context,
+        string targetFile,
+        long fileLength,
+        bool isGet,
+        CancellationToken ct)
+    {
+        var compressible = fileLength >= 1024 && IsCompressibleStaticFile(targetFile);
+        if (compressible)
         {
-            await context.Response.SendFileAsync(file, context.RequestAborted);
+            context.Response.Headers.Vary = "Accept-Encoding";
         }
+
+        var encoding = isGet && compressible
+            ? NegotiateStaticCompression(context.Request.Headers.AcceptEncoding.ToString())
+            : null;
+        if (encoding is null)
+        {
+            context.Response.ContentLength = fileLength;
+            if (isGet)
+            {
+                await context.Response.SendFileAsync(targetFile, ct).ConfigureAwait(false);
+            }
+
+            return;
+        }
+
+        context.Response.Headers.ContentEncoding = encoding;
+        await using var source = new FileStream(
+            targetFile,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.Read,
+            bufferSize: 65536,
+            useAsync: true);
+        if (string.Equals(encoding, "br", StringComparison.Ordinal))
+        {
+            await using var brotli = new BrotliStream(context.Response.Body, CompressionLevel.Fastest, leaveOpen: true);
+            await source.CopyToAsync(brotli, 65536, ct).ConfigureAwait(false);
+            await brotli.FlushAsync(ct).ConfigureAwait(false);
+            return;
+        }
+
+        await using var gzip = new GZipStream(context.Response.Body, CompressionLevel.Fastest, leaveOpen: true);
+        await source.CopyToAsync(gzip, 65536, ct).ConfigureAwait(false);
+        await gzip.FlushAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 判断静态文件扩展名是否适合进行 HTTP 响应压缩
+    /// </summary>
+    /// <param name="filePath">静态文件路径</param>
+    /// <returns>是否属于可压缩文本或 WebAssembly 资产</returns>
+    private static bool IsCompressibleStaticFile(string filePath)
+    {
+        var ext = Path.GetExtension(filePath).ToLowerInvariant();
+        return ext is ".wasm" or ".js" or ".mjs" or ".css" or ".json" or ".svg" or ".html" or ".txt";
+    }
+
+    /// <summary>
+    /// 解析请求头 Accept-Encoding 并优先选择 br 其次 gzip
+    /// </summary>
+    /// <param name="acceptEncoding">客户端提交的 Accept-Encoding 请求头原文</param>
+    /// <returns>协商得到的编码名称 (br 或 gzip), 若不支持则返回 null</returns>
+    private static string? NegotiateStaticCompression(string acceptEncoding)
+    {
+        if (string.IsNullOrWhiteSpace(acceptEncoding))
+        {
+            return null;
+        }
+
+        var acceptsBrotli = false;
+        var acceptsGzip = false;
+        foreach (var rawToken in acceptEncoding.Split(',', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var segments = rawToken.Split(';', StringSplitOptions.RemoveEmptyEntries);
+            if (segments.Length == 0)
+            {
+                continue;
+            }
+
+            var encoding = segments[0].Trim();
+            var disabled = false;
+            for (var i = 1; i < segments.Length; i++)
+            {
+                var param = segments[i].Trim();
+                if (param.StartsWith("q=", StringComparison.OrdinalIgnoreCase) &&
+                    double.TryParse(param.AsSpan(2), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var q) &&
+                    q <= 0)
+                {
+                    disabled = true;
+                    break;
+                }
+            }
+
+            if (disabled)
+            {
+                continue;
+            }
+
+            if (string.Equals(encoding, "br", StringComparison.OrdinalIgnoreCase))
+            {
+                acceptsBrotli = true;
+            }
+            else if (string.Equals(encoding, "gzip", StringComparison.OrdinalIgnoreCase))
+            {
+                acceptsGzip = true;
+            }
+        }
+
+        if (acceptsBrotli)
+        {
+            return "br";
+        }
+
+        if (acceptsGzip)
+        {
+            return "gzip";
+        }
+
+        return null;
     }
 }

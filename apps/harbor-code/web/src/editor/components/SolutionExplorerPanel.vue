@@ -3,6 +3,7 @@ import type {
   DesktopDevEditorTreeEntry,
   DesktopDevEditorTreeQuery,
   DesktopDevEditorTreeResult,
+  DesktopDevGitFileStatus,
 } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import TextInput from "@harbor/desktop-sdk/ui/TextInput.vue";
@@ -55,6 +56,7 @@ import {
 import { computed, ref, watch } from "vue";
 import { gitStatusTone } from "../definitions/constants";
 import FileIcon from "../extensions/FileIcon.vue";
+import { buildGitStatusMap } from "../helpers/explorer";
 import { useGitMenu, type GitAction, type MenuEvent } from "../helpers/gitMenu";
 import {
   buildSolutionFolderTree,
@@ -223,6 +225,7 @@ type FlatSolutionRow =
       project: SolutionProject;
       projectKind: SolutionProjectKind;
       expanded: boolean;
+      gitStatus: string | null;
     }
   | {
       kind: "dependencies";
@@ -274,6 +277,7 @@ type FlatSolutionRow =
       special: SpecialFolderKind;
       expanded: boolean;
       dimmed: boolean;
+      gitStatus: string | null;
     }
   | {
       kind: "fs-file";
@@ -282,6 +286,8 @@ type FlatSolutionRow =
       entry: DesktopDevEditorTreeEntry;
       dimmed: boolean;
       active: boolean;
+      gitStatus: string | null;
+      missing?: boolean;
     };
 
 const props = defineProps<{
@@ -289,6 +295,8 @@ const props = defineProps<{
   canWrite: boolean;
   api: SolutionExplorerApi;
   activeFilePath?: string | null;
+  changes?: readonly DesktopDevGitFileStatus[];
+  gitColors?: boolean;
   revision?: number;
 }>();
 
@@ -673,6 +681,46 @@ function folderHasMatch(node: SolutionFolderNode<SolutionProject>): boolean {
   return node.folders.some((child) => folderHasMatch(child));
 }
 
+const gitColorsEnabled = computed(() => props.gitColors !== false);
+const gitStatusMap = computed(() => buildGitStatusMap(props.changes ?? []));
+const deletedPaths = computed(() => {
+  const result: string[] = [];
+  for (const file of props.changes ?? []) {
+    if (file.conflicted) continue;
+    const idx = (file.indexStatus ?? "").trim().toUpperCase();
+    const wt = (file.worktreeStatus ?? "").trim().toUpperCase();
+    if (idx !== "D" && wt !== "D") continue;
+    const normalized = file.path.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+    if (normalized) result.push(normalized);
+  }
+  result.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+  return result;
+});
+
+function resolveEntryGitStatus(entry: DesktopDevEditorTreeEntry): string | null {
+  if (entry.isIgnored) {
+    return null;
+  }
+  const normalized = entry.relativePath.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+  return gitStatusMap.value.get(normalized) ?? entry.gitStatus ?? null;
+}
+
+function rowGitTone(row: FlatSolutionRow): "warning" | "success" | "danger" | "info" | "neutral" {
+  if (!gitColorsEnabled.value) {
+    return "neutral";
+  }
+  if (row.kind === "project") {
+    return gitStatusTone(row.gitStatus);
+  }
+  if (row.kind === "fs-dir" || row.kind === "fs-file") {
+    if (row.entry.isIgnored) {
+      return "neutral";
+    }
+    return gitStatusTone(row.gitStatus);
+  }
+  return "neutral";
+}
+
 const visibleRows = computed<FlatSolutionRow[]>(() => {
   const rows: FlatSolutionRow[] = [];
   const q = normalizedFilter.value;
@@ -688,8 +736,17 @@ const visibleRows = computed<FlatSolutionRow[]>(() => {
       return;
     }
     const entries = filterProjectDirectoryEntries(raw, projectPath, showAllFiles.value);
+    const presentDirs = new Set<string>();
+    const presentFiles = new Set<string>();
     for (const entry of entries) {
+      const normalized = entry.relativePath.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+      if (entry.kind === "directory") {
+        presentDirs.add(normalized);
+      } else {
+        presentFiles.add(normalized);
+      }
       const dimmed = entry.isIgnored || /^(bin|obj)$/i.test(entry.name);
+      const gitStatus = resolveEntryGitStatus(entry);
       if (entry.kind === "directory") {
         const expanded = isDirExpanded(entry.relativePath);
         rows.push({
@@ -700,6 +757,7 @@ const visibleRows = computed<FlatSolutionRow[]>(() => {
           special: classifySpecialFolder(entry.name),
           expanded,
           dimmed,
+          gitStatus,
         });
         if (expanded) {
           pushDirectoryEntries(entry.relativePath, projectPath, depth + 1);
@@ -715,8 +773,46 @@ const visibleRows = computed<FlatSolutionRow[]>(() => {
           entry,
           dimmed,
           active: activePath === entry.relativePath,
+          gitStatus,
         });
       }
+    }
+
+    const prefix = dirPath ? `${dirPath.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "")}/` : "";
+    for (const path of deletedPaths.value) {
+      if (prefix && !path.startsWith(prefix)) continue;
+      if (presentFiles.has(path)) continue;
+      const tail = prefix ? path.slice(prefix.length) : path;
+      if (!tail) continue;
+      const slash = tail.indexOf("/");
+      if (slash > 0) {
+        const firstChildDir = prefix + tail.slice(0, slash);
+        if (presentDirs.has(firstChildDir)) {
+          continue;
+        }
+      }
+      if (q && !matchesFilter(tail) && !matchesFilter(path)) {
+        continue;
+      }
+      rows.push({
+        kind: "fs-file",
+        key: `deleted::${path}`,
+        depth,
+        entry: {
+          name: tail,
+          relativePath: path,
+          kind: "file",
+          sizeBytes: 0,
+          updatedAt: "",
+          gitStatus: "D",
+          isIgnored: false,
+          hasChildren: false,
+        },
+        dimmed: false,
+        active: false,
+        gitStatus: "D",
+        missing: true,
+      });
     }
   };
 
@@ -728,6 +824,12 @@ const visibleRows = computed<FlatSolutionRow[]>(() => {
       }
     }
     const expanded = isProjectExpanded(project.relativePath);
+    const projDir = projectDirectoryOf(project.relativePath);
+    const projRel = project.relativePath.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+    const projGitStatus =
+      (projDir ? gitStatusMap.value.get(projDir) : undefined) ??
+      gitStatusMap.value.get(projRel) ??
+      null;
     rows.push({
       kind: "project",
       key: `proj::${project.relativePath}`,
@@ -735,6 +837,7 @@ const visibleRows = computed<FlatSolutionRow[]>(() => {
       project,
       projectKind: classifyProjectKind(project),
       expanded,
+      gitStatus: projGitStatus,
     });
     if (!expanded) {
       return;
@@ -795,7 +898,6 @@ const visibleRows = computed<FlatSolutionRow[]>(() => {
     }
 
     // 2. Physical project files & folders
-    const projDir = projectDirectoryOf(project.relativePath);
     pushDirectoryEntries(projDir, project.relativePath, depth + 1);
   };
 
@@ -857,6 +959,7 @@ const visibleRows = computed<FlatSolutionRow[]>(() => {
             entry: item,
             dimmed: false,
             active: activePath === item.relativePath,
+            gitStatus: resolveEntryGitStatus(item),
           });
         }
       }
@@ -875,7 +978,7 @@ const visibleRows = computed<FlatSolutionRow[]>(() => {
 });
 
 function openRowContextMenu(event: MenuEvent, row: FlatSolutionRow): void {
-  if (!menu.value) {
+  if (!menu.value || (row.kind === "fs-file" && row.missing)) {
     return;
   }
   const actions: GitAction[] = [];
@@ -1488,22 +1591,28 @@ watch(
           v-for="row in visibleRows"
           :key="row.key"
           class="cs-sln-row"
+          :data-tone="rowGitTone(row)"
           :class="[
             `is-${row.kind}`,
             {
               'is-active': row.kind === 'fs-file' && row.active,
               'is-dimmed': (row.kind === 'fs-dir' || row.kind === 'fs-file') && row.dimmed,
+              'is-missing': row.kind === 'fs-file' && !!row.missing,
             },
           ]"
           :style="{ paddingLeft: `${row.depth * 14 + 8}px` }"
           :title="
             row.kind === 'project'
               ? `${row.project.relativePath} · ${projectKindLabel(row.projectKind)} (${row.project.targetFramework || 'default'})`
-              : row.kind === 'fs-file' || row.kind === 'fs-dir'
-                ? row.entry.relativePath
-                : row.kind === 'solution'
-                  ? (row.group.solution?.relativePath ?? '独立项目')
-                  : undefined
+              : row.kind === 'fs-file'
+                ? row.missing
+                  ? `${row.entry.relativePath}（已删除）`
+                  : row.entry.relativePath
+                : row.kind === 'fs-dir'
+                  ? row.entry.relativePath
+                  : row.kind === 'solution'
+                    ? (row.group.solution?.relativePath ?? '独立项目')
+                    : undefined
           "
           @contextmenu.prevent="openRowContextMenu($event, row)"
         >
@@ -1601,6 +1710,13 @@ watch(
               <span class="cs-sln-name is-medium">{{ row.project.name }}</span>
               <span v-if="row.project.targetFramework" class="cs-sln-tfm">
                 {{ row.project.targetFramework }}
+              </span>
+              <span
+                v-if="row.gitStatus"
+                class="cs-sln-git-badge"
+                :title="`Git 状态: ${row.gitStatus}`"
+              >
+                {{ row.gitStatus }}
               </span>
             </button>
             <div class="cs-sln-row-actions">
@@ -1795,6 +1911,13 @@ watch(
                 <Folder v-else :size="15" class="cs-ico-dir-default" />
               </FileIcon>
               <span class="cs-sln-name">{{ row.entry.name }}</span>
+              <span
+                v-if="row.gitStatus"
+                class="cs-sln-git-badge"
+                :title="`Git 状态: ${row.gitStatus}`"
+              >
+                {{ row.gitStatus }}
+              </span>
             </button>
           </template>
 
@@ -1803,26 +1926,22 @@ watch(
             <button
               type="button"
               class="cs-sln-hit"
-              @click="emit('open-file', row.entry.relativePath)"
+              :disabled="row.missing"
+              @click="!row.missing && emit('open-file', row.entry.relativePath)"
             >
               <span class="cs-sln-leaf-spacer" />
               <FileIcon :path="row.entry.relativePath" :size="15">
                 <FileCode2 :size="14" class="cs-ico-file-default" />
               </FileIcon>
-              <span
-                class="cs-sln-name"
-                :style="
-                  row.entry.gitStatus ? { color: gitStatusTone(row.entry.gitStatus) } : undefined
-                "
-              >
+              <span class="cs-sln-name">
                 {{ row.entry.name }}
               </span>
               <span
-                v-if="row.entry.gitStatus"
+                v-if="row.gitStatus"
                 class="cs-sln-git-badge"
-                :style="{ color: gitStatusTone(row.entry.gitStatus) }"
+                :title="`Git 状态: ${row.gitStatus}`"
               >
-                {{ row.entry.gitStatus }}
+                {{ row.gitStatus }}
               </span>
             </button>
           </template>
@@ -2294,6 +2413,35 @@ watch(
   margin-left: auto;
   font-size: 10.5px;
   font-weight: 600;
+}
+
+.cs-sln-row[data-tone="warning"] .cs-sln-name,
+.cs-sln-row[data-tone="warning"] .cs-sln-git-badge {
+  color: var(--warning);
+}
+
+.cs-sln-row[data-tone="success"] .cs-sln-name,
+.cs-sln-row[data-tone="success"] .cs-sln-git-badge {
+  color: var(--success);
+}
+
+.cs-sln-row[data-tone="danger"] .cs-sln-name,
+.cs-sln-row[data-tone="danger"] .cs-sln-git-badge {
+  color: var(--danger);
+}
+
+.cs-sln-row[data-tone="info"] .cs-sln-name,
+.cs-sln-row[data-tone="info"] .cs-sln-git-badge {
+  color: var(--info);
+}
+
+.cs-sln-row.is-missing .cs-sln-hit {
+  cursor: default;
+}
+
+.cs-sln-row.is-missing .cs-sln-name {
+  text-decoration: line-through;
+  opacity: 0.85;
 }
 
 .cs-sln-row-actions {

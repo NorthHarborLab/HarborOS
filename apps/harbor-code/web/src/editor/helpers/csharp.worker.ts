@@ -78,21 +78,30 @@ interface Analyzer {
   Query(kind: string, line: number, column: number): string;
 }
 
-interface DotnetModule {
-  dotnet: {
-    create(): Promise<{
-      getConfig(): { mainAssemblyName: string };
-      getAssemblyExports(
-        name: string,
-      ): Promise<{ Harbor: { Editor: { Roslyn: { BrowserAnalyzer: Analyzer } } } }>;
-    }>;
-  };
+interface DotnetRuntime {
+  getConfig(): { mainAssemblyName: string };
+  getAssemblyExports(
+    name: string,
+  ): Promise<{ Harbor: { Editor: { Roslyn: { BrowserAnalyzer: Analyzer } } } }>;
 }
-type AnalyzerMessage = { id: number } & (
-  | { kind: "initialize"; project: unknown }
-  | { kind: "change"; text: string }
-  | { kind: "hover" | "completion" | "definition"; line: number; column: number }
-);
+
+interface DotnetBuilder {
+  withModuleConfig(config: {
+    onDownloadResourceProgress?: (loaded: number, total: number) => void;
+  }): DotnetBuilder;
+  create(): Promise<DotnetRuntime>;
+}
+
+interface DotnetModule {
+  dotnet: DotnetBuilder;
+}
+type AnalyzerMessage =
+  | { kind: "warmup" }
+  | ({ id: number } & (
+      | { kind: "initialize"; project: unknown }
+      | { kind: "change"; text: string }
+      | { kind: "hover" | "completion" | "definition"; line: number; column: number }
+    ));
 async function start(): Promise<Analyzer> {
   // 安装后的 Worker 和框架目录位于同一 assets 目录，桌面模块 URL 带有版本前缀。
   const url = new URL(
@@ -100,14 +109,48 @@ async function start(): Promise<Analyzer> {
     self.location.href,
   ).href;
   const { dotnet }: DotnetModule = await import(/* @vite-ignore */ url);
-  const runtime = await dotnet.create();
+  const builder =
+    typeof dotnet.withModuleConfig === "function"
+      ? dotnet.withModuleConfig({
+          onDownloadResourceProgress(loaded: number, total: number) {
+            self.postMessage({ type: "progress", loaded, total });
+          },
+        })
+      : dotnet;
+  const runtime = await builder.create();
   const exports = await runtime.getAssemblyExports(runtime.getConfig().mainAssemblyName);
+  self.postMessage({ type: "ready" });
   return exports.Harbor.Editor.Roslyn.BrowserAnalyzer;
 }
 let runtime: Promise<Analyzer> | undefined;
+let latestInitId = 0;
+function ensureRuntime(): Promise<Analyzer> {
+  if (!runtime) {
+    runtime = start().catch((error) => {
+      runtime = undefined;
+      throw error;
+    });
+  }
+  return runtime;
+}
 self.onmessage = async ({ data }: MessageEvent<AnalyzerMessage>) => {
+  if (data.kind === "warmup") {
+    try {
+      await ensureRuntime();
+    } catch {
+      // 预热失败不提前报错，由随后的正式初始化请求重试并上报原因。
+    }
+    return;
+  }
+  if (data.kind === "initialize") {
+    latestInitId = data.id;
+  }
   try {
-    const analyzer = await (runtime ??= start());
+    const analyzer = await ensureRuntime();
+    if (data.kind === "initialize" && data.id !== latestInitId) {
+      self.postMessage({ id: data.id, cancelled: true });
+      return;
+    }
     const response =
       data.kind === "initialize"
         ? analyzer.Analyze(JSON.stringify(data.project), true)
@@ -115,8 +158,12 @@ self.onmessage = async ({ data }: MessageEvent<AnalyzerMessage>) => {
           ? analyzer.Analyze(data.text, false)
           : analyzer.Query(data.kind, data.line, data.column);
     self.postMessage({ id: data.id, value: JSON.parse(response) });
-  } catch {
-    self.postMessage({ id: data.id, failed: true });
+  } catch (error) {
+    self.postMessage({
+      id: data.id,
+      failed: true,
+      error: error instanceof Error ? error.message : String(error),
+    });
   }
 };
 export {};

@@ -175,15 +175,24 @@ internal static class Program
             var ws = await EnsureWorkspaceAsync(rootPath, ctx.RequestAborted);
             var tree = await sdk.GetSharedWorkspaceTreeAsync(ws.Id, relPath, showHidden, ctx.RequestAborted);
             var branch = string.IsNullOrEmpty(relPath) ? await GitService.TryGetCurrentBranchAsync(ws.RootPath, ctx.RequestAborted) : null;
-            var entries = tree.Items.Select(item => new CodeTreeEntryDto(
-                item.Name,
-                item.RelativePath,
-                item.IsDirectory ? "directory" : "file",
-                item.SizeBytes,
-                DateTimeOffset.FromUnixTimeMilliseconds(item.ModifiedAtMs).ToString("O", CultureInfo.InvariantCulture),
-                null,
-                item.Name.StartsWith('.'),
-                item.IsDirectory)).ToArray();
+            var (gitStatuses, gitIgnored) = await GitService.GetTreeGitMetadataAsync(ws.RootPath, relPath, ctx.RequestAborted);
+            var entries = tree.Items.Select(item =>
+            {
+                var normalized = item.RelativePath.Replace('\\', '/').TrimEnd('/');
+                var isIgnored = item.Name.StartsWith('.') || IsGitIgnoredPath(normalized, gitIgnored);
+                var gitStatus = isIgnored
+                    ? null
+                    : (gitStatuses.TryGetValue(normalized, out var badge) ? badge : null);
+                return new CodeTreeEntryDto(
+                    item.Name,
+                    item.RelativePath,
+                    item.IsDirectory ? "directory" : "file",
+                    item.SizeBytes,
+                    DateTimeOffset.FromUnixTimeMilliseconds(item.ModifiedAtMs).ToString("O", CultureInfo.InvariantCulture),
+                    gitStatus,
+                    isIgnored,
+                    item.IsDirectory);
+            }).ToArray();
             await Results.Json(new CodeTreeResultDto(ws.RootPath, tree.RelativePath, branch, entries), json.CodeTreeResultDto).ExecuteAsync(ctx);
         }));
 
@@ -193,6 +202,7 @@ internal static class Program
             var relPath = ctx.Request.Query["relativePath"].ToString();
             var ws = await EnsureWorkspaceAsync(rootPath, ctx.RequestAborted);
             var file = await sdk.ReadSharedWorkspaceFileAsync(ws.Id, relPath, ctx.RequestAborted);
+            var gitStatus = await GitService.GetFileGitStatusAsync(ws.RootPath, file.RelativePath, ctx.RequestAborted);
             var lineEnding = file.Content.Contains("\r\n", StringComparison.Ordinal) ? "crlf" : "lf";
             var lockedByOther = file.Lock is not null && file.Lock.HolderAppId != "harbor-code";
             await Results.Json(new CodeFileDto(
@@ -207,7 +217,7 @@ internal static class Program
                 file.IsBinary,
                 false,
                 lockedByOther,
-                null,
+                gitStatus,
                 DateTimeOffset.FromUnixTimeMilliseconds(file.ModifiedAtMs).ToString("O", CultureInfo.InvariantCulture)), json.CodeFileDto).ExecuteAsync(ctx);
         }));
 
@@ -1233,6 +1243,39 @@ internal static class Program
             ".java" => "java",
             _ => "plaintext",
         };
+
+    /// <summary>
+    /// 判断给定相对路径本身或其任一祖先目录是否处于 Git 忽略集合内
+    /// </summary>
+    /// <param name="normalizedPath">使用正斜杠规范化的相对路径</param>
+    /// <param name="ignoredPaths">Git 返回的忽略路径集合</param>
+    /// <returns>是否被 Git 忽略</returns>
+    private static bool IsGitIgnoredPath(string normalizedPath, HashSet<string> ignoredPaths)
+    {
+        if (ignoredPaths.Count == 0 || string.IsNullOrEmpty(normalizedPath))
+        {
+            return false;
+        }
+
+        if (ignoredPaths.Contains(normalizedPath))
+        {
+            return true;
+        }
+
+        var slash = normalizedPath.LastIndexOf('/');
+        while (slash > 0)
+        {
+            var ancestor = normalizedPath[..slash];
+            if (ignoredPaths.Contains(ancestor))
+            {
+                return true;
+            }
+
+            slash = ancestor.LastIndexOf('/');
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// 尽力写入系统审计记录

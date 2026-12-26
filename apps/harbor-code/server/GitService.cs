@@ -217,6 +217,198 @@ internal static class GitService
     }
 
     /// <summary>
+    /// 读取指定目录子树内各路径与祖先目录的 Git 变更标记及忽略集合
+    /// </summary>
+    /// <param name="rootPath">工作区根目录</param>
+    /// <param name="relativePath">可选目录或文件相对路径</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>路径变更标记字典与忽略路径集合</returns>
+    internal static async Task<(Dictionary<string, string> Statuses, HashSet<string> IgnoredPaths)> GetTreeGitMetadataAsync(
+        string rootPath, string? relativePath, CancellationToken ct)
+    {
+        var statuses = new Dictionary<string, string>(StringComparer.Ordinal);
+        var ignored = new HashSet<string>(StringComparer.Ordinal);
+        var git = HostProcessRunner.ResolveGitBinary();
+        if (git is null || !Directory.Exists(rootPath))
+        {
+            return (statuses, ignored);
+        }
+
+        var args = new List<string>
+        {
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=all",
+            "--ignored=matching"
+        };
+        var scope = string.IsNullOrWhiteSpace(relativePath)
+            ? null
+            : relativePath.Replace('\\', '/').Trim('/');
+        if (!string.IsNullOrEmpty(scope))
+        {
+            if (Path.IsPathRooted(scope) || scope.Split('/').Contains(".."))
+            {
+                return (statuses, ignored);
+            }
+
+            args.Add("--");
+            args.Add(scope);
+        }
+
+        var result = await HostProcessRunner.RunAsync(
+            git, args, rootPath, TimeSpan.FromSeconds(10), EnvironmentVariables, ct);
+        if (result.ExitCode != 0 || string.IsNullOrEmpty(result.Stdout))
+        {
+            return (statuses, ignored);
+        }
+
+        var records = result.Stdout.Split('\0', StringSplitOptions.RemoveEmptyEntries);
+        for (var i = 0; i < records.Length; i++)
+        {
+            var entry = records[i];
+            if (entry.Length < 4 || entry[2] != ' ')
+            {
+                continue;
+            }
+
+            var x = entry[0];
+            var y = entry[1];
+            var normalized = entry[3..].Replace('\\', '/').TrimEnd('/');
+            if (x is 'R' or 'C' || y is 'R' or 'C')
+            {
+                i++;
+            }
+
+            if (string.IsNullOrEmpty(normalized))
+            {
+                continue;
+            }
+
+            if (x == '!' && y == '!')
+            {
+                ignored.Add(normalized);
+                continue;
+            }
+
+            var badge = ResolvePorcelainBadge(x, y);
+            if (badge is null)
+            {
+                continue;
+            }
+
+            MergeGitStatus(statuses, normalized, badge);
+            var slash = normalized.LastIndexOf('/');
+            while (slash > 0)
+            {
+                var ancestor = normalized[..slash];
+                MergeGitStatus(statuses, ancestor, badge);
+                slash = ancestor.LastIndexOf('/');
+            }
+        }
+
+        return (statuses, ignored);
+    }
+
+    /// <summary>
+    /// 读取单个工作区文件的 Git 简码状态
+    /// </summary>
+    /// <param name="rootPath">工作区根目录</param>
+    /// <param name="relativePath">文件相对路径</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>Git 简码或空值</returns>
+    internal static async Task<string?> GetFileGitStatusAsync(string rootPath, string relativePath, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(relativePath))
+        {
+            return null;
+        }
+
+        var normalized = relativePath.Replace('\\', '/').Trim('/');
+        var (statuses, _) = await GetTreeGitMetadataAsync(rootPath, normalized, ct);
+        return statuses.TryGetValue(normalized, out var badge) ? badge : null;
+    }
+
+    /// <summary>
+    /// 将 Git porcelain v1 双字符状态映射为资源管理器简码
+    /// </summary>
+    /// <param name="indexStatus">暂存区状态字符</param>
+    /// <param name="worktreeStatus">工作区状态字符</param>
+    /// <returns>标准简码或空值</returns>
+    private static string? ResolvePorcelainBadge(char indexStatus, char worktreeStatus)
+    {
+        if (indexStatus == '?' && worktreeStatus == '?')
+        {
+            return "??";
+        }
+
+        if ((indexStatus == 'U' && worktreeStatus == 'U') ||
+            (indexStatus == 'A' && worktreeStatus == 'A') ||
+            (indexStatus == 'D' && worktreeStatus == 'D') ||
+            (indexStatus == 'A' && worktreeStatus == 'U') ||
+            (indexStatus == 'U' && worktreeStatus == 'A') ||
+            (indexStatus == 'D' && worktreeStatus == 'U') ||
+            (indexStatus == 'U' && worktreeStatus == 'D'))
+        {
+            return $"{indexStatus}{worktreeStatus}";
+        }
+
+        if (indexStatus == 'D' || worktreeStatus == 'D')
+        {
+            return "D";
+        }
+
+        if (indexStatus == 'A')
+        {
+            return "A";
+        }
+
+        if (indexStatus == 'R')
+        {
+            return "R";
+        }
+
+        if (indexStatus is 'M' or 'T' or 'C' || worktreeStatus is 'M' or 'T' or 'C')
+        {
+            return "M";
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// 按冲突高于修改高于重命名高于删除高于新增的优先级合并目录或文件状态
+    /// </summary>
+    /// <param name="statuses">状态映射字典</param>
+    /// <param name="path">规范化相对路径</param>
+    /// <param name="badge">候选状态简码</param>
+    private static void MergeGitStatus(Dictionary<string, string> statuses, string path, string badge)
+    {
+        if (!statuses.TryGetValue(path, out var existing) || GitStatusPriority(badge) > GitStatusPriority(existing))
+        {
+            statuses[path] = badge;
+        }
+    }
+
+    /// <summary>
+    /// 返回 Git 状态简码用于目录聚合时的显示优先级
+    /// </summary>
+    /// <param name="badge">状态简码</param>
+    /// <returns>数值越大优先级越高</returns>
+    private static int GitStatusPriority(string badge)
+    {
+        return badge switch
+        {
+            "UU" or "AA" or "DD" or "AU" or "UA" or "DU" or "UD" => 5,
+            "M" => 4,
+            "R" => 3,
+            "D" => 2,
+            "A" or "??" or "U" => 1,
+            _ => 0
+        };
+    }
+
+    /// <summary>
     /// 获取暂存区或工作树差异并补充未跟踪文件内容
     /// </summary>
     /// <param name="workspaceId">工作区标识</param>
