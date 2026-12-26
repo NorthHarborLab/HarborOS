@@ -122,7 +122,9 @@ async function refresh() {
       if (seq !== generation) return;
       branches.value = refs.items;
       remotes.value = urls.items;
-      project.value = projects.find((p) => p.id === projectId) ?? null;
+      project.value = Array.isArray(projects)
+        ? (projects.find((p) => p.id === projectId) ?? null)
+        : null;
     } else if (tab.value === "history") {
       const log = await api.gitLog(id, 300);
       if (seq === generation) commits.value = log.items;

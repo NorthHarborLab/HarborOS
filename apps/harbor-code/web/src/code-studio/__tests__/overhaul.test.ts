@@ -1,6 +1,25 @@
 import { zipSync, strToU8 } from "fflate";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { FolderTree } from "lucide-vue-next";
+
+const mockRequest = vi.hoisted(() => vi.fn());
+vi.mock("@harbor/desktop-sdk", async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
+    createDesktopClient: () => ({
+      appBackend: {
+        request: mockRequest,
+        createStreamTicket: vi.fn(),
+      },
+      intents: { onReceive: () => () => undefined },
+      onWindowOpened: () => () => undefined,
+      ready: vi.fn(),
+    }),
+  };
+});
+
+import { createCodeStudioHostClient } from "../../codeBackendClient";
 import {
   extractDebugExpressionAtPosition,
   formatDebugHoverMarkdown,
@@ -158,5 +177,28 @@ describe("Harbor Code v1.1.0 overhaul helpers", () => {
       program: "./out/adapter.js",
       runtime: "node",
     });
+  });
+
+  it("unwraps /projects CodeWorkspaceListDto wrapper into DesktopDevProject[]", async () => {
+    mockRequest.mockResolvedValueOnce({
+      status: 200,
+      bodyText: JSON.stringify({
+        enabled: true,
+        items: [
+          {
+            id: "ws-1",
+            name: "HarborOS",
+            projectId: "proj-1",
+            projectName: "HarborOS",
+            rootPath: "/home/hope/development/HarborOS",
+          },
+        ],
+        total: 1,
+      }),
+    });
+    const client = createCodeStudioHostClient();
+    const projects = await client.devWorkbench.projects();
+    expect(Array.isArray(projects)).toBe(true);
+    expect(projects.find((p) => p.id === "proj-1")?.name).toBe("HarborOS");
   });
 });

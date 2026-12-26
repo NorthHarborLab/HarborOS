@@ -173,7 +173,34 @@ export function createCodeStudioHostClient(): CodeStudioExtendedClient {
         engine,
         ...(options?.refresh !== undefined ? { refresh: options.refresh } : {}),
       }),
-    projects: () => callBackend(base, "GET", "/projects"),
+    projects: async () => {
+      const res = await callBackend<unknown>(base, "GET", "/projects");
+      const list = Array.isArray(res)
+        ? res
+        : res && typeof res === "object" && Array.isArray((res as { items?: unknown[] }).items)
+          ? (res as { items: unknown[] }).items
+          : [];
+      return list.map((entry) => {
+        const item = entry as Record<string, unknown>;
+        const id = String(item.projectId ?? item.id ?? "");
+        const name = String(item.projectName ?? item.name ?? "");
+        return {
+          ...item,
+          id,
+          name,
+          rootPath: String(item.rootPath ?? ""),
+          defaultEngine: (item.defaultEngine as string) ?? "codex",
+          defaultModel: (item.defaultModel as string | null) ?? null,
+          defaultEffort: (item.defaultEffort as string) ?? "medium",
+          defaultMode: (item.defaultMode as string) ?? "agent",
+          apiKeySecretReference: (item.apiKeySecretReference as string | null) ?? null,
+          ownerAccountId: (item.ownerAccountId as string | null) ?? null,
+          version: typeof item.version === "number" ? item.version : 1,
+          createdAt: typeof item.createdAt === "string" ? item.createdAt : "",
+          updatedAt: typeof item.updatedAt === "string" ? item.updatedAt : "",
+        };
+      });
+    },
     gitStatus: (workspaceId: string) =>
       callBackend(base, "GET", "/git/status", undefined, { workspaceId }),
     gitDiff: (workspaceId: string, query?: { path?: string; staged?: boolean }) =>
