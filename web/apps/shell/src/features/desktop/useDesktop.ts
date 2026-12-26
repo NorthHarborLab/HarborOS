@@ -16,8 +16,11 @@ import type { ServerTaskResource } from "../tasks/models";
 import { useDesktopTaskStore } from "../tasks/store";
 import { createCommandRegistry } from "../commands/commandRegistry";
 import type {
-  DesktopOpenParams,
   DesktopAppIntentEnvelope,
+  DesktopChoreographyPlan,
+  DesktopCompanionState,
+  DesktopOpenParams,
+  DesktopPresenceSnapshot,
   DesktopFoundationAdminBridgeKind,
   DesktopStorageAdminKind,
 } from "@desktop/contracts";
@@ -71,6 +74,8 @@ import {
 } from "../permissions/bridge";
 import { canUseUserManagement, createUserManagementBridge } from "../users/bridge";
 import { snapBounds, snapWindow, type SnapSide } from "@desktop/core";
+import { executeChoreography, getDesktopTopology } from "./choreographer";
+import { createPresenceSampler } from "./presenceSampler";
 import { refreshWindowPresentation } from "./runtimePresentation";
 import { useWorkspace } from "./useWorkspace";
 import { restoreWindow, type WorkspaceWindow } from "./workspace";
@@ -172,6 +177,13 @@ export function useDesktop() {
   const accountPermissions = createAccountPermissionCache();
   const optionCache = createOptionCache();
   const pushState = shallowRef<DesktopPushState>({ connected: false, resources: [] });
+  const companionState = shallowRef<DesktopCompanionState | undefined>(undefined);
+  const presenceSampler = createPresenceSampler({
+    onChange(snapshot) {
+      presenceSnapshot.value = snapshot;
+    },
+  });
+  const presenceSnapshot = shallowRef<DesktopPresenceSnapshot>(presenceSampler.getSnapshot());
   const windows = reactive<DesktopWindow[]>([]);
   const apps = ref<AppManifest[]>([]);
   const layout = ref<DesktopLayout>(emptyLayout());
@@ -179,6 +191,7 @@ export function useDesktop() {
   let layouts = new Map<string, DesktopLayout>();
   let layoutWrites: Promise<void> = Promise.resolve();
   const config = shallowRef<DesktopConfig>();
+  const allowedAppOrigins = computed(() => config.value?.allowedAppOrigins ?? []);
   const status = ref<"loading" | "ready" | "failed">("loading");
   const error = ref("");
   const storageStatus = ref<StorageStatus>();
@@ -635,6 +648,7 @@ export function useDesktop() {
       status.value = "ready";
       push.start();
       await workspace.load();
+      if (current(expected)) presenceSampler.start();
     } catch (reason) {
       if (current(expected)) {
         status.value = "failed";
@@ -738,6 +752,72 @@ export function useDesktop() {
     focus(item);
     scheduleBounds(item);
   }
+  function getTopology() {
+    return getDesktopTopology(windows);
+  }
+  function setCompanionState(state: DesktopCompanionState) {
+    companionState.value = { ...state };
+  }
+  function clearCompanionState() {
+    companionState.value = undefined;
+  }
+  let choreographing = false;
+  async function choreograph(plan: DesktopChoreographyPlan, checkAccess?: () => void) {
+    if (choreographing) throw Object.assign(new Error("desktop_busy"), { code: "BUSY" });
+    // A window opened independently while storage was loading must never be force-closed by rollback.
+    const knownIds = new Set(windows.map((item) => item.id));
+    const checkOpen = (existing?: DesktopWindow) => {
+      checkAccess?.();
+      if (existing && !knownIds.has(existing.id)) throw new Error("window_changed");
+    };
+    choreographing = true;
+    return executeChoreography(plan, {
+      viewport,
+      windows,
+      availableApps: () => availableApps.value,
+      canOpen: (app) => app.id !== "builtin-lock" && canOpenApp(app, auth.permissions),
+      openApp: (app, params) => open(app, params, undefined, checkOpen),
+      closeWindow: (item, force) => close(item, force),
+      focusWindow: (item) => focus(item),
+      persistBounds: (item) => scheduleBounds(item),
+      captureRuntime(item) {
+        const runtime = runtimes.get(item.id);
+        if (!runtime) return;
+        const { customTitle, context } = runtime;
+        const params = context.params;
+        const pending = runtime.pendingIntents?.length ?? 0;
+        return () => {
+          runtime.customTitle = customTitle;
+          context.params = params;
+          runtime.pendingIntents?.splice(pending);
+        };
+      },
+      setWindowTitle: (item, title) => {
+        const runtime = runtimes.get(item.id);
+        if (runtime) runtime.customTitle = true;
+        item.title = title.slice(0, 120);
+      },
+      deliverIntent: (windowId, intent) => {
+        const target = windows.find((item) => item.id === windowId);
+        const runtime = runtimes.get(windowId);
+        if (!target || !runtime || target.status === "failed") return false;
+        if (isBuiltin(target.app.id)) return true;
+        const envelope: DesktopAppIntentEnvelope = {
+          appId: target.app.id,
+          intent: intent.intent,
+          payload: intent,
+        };
+        if (target.status === "ready" && runtime.receiveIntent) {
+          runtime.receiveIntent(envelope);
+          return true;
+        }
+        (runtime.pendingIntents ??= []).push(envelope);
+        return true;
+      },
+    }).finally(() => {
+      choreographing = false;
+    });
+  }
   function setBounds(item: DesktopWindow, bounds: Bounds, persist = true) {
     item.maximized = false;
     item.snapped = undefined;
@@ -774,6 +854,7 @@ export function useDesktop() {
     );
   }
   function source(item: DesktopWindow) {
+    if (isBuiltin(item.app.id)) return "about:blank";
     return runtimes.get(item.id)?.src ?? "about:blank";
   }
   function builtinStorage(item: DesktopWindow) {
@@ -797,7 +878,12 @@ export function useDesktop() {
       })
       .catch(message);
   }
-  async function open(app: AppManifest, params?: DesktopOpenParams, restored?: WorkspaceWindow) {
+  async function open(
+    app: AppManifest,
+    params?: DesktopOpenParams,
+    restored?: WorkspaceWindow,
+    checkBatchOpen?: (existing?: DesktopWindow) => void,
+  ) {
     if (
       locked ||
       status.value !== "ready" ||
@@ -814,12 +900,13 @@ export function useDesktop() {
       const builtinStore = availableApps.value.find(
         (candidate) => candidate.id === "builtin-package-manager",
       );
-      if (builtinStore) return open(builtinStore, params, restored);
+      if (builtinStore) return open(builtinStore, params, restored, checkBatchOpen);
     }
-    rememberApp(app.id);
     const existing = windows.find((w) => w.app.id === app.id);
+    checkBatchOpen?.(existing);
+    rememberApp(app.id);
     if (existing) {
-      focus(existing);
+      if (!checkBatchOpen) focus(existing);
       const runtime = runtimes.get(existing.id);
       if (params && runtime) {
         runtime.context.params = { ...params };
@@ -842,8 +929,9 @@ export function useDesktop() {
     )
       return;
     const again = windows.find((w) => w.app.id === app.id);
+    checkBatchOpen?.(again);
     if (again) {
-      focus(again);
+      if (!checkBatchOpen) focus(again);
       const runtime = runtimes.get(again.id);
       if (params && runtime) {
         runtime.context.params = { ...params };
@@ -868,7 +956,8 @@ export function useDesktop() {
     item.alwaysOnTop = saved?.value.alwaysOnTop === true;
     if (saved?.value.maximized) maximizeWindow(item, viewport());
     if (restored) restoreWindow(item, restored, viewport());
-    item.zIndex = ++z;
+    // Batch placement handles focus after the window has been opened.
+    item.zIndex = checkBatchOpen ? 0 : ++z;
     const context: DesktopContext = {
       pushState: pushState.value,
       accountId: auth.user.id,
@@ -1844,10 +1933,36 @@ export function useDesktop() {
         close: async () => {
           await close(item);
         },
+        snap: (side) => {
+          checkPortal();
+          if (!snapWindow(item, side, viewport())) {
+            throw Object.assign(new Error("当前屏幕不足以满足该模块的最小窗口尺寸"), {
+              code: "VIEWPORT_TOO_SMALL",
+            });
+          }
+          focus(item);
+          scheduleBounds(item);
+        },
         open: async (id, params) => {
           const app = availableApps.value.find((v) => v.id === id);
           if (!app) throw new Error("应用不存在或未授权");
           await open(app, params);
+        },
+      },
+      desktop: {
+        getTopology() {
+          checkPortal();
+          return getTopology();
+        },
+        choreograph(plan) {
+          checkPortal();
+          return choreograph(plan, checkPortal);
+        },
+      },
+      companion: {
+        setState: (state) => {
+          checkPortal();
+          setCompanionState(state);
         },
       },
       onReady: () => {
@@ -1900,6 +2015,7 @@ export function useDesktop() {
   }
   function setLocked(value: boolean) {
     locked = value;
+    presenceSampler.setLocked(value);
     if (!value) {
       void workspace.restore();
       return;
@@ -1924,6 +2040,9 @@ export function useDesktop() {
       return false;
     const runtime = runtimes.get(item.id);
     void taskService?.interruptInstance(item.id).catch(message);
+    if (companionState.value?.appId === item.app.id) {
+      clearCompanionState();
+    }
     runtimes.delete(item.id);
     dataUpdates.removeWindow(item.id);
     runtime?.resources.dispose();
@@ -2218,6 +2337,8 @@ export function useDesktop() {
     }
   }
   function teardown() {
+    clearCompanionState();
+    presenceSampler.stop();
     clipboard.clear();
     push.stop(true);
     accountPermissions.clear();
@@ -2351,8 +2472,15 @@ export function useDesktop() {
     minimize,
     maximize,
     snap,
+    getTopology,
+    choreograph,
+    companionState,
+    setCompanionState,
+    clearCompanionState,
+    presenceSnapshot,
     setBounds,
     mediaPolicy,
+    allowedAppOrigins,
     source,
     builtinStorage,
     builtinParams,

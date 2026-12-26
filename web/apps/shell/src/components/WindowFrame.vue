@@ -19,11 +19,14 @@ import {
 import { useDesktopDrag, type ResizeEdge } from "../features/desktop/useDesktopDrag";
 import { snapLabels } from "../features/desktop/snapLayouts";
 import type { Bounds, DesktopWindow, SnapSide } from "@desktop/core";
+import { useAuthStore } from "../features/auth/store";
+import { getShellLabels } from "../features/settings/i18n";
 import ModuleInfo from "./ModuleInfo.vue";
 const props = defineProps<{
   item: DesktopWindow;
   mediaPolicy?: string;
   src: string;
+  allowedOrigins: readonly string[];
   updateAvailable: boolean;
 }>();
 const emit = defineEmits<{
@@ -39,10 +42,37 @@ const emit = defineEmits<{
   restoreDrag: [Bounds];
   loaded: [HTMLIFrameElement];
 }>();
+const auth = useAuthStore();
+const labels = computed(() => getShellLabels(auth.user?.preferredLocale));
 const frame = ref<HTMLIFrameElement>();
 const sandbox = computed(() => {
   return "allow-scripts allow-same-origin allow-forms allow-downloads";
 });
+const frameSrcCheck = computed<{ valid: boolean; reason?: string }>(() => {
+  if (props.src === "about:blank") return { valid: true };
+  try {
+    const parsed = new URL(props.src);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return { valid: false, reason: labels.value.frameProtocol };
+    }
+    if (parsed.username || parsed.password) {
+      return { valid: false, reason: labels.value.frameCredentials };
+    }
+    if (typeof window !== "undefined" && parsed.origin === window.location.origin) {
+      return { valid: false, reason: labels.value.frameIsolation };
+    }
+    if (
+      !props.allowedOrigins?.includes(parsed.origin) ||
+      parsed.origin !== new URL(props.item.app.entryUrl).origin
+    ) {
+      return { valid: false, reason: labels.value.frameOrigin };
+    }
+    return { valid: true };
+  } catch {
+    return { valid: false, reason: labels.value.frameUrl };
+  }
+});
+const safeFrameSrc = computed(() => (frameSrcCheck.value.valid ? props.src : "about:blank"));
 const frameReady = ref(props.src.startsWith("about:blank"));
 let mountFrame = 0;
 onMounted(() => {
@@ -257,7 +287,7 @@ function start(event: PointerEvent, edge?: ResizeEdge) {
   });
 }
 function loaded() {
-  if (frame.value) emit("loaded", frame.value);
+  if (frame.value && frameSrcCheck.value.valid) emit("loaded", frame.value);
 }
 function maximizeFromTitlebar(event: MouseEvent) {
   if (event.target instanceof Element && event.target.closest(interactive)) return;
@@ -380,16 +410,23 @@ onBeforeUnmount(() => {
     <div class="window-content">
       <slot
         ><iframe
-          v-if="frameReady && src !== 'about:blank'"
+          v-if="frameReady && frameSrcCheck.valid && safeFrameSrc !== 'about:blank'"
           ref="frame"
           :allow="mediaPolicy"
-          :src="src"
+          :src="safeFrameSrc"
           :aria-label="item.title"
           :sandbox="sandbox"
+          referrerpolicy="no-referrer"
+          loading="eager"
           @load="loaded"
       /></slot>
+      <div v-if="!frameSrcCheck.valid" class="window-overlay" role="alert">
+        <AlertTriangle :size="32" />
+        <h3>{{ labels.frameError }}</h3>
+        <p>{{ frameSrcCheck.reason }}</p>
+      </div>
       <div
-        v-if="item.status === 'loading' || (!frameReady && src !== 'about:blank')"
+        v-else-if="item.status === 'loading' || (!frameReady && src !== 'about:blank')"
         class="window-overlay"
       >
         <span class="spinner" />

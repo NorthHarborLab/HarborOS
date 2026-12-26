@@ -476,3 +476,98 @@ it("validates window.setSettings, emits window-settings events, and blocks widge
   void target;
   void messages;
 });
+
+it("validates window.snap, desktop.getTopology, desktop.choreograph, and companion.setState on host", async () => {
+  const localBus = new EventTarget();
+  vi.stubGlobal("window", localBus);
+  const localMessages: unknown[] = [];
+  const localTarget = {
+    postMessage: (value: unknown) => localMessages.push(value),
+  } as unknown as Window;
+  const storage = {
+    status: async () => ({ persistent: false, backend: "memory", usedBytes: 0, quotaBytes: 1 }),
+  } as StorageService;
+  const snap = vi.fn();
+  const getTopology = vi.fn(() => []);
+  const choreograph = vi.fn(() => ({
+    ok: true,
+    rolledBack: false,
+    usedStackFallback: false,
+    outcomes: [],
+    rejectedAppIds: [],
+    topology: [],
+  }));
+  const setState = vi.fn();
+  const localHost = createDesktopHost({
+    targetWindow: localTarget,
+    targetOrigin: "https://app.example",
+    context: { ...context },
+    storage,
+    permissions: { can: () => false },
+    window: { setTitle() {}, setDirty() {}, focus() {}, close() {}, snap, open() {} },
+    desktop: { getTopology, choreograph },
+    companion: { setState },
+  });
+
+  const cases: Array<{ req: ReturnType<typeof request>; ok: boolean }> = [
+    { req: request("window.snap", { side: "right" }), ok: true },
+    { req: request("window.snap", { side: "bad" }), ok: false },
+    { req: request("desktop.getTopology", {}), ok: true },
+    { req: request("desktop.getTopology", { appId: "other" }), ok: false },
+    { req: request("desktop.getTopology", new Map()), ok: false },
+    { req: request("window.snap", { side: "restore", windowId: "other" }), ok: false },
+    {
+      req: request("desktop.choreograph", {
+        plan: {
+          steps: [{ appId: "editor", slot: "center", intent: { intent: "focus-port", port: 0 } }],
+        },
+      }),
+      ok: false,
+    },
+    {
+      req: request("companion.setState", {
+        state: { status: "working", appId: "other", updatedAt: "2026-12-26T10:00:00.000Z" },
+      }),
+      ok: false,
+    },
+    {
+      req: request("desktop.choreograph", {
+        plan: { steps: [{ appId: "editor", slot: "center" }] },
+      }),
+      ok: true,
+    },
+    {
+      req: request("companion.setState", {
+        state: {
+          status: "working",
+          summary: "Running task",
+          updatedAt: "2026-12-26T10:00:00.000Z",
+        },
+      }),
+      ok: true,
+    },
+    {
+      req: request("companion.setState", { state: { status: "bad", updatedAt: "invalid" } }),
+      ok: false,
+    },
+  ];
+  for (const entry of cases) {
+    localBus.dispatchEvent(message("https://app.example", localTarget, entry.req));
+  }
+  await tick();
+
+  expect(snap).toHaveBeenCalledExactlyOnceWith("right");
+  expect(getTopology).toHaveBeenCalledOnce();
+  expect(choreograph).toHaveBeenCalledOnce();
+  expect(setState).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ appId: context.appId }),
+  );
+  const byId = new Map(
+    (localMessages as Array<{ requestId: string; ok: boolean }>).map((m) => [m.requestId, m.ok]),
+  );
+  for (const entry of cases) {
+    expect(byId.get(entry.req.requestId)).toBe(entry.ok);
+  }
+
+  localHost.destroy();
+});

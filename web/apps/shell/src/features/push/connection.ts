@@ -52,14 +52,14 @@ export function createDesktopPushConnection(options: {
       connected ? 300_000 : 60_000,
     );
   }
-  function reconcile(expected = generation): Promise<void> {
+  function reconcile(expected = generation, snapshot?: DesktopPushVersions): Promise<void> {
     if (!current(expected)) return Promise.resolve();
     if (reconciling?.generation === expected) return reconciling.promise;
     const signal = reconciliationController?.signal;
     if (!signal || signal.aborted) return Promise.resolve();
     const pending = (async () => {
       try {
-        const value = await api.versions(signal);
+        const value = snapshot ?? (await api.versions(signal));
         if (!current(expected)) return;
         resources = value.resources;
         // A snapshot can lag a frame for one resource while still reconciling another resource.
@@ -142,6 +142,9 @@ export function createDesktopPushConnection(options: {
           options.event(event);
         },
         {
+          versions(snapshot) {
+            if (current(expected) && !connection.signal.aborted) void reconcile(expected, snapshot);
+          },
           monitorHeader: options.monitorHeader?.(),
           monitor(event) {
             if (current(expected) && !connection.signal.aborted) options.monitor?.(event);

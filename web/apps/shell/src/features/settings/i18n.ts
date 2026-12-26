@@ -1,6 +1,21 @@
+import type { DesktopCompanionStatus, DesktopPresenceActivity } from "@desktop/contracts";
 import { normalizeLocale, type SettingsTab, type SupportedLocale } from "./types";
 
 export interface ShellLabels {
+  frameError: string;
+  frameProtocol: string;
+  frameCredentials: string;
+  frameIsolation: string;
+  frameOrigin: string;
+  frameUrl: string;
+  assistant: string;
+  companion: Record<DesktopCompanionStatus, string>;
+  presence: Record<DesktopPresenceActivity, string>;
+  overlay: string;
+  pin: string;
+  unpin: string;
+  closeOverlay: string;
+  overlayHint: string;
   profile: string;
   settings: string;
   lock: string;
@@ -30,6 +45,27 @@ export interface ShellLabels {
 }
 
 const ZH: ShellLabels = {
+  frameError: "应用来源未通过安全校验",
+  frameProtocol: "仅允许 HTTP/HTTPS 应用来源",
+  frameCredentials: "应用地址不得包含凭据信息",
+  frameIsolation: "应用必须运行在独立的跨源沙箱中",
+  frameOrigin: "应用来源不在允许列表中",
+  frameUrl: "应用地址格式无效",
+  assistant: "助手状态",
+  companion: {
+    idle: "待命",
+    listening: "聆听中",
+    thinking: "思考中",
+    working: "执行中",
+    attention: "需关注",
+    quiet: "静音",
+  },
+  presence: { active: "在线活跃", idle: "暂离空闲", locked: "已锁定" },
+  overlay: "快捷浮层",
+  pin: "固定到右侧栏",
+  unpin: "取消固定右侧栏",
+  closeOverlay: "关闭浮层",
+  overlayHint: "使用 Alt+Space 随时呼出或隐藏快捷浮层，也可固定为右侧停靠栏。",
   profile: "个人中心",
   settings: "设置",
   lock: "锁屏",
@@ -66,6 +102,27 @@ const ZH: ShellLabels = {
 };
 
 const EN: ShellLabels = {
+  frameError: "App origin check failed",
+  frameProtocol: "Only HTTP and HTTPS are allowed.",
+  frameCredentials: "The app URL cannot contain credentials.",
+  frameIsolation: "The app must run in a separate cross-origin sandbox.",
+  frameOrigin: "This origin is not allowed for the app.",
+  frameUrl: "Invalid app URL.",
+  assistant: "Assistant status",
+  companion: {
+    idle: "Idle",
+    listening: "Listening",
+    thinking: "Thinking",
+    working: "Working",
+    attention: "Needs attention",
+    quiet: "Quiet",
+  },
+  presence: { active: "Active", idle: "Idle", locked: "Locked" },
+  overlay: "Quick panel",
+  pin: "Pin to right sidebar",
+  unpin: "Unpin from right sidebar",
+  closeOverlay: "Close panel",
+  overlayHint: "Press Alt+Space to show or hide the panel, or pin it to the right sidebar.",
   profile: "Personal Center",
   settings: "Settings",
   lock: "Lock",
