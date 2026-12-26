@@ -116,6 +116,7 @@ public static class KernelApplication
         builder.Services.AddHostedService(sp => sp.GetRequiredService<KernelSdkSocketHost>());
         builder.Services.AddHostedService(sp => sp.GetRequiredService<AppProcessSupervisor>());
         builder.Services.AddSingleton<HpkgPackageInstaller>();
+        builder.Services.AddSingleton<SystemPackageSeeder>();
 
         var app = builder.Build();
         try
@@ -168,6 +169,8 @@ public static class KernelApplication
             var audit = app.Services.GetRequiredService<RollingAuditStore>();
             app.Lifetime.ApplicationStopped.Register(audit.Dispose);
             await app.Services.GetRequiredService<LocalPublisherKeyStore>().EnsureSeededAsync(coreDb);
+            await SystemPackageSeeder.EnsureSchemaAsync(coreDb);
+            await app.Services.GetRequiredService<SystemPackageSeeder>().SeedAsync();
             await app.Services.GetRequiredService<CronSchedulerService>().SeedAsync();
             options.AutoSyncLinuxUsersOnStartup ??= bindKestrelPorts;
             var resolvedBridge = app.Services.GetRequiredService<IHarborHostBridge>();
@@ -376,7 +379,8 @@ public static class KernelApplication
         if (parts.Length < 3 ||
             parts[0].Contains("..", StringComparison.Ordinal) ||
             parts[1].Contains("..", StringComparison.Ordinal) ||
-            parts[2].Contains('\\', StringComparison.Ordinal))
+            parts[2].Contains('\\', StringComparison.Ordinal) ||
+            (prefix == systemPrefix && parts[2].EndsWith(".hpkg", StringComparison.OrdinalIgnoreCase)))
         {
             context.Response.StatusCode = StatusCodes.Status404NotFound;
             return;

@@ -989,15 +989,94 @@ public sealed class HarborKernelSdkClient : IDisposable
             HarborAppSdkJsonContext.Default.HarborSdkNetworkSnapshotResponse, ct);
 
     /// <summary>
-    /// 调用受控 Ladder 分流内核桥接 (需 host.network 能力, 写操作需 Sudo)
+    /// 发现全部已启用软件包向内核注册的跨应用服务列表
     /// </summary>
-    /// <param name="request">分流操作请求</param>
     /// <param name="ct">取消令牌</param>
-    /// <returns>分流操作响应</returns>
-    public Task<HarborSdkLadderResponse> InvokeLadderAsync(HarborSdkLadderRequest request, CancellationToken ct = default) =>
-        SendAsync(HttpMethod.Post, "/sdk/v1/host/network/ladder",
-            JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkLadderRequest),
-            HarborAppSdkJsonContext.Default.HarborSdkLadderResponse, ct);
+    /// <returns>已注册跨应用服务列表</returns>
+    public Task<HarborSdkAppServiceListResponse> ListAppServicesAsync(CancellationToken ct = default) =>
+        SendAsync(
+            HttpMethod.Get,
+            "/sdk/v1/services",
+            null,
+            HarborAppSdkJsonContext.Default.HarborSdkAppServiceListResponse,
+            ct);
+
+    /// <summary>
+    /// 按能力授权向目标软件已注册服务发起透明 HTTP/JSON/SSE 调用并返回由调用方释放的原始响应
+    /// </summary>
+    /// <param name="targetAppId">目标软件标识</param>
+    /// <param name="serviceId">目标服务标识</param>
+    /// <param name="method">HTTP 请求方法</param>
+    /// <param name="subPath">可选相对子路径与查询串</param>
+    /// <param name="content">可选请求正文内容</param>
+    /// <param name="completionOption">响应缓冲策略</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>目标服务返回的成功 HTTP 响应</returns>
+    public Task<HttpResponseMessage> InvokeAppServiceAsync(
+        string targetAppId,
+        string serviceId,
+        HttpMethod method,
+        string? subPath = null,
+        HttpContent? content = null,
+        HttpCompletionOption completionOption = HttpCompletionOption.ResponseContentRead,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+        var path = BuildAppServicePath(targetAppId, serviceId, subPath);
+        var message = new HttpRequestMessage(method, path) { Content = content };
+        return SendCheckedAsync(message, ct, completionOption);
+    }
+
+    /// <summary>
+    /// 按能力授权调用目标软件已注册服务并按零反射源生成类型反序列化 JSON 响应
+    /// </summary>
+    /// <typeparam name="TResponse">响应契约类型</typeparam>
+    /// <param name="targetAppId">目标软件标识</param>
+    /// <param name="serviceId">目标服务标识</param>
+    /// <param name="method">HTTP 请求方法</param>
+    /// <param name="subPath">可选相对子路径与查询串</param>
+    /// <param name="content">可选请求正文内容</param>
+    /// <param name="responseTypeInfo">源生成响应类型元数据</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>反序列化后的强类型服务响应</returns>
+    public Task<TResponse> InvokeAppServiceAsync<TResponse>(
+        string targetAppId,
+        string serviceId,
+        HttpMethod method,
+        string? subPath,
+        HttpContent? content,
+        JsonTypeInfo<TResponse> responseTypeInfo,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(responseTypeInfo);
+        var path = BuildAppServicePath(targetAppId, serviceId, subPath);
+        return SendAsync(method, path, content, responseTypeInfo, ct);
+    }
+
+    /// <summary>
+    /// 构造跨应用服务代理调用路径
+    /// </summary>
+    /// <param name="targetAppId">目标软件标识</param>
+    /// <param name="serviceId">目标服务标识</param>
+    /// <param name="subPath">可选子路径与查询参数</param>
+    /// <returns>规范化 SDK 服务调用路径</returns>
+    private static string BuildAppServicePath(string targetAppId, string serviceId, string? subPath)
+    {
+        var basePath = $"/sdk/v1/services/{Segment(targetAppId)}/{Segment(serviceId)}";
+        if (string.IsNullOrEmpty(subPath))
+        {
+            return basePath;
+        }
+
+        if (subPath.StartsWith('?'))
+        {
+            return basePath + subPath;
+        }
+
+        var trimmed = subPath.TrimStart('/');
+        return trimmed.Length == 0 ? basePath : $"{basePath}/{trimmed}";
+    }
 
     /// <summary>
     /// 列出共享项目工作区列表

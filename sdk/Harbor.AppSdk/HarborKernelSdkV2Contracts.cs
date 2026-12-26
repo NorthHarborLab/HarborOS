@@ -514,20 +514,28 @@ public sealed record HarborSdkNetworkSnapshotResponse(
     long TimestampMs);
 
 /// <summary>
-/// 描述经内核转发的分流代理受控操作载荷
+/// 描述已启用软件包向内核注册的单条跨应用服务元数据
 /// </summary>
-/// <param name="Action">操作类型</param>
-/// <param name="PayloadJson">序列化后的 LadderRequest 文本</param>
-public sealed record HarborSdkLadderRequest(
-    string Action,
-    string PayloadJson);
+/// <param name="AppId">提供该服务的目标软件标识</param>
+/// <param name="ServiceId">软件内唯一服务标识</param>
+/// <param name="Name">本地化服务显示名称</param>
+/// <param name="Description">可选本地化服务说明</param>
+/// <param name="RequiredCapability">调用该服务所需的能力名称</param>
+/// <param name="HasBackend">目标软件是否包含可唤醒后端进程</param>
+public sealed record HarborSdkAppServiceInfo(
+    string AppId,
+    string ServiceId,
+    string Name,
+    string? Description,
+    string RequiredCapability,
+    bool HasBackend);
 
 /// <summary>
-/// 描述分流代理受控操作返回载荷
+/// 描述内核已注册的跨应用服务发现列表响应
 /// </summary>
-/// <param name="ResultJson">序列化后的 LadderResult 文本</param>
-public sealed record HarborSdkLadderResponse(
-    string ResultJson);
+/// <param name="Items">已注册服务元数据集合</param>
+public sealed record HarborSdkAppServiceListResponse(
+    IReadOnlyList<HarborSdkAppServiceInfo> Items);
 
 /// <summary>
 /// 描述系统共享项目工作区元数据

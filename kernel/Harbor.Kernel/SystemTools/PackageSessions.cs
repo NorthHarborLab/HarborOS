@@ -84,7 +84,7 @@ internal sealed partial class CoreApi
         var json = HarborAppSdkJsonContext.Default;
         var dev = await Read(json.HarborDevSessionRequest);
         if (dev.AppId is not { Length: > 0 and <= 100 } || dev.AppId != dev.Manifest?.Id ||
-            dev.AppId.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-') || SystemAppCatalog.IsSystemPackage(dev.AppId) ||
+            dev.AppId.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-') || SystemPackageWhitelist.IsSystemPackage(dev.AppId) ||
             !Path.IsPathFullyQualified(dev.BackendSocket ?? "") || dev.FrontendPort is < 1024 or > 65535 ||
             dev.FrontendPort == options.ShellPort || dev.FrontendPort == options.PackagePort || dev.FrontendPort == options.DevPreviewPort)
         {

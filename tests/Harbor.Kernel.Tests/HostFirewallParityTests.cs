@@ -41,13 +41,14 @@ public sealed class HostFirewallParityTests
         """;
 
     /// <summary>
-    /// 验证中英文系统应用目录中 host-firewall 名称统一为 Harbor FW
+    /// 验证系统软件包白名单包含 host-firewall 且中英文回退目录名称统一为 Harbor FW
     /// </summary>
     [Fact]
-    public void SystemAppCatalogUsesHarborFwInBothLocales()
+    public void SystemPackageWhitelistUsesHarborFwInBothLocales()
     {
-        var zh = SystemAppCatalog.Find("host-firewall", "zh-CN");
-        var en = SystemAppCatalog.Find("host-firewall", "en-US");
+        Assert.True(SystemPackageWhitelist.IsSystemPackage("host-firewall"));
+        var zh = SystemPackageWhitelist.FindLegacyFallback("host-firewall", "zh-CN");
+        var en = SystemPackageWhitelist.FindLegacyFallback("host-firewall", "en-US");
 
         Assert.NotNull(zh);
         Assert.NotNull(en);

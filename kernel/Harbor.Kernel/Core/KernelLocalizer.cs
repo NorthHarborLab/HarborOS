@@ -82,6 +82,7 @@ internal static class KernelLocalizer
             "hpkg_apt_dependency_unsatisfied" => ("软件包依赖的宿主机系统 APT 包缺失或版本不满足要求，且自动 APT 安装未启用或执行失败", "Required host APT dependencies or minimum versions are unsatisfied and automatic APT installation did not complete."),
             "app_disabled" => ("该软件当前已被管理员停用", "This application is currently disabled."),
             "app_backend_unavailable" => ("软件后端服务未能按需唤醒或无响应", "Application backend failed to wake up or did not respond."),
+            "service_not_found" => ("目标软件服务不存在或未启用", "Target application service was not found or is disabled."),
             "publisher_builtin_protected" => ("系统内置开发者签名公钥受保护，不可删除", "Built-in local publisher key is protected and cannot be deleted."),
             "user_duplicate_username" => ("用户名已存在", "This username is already taken."),
             "user_last_admin_protected" => ("必须保留至少一名活跃管理员", "At least one active administrator is required."),

@@ -148,6 +148,23 @@ public sealed record HarborFileHandlerDefinition(
     IReadOnlyDictionary<string, HarborPackageLocalizedText>? Locales = null);
 
 /// <summary>
+/// 描述软件向内核注册的可供跨应用受控调用的服务端点声明
+/// </summary>
+/// <param name="Id">软件内唯一服务标识 (小写字母, 数字与连字符)</param>
+/// <param name="Name">默认语言下的服务显示名称</param>
+/// <param name="PathPrefix">软件后端路由前缀 (如 /index 或 /state)</param>
+/// <param name="RequiredCapability">调用该服务所需的能力名 (为空时默认为 service.&lt;appId&gt;.&lt;serviceId&gt;)</param>
+/// <param name="Description">可选服务用途说明</param>
+/// <param name="Locales">可选多语言名称与说明映射字典</param>
+public sealed record HarborAppServiceDefinition(
+    string Id,
+    string Name,
+    string PathPrefix,
+    string? RequiredCapability = null,
+    string? Description = null,
+    IReadOnlyDictionary<string, HarborPackageLocalizedText>? Locales = null);
+
+/// <summary>
 /// 描述 .hpkg 全栈软件包根目录 manifest.json 的权威安装清单契约
 /// </summary>
 /// <param name="SchemaVersion">清单协议版本号 (当前固定为 1)</param>
@@ -168,6 +185,7 @@ public sealed record HarborFileHandlerDefinition(
 /// <param name="Intents">可选桌面意图声明列表</param>
 /// <param name="Commands">可选桌面命令声明列表</param>
 /// <param name="Backup">可选备份路径与钩子声明</param>
+/// <param name="Services">可选向内核注册的跨应用服务声明列表</param>
 public sealed record HarborPackageManifest(
     int SchemaVersion,
     string Id,
@@ -186,7 +204,8 @@ public sealed record HarborPackageManifest(
     IReadOnlyList<HarborFileHandlerDefinition>? FileHandlers = null,
     IReadOnlyList<HarborAppIntentDefinition>? Intents = null,
     IReadOnlyList<HarborAppCommandDefinition>? Commands = null,
-    HarborAppBackupSpec? Backup = null);
+    HarborAppBackupSpec? Backup = null,
+    IReadOnlyList<HarborAppServiceDefinition>? Services = null);
 
 /// <summary>
 /// 描述 .hpkg 安装包内单个已归档成员文件的摘要条目
@@ -240,6 +259,9 @@ public sealed record HarborPackageSignature(
 [JsonSerializable(typeof(IReadOnlyList<HarborAppCommandDefinition>))]
 [JsonSerializable(typeof(HarborAppIntentDefinition[]))]
 [JsonSerializable(typeof(HarborAppCommandDefinition[]))]
+[JsonSerializable(typeof(HarborAppServiceDefinition))]
+[JsonSerializable(typeof(HarborAppServiceDefinition[]))]
+[JsonSerializable(typeof(IReadOnlyList<HarborAppServiceDefinition>))]
 [JsonSerializable(typeof(HarborPackageManifest))]
 [JsonSerializable(typeof(HarborPackageFileDigest))]
 [JsonSerializable(typeof(HarborPackageSignature))]
@@ -332,8 +354,10 @@ public sealed record HarborPackageSignature(
 [JsonSerializable(typeof(HarborSdkListeningPortInfo))]
 [JsonSerializable(typeof(HarborSdkListeningPortInfo[]))]
 [JsonSerializable(typeof(HarborSdkNetworkSnapshotResponse))]
-[JsonSerializable(typeof(HarborSdkLadderRequest))]
-[JsonSerializable(typeof(HarborSdkLadderResponse))]
+[JsonSerializable(typeof(HarborSdkAppServiceInfo))]
+[JsonSerializable(typeof(HarborSdkAppServiceInfo[]))]
+[JsonSerializable(typeof(IReadOnlyList<HarborSdkAppServiceInfo>))]
+[JsonSerializable(typeof(HarborSdkAppServiceListResponse))]
 [JsonSerializable(typeof(HarborSdkSharedWorkspace))]
 [JsonSerializable(typeof(HarborSdkSharedWorkspace[]))]
 [JsonSerializable(typeof(HarborSdkSharedWorkspaceListResponse))]

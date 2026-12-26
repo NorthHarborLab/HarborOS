@@ -24,7 +24,7 @@ public sealed partial class KernelSdkSocketHost
         routes.MapPost("/host/pty/{sessionId}/signal", Handle("host.pty", PtySignalAsync));
         routes.MapGet("/host/process/ws", Handle("host.exec", ProcessStreamWsAsync));
         routes.MapGet("/host/network/snapshot", Handle("host.network", NetworkSnapshotAsync));
-        routes.MapPost("/host/network/ladder", Handle("host.network", LadderAsync));
+        MapAppServices(routes);
         routes.MapGet("/secrets", Handle("secrets.read", ListSecretsAsync));
         routes.MapPut("/secrets/{secretKey}", Handle("secrets.write", PutSecretAsync));
         routes.MapPost("/audit", Handle("audit.write", WriteAuditAsync));

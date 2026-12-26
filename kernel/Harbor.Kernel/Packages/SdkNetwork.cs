@@ -2,28 +2,14 @@ using Harbor.AppSdk;
 using Harbor.HostBridge;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
-using System.Text.Json;
 
 namespace Harbor.Kernel.Packages;
 
 /// <summary>
-/// 提供受控宿主机网络快照与 Ladder 分流代理内核桥接端点
+/// 提供受控宿主机网络快照内核桥接端点
 /// </summary>
 public sealed partial class KernelSdkSocketHost
 {
-    /// <summary>
-    /// 需要 Sudo 提权的 Ladder 写操作集合
-    /// </summary>
-    private static readonly HashSet<string> LadderWriteActions = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "apply",
-        "apply-v2",
-        "confirm",
-        "rollback",
-        "stop",
-        "disconnect",
-    };
-
     /// <summary>
     /// 查询宿主机网卡与活动监听端口快照
     /// </summary>
@@ -68,54 +54,6 @@ public sealed partial class KernelSdkSocketHost
         return Results.Json(
             new HarborSdkNetworkSnapshotResponse(interfaces, ports, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()),
             Sdk.HarborSdkNetworkSnapshotResponse);
-    }
-
-    /// <summary>
-    /// 转发受控 Ladder 分流内核操作并在写操作时强制核验 Sudo 提权
-    /// </summary>
-    /// <param name="ctx">HTTP 上下文</param>
-    /// <param name="identity">调用应用身份</param>
-    /// <returns>分流操作结果响应</returns>
-    private async Task<IResult> LadderAsync(HttpContext ctx, HarborSdkContextResponse identity)
-    {
-        var input = await Input(ctx, Sdk.HarborSdkLadderRequest).ConfigureAwait(false);
-        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
-        if (LadderWriteActions.Contains(input.Action) && caller?.SudoActive != true)
-        {
-            return Error(ctx, 403, "sudo_elevation_required");
-        }
-
-        var json = HostBridgeJsonContext.Default;
-        var parsed = JsonSerializer.Deserialize(input.PayloadJson, json.LadderRequest);
-        if (parsed is null || !string.Equals(parsed.Action, input.Action, StringComparison.OrdinalIgnoreCase))
-        {
-            return Error(ctx, 400, "invalid_request");
-        }
-
-        var hostClient = agent ?? new UnixSocketHostClient(options.HostAgentSocketPath);
-        var result = await hostClient.InvokeAsync(
-            "host.ladder.exec",
-            JsonSerializer.Serialize(parsed, json.LadderRequest),
-            json.LadderResult,
-            ctx.RequestAborted).ConfigureAwait(false);
-
-        if (LadderWriteActions.Contains(input.Action))
-        {
-            await auditStore.RecordAsync(
-                "host.network",
-                $"ladder.{input.Action}",
-                caller?.Username ?? $"app:{identity.AppId}",
-                caller?.AccountId,
-                $"app:{identity.AppId}",
-                "success",
-                parsed.Target,
-                "unix",
-                ct: ctx.RequestAborted).ConfigureAwait(false);
-        }
-
-        return Results.Json(
-            new HarborSdkLadderResponse(JsonSerializer.Serialize(result, json.LadderResult)),
-            Sdk.HarborSdkLadderResponse);
     }
 
     /// <summary>

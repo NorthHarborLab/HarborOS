@@ -201,6 +201,7 @@ public sealed record AppNavigationDto(
 /// <param name="HpkgBackend">是否为包含按需唤醒后端的 .hpkg 软件包</param>
 /// <param name="Intents">注册的跨应用意图列表</param>
 /// <param name="Commands">软件声明的静态桌面命令列表</param>
+/// <param name="Services">软件向内核注册的跨应用服务列表</param>
 public sealed record DesktopCatalogItemDto(
     string Id,
     string Name,
@@ -247,7 +248,32 @@ public sealed record DesktopCatalogItemDto(
     bool? HostDisks = null,
     bool? HpkgBackend = null,
     HarborAppIntentDefinition[]? Intents = null,
-    HarborAppCommandDefinition[]? Commands = null);
+    HarborAppCommandDefinition[]? Commands = null,
+    HarborAppServiceDefinition[]? Services = null);
+
+/// <summary>
+/// 面向桌面前端的只读跨应用服务发现条目
+/// </summary>
+/// <param name="AppId">提供该服务的软件标识</param>
+/// <param name="ServiceId">软件内唯一服务标识</param>
+/// <param name="Name">当前语言下的服务显示名称</param>
+/// <param name="Description">可选本地化服务说明</param>
+/// <param name="RequiredCapability">调用该服务所需的能力名称</param>
+/// <param name="HasBackend">目标软件是否包含后端进程</param>
+public sealed record DesktopAppServiceDto(
+    string AppId,
+    string ServiceId,
+    string Name,
+    string? Description,
+    string RequiredCapability,
+    bool HasBackend);
+
+/// <summary>
+/// 面向桌面前端的已注册跨应用服务列表响应
+/// </summary>
+/// <param name="Items">当前用户可见的已注册服务集合</param>
+public sealed record DesktopAppServicesResponse(
+    DesktopAppServiceDto[] Items);
 
 /// <summary>
 /// 可见应用目录

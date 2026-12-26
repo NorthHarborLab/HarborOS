@@ -4,6 +4,7 @@ using Harbor.AppSdk;
 using Harbor.Crypto;
 using Harbor.Kernel.Contracts;
 using Harbor.Kernel.Gateway;
+using Harbor.Kernel.Packages;
 using Harbor.Sqlite;
 
 namespace Harbor.Kernel.Core;
@@ -21,6 +22,7 @@ internal sealed partial class CoreApi
     private static void MapDesktop(RouteGroupBuilder routes, Func<Func<CoreApi, Task<IResult>>, RequestDelegate> invoke)
     {
         routes.MapGet("/desktop/catalog", invoke(api => api.Desktop()));
+        routes.MapGet("/desktop/services", invoke(api => api.DesktopServices()));
         routes.MapGet("/desktop/storage", invoke(api => api.Storage()));
         routes.MapPost("/desktop/storage/mutate", invoke(async api => await api.Mutate(await api.Read(KernelJsonContext.Default.DesktopMutationRequest))));
     }
@@ -34,71 +36,89 @@ internal sealed partial class CoreApi
         var locale = KernelLocalizer.Locale(context);
         var origin = ThreeOriginResolver.BuildDesktopConfig(context, options, KernelApplication.KernelVersion).PackageOrigin;
         var packages = await db.QueryListAsync("""
-            SELECT app_id,active_version,enabled,manifest_json,has_backend FROM installed_apps ORDER BY app_id
-            """, row => (Id: row.GetString(0), Version: row.GetString(1), Enabled: row.GetBoolean(2), Json: row.GetString(3), HasBackend: row.GetBoolean(4)), cancellationToken: Ct);
+            SELECT app_id,active_version,enabled,manifest_json,has_backend,is_system FROM installed_apps ORDER BY app_id
+            """, row => (
+                Id: row.GetString(0),
+                Version: row.GetString(1),
+                Enabled: row.GetBoolean(2),
+                Json: row.GetString(3),
+                HasBackend: row.GetBoolean(4),
+                IsSystem: row.GetBoolean(5)), cancellationToken: Ct);
         var packageMap = packages.ToDictionary(p => p.Id, StringComparer.Ordinal);
-        var systemIds = new HashSet<string>(StringComparer.Ordinal);
+        var handledIds = new HashSet<string>(StringComparer.Ordinal);
         var items = new List<DesktopCatalogItemDto>();
+        var useLegacyFallback = !SystemPackageWhitelist.HasBundledSystemHpkgs(options.SystemPackagesDirectory);
 
-        foreach (var sysItem in SystemAppCatalog.Items(locale))
+        if (useLegacyFallback)
         {
-            systemIds.Add(sysItem.Id);
-            if (packageMap.TryGetValue(sysItem.Id, out var overlay))
+            foreach (var sysItem in SystemPackageWhitelist.LegacyFallbackItems(locale))
             {
-                if (!overlay.Enabled && !sysItem.AlwaysAllowed)
+                handledIds.Add(sysItem.Id);
+                if (packageMap.TryGetValue(sysItem.Id, out var overlay))
                 {
-                    continue;
-                }
-
-                HarborPackageManifest? manifest = null;
-                try
-                {
-                    manifest = JsonSerializer.Deserialize(overlay.Json, HarborAppSdkJsonContext.Default.HarborPackageManifest);
-                }
-                catch (JsonException)
-                {
-                    manifest = null;
-                }
-
-                var overlayWebDir = Path.Combine(options.PublicPackagesDirectory, sysItem.Id, overlay.Version);
-                if (manifest is not null &&
-                    !string.IsNullOrWhiteSpace(manifest.WebEntry) &&
-                    Directory.Exists(overlayWebDir))
-                {
-                    var locText = manifest.Locales?.GetValueOrDefault(locale);
-                    var entryUrl = $"{origin}/packages/{sysItem.Id}/{overlay.Version}/{manifest.WebEntry.TrimStart('/')}";
-                    var widgets = manifest.Widgets is { Count: > 0 }
-                        ? NormalizeWidgets(manifest.Widgets, locale)
-                        : sysItem.Widgets;
-                    var handlers = manifest.FileHandlers is { Count: > 0 }
-                        ? manifest.FileHandlers.Select(h => h with { Name = h.Locales?.GetValueOrDefault(locale)?.Name ?? h.Name }).ToArray()
-                        : sysItem.FileHandlers;
-                    items.Add(sysItem with
+                    if (!overlay.Enabled && !sysItem.AlwaysAllowed)
                     {
-                        Name = locText?.Name ?? manifest.Name,
-                        Description = locText?.Description ?? manifest.Description,
-                        Icon = string.IsNullOrWhiteSpace(manifest.Icon) ? sysItem.Icon : manifest.Icon,
-                        DefaultSize = manifest.DefaultSize,
-                        MinSize = manifest.MinSize,
-                        Version = overlay.Version,
-                        EntryUrl = entryUrl,
-                        Widgets = widgets,
-                        FileHandlers = handlers,
-                        HpkgBackend = overlay.HasBackend ? true : null,
-                        Intents = manifest.Intents is { Count: > 0 } ? NormalizeIntents(manifest.Intents, locale) : sysItem.Intents,
-                        Commands = NormalizeCommands(manifest.Commands, locale)
-                    });
-                    continue;
-                }
-            }
+                        continue;
+                    }
 
-            items.Add(sysItem with { EntryUrl = $"{origin}/system-packages/{sysItem.Id}/{sysItem.Version}/index.html" });
+                    HarborPackageManifest? manifest = null;
+                    try
+                    {
+                        manifest = JsonSerializer.Deserialize(overlay.Json, HarborAppSdkJsonContext.Default.HarborPackageManifest);
+                    }
+                    catch (JsonException)
+                    {
+                        manifest = null;
+                    }
+
+                    var overlayWebDir = Path.Combine(options.PublicPackagesDirectory, sysItem.Id, overlay.Version);
+                    if (manifest is not null &&
+                        !string.IsNullOrWhiteSpace(manifest.WebEntry) &&
+                        Directory.Exists(overlayWebDir))
+                    {
+                        var locText = manifest.Locales?.GetValueOrDefault(locale);
+                        var entryUrl = $"{origin}/packages/{sysItem.Id}/{overlay.Version}/{manifest.WebEntry.TrimStart('/')}";
+                        var widgets = manifest.Widgets is { Count: > 0 }
+                            ? NormalizeWidgets(manifest.Widgets, locale)
+                            : sysItem.Widgets;
+                        var handlers = manifest.FileHandlers is { Count: > 0 }
+                            ? manifest.FileHandlers.Select(h => h with { Name = h.Locales?.GetValueOrDefault(locale)?.Name ?? h.Name }).ToArray()
+                            : sysItem.FileHandlers;
+                        items.Add(sysItem with
+                        {
+                            Name = locText?.Name ?? manifest.Name,
+                            Description = locText?.Description ?? manifest.Description,
+                            Icon = string.IsNullOrWhiteSpace(manifest.Icon) ? sysItem.Icon : manifest.Icon,
+                            DefaultSize = manifest.DefaultSize,
+                            MinSize = manifest.MinSize,
+                            Version = overlay.Version,
+                            EntryUrl = entryUrl,
+                            Widgets = widgets,
+                            FileHandlers = handlers,
+                            HpkgBackend = overlay.HasBackend ? true : null,
+                            Intents = manifest.Intents is { Count: > 0 } ? NormalizeIntents(manifest.Intents, locale) : sysItem.Intents,
+                            Commands = NormalizeCommands(manifest.Commands, locale),
+                            Services = NormalizeServices(manifest.Services, locale),
+                        });
+                        continue;
+                    }
+                }
+
+                items.Add(sysItem with { EntryUrl = $"{origin}/system-packages/{sysItem.Id}/{sysItem.Version}/index.html" });
+            }
         }
 
         var installedCat = new AppNavigationCategoryDto("packages", locale == "en-US" ? "Installed Apps" : "已安装软件", "Package", 90);
         foreach (var package in packages)
         {
-            if (!package.Enabled || systemIds.Contains(package.Id))
+            if (handledIds.Contains(package.Id))
+            {
+                continue;
+            }
+
+            var isSystem = package.IsSystem || SystemPackageWhitelist.IsSystemPackage(package.Id);
+            var alwaysAllowed = SystemPackageWhitelist.IsCoreRequired(package.Id);
+            if (!package.Enabled && !alwaysAllowed)
             {
                 continue;
             }
@@ -120,14 +140,36 @@ internal sealed partial class CoreApi
 
             var text = manifest.Locales?.GetValueOrDefault(locale);
             var url = $"{origin}/packages/{package.Id}/{package.Version}/{manifest.WebEntry.TrimStart('/')}";
-            items.Add(new(package.Id, text?.Name ?? manifest.Name, "package", "apps", manifest.Icon,
-                manifest.DefaultSize, manifest.MinSize, false, url, text?.Description ?? manifest.Description,
+            var sysPermissions = isSystem && manifest.Capabilities.Count > 0
+                ? new[] { manifest.Capabilities[0] }
+                : [];
+            var sysOptionalPermissions = isSystem && manifest.Capabilities.Count > 1
+                ? manifest.Capabilities.Skip(1).ToArray()
+                : [];
+            var dto = new DesktopCatalogItemDto(
+                package.Id,
+                text?.Name ?? manifest.Name,
+                isSystem ? "system" : "package",
+                "apps",
+                manifest.Icon,
+                manifest.DefaultSize,
+                manifest.MinSize,
+                alwaysAllowed,
+                url,
+                text?.Description ?? manifest.Description,
                 NormalizeWidgets(manifest.Widgets, locale),
                 manifest.FileHandlers?.Select(h => h with { Name = h.Locales?.GetValueOrDefault(locale)?.Name ?? h.Name }).ToArray() ?? [],
-                true, Version: package.Version, ProtocolVersion: 1, Permissions: [], OptionalPermissions: [],
-                Navigation: new AppNavigationDto(true, 100, [installedCat]), HpkgBackend: package.HasBackend,
+                true,
+                Version: package.Version,
+                ProtocolVersion: 1,
+                Permissions: sysPermissions,
+                OptionalPermissions: sysOptionalPermissions,
+                Navigation: new AppNavigationDto(true, 100, [installedCat]),
+                HpkgBackend: isSystem ? (package.HasBackend ? true : null) : package.HasBackend,
                 Intents: NormalizeIntents(manifest.Intents, locale),
-                Commands: NormalizeCommands(manifest.Commands, locale)));
+                Commands: NormalizeCommands(manifest.Commands, locale),
+                Services: NormalizeServices(manifest.Services, locale));
+            items.Add(isSystem ? SystemPackageWhitelist.ApplySystemPresentation(dto, locale) : dto);
         }
 
         foreach (var dev in Supervisor.DevSessions.Values)
@@ -140,7 +182,8 @@ internal sealed partial class CoreApi
                 NormalizeWidgets(manifest.Widgets, locale), manifest.FileHandlers?.ToArray() ?? [], true,
                 Version: manifest.Version, Navigation: new(true, 100, [installedCat]), HpkgBackend: manifest.Backend != null,
                 Intents: NormalizeIntents(manifest.Intents, locale),
-                Commands: NormalizeCommands(manifest.Commands, locale)));
+                Commands: NormalizeCommands(manifest.Commands, locale),
+                Services: NormalizeServices(manifest.Services, locale)));
         }
         var grants = User.Profile.GrantedAppIds.ToHashSet(StringComparer.Ordinal);
         return items.Where(i => User.Profile.IsAdmin || i.AlwaysAllowed || grants.Contains(i.Id)).ToArray();
@@ -221,6 +264,69 @@ internal sealed partial class CoreApi
                 Title = localized?.Name ?? item.Title
             };
         }).ToArray();
+    }
+
+    /// <summary>
+    /// 规范化跨应用服务清单并应用目标语言文案
+    /// </summary>
+    /// <param name="services">清单服务列表</param>
+    /// <param name="locale">目标语言</param>
+    /// <returns>规范化服务数组或空值</returns>
+    private static HarborAppServiceDefinition[]? NormalizeServices(
+        IReadOnlyList<HarborAppServiceDefinition>? services,
+        string locale)
+    {
+        if (services is null || services.Count == 0)
+        {
+            return null;
+        }
+
+        return services.Select(item =>
+        {
+            var localized = item.Locales?.GetValueOrDefault(locale);
+            return item with
+            {
+                Name = localized?.Name ?? (string.IsNullOrWhiteSpace(item.Name) ? item.Id : item.Name),
+                Description = localized?.Description ?? item.Description,
+            };
+        }).ToArray();
+    }
+
+    /// <summary>
+    /// 获取当前用户可见软件向内核注册的跨应用服务发现列表
+    /// </summary>
+    /// <returns>只读服务列表响应</returns>
+    private async Task<IResult> DesktopServices()
+    {
+        if (await Authenticate(null, false) is { } failure)
+        {
+            return failure;
+        }
+
+        var catalog = await Catalog();
+        var list = new List<DesktopAppServiceDto>();
+        foreach (var item in catalog)
+        {
+            if (item.Services is not { Length: > 0 })
+            {
+                continue;
+            }
+
+            foreach (var service in item.Services)
+            {
+                list.Add(new DesktopAppServiceDto(
+                    item.Id,
+                    service.Id,
+                    service.Name,
+                    service.Description,
+                    KernelSdkSocketHost.ResolveServiceCapability(item.Id, service),
+                    item.HpkgBackend == true));
+            }
+        }
+
+        return Results.Json(
+            new DesktopAppServicesResponse(list.ToArray()),
+            KernelJsonContext.Default.DesktopAppServicesResponse);
     }
 
     /// <summary>

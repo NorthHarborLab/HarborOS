@@ -51,11 +51,14 @@ internal sealed partial class CoreApi
         var users = await db.QueryListAsync(ProfileSql + "ORDER BY a.id", row => MapAccount(row).Profile, cancellationToken: Ct);
         var locale = KernelLocalizer.Locale(context);
         var map = new Dictionary<string, AssignableAppOptionDto>(StringComparer.Ordinal);
-        foreach (var sysItem in SystemAppCatalog.Items(locale))
+        if (!SystemPackageWhitelist.HasBundledSystemHpkgs(options.SystemPackagesDirectory))
         {
-            if (!sysItem.AlwaysAllowed)
+            foreach (var sysItem in SystemPackageWhitelist.LegacyFallbackItems(locale))
             {
-                map[sysItem.Id] = new AssignableAppOptionDto(sysItem.Id, sysItem.Name, sysItem.Category, sysItem.Icon);
+                if (!sysItem.AlwaysAllowed)
+                {
+                    map[sysItem.Id] = new AssignableAppOptionDto(sysItem.Id, sysItem.Name, sysItem.Category, sysItem.Icon);
+                }
             }
         }
 
@@ -169,11 +172,21 @@ internal sealed partial class CoreApi
             return false;
         }
 
-        var available = SystemAppCatalog.Items("zh-CN")
+        var available = (await Catalog())
             .Where(i => !i.AlwaysAllowed)
             .Select(i => i.Id)
-            .Concat((await Catalog()).Where(i => !i.AlwaysAllowed).Select(i => i.Id))
             .ToHashSet(StringComparer.Ordinal);
+        if (!SystemPackageWhitelist.HasBundledSystemHpkgs(options.SystemPackagesDirectory))
+        {
+            foreach (var sysItem in SystemPackageWhitelist.LegacyFallbackItems("zh-CN"))
+            {
+                if (!sysItem.AlwaysAllowed)
+                {
+                    available.Add(sysItem.Id);
+                }
+            }
+        }
+
         return ids.All(available.Contains);
     }
 

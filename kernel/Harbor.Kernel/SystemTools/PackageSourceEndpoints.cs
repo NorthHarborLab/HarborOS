@@ -443,7 +443,7 @@ internal sealed partial class CoreApi
                 text?.Description ?? item.Description, item.Version, item.Icon, item.HasBackend, item.PublisherKeyId,
                 isTrusted, item.Capabilities, HpkgPackageInstaller.ResolveMappedAptStatuses(item.AptDependencies, lookup),
                 versions.GetValueOrDefault(item.AppId), source.Id, source.Name, url, item.SizeBytes, item.Sha256,
-                item.Widgets, item.FileHandlers, SystemAppCatalog.IsSystemPackage(item.AppId));
+                item.Widgets, item.FileHandlers, SystemPackageWhitelist.IsSystemPackage(item.AppId));
         }).OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ThenByDescending(p => p.Version, StringComparer.Ordinal).ToArray();
     }
 }

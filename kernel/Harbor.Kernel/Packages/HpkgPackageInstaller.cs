@@ -185,19 +185,21 @@ public sealed partial class HpkgPackageInstaller
                                string.Equals(PackageSigner.ComputeKeyId(trustedPem), sigDoc.KeyId, StringComparison.Ordinal) &&
                                PackageSigner.VerifyDetached(BuildCanonicalDigestPayload(sigDoc.Files), sigDoc.Signature, trustedPem);
 
-        var sysItem = SystemAppCatalog.Find(manifest.Id, locale);
-        var dbActiveVer = await _coreDb.QuerySingleOrDefaultAsync(
-            "SELECT active_version FROM installed_apps WHERE app_id = $id",
-            r => r.GetString(0),
+        var isSystem = SystemPackageWhitelist.IsSystemPackage(manifest.Id);
+        var dbRow = await _coreDb.QuerySingleOrDefaultAsync(
+            "SELECT active_version, factory_version FROM installed_apps WHERE app_id = $id",
+            r => (ActiveVersion: r.GetString(0), FactoryVersion: r.GetNullableString(1)),
             p => p.AddWithValue("$id", manifest.Id),
             ct);
-        if (sysItem is not null &&
-            HostAptDependencyProbe.CompareDebianVersionPure(manifest.Version, sysItem.Version) < 0)
+        var factoryVersion = isSystem ? ResolveFactoryVersion(manifest.Id, dbRow.FactoryVersion) : null;
+        if (isSystem &&
+            factoryVersion is not null &&
+            HostAptDependencyProbe.CompareDebianVersionPure(manifest.Version, factoryVersion) < 0)
         {
             throw new HpkgInstallException(
                 409,
                 "system_package_downgrade_forbidden",
-                $"Base package '{manifest.Id}' version '{manifest.Version}' is older than factory version '{sysItem.Version}'");
+                $"Base package '{manifest.Id}' version '{manifest.Version}' is older than factory version '{factoryVersion}'");
         }
 
         var aptStatuses = await CheckAptDependenciesAsync(manifest.AptDependencies, ct);
@@ -213,8 +215,8 @@ public sealed partial class HpkgPackageInstaller
             manifest.Capabilities.ToArray(),
             aptStatuses,
             AllAptSatisfied: aptStatuses.All(s => s.Satisfied),
-            IsSystemPackage: sysItem is not null,
-            InstalledVersion: dbActiveVer ?? sysItem?.Version);
+            IsSystemPackage: isSystem,
+            InstalledVersion: dbRow.ActiveVersion ?? factoryVersion);
     }
 
     /// <summary>
@@ -427,14 +429,21 @@ public sealed partial class HpkgPackageInstaller
             throw new HpkgInstallException(400, "hpkg_invalid_package", "Cryptographic signature verification failed");
         }
 
-        var sysItem = SystemAppCatalog.Find(manifest.Id);
-        if (sysItem is not null &&
-            HostAptDependencyProbe.CompareDebianVersionPure(manifest.Version, sysItem.Version) < 0)
+        var isSystem = SystemPackageWhitelist.IsSystemPackage(manifest.Id);
+        var existingFactory = await _coreDb.QuerySingleOrDefaultAsync(
+            "SELECT factory_version FROM installed_apps WHERE app_id = $id",
+            r => r.GetNullableString(0),
+            p => p.AddWithValue("$id", manifest.Id),
+            ct);
+        var factoryVersion = isSystem ? ResolveFactoryVersion(manifest.Id, existingFactory) : null;
+        if (isSystem &&
+            factoryVersion is not null &&
+            HostAptDependencyProbe.CompareDebianVersionPure(manifest.Version, factoryVersion) < 0)
         {
             throw new HpkgInstallException(
                 409,
                 "system_package_downgrade_forbidden",
-                $"Base package '{manifest.Id}' version '{manifest.Version}' is older than factory version '{sysItem.Version}'");
+                $"Base package '{manifest.Id}' version '{manifest.Version}' is older than factory version '{factoryVersion}'");
         }
 
         string? aptInstallLog = null;
@@ -579,8 +588,8 @@ public sealed partial class HpkgPackageInstaller
             await tx.ExecuteAsync(
                 """
                 INSERT INTO installed_apps(
-                    app_id, name, active_version, enabled, has_backend, publisher_key_id, manifest_json, installed_at_ms, updated_at_ms)
-                VALUES($id, $name, $ver, 1, $backend, $pub, $json, $now, $now)
+                    app_id, name, active_version, enabled, has_backend, publisher_key_id, manifest_json, installed_at_ms, updated_at_ms, is_system, factory_version)
+                VALUES($id, $name, $ver, 1, $backend, $pub, $json, $now, $now, $isSystem, $factoryVer)
                 ON CONFLICT(app_id) DO UPDATE SET
                     name = excluded.name,
                     active_version = excluded.active_version,
@@ -588,7 +597,9 @@ public sealed partial class HpkgPackageInstaller
                     has_backend = excluded.has_backend,
                     publisher_key_id = excluded.publisher_key_id,
                     manifest_json = excluded.manifest_json,
-                    updated_at_ms = excluded.updated_at_ms
+                    updated_at_ms = excluded.updated_at_ms,
+                    is_system = CASE WHEN installed_apps.is_system = 1 OR excluded.is_system = 1 THEN 1 ELSE 0 END,
+                    factory_version = COALESCE(installed_apps.factory_version, excluded.factory_version)
                 """,
                 p =>
                 {
@@ -599,6 +610,8 @@ public sealed partial class HpkgPackageInstaller
                     p.AddWithValue("$pub", sigDoc.KeyId);
                     p.AddWithValue("$json", manifestCanonicalJson);
                     p.AddWithValue("$now", now);
+                    p.AddWithValue("$isSystem", isSystem ? 1 : 0);
+                    p.AddWithValue("$factoryVer", (object?)(factoryVersion ?? (isSystem ? manifest.Version : null)) ?? DBNull.Value);
                 },
                 token);
 
@@ -652,6 +665,197 @@ public sealed partial class HpkgPackageInstaller
     }
 
     /// <summary>
+    /// 在微内核初始化或出厂回退阶段自动安装白名单内的受信任系统 .hpkg 并授予其清单声明的全部能力
+    /// </summary>
+    /// <param name="hpkgStream">可读的系统 .hpkg 归档流</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>安装后的软件清单与发布者指纹</returns>
+    public async Task<(HarborPackageManifest Manifest, string PublisherKeyId)> InstallSystemSeedAsync(
+        Stream hpkgStream,
+        CancellationToken ct = default)
+    {
+        var (entries, sigDoc, manifest) = ParseAndVerifyArchiveStructure(hpkgStream);
+        if (!SystemPackageWhitelist.IsSystemPackage(manifest.Id))
+        {
+            throw new HpkgInstallException(403, "hpkg_invalid_package", $"App '{manifest.Id}' is not in SystemPackageWhitelist");
+        }
+
+        var trustedPem = await _coreDb.QuerySingleOrDefaultAsync(
+            "SELECT public_key_pem FROM trusted_publishers WHERE key_id = $id",
+            r => r.GetString(0),
+            p => p.AddWithValue("$id", sigDoc.KeyId),
+            ct);
+        if (string.IsNullOrWhiteSpace(trustedPem) ||
+            !string.Equals(PackageSigner.ComputeKeyId(trustedPem), sigDoc.KeyId, StringComparison.Ordinal) ||
+            !PackageSigner.VerifyDetached(BuildCanonicalDigestPayload(sigDoc.Files), sigDoc.Signature, trustedPem))
+        {
+            throw new HpkgInstallException(403, "hpkg_untrusted_publisher", $"Untrusted system package publisher keyId: {sigDoc.KeyId}");
+        }
+
+        var upgrade = await _coreDb.QueryScalarInt64Async("SELECT count(*) FROM installed_apps WHERE app_id=$id",
+            p => p.AddWithValue("$id", manifest.Id), ct) != 0;
+        using var pause = _supervisor.PauseDaemon(manifest.Id);
+        await _supervisor.StopAppAsync(manifest.Id, ct);
+
+        var publicWebDir = Path.GetFullPath(Path.Combine(_options.PublicPackagesDirectory, manifest.Id, manifest.Version));
+        var privateServerDir = manifest.Backend is not null
+            ? Path.GetFullPath(Path.Combine(_options.PrivateAppsDirectory, manifest.Id, manifest.Version))
+            : null;
+
+        if (Directory.Exists(publicWebDir))
+        {
+            Directory.Delete(publicWebDir, recursive: true);
+        }
+
+        Directory.CreateDirectory(publicWebDir);
+        if (privateServerDir is not null)
+        {
+            if (Directory.Exists(privateServerDir))
+            {
+                Directory.Delete(privateServerDir, recursive: true);
+            }
+
+            Directory.CreateDirectory(privateServerDir);
+        }
+
+        foreach (var (entryPath, content) in entries)
+        {
+            if (entryPath is "manifest.json" or "signature.json")
+            {
+                continue;
+            }
+
+            if (entryPath.StartsWith("web/", StringComparison.Ordinal))
+            {
+                WriteExtractedFile(publicWebDir, entryPath["web/".Length..], content, executable: false);
+            }
+            else if (entryPath.StartsWith("server/", StringComparison.Ordinal) && privateServerDir is not null)
+            {
+                var rel = entryPath["server/".Length..];
+                var isExec = manifest.Backend is not null &&
+                             (string.Equals(rel, manifest.Backend.Entrypoint, StringComparison.Ordinal) ||
+                              rel.EndsWith("/" + manifest.Backend.Entrypoint, StringComparison.Ordinal));
+                WriteExtractedFile(privateServerDir, rel, content, executable: isExec);
+            }
+            else
+            {
+                throw new HpkgInstallException(400, "hpkg_invalid_package", $"Unexpected entry prefix: {entryPath}");
+            }
+        }
+
+        var manifestCanonicalJson = JsonSerializer.Serialize(manifest, HarborAppSdkJsonContext.Default.HarborPackageManifest);
+        var cleanGrants = manifest.Capabilities
+            .Where(static c => !string.IsNullOrWhiteSpace(c))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+        await _coreDb.ExecuteInWriteTransactionAsync(async (tx, token) =>
+        {
+            await tx.ExecuteAsync(
+                """
+                INSERT INTO installed_apps(
+                    app_id, name, active_version, enabled, has_backend, publisher_key_id, manifest_json, installed_at_ms, updated_at_ms, is_system, factory_version)
+                VALUES($id, $name, $ver, 1, $backend, $pub, $json, $now, $now, 1, $ver)
+                ON CONFLICT(app_id) DO UPDATE SET
+                    name = excluded.name,
+                    active_version = excluded.active_version,
+                    enabled = 1,
+                    has_backend = excluded.has_backend,
+                    publisher_key_id = excluded.publisher_key_id,
+                    manifest_json = excluded.manifest_json,
+                    updated_at_ms = excluded.updated_at_ms,
+                    is_system = 1,
+                    factory_version = excluded.factory_version
+                """,
+                p =>
+                {
+                    p.AddWithValue("$id", manifest.Id);
+                    p.AddWithValue("$name", manifest.Name);
+                    p.AddWithValue("$ver", manifest.Version);
+                    p.AddWithValue("$backend", manifest.Backend is not null ? 1 : 0);
+                    p.AddWithValue("$pub", sigDoc.KeyId);
+                    p.AddWithValue("$json", manifestCanonicalJson);
+                    p.AddWithValue("$now", now);
+                },
+                token);
+
+            await tx.ExecuteAsync(
+                """
+                INSERT INTO app_versions(app_id, version, public_web_dir, private_server_dir, manifest_json, installed_at_ms)
+                VALUES($id, $ver, $web, $srv, $json, $now)
+                ON CONFLICT(app_id, version) DO UPDATE SET
+                    public_web_dir = excluded.public_web_dir,
+                    private_server_dir = excluded.private_server_dir,
+                    manifest_json = excluded.manifest_json,
+                    installed_at_ms = excluded.installed_at_ms
+                """,
+                p =>
+                {
+                    p.AddWithValue("$id", manifest.Id);
+                    p.AddWithValue("$ver", manifest.Version);
+                    p.AddWithValue("$web", publicWebDir);
+                    p.AddWithValue("$srv", (object?)privateServerDir ?? DBNull.Value);
+                    p.AddWithValue("$json", manifestCanonicalJson);
+                    p.AddWithValue("$now", now);
+                },
+                token);
+
+            await tx.ExecuteAsync(
+                "DELETE FROM app_capability_grants WHERE app_id = $id",
+                p => p.AddWithValue("$id", manifest.Id),
+                token);
+
+            foreach (var cap in cleanGrants)
+            {
+                await tx.ExecuteAsync(
+                    """
+                    INSERT INTO app_capability_grants(app_id, capability, approved_by, approved_at_ms)
+                    VALUES($id, $cap, 0, $now)
+                    """,
+                    p =>
+                    {
+                        p.AddWithValue("$id", manifest.Id);
+                        p.AddWithValue("$cap", cap);
+                        p.AddWithValue("$now", now);
+                    },
+                    token);
+            }
+        }, ct);
+
+        var hooks = manifest.Backend?.Hooks;
+        await _supervisor.HookAsync(manifest.Id, upgrade ? hooks?.OnUpgradePath : hooks?.OnInstallPath, ct);
+        return (manifest, sigDoc.KeyId);
+    }
+
+    /// <summary>
+    /// 解析受保护系统软件包的出厂基线版本 (依次检查预置 .hpkg, 数据库记录与无预置包时的最小回退目录)
+    /// </summary>
+    /// <param name="appId">系统应用标识</param>
+    /// <param name="storedFactoryVersion">数据库已记录的出厂基线版本</param>
+    /// <returns>解析到的出厂基线版本或空值</returns>
+    private string? ResolveFactoryVersion(string appId, string? storedFactoryVersion)
+    {
+        if (SystemPackageSeeder.TryFindBundledSystemPackage(_options.SystemPackagesDirectory, appId, out _, out var bundled) &&
+            bundled is not null)
+        {
+            return bundled.Version;
+        }
+
+        if (!string.IsNullOrWhiteSpace(storedFactoryVersion))
+        {
+            return storedFactoryVersion;
+        }
+
+        if (!SystemPackageWhitelist.HasBundledSystemHpkgs(_options.SystemPackagesDirectory))
+        {
+            return SystemPackageWhitelist.FindLegacyFallback(appId)?.Version;
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// 停止运行中的软件后端并彻底卸载软件数据库记录与前后端资产目录
     /// </summary>
     /// <param name="appId">目标应用标识</param>
@@ -664,7 +868,7 @@ public sealed partial class HpkgPackageInstaller
             return false;
         }
 
-        if (SystemAppCatalog.IsSystemPackage(appId))
+        if (SystemPackageWhitelist.IsSystemPackage(appId))
         {
             throw new HpkgInstallException(
                 StatusCodes.Status409Conflict,
@@ -713,19 +917,44 @@ public sealed partial class HpkgPackageInstaller
     }
 
     /// <summary>
-    /// 将已更新的 T0 系统基础软件包回退至系统出厂基线版本, 保留用户授权与桌面存储
+    /// 将已更新的受保护系统软件包回退至系统预置 .hpkg 基线版本, 保留用户授权与桌面存储
     /// </summary>
     /// <param name="appId">系统基础软件包标识</param>
     /// <param name="ct">取消令牌</param>
     /// <returns>存在更新覆盖记录并成功回退时返回真</returns>
     public async Task<bool> RollbackSystemPackageAsync(string appId, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(appId) || !AppIdRegex.IsMatch(appId) || !SystemAppCatalog.IsSystemPackage(appId))
+        if (string.IsNullOrWhiteSpace(appId) || !AppIdRegex.IsMatch(appId) || !SystemPackageWhitelist.IsSystemPackage(appId))
         {
             return false;
         }
 
         await _supervisor.StopAppAsync(appId, ct);
+
+        if (SystemPackageSeeder.TryFindBundledSystemPackage(_options.SystemPackagesDirectory, appId, out var bundledPath, out _) &&
+            !string.IsNullOrWhiteSpace(bundledPath))
+        {
+            var bundledPubDir = Path.GetFullPath(Path.Combine(_options.PublicPackagesDirectory, appId));
+            var bundledPrivDir = Path.GetFullPath(Path.Combine(_options.PrivateAppsDirectory, appId));
+            if (Directory.Exists(bundledPubDir))
+            {
+                Directory.Delete(bundledPubDir, recursive: true);
+            }
+
+            if (Directory.Exists(bundledPrivDir))
+            {
+                Directory.Delete(bundledPrivDir, recursive: true);
+            }
+
+            await _coreDb.ExecuteWriteAsync(
+                "DELETE FROM app_versions WHERE app_id = $id",
+                p => p.AddWithValue("$id", appId),
+                ct);
+
+            await using var fs = File.OpenRead(bundledPath);
+            await InstallSystemSeedAsync(fs, ct);
+            return true;
+        }
 
         var deleted = await _coreDb.ExecuteWriteAsync(
             "DELETE FROM installed_apps WHERE app_id = $id",
@@ -921,6 +1150,22 @@ public sealed partial class HpkgPackageInstaller
             }
         }
 
+        if (manifest.Services is not null)
+        {
+            var serviceIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var service in manifest.Services)
+            {
+                if (service is null ||
+                    string.IsNullOrWhiteSpace(service.Id) ||
+                    !AppIdRegex.IsMatch(service.Id) ||
+                    !serviceIds.Add(service.Id) ||
+                    !KernelSdkSocketHost.TryRewriteServicePath(service.PathPrefix, null, out _))
+                {
+                    throw new HpkgInstallException(400, "hpkg_invalid_package", $"Invalid services entry: '{service?.Id}'");
+                }
+            }
+        }
+
         if (manifest.AptDependencies is not null)
         {
             foreach (var dep in manifest.AptDependencies)
@@ -1026,7 +1271,7 @@ public sealed partial class HpkgPackageInstaller
     /// </summary>
     /// <param name="digests">文件摘要列表</param>
     /// <returns>UTF-8 签名原文</returns>
-    private static byte[] BuildCanonicalDigestPayload(IReadOnlyList<HarborPackageFileDigest> digests)
+    internal static byte[] BuildCanonicalDigestPayload(IReadOnlyList<HarborPackageFileDigest> digests)
     {
         var sb = new StringBuilder();
         sb.Append("harbor-hpkg-v1\n");

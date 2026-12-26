@@ -249,6 +249,8 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
             "workspace_etag_conflict" => ("文件已被外部修改，请重新加载", "File modified externally, reload required"),
             "workspace_invalid_path" => ("工作区路径无效或受保护", "Workspace path is invalid or protected"),
             "task_not_found" => ("任务不存在", "Task not found"),
+            "service_not_found" => ("目标软件服务不存在或未启用", "Target app service not found or unavailable"),
+            "app_backend_unavailable" => ("目标软件后端未能按需唤醒或无响应", "Target app backend failed to wake up or did not respond"),
             _ => ("请求参数无效", "Invalid request")
         };
         return Results.Json(new HarborSdkErrorResponse(code, KernelLocalizer.Locale(context) == "en-US" ? en : zh),
