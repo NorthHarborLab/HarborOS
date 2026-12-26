@@ -60,9 +60,17 @@ import { bindDesktopFrameworkDataLinks } from "./frameworkDataLinks";
 import { bindDesktopFrameworkPermissions } from "./frameworkPermissions";
 import {
   DESKTOP_CHANNEL,
+  isDesktopChoreographyPlan,
+  isDesktopCompanionState,
   isDesktopEnvelope,
+  isDesktopSnapSide,
   isDesktopTheme,
   isDesktopTimeZoneEvent,
+  type DesktopChoreographyPlan,
+  type DesktopChoreographyResult,
+  type DesktopCompanionState,
+  type DesktopSnapSide,
+  type DesktopWindowTopologyItem,
   type DesktopTheme,
   type DesktopTimeZoneEvent,
   type DesktopLocaleEvent,
@@ -538,6 +546,14 @@ export function createDesktopClient(options: DesktopClientOptions = {}) {
       },
       focus: () => call<void>("window.focus"),
       close: () => call<void>("window.close"),
+      snap: (side: DesktopSnapSide | "restore") => {
+        if (side !== "restore" && !isDesktopSnapSide(side)) {
+          return Promise.reject(
+            Object.assign(new Error("Invalid snap side"), { code: "INVALID_ARGUMENT" }),
+          );
+        }
+        return call<void>("window.snap", { side });
+      },
       subscribeOpened: (listener: (params: DesktopOpenParams) => void) =>
         subscribe("window-opened", listener),
       onOpened: (listener: (params: DesktopOpenParams) => void) =>
@@ -799,6 +815,27 @@ export function createDesktopClient(options: DesktopClientOptions = {}) {
       download: () => call<void>("diagnostics.download"),
       openFeedback: (description?: string) =>
         call<void>("diagnostics.openFeedback", { description }),
+    },
+    desktop: {
+      getTopology: () => call<DesktopWindowTopologyItem[]>("desktop.getTopology"),
+      choreograph: (plan: DesktopChoreographyPlan) => {
+        if (!isDesktopChoreographyPlan(plan)) {
+          return Promise.reject(
+            Object.assign(new Error("Invalid choreography plan"), { code: "INVALID_ARGUMENT" }),
+          );
+        }
+        return call<DesktopChoreographyResult>("desktop.choreograph", { plan });
+      },
+    },
+    companion: {
+      setState: (state: DesktopCompanionState) => {
+        if (!isDesktopCompanionState(state)) {
+          return Promise.reject(
+            Object.assign(new Error("Invalid companion state"), { code: "INVALID_ARGUMENT" }),
+          );
+        }
+        return call<void>("companion.setState", { state });
+      },
     },
     on(event: DesktopEventName, listener: (value: unknown) => void) {
       if (destroyed) return () => {};
