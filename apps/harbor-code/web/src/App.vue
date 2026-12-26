@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import CodeStudioApp from "@harbor/dev-editor";
+import CodeStudioApp from "./editor/CodeStudioApp.vue";
 </script>
 
 <template>

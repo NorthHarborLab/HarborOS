@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { QuickOpenCandidate } from "@harbor/dev-editor/definitions/types";
+import type { QuickOpenCandidate } from "../../editor/definitions/types";
 import {
   filterQuickOpenCandidates,
   matchCodeStudioShortcut,
   splitSearchMatchPreview,
   toMonacoRevealTarget,
-} from "@harbor/dev-editor/helpers/searchAndShortcuts";
+} from "../../editor/helpers/searchAndShortcuts";
 
 describe("code-studio search match positioning, quick open ranking and keyboard shortcuts", () => {
   it("matches Ctrl/Cmd shortcuts without hijacking Alt combinations", () => {

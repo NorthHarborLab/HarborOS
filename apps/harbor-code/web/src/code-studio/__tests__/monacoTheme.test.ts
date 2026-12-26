@@ -4,7 +4,7 @@ import {
   formatMonacoHex,
   parseCssColorToRgba,
   readHostSemanticPalette,
-} from "@harbor/dev-editor/helpers/monacoTheme";
+} from "../../editor/helpers/monacoTheme";
 
 describe("code-studio CSS semantic token to Monaco theme converter", () => {
   it("parses legacy comma rgb/rgba, modern CSS Color 4 space/slash rgb and hex tokens", () => {

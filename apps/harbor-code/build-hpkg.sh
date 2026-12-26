@@ -22,6 +22,11 @@ dotnet publish "$root/server/Harbor.Code.Server.csproj" -c Release -r linux-x64
 rm -rf -- "$stage"
 mkdir -p "$stage/server/linux-x64"
 install -m 755 "$root/server/bin/Release/net11.0/linux-x64/publish/harbor-code-server" "$stage/server/linux-x64/"
+if [[ -d "$root/.tools/netcoredbg" ]]; then
+  mkdir -p "$stage/server/linux-x64/netcoredbg"
+  cp -a "$root/.tools/netcoredbg/." "$stage/server/linux-x64/netcoredbg/"
+  chmod +x "$stage/server/linux-x64/netcoredbg/netcoredbg"
+fi
 cp -R "$root/web/dist" "$stage/web"
 cp "$root/manifest.json" "$stage/manifest.json"
 

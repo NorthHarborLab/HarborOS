@@ -6,7 +6,7 @@ import {
   normalizeRelativeEntryPath,
   resolveOpenWorkspaceIntent,
   validateInspectRootInput,
-} from "@harbor/dev-editor/helpers/pathAndIntent";
+} from "../../editor/helpers/pathAndIntent";
 
 describe("code-studio path normalization and cross-app open-workspace intent", () => {
   it("parses open-workspace intent with relative filePath, line and column", () => {

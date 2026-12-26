@@ -2,23 +2,18 @@ using Harbor.AppSdk;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net.WebSockets;
-using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Harbor.Code.Server;
 
 /// <summary>
-/// Harbor Code 独立全栈软件后端入口 (对接共享工作区, 协作文件锁, 搜索替换, Git, 解决方案探测与集成终端)
+/// Harbor Code 独立全栈软件后端入口 (对接共享工作区, 文件锁, 全文检索, 解决方案, Git, LSP/DAP 调试与运行流)
 /// </summary>
 internal static class Program
 {
     /// <summary>
-    /// Git 差异文本最大返回字节数
-    /// </summary>
-    private const int MaxDiffChars = 250000;
-
-    /// <summary>
-    /// 启动 Unix 域套接字后端并注册编辑器路由
+    /// 启动 Unix 域套接字后端并注册编辑器全部路由
     /// </summary>
     /// <param name="args">启动参数</param>
     public static void Main(string[] args)
@@ -28,6 +23,7 @@ internal static class Program
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDir);
         Directory.CreateDirectory(dataDir);
         using var sdk = HarborKernelSdkClient.CreateFromEnvironment();
+        var runTargets = new RunTargetService();
         var json = CodeJsonContext.Default;
         var sdkJson = HarborAppSdkJsonContext.Default;
 
@@ -38,7 +34,10 @@ internal static class Program
         });
 
         var app = builder.Build();
-        app.UseWebSockets();
+        app.UseWebSockets(new WebSocketOptions
+        {
+            KeepAliveInterval = TimeSpan.FromSeconds(25),
+        });
         app.Use(async (ctx, next) =>
         {
             try
@@ -62,6 +61,14 @@ internal static class Program
             catch (ArgumentException ex)
             {
                 await Results.Json(new CodeErrorDto("invalid_request", ex.Message), json.CodeErrorDto, statusCode: 400).ExecuteAsync(ctx);
+            }
+            catch (FileNotFoundException ex)
+            {
+                await Results.Json(new CodeErrorDto("not_found", ex.Message), json.CodeErrorDto, statusCode: 404).ExecuteAsync(ctx);
+            }
+            catch (InvalidOperationException ex)
+            {
+                await Results.Json(new CodeErrorDto("operation_failed", ex.Message), json.CodeErrorDto, statusCode: 409).ExecuteAsync(ctx);
             }
         });
 
@@ -89,70 +96,20 @@ internal static class Program
             return list.Items.FirstOrDefault(w => w.Id == workspaceId || w.RootPath == workspaceId);
         }
 
-        async Task<string?> TryGitBranchAsync(string rootPath, CancellationToken ct)
+        async Task<HarborSdkSharedWorkspace> RequireWorkspaceAsync(string workspaceId, CancellationToken ct)
         {
-            try
+            var ws = await FindWorkspaceAsync(workspaceId, ct).ConfigureAwait(false);
+            if (ws is not null)
             {
-                var res = await sdk.ExecHostCommandAsync(new HarborSdkHostExecRequest("git", ["rev-parse", "--abbrev-ref", "HEAD"], rootPath, 5, true), ct).ConfigureAwait(false);
-                return res.ExitCode == 0 ? res.Stdout.Trim() : null;
-            }
-            catch (HarborSdkException)
-            {
-                return null;
-            }
-        }
-
-        async Task<CodeGitStatusDto> ReadGitStatusAsync(HarborSdkSharedWorkspace? ws, CancellationToken ct)
-        {
-            if (ws is null)
-            {
-                return new CodeGitStatusDto(null, null, false, null, null, null, null, 0, 0, 0, true, []);
+                return ws;
             }
 
-            var branch = await TryGitBranchAsync(ws.RootPath, ct).ConfigureAwait(false);
-            if (branch is null)
+            if (Path.IsPathFullyQualified(workspaceId) && Directory.Exists(workspaceId))
             {
-                return new CodeGitStatusDto(ws.Id, ws.RootPath, false, null, null, null, null, 0, 0, 0, true, []);
+                return await EnsureWorkspaceAsync(workspaceId, ct).ConfigureAwait(false);
             }
 
-            var headRes = await sdk.ExecHostCommandAsync(new HarborSdkHostExecRequest("git", ["rev-parse", "HEAD"], ws.RootPath, 5, true), ct).ConfigureAwait(false);
-            var headOid = headRes.ExitCode == 0 ? headRes.Stdout.Trim() : null;
-            var res = await sdk.ExecHostCommandAsync(new HarborSdkHostExecRequest("git", ["status", "--porcelain=v1"], ws.RootPath, 10, true), ct).ConfigureAwait(false);
-            var files = new List<CodeGitFileStatusDto>();
-            foreach (var raw in res.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries))
-            {
-                if (raw.Length < 4)
-                {
-                    continue;
-                }
-
-                var indexCh = raw[0];
-                var worktreeCh = raw[1];
-                var pathPart = raw[3..].Trim();
-                string? originalPath = null;
-                var arrowIdx = pathPart.IndexOf(" -> ", StringComparison.Ordinal);
-                if (arrowIdx >= 0)
-                {
-                    originalPath = pathPart[..arrowIdx].Trim();
-                    pathPart = pathPart[(arrowIdx + 4)..].Trim();
-                }
-
-                var untracked = indexCh == '?' && worktreeCh == '?';
-                var conflicted = indexCh == 'U' || worktreeCh == 'U' || (indexCh == 'A' && worktreeCh == 'A') || (indexCh == 'D' && worktreeCh == 'D');
-                var staged = !untracked && indexCh != ' ';
-                var unstaged = !untracked && worktreeCh != ' ';
-                files.Add(new CodeGitFileStatusDto(
-                    pathPart,
-                    originalPath,
-                    indexCh.ToString(),
-                    worktreeCh.ToString(),
-                    staged,
-                    unstaged,
-                    untracked,
-                    conflicted));
-            }
-
-            return new CodeGitStatusDto(ws.Id, ws.RootPath, true, branch, branch, null, headOid, 0, 0, 0, files.Count == 0, files.ToArray());
+            throw new ArgumentException("工作区不存在");
         }
 
         app.MapGet("/status", (RequestDelegate)(async ctx =>
@@ -168,11 +125,29 @@ internal static class Program
             var items = new List<CodeWorkspaceItemDto>(list.Items.Count);
             foreach (var ws in list.Items)
             {
-                var branch = await TryGitBranchAsync(ws.RootPath, ctx.RequestAborted);
+                var branch = await GitService.TryGetCurrentBranchAsync(ws.RootPath, ctx.RequestAborted);
                 items.Add(new CodeWorkspaceItemDto(ws.Id, ws.Name, ws.Id, ws.Name, ws.RootPath, branch, true));
             }
 
             await Results.Json(new CodeWorkspaceListDto(true, items.ToArray(), items.Count), json.CodeWorkspaceListDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapDelete("/workspaces", (RequestDelegate)(async ctx =>
+        {
+            var target = ctx.Request.Query["workspaceId"].ToString();
+            if (string.IsNullOrWhiteSpace(target))
+            {
+                target = ctx.Request.Query["rootPath"].ToString();
+            }
+
+            if (string.IsNullOrWhiteSpace(target))
+            {
+                throw new ArgumentException("缺少工作区标识或路径");
+            }
+
+            var result = await WorkspaceFileService.DeleteWorkspaceAsync(sdk, target, ctx.RequestAborted);
+            await TryAuditAsync(sdk, "workspace.delete", result.RootPath, ctx.RequestAborted);
+            await Results.Json(result, json.CodeDeleteWorkspaceResultDto).ExecuteAsync(ctx);
         }));
 
         app.MapGet("/projects", (RequestDelegate)(async ctx =>
@@ -187,7 +162,7 @@ internal static class Program
             var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, json.CodeInspectRequest, ctx.RequestAborted)
                 ?? throw new ArgumentException("路径为空");
             var ws = await EnsureWorkspaceAsync(input.RootPath, ctx.RequestAborted);
-            var branch = await TryGitBranchAsync(ws.RootPath, ctx.RequestAborted);
+            var branch = await GitService.TryGetCurrentBranchAsync(ws.RootPath, ctx.RequestAborted);
             var result = new CodeInspectResultDto(ws.RootPath, ws.Name, branch is not null, branch, true, ws.Id, ws.Id);
             await Results.Json(result, json.CodeInspectResultDto).ExecuteAsync(ctx);
         }));
@@ -199,7 +174,7 @@ internal static class Program
             var showHidden = string.Equals(ctx.Request.Query["includeIgnored"], "true", StringComparison.OrdinalIgnoreCase);
             var ws = await EnsureWorkspaceAsync(rootPath, ctx.RequestAborted);
             var tree = await sdk.GetSharedWorkspaceTreeAsync(ws.Id, relPath, showHidden, ctx.RequestAborted);
-            var branch = string.IsNullOrEmpty(relPath) ? await TryGitBranchAsync(ws.RootPath, ctx.RequestAborted) : null;
+            var branch = string.IsNullOrEmpty(relPath) ? await GitService.TryGetCurrentBranchAsync(ws.RootPath, ctx.RequestAborted) : null;
             var entries = tree.Items.Select(item => new CodeTreeEntryDto(
                 item.Name,
                 item.RelativePath,
@@ -262,7 +237,7 @@ internal static class Program
             var relPath = ctx.Request.Query["relativePath"].ToString();
             var ws = await EnsureWorkspaceAsync(rootPath, ctx.RequestAborted);
             var file = await sdk.ReadSharedWorkspaceFileAsync(ws.Id, relPath, ctx.RequestAborted);
-            var head = await sdk.ExecHostCommandAsync(new HarborSdkHostExecRequest("git", ["show", $"HEAD:{relPath}"], ws.RootPath, 10, true), ctx.RequestAborted);
+            var head = await HostProcessRunner.RunAsync("git", ["show", $"HEAD:{relPath}"], ws.RootPath, TimeSpan.FromSeconds(10), ct: ctx.RequestAborted);
             await Results.Json(new CodeFileDiffDto(
                 relPath,
                 DetectLanguage(relPath),
@@ -305,6 +280,24 @@ internal static class Program
             var ws = await EnsureWorkspaceAsync(input.RootPath, ctx.RequestAborted);
             await sdk.MutateSharedWorkspaceEntryAsync(ws.Id, new HarborSdkSharedWorkspaceEntryRequest("delete", input.RelativePath), ctx.RequestAborted);
             await Results.Json(new CodeDeleteResultDto(true, input.RelativePath), json.CodeDeleteResultDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/upload", (RequestDelegate)(async ctx =>
+        {
+            var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, json.CodeUploadFileRequest, ctx.RequestAborted)
+                ?? throw new ArgumentException("上传请求为空");
+            var ws = await EnsureWorkspaceAsync(input.RootPath, ctx.RequestAborted);
+            var result = await WorkspaceFileService.UploadFileAsync(sdk, ws, input, ctx.RequestAborted);
+            await Results.Json(result, json.CodeUploadFileResultDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/copy-from-host", (RequestDelegate)(async ctx =>
+        {
+            var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, json.CodeCopyFromHostRequest, ctx.RequestAborted)
+                ?? throw new ArgumentException("复制请求为空");
+            var ws = await EnsureWorkspaceAsync(input.RootPath, ctx.RequestAborted);
+            var result = await WorkspaceFileService.CopyFromHostAsync(sdk, ws, input, ctx.RequestAborted);
+            await Results.Json(result, json.CodeCopyFromHostResultDto).ExecuteAsync(ctx);
         }));
 
         app.MapPost("/search", (RequestDelegate)(async ctx =>
@@ -374,37 +367,37 @@ internal static class Program
             {
                 var ws = await FindWorkspaceAsync(wsId, ctx.RequestAborted);
                 var discovered = await sdk.DiscoverAiCliEngineAsync(new(engine, ws?.RootPath, refresh), ctx.RequestAborted);
-                var cat = new System.Text.Json.Nodes.JsonObject
+                var cat = new JsonObject
                 {
                     ["engine"] = discovered.Engine,
                     ["protocol"] = discovered.Protocol,
                     ["accountType"] = discovered.AccountType,
                     ["loginRequired"] = discovered.LoginRequired,
-                    ["modes"] = new System.Text.Json.Nodes.JsonArray(discovered.Modes.Select(x => (System.Text.Json.Nodes.JsonNode)System.Text.Json.Nodes.JsonValue.Create(x)!).ToArray()),
-                    ["commands"] = new System.Text.Json.Nodes.JsonArray(discovered.Commands.Select(c => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
+                    ["modes"] = new JsonArray(discovered.Modes.Select(x => (JsonNode)JsonValue.Create(x)!).ToArray()),
+                    ["commands"] = new JsonArray(discovered.Commands.Select(c => (JsonNode)new JsonObject
                     {
                         ["name"] = c.Name,
                         ["description"] = c.Description,
                         ["inputHint"] = c.InputHint,
                         ["scope"] = c.Scope,
                     }).ToArray()),
-                    ["quotas"] = new System.Text.Json.Nodes.JsonArray(discovered.Quotas.Select(q => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
+                    ["quotas"] = new JsonArray(discovered.Quotas.Select(q => (JsonNode)new JsonObject
                     {
                         ["label"] = q.Label,
                         ["remainingPercent"] = q.RemainingPercent,
                         ["resetsAt"] = q.ResetsAt,
                     }).ToArray()),
-                    ["warnings"] = new System.Text.Json.Nodes.JsonArray(discovered.Warnings.Select(x => (System.Text.Json.Nodes.JsonNode)System.Text.Json.Nodes.JsonValue.Create(x)!).ToArray()),
+                    ["warnings"] = new JsonArray(discovered.Warnings.Select(x => (JsonNode)JsonValue.Create(x)!).ToArray()),
                     ["capturedAt"] = discovered.CapturedAt,
-                    ["models"] = new System.Text.Json.Nodes.JsonArray(discovered.Models.Select(m => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
+                    ["models"] = new JsonArray(discovered.Models.Select(m => (JsonNode)new JsonObject
                     {
                         ["id"] = m.Id,
                         ["name"] = m.DisplayName,
                         ["isDefault"] = m.IsDefault,
-                        ["efforts"] = new System.Text.Json.Nodes.JsonArray(m.Efforts.Select(x => (System.Text.Json.Nodes.JsonNode)System.Text.Json.Nodes.JsonValue.Create(x)!).ToArray()),
+                        ["efforts"] = new JsonArray(m.Efforts.Select(x => (JsonNode)JsonValue.Create(x)!).ToArray()),
                         ["defaultEffort"] = m.DefaultEffort,
-                        ["inputs"] = new System.Text.Json.Nodes.JsonArray(m.InputModalities.Select(x => (System.Text.Json.Nodes.JsonNode)System.Text.Json.Nodes.JsonValue.Create(x)!).ToArray()),
-                        ["serviceTiers"] = new System.Text.Json.Nodes.JsonArray(m.ServiceTiers.Select(x => (System.Text.Json.Nodes.JsonNode)System.Text.Json.Nodes.JsonValue.Create(x)!).ToArray()),
+                        ["inputs"] = new JsonArray(m.InputModalities.Select(x => (JsonNode)JsonValue.Create(x)!).ToArray()),
+                        ["serviceTiers"] = new JsonArray(m.ServiceTiers.Select(x => (JsonNode)JsonValue.Create(x)!).ToArray()),
                     }).ToArray()),
                 };
                 await Results.Json(cat, json.JsonObject).ExecuteAsync(ctx);
@@ -413,35 +406,35 @@ internal static class Program
 
             if (engine == "custom")
             {
-                var cat = new System.Text.Json.Nodes.JsonObject
+                var cat = new JsonObject
                 {
                     ["engine"] = "custom",
                     ["protocol"] = "harbor-ai",
                     ["accountType"] = null,
-                    ["modes"] = new System.Text.Json.Nodes.JsonArray("plan", "accept-edits"),
-                    ["commands"] = new System.Text.Json.Nodes.JsonArray(),
-                    ["quotas"] = new System.Text.Json.Nodes.JsonArray(),
-                    ["warnings"] = models.Count > 0 ? new System.Text.Json.Nodes.JsonArray() : new System.Text.Json.Nodes.JsonArray("engine_unavailable"),
+                    ["modes"] = new JsonArray("plan", "accept-edits"),
+                    ["commands"] = new JsonArray(),
+                    ["quotas"] = new JsonArray(),
+                    ["warnings"] = models.Count > 0 ? new JsonArray() : new JsonArray("engine_unavailable"),
                     ["capturedAt"] = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture),
-                    ["models"] = new System.Text.Json.Nodes.JsonArray(models.Select(m => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
+                    ["models"] = new JsonArray(models.Select(m => (JsonNode)new JsonObject
                     {
                         ["id"] = m.LogicalName,
                         ["name"] = m.LogicalName,
                         ["isDefault"] = m.IsDefault,
-                        ["efforts"] = new System.Text.Json.Nodes.JsonArray(),
+                        ["efforts"] = new JsonArray(),
                         ["defaultEffort"] = null,
-                        ["inputs"] = new System.Text.Json.Nodes.JsonArray("text"),
-                        ["serviceTiers"] = new System.Text.Json.Nodes.JsonArray(),
+                        ["inputs"] = new JsonArray("text"),
+                        ["serviceTiers"] = new JsonArray(),
                     }).ToArray()),
                 };
                 await Results.Json(cat, json.JsonObject).ExecuteAsync(ctx);
                 return;
             }
 
-            var list = new System.Text.Json.Nodes.JsonArray();
+            var list = new JsonArray();
             foreach (var item in cli)
             {
-                list.Add((System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
+                list.Add((JsonNode)new JsonObject
                 {
                     ["engine"] = item.Engine,
                     ["available"] = item.Available,
@@ -451,11 +444,67 @@ internal static class Program
                 });
             }
 
-            await Results.Json(new System.Text.Json.Nodes.JsonObject
+            await Results.Json(new JsonObject
             {
                 ["engines"] = list,
                 ["hostAgentConnected"] = cli.Count > 0,
             }, json.JsonObject).ExecuteAsync(ctx);
+        }));
+
+        app.MapGet("/git/status", (RequestDelegate)(async ctx =>
+        {
+            var wsId = ctx.Request.Query["workspaceId"].ToString();
+            var ws = await FindWorkspaceAsync(wsId, ctx.RequestAborted);
+            if (ws is null)
+            {
+                await Results.Json(new CodeGitStatusDto(null, null, false, null, null, null, null, 0, 0, 0, true, []), json.CodeGitStatusDto).ExecuteAsync(ctx);
+                return;
+            }
+
+            await Results.Json(await GitService.GetStatusAsync(ws.Id, ws.RootPath, ctx.RequestAborted), json.CodeGitStatusDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapGet("/git/diff", (RequestDelegate)(async ctx =>
+        {
+            var wsId = ctx.Request.Query["workspaceId"].ToString();
+            var path = ctx.Request.Query["path"].ToString();
+            var staged = string.Equals(ctx.Request.Query["staged"], "true", StringComparison.OrdinalIgnoreCase);
+            var ws = await FindWorkspaceAsync(wsId, ctx.RequestAborted);
+            if (ws is null)
+            {
+                await Results.Json(new CodeGitDiffDto(null, string.IsNullOrWhiteSpace(path) ? null : path, staged, string.Empty, false), json.CodeGitDiffDto).ExecuteAsync(ctx);
+                return;
+            }
+
+            await Results.Json(await GitService.GetDiffAsync(ws.Id, ws.RootPath, path, staged, ctx.RequestAborted), json.CodeGitDiffDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/git/stage", (RequestDelegate)(async ctx =>
+        {
+            using var body = await JsonDocument.ParseAsync(ctx.Request.Body, cancellationToken: ctx.RequestAborted);
+            var ws = await RequireWorkspaceAsync(GetStringProperty(body.RootElement, "workspaceId"), ctx.RequestAborted);
+            var inp = body.RootElement.TryGetProperty("input", out var inputEl) ? inputEl : body.RootElement;
+            var res = await GitService.StageAsync(ws.Id, ws.RootPath, GetBoolProperty(inp, "unstage"), GetBoolProperty(inp, "all"), GetStringArrayProperty(inp, "paths"), ctx.RequestAborted);
+            await Results.Json(res, json.CodeGitStatusDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/git/discard", (RequestDelegate)(async ctx =>
+        {
+            using var body = await JsonDocument.ParseAsync(ctx.Request.Body, cancellationToken: ctx.RequestAborted);
+            var ws = await RequireWorkspaceAsync(GetStringProperty(body.RootElement, "workspaceId"), ctx.RequestAborted);
+            var inp = body.RootElement.TryGetProperty("input", out var inputEl) ? inputEl : body.RootElement;
+            var res = await GitService.DiscardAsync(ws.Id, ws.RootPath, GetBoolProperty(inp, "all"), GetBoolProperty(inp, "includeUntracked"), GetStringArrayProperty(inp, "paths"), ctx.RequestAborted);
+            await Results.Json(res, json.CodeGitStatusDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/git/commit", (RequestDelegate)(async ctx =>
+        {
+            using var body = await JsonDocument.ParseAsync(ctx.Request.Body, cancellationToken: ctx.RequestAborted);
+            var ws = await RequireWorkspaceAsync(GetStringProperty(body.RootElement, "workspaceId"), ctx.RequestAborted);
+            var inp = body.RootElement.TryGetProperty("input", out var inputEl) ? inputEl : body.RootElement;
+            var res = await GitService.CommitAsync(ws.Id, ws.RootPath, GetStringProperty(inp, "message"), GetBoolProperty(inp, "stageAll"), ctx.RequestAborted);
+            await TryAuditAsync(sdk, "git.commit", $"{ws.Name}@{res.CommitSha}", ctx.RequestAborted);
+            await Results.Json(res, json.CodeGitCommitResultDto).ExecuteAsync(ctx);
         }));
 
         app.MapPost("/git/commit-draft", (RequestDelegate)(async ctx =>
@@ -486,143 +535,6 @@ internal static class Program
             await Results.Json(new CodeCommitDraftResultDto(completed.Engine, completed.Model, completed.Text), json.CodeCommitDraftResultDto).ExecuteAsync(ctx);
         }));
 
-        app.MapGet("/git/status", (RequestDelegate)(async ctx =>
-        {
-            var wsId = ctx.Request.Query["workspaceId"].ToString();
-            var ws = await FindWorkspaceAsync(wsId, ctx.RequestAborted);
-            var status = await ReadGitStatusAsync(ws, ctx.RequestAborted);
-            await Results.Json(status, json.CodeGitStatusDto).ExecuteAsync(ctx);
-        }));
-
-        app.MapGet("/git/diff", (RequestDelegate)(async ctx =>
-        {
-            var wsId = ctx.Request.Query["workspaceId"].ToString();
-            var path = ctx.Request.Query["path"].ToString();
-            var staged = string.Equals(ctx.Request.Query["staged"], "true", StringComparison.OrdinalIgnoreCase);
-            var ws = await FindWorkspaceAsync(wsId, ctx.RequestAborted);
-            if (ws is null)
-            {
-                await Results.Json(new CodeGitDiffDto(null, string.IsNullOrWhiteSpace(path) ? null : path, staged, string.Empty, false), json.CodeGitDiffDto).ExecuteAsync(ctx);
-                return;
-            }
-
-            var argsList = new List<string> { "diff" };
-            if (staged)
-            {
-                argsList.Add("--cached");
-            }
-
-            if (!string.IsNullOrWhiteSpace(path))
-            {
-                argsList.Add("--");
-                argsList.Add(path);
-            }
-
-            var res = await sdk.ExecHostCommandAsync(new HarborSdkHostExecRequest("git", argsList, ws.RootPath, 15, true), ctx.RequestAborted);
-            var raw = res.Stdout;
-            var truncated = raw.Length > MaxDiffChars;
-            var diffText = truncated ? raw[..MaxDiffChars] : raw;
-            await Results.Json(new CodeGitDiffDto(ws.Id, string.IsNullOrWhiteSpace(path) ? null : path, staged, diffText, truncated), json.CodeGitDiffDto).ExecuteAsync(ctx);
-        }));
-
-        app.MapPost("/git/stage", (RequestDelegate)(async ctx =>
-        {
-            using var body = await JsonDocument.ParseAsync(ctx.Request.Body, cancellationToken: ctx.RequestAborted);
-            var wsId = GetStringProperty(body.RootElement, "workspaceId");
-            var ws = await FindWorkspaceAsync(wsId, ctx.RequestAborted) ?? throw new ArgumentException("工作区不存在");
-            var inp = body.RootElement.TryGetProperty("input", out var inputEl) ? inputEl : default;
-            var unstage = GetBoolProperty(inp, "unstage");
-            var all = GetBoolProperty(inp, "all");
-            var paths = GetStringArrayProperty(inp, "paths");
-
-            var argsList = unstage
-                ? new List<string> { "reset", "HEAD", "--" }
-                : new List<string> { "add" };
-            if (unstage)
-            {
-                if (paths.Count > 0)
-                {
-                    argsList.AddRange(paths);
-                }
-            }
-            else if (all || paths.Count == 0)
-            {
-                argsList.Add("-A");
-            }
-            else
-            {
-                argsList.Add("--");
-                argsList.AddRange(paths);
-            }
-
-            var res = await sdk.ExecHostCommandAsync(new HarborSdkHostExecRequest("git", argsList, ws.RootPath, 15, true), ctx.RequestAborted);
-            if (res.ExitCode != 0)
-            {
-                throw new ArgumentException(string.IsNullOrWhiteSpace(res.Stderr) ? "Git 暂存操作失败" : res.Stderr.Trim());
-            }
-
-            await Results.Json(await ReadGitStatusAsync(ws, ctx.RequestAborted), json.CodeGitStatusDto).ExecuteAsync(ctx);
-        }));
-
-        app.MapPost("/git/discard", (RequestDelegate)(async ctx =>
-        {
-            using var body = await JsonDocument.ParseAsync(ctx.Request.Body, cancellationToken: ctx.RequestAborted);
-            var wsId = GetStringProperty(body.RootElement, "workspaceId");
-            var ws = await FindWorkspaceAsync(wsId, ctx.RequestAborted) ?? throw new ArgumentException("工作区不存在");
-            var inp = body.RootElement.TryGetProperty("input", out var inputEl) ? inputEl : default;
-            var all = GetBoolProperty(inp, "all");
-            var includeUntracked = GetBoolProperty(inp, "includeUntracked");
-            var paths = GetStringArrayProperty(inp, "paths");
-
-            if (all || paths.Count == 0)
-            {
-                await sdk.ExecHostCommandAsync(new HarborSdkHostExecRequest("git", ["checkout", "--", "."], ws.RootPath, 15, true), ctx.RequestAborted);
-                if (includeUntracked)
-                {
-                    await sdk.ExecHostCommandAsync(new HarborSdkHostExecRequest("git", ["clean", "-fd"], ws.RootPath, 15, true), ctx.RequestAborted);
-                }
-            }
-            else
-            {
-                var argsList = new List<string> { "checkout", "--" };
-                argsList.AddRange(paths);
-                await sdk.ExecHostCommandAsync(new HarborSdkHostExecRequest("git", argsList, ws.RootPath, 15, true), ctx.RequestAborted);
-            }
-
-            await Results.Json(await ReadGitStatusAsync(ws, ctx.RequestAborted), json.CodeGitStatusDto).ExecuteAsync(ctx);
-        }));
-
-        app.MapPost("/git/commit", (RequestDelegate)(async ctx =>
-        {
-            using var body = await JsonDocument.ParseAsync(ctx.Request.Body, cancellationToken: ctx.RequestAborted);
-            var wsId = GetStringProperty(body.RootElement, "workspaceId");
-            var ws = await FindWorkspaceAsync(wsId, ctx.RequestAborted) ?? throw new ArgumentException("工作区不存在");
-            var inp = body.RootElement.TryGetProperty("input", out var inputEl) ? inputEl : default;
-            var message = GetStringProperty(inp, "message").Trim();
-            var stageAll = GetBoolProperty(inp, "stageAll");
-            if (string.IsNullOrWhiteSpace(message))
-            {
-                throw new ArgumentException("提交说明不能为空");
-            }
-
-            if (stageAll)
-            {
-                await sdk.ExecHostCommandAsync(new HarborSdkHostExecRequest("git", ["add", "-A"], ws.RootPath, 15, true), ctx.RequestAborted);
-            }
-
-            var commitRes = await sdk.ExecHostCommandAsync(new HarborSdkHostExecRequest("git", ["commit", "-m", message], ws.RootPath, 20, true), ctx.RequestAborted);
-            if (commitRes.ExitCode != 0)
-            {
-                throw new ArgumentException(string.IsNullOrWhiteSpace(commitRes.Stderr) ? commitRes.Stdout.Trim() : commitRes.Stderr.Trim());
-            }
-
-            var shaRes = await sdk.ExecHostCommandAsync(new HarborSdkHostExecRequest("git", ["rev-parse", "HEAD"], ws.RootPath, 5, true), ctx.RequestAborted);
-            var branch = await TryGitBranchAsync(ws.RootPath, ctx.RequestAborted);
-            var sha = shaRes.ExitCode == 0 ? shaRes.Stdout.Trim() : string.Empty;
-            await TryAuditAsync(sdk, "git.commit", $"{ws.Name}@{sha}", ctx.RequestAborted);
-            await Results.Json(new CodeGitCommitResultDto(ws.Id, sha, branch, branch, message), json.CodeGitCommitResultDto).ExecuteAsync(ctx);
-        }));
-
         app.MapGet("/git/branches", (RequestDelegate)(async ctx =>
         {
             var wsId = ctx.Request.Query["workspaceId"].ToString();
@@ -633,176 +545,409 @@ internal static class Program
                 return;
             }
 
-            var res = await sdk.ExecHostCommandAsync(
-                new HarborSdkHostExecRequest("git", ["for-each-ref", "--format=%(refname:short)|%(HEAD)|%(objectname:short)|%(upstream:short)", "refs/heads"], ws.RootPath, 10, true),
-                ctx.RequestAborted);
-            string? current = null;
-            var items = new List<CodeGitBranchItemDto>();
-            foreach (var line in res.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries))
-            {
-                var parts = line.Split('|');
-                if (parts.Length < 3)
-                {
-                    continue;
-                }
-
-                var name = parts[0].Trim();
-                var isCurrent = parts[1].Trim() == "*";
-                var shortHash = parts[2].Trim();
-                var upstream = parts.Length > 3 && !string.IsNullOrWhiteSpace(parts[3]) ? parts[3].Trim() : null;
-                if (isCurrent)
-                {
-                    current = name;
-                }
-
-                items.Add(new CodeGitBranchItemDto(name, isCurrent, false, upstream, shortHash, isCurrent ? ws.RootPath : null));
-            }
-
-            await Results.Json(new CodeGitBranchListDto(current, items.ToArray()), json.CodeGitBranchListDto).ExecuteAsync(ctx);
+            await Results.Json(await GitService.GetBranchesAsync(ws.RootPath, ctx.RequestAborted), json.CodeGitBranchListDto).ExecuteAsync(ctx);
         }));
 
         app.MapPost("/git/log", (RequestDelegate)(async ctx =>
         {
             using var body = await JsonDocument.ParseAsync(ctx.Request.Body, cancellationToken: ctx.RequestAborted);
-            var wsId = GetStringProperty(body.RootElement, "workspaceId");
-            var limit = 50;
-            if (body.RootElement.TryGetProperty("limit", out var limEl) && limEl.ValueKind == JsonValueKind.Number && limEl.TryGetInt32(out var parsedLim))
-            {
-                limit = Math.Clamp(parsedLim, 1, 300);
-            }
-
-            var ws = await FindWorkspaceAsync(wsId, ctx.RequestAborted);
+            var ws = await FindWorkspaceAsync(GetStringProperty(body.RootElement, "workspaceId"), ctx.RequestAborted);
             if (ws is null)
             {
                 await Results.Json(new CodeGitLogResultDto(null, null, 0, 0, []), json.CodeGitLogResultDto).ExecuteAsync(ctx);
                 return;
             }
 
-            var branch = await TryGitBranchAsync(ws.RootPath, ctx.RequestAborted);
-            var format = "%H%x1f%h%x1f%P%x1f%an%x1f%ae%x1f%ad%x1f%D%x1f%s";
-            var res = await sdk.ExecHostCommandAsync(
-                new HarborSdkHostExecRequest("git", ["log", $"-n{limit}", "--date=iso-strict", $"--pretty=format:{format}"], ws.RootPath, 15, true),
-                ctx.RequestAborted);
-            var items = new List<CodeGitCommitItemDto>();
-            foreach (var line in res.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries))
-            {
-                var cols = line.Split('\x1f');
-                if (cols.Length < 8)
-                {
-                    continue;
-                }
-
-                var parents = cols[2].Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                var refs = cols[6].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-                items.Add(new CodeGitCommitItemDto(cols[0], cols[1], parents, cols[3], cols[4], cols[5], cols[7], refs));
-            }
-
-            await Results.Json(new CodeGitLogResultDto(branch, null, 0, 0, items.ToArray()), json.CodeGitLogResultDto).ExecuteAsync(ctx);
+            var limit = GetIntProperty(body.RootElement, "limit", 150);
+            await Results.Json(await GitService.GetLogAsync(ws.RootPath, limit, ctx.RequestAborted), json.CodeGitLogResultDto).ExecuteAsync(ctx);
         }));
 
         app.MapGet("/git/commit-detail", (RequestDelegate)(async ctx =>
         {
-            var wsId = ctx.Request.Query["workspaceId"].ToString();
+            var ws = await RequireWorkspaceAsync(ctx.Request.Query["workspaceId"].ToString(), ctx.RequestAborted);
             var sha = ctx.Request.Query["sha"].ToString();
-            var ws = await FindWorkspaceAsync(wsId, ctx.RequestAborted) ?? throw new ArgumentException("工作区不存在");
-            if (string.IsNullOrWhiteSpace(sha))
+            await Results.Json(await GitService.GetCommitDetailAsync(ws.RootPath, sha, ctx.RequestAborted), json.CodeGitCommitDetailDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapGet("/git/compare", (RequestDelegate)(async ctx =>
+        {
+            var ws = await RequireWorkspaceAsync(ctx.Request.Query["workspaceId"].ToString(), ctx.RequestAborted);
+            var baseRef = ctx.Request.Query["baseRef"].ToString();
+            var targetRef = ctx.Request.Query["targetRef"].ToString();
+            if (string.IsNullOrWhiteSpace(targetRef))
             {
-                throw new ArgumentException("提交哈希为空");
+                targetRef = ctx.Request.Query["headRef"].ToString();
             }
 
-            var meta = await sdk.ExecHostCommandAsync(
-                new HarborSdkHostExecRequest("git", ["show", "--no-patch", "--date=iso-strict", "--pretty=format:%H%x1f%h%x1f%P%x1f%an%x1f%ae%x1f%ad%x1f%s%x1f%b", sha], ws.RootPath, 10, true),
-                ctx.RequestAborted);
-            var cols = meta.Stdout.Split('\x1f');
-            var filesRes = await sdk.ExecHostCommandAsync(new HarborSdkHostExecRequest("git", ["diff-tree", "--no-commit-id", "--name-only", "-r", sha], ws.RootPath, 10, true), ctx.RequestAborted);
-            var diffRes = await sdk.ExecHostCommandAsync(new HarborSdkHostExecRequest("git", ["show", "--stat", "--patch", sha], ws.RootPath, 15, true), ctx.RequestAborted);
-            var diffTruncated = diffRes.Stdout.Length > MaxDiffChars;
-            var detail = new CodeGitCommitDetailDto(
-                cols.Length > 0 ? cols[0] : sha,
-                cols.Length > 1 ? cols[1] : sha,
-                cols.Length > 2 ? cols[2].Split(' ', StringSplitOptions.RemoveEmptyEntries) : [],
-                cols.Length > 3 ? cols[3] : string.Empty,
-                cols.Length > 4 ? cols[4] : string.Empty,
-                cols.Length > 5 ? cols[5] : string.Empty,
-                cols.Length > 6 ? cols[6] : string.Empty,
-                cols.Length > 7 ? cols[7].Trim() : string.Empty,
-                filesRes.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries),
-                diffTruncated ? diffRes.Stdout[..MaxDiffChars] : diffRes.Stdout,
-                diffTruncated);
-            await Results.Json(detail, json.CodeGitCommitDetailDto).ExecuteAsync(ctx);
+            var limit = int.TryParse(ctx.Request.Query["limit"].ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
+                ? parsed
+                : 120;
+            await Results.Json(await GitService.CompareAsync(ws.RootPath, baseRef, targetRef, limit, ctx.RequestAborted), json.CodeGitCompareResultDto).ExecuteAsync(ctx);
         }));
 
         app.MapPost("/git/checkout", (RequestDelegate)(async ctx =>
         {
             using var body = await JsonDocument.ParseAsync(ctx.Request.Body, cancellationToken: ctx.RequestAborted);
-            var wsId = GetStringProperty(body.RootElement, "workspaceId");
-            var inp = body.RootElement.TryGetProperty("input", out var inputEl) ? inputEl : default;
-            var branchName = GetStringProperty(inp, "branch");
+            var ws = await RequireWorkspaceAsync(GetStringProperty(body.RootElement, "workspaceId"), ctx.RequestAborted);
+            var inp = body.RootElement.TryGetProperty("input", out var inputEl) ? inputEl : body.RootElement;
+            var branch = GetStringProperty(inp, "branch");
             var createNew = GetBoolProperty(inp, "createNew");
+            var startPoint = GetOptionalStringProperty(inp, "startPoint");
+            await Results.Json(await GitService.CheckoutAsync(ws.Id, ws.RootPath, branch, createNew, startPoint, ctx.RequestAborted), json.CodeGitStatusDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/git/branch/delete", (RequestDelegate)(async ctx =>
+        {
+            using var body = await JsonDocument.ParseAsync(ctx.Request.Body, cancellationToken: ctx.RequestAborted);
+            var ws = await RequireWorkspaceAsync(GetStringProperty(body.RootElement, "workspaceId"), ctx.RequestAborted);
+            var inp = body.RootElement.TryGetProperty("input", out var inputEl) ? inputEl : body.RootElement;
+            var res = await GitService.DeleteBranchAsync(
+                ws.Id,
+                ws.RootPath,
+                GetStringProperty(inp, "branch"),
+                GetBoolProperty(inp, "force"),
+                GetBoolProperty(inp, "isRemote"),
+                ctx.RequestAborted);
+            await Results.Json(res, json.CodeGitBranchOperationResultDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/git/branch/rename", (RequestDelegate)(async ctx =>
+        {
+            using var body = await JsonDocument.ParseAsync(ctx.Request.Body, cancellationToken: ctx.RequestAborted);
+            var ws = await RequireWorkspaceAsync(GetStringProperty(body.RootElement, "workspaceId"), ctx.RequestAborted);
+            var inp = body.RootElement.TryGetProperty("input", out var inputEl) ? inputEl : body.RootElement;
+            var oldName = GetStringProperty(inp, "oldName");
+            if (string.IsNullOrWhiteSpace(oldName))
+            {
+                oldName = GetStringProperty(inp, "branch");
+            }
+
+            var newName = GetStringProperty(inp, "newName");
+            if (string.IsNullOrWhiteSpace(newName))
+            {
+                newName = GetStringProperty(inp, "targetName");
+            }
+
+            var res = await GitService.RenameBranchAsync(ws.Id, ws.RootPath, oldName, newName, ctx.RequestAborted);
+            await Results.Json(res, json.CodeGitBranchOperationResultDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/git/branch/merge", (RequestDelegate)(async ctx =>
+        {
+            using var body = await JsonDocument.ParseAsync(ctx.Request.Body, cancellationToken: ctx.RequestAborted);
+            var ws = await RequireWorkspaceAsync(GetStringProperty(body.RootElement, "workspaceId"), ctx.RequestAborted);
+            var inp = body.RootElement.TryGetProperty("input", out var inputEl) ? inputEl : body.RootElement;
+            var branch = GetStringProperty(inp, "branch");
+            if (string.IsNullOrWhiteSpace(branch))
+            {
+                branch = GetStringProperty(inp, "sourceBranch");
+            }
+
+            var res = await GitService.MergeBranchAsync(
+                ws.Id,
+                ws.RootPath,
+                branch,
+                GetBoolProperty(inp, "noFf"),
+                GetBoolProperty(inp, "abort"),
+                ctx.RequestAborted);
+            await Results.Json(res, json.CodeGitBranchOperationResultDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/git/branch/rebase", (RequestDelegate)(async ctx =>
+        {
+            using var body = await JsonDocument.ParseAsync(ctx.Request.Body, cancellationToken: ctx.RequestAborted);
+            var ws = await RequireWorkspaceAsync(GetStringProperty(body.RootElement, "workspaceId"), ctx.RequestAborted);
+            var inp = body.RootElement.TryGetProperty("input", out var inputEl) ? inputEl : body.RootElement;
+            var onto = GetOptionalStringProperty(inp, "onto") ?? GetOptionalStringProperty(inp, "branch") ?? GetOptionalStringProperty(inp, "targetBranch");
+            var res = await GitService.RebaseBranchAsync(
+                ws.Id,
+                ws.RootPath,
+                onto,
+                GetBoolProperty(inp, "abort"),
+                GetBoolProperty(inp, "continue") || GetBoolProperty(inp, "continueRebase"),
+                ctx.RequestAborted);
+            await Results.Json(res, json.CodeGitBranchOperationResultDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/git/cherry-pick", (RequestDelegate)(async ctx =>
+        {
+            using var body = await JsonDocument.ParseAsync(ctx.Request.Body, cancellationToken: ctx.RequestAborted);
+            var ws = await RequireWorkspaceAsync(GetStringProperty(body.RootElement, "workspaceId"), ctx.RequestAborted);
+            var inp = body.RootElement.TryGetProperty("input", out var inputEl) ? inputEl : body.RootElement;
+            var sha = GetOptionalStringProperty(inp, "commitHash") ?? GetOptionalStringProperty(inp, "sha");
+            var res = await GitService.CherryPickAsync(
+                ws.Id,
+                ws.RootPath,
+                sha,
+                GetBoolProperty(inp, "abort"),
+                GetBoolProperty(inp, "continue") || GetBoolProperty(inp, "continuePick"),
+                ctx.RequestAborted);
+            await Results.Json(res, json.CodeGitBranchOperationResultDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapGet("/git/remotes", (RequestDelegate)(async ctx =>
+        {
+            var wsId = ctx.Request.Query["workspaceId"].ToString();
             var ws = await FindWorkspaceAsync(wsId, ctx.RequestAborted);
-            if (ws is null || string.IsNullOrWhiteSpace(branchName))
+            if (ws is null)
             {
-                throw new ArgumentException("无效分支切换参数");
+                await Results.Json(new CodeGitRemoteListDto([]), json.CodeGitRemoteListDto).ExecuteAsync(ctx);
+                return;
             }
 
-            var argsList = createNew
-                ? new List<string> { "checkout", "-b", branchName }
-                : new List<string> { "checkout", branchName };
-            var res = await sdk.ExecHostCommandAsync(new HarborSdkHostExecRequest("git", argsList, ws.RootPath, 15, true), ctx.RequestAborted);
-            if (res.ExitCode != 0)
+            await Results.Json(await GitService.GetRemotesAsync(ws.RootPath, ctx.RequestAborted), json.CodeGitRemoteListDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/git/remotes", (RequestDelegate)(async ctx =>
+        {
+            using var body = await JsonDocument.ParseAsync(ctx.Request.Body, cancellationToken: ctx.RequestAborted);
+            var ws = await RequireWorkspaceAsync(GetStringProperty(body.RootElement, "workspaceId"), ctx.RequestAborted);
+            var inp = body.RootElement.TryGetProperty("input", out var inputEl) ? inputEl : body.RootElement;
+            var url = GetStringProperty(inp, "fetchUrl");
+            if (string.IsNullOrWhiteSpace(url))
             {
-                throw new ArgumentException(string.IsNullOrWhiteSpace(res.Stderr) ? "分支切换失败" : res.Stderr.Trim());
+                url = GetStringProperty(inp, "url");
             }
 
-            await Results.Json(await ReadGitStatusAsync(ws, ctx.RequestAborted), json.CodeGitStatusDto).ExecuteAsync(ctx);
+            var res = await GitService.SaveRemoteAsync(
+                ws.RootPath,
+                GetStringProperty(inp, "name"),
+                url,
+                GetOptionalStringProperty(inp, "pushUrl"),
+                ctx.RequestAborted);
+            await Results.Json(res, json.CodeGitRemoteListDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapDelete("/git/remotes", (RequestDelegate)(async ctx =>
+        {
+            var ws = await RequireWorkspaceAsync(ctx.Request.Query["workspaceId"].ToString(), ctx.RequestAborted);
+            var name = ctx.Request.Query["name"].ToString();
+            await Results.Json(await GitService.RemoveRemoteAsync(ws.RootPath, name, ctx.RequestAborted), json.CodeGitRemoteListDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/git/test-connection", (RequestDelegate)(async ctx =>
+        {
+            using var body = await JsonDocument.ParseAsync(ctx.Request.Body, cancellationToken: ctx.RequestAborted);
+            var ws = await RequireWorkspaceAsync(GetStringProperty(body.RootElement, "workspaceId"), ctx.RequestAborted);
+            var inp = body.RootElement.TryGetProperty("input", out var inputEl) ? inputEl : body.RootElement;
+            var remote = GetOptionalStringProperty(inp, "remote") ?? GetOptionalStringProperty(body.RootElement, "remote");
+            await Results.Json(await GitService.TestConnectionAsync(ws.RootPath, remote, ctx.RequestAborted), json.CodeGitConnectionTestResultDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/git/fetch", (RequestDelegate)(async ctx =>
+        {
+            using var body = await JsonDocument.ParseAsync(ctx.Request.Body, cancellationToken: ctx.RequestAborted);
+            var ws = await RequireWorkspaceAsync(GetStringProperty(body.RootElement, "workspaceId"), ctx.RequestAborted);
+            var inp = body.RootElement.TryGetProperty("input", out var inputEl) ? inputEl : body.RootElement;
+            var remote = GetOptionalStringProperty(inp, "remote") ?? GetOptionalStringProperty(body.RootElement, "remote");
+            var res = await GitService.FetchAsync(ws.Id, ws.RootPath, remote, GetBoolProperty(inp, "prune"), ctx.RequestAborted);
+            await Results.Json(res, json.CodeGitSyncResultDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/git/pull", (RequestDelegate)(async ctx =>
+        {
+            using var body = await JsonDocument.ParseAsync(ctx.Request.Body, cancellationToken: ctx.RequestAborted);
+            var ws = await RequireWorkspaceAsync(GetStringProperty(body.RootElement, "workspaceId"), ctx.RequestAborted);
+            var inp = body.RootElement.TryGetProperty("input", out var inputEl) ? inputEl : body.RootElement;
+            var res = await GitService.PullAsync(
+                ws.Id,
+                ws.RootPath,
+                GetOptionalStringProperty(inp, "remote"),
+                GetOptionalStringProperty(inp, "branch"),
+                GetBoolProperty(inp, "rebase"),
+                ctx.RequestAborted);
+            await Results.Json(res, json.CodeGitSyncResultDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/git/push", (RequestDelegate)(async ctx =>
+        {
+            using var body = await JsonDocument.ParseAsync(ctx.Request.Body, cancellationToken: ctx.RequestAborted);
+            var ws = await RequireWorkspaceAsync(GetStringProperty(body.RootElement, "workspaceId"), ctx.RequestAborted);
+            var inp = body.RootElement.TryGetProperty("input", out var inputEl) ? inputEl : body.RootElement;
+            var res = await GitService.PushAsync(
+                ws.Id,
+                ws.RootPath,
+                GetOptionalStringProperty(inp, "remote"),
+                GetOptionalStringProperty(inp, "branch"),
+                GetBoolProperty(inp, "setUpstream"),
+                GetBoolProperty(inp, "forceWithLease"),
+                ctx.RequestAborted);
+            await TryAuditAsync(sdk, "git.push", ws.Name, ctx.RequestAborted);
+            await Results.Json(res, json.CodeGitSyncResultDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapGet("/git/stashes", (RequestDelegate)(async ctx =>
+        {
+            var ws = await FindWorkspaceAsync(ctx.Request.Query["workspaceId"].ToString(), ctx.RequestAborted);
+            if (ws is null)
+            {
+                await Results.Json(new CodeGitStashListDto([]), json.CodeGitStashListDto).ExecuteAsync(ctx);
+                return;
+            }
+
+            await Results.Json(await GitService.GetStashesAsync(ws.RootPath, ctx.RequestAborted), json.CodeGitStashListDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/git/stash/push", (RequestDelegate)(async ctx =>
+        {
+            using var body = await JsonDocument.ParseAsync(ctx.Request.Body, cancellationToken: ctx.RequestAborted);
+            var ws = await RequireWorkspaceAsync(GetStringProperty(body.RootElement, "workspaceId"), ctx.RequestAborted);
+            var inp = body.RootElement.TryGetProperty("input", out var inputEl) ? inputEl : body.RootElement;
+            var message = GetOptionalStringProperty(inp, "message") ?? GetOptionalStringProperty(body.RootElement, "message");
+            await Results.Json(await GitService.StashPushAsync(ws.RootPath, message, GetBoolProperty(inp, "includeUntracked"), ctx.RequestAborted), json.CodeGitStashListDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/git/stash/apply", (RequestDelegate)(async ctx =>
+        {
+            using var body = await JsonDocument.ParseAsync(ctx.Request.Body, cancellationToken: ctx.RequestAborted);
+            var ws = await RequireWorkspaceAsync(GetStringProperty(body.RootElement, "workspaceId"), ctx.RequestAborted);
+            var inp = body.RootElement.TryGetProperty("input", out var inputEl) ? inputEl : body.RootElement;
+            var stashRef = GetOptionalStringProperty(inp, "stashRef") ?? GetOptionalStringProperty(inp, "ref") ?? GetOptionalStringProperty(body.RootElement, "ref");
+            await Results.Json(await GitService.StashApplyAsync(ws.RootPath, stashRef, GetBoolProperty(inp, "pop"), ctx.RequestAborted), json.CodeGitStashListDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/git/stash/drop", (RequestDelegate)(async ctx =>
+        {
+            using var body = await JsonDocument.ParseAsync(ctx.Request.Body, cancellationToken: ctx.RequestAborted);
+            var ws = await RequireWorkspaceAsync(GetStringProperty(body.RootElement, "workspaceId"), ctx.RequestAborted);
+            var inp = body.RootElement.TryGetProperty("input", out var inputEl) ? inputEl : body.RootElement;
+            var stashRef = GetOptionalStringProperty(inp, "stashRef") ?? GetOptionalStringProperty(inp, "ref") ?? GetOptionalStringProperty(body.RootElement, "ref");
+            await Results.Json(await GitService.StashDropAsync(ws.RootPath, stashRef, ctx.RequestAborted), json.CodeGitStashListDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapGet("/ssh/keys", (RequestDelegate)(async ctx =>
+            await Results.Json(await GitService.ListSshKeysAsync(ctx.RequestAborted), json.CodeSshKeyListDto).ExecuteAsync(ctx)));
+
+        app.MapPost("/ssh/keys", (RequestDelegate)(async ctx =>
+        {
+            using var body = await JsonDocument.ParseAsync(ctx.Request.Body, cancellationToken: ctx.RequestAborted);
+            var name = GetStringProperty(body.RootElement, "name");
+            var comment = GetOptionalStringProperty(body.RootElement, "comment");
+            var keyType = GetOptionalStringProperty(body.RootElement, "algorithm") ?? GetOptionalStringProperty(body.RootElement, "keyType");
+            await Results.Json(await GitService.GenerateSshKeyAsync(name, comment, keyType, ctx.RequestAborted), json.CodeSshKeyItemDto).ExecuteAsync(ctx);
         }));
 
         app.MapGet("/solution/inspect", (RequestDelegate)(async ctx =>
         {
+            var ws = await EnsureWorkspaceAsync(ctx.Request.Query["rootPath"].ToString(), ctx.RequestAborted);
+            await Results.Json(await SolutionService.InspectAsync(ws.RootPath, ctx.RequestAborted), json.CodeSolutionInspectResultDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/solution/build", (RequestDelegate)(async ctx =>
+        {
+            var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, json.CodeSolutionBuildRequest, ctx.RequestAborted)
+                ?? throw new ArgumentException("构建参数为空");
+            var ws = await EnsureWorkspaceAsync(input.RootPath, ctx.RequestAborted);
+            await Results.Json(await SolutionService.BuildAsync(input with { RootPath = ws.RootPath }, ctx.RequestAborted), json.CodeSolutionBuildResultDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/solution/test", (RequestDelegate)(async ctx =>
+        {
+            var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, json.CodeSolutionTestRequest, ctx.RequestAborted)
+                ?? throw new ArgumentException("测试参数为空");
+            var ws = await EnsureWorkspaceAsync(input.RootPath, ctx.RequestAborted);
+            await Results.Json(await SolutionService.TestAsync(input with { RootPath = ws.RootPath }, ctx.RequestAborted), json.CodeSolutionTestResultDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/solution/package", (RequestDelegate)(async ctx =>
+        {
+            var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, json.CodeSolutionPackageRequest, ctx.RequestAborted)
+                ?? throw new ArgumentException("包管理参数为空");
+            var ws = await EnsureWorkspaceAsync(input.RootPath, ctx.RequestAborted);
+            await Results.Json(await SolutionService.ManagePackageAsync(input with { RootPath = ws.RootPath }, ctx.RequestAborted), json.CodeSolutionMutationResultDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/solution/reference", (RequestDelegate)(async ctx =>
+        {
+            var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, json.CodeSolutionReferenceRequest, ctx.RequestAborted)
+                ?? throw new ArgumentException("引用管理参数为空");
+            var ws = await EnsureWorkspaceAsync(input.RootPath, ctx.RequestAborted);
+            await Results.Json(await SolutionService.ManageReferenceAsync(input with { RootPath = ws.RootPath }, ctx.RequestAborted), json.CodeSolutionMutationResultDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapGet("/run/targets", (RequestDelegate)(async ctx =>
+        {
+            var ws = await EnsureWorkspaceAsync(ctx.Request.Query["rootPath"].ToString(), ctx.RequestAborted);
+            await Results.Json(await runTargets.DiscoverTargetsAsync(ws.RootPath, ctx.RequestAborted), json.CodeRunTargetListDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapGet("/run/sessions", (RequestDelegate)(async ctx =>
+            await Results.Json(runTargets.ListSessions(), json.CodeRunSessionListDto).ExecuteAsync(ctx)));
+
+        app.MapPost("/run/stop", (RequestDelegate)(async ctx =>
+        {
+            var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, json.CodeRunStopRequest, ctx.RequestAborted)
+                ?? throw new ArgumentException("缺少会话标识");
+            var stopped = await runTargets.StopSessionAsync(input.SessionId);
+            await Results.Json(new JsonObject { ["stopped"] = stopped }, json.JsonObject).ExecuteAsync(ctx);
+        }));
+
+        app.MapGet("/run/ws", (RequestDelegate)(async ctx =>
+        {
+            if (!ctx.WebSockets.IsWebSocketRequest)
+            {
+                await Results.Json(new CodeErrorDto("websocket_required", "需要 WebSocket 连接"), json.CodeErrorDto, statusCode: 400).ExecuteAsync(ctx);
+                return;
+            }
+
             var rootPath = ctx.Request.Query["rootPath"].ToString();
+            var targetId = ctx.Request.Query["targetId"].ToString();
+            var extraArgs = ctx.Request.Query["extraArgs"].ToString();
             var ws = await EnsureWorkspaceAsync(rootPath, ctx.RequestAborted);
-            var solutions = new List<CodeSolutionFileDto>();
-            var projects = new List<CodeSolutionProjectDto>();
-            string? dotnetVersion = null;
-            try
+            using var socket = await ctx.WebSockets.AcceptWebSocketAsync();
+            await runTargets.RunAndStreamAsync(socket, ws.RootPath, targetId, string.IsNullOrWhiteSpace(extraArgs) ? null : extraArgs, ctx.RequestAborted);
+        }));
+
+        app.MapGet("/lsp/servers", (RequestDelegate)(async ctx =>
+        {
+            var rootPath = ctx.Request.Query["rootPath"].ToString();
+            var ws = string.IsNullOrWhiteSpace(rootPath) ? null : await EnsureWorkspaceAsync(rootPath, ctx.RequestAborted);
+            await Results.Json(LspGatewayService.ListServers(ws?.RootPath ?? HostProcessRunner.ResolveUserHome()), json.CodeLspServerListDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapGet("/lsp/ws", (RequestDelegate)(async ctx =>
+        {
+            if (!ctx.WebSockets.IsWebSocketRequest)
             {
-                var dv = await sdk.ExecHostCommandAsync(new HarborSdkHostExecRequest("dotnet", ["--version"], ws.RootPath, 5, true), ctx.RequestAborted);
-                if (dv.ExitCode == 0)
-                {
-                    dotnetVersion = dv.Stdout.Trim();
-                }
-            }
-            catch (HarborSdkException)
-            {
+                await Results.Json(new CodeErrorDto("websocket_required", "需要 WebSocket 连接"), json.CodeErrorDto, statusCode: 400).ExecuteAsync(ctx);
+                return;
             }
 
-            if (Directory.Exists(ws.RootPath))
+            var rootPath = ctx.Request.Query["rootPath"].ToString();
+            var languageId = ctx.Request.Query["languageId"].ToString();
+            var ws = await EnsureWorkspaceAsync(rootPath, ctx.RequestAborted);
+            using var socket = await ctx.WebSockets.AcceptWebSocketAsync();
+            await LspGatewayService.RelayAsync(socket, ws.RootPath, languageId, ctx.RequestAborted);
+        }));
+
+        app.MapGet("/dap/adapters", (RequestDelegate)(async ctx =>
+        {
+            var rootPath = ctx.Request.Query["rootPath"].ToString();
+            var ws = string.IsNullOrWhiteSpace(rootPath) ? null : await EnsureWorkspaceAsync(rootPath, ctx.RequestAborted);
+            await Results.Json(DapGatewayService.ListAdapters(ws?.RootPath ?? HostProcessRunner.ResolveUserHome()), json.CodeDapAdapterListDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/dap/prepare-dotnet", (RequestDelegate)(async ctx =>
+        {
+            var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, json.CodePrepareDotNetDebugRequest, ctx.RequestAborted)
+                ?? throw new ArgumentException("调试预构建参数为空");
+            var ws = await EnsureWorkspaceAsync(input.RootPath, ctx.RequestAborted);
+            await Results.Json(await DapGatewayService.PrepareDotNetDebugTargetAsync(input with { RootPath = ws.RootPath }, ctx.RequestAborted), json.CodePrepareDotNetDebugResultDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapGet("/dap/ws", (RequestDelegate)(async ctx =>
+        {
+            if (!ctx.WebSockets.IsWebSocketRequest)
             {
-                foreach (var file in EnumerateSolutionEntries(ws.RootPath, 3))
-                {
-                    var rel = Path.GetRelativePath(ws.RootPath, file).Replace('\\', '/');
-                    var ext = Path.GetExtension(file).ToLowerInvariant();
-                    if (ext is ".slnx" or ".sln")
-                    {
-                        solutions.Add(new CodeSolutionFileDto(Path.GetFileName(file), rel, ext.TrimStart('.'), []));
-                    }
-                    else if (ext == ".csproj")
-                    {
-                        projects.Add(new CodeSolutionProjectDto(
-                            Path.GetFileNameWithoutExtension(file),
-                            rel,
-                            null,
-                            "Microsoft.NET.Sdk",
-                            string.Empty,
-                            "Library",
-                            rel.Contains("Tests", StringComparison.OrdinalIgnoreCase),
-                            [],
-                            []));
-                    }
-                }
+                await Results.Json(new CodeErrorDto("websocket_required", "需要 WebSocket 连接"), json.CodeErrorDto, statusCode: 400).ExecuteAsync(ctx);
+                return;
             }
 
-            await Results.Json(new CodeSolutionInspectResultDto(ws.RootPath, dotnetVersion, solutions.ToArray(), projects.ToArray()), json.CodeSolutionInspectResultDto).ExecuteAsync(ctx);
+            var rootPath = ctx.Request.Query["rootPath"].ToString();
+            var adapterId = ctx.Request.Query["adapterId"].ToString();
+            var ws = await EnsureWorkspaceAsync(rootPath, ctx.RequestAborted);
+            using var socket = await ctx.WebSockets.AcceptWebSocketAsync();
+            await DapGatewayService.RelayAsync(socket, ws.RootPath, adapterId, ctx.RequestAborted);
         }));
 
         app.MapGet("/terminal/ws", (RequestDelegate)(async ctx =>
@@ -958,27 +1103,6 @@ internal static class Program
             }
         }));
 
-        app.MapGet("/lsp/servers", (RequestDelegate)(async ctx =>
-        {
-            var servers = new[]
-            {
-                ProbeTool("typescript", "TypeScript Language Server", ["typescript", "javascript"], "typescript-language-server"),
-                ProbeTool("pyright", "Pyright Language Server", ["python"], "pyright-langserver"),
-                ProbeTool("clangd", "clangd", ["c", "cpp"], "clangd"),
-                ProbeTool("csharp", "C# Language Server", ["csharp"], "csharp-ls"),
-            };
-            await Results.Json(new CodeLspServerListDto(servers), json.CodeLspServerListDto).ExecuteAsync(ctx);
-        }));
-
-        app.MapGet("/dap/adapters", (RequestDelegate)(async ctx =>
-            await Results.Json(new CodeEmptyListDto([]), json.CodeEmptyListDto).ExecuteAsync(ctx)));
-        app.MapGet("/git/remotes", (RequestDelegate)(async ctx =>
-            await Results.Json(new CodeEmptyListDto([]), json.CodeEmptyListDto).ExecuteAsync(ctx)));
-        app.MapGet("/git/stashes", (RequestDelegate)(async ctx =>
-            await Results.Json(new CodeEmptyListDto([]), json.CodeEmptyListDto).ExecuteAsync(ctx)));
-        app.MapGet("/ssh/keys", (RequestDelegate)(async ctx =>
-            await Results.Json(new CodeEmptyListDto([]), json.CodeEmptyListDto).ExecuteAsync(ctx)));
-
         app.Run();
     }
 
@@ -999,6 +1123,23 @@ internal static class Program
     }
 
     /// <summary>
+    /// 从 JSON 对象中安全提取可选字符串属性
+    /// </summary>
+    /// <param name="element">源 JSON 元素</param>
+    /// <param name="propertyName">属性名</param>
+    /// <returns>非空字符串或 null</returns>
+    private static string? GetOptionalStringProperty(JsonElement element, string propertyName)
+    {
+        if (element.ValueKind == JsonValueKind.Object && element.TryGetProperty(propertyName, out var prop) && prop.ValueKind == JsonValueKind.String)
+        {
+            var value = prop.GetString();
+            return string.IsNullOrWhiteSpace(value) ? null : value;
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// 从 JSON 对象中安全提取布尔属性
     /// </summary>
     /// <param name="element">源 JSON 元素</param>
@@ -1015,6 +1156,26 @@ internal static class Program
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// 从 JSON 对象中安全提取整数属性
+    /// </summary>
+    /// <param name="element">源 JSON 元素</param>
+    /// <param name="propertyName">属性名</param>
+    /// <param name="defaultValue">默认值</param>
+    /// <returns>整数值</returns>
+    private static int GetIntProperty(JsonElement element, string propertyName, int defaultValue)
+    {
+        if (element.ValueKind == JsonValueKind.Object &&
+            element.TryGetProperty(propertyName, out var prop) &&
+            prop.ValueKind == JsonValueKind.Number &&
+            prop.TryGetInt32(out var value))
+        {
+            return value;
+        }
+
+        return defaultValue;
     }
 
     /// <summary>
@@ -1045,79 +1206,6 @@ internal static class Program
     }
 
     /// <summary>
-    /// 按有限深度扫描工作区下的解决方案与 C# 工程文件
-    /// </summary>
-    /// <param name="rootPath">根目录绝对路径</param>
-    /// <param name="maxDepth">最大扫描深度</param>
-    /// <returns>匹配文件路径集合</returns>
-    private static List<string> EnumerateSolutionEntries(string rootPath, int maxDepth)
-    {
-        var results = new List<string>();
-        var queue = new Queue<(string Dir, int Depth)>();
-        queue.Enqueue((rootPath, 0));
-        while (queue.Count > 0 && results.Count < 200)
-        {
-            var (dir, depth) = queue.Dequeue();
-            try
-            {
-                foreach (var file in Directory.EnumerateFiles(dir))
-                {
-                    var ext = Path.GetExtension(file).ToLowerInvariant();
-                    if (ext is ".slnx" or ".sln" or ".csproj")
-                    {
-                        results.Add(file);
-                    }
-                }
-
-                if (depth < maxDepth)
-                {
-                    foreach (var sub in Directory.EnumerateDirectories(dir))
-                    {
-                        var name = Path.GetFileName(sub);
-                        if (name is ".git" or "node_modules" or "bin" or "obj" or "dist" or "stage")
-                        {
-                            continue;
-                        }
-
-                        queue.Enqueue((sub, depth + 1));
-                    }
-                }
-            }
-            catch (UnauthorizedAccessException)
-            {
-            }
-            catch (IOException)
-            {
-            }
-        }
-
-        return results;
-    }
-
-    /// <summary>
-    /// 探测本机 PATH 是否安装指定语言服务器二进制
-    /// </summary>
-    /// <param name="id">服务标识</param>
-    /// <param name="name">显示名称</param>
-    /// <param name="languages">支持的语言标识</param>
-    /// <param name="binary">可执行文件名</param>
-    /// <returns>探测条目</returns>
-    private static CodeLspServerItemDto ProbeTool(string id, string name, string[] languages, string binary)
-    {
-        var pathEnv = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
-        foreach (var dir in pathEnv.Split(':', StringSplitOptions.RemoveEmptyEntries))
-        {
-            var full = Path.Combine(dir, binary);
-            if (File.Exists(full))
-            {
-                return new CodeLspServerItemDto(id, name, languages, true, full);
-            }
-        }
-
-        return new CodeLspServerItemDto(id, name, languages, false, null);
-    }
-
-    /// <summary>
     /// 根据扩展名映射 Monaco 语法语言标识
     /// </summary>
     /// <param name="path">文件路径</param>
@@ -1125,7 +1213,7 @@ internal static class Program
     private static string DetectLanguage(string path) =>
         Path.GetExtension(path).ToLowerInvariant() switch
         {
-            ".ts" or ".tsx" => "typescript",
+            ".ts" or ".tsx" or ".mts" or ".cts" => "typescript",
             ".js" or ".jsx" or ".mjs" or ".cjs" => "javascript",
             ".vue" or ".html" => "html",
             ".css" => "css",
@@ -1134,12 +1222,15 @@ internal static class Program
             ".cs" => "csharp",
             ".md" => "markdown",
             ".yaml" or ".yml" => "yaml",
-            ".xml" or ".csproj" or ".slnx" => "xml",
+            ".xml" or ".csproj" or ".slnx" or ".props" => "xml",
             ".sql" => "sql",
             ".sh" => "shell",
             ".py" => "python",
             ".go" => "go",
             ".rs" => "rust",
+            ".c" or ".h" => "c",
+            ".cpp" or ".hpp" or ".cc" => "cpp",
+            ".java" => "java",
             _ => "plaintext",
         };
 

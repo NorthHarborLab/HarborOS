@@ -1,4 +1,5 @@
 import { createDesktopClient, type DesktopOpenParams } from "@harbor/desktop-sdk";
+import type { CodeRunApi, CodeRunSession, CodeRunTarget } from "./editor/components/ServicesDebugDock.vue";
 
 type BaseClient = ReturnType<typeof createDesktopClient>;
 
@@ -81,10 +82,38 @@ async function callBackend<T>(
   return parsed as T;
 }
 
-export function createCodeStudioHostClient(): BaseClient {
+export interface CodeStudioExtendedClient extends BaseClient {
+  codeRun: CodeRunApi;
+  deleteSharedWorkspace(workspaceIdOrRootPath: string): Promise<{ deleted: boolean; workspaceId: string; rootPath: string }>;
+}
+
+export function createCodeStudioHostClient(): CodeStudioExtendedClient {
   const base = createDesktopClient();
+
+  const createIdeTicket = async (
+    protocol: "lsp" | "dap",
+    path: string,
+    id: string,
+    query: Record<string, string>,
+  ) => {
+    const ticket = await base.appBackend.createStreamTicket({ path, query });
+    return {
+      ticket: ticket.ticket,
+      wsPath: ticket.wsUrl,
+      wsUrl: ticket.wsUrl,
+      protocol,
+      id,
+      displayName: id,
+      expiresAt: new Date(ticket.expiresAtMs).toISOString(),
+    };
+  };
+
   const devEditorAdapter = {
     workspaces: () => callBackend(base, "GET", "/workspaces"),
+    deleteWorkspace: (workspaceIdOrRootPath: string) =>
+      callBackend(base, "DELETE", "/workspaces", undefined, {
+        workspaceId: workspaceIdOrRootPath,
+      }),
     inspectPath: (rootPath: string) => callBackend(base, "POST", "/inspect", { rootPath }),
     tree: (query: { rootPath: string; relativePath?: string; includeIgnored?: boolean }) =>
       callBackend(base, "GET", "/tree", undefined, query),
@@ -110,12 +139,23 @@ export function createCodeStudioHostClient(): BaseClient {
       callBackend(base, "POST", "/solution/reference", input),
     listLspServers: (rootPath: string) =>
       callBackend(base, "GET", "/lsp/servers", undefined, { rootPath }),
-    createLspTicket: (input: { rootPath: string; serverId: string }) =>
-      callBackend(base, "POST", "/lsp/ticket", input),
+    createLspTicket: (input: { rootPath: string; languageId?: string; serverId?: string }) =>
+      createIdeTicket("lsp", "/lsp/ws", input.languageId ?? input.serverId ?? "", {
+        rootPath: input.rootPath,
+        languageId: input.languageId ?? input.serverId ?? "",
+      }),
     listDapAdapters: (rootPath: string) =>
       callBackend(base, "GET", "/dap/adapters", undefined, { rootPath }),
     createDapTicket: (input: { rootPath: string; adapterId: string }) =>
-      callBackend(base, "POST", "/dap/ticket", input),
+      createIdeTicket("dap", "/dap/ws", input.adapterId, {
+        rootPath: input.rootPath,
+        adapterId: input.adapterId,
+      }),
+    prepareDotNetDebug: (input: {
+      rootPath: string;
+      projectRelativePath: string;
+      configuration?: string;
+    }) => callBackend(base, "POST", "/dap/prepare-dotnet", input),
   };
 
   const devWorkbenchAdapter = {
@@ -171,30 +211,66 @@ export function createCodeStudioHostClient(): BaseClient {
       }),
     gitCommitDetail: (workspaceId: string, sha: string) =>
       callBackend(base, "GET", "/git/commit-detail", undefined, { workspaceId, sha }),
-    gitCompare: (workspaceId: string, baseRef: string, headRef: string) =>
-      callBackend(base, "GET", "/git/compare", undefined, { workspaceId, baseRef, headRef }),
+    gitCompare: (workspaceId: string, baseRef: string, targetRef: string, limit?: number) =>
+      callBackend(base, "GET", "/git/compare", undefined, {
+        workspaceId,
+        baseRef,
+        targetRef,
+        limit: typeof limit === "number" ? limit : 120,
+      }),
     gitRemotes: (workspaceId: string) =>
       callBackend(base, "GET", "/git/remotes", undefined, { workspaceId }),
     gitSaveRemote: (workspaceId: string, input: unknown) =>
       callBackend(base, "POST", "/git/remotes", { workspaceId, input }),
     gitRemoveRemote: (workspaceId: string, name: string) =>
       callBackend(base, "DELETE", "/git/remotes", undefined, { workspaceId, name }),
-    gitFetch: (workspaceId: string, remote?: string) =>
-      callBackend(base, "POST", "/git/fetch", { workspaceId, remote }),
+    gitFetch: (workspaceId: string, input?: { remote?: string | null; prune?: boolean }) =>
+      callBackend(base, "POST", "/git/fetch", {
+        workspaceId,
+        input: input ?? {},
+      }),
     gitPull: (workspaceId: string, input?: unknown) =>
-      callBackend(base, "POST", "/git/pull", { workspaceId, input }),
+      callBackend(base, "POST", "/git/pull", { workspaceId, input: input ?? {} }),
     gitPush: (workspaceId: string, input?: unknown) =>
-      callBackend(base, "POST", "/git/push", { workspaceId, input }),
+      callBackend(base, "POST", "/git/push", { workspaceId, input: input ?? {} }),
     gitStashes: (workspaceId: string) =>
       callBackend(base, "GET", "/git/stashes", undefined, { workspaceId }),
-    gitStashPush: (workspaceId: string, message?: string) =>
-      callBackend(base, "POST", "/git/stash/push", { workspaceId, message }),
-    gitStashApply: (workspaceId: string, ref: string) =>
-      callBackend(base, "POST", "/git/stash/apply", { workspaceId, ref }),
-    gitStashDrop: (workspaceId: string, ref: string) =>
-      callBackend(base, "POST", "/git/stash/drop", { workspaceId, ref }),
-    testGitConnection: (workspaceId: string, remote: string) =>
-      callBackend(base, "POST", "/git/test-connection", { workspaceId, remote }),
+    gitStashPush: (workspaceId: string, input?: unknown) =>
+      callBackend(
+        base,
+        "POST",
+        "/git/stash/push",
+        typeof input === "string"
+          ? { workspaceId, input: { message: input } }
+          : { workspaceId, input: input ?? {} },
+      ),
+    gitStashApply: (workspaceId: string, input: unknown) =>
+      callBackend(
+        base,
+        "POST",
+        "/git/stash/apply",
+        typeof input === "string"
+          ? { workspaceId, input: { stashRef: input } }
+          : { workspaceId, input: input ?? {} },
+      ),
+    gitStashDrop: (workspaceId: string, input: unknown) =>
+      callBackend(
+        base,
+        "POST",
+        "/git/stash/drop",
+        typeof input === "string"
+          ? { workspaceId, input: { stashRef: input } }
+          : { workspaceId, input: input ?? {} },
+      ),
+    testGitConnection: (workspaceId: string, input?: unknown) =>
+      callBackend(
+        base,
+        "POST",
+        "/git/test-connection",
+        typeof input === "string"
+          ? { workspaceId, input: { remote: input } }
+          : { workspaceId, input: input ?? {} },
+      ),
     listSshKeys: () => callBackend(base, "GET", "/ssh/keys"),
     generateSshKey: (input: unknown) => callBackend(base, "POST", "/ssh/keys", input),
     workspaceTerminal: (
@@ -222,8 +298,39 @@ export function createCodeStudioHostClient(): BaseClient {
       }),
   };
 
+  const codeRun: CodeRunApi = {
+    listTargets: (rootPath: string) =>
+      callBackend<{ rootPath: string; items: CodeRunTarget[] }>(
+        base,
+        "GET",
+        "/run/targets",
+        undefined,
+        { rootPath },
+      ),
+    listSessions: () =>
+      callBackend<{ items: CodeRunSession[] }>(base, "GET", "/run/sessions"),
+    stopSession: (sessionId: string) =>
+      callBackend<{ stopped: boolean }>(base, "POST", "/run/stop", { sessionId }),
+    openRunStream: async (input) => {
+      const ticket = await base.appBackend.createStreamTicket({
+        path: "/run/ws",
+        query: {
+          rootPath: input.rootPath,
+          targetId: input.targetId,
+          ...(input.extraArgs ? { extraArgs: input.extraArgs } : {}),
+        },
+      });
+      return { wsUrl: ticket.wsUrl };
+    },
+  };
+
   return {
     ...base,
+    codeRun,
+    deleteSharedWorkspace: (workspaceIdOrRootPath: string) =>
+      callBackend(base, "DELETE", "/workspaces", undefined, {
+        workspaceId: workspaceIdOrRootPath,
+      }),
     async ready() {
       const ctx = await base.ready();
       return {

@@ -1,0 +1,1058 @@
+/* Git 与差异审阅 */
+.dw-right-pane {
+  flex: none;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.hw-content > .dw-right-pane {
+  flex: 1;
+  container: git / inline-size;
+  min-height: 0;
+  overflow: auto;
+}
+.dw-right-pane .hw-icon:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.dw-right-pane .hw-icon[data-danger="true"]:enabled:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.dw-right-pane .hw-icon.dw-submit {
+  width: 36px;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.dw-right-pane .hw-icon.dw-submit:enabled:hover {
+  background: var(--accent-hover);
+}
+.dw-right-pane .hw-icon.dw-submit:disabled {
+  background: var(--control-hover);
+  color: var(--text-muted);
+}
+
+.dw-git-summary {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  padding: 2px 6px 0;
+  background: var(--surface-muted);
+  border-bottom: 1px solid var(--border);
+}
+.dw-git-summary .dw-git-branch-badge {
+  min-width: 40px;
+}
+.dw-git-summary .dw-upstream-badge {
+  flex-shrink: 2;
+  min-width: 0;
+  max-width: 35%;
+  border: 0;
+  padding: 0 3px;
+}
+
+.dw-git-branch-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dw-git-branch-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--text-strong);
+  font-size: 12px;
+}
+
+.dw-git-branch-badge > svg {
+  display: block;
+  flex: none;
+  color: var(--accent-text);
+}
+
+.dw-git-branch-badge strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dw-head-sha {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.dw-git-path-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* 底部 Git Commit 提交框 */
+.dw-git-commit-box {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: var(--surface-muted);
+  border-top: 1px solid var(--border);
+}
+
+.dw-commit-input {
+  width: 100%;
+  flex: none;
+  box-sizing: border-box;
+  resize: none;
+  overflow-y: auto;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--control);
+  color: var(--text-strong);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.dw-commit-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dw-upstream-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  max-width: 148px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
+.dw-upstream-badge[data-bound="true"] {
+  color: var(--accent-text);
+  background: var(--accent-subtle);
+  border-color: var(--accent-border);
+}
+
+.dw-git-commands,
+.dw-git-sync-actions,
+.dw-git-sync-options,
+.dw-git-tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.dw-git-commands {
+  justify-content: space-between;
+}
+.dw-git-sync-actions {
+  padding: 1px 0;
+}
+.dw-git-sync-options {
+  gap: 6px 12px;
+  padding: 4px;
+}
+.dw-git-sync-actions .hw-icon {
+  width: auto;
+  min-width: 26px;
+  padding: 0 4px;
+  gap: 2px;
+}
+.dw-git-sync-actions .hw-icon.active {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.dw-sync-count {
+  font-size: 10px;
+  font-style: normal;
+  color: var(--accent-text);
+}
+.dw-git-tabs {
+  gap: 0;
+}
+.dw-git-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 7px;
+  gap: 4px;
+  height: 30px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.dw-git-tab-btn:hover {
+  background: var(--control-hover);
+  color: var(--text-strong);
+}
+.dw-git-tab-btn.active {
+  color: var(--accent-text);
+  border-bottom-color: var(--accent);
+  background: var(--accent-soft);
+}
+.dw-git-query {
+  min-width: 0;
+  flex: 1;
+  min-height: 25px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: var(--control);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.dw-git-tab-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.dw-git-subtoolbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.dw-git-subtoolbar .dw-muted-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dw-git-subtoolbar .dw-muted-label > svg {
+  display: block;
+  flex: none;
+}
+
+/* Stash 暂存栈折叠区 */
+.dw-stash-section {
+  flex: none;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.dw-stash-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.dw-stash-create-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dw-stash-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dw-stash-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--control);
+  color: var(--text-strong);
+  font-size: 12px;
+}
+
+.dw-stash-empty {
+  padding: 8px 4px;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.dw-stash-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dw-stash-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+}
+
+.dw-stash-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.dw-stash-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.dw-stash-msg {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 12px;
+}
+
+/* 标签 2：SVG Commit Graph 分支合并拓扑图 */
+.dw-graph-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.dw-graph-row {
+  width: 100%;
+  height: 36px;
+  min-height: 36px;
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  padding: 0 10px 0 4px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--motion-ease-standard);
+}
+
+.dw-graph-row:hover {
+  background: var(--control-hover);
+}
+
+.dw-graph-row.active {
+  background: var(--accent-soft);
+}
+
+.dw-graph-rail {
+  flex: none;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  overflow: visible;
+}
+
+.dw-graph-svg {
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+
+.dw-graph-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+}
+
+.dw-graph-primary-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dw-graph-ref-tag {
+  height: 16px;
+  padding: 0 5px;
+  font-size: 10px;
+  gap: 3px;
+}
+
+.dw-graph-subject {
+  color: var(--text-strong);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+.dw-graph-meta-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 14px;
+}
+
+.dw-graph-hash {
+  color: var(--accent-text);
+  flex: none;
+}
+
+.dw-graph-author {
+  max-width: 120px;
+}
+
+.dw-graph-time {
+  flex: none;
+  color: var(--text-subtle);
+}
+
+/* 标签 3：分支、远程仓库、连通诊断与 SSH 密钥中心 */
+.dw-branches-scroll {
+  overflow-y: auto;
+  padding: 10px;
+  gap: 10px;
+}
+
+.dw-collab-card {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+}
+
+.dw-collab-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dw-collab-card-desc {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.dw-collab-card-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* 只读连通诊断卡片（严格遵守 docs/ui-design-system.md §7.2） */
+.dw-conn-diagnostic-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--danger) 32%, var(--border));
+  background: color-mix(in srgb, var(--danger-soft) 55%, var(--surface));
+}
+
+.dw-conn-diagnostic-card[data-reachable="true"] {
+  border-color: color-mix(in srgb, var(--success) 32%, var(--border));
+  background: color-mix(in srgb, var(--success-soft) 55%, var(--surface));
+}
+
+.dw-conn-diagnostic-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dw-conn-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-strong);
+  font-size: 12px;
+}
+
+.dw-conn-diagnostic-card[data-reachable="true"] .dw-conn-title > svg {
+  color: var(--success);
+}
+
+.dw-conn-diagnostic-card[data-reachable="false"] .dw-conn-title > svg {
+  color: var(--danger);
+}
+
+.dw-conn-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.dw-conn-message {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.dw-remote-list,
+.dw-branch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.dw-remote-item,
+.dw-branch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.dw-branch-row.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+
+.dw-remote-main,
+.dw-branch-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.dw-remote-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-strong);
+}
+
+.dw-remote-url {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.dw-branch-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-strong);
+}
+
+.dw-branch-sub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.dw-remote-branches-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.dw-right-pane .dw-git-tab-panel {
+  flex: 1 0 116px;
+}
+.dw-right-pane .dw-changes {
+  flex-basis: 228px;
+}
+.dw-changes .hg-tree {
+  min-height: 104px;
+}
+
+.dw-changes:has(.dw-stash-section) {
+  overflow-y: auto;
+}
+.dw-changes .dw-commit-input {
+  min-height: 44px;
+}
+.dw-changes .dw-git-commit-box {
+  padding: 6px 8px;
+  gap: 4px;
+}
+.dw-changes .dw-stash-body {
+  max-height: 175px;
+  padding: 4px 7px;
+  gap: 4px;
+}
+.dw-changes .dw-stash-top {
+  font-size: 12px;
+}
+.dw-stash-top .dw-head-sha {
+  flex: none;
+}
+.dw-stash-top .dw-muted {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dw-right-pane .dw-branches-scroll {
+  padding: 0;
+  gap: 0;
+}
+.dw-branches-scroll .dw-collab-card {
+  padding: 6px 8px;
+  gap: 4px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: var(--surface);
+}
+.dw-branches-scroll .dw-collab-card-head {
+  flex-wrap: wrap;
+}
+.dw-branches-scroll .dw-branch-top,
+.dw-branches-scroll .dw-conn-diagnostic-top {
+  flex-wrap: wrap;
+}
+.dw-git-subtoolbar .dw-git-query {
+  flex: 1;
+}
+@container git (max-width:300px) {
+  .dw-git-branch-row .dw-spacer {
+    display: none;
+  }
+  .dw-git-branch-row {
+    gap: 4px;
+  }
+
+  .dw-git-summary .dw-upstream-badge {
+    display: none;
+  }
+  .dw-git-summary .dw-git-branch-badge {
+    flex: 1;
+  }
+}
+@container git (max-width:360px) {
+  .dw-git-summary .dw-head-sha,
+  .dw-diff-title-group .dw-tag,
+  .dw-sync-count {
+    display: none;
+  }
+  .dw-git-commands {
+    gap: 0;
+  }
+  .dw-git-summary .dw-upstream-badge {
+    max-width: 30%;
+  }
+  .dw-git-summary .dw-git-sync-actions {
+    gap: 0;
+  }
+
+  .dw-stash-row {
+    flex-wrap: wrap;
+  }
+}
+@container git (min-width:680px) {
+  .dw-git-summary {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+  }
+  .dw-git-summary .dw-git-branch-row {
+    flex: 1;
+    min-width: 0;
+  }
+  .dw-git-commands {
+    gap: 14px;
+  }
+  .dw-git-sync-actions {
+    border-left: 1px solid var(--border);
+    padding-left: 8px;
+  }
+  .dw-right-pane .dw-changes {
+    display: grid;
+    grid-template-columns: minmax(245px, 32%) 1fr;
+    grid-template-rows: minmax(110px, 1fr) auto;
+    flex-basis: 215px;
+  }
+
+  .dw-changes .hg-tree {
+    grid-area: 1/1/3/2;
+  }
+  .dw-changes .dw-git-commit-box {
+    grid-area: 1/2/3/3;
+    border-left: 1px solid var(--border);
+    align-self: end;
+  }
+  .dw-changes:has(.dw-stash-section) {
+    grid-template-rows: auto minmax(120px, 1fr) auto;
+    overflow-y: auto;
+  }
+  .dw-changes .dw-stash-section {
+    grid-area: 1/1/2/3;
+  }
+  .dw-changes:has(.dw-stash-section) .hg-tree {
+    grid-row: 2;
+  }
+  .dw-changes:has(.dw-stash-section) .dw-git-commit-box {
+    grid-row: 2;
+  }
+
+  .dw-graph-row .dw-graph-content {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+  }
+  .dw-graph-content .dw-graph-primary-line {
+    flex: 1;
+  }
+  .dw-graph-content .dw-graph-meta-line {
+    width: 35%;
+  }
+}
+.dw-right-pane .dw-commit-footer {
+  gap: 4px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.dw-commit-footer .dw-ai {
+  color: var(--accent-text);
+  margin-left: auto;
+}
+.dw-commit-footer .dw-submit {
+  flex: none;
+}
+@container git (max-width:279px) {
+  .dw-commit-footer .dw-muted {
+    display: none;
+  }
+}
+:is(.hw-remote, .dw-ssh-center-modal) .dw-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+:is(.hw-remote, .dw-ssh-center-modal) .dw-field-error {
+  color: var(--danger);
+}
+.hw-remote .dw-field-hint {
+  color: var(--text-muted);
+}
+:where(.cs-root) .dw-pane-empty {
+  padding: 12px;
+  color: var(--text-muted);
+}
+:where(.cs-root) .dw-num {
+  font-variant-numeric: tabular-nums;
+}
+
+:where(.cs-root) .dw-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+:where(.cs-root) .dw-muted {
+  color: var(--text-muted);
+}
+
+:where(.cs-root) .dw-truncate {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:where(.cs-root) .dw-spacer {
+  flex: 1;
+}
+
+:where(.cs-root) .square-switch-input {
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  min-height: 18px;
+  flex: none;
+  padding: 0;
+  margin: 0;
+  border-radius: 4px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+:where(.cs-root) .square-switch-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: fit-content;
+  cursor: pointer;
+}
+
+:where(.cs-root) .square-switch-row strong {
+  white-space: nowrap;
+  flex: none;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+/* 语义胶囊标签 */
+:where(.cs-root) .dw-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  flex: none;
+  color: var(--neutral);
+  background: var(--neutral-soft);
+  border: 1px solid color-mix(in srgb, var(--neutral) 22%, transparent);
+}
+
+:where(.cs-root) .dw-tag[data-tone="success"] {
+  color: var(--success);
+  background: var(--success-soft);
+  border-color: color-mix(in srgb, var(--success) 26%, transparent);
+}
+
+:where(.cs-root) .dw-tag[data-tone="warning"] {
+  color: var(--warning);
+  background: var(--warning-soft);
+  border-color: color-mix(in srgb, var(--warning) 30%, transparent);
+}
+
+:where(.cs-root) .dw-tag[data-tone="danger"] {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: color-mix(in srgb, var(--danger) 28%, transparent);
+}
+
+:where(.cs-root) .dw-tag[data-tone="info"] {
+  color: var(--info);
+  background: var(--info-soft);
+  border-color: color-mix(in srgb, var(--info) 26%, transparent);
+}
+
+:where(.cs-root) .dw-count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--text-muted);
+  background: var(--surface-subtle);
+}
+
+:where(.cs-root) .dw-section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-strong);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+:where(.cs-root) .dw-section-title > svg {
+  display: block;
+  flex: none;
+  color: var(--text-muted);
+}
+
+:where(.cs-root) .dw-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.form-modal.hw-compact-modal.dw-ssh-center-modal {
+  width: min(860px, calc(100vw - 32px));
+  height: min(640px, calc(100dvh - 32px));
+}
+
+/* SSH 密钥与凭据中心弹窗 */
+.dw-ssh-center-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dw-ssh-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+}
+
+.dw-ssh-banner-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dw-ssh-generate-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+}
+
+.dw-ssh-generate-grid {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(200px, 1.2fr) auto;
+  gap: 12px;
+  align-items: start;
+}
+
+.dw-ssh-generate-cta {
+  padding-top: 22px;
+}
+
+.dw-ssh-key-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dw-ssh-key-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.dw-ssh-key-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dw-ssh-key-title {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--text-strong);
+  font-size: 13px;
+}
+
+.dw-ssh-key-title > svg {
+  color: var(--accent-text);
+  display: block;
+  flex: none;
+}
+
+.dw-ssh-key-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dw-ssh-key-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.dw-ssh-pubkey-preview {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+  color: var(--text);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+  .dw-ssh-generate-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dw-ssh-generate-cta {
+    padding-top: 0;
+  }
+}

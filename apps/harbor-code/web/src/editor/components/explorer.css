@@ -1,0 +1,231 @@
+/* 资源管理器与搜索侧栏 */
+.cs-sidebar-pane {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.cs-sidebar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 10px;
+  background: var(--surface-muted);
+  border-bottom: 1px solid var(--border);
+}
+
+.cs-sidebar-title-wrap {
+  min-width: 0;
+  flex: 1;
+}
+
+.cs-sidebar-title {
+  display: block;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cs-sidebar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.cs-sidebar-empty {
+  padding: 16px 12px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-muted);
+}
+
+.cs-sidebar-empty p {
+  margin: 0;
+}
+
+/* 资源管理器文件树 */
+.cs-tree-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 4px 0;
+}
+
+.cs-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding-right: 8px;
+  font: 400 13px/18px var(--font-sans);
+  color: var(--text);
+  cursor: pointer;
+  user-select: none;
+}
+
+.cs-tree-row:hover {
+  background: var(--control-hover);
+}
+
+.cs-tree-row.is-selected {
+  background: var(--surface-subtle);
+}
+
+.cs-tree-row.is-active {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+}
+
+.cs-tree-row.is-ignored {
+  color: var(--text-subtle);
+}
+
+.cs-tree-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  color: var(--text-muted);
+  flex: none;
+}
+
+.cs-tree-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--text-muted);
+  flex: none;
+}
+
+.cs-tree-row.is-active .cs-tree-icon {
+  color: var(--accent-text);
+}
+
+.cs-tree-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cs-git-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  font: 500 13px/18px var(--font-sans);
+  border-radius: 4px;
+  flex: none;
+  color: var(--text-muted);
+}
+
+.cs-git-badge[data-tone="warning"],
+.cs-tree-row[data-tone="warning"] {
+  color: var(--warning);
+}
+
+.cs-git-badge[data-tone="success"],
+.cs-tree-row[data-tone="success"] {
+  color: var(--success);
+}
+
+.cs-git-badge[data-tone="danger"],
+.cs-tree-row[data-tone="danger"] {
+  color: var(--danger);
+}
+
+.cs-git-badge[data-tone="info"],
+.cs-tree-row[data-tone="info"] {
+  color: var(--info);
+}
+
+.cs-tree-row-actions {
+  display: none;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.cs-tree-row:hover .cs-tree-row-actions,
+.cs-tree-row:focus-within .cs-tree-row-actions {
+  display: inline-flex;
+}
+
+.cs-tree-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.cs-tree-action-btn > svg {
+  display: block;
+  flex: none;
+}
+
+.cs-tree-action-btn:hover:not(:disabled) {
+  color: var(--text-strong);
+  background: var(--control-active);
+}
+
+.cs-tree-action-btn.is-danger:hover:not(:disabled) {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.cs-tree-row:not([data-tone="neutral"]) :is(.cs-tree-icon, .cs-git-badge) {
+  color: inherit;
+}
+.cs-tree-row.is-missing {
+  cursor: default;
+}
+.cs-tree-row.is-missing .cs-tree-name {
+  text-decoration: line-through;
+}
+.cs-sidebar-actions .hw-icon:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.cs-explorer-settings.form-modal {
+  width: min(360px, calc(100% - 32px));
+}
+.cs-explorer-options {
+  display: grid;
+  gap: 14px;
+  padding-block: 4px;
+}
+.cs-explorer-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cs-explorer-options input[type="checkbox"] {
+  flex: none;
+  margin: 0;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}

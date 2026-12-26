@@ -9,6 +9,7 @@ export default ts.config(
       "**/dist/**",
       "**/node_modules/**",
       ".artifacts/**",
+      "roslyn-dist/**",
       "test-results/**",
       "playwright-report/**",
     ],

@@ -1,6 +1,6 @@
 {
   "name": "@harbor/code-studio",
-  "version": "1.17.14",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -15,11 +15,29 @@
     "package": "desktop-package"
   },
   "dependencies": {
-    "@harbor/desktop-sdk": "file:vendor/harbor-desktop-sdk-1.0.222.tgz",
-    "@harbor/dev-editor": "file:vendor/harbor-dev-editor-1.17.14.tgz",
+    "@babel/parser": "7.29.21",
+    "@babel/types": "7.29.20",
+    "@harbor/desktop-sdk": "file:vendor/harbor-desktop-sdk-1.0.225.tgz",
+    "@typefox/pyright-browser": "1.1.299",
+    "@vue/compiler-dom": "3.5.48",
+    "@xterm/addon-fit": "^0.10.0",
+    "@xterm/xterm": "^5.5.0",
+    "entities": "7.0.1",
+    "fflate": "0.8.4",
+    "idb-keyval": "6.3.0",
+    "jsonc-parser": "3.3.1",
     "lucide-vue-next": "^0.577.0",
+    "markdown-it": "15.2.0",
+    "material-icon-theme": "5.41.0",
     "monaco-editor": "^0.52.2",
-    "vue": "^3.5.34"
+    "prettier": "3.10.3",
+    "pyright": "1.1.299",
+    "tree-sitter-c-sharp": "0.25.0",
+    "tree-sitter-python": "0.25.0",
+    "vscode-oniguruma": "2.0.1",
+    "vscode-textmate": "9.4.1",
+    "vue": "^3.5.34",
+    "web-tree-sitter": "0.27.3"
   },
   "devDependencies": {
     "@eslint/js": "^9.33.0",

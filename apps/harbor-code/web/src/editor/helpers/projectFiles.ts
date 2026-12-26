@@ -1,0 +1,125 @@
+import type { DesktopDevEditor, DesktopDevEditorTreeEntry } from "@harbor/desktop-sdk";
+import { parent, within } from "./projectConfig";
+
+export interface ProjectBuffer {
+  rootPath: string;
+  relativePath: string;
+  content: string;
+  isBinary: boolean;
+  isTooLarge: boolean;
+}
+
+export type ProjectReader = Pick<DesktopDevEditor, "tree" | "readFile">;
+export const byteLimit = 8 * 1024 * 1024;
+const encoder = new TextEncoder();
+export function projectFiles(
+  api: ProjectReader,
+  entry: ProjectBuffer,
+  tabs: readonly ProjectBuffer[],
+  alive: () => boolean,
+  accepts: (path: string) => boolean,
+  allowNodeModules = false,
+) {
+  const { rootPath, relativePath } = entry;
+  const buffers = new Map(
+    tabs.filter((t) => t.rootPath === rootPath).map((t) => [t.relativePath, t]),
+  );
+  buffers.set(relativePath, entry);
+  const listings = new Map<string, Map<string, DesktopDevEditorTreeEntry>>();
+  const texts = new Map<string, string>();
+
+  const missed = new Set<string>();
+  let bytes = 0,
+    limited = false,
+    entries = 0;
+  function check() {
+    if (!alive()) throw new Error("项目分析已取消");
+  }
+  async function list(
+    dir: string,
+  ): Promise<ReadonlyMap<string, DesktopDevEditorTreeEntry> | undefined> {
+    check();
+    if (dir && within("", dir) !== dir) return;
+    let items = listings.get(dir);
+    if (!items) {
+      if (dir && (await find(dir))?.kind !== "directory") return;
+      if (listings.size >= 48 || entries >= 20000) {
+        limited = true;
+        return;
+      }
+      const tree = await api.tree({ rootPath, relativePath: dir, includeIgnored: false });
+      check();
+      if (tree.rootPath !== rootPath || tree.relativePath !== dir)
+        throw new Error("项目目录响应与工作区不符");
+      items = new Map();
+      for (const item of tree.items) {
+        if (++entries > 20000) {
+          limited = true;
+          break;
+        }
+        if (
+          item.relativePath !== (dir ? dir + "/" : "") + item.name ||
+          item.name.includes("/") ||
+          within("", item.relativePath) !== item.relativePath ||
+          (item.isIgnored &&
+            !(allowNodeModules && item.relativePath.split("/").includes("node_modules")))
+        )
+          continue;
+        items.set(item.relativePath, item);
+      }
+      listings.set(dir, items);
+    }
+    return items;
+  }
+  async function find(path: string): Promise<DesktopDevEditorTreeEntry | undefined> {
+    return (await list(parent(path)))?.get(path);
+  }
+  async function read(path: string): Promise<string | undefined> {
+    check();
+    if (texts.has(path)) return texts.get(path);
+    if (!path || within("", path) !== path || missed.has(path)) return;
+    if (!accepts(path)) return;
+    if (texts.size >= 240 || bytes >= byteLimit) {
+      limited = true;
+      return;
+    }
+    const tab = buffers.get(path);
+    const row = tab ? undefined : await find(path);
+    if (!tab && row?.kind !== "file") return;
+    const max = Math.min(512 * 1024, byteLimit - bytes);
+    if ((row?.sizeBytes ?? 0) > max) {
+      limited = true;
+      missed.add(path);
+      return;
+    }
+    const file = tab ?? (await api.readFile(rootPath, path));
+    check();
+    if (file.rootPath !== rootPath || file.relativePath !== path)
+      throw new Error("依赖文件响应与请求不符");
+    const size = encoder.encode(file.content).length;
+    if (file.isTooLarge || file.isBinary || size > max) {
+      limited = true;
+      missed.add(path);
+      return;
+    }
+    bytes += size;
+    texts.set(path, file.content);
+    return file.content;
+  }
+  return {
+    find,
+    list,
+    read,
+    check,
+    texts,
+    get bytes() {
+      return bytes;
+    },
+    get limited() {
+      return limited;
+    },
+    get full() {
+      return bytes >= byteLimit;
+    },
+  };
+}

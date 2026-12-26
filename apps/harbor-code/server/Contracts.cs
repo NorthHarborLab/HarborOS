@@ -220,6 +220,67 @@ public sealed record CodeDeleteResultDto(
     string RelativePath);
 
 /// <summary>
+/// 描述文件上传请求
+/// </summary>
+/// <param name="RootPath">目标工作区根目录</param>
+/// <param name="RelativeDirectory">目标相对目录</param>
+/// <param name="FileName">目标文件名</param>
+/// <param name="ContentBase64">文件内容 Base64</param>
+/// <param name="Overwrite">是否允许覆盖</param>
+public sealed record CodeUploadFileRequest(
+    string RootPath,
+    string? RelativeDirectory,
+    string FileName,
+    string ContentBase64,
+    bool Overwrite = false);
+
+/// <summary>
+/// 描述文件上传结果
+/// </summary>
+/// <param name="RelativePath">写入相对路径</param>
+/// <param name="SizeBytes">写入字节数</param>
+/// <param name="UpdatedAt">更新时间戳</param>
+public sealed record CodeUploadFileResultDto(
+    string RelativePath,
+    long SizeBytes,
+    string UpdatedAt);
+
+/// <summary>
+/// 描述从宿主机复制文件请求
+/// </summary>
+/// <param name="RootPath">目标工作区根目录</param>
+/// <param name="TargetDirectory">目标相对目录</param>
+/// <param name="SourceRootPath">源根目录</param>
+/// <param name="SourceRelativePaths">源相对路径数组</param>
+/// <param name="Overwrite">是否允许覆盖</param>
+public sealed record CodeCopyFromHostRequest(
+    string RootPath,
+    string? TargetDirectory,
+    string SourceRootPath,
+    string[] SourceRelativePaths,
+    bool Overwrite = false);
+
+/// <summary>
+/// 描述从宿主机复制文件结果
+/// </summary>
+/// <param name="CopiedPaths">成功复制的目标相对路径数组</param>
+/// <param name="CopiedCount">复制数量</param>
+public sealed record CodeCopyFromHostResultDto(
+    string[] CopiedPaths,
+    int CopiedCount);
+
+/// <summary>
+/// 描述删除工作区结果
+/// </summary>
+/// <param name="Deleted">是否已移除</param>
+/// <param name="WorkspaceId">工作区标识</param>
+/// <param name="RootPath">根目录路径</param>
+public sealed record CodeDeleteWorkspaceResultDto(
+    bool Deleted,
+    string WorkspaceId,
+    string RootPath);
+
+/// <summary>
 /// 描述全文搜索请求
 /// </summary>
 /// <param name="RootPath">根目录</param>
@@ -473,6 +534,135 @@ public sealed record CodeGitCommitDetailDto(
     bool Truncated);
 
 /// <summary>
+/// 描述 Git 分支对比中的单个变更文件
+/// </summary>
+/// <param name="Path">相对路径</param>
+/// <param name="Status">状态字母</param>
+public sealed record CodeGitCompareFileDto(
+    string Path,
+    string Status);
+
+/// <summary>
+/// 描述 Git 分支对比结果
+/// </summary>
+/// <param name="BaseRef">基准引用</param>
+/// <param name="TargetRef">目标引用</param>
+/// <param name="CommitsOnlyInBase">仅基准分支含有的提交</param>
+/// <param name="CommitsOnlyInTarget">仅目标分支含有的提交</param>
+/// <param name="FilesChanged">文件差异清单</param>
+/// <param name="Diff">统一差异文本</param>
+/// <param name="Truncated">是否截断</param>
+public sealed record CodeGitCompareResultDto(
+    string BaseRef,
+    string TargetRef,
+    CodeGitCommitItemDto[] CommitsOnlyInBase,
+    CodeGitCommitItemDto[] CommitsOnlyInTarget,
+    CodeGitCompareFileDto[] FilesChanged,
+    string Diff,
+    bool Truncated);
+
+/// <summary>
+/// 描述 Git 远程仓库项
+/// </summary>
+/// <param name="Name">远程名称</param>
+/// <param name="FetchUrl">拉取地址</param>
+/// <param name="PushUrl">推送地址</param>
+public sealed record CodeGitRemoteItemDto(
+    string Name,
+    string FetchUrl,
+    string PushUrl);
+
+/// <summary>
+/// 描述 Git 远程仓库列表响应
+/// </summary>
+/// <param name="Items">远程仓库列表</param>
+public sealed record CodeGitRemoteListDto(
+    CodeGitRemoteItemDto[] Items);
+
+/// <summary>
+/// 描述 Git 远端连通性测试结果
+/// </summary>
+/// <param name="Ok">是否连通</param>
+/// <param name="Remote">远程名</param>
+/// <param name="Summary">摘要说明</param>
+/// <param name="LatencyMs">耗时毫秒</param>
+public sealed record CodeGitConnectionTestResultDto(
+    bool Ok,
+    string Remote,
+    string Summary,
+    long LatencyMs);
+
+/// <summary>
+/// 描述 Git 同步操作结果 (fetch/pull/push)
+/// </summary>
+/// <param name="Operation">操作名</param>
+/// <param name="Remote">远程名</param>
+/// <param name="Summary">结果摘要</param>
+/// <param name="Output">原始命令输出</param>
+/// <param name="Status">更新后的仓库状态</param>
+public sealed record CodeGitSyncResultDto(
+    string Operation,
+    string? Remote,
+    string Summary,
+    string Output,
+    CodeGitStatusDto Status);
+
+/// <summary>
+/// 描述 Git 分支管理操作结果
+/// </summary>
+/// <param name="Operation">操作名</param>
+/// <param name="Summary">结果摘要</param>
+/// <param name="Status">更新后的仓库状态</param>
+public sealed record CodeGitBranchOperationResultDto(
+    string Operation,
+    string Summary,
+    CodeGitStatusDto Status);
+
+/// <summary>
+/// 描述单个 Git Stash 记录
+/// </summary>
+/// <param name="Ref">储藏引用 (如 stash@{0})</param>
+/// <param name="Index">索引号</param>
+/// <param name="Branch">所在分支名</param>
+/// <param name="Message">说明文本</param>
+/// <param name="CreatedAt">创建时间戳</param>
+public sealed record CodeGitStashItemDto(
+    string Ref,
+    int Index,
+    string Branch,
+    string Message,
+    string CreatedAt);
+
+/// <summary>
+/// 描述 Git Stash 列表响应
+/// </summary>
+/// <param name="Items">储藏项数组</param>
+public sealed record CodeGitStashListDto(
+    CodeGitStashItemDto[] Items);
+
+/// <summary>
+/// 描述本机 SSH 公钥条目
+/// </summary>
+/// <param name="Name">文件名</param>
+/// <param name="Algorithm">算法类型</param>
+/// <param name="PublicKey">公钥内容</param>
+/// <param name="Fingerprint">摘要指纹</param>
+/// <param name="Path">私钥或公钥路径</param>
+public sealed record CodeSshKeyItemDto(
+    string Name,
+    string Algorithm,
+    string PublicKey,
+    string Fingerprint,
+    string Path);
+
+/// <summary>
+/// 描述本机 SSH 公钥列表响应
+/// </summary>
+/// <param name="Items">SSH 密钥集合</param>
+public sealed record CodeSshKeyListDto(
+    CodeSshKeyItemDto[] Items);
+
+/// <summary>
 /// 描述解决方案文件项
 /// </summary>
 /// <param name="Name">文件名</param>
@@ -531,19 +721,271 @@ public sealed record CodeSolutionInspectResultDto(
     CodeSolutionProjectDto[] Projects);
 
 /// <summary>
-/// 描述服务端推送给终端前端的 JSON 帧
+/// 描述解决方案构建请求
+/// </summary>
+/// <param name="RootPath">工作区根目录</param>
+/// <param name="TargetRelativePath">可选目标相对路径</param>
+/// <param name="Configuration">可选编译配置</param>
+/// <param name="NoRestore">是否跳过还原</param>
+public sealed record CodeSolutionBuildRequest(
+    string RootPath,
+    string? TargetRelativePath = null,
+    string? Configuration = null,
+    bool NoRestore = false);
+
+/// <summary>
+/// 描述单条编译诊断
+/// </summary>
+/// <param name="Severity">严重级别 (error 或 warning)</param>
+/// <param name="Code">诊断代码</param>
+/// <param name="Message">描述文本</param>
+/// <param name="RelativePath">相对路径</param>
+/// <param name="Line">行号</param>
+/// <param name="Column">列号</param>
+public sealed record CodeSolutionDiagnosticDto(
+    string Severity,
+    string Code,
+    string Message,
+    string RelativePath,
+    int Line,
+    int Column);
+
+/// <summary>
+/// 描述解决方案构建结果
+/// </summary>
+/// <param name="Target">目标名称</param>
+/// <param name="Succeeded">是否成功</param>
+/// <param name="ExitCode">退出码</param>
+/// <param name="DurationMs">耗时毫秒</param>
+/// <param name="ErrorCount">错误数</param>
+/// <param name="WarningCount">警告数</param>
+/// <param name="Diagnostics">诊断明细</param>
+/// <param name="Output">完整输出</param>
+public sealed record CodeSolutionBuildResultDto(
+    string Target,
+    bool Succeeded,
+    int ExitCode,
+    long DurationMs,
+    int ErrorCount,
+    int WarningCount,
+    CodeSolutionDiagnosticDto[] Diagnostics,
+    string Output);
+
+/// <summary>
+/// 描述解决方案测试请求
+/// </summary>
+/// <param name="RootPath">工作区根目录</param>
+/// <param name="TargetRelativePath">可选目标相对路径</param>
+/// <param name="Filter">可选筛选表达式</param>
+/// <param name="NoBuild">是否跳过编译</param>
+public sealed record CodeSolutionTestRequest(
+    string RootPath,
+    string? TargetRelativePath = null,
+    string? Filter = null,
+    bool NoBuild = false);
+
+/// <summary>
+/// 描述单条测试用例结果
+/// </summary>
+/// <param name="Name">测试名称</param>
+/// <param name="Outcome">状态 (passed, failed 或 skipped)</param>
+/// <param name="DurationMs">耗时毫秒</param>
+/// <param name="ErrorMessage">失败消息</param>
+/// <param name="StackTrace">堆栈文本</param>
+public sealed record CodeSolutionTestCaseDto(
+    string Name,
+    string Outcome,
+    long DurationMs,
+    string? ErrorMessage,
+    string? StackTrace);
+
+/// <summary>
+/// 描述解决方案测试结果
+/// </summary>
+/// <param name="Target">目标名称</param>
+/// <param name="Succeeded">是否成功</param>
+/// <param name="ExitCode">退出码</param>
+/// <param name="DurationMs">耗时毫秒</param>
+/// <param name="Total">总数</param>
+/// <param name="Passed">通过数</param>
+/// <param name="Failed">失败数</param>
+/// <param name="Skipped">跳过数</param>
+/// <param name="Cases">用例列表</param>
+/// <param name="Output">原始输出</param>
+public sealed record CodeSolutionTestResultDto(
+    string Target,
+    bool Succeeded,
+    int ExitCode,
+    long DurationMs,
+    int Total,
+    int Passed,
+    int Failed,
+    int Skipped,
+    CodeSolutionTestCaseDto[] Cases,
+    string Output);
+
+/// <summary>
+/// 描述 NuGet 包变更请求
+/// </summary>
+/// <param name="RootPath">工作区根目录</param>
+/// <param name="ProjectRelativePath">工程相对路径</param>
+/// <param name="Action">动作 (add 或 remove)</param>
+/// <param name="PackageId">包标识</param>
+/// <param name="Version">可选版本号</param>
+public sealed record CodeSolutionPackageRequest(
+    string RootPath,
+    string ProjectRelativePath,
+    string Action,
+    string PackageId,
+    string? Version = null);
+
+/// <summary>
+/// 描述工程引用变更请求
+/// </summary>
+/// <param name="RootPath">工作区根目录</param>
+/// <param name="ProjectRelativePath">源工程相对路径</param>
+/// <param name="TargetProjectRelativePath">目标工程相对路径</param>
+/// <param name="Action">动作 (add 或 remove)</param>
+public sealed record CodeSolutionReferenceRequest(
+    string RootPath,
+    string ProjectRelativePath,
+    string TargetProjectRelativePath,
+    string Action);
+
+/// <summary>
+/// 描述包或引用变更结果
+/// </summary>
+/// <param name="Action">动作标识</param>
+/// <param name="Summary">摘要说明</param>
+/// <param name="Output">原始输出</param>
+public sealed record CodeSolutionMutationResultDto(
+    string Action,
+    string Summary,
+    string Output);
+
+/// <summary>
+/// 描述工作区可运行或可调试的服务目标
+/// </summary>
+/// <param name="Id">稳定目标标识</param>
+/// <param name="Name">显示名称</param>
+/// <param name="Kind">目标类型 (dotnet-project, dotnet-test, npm-script, node-file, python-file, go-package, rust-crate)</param>
+/// <param name="Group">一级分组名</param>
+/// <param name="SubGroup">二级分组名</param>
+/// <param name="RelativePath">项目或入口文件相对路径</param>
+/// <param name="CwdRelativePath">工作目录相对路径</param>
+/// <param name="AdapterId">推荐调试适配器标识</param>
+/// <param name="CommandPreview">运行命令预览</param>
+/// <param name="PackageManager">Node 包管理器标识</param>
+/// <param name="ScriptName">Node 脚本名</param>
+/// <param name="DefaultArgs">默认参数列表</param>
+/// <param name="Env">默认环境变量键值</param>
+/// <param name="Urls">推荐监听地址列表</param>
+/// <param name="CanDebug">是否支持直接启动调试</param>
+public sealed record CodeRunTargetDto(
+    string Id,
+    string Name,
+    string Kind,
+    string Group,
+    string? SubGroup,
+    string RelativePath,
+    string CwdRelativePath,
+    string? AdapterId,
+    string CommandPreview,
+    string? PackageManager,
+    string? ScriptName,
+    string[] DefaultArgs,
+    Dictionary<string, string> Env,
+    string[] Urls,
+    bool CanDebug);
+
+/// <summary>
+/// 描述工作区可运行目标列表响应
+/// </summary>
+/// <param name="RootPath">工作区根目录</param>
+/// <param name="Items">目标集合</param>
+public sealed record CodeRunTargetListDto(
+    string RootPath,
+    CodeRunTargetDto[] Items);
+
+/// <summary>
+/// 描述活动运行会话快照
+/// </summary>
+/// <param name="SessionId">会话标识</param>
+/// <param name="TargetId">目标标识</param>
+/// <param name="RootPath">工作区根目录</param>
+/// <param name="Name">显示名称</param>
+/// <param name="Status">状态 (running 或 exited)</param>
+/// <param name="Pid">进程号</param>
+/// <param name="ExitCode">退出码</param>
+/// <param name="StartedAtMs">启动毫秒时间戳</param>
+public sealed record CodeRunSessionDto(
+    string SessionId,
+    string TargetId,
+    string RootPath,
+    string Name,
+    string Status,
+    int? Pid,
+    int? ExitCode,
+    long StartedAtMs);
+
+/// <summary>
+/// 描述运行会话列表响应
+/// </summary>
+/// <param name="Items">会话列表</param>
+public sealed record CodeRunSessionListDto(
+    CodeRunSessionDto[] Items);
+
+/// <summary>
+/// 描述停止运行会话请求
+/// </summary>
+/// <param name="SessionId">目标会话标识</param>
+public sealed record CodeRunStopRequest(
+    string SessionId);
+
+/// <summary>
+/// 描述 .NET 调试预构建请求
+/// </summary>
+/// <param name="RootPath">工作区根目录</param>
+/// <param name="ProjectRelativePath">.csproj 相对路径</param>
+/// <param name="Configuration">编译配置</param>
+public sealed record CodePrepareDotNetDebugRequest(
+    string RootPath,
+    string ProjectRelativePath,
+    string? Configuration = null);
+
+/// <summary>
+/// 描述 .NET 调试预构建结果
+/// </summary>
+/// <param name="Succeeded">是否成功</param>
+/// <param name="ProgramPath">输出程序集绝对路径</param>
+/// <param name="Cwd">推荐工作目录绝对路径</param>
+/// <param name="Diagnostics">编译诊断数组</param>
+/// <param name="Output">编译输出文本</param>
+public sealed record CodePrepareDotNetDebugResultDto(
+    bool Succeeded,
+    string? ProgramPath,
+    string? Cwd,
+    CodeSolutionDiagnosticDto[] Diagnostics,
+    string Output);
+
+/// <summary>
+/// 描述服务端推送给终端或运行流的 JSON 帧
 /// </summary>
 /// <param name="Type">帧类型 (ready, output, exit, pong, error)</param>
 /// <param name="Data">可选输出文本</param>
 /// <param name="ExitCode">可选退出码</param>
 /// <param name="Timestamp">可选心跳时间戳</param>
 /// <param name="Message">可选错误说明</param>
+/// <param name="SessionId">可选运行会话标识</param>
+/// <param name="Pid">可选进程号</param>
 public sealed record CodeTerminalServerFrameDto(
     string Type,
     string? Data = null,
     int? ExitCode = null,
     long? Timestamp = null,
-    string? Message = null);
+    string? Message = null,
+    string? SessionId = null,
+    int? Pid = null);
 
 /// <summary>
 /// 描述 Git 提交参数包裹体
@@ -557,17 +999,19 @@ public sealed record CodeGitActionPayload(
 /// <summary>
 /// 描述语言服务探测项
 /// </summary>
-/// <param name="Id">服务标识</param>
-/// <param name="Name">显示名称</param>
-/// <param name="Languages">支持语言数组</param>
+/// <param name="LanguageId">语言标识</param>
+/// <param name="ServerId">服务标识</param>
+/// <param name="DisplayName">显示名称</param>
 /// <param name="Available">本机是否已安装</param>
-/// <param name="Command">探测到的可执行文件</param>
+/// <param name="BinaryPath">探测到的可执行文件</param>
+/// <param name="InstallHint">安装建议</param>
 public sealed record CodeLspServerItemDto(
-    string Id,
-    string Name,
-    string[] Languages,
+    string LanguageId,
+    string ServerId,
+    string DisplayName,
     bool Available,
-    string? Command);
+    string? BinaryPath,
+    string InstallHint);
 
 /// <summary>
 /// 描述语言服务清单响应
@@ -575,6 +1019,30 @@ public sealed record CodeLspServerItemDto(
 /// <param name="Items">服务集合</param>
 public sealed record CodeLspServerListDto(
     CodeLspServerItemDto[] Items);
+
+/// <summary>
+/// 描述调试适配器探测项
+/// </summary>
+/// <param name="AdapterId">适配器标识</param>
+/// <param name="DisplayName">显示名称</param>
+/// <param name="Languages">支持语言数组</param>
+/// <param name="Available">本机是否可用</param>
+/// <param name="BinaryPath">可执行文件路径</param>
+/// <param name="InstallHint">安装建议</param>
+public sealed record CodeDapAdapterItemDto(
+    string AdapterId,
+    string DisplayName,
+    string[] Languages,
+    bool Available,
+    string? BinaryPath,
+    string InstallHint);
+
+/// <summary>
+/// 描述调试适配器清单响应
+/// </summary>
+/// <param name="Items">适配器数组</param>
+public sealed record CodeDapAdapterListDto(
+    CodeDapAdapterItemDto[] Items);
 
 /// <summary>
 /// 描述空列表响应占位
@@ -639,6 +1107,11 @@ public sealed record CodeCommitDraftResultDto(
 [JsonSerializable(typeof(CodeDeleteEntryRequest))]
 [JsonSerializable(typeof(CodeEntryMutationDto))]
 [JsonSerializable(typeof(CodeDeleteResultDto))]
+[JsonSerializable(typeof(CodeUploadFileRequest))]
+[JsonSerializable(typeof(CodeUploadFileResultDto))]
+[JsonSerializable(typeof(CodeCopyFromHostRequest))]
+[JsonSerializable(typeof(CodeCopyFromHostResultDto))]
+[JsonSerializable(typeof(CodeDeleteWorkspaceResultDto))]
 [JsonSerializable(typeof(CodeSearchRequest))]
 [JsonSerializable(typeof(CodeSearchLineMatchDto))]
 [JsonSerializable(typeof(CodeSearchFileMatchDto))]
@@ -654,14 +1127,43 @@ public sealed record CodeCommitDraftResultDto(
 [JsonSerializable(typeof(CodeGitCommitItemDto))]
 [JsonSerializable(typeof(CodeGitLogResultDto))]
 [JsonSerializable(typeof(CodeGitCommitDetailDto))]
+[JsonSerializable(typeof(CodeGitCompareFileDto))]
+[JsonSerializable(typeof(CodeGitCompareResultDto))]
+[JsonSerializable(typeof(CodeGitRemoteItemDto))]
+[JsonSerializable(typeof(CodeGitRemoteListDto))]
+[JsonSerializable(typeof(CodeGitConnectionTestResultDto))]
+[JsonSerializable(typeof(CodeGitSyncResultDto))]
+[JsonSerializable(typeof(CodeGitBranchOperationResultDto))]
+[JsonSerializable(typeof(CodeGitStashItemDto))]
+[JsonSerializable(typeof(CodeGitStashListDto))]
+[JsonSerializable(typeof(CodeSshKeyItemDto))]
+[JsonSerializable(typeof(CodeSshKeyListDto))]
 [JsonSerializable(typeof(CodeSolutionFileDto))]
 [JsonSerializable(typeof(CodeSolutionPackageDto))]
 [JsonSerializable(typeof(CodeSolutionProjectDto))]
 [JsonSerializable(typeof(CodeSolutionInspectResultDto))]
+[JsonSerializable(typeof(CodeSolutionBuildRequest))]
+[JsonSerializable(typeof(CodeSolutionDiagnosticDto))]
+[JsonSerializable(typeof(CodeSolutionBuildResultDto))]
+[JsonSerializable(typeof(CodeSolutionTestRequest))]
+[JsonSerializable(typeof(CodeSolutionTestCaseDto))]
+[JsonSerializable(typeof(CodeSolutionTestResultDto))]
+[JsonSerializable(typeof(CodeSolutionPackageRequest))]
+[JsonSerializable(typeof(CodeSolutionReferenceRequest))]
+[JsonSerializable(typeof(CodeSolutionMutationResultDto))]
+[JsonSerializable(typeof(CodeRunTargetDto))]
+[JsonSerializable(typeof(CodeRunTargetListDto))]
+[JsonSerializable(typeof(CodeRunSessionDto))]
+[JsonSerializable(typeof(CodeRunSessionListDto))]
+[JsonSerializable(typeof(CodeRunStopRequest))]
+[JsonSerializable(typeof(CodePrepareDotNetDebugRequest))]
+[JsonSerializable(typeof(CodePrepareDotNetDebugResultDto))]
 [JsonSerializable(typeof(CodeTerminalServerFrameDto))]
 [JsonSerializable(typeof(CodeGitActionPayload))]
 [JsonSerializable(typeof(CodeLspServerItemDto))]
 [JsonSerializable(typeof(CodeLspServerListDto))]
+[JsonSerializable(typeof(CodeDapAdapterItemDto))]
+[JsonSerializable(typeof(CodeDapAdapterListDto))]
 [JsonSerializable(typeof(CodeEmptyListDto))]
 [JsonSerializable(typeof(CodeStatusResponse))]
 [JsonSerializable(typeof(CodeErrorDto))]

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { DesktopDevEditorFile } from "@harbor/dev-editor/definitions/types";
+import type { DesktopDevEditorFile } from "../../editor/definitions/types";
 import {
   applyConflictDetected,
   applyDiskReload,
@@ -13,7 +13,7 @@ import {
   selectNextActiveTabKey,
   updateTabContent,
   updateTabLineEnding,
-} from "@harbor/dev-editor/helpers/tabState";
+} from "../../editor/helpers/tabState";
 
 function makeSampleFile(overrides: Partial<DesktopDevEditorFile> = {}): DesktopDevEditorFile {
   return {
