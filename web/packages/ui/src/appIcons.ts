@@ -28,6 +28,19 @@ for (const definition of harborIconDefinitions) {
   if (definition.menuKey) definitionByAppOrMenu.set(definition.menuKey, definition);
 }
 
+const packageAppIdAliases: Readonly<Record<string, HarborIconId>> = {
+  "harbor-code": "harbor:code-studio",
+  "harbor-agent": "harbor:dev-workbench",
+  "harbor-apiman": "harbor:api-client",
+  "harbor-db": "harbor:db-studio",
+  "harbor-docker": "harbor:host-docker",
+  "harbor-ladder": "harbor:host-ladder",
+};
+for (const [aliasAppId, iconId] of Object.entries(packageAppIdAliases)) {
+  const target = definitionById.get(iconId);
+  if (target) definitionByAppOrMenu.set(aliasAppId, target);
+}
+
 export const harborIconComponents: Readonly<Record<HarborIconId, Component>> = Object.fromEntries(
   harborIconDefinitions.map((definition) => [definition.id, createHarborIconComponent(definition)]),
 ) as Record<HarborIconId, Component>;

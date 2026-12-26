@@ -81,6 +81,13 @@ describe("dedicated Harbor flat app icons", () => {
     expect(resolveHarborIconId(undefined, "harbor-info")).toBe("harbor:harbor-info");
     expect(resolveHarborIconId(undefined, "identity.security")).toBe("harbor:harbor-info");
     expect(resolveHarborIconId(undefined, "host-ladder")).toBe("harbor:host-ladder");
+    expect(resolveHarborIconId("harbor:dev-workbench", "harbor-agent")).toBe(
+      "harbor:dev-workbench",
+    );
+    expect(resolveHarborIconId("harbor:api-client", "harbor-apiman")).toBe("harbor:api-client");
+    expect(resolveHarborIconId("harbor:db-studio", "harbor-db")).toBe("harbor:db-studio");
+    expect(resolveHarborIconId("harbor:host-docker", "harbor-docker")).toBe("harbor:host-docker");
+    expect(resolveHarborIconId(undefined, "harbor-agent")).toBe("harbor:dev-workbench");
     expect(resolveHarborIconId("assets/icon.svg", "code-studio")).toBe("harbor:code-studio");
     expect(resolveHarborIconId("lucide:rocket", "code-studio")).toBeUndefined();
     expect(resolveHarborIconId("lucide:network", "host-gateway")).toBeUndefined();

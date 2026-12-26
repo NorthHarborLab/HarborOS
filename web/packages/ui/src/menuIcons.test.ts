@@ -20,6 +20,13 @@ describe("shared menu icon collection", () => {
       await resolveMenuIcon("harbor:code-studio"),
     );
     expect(await resolveMenuIcon("lucide:shield-check")).toBe(await resolveMenuIcon("ShieldCheck"));
+    expect(await resolveMenuIcon("lucide:Bot")).toBe(await resolveMenuIcon("lucide:bot"));
+    expect(await resolveMenuIcon("lucide:Container")).toBe(
+      await resolveMenuIcon("lucide:container"),
+    );
+    expect(names.some((name) => name.startsWith("lucide:") && name !== name.toLowerCase())).toBe(
+      false,
+    );
     expect(await resolveMenuIcon("lucide:grid-2x2")).toBe(await resolveMenuIcon("grid-2x2"));
     expect(await resolveMenuIcon("unregistered-icon")).toBeUndefined();
   });

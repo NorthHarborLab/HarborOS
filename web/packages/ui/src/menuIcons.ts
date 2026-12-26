@@ -20,6 +20,7 @@ function loadIcons(): Promise<Map<string, Component>> {
           if (!isVNode(vnode) || typeof vnode.props?.name !== "string") continue;
           const key = vnode.props.name;
           result.set(`lucide:${key}`, icon);
+          result.set(`lucide:${name}`, icon);
           result.set(name, icon);
           result.set(key, icon);
         }
@@ -38,7 +39,10 @@ export async function loadMenuIconNames(): Promise<string[]> {
 
 export async function loadMenuIconOptions(): Promise<MenuIconOption[]> {
   return [...(await loadIcons()).entries()]
-    .filter(([name]) => name.startsWith("harbor:") || name.startsWith("lucide:"))
+    .filter(
+      ([name]) =>
+        name.startsWith("harbor:") || (name.startsWith("lucide:") && name === name.toLowerCase()),
+    )
     .sort(([left], [right]) => {
       const leftHarbor = left.startsWith("harbor:") ? 0 : 1;
       const rightHarbor = right.startsWith("harbor:") ? 0 : 1;
