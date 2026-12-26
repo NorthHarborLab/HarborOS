@@ -1093,6 +1093,7 @@ textarea {
 
 .lf-field input,
 .lf-field select {
+  width: 100%;
   min-height: 32px;
   padding: 5px 9px;
   border: 1px solid var(--border-strong);
@@ -1100,6 +1101,19 @@ textarea {
   background: var(--control);
   color: var(--text);
   font-size: 13px;
+  outline: none;
+}
+
+.lf-field input:focus-visible,
+.lf-field select:focus-visible {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.lf-field input:disabled,
+.lf-field select:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .lf-inline-row {
@@ -2244,7 +2258,7 @@ textarea {
 
 .lf-mounts-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
   align-content: start;
   gap: 12px;
 }
@@ -2336,10 +2350,13 @@ textarea {
   color: var(--text-strong);
   font-size: 13px;
   font-weight: 600;
-  line-height: 18px;
+  line-height: 20px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .lf-mount-current-tag {
@@ -2366,10 +2383,10 @@ textarea {
 }
 
 .lf-mount-tile-tags {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
-  flex: none;
+  gap: 6px;
 }
 
 .lf-mount-fs-tag,
@@ -3034,6 +3051,57 @@ input[type="radio"] {
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--surface-muted);
+}
+
+.lf-ignore-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-muted);
+}
+
+.lf-ignore-textarea {
+  width: 100%;
+  min-height: 132px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.lf-ignore-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.lf-grid-sort-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-muted);
+  font-size: 12px;
+}
+
+.lf-grid-sort-select {
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
 }
 
 .lf-cache-panel-head {

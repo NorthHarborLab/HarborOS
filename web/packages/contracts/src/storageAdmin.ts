@@ -349,6 +349,7 @@ export interface DesktopLocalFileIndexRoot {
   totalFiles: number;
   totalDirectories: number;
   totalSizeBytes: number;
+  ignoredEntries?: number;
   lastScanStartedAt: string | null;
   lastScanCompletedAt: string | null;
   lastError: string | null;
@@ -359,7 +360,16 @@ export interface DesktopLocalFileIndexStatus {
   databaseBytes: number;
   totalEntries: number;
   scanningCount: number;
+  ignoreRules?: string;
+  defaultIgnoreRules?: string;
+  respectGitignore?: boolean;
   roots: DesktopLocalFileIndexRoot[];
+}
+
+export interface DesktopLocalFileIgnoreRulesUpdate {
+  ignoreRules: string;
+  respectGitignore: boolean;
+  sudo?: boolean;
 }
 
 export interface DesktopLocalFileSearchQuery {
@@ -370,6 +380,8 @@ export interface DesktopLocalFileSearchQuery {
   minBytes?: number;
   maxBytes?: number;
   showHidden?: boolean;
+  sortBy?: "name" | "size" | "modifiedAt" | "kind";
+  sortOrder?: "asc" | "desc";
   page: number;
   pageSize: number;
   sudo?: boolean;
@@ -668,6 +680,9 @@ export interface DesktopStorageAdmin {
   ): Promise<DesktopWriteLocalFileContentResult>;
   localCreateMediaTicket(path: string, sudo?: boolean): Promise<DesktopLocalFileMediaTicket>;
   localIndexStatus(sudo?: boolean): Promise<DesktopLocalFileIndexStatus>;
+  localUpdateIndexIgnoreRules(
+    input: DesktopLocalFileIgnoreRulesUpdate,
+  ): Promise<DesktopLocalFileIndexStatus>;
   localScanIndex(
     rootPath: string,
     watchEnabled?: boolean,

@@ -125,7 +125,7 @@ internal static class SystemAppCatalog
             new("local-files", en ? "Harbor File" : "文件管理", "system", "storage", "harbor:local-files",
                 new(1200, 760), new(840, 540), false, null,
                 en ? "Browse host files, archives and mounted object buckets" : "管理宿主机文件、归档解压与已挂载对象存储桶",
-                [], [], true, Version: "1.1.1",
+                [], [], true, Version: "1.1.2",
                 Permissions: ["storage.local-file/read"],
                 OptionalPermissions: ["storage.local-file/create", "storage.local-file/edit", "storage.local-file/delete",
                     "storage.local-file/move", "storage.local-file/copy", "storage.local-file/chmod", "storage.local-file/index",

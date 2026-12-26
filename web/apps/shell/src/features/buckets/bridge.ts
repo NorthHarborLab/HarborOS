@@ -139,13 +139,39 @@ export function createBucketsBridge(options: {
           (!q.kind || i.kind === q.kind),
       );
       const field = q.sortBy;
-      if (field)
-        items.sort(
-          (a, b) =>
-            (field === "size"
-              ? Number(a.size) - Number(b.size)
-              : a[field].localeCompare(b[field])) * (q.sortOrder === "desc" ? -1 : 1),
-        );
+      const direction = q.sortOrder === "desc" ? -1 : 1;
+      const extOf = (name: string) => {
+        const dot = name.lastIndexOf(".");
+        return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+      };
+      if (field) {
+        items.sort((a, b) => {
+          if (a.kind !== b.kind) return a.kind === "folder" ? -1 : 1;
+          if (field === "size") {
+            return (
+              (Number(a.size ?? 0) - Number(b.size ?? 0)) * direction ||
+              a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" })
+            );
+          }
+          if (field === "kind") {
+            return (
+              extOf(a.name).localeCompare(extOf(b.name), undefined, { sensitivity: "base" }) *
+                direction ||
+              a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" })
+            );
+          }
+          if (field === "updatedAt") {
+            return (
+              a.updatedAt.localeCompare(b.updatedAt) * direction ||
+              a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" })
+            );
+          }
+          return (
+            a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }) *
+            direction
+          );
+        });
+      }
       const breadcrumbs = [];
       for (let p = dir; p !== root(b); p = parent(p))
         breadcrumbs.unshift({ id: identify(p), name: baseName(p) });

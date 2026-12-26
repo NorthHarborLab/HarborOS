@@ -220,6 +220,9 @@ export function parseLocalFileIndexRoot(value: unknown): DesktopLocalFileIndexRo
     totalFiles: asNumber(r.totalFiles),
     totalDirectories: asNumber(r.totalDirectories),
     totalSizeBytes: asNumber(r.totalSizeBytes),
+    ...(typeof r.ignoredEntries === "number" && Number.isFinite(r.ignoredEntries)
+      ? { ignoredEntries: r.ignoredEntries }
+      : {}),
     lastScanStartedAt:
       r.lastScanStartedAt === null || r.lastScanStartedAt === undefined
         ? null
@@ -239,6 +242,11 @@ export function parseLocalFileIndexStatus(value: unknown): DesktopLocalFileIndex
     databaseBytes: asNumber(r.databaseBytes),
     totalEntries: asNumber(r.totalEntries),
     scanningCount: asNumber(r.scanningCount),
+    ...(typeof r.ignoreRules === "string" ? { ignoreRules: r.ignoreRules } : {}),
+    ...(typeof r.defaultIgnoreRules === "string"
+      ? { defaultIgnoreRules: r.defaultIgnoreRules }
+      : {}),
+    ...(typeof r.respectGitignore === "boolean" ? { respectGitignore: r.respectGitignore } : {}),
     roots: Array.isArray(r.roots) ? r.roots.map(parseLocalFileIndexRoot) : [],
   };
 }

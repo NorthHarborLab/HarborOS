@@ -89,6 +89,7 @@ internal static class KernelLocalizer
             "duplicate_key" => ("名称已存在", "This name already exists."),
             "ai_upstream_failed" => ("模型服务调用失败", "The model service request failed."),
             "not_found" => ("未找到请求的资源", "The requested resource was not found."),
+            "policy_revision_conflict" => ("清理策略已被其他会话更新，请刷新后重试", "Cleanup policy was updated by another session. Reload and try again."),
             "preview_ticket_invalid" => ("开发预览票据无效或已过期", "The preview ticket is invalid or expired."),
             "decryption_failed" => ("无法解密数据", "Unable to decrypt data."),
             _ => ("请求参数无效", "Invalid request parameters.")

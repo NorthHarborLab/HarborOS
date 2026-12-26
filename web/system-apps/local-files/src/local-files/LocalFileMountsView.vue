@@ -173,19 +173,22 @@ const countBadgeText = computed(() => {
               </span>
 
               <div class="lf-mount-tile-titles">
-                <div class="lf-mount-tile-name-row">
-                  <strong class="lf-mount-tile-name">{{ bucket.name }}</strong>
-                  <span v-if="activeBucketKey === bucket.key" class="lf-mount-current-tag">
-                    当前所在卷
-                  </span>
-                </div>
-                <span class="lf-mount-tile-path lf-mono">{{ formatBucketPath(bucket.key) }}</span>
+                <strong class="lf-mount-tile-name" :title="bucket.name">{{ bucket.name }}</strong>
+                <span
+                  class="lf-mount-tile-path lf-mono"
+                  :title="formatBucketPath(bucket.key)"
+                >
+                  {{ formatBucketPath(bucket.key) }}
+                </span>
               </div>
+            </div>
 
-              <div class="lf-mount-tile-tags">
-                <span class="lf-bucket-acl-tag">{{ bucketAccessBadge(bucket) }}</span>
-                <span class="lf-mount-fs-tag">{{ bucketProviderLabel(bucket.providerKind) }}</span>
-              </div>
+            <div class="lf-mount-tile-tags">
+              <span v-if="activeBucketKey === bucket.key" class="lf-mount-current-tag">
+                当前所在卷
+              </span>
+              <span class="lf-bucket-acl-tag">{{ bucketAccessBadge(bucket) }}</span>
+              <span class="lf-mount-fs-tag">{{ bucketProviderLabel(bucket.providerKind) }}</span>
             </div>
 
             <p v-if="bucket.description" class="lf-bucket-tile-desc">{{ bucket.description }}</p>
@@ -261,28 +264,27 @@ const countBadgeText = computed(() => {
               </span>
 
               <div class="lf-mount-tile-titles">
-                <div class="lf-mount-tile-name-row">
-                  <strong class="lf-mount-tile-name">{{ item.mount.name }}</strong>
-                  <span
-                    v-if="activeMountPath === item.mount.mountPath"
-                    class="lf-mount-current-tag"
-                  >
-                    当前所在卷
-                  </span>
-                </div>
-                <span class="lf-mount-tile-path lf-mono">{{ item.mount.mountPath }}</span>
+                <strong class="lf-mount-tile-name" :title="item.mount.name">{{
+                  item.mount.name
+                }}</strong>
+                <span class="lf-mount-tile-path lf-mono" :title="item.mount.mountPath">{{
+                  item.mount.mountPath
+                }}</span>
               </div>
+            </div>
 
-              <div class="lf-mount-tile-tags">
-                <span
-                  v-if="item.severity !== 'normal'"
-                  class="lf-mount-severity-tag"
-                  :data-severity="item.severity"
-                >
-                  {{ item.severityLabel }}
-                </span>
-                <span class="lf-mount-fs-tag lf-mono">{{ item.mount.fileSystem }}</span>
-              </div>
+            <div class="lf-mount-tile-tags">
+              <span v-if="activeMountPath === item.mount.mountPath" class="lf-mount-current-tag">
+                当前所在卷
+              </span>
+              <span
+                v-if="item.severity !== 'normal'"
+                class="lf-mount-severity-tag"
+                :data-severity="item.severity"
+              >
+                {{ item.severityLabel }}
+              </span>
+              <span class="lf-mount-fs-tag lf-mono">{{ item.mount.fileSystem }}</span>
             </div>
 
             <div

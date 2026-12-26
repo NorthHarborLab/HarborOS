@@ -46,8 +46,8 @@ internal sealed partial class CoreApi
         {
             "GET places", "GET entries", "GET tree", "GET properties", "POST calculate-size", "GET content", "PUT content",
             "POST directories", "POST rename", "POST copy", "POST move", "POST permissions", "POST delete",
-            "GET delete-jobs", "GET delete-jobs/{id}", "GET trash", "POST trash/restore", "POST trash/purge",
-            "GET index/status", "POST index/scan", "GET search", "POST uploads", "GET uploads/{id}",
+            "GET delete-jobs", "GET delete-jobs/{id}", "GET trash", "GET trash/policy", "PUT trash/policy", "POST trash/restore", "POST trash/purge",
+            "GET index/status", "POST index/scan", "PUT index/ignore-rules", "DELETE index/roots", "GET search", "POST uploads", "GET uploads/{id}",
             "PUT uploads/{id}/parts/{partNumber}", "POST uploads/{id}/complete", "DELETE uploads/{id}",
             "POST download-tickets", "GET download/{ticket}", "POST media-tickets", "GET media/{ticket}",
             "GET archives/entries", "POST archives/compress", "POST archives/extract", "GET archives/jobs/{id}"
@@ -173,11 +173,40 @@ internal sealed partial class CoreApi
                 var status = await index.GetStatus(AccountHome);
                 return status["roots"]!.AsArray().FirstOrDefault(node => node!["rootPath"]!.ToString() == root) is JsonObject scanned
                     ? Json(scanned) : Error(409, "index_scan_busy");
+            case "index/ignore-rules":
+                var rulesText = body["ignoreRules"]?.ToString() ?? "";
+                var respectGitignore = body["respectGitignore"] is not JsonValue respectNode ||
+                                       !respectNode.TryGetValue<bool>(out var respectFlag) || respectFlag;
+                await index.SaveIgnoreSettingsAsync(AccountHome, rulesText, respectGitignore, Ct);
+                var updatedSummary = await index.GetStatus(AccountHome);
+                if (!sudo || !Elevated)
+                {
+                    var roots = updatedSummary["roots"]!.AsArray();
+                    foreach (var item in roots.Where(item => !Within(AccountHome, item!["rootPath"]!.ToString())).ToArray())
+                    {
+                        roots.Remove(item);
+                    }
+                }
+                return Json(updatedSummary);
+            case "index/roots":
+                if (string.IsNullOrWhiteSpace(root))
+                {
+                    return Error(400, "file_invalid");
+                }
+                FileSudo(sudo, [root]);
+                var removedRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+                await index.RemoveRootAsync(AccountHome, removedRoot, Ct);
+                return Json(new JsonObject { ["removed"] = true });
             case "search":
                 FileSudo(sudo, [root]);
                 root = root == null ? null : Path.GetFullPath(root);
                 return Json(await index.Search(AccountHome, Value("query") ?? "", root, Value("entryKind"),
-                    Value("extension"), Bytes("minBytes"), Bytes("maxBytes"), Flag("showHidden"), page, size));
+                    Value("extension"), Bytes("minBytes"), Bytes("maxBytes"), Flag("showHidden"), page, size,
+                    Query("sortBy"), Query("sortOrder")));
+            case "trash/policy":
+            {
+                return HttpMethods.IsPut(req.Method) ? await SaveTrashPolicy(body) : await GetTrashPolicy();
+            }
             case "delete-jobs" or "trash":
                 return FilePage(action, page, size);
             case "delete-jobs/{id}" or "archives/jobs/{id}":
@@ -205,10 +234,13 @@ internal sealed partial class CoreApi
             "directories" => CreateDirectory, "rename" => Rename, "copy" => Copy, "move" => Move,
             "permissions" => SetPermissions, _ => throw new JsonException()
         };
+        var sortBy = Query("sortBy");
+        var sortOrder = Query("sortOrder");
+        var sizeSort = op == List && sortBy is "size" or "sizeBytes";
         var request = new HostFileOperationRequest
         {
-            Operation = op, Path = path, Paths = paths, Sudo = sudo, Page = page, PageSize = size,
-            ShowHidden = Flag("showHidden"), Search = Query("search"), SortBy = Query("sortBy"), SortOrder = Query("sortOrder"),
+            Operation = op, Path = path, Paths = paths, Sudo = sudo, Page = sizeSort ? 1 : page, PageSize = sizeSort ? 1000 : size,
+            ShowHidden = Flag("showHidden"), Search = Query("search"), SortBy = sortBy, SortOrder = sortOrder,
             Name = Value("name") ?? Value("newName"), TargetDirectory = Value("targetDirectory") ?? Value("destinationDirectory"),
             ConflictPolicy = Value("conflictPolicy"), Content = Value("content"), ExpectedSha256 = Value("expectedSha256"),
             PreserveUtf8Bom = Value("preserveUtf8Bom") == "true", UnixMode = (int?)Bytes("unixMode"),
@@ -222,6 +254,64 @@ internal sealed partial class CoreApi
             return Results.Json(array, KernelJsonContext.Default.JsonArray);
         }
         var node = data.AsObject();
+        if (sizeSort && result.List != null && node["items"] is JsonArray firstItems)
+        {
+            var collected = firstItems.OfType<JsonObject>().ToList();
+            for (var nextPage = 2; collected.Count < result.List.Total && nextPage <= 10; nextPage++)
+            {
+                var extra = await FileOp(request with { Page = nextPage, PageSize = 1000 });
+                var extraNode = JsonSerializer.SerializeToNode(extra, HostBridgeJsonContext.Default.HostFileOperationResponse)!.AsObject();
+                if (extraNode["list"]?["items"] is JsonArray more && more.Count > 0)
+                {
+                    collected.AddRange(more.OfType<JsonObject>());
+                }
+                else
+                {
+                    break;
+                }
+            }
+
+            var allSizes = await index.LookupEntriesSizes(AccountHome, collected.Select(e => e["path"]!.ToString()).ToArray());
+            foreach (var item in collected)
+            {
+                var found = allSizes.TryGetValue(item["path"]!.ToString(), out var stats);
+                item["sizeIndexed"] = found;
+                item["recursiveFileCount"] = stats.Files;
+                item["recursiveDirectoryCount"] = stats.Dirs;
+                if (found && item["entryKind"]!.ToString() == "directory")
+                {
+                    item["sizeBytes"] = stats.Size;
+                }
+            }
+
+            var desc = string.Equals(sortOrder, "desc", StringComparison.OrdinalIgnoreCase);
+            var ordered = collected
+                .OrderByDescending(item => item["entryKind"]!.ToString() == "directory")
+                .ThenBy(item =>
+                {
+                    if (item["entryKind"]!.ToString() != "directory")
+                    {
+                        return 0;
+                    }
+
+                    var indexed = item["sizeIndexed"]?.GetValue<bool>() == true;
+                    return desc ? (indexed ? 0 : 1) : (indexed ? 1 : 0);
+                });
+            ordered = desc
+                ? ordered.ThenByDescending(item => item["sizeBytes"]?.GetValue<long>() ?? 0L)
+                : ordered.ThenBy(item => item["sizeBytes"]?.GetValue<long>() ?? 0L);
+            var paged = ordered
+                .ThenBy(item => item["name"]!.ToString(), StringComparer.OrdinalIgnoreCase)
+                .Skip((int)Math.Min(collected.Count, (long)(page - 1) * size))
+                .Take(size)
+                .Select(item => item.DeepClone())
+                .ToArray();
+            node["items"] = new JsonArray(paged);
+            node["page"] = page;
+            node["pageSize"] = size;
+            node["indexed"] = await index.Indexed(AccountHome, result.List.CurrentPath);
+            return Json(node);
+        }
         if (op == Places)
         {
             node["currentUser"] = User.Profile.Username;
@@ -386,5 +476,253 @@ internal sealed partial class CoreApi
             Files.Records[(account, "delete-jobs", jobId)] = job;
         }
         return Json(job);
+    }
+
+    /// <summary>
+    /// 读取当前账号的回收站自动清理策略
+    /// </summary>
+    /// <returns>策略详情响应</returns>
+    private async Task<IResult> GetTrashPolicy()
+    {
+        var nowUtc = DateTimeOffset.UtcNow;
+        var row = await Ops.QuerySingleOrDefaultAsync("""
+            SELECT enabled,retention_days,schedule_kind,interval_seconds,cron_expression,
+                   time_zone_id,revision,updated_at_ms,next_run_ms,last_status,last_succeeded_ms
+            FROM local_trash_policies WHERE account_id=$id
+            """, r => (
+            Enabled: r.GetBoolean(0),
+            RetentionDays: (int)r.GetInt64(1),
+            ScheduleKind: r.GetString(2),
+            IntervalSeconds: (int)r.GetInt64(3),
+            CronExpression: r.GetNullableString(4),
+            TimeZoneId: r.GetString(5),
+            Revision: r.GetString(6),
+            UpdatedAtMs: r.GetInt64(7),
+            NextRunMs: r.GetNullableInt64(8),
+            LastStatus: r.GetNullableString(9),
+            LastSucceededMs: r.GetNullableInt64(10)), p => p.AddWithValue("$id", User.Profile.Id), Ct);
+
+        if (row == default)
+        {
+            var defaultTzId = CronScheduleParser.TryResolveTimeZone(User.Profile.TimeZoneId, out var userTz)
+                ? User.Profile.TimeZoneId
+                : CronScheduleParser.TryResolveTimeZone("Asia/Shanghai", out userTz)
+                    ? "Asia/Shanghai"
+                    : "UTC";
+            const string defaultCron = "0 30 3 * * ?";
+            string? nextRunAt = null;
+            if (CronScheduleParser.TryComputeNextZonedUtc(defaultCron, userTz, nowUtc, out var defaultNext))
+            {
+                nextRunAt = defaultNext.ToString("O");
+            }
+
+            return Json(new JsonObject
+            {
+                ["enabled"] = true,
+                ["retentionDays"] = 30,
+                ["scheduleKind"] = "cron",
+                ["intervalSeconds"] = 86400,
+                ["cronExpression"] = defaultCron,
+                ["timeZoneId"] = defaultTzId,
+                ["revision"] = "0",
+                ["updatedAtUtc"] = nowUtc.ToString("O"),
+                ["nextRunAt"] = nextRunAt,
+                ["lastStatus"] = null,
+                ["lastSucceededAt"] = null,
+                ["synced"] = true,
+            });
+        }
+
+        string? nextIso = null;
+        if (row.Enabled)
+        {
+            if (row.NextRunMs.HasValue && row.NextRunMs.Value > nowUtc.ToUnixTimeMilliseconds())
+            {
+                nextIso = DateTimeOffset.FromUnixTimeMilliseconds(row.NextRunMs.Value).ToString("O");
+            }
+            else if (row.ScheduleKind == "interval")
+            {
+                nextIso = nowUtc.AddSeconds(Math.Max(60, row.IntervalSeconds)).ToString("O");
+            }
+            else if (CronScheduleParser.TryResolveTimeZone(row.TimeZoneId, out var tz) &&
+                     CronScheduleParser.TryComputeNextZonedUtc(row.CronExpression, tz, nowUtc, out var computed))
+            {
+                nextIso = computed.ToString("O");
+            }
+        }
+
+        return Json(new JsonObject
+        {
+            ["enabled"] = row.Enabled,
+            ["retentionDays"] = row.RetentionDays,
+            ["scheduleKind"] = row.ScheduleKind,
+            ["intervalSeconds"] = row.IntervalSeconds,
+            ["cronExpression"] = row.CronExpression,
+            ["timeZoneId"] = row.TimeZoneId,
+            ["revision"] = row.Revision,
+            ["updatedAtUtc"] = DateTimeOffset.FromUnixTimeMilliseconds(row.UpdatedAtMs).ToString("O"),
+            ["nextRunAt"] = nextIso,
+            ["lastStatus"] = row.LastStatus,
+            ["lastSucceededAt"] = row.LastSucceededMs.HasValue
+                ? DateTimeOffset.FromUnixTimeMilliseconds(row.LastSucceededMs.Value).ToString("O")
+                : null,
+            ["synced"] = true,
+        });
+    }
+
+    /// <summary>
+    /// 校验并持久化当前账号的回收站自动清理策略
+    /// </summary>
+    /// <param name="body">策略更新请求体</param>
+    /// <returns>保存后的策略响应</returns>
+    private async Task<IResult> SaveTrashPolicy(JsonObject body)
+    {
+        if (body["enabled"] is not JsonValue enabledNode || !enabledNode.TryGetValue<bool>(out var enabled))
+        {
+            return Error(400, "validation_failed");
+        }
+
+        if (body["retentionDays"] is not JsonValue retentionNode ||
+            !retentionNode.TryGetValue<int>(out var retentionDays) ||
+            retentionDays is < 1 or > 3650)
+        {
+            return Error(400, "validation_failed");
+        }
+
+        if (body["scheduleKind"] is not JsonValue kindNode ||
+            !kindNode.TryGetValue<string>(out var scheduleKind) ||
+            scheduleKind is not ("cron" or "interval"))
+        {
+            return Error(400, "validation_failed");
+        }
+
+        var intervalSeconds = 86400;
+        if (body.TryGetPropertyValue("intervalSeconds", out var intervalNode) && intervalNode is not null)
+        {
+            if (intervalNode is not JsonValue intervalValue ||
+                !intervalValue.TryGetValue<int>(out intervalSeconds) ||
+                intervalSeconds is < 60 or > 31_536_000)
+            {
+                return Error(400, "validation_failed");
+            }
+        }
+        else if (scheduleKind == "interval")
+        {
+            return Error(400, "validation_failed");
+        }
+
+        if (body["timeZoneId"] is not JsonValue tzNode ||
+            !tzNode.TryGetValue<string>(out var rawTz))
+        {
+            return Error(400, "validation_failed");
+        }
+
+        var timeZoneId = rawTz.Trim();
+        if (!CronScheduleParser.TryResolveTimeZone(timeZoneId, out var timeZone))
+        {
+            return Error(400, "validation_failed");
+        }
+
+        var nowUtc = DateTimeOffset.UtcNow;
+        var nowMs = nowUtc.ToUnixTimeMilliseconds();
+        string? cronExpression = null;
+        DateTimeOffset cronNext = default;
+        if (scheduleKind == "cron")
+        {
+            if (body["cronExpression"] is not JsonValue cronNode ||
+                !cronNode.TryGetValue<string>(out var rawCron))
+            {
+                return Error(400, "validation_failed");
+            }
+
+            cronExpression = rawCron.Trim();
+            if (cronExpression.Length == 0 || cronExpression.Length > 200 ||
+                !CronScheduleParser.TryComputeNextZonedUtc(cronExpression, timeZone, nowUtc, out cronNext))
+            {
+                return Error(400, "validation_failed");
+            }
+        }
+
+        string? requestedRevision = null;
+        if (body.TryGetPropertyValue("revision", out var revNode) && revNode is not null)
+        {
+            if (revNode is not JsonValue revValue || !revValue.TryGetValue<string>(out var revText))
+            {
+                return Error(400, "validation_failed");
+            }
+
+            var trimmedRev = revText.Trim();
+            requestedRevision = trimmedRev.Length == 0 ? null : trimmedRev;
+        }
+
+        var existing = await Ops.QuerySingleOrDefaultAsync("""
+            SELECT revision,last_status,last_succeeded_ms
+            FROM local_trash_policies WHERE account_id=$id
+            """, r => (Revision: r.GetString(0), LastStatus: r.GetNullableString(1), LastSucceededMs: r.GetNullableInt64(2)),
+            p => p.AddWithValue("$id", User.Profile.Id), Ct);
+
+        if (existing != default &&
+            requestedRevision is not null &&
+            requestedRevision != "0" &&
+            !string.Equals(existing.Revision, requestedRevision, StringComparison.Ordinal))
+        {
+            return Error(409, "policy_revision_conflict");
+        }
+
+        long? nextRunMs = !enabled
+            ? null
+            : scheduleKind == "interval"
+                ? nowUtc.AddSeconds(intervalSeconds).ToUnixTimeMilliseconds()
+                : cronNext.ToUnixTimeMilliseconds();
+        var nextRevision = NewId();
+
+        await Ops.ExecuteWriteAsync("""
+            INSERT INTO local_trash_policies(
+                account_id,home_directory,enabled,retention_days,schedule_kind,interval_seconds,
+                cron_expression,time_zone_id,revision,updated_at_ms,next_run_ms,last_status,last_succeeded_ms)
+            VALUES($id,$home,$enabled,$retention,$kind,$interval,$cron,$tz,$rev,$updated,$next,NULL,NULL)
+            ON CONFLICT(account_id) DO UPDATE SET
+                home_directory=excluded.home_directory,
+                enabled=excluded.enabled,
+                retention_days=excluded.retention_days,
+                schedule_kind=excluded.schedule_kind,
+                interval_seconds=excluded.interval_seconds,
+                cron_expression=excluded.cron_expression,
+                time_zone_id=excluded.time_zone_id,
+                revision=excluded.revision,
+                updated_at_ms=excluded.updated_at_ms,
+                next_run_ms=excluded.next_run_ms
+            """, p =>
+        {
+            p.AddWithValue("$id", User.Profile.Id);
+            p.AddWithValue("$home", AccountHome);
+            p.AddWithValue("$enabled", enabled);
+            p.AddWithValue("$retention", retentionDays);
+            p.AddWithValue("$kind", scheduleKind);
+            p.AddWithValue("$interval", intervalSeconds);
+            p.AddWithValue("$cron", cronExpression is null ? DBNull.Value : cronExpression);
+            p.AddWithValue("$tz", timeZoneId);
+            p.AddWithValue("$rev", nextRevision);
+            p.AddWithValue("$updated", nowMs);
+            p.AddWithValue("$next", nextRunMs.HasValue ? nextRunMs.Value : DBNull.Value);
+        }, Ct);
+
+        return Json(new JsonObject
+        {
+            ["enabled"] = enabled,
+            ["retentionDays"] = retentionDays,
+            ["scheduleKind"] = scheduleKind,
+            ["intervalSeconds"] = intervalSeconds,
+            ["cronExpression"] = cronExpression,
+            ["timeZoneId"] = timeZoneId,
+            ["revision"] = nextRevision,
+            ["updatedAtUtc"] = nowUtc.ToString("O"),
+            ["nextRunAt"] = nextRunMs.HasValue ? DateTimeOffset.FromUnixTimeMilliseconds(nextRunMs.Value).ToString("O") : null,
+            ["lastStatus"] = existing == default ? null : existing.LastStatus,
+            ["lastSucceededAt"] = existing != default && existing.LastSucceededMs.HasValue
+                ? DateTimeOffset.FromUnixTimeMilliseconds(existing.LastSucceededMs.Value).ToString("O")
+                : null,
+            ["synced"] = true,
+        });
     }
 }

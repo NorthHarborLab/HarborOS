@@ -51,6 +51,7 @@ function service(): DesktopStorageAdmin {
     localWriteContent: method(),
     localCreateMediaTicket: method(),
     localIndexStatus: method(),
+    localUpdateIndexIgnoreRules: method(),
     localScanIndex: method(),
     localRemoveIndexRoot: method(),
     localArchiveEntries: method(),
@@ -287,6 +288,32 @@ it("forwards sudo flags and preserves exact file content for localReadContent an
   expect(capability.localIndexStatus).toHaveBeenCalledWith();
   await client.localIndexStatus(true);
   expect(capability.localIndexStatus).toHaveBeenLastCalledWith(true);
+
+  await client.localUpdateIndexIgnoreRules({
+    ignoreRules: "node_modules/\n*.tmp",
+    respectGitignore: true,
+    sudo: false,
+  });
+  expect(capability.localUpdateIndexIgnoreRules).toHaveBeenCalledWith({
+    ignoreRules: "node_modules/\n*.tmp",
+    respectGitignore: true,
+    sudo: false,
+  });
+
+  await client.localSearch({
+    page: 1,
+    pageSize: 20,
+    query: "doc",
+    sortBy: "size",
+    sortOrder: "desc",
+  });
+  expect(capability.localSearch).toHaveBeenLastCalledWith({
+    page: 1,
+    pageSize: 20,
+    query: "doc",
+    sortBy: "size",
+    sortOrder: "desc",
+  });
 
   await client.localScanIndex("/etc", false, true);
   expect(capability.localScanIndex).toHaveBeenCalledWith("/etc", false, true);

@@ -485,6 +485,8 @@ export async function dispatchStorageAdmin(
         "minBytes",
         "maxBytes",
         "showHidden",
+        "sortBy",
+        "sortOrder",
         "page",
         "pageSize",
         "sudo",
@@ -506,6 +508,15 @@ export async function dispatchStorageAdmin(
       if (source.minBytes !== undefined) query.minBytes = integer(source.minBytes, 0, 1e15);
       if (source.maxBytes !== undefined) query.maxBytes = integer(source.maxBytes, 0, 1e15);
       if (source.showHidden !== undefined) query.showHidden = boolean(source.showHidden);
+      if (source.sortBy !== undefined) {
+        if (!["name", "size", "modifiedAt", "kind"].includes(String(source.sortBy)))
+          throw invalid();
+        query.sortBy = source.sortBy as DesktopLocalFileSearchQuery["sortBy"];
+      }
+      if (source.sortOrder !== undefined) {
+        if (source.sortOrder !== "asc" && source.sortOrder !== "desc") throw invalid();
+        query.sortOrder = source.sortOrder;
+      }
       if (source.sudo !== undefined) query.sudo = boolean(source.sudo);
       return capability.localSearch(query);
     }
@@ -653,6 +664,19 @@ export async function dispatchStorageAdmin(
       return params.sudo === undefined
         ? capability.localIndexStatus()
         : capability.localIndexStatus(boolean(params.sudo));
+    case "storageAdmin.localUpdateIndexIgnoreRules": {
+      exact(params, ["input"]);
+      const source = record(params.input);
+      exact(source, ["ignoreRules", "respectGitignore", "sudo"]);
+      if (typeof source.ignoreRules !== "string" || source.ignoreRules.length > 65536)
+        throw invalid();
+      const input = {
+        ignoreRules: source.ignoreRules,
+        respectGitignore: boolean(source.respectGitignore),
+        ...(source.sudo === undefined ? {} : { sudo: boolean(source.sudo) }),
+      };
+      return capability.localUpdateIndexIgnoreRules(input);
+    }
     case "storageAdmin.localScanIndex": {
       exact(params, ["rootPath", "watchEnabled", "sudo"]);
       const rootPath = string(params.rootPath, 2048) as string;

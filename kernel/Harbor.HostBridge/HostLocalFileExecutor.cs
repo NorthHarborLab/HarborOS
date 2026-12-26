@@ -377,13 +377,18 @@ public sealed class HostLocalFileExecutor
         var desc = _request.SortOrder == "desc";
         sorted = _request.SortBy switch
         {
-            "size" or "sizeBytes" => sorted.ThenBy(x => desc ? -x.SizeBytes : x.SizeBytes),
-            "modified" or "modifiedAt" => sorted.ThenBy(x => desc ? -x.ModifiedAt.Ticks : x.ModifiedAt.Ticks),
-            "type" => desc ? sorted.ThenByDescending(x => x.Extension) : sorted.ThenBy(x => x.Extension),
-            _ => sorted
+            "size" or "sizeBytes" => (desc ? sorted.ThenByDescending(x => x.SizeBytes) : sorted.ThenBy(x => x.SizeBytes))
+                .ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase),
+            "modified" or "modifiedAt" => (desc ? sorted.ThenByDescending(x => x.ModifiedAt.Ticks) : sorted.ThenBy(x => x.ModifiedAt.Ticks))
+                .ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase),
+            "kind" or "type" => (desc
+                    ? sorted.ThenByDescending(x => x.Extension.TrimStart('.'), StringComparer.OrdinalIgnoreCase)
+                    : sorted.ThenBy(x => x.Extension.TrimStart('.'), StringComparer.OrdinalIgnoreCase))
+                .ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase),
+            _ => desc
+                ? sorted.ThenByDescending(x => x.Name, StringComparer.OrdinalIgnoreCase)
+                : sorted.ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
         };
-        sorted = desc ? sorted.ThenByDescending(x => x.Name, StringComparer.OrdinalIgnoreCase)
-            : sorted.ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase);
         var page = Math.Max(1, _request.Page);
         var count = Math.Clamp(_request.PageSize, 1, 1000);
         var writable = Entry(path).Writable;

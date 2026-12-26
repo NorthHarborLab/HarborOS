@@ -128,7 +128,7 @@ export async function dispatchBuckets(
         query.kind = source.kind;
       }
       if (source.sortBy !== undefined) {
-        if (!["name", "size", "updatedAt"].includes(String(source.sortBy))) throw invalid();
+        if (!["name", "size", "updatedAt", "kind"].includes(String(source.sortBy))) throw invalid();
         query.sortBy = source.sortBy as DesktopBucketEntriesQuery["sortBy"];
       }
       if (source.sortOrder !== undefined) {

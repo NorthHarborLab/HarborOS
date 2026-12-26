@@ -69,6 +69,8 @@ export function createStorageAdminClient(
     localCreateMediaTicket: (path, sudo) =>
       call("storageAdmin.localCreateMediaTicket", defined({ path, sudo }), 60_000),
     localIndexStatus: (sudo) => call("storageAdmin.localIndexStatus", defined({ sudo })),
+    localUpdateIndexIgnoreRules: (input) =>
+      call("storageAdmin.localUpdateIndexIgnoreRules", { input: defined({ ...input }) }),
     localScanIndex: (rootPath, watchEnabled, sudo) =>
       call("storageAdmin.localScanIndex", defined({ rootPath, watchEnabled, sudo })),
     localRemoveIndexRoot: (rootPath, sudo) =>

@@ -50,7 +50,7 @@ export interface DesktopBucketEntriesQuery {
   parentId?: string | null;
   search?: string;
   kind?: DesktopBucketEntryKind;
-  sortBy?: "name" | "size" | "updatedAt";
+  sortBy?: "name" | "size" | "updatedAt" | "kind";
   sortOrder?: "asc" | "desc";
   page?: number;
   pageSize?: number;

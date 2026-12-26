@@ -76,7 +76,7 @@ function isBucketActive(bucketKey: string): boolean {
         @click="emit('navigate', place.path)"
       >
         <component :is="placeIcon(place.icon)" :size="16" />
-        <span>{{ place.name }}</span>
+        <span :title="place.name">{{ place.name }}</span>
       </button>
     </div>
 
@@ -108,7 +108,7 @@ function isBucketActive(bucketKey: string): boolean {
             @click="emit('navigate', formatBucketPath(bucket.key))"
           >
             <Cloud :size="16" />
-            <span class="lf-bucket-nav-name">{{ bucket.name }}</span>
+            <span class="lf-bucket-nav-name" :title="bucket.name">{{ bucket.name }}</span>
             <span v-if="bucket.writeOnlyDropBox || !bucket.canWrite" class="lf-bucket-nav-tag">
               {{ bucketAccessBadge(bucket) }}
             </span>

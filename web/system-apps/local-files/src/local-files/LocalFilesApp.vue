@@ -178,6 +178,38 @@ const rows = ref<DesktopLocalFileEntry[]>([]);
 const total = ref(0);
 const page = ref(1);
 const pageSize = ref(50);
+type FileSortField = "name" | "size" | "kind" | "modifiedAt";
+const sortBy = ref<FileSortField>("name");
+const sortOrder = ref<"asc" | "desc">("asc");
+
+function gridFieldToSort(field?: string): FileSortField {
+  if (field === "extension") return "kind";
+  if (field === "sizeBytes") return "size";
+  if (field === "modifiedAt") return "modifiedAt";
+  return "name";
+}
+
+function sortToGridField(field: FileSortField): string {
+  if (field === "kind") return "extension";
+  if (field === "size") return "sizeBytes";
+  if (field === "modifiedAt") return "modifiedAt";
+  return "name";
+}
+
+function bucketSortField(field: FileSortField): "name" | "size" | "updatedAt" | "kind" {
+  return field === "modifiedAt" ? "updatedAt" : field;
+}
+
+function applySortChange(field: FileSortField, order: "asc" | "desc"): void {
+  sortBy.value = field;
+  sortOrder.value = order;
+  page.value = 1;
+  void reloadView(true);
+}
+
+function toggleGridSortOrder(): void {
+  applySortChange(sortBy.value, sortOrder.value === "asc" ? "desc" : "asc");
+}
 
 const clipboard = ref<{
   mode: "copy" | "move";
@@ -475,6 +507,11 @@ const [FileGrid, gridApi] = useVbenVxeGrid<FileRow>({
   gridEvents: {
     checkboxChange: ({ row }) => syncGridSelection(row.path),
     checkboxAll: () => syncGridSelection(),
+    sortChange: ({ field, order }) => {
+      sortBy.value = order ? gridFieldToSort(field) : "name";
+      sortOrder.value = order === "desc" ? "desc" : "asc";
+      page.value = 1;
+    },
     cellClick: ({ row, column, $event }) => {
       if ("progress" in row || column.type === "checkbox" || column.slots?.default === "actions")
         return;
@@ -502,12 +539,23 @@ const [FileGrid, gridApi] = useVbenVxeGrid<FileRow>({
     showOverflow: "ellipsis",
     showHeaderOverflow: "ellipsis",
     toolbarConfig: { enabled: false },
+    sortConfig: {
+      remote: true,
+      trigger: "cell",
+      defaultSort: { field: "name", order: "asc" },
+      orders: ["asc", "desc"],
+    },
     pagerConfig: { enabled: true, pageSize: 50, currentPage: 1 },
     proxyConfig: {
       autoLoad: false,
+      sort: true,
       ajax: {
-        query: async ({ page: pager }) => {
+        query: async ({ page: pager, sort }) => {
           if (!ready.value) return { result: [], page: { total: 0 } };
+          if (sort?.field && sort.order) {
+            sortBy.value = gridFieldToSort(sort.field);
+            sortOrder.value = sort.order === "desc" ? "desc" : "asc";
+          }
           page.value = pager?.currentPage ?? 1;
           pageSize.value = pager?.pageSize ?? 50;
           await loadEntries(false);
@@ -517,11 +565,24 @@ const [FileGrid, gridApi] = useVbenVxeGrid<FileRow>({
     },
     columns: [
       { type: "checkbox", width: 40 },
-      { field: "name", title: "名称", minWidth: 220, slots: { default: "name" } },
-      { field: "extension", title: "类型", width: 138, slots: { default: "type" } },
-      { field: "sizeBytes", title: "大小", width: 112, align: "right", slots: { default: "size" } },
+      { field: "name", title: "名称", minWidth: 220, sortable: true, slots: { default: "name" } },
+      { field: "extension", title: "类型", width: 138, sortable: true, slots: { default: "type" } },
+      {
+        field: "sizeBytes",
+        title: "大小",
+        width: 112,
+        align: "right",
+        sortable: true,
+        slots: { default: "size" },
+      },
       { field: "modeText", title: "权限", width: 145, slots: { default: "mode" } },
-      { field: "modifiedAt", title: "修改时间", width: 162, slots: { default: "modified" } },
+      {
+        field: "modifiedAt",
+        title: "修改时间",
+        width: 162,
+        sortable: true,
+        slots: { default: "modified" },
+      },
       {
         field: "path",
         title: "操作",
@@ -931,6 +992,8 @@ function applyDirectory(res: DesktopLocalFileList, preserve = false): void {
 async function refreshHomeSnapshot(path: string, revision: number): Promise<void> {
   const hidden = showHidden.value;
   const size = pageSize.value;
+  const currentSortBy = sortBy.value;
+  const currentSortOrder = sortOrder.value;
   const isCurrent = () =>
     revision === directoryRevision &&
     currentPath.value === path &&
@@ -939,13 +1002,15 @@ async function refreshHomeSnapshot(path: string, revision: number): Promise<void
     !isSearchingIndex.value &&
     page.value === 1 &&
     pageSize.value === size &&
-    showHidden.value === hidden;
+    showHidden.value === hidden &&
+    sortBy.value === currentSortBy &&
+    sortOrder.value === currentSortOrder;
   try {
     const live = await client.storageAdmin.localEntries({
       path,
       showHidden: hidden,
-      sortBy: "name",
-      sortOrder: "asc",
+      sortBy: currentSortBy,
+      sortOrder: currentSortOrder,
       page: 1,
       pageSize: size,
       sudo: false,
@@ -986,6 +1051,8 @@ async function loadEntries(resetPage: boolean): Promise<void> {
         bucketKey: bucketTarget.bucketKey,
         parentId: bucketTarget.entryId,
         search: searchQuery.value.trim() || undefined,
+        sortBy: bucketSortField(sortBy.value),
+        sortOrder: sortOrder.value,
         page: page.value,
         pageSize: pageSize.value,
       });
@@ -1034,6 +1101,8 @@ async function loadEntries(resetPage: boolean): Promise<void> {
             client.storageAdmin.localSearch({
               query: searchQuery.value.trim(),
               showHidden: showHidden.value,
+              sortBy: sortBy.value,
+              sortOrder: sortOrder.value,
               page: page.value,
               pageSize: pageSize.value,
               sudo,
@@ -1042,6 +1111,8 @@ async function loadEntries(resetPage: boolean): Promise<void> {
         : await client.storageAdmin.localSearch({
             query: searchQuery.value.trim(),
             showHidden: showHidden.value,
+            sortBy: sortBy.value,
+            sortOrder: sortOrder.value,
             page: page.value,
             pageSize: pageSize.value,
             sudo: false,
@@ -1058,8 +1129,8 @@ async function loadEntries(resetPage: boolean): Promise<void> {
         path: currentPath.value || undefined,
         showHidden: showHidden.value,
         search: searchQuery.value.trim() || undefined,
-        sortBy: "name",
-        sortOrder: "asc",
+        sortBy: sortBy.value,
+        sortOrder: sortOrder.value,
         page: page.value,
         pageSize: pageSize.value,
         sudo,
@@ -1080,8 +1151,8 @@ async function loadEntries(resetPage: boolean): Promise<void> {
         const fallback = await client.storageAdmin.localEntries({
           path: homePath.value,
           showHidden: showHidden.value,
-          sortBy: "name",
-          sortOrder: "asc",
+          sortBy: sortBy.value,
+          sortOrder: sortOrder.value,
           page: 1,
           pageSize: pageSize.value,
           sudo: false,
@@ -1140,6 +1211,7 @@ async function selectFileViewMode(mode: "list" | "grid"): Promise<void> {
   } else if (switchedToList) {
     await nextTick();
     await updateTableRows();
+    await gridApi.grid?.sort(sortToGridField(sortBy.value), sortOrder.value);
   }
 }
 
@@ -2451,6 +2523,42 @@ async function startIndexScan(payload: { rootPath: string; watchEnabled: boolean
   }
 }
 
+async function saveIndexIgnoreRules(payload: {
+  ignoreRules: string;
+  respectGitignore: boolean;
+  rescanRootPath?: string;
+}): Promise<void> {
+  if (!client) return;
+  busy.value = true;
+  try {
+    const nextStatus = sudoMode.value
+      ? await withSudoRetry("保存索引忽略规则", (sudo) =>
+          client.storageAdmin.localUpdateIndexIgnoreRules({
+            ignoreRules: payload.ignoreRules,
+            respectGitignore: payload.respectGitignore,
+            sudo,
+          }),
+        )
+      : await client.storageAdmin.localUpdateIndexIgnoreRules({
+          ignoreRules: payload.ignoreRules,
+          respectGitignore: payload.respectGitignore,
+          sudo: false,
+        });
+    indexStatus.value = nextStatus;
+    notify("已保存索引忽略规则");
+    if (payload.rescanRootPath) {
+      await startIndexScan({ rootPath: payload.rescanRootPath, watchEnabled: true });
+      await reloadView(false);
+    }
+  } catch (error) {
+    if (!isUserCancelledError(error)) {
+      notify(errorMessage(error, "保存索引忽略规则失败"), "error");
+    }
+  } finally {
+    busy.value = false;
+  }
+}
+
 async function removeIndexRoot(rootPath: string): Promise<void> {
   if (!client) return;
   busy.value = true;
@@ -3290,7 +3398,37 @@ onBeforeUnmount(() => {
               </template>
             </FileGrid>
 
-            <div v-else class="lf-cards-wrap">
+            <div v-else style="display: flex; flex-direction: column; height: 100%; min-height: 0">
+              <div class="lf-grid-sort-bar" data-testid="local-file-grid-sort">
+                <span class="lf-muted">排序</span>
+                <select
+                  class="lf-grid-sort-select"
+                  :value="sortBy"
+                  aria-label="排序字段"
+                  data-testid="local-file-grid-sort-field"
+                  @change="
+                    applySortChange(
+                      ($event.target as HTMLSelectElement).value as FileSortField,
+                      sortOrder,
+                    )
+                  "
+                >
+                  <option value="name">名称</option>
+                  <option value="kind">类型</option>
+                  <option value="size">大小</option>
+                  <option value="modifiedAt">修改时间</option>
+                </select>
+                <button
+                  type="button"
+                  class="lf-btn"
+                  style="min-height: 26px; padding: 0 8px"
+                  data-testid="local-file-grid-sort-order"
+                  @click="toggleGridSortOrder"
+                >
+                  {{ sortOrder === "asc" ? "升序 ↑" : "降序 ↓" }}
+                </button>
+              </div>
+              <div class="lf-cards-wrap" style="flex: 1; min-height: 0">
               <button
                 v-for="entry in displayRows"
                 :key="entry.path"
@@ -3341,6 +3479,7 @@ onBeforeUnmount(() => {
                   }}
                 </span>
               </button>
+            </div>
             </div>
           </div>
         </div>
@@ -3680,6 +3819,7 @@ onBeforeUnmount(() => {
       @refresh="loadIndexStatus"
       @scan="startIndexScan"
       @remove-root="removeIndexRoot"
+      @save-ignore-rules="saveIndexIgnoreRules"
     />
 
     <LocalFilePreviewModal

@@ -16,9 +16,10 @@ namespace Harbor.Kernel.SystemTools;
 /// <param name="logger">日志服务</param>
 /// <param name="supervisor">应用进程监管器</param>
 /// <param name="telegram">可选外部通知与 Telegram 投递服务</param>
+/// <param name="fileOperations">可选本机文件任务与回收站状态存储</param>
 internal sealed class CronSchedulerService(SqliteDatabase core, SqliteDatabase ops, HttpClient client,
     RollingAuditStore audit, ILogger<CronSchedulerService> logger, Packages.AppProcessSupervisor? supervisor = null,
-    TelegramNotificationService? telegram = null) : BackgroundService
+    TelegramNotificationService? telegram = null, Core.FileOperations? fileOperations = null) : BackgroundService
 {
     /// <summary>
     /// 任务查询列
@@ -72,6 +73,7 @@ internal sealed class CronSchedulerService(SqliteDatabase core, SqliteDatabase o
                 {
                     await RunAppJobs(stoppingToken);
                 }
+                await RunTrashPoliciesAsync(stoppingToken);
                 var ids = await core.QueryListAsync("SELECT id FROM cron_jobs WHERE enabled=1 AND next_run_ms<=$now ORDER BY next_run_ms",
                     r => r.GetString(0), p => p.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()), stoppingToken);
                 foreach (var id in ids)
@@ -269,5 +271,184 @@ internal sealed class CronSchedulerService(SqliteDatabase core, SqliteDatabase o
                 p.AddWithValue("$next", next.ToUnixTimeMilliseconds());
             }, ct);
         }
+    }
+
+    /// <summary>
+    /// 清理各账号到期的回收站条目并推进下一次调度时间
+    /// </summary>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>异步任务</returns>
+    internal async Task RunTrashPoliciesAsync(CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var nowMs = now.ToUnixTimeMilliseconds();
+        var due = await ops.QueryListAsync("""
+            SELECT account_id,home_directory,retention_days,schedule_kind,interval_seconds,
+                   cron_expression,time_zone_id,revision,next_run_ms
+            FROM local_trash_policies
+            WHERE enabled=1 AND next_run_ms IS NOT NULL AND next_run_ms<=$now
+            ORDER BY next_run_ms
+            """, r => (
+            AccountId: r.GetString(0),
+            HomeDirectory: r.GetString(1),
+            RetentionDays: (int)r.GetInt64(2),
+            ScheduleKind: r.GetString(3),
+            IntervalSeconds: (int)r.GetInt64(4),
+            CronExpression: r.GetNullableString(5),
+            TimeZoneId: r.GetString(6),
+            Revision: r.GetString(7),
+            DueMs: r.GetInt64(8)), p => p.AddWithValue("$now", nowMs), ct);
+
+        foreach (var policy in due)
+        {
+            long? nextRunMs = null;
+            if (policy.ScheduleKind == "interval")
+            {
+                nextRunMs = now.AddSeconds(Math.Max(60, policy.IntervalSeconds)).ToUnixTimeMilliseconds();
+            }
+            else if (CronScheduleParser.TryResolveTimeZone(policy.TimeZoneId, out var tz) &&
+                     CronScheduleParser.TryComputeNextZonedUtc(policy.CronExpression, tz, now, out var nextCron))
+            {
+                nextRunMs = nextCron.ToUnixTimeMilliseconds();
+            }
+
+            var claimed = await ops.ExecuteWriteAsync("""
+                UPDATE local_trash_policies SET next_run_ms=$next,last_status='running'
+                WHERE account_id=$id AND revision=$rev AND next_run_ms=$due AND enabled=1
+                """, p =>
+            {
+                p.AddWithValue("$next", nextRunMs.HasValue ? nextRunMs.Value : DBNull.Value);
+                p.AddWithValue("$id", policy.AccountId);
+                p.AddWithValue("$rev", policy.Revision);
+                p.AddWithValue("$due", policy.DueMs);
+            }, ct);
+            if (claimed == 0)
+            {
+                continue;
+            }
+
+            var status = "success";
+            var succeeded = true;
+            try
+            {
+                PurgeExpiredTrashForAccount(policy.AccountId, policy.HomeDirectory, now.AddDays(-Math.Clamp(policy.RetentionDays, 1, 3650)));
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                succeeded = false;
+                status = "failed";
+                logger.LogWarning(ex, "Trash cleanup failed for account {AccountId}", policy.AccountId);
+            }
+
+            var completedMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            await ops.ExecuteWriteAsync("""
+                UPDATE local_trash_policies
+                SET last_status=$status,
+                    last_succeeded_ms=CASE WHEN $ok=1 THEN $completed ELSE last_succeeded_ms END
+                WHERE account_id=$id
+                """, p =>
+            {
+                p.AddWithValue("$status", status);
+                p.AddWithValue("$ok", succeeded ? 1 : 0);
+                p.AddWithValue("$completed", completedMs);
+                p.AddWithValue("$id", policy.AccountId);
+            }, ct);
+        }
+    }
+
+    /// <summary>
+    /// 删除单个账号回收站中超过保留期限且非符号链接的条目目录
+    /// </summary>
+    /// <param name="accountId">账号标识</param>
+    /// <param name="homeDirectory">账号主目录</param>
+    /// <param name="cutoffUtc">过期时间阈值</param>
+    private void PurgeExpiredTrashForAccount(string accountId, string homeDirectory, DateTimeOffset cutoffUtc)
+    {
+        if (string.IsNullOrWhiteSpace(homeDirectory) || !Path.IsPathFullyQualified(homeDirectory))
+        {
+            return;
+        }
+
+        var normalizedHome = Path.TrimEndingDirectorySeparator(Path.GetFullPath(homeDirectory));
+        var trashRoot = Path.Combine(normalizedHome, ".harbor", "trash");
+        var trashPrefix = Path.TrimEndingDirectorySeparator(Path.GetFullPath(trashRoot)) + Path.DirectorySeparatorChar;
+        var activeSlotIds = new HashSet<string>(StringComparer.Ordinal);
+
+        if (fileOperations is not null)
+        {
+            foreach (var entry in fileOperations.Records.ToArray())
+            {
+                if (entry.Key.Account != accountId || entry.Key.Kind != "trash")
+                {
+                    continue;
+                }
+
+                var rawDeletedAt = entry.Value["deletedAt"]?.ToString();
+                if (DateTimeOffset.TryParse(rawDeletedAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var deletedAt) &&
+                    deletedAt <= cutoffUtc)
+                {
+                    TryDeleteTrashSlot(trashPrefix, Path.Combine(trashRoot, entry.Key.Id));
+                    fileOperations.Records.TryRemove(entry.Key, out _);
+                }
+                else
+                {
+                    activeSlotIds.Add(entry.Key.Id);
+                }
+            }
+        }
+
+        if (!Directory.Exists(trashRoot))
+        {
+            return;
+        }
+
+        var rootInfo = new DirectoryInfo(trashRoot);
+        if (rootInfo.LinkTarget is not null)
+        {
+            return;
+        }
+
+        foreach (var slotPath in Directory.EnumerateDirectories(trashRoot))
+        {
+            var slotId = Path.GetFileName(slotPath);
+            if (activeSlotIds.Contains(slotId))
+            {
+                continue;
+            }
+
+            var slotInfo = new DirectoryInfo(slotPath);
+            if (slotInfo.LinkTarget is not null)
+            {
+                continue;
+            }
+
+            if (slotInfo.LastWriteTimeUtc <= cutoffUtc.UtcDateTime)
+            {
+                TryDeleteTrashSlot(trashPrefix, slotPath);
+                fileOperations?.Records.TryRemove((accountId, "trash", slotId), out _);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 在确认位于回收站根目录之内且非符号链接时删除单个槽位目录
+    /// </summary>
+    /// <param name="trashPrefix">带分隔符的回收站根目录前缀</param>
+    /// <param name="slotPath">目标槽位路径</param>
+    private static void TryDeleteTrashSlot(string trashPrefix, string slotPath)
+    {
+        var fullSlot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(slotPath));
+        if (!fullSlot.StartsWith(trashPrefix, StringComparison.Ordinal) || !Directory.Exists(fullSlot))
+        {
+            return;
+        }
+
+        var info = new DirectoryInfo(fullSlot);
+        if (info.LinkTarget is not null)
+        {
+            return;
+        }
+
+        Directory.Delete(fullSlot, recursive: true);
     }
 }

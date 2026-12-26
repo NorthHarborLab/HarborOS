@@ -460,6 +460,7 @@ export function createStorageAdminBridge(options: {
       );
     },
     localIndexStatus: (sudo) => read("index/status", { sudo }),
+    localUpdateIndexIgnoreRules: (input) => change("index", "index/ignore-rules", input, "PUT"),
     localScanIndex: (rootPath, watchEnabled, sudo) =>
       change("edit", "index/scan", { rootPath, watchEnabled, sudo }),
     localRemoveIndexRoot: (rootPath, sudo) =>

@@ -154,7 +154,7 @@ async function submit() {
         />
         <span>启用回收站定时清理</span>
       </label>
-      <label class="lf-form-stack">
+      <label class="lf-field">
         <span>保留天数（1 - 3650）</span>
         <input
           v-model.number="form.retentionDays"
@@ -164,14 +164,14 @@ async function submit() {
           :disabled="!canPurge || saving"
         />
       </label>
-      <label class="lf-form-stack">
+      <label class="lf-field">
         <span>触发方式</span>
         <select v-model="form.scheduleKind" :disabled="!canPurge || saving">
           <option value="cron">Cron 表达式</option>
           <option value="interval">固定间隔</option>
         </select>
       </label>
-      <div v-if="form.scheduleKind === 'cron'" class="lf-form-stack">
+      <div v-if="form.scheduleKind === 'cron'" class="lf-field">
         <label for="local-trash-cron">Cron 表达式</label>
         <CronExpressionInput
           v-model="form.cronExpression"
@@ -181,7 +181,7 @@ async function submit() {
           :disabled="!canPurge || saving"
         />
       </div>
-      <label v-else class="lf-form-stack">
+      <label v-else class="lf-field">
         <span>清理间隔（秒）</span>
         <input
           v-model.number="form.intervalSeconds"
@@ -191,7 +191,7 @@ async function submit() {
           :disabled="!canPurge || saving"
         />
       </label>
-      <div class="lf-form-stack">
+      <div class="lf-field">
         <label for="local-trash-timezone">时区标识</label>
         <TimeZoneSelect
           v-model="form.timeZoneId"
