@@ -47,7 +47,7 @@ export function publishDiagnostics(
       code: typeof item.code === "string" ? item.code : undefined,
       severity: item.severity === 1 ? api.MarkerSeverity.Error : api.MarkerSeverity.Warning,
     });
-    if (markers.length >= 80) break;
+    if (markers.length >= 500) break;
   }
   api.editor.setModelMarkers(model, "harbor." + source.toLowerCase(), markers);
 }

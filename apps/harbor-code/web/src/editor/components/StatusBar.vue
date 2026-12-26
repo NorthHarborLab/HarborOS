@@ -55,10 +55,10 @@ const projectTitle = computed(() =>
   props.projectEnabled
     ? props.projectState.detail + "。点击停止并释放依赖"
     : props.activeTab?.language === "python"
-      ? "使用本地 Pyright 分析工作区中的 Python 导入，支持类型诊断、补全、悬停和 F12 跳转。最多 64 个文件、2 MiB，不启动解释器"
+      ? "使用本地 Pyright 分析工作区中的 Python 导入，支持类型诊断、补全、悬停和 F12 跳转，不启动解释器"
       : props.syntaxMode
-        ? "使用本地 Roslyn 分析 C# 项目和引用，支持诊断、补全、悬停和 F12。最多 64 个文件、2 MiB，不执行构建或还原包"
-        : "在当前工作区读取项目配置和脚本依赖，支持跨文件类型检查和 F12 定义跳转。最多 64 个文件、2 MiB，不执行项目代码",
+        ? "使用本地 Roslyn 分析 C# 项目和引用，支持诊断、补全、悬停和 F12；仅含基础 .NET 11 参考程序集（Web SDK / NuGet / 源生成器建议安装 csharp-ls）"
+        : "在当前工作区读取项目配置和脚本依赖，支持跨文件类型检查和 F12 定义跳转，不执行项目代码",
 );
 const checkTitle = computed(() => {
   if (props.syntaxMode && props.projectEnabled) return "关闭语法检查时同时停止项目分析";

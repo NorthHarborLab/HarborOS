@@ -1,4 +1,10 @@
-import { projectFiles, type ProjectReader, type ProjectBuffer } from "./projectFiles";
+import {
+  fileByteLimit,
+  projectFiles,
+  type ProjectBuffer,
+  type ProjectFileLimits,
+  type ProjectReader,
+} from "./projectFiles";
 export type { ProjectReader, ProjectBuffer } from "./projectFiles";
 import { candidates, object, parent, readProjectOptions, within } from "./projectConfig";
 import { projectImports } from "./projectImports";
@@ -12,6 +18,7 @@ export async function loadProject(
   entry: ProjectBuffer,
   tabs: readonly ProjectBuffer[],
   alive: () => boolean,
+  limits?: ProjectFileLimits,
 ) {
   const { rootPath, relativePath } = entry;
   const files = projectFiles(
@@ -25,6 +32,7 @@ export async function loadProject(
       return script.test(path) || path.endsWith(".json") || path === relativePath;
     },
     true,
+    limits,
   );
   const { read, find, texts, check } = files;
   const dependencies = new Map<string, string>();
@@ -105,7 +113,7 @@ export async function loadProject(
     const imports = projectImports(path, texts.get(path)!);
     partial ||= imports.incomplete;
     for (const name of imports.names) {
-      if (++requests > 192) {
+      if (++requests > 10_000) {
         limited = true;
         break;
       }
@@ -134,6 +142,6 @@ export async function loadProject(
 export type ProjectAnalysis = Awaited<ReturnType<typeof loadProject>>;
 
 export function importSignature(path: string, text: string) {
-  if (text.length > 256 * 1024) throw new Error("当前文件超出项目分析上限");
+  if (text.length > fileByteLimit) throw new Error("当前文件超出项目分析上限");
   return JSON.stringify(projectImports(path, text));
 }

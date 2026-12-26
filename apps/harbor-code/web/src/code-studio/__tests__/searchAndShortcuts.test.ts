@@ -68,6 +68,26 @@ describe("code-studio search match positioning, quick open ranking and keyboard 
         altKey: true,
       }),
     ).toBeNull();
+
+    expect(
+      matchCodeStudioShortcut({
+        key: "ArrowLeft",
+        ctrlKey: false,
+        metaKey: false,
+        shiftKey: false,
+        altKey: true,
+      }),
+    ).toBe("navigate-back");
+
+    expect(
+      matchCodeStudioShortcut({
+        key: "ArrowRight",
+        ctrlKey: false,
+        metaKey: false,
+        shiftKey: false,
+        altKey: true,
+      }),
+    ).toBe("navigate-forward");
   });
 
   it("splits search preview line accurately around 1-based column and matchLength", () => {

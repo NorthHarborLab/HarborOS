@@ -3,6 +3,7 @@ import { Language, Parser } from "web-tree-sitter";
 import { fixture, buffer } from "./projectFixture";
 import { pythonImports } from "../helpers/pythonImports";
 import { loadPythonSources } from "../helpers/pythonSources";
+import type { ProjectFileLimits } from "../helpers/projectFiles";
 import { definitionPath, languageRange } from "../helpers/languageProtocol";
 
 let parser: Parser;
@@ -32,6 +33,7 @@ function project(files: Record<string, string>) {
       path = "main.py",
       tabs: ReturnType<typeof buffer>[] = [],
       valid = () => true,
+      limits?: ProjectFileLimits,
     ) =>
       loadPythonSources(
         f,
@@ -40,6 +42,7 @@ function project(files: Record<string, string>) {
         valid,
         async (code) => inspect(code),
         inspect(text),
+        limits,
       ),
   };
 }
@@ -138,10 +141,13 @@ it("文件数、文本字节和导入数量有上限", async () => {
     files[`g${g}.py`] = `import ${groupNames.join(", ")}`;
   }
   const f = project(files);
-  const result = await f.load("import g0, g1, g2");
-  expect(result.partial).toBe(true);
+  const result = await f.load("import g0, g1, g2", "main.py", [], () => true, {
+    fileCountLimit: 240,
+  });
   expect(result.sources.size).toBeLessThanOrEqual(240);
-  await expect(f.load("中".repeat(180000))).rejects.toThrow();
+  await expect(
+    f.load("中".repeat(180000), "main.py", [], () => true, { fileByteLimit: 512 * 1024 }),
+  ).rejects.toThrow();
 });
 it("无配置时允许同目录模块，有包时优先于同名的普通文件", async () => {
   const f = project({

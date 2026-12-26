@@ -2,7 +2,7 @@ import type * as Monaco from "monaco-editor";
 import SyntaxWorker from "./nativeSyntax.worker?worker";
 import type { PythonImports } from "./pythonImports";
 import { loadPythonSources, type PythonProject } from "./pythonSources";
-import { byteLimit } from "./projectFiles";
+import { byteLimit, fileByteLimit } from "./projectFiles";
 
 import { connectPyright } from "./pyrightClient";
 import { type LanguageContext, bindProjectLanguage, publishDiagnostics } from "./projectLanguage";
@@ -38,7 +38,7 @@ export function bindPythonProject(
     requests.get(data.version)?.(data.result);
   };
   function inspect(text: string): Promise<PythonImports> {
-    if (!valid() || text.length > 256 * 1024 || encoder.encode(text).length > 256 * 1024)
+    if (!valid() || text.length > fileByteLimit || encoder.encode(text).length > fileByteLimit)
       throw new Error("Python 文件超出分析范围");
     const id = ++revision;
     return new Promise((resolve, reject) => {

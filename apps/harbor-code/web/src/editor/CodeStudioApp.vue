@@ -196,6 +196,7 @@ watch(
 function refreshExplorer() {
   revision.value++;
   void studio.refreshTree();
+  void probeWorkspaceToolchains(studio.currentRootPath.value, studio.canRead.value);
 }
 const canManageGit = computed(() => !!menuWorkspace.value && studio.branchPermission.value);
 function gitSynced(result: DesktopDevGitSyncResult) {
@@ -325,6 +326,26 @@ function removeBreakpoint(relativePath: string, line: number) {
   );
 }
 
+async function probeWorkspaceToolchains(rootPath: string, readable: boolean) {
+  if (!rootPath || !readable || props.host) return;
+  try {
+    const res = await studio.client.devEditor.listLspServers(rootPath);
+    if (studio.currentRootPath.value === rootPath) {
+      lspServers.value = res.items;
+    }
+  } catch {
+    // 忽略探测异常，回退内置浏览器检查器
+  }
+  try {
+    const res = await studio.client.devEditor.listDapAdapters(rootPath);
+    if (studio.currentRootPath.value === rootPath) {
+      dapAdapters.value = res.items;
+    }
+  } catch {
+    // 忽略探测异常
+  }
+}
+
 watch(
   [studio.currentRootPath, studio.canRead],
   async ([rootPath, readable]) => {
@@ -332,23 +353,7 @@ watch(
     stoppedLocation.value = null;
     lspServers.value = [];
     dapAdapters.value = [];
-    if (!rootPath || !readable || props.host) return;
-    try {
-      const res = await studio.client.devEditor.listLspServers(rootPath);
-      if (studio.currentRootPath.value === rootPath) {
-        lspServers.value = res.items;
-      }
-    } catch {
-      // 忽略探测异常，回退内置浏览器检查器
-    }
-    try {
-      const res = await studio.client.devEditor.listDapAdapters(rootPath);
-      if (studio.currentRootPath.value === rootPath) {
-        dapAdapters.value = res.items;
-      }
-    } catch {
-      // 忽略探测异常
-    }
+    await probeWorkspaceToolchains(rootPath, readable);
   },
   { immediate: true },
 );
@@ -672,6 +677,12 @@ function onGlobalKeyDown(event: KeyboardEvent): void {
       break;
     case "toggle-diff":
       void studio.toggleHeadDiff();
+      break;
+    case "navigate-back":
+      void studio.navigateHistory("back");
+      break;
+    case "navigate-forward":
+      void studio.navigateHistory("forward");
       break;
   }
 }
@@ -1018,6 +1029,8 @@ onBeforeUnmount(() => {
               :has-saved-tabs="studio.hasSavedTabs.value"
               :disambiguated-dirs="studio.tabDisambiguatedDirs.value"
               :pending-reveal="studio.pendingReveal.value"
+              :can-navigate-back="studio.canNavigateBack.value"
+              :can-navigate-forward="studio.canNavigateForward.value"
               :breakpoints="breakpoints"
               :stopped-location="stoppedLocation"
               :lsp-api="host ? undefined : studio.client.devEditor"
@@ -1042,6 +1055,8 @@ onBeforeUnmount(() => {
               @save-all="studio.saveAllDirtyTabs"
               @save="studio.saveActiveTab"
               @global-search="focusGlobalSearch"
+              @navigate-back="studio.navigateHistory('back')"
+              @navigate-forward="studio.navigateHistory('forward')"
             /> </template
         ></Workspace>
         <BranchCreateModal

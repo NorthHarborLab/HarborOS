@@ -1,6 +1,11 @@
 import { baseParse, NodeTypes, type ElementNode } from "@vue/compiler-dom";
 import { parent, within } from "./projectConfig";
-import { projectFiles, type ProjectBuffer, type ProjectReader } from "./projectFiles";
+import {
+  projectFiles,
+  type ProjectBuffer,
+  type ProjectFileLimits,
+  type ProjectReader,
+} from "./projectFiles";
 
 interface Unit {
   files: { path: string; text: string }[];
@@ -71,7 +76,7 @@ function settings(xml: string, inherited?: string) {
                     /^[A-Za-z_]\w{0,127}$/.test(symbol) &&
                     symbol !== "true" &&
                     symbol !== "false" &&
-                    options.symbols.size < 128
+                    options.symbols.size < 1024
                   )
                     options.symbols.add(symbol);
                   else options.partial = true;
@@ -95,7 +100,7 @@ function settings(xml: string, inherited?: string) {
               /\.csproj$/i.test(include) &&
               field.props.length === 1 &&
               !field.children.length &&
-              options.references.size < 16
+              options.references.size < 256
             )
               options.references.add(include);
             else options.partial = true;
@@ -126,6 +131,7 @@ export async function loadCSharpProject(
   entry: ProjectBuffer,
   tabs: readonly ProjectBuffer[],
   alive: () => boolean,
+  limits?: ProjectFileLimits,
 ) {
   const store = projectFiles(
     api,
@@ -133,6 +139,8 @@ export async function loadCSharpProject(
     tabs,
     alive,
     (p) => isSource(p) || isProject(p) || /(?:^|\/)Directory\.Build\.props$/.test(p),
+    false,
+    limits,
   );
   const path = entry.relativePath;
   if (!isSource(path) || (await store.read(path)) === undefined)
@@ -173,7 +181,7 @@ export async function loadCSharpProject(
   async function collect(file: string, main = false): Promise<number> {
     const index = known.get(file);
     if (index !== undefined) return index;
-    if (known.size >= 16) return -1;
+    if (known.size >= 256) return -1;
     known.set(file, -1);
     const dir = file ? parent(file) : parent(path);
     const xml = file ? await store.read(file) : undefined;

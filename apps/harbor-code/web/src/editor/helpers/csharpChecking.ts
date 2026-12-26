@@ -3,11 +3,11 @@ import Worker from "./csharp.worker?worker";
 import type { LanguageContext } from "./projectLanguage";
 import { bindProjectLanguage, publishDiagnostics } from "./projectLanguage";
 import { loadCSharpProject } from "./csharpProject";
-import { byteLimit } from "./projectFiles";
+import { byteLimit, fileByteLimit } from "./projectFiles";
 
 const STARTUP_STALL_TIMEOUT_MS = 45_000;
 const STARTUP_MAX_TIMEOUT_MS = 180_000;
-const ANALYSIS_TIMEOUT_MS = 30_000;
+const ANALYSIS_TIMEOUT_MS = 90_000;
 const IDLE_DISPOSE_MS = 60_000;
 const DEFAULT_ERROR = "C# 项目分析不可用，请确认文件读取权限、分析大小与本地 Roslyn 语言包";
 const STARTUP_TIMEOUT_ERROR = "C# 项目分析加载超时，请检查网络连接后重试";
@@ -251,7 +251,8 @@ export function bindCSharpProject(
   async function prepare(version: number) {
     const text = model.getValue();
     const bytes = encoder.encode(text).length;
-    if (bytes > 512 * 1024 || bytes + overhead > byteLimit) throw Error("C# 文件超出分析大小限制");
+    if (bytes > fileByteLimit || bytes + overhead > byteLimit)
+      throw Error("C# 文件超出分析大小限制");
     let diagnostics: unknown;
     if (!project) {
       context.state({

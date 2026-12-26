@@ -104,13 +104,17 @@ it("预算耗尽时明确标记不完整，不再发出额外的文件读取", a
     files[`g${g}.ts`] = groupImports.join("\n");
   }
   const f = fixture(files);
-  const r = await f.run("main.ts", "import './g0';\nimport './g1';\nimport './g2';");
+  const r = await f.run("main.ts", "import './g0';\nimport './g1';\nimport './g2';", [], () => true, {
+    fileCountLimit: 240,
+  });
   expect(r.limited).toBe(true);
   expect(f.paths.length).toBeLessThanOrEqual(239);
 });
 it("按 UTF-8 字节限制过大文件和聚合内容", async () => {
   const f = fixture({ "big.ts": "中".repeat(180000), "a.ts": "export {}" });
-  const result = await f.run("main.ts", "import './big';import './a';");
+  const result = await f.run("main.ts", "import './big';import './a';", [], () => true, {
+    fileByteLimit: 512 * 1024,
+  });
   expect(result.limited).toBe(true);
   expect(f.paths).toEqual(["a.ts"]);
 });

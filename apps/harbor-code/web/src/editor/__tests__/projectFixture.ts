@@ -1,5 +1,6 @@
 import { expect, vi } from "vitest";
 import { loadProject, type ProjectReader, type ProjectBuffer } from "../helpers/projectSources";
+import type { ProjectFileLimits } from "../helpers/projectFiles";
 import type { DesktopDevEditorTreeEntry } from "@harbor/desktop-sdk";
 
 export const rootPath = "/demo";
@@ -47,7 +48,12 @@ export function fixture(files: Record<string, string>) {
       gitStatus: null,
     };
   });
-  const run = (path: string, content: string, tabs: ProjectBuffer[] = [], active = () => true) =>
-    loadProject({ tree, readFile }, buffer(path, content), tabs, active);
+  const run = (
+    path: string,
+    content: string,
+    tabs: ProjectBuffer[] = [],
+    active = () => true,
+    limits?: ProjectFileLimits,
+  ) => loadProject({ tree, readFile }, buffer(path, content), tabs, active, limits);
   return { tree, readFile, paths, run };
 }

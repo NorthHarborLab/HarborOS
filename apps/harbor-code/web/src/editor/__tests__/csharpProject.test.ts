@@ -72,20 +72,25 @@ it("keeps loose files in the current directory, limits text and stops on revoked
     "app/C.cs": "",
     "app/src/Huge.cs": "x".repeat(512 * 1024 + 1),
   });
-  const result = await loadCSharpProject(fs, file, [], () => true);
+  const result = await loadCSharpProject(fs, file, [], () => true, { fileByteLimit: 512 * 1024 });
   expect(fs.paths).toEqual(["app/src/A.cs"]);
   expect(result.limited).toBe(true);
   expect(result.partial).toBe(true);
   await expect(loadCSharpProject(fs, file, [], () => false)).rejects.toThrow("取消");
   await expect(loadCSharpProject(fs, buffer("x.csx", ""), [], () => true)).rejects.toThrow();
 });
-it("enforces the shared file budget even when a project includes many sources", async () => {
+it("loads large C# projects without 240-file truncation and respects explicit limits", async () => {
   const files = Object.fromEntries(
     Array.from({ length: 260 }, (_, i) => ["app/src/" + i + ".cs", ""]),
   );
-  const fs = fixture({ ...files, "app/App.csproj": sdk + "</Project>" });
-  const result = await loadCSharpProject(fs, file, [], () => true);
-  expect(result.limited).toBe(true);
-  expect(result.sources.size).toBe(239);
-  expect(fs.paths.length).toBe(239);
+  const fullFs = fixture({ ...files, "app/App.csproj": sdk + "</Project>" });
+  const full = await loadCSharpProject(fullFs, file, [], () => true);
+  expect(full.limited).toBe(false);
+  expect(full.sources.size).toBe(261);
+
+  const boundedFs = fixture({ ...files, "app/App.csproj": sdk + "</Project>" });
+  const bounded = await loadCSharpProject(boundedFs, file, [], () => true, { fileCountLimit: 240 });
+  expect(bounded.limited).toBe(true);
+  expect(bounded.sources.size).toBe(239);
+  expect(boundedFs.paths.length).toBe(239);
 });

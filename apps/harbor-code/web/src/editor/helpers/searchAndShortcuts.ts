@@ -5,7 +5,9 @@ export type CodeStudioShortcutAction =
   | "save"
   | "save-all"
   | "global-search"
-  | "toggle-diff";
+  | "toggle-diff"
+  | "navigate-back"
+  | "navigate-forward";
 
 export interface ShortcutKeyLike {
   key: string;
@@ -16,6 +18,11 @@ export interface ShortcutKeyLike {
 }
 
 export function matchCodeStudioShortcut(event: ShortcutKeyLike): CodeStudioShortcutAction | null {
+  if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+    if (event.key === "ArrowLeft") return "navigate-back";
+    if (event.key === "ArrowRight") return "navigate-forward";
+    return null;
+  }
   const mod = event.ctrlKey || event.metaKey;
   if (!mod || event.altKey) return null;
   const lower = event.key.toLowerCase();

@@ -18,7 +18,7 @@ internal static class LspGatewayService
         ("cpp", "clangd", "Clangd", "apt install clangd", []),
         ("go", "gopls", "Go", "go install golang.org/x/tools/gopls@latest", []),
         ("rust", "rust-analyzer", "Rust Analyzer", "rustup component add rust-analyzer", []),
-        ("csharp", "csharp-ls", "C# Language Server", "dotnet tool install -g csharp-ls", [])
+        ("csharp", "csharp-ls", "C# Language Server", "dotnet tool install -g csharp-ls", ["server", "--stdio"])
     ];
 
     /// <summary>

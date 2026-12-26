@@ -29,6 +29,10 @@ import type {
   WorkspaceOption,
 } from "./definitions/types";
 import {
+  EditorNavigationHistory,
+  type EditorNavigationLocation,
+} from "./helpers/navigationHistory";
+import {
   ancestorDirectoriesOf,
   normalizeRelativeEntryPath,
   normalizeRootPath,
@@ -224,7 +228,26 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
   const activeTabKey = ref<string | null>(null);
   const openingFilePath = ref<string | null>(null);
   const pendingReveal = ref<PendingEditorReveal | null>(null);
+  const navHistory = new EditorNavigationHistory();
+  const canNavigateBack = ref(false);
+  const canNavigateForward = ref(false);
   let revealRevision = 0;
+
+  function syncNavigationFlags(): void {
+    canNavigateBack.value = navHistory.canGoBack;
+    canNavigateForward.value = navHistory.canGoForward;
+  }
+
+  function activeNavigationLocation(): EditorNavigationLocation | null {
+    const tab = activeTab.value;
+    if (!tab) return null;
+    return {
+      rootPath: tab.rootPath,
+      relativePath: tab.relativePath,
+      lineNumber: tab.cursor.lineNumber,
+      column: tab.cursor.column,
+    };
+  }
   let navigation = 0;
   let cursorSettlesAt = 0;
 
@@ -687,6 +710,10 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
       notifyError("工作区目录路径无效");
       return false;
     }
+    if (currentRootPath.value && currentRootPath.value !== normalized) {
+      navHistory.clear();
+      syncNavigationFlags();
+    }
 
     let matchedRegistered = registeredWorkspaces.value.find((item) => item.rootPath === normalized);
     let matchedExternal = externalWorkspaces.value.find((item) => item.rootPath === normalized);
@@ -980,6 +1007,11 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
     selectedTreePath.value = validPath;
     selectedTreeKind.value = "file";
 
+    const beforeLocation = activeNavigationLocation();
+    if (beforeLocation) {
+      navHistory.syncCurrent(beforeLocation);
+    }
+
     const key = makeTabKey(rootPath, validPath);
     const existing = tabs.value.find((tab) => tab.key === key);
     if (existing) {
@@ -987,6 +1019,16 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
       if (reveal && (reveal.line !== undefined || reveal.column !== undefined)) {
         emitEditorReveal(reveal.line, reveal.column, reveal.matchLength);
       }
+      navHistory.record(
+        {
+          rootPath,
+          relativePath: validPath,
+          lineNumber: reveal?.line ?? existing.cursor.lineNumber,
+          column: reveal?.column ?? existing.cursor.column,
+        },
+        { explicit: true },
+      );
+      syncNavigationFlags();
       void ensureAncestorsExpanded(validPath);
       return;
     }
@@ -1005,16 +1047,29 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
       const alreadyOpened = tabs.value.find(
         (tab) => tab.key === makeTabKey(file.rootPath, file.relativePath),
       );
+      let targetTab: EditorTabItem;
       if (alreadyOpened) {
         activeTabKey.value = alreadyOpened.key;
+        targetTab = alreadyOpened;
       } else {
         const created = createTabFromFile(file);
         tabs.value = [...tabs.value, created];
         activeTabKey.value = created.key;
+        targetTab = created;
       }
       if (reveal && (reveal.line !== undefined || reveal.column !== undefined)) {
         emitEditorReveal(reveal.line, reveal.column, reveal.matchLength);
       }
+      navHistory.record(
+        {
+          rootPath: targetTab.rootPath,
+          relativePath: targetTab.relativePath,
+          lineNumber: reveal?.line ?? targetTab.cursor.lineNumber,
+          column: reveal?.column ?? targetTab.cursor.column,
+        },
+        { explicit: true },
+      );
+      syncNavigationFlags();
       void ensureAncestorsExpanded(file.relativePath);
     } catch (error) {
       notifyError(formatEditorError(error, `读取文件 ${validPath} 失败`));
@@ -1031,13 +1086,65 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
     if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
     if (ticket !== navigation || !canRead.value) return;
     if (visibleTabs.value.some((tab) => tab.key === tabKey)) {
+      const beforeLocation = activeNavigationLocation();
+      if (beforeLocation) {
+        navHistory.syncCurrent(beforeLocation);
+      }
       activeTabKey.value = tabKey;
       const tab = tabs.value.find((item) => item.key === tabKey);
       if (tab) {
         selectedTreePath.value = tab.relativePath;
         selectedTreeKind.value = "file";
+        navHistory.record(
+          {
+            rootPath: tab.rootPath,
+            relativePath: tab.relativePath,
+            lineNumber: tab.cursor.lineNumber,
+            column: tab.cursor.column,
+          },
+          { explicit: true },
+        );
+        syncNavigationFlags();
       }
     }
+  }
+
+  function hasBlockingNavigationModal(): boolean {
+    return Boolean(
+      workspaceManagerOpen.value ||
+      openDirModalOpen.value ||
+      entryModalOpen.value ||
+      deleteModalTarget.value ||
+      replaceConfirmTarget.value ||
+      uploadModalOpen.value ||
+      discardCloseKeys.value.length > 0,
+    );
+  }
+
+  async function navigateHistory(direction: "back" | "forward"): Promise<boolean> {
+    if (!canRead.value) return false;
+    if (quickOpenVisible.value) {
+      if (direction === "back") {
+        quickOpenVisible.value = false;
+        return true;
+      }
+      return false;
+    }
+    if (hasBlockingNavigationModal()) return false;
+    const moved = await navHistory.step(
+      direction,
+      async (target) => {
+        if (!currentRootPath.value || target.rootPath !== currentRootPath.value) return false;
+        await openFileTab(target.relativePath, {
+          line: target.lineNumber,
+          column: target.column,
+        });
+        return activeTab.value?.relativePath === target.relativePath;
+      },
+      activeNavigationLocation(),
+    );
+    syncNavigationFlags();
+    return moved;
   }
 
   function onEditorContentChange(tabKey: string, nextContent: string): void {
@@ -1066,6 +1173,18 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
     const copy = tabs.value.slice();
     copy[idx] = { ...current, cursor: position };
     tabs.value = copy;
+    if (tabKey === activeTabKey.value) {
+      navHistory.record(
+        {
+          rootPath: current.rootPath,
+          relativePath: current.relativePath,
+          lineNumber: position.lineNumber,
+          column: position.column,
+        },
+        { explicit: false },
+      );
+      syncNavigationFlags();
+    }
   }
 
   function toggleActiveTabLineEnding(): void {
@@ -1701,6 +1820,7 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
 
   let stopPermissionListener: (() => void) | undefined;
   let stopWindowOpenedListener: (() => void) | undefined;
+  let stopNavigationListener: (() => void) | undefined;
 
   async function connectWorkspace() {
     const target = host();
@@ -1751,6 +1871,11 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
     },
   );
   async function initialize(): Promise<void> {
+    stopNavigationListener?.();
+    stopNavigationListener = client.navigation?.onNavigate(({ direction }) => {
+      if (host() && (!host()?.visible || !host()?.active)) return;
+      void navigateHistory(direction);
+    });
     if (host()) {
       await connectWorkspace();
       return;
@@ -1791,6 +1916,7 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
     quickOpenScanToken += 1;
     stopPermissionListener?.();
     stopWindowOpenedListener?.();
+    stopNavigationListener?.();
     ++permissionGeneration;
     ++navigation;
     theme?.stop();
@@ -1878,6 +2004,9 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
     confirmInspectDirectoryModal,
     openFileTab,
     activateTab,
+    canNavigateBack,
+    canNavigateForward,
+    navigateHistory,
     onEditorContentChange,
     onEditorCursorChange,
     toggleActiveTabLineEnding,

@@ -10,7 +10,20 @@ export interface ProjectBuffer {
 }
 
 export type ProjectReader = Pick<DesktopDevEditor, "tree" | "readFile">;
-export const byteLimit = 8 * 1024 * 1024;
+export const byteLimit = 256 * 1024 * 1024;
+export const fileByteLimit = 16 * 1024 * 1024;
+export const fileCountLimit = 10_000;
+export const directoryLimit = 4_096;
+export const entryScanLimit = 500_000;
+
+export interface ProjectFileLimits {
+  byteLimit?: number;
+  fileByteLimit?: number;
+  fileCountLimit?: number;
+  directoryLimit?: number;
+  entryScanLimit?: number;
+}
+
 const encoder = new TextEncoder();
 export function projectFiles(
   api: ProjectReader,
@@ -19,7 +32,13 @@ export function projectFiles(
   alive: () => boolean,
   accepts: (path: string) => boolean,
   allowNodeModules = false,
+  limits?: ProjectFileLimits,
 ) {
+  const maxTotalBytes = limits?.byteLimit ?? byteLimit;
+  const maxSingleFileBytes = limits?.fileByteLimit ?? fileByteLimit;
+  const maxFiles = limits?.fileCountLimit ?? fileCountLimit;
+  const maxDirectories = limits?.directoryLimit ?? directoryLimit;
+  const maxEntries = limits?.entryScanLimit ?? entryScanLimit;
   const { rootPath, relativePath } = entry;
   const buffers = new Map(
     tabs.filter((t) => t.rootPath === rootPath).map((t) => [t.relativePath, t]),
@@ -43,7 +62,7 @@ export function projectFiles(
     let items = listings.get(dir);
     if (!items) {
       if (dir && (await find(dir))?.kind !== "directory") return;
-      if (listings.size >= 48 || entries >= 20000) {
+      if (listings.size >= maxDirectories || entries >= maxEntries) {
         limited = true;
         return;
       }
@@ -53,7 +72,7 @@ export function projectFiles(
         throw new Error("项目目录响应与工作区不符");
       items = new Map();
       for (const item of tree.items) {
-        if (++entries > 20000) {
+        if (++entries > maxEntries) {
           limited = true;
           break;
         }
@@ -79,14 +98,14 @@ export function projectFiles(
     if (texts.has(path)) return texts.get(path);
     if (!path || within("", path) !== path || missed.has(path)) return;
     if (!accepts(path)) return;
-    if (texts.size >= 240 || bytes >= byteLimit) {
+    if (texts.size >= maxFiles || bytes >= maxTotalBytes) {
       limited = true;
       return;
     }
     const tab = buffers.get(path);
     const row = tab ? undefined : await find(path);
     if (!tab && row?.kind !== "file") return;
-    const max = Math.min(512 * 1024, byteLimit - bytes);
+    const max = Math.min(maxSingleFileBytes, maxTotalBytes - bytes);
     if ((row?.sizeBytes ?? 0) > max) {
       limited = true;
       missed.add(path);
@@ -119,7 +138,7 @@ export function projectFiles(
       return limited;
     },
     get full() {
-      return bytes >= byteLimit;
+      return bytes >= maxTotalBytes;
     },
   };
 }

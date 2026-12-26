@@ -85,6 +85,7 @@ export interface MonacoLspBridgeOptions {
   ticket: IdeWebSocketTicket;
   requestTimeoutMs?: number;
   onDiagnostics?: (relativePath: string, markers: LspDiagnosticMarker[]) => void;
+  onDiagnosticsRefresh?: () => void;
   onStateChange?: (state: LspBridgeState, detail?: string) => void;
 }
 
@@ -361,12 +362,14 @@ export class MonacoLspBridge {
   private readonly ticket: IdeWebSocketTicket;
   private readonly requestTimeoutMs: number;
   private readonly onDiagnostics?: (relativePath: string, markers: LspDiagnosticMarker[]) => void;
+  private readonly onDiagnosticsRefresh?: () => void;
   private readonly onStateChange?: (state: LspBridgeState, detail?: string) => void;
 
   private ws: WebSocket | null = null;
   private nextId = 1;
   private state: LspBridgeState = "idle";
   private disposed = false;
+  private pullDiagnosticsSupported = false;
   private connectPromise: Promise<void> | null = null;
   private readonly pending = new Map<number, PendingRequest>();
 
@@ -374,8 +377,9 @@ export class MonacoLspBridge {
     this.rootPath = options.rootPath;
     this.languageId = options.languageId;
     this.ticket = options.ticket;
-    this.requestTimeoutMs = options.requestTimeoutMs ?? 15_000;
+    this.requestTimeoutMs = options.requestTimeoutMs ?? 30_000;
     this.onDiagnostics = options.onDiagnostics;
+    this.onDiagnosticsRefresh = options.onDiagnosticsRefresh;
     this.onStateChange = options.onStateChange;
   }
 
@@ -385,6 +389,14 @@ export class MonacoLspBridge {
 
   public get serverLanguageId(): string {
     return this.languageId;
+  }
+
+  public get supportsPullDiagnostics(): boolean {
+    return this.pullDiagnosticsSupported;
+  }
+
+  public sendCustomRequest(method: string, params: unknown): Promise<unknown> {
+    return this.sendRequest(method, params);
   }
 
   public connect(): Promise<void> {
@@ -444,6 +456,9 @@ export class MonacoLspBridge {
             workspace: {
               workspaceFolders: true,
               configuration: true,
+              diagnostics: {
+                refreshSupport: true,
+              },
             },
             textDocument: {
               synchronization: {
@@ -467,9 +482,48 @@ export class MonacoLspBridge {
                 dynamicRegistration: false,
                 linkSupport: true,
               },
+              implementation: {
+                dynamicRegistration: false,
+                linkSupport: true,
+              },
+              references: {
+                dynamicRegistration: false,
+              },
+              documentSymbol: {
+                dynamicRegistration: false,
+                hierarchicalDocumentSymbolSupport: true,
+              },
+              codeAction: {
+                dynamicRegistration: false,
+                codeActionLiteralSupport: {
+                  codeActionKind: {
+                    valueSet: [
+                      "",
+                      "quickfix",
+                      "refactor",
+                      "refactor.extract",
+                      "refactor.inline",
+                      "refactor.rewrite",
+                      "source",
+                      "source.organizeImports",
+                      "source.fixAll",
+                    ],
+                  },
+                },
+              },
+              formatting: {
+                dynamicRegistration: false,
+              },
+              inlayHint: {
+                dynamicRegistration: false,
+              },
               rename: {
                 dynamicRegistration: false,
                 prepareSupport: false,
+              },
+              diagnostic: {
+                dynamicRegistration: false,
+                relatedDocumentSupport: false,
               },
               publishDiagnostics: {
                 relatedInformation: true,
@@ -477,10 +531,13 @@ export class MonacoLspBridge {
             },
           },
         })
-          .then(() => {
+          .then((initResult: unknown) => {
             if (this.disposed) {
               failConnect(new Error("LSP bridge disposed during initialize"));
               return;
+            }
+            if (isRecord(initResult) && isRecord(initResult.capabilities)) {
+              this.pullDiagnosticsSupported = Boolean(initResult.capabilities.diagnosticProvider);
             }
             this.sendNotification("initialized", {});
             this.setState("ready");
@@ -647,6 +704,27 @@ export class MonacoLspBridge {
       }
     }
     return locations;
+  }
+
+  public async requestDocumentDiagnostics(relativePath: string): Promise<LspDiagnosticMarker[]> {
+    if (this.state !== "ready" || !this.pullDiagnosticsSupported) {
+      return [];
+    }
+    const result = await this.sendRequest("textDocument/diagnostic", {
+      textDocument: {
+        uri: toFileUri(this.rootPath, relativePath),
+      },
+    });
+    if (!isRecord(result)) {
+      return [];
+    }
+    if (result.kind === "unchanged") {
+      return [];
+    }
+    const rawItems = Array.isArray(result.items) ? result.items : [];
+    const markers = this.parseDiagnosticList(rawItems);
+    this.onDiagnostics?.(relativePath, markers);
+    return markers;
   }
 
   public async requestRename(
@@ -872,24 +950,29 @@ export class MonacoLspBridge {
         this.sendResponse(message.id, items);
       } else {
         this.sendResponse(message.id, null);
+        if (message.method === "workspace/diagnostic/refresh") {
+          this.onDiagnosticsRefresh?.();
+        }
       }
       return;
     }
 
     if (message.method === "textDocument/publishDiagnostics") {
       this.handlePublishDiagnostics(message.params);
+      return;
+    }
+
+    if (
+      message.method === "window/logMessage" &&
+      isRecord(message.params) &&
+      typeof message.params.message === "string" &&
+      /finished loading solution|solution loaded/i.test(message.params.message)
+    ) {
+      this.onDiagnosticsRefresh?.();
     }
   }
 
-  private handlePublishDiagnostics(params: unknown): void {
-    if (!this.onDiagnostics || !isRecord(params) || typeof params.uri !== "string") {
-      return;
-    }
-    const relativePath = fromFileUri(params.uri, this.rootPath);
-    if (relativePath === null) {
-      return;
-    }
-    const rawDiagnostics = Array.isArray(params.diagnostics) ? params.diagnostics : [];
+  private parseDiagnosticList(rawDiagnostics: unknown[]): LspDiagnosticMarker[] {
     const markers: LspDiagnosticMarker[] = [];
     for (const entry of rawDiagnostics) {
       if (!isRecord(entry) || typeof entry.message !== "string") {
@@ -915,7 +998,19 @@ export class MonacoLspBridge {
       }
       markers.push(marker);
     }
-    this.onDiagnostics(relativePath, markers);
+    return markers;
+  }
+
+  private handlePublishDiagnostics(params: unknown): void {
+    if (!this.onDiagnostics || !isRecord(params) || typeof params.uri !== "string") {
+      return;
+    }
+    const relativePath = fromFileUri(params.uri, this.rootPath);
+    if (relativePath === null) {
+      return;
+    }
+    const rawDiagnostics = Array.isArray(params.diagnostics) ? params.diagnostics : [];
+    this.onDiagnostics(relativePath, this.parseDiagnosticList(rawDiagnostics));
   }
 
   private rejectAllPending(error: Error): void {

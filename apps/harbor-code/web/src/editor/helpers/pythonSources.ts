@@ -1,6 +1,11 @@
 import { parse, type ParseError } from "jsonc-parser";
 import { object, parent, within } from "./projectConfig";
-import { projectFiles, type ProjectBuffer, type ProjectReader } from "./projectFiles";
+import {
+  projectFiles,
+  type ProjectBuffer,
+  type ProjectFileLimits,
+  type ProjectReader,
+} from "./projectFiles";
 import type { PythonImports } from "./pythonImports";
 
 export const pythonFile = (path: string) =>
@@ -33,6 +38,7 @@ export async function loadPythonSources(
   alive: () => boolean,
   inspect: (text: string) => Promise<PythonImports>,
   first: PythonImports,
+  limits?: ProjectFileLimits,
 ) {
   const path = entry.relativePath;
   const files = projectFiles(
@@ -42,6 +48,8 @@ export async function loadPythonSources(
     alive,
     (name) =>
       pythonFile(name) || name === "pyrightconfig.json" || name.endsWith("/pyrightconfig.json"),
+    false,
+    limits,
   );
   if (
     !entry.rootPath ||
@@ -127,7 +135,7 @@ export async function loadPythonSources(
     partial ||= imports.partial;
     for (const name of imports.modules) {
       files.check();
-      if (++links > 192 || files.full) {
+      if (++links > 10_000 || files.full) {
         partial = true;
         break outer;
       }
