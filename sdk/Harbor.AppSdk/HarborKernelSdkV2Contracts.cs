@@ -141,10 +141,12 @@ public sealed record HarborSdkTaskListResponse(
 /// <param name="Port">目标回环监听端口</param>
 /// <param name="RedirectPath">初始相对跳转路径</param>
 /// <param name="ForwardedHost">可选请求访问主机头</param>
+/// <param name="ForwardedProto">可选请求协议头 (http 或 https)</param>
 public sealed record HarborSdkPreviewTicketRequest(
     int Port,
     string? RedirectPath = "/",
-    string? ForwardedHost = null);
+    string? ForwardedHost = null,
+    string? ForwardedProto = null);
 
 /// <summary>
 /// 描述系统签发的 :83 隔离预览票据响应

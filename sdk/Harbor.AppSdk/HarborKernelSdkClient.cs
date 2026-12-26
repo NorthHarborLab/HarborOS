@@ -1233,6 +1233,239 @@ public sealed class HarborKernelSdkClient : IDisposable
     }
 
     /// <summary>
+    /// 以 SSE 实时流方式订阅持久化内核事件总线 (支持通配主题与断线游标回放)
+    /// </summary>
+    /// <param name="topic">订阅的主题名或通配前缀 (如 os.*)</param>
+    /// <param name="afterId">起始事件序号游标</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>按序号到达的异步事件流</returns>
+    public async IAsyncEnumerable<HarborSdkEvent> StreamEventsAsync(
+        string topic = "*",
+        long afterId = 0,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        var path = FormattableString.Invariant($"/sdk/v1/events/stream?topic={Uri.EscapeDataString(topic)}&afterId={afterId}");
+        using (var message = new HttpRequestMessage(HttpMethod.Get, path))
+        {
+            message.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+            using (var response = await SendCheckedAsync(message, cancellationToken, HttpCompletionOption.ResponseHeadersRead, 86400).ConfigureAwait(false))
+            {
+                var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+                using (var reader = new StreamReader(stream, Encoding.UTF8))
+                {
+                    var dataBuffer = new StringBuilder();
+                    while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        if (line.Length == 0)
+                        {
+                            if (dataBuffer.Length == 0)
+                            {
+                                continue;
+                            }
+
+                            var payload = dataBuffer.ToString();
+                            dataBuffer.Clear();
+                            var evt = JsonSerializer.Deserialize(payload, HarborAppSdkJsonContext.Default.HarborSdkEvent)
+                                      ?? throw new HarborSdkException(502, "sdk_empty_response", "Kernel SDK returned null event");
+                            yield return evt;
+                            continue;
+                        }
+
+                        if (!line.StartsWith("data:", StringComparison.Ordinal))
+                        {
+                            continue;
+                        }
+
+                        if (dataBuffer.Length > 0)
+                        {
+                            dataBuffer.Append('\n');
+                        }
+
+                        dataBuffer.Append(line[5..].TrimStart());
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// 读取宿主机轻量 CPU, 内存, 温度, 负载与 SMART 脉冲快照 (需 host.pulse 能力)
+    /// </summary>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>宿主机脉冲快照</returns>
+    public Task<HarborSdkHostPulseResponse> GetHostPulseAsync(CancellationToken cancellationToken = default) =>
+        SendAsync(
+            HttpMethod.Get,
+            "/sdk/v1/host/pulse",
+            null,
+            HarborAppSdkJsonContext.Default.HarborSdkHostPulseResponse,
+            cancellationToken);
+
+    /// <summary>
+    /// 签发任务级签名 MCP 能力票据 (需 mcp.tickets 能力)
+    /// </summary>
+    /// <param name="request">票据签发请求</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>已签名票据响应</returns>
+    public Task<HarborSdkMcpTicketIssueResponse> IssueMcpTicketAsync(
+        HarborSdkMcpTicketIssueRequest request,
+        CancellationToken cancellationToken = default) =>
+        SendAsync(
+            HttpMethod.Post,
+            "/sdk/v1/tickets/issue",
+            JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkMcpTicketIssueRequest),
+            HarborAppSdkJsonContext.Default.HarborSdkMcpTicketIssueResponse,
+            cancellationToken);
+
+    /// <summary>
+    /// 按任务批次即时吊销全部关联的 MCP 能力票据 (需 mcp.tickets 能力)
+    /// </summary>
+    /// <param name="batchId">任务批次标识</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>批次吊销结果</returns>
+    public Task<HarborSdkMcpTicketRevokeBatchResponse> RevokeMcpTicketBatchAsync(
+        string batchId,
+        CancellationToken cancellationToken = default) =>
+        SendAsync(
+            HttpMethod.Post,
+            "/sdk/v1/tickets/revoke-batch",
+            JsonBody(new HarborSdkMcpTicketRevokeBatchRequest(batchId), HarborAppSdkJsonContext.Default.HarborSdkMcpTicketRevokeBatchRequest),
+            HarborAppSdkJsonContext.Default.HarborSdkMcpTicketRevokeBatchResponse,
+            cancellationToken);
+
+    /// <summary>
+    /// 查询单张 MCP 能力票据状态 (需 mcp.tickets 能力)
+    /// </summary>
+    /// <param name="ticketId">票据标识</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>票据状态快照</returns>
+    public Task<HarborSdkMcpTicketStatusResponse> GetMcpTicketStatusAsync(
+        string ticketId,
+        CancellationToken cancellationToken = default) =>
+        SendAsync(
+            HttpMethod.Get,
+            $"/sdk/v1/tickets/{Segment(ticketId)}",
+            null,
+            HarborAppSdkJsonContext.Default.HarborSdkMcpTicketStatusResponse,
+            cancellationToken);
+
+    /// <summary>
+    /// 即时吊销单张 MCP 能力票据 (需 mcp.tickets 能力)
+    /// </summary>
+    /// <param name="ticketId">票据标识</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>完成任务</returns>
+    public Task RevokeMcpTicketAsync(string ticketId, CancellationToken cancellationToken = default) =>
+        SendCommandAsync(
+            HttpMethod.Delete,
+            $"/sdk/v1/tickets/{Segment(ticketId)}",
+            null,
+            cancellationToken);
+
+    /// <summary>
+    /// 向内核静态 MCP JSON-RPC 2.0 网关发起受票据约束的调用 (需 mcp.invoke 能力)
+    /// </summary>
+    /// <param name="request">JSON-RPC 2.0 请求信封</param>
+    /// <param name="ticketToken">可选通过请求头传递的签名能力票据</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>JSON-RPC 2.0 响应信封</returns>
+    public async Task<HarborSdkMcpRpcResponse> InvokeMcpRpcAsync(
+        HarborSdkMcpRpcRequest request,
+        string? ticketToken = null,
+        CancellationToken cancellationToken = default)
+    {
+        using (var message = new HttpRequestMessage(HttpMethod.Post, "/sdk/v1/mcp/rpc")
+        {
+            Content = JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkMcpRpcRequest),
+        })
+        {
+            if (!string.IsNullOrWhiteSpace(ticketToken))
+            {
+                message.Headers.TryAddWithoutValidation(HarborAppHost.HeaderMcpTicket, ticketToken);
+            }
+
+            using (var response = await SendCheckedAsync(message, cancellationToken).ConfigureAwait(false))
+            {
+                return await response.Content.ReadFromJsonAsync(HarborAppSdkJsonContext.Default.HarborSdkMcpRpcResponse, cancellationToken).ConfigureAwait(false)
+                       ?? throw new HarborSdkException(502, "sdk_empty_response", "Kernel SDK returned null MCP response");
+            }
+        }
+    }
+
+    /// <summary>
+    /// 通过静态 MCP 网关查询当前票据可见的工具列表 (需 mcp.invoke 能力)
+    /// </summary>
+    /// <param name="ticketToken">签名能力票据</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>工具清单响应</returns>
+    public async Task<HarborSdkMcpToolsListResult> ListMcpToolsAsync(
+        string ticketToken,
+        CancellationToken cancellationToken = default)
+    {
+        var rpc = await InvokeMcpRpcAsync(
+            new HarborSdkMcpRpcRequest("2.0", Guid.NewGuid().ToString("N"), "tools/list"),
+            ticketToken,
+            cancellationToken).ConfigureAwait(false);
+        if (rpc.Error is not null)
+        {
+            throw new HarborSdkException(403, rpc.Error.ErrorCode ?? "mcp_error", rpc.Error.Message);
+        }
+
+        return rpc.Result?.Deserialize(HarborAppSdkJsonContext.Default.HarborSdkMcpToolsListResult)
+               ?? new HarborSdkMcpToolsListResult([]);
+    }
+
+    /// <summary>
+    /// 通过静态 MCP 网关执行单个受票据约束的工具调用 (需 mcp.invoke 能力)
+    /// </summary>
+    /// <param name="ticketToken">签名能力票据</param>
+    /// <param name="toolName">目标工具名称</param>
+    /// <param name="arguments">工具输入参数 JSON 对象</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>工具执行结果</returns>
+    public async Task<HarborSdkMcpToolCallResult> CallMcpToolAsync(
+        string ticketToken,
+        string toolName,
+        System.Text.Json.Nodes.JsonObject? arguments = null,
+        CancellationToken cancellationToken = default)
+    {
+        var paramNode = new System.Text.Json.Nodes.JsonObject
+        {
+            ["name"] = toolName,
+            ["arguments"] = arguments ?? new System.Text.Json.Nodes.JsonObject(),
+        };
+        var rpc = await InvokeMcpRpcAsync(
+            new HarborSdkMcpRpcRequest("2.0", Guid.NewGuid().ToString("N"), "tools/call", paramNode),
+            ticketToken,
+            cancellationToken).ConfigureAwait(false);
+        if (rpc.Error is not null)
+        {
+            throw new HarborSdkException(403, rpc.Error.ErrorCode ?? "mcp_error", rpc.Error.Message);
+        }
+
+        return rpc.Result?.Deserialize(HarborAppSdkJsonContext.Default.HarborSdkMcpToolCallResult)
+               ?? new HarborSdkMcpToolCallResult([], IsError: true);
+    }
+
+    /// <summary>
+    /// 通过不透明出站密钥代理发起外部 HTTP 请求并获取强制脱敏后的响应 (需 secrets.proxy 能力)
+    /// </summary>
+    /// <param name="request">代理请求载荷</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>已脱敏的外部响应</returns>
+    public Task<HarborSdkSecretProxyResponse> ProxySecretRequestAsync(
+        HarborSdkSecretProxyRequest request,
+        CancellationToken cancellationToken = default) =>
+        SendAsync(
+            HttpMethod.Post,
+            "/sdk/v1/secrets/proxy",
+            JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkSecretProxyRequest),
+            HarborAppSdkJsonContext.Default.HarborSdkSecretProxyResponse,
+            cancellationToken,
+            request.TimeoutSeconds);
+
+    /// <summary>
     /// 释放内部套接字 HTTP 客户端资源
     /// </summary>
     public void Dispose()

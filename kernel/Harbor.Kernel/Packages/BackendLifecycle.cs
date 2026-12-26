@@ -1,55 +1,181 @@
-using Harbor.AppSdk;
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Net.WebSockets;
 using System.Text;
+using Harbor.AppSdk;
 
 namespace Harbor.Kernel.Packages;
 
 /// <summary>
-/// 管理常驻服务的重启策略与开发会话
+/// 管理常驻服务的重启策略, 显式调用身份解析与开发会话
 /// </summary>
 public sealed partial class AppProcessSupervisor
 {
+    /// <summary>
+    /// 保存受托后台任务的显式绑定身份与有效期
+    /// </summary>
+    /// <param name="Identity">已降权剥离 Sudo 状态的任务执行身份</param>
+    /// <param name="ExpiresAtMs">任务委派过期 UTC 毫秒时间戳</param>
+    private sealed record DelegatedCallerEntry(HarborCallerIdentity Identity, long ExpiresAtMs);
+
     /// <summary>
     /// 开发预览仅在当前内核实例有效
     /// </summary>
     internal ConcurrentDictionary<string, HarborDevSessionRequest> DevSessions { get; } = new();
 
     /// <summary>
-    /// 保存请求期间可核验的调用者
+    /// 保存请求期间可核验的活跃调用者
     /// </summary>
     private readonly ConcurrentDictionary<(string App, string Trace), HarborCallerIdentity> callers = new();
 
     /// <summary>
-    /// 保存每个软件最近一次已认证的调用者, 供后台任务回退使用
+    /// 保留最近一次已认证调用者记录以兼容代理观测, 绝不作为后台鉴权回退来源
     /// </summary>
     private readonly ConcurrentDictionary<string, HarborCallerIdentity> lastCallers = new();
 
     /// <summary>
-    /// 按请求标识或唯一活跃账号查找调用者
+    /// 保存已显式注册的受托后台任务身份映射
+    /// </summary>
+    private readonly ConcurrentDictionary<(string App, string TaskToken), DelegatedCallerEntry> delegatedCallers = new();
+
+    /// <summary>
+    /// 为受托后台任务注册带过期时间的显式调用者身份 (强制剥离 Sudo 提权标记)
+    /// </summary>
+    /// <param name="app">软件标识</param>
+    /// <param name="taskToken">后台任务令牌</param>
+    /// <param name="caller">原始已认证调用者</param>
+    /// <param name="ttl">委派有效时长</param>
+    internal void RegisterDelegatedCaller(string app, string taskToken, HarborCallerIdentity caller, TimeSpan ttl)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(app);
+        ArgumentException.ThrowIfNullOrWhiteSpace(taskToken);
+        ArgumentNullException.ThrowIfNull(caller);
+
+        var safeTtlMs = Math.Clamp((long)ttl.TotalMilliseconds, 1000L, 86_400_000L);
+        var scoped = caller with { SudoActive = false, TraceId = taskToken };
+        delegatedCallers[(app, taskToken)] = new DelegatedCallerEntry(scoped, Now + safeTtlMs);
+    }
+
+    /// <summary>
+    /// 吊销指定的受托后台任务身份绑定
+    /// </summary>
+    /// <param name="app">软件标识</param>
+    /// <param name="taskToken">后台任务令牌</param>
+    internal void RevokeDelegatedCaller(string app, string taskToken)
+    {
+        delegatedCallers.TryRemove((app, taskToken), out _);
+    }
+
+    /// <summary>
+    /// 按显式受托任务令牌解析未过期的后台任务身份
+    /// </summary>
+    /// <param name="app">软件标识</param>
+    /// <param name="taskToken">后台任务令牌</param>
+    /// <returns>有效任务身份或空值</returns>
+    internal HarborCallerIdentity? ResolveDelegatedCaller(string app, string? taskToken)
+    {
+        if (string.IsNullOrWhiteSpace(taskToken))
+        {
+            return null;
+        }
+
+        if (!delegatedCallers.TryGetValue((app, taskToken), out var entry))
+        {
+            return null;
+        }
+
+        if (entry.ExpiresAtMs <= Now)
+        {
+            delegatedCallers.TryRemove((app, taskToken), out _);
+            return null;
+        }
+
+        return entry.Identity;
+    }
+
+    /// <summary>
+    /// 按请求链路标识查找当前在途的活跃调用者 (不回退历史静态账号)
     /// </summary>
     /// <param name="app">软件标识</param>
     /// <param name="trace">调用链路标识</param>
-    /// <returns>处理结果</returns>
+    /// <returns>当前请求对应的调用者或空值</returns>
     internal HarborCallerIdentity? Caller(string app, string? trace)
     {
         if (!string.IsNullOrEmpty(trace))
         {
             return callers.GetValueOrDefault((app, trace));
         }
+
         var active = callers.Where(pair => pair.Key.App == app).Select(pair => pair.Value)
             .DistinctBy(value => value.AccountId).Take(2).ToArray();
         return active.Length == 1 ? active[0] : null;
     }
 
     /// <summary>
-    /// 查找请求级活跃调用者, 无活跃请求时回退至最近一次已认证调用者
+    /// 仅解析活跃在途调用者或显式受托任务身份, 彻底禁止使用历史 lastCallers 隐式回退
     /// </summary>
     /// <param name="app">软件标识</param>
-    /// <param name="trace">调用链路标识</param>
-    /// <returns>调用者身份</returns>
+    /// <param name="trace">调用链路标识或受托任务令牌</param>
+    /// <returns>可核验调用者身份或空值</returns>
     internal HarborCallerIdentity? CallerOrLast(string app, string? trace) =>
-        Caller(app, trace) ?? lastCallers.GetValueOrDefault(app);
+        Caller(app, trace) ?? ResolveDelegatedCaller(app, trace);
+
+    /// <summary>
+    /// 从请求头按严格顺序解析可核验调用身份 (在途 TraceId 优先, 其次显式受托任务令牌)
+    /// </summary>
+    /// <param name="app">软件标识</param>
+    /// <param name="headers">请求头集合</param>
+    /// <returns>可核验调用者身份或空值</returns>
+    internal HarborCallerIdentity? ResolveCaller(string app, IHeaderDictionary headers)
+    {
+        ArgumentNullException.ThrowIfNull(headers);
+
+        var trace = headers[HarborAppHost.HeaderTraceId].ToString();
+        if (!string.IsNullOrWhiteSpace(trace))
+        {
+            var active = Caller(app, trace);
+            if (active is not null)
+            {
+                return active;
+            }
+        }
+
+        var taskToken = headers[HarborAppHost.HeaderDelegatedTaskToken].ToString();
+        if (!string.IsNullOrWhiteSpace(taskToken))
+        {
+            var delegated = ResolveDelegatedCaller(app, taskToken);
+            if (delegated is not null)
+            {
+                return delegated;
+            }
+        }
+
+        return string.IsNullOrWhiteSpace(trace) ? Caller(app, null) : null;
+    }
+
+    /// <summary>
+    /// 解析用于成本账本与审计归属的账号标识 (优先可核验身份, 其次显式账号头, 无身份返回 0)
+    /// </summary>
+    /// <param name="app">软件标识</param>
+    /// <param name="headers">请求头集合</param>
+    /// <returns>归属账号标识</returns>
+    internal long ResolveAttributionAccountId(string app, IHeaderDictionary headers)
+    {
+        var verified = ResolveCaller(app, headers);
+        if (verified is { AccountId: > 0 })
+        {
+            return verified.AccountId;
+        }
+
+        if (headers.TryGetValue(HarborAppHost.HeaderAccountId, out var rawAccountId) &&
+            long.TryParse(rawAccountId.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) &&
+            parsed > 0)
+        {
+            return parsed;
+        }
+
+        return 0;
+    }
 
     /// <summary>
     /// 记录最近一次重启和下一次尝试时间

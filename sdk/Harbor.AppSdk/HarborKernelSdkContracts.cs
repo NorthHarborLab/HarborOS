@@ -49,13 +49,15 @@ public sealed record HarborSdkNotificationResponse(
 /// <param name="Messages">可选多轮对话消息</param>
 /// <param name="Tools">可选工具定义列表</param>
 /// <param name="Temperature">可选采样温度</param>
+/// <param name="MaxTokens">可选最大输出 Token 上限</param>
 public sealed record HarborSdkAiChatRequest(
     string Prompt = "",
     string? ModelLogicalName = null,
     string? SystemPrompt = null,
     IReadOnlyList<HarborSdkAiMessage>? Messages = null,
     IReadOnlyList<HarborSdkAiToolDefinition>? Tools = null,
-    double? Temperature = null);
+    double? Temperature = null,
+    int? MaxTokens = null);
 
 /// <summary>
 /// 描述软件包调用 OS AI 底座推理响应
