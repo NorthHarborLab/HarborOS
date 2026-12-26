@@ -64,6 +64,58 @@ const overview = ref<AppStoreOverviewDto>({
   sources: [],
 });
 const selectedAppId = ref<string | null>(null);
+const tabRefs = new Map<Tab, HTMLButtonElement>();
+function setTabRef(id: Tab, el: unknown): void {
+  if (el instanceof HTMLButtonElement) tabRefs.set(id, el);
+}
+const navItems = computed<Array<{ id: Tab; label: string; count: number; icon: typeof Package }>>(
+  () => [
+    { id: "installed", label: "已安装", count: overview.value.installed.length, icon: Package },
+    { id: "catalog", label: "软件仓库", count: overview.value.catalog.length, icon: Download },
+    { id: "sources", label: "包源管理", count: overview.value.sources.length, icon: Globe },
+    {
+      id: "publishers",
+      label: "受信任发布者",
+      count: overview.value.publishers.length,
+      icon: ShieldCheck,
+    },
+  ],
+);
+const searchPlaceholder = computed(() => {
+  if (activeTab.value === "sources") return "搜索包源名称或地址…";
+  if (activeTab.value === "publishers") return "搜索发布者名称或公钥指纹…";
+  return "搜索软件名称、ID 或描述…";
+});
+function selectTab(next: Tab): void {
+  activeTab.value = next;
+  if (selectedAppId.value !== null) selectedAppId.value = null;
+}
+function handleTabKeydown(event: KeyboardEvent): void {
+  const order = navItems.value.map((item) => item.id);
+  const currentIdx = order.indexOf(activeTab.value);
+  let targetIdx = currentIdx;
+  switch (event.key) {
+    case "ArrowDown":
+      targetIdx = (currentIdx + 1) % order.length;
+      break;
+    case "ArrowUp":
+      targetIdx = (currentIdx - 1 + order.length) % order.length;
+      break;
+    case "Home":
+      targetIdx = 0;
+      break;
+    case "End":
+      targetIdx = order.length - 1;
+      break;
+    default:
+      return;
+  }
+  event.preventDefault();
+  const next = order[targetIdx];
+  if (!next) return;
+  selectTab(next);
+  tabRefs.get(next)?.focus();
+}
 const selectedInstalled = computed(() =>
   overview.value.installed.find((a) => a.appId === selectedAppId.value),
 );
@@ -157,6 +209,22 @@ const filteredCatalog = computed(() => {
   if (!term) return overview.value.catalog;
   return overview.value.catalog.filter((p) =>
     `${p.name} ${p.appId} ${p.description} ${p.sourceName}`.toLowerCase().includes(term),
+  );
+});
+
+const filteredSources = computed(() => {
+  const term = query.value.trim().toLowerCase();
+  if (!term) return overview.value.sources;
+  return overview.value.sources.filter((s) =>
+    `${s.name} ${s.kind} ${s.url}`.toLowerCase().includes(term),
+  );
+});
+
+const filteredPublishers = computed(() => {
+  const term = query.value.trim().toLowerCase();
+  if (!term) return overview.value.publishers;
+  return overview.value.publishers.filter((p) =>
+    `${p.name} ${p.keyId}`.toLowerCase().includes(term),
   );
 });
 
@@ -459,67 +527,82 @@ onMounted(() => {
 
 <template>
   <main class="store-shell" data-testid="package-manager">
-    <nav class="store-tabs" aria-label="软件中心视图">
-      <button
-        type="button"
-        :aria-pressed="activeTab === 'installed'"
-        @click="activeTab = 'installed'"
+    <aside class="store-sidebar">
+      <nav
+        class="store-nav-list"
+        role="tablist"
+        aria-orientation="vertical"
+        aria-label="软件中心导航"
+        @keydown="handleTabKeydown"
       >
-        <Package :size="14" />已安装 ({{ overview.installed.length }})
-      </button>
-      <button type="button" :aria-pressed="activeTab === 'catalog'" @click="activeTab = 'catalog'">
-        <Download :size="14" />软件仓库 ({{ overview.catalog.length }})
-      </button>
-      <button type="button" :aria-pressed="activeTab === 'sources'" @click="activeTab = 'sources'">
-        <Globe :size="14" />包源管理 ({{ overview.sources.length }})
-      </button>
-      <button
-        type="button"
-        :aria-pressed="activeTab === 'publishers'"
-        @click="activeTab = 'publishers'"
+        <button
+          v-for="item in navItems"
+          :key="item.id"
+          :ref="(el) => setTabRef(item.id, el)"
+          :id="`store-tab-${item.id}`"
+          :data-testid="`store-tab-${item.id}`"
+          type="button"
+          role="tab"
+          class="store-nav-item"
+          :class="{ active: activeTab === item.id }"
+          :aria-selected="activeTab === item.id"
+          :aria-controls="`store-panel-${item.id}`"
+          :tabindex="activeTab === item.id ? 0 : -1"
+          @click="selectTab(item.id)"
+        >
+          <span class="store-nav-indicator" aria-hidden="true" />
+          <component :is="item.icon" :size="16" :stroke-width="1.8" aria-hidden="true" />
+          <span class="store-nav-label">{{ item.label }}</span>
+          <strong class="store-nav-count">{{ item.count }}</strong>
+        </button>
+      </nav>
+    </aside>
+
+    <div class="store-stage">
+      <header class="store-toolbar">
+        <div class="store-search">
+          <Search :size="14" />
+          <input v-model="query" :placeholder="searchPlaceholder" aria-label="搜索软件" />
+        </div>
+        <div class="store-toolbar-actions">
+          <button type="button" class="button" :disabled="loading" @click="load">
+            <RefreshCw :size="14" />刷新
+          </button>
+          <button
+            v-if="canManage && activeTab === 'sources'"
+            type="button"
+            class="button primary"
+            @click="openNewSource"
+          >
+            <Plus :size="14" />添加包源
+          </button>
+          <button
+            v-if="canManage && activeTab === 'publishers'"
+            type="button"
+            class="button primary"
+            @click="publisherModalOpen = true"
+          >
+            <KeyRound :size="14" />信任公钥
+          </button>
+          <button v-if="canManage" type="button" class="button primary" @click="uploadOpen = true">
+            <Upload :size="14" />本地安装 .hpkg
+          </button>
+        </div>
+      </header>
+
+      <p v-if="error" class="store-banner error" role="alert">{{ error }}</p>
+      <p v-else-if="notice" class="store-banner ok" role="status">{{ notice }}</p>
+      <p v-if="props.initialFilePath" class="store-banner info">
+        来自 Harbor File 的软件包：{{ props.initialFilePath }}（请在本地安装弹窗中选择上传）
+      </p>
+
+      <section
+        v-if="activeTab === 'installed'"
+        id="store-panel-installed"
+        role="tabpanel"
+        aria-labelledby="store-tab-installed"
+        class="store-body"
       >
-        <ShieldCheck :size="14" />受信任发布者 ({{ overview.publishers.length }})
-      </button>
-    </nav>
-
-    <header class="store-toolbar">
-      <div class="store-search">
-        <Search :size="14" />
-        <input v-model="query" placeholder="搜索软件名称、ID 或描述" aria-label="搜索软件" />
-      </div>
-      <div class="store-toolbar-actions">
-        <button type="button" class="button" :disabled="loading" @click="load">
-          <RefreshCw :size="14" />刷新
-        </button>
-        <button
-          v-if="canManage && activeTab === 'sources'"
-          type="button"
-          class="button primary"
-          @click="openNewSource"
-        >
-          <Plus :size="14" />添加包源
-        </button>
-        <button
-          v-if="canManage && activeTab === 'publishers'"
-          type="button"
-          class="button primary"
-          @click="publisherModalOpen = true"
-        >
-          <KeyRound :size="14" />信任公钥
-        </button>
-        <button v-if="canManage" type="button" class="button primary" @click="uploadOpen = true">
-          <Upload :size="14" />本地安装 .hpkg
-        </button>
-      </div>
-    </header>
-
-    <p v-if="error" class="store-banner error" role="alert">{{ error }}</p>
-    <p v-else-if="notice" class="store-banner ok" role="status">{{ notice }}</p>
-    <p v-if="props.initialFilePath" class="store-banner info">
-      来自 Harbor File 的软件包：{{ props.initialFilePath }}（请在本地安装弹窗中选择上传）
-    </p>
-
-    <section v-if="activeTab === 'installed'" class="store-body">
       <div v-if="selectedInstalled" class="store-detail">
         <div class="detail-head">
           <button type="button" class="button" @click="selectedAppId = null">← 返回列表</button>
@@ -792,7 +875,13 @@ onMounted(() => {
       </template>
     </section>
 
-    <section v-else-if="activeTab === 'catalog'" class="store-body">
+    <section
+      v-else-if="activeTab === 'catalog'"
+      id="store-panel-catalog"
+      role="tabpanel"
+      aria-labelledby="store-tab-catalog"
+      class="store-body"
+    >
       <div v-if="!filteredCatalog.length" class="store-empty">
         <PackageOpen :size="38" />
         <strong>软件仓库暂无可用包</strong>
@@ -844,7 +933,13 @@ onMounted(() => {
       </div>
     </section>
 
-    <section v-else-if="activeTab === 'sources'" class="store-body">
+    <section
+      v-else-if="activeTab === 'sources'"
+      id="store-panel-sources"
+      role="tabpanel"
+      aria-labelledby="store-tab-sources"
+      class="store-body"
+    >
       <table class="mini-table">
         <thead>
           <tr>
@@ -857,7 +952,7 @@ onMounted(() => {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="src in overview.sources" :key="src.id">
+          <tr v-for="src in filteredSources" :key="src.id">
             <td>
               <strong>{{ src.name }}</strong>
               <span v-if="src.isBuiltin" class="pill muted">内置</span>
@@ -904,7 +999,13 @@ onMounted(() => {
       </table>
     </section>
 
-    <section v-else class="store-body">
+    <section
+      v-else
+      id="store-panel-publishers"
+      role="tabpanel"
+      aria-labelledby="store-tab-publishers"
+      class="store-body"
+    >
       <table class="mini-table">
         <thead>
           <tr>
@@ -915,7 +1016,7 @@ onMounted(() => {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="pub in overview.publishers" :key="pub.keyId">
+          <tr v-for="pub in filteredPublishers" :key="pub.keyId">
             <td>
               <strong>{{ pub.name }}</strong>
             </td>
@@ -936,6 +1037,7 @@ onMounted(() => {
         </tbody>
       </table>
     </section>
+    </div>
 
     <FormModal
       :open="uploadOpen"
@@ -1063,55 +1165,138 @@ onMounted(() => {
 
 <style scoped>
 .store-shell {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: 196px minmax(0, 1fr);
   height: 100%;
+  min-height: 0;
   background: var(--bg);
   color: var(--text);
   font-size: 13px;
 }
-.store-tabs {
+.store-sidebar {
   display: flex;
-  gap: 6px;
-  padding: 10px 16px 0;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
+  flex-direction: column;
+  min-height: 0;
+  padding: 10px 8px;
+  border-right: 1px solid var(--border);
+  background: var(--surface-muted);
+  overflow-y: auto;
 }
-.store-tabs button {
-  display: inline-flex;
+.store-nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.store-nav-item {
+  position: relative;
+  display: flex;
   align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 12px;
-  border: 0;
-  border-bottom: 2px solid transparent;
+  gap: 10px;
+  width: 100%;
+  min-height: 38px;
+  padding: 0 10px 0 12px;
+  border: 1px solid transparent;
+  border-radius: 6px;
   background: transparent;
   color: var(--text-muted);
+  font-size: 13px;
+  text-align: left;
   cursor: pointer;
+  transition:
+    background-color var(--motion-fast, 120ms) var(--motion-ease-standard, ease),
+    border-color var(--motion-fast, 120ms) var(--motion-ease-standard, ease),
+    color var(--motion-fast, 120ms) var(--motion-ease-standard, ease);
 }
-.store-tabs button[aria-pressed="true"] {
-  color: var(--accent);
-  border-bottom-color: var(--accent);
+.store-nav-item > svg {
+  flex: none;
+}
+.store-nav-item:hover {
+  background: var(--control-hover);
+  color: var(--text-strong);
+}
+.store-nav-item.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-text);
   font-weight: 600;
+}
+.store-nav-item:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+.store-nav-indicator {
+  position: absolute;
+  left: 2px;
+  top: 9px;
+  width: 3px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--accent);
+  transform: scaleY(0);
+  transition: transform var(--motion-normal, 160ms) var(--motion-ease-standard, ease);
+}
+.store-nav-item.active .store-nav-indicator {
+  transform: scaleY(1);
+}
+.store-nav-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.store-nav-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.store-nav-item.active .store-nav-count {
+  background: color-mix(in srgb, var(--accent) 20%, var(--surface));
+  color: var(--accent-text);
+}
+.store-stage {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--surface);
 }
 .store-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 10px 12px;
   padding: 10px 16px;
   border-bottom: 1px solid var(--border);
+  background: var(--surface-muted);
 }
 .store-search {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-width: 240px;
+  flex: 1 1 220px;
+  min-width: 180px;
+  max-width: 340px;
   height: 32px;
   padding: 0 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
-  background: var(--surface);
+  background: var(--control);
+}
+.store-search:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-ring);
 }
 .store-search input {
   width: 100%;
@@ -1122,7 +1307,29 @@ onMounted(() => {
 }
 .store-toolbar-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+}
+@media (max-width: 680px) {
+  .store-shell {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .store-sidebar {
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    overflow-x: auto;
+  }
+  .store-nav-list {
+    flex-direction: row;
+  }
+  .store-nav-item {
+    width: auto;
+    flex: none;
+  }
+  .store-nav-indicator {
+    display: none;
+  }
 }
 .store-banner {
   margin: 10px 16px 0;
@@ -1149,7 +1356,7 @@ onMounted(() => {
 }
 .card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(276px, 1fr));
   gap: 12px;
 }
 .pkg-card {
