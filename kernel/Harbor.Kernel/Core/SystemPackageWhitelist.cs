@@ -95,6 +95,7 @@ public static class SystemPackageWhitelist
         var catAi = en ? "AI Center" : "AI 服务";
         var catHost = en ? "Host Ops" : "主机与系统";
 
+        var hasHpkgBackend = item.HpkgBackend == true;
         return item.Id switch
         {
             "harbor-store" => item with
@@ -102,8 +103,8 @@ public static class SystemPackageWhitelist
                 Kind = "system",
                 Category = "system",
                 AlwaysAllowed = false,
-                ShowOnDesktopByDefault = true,
-                Navigation = Nav("system", catSystem, "ShieldCheck", 10, 20),
+                ShowOnDesktopByDefault = false,
+                Navigation = new AppNavigationDto(false, 20, [new("system", catSystem, "ShieldCheck", 10)]),
             },
             "notification-center" => item with
             {
@@ -171,22 +172,36 @@ public static class SystemPackageWhitelist
                 Navigation = Nav("ai", catAi, "Sparkles", 20, 30),
                 AiManagement = "invocations",
             },
-            "local-files" => item with
-            {
-                Kind = "system",
-                Category = "storage",
-                Navigation = Nav("storage", catStorage, "FolderOpen", 30, 10),
-                StorageManagement = "local-files",
-                BucketStorage = "full",
-            },
-            "object-storage" => item with
-            {
-                Kind = "system",
-                Category = "storage",
-                PermissionMode = "any",
-                Navigation = Nav("storage", catStorage, "FolderOpen", 30, 20),
-                StorageManagement = "object-storage",
-            },
+            "local-files" => hasHpkgBackend
+                ? item with
+                {
+                    Kind = "system",
+                    Category = "storage",
+                    Navigation = Nav("storage", catStorage, "FolderOpen", 30, 10),
+                }
+                : item with
+                {
+                    Kind = "system",
+                    Category = "storage",
+                    Navigation = Nav("storage", catStorage, "FolderOpen", 30, 10),
+                    StorageManagement = "local-files",
+                    BucketStorage = "full",
+                },
+            "object-storage" => hasHpkgBackend
+                ? item with
+                {
+                    Kind = "system",
+                    Category = "storage",
+                    Navigation = Nav("storage", catStorage, "FolderOpen", 30, 20),
+                }
+                : item with
+                {
+                    Kind = "system",
+                    Category = "storage",
+                    PermissionMode = "any",
+                    Navigation = Nav("storage", catStorage, "FolderOpen", 30, 20),
+                    StorageManagement = "object-storage",
+                },
             "host-monitor" => item with
             {
                 Kind = "system",
@@ -222,14 +237,21 @@ public static class SystemPackageWhitelist
                 Navigation = Nav("host", catHost, "Server", 40, 50),
                 HostLogs = true,
             },
-            "host-terminal" => item with
-            {
-                Kind = "system",
-                Category = "host",
-                Navigation = Nav("host", catHost, "Server", 40, 60),
-                HostTerminal = true,
-                HostSftp = true,
-            },
+            "host-terminal" => hasHpkgBackend
+                ? item with
+                {
+                    Kind = "system",
+                    Category = "host",
+                    Navigation = Nav("host", catHost, "Server", 40, 60),
+                }
+                : item with
+                {
+                    Kind = "system",
+                    Category = "host",
+                    Navigation = Nav("host", catHost, "Server", 40, 60),
+                    HostTerminal = true,
+                    HostSftp = true,
+                },
             "host-firewall" => item with
             {
                 Kind = "system",
@@ -244,20 +266,34 @@ public static class SystemPackageWhitelist
                 Navigation = Nav("host", catHost, "Server", 40, 80),
                 HostPorts = true,
             },
-            "host-gateway" => item with
-            {
-                Kind = "system",
-                Category = "host",
-                Navigation = Nav("host", catHost, "Server", 40, 90),
-                HostGateway = true,
-            },
-            "host-backup" => item with
-            {
-                Kind = "system",
-                Category = "host",
-                Navigation = Nav("host", catHost, "Server", 40, 100),
-                HostBackup = true,
-            },
+            "host-gateway" => hasHpkgBackend
+                ? item with
+                {
+                    Kind = "system",
+                    Category = "host",
+                    Navigation = Nav("host", catHost, "Server", 40, 90),
+                }
+                : item with
+                {
+                    Kind = "system",
+                    Category = "host",
+                    Navigation = Nav("host", catHost, "Server", 40, 90),
+                    HostGateway = true,
+                },
+            "host-backup" => hasHpkgBackend
+                ? item with
+                {
+                    Kind = "system",
+                    Category = "host",
+                    Navigation = Nav("host", catHost, "Server", 40, 100),
+                }
+                : item with
+                {
+                    Kind = "system",
+                    Category = "host",
+                    Navigation = Nav("host", catHost, "Server", 40, 100),
+                    HostBackup = true,
+                },
             _ => item with { Kind = "system" },
         };
     }

@@ -174,6 +174,121 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncDisposable
     }
 
     /// <summary>
+    /// 验证全部 22 项真实 apps/system 清单播种后 /api/desktop/catalog 返回项完全符合桌面目录校验契约
+    /// </summary>
+    /// <returns>异步测试任务</returns>
+    [Fact]
+    public async Task AllTwentyTwoRealSystemManifestsProduceValidDesktopCatalogEntries()
+    {
+        var repoRoot = LocateRepoRoot();
+        var appsSystemDir = Path.Combine(repoRoot, "apps", "system");
+        Assert.True(Directory.Exists(appsSystemDir), $"Expected apps/system directory at {appsSystemDir}");
+
+        var dataDir = Path.Combine(_tempDir, "catalog-contract-data");
+        var sysPkgDir = Path.Combine(_tempDir, "catalog-contract-hpkgs");
+        Directory.CreateDirectory(sysPkgDir);
+
+        var preOpts = new KernelOptions { DataDirectory = dataDir };
+        var localPub = new LocalPublisherKeyStore(preOpts);
+        var trustedPriv = await File.ReadAllTextAsync(localPub.PrivateKeyPath);
+        var trustedPub = localPub.PublicKeyPem;
+
+        var fullStackIds = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "local-files",
+            "object-storage",
+            "host-terminal",
+            "host-gateway",
+            "host-backup",
+        };
+
+        var manifestDirs = Directory.GetDirectories(appsSystemDir)
+            .Where(d => File.Exists(Path.Combine(d, "manifest.json")))
+            .OrderBy(static d => d, StringComparer.Ordinal)
+            .ToArray();
+        Assert.Equal(22, manifestDirs.Length);
+
+        foreach (var dir in manifestDirs)
+        {
+            var rawManifest = await File.ReadAllTextAsync(Path.Combine(dir, "manifest.json"));
+            var parsed = JsonSerializer.Deserialize(rawManifest, HarborAppSdkJsonContext.Default.HarborPackageManifest);
+            Assert.NotNull(parsed);
+
+            var stage = Path.Combine(_tempDir, "stage-real-" + parsed.Id);
+            Directory.CreateDirectory(Path.Combine(stage, "web"));
+            await File.WriteAllTextAsync(Path.Combine(stage, "web", parsed.WebEntry), $"<!doctype html><title>{parsed.Id}</title>");
+            if (parsed.Backend is not null)
+            {
+                Directory.CreateDirectory(Path.Combine(stage, "server", "linux-x64"));
+                await File.WriteAllTextAsync(
+                    Path.Combine(stage, "server", "linux-x64", parsed.Backend.Entrypoint),
+                    "#!/bin/sh\nexit 0\n");
+            }
+
+            await File.WriteAllTextAsync(Path.Combine(stage, "manifest.json"), rawManifest);
+            var hpkgPath = Path.Combine(sysPkgDir, $"{parsed.Id}-{parsed.Version}.hpkg");
+            using (var fs = File.Create(hpkgPath))
+            {
+                HpkgArchiveBuilder.PackDirectory(stage, fs, trustedPriv, trustedPub);
+            }
+        }
+
+        await StartKernelAsync(dataDir, sysPkgDir);
+        var catalog = await SendJsonAsync("desktop/catalog?locale=zh-CN");
+        var items = catalog.GetProperty("items").EnumerateArray().ToArray();
+        Assert.Equal(22, items.Length);
+
+        foreach (var item in items)
+        {
+            var id = item.GetProperty("id").GetString()!;
+            var perms = item.GetProperty("permissions").EnumerateArray().Select(static p => p.GetString()!).ToArray();
+            if (fullStackIds.Contains(id))
+            {
+                Assert.True(item.GetProperty("hpkgBackend").GetBoolean());
+                Assert.Empty(perms);
+                Assert.False(item.TryGetProperty("hostBackup", out _));
+                Assert.False(item.TryGetProperty("hostGateway", out _));
+                Assert.False(item.TryGetProperty("hostTerminal", out _));
+                Assert.False(item.TryGetProperty("hostSftp", out _));
+                Assert.False(item.TryGetProperty("storageManagement", out _));
+                Assert.False(item.TryGetProperty("bucketStorage", out _));
+                Assert.False(item.TryGetProperty("permissionMode", out _));
+            }
+            else if (id == "harbor-store")
+            {
+                Assert.Empty(perms);
+                Assert.False(item.GetProperty("showOnDesktopByDefault").GetBoolean());
+                Assert.False(item.GetProperty("navigation").GetProperty("visible").GetBoolean());
+            }
+            else
+            {
+                Assert.Single(perms);
+                Assert.Contains('/', perms[0]);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 向上查找包含 HarborOS.slnx 的仓库根目录
+    /// </summary>
+    /// <returns>仓库根目录绝对路径</returns>
+    private static string LocateRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "HarborOS.slnx")))
+            {
+                return dir.FullName;
+            }
+
+            dir = dir.Parent;
+        }
+
+        throw new DirectoryNotFoundException("Unable to locate HarborOS.slnx from test output directory");
+    }
+
+    /// <summary>
     /// 验证跨应用服务发现 (GET /sdk/v1/services 与 /api/desktop/services), 能力校验转发, SSE 透传, SDK 客户端以及 :81 前端服务代理
     /// </summary>
     /// <returns>异步测试任务</returns>

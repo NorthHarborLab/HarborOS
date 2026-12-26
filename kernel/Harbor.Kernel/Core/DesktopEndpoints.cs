@@ -140,11 +140,14 @@ internal sealed partial class CoreApi
 
             var text = manifest.Locales?.GetValueOrDefault(locale);
             var url = $"{origin}/packages/{package.Id}/{package.Version}/{manifest.WebEntry.TrimStart('/')}";
-            var sysPermissions = isSystem && manifest.Capabilities.Count > 0
-                ? new[] { manifest.Capabilities[0] }
+            var legacyShellCaps = isSystem && !package.HasBackend
+                ? manifest.Capabilities.Where(static c => c.Contains('/')).ToArray()
                 : [];
-            var sysOptionalPermissions = isSystem && manifest.Capabilities.Count > 1
-                ? manifest.Capabilities.Skip(1).ToArray()
+            var sysPermissions = legacyShellCaps.Length > 0
+                ? new[] { legacyShellCaps[0] }
+                : [];
+            var sysOptionalPermissions = legacyShellCaps.Length > 1
+                ? legacyShellCaps.Skip(1).ToArray()
                 : [];
             var dto = new DesktopCatalogItemDto(
                 package.Id,

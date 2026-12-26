@@ -810,6 +810,12 @@ export function useDesktop() {
       lockRequested.value = true;
       return;
     }
+    if (app.id === "harbor-store" && app.hpkgBackend !== true) {
+      const builtinStore = availableApps.value.find(
+        (candidate) => candidate.id === "builtin-package-manager",
+      );
+      if (builtinStore) return open(builtinStore, params, restored);
+    }
     rememberApp(app.id);
     const existing = windows.find((w) => w.app.id === app.id);
     if (existing) {
