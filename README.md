@@ -109,13 +109,18 @@
 ```mermaid
 flowchart TB
     Browser["浏览器 / Kiosk Chromium"]
-    Browser -->|":81 Shell + 受控网关"| Kernel["harbor-kernel (.NET 11 Native AOT)"]
-    Browser -->|":82 跨源只读静态沙箱"| Kernel
-    Browser -->|":83 加密票据开发预览"| Kernel
+    Kernel["harbor-kernel (.NET 11 Native AOT)"]
+    DBs["5 个嵌入式 SQLite WAL 数据库 (core / secrets / ops / ai / audit)"]
+    Agent["harbor-host-agent (PTY / 磁盘 / iptables / systemd / APT)"]
+    Apps[".hpkg 全栈独立应用 (Harbor Code / Agent / Docker / DB / ApiMan)"]
 
-    Kernel -->|"SQLite WAL"| DBs["5 个嵌入式数据库<br/>core / secrets / ops / ai / audit"]
-    Kernel -->|"Unix Socket"| Agent["harbor-host-agent<br/>特权宿主机原语 (PTY / 磁盘 / iptables / systemd / APT)"]
-    Kernel <-->|"双 Unix Domain Socket<br/>20ms 按需唤醒 · 闲置休眠"| Apps[".hpkg 全栈独立应用<br/>Harbor Code / Agent / Docker / DB / ApiMan / File..."]
+    Browser -->|81 端口 Shell 与受控网关| Kernel
+    Browser -->|82 端口 跨源只读静态沙箱| Kernel
+    Browser -->|83 端口 加密票据开发预览| Kernel
+
+    Kernel -->|SQLite WAL| DBs
+    Kernel -->|Unix Socket| Agent
+    Kernel <-->|双 UDS 20ms 按需唤醒与闲置休眠| Apps
 ```
 
 ### 三源端口说明

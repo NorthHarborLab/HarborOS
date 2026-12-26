@@ -109,13 +109,18 @@ Install on demand; each backend wakes in milliseconds and sleeps to 0 MB when id
 ```mermaid
 flowchart TB
     Browser["Browser / Kiosk Chromium"]
-    Browser -->|":81 Shell + Controlled Gateway"| Kernel["harbor-kernel (.NET 11 Native AOT)"]
-    Browser -->|":82 Cross-Origin Read-Only Sandbox"| Kernel
-    Browser -->|":83 Encrypted Ticket Dev Preview"| Kernel
+    Kernel["harbor-kernel (.NET 11 Native AOT)"]
+    DBs["5 Embedded SQLite WAL DBs (core / secrets / ops / ai / audit)"]
+    Agent["harbor-host-agent (PTY / Disks / iptables / systemd / APT)"]
+    Apps["Full-Stack .hpkg Apps (Harbor Code / Agent / Docker / DB / ApiMan)"]
 
-    Kernel -->|"SQLite WAL"| DBs["5 Embedded Databases<br/>core / secrets / ops / ai / audit"]
-    Kernel -->|"Unix Socket"| Agent["harbor-host-agent<br/>Privileged Linux Primitives (PTY / Disks / iptables / systemd / APT)"]
-    Kernel <-->|"Dual Unix Domain Sockets<br/>~20ms Wake · Idle Sleep"| Apps["Full-Stack .hpkg Apps<br/>Harbor Code / Agent / Docker / DB / ApiMan / File..."]
+    Browser -->|Port 81 Shell & Controlled Gateway| Kernel
+    Browser -->|Port 82 Cross-Origin Read-Only Sandbox| Kernel
+    Browser -->|Port 83 Encrypted Ticket Dev Preview| Kernel
+
+    Kernel -->|SQLite WAL| DBs
+    Kernel -->|Unix Socket| Agent
+    Kernel <-->|Dual UDS 20ms Wake & Idle Sleep| Apps
 ```
 
 ### Three-Origin Ports
