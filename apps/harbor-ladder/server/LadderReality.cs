@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 
-namespace Harbor.HostBridge.Ladder;
+namespace Harbor.Ladder.Server;
 
 /// <summary>
 /// 仅向导入端返回固定的 REALITY 参数诊断
@@ -65,7 +65,7 @@ internal static class LadderReality
         var flow = options.GetValueOrDefault("flow", "");
         if (network is not ("tcp" or "grpc") || flow != "" && (flow != "xtls-rprx-vision" || network != "tcp"))
         {
-            throw new LadderRealityException("Reality 支持 TCP 和 gRPC，Vision 仅支持 TCP");
+            throw new LadderRealityException("Reality 支持 TCP 和 gRPC, Vision 仅支持 TCP");
         }
 
         var serverName = options.GetValueOrDefault("servername", node.Server);

@@ -3,12 +3,12 @@
   "id": "harbor-ladder",
   "name": "应用分流",
   "description": "宿主机应用分流代理规则、节点订阅、DNS 路由与实时连接监测软件",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "icon": "harbor:host-ladder",
   "webEntry": "index.html",
   "defaultSize": { "width": 1120, "height": 720 },
   "minSize": { "width": 760, "height": 520 },
-  "capabilities": ["host.network", "cron.schedule", "secrets.read", "audit.write", "notifications.send"],
+  "capabilities": ["host.network", "host.exec", "cron.schedule", "secrets.read", "audit.write", "notifications.send"],
   "aptDependencies": [
     { "package": "iproute2" },
     { "package": "ca-certificates" }
@@ -21,6 +21,25 @@
       "locales": {
         "zh-CN": { "name": "打开应用分流概览", "description": "查看分流运行状态与出站配置" },
         "en-US": { "name": "Open Ladder Overview", "description": "Inspect traffic routing status" }
+      }
+    }
+  ],
+  "services": [
+    {
+      "id": "proxy-status",
+      "name": "应用分流状态",
+      "pathPrefix": "/state",
+      "requiredCapability": "service.harbor-ladder.status",
+      "description": "提供应用分流代理策略与运行状态的只读服务",
+      "locales": {
+        "zh-CN": {
+          "name": "应用分流状态",
+          "description": "提供应用分流代理策略与运行状态的只读服务"
+        },
+        "en-US": {
+          "name": "Ladder Proxy Status",
+          "description": "Read-only service exposing traffic routing policy and runtime status"
+        }
       }
     }
   ],

@@ -2,7 +2,7 @@ using System.IO.Enumeration;
 using System.Net;
 using System.Text.RegularExpressions;
 
-namespace Harbor.HostBridge.Ladder;
+namespace Harbor.Ladder.Server;
 
 /// <summary>
 /// 在宿主服务内试算草稿, 不访问网络和系统进程
@@ -88,7 +88,7 @@ public static class LadderPolicyEvaluator
             .FirstOrDefault(x => Matches(new LadderCondition(x.Kind, x.Value, false), input, sets) == true);
         return rule == null
             ? "默认 · " + string.Join(" / ", policy.DnsPolicy?.Servers ?? [policy.Settings.Resolver])
-            : $"{rule.Kind} · {string.Join(" / ", rule.Servers)} → {rule.Outbound}";
+            : $"{rule.Kind} · {string.Join(" / ", rule.Servers)} -> {rule.Outbound}";
     }
 
     /// <summary>

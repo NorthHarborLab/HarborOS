@@ -1,4 +1,4 @@
-namespace Harbor.HostBridge.Ladder;
+namespace Harbor.Ladder.Server;
 
 /// <summary>
 /// 规则集的可发布快照

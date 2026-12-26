@@ -1,15 +1,15 @@
-using System.Diagnostics;
+using Harbor.AppSdk;
 using System.Globalization;
 using System.Net.Sockets;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace Harbor.HostBridge.Ladder;
+namespace Harbor.Ladder.Server;
 
 /// <summary>
-/// 在守护进程内隔离固定的内核套接字与管理员安装的网络恢复工具
+/// 在应用后端内直接对接本地控制套接字并通过通用 SDK 执行特权控制工具
 /// </summary>
-public static class LadderAgent
+internal static class LadderAgent
 {
     /// <summary>
     /// 仅由管理员读写的发布目录
@@ -20,6 +20,16 @@ public static class LadderAgent
     /// 只允许执行管理员预装的受限命令
     /// </summary>
     private const string Helper = "/opt/harbor/ladder/control";
+
+    /// <summary>
+    /// 管理员预装的分流内核路径
+    /// </summary>
+    private const string CoreBinary = "/opt/harbor/ladder/mihomo";
+
+    /// <summary>
+    /// 分流内核本地控制套接字路径
+    /// </summary>
+    private const string ControlSocket = "/run/harbor-ladder/control.sock";
 
     /// <summary>
     /// 共享固定 Unix 套接字的连接池, 避免每秒采样重复创建处理器
@@ -34,7 +44,7 @@ public static class LadderAgent
             var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
             try
             {
-                await socket.ConnectAsync(new UnixDomainSocketEndPoint("/run/harbor-ladder/control.sock"), token);
+                await socket.ConnectAsync(new UnixDomainSocketEndPoint(ControlSocket), token).ConfigureAwait(false);
                 return new NetworkStream(socket, true);
             }
             catch
@@ -49,22 +59,23 @@ public static class LadderAgent
     /// 读取控制通道或应用经过重编译的配置
     /// </summary>
     /// <param name="request">受限操作参数</param>
-    /// <param name="ct">守护进程取消令牌</param>
+    /// <param name="sdk">通用内核 SDK 客户端</param>
+    /// <param name="ct">请求取消令牌</param>
     /// <returns>恢复状态及所需运行信息</returns>
-    public static async Task<LadderResult> ExecuteAsync(LadderRequest request, CancellationToken ct)
+    public static async Task<LadderResult> ExecuteAsync(LadderRequest request, HarborKernelSdkClient sdk, CancellationToken ct)
     {
-        var installed = File.Exists(Helper) && File.Exists("/opt/harbor/ladder/mihomo");
+        var installed = File.Exists(Helper) && File.Exists(CoreBinary);
         var conflict = "";
         var lines = Array.Empty<string>();
         var delay = 0;
         if (!OperatingSystem.IsLinux())
         {
-            throw new HostBridgeException(503, "ladder_linux", "需要 Linux 宿主");
+            throw new LadderException(503, "ladder_linux", "需要 Linux 宿主");
         }
 
         if (request.Action == "dns-test")
         {
-            return await LadderDnsTest.RunAsync(request, ct);
+            return await LadderDnsTest.RunAsync(request, sdk, ct).ConfigureAwait(false);
         }
 
         if (request.Action is "apply" or "preview" or "apply-v2" or "preview-v2")
@@ -73,14 +84,16 @@ public static class LadderAgent
             lines = config["rules"]!.AsArray().Select(x => x!.ToString()).ToArray();
             if (request.Policy!.Settings.Tun)
             {
-                var occupied = Directory.EnumerateDirectories("/sys/class/net")
-                    .Where(x => File.Exists(Path.Combine(x, "tun_flags")) && Path.GetFileName(x) != "ladder0")
-                    .Select(Path.GetFileName).ToArray();
+                var occupied = Directory.Exists("/sys/class/net")
+                    ? Directory.EnumerateDirectories("/sys/class/net")
+                        .Where(x => File.Exists(Path.Combine(x, "tun_flags")) && Path.GetFileName(x) != "ladder0")
+                        .Select(Path.GetFileName).ToArray()
+                    : [];
                 if (!File.Exists("/dev/net/tun") || occupied.Length != 0)
                 {
                     conflict = "缺少 TUN 或已有其他隧道: " + string.Join(", ", occupied);
                 }
-                else if (Directory.Exists("/sys/class/net/ladder0") && !File.Exists("/run/harbor-ladder/control.sock"))
+                else if (Directory.Exists("/sys/class/net/ladder0") && !File.Exists(ControlSocket))
                 {
                     conflict = "ladder0 已被占用";
                 }
@@ -88,17 +101,17 @@ public static class LadderAgent
 
             if (conflict.Length != 0)
             {
-                throw new HostBridgeException(409, "ladder_tun_conflict", conflict);
+                throw new LadderException(409, "ladder_tun_conflict", conflict);
             }
 
             if (request.Action is "apply" or "apply-v2")
             {
-                await RunAsync(request with { Action = "apply" }, config.ToJsonString(), ct);
+                await RunAsync(request with { Action = "apply" }, config.ToJsonString(), sdk, ct).ConfigureAwait(false);
             }
         }
         else if (request.Action is "confirm" or "rollback" or "stop")
         {
-            await RunAsync(request, "", ct);
+            await RunAsync(request, "", sdk, ct).ConfigureAwait(false);
         }
         else if (request.Action == "logs")
         {
@@ -110,29 +123,29 @@ public static class LadderAgent
         }
         else if (request.Action == "disconnect" && Guid.TryParseExact(request.Target, "D", out var id))
         {
-            await ApiAsync(HttpMethod.Delete, "/connections/" + id, ct);
+            await ApiAsync(HttpMethod.Delete, "/connections/" + id, ct).ConfigureAwait(false);
         }
         else if (request.Action == "test" && Guid.TryParseExact(request.Target, "N", out var node))
         {
             var result = await ApiAsync(HttpMethod.Get, "/proxies/" + node.ToString("N") +
                                                         "/delay?timeout=5000&url=https%3A%2F%2Fwww.gstatic.com%2Fgenerate_204",
-                ct);
+                ct).ConfigureAwait(false);
             delay = result?["delay"]?.GetValue<int>() ?? 0;
         }
         else if (request.Action is not ("state" or "connections" or "sample"))
         {
-            throw new HostBridgeException(400, "ladder_action", "未知分流操作或无效标识");
+            throw new LadderException(400, "ladder_action", "未知分流操作或无效标识");
         }
 
         var message = installed ? "" : "请先安装 Harbor Ladder 内核和控制服务";
         var connections = new List<LadderConnection>();
         JsonNode? snapshot = null;
         var delays = new Dictionary<string, int>();
-        if (installed && File.Exists("/run/harbor-ladder/control.sock"))
+        if (installed && File.Exists(ControlSocket))
         {
             try
             {
-                snapshot = await ApiAsync(HttpMethod.Get, "/connections", ct);
+                snapshot = await ApiAsync(HttpMethod.Get, "/connections", ct).ConfigureAwait(false);
                 if (snapshot?["connections"] is JsonArray active)
                 {
                     foreach (var item in active.Take(1024))
@@ -156,7 +169,7 @@ public static class LadderAgent
                 }
 
                 if (request.Action == "state" &&
-                    (await ApiAsync(HttpMethod.Get, "/proxies", ct))?["proxies"] is JsonObject proxies)
+                    (await ApiAsync(HttpMethod.Get, "/proxies", ct).ConfigureAwait(false))?["proxies"] is JsonObject proxies)
                 {
                     foreach (var (key, proxy) in proxies)
                     {
@@ -167,7 +180,7 @@ public static class LadderAgent
                     }
                 }
             }
-            catch (HostBridgeException)
+            catch (LadderException)
             {
                 message = "内核控制通道暂不可用";
             }
@@ -196,43 +209,40 @@ public static class LadderAgent
         try
         {
             using var call = new HttpRequestMessage(method, "http://localhost" + path);
-            using var response = await ControlClient.SendAsync(call, ct);
+            using var response = await ControlClient.SendAsync(call, ct).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
-            return method == HttpMethod.Delete ? null : JsonNode.Parse(await response.Content.ReadAsByteArrayAsync(ct));
+            return method == HttpMethod.Delete ? null : JsonNode.Parse(await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false));
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or SocketException)
         {
-            throw new HostBridgeException(502, "ladder_control", "内核不可用或请求超时");
+            throw new LadderException(502, "ladder_control", "内核不可用或请求超时", ex);
         }
     }
 
     /// <summary>
-    /// 通过私有输入管道传递编译产物, 仅回传固定错误信息
+    /// 通过通用内核 SDK 宿主机执行能力调用管理员预装的控制工具
     /// </summary>
     /// <param name="request">已校验操作</param>
-    /// <param name="config">内核 JSON</param>
+    /// <param name="config">内核 JSON (非空时通过标准输入传递)</param>
+    /// <param name="sdk">通用内核 SDK 客户端</param>
     /// <param name="ct">调用取消信号</param>
     /// <returns>控制工具完成任务</returns>
-    private static async Task RunAsync(LadderRequest request, string config, CancellationToken ct)
+    private static async Task RunAsync(LadderRequest request, string config, HarborKernelSdkClient sdk, CancellationToken ct)
     {
         if (!File.Exists(Helper))
         {
-            throw new HostBridgeException(503, "ladder_install", "尚未安装 Ladder 服务");
+            throw new LadderException(503, "ladder_install", "尚未安装 Ladder 服务");
         }
 
-        using var process = Process.Start(new ProcessStartInfo(Helper)
+        string[] args = [request.Action, request.Version.ToString(CultureInfo.InvariantCulture), request.Target];
+        var (exitCode, _, _) = config.Length > 0
+            ? await LadderProcessBridge.RunWithStdinAsync(sdk, Helper, args, config, timeoutSeconds: 30, ct).ConfigureAwait(false)
+            : await LadderProcessBridge.RunCommandAsync(sdk, Helper, args, timeoutSeconds: 30, ct).ConfigureAwait(false);
+
+        if (exitCode != 0)
         {
-            ArgumentList = { request.Action, request.Version.ToString(CultureInfo.InvariantCulture), request.Target },
-            UseShellExecute = false,
-            RedirectStandardInput = true
-        }) ?? throw new HostBridgeException(503, "ladder_launch", "无法调用控制服务");
-        await process.StandardInput.WriteAsync(config.AsMemory(), ct);
-        process.StandardInput.Close();
-        await process.WaitForExitAsync(ct);
-        if (process.ExitCode != 0)
-        {
-            throw new HostBridgeException(409, "ladder_control_failed",
-                process.ExitCode == 10 ? "存在未确认网络变更或确认已过期" : "内核检查或网络变更失败, 请查看运行日志");
+            throw new LadderException(409, "ladder_control_failed",
+                exitCode == 10 ? "存在未确认网络变更或确认已过期" : "内核检查或网络变更失败, 请查看运行日志");
         }
     }
 }

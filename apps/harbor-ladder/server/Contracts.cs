@@ -572,6 +572,7 @@ public sealed record LadderErrorDto(
 [JsonSerializable(typeof(LadderDnsTestDto))]
 [JsonSerializable(typeof(LadderStatusResponse))]
 [JsonSerializable(typeof(LadderErrorDto))]
+[JsonSerializable(typeof(LadderProcessFrame))]
 [JsonSerializable(typeof(string[]))]
 [JsonSerializable(typeof(int))]
 [JsonSerializable(typeof(Dictionary<string, int>))]
