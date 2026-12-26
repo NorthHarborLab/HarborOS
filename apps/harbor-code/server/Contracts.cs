@@ -430,6 +430,49 @@ public sealed record CodeGitDiffDto(
     bool Truncated);
 
 /// <summary>
+/// 描述 Git 单行归属追踪记录
+/// </summary>
+/// <param name="Line">从 1 开始的行号</param>
+/// <param name="Sha">完整提交哈希</param>
+/// <param name="ShortSha">缩写提交哈希</param>
+/// <param name="Author">提交作者名称</param>
+/// <param name="AuthorTimeUnix">作者提交时间戳 (Unix 秒)</param>
+/// <param name="Summary">提交首行摘要</param>
+/// <param name="Uncommitted">是否为尚未提交的本地修改</param>
+public sealed record CodeGitBlameLineDto(
+    int Line,
+    string Sha,
+    string ShortSha,
+    string Author,
+    long AuthorTimeUnix,
+    string Summary,
+    bool Uncommitted);
+
+/// <summary>
+/// 描述单文件 Git 逐行归属追踪响应
+/// </summary>
+/// <param name="Path">规范化相对文件路径</param>
+/// <param name="IsTracked">文件是否受 Git 跟踪且存在有效归属数据</param>
+/// <param name="Lines">逐行归属明细数组</param>
+public sealed record CodeGitBlameResultDto(
+    string Path,
+    bool IsTracked,
+    CodeGitBlameLineDto[] Lines);
+
+/// <summary>
+/// 描述单文件在当前 Git HEAD 提交中的原始内容响应
+/// </summary>
+/// <param name="Path">规范化相对文件路径</param>
+/// <param name="IsGitRepository">工作区是否为 Git 仓库</param>
+/// <param name="ExistsInHead">文件是否存在于当前 HEAD 提交</param>
+/// <param name="Content">HEAD 中的 UTF-8 文本内容</param>
+public sealed record CodeGitHeadContentDto(
+    string Path,
+    bool IsGitRepository,
+    bool ExistsInHead,
+    string Content);
+
+/// <summary>
 /// 描述 Git 提交结果
 /// </summary>
 /// <param name="WorkspaceId">工作区标识</param>
@@ -1121,6 +1164,9 @@ public sealed record CodeCommitDraftResultDto(
 [JsonSerializable(typeof(CodeGitFileStatusDto))]
 [JsonSerializable(typeof(CodeGitStatusDto))]
 [JsonSerializable(typeof(CodeGitDiffDto))]
+[JsonSerializable(typeof(CodeGitBlameLineDto))]
+[JsonSerializable(typeof(CodeGitBlameResultDto))]
+[JsonSerializable(typeof(CodeGitHeadContentDto))]
 [JsonSerializable(typeof(CodeGitCommitResultDto))]
 [JsonSerializable(typeof(CodeGitBranchItemDto))]
 [JsonSerializable(typeof(CodeGitBranchListDto))]

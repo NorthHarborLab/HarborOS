@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Harbor.Code.Server;
@@ -13,6 +14,16 @@ internal static class GitService
     /// 客户端可显示的最大差异字符数
     /// </summary>
     private const int MaxDiffChars = 250000;
+
+    /// <summary>
+    /// 单文件逐行归属追踪允许的最大文件字节数 (2 MiB)
+    /// </summary>
+    private const long MaxBlameFileBytes = 2 * 1024 * 1024;
+
+    /// <summary>
+    /// 单文件逐行归属追踪允许解析的最大行数
+    /// </summary>
+    private const int MaxBlameLines = 20000;
 
     /// <summary>
     /// 使用单元分隔符保留提交主题中的空格
@@ -457,6 +468,334 @@ internal static class GitService
     /// <param name="text">待解析文本</param>
     /// <returns>返回给客户端的差异内容</returns>
     private static string LimitDiff(string text) => text.Length > MaxDiffChars ? text[..MaxDiffChars] : text;
+
+    /// <summary>
+    /// 校验客户端传入的相对文件路径格式并拒绝越界或选项前缀
+    /// </summary>
+    /// <param name="path">待校验的相对文件路径</param>
+    /// <returns>保留文件名原始字符的规范化相对路径</returns>
+    internal static string ValidateRelativeGitPath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            throw new ArgumentException("文件路径不能为空");
+        }
+
+        if (path.Contains('\0'))
+        {
+            throw new ArgumentException("文件路径无效");
+        }
+
+        // 同时检查两种分隔符的越界路径, 在 Unix 上保留文件名中的反斜杠和首尾空格
+        var normalized = path.Replace('\\', '/');
+        if (Path.IsPathRooted(normalized) || normalized.Split('/').Contains(".."))
+        {
+            throw new ArgumentException("路径必须位于根目录内");
+        }
+
+        var relative = OperatingSystem.IsWindows() ? normalized : path;
+        var segments = relative.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var collapsed = string.Join('/', segments.Where(static segment => segment != "."));
+        if (collapsed.Length >= 3 && char.IsAsciiLetter(collapsed[0]) && collapsed[1] == ':' && collapsed[2] is '/' or '\\')
+        {
+            throw new ArgumentException("路径必须位于根目录内");
+        }
+
+        if (string.IsNullOrWhiteSpace(collapsed) || collapsed.StartsWith('-'))
+        {
+            throw new ArgumentException("文件路径无效");
+        }
+
+        return collapsed;
+    }
+
+    /// <summary>
+    /// 结合工作区根目录校验子路径安全性并保留 Git 文件名
+    /// </summary>
+    /// <param name="rootPath">工作区根目录</param>
+    /// <param name="path">相对文件路径</param>
+    /// <returns>绝对路径与规范化相对路径元组</returns>
+    private static (string FullPath, string GitRelativePath) ResolveSafeGitPath(string rootPath, string? path)
+    {
+        var validated = ValidateRelativeGitPath(path);
+        try
+        {
+            var fullPath = WorkspaceFileService.ResolveChild(rootPath, validated, allowLeafLink: true);
+            return (fullPath, validated);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            throw new ArgumentException(ex.Message, ex);
+        }
+    }
+
+    /// <summary>
+    /// 读取单文件的逐行 Git 归属信息, 对非仓库, 未跟踪, 空文件或超大文件优雅返回空结果
+    /// </summary>
+    /// <param name="rootPath">工作区根目录</param>
+    /// <param name="path">相对文件路径</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>逐行归属结果</returns>
+    internal static async Task<CodeGitBlameResultDto> GetBlameAsync(string rootPath, string? path, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var (fullPath, gitRelativePath) = ResolveSafeGitPath(rootPath, path);
+        if (!Directory.Exists(rootPath) || HostProcessRunner.ResolveGitBinary() is null)
+        {
+            return new CodeGitBlameResultDto(gitRelativePath, false, []);
+        }
+
+        // Git 追踪的是末级符号链接自身, 不探测链接目标
+        var fileInfo = new FileInfo(fullPath);
+        if (fileInfo.LinkTarget is null && (!fileInfo.Exists || fileInfo.Length <= 0 || fileInfo.Length > MaxBlameFileBytes))
+        {
+            return new CodeGitBlameResultDto(gitRelativePath, false, []);
+        }
+
+        // 索引可能仅包含同名目录的子文件, 按完整路径匹配首条记录并排除子模块
+        var tracked = await RunAsync(rootPath, ct, "ls-files", "--stage", "-z", "--", gitRelativePath);
+        var pathStart = tracked.Stdout.IndexOf('\t') + 1;
+        if (tracked.ExitCode != 0 || pathStart == 0 || tracked.Stdout.StartsWith("160000 ", StringComparison.Ordinal) ||
+            !tracked.Stdout.AsSpan(pathStart).StartsWith(gitRelativePath + '\0', StringComparison.Ordinal))
+        {
+            return new CodeGitBlameResultDto(gitRelativePath, false, []);
+        }
+
+        var lineRange = $"1,{MaxBlameLines.ToString(CultureInfo.InvariantCulture)}";
+        var result = await RunAsync(rootPath, ct, "blame", "--line-porcelain", "--no-textconv", "--encoding=UTF-8", "-L", lineRange, "--", gitRelativePath);
+        if (result.ExitCode != 0 || string.IsNullOrEmpty(result.Stdout))
+        {
+            return new CodeGitBlameResultDto(gitRelativePath, false, []);
+        }
+
+        var lines = ParseBlamePorcelain(result.Stdout, MaxBlameLines);
+        return new CodeGitBlameResultDto(gitRelativePath, lines.Length > 0, lines);
+    }
+
+    /// <summary>
+    /// 高效解析 git blame --line-porcelain 输出文本并构造逐行归属数组
+    /// </summary>
+    /// <param name="output">原始 porcelain 标准输出</param>
+    /// <param name="maxLines">最大返回行数上限</param>
+    /// <returns>解析后的归属行数组</returns>
+    internal static CodeGitBlameLineDto[] ParseBlamePorcelain(string output, int maxLines)
+    {
+        if (string.IsNullOrEmpty(output) || maxLines <= 0)
+        {
+            return [];
+        }
+
+        var lines = new List<CodeGitBlameLineDto>();
+        var metadataCache = new Dictionary<string, (string Author, long AuthorTimeUnix, string Summary)>(StringComparer.Ordinal);
+        string? currentSha = null;
+        var currentLine = 0;
+        var currentAuthor = string.Empty;
+        long currentAuthorTime = 0;
+        var currentSummary = string.Empty;
+        var hasAuthor = false;
+        var hasAuthorTime = false;
+        var hasSummary = false;
+
+        var span = output.AsSpan();
+        while (!span.IsEmpty && lines.Count < maxLines)
+        {
+            var newlineIndex = span.IndexOf('\n');
+            ReadOnlySpan<char> rawLine;
+            if (newlineIndex < 0)
+            {
+                rawLine = span;
+                span = ReadOnlySpan<char>.Empty;
+            }
+            else
+            {
+                rawLine = span[..newlineIndex];
+                span = span[(newlineIndex + 1)..];
+            }
+
+            if (currentSha is null)
+            {
+                var header = rawLine.TrimEnd('\r');
+                if (header.IsEmpty)
+                {
+                    continue;
+                }
+
+                var firstSpace = header.IndexOf(' ');
+                if (firstSpace is not (40 or 64) || !IsHexSpan(header[..firstSpace]))
+                {
+                    continue;
+                }
+
+                currentSha = header[..firstSpace].ToString();
+                currentLine = ParseBlameFinalLineNumber(header[(firstSpace + 1)..], lines.Count + 1);
+                currentAuthor = string.Empty;
+                currentAuthorTime = 0;
+                currentSummary = string.Empty;
+                hasAuthor = false;
+                hasAuthorTime = false;
+                hasSummary = false;
+                continue;
+            }
+
+            if (!rawLine.IsEmpty && rawLine[0] == '\t')
+            {
+                if ((!hasAuthor || !hasAuthorTime || !hasSummary) && metadataCache.TryGetValue(currentSha, out var cached))
+                {
+                    if (!hasAuthor)
+                    {
+                        currentAuthor = cached.Author;
+                    }
+
+                    if (!hasAuthorTime)
+                    {
+                        currentAuthorTime = cached.AuthorTimeUnix;
+                    }
+
+                    if (!hasSummary)
+                    {
+                        currentSummary = cached.Summary;
+                    }
+                }
+
+                if (hasAuthor || hasAuthorTime || hasSummary)
+                {
+                    metadataCache[currentSha] = (currentAuthor, currentAuthorTime, currentSummary);
+                }
+
+                var uncommitted = !currentSha.AsSpan().ContainsAnyExcept('0');
+                lines.Add(new CodeGitBlameLineDto(
+                    currentLine,
+                    currentSha,
+                    currentSha[..7],
+                    currentAuthor,
+                    currentAuthorTime,
+                    currentSummary,
+                    uncommitted));
+                currentSha = null;
+                continue;
+            }
+
+            var meta = rawLine.TrimEnd('\r');
+            if (meta.StartsWith("author ", StringComparison.Ordinal))
+            {
+                currentAuthor = meta[7..].ToString();
+                hasAuthor = true;
+            }
+            else if (meta.StartsWith("author-time ", StringComparison.Ordinal))
+            {
+                if (long.TryParse(meta[12..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedUnix))
+                {
+                    currentAuthorTime = parsedUnix;
+                    hasAuthorTime = true;
+                }
+            }
+            else if (meta.StartsWith("summary ", StringComparison.Ordinal))
+            {
+                currentSummary = meta[8..].ToString();
+                hasSummary = true;
+            }
+        }
+
+        return lines.ToArray();
+    }
+
+    /// <summary>
+    /// 从 blame 头部行剩余片段中解析目标行号
+    /// </summary>
+    /// <param name="afterSha">提交哈希后的头部文本切片</param>
+    /// <param name="fallbackLine">解析失败时的回退行号</param>
+    /// <returns>从 1 开始的目标文件行号</returns>
+    private static int ParseBlameFinalLineNumber(ReadOnlySpan<char> afterSha, int fallbackLine)
+    {
+        var secondSpace = afterSha.IndexOf(' ');
+        if (secondSpace < 0)
+        {
+            return fallbackLine;
+        }
+
+        var afterOrigLine = afterSha[(secondSpace + 1)..];
+        var thirdSpace = afterOrigLine.IndexOf(' ');
+        var finalLineSpan = thirdSpace < 0 ? afterOrigLine : afterOrigLine[..thirdSpace];
+        if (int.TryParse(finalLineSpan, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) && parsed > 0)
+        {
+            return parsed;
+        }
+
+        return fallbackLine;
+    }
+
+    /// <summary>
+    /// 判断字符切片是否全部由十六进制数字组成
+    /// </summary>
+    /// <param name="span">待检查的字符切片</param>
+    /// <returns>是否全为十六进制字符</returns>
+    private static bool IsHexSpan(ReadOnlySpan<char> span)
+    {
+        if (span.IsEmpty)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < span.Length; i++)
+        {
+            if (!char.IsAsciiHexDigit(span[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// 读取指定文件在当前 HEAD 提交中的 UTF-8 文本内容, 对非仓库, 空提交或新文件优雅返回空内容
+    /// </summary>
+    /// <param name="rootPath">工作区根目录</param>
+    /// <param name="path">相对文件路径</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>HEAD 文件原始内容响应</returns>
+    internal static async Task<CodeGitHeadContentDto> GetHeadContentAsync(string rootPath, string? path, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var (_, gitRelativePath) = ResolveSafeGitPath(rootPath, path);
+        if (!Directory.Exists(rootPath) || HostProcessRunner.ResolveGitBinary() is null)
+        {
+            return new CodeGitHeadContentDto(gitRelativePath, false, false, string.Empty);
+        }
+
+        var repoProbe = await RunAsync(rootPath, ct, "rev-parse", "--is-inside-work-tree");
+        if (repoProbe.ExitCode != 0 || repoProbe.Stdout.Trim() != "true")
+        {
+            return new CodeGitHeadContentDto(gitRelativePath, false, false, string.Empty);
+        }
+
+        // ls-tree 按工作区相对路径查找, 即使工作区位于仓库子目录或磁盘文件类型已改变
+        var entry = await RunAsync(rootPath, ct, "ls-tree", "-l", "-z", "HEAD", "--", gitRelativePath);
+        // 只解析文件名之前的模式, 类型, 对象哈希和字节数, 排除目录及子模块
+        var separator = entry.Stdout.IndexOf('\t');
+        var fields = separator < 0 ? [] : entry.Stdout[..separator].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (entry.ExitCode != 0 || fields.Length != 4 || fields[1] != "blob" ||
+            !long.TryParse(fields[3], NumberStyles.None, CultureInfo.InvariantCulture, out var size))
+        {
+            return new CodeGitHeadContentDto(gitRelativePath, true, false, string.Empty);
+        }
+
+        // 固定已验证的 HEAD 文件对象, 避免读取期间分支切换导致对象类型或内容变化
+        var result = await RunAsync(rootPath, ct, "show", "--no-textconv", fields[2], "--");
+        if (result.ExitCode != 0)
+        {
+            return new CodeGitHeadContentDto(gitRelativePath, true, false, string.Empty);
+        }
+
+        // 进程的标准输出读取器会移除开头的 UTF-8 BOM, 根据原始字节数恢复
+        var content = result.Stdout;
+        if (size == (long)Encoding.UTF8.GetByteCount(content) + Encoding.UTF8.Preamble.Length)
+        {
+            content = "\uFEFF" + content;
+        }
+
+        return new CodeGitHeadContentDto(gitRelativePath, true, true, content);
+    }
 
     /// <summary>
     /// 读取分支及其签出的工作树并排除符号引用

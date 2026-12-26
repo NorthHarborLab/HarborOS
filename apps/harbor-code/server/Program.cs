@@ -74,7 +74,7 @@ internal static class Program
 
         async Task<HarborSdkSharedWorkspace> EnsureWorkspaceAsync(string rootPath, CancellationToken ct)
         {
-            var normalized = Path.GetFullPath(rootPath).TrimEnd(Path.DirectorySeparatorChar);
+            var normalized = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootPath));
             var existing = (await sdk.ListSharedWorkspacesAsync(ct).ConfigureAwait(false)).Items
                 .FirstOrDefault(w => string.Equals(w.RootPath, normalized, StringComparison.Ordinal));
             if (existing is not null)
@@ -110,6 +110,44 @@ internal static class Program
             }
 
             throw new ArgumentException("工作区不存在");
+        }
+
+        async Task<(HarborSdkSharedWorkspace? Workspace, string Path)> ResolveGitFileAsync(HttpContext ctx)
+        {
+            var query = ctx.Request.Query;
+            var path = query["path"].ToString();
+            var safePath = GitService.ValidateRelativeGitPath(string.IsNullOrWhiteSpace(path) ? query["relativePath"].ToString() : path);
+            var workspaceId = query["workspaceId"].ToString();
+            var rootPath = query["rootPath"].ToString();
+            var ct = ctx.RequestAborted;
+            if (!string.IsNullOrWhiteSpace(workspaceId))
+            {
+                var matched = await FindWorkspaceAsync(workspaceId, ct).ConfigureAwait(false);
+                if (matched is not null)
+                {
+                    return (matched, safePath);
+                }
+
+                if (Path.IsPathFullyQualified(workspaceId) && Directory.Exists(workspaceId))
+                {
+                    rootPath = workspaceId;
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(rootPath))
+            {
+                if (!Path.IsPathFullyQualified(rootPath))
+                {
+                    throw new ArgumentException("工作区根路径必须为绝对路径");
+                }
+
+                if (Directory.Exists(rootPath))
+                {
+                    return (await EnsureWorkspaceAsync(rootPath, ct).ConfigureAwait(false), safePath);
+                }
+            }
+
+            return (null, safePath);
         }
 
         app.MapGet("/status", (RequestDelegate)(async ctx =>
@@ -487,6 +525,30 @@ internal static class Program
             }
 
             await Results.Json(await GitService.GetDiffAsync(ws.Id, ws.RootPath, path, staged, ctx.RequestAborted), json.CodeGitDiffDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapGet("/git/blame", (RequestDelegate)(async ctx =>
+        {
+            var (ws, safePath) = await ResolveGitFileAsync(ctx);
+            if (ws is null)
+            {
+                await Results.Json(new CodeGitBlameResultDto(safePath, false, []), json.CodeGitBlameResultDto).ExecuteAsync(ctx);
+                return;
+            }
+
+            await Results.Json(await GitService.GetBlameAsync(ws.RootPath, safePath, ctx.RequestAborted), json.CodeGitBlameResultDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapGet("/git/head-content", (RequestDelegate)(async ctx =>
+        {
+            var (ws, safePath) = await ResolveGitFileAsync(ctx);
+            if (ws is null)
+            {
+                await Results.Json(new CodeGitHeadContentDto(safePath, false, false, string.Empty), json.CodeGitHeadContentDto).ExecuteAsync(ctx);
+                return;
+            }
+
+            await Results.Json(await GitService.GetHeadContentAsync(ws.RootPath, safePath, ctx.RequestAborted), json.CodeGitHeadContentDto).ExecuteAsync(ctx);
         }));
 
         app.MapPost("/git/stage", (RequestDelegate)(async ctx =>
