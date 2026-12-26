@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "id": "secret-management",
+  "name": "密钥管理",
+  "description": "管理加密密钥、单次解密与软件包借用白名单",
+  "version": "1.2.5",
+  "icon": "harbor:secret-management",
+  "webEntry": "index.html",
+  "defaultSize": {
+    "width": 1120,
+    "height": 720
+  },
+  "minSize": {
+    "width": 820,
+    "height": 520
+  },
+  "capabilities": [
+    "secret.vault/read",
+    "secret.vault/reveal",
+    "secret.vault/create",
+    "secret.vault/edit",
+    "secret.vault/export",
+    "secret.vault/delete",
+    "secret.vault/manage-device"
+  ],
+  "backend": null,
+  "locales": {
+    "zh-CN": {
+      "name": "密钥管理",
+      "description": "管理加密密钥、单次解密与软件包借用白名单"
+    },
+    "en-US": {
+      "name": "Secret Vault",
+      "description": "Encrypted secrets and app credential allowlists"
+    }
+  }
+}

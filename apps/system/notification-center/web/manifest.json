@@ -1,0 +1,21 @@
+{
+  "id": "notification-center",
+  "packageName": "@harbor/notification-center",
+  "name": "通知中心",
+  "description": "查看系统消息与业务通知",
+  "icon": "Mail",
+  "version": "1.0.1",
+  "entryUrl": "http://127.0.0.1:5682/",
+  "protocolVersion": 1,
+  "permissions": ["notification.inbox/read"],
+  "optionalPermissions": ["notification.inbox/mark-read"],
+  "notificationScope": "inbox",
+  "defaultSize": {
+    "width": 960,
+    "height": 640
+  },
+  "minSize": {
+    "width": 640,
+    "height": 440
+  }
+}

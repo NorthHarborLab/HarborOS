@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "id": "user-management",
+  "name": "用户管理",
+  "description": "管理系统账号、Sudo 提权与可用软件授权开关",
+  "version": "1.2.0",
+  "icon": "harbor:user-management",
+  "webEntry": "index.html",
+  "defaultSize": {
+    "width": 1100,
+    "height": 720
+  },
+  "minSize": {
+    "width": 800,
+    "height": 520
+  },
+  "capabilities": [
+    "identity.person/read",
+    "identity.person/create",
+    "identity.person/edit",
+    "identity.person/archive",
+    "identity.person/reset-password",
+    "identity.person/reset-mfa",
+    "identity.person/unlock",
+    "identity.session/read",
+    "identity.session/revoke",
+    "identity.device/read",
+    "identity.device/revoke"
+  ],
+  "backend": null,
+  "locales": {
+    "zh-CN": {
+      "name": "用户管理",
+      "description": "管理系统账号、Sudo 提权与可用软件授权开关"
+    },
+    "en-US": {
+      "name": "User Management",
+      "description": "Manage system accounts, Sudo privileges and allowed apps"
+    }
+  }
+}

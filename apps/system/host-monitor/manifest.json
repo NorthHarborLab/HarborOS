@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "id": "host-monitor",
+  "name": "资源监控",
+  "description": "实时监控 CPU、内存、磁盘、网卡与进程状态",
+  "version": "1.2.1",
+  "icon": "harbor:host-monitor",
+  "webEntry": "index.html",
+  "defaultSize": {
+    "width": 1220,
+    "height": 780
+  },
+  "minSize": {
+    "width": 920,
+    "height": 600
+  },
+  "capabilities": [
+    "host.monitor/read",
+    "host.monitor/manage"
+  ],
+  "backend": null,
+  "locales": {
+    "zh-CN": {
+      "name": "资源监控",
+      "description": "实时监控 CPU、内存、磁盘、网卡与进程状态"
+    },
+    "en-US": {
+      "name": "Harbor Resources",
+      "description": "Live CPU, memory, disk, network and process monitor"
+    }
+  },
+  "widgets": [
+    {
+      "id": "resource-monitor",
+      "name": "资源监控",
+      "icon": "harbor:host-monitor",
+      "defaultSize": {
+        "columns": 3,
+        "rows": 2
+      },
+      "minSize": {
+        "columns": 2,
+        "rows": 2
+      },
+      "maxSize": {
+        "columns": 6,
+        "rows": 4
+      },
+      "popover": {
+        "width": 420,
+        "height": 460
+      },
+      "locales": {
+        "zh-CN": {
+          "name": "资源监控",
+          "description": "实时监控 CPU、内存、磁盘、网卡与进程状态"
+        },
+        "en-US": {
+          "name": "Resource Monitor",
+          "description": "Live CPU, memory, disk, network and process monitor"
+        }
+      }
+    }
+  ]
+}

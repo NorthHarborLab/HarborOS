@@ -1,0 +1,26 @@
+{
+  "id": "notification-channels",
+  "packageName": "@harbor/notification-channels",
+  "menuId": "notification.channel",
+  "name": "通知配置",
+  "description": "维护全局外部通知发送渠道与按通知级别的目标用户分配策略",
+  "icon": "harbor:notification-channels",
+  "version": "1.0.48",
+  "entry": "index.html",
+  "protocolVersion": 1,
+  "permissions": ["notification.channel/read"],
+  "optionalPermissions": [
+    "notification.channel/edit",
+    "notification.channel/test",
+    "secret.vault/read"
+  ],
+  "notificationManagement": "channels",
+  "defaultSize": {
+    "width": 1240,
+    "height": 760
+  },
+  "minSize": {
+    "width": 860,
+    "height": 540
+  }
+}

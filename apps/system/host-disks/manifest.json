@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "id": "host-disks",
+  "name": "磁盘管理",
+  "description": "物理磁盘分区、挂载、SMART 健康与阵列管理",
+  "version": "1.0.0",
+  "icon": "harbor:host-disks",
+  "webEntry": "index.html",
+  "defaultSize": {
+    "width": 1320,
+    "height": 820
+  },
+  "minSize": {
+    "width": 920,
+    "height": 560
+  },
+  "capabilities": [
+    "host.disk/read",
+    "host.disk/smart",
+    "host.disk/smart-test",
+    "host.disk/mount",
+    "host.disk/partition",
+    "host.disk/format",
+    "host.disk/raid",
+    "host.disk/raid-destroy",
+    "host.disk/luks-unlock",
+    "host.disk/luks-keyslot",
+    "host.disk/luks-header-export",
+    "host.disk/luks-auto-unlock",
+    "host.disk/settings"
+  ],
+  "backend": null,
+  "locales": {
+    "zh-CN": {
+      "name": "磁盘管理",
+      "description": "物理磁盘分区、挂载、SMART 健康与阵列管理"
+    },
+    "en-US": {
+      "name": "Harbor Disks",
+      "description": "Disk partitions, SMART health, LUKS2 and MD RAID"
+    }
+  }
+}

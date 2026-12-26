@@ -1,0 +1,29 @@
+{
+  "id": "host-disks",
+  "packageName": "@harbor/host-disks",
+  "version": "1.0.0",
+  "name": "Harbor Disks",
+  "description": "支持物理磁盘分区扩容、受控持久化挂载、MD 软阵列管理与故障恢复、LUKS2 密钥托管自动解锁及中文 SMART 健康数据库的主机存储中心",
+  "menuId": "host.disk",
+  "icon": "harbor:host-disks",
+  "entry": "index.html",
+  "protocolVersion": 1,
+  "hostDisks": true,
+  "permissions": ["host.disk/read"],
+  "optionalPermissions": [
+    "host.disk/smart",
+    "host.disk/smart-test",
+    "host.disk/mount",
+    "host.disk/partition",
+    "host.disk/format",
+    "host.disk/raid",
+    "host.disk/raid-destroy",
+    "host.disk/luks-unlock",
+    "host.disk/luks-keyslot",
+    "host.disk/luks-header-export",
+    "host.disk/luks-auto-unlock",
+    "host.disk/settings"
+  ],
+  "defaultSize": { "width": 1320, "height": 820 },
+  "minSize": { "width": 920, "height": 560 }
+}

@@ -1,0 +1,74 @@
+html,
+body,
+#app {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family:
+    "Segoe UI Variable",
+    "Segoe UI",
+    "PingFang SC",
+    "Microsoft YaHei",
+    system-ui,
+    sans-serif;
+}
+
+.store-bootstrap-error {
+  margin: 24px;
+  padding: 12px 14px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--danger, #c42b1c) 14%, transparent);
+  color: var(--danger, #c42b1c);
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--control);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.button:hover:not(:disabled) {
+  background: var(--control-hover);
+}
+.button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.button.danger {
+  border-color: var(--danger, #c42b1c);
+  color: var(--danger, #c42b1c);
+}
+.table-row-actions {
+  display: flex;
+  gap: 6px;
+}
+.table-row-action {
+  padding: 3px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--control);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.table-row-action:hover:not(:disabled) {
+  background: var(--control-hover);
+}
+.table-row-action.danger {
+  color: var(--danger, #c42b1c);
+}

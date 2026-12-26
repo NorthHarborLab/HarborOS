@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "ai-settings",
+  "name": "AI 配置",
+  "description": "接入 AI 供应商并统一管理模型路由与计费规则",
+  "version": "1.0.54",
+  "icon": "harbor:ai-settings",
+  "webEntry": "index.html",
+  "defaultSize": {
+    "width": 1180,
+    "height": 720
+  },
+  "minSize": {
+    "width": 820,
+    "height": 520
+  },
+  "capabilities": [
+    "ai.settings/read",
+    "ai.settings/edit",
+    "ai.model/read"
+  ],
+  "backend": null,
+  "locales": {
+    "zh-CN": {
+      "name": "AI 配置",
+      "description": "接入 AI 供应商并统一管理模型路由与计费规则"
+    },
+    "en-US": {
+      "name": "AI Settings",
+      "description": "AI providers, model routes and pricing rules"
+    }
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "id": "ai-invocations",
+  "name": "调用与用量",
+  "description": "查询 AI 调用账本与桌面余量监控小组件",
+  "version": "1.0.52",
+  "icon": "harbor:ai-invocations",
+  "webEntry": "index.html",
+  "defaultSize": {
+    "width": 1280,
+    "height": 780
+  },
+  "minSize": {
+    "width": 840,
+    "height": 520
+  },
+  "capabilities": [
+    "ai.invocation/read",
+    "ai.usage/read"
+  ],
+  "backend": null,
+  "locales": {
+    "zh-CN": {
+      "name": "调用与用量",
+      "description": "查询 AI 调用账本与桌面余量监控小组件"
+    },
+    "en-US": {
+      "name": "AI Usage",
+      "description": "AI invocation ledger and usage widget"
+    }
+  },
+  "widgets": [
+    {
+      "id": "ai-usage-monitor",
+      "name": "AI 余量与账单",
+      "icon": "Gauge",
+      "defaultSize": {
+        "columns": 4,
+        "rows": 3
+      },
+      "minSize": {
+        "columns": 3,
+        "rows": 2
+      },
+      "maxSize": {
+        "columns": 6,
+        "rows": 4
+      },
+      "popover": {
+        "width": 460,
+        "height": 540
+      },
+      "locales": {
+        "zh-CN": {
+          "name": "AI 余量与账单",
+          "description": "查询 AI 调用账本与桌面余量监控小组件"
+        },
+        "en-US": {
+          "name": "AI Usage",
+          "description": "AI invocation ledger and usage widget"
+        }
+      }
+    }
+  ]
+}

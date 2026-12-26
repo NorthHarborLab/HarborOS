@@ -1,0 +1,35 @@
+{
+  "id": "user-management",
+  "packageName": "@harbor/user-management",
+  "menuId": "identity.person",
+  "name": "用户管理",
+  "description": "管理系统用户的账号、资料、访问权限、会话与信任设备",
+  "icon": "harbor:user-management",
+  "version": "1.2.0",
+  "entry": "index.html",
+  "protocolVersion": 1,
+  "permissions": ["identity.person/read"],
+  "optionalPermissions": [
+    "identity.person/create",
+    "identity.person/edit",
+    "identity.person/archive",
+    "identity.person/reset-password",
+    "identity.person/reset-mfa",
+    "identity.person/unlock",
+    "identity.person/create-highest",
+    "identity.role/read",
+    "identity.session/read",
+    "identity.session/revoke",
+    "identity.device/read",
+    "identity.device/revoke"
+  ],
+  "userManagement": true,
+  "defaultSize": {
+    "width": 1100,
+    "height": 720
+  },
+  "minSize": {
+    "width": 800,
+    "height": 520
+  }
+}

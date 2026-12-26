@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "host-services",
+  "name": "系统服务",
+  "description": "管理宿主机 systemd 服务状态与单元日志",
+  "version": "1.2.2",
+  "icon": "harbor:host-services",
+  "webEntry": "index.html",
+  "defaultSize": {
+    "width": 1240,
+    "height": 760
+  },
+  "minSize": {
+    "width": 860,
+    "height": 540
+  },
+  "capabilities": [
+    "host.service/read",
+    "host.service/control"
+  ],
+  "backend": null,
+  "locales": {
+    "zh-CN": {
+      "name": "系统服务",
+      "description": "管理宿主机 systemd 服务状态与单元日志"
+    },
+    "en-US": {
+      "name": "Harbor Services",
+      "description": "Manage systemd units and view journal logs"
+    }
+  }
+}

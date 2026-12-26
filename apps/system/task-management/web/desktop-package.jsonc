@@ -1,0 +1,31 @@
+{
+  "id": "task-management",
+  "packageName": "@harbor/task-management",
+  "menuId": "task.schedule",
+  "name": "任务管理",
+  "description": "管理周期任务、执行器与执行历史",
+  "icon": "harbor:task-management",
+  "version": "1.2.6",
+  "entry": "index.html",
+  "protocolVersion": 1,
+  "permissions": ["task.schedule/read"],
+  "optionalPermissions": [
+    "task.schedule/create",
+    "task.schedule/edit",
+    "task.schedule/delete",
+    "task.schedule/run",
+    "task.executor/read",
+    "task.executor/create",
+    "task.executor/edit",
+    "task.executor/delete"
+  ],
+  "scheduledTaskManagement": true,
+  "defaultSize": {
+    "width": 1240,
+    "height": 760
+  },
+  "minSize": {
+    "width": 800,
+    "height": 520
+  }
+}
