@@ -73,15 +73,22 @@ describe("hostServices shell bridge and catalog boundary", () => {
     active: () => true,
     can: () => true,
   });
-  it("maps systemd records and keeps favorites in the window", async () => {
+  it("maps systemd records and persists favorites via backend API", async () => {
+    reply(
+      "host/services/db%40main.service/favorite",
+      { unitName: unit, favorite: true },
+      "PUT",
+      { favorite: true },
+    );
     await bridge.setFavorite(unit, true);
     reply("host/services", services);
+    reply("host/services/favorites", { units: [unit] });
     expect(await bridge.list({ state: "favorites" })).toMatchObject({
       total: 1,
       summary: { running: 1, enabled: 1, favorites: 1 },
       items: [{ unitName: unit, favorite: true }],
     });
-    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledTimes(3);
   });
   it("fetches unit logs, controls a unit and refreshes its state", async () => {
     reply("host/services/db%40main.service/logs?lines=30", {
@@ -92,6 +99,7 @@ describe("hostServices shell bridge and catalog boundary", () => {
     expect((await bridge.logs(unit, { lines: 30, search: "a" })).items).toHaveLength(1);
     reply("host/services/db%40main.service/action", { ok: true }, "POST", { action: "restart" });
     reply("host/services?search=db%40main.service", services);
+    reply("host/services/favorites", { units: [unit] });
     expect((await bridge.control(unit, "restart")).unitName).toBe(unit);
   });
   it("rejects unsuccessful native actions", async () => {
@@ -146,6 +154,7 @@ describe("hostServices shell bridge and catalog boundary", () => {
         },
       ],
     });
+    reply("host/services/favorites", { units: [] });
     const byMem = await bridge.list({ state: "all", sortBy: "memory", sortOrder: "desc" });
     expect(byMem.summary.totalMemoryBytes).toBe(102_400);
     expect(byMem.items.map((i) => i.unitName)).toEqual([

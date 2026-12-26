@@ -123,26 +123,68 @@ it("converts numeric operation kinds, safety and journal states", async () => {
     targetDeviceSummary: targetDevicePath,
   });
 });
-it("uses GET for SMART and explicitly opts into waking a drive", async () => {
-  const report = {
-    devicePath: "/dev/sda",
-    assessment: 1,
-    hardwareKeyReliable: true,
-    protocol: "ata",
-    mediaKind: "ssd",
-    capacityBytes: 9999,
-    sampledAt: "now",
-    temperatureCelsius: 32,
-    attributes: [],
+it("uses persistent SMART overview, probe, dictionary, and settings endpoints", async () => {
+  const overview = {
+    assets: [
+      {
+        id: "1001",
+        hardwareKey: "NVMe:TEST:SN123456",
+        hardwareKeyReliable: true,
+        currentDevicePath: "/dev/nvme0n1",
+        protocol: "NVMe",
+        mediaKind: "SSD",
+        vendor: null,
+        model: "TEST",
+        serialNumber: "SN123456",
+        firmwareVersion: "1.0",
+        capacityBytes: 9999,
+        assessment: "Passed",
+        healthGrade: "healthy",
+        statusMessage: "ok",
+        latestTemperatureC: 32,
+        latestAvailableSparePercent: 100,
+        latestLifeUsedPercent: 3,
+        latestPowerOnHours: 100,
+        reallocatedCount: null,
+        pendingCount: null,
+        uncorrectableCount: null,
+        mediaErrorCountDecimal: "0",
+        dataWrittenBytesDecimal: "0",
+        dataReadBytesDecimal: "0",
+        firstSeenAt: "2026-12-26T00:00:00Z",
+        lastSampledAt: "2026-12-26T00:00:00Z",
+        latestAttributes: [],
+      },
+    ],
+    activeAlerts: [],
+    settings: {
+      enabled: true,
+      scheduleKind: "interval",
+      intervalMinutes: 360,
+      cronExpression: "0 0 */6 * * ?",
+      timeZoneId: "Asia/Shanghai",
+      standbyPolicy: "SkipSleeping",
+      ssdTempWarnCelsius: 70,
+      hddTempWarnCelsius: 55,
+      snapshotRetentionDays: 90,
+      autoRaidCheckMonthly: false,
+      concurrencyVersion: 1,
+    },
   };
-  reply("host/disks/smart", { items: [report] });
+  reply("host/disks/smart/overview", overview);
   expect((await bridge.getSmartOverview()).assets[0]).toMatchObject({
     assessment: "Passed",
     latestTemperatureC: 32,
   });
-  granted.add("host.disk/smart");
-  reply("host/disks/smart?devicePath=%2Fdev%2Fsda&includeStandby=true", { items: [] });
+  reply("host/disks/smart/probe", overview, "POST", { devicePath: "/dev/sda", allowWake: true });
   await bridge.probeSmart({ devicePath: "/dev/sda", allowWake: true });
+  reply("host/disks/smart/dictionary?page=1&pageSize=20", {
+    items: [],
+    total: 77,
+    page: 1,
+    pageSize: 20,
+  });
+  expect((await bridge.listSmartDictionary({ page: 1, pageSize: 20 })).total).toBe(77);
 });
 it("augments topology with available desktop permissions", async () => {
   const capabilities = Object.fromEntries(

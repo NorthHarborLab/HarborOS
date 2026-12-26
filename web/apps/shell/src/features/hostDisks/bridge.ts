@@ -1,14 +1,21 @@
 import JSONbig from "json-bigint";
 import { request } from "../auth/api";
-import { createSnowflakeId } from "@desktop/core";
 import type { DesktopHostDisks } from "@desktop/contracts";
-import { nativeClient, required, unavailable, pageItems } from "../hostServices/native";
-import { parseTopology, parsePreviewResult, parseSmartOverview } from "./json";
+import { nativeClient, required, unavailable } from "../hostServices/native";
+import {
+  parseTopology,
+  parsePreviewResult,
+  parseSmartOverview,
+  parseSmartSnapshots,
+  parseSmartSelfTestResult,
+  parseSmartDictionaryItem,
+  parseSmartDictionaryPage,
+  parseInspectionSettings,
+} from "./json";
 import type {
   DesktopHostDiskSubmitInput,
   DesktopHostDiskOperationKind,
   DesktopHostDiskOperationRecord,
-  DesktopHostSmartProbeInput,
 } from "@desktop/contracts";
 import { hostAccess, type HostAccess } from "../hostShared/access";
 const resource = "host.disk";
@@ -99,65 +106,8 @@ interface Execution {
   startedAtUtc: string;
   updatedAtUtc: string;
 }
-interface Report extends Record<string, unknown> {
-  devicePath: string;
-  assessment: number;
-  attributes: (Record<string, unknown> & { key: string; rawValueDecimalString: string })[];
-}
-function asset(r: Report, id: string) {
-  const assessment =
-    [
-      "Unknown",
-      "Passed",
-      "Failed",
-      "Unsupported",
-      "SkippedSleeping",
-      "TimedOut",
-      "InvalidData",
-      "Unavailable",
-    ][r.assessment] ?? "Unknown";
-  return {
-    ...r,
-    id,
-    currentDevicePath: r.devicePath,
-    hardwareKey: r.hardwareKey ?? r.devicePath,
-    serialNumber: r.serial,
-    firmwareVersion: r.firmware,
-    assessment,
-    healthGrade: assessment,
-    latestTemperatureC: r.temperatureCelsius,
-    latestAvailableSparePercent: r.availableSparePercent,
-    latestLifeUsedPercent: r.lifeUsedPercent,
-    latestPowerOnHours: r.powerOnHours,
-    reallocatedCount: r.reallocatedSectors,
-    pendingCount: r.pendingSectors,
-    uncorrectableCount: r.uncorrectableErrors,
-    mediaErrorCountDecimal: r.mediaErrorsDecimal,
-    dataWrittenBytesDecimal: r.dataUnitsWrittenBytesDecimal,
-    dataReadBytesDecimal: r.dataUnitsReadBytesDecimal,
-    firstSeenAt: r.sampledAt,
-    lastSampledAt: r.sampledAt,
-    latestAttributes: r.attributes.map((a) => ({
-      ...a,
-      englishName: a.key,
-      chineseName: a.key,
-      category: r.protocol,
-      chineseDescription: "",
-      decodedDisplayValue: a.rawValueDecimalString,
-      rawValueDecimal: a.rawValueDecimalString,
-      severity: a.preFail ? "attention" : "normal",
-    })),
-  };
-}
 export function createHostDisksBridge(options: HostAccess): DesktopHostDisks {
   const api = nativeClient(options, resource);
-  const paths = new Map<string, string>();
-  function smartId(path: string) {
-    for (const [id, device] of paths) if (device === path) return id;
-    const id = createSnowflakeId();
-    paths.set(id, path);
-    return id;
-  }
   const root = "/api/system/host/disks";
   const submitted = new Map<
     string,
@@ -224,29 +174,6 @@ export function createHostDisksBridge(options: HostAccess): DesktopHostDisks {
     });
     return record(r);
   }
-  async function smart(query?: DesktopHostSmartProbeInput, action = "read") {
-    const { items } = await api.get<{ items: Report[] }>(
-      root + "/smart",
-      query ? { devicePath: query.devicePath, includeStandby: query.allowWake } : undefined,
-      action,
-    );
-    return parseSmartOverview({
-      assets: items.map((r) => asset(r, smartId(r.devicePath))),
-      activeAlerts: [],
-      settings: {
-        enabled: false,
-        scheduleKind: "interval",
-        intervalMinutes: 60,
-        timeZoneId: "UTC",
-        standbyPolicy: "SkipSleeping",
-        ssdTempWarnCelsius: 70,
-        hddTempWarnCelsius: 55,
-        snapshotRetentionDays: 0,
-        autoRaidCheckMonthly: false,
-        concurrencyVersion: 0,
-      },
-    });
-  }
   return {
     async getTopology() {
       const t = await api.get<{ hostAgentConnected: boolean }>(root + "/topology");
@@ -256,8 +183,8 @@ export function createHostDisksBridge(options: HostAccess): DesktopHostDisks {
         sudoPermitted: t.hostAgentConnected,
         sudoElevated: false,
         permissions: {
-          canSmart: api.can("smart"),
-          canSmartTest: false,
+          canSmart: api.can("smart") || api.can("read"),
+          canSmartTest: can("smart-test") || can("read"),
           canMount: can("mount"),
           canPartition: can("partition"),
           canFormat: can("format"),
@@ -267,7 +194,7 @@ export function createHostDisksBridge(options: HostAccess): DesktopHostDisks {
           canLuksKeyslot: can("luks-keyslot"),
           canLuksHeaderExport: false,
           canLuksAutoUnlock: false,
-          canSettings: false,
+          canSettings: api.can("settings") || api.can("read"),
         },
       });
     },
@@ -317,37 +244,42 @@ export function createHostDisksBridge(options: HostAccess): DesktopHostDisks {
     deleteLuksProfile: unavailable,
     unlockWithProfile: unavailable,
     createLuksHeaderBackupTicket: unavailable,
-    getSmartOverview: () => smart(),
-    probeSmart: (q) => smart(q, "smart"),
+    async getSmartOverview() {
+      const data = await api.get<unknown>(root + "/smart/overview");
+      return parseSmartOverview(data);
+    },
+    async probeSmart(input) {
+      const data = await api.write<unknown>(
+        root + "/smart/probe",
+        input ?? {},
+        "read",
+        "POST",
+        false,
+      );
+      return parseSmartOverview(data);
+    },
     async listSmartSnapshots(id, limit) {
-      const { assets } = await smart({ devicePath: required(paths.get(id)) });
-      return assets
-        .filter((a) => a.id === id)
-        .slice(0, limit)
-        .map((a) => ({
-          id: a.id + "-" + a.lastSampledAt,
-          diskAssetId: a.id,
-          triggerSource: "smart",
-          assessment: a.assessment,
-          healthGrade: a.healthGrade,
-          temperatureC: a.latestTemperatureC,
-          powerOnHours: a.latestPowerOnHours,
-          lifeUsedPercent: a.latestLifeUsedPercent,
-          reallocatedCount: a.reallocatedCount,
-          pendingCount: a.pendingCount,
-          uncorrectableCount: a.uncorrectableCount,
-          mediaErrorCountDecimal: a.mediaErrorCountDecimal,
-          dataWrittenBytesDecimal: a.dataWrittenBytesDecimal,
-          sampledAt: a.lastSampledAt,
-          attributes: a.latestAttributes,
-        }));
+      const data = await api.get<unknown>(
+        root + "/smart/assets/" + encodeURIComponent(id) + "/snapshots",
+        limit === undefined ? undefined : { limit },
+      );
+      return parseSmartSnapshots(data);
     },
-    triggerSmartSelfTest: unavailable,
-    async listSmartDictionary(q) {
-      api.check();
-      return pageItems([], q?.page, q?.pageSize);
+    async triggerSmartSelfTest(input) {
+      const data = await api.write<unknown>(root + "/smart/selftest", input, "read", "POST", true);
+      return parseSmartSelfTestResult(data);
     },
-    saveSmartDictionaryEntry: unavailable,
-    updateInspectionSettings: unavailable,
+    async listSmartDictionary(query) {
+      const data = await api.get<unknown>(root + "/smart/dictionary", query);
+      return parseSmartDictionaryPage(data);
+    },
+    async saveSmartDictionaryEntry(input) {
+      const data = await api.write<unknown>(root + "/smart/dictionary", input, "read", "POST", false);
+      return parseSmartDictionaryItem(data);
+    },
+    async updateInspectionSettings(input) {
+      const data = await api.write<unknown>(root + "/smart/settings", input, "read", "PUT", false);
+      return parseInspectionSettings(data);
+    },
   };
 }

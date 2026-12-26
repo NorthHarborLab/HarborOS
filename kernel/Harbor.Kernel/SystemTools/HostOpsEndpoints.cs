@@ -23,6 +23,10 @@ internal sealed partial class CoreApi
     {
         routes.MapGet("/system/host/services", invoke(api =>
             api.WithAccess("harbor-services", () => api.HostResult(api.HostServices))));
+        routes.MapGet("/system/host/services/favorites", invoke(api =>
+            api.WithAccess("harbor-services", api.HostServiceFavorites)));
+        routes.MapPut("/system/host/services/{unit}/favorite", invoke(api =>
+            api.WithAccess("harbor-services", api.HostSetServiceFavorite)));
         routes.MapGet("/system/host/services/{unit}/detail", invoke(api =>
             api.WithAccess("harbor-services", () => api.HostResult(api.HostUnitDetail))));
         routes.MapGet("/system/host/services/{unit}/logs", invoke(api =>
@@ -118,6 +122,52 @@ internal sealed partial class CoreApi
             }
         }
         return Results.Json(new HostServiceListResponse(items, connected, totalMemory), KernelJsonContext.Default.HostServiceListResponse);
+    }
+
+    /// <summary>
+    /// 获取已持久化的系统服务收藏单元名称列表
+    /// </summary>
+    /// <returns>收藏清单响应</returns>
+    private async Task<IResult> HostServiceFavorites()
+    {
+        var units = await Ops.QueryListAsync(
+            "SELECT unit_name FROM host_service_favorites WHERE is_favorite = 1 ORDER BY unit_name ASC",
+            r => r.GetString(0),
+            cancellationToken: Ct);
+        return Results.Json(new HostServiceFavoritesResponse(units.ToArray()),
+            KernelJsonContext.Default.HostServiceFavoritesResponse);
+    }
+
+    /// <summary>
+    /// 设置并持久化单个系统服务的收藏状态
+    /// </summary>
+    /// <returns>更新后的收藏状态响应</returns>
+    private async Task<IResult> HostSetServiceFavorite()
+    {
+        var unit = HostUnit;
+        if (!HostCommandRunner.ValidUnit(unit))
+        {
+            return Error();
+        }
+        var input = await Read(KernelJsonContext.Default.HostServiceFavoriteInput);
+        var nowMs = Now;
+        await Ops.ExecuteWriteAsync(
+            """
+            INSERT INTO host_service_favorites(unit_name, is_favorite, updated_at_ms)
+            VALUES($unit, $fav, $now)
+            ON CONFLICT(unit_name) DO UPDATE SET
+                is_favorite = excluded.is_favorite,
+                updated_at_ms = excluded.updated_at_ms
+            """,
+            p =>
+            {
+                p.AddWithValue("$unit", unit);
+                p.AddWithValue("$fav", input.Favorite ? 1 : 0);
+                p.AddWithValue("$now", nowMs);
+            },
+            Ct);
+        return Results.Json(new HostServiceFavoriteResultDto(unit, input.Favorite),
+            KernelJsonContext.Default.HostServiceFavoriteResultDto);
     }
 
     /// <summary>

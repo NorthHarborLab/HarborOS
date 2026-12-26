@@ -34,12 +34,20 @@ export function createHostServicesBridge(options: {
 }): DesktopHostServices {
   const api = nativeClient(options, "host.service");
   const root = "/api/system/host/services";
-  const favorites = new Set<string>();
+  let favorites = new Set<string>();
+  async function loadFavorites() {
+    const result = await api.get<{ units: string[] }>(root + "/favorites");
+    favorites = new Set(Array.isArray(result.units) ? result.units : []);
+    return favorites;
+  }
   async function services(search?: string) {
-    const { items, agentConnected, totalMemoryBytes } = await api.get<ServiceList>(root, { search });
+    const [{ items, agentConnected, totalMemoryBytes }, favs] = await Promise.all([
+      api.get<ServiceList>(root, { search }),
+      loadFavorites(),
+    ]);
     const mapped = items.map((s) => ({
       ...serviceItem(s),
-      favorite: favorites.has(s.unit),
+      favorite: favs.has(s.unit),
       canControl: agentConnected && api.can("control"),
     }));
     const computedMemory = mapped.reduce(
@@ -191,9 +199,16 @@ export function createHostServicesBridge(options: {
     },
     async setFavorite(unitName, favorite) {
       api.check();
-      if (favorite) favorites.add(unitName);
-      else favorites.delete(unitName);
-      return { unitName, favorite };
+      const result = await api.write<{ unitName: string; favorite: boolean }>(
+        root + "/" + encodeURIComponent(unitName) + "/favorite",
+        { favorite },
+        "read",
+        "PUT",
+        false,
+      );
+      if (result.favorite) favorites.add(result.unitName);
+      else favorites.delete(result.unitName);
+      return result;
     },
   };
 }

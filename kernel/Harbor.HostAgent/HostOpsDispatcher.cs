@@ -176,6 +176,15 @@ internal sealed class HostOpsDispatcher(HostRpcRequest request)
                 case "host.disks.smart":
                     return Reply(await new HostNativeSmartReader().ReadSmartAsync(Read(json.HostSmartReadRequest), ct),
                         json.HostSmartDeviceReportArray);
+                case "host.disks.smart.selftest":
+                    if (LinuxPeerCredentials.GetCurrentEffectiveUid() != 0)
+                    {
+                        return new(request.RequestId, false, 403, "smart_self_test_forbidden");
+                    }
+                    var selfTestReq = Read(json.HostSmartSelfTestRequest);
+                    await new HostNativeSmartReader().TriggerSelfTestAsync(selfTestReq, ct);
+                    return Reply(new HostActionResultPayload(true, selfTestReq.DevicePath, selfTestReq.Mode, 0,
+                        "SMART 自检指令已下发", 0), json.HostActionResultPayload);
                 case "host.disks.preview":
                     return Reply(await Disks.PreviewAsync(Read(json.HostDiskOperationPreviewRequest)),
                         json.HostDiskOperationPreviewResult);
