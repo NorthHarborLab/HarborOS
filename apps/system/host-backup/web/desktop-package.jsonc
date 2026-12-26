@@ -1,0 +1,16 @@
+{
+  "id": "host-backup",
+  "packageName": "@harbor/host-backup",
+  "version": "2.0.5",
+  "name": "Harbor Backup",
+  "description": "支持自定义路径、U盘/特殊路径、对象存储逻辑桶、SFTP、TPM2/口令加密与定时条件自动触发的宿主机备份中心",
+  "menuId": "host.backup",
+  "icon": "harbor:host-backup",
+  "entry": "index.html",
+  "protocolVersion": 1,
+  "hostBackup": true,
+  "permissions": ["host.backup/read"],
+  "optionalPermissions": ["host.backup/manage"],
+  "defaultSize": { "width": 1240, "height": 780 },
+  "minSize": { "width": 820, "height": 520 }
+}

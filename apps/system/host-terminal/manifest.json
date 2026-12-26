@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "id": "host-terminal",
+  "name": "终端",
+  "description": "本机与远程 SSH 终端及 SFTP 文件传输",
+  "version": "1.3.0",
+  "icon": "harbor:host-terminal",
+  "webEntry": "index.html",
+  "defaultSize": { "width": 1180, "height": 740 },
+  "minSize": { "width": 880, "height": 560 },
+  "backend": { "entrypoint": "harbor-terminal-server", "idleTimeoutSeconds": 600 },
+  "capabilities": ["host.pty", "host.exec", "secrets.read", "audit.write"],
+  "aptDependencies": [{ "package": "openssh-client" }],
+  "fileHandlers": [
+    {
+      "id": "open-local-cwd",
+      "name": "在此打开终端",
+      "icon": "lucide:terminal",
+      "supportsDirectories": true,
+      "locales": {
+        "zh-CN": { "name": "在此打开终端", "description": "在当前目录启动本地交互式终端" },
+        "en-US": { "name": "Open Terminal Here", "description": "Open local interactive terminal in this directory" }
+      }
+    },
+    {
+      "id": "open-remote-files",
+      "name": "远程传输",
+      "icon": "lucide:globe",
+      "supportsDirectories": true,
+      "locales": {
+        "zh-CN": { "name": "远程传输", "description": "在远程 SFTP 传输面板打开此目录" },
+        "en-US": { "name": "Remote Transfer", "description": "Open this directory in SFTP remote transfer" }
+      }
+    }
+  ],
+  "locales": {
+    "zh-CN": {
+      "name": "终端",
+      "description": "本机与远程 SSH 终端及 SFTP 文件传输"
+    },
+    "en-US": {
+      "name": "Harbor Terminal",
+      "description": "Local and SSH pseudo-terminals with SFTP"
+    }
+  }
+}
