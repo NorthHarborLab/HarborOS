@@ -15,6 +15,10 @@ dotnet pack "${ROOT_DIR}/sdk/Harbor.AppSdk/Harbor.AppSdk.csproj" \
   -o "${NUGET_OUT}" \
   -v q
 
+rm -rf "${ROOT_DIR}"/apps/*/server/obj/packages/harbor.appsdk \
+       "${ROOT_DIR}"/apps/system/*/server/obj/packages/harbor.appsdk \
+       "${HOME}/.nuget/packages/harbor.appsdk"
+
 SDK_VERSION="$(node -p "require('${ROOT_DIR}/web/packages/module-sdk/package.json').version")"
 SDK_TGZ="${ROOT_DIR}/web/.artifacts/sdk/harbor-desktop-sdk-${SDK_VERSION}.tgz"
 if [[ ! -f "${SDK_TGZ}" ]]; then

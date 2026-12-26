@@ -224,6 +224,7 @@ export function isRemoteHostDraftEqual(
 
 const SECRET_RECORD_PATH_PATTERN =
   /^[A-Za-z0-9\u4e00-\u9fff][A-Za-z0-9\u4e00-\u9fff._-]*(?:\/[A-Za-z0-9\u4e00-\u9fff._-]+)*$/u;
+const SCOPED_SECRET_REFERENCE_PREFIX = /^(?:personal|service):/;
 
 export function isValidSecretReferenceValue(reference: string): boolean {
   const trimmed = reference.trim();
@@ -231,9 +232,11 @@ export function isValidSecretReferenceValue(reference: string): boolean {
   if (hasControlChar(trimmed) || /\s/.test(trimmed)) return false;
   if (trimmed.includes("-----BEGIN")) return false;
   if (trimmed.startsWith("vault:")) return true;
+  const path = trimmed.replace(SCOPED_SECRET_REFERENCE_PREFIX, "");
+  if (!path) return false;
   return (
-    SECRET_RECORD_PATH_PATTERN.test(trimmed) &&
-    !trimmed.split("/").some((segment) => segment === "." || segment === "..")
+    SECRET_RECORD_PATH_PATTERN.test(path) &&
+    !path.split("/").some((segment) => segment === "." || segment === "..")
   );
 }
 
@@ -262,7 +265,7 @@ export function validateRemoteHostDraft(
     errors.host = "主机地址格式无效（禁止空白字符与前导连字符）";
   }
 
-  const portText = draft.port.trim();
+  const portText = String(draft.port ?? "").trim();
   const portNumber = Number(portText);
   if (!portText || !/^\d+$/.test(portText) || portNumber < 1 || portNumber > 65535) {
     errors.port = "SSH 端口必须是 1 至 65535 之间的整数";
@@ -321,7 +324,7 @@ export function toCreateRemoteHostInput(draft: RemoteHostFormDraft): DesktopCrea
   return {
     name: draft.name.trim(),
     host: draft.host.trim(),
-    port: Number(draft.port.trim()) || DEFAULT_SSH_PORT,
+    port: Number(String(draft.port ?? "").trim()) || DEFAULT_SSH_PORT,
     username: draft.username.trim(),
     authType: draft.authType,
     secretReference: draft.secretReference.trim(),

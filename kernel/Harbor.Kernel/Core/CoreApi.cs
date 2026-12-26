@@ -68,15 +68,12 @@ internal sealed partial class CoreApi(HttpContext context, SqliteDatabase db, Ma
         MapTasks(routes, Invoke);
         MapNotifications(routes, Invoke);
         MapAi(routes, Invoke);
-        MapFilesAndStorage(routes, Invoke);
         MapHostResources(routes, Invoke);
         MapDesktopDevices(routes, Invoke);
         MapHostLocalFiles(routes, Invoke);
         MapHostOps(routes, Invoke);
         MapHostNetwork(routes, Invoke);
-        MapTerminal(routes, Invoke);
         MapHostFirewall(routes, Invoke);
-        MapGatewayAndBackups(routes, Invoke);
         MapHostDisks(routes, Invoke);
         MapAppStoreAndGateway(routes, Invoke);
 

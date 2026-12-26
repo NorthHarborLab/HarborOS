@@ -98,11 +98,9 @@ public static class KernelApplication
         builder.Services.AddSingleton(sp => new CronSchedulerService(sp.GetRequiredService<SqliteDatabase>(),
             sp.GetRequiredKeyedService<SqliteDatabase>("Ops"), sp.GetRequiredService<HttpClient>(),
             sp.GetRequiredService<RollingAuditStore>(), sp.GetRequiredService<ILogger<CronSchedulerService>>(),
-            sp.GetRequiredService<AppProcessSupervisor>(), sp.GetRequiredService<TelegramNotificationService>(),
-            sp.GetRequiredService<FileOperations>()));
+            sp.GetRequiredService<AppProcessSupervisor>(), sp.GetRequiredService<TelegramNotificationService>()));
         builder.Services.AddHostedService(sp => sp.GetRequiredService<CronSchedulerService>());
         builder.Services.AddSingleton<HostResourceMonitor>();
-        builder.Services.AddSingleton<LocalFileSqliteIndexService>();
         builder.Services.AddSingleton<FileOperations>();
         builder.Services.AddSingleton(ticketStore);
         builder.Services.TryAddSingleton(hostBridge);

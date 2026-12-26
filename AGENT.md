@@ -4,14 +4,15 @@
 
 ## 一、 五大创世架构铁律
 
-1. **基座 100% Native AOT 零反射**：
+1. **基座 100% Native AOT 零反射与纯微内核边界**：
    - `kernel/` 下全部可执行工程强制启用 `<PublishAot>true</PublishAot>`，类库工程启用 `<IsAotCompatible>true</IsAotCompatible>`，全仓开启 `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`（包含 `IL2xxx` / `IL3xxx` 裁剪与 AOT 静态分析警告清零）。
    - Web 路由统一采用 `WebApplication.CreateSlimBuilder` + **Minimal APIs**；JSON 序列化统一使用 `System.Text.Json` 编译期源生成（`[JsonSerializable]` 派生 `JsonSerializerContext`）。
    - **严禁在 `kernel/` 与 `sdk/` 引入 `Microsoft.EntityFrameworkCore*`、`ControllerBase` MVC 反射路由、`Quartz.NET` 或未标注 AOT 安全的动态反射序列化**。
+   - **微内核与应用业务彻底解耦**：`kernel/Harbor.HostBridge` 与 `kernel/Harbor.HostAgent` 仅承载通用宿主机受控原语（进程执行、PTY、磁盘、防火墙、网络快照、APT 等），严禁耦合任何第三方或系统应用业务代码（如 Ladder 分流逻辑完全归属 `apps/harbor-ladder/`）。软件间协作统一通过 `manifest.json` 的 `services` 声明与内核跨应用服务总线（`GET /sdk/v1/services`、`/sdk/v1/services/{targetAppId}/{serviceId}` 及 `:81` `/api/desktop/services`、`/api/apps/{appId}/_service/{serviceId}`）经能力授权透明代理，内核零目标应用业务类型。
 
-2. **Vue 3 原生桌面与 `:82` 双源跨源沙箱**：
-   - `web/` 桌面外壳（`web/apps/shell`）、共享组件库（`web/packages/ui`，含 `vxe-table` `useVbenVxeGrid`、`FormModal`、`AppIcon` 多层 `harbor:*` 矢量图标、`MotionTransition` / `useMotion` GSAP 动效、`theme.css`）以及 23 项 T0 基础系统应用（`web/applications/harbor-info` + `web/system-apps/*`）统一使用 **Vue 3 + Pinia + Vue Router** 构建，完整复刻 `HarborWorkbench` 桌面视觉与交互体验。
-   - **`:82` 跨源沙箱双路径物理隔离**：T0 系统 Vue 应用构建输出至 `system-packages/{appId}/{version}/`，经 `:82/system-packages/...` 只读分发；已安装的 `.hpkg` 软件包前端输出至 `public-packages/{appId}/{version}/`，经 `:82/packages/...` 只读分发。所有跨源应用统一通过 `@harbor/desktop-sdk`（`postMessage` 受控协议）与 `:81` Shell 通信，全栈 `.hpkg` 通过 `client.appBackend.request(...)` 转发至内核按需唤醒的 UDS 进程。
+2. **Vue 3 原生桌面、真系统 `.hpkg` 软件包与 `:82` 跨源沙箱**：
+   - `web/` 桌面外壳（`web/apps/shell`）、共享组件库（`web/packages/ui`，含 `vxe-table` `useVbenVxeGrid`、`FormModal`、`AppIcon` 多层 `harbor:*` 矢量图标、`MotionTransition` / `useMotion` GSAP 动效、`theme.css`）以及位于 `apps/system/` 下的 22 项系统 `.hpkg` 软件包（17 项纯前端 `backend: null` 包含 `harbor-store` + 5 项全栈 Native AOT 后端包 `local-files`、`object-storage`、`host-terminal`、`host-gateway`、`host-backup`）统一使用 **Vue 3 + Pinia + Vue Router** 构建。
+   - **系统 `.hpkg` 白名单与启动自动播种**：微内核内置 `SystemPackageWhitelist`（受保护 22 项系统应用 ID 白名单，禁止卸载、支持 `.hpkg` 升级与出厂预置包回退）与 `SystemPackageSeeder`。启动初始化时扫描 `SystemPackagesDirectory` 中经受信任发布者签名的白名单 `*.hpkg`，自动解包至 `public-packages/{appId}/{version}/` 与 `private-apps/{appId}/{version}/` 并授予清单声明能力；桌面目录与软件中心直接从 `installed_apps` 动态读取 `widgets`、`fileHandlers`、`intents`、`commands`、`services`、`locales`。`:82` 统一经 `/packages/{appId}/{version}/...` 只读分发全部已安装系统包与第三方 `.hpkg` 前端，全栈后端经 `client.appBackend.request(...)` 按需唤醒 UDS 进程。
    - 视觉严格遵循 Windows 11 Fluent Design 双模语义 CSS Token 与 `gsap`（`^3.15.0`）合成层克制动效；浏览器本地缓存启用 OPFS SQLite（安全上下文），并在纯 HTTP IP 下自动平滑降级为 IndexedDB / 内存，实时双写同步至内核 `os_core.db`。
 
 3. **极简 OS 权限模型**：

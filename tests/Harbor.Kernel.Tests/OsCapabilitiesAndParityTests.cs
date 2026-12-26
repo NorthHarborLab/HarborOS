@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using Harbor.AppSdk;
@@ -135,19 +134,16 @@ public sealed class OsCapabilitiesAndParityTests : IAsyncDisposable
             .ToArray();
         Assert.Equal(["smtp", "telegram", "webhook"], kinds);
 
-        var gateway = await GetJsonAsync("system/gateway/status");
-        Assert.True(gateway.GetProperty("hostAgentConnected").GetBoolean());
-
         var toolchain = await GetJsonAsync("system/host/toolchain");
         Assert.False(string.IsNullOrWhiteSpace(toolchain.GetProperty("architecture").GetString()));
     }
 
     /// <summary>
-    /// 验证宿主本地文件浏览, 目录树, 监控快照物理网卡区分与非 Sudo 本机 PTY 协议帧
+    /// 验证桌面文件选择对话框只读接口与监控快照物理网卡区分
     /// </summary>
     /// <returns>异步测试任务</returns>
     [Fact]
-    public async Task LocalFilesMonitorSnapshotAndNonSudoPtyWorkEndToEnd()
+    public async Task LocalFileDialogAndMonitorSnapshotWorkEndToEnd()
     {
         await StartClusterAsync();
 
@@ -158,47 +154,11 @@ public sealed class OsCapabilitiesAndParityTests : IAsyncDisposable
         var entries = await GetJsonAsync($"storage/local-files/entries?path={Uri.EscapeDataString(homePath)}&sudo=false");
         Assert.True(entries.TryGetProperty("items", out _));
 
-        var tree = await GetJsonAsync($"storage/local-files/tree?path={Uri.EscapeDataString(homePath)}&sudo=false");
-        Assert.Equal(JsonValueKind.Array, tree.ValueKind);
-
         var monitor = await GetJsonAsync("system/host/monitor/snapshot?limit=50");
         Assert.True(monitor.GetProperty("cpu").GetProperty("logicalProcessors").GetInt32() >= 1);
         Assert.True(monitor.GetProperty("networks").GetArrayLength() >= 1);
         Assert.True(monitor.GetProperty("users").GetArrayLength() >= 1);
         Assert.True(monitor.GetProperty("processes").GetArrayLength() >= 1);
-
-        var ticket = await PostJsonAsync("system/terminal/ticket", """{"profileId":null,"targetKind":"local","sudo":false,"cols":80,"rows":24}""");
-        var wsPath = ticket.GetProperty("wsPath").GetString()!;
-        var wsClient = _app!.GetTestServer().CreateWebSocketClient();
-        using var ws = await wsClient.ConnectAsync(new Uri($"ws://localhost:81{wsPath}"), CancellationToken.None);
-
-        await SendWsTextAsync(ws, """{"type":"ping","timestamp":123456}""");
-        await SendWsTextAsync(ws, """{"type":"resize","cols":96,"rows":30}""");
-        await SendWsTextAsync(ws, """{"type":"input","data":"echo HARBOR_USER_PTY_OK\nexit\n"}""");
-
-        var transcript = new StringBuilder();
-        var buffer = new byte[4096];
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-        while (ws.State == WebSocketState.Open && !deadline.IsCancellationRequested)
-        {
-            var chunk = await ws.ReceiveAsync(buffer, deadline.Token);
-            if (chunk.MessageType == WebSocketMessageType.Close)
-            {
-                break;
-            }
-
-            var text = Encoding.UTF8.GetString(buffer, 0, chunk.Count);
-            transcript.Append(text);
-            if (text.Contains("\"type\":\"exit\"", StringComparison.Ordinal))
-            {
-                break;
-            }
-        }
-
-        var full = transcript.ToString();
-        Assert.Contains("\"type\":\"ready\"", full, StringComparison.Ordinal);
-        Assert.Contains("\"type\":\"pong\"", full, StringComparison.Ordinal);
-        Assert.Contains("HARBOR_USER_PTY_OK", full, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -310,13 +270,4 @@ public sealed class OsCapabilitiesAndParityTests : IAsyncDisposable
         using var doc = JsonDocument.Parse(body);
         return doc.RootElement.Clone();
     }
-
-    /// <summary>
-    /// 向测试 WebSocket 发送单条 UTF-8 文本帧
-    /// </summary>
-    /// <param name="ws">活动 WebSocket 连接</param>
-    /// <param name="text">文本内容</param>
-    /// <returns>异步发送任务</returns>
-    private static Task SendWsTextAsync(WebSocket ws, string text) =>
-        ws.SendAsync(Encoding.UTF8.GetBytes(text), WebSocketMessageType.Text, endOfMessage: true, CancellationToken.None);
 }

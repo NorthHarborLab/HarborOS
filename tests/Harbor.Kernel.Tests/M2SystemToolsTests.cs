@@ -381,16 +381,6 @@ public sealed class M2SystemToolsTests : IAsyncDisposable
         Assert.Equal("{\"apiKey\":\"svc\"}", revealedRenamed.GetProperty("plaintext").GetString());
 
         await Send("system/secrets/folders?path=empty-dir&scope=service", status: 200, method: "DELETE");
-
-        var sshProfile = await Send("system/terminal/profiles", """
-            {"name":"node1","host":"127.0.0.1","port":22,"username":"dev","authKind":"key","secretKeyRef":"personal:ssh/node1","defaultDirectory":"~"}
-            """, 201);
-        var profileId = sshProfile.GetProperty("id").GetString();
-        Assert.False(string.IsNullOrWhiteSpace(profileId));
-        var ticket = await Send("system/terminal/ticket", $$"""
-            {"profileId":"{{profileId}}","cwd":"~"}
-            """, 200);
-        Assert.False(string.IsNullOrWhiteSpace(ticket.GetProperty("ticket").GetString()));
     }
 
     /// <summary>

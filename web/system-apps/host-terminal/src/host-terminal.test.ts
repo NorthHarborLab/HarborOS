@@ -425,11 +425,49 @@ describe("Remote host 2-column form validation and DTO mapping", () => {
       validateRemoteHostDraft(
         {
           ...validDraft,
+          secretReference: "personal:ssh/test_key",
+          passphraseSecretReference: "personal:ssh/test_pass",
+        },
+        false,
+      ),
+    ).toEqual({});
+    expect(
+      validateRemoteHostDraft(
+        {
+          ...validDraft,
+          secretReference: "service:ssh/prod_key",
+          passphraseSecretReference: "",
+        },
+        false,
+      ),
+    ).toEqual({});
+    expect(
+      validateRemoteHostDraft(
+        {
+          ...validDraft,
           secretReference: "../id_ed25519",
         },
         false,
       ).secretReference,
     ).toBeTruthy();
+    for (const invalidScoped of [
+      "personal:",
+      "service:",
+      "personal:../escape",
+      "personal:/ssh/test_key",
+      "unknown:ssh/test_key",
+      "personal:service:ssh/test_key",
+    ]) {
+      expect(
+        validateRemoteHostDraft(
+          {
+            ...validDraft,
+            secretReference: invalidScoped,
+          },
+          false,
+        ).secretReference,
+      ).toBeTruthy();
+    }
   });
 });
 

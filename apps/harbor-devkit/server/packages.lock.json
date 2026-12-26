@@ -6,7 +6,7 @@
         "type": "Direct",
         "requested": "[0.1.0, )",
         "resolved": "0.1.0",
-        "contentHash": "ExmHh7Bxau2N8qUMp6gbd4EEYLQWUrEmC/kKD8uaRrIHd2ZuV0DcU3qCesmrSPqG98LGQOkmDHe1J0T1FfrBuw=="
+        "contentHash": "5kdqEZlHDxKt4tbVU6M5G5bQBHCHvNHRIA+wqf8AHoY11KXHl9+bznB4b/0XjLrNBL1n7aXkATk/KyGJAJsHDg=="
       },
       "Microsoft.DotNet.ILCompiler": {
         "type": "Direct",

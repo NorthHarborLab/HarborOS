@@ -132,6 +132,7 @@ public static class SystemPackageWhitelist
             {
                 Kind = "system",
                 Category = "security",
+                PermissionMode = "any",
                 Navigation = Nav("system", catSystem, "ShieldCheck", 10, 60),
                 AuditManagement = "person",
             },
@@ -182,6 +183,7 @@ public static class SystemPackageWhitelist
             {
                 Kind = "system",
                 Category = "storage",
+                PermissionMode = "any",
                 Navigation = Nav("storage", catStorage, "FolderOpen", 30, 20),
                 StorageManagement = "object-storage",
             },

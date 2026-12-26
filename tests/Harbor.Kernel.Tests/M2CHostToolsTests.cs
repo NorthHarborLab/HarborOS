@@ -1,6 +1,3 @@
-using System.Net;
-using System.Net.Sockets;
-using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using Harbor.HostAgent;
@@ -11,7 +8,7 @@ using Xunit;
 namespace Harbor.Kernel.Tests;
 
 /// <summary>
-/// 验证 M2-C 反向代理网关, 在线 VACUUM INTO 加密备份, 30 秒自动回滚防火墙, 磁盘拓扑 SMART 与交互式终端 WebSocket
+/// 验证 M2-C 防火墙 30 秒自动回滚事务与宿主机磁盘拓扑及 SMART 诊断接口
 /// </summary>
 public sealed class M2CHostToolsTests : IAsyncDisposable
 {
@@ -66,78 +63,6 @@ public sealed class M2CHostToolsTests : IAsyncDisposable
     }
 
     /// <summary>
-    /// 验证反向代理网关路由健康探测, Caddy/Nginx 配置导出与五库在线 VACUUM INTO 加密备份及口令完整性校验
-    /// </summary>
-    /// <returns>异步测试任务</returns>
-    [Fact]
-    public async Task GatewayHealthProbeConfigExportAndOnlineEncryptedBackupVerifyEndToEnd()
-    {
-        await StartClusterAsync();
-
-        using var upstreamListener = new TcpListener(IPAddress.Loopback, 0);
-        upstreamListener.Start();
-        var upstreamPort = ((IPEndPoint)upstreamListener.LocalEndpoint).Port;
-        var upstreamTask = Task.Run(async () =>
-        {
-            using var tcp = await upstreamListener.AcceptTcpClientAsync();
-            await using var stream = tcp.GetStream();
-            var buf = new byte[512];
-            _ = await stream.ReadAsync(buf);
-            await stream.WriteAsync(Encoding.UTF8.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"));
-        });
-
-        var route = await SendJsonAsync(
-            "system/gateway/routes",
-            $$"""{"name":"Local App","domain":"app.harbor.local","pathPrefix":"/","upstreamUrl":"http://127.0.0.1:{{upstreamPort}}","tlsMode":"auto","certSecretRef":null,"preserveHost":true,"websocketEnabled":true,"enabled":true}""",
-            201);
-        var routeId = route.GetProperty("id").GetString()!;
-
-        var probe = await SendJsonAsync($"system/gateway/routes/{routeId}/probe", "{}");
-        Assert.True(probe.GetProperty("healthy").GetBoolean());
-        Assert.Equal(200, probe.GetProperty("statusCode").GetInt32());
-        await upstreamTask;
-
-        var caddy = await SendJsonAsync("system/gateway/config-preview?engine=caddy");
-        Assert.Contains("app.harbor.local", caddy.GetProperty("configText").GetString(), StringComparison.Ordinal);
-        var nginx = await SendJsonAsync("system/gateway/config-preview?engine=nginx");
-        Assert.Contains("proxy_set_header Upgrade", nginx.GetProperty("configText").GetString(), StringComparison.Ordinal);
-
-        await SendJsonAsync("system/files/text", """{"relativePath":"config.yaml","content":"env: prod"}""", 200, "PUT");
-        await SendJsonAsync("auth/sudo", """{"password":"password123"}""");
-
-        var backup = await SendJsonAsync(
-            "system/backups",
-            """{"name":"Nightly Snapshot","includeDatabases":true,"includeWorkspace":true,"passphrase":"correct-horse-battery"}""",
-            201);
-        var backupId = backup.GetProperty("id").GetString()!;
-        Assert.True(backup.GetProperty("customPassphrase").GetBoolean());
-        Assert.True(backup.GetProperty("sizeBytes").GetInt64() > 100);
-
-        await SendJsonAsync(
-            $"system/backups/{backupId}/verify",
-            """{"passphrase":"wrong-passphrase"}""",
-            400);
-
-        var verified = await SendJsonAsync(
-            $"system/backups/{backupId}/verify",
-            """{"passphrase":"correct-horse-battery"}""");
-        Assert.True(verified.GetProperty("valid").GetBoolean());
-        var entries = verified.GetProperty("entries").EnumerateArray().Select(e => e.GetString()!).ToArray();
-        Assert.Contains("databases/os_core.db", entries);
-        Assert.Contains("databases/os_secrets.db", entries);
-        Assert.Contains("databases/os_ops.db", entries);
-        Assert.Contains("databases/os_ai.db", entries);
-        Assert.Contains("workspace.zip", entries);
-
-        using var dl = await _client!.GetAsync($"system/backups/{backupId}/download");
-        Assert.Equal(HttpStatusCode.OK, dl.StatusCode);
-        var rawBytes = await dl.Content.ReadAsByteArrayAsync();
-        Assert.Equal(backup.GetProperty("sizeBytes").GetInt64(), rawBytes.LongLength);
-
-        await SendRawAsync($"system/backups/{backupId}", null, 204, "DELETE");
-    }
-
-    /// <summary>
     /// 验证防火墙双语语义规则, 防失联保护端口注入, 30 秒待确认倒计时事务以及确认与立即回滚状态机
     /// </summary>
     /// <returns>异步测试任务</returns>
@@ -171,11 +96,11 @@ public sealed class M2CHostToolsTests : IAsyncDisposable
     }
 
     /// <summary>
-    /// 验证宿主机磁盘拓扑与 SMART 诊断接口以及交互式终端单次票据和双向 WebSocket Shell 执行
+    /// 验证宿主机磁盘拓扑与 SMART 诊断接口以及操作审计日志接口
     /// </summary>
     /// <returns>异步测试任务</returns>
     [Fact]
-    public async Task DisksTopologyAndInteractiveWebSocketTerminalStreamExecuteCleanly()
+    public async Task DisksTopologySmartAndJournalExecuteCleanly()
     {
         await StartClusterAsync();
 
@@ -183,49 +108,6 @@ public sealed class M2CHostToolsTests : IAsyncDisposable
         Assert.True(topo.GetProperty("capabilities").GetProperty("hostAgentConnected").GetBoolean());
         _ = await SendJsonAsync("system/host/disks/smart?includeStandby=false");
         _ = await SendJsonAsync("system/host/disks/operations/journal");
-
-        var profile = await SendJsonAsync(
-            "system/terminal/profiles",
-            """{"name":"Edge Node","host":"10.20.30.40","port":2222,"username":"ops","authKind":"key","secretKeyRef":"edge_ssh","defaultDirectory":"/srv"}""",
-            201);
-        Assert.Equal(2222, profile.GetProperty("port").GetInt32());
-
-        await SendJsonAsync("system/terminal/ticket", """{"profileId":null,"sudo":true}""", 403);
-        var userTicketRes = await SendJsonAsync("system/terminal/ticket", """{"profileId":null,"sudo":false}""");
-        Assert.False(string.IsNullOrWhiteSpace(userTicketRes.GetProperty("wsPath").GetString()));
-        await SendJsonAsync("auth/sudo", """{"password":"password123"}""");
-        var ticketRes = await SendJsonAsync("system/terminal/ticket", """{"profileId":null}""");
-        var wsPath = ticketRes.GetProperty("wsPath").GetString()!;
-
-        var wsClient = _app!.GetTestServer().CreateWebSocketClient();
-        using var ws = await wsClient.ConnectAsync(new Uri($"ws://localhost:81{wsPath}"), CancellationToken.None);
-
-        var sendBytes = Encoding.UTF8.GetBytes("""{"type":"input","data":"echo HARBOR_M2C_PTY_OK\nexit\n"}""");
-        await ws.SendAsync(sendBytes, WebSocketMessageType.Text, endOfMessage: true, CancellationToken.None);
-
-        var combinedOutput = new StringBuilder();
-        var buf = new byte[4096];
-        using var readCts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-        while (ws.State == WebSocketState.Open && !readCts.IsCancellationRequested)
-        {
-            var received = await ws.ReceiveAsync(buf, readCts.Token);
-            if (received.MessageType == WebSocketMessageType.Close)
-            {
-                break;
-            }
-
-            var text = Encoding.UTF8.GetString(buf, 0, received.Count);
-            combinedOutput.Append(text);
-            if (text.Contains("\"type\":\"exit\"", StringComparison.Ordinal))
-            {
-                break;
-            }
-        }
-
-        Assert.Contains("HARBOR_M2C_PTY_OK", combinedOutput.ToString(), StringComparison.Ordinal);
-
-        using var replayAttempt = await _client!.GetAsync(wsPath.Replace("/api/", "", StringComparison.Ordinal));
-        Assert.Equal(HttpStatusCode.Unauthorized, replayAttempt.StatusCode);
     }
 
     /// <summary>

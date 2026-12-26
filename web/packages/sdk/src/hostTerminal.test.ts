@@ -45,7 +45,8 @@ describe("hostTerminal iframe protocol", () => {
       port: 2222,
       username: "ubuntu",
       authType: "private-key",
-      version: 2,
+      secretReference: "personal:ssh/test_key",
+      version: 1_798_270_371_253,
     });
     expect(capability.updateRemoteHost).toHaveBeenCalledExactlyOnceWith("188000000000000001", {
       name: "Prod App 01",
@@ -53,11 +54,15 @@ describe("hostTerminal iframe protocol", () => {
       port: 2222,
       username: "ubuntu",
       authType: "private-key",
-      version: 2,
+      secretReference: "personal:ssh/test_key",
+      version: 1_798_270_371_253,
     });
 
-    await client.deleteRemoteHost("188000000000000001", 2);
-    expect(capability.deleteRemoteHost).toHaveBeenCalledExactlyOnceWith("188000000000000001", 2);
+    await client.deleteRemoteHost("188000000000000001", 1_798_270_371_253);
+    expect(capability.deleteRemoteHost).toHaveBeenCalledExactlyOnceWith(
+      "188000000000000001",
+      1_798_270_371_253,
+    );
 
     await client.probeRemoteHost("188000000000000001", { trustFingerprint: "SHA256:abc123" });
     expect(capability.probeRemoteHost).toHaveBeenCalledExactlyOnceWith("188000000000000001", {

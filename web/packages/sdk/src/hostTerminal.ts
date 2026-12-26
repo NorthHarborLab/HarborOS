@@ -173,7 +173,8 @@ function parseUpdateRemoteHostInput(value: unknown): DesktopUpdateRemoteHostInpu
   if (tags !== undefined) result.tags = tags;
   const description = optionalNullableText(source.description, 500);
   if (description !== undefined) result.description = description;
-  if (source.version !== undefined) result.version = integer(source.version, 0, 1_000_000_000);
+  if (source.version !== undefined)
+    result.version = integer(source.version, 0, Number.MAX_SAFE_INTEGER);
   return result;
 }
 
@@ -263,7 +264,9 @@ export async function dispatchHostTerminal(
       exact(params, ["id", "version"]);
       const id = entityId(params.id);
       const version =
-        params.version === undefined ? undefined : integer(params.version, 0, 1_000_000_000);
+        params.version === undefined
+          ? undefined
+          : integer(params.version, 0, Number.MAX_SAFE_INTEGER);
       return version === undefined
         ? capability.deleteRemoteHost(id)
         : capability.deleteRemoteHost(id, version);

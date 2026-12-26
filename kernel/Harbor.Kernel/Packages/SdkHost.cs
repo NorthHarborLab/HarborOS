@@ -1,7 +1,6 @@
 using Harbor.AppSdk;
 using Harbor.HostBridge;
 using Harbor.Kernel.Contracts;
-using Harbor.Kernel.Core;
 using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
@@ -94,7 +93,7 @@ public sealed partial class KernelSdkSocketHost
         {
             try
             {
-                await CoreApi.PumpPty(session, Append, CancellationToken.None);
+                await PumpPtyAsync(session, Append, CancellationToken.None);
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
             {
@@ -237,7 +236,7 @@ public sealed partial class KernelSdkSocketHost
             var uid = ExecutionUid(ctx, app, input.RunAsCallerUid);
             var start = new HostPtyStartPayload(uid, input.WorkingDirectory ?? identity.DataDirectory, executable,
                 input.Cols, input.Rows, input.Arguments?.ToArray(), uid == 0);
-            var created = new Terminal(await CoreApi.StartPty(options.HostAgentSocketPath, start, ct));
+            var created = new Terminal(await StartPtyAsync(options.HostAgentSocketPath, start, ct));
             var token = Guid.NewGuid().ToString("N");
             terminals[(app, token)] = created;
             _ = created.Pump();
@@ -268,5 +267,64 @@ public sealed partial class KernelSdkSocketHost
                 break;
         }
         return Results.NoContent();
+    }
+
+    /// <summary>
+    /// 启动同身份本地伪终端或通过主机代理切换身份
+    /// </summary>
+    /// <param name="socket">主机代理套接字路径</param>
+    /// <param name="start">经过身份核验的终端启动参数</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>活跃伪终端会话</returns>
+    private static Task<HostPtySession> StartPtyAsync(string socket, HostPtyStartPayload start, CancellationToken ct)
+    {
+        var binary = Path.Combine(AppContext.BaseDirectory, "harbor-host-agent");
+        if (!File.Exists(binary))
+        {
+            var output = new DirectoryInfo(AppContext.BaseDirectory);
+            var project = output.Parent?.Parent?.Parent;
+            if (project?.Name == "Harbor.Kernel" && output.Parent?.Parent?.Name == "bin")
+            {
+                binary = Path.GetFullPath(Path.Combine(project.FullName, "..", "Harbor.HostAgent", "bin",
+                    output.Parent.Name, output.Name, "harbor-host-agent"));
+            }
+        }
+
+        if (!File.Exists(binary) && File.Exists(socket))
+        {
+            return HostPtySession.StartViaHostAgentAsync(socket, start, ct);
+        }
+
+        return HostPtySession.StartAsync(socket, start, ct, File.Exists(binary) ? new HostAgentWorkerCommand(binary, []) : null);
+    }
+
+    /// <summary>
+    /// 跨帧保留未完成的多字节 UTF-8 字符并向回调转发终端输出与退出帧
+    /// </summary>
+    /// <param name="pty">主机伪终端会话</param>
+    /// <param name="send">终端帧发送委托</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>异步泵送任务</returns>
+    private static async Task PumpPtyAsync(HostPtySession pty, Func<TerminalWsFrame, Task> send, CancellationToken ct)
+    {
+        var decoder = Encoding.UTF8.GetDecoder();
+        var code = -1;
+        while (await pty.ReadOutputAsync(ct) is { } frame)
+        {
+            if (frame.FrameType == HostPtyWireProtocol.FrameExited)
+            {
+                code = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(frame.Payload);
+                break;
+            }
+
+            var chars = new char[frame.Payload.Length + 2];
+            var count = decoder.GetChars(frame.Payload, chars, false);
+            if (count > 0)
+            {
+                await send(new(frame.FrameType == HostPtyWireProtocol.FrameError ? "error" : "output", new string(chars, 0, count)));
+            }
+        }
+
+        await send(new("exit", ExitCode: code));
     }
 }
