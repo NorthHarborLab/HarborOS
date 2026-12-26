@@ -2123,7 +2123,8 @@ watch(
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  color: var(--hw-text, #1f2328);
+  color: var(--text);
+  background: var(--surface);
   font-size: 12.5px;
 }
 
@@ -2133,7 +2134,8 @@ watch(
   justify-content: space-between;
   gap: 6px;
   padding: 6px 8px;
-  border-bottom: 1px solid var(--hw-border, rgba(128, 128, 128, 0.2));
+  background: var(--surface-muted);
+  border-bottom: 1px solid var(--border);
 }
 
 .cs-sln-toolbar-left {
@@ -2150,13 +2152,13 @@ watch(
   border-radius: 999px;
   font-size: 11px;
   font-weight: 500;
-  background: rgba(124, 58, 237, 0.12);
-  color: #6d28d9;
+  background: var(--accent-soft);
+  color: var(--accent-text);
 }
 
 .cs-sln-sdk-pill.is-warn {
-  background: rgba(245, 158, 11, 0.15);
-  color: #b45309;
+  background: var(--warning-soft, rgba(245, 158, 11, 0.18));
+  color: var(--warning);
 }
 
 .cs-sln-toolbar-actions {
@@ -2174,20 +2176,18 @@ watch(
   border: none;
   border-radius: 5px;
   background: transparent;
-  color: inherit;
+  color: var(--text-muted);
   cursor: pointer;
-  opacity: 0.8;
 }
 
 .cs-sln-icon-btn:hover:not(:disabled) {
-  background: var(--hw-hover, rgba(128, 128, 128, 0.14));
-  opacity: 1;
+  color: var(--text-strong);
+  background: var(--control-hover);
 }
 
 .cs-sln-icon-btn.is-active {
-  background: rgba(124, 58, 237, 0.15);
-  color: #7c3aed;
-  opacity: 1;
+  background: var(--accent-soft);
+  color: var(--accent-text);
 }
 
 .cs-sln-icon-btn:disabled {
@@ -2198,7 +2198,8 @@ watch(
 .cs-sln-tabs {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  border-bottom: 1px solid var(--hw-border, rgba(128, 128, 128, 0.2));
+  background: var(--surface-muted);
+  border-bottom: 1px solid var(--border);
 }
 
 .cs-sln-tab {
@@ -2210,16 +2211,20 @@ watch(
   border: none;
   border-bottom: 2px solid transparent;
   background: transparent;
-  color: inherit;
+  color: var(--text-muted);
   font-size: 12px;
   cursor: pointer;
-  opacity: 0.72;
+}
+
+.cs-sln-tab:hover {
+  color: var(--text);
+  background: var(--control-hover);
 }
 
 .cs-sln-tab[aria-selected="true"] {
-  border-bottom-color: var(--hw-accent, #7c3aed);
+  border-bottom-color: var(--accent);
+  color: var(--text-strong);
   font-weight: 600;
-  opacity: 1;
 }
 
 .cs-sln-badge {
@@ -2228,22 +2233,23 @@ watch(
   padding: 0 5px;
   border-radius: 999px;
   font-size: 10.5px;
-  background: rgba(128, 128, 128, 0.16);
+  background: var(--surface-subtle);
+  color: var(--text-muted);
 }
 
 .cs-sln-badge.is-err {
-  background: rgba(239, 68, 68, 0.16);
-  color: #dc2626;
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 
 .cs-sln-badge.is-warn {
-  background: rgba(245, 158, 11, 0.16);
-  color: #b45309;
+  background: var(--warning-soft, rgba(245, 158, 11, 0.18));
+  color: var(--warning);
 }
 
 .cs-sln-badge.is-ok {
-  background: rgba(16, 185, 129, 0.16);
-  color: #059669;
+  background: var(--success-soft, rgba(16, 185, 129, 0.18));
+  color: var(--success);
 }
 
 .cs-sln-filter-bar {
@@ -2251,12 +2257,12 @@ watch(
   align-items: center;
   gap: 6px;
   padding: 5px 8px;
-  border-bottom: 1px solid var(--hw-border, rgba(128, 128, 128, 0.16));
+  border-bottom: 1px solid var(--border);
 }
 
 .cs-sln-filter-icon {
   flex: none;
-  opacity: 0.55;
+  color: var(--text-muted);
 }
 
 .cs-sln-filter-input {
@@ -2265,8 +2271,12 @@ watch(
   border: none;
   outline: none;
   background: transparent;
-  color: inherit;
+  color: var(--text);
   font-size: 12px;
+}
+
+.cs-sln-filter-input::placeholder {
+  color: var(--text-subtle);
 }
 
 .cs-sln-filter-clear {
@@ -2275,10 +2285,13 @@ watch(
   justify-content: center;
   border: none;
   background: transparent;
-  color: inherit;
-  opacity: 0.6;
+  color: var(--text-muted);
   cursor: pointer;
   padding: 2px;
+}
+
+.cs-sln-filter-clear:hover {
+  color: var(--text-strong);
 }
 
 .cs-sln-banner {
@@ -2287,17 +2300,17 @@ watch(
   gap: 6px;
   padding: 6px 8px;
   font-size: 12px;
-  border-bottom: 1px solid var(--hw-border, rgba(128, 128, 128, 0.2));
+  border-bottom: 1px solid var(--border);
 }
 
 .cs-sln-banner.is-err {
-  background: rgba(239, 68, 68, 0.1);
-  color: #dc2626;
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 
 .cs-sln-banner.is-info {
-  background: rgba(59, 130, 246, 0.08);
-  color: var(--hw-text, inherit);
+  background: var(--accent-soft);
+  color: var(--text);
 }
 
 .cs-sln-body {
@@ -2305,6 +2318,7 @@ watch(
   min-height: 0;
   overflow: auto;
   padding: 4px 0;
+  scrollbar-width: thin;
 }
 
 .cs-sln-empty {
@@ -2314,7 +2328,7 @@ watch(
   gap: 8px;
   padding: 20px 12px;
   text-align: center;
-  opacity: 0.68;
+  color: var(--text-muted);
   font-size: 12px;
 }
 
@@ -2328,23 +2342,26 @@ watch(
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  min-height: 25px;
+  min-height: 26px;
   padding-right: 6px;
   border-radius: 4px;
   margin: 0 4px;
+  color: var(--text);
   user-select: none;
 }
 
 .cs-sln-row:hover {
-  background: var(--hw-hover, rgba(128, 128, 128, 0.1));
+  background: var(--control-hover);
 }
 
 .cs-sln-row.is-active {
-  background: rgba(124, 58, 237, 0.14);
+  color: var(--accent-text);
+  background: var(--accent-soft);
 }
 
 .cs-sln-row.is-dimmed {
-  opacity: 0.56;
+  color: var(--text-subtle);
+  opacity: 0.72;
   font-style: italic;
 }
 
@@ -2369,7 +2386,7 @@ watch(
 
 .cs-sln-chev {
   flex: none;
-  opacity: 0.6;
+  color: var(--text-muted);
 }
 
 .cs-sln-leaf-spacer {
@@ -2386,6 +2403,7 @@ watch(
 
 .cs-sln-name.is-bold {
   font-weight: 600;
+  color: var(--text-strong);
 }
 
 .cs-sln-name.is-medium {
@@ -2395,7 +2413,7 @@ watch(
 .cs-sln-meta {
   flex: none;
   font-size: 11px;
-  opacity: 0.58;
+  color: var(--text-muted);
   margin-left: 2px;
 }
 
@@ -2404,8 +2422,8 @@ watch(
   padding: 0 4px;
   border-radius: 4px;
   font-size: 10.5px;
-  background: rgba(128, 128, 128, 0.12);
-  opacity: 0.78;
+  background: var(--surface-subtle);
+  color: var(--text-muted);
 }
 
 .cs-sln-git-badge {
@@ -2466,18 +2484,18 @@ watch(
   border: none;
   border-radius: 4px;
   background: transparent;
-  color: inherit;
+  color: var(--text-muted);
   cursor: pointer;
-  opacity: 0.75;
 }
 
 .cs-sln-mini-btn:hover:not(:disabled) {
-  background: var(--hw-hover, rgba(128, 128, 128, 0.18));
-  opacity: 1;
+  color: var(--text-strong);
+  background: var(--control-active);
 }
 
 .cs-sln-mini-btn.is-danger:hover:not(:disabled) {
-  color: #dc2626;
+  color: var(--danger);
+  background: var(--danger-soft);
 }
 
 /* Rider-inspired Semantic Icon Palette */
@@ -2621,13 +2639,13 @@ watch(
 }
 
 .cs-sln-summary.is-ok {
-  background: rgba(16, 185, 129, 0.12);
-  color: #059669;
+  background: var(--success-soft, rgba(16, 185, 129, 0.15));
+  color: var(--success);
 }
 
 .cs-sln-summary.is-err {
-  background: rgba(239, 68, 68, 0.12);
-  color: #dc2626;
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 
 .cs-sln-summary-text {
@@ -2651,7 +2669,8 @@ watch(
   margin: 0;
   padding: 8px;
   border-radius: 6px;
-  background: rgba(15, 23, 42, 0.06);
+  background: var(--surface-muted);
+  color: var(--text);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
   line-height: 1.45;
@@ -2673,16 +2692,16 @@ watch(
   align-items: flex-start;
   gap: 6px;
   padding: 6px 8px;
-  border: 1px solid var(--hw-border, rgba(128, 128, 128, 0.18));
+  border: 1px solid var(--border);
   border-radius: 6px;
   background: transparent;
-  color: inherit;
+  color: var(--text);
   text-align: left;
   cursor: pointer;
 }
 
 .cs-sln-diag-item:hover {
-  background: var(--hw-hover, rgba(128, 128, 128, 0.1));
+  background: var(--control-hover);
 }
 
 .cs-sln-diag-content {
@@ -2708,14 +2727,14 @@ watch(
 .cs-sln-diag-loc {
   margin-top: 2px;
   font-size: 11px;
-  opacity: 0.6;
+  color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .cs-sln-case-wrap {
-  border: 1px solid var(--hw-border, rgba(128, 128, 128, 0.18));
+  border: 1px solid var(--border);
   border-radius: 6px;
   overflow: hidden;
 }
@@ -2728,14 +2747,14 @@ watch(
   padding: 6px 8px;
   border: none;
   background: transparent;
-  color: inherit;
+  color: var(--text);
   text-align: left;
   cursor: pointer;
   font-size: 12px;
 }
 
 .cs-sln-case-row:hover {
-  background: var(--hw-hover, rgba(128, 128, 128, 0.08));
+  background: var(--control-hover);
 }
 
 .cs-sln-case-name {
@@ -2748,31 +2767,31 @@ watch(
 
 .cs-sln-case-detail {
   padding: 6px 8px 8px;
-  border-top: 1px solid var(--hw-border, rgba(128, 128, 128, 0.14));
+  border-top: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
 .cs-sln-case-err {
-  color: #dc2626;
+  color: var(--danger);
   font-size: 11.5px;
   white-space: pre-wrap;
 }
 
 .cs-sln-err-ico {
   flex: none;
-  color: #dc2626;
+  color: var(--danger);
 }
 
 .cs-sln-warn-ico {
   flex: none;
-  color: #d97706;
+  color: var(--warning);
 }
 
 .cs-sln-ok-ico {
   flex: none;
-  color: #059669;
+  color: var(--success);
 }
 
 .cs-sln-modal-form {
@@ -2784,7 +2803,7 @@ watch(
 .cs-sln-modal-desc {
   margin: 0;
   font-size: 12px;
-  opacity: 0.72;
+  color: var(--text-muted);
 }
 
 .cs-sln-field {
@@ -2792,21 +2811,22 @@ watch(
   flex-direction: column;
   gap: 4px;
   font-size: 12px;
+  color: var(--text);
 }
 
 .cs-sln-select {
   height: 32px;
   padding: 0 8px;
   border-radius: 6px;
-  border: 1px solid var(--hw-border, rgba(128, 128, 128, 0.3));
-  background: var(--hw-surface, #fff);
-  color: inherit;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
   font-size: 12.5px;
 }
 
 .cs-sln-field-err {
   margin: 0;
-  color: #dc2626;
+  color: var(--danger);
   font-size: 12px;
 }
 

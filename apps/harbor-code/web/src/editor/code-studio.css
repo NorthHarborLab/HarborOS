@@ -510,6 +510,34 @@
   overflow-y: hidden;
 }
 
+@supports not selector(::-webkit-scrollbar) {
+  .cs-tabbar-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--text-muted) 42%, transparent) transparent;
+  }
+}
+
+.cs-tabbar-scroll::-webkit-scrollbar {
+  height: 3px;
+}
+
+.cs-tabbar-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.cs-tabbar-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-muted) 28%, transparent);
+}
+
+.cs-tabbar-scroll:hover::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--text-muted) 58%, transparent);
+}
+
+.cs-tabbar-scroll::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--accent) 78%, transparent);
+}
+
 .cs-tab {
   display: inline-flex;
   align-items: center;
@@ -1404,8 +1432,23 @@
 .cs-tabbar-tools {
   max-width: 75%;
   overflow: auto;
-  scrollbar-width: thin;
   gap: 1px;
+}
+@supports not selector(::-webkit-scrollbar) {
+  .cs-tabbar-tools {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--text-muted) 35%, transparent) transparent;
+  }
+}
+.cs-tabbar-tools::-webkit-scrollbar {
+  height: 3px;
+}
+.cs-tabbar-tools::-webkit-scrollbar-track {
+  background: transparent;
+}
+.cs-tabbar-tools::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-muted) 28%, transparent);
 }
 @container cs-tabs (max-width:420px) {
   .cs-tabbar-tools .cs-tabbar-tool-btn {
