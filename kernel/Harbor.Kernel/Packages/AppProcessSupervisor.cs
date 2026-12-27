@@ -893,6 +893,11 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
                 context.Response.StatusCode = (int)response.StatusCode;
                 var blocked = HopHeaders(response.Headers.Connection.ToString());
                 blocked.Add("Set-Cookie");
+                if (context.Response.Headers.ContainsKey("Access-Control-Allow-Origin"))
+                {
+                    blocked.Add("Access-Control-Allow-Origin");
+                    blocked.Add("Access-Control-Allow-Credentials");
+                }
                 foreach (var header in response.Headers.Concat(response.Content.Headers))
                 {
                     if (!blocked.Contains(header.Key))

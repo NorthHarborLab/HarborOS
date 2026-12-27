@@ -34,7 +34,6 @@ import {
   onBeforeUnmount,
   onMounted,
   ref,
-  shallowReactive,
   shallowRef,
   watch,
 } from "vue";
@@ -63,7 +62,11 @@ import { toMonacoRevealTarget } from "../helpers/searchAndShortcuts";
 import { captureInlineEdit } from "../helpers/inlineEdit";
 import { readSelection } from "../helpers/selection";
 import { breakpointHint, useDebugSources, type DebugSources } from "../helpers/debugSources";
-import { MonacoLspBridge, type LspApi, type LspServerItem } from "../helpers/lspClient";
+import type { LspApi, LspServerItem, MonacoLspBridge } from "../helpers/lspClient";
+import {
+  createLspSessionCoordinator,
+  type LspResolvedTabDescriptor,
+} from "../helpers/lspSessionCoordinator";
 import type { DapBreakpoint, DapSessionClient, DapVariable } from "../helpers/dapClient";
 import {
   buildInlineVariableDecorations,
@@ -247,61 +250,37 @@ let suppressContentSync = false;
 let dapDecorations: Monaco.editor.IEditorDecorationsCollection | undefined;
 let inlineVarDecorations: Monaco.editor.IEditorDecorationsCollection | undefined;
 let disposeDebugHover: Monaco.IDisposable | undefined;
-const lspBridges = shallowReactive(new Map<string, MonacoLspBridge>());
-let lspGeneration = 0;
-const lspConnecting = new Map<string, Promise<MonacoLspBridge | undefined>>();
-const lspOpenedDocs = new Map<string, number>();
-const lspProviderDisposables = new Map<string, Monaco.IDisposable[]>();
-const lspDiagTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const lspStateRevision = ref(0);
 
-function findAvailableLspServer(languageId: string): LspServerItem | undefined {
-  return (props.lspServers ?? []).find((s) => s.available && s.languageId === languageId);
-}
-
-function disposeAllLsp(): void {
-  lspGeneration++;
-  for (const timer of lspDiagTimers.values()) clearTimeout(timer);
-  lspDiagTimers.clear();
-  for (const list of lspProviderDisposables.values()) {
-    for (const item of list) item.dispose();
+function resolveTabLanguageId(tab: EditorTabItem): string {
+  const existing = tabModels.get(tab.key);
+  if (existing && !existing.isDisposed()) {
+    return existing.getLanguageId();
   }
-  lspProviderDisposables.clear();
-  lspConnecting.clear();
-  for (const bridge of lspBridges.values()) bridge.dispose();
-  lspBridges.clear();
-  lspOpenedDocs.clear();
+  if (monacoApi) {
+    return languageFor(monacoApi, extensions?.active.value ?? [], tab.relativePath, tab.language);
+  }
+  return tab.language;
 }
 
-function scheduleLspDiagnostics(
-  bridge: MonacoLspBridge,
-  relativePath: string,
-  delayMs = 250,
-): void {
-  if (!bridge.supportsPullDiagnostics) return;
-  const timerKey = `${bridge.serverLanguageId}::${relativePath}`;
-  const prev = lspDiagTimers.get(timerKey);
-  if (prev) clearTimeout(prev);
-  lspDiagTimers.set(
-    timerKey,
-    setTimeout(() => {
-      lspDiagTimers.delete(timerKey);
-      if (bridge.currentState !== "ready") return;
-      void bridge.requestDocumentDiagnostics(relativePath).catch(() => {
-        // 忽略项目加载期或文档关闭导致的瞬时拉取失败
-      });
-    }, delayMs),
-  );
+function toLspTabDescriptor(tab: EditorTabItem): LspResolvedTabDescriptor {
+  return {
+    key: tab.key,
+    rootPath: tab.rootPath,
+    relativePath: tab.relativePath,
+    resolvedLanguageId: resolveTabLanguageId(tab),
+    isBinary: Boolean(tab.isBinary),
+    isTooLarge: Boolean(tab.isTooLarge),
+  };
 }
 
 function registerLspProviders(
   api: typeof Monaco,
-  key: string,
   languageId: string,
   displayName: string,
   rootPath: string,
   bridge: MonacoLspBridge,
-): void {
-  if (lspProviderDisposables.has(key)) return;
+): Monaco.IDisposable[] {
   const kinds = api.languages.CompletionItemKind;
   const kindMap: Record<number, Monaco.languages.CompletionItemKind> = {
     1: kinds.Text,
@@ -327,7 +306,7 @@ function registerLspProviders(
     const target = resolveModel(model);
     return target?.rootPath === rootPath ? target.relativePath : null;
   };
-  const disposables: Monaco.IDisposable[] = [
+  return [
     api.languages.registerCompletionItemProvider(languageId, {
       triggerCharacters: [".", "<", ":"],
       async provideCompletionItems(model, pos, _ctx, token) {
@@ -423,7 +402,103 @@ function registerLspProviders(
       },
     }),
   ];
-  lspProviderDisposables.set(key, disposables);
+}
+
+const lspCoordinator = createLspSessionCoordinator<MonacoLspBridge>({
+  getRootPath: () => props.currentRootPath,
+  canUseLsp: () => Boolean(monacoApi && props.lspApi && props.canRead && props.currentRootPath),
+  getLspApi: () => props.lspApi,
+  getLspServers: () => props.lspServers ?? [],
+  getActiveTab: () => {
+    const tab = props.activeTab;
+    if (!tab) return null;
+    if (!tab.isBinary && !tab.isTooLarge) {
+      ensureTabModel(tab);
+    }
+    return toLspTabDescriptor(tab);
+  },
+  getOpenTabs: () => props.tabs.map(toLspTabDescriptor),
+  getModelSnapshot: (tabKey) => {
+    const model = tabModels.get(tabKey);
+    if (!model || model.isDisposed()) return null;
+    return { version: model.getVersionId(), value: model.getValue() };
+  },
+  clearOfflineMarkers: (tabKey) => {
+    if (!monacoApi) return;
+    const model = tabModels.get(tabKey);
+    if (!model || model.isDisposed()) return;
+    monacoApi.editor.setModelMarkers(model, "harbor.roslyn", []);
+    monacoApi.editor.setModelMarkers(model, "harbor.pyright", []);
+  },
+  clearServerMarkers: (rootPath, languageId, serverId) => {
+    if (!monacoApi) return;
+    let touchedCheckedModel = false;
+    for (const tab of props.tabs) {
+      if (tab.rootPath !== rootPath) continue;
+      const model = tabModels.get(tab.key);
+      if (!model || model.isDisposed() || model.getLanguageId() !== languageId) continue;
+      monacoApi.editor.setModelMarkers(model, `lsp:${serverId}`, []);
+      if (checkedModel === model) {
+        touchedCheckedModel = true;
+      }
+    }
+    if (touchedCheckedModel) {
+      updateProblems();
+    }
+  },
+  applyDiagnostics: (rootPath, server, relPath, markers) => {
+    if (!monacoApi) return;
+    const api = monacoApi;
+    const matchedTab = props.tabs.find(
+      (item) => item.rootPath === rootPath && item.relativePath === relPath,
+    );
+    const model = matchedTab ? tabModels.get(matchedTab.key) : undefined;
+    if (!model || model.isDisposed()) return;
+    api.editor.setModelMarkers(
+      model,
+      `lsp:${server.serverId}`,
+      markers.map((m) => ({
+        severity:
+          m.severity === "error"
+            ? api.MarkerSeverity.Error
+            : m.severity === "warning"
+              ? api.MarkerSeverity.Warning
+              : m.severity === "hint"
+                ? api.MarkerSeverity.Hint
+                : api.MarkerSeverity.Info,
+        message: m.message,
+        code: m.code === undefined ? undefined : String(m.code),
+        source: m.source || server.displayName,
+        startLineNumber: m.startLineNumber,
+        startColumn: m.startColumn,
+        endLineNumber: m.endLineNumber,
+        endColumn: m.endColumn,
+      })),
+    );
+    if (checkedModel === model) {
+      updateProblems();
+    }
+  },
+  registerProviders: (_key, server, rootPath, bridge) => {
+    if (!monacoApi) return [];
+    return registerLspProviders(monacoApi, server.languageId, server.displayName, rootPath, bridge);
+  },
+  onBridgeActivated: () => {
+    codeVisionController?.clearCaches();
+    enhancementsController?.syncPreferences();
+  },
+  onBridgeInvalidated: () => {
+    codeVisionController?.clearCaches();
+    enhancementsController?.syncPreferences();
+  },
+  onStateRevisionChange: () => {
+    lspStateRevision.value++;
+  },
+});
+
+function disposeAllLsp(): void {
+  lspCoordinator.disposeAll();
+  lspStateRevision.value++;
 }
 
 function syncDapDecorations(): void {
@@ -484,142 +559,7 @@ function syncDapDecorations(): void {
 }
 
 async function ensureLspForActiveTab(): Promise<void> {
-  if (!props.lspApi || !props.currentRootPath || !props.activeTab || !monacoApi) return;
-  const tab = props.activeTab;
-  const rootPath = props.currentRootPath;
-  const server = findAvailableLspServer(tab.language);
-  if (!server) return;
-  const key = `${rootPath}::${server.languageId}`;
-  let bridge = lspBridges.get(key);
-  if (!bridge) {
-    let pending = lspConnecting.get(key);
-    if (!pending) {
-      const api = monacoApi;
-      const lspApi = props.lspApi;
-      const generation = lspGeneration;
-      pending = (async () => {
-        let ticket;
-        try {
-          ticket = await lspApi.createLspTicket({
-            rootPath,
-            languageId: server.languageId,
-          });
-        } catch {
-          return undefined;
-        }
-        if (generation !== lspGeneration) return undefined;
-        const created = new MonacoLspBridge({
-          rootPath,
-          languageId: server.languageId,
-          ticket,
-          onStateChange: (state) => {
-            if (generation !== lspGeneration) return;
-            if (state === "closed" && lspBridges.get(key) === created) {
-              lspBridges.delete(key);
-              codeVisionController?.clearCaches();
-              enhancementsController?.syncPreferences();
-              for (const provider of lspProviderDisposables.get(key) ?? []) provider.dispose();
-              lspProviderDisposables.delete(key);
-              for (const doc of lspOpenedDocs.keys()) {
-                if (doc.startsWith(key + "::")) lspOpenedDocs.delete(doc);
-              }
-            }
-            if (props.activeTab?.language !== server.languageId) return;
-            if (state === "connecting") {
-              emit("native-state", {
-                label: "LSP 加载中",
-                detail: `正在连接宿主机 ${server.displayName}…`,
-              });
-            } else if (state === "ready") {
-              emit("native-state", {
-                label: "LSP",
-                detail: `${server.displayName} · 宿主机完整语言服务`,
-              });
-            }
-          },
-          onDiagnosticsRefresh: () => {
-            for (const openTab of props.tabs) {
-              if (openTab.rootPath === rootPath && openTab.language === server.languageId) {
-                scheduleLspDiagnostics(created, openTab.relativePath, 150);
-              }
-            }
-          },
-          onDiagnostics: (relPath, markers) => {
-            const matchedTab = props.tabs.find(
-              (t) => t.rootPath === rootPath && t.relativePath === relPath,
-            );
-            const model = matchedTab ? tabModels.get(matchedTab.key) : undefined;
-            if (!model || model.isDisposed()) return;
-            api.editor.setModelMarkers(
-              model,
-              `lsp:${server.serverId}`,
-              markers.map((m) => ({
-                severity:
-                  m.severity === "error"
-                    ? api.MarkerSeverity.Error
-                    : m.severity === "warning"
-                      ? api.MarkerSeverity.Warning
-                      : m.severity === "hint"
-                        ? api.MarkerSeverity.Hint
-                        : api.MarkerSeverity.Info,
-                message: m.message,
-                code: m.code === undefined ? undefined : String(m.code),
-                source: m.source || server.displayName,
-                startLineNumber: m.startLineNumber,
-                startColumn: m.startColumn,
-                endLineNumber: m.endLineNumber,
-                endColumn: m.endColumn,
-              })),
-            );
-            if (checkedModel === model) {
-              updateProblems();
-            }
-          },
-        });
-        try {
-          await created.connect();
-          if (generation !== lspGeneration || props.currentRootPath !== rootPath) {
-            created.dispose();
-            return undefined;
-          }
-          lspBridges.set(key, created);
-          registerLspProviders(api, key, server.languageId, server.displayName, rootPath, created);
-          return created;
-        } catch {
-          created.dispose();
-          return undefined;
-        }
-      })().finally(() => {
-        if (generation === lspGeneration) lspConnecting.delete(key);
-      });
-      lspConnecting.set(key, pending);
-    }
-    bridge = await pending;
-    if (!bridge || props.currentRootPath !== rootPath) return;
-  }
-  const activeModel = tabModels.get(tab.key);
-  if (!activeModel || activeModel.isDisposed()) return;
-  if (props.activeTab?.key === tab.key) {
-    monacoApi.editor.setModelMarkers(activeModel, "harbor.roslyn", []);
-    monacoApi.editor.setModelMarkers(activeModel, "harbor.pyright", []);
-  }
-  const docKey = `${key}::${tab.relativePath}`;
-  const prevVer = lspOpenedDocs.get(docKey);
-  const version = activeModel.getVersionId();
-  if (prevVer === undefined) {
-    lspOpenedDocs.set(docKey, version);
-    bridge.didOpen(tab.relativePath, server.languageId, version, activeModel.getValue());
-    scheduleLspDiagnostics(bridge, tab.relativePath, 300);
-    // connect() 在桥接器注册前发出 ready, 等 didOpen 后再请求文档信息。
-    if (bridge.currentState === "ready") {
-      codeVisionController?.clearCaches();
-      enhancementsController?.syncPreferences();
-    }
-  } else if (version !== prevVer) {
-    lspOpenedDocs.set(docKey, version);
-    bridge.didChange(tab.relativePath, version, activeModel.getValue());
-    scheduleLspDiagnostics(bridge, tab.relativePath, 500);
-  }
+  await lspCoordinator.ensureForActiveTab();
 }
 
 watch(
@@ -634,9 +574,30 @@ watch(
   { deep: true },
 );
 watch(
-  [() => props.activeTab?.key, () => props.activeTab?.content, () => props.lspServers],
+  [() => props.activeTab?.key, () => props.activeTab?.content],
   () => void ensureLspForActiveTab(),
   { flush: "post" },
+);
+watch(
+  () => props.lspServers,
+  () => lspCoordinator.syncAvailableServers(),
+  { flush: "post" },
+);
+watch(
+  () => props.projectRevision,
+  () => lspCoordinator.retryFailed(props.currentRootPath),
+  { flush: "post" },
+);
+watch(
+  () => props.canRead,
+  (readable) => {
+    if (!readable) {
+      disposeAllLsp();
+    } else {
+      void ensureLspForActiveTab();
+    }
+  },
+  { flush: "sync" },
 );
 watch(
   () => props.currentRootPath,
@@ -697,11 +658,12 @@ const markdown = computed(
 );
 const preview = computed(() => (markdown.value ? previewMode.value : "code"));
 const hasFormatter = computed(() => {
+  void lspStateRevision.value;
   const tab = props.activeTab;
   return (
     !!tab &&
     (!!parserFor(tab.relativePath) ||
-      lspBridges.get(`${tab.rootPath}::${tab.language}`)?.currentState === "ready")
+      lspCoordinator.getBridge(tab.rootPath, resolveTabLanguageId(tab))?.currentState === "ready")
   );
 });
 const canFormat = computed(
@@ -732,7 +694,12 @@ watch(
   ([key, etag], [prevKey, prevEtag]) => {
     const tab = props.activeTab;
     if (!tab || key !== prevKey || etag === prevEtag || tab.dirty) return;
-    lspBridges.get(`${tab.rootPath}::${tab.language}`)?.didSave(tab.relativePath, tab.content);
+    lspCoordinator.notifyDocumentSaved(
+      tab.rootPath,
+      resolveTabLanguageId(tab),
+      tab.relativePath,
+      tab.content,
+    );
   },
 );
 watch(
@@ -917,13 +884,13 @@ function ensureTabModel(tab: EditorTabItem): Monaco.editor.ITextModel | null {
     if (props.activeTab?.key !== tabKey) {
       const background = props.tabs.find((item) => item.key === tabKey);
       if (background) {
-        const key = background.rootPath + "::" + background.language;
-        const doc = key + "::" + background.relativePath;
-        if (lspOpenedDocs.has(doc)) {
-          const version = created.getVersionId();
-          lspOpenedDocs.set(doc, version);
-          lspBridges.get(key)?.didChange(background.relativePath, version, created.getValue());
-        }
+        lspCoordinator.notifyBackgroundContentChange(
+          background.rootPath,
+          created.getLanguageId(),
+          background.relativePath,
+          created.getVersionId(),
+          created.getValue(),
+        );
       }
     }
     emit("content-change", {
@@ -944,9 +911,12 @@ function pruneClosedTabModels(
   for (const closedTab of previous) {
     if (validKeys.has(closedTab.key)) continue;
     enhancementsController?.invalidateHeadCache(closedTab.relativePath);
-    const key = closedTab.rootPath + "::" + closedTab.language;
-    if (lspOpenedDocs.delete(key + "::" + closedTab.relativePath)) {
-      lspBridges.get(key)?.didClose(closedTab.relativePath);
+    const closedModel = tabModels.get(closedTab.key);
+    const closedLang =
+      closedModel && !closedModel.isDisposed() ? closedModel.getLanguageId() : closedTab.language;
+    if (
+      lspCoordinator.notifyDocumentClosed(closedTab.rootPath, closedLang, closedTab.relativePath)
+    ) {
       codeVisionController?.clearCaches();
     }
   }
@@ -1044,7 +1014,7 @@ function rollbackHunk(hunk: GitDiffHunk) {
 function bindWorkspaceFeatures(api: typeof Monaco, editor: Monaco.editor.IStandaloneCodeEditor) {
   ideActions = bindIdeActionsAndAi(api, editor, {
     rootPath: () => props.currentRootPath,
-    getLspBridge: (languageId, rootPath) => lspBridges.get(`${rootPath}::${languageId}`),
+    getLspBridge: (languageId, rootPath) => lspCoordinator.getBridge(rootPath, languageId),
     resolveRelativePath: (model) => resolveModel(model)?.relativePath ?? null,
     inspectOpenTab,
     readFile: props.readWorkspaceFile,
@@ -1069,7 +1039,7 @@ function bindWorkspaceFeatures(api: typeof Monaco, editor: Monaco.editor.IStanda
           (tab) => tab.rootPath === target.rootPath && tab.relativePath === target.relativePath,
         )?.dirty,
       ),
-    getLspBridge: (target) => lspBridges.get(`${target.rootPath}::${target.languageId ?? ""}`),
+    getLspBridge: (target) => lspCoordinator.getBridge(target.rootPath, target.languageId ?? ""),
     fetchGitBlame: (target) => props.fetchGitBlame?.(target) ?? Promise.resolve(null),
     enabled: () => ({
       references: props.editorPrefs?.codeVision ?? true,
@@ -1088,7 +1058,10 @@ function bindWorkspaceFeatures(api: typeof Monaco, editor: Monaco.editor.IStanda
     resolveModelContext: (model) => {
       const target = resolveModel(model);
       return (
-        target && { ...target, bridge: lspBridges.get(`${target.rootPath}::${target.languageId}`) }
+        target && {
+          ...target,
+          bridge: lspCoordinator.getBridge(target.rootPath, target.languageId),
+        }
       );
     },
     fetchHeadContent: (ctx) => props.fetchGitHeadContent?.(ctx) ?? Promise.resolve(null),
@@ -1276,50 +1249,54 @@ function syncChecking() {
     const model = tabModels.get(tab.key);
     if (model && !model.isDisposed()) {
       const lang = model.getLanguageId();
-      const hostLsp = findAvailableLspServer(lang);
-      if (hostLsp) {
+      const lspNativeState = lspCoordinator.resolveNativeState(tab.rootPath, lang);
+      if (lspNativeState) {
         checkedModel = model;
         monacoApi.editor.setModelMarkers(model, "harbor.roslyn", []);
         monacoApi.editor.setModelMarkers(model, "harbor.pyright", []);
-        emit("native-state", {
-          label: "LSP",
-          detail: `${hostLsp.displayName} · 宿主机完整语言服务`,
-        });
-      } else if (lang === "csharp" || lang === "python") {
-        if (props.syntaxChecking) {
+        emit("native-state", lspNativeState);
+        void ensureLspForActiveTab();
+      } else {
+        emit("native-state", { label: "待命", detail: "" });
+        if (lang === "csharp" || lang === "python") {
+          if (props.syntaxChecking) {
+            checkedModel = model;
+            try {
+              const revision = props.projectRevision;
+              scriptBinding = props.nativeEnabled
+                ? (lang === "python" ? bindPythonProject : bindCSharpProject)(monacoApi, model, {
+                    reader: props.projectReader,
+                    entry: tab,
+                    tabs: () => props.tabs,
+                    valid: () =>
+                      props.canRead &&
+                      props.nativeEnabled &&
+                      props.syntaxChecking &&
+                      props.activeTab?.key === tab.key &&
+                      props.currentRootPath === tab.rootPath &&
+                      props.projectRevision === revision,
+                    state: (state) => emit("native-state", state),
+                    open: (target) => emit("project-open", target),
+                    fail: (message) => emit("native-error", message),
+                  })
+                : bindNativeSyntax(monacoApi, model, lang, () => emit("check-error", "syntax"));
+            } catch {
+              if (props.nativeEnabled) emit("native-error", "无法创建项目分析进程");
+              else emit("check-error", "syntax");
+            }
+          }
+        } else if (props.checking) {
           checkedModel = model;
-          try {
-            const revision = props.projectRevision;
-            scriptBinding = props.nativeEnabled
-              ? (lang === "python" ? bindPythonProject : bindCSharpProject)(monacoApi, model, {
-                  reader: props.projectReader,
-                  entry: tab,
-                  tabs: () => props.tabs,
-                  valid: () =>
-                    props.canRead &&
-                    props.nativeEnabled &&
-                    props.syntaxChecking &&
-                    props.activeTab?.key === tab.key &&
-                    props.currentRootPath === tab.rootPath &&
-                    props.projectRevision === revision,
-                  state: (state) => emit("native-state", state),
-                  open: (target) => emit("project-open", target),
-                  fail: (message) => emit("native-error", message),
-                })
-              : bindNativeSyntax(monacoApi, model, lang, () => emit("check-error", "syntax"));
-          } catch {
-            if (props.nativeEnabled) emit("native-error", "无法创建项目分析进程");
-            else emit("check-error", "syntax");
+          if (tab.relativePath.toLowerCase().endsWith(".vue")) {
+            scriptBinding = bindVueScripts(monacoApi, model, () => emit("check-error", "script"));
           }
         }
-      } else if (props.checking) {
-        checkedModel = model;
-        if (tab.relativePath.toLowerCase().endsWith(".vue")) {
-          scriptBinding = bindVueScripts(monacoApi, model, () => emit("check-error", "script"));
-        }
       }
+      updateProblems();
+      return;
     }
   }
+  emit("native-state", { label: "待命", detail: "" });
   updateProblems();
 }
 
@@ -1592,7 +1569,8 @@ watch(
     () => props.checking,
     () => props.syntaxChecking,
     () => props.nativeEnabled,
-    () => (props.nativeEnabled ? props.projectRevision : 0),
+    () => props.projectEnabled,
+    () => props.projectRevision,
     () => (props.nativeEnabled ? props.tabs.map((tab) => tab.key).join("\n") : ""),
     () => props.canRead,
     () => props.activeTab?.key,
@@ -1600,6 +1578,7 @@ watch(
     () => props.activeTab?.isTooLarge,
     () => props.activeTab?.isBinary,
     () => props.lspServers,
+    lspStateRevision,
   ],
   syncChecking,
   { flush: "post" },

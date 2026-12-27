@@ -590,7 +590,7 @@ public static class KernelApplication
     }
 
     /// <summary>
-    /// 对 :81 主管理源上的状态变更接口与 WebSocket 升级请求执行严格 Origin/Referer CSRF 边界校验 (防御 RFC 6265 跨端口 Cookie 越权)
+    /// 对 :81 主管理源上的状态变更接口, WebSocket 升级请求与应用代理网关执行严格 Origin/Referer CSRF 边界校验 (防御 RFC 6265 跨端口 Cookie 越权, 并允许携带单次 __harbor_ticket 的受信任 :82/:83 应用流请求进入端点验票)
     /// </summary>
     /// <param name="context">当前 HTTP 请求上下文</param>
     /// <param name="options">微内核三源端口配置</param>
@@ -604,8 +604,11 @@ public static class KernelApplication
                            HttpMethods.IsTrace(method);
         var isWebSocket = context.WebSockets.IsWebSocketRequest ||
                           string.Equals(context.Request.Headers.Upgrade.ToString(), "websocket", StringComparison.OrdinalIgnoreCase);
+        var path = context.Request.Path.Value ?? string.Empty;
+        var isAppProxy = IsAppProxyPath(path);
+        var hasSingleStreamTicket = isAppProxy && TryGetSingleStreamTicket(context.Request.Query, out _);
 
-        if (isSafeMethod && !isWebSocket)
+        if (!isAppProxy && isSafeMethod && !isWebSocket)
         {
             return true;
         }
@@ -619,47 +622,222 @@ public static class KernelApplication
                                ? context.Connection.LocalPort
                                : (expectedScheme == "https" ? 443 : options.ShellPort));
 
-        var rawOrigin = context.Request.Headers.Origin.ToString().Trim();
-        if (!string.IsNullOrEmpty(rawOrigin))
-        {
-            if (string.Equals(rawOrigin, "null", StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-
-            return MatchesExpectedOrigin(rawOrigin, expectedScheme, expectedHost, expectedPort);
-        }
-
-        var fetchSite = context.Request.Headers["Sec-Fetch-Site"].ToString().Trim();
-        if (string.Equals(fetchSite, "cross-site", StringComparison.OrdinalIgnoreCase))
+        var originHeaders = context.Request.Headers.Origin;
+        if (originHeaders.Count > 1)
         {
             return false;
         }
 
-        var rawReferer = context.Request.Headers.Referer.ToString().Trim();
+        if (originHeaders.Count == 1)
+        {
+            var rawOrigin = originHeaders[0]?.Trim() ?? string.Empty;
+            if (string.IsNullOrEmpty(rawOrigin) ||
+                string.Equals(rawOrigin, "null", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            if (MatchesExpectedOrigin(rawOrigin, expectedScheme, expectedHost, expectedPort, requireBareOrigin: true))
+            {
+                return true;
+            }
+
+            if (hasSingleStreamTicket && MatchesTrustedDesktopAppOrigin(rawOrigin, context, options, requireBareOrigin: true))
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        var refererHeaders = context.Request.Headers.Referer;
+        if (refererHeaders.Count > 1)
+        {
+            return false;
+        }
+
+        var fetchSite = context.Request.Headers["Sec-Fetch-Site"].ToString().Trim();
+        var isCrossSiteFetch = string.Equals(fetchSite, "cross-site", StringComparison.OrdinalIgnoreCase);
+        var rawReferer = refererHeaders.ToString().Trim();
         if (!string.IsNullOrEmpty(rawReferer))
         {
-            return MatchesExpectedOrigin(rawReferer, expectedScheme, expectedHost, expectedPort);
+            if (!isCrossSiteFetch &&
+                MatchesExpectedOrigin(rawReferer, expectedScheme, expectedHost, expectedPort, requireBareOrigin: false))
+            {
+                return true;
+            }
+
+            if (hasSingleStreamTicket && MatchesTrustedDesktopAppOrigin(rawReferer, context, options, requireBareOrigin: false))
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        if (isCrossSiteFetch)
+        {
+            return hasSingleStreamTicket &&
+                   !isWebSocket &&
+                   (HttpMethods.IsGet(method) || HttpMethods.IsHead(method));
         }
 
         return true;
     }
 
     /// <summary>
-    /// 比较请求携带的 Origin 或 Referer URI 是否与当前主管理源协议, 主机与精确端口完全一致
+    /// 判断请求路径是否命中已安装应用反向代理网关 (/api/apps/{appId}/... 或 /api/apps/{appId}, 且排除仅限 Shell 调用的 _stream-ticket 签发端点)
+    /// </summary>
+    /// <param name="rawPath">原始请求路径</param>
+    /// <returns>命中应用代理路由且非票据签发端点时返回 true</returns>
+    internal static bool IsAppProxyPath(string rawPath)
+    {
+        const string appsPrefix = "/api/apps/";
+        if (!rawPath.StartsWith(appsPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var remainder = rawPath[appsPrefix.Length..];
+        var segments = remainder.Split('/', 3, StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length == 0 || string.IsNullOrWhiteSpace(segments[0]))
+        {
+            return false;
+        }
+
+        if (segments.Length >= 2 &&
+            string.Equals(segments[1], "_stream-ticket", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// 从查询参数集合中提取唯一且非空的单次流票据 (__harbor_ticket), 拒绝缺失, 空白或重复参数
+    /// </summary>
+    /// <param name="query">HTTP 请求查询参数集合</param>
+    /// <param name="ticket">解析出的唯一非空票据文本</param>
+    /// <returns>存在唯一非空票据时返回 true</returns>
+    internal static bool TryGetSingleStreamTicket(IQueryCollection query, out string ticket)
+    {
+        ticket = string.Empty;
+        if (!query.TryGetValue("__harbor_ticket", out var values) || values.Count != 1)
+        {
+            return false;
+        }
+
+        var candidate = values[0]?.Trim() ?? string.Empty;
+        if (string.IsNullOrEmpty(candidate))
+        {
+            return false;
+        }
+
+        ticket = candidate;
+        return true;
+    }
+
+    /// <summary>
+    /// 校验 Origin 或 Referer 是否匹配由 ThreeOriginResolver 派生的受信任软件包沙箱源 (:82) 或开发预览源 (:83)
+    /// </summary>
+    /// <param name="rawUri">Origin 或 Referer 原始头文本</param>
+    /// <param name="context">当前 HTTP 请求上下文</param>
+    /// <param name="options">微内核三源端口配置</param>
+    /// <param name="requireBareOrigin">为 true 时要求纯 Origin 格式且禁止携带路径, 查询或凭据段</param>
+    /// <returns>精确匹配受信任桌面沙箱源或预览源时返回 true</returns>
+    internal static bool MatchesTrustedDesktopAppOrigin(
+        string rawUri,
+        HttpContext context,
+        KernelOptions options,
+        bool requireBareOrigin)
+    {
+        var hasHost = !string.IsNullOrWhiteSpace(context.Request.Host.Host);
+        var origins = ThreeOriginResolver.BuildDesktopConfig(context, options, KernelVersion);
+
+        if ((hasHost || !string.IsNullOrWhiteSpace(options.PublicPackageOrigin)) &&
+            MatchesConfiguredOrigin(rawUri, origins.PackageOrigin, requireBareOrigin))
+        {
+            return true;
+        }
+
+        if ((hasHost || !string.IsNullOrWhiteSpace(options.PublicDevPreviewOrigin)) &&
+            MatchesConfiguredOrigin(rawUri, origins.DevPreviewOrigin, requireBareOrigin))
+        {
+            return true;
+        }
+
+        if (hasHost && MatchesConfiguredOrigin(rawUri, origins.ShellOrigin, requireBareOrigin))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 比较请求携带的 Origin 或 Referer URI 是否与目标配置源字符串的协议, 规范化主机与精确端口完全一致
+    /// </summary>
+    /// <param name="rawUri">Origin 或 Referer 原始头文本</param>
+    /// <param name="configuredOrigin">期望匹配的目标 Origin 文本</param>
+    /// <param name="requireBareOrigin">为 true 时要求纯 Origin 格式且不含非根路径, 查询或锚点</param>
+    /// <returns>完全匹配时返回 true</returns>
+    internal static bool MatchesConfiguredOrigin(
+        string rawUri,
+        string configuredOrigin,
+        bool requireBareOrigin)
+    {
+        if (string.IsNullOrWhiteSpace(configuredOrigin) ||
+            !Uri.TryCreate(configuredOrigin.Trim(), UriKind.Absolute, out var expectedUri))
+        {
+            return false;
+        }
+
+        var expectedScheme = expectedUri.Scheme.ToLowerInvariant();
+        if (expectedScheme is not ("http" or "https") ||
+            !string.IsNullOrEmpty(expectedUri.UserInfo))
+        {
+            return false;
+        }
+
+        var expectedPort = expectedUri.IsDefaultPort
+            ? (expectedScheme == "https" ? 443 : 80)
+            : expectedUri.Port;
+        return MatchesExpectedOrigin(rawUri, expectedScheme, expectedUri.Host, expectedPort, requireBareOrigin);
+    }
+
+    /// <summary>
+    /// 比较请求携带的 Origin 或 Referer URI 是否与目标源协议, 主机与精确端口完全一致
     /// </summary>
     /// <param name="rawUri">Origin 或 Referer 原始头文本</param>
     /// <param name="expectedScheme">期望协议 (http 或 https)</param>
     /// <param name="expectedHost">期望主机名或 IP</param>
     /// <param name="expectedPort">期望精确端口号</param>
+    /// <param name="requireBareOrigin">为 true 时要求纯 Origin 头格式且禁止用户信息, 路径, 查询或锚点</param>
     /// <returns>完全匹配时返回 true</returns>
     private static bool MatchesExpectedOrigin(
         string rawUri,
         string expectedScheme,
         string expectedHost,
-        int expectedPort)
+        int expectedPort,
+        bool requireBareOrigin = false)
     {
-        if (!Uri.TryCreate(rawUri, UriKind.Absolute, out var uri))
+        if (string.IsNullOrWhiteSpace(expectedHost) ||
+            !Uri.TryCreate(rawUri, UriKind.Absolute, out var uri))
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrEmpty(uri.UserInfo) || rawUri.Contains('@', StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (requireBareOrigin &&
+            (!string.Equals(uri.AbsolutePath, "/", StringComparison.Ordinal) ||
+             !string.IsNullOrEmpty(uri.Query) ||
+             !string.IsNullOrEmpty(uri.Fragment) ||
+             rawUri.EndsWith('/')))
         {
             return false;
         }
@@ -675,8 +853,14 @@ public static class KernelApplication
             return false;
         }
 
+        var normalizedExpectedHost = expectedHost;
+        if (Uri.TryCreate($"{expectedScheme}://{FormatHostForUri(expectedHost)}:{expectedPort}", UriKind.Absolute, out var parsedTarget))
+        {
+            normalizedExpectedHost = parsedTarget.Host;
+        }
+
         var actualHost = uri.Host.Trim('[', ']');
-        var targetHost = expectedHost.Trim('[', ']');
+        var targetHost = normalizedExpectedHost.Trim('[', ']');
         if (!string.Equals(actualHost, targetHost, StringComparison.OrdinalIgnoreCase))
         {
             return false;
@@ -686,6 +870,22 @@ public static class KernelApplication
             ? (scheme == "https" ? 443 : 80)
             : uri.Port;
         return actualPort == expectedPort;
+    }
+
+    /// <summary>
+    /// 为含冒号的裸 IPv6 主机文本补齐 URI 方括号以供标准解析规范化
+    /// </summary>
+    /// <param name="host">主机名或 IPv4/IPv6 文本</param>
+    /// <returns>适合拼接到 URI 主机段的文本</returns>
+    private static string FormatHostForUri(string host)
+    {
+        var trimmed = host.Trim();
+        if (trimmed.Contains(':', StringComparison.Ordinal) && !trimmed.StartsWith('['))
+        {
+            return $"[{trimmed}]";
+        }
+
+        return trimmed;
     }
 
     /// <summary>

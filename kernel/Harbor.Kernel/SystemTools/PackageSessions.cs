@@ -33,7 +33,8 @@ internal sealed partial class CoreApi
         {
             return Error(404, "not_found");
         }
-        var input = context.Request.ContentLength > 0 ? await Read(KernelJsonContext.Default.JsonObject) : new();
+        var hasBody = context.Request.ContentLength > 0 || context.Request.Headers.ContainsKey("Transfer-Encoding");
+        var input = hasBody ? await Read(KernelJsonContext.Default.JsonObject) : new();
         var path = input["path"]?.ToString() ?? "/";
         if (path.Contains("..") || path.IndexOfAny(['?', '#', '\\', '%']) >= 0)
         {

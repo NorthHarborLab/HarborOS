@@ -84,6 +84,7 @@ export interface MonacoLspBridgeOptions {
   rootPath: string;
   languageId: string;
   ticket: IdeWebSocketTicket;
+  connectTimeoutMs?: number;
   requestTimeoutMs?: number;
   onDiagnostics?: (relativePath: string, markers: LspDiagnosticMarker[]) => void;
   onDiagnosticsRefresh?: () => void;
@@ -418,6 +419,7 @@ export class MonacoLspBridge {
   private readonly rootPath: string;
   private readonly languageId: string;
   private readonly ticket: IdeWebSocketTicket;
+  private readonly connectTimeoutMs: number;
   private readonly requestTimeoutMs: number;
   private readonly onDiagnostics?: (relativePath: string, markers: LspDiagnosticMarker[]) => void;
   private readonly onDiagnosticsRefresh?: () => void;
@@ -436,6 +438,7 @@ export class MonacoLspBridge {
     this.languageId = options.languageId;
     this.ticket = options.ticket;
     this.requestTimeoutMs = options.requestTimeoutMs ?? 30_000;
+    this.connectTimeoutMs = options.connectTimeoutMs ?? Math.min(this.requestTimeoutMs, 15_000);
     this.onDiagnostics = options.onDiagnostics;
     this.onDiagnosticsRefresh = options.onDiagnosticsRefresh;
     this.onStateChange = options.onStateChange;
@@ -470,11 +473,19 @@ export class MonacoLspBridge {
 
     this.connectPromise = new Promise<void>((resolve, reject) => {
       let settled = false;
+      let connectTimer: ReturnType<typeof setTimeout> | undefined;
+      const clearConnectTimer = (): void => {
+        if (connectTimer !== undefined) {
+          clearTimeout(connectTimer);
+          connectTimer = undefined;
+        }
+      };
       const failConnect = (err: Error): void => {
         if (settled) {
           return;
         }
         settled = true;
+        clearConnectTimer();
         this.setState("error", err.message);
         reject(err);
       };
@@ -488,8 +499,19 @@ export class MonacoLspBridge {
       }
 
       this.ws = socket;
+      connectTimer = setTimeout(() => {
+        try {
+          socket.close();
+        } catch {
+          // Ignore close error on timed-out WebSocket handshake.
+        }
+        failConnect(
+          new Error(`LSP WebSocket handshake timed out after ${this.connectTimeoutMs}ms`),
+        );
+      }, this.connectTimeoutMs);
 
       socket.addEventListener("open", () => {
+        clearConnectTimer();
         if (this.disposed) {
           socket.close();
           failConnect(new Error("LSP bridge disposed during connect"));

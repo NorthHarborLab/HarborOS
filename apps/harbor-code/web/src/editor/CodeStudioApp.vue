@@ -667,12 +667,20 @@ watch(
 function toggleProject() {
   if (!studio.canRead.value) return;
   if (usesSyntax.value) {
-    if (!nativeEnabled.value) syntaxChecking.value = true;
-    nativeLanguage.value = nativeEnabled.value ? undefined : studio.activeTab.value?.language;
+    const enabling = !nativeEnabled.value;
+    if (enabling) {
+      syntaxChecking.value = true;
+      projectRevision.value++;
+    }
+    nativeLanguage.value = enabling ? studio.activeTab.value?.language : undefined;
     return;
   }
-  if (!projectEnabled.value) checking.value = true;
-  projectEnabled.value = !projectEnabled.value;
+  const enabling = !projectEnabled.value;
+  if (enabling) {
+    checking.value = true;
+    projectRevision.value++;
+  }
+  projectEnabled.value = enabling;
 }
 function nativeFailure(message: string) {
   nativeLanguage.value = undefined;

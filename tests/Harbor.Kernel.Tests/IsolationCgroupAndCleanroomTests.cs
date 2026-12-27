@@ -814,6 +814,317 @@ public sealed class IsolationCgroupAndCleanroomTests
     }
 
     /// <summary>
+    /// 验证 :81 应用代理网关放行携带单次 __harbor_ticket 的 :82/:83 跨源 WebSocket 与流请求, 并严格拒绝外部伪造 Origin, 缺失票据回退 Cookie 及跨源调用 _stream-ticket
+    /// </summary>
+    /// <returns>异步验证任务</returns>
+    [Fact]
+    public async Task AppStreamTicketAllowsPackageAndPreviewOriginsOnLanIpAndRejectsUntrustedOrCookieFallback()
+    {
+        var tempDir = CreateTempDirectory();
+        try
+        {
+            await using var app = await KernelApplication.BuildInitializedAsync(
+                [],
+                opts =>
+                {
+                    opts.DataDirectory = tempDir;
+                },
+                bindKestrelPorts: false,
+                configureBuilder: b => b.WebHost.UseTestServer());
+            await app.StartAsync();
+
+            using var client = app.GetTestClient();
+
+            using var bootReq = new HttpRequestMessage(HttpMethod.Post, "http://10.99.0.5:81/api/auth/bootstrap")
+            {
+                Content = new StringContent("""{"username":"admin","displayName":"Admin","password":"password123"}""", Encoding.UTF8, "application/json"),
+            };
+            bootReq.Headers.Add("Origin", "http://10.99.0.5:81");
+            using var bootResp = await client.SendAsync(bootReq);
+            Assert.True(bootResp.IsSuccessStatusCode);
+            Assert.True(bootResp.Headers.TryGetValues("Set-Cookie", out var setCookies));
+            var sessionCookie = setCookies.First().Split(';')[0];
+
+            var supervisor = app.Services.GetRequiredService<AppProcessSupervisor>();
+            var manifest = new HarborPackageManifest(
+                SchemaVersion: 1,
+                Id: "harbor-code",
+                Name: "Harbor Code",
+                Description: "IDE",
+                Version: "1.1.0",
+                Icon: "harbor:code-studio",
+                WebEntry: "index.html",
+                DefaultSize: new HarborWindowSize(1280, 800),
+                MinSize: new HarborWindowSize(800, 600),
+                Capabilities: ["workspaces.rw"],
+                Backend: new HarborAppBackendSpec("harbor-code-server", 300));
+            supervisor.DevSessions["harbor-code"] = new HarborDevSessionRequest(
+                "harbor-code",
+                5199,
+                Path.Combine(tempDir, "missing-harbor-code.sock"),
+                manifest);
+
+            async Task<string> MintTicketAsync()
+            {
+                using var mintReq = new HttpRequestMessage(HttpMethod.Post, "http://10.99.0.5:81/api/apps/harbor-code/_stream-ticket")
+                {
+                    Content = new StringContent("""{"path":"/lsp/ws","query":{"rootPath":"/workspace","languageId":"csharp"}}""", Encoding.UTF8, "application/json"),
+                };
+                mintReq.Headers.Add("Origin", "http://10.99.0.5:81");
+                mintReq.Headers.Add("Cookie", sessionCookie);
+                using var mintResp = await client.SendAsync(mintReq);
+                Assert.Equal(HttpStatusCode.OK, mintResp.StatusCode);
+                using var doc = JsonDocument.Parse(await mintResp.Content.ReadAsStringAsync());
+                return doc.RootElement.GetProperty("ticket").GetString()!;
+            }
+
+            // 1. 不可信外部 Origin (http://evil.example:82) 即使携带有效 __harbor_ticket 也必须在 :81 Origin 门禁处拦截返回 403, 且不消耗票据
+            var validTicket = await MintTicketAsync();
+            foreach (var untrustedOrigin in new[]
+                     {
+                         "http://evil.example:82",
+                         "http://evil.example:81",
+                         "https://10.99.0.5:82",
+                         "null",
+                     })
+            {
+                using var evilWsReq = new HttpRequestMessage(
+                    HttpMethod.Get,
+                    $"http://10.99.0.5:81/api/apps/harbor-code/lsp/ws?__harbor_ticket={Uri.EscapeDataString(validTicket)}&rootPath=%2Fworkspace&languageId=csharp");
+                evilWsReq.Headers.Add("Upgrade", "websocket");
+                evilWsReq.Headers.Add("Connection", "Upgrade");
+                evilWsReq.Headers.Add("Origin", untrustedOrigin);
+                using var evilWsResp = await client.SendAsync(evilWsReq);
+                Assert.Equal(HttpStatusCode.Forbidden, evilWsResp.StatusCode);
+                Assert.Contains("csrf_origin_forbidden", await evilWsResp.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+
+                using var evilGetReq = new HttpRequestMessage(
+                    HttpMethod.Get,
+                    $"http://10.99.0.5:81/api/apps/harbor-code/lsp/ws?__harbor_ticket={Uri.EscapeDataString(validTicket)}&rootPath=%2Fworkspace&languageId=csharp");
+                evilGetReq.Headers.Add("Origin", untrustedOrigin);
+                using var evilGetResp = await client.SendAsync(evilGetReq);
+                Assert.Equal(HttpStatusCode.Forbidden, evilGetResp.StatusCode);
+            }
+
+            // 2. 受信任 :82 PackageOrigin 携带同一未消耗 __harbor_ticket 的 WebSocket/GET 请求通过 :81 Origin 门禁并进入应用代理验票 (无 UDS 进程时返回 502 而非 403/401)
+            using (var allowedPkgWsReq = new HttpRequestMessage(
+                       HttpMethod.Get,
+                       $"http://10.99.0.5:81/api/apps/harbor-code/lsp/ws?__harbor_ticket={Uri.EscapeDataString(validTicket)}&rootPath=%2Fworkspace&languageId=csharp"))
+            {
+                allowedPkgWsReq.Headers.Add("Upgrade", "websocket");
+                allowedPkgWsReq.Headers.Add("Connection", "Upgrade");
+                allowedPkgWsReq.Headers.Add("Origin", "http://10.99.0.5:82");
+                using var allowedPkgWsResp = await client.SendAsync(allowedPkgWsReq);
+                Assert.NotEqual(HttpStatusCode.Forbidden, allowedPkgWsResp.StatusCode);
+                Assert.NotEqual(HttpStatusCode.Unauthorized, allowedPkgWsResp.StatusCode);
+                Assert.Equal(HttpStatusCode.BadGateway, allowedPkgWsResp.StatusCode);
+            }
+
+            // 3. 单次票据重放时返回 401, 即使同时携带有效 :81 Cookie 也绝不回退 Cookie 鉴权
+            using (var replayReq = new HttpRequestMessage(
+                       HttpMethod.Get,
+                       $"http://10.99.0.5:81/api/apps/harbor-code/lsp/ws?__harbor_ticket={Uri.EscapeDataString(validTicket)}&rootPath=%2Fworkspace&languageId=csharp"))
+            {
+                replayReq.Headers.Add("Upgrade", "websocket");
+                replayReq.Headers.Add("Connection", "Upgrade");
+                replayReq.Headers.Add("Origin", "http://10.99.0.5:82");
+                replayReq.Headers.Add("Cookie", sessionCookie);
+                using var replayResp = await client.SendAsync(replayReq);
+                Assert.Equal(HttpStatusCode.Unauthorized, replayResp.StatusCode);
+            }
+
+            // 4. 受信任 :83 DevPreviewOrigin 携带有效票据同样正常通过 :81 Origin 门禁
+            var previewTicket = await MintTicketAsync();
+            using (var allowedPreviewReq = new HttpRequestMessage(
+                       HttpMethod.Get,
+                       $"http://10.99.0.5:81/api/apps/harbor-code/lsp/ws?__harbor_ticket={Uri.EscapeDataString(previewTicket)}&rootPath=%2Fworkspace&languageId=csharp"))
+            {
+                allowedPreviewReq.Headers.Add("Upgrade", "websocket");
+                allowedPreviewReq.Headers.Add("Connection", "Upgrade");
+                allowedPreviewReq.Headers.Add("Origin", "http://10.99.0.5:83");
+                using var allowedPreviewResp = await client.SendAsync(allowedPreviewReq);
+                Assert.Equal(HttpStatusCode.BadGateway, allowedPreviewResp.StatusCode);
+            }
+
+            // 5. :82 跨源请求若缺失票据, 票据为空或跨源伪造调用 _stream-ticket 签发端点, 即使带有效 Cookie 也必须返回 403
+            using (var noTicketWs = new HttpRequestMessage(HttpMethod.Get, "http://10.99.0.5:81/api/apps/harbor-code/lsp/ws"))
+            {
+                noTicketWs.Headers.Add("Upgrade", "websocket");
+                noTicketWs.Headers.Add("Connection", "Upgrade");
+                noTicketWs.Headers.Add("Origin", "http://10.99.0.5:82");
+                noTicketWs.Headers.Add("Cookie", sessionCookie);
+                using var noTicketResp = await client.SendAsync(noTicketWs);
+                Assert.Equal(HttpStatusCode.Forbidden, noTicketResp.StatusCode);
+            }
+
+            using (var noTicketGet = new HttpRequestMessage(HttpMethod.Get, "http://10.99.0.5:81/api/apps/harbor-code/workspaces"))
+            {
+                noTicketGet.Headers.Add("Origin", "http://10.99.0.5:82");
+                noTicketGet.Headers.Add("Cookie", sessionCookie);
+                using var noTicketGetResp = await client.SendAsync(noTicketGet);
+                Assert.Equal(HttpStatusCode.Forbidden, noTicketGetResp.StatusCode);
+            }
+
+            var extraTicket = await MintTicketAsync();
+            using (var crossMintReq = new HttpRequestMessage(
+                       HttpMethod.Post,
+                       $"http://10.99.0.5:81/api/apps/harbor-code/_stream-ticket?__harbor_ticket={Uri.EscapeDataString(extraTicket)}")
+                   {
+                       Content = new StringContent("""{"path":"/terminal/ws"}""", Encoding.UTF8, "application/json"),
+                   })
+            {
+                crossMintReq.Headers.Add("Origin", "http://10.99.0.5:82");
+                crossMintReq.Headers.Add("Cookie", sessionCookie);
+                using var crossMintResp = await client.SendAsync(crossMintReq);
+                Assert.Equal(HttpStatusCode.Forbidden, crossMintResp.StatusCode);
+            }
+        }
+        finally
+        {
+            DeleteTempDirectory(tempDir);
+        }
+    }
+
+    /// <summary>
+    /// 验证真实 Kestrel 与 UDS 后端套接字之间从 :82 沙箱源携带单次 __harbor_ticket 升级 WebSocket 101 双向通信并剥离上游票据参数
+    /// </summary>
+    /// <returns>异步验证任务</returns>
+    [Fact]
+    public async Task AppStreamTicketUpgradesRealWebSocketFromPackageOriginOverUnixDomainSocket()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        var tempDir = CreateTempDirectory();
+        var udsPath = Path.Combine(tempDir, "harbor-code.sock");
+        var shellPort = AllocateFreeTcpPort();
+        var pkgPort = AllocateFreeTcpPort();
+        var previewPort = AllocateFreeTcpPort();
+        var sawTicketInUpstreamQuery = false;
+        var upstreamLang = string.Empty;
+
+        var backendBuilder = WebApplication.CreateSlimBuilder();
+        backendBuilder.WebHost.ConfigureKestrel(k =>
+        {
+            k.ListenUnixSocket(udsPath);
+        });
+        await using var backendApp = backendBuilder.Build();
+        backendApp.UseWebSockets();
+        backendApp.Map("/lsp/ws", async ctx =>
+        {
+            sawTicketInUpstreamQuery = ctx.Request.Query.ContainsKey("__harbor_ticket");
+            upstreamLang = ctx.Request.Query["languageId"].ToString();
+            if (!ctx.WebSockets.IsWebSocketRequest)
+            {
+                ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+                return;
+            }
+
+            using var ws = await ctx.WebSockets.AcceptWebSocketAsync();
+            var buf = new byte[1024];
+            var msg = await ws.ReceiveAsync(buf, ctx.RequestAborted);
+            var text = Encoding.UTF8.GetString(buf, 0, msg.Count);
+            var reply = Encoding.UTF8.GetBytes($"lsp-ready:{upstreamLang}:{text}");
+            await ws.SendAsync(reply, WebSocketMessageType.Text, endOfMessage: true, ctx.RequestAborted);
+            await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "ok", ctx.RequestAborted);
+        });
+        await backendApp.StartAsync();
+
+        try
+        {
+            await using var kernelApp = await KernelApplication.BuildInitializedAsync(
+                [],
+                opts =>
+                {
+                    opts.DataDirectory = tempDir;
+                    opts.BindAddress = "127.0.0.1";
+                    opts.ShellPort = shellPort;
+                    opts.PackagePort = pkgPort;
+                    opts.DevPreviewPort = previewPort;
+                    opts.HostAgentSocketPath = Path.Combine(tempDir, "no-host-agent.sock");
+                    opts.AutoSyncLinuxUsersOnStartup = false;
+                },
+                bindKestrelPorts: true);
+            await kernelApp.StartAsync();
+
+            var supervisor = kernelApp.Services.GetRequiredService<AppProcessSupervisor>();
+            var manifest = new HarborPackageManifest(
+                SchemaVersion: 1,
+                Id: "harbor-code",
+                Name: "Harbor Code",
+                Description: "IDE",
+                Version: "1.1.0",
+                Icon: "harbor:code-studio",
+                WebEntry: "index.html",
+                DefaultSize: new HarborWindowSize(1280, 800),
+                MinSize: new HarborWindowSize(800, 600),
+                Capabilities: ["workspaces.rw"],
+                Backend: new HarborAppBackendSpec("harbor-code-server", 300));
+            supervisor.DevSessions["harbor-code"] = new HarborDevSessionRequest(
+                "harbor-code",
+                5198,
+                udsPath,
+                manifest);
+
+            using var handler = new HttpClientHandler
+            {
+                UseCookies = false,
+            };
+            using var http = new HttpClient(handler);
+
+            using var bootReq = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{shellPort}/api/auth/bootstrap")
+            {
+                Content = new StringContent("""{"username":"admin","displayName":"Admin","password":"password123"}""", Encoding.UTF8, "application/json"),
+            };
+            bootReq.Headers.Add("Origin", $"http://127.0.0.1:{shellPort}");
+            using var bootResp = await http.SendAsync(bootReq);
+            Assert.True(bootResp.IsSuccessStatusCode);
+            var sessionCookie = bootResp.Headers.GetValues("Set-Cookie").First().Split(';')[0];
+
+            using var mintReq = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{shellPort}/api/apps/harbor-code/_stream-ticket")
+            {
+                Content = new StringContent("""{"path":"/lsp/ws","query":{"rootPath":"/workspace","languageId":"csharp"}}""", Encoding.UTF8, "application/json"),
+            };
+            mintReq.Headers.Add("Origin", $"http://127.0.0.1:{shellPort}");
+            mintReq.Headers.Add("Cookie", sessionCookie);
+            using var mintResp = await http.SendAsync(mintReq);
+            Assert.Equal(HttpStatusCode.OK, mintResp.StatusCode);
+            using var mintDoc = JsonDocument.Parse(await mintResp.Content.ReadAsStringAsync());
+            var wsUrl = mintDoc.RootElement.GetProperty("wsUrl").GetString()!;
+
+            // 1. 伪造 Origin (evil.example) 升级握手被 403 拒绝且不消耗票据
+            using (var evilWs = new ClientWebSocket())
+            {
+                evilWs.Options.SetRequestHeader("Origin", $"http://evil.example:{pkgPort}");
+                using var evilCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                var ex = await Assert.ThrowsAsync<WebSocketException>(
+                    () => evilWs.ConnectAsync(new Uri(wsUrl), evilCts.Token));
+                Assert.Contains("403", ex.Message, StringComparison.Ordinal);
+            }
+
+            // 2. 受信任 :82 PackageOrigin 真实升级 101 Switching Protocols 并完成 LSP 双向帧收发
+            using var pkgWs = new ClientWebSocket();
+            pkgWs.Options.SetRequestHeader("Origin", $"http://127.0.0.1:{pkgPort}");
+            using var wsCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await pkgWs.ConnectAsync(new Uri(wsUrl), wsCts.Token);
+            var initPayload = Encoding.UTF8.GetBytes("initialize");
+            await pkgWs.SendAsync(initPayload, WebSocketMessageType.Text, endOfMessage: true, wsCts.Token);
+
+            var recvBuf = new byte[1024];
+            var recv = await pkgWs.ReceiveAsync(recvBuf, wsCts.Token);
+            Assert.Equal("lsp-ready:csharp:initialize", Encoding.UTF8.GetString(recvBuf, 0, recv.Count));
+            Assert.False(sawTicketInUpstreamQuery);
+        }
+        finally
+        {
+            await backendApp.StopAsync();
+            DeleteTempDirectory(tempDir);
+        }
+    }
+
+    /// <summary>
     /// 使用指定原始清单文本和归档成员构造带有效 ECDSA P-256 签名的 .hpkg 内存流
     /// </summary>
     /// <param name="manifestJson">manifest.json 原始 UTF-8 文本</param>

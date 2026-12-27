@@ -708,6 +708,77 @@ internal sealed partial class CoreApi
     }
 
     /// <summary>
+    /// 统一校验应用代理网关请求的三源 Origin 边界与单次 __harbor_ticket 流票据, 杜绝跨源请求回退 Cookie 鉴权
+    /// </summary>
+    /// <param name="http">当前 HTTP 上下文</param>
+    /// <param name="api">当前核心 API 实例</param>
+    /// <param name="opts">微内核三源配置</param>
+    /// <returns>已拦截或已完成预检时返回 true, 允许继续进入业务鉴权与代理时返回 false</returns>
+    private static async Task<bool> TryInterceptAppProxyOriginOrConsumeTicketAsync(
+        HttpContext http,
+        CoreApi api,
+        Configuration.KernelOptions opts)
+    {
+        if (!KernelApplication.IsAllowedShellOriginRequest(http, opts))
+        {
+            await api.Error(StatusCodes.Status403Forbidden, "csrf_origin_forbidden").ExecuteAsync(http);
+            return true;
+        }
+
+        var origins = Gateway.ThreeOriginResolver.BuildDesktopConfig(http, opts, KernelApplication.KernelVersion);
+        var hasHost = !string.IsNullOrWhiteSpace(http.Request.Host.Host);
+        var rawOrigin = http.Request.Headers.Origin.Count == 1
+            ? (http.Request.Headers.Origin[0]?.Trim() ?? string.Empty)
+            : string.Empty;
+        var isCrossDesktopOrigin = !string.IsNullOrEmpty(rawOrigin) &&
+            (((hasHost || !string.IsNullOrWhiteSpace(opts.PublicPackageOrigin)) &&
+              KernelApplication.MatchesConfiguredOrigin(rawOrigin, origins.PackageOrigin, requireBareOrigin: true)) ||
+             ((hasHost || !string.IsNullOrWhiteSpace(opts.PublicDevPreviewOrigin)) &&
+              KernelApplication.MatchesConfiguredOrigin(rawOrigin, origins.DevPreviewOrigin, requireBareOrigin: true)));
+        var rawReferer = string.IsNullOrEmpty(rawOrigin) ? http.Request.Headers.Referer.ToString().Trim() : string.Empty;
+        var isCrossDesktopReferer = !string.IsNullOrEmpty(rawReferer) &&
+            !(hasHost && KernelApplication.MatchesConfiguredOrigin(rawReferer, origins.ShellOrigin, requireBareOrigin: false)) &&
+            (((hasHost || !string.IsNullOrWhiteSpace(opts.PublicPackageOrigin)) &&
+              KernelApplication.MatchesConfiguredOrigin(rawReferer, origins.PackageOrigin, requireBareOrigin: false)) ||
+             ((hasHost || !string.IsNullOrWhiteSpace(opts.PublicDevPreviewOrigin)) &&
+              KernelApplication.MatchesConfiguredOrigin(rawReferer, origins.DevPreviewOrigin, requireBareOrigin: false)));
+
+        var isWebSocket = http.WebSockets.IsWebSocketRequest ||
+                          string.Equals(http.Request.Headers.Upgrade.ToString(), "websocket", StringComparison.OrdinalIgnoreCase);
+        if (isCrossDesktopOrigin && !isWebSocket)
+        {
+            http.Response.Headers.AccessControlAllowOrigin = rawOrigin;
+            http.Response.Headers.Append("Vary", "Origin");
+            if (HttpMethods.IsOptions(http.Request.Method))
+            {
+                http.Response.StatusCode = StatusCodes.Status204NoContent;
+                return true;
+            }
+        }
+
+        var hasTicketQuery = http.Request.Query.ContainsKey("__harbor_ticket");
+        if (isCrossDesktopOrigin || isCrossDesktopReferer || hasTicketQuery)
+        {
+            if (!hasTicketQuery)
+            {
+                await api.Error(StatusCodes.Status403Forbidden, "csrf_origin_forbidden").ExecuteAsync(http);
+                return true;
+            }
+
+            if (!KernelApplication.TryGetSingleStreamTicket(http.Request.Query, out var ticket) ||
+                !api.Tickets.TryConsumeTicket(ticket, "stream:" + api.RouteAppId, out var hash))
+            {
+                await api.Error(StatusCodes.Status401Unauthorized, "auth_session_required").ExecuteAsync(http);
+                return true;
+            }
+
+            api.streamSessionHash = hash;
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// 验证用户软件访问授权与服务声明后将 :81 跨应用服务请求按前缀重写并转发至目标软件后端 UDS 进程
     /// </summary>
     /// <param name="http">当前 HTTP 上下文</param>
@@ -720,27 +791,9 @@ internal sealed partial class CoreApi
         var bridge = http.RequestServices.GetRequiredService<IHarborHostBridge>();
         var api = new CoreApi(http, db, keys, opts, bridge);
 
-        if (api.Query("__harbor_ticket") is { } ticket)
+        if (await TryInterceptAppProxyOriginOrConsumeTicketAsync(http, api, opts))
         {
-            var reqOrigin = http.Request.Headers.Origin.ToString();
-            if (!string.IsNullOrWhiteSpace(reqOrigin))
-            {
-                var origins = Gateway.ThreeOriginResolver.BuildDesktopConfig(http, opts, KernelApplication.KernelVersion);
-                if (string.Equals(reqOrigin, origins.PackageOrigin, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(reqOrigin, origins.DevPreviewOrigin, StringComparison.OrdinalIgnoreCase))
-                {
-                    http.Response.Headers.AccessControlAllowOrigin = reqOrigin;
-                    http.Response.Headers.Vary = "Origin";
-                }
-            }
-
-            if (!api.Tickets.TryConsumeTicket(ticket, "stream:" + api.RouteAppId, out var hash))
-            {
-                await api.Error(401, "auth_session_required").ExecuteAsync(http);
-                return;
-            }
-
-            api.streamSessionHash = hash;
+            return;
         }
 
         if (await api.Authenticate(null, false) is { } authErr)
@@ -845,26 +898,9 @@ internal sealed partial class CoreApi
         var bridge = http.RequestServices.GetRequiredService<IHarborHostBridge>();
         var api = new CoreApi(http, db, keys, opts, bridge);
 
-        if (api.Query("__harbor_ticket") is { } ticket)
+        if (await TryInterceptAppProxyOriginOrConsumeTicketAsync(http, api, opts))
         {
-            var reqOrigin = http.Request.Headers.Origin.ToString();
-            if (!string.IsNullOrWhiteSpace(reqOrigin))
-            {
-                var origins = Gateway.ThreeOriginResolver.BuildDesktopConfig(http, opts, KernelApplication.KernelVersion);
-                if (string.Equals(reqOrigin, origins.PackageOrigin, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(reqOrigin, origins.DevPreviewOrigin, StringComparison.OrdinalIgnoreCase))
-                {
-                    http.Response.Headers.AccessControlAllowOrigin = reqOrigin;
-                    http.Response.Headers.Vary = "Origin";
-                }
-            }
-
-            if (!api.Tickets.TryConsumeTicket(ticket, "stream:" + api.RouteAppId, out var hash))
-            {
-                await api.Error(401, "auth_session_required").ExecuteAsync(http);
-                return;
-            }
-            api.streamSessionHash = hash;
+            return;
         }
         if (await api.Authenticate(null, false) is { } authErr)
         {
