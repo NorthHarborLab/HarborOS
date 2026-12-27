@@ -70,6 +70,7 @@ class FakeLspBridge implements LspBridgeInstance {
     text: string;
   }> = [];
   public readonly didCloseCalls: string[] = [];
+  public readonly diagnosticRequests: string[] = [];
 
   private readonly options: MonacoLspBridgeOptions;
   private connectBehavior: () => Promise<void>;
@@ -128,7 +129,8 @@ class FakeLspBridge implements LspBridgeInstance {
     this.didCloseCalls.push(relativePath);
   }
 
-  public async requestDocumentDiagnostics(): Promise<LspDiagnosticMarker[]> {
+  public async requestDocumentDiagnostics(relativePath: string): Promise<LspDiagnosticMarker[]> {
+    this.diagnosticRequests.push(relativePath);
     return [];
   }
 }
@@ -390,5 +392,92 @@ describe("LSP connection failure recovery & offline checking fallback", () => {
     await rejection;
     expect(states).toEqual(["connecting", "error"]);
     bridge.dispose();
+  });
+
+  it("clears server diagnostic markers when an active server is removed in syncAvailableServers and cancels per-document diagnostic timers on close", async () => {
+    vi.useFakeTimers();
+
+    const rootPath = "/workspace/app";
+    let servers: LspServerItem[] = [csharpServer];
+    const activeTab: LspResolvedTabDescriptor = {
+      key: "tab-a",
+      rootPath,
+      relativePath: "Service.cs",
+      resolvedLanguageId: "csharp",
+      isBinary: false,
+      isTooLarge: false,
+    };
+    const clearedMarkers: Array<{ rootPath: string; languageId: string; serverId: string }> = [];
+    const appliedDiagnostics: Array<{ relativePath: string; count: number }> = [];
+    let latestBridge: FakeLspBridge | undefined;
+
+    const coordinator = createLspSessionCoordinator<FakeLspBridge>({
+      getRootPath: () => rootPath,
+      canUseLsp: () => true,
+      getLspApi: () => ({
+        listLspServers: async () => ({ items: servers }),
+        createLspTicket: async ({ languageId }) => sampleTicket(languageId),
+      }),
+      getLspServers: () => servers,
+      getActiveTab: () => activeTab,
+      getOpenTabs: () => [activeTab],
+      getModelSnapshot: () => ({ version: 1, value: "class Service {}" }),
+      clearOfflineMarkers: vi.fn(),
+      clearServerMarkers: (rp, languageId, serverId) => {
+        clearedMarkers.push({ rootPath: rp, languageId, serverId });
+      },
+      applyDiagnostics: (_rp, _server, relativePath, markers) => {
+        appliedDiagnostics.push({ relativePath, count: markers.length });
+      },
+      registerProviders: () => [],
+      onStateRevisionChange: vi.fn(),
+      createBridge: (opts) => {
+        latestBridge = new FakeLspBridge(opts, async () => undefined);
+        return latestBridge;
+      },
+    });
+
+    // 1. Connect and open Service.cs (which schedules a 300ms pull-diagnostics timer).
+    await coordinator.ensureForActiveTab();
+    expect(latestBridge).toBeDefined();
+    expect(latestBridge!.didOpenCalls).toHaveLength(1);
+
+    // Diagnostics pushed while Service.cs is open are delivered normally.
+    latestBridge!.emitDiagnostics("Service.cs", [
+      {
+        severity: "warning",
+        message: "CS0168",
+        startLineNumber: 1,
+        startColumn: 1,
+        endLineNumber: 1,
+        endColumn: 5,
+      },
+    ]);
+    expect(appliedDiagnostics).toEqual([{ relativePath: "Service.cs", count: 1 }]);
+
+    // 2. Close Service.cs BEFORE the 300ms pull-diagnostics timer fires: timer must be cancelled and late push diagnostics ignored.
+    expect(coordinator.notifyDocumentClosed(rootPath, "csharp", "Service.cs")).toBe(true);
+    expect(latestBridge!.didCloseCalls).toEqual(["Service.cs"]);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(latestBridge!.diagnosticRequests).toEqual([]);
+
+    latestBridge!.emitDiagnostics("Service.cs", [
+      {
+        severity: "error",
+        message: "stale diagnostic after close",
+        startLineNumber: 1,
+        startColumn: 1,
+        endLineNumber: 1,
+        endColumn: 5,
+      },
+    ]);
+    expect(appliedDiagnostics).toHaveLength(1);
+
+    // 3. Server becomes unavailable in lspServers: syncAvailableServers tears down bridge AND clears lsp:csharp-ls markers.
+    servers = [{ ...csharpServer, available: false, binaryPath: null }];
+    coordinator.syncAvailableServers();
+    expect(latestBridge!.disposed).toBe(true);
+    expect(coordinator.getBridge(rootPath, "csharp")).toBeUndefined();
+    expect(clearedMarkers).toEqual([{ rootPath, languageId: "csharp", serverId: "csharp-ls" }]);
   });
 });

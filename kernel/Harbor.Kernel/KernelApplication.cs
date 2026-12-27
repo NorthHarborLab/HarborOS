@@ -606,7 +606,9 @@ public static class KernelApplication
                           string.Equals(context.Request.Headers.Upgrade.ToString(), "websocket", StringComparison.OrdinalIgnoreCase);
         var path = context.Request.Path.Value ?? string.Empty;
         var isAppProxy = IsAppProxyPath(path);
-        var hasSingleStreamTicket = isAppProxy && TryGetSingleStreamTicket(context.Request.Query, out _);
+        var hasSingleStreamTicket = isAppProxy &&
+                                    IsAllowedStreamTicketHttpMethod(context) &&
+                                    TryGetSingleStreamTicket(context.Request.Query, out _);
 
         if (!isAppProxy && isSafeMethod && !isWebSocket)
         {
@@ -658,10 +660,12 @@ public static class KernelApplication
 
         var fetchSite = context.Request.Headers["Sec-Fetch-Site"].ToString().Trim();
         var isCrossSiteFetch = string.Equals(fetchSite, "cross-site", StringComparison.OrdinalIgnoreCase);
+        var isSameSiteCrossPortFetch = string.Equals(fetchSite, "same-site", StringComparison.OrdinalIgnoreCase);
         var rawReferer = refererHeaders.ToString().Trim();
         if (!string.IsNullOrEmpty(rawReferer))
         {
             if (!isCrossSiteFetch &&
+                !isSameSiteCrossPortFetch &&
                 MatchesExpectedOrigin(rawReferer, expectedScheme, expectedHost, expectedPort, requireBareOrigin: false))
             {
                 return true;
@@ -677,12 +681,90 @@ public static class KernelApplication
 
         if (isCrossSiteFetch)
         {
+            return false;
+        }
+
+        if (isSameSiteCrossPortFetch)
+        {
             return hasSingleStreamTicket &&
                    !isWebSocket &&
                    (HttpMethods.IsGet(method) || HttpMethods.IsHead(method));
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// 判断 HTTP 请求动词是否允许使用单次流票据 (仅限 GET, HEAD, OPTIONS 预检与合法 WebSocket 握手, 禁止 POST/PUT/DELETE/PATCH 变更请求使用票据)
+    /// </summary>
+    /// <param name="context">当前 HTTP 请求上下文</param>
+    /// <returns>属于允许的只读流或 WebSocket 握手方法时返回 true</returns>
+    internal static bool IsAllowedStreamTicketHttpMethod(HttpContext context)
+    {
+        var method = context.Request.Method;
+        if (HttpMethods.IsGet(method) ||
+            HttpMethods.IsHead(method) ||
+            HttpMethods.IsOptions(method))
+        {
+            return true;
+        }
+
+        return context.WebSockets.IsWebSocketRequest;
+    }
+
+    /// <summary>
+    /// 将应用内流式相对路径规范化为前导斜杠单斜杠分隔格式, 用于票据用途绑定与请求路径精确核验
+    /// </summary>
+    /// <param name="rawSubPath">应用内原始相对子路径</param>
+    /// <returns>规范化后的子路径 (根路径返回 "/")</returns>
+    internal static string NormalizeAppStreamSubPath(string? rawSubPath)
+    {
+        if (string.IsNullOrWhiteSpace(rawSubPath))
+        {
+            return "/";
+        }
+
+        var segments = rawSubPath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length == 0)
+        {
+            return "/";
+        }
+
+        return "/" + string.Join('/', segments);
+    }
+
+    /// <summary>
+    /// 从 /api/apps/{appId}/... 请求路径中提取不含应用标识的规范化子路径
+    /// </summary>
+    /// <param name="rawPath">HTTP 请求原始路径</param>
+    /// <returns>提取并规范化后的应用子路径</returns>
+    internal static string ExtractAppProxySubPath(string rawPath)
+    {
+        const string appsPrefix = "/api/apps/";
+        if (!rawPath.StartsWith(appsPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return "/";
+        }
+
+        var remainder = rawPath[appsPrefix.Length..].TrimStart('/');
+        var slashIdx = remainder.IndexOf('/');
+        if (slashIdx < 0)
+        {
+            return "/";
+        }
+
+        return NormalizeAppStreamSubPath(remainder[slashIdx..]);
+    }
+
+    /// <summary>
+    /// 构造同时绑定软件标识与规范化目标子路径的单次流票据用途标签
+    /// </summary>
+    /// <param name="appId">目标软件标识</param>
+    /// <param name="rawSubPath">目标子路径</param>
+    /// <returns>绑定的单次票据用途字符串</returns>
+    internal static string BuildAppStreamTicketPurpose(string appId, string? rawSubPath)
+    {
+        return $"stream:{appId}:{NormalizeAppStreamSubPath(rawSubPath)}";
     }
 
     /// <summary>

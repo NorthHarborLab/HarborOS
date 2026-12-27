@@ -978,6 +978,75 @@ public sealed class IsolationCgroupAndCleanroomTests
                 using var crossMintResp = await client.SendAsync(crossMintReq);
                 Assert.Equal(HttpStatusCode.Forbidden, crossMintResp.StatusCode);
             }
+
+            // 6. 验证 __harbor_ticket 禁止用于 POST 等写请求 (:82 跨源返回 403, :81 同源返回 405, 且不消耗票据也不回退 Cookie)
+            var methodScopedTicket = await MintTicketAsync();
+            using (var crossPostWithTicket = new HttpRequestMessage(
+                       HttpMethod.Post,
+                       $"http://10.99.0.5:81/api/apps/harbor-code/lsp/ws?__harbor_ticket={Uri.EscapeDataString(methodScopedTicket)}")
+                   {
+                       Content = new StringContent("{}", Encoding.UTF8, "application/json"),
+                   })
+            {
+                crossPostWithTicket.Headers.Add("Origin", "http://10.99.0.5:82");
+                crossPostWithTicket.Headers.Add("Cookie", sessionCookie);
+                using var crossPostResp = await client.SendAsync(crossPostWithTicket);
+                Assert.Equal(HttpStatusCode.Forbidden, crossPostResp.StatusCode);
+            }
+
+            using (var sameOriginPostWithTicket = new HttpRequestMessage(
+                       HttpMethod.Post,
+                       $"http://10.99.0.5:81/api/apps/harbor-code/lsp/ws?__harbor_ticket={Uri.EscapeDataString(methodScopedTicket)}")
+                   {
+                       Content = new StringContent("{}", Encoding.UTF8, "application/json"),
+                   })
+            {
+                sameOriginPostWithTicket.Headers.Add("Origin", "http://10.99.0.5:81");
+                sameOriginPostWithTicket.Headers.Add("Cookie", sessionCookie);
+                using var sameOriginPostResp = await client.SendAsync(sameOriginPostWithTicket);
+                Assert.Equal(HttpStatusCode.MethodNotAllowed, sameOriginPostResp.StatusCode);
+            }
+
+            // 7. 验证为 /lsp/ws 签发的票据不可跨子路径用于 /terminal/ws 或 /file, 必须返回 401 且绝不回退 Cookie
+            using (var wrongSubPathReq = new HttpRequestMessage(
+                       HttpMethod.Get,
+                       $"http://10.99.0.5:81/api/apps/harbor-code/terminal/ws?__harbor_ticket={Uri.EscapeDataString(methodScopedTicket)}"))
+            {
+                wrongSubPathReq.Headers.Add("Upgrade", "websocket");
+                wrongSubPathReq.Headers.Add("Connection", "Upgrade");
+                wrongSubPathReq.Headers.Add("Origin", "http://10.99.0.5:82");
+                wrongSubPathReq.Headers.Add("Cookie", sessionCookie);
+                using var wrongSubPathResp = await client.SendAsync(wrongSubPathReq);
+                Assert.Equal(HttpStatusCode.Unauthorized, wrongSubPathResp.StatusCode);
+            }
+
+            // 8. 验证 :82 同主机跨端口 no-referrer 场景 (Sec-Fetch-Site: same-site, 无 Origin/Referer): 无票据携带 :81 Cookie 被 403 拦截; 携带有效票据的 GET 下载放行; cross-site 无源头即使带票据也 403 拦截
+            using (var sameSiteNoTicketReq = new HttpRequestMessage(HttpMethod.Get, "http://10.99.0.5:81/api/apps/harbor-code/workspaces"))
+            {
+                sameSiteNoTicketReq.Headers.Add("Sec-Fetch-Site", "same-site");
+                sameSiteNoTicketReq.Headers.Add("Cookie", sessionCookie);
+                using var sameSiteNoTicketResp = await client.SendAsync(sameSiteNoTicketReq);
+                Assert.Equal(HttpStatusCode.Forbidden, sameSiteNoTicketResp.StatusCode);
+            }
+
+            var downloadScopedTicket = await MintTicketAsync();
+            using (var crossSiteHeaderlessTicketReq = new HttpRequestMessage(
+                       HttpMethod.Get,
+                       $"http://10.99.0.5:81/api/apps/harbor-code/lsp/ws?__harbor_ticket={Uri.EscapeDataString(downloadScopedTicket)}"))
+            {
+                crossSiteHeaderlessTicketReq.Headers.Add("Sec-Fetch-Site", "cross-site");
+                using var crossSiteHeaderlessResp = await client.SendAsync(crossSiteHeaderlessTicketReq);
+                Assert.Equal(HttpStatusCode.Forbidden, crossSiteHeaderlessResp.StatusCode);
+            }
+
+            using (var sameSiteHeaderlessTicketReq = new HttpRequestMessage(
+                       HttpMethod.Get,
+                       $"http://10.99.0.5:81/api/apps/harbor-code/lsp/ws?__harbor_ticket={Uri.EscapeDataString(downloadScopedTicket)}"))
+            {
+                sameSiteHeaderlessTicketReq.Headers.Add("Sec-Fetch-Site", "same-site");
+                using var sameSiteHeaderlessResp = await client.SendAsync(sameSiteHeaderlessTicketReq);
+                Assert.Equal(HttpStatusCode.BadGateway, sameSiteHeaderlessResp.StatusCode);
+            }
         }
         finally
         {

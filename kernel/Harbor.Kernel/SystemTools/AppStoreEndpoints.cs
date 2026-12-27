@@ -765,8 +765,17 @@ internal sealed partial class CoreApi
                 return true;
             }
 
+            if (!KernelApplication.IsAllowedStreamTicketHttpMethod(http))
+            {
+                await api.Error(StatusCodes.Status405MethodNotAllowed, "method_not_allowed").ExecuteAsync(http);
+                return true;
+            }
+
+            var expectedPurpose = KernelApplication.BuildAppStreamTicketPurpose(
+                api.RouteAppId,
+                KernelApplication.ExtractAppProxySubPath(http.Request.Path.Value ?? string.Empty));
             if (!KernelApplication.TryGetSingleStreamTicket(http.Request.Query, out var ticket) ||
-                !api.Tickets.TryConsumeTicket(ticket, "stream:" + api.RouteAppId, out var hash))
+                !api.Tickets.TryConsumeTicket(ticket, expectedPurpose, out var hash))
             {
                 await api.Error(StatusCodes.Status401Unauthorized, "auth_session_required").ExecuteAsync(http);
                 return true;

@@ -102,6 +102,7 @@ export function createLspSessionCoordinator<TBridge extends LspBridgeInstance = 
   let generation = 0;
   const bridges = new Map<string, TBridge>();
   const pendingBridges = new Map<string, TBridge>();
+  const knownServerIds = new Map<string, string>();
   const connecting = new Map<string, Promise<TBridge | undefined>>();
   const failedKeys = new Set<string>();
   const openedDocs = new Map<string, number>();
@@ -115,6 +116,15 @@ export function createLspSessionCoordinator<TBridge extends LspBridgeInstance = 
     }
     disposingBridges.add(bridge);
     bridge.dispose();
+  }
+
+  function clearTimerForDoc(key: string, relativePath: string): void {
+    const timerKey = `${key}::${relativePath}`;
+    const timer = diagTimers.get(timerKey);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      diagTimers.delete(timerKey);
+    }
   }
 
   function clearTimersForKey(key: string): void {
@@ -164,7 +174,11 @@ export function createLspSessionCoordinator<TBridge extends LspBridgeInstance = 
       timerKey,
       setTimeout(() => {
         diagTimers.delete(timerKey);
-        if (disposingBridges.has(bridge) || bridge.currentState !== "ready") {
+        if (
+          disposingBridges.has(bridge) ||
+          bridge.currentState !== "ready" ||
+          !openedDocs.has(timerKey)
+        ) {
           return;
         }
         void bridge.requestDocumentDiagnostics(relativePath).catch(() => {
@@ -185,6 +199,8 @@ export function createLspSessionCoordinator<TBridge extends LspBridgeInstance = 
     if (targetBridge && active && active !== targetBridge) {
       return;
     }
+    const resolvedServerId =
+      serverId ?? knownServerIds.get(key) ?? findAvailableServer(languageId)?.serverId;
     if (targetBridge) {
       if (pendingBridges.get(key) === targetBridge) {
         pendingBridges.delete(key);
@@ -200,11 +216,14 @@ export function createLspSessionCoordinator<TBridge extends LspBridgeInstance = 
       pendingBridges.delete(key);
       safeDisposeBridge(pending);
     }
+    if (!bridges.has(key) && !pendingBridges.has(key)) {
+      knownServerIds.delete(key);
+    }
     clearTimersForKey(key);
     clearProvidersForKey(key);
     clearOpenedDocsForKey(key);
-    if (serverId) {
-      options.clearServerMarkers(rootPath, languageId, serverId);
+    if (resolvedServerId) {
+      options.clearServerMarkers(rootPath, languageId, resolvedServerId);
     }
   }
 
@@ -369,7 +388,8 @@ export function createLspSessionCoordinator<TBridge extends LspBridgeInstance = 
               if (
                 disposingBridges.has(created) ||
                 currentGen !== generation ||
-                options.getRootPath() !== rootPath
+                options.getRootPath() !== rootPath ||
+                !openedDocs.has(`${key}::${relPath}`)
               ) {
                 return;
               }
@@ -377,6 +397,7 @@ export function createLspSessionCoordinator<TBridge extends LspBridgeInstance = 
             },
           });
           createdRef = created;
+          knownServerIds.set(key, server.serverId);
           pendingBridges.set(key, created);
 
           try {
@@ -395,6 +416,7 @@ export function createLspSessionCoordinator<TBridge extends LspBridgeInstance = 
               return undefined;
             }
             failedKeys.delete(key);
+            knownServerIds.set(key, server.serverId);
             bridges.set(key, created);
             if (!providerDisposables.has(key)) {
               providerDisposables.set(
@@ -499,6 +521,7 @@ export function createLspSessionCoordinator<TBridge extends LspBridgeInstance = 
     relativePath: string,
   ): boolean {
     const key = makeKey(rootPath, languageId);
+    clearTimerForDoc(key, relativePath);
     if (!openedDocs.delete(`${key}::${relativePath}`)) {
       return false;
     }
@@ -574,6 +597,7 @@ export function createLspSessionCoordinator<TBridge extends LspBridgeInstance = 
       safeDisposeBridge(bridge);
     }
     bridges.clear();
+    knownServerIds.clear();
     openedDocs.clear();
     failedKeys.clear();
   }

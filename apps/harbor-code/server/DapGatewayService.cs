@@ -41,7 +41,6 @@ internal static partial class DapGatewayService
             case "netcoredbg":
                 binary = HostProcessRunner.ProbeBinary("netcoredbg", Path.Combine(AppContext.BaseDirectory, "netcoredbg"),
                     Path.GetFullPath("apps/harbor-code/.tools/netcoredbg"),
-                    Path.Combine(rootPath, "apps/harbor-code/.tools/netcoredbg"),
                     Path.GetFullPath(".tools/netcoredbg"), Path.GetFullPath("../.tools/netcoredbg"), "/usr/local/bin");
                 if (binary is not null && OperatingSystem.IsLinux())
                 {

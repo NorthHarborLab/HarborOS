@@ -40,7 +40,11 @@ internal sealed partial class CoreApi
         {
             return Error();
         }
-        var ticket = Tickets.IssueTicket("stream:" + app, TokenHash(), TimeSpan.FromSeconds(60));
+        var normalizedSubPath = KernelApplication.NormalizeAppStreamSubPath(path);
+        var ticket = Tickets.IssueTicket(
+            KernelApplication.BuildAppStreamTicketPurpose(app, normalizedSubPath),
+            TokenHash(),
+            TimeSpan.FromSeconds(60));
         var query = QueryString.Create("__harbor_ticket", ticket);
         if (input["query"] is System.Text.Json.Nodes.JsonObject args)
         {
@@ -50,7 +54,10 @@ internal sealed partial class CoreApi
             }
         }
         var origin = ThreeOriginResolver.BuildDesktopConfig(context, options, KernelApplication.KernelVersion).ShellOrigin.TrimEnd('/');
-        var url = $"{origin}/api/apps/{app}/{path.TrimStart('/')}{query}";
+        var relativeSubPath = string.Equals(normalizedSubPath, "/", StringComparison.Ordinal)
+            ? string.Empty
+            : normalizedSubPath[1..];
+        var url = $"{origin}/api/apps/{app}/{relativeSubPath}{query}";
         return Json(new() { ["ticket"] = ticket, ["directUrl"] = url, ["wsUrl"] = "ws" + url[4..],
             ["expiresInSeconds"] = 60, ["expiresAtMs"] = Now + 60000 });
     }

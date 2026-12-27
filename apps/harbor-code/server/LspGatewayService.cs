@@ -22,14 +22,15 @@ internal static class LspGatewayService
     ];
 
     /// <summary>
-    /// 探测工作区依赖和用户工具链中的语言服务器
+    /// 探测用户工具链与系统受信任目录中的语言服务器 (不探测不受信任的工作区 node_modules/.bin)
     /// </summary>
     /// <param name="rootPath">工作区根目录</param>
     /// <returns>可用状态清单</returns>
     internal static CodeLspServerListDto ListServers(string rootPath)
     {
+        _ = rootPath;
         var home = HostProcessRunner.ResolveUserHome();
-        string[] directories = [Path.Combine(rootPath, "node_modules", ".bin"), Path.Combine(home, ".dotnet", "tools"),
+        string[] directories = [Path.Combine(home, ".dotnet", "tools"),
             Path.Combine(home, "go", "bin"), Path.Combine(home, ".cargo", "bin"), .. HostProcessRunner.BuildSearchDirectories()];
         return new(Servers.Select(server =>
         {
