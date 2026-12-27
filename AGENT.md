@@ -1,52 +1,68 @@
 # HarborOS 工程化强制标准
 
-本文件是 `HarborOS` 工程规范的唯一权威入口，适用于内核、SDK、桌面前端、可安装软件包（`.hpkg`）、测试与部署。仓库代理入口见 [AGENTS.md](AGENTS.md)，项目概览见 [README.md](README.md)。
+本文件是 `HarborOS` 工程规范的唯一权威入口，适用于微内核、宿主机守护进程、SDK、桌面前端、可安装软件包（`.hpkg`）、测试与部署。详细操作步骤与避坑指南见 [docs/engineering.md](docs/engineering.md)，视觉规范见 [docs/ui-design-system.md](docs/ui-design-system.md)，代理入口见 [AGENTS.md](AGENTS.md)，项目概览见 [README.md](README.md)。
 
-## 一、 五大创世架构铁律
+## 一、 核心架构铁律
 
-1. **基座 100% Native AOT 零反射与纯微内核边界**：
-   - `kernel/` 下全部可执行工程强制启用 `<PublishAot>true</PublishAot>`，类库工程启用 `<IsAotCompatible>true</IsAotCompatible>`，全仓开启 `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`（包含 `IL2xxx` / `IL3xxx` 裁剪与 AOT 静态分析警告清零）。
+1. **100% Native AOT 零反射与纯微内核边界**
+   - `kernel/` 下可执行工程强制启用 `<PublishAot>true</PublishAot>`，类库工程启用 `<IsAotCompatible>true</IsAotCompatible>`，全仓（`net11.0` / `linux-x64`）开启 `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`（零 `IL2xxx` / `IL3xxx` 裁剪与 AOT 静态分析警告）。
    - Web 路由统一采用 `WebApplication.CreateSlimBuilder` + **Minimal APIs**；JSON 序列化统一使用 `System.Text.Json` 编译期源生成（`[JsonSerializable]` 派生 `JsonSerializerContext`）。
-   - **严禁在 `kernel/` 与 `sdk/` 引入 `Microsoft.EntityFrameworkCore*`、`ControllerBase` MVC 反射路由、`Quartz.NET` 或未标注 AOT 安全的动态反射序列化**。
-   - **微内核与应用业务彻底解耦**：`kernel/Harbor.HostBridge` 与 `kernel/Harbor.HostAgent` 仅承载通用宿主机受控原语（进程执行、PTY、磁盘、防火墙、网络快照、APT 等），严禁耦合任何第三方或系统应用业务代码（如 Ladder 分流逻辑完全归属 `apps/harbor-ladder/`）。软件间协作统一通过 `manifest.json` 的 `services` 声明与内核跨应用服务总线（`GET /sdk/v1/services`、`/sdk/v1/services/{targetAppId}/{serviceId}` 及 `:81` `/api/desktop/services`、`/api/apps/{appId}/_service/{serviceId}`）经能力授权透明代理，内核零目标应用业务类型。
+   - **严禁**在 `kernel/` 与 `sdk/` 引入 `Microsoft.EntityFrameworkCore*`、`ControllerBase` MVC 反射路由、`Quartz.NET` 或未标注 AOT 安全的动态反射序列化/程序集加载（如 `Assembly.Load*`、`Activator.CreateInstance`）。
+   - **微内核与应用业务彻底解耦**：`kernel/Harbor.HostBridge` 与 `kernel/Harbor.HostAgent` 仅承载通用宿主机受控原语（进程执行、PTY、磁盘、防火墙、网络快照、APT 等），严禁耦合任何第三方或系统应用业务代码。应用间协作统一通过 `manifest.json` 的 `services` 声明与内核跨应用服务总线经能力授权透明代理。
 
-2. **Vue 3 原生桌面、真系统 `.hpkg` 软件包与 `:82` 跨源沙箱**：
-   - `web/` 桌面外壳（`web/apps/shell`）、共享组件库（`web/packages/ui`，含 `vxe-table` `useVbenVxeGrid`、`FormModal`、`AppIcon` 多层 `harbor:*` 矢量图标、`MotionTransition` / `useMotion` GSAP 动效、`theme.css`）以及位于 `apps/system/` 下的 22 项系统 `.hpkg` 软件包（17 项纯前端 `backend: null` 包含 `harbor-store` + 5 项全栈 Native AOT 后端包 `local-files`、`object-storage`、`host-terminal`、`host-gateway`、`host-backup`）统一使用 **Vue 3 + Pinia + Vue Router** 构建。
-   - **系统 `.hpkg` 白名单与启动自动播种**：微内核内置 `SystemPackageWhitelist`（受保护 22 项系统应用 ID 白名单，禁止卸载、支持 `.hpkg` 升级与出厂预置包回退）与 `SystemPackageSeeder`。启动初始化时扫描 `SystemPackagesDirectory` 中经受信任发布者签名的白名单 `*.hpkg`，自动解包至 `public-packages/{appId}/{version}/` 与 `private-apps/{appId}/{version}/` 并授予清单声明能力；桌面目录与软件中心直接从 `installed_apps` 动态读取 `widgets`、`fileHandlers`、`intents`、`commands`、`services`、`locales`。`:82` 统一经 `/packages/{appId}/{version}/...` 只读分发全部已安装系统包与第三方 `.hpkg` 前端，全栈后端经 `client.appBackend.request(...)` 按需唤醒 UDS 进程。
-   - 视觉严格遵循 Windows 11 Fluent Design 双模语义 CSS Token 与 `gsap`（`^3.15.0`）合成层克制动效；浏览器本地缓存启用 OPFS SQLite（安全上下文），并在纯 HTTP IP 下自动平滑降级为 IndexedDB / 内存，实时双写同步至内核 `os_core.db`。
+2. **静态零反射 MCP 与持久事件总线**
+   - 内核提供基于任务级 `McpCapabilityTicket` 的静态零反射 JSON-RPC MCP 网关（`/sdk/v1/mcp/rpc`），**严禁**引入反射式工具发现（如 `WithToolsFromAssembly()`）。
+   - `KernelEventBus` 将事件持久化至 SQLite `os_event_log`；`os.*` 为内核保留只读主题，禁止外部伪造发布。所有事件查询与 SSE 实时推送必须按账号权限过滤，并在推送前复核管理员降权等 live 状态变化。
 
-3. **极简 OS 权限模型**：
-   - 彻底废除应用内行级、列级、字段脱敏与按钮级权限目录（`module.jsonc`）。
-   - 系统仅执行三项 OS 级访问控制：
-     1. **`user_app_grants`（用户 ↔ 软件访问开关）**：管理员默认可用全部软件；普通用户仅能看见并调用已授权的系统工具与 `.hpkg` 软件，软件内部业务逻辑由软件自身自治。
-     2. **`app_capability_grants`（软件 ↔ 系统 SDK 能力开关）**：`.hpkg` 在 `manifest.json` 声明所需系统能力（如 `secrets.read`、`ai.invoke`、`workspace.rw`、`host.docker`、`notifications.send`），经软件中心批准后方可经 `/run/harbor/kernel-sdk.sock` 调用。
-     3. **Sudo 短时提权**：宿主机高危特权写操作强制核验账号 `allow_sudo = 1` 与短时提权会话。
+3. **Vue 3 原生桌面、系统 `.hpkg` 生态与三源隔离**
+   - `web/` 桌面外壳（`web/apps/shell`）、共享组件库（`web/packages/ui`）以及 `apps/system/` 下的 22 项系统 `.hpkg` 软件包（17 项纯前端包含 `harbor-store` + 5 项全栈 Native AOT 后端包：`local-files`、`object-storage`、`host-terminal`、`host-gateway`、`host-backup`）统一使用 **Vue 3 + Pinia + Vue Router** 构建。
+   - 微内核通过 `SystemPackageWhitelist` 与 `SystemPackageSeeder` 管理受保护的 22 项系统包（禁止卸载、支持 `.hpkg` 签名升级与出厂预置包回退），桌面目录与软件中心直接从 `installed_apps` 动态读取 `widgets`、`fileHandlers`、`intents`、`commands`、`services`、`locales`。
+   - **三源物理隔离与动态 Host/IP 派生**：`:81`（Shell 与受控 API）、`:82`（`.hpkg` 只读静态沙箱，剥离 Cookie/Authorization 且隔离后端二进制）、`:83`（60 秒单次票据本地开发预览代理）。`GET /desktop-config.json` 必须按当前请求 `Host` 或显式 `PublicOrigin` 动态派生 `:82`/`:83` 地址，**严禁硬编码下发 `127.0.0.1`**。
 
-4. **双模访问兼容（IP 远程/局域网直连 + 可选开机直进桌面）**：
-   - 系统默认以无头后台服务运行（零 X11/Chromium 强依赖），同时支持 **`http://<局域网或远程IP>:81` 调试/运维访问** 与 **`deploy/kiosk-optional/` 开机直进 Chromium 全屏桌面**（两者可在同一主机同时并用）。
-   - **三源动态 Host/IP 派生**：`:81`（Shell 与受控 API）、`:82`（`.hpkg` 静态沙箱，自动剥离 Cookie/Authorization 且物理隔离后端二进制）、`:83`（60 秒单次加密票据兑换的本地开发预览代理）。`GET /desktop-config.json` 必须按当前请求实际 `Host`（或显式 `PublicOrigin`）动态派生 `:82` 与 `:83` 地址，**严禁硬编码下发 `127.0.0.1`**。
-   - **非安全上下文（`http://<IP>`，`!window.isSecureContext`）强制兼容**：前端严禁裸调在纯 HTTP IP 下为 `undefined` 的 `crypto.randomUUID()`、`crypto.subtle`、`navigator.clipboard` 与 OPFS，统一走 `@harbor/app-sdk` / `@harbor/ui` 兼容封装；纯 HTTP 请求下会话 Cookie 不附加 `Secure` 属性，WebAuthn/Passkey 不可用时自动平滑回退密码 + TOTP。
+4. **极简 OS 权限模型与零隐式调用方身份（Zero Ambient Authority）**
+   - 废除应用内行级、列级、字段脱敏与按钮级权限目录（`module.jsonc`），系统仅执行三项 OS 级访问控制：
+     1. **`user_app_grants`（用户 ↔ 软件访问开关）**：管理员默认可用全部软件；普通用户仅能访问已授权的系统工具与 `.hpkg` 软件。
+     2. **`app_capability_grants`（软件 ↔ 系统 SDK 能力开关）**：`.hpkg` 在 `manifest.json` 声明所需能力（如 `secrets.read`、`ai.invoke`、`workspace.rw`、`host.docker`、`notifications.send`），经批准后方可经 `/run/harbor/kernel-sdk.sock` 调用。
+     3. **Sudo 短时提权**：宿主机高危写操作强制核验 `allow_sudo = 1` 与短时提权会话。
+   - **严禁隐式调用方身份**：SDK UDS 端点不得在缺少显式认证上下文时回退至“最后一个用户”（禁止 `CallerOrLast` 模式），也不得轻信未校验的 `X-Harbor-Account-Id` 请求头；后台任务必须使用经内核显式注册并剥离 Sudo 状态的委托任务身份。
 
-5. **同仓物理隔离与数据库自治**：
-   - `apps/*` 不得加入根 `HarborOS.slnx` 或 `web/pnpm-workspace.yaml`，严禁通过 `<ProjectReference>` 或相对路径引用 `kernel/*` 与 `web/shell/*` 源码，仅消费构建导出的 `.artifacts/sdk/` 版本化制品。
-   - T0 内核仅使用 5 个本地嵌入式 SQLite（WAL）数据库（`os_core.db`、`os_secrets.db`、`os_ops.db`、`os_ai.db`、`os_audit_YYYY_MM.db`）；`.hpkg` 软件默认使用私有数据目录，重型软件由用户通过系统 `Harbor Apt` 或 `Harbor Docker` 安装外部 PostgreSQL / MySQL / Redis 后自行管理连接（密码按 `os_secrets.db` 引用取用）。
-   - **`.hpkg` 系统级 APT 软件包与版本依赖强约束**：所有依赖宿主机命令行或系统组件的 `.hpkg` 软件包必须在 `manifest.json` 的 `aptDependencies` 中显式声明 Debian/Ubuntu 软件包名及可选最低版本约束 `minVersion`（遵循 `dpkg --compare-versions ge` 语义）。内核在安装 `.hpkg` 时遵循**先验签、再核验宿主机 APT 依赖与版本、未满足时自动调用特权 `HostAgent` 执行非交互 `apt-get` 安装/升级并二次核验版本达标、最后解包激活**的严格顺序；依赖补齐未达标时拒绝半成品安装。
+5. **宿主机特权桥接、隔离与安全防线**
+   - `HostAgent` 强制同时执行 `SO_PEERCRED` UID 校验与共享鉴权令牌校验（`--auth-token-file /run/harbor/host-agent.token`，`0600 root:root`）。该令牌仅通过 `systemd` `LoadCredential=host-agent-token:/run/harbor/host-agent.token` 注入 `harbor-kernel.service`，`AppProcessSupervisor` 启动任何 `.hpkg` 子进程时必须剥离该凭据环境变量。
+   - **进程隔离与资源配额**：后端与受控任务支持 `cgroup v2`（`systemd-run --scope`）、Bubblewrap（`bwrap`）无网洁净室、`TidalExecutionGate` 调度门控与 `host.process.control`（`SIGSTOP`/`SIGCONT`/`SIGKILL`）。
+   - **防 CSRF 与代理头部清洗**：因 RFC 6265 Cookie 跨端口共享，`:81` 状态变更请求与 `:83` 预览 WebSocket 升级必须执行严格 `Origin` 校验；`:83` 代理必须剥离 `Authorization` 与上游 `Set-Cookie`。
+   - **密钥、硬件封存与防篡改审计**：外部凭据调用优先走 `Sentinel` 不透明密钥代理（`/sdk/v1/secrets/proxy`，响应自动脱敏并阻断云元数据/链路本地地址）；TPM 2.0 `MasterKeyProvider` 封存遵循 fail-closed 原则；`RollingAuditStore` 采用 SHA-256 哈希链防篡改；高危自治操作遵循 `GovernanceService` 时间锁与持久化同意票据。
 
-6. **全栈原生国际化（i18n）强制支持**：
-   - 全仓内置 **`zh-CN`（简体中文，默认）** 与 **`en-US`（English）** 完整双语字典并支持扩展任意 BCP-47 语言标识；严禁在 Svelte 5 组件模板、交互提示或系统工具目录中硬编码未接入 `t(...)` 字典的单一语言用户可见文案。
-   - 桌面 Shell 与 T0 系统工具支持**免刷新实时语言与时区同步**，同时向全部打开的 `:82` 窗口广播事件；时间、日期与数值统一结合当前 `locale` 与桌面 `timeZoneId` 使用 `Intl` 标准格式化。
-   - `.hpkg` 清单 `manifest.json` 支持 `locales` 多语言名称与描述映射；微内核后端 API 统一返回稳定机器错误码 `code` 并依据请求 `Accept-Language`（及用户持久化的 `preferred_locale`）通过零反射字典返回本地化 `message`。
+6. **同仓物理隔离、`.hpkg` 生命周期与数据/隐私自治**
+   - `apps/*` 不得加入根 `HarborOS.slnx` 或 `web/pnpm-workspace.yaml`，严禁通过 `<ProjectReference>` 或相对路径引用 `kernel/*`、`sdk/*` 或 `web/apps/shell` 源码，仅消费导出的 `.artifacts/sdk/` 版本化制品。
+   - `.hpkg` 后端支持 `backend.headless: true`（无界面后台服务）与 `backend.lifecycle: "daemon"`（常驻模式）。**凡运行内部周期调度器的软件包（如 `host-backup`）必须声明 `backend.lifecycle: "daemon"` 或交由内核定时回调，禁止依赖 `idleTimeoutSeconds` 自动休眠**。
+   - **APT 依赖强约束**：依赖宿主机命令或系统组件的 `.hpkg` 必须在 `manifest.json` 的 `aptDependencies` 声明包名及可选 `minVersion`（`dpkg --compare-versions ge` 语义）；安装时严格执行 **先验签 → 验 APT 版本 → 自动补装并复验 → 解包激活**。
+   - **文件隐私与 AI 边界**：`local-files` 必须对目录树中的 `.harborignore` / `.nomedia`（包括空文件）无条件短路，并在列表、搜索、读取、传输、监听全链路统一强制执行 `local_file_privacy_exclusions`。AI SDK 强制执行 `max_tokens` 裁剪与日预算配额（`ai_budget_policies`）；未配置 Embedding 提供商时返回真实错误，禁止返回伪造假向量。
+   - **数据库自治**：T0 内核仅使用 5 个本地嵌入式 SQLite（WAL）数据库（`os_core.db`、`os_secrets.db`、`os_ops.db`、`os_ai.db`、`os_audit_YYYY_MM.db`）；业务重型数据库由用户通过 APT/Docker 自行部署并引用密钥库连接。
 
-## 二、 C# 编码规范与强制门禁
+7. **双模访问、纯 HTTP 兼容与全栈国际化（i18n）**
+   - 默认以无头 `systemd` 服务运行，同时兼容 `http://<IP>:81` 直连与 `deploy/kiosk-optional/` 开机直进桌面。
+   - **非安全上下文（`!window.isSecureContext`）强制兼容**：前端严禁裸调 `crypto.randomUUID()`、`crypto.subtle`、`navigator.clipboard.writeText` 与未降级 OPFS，统一使用 `@harbor/sdk` / `@harbor/ui` 提供的兼容封装；纯 HTTP 会话 Cookie 不附加 `Secure`，WebAuthn 不可用时平滑回退密码 + TOTP。
+   - **UI 与隐私采样**：遵循 [docs/ui-design-system.md](docs/ui-design-system.md)（Fluent 双模 Token 与 GSAP `useMotion`，尊重 `prefers-reduced-motion`）；`PresenceSampler` 严禁采集任何键盘具体按键内容。
+   - **全栈 i18n**：内置 `zh-CN`（默认）与 `en-US` 双语字典；**严禁在 Vue 3 组件模板**、交互提示或系统工具目录中硬编码未接入 `t(...)` 的用户可见文案。日期、时间与数值结合当前 `locale` 与 `timeZoneId` 使用 `Intl` 格式化；后端统一返回稳定错误码 `code` 与按 `Accept-Language` / `preferred_locale` 本地化的 `message`。
 
-- Git commit 消息统一使用中文。
-- **工程锁文件与引用边界**：`Directory.Build.props` 强制启用 `RestorePackagesWithLockFile=true` 与 `TreatWarningsAsErrors=true`；依赖变更必须更新 `packages.lock.json`，验收执行 `dotnet restore HarborOS.slnx --locked-mode`。`Directory.Build.targets` 在编译期拦截跨层违规引用（基础库零反向引用、`Harbor.HostAgent` 仅引用 `Harbor.HostBridge`、`Harbor.AppSdk` 零内核实现引用、`apps/*` 零源码 `ProjectReference`）。
-- **控制流显式花括号与清理配置**：所有 `if`、`else`、`for`、`foreach`、`while`、`do`、`using`、`lock`、`fixed` 执行体必须使用显式花括号 `{}`，禁止省略单语句花括号；统一使用文件级命名空间与共享 Rider 配置 `HarborOS.slnx.DotSettings`。
-- **全量三行中文 XML 文档注释（含私有字段与测试类）**：所有手写 C# 声明（不区分可见性，覆盖类型、嵌套类型、构造函数、方法、属性、索引器、字段、`const`、事件、枚举成员及测试方法，包括 `private` 与 `internal`）均必须提供中文 XML 文档注释：
-  - `<summary>` 必须采用起始标签、中文正文、结束标签各占一行的三行格式，且所有 XML 文档注释必须位于声明的全部特性（如 `[Fact]`、`[JsonSerializable]`）之前；
-  - 每个顶层标签独占一行，所有参数提供 `<param>`，泛型参数提供 `<typeparam>`，非 `void` 返回值提供 `<returns>`；C# 注释使用英文半角标点，正文末尾不加句号。
-- **Roslyn AST 静态门禁**：所有 C# 改动必须执行并通过：
-  - `bash scripts/verify/csharp-xml-comments.sh`（全量三行中文注释与参数/返回标签完整性检查）
-  - `bash scripts/verify/csharp-style.sh`（显式花括号与 XML 标签行格式检查）
-  - `bash scripts/verify/aot-boundary.sh`（拦截非 AOT 反射/MVC/EF/Quartz 命名空间，并强制业务代码统一通过 `Harbor.Sqlite` 写门控访问数据库，禁止在 `kernel/Harbor.Sqlite` 之外直接 `new SqliteConnection` / `new SqliteCommand`）
-- **一键全量验收**：里程碑提交前执行 `bash scripts/verify/verify-harbor-os.sh`，确认 Roslyn 三项门禁、`--locked-mode` 构建、`dotnet test HarborOS.slnx`（实际执行测试数 > 0）以及 Linux x64 Native AOT 单文件发布全部零警告通过。
+## 二、 C# 编码规范、锁文件与强制门禁
+
+- **扩展拆分约定**：`KernelJsonContext` 与 `CoreApi` 均为 `partial`；新增功能优先创建独立 `Contracts/<Feature>Contracts.cs`、`SystemTools/<Feature>Endpoints.cs` 与 `Migrations/<Db>/` 脚本，避免堆叠大文件与合并冲突。
+- **锁文件与引用边界**：`Directory.Build.props` 强制 `RestorePackagesWithLockFile=true`、`TreatWarningsAsErrors=true`、`GenerateDocumentationFile=true`；`Directory.Build.targets` 在编译期拦截跨层违规引用。依赖变更必须同步更新 `packages.lock.json`（隔离应用同步流程见 [docs/engineering.md](docs/engineering.md)）。
+- **显式花括号与命名空间**：所有 `if`、`else`、`for`、`foreach`、`while`、`do`、`using`、`lock`、`fixed` 执行体必须使用显式花括号 `{}`；统一使用文件级命名空间并遵守 `HarborOS.slnx.DotSettings`。
+- **全量三行中文 XML 文档注释（含私有成员与测试类）**：所有手写 C# 声明（含 `private`、`internal`、字段、`const`、嵌套类型、测试方法）均须提供三行 `<summary>` 中文注释，位于全部特性（如 `[Fact]`、`[JsonSerializable]`）之前；补齐 `<param>`、`<typeparam>`、`<returns>`；使用英文半角标点，正文末尾不加句号。
+- **Roslyn AST 与数据库写门控**：所有 C# 修改必须通过以下检查（禁止在 `kernel/Harbor.Sqlite` 之外直接 `new SqliteConnection` / `new SqliteCommand`）：
+  ```bash
+  bash scripts/verify/csharp-xml-comments.sh --roots kernel sdk tests apps
+  bash scripts/verify/csharp-style.sh --roots kernel sdk tests apps
+  bash scripts/verify/aot-boundary.sh
+  ```
+- **全量验收与离线候选包验证**：
+  - 里程碑提交前执行：`bash scripts/verify/verify-harbor-os.sh`
+  - 候选 `.hpkg` 无网洁净室检查：`bash scripts/verify/forge-sandbox-verify.sh <candidate-dir-or-hpkg>`（发布者签名私钥严禁挂载进构建或验证沙箱）。
+
+## 三、 Git 与本地文件卫生
+
+- Git commit 消息统一使用**中文**，保持提交范围精准。
+- 严禁暂存或提交被 `.gitignore` / `.git/info/exclude` 排除的本地私有文档、临时产物或生产私钥（如 `*.pem`、`*.key`）。
+- 生产环境 `/opt/harbor/ladder/` 为独立运行目录，部署与清理脚本**严禁删除或覆盖**该目录。
