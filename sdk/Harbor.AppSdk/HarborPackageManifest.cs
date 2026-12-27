@@ -384,6 +384,7 @@ public sealed record HarborPackageSignature(
 [JsonSerializable(typeof(HarborSdkHostPulseThermal[]))]
 [JsonSerializable(typeof(HarborSdkHostPulseDisk))]
 [JsonSerializable(typeof(HarborSdkHostPulseDisk[]))]
+[JsonSerializable(typeof(HarborSdkBatchPermit))]
 [JsonSerializable(typeof(HarborSdkHostPulseResponse))]
 [JsonSerializable(typeof(HarborSdkMcpTicketIssueRequest))]
 [JsonSerializable(typeof(HarborSdkMcpTicketIssueResponse))]

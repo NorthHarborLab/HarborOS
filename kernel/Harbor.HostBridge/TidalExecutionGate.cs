@@ -68,6 +68,11 @@ public interface ITidalExecutionGate
     bool IsInhibited { get; }
 
     /// <summary>
+    /// 暂停低优先级微批并优先服务前台
+    /// </summary>
+    void PrioritizeForeground();
+
+    /// <summary>
     /// 获取最近一次采样得到的潮汐状态快照
     /// </summary>
     TidalGateSample? LastSample { get; }
@@ -130,6 +135,22 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
     /// 当前是否处于抑制状态
     /// </summary>
     private bool _inhibited;
+
+    /// <summary>
+    /// 前台抢占持续到指定时刻, 进入统一冷却流程
+    /// </summary>
+    private DateTimeOffset _foregroundUntil;
+
+    /// <summary>
+    /// 前台操作到达时阻止新的后台微批
+    /// </summary>
+    public void PrioritizeForeground()
+    {
+        lock (_stateLock)
+        {
+            _foregroundUntil = _clock().AddMilliseconds(750);
+        }
+    }
 
     /// <summary>
     /// 最近一次超限或尚未回落到恢复阈值以下时的单调时间戳
@@ -210,7 +231,8 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
             ? _telemetryOverride()
             : ReadDirectLinuxTelemetry();
 
-        var clampedCpu = Math.Clamp(Math.Round(cpuPercent, 2), 0.0, 100.0);
+        var sensorFault = !double.IsFinite(cpuPercent) || maxTemp.HasValue && !double.IsFinite(maxTemp.Value);
+        var clampedCpu = sensorFault ? 100.0 : Math.Clamp(Math.Round(cpuPercent, 2), 0.0, 100.0);
         var now = _clock();
 
         lock (_stateLock)
@@ -219,12 +241,13 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
             var tempHigh = maxTemp.HasValue && maxTemp.Value > _options.TemperatureInhibitCelsius;
             string? reason = null;
 
-            if (cpuHigh || tempHigh)
+            if (cpuHigh || tempHigh || now < _foregroundUntil)
             {
                 _inhibited = true;
                 _lastHighLoadAt = now;
                 _cooldownStartedAt = null;
-                reason = cpuHigh ? "cpu_high" : "thermal_high";
+                reason = sensorFault ? "sensor_fault" : now < _foregroundUntil ? "foreground" :
+                    cpuHigh ? "cpu_high" : "thermal_high";
             }
             else if (_inhibited)
             {
@@ -385,7 +408,7 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
     {
         if (!TryReadProcStatTotals(_options.ProcStatPath, out var current))
         {
-            return 0.0;
+            return double.NaN;
         }
 
         (ulong Total, ulong Idle)? previous;
@@ -406,7 +429,7 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
 
             if (!TryReadProcStatTotals(_options.ProcStatPath, out var second))
             {
-                return 0.0;
+                return double.NaN;
             }
 
             lock (_stateLock)

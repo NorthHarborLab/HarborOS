@@ -86,3 +86,57 @@ dotnet publish sdk/Harbor.Packager/Harbor.Packager.csproj -c Release -r linux-x6
 - 覆盖 HTTPS、受控 HTTP、Kiosk、动态 Host、三源凭据隔离、预览票据重复兑换、双语言、时区、键盘、深浅主题及降级存储。UI 附操作和预期，可用脱敏截图佐证。
 - 在隔离构建环境执行 `bash scripts/verify/verify-harbor-os.sh`。该脚本会替换构建输出、导出 SDK 并调用应用构建脚本。它没有涵盖上述全部检查，按独立包名和进程退出码核验结果。
 - 依据[打包规范](packaging.md)分别核验无网静态报告、签名、生命周期与实际运行，按[部署手册](deployment.md)记录回退点。涉及外部系统或硬件的步骤若无法执行，明确标为未验证并说明上线前置条件。
+
+## 相册原生双进程验收
+
+在隔离的 Linux 测试账号下运行。先按上文完成 SDK 导出，测试账号需要可写主目录。测试只在随机新建的目录中操作文件。下列命令直接使用已审核的本地候选二进制，勿传入不受信任的目录。
+
+```bash
+export HARBOR_STAGE_PARENT="$(mktemp -d)"
+bash scripts/verify/verify-app.sh apps/system/local-files/manifest.json
+bash scripts/verify/verify-app.sh apps/harbor-photos/manifest.json
+HARBOR_PHOTO_TEST_STAGE="$HARBOR_STAGE_PARENT" HARBOR_PHOTO_TEST_IDLE=1 \
+  dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore \
+  --filter FullyQualifiedName~NativePhotoDirectoryRoundTrip
+```
+
+[集成用例](../scripts/verify/PhotosIntegration.cs) 将文件服务登记到隔离内核，生成临时发布者、签名安装相册、申请目录委托，并在首次访问相册接口前检查后台回执。长测额外等待 305 秒后终止测试相册进程，再改名、删除、移出根、增加重复内容和隐藏目录，检查新进程在首次请求前的处理回执。交付测试在文件包已响应但内核尚未转发时撤权，要求响应 403 且正文为空。最后核验中文与全文查询、隐私标记、授权事件、撤权清理、重授权后旧代次拒绝、禁用停机和卸载后原件留存。省略 `HARBOR_PHOTO_TEST_IDLE` 可跑快速链路。根解决方案的默认测试不包含该原生候选联调。
+
+## 断网安装、故障恢复与压力门禁
+
+在 Linux 仓库根目录先完成锁定还原与 SDK 导出。使用没有生产密钥的隔离测试账号，需要 `bwrap`、`strace`、`ip`、`curl`、`sqlite3`、`jq`、`procps` 和可用的用户命名空间。候选目录只接受已审查的本机产物。
+
+```bash
+export HARBOR_CANDIDATE_DIR="$(mktemp -d)/candidates"
+HARBOR_VERIFY_BROWSER=1 HARBOR_VERIFY_JOBS=4 bash scripts/verify/verify-harbor-os.sh
+probe="$(mktemp -d)"
+export HARBOR_SDK_DIR="$PWD/.artifacts/sdk"
+cli="$PWD/sdk/Harbor.Packager/bin/Release/net11.0/linux-x64/publish/harbor-packager"
+"$cli" new photo-probe --dir "$probe/photo-probe" --headless --daemon
+dotnet restore "$probe/photo-probe/server" -r linux-x64 --use-lock-file
+mkdir "$probe/stage"
+HARBOR_STAGE_PARENT="$probe/stage" bash scripts/verify/verify-app.sh "$probe/photo-probe/manifest.json"
+HARBOR_OFFLINE_PROBE="$probe/stage/photo-probe" HARBOR_OFFLINE_STAGE="$HARBOR_CANDIDATE_DIR" \
+  bash scripts/verify/offline-install.sh
+bash scripts/verify/photo-crashes.sh
+HARBOR_TIDAL_BENCHMARK=1 dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore \
+  --filter FullyQualifiedName~TidalBenchmarks --logger 'console;verbosity=detailed'
+```
+
+- [离线安装](../scripts/verify/offline-install.sh) 在独立网络和数据目录用临时密钥签名 22 个系统包。[原生引导](../scripts/verify/offline-native-boot.sh) 启动两次发布内核，通过回环 HTTP 校验就绪状态和桌面首页，再由测试宿主复核幂等播种与备份恢复。设置 `HARBOR_OFFLINE_PROBE` 后还会经 HTTP 安装无窗口包、检查桌面隐藏、重启自动拉起、改变清单版本升级及回退、禁用并卸载。保留清单、依赖、摘要和 `connect/execve` 记录。宿主的只读依赖已预装。该测试不启动真实 HostAgent，不执行宿主 APT 变更，未覆盖整机断电。
+- [故障矩阵](../scripts/verify/photo-crashes.sh) 在独立 4 MiB 临时盘内分别中断私库升级、入队前后、领取后、提交后、模型切换前后，并以真实 `SQLITE_FULL` 检查回滚。每个阶段都必须由新进程恢复并通过完整性检查。
+- [压力测试](../scripts/verify/TidalBenchmarks.cs) 各注入 30 次高负载、高温、传感器故障与前台抢占。使用默认 250 ms 采样，测试冷却期缩短为 50 ms，前台优先窗口为 750 ms。停发 P95 不超过 1 秒，在途退出 P95 不超过 2 秒，前台耗时 P95 相对空闲增幅不超过 10%。默认 5 秒冷却的迟滞行为另用可控时钟覆盖。请在编译、浏览器和向量基准结束后单独运行。
+
+## 相册本地向量基准
+
+在 Linux 仓库根目录运行，先导出 SDK。使用临时私库，单个测试按 400、10,000、100,000 个候选分别运行。大样本仅用于隔离验证计算和存储层，未扩大目录授权或文件扫描上限。
+
+```bash
+dotnet restore apps/harbor-photos/tests --locked-mode
+HARBOR_PHOTO_BENCHMARK=1 dotnet test apps/harbor-photos/tests -c Release --no-restore \
+  --filter FullyQualifiedName~VectorBenchmarks --logger 'console;verbosity=detailed'
+```
+
+[基准程序](../apps/harbor-photos/benchmarks/VectorBenchmarks.cs) 用种子 42 构造 768 维向量，输出原始向量编码摘要。逐次核对授权候选集、标量 Top-20 排名和分数。分别禁用缓存、使用 60 MiB 上限、使用每次查询前清空的 2 MiB 小缓存。每组先运行 3 次，再采样 30 次。首查只保证应用块池为空，不清操作系统页缓存。延迟以毫秒计，含可见清单映射、SQLite 查询和排序，不含文件扫描、IPC 和推理。分配量是测试进程的托管分配增量，RSS 为进程累计峰值，物理读取量取自 `/proc/self/io`。测试通过仅证明正确性与块池上限，耗时和分配量须另行对照预算。
+
+10 万候选、60 MiB 缓存组断言热查 P95 不超过 300 ms、托管分配 P95 不超过 16 MiB。基准不计入模型、桌面和跨包目录扫描时间。物理读数来自 Linux `/proc/self/io`，临时目录位于内存盘时不可据此推断冷盘延迟。

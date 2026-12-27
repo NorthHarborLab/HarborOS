@@ -15,9 +15,10 @@ internal static class AppScaffolder
     /// <param name="directory">目标目录</param>
     /// <param name="name">应用显示名称</param>
     /// <param name="daemon">是否常驻运行</param>
-    internal static void Create(string id, string directory, string name, bool daemon)
+    /// <param name="headless">是否只生成后台服务工程</param>
+    internal static void Create(string id, string directory, string name, bool daemon, bool headless)
     {
-        var manifest = CreateManifest(id, name, daemon);
+        var manifest = CreateManifest(id, name, daemon, headless);
         HpkgArchiveBuilder.ValidateManifest(manifest);
         var root = Path.GetFullPath(directory);
         if (Directory.Exists(root) && Directory.EnumerateFileSystemEntries(root).Any())
@@ -26,18 +27,22 @@ internal static class AppScaffolder
         }
 
         var sdk = FindSdk();
-        var nuget = Path.Combine(sdk, "nuget", "Harbor.AppSdk.0.1.0.nupkg");
-        var npm = Path.Combine(sdk, "npm", "harbor-desktop-sdk.tgz");
-        if (!File.Exists(nuget) || !File.Exists(npm))
+        var nuget = Path.Combine(sdk, "nuget", "Harbor.AppSdk.0.2.0-dev.2.nupkg");
+        var npm = Path.Combine(sdk, "npm", "harbor-desktop-sdk-1.1.0-dev.3.tgz");
+        if (!File.Exists(nuget) || (!headless && !File.Exists(npm)))
         {
             throw new FileNotFoundException($"Incomplete SDK export in {sdk}. Run bash scripts/sdk/export-sdk-artifacts.sh");
         }
 
         Directory.CreateDirectory(Path.Combine(root, "server/vendor"));
-        Directory.CreateDirectory(Path.Combine(root, "web/vendor"));
-        Directory.CreateDirectory(Path.Combine(root, "web/src"));
+
         File.Copy(nuget, Path.Combine(root, "server/vendor", Path.GetFileName(nuget)));
-        File.Copy(npm, Path.Combine(root, "web/vendor", Path.GetFileName(npm)));
+        if (!headless)
+        {
+            Directory.CreateDirectory(Path.Combine(root, "web/vendor"));
+            Directory.CreateDirectory(Path.Combine(root, "web/src"));
+            File.Copy(npm, Path.Combine(root, "web/vendor", Path.GetFileName(npm)));
+        }
         File.WriteAllBytes(Path.Combine(root, HpkgArchiveBuilder.ManifestEntryPath),
             JsonSerializer.SerializeToUtf8Bytes(manifest, HarborAppSdkJsonContext.Default.HarborPackageManifest));
 
@@ -49,7 +54,15 @@ internal static class AppScaffolder
         ];
         foreach (var file in files)
         {
+            if (headless && file.StartsWith("web/", StringComparison.Ordinal))
+            {
+                continue;
+            }
             var resource = file == ".gitignore" ? "gitignore" : Path.GetFileName(file);
+            if (headless && file is "build-hpkg.sh" or "README.md")
+            {
+                resource = "headless-" + resource;
+            }
             using (var stream = typeof(AppScaffolder).Assembly.GetManifestResourceStream(resource)
                                 ?? throw new InvalidOperationException($"Missing template: {resource}"))
             {
@@ -102,9 +115,18 @@ internal static class AppScaffolder
     /// <param name="id">应用标识</param>
     /// <param name="name">显示名称</param>
     /// <param name="daemon">是否常驻运行</param>
+    /// <param name="headless">是否只生成后台服务工程</param>
     /// <returns>软件包清单</returns>
-    private static HarborPackageManifest CreateManifest(string id, string name, bool daemon) =>
-        new(1, id, name, "查看后端状态和打开的文件路径", "1.0.0", "lucide:blocks", "index.html",
+    private static HarborPackageManifest CreateManifest(string id, string name, bool daemon, bool headless) =>
+        headless
+            ? new(1, id, name, "后台服务", "1.0.0", "lucide:cpu", null!, null!, null!, [],
+                Backend: new HarborAppBackendSpec($"{id}-server", Lifecycle: daemon ? "daemon" : "on-demand", Headless: true),
+                Locales: new Dictionary<string, HarborPackageLocalizedText>
+                {
+                    ["zh-CN"] = new(name, "后台服务"),
+                    ["en-US"] = new(name, "Background service"),
+                })
+            : new(1, id, name, "查看后端状态和打开的文件路径", "1.0.0", "lucide:blocks", "index.html",
             new HarborWindowSize(800, 520), new HarborWindowSize(320, 240), [],
             Backend: new HarborAppBackendSpec($"{id}-server", Lifecycle: daemon ? "daemon" : "on-demand"),
             Locales: new Dictionary<string, HarborPackageLocalizedText>

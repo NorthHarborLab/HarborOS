@@ -602,6 +602,10 @@ public sealed partial class HpkgPackageInstaller
                 p => p.AddWithValue("$id", manifest.Id),
                 token);
 
+            if (!cleanGrants.Contains("service.local-files.sources", StringComparer.Ordinal))
+            {
+                await tx.ExecuteAsync("DELETE FROM source_grants WHERE app_id=$id", p => p.AddWithValue("$id", manifest.Id), token);
+            }
             foreach (var cap in cleanGrants)
             {
                 await tx.ExecuteAsync(
@@ -742,6 +746,10 @@ public sealed partial class HpkgPackageInstaller
                 p => p.AddWithValue("$id", manifest.Id),
                 token);
 
+            if (!cleanGrants.Contains("service.local-files.sources", StringComparer.Ordinal))
+            {
+                await tx.ExecuteAsync("DELETE FROM source_grants WHERE app_id=$id", p => p.AddWithValue("$id", manifest.Id), token);
+            }
             foreach (var cap in cleanGrants)
             {
                 await tx.ExecuteAsync(
@@ -1136,6 +1144,10 @@ public sealed partial class HpkgPackageInstaller
         if (manifest.Backend is not null)
         {
             var ep = manifest.Backend.Entrypoint;
+            if (!entries.TryGetValue("server/linux-x64/" + ep, out var binary) || binary.Length == 0)
+            {
+                throw new HpkgInstallException(400, "hpkg_invalid_package", "Missing backend executable");
+            }
             if (string.IsNullOrWhiteSpace(ep) || ep.Contains('/', StringComparison.Ordinal) || ep.Contains('\\', StringComparison.Ordinal))
             {
                 throw new HpkgInstallException(400, "hpkg_invalid_package", "Invalid backend entrypoint");

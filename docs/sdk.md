@@ -4,6 +4,7 @@
 
 | 契约 | 定义位置 | 消费方 | 发布依据 |
 | --- | --- | --- | --- |
+| `Harbor.Vector` | [向量计算](../sdk/Harbor.Vector/) | 相册等本机计算后端 | `0.1.0-dev.2`，只提供计算，持久化归应用 |
 | `Harbor.AppSdk` | [SDK 工程](../sdk/Harbor.AppSdk/) | 独立后端 | `.artifacts/sdk/nuget/` 中的版本化 NuGet 包及 `packages.lock.json` |
 | `@harbor/desktop-sdk` | [公开导出](../web/packages/module-sdk/package.json) | 独立前端 | `.artifacts/sdk/npm/` 中带版本的 tgz，复制到应用 `web/vendor/` 后由 `pnpm-lock.yaml` 锁定 |
 | 应用清单 | [HarborPackageManifest](../sdk/Harbor.AppSdk/HarborPackageManifest.cs) | Packager、内核、应用 | `manifest.json` 的 `schemaVersion` 与应用 `version` |
@@ -35,6 +36,37 @@
 
 ## 显式身份与版本迁移
 
-参见 [ADR 0002](adr/0002-request-and-release.md)。本轮候选版本为 Harbor.AppSdk 与 Harbor.Sqlite `0.2.0-dev.1`、桌面 SDK `1.1.0-dev.2`。旧版应用缺少在途标识时将无法调用用户级接口。先升级 SDK 和消费方，再切换代理。后台回调使用内核注册的任务凭据，不保留用户提权。非浏览器写请求也须显式提供目标管理源的 Origin。
+参见 [ADR 0002](adr/0002-request-and-release.md)。本轮候选版本为 Harbor.AppSdk 与 Harbor.Sqlite `0.2.0-dev.2`、桌面 SDK `1.1.0-dev.3`。旧版应用缺少在途标识时将无法调用用户级接口。先升级 SDK 和消费方，再切换代理。后台回调使用内核注册的任务凭据，不保留用户提权。非浏览器写请求也须显式提供目标管理源的 Origin。
 
 独立前端通过 `@harbor/desktop-sdk` 使用 `createTranslator`、`desktopLocale`、`resolveDesktopTimeZone`、`createFallbackUuid` 和 `copyTextToClipboard`。使用 `bindModuleTheme` 订阅并在销毁时释放监听。剪贴板失败提供手动复制提示。UUID 回退仅用于请求关联，不可作令牌。归档哈希变更时更新版本、消费者的 vendor 文件与锁，并保留仍被使用的旧制品。
+
+## 后台目录授权
+
+桌面 SDK `1.1.0-dev.3` 起可调用 `client.dialogs.selectDirectory({ backgroundIndex: true })`。需要新版 Shell、内核、文件服务及应用能力 `service.local-files.sources`。系统选择器单独确认账号主目录内的目录及 30 天有效期。取消不签发。普通选择器返回的临时授权不能用于后台索引。后台索引只含文件名、相对路径、大小与修改时间。选择器中的图片预览默认关闭，另行勾选后仅允许在途用户请求受限图片内容。两项授权均不含写入或模型处理许可。
+
+通过 `HarborKernelSdkClient.InvokeAppServiceAsync` 访问目标 `local-files` 的 `sources` 服务。应用实例凭据、在途身份和授权由内核核实，应用不能提供替代根路径。重复授权同一根会轮换代次。
+
+| 方法与子路径 | 语义 |
+| --- | --- |
+| `GET grants` | 在途请求仅返回本人范围，应用后台对账返回该应用的有效委托。以当前清单为准 |
+| `GET state` | 后台同步一次取得 `first`、`last` 和 `grants`。按事件水位提交完整清单和队列，较旧的回包不能恢复已撤销的委托 |
+| `GET preview/{id}/{fingerprint}` | 仅限本人在途、已勾选预览的委托。文件包按指纹复核当前可见性、版本和文件头，最多 4 MiB 的 JPEG、PNG 或 WebP，禁止任意路径 |
+| `GET snapshot/{id}` | 返回完整可见清单。每根最多 8,192 个条目，另有字节上限。超限请缩小目录 |
+| `GET changes/{id}/{cursor}` | 初次使用 `start`。返回 `files`、`removed` 和新游标。删除项为旧版本指纹，`removed=null` 表示必须按完整清单对账。变更和游标在消费者同一事务提交 |
+| `DELETE grants/{id}` | 仅在途授权人可撤销。已不存在时重复调用无副作用 |
+
+负载抢占时暂停并延后重试。文件遍历仍需检查整个授权根，游标用于减少传输及写入量。事件日志最多保留 65,536 条。轮询和 SSE 首次响应头 `X-Harbor-First-Event` 表示最早保留序号。游标过期返回 HTTP 410，重新读取权威快照后从保留窗口起点回放，按业务键去重。不要用事件代替授权核验。
+
+`RunLowPriorityBatchAsync` 只在许可有效时调用工作器。内核按采样结果签发 800 毫秒许可，撤销、过期或失联应停止派发。工作器必须传递取消令牌，在短事务内提交结果并持久化游标。长时文件扫描由内核单独监视，最长 15 秒。
+
+`SqliteDatabase.VisitAsync` 的行与 `VisitBlob` 的字节视图只在同步回调期间有效，跨回调保留数据须自行复制。相册用 `Harbor.Vector` 处理定长小端 Float32，按授权根代次、账号、用途和模型隔离检索。缓存和向量表均由应用管理。
+
+## 预算和审批
+
+管理员在有效 Sudo 内使用 `PUT /api/system/ai/budgets` 配置 `scopeKey`、`dailyLimitUsd`、`maxOutputTokens` 和 `maxConcurrency`。范围为 `global`、`app:<id>`、`account:<id>` 或 `task:<appId>:<taskId>`。受托付费任务需要匹配正在运行且未取消的任务及其独立策略。金额用十进制字符串，按 UTC 日计算。SDK 非模拟聊天与嵌入调用在外发前写入预占记录，按输入字节估计和输出上限计价。该估算不能替代提供方的实际用量回执。未取得回执或重启遗留的预占标为 `unconfirmed`，管理员核对后通过 `PUT /api/system/ai/budgets/{id}/settlement` 提交 `{"cost":"0.012"}`，重复核销返回 409。派发前已知取消时按零费用释放。派发后的超时和无法确认的账单不会自动退款或改走其他渠道。
+
+CLI 的单轮文本调用要求有效在途身份。管理员通过 `PUT /api/system/ai/cli-reservations` 提交 `engine`、`model` 和十进制字符串 `ceilingUsd`。未配置正数上限时拒绝执行。有配置时使用同一预算账本预占并记录用量，CLI 返回的令牌数无法证明实际价格，仍须按原调用号核销。
+
+受控导出只开放新建文本文件。登录用户向 `POST /api/governance/exports` 提交 `appId`、`version`、`taskId`、`name` 和 `content`。名称只能使用 ASCII 字母、数字、连字符和下划线。管理员按现有审批接口决定后，申请人使用有效 Sudo 将相同参数提交到 `POST /api/governance/consents/{id}/export`。仅授权了 `workspace.rw` 的启用版本可写入内核隔离目录 `approved-exports/<account>/<app>/<name>.txt`。执行前申请人可调用 `POST /api/governance/consents/{id}/cancel`。执行中断时重试只核对目标，不覆盖已有文件。无法核对时停止并人工检查。
+
+使用同一申请账号、新鲜 Sudo 和相同参数调用 `POST /api/governance/consents/{id}/export/rollback`。只撤回内容仍与批准摘要一致的普通文件，移入同目录下的 `.<id>.reverted`。同一账号和应用不能复用已认领的任务号。回滚不会撤销已发生的上游费用。

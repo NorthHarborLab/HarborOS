@@ -38,12 +38,17 @@ internal sealed partial class CoreApi
         routes.MapPost("/timelocks/{id}/cancel", Invoke(api =>
             api.WithAccess(null, () => api.CancelTimeLock())));
 
+        routes.MapPost("/exports", Invoke(api => api.WithAccess(null, () => api.ApprovedExportAsync(false))));
+        routes.MapPost("/consents/{id}/export/rollback", Invoke(api => api.WithAccess(null, () => api.ApprovedExportAsync(true, true))));
+        routes.MapPost("/consents/{id}/export", Invoke(api => api.WithAccess(null, () => api.ApprovedExportAsync(true))));
         routes.MapPost("/consents", Invoke(api =>
             api.WithAccess(null, async () => await api.CreateConsentTicket(await api.Read(KernelJsonContext.Default.CreateConsentTicketRequest)))));
         routes.MapGet("/consents", Invoke(api =>
             api.WithAccess(null, () => api.ListConsentTickets())));
         routes.MapGet("/consents/{id}", Invoke(api =>
             api.WithAccess(null, () => api.GetConsentTicket())));
+        routes.MapPost("/consents/{id}/cancel", Invoke(api =>
+            api.WithAccess(null, () => api.CancelConsentAsync(), "governance.consent.cancelled")));
         routes.MapPost("/consents/{id}/approve", Invoke(api =>
             api.WithAccess(null, async () => await api.DecideConsentTicket(true, await api.Read(KernelJsonContext.Default.DecideConsentTicketRequest)))));
         routes.MapPost("/consents/{id}/reject", Invoke(api =>
@@ -200,6 +205,10 @@ internal sealed partial class CoreApi
     /// <returns>审批票据响应</returns>
     private async Task<IResult> CreateConsentTicket(CreateConsentTicketRequest request)
     {
+        if (request.OperationKind?.Trim() == "export.create")
+        {
+            return Error();
+        }
         var ticket = await Governance.CreateConsentTicketAsync(
             request,
             SnowflakeId.Parse(User.Profile.Id),
@@ -207,6 +216,57 @@ internal sealed partial class CoreApi
             ClientIp,
             Ct);
         return Results.Json(ticket, KernelJsonContext.Default.ConsentTicketDto, statusCode: 201);
+    }
+
+    /// <summary>
+    /// 为显式在场的用户生成或执行只创建新文件的隔离导出
+    /// </summary>
+    /// <param name="execute">是否核销已批准的请求</param>
+    /// <returns>审批票据或执行回执</returns>
+    /// <param name="rollback">仅撤回已完成的原始结果</param>
+    private async Task<IResult> ApprovedExportAsync(bool execute, bool rollback = false)
+    {
+        var input = await Read(ExportJson.Default.ApprovedExport);
+        if (!input.Valid)
+        {
+            return Error();
+        }
+        var actor = SnowflakeId.Parse(User.Profile.Id);
+        if (!execute)
+        {
+            var ticket = await Governance.CreateConsentTicketAsync(
+                new CreateConsentTicketRequest("export.create", input.Digest(actor),
+                    $"{input.AppId} / {input.TaskId} / {input.Name}.txt", input.Version, 600),
+                actor, User.Profile.Username, ClientIp, Ct);
+            return Results.Json(ticket, KernelJsonContext.Default.ConsentTicketDto, statusCode: 201);
+        }
+        if ((User.Until ?? 0) <= Now)
+        {
+            return Error(403, "sudo_elevation_required");
+        }
+        var folder = Path.Combine(options.DataDirectory, "approved-exports");
+        var ticketId = SnowflakeId.Parse(TargetId);
+        var accepted = rollback
+            ? await Governance.RollbackExportAsync(ticketId, actor, input, folder, Ct)
+            : await Governance.ExecuteExportAsync(ticketId, actor, input, folder, Ct);
+        return accepted ? Results.NoContent() : GovernanceError(409, "consent_already_decided");
+    }
+
+    /// <summary>
+    /// 申请人在执行认领前撤销待处理或已批准的操作
+    /// </summary>
+    /// <returns>取消回执</returns>
+    private async Task<IResult> CancelConsentAsync()
+    {
+        var changed = await db.ExecuteWriteAsync("""
+            UPDATE governance_consent_tickets SET status='cancelled'
+            WHERE id=$id AND requested_by_account_id=$actor AND status IN ('pending','approved')
+            """, p =>
+        {
+            p.AddWithValue("$id", TargetId);
+            p.AddWithValue("$actor", User.Profile.Id);
+        }, Ct);
+        return changed == 1 ? Results.NoContent() : GovernanceError(409, "consent_already_decided");
     }
 
     /// <summary>

@@ -47,6 +47,7 @@ public sealed partial class KernelSdkSocketHost
         routes.MapPost("/events/publish", Handle("events.bus", Events));
         routes.MapGet("/events/poll", Handle("events.bus", Events));
         routes.MapGet("/events/stream", Handle("events.bus", EventsStreamAsync));
+        routes.MapGet("/host/batch-permit", Handle(null, BatchPermitAsync));
         routes.MapGet("/host/pulse", Handle("host.pulse", GetHostPulseAsync));
         routes.MapPost("/tickets/issue", Handle("mcp.tickets", IssueMcpTicketAsync));
         routes.MapPost("/tickets/revoke-batch", Handle("mcp.tickets", RevokeMcpTicketBatchAsync));
@@ -103,6 +104,10 @@ public sealed partial class KernelSdkSocketHost
         }
         var query = ctx.Request.Query;
         long.TryParse(query["afterId"], out var after);
+        if (!await ValidEventCursorAsync(ctx, after))
+        {
+            return Error(ctx, 410, "event_cursor_expired");
+        }
         var pollAccountId = supervisor.ResolveAttributionAccountId(identity.AppId, ctx.Request.Headers);
         var polled = await bus.PollAsync(
             query["topic"].ToString(),
@@ -110,7 +115,28 @@ public sealed partial class KernelSdkSocketHost
             int.TryParse(query["limit"], out var limit) ? limit : 100,
             ct,
             callerAccountId: pollAccountId > 0 ? pollAccountId : 0L).ConfigureAwait(false);
+        if (!await CanReadEventsAsync(ctx, identity.AppId, pollAccountId))
+        {
+            return Error(ctx, 403, "capability_denied");
+        }
         return Results.Json(polled, Sdk.HarborSdkEventPollResponse);
+    }
+
+    /// <summary>
+    /// 标明最早可回放位置, 零游标代表读取当前保留窗口
+    /// </summary>
+    /// <param name="ctx">请求上下文</param>
+    /// <param name="after">上次确认位置</param>
+    /// <returns>能否从当前位置连续恢复</returns>
+    private async Task<bool> ValidEventCursorAsync(HttpContext ctx, long after)
+    {
+        var first = await opsDb.QueryScalarInt64Async("SELECT coalesce(min(sequence),0) FROM os_event_log",
+            cancellationToken: ctx.RequestAborted);
+        if (!ctx.Response.HasStarted)
+        {
+            ctx.Response.Headers["X-Harbor-First-Event"] = first.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        return after == 0 || after >= first - 1;
     }
 
     /// <summary>

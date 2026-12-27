@@ -55,6 +55,48 @@ public sealed class LocalFilesDataFixTests : IDisposable
     });
 
     /// <summary>
+    /// 只读委托排除祖先标记, 物理盲区和符号链接并拒绝跨越主目录
+    /// </summary>
+    [Fact]
+    public void SourceSnapshotsRespectPrivacyAndHomeBoundary()
+    {
+        var home = Path.Combine(_tempRoot, "home");
+        var photos = Directory.CreateDirectory(Path.Combine(home, "photos")).FullName;
+        File.WriteAllText(Path.Combine(photos, "sample.jpg"), "sample");
+        File.CreateSymbolicLink(Path.Combine(photos, "link.jpg"), "/etc/hosts");
+        var executor = CreateExecutor(home);
+        var initial = executor.SourceSnapshot(photos, default)["files"]!.AsArray();
+        Assert.Single(initial);
+        using var index = new FileIndex(25, home, executor, false);
+        var first = index.Changes("grant", "start", initial, default);
+        Assert.Null(first["removed"]);
+        var second = index.Changes("grant", first["cursor"]!.ToString(), initial, default);
+        Assert.Empty(second["files"]!.AsArray());
+        var deleted = index.Changes("grant", second["cursor"]!.ToString(), [], default);
+        Assert.Single(deleted["removed"]!.AsArray());
+        Assert.Null(index.Changes("grant", first["cursor"]!.ToString(), initial, default)["removed"]);
+        Assert.Throws<FileFault>(() => executor.SourceSnapshot(_tempRoot, default));
+        foreach (var marker in new[] { ".harborignore", ".nomedia" })
+        {
+            var path = Path.Combine(home, marker);
+            File.WriteAllText(path, "");
+            Assert.Empty(executor.SourceSnapshot(photos, default)["files"]!.AsArray());
+            File.WriteAllText(path, "ignore");
+            Assert.Empty(executor.SourceSnapshot(photos, default)["files"]!.AsArray());
+            File.Delete(path);
+        }
+        try
+        {
+            HostLocalFileExecutor.ActivePrivacyExclusions.Value = [photos];
+            Assert.Empty(executor.SourceSnapshot(photos, default)["files"]!.AsArray());
+        }
+        finally
+        {
+            HostLocalFileExecutor.ActivePrivacyExclusions.Value = null;
+        }
+    }
+
+    /// <summary>
     /// 验证零字节 .harborignore 即使在关闭 respectGitignore 时仍无条件排除整棵子树
     /// </summary>
     [Fact]

@@ -138,6 +138,7 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
             services.GetService<MasterKeyProvider>()?.Tickets)
     {
         fileGrants = services.GetRequiredService<FileGrantStore>();
+        tidalGate = services.GetRequiredService<Harbor.HostBridge.ITidalExecutionGate>();
         agent = services.GetRequiredService<Harbor.HostBridge.IHarborHostBridge>();
         ticketStore = services.GetRequiredService<OneTimeTicketStore>();
         aiCli = services.GetRequiredService<AiCliService>();
@@ -186,6 +187,8 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
     /// <returns>启动任务</returns>
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        await aiDb.ExecuteWriteAsync(
+            "UPDATE ai_invocations SET status='unconfirmed' WHERE status='reserved'", cancellationToken: cancellationToken);
         var socket = options.KernelSdkSocketPath;
         Directory.CreateDirectory(options.RuntimeSocketsDirectory);
         File.Delete(socket);
@@ -300,6 +303,8 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
             "app_backend_unavailable" => ("目标软件后端未能按需唤醒或无响应", "Target app backend failed to wake up or did not respond"),
             "topic_forbidden" => ("os.* 系统事件主题仅限内核内部发射器发布", "Topic prefix os.* is reserved for kernel internal emitters"),
             "embedding_model_not_configured" => ("尚未配置可用的向量嵌入模型提供方", "No embedding model provider is configured"),
+            "event_cursor_expired" => ("事件游标已过期, 请重新获取快照", "Event cursor expired. Refresh the snapshot."),
+            "ai_budget_required" => ("请在有效用户会话中配置调用预算", "An active user and a budget policy are required"),
             "ai_budget_exceeded" => ("已超出当日 AI 消费预算上限", "Daily AI budget limit exceeded"),
             "ai_concurrency_exceeded" => ("已达到 AI 并发调用上限", "AI concurrency limit exceeded"),
             "secret_access_denied" => ("目标密钥不存在或未对当前软件授权", "Secret reference not found or access denied"),
@@ -501,7 +506,15 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
         }
 
         var accountId = supervisor.ResolveAttributionAccountId(identity.AppId, context.Request.Headers);
-        var gate = await EvaluateAndEnterAiBudgetAsync(identity.AppId, accountId, ct).ConfigureAwait(false);
+        var mock = route.Protocol == "mock" || route.Url.StartsWith("mock://", StringComparison.OrdinalIgnoreCase);
+        var task = supervisor.BillingTask(identity.AppId, context.Request.Headers);
+        if (!mock && task is null && context.Request.Headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken))
+        {
+            return Error(context, 403, "ai_budget_required");
+        }
+        var charge = mock ? null : new AiCharge(route.Name, route.Model, "chat",
+            JsonSerializer.SerializeToUtf8Bytes(input, Sdk.HarborSdkAiChatRequest).Length + 1024, route.Input, route.Output, task);
+        var gate = await EvaluateAndEnterAiBudgetAsync(identity.AppId, accountId, ct, charge);
         if (!gate.Allowed)
         {
             return Error(context, 429, gate.ErrorCode ?? "ai_budget_exceeded");
@@ -515,7 +528,7 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
             {
                 string reply;
                 UpstreamUsage usage;
-                if (route.Protocol == "mock" || route.Url.StartsWith("mock://", StringComparison.OrdinalIgnoreCase))
+                if (mock)
                 {
                     reply = "Mock: " + string.Concat(prompt.EnumerateRunes().Take(256));
                     usage = new UpstreamUsage((prompt.Length + (input.SystemPrompt?.Length ?? 0) + 3) / 4, (reply.Length + 3) / 4);
@@ -529,10 +542,14 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
                         route.Model,
                         input,
                         streaming,
-                        gate.MaxOutputTokens,
+                        gate,
                         ct);
                 }
 
+                if (!mock && (usage.PromptTokens <= 0 || usage.CompletionTokens < 0))
+                {
+                    throw new InvalidDataException();
+                }
                 var cost = (usage.PromptTokens * decimal.Parse(route.Input, CultureInfo.InvariantCulture) +
                     usage.CompletionTokens * decimal.Parse(route.Output, CultureInfo.InvariantCulture)) / 1_000_000m;
                 result = new(route.Name, reply, usage.PromptTokens, usage.CompletionTokens, cost.ToString(CultureInfo.InvariantCulture), calls);
@@ -547,9 +564,12 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
                 INSERT INTO ai_invocations(id,account_id,caller_source,model_logical_name,upstream_model,prompt_tokens,
                     completion_tokens,cost_decimal,duration_ms,status,error_message,created_at_ms)
                 VALUES($id,$account,$actor,$name,$upstream,$prompt,$completion,$cost,$duration,$status,$error,$now)
+                ON CONFLICT(id) DO UPDATE SET prompt_tokens=$prompt,completion_tokens=$completion,cost_decimal=$cost,
+                    duration_ms=$duration,status=$status,error_message=$error
+                WHERE ai_invocations.status='reserved' AND excluded.status='success'
                 """, p =>
             {
-                p.AddWithValue("$id", SnowflakeId.NewId());
+                p.AddWithValue("$id", gate.InvocationId ?? SnowflakeId.NewId());
                 p.AddWithValue("$account", accountId);
                 p.AddWithValue("$actor", $"app:{identity.AppId}");
                 p.AddWithValue("$name", route.Name);
@@ -565,7 +585,7 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
         }
         finally
         {
-            ReleaseAiConcurrency(gate.AcquiredScopes);
+            await FinishAiBudgetAsync(gate);
         }
 
         if (streaming && (result != null || context.Response.HasStarted))

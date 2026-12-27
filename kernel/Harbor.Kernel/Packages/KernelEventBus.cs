@@ -28,7 +28,7 @@ internal sealed class KernelEventBus
     /// <summary>
     /// 内存回退模式下的按序事件列表
     /// </summary>
-    private readonly List<HarborSdkEvent> memoryEvents = [];
+    private readonly List<(HarborSdkEvent Item, long Account)> memoryEvents = [];
 
     /// <summary>
     /// 活跃实时订阅通道注册表
@@ -230,7 +230,10 @@ internal sealed class KernelEventBus
                     p.AddWithValue("$payload", input.PayloadJson);
                     p.AddWithValue("$now", now);
                 }, token).ConfigureAwait(false);
-                return await session.QueryScalarInt64Async("SELECT last_insert_rowid();", cancellationToken: token).ConfigureAwait(false);
+                var sequence = await session.QueryScalarInt64Async("SELECT last_insert_rowid();", cancellationToken: token);
+                await session.ExecuteAsync("DELETE FROM os_event_log WHERE sequence <= $before",
+                    p => p.AddWithValue("$before", sequence - 65536), token);
+                return sequence;
             }, ct).ConfigureAwait(false);
             created = new HarborSdkEvent(id, topic, input.PayloadJson, appId, now);
         }
@@ -240,7 +243,7 @@ internal sealed class KernelEventBus
             {
                 var id = Interlocked.Increment(ref memorySequence);
                 created = new HarborSdkEvent(id, topic, input.PayloadJson, appId, now);
-                memoryEvents.Add(created);
+                memoryEvents.Add((created, accountId));
                 if (memoryEvents.Count > MemoryRetentionLimit)
                 {
                     memoryEvents.RemoveRange(0, memoryEvents.Count - MemoryRetentionLimit);
@@ -354,6 +357,8 @@ internal sealed class KernelEventBus
         lock (memoryLock)
         {
             var matched = memoryEvents
+                .Where(row => !callerAccountId.HasValue || row.Account == 0 || row.Account == callerAccountId)
+                .Select(row => row.Item)
                 .Where(item => item.Id > afterId && MatchesTopic(pattern, item.Topic))
                 .Take(clamped)
                 .ToArray();

@@ -40,7 +40,6 @@
   },
   "host-backup": {
     "capabilities": [
-      "host.exec",
       "secrets.read",
       "secrets.write",
       "audit.write",
@@ -50,11 +49,7 @@
       "entrypoint": "harbor-backup-server",
       "lifecycle": "daemon"
     },
-    "aptDependencies": [
-      {
-        "package": "postgresql-client"
-      }
-    ],
+    "aptDependencies": null,
     "headless": false
   },
   "host-disks": {

@@ -534,6 +534,10 @@ internal sealed partial class CoreApi
                 token);
 
             await tx.ExecuteAsync("DELETE FROM app_capability_grants WHERE app_id = $id", p => p.AddWithValue("$id", appId), token);
+            if (!cleanGrants.Contains("service.local-files.sources", StringComparer.Ordinal))
+            {
+                await tx.ExecuteAsync("DELETE FROM source_grants WHERE app_id=$id", p => p.AddWithValue("$id", appId), token);
+            }
             foreach (var cap in cleanGrants)
             {
                 await tx.ExecuteAsync(

@@ -14,12 +14,112 @@ namespace Harbor.Kernel.Core;
 internal sealed partial class CoreApi
 {
     /// <summary>
+    /// 按管理员确认的作用域设置每日限额和并发边界
+    /// </summary>
+    /// <returns>更新响应</returns>
+    private async Task<IResult> SaveBudgetAsync()
+    {
+        if (!User.Profile.IsAdmin || (User.Until ?? 0) <= Now)
+        {
+            return Error(403, "sudo_elevation_required");
+        }
+        var input = await Read(KernelJsonContext.Default.AiBudgetPolicyRecord);
+        if (string.IsNullOrWhiteSpace(input.ScopeKey) || input.ScopeKey.Length > 120 ||
+            input.ScopeKey != "global" && !input.ScopeKey.StartsWith("app:", StringComparison.Ordinal) &&
+            !input.ScopeKey.StartsWith("account:", StringComparison.Ordinal) && !input.ScopeKey.StartsWith("task:", StringComparison.Ordinal) ||
+            !decimal.TryParse(input.DailyLimitUsd, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount) ||
+            amount < 0 || input.MaxConcurrency is < 1 or > 128 || input.MaxOutputTokens is < 1 or > 1000000)
+        {
+            return Error();
+        }
+        AuditTarget = input.ScopeKey;
+        await Ops.ExecuteWriteAsync("""
+            INSERT INTO ai_budget_policies(scope_key,daily_limit_usd,max_output_tokens,max_concurrency,updated_at_ms)
+            VALUES($scope,$limit,$tokens,$concurrent,$now)
+            ON CONFLICT(scope_key) DO UPDATE SET daily_limit_usd=$limit,max_output_tokens=$tokens,
+              max_concurrency=$concurrent,updated_at_ms=$now
+            """, p =>
+        {
+            p.AddWithValue("$scope", input.ScopeKey);
+            p.AddWithValue("$limit", amount.ToString(CultureInfo.InvariantCulture));
+            p.AddWithValue("$tokens", input.MaxOutputTokens);
+            p.AddWithValue("$concurrent", input.MaxConcurrency);
+            p.AddWithValue("$now", Now);
+        }, Ct);
+        return Results.NoContent();
+    }
+
+    /// <summary>
+    /// 审核命令行调用预占上界
+    /// </summary>
+    /// <returns>策略保存结果</returns>
+    private async Task<IResult> SaveCliCeilingAsync()
+    {
+        if (!User.Profile.IsAdmin || (User.Until ?? 0) <= Now)
+        {
+            return Error(403, "sudo_elevation_required");
+        }
+        var input = await Read(KernelJsonContext.Default.JsonObject);
+        var engine = input["engine"]?.ToString();
+        var model = input["model"]?.ToString();
+        if (engine is not { Length: > 0 and <= 64 } || model is not { Length: > 0 and <= 160 } ||
+            !decimal.TryParse(input["ceilingUsd"]?.ToString(), NumberStyles.AllowDecimalPoint,
+                CultureInfo.InvariantCulture, out var amount) || amount < 0)
+        {
+            return Error();
+        }
+        AuditTarget = $"{engine}/{model}";
+        await Ai.ExecuteWriteAsync("""
+            INSERT OR REPLACE INTO ai_cli_reservations(engine,model,ceiling_usd) VALUES($engine,$model,$cost)
+            """, p =>
+        {
+            p.AddWithValue("$engine", engine);
+            p.AddWithValue("$model", model);
+            p.AddWithValue("$cost", amount.ToString(CultureInfo.InvariantCulture));
+        }, Ct);
+        return Results.NoContent();
+    }
+
+    /// <summary>
+    /// 只允许管理员将待核对调用结算一次, 零金额表示确认没有扣费
+    /// </summary>
+    /// <returns>核对回执</returns>
+    private async Task<IResult> SettleBudgetAsync()
+    {
+        if (!User.Profile.IsAdmin || (User.Until ?? 0) <= Now)
+        {
+            return Error(403, "sudo_elevation_required");
+        }
+        var input = await Read(KernelJsonContext.Default.JsonObject);
+        if (!decimal.TryParse(input["cost"]?.ToString(), NumberStyles.AllowDecimalPoint,
+            CultureInfo.InvariantCulture, out var cost) || cost < 0 || !long.TryParse(TargetId, out var id))
+        {
+            return Error();
+        }
+        var count = await Ai.ExecuteWriteAsync("""
+            UPDATE ai_invocations SET status='success',cost_decimal=$cost,error_message=NULL
+            WHERE id=$id AND status='unconfirmed'
+            """, p =>
+        {
+            p.AddWithValue("$cost", cost.ToString(CultureInfo.InvariantCulture));
+            p.AddWithValue("$id", id);
+        }, Ct);
+        return count == 1 ? Results.NoContent() : Error(409, "invalid_request");
+    }
+
+    /// <summary>
     /// 注册模型路由接口
     /// </summary>
     /// <param name="routes">路由组</param>
     /// <param name="invoke">请求处理器</param>
     private static void MapAi(RouteGroupBuilder routes, Func<Func<CoreApi, Task<IResult>>, RequestDelegate> invoke)
     {
+        routes.MapPut("/system/ai/cli-reservations", invoke(api =>
+            api.WithAccess("ai-settings", () => api.SaveCliCeilingAsync(), "ai.cli.budget.updated")));
+        routes.MapPut("/system/ai/budgets/{id}/settlement", invoke(api =>
+            api.WithAccess("ai-settings", () => api.SettleBudgetAsync(), "ai.budget.settled")));
+        routes.MapPut("/system/ai/budgets", invoke(api =>
+            api.WithAccess("ai-settings", () => api.SaveBudgetAsync(), "ai.budget.updated")));
         routes.MapGet("/ai/jobs", invoke(api => api.WithAccess(null, () => Task.FromResult(Json(new()
         {
             ["items"] = new System.Text.Json.Nodes.JsonArray(), ["total"] = 0, ["page"] = api.Number("page"),

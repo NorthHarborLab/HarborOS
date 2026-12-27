@@ -349,6 +349,29 @@ public sealed class SqliteDatabase : IAsyncDisposable, IDisposable
     }
 
     /// <summary>
+    /// 在一个只读快照内逐行处理有界查询, 不为每个结果创建列表
+    /// </summary>
+    /// <param name="sql">只读查询语句</param>
+    /// <param name="visit">同步消费当前行的回调</param>
+    /// <param name="bind">绑定查询参数</param>
+    /// <param name="cancellationToken">在读取行之间检查的取消令牌</param>
+    /// <returns>所有行的读取任务</returns>
+    public async Task VisitAsync(string sql, Action<SqliteRow> visit, Action<SqliteParameterCollection> bind,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(true, cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        bind(command.Parameters);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (reader.Read())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            visit(new SqliteRow(reader));
+        }
+    }
+
+    /// <summary>
     /// 释放写门控并停止接受新的连接
     /// </summary>
     public void Dispose()

@@ -80,7 +80,7 @@ Use `http://<server-ip>:81` for local development or controlled test networks. P
 
 ## Built-In Suites & Official `.hpkg` Ecosystem
 
-### 1. Seven Official Full-Stack Productivity Apps (Standalone `.hpkg`)
+### 1. Eight Official Full-Stack Productivity Apps (Standalone `.hpkg`)
 
 Each suite installs independently. Its manifest defines the backend lifecycle.
 
@@ -92,6 +92,7 @@ Each suite installs independently. Its manifest defines the backend lifecycle.
 | **Harbor DB** | Multi-engine database studio: SQLite, PostgreSQL, MySQL & Redis explorer, SQL runner & key-value editor |
 | **Harbor ApiMan** | API workbench: collections, environments, HTTP / SSE / WebSocket debugging & `.http` import/export |
 | **Harbor Ladder** | Host traffic routing: rule sets, node subscriptions, DNS probing & controlled TUN proxy orchestration |
+| **Harbor Photos** | Opt-in background indexing of local image metadata, search by file name and path, and revocation without deleting originals |
 | **Harbor DevKit** | Official full-stack SDK reference package demonstrating private storage, widgets, file handlers & OS bridges |
 
 ### 2. Twenty-Two Built-In System Apps (Protected System `.hpkg` with Upgrade & Factory Rollback)
@@ -181,7 +182,7 @@ sudo bash deploy/kiosk-optional/install-debian-kiosk.sh wayland
 | `sdk/` | `Harbor.AppSdk` for full-stack `.hpkg` apps and `Harbor.Packager` (ECDSA P-256 / SHA-256 signing CLI) |
 | `web/` | Vue 3 Desktop Shell (`apps/shell`), shared UI/contracts/SDK/storage packages (`packages/*`) & Playwright tests |
 | `apps/system/` | 22 built-in system `.hpkg` packages and build scripts |
-| `apps/harbor-*/` | 7 physically isolated official full-stack `.hpkg` apps (`harbor-code`, `harbor-agent`, `harbor-docker`, `harbor-db`, `harbor-apiman`, `harbor-ladder`, `harbor-devkit`) |
+| `apps/harbor-*/` | 8 physically isolated official full-stack `.hpkg` apps (`harbor-code`, `harbor-agent`, `harbor-docker`, `harbor-db`, `harbor-apiman`, `harbor-ladder`, `harbor-devkit`, `harbor-photos`) |
 | `deploy/` | `systemd` service units and optional `kiosk-optional/` Debian desktop installer |
 | `tests/` | Kernel, SQLite migration, cryptography, 3-origin gateway & `.hpkg` runtime tests |
 | `docs/` | [Documentation Index](docs/README.md), [Engineering Handbook](docs/engineering.md) & [UI Design System](docs/ui-design-system.md) |

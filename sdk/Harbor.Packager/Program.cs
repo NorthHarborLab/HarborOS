@@ -27,9 +27,10 @@ public static class Program
             {
                 if (command == "new")
                 {
-                    var options = ParseOptions(args, "--dir", "--name", "--daemon");
+                    var options = ParseOptions(args, "--dir", "--name", "--daemon", "--headless");
                     AppScaffolder.Create(args[1], options.GetValueOrDefault("--dir", args[1]),
-                        options.GetValueOrDefault("--name", args[1]), options.ContainsKey("--daemon"));
+                        options.GetValueOrDefault("--name", args[1]), options.ContainsKey("--daemon"),
+                        options.ContainsKey("--headless"));
                     return 0;
                 }
 
@@ -120,7 +121,7 @@ public static class Program
                 throw new ArgumentException("Unknown or duplicate option");
             }
 
-            if (key == "--daemon")
+            if (key is "--daemon" or "--headless")
             {
                 options.Add(key, "true");
                 continue;
@@ -143,7 +144,7 @@ public static class Program
     private static void PrintUsage()
     {
         Console.Error.WriteLine("Usage:");
-        Console.Error.WriteLine("  harbor-cli new <app-id> [--dir <output-dir>] [--name <display-name>] [--daemon]");
+        Console.Error.WriteLine("  harbor-cli new <app-id> [--dir <output-dir>] [--name <display-name>] [--daemon] [--headless]");
         Console.Error.WriteLine("  harbor-cli dev <project-dir> [--kernel http://127.0.0.1:81] [--frontend-port 5173] [--backend-socket /tmp/harbor-dev.sock] [--cookie <cookie>]");
         Console.Error.WriteLine("  harbor-packager keygen <private.pem> <public.pem>");
         Console.Error.WriteLine("  harbor-packager pack <source-dir> <output.hpkg> <private.pem> <public.pem>");

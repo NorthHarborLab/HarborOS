@@ -12,6 +12,12 @@
 | 权限与协作 | `capabilities` 逐项说明用途，`services` 声明服务边界。新增能力核对旧清单差异与审批结果，禁止将 UI 可见性当作授权 |
 | 宿主机依赖 | 运行功能依赖的命令必须在 `aptDependencies` 声明提供它的 Debian/Ubuntu 包，按需指定 `minVersion`。核实目标发行版、实际可执行文件和版本。仅探测可选工具时记录缺失行为，不得把必需能力伪装成可选能力 |
 
+## 后台与相册包
+
+- 用 `harbor-packager new photo-probe --headless --daemon` 生成无窗口常驻样例。首次运行 `dotnet restore server -r linux-x64` 创建依赖锁，核对后运行 `./build-hpkg.sh`。无窗口包可以省略 Web 目录与尺寸，必须提供非空的 `server/linux-x64/<entrypoint>`。
+- [相册](../apps/harbor-photos/manifest.json) 有桌面窗口，独立安装，后端常驻。文件服务提供只读元数据和另行授权的在途预览，相册维护私库。系统包集合保持 22 项，独立应用共 8 项。
+- [系统备份](../apps/system/host-backup/manifest.json) 只收录本地 SQLite 和所选文件。外部数据库目标或不支持的归档条目会明确失败，默认安装无需外部数据库客户端。
+
 ## 构建与信任边界
 
 1. 在独立工作目录从固定提交、锁文件和 SDK 构建。禁止将发布私钥交给应用构建脚本、依赖安装脚本、候选应用或无网验证沙箱。各应用的 `build-hpkg.sh` 仅支持无参数构建，锁定还原后生成 `stage/`。请先保存需保留的旧暂存内容。

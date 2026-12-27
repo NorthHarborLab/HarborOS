@@ -866,6 +866,19 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
                 }
             }
 
+            if (context.Features.Get<SourceScope>() is { } scope)
+            {
+                message.Headers.Add("X-Harbor-Source-Root", Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(scope.Root)));
+                message.Headers.Add("X-Harbor-Source-Generation", scope.Id);
+                if (scope.Preview is not null)
+                {
+                    message.Headers.Add("X-Harbor-Source-Preview", scope.Preview);
+                }
+                if (scope.Cursor is not null)
+                {
+                    message.Headers.Add("X-Harbor-Source-Cursor", scope.Cursor);
+                }
+            }
             message.Headers.Add(HarborAppHost.HeaderAccountId, caller.AccountId.ToString(CultureInfo.InvariantCulture));
             message.Headers.Add(HarborAppHost.HeaderUsername, caller.Username);
             if (caller.LinuxUid is { } uid)
@@ -887,6 +900,15 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
                 ? req.Headers.AcceptLanguage.ToString() : Core.KernelLocalizer.Locale(context));
             using (var response = await client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct))
             {
+                if (context.Features.Get<SourceScope>() is { } source)
+                {
+                    await response.Content.LoadIntoBufferAsync(8388608, ct);
+                    if (!await source.Validate())
+                    {
+                        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                        return;
+                    }
+                }
                 context.Response.StatusCode = (int)response.StatusCode;
                 var blocked = HopHeaders(response.Headers.Connection.ToString());
                 blocked.Add("Set-Cookie");

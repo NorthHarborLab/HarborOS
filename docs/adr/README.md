@@ -7,6 +7,7 @@
 - [0001 保持应用制品与内核源码隔离](0001-artifact-boundary.md)
 
 - [0002 显式请求身份、私库写入与独立制品](0002-request-and-release.md)
+- [0003 独立应用的后台运行与数据所有权](0003-app-storage-and-background.md)
 
 ## 新建记录
 

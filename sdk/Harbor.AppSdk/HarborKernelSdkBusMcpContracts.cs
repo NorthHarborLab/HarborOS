@@ -254,3 +254,10 @@ public sealed record HarborSdkSecretProxyResponse(
     string Body,
     string? ContentType = null,
     int RedactedSecretCount = 0);
+
+/// <summary>
+/// 仅供当前应用调度一个低优先级微批的短时许可
+/// </summary>
+/// <param name="Allowed">当前能否派发</param>
+/// <param name="ExpiresAtMs">服务端许可截止毫秒时间</param>
+public sealed record HarborSdkBatchPermit(bool Allowed, long ExpiresAtMs);

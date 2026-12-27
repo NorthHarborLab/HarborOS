@@ -584,29 +584,6 @@ public sealed class AiCliService
     }
 
     /// <summary>
-    /// 在只读隔离目录中执行无状态单轮 CLI 纯文本生成并写入准确遥测调用账本
-    /// </summary>
-    /// <param name="accountId">调用者账号标识</param>
-    /// <param name="linuxUid">可选 Linux UID</param>
-    /// <param name="sudoActive">是否提权</param>
-    /// <param name="engine">引擎代码</param>
-    /// <param name="model">目标模型标识</param>
-    /// <param name="prompt">输入提示词</param>
-    /// <param name="scene">调用来源场景</param>
-    /// <param name="ct">取消令牌</param>
-    /// <returns>净化后的文本回复与完成时间</returns>
-    public Task<(string Text, string CompletedAt)> CompleteTextAsync(
-        long accountId,
-        uint? linuxUid,
-        bool sudoActive,
-        string engine,
-        string model,
-        string prompt,
-        string scene,
-        CancellationToken ct) =>
-        CompleteTextAsync(accountId, linuxUid, sudoActive, engine, model, prompt, scene, cleanroom: null, ct);
-
-    /// <summary>
     /// 在只读目录或 Bubblewrap 洁净室沙箱中执行无状态单轮 CLI 纯文本生成并记录准确 Token 遥测
     /// </summary>
     /// <param name="accountId">调用者账号标识</param>
@@ -615,7 +592,8 @@ public sealed class AiCliService
     /// <param name="engine">引擎代码</param>
     /// <param name="model">目标模型标识</param>
     /// <param name="prompt">输入提示词</param>
-    /// <param name="scene">调用来源场景</param>
+    /// <param name="reservation">内核预占的唯一调用编号</param>
+    /// <param name="dispatch">即将执行命令的计费通知</param>
     /// <param name="cleanroom">可选 Bubblewrap 洁净室执行选项</param>
     /// <param name="ct">取消令牌</param>
     /// <returns>净化后的文本回复与完成时间</returns>
@@ -626,7 +604,8 @@ public sealed class AiCliService
         string engine,
         string model,
         string prompt,
-        string scene,
+        long reservation,
+        Action dispatch,
         AiCliCleanroomOptions? cleanroom,
         CancellationToken ct)
     {
@@ -699,6 +678,8 @@ public sealed class AiCliService
                 }
             }
 
+            timeout.Token.ThrowIfCancellationRequested();
+            dispatch();
             var (text, reportedPromptTokens, reportedCompletionTokens) = engine == EngineAgy
                 ? await RunAgyTextAsync(actor, effectiveExe, bwrapPrefix, sandboxDir, model, prompt, timeout.Token).ConfigureAwait(false)
                 : await RunCodexTextAsync(actor, effectiveExe, bwrapPrefix, sandboxDir, model, prompt, timeout.Token).ConfigureAwait(false);
@@ -710,13 +691,19 @@ public sealed class AiCliService
 
             var promptTokens = reportedPromptTokens is > 0 ? reportedPromptTokens.Value : estimatedPromptTokens;
             var completionTokens = reportedCompletionTokens is > 0 ? reportedCompletionTokens.Value : EstimateTokenCount(cleaned);
-            await RecordInvocationAsync(accountId, scene, engine, model, promptTokens, completionTokens, sw.ElapsedMilliseconds, "success", null, CancellationToken.None).ConfigureAwait(false);
+            // 引擎只报告令牌数, 实际费用由管理员按原调用号对账, 不重复新增记录
+            await _aiDb.ExecuteWriteAsync("""
+                UPDATE ai_invocations SET prompt_tokens=$prompt,completion_tokens=$completion,duration_ms=$duration
+                WHERE id=$id AND account_id=$account AND status='reserved' AND meter='cli'
+                """, p =>
+            {
+                p.AddWithValue("$id", reservation);
+                p.AddWithValue("$account", accountId);
+                p.AddWithValue("$prompt", promptTokens);
+                p.AddWithValue("$completion", completionTokens);
+                p.AddWithValue("$duration", sw.ElapsedMilliseconds);
+            }, CancellationToken.None);
             return (cleaned, DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
-        }
-        catch (Exception ex)
-        {
-            await RecordInvocationAsync(accountId, scene, engine, model, estimatedPromptTokens, 0, sw.ElapsedMilliseconds, "failed", ex.Message.Length > 240 ? ex.Message[..240] : ex.Message, CancellationToken.None).ConfigureAwait(false);
-            throw;
         }
         finally
         {
@@ -1036,8 +1023,8 @@ public sealed class AiCliService
         var safeSource = string.IsNullOrWhiteSpace(callerSource) ? "harbor-cli" : callerSource.Trim();
         return _aiDb.ExecuteWriteAsync("""
             INSERT INTO ai_invocations(id,account_id,caller_source,model_logical_name,upstream_model,prompt_tokens,
-                completion_tokens,cost_decimal,duration_ms,status,error_message,created_at_ms)
-            VALUES($id,$account,$source,$logical,$upstream,$prompt,$completion,'0',$duration,$status,$error,$now)
+                completion_tokens,cost_decimal,duration_ms,status,error_message,created_at_ms,meter)
+            VALUES($id,$account,$source,$logical,$upstream,$prompt,$completion,'0',$duration,$status,$error,$now,'cli')
             """, p =>
         {
             p.AddWithValue("$id", SnowflakeId.NewId());

@@ -1023,8 +1023,10 @@ function secretPickerOptions(value: unknown): DesktopSecretPickerOptions | undef
 function fileDialogOptions(value: unknown, save = false): DesktopSaveFileDialogOptions | undefined {
   if (value === undefined) return undefined;
   const options = portalParams(value);
-  exactKeys(options, ["title", "initialPath", "accept", ...(save ? ["suggestedName"] : [])]);
+  exactKeys(options, ["title", "initialPath", "backgroundIndex", "accept", ...(save ? ["suggestedName"] : [])]);
   optionalString(options.title, "title");
+  if (options.backgroundIndex !== undefined && typeof options.backgroundIndex !== "boolean")
+    throw invalid("Invalid indexing permission");
   optionalString(options.initialPath, "initialPath");
   optionalString(options.suggestedName, "suggestedName");
   if (

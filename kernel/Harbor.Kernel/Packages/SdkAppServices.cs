@@ -200,6 +200,10 @@ public sealed partial class KernelSdkSocketHost
         }
 
         var upstreamCaller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+        if (targetAppId == "local-files" && serviceId == "sources")
+        {
+            return await SourceGrantAsync(ctx, identity.AppId, upstreamCaller, subPath);
+        }
         var caller = upstreamCaller is not null
             ? upstreamCaller with { TraceId = ctx.TraceIdentifier }
             : new HarborCallerIdentity(0, $"app:{identity.AppId}", null, false, false, ctx.TraceIdentifier);

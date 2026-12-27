@@ -23,7 +23,7 @@ namespace Harbor.Kernel.Tests;
 /// <summary>
 /// 验证持久化事件总线, 任务级 MCP 能力票据与静态网关, 不透明出站密钥代理, AI 预算策略, 调用身份收紧, 脉冲接口与 IPv6 预览解析
 /// </summary>
-public sealed class KernelBusMcpAndSdkTests : IAsyncDisposable
+public sealed class KernelBusMcpAndSdkTests : IAsyncLifetime
 {
     /// <summary>
     /// 隔离测试根目录
@@ -47,10 +47,16 @@ public sealed class KernelBusMcpAndSdkTests : IAsyncDisposable
     }
 
     /// <summary>
+    /// 测试数据库由各用例按需初始化
+    /// </summary>
+    /// <returns>已完成任务</returns>
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    /// <summary>
     /// 清理隔离测试临时目录
     /// </summary>
     /// <returns>异步清理任务</returns>
-    public ValueTask DisposeAsync()
+    public Task DisposeAsync()
     {
         if (Directory.Exists(_tempDir))
         {
@@ -63,7 +69,7 @@ public sealed class KernelBusMcpAndSdkTests : IAsyncDisposable
             }
         }
 
-        return ValueTask.CompletedTask;
+        return Task.CompletedTask;
     }
 
     /// <summary>
@@ -466,6 +472,48 @@ public sealed class KernelBusMcpAndSdkTests : IAsyncDisposable
         Assert.Equal(256, gateOk.MaxOutputTokens);
         sdkHost.ReleaseAiConcurrency(gateOk.AcquiredScopes);
 
+        var cli = new KernelSdkSocketHost.AiCharge("local", "engine", "cli", 0, "0", "0", FixedMaximum: 1.5m);
+        var cliGate = await sdkHost.EvaluateAndEnterAiBudgetAsync("ai-app", 88, default, cli);
+        Assert.True(cliGate.Allowed);
+        Assert.False((await sdkHost.EvaluateAndEnterAiBudgetAsync("ai-app", 88, default, cli)).Allowed);
+        cliGate.MarkDispatched();
+        await sdkHost.FinishAiBudgetAsync(cliGate);
+        Assert.Equal("1.5", await aiDb.QueryScalarStringAsync(
+            "SELECT cost_decimal FROM ai_invocations WHERE meter='cli' AND status='unconfirmed'"));
+        await aiDb.ExecuteWriteAsync("UPDATE ai_invocations SET cost_decimal='0',status='success' WHERE meter='cli'");
+
+        var charge = new KernelSdkSocketHost.AiCharge("model", "test", "chat", 1000, "1000", "0");
+        var taskCharge = charge with { TaskScope = "task:ai-app:index" };
+        Assert.False((await sdkHost.EvaluateAndEnterAiBudgetAsync("ai-app", 88, default, taskCharge)).Allowed);
+        await opsDb.ExecuteWriteAsync("""
+            INSERT INTO sdk_app_tasks(task_id,app_id,account_id,title,status,created_at_ms,updated_at_ms)
+                VALUES('ai-app:index','ai-app',88,'scan','running',1,1);
+            INSERT INTO ai_budget_policies VALUES('task:ai-app:index','0.50',100,1,1);
+            """);
+        Assert.False((await sdkHost.EvaluateAndEnterAiBudgetAsync("ai-app", 88, default, taskCharge)).Allowed);
+        var cheap = taskCharge with { InputBytes = 200 };
+        var admitted = await sdkHost.EvaluateAndEnterAiBudgetAsync("ai-app", 88, default, cheap);
+        Assert.True(admitted.Allowed);
+        Assert.False((await sdkHost.EvaluateAndEnterAiBudgetAsync("ai-app", 88, default, cheap)).Allowed);
+        await sdkHost.FinishAiBudgetAsync(admitted);
+        Assert.Equal("0", await aiDb.QueryScalarStringAsync(
+            "SELECT cost_decimal FROM ai_invocations WHERE task_scope='task:ai-app:index' AND status='cancelled'"));
+        await opsDb.ExecuteWriteAsync("UPDATE sdk_app_tasks SET cancel_requested=1");
+        Assert.False((await sdkHost.EvaluateAndEnterAiBudgetAsync("ai-app", 88, default, cheap)).Allowed);
+        Assert.Equal(1, await aiDb.QueryScalarInt64Async("SELECT count(*) FROM ai_invocations WHERE task_scope='task:ai-app:index'"));
+        var anonymous = await sdkHost.EvaluateAndEnterAiBudgetAsync("ai-app", 0, default, charge);
+        Assert.False(anonymous.Allowed);
+        var attempts = await Task.WhenAll(
+            sdkHost.EvaluateAndEnterAiBudgetAsync("ai-app", 88, default, charge),
+            sdkHost.EvaluateAndEnterAiBudgetAsync("ai-app", 88, default, charge));
+        var winner = Assert.Single(attempts, attempt => attempt.Allowed);
+        Assert.NotNull(winner.InvocationId);
+        Assert.Equal(1, await aiDb.QueryScalarInt64Async("SELECT count(*) FROM ai_invocations WHERE status='reserved'"));
+        winner.MarkDispatched();
+        await sdkHost.FinishAiBudgetAsync(winner);
+        Assert.Equal(1, await aiDb.QueryScalarInt64Async("SELECT count(*) FROM ai_invocations WHERE status='unconfirmed'"));
+        Assert.False((await sdkHost.EvaluateAndEnterAiBudgetAsync("ai-app", 88, default, charge)).Allowed);
+
         // 当日累计消费达到 1.50 USD 后必须拦截返回 ai_budget_exceeded
         await aiDb.ExecuteWriteAsync("""
             INSERT INTO ai_invocations(id, account_id, caller_source, model_logical_name, upstream_model,
@@ -522,7 +570,117 @@ public sealed class KernelBusMcpAndSdkTests : IAsyncDisposable
     }
 
     /// <summary>
-    /// 验证未配置嵌入模型时的完整 HTTP 503 响应, 显式 mock 嵌入提供方兼容, /sdk/v1/host/pulse 与 IPv6 预览源解析
+    /// 在隔离上游验证单次额度并发, 跨日重置与缺失有效回执后的重启对账
+    /// </summary>
+    /// <returns>异步测试任务</returns>
+    [Fact]
+    public async Task EmbeddingsReserveBeforeDispatchAndReconcileOnRestart()
+    {
+        var (opts, core, secrets, ops, ai, audit, vault) = await CreateMigratedStoresAsync("metered");
+        using var coreStore = core;
+        using var secretStore = secrets;
+        using var operations = ops;
+        using var ledger = ai;
+        using var auditStore = audit;
+        await core.ExecuteWriteAsync("""
+            INSERT INTO installed_apps(app_id,name,active_version,enabled,has_backend,publisher_key_id,manifest_json,installed_at_ms,updated_at_ms)
+            VALUES('meter','Meter','1',1,1,'test','{}',1,1);
+            INSERT INTO app_capability_grants VALUES('meter','ai.invoke',1,1);
+            INSERT INTO accounts(id,username,display_name,password_hash,is_admin,created_at_ms,updated_at_ms)
+              VALUES(88,'owner','owner','none',1,1,1);
+            INSERT INTO app_capability_grants VALUES('meter','workspace.rw',88,1);
+            """);
+        await ai.ExecuteWriteAsync("""
+            INSERT INTO ai_providers(id,name,protocol,base_url,enabled,created_at_ms,updated_at_ms)
+            VALUES(1,'test','openai','https://test.invalid',1,1,1);
+            INSERT INTO ai_models(id,provider_id,logical_name,upstream_model,input_price_per_1m,output_price_per_1m,is_default,enabled,created_at_ms,updated_at_ms)
+            VALUES(1,1,'embed','v1','1000','0',1,1,1,1);
+            """);
+        var sent = 0;
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var received = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var http = new HttpClient(new StubHttpMessageHandler(async (request, ct) =>
+        {
+            var ordinal = Interlocked.Increment(ref sent);
+            received.TrySetResult();
+            await release.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            if (ordinal == 3)
+            {
+                throw new TaskCanceledException("Upstream timeout after dispatch");
+            }
+            var reply = ordinal == 1
+                ? """{"data":[{"index":0,"embedding":[1,2]}],"usage":{"prompt_tokens":1}}"""
+                : """{"data":[{"index":0,"embedding":[0,0]}],"usage":{"prompt_tokens":1}}""";
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(reply, Encoding.UTF8, "application/json") };
+        }));
+        await using var supervisor = new AppProcessSupervisor(opts, core, NullLogger<AppProcessSupervisor>.Instance);
+        await using var host = new KernelSdkSocketHost(opts, supervisor, core, ops, ai, vault, http, audit,
+            NullLogger<KernelSdkSocketHost>.Instance);
+        await supervisor.WithCallerAsync("meter", new HarborCallerIdentity(88, "owner", 1000, false, false, "test"), async actor =>
+        {
+            Func<Task<int>> invoke = async () =>
+            {
+                var context = new DefaultHttpContext();
+                context.Request.Headers[HarborAppHost.HeaderTraceId] = actor.TraceId;
+                using var body = new MemoryStream("""{"input":["a"]}"""u8.ToArray());
+                context.Request.Body = body;
+                var response = await host.Embeddings(context, new HarborSdkContextResponse("meter", "1", ["ai.invoke"], ""));
+                return ((IStatusCodeHttpResult)response).StatusCode ?? 200;
+            };
+            Assert.Equal(429, await invoke());
+            Assert.Equal(0, sent);
+            await ops.ExecuteWriteAsync("""
+                INSERT INTO ai_budget_policies(scope_key,daily_limit_usd,max_output_tokens,max_concurrency,updated_at_ms)
+                VALUES('global','0.033',100,2,1);
+                """);
+            var governance = new GovernanceService(core, audit);
+            var action = new ApprovedExport("meter", "1", "job-1", "result", "data");
+            var request = new CreateConsentTicketRequest("export.create", action.Digest(88), "Test", "test");
+            var rejected = await governance.CreateConsentTicketAsync(request, 88, "owner", "local");
+            Func<CancellationToken, Task<bool>> charge = async _ => await invoke() == 200;
+            var decision = new DecideConsentTicketRequest("test");
+            await governance.DecideConsentTicketAsync(rejected.Id, false, decision, 99, "admin", "local");
+            Assert.False(await governance.ExecuteExportAsync(SnowflakeId.Parse(rejected.Id), 88, action, _tempDir, default, charge));
+            var ticket = await governance.CreateConsentTicketAsync(request, 88, "owner", "local");
+            var id = SnowflakeId.Parse(ticket.Id);
+            var target = Path.Combine(_tempDir, "88", "meter", "result.txt");
+            Assert.False(await governance.ExecuteExportAsync(id, 88, action, _tempDir, default, charge));
+            Assert.False(File.Exists(target));
+            Assert.Equal(0, sent);
+            await governance.DecideConsentTicketAsync(ticket.Id, true, decision, 99, "admin", "local");
+            var first = governance.ExecuteExportAsync(id, 88, action, _tempDir, default, charge);
+            await received.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Equal(429, await invoke());
+            release.SetResult();
+            Assert.True(await first);
+            await core.ExecuteWriteAsync("UPDATE governance_consent_tickets SET status='executing' WHERE id=$id",
+                p => p.AddWithValue("$id", id));
+            Assert.True(await governance.ExecuteExportAsync(id, 88, action, _tempDir, default, charge));
+            Assert.False(await governance.ExecuteExportAsync(id, 88, action, _tempDir, default, charge));
+            Assert.Equal("data", await File.ReadAllTextAsync(target));
+            Assert.Equal(1, sent);
+            Assert.Equal("0.001", await ai.QueryScalarStringAsync("SELECT cost_decimal FROM ai_invocations WHERE status='success'"));
+            Assert.Equal(429, await invoke());
+            await ai.ExecuteWriteAsync("UPDATE ai_invocations SET created_at_ms=created_at_ms-86400000");
+            Assert.Equal(502, await invoke());
+            Assert.Equal(2, sent);
+            Assert.Equal(1, await ai.QueryScalarInt64Async("SELECT count(*) FROM ai_invocations WHERE status='unconfirmed'"));
+            await ai.ExecuteWriteAsync("UPDATE ai_invocations SET status='reserved' WHERE status='unconfirmed'");
+            await host.StartAsync(default);
+            Assert.Equal(429, await invoke());
+            Assert.Equal(1, await ai.QueryScalarInt64Async("SELECT count(*) FROM ai_invocations WHERE status='unconfirmed'"));
+            await ops.ExecuteWriteAsync("UPDATE ai_budget_policies SET daily_limit_usd='10'");
+            Assert.Equal(502, await invoke());
+            Assert.Equal(3, sent);
+            Assert.Equal(2, await ai.QueryScalarInt64Async("SELECT count(*) FROM ai_invocations WHERE status='unconfirmed'"));
+            await core.ExecuteWriteAsync("DELETE FROM app_capability_grants WHERE app_id='meter'");
+            Assert.Equal(429, await invoke());
+            Assert.Equal(3, sent);
+        });
+    }
+
+    /// <summary>
+    /// 验证未配置嵌入模型时的完整 HTTP 503 响应, 显式 mock 嵌入提供方隔离, /sdk/v1/host/pulse 与 IPv6 预览源解析
     /// </summary>
     /// <returns>异步测试任务</returns>
     [Fact]
@@ -670,7 +828,7 @@ public sealed class KernelBusMcpAndSdkTests : IAsyncDisposable
             var manifest = new HarborPackageManifest(
                 1, appId, "SDK E2E App", "Test", "1.0.0", "lucide:box", "index.html",
                 new HarborWindowSize(800, 600), new HarborWindowSize(400, 300),
-                ["events.bus", "host.pulse", "mcp.tickets", "mcp.invoke", "secrets.proxy", "ai.invoke", "preview.ticket"],
+                ["events.bus", "host.pulse", "mcp.tickets", "mcp.invoke", "secrets.proxy", "ai.invoke", "preview.ticket", "service.local-files.sources", "tasks.write"],
                 new HarborAppBackendSpec("run-backend.sh", IdleTimeoutSeconds: 60, Headless: true),
                 Headless: true);
             var manifestJson = JsonSerializer.Serialize(manifest, HarborAppSdkJsonContext.Default.HarborPackageManifest);
@@ -709,6 +867,94 @@ public sealed class KernelBusMcpAndSdkTests : IAsyncDisposable
 
             using var sdkClient = new HarborKernelSdkClient(opts.KernelSdkSocketPath, instanceToken);
 
+            var provider = manifest with
+            {
+                Id = "local-files",
+                Services = [new HarborAppServiceDefinition("sources", "Sources", "/sources")]
+            };
+            await coreDb.ExecuteWriteAsync("""
+                INSERT INTO installed_apps(app_id,name,active_version,enabled,has_backend,publisher_key_id,manifest_json,installed_at_ms,updated_at_ms) VALUES('local-files','Files','1.0.0',1,1,'key',$manifest,1,1)
+                ON CONFLICT(app_id) DO UPDATE SET manifest_json=$manifest,enabled=1,has_backend=1;
+                INSERT INTO accounts(id,username,display_name,password_hash,linux_uid,is_admin,created_at_ms,updated_at_ms)
+                    VALUES(201,'owner','Owner','none',1001,1,1,1);
+                INSERT INTO source_grants(id,account_id,linux_uid,app_id,root,expires_at_ms) VALUES('123456789012345678901234567890ab',201,1001,$app,'/a',9999999999999);
+                """, p =>
+            {
+                p.AddWithValue("$manifest", JsonSerializer.Serialize(provider, HarborAppSdkJsonContext.Default.HarborPackageManifest));
+                p.AddWithValue("$app", appId);
+            });
+            using var grants = await sdkClient.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Get, "grants");
+            Assert.Contains("/a", await grants.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+            const string grantRoute = "grants/123456789012345678901234567890ab";
+            var forbidden = await Assert.ThrowsAsync<HarborSdkException>(() =>
+                sdkClient.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Delete, grantRoute));
+            Assert.Equal(403, forbidden.StatusCode);
+            await coreDb.ExecuteWriteAsync("""
+                INSERT INTO accounts(id,username,display_name,password_hash,linux_uid,is_admin,created_at_ms,updated_at_ms)
+                    VALUES(202,'second','Second','none',1002,1,1,1);
+                INSERT INTO source_grants(id,account_id,linux_uid,app_id,root,expires_at_ms)
+                    VALUES('123456789012345678901234567890ac',202,1002,$app,'/b',9999999999999),
+                        ('123456789012345678901234567890ad',202,1002,$app,'/expired',1);
+                """, p => p.AddWithValue("$app", appId));
+            var accessor = new HttpContextAccessor();
+            var owner = new HarborCallerIdentity(201, "owner", 1001, true, false, "trace");
+            await supervisor.WithCallerAsync(appId, owner, async scoped =>
+            {
+                var previous = accessor.HttpContext;
+                try
+                {
+                    accessor.HttpContext = new DefaultHttpContext();
+                    accessor.HttpContext.Request.Headers[HarborAppHost.HeaderTraceId] = scoped.TraceId;
+                    using var current = await sdkClient.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Get, "grants");
+                    var visible = JsonNode.Parse(await current.Content.ReadAsStringAsync())!.AsArray();
+                    Assert.Equal("/a", Assert.Single(visible)!["root"]!.ToString());
+                    var other = await Assert.ThrowsAsync<HarborSdkException>(() => sdkClient.InvokeAppServiceAsync(
+                        "local-files", "sources", HttpMethod.Get, "snapshot/123456789012345678901234567890ac"));
+                    Assert.Equal(403, other.StatusCode);
+                    var job = new HarborSdkTaskUpsertRequest("scan", "Index", "completed", 100);
+                    await sdkClient.UpsertTaskAsync(job);
+                    await sdkClient.UpsertTaskAsync(job);
+                    var events = await sdkClient.PollEventsAsync("os.tasks.completed");
+                    Assert.Single(events.Items);
+                    Assert.DoesNotContain("Index", events.Items[0].PayloadJson, StringComparison.Ordinal);
+                    using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                    await using var stream = sdkClient.StreamEventsAsync("os.tasks.completed", 0, cancel.Token)
+                        .GetAsyncEnumerator(cancel.Token);
+                    Assert.True(await stream.MoveNextAsync());
+                    await coreDb.ExecuteWriteAsync("UPDATE accounts SET status='disabled' WHERE id=201");
+                    await sdkHost.EventBus.PublishInternalAsync("kernel", "os.tasks.completed", "{}", 201);
+                    Assert.False(await stream.MoveNextAsync());
+                    var rejected = await Assert.ThrowsAsync<HarborSdkException>(() => sdkClient.PollEventsAsync("os.*"));
+                    Assert.Equal(403, rejected.StatusCode);
+                }
+                finally
+                {
+                    accessor.HttpContext = previous;
+                }
+            });
+            await supervisor.WithCallerAsync(appId, owner with { AccountId = 202, LinuxUid = 1002 }, async scoped =>
+            {
+                accessor.HttpContext = new DefaultHttpContext();
+                try
+                {
+                    accessor.HttpContext.Request.Headers[HarborAppHost.HeaderTraceId] = scoped.TraceId;
+                    using var current = await sdkClient.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Get, "grants");
+                    var visible = JsonNode.Parse(await current.Content.ReadAsStringAsync())!.AsArray();
+                    Assert.Equal("/b", Assert.Single(visible)!["root"]!.ToString());
+                    Assert.Empty((await sdkClient.PollEventsAsync("os.tasks.completed")).Items);
+                }
+                finally
+                {
+                    accessor.HttpContext = null;
+                }
+            });
+            await coreDb.ExecuteWriteAsync("UPDATE accounts SET status='disabled' WHERE id=202");
+            using var revokedGrants = await sdkClient.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Get, "grants");
+            Assert.Equal("[]", await revokedGrants.Content.ReadAsStringAsync());
+            var replay = await Assert.ThrowsAsync<HarborSdkException>(() => sdkClient.InvokeAppServiceAsync(
+                "local-files", "sources", HttpMethod.Get, "snapshot/123456789012345678901234567890ab"));
+            Assert.Equal(403, replay.StatusCode);
+
             // 1. /sdk/v1/host/pulse
             var pulse = await sdkClient.GetHostPulseAsync();
             Assert.True(pulse.LogicalCores >= 1);
@@ -720,16 +966,16 @@ public sealed class KernelBusMcpAndSdkTests : IAsyncDisposable
             Assert.Equal(503, embEx.StatusCode);
             Assert.Equal("embedding_model_not_configured", embEx.ErrorCode);
 
-            // 显式配置 mock 提供方后嵌入接口正常返回
+            // 显式配置模拟提供方仍禁止返回伪造的生产向量
             await aiDb.ExecuteWriteAsync("""
                 INSERT INTO ai_providers(id, name, protocol, base_url, secret_key_ref, enabled, created_at_ms, updated_at_ms)
                 VALUES(1, 'Mock', 'mock', 'mock://local', NULL, 1, $now, $now);
                 INSERT INTO ai_models(id, provider_id, logical_name, upstream_model, input_price_per_1m, output_price_per_1m, is_default, enabled, created_at_ms, updated_at_ms)
                 VALUES(1, 1, 'mock-embed', 'mock-v1', '0', '0', 1, 1, $now, $now);
                 """, p => p.AddWithValue("$now", now));
-            var mockEmb = await sdkClient.CreateEmbeddingsAsync(new HarborSdkAiEmbeddingRequest(["hello"], "mock-embed"));
-            Assert.Single(mockEmb.Embeddings);
-            Assert.Equal("mock-embed", mockEmb.ModelLogicalName);
+            var mockEmb = await Assert.ThrowsAsync<HarborSdkException>(() =>
+                sdkClient.CreateEmbeddingsAsync(new HarborSdkAiEmbeddingRequest(["hello"], "mock-embed")));
+            Assert.Equal("embedding_model_not_configured", mockEmb.ErrorCode);
 
             // 3. /sdk/v1/events/publish 拦截 os.* 并通过 SSE Channel 实时接收内核内部事件
             var aclEx = await Assert.ThrowsAsync<HarborSdkException>(() =>
@@ -753,6 +999,15 @@ public sealed class KernelBusMcpAndSdkTests : IAsyncDisposable
             var streamedEvt = await sseTask;
             Assert.Equal(pushedId, streamedEvt.Id);
             Assert.Equal("os.health.tick", streamedEvt.Topic);
+
+            await opsDb.ExecuteWriteAsync("""
+                DELETE FROM os_event_log;
+                INSERT INTO os_event_log(sequence,topic,publisher_app_id,account_id,payload_json,created_at_ms)
+                VALUES(70000,'os.sources.changed','kernel',0,'{}',1);
+                """);
+            var expiredEvent = await Assert.ThrowsAsync<HarborSdkException>(() => sdkClient.PollEventsAsync("os.*", 1));
+            Assert.Equal(410, expiredEvent.StatusCode);
+            Assert.Equal(70000, Assert.Single((await sdkClient.PollEventsAsync("os.*")).Items).Id);
 
             // 4. /sdk/v1/tickets/* 与 /sdk/v1/mcp/rpc 全链路
             var issued = await sdkClient.IssueMcpTicketAsync(new HarborSdkMcpTicketIssueRequest("batch-e2e", ["host.pulse"], "{}", MaxCalls: 3, TtlSeconds: 120));

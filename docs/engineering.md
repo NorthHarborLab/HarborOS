@@ -124,7 +124,7 @@ dotnet restore HarborOS.slnx --locked-mode
 bash scripts/sdk/export-sdk-artifacts.sh
 ```
 
-[导出脚本](../scripts/sdk/export-sdk-artifacts.sh)从项目版本构建 Harbor.AppSdk、Harbor.Sqlite 与桌面 SDK，保留已有包源与用户缓存。NuGet 在未签名阶段规范化归档条目和时间。仅需后端时可追加 `--nuget-only`。同名制品仅接受字节一致的结果，内容变更须升级版本并核验消费者锁。导出包的版本取自两个 csproj 与桌面 SDK 的 package.json。归档与签名必须分阶段执行。
+[导出脚本](../scripts/sdk/export-sdk-artifacts.sh)从项目版本构建 Harbor.AppSdk、Harbor.Sqlite、Harbor.Vector 与桌面 SDK，保留已有包源与用户缓存。NuGet 在未签名阶段规范化归档条目和时间。仅需后端时可追加 `--nuget-only`。同名制品仅接受字节一致的结果，内容变更须升级版本并核验消费者锁。导出包的版本取自三个 csproj 与桌面 SDK 的 package.json。归档与签名必须分阶段执行。
 
 **仅在有意升级依赖时重算锁文件。** 先将已核验的制品放到消费方配置的本地源，并更新明确版本。以下以系统备份后端为例，其他应用替换项目路径。日常验证只执行最后的锁定还原。遇到 `NU1403` 先比对来源、版本和内容哈希，未查明原因前不得刷新锁。
 

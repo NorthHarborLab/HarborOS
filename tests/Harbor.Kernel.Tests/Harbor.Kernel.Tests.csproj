@@ -3,6 +3,15 @@
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
+  <ItemGroup Condition="'$(HARBOR_TIDAL_BENCHMARK)' == '1'">
+    <Compile Include="../../scripts/verify/TidalBenchmarks.cs" Link="TidalBenchmarks.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(HARBOR_OFFLINE_STAGE)' != ''">
+    <Compile Include="../../scripts/verify/OfflineInstall.cs" Link="OfflineInstall.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(HARBOR_PHOTO_TEST_STAGE)' != ''">
+    <Compile Include="../../scripts/verify/PhotosIntegration.cs" Link="PhotosIntegration.cs" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.TestHost" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />

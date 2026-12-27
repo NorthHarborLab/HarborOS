@@ -129,6 +129,34 @@ public sealed partial class KernelSdkSocketHost
     }
 
     /// <summary>
+    /// 在发送轮询响应与每条实时事件前重新核验凭据和账号访问范围
+    /// </summary>
+    /// <param name="ctx">当前请求</param>
+    /// <param name="app">应用标识</param>
+    /// <param name="account">查询时绑定的账号</param>
+    /// <returns>当前是否仍有访问权</returns>
+    private Task<bool> CanReadEventsAsync(HttpContext ctx, string app, long account)
+    {
+        var headers = ctx.Request.Headers;
+        var caller = supervisor.ResolveCaller(app, headers);
+        if ((caller?.AccountId ?? 0) != account || caller is null &&
+            (headers.ContainsKey(HarborAppHost.HeaderTraceId) || headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken)))
+        {
+            return Task.FromResult(false);
+        }
+        return coreDb.QuerySingleOrDefaultAsync("""
+            SELECT 1 FROM app_capability_grants c JOIN installed_apps i ON c.app_id=i.app_id
+            WHERE i.enabled=1 AND i.app_id=$app AND c.capability='events.bus' AND
+                ($account=0 OR EXISTS(SELECT 1 FROM accounts a WHERE a.id=$account AND a.status='active'
+                AND (a.is_admin=1 OR EXISTS(SELECT 1 FROM user_app_grants WHERE account_id=a.id AND app_id=$app))))
+            """, row => row.GetBoolean(0), p =>
+        {
+            p.AddWithValue("$app", app);
+            p.AddWithValue("$account", account);
+        }, ctx.RequestAborted);
+    }
+
+    /// <summary>
     /// 基于实时通道推送以 SSE 方式零轮询订阅事件总线新消息 (先订阅后回放避免事件漏读)
     /// </summary>
     /// <param name="ctx">HTTP 上下文</param>
@@ -144,7 +172,15 @@ public sealed partial class KernelSdkSocketHost
         ctx.Response.Headers.CacheControl = "no-cache";
         ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpResponseBodyFeature>()?.DisableBuffering();
 
+        if (!await ValidEventCursorAsync(ctx, cursor))
+        {
+            return Error(ctx, 410, "event_cursor_expired");
+        }
         var streamAccountId = supervisor.ResolveAttributionAccountId(identity.AppId, ctx.Request.Headers);
+        if (!await CanReadEventsAsync(ctx, identity.AppId, streamAccountId))
+        {
+            return Error(ctx, 403, "capability_denied");
+        }
         using var subscription = bus.Subscribe(topic);
         await ctx.Response.StartAsync(ct).ConfigureAwait(false);
 
@@ -152,6 +188,10 @@ public sealed partial class KernelSdkSocketHost
         {
             while (!ct.IsCancellationRequested)
             {
+                if (!await ValidEventCursorAsync(ctx, cursor))
+                {
+                    break;
+                }
                 var replay = await bus.PollAsync(topic, cursor, 512, ct, streamAccountId > 0 ? streamAccountId : 0L).ConfigureAwait(false);
                 if (replay.Items.Count == 0)
                 {
@@ -170,6 +210,10 @@ public sealed partial class KernelSdkSocketHost
 
                 foreach (var evt in replay.Items)
                 {
+                    if (!await CanReadEventsAsync(ctx, identity.AppId, streamAccountId))
+                    {
+                        return Results.Empty;
+                    }
                     cursor = Math.Max(cursor, evt.Id);
                     var line = "data: " + JsonSerializer.Serialize(evt, KernelJsonContext.Default.HarborSdkEvent) + "\n\n";
                     await ctx.Response.WriteAsync(line, ct).ConfigureAwait(false);
@@ -399,11 +443,11 @@ public sealed partial class KernelSdkSocketHost
         var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var taskKey = $"{identity.AppId}:{input.TaskId.Trim()}";
-        await opsDb.ExecuteWriteAsync("""
+        var changed = await opsDb.ExecuteWriteAsync("""
             INSERT INTO sdk_app_tasks(task_id,app_id,account_id,title,status,progress,message,cancellable,cancel_requested,created_at_ms,updated_at_ms)
             VALUES($id,$app,$account,$title,$status,$progress,$msg,$cancel,0,$now,$now)
             ON CONFLICT(task_id) DO UPDATE SET title=$title,status=$status,progress=$progress,message=$msg,cancellable=$cancel,updated_at_ms=$now
-            WHERE app_id=$app
+            WHERE app_id=$app AND (status<>'completed' OR $status<>'completed')
             """, p =>
         {
             p.AddWithValue("$id", taskKey);
@@ -417,6 +461,13 @@ public sealed partial class KernelSdkSocketHost
             p.AddWithValue("$now", now);
         }, ctx.RequestAborted).ConfigureAwait(false);
 
+        if (changed == 1 && input.Status == "completed" && caller is { AccountId: > 0 })
+        {
+            var reference = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+                System.Text.Encoding.UTF8.GetBytes(taskKey)));
+            await bus.PublishInternalAsync("kernel", "os.tasks.completed",
+                $$"""{"id":"{{reference}}","version":1}""", caller.AccountId, ctx.RequestAborted);
+        }
         var row = await opsDb.QuerySingleOrDefaultAsync("""
             SELECT task_id,app_id,title,status,progress,message,cancellable,cancel_requested,updated_at_ms
             FROM sdk_app_tasks WHERE task_id=$id AND app_id=$app
@@ -814,18 +865,39 @@ public sealed partial class KernelSdkSocketHost
 
         var input = await Input(ctx, Sdk.HarborSdkAiCliCompleteRequest).ConfigureAwait(false);
         var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
-        var (text, completedAt) = await aiCli.CompleteTextAsync(
-            caller?.AccountId ?? 0,
-            caller?.LinuxUid,
-            caller?.SudoActive == true,
-            input.Engine,
-            input.Model,
-            input.Prompt,
-            string.IsNullOrWhiteSpace(input.Scene) ? identity.AppId : input.Scene,
-            ctx.RequestAborted).ConfigureAwait(false);
-        return Results.Json(
-            new HarborSdkAiCliCompleteResponse(input.Engine, input.Model, text, completedAt),
-            Sdk.HarborSdkAiCliCompleteResponse);
+        if (caller is not { AccountId: > 0 })
+        {
+            return Error(ctx, 403, "ai_budget_required");
+        }
+        var ct = ctx.RequestAborted;
+        var rate = await aiDb.QueryScalarStringAsync("""
+            SELECT ceiling_usd FROM ai_cli_reservations WHERE engine=$engine AND model=$model
+            """, p =>
+        {
+            p.AddWithValue("$engine", input.Engine);
+            p.AddWithValue("$model", input.Model);
+        }, ct);
+        if (!decimal.TryParse(rate, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var ceiling) || ceiling <= 0)
+        {
+            return Error(ctx, 403, "ai_budget_required");
+        }
+        var charge = new AiCharge(input.Model, input.Engine, "cli", 0, "0", "0", FixedMaximum: ceiling);
+        var gate = await EvaluateAndEnterAiBudgetAsync(identity.AppId, caller.AccountId, ct, charge);
+        if (!gate.Allowed)
+        {
+            return Error(ctx, 429, gate.ErrorCode ?? "ai_budget_exceeded");
+        }
+        try
+        {
+            var (text, completedAt) = await aiCli.CompleteTextAsync(caller.AccountId, caller.LinuxUid, false,
+                input.Engine, input.Model, input.Prompt, gate.InvocationId!.Value, gate.MarkDispatched, null, ct);
+            return Results.Json(new HarborSdkAiCliCompleteResponse(input.Engine, input.Model, text, completedAt),
+                Sdk.HarborSdkAiCliCompleteResponse);
+        }
+        finally
+        {
+            await FinishAiBudgetAsync(gate);
+        }
     }
 
     /// <summary>

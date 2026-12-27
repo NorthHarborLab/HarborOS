@@ -59,9 +59,9 @@ public static partial class HpkgArchiveBuilder
     private static readonly Regex AptVersionPattern = CreateAptVersionRegex();
 
     /// <summary>
-    /// 将输入源目录中的 manifest.json, web/ 与可选 server/ 打包并签名为标准 .hpkg 归档流
+    /// 将输入源目录中的 manifest.json 及清单声明的前后端文件 打包并签名为标准 .hpkg 归档流
     /// </summary>
-    /// <param name="sourceDirectory">包含 manifest.json, web/ 与可选 server/ 的打包源根目录</param>
+    /// <param name="sourceDirectory">包含 manifest.json 及清单声明的前后端文件 的打包源根目录</param>
     /// <param name="outputStream">可写的目标 .hpkg 输出流</param>
     /// <param name="privateKeyPem">发布者 ECDSA P-256 私钥 PEM</param>
     /// <param name="publicKeyPem">配套发布者公钥 PEM (用于计算 KeyId 并回验)</param>
@@ -89,22 +89,6 @@ public static partial class HpkgArchiveBuilder
                        ?? throw new InvalidOperationException("manifest.json 解析结果为空");
         ValidateManifest(manifest);
 
-        var webEntryFull = Path.GetFullPath(Path.Combine(rootDir, "web", manifest.WebEntry));
-        var webRootPrefix = EnsureTrailingSeparator(Path.Combine(rootDir, "web"));
-        if (!webEntryFull.StartsWith(webRootPrefix, StringComparison.Ordinal) || !File.Exists(webEntryFull))
-        {
-            throw new InvalidOperationException($"web/ 目录缺少声明的入口文件: {manifest.WebEntry}");
-        }
-
-        if (manifest.Backend is not null)
-        {
-            var serverRoot = Path.Combine(rootDir, "server");
-            if (!Directory.Exists(serverRoot))
-            {
-                throw new InvalidOperationException("清单声明了 backend，但源目录缺少 server/ 目录");
-            }
-        }
-
         var candidateFiles = new SortedDictionary<string, byte[]>(StringComparer.Ordinal)
         {
             [ManifestEntryPath] = JsonSerializer.SerializeToUtf8Bytes(
@@ -112,12 +96,16 @@ public static partial class HpkgArchiveBuilder
                 HarborAppSdkJsonContext.Default.HarborPackageManifest),
         };
 
-        CollectSubdirectoryFiles(rootDir, "web", candidateFiles);
+        if (!string.IsNullOrWhiteSpace(manifest.WebEntry))
+        {
+            CollectSubdirectoryFiles(rootDir, "web", candidateFiles);
+        }
         if (Directory.Exists(Path.Combine(rootDir, "server")))
         {
             CollectSubdirectoryFiles(rootDir, "server", candidateFiles);
         }
 
+        ValidateEntrypoints(manifest, candidateFiles);
         if (candidateFiles.Count > MaxEntryCount)
         {
             throw new InvalidOperationException($"归档文件数量超出上限 {MaxEntryCount}: {candidateFiles.Count}");
@@ -276,11 +264,7 @@ public static partial class HpkgArchiveBuilder
                        ?? throw new InvalidOperationException("manifest.json 反序列化失败");
         ValidateManifest(manifest);
 
-        var expectedWebEntry = "web/" + manifest.WebEntry;
-        if (!entries.ContainsKey(expectedWebEntry))
-        {
-            throw new InvalidOperationException($".hpkg 缺少声明的前端入口 {expectedWebEntry}");
-        }
+        ValidateEntrypoints(manifest, entries);
 
         var fullWebOut = Path.GetFullPath(publicWebOutputDir);
         var fullServerOut = Path.GetFullPath(privateServerOutputDir);
@@ -331,6 +315,26 @@ public static partial class HpkgArchiveBuilder
     }
 
     /// <summary>
+    /// 签名前及验签后检查归档中实际存在的非空入口, 防止仅凭目录或清单判定可运行
+    /// </summary>
+    /// <param name="manifest">已校验的清单</param>
+    /// <param name="entries">按规范路径索引的文件</param>
+    private static void ValidateEntrypoints(HarborPackageManifest manifest, IReadOnlyDictionary<string, byte[]> entries)
+    {
+        if (!string.IsNullOrWhiteSpace(manifest.WebEntry) &&
+            !entries.ContainsKey("web/" + manifest.WebEntry))
+        {
+            throw new InvalidOperationException($"缺少声明的前端入口: {manifest.WebEntry}");
+        }
+
+        if (manifest.Backend is { } backend &&
+            (!entries.TryGetValue("server/linux-x64/" + backend.Entrypoint, out var executable) || executable.Length == 0))
+        {
+            throw new InvalidOperationException($"缺少有效的后端入口: {backend.Entrypoint}");
+        }
+    }
+
+    /// <summary>
     /// 校验应用清单各必填字段与路径格式合法性
     /// </summary>
     /// <param name="manifest">待检查清单对象</param>
@@ -352,9 +356,25 @@ public static partial class HpkgArchiveBuilder
             throw new InvalidOperationException("应用名称与版本号不能为空");
         }
 
-        ValidateArchiveEntryPath("web/" + manifest.WebEntry);
-        if (manifest.DefaultSize.Width < 240 || manifest.DefaultSize.Height < 180 ||
-            manifest.MinSize.Width < 200 || manifest.MinSize.Height < 150)
+        var headless = manifest.Headless || manifest.Backend?.Headless == true;
+        if (headless && manifest.Backend is null)
+        {
+            throw new InvalidOperationException("无界面包必须声明后端");
+        }
+
+        if (!headless && (string.IsNullOrWhiteSpace(manifest.WebEntry) ||
+            manifest.DefaultSize is null || manifest.MinSize is null))
+        {
+            throw new InvalidOperationException("桌面应用必须声明前端入口和窗口尺寸");
+        }
+
+        if (!string.IsNullOrWhiteSpace(manifest.WebEntry))
+        {
+            ValidateArchiveEntryPath("web/" + manifest.WebEntry);
+        }
+
+        if (manifest.DefaultSize is { Width: < 240 } or { Height: < 180 } ||
+            manifest.MinSize is { Width: < 200 } or { Height: < 150 })
         {
             throw new InvalidOperationException("窗口尺寸约束超出合理下限");
         }

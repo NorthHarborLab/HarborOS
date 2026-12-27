@@ -261,11 +261,18 @@ internal sealed partial class CoreApi
     /// <returns>账号详情</returns>
     private async Task<IResult> ReplaceGrants(SqliteWriteSession tx, string id, string[] ids, int status)
     {
-        await tx.ExecuteAsync("DELETE FROM user_app_grants WHERE account_id=$id", p => p.AddWithValue("$id", id), Ct);
+        await tx.ExecuteAsync("""
+            DELETE FROM user_app_grants WHERE account_id=$id AND app_id NOT IN (SELECT value FROM json_each($keep))
+            """, p =>
+        {
+            p.AddWithValue("$id", id);
+            p.AddWithValue("$keep", JsonSerializer.Serialize(ids, KernelJsonContext.Default.StringArray));
+        }, Ct);
         foreach (var app in ids.Distinct(StringComparer.Ordinal))
         {
             await tx.ExecuteAsync("""
                 INSERT INTO user_app_grants(account_id,app_id,granted_by,granted_at_ms) VALUES($id,$app,$by,$now)
+                ON CONFLICT(account_id,app_id) DO NOTHING
                 """, p =>
             {
                 p.AddWithValue("$id", id);

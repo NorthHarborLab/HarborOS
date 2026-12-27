@@ -13,6 +13,6 @@
     <RestoreAdditionalProjectSources>$(MSBuildProjectDirectory)/vendor</RestoreAdditionalProjectSources>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Harbor.AppSdk" Version="0.1.0" />
+    <PackageReference Include="Harbor.AppSdk" Version="0.2.0-dev.2" />
   </ItemGroup>
 </Project>

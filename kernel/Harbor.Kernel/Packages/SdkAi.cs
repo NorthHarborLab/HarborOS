@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net.Http.Headers;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -27,11 +26,23 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ErrorCode">被拦截时的稳定错误码</param>
     /// <param name="MaxOutputTokens">策略约束下的最大输出 Token 上限</param>
     /// <param name="AcquiredScopes">已成功递增并发计数的策略范围键列表</param>
+    /// <param name="InvocationId">唯一消费预占编号</param>
     internal sealed record AiBudgetGateResult(
         bool Allowed,
         string? ErrorCode,
         int? MaxOutputTokens,
-        IReadOnlyList<string> AcquiredScopes);
+        IReadOnlyList<string> AcquiredScopes, long? InvocationId = null)
+    {
+        /// <summary>
+        /// 进入可能产生费用的上游请求或命令执行阶段后不再自动退款
+        /// </summary>
+        internal bool Dispatched { get; private set; }
+
+        /// <summary>
+        /// 在真正交给外部执行器之前记录费用边界
+        /// </summary>
+        internal void MarkDispatched() => Dispatched = true;
+    }
 
     /// <summary>
     /// 构造上游消息数组, 保留工具调用标识并按策略夹紧 max_tokens
@@ -131,13 +142,31 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="appId">调用软件标识</param>
     /// <param name="accountId">归属账号标识</param>
     /// <param name="ct">取消令牌</param>
+    /// <param name="charge">非模拟调用的计价信息</param>
     /// <returns>预算评估与并发槽位占用结果</returns>
-    internal async Task<AiBudgetGateResult> EvaluateAndEnterAiBudgetAsync(string appId, long accountId, CancellationToken ct)
+    internal async Task<AiBudgetGateResult> EvaluateAndEnterAiBudgetAsync(string appId, long accountId, CancellationToken ct, AiCharge? charge = null)
     {
         var candidateScopes = new List<string> { "global", $"app:{appId}" };
         if (accountId > 0)
         {
             candidateScopes.Add($"account:{accountId.ToString(CultureInfo.InvariantCulture)}");
+        }
+
+        if (charge?.TaskScope is { } task)
+        {
+            if (await opsDb.QueryScalarInt64Async("""
+                SELECT count(*) FROM sdk_app_tasks WHERE task_id=$task AND account_id=$account AND app_id=$app
+                AND status='running' AND cancel_requested=0
+                """, p =>
+            {
+                p.AddWithValue("$task", task[5..]);
+                p.AddWithValue("$account", accountId);
+                p.AddWithValue("$app", appId);
+            }, ct) != 1)
+            {
+                return new(false, "ai_budget_required", null, []);
+            }
+            candidateScopes.Add(task);
         }
 
         var policies = new List<AiBudgetPolicyRecord>();
@@ -161,9 +190,13 @@ public sealed partial class KernelSdkSocketHost
             }
         }
 
+        if (charge?.TaskScope is { } required && policies.All(policy => policy.ScopeKey != required))
+        {
+            return new(false, "ai_budget_required", null, []);
+        }
         if (policies.Count == 0)
         {
-            return new AiBudgetGateResult(true, null, null, []);
+            return charge is null ? new(true, null, null, []) : new(false, "ai_budget_required", null, []);
         }
 
         int? maxOutputTokens = null;
@@ -198,26 +231,97 @@ public sealed partial class KernelSdkSocketHost
 
         try
         {
-            foreach (var policy in policies)
+            if (charge is not null && (accountId <= 0 || maxOutputTokens is null ||
+                !await HasCapabilityAsync(appId, "ai.invoke", ct)))
             {
-                if (decimal.TryParse(policy.DailyLimitUsd, NumberStyles.Number, CultureInfo.InvariantCulture, out var dailyLimit) &&
-                    dailyLimit > 0m)
+                ReleaseAiConcurrency(acquired);
+                return new(false, "ai_budget_required", null, []);
+            }
+            var id = Harbor.Sqlite.SnowflakeId.NewId();
+            var reserved = await aiDb.ExecuteInWriteTransactionAsync(async (tx, token) =>
+            {
+                var amount = charge?.Maximum(maxOutputTokens ?? 0) ?? 0m;
+                foreach (var policy in policies)
                 {
-                    var spentToday = await QueryDailySpendUsdAsync(policy.ScopeKey, appId, accountId, utcDayStartMs, ct).ConfigureAwait(false);
-                    if (spentToday >= dailyLimit)
+                    if (!decimal.TryParse(policy.DailyLimitUsd, NumberStyles.AllowDecimalPoint,
+                        CultureInfo.InvariantCulture, out var dailyLimit) || dailyLimit <= 0)
                     {
-                        ReleaseAiConcurrency(acquired);
-                        return new AiBudgetGateResult(false, "ai_budget_exceeded", maxOutputTokens, []);
+                        return false;
+                    }
+                    var costs = await tx.QueryListAsync("""
+                        SELECT cost_decimal FROM ai_invocations WHERE created_at_ms >= $start
+                          AND status IN ('success','reserved','unconfirmed')
+                          AND ($scope='global' OR $scope=caller_source OR $scope='account:'||account_id OR $scope=task_scope)
+                        """, row => row.GetString(0), p =>
+                    {
+                        p.AddWithValue("$start", utcDayStartMs);
+                        p.AddWithValue("$scope", policy.ScopeKey);
+                    }, token);
+                    var spent = costs.Sum(value => decimal.Parse(value, CultureInfo.InvariantCulture));
+                    if (spent >= dailyLimit || spent + amount > dailyLimit)
+                    {
+                        return false;
                     }
                 }
+                if (charge is not null)
+                {
+                    await tx.ExecuteAsync("""
+                        INSERT INTO ai_invocations(id,account_id,caller_source,model_logical_name,upstream_model,
+                            prompt_tokens,completion_tokens,cost_decimal,duration_ms,status,meter,created_at_ms,task_scope)
+                        VALUES($id,$account,$source,$model,$upstream,0,0,$cost,0,'reserved',$kind,$now,$task)
+                        """, p =>
+                    {
+                        p.AddWithValue("$id", id);
+                        p.AddWithValue("$account", accountId);
+                        p.AddWithValue("$source", $"app:{appId}");
+                        p.AddWithValue("$model", charge.Model);
+                        p.AddWithValue("$upstream", charge.Upstream);
+                        p.AddWithValue("$cost", amount.ToString(CultureInfo.InvariantCulture));
+                        p.AddWithValue("$kind", charge.Kind);
+                        p.AddWithValue("$task", (object?)charge.TaskScope ?? DBNull.Value);
+                        p.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                    }, token);
+                }
+                return true;
+            }, ct);
+            if (!reserved)
+            {
+                ReleaseAiConcurrency(acquired);
+                return new(false, "ai_budget_exceeded", maxOutputTokens, []);
             }
-
-            return new AiBudgetGateResult(true, null, maxOutputTokens, acquired);
+            return new(true, null, maxOutputTokens, acquired, charge is null ? null : id);
         }
         catch
         {
             ReleaseAiConcurrency(acquired);
             throw;
+        }
+    }
+
+    /// <summary>
+    /// 未取得可信回执时保持预占并等待核对, 已结算的调用不再变更
+    /// </summary>
+    /// <param name="gate">预算凭据</param>
+    /// <returns>状态更新任务</returns>
+    internal async Task FinishAiBudgetAsync(AiBudgetGateResult gate)
+    {
+        try
+        {
+            if (gate.InvocationId is { } id)
+            {
+                await aiDb.ExecuteWriteAsync("""
+                    UPDATE ai_invocations SET status=CASE WHEN $sent THEN 'unconfirmed' ELSE 'cancelled' END,
+                      cost_decimal=CASE WHEN $sent THEN cost_decimal ELSE '0' END WHERE id=$id AND status='reserved'
+                    """, p =>
+                {
+                    p.AddWithValue("$id", id);
+                    p.AddWithValue("$sent", gate.Dispatched);
+                });
+            }
+        }
+        finally
+        {
+            ReleaseAiConcurrency(gate.AcquiredScopes);
         }
     }
 
@@ -234,57 +338,27 @@ public sealed partial class KernelSdkSocketHost
     }
 
     /// <summary>
-    /// 按策略作用范围汇总当日 UTC 窗口内成功调用的精确美元成本
+    /// 按请求字节上界和策略输出上限预占, 未知计费保留至人工核对
     /// </summary>
-    /// <param name="scopeKey">策略作用范围键</param>
-    /// <param name="appId">调用软件标识</param>
-    /// <param name="accountId">归属账号标识</param>
-    /// <param name="dayStartMs">UTC 当日起始毫秒时间戳</param>
-    /// <param name="ct">取消令牌</param>
-    /// <returns>累计美元消费额</returns>
-    private async Task<decimal> QueryDailySpendUsdAsync(string scopeKey, string appId, long accountId, long dayStartMs, CancellationToken ct)
+    /// <param name="Model">逻辑模型</param>
+    /// <param name="Upstream">上游模型</param>
+    /// <param name="Kind">计量类型</param>
+    /// <param name="InputBytes">输入字节预算</param>
+    /// <param name="InputPrice">百万输入单价</param>
+    /// <param name="OutputPrice">百万输出单价</param>
+    /// <param name="TaskScope">内核核准的任务维度</param>
+    /// <param name="FixedMaximum">已配置的单次固定费用上界</param>
+    internal sealed record AiCharge(string Model, string Upstream, string Kind, int InputBytes, string InputPrice, string OutputPrice,
+        string? TaskScope = null, decimal? FixedMaximum = null)
     {
-        List<string> costs;
-        if (scopeKey == "global")
-        {
-            costs = await aiDb.QueryListAsync("""
-                SELECT cost_decimal FROM ai_invocations
-                WHERE created_at_ms >= $start AND status = 'success';
-                """, r => r.GetString(0), p => p.AddWithValue("$start", dayStartMs), ct).ConfigureAwait(false);
-        }
-        else if (scopeKey.StartsWith("app:", StringComparison.Ordinal))
-        {
-            costs = await aiDb.QueryListAsync("""
-                SELECT cost_decimal FROM ai_invocations
-                WHERE created_at_ms >= $start AND status = 'success' AND caller_source = $source;
-                """, r => r.GetString(0), p =>
-            {
-                p.AddWithValue("$start", dayStartMs);
-                p.AddWithValue("$source", $"app:{appId}");
-            }, ct).ConfigureAwait(false);
-        }
-        else
-        {
-            costs = await aiDb.QueryListAsync("""
-                SELECT cost_decimal FROM ai_invocations
-                WHERE created_at_ms >= $start AND status = 'success' AND account_id = $account;
-                """, r => r.GetString(0), p =>
-            {
-                p.AddWithValue("$start", dayStartMs);
-                p.AddWithValue("$account", accountId);
-            }, ct).ConfigureAwait(false);
-        }
-
-        var sum = 0m;
-        foreach (var costText in costs)
-        {
-            if (decimal.TryParse(costText, NumberStyles.Number, CultureInfo.InvariantCulture, out var parsed) && parsed > 0m)
-            {
-                sum += parsed;
-            }
-        }
-
-        return sum;
+        /// <summary>
+        /// 结合模型价格计算预占金额, 非法报价拒绝调用
+        /// </summary>
+        /// <param name="limit">输出上限</param>
+        /// <returns>本次预占美元金额</returns>
+        internal decimal Maximum(int limit) => FixedMaximum ??
+            (InputBytes * decimal.Parse(InputPrice, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture) +
+            limit * decimal.Parse(OutputPrice, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture)) / 1000000m;
     }
 
     /// <summary>
@@ -295,7 +369,8 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="body">正文</param>
     /// <param name="ct">取消令牌</param>
     /// <returns>处理结果</returns>
-    private async Task<HttpResponseMessage> ModelRequest(string url, string? keyRef, JsonObject body, CancellationToken ct)
+    /// <param name="gate">本次预占</param>
+    private async Task<HttpResponseMessage> ModelRequest(string url, string? keyRef, JsonObject body, AiBudgetGateResult gate, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, url);
         if (!string.IsNullOrWhiteSpace(keyRef))
@@ -305,6 +380,8 @@ public sealed partial class KernelSdkSocketHost
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         }
         request.Content = JsonContent.Create(body, KernelJsonContext.Default.JsonObject);
+        ct.ThrowIfCancellationRequested();
+        gate.MarkDispatched();
         return await externalHttp.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
     }
 
@@ -336,9 +413,9 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="model">调用模型</param>
     /// <param name="input">请求内容</param>
     /// <param name="streaming">是否启用流式输出</param>
-    /// <param name="policyMaxOutputTokens">可选预算策略最大输出 Token 上限</param>
     /// <param name="ct">取消令牌</param>
     /// <returns>处理结果</returns>
+    /// <param name="gate">本次预占</param>
     private async Task<(string, UpstreamUsage, IReadOnlyList<HarborSdkAiToolCall>?, string?, bool)> CompleteAsync(
         HttpContext ctx,
         string url,
@@ -346,10 +423,10 @@ public sealed partial class KernelSdkSocketHost
         string model,
         HarborSdkAiChatRequest input,
         bool streaming,
-        int? policyMaxOutputTokens,
+        AiBudgetGateResult gate,
         CancellationToken ct)
     {
-        using var response = await ModelRequest(url.TrimEnd('/') + "/chat/completions", keyRef, ChatBody(model, input, streaming, policyMaxOutputTokens), ct);
+        using var response = await ModelRequest(url.TrimEnd('/') + "/chat/completions", keyRef, ChatBody(model, input, streaming, gate.MaxOutputTokens), gate, ct);
         response.EnsureSuccessStatusCode();
         var events = response.Content.Headers.ContentType?.MediaType == "text/event-stream";
         var stream = await response.Content.ReadAsStreamAsync(ct);
@@ -423,11 +500,11 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">当前请求上下文</param>
     /// <param name="identity">实例身份</param>
     /// <returns>接口响应</returns>
-    private async Task<IResult> Embeddings(HttpContext ctx, HarborSdkContextResponse identity)
+    internal async Task<IResult> Embeddings(HttpContext ctx, HarborSdkContextResponse identity)
     {
         var input = await Input(ctx, Sdk.HarborSdkAiEmbeddingRequest);
         var ct = ctx.RequestAborted;
-        if (input.Input is not { Count: > 0 })
+        if (input.Input is not { Count: > 0 } || input.Input.Any(string.IsNullOrWhiteSpace))
         {
             return Error(ctx, 400, "invalid_request");
         }
@@ -453,7 +530,18 @@ public sealed partial class KernelSdkSocketHost
         }
 
         var accountId = supervisor.ResolveAttributionAccountId(identity.AppId, ctx.Request.Headers);
-        var gate = await EvaluateAndEnterAiBudgetAsync(identity.AppId, accountId, ct).ConfigureAwait(false);
+        if (route.Protocol == "mock" || route.Url.StartsWith("mock://", StringComparison.OrdinalIgnoreCase))
+        {
+            return Error(ctx, 503, "embedding_model_not_configured");
+        }
+        var task = supervisor.BillingTask(identity.AppId, ctx.Request.Headers);
+        if (task is null && ctx.Request.Headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken))
+        {
+            return Error(ctx, 403, "ai_budget_required");
+        }
+        var charge = new AiCharge(route.Name, route.Model, "embeddings",
+            input.Input.Sum(text => Encoding.UTF8.GetByteCount(text) + 32), route.InputPrice, "0", task);
+        var gate = await EvaluateAndEnterAiBudgetAsync(identity.AppId, accountId, ct, charge);
         if (!gate.Allowed)
         {
             return Error(ctx, 429, gate.ErrorCode ?? "ai_budget_exceeded");
@@ -463,54 +551,72 @@ public sealed partial class KernelSdkSocketHost
         {
             float[][] vectors;
             int tokens;
-            if (route.Protocol == "mock" || route.Url.StartsWith("mock://", StringComparison.OrdinalIgnoreCase))
-            {
-                vectors = input.Input.Select(text => SHA256.HashData(Encoding.UTF8.GetBytes(text)).Select(b => (b - 127.5f) / 127.5f).ToArray()).ToArray();
-                tokens = input.Input.Sum(text => (text.Length + 3) / 4);
-            }
-            else
             {
                 using var response = await ModelRequest(route.Url.TrimEnd('/') + "/embeddings", route.Key, new()
                 {
                     ["model"] = route.Model,
                     ["input"] = new JsonArray(input.Input.Select(text => (JsonNode)text).ToArray()),
-                }, ct);
+                }, gate, ct);
                 if (!response.IsSuccessStatusCode)
                 {
                     return Error(ctx, 502, "ai_upstream_failed");
                 }
                 var body = await response.Content.ReadFromJsonAsync(KernelJsonContext.Default.JsonObject, ct);
-                vectors = body!["data"]!.AsArray().OrderBy(row => row!["index"]?.GetValue<int>())
-                    .Select(row => row!["embedding"]!.Deserialize(KernelJsonContext.Default.SingleArray)!).ToArray();
+                if (body?["data"] is not JsonArray data || data.Count != input.Input.Count)
+                {
+                    return Error(ctx, 502, "ai_upstream_failed");
+                }
+                vectors = new float[data.Count][];
+                var dimension = 0;
+                foreach (var row in data)
+                {
+                    if (row is not JsonObject item || item["index"] is not JsonValue number ||
+                        !number.TryGetValue<int>(out var index) || index < 0 || index >= vectors.Length ||
+                        vectors[index] is not null || item["embedding"] is not JsonArray values ||
+                        values.Count is < 1 or > 16384 || dimension != 0 && values.Count != dimension)
+                    {
+                        return Error(ctx, 502, "ai_upstream_failed");
+                    }
+                    dimension = values.Count;
+                    var vector = values.Deserialize(KernelJsonContext.Default.SingleArray)!;
+                    if (!vector.All(float.IsFinite) || !vector.Any(value => value != 0))
+                    {
+                        return Error(ctx, 502, "ai_upstream_failed");
+                    }
+                    vectors[index] = vector;
+                }
                 tokens = body["usage"]?["prompt_tokens"]?.GetValue<int>() ?? 0;
             }
 
+            if (tokens <= 0)
+            {
+                return Error(ctx, 502, "ai_upstream_failed");
+            }
             var unitPrice = decimal.TryParse(route.InputPrice, NumberStyles.Number, CultureInfo.InvariantCulture, out var parsedPrice) && parsedPrice > 0m
                 ? parsedPrice
                 : 0m;
-            var costDecimal = (tokens * unitPrice / 1_000_000m).ToString("0.000000", CultureInfo.InvariantCulture);
+            var costDecimal = (tokens * unitPrice / 1_000_000m).ToString(CultureInfo.InvariantCulture);
             await aiDb.ExecuteWriteAsync("""
-                INSERT INTO ai_invocations(id,account_id,caller_source,model_logical_name,upstream_model,prompt_tokens,
-                    completion_tokens,cost_decimal,duration_ms,status,error_message,created_at_ms)
-                VALUES($id,$account,$source,$logical,$upstream,$prompt,0,$cost,0,'success',NULL,$now);
+                UPDATE ai_invocations SET prompt_tokens=$prompt,cost_decimal=$cost,status='success',error_message=NULL
+                WHERE id=$id AND status='reserved'
                 """, p =>
             {
-                p.AddWithValue("$id", Harbor.Sqlite.SnowflakeId.NewId());
-                p.AddWithValue("$account", accountId);
-                p.AddWithValue("$source", $"app:{identity.AppId}");
-                p.AddWithValue("$logical", route.Name);
-                p.AddWithValue("$upstream", route.Model);
+                p.AddWithValue("$id", gate.InvocationId!.Value);
                 p.AddWithValue("$prompt", tokens);
                 p.AddWithValue("$cost", costDecimal);
-                p.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-            }, ct).ConfigureAwait(false);
+            }, CancellationToken.None);
 
             return Results.Json(new HarborSdkAiEmbeddingResponse(route.Name, vectors, tokens),
                 Sdk.HarborSdkAiEmbeddingResponse);
         }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or HttpRequestException or IOException ||
+            ex is OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            return Error(ctx, 502, "ai_upstream_failed");
+        }
         finally
         {
-            ReleaseAiConcurrency(gate.AcquiredScopes);
+            await FinishAiBudgetAsync(gate);
         }
     }
 }

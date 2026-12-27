@@ -85,6 +85,23 @@ it("issues only confirmed grants, restoring a path omitted by the kernel", async
   });
 });
 
+it("only requests persistent indexing on explicit folder consent", async () => {
+  const { active, bind } = createFileDialogs();
+  const { signal } = options();
+  const dialogs = bind("viewer", "Viewer", signal, () => {});
+  const picking = dialogs.selectDirectory({ backgroundIndex: true });
+  reply({ name: "photos", grantToken: "grant", isDirectory: true, sizeBytes: 0 });
+  await active.value?.confirm(["/home/dev/photos"]);
+  expect((await picking)?.grantToken).toBe("grant");
+  check(0, "POST", "/api/system/file-grants", {
+    appId: "viewer",
+    path: "/home/dev/photos",
+    isDirectory: true,
+    backgroundIndex: true,
+    writable: false,
+  });
+});
+
 it("cancels a picker on disconnect and never grants on cancel", async () => {
   const { active, bind } = createFileDialogs();
   const { signal, controller } = options();

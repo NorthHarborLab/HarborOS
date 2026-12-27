@@ -15,6 +15,9 @@ const messages = {
     openFiles: "打开多个文件",
     saveFile: "另存为",
     selectDirectory: "选择文件夹",
+    allowPreview: "额外允许在使用应用时读取此目录的图片预览（单张最大 4 MiB，不含 AI 分析）",
+    indexConsent:
+      "允许此应用在 30 天内后台索引所选目录及子目录的文件名、大小和修改时间。关闭窗口后继续，不含文件内容或 AI 分析权限。",
     open: "打开",
     save: "保存",
     select: "选择",
@@ -39,6 +42,10 @@ const messages = {
     openFiles: "Open files",
     saveFile: "Save as",
     selectDirectory: "Choose folder",
+    allowPreview:
+      "Also allow image previews while using the app (up to 4 MiB per image, no AI analysis)",
+    indexConsent:
+      "Allow this app to index file names, sizes and modification times in this folder and subfolders for 30 days, even when closed. Excludes file contents and AI analysis.",
     open: "Open",
     save: "Save",
     select: "Select",
@@ -65,6 +72,7 @@ const modal = ref<HTMLDialogElement>();
 const places = ref<DesktopLocalFilePlaces>();
 const listing = ref<DesktopLocalFileList>();
 const selected = ref<string[]>([]);
+const preview = ref(false);
 const filename = ref(dialog.options.suggestedName ?? "");
 const hidden = ref(false);
 const busy = ref(false);
@@ -141,7 +149,7 @@ async function confirm() {
   busy.value = true;
   error.value = "";
   try {
-    await dialog.confirm(paths.value);
+    await dialog.confirm(paths.value, preview.value);
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : t("failed");
   } finally {
@@ -163,7 +171,11 @@ onMounted(() => {
           <X :size="17" />
         </button>
       </header>
-      <p v-if="dialog.options.title">{{ dialog.options.title }}</p>
+      <template v-if="folder && dialog.options.backgroundIndex">
+        <p>{{ t("indexConsent") }}</p>
+        <label><input v-model="preview" type="checkbox" />{{ t("allowPreview") }}</label>
+      </template>
+      <p v-else-if="dialog.options.title">{{ dialog.options.title }}</p>
       <fieldset :disabled="busy || loading">
         <nav :aria-label="t('path')">
           <button

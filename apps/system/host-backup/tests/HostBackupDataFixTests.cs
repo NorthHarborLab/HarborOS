@@ -1,3 +1,5 @@
+using System.IO.Compression;
+using System.Text.Json;
 using Harbor.AppSdk;
 using Xunit;
 
@@ -111,20 +113,19 @@ public sealed class HostBackupDataFixTests : IDisposable
     }
 
     /// <summary>
-    /// 显式选中的 PostgreSQL 目标不可用时必须返回依赖失败, 不遗留不完整归档或临时快照
+    /// 外部数据库配置必须明确拒绝, 不遗留不完整归档或临时快照
     /// </summary>
     /// <returns>完成隔离套接字目录和失败产物检查的任务</returns>
     [Fact]
-    public async Task UnavailablePostgresAbortsSelectedBackup()
+    public async Task UnsupportedDatabaseAbortsFullBackup()
     {
         var (archives, _) = CreateService();
         Environment.SetEnvironmentVariable("HARBOR_BACKUP_PG_TARGETS", $"host={_root} dbname=unavailable");
-        var target = Assert.Single(Sources.PostgresTargets());
-        var input = new BackupInput(SelectedDatabases: [target.Name], IncludeWorkspace: true);
+        var input = new BackupInput(IncludeDatabases: true, IncludeWorkspace: true);
         var failure = await Assert.ThrowsAsync<Microsoft.AspNetCore.Http.BadHttpRequestException>(
             () => archives.CreateAsync(input, "admin", CancellationToken.None));
-        Assert.Equal(424, failure.StatusCode);
-        Assert.Equal("postgres_snapshot_unavailable", failure.Message);
+        Assert.Equal(422, failure.StatusCode);
+        Assert.Equal("unsupported_database", failure.Message);
         Assert.Empty(Directory.EnumerateFiles(archives.Root, "*.hbk"));
         Assert.Empty(Directory.EnumerateFiles(archives.Root, "*.tmp"));
     }
@@ -137,6 +138,13 @@ public sealed class HostBackupDataFixTests : IDisposable
     public async Task StreamingArchive_RoundTripsAndPassesRestoreDrill()
     {
         var (archives, _) = CreateService();
+        var core = Path.Combine(_root, "system", "os_core.db");
+        using (var original = BackupStore.Open(core))
+        {
+            using var command = original.CreateCommand();
+            command.CommandText = "CREATE TABLE source_grants(id TEXT); INSERT INTO source_grants VALUES('active')";
+            command.ExecuteNonQuery();
+        }
         Assert.True(Archives.MaxSourceBytes > 128L * 1024 * 1024);
 
         var created = await archives.CreateAsync(
@@ -155,11 +163,60 @@ public sealed class HostBackupDataFixTests : IDisposable
         var verification = archives.Verify(created.Id, null, english: true);
         Assert.True(verification.Valid);
 
-        var drill = archives.VerifyRestore(created.Id, null, english: true);
+        var inspected = false;
+        var drill = archives.VerifyRestore(created.Id, null, english: true, folder =>
+        {
+            Assert.Equal("streaming backup verification payload", File.ReadAllText(Path.Combine(folder, "workspace", "readme.txt")));
+            using var restored = BackupStore.Open(Path.Combine(folder, "databases", "sample.db"), true);
+            using var query = restored.CreateCommand();
+            query.CommandText = "SELECT body FROM notes";
+            Assert.Equal("ok", query.ExecuteScalar());
+            using var restoredCore = BackupStore.Open(Path.Combine(folder, "databases", "os_core.db"), true);
+            using var grants = restoredCore.CreateCommand();
+            grants.CommandText = "SELECT count(*) FROM source_grants";
+            Assert.Equal(0L, grants.ExecuteScalar());
+            inspected = true;
+        });
         Assert.True(drill.Valid);
+        Assert.True(inspected);
+        using var live = BackupStore.Open(core, true);
+        using var count = live.CreateCommand();
+        count.CommandText = "SELECT count(*) FROM source_grants";
+        Assert.Equal(1L, count.ExecuteScalar());
         Assert.True(drill.ManifestValid);
         Assert.True(drill.ExtractedFiles >= 2);
         Assert.Contains(drill.SqliteChecks, c => c.Name == "sample.db" && c.Ok);
+    }
+
+    /// <summary>
+    /// 旧归档中的外部数据库必须逐项报告为未恢复, 即使密文和清单均有效
+    /// </summary>
+    [Fact]
+    public void LegacyDatabaseEntryCannotPassRestoreDrill()
+    {
+        var (archives, store) = CreateService();
+        var id = Guid.NewGuid().ToString("N");
+        var now = DateTimeOffset.UtcNow;
+        const string entry = "postgres/sample.dump";
+        var meta = new Metadata(id, "legacy", now.ToUnixTimeMilliseconds(), "host-key", [entry], [], 0);
+        var zipPath = Path.Combine(_root, "fixture.zip");
+        using (var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create))
+        {
+            using (var stream = zip.CreateEntry("backup-meta.json").Open())
+            {
+                JsonSerializer.Serialize(stream, meta, BackupJson.Default.Metadata);
+            }
+            using var data = zip.CreateEntry("databases/" + entry).Open();
+            data.Write("fixture"u8);
+        }
+        var item = new BackupItem(id, "legacy", $"harbor-backup-{id}.hbk", 0, "", [entry], [], 2,
+            true, now, "admin", "host-key", "local", [], null, "manual");
+        var (size, sha) = new Envelope(_appDir).SealFile(zipPath, archives.ArchivePath(item), id, null);
+        store.Insert(item with { SizeBytes = size, Sha256 = sha }, true);
+        var report = archives.VerifyRestore(id, null, english: true);
+        Assert.True(report.ManifestValid);
+        Assert.False(report.Valid);
+        Assert.Equal(entry, Assert.Single(report.UnsupportedChecks).Name);
     }
 
     /// <summary>

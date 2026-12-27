@@ -1,8 +1,6 @@
-using System.Diagnostics;
 using System.IO.Enumeration;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using System.Text;
 using Microsoft.Data.Sqlite;
 using Microsoft.Win32.SafeHandles;
 
@@ -14,17 +12,6 @@ namespace Harbor.Backup.Server;
 /// <param name="directory">应用私有根目录</param>
 internal sealed partial class Sources(string directory)
 {
-    /// <summary>
-    /// 描述已配置的 PostgreSQL 逻辑备份目标
-    /// </summary>
-    /// <param name="Name">安全归档名称</param>
-    /// <param name="ConnectionUri">不含明文口令或供 pg_dump 使用的连接参数</param>
-    /// <param name="Password">可选口令</param>
-    internal sealed record PostgresTarget(
-        string Name,
-        string ConnectionUri,
-        string? Password);
-
     /// <summary>
     /// 根据内核的应用数据布局定位系统数据根目录
     /// </summary>
@@ -369,6 +356,15 @@ internal sealed partial class Sources(string directory)
             cmd.CommandText = "VACUUM INTO $output";
             cmd.Parameters.AddWithValue("$output", outputPath);
             cmd.ExecuteNonQuery();
+            // 目录委托只对当前在线系统有效, 不允许恢复旧快照重新获得读取权
+            using var copy = BackupStore.Open(outputPath);
+            using var scrub = copy.CreateCommand();
+            scrub.CommandText = "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='source_grants'";
+            if (Path.GetFileName(path) == "os_core.db" && Convert.ToInt64(scrub.ExecuteScalar()) == 1)
+            {
+                scrub.CommandText = "DELETE FROM source_grants; VACUUM; PRAGMA wal_checkpoint(TRUNCATE);";
+                scrub.ExecuteNonQuery();
+            }
             return File.Exists(outputPath) && new FileInfo(outputPath).Length <= limit;
         }
         catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
@@ -394,177 +390,6 @@ internal sealed partial class Sources(string directory)
         finally
         {
             File.Delete(temp);
-        }
-    }
-
-    /// <summary>
-    /// 解析环境变量中配置的 PostgreSQL 备份目标列表
-    /// </summary>
-    /// <returns>去重后的目标列表</returns>
-    internal static PostgresTarget[] PostgresTargets()
-    {
-        var raw = Environment.GetEnvironmentVariable("HARBOR_BACKUP_PG_TARGETS")
-            ?? Environment.GetEnvironmentVariable("HARBOR_BACKUP_PG_URL");
-        if (string.IsNullOrWhiteSpace(raw))
-        {
-            return [];
-        }
-
-        var results = new List<PostgresTarget>();
-        var parts = raw.Split([';', ',', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        foreach (var part in parts)
-        {
-            if (Uri.TryCreate(part, UriKind.Absolute, out var uri) &&
-                uri.Scheme is "postgres" or "postgresql")
-            {
-                string? password = null;
-                var builder = new UriBuilder(uri);
-                if (!string.IsNullOrEmpty(uri.UserInfo))
-                {
-                    var colon = uri.UserInfo.IndexOf(':');
-                    var user = colon >= 0 ? uri.UserInfo[..colon] : uri.UserInfo;
-                    password = colon >= 0 ? Uri.UnescapeDataString(uri.UserInfo[(colon + 1)..]) : null;
-                    builder.UserName = Uri.UnescapeDataString(user);
-                    builder.Password = "";
-                }
-                if (!string.IsNullOrEmpty(builder.Query))
-                {
-                    var cleaned = builder.Query.TrimStart('?')
-                        .Split('&', StringSplitOptions.RemoveEmptyEntries)
-                        .Where(kv => !kv.StartsWith("password=", StringComparison.OrdinalIgnoreCase))
-                        .ToArray();
-                    builder.Query = string.Join("&", cleaned);
-                }
-                var sanitized = builder.Uri.ToString();
-
-                var dbName = uri.AbsolutePath.Trim('/');
-                if (string.IsNullOrWhiteSpace(dbName))
-                {
-                    dbName = "postgres";
-                }
-                results.Add(new PostgresTarget(SanitizeTargetName(dbName), sanitized, password));
-            }
-            else if (part.Contains("dbname=", StringComparison.OrdinalIgnoreCase))
-            {
-                string? password = null;
-                var safePairs = new List<string>();
-                foreach (var token in part.Split(' ', StringSplitOptions.RemoveEmptyEntries))
-                {
-                    if (token.StartsWith("password=", StringComparison.OrdinalIgnoreCase))
-                    {
-                        password = token["password=".Length..];
-                    }
-                    else
-                    {
-                        safePairs.Add(token);
-                    }
-                }
-                var sanitizedDsn = string.Join(" ", safePairs);
-                var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(sanitizedDsn)))[..8];
-                results.Add(new PostgresTarget("pg-" + hash, sanitizedDsn, password));
-            }
-        }
-        return results.ToArray();
-    }
-
-    /// <summary>
-    /// 清理 PostgreSQL 归档条目名称仅保留安全字符
-    /// </summary>
-    /// <param name="rawName">原始库名</param>
-    /// <returns>规范名称</returns>
-    private static string SanitizeTargetName(string rawName)
-    {
-        var sb = new StringBuilder(rawName.Length);
-        foreach (var ch in rawName)
-        {
-            sb.Append(char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_' ? ch : '_');
-        }
-        return sb.Length == 0 ? "postgres" : sb.ToString();
-    }
-
-    /// <summary>
-    /// 调用 pg_dump 生成自定义格式一致性 PostgreSQL 逻辑快照 (并发排空管道并通过权限 0600 的 PGPASSFILE 传递凭据)
-    /// </summary>
-    /// <param name="target">PostgreSQL 备份目标</param>
-    /// <param name="outputPath">输出 dump 文件路径</param>
-    /// <param name="ct">取消信号</param>
-    /// <returns>成功时返回真</returns>
-    internal static bool SnapshotPostgresToFile(PostgresTarget target, string outputPath, CancellationToken ct)
-    {
-        var pgDump = File.Exists("/usr/bin/pg_dump") ? "/usr/bin/pg_dump" : null;
-        if (pgDump == null)
-        {
-            return false;
-        }
-
-        var start = new ProcessStartInfo(pgDump)
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            ArgumentList = { "--format=custom", "--no-owner", "--file=" + outputPath, target.ConnectionUri }
-        };
-        string? pgPassFile = null;
-        if (!string.IsNullOrEmpty(target.Password))
-        {
-            pgPassFile = outputPath + ".pgpass";
-            var escaped = target.Password.Replace("\\", "\\\\", StringComparison.Ordinal).Replace(":", "\\:", StringComparison.Ordinal);
-            var options = new FileStreamOptions
-            {
-                Mode = FileMode.CreateNew,
-                Access = FileAccess.Write,
-                Share = FileShare.None
-            };
-            if (OperatingSystem.IsLinux())
-            {
-                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-            }
-            using (var writer = new StreamWriter(new FileStream(pgPassFile, options), Encoding.UTF8))
-            {
-                writer.Write($"*:*:*:*:{escaped}\n");
-            }
-            start.Environment["PGPASSFILE"] = pgPassFile;
-        }
-
-        try
-        {
-            using var process = Process.Start(start);
-            if (process == null)
-            {
-                return false;
-            }
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromMinutes(5));
-            try
-            {
-                var stdoutTask = process.StandardOutput.ReadToEndAsync(timeout.Token);
-                var stderrTask = process.StandardError.ReadToEndAsync(timeout.Token);
-                Task.WhenAll(process.WaitForExitAsync(timeout.Token), stdoutTask, stderrTask).GetAwaiter().GetResult();
-            }
-            catch (OperationCanceledException)
-            {
-                process.Kill(true);
-                File.Delete(outputPath);
-                return false;
-            }
-            if (process.ExitCode != 0 || !File.Exists(outputPath) || new FileInfo(outputPath).Length == 0)
-            {
-                File.Delete(outputPath);
-                return false;
-            }
-            return true;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
-        {
-            File.Delete(outputPath);
-            return false;
-        }
-        finally
-        {
-            if (pgPassFile != null && File.Exists(pgPassFile))
-            {
-                File.Delete(pgPassFile);
-            }
         }
     }
 }

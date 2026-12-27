@@ -37,13 +37,13 @@
       },
       "Harbor.AppSdk": {
         "type": "Transitive",
-        "resolved": "0.2.0-dev.1",
-        "contentHash": "PQGKELDUwDxWSRrpzlRH8BJ6tnj/NvF29VuJ3ZFsoHvC8lurNU/umhXslZJgqOJdq8q/zP4+LKkdQOumNTo64g=="
+        "resolved": "0.2.0-dev.2",
+        "contentHash": "iv08kohH5/SwTMcXp/PUcuruInTLq/1CVBN1+zluNlEyPr+/Y2Uq5W1orfZBC8ETiM2LtfRtHevPWspwEhFqdg=="
       },
       "Harbor.Sqlite": {
         "type": "Transitive",
-        "resolved": "0.2.0-dev.1",
-        "contentHash": "k5zafVyhdFuIlZo5vJa5eiGaCp3VWjGRMlxwQ4kigi01MwKF1oKnpOd0sXiOANFBYiIjEMkSBdH2b1TcuYGZhw==",
+        "resolved": "0.2.0-dev.2",
+        "contentHash": "PNIZ5X0sBmaOD944O1o0mVlGi/DKqwFOsyiOZhwyOzVXZ4iXlgp9QoB6qdbvbz6B5l/N9jWK6sJACy8wOj6wsA==",
         "dependencies": {
           "Microsoft.Data.Sqlite": "11.0.1"
         }
@@ -162,8 +162,8 @@
       "harbor-ladder-server": {
         "type": "Project",
         "dependencies": {
-          "Harbor.AppSdk": "[0.2.0-dev.1, )",
-          "Harbor.Sqlite": "[0.2.0-dev.1, )"
+          "Harbor.AppSdk": "[0.2.0-dev.2, )",
+          "Harbor.Sqlite": "[0.2.0-dev.2, )"
         }
       }
     },

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -26,7 +25,7 @@ internal sealed record RestoreDbCheck(
 /// <param name="ManifestValid">清单校验是否通过</param>
 /// <param name="ExtractedFiles">已解包校验的文件数量</param>
 /// <param name="SqliteChecks">SQLite 完整性检查列表</param>
-/// <param name="PostgresChecks">PostgreSQL 自定义快照检查列表</param>
+/// <param name="UnsupportedChecks">不支持的数据库文件检查列表</param>
 /// <param name="Message">结果说明</param>
 internal sealed record RestoreDrillResult(
     string Id,
@@ -34,7 +33,7 @@ internal sealed record RestoreDrillResult(
     bool ManifestValid,
     int ExtractedFiles,
     RestoreDbCheck[] SqliteChecks,
-    RestoreDbCheck[] PostgresChecks,
+    RestoreDbCheck[] UnsupportedChecks,
     string Message);
 
 /// <summary>
@@ -167,7 +166,7 @@ internal sealed class Archives(string directory, Sources sources, BackupStore st
     }
 
     /// <summary>
-    /// 流式归档可读 SQLite/PostgreSQL 快照与匹配文件, 记录实际打包结果
+    /// 流式归档可读 SQLite 快照与匹配文件, 记录实际打包结果
     /// </summary>
     /// <param name="zip">内部压缩包</param>
     /// <param name="input">用户配置</param>
@@ -184,11 +183,17 @@ internal sealed class Archives(string directory, Sources sources, BackupStore st
         if (input.IncludeDatabases)
         {
             var available = sources.Databases();
-            var pgTargets = Sources.PostgresTargets();
-            if (input.SelectedDatabases?.Any(name => !available.ContainsKey(name) &&
-                !pgTargets.Any(t => "postgres/" + t.Name + ".dump" == name || t.Name == name)) == true)
+            if (input.SelectedDatabases is { Length: > 0 } requestedDatabases)
             {
-                throw new InvalidDataException();
+                if (requestedDatabases.Any(name => !available.ContainsKey(name)))
+                {
+                    throw new BadHttpRequestException("unsupported_database", 422);
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HARBOR_BACKUP_PG_TARGETS")) ||
+                     !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HARBOR_BACKUP_PG_URL")))
+            {
+                throw new BadHttpRequestException("unsupported_database", 422);
             }
             foreach (var (name, source) in available)
             {
@@ -217,36 +222,6 @@ internal sealed class Archives(string directory, Sources sources, BackupStore st
                 finally
                 {
                     File.Delete(tempDb);
-                }
-            }
-            foreach (var pg in pgTargets)
-            {
-                ct.ThrowIfCancellationRequested();
-                var entryRel = "postgres/" + pg.Name + ".dump";
-                if (input.SelectedDatabases is { Length: > 0 } selected &&
-                    !selected.Contains(entryRel) && !selected.Contains(pg.Name))
-                {
-                    continue;
-                }
-                var tempDump = Path.Combine(Root, $".pgdump-{Guid.NewGuid():N}.dump.tmp");
-                try
-                {
-                    if (!Sources.SnapshotPostgresToFile(pg, tempDump, ct))
-                    {
-                        ct.ThrowIfCancellationRequested();
-                        throw new BadHttpRequestException("postgres_snapshot_unavailable", 424);
-                    }
-                    var written = AddFileStream(zip, "databases/" + entryRel, tempDump, remaining, ct);
-                    if (written < 0)
-                    {
-                        throw new BadHttpRequestException("backup_too_large", 413);
-                    }
-                    remaining -= written;
-                    databases.Add(entryRel);
-                }
-                finally
-                {
-                    File.Delete(tempDump);
                 }
             }
         }
@@ -418,13 +393,14 @@ internal sealed class Archives(string directory, Sources sources, BackupStore st
     }
 
     /// <summary>
-    /// 在隔离临时目录中完整解压归档并执行清单与 SQLite/PostgreSQL 完整性演练
+    /// 在隔离临时目录中完整解压归档并执行清单与 SQLite 完整性演练
     /// </summary>
     /// <param name="id">备份标识</param>
     /// <param name="password">用户口令</param>
     /// <param name="english">是否返回英文说明</param>
     /// <returns>恢复演练报告</returns>
-    internal RestoreDrillResult VerifyRestore(string id, string? password, bool english)
+    /// <param name="inspect">在演练结束清理前核对隔离文件的内容</param>
+    internal RestoreDrillResult VerifyRestore(string id, string? password, bool english, Action<string>? inspect = null)
     {
         var item = store.Item(id);
         var drillRoot = Path.Combine(directory, "restore-drill-" + Guid.NewGuid().ToString("N"));
@@ -432,7 +408,7 @@ internal sealed class Archives(string directory, Sources sources, BackupStore st
         var extractDir = Path.Combine(drillRoot, "extracted");
         Directory.CreateDirectory(extractDir);
         var sqliteChecks = new List<RestoreDbCheck>();
-        var pgChecks = new List<RestoreDbCheck>();
+        var unsupportedChecks = new List<RestoreDbCheck>();
         var manifestValid = false;
         var extracted = 0;
 
@@ -525,23 +501,27 @@ internal sealed class Archives(string directory, Sources sources, BackupStore st
                             sqliteChecks.Add(new RestoreDbCheck(rel, false, "integrity_check_failed"));
                         }
                     }
-                    else if (ext == ".dump")
+                    else
                     {
-                        pgChecks.Add(VerifyPostgresDump(rel, file));
+                        unsupportedChecks.Add(new RestoreDbCheck(rel, false, "unsupported_database"));
                     }
                 }
             }
 
             var valid = manifestValid &&
                 sqliteChecks.All(c => c.Ok) &&
-                pgChecks.All(c => c.Ok);
+                unsupportedChecks.All(c => c.Ok);
+            if (valid)
+            {
+                inspect?.Invoke(extractDir);
+            }
             return new RestoreDrillResult(
                 item.Id,
                 valid,
                 manifestValid,
                 extracted,
                 sqliteChecks.ToArray(),
-                pgChecks.ToArray(),
+                unsupportedChecks.ToArray(),
                 valid
                     ? (english ? "Restore drill passed" : "恢复演练校验通过")
                     : (english ? "Restore drill detected integrity issues" : "恢复演练发现完整性异常"));
@@ -554,7 +534,7 @@ internal sealed class Archives(string directory, Sources sources, BackupStore st
                 manifestValid,
                 extracted,
                 sqliteChecks.ToArray(),
-                pgChecks.ToArray(),
+                unsupportedChecks.ToArray(),
                 english ? "Restore drill failed" : "恢复演练失败, 请检查归档与口令");
         }
         finally
@@ -569,67 +549,6 @@ internal sealed class Archives(string directory, Sources sources, BackupStore st
             catch (IOException)
             {
             }
-        }
-    }
-
-    /// <summary>
-    /// 检查提取后的 PostgreSQL 自定义快照文件头及可选 pg_restore 目录表
-    /// </summary>
-    /// <param name="name">归档相对名</param>
-    /// <param name="filePath">提取后的 dump 路径</param>
-    /// <returns>检查结果</returns>
-    private static RestoreDbCheck VerifyPostgresDump(string name, string filePath)
-    {
-        try
-        {
-            var header = new byte[5];
-            using (var stream = File.OpenRead(filePath))
-            {
-                if (stream.Length < 5)
-                {
-                    return new RestoreDbCheck(name, false, "dump_too_small");
-                }
-                stream.ReadExactly(header);
-            }
-            if (!header.AsSpan().SequenceEqual("PGDMP"u8))
-            {
-                return new RestoreDbCheck(name, false, "invalid_pgdmp_header");
-            }
-            if (!File.Exists("/usr/bin/pg_restore"))
-            {
-                return new RestoreDbCheck(name, false, "pg_restore_unavailable");
-            }
-            var start = new ProcessStartInfo("/usr/bin/pg_restore")
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                ArgumentList = { "--list", filePath }
-            };
-            using var proc = Process.Start(start);
-            if (proc == null)
-            {
-                return new RestoreDbCheck(name, false, "pg_restore_unavailable");
-            }
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            try
-            {
-                var stdoutTask = proc.StandardOutput.ReadToEndAsync(timeout.Token);
-                var stderrTask = proc.StandardError.ReadToEndAsync(timeout.Token);
-                Task.WhenAll(proc.WaitForExitAsync(timeout.Token), stdoutTask, stderrTask).GetAwaiter().GetResult();
-            }
-            catch (OperationCanceledException)
-            {
-                proc.Kill(true);
-                return new RestoreDbCheck(name, false, "pg_restore_timeout");
-            }
-            return proc.ExitCode == 0
-                ? new RestoreDbCheck(name, true, "pg_restore_list_ok")
-                : new RestoreDbCheck(name, false, "pg_restore_list_failed");
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
-        {
-            return new RestoreDbCheck(name, false, "dump_check_failed");
         }
     }
 

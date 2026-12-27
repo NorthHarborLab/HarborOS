@@ -479,6 +479,61 @@ public sealed class CryptoAndGovernanceTests
             Assert.Equal("consent_expired", expiredErr);
             Assert.Equal("expired", expired!.Status);
 
+            await coreDb.ExecuteWriteAsync("""
+                INSERT INTO accounts(id,username,display_name,password_hash,is_admin,created_at_ms,updated_at_ms)
+                  VALUES(11,'operator','operator','none',1,1,1);
+                INSERT INTO installed_apps(app_id,name,active_version,enabled,has_backend,publisher_key_id,manifest_json,installed_at_ms,updated_at_ms) VALUES('writer','Writer','1',1,1,'publisher','{}',1,1);
+                INSERT INTO app_capability_grants VALUES('writer','workspace.rw',11,1);
+                """);
+            var export = new ApprovedExport("writer", "1", "task-1", "report", "sample");
+            var ticket = await service.CreateConsentTicketAsync(new CreateConsentTicketRequest(
+                "export.create", export.Digest(11), "Report", "test"), 11, "operator", "local");
+            var exportId = SnowflakeId.Parse(ticket.Id);
+            Assert.False(await service.ExecuteExportAsync(exportId, 11, export, tempDir, default));
+            await service.DecideConsentTicketAsync(ticket.Id, true, new DecideConsentTicketRequest("ok"), 10, "admin", "local");
+            Assert.False(await service.ExecuteExportAsync(exportId, 11, export with { Content = "changed" }, tempDir, default));
+            Assert.False(await service.ExecuteExportAsync(exportId, 12, export, tempDir, default));
+            await coreDb.ExecuteWriteAsync("UPDATE installed_apps SET active_version='2' WHERE app_id='writer'");
+            Assert.False(await service.ExecuteExportAsync(exportId, 11, export, tempDir, default));
+            await coreDb.ExecuteWriteAsync("UPDATE installed_apps SET active_version='1' WHERE app_id='writer'");
+            var target = Path.Combine(tempDir, "11", "writer", "report.txt");
+            Assert.False(File.Exists(target));
+            var attempts = await Task.WhenAll(
+                service.ExecuteExportAsync(exportId, 11, export, tempDir, default),
+                service.ExecuteExportAsync(exportId, 11, export, tempDir, default));
+            Assert.Single(attempts, result => result);
+            Assert.False(await service.ExecuteExportAsync(exportId, 11, export, tempDir, default));
+            Assert.Equal("sample", await File.ReadAllTextAsync(target));
+
+            // 模拟原子移动完成后未收到回执, 再次提交只能确认而不能改写
+            await coreDb.ExecuteWriteAsync("UPDATE governance_consent_tickets SET status='executing' WHERE id=$id",
+                p => p.AddWithValue("$id", exportId));
+            var timestamp = File.GetLastWriteTimeUtc(target);
+            Assert.True(await service.ExecuteExportAsync(exportId, 11, export, tempDir, default));
+            Assert.Equal(timestamp, File.GetLastWriteTimeUtc(target));
+            await coreDb.ExecuteWriteAsync("UPDATE governance_consent_tickets SET status='executing' WHERE id=$id",
+                p => p.AddWithValue("$id", exportId));
+            await File.WriteAllTextAsync(target, "changed externally");
+            Assert.False(await service.ExecuteExportAsync(exportId, 11, export, tempDir, default));
+            Assert.Equal("changed externally", await File.ReadAllTextAsync(target));
+            File.Delete(target);
+            Assert.False(await service.ExecuteExportAsync(exportId, 11, export, tempDir, default));
+            Assert.False(File.Exists(target));
+
+            var reversible = export with { TaskId = "task-2", Name = "undo" };
+            var second = await service.CreateConsentTicketAsync(new CreateConsentTicketRequest(
+                "export.create", reversible.Digest(11), "Report", "test"), 11, "operator", "local");
+            var secondId = SnowflakeId.Parse(second.Id);
+            await service.DecideConsentTicketAsync(second.Id, true, new DecideConsentTicketRequest("ok"), 10, "admin", "local");
+            Assert.True(await service.ExecuteExportAsync(secondId, 11, reversible, tempDir, default));
+            Assert.False(await service.RollbackExportAsync(secondId, 12, reversible, tempDir, default));
+            Assert.False(await service.RollbackExportAsync(secondId, 11, export, tempDir, default));
+            Assert.True(await service.RollbackExportAsync(secondId, 11, reversible, tempDir, default));
+            Assert.False(await service.RollbackExportAsync(secondId, 11, reversible, tempDir, default));
+            Assert.False(await service.ExecuteExportAsync(secondId, 11, reversible, tempDir, default));
+            Assert.False(File.Exists(Path.Combine(tempDir, "11", "writer", "undo.txt")));
+            Assert.Equal("sample", await File.ReadAllTextAsync(Path.Combine(tempDir, "11", "writer", $".{secondId}.reverted")));
+
             var chainCheck = await auditStore.VerifyChainAsync("2026-04");
             Assert.True(chainCheck.IsValid);
             Assert.True(chainCheck.VerifiedCount >= 10);

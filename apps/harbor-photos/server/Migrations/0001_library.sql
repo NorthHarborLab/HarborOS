@@ -1,0 +1,23 @@
+CREATE TABLE sources(
+  id TEXT PRIMARY KEY, account INTEGER NOT NULL, expires INTEGER NOT NULL,
+  epoch INTEGER NOT NULL DEFAULT 0, lease INTEGER NOT NULL DEFAULT 0,
+  due INTEGER NOT NULL DEFAULT 0, failures INTEGER NOT NULL DEFAULT 0,
+  queued INTEGER NOT NULL DEFAULT (unixepoch('subsec')*1000),
+  cursor TEXT NOT NULL DEFAULT 'start', revision INTEGER NOT NULL DEFAULT 0, completed INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE assets(
+  asset_id INTEGER PRIMARY KEY, source TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+  path TEXT NOT NULL, version TEXT NOT NULL, fingerprint TEXT, UNIQUE(source,path), UNIQUE(source,path,version)
+);
+CREATE TABLE annotations(
+  source TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+  path TEXT NOT NULL, album TEXT, tags TEXT, favorite INTEGER NOT NULL DEFAULT 0, correction TEXT,
+  PRIMARY KEY(source,path)
+) WITHOUT ROWID;
+CREATE TABLE progress(
+  id INTEGER PRIMARY KEY CHECK(id=1), position INTEGER NOT NULL, resyncs INTEGER NOT NULL,
+  updated INTEGER NOT NULL
+);
+CREATE TABLE cleanup(
+  id TEXT PRIMARY KEY, cleared INTEGER NOT NULL
+);

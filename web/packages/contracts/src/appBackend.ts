@@ -45,6 +45,8 @@ export type DesktopAppBackendMethod = "appBackend.request" | "appBackend.createS
 
 /** 系统文件选择器的起始位置与文件类型筛选。 */
 export interface DesktopFileDialogOptions {
+  /** 选择目录时单独确认三十天只读后台元数据索引授权 */
+  backgroundIndex?: boolean;
   title?: string;
   initialPath?: string;
   accept?: string[];

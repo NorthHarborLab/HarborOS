@@ -15,12 +15,27 @@ public sealed partial class AppProcessSupervisor
     /// </summary>
     /// <param name="Identity">已降权剥离 Sudo 状态的任务执行身份</param>
     /// <param name="ExpiresAtMs">任务委派过期 UTC 毫秒时间戳</param>
-    private sealed record DelegatedCallerEntry(HarborCallerIdentity Identity, long ExpiresAtMs);
+    /// <param name="TaskId">显式绑定的业务任务, 为空时不得调用付费渠道</param>
+    private sealed record DelegatedCallerEntry(HarborCallerIdentity Identity, long ExpiresAtMs, string? TaskId);
 
     /// <summary>
     /// 开发预览仅在当前内核实例有效
     /// </summary>
     internal ConcurrentDictionary<string, HarborDevSessionRequest> DevSessions { get; } = new();
+
+    /// <summary>
+    /// 仅使用已登记的业务任务编号归集费用, 不持久化任务令牌
+    /// </summary>
+    /// <param name="app">调用应用</param>
+    /// <param name="headers">内核签发的请求身份</param>
+    /// <returns>后台任务计费范围, 缺少明确委托时为空</returns>
+    internal string? BillingTask(string app, IHeaderDictionary headers)
+    {
+        var token = headers[HarborAppHost.HeaderDelegatedTaskToken].ToString();
+        return ResolveCaller(app, headers) is { AccountId: > 0 } &&
+            delegatedCallers.TryGetValue((app, token), out var entry) && entry.TaskId is { Length: > 0 } id
+            ? $"task:{app}:{id}" : null;
+    }
 
     /// <summary>
     /// 保存请求期间可核验的活跃调用者
@@ -39,7 +54,8 @@ public sealed partial class AppProcessSupervisor
     /// <param name="taskToken">后台任务令牌</param>
     /// <param name="caller">原始已认证调用者</param>
     /// <param name="ttl">委派有效时长</param>
-    internal void RegisterDelegatedCaller(string app, string taskToken, HarborCallerIdentity caller, TimeSpan ttl)
+    /// <param name="taskId">可选且由内核指定的业务任务编号</param>
+    internal void RegisterDelegatedCaller(string app, string taskToken, HarborCallerIdentity caller, TimeSpan ttl, string? taskId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(app);
         ArgumentException.ThrowIfNullOrWhiteSpace(taskToken);
@@ -48,7 +64,7 @@ public sealed partial class AppProcessSupervisor
         ArgumentOutOfRangeException.ThrowIfLessThan(ttl, TimeSpan.FromMilliseconds(1));
         var safeTtlMs = Math.Min((long)ttl.TotalMilliseconds, 86_400_000L);
         var scoped = caller with { SudoActive = false, TraceId = taskToken };
-        delegatedCallers[(app, taskToken)] = new DelegatedCallerEntry(scoped, Now + safeTtlMs);
+        delegatedCallers[(app, taskToken)] = new DelegatedCallerEntry(scoped, Now + safeTtlMs, taskId);
     }
 
     /// <summary>
@@ -154,7 +170,7 @@ public sealed partial class AppProcessSupervisor
     /// <summary>
     /// 记录最近一次重启和下一次尝试时间
     /// </summary>
-    private readonly Dictionary<string, (int Delay, long Next)> retries = new();
+    private readonly ConcurrentDictionary<string, (int Delay, long Next)> retries = new();
 
     /// <summary>
     /// 安装期间暂时禁止自动唤醒
@@ -169,7 +185,12 @@ public sealed partial class AppProcessSupervisor
     internal IDisposable PauseDaemon(string appId)
     {
         paused[appId] = 1;
-        return new PauseScope(() => paused.TryRemove(appId, out _));
+        return new PauseScope(() =>
+        {
+            // 计划内的停机不应让新版本继承上一实例的崩溃退避
+            retries.TryRemove(appId, out _);
+            paused.TryRemove(appId, out _);
+        });
     }
 
     /// <summary>

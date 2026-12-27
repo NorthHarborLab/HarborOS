@@ -16,7 +16,7 @@ namespace Harbor.Kernel.Tests;
 /// <summary>
 /// 验证 M3 .hpkg 签名校验安装, :82 静态沙箱隔离, 双 UDS 按需冷启动唤醒, 系统能力网关动态授权与卸载闭环
 /// </summary>
-public sealed class M3PackageRuntimeTests : IAsyncDisposable
+public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
 {
     /// <summary>
     /// 隔离测试数据根目录
@@ -34,10 +34,16 @@ public sealed class M3PackageRuntimeTests : IAsyncDisposable
     private HttpClient? _client;
 
     /// <summary>
+    /// 保持逐用例按需创建宿主
+    /// </summary>
+    /// <returns>已完成的初始化任务</returns>
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    /// <summary>
     /// 停止测试宿主及全部按需唤醒的软件包进程并清理临时目录
     /// </summary>
     /// <returns>异步清理任务</returns>
-    public async ValueTask DisposeAsync()
+    public async Task DisposeAsync()
     {
         _client?.Dispose();
         if (_app is not null)
@@ -145,6 +151,120 @@ public sealed class M3PackageRuntimeTests : IAsyncDisposable
         await SendRawAsync("system/apps/hello-uds", null, 204, "DELETE");
         using var afterUninstall = await rawClient.GetAsync("http://192.168.1.232:82/packages/hello-uds/1.0.0/index.html");
         Assert.Equal(HttpStatusCode.NotFound, afterUninstall.StatusCode);
+    }
+
+    /// <summary>
+    /// 核验预算管理需要在场提权, 未知账单只能核销一次且取消的审批不能执行
+    /// </summary>
+    /// <returns>异步接口测试任务</returns>
+    [Fact]
+    public async Task BudgetReconciliationAndConsentCancellationAreSingleUse()
+    {
+        await StartKernelAsync();
+        const string policy = """{"scopeKey":"global","dailyLimitUsd":"2.50","maxOutputTokens":200,"maxConcurrency":2,"updatedAtMs":0}""";
+        await SendRawAsync("system/ai/budgets", policy, 403, "PUT");
+        await SendJsonAsync("auth/sudo", """{"password":"password123"}""");
+        await SendRawAsync("system/ai/budgets", policy, 204, "PUT");
+        await SendRawAsync("system/ai/cli-reservations", """{"engine":"local","model":"test","ceilingUsd":"0.3"}""", 204, "PUT");
+        var ai = _app!.Services.GetRequiredKeyedService<Harbor.Sqlite.SqliteDatabase>("Ai");
+        var id = Harbor.Sqlite.SnowflakeId.NewId();
+        await ai.ExecuteWriteAsync("""
+            INSERT INTO ai_invocations(id,account_id,caller_source,model_logical_name,upstream_model,prompt_tokens,
+              completion_tokens,cost_decimal,duration_ms,status,created_at_ms)
+            VALUES($id,1,'app:writer','test','test',1,1,'2.50',1,'unconfirmed',1)
+            """, p => p.AddWithValue("$id", id));
+        var path = $"system/ai/budgets/{id}/settlement";
+        await SendRawAsync(path, """{"cost":"0.25"}""", 204, "PUT");
+        await SendRawAsync(path, """{"cost":"0.45"}""", 409, "PUT");
+        Assert.Equal("0.25", await ai.QueryScalarStringAsync(
+            "SELECT cost_decimal FROM ai_invocations WHERE id=$id", p => p.AddWithValue("$id", id)));
+        const string export = """{"appId":"writer","version":"1","taskId":"export-1","name":"report","content":"test"}""";
+        var proposal = await SendJsonAsync("governance/exports", export, 201);
+        var route = $"governance/consents/{proposal.GetProperty("id").GetString()}";
+        await SendRawAsync(route + "/cancel", "{}", 204);
+        await SendRawAsync(route + "/export", export, 409);
+
+        var core = _app.Services.GetRequiredService<Harbor.Sqlite.SqliteDatabase>();
+        await core.ExecuteWriteAsync("""
+            INSERT INTO installed_apps(app_id,name,active_version,enabled,has_backend,publisher_key_id,manifest_json,installed_at_ms,updated_at_ms)
+            VALUES('writer','Writer','1',1,1,'test','{}',1,1);
+            INSERT INTO app_capability_grants VALUES('writer','workspace.rw',1,1);
+            """);
+        var accepted = await SendJsonAsync("governance/exports", export, 201);
+        route = $"governance/consents/{accepted.GetProperty("id").GetString()}";
+        await SendRawAsync(route + "/approve", """{"reason":"test"}""");
+        await SendRawAsync(route + "/export", export, 204);
+        await SendRawAsync(route + "/export", export, 409);
+        await SendRawAsync(route + "/export/rollback", export, 204);
+        await SendRawAsync(route + "/export/rollback", export, 409);
+        Assert.Equal(1, await core.QueryScalarInt64Async("SELECT count(*) FROM export_receipts WHERE rolled_back=1"));
+    }
+
+    /// <summary>
+    /// 验证签名常驻后台包没有桌面入口且禁用后停止, 同时拒绝缺少必要入口的包
+    /// </summary>
+    /// <returns>异步测试任务</returns>
+    [Fact]
+    public async Task SignedDaemonWithoutWebIsManagedButHidden()
+    {
+        var (pub, key) = PackageSigner.GenerateKeyPair();
+        BuildPythonUdsFullStackHpkg(key, pub);
+        var root = Path.Combine(_tempDir, "pkg-src");
+        Directory.Delete(Path.Combine(root, "web"), true);
+        using var archive = new MemoryStream();
+        Assert.Throws<InvalidOperationException>(() => HpkgArchiveBuilder.PackDirectory(root, archive, key, pub));
+        var manifest = Path.Combine(root, "manifest.json");
+        var node = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(manifest))!.AsObject();
+        node.Remove("webEntry");
+        node.Remove("defaultSize");
+        node.Remove("minSize");
+        node["backend"] = new System.Text.Json.Nodes.JsonObject
+        {
+            ["entrypoint"] = "hello-server",
+            ["lifecycle"] = "daemon",
+            ["headless"] = true
+        };
+        File.WriteAllText(manifest, node.ToJsonString());
+        archive.SetLength(0);
+        HpkgArchiveBuilder.PackDirectory(root, archive, key, pub);
+        archive.Position = 0;
+        Assert.Throws<InvalidOperationException>(() => HpkgArchiveBuilder.VerifyAndExtractSplit(
+            archive, PackageSigner.GenerateKeyPair().Item1, Path.Combine(root, "public"), Path.Combine(root, "private")));
+        archive.Position = 0;
+        HpkgArchiveBuilder.VerifyAndExtractSplit(archive, pub, Path.Combine(_tempDir, "public"), Path.Combine(_tempDir, "private"));
+        node["version"] = "1.1.0";
+        File.WriteAllText(manifest, node.ToJsonString());
+        using var update = new MemoryStream();
+        HpkgArchiveBuilder.PackDirectory(root, update, key, pub);
+        File.Delete(Path.Combine(root, "server", "linux-x64", "hello-server"));
+        Assert.Throws<InvalidOperationException>(() => HpkgArchiveBuilder.PackDirectory(root, Stream.Null, key, pub));
+
+        await StartKernelAsync();
+        await SendJsonAsync("auth/sudo", """{"password":"password123"}""");
+        await SendJsonAsync("system/apps/publishers", JsonSerializer.Serialize(
+            new Harbor.Kernel.Contracts.TrustPublisherInput("Lab", pub),
+            Harbor.Kernel.Contracts.KernelJsonContext.Default.TrustPublisherInput), 201);
+        await SendJsonAsync("system/apps/install",
+            $$"""{"fileName":"hello-uds-1.0.0.hpkg","contentBase64":"{{Convert.ToBase64String(archive.ToArray())}}","grantedCapabilities":["notifications.send"]}""", 201);
+        var catalog = await SendJsonAsync("desktop/catalog");
+        Assert.DoesNotContain(catalog.GetProperty("items").EnumerateArray(), item => item.GetProperty("id").GetString() == "hello-uds");
+        await StartKernelAsync(restart: true);
+        var supervisor = _app!.Services.GetRequiredService<AppProcessSupervisor>();
+        Assert.NotNull(supervisor.GetSessionSnapshot("hello-uds"));
+        await SendJsonAsync("auth/sudo", """{"password":"password123"}""");
+        Assert.Equal("admin", (await SendJsonAsync("apps/hello-uds/echo")).GetProperty("caller").GetString());
+        foreach (var (version, source) in new[] { ("1.1.0", update), ("1.0.0", archive) })
+        {
+            await SendJsonAsync("system/apps/install",
+                $$"""{"fileName":"hello-uds-{{version}}.hpkg","contentBase64":"{{Convert.ToBase64String(source.ToArray())}}","grantedCapabilities":["notifications.send"]}""", 201);
+            var context = (await SendJsonAsync("apps/hello-uds/echo")).GetProperty("sdkContext");
+            Assert.Equal(version, context.GetProperty("version").GetString());
+        }
+        await SendJsonAsync("system/apps/hello-uds", """{"enabled":false,"grantedCapabilities":[]}""", 200, "PUT");
+        var installed = (await SendJsonAsync("system/apps/overview")).GetProperty("installed").EnumerateArray()
+            .Single(item => item.GetProperty("appId").GetString() == "hello-uds");
+        Assert.Equal("stopped", installed.GetProperty("runtimeState").GetString());
+        await SendRawAsync("system/apps/hello-uds", null, 204, "DELETE");
     }
 
     /// <summary>
@@ -485,14 +605,23 @@ public sealed class M3PackageRuntimeTests : IAsyncDisposable
     /// 启动测试微内核并引导初始管理员会话
     /// </summary>
     /// <param name="customHostBridge">可选注入的模拟宿主机守护桥接</param>
+    /// <param name="restart">是否关闭前一实例并复用原始数据目录</param>
     /// <returns>异步启动任务</returns>
-    private async Task StartKernelAsync(IHarborHostBridge? customHostBridge = null)
+    private async Task StartKernelAsync(IHarborHostBridge? customHostBridge = null, bool restart = false)
     {
+        if (restart)
+        {
+            _client!.Dispose();
+            await _app!.StopAsync();
+            await _app.DisposeAsync();
+        }
         _app = await KernelApplication.BuildInitializedAsync(
             [],
             opts =>
             {
                 opts.DataDirectory = _tempDir;
+                opts.HostAgentSocketPath = Path.Combine(_tempDir, "test-agent.sock");
+                opts.AutoSyncLinuxUsersOnStartup = false;
             },
             bindKestrelPorts: false,
             configureBuilder: b =>
@@ -508,8 +637,9 @@ public sealed class M3PackageRuntimeTests : IAsyncDisposable
         _client.BaseAddress = new Uri("http://192.168.1.232:81/api/");
         _client.DefaultRequestHeaders.Add("Origin", "http://192.168.1.232:81");
         await SendJsonAsync(
-            "auth/bootstrap",
-            """{"username":"admin","displayName":"OS Admin","password":"password123"}""");
+            restart ? "auth/login" : "auth/bootstrap",
+            restart ? """{"username":"admin","password":"password123"}""" :
+                """{"username":"admin","displayName":"OS Admin","password":"password123"}""");
     }
 
     /// <summary>

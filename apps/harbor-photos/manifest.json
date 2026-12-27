@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "harbor-photos",
+  "version": "0.1.0",
+  "name": "相册",
+  "description": "管理已授权的照片目录和本地索引",
+  "icon": "lucide:images",
+  "webEntry": "index.html",
+  "defaultSize": { "width": 1080, "height": 720 },
+  "minSize": { "width": 560, "height": 420 },
+  "backend": { "entrypoint": "harbor-photos-server", "lifecycle": "daemon" },
+  "capabilities": ["db.sqlite", "service.local-files.sources", "tasks.write"],
+  "locales": {
+    "zh-CN": { "name": "相册", "description": "管理已授权的照片目录和本地索引" },
+    "en-US": { "name": "Photos", "description": "Manage photo sources and the local index" }
+  }
+}

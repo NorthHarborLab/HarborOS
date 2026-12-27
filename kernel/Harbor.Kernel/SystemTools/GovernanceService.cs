@@ -52,7 +52,7 @@ public sealed record GovernanceBreakGlassContext(
 /// <param name="monotonicClockMs">可选单调毫秒时钟提供器</param>
 /// <param name="utcClock">可选 UTC 时钟提供器</param>
 /// <param name="breakGlassPredicate">可选应急旁路授权判定函数</param>
-internal sealed class GovernanceService(
+internal sealed partial class GovernanceService(
     SqliteDatabase coreDb,
     RollingAuditStore auditStore,
     GovernancePolicyOptions? policy = null,

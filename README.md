@@ -80,9 +80,9 @@
 
 ## 内置套件与官方 `.hpkg` 生态
 
-### 1. 七款官方全栈生产力套件（独立 `.hpkg`）
+### 1. 八款官方全栈生产力套件（独立 `.hpkg`）
 
-七款套件独立安装，后端生命周期由各自的清单决定。
+八款套件独立安装，后端生命周期由各自的清单决定。
 
 | 应用 | 核心功能 |
 | --- | --- |
@@ -92,6 +92,7 @@
 | **Harbor DB** | 多引擎数据库客户端：管理 SQLite、PostgreSQL、MySQL 与 Redis，表结构浏览、SQL 查询与键值编辑 |
 | **Harbor ApiMan** | 接口调试工作台：集合与环境变量管理，支持 HTTP、SSE 与 WebSocket 调试及 `.http` 导入导出 |
 | **Harbor Ladder** | 宿主机应用分流编排：策略规则集、节点订阅、DNS 探测与受控 TUN 代理编排 |
+| **Harbor Photos** | 用户显式授权本地目录，后台索引图片元数据，按文件名和路径搜索，解除授权保留原件 |
 | **Harbor DevKit** | 官方全栈 SDK 示例包：演示私有数据持久化、桌面小组件、文件关联与系统能力桥接 |
 
 ### 2. 二十二项内置系统应用（受保护系统 `.hpkg`，支持在线升级与出厂回退）
@@ -181,7 +182,7 @@ sudo bash deploy/kiosk-optional/install-debian-kiosk.sh wayland
 | `sdk/` | 面向 `.hpkg` 全栈软件的 `Harbor.AppSdk` 与 ECDSA P-256 / SHA-256 签名打包工具 `Harbor.Packager` |
 | `web/` | Vue 3 桌面 Shell（`apps/shell`）、共享 UI/协议/存储包（`packages/*`）及前端自动化测试 |
 | `apps/system/` | 22 项内置系统 `.hpkg` 软件包源码与打包脚本 |
-| `apps/harbor-*/` | 物理隔离的 7 款官方全栈 `.hpkg` 软件包（`harbor-code`、`harbor-agent`、`harbor-docker`、`harbor-db`、`harbor-apiman`、`harbor-ladder`、`harbor-devkit`） |
+| `apps/harbor-*/` | 物理隔离的 8 款官方全栈 `.hpkg` 软件包（`harbor-code`、`harbor-agent`、`harbor-docker`、`harbor-db`、`harbor-apiman`、`harbor-ladder`、`harbor-devkit`、`harbor-photos`） |
 | `deploy/` | `systemd` 后台服务单元与可选 `kiosk-optional/` 开机桌面安装脚本 |
 | `tests/` | 内核、SQLite 迁移、密码学、三源网关与 `.hpkg` 运行时自动化测试 |
 | `docs/` | [文档索引](docs/README.md)、[工程手册](docs/engineering.md) 与 [前端 UI 设计规范](docs/ui-design-system.md) |

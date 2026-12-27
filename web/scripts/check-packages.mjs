@@ -12,6 +12,11 @@ const archive = "harbor-desktop-sdk-" + version + ".tgz";
 const sdk = readFileSync(".artifacts/sdk/npm/" + archive);
 
 function checkApplication(root, id) {
+  const manifest = JSON.parse(readFileSync(resolve(root, "manifest.json"), "utf8"));
+  if (manifest.headless === true || manifest.backend?.headless === true) {
+    if (!manifest.backend?.entrypoint) errors.push(id + " 缺少后端入口");
+    if (!manifest.webEntry) return;
+  }
   const directory = resolve(root, "web");
   const pkg = JSON.parse(readFileSync(resolve(directory, "package.json"), "utf8"));
   const dependency =
@@ -39,6 +44,7 @@ const other = new Set([
   "harbor-devkit",
   "harbor-docker",
   "harbor-ladder",
+  "harbor-photos",
 ]);
 for (const path of globSync("apps/*/manifest.json")) {
   const { id } = JSON.parse(readFileSync(path, "utf8"));

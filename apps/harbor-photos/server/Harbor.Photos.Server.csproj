@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <AssemblyName>harbor-photos-server</AssemblyName>
+    <RootNamespace>Harbor.Photos.Server</RootNamespace>
+    <PublishAot>true</PublishAot>
+    <EnableRequestDelegateGenerator>true</EnableRequestDelegateGenerator>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Migrations/*.sql" />
+    <InternalsVisibleTo Include="Harbor.Photos.Server.Tests" />
+    <PackageReference Include="Harbor.AppSdk" Version="0.2.0-dev.2" />
+    <PackageReference Include="Harbor.Sqlite" Version="0.2.0-dev.2" />
+    <PackageReference Include="Harbor.Vector" Version="0.1.0-dev.2" />
+  </ItemGroup>
+</Project>

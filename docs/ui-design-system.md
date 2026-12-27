@@ -251,7 +251,7 @@ button > svg,
 ### 6.1 唯一图标源、专属应用图标与描边规范
 
 - **常规界面图标源**：`lucide-vue-next`（规范键名 `lucide:<kebab-name>`，由 `AppIcon.vue` 与 `menuIcons.ts` 统一按需加载），用于按钮、输入框前缀、工具栏、窗口控制与常规菜单项。
-- **桌面应用专属扁平几何矢量图标**：为 22 项系统 `.hpkg` 软件包、7 款官方全栈套件及桌面内置小工具提供独立设计的现代扁平风格矢量图标（规范键名 `harbor:<app-id>`，由 `web/packages/ui/src/appIcons.ts` 与 `web/packages/ui/src/icons/` 统一注册与渲染；采用 `64×64` 纯色圆角底板与 2–3 层纯平色面几何图形，零渐变、零高光、零描边与假阴影），在桌面大磁贴、开始菜单、文件夹预览/弹窗、任务栏、标题栏与软件中心全尺寸呈现。
+- **桌面应用专属扁平几何矢量图标**：为 22 项系统 `.hpkg` 软件包、8 款官方独立应用及桌面内置小工具提供独立设计的现代扁平风格矢量图标（规范键名 `harbor:<app-id>`，由 `web/packages/ui/src/appIcons.ts` 与 `web/packages/ui/src/icons/` 统一注册与渲染；采用 `64×64` 纯色圆角底板与 2–3 层纯平色面几何图形，零渐变、零高光、零描边与假阴影），在桌面大磁贴、开始菜单、文件夹预览/弹窗、任务栏、标题栏与软件中心全尺寸呈现。
 - **包内自定义图标资源**：`.hpkg` 应用包支持在 `manifest.json` 的 `icon` 字段声明 `harbor:<app-id>`、`lucide:<name>` 或包内相对路径 `.svg` / `.png` / `.webp` 资源，由 `sdk/Harbor.Packager` 与 `kernel/Harbor.Kernel` 校验路径安全与同包源绑定后，经 `:82` 静态沙箱下发并在桌面全场景渲染。
 - **语义匹配原则**：按应用/菜单名称选择明确语义图标，禁止随意填充无关图标。
 
@@ -416,14 +416,14 @@ input[type="radio"] {
 
 ## 9. 实现入口与复查范围
 
-以下入口用于复查桌面 Shell、22 项系统 `.hpkg` 软件包与 7 款官方全栈套件的视觉规范落地情况。
+以下入口用于复查桌面 Shell、22 项系统 `.hpkg` 软件包与 8 款官方独立应用的视觉规范落地情况。[相册](../apps/harbor-photos/manifest.json)目前使用 `lucide:images`，专属图标仍待补齐。
 
 | 范围 | 实现 | 复查重点 |
 | --- | --- | --- |
 | 主题 | [theme.css](../web/packages/ui/src/theme.css)、[theme.ts](../web/packages/ui/src/theme.ts)、[EnumTag](../web/packages/ui/src/EnumTag.vue) | 明暗切换、前景对比度、硬编码色值 |
 | 窗口与控件 | [shared.css](../web/shared.css)、[WindowControls](../web/packages/ui/src/WindowControls.vue)、[Shell 样式](../web/apps/shell/src/styles.css) | 标题、按钮悬停、焦点和任务栏层级 |
 | Shell 浮层与动效 | [MicaOverlayHost](../web/apps/shell/src/components/MicaOverlayHost.vue)、[CompanionCapsule](../web/apps/shell/src/components/CompanionCapsule.vue)、[useMotion](../web/packages/ui/src/useMotion.ts)、[MotionTransition](../web/packages/ui/src/MotionTransition.vue)、[interaction](../web/packages/ui/src/interaction.ts) | 减少动效、组件卸载清理、合成属性与零按键内容采集 |
-| 软件包范围 | [apps/system/](../apps/system/)（22 项系统包）、`apps/harbor-*`（7 款官方全栈套件） | 逐包检查主题订阅、最小尺寸、多语言词条与纯 HTTP 兼容性 |
+| 软件包范围 | [apps/system/](../apps/system/)（22 项系统包）、`apps/harbor-*`（8 款官方独立应用） | 逐包检查主题订阅、最小尺寸、多语言词条与纯 HTTP 兼容性 |
 
 ---
 

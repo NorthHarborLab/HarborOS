@@ -11,12 +11,16 @@ for project in "$root"/tests/*.csproj; do
   dotnet test "$project" -c Release --no-restore
 done
 bash "$root/build-hpkg.sh"
-(
-  cd "$root/web"
-  pnpm run typecheck
-  pnpm run lint
-  pnpm run test
-)
+has_web=$(node -e 'const m=JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8"));
+  console.log((m.headless === true || m.backend?.headless === true) && !m.webEntry ? "no" : "yes")' "$1")
+if [[ "$has_web" == yes ]]; then
+  (
+    cd "$root/web"
+    pnpm run typecheck
+    pnpm run lint
+    pnpm run test
+  )
+fi
 args=()
 if [[ "$root" == apps/system/* ]]; then
   args+=(--system-id "$id")

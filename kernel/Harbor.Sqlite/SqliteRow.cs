@@ -94,6 +94,22 @@ public readonly ref struct SqliteRow
         IsNull(ordinal) ? null : GetString(ordinal);
 
     /// <summary>
+    /// 仅在同步回调内借用当前列的二进制内容, 禁止回调移动读取器
+    /// </summary>
+    /// <typeparam name="T">调用方传入的状态</typeparam>
+    /// <param name="ordinal">从零开始的二进制列序号</param>
+    /// <param name="state">当前行的处理状态</param>
+    /// <param name="consume">返回之前完成消费的同步回调</param>
+    public void VisitBlob<T>(int ordinal, T state, System.Buffers.ReadOnlySpanAction<byte, T> consume)
+    {
+        if (ordinal < 0 || ordinal >= reader.FieldCount || reader.IsDBNull(ordinal))
+        {
+            throw new ArgumentOutOfRangeException(nameof(ordinal));
+        }
+        consume(SQLitePCL.raw.sqlite3_column_blob(reader.Handle, ordinal), state);
+    }
+
+    /// <summary>
     /// 读取二进制数据
     /// </summary>
     /// <param name="ordinal">从零开始的列序号</param>

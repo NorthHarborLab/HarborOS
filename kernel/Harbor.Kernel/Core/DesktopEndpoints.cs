@@ -133,7 +133,8 @@ internal sealed partial class CoreApi
                 continue;
             }
 
-            if (manifest == null || string.IsNullOrWhiteSpace(manifest.WebEntry))
+            if (manifest == null || manifest.Headless || manifest.Backend?.Headless == true ||
+                string.IsNullOrWhiteSpace(manifest.WebEntry))
             {
                 continue;
             }

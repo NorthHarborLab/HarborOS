@@ -240,6 +240,22 @@ if system_id:
     approved = approved and policy_fields(manifest) == policy_fields(expected)
     add_check("system_policy", approved, f"System package policy: {system_id}")
 
+if isinstance(manifest, dict):
+    backend = manifest.get("backend")
+    headless = manifest.get("headless") is True or (
+        isinstance(backend, dict) and backend.get("headless") is True)
+    if backend is not None or headless:
+        entry = backend.get("entrypoint") if isinstance(backend, dict) else None
+        path = os.path.join(target_dir, "server", "linux-x64", entry) if isinstance(entry, str) else ""
+        valid = bool(path and entry and os.path.basename(entry) == entry and os.path.isfile(path)
+                     and not os.path.islink(path) and os.path.getsize(path) > 0)
+        add_check("backend_entry", valid, "Check declared linux-x64 backend")
+    web = manifest.get("webEntry")
+    if not headless or web:
+        valid = bool(isinstance(web, str) and web and not web.startswith("/") and ".." not in web.split("/")
+                     and os.path.isfile(os.path.join(target_dir, "web", web)))
+        add_check("web_entry", valid, "Check declared web entry")
+
 # Resolve effective mode
 effective_mode = requested_mode
 if effective_mode == "auto":

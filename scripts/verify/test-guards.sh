@@ -53,6 +53,9 @@ rm "$work/Probe.cs"
 
 forge=scripts/verify/forge-sandbox-verify.sh
 cp apps/system/host-disks/manifest.json "$work/"
+reject bash "$forge" "$work" --system-id host-disks
+mkdir "$work/web"
+echo "<!doctype html>" > "$work/web/index.html"
 echo 'const label = "Quartz Cron"' > "$work/info.js"
 bash "$forge" "$work" --system-id host-disks >/dev/null
 reject bash "$forge" "$work"

@@ -18,7 +18,7 @@ export interface FileDialog {
   options: DesktopSaveFileDialogOptions;
   places(): Promise<DesktopLocalFilePlaces>;
   entries(path: string, page: number, showHidden: boolean): Promise<DesktopLocalFileList>;
-  confirm(paths: string[]): Promise<void>;
+  confirm(paths: string[], preview?: boolean): Promise<void>;
   cancel(): void;
 }
 
@@ -66,7 +66,7 @@ export function createFileDialogs() {
               { method: "GET", signal: session },
             );
           },
-          async confirm(paths) {
+          async confirm(paths, preview = false) {
             check();
             if (session.aborted || !paths.length || (mode !== "openFiles" && paths.length !== 1))
               return;
@@ -83,6 +83,12 @@ export function createFileDialogs() {
                         appId,
                         path,
                         isDirectory,
+                        ...(isDirectory && options.backgroundIndex
+                          ? { backgroundIndex: true }
+                          : {}),
+                        ...(isDirectory && options.backgroundIndex && preview
+                          ? { preview: true }
+                          : {}),
                         writable: mode === "saveFile",
                       }),
                     },

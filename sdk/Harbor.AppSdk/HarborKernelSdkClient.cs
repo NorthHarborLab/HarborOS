@@ -1330,6 +1330,35 @@ public sealed class HarborKernelSdkClient : IDisposable
     }
 
     /// <summary>
+    /// 逐批向内核申请低优先级算力许可, 许可过期取消当前批次, 失联不派发
+    /// </summary>
+    /// <param name="batch">收到取消时须停止并保留检查点的单个微批</param>
+    /// <param name="ct">调用方取消信号</param>
+    /// <returns>是否在许可内完成</returns>
+    public async Task<bool> RunLowPriorityBatchAsync(Func<CancellationToken, Task> batch, CancellationToken ct = default)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(900);
+        try
+        {
+            var permit = await SendAsync(HttpMethod.Get, "/sdk/v1/host/batch-permit", null,
+                HarborAppSdkJsonContext.Default.HarborSdkBatchPermit, deadline.Token);
+            var remaining = permit.ExpiresAtMs - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            if (!permit.Allowed || remaining <= 0 || deadline.IsCancellationRequested)
+            {
+                return false;
+            }
+            deadline.CancelAfter((int)Math.Min(remaining, 800));
+            await batch(deadline.Token);
+            return !deadline.IsCancellationRequested;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// 读取宿主机轻量 CPU, 内存, 温度, 负载与 SMART 脉冲快照 (需 host.pulse 能力)
     /// </summary>
     /// <param name="cancellationToken">取消令牌</param>

@@ -136,6 +136,53 @@ internal sealed partial class CoreApi
         {
             return Error(403, "path_forbidden");
         }
+        if (body["backgroundIndex"]?.ToString() == "true")
+        {
+            if (writable || entry.EntryKind != "directory" || User.Profile.LinuxUid is null ||
+                !User.Profile.IsAdmin && !User.Profile.GrantedAppIds.Contains("local-files") ||
+                !entry.Path.StartsWith(AccountHome.TrimEnd('/') + "/", StringComparison.Ordinal) && entry.Path != AccountHome)
+            {
+                return Error(403, "path_forbidden");
+            }
+            var id = Guid.NewGuid().ToString("N");
+            var until = Now + (long)TimeSpan.FromDays(30).TotalMilliseconds;
+            var changed = await db.ExecuteWriteAsync("""
+                INSERT INTO source_grants(id,account_id,linux_uid,app_id,root,expires_at_ms,allow_preview)
+                SELECT $id,$account,$uid,$app,$root,$until,$preview FROM installed_apps i
+                JOIN app_capability_grants c ON c.app_id=i.app_id AND c.capability='service.local-files.sources'
+                WHERE i.app_id=$app AND i.enabled=1 AND EXISTS
+                    (SELECT 1 FROM installed_apps WHERE app_id='local-files' AND enabled=1)
+                ON CONFLICT(account_id,app_id,root) DO UPDATE SET
+                    id=excluded.id,linux_uid=excluded.linux_uid,expires_at_ms=excluded.expires_at_ms,allow_preview=excluded.allow_preview
+                """, p =>
+            {
+                p.AddWithValue("$id", id);
+                p.AddWithValue("$account", User.Profile.Id);
+                p.AddWithValue("$uid", ActorUid);
+                p.AddWithValue("$app", app);
+                p.AddWithValue("$root", entry.Path);
+                p.AddWithValue("$until", until);
+                p.AddWithValue("$preview", body["preview"]?.GetValue<bool>() == true);
+            }, Ct);
+            if (changed != 1)
+            {
+                return Error(403, "app_access_denied");
+            }
+            AuditTarget = $"{app}/{id}";
+            await context.RequestServices.GetRequiredService<KernelEventBus>().PublishInternalAsync(
+                "kernel", "os.sources.changed", $$"""{"id":"{{id}}","version":1,"action":"granted"}""",
+                long.Parse(User.Profile.Id, System.Globalization.CultureInfo.InvariantCulture), Ct);
+            return await Audited(Json(new()
+            {
+                ["path"] = entry.Path,
+                ["grantToken"] = id,
+                ["name"] = entry.Name,
+                ["isDirectory"] = true,
+                ["canWrite"] = false,
+                ["sizeBytes"] = entry.SizeBytes,
+                ["expiresAtMs"] = until
+            }), "sources.grant");
+        }
         var expires = Now + 3600000;
         var token = context.RequestServices.GetRequiredService<FileGrantStore>().Issue(new(app, User.Profile.Id, ActorUid,
             AccountHome, entry.Path, entry.EntryKind == "directory", writable, expires));

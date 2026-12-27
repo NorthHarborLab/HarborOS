@@ -37,8 +37,8 @@
       },
       "Harbor.AppSdk": {
         "type": "Transitive",
-        "resolved": "0.2.0-dev.1",
-        "contentHash": "PQGKELDUwDxWSRrpzlRH8BJ6tnj/NvF29VuJ3ZFsoHvC8lurNU/umhXslZJgqOJdq8q/zP4+LKkdQOumNTo64g=="
+        "resolved": "0.2.0-dev.2",
+        "contentHash": "iv08kohH5/SwTMcXp/PUcuruInTLq/1CVBN1+zluNlEyPr+/Y2Uq5W1orfZBC8ETiM2LtfRtHevPWspwEhFqdg=="
       },
       "Microsoft.CodeCoverage": {
         "type": "Transitive",
@@ -154,7 +154,7 @@
       "harbor-code-server": {
         "type": "Project",
         "dependencies": {
-          "Harbor.AppSdk": "[0.2.0-dev.1, )",
+          "Harbor.AppSdk": "[0.2.0-dev.2, )",
           "Microsoft.Data.Sqlite": "[11.0.1, )"
         }
       }

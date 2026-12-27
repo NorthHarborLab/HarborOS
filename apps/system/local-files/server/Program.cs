@@ -44,7 +44,7 @@ internal static class Program
         var app = builder.Build();
         foreach (var route in new[]
         {
-            "GET places", "GET entries", "GET tree", "GET properties", "POST calculate-size", "GET content", "PUT content",
+            "GET sources/snapshot", "GET places", "GET entries", "GET tree", "GET properties", "POST calculate-size", "GET content", "PUT content",
             "POST directories", "POST rename", "POST copy", "POST move", "POST permissions", "POST delete",
             "GET delete-jobs", "GET delete-jobs/{id}", "GET trash", "GET trash/policy", "PUT trash/policy",
             "POST trash/restore", "POST trash/purge", "GET index/status", "POST index/scan", "PUT index/ignore-rules",
@@ -147,6 +147,40 @@ internal static class Program
             HostLocalFileExecutor.ActivePrivacyExclusions.Value = FileIndex.LoadPrivacyExclusions(caller.AccountId, LinuxAccounts.Home(caller));
             try
             {
+                if (action == "sources/snapshot")
+                {
+                    var root = req.Headers["X-Harbor-Source-Root"].ToString();
+                    if (caller.SudoActive || caller.IsAdmin || caller.AccountId <= 0 || string.IsNullOrEmpty(root) ||
+                        !Guid.TryParseExact(req.Headers["X-Harbor-Source-Generation"], "N", out _))
+                    {
+                        ctx.Response.StatusCode = 403;
+                        return;
+                    }
+                    var executor = new HostLocalFileExecutor(new HostFileOperationRequest
+                    {
+                        HomeDirectory = LinuxAccounts.Home(caller),
+                        Operation = List,
+                        ShowHidden = false
+                    });
+                    var directory = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(root));
+                    if (req.Headers.TryGetValue("X-Harbor-Source-Preview", out var key))
+                    {
+                        var bytes = executor.Preview(directory, key.ToString(), ctx.RequestAborted);
+                        ctx.Response.Headers.CacheControl = "no-store";
+                        ctx.Response.Headers.XContentTypeOptions = "nosniff";
+                        await Results.Bytes(bytes).ExecuteAsync(ctx);
+                        return;
+                    }
+                    var data = executor.SourceSnapshot(directory, ctx.RequestAborted);
+                    if (req.Headers.TryGetValue("X-Harbor-Source-Cursor", out var cursor))
+                    {
+                        using var index = new FileIndex(caller.AccountId, LinuxAccounts.Home(caller), executor, false);
+                        data = index.Changes(req.Headers["X-Harbor-Source-Generation"].ToString(), cursor.ToString(),
+                            data["files"]!.AsArray(), ctx.RequestAborted);
+                    }
+                    await FileApi.Json(data).ExecuteAsync(ctx);
+                    return;
+                }
                 var api = new FileApi(caller, req, body, english);
                 if (action is "media/{ticket}" or "download/{ticket}")
                 {
