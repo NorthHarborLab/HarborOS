@@ -80,19 +80,20 @@ internal static class GalleryApi
         {
             var account = Account(ctx);
             var albums = await store.AlbumsAsync(account, ct);
-            var media = new JsonArray();
             var grants = await sources.ListAsync(ct);
+            var page = await store.PageAsync(account, ctx.Request.Query["cursor"], grants, ct);
+            var approved = new HashSet<string>();
             var skipped = 0;
-            foreach (var grant in grants)
+            foreach (var group in page.Rows.GroupBy(row => row["source"]!.ToString()))
             {
-                var source = grant!["id"]!.GetValue<string>();
                 try
                 {
-                    var data = await sources.SnapshotAsync(source, ct);
-                    foreach (var item in await store.GalleryAsync(account, source, data.Files, ct))
-                    {
-                        media.Add((JsonNode)item);
-                    }
+                    var keys = new JsonArray([.. group.Select(row => row["key"]!.DeepClone())]);
+                    using var input = new StringContent(new JsonObject { ["keys"] = keys }.ToJsonString(), Encoding.UTF8, "application/json");
+                    using var response = await sdk.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Post,
+                        $"check/{group.Key}", input, ct: ct);
+                    var visible = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct))!["keys"]!.AsArray();
+                    approved.UnionWith(visible.Select(key => group.Key + key!.ToString()));
                 }
                 catch (HarborSdkException)
                 {
@@ -103,12 +104,105 @@ internal static class GalleryApi
             {
                 return Results.Conflict();
             }
-            return Results.Json(new JsonObject { ["items"] = media, ["albums"] = new JsonArray([.. albums]), ["skipped"] = skipped },
-                PhotoJson.Default.JsonObject);
+            var media = new JsonArray([.. page.Rows.Where(x => approved.Contains(x["source"]!.ToString() + x["key"]!.ToString()))]);
+            return Results.Json(new JsonObject { ["items"] = media, ["albums"] = new JsonArray([.. albums]), ["skipped"] = skipped,
+                ["next"] = page.Next }, PhotoJson.Default.JsonObject);
         });
-        app.MapPost("/albums", async (HttpContext ctx) =>
-            await store.EditAsync(Account(ctx), await InputAsync(ctx), ctx.RequestAborted)
+        app.MapPost("/organize", async (HttpContext ctx) =>
+            await store.OrganizeAsync(Account(ctx), await InputAsync(ctx), ctx.RequestAborted)
                 ? Results.NoContent() : Results.Conflict());
+        app.MapMethods("/settings", ["GET", "POST"], async (HttpContext ctx, CancellationToken ct) =>
+            Results.Json(await store.SettingsAsync(Account(ctx), HttpMethods.IsPost(ctx.Request.Method) ? await InputAsync(ctx) : null, ct),
+                PhotoJson.Default.JsonObject));
+        app.MapPost("/albums", async (HttpContext ctx, CancellationToken ct) =>
+        {
+            var input = await InputAsync(ctx);
+            var account = Account(ctx);
+            var id = input["id"]?.ToString();
+            var action = input["action"]?.ToString();
+            var published = false;
+            if (action is "remove" or "delete" or "add" or "rename" && Guid.TryParseExact(id, "N", out _))
+            {
+                using var current = await sdk.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Get, "collections", ct: ct);
+                published = JsonNode.Parse(await current.Content.ReadAsStringAsync(ct))!.AsArray()
+                    .Any(c => c!["collection"]!.ToString() == id);
+            }
+            // 先缩小内核可读范围, 防止取消或跨库写入失败后继续交付已移除的成员
+            if (published && action is "remove" or "delete")
+            {
+                var data = await store.CollectionAsync(account, id!, ct);
+                if (action == "delete")
+                {
+                    data["name"] = "";
+                    data["items"] = new JsonArray();
+                }
+                else if (input["items"] is JsonArray removed)
+                {
+                    var keys = removed.Select(i => (i?["source"]?.ToString(), i?["key"]?.ToString())).ToHashSet();
+                    var members = data["items"]!.AsArray();
+                    for (var i = members.Count - 1; i >= 0; i--)
+                    {
+                        if (keys.Contains((members[i]!["source"]!.ToString(), members[i]!["key"]!.ToString())))
+                        {
+                            members.RemoveAt(i);
+                        }
+                    }
+                }
+                using var body = new StringContent(data.ToJsonString(), Encoding.UTF8, "application/json");
+                using var result = await sdk.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Post, "collections", body, ct: ct);
+            }
+            if (!await store.EditAsync(account, input, ct))
+            {
+                return Results.Conflict();
+            }
+            if (published && action is "add" or "rename")
+            {
+                var data = await store.CollectionAsync(account, id!, ct);
+                using var body = new StringContent(data.ToJsonString(), Encoding.UTF8, "application/json");
+                using var result = await sdk.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Post, "collections", body, ct: ct);
+            }
+            return Results.NoContent();
+        });
+        app.MapGet("/collections", async (CancellationToken ct) =>
+        {
+            using var response = await sdk.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Get, "collections", ct: ct);
+            return Results.Text(await response.Content.ReadAsStringAsync(ct), "application/json");
+        });
+        app.MapPost("/collections", async (HttpContext ctx, CancellationToken ct) =>
+        {
+            var input = await InputAsync(ctx);
+            var data = await store.CollectionAsync(Account(ctx), input["id"]?.ToString() ?? "", ct);
+            if (data["name"]!.ToString().Length == 0 || input["recipient"]?.ToString() is not { Length: > 0 } recipient)
+            {
+                return Results.BadRequest();
+            }
+            data["recipient"] = recipient;
+            using var body = new StringContent(data.ToJsonString(), Encoding.UTF8, "application/json");
+            using var result = await sdk.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Post, "collections", body, ct: ct);
+            return Results.NoContent();
+        });
+        app.MapDelete("/collections/{id:guid}", async (string id, CancellationToken ct) =>
+        {
+            using var result = await sdk.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Delete, "collections/" + id, ct: ct);
+            return Results.NoContent();
+        });
+        app.MapGet("/small/{source}/{key}", async (MediaEngine engine, string source, string key, CancellationToken ct) =>
+        {
+            _ = Media(source, key);
+            return Results.Bytes(await engine.SmallAsync($"preview/{source}/{key}", ct), "image/jpeg");
+        });
+        app.MapGet("/render/{source}/{key}/{size}", async (HttpContext ctx, MediaEngine engine, string source, string key, string size, CancellationToken ct) =>
+        {
+            var path = Media(source, key);
+            var bytes = await engine.RenderAsync(path, new RenderJob(Account(ctx), source, key, 0), size == "hd", ct);
+            return Results.Bytes(bytes!, "image/jpeg");
+        });
+        app.MapGet("/render/shared/{id:guid}/{size}", async (MediaEngine engine, string id, string size, CancellationToken ct) =>
+            Results.Bytes((await engine.RenderAsync($"shared/{id}/", null, size == "hd", ct))!, "image/jpeg"));
+        app.MapGet("/_playback/{source}/{key}", (HttpContext ctx, MediaEngine engine, string source, string key) =>
+            engine.PlayAsync(ctx, Media(source, key)));
+        app.MapGet("/_playback/shared/{id:guid}", (HttpContext ctx, MediaEngine engine, string id) =>
+            engine.PlayAsync(ctx, $"shared/{id}/"));
         app.MapGet("/media/{source}/{key}/{part}", (string source, string key, string part, CancellationToken ct) =>
             PartAsync(sdk, Media(source, key), part, ct));
         app.MapPost("/analysis", async (HttpContext ctx, CancellationToken ct) =>
@@ -127,12 +221,23 @@ internal static class GalleryApi
             using var response = await sdk.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Post, "shares", body, ct: ct);
             return Results.NoContent();
         });
-        app.MapGet("/shares", async (CancellationToken ct) =>
+        app.MapGet("/shares", async (HttpContext ctx, CancellationToken ct) =>
         {
-            using var response = await sdk.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Get, "shares", ct: ct);
+            var side = ctx.Request.Query["side"].ToString();
+            var paged = side is "received" or "sent";
+            var path = "shares";
+            if (paged)
+            {
+                if (!int.TryParse(ctx.Request.Query["page"], out var page) || page < 0)
+                {
+                    return Results.BadRequest();
+                }
+                path = $"shares/{side}/{page}";
+            }
+            using var response = await sdk.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Get, path, ct: ct);
             var list = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct))!.AsArray();
             var result = new JsonArray();
-            foreach (var entry in list)
+            foreach (var entry in list.Take(paged ? 48 : list.Count))
             {
                 var share = entry!.AsObject();
                 try
@@ -150,6 +255,10 @@ internal static class GalleryApi
                         result.Add(share.DeepClone());
                     }
                 }
+            }
+            if (paged)
+            {
+                return Results.Json(new JsonObject { ["items"] = result, ["more"] = list.Count > 48 }, PhotoJson.Default.JsonObject);
             }
             return Results.Json(result, PhotoJson.Default.JsonArray);
         });

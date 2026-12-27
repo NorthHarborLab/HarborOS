@@ -477,6 +477,11 @@ form input[type="checkbox"] {
   display: block;
 }
 footer {
+  position: sticky;
+  bottom: 0;
+  background: var(--surface-elevated);
+  padding-block: 12px;
+  margin-block-end: -12px;
   justify-content: flex-end;
 }
 .danger {
@@ -598,4 +603,16 @@ footer {
   .segment button {
     padding-inline: 9px;
   }
+}
+
+.viewer button.original:not(.primary) {
+  width: auto;
+  padding-inline: 12px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+.ellipsis {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

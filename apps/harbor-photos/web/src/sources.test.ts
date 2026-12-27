@@ -35,3 +35,12 @@ it("distinguishes index-only PNGs from previews, missing grants and oversize fil
   expect(mediaAccess(full, "clip.mp4", originalLimit)).toBe("original");
   expect(mediaAccess(full, path, originalLimit + 1)).toBe("oversize");
 });
+
+it("only extends video playback after explicit consent", () => {
+  const source = { media: true, preview: true, largeVideo: true };
+  expect(mediaAccess(source, "film.mp4", originalLimit + 1)).toBe("original");
+  expect(mediaAccess(source, "photo.jpg", originalLimit + 1)).toBe("oversize");
+  expect(mediaAccess({ ...source, largeVideo: false }, "film.mp4", originalLimit + 1)).toBe(
+    "oversize",
+  );
+});

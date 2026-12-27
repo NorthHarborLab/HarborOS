@@ -778,8 +778,12 @@ internal sealed partial class CoreApi
             var expectedPurpose = KernelApplication.BuildAppStreamTicketPurpose(
                 api.RouteAppId,
                 KernelApplication.ExtractAppProxySubPath(http.Request.Path.Value ?? string.Empty));
-            if (!KernelApplication.TryGetSingleStreamTicket(http.Request.Query, out var ticket) ||
-                !api.Tickets.TryConsumeTicket(ticket, expectedPurpose, out var hash))
+            var validTicket = KernelApplication.TryGetSingleStreamTicket(http.Request.Query, out var ticket);
+            if (validTicket && IsPlayback(http.Request, ticket, expectedPurpose, api.TokenHash()))
+            {
+                return false;
+            }
+            if (!validTicket || !api.Tickets.TryConsumeTicket(ticket, expectedPurpose, out var hash))
             {
                 await api.Error(StatusCodes.Status401Unauthorized, "auth_session_required").ExecuteAsync(http);
                 return true;

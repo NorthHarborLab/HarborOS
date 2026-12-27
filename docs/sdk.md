@@ -46,7 +46,9 @@ Harbor Agent 1.1.0 使用 `Harbor.AppSdk 0.2.0-dev.4`。旧 `dev.3` 的 Agent �
 
 ## 后台目录授权
 
-桌面 SDK `1.1.0-dev.3` 起可调用 `client.dialogs.selectDirectory({ backgroundIndex: true })`。需要新版 Shell、内核、文件服务及应用能力 `service.local-files.sources`。系统选择器单独确认账号主目录内的目录及 30 天有效期。取消不签发。普通选择器返回的临时授权不能用于后台索引。后台索引只含文件名、相对路径、大小与修改时间。选择器中的原件预览默认关闭，勾选后为本次授权设置 `preview` 和 `media`。仅允许在途用户读取受限照片和视频，后台仍只取得元数据。重新选择会轮换代次，原代次的相册引用和共享失效。智能分析和指定用户共享需在应用中单独操作。
+桌面 SDK `1.1.0-dev.3` 起可调用 `client.dialogs.selectDirectory({ backgroundIndex: true })`。需要新版 Shell、内核、文件服务及应用能力 `service.local-files.sources`。系统选择器单独确认账号主目录内的目录及 30 天有效期。取消不签发。普通选择器返回的临时授权不能用于后台索引。后台索引只含文件名、相对路径、大小与修改时间。选择器中的原件预览默认关闭，勾选后为本次授权设置 `preview` 和 `media`。此时仅允许在途用户读取受限照片和视频。另勾选后台媒体授权才会签发 `derive=true`，允许应用后台按版本读取媒体用于派生图与另行启用的本地分析。可单独选择大视频 `largeVideo=true`。两者均要求原件授权。重新选择会轮换代次，原代次的相册引用和共享失效。智能分析和指定用户共享需在应用中单独操作。
+
+浏览器用 `appBackend.createStreamTicket` 取得直连 URL。普通流票据只能使用一次。专用 `/_playback/` 路径的 GET 视频引用允许同会话在 30 分钟内多次请求同一路径并按 Range 定位。不可携带额外查询参数，重新登录或重启内核后须重新获取。详见 [ADR 0007](adr/0007-photo-library.md)。
 
 通过 `HarborKernelSdkClient.InvokeAppServiceAsync` 访问目标 `local-files` 的 `sources` 服务。应用实例凭据、在途身份和授权由内核核实，应用不能提供替代根路径。重复授权同一根会轮换代次。
 
@@ -55,10 +57,12 @@ Harbor Agent 1.1.0 使用 `Harbor.AppSdk 0.2.0-dev.4`。旧 `dev.3` 的 Agent �
 | `GET grants` | 在途请求仅返回本人范围，应用后台对账返回该应用的有效委托。以当前清单为准 |
 | `GET state` | 后台同步一次取得 `first`、`last` 和 `grants`。按事件水位提交完整清单和队列，较旧的回包不能恢复已撤销的委托 |
 | `GET preview/{id}/{fingerprint}` | 仅限本人在途、已勾选预览的委托。文件包按指纹复核当前可见性、版本和文件头，最多 4 MiB 的 JPEG、PNG 或 WebP，禁止任意路径 |
-| `GET media/{id}/{fingerprint}-info` 和 `GET media/{id}/{fingerprint}-{index}` | 额外要求 `media=true`。返回文件名、大小、类型或从 0 开始的 1 MiB 原件分片，单文件最大 128 MiB。每次检查来源、当前版本与隐私规则 |
-| `POST shares` 和 `GET shares` | 另需 `service.local-files.share`。提交 `{"source":"授权代次","key":"文件指纹","recipient":"用户名"}` 只读发布。本人列表按收发角色返回凭据，不返回来源目录。接收人须启用本应用 |
+| `GET media/{id}/{fingerprint}-info` 和 `GET media/{id}/{fingerprint}-{index}` | 额外要求 `media=true`。返回文件名、大小、类型或从 0 开始的 1 MiB 原件分片，默认最大 128 MiB。仅在 `largeVideo=true` 且格式验证为视频时允许更大的文件。每次检查来源、当前版本与隐私规则 |
+| `POST check/{id}` | 提交 `{"keys":["文件指纹"]}`，每次最多 256 项，返回当前仍可见的版本供分页核权 |
+| `POST collections`、`GET collections`、`DELETE collections/{id}` | 需共享能力。按 `collection`、`name`、`items`（来源与指纹）和本机用户名 `recipient` 发布。省略用户名同步该集合的全部接收人，空名称撤销整个集合。查询或按策略 ID 撤销仅限发布人 |
+| `POST shares` 和 `GET shares` | 另需 `service.local-files.share`。提交 `{"source":"授权代次","key":"文件指纹","recipient":"用户名"}` 只读发布。通过 `GET shares/{sent或received}/{从零开始的页号}` 分页，步长 48，多取一项判断是否还有下一页。本人列表按收发角色返回凭据，不返回来源目录。接收人须启用本应用 |
 | `GET shared/{id}/{part}` 和 `DELETE shares/{id}` | 同样要求共享能力。仅收发双方通过凭据读取 `info` 或分片，仅发送人可撤回。授权轮换、失效或撤回阻止后续交付 |
-| `GET snapshot/{id}` | 返回完整可见清单。每根最多 8,192 个条目，另有字节上限。超限请缩小目录 |
+| `GET snapshot/{id}` | 返回完整可见清单。每根最多 32,768 个条目，另有字节上限。超限请缩小目录 |
 | `GET changes/{id}/{cursor}` | 初次使用 `start`。返回 `files`、`removed` 和新游标。删除项为旧版本指纹，`removed=null` 表示必须按完整清单对账。变更和游标在消费者同一事务提交 |
 | `DELETE grants/{id}` | 仅在途授权人可撤销。已不存在时重复调用无副作用 |
 

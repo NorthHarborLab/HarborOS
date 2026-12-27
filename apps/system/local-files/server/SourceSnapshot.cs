@@ -6,6 +6,79 @@ namespace Harbor.Files.Server;
 internal sealed partial class HostLocalFileExecutor
 {
     /// <summary>
+    /// 按规范根路径保存有限的指纹定位表, 不缓存任何可见性判断或媒体正文
+    /// </summary>
+    private static readonly Dictionary<string, Dictionary<string, string>> Locations = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// 定位后沿目录逐段复核排除规则并用固定描述符核对版本, 禁止信任旧快照
+    /// </summary>
+    /// <param name="root">委托目录</param>
+    /// <param name="key">版本指纹</param>
+    /// <param name="ct">请求取消令牌</param>
+    /// <returns>当前仍可见的版本或空</returns>
+    internal JsonObject? ResolveVersion(string root, string key, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        try
+        {
+            root = Check(root, false);
+            Dictionary<string, string>? map;
+            lock (Locations)
+            {
+                Locations.TryGetValue(root, out map);
+            }
+            if (map is null)
+            {
+                SourceSnapshot(root, ct);
+                lock (Locations)
+                {
+                    Locations.TryGetValue(root, out map);
+                }
+            }
+            if (map is null || !map.TryGetValue(key, out var relative))
+            {
+                return null;
+            }
+            for (var path = root; ; path = Parent(path))
+            {
+                if (GitIgnoreMatcher.HasUnconditionalSubtreeExclusion(path))
+                {
+                    return null;
+                }
+                if (path == _home)
+                {
+                    break;
+                }
+            }
+            var full = Check(Path.Combine(root, relative), false);
+            using var stream = OpenRead(full);
+            var rules = GitIgnoreMatcher.Parse(GitIgnoreMatcher.DefaultIgnoreRulesText);
+            var current = root;
+            foreach (var name in relative.Split('/'))
+            {
+                rules = rules.ExtendForDirectory(current, Path.GetRelativePath(root, current), true);
+                current = Check(Path.Combine(current, name), false);
+                if (name.StartsWith('.') || rules.IsSubtreeExcluded ||
+                    rules.IsIgnored(Path.GetRelativePath(root, current), current != full))
+                {
+                    return null;
+                }
+            }
+            var row = new JsonObject
+            {
+                ["path"] = relative, ["size"] = stream.Length,
+                ["modified"] = File.GetLastWriteTimeUtc(stream.SafeFileHandle).Ticks
+            };
+            return FileIndex.Fingerprint(row) == key ? row : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FileFault)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// 仅返回当前可见且指纹未变的小型图片, 不接受请求方提供的文件路径
     /// </summary>
     /// <param name="root">内核核准的目录</param>
@@ -14,7 +87,7 @@ internal sealed partial class HostLocalFileExecutor
     /// <returns>最多四兆字节的图片正文</returns>
     internal byte[] Preview(string root, string key, CancellationToken ct)
     {
-        var file = SourceSnapshot(root, ct)["files"]!.AsArray().SingleOrDefault(row => FileIndex.Fingerprint(row!) == key)
+        var file = ResolveVersion(root, key, ct)
             ?? throw Denied();
         var path = Path.Combine(root, file["path"]!.GetValue<string>());
         using var stream = OpenRead(path);
@@ -33,7 +106,7 @@ internal sealed partial class HostLocalFileExecutor
             ".webp" => buffer.AsSpan().StartsWith("RIFF"u8) && buffer.AsSpan(8).StartsWith("WEBP"u8),
             _ => false
         };
-        if (!image || !SourceSnapshot(root, ct)["files"]!.AsArray().Any(row => FileIndex.Fingerprint(row!) == key))
+        if (!image || ResolveVersion(root, key, ct) is null)
         {
             throw Denied();
         }
@@ -47,15 +120,16 @@ internal sealed partial class HostLocalFileExecutor
     /// <param name="key">内核核准的文件版本指纹</param>
     /// <param name="part">分片编号或媒体信息请求</param>
     /// <param name="ct">请求取消信号</param>
+    /// <param name="extended">是否获准读取超过上限的视频</param>
     /// <returns>有限的媒体信息或二进制分片</returns>
-    internal IResult MediaPart(string root, string key, string part, CancellationToken ct)
+    internal IResult MediaPart(string root, string key, string part, CancellationToken ct, bool extended = false)
     {
-        var file = SourceSnapshot(root, ct)["files"]!.AsArray().SingleOrDefault(row => FileIndex.Fingerprint(row!) == key)
+        var file = ResolveVersion(root, key, ct)
             ?? throw Denied();
         var path = Path.Combine(root, file["path"]!.GetValue<string>());
         using var stream = OpenRead(path);
         var size = stream.Length;
-        if (size is < 12 or > 134217728 || size != file["size"]!.GetValue<long>() ||
+        if (size < 12 || size > 134217728 && !extended || size != file["size"]!.GetValue<long>() ||
             File.GetLastWriteTimeUtc(stream.SafeFileHandle).Ticks != file["modified"]!.GetValue<long>())
         {
             throw Denied();
@@ -73,6 +147,10 @@ internal sealed partial class HostLocalFileExecutor
             ".avif" when header[4..].StartsWith("ftypavif"u8) => "image/avif",
             _ => throw Denied()
         };
+        if (size > 134217728 && !mime.StartsWith("video/", StringComparison.Ordinal))
+        {
+            throw Denied();
+        }
         if (part == "info")
         {
             return FileApi.Json(new JsonObject { ["name"] = Path.GetFileName(path), ["size"] = size, ["type"] = mime });
@@ -87,7 +165,7 @@ internal sealed partial class HostLocalFileExecutor
         stream.ReadExactly(bytes);
         ct.ThrowIfCancellationRequested();
         if (File.GetLastWriteTimeUtc(stream.SafeFileHandle).Ticks != file["modified"]!.GetValue<long>() ||
-            !SourceSnapshot(root, ct)["files"]!.AsArray().Any(row => FileIndex.Fingerprint(row!) == key))
+            ResolveVersion(root, key, ct) is null)
         {
             throw Denied();
         }
@@ -122,7 +200,7 @@ internal sealed partial class HostLocalFileExecutor
         }
         var pending = new Stack<(string Directory, GitIgnoreMatcher Matcher)>();
         pending.Push((root, GitIgnoreMatcher.Parse(GitIgnoreMatcher.DefaultIgnoreRulesText)));
-        var remaining = 8192;
+        var remaining = 32768;
         var bytes = 6000000;
         while (pending.TryPop(out var item))
         {
@@ -137,7 +215,7 @@ internal sealed partial class HostLocalFileExecutor
                 ct.ThrowIfCancellationRequested();
                 var relative = Path.GetRelativePath(root, child.Path);
                 var directory = child.EntryKind == "directory";
-                bytes -= 96 + relative.Length * 6;
+                bytes -= 184 + relative.Length * 6;
                 if (--remaining < 0 || bytes < 0)
                 {
                     throw new FileFault(413, "source_too_large", "请授权较小的目录");
@@ -160,6 +238,15 @@ internal sealed partial class HostLocalFileExecutor
                     });
                 }
             }
+        }
+        var map = files.ToDictionary(row => FileIndex.Fingerprint(row!), row => row!["path"]!.ToString(), StringComparer.Ordinal);
+        lock (Locations)
+        {
+            if (Locations.Count >= 64 && !Locations.ContainsKey(root))
+            {
+                Locations.Remove(Locations.Keys.First());
+            }
+            Locations[root] = map;
         }
         return result;
     }

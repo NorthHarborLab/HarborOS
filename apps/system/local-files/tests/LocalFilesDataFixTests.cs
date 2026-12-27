@@ -79,6 +79,16 @@ public sealed class LocalFilesDataFixTests : IDisposable
         File.Delete(Path.Combine(root, ".nomedia"));
         File.AppendAllText(path, "changed");
         Assert.Throws<FileFault>(() => executor.MediaPart(root, key, "info", default));
+        using (var file = File.OpenWrite(path))
+        {
+            file.Position = 150L * 1048576;
+            file.WriteByte(77);
+        }
+        key = FileIndex.Fingerprint(executor.SourceSnapshot(root, default)["files"]![0]!);
+        Assert.Throws<FileFault>(() => executor.MediaPart(root, key, "150", default));
+        var tail = Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.FileContentHttpResult>(
+            executor.MediaPart(root, key, "150", default, true));
+        Assert.Equal(new byte[] { 77 }, tail.FileContents.ToArray());
     }
 
     /// <summary>

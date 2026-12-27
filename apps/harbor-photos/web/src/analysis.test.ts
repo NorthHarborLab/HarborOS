@@ -53,3 +53,23 @@ it("keeps empty albums and independent references to the same asset", () => {
   expect(groups.map((g) => g.name)).toEqual(["one", "two", "three", "Alex", "Blue skies", "town"]);
   expect(groups.map((g) => g.items.length)).toEqual([1, 1, 0, 1, 1, 1]);
 });
+
+it("keeps same-named folders distinct and evaluates all smart album conditions", () => {
+  const base = {
+    path: "Trips/photo.jpg",
+    tags: ["海边"],
+    scene: "sky",
+    people: [],
+    albums: [],
+    favorite: true,
+  };
+  const items = [
+    { ...base, source: "one" },
+    { ...base, source: "two", favorite: false },
+  ] as unknown as Asset[];
+  const groups = groupsOf(items, [{ id: "smart", name: "海边", rule: "★ 海边 Trips" }], (zh) => zh);
+  expect(groups.filter((g) => g.kind === "folder")).toHaveLength(2);
+  expect(groups.find((g) => g.kind === "manual")?.items).toEqual([items[0]]);
+  expect(groups.find((g) => g.kind === "tag")?.items).toHaveLength(2);
+  expect(groups.find((g) => g.kind === "favorite")?.items).toHaveLength(1);
+});

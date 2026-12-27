@@ -11,6 +11,7 @@
 - [0004 统一本机 AI CLI 流式运行时与分级门控](0004-unified-ai-cli-runtime.md)
 - [0005 应用注册文件库](0005-file-libraries.md)
 - [0006 相册媒体浏览、自动归类和定向共享](0006-photo-media.md)
+- [0007 相册派生媒体和动态共享](0007-photo-library.md)
 
 ## 新建记录
 

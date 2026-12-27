@@ -50,8 +50,8 @@ internal sealed partial class PhotoStore
     /// <param name="ct">取消信号</param>
     /// <returns>包含空相册的清单</returns>
     internal Task<List<JsonObject>> AlbumsAsync(long account, CancellationToken ct) =>
-        db.QueryListAsync("SELECT id,name FROM albums WHERE account=$account ORDER BY rowid DESC",
-            r => new JsonObject { ["id"] = r.GetString(0), ["name"] = r.GetString(1) },
+        db.QueryListAsync("SELECT id,name,rule FROM albums WHERE account=$account ORDER BY rowid DESC",
+            r => new JsonObject { ["id"] = r.GetString(0), ["name"] = r.GetString(1), ["rule"] = r.IsNull(2) ? null : r.GetString(2) },
             p => p.AddWithValue("$account", account), ct);
 
     /// <summary>
@@ -71,13 +71,20 @@ internal sealed partial class PhotoStore
             {
                 return false;
             }
+            var rule = input["rule"]?.ToString().Trim();
+            if (rule is { Length: > 128 } || rule?.Any(char.IsControl) == true)
+            {
+                throw new ArgumentException();
+            }
             var sql = action switch
             {
-                "create" => "INSERT OR IGNORE INTO albums VALUES($id,$account,$name)",
+                "create" => "INSERT OR IGNORE INTO albums(id,account,name,rule) VALUES($id,$account,$name,$rule)",
                 "rename" => "UPDATE OR IGNORE albums SET name=$name WHERE account=$account AND id=$id",
                 "delete" => "DELETE FROM albums WHERE account=$account AND id=$id",
                 "person" => "UPDATE people SET name=$name WHERE account=$account AND id=$id",
                 "clear" => """
+                    UPDATE preferences SET flags=0 WHERE account=$account;
+                    UPDATE renders SET done=done&1 WHERE asset IN (SELECT asset_id FROM assets JOIN sources ON id=source WHERE account=$account);
                     DELETE FROM media_labels WHERE asset IN (SELECT asset_id FROM assets JOIN sources ON id=source WHERE account=$account);
                     DELETE FROM people WHERE account=$account;
                     """,
@@ -91,13 +98,14 @@ internal sealed partial class PhotoStore
                     p.AddWithValue("$account", account);
                     p.AddWithValue("$id", id);
                     p.AddWithValue("$name", name);
+                    p.AddWithValue("$rule", string.IsNullOrEmpty(rule) ? DBNull.Value : rule);
                 }, token);
                 if (changed == 0 && action != "clear")
                 {
                     return false;
                 }
             }
-            if (action is "add" or "remove" or "create" && input["items"] is JsonArray { Count: > 0 } items)
+            if (!(action == "create" && !string.IsNullOrEmpty(rule)) && action is "add" or "remove" or "create" && input["items"] is JsonArray { Count: > 0 } items)
             {
                 var valid = await tx.QueryScalarInt64Async("""
                     SELECT count(*) FROM json_each($items) i JOIN assets a
@@ -117,7 +125,7 @@ internal sealed partial class PhotoStore
                       SELECT a.asset_id FROM json_each($items) i JOIN assets a
                         ON a.source=i.value->>'source' AND a.fingerprint=i.value->>'key'
                       JOIN sources s ON s.id=a.source AND s.account=$account AND s.expires>unixepoch('subsec')*1000
-                      JOIN albums b ON b.id=$id AND b.account=s.account
+                      JOIN albums b ON b.id=$id AND b.account=s.account AND b.rule IS NULL
                     )
                     """ + (action == "remove"
                     ? " DELETE FROM album_items WHERE album=$id AND asset IN chosen"
@@ -139,18 +147,22 @@ internal sealed partial class PhotoStore
     /// <param name="account">当前账号</param>
     /// <param name="input">已验证媒体引用和分析结果</param>
     /// <param name="ct">取消信号</param>
+    /// <param name="flags">后台处理位, 零表示前台主动提交</param>
     /// <returns>是否成功写入当前版本</returns>
-    internal Task<bool> AnalyzeAsync(long account, JsonObject input, CancellationToken ct) =>
+    internal Task<bool> AnalyzeAsync(long account, JsonObject input, CancellationToken ct, int flags = 0) =>
         db.ExecuteInWriteTransactionAsync(async (tx, token) =>
         {
             var asset = await tx.QueryScalarInt64Async("""
                 SELECT coalesce(max(asset_id),0) FROM assets JOIN sources ON id=source WHERE account=$account
                 AND source=$id AND fingerprint=$key AND expires>unixepoch('subsec')*1000
+                AND ($flags=0 OR (derive=1 AND EXISTS(SELECT 1 FROM preferences WHERE account=$account
+                 AND paused=0 AND ($flags&~(1|flags))=0)))
                 """, p =>
             {
                 p.AddWithValue("$account", account);
                 p.AddWithValue("$id", input["source"]!.ToString());
                 p.AddWithValue("$key", input["key"]!.ToString());
+                p.AddWithValue("$flags", flags);
             }, token);
             if (asset == 0)
             {

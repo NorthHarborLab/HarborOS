@@ -653,6 +653,8 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
         private readonly Dictionary<string, string> _installed = new(StringComparer.Ordinal)
         {
             ["git"] = "1:2.43.0-1",
+            ["ffmpeg"] = "6.1.1",
+            ["nodejs"] = "22.0.0",
         };
 
         /// <summary>
@@ -688,6 +690,12 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
             JsonTypeInfo<TResult> resultTypeInfo,
             CancellationToken cancellationToken = default)
         {
+            if (operation == "host.files.exec")
+            {
+                var file = JsonSerializer.Deserialize(payloadJson!, HostBridgeJsonContext.Default.HostFileOperationRequest)!;
+                var reply = new HostLocalFileExecutor(file).Execute(cancellationToken);
+                return Task.FromResult((TResult)(object)reply);
+            }
             var specs = JsonSerializer.Deserialize(payloadJson ?? "[]", HostBridgeJsonContext.Default.HostAptDependencySpecArray) ?? [];
             if (operation == "host.apt.check-deps")
             {

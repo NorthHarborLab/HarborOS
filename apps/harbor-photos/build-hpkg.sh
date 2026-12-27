@@ -30,3 +30,12 @@ install -m 755 "$root/server/bin/Release/net11.0/linux-x64/publish/harbor-photos
 install -m 644 "$root/server/bin/Release/net11.0/linux-x64/publish/libe_sqlite3.so" "$stage/server/linux-x64/"
 cp -R "$root/web/dist" "$stage/web"
 cp "$root/manifest.json" "$stage/manifest.json"
+
+worker="$stage/server/linux-x64"
+face="$root/web/node_modules/@vladmandic/face-api"
+install -m644 "$root/worker/analyze.mjs" "$worker/"
+install -m644 "$face/dist/face-api.esm.js" "$worker/face.mjs"
+install -m644 "$root/web/node_modules/exifr/dist/full.esm.mjs" "$worker/exif.mjs"
+for net in tiny_face_detector face_landmark_68_tiny face_recognition; do
+  install -m644 "$face/model/${net}_model.bin" "$face/model/${net}_model-weights_manifest.json" "$worker/"
+done

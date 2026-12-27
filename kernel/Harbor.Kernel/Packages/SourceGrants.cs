@@ -86,7 +86,7 @@ public sealed partial class KernelSdkSocketHost
                 SELECT coalesce(min(sequence),0),coalesce(max(sequence),0) FROM os_event_log
                 """, r => new JsonObject { ["first"] = r.GetInt64(0), ["last"] = r.GetInt64(1) }, cancellationToken: ct) : null;
             var items = await coreDb.QueryListAsync("""
-                SELECT id,account_id,root,expires_at_ms,allow_preview,allow_media FROM active_source_grants
+                SELECT id,account_id,root,expires_at_ms,allow_preview,allow_media,derive,large_video FROM active_source_grants
                 WHERE app_id=$app AND ($account=0 OR account_id=$account) AND expires_at_ms>$now
                 ORDER BY id
                 """, row => new JsonObject
@@ -96,7 +96,9 @@ public sealed partial class KernelSdkSocketHost
                 ["root"] = row.GetString(2),
                 ["expires"] = row.GetInt64(3),
                 ["preview"] = row.GetBoolean(4),
-                ["media"] = row.GetBoolean(5)
+                ["media"] = row.GetBoolean(5),
+                ["derive"] = row.GetBoolean(6),
+                ["largeVideo"] = row.GetBoolean(7)
             }, p =>
             {
                 p.AddWithValue("$app", app);
@@ -112,13 +114,17 @@ public sealed partial class KernelSdkSocketHost
         }
 
         var parts = path.Split('/');
-        if (parts[0] is "shared" or "shares" && !await HasCapabilityAsync(app, "service.local-files.share", ct))
+        if (parts[0] is "shared" or "shares" or "collections" && !await HasCapabilityAsync(app, "service.local-files.share", ct))
         {
             return Error(ctx, 403, "app_access_denied");
         }
         if (parts[0] == "shares")
         {
             return await SharesAsync(ctx, app, account, parts);
+        }
+        if (parts[0] == "collections")
+        {
+            return await CollectionsAsync(ctx, app, account, parts);
         }
         string? receipt = null;
         var owner = account;
@@ -143,10 +149,10 @@ public sealed partial class KernelSdkSocketHost
         }
         var media = parts.Length == 3 && parts[0] == "media";
         var detail = media ? parts[2].Split('-') : [];
-        var preview = parts.Length == 3 && account > 0 &&
+        var preview = parts.Length == 3 && (account > 0 || media) &&
             (parts[0] == "preview" && parts[2].Length == 64 && parts[2].All(char.IsAsciiHexDigit) ||
             media && detail is [var hash, var chunk] && hash.Length == 64 && hash.All(char.IsAsciiHexDigit) &&
-            (chunk == "info" || uint.TryParse(chunk, out var number) && number < 128));
+            (chunk == "info" || uint.TryParse(chunk, out var number) && number <= int.MaxValue));
         if (parts.Length is < 2 or > 3 || !Guid.TryParseExact(parts[1], "N", out _) ||
             parts.Length == 3 && !preview && (parts[0] != "changes" || parts[2] != "start" && !Guid.TryParseExact(parts[2], "N", out _)))
         {
@@ -171,17 +177,19 @@ public sealed partial class KernelSdkSocketHost
             }
             return Results.NoContent();
         }
-        if (!HttpMethods.IsGet(request.Method) || !preview && parts[0] != "snapshot" && (parts[0] != "changes" || parts.Length != 3))
+        var check = parts is ["check", _] && HttpMethods.IsPost(request.Method) && request.ContentLength is > 0 and <= 32768;
+        if (!check && (!HttpMethods.IsGet(request.Method) || !preview && parts[0] != "snapshot" && (parts[0] != "changes" || parts.Length != 3)))
         {
             return Error(ctx, 403, "app_access_denied");
         }
         var grant = await coreDb.QuerySingleOrDefaultAsync("""
-            SELECT root,account_id,username,linux_uid FROM active_source_grants
+            SELECT root,account_id,username,linux_uid,large_video FROM active_source_grants
             WHERE id=$id AND app_id=$app AND expires_at_ms>$now AND ($account=0 OR account_id=$account)
-              AND ($preview=0 OR allow_preview=1) AND ($media=0 OR allow_media=1)
+              AND ($account>0 OR $media=0 OR derive=1) AND ($preview=0 OR allow_preview=1) AND ($media=0 OR allow_media=1)
             """, row => new
         {
             Root = row.GetString(0),
+            Large = row.GetBoolean(4),
             Caller = new HarborCallerIdentity(row.GetInt64(1), row.GetString(2), checked((uint)row.GetInt64(3)),
                 false, false, ctx.TraceIdentifier)
         }, p =>
@@ -201,7 +209,7 @@ public sealed partial class KernelSdkSocketHost
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
         ctx.RequestAborted = timeout.Token;
         ctx.Features.Set(new SourceScope(grant.Root, id, !preview && parts.Length == 3 ? parts[2] : null,
-            preview ? parts[2] : null, async () => (user is null || supervisor.ResolveCaller(app, request.Headers) == user) &&
+            preview ? parts[2] + (media && grant.Large ? "-extended" : "") : null, async () => (user is null || supervisor.ResolveCaller(app, request.Headers) == user) &&
             await coreDb.QuerySingleOrDefaultAsync(
             """
             SELECT 1 FROM active_source_grants WHERE id=$id AND app_id=$app AND expires_at_ms>$now

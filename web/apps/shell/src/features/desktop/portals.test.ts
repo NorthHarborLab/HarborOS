@@ -102,6 +102,37 @@ it("only requests persistent indexing on explicit folder consent", async () => {
   });
 });
 
+it("keeps background media and extended video opt-in separate from original previews", async () => {
+  const { active, bind } = createFileDialogs();
+  const dialogs = bind("viewer", "Viewer", options().signal, () => {});
+  for (const [i, flags] of [
+    {},
+    { derive: true },
+    { largeVideo: true },
+    { derive: true, largeVideo: true },
+  ].entries()) {
+    const picking = dialogs.selectDirectory({ backgroundIndex: true });
+    reply({ name: "photos", grantToken: "grant", isDirectory: true, sizeBytes: 0 });
+    await active.value?.confirm(
+      ["/home/dev/photos"],
+      true,
+      "derive" in flags,
+      "largeVideo" in flags,
+    );
+    expect((await picking)?.grantToken).toBe("grant");
+    check(i, "POST", "/api/system/file-grants", {
+      appId: "viewer",
+      path: "/home/dev/photos",
+      isDirectory: true,
+      backgroundIndex: true,
+      writable: false,
+      preview: true,
+      media: true,
+      ...flags,
+    });
+  }
+});
+
 it("cancels a picker on disconnect and never grants on cancel", async () => {
   const { active, bind } = createFileDialogs();
   const { signal, controller } = options();

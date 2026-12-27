@@ -41,10 +41,10 @@ internal sealed partial class CoreApi
             return Error();
         }
         var normalizedSubPath = KernelApplication.NormalizeAppStreamSubPath(path);
-        var ticket = Tickets.IssueTicket(
-            KernelApplication.BuildAppStreamTicketPurpose(app, normalizedSubPath),
-            TokenHash(),
-            TimeSpan.FromSeconds(60));
+        var purpose = KernelApplication.BuildAppStreamTicketPurpose(app, normalizedSubPath);
+        var playback = normalizedSubPath.StartsWith("/_playback/", StringComparison.Ordinal);
+        var ticket = playback ? IssuePlayback(purpose, TokenHash()) :
+            Tickets.IssueTicket(purpose, TokenHash(), TimeSpan.FromSeconds(60));
         var query = QueryString.Create("__harbor_ticket", ticket);
         if (input["query"] is System.Text.Json.Nodes.JsonObject args)
         {
@@ -59,7 +59,7 @@ internal sealed partial class CoreApi
             : normalizedSubPath[1..];
         var url = $"{origin}/api/apps/{app}/{relativeSubPath}{query}";
         return Json(new() { ["ticket"] = ticket, ["directUrl"] = url, ["wsUrl"] = "ws" + url[4..],
-            ["expiresInSeconds"] = 60, ["expiresAtMs"] = Now + 60000 });
+            ["expiresInSeconds"] = playback ? 1800 : 60, ["expiresAtMs"] = Now + (playback ? 1800000 : 60000) });
     }
 
     /// <summary>
@@ -147,14 +147,14 @@ internal sealed partial class CoreApi
             var id = Guid.NewGuid().ToString("N");
             var until = Now + (long)TimeSpan.FromDays(30).TotalMilliseconds;
             var changed = await db.ExecuteWriteAsync("""
-                INSERT INTO source_grants(id,account_id,linux_uid,app_id,root,expires_at_ms,allow_preview,allow_media)
-                SELECT $id,$account,$uid,$app,$root,$until,$preview,$media FROM installed_apps i
+                INSERT INTO source_grants(id,account_id,linux_uid,app_id,root,expires_at_ms,allow_preview,allow_media,derive,large_video)
+                SELECT $id,$account,$uid,$app,$root,$until,$preview,$media,$derive,$large FROM installed_apps i
                 JOIN app_capability_grants c ON c.app_id=i.app_id AND c.capability='service.local-files.sources'
                 WHERE i.app_id=$app AND i.enabled=1 AND EXISTS
                     (SELECT 1 FROM installed_apps WHERE app_id='local-files' AND enabled=1)
                 ON CONFLICT(account_id,app_id,root) DO UPDATE SET
                     id=excluded.id,linux_uid=excluded.linux_uid,expires_at_ms=excluded.expires_at_ms,allow_preview=excluded.allow_preview,
-                    allow_media=excluded.allow_media
+                    allow_media=excluded.allow_media,derive=excluded.derive,large_video=excluded.large_video
                 """, p =>
             {
                 p.AddWithValue("$id", id);
@@ -165,7 +165,10 @@ internal sealed partial class CoreApi
                 p.AddWithValue("$until", until);
                 var preview = body["preview"]?.GetValue<bool>() == true;
                 p.AddWithValue("$preview", preview);
-                p.AddWithValue("$media", preview && body["media"]?.GetValue<bool>() == true);
+                var media = preview && body["media"]?.GetValue<bool>() == true;
+                p.AddWithValue("$media", media);
+                p.AddWithValue("$derive", media && body["derive"]?.GetValue<bool>() == true);
+                p.AddWithValue("$large", media && body["largeVideo"]?.GetValue<bool>() == true);
             }, Ct);
             if (changed != 1)
             {

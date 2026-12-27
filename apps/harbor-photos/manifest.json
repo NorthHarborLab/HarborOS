@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "harbor-photos",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "name": "相册",
   "description": "浏览照片与视频，整理相册并与指定用户共享",
   "icon": "lucide:images",
@@ -21,6 +21,7 @@
       }
     }
   ],
+  "aptDependencies": [{ "package": "ffmpeg" }, { "package": "nodejs", "minVersion": "18" }],
   "capabilities": ["db.sqlite", "service.local-files.sources", "service.local-files.share", "tasks.write"],
   "locales": {
     "zh-CN": { "name": "相册", "description": "浏览照片与视频，整理相册并与指定用户共享" },

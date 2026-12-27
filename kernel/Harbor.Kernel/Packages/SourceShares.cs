@@ -26,19 +26,29 @@ public sealed partial class KernelSdkSocketHost
         {
             return Error(ctx, 403, "app_access_denied");
         }
-        if (parts.Length == 1 && HttpMethods.IsGet(request.Method))
+        if (HttpMethods.IsGet(request.Method) && parts.Length is 1 or 3)
         {
+            var page = 0;
+            if (parts.Length == 3 && (parts[1] is not ("received" or "sent") || !int.TryParse(parts[2], out page) || page < 0))
+            {
+                return Error(ctx, 400, "invalid_request");
+            }
             var list = await coreDb.QueryListAsync("""
-                SELECT id,account_id=$account,sender,receiver,created FROM active_source_shares
-                WHERE app_id=$app AND (account_id=$account OR recipient=$account) ORDER BY created DESC,id
+                SELECT id,account_id=$account,sender,receiver,created,policy,name FROM active_source_shares
+                WHERE app_id=$app AND ((account_id=$account AND $role!='received') OR (recipient=$account AND $role!='sent'))
+                ORDER BY created DESC,id LIMIT $limit OFFSET $offset
                 """, r => new JsonObject
             {
                 ["id"] = r.GetString(0), ["sent"] = r.GetBoolean(1), ["sender"] = r.GetString(2),
-                ["recipient"] = r.GetString(3), ["created"] = r.GetInt64(4)
+                ["recipient"] = r.GetString(3), ["created"] = r.GetInt64(4),
+                ["policy"] = r.IsNull(5) ? null : r.GetString(5), ["album"] = r.IsNull(6) ? null : r.GetString(6)
             }, p =>
             {
                 p.AddWithValue("$app", app);
                 p.AddWithValue("$account", account);
+                p.AddWithValue("$role", parts.Length == 3 ? parts[1] : "");
+                p.AddWithValue("$limit", parts.Length == 3 ? 49 : -1);
+                p.AddWithValue("$offset", page * 48L);
             }, ct);
             return Results.Json(new JsonArray([.. list]), KernelJsonContext.Default.JsonArray);
         }

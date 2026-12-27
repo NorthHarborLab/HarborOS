@@ -1,6 +1,6 @@
 import type { Album, Asset } from "./library";
 
-export type Kind = "manual" | "person" | "scene" | "place";
+export type Kind = "manual" | "person" | "scene" | "place" | "folder" | "favorite" | "tag";
 export interface Group extends Album {
   kind: Kind;
   items: Asset[];
@@ -24,9 +24,35 @@ export function groupsOf(items: Asset[], albums: Album[], t: (zh: string, en: st
     }
     return entry;
   }
-  for (const album of albums) group("manual", album.id, album.name);
+  const rules = albums.filter((a) => a.rule);
+  for (const album of albums) group("manual", album.id, album.name).rule = album.rule;
   let unnamed = 0;
   for (const asset of items) {
+    if (asset.path && asset.source) {
+      const folder = asset.path.slice(0, Math.max(0, asset.path.lastIndexOf("/")));
+      group("folder", asset.source + "/" + folder, folder || t("根目录", "Root")).items.push(asset);
+    }
+    if (asset.favorite) group("favorite", "favorites", t("收藏", "Favorites")).items.push(asset);
+    for (const tag of asset.tags ?? []) group("tag", tag, tag).items.push(asset);
+    for (const album of rules) {
+      const text = [
+        asset.path,
+        asset.scene,
+        scenes[asset.scene ?? ""],
+        asset.place,
+        ...asset.people.map((p) => p.name),
+        ...(asset.tags ?? []),
+      ]
+        .join(" ")
+        .toLowerCase();
+      if (
+        album
+          .rule!.toLowerCase()
+          .split(/\s+/)
+          .every((q) => (q === "★" ? asset.favorite : text.includes(q)))
+      )
+        groups.get("manual" + album.id)?.items.push(asset);
+    }
     for (const id of asset.albums) groups.get("manual" + id)?.items.push(asset);
     for (const person of asset.people) {
       const name =

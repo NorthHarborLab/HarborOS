@@ -15,10 +15,11 @@ async function limited(load: () => Promise<void>) {
 <script lang="ts" setup>
 import { computed, onMounted, onBeforeUnmount, ref, watch } from "vue";
 import { ImageOff, Play, LoaderCircle, Film, LockKeyhole } from "lucide-vue-next";
-import { label, video, useLibrary, type Media } from "./library";
+import { client, label, video, identity, useLibrary, type Media } from "./library";
 const props = defineProps<{
   item: Media;
   full?: boolean;
+  original?: boolean;
   crop?: [number, number, number, number];
 }>();
 const cropStyle = computed(() => {
@@ -50,33 +51,45 @@ onMounted(() => {
 });
 onBeforeUnmount(() => observer.disconnect());
 watch(
-  [visible, access],
+  [visible, access, () => props.original, () => identity(props.item)],
   ([show, mode], _, cleanup) => {
     const controller = new AbortController();
     cleanup(() => {
       controller.abort();
-      if (url.value) URL.revokeObjectURL(url.value);
+      if (url.value.startsWith("blob:")) URL.revokeObjectURL(url.value);
       url.value = "";
     });
     if (!show || mode === "restricted") return;
     const item = props.item;
     failed.value = false;
-    const size = "size" in item ? item.size : item.info?.size;
-    if (
-      mode === "missing" ||
-      mode === "oversize" ||
-      (!props.full && (!size || size > 16 * 1048576))
-    ) {
+    if (mode === "missing" || mode === "oversize") {
       failed.value = true;
       return;
     }
     const load = async () => {
       if (controller.signal.aborted) return;
       try {
-        const data = await library.blob(item, controller.signal);
-        if (!controller.signal.aborted) url.value = URL.createObjectURL(data);
+        const signal = controller.signal;
+        if (props.full && video(item)) {
+          const key = "source" in item ? item.source + "/" + item.key : "shared/" + item.id;
+          const ticket = await client.appBackend.createStreamTicket({ path: "/_playback/" + key });
+          if (!ticket.directUrl) throw new Error("ticket");
+          if (!signal.aborted) url.value = ticket.directUrl;
+          return;
+        }
+        const swap = (data: Blob) => {
+          if (signal.aborted) return;
+          if (url.value) URL.revokeObjectURL(url.value);
+          url.value = URL.createObjectURL(data);
+        };
+        if ((mode === "preview" && props.full) || props.original)
+          swap(await library.blob(item, signal));
+        else {
+          swap(await library.preview(item, false, signal));
+          if (props.full && !signal.aborted) swap(await library.preview(item, true, signal));
+        }
       } catch {
-        if (!controller.signal.aborted) failed.value = true;
+        if (!controller.signal.aborted && !url.value) failed.value = true;
       }
     };
     void (props.full ? load() : limited(load));
@@ -112,12 +125,12 @@ watch(
     </template>
     <template v-else-if="url">
       <video
-        v-if="video(item)"
+        v-if="video(item) && full"
         :src="url"
         :controls="full"
         :muted="!full"
         playsinline
-        preload="auto"
+        preload="metadata"
         @error="failed = true"
       />
       <img v-else :src="url" :style="cropStyle" :alt="label(item)" @error="failed = true" />

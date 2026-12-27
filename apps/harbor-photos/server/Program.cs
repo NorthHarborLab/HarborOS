@@ -36,7 +36,27 @@ internal static class Program
         builder.Services.AddSingleton(sdk);
         builder.Services.AddSingleton(sources);
         builder.Services.AddHostedService<PhotoWorker>();
+        builder.Services.AddSingleton<MediaEngine>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<MediaEngine>());
         var app = builder.Build();
+        using var updates = new SemaphoreSlim(1);
+        app.Use(async (ctx, next) =>
+        {
+            if (HttpMethods.IsPost(ctx.Request.Method) && (ctx.Request.Path == "/albums" || ctx.Request.Path == "/collections"))
+            {
+                await updates.WaitAsync(ctx.RequestAborted);
+                try
+                {
+                    await next(ctx);
+                }
+                finally
+                {
+                    updates.Release();
+                }
+                return;
+            }
+            await next(ctx);
+        });
         app.Use(async (ctx, next) =>
         {
             try
@@ -48,6 +68,14 @@ internal static class Program
                 }
                 ctx.Response.Headers.CacheControl = "no-store";
                 await next(ctx);
+            }
+            catch (Exception) when (ctx.Response.HasStarted)
+            {
+                ctx.Abort();
+            }
+            catch (InvalidDataException)
+            {
+                ctx.Response.StatusCode = 422;
             }
             catch (Exception ex) when (ex is JsonException or ArgumentException or FormatException)
             {

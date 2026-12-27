@@ -44,7 +44,7 @@ internal static class Program
         var app = builder.Build();
         foreach (var route in new[]
         {
-            "GET sources/snapshot", "GET libraries", "GET libraries/{id}", "GET places", "GET entries", "GET tree", "GET properties", "POST calculate-size", "GET content", "PUT content",
+            "GET sources/snapshot", "POST sources/snapshot", "GET libraries", "GET libraries/{id}", "GET places", "GET entries", "GET tree", "GET properties", "POST calculate-size", "GET content", "PUT content",
             "POST directories", "POST rename", "POST copy", "POST move", "POST permissions", "POST delete",
             "GET delete-jobs", "GET delete-jobs/{id}", "GET trash", "GET trash/policy", "PUT trash/policy",
             "POST trash/restore", "POST trash/purge", "GET index/status", "POST index/scan", "PUT index/ignore-rules",
@@ -175,11 +175,29 @@ internal static class Program
                         ShowHidden = false
                     });
                     var directory = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(root));
+                    if (HttpMethods.IsPost(req.Method))
+                    {
+                        if (body["keys"] is not JsonArray { Count: <= 256 } keys)
+                        {
+                            throw new JsonException();
+                        }
+                        var visible = new JsonArray();
+                        foreach (var item in keys)
+                        {
+                            if (item?.ToString() is { Length: 64 } hash &&
+                                executor.ResolveVersion(directory, hash, ctx.RequestAborted) is not null)
+                            {
+                                visible.Add((JsonNode)hash);
+                            }
+                        }
+                        await FileApi.Json(new JsonObject { ["keys"] = visible }).ExecuteAsync(ctx);
+                        return;
+                    }
                     if (req.Headers.TryGetValue("X-Harbor-Source-Preview", out var key))
                     {
                         var parts = key.ToString().Split('-');
-                        var media = parts.Length == 2
-                            ? executor.MediaPart(directory, parts[0], parts[1], ctx.RequestAborted)
+                        var media = parts.Length is 2 or 3
+                            ? executor.MediaPart(directory, parts[0], parts[1], ctx.RequestAborted, parts.Length == 3 && parts[2] == "extended")
                             : Results.Bytes(executor.Preview(directory, key.ToString(), ctx.RequestAborted));
                         ctx.Response.Headers.CacheControl = "no-store";
                         ctx.Response.Headers.XContentTypeOptions = "nosniff";

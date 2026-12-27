@@ -8,6 +8,8 @@ export interface Source {
   failures: number;
   preview: boolean;
   media: boolean;
+  derive?: boolean;
+  largeVideo?: boolean;
   count: number;
 }
 
@@ -20,12 +22,13 @@ export async function load(backend: DesktopAppBackend): Promise<Source[]> {
 export const originalLimit = 128 * 1024 * 1024;
 
 export function mediaAccess(
-  source: Pick<Source, "preview" | "media"> | undefined,
+  source: Pick<Source, "preview" | "media" | "largeVideo"> | undefined,
   path: string,
   size: number,
 ) {
   if (!source) return "missing";
-  if (size > originalLimit) return "oversize";
+  if (size > originalLimit && !(source.largeVideo && /\.(mp4|m4v|webm|mov)$/i.test(path)))
+    return "oversize";
   if (source.media && source.preview) return "original";
   if (source.preview && size <= 4 * 1024 * 1024 && /\.(png|jpe?g|webp)$/i.test(path))
     return "preview";

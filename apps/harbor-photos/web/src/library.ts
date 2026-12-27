@@ -1,3 +1,4 @@
+import { markRaw } from "vue";
 import { defineStore } from "pinia";
 import { createDesktopClient } from "@harbor/desktop-sdk";
 import { load, mediaAccess, originalLimit, type Source } from "./sources";
@@ -5,6 +6,7 @@ import { load, mediaAccess, originalLimit, type Source } from "./sources";
 export interface Album {
   id: string;
   name: string;
+  rule?: string | null;
 }
 export interface Asset {
   source: string;
@@ -13,6 +15,8 @@ export interface Asset {
   modified: number;
   size: number;
   albums: string[];
+  favorite?: boolean;
+  tags?: string[];
   people: { id: string; name: string | null; crop: [number, number, number, number] }[];
   scene: string | null;
   place: string | null;
@@ -27,6 +31,8 @@ interface Info {
 export interface Share {
   id: string;
   sent: boolean;
+  album?: string;
+  policy?: string;
   sender: string;
   recipient: string;
   created: number;
@@ -57,7 +63,15 @@ export const useLibrary = defineStore("library", {
     items: [] as Asset[],
     albums: [] as Album[],
     shares: [] as Share[],
+    sharePage: 0,
+    moreShares: false,
+    sent: false,
     skipped: 0,
+    next: null as string | null,
+    loading: false,
+    revision: 0,
+    policies: [] as { id: string; collection: string; recipient: string; name: string }[],
+    settings: { flags: 0, paused: false, quota: 2048, bytes: 0, pending: 0, failed: 0 },
   }),
   actions: {
     t(zh: string, en: string) {
@@ -72,6 +86,23 @@ export const useLibrary = defineStore("library", {
         );
       return item.info ? "shared" : "missing";
     },
+    async more() {
+      if (!this.next || this.loading) return;
+      const revision = this.revision;
+      this.loading = true;
+      try {
+        const data = JSON.parse(await request("/gallery", "GET", undefined, { cursor: this.next }));
+        if (revision !== this.revision) return;
+        const seen = new Set(this.items.map(identity));
+        this.items.push(
+          ...data.items.filter((x: Asset) => !seen.has(identity(x))).map((x: Asset) => markRaw(x)),
+        );
+        this.next = data.next;
+        this.skipped += data.skipped;
+      } finally {
+        this.loading = false;
+      }
+    },
     async refresh(force: boolean, sharing: boolean) {
       const sources = await load(client.appBackend);
       if (
@@ -82,23 +113,59 @@ export const useLibrary = defineStore("library", {
             s.id !== this.sources[i]?.id ||
             s.preview !== this.sources[i]?.preview ||
             s.media !== this.sources[i]?.media ||
+            s.largeVideo !== this.sources[i]?.largeVideo ||
+            s.derive !== this.sources[i]?.derive ||
             s.completed !== this.sources[i]?.completed ||
             s.failures !== this.sources[i]?.failures,
         )
       ) {
+        const revision = ++this.revision;
+        const limit = sharing ? 0 : this.items.length;
         const gallery = JSON.parse(await request("/gallery")) as {
+          next: string | null;
           items: Asset[];
           albums: Album[];
           skipped: number;
         };
+        while (gallery.next && gallery.items.length < limit) {
+          const extra = JSON.parse(
+            await request("/gallery", "GET", undefined, { cursor: gallery.next }),
+          );
+          if (revision !== this.revision) return;
+          gallery.items.push(...extra.items);
+          gallery.next = extra.next;
+          gallery.skipped += extra.skipped;
+        }
+        this.next = gallery.next;
         this.sources = sources;
-        this.items = gallery.items.sort(
-          (a, b) => (b.taken ?? b.modified) - (a.taken ?? a.modified),
-        );
+        this.items = [...new Map(gallery.items.map((x) => [identity(x), markRaw(x)])).values()];
         this.albums = gallery.albums;
         this.skipped = gallery.skipped;
       }
-      if (sharing) this.shares = JSON.parse(await request("/shares")) as Share[];
+      if (sharing) {
+        const side = this.sent ? "sent" : "received";
+        const page = String(this.sharePage);
+        const shared = JSON.parse(await request("/shares", "GET", undefined, { side, page }));
+        this.shares = shared.items;
+        this.moreShares = shared.more;
+        this.policies = JSON.parse(await request("/collections"));
+      }
+    },
+    async preview(item: Media, hd: boolean, signal: AbortSignal) {
+      const key = "source" in item ? item.source + "/" + item.key : "shared/" + item.id;
+      const path =
+        this.access(item) === "preview"
+          ? "/small/" + key
+          : "/render/" + key + (hd ? "/hd" : "/thumb");
+      const ticket = await client.appBackend.createStreamTicket({ path });
+      if (!ticket.directUrl) throw new Error("ticket");
+      const response = await fetch(ticket.directUrl, {
+        signal,
+        credentials: "omit",
+        cache: "no-store",
+      });
+      if (!response.ok) throw new Error("render");
+      return response.blob();
     },
     async blob(item: Media, signal: AbortSignal) {
       const access = this.access(item);

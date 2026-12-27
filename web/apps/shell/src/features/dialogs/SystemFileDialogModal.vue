@@ -15,7 +15,10 @@ const messages = {
     openFiles: "打开多个文件",
     saveFile: "另存为",
     selectDirectory: "选择文件夹",
-    allowPreview: "允许在使用应用时读取照片和视频原件（每项最大 128 MiB）。智能分类与指定用户共享需另行操作。",
+    derive: "允许后台读取媒体、生成缩略图与视频封面，并执行你另行开启的本地分类。关闭窗口后继续。",
+    largeVideo: "允许按段读取超过 128 MiB 的视频，用于播放和已授权的封面生成。",
+    allowPreview:
+      "允许在使用应用时读取照片和视频原件（每项最大 128 MiB）。智能分类与指定用户共享需另行操作。",
     indexConsent:
       "允许此应用在 30 天内后台索引所选目录及子目录的文件名、大小和修改时间。关闭窗口后继续，不含文件内容或 AI 分析权限。",
     open: "打开",
@@ -42,6 +45,9 @@ const messages = {
     openFiles: "Open files",
     saveFile: "Save as",
     selectDirectory: "Choose folder",
+    derive:
+      "Allow background reads for thumbnails, posters and separately enabled local analysis, even after closing.",
+    largeVideo: "Allow video reads over 128 MiB for playback and permitted poster generation.",
     allowPreview:
       "Allow original photos and videos while using the app (up to 128 MiB each). Analysis and sharing require separate actions.",
     indexConsent:
@@ -73,6 +79,8 @@ const places = ref<DesktopLocalFilePlaces>();
 const listing = ref<DesktopLocalFileList>();
 const selected = ref<string[]>([]);
 const preview = ref(false);
+const derive = ref(false);
+const largeVideo = ref(false);
 const filename = ref(dialog.options.suggestedName ?? "");
 const hidden = ref(false);
 const busy = ref(false);
@@ -149,7 +157,7 @@ async function confirm() {
   busy.value = true;
   error.value = "";
   try {
-    await dialog.confirm(paths.value, preview.value);
+    await dialog.confirm(paths.value, preview.value, derive.value, largeVideo.value);
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : t("failed");
   } finally {
@@ -174,6 +182,10 @@ onMounted(() => {
       <template v-if="folder && dialog.options.backgroundIndex">
         <p>{{ t("indexConsent") }}</p>
         <label><input v-model="preview" type="checkbox" />{{ t("allowPreview") }}</label>
+        <template v-if="preview">
+          <label><input v-model="derive" type="checkbox" />{{ t("derive") }}</label>
+          <label><input v-model="largeVideo" type="checkbox" />{{ t("largeVideo") }}</label>
+        </template>
       </template>
       <p v-else-if="dialog.options.title">{{ dialog.options.title }}</p>
       <fieldset :disabled="busy || loading">

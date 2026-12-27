@@ -110,10 +110,11 @@ internal sealed partial class PhotoStore(SqliteDatabase db)
               WHERE id NOT IN (SELECT value->>'id' FROM json_each($grants))
               ON CONFLICT DO NOTHING;
             DELETE FROM sources WHERE id IN (SELECT id FROM cleanup);
-            INSERT INTO sources(id,account,expires)
-              SELECT value->>'id',value->>'account',value->>'expires' FROM json_each($grants)
+            INSERT INTO sources(id,account,expires,derive,large_video)
+              SELECT value->>'id',value->>'account',value->>'expires',coalesce(value->>'derive',0),coalesce(value->>'largeVideo',0) FROM json_each($grants)
               WHERE value->>'id' NOT IN (SELECT id FROM cleanup)
-              ON CONFLICT DO NOTHING;
+              ON CONFLICT(id) DO UPDATE SET derive=excluded.derive,large_video=excluded.large_video
+              WHERE derive!=excluded.derive OR large_video!=excluded.large_video;
             """, p => p.AddWithValue("$grants", grants.ToJsonString()), token);
         }, ct);
         if (changed > 0)
@@ -322,7 +323,7 @@ internal sealed partial class PhotoStore(SqliteDatabase db)
               coalesce(s.failures,0),(SELECT count(*) FROM assets WHERE source=s.id),coalesce(g.value->>'preview',0),
               coalesce(s.queued<=unixepoch('subsec')*1000,1),
               coalesce(max(0,CAST(unixepoch('subsec')*1000 AS INTEGER)-s.queued),0),
-              coalesce((SELECT resyncs FROM progress WHERE id=1),0),coalesce(g.value->>'media',0)
+              coalesce((SELECT resyncs FROM progress WHERE id=1),0),coalesce(g.value->>'media',0),coalesce(g.value->>'derive',0),coalesce(g.value->>'largeVideo',0)
               FROM json_each($grants) g LEFT JOIN sources s ON s.id=g.value->>'id' AND s.account=$account
               WHERE g.value->>'account'=$account ORDER BY g.value->>'root'
             """, r => new JsonObject
@@ -335,6 +336,8 @@ internal sealed partial class PhotoStore(SqliteDatabase db)
             ["count"] = r.GetInt64(5),
             ["preview"] = r.GetBoolean(6),
             ["media"] = r.GetBoolean(10),
+            ["derive"] = r.GetBoolean(11),
+            ["largeVideo"] = r.GetBoolean(12),
             ["pending"] = r.GetBoolean(7),
             ["pendingMs"] = r.GetInt64(8),
             ["resyncs"] = r.GetInt64(9)
