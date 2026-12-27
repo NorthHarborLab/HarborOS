@@ -1,3 +1,4 @@
+import { createFallbackUuid } from "@harbor/desktop-sdk";
 import type { DesktopPreviewOptions } from "@harbor/desktop-sdk/devtools";
 import type {
   DesktopHostDiskPreviewInput,
@@ -81,12 +82,28 @@ function disk(name: string, gib: number, parent?: string): Device {
     },
   };
 }
-const root = disk("nvme0n1", 512),
+const root = disk("nvme0n1", 1864),
   data = disk("sda", 1024),
   part = disk("sda1", 320, "sda"),
   vault = disk("sdb", 512);
 root.safetyState = "Protected";
-root.protectionReasons = ["系统根卷"];
+root.model = "KINGSTON SNVS2000G";
+root.identity.model = root.model;
+root.partitionTableType = "gpt";
+root.protectionReasons = [
+  "/",
+  "/boot",
+  "/boot/efi",
+  "/etc",
+  "/opt/harbor",
+  "/usr",
+  "/var",
+  "/var/lib/docker",
+  "/var/lib/containers",
+].map((path) => "承载受保护目录 " + path);
+root.protectionReasons.push(
+  ...Array.from({ length: 126 }, (_, i) => "承载宿主机关键挂载目录 /usr/lib/demo-" + i),
+);
 root.allocatedBytes = root.capacityBytes;
 root.unallocatedBytes = 0;
 data.partitionTableType = "gpt";
@@ -128,11 +145,42 @@ part.mounts = [
     managedFstabOptions: "rw",
   },
 ];
+root.children = [
+  { size: 1, start: 0, mount: "/boot/efi", used: 6, label: "EFI" },
+  { size: 511, start: 1, mount: "/", used: 38, label: null },
+  { size: 1352, start: 512, mount: "/var", used: 62, label: "数据" },
+].map(({ size, start, mount, used, label }, i) => {
+  const child = disk(root.name + "p" + (i + 1), size, root.name);
+  child.identity.partitionNumber = i + 1;
+  child.identity.partitionStartBytes = start * GiB;
+  child.safetyState = "Protected";
+  child.label = label;
+  child.fileSystemType = i === 0 ? "vfat" : "ext4";
+  child.protectionReasons = ["承载受保护目录 " + mount];
+  child.mounts = [
+    {
+      ...part.mounts[0]!,
+      mountId: i + 2,
+      mountSource: child.devicePath,
+      mountPoint: mount,
+      fileSystemType: child.fileSystemType,
+      totalBytes: size * GiB,
+      usedBytes: Math.round((size * GiB * used) / 100),
+      availableBytes: Math.round((size * GiB * (100 - used)) / 100),
+      rootFreeBytes: Math.round((size * GiB * (100 - used)) / 100),
+      usagePercent: used,
+      isManagedFstab: false,
+    },
+  ];
+  return child;
+});
+vault.allocatedBytes = vault.capacityBytes;
+vault.unallocatedBytes = 0;
 vault.luksUuid = "b08ebf8a-6774-443a-8027-2fd958f3c076";
 vault.identity.existingSignatures = ["crypto_LUKS"];
-const disks = [
-  data,
+export const disks = [
   root,
+  data,
   vault,
   ...["c", "d", "e", "f", "g", "h"].map((n) => disk("sd" + n, 512)),
 ];
@@ -308,7 +356,10 @@ export const handlers: NonNullable<DesktopPreviewOptions["handlers"]> = {
     topology.sudoElevated = true;
     return sudo();
   },
-  "hostDisks.getTopology": () => topology,
+  "hostDisks.getTopology": () =>
+    new URLSearchParams(location.search).has("sample")
+      ? { ...topology, disks: disks.slice(0, 3) }
+      : topology,
   "hostDisks.previewOperation": (raw) => {
     const { input: m } = raw as { input: DesktopHostDiskPreviewInput };
     const paths = m.secondaryDevicePaths ?? [];
@@ -319,7 +370,7 @@ export const handlers: NonNullable<DesktopPreviewOptions["handlers"]> = {
       targetIdentityDigest: "preview",
       secondaryIdentityDigests: Object.fromEntries(paths.map((p) => [p, "preview"])),
       topologyVersion: "1",
-      confirmationCode: "DEMO-" + crypto.randomUUID().slice(0, 4),
+      confirmationCode: "DEMO-" + createFallbackUuid().slice(0, 4),
       expiresAtUtc: new Date(Date.now() + 300000).toISOString(),
       warnings: ["本地演示，不会操作真实设备"],
       blockingReasons: [],

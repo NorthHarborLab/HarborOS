@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { riskText } from "../riskText";
+import { t as tr } from "../text";
 import type { DesktopHostDiskTopology } from "@harbor/desktop-sdk";
 import { computed } from "vue";
 import { useWorkspace } from "../api";
@@ -29,17 +31,17 @@ function members(a: Raid) {
 <template>
   <section class="stack">
     <div class="strip">
-      <strong>MD 软阵列</strong>
+      <strong>{{ tr("MD 软阵列") }}</strong>
       <template v-if="t.permissions.canRaid">
         <button
           class="button primary"
           :disabled="blocked"
           @click="w.action = { kind: 'CreateRaid' }"
         >
-          创建 RAID 阵列
+          {{ riskText("CreateRaid") }}
         </button>
         <button class="button" :disabled="blocked" @click="w.action = { kind: 'AssembleRaid' }">
-          扫描重组离线阵列
+          {{ riskText("AssembleRaid") }}
         </button>
       </template>
       <button
@@ -48,15 +50,18 @@ function members(a: Raid) {
         :disabled="blocked"
         @click="w.action = { kind: 'EraseRaidSuperblocks' }"
       >
-        擦除离线阵列超级块
+        {{ tr("擦除离线阵列超级块") }}
       </button>
     </div>
     <div v-if="active.length" class="notices">
       <div v-for="a in active" :key="a.devicePath" class="banner warn">
-        <strong>{{ a.devicePath }} {{ a.isDegraded ? "已降级" : "" }} · {{ a.syncAction }}</strong>
+        <strong
+          >{{ a.devicePath }} {{ a.isDegraded ? tr("已降级") : "" }} · {{ a.syncAction }}</strong
+        >
         <progress max="100" :value="a.syncCompletedPercent ?? undefined" />
-        {{ a.syncCompletedPercent ?? "—" }}% · {{ a.syncSpeedKibPerSec ?? "—" }} KiB/s · 剩余
-        {{ a.syncEtaSeconds ?? "—" }} 秒 · 不一致 {{ a.mismatchCount }}
+        {{ a.syncCompletedPercent ?? "—" }}% · {{ a.syncSpeedKibPerSec ?? "—" }} KiB/s ·
+        {{ tr("剩余") }} {{ a.syncEtaSeconds ?? "—" }} {{ tr("秒") }} · {{ tr("不一致") }}
+        {{ a.mismatchCount }}
       </div>
     </div>
     <div class="fill">
@@ -73,35 +78,35 @@ function members(a: Raid) {
                 :disabled="blocked"
                 @click="w.action = { kind: 'ManageRaidMember', raid: row }"
               >
-                成员与换盘恢复
+                {{ riskText("ManageRaidMember") }}
               </button>
               <button
                 class="table-row-action"
                 :disabled="blocked || row.syncAction !== 'idle'"
                 @click="w.action = { kind: 'ScrubRaid', raid: row, scrub: 'check' }"
               >
-                一致性校验 (check)
+                {{ tr("一致性校验 (check)") }}
               </button>
               <button
                 class="table-row-action"
                 :disabled="blocked || row.syncAction !== 'idle'"
                 @click="w.action = { kind: 'ScrubRaid', raid: row, scrub: 'repair' }"
               >
-                奇偶修复 (repair)
+                {{ tr("奇偶修复 (repair)") }}
               </button>
               <button
                 class="table-row-action"
                 :disabled="blocked || row.syncAction !== 'idle'"
                 @click="w.action = { kind: 'GrowRaid', raid: row }"
               >
-                阵列扩容
+                {{ riskText("GrowRaid") }}
               </button>
               <button
                 class="table-row-action"
                 :disabled="blocked"
                 @click="w.action = { kind: 'SetRaidSpeed', raid: row }"
               >
-                同步限速
+                {{ riskText("SetRaidSpeed") }}
               </button>
             </template>
             <template v-if="t.permissions.canRaidDestroy">
@@ -110,14 +115,14 @@ function members(a: Raid) {
                 :disabled="blocked || row.safetyState !== 'Available'"
                 @click="w.action = { kind: 'StopRaid', raid: row }"
               >
-                停用阵列
+                {{ riskText("StopRaid") }}
               </button>
               <button
                 class="table-row-action"
                 disabled
-                title="仅可擦除已停用阵列，请使用上方离线操作"
+                :title="tr('仅可擦除已停用阵列，请使用上方离线操作')"
               >
-                擦除超级块
+                {{ riskText("EraseRaidSuperblocks") }}
               </button>
             </template>
           </div></template

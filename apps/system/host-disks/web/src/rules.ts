@@ -3,12 +3,13 @@ import type {
   DesktopHostDiskPreviewResult,
   DesktopHostDiskOperationRecord,
 } from "@harbor/desktop-sdk";
+import { number, t, type Label } from "./text";
 import { mountPattern } from "./definitions/constants";
 import type { Device, Volume } from "./definitions/types";
 export function bytes(value?: number | null) {
   if (value == null || !Number.isFinite(value) || value < 0) return "—";
   const i = value < 1 ? 0 : Math.min(5, Math.floor(Math.log2(value) / 10));
-  return Number((value / 1024 ** i).toFixed(2)) + " " + ["B", "KiB", "MiB", "GiB", "TiB", "PiB"][i];
+  return number(value / 1024 ** i) + " " + ["B", "KiB", "MiB", "GiB", "TiB", "PiB"][i];
 }
 export const validMount = (path: string) => new RegExp("^" + mountPattern + "$").test(path);
 export function flatten(nodes: Device[]): Device[] {
@@ -39,7 +40,7 @@ export function canRemove(
   );
 }
 export const reconciling = "操作正在后台核对中，请勿重复提交";
-export const labels: Record<DesktopHostDiskOperationState, string> = {
+export const labels: Record<DesktopHostDiskOperationState, Label> = {
   Requested: "等待执行",
   Executing: "执行中",
   PartiallyApplied: "已部分应用，请核对恢复指引",
@@ -79,8 +80,8 @@ export function confirmed(
 }
 export function message(error: unknown) {
   if (error && typeof error === "object" && "status" in error && error.status === 409)
-    return "状态冲突，请刷新后核对最新数据。" + (error instanceof Error ? error.message : "");
-  return error instanceof Error ? error.message : "请求失败，请检查工作台连接";
+    return t("状态冲突，请刷新后核对最新数据。") + (error instanceof Error ? error.message : "");
+  return error instanceof Error ? error.message : t("请求失败，请检查工作台连接");
 }
 export function uncertain(error: unknown) {
   return (

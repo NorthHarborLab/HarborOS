@@ -1,14 +1,14 @@
 import type { DesktopHostDisks, DesktopHostSmartAssessment } from "@harbor/desktop-sdk";
 import type { Kind } from "./types";
-export const tabs = ["磁盘与分区", "RAID 阵列", "加密卷 (LUKS)", "SMART 健康中心"];
+import type { Label } from "../text";
 export const safety = {
   Unknown: "未知",
   Protected: "系统保护",
   Reserved: "已保留",
   Available: "可用",
   InUse: "使用中",
-};
-export const health: Record<DesktopHostSmartAssessment, string> = {
+} as const;
+export const health: Record<DesktopHostSmartAssessment, Label> = {
   Passed: "通过",
   Failed: "危险",
   Unsupported: "协议暂不支持",

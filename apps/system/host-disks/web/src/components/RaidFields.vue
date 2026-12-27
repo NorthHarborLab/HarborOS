@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "../text";
 import { computed, watch } from "vue";
 import type { Device, Draft, Raid } from "../definitions/types";
 import { bytes, sharedParent } from "../rules";
@@ -24,28 +25,28 @@ const error = computed(() => {
   const devices = paths.value
     .map((p) => candidates.value.find((d) => d.devicePath === p))
     .filter((d): d is Device => !!d);
-  if (devices.length !== paths.value.length) return "候选盘状态已变化，请重置后重新选择";
-  if (sharedParent(devices)) return "禁止选择同一物理父盘上的多个设备";
+  if (devices.length !== paths.value.length) return t("候选盘状态已变化，请重置后重新选择");
+  if (sharedParent(devices)) return t("禁止选择同一物理父盘上的多个设备");
   if (create.value) {
     const spares = m.raidSpareDevices ?? [],
       count = paths.value.length - spares.length;
-    if (spares.some((p) => !paths.value.includes(p))) return "请先选中热备盘";
-    if (m.raidLevel === "raid0" && spares.length) return "RAID 0 不支持热备";
+    if (spares.some((p) => !paths.value.includes(p))) return t("请先选中热备盘");
+    if (m.raidLevel === "raid0" && spares.length) return t("RAID 0 不支持热备");
     if (
       count < 2 ||
       (m.raidLevel === "raid5" && count < 3) ||
       (m.raidLevel === "raid6" && count < 4) ||
       (m.raidLevel === "raid10" && (count < 4 || count % 2))
     )
-      return "有效成员数量不符合 RAID 级别要求，RAID 10 需至少四块且为偶数";
+      return t("有效成员数量不符合 RAID 级别要求，RAID 10 需至少四块且为偶数");
   }
   if (m.kind === "ManageRaidMember") {
-    if (!add.value && !selected.value) return "请选择成员";
+    if (!add.value && !selected.value) return t("请选择成员");
     if (
       ["mark-faulty", "remove"].includes(m.raidMemberAction ?? "") &&
       !selected.value?.canSafelyFaultOrRemove
     )
-      return "最后存活冗余保护，不能标故或移除";
+      return t("最后存活冗余保护，不能标故或移除");
     const next = add.value ? m.raidMemberDevice : m.raidReplacementDevice;
     if (
       next &&
@@ -55,10 +56,10 @@ const error = computed(() => {
         ),
       )
     )
-      return "新盘不能与现有成员共用物理父盘";
+      return t("新盘不能与现有成员共用物理父盘");
   }
   if (m.kind === "SetRaidSpeed" && Number(m.raidSpeedMaxKib) < Number(m.raidSpeedMinKib))
-    return "最高速率不能低于最低速率";
+    return t("最高速率不能低于最低速率");
   return "";
 });
 defineExpose({ error });
@@ -85,28 +86,29 @@ watch(paths, () => {
 <template>
   <template v-if="create || model.kind === 'AssembleRaid' || model.kind === 'EraseRaidSuperblocks'">
     <label
-      >目标阵列路径<input
-        v-model="model.targetDevicePath"
-        name="array"
-        required
-        pattern="/dev/md[0-9]{1,6}"
+      >{{ t("目标阵列路径")
+      }}<input v-model="model.targetDevicePath" name="array" required pattern="/dev/md[0-9]{1,6}"
     /></label>
     <template v-if="create">
       <label
-        >级别<select v-model="model.raidLevel" name="level" required>
+        >{{ t("级别")
+        }}<select v-model="model.raidLevel" name="level" required>
           <option v-for="l in [0, 1, 5, 6, 10]" :key="l" :value="'raid' + l">RAID {{ l }}</option>
         </select></label
       >
       <label v-if="model.raidLevel !== 'raid1'"
-        >条带大小 (KiB)<select v-model="model.raidChunkKib" name="chunk">
+        >{{ t("条带大小 (KiB)")
+        }}<select v-model="model.raidChunkKib" name="chunk">
           <option v-for="n in 11" :key="n" :value="2 ** (n + 1)">{{ 2 ** (n + 1) }}</option>
         </select></label
       >
     </template>
     <label v-else
-      >离线阵列 UUID<input v-model.trim="model.expectedRaidUuid" name="uuid" required
+      >{{ t("离线阵列 UUID") }}<input v-model.trim="model.expectedRaidUuid" name="uuid" required
     /></label>
-    <div class="wide">选择可用设备，成员及热备须位于不同物理盘。离线操作仅扫描下列选中设备。</div>
+    <div class="wide">
+      {{ t("选择可用设备，成员及热备须位于不同物理盘。离线操作仅扫描下列选中设备。") }}
+    </div>
     <div v-for="d in candidates" :key="d.devicePath" class="strip">
       <label class="tick"
         ><input v-model="paths" type="checkbox" name="members" :value="d.devicePath" />{{
@@ -122,47 +124,52 @@ watch(paths, () => {
           name="spares"
           type="checkbox"
           :value="d.devicePath"
-        />热备</label
+        />{{ t("热备") }}</label
       >
     </div>
   </template>
   <template v-if="model.kind === 'ManageRaidMember' && raid">
     <label
-      >成员动作<select v-model="model.raidMemberAction" name="memberAction" required>
-        <option value="add-spare">添加热备</option>
-        <option value="replace">替换并重建</option>
+      >{{ t("成员动作")
+      }}<select v-model="model.raidMemberAction" name="memberAction" required>
+        <option value="add-spare">{{ t("添加热备") }}</option>
+        <option value="replace">{{ t("替换并重建") }}</option>
         <option value="mark-faulty" :disabled="selected && !selected.canSafelyFaultOrRemove">
-          标记故障
+          {{ t("标记故障") }}
         </option>
         <option value="remove" :disabled="selected && !selected.canSafelyFaultOrRemove">
-          移除
+          {{ t("移除") }}
         </option>
       </select></label
     >
     <label v-if="add"
-      >热备设备<select v-model="model.raidMemberDevice" name="spare" required>
+      >{{ t("热备设备")
+      }}<select v-model="model.raidMemberDevice" name="spare" required>
         <option v-for="d in candidates" :key="d.devicePath">{{ d.devicePath }}</option>
       </select></label
     >
     <label v-else
-      >当前成员<select v-model="model.raidMemberDevice" name="member" required>
+      >{{ t("当前成员")
+      }}<select v-model="model.raidMemberDevice" name="member" required>
         <option v-for="m in raid.members" :key="m.devicePath" :value="m.devicePath">
           {{ m.devicePath }} · {{ m.stateText }}
-          {{ m.canSafelyFaultOrRemove ? "" : "· 最后存活冗余保护" }}
+          {{ m.canSafelyFaultOrRemove ? "" : t("· 最后存活冗余保护") }}
         </option>
       </select></label
     >
     <label v-if="model.raidMemberAction === 'replace'"
-      >替换盘<select v-model="model.raidReplacementDevice" name="replacement" required>
+      >{{ t("替换盘")
+      }}<select v-model="model.raidReplacementDevice" name="replacement" required>
         <option v-for="d in candidates" :key="d.devicePath">{{ d.devicePath }}</option>
       </select></label
     >
     <p v-if="selected && !selected.canSafelyFaultOrRemove" class="warning wide">
-      最后存活冗余保护，禁止标故或移除该成员。
+      {{ t("最后存活冗余保护，禁止标故或移除该成员。") }}
     </p>
   </template>
   <label v-if="model.kind === 'GrowRaid'"
-    >目标成员数量（留空扩至最大容量）<input
+    >{{ t("目标成员数量（留空扩至最大容量）")
+    }}<input
       v-model.number="model.raidGrowTargetDisks"
       name="grow"
       type="number"
@@ -171,7 +178,8 @@ watch(paths, () => {
   /></label>
   <template v-if="model.kind === 'SetRaidSpeed'"
     ><label
-      >最低 KiB/s<input
+      >{{ t("最低 KiB/s")
+      }}<input
         v-model.number="model.raidSpeedMinKib"
         name="min"
         required
@@ -179,7 +187,8 @@ watch(paths, () => {
         min="1"
         max="100000000" /></label
     ><label
-      >最高 KiB/s<input
+      >{{ t("最高 KiB/s")
+      }}<input
         v-model.number="model.raidSpeedMaxKib"
         name="max"
         required

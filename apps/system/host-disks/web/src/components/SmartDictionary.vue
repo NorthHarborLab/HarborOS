@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t as tr } from "../text";
 import type {
   DesktopHostSmartDictionaryItem as Entry,
   DesktopHostSmartDictionaryQuery,
@@ -34,17 +35,17 @@ function edit(item?: Entry) {
 </script>
 <template>
   <form class="strip" @submit.prevent="search">
-    <input v-model.trim="filters.protocol" aria-label="协议" placeholder="协议" />
-    <input v-model.trim="filters.category" aria-label="分类" placeholder="分类" />
-    <input v-model.trim="filters.keyword" aria-label="关键词" placeholder="关键词" />
-    <button class="button">查询</button>
+    <input v-model.trim="filters.protocol" :aria-label="tr('协议')" :placeholder="tr('协议')" />
+    <input v-model.trim="filters.category" :aria-label="tr('分类')" :placeholder="tr('分类')" />
+    <input v-model.trim="filters.keyword" :aria-label="tr('关键词')" :placeholder="tr('关键词')" />
+    <button class="button">{{ tr("查询") }}</button>
     <button
       v-if="w.topology?.permissions.canSettings"
       type="button"
       class="button primary"
       @click="edit()"
     >
-      新增词条
+      {{ tr("新增词条") }}
     </button>
   </form>
   <div class="fill">
@@ -52,10 +53,10 @@ function edit(item?: Entry) {
       <template #description="{ row }"
         ><span :title="row.chineseDescription">{{ row.chineseDescription }}</span></template
       >
-      <template #source="{ row }">{{ row.isBuiltIn ? "预置" : "自定义" }}</template>
+      <template #source="{ row }">{{ row.isBuiltIn ? tr("预置") : tr("自定义") }}</template>
       <template #actions="{ row }"
         ><div v-if="w.topology?.permissions.canSettings" class="table-row-actions">
-          <button class="table-row-action" @click="edit(row)">编辑</button>
+          <button class="table-row-action" @click="edit(row)">{{ tr("编辑") }}</button>
         </div></template
       >
     </Grid>

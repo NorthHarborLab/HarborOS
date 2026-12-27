@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "../text";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import type {
   DesktopHostLuksProfile,
@@ -26,7 +27,7 @@ const titles = {
   profile: "自动解锁档案",
   delete: "删除自动解锁档案",
   dictionary: "SMART 中文词条",
-};
+} as const;
 let original: DesktopHostDiskInspectionSettings | undefined;
 const settings = ref<DesktopHostDiskInspectionSettings>(),
   error = ref("");
@@ -96,9 +97,9 @@ onMounted(async () => {
 const problem = computed(() => {
   if (props.mode === "profile") {
     if (!fields.value.includes(p.value.secretFieldKey))
-      return "请选择 Harbor.Secrets 引用和可用字段";
+      return t("请选择 Harbor.Secrets 引用和可用字段");
     if (p.value.autoMountAfterUnlock && !validMount(p.value.mountPoint ?? ""))
-      return "挂载点必须为 /mnt/harbor/ 下的单个合法名称";
+      return t("挂载点必须为 /mnt/harbor/ 下的单个合法名称");
   }
   return "";
 });
@@ -143,13 +144,13 @@ async function save() {
 <template>
   <FormModal
     open
-    :title="titles[mode]"
+    :title="t(titles[mode])"
     :busy="w.busy"
     :maximizable="mode !== 'settings'"
     :show-reset="mode !== 'delete'"
     :initial-focus="mode === 'delete' ? 'cancel' : 'field'"
     :confirm-disabled="!!problem || (mode === 'settings' && !settings) || w.locked"
-    :confirm-text="mode === 'delete' ? '确认删除' : '保存'"
+    :confirm-text="t(mode === 'delete' ? '确认删除' : '保存')"
     @cancel="emit('close')"
     @reset="reset"
     @confirm="save"
@@ -157,20 +158,25 @@ async function save() {
     <div class="fields" :inert="w.busy">
       <template v-if="mode === 'settings' && settings">
         <label class="tick"
-          ><input v-model="settings.enabled" type="checkbox" name="enabled" />启用巡检</label
+          ><input v-model="settings.enabled" type="checkbox" name="enabled" />{{
+            t("启用巡检")
+          }}</label
         >
         <label class="tick"
-          ><input v-model="settings.autoRaidCheckMonthly" type="checkbox" name="monthly" />每月校验
-          RAID</label
+          ><input v-model="settings.autoRaidCheckMonthly" type="checkbox" name="monthly" />{{
+            t("每月校验 RAID")
+          }}</label
         >
         <label
-          >调度方式<select v-model="settings.scheduleKind" name="schedule">
-            <option value="interval">固定间隔</option>
+          >{{ t("调度方式")
+          }}<select v-model="settings.scheduleKind" name="schedule">
+            <option value="interval">{{ t("固定间隔") }}</option>
             <option value="cron">Cron</option>
           </select></label
         >
         <label v-if="settings.scheduleKind === 'interval'"
-          >间隔分钟<input
+          >{{ t("间隔分钟")
+          }}<input
             v-model.number="settings.intervalMinutes"
             type="number"
             required
@@ -179,17 +185,21 @@ async function save() {
             max="525600"
         /></label>
         <label v-else
-          >Cron 表达式<input v-model.trim="settings.cronExpression" required name="cron"
+          >{{ t("Cron 表达式") }}<input v-model.trim="settings.cronExpression" required name="cron"
         /></label>
-        <label>时区<input v-model.trim="settings.timeZoneId" required name="timezone" /></label>
         <label
-          >休眠盘策略<select v-model="settings.standbyPolicy" name="standby">
-            <option value="SkipSleeping">跳过</option>
-            <option value="AllowWake">允许唤醒</option>
+          >{{ t("时区") }}<input v-model.trim="settings.timeZoneId" required name="timezone"
+        /></label>
+        <label
+          >{{ t("休眠盘策略")
+          }}<select v-model="settings.standbyPolicy" name="standby">
+            <option value="SkipSleeping">{{ t("跳过") }}</option>
+            <option value="AllowWake">{{ t("允许唤醒") }}</option>
           </select></label
         >
         <label
-          >SSD 告警温度 °C<input
+          >{{ t("SSD 告警温度 °C")
+          }}<input
             v-model.number="settings.ssdTempWarnCelsius"
             required
             name="ssd"
@@ -198,7 +208,8 @@ async function save() {
             max="120"
         /></label>
         <label
-          >HDD 告警温度 °C<input
+          >{{ t("HDD 告警温度 °C")
+          }}<input
             v-model.number="settings.hddTempWarnCelsius"
             required
             name="hdd"
@@ -207,7 +218,8 @@ async function save() {
             max="120"
         /></label>
         <label
-          >历史保留天数<input
+          >{{ t("历史保留天数")
+          }}<input
             v-model.number="settings.snapshotRetentionDays"
             name="days"
             required
@@ -217,22 +229,27 @@ async function save() {
         /></label>
       </template>
       <p v-if="mode === 'delete'" class="wide">
-        确定删除“{{ profile?.name }}”并停止其自动解锁与挂载？
+        {{
+          t("确定删除“{name}”并停止其自动解锁与挂载？").replace("{name}", () => profile?.name ?? "")
+        }}
       </p>
       <template v-if="mode === 'profile'">
-        <label>档案名称<input v-model.trim="p.name" required name="name" /></label>
+        <label>{{ t("档案名称") }}<input v-model.trim="p.name" required name="name" /></label>
         <label
-          >加密卷<select v-model="p.luksUuid" name="uuid" required @change="bindVolume">
+          >{{ t("加密卷")
+          }}<select v-model="p.luksUuid" name="uuid" required @change="bindVolume">
             <option v-for="v in volumes" :key="v.luksUuid" :value="v.luksUuid">
               {{ v.backingDevicePath }} · {{ v.luksUuid }}
             </option>
           </select></label
         >
         <label
-          >映射名<input v-model="p.mapperName" name="mapper" required :pattern="mapperPattern"
+          >{{ t("映射名")
+          }}<input v-model="p.mapperName" name="mapper" required :pattern="mapperPattern"
         /></label>
         <label
-          >Harbor.Secrets 引用<select
+          >{{ t("Harbor.Secrets 引用")
+          }}<select
             v-model="p.secretReference"
             name="secret"
             required
@@ -244,33 +261,33 @@ async function save() {
           </select></label
         >
         <label
-          >密钥字段<select v-model="p.secretFieldKey" required name="field">
+          >{{ t("密钥字段")
+          }}<select v-model="p.secretFieldKey" required name="field">
             <option v-for="f in fields" :key="f">{{ f }}</option>
           </select></label
         >
         <label class="tick"
-          ><input
-            v-model="p.autoUnlockOnStartup"
-            name="auto"
-            type="checkbox"
-          />启动时自动解锁</label
+          ><input v-model="p.autoUnlockOnStartup" name="auto" type="checkbox" />{{
+            t("启动时自动解锁")
+          }}</label
         >
         <label class="tick"
-          ><input
-            v-model="p.autoMountAfterUnlock"
-            name="mount"
-            type="checkbox"
-          />解锁后自动挂载</label
+          ><input v-model="p.autoMountAfterUnlock" name="mount" type="checkbox" />{{
+            t("解锁后自动挂载")
+          }}</label
         >
         <template v-if="p.autoMountAfterUnlock">
           <label
-            >挂载点<input v-model="p.mountPoint" required :pattern="mountPattern" name="point"
+            >{{ t("挂载点")
+            }}<input v-model="p.mountPoint" required :pattern="mountPattern" name="point"
           /></label>
           <label
-            >内部文件系统 UUID<input v-model.trim="p.expectedInnerFsUuid" name="fsUuid" required
+            >{{ t("内部文件系统 UUID")
+            }}<input v-model.trim="p.expectedInnerFsUuid" name="fsUuid" required
           /></label>
           <label
-            >文件系统<select v-model="p.expectedFsType" name="fs" required>
+            >{{ t("文件系统")
+            }}<select v-model="p.expectedFsType" name="fs" required>
               <option>ext4</option>
               <option>xfs</option>
               <option>vfat</option>
@@ -279,23 +296,23 @@ async function save() {
           <MountFlags v-model="flags" /></template
       ></template>
       <template v-if="mode === 'dictionary'">
-        <label>协议<input v-model.trim="d.protocol" required name="protocol" /></label>
-        <label>属性键<input v-model.trim="d.attributeKey" required name="key" /></label>
-        <label>中文名称<input v-model.trim="d.chineseName" required name="cn" /></label>
-        <label>英文原名<input v-model.trim="d.englishName" required name="en" /></label>
-        <label>分类<input v-model.trim="d.category" required name="category" /></label>
-        <label>单位<input v-model.trim="d.unitLabel" name="unit" /></label>
-        <label>厂商匹配<input v-model.trim="d.vendorPattern" name="vendor" /></label>
-        <label>型号匹配<input v-model.trim="d.modelPattern" name="model" /></label>
-        <label>解码方式<input v-model.trim="d.rawDecodeKind" required name="decode" /></label>
-        <label>严重级别规则<input v-model.trim="d.severityRule" required name="severity" /></label>
+        <label>{{ t("协议") }}<input v-model.trim="d.protocol" required name="protocol" /></label>
+        <label>{{ t("属性键") }}<input v-model.trim="d.attributeKey" required name="key" /></label>
+        <label>{{ t("中文名称") }}<input v-model.trim="d.chineseName" required name="cn" /></label>
+        <label>{{ t("英文原名") }}<input v-model.trim="d.englishName" required name="en" /></label>
+        <label>{{ t("分类") }}<input v-model.trim="d.category" required name="category" /></label>
+        <label>{{ t("单位") }}<input v-model.trim="d.unitLabel" name="unit" /></label>
+        <label>{{ t("厂商匹配") }}<input v-model.trim="d.vendorPattern" name="vendor" /></label>
+        <label>{{ t("型号匹配") }}<input v-model.trim="d.modelPattern" name="model" /></label>
+        <label
+          >{{ t("解码方式") }}<input v-model.trim="d.rawDecodeKind" required name="decode"
+        /></label>
+        <label
+          >{{ t("严重级别规则") }}<input v-model.trim="d.severityRule" required name="severity"
+        /></label>
         <label class="wide"
-          >中文白话释义<textarea
-            v-model.trim="d.chineseDescription"
-            required
-            name="description"
-            rows="3"
-          />
+          >{{ t("中文白话释义")
+          }}<textarea v-model.trim="d.chineseDescription" required name="description" rows="3" />
         </label>
       </template>
     </div>

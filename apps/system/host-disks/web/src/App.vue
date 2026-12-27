@@ -3,11 +3,12 @@ import { createDesktopClient } from "@harbor/desktop-sdk";
 import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
 import { onMounted, onBeforeUnmount, ref } from "vue";
 import DiskWorkspace from "./components/DiskWorkspace.vue";
+import { t } from "./text";
 import { message } from "./rules";
 const client = createDesktopClient();
 const theme = bindModuleTheme(client);
 const access = ref(false),
-  status = ref("正在连接工作台…");
+  status = ref("");
 let stop: (() => void) | undefined,
   epoch = 0;
 async function check() {
@@ -17,7 +18,7 @@ async function check() {
     const allowed = await client.permissions.can("host.disk", "read");
     if (token === epoch) {
       access.value = allowed;
-      status.value = "当前账号没有磁盘查看权限";
+      status.value = t("当前账号没有磁盘查看权限");
     }
   } catch (e) {
     status.value = message(e);
@@ -41,5 +42,5 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <DiskWorkspace v-if="access" :client="client" />
-  <p v-else role="status">{{ status }}</p>
+  <p v-else role="status">{{ status || t("正在连接工作台…") }}</p>
 </template>

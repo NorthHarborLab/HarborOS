@@ -1,3 +1,4 @@
+import { t as tr } from "./text";
 import {
   computed,
   inject,
@@ -69,7 +70,7 @@ export function createWorkspace(client: Client) {
     else {
       records.delete(record.id);
       notice.value = [
-        labels[record.status],
+        tr(labels[record.status]),
         record.errorMessage,
         record.recoveryGuidance,
         record.createdDeviceOrPath,
@@ -95,7 +96,7 @@ export function createWorkspace(client: Client) {
         t.luksVolumes.some((v) => v.luksUuid === unlocking.value && v.isUnlocked)
       ) {
         unlocking.value = "";
-        notice.value = "已核实加密卷处于解锁状态";
+        notice.value = tr("已核实加密卷处于解锁状态");
         revision.value++;
       }
       if (missing.value) {
@@ -123,19 +124,19 @@ export function createWorkspace(client: Client) {
   }
   async function elevate() {
     let s = await client.sudo.status();
-    if (!s.elevated) s = await client.sudo.requestElevation("管理主机磁盘与存储设备");
-    if (!s.elevated) throw new Error("请先完成 Sudo 提权");
+    if (!s.elevated) s = await client.sudo.requestElevation(tr("管理主机磁盘与存储设备"));
+    if (!s.elevated) throw new Error(tr("请先完成 Sudo 提权"));
     if (topology.value) topology.value = { ...topology.value, sudoElevated: true };
   }
   async function run(work: () => Promise<void>, sudo = true) {
-    if (busy.value) throw new Error("有请求正在处理");
+    if (busy.value) throw new Error(tr("有请求正在处理"));
     busy.value = true;
     notice.value = "";
     try {
       if (sudo) {
-        if (locked.value) throw new Error("请先核对连接、拓扑和后台操作");
+        if (locked.value) throw new Error(tr("请先核对连接、拓扑和后台操作"));
         await elevate();
-        if (disposed || locked.value) throw new Error("当前无法安全提交");
+        if (disposed || locked.value) throw new Error(tr("当前无法安全提交"));
       }
       await work();
     } finally {
@@ -197,9 +198,12 @@ export function createWorkspace(client: Client) {
     elevate,
   });
 }
-export const workspaceKey: InjectionKey<ReturnType<typeof createWorkspace>> = Symbol("disks");
+// 热更新只重载子组件时，沿用父组件提供的注入键。
+export const workspaceKey: InjectionKey<ReturnType<typeof createWorkspace>> = Symbol.for(
+  "harbor.host-disks.workspace",
+);
 export function useWorkspace() {
   const w = inject(workspaceKey);
-  if (!w) throw new Error("缺少磁盘工作区");
+  if (!w) throw new Error(tr("缺少磁盘工作区"));
   return w;
 }

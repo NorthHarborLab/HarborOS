@@ -3,22 +3,25 @@ import {
   type VxeGridQueryResult,
   type VxeTableGridOptions,
 } from "@harbor/desktop-sdk/ui/grid";
-import { onMounted, watch, type WatchSource } from "vue";
+import { computed, onMounted, watch, type WatchSource } from "vue";
 import { useWorkspace } from "./api";
 import { message } from "./rules";
 export function useDiskGrid<T extends object>(
-  columns: VxeTableGridOptions<T>["columns"],
+  columns: () => VxeTableGridOptions<T>["columns"],
   source: WatchSource,
   load: (page: number, size: number) => T[] | Promise<T[] | VxeGridQueryResult<T>>,
   paged = false,
 ) {
   const w = useWorkspace();
+  const headers = computed(columns);
   const pair = useVbenVxeGrid<T>({
     permissionResource: "host.disk",
     tableFeatures: { export: false, refresh: false, settings: false, filter: false, views: false },
     gridOptions: {
-      columns,
+      columns: headers.value,
       height: "100%",
+      cellConfig: { padding: false },
+      headerCellConfig: { height: 40, padding: false },
       showOverflow: "ellipsis",
       toolbarConfig: { enabled: false },
       pagerConfig: { enabled: paged, pageSize: 20 },
@@ -39,6 +42,7 @@ export function useDiskGrid<T extends object>(
     },
   });
   const api = pair[1];
+  watch(headers, (next) => api.setGridOptions({ columns: next }));
   onMounted(() => {
     if (api.isMounted) void api.query();
   });
