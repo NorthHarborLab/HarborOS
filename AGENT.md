@@ -1,6 +1,6 @@
 # HarborOS 工程化强制标准
 
-本文件是 `HarborOS` 工程规范的唯一权威入口，适用于微内核、宿主机守护进程、SDK、桌面前端、可安装软件包（`.hpkg`）、测试与部署。详细操作步骤与避坑指南见 [docs/engineering.md](docs/engineering.md)，视觉规范见 [docs/ui-design-system.md](docs/ui-design-system.md)，代理入口见 [AGENTS.md](AGENTS.md)，项目概览见 [README.md](README.md)。
+本文件是 `HarborOS` 工程规范的唯一权威入口，适用于微内核、宿主机守护进程、SDK、桌面前端、可安装软件包（`.hpkg`）、测试与部署。完整索引见 [docs/README.md](docs/README.md)，详细操作步骤与避坑指南见 [docs/engineering.md](docs/engineering.md)，前端视觉规范见 [docs/ui-design-system.md](docs/ui-design-system.md)，代理入口见 [AGENTS.md](AGENTS.md)，项目概览见 [README.md](README.md)。
 
 ## 一、 核心架构铁律
 

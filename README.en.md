@@ -180,7 +180,20 @@ sudo bash deploy/kiosk-optional/install-debian-kiosk.sh wayland
 | `apps/harbor-*/` | 7 physically isolated official full-stack `.hpkg` apps (`harbor-code`, `harbor-agent`, `harbor-docker`, `harbor-db`, `harbor-apiman`, `harbor-ladder`, `harbor-devkit`) |
 | `deploy/` | `systemd` service units and optional `kiosk-optional/` Debian desktop installer |
 | `tests/` | Kernel, SQLite migration, cryptography, 3-origin gateway & `.hpkg` runtime tests |
+| `docs/` | [Documentation Index](docs/README.md), [Engineering Handbook](docs/engineering.md) & [UI Design System](docs/ui-design-system.md) |
 | `AGENT.md` | Engineering standards, Native AOT rules & verification gates |
+| `AGENTS.md` | AI agent entry point and collaboration rules |
+
+---
+
+## Documentation Index
+
+See [docs/README.md](docs/README.md) for the full index:
+
+- **[AGENT.md](AGENT.md)** — Authoritative engineering standards and architectural rules
+- **[AGENTS.md](AGENTS.md)** — AI agent reading order and workflow guidelines
+- **[docs/engineering.md](docs/engineering.md)** — Engineering, `.hpkg`/SDK lockfile, security & deployment handbook
+- **[docs/ui-design-system.md](docs/ui-design-system.md)** — Frontend UI visual and motion design system (Windows 11 Fluent Design)
 
 ---
 

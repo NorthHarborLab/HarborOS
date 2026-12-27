@@ -180,7 +180,20 @@ sudo bash deploy/kiosk-optional/install-debian-kiosk.sh wayland
 | `apps/harbor-*/` | 物理隔离的 7 款官方全栈 `.hpkg` 软件包（`harbor-code`、`harbor-agent`、`harbor-docker`、`harbor-db`、`harbor-apiman`、`harbor-ladder`、`harbor-devkit`） |
 | `deploy/` | `systemd` 后台服务单元与可选 `kiosk-optional/` 开机桌面安装脚本 |
 | `tests/` | 内核、SQLite 迁移、密码学、三源网关与 `.hpkg` 运行时自动化测试 |
+| `docs/` | [文档索引](docs/README.md)、[工程手册](docs/engineering.md) 与 [前端 UI 设计规范](docs/ui-design-system.md) |
 | `AGENT.md` | 全仓 Native AOT、物理隔离、编码规范与验证门禁标准 |
+| `AGENTS.md` | AI 代理阅读入口与协作约束 |
+
+---
+
+## 文档索引
+
+完整导航见 [docs/README.md](docs/README.md)：
+
+- **[AGENT.md](AGENT.md)** — 工程化强制标准与架构红线（必读）
+- **[AGENTS.md](AGENTS.md)** — AI 代理阅读顺序与协作规范
+- **[docs/engineering.md](docs/engineering.md)** — 工程开发、`.hpkg`/SDK 锁文件、安全防线与生产部署手册
+- **[docs/ui-design-system.md](docs/ui-design-system.md)** — 前端 UI 视觉与交互设计规范（Windows 11 Fluent Design / 双模 Token / GSAP 动效）
 
 ---
 

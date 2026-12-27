@@ -1,8 +1,8 @@
-# Harbor Desktop UI 视觉设计规范（Windows 11 Fluent Design）
+# HarborOS Desktop UI 视觉设计规范（Windows 11 Fluent Design）
 
-本规范以 **Windows 11 Fluent Design System（WinUI 3）** 为视觉基线，定义 `HarborWorkbench` / `Harbor Desktop` 的字体排版、明暗双模颜色 Token（含暗色中性炭黑规范）、按钮交互状态、模块磁贴与图标体系、圆角与海拔层次以及动画效果规范（Fluent Motion）。
+本规范以 **Windows 11 Fluent Design System（WinUI 3）** 为视觉基线，定义 `HarborOS` / `HarborOS Desktop` 的字体排版、明暗双模颜色 Token（含暗色中性炭黑规范）、按钮交互状态、模块磁贴与图标体系、圆角与海拔层次以及动画效果规范（Fluent Motion）。
 
-> **强制适用声明**：本规范由 [AGENT.md](../AGENT.md) 强制引用。后续每次新增或修改桌面 Shell、共享 UI 包、`@harbor/desktop-sdk` 或任意独立管理模块界面时，必须遵循本规范；涉及布局、表单、表格与行操作的工程约束仍以 [AGENT.md](../AGENT.md#前端与独立模块) 为准。
+> **强制适用声明**：本规范由 [AGENT.md](../AGENT.md) 强制引用，并收录于 [文档索引](README.md)。后续每次新增或修改桌面 Shell、共享 UI 包、`@harbor/desktop-sdk`、`apps/system/` 系统应用或任意 `apps/harbor-*` 全栈 `.hpkg` 界面时，必须遵循本规范；架构边界、安全与工程门禁仍以 [AGENT.md](../AGENT.md) 和 [engineering.md](engineering.md) 为准。
 
 ---
 
@@ -10,10 +10,10 @@
 
 | 适用层 | 仓库路径 | 视觉承接机制 |
 | --- | --- | --- |
-| 桌面外壳（Shell） | `web/desktop/apps/shell/` | 引用 `@desktop/ui/theme.css`、`shared.css`、`appAppearance.ts` 与 `useDesktopTheme.ts` |
-| 共享 UI 与主题包 | `web/desktop/packages/ui/src/` | 唯一 CSS Token、组件样式、Lucide 图标与动效原语源（`theme.css`、`theme.ts`、`AppIcon.vue`、`menuIcons.ts`、`FormModal.vue`、`WindowControls.vue`、`EnumTag.vue`、`grid/vxe-grid.css`、`useMotion.ts`、`MotionTransition.vue`、`interaction.ts`） |
-| 模块 SDK | `web/desktop/packages/sdk/`、`web/desktop/packages/module-sdk/` | 通过 `bindModuleTheme()` 接收宿主 `mode` 与 `accentColor`，注入 `data-theme` 与 `--accent` 变量 |
-| 独立管理模块（30 个）与框架应用（2 个） | `src/services/Harbor.*/management/*`、`web/desktop/applications/*` | 通过锁定版本 `@harbor/desktop-sdk` 制品复用同一套 Token 与共享组件 |
+| 桌面外壳（Shell） | `web/apps/shell/` | 引用 `@desktop/ui/theme.css`、`web/shared.css`、`appAppearance.ts` 与桌面主题状态 |
+| 共享 UI 与主题包 | `web/packages/ui/src/` | 唯一 CSS Token、组件样式、Lucide / `harbor:*` 图标与动效原语源（`theme.css`、`theme.ts`、`AppIcon.vue`、`appIcons.ts`、`icons/`、`menuIcons.ts`、`FormModal.vue`、`WindowControls.vue`、`EnumTag.vue`、`grid/vxe-grid.css`、`useMotion.ts`、`MotionTransition.vue`、`interaction.ts`） |
+| 模块 SDK | `web/packages/sdk/`、`web/packages/module-sdk/` | 通过 `bindModuleTheme()` 接收宿主 `mode` 与 `accentColor`，注入 `data-theme` 与 `--accent` 变量 |
+| 系统应用（22 项）与官方全栈套件（7 项） | `apps/system/*`、`apps/harbor-*` | 通过锁定版本 `@harbor/desktop-sdk` 制品复用同一套 Token 与共享组件 |
 
 **规则优先级**：
 1. 与既有工程约束（如 `FormModal` 布局、方形开关、`useVbenVxeGrid`、原生文字行操作 `.table-row-actions` / `.table-row-action`）同时适用、不得削弱。
@@ -138,7 +138,7 @@ Windows 11 默认主色在浅色模式下为深海蓝（配白字），在暗色
 | `--on-accent` | `#FFFFFF` | `#000000` | 由 `accentForeground()` 按 WCAG 相对亮度阈值 **`0.36`** 自动计算（`luminance > 0.36 ? "#000000" : "#ffffff"`） |
 | `--accent-shade` | `#000000` | `#FFFFFF` | 与 `--on-accent` 反向，确保 hover/active 始终提升对比度 |
 | `--accent-hover` | `#005FB8`（约 `mix 88%`） | `#4CC2FF`（约 `mix 88%`） | `color-mix(in srgb, var(--accent) 88%, var(--accent-shade))` |
-| `--accent-pressed`（建议新增） | `#00519E` | `#38B5F5` | `color-mix(in srgb, var(--accent) 78%, var(--accent-shade))` |
+| `--accent-pressed` | `#00519E` | `#38B5F5` | `color-mix(in srgb, var(--accent) 78%, var(--accent-shade))` |
 | `--accent-text` | `color-mix(in srgb, var(--accent) 30%, var(--text-strong))` | `color-mix(in srgb, var(--accent) 75%, var(--text-strong))` | 链接、行操作与高亮文本 |
 | `--accent-soft` | `color-mix(in srgb, var(--accent) 12%, var(--surface))` | `color-mix(in srgb, var(--accent) 20%, var(--surface))` | 选中项背景、激活筛选按钮底 |
 | `--accent-subtle` | `color-mix(in srgb, var(--accent) 7%, var(--surface))` | `color-mix(in srgb, var(--accent) 12%, var(--surface))` | 表格悬停行、轻提示底色 |
@@ -205,7 +205,7 @@ Windows 11 默认主色在浅色模式下为深海蓝（配白字），在暗色
 | **Table Row Action**<br>（表格行操作，强制约束） | Rest / Hover / Danger | 原生文字按钮无图标、无底框、不折叠“更多”（用户列表特例见下文）；普通色 `var(--accent-text)`，危险色 `var(--danger)`；Hover 仅下划线 | 同左 | 复用 SDK `.table-row-actions` / `.table-row-action`，最小高 `28px`，项间距 `12px` |
 | **Window Chrome Control**<br>（最小化 / 最大化 / 关闭） | Rest / Hover / Active | `40×32px` 透明底；普通 Hover `var(--control-hover)`（**`#ECECEC`**，严禁用 `#F9F9F9` 贴 `#F9F9F9` 标题栏导致不可见）、Active `var(--control-active)`（**`#E0E0E0`**）；**关闭按钮 Hover 底 `#C42B1C`、图标 `#FFFFFF`** | 同左（普通 Hover `rgb(255 255 255 / 10%)`，Active `rgb(255 255 255 / 6%)`） | 复用 `WindowControls.vue`，圆角 `4px`（外贴窗口圆角可一致）；显式过渡背景色与文字色 |
 
-用户管理的概览头卡保留“编辑”和“停用”或“启用”直出。其余获准动作归入“更多”，无选项时隐藏。触发器使用标准 `.button` 和 14px 向下箭头。菜单挂载在 body，以视口为基准向上或向左避让，采用 `--surface-elevated`、`1px solid var(--border)`、`--shadow-soft` 和 8px 圆角。菜单项采用 6px 圆角，悬停使用 `--control-hover`，归档使用 `--danger`。方向键切换焦点，Esc 关闭并返回触发器。会话与设备表格仍直接展示详情和获准的撤销操作。
+用户管理的概览头卡保留“编辑”和“停用”或“启用”直出，其余获准动作归入“更多”，无选项时隐藏。触发器使用标准 `.button` 和 14px 向下箭头。菜单挂载在 body，以视口为基准向上或向左避让，采用 `--surface-elevated`、`1px solid var(--border)`、`--shadow-soft` 和 8px 圆角。菜单项采用 6px 圆角，悬停使用 `--control-hover`，危险操作使用 `--danger`。方向键切换焦点，Esc 关闭并返回触发器。
 
 ### 5.2 按钮居中对齐、焦点环与交互反馈
 
@@ -244,9 +244,9 @@ button > svg,
 ### 6.1 唯一图标源、专属应用图标与描边规范
 
 - **常规界面图标源**：`lucide-vue-next`（规范键名 `lucide:<kebab-name>`，由 `AppIcon.vue` 与 `menuIcons.ts` 统一按需加载），用于按钮、输入框前缀、工具栏、窗口控制与常规菜单项。
-- **桌面应用专属扁平几何矢量图标**：针对 33 款核心应用与内置基础工具（28 款工作台应用 + 5 款内置基础工具），提供独立设计的现代扁平风格矢量图标（规范键名 `harbor:<app-id>`，由 `web/desktop/packages/ui/src/appIcons.ts` 统一注册与渲染；采用 `64×64` 纯色圆角底板与 2–3 层纯平色面几何图形，零渐变、零高光、零描边与假阴影），彻底替代同质化单色线框，在桌面大磁贴、开始菜单、文件夹预览/弹窗、任务栏、标题栏、模块管理与菜单配置图标选择器中全尺寸呈现；管理员在菜单配置中显式指定的其他自定义图标或纯色 `iconBackground` 仍会完整生效。
-- **包内自定义图标资源**：独立应用包支持在 `desktop-package.jsonc` 的 `icon` 字段声明相对路径 `.svg` / `.png` / `.webp` 资源（如 `"assets/icon.svg"`），由打包器、`Harbor.Packages` 与 `Harbor.Identity` 严格校验路径安全与同包源绑定后，经 `iconUrl` 跨源下发并在桌面全场景以高清图形渲染。
-- **语义匹配原则**：按模块/菜单名称选择明确语义图标，禁止随意填充无关图标。
+- **桌面应用专属扁平几何矢量图标**：为 22 项系统 `.hpkg` 软件包、7 款官方全栈套件及桌面内置小工具提供独立设计的现代扁平风格矢量图标（规范键名 `harbor:<app-id>`，由 `web/packages/ui/src/appIcons.ts` 与 `web/packages/ui/src/icons/` 统一注册与渲染；采用 `64×64` 纯色圆角底板与 2–3 层纯平色面几何图形，零渐变、零高光、零描边与假阴影），在桌面大磁贴、开始菜单、文件夹预览/弹窗、任务栏、标题栏与软件中心全尺寸呈现。
+- **包内自定义图标资源**：`.hpkg` 应用包支持在 `manifest.json` 的 `icon` 字段声明 `harbor:<app-id>`、`lucide:<name>` 或包内相对路径 `.svg` / `.png` / `.webp` 资源，由 `sdk/Harbor.Packager` 与 `kernel/Harbor.Kernel` 校验路径安全与同包源绑定后，经 `:82` 静态沙箱下发并在桌面全场景渲染。
+- **语义匹配原则**：按应用/菜单名称选择明确语义图标，禁止随意填充无关图标。
 
 | 使用位置 | 图标尺寸 | 容器尺寸 | 圆角 | 描边粗细（`stroke-width`） | 视觉处理 |
 | --- | --- | --- | --- | --- | --- |
@@ -256,21 +256,20 @@ button > svg,
 | 桌面快捷方式大磁贴 | `24px`–`26px` | `48×48px`（紧凑）或 `54×54px`（标准） | `12px` | `1.75` | 领域渐变瓷贴 + `1px solid rgb(255 255 255 / 22%)` 顶高光 + 投影 |
 | 空状态插图图标 | `32px`–`40px` | `56×56px` | `12px` | `1.5` | `--text-subtle` 低饱和呈现 |
 
-### 6.2 九大业务领域模块图标色板（对齐开始菜单 9 分类）
+### 6.2 业务领域模块图标色板
 
 每个模块按钮底色采用 `linear-gradient(145deg, var(--app-start), var(--app-end))` 双色微渐变（内部图标固定 `#F5FAFF` 高对比浅色）。暗色模式下瓷贴外沿叠加 `inset 0 1px 0 rgb(255 255 255 / 26%)` 与 `0 6px 14px rgb(0 0 0 / 32%)`，保持层次清晰且不刺眼。
 
-| 分类领域 | `--app-start` | `--app-end` | 典型模块 | 推荐 Lucide 语义图标 |
+| 分类领域 | `--app-start` | `--app-end` | 典型应用 | 推荐 Lucide 语义图标 |
 | --- | --- | --- | --- | --- |
-| **1. 基础工具** | `#60B7FF` | `#0067C0` | 计算器、日历、备忘列表、模块管理、锁屏 | `calculator`、`calendar-days`、`list-todo`、`package`、`lock-keyhole` |
-| **2. 用户与权限** | `#4CC9C0` | `#0F766E` | 用户管理、角色权限（角色管理与权限配置） | `users`、`shield-check`、`key-round` |
-| **3. 账号安全** | `#9B9EFF` | `#5B4CE0` | 用户管理内的会话与信任设备 | `activity`、`laptop-minimal-check`、`shield-ban` |
-| **4. 基础配置** | `#8EA4B8` | `#475569` | 系统参数、密钥管理 | `sliders-horizontal`、`key-round` |
-| **5. 消息中心** | `#5CC6FF` | `#1978C8` | 通知中心、通知配置（通知渠道与业务模板） | `bell`、`radio-tower`、`megaphone`、`mail` |
-| **6. 审计与运行** | `#FFBE6B` | `#C86D14` | 系统审计（统计图表、人员审计、系统操作审计，标题栏提供审计配置）、任务管理、Harbor Info、Harbor Resources、Harbor Net、Harbor Ladder、服务、软件包、防火墙、终端、Docker、网关、日志与快照 | `user-round-search`、`clipboard-check`、`activity`、`server-cog`、`package-check`、`shield-alert`、`terminal`、`container` |
-| **7. AI 服务** | `#C084FC` | `#7C3AED` | 模型调试、调用与用量、AI 配置、Harbor Agent | `flask-conical`、`chart-no-axes-combined`、`brain-circuit`、`code-xml` |
-| **8. 文件存储** | `#52D1B8` | `#118A7E` | 本机文件、远程文件、对象存储文件、逻辑桶管理、存储供应商 | `hard-drive`、`database`、`server-cog` |
-| **9. 系统监控 / 实验室** | `#F28EB0` | `#BE346E` | 桌面实验室 | `monitor-cog`、`box`、`network` |
+| **1. 基础工具与软件中心** | `#60B7FF` | `#0067C0` | 计算器、日历、备忘列表、软件中心（`harbor-store`）、锁屏 | `calculator`、`calendar-days`、`list-todo`、`package`、`lock-keyhole` |
+| **2. 用户与安全** | `#4CC9C0` | `#0F766E` | 用户管理、密钥管理、系统设置（安全策略） | `users`、`shield-check`、`key-round` |
+| **3. 系统运维与网络** | `#8EA4B8` | `#475569` | Harbor Resources、Harbor Disks、Harbor Services、Harbor Apt、Harbor FW、Harbor Net、Harbor Gateway、Harbor Terminal、Harbor Backup、系统日志 | `activity`、`server-cog`、`package-check`、`shield-alert`、`terminal`、`hard-drive` |
+| **4. 审计与任务** | `#FFBE6B` | `#C86D14` | 系统审计、任务管理 | `user-round-search`、`clipboard-check`、`clock` |
+| **5. AI 服务** | `#C084FC` | `#7C3AED` | AI 配置、AI 测试、调用与用量、Harbor Agent | `flask-conical`、`chart-no-axes-combined`、`brain-circuit`、`bot` |
+| **6. 文件与存储** | `#52D1B8` | `#118A7E` | Harbor File（本机文件）、对象存储 | `folder`、`hard-drive`、`database` |
+| **7. 消息通知** | `#5CC6FF` | `#1978C8` | 通知中心、通知配置 | `bell`、`radio-tower`、`mail` |
+| **8. 官方全栈套件** | `#F28EB0` | `#BE346E` | Harbor Code、Harbor Docker、Harbor DB、Harbor ApiMan、Harbor Ladder、Harbor DevKit | `code-xml`、`container`、`database`、`globe`、`network`、`box` |
 
 ### 6.3 任务栏与开始菜单模块按钮交互态（Windows 11 特征）
 
@@ -343,17 +342,15 @@ input[type="radio"] {
 - **只读状态卡片排版约束（强制）**：安全策略卡片（如 `.security-card`）等只读状态卡片必须防止短状态词（`已启用` / `未启用`）竖排换行（统一 `white-space: nowrap; flex: none;`），并严禁将标题与描述挤在同一窄列导致截断。推荐采用纵向 Flex 卡片结构（顶部一行 `标题 + nowrap 状态词` 两端对齐，描述 `<small>` 独占下方整行自然换行）。
 - **主数据表（`useVbenVxeGrid`）**：full-height 容器、表格内部滚动；工具栏左为筛选/主操作、右为导出/刷新/表格设置。
 
-[用户管理](../src/services/Harbor.Identity/management/user-management/README.md) 采用双栏布局，左侧为用户目录列表，右侧为概览头卡与四分区响应式档案卡片，详情区可用宽度不足 600px 时卡片切换为单列。
+### 7.3 核心系统界面布局约定
 
-[Harbor Info](../web/desktop/applications/harbor-info/README.md) 左侧为“服务状态”和“安全策略”垂直标签栏，右侧为当前页的工具栏和卡片。就绪计数、策略数值和开关状态保持单行，说明文字在下方自然换行。
+- **系统设置**（由开始菜单进入，不单设桌面图标）：左右分栏结构，左侧为垂直 Tab 导航，右侧依次承载子系统状态、桌面个性化、应用数据、多语言与时区、关于系统等面板。个性化设置区应限制最大宽度并居中展示以防壁纸拉伸；应用数据表格应占满容器剩余高度。
+- **个人中心**：由开始菜单触发的独立弹出层，不再作为独立桌面应用窗口出现。
+- **软件中心（`harbor-store`）**：左右分栏结构，左侧为分类 Tab 导航，右侧承载软件包列表、升级状态、能力授权审批与包源管理。
+- **用户管理**：双栏布局，左侧为用户目录列表（对接宿主机 Linux 账号），右侧为概览头卡与档案卡片（含软件访问授权 `user_app_grants` 与 Sudo 提权开关）；详情区可用宽度不足 `600px` 时卡片切换为单列。
+- **系统审计**：左侧可收起垂直标签栏（默认选中“统计图表”，支持“人员审计”“系统操作审计”），右侧 `42px` 上下文栏展示标题与视图切换；“审计配置”仅由窗口标题栏设置按钮切换，数值与状态词保持单行，执行时间与状态独立换行。
 
-[角色权限](../src/services/Harbor.Identity/management/permission-management/README.md) 在两个分区均可读时显示 188px 导航栏，可收起为 52px。单分区全宽显示，42px 上下文栏展示标题、说明和统计。权限配置使用六列树表，主表与右侧操作列均为单行，长文本悬停查看。自动退役与分区维护从标题栏设置打开。
-
-[系统审计](../src/services/Harbor.Audit/management/system-audit/README.md) 的左侧垂直标签栏可收起，按权限依次显示“统计图表”“人员审计”“系统操作审计”，默认选中“统计图表”。右侧 42px 上下文栏显示当前页标题和说明，事件页提供记录与导出视图切换。
-
-“审计配置”仅由 SDK 窗口标题栏设置按钮切换。打开时按钮处于按下状态，左侧无栏目高亮，首项保留键盘焦点入口。再次点击按钮返回上次选中的可见栏目，也可直接选择左侧栏目退出配置。仅有配置权限时隐藏左栏，全宽展示配置。审计配置页将保留期限、导出上限和两项调度计划分成五张只读卡片，数值与状态词保持单行，执行时间和状态独立换行。
-
-### 7.3 海拔阴影（Elevation）
+### 7.4 海拔阴影（Elevation）
 
 | 层级 Token | 浅色模式 | 暗色模式（叠加 1px `--border` 亮边） | 适用组件 |
 | --- | --- | --- | --- |
@@ -385,7 +382,7 @@ input[type="radio"] {
 
 ### 8.3 全场景动效参数矩阵
 
-直接对齐 `web/desktop/packages/ui/src/useMotion.ts`、`MotionTransition.vue` 与 `interaction.ts` 现有原语：
+直接对齐 `web/packages/ui/src/useMotion.ts`、`MotionTransition.vue` 与 `interaction.ts` 现有原语：
 
 | 场景 / 预设 | 入场动画（Enter） | 离场动画（Leave） | 特殊约束 |
 | --- | --- | --- | --- |
@@ -401,26 +398,25 @@ input[type="radio"] {
 
 ### 8.4 GSAP 工程标准、生命周期与无障碍铁律
 
-1. **唯一 JS 动画引擎（GSAP）**：桌面外壳（`web/desktop/package.json`）与独立模块 SDK（`web/desktop/packages/module-sdk/package.json`）均已内置 **`gsap`（`^3.15.0`）** 作为唯一 JavaScript 动画引擎。**禁止引入第二套 JS 动画库**（如 Framer/Motion One、Anime.js、Velocity 等），也禁止手写不可中断的 `setTimeout` 过渡队列。
-2. **官方 GSAP Agent Skills 已内置**：工作区 `.agents/skills/` 已安装官方 `greensock/gsap-skills`（MIT，`gsap-core`、`gsap-frameworks`、`gsap-performance`、`gsap-timeline`、`gsap-plugins`、`gsap-scrolltrigger`、`gsap-utils`，来源 commit `aed9cfd`）；编写或评审 GSAP 动效时按需启用对应 Skill。
-3. **优先复用共享原语 & Vue 3 生命周期规范**：
+1. **唯一 JS 动画引擎（GSAP）**：桌面外壳（`web/package.json`）与独立模块 SDK（`web/packages/module-sdk/package.json`）均已内置 **`gsap`（`^3.15.0`）** 作为唯一 JavaScript 动画引擎。**禁止引入第二套 JS 动画库**（如 Framer/Motion One、Anime.js、Velocity 等），也禁止手写不可中断的 `setTimeout` 过渡队列。
+2. **优先复用共享原语 & Vue 3 生命周期规范**：
    - 常规浮层、窗口、弹窗、Toast 与图标微交互统一复用 `MotionTransition.vue`、`useMotion()` 与 `vInteractive`。
    - 组件内确需自定义 GSAP 编排/时间线（Timeline）或插件动画时，必须在 `onMounted()`（DOM 挂载后）初始化，使用 `gsap.context(() => { ... }, rootRef.value)` 限定选择器作用域，并在 `onUnmounted()` / `onScopeDispose()` 调用 `ctx.revert()` 完整清理。
-4. **样式清理与 Teleport 安全**：动效结束必须清理 `will-change` 与内联变换（`clearProps: "transform,opacity,willChange"`）；离场动画开始立即设置 `pointer-events: none` 防止二次误点；组件作用域销毁时必须对活跃离场 tween 执行 `progress(1)`（而非直接 `kill()`），确保 Vue `Teleport` 离场节点不会滞留在 DOM 中。
-5. **强制支持 `prefers-reduced-motion: reduce`**：系统开启“减少动态效果”时，自定义响应式/减动效分支使用 `gsap.matchMedia()`，`useMotion()` 立即跳过位移与缩放直接回调 `done()`，`vInteractive` 停止一切悬停/按压位移并清除变换；仅保留颜色变化与加载旋转等状态语义。
+3. **样式清理与 Teleport 安全**：动效结束必须清理 `will-change` 与内联变换（`clearProps: "transform,opacity,willChange"`）；离场动画开始立即设置 `pointer-events: none` 防止二次误点；组件作用域销毁时必须对活跃离场 tween 执行 `progress(1)`（而非直接 `kill()`），确保 Vue `Teleport` 离场节点不会滞留在 DOM 中。
+4. **强制支持 `prefers-reduced-motion: reduce`**：系统开启“减少动态效果”或用户在桌面设置启用“降低动画效果”时，自定义响应式/减动效分支使用 `gsap.matchMedia()`，`useMotion()` 立即跳过位移与缩放直接回调 `done()`，`vInteractive` 停止一切悬停/按压位移并清除变换；仅保留颜色变化与加载旋转等状态语义。
 
 ---
 
 ## 9. 实现入口与复查范围
 
-以下入口用于复查全部 32 个仓内独立应用（30 个服务管理模块 + 2 个框架应用）的视觉规范落地情况。
+以下入口用于复查桌面 Shell、22 项系统 `.hpkg` 软件包与 7 款官方全栈套件的视觉规范落地情况。
 
 | 范围 | 实现 | 复查重点 |
 | --- | --- | --- |
-| 主题 | [theme.css](../web/desktop/packages/ui/src/theme.css)、[theme.ts](../web/desktop/packages/ui/src/theme.ts)、[EnumTag](../web/desktop/packages/ui/src/EnumTag.vue) | 明暗切换、前景对比度、硬编码色值 |
-| 窗口与控件 | [shared.css](../web/desktop/shared.css)、[WindowControls](../web/desktop/packages/ui/src/WindowControls.vue)、[Shell 样式](../web/desktop/apps/shell/src/styles.css) | 标题、按钮悬停、焦点和任务栏层级 |
-| 动效 | [useMotion](../web/desktop/packages/ui/src/useMotion.ts)、[MotionTransition](../web/desktop/packages/ui/src/MotionTransition.vue)、[interaction](../web/desktop/packages/ui/src/interaction.ts) | 减少动效、组件卸载清理与合成属性 |
-| 独立应用 | [应用清单与锁定版本](desktop-module-permissions.md#应用清单) | 逐包检查主题订阅、四象限最小尺寸与多标签页窗口隔离 |
+| 主题 | [theme.css](../web/packages/ui/src/theme.css)、[theme.ts](../web/packages/ui/src/theme.ts)、[EnumTag](../web/packages/ui/src/EnumTag.vue) | 明暗切换、前景对比度、硬编码色值 |
+| 窗口与控件 | [shared.css](../web/shared.css)、[WindowControls](../web/packages/ui/src/WindowControls.vue)、[Shell 样式](../web/apps/shell/src/styles.css) | 标题、按钮悬停、焦点和任务栏层级 |
+| Shell 浮层与动效 | [MicaOverlayHost](../web/apps/shell/src/components/MicaOverlayHost.vue)、[CompanionCapsule](../web/apps/shell/src/components/CompanionCapsule.vue)、[useMotion](../web/packages/ui/src/useMotion.ts)、[MotionTransition](../web/packages/ui/src/MotionTransition.vue)、[interaction](../web/packages/ui/src/interaction.ts) | 减少动效、组件卸载清理、合成属性与零按键内容采集 |
+| 软件包范围 | [apps/system/](../apps/system/)（22 项系统包）、`apps/harbor-*`（7 款官方全栈套件） | 逐包检查主题订阅、最小尺寸、多语言词条与纯 HTTP 兼容性 |
 
 ---
 
@@ -436,4 +432,5 @@ input[type="radio"] {
 - [ ] **模块与图标**：全部使用 `lucide-vue-next` 语义图标并遵循尺寸/描边规范；应用磁贴颜色匹配第 6.2 节领域色板。
 - [ ] **圆角与层次**：控件 `4px`、工具栏/菜单 `6px`、窗口/弹窗 `8px`、桌面磁贴 `12px`、开关保持方形；暗色浮层具有 `1px` 微亮边。
 - [ ] **动效与无障碍**：复用 `MotionTransition` / `useMotion` / `vInteractive`，仅动画合成层属性（禁止表格 stagger、禁止按钮整体位移、禁止动画布局属性）；常规过渡 `≤ 260ms`，支持 `prefers-reduced-motion: reduce` 并正确清理 `will-change` 与 `Teleport` 离场节点。
-- [ ] **实机双模校验**：独立模块已通过 `bindModuleTheme()` 订阅主题变更，在浅色与暗色模式下均无白底闪烁、文字看不清或边框丢失问题。
+- [ ] **纯 HTTP 与全栈 i18n 兼容**：严禁在非安全上下文（`http://<IP>`，`!window.isSecureContext`）裸调 `crypto.randomUUID()`、`crypto.subtle`、`navigator.clipboard.writeText` 与未降级 OPFS；用户可见文案全部接入 `t(...)`（覆盖 `zh-CN` / `en-US`），日期/时间/数值按当前 `locale` 与 `timeZoneId` 使用 `Intl` 格式化。
+- [ ] **实机双模校验**：独立应用已通过 `bindModuleTheme()` 订阅主题变更，在浅色与暗色模式下均无白底闪烁、文字看不清或边框丢失问题。
