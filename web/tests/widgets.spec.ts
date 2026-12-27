@@ -7,7 +7,7 @@ import { sampleSnapshot } from "./helpers/monitorSample";
 const manifest = JSON.parse(
   readFileSync(
     new URL(
-      "../../../src/services/Harbor.Host/management/host-monitor/desktop-package.jsonc",
+      "../../apps/system/host-monitor/web/desktop-package.jsonc",
       import.meta.url,
     ),
     "utf8",

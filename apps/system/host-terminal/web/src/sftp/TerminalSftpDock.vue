@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { operationMessage } from "../operationMessages";
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -591,11 +592,11 @@ async function enqueueTransfer(options: {
   resume?: boolean;
 }): Promise<boolean> {
   if (!effectiveCanTransfer.value) {
-    notify("当前账号缺少 SFTP 文件传输权限 (host.sftp/transfer)", "error");
+    notify(operationMessage("transferDenied"), "error");
     return false;
   }
   if (activeUnsupportedForHost.value) {
-    notify("当前远程 SSH 服务器不支持 SFTP 子系统，无法发起传输", "error");
+    notify(operationMessage("unsupported"), "error");
     return false;
   }
   try {
@@ -652,7 +653,7 @@ async function handleUploadLocalPaths(sourcePaths: string[]): Promise<void> {
       if (ok) started += 1;
     }
     if (started > 0) {
-      notify(`已加入 ${started} 个上传任务（支持断点续传）`);
+      notify(operationMessage("queued", started));
     }
   } finally {
     transferBusy.value = false;
@@ -667,7 +668,7 @@ async function handleDownloadRemoteEntry(entry: DesktopSftpEntry): Promise<void>
     targetDirectory: localPath.value,
   });
   if (!pair) {
-    notify("无法解析传输目标路径", "error");
+    notify(operationMessage("badPath"), "error");
     return;
   }
   transferBusy.value = true;
@@ -680,7 +681,7 @@ async function handleDownloadRemoteEntry(entry: DesktopSftpEntry): Promise<void>
       resume: true,
     });
     if (ok) {
-      notify(`已开始传回本机：${pair.localPath}`);
+      notify(operationMessage("receiving", pair.localPath));
     }
   } finally {
     transferBusy.value = false;
@@ -712,7 +713,7 @@ async function handleDropRemoteOntoLocal(payload: SftpDragPayload): Promise<void
       resume: true,
     });
     if (ok) {
-      notify(`已通过拖拽发起下载：${pair.localPath}`);
+      notify(operationMessage("dragDownload", pair.localPath));
     }
   } finally {
     transferBusy.value = false;
@@ -727,7 +728,7 @@ async function handleCancelTransferJob(jobId: string): Promise<void> {
     trackedActiveJobDirections.delete(jobId);
     transferJobs.value = transferJobs.value.map((item) => (item.id === jobId ? updated : item));
     syncTransferPolling();
-    notify("已取消该传输任务，可点击“续传”恢复");
+    notify(operationMessage("cancelled"));
   } catch (error) {
     notify(errorMessage(error, "取消传输任务失败"), "error");
   } finally {
@@ -748,7 +749,7 @@ async function handleRetryResumeTransfer(job: DesktopSftpTransferJob): Promise<v
       overwrite: false,
     });
     if (ok) {
-      notify("已发起断点续传重试任务");
+      notify(operationMessage("resuming"));
     }
   } finally {
     busyJobId.value = null;
@@ -768,7 +769,7 @@ async function handleRetryOverwriteTransfer(job: DesktopSftpTransferJob): Promis
       overwrite: true,
     });
     if (ok) {
-      notify("已发起覆盖重传任务");
+      notify(operationMessage("overwrite"));
     }
   } finally {
     busyJobId.value = null;
@@ -791,7 +792,7 @@ async function handleBrowserDownload(entry: DesktopSftpEntry): Promise<void> {
   try {
     const ticket = await api.createDownloadTicket(props.hostId, entry.fullPath);
     triggerTicketDownload(ticket);
-    notify(`已触发浏览器流式下载：${ticket.fileName}`);
+    notify(operationMessage("streaming", ticket.fileName));
   } catch (error) {
     if (captureRemoteError(props.hostId, error)) {
       notify(
@@ -812,7 +813,7 @@ async function confirmCreateDirectory(targetPath: string): Promise<void> {
   try {
     await api.createRemoteDirectory(props.hostId, targetPath);
     mkdirModalOpen.value = false;
-    notify(`已创建远程目录：${targetPath}`);
+    notify(operationMessage("remoteFolder", targetPath));
     await remotePaneRef.value?.refresh(true);
   } catch (error) {
     if (!captureRemoteError(props.hostId, error)) {
@@ -839,7 +840,7 @@ async function confirmRenameEntry(payload: {
     await api.renameRemoteEntry(props.hostId, payload);
     renameModalOpen.value = false;
     renameTarget.value = null;
-    notify(`已重命名为：${payload.toPath}`);
+    notify(operationMessage("renamed", payload.toPath));
     await remotePaneRef.value?.refresh(true);
   } catch (error) {
     if (!captureRemoteError(props.hostId, error)) {
@@ -865,7 +866,7 @@ async function confirmChmodEntry(payload: {
     const result = await api.setRemotePermissions(props.hostId, payload);
     chmodModalOpen.value = false;
     chmodTarget.value = null;
-    notify(`已更新权限为 ${result.permissionsOctal}：${result.path}`);
+    notify(operationMessage("permissions", result.permissionsOctal, result.path));
     await remotePaneRef.value?.refresh(true);
   } catch (error) {
     if (!captureRemoteError(props.hostId, error)) {
@@ -888,7 +889,7 @@ async function confirmDeleteEntry(payload: { path: string; recursive: boolean })
     await api.removeRemoteEntry(props.hostId, payload);
     deleteModalOpen.value = false;
     deleteTarget.value = null;
-    notify(`已删除远程条目：${payload.path}`);
+    notify(operationMessage("removed", payload.path));
     await remotePaneRef.value?.refresh(true);
   } catch (error) {
     if (!captureRemoteError(props.hostId, error)) {
@@ -953,12 +954,12 @@ async function handleSaveRemoteText(payload: {
     editorState.etag = saved.etag;
     editorState.sizeBytes = saved.sizeBytes;
     editorState.conflictDetected = false;
-    notify(`已保存远程文件：${saved.path}`);
+    notify(operationMessage("saved", saved.path));
     await remotePaneRef.value?.refresh(true);
   } catch (error) {
     if (isFileConflictError(error)) {
       editorState.conflictDetected = true;
-      notify("保存被拦截：远程文件已被其他会话修改（409 ETag 冲突）", "error");
+      notify(operationMessage("conflict"), "error");
     } else if (!captureRemoteError(props.hostId, error)) {
       notify(errorMessage(error, "写入远程文本文件失败"), "error");
     }

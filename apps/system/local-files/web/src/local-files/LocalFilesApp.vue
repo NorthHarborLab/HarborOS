@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { operationMessage } from "../operationMessages";
+import { desktopLocale } from "@harbor/desktop-sdk";
 import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
 import {
   copyTextToClipboard,
@@ -750,7 +752,7 @@ async function enableSudoMode(): Promise<void> {
     clearTreeCache();
     await Promise.all([loadPlacesAndTree(), loadIndexStatus()]);
     await reloadView(false);
-    notify("已开启 Harbor File Sudo 管理员模式");
+    notify(operationMessage("elevated"));
   } catch (error) {
     if (!isUserCancelledError(error)) {
       notify(errorMessage(error, "开启 Sudo 管理员模式失败"), "error");
@@ -772,7 +774,7 @@ async function exitSudoMode(): Promise<void> {
       // Even if revoke fails, turn off local-files sudoMode flag immediately
     }
     await applySudoExitTransition();
-    notify("已退出 Sudo 管理员模式");
+    notify(operationMessage("dropped"));
   } finally {
     sudoBusy.value = false;
   }
@@ -1316,7 +1318,7 @@ async function submitPathEdit(): Promise<void> {
     editingPath.value = false;
     if (!parseBucketPath(trimmedDraft)) {
       pathDraft.value = currentPath.value;
-      notify("逻辑桶路径格式无效，请使用 bucket://<桶代码>", "error");
+      notify(operationMessage("badBucket"), "error");
       return;
     }
     await navigate(trimmedDraft);
@@ -1676,7 +1678,7 @@ async function shareBucketFile(entry: DesktopLocalFileEntry): Promise<void> {
   try {
     const link = await client.buckets.createShareLink(parsed.bucketKey, parsed.entryId);
     await copyTextToClipboard(link.url);
-    notify(`已复制分享链接（${link.fileName}）`);
+    notify(operationMessage("copied", link.fileName));
   } catch (error) {
     notify(errorMessage(error, "生成分享链接失败"), "error");
   }
@@ -1732,7 +1734,7 @@ async function submitCompress(payload: {
   try {
     const job = await client.storageAdmin.localCompress(payload);
     compressModalOpen.value = false;
-    notify("已启动在线压缩任务");
+    notify(operationMessage("compress"));
     trackArchiveJobLifecycle(job);
   } catch (error) {
     notify(errorMessage(error, "启动在线压缩失败"), "error");
@@ -1751,7 +1753,7 @@ async function submitExtract(payload: {
   try {
     const job = await client.storageAdmin.localExtract(payload);
     extractModalOpen.value = false;
-    notify("已启动在线解压任务");
+    notify(operationMessage("extract"));
     trackArchiveJobLifecycle(job);
   } catch (error) {
     notify(errorMessage(error, "启动在线解压失败"), "error");
@@ -1802,7 +1804,7 @@ async function uploadBucketCandidates(
     }
   }
   if (succeeded > 0) {
-    notify(`已上传 ${succeeded} 个文件到逻辑桶`);
+    notify(operationMessage("uploaded", succeeded));
     await reloadView(false);
   }
 }
@@ -1812,7 +1814,7 @@ function enqueueUploadCandidates(candidates: UploadFileCandidate[]): void {
   const bucketTarget = parseBucketPath(currentPath.value);
   if (bucketTarget) {
     if (!currentBucketAccess.value?.canWrite) {
-      notify("当前逻辑桶没有上传写入权限", "error");
+      notify(operationMessage("writeDenied"), "error");
       return;
     }
     void uploadBucketCandidates(bucketTarget.bucketKey, bucketTarget.entryId, candidates);
@@ -1823,7 +1825,7 @@ function enqueueUploadCandidates(candidates: UploadFileCandidate[]): void {
     return;
   }
   if (!perms.create || !canWriteCurrentDir.value || !currentPath.value) {
-    notify("当前目录不可写或缺少上传创建权限", "error");
+    notify(operationMessage("cannotUpload"), "error");
     return;
   }
 
@@ -1889,7 +1891,7 @@ async function onContentDrop(event: DragEvent): Promise<void> {
     return;
   }
   if (!canCreateInView.value || !canWriteCurrentDir.value || isSearchingIndex.value) {
-    notify("当前视图或目录不支持拖拽上传", "error");
+    notify(operationMessage("dropDisabled"), "error");
     return;
   }
   try {
@@ -1994,7 +1996,7 @@ function handleIncomingWindowParams(params?: DesktopOpenParams | null): void {
   if (params?.retryTask === true && typeof params.taskId === "string") {
     if (sudoMode.value) notify(SUDO_BULK_UNSUPPORTED_TITLE, "error");
     else if (!perms.create || !transfers.retry(params.taskId))
-      notify("请重新选择原文件或文件夹继续上传", "error");
+      notify(operationMessage("reselect"), "error");
     return;
   }
   const reveal = parseLocalFilesRevealIntent(params);
@@ -2018,7 +2020,7 @@ async function submitCreateFolder(): Promise<void> {
     if (bucketTarget) {
       await client.buckets.createFolder(bucketTarget.bucketKey, bucketTarget.entryId, folderName);
       createOpen.value = false;
-      notify("目录已创建");
+      notify(operationMessage("directoryCreated"));
       await reloadView(false);
       return;
     }
@@ -2026,7 +2028,7 @@ async function submitCreateFolder(): Promise<void> {
       client.storageAdmin.localCreateDirectory(currentPath.value, folderName, sudo),
     );
     createOpen.value = false;
-    notify("文件夹已创建");
+    notify(operationMessage("folderCreated"));
     await reloadView(false);
     await loadIndexStatus();
   } catch (error) {
@@ -2056,7 +2058,7 @@ async function submitRename(): Promise<void> {
       const meta = bucketEntryMap.get(target.path);
       await client.buckets.rename(parsed.bucketKey, parsed.entryId, nextName, meta?.version ?? "1");
       renameOpen.value = false;
-      notify("已重命名");
+      notify(operationMessage("renamed"));
       await reloadView(false);
       return;
     }
@@ -2064,7 +2066,7 @@ async function submitRename(): Promise<void> {
       client.storageAdmin.localRename(target.path, nextName, sudo),
     );
     renameOpen.value = false;
-    notify("已重命名");
+    notify(operationMessage("renamed"));
     await reloadView(false);
   } catch (error) {
     if (!isUserCancelledError(error)) {
@@ -2086,7 +2088,7 @@ function openDelete(paths: string[]): void {
 type TrashAction = "还原" | "永久删除" | "清空回收站";
 function observeTrashJob(id: string, count: number, action: TrashAction) {
   trashOpen.value = false;
-  notify("已提交" + action + " " + count + " 项，请在任务与下载查看进度");
+  notify(operationMessage("submitted") + action + " " + count + " 项，请在任务与下载查看进度");
   void observeFileJob(id, [], action);
 }
 
@@ -2112,7 +2114,7 @@ async function observeFileJob(
       break;
     }
   } catch {
-    if (!disposed) notify("请在任务与下载查看" + action + "结果", "error");
+    if (!disposed) notify(operationMessage("checkJobs") + action + "结果", "error");
   } finally {
     for (const path of paths) deleting.delete(path);
     if (!disposed) {
@@ -2140,7 +2142,7 @@ async function submitDelete(): Promise<void> {
       );
       deleteOpen.value = false;
       clearSelection();
-      notify(`已删除 ${res.deletedCount} 项`);
+      notify(operationMessage("deleted", res.deletedCount));
       await reloadView(false);
     } catch (error) {
       notify(errorMessage(error, "删除逻辑桶条目失败"), "error");
@@ -2161,7 +2163,7 @@ async function submitDelete(): Promise<void> {
     deleteOpen.value = false;
     for (const path of paths) deleting.add(path);
     clearSelection();
-    notify("已提交 " + job.total + " 项，请在任务与下载查看进度");
+    notify(operationMessage("jobSubmitted", job.total));
     void observeFileJob(job.id, paths, "删除");
   } catch (error) {
     if (!isUserCancelledError(error)) notify(errorMessage(error, "提交删除任务失败"), "error");
@@ -2191,7 +2193,7 @@ async function transferEntries(
 ) {
   if (busy.value || !sources.length) return;
   busy.value = true;
-  const label = mode === "copy" ? "复制" : "移动";
+  const label = mode === "copy" ? operationMessage("copy") : operationMessage("move");
   const sourcePaths = sources.map((entry) => entry.path);
   const clip = clipboard.value;
   destination = normalizePosixPath(destination);
@@ -2246,7 +2248,7 @@ async function transferEntries(
     );
     if (mode === "move" && sources === clip?.entries && clipboard.value === clip)
       clipboard.value = null;
-    notify(`已${label} ${result.affectedCount} 项`);
+    notify(operationMessage("affected", label, result.affectedCount));
   } catch (error) {
     if (!isUserCancelledError(error)) notify(errorMessage(error, `${label}失败`), "error");
   } finally {
@@ -2262,9 +2264,9 @@ async function observeCrossVolumeJob(jobId: string, label: string): Promise<void
       const job = await client.storageAdmin.transferJobStatus(jobId);
       if (job.status === "queued" || job.status === "running") continue;
       if (job.status === "completed") {
-        notify(`${label}完成（共 ${job.completedFiles} 个文件）`);
+        notify(operationMessage("complete", label, job.completedFiles));
       } else if (job.status === "cancelled") {
-        notify(`${label}已取消`, "error");
+        notify(operationMessage("cancelled", label), "error");
       } else {
         notify(job.errorMessage || `${label}失败`, "error");
       }
@@ -2285,7 +2287,7 @@ async function pasteClipboard(): Promise<void> {
   // Case 1: local -> bucket (server-side streaming transfer)
   if (!srcIsBucket && dstBucket) {
     busy.value = true;
-    const label = clip.mode === "move" ? "移动至逻辑桶" : "复制至逻辑桶";
+    const label = clip.mode === "move" ? operationMessage("moveToBucket") : operationMessage("copyToBucket");
     try {
       const job = await client.storageAdmin.transferLocalToBucket({
         localPaths: clip.paths,
@@ -2295,7 +2297,7 @@ async function pasteClipboard(): Promise<void> {
         sudo: sudoMode.value,
       });
       if (clip.mode === "move") clipboard.value = null;
-      notify(`已启动服务端直传作业（${label}）`);
+      notify(operationMessage("direct", label));
       void observeCrossVolumeJob(job.jobId, label);
     } catch (error) {
       notify(errorMessage(error, `${label}失败`), "error");
@@ -2312,7 +2314,7 @@ async function pasteClipboard(): Promise<void> {
       .filter((item): item is { bucketKey: string; entryId: string } => Boolean(item?.entryId));
     if (!parsed.length) return;
     busy.value = true;
-    const label = clip.mode === "move" ? "从逻辑桶移动至本机" : "从逻辑桶拉取至本机";
+    const label = clip.mode === "move" ? operationMessage("moveFromBucket") : operationMessage("fetchFromBucket");
     try {
       const job = await client.storageAdmin.transferBucketToLocal({
         sourceBucketKey: parsed[0]!.bucketKey,
@@ -2322,7 +2324,7 @@ async function pasteClipboard(): Promise<void> {
         sudo: sudoMode.value,
       });
       if (clip.mode === "move") clipboard.value = null;
-      notify(`已启动服务端拉取作业（${label}）`);
+      notify(operationMessage("fetch", label));
       void observeCrossVolumeJob(job.jobId, label);
     } catch (error) {
       notify(errorMessage(error, `${label}失败`), "error");
@@ -2343,7 +2345,7 @@ async function pasteClipboard(): Promise<void> {
     try {
       if (clip.mode === "move") {
         if (srcBucketKey !== dstBucket.bucketKey) {
-          notify("跨逻辑桶暂不支持直接剪切移动，请使用复制", "error");
+          notify(operationMessage("crossBucket"), "error");
           return;
         }
         await client.buckets.move(
@@ -2352,7 +2354,7 @@ async function pasteClipboard(): Promise<void> {
           dstBucket.entryId,
         );
         clipboard.value = null;
-        notify(`已移动 ${parsed.length} 项`);
+        notify(operationMessage("moved", parsed.length));
       } else {
         let copied = 0;
         for (const item of parsed) {
@@ -2461,7 +2463,7 @@ async function calculateDirSize(path: string): Promise<void> {
     calculatedSize.value = await withSudoRetry(`统计目录大小 ${path}`, (sudo) =>
       client.storageAdmin.localCalculateSize(path, sudo),
     );
-    notify("目录大小统计完成并已写入 SQLite 索引");
+    notify(operationMessage("sizeSaved"));
     await reloadView(false);
   } catch (error) {
     if (!isUserCancelledError(error)) {
@@ -2484,7 +2486,7 @@ async function savePermissions(payload: {
       client.storageAdmin.localSetPermissions({ ...payload, sudo }),
     );
     propertiesOpen.value = false;
-    notify(`权限已更新（共 ${res.updatedCount} 项）`);
+    notify(operationMessage("updated", res.updatedCount));
     await reloadView(false);
   } catch (error) {
     if (!isUserCancelledError(error)) {
@@ -2513,7 +2515,7 @@ async function startIndexScan(payload: { rootPath: string; watchEnabled: boolean
           client.storageAdmin.localScanIndex(payload.rootPath, payload.watchEnabled, sudo),
         )
       : client.storageAdmin.localScanIndex(payload.rootPath, payload.watchEnabled, false));
-    notify("已加入 SQLite 后台索引扫描队列");
+    notify(operationMessage("indexQueued"));
     await loadIndexStatus();
   } catch (error) {
     if (!isUserCancelledError(error)) {
@@ -2546,7 +2548,7 @@ async function saveIndexIgnoreRules(payload: {
           sudo: false,
         });
     indexStatus.value = nextStatus;
-    notify("已保存索引忽略规则");
+    notify(operationMessage("ignoreSaved"));
     if (payload.rescanRootPath) {
       await startIndexScan({ rootPath: payload.rescanRootPath, watchEnabled: true });
       await reloadView(false);
@@ -2569,7 +2571,7 @@ async function removeIndexRoot(rootPath: string): Promise<void> {
           client.storageAdmin.localRemoveIndexRoot(rootPath, sudo),
         )
       : client.storageAdmin.localRemoveIndexRoot(rootPath, false));
-    notify("已移除索引目录");
+    notify(operationMessage("indexRemoved"));
     await loadIndexStatus();
   } catch (error) {
     if (!isUserCancelledError(error)) {
@@ -3498,10 +3500,10 @@ onBeforeUnmount(() => {
         <footer class="lf-statusbar">
           <span>
             <template v-if="isMountsPanel"
-              >共 {{ mounts.length.toLocaleString() }} 个挂载卷</template
+              >共 {{ mounts.length.toLocaleString(desktopLocale) }} 个挂载卷</template
             >
             <template v-else>
-              共 {{ total.toLocaleString() }} 项
+              共 {{ total.toLocaleString(desktopLocale) }} 项
               <template v-if="currentIndexed"> · 已纳入 SQLite 索引</template>
             </template>
             <template v-if="currentUser">

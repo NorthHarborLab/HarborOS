@@ -1,7 +1,6 @@
 import { resolveAccentColor } from "../packages/ui/src/theme";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { permissionFixture, openPermissions } from "./helpers/permissionManagement";
-import { json } from "./helpers/session";
+import { installSession, json } from "./helpers/session";
 
 const gray = (value: number) => "#" + value.toString(16).repeat(3);
 const accents = [
@@ -19,7 +18,8 @@ const accents = [
 ];
 
 async function colors(button: Locator) {
-  return button.evaluate((element) => {
+  return button.evaluate(async (element) => {
+    await Promise.all(element.getAnimations().map((animation) => animation.finished));
     const style = getComputedStyle(element);
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 1;
@@ -76,35 +76,37 @@ async function checkStates(page: Page, button: Locator) {
 for (const mode of ["light", "dark"] as const) {
   for (const accentColor of accents) {
     test(`primary button layout contrast: ${mode} ${accentColor}`, async ({ page }) => {
-      await permissionFixture(page);
-      await page.route("**/api/identity/auth/desktop-preferences", (route) =>
+      await installSession(page);
+      const valueJson = JSON.stringify({
+        themeMode: mode,
+        accentColor,
+        wallpaperId: "aurora",
+        backgroundColor: "#12243b",
+        shortcutAppIds: ["builtin-memos"],
+        version: 1,
+      });
+      await page.route("**/api/desktop/storage", (route) =>
         json(route, {
-          themeMode: mode,
-          accentColor,
-          wallpaperId: "aurora",
-          backgroundColor: "#12243b",
-          shortcutAppIds: [],
-          version: 1,
+          entries: [{ appId: "__desktop__", key: "desktop-preferences:v1", valueJson }],
         }),
       );
       await page.goto("/");
-      const { frame } = await openPermissions(page);
-      await expect(frame.locator("html")).toHaveAttribute("data-theme", mode);
-      await expect(frame.locator("html")).toHaveCSS(
+      await expect(page.locator("html")).toHaveAttribute("data-theme", mode);
+      await expect(page.locator("html")).toHaveCSS(
         "--accent",
-        accentColor === gray(119) ? gray(118) : resolveAccentColor(accentColor, mode),
+        resolveAccentColor(accentColor, mode),
       );
-      await checkStates(page, frame.getByTestId("create-role"));
-      await frame.getByRole("button", { name: "筛选角色", exact: true }).click();
-      const filter = frame.getByRole("dialog", { name: "筛选角色", exact: true });
-      await checkStates(page, filter.getByRole("button", { name: "查询", exact: true }));
-      await filter.getByRole("button", { name: "取消", exact: true }).click();
-      await frame.getByTestId("create-role").click();
-      const dialog = frame.getByRole("dialog", { name: "新建角色", exact: true });
-      await dialog.getByLabel("角色代码", { exact: true }).fill("contrast");
-      await dialog.getByLabel("角色名称", { exact: true }).fill("对比度测试");
+      await page.getByRole("button", { name: "备忘列表", exact: true }).dblclick();
+      await checkStates(page, page.getByRole("button", { name: "新建备忘" }));
+      await page.getByRole("button", { name: "开始菜单", exact: true }).click();
+      await page.getByRole("button", { name: "个人中心", exact: true }).click();
+      const edit = page.getByTestId("personal-center-edit-profile");
+      await checkStates(page, edit);
+      await edit.click();
+      const dialog = page.getByRole("dialog", { name: "编辑个人资料" });
       await checkStates(page, dialog.getByRole("button", { name: "保存", exact: true }));
       await dialog.getByRole("button", { name: "取消", exact: true }).click();
+      await expect(dialog).not.toBeVisible();
     });
   }
 }

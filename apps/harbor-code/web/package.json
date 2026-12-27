@@ -17,7 +17,7 @@
   "dependencies": {
     "@babel/parser": "7.29.21",
     "@babel/types": "7.29.20",
-    "@harbor/desktop-sdk": "file:vendor/harbor-desktop-sdk-1.0.226.tgz",
+    "@harbor/desktop-sdk": "file:vendor/harbor-desktop-sdk-1.1.0-dev.2.tgz",
     "@typefox/pyright-browser": "1.1.299",
     "@vue/compiler-dom": "3.5.48",
     "@xterm/addon-fit": "^0.10.0",

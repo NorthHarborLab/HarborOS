@@ -1,53 +1,64 @@
 #!/usr/bin/env bash
 set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+export CI=true COREPACK_ENABLE_DOWNLOAD_PROMPT=0 DOTNET_CLI_TELEMETRY_OPTOUT=1
+export DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true
 
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-cd "$repo_root"
-
-if ! command -v node >/dev/null 2>&1 && [[ -d "/home/hope/infrastructure/toolchains/node-v24.22.2-linux-x64/bin" ]]; then
-  export PATH="/home/hope/infrastructure/toolchains/node-v24.22.2-linux-x64/bin:$PATH"
-fi
-export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
-
-echo "==> Running C# Roslyn AST guards (XML comments, style, Native AOT & SQLite boundary)"
+echo "==> 检查 Roslyn 规则和回归样例"
+guard=scripts/verify/csharp-guard/Harbor.CSharpGuard.csproj
+dotnet restore "$guard" --locked-mode
+dotnet build "$guard" -c Release --no-restore
 bash scripts/verify/csharp-xml-comments.sh --roots kernel sdk tests apps
 bash scripts/verify/csharp-style.sh --roots kernel sdk tests apps
 bash scripts/verify/aot-boundary.sh
+for rule in csharp-xml-comments csharp-style aot-boundary; do
+  bash "scripts/verify/$rule.sh" --roots kernel sdk tests apps scripts
+done
+bash scripts/verify/test-guards.sh
 
-echo "==> Running Vue 3 desktop checks, SDK build, shell build, and 23 T0 system apps"
-(
-  cd "$repo_root/web"
-  pnpm install --frozen-lockfile
-  pnpm typecheck
-  pnpm test
-  pnpm modules:check
-  SDK_VER="$(node -p "require('./packages/module-sdk/package.json').version")"
-  if [[ ! -f ".artifacts/sdk/harbor-desktop-sdk-${SDK_VER}.tgz" ]]; then
-    node scripts/build-sdk.mjs
-  fi
-  pnpm build:shell
-  node scripts/build-system-apps.mjs
-)
-
-echo "==> Running .NET locked restore, build, and tests"
+echo "==> 锁定还原并验证内核和 SDK"
 dotnet restore HarborOS.slnx --locked-mode
-dotnet build HarborOS.slnx --no-restore
-dotnet test HarborOS.slnx --no-build
-
-echo "==> Verifying Native AOT single-file Linux x64 publish and syncing Vue Desktop Shell + 23 system apps"
-dotnet publish kernel/Harbor.Kernel/Harbor.Kernel.csproj -c Release -r linux-x64 --no-restore
-rm -rf kernel/Harbor.Kernel/bin/Release/net11.0/linux-x64/publish/wwwroot
-cp -r web/apps/shell/dist kernel/Harbor.Kernel/bin/Release/net11.0/linux-x64/publish/wwwroot
-rm -rf kernel/Harbor.Kernel/bin/Release/net11.0/linux-x64/publish/system-packages
-cp -r web/.artifacts/system-packages kernel/Harbor.Kernel/bin/Release/net11.0/linux-x64/publish/system-packages
-dotnet publish kernel/Harbor.HostAgent/Harbor.HostAgent.csproj -c Release -r linux-x64 --no-restore
-dotnet publish sdk/Harbor.Packager/Harbor.Packager.csproj -c Release -r linux-x64 --no-restore
-
-echo "==> Exporting SDK artifacts and verifying all 7 isolated full-stack .hpkg packages"
-bash scripts/sdk/export-sdk-artifacts.sh
-for app in harbor-devkit harbor-apiman harbor-db harbor-docker harbor-ladder harbor-code harbor-agent; do
-  echo "--> Building apps/${app}"
-  bash "apps/${app}/build-hpkg.sh"
+dotnet build HarborOS.slnx -c Release --no-restore
+dotnet test HarborOS.slnx -c Release --no-build
+for project in kernel/Harbor.Kernel kernel/Harbor.HostAgent sdk/Harbor.Packager; do
+  dotnet publish "$project" -c Release -r linux-x64 --no-restore
 done
 
-echo "All HarborOS backend, Vue 3 frontend, and Native AOT verification gates passed."
+(cd web && pnpm install --frozen-lockfile --prefer-offline --ignore-scripts)
+bash scripts/sdk/export-sdk-artifacts.sh
+(
+  cd web
+  for task in typecheck lint test test:engineering test:sdk test:package-app modules:check build:shell; do
+    pnpm run "$task"
+  done
+  pnpm test:browser --list
+  if [[ "${HARBOR_VERIFY_BROWSER:-0}" == 1 ]]; then
+    (cd ../apps/system/user-management/web && pnpm install --frozen-lockfile --ignore-scripts --prefer-offline)
+    export HARBOR_TEST_WEB_SERVER_COMMAND="pnpm --filter @desktop/shell dev"
+    export HARBOR_DESKTOP_PORT="${HARBOR_DESKTOP_PORT:-45681}"
+    export HARBOR_TEST_BASE_URL="http://127.0.0.1:$HARBOR_DESKTOP_PORT"
+    export HARBOR_API_URL="http://127.0.0.1:1"
+    pnpm test:browser tests/enum-dictionary-seed.spec.ts tests/motion.spec.ts \
+      tests/primary-buttons.spec.ts tests/temporary-password.spec.ts --workers=3 --timeout=45000
+  fi
+)
+shell_dir=kernel/Harbor.Kernel/bin/Release/net11.0/linux-x64/publish/wwwroot
+rm -rf -- "$shell_dir"
+cp -R web/apps/shell/dist "$shell_dir"
+
+echo "==> 校验内核系统包白名单及独立应用目录"
+node web/scripts/check-packages.mjs
+if [[ -n "${HARBOR_CANDIDATE_DIR:-}" ]]; then
+  mkdir -m 700 -- "$HARBOR_CANDIDATE_DIR"
+  work="$(realpath "$HARBOR_CANDIDATE_DIR")"
+else
+  work="$(mktemp -d)"
+  trap 'rm -rf -- "$work"' EXIT
+fi
+export HARBOR_STAGE_PARENT="$work"
+# 默认串行执行以控制 Native AOT 内存占用, 可在 CI 上显式配置并发度
+jobs="${HARBOR_VERIFY_JOBS:-1}"
+[[ "$jobs" =~ ^[1-9][0-9]*$ ]]
+printf '%s\0' apps/system/*/manifest.json apps/*/manifest.json |
+  xargs -0 -n 1 -P "$jobs" bash scripts/verify/verify-app.sh
+echo "候选包检查完成, 发布签名和完整浏览器矩阵须另行验收"

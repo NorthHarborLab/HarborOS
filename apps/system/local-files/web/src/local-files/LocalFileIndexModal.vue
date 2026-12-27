@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { desktopLocale } from "@harbor/desktop-sdk";
 import type { DesktopLocalFileIndexStatus } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { RefreshCw, RotateCcw, Save, Trash2 } from "lucide-vue-next";
@@ -118,7 +119,7 @@ function submitIgnoreRules(rescan: boolean): void {
         <dt>库文件体积</dt>
         <dd class="lf-num">{{ formatBytes(status.databaseBytes) }}</dd>
         <dt>总索引条目</dt>
-        <dd class="lf-num">{{ status.totalEntries.toLocaleString() }} 条</dd>
+        <dd class="lf-num">{{ status.totalEntries.toLocaleString(desktopLocale) }} 条</dd>
       </dl>
 
       <div v-if="canManageIndex" class="lf-form-stack">
@@ -233,11 +234,11 @@ function submitIgnoreRules(rescan: boolean): void {
         </div>
         <div class="lf-mount-meta">
           <span>
-            {{ root.totalFiles.toLocaleString() }} 个文件 ·
-            {{ root.totalDirectories.toLocaleString() }} 个目录 ·
+            {{ root.totalFiles.toLocaleString(desktopLocale) }} 个文件 ·
+            {{ root.totalDirectories.toLocaleString(desktopLocale) }} 个目录 ·
             {{ formatBytes(root.totalSizeBytes) }}
             <template v-if="(root.ignoredEntries ?? 0) > 0">
-              · 已忽略 {{ (root.ignoredEntries ?? 0).toLocaleString() }} 项
+              · 已忽略 {{ (root.ignoredEntries ?? 0).toLocaleString(desktopLocale) }} 项
             </template>
           </span>
           <span class="lf-inline-row" style="gap: 6px">

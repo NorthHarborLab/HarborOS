@@ -27,7 +27,7 @@
 | 启动权限模式 | `all`                                                                                                                                                                                     |
 | 启动权限     | `secret.vault/read`                                                                                                                                                                       |
 | 可选动作     | `secret.vault/reveal`、`secret.vault/create`、`secret.vault/edit`、`secret.vault/export`、`secret.vault/delete`、`secret.vault/manage-device`、`secret.ssh-ca/read`、`secret.ssh-ca/edit` |
-| SDK 制品     | [harbor-desktop-sdk-1.0.208.tgz](vendor/harbor-desktop-sdk-1.0.208.tgz)                                                                                                                   |
+| SDK 制品     | [harbor-desktop-sdk-1.0.225.tgz](vendor/harbor-desktop-sdk-1.0.225.tgz)                                                                                                                   |
 
 能力声明：`secretManagement`=`true`。
 
@@ -53,4 +53,4 @@ pnpm package
 
 本地预览使用 `pnpm dev`。`test` 未发现用例时记录为无用例，不能仅凭退出码 `0` 算作测试通过；打包完成不等于已安装或完成浏览器验收。
 
-遵守 [AGENT.md](../../../../../AGENT.md)。独立复制构建见[独立管理模块与 SDK](../../../../../docs/independent-management-modules.md)，验证方式见[验证指南](../../../../../docs/testing.md)。
+遵守 [AGENT.md](../../../AGENT.md)。独立复制构建见[独立管理模块与 SDK](../../../docs/packaging.md)，验证方式见[验证指南](../../../docs/testing.md)。

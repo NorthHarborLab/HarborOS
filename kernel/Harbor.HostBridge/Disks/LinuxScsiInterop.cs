@@ -25,12 +25,12 @@ internal static class LinuxScsiInterop
         public int DxferDirection;
 
         /// <summary>
-        /// 命令长度
+        /// 本次 SCSI 命令描述块的字节长度
         /// </summary>
         public byte CmdLen;
 
         /// <summary>
-        /// 感测区容量
+        /// 接收 SCSI 错误详情的感测缓冲区字节上限
         /// </summary>
         public byte MxSbLen;
 
@@ -40,22 +40,22 @@ internal static class LinuxScsiInterop
         public ushort IovecCount;
 
         /// <summary>
-        /// 传输字节数
+        /// 本次 SCSI 数据传输的缓冲区长度
         /// </summary>
         public uint DxferLen;
 
         /// <summary>
-        /// 数据地址
+        /// 指向请求期间有效的数据传输缓冲区
         /// </summary>
         public nint Dxferp;
 
         /// <summary>
-        /// 命令地址
+        /// 指向请求期间有效的 SCSI 命令描述块
         /// </summary>
         public nint Cmdp;
 
         /// <summary>
-        /// 感测区地址
+        /// 指向内核回填设备错误详情的缓冲区
         /// </summary>
         public nint Sbp;
 
@@ -65,12 +65,12 @@ internal static class LinuxScsiInterop
         public uint Timeout;
 
         /// <summary>
-        /// 请求标志
+        /// 传递给 SCSI 通用驱动的请求控制标志
         /// </summary>
         public uint Flags;
 
         /// <summary>
-        /// 请求序号
+        /// 用于关联 SCSI 请求与完成结果的序号
         /// </summary>
         public int PackId;
 
@@ -80,7 +80,7 @@ internal static class LinuxScsiInterop
         public nint UsrPtr;
 
         /// <summary>
-        /// 设备状态
+        /// 设备完成本次 SCSI 命令后返回的状态
         /// </summary>
         public byte Status;
 
@@ -90,7 +90,7 @@ internal static class LinuxScsiInterop
         public byte MaskedStatus;
 
         /// <summary>
-        /// 消息状态
+        /// 驱动返回的 SCSI 消息状态字节
         /// </summary>
         public byte MsgStatus;
 
@@ -115,7 +115,7 @@ internal static class LinuxScsiInterop
         public int Resid;
 
         /// <summary>
-        /// 执行耗时
+        /// 驱动记录的本次命令执行时长, 单位为毫秒
         /// </summary>
         public uint Duration;
 

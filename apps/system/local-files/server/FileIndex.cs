@@ -17,17 +17,17 @@ internal sealed partial class FileIndex : IDisposable
     private static readonly ConcurrentDictionary<string, string[]> PrivacyCache = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// 索引连接
+    /// 由文件索引实例持有并在释放时关闭的数据库连接
     /// </summary>
     private readonly SqliteConnection db;
 
     /// <summary>
-    /// 用户目录
+    /// 限制文件索引遍历范围的用户根目录
     /// </summary>
     private readonly string home;
 
     /// <summary>
-    /// 私有库文件
+    /// 保存本地文件索引的应用私有数据库路径
     /// </summary>
     private readonly string database;
 
@@ -98,20 +98,30 @@ internal sealed partial class FileIndex : IDisposable
     }
 
     /// <summary>
-    /// 判断指定规范路径是否命中任一隐私盲区前缀
+    /// 同时检查账号盲区和当前祖先标记, 避免在索引刷新前读取已排除内容
     /// </summary>
     /// <param name="path">待校验绝对路径</param>
     /// <param name="exclusions">生效的盲区路径集合</param>
     /// <returns>命中盲区时返回真</returns>
     internal static bool IsPathExcluded(string path, IReadOnlyList<string>? exclusions)
     {
-        if (exclusions is null || exclusions.Count == 0 || string.IsNullOrEmpty(path))
+        if (string.IsNullOrEmpty(path))
         {
             return false;
         }
 
         var clean = Path.TrimEndingDirectorySeparator(path);
-        for (var i = 0; i < exclusions.Count; i++)
+        // 传输授权和旧索引可能早于标记创建, 每次使用时复核真实目录树
+        for (var dir = Directory.Exists(clean) ? clean : Path.GetDirectoryName(clean);
+             !string.IsNullOrEmpty(dir); dir = Path.GetDirectoryName(dir))
+        {
+            if (GitIgnoreMatcher.HasUnconditionalSubtreeExclusion(dir))
+            {
+                return true;
+            }
+        }
+
+        for (var i = 0; exclusions is not null && i < exclusions.Count; i++)
         {
             var zone = exclusions[i];
             if (zone == "/" || clean == zone ||
@@ -202,6 +212,8 @@ internal sealed partial class FileIndex : IDisposable
             Execute("PRAGMA trusted_schema=OFF; PRAGMA journal_mode=WAL;" + Schema);
             EnsureEntryColumns();
             _privacyExclusions = ReloadPrivacyExclusions();
+            // 搜索总数与分页使用同一实时检查, 监听事件到达前也不能返回已隐藏的行
+            db.CreateFunction<string, bool>("harbor_visible", path => !IsPrivacyExcluded(path));
             var attached = Attach();
             legacySettings = attached && Count("SELECT count(*) FROM original.sqlite_master WHERE type='table' AND name='local_file_index_settings'") > 0;
             var fallback = attached ? """
@@ -242,7 +254,7 @@ internal sealed partial class FileIndex : IDisposable
     }
 
     /// <summary>
-    /// 为旧版私有索引表幂等补齐 content_sha256、modified_at_ms 与 metadata_json 列
+    /// 为旧版私有索引表幂等补齐 content_sha256, modified_at_ms 与 metadata_json 列
     /// </summary>
     private void EnsureEntryColumns()
     {
@@ -516,7 +528,7 @@ internal sealed partial class FileIndex : IDisposable
     }
 
     /// <summary>
-    /// 读取指定已索引条目的大小、修改时间、SHA-256 与元数据 JSON
+    /// 读取指定已索引条目的大小, 修改时间, SHA-256 与元数据 JSON
     /// </summary>
     /// <param name="path">文件绝对路径</param>
     /// <returns>条目缓存元数据或空值</returns>
@@ -820,7 +832,7 @@ internal sealed partial class FileIndex : IDisposable
     /// <param name="previousByPath">旧路径元数据缓存</param>
     /// <param name="seenPaths">本轮已命中的旧路径集合</param>
     /// <param name="unmatchedByHash">待匹配重命名的旧哈希映射</param>
-    /// <returns>最终摘要、元数据 JSON 与索引时间</returns>
+    /// <returns>最终摘要, 元数据 JSON 与索引时间</returns>
     private (string? Sha256, string? MetadataJson, string IndexedAtUtc) ResolveFileHashAndMetadata(
         HostFileEntryItem item,
         Dictionary<string, CachedEntryMeta> previousByPath,
@@ -951,7 +963,7 @@ internal sealed partial class FileIndex : IDisposable
     }
 
     /// <summary>
-    /// 后序统计目录并写入路径记录 (自动跳过 .nomedia / 空 .harborignore 子树与隐私盲区)
+    /// 后序统计目录并写入路径记录 (自动跳过 .nomedia / 任意内容的 .harborignore 子树与隐私盲区)
     /// </summary>
     /// <param name="root">扫描根</param>
     /// <param name="path">当前目录</param>
@@ -1084,7 +1096,7 @@ internal sealed partial class FileIndex : IDisposable
              FROM entries WHERE instr(NameLower,$query)>0 AND substr(Path,1,length($root))=$root
              AND ($hidden OR (IsHidden=0 AND instr(substr(Path,length($root)), '/.')=0))
              AND ($kind='' OR EntryKind=$kind) AND ($ext='' OR lower(ltrim(Extension,'.'))=$ext)
-             AND SizeBytes BETWEEN $min AND $max
+             AND SizeBytes BETWEEN $min AND $max AND harbor_visible(Path)
              AND NOT EXISTS (SELECT 1 FROM main.local_file_privacy_exclusions x
                 WHERE entries.Path=x.Path OR instr(entries.Path,rtrim(x.Path,'/')||'/')=1)
             """;

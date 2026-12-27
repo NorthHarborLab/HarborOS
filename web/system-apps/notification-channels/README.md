@@ -19,7 +19,7 @@
 | 菜单绑定    | `notification.channel`                                                        |
 | 启动权限    | `notification.channel/read`                                                   |
 | 可选动作    | `notification.channel/edit`、`notification.channel/test`、`secret.vault/read` |
-| SDK 制品    | [harbor-desktop-sdk-1.0.211.tgz](vendor/harbor-desktop-sdk-1.0.211.tgz)       |
+| SDK 制品    | [harbor-desktop-sdk-1.0.221.tgz](vendor/harbor-desktop-sdk-1.0.221.tgz)       |
 
 能力声明：`notificationManagement`=`"channels"`。
 
@@ -45,4 +45,4 @@ corepack pnpm package
 
 开发使用 `corepack pnpm dev`。test 未发现用例时记录为无用例，不能仅凭退出码 0 算作测试通过。打包不等于安装和浏览器实操完成。
 
-遵守 [AGENT.md](../../../../../AGENT.md)。独立复制构建见[模块工程](../../../../../docs/independent-management-modules.md)，验证方式见[验证指南](../../../../../docs/testing.md)。
+遵守 [AGENT.md](../../../AGENT.md)。独立复制构建见[模块工程](../../../docs/packaging.md)，验证方式见[验证指南](../../../docs/testing.md)。

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { operationMessage } from "./operationMessages";
 import type {
   DesktopOpenParams,
   DesktopRemoteHostItem,
@@ -426,7 +427,7 @@ async function handleRevokeSudo(): Promise<void> {
     const next = await client.sudo.revoke();
     applySudoStatus(next);
     for (const tab of tabs.value.filter((item) => item.kind === "local-sudo")) closeTab(tab.id);
-    notify("已退出提权并关闭本窗口的 root 会话");
+    notify(operationMessage("dropped"));
   } catch (error) {
     notify(formatTerminalError(error, "退出 Sudo 提权失败"), "error");
   } finally {
@@ -456,7 +457,7 @@ async function elevateLocalSession(): Promise<void> {
       !allowSudo.value ||
       !hostAgentConnected.value
     ) {
-      notify("未获得有效的本机提权授权", "error");
+      notify(operationMessage("sudoMissing"), "error");
       return;
     }
     openElevatedTab(source.id);
@@ -487,7 +488,7 @@ async function applyInboundIntent(
         }
       }
       if (!matched) {
-        notify(`未找到指定的受控远程主机 (${intent.hostId})`, "error");
+        notify(operationMessage("managedMissing", intent.hostId), "error");
         return;
       }
       if (canConnect.value) {
@@ -500,7 +501,7 @@ async function applyInboundIntent(
           openRemoteHostTab(matched);
         }
       } else {
-        notify("当前账号缺少终端连接权限 (host.terminal/connect)", "error");
+        notify(operationMessage("connectDenied"), "error");
         return;
       }
       if (intent.remotePath) {
@@ -519,12 +520,12 @@ async function applyInboundIntent(
       setSftpDockOpen(true);
     } else if (intent.localPath) {
       setSftpDockOpen(true);
-      notify(`已定位本机目录 ${intent.localPath}，点击任意远程 SSH 主机即可在底部 SFTP 面板传输`);
+      notify(operationMessage("located", intent.localPath));
     }
     return;
   }
   if (!canConnect.value) {
-    notify("当前账号缺少终端连接权限 (host.terminal/connect)", "error");
+    notify(operationMessage("connectDenied"), "error");
     return;
   }
   if (intent.intent === "open-local-cwd") {
@@ -542,7 +543,7 @@ async function applyInboundIntent(
       }
     }
     if (!matched) {
-      notify(`未找到指定的受控远程主机 (${intent.hostId})`, "error");
+      notify(operationMessage("managedMissing", intent.hostId), "error");
       return;
     }
     openRemoteHostTab(matched);
@@ -617,12 +618,12 @@ async function copyActiveSelection(): Promise<void> {
   if (!activeTabId.value) return;
   const selected = paneRefs.get(activeTabId.value)?.getSelectedText() ?? "";
   if (!selected) {
-    notify("请先在终端内拖拽选中需要复制的文本", "error");
+    notify(operationMessage("selectFirst"), "error");
     return;
   }
   try {
     await client.clipboard.writeText(selected);
-    notify("已复制终端选中文本到剪贴板");
+    notify(operationMessage("copied"));
   } catch (error) {
     notify(formatTerminalError(error, "无法写入系统剪贴板"), "error");
   }
@@ -635,12 +636,12 @@ async function pasteToActiveTerminal(): Promise<void> {
   try {
     const text = await client.clipboard.readText();
     if (!text) {
-      notify("剪贴板中没有可粘贴的文本", "error");
+      notify(operationMessage("emptyClipboard"), "error");
       return;
     }
     const ok = pane.pasteText(text);
     if (!ok) {
-      notify("当前终端会话尚未就绪，无法粘贴输入", "error");
+      notify(operationMessage("notReady"), "error");
     }
   } catch (error) {
     notify(formatTerminalError(error, "无法读取系统剪贴板，请使用 Ctrl+Shift+V"), "error");
@@ -677,10 +678,10 @@ async function handleSubmitRemoteHost(draft: RemoteHostFormDraft): Promise<void>
         draft.id,
         toUpdateRemoteHostInput(draft),
       );
-      notify(`远程主机「${updated.name}」已更新`);
+      notify(operationMessage("updated", updated.name));
     } else {
       const created = await client.hostTerminal.createRemoteHost(toCreateRemoteHostInput(draft));
-      notify(`远程主机「${created.name}」已创建`);
+      notify(operationMessage("created", created.name));
     }
     hostEditorOpen.value = false;
     await refreshHostViews();
@@ -706,7 +707,7 @@ async function confirmDeleteRemoteHost(): Promise<void> {
   deleteBusy.value = true;
   try {
     await client.hostTerminal.deleteRemoteHost(target.id, target.version);
-    notify(`远程主机「${target.name}」已删除`);
+    notify(operationMessage("deleted", target.name));
     deleteTarget.value = null;
     await refreshHostViews();
   } catch (error) {
@@ -745,7 +746,7 @@ async function handleProbeRemoteHost(host: DesktopRemoteHostItem): Promise<void>
 
     probeSnapshot.value = { host: latestHost, result: probe };
     if (probe.authenticated) {
-      notify(`主机「${latestHost.name}」SSH 连通与指纹校验正常`);
+      notify(operationMessage("verified", latestHost.name));
     }
   } catch (error) {
     notify(formatTerminalError(error, `探测主机「${host.name}」失败`), "error");
@@ -823,7 +824,7 @@ async function handleConfirmTofuTrust(prompt: TofuVerificationPrompt): Promise<v
     if (prompt.source === "terminal" && prompt.tabId) {
       tofuPrompt.value = null;
       reconnectTab(prompt.tabId, prompt.serverFingerprint);
-      notify(`已信任主机「${prompt.host.name}」公钥指纹并发起 SSH 重连`);
+      notify(operationMessage("reconnecting", prompt.host.name));
       return;
     }
 
@@ -837,7 +838,7 @@ async function handleConfirmTofuTrust(prompt: TofuVerificationPrompt): Promise<v
     const updatedHost = remoteHosts.value.find((item) => item.id === prompt.host.id) ?? prompt.host;
     probeSnapshot.value = { host: updatedHost, result: verifiedProbe };
     if (verifiedProbe.trustedHostKey) {
-      notify(`已信任并绑定主机「${updatedHost.name}」的 SHA-256 公钥指纹`);
+      notify(operationMessage("trusted", updatedHost.name));
     }
   } catch (error) {
     notify(formatTerminalError(error, "绑定并核验主机公钥指纹失败"), "error");
@@ -853,7 +854,7 @@ function handleOpenTerminalFromProbe(state: ProbeSnapshotDialogState): void {
 
 function handleOpenRemoteFilesForHost(host: DesktopRemoteHostItem): void {
   if (!canConnect.value) {
-    notify("当前账号缺少终端连接权限 (host.terminal/connect)", "error");
+    notify(operationMessage("connectDenied"), "error");
     return;
   }
   const existing = tabs.value.find(
@@ -879,7 +880,7 @@ function handleToggleActiveTabSftpDock(): void {
 async function handleProbeFingerprintById(hostId: string): Promise<void> {
   const host = remoteHosts.value.find((item) => item.id === hostId);
   if (!host) {
-    notify(`未找到远程主机 (${hostId})`, "error");
+    notify(operationMessage("missing", hostId), "error");
     return;
   }
   await handleProbeRemoteHost(host);

@@ -76,7 +76,7 @@ internal static class Program
     }
 
     /// <summary>
-    /// 处理物理隐私盲区规则的查询、新增与删除请求
+    /// 处理物理隐私盲区规则的查询, 新增与删除请求
     /// </summary>
     /// <param name="ctx">请求上下文</param>
     /// <param name="caller">已认证调用账号</param>

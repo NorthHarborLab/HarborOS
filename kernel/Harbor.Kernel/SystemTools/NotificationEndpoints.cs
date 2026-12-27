@@ -48,7 +48,7 @@ internal sealed partial class CoreApi
     }
 
     /// <summary>
-    /// 运维库
+    /// 保存通知渠道配置与收件箱记录的运维数据库
     /// </summary>
     private SqliteDatabase Ops => context.RequestServices.GetRequiredKeyedService<SqliteDatabase>("Ops");
 
@@ -120,7 +120,7 @@ internal sealed partial class CoreApi
     }, Ct);
 
     /// <summary>
-    /// 列出渠道
+    /// 查询可用的通知投递渠道
     /// </summary>
     /// <returns>配置响应</returns>
     private async Task<IResult> Channels() =>
@@ -134,7 +134,7 @@ internal sealed partial class CoreApi
     private static int Severity(string severity) => TelegramNotificationService.SeverityRank(severity);
 
     /// <summary>
-    /// 保存渠道
+    /// 新建或更新通知渠道的持久化配置
     /// </summary>
     /// <param name="input">渠道参数</param>
     /// <returns>渠道响应</returns>

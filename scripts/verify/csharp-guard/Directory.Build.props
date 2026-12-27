@@ -1,12 +1,7 @@
 <Project>
   <Import Project="$(MSBuildThisFileDirectory)../../../Directory.Build.props" />
   <PropertyGroup>
-    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
     <IsPackable>false</IsPackable>
-    <IsAotCompatible>false</IsAotCompatible>
-    <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
-    <EnableSingleFileAnalyzer>false</EnableSingleFileAnalyzer>
-    <EnableAotAnalyzer>false</EnableAotAnalyzer>
     <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)../../../.artifacts/csharp-guard/obj/</BaseIntermediateOutputPath>
     <OutputPath>$(MSBuildThisFileDirectory)../../../.artifacts/csharp-guard/bin/</OutputPath>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>

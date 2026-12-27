@@ -10,17 +10,17 @@ namespace Harbor.Gateway.Server;
 internal sealed class GatewayError(int status, string code, string zh, string en) : Exception(zh)
 {
     /// <summary>
-    /// 响应状态码
+    /// 网关错误映射到客户端的 HTTP 状态码
     /// </summary>
     internal int Status { get; } = status;
 
     /// <summary>
-    /// 错误标识
+    /// 用于客户端分支判断的稳定错误码
     /// </summary>
     internal string Code { get; } = code;
 
     /// <summary>
-    /// 英文消息
+    /// 客户端首选英文时返回的错误描述
     /// </summary>
     internal string English { get; } = en;
 

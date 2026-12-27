@@ -783,6 +783,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncDisposable
         await _app.StartAsync();
         _client = _app.GetTestClient();
         _client.BaseAddress = new Uri("http://192.168.1.232:81/api/");
+        _client.DefaultRequestHeaders.Add("Origin", "http://192.168.1.232:81");
         await SendJsonAsync(
             "auth/bootstrap",
             """{"username":"admin","displayName":"OS Admin","password":"password123"}""");

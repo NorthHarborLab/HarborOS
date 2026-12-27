@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { copyTextToClipboard, clipboardMessage } from "@harbor/desktop-sdk";
 import { nextTick, ref, shallowRef, watch, onBeforeUnmount } from "vue";
 import type {
   DesktopDevGitBranchOperationResult,
@@ -144,25 +145,7 @@ async function open(event: MenuEvent, name: string, list: GitAction[]) {
   node.querySelector<HTMLButtonElement>("button:enabled")?.focus({ preventScroll: true });
 }
 async function copy(value: string) {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(value);
-      return;
-    }
-    const input = document.createElement("textarea");
-    input.value = value;
-    input.style.position = "fixed";
-    input.style.opacity = "0";
-    document.body.appendChild(input);
-    try {
-      input.select();
-      if (!document.execCommand("copy")) throw new Error();
-    } finally {
-      input.remove();
-    }
-  } catch {
-    emit("error", "无法复制，请检查浏览器剪贴板权限。");
-  }
+  if (!(await copyTextToClipboard(value))) emit("error", clipboardMessage("copyFailed"));
 }
 function run(action: GitAction) {
   if (action.disabled) return;

@@ -291,6 +291,7 @@ public sealed class DesktopOverhaulApiTests : IAsyncDisposable
         await _app.StartAsync();
         _client = _app.GetTestClient();
         _client.BaseAddress = new Uri("http://192.168.1.50:81/api/");
+        _client.DefaultRequestHeaders.Add("Origin", "http://192.168.1.50:81");
         await SendJsonAsync("auth/bootstrap", """{"username":"admin","displayName":"Admin","password":"password123"}""");
     }
 

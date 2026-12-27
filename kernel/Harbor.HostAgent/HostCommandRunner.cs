@@ -210,7 +210,7 @@ internal static class HostCommandRunner
         result.Ok ? result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries) : [];
 
     /// <summary>
-    /// 查询服务状态、自启设置与实时 PID、内存、CPU 指标
+    /// 查询服务状态, 自启设置与实时 PID, 内存, CPU 指标
     /// </summary>
     /// <param name="query">筛选条件</param>
     /// <param name="ct">取消信号</param>

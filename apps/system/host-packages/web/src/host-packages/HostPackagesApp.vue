@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { operationMessage } from "../operationMessages";
 import {
   createDesktopClient,
   type DesktopAptSourceChange,
@@ -386,7 +387,7 @@ async function refreshOverview(): Promise<void> {
         .catch(() => {
           catalogLoading = undefined;
           if (!disposed)
-            notify("Debian 中英文词典加载失败，已保留软件源原文。可刷新重试。", "error");
+            notify(operationMessage("dictionaryFailed"), "error");
         });
     }
     upgradableTotal.value = data.upgradableCount;
@@ -464,7 +465,7 @@ async function handleManualElevate(): Promise<void> {
   try {
     const next = await client.sudo.requestElevation("管理宿主机 Linux 软件包");
     applySudoStatus(next);
-    notify("已开启短时 Sudo 管理员提权");
+    notify(operationMessage("elevated"));
   } catch (error) {
     if (!isUserCancelledError(error)) {
       notify(formatPackageErrorMessage(error, "Sudo 提权失败"), "error");
@@ -480,7 +481,7 @@ async function handleRevokeSudo(): Promise<void> {
   try {
     const next = await client.sudo.revoke();
     applySudoStatus(next);
-    notify("已退出 Sudo 提权状态");
+    notify(operationMessage("dropped"));
   } catch (error) {
     notify(formatPackageErrorMessage(error, "退出 Sudo 提权失败"), "error");
   } finally {

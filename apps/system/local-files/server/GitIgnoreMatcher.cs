@@ -50,7 +50,7 @@ internal sealed class GitIgnoreMatcher
         """;
 
     /// <summary>
-    /// 单个目录内允许自动读取的 .gitignore/.harborignore 最大字节上限
+    /// 单个目录内允许自动读取的 .gitignore 最大字节上限
     /// </summary>
     private const long MaxIgnoreFileBytes = 262144;
 
@@ -136,7 +136,7 @@ internal sealed class GitIgnoreMatcher
     }
 
     /// <summary>
-    /// 读取指定目录下的 .nomedia、.gitignore 与 .harborignore 并返回子匹配器
+    /// 读取指定目录下的 .nomedia, .gitignore 与 .harborignore 并返回子匹配器
     /// </summary>
     /// <param name="directoryFullPath">当前目录绝对路径</param>
     /// <param name="directoryRelativePath">当前目录相对于扫描根的路径</param>
@@ -162,76 +162,46 @@ internal sealed class GitIgnoreMatcher
             return this;
         }
 
-        List<IgnoreRule>? extra = null;
-        var scope = NormalizeScopePrefix(directoryRelativePath);
-        foreach (var fileName in new[] { ".gitignore", ".harborignore" })
+        IgnoreRule[] extra;
+        try
         {
-            var candidate = Path.Combine(directoryFullPath, fileName);
-            try
+            using var info = new LinuxFileNode(Path.Combine(directoryFullPath, ".gitignore"));
+            if (!info.Regular || info.Stat.Links != 1 || info.Stat.Size is <= 0 or > MaxIgnoreFileBytes)
             {
-                using var info = new LinuxFileNode(candidate);
-                if (!info.Regular || info.Stat.Links != 1 || info.Stat.Size is <= 0 or > MaxIgnoreFileBytes)
-                {
-                    continue;
-                }
+                return this;
+            }
 
-                using var input = File.OpenRead(info.Reference);
-                var buffer = new byte[info.Stat.Size];
-                input.ReadExactly(buffer);
-                var content = System.Text.Encoding.UTF8.GetString(buffer).TrimStart('\uFEFF');
-                var parsed = ParseRules(content, scope);
-                if (parsed.Length > 0)
-                {
-                    extra ??= [];
-                    extra.AddRange(parsed);
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FileFault)
-            {
-            }
+            using var input = File.OpenRead(info.Reference);
+            var buffer = new byte[info.Stat.Size];
+            input.ReadExactly(buffer);
+            var content = System.Text.Encoding.UTF8.GetString(buffer).TrimStart('\uFEFF');
+            extra = ParseRules(content, NormalizeScopePrefix(directoryRelativePath));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FileFault)
+        {
+            // 可选 Git 规则读取失败时仍保留父级规则, 隐私标记已在入口优先判定
+            return this;
         }
 
-        if (extra is null || extra.Count == 0)
+        if (extra.Length == 0)
         {
             return this;
         }
 
-        var merged = new IgnoreRule[_rules.Length + extra.Count];
+        var merged = new IgnoreRule[_rules.Length + extra.Length];
         Array.Copy(_rules, merged, _rules.Length);
         extra.CopyTo(merged, _rules.Length);
         return new GitIgnoreMatcher(merged);
     }
 
     /// <summary>
-    /// 检查目录是否包含 .nomedia 或零字节 .harborignore 以无条件排除整棵子树
+    /// 检查目录是否包含 .nomedia 或任意大小的 .harborignore 以无条件排除整棵子树
     /// </summary>
     /// <param name="directoryFullPath">当前目录绝对路径</param>
     /// <returns>命中无条件排除标记时返回真</returns>
-    private static bool HasUnconditionalSubtreeExclusion(string directoryFullPath)
-    {
-        foreach (var marker in new[] { ".nomedia", ".harborignore" })
-        {
-            var candidate = Path.Combine(directoryFullPath, marker);
-            try
-            {
-                using var info = new LinuxFileNode(candidate);
-                if (!info.Regular || info.Stat.Links != 1)
-                {
-                    continue;
-                }
-
-                if (marker == ".nomedia" || info.Stat.Size == 0)
-                {
-                    return true;
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FileFault)
-            {
-            }
-        }
-
-        return false;
-    }
+    internal static bool HasUnconditionalSubtreeExclusion(string directoryFullPath) =>
+        File.Exists(Path.Combine(directoryFullPath, ".harborignore")) ||
+        File.Exists(Path.Combine(directoryFullPath, ".nomedia"));
 
     /// <summary>
     /// 对单个路径本身按规则顺序求值并遵循最后匹配规则胜出原则

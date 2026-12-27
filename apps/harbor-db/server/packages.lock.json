@@ -4,9 +4,9 @@
     "net11.0": {
       "Harbor.AppSdk": {
         "type": "Direct",
-        "requested": "[0.1.0, )",
-        "resolved": "0.1.0",
-        "contentHash": "5kdqEZlHDxKt4tbVU6M5G5bQBHCHvNHRIA+wqf8AHoY11KXHl9+bznB4b/0XjLrNBL1n7aXkATk/KyGJAJsHDg=="
+        "requested": "[0.2.0-dev.1, )",
+        "resolved": "0.2.0-dev.1",
+        "contentHash": "PQGKELDUwDxWSRrpzlRH8BJ6tnj/NvF29VuJ3ZFsoHvC8lurNU/umhXslZJgqOJdq8q/zP4+LKkdQOumNTo64g=="
       },
       "Microsoft.Data.Sqlite": {
         "type": "Direct",

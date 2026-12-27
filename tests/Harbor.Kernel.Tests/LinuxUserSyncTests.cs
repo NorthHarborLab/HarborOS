@@ -118,6 +118,7 @@ public sealed class LinuxUserSyncTests : IAsyncDisposable
         await app.StartAsync();
         client = app.GetTestClient();
         client.BaseAddress = new Uri("http://127.0.0.1:81/api/");
+        client.DefaultRequestHeaders.Add("Origin", "http://127.0.0.1:81");
 
         using var statusDoc = JsonDocument.Parse(await client.GetStringAsync("auth/bootstrap-status"));
         Assert.True(statusDoc.RootElement.GetProperty("initialized").GetBoolean());

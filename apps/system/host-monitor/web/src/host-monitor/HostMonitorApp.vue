@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { operationMessage } from "../operationMessages";
 import type { DesktopOpenParams, MonitorFrame } from "@harbor/desktop-sdk";
 import FeedbackToast from "@harbor/desktop-sdk/ui/FeedbackToast.vue";
 
@@ -277,10 +278,10 @@ async function addWidget() {
     if (
       (await client.widgets.list()).some((item) => item.id === "resource-monitor" && item.added)
     ) {
-      notify("桌面已添加资源监控");
+      notify(operationMessage("alreadyAdded"));
       return;
     }
-    if (await client.widgets.add("resource-monitor")) notify("资源监控已添加到桌面", "success");
+    if (await client.widgets.add("resource-monitor")) notify(operationMessage("added"), "success");
   } catch (error) {
     notify(errorMessage(error, "添加小组件失败"));
   }
@@ -308,7 +309,7 @@ async function handleManualSudo(): Promise<void> {
   try {
     const next = await api.requestElevation("Harbor Resources：管理宿主机进程与开机自启服务");
     applySudoStatus(next);
-    notify("已开启短时 Sudo 管理员提权");
+    notify(operationMessage("elevated"));
   } catch (error) {
     if (!isUserCancelledError(error)) {
       notify(errorMessage(error, "Sudo 提权失败"), "error");
@@ -324,7 +325,7 @@ async function handleRevokeSudo(): Promise<void> {
   try {
     const next = await api.revokeElevation();
     applySudoStatus(next);
-    notify("已退出 Sudo 提权状态");
+    notify(operationMessage("dropped"));
   } catch (error) {
     notify(errorMessage(error, "退出 Sudo 提权失败"), "error");
   } finally {
@@ -386,7 +387,7 @@ async function handleOpenRowProcessDirectory(proc: HostProcessItem): Promise<voi
     const fetchedDetail = await api.processDetail(proc.pid);
     const targetDir = resolveProcessTargetDirectory(fetchedDetail);
     if (!targetDir) {
-      notify(`进程 ${proc.name} (PID ${proc.pid}) 无可读取的工作目录或可执行文件目录`, "error");
+      notify(operationMessage("missingDirectory", proc.name, proc.pid), "error");
       return;
     }
     await handleOpenTargetDirectory(targetDir);
@@ -404,7 +405,7 @@ async function executeTerminate(
 ): Promise<void> {
   if (actionBusy.value) return;
   if (proc.isProtected) {
-    notify(`进程 ${proc.name} (PID ${proc.pid}) 受系统保护，禁止终止`, "error");
+    notify(operationMessage("protectedProcess", proc.name, proc.pid), "error");
     return;
   }
   actionBusy.value = true;
@@ -421,7 +422,7 @@ async function executeTerminate(
         }),
     });
     closeModal?.();
-    notify(`已向进程 ${proc.name} (PID ${res.pid}) 发送 ${res.signal}`);
+    notify(operationMessage("signal", proc.name, res.pid, res.signal));
     if (detailOpen.value && detailSummary.value?.pid === proc.pid) {
       detailOpen.value = false;
     }
@@ -443,7 +444,7 @@ function handleGracefulTerminate(proc: HostProcessItem): void {
 
 function openForceTerminateModal(proc: HostProcessItem): void {
   if (proc.isProtected) {
-    notify(`进程 ${proc.name} (PID ${proc.pid}) 受系统保护，禁止强制结束`, "error");
+    notify(operationMessage("protectedKill", proc.name, proc.pid), "error");
     return;
   }
   terminateTarget.value = proc;
@@ -462,7 +463,7 @@ function confirmTerminateModal(): void {
 
 function openPriorityModal(proc: HostProcessItem): void {
   if (proc.isProtected) {
-    notify(`进程 ${proc.name} (PID ${proc.pid}) 受系统保护，禁止修改优先级`, "error");
+    notify(operationMessage("protectedPriority", proc.name, proc.pid), "error");
     return;
   }
   priorityTarget.value = proc;
@@ -487,7 +488,7 @@ async function confirmPriorityModal(nice: number): Promise<void> {
     });
     priorityOpen.value = false;
     priorityTarget.value = undefined;
-    notify(`进程 ${proc.name} (PID ${res.pid}) 优先级已更新为 Nice ${res.nice}`);
+    notify(operationMessage("priority", proc.name, res.pid, res.nice));
     await refreshNow();
     if (detailOpen.value && detailSummary.value?.pid === proc.pid) {
       void loadProcessDetail(proc.pid);
@@ -504,7 +505,7 @@ async function confirmPriorityModal(nice: number): Promise<void> {
 async function handleToggleStartup(item: HostStartupItem, enabled: boolean): Promise<void> {
   if (actionBusy.value) return;
   actionBusy.value = true;
-  const verb = enabled ? "启用自启" : "禁用自启";
+  const verb = enabled ? operationMessage("autostart") : operationMessage("disableAutostart");
   try {
     await executeStartupToggleWithAutoSudo({
       isCurrentlyElevated: () => isSudoElevated.value,
@@ -513,7 +514,7 @@ async function handleToggleStartup(item: HostStartupItem, enabled: boolean): Pro
       reason: `Harbor Resources：${verb} systemd 服务 ${item.unitName}`,
       operation: () => api.toggleStartup(item.unitName, { enabled }),
     });
-    notify(`服务 ${item.unitName} 已${verb}`);
+    notify(operationMessage("service", item.unitName, verb));
     await startupRef.value?.refresh(true);
   } catch (error) {
     if (!isUserCancelledError(error)) {

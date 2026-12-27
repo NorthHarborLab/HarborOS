@@ -29,9 +29,9 @@ public sealed class HostAgentServer : IAsyncDisposable
     private readonly HashSet<uint> _allowedUids;
 
     /// <summary>
-    /// 可选共享认证令牌文件路径 (用于阻断同 UID 子进程绕过内核直连 HostAgent)
+    /// 必需的共享认证令牌文件路径 (用于阻断同 UID 子进程绕过内核直连 HostAgent)
     /// </summary>
-    private readonly string? _authTokenFile;
+    private readonly string _authTokenFile;
 
     /// <summary>
     /// 期望认证令牌的 SHA-256 固定长度摘要 (用于常量时间比对)
@@ -63,12 +63,13 @@ public sealed class HostAgentServer : IAsyncDisposable
     /// </summary>
     /// <param name="socketPath">监听的 Unix 域套接字路径</param>
     /// <param name="allowedUids">允许发起特权调用的对端 UID 列表 (始终自动允许当前守护自身 UID 与 root UID 0)</param>
-    /// <param name="authTokenFile">可选 32 字节共享认证令牌文件路径 (为空时仅校验对端 UID 以兼容旧测试)</param>
+    /// <param name="authTokenFile">必需的共享认证令牌文件路径, 缺失配置时拒绝启动</param>
     public HostAgentServer(string socketPath, IEnumerable<uint>? allowedUids = null, string? authTokenFile = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(socketPath);
         _socketPath = Path.GetFullPath(socketPath);
-        _authTokenFile = string.IsNullOrWhiteSpace(authTokenFile) ? null : Path.GetFullPath(authTokenFile);
+        ArgumentException.ThrowIfNullOrWhiteSpace(authTokenFile);
+        _authTokenFile = Path.GetFullPath(authTokenFile);
         _startTimestamp = Stopwatch.GetTimestamp();
         _allowedUids = [0u, LinuxPeerCredentials.GetCurrentEffectiveUid()];
         if (allowedUids is not null)
@@ -86,9 +87,9 @@ public sealed class HostAgentServer : IAsyncDisposable
     public string SocketPath => _socketPath;
 
     /// <summary>
-    /// 获取可选共享认证令牌文件完整路径
+    /// 获取必需的共享认证令牌文件完整路径
     /// </summary>
-    public string? AuthTokenFile => _authTokenFile;
+    public string AuthTokenFile => _authTokenFile;
 
     /// <summary>
     /// 获取当前服务器是否启用了强制共享令牌鉴权
@@ -429,12 +430,6 @@ public sealed class HostAgentServer : IAsyncDisposable
     /// </summary>
     private void LoadOrCreateAuthToken()
     {
-        if (string.IsNullOrWhiteSpace(_authTokenFile))
-        {
-            _expectedAuthTokenHash = null;
-            return;
-        }
-
         var parentDir = Path.GetDirectoryName(_authTokenFile);
         if (!string.IsNullOrEmpty(parentDir))
         {
@@ -465,6 +460,12 @@ public sealed class HostAgentServer : IAsyncDisposable
         }
         else
         {
+            if (new FileInfo(_authTokenFile).LinkTarget is not null ||
+                (OperatingSystem.IsLinux() && File.GetUnixFileMode(_authTokenFile) !=
+                    (UnixFileMode.UserRead | UnixFileMode.UserWrite)))
+            {
+                throw new InvalidOperationException("HostAgent 共享令牌必须是权限为 0600 的普通文件");
+            }
             tokenText = File.ReadAllText(_authTokenFile).Trim();
         }
 
@@ -485,7 +486,7 @@ public sealed class HostAgentServer : IAsyncDisposable
     {
         if (_expectedAuthTokenHash is null)
         {
-            return true;
+            return false;
         }
 
         if (string.IsNullOrWhiteSpace(presentedToken))

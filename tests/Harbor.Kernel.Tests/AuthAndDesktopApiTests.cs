@@ -22,7 +22,7 @@ public sealed class AuthAndDesktopApiTests : IAsyncDisposable
     private readonly string directory = Directory.CreateTempSubdirectory("harbor-auth-").FullName;
 
     /// <summary>
-    /// 测试内核
+    /// 为当前测试启动的隔离内核实例
     /// </summary>
     private WebApplication app = null!;
 
@@ -64,6 +64,7 @@ public sealed class AuthAndDesktopApiTests : IAsyncDisposable
         await app.StartAsync();
         client = app.GetTestClient();
         client.BaseAddress = new Uri("http://192.168.1.50:81/api/");
+        client.DefaultRequestHeaders.Add("Origin", "http://192.168.1.50:81");
         if (bootstrap)
         {
             await Send("auth/bootstrap", Admin);

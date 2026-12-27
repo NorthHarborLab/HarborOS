@@ -28,7 +28,7 @@ public sealed class SdkProvisioningTests
     }
 
     /// <summary>
-    /// 验证空白、非数字或非法数值版本文本会被安全拒绝
+    /// 验证空白, 非数字或非法数值版本文本会被安全拒绝
     /// </summary>
     /// <param name="raw">非法版本文本</param>
     [Theory]

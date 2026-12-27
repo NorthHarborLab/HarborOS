@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { installSession, json, primary } from "./helpers/session";
+import { installSession } from "./helpers/session";
 
 async function prepare(page: Page) {
   await installSession(page);
@@ -13,17 +13,6 @@ async function prepare(page: Page) {
       }
     }).observe(document, { subtree: true, attributes: true, attributeFilter: ["data-motion"] });
   });
-  await page.route("**/api/identity/auth/desktop-preferences", (route) =>
-    json(route, {
-      wallpaperId: "aurora",
-      backgroundColor: "#12243b",
-      shortcutAppIds: ["notification-center", "user-management", "desktop-example"],
-      version: 1,
-    }),
-  );
-  await page.route("**/api/identity/auth/profile", (route) =>
-    json(route, { ...primary, email: "tester@example.test", hasAvatar: false }),
-  );
   await page.goto("/");
   await expect(page.getByRole("button", { name: "开始菜单", exact: true })).toBeEnabled();
 }
@@ -44,15 +33,13 @@ test("GSAP interactions settle after rapid toggles and window minimize restore c
   await page.screenshot({ path: "test-results/DSM start menu.png" });
   await page.getByRole("button", { name: "关闭开始菜单", exact: true }).click();
   await expect(page.locator(".start-menu")).toHaveCount(0);
-  await page.getByRole("button", { name: "个人中心", exact: true }).dblclick();
-  const win = page.getByRole("region", { name: "个人中心", exact: true });
+  await page.getByRole("button", { name: "备忘列表", exact: true }).dblclick();
+  const win = page.getByRole("region", { name: "备忘列表", exact: true });
   await expect(win).not.toHaveAttribute("data-motion");
-  await expect(
-    page.frameLocator('iframe[aria-label="个人中心"]').getByRole("button", { name: "编辑资料" }),
-  ).toBeVisible();
+  await expect(win.getByRole("button", { name: "新建备忘" })).toBeVisible();
   await win.getByRole("button", { name: "最小化", exact: true }).click();
   await expect(win).not.toBeVisible();
-  await page.locator(".task-app").filter({ hasText: "个人中心" }).click();
+  await page.locator(".task-app").filter({ hasText: "备忘列表" }).click();
   await expect(win).toBeVisible();
   await expect(win).not.toHaveAttribute("data-motion");
   await win.getByRole("button", { name: "关闭窗口", exact: true }).click();
@@ -76,10 +63,10 @@ test("reduced motion skips transitions and switching preference clears hover tra
   await prepare(page);
   await page.getByRole("button", { name: "开始菜单", exact: true }).click();
   await expect(page.locator(".start-menu")).toBeVisible();
-  await page.getByRole("button", { name: "我的资料", exact: true }).click();
-  const frame = page.frameLocator('iframe[aria-label="个人中心"]');
+  await page.getByRole("button", { name: "个人中心", exact: true }).click();
+  const frame = page.getByRole("dialog", { name: "个人中心" });
   await frame.getByRole("button", { name: "编辑资料", exact: true }).click();
-  const dialog = frame.getByRole("dialog", { name: "编辑个人资料" });
+  const dialog = page.getByRole("dialog", { name: "编辑个人资料" });
   await expect(dialog).toBeVisible();
   await expect(dialog).not.toHaveAttribute("data-motion");
   await dialog.getByRole("button", { name: "取消", exact: true }).click();
@@ -88,8 +75,8 @@ test("reduced motion skips transitions and switching preference clears hover tra
     await page.evaluate(() => (window as typeof window & { motionEvents: string[] }).motionEvents),
   ).toEqual([]);
   await page
-    .getByRole("region", { name: "个人中心" })
-    .getByRole("button", { name: "关闭窗口" })
+    .getByRole("dialog", { name: "个人中心" })
+    .getByRole("button", { name: "关闭", exact: true })
     .click();
   await page.emulateMedia({ reducedMotion: "no-preference" });
   const shortcut = page.locator('.desktop-grid .desktop-shortcut[aria-label="通知中心"]');

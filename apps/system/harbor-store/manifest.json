@@ -3,7 +3,7 @@
   "id": "harbor-store",
   "name": "软件中心",
   "description": "浏览、安装、更新、卸载与管理 .hpkg 签名软件包、包源和受信任发布者",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "icon": "harbor:app-store",
   "webEntry": "index.html",
   "defaultSize": { "width": 1180, "height": 760 },

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { operationMessage } from "./operationMessages";
 import {
   createDesktopClient,
   formatBytes,
@@ -328,7 +329,7 @@ async function handleCreateBucket(input: DesktopStorageBucketCreate) {
   try {
     await client.storageAdmin.createBucket(input);
     bucketEditorOpen.value = false;
-    notify("逻辑桶已创建，并已自动为您授予完全控制权限");
+    notify(operationMessage("bucketCreated"));
     await reloadCurrentTab(true);
   } catch (reason) {
     bucketEditorError.value = errorMessage(reason, "创建逻辑桶失败");
@@ -343,7 +344,7 @@ async function handleUpdateBucket(id: string, input: DesktopStorageBucketUpdate)
   try {
     await client.storageAdmin.updateBucket(id, input);
     bucketEditorOpen.value = false;
-    notify("逻辑桶配置已更新");
+    notify(operationMessage("bucketUpdated"));
     await reloadCurrentTab(false);
   } catch (reason) {
     bucketEditorError.value = errorMessage(reason, "更新逻辑桶失败");
@@ -359,7 +360,7 @@ function openBucketAcl(row: DesktopStorageBucket) {
 
 async function onBucketAclSaved() {
   aclModalOpen.value = false;
-  notify("逻辑桶用户权限已保存");
+  notify(operationMessage("bucketGrants"));
   await reloadCurrentTab(false);
 }
 
@@ -387,7 +388,7 @@ async function handleCreateProvider(input: DesktopStorageProviderCreate) {
   try {
     await client.storageAdmin.createProvider(input);
     providerEditorOpen.value = false;
-    notify("存储供应商已创建");
+    notify(operationMessage("providerCreated"));
     await reloadCurrentTab(true);
   } catch (reason) {
     providerEditorError.value = errorMessage(reason, "创建存储供应商失败");
@@ -402,7 +403,7 @@ async function handleUpdateProvider(id: string, input: DesktopStorageProviderUpd
   try {
     await client.storageAdmin.updateProvider(id, input);
     providerEditorOpen.value = false;
-    notify("存储供应商配置已更新");
+    notify(operationMessage("providerUpdated"));
     await reloadCurrentTab(false);
   } catch (reason) {
     providerEditorError.value = errorMessage(reason, "更新存储供应商失败");
@@ -415,7 +416,7 @@ async function handleTestProvider(row: DesktopStorageProvider) {
   testingProviderId.value = row.id;
   try {
     await client.storageAdmin.testProvider(row.id);
-    notify(`供应商「${row.name}」连通性测试通过`);
+    notify(operationMessage("connected", row.name));
   } catch (reason) {
     notify(errorMessage(reason, "连接测试失败"), "error");
   } finally {
@@ -430,10 +431,10 @@ async function confirmDelete() {
   try {
     if (target.kind === "bucket") {
       await client.storageAdmin.deleteBucket(target.id, target.version);
-      notify(`已删除逻辑桶「${target.name}」`);
+      notify(operationMessage("bucketDeleted", target.name));
     } else {
       await client.storageAdmin.deleteProvider(target.id, target.version);
-      notify(`已删除供应商「${target.name}」`);
+      notify(operationMessage("providerDeleted", target.name));
     }
     deleteTarget.value = null;
     await reloadCurrentTab(false);

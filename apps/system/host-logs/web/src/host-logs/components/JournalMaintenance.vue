@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { desktopLocale } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { Archive, Trash2, X } from "lucide-vue-next";
 import { computed, onBeforeUnmount, ref } from "vue";
@@ -52,7 +53,7 @@ async function submit() {
       pending.value = "backup";
       const backup = await props.logs.backup();
       if (disposed) return;
-      outcome.value = `备份已保存至 ${backup.archivePath}（${backup.sizeBytes.toLocaleString()} 字节）`;
+      outcome.value = `备份已保存至 ${backup.archivePath}（${backup.sizeBytes.toLocaleString(desktopLocale.value)} 字节）`;
     }
     if (cleaning.value) {
       if (!props.connected) throw new Error("宿主代理连接已断开");

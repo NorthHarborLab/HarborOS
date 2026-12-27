@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { copyTextToClipboard, clipboardMessage } from "@harbor/desktop-sdk";
 import type { DesktopHostPackageJob, DesktopHostPackageJobLogLine } from "@harbor/desktop-sdk";
 import {
   AlertTriangle,
@@ -63,7 +64,10 @@ async function copyAllLogs(): Promise<void> {
   if (!props.logs.length) return;
   const text = props.logs.map((item) => item.line).join("\n");
   try {
-    await navigator.clipboard.writeText(text);
+    if (!(await copyTextToClipboard(text))) {
+      window.alert(clipboardMessage("copyFailed"));
+      return;
+    }
     copied.value = true;
     if (copyTimer !== undefined) window.clearTimeout(copyTimer);
     copyTimer = window.setTimeout(() => {

@@ -28,11 +28,6 @@ public sealed partial class AppProcessSupervisor
     private readonly ConcurrentDictionary<(string App, string Trace), HarborCallerIdentity> callers = new();
 
     /// <summary>
-    /// 保留最近一次已认证调用者记录以兼容代理观测, 绝不作为后台鉴权回退来源
-    /// </summary>
-    private readonly ConcurrentDictionary<string, HarborCallerIdentity> lastCallers = new();
-
-    /// <summary>
     /// 保存已显式注册的受托后台任务身份映射
     /// </summary>
     private readonly ConcurrentDictionary<(string App, string TaskToken), DelegatedCallerEntry> delegatedCallers = new();
@@ -50,7 +45,8 @@ public sealed partial class AppProcessSupervisor
         ArgumentException.ThrowIfNullOrWhiteSpace(taskToken);
         ArgumentNullException.ThrowIfNull(caller);
 
-        var safeTtlMs = Math.Clamp((long)ttl.TotalMilliseconds, 1000L, 86_400_000L);
+        ArgumentOutOfRangeException.ThrowIfLessThan(ttl, TimeSpan.FromMilliseconds(1));
+        var safeTtlMs = Math.Min((long)ttl.TotalMilliseconds, 86_400_000L);
         var scoped = caller with { SudoActive = false, TraceId = taskToken };
         delegatedCallers[(app, taskToken)] = new DelegatedCallerEntry(scoped, Now + safeTtlMs);
     }
@@ -100,56 +96,47 @@ public sealed partial class AppProcessSupervisor
     /// <returns>当前请求对应的调用者或空值</returns>
     internal HarborCallerIdentity? Caller(string app, string? trace)
     {
-        if (!string.IsNullOrEmpty(trace))
-        {
-            return callers.GetValueOrDefault((app, trace));
-        }
-
-        var active = callers.Where(pair => pair.Key.App == app).Select(pair => pair.Value)
-            .DistinctBy(value => value.AccountId).Take(2).ToArray();
-        return active.Length == 1 ? active[0] : null;
+        return string.IsNullOrWhiteSpace(trace) ? null : callers.GetValueOrDefault((app, trace));
     }
 
     /// <summary>
-    /// 仅解析活跃在途调用者或显式受托任务身份, 彻底禁止使用历史 lastCallers 隐式回退
+    /// 在单次代理请求内登记不可复用的链路, 即使转发失败也撤销身份
     /// </summary>
-    /// <param name="app">软件标识</param>
-    /// <param name="trace">调用链路标识或受托任务令牌</param>
-    /// <returns>可核验调用者身份或空值</returns>
-    internal HarborCallerIdentity? CallerOrLast(string app, string? trace) =>
-        Caller(app, trace) ?? ResolveDelegatedCaller(app, trace);
+    /// <param name="app">已认证应用标识</param>
+    /// <param name="caller">网关验证后的用户快照</param>
+    /// <param name="forward">仅在本次转发期间接收新链路的回调</param>
+    /// <returns>转发完成且在途身份已撤销的任务</returns>
+    internal async Task WithCallerAsync(string app, HarborCallerIdentity caller, Func<HarborCallerIdentity, Task> forward)
+    {
+        var scoped = caller with { TraceId = Guid.NewGuid().ToString("N") };
+        callers[(app, scoped.TraceId)] = scoped;
+        try
+        {
+            await forward(scoped).ConfigureAwait(false);
+        }
+        finally
+        {
+            callers.TryRemove((app, scoped.TraceId), out _);
+        }
+    }
 
     /// <summary>
-    /// 从请求头按严格顺序解析可核验调用身份 (在途 TraceId 优先, 其次显式受托任务令牌)
+    /// 只接受一种显式凭据, 拒绝空值, 重复头和混用任务与在途标识的请求
     /// </summary>
-    /// <param name="app">软件标识</param>
-    /// <param name="headers">请求头集合</param>
-    /// <returns>可核验调用者身份或空值</returns>
+    /// <param name="app">经过实例令牌认证的应用</param>
+    /// <param name="headers">本次 SDK 请求头</param>
+    /// <returns>在途或受托身份, 无有效凭据时返回空值</returns>
     internal HarborCallerIdentity? ResolveCaller(string app, IHeaderDictionary headers)
     {
         ArgumentNullException.ThrowIfNull(headers);
-
-        var trace = headers[HarborAppHost.HeaderTraceId].ToString();
-        if (!string.IsNullOrWhiteSpace(trace))
+        var trace = headers[HarborAppHost.HeaderTraceId];
+        var task = headers[HarborAppHost.HeaderDelegatedTaskToken];
+        return (trace.Count, task.Count) switch
         {
-            var active = Caller(app, trace);
-            if (active is not null)
-            {
-                return active;
-            }
-        }
-
-        var taskToken = headers[HarborAppHost.HeaderDelegatedTaskToken].ToString();
-        if (!string.IsNullOrWhiteSpace(taskToken))
-        {
-            var delegated = ResolveDelegatedCaller(app, taskToken);
-            if (delegated is not null)
-            {
-                return delegated;
-            }
-        }
-
-        return string.IsNullOrWhiteSpace(trace) ? Caller(app, null) : null;
+            (1, 0) => Caller(app, trace[0]),
+            (0, 1) => ResolveDelegatedCaller(app, task[0]),
+            _ => null,
+        };
     }
 
     /// <summary>
@@ -283,6 +270,12 @@ public sealed partial class AppProcessSupervisor
     }
 
     /// <summary>
+    /// 仅内核构造的回调特性, 避免将外部同名请求头作为任务凭据
+    /// </summary>
+    /// <param name="Token">投递结束即撤销的单次委托标识</param>
+    private sealed record CronDelegation(string Token);
+
+    /// <summary>
     /// 通过应用套接字投递定时任务
     /// </summary>
     /// <param name="appId">软件标识</param>
@@ -301,7 +294,19 @@ public sealed partial class AppProcessSupervisor
         ctx.Request.Body = body;
         ctx.Request.ContentLength = body.Length;
         ctx.Response.Body = Stream.Null;
-        await ProxyHttpAsync(ctx, appId, path, new(0, "cron", null, false, false, ctx.TraceIdentifier));
+        // 定时回调只授予应用身份, 不借用当前在线用户或其 Sudo 状态
+        var token = Guid.NewGuid().ToString("N");
+        var task = new HarborCallerIdentity(0, "cron", null, false, false, token);
+        RegisterDelegatedCaller(appId, token, task, TimeSpan.FromMinutes(1));
+        ctx.Features.Set(new CronDelegation(token));
+        try
+        {
+            await ProxyHttpAsync(ctx, appId, path, task);
+        }
+        finally
+        {
+            RevokeDelegatedCaller(appId, token);
+        }
         if (ctx.Response.StatusCode is < 200 or >= 300)
         {
             throw new HttpRequestException("Application callback failed");

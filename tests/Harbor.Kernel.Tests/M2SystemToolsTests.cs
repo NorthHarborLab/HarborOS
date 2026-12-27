@@ -22,12 +22,12 @@ public sealed class M2SystemToolsTests : IAsyncDisposable
     private readonly string directory = Directory.CreateTempSubdirectory("harbor-tools-").FullName;
 
     /// <summary>
-    /// 测试服务
+    /// 承载系统工具端点的测试服务实例
     /// </summary>
     private WebApplication app = null!;
 
     /// <summary>
-    /// 桌面客户端
+    /// 模拟桌面管理源请求的测试客户端
     /// </summary>
     private HttpClient client = null!;
 
@@ -45,6 +45,7 @@ public sealed class M2SystemToolsTests : IAsyncDisposable
         await app.StartAsync();
         client = app.GetTestClient();
         client.BaseAddress = new Uri("http://localhost:81/api/");
+        client.DefaultRequestHeaders.Add("Origin", "http://localhost:81");
         await Send("auth/bootstrap", """{"username":"root","displayName":"管理员","password":"password1"}""");
     }
 
@@ -275,7 +276,7 @@ public sealed class M2SystemToolsTests : IAsyncDisposable
     }
 
     /// <summary>
-    /// 调试请求体
+    /// 构造模型调试端点使用的测试请求正文
     /// </summary>
     private const string Prompt = """{"modelLogicalName":"demo","messages":[{"role":"user","content":"hello"}]}""";
 
@@ -328,7 +329,7 @@ public sealed class M2SystemToolsTests : IAsyncDisposable
     }
 
     /// <summary>
-    /// 验证个人与服务分区隔离、文件夹增删改重加密及服务端 SSH 密钥生成
+    /// 验证个人与服务分区隔离, 文件夹增删改重加密及服务端 SSH 密钥生成
     /// </summary>
     /// <returns>测试任务</returns>
     [Fact]

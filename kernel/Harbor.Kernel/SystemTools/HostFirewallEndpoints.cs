@@ -541,9 +541,9 @@ internal sealed partial class CoreApi
     }
 
     /// <summary>
-    /// 提取当前管理 HTTP 请求命中的客户端 IP、本机管理 IP 与受保护端口集合
+    /// 提取当前管理 HTTP 请求命中的客户端 IP, 本机管理 IP 与受保护端口集合
     /// </summary>
-    /// <returns>客户端 IP、本机管理 IP 与受保护端口数组</returns>
+    /// <returns>客户端 IP, 本机管理 IP 与受保护端口数组</returns>
     private (string? ClientIp, string? LocalManagementIp, int[] ProtectedPorts) ResolveCurrentManagementConnection()
     {
         var clientIp = NormalizeIpAddress(context.Connection.RemoteIpAddress);

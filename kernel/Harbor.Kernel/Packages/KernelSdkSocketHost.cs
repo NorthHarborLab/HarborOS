@@ -21,7 +21,7 @@ namespace Harbor.Kernel.Packages;
 public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposable
 {
     /// <summary>
-    /// 内核配置
+    /// 提供 SDK 套接字及内核运行环境配置
     /// </summary>
     private readonly KernelOptions options;
 
@@ -36,12 +36,12 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
     private readonly SqliteDatabase coreDb;
 
     /// <summary>
-    /// 通知数据库
+    /// 供通知接口读写的运维数据库
     /// </summary>
     private readonly SqliteDatabase opsDb;
 
     /// <summary>
-    /// 模型数据库
+    /// 供模型调用和预算核算使用的数据库
     /// </summary>
     private readonly SqliteDatabase aiDb;
 
@@ -61,7 +61,7 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
     private readonly OneTimeTicketStore ticketStore;
 
     /// <summary>
-    /// 滚动审计库
+    /// 按月分片写入 SDK 调用审计的存储服务
     /// </summary>
     private readonly RollingAuditStore auditStore;
 
@@ -76,7 +76,7 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
     private readonly TelegramNotificationService? telegram;
 
     /// <summary>
-    /// 服务日志
+    /// 记录 SDK 套接字服务生命周期及请求故障
     /// </summary>
     private readonly ILogger<KernelSdkSocketHost> logger;
 
@@ -409,7 +409,7 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
         context.Response.Headers.CacheControl = "no-store";
         if (string.Equals(identity.AppId, "host-terminal", StringComparison.Ordinal))
         {
-            var caller = supervisor.CallerOrLast(identity.AppId, context.Request.Headers[HarborAppHost.HeaderTraceId]);
+            var caller = supervisor.ResolveCaller(identity.AppId, context.Request.Headers);
             var plaintext = caller is { AccountId: > 0 }
                 ? await secretVault.ResolveTerminalSecretRawAsync(
                     key,

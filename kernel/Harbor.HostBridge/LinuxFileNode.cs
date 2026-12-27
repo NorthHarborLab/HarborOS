@@ -90,19 +90,19 @@ internal sealed class LinuxFileNode : IDisposable
     internal struct Metadata
     {
         /// <summary>
-        /// 硬链接数
+        /// 指向当前文件节点的硬链接数量
         /// </summary>
         [FieldOffset(16)]
         internal uint Links;
 
         /// <summary>
-        /// 用户编号
+        /// 文件所有者的 Linux 用户标识
         /// </summary>
         [FieldOffset(20)]
         internal int Uid;
 
         /// <summary>
-        /// 所属组编号
+        /// 文件所属组的 Linux 组标识
         /// </summary>
         [FieldOffset(24)]
         internal int Gid;
@@ -120,13 +120,13 @@ internal sealed class LinuxFileNode : IDisposable
         internal long Size;
 
         /// <summary>
-        /// 访问秒数
+        /// 文件最近访问时间的 Unix 秒数部分
         /// </summary>
         [FieldOffset(64)]
         internal long Access;
 
         /// <summary>
-        /// 修改秒数
+        /// 文件内容最近修改时间的 Unix 秒数部分
         /// </summary>
         [FieldOffset(112)]
         internal long Modified;

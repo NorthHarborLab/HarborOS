@@ -3,7 +3,7 @@
   "id": "harbor-ladder",
   "name": "应用分流",
   "description": "宿主机应用分流代理规则、节点订阅、DNS 路由与实时连接监测软件",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "icon": "harbor:host-ladder",
   "webEntry": "index.html",
   "defaultSize": { "width": 1120, "height": 720 },

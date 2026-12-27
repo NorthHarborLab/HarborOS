@@ -85,14 +85,14 @@ internal sealed record ProfileList(
     int Total);
 
 /// <summary>
-/// 删除结果
+/// 向调用方报告目标条目是否已经删除
 /// </summary>
 /// <param name="Deleted">是否删除成功</param>
 internal sealed record DeleteResult(
     bool Deleted);
 
 /// <summary>
-/// 后端状态
+/// 供桌面探测后端可用性的状态快照
 /// </summary>
 /// <param name="Status">运行状态</param>
 /// <param name="Version">乐观锁版本</param>
@@ -228,7 +228,7 @@ internal sealed record SaveInput(
     bool ConfirmWrite);
 
 /// <summary>
-/// 键保存结果
+/// 返回本次键值写入操作的处理结果
 /// </summary>
 /// <param name="Saved">是否保存成功</param>
 /// <param name="Key">键名</param>

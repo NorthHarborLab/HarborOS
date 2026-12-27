@@ -93,6 +93,8 @@ internal static class Program
                 (404, "not_found", "未找到指定对象", "Requested item was not found"),
             BadHttpRequestException { StatusCode: 409 } =>
                 (409, "plan_conflict", "方案已更新, 请刷新后重试", "Plan changed. Refresh and retry"),
+            BadHttpRequestException { StatusCode: 424 } =>
+                (424, "postgres_snapshot_unavailable", "无法备份 PostgreSQL 数据库, 请检查客户端与连接", "PostgreSQL backup failed. Check the client and connection"),
             BadHttpRequestException { StatusCode: 507 } =>
                 (507, "insufficient_space", "可用空间不足", "Insufficient free space"),
             InvalidDataException => (400, "no_sources", "没有可读取的备份源", "No readable backup sources"),

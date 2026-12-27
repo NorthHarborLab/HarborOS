@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { desktopLocale } from "@harbor/desktop-sdk";
 import type { DesktopLocalFileProperties, DesktopLocalFileSize } from "@harbor/desktop-sdk";
 import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
@@ -83,16 +84,16 @@ const canEditMode = computed(
 );
 const sizeDisplay = computed(() => {
   if (props.calculatedSize && props.calculatedSize.path === props.properties?.entry.path) {
-    return `${formatBytes(props.calculatedSize.totalBytes)}（${props.calculatedSize.fileCount.toLocaleString()} 个文件，${props.calculatedSize.directoryCount.toLocaleString()} 个目录）`;
+    return `${formatBytes(props.calculatedSize.totalBytes)}（${props.calculatedSize.fileCount.toLocaleString(desktopLocale.value)} 个文件，${props.calculatedSize.directoryCount.toLocaleString(desktopLocale.value)} 个目录）`;
   }
   const entry = props.properties?.entry;
   if (!entry) return "—";
   if (entry.entryKind === "directory") {
     return entry.sizeIndexed
-      ? `${formatBytes(entry.sizeBytes)}（已索引：${entry.recursiveFileCount.toLocaleString()} 个文件，${entry.recursiveDirectoryCount.toLocaleString()} 个目录）`
+      ? `${formatBytes(entry.sizeBytes)}（已索引：${entry.recursiveFileCount.toLocaleString(desktopLocale.value)} 个文件，${entry.recursiveDirectoryCount.toLocaleString(desktopLocale.value)} 个目录）`
       : "未统计（点击右侧按钮计算）";
   }
-  return `${formatBytes(entry.sizeBytes)}（${entry.sizeBytes.toLocaleString()} 字节）`;
+  return `${formatBytes(entry.sizeBytes)}（${entry.sizeBytes.toLocaleString(desktopLocale.value)} 字节）`;
 });
 
 function onCheckboxChange(): void {
@@ -217,7 +218,7 @@ const roles = [
         </dd>
         <dt v-if="properties.entry.entryKind === 'directory'">直接子项</dt>
         <dd v-if="properties.entry.entryKind === 'directory'" class="lf-num">
-          {{ properties.directChildCount.toLocaleString() }} 项
+          {{ properties.directChildCount.toLocaleString(desktopLocale) }} 项
         </dd>
       </dl>
 

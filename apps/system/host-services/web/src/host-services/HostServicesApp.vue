@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { operationMessage } from "../operationMessages";
 import {
   createDesktopClient,
   type DesktopHostServiceControlAction,
@@ -337,7 +338,7 @@ async function handleManualElevate(): Promise<void> {
   try {
     const next = await client.sudo.requestElevation("管理宿主机 systemd 服务");
     applySudoStatus(next);
-    notify("已开启短时 Sudo 管理员提权");
+    notify(operationMessage("elevated"));
   } catch (error) {
     if (!isUserCancelledError(error)) {
       notify(errorMessage(error, "Sudo 提权失败"), "error");
@@ -353,7 +354,7 @@ async function handleRevokeSudo(): Promise<void> {
   try {
     const next = await client.sudo.revoke();
     applySudoStatus(next);
-    notify("已退出 Sudo 提权状态");
+    notify(operationMessage("dropped"));
   } catch (error) {
     notify(errorMessage(error, "退出 Sudo 提权失败"), "error");
   } finally {
@@ -418,7 +419,7 @@ async function executeControlAction(
       operation: () => client.hostServices.control(row.unitName, action),
     });
     onSuccessClose?.();
-    notify(`服务 ${updated.unitName} 已执行「${meta.label}」`);
+    notify(operationMessage("service", updated.unitName, meta.label));
     if (gridApi.isMounted) await gridApi.query();
     if (detailOpen.value && detailTarget.value?.unitName === row.unitName) {
       detailTarget.value = updated;
@@ -444,7 +445,7 @@ async function handleDaemonReload(): Promise<void> {
       reason: "执行服务操作：daemon-reload 重载 systemd 守护进程",
       operation: () => client.hostServices.daemonReload(),
     });
-    notify("systemd 守护进程配置已重载 (daemon-reload)");
+    notify(operationMessage("reloaded"));
     if (gridApi.isMounted) await gridApi.query();
   } catch (error) {
     if (!isUserCancelledError(error)) {

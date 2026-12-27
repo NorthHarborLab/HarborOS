@@ -88,13 +88,19 @@ function clearActiveKey(): void {
   activeMeta = null;
 }
 
+function requireSubtle(): SubtleCrypto {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) throw new Error("当前连接不支持 Web Crypto，请使用 HTTPS");
+  return subtle;
+}
+
 export async function computeUsbKeyFingerprint(deviceKeyBytes: Uint8Array): Promise<string> {
   const prefix = new TextEncoder().encode("harbor-usbkey-fp-v1:");
   const input = new Uint8Array(prefix.length + deviceKeyBytes.length);
   try {
     input.set(prefix, 0);
     input.set(deviceKeyBytes, prefix.length);
-    return toHex(await crypto.subtle.digest("SHA-256", input));
+    return toHex(await requireSubtle().digest("SHA-256", input));
   } finally {
     input.fill(0);
   }
@@ -103,8 +109,8 @@ export async function computeUsbKeyFingerprint(deviceKeyBytes: Uint8Array): Prom
 async function derivePinKey(pin: string, salt: Uint8Array, iterations: number): Promise<CryptoKey> {
   const rawPin = new TextEncoder().encode(pin);
   try {
-    const baseKey = await crypto.subtle.importKey("raw", rawPin, "PBKDF2", false, ["deriveKey"]);
-    return await crypto.subtle.deriveKey(
+    const baseKey = await requireSubtle().importKey("raw", rawPin, "PBKDF2", false, ["deriveKey"]);
+    return await requireSubtle().deriveKey(
       { name: "PBKDF2", salt: salt as BufferSource, iterations, hash: "SHA-256" },
       baseKey,
       { name: "AES-GCM", length: 256 },
@@ -133,7 +139,7 @@ async function buildPayload(
     const salt = crypto.getRandomValues(new Uint8Array(16));
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const aesKey = await derivePinKey(pin, salt, PBKDF2_ITERATIONS);
-    const cipher = await crypto.subtle.encrypt(
+    const cipher = await requireSubtle().encrypt(
       { name: "AES-GCM", iv: iv as BufferSource },
       aesKey,
       rawKey as BufferSource,
@@ -185,7 +191,7 @@ async function unwrapPayload(payload: UsbKeyDiskPayload, pin?: string): Promise<
     const iterations = payload.iterations ?? PBKDF2_ITERATIONS;
     const aesKey = await derivePinKey(pin, salt, iterations);
     try {
-      const plain = await crypto.subtle.decrypt(
+      const plain = await requireSubtle().decrypt(
         { name: "AES-GCM", iv: iv as BufferSource },
         aesKey,
         ciphertext as BufferSource,
@@ -275,7 +281,7 @@ export async function detectUsbKeyDriver(): Promise<UsbKeyDiskDetection> {
       ? "fs-access"
       : "file";
   return {
-    available: true,
+    available: extensionInstalled || Boolean(globalThis.crypto?.subtle),
     provider,
     extensionInstalled,
     fileSystemAccessSupported,

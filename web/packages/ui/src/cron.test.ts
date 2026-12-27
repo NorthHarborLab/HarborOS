@@ -12,7 +12,18 @@ import {
 } from "./cron";
 import { DEFAULT_DESKTOP_TIME_ZONE, setDesktopTimeZone } from "./dateTime";
 
+import { setDesktopLocale } from "./locale";
+
+it("localizes Cron field errors, previews and presets without changing schedules", () => {
+  setDesktopLocale("en-US");
+  expect(validateCronExpression("0 0 2 ? * ?").error).toContain("cannot both");
+  expect(validateCronExpression("0 61 2 * * ?").error).toContain("Minutes");
+  expect(describeCronExpression("0 0 2 * * ?")).toContain("Daily");
+  expect(getCronPresets("quartz")[0]?.label).toBe("Every 5 minutes");
+});
+
 afterEach(() => {
+  setDesktopLocale();
   setDesktopTimeZone(DEFAULT_DESKTOP_TIME_ZONE);
 });
 

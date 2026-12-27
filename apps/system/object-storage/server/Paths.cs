@@ -45,7 +45,7 @@ internal static class Paths
     internal static string Join(string? parent, string name) => Check(string.IsNullOrEmpty(parent) ? name : parent + "/" + name);
 
     /// <summary>
-    /// 计算父路径
+    /// 获取当前对象路径的上级目录
     /// </summary>
     /// <param name="path">条目路径</param>
     /// <returns>直接父路径</returns>
@@ -99,7 +99,7 @@ internal static class Paths
 internal sealed class BlobCache
 {
     /// <summary>
-    /// 总缓存上限
+    /// 约束本地对象缓存的总占用量
     /// </summary>
     private const long Capacity = 128 * 1024 * 1024;
 
@@ -109,17 +109,17 @@ internal sealed class BlobCache
     private const long Single = 4 * 1024 * 1024;
 
     /// <summary>
-    /// 缓存目录
+    /// 存放可重复读取的本地对象副本
     /// </summary>
     private readonly DirectoryInfo directory;
 
     /// <summary>
-    /// 命中次数
+    /// 直接从本地缓存完成读取的累计次数
     /// </summary>
     private long hits;
 
     /// <summary>
-    /// 未命中次数
+    /// 本地缓存未能满足读取请求的累计次数
     /// </summary>
     private long misses;
 

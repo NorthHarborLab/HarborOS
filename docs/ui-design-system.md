@@ -34,9 +34,12 @@
 ### 2.2 无障碍与对比度底线
 
 - 正文文本与背景对比度 **≥ 4.5:1**（WCAG AA）。
-- 大字标题（≥ 18px 粗体或 ≥ 24px 常规）、图标与关键边界对比度 **≥ 3:1**。
+- 大字（18pt 常规或 14pt 粗体，约 24 CSS px 或 18.67 CSS px 粗体，中文采用等效字号）可以使用 **≥ 3:1**。必要图标、控件关键边界和状态指示对相邻颜色至少 **3:1**。18px 粗体默认按普通文字验收。参照 [WCAG 2.2](https://www.w3.org/TR/WCAG22/#contrast-minimum)。
 - 必须保留 `@media (forced-colors: active)` 高对比度模式适配（如滚动条与焦点框）。
 - 必须尊重 `@media (prefers-reduced-motion: reduce)`，减弱非必要位移动效。
+- 使用原生语义控件，为图标按钮提供可翻译的可访问名称。输入框关联标签、错误和提示，异步状态可被辅助技术感知，禁止仅靠颜色表示成败。
+- 必须能用键盘完成主要任务。Tab 顺序与操作流一致，焦点可见且不被浮层遮挡。模态框打开后焦点进入并留在框内，提供可访问的关闭路径，关闭后返回触发器或合理的后继位置。
+- 验证文本放大至 200% 后仍可阅读和操作。对于小图标和紧凑控件，检查实际命中区而非图标尺寸，满足 [WCAG 2.2 目标尺寸](https://www.w3.org/TR/WCAG22/#target-size-minimum) 的 24×24 CSS px 或规定的间距等例外条件。
 
 ---
 
@@ -135,7 +138,7 @@ Windows 11 默认主色在浅色模式下为深海蓝（配白字），在暗色
 | 状态 Token | 浅色默认（Windows 蓝） | 暗色默认（Fluent Light2） | 派生规则 |
 | --- | --- | --- | --- |
 | `--accent` | `#0067C0` | `#60CDFF` | 强调色基值（支持用户自定义） |
-| `--on-accent` | `#FFFFFF` | `#000000` | 由 `accentForeground()` 按 WCAG 相对亮度阈值 **`0.36`** 自动计算（`luminance > 0.36 ? "#000000" : "#ffffff"`） |
+| `--on-accent` | `#FFFFFF` | `#000000` | 由共享主题计算前景，按实际按钮背景校验文字对比度 |
 | `--accent-shade` | `#000000` | `#FFFFFF` | 与 `--on-accent` 反向，确保 hover/active 始终提升对比度 |
 | `--accent-hover` | `#005FB8`（约 `mix 88%`） | `#4CC2FF`（约 `mix 88%`） | `color-mix(in srgb, var(--accent) 88%, var(--accent-shade))` |
 | `--accent-pressed` | `#00519E` | `#38B5F5` | `color-mix(in srgb, var(--accent) 78%, var(--accent-shade))` |
@@ -156,11 +159,15 @@ Windows 11 默认主色在浅色模式下为深海蓝（配白字），在暗色
 | 落日橙 | `#C2410C` | `#FFA36C`（配黑字） | 保持橙红色相并提亮 |
 | 石墨灰 | `#475569` | `#A3B1C2`（配黑字） | 保持中性灰蓝并提亮 |
 
-> **浅色主按钮白字强制约束 & `0.36` 亮度阈值说明**：
-> - 所有浅色模式饱和/蓝色主按钮（包括默认 `#0067C0`（`L=0.1351`）、`#1677ff`（`L=0.2058`）、`#0078d4`（`L=0.1819`）以及全部 6 个浅色预设 `#7C3AED` / `#0F766E` / `#BE185D` / `#C2410C` / `#475569`）**必须使用 `#FFFFFF` 白色前景文字**。
-> - `accentForeground()` 判定规则强制采用 **`luminance > 0.36 ? "#000000" : "#ffffff"`**（由旧阈值 `0.179` 提升至 `0.36`）。旧阈值 `0.179` 会导致 `#0078d4`（`L=0.1819`）、`#1677ff`（`L=0.2058`）等饱和蓝误判为 `#000000` 黑字，造成严重可读性与视觉违和。
-> - 全部 6 个暗色模式 Fluent Light2 预设均高于 `0.36` 阈值并保持 `#000000` 黑字：`#60CDFF`（`L=0.5337`）、`#B492FF`（`L=0.3748`）、`#4CD4C8`（`L=0.5279`）、`#FF85B3`（`L=0.4129`）、`#FFA36C`（`L=0.4854`）、`#A3B1C2`（`L=0.4313`）。
-> - 用户通过 `<input type="color">` 任意自选颜色时，仍统一经 `applyTheme()` + `accentForeground()` 实时计算 `--on-accent` 与 `--accent-shade`，不得在业务按钮上硬编码前景色。
+**强调色验收**。表格配色为设计基线。用户自选主题色与预设色均须检查实际合成后的前景和背景。按 [WCAG 相对亮度与对比度公式](https://www.w3.org/TR/WCAG22/#dfn-contrast-ratio)计算 `(L亮 + 0.05) / (L暗 + 0.05)`。按未舍入值判断，正常、悬停、按下和焦点状态分别验收。
+
+| 背景 | 白字对比度（约） | 普通文字处理 |
+| --- | ---: | --- |
+| `#0067C0` | 5.67:1 | 白字符合要求 |
+| `#0078D4` | 4.53:1 | 白字符合要求，须另测交互态 |
+| `#1677FF` | 4.10:1 | 白字不达标，可改黑字（5.12:1）或调整底色 |
+
+`0.36` 是实现中的经验阈值，不能证明符合 WCAG。默认配色达标时保留原视觉效果。未达标时通过共享主题修正前景或底色，不得在业务按钮硬编码补丁。用户自定义颜色仍统一经 `applyTheme()` 和 `accentForeground()` 处理。此处规定验收目标，已有实现须通过实测确认。
 
 ### 4.3 语义状态色（Semantic Colors）
 
@@ -425,7 +432,7 @@ input[type="radio"] {
 每次修改或新增界面时，提交前必须逐项确认：
 
 - [ ] **字体、窗口字号上限与无双标题**：使用 `var(--font-sans)`，ID/哈希/代码使用 `var(--font-mono)`，数字列与时钟启用 `tabular-nums`；桌面窗口内 `h1` 为 `16–18px`、`h2` 为 `18px`（上限 `20px`，禁止 `24–32px` 展板标题）；严禁重复 `WindowFrame` 标题栏的顶部应用名 `<h1>`（改为 `40–44px` 紧凑上下文工具栏）。
-- [ ] **双模配色、主按钮与悬停对比度**：零硬编码背景/文字/边框色，浅色（Mica `#F3F3F3`）与暗色（Neutral Dark `#202020` / `#272727`）均满足正文 ≥ 4.5:1 对比度；浅色 `--control-hover` 为 `#ECECEC` / `--control-active` 为 `#E0E0E0`（暗色 `rgb(255 255 255 / 10%)` / `6%`），确保窗口控制按钮悬停清晰可见；`accentForeground()` 阈值为 `0.36`，浅色饱和/蓝色主按钮（含 `#0067C0`、`#1677ff`、`#0078d4` 及全部 6 个浅色预设）均输出 `#FFFFFF` 白字，暗色 Fluent Light2 预设输出 `#000000` 黑字。
+- [ ] **双模配色、主按钮与悬停对比度**：零硬编码背景/文字/边框色，浅色（Mica `#F3F3F3`）与暗色（Neutral Dark `#202020` / `#272727`）均满足正文 ≥ 4.5:1 对比度；浅色 `--control-hover` 为 `#ECECEC` / `--control-active` 为 `#E0E0E0`（暗色 `rgb(255 255 255 / 10%)` / `6%`），确保窗口控制按钮悬停清晰可见；预设和自选主题色逐项核对实际前景、背景与交互态，按第 4.2 节记录对比度。
 - [ ] **按钮居中与状态**：单一操作区仅 1 个 Primary CTA；使用 flex 居中、`line-height: 1`、`padding: 0 14px` 与 `svg { display: block; flex: none; }` 偶数图标（`14px`/`16px`）；`.button.primary:disabled` 保留 `color: var(--on-accent); opacity: 0.45;`；Hover/Pressed/Focus-Visible/Disabled 状态齐全；表格行操作严格使用原生文字按钮 `.table-row-actions` / `.table-row-action`。
 - [ ] **开关、状态卡片与紧凑弹窗**：`checkbox`/`radio` 不继承 `width: 100%`，方形开关（`18×18px`）与 `已开启`/`已关闭` 同行左对齐不竖排；只读状态卡片短状态词 `white-space: nowrap; flex: none;` 且标题与描述不截断；紧凑固定布局设置弹窗传 `:maximizable="false"`。
 - [ ] **复合搜索框与双行树节点**：复合搜索框（`form[role="search"]`、`.file-toolbar-search`、`.search-box`）由外层容器统一承担唯一边框与 `:focus-within` 聚焦环，内部 `<input>` 必须零边框、透明背景、无 `max-width` 截断且 `focus-visible` 不得产生嵌套双环；工具栏通用 `input` 样式须以 `:where(...)` 包裹避免覆写；紧凑双行树节点采用 `gap: 0`、`white-space: normal` 与 `15px / 13px` 紧致行高（行高 `38–40px`），避免上下两行疏离。
@@ -433,4 +440,5 @@ input[type="radio"] {
 - [ ] **圆角与层次**：控件 `4px`、工具栏/菜单 `6px`、窗口/弹窗 `8px`、桌面磁贴 `12px`、开关保持方形；暗色浮层具有 `1px` 微亮边。
 - [ ] **动效与无障碍**：复用 `MotionTransition` / `useMotion` / `vInteractive`，仅动画合成层属性（禁止表格 stagger、禁止按钮整体位移、禁止动画布局属性）；常规过渡 `≤ 260ms`，支持 `prefers-reduced-motion: reduce` 并正确清理 `will-change` 与 `Teleport` 离场节点。
 - [ ] **纯 HTTP 与全栈 i18n 兼容**：严禁在非安全上下文（`http://<IP>`，`!window.isSecureContext`）裸调 `crypto.randomUUID()`、`crypto.subtle`、`navigator.clipboard.writeText` 与未降级 OPFS；用户可见文案全部接入 `t(...)`（覆盖 `zh-CN` / `en-US`），日期/时间/数值按当前 `locale` 与 `timeZoneId` 使用 `Intl` 格式化。
+- [ ] **键盘与辅助技术**：核对键盘全流程、焦点进入及恢复、图标按钮名称、表单错误提示、200% 文本放大和触控目标。
 - [ ] **实机双模校验**：独立应用已通过 `bindModuleTheme()` 订阅主题变更，在浅色与暗色模式下均无白底闪烁、文字看不清或边框丢失问题。

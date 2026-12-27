@@ -26,9 +26,9 @@
 
 **HarborOS** is a **Linux-native microkernel Web OS** built for developers and self-hosted servers.
 
-Instead of being another server control panel, HarborOS pairs a **100% `.NET 11` Native AOT** single-binary microkernel and privileged host daemon with a **Windows 11 Fluent multi-window desktop**, a **signed `.hpkg` full-stack package ecosystem**, and built-in suites covering **Linux ops, file & object storage, Docker, databases, API debugging, a Monaco IDE, and AI coding**.
+HarborOS pairs a **`.NET 11` Native AOT** microkernel and privileged host daemon with a **Windows 11 Fluent multi-window desktop**, a **signed `.hpkg` full-stack package ecosystem**, and built-in suites covering **Linux ops, file & object storage, Docker, databases, API debugging, a Monaco IDE, and AI coding**.
 
-Access it instantly over LAN or WAN at `http://<server-ip>:81`, or optionally turn a minimal Debian host into a **boot-to-desktop Chromium Kiosk workstation** with one command.
+Use `http://<server-ip>:81` for local development or controlled test networks. Production and public access require HTTPS/WSS. A Debian host can also boot directly into a **Chromium Kiosk desktop**.
 
 ---
 
@@ -36,10 +36,10 @@ Access it instantly over LAN or WAN at `http://<server-ip>:81`, or optionally tu
 
 | Area | Capabilities |
 | --- | --- |
-| **Zero-Reflection Native AOT Microkernel** | Both `harbor-kernel` and `harbor-host-agent` compile to native single-file Linux binaries with `.NET 11` Native AOT. Uses 5 embedded local SQLite (WAL) databases with zero external DB dependencies and minimal idle memory footprint. |
+| **Zero-Reflection Native AOT Microkernel** | Both `harbor-kernel` and `harbor-host-agent` compile to native Linux binaries with `.NET 11` Native AOT. The kernel uses five SQLite WAL database families and ships with `libe_sqlite3.so`. |
 | **True OS-Grade Desktop Shell** | Vue 3 + Pinia + GSAP compositor animations; light/dark themes, custom accent colors & wallpapers, window snapping/pinning/minimizing, `Ctrl+K` command palette, desktop widgets, mouse Back/Forward navigation guard, and live `zh-CN` / `en-US` switching without reload. |
-| **`.hpkg` Full-Stack Package Ecosystem** | System and third-party apps ship as Ed25519-signed `.hpkg` bundles with automatic APT dependency preflight & installation, capability grants, widgets, and file handlers. App backends communicate over dual Unix Domain Sockets with **~20ms on-demand wake and 0 MB idle sleep**. |
-| **3-Origin Physical Isolation & Raw-IP Friendly** | `:81` (Shell & controlled gateway), `:82` (cross-origin read-only package sandbox stripping cookies/auth headers), and `:83` (60-second single-use encrypted ticket dev preview proxy). Origins derive dynamically from request `Host` and work cleanly over plain `http://<IP>`. |
+| **`.hpkg` Full-Stack Package Ecosystem** | System and third-party apps ship as `.hpkg` bundles signed with ECDSA P-256 / SHA-256. The kernel manages APT checks and installation, capability grants, widgets and file handlers. App backends use Unix domain sockets and run on demand or as daemons according to their manifests. |
+| **3-Origin Physical Isolation & Raw-IP Friendly** | `:81` (Shell & controlled gateway), `:82` (cross-origin read-only package sandbox stripping cookies/auth headers), and `:83` (60-second single-use encrypted ticket dev preview proxy). Origins derive dynamically from request `Host` with feature fallbacks required on plain HTTP. |
 | **Native Linux Identity & Hardware Security** | Authenticates directly against Linux PAM accounts with TOTP MFA, optional hardware **TPM 2.0** key protection, short-lived Sudo elevation, 30-second anti-lockout firewall rollback, monthly rolling audit databases, and tiered notifications (Webhook / SMTP / Telegram). |
 | **Headless Service + Optional Boot-to-Desktop** | Runs headless via `systemd` by default with zero X11/Wayland requirements. Optionally install a minimal `Debian + Xorg/Wayland + Chromium` kiosk session on the same machine. |
 
@@ -82,7 +82,7 @@ Access it instantly over LAN or WAN at `http://<server-ip>:81`, or optionally tu
 
 ### 1. Seven Official Full-Stack Productivity Apps (Standalone `.hpkg`)
 
-Install on demand; each backend wakes in milliseconds and sleeps to 0 MB when idle:
+Each suite installs independently. Its manifest defines the backend lifecycle.
 
 | App | Highlights |
 | --- | --- |
@@ -120,7 +120,7 @@ flowchart TB
 
     Kernel -->|SQLite WAL| DBs
     Kernel -->|Unix Socket| Agent
-    Kernel <-->|Dual UDS 20ms Wake & Idle Sleep| Apps
+    Kernel <-->|Dual UDS and app lifecycle| Apps
 ```
 
 ### Three-Origin Ports
@@ -138,25 +138,29 @@ flowchart TB
 ### Prerequisites
 
 - **OS**: Debian 12 / 13 or Ubuntu 22.04 / 24.04 (`linux-x64`)
-- **Build Toolchain**: `.NET 11 SDK`, `Node.js 24+`, `pnpm 10+`, `clang` & `zlib1g-dev` (for Native AOT linking)
+- **Build Toolchain**: `.NET 11 SDK`, `Node.js 24 LTS`, [the workspace pnpm version](web/package.json), `clang` & `zlib1g-dev` (for Native AOT linking)
 
-### 1. Full Build & Verification
+### 1. Build and verify
+
+Use a dedicated development environment. The script replaces build outputs, clears local Harbor.AppSdk caches and runs application builds. Follow the [verification matrix](docs/testing.md) for the actual system packages, independent application tests and offline verification.
 
 ```bash
 git clone https://github.com/NorthHarborLab/HarborOS.git
 cd HarborOS
 
-# Runs C# Roslyn guards, Vue 3 typecheck/tests/build, 22 system apps, .NET tests, Native AOT publish & 7 .hpkg builds
+# Run the milestone script. See docs/testing.md for its scope.
 bash scripts/verify/verify-harbor-os.sh
 ```
 
-### 2. Start HarborOS (LAN / Remote IP Ready)
+### 2. Start an isolated development instance
+
+The script uses `sudo -n`, replaces local instances and listens on all interfaces. Run it on an isolated test host only. Keep it off public networks and production hosts.
 
 ```bash
 bash scripts/dev/start-harbor-os.sh
 ```
 
-Open `http://<server-ip>:81` (or `http://127.0.0.1:81`) in your browser and sign in with your Linux account.
+Open `http://127.0.0.1:81` and sign in with a test account. Follow the [deployment guide](docs/deployment.md) for production service identities, credentials and TLS.
 
 ### 3. Optional: Boot-to-Desktop Kiosk Mode
 
@@ -174,7 +178,7 @@ sudo bash deploy/kiosk-optional/install-debian-kiosk.sh wayland
 | Directory | Description |
 | --- | --- |
 | `kernel/` | T0 Native AOT core (`Harbor.Kernel`, `Harbor.HostAgent`, `Harbor.HostBridge`, `Harbor.Sqlite`, `Harbor.Crypto`) |
-| `sdk/` | `Harbor.AppSdk` for full-stack `.hpkg` apps and `Harbor.Packager` (Ed25519 signing CLI) |
+| `sdk/` | `Harbor.AppSdk` for full-stack `.hpkg` apps and `Harbor.Packager` (ECDSA P-256 / SHA-256 signing CLI) |
 | `web/` | Vue 3 Desktop Shell (`apps/shell`), shared UI/contracts/SDK/storage packages (`packages/*`) & Playwright tests |
 | `apps/system/` | 22 built-in system `.hpkg` packages and build scripts |
 | `apps/harbor-*/` | 7 physically isolated official full-stack `.hpkg` apps (`harbor-code`, `harbor-agent`, `harbor-docker`, `harbor-db`, `harbor-apiman`, `harbor-ladder`, `harbor-devkit`) |
@@ -188,7 +192,7 @@ sudo bash deploy/kiosk-optional/install-debian-kiosk.sh wayland
 
 ## Documentation Index
 
-See [docs/README.md](docs/README.md) for the full index:
+See the [engineering index](docs/README.md), [contributing guide](CONTRIBUTING.md), [security policy](SECURITY.md) and [changelog](CHANGELOG.md).
 
 - **[AGENT.md](AGENT.md)** — Authoritative engineering standards and architectural rules
 - **[AGENTS.md](AGENTS.md)** — AI agent reading order and workflow guidelines

@@ -47,12 +47,12 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
     private sealed class Instance(Process process, RunningAppSession session, string token, HttpClient client)
     {
         /// <summary>
-        /// 子进程句柄
+        /// 由监督器持有的后端进程句柄, 停止实例时释放
         /// </summary>
         internal Process Child => process;
 
         /// <summary>
-        /// 实例凭证
+        /// 绑定当前应用进程实例的认证凭据, 不得跨实例复用
         /// </summary>
         internal string Token => token;
 
@@ -77,7 +77,7 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
         internal long Last = session.LastActiveAtMs;
 
         /// <summary>
-        /// 套接字文件
+        /// 当前后端进程专用的 Unix 域套接字路径
         /// </summary>
         internal string SocketPath => session.SocketPath;
 
@@ -784,11 +784,7 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
                 UseCookies = false, AllowAutoRedirect = false, UseProxy = false,
                 ConnectCallback = (_, cancel) => ConnectAsync(dev.BackendSocket, cancel)
             });
-            if (caller.AccountId > 0)
-            {
-                lastCallers[appId] = caller;
-            }
-            await ForwardAsync(context, devClient, subPath, caller);
+            await WithCallerAsync(appId, caller, scoped => ForwardAsync(context, devClient, subPath, scoped));
             return;
         }
         Instance entry;
@@ -818,16 +814,10 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
 
         try
         {
-            callers[(appId, caller.TraceId)] = caller;
-            if (caller.AccountId > 0)
-            {
-                lastCallers[appId] = caller;
-            }
-            await ForwardAsync(context, entry.Client, subPath, caller);
+            await WithCallerAsync(appId, caller, scoped => ForwardAsync(context, entry.Client, subPath, scoped));
         }
         finally
         {
-            callers.TryRemove((appId, caller.TraceId), out _);
             Interlocked.Exchange(ref entry.Last, Now);
             Interlocked.Decrement(ref entry.Active);
         }
@@ -885,7 +875,14 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
 
             message.Headers.Add(HarborAppHost.HeaderIsAdmin, caller.IsAdmin ? "1" : "0");
             message.Headers.Add(HarborAppHost.HeaderSudoActive, caller.SudoActive ? "1" : "0");
-            message.Headers.Add(HarborAppHost.HeaderTraceId, caller.TraceId);
+            if (context.Features.Get<CronDelegation>() is { } task)
+            {
+                message.Headers.Add(HarborAppHost.HeaderDelegatedTaskToken, task.Token);
+            }
+            else
+            {
+                message.Headers.Add(HarborAppHost.HeaderTraceId, caller.TraceId);
+            }
             message.Headers.TryAddWithoutValidation("Accept-Language", req.Headers.AcceptLanguage.Count > 0
                 ? req.Headers.AcceptLanguage.ToString() : Core.KernelLocalizer.Locale(context));
             using (var response = await client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct))

@@ -175,7 +175,7 @@ internal sealed partial class CoreApi
     }
 
     /// <summary>
-    /// 列出月份
+    /// 获取已有审计分片对应的月份列表
     /// </summary>
     /// <returns>月份响应</returns>
     private Task<IResult> AuditMonths() => Task.FromResult(Results.Json(

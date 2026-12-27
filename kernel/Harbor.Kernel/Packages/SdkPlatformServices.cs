@@ -195,7 +195,7 @@ public sealed partial class KernelSdkSocketHost
     {
         if (string.Equals(identity.AppId, "host-terminal", StringComparison.Ordinal))
         {
-            var caller = supervisor.CallerOrLast(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+            var caller = supervisor.ResolveCaller(identity.AppId, ctx.Request.Headers);
             var personalScope = caller is { AccountId: > 0 }
                 ? "account:" + caller.AccountId.ToString(CultureInfo.InvariantCulture)
                 : null;

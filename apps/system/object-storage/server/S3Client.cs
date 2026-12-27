@@ -24,22 +24,22 @@ internal sealed class S3Client
     }) { Timeout = TimeSpan.FromMinutes(10) };
 
     /// <summary>
-    /// 物理桶地址
+    /// 用于向上游发起请求的实际存储桶地址
     /// </summary>
     private readonly string address;
 
     /// <summary>
-    /// 签名区域
+    /// 计算 S3 请求签名时使用的服务区域
     /// </summary>
     private readonly string region;
 
     /// <summary>
-    /// 访问标识
+    /// 标识签名所用的 S3 访问密钥
     /// </summary>
     private readonly string access;
 
     /// <summary>
-    /// 签名密钥
+    /// 仅用于计算 S3 签名的敏感密钥, 禁止输出到日志
     /// </summary>
     private readonly string secret;
 

@@ -1,10 +1,12 @@
 # 桌面模块 SDK（`@harbor/desktop-sdk`）
 
-当前仓库 SDK 源码版本见 [package.json](package.json)，30 个仓内独立应用分别在 `vendor/` 固定 SDK 归档，用 `pnpm-lock.yaml` 锁定依赖。`@harbor/desktop-sdk` 是 `Harbor Desktop` 宿主与独立应用之间的唯一版本化边界，打包发布编译后的 JavaScript、TypeScript 类型声明、共享 Vue 3 组件、主题样式表与打包 CLI；具体业务页面不属于 SDK，消费工程无需接入桌面 workspace。
+现行版本与迁移见 [SDK 契约](../../../docs/sdk.md)。旧服务名、历史 API 与版本记录仅供迁移比对，当前权限以 [工程规范](../../../AGENT.md) 和应用清单为准。
+
+当前仓库 SDK 源码版本见 [package.json](package.json)，正式应用分别在 `vendor/` 固定 SDK 归档，用 `pnpm-lock.yaml` 锁定依赖。`@harbor/desktop-sdk` 是 `Harbor Desktop` 宿主与独立应用之间的唯一版本化边界，打包发布编译后的 JavaScript、TypeScript 类型声明、共享 Vue 3 组件、主题样式表与打包 CLI；具体业务页面不属于 SDK，消费工程无需接入桌面 workspace。
 
 1.0.212 新增通用逻辑桶访问能力 `bucketStorage: "app-dir" | "full"`、强类型客户端 `client.buckets` 以及共享选择弹窗组件 `@harbor/desktop-sdk/ui/BucketPickerModal.vue`：`app-dir` 模式由 Shell 强制将操作隔离到 `appScope = <appId>` 子空间，禁止跨应用目录访问和跨卷宿主机直传；`full` 模式（供 `local-files` 等文件管理器使用）开放完整桶浏览、分片续传、Range 206 媒体流票据、即时 ZIP 下载票据、短期分享链接与 `local <-> bucket` 服务端直传。`storageManagement` 枚举收口为 `"local-files" | "object-storage"`，并正式退役 `storage-files`、`storage-providers`、`storage-buckets`。
 
-1.0.207 的[清单校验](src/manifest.mjs)允许 [Harbor Info](../../applications/harbor-info/README.md)（`harbor-info`）在同时声明 `systemStatus: true` 和 `identityAdministration: "security"` 时，将 `identity.security/read` 放入 `optionalPermissions`。服务状态可单独查看，编辑安全策略还需 `identity.security/edit` 与字段授权。`identityAdministration` 仅支持 `security`。打包器拒绝已合并的旧应用 ID。
+1.0.207 的[清单校验](src/manifest.mjs)允许 [Harbor Info](../../../docs/architecture.md)（`harbor-info`）在同时声明 `systemStatus: true` 和 `identityAdministration: "security"` 时，将 `identity.security/read` 放入 `optionalPermissions`。服务状态可单独查看，编辑安全策略还需 `identity.security/edit` 与字段授权。`identityAdministration` 仅支持 `security`。打包器拒绝已合并的旧应用 ID。
 
 用户管理声明 `userManagement: true` 和入口权限 `identity.person/read`。调用 `client.users.sessions` 或 `client.users.devices` 时必传 `accountId`、`page` 和 `pageSize`。查询和导出分别受 `identity.session/read`、`identity.device/read` 的字段授权约束。`revokeSession(id)` 与 `revokeDevice(id)` 使用记录 ID 和对应资源的 `revoke` 权限。
 
@@ -101,59 +103,59 @@ if (context.mode === "window") {
 
 1.0.167 支持 `devWorkbench.extensions(workspaceId, "agy", "hook")` 只读查询。Shell 在请求前后核对 `dev.session/read`、`dev.session/execute`、`dev.session/extensions` 和 `dev.session/agy-hooks`。Codex 的 `dev.session/hooks` 权限独立生效。agy 目录仅提供事件、来源等元数据，`enabled` 表示组配置，`trustStatus` 固定为 `unknown`，不代表命令已获信任或实际执行。agy 钩子不支持启停、安装或移除。
 
-1.0.166 增加 `devWorkbench.extensionLifecycle(workspaceId, engine, kind, name, operation, reviewId)`。操作为 install 或 remove，首次使用 null 预览，回传返回的标识确认，成功后返回 null。仅对 agy 和 Codex 的 mcp 与 plugin 开放。Shell 核对读取、执行、目录、管理和安装权限，目录条目的 lifecycle 指出可申请的操作。install 项尚未安装，不能启停。不得向接口传递命令、路径或凭据。见[受控安装与移除](../../../../src/services/Harbor.DevAgent/README.md#扩展安装与移除)。
+1.0.166 增加 `devWorkbench.extensionLifecycle(workspaceId, engine, kind, name, operation, reviewId)`。操作为 install 或 remove，首次使用 null 预览，回传返回的标识确认，成功后返回 null。仅对 agy 和 Codex 的 mcp 与 plugin 开放。Shell 核对读取、执行、目录、管理和安装权限，目录条目的 lifecycle 指出可申请的操作。install 项尚未安装，不能启停。不得向接口传递命令、路径或凭据。见[Harbor Agent 当前清单](../../../apps/harbor-agent/manifest.json)。
 
 1.0.164 增加 `devWorkbench.mergeTeam`，支持同项目团队的本机 Git 合并预览与确认。确认需要本次预览的票据，冲突或无需合并时不提供票据。调用方需要项目读取与管理、会话读取、执行和目标权限，涉及自定义引擎时还需相应权限。
 
-1.0.162 的 `devWorkbench.sessionGoal` 仅对 schedule 接受可选布尔值 offline。显式 true 申请服务端单轮授权。响应必须含预约时间且明确确认该模式。旧版本默认仅提醒，在线自动推进仍取决于窗口内的授权。见[预约推进](../../../../src/services/Harbor.DevAgent/management/dev-workbench/README.md#预约推进)。
+1.0.162 的 `devWorkbench.sessionGoal` 仅对 schedule 接受可选布尔值 offline。显式 true 申请服务端单轮授权。响应必须含预约时间且明确确认该模式。旧版本默认仅提醒，在线自动推进仍取决于窗口内的授权。见[Harbor Agent 当前清单](../../../apps/harbor-agent/manifest.json)。
 
-1.0.161 增加 `devWorkbench.approveDocument`。工作区和接收模型必须匹配，提交预览引用或明确不提供正文的决定。拒绝本轮仍调用 approveAction。Shell 在发送和接收时确认项目读取、会话读取与执行、自定义 AI、审批及编辑器读取权限。见[文档请求审批](../../../../src/services/Harbor.DevAgent/README.md#文档请求审批)。
+1.0.161 增加 `devWorkbench.approveDocument`。工作区和接收模型必须匹配，提交预览引用或明确不提供正文的决定。拒绝本轮仍调用 approveAction。Shell 在发送和接收时确认项目读取、会话读取与执行、自定义 AI、审批及编辑器读取权限。见[Harbor Agent 当前清单](../../../apps/harbor-agent/manifest.json)。
 
-1.0.160 增加 [协作审阅](../../../../src/services/Harbor.DevAgent/README.md#协作审阅)。`devWorkbench.createReview` 接受来源、选区、意见及可选邀请。`listReviews` 区分 sent 和 received，仅发起人可按来源筛选。`reviewThread` 打开原文、回复、解决、重开或撤销，写操作必须携带修订号。Shell 在请求前后核对动作，收到的审阅只允许打开和回复。需要目录 40 和配套 Shell。
+1.0.160 增加 [Harbor Agent 当前清单](../../../apps/harbor-agent/manifest.json)。`devWorkbench.createReview` 接受来源、选区、意见及可选邀请。`listReviews` 区分 sent 和 received，仅发起人可按来源筛选。`reviewThread` 打开原文、回复、解决、重开或撤销，写操作必须携带修订号。Shell 在请求前后核对动作，收到的审阅只允许打开和回复。需要目录 40 和配套 Shell。
 
 1.0.159 增加 `devWorkbench.handoffSession`，提交来源引擎、预览选区、模型、独立指令、事件序号及幂等标识。会话详情出现 `segment` 事件后，普通发送和入队应传最后一次已加载的分段序号。首次切换前省略。旧标签页被拒绝时，请重新加载会话并让用户核对目标，不要自行改写序号重试。
 
-1.0.158 增加 `devWorkbench.approveKnowledge`。模型提出检索后，应用通过 projectKnowledge 读取当前知识并交给操作者选择。仅向[审批接口](../../../../src/services/Harbor.DevAgent/README.md#模型请求知识检索)传会话与审批标识、项目、接收模型、预览版本和最多 4 个条目标识，空数组表示不发条目并继续。拒绝使用 approveAction 明确提交 false。
+1.0.158 增加 `devWorkbench.approveKnowledge`。模型提出检索后，应用通过 projectKnowledge 读取当前知识并交给操作者选择。仅向[Harbor Agent 当前清单](../../../apps/harbor-agent/manifest.json)传会话与审批标识、项目、接收模型、预览版本和最多 4 个条目标识，空数组表示不发条目并继续。拒绝使用 approveAction 明确提交 false。
 
-1.0.157 增加 `devWorkbench.workspaceContainer` 和 `containerTerminal`，工作台只提交项目、工作区、预期根目录、预览版本和终端尺寸。Shell 复核[开发容器绑定](../../../../src/services/Harbor.DevAgent/README.md#开发容器)及当前权限，用服务端返回的目标申请容器票据，只向应用返回限定的 WebSocket 地址。
+1.0.157 增加 `devWorkbench.workspaceContainer` 和 `containerTerminal`，工作台只提交项目、工作区、预期根目录、预览版本和终端尺寸。Shell 复核[Harbor Agent 当前清单](../../../apps/harbor-agent/manifest.json)及当前权限，用服务端返回的目标申请容器票据，只向应用返回限定的 WebSocket 地址。
 
-1.0.156 为 `devWorkbench.extensions` 和 `changeExtension` 增加 Codex 专用 hook 类型。Shell 校验 dev.session/hooks、引擎与目录范围，只转发受限元数据。启停沿用账号级两步确认，详见[目录 36](../../../../src/services/Harbor.DevAgent/README.md#codex-钩子)。
+1.0.156 为 `devWorkbench.extensions` 和 `changeExtension` 增加 Codex 专用 hook 类型。Shell 校验 dev.session/hooks、引擎与目录范围，只转发受限元数据。启停沿用账号级两步确认，详见[Harbor Agent 当前清单](../../../apps/harbor-agent/manifest.json)。
 
-1.0.155 增加 `devWorkbench.listWorkflows`、`previewWorkflow` 和 `runWorkflowStep`，需配套 [DevAgent 目录 35](../../../../src/services/Harbor.DevAgent/README.md#项目工作流)。独立应用必须逐次展示并确认步骤。提交只接受名称、版本、序号、会话游标和幂等请求编号。Shell 在调用前后复核会话与编辑器权限，禁止以工作流请求传入正文或工具。
+1.0.155 增加 `devWorkbench.listWorkflows`、`previewWorkflow` 和 `runWorkflowStep`，需配套 [Harbor Agent 当前清单](../../../apps/harbor-agent/manifest.json)。独立应用必须逐次展示并确认步骤。提交只接受名称、版本、序号、会话游标和幂等请求编号。Shell 在调用前后复核会话与编辑器权限，禁止以工作流请求传入正文或工具。
 
-1.0.154 增加 `devWorkbench.changeExtension(workspaceId, engine, kind, name, enabled, reviewId)`，目录条目可携带 manageable。配套 [DevAgent 目录 34](../../../../src/services/Harbor.DevAgent/README.md#账号级扩展变更)。Shell 在请求前后复核 dev.session 的 read、execute、extensions、extensions-manage。首次传 null 返回确认码，确认成功返回 null。应用应在两次调用之间展示全账号影响并要求用户明确确认，失败后刷新。
+1.0.154 增加 `devWorkbench.changeExtension(workspaceId, engine, kind, name, enabled, reviewId)`，目录条目可携带 manageable。配套 [Harbor Agent 当前清单](../../../apps/harbor-agent/manifest.json)。Shell 在请求前后复核 dev.session 的 read、execute、extensions、extensions-manage。首次传 null 返回确认码，确认成功返回 null。应用应在两次调用之间展示全账号影响并要求用户明确确认，失败后刷新。
 
-1.0.153 增加 `devWorkbench.createShare`、`listShares`、`viewShare` 和 `revokeShare`。对接 [DevAgent 目录 33](../../../../src/services/Harbor.DevAgent/README.md#受限分享)。新建只接受已预览的引用、接收账号、有效分钟数和请求编号。方向仅接受 sent 或 received。发件用 dev.share/manage，收件用 dev.share/read。Shell 分别检查调用前后授权、结果编号、列表游标和只读正文边界。
+1.0.153 增加 `devWorkbench.createShare`、`listShares`、`viewShare` 和 `revokeShare`。对接 [Harbor Agent 当前清单](../../../apps/harbor-agent/manifest.json)。新建只接受已预览的引用、接收账号、有效分钟数和请求编号。方向仅接受 sent 或 received。发件用 dev.share/manage，收件用 dev.share/read。Shell 分别检查调用前后授权、结果编号、列表游标和只读正文边界。
 
-1.0.152 增加 `devWorkbench.mcpTools(workspaceId)`，按需读取[项目 MCP 工具](../../../../src/services/Harbor.DevAgent/README.md#项目-mcp-工具)。每项仅含 name、description、revision。原生创建或直接发送可带 `mcpTool: { name, revision }`。使用 `approveMcp(sessionId, approvalId)` 明确批准一次，拒绝仍使用 approveAction。Shell 在调用前后核对 dev.session 的 read、execute、approve 和 mcp。执行超时或结果不明时应先核对服务收据。
+1.0.152 增加 `devWorkbench.mcpTools(workspaceId)`，按需读取[Harbor Agent 当前清单](../../../apps/harbor-agent/manifest.json)。每项仅含 name、description、revision。原生创建或直接发送可带 `mcpTool: { name, revision }`。使用 `approveMcp(sessionId, approvalId)` 明确批准一次，拒绝仍使用 approveAction。Shell 在调用前后核对 dev.session 的 read、execute、approve 和 mcp。执行超时或结果不明时应先核对服务收据。
 
-1.0.151 增加 `devWorkbench.extensions(workspaceId, engine, kind)`。engine 仅取 agy 或 codex，kind 仅取 mcp 或 plugin。返回工作区、引擎、类型和条目数组。每条只含 name、transport 和 enabled。Shell 检查目录范围、标识、重复项、通信类型和状态，调用前后均检查 [DevAgent 目录 30](../../../../src/services/Harbor.DevAgent/README.md#本机扩展目录) 的 dev.session/read、execute 和 extensions。单次请求独立超时，不接收任何命令行参数。
+1.0.151 增加 `devWorkbench.extensions(workspaceId, engine, kind)`。engine 仅取 agy 或 codex，kind 仅取 mcp 或 plugin。返回工作区、引擎、类型和条目数组。每条只含 name、transport 和 enabled。Shell 检查目录范围、标识、重复项、通信类型和状态，调用前后均检查 [Harbor Agent 当前清单](../../../apps/harbor-agent/manifest.json) 的 dev.session/read、execute 和 extensions。单次请求独立超时，不接收任何命令行参数。
 
-1.0.150 增加 devWorkbench.forge(workspaceId, query) 和 writeForge(workspaceId, command)，对接 [DevAgent 目录 29](../../../../src/services/Harbor.DevAgent/README.md#代码托管)。调用方声明 dev.project/read、dev.project/forge，可选 dev.project/forge-write。查询使用 targets、issue、pull、run，编号为字符串，平台原生页不推算总数。写入先 preview，再用相同内容和当次 ticket 调用 confirm。Shell 前后核对授权，拒绝不匹配的仓库、工作区、确认与流水线编号。不要向 iframe 传递平台凭据。
+1.0.150 增加 devWorkbench.forge(workspaceId, query) 和 writeForge(workspaceId, command)，对接 [Harbor Agent 当前清单](../../../apps/harbor-agent/manifest.json)。调用方声明 dev.project/read、dev.project/forge，可选 dev.project/forge-write。查询使用 targets、issue、pull、run，编号为字符串，平台原生页不推算总数。写入先 preview，再用相同内容和当次 ticket 调用 confirm。Shell 前后核对授权，拒绝不匹配的仓库、工作区、确认与流水线编号。不要向 iframe 传递平台凭据。
 
-1.0.148 增加 projectTeam(projectId, command)，支持 snapshot、save、pause、resume、clear，服务端返回[项目团队配置和当前版本](../../../../src/services/Harbor.DevAgent/README.md#混合团队)。成员只传 sessionId、workspaceId、engine 和可选的前置成员 after。修改需 revision。1.0.149 允许 advanceGoal 的第六个可选参数 teamRevision 与 automatic 组合。轮次受理时仍须逐次通过服务端版本、权限、目标、依赖、Git 冲突和预算检查。旧 Shell 会拒绝组合请求，不会退回普通会话推进。
+1.0.148 增加 projectTeam(projectId, command)，支持 snapshot、save、pause、resume、clear，服务端返回[Harbor Agent 当前清单](../../../apps/harbor-agent/manifest.json)。成员只传 sessionId、workspaceId、engine 和可选的前置成员 after。修改需 revision。1.0.149 允许 advanceGoal 的第六个可选参数 teamRevision 与 automatic 组合。轮次受理时仍须逐次通过服务端版本、权限、目标、依赖、Git 冲突和预算检查。旧 Shell 会拒绝组合请求，不会退回普通会话推进。
 
-1.0.147 的 sessionGoal 支持 [schedule](../../../../src/services/Harbor.DevAgent/README.md#预约推进)，需同时传 revision、expectedSequence 和 delaySeconds。scheduledFor 为服务端预约时刻。scheduled 等待触发，due 表示可尝试推进，missed 表示需要重新核对。首次发言前的预约通知允许 noticeSequence 为 0，打开对应会话即可。自动推进授权仅保存在应用窗口。
+1.0.147 的 sessionGoal 支持 [Harbor Agent 当前清单](../../../apps/harbor-agent/manifest.json)，需同时传 revision、expectedSequence 和 delaySeconds。scheduledFor 为服务端预约时刻。scheduled 等待触发，due 表示可尝试推进，missed 表示需要重新核对。首次发言前的预约通知允许 noticeSequence 为 0，打开对应会话即可。自动推进授权仅保存在应用窗口。
 
-1.0.146 扩展[任务通知定位](../../../../src/services/Harbor.DevAgent/README.md#任务通知)。scope 为 notice 时必须传 noticeEventId 字符串，取自当前应用收件箱的消息引用。返回结果中只有这一类查询可提供 noticeSequence，客户端使用它在原会话中定位。
+1.0.146 扩展[Harbor Agent 当前清单](../../../apps/harbor-agent/manifest.json)。scope 为 notice 时必须传 noticeEventId 字符串，取自当前应用收件箱的消息引用。返回结果中只有这一类查询可提供 noticeSequence，客户端使用它在原会话中定位。
 
-1.0.145 增加 devWorkbench.taskCenter(query)，为[任务中心](../../../../src/services/Harbor.DevAgent/README.md#任务中心)提供授权后的分页结果。查询需指定 page、pageSize、scope、goals 和 custom。Shell 在返回结果前复核申请的全部权限。
+1.0.145 增加 devWorkbench.taskCenter(query)，为[Harbor Agent 当前清单](../../../apps/harbor-agent/manifest.json)提供授权后的分页结果。查询需指定 page、pageSize、scope、goals 和 custom。Shell 在返回结果前复核申请的全部权限。
 
-1.0.144 增加 devWorkbench.sessionGoal(sessionId, command) 和 advanceGoal(sessionId, clientRequestId, goalRevision, expectedSequence, automatic)。前者管理目标，后者用当前会话发起一轮只读分析。两者均需 dev.session/goal、read 和 execute。请求与停止条件见[会话目标](../../../../src/services/Harbor.DevAgent/README.md#会话目标)。
+1.0.144 增加 devWorkbench.sessionGoal(sessionId, command) 和 advanceGoal(sessionId, clientRequestId, goalRevision, expectedSequence, automatic)。前者管理目标，后者用当前会话发起一轮只读分析。两者均需 dev.session/goal、read 和 execute。请求与停止条件见[Harbor Agent 当前清单](../../../apps/harbor-agent/manifest.json)。
 
-1.0.143 增加 devWorkbench.projectKnowledge(workspaceId, projectId, command) 以及创建、发送和入队的 knowledge 选项。读取、保存、删除由 Shell 核对项目与工作区，派发只允许项目、版本、目标引擎、模型和有序标识。权限与使用限制见[项目知识](../../../../src/services/Harbor.DevAgent/README.md#项目知识)。
+1.0.143 增加 devWorkbench.projectKnowledge(workspaceId, projectId, command) 以及创建、发送和入队的 knowledge 选项。读取、保存、删除由 Shell 核对项目与工作区，派发只允许项目、版本、目标引擎、模型和有序标识。权限与使用限制见[Harbor Agent 当前清单](../../../apps/harbor-agent/manifest.json)。
 
-1.0.142 为浏览器报告增加可选 trace。每条只包含预定义 name 与非负整数 micros，按工作进程运行顺序交付，旧版报告可缺省。Shell 核对操作类型、阶段顺序和总时限。详见[运行耗时](../../../../src/services/Harbor.DevAgent/management/dev-workbench/README.md#运行耗时)。
+1.0.142 为浏览器报告增加可选 trace。每条只包含预定义 name 与非负整数 micros，按工作进程运行顺序交付，旧版报告可缺省。Shell 核对操作类型、阶段顺序和总时限。详见[Harbor Agent 当前清单](../../../apps/harbor-agent/manifest.json)。
 
-1.0.141 增加 devWorkbench.liveSessionBrowser(sessionId, workspaceId, approvalId, command)，只用于本轮[会话浏览器审批](../../../../src/services/Harbor.DevAgent/README.md#实时浏览器)。首次提交时由 Shell 签票，后续沿用审批号、私有控制标识和序号。会话、工作区、审批号或控制标识不符均拒绝交付。需要 dev.session/read、execute、approve、browser 和 host.ports/preview，自定义 AI 还需 dev.session/custom。
+1.0.141 增加 devWorkbench.liveSessionBrowser(sessionId, workspaceId, approvalId, command)，只用于本轮[Harbor Agent 当前清单](../../../apps/harbor-agent/manifest.json)。首次提交时由 Shell 签票，后续沿用审批号、私有控制标识和序号。会话、工作区、审批号或控制标识不符均拒绝交付。需要 dev.session/read、execute、approve、browser 和 host.ports/preview，自定义 AI 还需 dev.session/custom。
 
-1.0.140 增加 devWorkbench.liveBrowser(workspaceId, clientRequestId, command)，供[实时浏览器](../../../../src/services/Harbor.DevAgent/README.md#实时浏览器)逐条发送已确认命令。仅 start 可附带计划，必须开启截图。Shell 代取票据，后续请求携带私有控制标识和上一条成功响应的序号。每轮检查项目、独立浏览器和端口预览权限。暂停时拒绝携带图片的响应。发生超时或冲突不要重发。
+1.0.140 增加 devWorkbench.liveBrowser(workspaceId, clientRequestId, command)，供[Harbor Agent 当前清单](../../../apps/harbor-agent/manifest.json)逐条发送已确认命令。仅 start 可附带计划，必须开启截图。Shell 代取票据，后续请求携带私有控制标识和上一条成功响应的序号。每轮检查项目、独立浏览器和端口预览权限。暂停时拒绝携带图片的响应。发生超时或冲突不要重发。
 
-1.0.139 增加 devWorkbench.runBrowser(workspaceId, clientRequestId, plan)，在[独立浏览器](../../../../src/services/Harbor.DevAgent/README.md#独立浏览器)复核后调用。项目与会话的授权独立。Shell 在签票前后和返回报告前检查 dev.project/read、dev.project/browser 和 host.ports/preview，并核对报告的工作区、请求号与步骤。调用者不能自行传入票据。申请超时后不要自动重试。
+1.0.139 增加 devWorkbench.runBrowser(workspaceId, clientRequestId, plan)，在[Harbor Agent 当前清单](../../../apps/harbor-agent/manifest.json)复核后调用。项目与会话的授权独立。Shell 在签票前后和返回报告前检查 dev.project/read、dev.project/browser 和 host.ports/preview，并核对报告的工作区、请求号与步骤。调用者不能自行传入票据。申请超时后不要自动重试。
 
-1.0.138 将原生会话的单轮 browserPreview 扩展到自定义 AI。创建自定义 AI 会话需明确指定支持工具的模型、plan 模式、native、clientRequestId 和消息。续聊还需 expectedSequence。禁止与 workspaceTools 同传或加入待发。自定义 AI 的报告交付还要核对 dev.session/custom。devWorkbench.approveBrowser(sessionId, approvalId, plan) 只接收已复核的端口、路径、步骤、许可的 POST 路径和截图选择。[协议校验](../sdk/src/devWorkbench.ts)拒绝自带票据或任意脚本。[Shell](../../apps/shell/src/features/devWorkbench/bridge.ts)在签票前、签票后及返回报告前复核 dev.session/read、execute、approve、browser 和 host.ports/preview。仅 Shell 取得 Host 签发的票据，返回的 session 和 report 分开处理，常规会话解析不会携带私有报告。详见[本轮浏览器预览](../../../../src/services/Harbor.DevAgent/management/dev-workbench/README.md#本轮浏览器预览)。
+1.0.138 将原生会话的单轮 browserPreview 扩展到自定义 AI。创建自定义 AI 会话需明确指定支持工具的模型、plan 模式、native、clientRequestId 和消息。续聊还需 expectedSequence。禁止与 workspaceTools 同传或加入待发。自定义 AI 的报告交付还要核对 dev.session/custom。devWorkbench.approveBrowser(sessionId, approvalId, plan) 只接收已复核的端口、路径、步骤、许可的 POST 路径和截图选择。[协议校验](../sdk/src/devWorkbench.ts)拒绝自带票据或任意脚本。[Shell](../../apps/shell/src/features/devWorkbench/bridge.ts)在签票前、签票后及返回报告前复核 dev.session/read、execute、approve、browser 和 host.ports/preview。仅 Shell 取得 Host 签发的票据，返回的 session 和 report 分开处理，常规会话解析不会携带私有报告。详见[Harbor Agent 当前清单](../../../apps/harbor-agent/manifest.json)。
 
-1.0.136 新增 devWorkbench.gitCheckpoints、createCheckpoint、previewCheckpoint、restoreCheckpoint 和 deleteCheckpoint。项目所有者需 dev.project/read 与 dev.editor/read，变更还需 dev.session/execute，恢复再检查 dev.editor/write。恢复使用预览返回的文件快照 ID 和版本，删除使用分组 ID。参见[检查点](../../../../src/services/Harbor.DevAgent/management/dev-workbench/README.md#工作区检查点)。
+1.0.136 新增 devWorkbench.gitCheckpoints、createCheckpoint、previewCheckpoint、restoreCheckpoint 和 deleteCheckpoint。项目所有者需 dev.project/read 与 dev.editor/read，变更还需 dev.session/execute，恢复再检查 dev.editor/write。恢复使用预览返回的文件快照 ID 和版本，删除使用分组 ID。参见[Harbor Agent 当前清单](../../../apps/harbor-agent/manifest.json)。
 
 1.0.135 增加 devWorkbench.workspaceTerminal(projectId, workspaceId, expectedRoot, cols, rows)。需要 dev.project/read、host.terminal/read、host.terminal/connect。Shell 根据项目重新加载工作区，核对选定路径后才向 Host 申请普通本地终端，返回由桌面主源生成的单次连接地址。使用此方法不需要声明 hostTerminal，不开放远程主机或提权选项。
 
@@ -187,7 +189,7 @@ if (context.mode === "window") {
 
 1.0.120 为研发工作台的 `createSession` 首轮和 `sendTurn` 续聊增加可选 `clientRequestId`。同一逻辑提交使用同一组 32 位小写十六进制字符，续聊可传非负安全整数 `expectedSequence`。两种请求的提示词上限均为 64000 个 UTF-16 代码单元。旧版宿主升级前不应发送这些新参数。`sessionDetail` 的 `turns` 返回轮次、起止序号、状态和时间，旧历史可能为空。
 
-1.0.119 新增 `client.devWorkbench.discoverEngine(workspaceId, engine)`，需 `dev.session/execute`。返回当前工作区的模型、推理强度、模式、输入类型、加速档、技能或命令及额度快照。创建会话和发送轮次可传 `native` 与 `serviceTier`，旧调用无需修改。详见 [研发工作台](../../../../src/services/Harbor.DevAgent/management/dev-workbench/README.md)。
+1.0.119 新增 `client.devWorkbench.discoverEngine(workspaceId, engine)`，需 `dev.session/execute`。返回当前工作区的模型、推理强度、模式、输入类型、加速档、技能或命令及额度快照。创建会话和发送轮次可传 `native` 与 `serviceTier`，旧调用无需修改。详见 [Harbor Agent 当前清单](../../../apps/harbor-agent/manifest.json)。
 
 - 客户端封装窗口控制、受控业务 API 调用、权限快照（`permissions`）、本地键值/草稿存储（`storage`）、主题同步、桌面通知与角标、轻量提示反馈、后台任务/文件下载、命令面板注册以及资源生命周期管理。
 - `Shell` 将每次桥接调用严格绑定至当前运行实例的 `appId`、登录会话、环境与清单声明能力；模块无法自定义任意 HTTP URL，也无法读取管理员 JWT。
@@ -218,7 +220,7 @@ await openAppIntent(client, "host-logs", {
 });
 ```
 
-目标模块对启动参数和 `client.onWindowOpened` 传入的参数使用 `parseAppIntent`。无效输入返回 `null`。发起方显式指定目标应用，意图不授予管理权限。[参数与目标矩阵](../../../../docs/desktop-module-permissions.md#跨应用意图)列出所有路由。
+目标模块对启动参数和 `client.onWindowOpened` 传入的参数使用 `parseAppIntent`。无效输入返回 `null`。发起方显式指定目标应用，意图不授予管理权限。[参数与目标矩阵](../../../docs/security.md)列出所有路由。
 
 ## 窗口标题栏通用设置
 
@@ -264,4 +266,4 @@ pnpm build:sdk
 pnpm test:sdk
 ```
 
-构建输出 `harbor-desktop-sdk-<version>.tgz`（脚本通过 `web/desktop/scripts/pnpm-command.mjs` 自动兼容 `corepack pnpm` 与系统 `pnpm`）。升级 SDK 时必须递增 [package.json](package.json) 版本号，严禁覆盖既有版本归档，且仅在明确需要新能力的独立应用中显式替换 `vendor/*.tgz` 并执行冻结安装与仓库外独立构建验证。工程规范见 [独立管理模块与 SDK](../../../../docs/independent-management-modules.md) 与 [AGENT.md](../../../../AGENT.md)。
+构建输出 `harbor-desktop-sdk-<version>.tgz`（脚本通过 `web/desktop/scripts/pnpm-command.mjs` 自动兼容 `corepack pnpm` 与系统 `pnpm`）。升级 SDK 时必须递增 [package.json](package.json) 版本号，严禁覆盖既有版本归档，且仅在明确需要新能力的独立应用中显式替换 `vendor/*.tgz` 并执行冻结安装与仓库外独立构建验证。工程规范见 [独立管理模块与 SDK](../../../docs/packaging.md) 与 [AGENT.md](../../../AGENT.md)。

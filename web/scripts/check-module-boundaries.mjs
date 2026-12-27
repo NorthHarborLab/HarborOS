@@ -1,3 +1,4 @@
+import ts from "typescript";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { resolve, relative, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -81,12 +82,49 @@ export function checkModule(app) {
         visit(file);
         continue;
       }
-      if (!/\.(ts|vue|js|mjs|cjs|css)$/.test(file)) continue;
+      if (!/\.(tsx?|vue|jsx?|[mc][jt]s|css)$/.test(file)) continue;
       const source = readFileSync(file, "utf8");
-      for (const match of source.matchAll(
-        /(?:\bfrom\s*|\bimport\s*(?:\(\s*)?|\brequire\s*\(\s*|\bnew\s+URL\s*\(\s*|@import\s*|\burl\s*\(\s*)["']([^"']+)["']/g,
-      ))
-        checkReference(file, directory, match[1], true, /^new\s+URL/.test(match[0]));
+      // 仅检查语法节点, 避免把测试数据与生成器中的源码字符串当成静态导入
+      const scripts = file.endsWith(".vue")
+        ? Array.from(source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi), (m) => m[1])
+        : [];
+      if (!scripts.length && !file.endsWith(".css")) scripts.push(source);
+      for (const code of scripts) {
+        const tree = ts.createSourceFile(
+          file,
+          code,
+          ts.ScriptTarget.Latest,
+          false,
+          ts.ScriptKind.TS,
+        );
+        function inspect(node) {
+          const url = ts.isNewExpression(node) && node.expression.getText(tree) === "URL";
+          const call =
+            ts.isCallExpression(node) &&
+            ["import", "require"].includes(node.expression.getText(tree));
+          const specifier =
+            ts.isImportDeclaration(node) || ts.isExportDeclaration(node)
+              ? node.moduleSpecifier
+              : url || call
+                ? node.arguments?.[0]
+                : ts.isExternalModuleReference(node)
+                  ? node.expression
+                  : ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)
+                    ? node.argument.literal
+                    : null;
+          if (specifier && ts.isStringLiteralLike(specifier))
+            checkReference(file, directory, specifier.text, true, url);
+          ts.forEachChild(node, inspect);
+        }
+        inspect(tree);
+      }
+      for (const match of source.matchAll(/(?:@import\s*|\burl\s*\(\s*)["']([^"']+)["']/g))
+        checkReference(file, directory, match[1], true);
+      if (file.endsWith(".vue"))
+        for (const match of source.matchAll(
+          /<(?:style|script|template)\b[^>]*\bsrc=["']([^"']+)["']/gi,
+        ))
+          checkReference(file, directory, match[1], true);
     }
   };
   visit(app.directory);

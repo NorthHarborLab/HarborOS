@@ -8,7 +8,7 @@ namespace Harbor.Kernel.Core;
 internal static class KernelLocalizer
 {
     /// <summary>
-    /// 按查询参数、请求头权重与账号偏好解析界面语言
+    /// 按查询参数, 请求头权重与账号偏好解析界面语言
     /// </summary>
     /// <param name="context">请求上下文</param>
     /// <returns>支持的语言标识</returns>

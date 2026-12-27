@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { copyTextToClipboard, clipboardMessage } from "@harbor/desktop-sdk";
 import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
 import {
   AlertTriangle,
@@ -171,7 +172,11 @@ function mediaUnitLabel(value: string): string {
 }
 
 async function copyTaskId(taskId: string): Promise<void> {
-  await navigator.clipboard.writeText(taskId);
+  if (!(await copyTextToClipboard(taskId))) {
+    copiedTaskId.value = "";
+    window.alert(clipboardMessage("copyFailed"));
+    return;
+  }
   copiedTaskId.value = taskId;
 }
 

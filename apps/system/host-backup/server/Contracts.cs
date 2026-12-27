@@ -237,12 +237,12 @@ internal sealed record Plan
     public int? RetentionCount { get; init; }
 
     /// <summary>
-    /// 方案名称
+    /// 用于区分不同备份方案的显示名称
     /// </summary>
     public string Name { get; init; } = "";
 
     /// <summary>
-    /// 是否启用
+    /// 指示当前备份方案是否启用
     /// </summary>
     public bool Enabled { get; init; } = true;
 
@@ -252,37 +252,37 @@ internal sealed record Plan
     public bool IncludeDatabases { get; init; } = true;
 
     /// <summary>
-    /// 所选数据库
+    /// 纳入本次备份范围的数据库清单
     /// </summary>
     public string[] SelectedDatabases { get; init; } = [];
 
     /// <summary>
-    /// 附加路径
+    /// 除默认来源外还需归档的文件或目录
     /// </summary>
     public string[] CustomPaths { get; init; } = [];
 
     /// <summary>
-    /// 排除规则
+    /// 从备份范围中排除路径的匹配规则
     /// </summary>
     public string[] ExcludePatterns { get; init; } = [];
 
     /// <summary>
-    /// 链接策略
+    /// 决定归档遇到符号链接时的处理方式
     /// </summary>
     public string SymlinkPolicy { get; init; } = "skip";
 
     /// <summary>
-    /// 目标类型
+    /// 选择保存备份归档的存储介质类型
     /// </summary>
     public string DestinationKind { get; init; } = "local";
 
     /// <summary>
-    /// 保留数量
+    /// 清理历史归档时需保留的最近备份份数
     /// </summary>
     public int? RetentionKeepLatest { get; init; }
 
     /// <summary>
-    /// 加密方式
+    /// 决定归档使用的密钥来源与加密策略
     /// </summary>
     public string EncryptionMode { get; init; } = "host-key";
 
@@ -297,22 +297,22 @@ internal sealed record Plan
     public bool ScheduleEnabled { get; init; } = true;
 
     /// <summary>
-    /// 调度类型
+    /// 决定自动备份由哪类事件或时间规则触发
     /// </summary>
     public string ScheduleKind { get; init; } = "interval";
 
     /// <summary>
-    /// 定时表达式
+    /// 按日历触发备份时使用的 Cron 表达式
     /// </summary>
     public string? CronExpression { get; init; }
 
     /// <summary>
-    /// 间隔分钟数
+    /// 按固定间隔触发备份的周期, 单位为分钟
     /// </summary>
     public int IntervalMinutes { get; init; } = 1440;
 
     /// <summary>
-    /// 调度时区
+    /// 解释备份日历计划时使用的时区标识
     /// </summary>
     public string TimeZoneId { get; init; } = "UTC";
 
@@ -322,7 +322,7 @@ internal sealed record Plan
     public bool DeviceTriggerEnabled { get; init; }
 
     /// <summary>
-    /// 设备标识
+    /// 关联备份规则与目标设备的标识
     /// </summary>
     public string? TriggerDeviceId { get; init; }
 
@@ -332,12 +332,12 @@ internal sealed record Plan
     public bool PathChangeTriggerEnabled { get; init; }
 
     /// <summary>
-    /// 静默秒数
+    /// 触发备份前等待变更停止的秒数
     /// </summary>
     public int QuietWindowSeconds { get; init; } = 60;
 
     /// <summary>
-    /// 冷却秒数
+    /// 连续触发两次备份之间的最短等待秒数
     /// </summary>
     public int CooldownSeconds { get; init; } = 300;
 
@@ -357,27 +357,27 @@ internal sealed record Plan
     public long? GuardMinFreeSpaceMiB { get; init; }
 
     /// <summary>
-    /// 方案修订号
+    /// 更新方案时用于识别过期修改的修订号
     /// </summary>
     public int? Version { get; init; }
 
     /// <summary>
-    /// 方案标识
+    /// 关联备份配置与执行记录的方案标识
     /// </summary>
     public string Id { get; init; } = "";
 
     /// <summary>
-    /// 创建账号
+    /// 最初创建备份方案的账号标识
     /// </summary>
     public string CreatedBy { get; init; } = "";
 
     /// <summary>
-    /// 创建时间
+    /// 当前记录首次持久化的时间
     /// </summary>
     public DateTimeOffset CreatedAt { get; init; }
 
     /// <summary>
-    /// 更新时间
+    /// 当前记录最近一次变更的时间
     /// </summary>
     public DateTimeOffset UpdatedAt { get; init; }
 
@@ -412,27 +412,27 @@ internal sealed record Plan
     public string? LastPackageId { get; init; }
 
     /// <summary>
-    /// 运行次数
+    /// 当前备份方案已执行的累计次数
     /// </summary>
     public int RunCount { get; init; }
 
     /// <summary>
-    /// 目标目录
+    /// 备份归档在目标存储中的写入路径
     /// </summary>
     public string? TargetPath { get; init; }
 
     /// <summary>
-    /// 目标设备
+    /// 用于保存备份归档的目标设备
     /// </summary>
     public string? TargetDeviceId { get; init; }
 
     /// <summary>
-    /// 对象存储桶
+    /// 保存远端备份归档的对象存储桶
     /// </summary>
     public string? OssBucketKey { get; init; }
 
     /// <summary>
-    /// 远程主机
+    /// 接收备份归档的目标主机
     /// </summary>
     public string? SftpRemoteHostId { get; init; }
 }

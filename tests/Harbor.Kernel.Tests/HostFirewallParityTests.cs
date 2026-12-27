@@ -110,7 +110,7 @@ public sealed class HostFirewallParityTests
     }
 
     /// <summary>
-    /// 验证防火墙协调器支持预览、应用确认、手动回滚与超时自动回滚
+    /// 验证防火墙协调器支持预览, 应用确认, 手动回滚与超时自动回滚
     /// </summary>
     /// <returns>异步测试任务</returns>
     [Fact]

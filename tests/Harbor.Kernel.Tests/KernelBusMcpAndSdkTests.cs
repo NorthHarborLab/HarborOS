@@ -477,13 +477,30 @@ public sealed class KernelBusMcpAndSdkTests : IAsyncDisposable
         Assert.False(gateDenied.Allowed);
         Assert.Equal("ai_budget_exceeded", gateDenied.ErrorCode);
 
-        // 验证 CallerOrLast 不再隐式回退历史调用者, 仅接受显式受托任务身份并剥离 Sudo 标记
+        // 验证无显式身份时不回退在途或历史调用者, 仅接受显式受托任务身份并剥离 Sudo 标记
         var adminCaller = new HarborCallerIdentity(88, "owner", 1000, IsAdmin: true, SudoActive: true, TraceId: "trace-old");
-        Assert.Null(supervisor.CallerOrLast("ai-app", null));
-        Assert.Null(supervisor.CallerOrLast("ai-app", "trace-missing"));
+        Assert.Null(supervisor.Caller("ai-app", null));
+        Assert.Null(supervisor.Caller("ai-app", "trace-missing"));
+
+        var activeHeaders = new HeaderDictionary();
+        await supervisor.WithCallerAsync("ai-app", adminCaller, async active =>
+        {
+            Assert.Null(supervisor.ResolveCaller("ai-app", activeHeaders));
+            activeHeaders[HarborAppHost.HeaderTraceId] = active.TraceId;
+            Assert.Equal(active, supervisor.ResolveCaller("ai-app", activeHeaders));
+            Assert.Null(supervisor.ResolveCaller("other-app", activeHeaders));
+            await supervisor.WithCallerAsync("ai-app", adminCaller with { AccountId = 99 }, other =>
+            {
+                Assert.NotEqual(active.TraceId, other.TraceId);
+                Assert.Null(supervisor.Caller("ai-app", null));
+                Assert.Equal(active, supervisor.ResolveCaller("ai-app", activeHeaders));
+                return Task.CompletedTask;
+            });
+        });
+        Assert.Null(supervisor.ResolveCaller("ai-app", activeHeaders));
 
         supervisor.RegisterDelegatedCaller("ai-app", "task-tok-1", adminCaller, TimeSpan.FromMinutes(5));
-        var delegated = supervisor.CallerOrLast("ai-app", "task-tok-1");
+        var delegated = supervisor.ResolveDelegatedCaller("ai-app", "task-tok-1");
         Assert.NotNull(delegated);
         Assert.Equal(88, delegated!.AccountId);
         Assert.False(delegated.SudoActive);
@@ -494,8 +511,14 @@ public sealed class KernelBusMcpAndSdkTests : IAsyncDisposable
         };
         Assert.Equal(88, supervisor.ResolveAttributionAccountId("ai-app", headers));
 
+        Assert.Null(supervisor.Caller("ai-app", "task-tok-1"));
+        Assert.Null(supervisor.ResolveCaller("other-app", headers));
+        headers[HarborAppHost.HeaderTraceId] = "trace-missing";
+        Assert.Null(supervisor.ResolveCaller("ai-app", headers));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            supervisor.RegisterDelegatedCaller("ai-app", "expired", adminCaller, TimeSpan.Zero));
         supervisor.RevokeDelegatedCaller("ai-app", "task-tok-1");
-        Assert.Null(supervisor.CallerOrLast("ai-app", "task-tok-1"));
+        Assert.Null(supervisor.ResolveDelegatedCaller("ai-app", "task-tok-1"));
     }
 
     /// <summary>

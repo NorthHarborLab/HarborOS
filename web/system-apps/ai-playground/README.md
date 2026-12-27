@@ -8,7 +8,7 @@
 
 视频测试根据实际上游模型显示和校验整数秒范围：Seedance 1.0 Pro / Pro Fast 为 2–12 秒，2.0 系列为 4–15 秒，2.5 为 4–30 秒。自动选择跟随首个满足视频能力的启用模型；切换模型或恢复历史配置时保留原时长，越界会阻止提交并提示修改。服务端在解析实际模型后再次校验，拒绝请求不会创建生成任务。未识别的模型仍需核对供应商要求，界面通用范围不代表模型能力。
 
-相关业务见[AI 说明](../../../../../docs/ai-admin-console.md)。权限、并发和持久化以服务端实际结果为准。
+相关业务见[AI 说明](../../../docs/sdk.md)。权限、并发和持久化以服务端实际结果为准。
 
 ## 清单与权限
 
@@ -20,7 +20,7 @@
 | 启动权限模式 | `all`                                                                                       |
 | 启动权限     | `ai.model/read`                                                                             |
 | 可选动作     | `ai.embedding/invoke`、`ai.invocation/invoke`、`ai.media-test/create`、`ai.media-test/read` |
-| SDK 制品     | [harbor-desktop-sdk-1.0.208.tgz](vendor/harbor-desktop-sdk-1.0.208.tgz)                     |
+| SDK 制品     | [harbor-desktop-sdk-1.0.221.tgz](vendor/harbor-desktop-sdk-1.0.221.tgz)                     |
 
 能力声明：`aiManagement`=`"playground"`。
 
@@ -46,4 +46,4 @@ corepack pnpm package
 
 开发使用 `corepack pnpm dev`。test 未发现用例时记录为无用例，不能仅凭退出码 0 算作测试通过。打包不等于安装和浏览器实操完成。
 
-遵守 [AGENT.md](../../../../../AGENT.md)。独立复制构建见[模块工程](../../../../../docs/independent-management-modules.md)，验证方式见[验证指南](../../../../../docs/testing.md)。
+遵守 [AGENT.md](../../../AGENT.md)。独立复制构建见[模块工程](../../../docs/packaging.md)，验证方式见[验证指南](../../../docs/testing.md)。

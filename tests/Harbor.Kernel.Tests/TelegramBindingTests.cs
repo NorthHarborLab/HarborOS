@@ -91,6 +91,7 @@ public sealed class TelegramBindingTests : IAsyncDisposable
         await app.StartAsync();
         using var client = app.GetTestClient();
         client.BaseAddress = new Uri("http://localhost:81/");
+        client.DefaultRequestHeaders.Add("Origin", "http://localhost:81");
 
         using (var boot = await client.PostAsync(
             "/api/auth/bootstrap",

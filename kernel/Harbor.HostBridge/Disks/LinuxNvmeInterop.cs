@@ -20,7 +20,7 @@ internal static class LinuxNvmeInterop
         public byte Opcode;
 
         /// <summary>
-        /// 命令标志位
+        /// 传递给 NVMe 控制器的命令控制标志
         /// </summary>
         public byte Flags;
 
@@ -35,17 +35,17 @@ internal static class LinuxNvmeInterop
         public uint Nsid;
 
         /// <summary>
-        /// 第二命令字
+        /// 原样传递给控制器的 NVMe 命令字 CDW2
         /// </summary>
         public uint Cdw2;
 
         /// <summary>
-        /// 第三命令字
+        /// 原样传递给控制器的 NVMe 命令字 CDW3
         /// </summary>
         public uint Cdw3;
 
         /// <summary>
-        /// 元数据地址
+        /// 指向本次 NVMe 请求元数据缓冲区的原生地址
         /// </summary>
         public ulong Metadata;
 

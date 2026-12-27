@@ -11,15 +11,51 @@ namespace Harbor.Ladder.Server;
 internal static class Program
 {
     /// <summary>
+    /// 依据网关转发的语言偏好选择用户提示, 机器错误码保持不变
+    /// </summary>
+    /// <param name="ctx">当前独立应用的请求上下文</param>
+    /// <param name="zh">默认中文提示</param>
+    /// <param name="en">英文提示</param>
+    /// <returns>与首选语言匹配的错误消息</returns>
+    internal static string Localize(HttpContext ctx, string zh, string en)
+    {
+        var choices = ctx.Request.GetTypedHeaders().AcceptLanguage;
+        if (choices is null)
+        {
+            return zh;
+        }
+
+        // 保留等权语言的原始顺序, 忽略显式拒绝或当前软件不支持的区域
+        foreach (var choice in choices.Where(item => item.Quality is null or > 0)
+                     .OrderByDescending(item => item.Quality ?? 1))
+        {
+            var language = choice.Value.ToString().Split('-')[0];
+            if (language.Equals("en", StringComparison.OrdinalIgnoreCase))
+            {
+                return en;
+            }
+
+            if (language.Equals("zh", StringComparison.OrdinalIgnoreCase))
+            {
+                return zh;
+            }
+        }
+
+        return zh;
+    }
+
+    /// <summary>
     /// 在应用专属 Unix 域套接字上注册分流策略管理与进程内引擎路由
     /// </summary>
     /// <param name="args">命令行参数</param>
-    public static void Main(string[] args)
+    /// <returns>完成私库初始化并持续运行至应用关闭的异步任务</returns>
+    public static async Task Main(string[] args)
     {
         var builder = HarborAppHost.CreateSlimSocketBuilder(args);
         var dataDir = Environment.GetEnvironmentVariable(HarborAppHost.EnvAppDataDir);
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDir);
-        var store = new LadderStore(dataDir);
+        using var store = new LadderStore(dataDir);
+        await store.InitializeAsync(CancellationToken.None);
         using var sdk = HarborKernelSdkClient.CreateFromEnvironment();
         var json = LadderJsonContext.Default;
         var sdkJson = HarborAppSdkJsonContext.Default;
@@ -35,11 +71,19 @@ internal static class Program
         {
             try
             {
+                // 内核通过专属套接字注入任务标识, 只有此回调允许无用户运行
+                if (ctx.Request.Path == "/internal/cron/refresh" &&
+                    ctx.Request.Headers[HarborAppHost.HeaderAccountId] == "0" &&
+                    Guid.TryParseExact(ctx.Request.Headers[HarborAppHost.HeaderDelegatedTaskToken], "N", out _))
+                {
+                    await next(ctx);
+                    return;
+                }
                 ctx.Features.Set(HarborAppHost.RequireCaller(ctx));
             }
             catch (UnauthorizedAccessException)
             {
-                await Results.Json(new LadderErrorDto("caller_required", "请从桌面打开 Harbor Ladder"), json.LadderErrorDto, statusCode: 401).ExecuteAsync(ctx);
+                await Results.Json(new LadderErrorDto("caller_required", Localize(ctx, "请从桌面打开 Harbor Ladder", "Open Harbor Ladder from the desktop")), json.LadderErrorDto, statusCode: 401).ExecuteAsync(ctx);
                 return;
             }
 
@@ -49,19 +93,19 @@ internal static class Program
             }
             catch (LadderException ex)
             {
-                await Results.Json(new LadderErrorDto(ex.ErrorCode, ex.Message), json.LadderErrorDto, statusCode: ex.StatusCode).ExecuteAsync(ctx);
+                await Results.Json(new LadderErrorDto(ex.ErrorCode, Localize(ctx, "应用操作失败, 请检查授权和连接", "Application operation failed")), json.LadderErrorDto, statusCode: ex.StatusCode).ExecuteAsync(ctx);
             }
             catch (HarborSdkException ex)
             {
-                await Results.Json(new LadderErrorDto(ex.ErrorCode, ex.Message), json.LadderErrorDto, statusCode: ex.StatusCode).ExecuteAsync(ctx);
+                await Results.Json(new LadderErrorDto(ex.ErrorCode, Localize(ctx, "应用操作失败, 请检查授权和连接", "Application operation failed")), json.LadderErrorDto, statusCode: ex.StatusCode).ExecuteAsync(ctx);
             }
             catch (InvalidOperationException ex) when (ex.Message is "ladder_conflict" or "ladder_schedule_conflict")
             {
-                await Results.Json(new LadderErrorDto(ex.Message, "配置版本冲突, 请刷新后重试"), json.LadderErrorDto, statusCode: 409).ExecuteAsync(ctx);
+                await Results.Json(new LadderErrorDto(ex.Message, Localize(ctx, "配置版本冲突, 请刷新后重试", "Configuration changed. Refresh and retry")), json.LadderErrorDto, statusCode: 409).ExecuteAsync(ctx);
             }
-            catch (ArgumentException ex)
+            catch (ArgumentException)
             {
-                await Results.Json(new LadderErrorDto("ladder_invalid", ex.Message), json.LadderErrorDto, statusCode: 400).ExecuteAsync(ctx);
+                await Results.Json(new LadderErrorDto("ladder_invalid", Localize(ctx, "配置无效, 请核对输入", "Invalid configuration")), json.LadderErrorDto, statusCode: 400).ExecuteAsync(ctx);
             }
         });
 
@@ -356,7 +400,7 @@ internal static class Program
             var caller = ctx.Features.Get<HarborCallerIdentity>()!;
             if (!caller.SudoActive)
             {
-                await Results.Json(new LadderErrorDto("sudo_elevation_required", "需要 Sudo 提权确认"), json.LadderErrorDto, statusCode: 403).ExecuteAsync(ctx);
+                await Results.Json(new LadderErrorDto("sudo_elevation_required", Localize(ctx, "需要 Sudo 提权确认", "Sudo confirmation is required")), json.LadderErrorDto, statusCode: 403).ExecuteAsync(ctx);
                 return;
             }
 
@@ -385,7 +429,7 @@ internal static class Program
             var caller = ctx.Features.Get<HarborCallerIdentity>()!;
             if (!caller.SudoActive)
             {
-                await Results.Json(new LadderErrorDto("sudo_elevation_required", "需要 Sudo 提权确认"), json.LadderErrorDto, statusCode: 403).ExecuteAsync(ctx);
+                await Results.Json(new LadderErrorDto("sudo_elevation_required", Localize(ctx, "需要 Sudo 提权确认", "Sudo confirmation is required")), json.LadderErrorDto, statusCode: 403).ExecuteAsync(ctx);
                 return;
             }
 
@@ -408,7 +452,7 @@ internal static class Program
             ctx.Response.StatusCode = 200;
             return Task.CompletedTask;
         }));
-        app.Run();
+        await app.RunAsync();
     }
 
     /// <summary>

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { desktopLocale } from "@harbor/desktop-sdk";
+import { copyTextToClipboard, clipboardMessage } from "@harbor/desktop-sdk";
 import type {
   DesktopLocalFileContent,
   DesktopLocalFileEntry,
@@ -413,34 +415,8 @@ function onEditorKeydown(event: KeyboardEvent): void {
 
 async function copyContent(): Promise<void> {
   const text = activeText.value;
-  let ok = false;
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      ok = true;
-    }
-  } catch {
-    ok = false;
-  }
-  if (!ok) {
-    const host = document.querySelector("dialog[open]") ?? document.body;
-    const textarea = document.createElement("textarea");
-    try {
-      textarea.value = text;
-      textarea.setAttribute("readonly", "");
-      textarea.style.position = "fixed";
-      textarea.style.top = "-9999px";
-      textarea.style.left = "-9999px";
-      host.appendChild(textarea);
-      textarea.focus();
-      textarea.select();
-      ok = document.execCommand("copy");
-    } catch {
-      ok = false;
-    } finally {
-      textarea.remove();
-    }
-  }
+  const ok = await copyTextToClipboard(text);
+  if (!ok) window.alert(clipboardMessage("copyFailed"));
   copied.value = ok;
   if (copyTimer !== undefined) window.clearTimeout(copyTimer);
   if (ok) {
@@ -822,7 +798,7 @@ function handleModalConfirm(): void {
             <dd>{{ entry?.contentType || visual.label }}</dd>
             <dt>文件大小</dt>
             <dd class="lf-num">
-              {{ formatBytes(fileData.sizeBytes) }}（{{ fileData.sizeBytes.toLocaleString() }}
+              {{ formatBytes(fileData.sizeBytes) }}（{{ fileData.sizeBytes.toLocaleString(desktopLocale) }}
               字节）
             </dd>
             <dt>POSIX 权限</dt>

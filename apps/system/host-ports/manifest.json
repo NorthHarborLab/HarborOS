@@ -3,7 +3,7 @@
   "id": "host-ports",
   "name": "网络端口",
   "description": "监听端口巡检与 :83 开发预览安全代理",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "icon": "harbor:host-ports",
   "webEntry": "index.html",
   "defaultSize": {

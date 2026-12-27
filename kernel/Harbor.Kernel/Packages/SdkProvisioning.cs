@@ -272,7 +272,7 @@ public sealed partial class KernelSdkSocketHost
     }
 
     /// <summary>
-    /// 校验 PG_VERSION、探测 pgvector 并为应用创建独立角色与数据库
+    /// 校验 PG_VERSION, 探测 pgvector 并为应用创建独立角色与数据库
     /// </summary>
     /// <param name="database">目标数据库名</param>
     /// <param name="role">目标隔离角色名</param>

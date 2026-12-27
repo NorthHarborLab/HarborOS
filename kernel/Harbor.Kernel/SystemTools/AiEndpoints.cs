@@ -79,7 +79,7 @@ internal sealed partial class CoreApi
     private SqliteDatabase Ai => context.RequestServices.GetRequiredKeyedService<SqliteDatabase>("Ai");
 
     /// <summary>
-    /// 供应商投影
+    /// 定义查询模型供应商时读取的列及顺序
     /// </summary>
     private const string ProvidersSql = "SELECT id,name,protocol,base_url,secret_key_ref,enabled,updated_at_ms,metadata_json FROM ai_providers";
 
@@ -352,7 +352,7 @@ internal sealed partial class CoreApi
     private Task<IResult> DeleteProvider() => DeleteRecord(Ai, "DELETE FROM ai_providers WHERE id=$id");
 
     /// <summary>
-    /// 删除模型
+    /// 移除指定模型的注册记录
     /// </summary>
     /// <returns>操作结果</returns>
     private Task<IResult> DeleteModel() => DeleteRecord(Ai, "DELETE FROM ai_models WHERE id=$id");

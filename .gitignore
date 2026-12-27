@@ -32,3 +32,9 @@ Thumbs.db
 /.pnpm-store/
 .codegraph/
 docs/blueprint
+
+# 本地签名与凭据文件
+*.pem
+*.key
+*.pfx
+*.p12

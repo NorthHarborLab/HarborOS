@@ -26,9 +26,9 @@
 
 **HarborOS** 是一款面向开发者与自托管服务器的 **Linux 原生微内核 Web OS**。
 
-它不是传统运维面板，也不是套壳网页——底层由 **100% `.NET 11` Native AOT** 单文件微内核与特权守护进程驱动，上层提供 **Windows 11 Fluent 级多窗口桌面**、**签名隔离的 `.hpkg` 全栈软件包生态**，以及覆盖 **服务器运维、文件存储、Docker、数据库、API 调试、在线 IDE 与 AI 编程** 的完整套件。
+底层由 **`.NET 11` Native AOT** 微内核与特权守护进程驱动，上层提供 **Windows 11 Fluent 级多窗口桌面**、**签名隔离的 `.hpkg` 全栈软件包生态**，以及覆盖 **服务器运维、文件存储、Docker、数据库、API 调试、在线 IDE 与 AI 编程** 的完整套件。
 
-你既可以通过浏览器直连 `http://<服务器IP>:81` 随时办公与运维，也可以用一条命令将它配置为接显示器开机直进的 **全屏 Linux 桌面系统**。
+开发时可在本机或受控网络使用 `http://<服务器IP>:81`。生产和公网访问须配置 HTTPS/WSS。接显示器的主机还可以启用 **全屏 Linux 桌面模式**。
 
 ---
 
@@ -36,10 +36,10 @@
 
 | 维度 | 核心能力 |
 | --- | --- |
-| **极轻 Native AOT 微内核** | `harbor-kernel` + `harbor-host-agent` 全量 `.NET 11` Native AOT 零反射编译为原生单文件二进制；内置 5 个本地嵌入式 SQLite（WAL）数据库，零外部数据库依赖，启动极快、常驻内存仅数十 MB。 |
+| **极轻 Native AOT 微内核** | `harbor-kernel` + `harbor-host-agent` 由 `.NET 11` Native AOT 编译为 Linux 原生程序。内核使用 5 类本地 SQLite（WAL）库，部署时随附 `libe_sqlite3.so`。 |
 | **真操作系统级桌面体验** | Vue 3 + Pinia + GSAP 合成层动效；支持深浅双模、自定义强调色与壁纸、多窗口吸附/置顶/最小化、`Ctrl+K` 全局命令面板、桌面小组件、鼠标前进/后退侧键导航（桌面防退出）与中英双语免刷新热切换。 |
-| **`.hpkg` 全栈软件生态** | 所有系统工具与第三方应用均以 Ed25519 签名 `.hpkg` 形式分发；支持 APT 系统依赖自动预检补齐、能力声明审批、桌面小组件与文件关联注册；后端通过双 Unix Domain Socket 实现 **约 20ms 按需唤醒、闲置自动休眠（0 内存）**。 |
-| **三源物理隔离 · IP 直连友好** | `:81`（Shell 与受控 API）、`:82`（跨源只读应用沙箱，自动剥离 Cookie/Authorization）、`:83`（60 秒单次加密票据本地开发预览代理）；三源按请求 `Host` 动态派生，在纯 `http://<IP>` 非安全上下文下完整可用。 |
+| **`.hpkg` 全栈软件生态** | 所有系统工具与第三方应用均以 ECDSA P-256 / SHA-256 签名 `.hpkg` 形式分发；支持 APT 系统依赖自动预检补齐、能力声明审批、桌面小组件与文件关联注册；后端经 Unix 域套接字通信，由清单指定按需唤醒或常驻。 |
+| **三源物理隔离 · IP 直连友好** | `:81`（Shell 与受控 API）、`:82`（跨源只读应用沙箱，自动剥离 Cookie/Authorization）、`:83`（60 秒单次加密票据本地开发预览代理）；三源按请求 `Host` 动态派生，非安全上下文需要兼容降级。 |
 | **宿主机原生身份与安全** | 直接对接 Linux PAM 账号体系，支持 TOTP 双因素认证、可选硬件 **TPM 2.0** 密钥保护、Sudo 短时提权、30 秒防失联防火墙回滚、按月滚动审计库与分级外部通知（Webhook / SMTP / Telegram）。 |
 | **无头服务 + 开机直进双模** | 默认以无头 `systemd` 服务运行（零 X11/桌面环境强依赖）；需要接显示器时，可一键安装最小 `Debian + Xorg/Wayland + Chromium` Kiosk 模式，两者可在同一主机并存。 |
 
@@ -82,7 +82,7 @@
 
 ### 1. 七款官方全栈生产力套件（独立 `.hpkg`）
 
-安装后即可在浏览器里获得一站式研发与容器运维环境，按需唤醒、闲置零常驻内存：
+七款套件独立安装，后端生命周期由各自的清单决定。
 
 | 应用 | 核心功能 |
 | --- | --- |
@@ -120,7 +120,7 @@ flowchart TB
 
     Kernel -->|SQLite WAL| DBs
     Kernel -->|Unix Socket| Agent
-    Kernel <-->|双 UDS 20ms 按需唤醒与闲置休眠| Apps
+    Kernel <-->|双 UDS 与应用生命周期管理| Apps
 ```
 
 ### 三源端口说明
@@ -138,25 +138,29 @@ flowchart TB
 ### 环境要求
 
 - **操作系统**：Debian 12 / 13 或 Ubuntu 22.04 / 24.04（`linux-x64`）
-- **构建依赖**：`.NET 11 SDK`、`Node.js 24+`、`pnpm 10+`、`clang` / `zlib1g-dev`（Native AOT 链接所需）
+- **构建依赖**：`.NET 11 SDK`、`Node.js 24 LTS`、[工作区指定的 pnpm](web/package.json)、`clang` / `zlib1g-dev`（Native AOT 链接所需）
 
-### 1. 全量构建与自动化验收
+### 1. 构建与验收
+
+请使用独立开发环境。下列脚本会替换构建产物、清理本机 Harbor.AppSdk 缓存并执行应用构建。正式系统包、独立应用测试及无网检查须按[验收矩阵](docs/testing.md)补齐。
 
 ```bash
 git clone https://github.com/NorthHarborLab/HarborOS.git
 cd HarborOS
 
-# 依次执行 C# Roslyn 门禁、Vue 3 类型/单测/构建、22 项系统应用构建、.NET 测试、Native AOT 发布及 7 款 .hpkg 打包
+# 执行仓库里程碑脚本，覆盖范围见 docs/testing.md
 bash scripts/verify/verify-harbor-os.sh
 ```
 
-### 2. 一键启动运行（支持局域网 / 远程 IP 直连）
+### 2. 隔离环境开发启动
+
+脚本使用 `sudo -n`、替换本地运行实例并监听所有网卡。仅在隔离测试主机运行，禁止直接暴露到公网或用于生产。
 
 ```bash
 bash scripts/dev/start-harbor-os.sh
 ```
 
-启动后在浏览器访问 `http://<服务器IP>:81`（或本机 `http://127.0.0.1:81`），使用宿主机 Linux 账号登录即可进入桌面。
+启动后用测试账号访问 `http://127.0.0.1:81`。生产环境按[部署手册](docs/deployment.md)配置服务身份、凭据与加密入口。
 
 ### 3. 可选：配置接显示器开机直进桌面（Kiosk 模式）
 
@@ -174,7 +178,7 @@ sudo bash deploy/kiosk-optional/install-debian-kiosk.sh wayland
 | 目录 | 职责 |
 | --- | --- |
 | `kernel/` | T0 Native AOT 核心工程（`Harbor.Kernel`、`Harbor.HostAgent`、`Harbor.HostBridge`、`Harbor.Sqlite`、`Harbor.Crypto`） |
-| `sdk/` | 面向 `.hpkg` 全栈软件的 `Harbor.AppSdk` 与 Ed25519 签名打包工具 `Harbor.Packager` |
+| `sdk/` | 面向 `.hpkg` 全栈软件的 `Harbor.AppSdk` 与 ECDSA P-256 / SHA-256 签名打包工具 `Harbor.Packager` |
 | `web/` | Vue 3 桌面 Shell（`apps/shell`）、共享 UI/协议/存储包（`packages/*`）及前端自动化测试 |
 | `apps/system/` | 22 项内置系统 `.hpkg` 软件包源码与打包脚本 |
 | `apps/harbor-*/` | 物理隔离的 7 款官方全栈 `.hpkg` 软件包（`harbor-code`、`harbor-agent`、`harbor-docker`、`harbor-db`、`harbor-apiman`、`harbor-ladder`、`harbor-devkit`） |
@@ -188,7 +192,7 @@ sudo bash deploy/kiosk-optional/install-debian-kiosk.sh wayland
 
 ## 文档索引
 
-完整导航见 [docs/README.md](docs/README.md)：
+完整导航见[工程文档索引](docs/README.md)。另见[参与贡献](CONTRIBUTING.md)、[安全报告](SECURITY.md)与[变更日志](CHANGELOG.md)。
 
 - **[AGENT.md](AGENT.md)** — 工程化强制标准与架构红线（必读）
 - **[AGENTS.md](AGENTS.md)** — AI 代理阅读顺序与协作规范

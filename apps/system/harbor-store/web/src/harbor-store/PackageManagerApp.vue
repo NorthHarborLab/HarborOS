@@ -1515,8 +1515,8 @@ onBeforeUnmount(() => {
   color: var(--danger, #c42b1c);
 }
 .store-banner.ok {
-  background: color-mix(in srgb, #107c10 14%, transparent);
-  color: #107c10;
+  background: var(--success-soft);
+  color: var(--success);
 }
 .store-banner.info {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
@@ -1624,7 +1624,7 @@ onBeforeUnmount(() => {
 }
 .pill.ok {
   background: color-mix(in srgb, #107c10 16%, transparent);
-  color: #107c10;
+  color: var(--success);
 }
 .pill.warn {
   background: color-mix(in srgb, #c19c00 18%, transparent);
@@ -1773,7 +1773,7 @@ onBeforeUnmount(() => {
   gap: 12px;
 }
 .ok-text {
-  color: #107c10;
+  color: var(--success);
 }
 .warn-text {
   color: #9d5d00;

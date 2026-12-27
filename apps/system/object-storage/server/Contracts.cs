@@ -46,12 +46,12 @@ internal sealed record Provider(
     public bool CredentialsConfigured => !string.IsNullOrEmpty(SecretReference);
 
     /// <summary>
-    /// 创建时间
+    /// 当前记录首次持久化的时间
     /// </summary>
     public DateTimeOffset CreatedAt => DateTimeOffset.FromUnixTimeMilliseconds(CreatedAtMs);
 
     /// <summary>
-    /// 更新时间
+    /// 当前记录最近一次变更的时间
     /// </summary>
     public DateTimeOffset UpdatedAt => DateTimeOffset.FromUnixTimeMilliseconds(UpdatedAtMs);
 }
@@ -77,12 +77,12 @@ internal sealed record Access(
     bool CanDelete)
 {
     /// <summary>
-    /// 是否可读取
+    /// 指示当前授权规则是否允许读取对象内容
     /// </summary>
     public bool CanRead => AccessLevel is "read" or "read-write";
 
     /// <summary>
-    /// 是否可写入
+    /// 指示当前授权规则是否允许写入对象内容
     /// </summary>
     public bool CanWrite => AccessLevel is "write" or "read-write";
 
@@ -143,12 +143,12 @@ internal sealed record Bucket(
     public string ProviderKind => Provider;
 
     /// <summary>
-    /// 创建时间
+    /// 当前记录首次持久化的时间
     /// </summary>
     public DateTimeOffset CreatedAt => DateTimeOffset.FromUnixTimeMilliseconds(CreatedAtMs);
 
     /// <summary>
-    /// 更新时间
+    /// 当前记录最近一次变更的时间
     /// </summary>
     public DateTimeOffset UpdatedAt => DateTimeOffset.FromUnixTimeMilliseconds(UpdatedAtMs);
 
@@ -158,17 +158,17 @@ internal sealed record Bucket(
     public string AccessLevel => Rights?.AccessLevel ?? "none";
 
     /// <summary>
-    /// 是否可读取
+    /// 指示当前授权规则是否允许读取对象内容
     /// </summary>
     public bool CanRead => Rights?.CanRead == true;
 
     /// <summary>
-    /// 是否可写入
+    /// 指示当前授权规则是否允许写入对象内容
     /// </summary>
     public bool CanWrite => Rights?.CanWrite == true;
 
     /// <summary>
-    /// 是否可删除
+    /// 指示当前授权规则是否允许删除对象
     /// </summary>
     public bool CanDelete => Rights?.CanDelete == true;
 
@@ -197,7 +197,7 @@ internal sealed record Rule(
     DateTimeOffset UpdatedAt = default);
 
 /// <summary>
-/// 已知账号
+/// 供对象存储授权规则引用的账号信息
 /// </summary>
 /// <param name="AccountId">账号标识</param>
 /// <param name="Username">用户名</param>
@@ -227,7 +227,7 @@ internal sealed record Permissions(
     string? BucketName = null)
 {
     /// <summary>
-    /// 显式授权数
+    /// 当前存储桶直接配置的授权规则数量
     /// </summary>
     public int RuleCount => Rules.Length;
 }
@@ -284,7 +284,7 @@ internal sealed record Cleared(
     long FreedBytes);
 
 /// <summary>
-/// 运行状态
+/// 向桌面报告对象存储后端的运行状态
 /// </summary>
 /// <param name="Status">状态</param>
 /// <param name="Version">版本</param>
@@ -302,7 +302,7 @@ internal sealed record TestResult(
     DateTimeOffset TestedAt);
 
 /// <summary>
-/// 删除结果
+/// 向调用方报告目标条目是否已经删除
 /// </summary>
 /// <param name="DeletedCount">删除数量</param>
 internal sealed record Deleted(
@@ -404,7 +404,7 @@ internal sealed record Entry(
     public string Name => System.IO.Path.GetFileName(Path);
 
     /// <summary>
-    /// 条目类型
+    /// 区分桶内对象与目录的条目类型
     /// </summary>
     public string Kind => IsDirectory ? "folder" : "file";
 
@@ -414,12 +414,12 @@ internal sealed record Entry(
     public string? ContentType => IsDirectory ? null : "application/octet-stream";
 
     /// <summary>
-    /// 文件长度
+    /// 对象内容占用的字节数
     /// </summary>
     public string? Size => IsDirectory ? null : SizeBytes.ToString();
 
     /// <summary>
-    /// 对象状态
+    /// 对象当前的存储与处理状态
     /// </summary>
     public string Status => "ready";
 
@@ -429,7 +429,7 @@ internal sealed record Entry(
     public DateTimeOffset CreatedAt => UpdatedAt;
 
     /// <summary>
-    /// 可选摘要
+    /// 来源提供的对象内容摘要, 缺失时为空
     /// </summary>
     public string? Sha256 => null;
 
@@ -439,13 +439,13 @@ internal sealed record Entry(
     public string? ManagedSource => null;
 
     /// <summary>
-    /// 可选创建者
+    /// 记录创建对象的账号, 来源未知时为空
     /// </summary>
     public string? CreatedByAccountId => null;
 }
 
 /// <summary>
-/// 目录树节点
+/// 表示存储桶分层浏览中的单个目录节点
 /// </summary>
 /// <param name="Id">目录路径</param>
 /// <param name="Name">目录名</param>
@@ -458,7 +458,7 @@ internal sealed record TreeNode(
     bool HasChildren);
 
 /// <summary>
-/// 目录导航项
+/// 用于返回上级目录的路径导航信息
 /// </summary>
 /// <param name="Id">路径</param>
 /// <param name="Name">名称</param>
@@ -467,7 +467,7 @@ internal sealed record Breadcrumb(
     string Name);
 
 /// <summary>
-/// 桶浏览分页
+/// 返回桶内指定路径下的一页浏览结果
 /// </summary>
 /// <param name="BucketKey">桶代码</param>
 /// <param name="BucketName">显示名</param>
@@ -507,7 +507,7 @@ internal sealed record TextFile(
     string ContentType = "text/plain")
 {
     /// <summary>
-    /// 桶内路径
+    /// 从存储桶根目录定位目标对象的路径
     /// </summary>
     public string Path => Id;
 }

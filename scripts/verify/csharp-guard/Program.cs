@@ -502,6 +502,25 @@ internal static class Program
                         violations.Add($"{rel}:{startLine + 1}: XML documentation references undeclared {tagName}:{paramName}");
                     }
 
+                    if (tagName is "summary" or "param" or "typeparam" or "returns" &&
+                        (elem is not XmlElementSyntax description ||
+                         !description.DescendantNodes().OfType<XmlTextSyntax>()
+                             .Any(part => Regex.IsMatch(part.ToString(), @"[\u4e00-\u9fff]"))))
+                    {
+                        violations.Add($"{rel}:{startLine + 1}: Chinese explanation required for {tagName}:{paramName}");
+                    }
+
+                    if (elem is XmlElementSyntax element)
+                    {
+                        // 仅校验说明正文, 保留代码示例和 URL 等技术内容
+                        var text = string.Concat(element.Content.OfType<XmlTextSyntax>()
+                            .SelectMany(part => part.TextTokens).Select(token => token.ValueText)).Trim();
+                        if (Regex.IsMatch(text, @"[，。；：？！、（）“”‘’【】《》…—]|(?<!\.)\.$"))
+                        {
+                            violations.Add($"{rel}:{startLine + 1}: use half-width punctuation without a final period in {tagName}");
+                        }
+                    }
+
                     if (elem is XmlElementSyntax && tagName == "summary")
                     {
                         var startText = lines[startLine].ToString().Trim();

@@ -1,0 +1,276 @@
+{
+  "ai-invocations": {
+    "capabilities": [
+      "ai.invocation/read",
+      "ai.usage/read"
+    ],
+    "backend": null,
+    "aptDependencies": null,
+    "headless": false
+  },
+  "ai-playground": {
+    "capabilities": [
+      "ai.model/read",
+      "ai.embedding/invoke",
+      "ai.invocation/invoke",
+      "ai.media-test/create",
+      "ai.media-test/read"
+    ],
+    "backend": null,
+    "aptDependencies": null,
+    "headless": false
+  },
+  "ai-settings": {
+    "capabilities": [
+      "ai.settings/read",
+      "ai.settings/edit",
+      "ai.model/read"
+    ],
+    "backend": null,
+    "aptDependencies": null,
+    "headless": false
+  },
+  "harbor-store": {
+    "capabilities": [
+      "system.apps.manage"
+    ],
+    "backend": null,
+    "aptDependencies": null,
+    "headless": false
+  },
+  "host-backup": {
+    "capabilities": [
+      "host.exec",
+      "secrets.read",
+      "secrets.write",
+      "audit.write",
+      "notifications.send"
+    ],
+    "backend": {
+      "entrypoint": "harbor-backup-server",
+      "lifecycle": "daemon"
+    },
+    "aptDependencies": [
+      {
+        "package": "postgresql-client"
+      }
+    ],
+    "headless": false
+  },
+  "host-disks": {
+    "capabilities": [
+      "host.disk/read",
+      "host.disk/smart",
+      "host.disk/smart-test",
+      "host.disk/mount",
+      "host.disk/partition",
+      "host.disk/format",
+      "host.disk/raid",
+      "host.disk/raid-destroy",
+      "host.disk/luks-unlock",
+      "host.disk/luks-keyslot",
+      "host.disk/luks-header-export",
+      "host.disk/luks-auto-unlock",
+      "host.disk/settings"
+    ],
+    "backend": null,
+    "aptDependencies": null,
+    "headless": false
+  },
+  "host-firewall": {
+    "capabilities": [
+      "host.firewall/read",
+      "host.firewall/manage"
+    ],
+    "backend": null,
+    "aptDependencies": null,
+    "headless": false
+  },
+  "host-gateway": {
+    "capabilities": [
+      "host.exec",
+      "host.network",
+      "secrets.read",
+      "audit.write"
+    ],
+    "backend": {
+      "entrypoint": "harbor-gateway-server",
+      "idleTimeoutSeconds": 300
+    },
+    "aptDependencies": null,
+    "headless": false
+  },
+  "host-logs": {
+    "capabilities": [
+      "host.logs/read",
+      "host.logs/manage"
+    ],
+    "backend": null,
+    "aptDependencies": null,
+    "headless": false
+  },
+  "host-monitor": {
+    "capabilities": [
+      "host.monitor/read",
+      "host.monitor/manage"
+    ],
+    "backend": null,
+    "aptDependencies": null,
+    "headless": false
+  },
+  "host-packages": {
+    "capabilities": [
+      "host.package/read",
+      "host.package/manage",
+      "host.package.source/read",
+      "host.package.source/manage"
+    ],
+    "backend": null,
+    "aptDependencies": null,
+    "headless": false
+  },
+  "host-ports": {
+    "capabilities": [
+      "host.ports/read",
+      "host.ports/preview",
+      "host.ports/manage"
+    ],
+    "backend": null,
+    "aptDependencies": null,
+    "headless": false
+  },
+  "host-services": {
+    "capabilities": [
+      "host.service/read",
+      "host.service/control"
+    ],
+    "backend": null,
+    "aptDependencies": null,
+    "headless": false
+  },
+  "host-terminal": {
+    "capabilities": [
+      "host.pty",
+      "host.exec",
+      "secrets.read",
+      "audit.write"
+    ],
+    "backend": {
+      "entrypoint": "harbor-terminal-server",
+      "idleTimeoutSeconds": 600
+    },
+    "aptDependencies": [
+      {
+        "package": "openssh-client"
+      }
+    ],
+    "headless": false
+  },
+  "local-files": {
+    "capabilities": [
+      "host.exec",
+      "secrets.read",
+      "audit.write",
+      "notifications.send",
+      "events.bus",
+      "service.object-storage.buckets"
+    ],
+    "backend": {
+      "entrypoint": "harbor-files-server",
+      "idleTimeoutSeconds": 300
+    },
+    "aptDependencies": null,
+    "headless": false
+  },
+  "notification-center": {
+    "capabilities": [
+      "notification.inbox/read",
+      "notification.inbox/mark-read"
+    ],
+    "backend": null,
+    "aptDependencies": null,
+    "headless": false
+  },
+  "notification-channels": {
+    "capabilities": [
+      "notification.channel/read",
+      "notification.channel/edit",
+      "notification.channel/test",
+      "secret.vault/read"
+    ],
+    "backend": null,
+    "aptDependencies": null,
+    "headless": false
+  },
+  "object-storage": {
+    "capabilities": [
+      "secrets.read",
+      "audit.write",
+      "notifications.send"
+    ],
+    "backend": {
+      "entrypoint": "harbor-storage-server",
+      "idleTimeoutSeconds": 300
+    },
+    "aptDependencies": null,
+    "headless": false
+  },
+  "secret-management": {
+    "capabilities": [
+      "secret.vault/read",
+      "secret.vault/reveal",
+      "secret.vault/create",
+      "secret.vault/edit",
+      "secret.vault/export",
+      "secret.vault/delete",
+      "secret.vault/manage-device"
+    ],
+    "backend": null,
+    "aptDependencies": null,
+    "headless": false
+  },
+  "system-audit": {
+    "capabilities": [
+      "audit.event/read",
+      "audit.system/read",
+      "audit.settings/read",
+      "audit.event/export",
+      "audit.system/export",
+      "audit.settings/edit",
+      "audit.settings/cleanup"
+    ],
+    "backend": null,
+    "aptDependencies": null,
+    "headless": false
+  },
+  "task-management": {
+    "capabilities": [
+      "task.schedule/read",
+      "task.schedule/create",
+      "task.schedule/edit",
+      "task.schedule/delete",
+      "task.schedule/run"
+    ],
+    "backend": null,
+    "aptDependencies": null,
+    "headless": false
+  },
+  "user-management": {
+    "capabilities": [
+      "identity.person/read",
+      "identity.person/create",
+      "identity.person/edit",
+      "identity.person/archive",
+      "identity.person/reset-password",
+      "identity.person/reset-mfa",
+      "identity.person/unlock",
+      "identity.session/read",
+      "identity.session/revoke",
+      "identity.device/read",
+      "identity.device/revoke"
+    ],
+    "backend": null,
+    "aptDependencies": null,
+    "headless": false
+  }
+}

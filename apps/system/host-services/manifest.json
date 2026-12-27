@@ -3,7 +3,7 @@
   "id": "host-services",
   "name": "系统服务",
   "description": "管理宿主机 systemd 服务状态与单元日志",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "icon": "harbor:host-services",
   "webEntry": "index.html",
   "defaultSize": {

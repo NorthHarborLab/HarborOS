@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+: "${HARBOR_STAGE_PARENT:?请通过 verify-harbor-os.sh 提供空的暂存父目录}"
+root="$(dirname "$1")"
+id="$(basename "$root")"
+echo "==> $id"
+for project in "$root"/tests/*.csproj; do
+  [[ -f "$project" ]] || continue
+  dotnet restore "$project" --locked-mode
+  dotnet test "$project" -c Release --no-restore
+done
+bash "$root/build-hpkg.sh"
+(
+  cd "$root/web"
+  pnpm run typecheck
+  pnpm run lint
+  pnpm run test
+)
+args=()
+if [[ "$root" == apps/system/* ]]; then
+  args+=(--system-id "$id")
+fi
+cmp "$root/manifest.json" "$HARBOR_STAGE_PARENT/$id/manifest.json"
+bash scripts/verify/forge-sandbox-verify.sh "$HARBOR_STAGE_PARENT/$id" "${args[@]}"
+echo "验收通过 $id"

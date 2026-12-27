@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { copyTextToClipboard, clipboardMessage } from "@harbor/desktop-sdk";
 import { Check, Copy, FolderOpen, Network, RefreshCw, ShieldAlert, X } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import type { HostProcessDetail, HostProcessItem } from "../definitions/types";
@@ -49,7 +50,10 @@ const commandText = computed(() => {
 async function copyCommandLine(): Promise<void> {
   if (!activeRecord.value) return;
   try {
-    await navigator.clipboard.writeText(commandText.value);
+    if (!(await copyTextToClipboard(commandText.value))) {
+      window.alert(clipboardMessage("copyFailed"));
+      return;
+    }
     copiedCmd.value = true;
     if (copyTimer !== undefined) window.clearTimeout(copyTimer);
     copyTimer = window.setTimeout(() => {

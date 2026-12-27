@@ -11,7 +11,7 @@ namespace Harbor.DataStudio.Drivers;
 internal sealed class AotRedisClient : IDisposable
 {
     /// <summary>
-    /// 原生连接
+    /// 由客户端持有并在断开时释放的底层连接
     /// </summary>
     private readonly TcpClient socket = new();
 
@@ -26,7 +26,7 @@ internal sealed class AotRedisClient : IDisposable
     private Stream stream = Stream.Null;
 
     /// <summary>
-    /// 接收缓冲区
+    /// 复用接收空间以解析可能跨多次读取的 Redis 回复
     /// </summary>
     private readonly byte[] buffer = new byte[8192];
 

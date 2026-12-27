@@ -18,7 +18,7 @@
 
 统计通过 SDK 的 `audit.stats` 访问 `GET /api/audit/stats`（`catalogVersion: 19`），默认近 30 个北京时间自然日。仅展示有明文权限的维度，读取权限撤销后清除对应数据。
 
-相关业务见 [Audit 说明](../../README.md)。
+相关业务见 [Audit 接口](../../../../kernel/Harbor.Kernel/SystemTools/AuditEndpoints.cs)。
 
 ## 清单与权限
 
@@ -30,7 +30,7 @@
 | 启动权限模式 | `any`                                                                                        |
 | 启动权限     | `audit.event/read`, `audit.system/read`, `audit.settings/read`                               |
 | 可选动作     | `audit.event/export`, `audit.system/export`, `audit.settings/edit`, `audit.settings/cleanup` |
-| SDK 制品     | [harbor-desktop-sdk-1.0.208.tgz](vendor/harbor-desktop-sdk-1.0.208.tgz)                      |
+| SDK 制品     | [harbor-desktop-sdk-1.1.0-dev.2.tgz](vendor/harbor-desktop-sdk-1.1.0-dev.2.tgz)                      |
 
 桌面启动需要上表中的任一读取权限。若应用运行期间只剩 `audit.settings/edit`，仍可编辑获准字段，配置值保持隐藏。
 
@@ -59,4 +59,4 @@ corepack pnpm package
 
 开发使用 `corepack pnpm dev`。打包不等于安装和浏览器实操完成。
 
-遵守 [AGENT.md](../../../../../AGENT.md)。独立复制构建见[模块工程](../../../../../docs/independent-management-modules.md)，验证方式见[验证指南](../../../../../docs/testing.md)。
+遵守 [AGENT.md](../../../../AGENT.md)。独立复制构建见[模块工程](../../../../docs/packaging.md)，验证方式见[验证指南](../../../../docs/testing.md)。

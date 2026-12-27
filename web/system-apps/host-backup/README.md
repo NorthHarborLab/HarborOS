@@ -1,6 +1,6 @@
 # Harbor Backup
 
-`@harbor/host-backup@2.0.2` 是 Harbor.Host 的独立桌面应用。[桌面清单](desktop-package.jsonc) 将 `host-backup` 绑定至 `host.backup` 菜单，并启用 `hostBackup`。应用使用本地 [桌面 SDK 1.0.208](vendor/harbor-desktop-sdk-1.0.208.tgz)。
+`@harbor/host-backup@2.0.2` 是 Harbor.Host 的独立桌面应用。[桌面清单](desktop-package.jsonc) 将 `host-backup` 绑定至 `host.backup` 菜单，并启用 `hostBackup`。应用使用本地 [harbor-desktop-sdk-1.0.221.tgz](vendor/harbor-desktop-sdk-1.0.221.tgz)。
 
 ## 核心能力与视图
 

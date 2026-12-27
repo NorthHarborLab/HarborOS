@@ -10,7 +10,7 @@ public sealed record SecretGrantAppInput(
     string AppId);
 
 /// <summary>
-/// 密钥元数据
+/// 供密钥管理界面展示的密钥描述信息
 /// </summary>
 /// <param name="Id">标识</param>
 /// <param name="SecretKey">密钥名</param>
@@ -104,7 +104,7 @@ public sealed record SecretFolderMutationResult(
     int AffectedCount);
 
 /// <summary>
-/// 审计事件
+/// 供管理端检索与核对的单条审计记录
 /// </summary>
 /// <param name="Id">标识</param>
 /// <param name="Category">分类</param>
@@ -127,14 +127,14 @@ public sealed record AuditEventDto(
     long CreatedAtMs);
 
 /// <summary>
-/// 月份索引
+/// 列出存在审计分片的可查询月份
 /// </summary>
 /// <param name="Months">月份列表</param>
 public sealed record AuditMonths(
     string[] Months);
 
 /// <summary>
-/// 月度事件
+/// 返回指定月份内符合筛选条件的一页审计记录
 /// </summary>
 /// <param name="Items">记录</param>
 /// <param name="ActiveMonth">查询月份</param>
@@ -143,7 +143,7 @@ public sealed record AuditPage(
     string ActiveMonth);
 
 /// <summary>
-/// 定时任务
+/// 描述内核调度任务的配置与运行状态
 /// </summary>
 /// <param name="Id">标识</param>
 /// <param name="OwnerAppId">所属软件</param>
@@ -168,7 +168,7 @@ public sealed record CronJobDto(
     long UpdatedAtMs);
 
 /// <summary>
-/// 执行历史
+/// 表示一次定时任务运行的结果记录
 /// </summary>
 /// <param name="Id">标识</param>
 /// <param name="JobId">任务标识</param>
@@ -187,7 +187,7 @@ public sealed record CronRunDto(
     long DurationMs);
 
 /// <summary>
-/// 任务配置
+/// 创建或更新内核定时任务时提交的配置
 /// </summary>
 /// <param name="Name">名称</param>
 /// <param name="CronExpression">调度表达式</param>
@@ -202,7 +202,7 @@ public sealed record JobInput(
     bool Enabled);
 
 /// <summary>
-/// 通知渠道
+/// 描述通知的投递渠道及启用状态
 /// </summary>
 /// <param name="Id">标识</param>
 /// <param name="Name">名称</param>
@@ -227,7 +227,7 @@ public sealed record NotificationChannelDto(
     string? SettingsJson = null);
 
 /// <summary>
-/// 渠道配置
+/// 新建或修改通知渠道时提交的参数
 /// </summary>
 /// <param name="Name">名称</param>
 /// <param name="Kind">类型</param>
@@ -326,7 +326,7 @@ public sealed record TelegramSendMessagePayload(
     [property: System.Text.Json.Serialization.JsonPropertyName("text")] string Text);
 
 /// <summary>
-/// 测试通知
+/// 向选定渠道发送测试消息的请求
 /// </summary>
 /// <param name="Title">标题</param>
 /// <param name="Body">正文</param>
@@ -337,7 +337,7 @@ public sealed record NotificationInput(
     string Severity);
 
 /// <summary>
-/// 收件箱消息
+/// 当前账号收件箱中的单条通知记录
 /// </summary>
 /// <param name="Id">标识</param>
 /// <param name="Severity">级别</param>
@@ -356,7 +356,7 @@ public sealed record InboxMessageDto(
     long CreatedAtMs);
 
 /// <summary>
-/// 收件箱快照
+/// 返回当前账号可见的一页收件箱通知
 /// </summary>
 /// <param name="Items">记录</param>
 /// <param name="UnreadCount">未读数量</param>
@@ -365,7 +365,7 @@ public sealed record InboxPage(
     int UnreadCount);
 
 /// <summary>
-/// 模型供应商
+/// 描述内核可调用的 AI 服务供应商
 /// </summary>
 /// <param name="Id">标识</param>
 /// <param name="Name">名称</param>
@@ -386,7 +386,7 @@ public sealed record AiProviderDto(
     string? MetadataJson = null);
 
 /// <summary>
-/// 供应商配置
+/// 注册或更新上游模型服务的配置参数
 /// </summary>
 /// <param name="Name">名称</param>
 /// <param name="Protocol">协议</param>
@@ -403,7 +403,7 @@ public sealed record ProviderInput(
     string? MetadataJson = null);
 
 /// <summary>
-/// 模型路由
+/// 描述模型请求与上游服务之间的映射
 /// </summary>
 /// <param name="Id">标识</param>
 /// <param name="ProviderId">供应商标识</param>
@@ -428,7 +428,7 @@ public sealed record AiModelDto(
     string? MetadataJson = null);
 
 /// <summary>
-/// 模型配置
+/// 注册或修改可用模型时提交的参数
 /// </summary>
 /// <param name="ProviderId">供应商标识</param>
 /// <param name="LogicalName">逻辑名称</param>
@@ -449,7 +449,7 @@ public sealed record ModelInput(
     string? MetadataJson = null);
 
 /// <summary>
-/// 路由配置
+/// 配置模型请求的上游选择规则
 /// </summary>
 /// <param name="Providers">供应商集合</param>
 /// <param name="Models">模型集合</param>
@@ -721,7 +721,7 @@ public sealed record AiCliExtensionLifecycleResultDto(
     string? ReviewId);
 
 /// <summary>
-/// 推理开销
+/// 记录本次模型推理消耗的资源用量
 /// </summary>
 /// <param name="Id">标识</param>
 /// <param name="CallerSource">调用方</param>
@@ -748,7 +748,7 @@ public sealed record AiInvocationDto(
     long CreatedAtMs);
 
 /// <summary>
-/// 调用账本
+/// 用于核算模型调用成本的使用记录
 /// </summary>
 /// <param name="Items">记录</param>
 /// <param name="TotalCostDecimal">总费用</param>
@@ -757,7 +757,7 @@ public sealed record AiLedger(
     string TotalCostDecimal);
 
 /// <summary>
-/// 对话消息
+/// 表示发送给对话模型的一条上下文消息
 /// </summary>
 /// <param name="Role">角色</param>
 /// <param name="Content">内容</param>
@@ -766,7 +766,7 @@ public sealed record AiChatMessageInput(
     string Content);
 
 /// <summary>
-/// 调试请求
+/// 通过内核调试模型调用时提交的参数
 /// </summary>
 /// <param name="ModelLogicalName">逻辑模型</param>
 /// <param name="Messages">消息序列</param>
@@ -777,7 +777,7 @@ public sealed record ChatInput(
     double? Temperature);
 
 /// <summary>
-/// 调试结果
+/// 返回模型调试调用的响应信息
 /// </summary>
 /// <param name="ModelLogicalName">逻辑模型</param>
 /// <param name="Reply">回复</param>
@@ -814,14 +814,14 @@ public sealed record UpstreamResponse(
     UpstreamUsage Usage);
 
 /// <summary>
-/// 上游候选
+/// 可用于处理当前模型请求的上游目标
 /// </summary>
 /// <param name="Message">候选消息</param>
 public sealed record UpstreamChoice(
     AiChatMessageInput Message);
 
 /// <summary>
-/// 上游用量
+/// 上游服务返回的令牌消耗统计
 /// </summary>
 /// <param name="PromptTokens">输入令牌数</param>
 /// <param name="CompletionTokens">输出令牌数</param>
@@ -830,7 +830,7 @@ public sealed record UpstreamUsage(
     [property: JsonPropertyName("completion_tokens")] int CompletionTokens);
 
 /// <summary>
-/// 密钥列表
+/// 返回当前查询可见的密钥元数据集合
 /// </summary>
 /// <param name="Items">记录</param>
 /// <param name="Folders">可选文件夹相对路径列表</param>
@@ -839,14 +839,14 @@ public sealed record SecretList(
     string[]? Folders = null);
 
 /// <summary>
-/// 任务列表
+/// 返回已配置的内核定时任务集合
 /// </summary>
 /// <param name="Items">记录</param>
 public sealed record JobList(
     CronJobDto[] Items);
 
 /// <summary>
-/// 执行列表
+/// 返回定时任务的历史运行记录集合
 /// </summary>
 /// <param name="Items">记录</param>
 public sealed record RunList(

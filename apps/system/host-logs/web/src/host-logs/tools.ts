@@ -1,3 +1,4 @@
+import { copyTextToClipboard, clipboardMessage } from "@harbor/desktop-sdk";
 import type { DesktopHostToolchain, DesktopHostRegistry } from "@harbor/desktop-sdk";
 
 const categories: Record<string, string> = {
@@ -43,21 +44,5 @@ export function registrySummary(entry: DesktopHostRegistry) {
 }
 
 export async function copyPath(path: string) {
-  try {
-    await navigator.clipboard.writeText(path);
-  } catch {
-    // 跨源窗口可能无权使用异步剪贴板。
-    const input = document.createElement("textarea");
-    input.value = path;
-    input.readOnly = true;
-    const focus = document.activeElement;
-    document.body.append(input);
-    try {
-      input.select();
-      if (!document.execCommand("copy")) throw new Error("剪贴板不可用");
-    } finally {
-      input.remove();
-      if (focus instanceof HTMLElement) focus.focus();
-    }
-  }
+  if (!(await copyTextToClipboard(path))) throw new Error(clipboardMessage("copyFailed"));
 }

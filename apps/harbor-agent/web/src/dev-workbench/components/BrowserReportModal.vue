@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { desktopLocale } from "@harbor/desktop-sdk";
 import type { DesktopDevBrowserReport } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { onBeforeUnmount, ref, watch } from "vue";
@@ -46,7 +47,7 @@ function save(kind: "screenshot" | "download") {
       <div class="summary">
         <span
           >网络请求 {{ report.network.requests }} 次 ·
-          {{ report.network.bytes.toLocaleString() }} 字节</span
+          {{ report.network.bytes.toLocaleString(desktopLocale) }} 字节</span
         >
         <span
           >已拦截 {{ report.network.blocked }} 次 · 网络错误 {{ report.network.errors }} 次</span

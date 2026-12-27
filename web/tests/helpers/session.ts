@@ -60,6 +60,27 @@ export async function installSessionRoutes(
   page: Page | BrowserContext,
   account: MockAccount = primary,
 ) {
+  // 当前微内核从启动状态、账号和已安装应用目录构造桌面会话
+  await page.route("**/api/auth/bootstrap-status", (route) => json(route, { initialized: true }));
+  await page.route("**/api/desktop/inbox**", (route) => json(route, { items: [], unreadCount: 0 }));
+  await page.route(/\/api\/host\/desktop\/(?:audio|wifi)/, (route) =>
+    json(route, { available: false }),
+  );
+  await page.route(/\/api\/system\/(?:status|settings|tpm\/status)$/, (route) => json(route, {}));
+  await page.route("**/api/auth/me", (route) =>
+    json(route, {
+      ...account,
+      isAdmin: false,
+      allowSudo: false,
+      sudoActive: false,
+      totpEnabled: false,
+      allowedAppIds: fixtureCatalog.apps.map((app) => app.id),
+    }),
+  );
+  await page.route("**/api/auth/profile", (route) =>
+    json(route, { ...account, email: "fixture@example.test", hasAvatar: false }),
+  );
+  await page.route("**/api/desktop/catalog**", (route) => json(route, fixtureCatalog));
   await page.route("**/api/identity/auth/capabilities", (route) =>
     json(route, {
       webPasswordlessEnabled: false,
@@ -104,22 +125,24 @@ export async function installSessionRoutes(
       ? json(route, dictionary)
       : json(route, { code: "dictionary_not_found", message: "枚举字典不存在" }, 404);
   });
-  await page.route("**/api/identity/desktop/versions", (route) =>
+  await page.route(/\/api\/(?:identity\/desktop\/versions|desktop\/events\/versions)/, (route) =>
     json(route, { version: 1, cursor: "0", resources: [], versions: [] }),
   );
-  await page.route("**/api/identity/desktop/events?**", (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "text/event-stream",
-      body: `data: ${JSON.stringify({
-        version: 1,
-        eventId: "desktop-heartbeat",
-        cursor: "0",
-        type: "heartbeat",
-        occurredAt: "2026-10-14T00:00:00Z",
-        resources: [],
-      })}\n\n`,
-    }),
+  await page.route(
+    /\/api\/(?:identity\/desktop\/events|(?:desktop|system)\/events\/stream)/,
+    (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "text/event-stream",
+        body: `data: ${JSON.stringify({
+          version: 1,
+          eventId: "desktop-heartbeat",
+          cursor: "0",
+          type: "heartbeat",
+          occurredAt: "2026-10-14T00:00:00Z",
+          resources: [],
+        })}\n\n`,
+      }),
   );
   const accounts = sessionStorageByAccount.get(page) ?? new Map<string, MockDesktopStorage>();
   sessionStorageByAccount.set(page, accounts);
@@ -129,6 +152,32 @@ export async function installSessionRoutes(
   };
   accounts.set(account.id, storage);
   const desktopStorageRows = storage.rows;
+  await page.route(/\/api\/desktop\/storage(?:\?|$)/, (route) =>
+    json(route, {
+      entries: Array.from(desktopStorageRows.values(), (item) => ({
+        ...item,
+        valueJson: JSON.stringify(item.value),
+      })),
+    }),
+  );
+  await page.route("**/api/desktop/storage/mutate", (route) => {
+    const { mutations } = route.request().postDataJSON() as {
+      mutations: Array<{ appId: string; key: string; valueJson?: string }>;
+    };
+    for (const item of mutations) {
+      const key = item.appId + "\u0000" + item.key;
+      if (!item.valueJson) desktopStorageRows.delete(key);
+      else
+        desktopStorageRows.set(key, {
+          appId: item.appId,
+          key: item.key,
+          value: JSON.parse(item.valueJson),
+          revision: (desktopStorageRows.get(key)?.revision ?? 0) + 1,
+          expiresAt: null,
+        });
+    }
+    return json(route, { applied: mutations.length, updatedAt: new Date().toISOString() });
+  });
   await page.route("**/api/identity/auth/desktop-storage/mutate?**", (route) => {
     const body = route.request().postDataJSON() as { operations?: DesktopStorageMutation[] };
     const operations = Array.isArray(body?.operations) ? body.operations : [];

@@ -47,12 +47,12 @@ internal sealed class Job(long owner, string target, string action)
     private readonly Queue<JsonObject> lines = new();
 
     /// <summary>
-    /// 开始时间
+    /// 后台作业开始执行的时间
     /// </summary>
     private readonly DateTimeOffset start = DateTimeOffset.UtcNow;
 
     /// <summary>
-    /// 结束时间
+    /// 作业退出时记录的完成时间
     /// </summary>
     private DateTimeOffset? end;
 
@@ -62,7 +62,7 @@ internal sealed class Job(long owner, string target, string action)
     private int seq;
 
     /// <summary>
-    /// 进程退出码
+    /// 执行作业的子进程返回的退出状态
     /// </summary>
     private int? exit;
 
@@ -72,7 +72,7 @@ internal sealed class Job(long owner, string target, string action)
     private string? error;
 
     /// <summary>
-    /// 是否已完成
+    /// 指示作业是否已经结束, 不代表执行成功
     /// </summary>
     internal bool Done
     {

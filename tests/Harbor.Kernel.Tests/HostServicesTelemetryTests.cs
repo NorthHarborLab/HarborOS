@@ -8,7 +8,7 @@ using Xunit;
 namespace Harbor.Kernel.Tests;
 
 /// <summary>
-/// 验证宿主机 systemd 批量遥测解析、CPU 差分采样与活跃内存汇总接口
+/// 验证宿主机 systemd 批量遥测解析, CPU 差分采样与活跃内存汇总接口
 /// </summary>
 public sealed class HostServicesTelemetryTests : IDisposable
 {
@@ -35,7 +35,7 @@ public sealed class HostServicesTelemetryTests : IDisposable
     }
 
     /// <summary>
-    /// 验证批量 systemctl show 解析能够正确提取 PID、内存、CPU 并过滤哨兵值及回填自启状态
+    /// 验证批量 systemctl show 解析能够正确提取 PID, 内存, CPU 并过滤哨兵值及回填自启状态
     /// </summary>
     [Fact]
     public void ParseBatchShowOutputExtractsTelemetryAndFiltersSentinels()
@@ -108,7 +108,7 @@ public sealed class HostServicesTelemetryTests : IDisposable
     }
 
     /// <summary>
-    /// 验证宿主机服务列表接口返回真实 PID、内存占用及非零活跃内存汇总
+    /// 验证宿主机服务列表接口返回真实 PID, 内存占用及非零活跃内存汇总
     /// </summary>
     /// <returns>异步测试任务</returns>
     [Fact]
@@ -132,6 +132,7 @@ public sealed class HostServicesTelemetryTests : IDisposable
 
         var client = app.GetTestClient();
         client.BaseAddress = new Uri("http://localhost:81/api/");
+        client.DefaultRequestHeaders.Add("Origin", "http://localhost:81");
         using var bootstrap = await client.PostAsync(
             "auth/bootstrap",
             new StringContent("""{"username":"admin","displayName":"OS Admin","password":"password123"}""", Encoding.UTF8, "application/json"));

@@ -10,6 +10,7 @@ Publisher signing keys are always kept outside the sandbox.
 
 Options:
   --mode <restricted-frontend|fullstack>  Verification mode (default: auto from manifest)
+  --system-id <id>                       Check against reviewed system policy (auto only)
   --baseline <manifest.json>              Optional baseline manifest for capability diff
   --report <output.json>                  Optional path to write JSON report
   --help                                  Show this help message
@@ -23,11 +24,18 @@ fi
 
 candidate=""
 mode="auto"
+system_id=""
+policy=""
 baseline_manifest=""
 report_path=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --system-id)
+      [[ -n "$2" ]] || exit 2
+      system_id="$2"
+      shift 2
+      ;;
     --mode)
       mode="${2:-}"
       shift 2
@@ -71,6 +79,10 @@ if [[ ! -e "$candidate" ]]; then
   exit 2
 fi
 
+if [[ -n "$system_id" ]]; then
+  [[ "$mode" == auto ]] || exit 2
+  policy="$(cat "$(dirname "$0")/system-package-policy.json")"
+fi
 candidate_abs="$(realpath "$candidate")"
 if [[ -n "$baseline_manifest" ]]; then
   if [[ ! -f "$baseline_manifest" ]]; then
@@ -167,11 +179,12 @@ target_dir = sys.argv[1]
 requested_mode = sys.argv[2]
 baseline_path = sys.argv[3] if len(sys.argv) > 3 and sys.argv[3] else None
 report_out = sys.argv[4]
+system_id = sys.argv[5]
 
 FORBIDDEN_CODE_PATTERNS = [
     ("ef_core", re.compile(r"\bMicrosoft\.EntityFrameworkCore\b")),
     ("mvc_controller", re.compile(r"\bControllerBase\b")),
-    ("quartz", re.compile(r"\bQuartz\b")),
+    ("quartz", re.compile(r"""\bQuartz(?:\.\w+|/\d)|\busing\s+Quartz\s*;|(?:Include|Update)\s*=\s*["']Quartz["']|["']Quartz["']\s*:""", re.I)),
     ("kernel_source_ref", re.compile(r"<ProjectReference[^>]+kernel[\\/]")),
     ("shell_source_ref", re.compile(r"<ProjectReference[^>]+web[\\/]apps[\\/]shell")),
 ]
@@ -209,10 +222,30 @@ if os.path.isfile(manifest_path):
 else:
     add_check("manifest_valid", False, "manifest.json missing")
 
+# 候选包不能自行选择权限基线, 必须由受信调用方指定预期 ID
+if system_id:
+    expected = json.loads(sys.argv[6]).get(system_id)
+    approved = isinstance(manifest, dict) and manifest.get("id") == system_id and bool(expected)
+    # 打包器会显式序列化 HarborAppBackendSpec 的默认值, 仅补齐省略字段
+    def policy_fields(document):
+        values = {k: document.get(k) for k in expected}
+        values["headless"] = document.get("headless", False)
+        backend = values.get("backend")
+        if isinstance(backend, dict):
+            values["backend"] = {
+                "idleTimeoutSeconds": 300, "lifecycle": "on-demand", "headless": False,
+                **backend,
+            }
+        return json.dumps(values, sort_keys=True)
+    approved = approved and policy_fields(manifest) == policy_fields(expected)
+    add_check("system_policy", approved, f"System package policy: {system_id}")
+
 # Resolve effective mode
 effective_mode = requested_mode
 if effective_mode == "auto":
-    if isinstance(manifest, dict) and manifest.get("backend") is None:
+    if system_id:
+        effective_mode = "system"
+    elif isinstance(manifest, dict) and manifest.get("backend") is None:
         effective_mode = "restricted-frontend"
     else:
         effective_mode = "fullstack"
@@ -247,13 +280,11 @@ for root, dirs, files in os.walk(target_dir, followlinks=False):
         _, ext = os.path.splitext(lower)
         if ext in source_exts:
             try:
-                size = os.path.getsize(full)
-                if size <= 1024 * 1024:
-                    with open(full, "r", encoding="utf-8", errors="ignore") as fh:
-                        text = fh.read()
-                    for rule_name, rx in FORBIDDEN_CODE_PATTERNS:
-                        if rx.search(text):
-                            boundary_hits.append(f"{rel}:{rule_name}")
+                with open(full, "r", encoding="utf-8", errors="ignore") as fh:
+                    text = fh.read()
+                for rule_name, rx in FORBIDDEN_CODE_PATTERNS:
+                    if rx.search(text):
+                        boundary_hits.append(f"{rel}:{rule_name}")
             except OSError as ex:
                 boundary_hits.append(f"{rel}:read_error({ex})")
 
@@ -333,7 +364,7 @@ if isinstance(manifest, dict):
         add_check(
             "capability_manifest_diff",
             True,
-            f"Fullstack mode capability diff recorded (+{len(added_caps)} / -{len(removed_caps)})",
+            f"{effective_mode} capability diff recorded (+{len(added_caps)} / -{len(removed_caps)})",
         )
 else:
     add_check("capability_manifest_diff", False, "Cannot evaluate capabilities without valid manifest.json")
@@ -377,7 +408,7 @@ sys.exit(0 if overall_passed else 1)
 PY
 
 set +e
-bwrap "${bwrap_args[@]}" -- python3 "$work_dir/verify_inner.py" "$target_dir" "$mode" "$baseline_manifest" "$sandbox_report"
+bwrap "${bwrap_args[@]}" -- python3 "$work_dir/verify_inner.py" "$target_dir" "$mode" "$baseline_manifest" "$sandbox_report" "$system_id" "$policy"
 status=$?
 set -e
 

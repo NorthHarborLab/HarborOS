@@ -6,7 +6,7 @@ using System.Text;
 namespace Harbor.HostBridge;
 
 /// <summary>
-/// 批量采集宿主机 systemd 服务单元状态、PID、内存占用、实时 CPU 使用率及 Unit 详情配置
+/// 批量采集宿主机 systemd 服务单元状态, PID, 内存占用, 实时 CPU 使用率及 Unit 详情配置
 /// </summary>
 public sealed class HostSystemdInspector
 {

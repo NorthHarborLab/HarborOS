@@ -734,7 +734,7 @@ internal sealed class HostStorageDependencyGraph
     /// <param name="name">设备短名</param>
     /// <param name="parentDiskName">父整盘名称</param>
     /// <param name="partNumber">分区号</param>
-    /// <param name="dmUuid">Device Mapper UUID</param>
+    /// <param name="dmUuid">设备映射器标识 (Device Mapper UUID)</param>
     /// <returns>类型标签字符串</returns>
     private static string ClassifyNodeKind(
         string sysDir,

@@ -202,8 +202,8 @@ public sealed partial class KernelSdkSocketHost
         try
         {
             var execReq = JsonSerializer.Deserialize(startJson, Sdk.HarborSdkHostExecRequest) ?? throw new JsonException("Invalid process start payload");
-            var uid = ExecutionUid(ctx, identity.AppId, execReq.RunAsCallerUid, allowLastCaller: true);
-            var caller = supervisor.CallerOrLast(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+            var uid = ExecutionUid(ctx, identity.AppId, execReq.RunAsCallerUid);
+            var caller = supervisor.ResolveCaller(identity.AppId, ctx.Request.Headers);
             var executable = ResolveExecutablePath(execReq.Executable, caller);
             var cwd = string.IsNullOrWhiteSpace(execReq.WorkingDirectory) ? identity.DataDirectory : execReq.WorkingDirectory;
             var env = new Dictionary<string, string>(StringComparer.Ordinal);

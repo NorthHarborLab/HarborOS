@@ -1,3 +1,5 @@
+import { computed } from "vue";
+import { desktopLocale } from "@harbor/desktop-sdk";
 import type { CoalescedSessionBlock } from "../definitions/types";
 type ObjectFields = Record<string, unknown>;
 function fields(value: unknown): ObjectFields {
@@ -13,7 +15,7 @@ function number(value: unknown) {
   if (typeof value === "string" && /^\d+$/u.test(value)) value = Number(value);
   return typeof value === "number" && Number.isSafeInteger(value) ? value : undefined;
 }
-const counts = new Intl.NumberFormat("zh-CN");
+const counts = computed(() => new Intl.NumberFormat(desktopLocale.value));
 export function statusName(raw: unknown) {
   switch (text(raw).toLowerCase().replaceAll("_", "")) {
     case "pending":
@@ -64,12 +66,12 @@ function usageDetails(source: ObjectFields) {
   const recent = number(last.totalTokens);
   const summary =
     used !== undefined && size && size > 0
-      ? `上下文 ${counts.format(used)} / ${counts.format(size)}`
+      ? `上下文 ${counts.value.format(used)} / ${counts.value.format(size)}`
       : recent !== undefined
-        ? `最近 ${counts.format(recent)} tokens`
+        ? `最近 ${counts.value.format(recent)} tokens`
         : "";
   const items = entries.flatMap(([label, n]) =>
-    n === undefined || n < 0 ? [] : [{ label, value: counts.format(n) }],
+    n === undefined || n < 0 ? [] : [{ label, value: counts.value.format(n) }],
   );
   const receipt = fields(source.receipt);
   const call = text(receipt.invocationId);
@@ -161,7 +163,7 @@ export function activity(block: CoalescedSessionBlock) {
         : statusName(data.status),
     truncated: data.truncated === true,
     server: text(data.server),
-    duration: duration !== undefined && duration >= 0 ? counts.format(duration) + " ms" : "",
+    duration: duration !== undefined && duration >= 0 ? counts.value.format(duration) + " ms" : "",
     exit: exit !== undefined ? "退出码 " + exit : "",
     failed: (exit !== undefined && exit !== 0) || statusName(data.status) === "失败",
   };

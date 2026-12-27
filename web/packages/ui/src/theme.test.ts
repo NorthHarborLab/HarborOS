@@ -32,12 +32,9 @@ describe("desktop theme tokens and accent adaptation", () => {
     expect(resolveAccentColor("invalid", "dark")).toBe("#60CDFF");
   });
 
-  it("uses white text for light-mode blues and presets, and black text for dark presets", () => {
+  it("maximizes text contrast, including mid-tone custom colors", () => {
     for (const light of [
       "#0067C0",
-      "#2674df",
-      "#1677ff",
-      "#0078d4",
       "#7c3aed",
       "#0f766e",
       "#be185d",
@@ -46,7 +43,7 @@ describe("desktop theme tokens and accent adaptation", () => {
     ]) {
       expect(accentForeground(light), light).toBe("#ffffff");
     }
-    for (const dark of ["#60CDFF", "#B492FF", "#4CD4C8", "#FF85B3", "#FFA36C", "#A3B1C2"]) {
+    for (const dark of ["#1677ff", "#2674df", "#777777", "#0078d4", "#60CDFF", "#B492FF", "#4CD4C8", "#FF85B3", "#FFA36C", "#A3B1C2"]) {
       expect(accentForeground(dark), dark).toBe("#000000");
     }
   });

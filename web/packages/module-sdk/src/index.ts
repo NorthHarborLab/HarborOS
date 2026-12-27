@@ -5,6 +5,8 @@ export * from "@desktop/ui/dateTime";
 export * from "@desktop/ui/cron";
 export * from "@desktop/ui/formatters";
 export * from "@desktop/ui/clipboard";
+export * from "@desktop/ui/locale";
+export { createFallbackUuid } from "@desktop/core/id";
 export * from "@desktop/ui/useNavigationHistory";
 
 export type {

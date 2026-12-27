@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import type { DesktopEnumDictionary, DesktopEnumDictionaryEntry } from "@desktop/contracts";
 
 interface SeedGroup {
@@ -13,11 +12,15 @@ interface SeedGroup {
   }>;
 }
 
-const source = readFileSync(
-  new URL("../../../../src/hosts/Harbor.Workbench/enum-dictionaries.json", import.meta.url),
-  "utf8",
-);
-const seeds = JSON.parse(source) as SeedGroup[];
+// 版本化测试夹具只需本仓库的契约, 可在独立检出环境执行
+const seeds: SeedGroup[] = [
+  { key: "enum.audit-export-status", name: "导出状态", items: [{ value: "published", label: "已发布", color: "success", description: null, sort: 1 }] },
+  { key: "enum.security-phase", name: "认证阶段", items: [{ value: "pre-auth", label: "认证前", color: "info", description: null, sort: 1 }] },
+  { key: "enum.customer-business-value", name: "发放状态", items: [{ value: "released", label: "已发放", color: "success", description: null, sort: 1 }] },
+  { key: "enum.storage-entry-status", name: "存储状态", items: [{ value: "ready", label: "已就绪", color: "success", description: null, sort: 1 }] },
+  { key: "enum.default-state", name: "默认状态", items: [{ value: "false", label: "非默认", color: "neutral", description: null, sort: 1 }] },
+  { key: "enum.configuration-value-type", name: "配置类型", items: [{ value: "decimal", label: "小数", color: "info", description: null, sort: 1 }] },
+];
 const dictionaries = new Map<string, DesktopEnumDictionary>();
 const colors: readonly DesktopEnumDictionaryEntry["color"][] = [
   "danger",
@@ -28,7 +31,6 @@ const colors: readonly DesktopEnumDictionaryEntry["color"][] = [
   "warning",
 ];
 
-// Browser fixtures share the module's initial data with the EF initializer
 for (const seed of seeds.filter((group) => group.key.startsWith("enum."))) {
   if (dictionaries.has(seed.key)) {
     throw new Error(`重复的枚举分组: ${seed.key}`);

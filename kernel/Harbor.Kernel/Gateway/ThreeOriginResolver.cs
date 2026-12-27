@@ -94,7 +94,7 @@ public static class ThreeOriginResolver
             ? "http"
             : context.Request.Scheme.ToLowerInvariant();
         var hostOnly = string.IsNullOrWhiteSpace(context.Request.Host.Host)
-            ? "127.0.0.1"
+            ? throw new BadHttpRequestException("Host is required")
             : context.Request.Host.Host;
         var shellPort = context.Request.Host.Port ?? options.ShellPort;
 

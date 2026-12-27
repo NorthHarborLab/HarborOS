@@ -42,7 +42,7 @@ public sealed class SystemPackageSeeder
     private readonly HpkgPackageInstaller _installer;
 
     /// <summary>
-    /// 日志记录器
+    /// 记录系统软件包初始化和更新失败的原因
     /// </summary>
     private readonly ILogger<SystemPackageSeeder> _logger;
 

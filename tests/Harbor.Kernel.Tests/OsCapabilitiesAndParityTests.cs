@@ -208,11 +208,11 @@ public sealed class OsCapabilitiesAndParityTests : IAsyncDisposable
     private async Task StartClusterAsync()
     {
         var socketPath = Path.Combine(_tempDir, "host-agent.sock");
-        _hostAgent = new HostAgentServer(socketPath);
+        _hostAgent = new HostAgentServer(socketPath, authTokenFile: socketPath + ".token");
         await _hostAgent.StartAsync();
 
         _app = await KernelApplication.BuildInitializedAsync(
-            [],
+            ["--Harbor:HostAgentAuthTokenFile=" + _hostAgent.AuthTokenFile],
             opts =>
             {
                 opts.DataDirectory = Path.Combine(_tempDir, "data");
@@ -225,6 +225,7 @@ public sealed class OsCapabilitiesAndParityTests : IAsyncDisposable
 
         _client = _app.GetTestClient();
         _client.BaseAddress = new Uri("http://localhost:81/api/");
+        _client.DefaultRequestHeaders.Add("Origin", "http://localhost:81");
         _client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
         var bootstrap = await PostJsonAsync(

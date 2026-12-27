@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { desktopLocale } from "@harbor/desktop-sdk";
 import type {
   DesktopBucketSummary,
   DesktopLocalFileIndexStatus,
@@ -160,7 +161,7 @@ function isBucketActive(bucketKey: string): boolean {
         <template v-if="indexStatus">
           <span v-if="!sudoMode" class="lf-mono">~/.harbor</span>
           <span v-if="!sudoMode"> · </span>
-          {{ indexStatus.totalEntries.toLocaleString() }} 条 ·
+          {{ indexStatus.totalEntries.toLocaleString(desktopLocale) }} 条 ·
           {{ formatBytes(indexStatus.databaseBytes) }}
           <span v-if="indexStatus.scanningCount > 0"> · 扫描中</span>
         </template>

@@ -3,7 +3,7 @@
   "id": "harbor-apiman",
   "name": "Harbor ApiMan",
   "description": "管理接口集合与环境变量，调试 HTTP、SSE 和 WebSocket，导入导出 .http 文件",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "icon": "harbor:api-client",
   "webEntry": "index.html",
   "defaultSize": { "width": 1180, "height": 760 },

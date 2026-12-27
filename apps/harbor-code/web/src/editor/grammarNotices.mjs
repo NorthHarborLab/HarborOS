@@ -30,9 +30,9 @@ function runtimeAssets() {
 export default {
   name: "harbor-editor-grammar-notices",
   resolveId(id, importer) {
-    if (id === "./materialAssets" && importer?.split("?")[0].endsWith("/extensions/center.ts"))
+    if (id === "virtual:harbor-code/materialAssets" && importer?.split("?")[0].endsWith("/extensions/center.ts"))
       return "\0" + material;
-    if (id === "./pythonStdlib" && importer?.split("?")[0].endsWith("/helpers/pyrightClient.ts"))
+    if (id === "virtual:harbor-code/pythonStdlib" && importer?.split("?")[0].endsWith("/helpers/pyrightClient.ts"))
       return "\0" + stdlib;
   },
   load(id) {

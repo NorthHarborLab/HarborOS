@@ -12,11 +12,11 @@
 | 启动权限    | `storage.local-file/read`                                               |
 | 可选动作    | `create`、`edit`、`delete`、`move`、`copy`、`chmod`、`index`、`storage.file/read`、`storage.bucket/read`、`storage.bucket/edit` |
 | 能力声明    | `storageManagement: "local-files"`、`bucketStorage: "full"`             |
-| SDK 制品    | [harbor-desktop-sdk-1.0.212.tgz](vendor/harbor-desktop-sdk-1.0.212.tgz) |
+| SDK 制品    | [harbor-desktop-sdk-1.0.226.tgz](vendor/harbor-desktop-sdk-1.0.226.tgz) |
 
 Harbor File 同时支持浏览宿主机本机目录与已授权的云端逻辑桶（`bucket://<bucketKey>/<folderId?>`）：左侧「云端存储桶」与「磁盘与挂载」视图可直接挂载和切换逻辑桶，支持 Range 206 音视频流式预览、文本在线编辑、8 MiB 原生分片续传、单文件/多选即时流式 ZIP 下载、可控短期分享链接、远端对象只读缓存状态查看与一键清空，以及跨卷剪贴板粘贴触发服务端 `local <-> bucket` 后台流式直传。
 
-[本机文件接口](../../../../../docs/storage-service.md#本机文件)为音视频提供默认 15 分钟的签名预览票据。播放器用 HTTP Range 请求所需片段，下载使用独立票据。
+[本机文件接口](../../../docs/database.md)为音视频提供默认 15 分钟的签名预览票据。播放器用 HTTP Range 请求所需片段，下载使用独立票据。
 
 ## 删除与还原
 

@@ -597,7 +597,7 @@ internal sealed partial class HostLocalFileExecutor
     }
 
     /// <summary>
-    /// 在重命名、移动或删除前拒绝包含隐私盲区后代的目录操作
+    /// 在重命名, 移动或删除前拒绝包含隐私盲区后代的目录操作
     /// </summary>
     /// <param name="path">待修改路径</param>
     /// <param name="ct">取消信号</param>

@@ -17,7 +17,7 @@
 | 启动权限    | `host.service/read`                                                     |
 | 可选动作    | `host.service/control`                                                  |
 | 能力声明    | `hostServices: true`                                                    |
-| SDK 制品    | [harbor-desktop-sdk-1.0.208.tgz](vendor/harbor-desktop-sdk-1.0.208.tgz) |
+| SDK 制品    | [harbor-desktop-sdk-1.0.221.tgz](vendor/harbor-desktop-sdk-1.0.221.tgz) |
 
 ## 命令
 

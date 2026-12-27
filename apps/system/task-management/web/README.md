@@ -6,7 +6,7 @@
 
 管理注册执行器、固定周期/Cron、时区、参数、启停和手动运行。不能指定任意 URL；revision 与 appliedRevision 分开，远程执行按至少一次调用设计。
 
-相关业务见[Tasks 说明](../../../../../src/services/Harbor.Tasks/README.md)。权限、并发和持久化以服务端实际结果为准。
+相关业务见[Tasks 说明](../../../../docs/packaging.md)。权限、并发和持久化以服务端实际结果为准。
 
 ## 清单与权限
 
@@ -18,7 +18,7 @@
 | 启动权限模式 | `all`                                                                                                                                                                                 |
 | 启动权限     | `task.schedule/read`                                                                                                                                                                  |
 | 可选动作     | `task.schedule/create`、`task.schedule/edit`、`task.schedule/delete`、`task.schedule/run`、`task.executor/read`、`task.executor/create`、`task.executor/edit`、`task.executor/delete` |
-| SDK 制品     | [harbor-desktop-sdk-1.0.208.tgz](vendor/harbor-desktop-sdk-1.0.208.tgz)                                                                                                               |
+| SDK 制品     | [harbor-desktop-sdk-1.1.0-dev.2.tgz](vendor/harbor-desktop-sdk-1.1.0-dev.2.tgz)                                                                                                               |
 
 能力声明：`scheduledTaskManagement`=`true`。
 
@@ -44,4 +44,4 @@ corepack pnpm package
 
 开发使用 `corepack pnpm dev`。test 未发现用例时记录为无用例，不能仅凭退出码 0 算作测试通过。打包不等于安装和浏览器实操完成。
 
-遵守 [AGENT.md](../../../../../AGENT.md)。独立复制构建见[模块工程](../../../../../docs/independent-management-modules.md)，验证方式见[验证指南](../../../../../docs/testing.md)。
+遵守 [AGENT.md](../../../../AGENT.md)。独立复制构建见[模块工程](../../../../docs/packaging.md)，验证方式见[验证指南](../../../../docs/testing.md)。

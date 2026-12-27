@@ -30,7 +30,7 @@
 | 启动权限模式 | `any`                                                                                        |
 | 启动权限     | `audit.event/read`, `audit.system/read`, `audit.settings/read`                               |
 | 可选动作     | `audit.event/export`, `audit.system/export`, `audit.settings/edit`, `audit.settings/cleanup` |
-| SDK 制品     | [harbor-desktop-sdk-1.0.208.tgz](vendor/harbor-desktop-sdk-1.0.208.tgz)                      |
+| SDK 制品     | [harbor-desktop-sdk-1.0.221.tgz](vendor/harbor-desktop-sdk-1.0.221.tgz)                      |
 
 桌面启动需要上表中的任一读取权限。若应用运行期间只剩 `audit.settings/edit`，仍可编辑获准字段，配置值保持隐藏。
 
@@ -59,4 +59,4 @@ corepack pnpm package
 
 开发使用 `corepack pnpm dev`。打包不等于安装和浏览器实操完成。
 
-遵守 [AGENT.md](../../../../../AGENT.md)。独立复制构建见[模块工程](../../../../../docs/independent-management-modules.md)，验证方式见[验证指南](../../../../../docs/testing.md)。
+遵守 [AGENT.md](../../../AGENT.md)。独立复制构建见[模块工程](../../../docs/packaging.md)，验证方式见[验证指南](../../../docs/testing.md)。

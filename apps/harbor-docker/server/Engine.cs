@@ -180,7 +180,7 @@ internal sealed class Engine(HarborKernelSdkClient sdk)
     }
 
     /// <summary>
-    /// 生成短标识
+    /// 去除摘要算法前缀并截取至多十二个字符供展示
     /// </summary>
     /// <param name="id">资源标识</param>
     /// <returns>不含摘要算法的前十二个字符</returns>

@@ -25,7 +25,7 @@ internal sealed class RedisOperations(AotRedisClient client)
     private static object?[] Items(object? value) => value as object?[] ?? throw new InvalidDataException();
 
     /// <summary>
-    /// 获取版本号
+    /// 查询当前 Redis 服务端版本, 无版本信息时返回空值
     /// </summary>
     /// <returns>服务端版本</returns>
     internal async Task<string?> VersionAsync()

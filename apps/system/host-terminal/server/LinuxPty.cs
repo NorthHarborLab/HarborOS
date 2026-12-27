@@ -17,7 +17,7 @@ internal sealed partial class LinuxPty : IDisposable
     private readonly SafeFileHandle master;
 
     /// <summary>
-    /// 从设备路径
+    /// 供子进程打开的伪终端从设备路径
     /// </summary>
     private readonly string slave;
 
@@ -252,12 +252,12 @@ internal sealed partial class LinuxPty : IDisposable
     internal static string PathOf(SafeFileHandle file) => $"/proc/{Environment.ProcessId}/fd/{file.DangerousGetHandle()}";
 
     /// <summary>
-    /// 关闭主终端
+    /// 释放伪终端主设备的文件描述符
     /// </summary>
     public void Dispose() => master.Dispose();
 
     /// <summary>
-    /// 打开主终端
+    /// 分配伪终端主设备并返回文件描述符
     /// </summary>
     /// <param name="flags">打开标志</param>
     /// <returns>系统调用结果</returns>
@@ -265,7 +265,7 @@ internal sealed partial class LinuxPty : IDisposable
     private static partial int posix_openpt(int flags);
 
     /// <summary>
-    /// 授权从终端
+    /// 为当前进程配置伪终端从设备访问权限
     /// </summary>
     /// <param name="fd">设备描述符</param>
     /// <returns>系统调用结果</returns>
@@ -273,7 +273,7 @@ internal sealed partial class LinuxPty : IDisposable
     private static partial int grantpt(int fd);
 
     /// <summary>
-    /// 解锁从终端
+    /// 允许子进程打开已分配的伪终端从设备
     /// </summary>
     /// <param name="fd">设备描述符</param>
     /// <returns>系统调用结果</returns>
@@ -301,7 +301,7 @@ internal sealed partial class LinuxPty : IDisposable
     private static partial int ioctl(int fd, ulong request, ref ulong value);
 
     /// <summary>
-    /// 读取行规程
+    /// 读取终端当前输入输出控制参数
     /// </summary>
     /// <param name="fd">描述符</param>
     /// <param name="settings">终端属性</param>
@@ -346,7 +346,7 @@ internal sealed partial class LinuxPty : IDisposable
     private static partial int open(string path, int flags);
 
     /// <summary>
-    /// 绑定标准流
+    /// 将终端描述符复制到指定标准流描述符
     /// </summary>
     /// <param name="fd">描述符</param>
     /// <param name="target">标准流编号</param>

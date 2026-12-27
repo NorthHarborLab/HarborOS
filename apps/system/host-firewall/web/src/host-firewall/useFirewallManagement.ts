@@ -1,3 +1,4 @@
+import { operationMessage } from "../operationMessages";
 import {
   createDesktopClient,
   type DesktopHostFirewallPolicy,
@@ -225,7 +226,7 @@ export function useFirewallManagement() {
       if (justExpired) {
         stopCountdownTicker();
         clearCachedRollbackToken();
-        notify("30 秒确认窗口已到期，守护进程正在自动回滚至变更前安全快照…", "error");
+        notify(operationMessage("rollbackTimeout"), "error");
         if (expiryRefreshTimer !== undefined) window.clearTimeout(expiryRefreshTimer);
         expiryRefreshTimer = window.setTimeout(() => {
           void refreshFromServer();
@@ -306,7 +307,7 @@ export function useFirewallManagement() {
 
   function discardDraft(): void {
     draftChains.value = cloneDraftChains(baselineChains.value);
-    notify("已放弃未应用的本地防火墙规则草稿");
+    notify(operationMessage("draftDiscarded"));
   }
 
   function setChainPolicy(chainName: "INPUT" | "OUTPUT", policy: DesktopHostFirewallPolicy): void {
@@ -362,7 +363,7 @@ export function useFirewallManagement() {
       };
     });
     deletingRule.value = undefined;
-    notify(`已从 ${target.chain} 草稿移除规则 #${target.index}（点击“预检并应用变更”后生效）`);
+    notify(operationMessage("ruleRemoved", target.chain, target.index));
     return true;
   }
 
@@ -385,7 +386,7 @@ export function useFirewallManagement() {
   function openPrefilledCreateRule(intent: DesktopPrefillFirewallPortIntent): boolean {
     if (!canRead.value || actionBusy.value || countdown.value.open) return false;
     if (!canMutateRuleInChain("INPUT")) {
-      notify("当前账号缺少防火墙管理权限 (host.firewall/manage)，无法新增放行规则", "error");
+      notify(operationMessage("manageDenied"), "error");
       return false;
     }
     startWithTemplate.value = false;
@@ -487,14 +488,14 @@ export function useFirewallManagement() {
     if (!canMutateRuleInChain(outcome.targetChain) || outcome.validationError) return false;
     const { chains, addedCount } = applyPresetToChains(draftChains.value, outcome);
     if (!addedCount) {
-      notify("规则已存在，无需重复添加");
+      notify(operationMessage("duplicate"));
       editorOpen.value = false;
       return false;
     }
     draftChains.value = chains;
     selectedChain.value = outcome.targetChain;
     editorOpen.value = false;
-    notify(`已将 ${addedCount} 条规则加入草稿，预检并应用后生效`);
+    notify(operationMessage("rulesAdded", addedCount));
     return true;
   }
 
@@ -524,7 +525,7 @@ export function useFirewallManagement() {
       previewResult.value.blockingReasons.length > 0 ||
       !previewResult.value.antiLockoutPassed
     ) {
-      notify("当前变更未通过防自锁死预检，无法直接应用", "error");
+      notify(operationMessage("lockoutCheck"), "error");
       return false;
     }
     actionBusy.value = true;
@@ -598,7 +599,7 @@ export function useFirewallManagement() {
       } else {
         await refreshFromServer();
       }
-      notify("已确认保留新防火墙规则，30 秒自动回滚保护已解除");
+      notify(operationMessage("confirmed"));
       return true;
     } catch (error) {
       if (!isUserCancelledError(error)) {
@@ -631,7 +632,7 @@ export function useFirewallManagement() {
       } else {
         await refreshFromServer();
       }
-      notify("已立即回滚防火墙至变更前的安全规则快照");
+      notify(operationMessage("restored"));
       return true;
     } catch (error) {
       if (!isUserCancelledError(error)) {
@@ -649,7 +650,7 @@ export function useFirewallManagement() {
     try {
       const next = await client.sudo.requestElevation("管理宿主机 iptables 防火墙规则");
       applySudoStatus(next);
-      notify("已开启短时 Sudo 管理员提权");
+      notify(operationMessage("elevated"));
     } catch (error) {
       if (!isUserCancelledError(error)) {
         notify(errorMessage(error, "Sudo 提权失败"), "error");
@@ -665,7 +666,7 @@ export function useFirewallManagement() {
     try {
       const next = await client.sudo.revoke();
       applySudoStatus(next);
-      notify("已退出 Sudo 提权状态");
+      notify(operationMessage("dropped"));
     } catch (error) {
       notify(errorMessage(error, "退出 Sudo 提权失败"), "error");
     } finally {
@@ -681,7 +682,7 @@ export function useFirewallManagement() {
         editorOpen.value = false;
         deletingRule.value = undefined;
         previewModalOpen.value = false;
-        notify("权限刷新失败，请重新打开 Harbor FW", "error");
+        notify(operationMessage("refreshFailed"), "error");
       });
     });
     stopWindowOpened = client.onWindowOpened((params) => {

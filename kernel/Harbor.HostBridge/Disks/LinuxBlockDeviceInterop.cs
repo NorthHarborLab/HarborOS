@@ -902,7 +902,7 @@ internal static class LinuxBlockDeviceInterop
         public ulong StxAttributes;
 
         /// <summary>
-        /// 硬链接数量
+        /// 指向当前块设备节点的硬链接总数
         /// </summary>
         public uint StxNlink;
 
@@ -932,7 +932,7 @@ internal static class LinuxBlockDeviceInterop
         public ulong StxIno;
 
         /// <summary>
-        /// 字节大小
+        /// 由系统文件状态结构返回的字节长度
         /// </summary>
         public ulong StxSize;
 

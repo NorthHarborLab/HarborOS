@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { copyTextToClipboard, clipboardMessage } from "@harbor/desktop-sdk";
 import { computed, ref, watch } from "vue";
 import { Copy } from "lucide-vue-next";
 import type { DesktopHostGateway, DesktopHostGatewayConfigPreview } from "@harbor/desktop-sdk";
@@ -43,7 +44,10 @@ watch(
 
 async function copy(text: string, label: string) {
   try {
-    await navigator.clipboard.writeText(text);
+    if (!(await copyTextToClipboard(text))) {
+      window.alert(clipboardMessage("copyFailed"));
+      return;
+    }
     emit("copied", label + "已复制");
   } catch {
     // 部分桌面 iframe 不允许异步剪贴板写入。

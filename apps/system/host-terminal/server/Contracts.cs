@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace Harbor.Terminal.Server;
 
 /// <summary>
-/// 服务状态
+/// 供桌面探测终端后端可用性的状态快照
 /// </summary>
 /// <param name="State">当前状态</param>
 /// <param name="Version">应用版本</param>
@@ -115,14 +115,14 @@ internal sealed record HostList(
     bool CanManageRemote = true);
 
 /// <summary>
-/// 删除结果
+/// 向调用方报告目标条目是否已经删除
 /// </summary>
 /// <param name="Deleted">删除成功标志</param>
 internal sealed record DeleteResult(
     bool Deleted);
 
 /// <summary>
-/// 凭据选项
+/// 用于选择远程登录凭据的密钥引用
 /// </summary>
 /// <param name="Reference">引用键</param>
 /// <param name="Label">显示名称</param>
@@ -286,7 +286,7 @@ internal sealed record TextFile(
     bool IsTooLarge = false);
 
 /// <summary>
-/// 传输主机
+/// 描述 SFTP 传输所连接的远程主机
 /// </summary>
 /// <param name="Id">主机标识</param>
 /// <param name="Name">主机名称</param>
@@ -322,7 +322,7 @@ internal sealed record SftpHosts(
     bool CanTransfer = true);
 
 /// <summary>
-/// 文件详情
+/// 表示终端文件浏览器中的单个文件或目录
 /// </summary>
 /// <param name="Name">文件名</param>
 /// <param name="FullPath">绝对路径</param>
@@ -347,7 +347,7 @@ internal sealed record Entry(
     bool IsSymlink);
 
 /// <summary>
-/// 目录列表
+/// 返回当前路径下可浏览的文件与子目录
 /// </summary>
 /// <param name="HostId">主机标识</param>
 /// <param name="CurrentPath">当前目录</param>
@@ -373,7 +373,7 @@ internal sealed record Place(
     string Icon);
 
 /// <summary>
-/// 本地工作区
+/// 提供终端文件传输可选择的本地位置
 /// </summary>
 /// <param name="HostName">主机名</param>
 /// <param name="OperatingSystem">操作系统</param>
@@ -464,7 +464,7 @@ internal sealed record LocalList(
     bool Indexed = false);
 
 /// <summary>
-/// 路径导航项
+/// 用于面包屑导航的单级路径与名称
 /// </summary>
 /// <param name="Name">名称</param>
 /// <param name="Path">路径</param>
@@ -527,7 +527,7 @@ internal sealed record Transfer(
     string? Error = null);
 
 /// <summary>
-/// 传输历史
+/// 列出文件传输任务及其执行状态
 /// </summary>
 /// <param name="Items">任务列表</param>
 internal sealed record Transfers(

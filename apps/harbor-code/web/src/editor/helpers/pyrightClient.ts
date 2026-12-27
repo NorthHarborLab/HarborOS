@@ -74,7 +74,7 @@ export function connectPyright(
     } else if (typeof id === "number") calls.get(id)?.(data.result);
   };
   const ready = (async () => {
-    const { default: stdlib } = await import("./pythonStdlib");
+    const { default: stdlib } = await import("virtual:harbor-code/pythonStdlib");
     if (closed) return false;
     const files: Record<string, string> = unpack(stdlib);
     for (const [name, content] of project.sources) files["/project/" + name] = content;

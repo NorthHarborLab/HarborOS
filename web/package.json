@@ -44,7 +44,8 @@
     "build:sdk": "node scripts/build-sdk.mjs",
     "update:module-sdk": "node scripts/update-module-sdk.mjs",
     "test:sdk": "node --test scripts/build-sdk.test.mjs",
-    "test:engineering": "node --test scripts/application-catalog.test.mjs scripts/check-module-boundaries.test.mjs scripts/module-runner-options.test.mjs scripts/build-shell.test.mjs"
+    "check:ui-messages": "node scripts/check-ui-messages.mjs",
+    "test:engineering": "node --test scripts/check-ui-messages.test.mjs scripts/application-catalog.test.mjs scripts/check-module-boundaries.test.mjs scripts/module-runner-options.test.mjs scripts/build-shell.test.mjs"
   },
   "dependencies": {
     "@sqlite.org/sqlite-wasm": "3.53.4-build2",

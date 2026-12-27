@@ -14,7 +14,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@harbor/desktop-sdk": "file:vendor/harbor-desktop-sdk-1.0.222.tgz",
+    "@harbor/desktop-sdk": "file:vendor/harbor-desktop-sdk-1.1.0-dev.2.tgz",
     "lucide-vue-next": "^0.577.0",
     "monaco-editor": "^0.52.2",
     "vue": "^3.5.34"

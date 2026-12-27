@@ -19,7 +19,7 @@
 | 启动权限    | `host.terminal/read`                                                                                                                |
 | 可选动作    | `host.terminal/connect`、`host.remote/manage`、`host.sftp/read`、`host.sftp/write`、`host.sftp/transfer`、`storage.local-file/read` |
 | 能力声明    | `hostTerminal: true`、`hostSftp: true`                                                                                              |
-| SDK 制品    | [harbor-desktop-sdk-1.0.208.tgz](vendor/harbor-desktop-sdk-1.0.208.tgz)                                                             |
+| SDK 制品    | [harbor-desktop-sdk-1.0.221.tgz](vendor/harbor-desktop-sdk-1.0.221.tgz)                                                             |
 
 ## 跨应用 Intent 联动
 

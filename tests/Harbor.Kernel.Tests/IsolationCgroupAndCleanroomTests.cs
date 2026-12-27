@@ -150,6 +150,7 @@ public sealed class IsolationCgroupAndCleanroomTests
             var socketPath = Path.Combine(tempDir, "host-agent.sock");
             var tokenFile = Path.Combine(tempDir, "host-agent.token");
 
+            Assert.Throws<ArgumentNullException>(() => new HostAgentServer(socketPath));
             await using var server = new HostAgentServer(socketPath, allowedUids: null, authTokenFile: tokenFile);
             await server.StartAsync();
 
@@ -230,10 +231,10 @@ public sealed class IsolationCgroupAndCleanroomTests
         try
         {
             var socketPath = Path.Combine(tempDir, "cleanroom-agent.sock");
-            await using var server = new HostAgentServer(socketPath);
+            await using var server = new HostAgentServer(socketPath, authTokenFile: socketPath + ".token");
             await server.StartAsync();
 
-            var client = new UnixSocketHostClient(socketPath);
+            var client = UnixSocketHostClient.CreateFromTokenFile(socketPath, server.AuthTokenFile);
             var script = hostMarkerPath is not null
                 ? $"printf 'PWD=%s\\nHOME=%s\\nMCP=%s\\n' \"$(pwd)\" \"$HOME\" \"$HARBOR_MCP_STDIO_BRIDGE\"; " +
                   $"if [ -e '{hostMarkerPath}' ]; then echo REAL_HOME_VISIBLE; else echo REAL_HOME_HIDDEN; fi; " +
@@ -360,10 +361,10 @@ public sealed class IsolationCgroupAndCleanroomTests
         try
         {
             var socketPath = Path.Combine(tempDir, "ctrl-agent.sock");
-            await using var server = new HostAgentServer(socketPath);
+            await using var server = new HostAgentServer(socketPath, authTokenFile: socketPath + ".token");
             await server.StartAsync();
 
-            var client = new UnixSocketHostClient(socketPath);
+            var client = UnixSocketHostClient.CreateFromTokenFile(socketPath, server.AuthTokenFile);
 
             // 验证受保护进程 (PID 1 与当前测试进程) 被拒绝
             var protectedPayload = JsonSerializer.Serialize(
@@ -654,6 +655,11 @@ public sealed class IsolationCgroupAndCleanroomTests
 
             using var client = app.GetTestClient();
 
+            using var noSource = new HttpRequestMessage(HttpMethod.Post, "http://127.0.0.1:81/api/auth/bootstrap");
+            noSource.Headers.Referrer = new Uri("http://127.0.0.1:81/");
+            using var rejected = await client.SendAsync(noSource);
+            Assert.Equal(HttpStatusCode.Forbidden, rejected.StatusCode);
+
             foreach (var badOrigin in new[]
                      {
                          "http://127.0.0.1:82",
@@ -796,6 +802,11 @@ public sealed class IsolationCgroupAndCleanroomTests
             // 2. 验证 :83 WebSocket / HMR 升级中继
             using var wsClient = new ClientWebSocket();
             wsClient.Options.SetRequestHeader("Cookie", previewCookiePair);
+            wsClient.Options.SetRequestHeader("Origin", $"http://127.0.0.1:{kernelPreviewPort}");
+            using var missingSource = new ClientWebSocket();
+            missingSource.Options.SetRequestHeader("Cookie", previewCookiePair);
+            await Assert.ThrowsAsync<WebSocketException>(() => missingSource.ConnectAsync(
+                new Uri($"ws://127.0.0.1:{kernelPreviewPort}/hmr"), CancellationToken.None));
             using var wsCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             await wsClient.ConnectAsync(new Uri($"ws://127.0.0.1:{kernelPreviewPort}/hmr"), wsCts.Token);
             var pingBytes = Encoding.UTF8.GetBytes("vite-update");

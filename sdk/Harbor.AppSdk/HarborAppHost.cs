@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Harbor.AppSdk;
 
@@ -112,6 +113,7 @@ public static class HarborAppHost
         }
 
         var builder = WebApplication.CreateSlimBuilder(args);
+        builder.Services.AddHttpContextAccessor();
         builder.WebHost.ConfigureKestrel(kestrel =>
         {
             kestrel.ListenUnixSocket(fullSocketPath);

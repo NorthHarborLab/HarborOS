@@ -28,27 +28,27 @@ internal sealed record Variable(
     bool Enabled = true);
 
 /// <summary>
-/// 调试环境
+/// 保存接口调试使用的环境变量及版本
 /// </summary>
 internal sealed record ApiEnvironment
 {
     /// <summary>
-    /// 标识
+    /// 调试环境的持久化标识
     /// </summary>
     public string Id { get; init; } = "";
 
     /// <summary>
-    /// 名称
+    /// 调试环境在工作区内的显示名称
     /// </summary>
     public string Name { get; init; } = "";
 
     /// <summary>
-    /// 并发版本
+    /// 客户端提交变更时用于检测并发冲突的版本
     /// </summary>
     public int Version { get; init; }
 
     /// <summary>
-    /// 变量列表
+    /// 发送请求前用于占位符替换的环境变量
     /// </summary>
     public Variable[] Variables { get; init; } = [];
 }
@@ -59,32 +59,32 @@ internal sealed record ApiEnvironment
 internal sealed record Collection
 {
     /// <summary>
-    /// 标识
+    /// 请求集合的持久化标识
     /// </summary>
     public string Id { get; init; } = "";
 
     /// <summary>
-    /// 名称
+    /// 请求集合在工作区内的显示名称
     /// </summary>
     public string Name { get; init; } = "";
 
     /// <summary>
-    /// 并发版本
+    /// 客户端提交变更时用于检测并发冲突的版本
     /// </summary>
     public int Version { get; init; }
 
     /// <summary>
-    /// 排序序号
+    /// 同级条目在工作区内的显示顺序
     /// </summary>
     public int SortOrder { get; init; }
 
     /// <summary>
-    /// 集合说明
+    /// 描述同组接口用途的可选说明
     /// </summary>
     public string? Description { get; init; }
 
     /// <summary>
-    /// 请求列表
+    /// 归属于当前集合的已保存请求
     /// </summary>
     public RequestSpec[] Requests { get; init; } = [];
 }
@@ -95,97 +95,97 @@ internal sealed record Collection
 internal sealed record RequestSpec
 {
     /// <summary>
-    /// 标识
+    /// 接口请求的持久化标识
     /// </summary>
     public string Id { get; init; } = "";
 
     /// <summary>
-    /// 名称
+    /// 接口请求在工作区内的显示名称
     /// </summary>
     public string Name { get; init; } = "";
 
     /// <summary>
-    /// 并发版本
+    /// 客户端提交变更时用于检测并发冲突的版本
     /// </summary>
     public int Version { get; init; }
 
     /// <summary>
-    /// 排序序号
+    /// 同级条目在工作区内的显示顺序
     /// </summary>
     public int SortOrder { get; init; }
 
     /// <summary>
-    /// 集合标识
+    /// 当前请求所属的接口集合标识
     /// </summary>
     public string CollectionId { get; init; } = "";
 
     /// <summary>
-    /// 源请求标识
+    /// 关联原始请求的标识, 用于追溯请求来源
     /// </summary>
     public string? RequestId { get; init; }
 
     /// <summary>
-    /// 环境标识
+    /// 本次请求选用的变量环境标识
     /// </summary>
     public string? EnvironmentId { get; init; }
 
     /// <summary>
-    /// 请求方法
+    /// 发往目标服务的 HTTP 方法
     /// </summary>
     public string Method { get; init; } = "GET";
 
     /// <summary>
-    /// 目标地址
+    /// 发送调试请求时使用的目标 URL
     /// </summary>
     public string Url { get; init; } = "";
 
     /// <summary>
-    /// 查询参数
+    /// 追加到目标地址的查询键值对
     /// </summary>
     public Pair[] QueryParams { get; init; } = [];
 
     /// <summary>
-    /// 请求头
+    /// 随调试请求发往上游的头字段
     /// </summary>
     public Pair[] Headers { get; init; } = [];
 
     /// <summary>
-    /// 正文模式
+    /// 决定请求正文的编码和组装方式
     /// </summary>
     public string BodyMode { get; init; } = "none";
 
     /// <summary>
-    /// 正文内容
+    /// 发送请求时使用的原始正文
     /// </summary>
     public string? BodyText { get; init; }
 
     /// <summary>
-    /// 表单字段
+    /// 按表单模式提交的字段键值对
     /// </summary>
     public Pair[] FormFields { get; init; } = [];
 
     /// <summary>
-    /// 认证方式
+    /// 决定向上游提供凭据的方式
     /// </summary>
     public string AuthType { get; init; } = "none";
 
     /// <summary>
-    /// 认证令牌
+    /// 仅用于上游请求鉴权的敏感令牌, 禁止写入日志
     /// </summary>
     public string? AuthToken { get; init; }
 
     /// <summary>
-    /// 认证用户名
+    /// 向目标服务认证所用的账号名
     /// </summary>
     public string? AuthUsername { get; init; }
 
     /// <summary>
-    /// 认证密码
+    /// 仅用于目标服务认证的密码, 禁止写入日志
     /// </summary>
     public string? AuthPassword { get; init; }
 
     /// <summary>
-    /// 认证头名称
+    /// 传递自定义认证凭据的 HTTP 头名称
     /// </summary>
     public string? AuthHeaderName { get; init; }
 
@@ -200,17 +200,17 @@ internal sealed record RequestSpec
     public bool VerifyTls { get; init; } = true;
 
     /// <summary>
-    /// 超时秒数
+    /// 等待目标服务响应的超时上限, 单位为秒
     /// </summary>
     public int TimeoutSeconds { get; init; } = 30;
 
     /// <summary>
-    /// 流式协议
+    /// 决定长连接响应的流式解析方式
     /// </summary>
     public string? Mode { get; init; }
 
     /// <summary>
-    /// 子协议
+    /// 建立 WebSocket 连接时协商的子协议
     /// </summary>
     public string[] Subprotocols { get; init; } = [];
 }

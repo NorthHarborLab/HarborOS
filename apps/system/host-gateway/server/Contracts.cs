@@ -351,7 +351,7 @@ internal sealed record Certificate(
     string? AcmeDnsSecretReference = null);
 
 /// <summary>
-/// 证书集合
+/// 返回网关可用的证书条目集合
 /// </summary>
 /// <param name="Items">证书摘要列表</param>
 internal sealed record CertificateList(

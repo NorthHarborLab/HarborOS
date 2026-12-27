@@ -4,19 +4,17 @@
     "net11.0": {
       "Harbor.AppSdk": {
         "type": "Direct",
-        "requested": "[0.1.0, )",
-        "resolved": "0.1.0",
-        "contentHash": "5kdqEZlHDxKt4tbVU6M5G5bQBHCHvNHRIA+wqf8AHoY11KXHl9+bznB4b/0XjLrNBL1n7aXkATk/KyGJAJsHDg=="
+        "requested": "[0.2.0-dev.1, )",
+        "resolved": "0.2.0-dev.1",
+        "contentHash": "PQGKELDUwDxWSRrpzlRH8BJ6tnj/NvF29VuJ3ZFsoHvC8lurNU/umhXslZJgqOJdq8q/zP4+LKkdQOumNTo64g=="
       },
-      "Microsoft.Data.Sqlite": {
+      "Harbor.Sqlite": {
         "type": "Direct",
-        "requested": "[11.0.1, )",
-        "resolved": "11.0.1",
-        "contentHash": "c5wvzCbCL/1rG0CwWsRxiEyNbOvhWo6SuYbnvXvmjqctxzfQdVeXHhG9Oy0w7Fj2pqZ5nq8qmb/EONffm4lBRg==",
+        "requested": "[0.2.0-dev.1, )",
+        "resolved": "0.2.0-dev.1",
+        "contentHash": "k5zafVyhdFuIlZo5vJa5eiGaCp3VWjGRMlxwQ4kigi01MwKF1oKnpOd0sXiOANFBYiIjEMkSBdH2b1TcuYGZhw==",
         "dependencies": {
-          "Microsoft.Data.Sqlite.Core": "[11.0.1, 12.0.0-a)",
-          "SQLitePCLRaw.bundle_e_sqlite3": "3.0.5",
-          "SQLitePCLRaw.core": "3.0.5"
+          "Microsoft.Data.Sqlite": "11.0.1"
         }
       },
       "Microsoft.DotNet.ILCompiler": {
@@ -30,6 +28,16 @@
         "requested": "[11.0.0, )",
         "resolved": "11.0.0",
         "contentHash": "gK2aq4XvChj5kvozpPHrkfKkr7zc5Z4xoTrJb4GPZzDEPMlCk0TX632bwY3LsWcX2UVcVRQBBGzsBGC2lq6YhA=="
+      },
+      "Microsoft.Data.Sqlite": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "c5wvzCbCL/1rG0CwWsRxiEyNbOvhWo6SuYbnvXvmjqctxzfQdVeXHhG9Oy0w7Fj2pqZ5nq8qmb/EONffm4lBRg==",
+        "dependencies": {
+          "Microsoft.Data.Sqlite.Core": "[11.0.1, 12.0.0-a)",
+          "SQLitePCLRaw.bundle_e_sqlite3": "3.0.5",
+          "SQLitePCLRaw.core": "3.0.5"
+        }
       },
       "Microsoft.Data.Sqlite.Core": {
         "type": "Transitive",

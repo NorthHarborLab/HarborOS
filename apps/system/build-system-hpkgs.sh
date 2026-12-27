@@ -29,12 +29,14 @@ while (( $# > 0 )); do
   esac
 done
 
-if ! command -v node >/dev/null 2>&1 && [[ -d "/home/hope/infrastructure/toolchains/node-v24.22.2-linux-x64/bin" ]]; then
-  export PATH="/home/hope/infrastructure/toolchains/node-v24.22.2-linux-x64/bin:$PATH"
-fi
+
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 mkdir -p "$out_dir"
+packager="${HARBOR_PACKAGER:-$script_dir/../../sdk/Harbor.Packager/bin/Release/net11.0/linux-x64/publish/harbor-packager}"
+forge="$script_dir/../../scripts/verify/forge-sandbox-verify.sh"
+temp_dir="$(mktemp -d "$out_dir/.sign.XXXXXX")"
+trap 'rm -rf -- "$temp_dir"' EXIT
 
 should_build() {
   local app_id="$1"
@@ -54,8 +56,11 @@ built=0
 for pkg_dir in "$script_dir"/*/; do
   [[ -d "$pkg_dir" ]] || continue
   manifest="$pkg_dir/manifest.json"
-  builder="$pkg_dir/build-hpkg.sh"
-  [[ -f "$manifest" && -x "$builder" ]] || continue
+  [[ -f "$manifest" ]] || continue
+  stage="$pkg_dir/stage"
+  if [[ -n "${HARBOR_CANDIDATE_DIR:-}" ]]; then
+    stage="$HARBOR_CANDIDATE_DIR/$(basename "$pkg_dir")"
+  fi
 
   read -r app_id app_version < <(
     node -e 'const fs=require("node:fs"); const m=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); console.log(`${m.id} ${m.version}`);' "$manifest"
@@ -66,9 +71,18 @@ for pkg_dir in "$script_dir"/*/; do
   fi
 
   out_file="$out_dir/${app_id}-${app_version}.hpkg"
-  echo "==> Building ${app_id}@${app_version} -> ${out_file}"
-  "$builder" "$priv_key" "$pub_key" "$out_file"
+  echo "==> Signing ${app_id}@${app_version} -> ${out_file}"
+  [[ "$app_id" == "$(basename "$pkg_dir")" && "$app_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+  [[ ! -e "$out_file" ]] || { echo "拒绝覆盖已有版本 $out_file" >&2; exit 1; }
+  cmp "$manifest" "$stage/manifest.json"
+  bash "$forge" "$stage" --system-id "$app_id"
+  archive="$temp_dir/$app_id.hpkg"
+  "$packager" pack "$stage" "$archive" "$priv_key" "$pub_key"
+  "$packager" verify "$archive" "$pub_key"
+  bash "$forge" "$archive" --system-id "$app_id"
+  ln -T "$archive" "$out_file"
   built=$((built + 1))
 done
 
-echo "Built and verified ${built} system .hpkg package(s) into ${out_dir}"
+(( built > 0 ))
+echo "Signed and verified ${built} system .hpkg package(s) into ${out_dir}"

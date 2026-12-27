@@ -3,7 +3,7 @@
   "id": "notification-center",
   "name": "通知中心",
   "description": "统一桌面站内信收件箱与已读管理",
-  "version": "1.0.28",
+  "version": "1.0.29",
   "icon": "Mail",
   "webEntry": "index.html",
   "defaultSize": {

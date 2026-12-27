@@ -4,7 +4,7 @@ using Xunit;
 namespace Harbor.Files.Server.Tests;
 
 /// <summary>
-/// 验证忽略规则短路、隐私盲区隔离与内容摘要去重及重命名继承行为
+/// 验证忽略规则短路, 隐私盲区隔离与内容摘要去重及重命名继承行为
 /// </summary>
 public sealed class LocalFilesDataFixTests : IDisposable
 {
@@ -88,6 +88,31 @@ public sealed class LocalFilesDataFixTests : IDisposable
 
         Assert.True(childMatcher.IsSubtreeExcluded);
         Assert.True(childMatcher.IsIgnored("media-off/photo.jpg", isDirectory: false));
+    }
+
+    /// <summary>
+    /// 在已有文件的祖先目录新增非空标记后, 不依赖普通忽略规则或旧索引拒绝访问
+    /// </summary>
+    /// <param name="marker">无条件排除标记名称</param>
+    /// <param name="respect">是否同时启用普通忽略规则</param>
+    [Theory]
+    [InlineData(".harborignore", true)]
+    [InlineData(".harborignore", false)]
+    [InlineData(".nomedia", true)]
+    [InlineData(".nomedia", false)]
+    public void MarkerOverridesRulesAndStaleAccess(string marker, bool respect)
+    {
+        var root = Path.Combine(_tempRoot, "marked");
+        var nested = Directory.CreateDirectory(Path.Combine(root, "child"));
+        var path = Path.Combine(nested.FullName, "readme.txt");
+        File.WriteAllText(path, "fixture");
+        Assert.False(FileIndex.IsPathExcluded(path, []));
+        File.WriteAllText(Path.Combine(root, marker), "!readme.txt");
+        Assert.True(GitIgnoreMatcher.Parse("").ExtendForDirectory(root, "marked", respect).IsSubtreeExcluded);
+        Assert.True(FileIndex.IsPathExcluded(path, []));
+        File.Delete(Path.Combine(root, marker));
+        Assert.False(FileIndex.IsPathExcluded(path, []));
+        Assert.True(FileIndex.IsPathExcluded(path, [root]));
     }
 
     /// <summary>

@@ -1,7 +1,7 @@
 import { builtinModules } from "node:module";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { dirname, extname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
@@ -163,14 +163,25 @@ export async function buildSdk({ pack = true } = {}) {
     `harbor-desktop-sdk-${manifest.version}.tgz`,
   );
   if (pack) {
-    if (existsSync(archive))
-      throw new Error(`SDK ${manifest.version} archive already exists; publish a new version`);
     await mkdir(dirname(archive), { recursive: true });
-    execFileSync(
-      process.env.PYTHON ?? "python3",
-      [resolve(workspaceRoot, "scripts/build-sdk-archive.py"), sdkRoot, archive],
-      { stdio: "inherit" },
-    );
+    const stagingDir = await mkdtemp(resolve(dirname(archive), "pack-"));
+    const candidate = resolve(stagingDir, "candidate.tgz");
+    try {
+      execFileSync(
+        process.env.PYTHON ?? "python3",
+        [resolve(workspaceRoot, "scripts/build-sdk-archive.py"), sdkRoot, candidate],
+        { stdio: "inherit" },
+      );
+      try {
+        await link(candidate, archive);
+      } catch (error) {
+        if (error.code !== "EEXIST") throw error;
+        if (!(await readFile(archive)).equals(await readFile(candidate)))
+          throw new Error("SDK " + manifest.version + " differs from the existing archive. Publish a new version.");
+      }
+    } finally {
+      await rm(stagingDir, { recursive: true, force: true });
+    }
   }
   console.log(
     `Built SDK ${manifest.version}: ${files} self-contained files${pack ? `, ${archive}` : ""}`,

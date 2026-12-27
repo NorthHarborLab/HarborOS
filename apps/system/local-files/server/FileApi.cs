@@ -6,7 +6,7 @@ namespace Harbor.Files.Server;
 internal sealed partial class FileApi
 {
     /// <summary>
-    /// 网关账号
+    /// 网关为当前文件请求确认的调用方身份
     /// </summary>
     private readonly HarborCallerIdentity caller;
 
@@ -21,7 +21,7 @@ internal sealed partial class FileApi
     private readonly bool sudo;
 
     /// <summary>
-    /// 请求正文
+    /// 当前文件操作解析后的 JSON 参数对象
     /// </summary>
     private readonly JsonObject body;
 
@@ -31,12 +31,12 @@ internal sealed partial class FileApi
     private readonly IQueryCollection query;
 
     /// <summary>
-    /// 路由标识
+    /// 标识当前请求在文件接口中命中的路由
     /// </summary>
     private readonly string id;
 
     /// <summary>
-    /// 分片序号
+    /// 定位分片传输中当前处理的数据块
     /// </summary>
     private readonly int partNumber;
 
@@ -51,12 +51,12 @@ internal sealed partial class FileApi
     private readonly bool english;
 
     /// <summary>
-    /// 当前页码
+    /// 将请求页码限制在允许的分页范围内
     /// </summary>
     internal int Page => Math.Clamp(Number("page", 1), 1, 2000000);
 
     /// <summary>
-    /// 每页条数
+    /// 限制单次文件列表查询返回的条目数
     /// </summary>
     internal int Limit => Math.Clamp(Number("pageSize", 50), 1, 1000);
 
@@ -111,14 +111,14 @@ internal sealed partial class FileApi
     internal string Require(string key) => Value(key) ?? throw new JsonException();
 
     /// <summary>
-    /// 读取开关
+    /// 仅将参数值 true 或 1 解释为启用
     /// </summary>
     /// <param name="key">参数名</param>
     /// <returns>是否启用</returns>
     internal bool Flag(string key) => Value(key) is "true" or "1";
 
     /// <summary>
-    /// 读取整数
+    /// 将指定参数解析为整数, 缺失时使用调用方默认值
     /// </summary>
     /// <param name="key">参数名</param>
     /// <param name="fallback">默认值</param>

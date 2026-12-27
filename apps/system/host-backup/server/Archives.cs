@@ -233,14 +233,13 @@ internal sealed class Archives(string directory, Sources sources, BackupStore st
                 {
                     if (!Sources.SnapshotPostgresToFile(pg, tempDump, ct))
                     {
-                        skipped++;
-                        continue;
+                        ct.ThrowIfCancellationRequested();
+                        throw new BadHttpRequestException("postgres_snapshot_unavailable", 424);
                     }
                     var written = AddFileStream(zip, "databases/" + entryRel, tempDump, remaining, ct);
                     if (written < 0)
                     {
-                        skipped++;
-                        continue;
+                        throw new BadHttpRequestException("backup_too_large", 413);
                     }
                     remaining -= written;
                     databases.Add(entryRel);

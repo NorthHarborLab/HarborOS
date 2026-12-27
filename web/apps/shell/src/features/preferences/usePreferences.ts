@@ -1,3 +1,4 @@
+import { createTranslator } from "@desktop/ui/locale";
 import { computed, ref } from "vue";
 import type { AppManifest, DesktopPreferences } from "@desktop/core";
 import type { StorageService } from "@desktop/contracts";
@@ -11,6 +12,14 @@ interface Options {
   onError(error: unknown): void;
   confirm(content: string): Promise<boolean>;
 }
+const preferenceMessage = createTranslator({
+  reload: {
+    "zh-CN": "放弃本地未同步修改，重新加载服务端设置？",
+    "en-US": "Discard unsynced changes and reload settings from the server?",
+  },
+  syncFailed: { "zh-CN": "桌面偏好同步失败", "en-US": "Could not sync desktop preferences" },
+});
+
 export function usePreferences(options: Options) {
   const preferences = ref<DesktopPreferences>({
     themeMode: "light",
@@ -33,7 +42,7 @@ export function usePreferences(options: Options) {
         wallpapers[0]!.background),
   );
   const errorText = (error: unknown) =>
-    error instanceof Error ? error.message : "桌面偏好同步失败";
+    error instanceof Error ? error.message : preferenceMessage("syncFailed");
   async function persistPreferences(value?: DesktopPreferences) {
     if (value) {
       preferences.value = { ...value, shortcutAppIds: [...value.shortcutAppIds] };
@@ -110,8 +119,7 @@ export function usePreferences(options: Options) {
   }
   async function reloadPreferences() {
     if (saving.value) return;
-    if (pending.value && !(await options.confirm("放弃本地未同步修改，重新加载服务端设置？")))
-      return;
+    if (pending.value && !(await options.confirm(preferenceMessage("reload")))) return;
     const expected = options.epoch();
     const snapshot = JSON.stringify(preferences.value);
     clearTimeout(saveTimer);

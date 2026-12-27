@@ -1,18 +1,12 @@
-# 桌面管理工程（Harbor Desktop）
+# HarborOS 桌面开发
 
-`Harbor Desktop` 由 Vue 3 桌面 Shell、受控跨源 iframe 应用、[`@harbor/desktop-sdk`](packages/module-sdk/package.json) 和共享 UI 组件组成。`Shell` 统一管理认证会话、动态权限快照、多窗口工作区、任务与下载队列、实时通知角标以及加密个人数据同步；业务管理模块归属各自后端服务目录。当前仓库共发现 **32 个独立桌面应用工程**（30 个服务管理模块 + 2 个桌面框架应用），权威清单由 `scripts/application-catalog.mjs` 动态生成。
-
-[Harbor Info](applications/harbor-info/README.md)（`harbor-info`）使用 SDK 1.0.208，在同一窗口提供服务状态与安全策略。运行 `pnpm dev:module harbor-info` 联调 Shell 和应用（端口 5721），运行 `pnpm build:harbor-info` 单独构建。
+Shell 管理会话、多窗口、桌面交互与受控跨源应用桥接。新开发从[前端规范](../docs/frontend.md)、[UI 设计](../docs/ui-design-system.md)和[应用包边界](PACKAGES.md)开始。桌面 SDK 的历史版本说明仅供前端 API 参考，安装与授权以[根规范](../AGENT.md)和实际应用清单为准。
 
 登录页展示当前访问的主机地址，默认跟随系统明暗模式。面板右上角的切换按钮只影响本次登录界面。可用的登录方式由身份服务提供，按提示完成改密、验证器绑定或动态码验证。背景沿用 [desktop-config.json](apps/shell/public/desktop-config.json) 的 `loginPage` 配置，支持 `graphite-gateway`、`deep-harbor` 和 `quiet-console`。
 
-右键桌面选择「添加小组件」，点击[小组件](packages/module-sdk/README.md#桌面小组件)缩略图或用方向键选中，再点「添加」。缩略图显示来源应用与默认占格，已添加的卡片不可重复选择。预览为静态示意，不会启动应用或订阅推送。[Harbor Resources](../../src/services/Harbor.Host/management/host-monitor/README.md) 提供 CPU、内存、磁盘和网卡实时上下行速率卡片。开发时运行 `corepack pnpm dev:module host-monitor --shell`，生产环境须同步升级桌面、目录服务、宿主机监控服务和应用包。
+右键桌面选择“添加小组件”，用方向键选择并确认。缩略图用于预览，不启动应用。系统监控来自 [host-monitor](../apps/system/host-monitor/manifest.json)。
 
 部分小组件（例如聊天气泡）只显示内容。将指针移到上沿，拖动短横条可移动组件，点击可展开菜单，也可用 Tab 聚焦后按 Enter 打开菜单。菜单提供移除操作，支持详情或调整大小的组件还可展开详情或恢复默认大小。
-
-[用户管理](../../src/services/Harbor.Identity/management/user-management/README.md) 使用 SDK 1.0.208。Shell 通过 `client.users` 代理按账号查询和按记录撤销，`identityAdministration` 只开放安全策略。
-
-[完整应用清单](../../docs/README.md#宿主10-个基础模块与-30-个管理模块)按所属服务列出各工程。Harbor Net（`host-ports`）可将 TCP 端口传入 [host-gateway](../../src/services/Harbor.Host/management/host-gateway/README.md) 预填上游，[Harbor Services](../../src/services/Harbor.Host/management/host-services/README.md) 可直接查看当前服务的日志。[host-backup](../../src/services/Harbor.Host/management/host-backup/README.md) 管理和校验系统快照。
 
 ## 目录与工程边界
 
@@ -25,10 +19,10 @@
 | [packages/module-sdk](packages/module-sdk/README.md) | 独立 `@harbor/desktop-sdk` 制品发布入口                                                                            |
 | [packages/ui](packages/ui)                           | 共享 `useVbenVxeGrid`、`FormModal`、窗口控制与主题样式                                                             |
 | [packages/storage](packages/storage)                 | OPFS SQLite 与受控内存本地持久化适配                                                                               |
-| [applications](applications)                         | 桌面框架应用（[example](applications/example/README.md) 与 [Harbor Info](applications/harbor-info/README.md)） |
+| [applications](applications) 与 [system-apps](system-apps) | 前端示例与旧目录，不能作为正式系统包清单 |
 | [scripts](scripts) / [tests](tests)                  | 模块自动发现、打包、工程独立性校验与单元/布局测试                                                                  |
 
-桌面 `pnpm` workspace 仅包含 `apps/*` 与 `packages/*`。各服务的 `management/*` 模块与 `applications/*` 均拥有独立的 `package.json`、`pnpm-lock.yaml` 与 `vendor/*.tgz` 锁定 SDK 制品，严禁直接导入宿主内部包或其他模块源码。全仓工程规范见 [AGENT.md](../../AGENT.md)。
+pnpm 工作区只包含本目录下的 `apps/*` 与 `packages/*`。独立系统应用位于 [apps/system](../apps/system/)，各自维护依赖和锁文件。不得加入工作区或依赖 Shell 源码。
 
 ## 开发命令
 
@@ -39,22 +33,11 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-`pnpm dev` 仅启动桌面 Shell。联调单个独立应用使用 `pnpm dev:module task-management`，联调全部应用使用 `pnpm dev:all`。工程边界检查与单包独立构建校验：
+`pnpm dev` 仅启动 Shell。`pnpm dev:module`、`modules:check` 和 `scripts/application-catalog.mjs` 面向前端示例与旧目录。开发正式应用时进入对应 `apps/system/<id>/web/` 或 `apps/harbor-*/web/` 目录，按应用自有脚本运行。预览模拟宿主无法证明真实身份和数据库行为。
 
-```bash
-node scripts/application-catalog.mjs --json
-pnpm modules:check
-pnpm build:shell
-pnpm check:independent-build --app task-management
-```
+## 权限与通信
 
-独立应用的 `dev` 预览使用显式模拟宿主，不代表真实身份认证或数据库读写。连接单进程后端宿主联调见 [开发与单节点部署指南](../../docs/development.md)。
-
-## 管理模块与纵深权限
-
-- `Packages` 登记已安装桌面包与不可变版本文件索引；`Identity` 根据当前账号角色权限与菜单绑定过滤可启动应用目录。
-- 模块清单声明必需启动权限、可选动作与宿主能力，`Shell` 在 `ready` 握手与每次桥接调用时核对运行实例、会话与能力边界；管理员令牌绝不传入 iframe，也不开放任意业务 URL 代理。
-- 前端权限快照仅服务界面显隐，后端逐请求独立执行动态接口准入、资源动作、行范围与字段级读写校验，详见[桌面模块权限](../../docs/desktop-module-permissions.md)。
+Shell 核对实例、会话与能力边界，管理员令牌不得传入 iframe。内核分别校验账号应用访问、应用 SDK 能力与高危写入所需的 Sudo。应用自身负责内部业务权限。详见[安全评审](../docs/security.md)。
 
 ## 页面组件与交互约定
 
@@ -65,7 +48,7 @@ pnpm check:independent-build --app task-management
 ## 桌面操作
 
 - 点击任务栏右下角时钟左侧的网络和扬声器图标，打开「主机快捷设置」。滑块调整当前 Linux 用户的默认输出音量，点击扬声器可静音或恢复，静音时仍可调整音量。点刷新可重新读取声音状态和扫描附近网络。
-- 主机未检测到无线网卡时隐藏 Wi-Fi 图标和网络区域。无线网卡存在时，可使用面板顶部的 Wi-Fi 开关切换主机无线网络，开关旁显示「已开启」或「已关闭」。关闭会断开全部无线连接。要保留 Wi-Fi 开启状态，在列表选择「连接」或「断开连接」，按提示完成 Sudo 验证并确认。加密网络可输入密码，已有系统连接配置时可留空。更改的是运行 Harbor 的主机网络，远程访问可能中断。入口按账号的声音和网络读取权限分别显示，依赖和授权见[宿主机快捷设置](../../src/services/Harbor.Host/README.md#桌面快捷设置)。
+- 主机未检测到无线网卡时隐藏 Wi-Fi 图标和网络区域。无线网卡存在时，可使用面板顶部的 Wi-Fi 开关切换主机无线网络，开关旁显示「已开启」或「已关闭」。关闭会断开全部无线连接。要保留 Wi-Fi 开启状态，在列表选择「连接」或「断开连接」，按提示完成 Sudo 验证并确认。加密网络可输入密码，已有系统连接配置时可留空。更改的是运行 Harbor 的主机网络，远程访问可能中断。高危写入需通过[宿主机授权检查](../docs/security.md)。
 
 - 点击任务栏时钟可在上方通知卡片中按来源查看有权读取的站内信。下方卡片显示实时时钟、日期、双历月视图和专注计时。点时间回到今天，点右侧箭头收起或展开月历，折叠时保留选中日期。选中有提醒的日期可打开当天备忘。任务栏时间旁的数字显示站内信未读数，点击数字或时间都可打开弹窗。展开消息可查看正文，有标记已读权限时会同步未读数。清理按钮默认仅移出已读消息，可选范围和权限见[桌面通知与角标](docs/notifications.md)。
 - Sudo 提权期间，仅在任务栏显示剩余时间。点击倒计时可退出当前会话的提权模式。
@@ -78,12 +61,12 @@ pnpm check:independent-build --app task-management
 - 点击任务栏上的应用按钮可切换窗口。在开始菜单中点击“新建浏览器标签页”可打开另一个桌面。新标签页沿用当前登录会话，从空桌面开始。每个标签页独立记录窗口、最小化状态和分屏位置，刷新后按当前账号权限恢复。直接在浏览器地址栏新开页面仍需登录。
 - 打开开始菜单即可输入应用名或分类进行搜索。按全局快捷键 `Ctrl+K`（macOS 为 `Cmd+K`）搜索当前标签页的窗口、已授权应用和命令。使用方向键选择，回车执行。开发者快捷指令包括 `>port 3000`、`>edit /path`、`>term /path`、`>db /path.db`、`>http http://localhost:3000` 和 `>logs nginx`，仅在目标应用可用且已授权时执行。
 
-[命令注册表](apps/shell/src/features/commands/commandRegistry.ts) 将六种开发者快捷指令转换为目标应用参数。桌面与独立包共享 [13 项 DesktopAppIntent](../../docs/desktop-module-permissions.md#跨应用意图)，涵盖工作区、文件、终端、端口、防火墙、数据库、接口调试、代理与日志。冷启动和已打开窗口分别处理启动参数和打开事件。
+[命令注册表](apps/shell/src/features/commands/commandRegistry.ts) 将快捷指令转换为启动参数。[跨应用意图](packages/contracts/src/intents.ts)负责传参，目标应用必须校验输入和实际授权。
 
 ## 实时事件与个人数据
 
 - 服务端资源变更与通知摘要经单进程宿主 SSE 流汇聚至 `Shell`，仅携带变更提示或绝对未读计数，不作为客户端越权凭证。
-- 浏览器支持 OPFS 时按账号、环境与应用隔离本地 SQLite 缓存，不支持或初始化失败时退回 IndexedDB / 内存后端。每次登录成功后一次性加载服务器行级加密存储快照（`GET /api/identity/auth/desktop-storage`）至本地 SQLite，界面、窗口布局、日历、备忘录、计算器、锁屏校验信息与全部独立管理模块的数据变更实时双写至本地与服务器（`POST /api/identity/auth/desktop-storage/mutate`）。
+- 浏览器支持 OPFS 时按账号、环境与应用隔离本地 SQLite 缓存，不支持或初始化失败时退回 IndexedDB / 内存后端。每次登录成功后一次性加载服务器行级加密存储快照（`GET /api/desktop/storage`）至本地 SQLite，界面、窗口布局、日历、备忘录、计算器、锁屏校验信息与全部独立管理模块的数据变更实时双写至本地与服务器（`POST /api/desktop/storage/mutate`）。
 
 ## 检查与生产构建
 
@@ -100,8 +83,4 @@ pnpm test:sdk
 pnpm build:shell
 ```
 
-`build:shell` 构建桌面宿主静态产物（由 [deploy/Dockerfile](../../deploy/Dockerfile) 打包进 `Harbor.Workbench` 的 `wwwroot`，部署时务必排除开发态 `desktop-config.json` 与 `desktop-catalog.json`），不会自动改写 SDK 版本或重新打包 32 个独立应用。针对运行实例的双视口真实浏览器布局巡检可执行 `pnpm check:layout --live`（由 [check-layout-live.mjs](scripts/check-layout-live.mjs) 从标准输入读取单行 JSON 登录配置，不把口令写入命令行参数或配置文件）。
-
-## 跨源包部署边界
-
-[Workbench](../../src/hosts/Harbor.Workbench/README.md) 和 [Compose](../../deploy/compose.yaml) 的三端口配置将 Shell 与 API 放在 `:8080`。`DesktopPackages__PublicOrigin` 对应 `:8081` 无凭据包源，入口必须匹配 `allowedAppOrigins` 且与 Shell 跨源。`DevPreview__PublicOrigin` 对应 `:8082`，由 `host-ports` 经授权取得短期引导票据，兑换预览会话后转发 HTTP 与 WebSocket HMR。详见[部署配置](../../docs/development.md#三源与网络配置)和[应用包协议](PACKAGES.md)。
+构建 Shell、SDK 与独立应用时分别记录产物。已有同版本 SDK 归档时不可重复打包。按[测试矩阵](../docs/testing.md)核对正式应用，按[部署手册](../docs/deployment.md)检查三源边界和签名制品。

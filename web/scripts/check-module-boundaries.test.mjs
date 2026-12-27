@@ -109,3 +109,12 @@ test("does not treat an empty directory as a valid module import", (t) => {
   writeFileSync(resolve(app.directory, "src/App.ts"), 'import "./empty";');
   assert.match(checkModule(app).join("\n"), /missing relative import/);
 });
+
+test("distinguishes quoted fixture code from actual imports in Vue scripts", (t) => {
+  const app = fixture(t);
+  const file = resolve(app.directory, "src/Test.vue");
+  writeFileSync(file, `<script setup>const sample = 'import "/fixture"';</script>`);
+  assert.deepEqual(checkModule(app), []);
+  writeFileSync(file, `<script setup>import /* comment */ "/fixture";</script>`);
+  assert.match(checkModule(app).join("\n"), /absolute source reference/);
+});

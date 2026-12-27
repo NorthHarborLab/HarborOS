@@ -92,6 +92,7 @@ public sealed class SdkV2CapabilitiesTests : IAsyncDisposable
 
         _client = _app.GetTestClient();
         _client.BaseAddress = new Uri("http://localhost:81/api/");
+        _client.DefaultRequestHeaders.Add("Origin", "http://localhost:81");
         _client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
         using var boot = await _client.PostAsync(

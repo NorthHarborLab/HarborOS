@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { copyTextToClipboard, clipboardMessage } from "@harbor/desktop-sdk";
 import type {
   DesktopHostServiceDetail,
   DesktopHostServiceItem,
@@ -84,7 +85,10 @@ async function copyUnitFile(): Promise<void> {
   const content = props.detail?.unitFileContent;
   if (!content) return;
   try {
-    await navigator.clipboard.writeText(content);
+    if (!(await copyTextToClipboard(content))) {
+      window.alert(clipboardMessage("copyFailed"));
+      return;
+    }
     copied.value = true;
     if (copyTimer !== undefined) window.clearTimeout(copyTimer);
     copyTimer = window.setTimeout(() => {

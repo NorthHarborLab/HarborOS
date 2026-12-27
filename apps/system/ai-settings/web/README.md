@@ -6,7 +6,7 @@
 
 采用左右主从结构管理“供应商 → 所属逻辑模型”两层配置（左侧为带协议图标、模型计数与搜索的供应商列表，右侧为选中供应商的详情概览与模型表格）。供应商凭据使用密钥引用，读取不回显秘密；保存保留版本冲突处理，完成配置后仍需真实供应商联调。
 
-相关业务见[AI 说明](../../../../../docs/ai-admin-console.md)。权限、并发和持久化以服务端实际结果为准。
+相关业务见[AI 说明](../../../../docs/sdk.md)。权限、并发和持久化以服务端实际结果为准。
 
 语音合成使用独立“火山语音”供应商协议, 官方基础地址为 `https://openspeech.bytedance.com/`, 密钥仍从现有密钥管理选择。模型当前支持 `seed-tts-2.0`, 管理员维护一至六十四个音色标识与显示名称。字符报价按精确字符串传输, 未配置时成本为未知。音色编辑沿用 `models` 字段权限, 报价及明确清除报价需要 `pricing` 编辑权限; 未提交报价时保留原值。仅保存模型配置不等于供应商账号已授权或配音生成成功。
 
@@ -20,7 +20,7 @@
 | 启动权限模式 | `all`                                                                   |
 | 启动权限     | `ai.settings/read`                                                      |
 | 可选动作     | `ai.settings/edit`、`ai.model/read`                                     |
-| SDK 制品     | [harbor-desktop-sdk-1.0.208.tgz](vendor/harbor-desktop-sdk-1.0.208.tgz) |
+| SDK 制品     | [harbor-desktop-sdk-1.1.0-dev.2.tgz](vendor/harbor-desktop-sdk-1.1.0-dev.2.tgz) |
 
 能力声明：`aiManagement`=`"settings"`。
 
@@ -46,4 +46,4 @@ corepack pnpm package
 
 开发使用 `corepack pnpm dev`。test 未发现用例时记录为无用例，不能仅凭退出码 0 算作测试通过。打包不等于安装和浏览器实操完成。
 
-遵守 [AGENT.md](../../../../../AGENT.md)。独立复制构建见[模块工程](../../../../../docs/independent-management-modules.md)，验证方式见[验证指南](../../../../../docs/testing.md)。
+遵守 [AGENT.md](../../../../AGENT.md)。独立复制构建见[模块工程](../../../../docs/packaging.md)，验证方式见[验证指南](../../../../docs/testing.md)。

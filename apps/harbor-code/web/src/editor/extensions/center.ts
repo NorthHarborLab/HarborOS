@@ -53,7 +53,7 @@ function createCenter(root: () => string) {
   function start(context: DesktopContext) {
     if (!context.accountId || !context.environmentId || key) return;
     key = JSON.stringify([context.environmentId, context.accountId]);
-    void import("./materialAssets")
+    void import("virtual:harbor-code/materialAssets")
       .then(({ default: data }) => {
         material.value = unpack<Icons>(data);
       })

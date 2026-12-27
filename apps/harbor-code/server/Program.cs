@@ -13,6 +13,40 @@ namespace Harbor.Code.Server;
 internal static class Program
 {
     /// <summary>
+    /// 依据网关转发的语言偏好选择用户提示, 机器错误码保持不变
+    /// </summary>
+    /// <param name="ctx">当前独立应用的请求上下文</param>
+    /// <param name="zh">默认中文提示</param>
+    /// <param name="en">英文提示</param>
+    /// <returns>与首选语言匹配的错误消息</returns>
+    internal static string Localize(HttpContext ctx, string zh, string en)
+    {
+        var choices = ctx.Request.GetTypedHeaders().AcceptLanguage;
+        if (choices is null)
+        {
+            return zh;
+        }
+
+        // 保留等权语言的原始顺序, 忽略显式拒绝或当前软件不支持的区域
+        foreach (var choice in choices.Where(item => item.Quality is null or > 0)
+                     .OrderByDescending(item => item.Quality ?? 1))
+        {
+            var language = choice.Value.ToString().Split('-')[0];
+            if (language.Equals("en", StringComparison.OrdinalIgnoreCase))
+            {
+                return en;
+            }
+
+            if (language.Equals("zh", StringComparison.OrdinalIgnoreCase))
+            {
+                return zh;
+            }
+        }
+
+        return zh;
+    }
+
+    /// <summary>
     /// 启动 Unix 域套接字后端并注册编辑器全部路由
     /// </summary>
     /// <param name="args">启动参数</param>
@@ -46,7 +80,7 @@ internal static class Program
             }
             catch (UnauthorizedAccessException)
             {
-                await Results.Json(new CodeErrorDto("caller_required", "请从桌面打开 Harbor Code"), json.CodeErrorDto, statusCode: 401).ExecuteAsync(ctx);
+                await Results.Json(new CodeErrorDto("caller_required", Localize(ctx, "请从桌面打开 Harbor Code", "Open Harbor Code from the desktop")), json.CodeErrorDto, statusCode: 401).ExecuteAsync(ctx);
                 return;
             }
 
@@ -56,19 +90,19 @@ internal static class Program
             }
             catch (HarborSdkException ex)
             {
-                await Results.Json(new CodeErrorDto(ex.ErrorCode, ex.Message), json.CodeErrorDto, statusCode: ex.StatusCode).ExecuteAsync(ctx);
+                await Results.Json(new CodeErrorDto(ex.ErrorCode, Localize(ctx, "应用操作失败, 请检查授权和连接", "Application operation failed")), json.CodeErrorDto, statusCode: ex.StatusCode).ExecuteAsync(ctx);
             }
-            catch (ArgumentException ex)
+            catch (ArgumentException)
             {
-                await Results.Json(new CodeErrorDto("invalid_request", ex.Message), json.CodeErrorDto, statusCode: 400).ExecuteAsync(ctx);
+                await Results.Json(new CodeErrorDto("invalid_request", Localize(ctx, "请求参数无效", "Invalid request")), json.CodeErrorDto, statusCode: 400).ExecuteAsync(ctx);
             }
-            catch (FileNotFoundException ex)
+            catch (FileNotFoundException)
             {
-                await Results.Json(new CodeErrorDto("not_found", ex.Message), json.CodeErrorDto, statusCode: 404).ExecuteAsync(ctx);
+                await Results.Json(new CodeErrorDto("not_found", Localize(ctx, "未找到请求的文件", "Requested file not found")), json.CodeErrorDto, statusCode: 404).ExecuteAsync(ctx);
             }
-            catch (InvalidOperationException ex)
+            catch (InvalidOperationException)
             {
-                await Results.Json(new CodeErrorDto("operation_failed", ex.Message), json.CodeErrorDto, statusCode: 409).ExecuteAsync(ctx);
+                await Results.Json(new CodeErrorDto("operation_failed", Localize(ctx, "操作失败, 请刷新后重试", "Operation failed")), json.CodeErrorDto, statusCode: 409).ExecuteAsync(ctx);
             }
         });
 
@@ -958,7 +992,7 @@ internal static class Program
         {
             if (!ctx.WebSockets.IsWebSocketRequest)
             {
-                await Results.Json(new CodeErrorDto("websocket_required", "需要 WebSocket 连接"), json.CodeErrorDto, statusCode: 400).ExecuteAsync(ctx);
+                await Results.Json(new CodeErrorDto("websocket_required", Localize(ctx, "需要 WebSocket 连接", "WebSocket connection required")), json.CodeErrorDto, statusCode: 400).ExecuteAsync(ctx);
                 return;
             }
 
@@ -981,7 +1015,7 @@ internal static class Program
         {
             if (!ctx.WebSockets.IsWebSocketRequest)
             {
-                await Results.Json(new CodeErrorDto("websocket_required", "需要 WebSocket 连接"), json.CodeErrorDto, statusCode: 400).ExecuteAsync(ctx);
+                await Results.Json(new CodeErrorDto("websocket_required", Localize(ctx, "需要 WebSocket 连接", "WebSocket connection required")), json.CodeErrorDto, statusCode: 400).ExecuteAsync(ctx);
                 return;
             }
 
@@ -1011,7 +1045,7 @@ internal static class Program
         {
             if (!ctx.WebSockets.IsWebSocketRequest)
             {
-                await Results.Json(new CodeErrorDto("websocket_required", "需要 WebSocket 连接"), json.CodeErrorDto, statusCode: 400).ExecuteAsync(ctx);
+                await Results.Json(new CodeErrorDto("websocket_required", Localize(ctx, "需要 WebSocket 连接", "WebSocket connection required")), json.CodeErrorDto, statusCode: 400).ExecuteAsync(ctx);
                 return;
             }
 
@@ -1026,7 +1060,7 @@ internal static class Program
         {
             if (!ctx.WebSockets.IsWebSocketRequest)
             {
-                await Results.Json(new CodeErrorDto("websocket_required", "需要 WebSocket 连接"), json.CodeErrorDto, statusCode: 400).ExecuteAsync(ctx);
+                await Results.Json(new CodeErrorDto("websocket_required", Localize(ctx, "需要 WebSocket 连接", "WebSocket connection required")), json.CodeErrorDto, statusCode: 400).ExecuteAsync(ctx);
                 return;
             }
 

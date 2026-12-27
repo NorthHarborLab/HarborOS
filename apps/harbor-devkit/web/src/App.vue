@@ -3,6 +3,8 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { createDesktopClient, type DesktopContext } from "@harbor/desktop-sdk";
 import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
 
+import { canSaveSnippet } from "./snippet";
+
 interface SnippetItem {
   id: string;
   title: string;
@@ -71,7 +73,7 @@ async function loadStatus() {
 }
 
 async function saveSnippet() {
-  if (!draftTitle.value.trim() || !draftContent.value.trim()) return;
+  if (!canSaveSnippet(draftTitle.value, draftContent.value)) return;
   busy.value = true;
   error.value = "";
   notice.value = "";

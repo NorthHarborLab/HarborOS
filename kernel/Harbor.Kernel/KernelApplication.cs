@@ -272,6 +272,12 @@ public static class KernelApplication
 
         app.Use(async (context, next) =>
         {
+            if (string.IsNullOrWhiteSpace(context.Request.Host.Host))
+            {
+                context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                return;
+            }
+
             var role = ThreeOriginResolver.ResolveRole(context, options);
             if (role == OriginRole.Rejected)
             {
@@ -655,6 +661,12 @@ public static class KernelApplication
 
         var refererHeaders = context.Request.Headers.Referer;
         if (refererHeaders.Count > 1)
+        {
+            return false;
+        }
+
+        // 只读导航可能省略来源, 状态变更与升级请求不接受 Referer 作为替代
+        if (!isSafeMethod || isWebSocket)
         {
             return false;
         }
@@ -1123,12 +1135,17 @@ public static class KernelApplication
     {
         // 严格校验 Origin, 防止同站点 :82 包源或跨站页面劫持活跃开发预览 WebSocket
         var origin = context.Request.Headers.Origin.ToString();
-        if (!string.IsNullOrWhiteSpace(origin))
+        if (context.Request.Headers.Origin.Count != 1 || string.IsNullOrWhiteSpace(origin))
+        {
+            await KernelLocalizer.Error(context, 403, "preview_origin_forbidden").ExecuteAsync(context);
+            return;
+        }
+
         {
             var expectedScheme = context.Request.IsHttps ? "https" : "http";
             var expectedHost = context.Request.Host.Host;
             var expectedPort = context.Request.Host.Port ?? (context.Request.IsHttps ? 443 : 80);
-            if (!MatchesExpectedOrigin(origin, expectedScheme, expectedHost, expectedPort))
+            if (!MatchesExpectedOrigin(origin, expectedScheme, expectedHost, expectedPort, requireBareOrigin: true))
             {
                 await KernelLocalizer.Error(context, 403, "preview_origin_forbidden")
                     .ExecuteAsync(context)

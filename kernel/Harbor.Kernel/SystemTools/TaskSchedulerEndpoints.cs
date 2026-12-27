@@ -30,7 +30,7 @@ internal sealed partial class CoreApi
     }
 
     /// <summary>
-    /// 列出任务
+    /// 查询已登记的内核定时任务
     /// </summary>
     /// <returns>任务响应</returns>
     private async Task<IResult> Jobs()
@@ -41,7 +41,7 @@ internal sealed partial class CoreApi
     }
 
     /// <summary>
-    /// 保存计划
+    /// 持久化定时任务配置以供调度器读取
     /// </summary>
     /// <param name="input">任务配置</param>
     /// <returns>任务响应</returns>

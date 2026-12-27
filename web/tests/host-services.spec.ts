@@ -5,7 +5,7 @@ import { installSession, json, modulePort } from "./helpers/session";
 const manifest = JSON.parse(
   readFileSync(
     new URL(
-      "../../../src/services/Harbor.Host/management/host-services/desktop-package.jsonc",
+      "../../apps/system/host-services/web/desktop-package.jsonc",
       import.meta.url,
     ),
     "utf8",

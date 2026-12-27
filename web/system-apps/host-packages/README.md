@@ -13,7 +13,7 @@
 | 启动权限    | `host.package/read`                                                             |
 | 可选动作    | `host.package/manage`、`host.package.source/read`、`host.package.source/manage` |
 | 能力声明    | `hostPackages: true`                                                            |
-| SDK 制品    | [harbor-desktop-sdk-1.0.208.tgz](vendor/harbor-desktop-sdk-1.0.208.tgz)         |
+| SDK 制品    | [harbor-desktop-sdk-1.0.221.tgz](vendor/harbor-desktop-sdk-1.0.221.tgz)         |
 
 ## 源管理
 

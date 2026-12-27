@@ -1,4 +1,4 @@
-using Microsoft.Data.Sqlite;
+using Harbor.Sqlite;
 using System.Globalization;
 using System.Text.Json;
 
@@ -7,32 +7,29 @@ namespace Harbor.Ladder.Server;
 /// <summary>
 /// 在私有 SQLite 数据库中管理分流策略草稿与自动刷新调度配置
 /// </summary>
-internal sealed class LadderStore
+internal sealed class LadderStore : IDisposable
 {
     /// <summary>
-    /// 数据库连接字符串
+    /// 本应用实例持有的私库, 在宿主退出时释放串行写门控
     /// </summary>
-    private readonly string _connectionString;
+    private readonly SqliteDatabase _database;
 
     /// <summary>
-    /// 进程内串行写锁
+    /// 将存储实例绑定至应用私有数据目录, 不持有跨请求的数据库连接
     /// </summary>
-    private readonly SemaphoreSlim _gate = new(1, 1);
-
-    /// <summary>
-    /// 初始化私有 SQLite 数据库并确保表结构存在
-    /// </summary>
-    /// <param name="dataDir">私有数据目录路径</param>
+    /// <param name="dataDir">由宿主分配的私有数据目录</param>
     public LadderStore(string dataDir)
     {
-        Directory.CreateDirectory(dataDir);
-        var dbPath = Path.Combine(dataDir, "ladder.db");
-        _connectionString = $"Data Source=\"{dbPath.Replace("\"", "\"\"", StringComparison.Ordinal)}\";Pooling=True";
-        using var conn = new SqliteConnection(_connectionString);
-        conn.Open();
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = """
-            PRAGMA journal_mode=WAL;
+        _database = new SqliteDatabase(Path.Combine(dataDir, "ladder.db"));
+    }
+
+    /// <summary>
+    /// 在首次接收请求前以单个事务补齐两张表, 重启时保留现有数据
+    /// </summary>
+    /// <param name="ct">取消初始化时回滚建表事务</param>
+    /// <returns>建表事务完成任务</returns>
+    public Task InitializeAsync(CancellationToken ct) =>
+        _database.ExecuteWriteAsync("""
             CREATE TABLE IF NOT EXISTS ladder_profile (
                 id INTEGER PRIMARY KEY CHECK (id = 1),
                 version INTEGER NOT NULL,
@@ -49,9 +46,12 @@ internal sealed class LadderStore
                 revision INTEGER NOT NULL,
                 updated_at_utc TEXT NOT NULL
             );
-            """;
-        cmd.ExecuteNonQuery();
-    }
+            """, cancellationToken: ct);
+
+    /// <summary>
+    /// 服务停止后释放此实例的私库门控
+    /// </summary>
+    public void Dispose() => _database.Dispose();
 
     /// <summary>
     /// 创建默认的关闭接管分流档案
@@ -79,20 +79,14 @@ internal sealed class LadderStore
     /// <returns>配置文档</returns>
     public async Task<LadderProfileDocument> ReadProfileAsync(CancellationToken ct)
     {
-        await using var conn = new SqliteConnection(_connectionString);
-        await conn.OpenAsync(ct).ConfigureAwait(false);
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT version, payload_json FROM ladder_profile WHERE id = 1";
-        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        if (!await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            return DefaultProfile();
-        }
-
-        var version = reader.GetInt32(0);
-        var json = reader.GetString(1);
-        var doc = JsonSerializer.Deserialize(json, LadderJsonContext.Default.LadderProfileDocument) ?? DefaultProfile();
-        return doc with { Version = version };
+        return await _database.QuerySingleOrDefaultAsync(
+            "SELECT version, payload_json FROM ladder_profile WHERE id = 1",
+            row =>
+            {
+                var doc = JsonSerializer.Deserialize(row.GetString(1), LadderJsonContext.Default.LadderProfileDocument)
+                    ?? DefaultProfile();
+                return doc with { Version = row.GetInt32(0) };
+            }, cancellationToken: ct).ConfigureAwait(false) ?? DefaultProfile();
     }
 
     /// <summary>
@@ -104,45 +98,30 @@ internal sealed class LadderStore
     /// <returns>保存后的文档 (包含递增版本号)</returns>
     public async Task<LadderProfileDocument> SaveProfileAsync(int expectedVersion, LadderProfileDocument nextProfile, CancellationToken ct)
     {
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
+        return await _database.ExecuteInWriteTransactionAsync(async (tx, token) =>
         {
-            await using var conn = new SqliteConnection(_connectionString);
-            await conn.OpenAsync(ct).ConfigureAwait(false);
-            var currentVersion = 0;
-            await using (var checkCmd = conn.CreateCommand())
-            {
-                checkCmd.CommandText = "SELECT version FROM ladder_profile WHERE id = 1";
-                var obj = await checkCmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
-                if (obj is long lv)
-                {
-                    currentVersion = (int)lv;
-                }
-            }
-
+            var currentVersion = checked((int)await tx.QueryScalarInt64Async(
+                "SELECT coalesce((SELECT version FROM ladder_profile WHERE id=1), 0)",
+                cancellationToken: token).ConfigureAwait(false));
             if (currentVersion != expectedVersion)
             {
                 throw new InvalidOperationException("ladder_conflict");
             }
 
-            var updated = nextProfile with { Version = currentVersion + 1 };
+            var updated = nextProfile with { Version = checked(currentVersion + 1) };
             var serialized = JsonSerializer.Serialize(updated, LadderJsonContext.Default.LadderProfileDocument);
-            await using var saveCmd = conn.CreateCommand();
-            saveCmd.CommandText = """
+            await tx.ExecuteAsync("""
                 INSERT INTO ladder_profile(id, version, payload_json, updated_at_ms)
                 VALUES(1, $v, $json, $now)
                 ON CONFLICT(id) DO UPDATE SET version=$v, payload_json=$json, updated_at_ms=$now
-                """;
-            saveCmd.Parameters.AddWithValue("$v", updated.Version);
-            saveCmd.Parameters.AddWithValue("$json", serialized);
-            saveCmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-            await saveCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                """, parameters =>
+            {
+                parameters.AddWithValue("$v", updated.Version);
+                parameters.AddWithValue("$json", serialized);
+                parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            }, token).ConfigureAwait(false);
             return updated;
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        }, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -152,66 +131,54 @@ internal sealed class LadderStore
     /// <returns>调度配置 DTO</returns>
     public async Task<LadderRefreshScheduleDto> ReadScheduleAsync(CancellationToken ct)
     {
-        await using var conn = new SqliteConnection(_connectionString);
-        await conn.OpenAsync(ct).ConfigureAwait(false);
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = """
+        return await _database.QuerySingleOrDefaultAsync("""
             SELECT auto_enabled, schedule_kind, interval_seconds, cron_expression, time_zone_id, revision, updated_at_utc
             FROM ladder_schedule WHERE id = 1
-            """;
-        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        if (!await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            return new LadderRefreshScheduleDto(false, "interval", 3600, null, "Asia/Shanghai", "0", DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
-        }
-
-        return new LadderRefreshScheduleDto(
-            reader.GetBoolean(0),
-            reader.GetString(1),
-            reader.GetInt32(2),
-            reader.IsDBNull(3) ? null : reader.GetString(3),
-            reader.GetString(4),
-            reader.GetInt64(5).ToString(CultureInfo.InvariantCulture),
-            reader.GetString(6));
+            """, row => new LadderRefreshScheduleDto(
+                row.GetBoolean(0), row.GetString(1), row.GetInt32(2), row.GetNullableString(3),
+                row.GetString(4), row.GetInt64(5).ToString(CultureInfo.InvariantCulture), row.GetString(6)),
+            cancellationToken: ct).ConfigureAwait(false)
+            ?? new LadderRefreshScheduleDto(false, "interval", 3600, null, "Asia/Shanghai", "0",
+                DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
     }
 
     /// <summary>
-    /// 保存自动刷新调度配置并递增修订号
+    /// 在立即写事务中核对修订号并保存调度, 冲突或取消时回滚
     /// </summary>
     /// <param name="input">更新载荷</param>
     /// <param name="ct">取消令牌</param>
     /// <returns>保存后的调度配置</returns>
     public async Task<LadderRefreshScheduleDto> SaveScheduleAsync(LadderRefreshScheduleUpdateRequest input, CancellationToken ct)
     {
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
+        return await _database.ExecuteInWriteTransactionAsync(async (tx, token) =>
         {
-            var current = await ReadScheduleAsync(ct).ConfigureAwait(false);
-            if (!string.IsNullOrWhiteSpace(input.Revision) && input.Revision.Trim() != current.Revision)
+            var revision = await tx.QueryScalarInt64Async(
+                "SELECT coalesce((SELECT revision FROM ladder_schedule WHERE id=1), 0)",
+                cancellationToken: token).ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(input.Revision) &&
+                input.Revision.Trim() != revision.ToString(CultureInfo.InvariantCulture))
             {
                 throw new InvalidOperationException("ladder_schedule_conflict");
             }
 
-            var nextRev = long.TryParse(current.Revision, out var parsedRev) ? parsedRev + 1 : 1;
+            var nextRev = checked(revision + 1);
             var now = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
-            await using var conn = new SqliteConnection(_connectionString);
-            await conn.OpenAsync(ct).ConfigureAwait(false);
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = """
+            await tx.ExecuteAsync("""
                 INSERT INTO ladder_schedule(id, auto_enabled, schedule_kind, interval_seconds, cron_expression, time_zone_id, revision, updated_at_utc)
                 VALUES(1, $enabled, $kind, $interval, $cron, $tz, $rev, $now)
                 ON CONFLICT(id) DO UPDATE SET
                     auto_enabled=$enabled, schedule_kind=$kind, interval_seconds=$interval,
                     cron_expression=$cron, time_zone_id=$tz, revision=$rev, updated_at_utc=$now
-                """;
-            cmd.Parameters.AddWithValue("$enabled", input.AutoRefreshEnabled ? 1 : 0);
-            cmd.Parameters.AddWithValue("$kind", input.ScheduleKind);
-            cmd.Parameters.AddWithValue("$interval", input.IntervalSeconds);
-            cmd.Parameters.AddWithValue("$cron", (object?)input.CronExpression ?? DBNull.Value);
-            cmd.Parameters.AddWithValue("$tz", input.TimeZoneId);
-            cmd.Parameters.AddWithValue("$rev", nextRev);
-            cmd.Parameters.AddWithValue("$now", now);
-            await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                """, parameters =>
+            {
+                parameters.AddWithValue("$enabled", input.AutoRefreshEnabled ? 1 : 0);
+                parameters.AddWithValue("$kind", input.ScheduleKind);
+                parameters.AddWithValue("$interval", input.IntervalSeconds);
+                parameters.AddWithValue("$cron", (object?)input.CronExpression ?? DBNull.Value);
+                parameters.AddWithValue("$tz", input.TimeZoneId);
+                parameters.AddWithValue("$rev", nextRev);
+                parameters.AddWithValue("$now", now);
+            }, token).ConfigureAwait(false);
             return new LadderRefreshScheduleDto(
                 input.AutoRefreshEnabled,
                 input.ScheduleKind,
@@ -221,10 +188,6 @@ internal sealed class LadderStore
                 nextRev.ToString(CultureInfo.InvariantCulture),
                 now,
                 Synced: true);
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        }, ct).ConfigureAwait(false);
     }
 }

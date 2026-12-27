@@ -184,6 +184,7 @@ public sealed class AiCliTests : IAsyncDisposable
         await app.StartAsync();
         client = app.GetTestClient();
         client.BaseAddress = new Uri("http://localhost:81/api/");
+        client.DefaultRequestHeaders.Add("Origin", "http://localhost:81");
 
         await SendAsync("auth/bootstrap", """{"username":"root","displayName":"管理员","password":"password1"}""");
         var initial = await SendAsync("system/ai/config");

@@ -1,3 +1,4 @@
+import { setDesktopLocale } from "./locale";
 import type { DesktopContext, DesktopTheme } from "@desktop/contracts";
 import type { createDesktopClient } from "@desktop/sdk";
 import { DEFAULT_DESKTOP_TIME_ZONE, setDesktopTimeZone } from "./dateTime";
@@ -26,7 +27,9 @@ export function accentForeground(color: string): string {
     value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4,
   );
   const luminance = linear[0]! * 0.2126 + linear[1]! * 0.7152 + linear[2]! * 0.0722;
-  return luminance > 0.36 ? "#000000" : "#ffffff";
+  const blackContrast = (luminance + 0.05) / 0.05;
+  const whiteContrast = 1.05 / (luminance + 0.05);
+  return blackContrast > whiteContrast ? "#000000" : "#ffffff";
 }
 
 export function applyTheme(theme: DesktopTheme) {
@@ -45,11 +48,17 @@ export function applyTheme(theme: DesktopTheme) {
 export function bindModuleTheme(client: ReturnType<typeof createDesktopClient>) {
   let changed = false;
   let timeZoneChanged = false;
+  let localeChanged = false;
   let stopped = false;
   const unsubscribe = client.theme.subscribe((theme) => {
     if (stopped) return;
     changed = true;
     applyTheme(theme);
+  });
+  const unsubscribeLocale = client.locale?.subscribe((value) => {
+    if (stopped) return;
+    localeChanged = true;
+    setDesktopLocale(value);
   });
   const unsubscribeTimeZone = client.timeZone?.subscribe((timeZone) => {
     if (stopped) return;
@@ -59,12 +68,14 @@ export function bindModuleTheme(client: ReturnType<typeof createDesktopClient>) 
   const end = client.on("session-ended", () => {
     stop();
     applyTheme(defaultTheme);
+    setDesktopLocale();
     setDesktopTimeZone(DEFAULT_DESKTOP_TIME_ZONE);
   });
   function stop() {
     stopped = true;
     unsubscribe();
     unsubscribeTimeZone?.();
+    unsubscribeLocale?.();
     end();
   }
   return {
@@ -74,6 +85,7 @@ export function bindModuleTheme(client: ReturnType<typeof createDesktopClient>) 
           mode: context.theme ?? "light",
           accentColor: context.accentColor ?? defaultTheme.accentColor,
         });
+      if (!localeChanged && !stopped) setDesktopLocale(context.locale);
       if (!timeZoneChanged && !stopped && context.timeZone) {
         setDesktopTimeZone(context.timeZone);
       }

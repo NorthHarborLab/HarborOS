@@ -12,12 +12,12 @@ namespace Harbor.Storage.Server;
 internal sealed class StorageError(int status, string code) : Exception(code)
 {
     /// <summary>
-    /// 响应状态
+    /// 对象存储请求失败时返回的 HTTP 状态
     /// </summary>
     internal int Status { get; } = status;
 
     /// <summary>
-    /// 稳定错误码
+    /// 用于识别对象存储故障的语言无关标识
     /// </summary>
     internal string Code { get; } = code;
 }

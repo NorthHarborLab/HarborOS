@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { desktopLocale } from "@harbor/desktop-sdk";
 import type {
   DesktopLocalArchiveEntries,
   DesktopLocalArchiveEntry,
@@ -198,7 +199,7 @@ onMounted(async () => {
               {{ archiveData.format.toUpperCase() }}
             </span>
             <span class="lf-meta-pill num">
-              共 {{ archiveData.totalEntries.toLocaleString() }} 项
+              共 {{ archiveData.totalEntries.toLocaleString(desktopLocale) }} 项
             </span>
             <span class="lf-meta-pill num">
               原始总计 {{ formatBytes(archiveData.totalUncompressedBytes) }}
@@ -230,7 +231,7 @@ onMounted(async () => {
           <AlertTriangle :size="14" />
           <span class="lf-num">
             归档条目较多，当前仅展示前
-            {{ archiveData.items.length.toLocaleString() }} 项预览（解压操作仍会完整处理全部条目）。
+            {{ archiveData.items.length.toLocaleString(desktopLocale) }} 项预览（解压操作仍会完整处理全部条目）。
           </span>
         </div>
 

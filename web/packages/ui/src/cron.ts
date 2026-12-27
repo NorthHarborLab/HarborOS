@@ -1,3 +1,5 @@
+import { desktopLocale } from "./locale";
+import { cronText } from "./cronText";
 import {
   isValidIanaTimeZone,
   parseUtcDate,
@@ -65,25 +67,25 @@ const WEEKDAY_LABELS_CN = ["周日", "周一", "周二", "周三", "周四", "�
 export function getCronPresets(dialect: CronDialect = "quartz"): CronPreset[] {
   if (dialect === "unix-5-6") {
     return [
-      { id: "every-5m", label: "每 5 分钟", expression: "*/5 * * * *" },
-      { id: "every-15m", label: "每 15 分钟", expression: "*/15 * * * *" },
-      { id: "every-30m", label: "每 30 分钟", expression: "*/30 * * * *" },
-      { id: "hourly", label: "每小时整点", expression: "0 * * * *" },
-      { id: "daily-02", label: "每天 02:00", expression: "0 2 * * *" },
-      { id: "daily-03", label: "每天 03:00", expression: "0 3 * * *" },
-      { id: "weekly-mon", label: "每周一 03:00", expression: "0 3 * * 1" },
-      { id: "monthly-1st", label: "每月 1 日 03:00", expression: "0 3 1 * *" },
+      { id: "every-5m", label: cronText("five"), expression: "*/5 * * * *" },
+      { id: "every-15m", label: cronText("quarter"), expression: "*/15 * * * *" },
+      { id: "every-30m", label: cronText("half"), expression: "*/30 * * * *" },
+      { id: "hourly", label: cronText("hourly"), expression: "0 * * * *" },
+      { id: "daily-02", label: cronText("dailyTwo"), expression: "0 2 * * *" },
+      { id: "daily-03", label: cronText("dailyThree"), expression: "0 3 * * *" },
+      { id: "weekly-mon", label: cronText("monday"), expression: "0 3 * * 1" },
+      { id: "monthly-1st", label: cronText("first"), expression: "0 3 1 * *" },
     ];
   }
   return [
-    { id: "every-5m", label: "每 5 分钟", expression: "0 */5 * * * ?" },
-    { id: "every-15m", label: "每 15 分钟", expression: "0 */15 * * * ?" },
-    { id: "every-30m", label: "每 30 分钟", expression: "0 */30 * * * ?" },
-    { id: "hourly", label: "每小时整点", expression: "0 0 * * * ?" },
-    { id: "daily-02", label: "每天 02:00", expression: "0 0 2 * * ?" },
-    { id: "daily-03", label: "每天 03:00", expression: "0 0 3 * * ?" },
-    { id: "weekly-mon", label: "每周一 03:00", expression: "0 0 3 ? * MON" },
-    { id: "monthly-1st", label: "每月 1 日 03:00", expression: "0 0 3 1 * ?" },
+    { id: "every-5m", label: cronText("five"), expression: "0 */5 * * * ?" },
+    { id: "every-15m", label: cronText("quarter"), expression: "0 */15 * * * ?" },
+    { id: "every-30m", label: cronText("half"), expression: "0 */30 * * * ?" },
+    { id: "hourly", label: cronText("hourly"), expression: "0 0 * * * ?" },
+    { id: "daily-02", label: cronText("dailyTwo"), expression: "0 0 2 * * ?" },
+    { id: "daily-03", label: cronText("dailyThree"), expression: "0 0 3 * * ?" },
+    { id: "weekly-mon", label: cronText("monday"), expression: "0 0 3 ? * MON" },
+    { id: "monthly-1st", label: cronText("first"), expression: "0 0 3 1 * ?" },
   ];
 }
 
@@ -143,7 +145,7 @@ function parseCronField(
       values: new Set(),
       isWildcard: false,
       isLast: false,
-      error: `${options.label}字段不能为空`,
+      error: cronText("missing", options.label),
     };
   }
   if (cleaned === "?") {
@@ -152,7 +154,7 @@ function parseCronField(
         values: new Set(),
         isWildcard: false,
         isLast: false,
-        error: `${options.label}字段不支持 ?`,
+        error: cronText("unsupported", options.label),
       };
     }
     return { values: new Set(), isWildcard: true, isLast: false };
@@ -168,7 +170,7 @@ function parseCronField(
       values: new Set(),
       isWildcard: false,
       isLast: false,
-      error: `${options.label}字段格式无效`,
+      error: cronText("badFormat", options.label),
     };
   }
 
@@ -179,7 +181,7 @@ function parseCronField(
         values: new Set(),
         isWildcard: false,
         isLast: false,
-        error: `${options.label}字段步长语法无效：${part}`,
+        error: cronText("badStep", options.label, part),
       };
     }
     const rangeExpr = slashParts[0]!;
@@ -190,7 +192,7 @@ function parseCronField(
           values: new Set(),
           isWildcard: false,
           isLast: false,
-          error: `${options.label}字段步长须为正整数：${part}`,
+          error: cronText("positive", options.label, part),
         };
       }
       step = Number(slashParts[1]!);
@@ -208,7 +210,7 @@ function parseCronField(
           values: new Set(),
           isWildcard: false,
           isLast: false,
-          error: `${options.label}字段范围无效：${part}`,
+          error: cronText("badRange", options.label, part),
         };
       }
       const parsedStart = parseNumberOrAlias(bounds[0]!, options.aliases);
@@ -218,7 +220,7 @@ function parseCronField(
           values: new Set(),
           isWildcard: false,
           isLast: false,
-          error: `${options.label}字段包含无效取值：${part}`,
+          error: cronText("badValue", options.label, part),
         };
       }
       start = parsedStart;
@@ -230,7 +232,7 @@ function parseCronField(
           values: new Set(),
           isWildcard: false,
           isLast: false,
-          error: `${options.label}字段包含无效取值：${part}`,
+          error: cronText("badValue", options.label, part),
         };
       }
       start = parsed;
@@ -242,7 +244,7 @@ function parseCronField(
         values: new Set(),
         isWildcard: false,
         isLast: false,
-        error: `${options.label}字段超出有效范围（${min}-${max}）：${part}`,
+        error: cronText("outside", options.label, min, max, part),
       };
     }
 
@@ -274,29 +276,29 @@ function parseCronInternal(
 ): { parsed?: ParsedCronSchedule; error?: string; normalized?: string; segmentCount?: number } {
   const trimmed = rawExpression?.trim() ?? "";
   if (!trimmed) {
-    return { error: "Cron 表达式不能为空" };
+    return { error: cronText("empty") };
   }
   const parts = trimmed.split(/\s+/).filter(Boolean);
   if (dialect === "unix-5-6") {
     if (parts.length !== 5 && parts.length !== 6) {
-      return { error: "Cron 表达式须包含 5 段或 6 段字段" };
+      return { error: cronText("unixCount") };
     }
     const offset = parts.length === 6 ? 1 : 0;
     const secResult =
       offset === 1
-        ? parseCronField(parts[0]!, 0, 59, { label: "秒" })
+        ? parseCronField(parts[0]!, 0, 59, { label: cronText("second") })
         : { values: new Set([0]), isWildcard: false, isLast: false };
     if (secResult.error) return { error: secResult.error };
-    const minResult = parseCronField(parts[offset]!, 0, 59, { label: "分钟" });
+    const minResult = parseCronField(parts[offset]!, 0, 59, { label: cronText("minute") });
     if (minResult.error) return { error: minResult.error };
-    const hourResult = parseCronField(parts[offset + 1]!, 0, 23, { label: "小时" });
+    const hourResult = parseCronField(parts[offset + 1]!, 0, 23, { label: cronText("hour") });
     if (hourResult.error) return { error: hourResult.error };
-    const dayResult = parseCronField(parts[offset + 2]!, 1, 31, { label: "日期" });
+    const dayResult = parseCronField(parts[offset + 2]!, 1, 31, { label: cronText("day") });
     if (dayResult.error) return { error: dayResult.error };
-    const monthResult = parseCronField(parts[offset + 3]!, 1, 12, { label: "月份" });
+    const monthResult = parseCronField(parts[offset + 3]!, 1, 12, { label: cronText("month") });
     if (monthResult.error) return { error: monthResult.error };
     const dowResult = parseCronField(parts[offset + 4]!, 0, 7, {
-      label: "星期",
+      label: cronText("weekday"),
       isUnixDow: true,
     });
     if (dowResult.error) return { error: dowResult.error };
@@ -320,30 +322,30 @@ function parseCronInternal(
   }
 
   if (parts.length !== 5 && parts.length !== 6 && parts.length !== 7) {
-    return { error: "Cron 表达式必须为 5 段标准格式或 6/7 段 Quartz 格式" };
+    return { error: cronText("quartzCount") };
   }
 
   const isFivePart = parts.length === 5;
   const quartzParts = isFivePart ? normalizeToQuartzCron(trimmed).split(/\s+/) : parts;
-  const secResult = parseCronField(quartzParts[0]!, 0, 59, { label: "秒" });
+  const secResult = parseCronField(quartzParts[0]!, 0, 59, { label: cronText("second") });
   if (secResult.error) return { error: secResult.error };
-  const minResult = parseCronField(quartzParts[1]!, 0, 59, { label: "分钟" });
+  const minResult = parseCronField(quartzParts[1]!, 0, 59, { label: cronText("minute") });
   if (minResult.error) return { error: minResult.error };
-  const hourResult = parseCronField(quartzParts[2]!, 0, 23, { label: "小时" });
+  const hourResult = parseCronField(quartzParts[2]!, 0, 23, { label: cronText("hour") });
   if (hourResult.error) return { error: hourResult.error };
   const dayResult = parseCronField(quartzParts[3]!, 1, 31, {
-    label: "日期",
+    label: cronText("day"),
     allowQuestion: true,
     allowLast: true,
   });
   if (dayResult.error) return { error: dayResult.error };
   const monthResult = parseCronField(quartzParts[4]!, 1, 12, {
-    label: "月份",
+    label: cronText("month"),
     aliases: MONTH_NAMES,
   });
   if (monthResult.error) return { error: monthResult.error };
   const dowResult = parseCronField(quartzParts[5]!, 1, 7, {
-    label: "星期",
+    label: cronText("weekday"),
     allowQuestion: true,
     allowLast: true,
     aliases: WEEKDAY_NAMES_QUARTZ,
@@ -353,13 +355,13 @@ function parseCronInternal(
 
   let years: Set<number> | undefined;
   if (quartzParts.length === 7) {
-    const yearResult = parseCronField(quartzParts[6]!, 1970, 2099, { label: "年份" });
+    const yearResult = parseCronField(quartzParts[6]!, 1970, 2099, { label: cronText("year") });
     if (yearResult.error) return { error: yearResult.error };
     years = yearResult.values;
   }
 
   if (quartzParts[3] === "?" && quartzParts[5] === "?") {
-    return { error: "Quartz Cron 的日期与星期字段不能同时为 ?" };
+    return { error: cronText("bothUnknown") };
   }
 
   return {
@@ -404,9 +406,11 @@ function pad2(n: number): string {
 function formatWeekDaysLabel(weekDays: Set<number>): string {
   const order = [1, 2, 3, 4, 5, 6, 0];
   const sorted = order.filter((day) => weekDays.has(day));
-  if (sorted.length === 7) return "每天";
-  if (sorted.length === 5 && sorted.every((d) => d >= 1 && d <= 5)) return "工作日";
-  if (sorted.length === 2 && weekDays.has(0) && weekDays.has(6)) return "周末";
+  if (sorted.length === 7) return cronText("daily");
+  if (sorted.length === 5 && sorted.every((d) => d >= 1 && d <= 5)) return cronText("weekdays");
+  if (sorted.length === 2 && weekDays.has(0) && weekDays.has(6)) return cronText("weekend");
+  if (desktopLocale.value === "en-US")
+    return sorted.map((d) => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d]).join(", ");
   return `每${sorted.map((d) => WEEKDAY_LABELS_CN[d]!).join("、")}`;
 }
 
@@ -417,7 +421,7 @@ export function describeCronExpression(
 ): string {
   const dialect = options?.dialect ?? "quartz";
   const result = parseCronInternal(expression ?? "", dialect);
-  if (result.error || !result.parsed) return result.error ?? "Cron 表达式无效";
+  if (result.error || !result.parsed) return result.error ?? cronText("invalid");
   const { parsed } = result;
   const quartzParts =
     dialect === "unix-5-6"
@@ -445,7 +449,7 @@ export function describeCronExpression(
     (dow === "*" || dow === "?") &&
     isZeroSec
   ) {
-    return `每 ${stepMin[1]} 分钟执行一次`;
+    return cronText("minuteStep", stepMin[1]);
   }
   if (
     min === "0" &&
@@ -455,7 +459,7 @@ export function describeCronExpression(
     (dow === "*" || dow === "?") &&
     isZeroSec
   ) {
-    return `每 ${stepHour[1]} 小时整点执行一次`;
+    return cronText("hourStep", stepHour[1]);
   }
   if (
     stepHour &&
@@ -465,7 +469,7 @@ export function describeCronExpression(
     (dow === "*" || dow === "?") &&
     isZeroSec
   ) {
-    return `每 ${stepHour[1]} 小时的第 ${min} 分执行`;
+    return cronText("atMinute", stepHour[1], min);
   }
   if (
     min === "0" &&
@@ -475,7 +479,7 @@ export function describeCronExpression(
     (dow === "*" || dow === "?") &&
     isZeroSec
   ) {
-    return "每小时整点执行一次";
+    return cronText("everyHour");
   }
 
   const singleTime =
@@ -484,13 +488,13 @@ export function describeCronExpression(
       : null;
 
   if (singleTime && mon === "*" && !parsed.hasDayFilter && !parsed.hasWeekDayFilter) {
-    return `每天 ${singleTime} 执行`;
+    return cronText("atTime", singleTime);
   }
   if (singleTime && mon === "*" && !parsed.hasDayFilter && parsed.hasWeekDayFilter) {
-    return `${formatWeekDaysLabel(parsed.weekDays)} ${singleTime} 执行`;
+    return cronText("onDays", formatWeekDaysLabel(parsed.weekDays), singleTime);
   }
   if (singleTime && mon === "*" && parsed.dayIsLast && !parsed.hasWeekDayFilter) {
-    return `每月最后一天 ${singleTime} 执行`;
+    return cronText("lastOfMonth", singleTime);
   }
   if (
     singleTime &&
@@ -499,29 +503,27 @@ export function describeCronExpression(
     !parsed.hasWeekDayFilter &&
     parsed.days.size === 1
   ) {
-    return `每月 ${[...parsed.days][0]} 日 ${singleTime} 执行`;
+    return cronText("dayOfMonth", [...parsed.days][0], singleTime);
   }
   if (singleTime && /^\d+$/.test(mon) && /^\d+$/.test(dom) && !parsed.hasWeekDayFilter) {
-    return `每年 ${mon} 月 ${dom} 日 ${singleTime} 执行`;
+    return cronText("yearly", mon, dom, singleTime);
   }
   if (singleTime && /^\d+$/.test(mon) && parsed.hasDayFilter) {
-    return `每年 ${mon} 月指定日期 ${singleTime} 执行`;
+    return cronText("yearlyDays", mon, singleTime);
   }
 
   const summaryParts: string[] = [];
-  if (mon !== "*") summaryParts.push(`${mon} 月`);
-  if (parsed.dayIsLast) summaryParts.push("最后一天");
-  else if (parsed.hasDayFilter) summaryParts.push(`${dom} 日`);
+  if (mon !== "*") summaryParts.push(cronText("months", mon));
+  if (parsed.dayIsLast) summaryParts.push(cronText("last"));
+  else if (parsed.hasDayFilter) summaryParts.push(cronText("days", dom));
   if (parsed.hasWeekDayFilter) summaryParts.push(formatWeekDaysLabel(parsed.weekDays));
   if (singleTime) summaryParts.push(singleTime);
   else {
-    if (hour !== "*") summaryParts.push(`${hour} 时`);
-    if (min !== "*") summaryParts.push(`${min} 分`);
-    if (!isZeroSec) summaryParts.push(`${sec} 秒`);
+    if (hour !== "*") summaryParts.push(cronText("hours", hour));
+    if (min !== "*") summaryParts.push(cronText("minutes", min));
+    if (!isZeroSec) summaryParts.push(cronText("seconds", sec));
   }
-  return summaryParts.length
-    ? `按计划于 ${summaryParts.join(" ")} 触发`
-    : "按自定义 Cron 表达式触发";
+  return summaryParts.length ? cronText("summary", summaryParts.join(" ")) : cronText("custom");
 }
 
 function getDaysInMonth(year: number, month: number): number {

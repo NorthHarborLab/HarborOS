@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { operationMessage } from "../operationMessages";
 import {
   createDesktopClient,
   type DesktopMatchedIntentHandler,
@@ -296,7 +297,7 @@ function resetAllFilters(): void {
 
 async function issueAndLoadPreview(port: number, rawPath = "/"): Promise<void> {
   if (!canPreviewPermission.value) {
-    notify("当前账号缺少本地端口跨源预览权限 (host.ports/preview)", "error");
+    notify(operationMessage("previewDenied"), "error");
     return;
   }
   const pathCheck = validateAndNormalizePreviewPath(rawPath);
@@ -331,7 +332,7 @@ async function issueAndLoadPreview(port: number, rawPath = "/"): Promise<void> {
 
 async function issueAndOpenExternalTab(port: number, rawPath = "/"): Promise<void> {
   if (!canPreviewPermission.value) {
-    notify("当前账号缺少本地端口跨源预览权限 (host.ports/preview)", "error");
+    notify(operationMessage("previewDenied"), "error");
     return;
   }
   const pathCheck = validateAndNormalizePreviewPath(rawPath);
@@ -435,7 +436,7 @@ async function confirmTerminateProcess(payload: {
     });
     terminateModalOpen.value = false;
     terminateTarget.value = null;
-    notify(`已向进程 ${label} 发送 ${result.signal} 终止信号`);
+    notify(operationMessage("terminated", label, result.signal));
     await gridRef.value?.refresh(true);
   } catch (error) {
     if (!isUserCancelledError(error)) {
@@ -452,7 +453,7 @@ async function handleManualRequestSudo(): Promise<void> {
   try {
     const next = await api.requestElevation("Harbor Net：管理跨用户监听端口归属进程");
     applySudoStatus(next);
-    notify("已开启短时 Sudo 管理员提权");
+    notify(operationMessage("elevated"));
   } catch (error) {
     if (!isUserCancelledError(error)) {
       notify(errorMessage(error, "Sudo 提权失败"), "error");
@@ -468,7 +469,7 @@ async function handleRevokeSudo(): Promise<void> {
   try {
     const next = await api.revokeElevation();
     applySudoStatus(next);
-    notify("已退出 Sudo 提权状态");
+    notify(operationMessage("dropped"));
   } catch (error) {
     notify(errorMessage(error, "退出 Sudo 提权失败"), "error");
   } finally {

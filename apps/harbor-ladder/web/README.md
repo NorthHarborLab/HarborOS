@@ -22,7 +22,7 @@ Ladder 管理运行 Harbor.HostAgent 的 Linux 宿主。概览显示最近一分
 - 在规则集新建域名或网段集合。纯文本每行一项，YAML 使用 `payload` 标量列表。域名 `example.org` 表示精确匹配，`+.example.org` 表示域名及子域。公网 HTTPS 订阅禁用重定向，单次上限 1 MiB，间隔为 0 时只手动刷新。快照编译为内联集合，订阅地址只保存在受保护的主机草稿中。移除前需解除 DNS 和策略引用。
 - DNS 管理配置默认上游、节点引导 IP 和域名例外。关闭内置解析时使用系统解析器。离线预览按完整域名、最长后缀和域名集估算选择结果，不查询上游。系统转发 DNS 时无法保证识别原始应用。仅打开页面或保存不会创建监听。
 - 分流测试使用已保存草稿，在 Host 中离线执行，不依赖宿主守护进程。提供实际联网的可执行路径可判断应用保护和绑定，域名与 IP 可以同时填写。未提供必要数据或依赖地理数据库时展示信息不足与候选出口。代理组只预测到组。未被接管的连接不适用这份结果。
-- 可选单次查询依赖新版 HostAgent、Mihomo 和独立测试工具。仅在手动操作时短暂监听回环 1053，使用真实 IP，禁用自动健康检查，代理组使用首个有效成员。查询期间上游可能收到测试域名。不会变更系统 DNS、桌面代理或路由。安装见[本机代理服务说明](../../../../../deploy/tools/Harbor.Ladder/README.md)。
+- 可选单次查询依赖新版 HostAgent、Mihomo 和独立测试工具。仅在手动操作时短暂监听回环 1053，使用真实 IP，禁用自动健康检查，代理组使用首个有效成员。查询期间上游可能收到测试域名。不会变更系统 DNS、桌面代理或路由。安装见[本机代理服务说明](../server/Program.cs)。
 
 ## 权限与实现
 
@@ -33,11 +33,11 @@ Ladder 管理运行 Harbor.HostAgent 的 Linux 宿主。概览显示最近一分
 | `host.ladder/inspect` | 查看目标地址和运行记录                                                          |
 | `host.ladder/network` | 通过 Sudo 验证后执行单次 DNS 查询、发布、确认、回滚和停止。断开连接还需 inspect |
 
-[界面入口](src/host-ladder/HostLadderApp.vue)通过 SDK 的 `hostLadder` 访问 [Host API](../../Controllers/External/HostLadderController.cs)。网络设置与订阅自动刷新计划通过窗口标题栏设置入口打开（后者见 [RefreshScheduleModal.vue](src/host-ladder/components/RefreshScheduleModal.vue) 及 `GET/PUT /api/host/ladder/refresh-schedule`），托管于 `Harbor.Tasks` 的 `harbor-host.ladder-refresh` 任务（任务中心仅只读展示）。[LadderProfiles](../../Common/Ladder/LadderProfiles.cs)用宿主 Data Protection 加密数据库草稿，升级需保留原密钥环。[策略编译器](../../../../shared/Harbor.HostBridge/Ladder/LadderPolicyCompiler.cs)只输出受支持的配置，控制接口使用本地 Unix 套接字。主机上已发布配置和回滚副本含节点凭据，仅由 root 管理，并通过 systemd 凭据交给内核。
+[界面入口](src/host-ladder/HostLadderApp.vue)通过 SDK 的 `hostLadder` 访问 [Host API](../server/Program.cs)。网络设置与订阅自动刷新计划通过窗口标题栏设置入口打开（后者见 [RefreshScheduleModal.vue](src/host-ladder/components/RefreshScheduleModal.vue) 及 `GET/PUT /api/host/ladder/refresh-schedule`），托管于 `Harbor.Tasks` 的 `harbor-host.ladder-refresh` 任务（任务中心仅只读展示）。[LadderProfiles](../server/LadderStore.cs)用宿主 Data Protection 加密数据库草稿，升级需保留原密钥环。[策略编译器](../server/LadderPolicyCompiler.cs)只输出受支持的配置，控制接口使用本地 Unix 套接字。主机上已发布配置和回滚副本含节点凭据，仅由 root 管理，并通过 systemd 凭据交给内核。
 
 ## 部署入口
 
-先按仓库发布流程更新 Workbench、HostAgent、数据库迁移和桌面包。另见 [Linux 代理服务安装说明](../../../../../deploy/tools/Harbor.Ladder/README.md)。未安装服务时可编辑草稿，无法接管系统流量。
+先按仓库发布流程更新 Workbench、HostAgent、数据库迁移和桌面包。另见 [Linux 代理服务安装说明](../server/Program.cs)。未安装服务时可编辑草稿，无法接管系统流量。
 
 ## 开发与验证
 

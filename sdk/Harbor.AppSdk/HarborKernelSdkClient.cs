@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http;
 using System.Net.Http.Headers;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
@@ -45,6 +46,35 @@ public sealed class HarborKernelSdkClient : IDisposable
     /// 绑定至内核 SDK Unix 域套接字的内部 HTTP 客户端
     /// </summary>
     private readonly HttpClient _http;
+
+    /// <summary>
+    /// 仅在发送当前请求时读取入站链路, 不向共享客户端缓存任何用户凭据
+    /// </summary>
+    private static readonly HttpContextAccessor RequestContext = new();
+
+    /// <summary>
+    /// 从内核注入的单值请求头选择任务或在途标识, 不传播账号与提权标记
+    /// </summary>
+    /// <returns>受内核二次核验的请求头, 后台应用自身调用返回空值</returns>
+    private static (string Name, string Value)? RequestIdentity()
+    {
+        var headers = RequestContext.HttpContext?.Request.Headers;
+        if (headers is null)
+        {
+            return null;
+        }
+
+        var task = headers[HarborAppHost.HeaderDelegatedTaskToken];
+        var trace = headers[HarborAppHost.HeaderTraceId];
+        if (task.Count == 1 && !string.IsNullOrWhiteSpace(task[0]))
+        {
+            return (HarborAppHost.HeaderDelegatedTaskToken, task[0]!);
+        }
+
+        return trace.Count == 1 && !string.IsNullOrWhiteSpace(trace[0])
+            ? (HarborAppHost.HeaderTraceId, trace[0]!)
+            : null;
+    }
 
     /// <summary>
     /// 供流式 WebSocket 连接复用的无默认鉴权头套接字调用器
@@ -677,6 +707,11 @@ public sealed class HarborKernelSdkClient : IDisposable
         {
             var seconds = Math.Max(30L, executionSeconds.GetValueOrDefault() + 5L);
             timeout.CancelAfter(TimeSpan.FromMilliseconds(Math.Min(seconds * 1000, uint.MaxValue - 1)));
+            if (RequestIdentity() is { } identity)
+            {
+                request.Headers.Add(identity.Name, identity.Value);
+            }
+
             response = await _http.SendAsync(request, completion, timeout.Token).ConfigureAwait(false);
         }
 
@@ -938,6 +973,11 @@ public sealed class HarborKernelSdkClient : IDisposable
         CancellationToken ct = default)
     {
         var ws = new System.Net.WebSockets.ClientWebSocket();
+        if (RequestIdentity() is { } identity)
+        {
+            ws.Options.SetRequestHeader(identity.Name, identity.Value);
+        }
+
         ws.Options.SetRequestHeader("Authorization", $"Bearer {_instanceToken}");
         try
         {

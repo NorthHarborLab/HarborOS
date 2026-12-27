@@ -14,7 +14,7 @@
 
 [会话与设备弹窗](src/components/UserGovernanceModal.vue) 可从“更多”或安全治理卡片打开，固定查询所选账号，支持分页、刷新、导出与详情。列和详情取快照可见字段与返回字段的交集。二次确认后以记录 ID 撤销，成功后刷新当前页。撤销被拒时保留可读记录，读取被拒时清除记录。
 
-相关业务见[Identity 说明](../../../../../src/services/Harbor.Identity/README.md)。权限、并发和持久化以服务端实际结果为准。
+相关业务见[Identity 说明](../../../../docs/packaging.md)。权限、并发和持久化以服务端实际结果为准。
 
 ## 清单与权限
 
@@ -26,7 +26,7 @@
 | 启动权限模式 | `all`                                                                                                                                                                                                                                                                                                                              |
 | 启动权限     | `identity.person/read`                                                                                                                                                                                                                                                                                                             |
 | 可选动作     | `identity.person/create`、`identity.person/edit`、`identity.person/archive`、`identity.person/reset-password`、`identity.person/reset-mfa`、`identity.person/unlock`、`identity.person/create-highest`、`identity.role/read`、`identity.session/read`、`identity.session/revoke`、`identity.device/read`、`identity.device/revoke` |
-| SDK 制品     | [harbor-desktop-sdk-1.0.208.tgz](vendor/harbor-desktop-sdk-1.0.208.tgz)                                                                                                                                                                                                                                                            |
+| SDK 制品     | [harbor-desktop-sdk-1.1.0-dev.2.tgz](vendor/harbor-desktop-sdk-1.1.0-dev.2.tgz)                                                                                                                                                                                                                                                            |
 
 能力声明：`userManagement`=`true`。
 
@@ -52,4 +52,4 @@ corepack pnpm package
 
 开发使用 `corepack pnpm dev`。test 未发现用例时记录为无用例，不能仅凭退出码 0 算作测试通过。打包不等于安装和浏览器实操完成。
 
-遵守 [AGENT.md](../../../../../AGENT.md)。独立复制构建见[模块工程](../../../../../docs/independent-management-modules.md)，验证方式见[验证指南](../../../../../docs/testing.md)。
+遵守 [AGENT.md](../../../../AGENT.md)。独立复制构建见[模块工程](../../../../docs/packaging.md)，验证方式见[验证指南](../../../../docs/testing.md)。

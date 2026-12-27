@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { desktopLocale } from "@harbor/desktop-sdk";
 import { computed } from "vue";
 import { Minimize2 } from "lucide-vue-next";
 import ComposerPopover from "./ComposerPopover.vue";
@@ -17,7 +18,7 @@ const title = computed(
       ? ""
       : " · " + (props.usage?.estimated ? "约 " : "") + percent.value + "% 已用"),
 );
-const number = new Intl.NumberFormat("zh-CN");
+const number = computed(() => new Intl.NumberFormat(desktopLocale.value));
 </script>
 <template>
   <ComposerPopover :label="title" test-id="context-window">

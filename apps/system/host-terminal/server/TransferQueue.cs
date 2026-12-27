@@ -14,7 +14,7 @@ internal sealed class TransferQueue
     private sealed class Job(long owner, Transfer initial, CancellationToken stop)
     {
         /// <summary>
-        /// 所属账号
+        /// 标识传输任务归属的用户账号
         /// </summary>
         internal long Owner { get; } = owner;
 

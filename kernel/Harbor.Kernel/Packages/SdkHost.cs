@@ -39,7 +39,7 @@ public sealed partial class KernelSdkSocketHost
         private long offset;
 
         /// <summary>
-        /// 退出码
+        /// 向调用方报告进程结束时的退出状态
         /// </summary>
         private int? exit;
 
@@ -112,13 +112,10 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">当前请求上下文</param>
     /// <param name="app">软件标识</param>
     /// <param name="asCaller">是否使用调用账号身份</param>
-    /// <param name="allowLastCaller">无活跃请求时是否允许回退至最近一次已认证调用者</param>
     /// <returns>处理结果</returns>
-    private int ExecutionUid(HttpContext ctx, string app, bool? asCaller, bool allowLastCaller = false)
+    private int ExecutionUid(HttpContext ctx, string app, bool? asCaller)
     {
-        var caller = allowLastCaller
-            ? supervisor.CallerOrLast(app, ctx.Request.Headers[HarborAppHost.HeaderTraceId])
-            : supervisor.Caller(app, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+        var caller = supervisor.ResolveCaller(app, ctx.Request.Headers);
         if (asCaller == true && caller == null)
         {
             throw new UnauthorizedAccessException();

@@ -1,19 +1,23 @@
-# HarborOS 文档索引
+# HarborOS 工程文档
 
-本目录集中维护 HarborOS 的工程手册与设计规范。新加入的开发者或 AI 代理请先阅读根目录 [AGENT.md](../AGENT.md) 与 [AGENTS.md](../AGENTS.md)。
+先读 [AGENT.md](../AGENT.md) 了解七项核心架构铁律与强制门禁。代理另读 [AGENTS.md](../AGENTS.md)。开发与运维从[工程手册](engineering.md)进入，项目介绍见[中文](../README.md)和[英文](../README.en.md)首页。
 
-| 文档 | 定位 | 适用对象与核心内容 |
+## 按任务查阅
+
+| 要做的事 | 先看 | 交付时检查 |
 | --- | --- | --- |
-| [AGENT.md](../AGENT.md) | 工程化强制标准（唯一权威入口） | 架构铁律、Native AOT 零反射、安全防线、`.hpkg` 隔离、i18n/纯 HTTP 兼容、C# 注释与静态门禁 |
-| [AGENTS.md](../AGENTS.md) | AI 代理阅读入口 | 规定文档查阅顺序、CodeGraph 探索建议与提交 hygiene 约束 |
-| [engineering.md](engineering.md) | 工程开发与运维手册 | 仓库分层、C# `partial` 扩展约定、Roslyn AST 门禁、SDK 制品与 `packages.lock.json` 刷新流程、安全防线清单、生产部署与冒烟检查 |
-| [ui-design-system.md](ui-design-system.md) | **前端 UI 视觉与交互设计规范** | Windows 11 Fluent Design 双模 CSS Token、字体与窗口字号上限、按钮/开关/表格布局、核心系统界面约定、专属图标与 GSAP 动效、纯 HTTP 与 i18n 必检清单 |
-| [README.md](../README.md) | 项目概览（简体中文） | 产品定位、官方 `.hpkg` 套件、三源端口架构、快速启动与许可协议 |
-| [README.en.md](../README.en.md) | Project Overview (English) | English introduction, quick start, repository layout, and license |
+| 理解调用链或调整模块边界 | [整体架构](architecture.md) | [架构决策与模板](adr/README.md) |
+| 修改任何手写 C#，含工具与测试 | [C# 编码与审阅](csharp.md) | 注释、样式、AOT、写门控和实际受影响的测试 |
+| 修改数据库或隐私过滤 | [数据访问与迁移](database.md) | 旧库升级、子树排除、恢复与回退 |
+| 开发 Shell、组件、独立前端 | [Vue 与 TypeScript](frontend.md) | [UI、键盘、对比度和动效](ui-design-system.md) |
+| 改动通信协议、SDK 或依赖 | [SDK 与兼容性](sdk.md) | [制品导出与锁文件](engineering.md) |
+| 开发、签名、升级应用 | [软件包生命周期](packaging.md) | 实际包集合、能力差异、无网报告与验签 |
+| 修改授权、代理或高危操作 | [安全开发与评审](security.md) | 失败与撤销路径、审计及敏感数据隔离 |
+| 发起审阅、准备里程碑 | [测试与验收矩阵](testing.md) | [贡献指南](../CONTRIBUTING.md)、[变更日志](../CHANGELOG.md) |
+| 生产升级或故障恢复 | [部署与回退](deployment.md) | 备份、恢复演练、双服务及三源冒烟 |
 
-## 按任务快速直达
+## 协作与维护
 
-- **修改微内核 / `HostAgent` / SQLite 迁移**：[AGENT.md](../AGENT.md) → [engineering.md](engineering.md)
-- **修改 `Harbor.AppSdk` 或打包 `.hpkg`**：[engineering.md §3](engineering.md#3-hpkg-打包harborappsdk-制品与锁文件同步)
-- **新增或修改 Vue 3 桌面、系统应用与全栈套件界面**：[ui-design-system.md](ui-design-system.md) → [engineering.md §5](engineering.md#5-vue-3-前端纯-http-兼容与设计规范)
-- **执行验收测试或生产部署**：[engineering.md §6](engineering.md#6-测试验收与生产部署手册)
+- 安全问题请按 [SECURITY.md](../SECURITY.md) 私下报告。协作行为见 [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md)。授权条款以 [LICENSE](../LICENSE) 为准。
+- 规范描述应达到的行为。现有脚本与实现的限制在相应章节独立标注。新增规范应给出适用范围、检查方法和失败处理，避免多处复制易变数字。
+- 修改目录、端口、配置键、协议或打包流程时，同步检查根规范、专题、两种语言的首页和命令示例。旧模块资料不得覆盖本索引中的现行要求。

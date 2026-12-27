@@ -6,7 +6,7 @@
 
 在桌面空白处右键选择「添加小组件 → 资源监控」，或用 Harbor Resources 顶栏的小组件按钮确认添加。每个布局只保留一张。拖动标题栏移动，拖动左下角或右下角缩放。两角不显示图标，鼠标移到角落时会变成斜向缩放指针。默认占 3 × 2 格，最小 2 × 2，最大 6 × 4。点击标题栏或展开按钮查看趋势、内存、磁盘与各网卡速率，再次点击即可收起。鼠标移入或移出不会改变详情的显示状态。点击 CPU、内存、磁盘或网络可以进入相应性能视图。按 Esc 或点击外部关闭详情，从卡片菜单移除小组件。
 
-[资源卡片](src/host-monitor/components/ResourceWidget.vue) 和详情使用 SDK 的只读硬件摘要。仅显示卡片时服务端每 2 秒采样，Harbor Resources 打开后使用主窗口的频率和暂停状态。主窗口的进程、性能和用户视图消费同一条推送流，筛选或排序会更新订阅。断线时显示连接状态，由系统恢复推送。手动刷新仍可主动读取一次快照。启动项按需读取，收到相关变更时更新。详见[小组件接口](../../../../../web/desktop/packages/module-sdk/README.md#桌面小组件)。
+[资源卡片](src/host-monitor/components/ResourceWidget.vue) 和详情使用 SDK 的只读硬件摘要。仅显示卡片时服务端每 2 秒采样，Harbor Resources 打开后使用主窗口的频率和暂停状态。主窗口的进程、性能和用户视图消费同一条推送流，筛选或排序会更新订阅。断线时显示连接状态，由系统恢复推送。手动刷新仍可主动读取一次快照。启动项按需读取，收到相关变更时更新。详见[小组件接口](../../../../web/packages/module-sdk/README.md)。
 
 ## 功能与四大核心视图
 
@@ -39,7 +39,7 @@
 ## 权限与清单边界
 
 - 清单文件：[desktop-package.jsonc](desktop-package.jsonc)（`id: "host-monitor"`，版本 `1.2.1`，`menuId: "host.monitor"`，`hostMonitor: true`，默认窗口 `1220 x 780`，最小 `920 x 600`）
-- SDK 制品：[harbor-desktop-sdk-1.0.208.tgz](vendor/harbor-desktop-sdk-1.0.208.tgz)
+- SDK 制品：[harbor-desktop-sdk-1.1.0-dev.2.tgz](vendor/harbor-desktop-sdk-1.1.0-dev.2.tgz)
 - 格式化配置：[.oxfmtrc.json](.oxfmtrc.json)
 - 必选权限：`host.monitor/read`
 - 可选权限：`host.monitor/manage`（配合 `client.sudo` 短时提权控制跨用户进程与 `systemd` 自启单元）

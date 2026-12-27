@@ -21,7 +21,7 @@ internal sealed class CronSchedulerService(SqliteDatabase core, SqliteDatabase o
     TelegramNotificationService? telegram = null) : BackgroundService
 {
     /// <summary>
-    /// 任务查询列
+    /// 固定调度记录读取顺序以匹配行映射逻辑
     /// </summary>
     internal const string SelectJobs = """
         SELECT id,owner_app_id,name,cron_expression,target_endpoint,payload_json,enabled,next_run_ms,last_status,updated_at_ms

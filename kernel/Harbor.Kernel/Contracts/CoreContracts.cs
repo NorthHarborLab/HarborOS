@@ -3,7 +3,7 @@ using Harbor.AppSdk;
 namespace Harbor.Kernel.Contracts;
 
 /// <summary>
-/// 初始化状态
+/// 指示桌面首次启动是否仍需创建管理员
 /// </summary>
 /// <param name="Initialized">是否已初始化</param>
 public sealed record BootstrapStatusResponse(
@@ -25,7 +25,7 @@ public sealed record BootstrapRequest(
     string? TimeZoneId = null);
 
 /// <summary>
-/// 登录凭据
+/// 提交给内核用于建立登录会话的身份凭据
 /// </summary>
 /// <param name="Username">登录名</param>
 /// <param name="Password">账号密码</param>
@@ -36,7 +36,7 @@ public sealed record LoginRequest(
     string? TotpCode = null);
 
 /// <summary>
-/// 个人偏好
+/// 更新当前账号的桌面语言与时区等偏好
 /// </summary>
 /// <param name="DisplayName">显示名称</param>
 /// <param name="PreferredLocale">首选语言</param>
@@ -47,7 +47,7 @@ public sealed record PreferencesRequest(
     string TimeZoneId);
 
 /// <summary>
-/// 密码变更
+/// 提交当前账号的密码修改请求
 /// </summary>
 /// <param name="CurrentPassword">原密码</param>
 /// <param name="NewPassword">新密码</param>
@@ -153,7 +153,7 @@ public sealed record AppNavigationDto(
     AppNavigationCategoryDto[] Categories);
 
 /// <summary>
-/// 桌面入口
+/// 描述当前账号可在桌面启动的应用入口
 /// </summary>
 /// <param name="Id">唯一标识</param>
 /// <param name="Name">本地化名称</param>
@@ -345,7 +345,7 @@ public sealed record DesktopMutationResponse(
     long UpdatedAtMs);
 
 /// <summary>
-/// 可授权软件
+/// 供管理员配置用户软件访问权的候选项
 /// </summary>
 /// <param name="Id">唯一标识</param>
 /// <param name="Name">本地化名称</param>
@@ -402,7 +402,7 @@ public sealed record AdminUsersResponse(
     AssignableAppOptionDto[] AssignableApps);
 
 /// <summary>
-/// 新建账号
+/// 描述管理员创建用户账号时提交的初始配置
 /// </summary>
 /// <param name="Username">登录名</param>
 /// <param name="DisplayName">显示名称</param>
@@ -425,7 +425,7 @@ public sealed record CreateUserRequest(
     string? LoginShell = null);
 
 /// <summary>
-/// 更新账号
+/// 描述管理员修改已有用户账号时提交的配置
 /// </summary>
 /// <param name="DisplayName">显示名称</param>
 /// <param name="LinuxUid">宿主用户编号</param>

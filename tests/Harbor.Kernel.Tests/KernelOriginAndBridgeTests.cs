@@ -5,8 +5,11 @@ using Harbor.AppSdk;
 using Harbor.Crypto;
 using Harbor.HostAgent;
 using Harbor.HostBridge;
+using Harbor.Kernel.Configuration;
 using Harbor.Kernel.Contracts;
+using Harbor.Kernel.Gateway;
 using Harbor.Packager;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -18,6 +21,17 @@ namespace Harbor.Kernel.Tests;
 /// </summary>
 public sealed class KernelOriginAndBridgeTests
 {
+    /// <summary>
+    /// 验证空 Host 不会生成指向客户端本机的桌面地址, 由请求管道拒绝无效输入
+    /// </summary>
+    [Fact]
+    public void MissingHostCannotProduceDesktopOrigins()
+    {
+        var context = new DefaultHttpContext();
+        Assert.Throws<Microsoft.AspNetCore.Http.BadHttpRequestException>(
+            () => ThreeOriginResolver.BuildDesktopConfig(context, new KernelOptions(), "test"));
+    }
+
     /// <summary>
     /// 验证同一微内核实例同时支持本机 127.0.0.1 开机桌面与局域网 IP 远程调试并动态派生匹配三源地址
     /// </summary>
@@ -304,10 +318,10 @@ public sealed class KernelOriginAndBridgeTests
         try
         {
             var socketPath = Path.Combine(tempDir, "host-agent.sock");
-            await using var server = new HostAgentServer(socketPath);
+            await using var server = new HostAgentServer(socketPath, authTokenFile: socketPath + ".token");
             await server.StartAsync();
 
-            var client = new UnixSocketHostClient(socketPath);
+            var client = UnixSocketHostClient.CreateFromTokenFile(socketPath, server.AuthTokenFile);
             var status = await client.GetStatusAsync();
             Assert.Equal(HostAgentServer.AgentVersion, status.Version);
             Assert.Equal(Environment.ProcessId, status.Pid);

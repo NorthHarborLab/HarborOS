@@ -15,6 +15,7 @@
     "types": ["vite/client", "node"],
     "paths": {
       "@desktop/contracts": ["./packages/contracts/src/index.ts"],
+      "@desktop/core/*": ["./packages/core/src/*"],
       "@desktop/core": ["./packages/core/src/index.ts"],
       "@desktop/sdk": ["./packages/sdk/src/index.ts"],
       "@desktop/storage": ["./packages/storage/src/index.ts"],

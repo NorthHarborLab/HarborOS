@@ -12,7 +12,7 @@
 | 菜单绑定            | `laboratory`                                                            |
 | 启动权限            | 无（空数组）                                                            |
 | 可选动作            | `desktop.package/read`                                                  |
-| SDK 制品            | [harbor-desktop-sdk-1.0.208.tgz](vendor/harbor-desktop-sdk-1.0.208.tgz) |
+| SDK 制品            | [harbor-desktop-sdk-1.0.221.tgz](vendor/harbor-desktop-sdk-1.0.221.tgz) |
 
 清单同时声明本人资料读取/编辑、服务状态只读摘要与模块范围通知能力，所有真实调用继续由桌面 `Shell` 与后端逐请求鉴权。权威声明见 [desktop-package.jsonc](desktop-package.jsonc)、[package.json](package.json) 与 [pnpm-lock.yaml](pnpm-lock.yaml)；不加入桌面 workspace，不直接导入宿主源码。
 
@@ -34,4 +34,4 @@ pnpm build
 pnpm package
 ```
 
-工程规则见 [AGENT.md](../../../../AGENT.md)，独立构建与打包规范见 [独立管理模块与 SDK](../../../../docs/independent-management-modules.md) 与 [验证指南](../../../../docs/testing.md)。
+工程规则见 [AGENT.md](../../../AGENT.md)，独立构建与打包规范见 [独立管理模块与 SDK](../../../docs/packaging.md) 与 [验证指南](../../../docs/testing.md)。

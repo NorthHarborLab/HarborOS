@@ -9,7 +9,7 @@
 - 输入/缓存/输出 Token、图像张数（`images`）、语音计费字符数（`characters`）以及分币种估算成本均采用服务端精确十进制字符串传输，不在浏览器中用浮点数重算；缺少上游用量或单价时保持“未知”。
 - 页面采用统一 `useVbenVxeGrid` 实现真实服务端分页与字段级投影。无费用或明细字段读取权限的账号自动隐藏受限卡片、图表维度与成本列（包括按模型、供应商、业务场景与按日聚合结果），只读聚合表不开放越权导出。
 
-相关业务语义见 [AI 配置、演练场与调用账本](../../../../../docs/ai-admin-console.md)。权限、并发与持久化以服务端实际裁决为准。
+相关业务语义见 [AI 配置、演练场与调用账本](../../../docs/sdk.md)。权限、并发与持久化以服务端实际裁决为准。
 
 ## 清单与权限
 
@@ -21,7 +21,7 @@
 | 启动权限模式 | `all`                                                                   |
 | 启动权限     | `ai.invocation/read`                                                    |
 | 可选动作     | `ai.usage/read`                                                         |
-| SDK 制品     | [harbor-desktop-sdk-1.0.208.tgz](vendor/harbor-desktop-sdk-1.0.208.tgz) |
+| SDK 制品     | [harbor-desktop-sdk-1.0.224.tgz](vendor/harbor-desktop-sdk-1.0.224.tgz) |
 
 能力声明：`aiManagement`=`"invocations"`。
 
@@ -47,4 +47,4 @@ pnpm package
 
 本地预览使用 `pnpm dev`。`test` 未发现用例时记录为无用例，不能仅凭退出码 `0` 算作测试通过；打包完成不等于已安装或完成浏览器验收。
 
-遵守 [AGENT.md](../../../../../AGENT.md)。独立复制构建见[独立管理模块与 SDK](../../../../../docs/independent-management-modules.md)，验证方式见[验证指南](../../../../../docs/testing.md)。
+遵守 [AGENT.md](../../../AGENT.md)。独立复制构建见[独立管理模块与 SDK](../../../docs/packaging.md)，验证方式见[验证指南](../../../docs/testing.md)。

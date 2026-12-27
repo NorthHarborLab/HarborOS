@@ -7,7 +7,7 @@ using Harbor.Sqlite;
 namespace Harbor.Kernel.Core;
 
 /// <summary>
-/// 管理密钥元数据、分区隔离、文件夹目录与单次解密
+/// 管理密钥元数据, 分区隔离, 文件夹目录与单次解密
 /// </summary>
 internal sealed partial class CoreApi
 {
@@ -164,7 +164,7 @@ internal sealed partial class CoreApi
     }
 
     /// <summary>
-    /// 返回宿主机硬件 TPM 2.0 就绪状态、厂商与固件版本
+    /// 返回宿主机硬件 TPM 2.0 就绪状态, 厂商与固件版本
     /// </summary>
     /// <returns>TPM 2.0 JSON 响应</returns>
     private async Task<IResult> TpmStatus()

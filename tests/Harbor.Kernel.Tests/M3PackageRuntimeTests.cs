@@ -268,9 +268,9 @@ public sealed class M3PackageRuntimeTests : IAsyncDisposable
                     self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
                     self.sock.connect(self._path)
 
-            def call_sdk(path):
+            def call_sdk(path, trace):
                 conn = UdsConn(SDK_SOCK)
-                conn.request("GET", path, headers={"Authorization": f"Bearer {TOKEN}"})
+                conn.request("GET", path, headers={"Authorization": f"Bearer {TOKEN}", "X-Harbor-Trace-Id": trace})
                 resp = conn.getresponse()
                 data = resp.read().decode("utf-8")
                 conn.close()
@@ -281,10 +281,10 @@ public sealed class M3PackageRuntimeTests : IAsyncDisposable
                     pass
                 def do_GET(self):
                     if self.path == "/list":
-                        st, body = call_sdk("/sdk/v1/secrets")
+                        st, body = call_sdk("/sdk/v1/secrets", self.headers["X-Harbor-Trace-Id"])
                     elif self.path.startswith("/get?key="):
                         key = urllib.parse.unquote(self.path.split("key=", 1)[1])
-                        st, body = call_sdk("/sdk/v1/secrets/" + urllib.parse.quote(key, safe=""))
+                        st, body = call_sdk("/sdk/v1/secrets/" + urllib.parse.quote(key, safe=""), self.headers["X-Harbor-Trace-Id"])
                     else:
                         st, body = 404, {}
                     out = json.dumps(body).encode("utf-8")
@@ -506,6 +506,7 @@ public sealed class M3PackageRuntimeTests : IAsyncDisposable
         await _app.StartAsync();
         _client = _app.GetTestClient();
         _client.BaseAddress = new Uri("http://192.168.1.232:81/api/");
+        _client.DefaultRequestHeaders.Add("Origin", "http://192.168.1.232:81");
         await SendJsonAsync(
             "auth/bootstrap",
             """{"username":"admin","displayName":"OS Admin","password":"password123"}""");

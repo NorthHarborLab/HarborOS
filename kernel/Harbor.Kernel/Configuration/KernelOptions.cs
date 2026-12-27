@@ -11,7 +11,7 @@ public sealed class KernelOptions
     public string BindAddress { get; set; } = "0.0.0.0";
 
     /// <summary>
-    /// 主管理源监听端口 (承载 Svelte 5 桌面外壳, T0 系统工具与受控 API)
+    /// 主管理源监听端口 (承载 Vue 3 桌面外壳, T0 系统工具与受控 API)
     /// </summary>
     public int ShellPort { get; set; } = 81;
 
