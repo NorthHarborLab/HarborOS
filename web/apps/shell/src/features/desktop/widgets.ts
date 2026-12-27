@@ -269,6 +269,7 @@ export function createWidgets(options: {
                   }
                   const method = input.method ?? "GET";
                   const headers = new Headers(input.headers);
+                  headers.set("X-Harbor-Shell", "1");
                   const response = await fetch(url.pathname + url.search, {
                     method,
                     headers,

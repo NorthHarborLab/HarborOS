@@ -291,8 +291,7 @@ export function useDesktop() {
     const baseUrl = config.value.catalogUrl;
     const preferredLocale = auth.user?.preferredLocale;
     const catalogUrl =
-      (preferredLocale === "zh-CN" || preferredLocale === "en-US") &&
-      !/[?&]locale=/.test(baseUrl)
+      (preferredLocale === "zh-CN" || preferredLocale === "en-US") && !/[?&]locale=/.test(baseUrl)
         ? `${baseUrl}${baseUrl.includes("?") ? "&" : "?"}locale=${encodeURIComponent(preferredLocale)}`
         : baseUrl;
     return parseCatalog(await request(catalogUrl, { signal }), config.value, location.origin);
@@ -1245,6 +1244,7 @@ export function useDesktop() {
                 }
                 const method = input.method ?? "GET";
                 const headers = new Headers(input.headers);
+                headers.set("X-Harbor-Shell", "1");
                 let body: BodyInit | undefined;
                 if (input.body !== undefined && method !== "GET") {
                   if (typeof input.body === "string") {

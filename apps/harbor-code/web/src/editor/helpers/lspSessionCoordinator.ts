@@ -301,6 +301,51 @@ export function createLspSessionCoordinator<TBridge extends LspBridgeInstance = 
     };
   }
 
+  function syncOpenMatchingTabs(
+    key: string,
+    rootPath: string,
+    server: LspServerItem,
+    bridge: TBridge,
+  ): void {
+    if (disposingBridges.has(bridge) || bridge.currentState !== "ready") {
+      return;
+    }
+    const openTabs = options.getOpenTabs();
+    const activeKey = options.getActiveTab()?.key;
+    let openedAnyNewDoc = false;
+    for (const openTab of openTabs) {
+      if (
+        openTab.isBinary ||
+        openTab.isTooLarge ||
+        openTab.rootPath !== rootPath ||
+        openTab.resolvedLanguageId !== server.languageId
+      ) {
+        continue;
+      }
+      const snapshot = options.getModelSnapshot(openTab.key);
+      if (!snapshot) {
+        continue;
+      }
+      options.clearOfflineMarkers(openTab.key);
+      const docKey = `${key}::${openTab.relativePath}`;
+      const prevVer = openedDocs.get(docKey);
+      const isActive = openTab.key === activeKey;
+      if (prevVer === undefined) {
+        openedDocs.set(docKey, snapshot.version);
+        bridge.didOpen(openTab.relativePath, server.languageId, snapshot.version, snapshot.value);
+        scheduleDiagnostics(key, bridge, openTab.relativePath, isActive ? 300 : 450);
+        openedAnyNewDoc = true;
+      } else if (snapshot.version !== prevVer) {
+        openedDocs.set(docKey, snapshot.version);
+        bridge.didChange(openTab.relativePath, snapshot.version, snapshot.value);
+        scheduleDiagnostics(key, bridge, openTab.relativePath, isActive ? 500 : 650);
+      }
+    }
+    if (openedAnyNewDoc && bridge.currentState === "ready") {
+      options.onBridgeActivated?.(bridge);
+    }
+  }
+
   async function ensureForActiveTab(): Promise<void> {
     if (!options.canUseLsp()) {
       return;
@@ -425,6 +470,7 @@ export function createLspSessionCoordinator<TBridge extends LspBridgeInstance = 
               );
             }
             options.onStateRevisionChange();
+            syncOpenMatchingTabs(key, rootPath, server, created);
             return created;
           } catch {
             if (pendingBridges.get(key) === created) {
@@ -458,36 +504,7 @@ export function createLspSessionCoordinator<TBridge extends LspBridgeInstance = 
       }
     }
 
-    const latestTab = options.getActiveTab();
-    if (
-      !latestTab ||
-      latestTab.key !== tab.key ||
-      latestTab.rootPath !== rootPath ||
-      latestTab.isBinary ||
-      latestTab.isTooLarge
-    ) {
-      return;
-    }
-    const snapshot = options.getModelSnapshot(latestTab.key);
-    if (!snapshot) {
-      return;
-    }
-    options.clearOfflineMarkers(latestTab.key);
-
-    const docKey = `${key}::${latestTab.relativePath}`;
-    const prevVer = openedDocs.get(docKey);
-    if (prevVer === undefined) {
-      openedDocs.set(docKey, snapshot.version);
-      bridge.didOpen(latestTab.relativePath, server.languageId, snapshot.version, snapshot.value);
-      scheduleDiagnostics(key, bridge, latestTab.relativePath, 300);
-      if (bridge.currentState === "ready") {
-        options.onBridgeActivated?.(bridge);
-      }
-    } else if (snapshot.version !== prevVer) {
-      openedDocs.set(docKey, snapshot.version);
-      bridge.didChange(latestTab.relativePath, snapshot.version, snapshot.value);
-      scheduleDiagnostics(key, bridge, latestTab.relativePath, 500);
-    }
+    syncOpenMatchingTabs(key, rootPath, server, bridge);
   }
 
   function notifyBackgroundContentChange(

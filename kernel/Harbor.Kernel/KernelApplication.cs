@@ -691,6 +691,35 @@ public static class KernelApplication
                    (HttpMethods.IsGet(method) || HttpMethods.IsHead(method));
         }
 
+        if (isAppProxy)
+        {
+            if (hasSingleStreamTicket &&
+                !isWebSocket &&
+                (HttpMethods.IsGet(method) || HttpMethods.IsHead(method)))
+            {
+                return true;
+            }
+
+            if (string.Equals(fetchSite, "same-origin", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (string.Equals(context.Request.Headers["X-Harbor-Shell"].ToString().Trim(), "1", StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            var authHeader = context.Request.Headers.Authorization.ToString().Trim();
+            if (authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrWhiteSpace(authHeader[7..]))
+            {
+                return true;
+            }
+
+            return false;
+        }
+
         return true;
     }
 
@@ -1247,6 +1276,7 @@ public static class KernelApplication
         context.Response.ContentType = ResolveStaticContentType(file);
         context.Response.Headers.CacheControl = "no-cache";
         context.Response.Headers.XContentTypeOptions = "nosniff";
+        context.Response.Headers["Referrer-Policy"] = "same-origin";
         var fileInfo = new FileInfo(file);
         await WriteStaticFileResponseAsync(context, file, fileInfo.Length, get, context.RequestAborted)
             .ConfigureAwait(false);

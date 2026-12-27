@@ -1047,6 +1047,31 @@ public sealed class IsolationCgroupAndCleanroomTests
                 using var sameSiteHeaderlessResp = await client.SendAsync(sameSiteHeaderlessTicketReq);
                 Assert.Equal(HttpStatusCode.BadGateway, sameSiteHeaderlessResp.StatusCode);
             }
+
+            // 9. 验证纯 HTTP 局域网 IP 无源头请求 (Origin/Referer/Sec-Fetch-Site/X-Harbor-Shell/__harbor_ticket 全缺失) 携带 :81 Cookie 时默认拒绝 (403); 携带 X-Harbor-Shell: 1 或单次票据时正常放行
+            using (var lanNoSourceCookieReq = new HttpRequestMessage(HttpMethod.Get, "http://10.99.0.5:81/api/apps/harbor-code/workspaces"))
+            {
+                lanNoSourceCookieReq.Headers.Add("Cookie", sessionCookie);
+                using var lanNoSourceCookieResp = await client.SendAsync(lanNoSourceCookieReq);
+                Assert.Equal(HttpStatusCode.Forbidden, lanNoSourceCookieResp.StatusCode);
+            }
+
+            using (var lanShellHeaderReq = new HttpRequestMessage(HttpMethod.Get, "http://10.99.0.5:81/api/apps/harbor-code/workspaces"))
+            {
+                lanShellHeaderReq.Headers.Add("Cookie", sessionCookie);
+                lanShellHeaderReq.Headers.Add("X-Harbor-Shell", "1");
+                using var lanShellHeaderResp = await client.SendAsync(lanShellHeaderReq);
+                Assert.Equal(HttpStatusCode.BadGateway, lanShellHeaderResp.StatusCode);
+            }
+
+            var lanHeaderlessTicket = await MintTicketAsync();
+            using (var lanHeaderlessDownloadReq = new HttpRequestMessage(
+                       HttpMethod.Get,
+                       $"http://10.99.0.5:81/api/apps/harbor-code/lsp/ws?__harbor_ticket={Uri.EscapeDataString(lanHeaderlessTicket)}"))
+            {
+                using var lanHeaderlessDownloadResp = await client.SendAsync(lanHeaderlessDownloadReq);
+                Assert.Equal(HttpStatusCode.BadGateway, lanHeaderlessDownloadResp.StatusCode);
+            }
         }
         finally
         {

@@ -216,6 +216,7 @@ async function sessionRequest<T>(
   if (options.signal?.aborted) controller.abort();
   const headers = new Headers(options.headers);
   headers.set("Accept", accept);
+  headers.set("X-Harbor-Shell", "1");
   if (typeof options.body === "string" && options.body && !headers.has("Content-Type"))
     headers.set("Content-Type", "application/json");
   const sourceInstanceId = options.signal ? desktopRequestOrigins.get(options.signal) : undefined;

@@ -480,4 +480,93 @@ describe("LSP connection failure recovery & offline checking fallback", () => {
     expect(coordinator.getBridge(rootPath, "csharp")).toBeUndefined();
     expect(clearedMarkers).toEqual([{ rootPath, languageId: "csharp", serverId: "csharp-ls" }]);
   });
+
+  it("syncs didOpen for all still-open matching tabs when active tab switches during pending connect()", async () => {
+    const rootPath = "/workspace/multi-tab";
+    const tabA: LspResolvedTabDescriptor = {
+      key: "tab-a",
+      rootPath,
+      relativePath: "A.cs",
+      resolvedLanguageId: "csharp",
+      isBinary: false,
+      isTooLarge: false,
+    };
+    const tabB: LspResolvedTabDescriptor = {
+      key: "tab-b",
+      rootPath,
+      relativePath: "B.cs",
+      resolvedLanguageId: "csharp",
+      isBinary: false,
+      isTooLarge: false,
+    };
+    let activeTab: LspResolvedTabDescriptor | null = tabA;
+    const snapshots = new Map<string, { version: number; value: string }>([
+      ["tab-a", { version: 1, value: "class A {}" }],
+      ["tab-b", { version: 1, value: "class B : A {}" }],
+    ]);
+    const clearedOfflineTabs: string[] = [];
+    let resolveConnect!: () => void;
+    let bridgeInstance: FakeLspBridge | undefined;
+
+    const coordinator = createLspSessionCoordinator<FakeLspBridge>({
+      getRootPath: () => rootPath,
+      canUseLsp: () => true,
+      getLspApi: () => ({
+        listLspServers: async () => ({ items: [csharpServer] }),
+        createLspTicket: async ({ languageId }) => sampleTicket(languageId),
+      }),
+      getLspServers: () => [csharpServer],
+      getActiveTab: () => activeTab,
+      getOpenTabs: () => [tabA, tabB],
+      getModelSnapshot: (key) => snapshots.get(key) ?? null,
+      clearOfflineMarkers: (key) => {
+        clearedOfflineTabs.push(key);
+      },
+      clearServerMarkers: vi.fn(),
+      applyDiagnostics: vi.fn(),
+      registerProviders: () => [],
+      onStateRevisionChange: vi.fn(),
+      createBridge: (opts) => {
+        bridgeInstance = new FakeLspBridge(
+          opts,
+          () =>
+            new Promise<void>((resolve) => {
+              resolveConnect = resolve;
+            }),
+        );
+        return bridgeInstance;
+      },
+    });
+
+    // 1. Start connecting while A.cs is active.
+    const pendingA = coordinator.ensureForActiveTab();
+    await vi.waitFor(() => {
+      expect(bridgeInstance).toBeDefined();
+    });
+
+    // 2. User switches to B.cs while connect() is still pending.
+    activeTab = tabB;
+    const pendingB = coordinator.ensureForActiveTab();
+
+    // 3. Complete connect(): BOTH A.cs and B.cs must receive didOpen and offline marker cleanup.
+    resolveConnect();
+    await Promise.all([pendingA, pendingB]);
+
+    expect(bridgeInstance!.didOpenCalls.map((c) => c.relativePath)).toEqual(["A.cs", "B.cs"]);
+    expect(clearedOfflineTabs).toContain("tab-a");
+    expect(clearedOfflineTabs).toContain("tab-b");
+
+    // 4. Subsequent background edit on A.cs (while B.cs remains active) is tracked and sends didChange.
+    snapshots.set("tab-a", { version: 2, value: "public class A { public int X; }" });
+    coordinator.notifyBackgroundContentChange(
+      rootPath,
+      "csharp",
+      "A.cs",
+      2,
+      "public class A { public int X; }",
+    );
+    expect(bridgeInstance!.didChangeCalls).toEqual([
+      { relativePath: "A.cs", version: 2, text: "public class A { public int X; }" },
+    ]);
+  });
 });

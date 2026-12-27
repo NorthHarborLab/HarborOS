@@ -419,7 +419,11 @@ const lspCoordinator = createLspSessionCoordinator<MonacoLspBridge>({
   },
   getOpenTabs: () => props.tabs.map(toLspTabDescriptor),
   getModelSnapshot: (tabKey) => {
-    const model = tabModels.get(tabKey);
+    let model = tabModels.get(tabKey);
+    if (!model || model.isDisposed()) {
+      const tab = props.tabs.find((item) => item.key === tabKey);
+      model = (tab ? ensureTabModel(tab) : null) ?? undefined;
+    }
     if (!model || model.isDisposed()) return null;
     return { version: model.getVersionId(), value: model.getValue() };
   },

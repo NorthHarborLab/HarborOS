@@ -799,6 +799,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncDisposable
     private async Task<JsonElement> SendJsonAsync(string path, string? body = null, int status = 200, string? method = null)
     {
         var req = new HttpRequestMessage(new HttpMethod(method ?? (body is null ? "GET" : "POST")), path);
+        req.Headers.Add("X-Harbor-Shell", "1");
         if (body is not null)
         {
             req.Content = new StringContent(body, Encoding.UTF8, "application/json");
