@@ -67,6 +67,8 @@
 
 CLI 的单轮文本调用要求有效在途身份。管理员通过 `PUT /api/system/ai/cli-reservations` 提交 `engine`、`model` 和十进制字符串 `ceilingUsd`。未配置正数上限时拒绝执行。有配置时使用同一预算账本预占并记录用量，CLI 返回的令牌数无法证明实际价格，仍须按原调用号核销。
 
+`Harbor.AppSdk 0.2.0-dev.3` 新增统一流式 CLI 端点 `POST /sdk/v1/ai/cli/turns/stream`（`OpenAiCliTurnStreamAsync` / `StreamAiCliTurnAsync`，参见 [ADR 0004](adr/0004-unified-ai-cli-runtime.md)），支持 `workspace` 与 `cleanroom` 两种运行形态，由内核统一校验调用身份、工作区归属与读写能力、协议归一化、取消强杀及账本落库。后台委托任务必须配置正数 `ceilingUsd` 与预算策略；在途用户的交互式会话在配置了预占上限时走严格原子预占，未配置预占上限时仍受并发策略约束并自动记账。既有的 `/sdk/v1/ai/cli/invocations` 仅保留作 `0.2.0-dev.2` 兼容过渡。
+
 受控导出只开放新建文本文件。登录用户向 `POST /api/governance/exports` 提交 `appId`、`version`、`taskId`、`name` 和 `content`。名称只能使用 ASCII 字母、数字、连字符和下划线。管理员按现有审批接口决定后，申请人使用有效 Sudo 将相同参数提交到 `POST /api/governance/consents/{id}/export`。仅授权了 `workspace.rw` 的启用版本可写入内核隔离目录 `approved-exports/<account>/<app>/<name>.txt`。执行前申请人可调用 `POST /api/governance/consents/{id}/cancel`。执行中断时重试只核对目标，不覆盖已有文件。无法核对时停止并人工检查。
 
 使用同一申请账号、新鲜 Sudo 和相同参数调用 `POST /api/governance/consents/{id}/export/rollback`。只撤回内容仍与批准摘要一致的普通文件，移入同目录下的 `.<id>.reverted`。同一账号和应用不能复用已认领的任务号。回滚不会撤销已发生的上游费用。

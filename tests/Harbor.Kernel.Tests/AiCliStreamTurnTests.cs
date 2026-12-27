@@ -1,0 +1,419 @@
+using System.Text.Json;
+using Harbor.AppSdk;
+using Harbor.HostBridge;
+using Harbor.Kernel.Configuration;
+using Harbor.Kernel.Contracts;
+using Harbor.Kernel.Packages;
+using Harbor.Kernel.SystemTools;
+using Harbor.Sqlite;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace Harbor.Kernel.Tests;
+
+/// <summary>
+/// 验证内核统一流式 CLI 会话端点的身份校验, 工作区鉴权, 分级预算门控, 协议归一化与取消强杀
+/// </summary>
+public sealed class AiCliStreamTurnTests : IAsyncLifetime
+{
+    /// <summary>
+    /// 隔离测试根目录
+    /// </summary>
+    private readonly string _tempDir = Directory.CreateTempSubdirectory("harbor-ai-cli-stream-").FullName;
+
+    /// <summary>
+    /// 异步初始化测试夹具
+    /// </summary>
+    /// <returns>已完成任务</returns>
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    /// <summary>
+    /// 清理隔离测试临时目录
+    /// </summary>
+    /// <returns>异步清理任务</returns>
+    public Task DisposeAsync()
+    {
+        if (Directory.Exists(_tempDir))
+        {
+            try
+            {
+                Directory.Delete(_tempDir, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// 端到端验证 /sdk/v1/ai/cli/turns/stream 的鉴权, 工作区校验, agy/codex 流式执行, 账本落库, 预算门控与取消强杀
+    /// </summary>
+    /// <returns>异步测试任务</returns>
+    [Fact]
+    public async Task UnifiedCliStreamEnforcesAuthWorkspaceBudgetAndNormalizesAgyAndCodexTurns()
+    {
+        var root = Path.Combine(_tempDir, "kernel");
+        var workspaceDir = Path.Combine(_tempDir, "repo-owner");
+        var otherWorkspaceDir = Path.Combine(_tempDir, "repo-other");
+        var binDir = Path.Combine(_tempDir, "bin");
+        var pidFile = Path.Combine(_tempDir, "cancel-target.pid");
+        Directory.CreateDirectory(workspaceDir);
+        Directory.CreateDirectory(otherWorkspaceDir);
+        Directory.CreateDirectory(binDir);
+
+        var fakeAgy = Path.Combine(binDir, "fake-agy.py");
+        await File.WriteAllTextAsync(fakeAgy, $$$$"""
+            #!/usr/bin/env python3
+            import json, os, sys, time
+            args = sys.argv[1:]
+            if "--version" in args:
+                print("agy 1.9.9-test")
+                sys.exit(0)
+            prompt = ""
+            conv = ""
+            for i, a in enumerate(args):
+                if a == "-p" and i + 1 < len(args):
+                    prompt = args[i + 1]
+                elif a == "--conversation" and i + 1 < len(args):
+                    conv = args[i + 1]
+            if prompt == "hang":
+                with open({{{{JsonSerializer.Serialize(pidFile, HarborAppSdkJsonContext.Default.String)}}}}, "w", encoding="utf-8") as f:
+                    f.write(str(os.getpid()))
+                print(json.dumps({"event": "assistant", "delta": "holding"}), flush=True)
+                time.sleep(30)
+                sys.exit(0)
+            out_conv = conv or "agy-conv-42"
+            print(json.dumps({"event": "step_update", "step_update": {"conversation_id": out_conv, "step_type": "thinking", "delta": "think-agy"}}), flush=True)
+            print(json.dumps({"event": "step_update", "step_update": {"conversation_id": out_conv, "step_type": "agent_response", "delta": "reply-agy:" + prompt}}), flush=True)
+            print(json.dumps({"event": "tool_use", "tool_name": "read_file", "summary": "README.md"}), flush=True)
+            print(json.dumps({"event": "result", "result": {"conversation_id": out_conv, "status": "SUCCESS", "usage": {"input_tokens": 11, "output_tokens": 17}}}), flush=True)
+            """);
+
+        var fakeCodex = Path.Combine(binDir, "fake-codex.py");
+        await File.WriteAllTextAsync(fakeCodex, """
+            #!/usr/bin/env python3
+            import json, sys
+            if "--version" in sys.argv[1:]:
+                print("codex 0.99.0-test")
+                sys.exit(0)
+            thread_id = "codex-thread-7"
+            for raw in sys.stdin:
+                line = raw.strip()
+                if not line:
+                    continue
+                msg = json.loads(line)
+                method = msg.get("method", "")
+                req_id = msg.get("id")
+                params = msg.get("params") or {}
+                if method == "initialize":
+                    print(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"ok": True}}), flush=True)
+                elif method == "thread/start":
+                    print(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"thread": {"id": thread_id}}}), flush=True)
+                elif method == "thread/resume":
+                    thread_id = params.get("threadId") or thread_id
+                    print(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"thread": {"id": thread_id}}}), flush=True)
+                elif method == "turn/start":
+                    text = params["input"][0]["text"]
+                    print(json.dumps({"jsonrpc": "2.0", "method": "item/reasoning/textDelta", "params": {"delta": "think-codex"}}), flush=True)
+                    print(json.dumps({"jsonrpc": "2.0", "method": "item/agentMessage/delta", "params": {"delta": "reply-codex:" + text + ":" + thread_id}}), flush=True)
+                    print(json.dumps({"jsonrpc": "2.0", "method": "item/completed", "params": {"item": {"type": "commandExecution", "command": "git status"}}}), flush=True)
+                    print(json.dumps({"jsonrpc": "2.0", "method": "thread/tokenUsage/updated", "params": {"tokenUsage": {"total": {"inputTokens": 23, "outputTokens": 31}}}}), flush=True)
+                    print(json.dumps({"jsonrpc": "2.0", "method": "turn/completed", "params": {"turn": {"status": "completed"}}}), flush=True)
+                    print(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"turnId": "t1"}}), flush=True)
+            """);
+
+        if (OperatingSystem.IsLinux())
+        {
+            var execMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+            File.SetUnixFileMode(fakeAgy, execMode);
+            File.SetUnixFileMode(fakeCodex, execMode);
+        }
+
+        var app = await KernelApplication.BuildInitializedAsync(
+            [],
+            opts =>
+            {
+                opts.DataDirectory = root;
+                opts.HostAgentSocketPath = Path.Combine(root, "missing-agent.sock");
+                opts.AutoSyncLinuxUsersOnStartup = false;
+            },
+            bindKestrelPorts: false,
+            configureBuilder: b => b.WebHost.UseTestServer());
+
+        try
+        {
+            await app.StartAsync();
+
+            var coreDb = app.Services.GetRequiredService<SqliteDatabase>();
+            var opsDb = app.Services.GetRequiredKeyedService<SqliteDatabase>("Ops");
+            var aiDb = app.Services.GetRequiredKeyedService<SqliteDatabase>("Ai");
+            var opts = app.Services.GetRequiredService<KernelOptions>();
+            var supervisor = app.Services.GetRequiredService<AppProcessSupervisor>();
+            var aiCli = app.Services.GetRequiredService<AiCliService>();
+
+            var currentUid = LinuxPeerCredentials.GetCurrentEffectiveUid();
+            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            await coreDb.ExecuteWriteAsync("""
+                INSERT INTO accounts(id,username,display_name,password_hash,linux_uid,is_admin,created_at_ms,updated_at_ms)
+                VALUES(301,'alice','Alice','none',$uid,0,$now,$now),
+                      (302,'bob','Bob','none',$uid,0,$now,$now);
+                """, p =>
+            {
+                p.AddWithValue("$uid", checked((long)currentUid));
+                p.AddWithValue("$now", now);
+            });
+
+            await aiCli.UpdateConfigItemsAsync(
+            [
+                new AiCliEngineConfigItem("agy", "Fake Agy", true, fakeAgy, now),
+                new AiCliEngineConfigItem("codex", "Fake Codex", true, fakeCodex, now),
+            ], CancellationToken.None);
+
+            await opsDb.ExecuteWriteAsync("""
+                INSERT INTO sdk_workspaces(id,name,root_path,owner_account_id,linux_uid,created_at_ms,updated_at_ms)
+                VALUES('ws-alice','Alice Repo',$aliceRoot,301,$uid,$now,$now),
+                      ('ws-bob','Bob Repo',$bobRoot,302,$uid,$now,$now);
+                """, p =>
+            {
+                p.AddWithValue("$aliceRoot", workspaceDir);
+                p.AddWithValue("$bobRoot", otherWorkspaceDir);
+                p.AddWithValue("$uid", checked((long)currentUid));
+                p.AddWithValue("$now", now);
+            });
+
+            var appId = "cli-stream-app";
+            var serverDir = Path.Combine(opts.PrivateAppsDirectory, appId, "1.0.0", "server", "linux-x64");
+            Directory.CreateDirectory(serverDir);
+            var scriptPath = Path.Combine(serverDir, "run-backend.sh");
+            await File.WriteAllTextAsync(scriptPath, """
+                #!/usr/bin/env python3
+                import os, socket, signal
+                sock_path = os.environ["HARBOR_APP_SOCKET"]
+                token_out = os.path.join(os.environ["HARBOR_APP_DATA_DIR"], "token.txt")
+                with open(token_out, "w", encoding="utf-8") as f:
+                    f.write(os.environ["HARBOR_APP_INSTANCE_TOKEN"])
+                if os.path.exists(sock_path):
+                    os.unlink(sock_path)
+                s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                s.bind(sock_path)
+                s.listen(5)
+                running = True
+                def stop(_sig, _frame):
+                    global running
+                    running = False
+                signal.signal(signal.SIGTERM, stop)
+                s.settimeout(0.2)
+                while running:
+                    try:
+                        conn, _ = s.accept()
+                        conn.close()
+                    except socket.timeout:
+                        pass
+                s.close()
+                """);
+            if (OperatingSystem.IsLinux())
+            {
+                File.SetUnixFileMode(scriptPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+
+            var manifest = new HarborPackageManifest(
+                1, appId, "CLI Stream Test App", "Test", "1.0.0", "lucide:terminal", "index.html",
+                new HarborWindowSize(800, 600), new HarborWindowSize(400, 300),
+                ["ai.invoke", "workspaces.read"],
+                new HarborAppBackendSpec("run-backend.sh", IdleTimeoutSeconds: 60, Headless: true),
+                Headless: true);
+            var manifestJson = JsonSerializer.Serialize(manifest, HarborAppSdkJsonContext.Default.HarborPackageManifest);
+            await coreDb.ExecuteWriteAsync("""
+                INSERT INTO installed_apps(app_id, name, active_version, enabled, has_backend, publisher_key_id, manifest_json, installed_at_ms, updated_at_ms)
+                VALUES($id, 'CLI Stream', '1.0.0', 1, 1, 'test-key', $manifest, $now, $now);
+                INSERT INTO app_versions(app_id, version, public_web_dir, private_server_dir, manifest_json, installed_at_ms)
+                VALUES($id, '1.0.0', $pub, $srv, $manifest, $now);
+                """, p =>
+            {
+                p.AddWithValue("$id", appId);
+                p.AddWithValue("$manifest", manifestJson);
+                p.AddWithValue("$pub", Path.Combine(opts.PublicPackagesDirectory, appId, "1.0.0"));
+                p.AddWithValue("$srv", Path.Combine(opts.PrivateAppsDirectory, appId, "1.0.0", "server"));
+                p.AddWithValue("$now", now);
+            });
+            foreach (var cap in manifest.Capabilities)
+            {
+                await coreDb.ExecuteWriteAsync(
+                    "INSERT INTO app_capability_grants(app_id, capability, approved_by, approved_at_ms) VALUES($id, $cap, 1, $now);",
+                    p =>
+                    {
+                        p.AddWithValue("$id", appId);
+                        p.AddWithValue("$cap", cap);
+                        p.AddWithValue("$now", now);
+                    });
+            }
+
+            var session = await supervisor.EnsureRunningAsync(appId);
+            var instanceToken = (await File.ReadAllTextAsync(Path.Combine(session.DataDirectory, "token.txt"))).Trim();
+            using (var sdkClient = new HarborKernelSdkClient(opts.KernelSdkSocketPath, instanceToken))
+            {
+                // 1. 无显式调用身份必须被 403 ai_budget_required 拦截
+                var noCaller = await Assert.ThrowsAsync<HarborSdkException>(() =>
+                    sdkClient.OpenAiCliTurnStreamAsync(new HarborSdkAiCliTurnRequest("agy", "hi", WorkspaceId: "ws-alice")));
+                Assert.Equal(403, noCaller.StatusCode);
+                Assert.Equal("ai_budget_required", noCaller.ErrorCode);
+
+                var accessor = new HttpContextAccessor();
+                var alice = new HarborCallerIdentity(301, "alice", currentUid, false, false, "trace-alice");
+                await supervisor.WithCallerAsync(appId, alice, async scoped =>
+                {
+                    var prev = accessor.HttpContext;
+                    try
+                    {
+                        accessor.HttpContext = new DefaultHttpContext();
+                        accessor.HttpContext.Request.Headers[HarborAppHost.HeaderTraceId] = scoped.TraceId;
+
+                        // 2. 越权工作区, 缺失工作区与写模式缺 workspaces.rw 能力均被拒绝
+                        var missingWs = await Assert.ThrowsAsync<HarborSdkException>(() =>
+                            sdkClient.OpenAiCliTurnStreamAsync(new HarborSdkAiCliTurnRequest("agy", "hi")));
+                        Assert.Equal(400, missingWs.StatusCode);
+                        Assert.Equal("workspace_required", missingWs.ErrorCode);
+
+                        var otherWs = await Assert.ThrowsAsync<HarborSdkException>(() =>
+                            sdkClient.OpenAiCliTurnStreamAsync(new HarborSdkAiCliTurnRequest("agy", "hi", WorkspaceId: "ws-bob")));
+                        Assert.Equal(403, otherWs.StatusCode);
+                        Assert.Equal("workspace_forbidden", otherWs.ErrorCode);
+
+                        var writeDenied = await Assert.ThrowsAsync<HarborSdkException>(() =>
+                            sdkClient.OpenAiCliTurnStreamAsync(new HarborSdkAiCliTurnRequest("agy", "hi", Mode: "accept-edits", WorkspaceId: "ws-alice")));
+                        Assert.Equal(403, writeDenied.StatusCode);
+                        Assert.Equal("capability_denied", writeDenied.ErrorCode);
+
+                        // 3. 方案 A: 后台任务 (带 TaskId) 未配置 CLI 预占上限必须拒绝
+                        var delegatedDenied = await Assert.ThrowsAsync<HarborSdkException>(() =>
+                            sdkClient.OpenAiCliTurnStreamAsync(new HarborSdkAiCliTurnRequest("agy", "hi", WorkspaceId: "ws-alice", TaskId: "bg-1")));
+                        Assert.Equal(403, delegatedDenied.StatusCode);
+                        Assert.Equal("ai_budget_required", delegatedDenied.ErrorCode);
+
+                        // 4. 方案 A: 在途用户交互式会话无预占策略时允许执行, 并由内核归一化 agy 与 codex 流式事件且自动写账本
+                        var agyEvents = new List<HarborSdkAiCliTurnEvent>();
+                        await foreach (var evt in sdkClient.StreamAiCliTurnAsync(
+                            new HarborSdkAiCliTurnRequest("agy", "hello-world", WorkspaceId: "ws-alice", Scene: "test-agy")))
+                        {
+                            agyEvents.Add(evt);
+                        }
+
+                        Assert.Contains(agyEvents, e => e.Kind == "session" && e.ExternalSessionId == "agy-conv-42");
+                        Assert.Contains(agyEvents, e => e.Kind == "thinking" && e.Content == "think-agy");
+                        Assert.Contains(agyEvents, e => e.Kind == "assistant" && e.Content == "reply-agy:hello-world");
+                        Assert.Contains(agyEvents, e => e.Kind == "tool" && e.ToolName == "read_file");
+                        var agyDone = Assert.Single(agyEvents, e => e.Kind == "done");
+                        Assert.Equal(11, agyDone.PromptTokens);
+                        Assert.Equal(17, agyDone.CompletionTokens);
+
+                        var codexEvents = new List<HarborSdkAiCliTurnEvent>();
+                        await foreach (var evt in sdkClient.StreamAiCliTurnAsync(
+                            new HarborSdkAiCliTurnRequest("codex", "fix-bug", ExternalSessionId: "codex-resume-9", WorkspaceId: "ws-alice", Scene: "test-codex")))
+                        {
+                            codexEvents.Add(evt);
+                        }
+
+                        Assert.Contains(codexEvents, e => e.Kind == "session" && e.ExternalSessionId == "codex-resume-9");
+                        Assert.Contains(codexEvents, e => e.Kind == "thinking" && e.Content == "think-codex");
+                        Assert.Contains(codexEvents, e => e.Kind == "assistant" && e.Content == "reply-codex:fix-bug:codex-resume-9");
+                        Assert.Contains(codexEvents, e => e.Kind == "tool" && e.ToolName == "commandExecution");
+                        var codexDone = Assert.Single(codexEvents, e => e.Kind == "done");
+                        Assert.Equal(23, codexDone.PromptTokens);
+                        Assert.Equal(31, codexDone.CompletionTokens);
+
+                        var logged = await aiDb.QueryListAsync(
+                            "SELECT model_logical_name,prompt_tokens,completion_tokens,status,meter FROM ai_invocations WHERE account_id=301 ORDER BY created_at_ms ASC;",
+                            r => (r.GetString(0), r.GetInt32(1), r.GetInt32(2), r.GetString(3), r.GetString(4)));
+                        Assert.Equal(2, logged.Count);
+                        Assert.Equal(("agy:default", 11, 17, "success", "cli"), logged[0]);
+                        Assert.Equal(("codex:default", 23, 31, "success", "cli"), logged[1]);
+
+                        // 5. 配置预占上限与日预算后进入严格原子预占并在超限时返回 429
+                        await aiDb.ExecuteWriteAsync(
+                            "INSERT INTO ai_cli_reservations(engine,model,ceiling_usd) VALUES('agy','default','0.6');");
+                        await opsDb.ExecuteWriteAsync(
+                            "INSERT INTO ai_budget_policies(scope_key,daily_limit_usd,max_output_tokens,max_concurrency,updated_at_ms) VALUES('global','1.0',4096,2,$now);",
+                            p => p.AddWithValue("$now", now));
+
+                        var reservedEvents = new List<HarborSdkAiCliTurnEvent>();
+                        await foreach (var evt in sdkClient.StreamAiCliTurnAsync(
+                            new HarborSdkAiCliTurnRequest("agy", "budgeted", WorkspaceId: "ws-alice")))
+                        {
+                            reservedEvents.Add(evt);
+                        }
+
+                        Assert.Contains(reservedEvents, e => e.Kind == "done");
+                        var exceeded = await Assert.ThrowsAsync<HarborSdkException>(() =>
+                            sdkClient.OpenAiCliTurnStreamAsync(new HarborSdkAiCliTurnRequest("agy", "over-limit", WorkspaceId: "ws-alice")));
+                        Assert.Equal(429, exceeded.StatusCode);
+                        Assert.Equal("ai_budget_exceeded", exceeded.ErrorCode);
+
+                        // 6. 移除日限并验证客户端取消时内核主动终止子进程树
+                        await opsDb.ExecuteWriteAsync("DELETE FROM ai_budget_policies;");
+                        await aiDb.ExecuteWriteAsync("DELETE FROM ai_cli_reservations;");
+                        using (var cancelCts = new CancellationTokenSource())
+                        {
+                            await using (var hangStream = await sdkClient.OpenAiCliTurnStreamAsync(
+                                new HarborSdkAiCliTurnRequest("agy", "hang", WorkspaceId: "ws-alice"),
+                                cancelCts.Token))
+                            {
+                                await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+                                {
+                                    await foreach (var evt in hangStream.ReadEventsAsync(cancelCts.Token))
+                                    {
+                                        if (evt.Kind == "assistant" && evt.Content == "holding")
+                                        {
+                                            await cancelCts.CancelAsync();
+                                        }
+                                    }
+                                });
+                            }
+                        }
+
+                        Assert.True(File.Exists(pidFile));
+                        var killedPid = int.Parse((await File.ReadAllTextAsync(pidFile)).Trim());
+                        var exited = false;
+                        for (var i = 0; i < 40; i++)
+                        {
+                            if (!Directory.Exists($"/proc/{killedPid}"))
+                            {
+                                exited = true;
+                                break;
+                            }
+
+                            await Task.Delay(50);
+                        }
+
+                        Assert.True(exited, $"CLI child process {killedPid} should have been terminated on cancellation");
+
+                        // 7. 停用引擎后立即返回 503 ai_cli_disabled
+                        await aiCli.UpdateConfigItemsAsync(
+                        [
+                            new AiCliEngineConfigItem("agy", "Fake Agy", false, fakeAgy, now + 1),
+                            new AiCliEngineConfigItem("codex", "Fake Codex", true, fakeCodex, now + 1),
+                        ], CancellationToken.None);
+                        var disabled = await Assert.ThrowsAsync<HarborSdkException>(() =>
+                            sdkClient.OpenAiCliTurnStreamAsync(new HarborSdkAiCliTurnRequest("agy", "blocked", WorkspaceId: "ws-alice")));
+                        Assert.Equal(503, disabled.StatusCode);
+                        Assert.Equal("ai_cli_disabled", disabled.ErrorCode);
+                    }
+                    finally
+                    {
+                        accessor.HttpContext = prev;
+                    }
+                });
+            }
+
+            await supervisor.StopAppAsync(appId);
+        }
+        finally
+        {
+            await app.StopAsync();
+            await app.DisposeAsync();
+        }
+    }
+}

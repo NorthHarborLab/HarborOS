@@ -317,6 +317,241 @@ internal sealed class AiCliRpcClient : IAsyncDisposable
     }
 
     /// <summary>
+    /// 启动流式 CLI 命令并逐行回调标准输出, 取消或结束时主动终止子进程树
+    /// </summary>
+    /// <param name="hostAgentSocketPath">HostAgent Unix 域套接字路径</param>
+    /// <param name="actor">目标 Linux 用户上下文</param>
+    /// <param name="executable">可执行文件绝对路径</param>
+    /// <param name="arguments">参数列表</param>
+    /// <param name="workingDirectory">工作目录</param>
+    /// <param name="onStdoutLine">每读取一行标准输出时触发的异步回调</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>退出码与截断后的标准错误文本</returns>
+    internal static async Task<(int ExitCode, string Stderr)> StreamLinesAsync(
+        string hostAgentSocketPath,
+        AiCliActor actor,
+        string executable,
+        string[] arguments,
+        string workingDirectory,
+        Func<string, CancellationToken, Task> onStdoutLine,
+        CancellationToken ct)
+    {
+        var currentUid = LinuxPeerCredentials.GetCurrentEffectiveUid();
+        var pathVar = BuildPathVar(actor.HomeDirectory);
+        var stderrBuf = new StringBuilder();
+
+        if (!OperatingSystem.IsLinux() || currentUid == actor.LinuxUid)
+        {
+            var psi = new ProcessStartInfo(executable)
+            {
+                WorkingDirectory = workingDirectory,
+                UseShellExecute = false,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            foreach (var arg in arguments)
+            {
+                psi.ArgumentList.Add(arg);
+            }
+
+            HostEnvironmentSanitizer.Sanitize(psi);
+            if (!string.IsNullOrWhiteSpace(actor.HomeDirectory))
+            {
+                psi.Environment["HOME"] = actor.HomeDirectory;
+            }
+
+            if (!string.IsNullOrWhiteSpace(actor.Username))
+            {
+                psi.Environment["USER"] = actor.Username;
+                psi.Environment["LOGNAME"] = actor.Username;
+            }
+
+            psi.Environment["PATH"] = pathVar;
+            using (var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start CLI process"))
+            {
+                proc.StandardInput.Close();
+                using (ct.Register(() =>
+                {
+                    try
+                    {
+                        if (!proc.HasExited)
+                        {
+                            proc.Kill(entireProcessTree: true);
+                        }
+                    }
+                    catch (InvalidOperationException)
+                    {
+                    }
+                }))
+                {
+                    var stderrTask = Task.Run(async () =>
+                    {
+                        var buffer = new char[1024];
+                        try
+                        {
+                            while (true)
+                            {
+                                var read = await proc.StandardError.ReadAsync(buffer.AsMemory(), CancellationToken.None).ConfigureAwait(false);
+                                if (read <= 0)
+                                {
+                                    break;
+                                }
+
+                                lock (stderrBuf)
+                                {
+                                    if (stderrBuf.Length < 4096)
+                                    {
+                                        var take = Math.Min(read, 4096 - stderrBuf.Length);
+                                        stderrBuf.Append(buffer, 0, take);
+                                    }
+                                }
+                            }
+                        }
+                        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+                        {
+                        }
+                    });
+
+                    try
+                    {
+                        while (await proc.StandardOutput.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
+                        {
+                            await onStdoutLine(line, ct).ConfigureAwait(false);
+                        }
+
+                        ct.ThrowIfCancellationRequested();
+                        await proc.WaitForExitAsync(ct).ConfigureAwait(false);
+                        await stderrTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                        return (proc.ExitCode, stderrBuf.ToString().Trim());
+                    }
+                    catch
+                    {
+                        try
+                        {
+                            if (!proc.HasExited)
+                            {
+                                proc.Kill(entireProcessTree: true);
+                            }
+
+                            proc.WaitForExit(1000);
+                        }
+                        catch (InvalidOperationException)
+                        {
+                        }
+
+                        await stderrTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                        throw;
+                    }
+                }
+            }
+        }
+
+        var env = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["PATH"] = pathVar,
+        };
+        if (!string.IsNullOrWhiteSpace(actor.HomeDirectory))
+        {
+            env["HOME"] = actor.HomeDirectory;
+        }
+
+        if (!string.IsNullOrWhiteSpace(actor.Username))
+        {
+            env["USER"] = actor.Username;
+            env["LOGNAME"] = actor.Username;
+        }
+
+        await using (var stream = await OpenHostProcessStreamAsync(
+            hostAgentSocketPath,
+            checked((int)actor.LinuxUid),
+            actor.SudoActive,
+            workingDirectory,
+            executable,
+            arguments,
+            env,
+            ct).ConfigureAwait(false))
+        {
+            var exitCode = 0;
+            var stdoutBytes = new List<byte>();
+            try
+            {
+                await HostFrameCodec.WriteFrameAsync(
+                    stream,
+                    new HostProcessStreamFrame("eof"),
+                    HostBridgeJsonContext.Default.HostProcessStreamFrame,
+                    ct).ConfigureAwait(false);
+
+                while (true)
+                {
+                    var frame = await HostFrameCodec.ReadFrameAsync(
+                        stream,
+                        HostBridgeJsonContext.Default.HostProcessStreamFrame,
+                        ct).ConfigureAwait(false);
+                    if (frame is null)
+                    {
+                        break;
+                    }
+
+                    if (frame.Kind == "stdout" && frame.Data is not null)
+                    {
+                        var bytes = frame.IsBase64 ? Convert.FromBase64String(frame.Data) : Encoding.UTF8.GetBytes(frame.Data);
+                        foreach (var b in bytes)
+                        {
+                            if (b == (byte)'\n')
+                            {
+                                var line = Encoding.UTF8.GetString(stdoutBytes.ToArray());
+                                stdoutBytes.Clear();
+                                await onStdoutLine(line, ct).ConfigureAwait(false);
+                            }
+                            else if (stdoutBytes.Count < 4 * 1024 * 1024)
+                            {
+                                stdoutBytes.Add(b);
+                            }
+                        }
+                    }
+                    else if (frame.Kind == "stderr" && frame.Data is not null)
+                    {
+                        var bytes = frame.IsBase64 ? Convert.FromBase64String(frame.Data) : Encoding.UTF8.GetBytes(frame.Data);
+                        if (stderrBuf.Length < 4096)
+                        {
+                            stderrBuf.Append(Encoding.UTF8.GetString(bytes));
+                        }
+                    }
+                    else if (frame.Kind == "exit")
+                    {
+                        exitCode = frame.ExitCode ?? -1;
+                        break;
+                    }
+                }
+
+                if (stdoutBytes.Count > 0)
+                {
+                    await onStdoutLine(Encoding.UTF8.GetString(stdoutBytes.ToArray()), ct).ConfigureAwait(false);
+                }
+
+                return (exitCode, stderrBuf.ToString().Trim());
+            }
+            catch
+            {
+                try
+                {
+                    await HostFrameCodec.WriteFrameAsync(
+                        stream,
+                        new HostProcessStreamFrame("signal", Signal: 15),
+                        HostBridgeJsonContext.Default.HostProcessStreamFrame,
+                        CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+                {
+                }
+
+                throw;
+            }
+        }
+    }
+
+    /// <summary>
     /// 构造包含目标用户个人工具目录的有效 PATH 字符串
     /// </summary>
     /// <param name="homeDirectory">Linux 用户主目录</param>

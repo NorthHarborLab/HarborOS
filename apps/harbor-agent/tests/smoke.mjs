@@ -79,6 +79,19 @@ const server = createServer(async (req, res) => {
       emit({ done: true });
       return res.end();
     }
+    case "/ai/cli/turns/stream": {
+      assert.equal(body.workspaceId, "w");
+      assert.equal(body.executionMode, "workspace");
+      res.setHeader("content-type", "text/event-stream");
+      const emit = (evt) => res.write("data: " + JSON.stringify(evt) + "\n\n");
+      const extId = body.externalSessionId || body.engine + "-ext-1";
+      emit({ kind: "session", externalSessionId: extId });
+      emit({ kind: "thinking", content: "plan " + body.engine });
+      emit({ kind: "assistant", content: "cli:" + body.engine + ":" + extId });
+      emit({ kind: "tool", content: "checked", toolName: "read" });
+      emit({ kind: "done", externalSessionId: extId, promptTokens: 4, completionTokens: 6, done: true });
+      return res.end();
+    }
     case "/workspaces/w/tree":
       return json({
         workspaceId: "w",
@@ -122,10 +135,6 @@ const server = createServer(async (req, res) => {
         modifiedAtMs: 1,
       });
     case "/host/exec": {
-      if (body.executable === "agy") {
-        assert.equal(body.runAsCallerUid, true);
-        return json({ exitCode: 0, stdout: "cli fallback", stderr: "" });
-      }
       assert.equal(body.executable, "git");
       assert.equal(body.workingDirectory, cwd);
       assert.equal(body.runAsCallerUid, true);
@@ -158,6 +167,8 @@ const server = createServer(async (req, res) => {
         bootstrapUrl: "http://test:83/start",
         expiresInSeconds: 60,
       });
+    case "/secrets":
+      return json({ items: [] });
     case "/audit":
     case "/host/pty/p":
     case "/host/pty/p/input":
@@ -224,7 +235,7 @@ try {
   await once(server, "listening");
   await start();
   await call("/status", null, 401, "");
-  assert.equal((await call("/engines")).engines.length, 4);
+  assert.equal((await call("/engines")).engines.length, 3);
   assert.equal((await call("/engines?engine=custom")).models[0].id, "model");
   assert.equal((await call("/projects", workspace)).id, "w");
   assert.equal((await call("/projects"))[0].rootPath, cwd);
@@ -311,7 +322,11 @@ try {
   assert.equal((await call(path)).session.status, "interrupted");
   for (const engine of ["agy", "codex"]) {
     const cli = await post("/sessions", { engine, initialPrompt: "hello" });
-    assert.match(await call("/sessions/" + cli.id + "/stream"), /cli/);
+    assert.match(await call("/sessions/" + cli.id + "/stream"), new RegExp(`cli:${engine}:${engine}-ext-1`));
+    const snap = await call("/sessions/" + cli.id);
+    assert.equal(snap.session.externalSessionId, engine + "-ext-1");
+    await call("/sessions/" + cli.id + "/turns", { prompt: "follow up" });
+    assert.match(await call("/sessions/" + cli.id + "/stream"), new RegExp(`cli:${engine}:${engine}-ext-1`));
   }
   const pty = await post("/pty/open");
   await call("/pty/read", pty, 404, "2");

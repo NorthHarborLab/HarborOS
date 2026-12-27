@@ -100,6 +100,7 @@ public sealed class HarborKernelSdkClient : IDisposable
         var fullPath = Path.GetFullPath(kernelSdkSocketPath);
         SocketsHttpHandler CreateHandler() => new()
         {
+            ResponseDrainTimeout = TimeSpan.Zero,
             ConnectCallback = async (_, ct) =>
             {
                 var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
@@ -914,6 +915,54 @@ public sealed class HarborKernelSdkClient : IDisposable
             executionSeconds: 100);
 
     /// <summary>
+    /// 在当前调用身份上下文内与内核建立流式 CLI 会话 SSE 连接并返回可后台消费的流对象
+    /// </summary>
+    /// <param name="request">流式 CLI 轮次请求</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>已完成认证与响应头握手的流式会话句柄</returns>
+    public async Task<HarborSdkAiCliTurnStream> OpenAiCliTurnStreamAsync(
+        HarborSdkAiCliTurnRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var message = new HttpRequestMessage(HttpMethod.Post, "/sdk/v1/ai/cli/turns/stream");
+        message.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+        message.Content = JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkAiCliTurnRequest);
+        try
+        {
+            var response = await SendCheckedAsync(
+                message,
+                cancellationToken,
+                HttpCompletionOption.ResponseHeadersRead,
+                executionSeconds: 1800).ConfigureAwait(false);
+            return new HarborSdkAiCliTurnStream(message, response);
+        }
+        catch
+        {
+            message.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// 经内核统一托管通道流式执行一轮本机 CLI 会话并逐帧读取归一化 SSE 事件
+    /// </summary>
+    /// <param name="request">流式 CLI 轮次请求</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>按到达顺序返回的归一化事件序列</returns>
+    public async IAsyncEnumerable<HarborSdkAiCliTurnEvent> StreamAiCliTurnAsync(
+        HarborSdkAiCliTurnRequest request,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        await using (var turnStream = await OpenAiCliTurnStreamAsync(request, cancellationToken).ConfigureAwait(false))
+        {
+            await foreach (var evt in turnStream.ReadEventsAsync(cancellationToken).ConfigureAwait(false))
+            {
+                yield return evt;
+            }
+        }
+    }
+
+    /// <summary>
     /// 查询账号级 CLI 扩展清单
     /// </summary>
     /// <param name="request">扩展查询请求</param>
@@ -1570,5 +1619,84 @@ public sealed class HarborKernelSdkClient : IDisposable
                        ?? throw new HarborSdkException(502, "sdk_empty_response", "Kernel SDK returned null payload");
             }
         }
+    }
+}
+
+/// <summary>
+/// 封装已建立的内核流式 CLI SSE 响应句柄, 支持在请求返回后继续后台消费事件并随取消关闭连接
+/// </summary>
+public sealed class HarborSdkAiCliTurnStream : IAsyncDisposable
+{
+    /// <summary>
+    /// 关联的出站 HTTP 请求对象
+    /// </summary>
+    private readonly HttpRequestMessage _request;
+
+    /// <summary>
+    /// 已完成响应头握手的流式 HTTP 响应对象
+    /// </summary>
+    private readonly HttpResponseMessage _response;
+
+    /// <summary>
+    /// 使用已建立的请求与响应对象初始化流式 CLI 句柄
+    /// </summary>
+    /// <param name="request">出站 HTTP 请求</param>
+    /// <param name="response">已就绪的流式 HTTP 响应</param>
+    internal HarborSdkAiCliTurnStream(HttpRequestMessage request, HttpResponseMessage response)
+    {
+        _request = request;
+        _response = response;
+    }
+
+    /// <summary>
+    /// 逐行读取内核推送的归一化 CLI SSE 事件流
+    /// </summary>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>按到达顺序返回的归一化事件序列</returns>
+    public async IAsyncEnumerable<HarborSdkAiCliTurnEvent> ReadEventsAsync(
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        var stream = await _response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        using (var reader = new StreamReader(stream, Encoding.UTF8))
+        {
+            while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!line.StartsWith("data:", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var data = line[5..].Trim();
+                if (data == "[DONE]")
+                {
+                    yield break;
+                }
+
+                if (data.Length == 0)
+                {
+                    continue;
+                }
+
+                var evt = JsonSerializer.Deserialize(data, HarborAppSdkJsonContext.Default.HarborSdkAiCliTurnEvent)
+                          ?? throw new HarborSdkException(502, "sdk_empty_response", "Kernel SDK returned null CLI turn event");
+                yield return evt;
+                if (evt.Done)
+                {
+                    yield break;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// 释放底层流式 HTTP 连接并通知内核终止未完成子进程
+    /// </summary>
+    /// <returns>异步释放值任务</returns>
+    public ValueTask DisposeAsync()
+    {
+        _response.Dispose();
+        _request.Dispose();
+        return ValueTask.CompletedTask;
     }
 }

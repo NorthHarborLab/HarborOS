@@ -257,10 +257,10 @@ internal sealed partial class Agent
             var names = custom ? models.Select(m => m.LogicalName).ToArray() : new[] { "default" };
             var modes = info?.SupportedModes is { Count: > 0 } mList
                 ? Strings(mList.ToArray())
-                : custom ? Strings("plan", "accept-edits") : Strings("plan", "accept-edits", "auto", "default");
+                : custom ? Strings("plan", "accept-edits") : Strings("plan");
             var efforts = info?.SupportedEfforts is { Count: > 0 } eList
                 ? Strings(eList.ToArray())
-                : name == "codex" ? Strings("low", "medium", "high", "xhigh") : name == "agy" ? Strings("low", "medium", "high", "max") : new JsonArray();
+                : new JsonArray();
             if (name == engine)
             {
                 return new JsonObject

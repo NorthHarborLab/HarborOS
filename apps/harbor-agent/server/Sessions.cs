@@ -226,7 +226,38 @@ internal sealed partial class Agent
         {
             var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(30));
             Running[id] = cancellation;
-            _ = Task.Run(() => ExecuteTurn(accepted, workspace, input.Flag("workspaceTools"), cancellation));
+            HarborSdkAiCliTurnStream? cliStream = null;
+            if (accepted.Str("engine") != "custom")
+            {
+                var turnRequest = new HarborSdkAiCliTurnRequest(
+                    Engine: accepted.Need("engine"),
+                    Prompt: input.Str("initialPrompt", input.Str("prompt")).Trim(),
+                    Model: accepted.Str("model") is { Length: > 0 } m ? m : null,
+                    Mode: accepted.Str("mode", "plan"),
+                    Effort: accepted.Str("effort") is { Length: > 0 } eff ? eff : null,
+                    ExternalSessionId: accepted.Str("externalSessionId") is { Length: > 0 } ext ? ext : null,
+                    ExecutionMode: "workspace",
+                    WorkspaceId: workspace.Id,
+                    Scene: "harbor-agent");
+                try
+                {
+                    cliStream = await sdk.OpenAiCliTurnStreamAsync(turnRequest, cancellation.Token);
+                }
+                catch (Exception ex)
+                {
+                    Running.TryRemove(id, out _);
+                    cancellation.Dispose();
+                    return db.Atomic(() =>
+                    {
+                        var current = Get("session", id);
+                        current["status"] = "failed";
+                        current["lastError"] = ex.Message;
+                        return db.Append(current, "error", ex.Message);
+                    });
+                }
+            }
+
+            _ = Task.Run(() => ExecuteTurn(accepted, workspace, input.Flag("workspaceTools"), cancellation, cliStream));
         }
         return accepted;
     }

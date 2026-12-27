@@ -8,6 +8,7 @@
 
 - [0002 显式请求身份、私库写入与独立制品](0002-request-and-release.md)
 - [0003 独立应用的后台运行与数据所有权](0003-app-storage-and-background.md)
+- [0004 统一本机 AI CLI 流式运行时与分级门控](0004-unified-ai-cli-runtime.md)
 
 ## 新建记录
 

@@ -901,6 +901,201 @@ public sealed partial class KernelSdkSocketHost
     }
 
     /// <summary>
+    /// 经内核统一托管通道流式执行一轮本机 CLI 会话并按分级预算策略门控与落库
+    /// </summary>
+    /// <param name="ctx">HTTP 上下文</param>
+    /// <param name="identity">调用应用身份</param>
+    /// <returns>流式 SSE 响应或前置校验错误</returns>
+    private async Task<IResult> StreamAiCliTurnAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    {
+        if (aiCli is null)
+        {
+            return Error(ctx, 503, "sdk_failed");
+        }
+
+        var input = await Input(ctx, Sdk.HarborSdkAiCliTurnRequest).ConfigureAwait(false);
+        var ct = ctx.RequestAborted;
+        var caller = supervisor.ResolveCaller(identity.AppId, ctx.Request.Headers);
+        if (caller is not { AccountId: > 0 })
+        {
+            return Error(ctx, 403, "ai_budget_required");
+        }
+
+        var hasDelegatedHeader = ctx.Request.Headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken);
+        var billingTask = hasDelegatedHeader
+            ? supervisor.BillingTask(identity.AppId, ctx.Request.Headers)
+            : !string.IsNullOrWhiteSpace(input.TaskId)
+                ? $"task:{identity.AppId}:{input.TaskId.Trim()}"
+                : null;
+        if (hasDelegatedHeader && billingTask is null)
+        {
+            return Error(ctx, 403, "ai_budget_required");
+        }
+
+        var prepared = await aiCli.PrepareTurnAsync(
+            caller.AccountId,
+            caller.LinuxUid,
+            sudoActive: false,
+            input,
+            ct).ConfigureAwait(false);
+        if (!prepared.Ok)
+        {
+            return Error(ctx, prepared.ErrorStatus, prepared.ErrorCode ?? "invalid_request");
+        }
+
+        string? resolvedWorkspaceRoot = null;
+        if (prepared.ExecutionMode == "workspace")
+        {
+            if (string.IsNullOrWhiteSpace(input.WorkspaceId))
+            {
+                return Error(ctx, 400, "workspace_required");
+            }
+
+            if (!await HasCapabilityAsync(identity.AppId, "workspaces.read", ct).ConfigureAwait(false))
+            {
+                return Error(ctx, 403, "capability_denied");
+            }
+
+            if (prepared.Mode != "plan" && !await HasCapabilityAsync(identity.AppId, "workspaces.rw", ct).ConfigureAwait(false))
+            {
+                return Error(ctx, 403, "capability_denied");
+            }
+
+            HarborSdkSharedWorkspace? workspace;
+            try
+            {
+                workspace = await ResolveWorkspaceAsync(input.WorkspaceId.Trim(), ctx, identity).ConfigureAwait(false);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return Error(ctx, 403, "workspace_forbidden");
+            }
+
+            if (workspace is null)
+            {
+                return Error(ctx, 404, "workspace_not_found");
+            }
+
+            resolvedWorkspaceRoot = workspace.RootPath;
+        }
+
+        var rate = await aiDb.QueryScalarStringAsync("""
+            SELECT ceiling_usd FROM ai_cli_reservations
+            WHERE engine=$engine AND (model=$model OR model='default')
+            ORDER BY CASE WHEN model=$model THEN 0 ELSE 1 END
+            LIMIT 1
+            """, p =>
+        {
+            p.AddWithValue("$engine", prepared.Engine);
+            p.AddWithValue("$model", prepared.Model);
+        }, ct).ConfigureAwait(false);
+        var hasCeiling = decimal.TryParse(rate, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var ceiling) && ceiling > 0;
+        var isDelegatedTask = hasDelegatedHeader || billingTask is not null;
+        if (isDelegatedTask && !hasCeiling)
+        {
+            return Error(ctx, 403, "ai_budget_required");
+        }
+
+        AiCharge? charge = hasCeiling
+            ? new AiCharge(
+                $"{prepared.Engine}:{prepared.Model}",
+                prepared.Model,
+                "cli",
+                0,
+                "0",
+                "0",
+                billingTask,
+                FixedMaximum: ceiling)
+            : null;
+        var gate = await EvaluateAndEnterAiBudgetAsync(identity.AppId, caller.AccountId, ct, charge).ConfigureAwait(false);
+        if (!gate.Allowed)
+        {
+            var status = gate.ErrorCode == "ai_budget_required" ? 403 : 429;
+            return Error(ctx, status, gate.ErrorCode ?? "ai_budget_exceeded");
+        }
+
+        ctx.Response.ContentType = "text/event-stream";
+        ctx.Response.Headers.CacheControl = "no-cache";
+        ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpResponseBodyFeature>()?.DisableBuffering();
+        await ctx.Response.WriteAsync(": started\n\n", ct).ConfigureAwait(false);
+        await ctx.Response.Body.FlushAsync(ct).ConfigureAwait(false);
+
+        var sw = Stopwatch.StartNew();
+        var recordStatus = "success";
+        string? recordError = null;
+        Harbor.Kernel.SystemTools.AiCliTurnSummary? summary = null;
+        var scene = string.IsNullOrWhiteSpace(input.Scene) ? $"app:{identity.AppId}" : input.Scene.Trim();
+
+        try
+        {
+            summary = await aiCli.StreamTurnAsync(
+                prepared,
+                input,
+                resolvedWorkspaceRoot,
+                gate.InvocationId,
+                gate.MarkDispatched,
+                async (evt, token) =>
+                {
+                    await ctx.Response.WriteAsync(
+                        "data: " + JsonSerializer.Serialize(evt, KernelJsonContext.Default.HarborSdkAiCliTurnEvent) + "\n\n",
+                        token).ConfigureAwait(false);
+                    await ctx.Response.Body.FlushAsync(token).ConfigureAwait(false);
+                },
+                ct).ConfigureAwait(false);
+            return Results.Empty;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            recordStatus = "failed";
+            recordError = "cancelled";
+            return Results.Empty;
+        }
+        catch (Exception ex)
+        {
+            recordStatus = "failed";
+            recordError = ex.Message.Length > 240 ? ex.Message[..240] : ex.Message;
+            try
+            {
+                var errEvt = new HarborSdkAiCliTurnEvent("error", Content: recordError, Done: true);
+                await ctx.Response.WriteAsync(
+                    "data: " + JsonSerializer.Serialize(errEvt, KernelJsonContext.Default.HarborSdkAiCliTurnEvent) + "\n\n",
+                    CancellationToken.None).ConfigureAwait(false);
+                await ctx.Response.Body.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception writeEx) when (writeEx is IOException or ObjectDisposedException or OperationCanceledException)
+            {
+            }
+
+            return Results.Empty;
+        }
+        finally
+        {
+            if (gate.InvocationId is null)
+            {
+                try
+                {
+                    await aiCli.RecordInvocationAsync(
+                        caller.AccountId,
+                        scene,
+                        prepared.Engine,
+                        prepared.Model,
+                        summary?.PromptTokens ?? Math.Max(1, input.Prompt.Length / 4),
+                        summary?.CompletionTokens ?? 0,
+                        summary?.DurationMs ?? sw.ElapsedMilliseconds,
+                        recordStatus,
+                        recordError,
+                        CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                }
+            }
+
+            await FinishAiBudgetAsync(gate).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
     /// 查询账号级 CLI 扩展清单
     /// </summary>
     /// <param name="ctx">HTTP 上下文</param>
@@ -1015,7 +1210,6 @@ public sealed partial class KernelSdkSocketHost
         {
             "/usr/local/bin",
             "/usr/bin",
-            "/home/hope/.local/bin",
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local/bin"),
         };
         var envPath = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;

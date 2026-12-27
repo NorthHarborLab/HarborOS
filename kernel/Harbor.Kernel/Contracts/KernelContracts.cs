@@ -267,6 +267,7 @@ public sealed record KernelErrorResponse(
 [JsonSerializable(typeof(Harbor.Kernel.Packages.FileGrantStore.Grant))]
 [JsonSerializable(typeof(float[]))]
 [JsonSerializable(typeof(Harbor.AppSdk.HarborSdkAiStreamChunk))]
+[JsonSerializable(typeof(Harbor.AppSdk.HarborSdkAiCliTurnEvent))]
 [JsonSerializable(typeof(DesktopHostFirewallRuleDto))]
 [JsonSerializable(typeof(DesktopHostFirewallRuleDto[]))]
 [JsonSerializable(typeof(DesktopHostFirewallChainDto))]

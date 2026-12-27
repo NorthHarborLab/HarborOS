@@ -27,7 +27,7 @@ public sealed record AiCliCleanroomOptions(
 /// <summary>
 /// 统一托管本机 agy 与 codex CLI 的配置, 探测, 模型与配额发现, 扩展管理与只读纯文本调用
 /// </summary>
-public sealed class AiCliService
+public sealed partial class AiCliService
 {
     /// <summary>
     /// 支持的 Antigravity 引擎代码

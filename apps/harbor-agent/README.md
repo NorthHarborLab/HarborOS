@@ -28,6 +28,6 @@ bash apps/harbor-agent/build-hpkg.sh "$PRIVATE_KEY" "$PUBLIC_KEY" apps/harbor-ag
 - 内核提供 `HARBOR_APP_SOCKET`、`HARBOR_KERNEL_SDK_SOCKET`、`HARBOR_APP_INSTANCE_TOKEN` 和 `HARBOR_APP_DATA_DIR`。后端检查网关注入的调用者身份。项目设置、会话、事件、待发指令、检查点和审阅保存在私有的 `agent.db`。
 - 项目根目录来自 OS 共享工作区。移除主项目会注销共享登记，保留原始仓库文件。并行工作树使用 Git 创建和移除。
 - 选择 HarborOS AI 后，可按轮次开启只读工具或直接编辑。直接编辑允许模型在本轮读写工作区。写入前获取文件租约并检查版本，完成或失败后释放租约。
-- Codex 和 agy 使用调用者身份在工作区运行。优先使用 Host PTY，按行解析输出。若内核不提供该通道，Host Exec 会在进程返回后提供整批结果。Claude 仅作本机可用性探测。
+- Codex 和 agy 统一经内核 AI 模块 `POST /sdk/v1/ai/cli/turns/stream`（`Harbor.AppSdk 0.2.0-dev.3`）在内核核验的共享工作区中流式执行，由内核统一处理协议解析、会话续接、预算门控、取消强杀与调用账本落库；应用本身不再通过 `host.exec` 直接拉起 CLI 进程。Claude 仅作本机可用性探测。
 - `GET /sessions/{id}/stream?afterSeq=N` 从持久事件表继续发送，支持 `Last-Event-ID`。窗口通过队列版本和会话序号派发待发指令。终端使用桌面 SDK 签发的 WebSocket 票据，预览通过系统签发的单次引导地址打开。
 - 工作台和编辑器的开发接口全部通过本应用后端转发。参考工作台的额外功能，如容器、SSH 密钥管理、语言服务器、调试适配器和浏览器自动化，未在此版本实现，对应调用返回 `501 unsupported`。

@@ -324,6 +324,52 @@ public sealed record HarborSdkAiCliCompleteResponse(
     string CompletedAt);
 
 /// <summary>
+/// 描述经内核统一托管的流式 CLI 轮次执行请求
+/// </summary>
+/// <param name="Engine">引擎代码 (agy 或 codex)</param>
+/// <param name="Prompt">当前轮次用户输入提示词</param>
+/// <param name="Model">可选模型标识 (为空或 default 使用引擎默认模型)</param>
+/// <param name="Mode">执行模式 (plan, accept-edits, auto 或 default)</param>
+/// <param name="Effort">可选推理强度 (minimal, low, medium, high, xhigh 或 max)</param>
+/// <param name="ExternalSessionId">可选外部会话续接标识 (agy conversation_id 或 codex threadId)</param>
+/// <param name="ExecutionMode">运行形态 (workspace 或 cleanroom, 默认 workspace)</param>
+/// <param name="WorkspaceId">workspace 模式下的共享工作区标识 (由内核校验归属与读写权限)</param>
+/// <param name="Scene">调用来源场景标识</param>
+/// <param name="TaskId">可选已注册后台委托任务标识 (用于任务级预算核验)</param>
+/// <param name="SystemInstructions">可选洁净室模式系统指令覆写文本</param>
+public sealed record HarborSdkAiCliTurnRequest(
+    string Engine,
+    string Prompt,
+    string? Model = null,
+    string Mode = "plan",
+    string? Effort = null,
+    string? ExternalSessionId = null,
+    string ExecutionMode = "workspace",
+    string? WorkspaceId = null,
+    string Scene = "app.cli",
+    string? TaskId = null,
+    string? SystemInstructions = null);
+
+/// <summary>
+/// 描述内核统一流式 CLI 轮次推送的归一化事件帧
+/// </summary>
+/// <param name="Kind">事件类别 (session, thinking, assistant, tool, usage, error 或 done)</param>
+/// <param name="Content">可选文本增量, 工具摘要或错误消息</param>
+/// <param name="ToolName">可选工具名称 (仅 tool 事件携带)</param>
+/// <param name="ExternalSessionId">可选外部会话续接标识 (session 或 done 事件携带)</param>
+/// <param name="PromptTokens">可选输入令牌统计</param>
+/// <param name="CompletionTokens">可选输出令牌统计</param>
+/// <param name="Done">是否为终态完成帧</param>
+public sealed record HarborSdkAiCliTurnEvent(
+    string Kind,
+    string? Content = null,
+    string? ToolName = null,
+    string? ExternalSessionId = null,
+    int? PromptTokens = null,
+    int? CompletionTokens = null,
+    bool Done = false);
+
+/// <summary>
 /// 描述查询 CLI 扩展清单请求
 /// </summary>
 /// <param name="Engine">引擎代码</param>
