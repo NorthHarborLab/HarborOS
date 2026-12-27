@@ -8,6 +8,8 @@
 
 - Harbor Agent 1.1.0 锁定 `Harbor.AppSdk 0.2.0-dev.4`，解决旧缓存与当前导出件摘要不一致导致的独立构建失败。
 - 内核 AI 模块新增统一流式 CLI 会话端点 `POST /sdk/v1/ai/cli/turns/stream`（`Harbor.AppSdk 0.2.0-dev.3`，见 [ADR 0004](docs/adr/0004-unified-ai-cli-runtime.md)），收口 `agy` / `codex` 多轮流式执行、工作区权限校验、洁净室模式、分级预算门控、取消强杀与统一账本落库。
+- 相册 `0.4.1` 将照片、相册、共享移至左上，后台设置、刷新、相册目录移至左下。右侧独立滚动，共享页可切换收发。沿用 `0.4.0` 授权和数据库。见[相册使用与研发计划](docs/harbor-photos.md)。
+- 相册 `0.4.0` 新增分级预览、日月年虚拟时间线、视频分段播放、后台增量分类、人物纠错、收藏、标签、条件相册和动态只读共享。升级需配套 Shell、内核及文件管理 `1.8.0`，并准备 FFmpeg 和 Node.js 18 或以上。后台读取和大视频需单独授权。见 [ADR 0007](docs/adr/0007-photo-library.md)。
 - 相册 `0.3.0` 新增照片与视频时间线、手动相册、可选本机人物命名与场景和地点分组、指定账号只读共享及撤回。同步更新 Shell、内核、文件管理 `1.7.0`，核准 `service.local-files.share` 并在目录选择器勾选原件预览。旧小图许可保持原范围。见 [ADR 0006](docs/adr/0006-photo-media.md)。
 - 文件管理 `1.6.0` 用应用注册的“库”替换预设的桌面、文档、下载和图片入口。相册 `0.2.0` 支持多目录来源。Harbor Code `1.2.0` 与 Harbor Agent `1.1.0` 共同提供“开发”，Agent 另提供工作树库“Work”。需同步升级内核和文件管理的 `service.files.libraries` 授权，详见 [ADR 0005](docs/adr/0005-file-libraries.md)。
 - 独立相册 `harbor-photos` 可申请为期 30 天的后台元数据索引。支持按文件名和路径离线检索、单独授权小图预览、撤销目录及清理私库。新增 `Harbor.Vector 0.1.0-dev.2` 本地浮点计算制品。

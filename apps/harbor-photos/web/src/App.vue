@@ -26,11 +26,9 @@ import {
   Settings2,
   FolderOpen,
   Album,
-  Inbox,
   ChevronLeft,
   ChevronRight,
   ImagePlus,
-  Send,
 } from "lucide-vue-next";
 import { choose } from "./sources";
 import {
@@ -496,18 +494,20 @@ const canSubmit = computed(() =>
 );
 </script>
 <template>
-  <header>
-    <nav>
+  <aside class="rail">
+    <nav :aria-label="t('主导航', 'Main navigation')">
       <RouterLink
         v-for="tab in nav"
         :key="tab.key"
+        :title="tab.name"
+        :aria-label="tab.name"
         :to="'/' + tab.key"
         @click="route.name === tab.key && reset()"
       >
-        <component :is="tab.icon" :size="19" />{{ tab.name }}
+        <component :is="tab.icon" :size="22" aria-hidden="true" />
       </RouterLink>
     </nav>
-    <aside>
+    <div class="actions" role="group" :aria-label="t('相册工具', 'Photo tools')">
       <button :aria-label="titles.settings" :title="titles.settings" @click="show('settings')">
         <Settings2 />
       </button>
@@ -522,8 +522,8 @@ const canSubmit = computed(() =>
       <button :title="titles.folders" :aria-label="titles.folders" @click="show('folders')">
         <FolderCog />
       </button>
-    </aside>
-  </header>
+    </div>
+  </aside>
   <main>
     <p v-if="error" class="notice danger" role="alert">{{ error }}</p>
     <p v-if="message" class="notice" role="status">{{ message }}</p>
@@ -533,15 +533,13 @@ const canSubmit = computed(() =>
       }}
     </p>
     <template v-if="route.name === 'shared'">
-      <div class="tools">
-        <div class="segment">
-          <button :aria-pressed="!sent" :disabled="busy" @click="sharePage(false)">
-            <Inbox />{{ t("共享给我", "Shared with me") }}
-          </button>
-          <button :aria-pressed="sent" :disabled="busy" @click="sharePage(true)">
-            <Send />{{ t("我共享的", "Shared by me") }}
-          </button>
-        </div>
+      <div class="share-tabs" role="group" :aria-label="t('共享范围', 'Sharing views')">
+        <button :aria-pressed="!sent" :disabled="busy" @click="sharePage(false)">
+          {{ t("共享给我", "Shared with me") }}
+        </button>
+        <button :aria-pressed="sent" :disabled="busy" @click="sharePage(true)">
+          {{ t("我共享的", "Shared by me") }}
+        </button>
       </div>
       <div v-if="lib.sharePage || lib.moreShares" class="tools">
         <button :disabled="busy || !lib.sharePage" @click="sharePage(sent, lib.sharePage - 1)">
