@@ -512,13 +512,37 @@ footer {
 .bar strong {
   margin-right: auto;
 }
-.viewer button {
+.viewer button:not(.primary) {
   background: rgb(0 0 0/0.35);
   color: white;
   border-radius: 50%;
 }
-.viewer button:hover:not(:disabled) {
+.viewer button:not(.primary):hover:not(:disabled) {
   background: #393939;
+}
+.permission {
+  width: min(420px, 100% - 120px);
+  text-align: center;
+}
+.permission h2,
+.permission p {
+  color: inherit;
+}
+.permission strong {
+  display: block;
+  margin: 6px 0 12px;
+  opacity: 0.78;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.permission button {
+  margin-top: 18px;
+}
+.notice.line {
+  justify-content: space-between;
+}
+.notice.line button {
+  color: var(--text);
 }
 .prev,
 .next {

@@ -17,6 +17,24 @@ export async function load(backend: DesktopAppBackend): Promise<Source[]> {
   return JSON.parse(response.bodyText) as Source[];
 }
 
-export function choose(dialogs: DesktopDialogs) {
-  return dialogs.selectDirectory({ backgroundIndex: true });
+export const originalLimit = 128 * 1024 * 1024;
+
+export function mediaAccess(
+  source: Pick<Source, "preview" | "media"> | undefined,
+  path: string,
+  size: number,
+) {
+  if (!source) return "missing";
+  if (size > originalLimit) return "oversize";
+  if (source.media && source.preview) return "original";
+  if (source.preview && size <= 4 * 1024 * 1024 && /\.(png|jpe?g|webp)$/i.test(path))
+    return "preview";
+  return "restricted";
+}
+
+export function choose(dialogs: DesktopDialogs, initialPath?: string) {
+  return dialogs.selectDirectory({
+    backgroundIndex: true,
+    ...(initialPath ? { initialPath } : {}),
+  });
 }

@@ -14,7 +14,7 @@ async function limited(load: () => Promise<void>) {
 </script>
 <script lang="ts" setup>
 import { computed, onMounted, onBeforeUnmount, ref, watch } from "vue";
-import { ImageOff, Play, LoaderCircle, Film } from "lucide-vue-next";
+import { ImageOff, Play, LoaderCircle, Film, LockKeyhole } from "lucide-vue-next";
 import { label, video, useLibrary, type Media } from "./library";
 const props = defineProps<{
   item: Media;
@@ -34,6 +34,7 @@ const cropStyle = computed(() => {
   };
 });
 const library = useLibrary();
+const access = computed(() => library.access(props.item));
 const host = ref<HTMLElement>();
 const url = ref("");
 const failed = ref(false);
@@ -49,19 +50,23 @@ onMounted(() => {
 });
 onBeforeUnmount(() => observer.disconnect());
 watch(
-  visible,
-  (show, _, cleanup) => {
+  [visible, access],
+  ([show, mode], _, cleanup) => {
     const controller = new AbortController();
     cleanup(() => {
       controller.abort();
       if (url.value) URL.revokeObjectURL(url.value);
       url.value = "";
     });
-    if (!show) return;
+    if (!show || mode === "restricted") return;
     const item = props.item;
     failed.value = false;
     const size = "size" in item ? item.size : item.info?.size;
-    if (!props.full && (!size || size > 16 * 1048576)) {
+    if (
+      mode === "missing" ||
+      mode === "oversize" ||
+      (!props.full && (!size || size > 16 * 1048576))
+    ) {
       failed.value = true;
       return;
     }
@@ -81,15 +86,28 @@ watch(
 </script>
 <template>
   <span ref="host" class="media" :title="label(item)">
-    <template v-if="failed">
+    <template v-if="access === 'restricted'">
+      <LockKeyhole :size="full ? 32 : 21" />
+      <slot v-if="full" name="access" />
+      <template v-else>
+        <small>{{ library.t("需要原件权限", "Original access required") }}</small>
+        <small>{{ label(item).split("/").pop() }}</small>
+      </template>
+    </template>
+    <template v-else-if="failed">
       <component :is="video(item) ? Film : ImageOff" :size="25" />
       <small>{{
-        full
-          ? library.t(
-              "无法打开，请检查原件权限、格式或大小。",
-              "Check original access, format and size.",
-            )
-          : label(item).split("/").pop()
+        !full
+          ? label(item).split("/").pop()
+          : access === "oversize"
+            ? library.t(
+                "文件超过 128 MiB，暂不支持预览。",
+                "Files over 128 MiB cannot be previewed.",
+              )
+            : library.t(
+                "无法读取或解码此文件，请刷新后重试。",
+                "Could not read or decode this file. Refresh and try again.",
+              )
       }}</small>
     </template>
     <template v-else-if="url">
@@ -105,6 +123,11 @@ watch(
       <img v-else :src="url" :style="cropStyle" :alt="label(item)" @error="failed = true" />
     </template>
     <LoaderCircle v-else-if="visible" class="spin" :size="18" />
-    <Play v-if="video(item) && !full" class="play" :size="17" fill="currentColor" />
+    <Play
+      v-if="video(item) && !full && access !== 'restricted'"
+      class="play"
+      :size="17"
+      fill="currentColor"
+    />
   </span>
 </template>

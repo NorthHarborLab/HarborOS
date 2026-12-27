@@ -115,6 +115,30 @@ const viewing = computed<Media[]>(() =>
 );
 const index = computed(() => viewing.value.findIndex((x) => identity(x) === focus.value));
 const active = computed(() => viewing.value[index.value]);
+const activeFolder = computed(() => {
+  const item = active.value;
+  if (item && "source" in item) return lib.sources.find((s) => s.id === item.source);
+  return undefined;
+});
+const limitedFolders = computed(() =>
+  lib.sources.filter((s) => !s.media && (!source.value || source.value === s.id)),
+);
+const permissionHint = computed(() =>
+  t(
+    "请在选择文件夹时勾选「允许在使用应用时读取照片和视频原件」，然后点击「选择」。",
+    "In the folder picker, allow the app to read original photos and videos, then confirm.",
+  ),
+);
+const renewalNote = computed(() =>
+  lib.items.some(
+    (item) => item.albums.length && lib.sources.some((s) => s.id === item.source && !s.media),
+  )
+    ? t(
+        "重新授权会重建该目录的索引，需要将其中的照片重新加入手动相册。",
+        "Renewing access rebuilds the folder index. Add its photos back to manual albums afterward.",
+      )
+    : "",
+);
 watch(active, (item) => {
   if (!item) lightbox.value?.close();
 });
@@ -243,27 +267,30 @@ async function show(action: Mode, id = "") {
   overlay.value?.showModal();
   overlay.value?.querySelector<HTMLInputElement>("input:not([type=checkbox])")?.focus();
 }
-async function folder(id?: string) {
+async function folder({ reindex, initialPath }: { reindex?: string; initialPath?: string } = {}) {
   saving.value = true;
   problem.value = "";
   try {
-    if (id) await request("/sources/" + id, "POST");
-    else if (!(await choose(client.dialogs))) return;
+    if (reindex) await request("/sources/" + reindex, "POST");
+    else if (!(await choose(client.dialogs, initialPath))) return;
+    lightbox.value?.close();
     await refresh();
-    if (!id) {
+    if (!reindex) {
       source.value = "";
       query.value = "";
       filter.value = "all";
       overlay.value?.close();
+      message.value = "";
     }
   } catch {
+    lightbox.value?.close();
     problem.value = t("目录操作失败，请重新选择。", "Unable to update folder. Choose it again.");
     if (!overlay.value?.open) error.value = problem.value;
   } finally {
     saving.value = false;
   }
 }
-const allowed = (item: Asset) => lib.sources.some((x) => x.id === item.source && x.media);
+const allowed = (item: Asset) => lib.access(item) === "original";
 const candidates = computed(() =>
   lib.items.filter(
     (x) =>
@@ -622,14 +649,22 @@ const canSubmit = computed(() =>
         </button>
       </div>
       <template v-else>
-        <p v-if="lib.sources.some((s) => !s.media)" class="notice">
-          {{
-            t(
-              "部分目录仅允许索引或小图预览。需要原件时，请重新添加目录并允许原件预览。",
-              "Some folders only allow indexing or small previews. Add them again with original access to view full media.",
-            )
-          }}
-        </p>
+        <div v-if="limitedFolders.length" class="notice line">
+          <span>
+            {{ t("带锁的文件需要原件权限。", "Locked files need original access.") }}
+            {{ permissionHint }} {{ renewalNote }}
+          </span>
+          <button
+            :disabled="saving || busy"
+            @click="
+              limitedFolders.length === 1
+                ? folder({ initialPath: limitedFolders[0]?.root })
+                : show('folders')
+            "
+          >
+            {{ limitedFolders.length === 1 ? t("重新授权", "Review access") : titles.folders }}
+          </button>
+        </div>
         <div v-if="!visible.length && !busy" class="empty">
           <Images :size="40" />
           <h3>
@@ -679,7 +714,22 @@ const canSubmit = computed(() =>
         ><span>{{ index + 1 }} / {{ viewing.length }}</span
         ><button :aria-label="t('关闭', 'Close')" @click="lightbox?.close()"><X /></button>
       </div>
-      <MediaView :key="identity(active)" :item="active" full />
+      <MediaView :key="identity(active)" :item="active" full>
+        <template #access>
+          <div v-if="activeFolder" class="permission">
+            <h2>{{ t("需要原件读取权限", "Original access required") }}</h2>
+            <strong :title="activeFolder.root">{{ activeFolder.root }}</strong>
+            <p>{{ permissionHint }} {{ renewalNote }}</p>
+            <button
+              class="primary"
+              :disabled="saving || busy"
+              @click="folder({ initialPath: activeFolder.root })"
+            >
+              {{ t("重新授权此目录", "Review folder access") }}
+            </button>
+          </div>
+        </template>
+      </MediaView>
       <button
         class="prev"
         :aria-label="t('上一个', 'Previous')"
@@ -720,6 +770,7 @@ const canSubmit = computed(() =>
             )
           }}
         </p>
+        <p v-if="lib.sources.some((s) => !s.media)">{{ permissionHint }} {{ renewalNote }}</p>
         <div v-for="s in lib.sources" :key="s.id" class="folder">
           <div>
             <strong>{{ s.root }}</strong>
@@ -748,11 +799,19 @@ const canSubmit = computed(() =>
             >
           </div>
           <button
+            v-if="!s.media"
+            type="button"
+            :disabled="saving || busy"
+            @click="folder({ initialPath: s.root })"
+          >
+            {{ t("重新授权", "Review access") }}
+          </button>
+          <button
             type="button"
             :title="t('重新索引', 'Reindex')"
             :aria-label="t('重新索引', 'Reindex')"
             :disabled="saving || busy"
-            @click="folder(s.id)"
+            @click="folder({ reindex: s.id })"
           >
             <RefreshCw />
           </button>

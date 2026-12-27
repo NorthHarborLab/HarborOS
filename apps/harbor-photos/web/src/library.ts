@@ -1,6 +1,6 @@
 import { defineStore } from "pinia";
 import { createDesktopClient } from "@harbor/desktop-sdk";
-import { load, type Source } from "./sources";
+import { load, mediaAccess, originalLimit, type Source } from "./sources";
 
 export interface Album {
   id: string;
@@ -63,6 +63,15 @@ export const useLibrary = defineStore("library", {
     t(zh: string, en: string) {
       return this.en ? en : zh;
     },
+    access(item: Media) {
+      if ("source" in item)
+        return mediaAccess(
+          this.sources.find((s) => s.id === item.source),
+          item.path,
+          item.size,
+        );
+      return item.info ? "shared" : "missing";
+    },
     async refresh(force: boolean, sharing: boolean) {
       const sources = await load(client.appBackend);
       if (
@@ -71,6 +80,8 @@ export const useLibrary = defineStore("library", {
         sources.some(
           (s, i) =>
             s.id !== this.sources[i]?.id ||
+            s.preview !== this.sources[i]?.preview ||
+            s.media !== this.sources[i]?.media ||
             s.completed !== this.sources[i]?.completed ||
             s.failures !== this.sources[i]?.failures,
         )
@@ -90,11 +101,11 @@ export const useLibrary = defineStore("library", {
       if (sharing) this.shares = JSON.parse(await request("/shares")) as Share[];
     },
     async blob(item: Media, signal: AbortSignal) {
-      const source = "source" in item ? this.sources.find((s) => s.id === item.source) : undefined;
-      if ("source" in item && !source?.media) {
-        if (!source?.preview || !/\.(png|jpe?g|webp)$/i.test(item.path))
-          throw new Error("permission");
-        const data = await request("/sources/" + source.id + "/preview", "GET", undefined, {
+      const access = this.access(item);
+      if (access === "missing" || access === "restricted" || access === "oversize")
+        throw new Error(access);
+      if ("source" in item && access === "preview") {
+        const data = await request("/sources/" + item.source + "/preview", "GET", undefined, {
           path: item.path,
         });
         return new Blob([decode(data)], {
@@ -108,7 +119,7 @@ export const useLibrary = defineStore("library", {
       const base =
         "key" in item ? "/media/" + item.source + "/" + item.key + "/" : "/shares/" + item.id + "/";
       const info = "info" in item ? item.info : (JSON.parse(await request(base + "info")) as Info);
-      if (!info || info.size > 128 * 1024 * 1024 || info.size <= 0) throw new Error("unavailable");
+      if (!info || info.size > originalLimit || info.size <= 0) throw new Error("unavailable");
       const parts: BlobPart[] = [];
       for (let i = 0; i < Math.ceil(info.size / 1048576); i++) {
         signal.throwIfAborted();
