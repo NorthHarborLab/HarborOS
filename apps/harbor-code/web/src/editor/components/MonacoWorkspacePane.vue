@@ -418,11 +418,25 @@ const lspCoordinator = createLspSessionCoordinator<MonacoLspBridge>({
     return toLspTabDescriptor(tab);
   },
   getOpenTabs: () => props.tabs.map(toLspTabDescriptor),
-  getModelSnapshot: (tabKey) => {
+  getModelVersion: (tabKey) => {
+    const tab = props.tabs.find((item) => item.key === tabKey);
+    if (!tab || tab.isBinary || tab.isTooLarge) return null;
     let model = tabModels.get(tabKey);
-    if (!model || model.isDisposed()) {
-      const tab = props.tabs.find((item) => item.key === tabKey);
-      model = (tab ? ensureTabModel(tab) : null) ?? undefined;
+    if (!model || model.isDisposed() || tabSyncedContent.get(tabKey) !== tab.content) {
+      model = ensureTabModel(tab) ?? undefined;
+    }
+    return model && !model.isDisposed() ? model.getVersionId() : null;
+  },
+  getModelSnapshot: (tabKey) => {
+    const tab = props.tabs.find((item) => item.key === tabKey);
+    let model: Monaco.editor.ITextModel | undefined;
+    if (tab && !tab.isBinary && !tab.isTooLarge) {
+      model = tabModels.get(tabKey);
+      if (!model || model.isDisposed() || tabSyncedContent.get(tabKey) !== tab.content) {
+        model = ensureTabModel(tab) ?? undefined;
+      }
+    } else {
+      model = tabModels.get(tabKey);
     }
     if (!model || model.isDisposed()) return null;
     return { version: model.getVersionId(), value: model.getValue() };
@@ -616,6 +630,7 @@ watch(
 );
 
 const tabModels = new Map<string, Monaco.editor.ITextModel>();
+const tabSyncedContent = new Map<string, string>();
 const debug = useDebugSources(props, tabModels, (value) => emit("debugSources", value));
 const { active: debugTab, activeLines } = debug;
 const tabModelDisposables = new Map<string, Monaco.IDisposable>();
@@ -708,9 +723,16 @@ watch(
 );
 watch(
   () =>
-    props.tabs.map(({ key, dirty, etag, relativePath }) => ({ key, dirty, etag, relativePath })),
+    props.tabs.map(({ key, dirty, etag, relativePath, content }) => ({
+      key,
+      dirty,
+      etag,
+      relativePath,
+      content,
+    })),
   (tabs, previous) => {
     const old = new Map(previous.map((tab) => [tab.key, tab]));
+    let backgroundContentReloaded = false;
     for (const tab of tabs) {
       const before = old.get(tab.key);
       if (!before) continue;
@@ -719,6 +741,12 @@ watch(
       } else if (tab.dirty && !before.dirty) {
         codeVisionController?.refresh();
       }
+      if (tab.content !== before.content && props.activeTab?.key !== tab.key) {
+        backgroundContentReloaded = true;
+      }
+    }
+    if (backgroundContentReloaded) {
+      void ensureLspForActiveTab();
     }
   },
 );
@@ -871,6 +899,7 @@ function ensureTabModel(tab: EditorTabItem): Monaco.editor.ITextModel | null {
         suppressContentSync = false;
       }
     }
+    tabSyncedContent.set(tab.key, tab.content);
     return existing;
   }
 
@@ -882,9 +911,12 @@ function ensureTabModel(tab: EditorTabItem): Monaco.editor.ITextModel | null {
 
   const created = monacoApi.editor.createModel(tab.content, targetLanguage, uri);
   const tabKey = tab.key;
+  tabSyncedContent.set(tabKey, tab.content);
   const sub = created.onDidChangeContent((event) => {
     debug.changed(tabKey, event.isFlush);
     if (suppressContentSync) return;
+    const nextValue = created.getValue();
+    tabSyncedContent.set(tabKey, nextValue);
     if (props.activeTab?.key !== tabKey) {
       const background = props.tabs.find((item) => item.key === tabKey);
       if (background) {
@@ -893,13 +925,13 @@ function ensureTabModel(tab: EditorTabItem): Monaco.editor.ITextModel | null {
           created.getLanguageId(),
           background.relativePath,
           created.getVersionId(),
-          created.getValue(),
+          nextValue,
         );
       }
     }
     emit("content-change", {
       tabKey,
-      content: created.getValue(),
+      content: nextValue,
     });
   });
   tabModels.set(tabKey, created);
@@ -939,6 +971,7 @@ function pruneClosedTabModels(
       model.dispose();
     }
     tabModels.delete(key);
+    tabSyncedContent.delete(key);
     tabViewStates.delete(key);
   }
 }
@@ -1616,6 +1649,7 @@ onBeforeUnmount(() => {
     }
   }
   tabModels.clear();
+  tabSyncedContent.clear();
   tabViewStates.clear();
 });
 </script>

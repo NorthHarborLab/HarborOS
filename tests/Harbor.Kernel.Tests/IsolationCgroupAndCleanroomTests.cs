@@ -1072,6 +1072,28 @@ public sealed class IsolationCgroupAndCleanroomTests
                 using var lanHeaderlessDownloadResp = await client.SendAsync(lanHeaderlessDownloadReq);
                 Assert.Equal(HttpStatusCode.BadGateway, lanHeaderlessDownloadResp.StatusCode);
             }
+
+            // 10. 验证无源头携带 :81 Cookie 请求 /api/apps/{appId}/_stream-ticket 及其子路径 (/api/apps/{appId}/_stream-ticket/probe) 同样默认拒绝 (403), 防止通配路由绕过
+            using (var headerlessStreamTicketSubpathGet = new HttpRequestMessage(
+                       HttpMethod.Get,
+                       "http://10.99.0.5:81/api/apps/harbor-code/_stream-ticket/probe"))
+            {
+                headerlessStreamTicketSubpathGet.Headers.Add("Cookie", sessionCookie);
+                using var subpathResp = await client.SendAsync(headerlessStreamTicketSubpathGet);
+                Assert.Equal(HttpStatusCode.Forbidden, subpathResp.StatusCode);
+            }
+
+            using (var headerlessStreamTicketPost = new HttpRequestMessage(
+                       HttpMethod.Post,
+                       "http://10.99.0.5:81/api/apps/harbor-code/_stream-ticket")
+                   {
+                       Content = new StringContent("""{"path":"/lsp/ws"}""", Encoding.UTF8, "application/json"),
+                   })
+            {
+                headerlessStreamTicketPost.Headers.Add("Cookie", sessionCookie);
+                using var postResp = await client.SendAsync(headerlessStreamTicketPost);
+                Assert.Equal(HttpStatusCode.Forbidden, postResp.StatusCode);
+            }
         }
         finally
         {

@@ -28,13 +28,12 @@ internal static class LspGatewayService
     /// <returns>可用状态清单</returns>
     internal static CodeLspServerListDto ListServers(string rootPath)
     {
-        _ = rootPath;
         var home = HostProcessRunner.ResolveUserHome();
         string[] directories = [Path.Combine(home, ".dotnet", "tools"),
             Path.Combine(home, "go", "bin"), Path.Combine(home, ".cargo", "bin"), .. HostProcessRunner.BuildSearchDirectories()];
         return new(Servers.Select(server =>
         {
-            var path = HostProcessRunner.ProbeBinary(server.Binary, directories);
+            var path = HostProcessRunner.ProbeTrustedBinary(rootPath, server.Binary, directories);
             return new CodeLspServerItemDto(server.Language, server.Binary, server.Name, path != null, path, server.Hint);
         }).ToArray());
     }

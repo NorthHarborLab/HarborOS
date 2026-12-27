@@ -605,12 +605,13 @@ public static class KernelApplication
         var isWebSocket = context.WebSockets.IsWebSocketRequest ||
                           string.Equals(context.Request.Headers.Upgrade.ToString(), "websocket", StringComparison.OrdinalIgnoreCase);
         var path = context.Request.Path.Value ?? string.Empty;
-        var isAppProxy = IsAppProxyPath(path);
-        var hasSingleStreamTicket = isAppProxy &&
+        var isAppsNamespace = IsAppsNamespacePath(path);
+        var isTicketEligibleProxy = IsAppProxyTicketEligiblePath(path);
+        var hasSingleStreamTicket = isTicketEligibleProxy &&
                                     IsAllowedStreamTicketHttpMethod(context) &&
                                     TryGetSingleStreamTicket(context.Request.Query, out _);
 
-        if (!isAppProxy && isSafeMethod && !isWebSocket)
+        if (!isAppsNamespace && isSafeMethod && !isWebSocket)
         {
             return true;
         }
@@ -691,7 +692,7 @@ public static class KernelApplication
                    (HttpMethods.IsGet(method) || HttpMethods.IsHead(method));
         }
 
-        if (isAppProxy)
+        if (isAppsNamespace)
         {
             if (hasSingleStreamTicket &&
                 !isWebSocket &&
@@ -797,11 +798,29 @@ public static class KernelApplication
     }
 
     /// <summary>
-    /// 判断请求路径是否命中已安装应用反向代理网关 (/api/apps/{appId}/... 或 /api/apps/{appId}, 且排除仅限 Shell 调用的 _stream-ticket 签发端点)
+    /// 判断请求路径是否命中 /api/apps/{appId} 整个应用网关命名空间 (包含应用反向代理与 _stream-ticket 签发端点)
     /// </summary>
     /// <param name="rawPath">原始请求路径</param>
-    /// <returns>命中应用代理路由且非票据签发端点时返回 true</returns>
-    internal static bool IsAppProxyPath(string rawPath)
+    /// <returns>命中 /api/apps/{appId} 及其任意子路径时返回 true</returns>
+    internal static bool IsAppsNamespacePath(string rawPath)
+    {
+        const string appsPrefix = "/api/apps/";
+        if (!rawPath.StartsWith(appsPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var remainder = rawPath[appsPrefix.Length..];
+        var segments = remainder.Split('/', 2, StringSplitOptions.RemoveEmptyEntries);
+        return segments.Length >= 1 && !string.IsNullOrWhiteSpace(segments[0]);
+    }
+
+    /// <summary>
+    /// 判断请求路径是否允许使用单次流票据 (__harbor_ticket) 跨源访问 (/api/apps/{appId}/... 或 /api/apps/{appId}, 且严格排除 _stream-ticket 及其任意子路径)
+    /// </summary>
+    /// <param name="rawPath">原始请求路径</param>
+    /// <returns>命中允许验票的应用代理路由时返回 true</returns>
+    internal static bool IsAppProxyTicketEligiblePath(string rawPath)
     {
         const string appsPrefix = "/api/apps/";
         if (!rawPath.StartsWith(appsPrefix, StringComparison.OrdinalIgnoreCase))

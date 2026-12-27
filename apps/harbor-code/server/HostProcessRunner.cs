@@ -52,7 +52,7 @@ internal static class HostProcessRunner
             }
 
             var trimmed = candidate.Trim();
-            if (seen.Add(trimmed) && Directory.Exists(trimmed))
+            if (Path.IsPathFullyQualified(trimmed) && seen.Add(trimmed) && Directory.Exists(trimmed))
             {
                 dirs.Add(trimmed);
             }
@@ -118,6 +118,112 @@ internal static class HostProcessRunner
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// 在受信任目录中探测可执行文件并拒绝路径或其最终符号链接目标落入工作区目录内的二进制
+    /// </summary>
+    /// <param name="workspaceRootPath">当前打开的工作区根目录</param>
+    /// <param name="binaryName">可执行文件名</param>
+    /// <param name="extraDirs">可选附加受信任绝对搜索目录</param>
+    /// <returns>经边界与符号链接核验通过的可执行文件绝对路径或 null</returns>
+    internal static string? ProbeTrustedBinary(string? workspaceRootPath, string binaryName, params string[] extraDirs)
+    {
+        if (string.IsNullOrWhiteSpace(binaryName))
+        {
+            return null;
+        }
+
+        foreach (var dir in extraDirs)
+        {
+            if (string.IsNullOrWhiteSpace(dir) || !Path.IsPathFullyQualified(dir))
+            {
+                continue;
+            }
+
+            var candidate = Path.Combine(dir, binaryName);
+            if (File.Exists(candidate) && SanitizeTrustedBinaryPath(candidate, workspaceRootPath) is { } verified)
+            {
+                return verified;
+            }
+        }
+
+        foreach (var dir in BuildSearchDirectories())
+        {
+            var candidate = Path.Combine(dir, binaryName);
+            if (File.Exists(candidate) && SanitizeTrustedBinaryPath(candidate, workspaceRootPath) is { } verified)
+            {
+                return verified;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// 核验候选可执行文件及其最终符号链接目标均未指向当前不受信任的工作区目录内部
+    /// </summary>
+    /// <param name="candidatePath">候选可执行文件路径</param>
+    /// <param name="workspaceRootPath">当前不受信任工作区根目录</param>
+    /// <returns>安全时返回规范化绝对路径, 落入工作区内或非法时返回 null</returns>
+    internal static string? SanitizeTrustedBinaryPath(string? candidatePath, string? workspaceRootPath)
+    {
+        if (string.IsNullOrWhiteSpace(candidatePath) || !Path.IsPathFullyQualified(candidatePath))
+        {
+            return null;
+        }
+
+        var candidateFull = Path.GetFullPath(candidatePath);
+        if (string.IsNullOrWhiteSpace(workspaceRootPath))
+        {
+            return candidateFull;
+        }
+
+        var rootFull = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workspaceRootPath));
+        if (IsUnderDirectory(candidateFull, rootFull))
+        {
+            return null;
+        }
+
+        try
+        {
+            var linkTarget = File.ResolveLinkTarget(candidateFull, returnFinalTarget: true);
+            if (linkTarget is not null)
+            {
+                var targetFull = Path.IsPathRooted(linkTarget.FullName)
+                    ? Path.GetFullPath(linkTarget.FullName)
+                    : Path.GetFullPath(linkTarget.FullName, Path.GetDirectoryName(candidateFull)!);
+                if (IsUnderDirectory(targetFull, rootFull))
+                {
+                    return null;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        return candidateFull;
+    }
+
+    /// <summary>
+    /// 判断规范化绝对路径是否等于目标根目录或位于其子层级内
+    /// </summary>
+    /// <param name="fullPath">待检查的规范化绝对路径</param>
+    /// <param name="directoryFull">不含末尾分隔符的目标根目录绝对路径</param>
+    /// <returns>命中目录本身或其内部条目时返回 true</returns>
+    private static bool IsUnderDirectory(string fullPath, string directoryFull)
+    {
+        if (string.Equals(fullPath, directoryFull, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        var prefix = directoryFull.EndsWith(Path.DirectorySeparatorChar)
+            ? directoryFull
+            : directoryFull + Path.DirectorySeparatorChar;
+        return fullPath.StartsWith(prefix, StringComparison.Ordinal);
     }
 
     /// <summary>

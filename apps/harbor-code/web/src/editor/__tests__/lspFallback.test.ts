@@ -481,7 +481,8 @@ describe("LSP connection failure recovery & offline checking fallback", () => {
     expect(clearedMarkers).toEqual([{ rootPath, languageId: "csharp", serverId: "csharp-ls" }]);
   });
 
-  it("syncs didOpen for all still-open matching tabs when active tab switches during pending connect()", async () => {
+  it("syncs didOpen for all still-open matching tabs when active tab switches during pending connect(), schedules background pull diagnostics, and skips unchanged tab snapshots", async () => {
+    vi.useFakeTimers();
     const rootPath = "/workspace/multi-tab";
     const tabA: LspResolvedTabDescriptor = {
       key: "tab-a",
@@ -505,6 +506,7 @@ describe("LSP connection failure recovery & offline checking fallback", () => {
       ["tab-b", { version: 1, value: "class B : A {}" }],
     ]);
     const clearedOfflineTabs: string[] = [];
+    const snapshotReadKeys: string[] = [];
     let resolveConnect!: () => void;
     let bridgeInstance: FakeLspBridge | undefined;
 
@@ -518,7 +520,11 @@ describe("LSP connection failure recovery & offline checking fallback", () => {
       getLspServers: () => [csharpServer],
       getActiveTab: () => activeTab,
       getOpenTabs: () => [tabA, tabB],
-      getModelSnapshot: (key) => snapshots.get(key) ?? null,
+      getModelVersion: (key) => snapshots.get(key)?.version ?? null,
+      getModelSnapshot: (key) => {
+        snapshotReadKeys.push(key);
+        return snapshots.get(key) ?? null;
+      },
       clearOfflineMarkers: (key) => {
         clearedOfflineTabs.push(key);
       },
@@ -553,10 +559,19 @@ describe("LSP connection failure recovery & offline checking fallback", () => {
     await Promise.all([pendingA, pendingB]);
 
     expect(bridgeInstance!.didOpenCalls.map((c) => c.relativePath)).toEqual(["A.cs", "B.cs"]);
-    expect(clearedOfflineTabs).toContain("tab-a");
-    expect(clearedOfflineTabs).toContain("tab-b");
+    expect(clearedOfflineTabs).toEqual(["tab-a", "tab-b"]);
+    await vi.advanceTimersByTimeAsync(500);
+    bridgeInstance!.diagnosticRequests.length = 0;
 
-    // 4. Subsequent background edit on A.cs (while B.cs remains active) is tracked and sends didChange.
+    // 4. Typing in active B.cs reads ONLY tab-b snapshot and skips unchanged tab-a snapshot & marker clear.
+    snapshotReadKeys.length = 0;
+    clearedOfflineTabs.length = 0;
+    snapshots.set("tab-b", { version: 2, value: "class B : A { int Y; }" });
+    await coordinator.ensureForActiveTab();
+    expect(snapshotReadKeys).toEqual(["tab-b"]);
+    expect(clearedOfflineTabs).toEqual(["tab-b"]);
+
+    // 5. Subsequent background edit on A.cs (while B.cs remains active) sends didChange AND schedules pull diagnostics.
     snapshots.set("tab-a", { version: 2, value: "public class A { public int X; }" });
     coordinator.notifyBackgroundContentChange(
       rootPath,
@@ -566,7 +581,10 @@ describe("LSP connection failure recovery & offline checking fallback", () => {
       "public class A { public int X; }",
     );
     expect(bridgeInstance!.didChangeCalls).toEqual([
+      { relativePath: "B.cs", version: 2, text: "class B : A { int Y; }" },
       { relativePath: "A.cs", version: 2, text: "public class A { public int X; }" },
     ]);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(bridgeInstance!.diagnosticRequests).toContain("A.cs");
   });
 });

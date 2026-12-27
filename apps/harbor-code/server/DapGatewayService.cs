@@ -39,9 +39,13 @@ internal static partial class DapGatewayService
         switch (adapterId)
         {
             case "netcoredbg":
-                binary = HostProcessRunner.ProbeBinary("netcoredbg", Path.Combine(AppContext.BaseDirectory, "netcoredbg"),
-                    Path.GetFullPath("apps/harbor-code/.tools/netcoredbg"),
-                    Path.GetFullPath(".tools/netcoredbg"), Path.GetFullPath("../.tools/netcoredbg"), "/usr/local/bin");
+                binary = HostProcessRunner.ProbeTrustedBinary(
+                    rootPath,
+                    "netcoredbg",
+                    Path.Combine(AppContext.BaseDirectory, "netcoredbg"),
+                    Path.Combine(home, ".local", "share", "harbor-code", "netcoredbg"),
+                    Path.Combine(home, ".local", "bin"),
+                    "/usr/local/bin");
                 if (binary is not null && OperatingSystem.IsLinux())
                 {
                     EnsureExecutableBit(binary);
@@ -52,21 +56,21 @@ internal static partial class DapGatewayService
                 hint = "https://github.com/Samsung/netcoredbg/releases";
                 break;
             case "node-inspector":
-                binary = HostProcessRunner.ResolveNodeBinary();
+                binary = HostProcessRunner.SanitizeTrustedBinaryPath(HostProcessRunner.ResolveNodeBinary(), rootPath);
                 name = "Node.js Inspector";
                 languages = ["javascript", "typescript", "node"];
                 args = [];
                 hint = "apt install nodejs";
                 break;
             case "gdb":
-                binary = HostProcessRunner.ProbeBinary("gdb");
+                binary = HostProcessRunner.ProbeTrustedBinary(rootPath, "gdb");
                 name = "GDB";
                 languages = ["c", "cpp", "rust"];
                 args = ["-i=dap"];
                 hint = "apt install gdb";
                 break;
             case "debugpy":
-                binary = HostProcessRunner.ProbeBinary("python3");
+                binary = HostProcessRunner.ProbeTrustedBinary(rootPath, "python3");
                 if (binary != null && !HasDebugpy(binary))
                 {
                     var extensions = Path.Combine(home, ".vscode-server", "extensions");
@@ -91,14 +95,14 @@ internal static partial class DapGatewayService
                 hint = "python3 -m pip install debugpy";
                 break;
             case "lldb-dap":
-                binary = HostProcessRunner.ProbeBinary("lldb-dap");
+                binary = HostProcessRunner.ProbeTrustedBinary(rootPath, "lldb-dap");
                 name = "LLDB";
                 languages = ["c", "cpp", "rust"];
                 args = [];
                 hint = "apt install lldb";
                 break;
             case "dlv":
-                binary = HostProcessRunner.ProbeBinary("dlv", Path.Combine(home, "go", "bin"));
+                binary = HostProcessRunner.ProbeTrustedBinary(rootPath, "dlv", Path.Combine(home, "go", "bin"));
                 name = "Delve";
                 languages = ["go"];
                 args = ["dap"];

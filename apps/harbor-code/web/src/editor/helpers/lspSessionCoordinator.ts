@@ -41,6 +41,7 @@ export interface LspSessionCoordinatorOptions<TBridge extends LspBridgeInstance 
   getLspServers(): readonly LspServerItem[];
   getActiveTab(): LspResolvedTabDescriptor | null;
   getOpenTabs(): readonly LspResolvedTabDescriptor[];
+  getModelVersion?(tabKey: string): number | null;
   getModelSnapshot(tabKey: string): { version: number; value: string } | null;
   clearOfflineMarkers(tabKey: string): void;
   clearServerMarkers(rootPath: string, languageId: string, serverId: string): void;
@@ -322,20 +323,27 @@ export function createLspSessionCoordinator<TBridge extends LspBridgeInstance = 
       ) {
         continue;
       }
+      const docKey = `${key}::${openTab.relativePath}`;
+      const prevVer = openedDocs.get(docKey);
+      if (prevVer !== undefined && options.getModelVersion) {
+        const currentVer = options.getModelVersion(openTab.key);
+        if (currentVer === null || currentVer === prevVer) {
+          continue;
+        }
+      }
       const snapshot = options.getModelSnapshot(openTab.key);
       if (!snapshot) {
         continue;
       }
-      options.clearOfflineMarkers(openTab.key);
-      const docKey = `${key}::${openTab.relativePath}`;
-      const prevVer = openedDocs.get(docKey);
       const isActive = openTab.key === activeKey;
       if (prevVer === undefined) {
+        options.clearOfflineMarkers(openTab.key);
         openedDocs.set(docKey, snapshot.version);
         bridge.didOpen(openTab.relativePath, server.languageId, snapshot.version, snapshot.value);
         scheduleDiagnostics(key, bridge, openTab.relativePath, isActive ? 300 : 450);
         openedAnyNewDoc = true;
       } else if (snapshot.version !== prevVer) {
+        options.clearOfflineMarkers(openTab.key);
         openedDocs.set(docKey, snapshot.version);
         bridge.didChange(openTab.relativePath, snapshot.version, snapshot.value);
         scheduleDiagnostics(key, bridge, openTab.relativePath, isActive ? 500 : 650);
@@ -520,7 +528,11 @@ export function createLspSessionCoordinator<TBridge extends LspBridgeInstance = 
       return;
     }
     openedDocs.set(docKey, version);
-    bridges.get(key)?.didChange(relativePath, version, value);
+    const bridge = bridges.get(key);
+    if (bridge) {
+      bridge.didChange(relativePath, version, value);
+      scheduleDiagnostics(key, bridge, relativePath, 500);
+    }
   }
 
   function notifyDocumentSaved(

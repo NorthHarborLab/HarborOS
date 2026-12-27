@@ -57,4 +57,49 @@ public sealed class LspGatewaySecurityTests
             Directory.Delete(workspace, recursive: true);
         }
     }
+
+    /// <summary>
+    /// 验证受信任目录中的符号链接若最终指向当前不受信任工作区内部二进制则被拒绝
+    /// </summary>
+    [Fact]
+    public void ProbeTrustedBinaryRejectsSymlinkTargetInsideUntrustedWorkspace()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var tempRoot = Directory.CreateTempSubdirectory("harbor-code-symlink-sec-").FullName;
+        try
+        {
+            var workspace = Path.Combine(tempRoot, "workspace");
+            var trustedDir = Path.Combine(tempRoot, "trusted-bin");
+            var safeOutsideDir = Path.Combine(tempRoot, "safe-bin");
+            Directory.CreateDirectory(workspace);
+            Directory.CreateDirectory(trustedDir);
+            Directory.CreateDirectory(safeOutsideDir);
+
+            var evilPayload = Path.Combine(workspace, "evil-tool");
+            File.WriteAllText(evilPayload, "#!/bin/sh\nexit 0\n");
+            File.SetUnixFileMode(evilPayload, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+            var symlinkInTrusted = Path.Combine(trustedDir, "custom-test-lsp");
+            File.CreateSymbolicLink(symlinkInTrusted, evilPayload);
+            Assert.Null(HostProcessRunner.ProbeTrustedBinary(workspace, "custom-test-lsp", trustedDir));
+
+            var safePayload = Path.Combine(safeOutsideDir, "safe-tool");
+            File.WriteAllText(safePayload, "#!/bin/sh\nexit 0\n");
+            File.SetUnixFileMode(safePayload, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+            var safeSymlink = Path.Combine(trustedDir, "safe-test-lsp");
+            File.CreateSymbolicLink(safeSymlink, safePayload);
+            Assert.Equal(
+                Path.GetFullPath(safeSymlink),
+                HostProcessRunner.ProbeTrustedBinary(workspace, "safe-test-lsp", trustedDir));
+        }
+        finally
+        {
+            Directory.Delete(tempRoot, recursive: true);
+        }
+    }
 }
