@@ -282,18 +282,11 @@ internal sealed partial class HostLocalFileExecutor
     /// <summary>
     /// 构造用户常用目录及真实挂载点
     /// </summary>
-    /// <returns>常用位置集合</returns>
+    /// <returns>真实主目录, 提权根目录和挂载信息, 不推断桌面环境目录</returns>
     private HostFilePlacesResult GetPlaces()
     {
         using var home = PinDirectory(_home);
         var places = new List<HostFilePlaceItem> { new("home", (_english ? "Home" : "主目录"), _home, "home") };
-        foreach (var (name, label) in new[] { ("Desktop", "桌面"), ("Documents", "文档"), ("Downloads", "下载"), ("Pictures", "图片") })
-        {
-            using var localized = Existing(Path.Combine(_home, label));
-            var dir = localized is { Directory: true } ? label : name;
-            var key = name.ToLowerInvariant();
-            places.Add(new(key, _english ? name : label, Path.Combine(_home, dir), key));
-        }
         var mounts = Mounts();
         if (_request.Sudo)
         {

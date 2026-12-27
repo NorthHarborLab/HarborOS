@@ -51,6 +51,25 @@ internal sealed partial class Agent
     }
 
     /// <summary>
+    /// 向文件管理返回当前账号的共享开发目录或本应用创建的独立工作树
+    /// </summary>
+    /// <param name="worktreesOnly">是否限制为已登记的分支工作树</param>
+    /// <returns>不含会话与项目设置的目录清单</returns>
+    internal async Task<JsonArray> LibraryRootsAsync(bool worktreesOnly)
+    {
+        var trees = worktreesOnly ? db.List(owner, "worktree").Select(item => item.Str("id")).ToHashSet() : null;
+        var roots = new JsonArray();
+        foreach (var workspace in (await sdk.ListSharedWorkspacesAsync(ct)).Items)
+        {
+            if (workspace.OwnerAccountId == owner && (trees is null || trees.Contains(workspace.Id)))
+            {
+                roots.Add((JsonNode)new JsonObject { ["id"] = workspace.Id, ["root"] = workspace.RootPath });
+            }
+        }
+        return roots;
+    }
+
+    /// <summary>
     /// 以系统实时目录为准列出项目
     /// </summary>
     /// <returns>项目列表</returns>

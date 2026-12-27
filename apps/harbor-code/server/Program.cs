@@ -191,6 +191,27 @@ internal static class Program
             await Results.Json(new CodeStatusResponse(caller.Username, Environment.ProcessId, list.Items.Count), json.CodeStatusResponse).ExecuteAsync(ctx);
         }));
 
+        app.MapGet("/libraries/development/roots", (RequestDelegate)(async ctx =>
+        {
+            var caller = ctx.Features.Get<HarborCallerIdentity>()!;
+            if (caller.AccountId <= 0 || !ctx.Request.Headers.ContainsKey(HarborAppHost.HeaderTraceId))
+            {
+                ctx.Response.StatusCode = 403;
+                return;
+            }
+            ctx.Response.Headers.CacheControl = "no-store";
+            var owner = caller.AccountId.ToString(CultureInfo.InvariantCulture);
+            var roots = new JsonArray();
+            foreach (var workspace in (await sdk.ListSharedWorkspacesAsync(ctx.RequestAborted)).Items)
+            {
+                if (workspace.OwnerAccountId == owner)
+                {
+                    roots.Add((JsonNode)new JsonObject { ["id"] = workspace.Id, ["root"] = workspace.RootPath });
+                }
+            }
+            await Results.Json(roots, json.JsonArray).ExecuteAsync(ctx);
+        }));
+
         app.MapGet("/workspaces", (RequestDelegate)(async ctx =>
         {
             var list = await sdk.ListSharedWorkspacesAsync(ctx.RequestAborted);

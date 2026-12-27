@@ -92,12 +92,12 @@
 | **Harbor DB** | 多引擎数据库客户端：管理 SQLite、PostgreSQL、MySQL 与 Redis，表结构浏览、SQL 查询与键值编辑 |
 | **Harbor ApiMan** | 接口调试工作台：集合与环境变量管理，支持 HTTP、SSE 与 WebSocket 调试及 `.http` 导入导出 |
 | **Harbor Ladder** | 宿主机应用分流编排：策略规则集、节点订阅、DNS 探测与受控 TUN 代理编排 |
-| **Harbor Photos** | 用户显式授权本地目录，后台索引图片元数据，按文件名和路径搜索，解除授权保留原件 |
+| **Harbor Photos** | 从多个授权目录浏览照片与视频，建立手动相册，在本机按人物、场景、地点归类，向指定账号共享原件。文件管理的“相册”库合并呈现各来源 |
 | **Harbor DevKit** | 官方全栈 SDK 示例包：演示私有数据持久化、桌面小组件、文件关联与系统能力桥接 |
 
 ### 2. 二十二项内置系统应用（受保护系统 `.hpkg`，支持在线升级与出厂回退）
 
-- **文件与存储**：`文件管理 (Harbor File)`（本地目录树、归档解压与云桶统一挂载）、`对象存储`（S3 / R2 / MinIO / OSS 供应商与逻辑桶）、`磁盘管理 (Harbor Disks)`（分区、挂载、SMART 健康、LUKS2 与 RAID）、`系统备份 (Harbor Backup)`（五库在线加密归档与校验）
+- **文件与存储**：`文件管理 (Harbor File)`（应用注册的文件库、本地目录树、归档解压与云桶统一挂载）、`对象存储`（S3 / R2 / MinIO / OSS 供应商与逻辑桶）、`磁盘管理 (Harbor Disks)`（分区、挂载、SMART 健康、LUKS2 与 RAID）、`系统备份 (Harbor Backup)`（五库在线加密归档与校验）
 - **宿主机运维与网络**：`终端 (Harbor Terminal)`（本机/SSH 伪终端 + SFTP）、`资源监控 (Harbor Resources)`、`系统服务 (Harbor Services)`（systemd 单元与日志）、`软件包管理 (Harbor Apt)`、`Harbor FW`（iptables 防火墙 + 30 秒防失联自动回滚）、`网关管理 (Harbor Gateway)`（反向代理）、`网络端口 (Harbor Net)`（端口巡检与 `:83` 开发预览）、`系统日志`
 - **AI 与自动化**：`AI 配置`（多供应商模型路由与计费）、`AI 测试`（多模态演练）、`调用与用量`（调用账本与桌面余量小组件）、`任务管理`（Cron 定时调度器）
 - **平台治理与安全**：`软件中心`、`用户管理`（账号、Sudo 提权与软件授权开关）、`密钥管理`（加密保管库与软件借用白名单）、`系统审计`（按月滚动审计库与导出）、`通知中心`、`通知配置`（Webhook / SMTP / Telegram 分级路由）

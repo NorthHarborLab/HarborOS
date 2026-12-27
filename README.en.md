@@ -92,12 +92,12 @@ Each suite installs independently. Its manifest defines the backend lifecycle.
 | **Harbor DB** | Multi-engine database studio: SQLite, PostgreSQL, MySQL & Redis explorer, SQL runner & key-value editor |
 | **Harbor ApiMan** | API workbench: collections, environments, HTTP / SSE / WebSocket debugging & `.http` import/export |
 | **Harbor Ladder** | Host traffic routing: rule sets, node subscriptions, DNS probing & controlled TUN proxy orchestration |
-| **Harbor Photos** | Opt-in background indexing of local image metadata, search by file name and path, and revocation without deleting originals |
+| **Harbor Photos** | Browse photos and videos from multiple folders, create albums, group by people, scenes and places locally, and share originals with selected accounts. Files combines sources in the Photos library |
 | **Harbor DevKit** | Official full-stack SDK reference package demonstrating private storage, widgets, file handlers & OS bridges |
 
 ### 2. Twenty-Two Built-In System Apps (Protected System `.hpkg` with Upgrade & Factory Rollback)
 
-- **Files & Storage**: `Harbor File` (host file browser, archive extraction & mounted cloud buckets), `Object Storage` (S3 / R2 / MinIO / OSS providers & buckets), `Harbor Disks` (partitions, mounts, SMART, LUKS2 & RAID), `Harbor Backup` (encrypted online 5-DB archives & verification)
+- **Files & Storage**: `Harbor File` (app-registered libraries, local directories, archives and mounted cloud buckets), `Object Storage` (S3 / R2 / MinIO / OSS providers & buckets), `Harbor Disks` (partitions, mounts, SMART, LUKS2 & RAID), `Harbor Backup` (encrypted online 5-DB archives & verification)
 - **Host Ops & Networking**: `Harbor Terminal` (local & SSH PTY + SFTP), `Harbor Resources`, `Harbor Services` (systemd units & journald), `Harbor Apt` (APT package manager), `Harbor FW` (iptables with 30s auto-rollback), `Harbor Gateway` (reverse proxy), `Harbor Net` (listening ports & `:83` dev preview), `System Logs`
 - **AI & Automation**: `AI Settings` (multi-provider routing & pricing), `AI Playground`, `AI Usage` (ledger & quota widget), `Task Scheduler` (Cron jobs)
 - **Governance & Security**: `Software Center`, `User Management` (accounts, Sudo & per-app grants), `Secret Vault` (encrypted secrets & app allowlists), `System Audit` (monthly rolling audit store), `Notifications`, `Notification Channels` (Webhook / SMTP / Telegram)

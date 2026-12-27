@@ -1,17 +1,29 @@
 {
   "schemaVersion": 1,
   "id": "harbor-photos",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "name": "相册",
-  "description": "管理已授权的照片目录和本地索引",
+  "description": "浏览照片与视频，整理相册并与指定用户共享",
   "icon": "lucide:images",
   "webEntry": "index.html",
   "defaultSize": { "width": 1080, "height": 720 },
   "minSize": { "width": 560, "height": 420 },
   "backend": { "entrypoint": "harbor-photos-server", "lifecycle": "daemon" },
-  "capabilities": ["db.sqlite", "service.local-files.sources", "tasks.write"],
+  "services": [
+    {
+      "id": "library-photos",
+      "name": "相册",
+      "pathPrefix": "/libraries/photos",
+      "requiredCapability": "service.files.libraries",
+      "locales": {
+        "zh-CN": { "name": "相册", "description": "相册库中的个人目录" },
+        "en-US": { "name": "Photos", "description": "Personal folders in the Photos library" }
+      }
+    }
+  ],
+  "capabilities": ["db.sqlite", "service.local-files.sources", "service.local-files.share", "tasks.write"],
   "locales": {
-    "zh-CN": { "name": "相册", "description": "管理已授权的照片目录和本地索引" },
-    "en-US": { "name": "Photos", "description": "Manage photo sources and the local index" }
+    "zh-CN": { "name": "相册", "description": "浏览照片与视频，整理相册并与指定用户共享" },
+    "en-US": { "name": "Photos", "description": "Browse photos and videos, organize albums and share with selected users" }
   }
 }

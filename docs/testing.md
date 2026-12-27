@@ -100,7 +100,28 @@ HARBOR_PHOTO_TEST_STAGE="$HARBOR_STAGE_PARENT" HARBOR_PHOTO_TEST_IDLE=1 \
   --filter FullyQualifiedName~NativePhotoDirectoryRoundTrip
 ```
 
-[集成用例](../scripts/verify/PhotosIntegration.cs) 将文件服务登记到隔离内核，生成临时发布者、签名安装相册、申请目录委托，并在首次访问相册接口前检查后台回执。长测额外等待 305 秒后终止测试相册进程，再改名、删除、移出根、增加重复内容和隐藏目录，检查新进程在首次请求前的处理回执。交付测试在文件包已响应但内核尚未转发时撤权，要求响应 403 且正文为空。最后核验中文与全文查询、隐私标记、授权事件、撤权清理、重授权后旧代次拒绝、禁用停机和卸载后原件留存。省略 `HARBOR_PHOTO_TEST_IDLE` 可跑快速链路。根解决方案的默认测试不包含该原生候选联调。
+[集成用例](../scripts/verify/PhotosIntegration.cs) 将文件服务登记到隔离内核，生成临时发布者、签名安装相册、申请目录委托，并在首次访问相册接口前检查后台回执。长测额外等待 305 秒后终止测试相册进程，再改名、删除、移出根、增加重复内容和隐藏目录，检查新进程在首次请求前的处理回执。交付测试在文件包已响应但内核尚未转发时撤权，要求响应 403 且正文为空。最后核验中文与全文查询、隐私标记、授权事件、撤权清理、重授权后旧代次拒绝、禁用停机和卸载后原件留存。相册库测试还会添加两个目录，检查同名文件、同名子目录、统一分页、隐私标记、移除单个来源和停用后普通文件访问。省略 `HARBOR_PHOTO_TEST_IDLE` 可跑快速链路。根解决方案的默认测试不包含该原生候选联调。
+
+### 相册浏览、归类和共享
+
+上述原生用例还会用签名相册建立手动相册、提交分类，用三个独立在途身份验证发布、读取、隐私标记和撤回。接收人能凭共享标识读取原件，无法直接使用发送人的目录授权。第三人即使持有共享标识也必须收到 403。测试不需要真实用户数据。
+
+- 运行 `dotnet test apps/harbor-photos/tests -c Release`，验证同一原件加入两本相册、移除成员、人物向量分组、命名传播、跨账号拒绝、重复分析和清理。文件服务测试验证视频尾片、越界、隐私标记与版本变化。
+- 在 `apps/harbor-photos/web` 运行 `pnpm run test` 验证色调分类、GPS 读入与分组、空相册和多相册引用。
+- 浏览器验收用获准的合照、含位置的照片和短视频。检查中英文和明暗主题、560 × 420 窗口、播放、创建相册、多选、智能分类取消与命名、两侧共享和撤回。核对本地 CPU 推理无外部网络请求，关闭位置选项后不生成新地点，清除分类后手动相册仍在。单独记录使用模拟桥或真实应用包的范围。
+
+### 应用文件库联调
+
+沿用上文包含文件管理与相册的临时目录，加入两个已审查的开发应用候选。测试以临时登记方式接入开发应用，签名安装相册。检查空库、真实主目录、共享工作区去重、单个应用停用及收回库访问能力。Agent 冒烟测试使用临时 Git 仓库和模拟 SDK 验证工作树和账号隔离。
+
+```bash
+bash scripts/verify/verify-app.sh apps/harbor-code/manifest.json
+bash scripts/verify/verify-app.sh apps/harbor-agent/manifest.json
+HARBOR_PHOTO_TEST_STAGE="$HARBOR_STAGE_PARENT" HARBOR_LIBRARY_TEST=1 \
+  dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore \
+  --filter FullyQualifiedName~NativePhotoDirectoryRoundTrip
+node apps/harbor-agent/tests/smoke.mjs "$HARBOR_STAGE_PARENT/harbor-agent/server/linux-x64/harbor-agent-server"
+```
 
 ## 断网安装、故障恢复与压力门禁
 

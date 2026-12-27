@@ -19,6 +19,10 @@
 - 新字段优先可选，并定义省略、空值和默认值。删除或重命名、缩小取值范围、更改权限或错误语义、改变事件顺序保证前，应先提供迁移文档和弃用期。安全修复需提前中止旧行为时记录影响与替代方案，禁止兼容性降权。
 - 错误响应使用稳定 `code` 和本地化 `message`，客户端仅依赖机器码。对写接口注明重复提交行为、超时、取消和并发版本冲突。新增能力由清单显式声明并经审批，升级不得自动扩大授权。
 
+## 开发制品 0.2.0-dev.4
+
+Harbor Agent 1.1.0 使用 `Harbor.AppSdk 0.2.0-dev.4`。旧 `dev.3` 的 Agent 本地缓存与仓库源码导出件摘要不同，旧缓存缺少 `ResponseDrainTimeout = TimeSpan.Zero`。新版本从当前源码重新导出并锁定，保留旧归档，公开 API 和线协议保持不变。其他独立应用沿用各自锁定版本。
+
 ## 升级与验证
 
 1. 对比公开 API、序列化上下文和线上协议。列出受影响应用、最低兼容内核与 SDK，并在[变更日志](../CHANGELOG.md)记录行为和迁移步骤。
@@ -42,7 +46,7 @@
 
 ## 后台目录授权
 
-桌面 SDK `1.1.0-dev.3` 起可调用 `client.dialogs.selectDirectory({ backgroundIndex: true })`。需要新版 Shell、内核、文件服务及应用能力 `service.local-files.sources`。系统选择器单独确认账号主目录内的目录及 30 天有效期。取消不签发。普通选择器返回的临时授权不能用于后台索引。后台索引只含文件名、相对路径、大小与修改时间。选择器中的图片预览默认关闭，另行勾选后仅允许在途用户请求受限图片内容。两项授权均不含写入或模型处理许可。
+桌面 SDK `1.1.0-dev.3` 起可调用 `client.dialogs.selectDirectory({ backgroundIndex: true })`。需要新版 Shell、内核、文件服务及应用能力 `service.local-files.sources`。系统选择器单独确认账号主目录内的目录及 30 天有效期。取消不签发。普通选择器返回的临时授权不能用于后台索引。后台索引只含文件名、相对路径、大小与修改时间。选择器中的原件预览默认关闭，勾选后为本次授权设置 `preview` 和 `media`。仅允许在途用户读取受限照片和视频，后台仍只取得元数据。重新选择会轮换代次，原代次的相册引用和共享失效。智能分析和指定用户共享需在应用中单独操作。
 
 通过 `HarborKernelSdkClient.InvokeAppServiceAsync` 访问目标 `local-files` 的 `sources` 服务。应用实例凭据、在途身份和授权由内核核实，应用不能提供替代根路径。重复授权同一根会轮换代次。
 
@@ -51,6 +55,9 @@
 | `GET grants` | 在途请求仅返回本人范围，应用后台对账返回该应用的有效委托。以当前清单为准 |
 | `GET state` | 后台同步一次取得 `first`、`last` 和 `grants`。按事件水位提交完整清单和队列，较旧的回包不能恢复已撤销的委托 |
 | `GET preview/{id}/{fingerprint}` | 仅限本人在途、已勾选预览的委托。文件包按指纹复核当前可见性、版本和文件头，最多 4 MiB 的 JPEG、PNG 或 WebP，禁止任意路径 |
+| `GET media/{id}/{fingerprint}-info` 和 `GET media/{id}/{fingerprint}-{index}` | 额外要求 `media=true`。返回文件名、大小、类型或从 0 开始的 1 MiB 原件分片，单文件最大 128 MiB。每次检查来源、当前版本与隐私规则 |
+| `POST shares` 和 `GET shares` | 另需 `service.local-files.share`。提交 `{"source":"授权代次","key":"文件指纹","recipient":"用户名"}` 只读发布。本人列表按收发角色返回凭据，不返回来源目录。接收人须启用本应用 |
+| `GET shared/{id}/{part}` 和 `DELETE shares/{id}` | 同样要求共享能力。仅收发双方通过凭据读取 `info` 或分片，仅发送人可撤回。授权轮换、失效或撤回阻止后续交付 |
 | `GET snapshot/{id}` | 返回完整可见清单。每根最多 8,192 个条目，另有字节上限。超限请缩小目录 |
 | `GET changes/{id}/{cursor}` | 初次使用 `start`。返回 `files`、`removed` 和新游标。删除项为旧版本指纹，`removed=null` 表示必须按完整清单对账。变更和游标在消费者同一事务提交 |
 | `DELETE grants/{id}` | 仅在途授权人可撤销。已不存在时重复调用无副作用 |
@@ -60,6 +67,27 @@
 `RunLowPriorityBatchAsync` 只在许可有效时调用工作器。内核按采样结果签发 800 毫秒许可，撤销、过期或失联应停止派发。工作器必须传递取消令牌，在短事务内提交结果并持久化游标。长时文件扫描由内核单独监视，最长 15 秒。
 
 `SqliteDatabase.VisitAsync` 的行与 `VisitBlob` 的字节视图只在同步回调期间有效，跨回调保留数据须自行复制。相册用 `Harbor.Vector` 处理定长小端 Float32，按授权根代次、账号、用途和模型隔离检索。缓存和向量表均由应用管理。
+
+### 在文件管理中注册库
+
+在应用清单的 `services` 中为每个库声明独立服务。标识以 `library-` 开头，后跟 1 到 56 个 ASCII 字母、数字或连字符。使用 `service.files.libraries` 作为 `requiredCapability`。该能力由文件管理持有，提供方不需要申请它。按[应用注册文件库决策](adr/0005-file-libraries.md)，同一标识表示共享库，同名且标识不同的库独立显示。
+
+```json
+{
+  "id": "library-development",
+  "name": "开发",
+  "pathPrefix": "/libraries/development",
+  "requiredCapability": "service.files.libraries",
+  "locales": {
+    "zh-CN": { "name": "开发", "description": "本人的开发目录" },
+    "en-US": { "name": "Development", "description": "Personal development folders" }
+  }
+}
+```
+
+提供者实现 `GET <pathPrefix>/roots`，对在途账号核权，返回 JSON 数组，如 `[{"id":"workspace-1","root":"/home/demo/project"}]`。目录必须归当前账号且在主目录内。有限期的授权另返回 `expires` 毫秒时间戳，续期或重新授权须轮换 `id`。禁止返回其他账号路径、令牌和业务数据。实际示例见 [Code](../apps/harbor-code/server/Program.cs)、[Agent](../apps/harbor-agent/server/Workspaces.cs) 和[相册](../apps/harbor-photos/server/Program.cs)。
+
+文件管理通过 `GET /libraries` 获取按键分组的名称，通过 `GET /libraries/{key}` 合并第一层内容，支持 `page`、`pageSize` 和 `search`。根路径由提供者给出，经过文件权限与隐私检查，用户输入不能替换。库无可用提供者时返回 404，全部提供者故障时返回 503，交付前来源变化时返回 409。
 
 ## 预算和审批
 

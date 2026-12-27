@@ -1,18 +1,22 @@
 # Harbor File
 
-浏览、管理与在线预览编辑宿主机本地文件，左侧保持“常用位置 + 下方独立滚动目录树”分层导航，提供独立的“磁盘与挂载（设备与驱动器）”卡片视图，并支持大文件与文件夹分片断点上传（含拖拽目录上传）、单文件与目录/多选流式 ZIP 下载、在线压缩/解压/浏览归档内容、图片/音乐/视频流式预览、Sudo 提权模式、35+ 语义文件图标、代码语法高亮与结构化树预览、POSIX 权限设置、目录大小递归统计、独立 SQLite 本地文件索引以及跨桌面应用双向 Intent 联动。归属 Storage 服务，以独立工程构建，通过固定 SDK 与 Shell 通信。
+浏览、管理与在线预览编辑宿主机本地文件，左侧按需展示应用注册的“库”和独立滚动的目录树，提供独立的“磁盘与挂载（设备与驱动器）”卡片视图，并支持大文件与文件夹分片断点上传（含拖拽目录上传）、单文件与目录/多选流式 ZIP 下载、在线压缩/解压/浏览归档内容、图片/音乐/视频流式预览、Sudo 提权模式、35+ 语义文件图标、代码语法高亮与结构化树预览、POSIX 权限设置、目录大小递归统计、独立 SQLite 本地文件索引以及跨桌面应用双向 Intent 联动。归属 Storage 服务，以独立工程构建，通过固定 SDK 与 Shell 通信。
+
+## 文件库
+
+“库”由当前用户可访问的应用通过清单注册。相册按用户手动授权的目录展示，开发库汇集 Harbor Code 与 Harbor Agent 的共享工作区，Work 库展示 Agent 创建的工作树。点击项目打开原位置，点击来源目录可定位。同一路径只显示一次。没有可用库时隐藏分组，仍可从目录树浏览主目录。详见[注册协议](../../../../docs/sdk.md#在文件管理中注册库)。
 
 ## 清单与权限
 
 | 项目        | 当前源码声明                                                            |
 | ----------- | ----------------------------------------------------------------------- |
 | 应用 ID     | `local-files`                                                           |
-| 包名 / 版本 | `@harbor/local-files` / `1.1.0`                                         |
+| 包名 / 版本 | `@harbor/local-files` / `1.1.2`                                         |
 | 菜单绑定    | `storage.local-file`                                                    |
 | 启动权限    | `storage.local-file/read`                                               |
 | 可选动作    | `create`、`edit`、`delete`、`move`、`copy`、`chmod`、`index`、`storage.file/read`、`storage.bucket/read`、`storage.bucket/edit` |
-| 能力声明    | `storageManagement: "local-files"`、`bucketStorage: "full"`             |
-| SDK 制品    | [harbor-desktop-sdk-1.1.0-dev.2.tgz](vendor/harbor-desktop-sdk-1.1.0-dev.2.tgz) |
+| 库访问能力 | `service.files.libraries`，完整声明见[系统包清单](../manifest.json) |
+| SDK 制品    | [harbor-desktop-sdk-1.1.0-dev.3.tgz](vendor/harbor-desktop-sdk-1.1.0-dev.3.tgz) |
 
 Harbor File 同时支持浏览宿主机本机目录与已授权的云端逻辑桶（`bucket://<bucketKey>/<folderId?>`）：左侧「云端存储桶」与「磁盘与挂载」视图可直接挂载和切换逻辑桶，支持 Range 206 音视频流式预览、文本在线编辑、8 MiB 原生分片续传、单文件/多选即时流式 ZIP 下载、可控短期分享链接、远端对象只读缓存状态查看与一键清空，以及跨卷剪贴板粘贴触发服务端 `local <-> bucket` 后台流式直传。
 

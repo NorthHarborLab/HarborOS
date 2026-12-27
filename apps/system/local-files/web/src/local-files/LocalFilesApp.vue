@@ -16,7 +16,6 @@ import {
   type DesktopLocalFileIndexStatus,
   type DesktopLocalFileList,
   type DesktopLocalFileMount,
-  type DesktopLocalFilePlace,
   type DesktopLocalFileProperties,
   type DesktopLocalFileSize,
   type DesktopLocalFileTreeNode,
@@ -119,6 +118,8 @@ import LocalFileMenu from "./LocalFileMenu.vue";
 import LocalFileMountsView from "./LocalFileMountsView.vue";
 import LocalFilePreviewModal from "./LocalFilePreviewModal.vue";
 import LocalFilePropertiesModal from "./LocalFilePropertiesModal.vue";
+import FileLibrary from "./FileLibrary.vue";
+import { discoverLibraries, libraryLocation, type Library } from "./libraries";
 import LocalFileSidebar from "./LocalFileSidebar.vue";
 import { useFileSelection } from "./fileSelection";
 import { createFileTransfers } from "./fileTransfers";
@@ -138,7 +139,13 @@ const busy = ref(false);
 const sudoBusy = ref(false);
 const sizeBusy = ref(false);
 const mountsRefreshing = ref(false);
-const activePanel = ref<"files" | "mounts">("files");
+const activePanel = ref<"files" | "mounts" | "library">("files");
+const libraryView = ref<InstanceType<typeof FileLibrary>>();
+const libraries = ref<Library[]>([]);
+const selectedLibrary = ref<Library>();
+const inLibrary = computed(() => activePanel.value === "library" && !!selectedLibrary.value);
+let libraryRevision = 0;
+let libraryTimer: number | undefined;
 const viewMode = ref<"list" | "grid">("list");
 const showHidden = ref(false);
 const searchMode = ref<"dir" | "index">("dir");
@@ -147,12 +154,14 @@ const editingPath = ref(false);
 const pathInputRef = ref<HTMLInputElement>();
 const pathDraft = ref("");
 const currentPath = ref("");
+const navigationLocation = computed(() =>
+  inLibrary.value && selectedLibrary.value ? libraryLocation(selectedLibrary.value.key) : currentPath.value,
+);
 const parentPath = ref<string | null>(null);
 const currentWritable = ref(true);
 const currentBlockedReason = ref<string | null>(null);
 const currentIndexed = ref(false);
 const breadcrumbs = ref<DesktopLocalFileBreadcrumb[]>([]);
-const places = ref<DesktopLocalFilePlace[]>([]);
 const mounts = ref<DesktopLocalFileMount[]>([]);
 const treeRoots = ref<DesktopLocalFileTreeNode[]>([]);
 const treeChildren = reactive<Record<string, DesktopLocalFileTreeNode[]>>({});
@@ -857,7 +866,6 @@ async function loadPlacesAndTree(initial = false): Promise<void> {
     ? await withSudoRetry("读取本机位置与挂载信息", (sudo) => client.storageAdmin.localPlaces(sudo))
     : await client.storageAdmin.localPlaces(false);
   if (elevated !== sudoMode.value) return;
-  places.value = data.places;
   mounts.value = data.mounts;
   homePath.value = data.homePath;
   hostName.value = data.hostName;
@@ -1240,14 +1248,50 @@ async function submitSearchForm(): Promise<void> {
   await reloadView(true);
 }
 
+async function refreshLibraries() {
+  const revision = ++libraryRevision;
+  const next = await discoverLibraries(client.appBackend).catch(() => []);
+  if (disposed || revision !== libraryRevision) return;
+  libraries.value = next;
+  const valid = new Set(next.map((item) => libraryLocation(item.key)));
+  const keep = (path: string) => !path.startsWith("library:") || valid.has(path);
+  historyBack.value = historyBack.value.filter(keep);
+  historyForward.value = historyForward.value.filter(keep);
+  if (!inLibrary.value) return;
+  selectedLibrary.value = next.find((item) => item.key === selectedLibrary.value?.key);
+  if (!selectedLibrary.value) {
+    previewOpen.value = false;
+    await backToFilesPanel();
+  }
+}
+
+function rememberLocation(next: string, record: boolean) {
+  if (record && navigationLocation.value && navigationLocation.value !== next) {
+    historyBack.value = [...historyBack.value.slice(-30), navigationLocation.value];
+    historyForward.value = [];
+  }
+}
+
 async function navigate(targetPath: string, recordHistory = true): Promise<void> {
+  if (targetPath.startsWith("library:")) {
+    const target = libraries.value.find((item) => libraryLocation(item.key) === targetPath);
+    if (!target) return;
+    if (inLibrary.value && selectedLibrary.value?.key === target.key) {
+      libraryView.value?.refresh();
+      return;
+    }
+    rememberLocation(targetPath, recordHistory);
+    closeContextMenu();
+    clearSelection();
+    editingPath.value = false;
+    selectedLibrary.value = target;
+    activePanel.value = "library";
+    return;
+  }
   if (isBucketPath(targetPath)) {
     const cleanBucket = targetPath.trim().replace(/\/+$/, "");
     if (!parseBucketPath(cleanBucket)) return;
-    if (recordHistory && currentPath.value && currentPath.value !== cleanBucket) {
-      historyBack.value = [...historyBack.value.slice(-30), currentPath.value];
-      historyForward.value = [];
-    }
+    rememberLocation(cleanBucket, recordHistory);
     activePanel.value = "files";
     searchMode.value = "dir";
     searchQuery.value = "";
@@ -1265,10 +1309,7 @@ async function navigate(targetPath: string, recordHistory = true): Promise<void>
     notify(allowSudo.value ? OUTSIDE_HOME_SUDO_NOTICE : OUTSIDE_HOME_FORBIDDEN_NOTICE, "error");
     return;
   }
-  if (recordHistory && currentPath.value && currentPath.value !== cleanTarget) {
-    historyBack.value = [...historyBack.value.slice(-30), currentPath.value];
-    historyForward.value = [];
-  }
+  rememberLocation(cleanTarget, recordHistory);
   activePanel.value = "files";
   searchMode.value = "dir";
   searchQuery.value = "";
@@ -1282,7 +1323,8 @@ async function goBack(): Promise<void> {
   const prev = historyBack.value.at(-1);
   if (!prev) return;
   historyBack.value = historyBack.value.slice(0, -1);
-  if (currentPath.value) historyForward.value = [...historyForward.value, currentPath.value];
+  if (navigationLocation.value)
+    historyForward.value = [...historyForward.value, navigationLocation.value];
   await navigate(prev, false);
 }
 
@@ -1290,7 +1332,8 @@ async function goForward(): Promise<void> {
   const next = historyForward.value.at(-1);
   if (!next) return;
   historyForward.value = historyForward.value.slice(0, -1);
-  if (currentPath.value) historyBack.value = [...historyBack.value, currentPath.value];
+  if (navigationLocation.value)
+    historyBack.value = [...historyBack.value, navigationLocation.value];
   await navigate(next, false);
 }
 
@@ -1541,7 +1584,7 @@ function openPreview(entry: DesktopLocalFileEntry): void {
   previewEntry.value = entry;
   previewFileHandlers.value = [];
   previewOpen.value = true;
-  if (!isBucketView.value) {
+  if (inLibrary.value || !isBucketView.value) {
     const ext = fileExtensionOf(entry.name);
     void client.fileHandlers
       .list({ extension: ext, isDirectory: false })
@@ -2627,6 +2670,10 @@ function onKeyDown(event: KeyboardEvent): void {
   if (hasOpenModal()) {
     return;
   }
+  if (inLibrary.value) {
+    if (event.key === "Escape") void goBack();
+    return;
+  }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "l") {
     event.preventDefault();
     startPathEdit();
@@ -2717,6 +2764,8 @@ onMounted(async () => {
   stopVisibility = client.on("visibility", (event) => {
     if (event && typeof event === "object" && "visible" in event && event.visible === true) {
       invalidateFileHandlersCache();
+      void refreshLibraries();
+      libraryView.value?.refresh();
     }
   });
   stopNavigation = client.navigation.onNavigate(({ direction }) => {
@@ -2731,6 +2780,10 @@ onMounted(async () => {
   try {
     const context = await client.ready();
     theme.initialize(context);
+    void refreshLibraries();
+    libraryTimer = window.setInterval(() => {
+      if (!document.hidden) void refreshLibraries();
+    }, 15000);
     const initialReveal = parseLocalFilesRevealIntent(context.params);
     const needsContext = Boolean(
       pendingRevealPath || initialReveal?.path || context.params?.retryTask,
@@ -2761,6 +2814,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   disposed = true;
+  window.clearInterval(libraryTimer);
   directoryRevision++;
   stopCancellation();
   transfers.dispose();
@@ -2803,7 +2857,7 @@ onBeforeUnmount(() => {
     />
 
     <!-- Row 1: Navigation + Address/Breadcrumb + Search + View/Hidden/Sudo Controls -->
-    <header class="local-files-toolbar" :class="{ 'sudo-active': sudoMode }">
+    <header v-show="!inLibrary" class="local-files-toolbar" :class="{ 'sudo-active': sudoMode }">
       <div class="lf-nav-buttons">
         <button
           type="button"
@@ -2983,6 +3037,7 @@ onBeforeUnmount(() => {
 
     <!-- Row 2: Permanent Fixed-Height (40px) Win11 Fluent Command Bar (Zero CLS) -->
     <div
+      v-show="!inLibrary"
       class="lf-command-bar"
       data-testid="local-file-command-bar"
       @contextmenu.self="openDirectoryMenu"
@@ -3176,12 +3231,12 @@ onBeforeUnmount(() => {
     <div class="lf-workspace">
       <LocalFileSidebar
         :width="sidebarWidth"
-        :places="places"
+        :libraries="libraries"
         :tree-roots="treeRoots"
         :tree-children="treeChildren"
         :expanded="expandedPaths"
         :loading-paths="loadingTreePaths"
-        :active-path="currentPath"
+        :active-path="navigationLocation"
         :mounts-view-active="isMountsPanel"
         :sudo-mode="sudoMode"
         :index-status="indexStatus"
@@ -3196,7 +3251,21 @@ onBeforeUnmount(() => {
 
       <section class="lf-main">
         <div class="lf-content">
+          <FileLibrary
+            v-if="inLibrary && selectedLibrary"
+            :key="selectedLibrary.key"
+            ref="libraryView"
+            :library="selectedLibrary"
+            :backend="client.appBackend"
+            :back="historyBack.length > 0"
+            :forward="historyForward.length > 0"
+            @go-back="goBack"
+            @go-forward="goForward"
+            @open="openPreview"
+            @locate="navigate"
+          />
           <div
+            v-show="!inLibrary"
             class="lf-drop-stage"
             @pointerdown.capture="!isMountsPanel && startDrag($event)"
             @click.capture="guardClick"
@@ -3497,7 +3566,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <footer class="lf-statusbar">
+        <footer v-show="!inLibrary" class="lf-statusbar">
           <span>
             <template v-if="isMountsPanel"
               >共 {{ mounts.length.toLocaleString(desktopLocale) }} 个挂载卷</template
@@ -3838,10 +3907,10 @@ onBeforeUnmount(() => {
     <LocalFilePreviewModal
       :open="previewOpen"
       :entry="previewEntry"
-      :sudo-mode="isBucketView ? false : sudoMode"
-      :allow-sudo="isBucketView ? false : allowSudo"
-      :can-edit-permission="canEditInView"
-      :can-create-permission="canCreateInView"
+      :sudo-mode="!inLibrary && !isBucketView && sudoMode"
+      :allow-sudo="!inLibrary && !isBucketView && allowSudo"
+      :can-edit-permission="!inLibrary && canEditInView"
+      :can-create-permission="!inLibrary && canCreateInView"
       :file-handlers="previewFileHandlers"
       :read-content="readPreviewContent"
       :write-content="writePreviewContent"

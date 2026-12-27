@@ -148,7 +148,7 @@ public sealed class OsCapabilitiesAndParityTests : IAsyncDisposable
         await StartClusterAsync();
 
         var places = await GetJsonAsync("storage/local-files/places?sudo=false");
-        Assert.True(places.GetProperty("places").GetArrayLength() >= 1);
+        Assert.Equal("home", Assert.Single(places.GetProperty("places").EnumerateArray()).GetProperty("id").GetString());
         var homePath = places.GetProperty("homePath").GetString()!;
 
         var entries = await GetJsonAsync($"storage/local-files/entries?path={Uri.EscapeDataString(homePath)}&sudo=false");

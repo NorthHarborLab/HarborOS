@@ -22,6 +22,7 @@ const workspace = {
   createdAtMs: 1,
   updatedAtMs: 1,
 };
+const workspaces = [workspace];
 const actions = [];
 let version = 1;
 const server = createServer(async (req, res) => {
@@ -38,7 +39,11 @@ const server = createServer(async (req, res) => {
   actions.push(path);
   switch (path) {
     case "/workspaces":
-      return json(req.method === "GET" ? { items: [workspace] } : workspace);
+      if (req.method === "GET") return json({ items: workspaces });
+      if (body.rootPath === cwd) return json(workspace);
+      assert.ok(body.rootPath.startsWith(cwd + "-agent-"));
+      workspaces.push({ ...workspace, id: "tree", rootPath: body.rootPath });
+      return json(workspaces.at(-1));
     case "/ai/cli-engines":
       return json({ items: [{ engine: "codex", available: true, displayName: "Codex" }] });
     case "/ai/models":
@@ -181,6 +186,7 @@ const server = createServer(async (req, res) => {
 function call(path, body, status = 200, account = "1") {
   return new Promise((ok, fail) => {
     const headers = account ? { "X-Harbor-Account-Id": account } : {};
+    if (path.startsWith("/libraries/")) headers["X-Harbor-Trace-Id"] = "library-test";
     const out = request(
       { socketPath: app, method: body ? "POST" : "GET", path, headers },
       (res) => {
@@ -337,8 +343,15 @@ try {
   await stop();
   await start();
   assert.equal((await call(path)).session.status, "interrupted");
+  assert.deepEqual(await call("/libraries/development/roots"), [{ id: "w", root: cwd }]);
+  assert.deepEqual(await call("/libraries/work/roots"), []);
+  const tree = await call("/workspaces", { projectId: "w", branchName: "library-test", baseRef: "main" });
+  assert.ok(existsSync(tree.worktreePath + "/demo.md"));
+  assert.deepEqual(await call("/libraries/work/roots"), [{ id: "tree", root: tree.worktreePath }]);
+  assert.deepEqual(await call("/libraries/development/roots", null, 200, "2"), []);
+  assert.deepEqual(await call("/libraries/work/roots", null, 200, "2"), []);
   console.log(
-    "Native UDS smoke passed: projects, models, Git, files, checkpoints, lock, reviews, stream, queue, interrupt, CLI, PTY, preview, reporting and restart",
+    "Native UDS smoke passed: libraries, projects, models, Git, files, checkpoints, lock, reviews, stream, queue, interrupt, CLI, PTY, preview, reporting and restart",
   );
 } finally {
   await stop();

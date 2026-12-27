@@ -87,7 +87,7 @@ export function createFileDialogs() {
                           ? { backgroundIndex: true }
                           : {}),
                         ...(isDirectory && options.backgroundIndex && preview
-                          ? { preview: true }
+                          ? { preview: true, media: true }
                           : {}),
                         writable: mode === "saveFile",
                       }),

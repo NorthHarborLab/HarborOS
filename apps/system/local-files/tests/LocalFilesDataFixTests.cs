@@ -55,6 +55,33 @@ public sealed class LocalFilesDataFixTests : IDisposable
     });
 
     /// <summary>
+    /// 对视频按片取流, 校验尾片边界和原件变动后的拒绝访问
+    /// </summary>
+    [Fact]
+    public void MediaPartsFollowPrivacyAndVersion()
+    {
+        var home = Path.Combine(_tempRoot, "media");
+        var root = Directory.CreateDirectory(Path.Combine(home, "videos")).FullName;
+        var path = Path.Combine(root, "movie.mp4");
+        var data = new byte[1048578];
+        "ftypisom"u8.CopyTo(data.AsSpan(4));
+        data[^1] = 99;
+        File.WriteAllBytes(path, data);
+        var executor = CreateExecutor(home);
+        var key = FileIndex.Fingerprint(executor.SourceSnapshot(root, default)["files"]![0]!);
+        var last = Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.FileContentHttpResult>(
+            executor.MediaPart(root, key, "1", default));
+        Assert.Equal("video/mp4", last.ContentType);
+        Assert.Equal(new byte[] { 0, 99 }, last.FileContents.ToArray());
+        Assert.Throws<FileFault>(() => executor.MediaPart(root, key, "2", default));
+        File.WriteAllText(Path.Combine(root, ".nomedia"), "");
+        Assert.Throws<FileFault>(() => executor.MediaPart(root, key, "0", default));
+        File.Delete(Path.Combine(root, ".nomedia"));
+        File.AppendAllText(path, "changed");
+        Assert.Throws<FileFault>(() => executor.MediaPart(root, key, "info", default));
+    }
+
+    /// <summary>
     /// 只读委托排除祖先标记, 物理盲区和符号链接并拒绝跨越主目录
     /// </summary>
     [Fact]
@@ -243,5 +270,58 @@ public sealed class LocalFilesDataFixTests : IDisposable
         Assert.Equal(firstMeta.Value.ContentSha256, renamedMeta.Value.ContentSha256);
         Assert.Equal("""{"tag":"important"}""", renamedMeta.Value.MetadataJson);
         Assert.Equal(1, index.LastScanRenamesMatched);
+    }
+
+    /// <summary>
+    /// 文件库只能列出可见的第一层文件与目录, 不借由来源路径或链接越过主目录和隐私规则
+    /// </summary>
+    [Fact]
+    public void FileLibraryRespectsBoundariesAndMissingSources()
+    {
+        var home = Directory.CreateDirectory(Path.Combine(_tempRoot, "home")).FullName;
+        var source = Directory.CreateDirectory(Path.Combine(home, "album")).FullName;
+        var child = Directory.CreateDirectory(Path.Combine(source, "travel")).FullName;
+        var hidden = Directory.CreateDirectory(Path.Combine(source, "private")).FullName;
+        File.WriteAllText(Path.Combine(child, "nested.jpg"), "nested");
+        File.WriteAllText(Path.Combine(hidden, ".harborignore"), "");
+        File.WriteAllText(Path.Combine(source, "note.txt"), "original");
+        File.WriteAllText(Path.Combine(source, ".hidden"), "hidden");
+        Directory.CreateSymbolicLink(Path.Combine(source, "link"), _tempRoot);
+        var executor = new HostLocalFileExecutor(new() { HomeDirectory = home, Operation = HostFileOperationKind.List });
+        LibraryRoot[] roots = [new("one", source, long.MaxValue), new("two", _tempRoot, long.MaxValue),
+            new("three", Path.Combine(home, "missing"), long.MaxValue)];
+        var page = FileApi.LibraryPage(executor, roots, "", 1, 10, CancellationToken.None);
+        Assert.Equal(2, page["unavailable"]!.GetValue<int>());
+        Assert.Equal(2, page["total"]!.GetValue<int>());
+        Assert.Equal("travel", page["items"]![0]!["name"]!.GetValue<string>());
+        Assert.Equal("note.txt", page["items"]![1]!["name"]!.GetValue<string>());
+        var previous = HostLocalFileExecutor.ActivePrivacyExclusions.Value;
+        try
+        {
+            HostLocalFileExecutor.ActivePrivacyExclusions.Value = [source];
+            var blocked = FileApi.LibraryPage(executor, roots, "", 1, 10, CancellationToken.None);
+            Assert.Empty(blocked["items"]!.AsArray());
+        }
+        finally
+        {
+            HostLocalFileExecutor.ActivePrivacyExclusions.Value = previous;
+        }
+    }
+
+    /// <summary>
+    /// 新应用可声明多个库, 不同应用提供的同一库只产生一个入口
+    /// </summary>
+    [Fact]
+    public void LibraryDiscoveryGroupsByKeyAndRequiresCapability()
+    {
+        const string capability = "service.files.libraries";
+        var service = new HarborSdkAppServiceInfo("editor", "library-development", "开发", null, capability, true);
+        var groups = FileApi.GroupLibraries([service, service, service with { AppId = "agent" },
+            service with { ServiceId = "library-work" }, service with { ServiceId = "library-../escape" },
+            service with { ServiceId = "library-disabled", HasBackend = false },
+            service with { ServiceId = "library-invalid", RequiredCapability = "unrelated" }]);
+        Assert.Equal(2, groups.Count);
+        Assert.Equal(["agent", "editor"], groups["development"].Select(p => p.AppId));
+        Assert.Single(groups["work"]);
     }
 }

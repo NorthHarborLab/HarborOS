@@ -3,11 +3,23 @@
   "id": "harbor-code",
   "name": "Harbor Code",
   "description": "Monaco 多标签代码编辑器、共享工作区文件锁、全文搜索替换、Git 与 LSP/DAP 集成 IDE",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "icon": "harbor:code-studio",
   "webEntry": "index.html",
   "defaultSize": { "width": 1240, "height": 780 },
   "minSize": { "width": 800, "height": 520 },
+  "services": [
+    {
+      "id": "library-development",
+      "name": "开发",
+      "pathPrefix": "/libraries/development",
+      "requiredCapability": "service.files.libraries",
+      "locales": {
+        "zh-CN": { "name": "开发", "description": "开发库中的个人目录" },
+        "en-US": { "name": "Development", "description": "Personal folders in the Development library" }
+      }
+    }
+  ],
   "capabilities": ["workspaces.read", "workspaces.rw", "host.pty", "host.exec", "ai.invoke", "secrets.read", "preview.ticket", "tasks.write", "audit.write", "notifications.send"],
   "aptDependencies": [
     { "package": "git", "minVersion": "2.30" }

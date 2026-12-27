@@ -1,30 +1,19 @@
 <script setup lang="ts">
-import { desktopLocale } from "@harbor/desktop-sdk";
+import { createTranslator, desktopLocale } from "@harbor/desktop-sdk";
 import type {
   DesktopBucketSummary,
   DesktopLocalFileIndexStatus,
-  DesktopLocalFilePlace,
   DesktopLocalFileTreeNode,
 } from "@harbor/desktop-sdk";
-import {
-  Cloud,
-  Database,
-  Download,
-  FileText,
-  Folder,
-  HardDrive,
-  Home,
-  Image as ImageIcon,
-  Monitor,
-  SlidersHorizontal,
-} from "lucide-vue-next";
+import { Cloud, Database, FolderOpen, SlidersHorizontal } from "lucide-vue-next";
+import { libraryLocation, type Library } from "./libraries";
 import { bucketAccessBadge, formatBucketPath, parseBucketPath } from "./bucketSource";
 import { formatBytes } from "./format";
 import LocalFileTreeBranch from "./LocalFileTreeBranch.vue";
 
 const props = defineProps<{
   width: number;
-  places: DesktopLocalFilePlace[];
+  libraries: Library[];
   treeRoots: DesktopLocalFileTreeNode[];
   treeChildren: Record<string, DesktopLocalFileTreeNode[]>;
   expanded: Set<string>;
@@ -44,18 +33,10 @@ const emit = defineEmits<{
   manageBuckets: [];
 }>();
 
-const iconMap = {
-  Home,
-  Monitor,
-  FileText,
-  Download,
-  Image: ImageIcon,
-  HardDrive,
-} as const;
-
-function placeIcon(name: string) {
-  return iconMap[name as keyof typeof iconMap] ?? Folder;
-}
+const t = createTranslator({
+  libraries: { "zh-CN": "库", "en-US": "Libraries" },
+  sidebar: { "zh-CN": "库与目录树", "en-US": "Libraries and folder tree" },
+});
 
 function isBucketActive(bucketKey: string): boolean {
   if (props.mountsViewActive) return false;
@@ -64,25 +45,32 @@ function isBucketActive(bucketKey: string): boolean {
 </script>
 
 <template>
-  <aside class="lf-sidebar" :style="{ width: `${width}px` }" aria-label="本机位置与目录树">
-    <div class="lf-nav-group lf-places-section" data-testid="local-file-places-section">
-      <div class="lf-nav-heading">常用位置</div>
+  <aside class="lf-sidebar" :style="{ width: `${width}px` }" :aria-label="t('sidebar')">
+    <div
+      v-if="libraries.length"
+      class="lf-nav-group lf-libraries"
+      data-testid="local-file-libraries"
+    >
+      <div class="lf-nav-heading">{{ t("libraries") }}</div>
       <button
-        v-for="place in places"
-        :key="place.id"
+        v-for="library in libraries"
+        :key="library.key"
         type="button"
         class="lf-nav-item"
-        :class="{ active: !mountsViewActive && activePath === place.path }"
-        :aria-description="place.path"
-        @click="emit('navigate', place.path)"
+        :class="{ active: !mountsViewActive && activePath === libraryLocation(library.key) }"
+        :aria-current="
+          !mountsViewActive && activePath === libraryLocation(library.key) ? 'page' : undefined
+        "
+        :data-testid="'local-file-library-' + library.key"
+        @click="emit('navigate', libraryLocation(library.key))"
       >
-        <component :is="placeIcon(place.icon)" :size="16" />
-        <span :title="place.name">{{ place.name }}</span>
+        <FolderOpen :size="16" />
+        <span :title="library.name">{{ library.name }}</span>
       </button>
     </div>
 
     <template v-if="canUseBuckets">
-      <div class="lf-sidebar-divider" role="separator" aria-hidden="true" />
+      <div v-if="libraries.length" class="lf-sidebar-divider" role="separator" aria-hidden="true" />
       <div class="lf-nav-group lf-buckets-section" data-testid="local-file-buckets-section">
         <div class="lf-nav-heading lf-nav-heading-row">
           <span>云存储（逻辑桶）</span>
@@ -127,7 +115,12 @@ function isBucketActive(bucketKey: string): boolean {
       </div>
     </template>
 
-    <div class="lf-sidebar-divider" role="separator" aria-hidden="true" />
+    <div
+      v-if="libraries.length || canUseBuckets"
+      class="lf-sidebar-divider"
+      role="separator"
+      aria-hidden="true"
+    />
 
     <div class="lf-tree-section" data-testid="local-file-tree-section">
       <div class="lf-nav-heading">目录树</div>

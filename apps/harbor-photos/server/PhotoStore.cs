@@ -16,7 +16,7 @@ internal sealed record ScanLease(string Id, long Epoch, long Account, string Cur
 /// 维护相册私有目录队列和只读资产引用
 /// </summary>
 /// <param name="db">相册专用数据库</param>
-internal sealed class PhotoStore(SqliteDatabase db)
+internal sealed partial class PhotoStore(SqliteDatabase db)
 {
     /// <summary>
     /// 当前 SQLite 运行时是否支持三字符全文匹配
@@ -322,7 +322,7 @@ internal sealed class PhotoStore(SqliteDatabase db)
               coalesce(s.failures,0),(SELECT count(*) FROM assets WHERE source=s.id),coalesce(g.value->>'preview',0),
               coalesce(s.queued<=unixepoch('subsec')*1000,1),
               coalesce(max(0,CAST(unixepoch('subsec')*1000 AS INTEGER)-s.queued),0),
-              coalesce((SELECT resyncs FROM progress WHERE id=1),0)
+              coalesce((SELECT resyncs FROM progress WHERE id=1),0),coalesce(g.value->>'media',0)
               FROM json_each($grants) g LEFT JOIN sources s ON s.id=g.value->>'id' AND s.account=$account
               WHERE g.value->>'account'=$account ORDER BY g.value->>'root'
             """, r => new JsonObject
@@ -334,6 +334,7 @@ internal sealed class PhotoStore(SqliteDatabase db)
             ["failures"] = r.GetInt64(4),
             ["count"] = r.GetInt64(5),
             ["preview"] = r.GetBoolean(6),
+            ["media"] = r.GetBoolean(10),
             ["pending"] = r.GetBoolean(7),
             ["pendingMs"] = r.GetInt64(8),
             ["resyncs"] = r.GetInt64(9)

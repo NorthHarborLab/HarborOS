@@ -44,7 +44,7 @@ internal static class Program
         var app = builder.Build();
         foreach (var route in new[]
         {
-            "GET sources/snapshot", "GET places", "GET entries", "GET tree", "GET properties", "POST calculate-size", "GET content", "PUT content",
+            "GET sources/snapshot", "GET libraries", "GET libraries/{id}", "GET places", "GET entries", "GET tree", "GET properties", "POST calculate-size", "GET content", "PUT content",
             "POST directories", "POST rename", "POST copy", "POST move", "POST permissions", "POST delete",
             "GET delete-jobs", "GET delete-jobs/{id}", "GET trash", "GET trash/policy", "PUT trash/policy",
             "POST trash/restore", "POST trash/purge", "GET index/status", "POST index/scan", "PUT index/ignore-rules",
@@ -147,6 +147,18 @@ internal static class Program
             HostLocalFileExecutor.ActivePrivacyExclusions.Value = FileIndex.LoadPrivacyExclusions(caller.AccountId, LinuxAccounts.Home(caller));
             try
             {
+                if (action is "libraries" or "libraries/{id}")
+                {
+                    if (caller.AccountId <= 0 || !req.Headers.ContainsKey(HarborAppHost.HeaderTraceId))
+                    {
+                        throw new UnauthorizedAccessException();
+                    }
+                    ctx.Response.Headers.CacheControl = "no-store";
+                    var library = new FileApi(caller, req, body, english);
+                    var page = await library.LibrariesAsync(SdkClient!, ctx.RequestAborted);
+                    await page.ExecuteAsync(ctx);
+                    return;
+                }
                 if (action == "sources/snapshot")
                 {
                     var root = req.Headers["X-Harbor-Source-Root"].ToString();
@@ -165,10 +177,13 @@ internal static class Program
                     var directory = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(root));
                     if (req.Headers.TryGetValue("X-Harbor-Source-Preview", out var key))
                     {
-                        var bytes = executor.Preview(directory, key.ToString(), ctx.RequestAborted);
+                        var parts = key.ToString().Split('-');
+                        var media = parts.Length == 2
+                            ? executor.MediaPart(directory, parts[0], parts[1], ctx.RequestAborted)
+                            : Results.Bytes(executor.Preview(directory, key.ToString(), ctx.RequestAborted));
                         ctx.Response.Headers.CacheControl = "no-store";
                         ctx.Response.Headers.XContentTypeOptions = "nosniff";
-                        await Results.Bytes(bytes).ExecuteAsync(ctx);
+                        await media.ExecuteAsync(ctx);
                         return;
                     }
                     var data = executor.SourceSnapshot(directory, ctx.RequestAborted);
@@ -200,8 +215,12 @@ internal static class Program
         {
             var (status, code, zh, en) = ex switch
             {
+                HarborSdkException or HttpRequestException when action is "libraries" or "libraries/{id}" =>
+                    (503, "library_unavailable", "无法访问文件库", "File library unavailable"),
                 FileFault f => (f.StatusCode, f.ErrorCode, f.Message, f.ErrorCode switch
                 {
+                    "library_changed" => "Library changed. Refresh and retry",
+                    "library_unavailable" => "File library unavailable",
                     "sudo_elevation_required" => "Sudo elevation required",
                     "file_privacy_excluded" => "Path excluded by privacy blind-zone",
                     "file_changed" => "File changed. Refresh and retry",
@@ -235,5 +254,7 @@ internal static class Program
 [JsonSerializable(typeof(JsonObject))]
 [JsonSerializable(typeof(JsonArray))]
 [JsonSerializable(typeof(string[]))]
+[JsonSerializable(typeof(HostFileEntryItem[]))]
+[JsonSerializable(typeof(LibraryRoot[]))]
 [JsonSerializable(typeof(HostFileOperationResponse))]
 internal partial class FilesJson : JsonSerializerContext;

@@ -15,7 +15,7 @@ const messages = {
     openFiles: "打开多个文件",
     saveFile: "另存为",
     selectDirectory: "选择文件夹",
-    allowPreview: "额外允许在使用应用时读取此目录的图片预览（单张最大 4 MiB，不含 AI 分析）",
+    allowPreview: "允许在使用应用时读取照片和视频原件（每项最大 128 MiB）。智能分类与指定用户共享需另行操作。",
     indexConsent:
       "允许此应用在 30 天内后台索引所选目录及子目录的文件名、大小和修改时间。关闭窗口后继续，不含文件内容或 AI 分析权限。",
     open: "打开",
@@ -43,7 +43,7 @@ const messages = {
     saveFile: "Save as",
     selectDirectory: "Choose folder",
     allowPreview:
-      "Also allow image previews while using the app (up to 4 MiB per image, no AI analysis)",
+      "Allow original photos and videos while using the app (up to 128 MiB each). Analysis and sharing require separate actions.",
     indexConsent:
       "Allow this app to index file names, sizes and modification times in this folder and subfolders for 30 days, even when closed. Excludes file contents and AI analysis.",
     open: "Open",

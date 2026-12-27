@@ -147,13 +147,14 @@ internal sealed partial class CoreApi
             var id = Guid.NewGuid().ToString("N");
             var until = Now + (long)TimeSpan.FromDays(30).TotalMilliseconds;
             var changed = await db.ExecuteWriteAsync("""
-                INSERT INTO source_grants(id,account_id,linux_uid,app_id,root,expires_at_ms,allow_preview)
-                SELECT $id,$account,$uid,$app,$root,$until,$preview FROM installed_apps i
+                INSERT INTO source_grants(id,account_id,linux_uid,app_id,root,expires_at_ms,allow_preview,allow_media)
+                SELECT $id,$account,$uid,$app,$root,$until,$preview,$media FROM installed_apps i
                 JOIN app_capability_grants c ON c.app_id=i.app_id AND c.capability='service.local-files.sources'
                 WHERE i.app_id=$app AND i.enabled=1 AND EXISTS
                     (SELECT 1 FROM installed_apps WHERE app_id='local-files' AND enabled=1)
                 ON CONFLICT(account_id,app_id,root) DO UPDATE SET
-                    id=excluded.id,linux_uid=excluded.linux_uid,expires_at_ms=excluded.expires_at_ms,allow_preview=excluded.allow_preview
+                    id=excluded.id,linux_uid=excluded.linux_uid,expires_at_ms=excluded.expires_at_ms,allow_preview=excluded.allow_preview,
+                    allow_media=excluded.allow_media
                 """, p =>
             {
                 p.AddWithValue("$id", id);
@@ -162,7 +163,9 @@ internal sealed partial class CoreApi
                 p.AddWithValue("$app", app);
                 p.AddWithValue("$root", entry.Path);
                 p.AddWithValue("$until", until);
-                p.AddWithValue("$preview", body["preview"]?.GetValue<bool>() == true);
+                var preview = body["preview"]?.GetValue<bool>() == true;
+                p.AddWithValue("$preview", preview);
+                p.AddWithValue("$media", preview && body["media"]?.GetValue<bool>() == true);
             }, Ct);
             if (changed != 1)
             {

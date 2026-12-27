@@ -77,14 +77,52 @@ public sealed partial class KernelSdkSocketHost
     }
 
     /// <summary>
-    /// 列出全部已启用软件包及开发会话声明的跨应用服务清单
+    /// 文件库发现与调用共用的受控能力
+    /// </summary>
+    private const string LibraryCapability = "service.files.libraries";
+
+    /// <summary>
+    /// 核验正式文件管理的在途用户及双方软件授权, 排除开发会话与非前台调用
+    /// </summary>
+    /// <param name="ctx">当前服务请求</param>
+    /// <param name="app">已认证的调用方</param>
+    /// <returns>可见提供者及账号的显示语言</returns>
+    private async Task<Dictionary<string, string>> LibraryScopeAsync(HttpContext ctx, string app)
+    {
+        if (app != "local-files" || supervisor.DevSessions.ContainsKey(app) ||
+            ctx.Request.Headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken) ||
+            supervisor.ResolveCaller(app, ctx.Request.Headers) is not { AccountId: > 0 } user)
+        {
+            return [];
+        }
+        var providers = await coreDb.QueryListAsync("""
+            SELECT p.app_id,a.preferred_locale FROM installed_apps p
+            JOIN accounts a ON a.id=$account AND a.status='active'
+            JOIN installed_apps f ON f.app_id=$app AND f.enabled=1
+            JOIN app_capability_grants c ON c.app_id=f.app_id AND c.capability=$cap
+            WHERE p.enabled=1 AND p.has_backend=1 AND p.app_id!=f.app_id
+              AND (a.is_admin=1 OR (
+                EXISTS(SELECT 1 FROM user_app_grants WHERE account_id=a.id AND app_id=f.app_id)
+                AND EXISTS(SELECT 1 FROM user_app_grants WHERE account_id=a.id AND app_id=p.app_id)))
+            """, r => (App: r.GetString(0), Locale: r.GetString(1)), p =>
+        {
+            p.AddWithValue("$account", user.AccountId);
+            p.AddWithValue("$app", app);
+            p.AddWithValue("$cap", LibraryCapability);
+        }, ctx.RequestAborted);
+        return providers.Where(item => !supervisor.DevSessions.ContainsKey(item.App))
+            .ToDictionary(item => item.App, item => item.Locale, StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// 列出已启用的服务清单, 文件库只向具有实时访问权的前台文件管理公开
     /// </summary>
     /// <param name="ctx">HTTP 请求上下文</param>
     /// <param name="identity">调用软件身份</param>
     /// <returns>服务发现列表响应</returns>
     private async Task<IResult> ListAppServicesAsync(HttpContext ctx, HarborSdkContextResponse identity)
     {
-        _ = identity;
+        var scope = await LibraryScopeAsync(ctx, identity.AppId);
         var ct = ctx.RequestAborted;
         var locale = KernelLocalizer.Locale(ctx);
         var rows = await coreDb.QueryListAsync(
@@ -106,7 +144,7 @@ public sealed partial class KernelSdkSocketHost
                 continue;
             }
 
-            AppendServicesFromManifestJson(items, row.AppId, row.HasBackend, row.ManifestJson, locale);
+            AppendServicesFromManifestJson(items, row.AppId, row.HasBackend, row.ManifestJson, scope.GetValueOrDefault(row.AppId, locale));
         }
 
         foreach (var dev in supervisor.DevSessions.Values.OrderBy(static d => d.AppId, StringComparer.Ordinal))
@@ -114,6 +152,7 @@ public sealed partial class KernelSdkSocketHost
             AppendServicesFromManifest(items, dev.AppId, dev.Manifest.Backend is not null, dev.Manifest, locale);
         }
 
+        items.RemoveAll(item => item.RequiredCapability == LibraryCapability && !scope.ContainsKey(item.AppId));
         return Results.Json(
             new HarborSdkAppServiceListResponse(items.ToArray()),
             Sdk.HarborSdkAppServiceListResponse);
@@ -200,6 +239,16 @@ public sealed partial class KernelSdkSocketHost
         }
 
         var upstreamCaller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+        if (requiredCapability == LibraryCapability)
+        {
+            if (upstreamCaller is null || !HttpMethods.IsGet(ctx.Request.Method) || ctx.WebSockets.IsWebSocketRequest ||
+                ctx.Request.QueryString.HasValue || subPath != "roots" || !serviceId.StartsWith("library-", StringComparison.Ordinal) ||
+                !(await LibraryScopeAsync(ctx, identity.AppId)).ContainsKey(targetAppId))
+            {
+                return Error(ctx, 403, "app_access_denied");
+            }
+            upstreamCaller = upstreamCaller with { SudoActive = false, IsAdmin = false };
+        }
         if (targetAppId == "local-files" && serviceId == "sources")
         {
             return await SourceGrantAsync(ctx, identity.AppId, upstreamCaller, subPath);

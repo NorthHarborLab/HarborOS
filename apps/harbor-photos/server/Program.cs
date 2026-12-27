@@ -10,6 +10,7 @@ namespace Harbor.Photos.Server;
 /// 生成相册接口所需的无反射序列化元数据
 /// </summary>
 [JsonSerializable(typeof(JsonArray))]
+[JsonSerializable(typeof(JsonObject))]
 internal sealed partial class PhotoJson : JsonSerializerContext;
 
 /// <summary>
@@ -48,6 +49,10 @@ internal static class Program
                 ctx.Response.Headers.CacheControl = "no-store";
                 await next(ctx);
             }
+            catch (Exception ex) when (ex is JsonException or ArgumentException or FormatException)
+            {
+                ctx.Response.StatusCode = 400;
+            }
             catch (UnauthorizedAccessException)
             {
                 ctx.Response.StatusCode = 403;
@@ -56,6 +61,28 @@ internal static class Program
             {
                 ctx.Response.StatusCode = ex.StatusCode;
             }
+        });
+        app.MapGet("/libraries/photos/roots", async (HttpContext ctx, CancellationToken ct) =>
+        {
+            var account = ctx.Features.Get<HarborCallerIdentity>()!.AccountId;
+            if (account <= 0)
+            {
+                return Results.StatusCode(403);
+            }
+            var roots = new JsonArray();
+            foreach (var grant in await sources.ListAsync(ct))
+            {
+                if (grant!["account"]!.GetValue<long>() == account)
+                {
+                    roots.Add((JsonNode)new JsonObject
+                    {
+                        ["id"] = grant["id"]!.GetValue<string>(),
+                        ["root"] = grant["root"]!.GetValue<string>(),
+                        ["expires"] = grant["expires"]!.GetValue<long>()
+                    });
+                }
+            }
+            return Results.Json(roots, PhotoJson.Default.JsonArray);
         });
         app.MapGet("/sources", async (HttpContext ctx, CancellationToken ct) =>
         {
@@ -109,6 +136,7 @@ internal static class Program
             await store.ChangeAsync(id, account, remove, ctx.RequestAborted);
             return Results.NoContent();
         });
+        GalleryApi.Map(app, store, sources, sdk);
         await app.RunAsync();
     }
 }
@@ -152,7 +180,8 @@ internal sealed class SourceClient(HarborKernelSdkClient sdk)
         var response = await ReadAsync(cursor is null ? $"snapshot/{id}" : $"changes/{id}/{cursor}", ct);
         var files = response["files"]!.AsArray();
         var photos = files.Where(file => Path.GetExtension(file!["path"]!.GetValue<string>()).ToLowerInvariant()
-            is ".jpg" or ".jpeg" or ".png" or ".webp" or ".heic" or ".avif" or ".gif" or ".tiff");
+            is ".jpg" or ".jpeg" or ".png" or ".webp" or ".heic" or ".avif" or ".gif" or ".tiff"
+            or ".mp4" or ".m4v" or ".mov" or ".webm");
         return (new JsonArray([.. photos.Select(file => file!.DeepClone())]), response["cursor"]?.GetValue<string>(),
             response["removed"]?.AsArray());
     }

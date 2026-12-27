@@ -3,12 +3,34 @@
   "id": "harbor-agent",
   "name": "Harbor Agent",
   "description": "在共享工作区中使用 AI 编程, 审阅变更并管理 Git 和终端",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "icon": "harbor:dev-workbench",
   "webEntry": "index.html",
   "defaultSize": { "width": 1360, "height": 860 },
   "minSize": { "width": 760, "height": 520 },
   "backend": { "entrypoint": "harbor-agent-server", "idleTimeoutSeconds": 1800 },
+  "services": [
+    {
+      "id": "library-development",
+      "name": "开发",
+      "pathPrefix": "/libraries/development",
+      "requiredCapability": "service.files.libraries",
+      "locales": {
+        "zh-CN": { "name": "开发", "description": "开发库中的个人目录" },
+        "en-US": { "name": "Development", "description": "Personal folders in the Development library" }
+      }
+    },
+    {
+      "id": "library-work",
+      "name": "Work",
+      "pathPrefix": "/libraries/work",
+      "requiredCapability": "service.files.libraries",
+      "locales": {
+        "zh-CN": { "name": "Work", "description": "Work库中的个人目录" },
+        "en-US": { "name": "Work", "description": "Personal folders in the Work library" }
+      }
+    }
+  ],
   "capabilities": ["workspaces.read","workspaces.rw","ai.invoke","host.pty","host.exec","secrets.read","preview.ticket","tasks.write","audit.write","notifications.send","cron.schedule"],
   "aptDependencies": [{ "package": "git", "minVersion": "2.30" }],
   "fileHandlers": [{

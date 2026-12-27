@@ -7,6 +7,7 @@ export interface Source {
   completed: number;
   failures: number;
   preview: boolean;
+  media: boolean;
   count: number;
 }
 

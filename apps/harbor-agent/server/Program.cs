@@ -61,6 +61,16 @@ internal static class Program
                     }
                 });
 
+                app.MapGet("/libraries/{key}/roots", (RequestDelegate)(async ctx =>
+                {
+                    var key = Id(ctx, "key");
+                    if (key is not ("development" or "work") || !ctx.Request.Headers.ContainsKey(HarborAppHost.HeaderTraceId))
+                    {
+                        throw new KeyNotFoundException();
+                    }
+                    ctx.Response.Headers.CacheControl = "no-store";
+                    await Reply(ctx, await Service(ctx).LibraryRootsAsync(key == "work"));
+                }));
                 app.MapGet("/status", (RequestDelegate)(async ctx =>
                 {
                     await Reply(ctx, new JsonObject { ["id"] = "harbor-agent", ["version"] = "1.0.0", ["accountId"] = Service(ctx).Owner });

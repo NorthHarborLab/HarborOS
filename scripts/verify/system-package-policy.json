@@ -168,6 +168,7 @@
       "audit.write",
       "notifications.send",
       "events.bus",
+      "service.files.libraries",
       "service.object-storage.buckets"
     ],
     "backend": {

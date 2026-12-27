@@ -51,16 +51,19 @@ const SAMPLE_MOUNTS: DesktopLocalFileMount[] = [
 ];
 
 describe("local-files sidebar disentanglement & independent mounts view", () => {
-  it("keeps Common Places fixed on top, independent scrolling Directory Tree directly below, and zero mount cards in LocalFileSidebar", () => {
+  it("keeps registered libraries on top, independent scrolling Directory Tree directly below, and zero mount cards in LocalFileSidebar", () => {
     const sidebarSource = readFileSync(
       resolve(import.meta.dirname, "LocalFileSidebar.vue"),
       "utf8",
     );
     const cssSource = readFileSync(resolve(import.meta.dirname, "local-files.css"), "utf8");
 
-    expect(sidebarSource).toContain("常用位置");
+    expect(sidebarSource).not.toContain("常用位置");
+    expect(sidebarSource).toContain('v-if="libraries.length"');
+    expect(sidebarSource).toContain('v-for="library in libraries"');
+    expect(sidebarSource).not.toContain("place.path");
     expect(sidebarSource).toContain("目录树");
-    expect(sidebarSource).toContain('data-testid="local-file-places-section"');
+    expect(sidebarSource).toContain('data-testid="local-file-libraries"');
     expect(sidebarSource).toContain('data-testid="local-file-tree-section"');
     expect(sidebarSource).toContain('data-testid="local-file-tree-scroll"');
     expect(sidebarSource).toContain('data-testid="local-file-index-card"');
@@ -70,12 +73,12 @@ describe("local-files sidebar disentanglement & independent mounts view", () => 
     expect(sidebarSource).not.toContain("磁盘与挂载");
     expect(sidebarSource).not.toContain("DesktopLocalFileMount");
 
-    // Common Places section appears strictly before Directory Tree section, which appears strictly before Index Card
-    const placesIdx = sidebarSource.indexOf('<div class="lf-nav-heading">常用位置</div>');
+    // Library section appears strictly before Directory Tree section, which appears strictly before Index Card
+    const librariesIdx = sidebarSource.indexOf('data-testid="local-file-libraries"');
     const treeIdx = sidebarSource.indexOf('<div class="lf-nav-heading">目录树</div>');
     const indexCardIdx = sidebarSource.indexOf('data-testid="local-file-index-card"');
-    expect(placesIdx).toBeGreaterThan(-1);
-    expect(treeIdx).toBeGreaterThan(placesIdx);
+    expect(librariesIdx).toBeGreaterThan(-1);
+    expect(treeIdx).toBeGreaterThan(librariesIdx);
     expect(indexCardIdx).toBeGreaterThan(treeIdx);
 
     // Tree scroll container owns flex: 1; min-height: 0; overflow-y: auto
