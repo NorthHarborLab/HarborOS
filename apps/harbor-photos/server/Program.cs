@@ -34,6 +34,7 @@ internal static class Program
         var sources = new SourceClient(sdk);
         builder.Services.AddSingleton(store);
         builder.Services.AddSingleton(_ => new ClipModel(data));
+        builder.Services.AddSingleton(_ => new PhotoModelWorkers());
         builder.Services.AddSingleton(sdk);
         builder.Services.AddSingleton(sources);
         builder.Services.AddHostedService<PhotoWorker>();

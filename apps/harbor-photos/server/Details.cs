@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Harbor.Sqlite;
 
 namespace Harbor.Photos.Server;
 
@@ -93,20 +94,42 @@ internal sealed partial class PhotoStore
     }
 
     /// <summary>
-    /// 以当前授权代次和启用位为条件提交本地模型结果, 避免停用后晚到写入
+    /// 在同一事务中提交拍摄信息, 相似特征或文字识别结果及其完成位
     /// </summary>
     /// <param name="job">后台任务版本和用途</param>
     /// <param name="result">仅包含当前用途的受限数据</param>
     /// <param name="ct">任务取消信号</param>
-    /// <returns>写入行数, 零表示授权或设置已变更</returns>
+    /// <returns>成功时为一, 失效或已提交时为零</returns>
     internal Task<int> SaveDetailsAsync(RenderJob job, JsonObject result, CancellationToken ct) =>
-        db.ExecuteWriteAsync("""
+        db.ExecuteInWriteTransactionAsync((tx, token) => SaveDetailsAsync(tx, job, result, token), ct);
+
+    /// <summary>
+    /// 在现有写事务中复核当前版本与分析权限, 隐私检查放行后也须独立核验文字识别用途
+    /// </summary>
+    /// <param name="tx">本阶段或隐私检查的写事务</param>
+    /// <param name="job">已产生结果的媒体版本及用途位</param>
+    /// <param name="result">本阶段输出的受限字段</param>
+    /// <param name="ct">取消本次事务的信号</param>
+    /// <returns>成功时为一, 失效或已提交时为零</returns>
+    private static async Task<int> SaveDetailsAsync(SqliteWriteSession tx, RenderJob job, JsonObject result, CancellationToken ct)
+    {
+        if (job.Flags is not (16 or 32 or 48 or 64))
+        {
+            return 0;
+        }
+        var asset = await AnalysisAssetAsync(tx, job.Account, job.Source, job.Key, job.Flags, ct);
+        if (asset == 0)
+        {
+            return 0;
+        }
+        await tx.ExecuteAsync("""
             INSERT INTO photo_details(asset,camera,lens,camera_time,camera_zone,visual,recognized)
-            SELECT asset_id,json_extract($json,'$.camera'),json_extract($json,'$.lens'),json_extract($json,'$.taken'),
-              json_extract($json,'$.zone'),json_extract($json,'$.visual'),json_extract($json,'$.ocr')
-            FROM visible_assets a JOIN sources s ON s.id=a.source JOIN preferences p ON p.account=s.account
-            WHERE a.source=$source AND a.fingerprint=$key AND s.account=$account AND s.derive=1
-            AND s.expires>unixepoch('subsec')*1000 AND p.paused=0 AND ($flags & ~p.flags)=0
+            VALUES($asset,CASE WHEN $flags&16 THEN json_extract($json,'$.camera') END,
+              CASE WHEN $flags&16 THEN json_extract($json,'$.lens') END,
+              CASE WHEN $flags&16 THEN json_extract($json,'$.taken') END,
+              CASE WHEN $flags&16 THEN json_extract($json,'$.zone') END,
+              CASE WHEN $flags&32 THEN json_extract($json,'$.visual') END,
+              CASE WHEN $flags&64 THEN json_extract($json,'$.ocr') END)
             ON CONFLICT(asset) DO UPDATE SET
               camera=CASE WHEN $flags&16 THEN excluded.camera ELSE camera END,
               lens=CASE WHEN $flags&16 THEN excluded.lens ELSE lens END,
@@ -116,10 +139,11 @@ internal sealed partial class PhotoStore
               recognized=CASE WHEN $flags&64 THEN excluded.recognized ELSE recognized END
             """, p =>
         {
-            p.AddWithValue("$account", job.Account);
-            p.AddWithValue("$source", job.Source);
-            p.AddWithValue("$key", job.Key);
-            p.AddWithValue("$flags", job.Flags & 112);
+            p.AddWithValue("$asset", asset);
+            p.AddWithValue("$flags", job.Flags);
             p.AddWithValue("$json", result.ToJsonString());
         }, ct);
+        await CompleteAnalysisAsync(tx, asset, job.Flags, ct);
+        return 1;
+    }
 }

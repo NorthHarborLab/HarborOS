@@ -16,6 +16,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../server/Harbor.Photos.Server.csproj" />
+    <None Include="../worker/frames.mjs" Link="frames.mjs" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <PropertyGroup Condition="'$(HARBOR_CRASH_PROBE)' == '1'">
     <OutputType>Exe</OutputType>

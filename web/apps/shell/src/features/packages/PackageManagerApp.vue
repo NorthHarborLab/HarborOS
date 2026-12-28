@@ -32,9 +32,10 @@ import {
   type HpkgPreflightDto,
   type InstalledAppDto,
   type PackageSourceDto,
-  type StoreCatalogPackageDto,
 } from "./api";
+import { buildCatalog, type CatalogEntry } from "./catalog";
 import { validatePackageFile } from "./fileValidation";
+import { packageIconUrl } from "./packageIcons";
 
 const props = defineProps<{
   apps?: readonly AppManifest[];
@@ -44,6 +45,14 @@ const props = defineProps<{
 const emit = defineEmits<{ dirty: [value: boolean]; catalogChanged: [] }>();
 
 const auth = useAuthStore();
+const catalogLabels = {
+  "zh-CN": { installed: "已安装", install: "安装", reinstall: "重装", update: "更新" },
+  "en-US": { installed: "Installed", install: "Install", reinstall: "Reinstall", update: "Update" },
+};
+function t(key: keyof typeof catalogLabels["zh-CN"]) {
+  return catalogLabels[auth.user?.preferredLocale === "en-US" ? "en-US" : "zh-CN"][key];
+}
+
 const feedback = useDesktopFeedbackStore();
 const sudo = useSudoStore();
 
@@ -63,6 +72,7 @@ const overview = ref<AppStoreOverviewDto>({
   publishers: [],
   sources: [],
 });
+const catalog = computed(() => buildCatalog(overview.value.catalog, overview.value.installed));
 const selectedAppId = ref<string | null>(null);
 const tabRefs = new Map<Tab, HTMLButtonElement>();
 function setTabRef(id: Tab, el: unknown): void {
@@ -70,8 +80,8 @@ function setTabRef(id: Tab, el: unknown): void {
 }
 const navItems = computed<Array<{ id: Tab; label: string; count: number; icon: typeof Package }>>(
   () => [
-    { id: "installed", label: "已安装", count: overview.value.installed.length, icon: Package },
-    { id: "catalog", label: "软件仓库", count: overview.value.catalog.length, icon: Download },
+    { id: "installed", label: t("installed"), count: overview.value.installed.length, icon: Package },
+    { id: "catalog", label: "软件仓库", count: catalog.value.entries.length, icon: Download },
     { id: "sources", label: "包源管理", count: overview.value.sources.length, icon: Globe },
     {
       id: "publishers",
@@ -142,41 +152,8 @@ const canManage = computed(
   () => auth.isHighestAdministrator || auth.permissions.includes("desktop.package/manage"),
 );
 
-function compareVersions(a: string, b: string): number {
-  const split = (v: string) =>
-    v
-      .trim()
-      .replace(/^v/i, "")
-      .split(/[.\-+~]/)
-      .map((part) => (/^\d+$/.test(part) ? Number(part) : part));
-  const pa = split(a);
-  const pb = split(b);
-  const len = Math.max(pa.length, pb.length);
-  for (let i = 0; i < len; i += 1) {
-    const x = pa[i];
-    const y = pb[i];
-    if (x === undefined && y === undefined) return 0;
-    if (x === undefined) return -1;
-    if (y === undefined) return 1;
-    if (typeof x === "number" && typeof y === "number") {
-      if (x !== y) return x - y;
-    } else {
-      const cmp = String(x).localeCompare(String(y));
-      if (cmp !== 0) return cmp;
-    }
-  }
-  return 0;
-}
-
-function availableUpdateFor(item: InstalledAppDto): StoreCatalogPackageDto | undefined {
-  return overview.value.catalog
-    .filter(
-      (pkg) =>
-        pkg.appId === item.appId &&
-        pkg.signatureTrusted &&
-        compareVersions(pkg.version, item.activeVersion) > 0,
-    )
-    .sort((a, b) => compareVersions(b.version, a.version))[0];
+function availableUpdateFor(item: InstalledAppDto): CatalogEntry | undefined {
+  return catalog.value.updates.get(item.appId);
 }
 
 const systemCount = computed(
@@ -206,8 +183,8 @@ const selectedUpdate = computed(() =>
 
 const filteredCatalog = computed(() => {
   const term = query.value.trim().toLowerCase();
-  if (!term) return overview.value.catalog;
-  return overview.value.catalog.filter((p) =>
+  if (!term) return catalog.value.entries;
+  return catalog.value.entries.filter((p) =>
     `${p.name} ${p.appId} ${p.description} ${p.sourceName}`.toLowerCase().includes(term),
   );
 });
@@ -349,8 +326,9 @@ async function confirmUploadInstall() {
   );
 }
 
-async function installFromCatalog(pkg: StoreCatalogPackageDto) {
-  if (!(await ensureSudo())) return;
+async function installFromCatalog(pkg: CatalogEntry) {
+  if (busy.value || !canManage.value || !pkg.signatureTrusted || !pkg.action) return;
+  if (!(await ensureSudo()) || !catalog.value.entries.includes(pkg)) return;
   await runAction(
     async () => {
       await packageStoreApi.installSource({
@@ -607,7 +585,7 @@ onMounted(() => {
         <div class="detail-head">
           <button type="button" class="button" @click="selectedAppId = null">← 返回列表</button>
           <div class="detail-title">
-            <AppIcon :name="selectedInstalled.icon" :size="28" />
+            <AppIcon :app-id="selectedInstalled.appId" :name="selectedInstalled.icon" :src="packageIconUrl(selectedInstalled.appId, selectedInstalled.icon)" :size="28" />
             <div>
               <strong>{{ selectedInstalled.name }}</strong>
               <small>{{ selectedInstalled.appId }} · v{{ selectedInstalled.activeVersion }}</small>
@@ -844,7 +822,7 @@ onMounted(() => {
             @click="selectInstalled(item)"
           >
             <div class="pkg-card-head">
-              <AppIcon :name="item.icon" :size="30" />
+              <AppIcon :app-id="item.appId" :name="item.icon" :src="packageIconUrl(item.appId, item.icon)" :size="30" />
               <div class="pkg-card-title">
                 <strong>{{ item.name }}</strong>
                 <small>{{ item.appId }} · v{{ item.activeVersion }}</small>
@@ -890,11 +868,11 @@ onMounted(() => {
       <div v-else class="card-grid">
         <article
           v-for="pkg in filteredCatalog"
-          :key="`${pkg.sourceId}:${pkg.appId}:${pkg.version}`"
+          :key="`${pkg.sourceId}:${pkg.appId}:${pkg.publisherKeyId}`"
           class="pkg-card"
         >
           <div class="pkg-card-head">
-            <AppIcon :name="pkg.icon" :size="30" />
+            <AppIcon :app-id="pkg.appId" :name="pkg.icon" :src="packageIconUrl(pkg.appId, pkg.icon)" :size="30" />
             <div class="pkg-card-title">
               <strong>{{ pkg.name }}</strong>
               <small>{{ pkg.appId }} · v{{ pkg.version }} · {{ pkg.sourceName }}</small>
@@ -910,23 +888,19 @@ onMounted(() => {
           <footer>
             <span>
               {{ formatSize(pkg.sizeBytes) }}
-              <template v-if="pkg.installedVersion && pkg.installedVersion !== pkg.version">
+              <template v-if="pkg.action === 'update'">
                 · v{{ pkg.installedVersion }} → v{{ pkg.version }}
               </template>
             </span>
+            <span v-if="!pkg.action" class="pill muted">{{ t("installed") }} v{{ pkg.installedVersion }}</span>
             <button
+              v-else
               type="button"
               class="button primary"
               :disabled="busy || !canManage || !pkg.signatureTrusted"
               @click="installFromCatalog(pkg)"
             >
-              <Download :size="14" />{{
-                pkg.installedVersion === pkg.version
-                  ? "重装"
-                  : pkg.installedVersion
-                    ? "更新"
-                    : "安装"
-              }}
+              <Download :size="14" />{{ t(pkg.action) }}
             </button>
           </footer>
         </article>

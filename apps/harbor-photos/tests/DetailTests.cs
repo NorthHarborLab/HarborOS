@@ -43,7 +43,6 @@ public sealed class DetailTests
             Assert.Equal(48, data.Flags);
             var derived = new JsonObject { ["camera"] = "A1", ["lens"] = "zoom", ["taken"] = 400 };
             Assert.Equal(1, await store.SaveDetailsAsync(data, derived, default));
-            await store.SaveRenderAsync(data, null, false, default);
             var text = Assert.IsType<RenderJob>(await store.NextAsync(default));
             Assert.Equal(64, text.Flags);
             Assert.Equal(1, await store.SaveDetailsAsync(text, new JsonObject { ["ocr"] = "海港" }, default));
@@ -148,8 +147,10 @@ public sealed class DetailTests
             var data = await MediaEngine.InspectAsync(await File.ReadAllBytesAsync(sample), "image/jpeg", 64, default);
             Assert.Contains("HARBOR", data["ocr"]!.ToString());
             var options = JsonNode.Parse("""{"flags":2,"words":["harbor"]}""")!.AsObject();
-            var risk = await MediaEngine.DetectFrameAsync(await File.ReadAllBytesAsync(sample), "image/jpeg", options, default);
-            Assert.Equal(16, risk & 16);
+            using var models = new PhotoModelWorkers();
+            var risk = await MediaEngine.DetectFrameAsync(models, 1, await File.ReadAllBytesAsync(sample), "image/jpeg", options, default);
+            Assert.Equal(16, risk.Risk & 16);
+            Assert.Null(risk.Text);
         }
     }
 }

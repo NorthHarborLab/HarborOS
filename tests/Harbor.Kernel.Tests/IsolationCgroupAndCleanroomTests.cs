@@ -157,6 +157,177 @@ public sealed class IsolationCgroupAndCleanroomTests
     }
 
     /// <summary>
+    /// 重放每个窗口先递增十次单忙滴答再更新空闲计数的负载, 密集请求不能造成误暂停或掩盖下一窗口的真实满载
+    /// </summary>
+    [Fact]
+    public void TidalExecutionGateKeepsCpuBaselineAcrossBursts()
+    {
+        var root = CreateTempDirectory();
+        try
+        {
+            var path = Path.Combine(root, "stat");
+            var now = DateTimeOffset.UnixEpoch;
+            var gate = new TidalExecutionGate(new TidalGateOptions(ProcStatPath: path, SysRootPath: root,
+                ColdStartSampleWindow: TimeSpan.FromMilliseconds(5), CooldownDuration: TimeSpan.Zero),
+                clock: () => now, lowPower: () => false);
+            File.WriteAllText(path, "cpu 100 0 0 900");
+            Assert.Equal("sensor_fault", gate.SampleNow().Reason);
+            for (var window = 1; window <= 10; window++)
+            {
+                var busy = 100 + window * 10;
+                var idle = 900 + window * 90;
+                now = now.AddMilliseconds(100);
+                File.WriteAllText(path, $"cpu {busy} 0 0 {idle}");
+                var stable = gate.SampleNow();
+                Assert.False(stable.Inhibited);
+                Assert.Equal(10, stable.CpuUtilizationPercent);
+
+                // 逐请求切割基线会把下面 100 次差分都读成 100%, 整窗的实际占用仅 10%。
+                for (var burst = 1; burst <= 10; burst++)
+                {
+                    File.WriteAllText(path, $"cpu {busy + burst} 0 0 {idle}");
+                    var sample = gate.SampleNow();
+                    Assert.False(sample.Inhibited);
+                    Assert.Equal(10, sample.CpuUtilizationPercent);
+                }
+            }
+
+            now = now.AddMilliseconds(100);
+            File.WriteAllText(path, "cpu 300 0 0 1800");
+            Assert.Equal("cpu_high", gate.SampleNow().Reason);
+            now = now.AddMilliseconds(99);
+            File.WriteAllText(path, "cpu 300 0 0 1900");
+            Assert.Equal("cpu_high", gate.SampleNow().Reason);
+            now = now.AddMilliseconds(1);
+            Assert.False(gate.SampleNow().Inhibited);
+        }
+        finally
+        {
+            DeleteTempDirectory(root);
+        }
+    }
+
+    /// <summary>
+    /// 验证微批只在短窗口内合并物理温度读数, 到期立即识别过热, 节电与前台优先不等待刷新
+    /// </summary>
+    [Fact]
+    public void TidalExecutionGateBoundsSharedThermalSampleAge()
+    {
+        var root = CreateTempDirectory();
+        try
+        {
+            var path = Path.Combine(root, "stat");
+            var chip = Directory.CreateDirectory(Path.Combine(root, "class", "hwmon", "hwmon0"));
+            var temp = Path.Combine(chip.FullName, "temp1_input");
+            var now = DateTimeOffset.UnixEpoch;
+            var saving = false;
+            var gate = new TidalExecutionGate(new TidalGateOptions(ProcStatPath: path, SysRootPath: root,
+                ColdStartSampleWindow: TimeSpan.FromMilliseconds(5), CooldownDuration: TimeSpan.Zero)
+                { ShareThermalSample = true }, clock: () => now, lowPower: () => saving);
+            File.WriteAllText(path, "cpu 100 0 0 900");
+            File.WriteAllText(temp, "45000");
+            gate.SampleNow();
+            now = now.AddMilliseconds(100);
+            File.WriteAllText(path, "cpu 110 0 0 990");
+            Assert.False(gate.SampleNow().Inhibited);
+            File.WriteAllText(temp, "90000");
+            now = now.AddMilliseconds(99);
+            Assert.Equal(45, gate.SampleNow().MaxTemperatureCelsius);
+            saving = true;
+            Assert.Equal("low_power", gate.SampleNow().Reason);
+            saving = false;
+            now = now.AddMilliseconds(1);
+            File.WriteAllText(path, "cpu 120 0 0 1080");
+            Assert.Equal("thermal_high", gate.SampleNow().Reason);
+            gate.PrioritizeForeground();
+            Assert.Equal("foreground", gate.SampleNow().Reason);
+        }
+        finally
+        {
+            DeleteTempDirectory(root);
+        }
+    }
+
+    /// <summary>
+    /// 同一 CPU 窗口内修改温度, 节电, 前台信号与内核文件时应立即抑制, 快照应保持 UTC 时间
+    /// </summary>
+    [Fact]
+    public void TidalExecutionGateChecksOtherSignalsWithinCpuWindow()
+    {
+        var root = CreateTempDirectory();
+        try
+        {
+            var path = Path.Combine(root, "stat");
+            var chip = Directory.CreateDirectory(Path.Combine(root, "class", "hwmon", "hwmon0"));
+            var temp = Path.Combine(chip.FullName, "temp1_input");
+            var now = DateTimeOffset.UnixEpoch;
+            var saving = false;
+            var gate = new TidalExecutionGate(new TidalGateOptions(ProcStatPath: path, SysRootPath: root,
+                ColdStartSampleWindow: TimeSpan.FromMilliseconds(5), CooldownDuration: TimeSpan.Zero),
+                clock: () => now, lowPower: () => saving);
+            File.WriteAllText(path, "cpu 100 0 0 900");
+            gate.SampleNow();
+            now = now.AddMilliseconds(100);
+            File.WriteAllText(path, "cpu 110 0 0 990");
+            Assert.False(gate.SampleNow().Inhibited);
+            File.WriteAllText(temp, "90000");
+            Assert.Equal("thermal_high", gate.SampleNow().Reason);
+            File.WriteAllText(temp, "45000");
+            Assert.False(gate.SampleNow().Inhibited);
+            saving = true;
+            Assert.Equal("low_power", gate.SampleNow().Reason);
+            saving = false;
+            gate.PrioritizeForeground();
+            now = now.AddMilliseconds(10);
+            Assert.Equal("foreground", gate.SampleNow().Reason);
+            Assert.Equal(now, gate.LastSample!.SampledAtUtc);
+            File.WriteAllText(path, "cpu 110 0 invalid 990");
+            Assert.Equal("sensor_fault", gate.SampleNow().Reason);
+        }
+        finally
+        {
+            DeleteTempDirectory(root);
+        }
+    }
+
+    /// <summary>
+    /// 并发首次采样期间前台仍能登记抢占, 后续请求不得越过首个尚未发布的快照
+    /// </summary>
+    /// <returns>等待并发采样和前台抢占完成的测试任务</returns>
+    [Fact]
+    public async Task TidalExecutionGateSerializesSamplingWithoutBlockingForeground()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        var sequence = 0;
+        var gate = new TidalExecutionGate(telemetryOverride: () =>
+        {
+            var index = Interlocked.Increment(ref sequence);
+            if (index == 1)
+            {
+                entered.SetResult();
+                Assert.True(release.Wait(TimeSpan.FromSeconds(5)));
+            }
+            return (index, 45);
+        }, clock: () => DateTimeOffset.UnixEpoch);
+        var first = Task.Run(gate.SampleNow);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var others = Enumerable.Range(0, 3).Select(_ => Task.Run(gate.SampleNow)).ToArray();
+        try
+        {
+            gate.PrioritizeForeground();
+            Assert.Null(gate.LastSample);
+        }
+        finally
+        {
+            release.Set();
+        }
+        Assert.Equal("foreground", (await first).Reason);
+        Assert.All(await Task.WhenAll(others), sample => Assert.Equal("foreground", sample.Reason));
+        Assert.Equal(4, gate.LastSample!.CpuUtilizationPercent);
+    }
+
+    /// <summary>
     /// 验证 HostAgent 启用 --auth-token-file 后拒绝同 UID 无令牌或错误令牌请求, 仅放行携带有效共享密钥的调用方
     /// </summary>
     /// <returns>异步验证任务</returns>

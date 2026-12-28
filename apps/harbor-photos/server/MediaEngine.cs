@@ -11,9 +11,10 @@ namespace Harbor.Photos.Server;
 /// <param name="store">应用私库</param>
 /// <param name="sdk">受控服务调用客户端</param>
 /// <param name="clip">按需启动的中文图文模型</param>
+/// <param name="models">按账号隔离的隐私与图片分类推理进程</param>
 /// <param name="logger">只记录调度失败的异常类型, 不包含路径或账号信息</param>
 internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClient sdk, ClipModel clip,
-    ILogger<MediaEngine> logger) : BackgroundService
+    PhotoModelWorkers models, ILogger<MediaEngine> logger) : BackgroundService
 {
     /// <summary>
     /// 从申请开始按毫秒计算许可有效期, 为内核八百毫秒的微批额度保留传输余量
@@ -415,10 +416,7 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
         }
         if ((flags & 64) != 0)
         {
-            var frame = await FrameAsync(bytes, type, 1920, false, ct);
-            var text = System.Text.Encoding.UTF8.GetString(await RunAsync("tesseract",
-                ["stdin", "stdout", "-l", "chi_sim+eng", "--psm", "11"], frame, ct)).Trim();
-            result["ocr"] = text.Length <= 2048 ? text : text[..2048];
+            result["ocr"] = SearchText(await RecognizeAsync(bytes, type, ct));
         }
         return result;
     }
@@ -475,78 +473,50 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
                 await ScanPrivacyAsync(job, path, bytes, type, meta["size"]!.GetValue<long>(), token);
                 return null;
             }
-            byte[]? image = null;
-            var measure = job is null ? null : new PixelCount();
-            if (job is null || job.Flags == 0 || (job.Flags & 1) != 0)
+            if (job is not null && !video && (job.Flags & 112) != 0)
             {
-                try
-                {
-                    image = await FrameAsync(bytes, type, hd ? 1920 : 320, false, token, measure: measure);
-                }
-                catch (InvalidDataException) when (type == "video/mp4")
-                {
-                    image = await MovieCoverAsync(bytes, meta["size"]!.GetValue<long>(), hd ? 1920 : 320,
-                        (index, stop) => ReadAsync(path + index, stop), token, measure);
-                }
+                var details = await InspectAsync(bytes, type, job.Flags, token);
+                await ReadAsync(path + "info", token);
+                await store.SaveDetailsAsync(job, details, token);
+                return null;
             }
+            if (job is not null && !video && (job.Flags & 14) != 0)
+            {
+                var people = (job.Flags & 8) != 0;
+                var profile = people ? await store.FaceModelAsync(job.Account, token) : null;
+                var rgb = await FrameAsync(bytes, type, people ? 1024 : 96, true, token);
+                var count = Math.Min(bytes.Length, Chunk);
+                var sample = new byte[4 + count + rgb.Length];
+                BinaryPrimitives.WriteInt32LittleEndian(sample, count);
+                bytes.AsSpan(0, count).CopyTo(sample.AsSpan(4));
+                rgb.CopyTo(sample, count + 4);
+                var labels = await models.AnalyzeAsync(job.Account, job.Flags, profile?["detector"]?.ToString() == "ssd", sample, token);
+                if (profile is not null)
+                {
+                    labels["detector"] = profile["detector"]!.DeepClone();
+                    labels["revision"] = profile["revision"]!.DeepClone();
+                }
+                labels["source"] = job.Source;
+                labels["key"] = job.Key;
+                await ReadAsync(path + "info", token);
+                await store.AnalyzeAsync(job.Account, labels, token, job.Flags);
+                return null;
+            }
+            byte[] image;
+            var measure = job is null ? null : new PixelCount();
+            try
+            {
+                image = await FrameAsync(bytes, type, hd ? 1920 : 320, false, token, measure: measure);
+            }
+            catch (InvalidDataException) when (type == "video/mp4")
+            {
+                image = await MovieCoverAsync(bytes, meta["size"]!.GetValue<long>(), hd ? 1920 : 320,
+                    (index, stop) => ReadAsync(path + index, stop), token, measure);
+            }
+            await ReadAsync(path + "info", token);
             if (job is not null)
             {
-                if (!video && (job.Flags & 112) != 0)
-                {
-                    var details = await InspectAsync(bytes, type, job.Flags, token);
-                    await ReadAsync(path + "info", token);
-                    if (await store.SaveDetailsAsync(job, details, token) != 1)
-                    {
-                        throw new OperationCanceledException();
-                    }
-                }
-                if (!video && (job.Flags & 14) != 0)
-                {
-                    var args = new List<string> { "--max-old-space-size=384", "analyze.mjs" };
-                    if ((job.Flags & 2) != 0)
-                    {
-                        args.Add("scene");
-                    }
-                    if ((job.Flags & 4) != 0)
-                    {
-                        args.Add("place");
-                    }
-                    JsonObject? profile = null;
-                    if ((job.Flags & 8) != 0)
-                    {
-                        args.Add("people");
-                        profile = await store.FaceModelAsync(job.Account, token);
-                        if (profile["detector"]!.ToString() == "ssd")
-                        {
-                            args.Add("ssd");
-                        }
-                    }
-                    var rgb = await FrameAsync(bytes, type, args.Contains("people") ? 1024 : 96, true, token);
-                    var count = Math.Min(bytes.Length, Chunk);
-                    var sample = new byte[4 + count + rgb.Length];
-                    BitConverter.TryWriteBytes(sample.AsSpan(), count);
-                    bytes.AsSpan(0, count).CopyTo(sample.AsSpan(4));
-                    rgb.CopyTo(sample, count + 4);
-                    var labels = JsonNode.Parse(await RunAsync("node", args, sample, token))!.AsObject();
-                    if (profile is not null)
-                    {
-                        labels["detector"] = profile["detector"]!.DeepClone();
-                        labels["revision"] = profile["revision"]!.DeepClone();
-                    }
-                    labels["source"] = job.Source;
-                    labels["key"] = job.Key;
-                    await ReadAsync(path + "info", token);
-                    if (!await store.AnalyzeAsync(job.Account, labels, token, job.Flags))
-                    {
-                        throw new OperationCanceledException();
-                    }
-                }
-                await ReadAsync(path + "info", token);
                 await store.SaveRenderAsync(job, image, hd, token, measure?.Value);
-            }
-            else
-            {
-                await ReadAsync(path + "info", token);
             }
             return image;
         }

@@ -22,7 +22,8 @@ public sealed partial class KernelSdkSocketHost
     /// <summary>
     /// 对无人值守的目录读取执行负载让位和在途取消
     /// </summary>
-    private readonly Harbor.HostBridge.ITidalExecutionGate tidalGate = new Harbor.HostBridge.TidalExecutionGate();
+    private readonly Harbor.HostBridge.ITidalExecutionGate tidalGate = new Harbor.HostBridge.TidalExecutionGate(
+        new Harbor.HostBridge.TidalGateOptions { ShareThermalSample = true });
 
     /// <summary>
     /// 记录已发布的负载状态, 监控期间的抢占也须通知订阅者
@@ -35,18 +36,43 @@ public sealed partial class KernelSdkSocketHost
     private readonly Dictionary<string, CancellationTokenSource> sourceReplacements = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// 汇总压力变化并且仅在切换时投递
+    /// 仅公开暂停入口的原因类别, 不向订阅者泄露传感器值或请求数据
     /// </summary>
     /// <param name="paused">是否暂停派发</param>
+    /// <param name="reason">门控首个触发原因, 未知原因按抢占处理</param>
+    /// <returns>保持原布尔字段的压力事件正文</returns>
+    internal static string PressurePayload(bool paused, string? reason)
+    {
+        if (!paused)
+        {
+            return """{"version":1,"paused":false}""";
+        }
+        var category = reason is "foreground" or "cpu_high" or "thermal_high" or "low_power" or "sensor_fault" or "cooldown"
+            ? reason : "preempted";
+        return $$"""{"version":1,"paused":true,"reason":"{{category}}"}""";
+    }
+
+    /// <summary>
+    /// 按暂停状态去重, 同一暂停期间的冷却不覆盖触发原因, 投递失败允许下次重报
+    /// </summary>
+    /// <param name="paused">是否暂停派发</param>
+    /// <param name="reason">暂停原因, 恢复时为空</param>
     /// <param name="ct">取消信号</param>
     /// <returns>通知任务</returns>
-    private async Task ReportPressureAsync(bool paused, CancellationToken ct)
+    private async Task ReportPressureAsync(bool paused, string? reason, CancellationToken ct)
     {
         var state = paused ? 1 : 0;
         if (Interlocked.Exchange(ref pressure, state) != state)
         {
-            await bus.PublishInternalAsync("kernel", "os.resources.pressure",
-                paused ? """{"version":1,"paused":true}""" : """{"version":1,"paused":false}""", ct: ct);
+            try
+            {
+                await bus.PublishInternalAsync("kernel", "os.resources.pressure", PressurePayload(paused, reason), ct: ct);
+            }
+            catch
+            {
+                Interlocked.CompareExchange(ref pressure, -1, state);
+                throw;
+            }
         }
     }
 
@@ -59,7 +85,7 @@ public sealed partial class KernelSdkSocketHost
     private async Task<IResult> BatchPermitAsync(HttpContext ctx, HarborSdkContextResponse identity)
     {
         var sample = tidalGate.SampleNow();
-        await ReportPressureAsync(sample.Inhibited, ctx.RequestAborted);
+        await ReportPressureAsync(sample.Inhibited, sample.Reason, ctx.RequestAborted);
         ctx.Response.Headers.CacheControl = "no-store";
         return Results.Json(new HarborSdkBatchPermit(!sample.Inhibited, sample.SampledAtUtc.ToUnixTimeMilliseconds() + 800),
             Sdk.HarborSdkBatchPermit);
@@ -283,7 +309,7 @@ public sealed partial class KernelSdkSocketHost
             if (account > 0)
             {
                 tidalGate.PrioritizeForeground();
-                await ReportPressureAsync(true, ct);
+                await ReportPressureAsync(true, "foreground", ct);
                 if (replace)
                 {
                     lock (sourceReplacements)
@@ -308,7 +334,7 @@ public sealed partial class KernelSdkSocketHost
                 return Results.Empty;
             }
             var sample = tidalGate.SampleNow();
-            await ReportPressureAsync(sample.Inhibited, ct);
+            await ReportPressureAsync(sample.Inhibited, sample.Reason, ct);
             if (sample.Inhibited)
             {
                 return Results.StatusCode(StatusCodes.Status429TooManyRequests);
@@ -322,7 +348,7 @@ public sealed partial class KernelSdkSocketHost
                 id, completed && ctx.Response.StatusCode == 200 ? "success" : "denied", ctx.TraceIdentifier, "unix", ct: ct);
             if (!completed)
             {
-                await ReportPressureAsync(true, ct);
+                await ReportPressureAsync(true, tidalGate.LastSample?.Reason, ct);
             }
             if (!completed && !ctx.Response.HasStarted)
             {

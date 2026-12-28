@@ -153,34 +153,31 @@ internal sealed partial class PhotoStore
         }, ct);
 
     /// <summary>
-    /// 保存本次勾选的分析项, 同一账号内按人脸描述向量的欧氏距离聚类
+    /// 保存分类与同账号人脸聚类, 后台结果和完成位一并提交, 前台不更改队列
     /// </summary>
     /// <param name="account">当前账号</param>
     /// <param name="input">已验证媒体引用和分析结果</param>
     /// <param name="ct">取消信号</param>
     /// <param name="flags">后台处理位, 零表示前台主动提交</param>
-    /// <returns>是否成功写入当前版本</returns>
+    /// <returns>是否成功写入当前版本, 失效或重复的后台结果返回假</returns>
     internal Task<bool> AnalyzeAsync(long account, JsonObject input, CancellationToken ct, int flags = 0) =>
         db.ExecuteInWriteTransactionAsync(async (tx, token) =>
         {
-            var asset = await tx.QueryScalarInt64Async("""
-                SELECT coalesce(max(asset_id),0) FROM visible_assets JOIN sources ON id=source WHERE account=$account
-                AND source=$id AND fingerprint=$key AND expires>unixepoch('subsec')*1000
-                AND ($flags=0 OR (derive=1 AND EXISTS(SELECT 1 FROM preferences WHERE account=$account
-                 AND paused=0 AND ($flags&~(1|flags))=0)))
-                """, p =>
+            if ((flags & ~14) != 0)
             {
-                p.AddWithValue("$account", account);
-                p.AddWithValue("$id", input["source"]!.ToString());
-                p.AddWithValue("$key", input["key"]!.ToString());
-                p.AddWithValue("$flags", flags);
-            }, token);
+                return false;
+            }
+            var asset = await AnalysisAssetAsync(tx, account, input["source"]!.ToString(), input["key"]!.ToString(), flags, token);
             if (asset == 0)
             {
                 return false;
             }
-            var faces = input["faces"] as JsonArray;
+            var faces = flags == 0 || (flags & 8) != 0 ? input["faces"] as JsonArray : null;
             var detector = input["detector"]?.ToString() ?? "tiny";
+            if ((flags & 8) != 0 && faces is null)
+            {
+                throw new ArgumentException();
+            }
             if (faces is not null && await tx.QueryScalarInt64Async("""
                 SELECT coalesce((SELECT detector FROM face_profiles WHERE account=$account),'tiny')=$detector
                    AND coalesce((SELECT revision FROM face_profiles WHERE account=$account),0)=$revision
@@ -200,8 +197,8 @@ internal sealed partial class PhotoStore
             {
                 faces = null;
             }
-            var scene = input["scene"]?.ToString();
-            var place = input["place"]?.ToString();
+            var scene = flags == 0 || (flags & 2) != 0 ? input["scene"]?.ToString() : null;
+            var place = flags == 0 || (flags & 4) != 0 ? input["place"]?.ToString() : null;
             if (faces?.Count > 16 || scene is not (null or "sky" or "night" or "green" or "warm" or "other") ||
                 place?.Length > 64 || input["taken"]?.GetValue<long>() is < -8640000000000000 or > 8640000000000000)
             {
@@ -220,11 +217,14 @@ internal sealed partial class PhotoStore
                 p.AddWithValue("$taken", (object?)input["taken"]?.GetValue<long>() ?? DBNull.Value);
                 p.AddWithValue("$scanned", faces is not null);
             }, token);
-            if (faces is null || faces.Count == 0)
+            if (faces is { Count: > 0 })
             {
-                return true;
+                await MatchFacesAsync(tx, account, asset, faces, detector, input["recheck"]?.GetValue<bool>() == true, token);
             }
-            await MatchFacesAsync(tx, account, asset, faces, detector, input["recheck"]?.GetValue<bool>() == true, token);
+            if (flags != 0)
+            {
+                await CompleteAnalysisAsync(tx, asset, flags, token);
+            }
             return true;
         }, ct);
 }

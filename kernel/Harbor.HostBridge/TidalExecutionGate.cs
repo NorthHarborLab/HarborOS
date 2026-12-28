@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Globalization;
 
 namespace Harbor.HostBridge;
@@ -27,6 +26,11 @@ public sealed record TidalGateOptions(
     string SysRootPath = "/sys")
 {
     /// <summary>
+    /// 高频微批可共享刚完成的温度采样, 其他调用方默认逐次读取
+    /// </summary>
+    public bool ShareThermalSample { get; init; }
+
+    /// <summary>
     /// 获取生效的冷却持续时长 (默认 5 秒)
     /// </summary>
     public TimeSpan EffectiveCooldown => CooldownDuration ?? TimeSpan.FromSeconds(5);
@@ -48,7 +52,7 @@ public sealed record TidalGateOptions(
 /// <param name="CpuUtilizationPercent">实时 /proc/stat 差分计算得到的整机 CPU 使用率百分比</param>
 /// <param name="MaxTemperatureCelsius">实时传感器最高摄氏温度, 无可用传感器时为空</param>
 /// <param name="Inhibited">当前是否处于抑制状态</param>
-/// <param name="Reason">抑制原因代码 (cpu_high, thermal_high 或 cooldown), 未抑制时为空</param>
+/// <param name="Reason">抑制原因代码 (cpu_high, thermal_high, sensor_fault, foreground, low_power 或 cooldown), 未抑制时为空</param>
 /// <param name="SampledAtUtc">本次采样 UTC 时间戳</param>
 public sealed record TidalGateSample(
     double CpuUtilizationPercent,
@@ -78,7 +82,7 @@ public interface ITidalExecutionGate
     TidalGateSample? LastSample { get; }
 
     /// <summary>
-    /// 绕过常规摘要缓存直接实时采样宿主机负载与温度并刷新抑制状态机
+    /// 按有效差分窗口采样整机负载, 每次均复核抢占信号并刷新抑制状态机
     /// </summary>
     /// <returns>最新潮汐采样快照</returns>
     TidalGateSample SampleNow();
@@ -107,6 +111,16 @@ public interface ITidalExecutionGate
 public sealed class TidalExecutionGate : ITidalExecutionGate
 {
     /// <summary>
+    /// 限制连续 CPU 差分的最短窗口为 100 毫秒, 避免并发请求把单次忙滴答放大成满载
+    /// </summary>
+    private static readonly TimeSpan MinimumCpuWindow = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>
+    /// 最近一次读完物理温度通道的时间与最高值, 只在采样锁内访问
+    /// </summary>
+    private (TimeSpan At, double? Maximum)? _thermalSample;
+
+    /// <summary>
     /// 门控阈值与采样配置
     /// </summary>
     private readonly TidalGateOptions _options;
@@ -122,19 +136,39 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
     private readonly Func<bool> _lowPower;
 
     /// <summary>
-    /// 单调时钟读取委托 (返回当前时间点)
+    /// 对外快照和短时许可证所需的 UTC 时钟
     /// </summary>
     private readonly Func<DateTimeOffset> _clock;
 
     /// <summary>
-    /// 保护状态机与 /proc/stat 基线并发访问的互斥锁
+    /// 本实例用于差分窗口, 前台抢占和冷却期计时的单调时钟
+    /// </summary>
+    private readonly Func<TimeSpan> _elapsed;
+
+    /// <summary>
+    /// 串行完成采样与发布, 冷启动等待期间仍允许前台请求独立登记抢占
+    /// </summary>
+    private readonly Lock _sampleLock = new();
+
+    /// <summary>
+    /// 保护抑制状态, 前台时限和已发布快照, 持有期间不读取设备
     /// </summary>
     private readonly Lock _stateLock = new();
 
     /// <summary>
-    /// 上一次直接读取 /proc/stat 得到的整机 jiffies 计数
+    /// 最近一次 CPU 差分终点的整机滴答计数, 仅在采样锁内访问
     /// </summary>
     private (ulong Total, ulong Idle)? _previousCpuTicks;
+
+    /// <summary>
+    /// 本实例 CPU 差分终点对应的单调时刻, 密集请求不得推进基线
+    /// </summary>
+    private TimeSpan _previousCpuAt;
+
+    /// <summary>
+    /// 当前差分窗口共用的 CPU 百分比, 非有限值表示本轮采样失败
+    /// </summary>
+    private double _cpuPercent;
 
     /// <summary>
     /// 当前是否处于抑制状态
@@ -144,7 +178,7 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
     /// <summary>
     /// 前台抢占持续到指定时刻, 进入统一冷却流程
     /// </summary>
-    private DateTimeOffset _foregroundUntil;
+    private TimeSpan _foregroundUntil = TimeSpan.MinValue;
 
     /// <summary>
     /// 前台操作到达时阻止新的后台微批
@@ -153,19 +187,14 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
     {
         lock (_stateLock)
         {
-            _foregroundUntil = _clock().AddMilliseconds(750);
+            _foregroundUntil = _elapsed() + TimeSpan.FromMilliseconds(750);
         }
     }
 
     /// <summary>
-    /// 最近一次超限或尚未回落到恢复阈值以下时的单调时间戳
+    /// 最近一次持续低于恢复阈值开始的单调时刻
     /// </summary>
-    private DateTimeOffset? _lastHighLoadAt;
-
-    /// <summary>
-    /// 最近一次持续低于恢复阈值开始的冷却起点时间戳
-    /// </summary>
-    private DateTimeOffset? _cooldownStartedAt;
+    private TimeSpan? _cooldownStartedAt;
 
     /// <summary>
     /// 最近一次采样快照
@@ -177,7 +206,7 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
     /// </summary>
     /// <param name="options">可选门控配置</param>
     /// <param name="telemetryOverride">可选确定性遥测回调 (为空时直读 Linux 内核文件)</param>
-    /// <param name="clock">可选单调时钟提供器</param>
+    /// <param name="clock">测试可注入同时驱动快照与计时的单调 UTC 时钟, 默认分别读取系统时钟和运行时长</param>
     /// <param name="lowPower">节电状态采样回调</param>
     public TidalExecutionGate(
         TidalGateOptions? options = null,
@@ -198,6 +227,8 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
         _telemetryOverride = telemetryOverride;
         _lowPower = lowPower ?? (() => telemetryOverride is null && PowerSaving());
         _clock = clock ?? (() => DateTimeOffset.UtcNow);
+        _elapsed = clock is null ? static () => TimeSpan.FromMilliseconds(Environment.TickCount64)
+            : () => clock() - DateTimeOffset.UnixEpoch;
     }
 
     /// <summary>
@@ -246,30 +277,42 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
     }
 
     /// <summary>
-    /// 绕过常规摘要缓存直接实时采样宿主机负载与温度并刷新抑制状态机
+    /// 串行采样以免冷启动基线被覆盖, 每次重新检查温度, 节电和前台抢占
     /// </summary>
     /// <returns>最新潮汐采样快照</returns>
     public TidalGateSample SampleNow()
     {
-        var (cpuPercent, maxTemp) = _telemetryOverride is not null
-            ? _telemetryOverride()
-            : ReadDirectLinuxTelemetry();
+        lock (_sampleLock)
+        {
+            var (cpuPercent, maxTemp) = _telemetryOverride is not null
+                ? _telemetryOverride()
+                : ReadDirectLinuxTelemetry();
+            return RecordSample(cpuPercent, maxTemp, _lowPower());
+        }
+    }
 
-        var lowPower = _lowPower();
+    /// <summary>
+    /// 按单调时钟更新抢占和冷却状态, 为外部使用者保留 UTC 采样时间
+    /// </summary>
+    /// <param name="cpuPercent">整机占用百分比, 无效读数触发抑制</param>
+    /// <param name="maxTemp">传感器最高摄氏温度, 无可用设备时为空</param>
+    /// <param name="lowPower">当前是否启用节电</param>
+    /// <returns>已发布的门控状态</returns>
+    private TidalGateSample RecordSample(double cpuPercent, double? maxTemp, bool lowPower)
+    {
         var sensorFault = !double.IsFinite(cpuPercent) || maxTemp.HasValue && !double.IsFinite(maxTemp.Value);
         var clampedCpu = sensorFault ? 100.0 : Math.Clamp(Math.Round(cpuPercent, 2), 0.0, 100.0);
-        var now = _clock();
 
         lock (_stateLock)
         {
+            var now = _elapsed();
             var cpuHigh = clampedCpu > _options.CpuInhibitThresholdPercent;
             var tempHigh = maxTemp.HasValue && maxTemp.Value > _options.TemperatureInhibitCelsius;
             string? reason = null;
 
-            if (cpuHigh || tempHigh || lowPower || now < _foregroundUntil)
+            if (sensorFault || cpuHigh || tempHigh || lowPower || now < _foregroundUntil)
             {
                 _inhibited = true;
-                _lastHighLoadAt = now;
                 _cooldownStartedAt = null;
                 reason = sensorFault ? "sensor_fault" : now < _foregroundUntil ? "foreground" :
                     lowPower ? "low_power" : cpuHigh ? "cpu_high" : "thermal_high";
@@ -290,7 +333,6 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
                     {
                         _inhibited = false;
                         _cooldownStartedAt = null;
-                        _lastHighLoadAt = null;
                         reason = null;
                     }
                     else
@@ -301,7 +343,6 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
                 else
                 {
                     _cooldownStartedAt = null;
-                    _lastHighLoadAt = now;
                     reason = !cpuRecovered ? "cpu_high" : "thermal_high";
                 }
             }
@@ -311,7 +352,7 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
                 MaxTemperatureCelsius: maxTemp.HasValue ? Math.Round(maxTemp.Value, 2) : null,
                 Inhibited: _inhibited,
                 Reason: reason,
-                SampledAtUtc: now);
+                SampledAtUtc: _clock());
             _lastSample = sample;
             return sample;
         }
@@ -403,12 +444,17 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
     }
 
     /// <summary>
-    /// 直接从 /proc/stat 与 sysfs 传感器采集最新整机 CPU 使用率与最高摄氏温度
+    /// 从 /proc/stat 读整机占用, 微批并发续期可在一百毫秒内共享已读完的物理温度
     /// </summary>
     /// <returns>CPU 百分比与可选最高温度元组</returns>
     private (double CpuPercent, double? MaxTemperatureCelsius) ReadDirectLinuxTelemetry()
     {
         var cpuPercent = ReadFastProcStatCpuPercent();
+        // 多个硬件通道的顺序读取可能耗时上百毫秒, 不能让同批每次续期都排队读取。
+        if (_options.ShareThermalSample && _thermalSample is { } sample && _elapsed() - sample.At < MinimumCpuWindow)
+        {
+            return (cpuPercent, sample.Maximum);
+        }
         double? maxTemp = null;
         if (Directory.Exists(_options.SysRootPath))
         {
@@ -422,50 +468,40 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
             }
         }
 
+        _thermalSample = (_elapsed(), maxTemp);
         return (cpuPercent, maxTemp);
     }
 
     /// <summary>
-    /// 直接解析 /proc/stat 首行并计算与前次基线的即时 CPU 使用率差分
+    /// 在采样锁内按时间窗口更新 CPU 差分, 高频许可复核沿用上个窗口读数
     /// </summary>
-    /// <returns>整机 CPU 使用率百分比</returns>
+    /// <returns>整机 CPU 使用率百分比, 读取失败或计数无效时返回非数值</returns>
     private double ReadFastProcStatCpuPercent()
     {
         if (!TryReadProcStatTotals(_options.ProcStatPath, out var current))
         {
+            _previousCpuTicks = null;
             return double.NaN;
         }
 
-        (ulong Total, ulong Idle)? previous;
-        lock (_stateLock)
+        if (_previousCpuTicks is not { } previous)
         {
-            previous = _previousCpuTicks;
-            _previousCpuTicks = current;
-        }
-
-        if (previous is null)
-        {
-            var waitMs = (int)Math.Clamp(_options.EffectiveColdStartSampleWindow.TotalMilliseconds, 5, 250);
-            var sw = Stopwatch.StartNew();
-            while (sw.ElapsedMilliseconds < waitMs)
-            {
-                Thread.Sleep(Math.Min(10, waitMs));
-            }
-
-            if (!TryReadProcStatTotals(_options.ProcStatPath, out var second))
+            previous = current;
+            Thread.Sleep((int)Math.Clamp(_options.EffectiveColdStartSampleWindow.TotalMilliseconds, 5, 250));
+            if (!TryReadProcStatTotals(_options.ProcStatPath, out current))
             {
                 return double.NaN;
             }
-
-            lock (_stateLock)
-            {
-                _previousCpuTicks = second;
-            }
-
-            return ComputeUtilization(current, second);
+        }
+        else if (_elapsed() - _previousCpuAt < MinimumCpuWindow && current.Total >= previous.Total && current.Idle >= previous.Idle)
+        {
+            return _cpuPercent;
         }
 
-        return ComputeUtilization(previous.Value, current);
+        _previousCpuTicks = current;
+        _previousCpuAt = _elapsed();
+        _cpuPercent = ComputeUtilization(previous, current);
+        return _cpuPercent;
     }
 
     /// <summary>
@@ -473,19 +509,19 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
     /// </summary>
     /// <param name="prev">前一次快照</param>
     /// <param name="curr">当前快照</param>
-    /// <returns>0 到 100 之间的 CPU 使用率百分比</returns>
+    /// <returns>0 到 100 之间的 CPU 使用率百分比, 计数停止或回退时返回非数值</returns>
     internal static double ComputeUtilization((ulong Total, ulong Idle) prev, (ulong Total, ulong Idle) curr)
     {
-        if (curr.Total <= prev.Total)
+        if (curr.Total <= prev.Total || curr.Idle < prev.Idle)
         {
-            return 0.0;
+            return double.NaN;
         }
 
         var deltaTotal = curr.Total - prev.Total;
-        var deltaIdle = curr.Idle >= prev.Idle ? curr.Idle - prev.Idle : 0UL;
-        if (deltaIdle >= deltaTotal)
+        var deltaIdle = curr.Idle - prev.Idle;
+        if (deltaIdle > deltaTotal)
         {
-            return 0.0;
+            return double.NaN;
         }
 
         return Math.Clamp((double)(deltaTotal - deltaIdle) / deltaTotal * 100.0, 0.0, 100.0);
@@ -522,11 +558,13 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
 
             ulong total = 0;
             ulong idle = 0;
-            for (var i = 1; i < parts.Length; i++)
+            // guest 与 guest_nice 已包含在 user 和 nice 中, 只汇总至 steal。
+            for (var i = 1; i < parts.Length && i <= 8; i++)
             {
-                if (!ulong.TryParse(parts[i], NumberStyles.None, CultureInfo.InvariantCulture, out var val))
+                if (!ulong.TryParse(parts[i], NumberStyles.None, CultureInfo.InvariantCulture, out var val) ||
+                    val > ulong.MaxValue - total)
                 {
-                    break;
+                    return false;
                 }
 
                 total += val;

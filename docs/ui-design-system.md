@@ -416,7 +416,7 @@ input[type="radio"] {
 
 ## 9. 实现入口与复查范围
 
-以下入口用于复查桌面 Shell、22 项系统 `.hpkg` 软件包与 8 款官方独立应用的视觉规范落地情况。[相册](../apps/harbor-photos/manifest.json)目前使用 `lucide:images`，专属图标仍待补齐。
+以下入口用于复查桌面 Shell、22 项系统 `.hpkg` 软件包与 8 款官方独立应用的视觉规范落地情况。[相册](../apps/harbor-photos/manifest.json)使用专属图标 `harbor:harbor-photos`。复查时确认软件中心、桌面及任务栏均显示叠放的山景照片，其他应用的 `lucide:images` 仍为通用线框图标。
 
 | 范围 | 实现 | 复查重点 |
 | --- | --- | --- |

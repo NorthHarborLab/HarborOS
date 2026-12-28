@@ -103,7 +103,7 @@ public sealed class SemanticTests
             Assert.Equal(1, await store.DeferAsync(job, default));
             var ocr = Assert.IsType<RenderJob>(await store.NextAsync(default));
             Assert.Equal(64, ocr.Flags);
-            await store.SaveRenderAsync(ocr, null, false, default);
+            Assert.Equal(1, await store.SaveDetailsAsync(ocr, new JsonObject { ["ocr"] = "" }, default));
             Assert.Null(await store.NextAsync(default));
             Assert.Equal(1, (await store.SettingsAsync(1, null, default))["waiting"]!.GetValue<long>());
             for (var attempt = 1; attempt < 4; attempt++)

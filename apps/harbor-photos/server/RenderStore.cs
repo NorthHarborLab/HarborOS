@@ -223,39 +223,91 @@ internal sealed partial class PhotoStore
     }
 
     /// <summary>
-    /// 写入当前版本并保留另一尺寸, 晚到的后台任务不能覆盖已经暂停的设置
+    /// 在结果写事务内核对可见版本, 后台还需确认用途仍开启且没有重复提交
+    /// </summary>
+    /// <param name="tx">持有写锁的结果事务</param>
+    /// <param name="account">媒体所属账号</param>
+    /// <param name="source">来源代次</param>
+    /// <param name="key">原件版本指纹</param>
+    /// <param name="flags">本次分析位, 零仅用于前台主动提交</param>
+    /// <param name="ct">取消事务的信号</param>
+    /// <returns>当前资产编号, 不允许写入时为零</returns>
+    private static Task<long> AnalysisAssetAsync(SqliteWriteSession tx, long account, string source, string key, int flags,
+        CancellationToken ct) => tx.QuerySingleOrDefaultAsync("""
+            SELECT a.asset_id FROM visible_assets a JOIN sources s ON s.id=a.source
+            JOIN renders r ON r.asset=a.asset_id AND r.account=s.account LEFT JOIN preferences p ON p.account=s.account
+            WHERE s.account=$account AND a.source=$source AND a.fingerprint=$key AND s.expires>unixepoch('subsec')*1000
+              AND ($flags=0 OR (s.derive=1 AND NOT a.video AND p.paused=0 AND ($flags&~p.flags)=0 AND (r.done&$flags)=0))
+            """, r => r.GetInt64(0), p =>
+        {
+            p.AddWithValue("$account", account);
+            p.AddWithValue("$source", source);
+            p.AddWithValue("$key", key);
+            p.AddWithValue("$flags", flags);
+        }, ct);
+
+    /// <summary>
+    /// 在同一写事务内推进已核验版本的分析进度并清除退避, 取消或失败时与结果一起回滚
+    /// </summary>
+    /// <param name="tx">保存本次分析结果的事务</param>
+    /// <param name="asset">本事务已核验的当前资产编号</param>
+    /// <param name="flags">本次已写入的后台分析用途位</param>
+    /// <param name="ct">取消事务的信号</param>
+    /// <returns>完成标记与失败清理的异步任务</returns>
+    private static Task CompleteAnalysisAsync(SqliteWriteSession tx, long asset, int flags, CancellationToken ct) =>
+        tx.ExecuteAsync("""
+            UPDATE renders SET done=done|$flags,failures=0,retry=0 WHERE asset=$asset;
+            UPDATE photo_details SET failure=NULL WHERE asset=$asset AND failure IS NOT NULL;
+            """, p =>
+        {
+            p.AddWithValue("$asset", asset);
+            p.AddWithValue("$flags", flags);
+        }, ct);
+
+    /// <summary>
+    /// 仅写入缩略图或前台预览, 不允许单独推进其他分析阶段的完成标记
     /// </summary>
     /// <param name="job">处理任务, 零标志表示用户即时浏览</param>
-    /// <param name="bytes">生成的图片或仅提交分类进度时为空</param>
+    /// <param name="bytes">当前版本已生成的图像</param>
     /// <param name="hd">是否为高清图</param>
     /// <param name="ct">取消令牌</param>
     /// <param name="pixels">本次解码获知的原图或影片每帧像素数, 未取得时不覆盖已知值</param>
     /// <returns>异步保存任务</returns>
-    internal async Task SaveRenderAsync(RenderJob job, byte[]? bytes, bool hd, CancellationToken ct, long? pixels = null)
+    internal async Task SaveRenderAsync(RenderJob job, byte[] bytes, bool hd, CancellationToken ct, long? pixels = null)
     {
-        await db.ExecuteWriteAsync("""
-            UPDATE photo_details SET failure=NULL WHERE $flags>0 AND asset IN
-              (SELECT asset_id FROM assets WHERE source=$source AND fingerprint=$key);
-            UPDATE renders SET thumb=CASE WHEN $hd THEN thumb ELSE coalesce($bytes,thumb) END,
-              pixels=coalesce($pixels,pixels),
-              preview=CASE WHEN $hd THEN $bytes ELSE preview END,accessed=unixepoch(),
-              failures=CASE WHEN $flags>0 THEN 0 ELSE failures END,retry=CASE WHEN $flags>0 THEN 0 ELSE retry END,
-              done=done|$flags|(CASE WHEN NOT $hd AND $bytes IS NOT NULL THEN 1 ELSE 0 END) WHERE asset IN (
-                SELECT a.asset_id FROM assets a JOIN sources s ON s.id=a.source LEFT JOIN preferences p ON p.account=s.account
-                WHERE s.account=$account AND s.expires>unixepoch('subsec')*1000 AND a.source=$source AND a.fingerprint=$key
-                AND ($flags=0 OR (s.derive=1 AND coalesce(p.paused,0)=0 AND ($flags & ~(1|CASE WHEN a.video THEN 0 ELSE coalesce(p.flags,0) END))=0
-                  AND EXISTS(SELECT 1 FROM privacy_scope v WHERE v.asset=a.asset_id AND v.state IN ('ordinary','safe')))))
-            """, p =>
+        if (job.Flags is not (0 or 1) || job.Flags == 1 && hd || bytes.Length == 0)
         {
-            p.AddWithValue("$flags", job.Flags);
-            p.AddWithValue("$account", job.Account);
-            p.AddWithValue("$source", job.Source);
-            p.AddWithValue("$key", job.Key);
-            p.AddWithValue("$bytes", (object?)bytes ?? DBNull.Value);
-            p.AddWithValue("$pixels", bytes is not null && pixels is > 0 and <= 120000000 ? pixels.Value : DBNull.Value);
-            p.AddWithValue("$hd", hd);
+            throw new ArgumentException();
+        }
+        var saved = await db.ExecuteInWriteTransactionAsync(async (tx, token) =>
+        {
+            var asset = await tx.QuerySingleOrDefaultAsync("""
+                UPDATE renders SET thumb=CASE WHEN $hd THEN thumb ELSE $bytes END,
+                  pixels=coalesce($pixels,pixels),preview=CASE WHEN $hd THEN $bytes ELSE preview END,accessed=unixepoch(),
+                  failures=CASE WHEN $background THEN 0 ELSE failures END,retry=CASE WHEN $background THEN 0 ELSE retry END,
+                  done=done|CASE WHEN $hd THEN 0 ELSE 1 END WHERE account=$account AND asset IN (
+                    SELECT a.asset_id FROM visible_assets a JOIN sources s ON s.id=a.source LEFT JOIN preferences p ON p.account=s.account
+                    WHERE s.account=$account AND s.expires>unixepoch('subsec')*1000 AND a.source=$source AND a.fingerprint=$key
+                    AND (NOT $background OR (s.derive=1 AND coalesce(p.paused,0)=0)))
+                RETURNING asset
+                """, r => r.GetInt64(0), p =>
+            {
+                p.AddWithValue("$background", job.Flags == 1);
+                p.AddWithValue("$account", job.Account);
+                p.AddWithValue("$source", job.Source);
+                p.AddWithValue("$key", job.Key);
+                p.AddWithValue("$bytes", bytes);
+                p.AddWithValue("$pixels", pixels is > 0 and <= 120000000 ? pixels.Value : DBNull.Value);
+                p.AddWithValue("$hd", hd);
+            }, token);
+            if (asset != 0 && job.Flags == 1)
+            {
+                await tx.ExecuteAsync("UPDATE photo_details SET failure=NULL WHERE asset=$asset AND failure IS NOT NULL",
+                    p => p.AddWithValue("$asset", asset), token);
+            }
+            return asset != 0;
         }, ct);
-        if (bytes is not null)
+        if (saved)
         {
             await TrimAsync(job.Account, ct);
         }

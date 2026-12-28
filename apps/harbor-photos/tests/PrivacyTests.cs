@@ -10,6 +10,59 @@ namespace Harbor.Photos.Server.Tests;
 public sealed class PrivacyTests
 {
     /// <summary>
+    /// 隐私文字仅在普通索引独立启用且照片通过当前规则时提交, 已提交的文字不得重复排队
+    /// </summary>
+    /// <param name="enabled">是否同时启用普通文字识别</param>
+    /// <param name="risk">模拟隐私风险位集</param>
+    /// <param name="stale">是否在计算期间更换检测规则</param>
+    /// <returns>核对文字落盘, 完成位和后续排队结果的任务</returns>
+    [Theory]
+    [InlineData(true, 0, false)]
+    [InlineData(false, 0, false)]
+    [InlineData(true, 16, false)]
+    [InlineData(true, 0, true)]
+    public async Task TextReuseRequiresCurrentClearanceAndSearchConsent(bool enabled, int risk, bool stale)
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            using var db = new SqliteDatabase(Path.Combine(root.FullName, "photos.db"));
+            var store = new PhotoStore(db);
+            await store.InitializeAsync();
+            await store.ReconcileAsync(JsonNode.Parse("""
+                [{"id":"a","account":1,"expires":9999999999999,"derive":true,"preview":true,"media":true}]
+                """)!.AsArray(), default);
+            var files = JsonNode.Parse("""[{"path":"test.jpg","key":"x","modified":5,"size":12}]""")!.AsArray();
+            Assert.True(await store.CompleteAsync(Assert.IsType<ScanLease>(await store.ClaimAsync(1, default)), files, 2, default));
+            var policy = JsonNode.Parse("""{"flags":2,"words":["internal"],"threshold":55}""")!.AsObject();
+            await store.ConfigurePrivacyAsync(1, policy, default);
+            await store.SettingsAsync(1, new JsonObject { ["flags"] = enabled ? 64 : 0, ["quota"] = 16, ["paused"] = false }, default);
+            var job = Assert.IsType<RenderJob>(await store.NextAsync(default));
+            Assert.Equal(128, job.Flags);
+            if (stale)
+            {
+                await store.ConfigurePrivacyAsync(1, policy, default);
+            }
+            Assert.Equal(stale ? 0 : 1, await store.SavePrivacyAsync(job, risk, default, "example"));
+            var saved = enabled && risk == 0 && !stale;
+            Assert.Equal(saved ? 1 : 0, await db.QueryScalarInt64Async("SELECT count(*) FROM photo_details WHERE recognized IS NOT NULL"));
+            Assert.Equal(saved ? 64 : 0, await db.QueryScalarInt64Async("SELECT done FROM renders"));
+            if (saved)
+            {
+                var thumbnail = Assert.IsType<RenderJob>(await store.NextAsync(default));
+                Assert.Equal(1, thumbnail.Flags);
+                await store.SaveRenderAsync(thumbnail, [1], false, default);
+                Assert.Null(await store.NextAsync(default));
+                Assert.Equal(65, await db.QueryScalarInt64Async("SELECT done FROM renders"));
+            }
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
+    /// <summary>
     /// 只匹配敏感字段和校验通过的合成号码
     /// </summary>
     [Fact]

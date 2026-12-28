@@ -1,4 +1,5 @@
 import type { AppManifest } from "@desktop/core";
+import { withPackageIcon } from "../packages/packageIcons";
 
 const definitions = [
   {
@@ -78,5 +79,5 @@ export function isBuiltin(id: string): id is BuiltinId {
 
 /** Only this trusted registry can define built-ins; catalog entries cannot replace them. */
 export function withBuiltins(catalog: AppManifest[]): AppManifest[] {
-  return [...builtinApps, ...catalog.filter((app) => !isBuiltin(app.id))];
+  return [...builtinApps, ...catalog.filter((app) => !isBuiltin(app.id)).map(withPackageIcon)];
 }

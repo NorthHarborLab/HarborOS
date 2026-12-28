@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 namespace Harbor.Photos.Server;
 
 /// <summary>
-/// 在暂停和授权约束下逐帧分析, 只保留分类位
+/// 在暂停和授权约束下逐帧分析, 隐私检查只记录分类位与状态
 /// </summary>
 internal sealed partial class MediaEngine
 {
@@ -76,6 +76,7 @@ internal sealed partial class MediaEngine
         }
         var flags = options["flags"]!.GetValue<int>();
         var risk = 0;
+        string? text = null;
         if (type.StartsWith("video/", StringComparison.Ordinal))
         {
             if ((flags & 4) == 0 || !OperatingSystem.IsLinux() || size > 2L << 30)
@@ -117,34 +118,62 @@ internal sealed partial class MediaEngine
             for (var i = 0; i < 5; i++)
             {
                 var frame = await DecodeAsync(default, format, file, 1920, false, ct, Math.Max(0, seconds - 0.25) * i / 4);
-                risk |= await DetectFrameAsync(frame, "image/jpeg", options, ct);
+                risk |= (await DetectFrameAsync(models, job.Account, frame, "image/jpeg", options, ct)).Risk;
             }
         }
         else
         {
-            risk = await DetectFrameAsync(bytes, type, options, ct);
+            (risk, text) = await DetectFrameAsync(models, job.Account, bytes, type, options, ct);
         }
         await ReadAsync(path + "info", ct);
-        await store.SavePrivacyAsync(job, risk, ct);
+        await store.SavePrivacyAsync(job, risk, ct, text);
     }
 
     /// <summary>
-    /// 分别应用本地视觉模型与文字规则
+    /// 在同一分辨率和语言设置下读取完整文本供规则检查, 不提前裁剪
     /// </summary>
+    /// <param name="bytes">原始图像</param>
+    /// <param name="type">受控格式</param>
+    /// <param name="ct">取消信号</param>
+    /// <returns>仅供本次任务使用的文字</returns>
+    private static async Task<string> RecognizeAsync(byte[] bytes, string type, CancellationToken ct)
+    {
+        var frame = await FrameAsync(bytes, type, 1920, false, ct);
+        var raw = await RunAsync("tesseract", ["stdin", "stdout", "-l", "chi_sim+eng", "--psm", "11"], frame, ct);
+        return Encoding.UTF8.GetString(raw);
+    }
+
+    /// <summary>
+    /// 限制普通文字索引的长度, 避免截断代理对
+    /// </summary>
+    /// <param name="raw">完整识别文本</param>
+    /// <returns>最多二千零四十八个编码单元</returns>
+    private static string SearchText(string raw)
+    {
+        var text = raw.Trim();
+        return text.Length <= 2048 ? text : text[..(char.IsHighSurrogate(text[2047]) ? 2047 : 2048)];
+    }
+
+    /// <summary>
+    /// 执行本地视觉与文字规则, 仅无风险图片可将识别结果交给独立授权的文字索引
+    /// </summary>
+    /// <param name="workers">按账号隔离的模型进程</param>
+    /// <param name="account">任务所有者</param>
     /// <param name="bytes">单帧媒体</param>
     /// <param name="type">图像格式</param>
     /// <param name="options">个人规则</param>
     /// <param name="ct">取消信号</param>
-    /// <returns>分类位集</returns>
-    internal static async Task<int> DetectFrameAsync(byte[] bytes, string type, JsonObject options, CancellationToken ct)
+    /// <returns>分类位集和可复用的单帧文本, 命中风险时不返回文本</returns>
+    internal static async Task<(int Risk, string? Text)> DetectFrameAsync(PhotoModelWorkers workers, long account,
+        byte[] bytes, string type, JsonObject options, CancellationToken ct)
     {
         var risk = 0;
         var flags = options["flags"]!.GetValue<int>();
         if ((flags & 1) != 0)
         {
             var frame = await FrameAsync(bytes, type, 320, true, ct);
-            var result = JsonNode.Parse(await RunAsync("node", ["privacy.mjs"], frame, ct));
-            if (result?["score"]?.GetValue<double>() is not (>= 0 and <= 1 and var score))
+            var result = await workers.PrivacyAsync(account, frame, ct);
+            if (result["score"]?.GetValue<double>() is not (>= 0 and <= 1 and var score))
             {
                 throw new InvalidDataException();
             }
@@ -152,10 +181,10 @@ internal sealed partial class MediaEngine
         }
         if ((flags & 2) != 0)
         {
-            var frame = await FrameAsync(bytes, type, 1920, false, ct);
-            var raw = await RunAsync("tesseract", ["stdin", "stdout", "-l", "chi_sim+eng", "--psm", "11"], frame, ct);
-            risk |= TextRisk(Encoding.UTF8.GetString(raw), options["words"]!.AsArray());
+            var raw = await RecognizeAsync(bytes, type, ct);
+            risk |= TextRisk(raw, options["words"]!.AsArray());
+            return (risk, risk == 0 ? SearchText(raw) : null);
         }
-        return risk;
+        return (risk, null);
     }
 }

@@ -89,30 +89,46 @@ internal sealed partial class PhotoStore
         new JsonObject { ["flags"] = 0, ["threshold"] = 55, ["words"] = new JsonArray(), ["revision"] = 0L };
 
     /// <summary>
-    /// 仅将当前规则且仍获授权的检测结果写入, 绝不覆盖人工选择
+    /// 仅提交本次仍获授权的检查, 放行后在同一事务中按独立文字索引权限复用识别结果
     /// </summary>
-    /// <param name="job">工作项</param>
+    /// <param name="job">绑定规则代次的工作项</param>
     /// <param name="risk">分类位集</param>
     /// <param name="ct">取消信号</param>
-    /// <returns>提交任务</returns>
-    internal Task<int> SavePrivacyAsync(RenderJob job, int risk, CancellationToken ct) => db.ExecuteWriteAsync("""
-        INSERT INTO privacy_checks
-          SELECT a.asset_id,v.revision,$risk,CASE WHEN $risk=0 THEN 'safe' ELSE 'review' END
-          FROM assets a JOIN sources s ON a.source=s.id JOIN privacy_scope v ON v.asset=a.asset_id
-          WHERE s.account=$account AND a.source=$source AND a.fingerprint=$key AND s.derive=1
-          AND v.revision=$revision AND v.state='waiting' AND s.expires>unixepoch('subsec')*1000
-          AND NOT EXISTS(SELECT 1 FROM preferences WHERE account=$account AND paused=1)
-        ON CONFLICT(asset) DO UPDATE SET risk=excluded.risk,state=excluded.state,revision=excluded.revision;
-        UPDATE renders SET failures=0,retry=0 WHERE changes()>0 AND asset IN
-          (SELECT asset_id FROM assets WHERE source=$source AND fingerprint=$key);
-        """, p =>
-    {
-        p.AddWithValue("$account", job.Account);
-        p.AddWithValue("$source", job.Source);
-        p.AddWithValue("$key", job.Key);
-        p.AddWithValue("$revision", job.Revision);
-        p.AddWithValue("$risk", risk);
-    }, ct);
+    /// <param name="text">仅来自本次文字检测的普通照片文本, 视频和风险项不使用</param>
+    /// <returns>当前检查提交时为一, 失效时为零</returns>
+    internal Task<int> SavePrivacyAsync(RenderJob job, int risk, CancellationToken ct, string? text = null) =>
+        db.ExecuteInWriteTransactionAsync(async (tx, token) =>
+        {
+            var asset = await tx.QuerySingleOrDefaultAsync("""
+                INSERT INTO privacy_checks
+                  SELECT a.asset_id,v.revision,$risk,CASE WHEN $risk=0 THEN 'safe' ELSE 'review' END
+                  FROM assets a JOIN sources s ON a.source=s.id JOIN privacy_scope v ON v.asset=a.asset_id
+                  WHERE s.account=$account AND a.source=$source AND a.fingerprint=$key AND s.derive=1
+                  AND v.revision=$revision AND v.state='waiting' AND s.expires>unixepoch('subsec')*1000
+                  AND NOT EXISTS(SELECT 1 FROM preferences WHERE account=$account AND paused=1)
+                ON CONFLICT(asset) DO UPDATE SET risk=excluded.risk,state=excluded.state,revision=excluded.revision
+                RETURNING asset
+                """, r => r.GetInt64(0), p =>
+            {
+                p.AddWithValue("$account", job.Account);
+                p.AddWithValue("$source", job.Source);
+                p.AddWithValue("$key", job.Key);
+                p.AddWithValue("$revision", job.Revision);
+                p.AddWithValue("$risk", risk);
+            }, token);
+            if (asset == 0)
+            {
+                return 0;
+            }
+            await tx.ExecuteAsync("UPDATE renders SET failures=0,retry=0 WHERE asset=$asset",
+                p => p.AddWithValue("$asset", asset), token);
+            if (risk == 0 && text is not null)
+            {
+                // 此处已按本次规则放行, 普通索引还须独立核验可见性, 媒体类型和用途开关。
+                await SaveDetailsAsync(tx, job with { Flags = 64, Revision = 0 }, new JsonObject { ["ocr"] = text }, token);
+            }
+            return 1;
+        }, ct);
 
     /// <summary>
     /// 人工隔离或纠正分类, 允许清除决定重新检测

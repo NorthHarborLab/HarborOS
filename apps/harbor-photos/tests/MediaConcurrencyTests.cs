@@ -125,9 +125,14 @@ public sealed class MediaConcurrencyTests
                     {
                         await store.SavePrivacyAsync(job, 0, default);
                     }
+                    else if (job.Flags == 1)
+                    {
+                        await store.SaveRenderAsync(job, [1], false, default);
+                    }
                     else
                     {
-                        await store.SaveRenderAsync(job, job.Flags == 1 ? [1] : null, false, default);
+                        Assert.Equal(64, job.Flags);
+                        Assert.Equal(1, await store.SaveDetailsAsync(job, new JsonObject { ["ocr"] = "样本" }, default));
                     }
                     lastAccount = job.Account;
                 }
