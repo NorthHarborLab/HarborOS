@@ -22,6 +22,8 @@
 
 HostAgent 必须配置 `--auth-token-file /run/harbor/host-agent.token`。内核只通过 `LoadCredential=host-agent-token:/run/harbor/host-agent.token` 获取副本，引用 `%d/host-agent-token`。应用进程不得继承凭据目录或令牌路径。
 
+HostAgent 使用 `RuntimeDirectoryPreserve=yes` 保留令牌。旧进程异常退出后可能遗留 `host-agent.sock`，导致 `ExecStartPost` 提前给旧节点设置归属，新节点却由 root 持有。使用配套的[服务单元](../deploy/systemd/harbor-host-agent.service)，在新实例启动前仅清理残留的套接字。遇到链接或普通文件应停止并核查。禁止对整个运行目录递归改权。
+
 ## 切换与冒烟
 
 先在单独的版本目录校验制品，再按部署环境原子切换。服务单元发生变化才执行 `sudo systemctl daemon-reload`。以下命令只用于已获授权的维护窗口，逐步确认成功。
@@ -29,6 +31,9 @@ HostAgent 必须配置 `--auth-token-file /run/harbor/host-agent.token`。内核
 ```bash
 sudo systemctl restart harbor-host-agent.service
 systemctl is-active harbor-host-agent.service
+test -S /run/harbor/host-agent.sock
+test "$(stat -c '%U:%G:%a' /run/harbor/host-agent.sock)" = 'hope:hope:660'
+test "$(stat -c '%U:%G:%a' /run/harbor/host-agent.token)" = 'root:root:600'
 sudo systemctl restart harbor-kernel.service
 systemctl is-active harbor-kernel.service
 curl -fsS http://127.0.0.1:81/health/ready
@@ -71,5 +76,7 @@ journalctl -u harbor-host-agent -u harbor-kernel -n 50 --no-pager
 恢复后确认未重新启用已撤销的权限、任务或会话，记录实际恢复时间、数据差异、仍需处理的事项和复盘结论。
 
 ## 服务身份预检
+
+先执行 `systemd-analyze verify deploy/systemd/harbor-host-agent.service deploy/systemd/harbor-kernel.service`，再核对目标机配置。示例中的 `hope:hope` 应替换为内核的实际账号和主组。若内核在启动同步用户时报告套接字拒绝访问，先核实宿主代理正在运行、父目录归 root 所有、当前节点确为监听套接字且不是链接。仅修复该节点的归属和模式，确认令牌仍由 root 独占，再启动内核。同步服务单元并执行 `sudo systemctl daemon-reload` 后复核生效的 `ExecStartPre`，避免下次重启复发。
 
 在实际目标机运行 `bash scripts/verify/check-service-identity.sh /etc/systemd/system`，按实际单元文件目录替换路径。核对模板时可省略参数。另需检查覆盖配置、启动后有效 UID、套接字和 root 令牌的属主及 0600 权限，并在隔离主机验证错误凭据被拒绝。静态检查不读取密钥、不证明运行时隔离。开发启动使用独立的 `harbor-dev-agent` 与 `harbor-dev-kernel` 临时服务，依赖本机 systemd、非交互 sudo 和已安装工具链。

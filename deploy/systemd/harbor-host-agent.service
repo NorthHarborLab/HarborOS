@@ -11,6 +11,8 @@ RuntimeDirectoryMode=0755
 RuntimeDirectoryPreserve=yes
 UMask=0077
 ProtectKernelModules=true
+# 保留令牌时也可能留下旧套接字，须在 ExecStartPost 检查新实例之前清除旧节点。
+ExecStartPre=/bin/sh -ec 'test ! -L /run/harbor/host-agent.sock; if test -e /run/harbor/host-agent.sock; then test -S /run/harbor/host-agent.sock; rm -- /run/harbor/host-agent.sock; fi'
 ExecStartPre=/bin/sh -c 'umask 077; if [ ! -s /run/harbor/host-agent.token ]; then head -c 32 /dev/urandom | od -An -tx1 | tr -d " \n" > /run/harbor/host-agent.token; fi; chown root:root /run/harbor/host-agent.token; chmod 600 /run/harbor/host-agent.token'
 ExecStart=/opt/harbor/host-agent/harbor-host-agent --socket /run/harbor/host-agent.sock --allow-uid 1000 --auth-token-file /run/harbor/host-agent.token
 ExecStartPost=/bin/sh -c 'for i in $(seq 1 50); do [ -S /run/harbor/host-agent.sock ] && chown hope:hope /run/harbor/host-agent.sock && chmod 660 /run/harbor/host-agent.sock && exit 0; sleep 0.1; done; exit 1'

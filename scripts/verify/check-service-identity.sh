@@ -16,5 +16,6 @@ grep -Fxq 'Group=root' "$agent"
 grep -Fxq 'LoadCredential=host-agent-token:/run/harbor/host-agent.token' "$kernel"
 grep -Fxq 'Environment=Harbor__HostAgentAuthTokenFile=%d/host-agent-token' "$kernel"
 grep -F 'ExecStart=' "$agent" | grep -Fq -- " --allow-uid $uid --auth-token-file /run/harbor/host-agent.token"
-grep -Fq "chown $user:$group /run/harbor/host-agent.sock" "$agent"
+grep -F 'ExecStartPre=' "$agent" | grep -Fq 'test -S /run/harbor/host-agent.sock; rm -- /run/harbor/host-agent.sock;'
+grep -F 'ExecStartPost=' "$agent" | grep -Fq "chown $user:$group /run/harbor/host-agent.sock"
 echo "静态配置的内核账号、套接字归属、授权 UID 和凭据路径匹配"
