@@ -40,6 +40,8 @@ export interface Asset {
   tags?: string[];
   people: FaceMark[];
   scene: string | null;
+  scenes?: Array<{ key: string; group: string; zh: string; en: string; manual: boolean }> | null;
+  sceneEdited?: boolean;
   place: string | null;
   placeName?: string | null;
   example?: boolean;

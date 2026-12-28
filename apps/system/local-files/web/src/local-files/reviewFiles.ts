@@ -3,6 +3,7 @@ export interface Review {
   provider: string;
   library: string;
   files: { source: string; key: string }[];
+  recovery?: { operationId: string; paths: string[]; destination: string };
 }
 
 // Reject unsolicited paths, confirmation state and writer options. Files reconstructs
@@ -36,4 +37,29 @@ export function parseReview(input: unknown): Review | null {
     items.push({ source, key });
   }
   return { action, provider, library, files: items };
+}
+
+// Only the authenticated Files recovery endpoint is allowed to populate this field.
+export function parseRecovery(input: unknown): Review | null {
+  const selection = parseReview(input);
+  if (!selection || selection.action === "restore") return null;
+  const { operationId, confirmedPaths, destination } = input as Record<string, unknown>;
+  if (
+    typeof operationId !== "string" ||
+    !/^[0-9a-f]{32}$/.test(operationId) ||
+    !Array.isArray(confirmedPaths) ||
+    confirmedPaths.length !== selection.files.length ||
+    !confirmedPaths.every((path) => typeof path === "string" && path.startsWith("/")) ||
+    (selection.action === "move" &&
+      (typeof destination !== "string" || !destination.startsWith("/")))
+  )
+    return null;
+  return {
+    ...selection,
+    recovery: {
+      operationId,
+      paths: confirmedPaths,
+      destination: typeof destination === "string" ? destination : "",
+    },
+  };
 }

@@ -178,4 +178,25 @@ public sealed class PhotoModelWorkersTests : IDisposable
     {
         root.Delete(true);
     }
+
+    /// <summary>
+    /// 在实际模型进程协议下区分首次启动和同账号复用
+    /// </summary>
+    /// <returns>模型计时和计数检查</returns>
+    [Fact]
+    public async Task MeasuresWorkerStartsAndReuse()
+    {
+        var metrics = new MediaMetrics();
+        using var workers = new PhotoModelWorkers(root.FullName);
+        using (metrics.Begin(new RenderJob(1, "a", "version", 128), Environment.TickCount64))
+        {
+            await workers.PrivacyAsync(1, new byte[] { 0 }, default);
+            await workers.PrivacyAsync(1, new byte[] { 0 }, default);
+        }
+        var row = metrics.Snapshot(1, false)["privacy"]!;
+        Assert.Equal(1, row["modelStarts"]!.GetValue<double>());
+        Assert.Equal(1, row["modelReuses"]!.GetValue<double>());
+        Assert.True(row["inferenceMs"]!.GetValue<double>() > 0);
+        Assert.True(row["modelQueueMs"]!.GetValue<double>() >= 0);
+    }
 }

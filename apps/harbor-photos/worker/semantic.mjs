@@ -137,6 +137,25 @@ async function encode(prompts, frame) {
     throw Error("model");
   return result.data;
 }
+// Exercise both real encoders before reading any user input, including on idle restarts.
+async function selfTest() {
+  const frame = Buffer.alloc(plane * 3);
+  for (let i = 0; i < plane; i++) {
+    frame[3 * i] = i % edge;
+    frame[3 * i + 1] = Math.floor(i / edge);
+    frame[3 * i + 2] = i % edge < edge / 2 ? 255 : 0;
+  }
+  const text = await encode(["一张蓝色和绿色的图片"]);
+  const image = await encode(["照片"], Buffer.concat([Buffer.from("P6\n224 224\n255\n"), frame]));
+  for (const vector of [text, image]) {
+    const norm = vector.reduce((sum, x) => sum + x * x, 0);
+    if (Math.abs(norm - 1) > 0.01) throw Error("self-test norm");
+  }
+  const score = image.reduce((sum, x, i) => sum + x * text[i], 0);
+  if (!Number.isFinite(score) || Math.abs(score - 0.42212) > 0.08) throw Error("self-test alignment");
+}
+await selfTest();
+
 let labels;
 async function run(request) {
   if (typeof request.query === "string" && request.query.length <= 160)

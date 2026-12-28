@@ -866,6 +866,10 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
                 }
             }
 
+            if (context.Features.Get<McpTaskDispatch>() is { } check)
+            {
+                message.Headers.Add("X-Harbor-Workspace-Check", check.Id);
+            }
             if (context.Features.Get<SourceScope>() is { } scope)
             {
                 message.Headers.Add("X-Harbor-Source-Root", Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(scope.Root)));

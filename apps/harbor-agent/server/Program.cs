@@ -73,22 +73,55 @@ internal static class Program
                 }));
                 app.MapGet("/status", (RequestDelegate)(async ctx =>
                 {
-                    await Reply(ctx, new JsonObject { ["id"] = "harbor-agent", ["version"] = "1.2.0", ["accountId"] = Service(ctx).Owner });
+                    await Reply(ctx, new JsonObject { ["id"] = "harbor-agent", ["version"] = "1.3.0", ["accountId"] = Service(ctx).Owner });
                 }));
-                app.MapPost("/photos/search", (RequestDelegate)(async ctx =>
+                foreach (var name in new[] { "files.search", "files.stat", "files.locate", "tasks.get" })
                 {
-                    ctx.Response.Headers.CacheControl = "no-store";
-                    var headers = ctx.Request.Headers;
-                    if (headers[HarborAppHost.HeaderTraceId] is not { Count: 1 } traces || string.IsNullOrWhiteSpace(traces[0]) ||
-                        headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken))
+                    app.MapPost("/checks/" + name, (RequestDelegate)(async ctx =>
                     {
-                        throw new UnauthorizedAccessException();
-                    }
-                    if (ctx.Request.QueryString.HasValue || ctx.Request.ContentLength is not (> 0 and <= 4096))
+                        RequireForeground(ctx, true);
+                        await Reply(ctx, await Service(ctx).CheckToolAsync(name, await Body(ctx)));
+                    }));
+                }
+                app.MapPost("/tasks/workspace-check", (RequestDelegate)(async ctx =>
+                {
+                    RequireForeground(ctx, false);
+                    if (ctx.Request.ContentLength is > 0 && (await Body(ctx)).Count != 0)
                     {
                         throw new ArgumentException();
                     }
-                    await Reply(ctx, await Service(ctx).SearchPhotosAsync(await Body(ctx)));
+                    await Reply(ctx, await Service(ctx).CheckWorkspacesAsync(ctx.Request.Headers["X-Harbor-Workspace-Check"].ToString()));
+                }));
+                app.MapPost("/photos/search", (RequestDelegate)(async ctx =>
+                {
+                    RequireForeground(ctx, true);
+                    var result = await Service(ctx).ExecuteRequest("media.search", await Body(ctx));
+                    if (result["reference"] is not JsonValue reference)
+                    {
+                        throw new HarborSdkException(409, "state_changed", "Check the request receipt");
+                    }
+
+                    await Reply(ctx, new JsonObject { ["reference"] = reference.DeepClone() });
+                }));
+                app.MapPost("/receipts/locate", (RequestDelegate)(async ctx =>
+                {
+                    RequireForeground(ctx, true);
+                    await Reply(ctx, await Service(ctx).ExecuteRequest("file.locate", await Body(ctx)));
+                }));
+                app.MapPost("/receipts/status", (RequestDelegate)(async ctx =>
+                {
+                    RequireForeground(ctx, true);
+                    await Reply(ctx, await Service(ctx).ExecuteRequest("session.status", await Body(ctx)));
+                }));
+                app.MapGet("/receipts/{id}", (RequestDelegate)(async ctx =>
+                {
+                    RequireForeground(ctx, false);
+                    await Reply(ctx, await Service(ctx).ReceiptAsync(Id(ctx), false));
+                }));
+                app.MapPost("/receipts/{id}/cancel", (RequestDelegate)(async ctx =>
+                {
+                    RequireForeground(ctx, false);
+                    await Reply(ctx, await Service(ctx).ReceiptAsync(Id(ctx), true));
                 }));
                 app.MapGet("/engines", (RequestDelegate)(async ctx =>
                 {
@@ -219,6 +252,26 @@ internal static class Program
     /// <param name="key">路由参数名</param>
     /// <returns>资源标识</returns>
     private static string Id(HttpContext ctx, string key = "id") => (string)ctx.Request.RouteValues[key]!;
+
+    /// <summary>
+    /// 限制前台账号直接发起操作, 禁止委托和 URL 携带用户参数
+    /// </summary>
+    /// <param name="ctx">当前请求</param>
+    /// <param name="input">是否读取用户输入</param>
+    private static void RequireForeground(HttpContext ctx, bool input)
+    {
+        ctx.Response.Headers.CacheControl = "no-store";
+        var headers = ctx.Request.Headers;
+        if (headers[HarborAppHost.HeaderTraceId] is not { Count: 1 } traces || string.IsNullOrWhiteSpace(traces[0]) ||
+            headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken))
+        {
+            throw new UnauthorizedAccessException();
+        }
+        if (ctx.Request.QueryString.HasValue || input && ctx.Request.ContentLength is not (> 0 and <= 4096))
+        {
+            throw new ArgumentException();
+        }
+    }
 
     /// <summary>
     /// 兼容历史查询和断线重连的游标

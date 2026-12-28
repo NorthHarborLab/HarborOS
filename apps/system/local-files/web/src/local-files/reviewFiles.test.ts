@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseReview } from "./reviewFiles";
+import { parseRecovery, parseReview } from "./reviewFiles";
 const file = { source: "1".repeat(32), key: "9".repeat(64) };
 const task = { action: "trash", library: "photos", provider: "harbor-photos", files: [file] };
 
@@ -26,6 +26,16 @@ describe("Files review", () => {
       { files: Array(101).fill(file) },
     ])
       expect(parseReview({ ...task, ...input })).toBeNull();
+  });
+  it("accepts recovery data only from the separate recovery channel", () => {
+    const recovery = { operationId: "a".repeat(32), paths: ["/file"], destination: "" };
+    expect(parseReview({ ...task, recovery })).toEqual(task);
+    expect(
+      parseRecovery({ ...task, operationId: recovery.operationId, confirmedPaths: recovery.paths }),
+    ).toEqual({ ...task, recovery });
+    expect(
+      parseRecovery({ ...task, operationId: recovery.operationId, confirmedPaths: [] }),
+    ).toBeNull();
   });
   it("only opens trash for restore with no paths", () => {
     const restore = { ...task, action: "restore", files: [] };

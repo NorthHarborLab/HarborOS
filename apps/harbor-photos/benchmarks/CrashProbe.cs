@@ -41,25 +41,30 @@ internal static class CrashProbe
         var items = JsonNode.Parse("""[{"path":"测试.jpg","modified":1,"size":1}]""")!.AsArray();
         using var db = new SqliteDatabase(file, 100);
         var store = new PhotoStore(db);
+        var migrations = SqliteEmbeddedMigrations.LoadFromAssembly(typeof(PhotoStore).Assembly, "Harbor.Photos.Server.Migrations.");
         if (phase == "upgrading")
         {
-            var migrations = SqliteEmbeddedMigrations.LoadFromAssembly(typeof(PhotoStore).Assembly, "Harbor.Photos.Server.Migrations.");
-            await db.ApplyMigrationsAsync([migrations[0]]);
-            await store.ReconcileAsync(grants, default, 1, 2);
+            // 用 0.7.6 的表结构写入授权, 避免由新版本的核对逻辑提前访问新增字段
+            await db.ApplyMigrationsAsync(migrations.Take(17).ToArray());
             await db.ExecuteInWriteTransactionAsync(async (tx, ct) =>
             {
-                await tx.ExecuteAsync(migrations[1].Sql, cancellationToken: ct);
+                await tx.ExecuteAsync("INSERT INTO sources(id,account,expires,lineage) VALUES('s',1,9999999999999,'s')", cancellationToken: ct);
+            });
+            await db.ExecuteInWriteTransactionAsync(async (tx, ct) =>
+            {
+                await tx.ExecuteAsync(migrations[17].Sql, cancellationToken: ct);
+                Assert.Equal(1, await tx.QueryScalarInt64Async("SELECT count(*) FROM semantic_profiles", cancellationToken: ct));
                 Interrupt(phase, "upgrading");
             });
         }
         if (phase == "recover" && (await File.ReadAllTextAsync("/tmp/log")).Contains("interrupt=upgrading", StringComparison.Ordinal))
         {
-            Assert.Equal(1, await db.QueryScalarInt64Async("SELECT count(*) FROM _schema_migrations"));
+            Assert.Equal(17, await db.QueryScalarInt64Async("SELECT count(*) FROM _schema_migrations"));
             Assert.Equal(1, await db.QueryScalarInt64Async("SELECT count(*) FROM sources"));
-            Assert.Equal(0, await db.QueryScalarInt64Async("SELECT count(*) FROM sqlite_schema WHERE name='features'"));
+            Assert.Equal(0, await db.QueryScalarInt64Async("SELECT count(*) FROM sqlite_schema WHERE name='semantic_profiles'"));
         }
         await store.InitializeAsync();
-        Assert.Equal(2, await db.QueryScalarInt64Async("SELECT count(*) FROM _schema_migrations"));
+        Assert.Equal(migrations.Count, await db.QueryScalarInt64Async("SELECT count(*) FROM _schema_migrations"));
         Interrupt(phase, "before");
         await store.ReconcileAsync(grants, default, 1, 2);
         Interrupt(phase, "queued");

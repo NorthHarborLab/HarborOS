@@ -50,7 +50,7 @@ it("keeps empty albums and independent references to the same asset", () => {
     ["one", "two", "three"].map((id) => ({ id, name: id })),
     (_, en) => en,
   );
-  expect(groups.map((g) => g.name)).toEqual(["one", "two", "three", "Alex", "Blue skies", "town"]);
+  expect(groups.map((g) => g.name)).toEqual(["one", "two", "three", "Alex", "Blue tones", "town"]);
   expect(groups.map((g) => g.items.length)).toEqual([1, 1, 0, 1, 1, 1]);
 });
 
@@ -72,4 +72,39 @@ it("keeps same-named folders distinct and evaluates all smart album conditions",
   expect(groups.find((g) => g.kind === "manual")?.items).toEqual([items[0]]);
   expect(groups.find((g) => g.kind === "tag")?.items).toHaveLength(2);
   expect(groups.find((g) => g.kind === "favorite")?.items).toHaveLength(1);
+});
+
+it("keeps color traits distinct from inferred labels and private labels out of smart rules", () => {
+  const asset = {
+    scene: "green",
+    albums: [],
+    people: [],
+    path: "1.jpg",
+    scenes: [
+      { key: "sign", zh: "广告招牌", en: "Signboard" },
+      { key: "building", zh: "建筑", en: "Building" },
+    ],
+  } as unknown as Asset;
+  const result = groupsOf(
+    [asset, { ...asset, scene: "other", scenes: null }],
+    [{ id: "private", name: "旧条件", rule: "广告招牌" }],
+    (zh) => zh,
+  );
+  expect(result.filter((row) => row.kind === "scene").map((row) => row.name)).toEqual([
+    "广告招牌",
+    "建筑",
+  ]);
+  expect(result.filter((row) => row.kind === "tone").map((row) => row.name)).toEqual(["绿色调"]);
+  expect(result.find((row) => row.kind === "manual")?.items).toHaveLength(0);
+});
+it("uses identical thresholds for worker RGB and foreground RGBA", () => {
+  for (const rgb of [
+    [45, 130, 120],
+    [60, 200, 30],
+    [30, 108, 205],
+    [220, 145, 43],
+    [32, 32, 32],
+  ]) {
+    expect(sceneOf(new Uint8Array(rgb), 3)).toBe(sceneOf(new Uint8ClampedArray([...rgb, 255])));
+  }
 });

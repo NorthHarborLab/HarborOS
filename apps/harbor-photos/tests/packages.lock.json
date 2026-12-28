@@ -40,6 +40,11 @@
         "resolved": "0.2.0-dev.2",
         "contentHash": "iv08kohH5/SwTMcXp/PUcuruInTLq/1CVBN1+zluNlEyPr+/Y2Uq5W1orfZBC8ETiM2LtfRtHevPWspwEhFqdg=="
       },
+      "Harbor.Inference": {
+        "type": "Transitive",
+        "resolved": "0.1.0-dev.2",
+        "contentHash": "MWbDVwaxUvUdvEpGYPdybMsiYqkPFlJaJOhhAJSUTdH/9GnwVbxKMeJW4zVfDdilKq8waaTautDwA17WzRnYuw=="
+      },
       "Harbor.Sqlite": {
         "type": "Transitive",
         "resolved": "0.2.0-dev.2",
@@ -168,6 +173,7 @@
         "type": "Project",
         "dependencies": {
           "Harbor.AppSdk": "[0.2.0-dev.2, )",
+          "Harbor.Inference": "[0.1.0-dev.2, )",
           "Harbor.Sqlite": "[0.2.0-dev.2, )",
           "Harbor.Vector": "[0.1.0-dev.2, )"
         }

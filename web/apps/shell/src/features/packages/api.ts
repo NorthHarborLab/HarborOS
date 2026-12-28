@@ -49,6 +49,8 @@ export interface StoreCatalogPackageDto {
   hasBackend: boolean;
   publisherKeyId: string;
   signatureTrusted: boolean;
+  signatureVerified?: boolean;
+  iconUrl?: string | null;
   capabilities: string[];
   aptDependencies: AptDependencyStatusDto[];
   installedVersion: string | null;
@@ -80,8 +82,23 @@ export interface PackageSourceDto {
   lastSyncedAtMs: number | null;
   lastError: string | null;
   packageCount: number;
+  indexKeyId?: string | null;
+  indexVerified: boolean;
+  indexExpiresAtMs?: number | null;
   createdAtMs: number;
   updatedAtMs: number;
+}
+
+// Management endpoints are private to the Shell, outside the application SDK.
+export type SourcePackageIdentity = Pick<
+  StoreCatalogPackageDto,
+  "sourceId" | "appId" | "version" | "publisherKeyId" | "sha256"
+>;
+
+export interface SourceDownloadDto {
+  downloadedBytes: number;
+  totalBytes: number;
+  complete: boolean;
 }
 
 export interface AppStoreOverviewDto {
@@ -128,6 +145,8 @@ export const packageStoreApi = {
   installUpload: (input: {
     fileName: string;
     contentBase64: string;
+    allowDowngrade?: boolean;
+    expectedUpdatedAtMs: number;
     grantedCapabilities: string[];
     autoInstallAptDependencies?: boolean;
   }) =>
@@ -136,23 +155,36 @@ export const packageStoreApi = {
       body: JSON.stringify({
         fileName: input.fileName,
         contentBase64: input.contentBase64,
+        allowDowngrade: input.allowDowngrade || undefined,
+        expectedUpdatedAtMs: input.expectedUpdatedAtMs,
         grantedCapabilities: input.grantedCapabilities,
         autoInstallAptDependencies: input.autoInstallAptDependencies ?? true,
       }),
     }),
-  installSource: (input: {
-    sourceId: string;
-    appId: string;
-    version: string;
-    grantedCapabilities: string[];
-    autoInstallAptDependencies?: boolean;
-  }) =>
+  downloadSource: (identity: SourcePackageIdentity, signal: AbortSignal) =>
+    request<SourceDownloadDto>("/api/system/apps/download-source", {
+      method: "POST",
+      body: JSON.stringify({ ...identity, grantedCapabilities: [] }),
+      signal,
+    }),
+  installSource: (
+    input: SourcePackageIdentity & {
+      allowDowngrade?: boolean;
+      expectedUpdatedAtMs: number;
+      grantedCapabilities: string[];
+      autoInstallAptDependencies?: boolean;
+    },
+  ) =>
     request<InstalledAppDto>("/api/system/apps/install-source", {
       method: "POST",
       body: JSON.stringify({
         sourceId: input.sourceId,
         appId: input.appId,
         version: input.version,
+        publisherKeyId: input.publisherKeyId,
+        sha256: input.sha256 || undefined,
+        allowDowngrade: input.allowDowngrade || undefined,
+        expectedUpdatedAtMs: input.expectedUpdatedAtMs,
         grantedCapabilities: input.grantedCapabilities,
         autoInstallAptDependencies: input.autoInstallAptDependencies ?? true,
       }),
@@ -177,7 +209,13 @@ export const packageStoreApi = {
       body: "{}",
     }),
   saveSource: (
-    input: { name: string; kind: "local" | "http"; url: string; enabled: boolean },
+    input: {
+      name: string;
+      kind: "local" | "http";
+      url: string;
+      enabled: boolean;
+      indexKeyId?: string | null;
+    },
     sourceId?: string,
   ) =>
     request<PackageSourceDto>(

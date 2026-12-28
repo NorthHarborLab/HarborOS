@@ -14,7 +14,7 @@ publish_once() {
   fi
 }
 
-for project in sdk/Harbor.AppSdk kernel/Harbor.Sqlite sdk/Harbor.Vector; do
+for project in sdk/Harbor.AppSdk kernel/Harbor.Sqlite sdk/Harbor.Vector sdk/Harbor.Inference; do
   dotnet pack "$project" -c Release --no-restore -o "$work" \
     -p:EnableSourceControlManagerQueries=false -p:IncludeSourceRevisionInInformationalVersion=false \
     -p:PathMap="$PWD=/_/HarborOS" -v quiet

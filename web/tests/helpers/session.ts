@@ -39,7 +39,16 @@ export async function json(route: Route, body: unknown, status = 200): Promise<v
   });
 }
 
-export async function installSession(page: Page, account: MockAccount = primary): Promise<void> {
+export async function installSession(
+  page: Page,
+  account: MockAccount = primary,
+  storage?: MockDesktopStorage,
+): Promise<void> {
+  if (storage) {
+    const accounts = sessionStorageByAccount.get(page) ?? new Map<string, MockDesktopStorage>();
+    accounts.set(account.id, storage);
+    sessionStorageByAccount.set(page, accounts);
+  }
   await page.addInitScript(() =>
     sessionStorage.setItem("harbor-desktop-session", "browser-fixture"),
   );
@@ -47,7 +56,7 @@ export async function installSession(page: Page, account: MockAccount = primary)
 }
 
 // Reinstalling session routes for an account switch must preserve that account's server data.
-interface MockDesktopStorage {
+export interface MockDesktopStorage {
   rows: Map<string, DesktopStorageItem>;
   updatedAt: string | null;
 }
@@ -161,9 +170,17 @@ export async function installSessionRoutes(
     }),
   );
   await page.route("**/api/desktop/storage/mutate", (route) => {
-    const { mutations } = route.request().postDataJSON() as {
+    const { mutations, clearAccount, clearAppIds } = route.request().postDataJSON() as {
       mutations: Array<{ appId: string; key: string; valueJson?: string }>;
+      clearAccount?: boolean;
+      clearAppIds?: string[];
     };
+    if (clearAccount) desktopStorageRows.clear();
+    if (clearAppIds?.length) {
+      for (const [key, entry] of desktopStorageRows) {
+        if (clearAppIds.includes(entry.appId)) desktopStorageRows.delete(key);
+      }
+    }
     for (const item of mutations) {
       const key = item.appId + "\u0000" + item.key;
       if (!item.valueJson) desktopStorageRows.delete(key);
@@ -176,7 +193,8 @@ export async function installSessionRoutes(
           expiresAt: null,
         });
     }
-    return json(route, { applied: mutations.length, updatedAt: new Date().toISOString() });
+    storage.updatedAt = new Date().toISOString();
+    return json(route, { applied: mutations.length, updatedAt: storage.updatedAt });
   });
   await page.route("**/api/identity/auth/desktop-storage/mutate?**", (route) => {
     const body = route.request().postDataJSON() as { operations?: DesktopStorageMutation[] };
@@ -262,6 +280,8 @@ export async function installSessionRoutes(
 }
 
 function shiftedModuleUrl(value: string): string {
+  // Store icon URLs are relative to the Shell, not independent module origins.
+  if (!/^https?:\/\//iu.test(value)) return value;
   const url = new URL(value);
   if (url.hostname === "127.0.0.1" && url.port)
     url.port = String(Number.parseInt(url.port, 10) + modulePortOffset);

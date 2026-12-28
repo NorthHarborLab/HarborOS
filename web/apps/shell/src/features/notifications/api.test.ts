@@ -36,9 +36,35 @@ describe("HarborOS notificationApi", () => {
       }),
     );
 
-    const page = await notificationApi.list("inbox");
+    const page = await notificationApi.list("");
     expect(page.items).toHaveLength(1);
     expect(page.items[0]?.title).toBe("Ready");
     expect(page.summary.inboxUnreadCount).toBe(1);
+  });
+
+  it("checks module ownership for the entire batch before a read receipt", async () => {
+    const fetch = vi.fn(async () =>
+      Response.json({
+        items: [
+          { id: "1", source: "first" },
+          { id: "2", source: "second" },
+        ],
+      }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    await expect(notificationApi.markRead("first", ["1", "2"])).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    await expect(notificationApi.markRead("first", [])).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await notificationApi.markRead("first", ["1"]);
+    expect(fetch).toHaveBeenNthCalledWith(
+      4,
+      "/api/desktop/inbox/1/read",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect((await notificationApi.list("inbox")).items).toHaveLength(0);
   });
 });

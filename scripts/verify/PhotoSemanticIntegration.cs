@@ -86,6 +86,45 @@ public sealed partial class M3PackageRuntimeTests
             Assert.True(matches.EnumerateArray().First().GetProperty("image").GetBoolean());
             var combined = await SendJsonAsync(route, $$"""{"action":"search","query":"{{name}}","blend":true}""");
             Assert.True(combined.EnumerateArray().First().GetProperty("name").GetBoolean());
+            var ticket = kept.GetProperty("index").GetProperty("ticket").GetString();
+            var rebuilding = await SendJsonAsync(route, $$"""{"action":"rebuild","ticket":"{{ticket}}"}""");
+            Assert.Equal("building", rebuilding.GetProperty("index").GetProperty("phase").GetString());
+            var current = await SendJsonAsync(route, """{"action":"search","query":"一张深色的图片"}""");
+            Assert.True(current.EnumerateArray().First().GetProperty("image").GetBoolean());
+            // 前台 HTTP 请求会让后台任务让位, 只读轮询私库, 追平后再从前台独立复核覆盖与代次。
+            var nextTicket = rebuilding.GetProperty("index").GetProperty("ticket").GetString()!;
+            long coverage;
+            do
+            {
+                coverage = await photos.QueryScalarInt64Async("""
+                    SELECT CASE WHEN count(*)=count(i.asset) THEN count(i.asset) ELSE 0 END
+                    FROM semantic_writers w JOIN semantic_settings o ON o.account=w.owner AND o.building_generation=w.generation
+                    LEFT JOIN semantic_vectors i ON i.owner=w.owner AND i.asset=w.asset AND i.slot=w.slot
+                    WHERE CAST(w.generation AS TEXT)=$ticket
+                    """, p => p.AddWithValue("$ticket", nextTicket));
+                if (coverage == 0)
+                {
+                    await Task.Delay(500, stop.Token);
+                }
+            }
+            while (coverage == 0);
+            var index = (await SendJsonAsync(route, """{"action":"status"}""")).GetProperty("index");
+            Assert.Equal("building", index.GetProperty("phase").GetString());
+            Assert.Equal(nextTicket, index.GetProperty("ticket").GetString());
+            Assert.Equal(coverage, index.GetProperty("total").GetInt64());
+            Assert.Equal(coverage, index.GetProperty("ready").GetInt64());
+            // 重启夹具的 copy.png 采用 JPEG 原始字节, 也必须正常解析并进入新代。
+            Assert.Equal(0, index.GetProperty("unreadable").GetInt64());
+            Assert.Equal(await photos.QueryScalarInt64Async("SELECT count(*) FROM assets WHERE source=$id AND NOT video",
+                p => p.AddWithValue("$id", source)), coverage);
+            Assert.NotEqual(ticket, nextTicket);
+            var switched = await SendJsonAsync(route, $$"""{"action":"activate","ticket":"{{nextTicket}}"}""");
+            Assert.Equal("backup", switched.GetProperty("index").GetProperty("phase").GetString());
+            var rollbackTicket = switched.GetProperty("index").GetProperty("ticket").GetString();
+            var reverted = await SendJsonAsync(route, $$"""{"action":"rollback","ticket":"{{rollbackTicket}}"}""");
+            Assert.Equal("active", reverted.GetProperty("index").GetProperty("phase").GetString());
+            var restored = await SendJsonAsync(route, """{"action":"search","query":"一张深色的图片"}""");
+            Assert.True(restored.EnumerateArray().First().GetProperty("image").GetBoolean());
             var disabled = await SendJsonAsync(route, """{"action":"remove"}""");
             Assert.False(disabled.GetProperty("installed").GetBoolean());
             Assert.Equal(0, await photos.QueryScalarInt64Async("SELECT count(*) FROM semantic_images"));

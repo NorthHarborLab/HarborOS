@@ -38,6 +38,8 @@ internal sealed partial class CoreApi
         routes.MapPost("/timelocks/{id}/cancel", Invoke(api =>
             api.WithAccess(null, () => api.CancelTimeLock())));
 
+        routes.MapPost("/services/{operation}/{step}", Invoke(api =>
+            api.WithSudoAccess("harbor-services", () => api.HostResult(api.ApprovedServiceAsync), "governance.service")));
         routes.MapPost("/exports", Invoke(api => api.WithAccess(null, () => api.ApprovedExportAsync(false))));
         routes.MapPost("/consents/{id}/export/rollback", Invoke(api => api.WithAccess(null, () => api.ApprovedExportAsync(true, true))));
         routes.MapPost("/consents/{id}/export", Invoke(api => api.WithAccess(null, () => api.ApprovedExportAsync(true))));
@@ -47,6 +49,8 @@ internal sealed partial class CoreApi
             api.WithAccess(null, () => api.ListConsentTickets())));
         routes.MapGet("/consents/{id}", Invoke(api =>
             api.WithAccess(null, () => api.GetConsentTicket())));
+        routes.MapPost("/consents/{id}/proxy-resolution", Invoke(api =>
+            api.WithSudoAccess("system-audit", api.ResolveProxyAsync, "governance.proxy.resolved")));
         routes.MapPost("/consents/{id}/cancel", Invoke(api =>
             api.WithAccess(null, () => api.CancelConsentAsync(), "governance.consent.cancelled")));
         routes.MapPost("/consents/{id}/approve", Invoke(api =>
@@ -291,6 +295,26 @@ internal sealed partial class CoreApi
         return ticket is null
             ? Error(404, "not_found")
             : Results.Json(ticket, KernelJsonContext.Default.ConsentTicketDto);
+    }
+
+    /// <summary>
+    /// 人工核对结果未知的代理写请求并绑定外部凭证摘要
+    /// </summary>
+    /// <returns>单次对账结果</returns>
+    private async Task<IResult> ResolveProxyAsync()
+    {
+        if (!User.Profile.IsAdmin)
+        {
+            return Error(403, "auth_admin_required");
+        }
+        var input = await Read(KernelJsonContext.Default.JsonObject);
+        if (input["executed"] is not System.Text.Json.Nodes.JsonValue flag || !flag.TryGetValue<bool>(out var executed))
+        {
+            return Error();
+        }
+        var resolved = await Governance.ResolveProxyAsync(SnowflakeId.Parse(TargetId), SnowflakeId.Parse(User.Profile.Id),
+            input["proofDigest"]?.ToString() ?? "", executed, Ct);
+        return resolved ? Results.NoContent() : GovernanceError(409, "operation_not_unknown");
     }
 
     /// <summary>

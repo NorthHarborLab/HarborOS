@@ -3,6 +3,7 @@ import {
   type DesktopAppBackendRequest,
   type DesktopDevSessionStreamEvent,
 } from "@harbor/desktop-sdk";
+import { createRequestId } from "./dev-workbench/helpers/turnSubmission";
 
 type Client = ReturnType<typeof createDesktopClient>;
 type Workbench = Client["devWorkbench"];
@@ -29,6 +30,86 @@ async function request<T>(client: Client, input: DesktopAppBackendRequest): Prom
   return JSON.parse(bodyText || "null");
 }
 
+interface PhotoResult {
+  reference?: string;
+  expiresAtMs?: number;
+}
+
+interface PhotoReceipt extends PhotoResult {
+  id: string;
+  tool: string;
+  status: "running" | "succeeded" | "failed" | "cancelled";
+}
+
+function photoRequestId() {
+  if (typeof globalThis.crypto?.getRandomValues === "function") return createRequestId();
+  // Correlation only. The server issues the separate, one-use result reference.
+  return Array.from({ length: 16 }, () =>
+    Math.floor(Math.random() * 256)
+      .toString(16)
+      .padStart(2, "0"),
+  ).join("");
+}
+
+function recoverable(error: unknown) {
+  const status = (error as { status?: number } | null)?.status;
+  return !status || status === 408 || status >= 500;
+}
+
+// The SDK request bridge has no AbortSignal. Ignore late completions and never replay a POST.
+function waitForPhoto<T>(
+  signal: AbortSignal,
+  ms: number,
+  response?: Promise<T>,
+): Promise<T | void> {
+  signal.throwIfAborted();
+  let timeout: ReturnType<typeof setTimeout>;
+  let abort: () => void;
+  return new Promise<T | void>((resolve, reject) => {
+    abort = () => reject(signal.reason);
+    timeout = setTimeout(() => (response ? reject(new Error("photos_timeout")) : resolve()), ms);
+    signal.addEventListener("abort", abort, { once: true });
+    response?.then(resolve, reject);
+  }).finally(() => {
+    clearTimeout(timeout);
+    signal.removeEventListener("abort", abort);
+  });
+}
+
+async function recoverPhotoResult(
+  client: Client,
+  id: string,
+  signal: AbortSignal,
+  deadline: number,
+) {
+  // The server caps a tool call at 30 s. Poll only within that execution window.
+  for (let delay = 0; Date.now() < deadline; delay = Math.min(3000, delay ? delay * 2 : 250)) {
+    if (delay) await waitForPhoto(signal, Math.min(delay, deadline - Date.now()));
+    signal.throwIfAborted();
+    let receipt: PhotoReceipt | void;
+    try {
+      receipt = await waitForPhoto(
+        signal,
+        3000,
+        request<PhotoReceipt>(client, {
+          path: "/receipts/" + id,
+          method: "GET",
+        }),
+      );
+    } catch (error) {
+      signal.throwIfAborted();
+      if (recoverable(error)) continue;
+      throw error;
+    }
+    if (receipt?.id !== id || receipt.tool !== "media.search") throw new Error("invalid_receipt");
+    if (receipt.status === "running") continue;
+    if (receipt.status !== "succeeded" || !Number.isSafeInteger(receipt.expiresAtMs))
+      throw new Error("photos_unavailable");
+    return receipt;
+  }
+  throw new Error("photos_timeout");
+}
+
 /** A manual Photos lookup never passes through a conversation or returns media to this client. */
 export async function openPhotoResults(client: Client, value: string, signal: AbortSignal) {
   const query = value.trim();
@@ -38,11 +119,31 @@ export async function openPhotoResults(client: Client, value: string, signal: Ab
   if (!(await client.intents.list(intent)).some((item) => item.appId === appId))
     throw new Error("photos_unavailable");
   signal.throwIfAborted();
-  const result = await request<{ reference?: string }>(client, {
-    path: "/photos/search",
-    method: "POST",
-    body: { query },
-  });
+  const requestId = photoRequestId();
+  const deadline = Date.now() + 30_000;
+  let result: PhotoResult | void;
+  try {
+    result = await waitForPhoto(
+      signal,
+      8000,
+      request<PhotoResult>(client, {
+        path: "/photos/search",
+        method: "POST",
+        body: { query, requestId },
+      }),
+    );
+  } catch (error) {
+    signal.throwIfAborted();
+    if (!recoverable(error)) throw error;
+    result = undefined;
+  }
+  if (result?.reference === undefined)
+    result = await recoverPhotoResult(client, requestId, signal, deadline);
+  if (
+    result.expiresAtMs !== undefined &&
+    (!Number.isSafeInteger(result.expiresAtMs) || result.expiresAtMs <= Date.now())
+  )
+    throw new Error("expired_reference");
   const reference = result?.reference;
   if (typeof reference !== "string" || !/^[0-9a-f]{32}$/.test(reference))
     throw new Error("invalid_reference");

@@ -52,14 +52,25 @@ public sealed record TidalGateOptions(
 /// <param name="CpuUtilizationPercent">实时 /proc/stat 差分计算得到的整机 CPU 使用率百分比</param>
 /// <param name="MaxTemperatureCelsius">实时传感器最高摄氏温度, 无可用传感器时为空</param>
 /// <param name="Inhibited">当前是否处于抑制状态</param>
-/// <param name="Reason">抑制原因代码 (cpu_high, thermal_high, sensor_fault, foreground, low_power 或 cooldown), 未抑制时为空</param>
+/// <param name="Reason">抑制原因代码 (cpu_high, thermal_high, memory_high, io_high, sensor_fault, foreground, low_power 或 cooldown), 未抑制时为空</param>
 /// <param name="SampledAtUtc">本次采样 UTC 时间戳</param>
 public sealed record TidalGateSample(
     double CpuUtilizationPercent,
     double? MaxTemperatureCelsius,
     bool Inhibited,
     string? Reason,
-    DateTimeOffset SampledAtUtc);
+    DateTimeOffset SampledAtUtc)
+{
+    /// <summary>
+    /// Linux 最近十秒内存阻塞占比, 系统未提供时为空
+    /// </summary>
+    public double? MemoryPressurePercent { get; init; }
+
+    /// <summary>
+    /// Linux 最近十秒输入输出阻塞占比, 系统未提供时为空
+    /// </summary>
+    public double? IoPressurePercent { get; init; }
+}
 
 /// <summary>
 /// 定义用于后台重载任务让位与热负载抢占的潮汐执行门控抽象
@@ -95,11 +106,11 @@ public interface ITidalExecutionGate
     Task<TidalGateSample> WaitForIdleWindowAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// 在等待空闲窗口后执行可抢占任务, 运行期间若负载或温度超限则立即触发内部取消令牌抢占
+    /// 在等待空闲窗口后执行可抢占任务, 前台信号立即请求取消, 运行期间同时轮询硬件压力
     /// </summary>
     /// <param name="work">接受潮汐抢占取消令牌的工作委托</param>
     /// <param name="cancellationToken">外部取消令牌</param>
-    /// <returns>正常完成时返回 true, 因宿主机负载或温度超限被潮汐抢占时返回 false</returns>
+    /// <returns>正常完成时返回 true, 前台或资源压力抢占时返回 false</returns>
     Task<bool> RunPreemptibleAsync(
         Func<CancellationToken, Task> work,
         CancellationToken cancellationToken = default);
@@ -118,7 +129,12 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
     /// <summary>
     /// 最近一次读完物理温度通道的时间与最高值, 只在采样锁内访问
     /// </summary>
-    private (TimeSpan At, double? Maximum)? _thermalSample;
+    private (TimeSpan At, double? Maximum, double? Memory, double? Io)? _thermalSample;
+
+    /// <summary>
+    /// 用于隔离验证的内存和磁盘阻塞百分比
+    /// </summary>
+    private readonly Func<(double? Memory, double? Io)>? _pressureOverride;
 
     /// <summary>
     /// 门控阈值与采样配置
@@ -171,23 +187,65 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
     private double _cpuPercent;
 
     /// <summary>
-    /// 当前是否处于抑制状态
+    /// 硬件压力或节电引起的抑制, 不受短时前台窗口影响
     /// </summary>
-    private bool _inhibited;
+    private bool _resourceInhibited;
 
     /// <summary>
-    /// 前台抢占持续到指定时刻, 进入统一冷却流程
+    /// 前台抢占持续到指定时刻, 不单独触发硬件冷却
     /// </summary>
     private TimeSpan _foregroundUntil = TimeSpan.MinValue;
 
     /// <summary>
-    /// 前台操作到达时阻止新的后台微批
+    /// 本门控放行且尚未退出的工作, 在状态锁内登记和移除
+    /// </summary>
+    private readonly HashSet<ActiveWork> _active = [];
+
+    /// <summary>
+    /// 区分硬件或前台抢占与调用方自身取消, 退出时等待已发出的取消回调
+    /// </summary>
+    /// <param name="source">本任务独立的可抢占执行令牌</param>
+    private sealed class ActiveWork(CancellationTokenSource source)
+    {
+        /// <summary>
+        /// 已请求抢占的标志, 先于取消令牌发布给工作线程
+        /// </summary>
+        internal volatile bool Preempted;
+
+        /// <summary>
+        /// 取消回调的完成信号, 避免在前台请求线程执行后台清理
+        /// </summary>
+        internal Task Callbacks { get; private set; } = Task.CompletedTask;
+
+        /// <summary>
+        /// 在状态锁内同步设置取消位, 让用户回调异步运行, 重复通知不覆盖清理任务
+        /// </summary>
+        internal void Preempt()
+        {
+            if (!Preempted)
+            {
+                Preempted = true;
+                Callbacks = source.CancelAsync();
+            }
+        }
+    }
+
+    /// <summary>
+    /// 前台操作到达时立即阻止新批次并通知在途任务, 不等待传感器轮询
     /// </summary>
     public void PrioritizeForeground()
     {
         lock (_stateLock)
         {
             _foregroundUntil = _elapsed() + TimeSpan.FromMilliseconds(750);
+            if (!_resourceInhibited && _lastSample is { Inhibited: false } sample)
+            {
+                _lastSample = sample with { Inhibited = true, Reason = "foreground" };
+            }
+            foreach (var work in _active)
+            {
+                work.Preempt();
+            }
         }
     }
 
@@ -208,10 +266,12 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
     /// <param name="telemetryOverride">可选确定性遥测回调 (为空时直读 Linux 内核文件)</param>
     /// <param name="clock">测试可注入同时驱动快照与计时的单调 UTC 时钟, 默认分别读取系统时钟和运行时长</param>
     /// <param name="lowPower">节电状态采样回调</param>
+    /// <param name="pressure">可选的内存和磁盘压力采样回调</param>
     public TidalExecutionGate(
         TidalGateOptions? options = null,
         Func<(double CpuPercent, double? MaxTemperatureCelsius)>? telemetryOverride = null,
-        Func<DateTimeOffset>? clock = null, Func<bool>? lowPower = null)
+        Func<DateTimeOffset>? clock = null, Func<bool>? lowPower = null,
+        Func<(double? Memory, double? Io)>? pressure = null)
     {
         _options = options ?? new TidalGateOptions();
         if (_options.CpuResumeThresholdPercent > _options.CpuInhibitThresholdPercent)
@@ -225,6 +285,7 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
         }
 
         _telemetryOverride = telemetryOverride;
+        _pressureOverride = pressure;
         _lowPower = lowPower ?? (() => telemetryOverride is null && PowerSaving());
         _clock = clock ?? (() => DateTimeOffset.UtcNow);
         _elapsed = clock is null ? static () => TimeSpan.FromMilliseconds(Environment.TickCount64)
@@ -257,7 +318,7 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
         {
             lock (_stateLock)
             {
-                return _inhibited;
+                return _resourceInhibited || _elapsed() < _foregroundUntil;
             }
         }
     }
@@ -284,10 +345,16 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
     {
         lock (_sampleLock)
         {
-            var (cpuPercent, maxTemp) = _telemetryOverride is not null
-                ? _telemetryOverride()
-                : ReadDirectLinuxTelemetry();
-            return RecordSample(cpuPercent, maxTemp, _lowPower());
+            if (_telemetryOverride is not null)
+            {
+                var (cpu, temperature) = _telemetryOverride();
+                var stalls = _pressureOverride?.Invoke() ?? default;
+                return RecordSample(cpu, temperature, _lowPower(), stalls);
+            }
+
+            var sample = ReadDirectLinuxTelemetry();
+            return RecordSample(sample.CpuPercent, sample.MaxTemperatureCelsius, _lowPower(),
+                _pressureOverride?.Invoke() ?? (sample.Memory, sample.Io));
         }
     }
 
@@ -297,63 +364,76 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
     /// <param name="cpuPercent">整机占用百分比, 无效读数触发抑制</param>
     /// <param name="maxTemp">传感器最高摄氏温度, 无可用设备时为空</param>
     /// <param name="lowPower">当前是否启用节电</param>
+    /// <param name="stalls">可选的内存和磁盘阻塞占比</param>
     /// <returns>已发布的门控状态</returns>
-    private TidalGateSample RecordSample(double cpuPercent, double? maxTemp, bool lowPower)
+    private TidalGateSample RecordSample(double cpuPercent, double? maxTemp, bool lowPower,
+        (double? Memory, double? Io) stalls)
     {
-        var sensorFault = !double.IsFinite(cpuPercent) || maxTemp.HasValue && !double.IsFinite(maxTemp.Value);
-        var clampedCpu = sensorFault ? 100.0 : Math.Clamp(Math.Round(cpuPercent, 2), 0.0, 100.0);
+        var invalidCpu = !double.IsFinite(cpuPercent);
+        var sensorFault = invalidCpu || maxTemp is double temp && !double.IsFinite(temp) ||
+            stalls.Memory is double memory && (!double.IsFinite(memory) || memory is < 0 or > 100) ||
+            stalls.Io is double io && (!double.IsFinite(io) || io is < 0 or > 100);
+        var clampedCpu = invalidCpu ? 100.0 : Math.Clamp(Math.Round(cpuPercent, 2), 0.0, 100.0);
 
         lock (_stateLock)
         {
             var now = _elapsed();
-            var cpuHigh = clampedCpu > _options.CpuInhibitThresholdPercent;
-            var tempHigh = maxTemp.HasValue && maxTemp.Value > _options.TemperatureInhibitCelsius;
-            string? reason = null;
-
-            if (sensorFault || cpuHigh || tempHigh || lowPower || now < _foregroundUntil)
+            var reason = sensorFault ? "sensor_fault" : lowPower ? "low_power" :
+                maxTemp > _options.TemperatureInhibitCelsius ? "thermal_high" :
+                clampedCpu > _options.CpuInhibitThresholdPercent ? "cpu_high" :
+                stalls.Memory > 10 ? "memory_high" : stalls.Io > 25 ? "io_high" : null;
+            if (reason != null)
             {
-                _inhibited = true;
+                _resourceInhibited = true;
                 _cooldownStartedAt = null;
-                reason = sensorFault ? "sensor_fault" : now < _foregroundUntil ? "foreground" :
-                    lowPower ? "low_power" : cpuHigh ? "cpu_high" : "thermal_high";
             }
-            else if (_inhibited)
+            else if (_resourceInhibited)
             {
-                var cpuRecovered = clampedCpu <= _options.CpuResumeThresholdPercent;
-                var tempRecovered = !maxTemp.HasValue || maxTemp.Value <= _options.TemperatureResumeCelsius;
-
-                if (cpuRecovered && tempRecovered)
+                reason = maxTemp > _options.TemperatureResumeCelsius ? "thermal_high" :
+                    clampedCpu > _options.CpuResumeThresholdPercent ? "cpu_high" :
+                    stalls.Memory > 5 ? "memory_high" : stalls.Io > 12.5 ? "io_high" : null;
+                if (reason != null)
                 {
-                    if (_cooldownStartedAt is null)
-                    {
-                        _cooldownStartedAt = now;
-                    }
-
+                    _cooldownStartedAt = null;
+                }
+                else
+                {
+                    _cooldownStartedAt ??= now;
                     if (now - _cooldownStartedAt.Value >= _options.EffectiveCooldown)
                     {
-                        _inhibited = false;
+                        _resourceInhibited = false;
                         _cooldownStartedAt = null;
-                        reason = null;
                     }
                     else
                     {
                         reason = "cooldown";
                     }
                 }
-                else
-                {
-                    _cooldownStartedAt = null;
-                    reason = !cpuRecovered ? "cpu_high" : "thermal_high";
-                }
+            }
+
+            if (reason == null && now < _foregroundUntil)
+            {
+                reason = "foreground";
             }
 
             var sample = new TidalGateSample(
                 CpuUtilizationPercent: clampedCpu,
                 MaxTemperatureCelsius: maxTemp.HasValue ? Math.Round(maxTemp.Value, 2) : null,
-                Inhibited: _inhibited,
+                Inhibited: reason != null,
                 Reason: reason,
-                SampledAtUtc: _clock());
+                SampledAtUtc: _clock())
+            {
+                MemoryPressurePercent = stalls.Memory,
+                IoPressurePercent = stalls.Io
+            };
             _lastSample = sample;
+            if (sample.Inhibited)
+            {
+                foreach (var work in _active)
+                {
+                    work.Preempt();
+                }
+            }
             return sample;
         }
     }
@@ -387,21 +467,30 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
     }
 
     /// <summary>
-    /// 在等待空闲窗口后执行可抢占任务, 运行期间若负载或温度超限则立即触发内部取消令牌抢占
+    /// 在等待空闲窗口后执行可抢占任务, 前台信号立即请求取消, 运行期间同时轮询硬件压力
     /// </summary>
     /// <param name="work">接受潮汐抢占取消令牌的工作委托</param>
     /// <param name="cancellationToken">外部取消令牌</param>
-    /// <returns>正常完成时返回 true, 因宿主机负载或温度超限被潮汐抢占时返回 false</returns>
+    /// <returns>正常完成时返回 true, 前台或资源压力抢占时返回 false</returns>
     public async Task<bool> RunPreemptibleAsync(
         Func<CancellationToken, Task> work,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(work);
-        await WaitForIdleWindowAsync(cancellationToken).ConfigureAwait(false);
-
         using var preemptCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         using var stopMonitorCts = new CancellationTokenSource();
-        var preempted = 0;
+        var active = new ActiveWork(preemptCts);
+        await WaitForIdleWindowAsync(cancellationToken).ConfigureAwait(false);
+        lock (_stateLock)
+        {
+            // 在采样返回后, 真正启动前再次复核前台请求和其他任务刚发现的硬件压力。
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_resourceInhibited || _elapsed() < _foregroundUntil)
+            {
+                return false;
+            }
+            _active.Add(active);
+        }
 
         var monitorTask = Task.Run(async () =>
         {
@@ -410,14 +499,11 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
                 : TimeSpan.FromMilliseconds(20);
             try
             {
-                while (!stopMonitorCts.Token.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+                while (!stopMonitorCts.Token.IsCancellationRequested && !preemptCts.IsCancellationRequested)
                 {
                     await Task.Delay(interval, stopMonitorCts.Token).ConfigureAwait(false);
-                    var sample = SampleNow();
-                    if (sample.Inhibited)
+                    if (!preemptCts.IsCancellationRequested && SampleNow().Inhibited)
                     {
-                        Interlocked.Exchange(ref preempted, 1);
-                        await preemptCts.CancelAsync().ConfigureAwait(false);
                         break;
                     }
                 }
@@ -429,31 +515,37 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
 
         try
         {
+            preemptCts.Token.ThrowIfCancellationRequested();
             await work(preemptCts.Token).ConfigureAwait(false);
-            return Volatile.Read(ref preempted) == 0;
+            return !active.Preempted;
         }
-        catch (OperationCanceledException) when (Volatile.Read(ref preempted) == 1 && !cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (active.Preempted && !cancellationToken.IsCancellationRequested)
         {
             return false;
         }
         finally
         {
+            lock (_stateLock)
+            {
+                _active.Remove(active);
+            }
             await stopMonitorCts.CancelAsync().ConfigureAwait(false);
             await monitorTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            await active.Callbacks.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
     }
 
     /// <summary>
     /// 从 /proc/stat 读整机占用, 微批并发续期可在一百毫秒内共享已读完的物理温度
     /// </summary>
-    /// <returns>CPU 百分比与可选最高温度元组</returns>
-    private (double CpuPercent, double? MaxTemperatureCelsius) ReadDirectLinuxTelemetry()
+    /// <returns>CPU 百分比, 可选最高温度和内存及磁盘压力</returns>
+    private (double CpuPercent, double? MaxTemperatureCelsius, double? Memory, double? Io) ReadDirectLinuxTelemetry()
     {
         var cpuPercent = ReadFastProcStatCpuPercent();
         // 多个硬件通道的顺序读取可能耗时上百毫秒, 不能让同批每次续期都排队读取。
         if (_options.ShareThermalSample && _thermalSample is { } sample && _elapsed() - sample.At < MinimumCpuWindow)
         {
-            return (cpuPercent, sample.Maximum);
+            return (cpuPercent, sample.Maximum, sample.Memory, sample.Io);
         }
         double? maxTemp = null;
         if (Directory.Exists(_options.SysRootPath))
@@ -468,8 +560,44 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
             }
         }
 
-        _thermalSample = (_elapsed(), maxTemp);
-        return (cpuPercent, maxTemp);
+        var root = Path.GetDirectoryName(_options.ProcStatPath) ?? "";
+        var memory = ReadStallPercent(Path.Combine(root, "pressure", "memory"));
+        var io = ReadStallPercent(Path.Combine(root, "pressure", "io"));
+        _thermalSample = (_elapsed(), maxTemp, memory, io);
+        return (cpuPercent, maxTemp, memory, io);
+    }
+
+    /// <summary>
+    /// 读取 Linux PSI 中至少有一个任务被阻塞的十秒均值, 可选通道缺失时沿用原有保护
+    /// </summary>
+    /// <param name="path">内存或磁盘压力文件</param>
+    /// <returns>压力百分比, 缺测为空, 已提供但格式异常返回非数</returns>
+    private static double? ReadStallPercent(string path)
+    {
+        try
+        {
+            if (!File.Exists(path))
+            {
+                return null;
+            }
+
+            using var reader = File.OpenText(path);
+            var line = reader.ReadLine();
+            const string prefix = "some avg10=";
+            if (line == null || !line.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                return double.NaN;
+            }
+
+            var number = line.AsSpan(prefix.Length);
+            var end = number.IndexOf(' ');
+            return double.TryParse(end < 0 ? number : number[..end], NumberStyles.AllowDecimalPoint,
+                CultureInfo.InvariantCulture, out var value) ? value : double.NaN;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     /// <summary>

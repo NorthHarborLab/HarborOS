@@ -83,13 +83,7 @@ internal sealed partial class MediaEngine
             {
                 throw new InvalidDataException();
             }
-            var name = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
-            await using var file = new FileStream(name, new FileStreamOptions
-            {
-                Mode = FileMode.CreateNew, Access = FileAccess.ReadWrite, Share = FileShare.Read,
-                UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
-            });
-            File.Delete(name);
+            await using var file = AnonymousMedia();
             await file.WriteAsync(bytes, ct);
             for (long pos = bytes.Length; pos < size; pos += Chunk)
             {
@@ -126,7 +120,8 @@ internal sealed partial class MediaEngine
             (risk, text) = await DetectFrameAsync(models, job.Account, bytes, type, options, ct);
         }
         await ReadAsync(path + "info", ct);
-        await store.SavePrivacyAsync(job, risk, ct, text);
+        using var write = MediaMetrics.Time("writeMs");
+        MediaMetrics.Commit(await store.SavePrivacyAsync(job, risk, ct, text) == 1);
     }
 
     /// <summary>

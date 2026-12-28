@@ -18,6 +18,7 @@ describe("package transport", () => {
     api.request.mockResolvedValue({ status: 200, bodyText: "{}" });
   });
   afterEach(() => {
+    vi.useRealTimers();
     vi.clearAllMocks();
     vi.unstubAllGlobals();
   });
@@ -89,7 +90,7 @@ describe("package transport", () => {
       expect.objectContaining({
         method: "POST",
         path: "/photos/search",
-        body: { query: "旅行" },
+        body: { query: "旅行", requestId: expect.stringMatching(/^[0-9a-f]{32}$/) },
       }),
     );
     expect(api.send).toHaveBeenCalledOnce();
@@ -115,6 +116,132 @@ describe("package transport", () => {
     controller.abort();
     await expect(search()).rejects.toMatchObject({ name: "AbortError" });
     expect(api.send).not.toHaveBeenCalled();
+  });
+  it("recovers a missing reply using the same request id and never replays the search", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("crypto", undefined);
+    const reference = "b".repeat(32);
+    api.list.mockResolvedValueOnce([{ appId: "harbor-photos" }]);
+    api.request
+      .mockRejectedValueOnce(new TypeError("network"))
+      .mockImplementationOnce(({ path }) => ({
+        status: 200,
+        bodyText: JSON.stringify({
+          id: path.split("/").pop(),
+          tool: "media.search",
+          status: "running",
+        }),
+      }))
+      .mockImplementationOnce(({ path }) => ({
+        status: 200,
+        bodyText: JSON.stringify({
+          id: path.split("/").pop(),
+          tool: "media.search",
+          status: "succeeded",
+          expiresAtMs: Date.now() + 5000,
+          reference,
+        }),
+      }));
+    const lookup = openPhotoResults(client, "trip", new AbortController().signal);
+    await vi.advanceTimersByTimeAsync(250);
+    await lookup;
+    const id = api.request.mock.calls[0]![0].body.requestId;
+    expect(id).toMatch(/^[0-9a-f]{32}$/);
+    expect(
+      api.request.mock.calls.slice(1).map(([{ method, path, body }]) => [method, path, body]),
+    ).toEqual([
+      ["GET", "/receipts/" + id, undefined],
+      ["GET", "/receipts/" + id, undefined],
+    ]);
+    expect(api.send).toHaveBeenCalledExactlyOnceWith({
+      appId: "harbor-photos",
+      intent: "open-results",
+      payload: { reference },
+    });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it("ignores a late POST response after a successful receipt lookup", async () => {
+    vi.useFakeTimers();
+    let finish!: (result: unknown) => void;
+    api.list.mockResolvedValueOnce([{ appId: "harbor-photos" }]);
+    api.request
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      )
+      .mockImplementationOnce(({ path }) => ({
+        status: 200,
+        bodyText: JSON.stringify({
+          id: path.split("/").pop(),
+          tool: "media.search",
+          status: "succeeded",
+          expiresAtMs: Date.now() + 3000,
+          reference: "c".repeat(32),
+        }),
+      }));
+    const lookup = openPhotoResults(client, "trip", new AbortController().signal);
+    await vi.advanceTimersByTimeAsync(8000);
+    await lookup;
+    finish({ status: 200, bodyText: JSON.stringify({ reference: "d".repeat(32) }) });
+    await vi.runAllTimersAsync();
+    expect(api.request).toHaveBeenCalledTimes(2);
+    expect(api.send).toHaveBeenCalledExactlyOnceWith({
+      appId: "harbor-photos",
+      intent: "open-results",
+      payload: { reference: "c".repeat(32) },
+    });
+  });
+  it.each([
+    { status: "failed" },
+    { status: "cancelled" },
+    { id: "wrong" },
+    { tool: "file.locate" },
+    { expiresAtMs: 1 },
+    { expiresAtMs: undefined },
+    { reference: undefined },
+    { reference: "invalid" },
+  ])("rejects an unusable receipt %j", async (patch) => {
+    api.list.mockResolvedValueOnce([{ appId: "harbor-photos" }]);
+    api.request
+      .mockResolvedValueOnce({ status: 504, bodyText: "" })
+      .mockImplementationOnce(({ path }) => ({
+        status: 200,
+        bodyText: JSON.stringify({
+          id: path.split("/").pop(),
+          tool: "media.search",
+          status: "succeeded",
+          expiresAtMs: Date.now() + 5000,
+          reference: "c".repeat(32),
+          ...patch,
+        }),
+      }));
+    await expect(openPhotoResults(client, "trip", new AbortController().signal)).rejects.toThrow();
+    expect(api.request).toHaveBeenCalledTimes(2);
+    expect(api.send).not.toHaveBeenCalled();
+  });
+  it("aborts polling on window close without opening Photos", async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    api.list.mockResolvedValueOnce([{ appId: "harbor-photos" }]);
+    api.request
+      .mockResolvedValueOnce({ status: 200, bodyText: "" })
+      .mockImplementationOnce(({ path }) => ({
+        status: 200,
+        bodyText: JSON.stringify({
+          id: path.split("/").pop(),
+          tool: "media.search",
+          status: "running",
+        }),
+      }));
+    const lookup = openPhotoResults(client, "trip", controller.signal);
+    await vi.advanceTimersByTimeAsync(1);
+    controller.abort();
+    await expect(lookup).rejects.toMatchObject({ name: "AbortError" });
+    await vi.runAllTimersAsync();
+    expect(api.request).toHaveBeenCalledTimes(2);
+    expect(api.send).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
   });
   it("uses the SDK WebSocket directly", async () => {
     const socket = { url: "ws://desktop/stream" };

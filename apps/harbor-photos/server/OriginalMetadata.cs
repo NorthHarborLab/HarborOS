@@ -53,7 +53,7 @@ internal sealed partial class ImportQueue
             using var reply = await sdk.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Post,
                 $"replace/{source}/{key}", body, ct: stop);
             return JsonNode.Parse(await reply.Content.ReadAsStringAsync(stop))?.AsObject() ?? throw new InvalidDataException();
-        }, ct);
+        }, ct, input["action"]?.ToString() == "restoreWriteback" ? input : null);
     }
 }
 
@@ -137,9 +137,10 @@ internal sealed partial class PhotoStore
     /// <param name="image">从授权媒体分片读取的完整字节</param>
     /// <param name="replace">仅提交一段受限变更的文件服务调用</param>
     /// <param name="ct">交换前的取消信号</param>
+    /// <param name="recovery">为空表示写回, 非空时只执行已核验的同版本恢复</param>
     /// <returns>备份名及新指纹, 无变更时返回当前指纹</returns>
     internal async Task<JsonObject> CommitWritebackAsync(long owner, string source, string key, byte[] image,
-        Func<JsonObject, CancellationToken, Task<JsonObject>> replace, CancellationToken ct)
+        Func<JsonObject, CancellationToken, Task<JsonObject>> replace, CancellationToken ct, JsonObject? recovery = null)
     {
         var fields = await SavedFieldsAsync(owner, source, key, ct);
         if (Path.GetExtension(fields.Path).ToLowerInvariant() is not (".jpg" or ".jpeg") ||
@@ -148,7 +149,8 @@ internal sealed partial class PhotoStore
             throw new InvalidDataException();
         }
         var tags = JsonNode.Parse(fields.Tags)!.AsArray().Select(v => v!.ToString()).ToArray();
-        var patch = JpegWriteback.Patch(image, fields.Rating, fields.Caption, tags, fields.Corrected is { } instant
+        var patch = recovery != null ? await RecoveryPatchAsync(owner, fields.Asset, key, image, recovery, ct) :
+            JpegWriteback.Patch(image, fields.Rating, fields.Caption, tags, fields.Corrected is { } instant
             ? DateTimeOffset.FromUnixTimeMilliseconds(instant).ToOffset(TimeSpan.FromMinutes(fields.Offset)) : null);
         if (patch is null)
         {
@@ -163,6 +165,8 @@ internal sealed partial class PhotoStore
             {
                 throw new InvalidDataException();
             }
+            var operation = recovery?["operation"]?.ToString() ?? Guid.NewGuid().ToString("N");
+            await RecordWritebackAsync(owner, fields.Asset, key, operation, recovery != null, image.Length, patch, timeout.Token);
             // 在 SQLite 事务之外等待文件服务, 对方也会逐项复核版本, 账号和过期时间
             var row = await replace(patch, timeout.Token);
             if (row["path"]?.ToString() != fields.Path || row["key"]?.ToString() is not { Length: 64 } next ||
@@ -190,6 +194,22 @@ internal sealed partial class PhotoStore
                 {
                     throw new UnauthorizedAccessException();
                 }
+                if (await tx.ExecuteAsync(recovery == null ? """
+                    UPDATE jpeg_recovery SET phase='written',updated_key=$next,backup=$backup
+                    WHERE operation=$operation AND asset=$asset AND phase='writing'
+                    """ : """
+                    UPDATE jpeg_recovery SET phase='restored',restored_key=$next,restored_backup=$backup
+                    WHERE operation=$operation AND asset=$asset AND phase='restoring'
+                    """, p =>
+                {
+                    p.AddWithValue("$operation", operation);
+                    p.AddWithValue("$asset", fields.Asset);
+                    p.AddWithValue("$next", next);
+                    p.AddWithValue("$backup", backup);
+                }, stop) != 1)
+                {
+                    throw new InvalidDataException();
+                }
                 // 确认交换后不再受浏览器取消影响, 像素完全相同, 已有特征和人工确认仍属于同一资产
                 await tx.ExecuteAsync("""
                     PRAGMA defer_foreign_keys=ON;
@@ -211,7 +231,7 @@ internal sealed partial class PhotoStore
                 }, stop);
             }, CancellationToken.None);
             Features.Clear();
-            return new JsonObject { ["key"] = next, ["backup"] = backup };
+            return new JsonObject { ["key"] = next, ["backup"] = backup, ["operation"] = operation };
         }, timeout.Token);
     }
 }

@@ -136,10 +136,25 @@ internal sealed class Store : IDisposable
                 owner TEXT, kind TEXT, id TEXT, body TEXT, PRIMARY KEY(owner,kind,id));
             CREATE TABLE IF NOT EXISTS session_events(
                 owner TEXT, session TEXT, sequence INTEGER, body TEXT, PRIMARY KEY(owner,session,sequence));
+            UPDATE documents SET body=json_set(body,'$.status','failed','$.reason','server_restarted','$.finishedAt',strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+                WHERE kind='operation' AND json_extract(body,'$.status')='running';
+            UPDATE documents SET body=json_remove(body,'$.reference','$.summary','$.workspace','$.workspaceCreated')
+                WHERE kind='operation' AND json_extract(body,'$.expiresAtMs')<=unixepoch('subsec')*1000;
             UPDATE documents SET body=json_set(body,'$.status','interrupted','$.lastError','server_restarted')
                 WHERE kind='session' AND json_extract(body,'$.status')='running';
             """);
     }
+
+    /// <summary>
+    /// 交付时发现结果过期或工作区已失权, 清除短期字段并保留去重记录和终态
+    /// </summary>
+    /// <param name="owner">任务所属账号</param>
+    /// <param name="id">已核实的逻辑任务号</param>
+    internal void DiscardOperationResult(string owner, string id) =>
+        Execute("""
+            UPDATE documents SET body=json_remove(body,'$.reference','$.summary','$.workspace','$.workspaceCreated')
+            WHERE owner=@p0 AND kind='operation' AND id=@p1
+            """, owner, id);
 
     /// <summary>
     /// 执行参数化命令并读取首列中的文档

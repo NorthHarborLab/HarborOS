@@ -3,10 +3,12 @@ import { fileURLToPath } from "node:url";
 import vue from "@vitejs/plugin-vue";
 import { defineConfig } from "vite";
 import { desktopAliases, isolationHeaders } from "../../vite.shared";
+import { storeIcons } from "./storeIcons";
 export default defineConfig({
   root: fileURLToPath(new URL(".", import.meta.url)),
   plugins: [
     vue(),
+    storeIcons(),
     {
       name: "isolate-package-assets",
       configureServer(server) {

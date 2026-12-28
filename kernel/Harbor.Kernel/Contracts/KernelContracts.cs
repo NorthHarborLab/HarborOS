@@ -62,6 +62,7 @@ public sealed record KernelErrorResponse(
 [JsonSerializable(typeof(HarborRepositoryPackageItemDto))]
 [JsonSerializable(typeof(HarborRepositoryIndexDto))]
 [JsonSerializable(typeof(InstallSourcePackageInput))]
+[JsonSerializable(typeof(SourceDownloadDto))]
 [JsonSerializable(typeof(UpdateProfileRequest))]
 [JsonSerializable(typeof(ProfileResponse))]
 [JsonSerializable(typeof(UploadAvatarRequest))]

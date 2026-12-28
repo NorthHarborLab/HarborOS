@@ -44,7 +44,8 @@ internal static class Program
         var app = builder.Build();
         foreach (var route in new[]
         {
-            "GET sources/snapshot", "POST sources/snapshot", "GET libraries", "GET libraries/{id}", "POST library-reviews/{id}", "GET places", "GET entries", "GET tree", "GET properties", "POST calculate-size", "GET content", "PUT content",
+            "POST discovery/query", "POST discovery/reveal",
+            "GET sources/snapshot", "POST sources/snapshot", "GET libraries", "GET libraries/{id}", "POST library-reviews/{id}", "GET library-recovery", "GET places", "GET entries", "GET tree", "GET properties", "POST calculate-size", "GET content", "PUT content",
             "POST directories", "POST rename", "POST copy", "POST move", "POST permissions", "POST delete",
             "GET delete-jobs", "GET delete-jobs/{id}", "GET trash", "GET trash/policy", "PUT trash/policy",
             "POST trash/restore", "POST trash/purge", "GET index/status", "POST index/scan", "PUT index/ignore-rules",
@@ -147,7 +148,7 @@ internal static class Program
             HostLocalFileExecutor.ActivePrivacyExclusions.Value = FileIndex.LoadPrivacyExclusions(caller.AccountId, LinuxAccounts.Home(caller));
             try
             {
-                if (action is "libraries" or "libraries/{id}" or "library-reviews/{id}")
+                if (action is "libraries" or "libraries/{id}" or "library-reviews/{id}" or "library-recovery")
                 {
                     if (caller.AccountId <= 0 || !req.Headers.ContainsKey(HarborAppHost.HeaderTraceId))
                     {
@@ -155,10 +156,20 @@ internal static class Program
                     }
                     ctx.Response.Headers.CacheControl = "no-store";
                     var library = new FileApi(caller, req, body, english);
-                    var page = action == "library-reviews/{id}"
-                        ? await library.ReviewLibraryAsync(SdkClient!, req, ctx.RequestAborted)
-                        : await library.LibrariesAsync(SdkClient!, ctx.RequestAborted);
+                    var page = action switch
+                    {
+                        "library-reviews/{id}" => await library.ReviewLibraryAsync(SdkClient!, ctx.RequestAborted),
+                        "library-recovery" => await library.PendingReviewAsync(SdkClient!, ctx.RequestAborted),
+                        _ => await library.LibrariesAsync(SdkClient!, ctx.RequestAborted)
+                    };
                     await page.ExecuteAsync(ctx);
+                    return;
+                }
+                if (action is "discovery/query" or "discovery/reveal")
+                {
+                    ctx.Response.Headers.CacheControl = "no-store";
+                    var discovered = FileDiscovery.Handle(caller, req, action, body, ctx.RequestAborted);
+                    await FileApi.Json(discovered).ExecuteAsync(ctx);
                     return;
                 }
                 if (action == "sources/snapshot")
@@ -255,7 +266,7 @@ internal static class Program
         {
             var (status, code, zh, en) = ex switch
             {
-                HarborSdkException or HttpRequestException when action is "libraries" or "libraries/{id}" or "library-reviews/{id}" =>
+                HarborSdkException or HttpRequestException when action is "libraries" or "libraries/{id}" or "library-reviews/{id}" or "library-recovery" =>
                     (503, "library_unavailable", "无法访问文件库", "File library unavailable"),
                 FileFault f => (f.StatusCode, f.ErrorCode, f.Message, f.ErrorCode switch
                 {

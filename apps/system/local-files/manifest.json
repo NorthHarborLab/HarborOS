@@ -3,7 +3,7 @@
   "id": "local-files",
   "name": "文件管理",
   "description": "管理宿主机文件、归档解压与已挂载对象存储桶",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "icon": "harbor:local-files",
   "webEntry": "index.html",
   "defaultSize": { "width": 1200, "height": 760 },
@@ -39,6 +39,17 @@
     }
   ],
   "services": [
+    {
+      "id": "discovery",
+      "name": "受控文件检索",
+      "pathPrefix": "/discovery",
+      "requiredCapability": "service.local-files.discovery",
+      "description": "限前台授权目录的文件检索和定位",
+      "locales": {
+        "zh-CN": { "name": "受控文件检索", "description": "限前台授权目录的文件检索和定位" },
+        "en-US": { "name": "Scoped file search", "description": "Find and locate files in an explicitly granted folder" }
+      }
+    },
     {
       "id": "sources",
       "name": "后台目录索引",

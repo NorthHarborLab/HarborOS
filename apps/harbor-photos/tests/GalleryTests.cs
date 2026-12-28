@@ -56,7 +56,7 @@ public sealed class GalleryTests
                 {
                     ["source"] = "a", ["key"] = key, ["faces"] = new JsonArray((JsonNode)new JsonObject
                     {
-                        ["descriptor"] = vector, ["crop"] = new JsonArray(0d, 0d, 0.5d, 0.5d)
+                        ["descriptor"] = vector, ["quality"] = 80, ["review"] = false, ["crop"] = new JsonArray(0d, 0d, 0.5d, 0.5d)
                     }),
                     ["scene"] = "sky", ["place"] = "31.2°N 121.5°E"
                 };

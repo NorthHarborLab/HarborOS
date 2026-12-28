@@ -3,7 +3,6 @@ import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { Download, Pause, ScanText, Search, Upload, RefreshCw } from "lucide-vue-next";
 import { identity, request, useLibrary, type Asset } from "./library";
 import {
-  categories,
   downloadModel,
   modelSize,
   modelStatus,
@@ -13,6 +12,7 @@ import {
 } from "./semantic";
 import { screenMedia } from "./display-filter";
 import MediaView from "./MediaView.vue";
+import ModelCatalog from "./ModelCatalog.vue";
 
 const emit = defineEmits<{ open: [item: Asset, results: Asset[]]; changed: [] }>();
 const lib = useLibrary(),
@@ -53,7 +53,47 @@ const busy = ref(false),
   progress = ref(""),
   error = ref(""),
   query = ref("");
-const confirm = ref<"disable" | "remove" | "discard">();
+const changes = computed(() => ({
+  rebuild: {
+    label: t("重建索引", "Rebuild index"),
+    detail: t(
+      "后台重新分析授权照片，期间仍可搜图。新索引会额外占用一份向量存储空间。",
+      "Search stays available while authorized photos are indexed again. This requires space for a second index.",
+    ),
+  },
+  activate: {
+    label: t("切换到新索引", "Use new index"),
+    detail: t("切换后保留旧索引，可以回退。", "Keep the old index for rollback."),
+  },
+  rollback: {
+    label: t("回退到旧索引", "Roll back"),
+    detail: t(
+      "恢复旧索引并移除新索引，新增照片将自动补算。",
+      "Restore the previous index and remove the new one. New photos will be indexed again.",
+    ),
+  },
+  cancelRebuild: {
+    label: t("取消重建", "Cancel rebuild"),
+    detail: t(
+      "放弃本次进度并保留当前索引。",
+      "Discard the unfinished rebuild and keep the current index.",
+    ),
+  },
+  dropBackup: {
+    label: t("删除旧索引", "Delete old index"),
+    detail: t(
+      "释放旧索引占用的空间。删除后无法回退。",
+      "Reclaim the space used by the old index. You will no longer be able to roll back.",
+    ),
+  },
+}));
+type IndexAction = keyof typeof changes.value;
+const confirm = ref<"disable" | "remove" | "discard" | IndexAction>();
+const change = computed(() =>
+  confirm.value && confirm.value in changes.value
+    ? changes.value[confirm.value as IndexAction]
+    : undefined,
+);
 type Hit = { id: string; name: boolean; text: boolean; image: boolean };
 const ranked = shallowRef<Hit[]>();
 const blend = ref(true);
@@ -69,7 +109,7 @@ const reasons = computed(
       }),
     ),
 );
-const category = ref<number>();
+const category = ref<string>();
 const page = ref(0);
 const eligible = computed(
   () =>
@@ -79,16 +119,23 @@ const eligible = computed(
     ).items,
 );
 const labels = computed(() => {
-  const counts = new Map<number, number>();
-  for (const item of eligible.value)
-    if (item.category != null) counts.set(item.category, (counts.get(item.category) ?? 0) + 1);
-  return categories
-    .map(([zh, en], id) => ({ name: t(zh, en), id, count: counts.get(id) ?? 0 }))
-    .filter((x) => x.count);
+  const counts = new Map<string, { id: string; name: string; count: number }>();
+  for (const item of eligible.value) {
+    for (const label of item.scenes ?? []) {
+      const entry = counts.get(label.key) ?? {
+        id: label.key,
+        name: t(label.zh, label.en),
+        count: 0,
+      };
+      entry.count++;
+      counts.set(label.key, entry);
+    }
+  }
+  return [...counts.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 });
 const results = computed(() => {
   if (category.value !== undefined)
-    return eligible.value.filter((x) => x.category === category.value);
+    return eligible.value.filter((x) => x.scenes?.some((label) => label.key === category.value));
   const selected = new Map(eligible.value.map((x) => [identity(x), x]));
   return ranked.value?.flatMap(({ id }) => selected.get(id) ?? []) ?? [];
 });
@@ -110,14 +157,22 @@ async function update(name = "status") {
   error.value = "";
   failure.value = undefined;
   try {
-    state.value = modelStatus(await action(name));
-    if (!state.value?.enabled) reset();
+    state.value = modelStatus(
+      await action(name, name in changes.value ? { ticket: state.value?.index?.ticket } : {}),
+    );
+    if (!state.value.enabled || name !== "status") reset();
     if (name !== "status") emit("changed");
   } catch {
-    error.value = t(
-      "无法读取或启用本地模型，请检查导入文件、可用内存和目录权限。",
-      "Check the model file, available memory and folder access.",
-    );
+    error.value =
+      name in changes.value
+        ? t(
+            "索引尚未就绪或状态已变更，请刷新进度后重试。",
+            "Index unavailable or outdated. Refresh progress and try again.",
+          )
+        : t(
+            "无法读取或启用本地模型，请检查导入文件、可用内存和目录权限。",
+            "Check the model file, available memory and folder access.",
+          );
   } finally {
     busy.value = false;
   }
@@ -195,8 +250,8 @@ async function search() {
     emit("changed");
   } catch {
     error.value = t(
-      "检索失败，请刷新模型状态和目录授权。",
-      "Check the model and folder access, then retry.",
+      "中文搜图不可用，请检查模型和目录授权。仍可使用相册顶部搜索框查找名称和文字。",
+      "Check the model and folder access. You can still search names and text from the main search box.",
     );
   } finally {
     busy.value = false;
@@ -288,13 +343,63 @@ async function search() {
             )
           }}
         </label>
-        <div class="row">
-          <small
-            >{{ t("已加载的索引照片", "Indexed photos loaded") }} · {{ eligible.length }}</small
+        <div v-if="state.index" class="row">
+          <small role="status">
+            {{
+              state.index.phase === "building"
+                ? t("新索引进度", "Rebuild progress")
+                : t("已索引照片", "Indexed photos")
+            }}
+            · {{ state.index.ready }} / {{ state.index.total }}
+          </small>
+          <button
+            class="link"
+            :disabled="busy"
+            @click="
+              update();
+              emit('changed');
+            "
           >
-          <button class="link" :disabled="busy" @click="emit('changed')">
             <RefreshCw />{{ t("刷新进度", "Refresh progress") }}
           </button>
+        </div>
+        <small v-if="state.index?.unreadable">
+          {{ t("无法解码的照片", "Undecodable photos") }} · {{ state.index.unreadable }}
+          {{
+            t(
+              "张，不计入进度。可在后台索引设置中重试。",
+              "Excluded from progress after repeated failures. Retry in index settings.",
+            )
+          }}
+        </small>
+        <div v-if="state.index && !confirm" class="row">
+          <button
+            v-if="state.index.phase === 'active'"
+            :disabled="busy"
+            @click="confirm = 'rebuild'"
+          >
+            {{ changes.rebuild.label }}
+          </button>
+          <template v-if="state.index.phase === 'building'">
+            <button
+              class="primary"
+              :disabled="busy || !state.index.total || state.index.ready !== state.index.total"
+              @click="confirm = 'activate'"
+            >
+              {{ changes.activate.label }}
+            </button>
+            <button :disabled="busy" @click="confirm = 'cancelRebuild'">
+              {{ changes.cancelRebuild.label }}
+            </button>
+          </template>
+          <template v-if="state.index.phase === 'backup'">
+            <button :disabled="busy" @click="confirm = 'rollback'">
+              {{ changes.rollback.label }}
+            </button>
+            <button :disabled="busy" @click="confirm = 'dropBackup'">
+              {{ changes.dropBackup.label }}
+            </button>
+          </template>
         </div>
         <small v-if="!lib.sources.some((x) => x.derive && x.media && x.preview)">{{
           t(
@@ -350,11 +455,15 @@ async function search() {
           </div>
         </template>
       </template>
-      <div class="row" v-if="!confirm && !downloading && (state.installed || state.offset)">
+      <div
+        class="row"
+        v-if="!confirm && !downloading && (state.installed || state.offset || state.enabled)"
+      >
         <button v-if="state.enabled" class="link" :disabled="busy" @click="confirm = 'disable'">
           {{ t("关闭并清除索引", "Disable and clear index") }}
         </button>
         <button
+          v-if="state.installed || state.offset"
           class="link"
           :disabled="busy"
           @click="confirm = state.installed ? 'remove' : 'discard'"
@@ -368,24 +477,28 @@ async function search() {
       </div>
       <div class="row" v-else-if="confirm">
         <small>{{
-          !state.installed
-            ? t(
-                "清除后需从头下载或导入。",
-                "Clearing the file resets download and import progress.",
-              )
-            : t(
-                "将清除中文搜图的全部特征和建议，原件与手动标签保留。",
-                "This clears search features and suggestions. Originals and manual tags stay intact.",
-              )
+          change
+            ? change.detail
+            : confirm === "discard"
+              ? t(
+                  "清除后需从头下载或导入。",
+                  "Clearing the file resets download and import progress.",
+                )
+              : t(
+                  "将清除中文搜图的全部特征和建议，原件与手动标签保留。",
+                  "This clears search features and suggestions. Originals and manual tags stay intact.",
+                )
         }}</small>
         <button @click="confirm = undefined">{{ t("取消", "Cancel") }}</button>
         <button @click="update(confirm)">
           {{
-            !state.installed
-              ? t("确认清除", "Clear file")
-              : confirm === "remove"
-                ? t("确认移除模型和索引", "Remove model and index")
-                : t("确认清除索引", "Clear index")
+            change
+              ? change.label
+              : confirm === "discard"
+                ? t("确认清除", "Clear file")
+                : confirm === "remove"
+                  ? t("确认移除模型和索引", "Remove model and index")
+                  : t("确认清除索引", "Clear index")
           }}
         </button>
       </div>
@@ -395,6 +508,7 @@ async function search() {
       {{ t("重试", "Retry") }}
     </button>
   </details>
+  <ModelCatalog :revision="[state?.installed, state?.enabled, downloading].join()" />
 </template>
 <style scoped>
 .semantic {

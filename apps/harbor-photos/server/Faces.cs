@@ -47,7 +47,7 @@ internal sealed partial class PhotoStore
         var candidates = await tx.QueryListAsync("""
             SELECT person,descriptor FROM (
               SELECT x.person,x.descriptor,row_number() OVER (
-                PARTITION BY person ORDER BY confirmed DESC,asset DESC,face
+                PARTITION BY person ORDER BY confirmed DESC,quality DESC,asset DESC,face
               ) AS rank
               FROM face_matches x JOIN people p ON p.id=x.person
               JOIN visible_assets a ON a.asset_id=x.asset JOIN sources s ON s.id=a.source
@@ -103,21 +103,27 @@ internal sealed partial class PhotoStore
             var nearest = ranks.OrderBy(r => r.Value).Take(2).ToArray();
             // 同框的相近面孔与疑似误检不得直接沿用已命名身份
             var suggested = nearest.FirstOrDefault().Key;
-            var review = recheck || data["review"]?.GetValue<bool>() == true;
+            var quality = data["quality"]?.GetValue<int>() ?? 0;
+            if (quality is < 0 or > 100)
+            {
+                throw new ArgumentException();
+            }
+            var review = recheck || quality == 0 || data["review"]?.GetValue<bool>() != false;
             var confident = suggested is not null && nearest[0].Value < 0.48f * 0.48f &&
                 (nearest.Length == 1 || MathF.Sqrt(nearest[1].Value) - MathF.Sqrt(nearest[0].Value) > 0.04f) &&
                 !review && assigned.Add(suggested);
             var person = confident ? suggested! : Guid.NewGuid().ToString("N");
             await tx.ExecuteAsync("""
                 INSERT OR IGNORE INTO people(id,account) VALUES($person,$account);
-                INSERT INTO face_matches(face,asset,person,model,descriptor,crop,suggestion,detector,review)
-                  VALUES($face,$asset,$person,$model,$vector,$crop,$suggestion,$detector,$review);
+                INSERT INTO face_matches(face,asset,person,model,descriptor,crop,suggestion,detector,review,quality)
+                  VALUES($face,$asset,$person,$model,$vector,$crop,$suggestion,$detector,$review,$quality);
                 """, p =>
             {
                 p.AddWithValue("$face", Guid.NewGuid().ToString("N"));
                 p.AddWithValue("$person", person);
                 p.AddWithValue("$detector", detector);
-                p.AddWithValue("$review", review);
+                p.AddWithValue("$review", review || !confident && suggested != null);
+                p.AddWithValue("$quality", quality);
                 p.AddWithValue("$account", account);
                 p.AddWithValue("$asset", asset);
                 p.AddWithValue("$model", model);

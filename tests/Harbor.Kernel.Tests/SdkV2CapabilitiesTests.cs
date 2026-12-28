@@ -120,13 +120,16 @@ public sealed class SdkV2CapabilitiesTests : IAsyncDisposable
         Assert.Contains("harbor-apiman", allowed);
 
         var opsDb = _app.Services.GetRequiredKeyedService<SqliteDatabase>("Ops");
+        var coreDb = _app.Services.GetRequiredService<SqliteDatabase>();
+        var userId = await coreDb.QueryScalarInt64Async("SELECT id FROM accounts WHERE username='owner'");
         await opsDb.ExecuteWriteAsync(
-            "INSERT INTO sdk_app_tasks(task_id,app_id,account_id,title,status,progress,message,cancellable,cancel_requested,created_at_ms,updated_at_ms) VALUES($id,$app,1,$title,'running',42.5,'pulling',1,0,100,100)",
+            "INSERT INTO sdk_app_tasks(task_id,app_id,account_id,title,status,progress,message,cancellable,cancel_requested,created_at_ms,updated_at_ms) VALUES($id,$app,$owner,$title,'running',42.5,'pulling',1,0,100,100),('harbor-docker:other',$app,42,'hidden','running',0,NULL,1,0,1,1)",
             p =>
             {
                 p.AddWithValue("$id", "harbor-docker:pull-1");
                 p.AddWithValue("$app", "harbor-docker");
                 p.AddWithValue("$title", "Pull nginx");
+                p.AddWithValue("$owner", userId);
             });
 
         using var tasksResp = await _client.GetAsync("system/app-tasks");
@@ -134,13 +137,15 @@ public sealed class SdkV2CapabilitiesTests : IAsyncDisposable
         var tasksBody = await tasksResp.Content.ReadAsStringAsync();
         Assert.Contains("harbor-docker:pull-1", tasksBody, StringComparison.Ordinal);
 
+        Assert.DoesNotContain("hidden", tasksBody, StringComparison.Ordinal);
+        using var denied = await _client.PostAsync("system/app-tasks/harbor-docker:other/cancel", null);
+        Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
         using var cancelResp = await _client.PostAsync("system/app-tasks/harbor-docker:pull-1/cancel", null);
         Assert.Equal(HttpStatusCode.NoContent, cancelResp.StatusCode);
         var cancelFlag = await opsDb.QueryScalarInt64Async("SELECT cancel_requested FROM sdk_app_tasks WHERE task_id='harbor-docker:pull-1'");
         Assert.Equal(1L, cancelFlag);
 
         var opts = _app.Services.GetRequiredService<KernelOptions>();
-        var coreDb = _app.Services.GetRequiredService<SqliteDatabase>();
         var supervisor = _app.Services.GetRequiredService<AppProcessSupervisor>();
         Assert.NotNull(opts);
         Assert.NotNull(coreDb);

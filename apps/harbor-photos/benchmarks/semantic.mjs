@@ -132,7 +132,7 @@ export function rankReport(rows) {
     ),
   };
 }
-function decode(root, file, seen) {
+export function decode(root, file, seen) {
   const path = realpathSync(join(root, file));
   const local = relative(root, path);
   check(!local.startsWith("..") && !isAbsolute(local) && !seen.has(path));

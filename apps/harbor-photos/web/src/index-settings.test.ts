@@ -1,6 +1,12 @@
 import { ref } from "vue";
 import { describe, expect, it, vi } from "vitest";
-import { indexStages, initialSettings, parseIndexSettings, useIndexDraft } from "./index-settings";
+import {
+  pipelineStats,
+  indexStages,
+  initialSettings,
+  parseIndexSettings,
+  useIndexDraft,
+} from "./index-settings";
 
 describe("background indexing progress", () => {
   it("reports each enabled stage using its own eligible media count", () => {
@@ -149,4 +155,23 @@ describe("background indexing limits", () => {
       expect(editor.valid.value).toBe(true);
     }
   });
+});
+
+it("keeps runtime counters separate from user settings and ignores invalid samples", () => {
+  expect(pipelineStats(initialSettings)).toBeUndefined();
+  const stats = pipelineStats({
+    pipeline: {
+      permitPause: { active: true, count: 2, ms: 1750 },
+      classification: { attempts: 2, committed: 1, workMs: 321, cancelled: 1, modelReuses: 1 },
+      thumbnail: { attempts: 0, committed: -1, modelStarts: "8" },
+    },
+  });
+  expect(stats).toMatchObject({ blocked: true, pauses: 2, seconds: 2 });
+  expect(stats?.stage.classified).toMatchObject({
+    averageMs: 161,
+    cancelled: 1,
+    committed: 1,
+    reused: 1,
+  });
+  expect(stats?.stage.thumbs).toMatchObject({ averageMs: 0, committed: 0, starts: 0 });
 });

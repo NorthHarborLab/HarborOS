@@ -109,7 +109,7 @@ public sealed class ShareTests
     {
         var photo = JsonNode.Parse("""
             {"path":"Trips/A.JPG","scene":"sky","modified":1704042000000,"tags":["旅行"],"favorite":true,
-              "placeName":"上海","people":[{"name":"张三","alias":"小张"}],
+              "placeName":"上海","people":[{"name":"张三","alias":"小张","publication":"person"}],
               "detail":{"camera":"My Camera","lens":"50mm","rating":4,"ocr":"Paris","caption":"冬日"}}
             """)!.AsObject();
         Assert.True(new SharedRule("""★ tag:旅行 camera:"my camera" lens:50 person:小张 -person:王五 scene:蓝天 rating:4""", "UTC").Matches(photo));
@@ -120,5 +120,10 @@ public sealed class ShareTests
         Assert.False(new SharedRule("type:video", "UTC").Matches(photo));
         Assert.False(new SharedRule("rating:5", "UTC").Matches(photo));
         Assert.False(new SharedRule("", "UTC").Matches(photo));
+        foreach (var state in new[] { "single", "review", "ignored", "hidden" })
+        {
+            photo["people"]![0]!["publication"] = state;
+            Assert.False(new SharedRule("person:小张", "UTC").Matches(photo));
+        }
     }
 }

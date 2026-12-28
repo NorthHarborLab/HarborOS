@@ -190,13 +190,15 @@ internal sealed class KernelEventBus
     /// <param name="accountId">可选触发账号标识</param>
     /// <param name="isKernelInternal">是否为内核内部发射器</param>
     /// <param name="ct">取消令牌</param>
+    /// <param name="operationId">MCP 发布操作号, 其他事件为空</param>
+    /// <param name="digest">与操作号匹配的完整输入摘要</param>
     /// <returns>系统分配的单调事件序号</returns>
     internal async Task<long> PublishAsync(
         string appId,
         HarborSdkEventPublishRequest input,
         long accountId = 0,
         bool isKernelInternal = false,
-        CancellationToken ct = default)
+        CancellationToken ct = default, string? operationId = null, string? digest = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(appId);
         ArgumentNullException.ThrowIfNull(input);
@@ -219,6 +221,22 @@ internal sealed class KernelEventBus
         {
             var id = await opsDb.ExecuteInWriteTransactionAsync(async (session, token) =>
             {
+                if (operationId != null)
+                {
+                    var prior = await session.QuerySingleOrDefaultAsync("""
+                        SELECT digest,sequence FROM mcp_published_events
+                        WHERE app_id=$app AND account_id=$account AND operation_id=$op
+                        """, row => (Digest: row.GetString(0), Id: row.GetInt64(1)), p =>
+                    {
+                        p.AddWithValue("$app", appId);
+                        p.AddWithValue("$account", accountId);
+                        p.AddWithValue("$op", operationId);
+                    }, token);
+                    if (prior.Id > 0)
+                    {
+                        return prior.Digest == digest ? -prior.Id : throw new UnauthorizedAccessException();
+                    }
+                }
                 await session.ExecuteAsync("""
                     INSERT INTO os_event_log(topic, publisher_app_id, account_id, payload_json, created_at_ms)
                     VALUES($topic, $app, $account, $payload, $now);
@@ -231,10 +249,29 @@ internal sealed class KernelEventBus
                     p.AddWithValue("$now", now);
                 }, token).ConfigureAwait(false);
                 var sequence = await session.QueryScalarInt64Async("SELECT last_insert_rowid();", cancellationToken: token);
+                if (operationId != null)
+                {
+                    await session.ExecuteAsync("""
+                        INSERT INTO mcp_published_events(app_id,account_id,operation_id,digest,sequence)
+                        VALUES($app,$account,$op,$digest,$seq)
+                        """, p =>
+                    {
+                        p.AddWithValue("$app", appId);
+                        p.AddWithValue("$account", accountId);
+                        p.AddWithValue("$op", operationId);
+                        p.AddWithValue("$digest", digest ?? throw new ArgumentException(nameof(digest)));
+                        p.AddWithValue("$seq", sequence);
+                    }, token);
+                }
                 await session.ExecuteAsync("DELETE FROM os_event_log WHERE sequence <= $before",
                     p => p.AddWithValue("$before", sequence - 65536), token);
                 return sequence;
             }, ct).ConfigureAwait(false);
+            if (id < 0)
+            {
+                // 已发布的操作返回旧序号, 不向实时订阅者再次广播
+                return -id;
+            }
             created = new HarborSdkEvent(id, topic, input.PayloadJson, appId, now);
         }
         else

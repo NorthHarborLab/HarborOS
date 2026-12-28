@@ -2,6 +2,8 @@
 import { ref } from "vue";
 import { request, useLibrary } from "./library";
 type Profile = { detector: "tiny" | "ssd"; revision: number; enabled: boolean; paused: boolean };
+const emit = defineEmits<{ rebuilt: [] }>();
+const confirm = ref(false);
 const t = useLibrary().t;
 const model = ref<Profile>();
 const busy = ref(false),
@@ -10,12 +12,19 @@ async function change(next?: string) {
   if (busy.value) return;
   failed.value = false;
   busy.value = true;
+  confirm.value = false;
   try {
     model.value = JSON.parse(
-      next
-        ? await request("/face-model", "POST", { detector: next, revision: model.value?.revision })
-        : await request("/face-model"),
+      next === "rebuild"
+        ? await request("/face-model", "POST", { rebuild: true, revision: model.value?.revision })
+        : next
+          ? await request("/face-model", "POST", {
+              detector: next,
+              revision: model.value?.revision,
+            })
+          : await request("/face-model"),
     );
+    if (next === "rebuild") emit("rebuilt");
   } catch {
     failed.value = true;
   } finally {
@@ -61,6 +70,21 @@ async function change(next?: string) {
       <button v-else @click="change('tiny')">
         {{ t("回退至 Tiny Face Detector", "Roll back to Tiny Face Detector") }}
       </button>
+      <button v-if="model.enabled && !confirm" @click="confirm = true">
+        {{ t("重算自动人脸", "Reanalyze faces") }}
+      </button>
+      <template v-if="confirm">
+        <p>
+          {{
+            t(
+              "重新检查允许后台处理的照片。未确认的自动结果在重算期间将移入复核区，人工修改和标注会保留。",
+              "Recheck photos with background access. Unconfirmed automatic matches move to review during analysis. Your edits and annotations stay intact.",
+            )
+          }}
+        </p>
+        <button @click="confirm = false">{{ t("取消", "Cancel") }}</button>
+        <button @click="change('rebuild')">{{ t("确认重算", "Reanalyze") }}</button>
+      </template>
     </template>
   </details>
 </template>

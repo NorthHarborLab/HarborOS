@@ -11,9 +11,19 @@ namespace Harbor.Photos.Server;
 internal sealed partial class ClipModel
 {
     /// <summary>
+    /// 固定下载和离线导入共用的上游版本
+    /// </summary>
+    internal const string Revision = "f26904860903e70e050b8f48255e5f48401816e9";
+
+    /// <summary>
+    /// 模型目录展示的固定上游项目
+    /// </summary>
+    internal const string Repository = "https://huggingface.co/Xenova/chinese-clip-vit-base-patch16";
+
+    /// <summary>
     /// 固定提交的模型地址, 与离线准备脚本使用同一版本
     /// </summary>
-    private const string Origin = "https://huggingface.co/Xenova/chinese-clip-vit-base-patch16/resolve/f26904860903e70e050b8f48255e5f48401816e9/";
+    private const string Origin = Repository + "/resolve/" + Revision + "/";
 
     /// <summary>
     /// 词表在完整文件中占用的前缀字节数, 权重范围需扣除此值
@@ -24,6 +34,27 @@ internal sealed partial class ClipModel
     /// 模型门内登记正在下载的账号, 避免重复请求或导入与移除交错
     /// </summary>
     private readonly HashSet<long> downloads = [];
+
+    /// <summary>
+    /// 在安装和移除使用的同一互斥门内核对私有模型, 仅报告本账号已提交的整片断点
+    /// </summary>
+    /// <param name="account">已认证的账号</param>
+    /// <param name="ct">请求取消信号</param>
+    /// <returns>制品状态, 续传偏移量和下载进行标记</returns>
+    internal async Task<(string Status, long Offset, bool Downloading)> InspectArtifactAsync(long account, CancellationToken ct)
+    {
+        await gate.WaitAsync(ct);
+        try
+        {
+            var status = await ModelCatalog.InspectAsync(Location(account), Length, Model, ct);
+            var offset = Offset(account);
+            return (status == "missing" && offset > 0 ? "partial" : status, offset, downloads.Contains(account));
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
 
     /// <summary>
     /// 由已认证的窗口按断点推进至多四兆字节, 保留此前完整分片, 不改变启用状态

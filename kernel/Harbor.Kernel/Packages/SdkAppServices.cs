@@ -239,14 +239,32 @@ public sealed partial class KernelSdkSocketHost
         }
 
         var upstreamCaller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
-        if (serviceId == "media-search")
+        if (targetAppId == "local-files" && serviceId == "discovery")
         {
-            if (ctx.Features.Get<MediaRequest>() is not { } binding || upstreamCaller?.AccountId != binding.Account ||
-                requiredCapability != $"service.{targetAppId}.media-search" || subPath != "search")
+            if (ctx.Features.Get<SourceScope>() is null || upstreamCaller is null ||
+                requiredCapability != "service.local-files.discovery" || subPath != "query")
             {
                 return Error(ctx, 403, "app_access_denied");
             }
             upstreamCaller = upstreamCaller with { SudoActive = false, IsAdmin = false };
+        }
+        if (serviceId == "media-search")
+        {
+            if (ctx.Features.Get<MediaRequest>() is not { } binding || upstreamCaller?.AccountId != binding.Account ||
+                requiredCapability != "service.harbor-photos.media-search" || targetAppId != "harbor-photos" ||
+                subPath != binding.Route || subPath is not ("search" or "query") || !HttpMethods.IsPost(ctx.Request.Method) ||
+                ctx.Request.QueryString.HasValue || ctx.WebSockets.IsWebSocketRequest)
+            {
+                return Error(ctx, 403, "app_access_denied");
+            }
+            upstreamCaller = upstreamCaller with { SudoActive = false, IsAdmin = false };
+        }
+        if (upstreamCaller is { AccountId: > 0 } &&
+            (serviceId == "media-search" || targetAppId == "local-files" && serviceId == "discovery"))
+        {
+            // 经过绑定验证的主动检索与浏览优先, 不将定时状态查询或后台服务当作前台输入。
+            tidalGate.PrioritizeForeground();
+            await ReportPressureAsync(true, "foreground", ct);
         }
         if (requiredCapability == LibraryCapability)
         {

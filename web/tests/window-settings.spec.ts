@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { installSession, json, modulePort } from "./helpers/session";
+import { directCall } from "./helpers/sdk";
+import { installSession, json, modulePort, primary, fixtureCatalog } from "./helpers/session";
 
 const packageOrigin = `http://127.0.0.1:${modulePort(5681)}`;
 
@@ -39,6 +40,7 @@ window.addEventListener("message", (event) => {
   if (!msg || msg.channel !== "harbor.desktop.v1") return;
   if (!handshaken && msg.kind === "response" && readyIds.has(msg.requestId) && msg.ok) {
     handshaken = true;
+    document.body.dataset.ready = "true";
     clearInterval(timer);
     send("window.setSettings", { enabled: true, active: false, label: "示例设置" });
   }
@@ -60,6 +62,7 @@ window.addEventListener("message", (event) => {
   if (!msg || msg.channel !== "harbor.desktop.v1") return;
   if (!handshaken && msg.kind === "response" && readyIds.has(msg.requestId) && msg.ok) {
     handshaken = true;
+    document.body.dataset.ready = "true";
     clearInterval(timer);
   }
 });
@@ -82,7 +85,7 @@ test("titlebar settings button appears only for apps that enable it and dispatch
       description: "测试标题栏设置",
       icon: "Settings",
       version: "1.0.0",
-      entryUrl: `${packageOrigin}/packages/with-settings/1.0.0/index.html`,
+      entryUrl: `http://127.0.0.1:5681/packages/with-settings/1.0.0/index.html`,
       protocolVersion: 1,
       permissions: [],
       defaultSize: { width: 640, height: 420 },
@@ -96,7 +99,7 @@ test("titlebar settings button appears only for apps that enable it and dispatch
       description: "不应显示标题栏设置按钮",
       icon: "FileText",
       version: "1.0.0",
-      entryUrl: `${packageOrigin}/packages/without-settings/1.0.0/index.html`,
+      entryUrl: `http://127.0.0.1:5681/packages/without-settings/1.0.0/index.html`,
       protocolVersion: 1,
       permissions: [],
       defaultSize: { width: 640, height: 420 },
@@ -104,17 +107,8 @@ test("titlebar settings button appears only for apps that enable it and dispatch
     },
   ];
 
-  await page.unroute("**/api/identity/auth/desktop-catalog");
-  await page.route("**/api/identity/auth/desktop-catalog", (route) => json(route, { apps }));
-  await page.unroute("**/api/identity/auth/desktop-preferences");
-  await page.route("**/api/identity/auth/desktop-preferences", (route) =>
-    json(route, {
-      wallpaperId: "aurora",
-      backgroundColor: "#12243b",
-      shortcutAppIds: ["with-settings", "without-settings"],
-      version: 1,
-    }),
-  );
+  await page.route("**/api/desktop/catalog**", (route) => json(route, { apps }));
+  await page.route("**/api/identity/auth/desktop-catalog**", (route) => json(route, { apps }));
   const iframeHeaders = {
     "Cross-Origin-Resource-Policy": "cross-origin",
     "Cross-Origin-Embedder-Policy": "require-corp",
@@ -293,3 +287,141 @@ test("package chrome paints before the iframe and snapped title drag keeps the p
   expect(restored?.width).toBe(original?.width);
   expect(restored?.x).toBe(Math.round(1200 - original!.width / 4));
 });
+
+for (const locale of ["zh-CN", "en-US"]) {
+  test(
+    "desktop portal isolates notices, overlay and choreography in " + locale,
+    async ({ page }) => {
+      const appId = "desktop-example";
+      const app = fixtureCatalog.apps.find((item) => item.id === appId)!;
+      const english = locale === "en-US";
+      await page.setViewportSize({ width: 1024, height: 768 });
+      await page.emulateMedia({ reducedMotion: english ? "reduce" : "no-preference" });
+      await installSession(page);
+      await page.route("**/api/auth/me", (route) =>
+        json(route, { ...primary, preferredLocale: locale, allowedAppIds: [app.id] }),
+      );
+      for (const path of ["**/api/identity/auth/desktop-catalog**", "**/api/desktop/catalog**"])
+        await page.route(path, (route) => json(route, { apps: [app] }));
+      await page.route(packageOrigin + "/", (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "text/html; charset=utf-8",
+          body: appHtml("plain"),
+          headers: {
+            "Cross-Origin-Resource-Policy": "cross-origin",
+            "Cross-Origin-Embedder-Policy": "require-corp",
+          },
+        }),
+      );
+      const read: string[] = [];
+      await page.route("**/api/desktop/inbox", (route) =>
+        json(route, {
+          unreadCount: 2 - read.length,
+          items: [appId, "other"].map((source, i) => ({
+            id: String(i + 1),
+            source,
+            isRead: read.includes(String(i + 1)),
+            title: "Notice " + source,
+            createdAtMs: Date.now(),
+            severity: "info",
+            body: "Notice",
+          })),
+        }),
+      );
+      await page.route("**/api/desktop/inbox/*/read", (route) => {
+        read.push(new URL(route.request().url()).pathname.split("/").at(-2)!);
+        return json(route, {});
+      });
+      await page.goto("/");
+      await page.getByRole("button", { name: "开始菜单", exact: true }).click();
+      await page.locator('.start-app[data-app-id="desktop-example"]').click();
+      const caller = page.locator(".desktop-window").filter({ has: page.locator("iframe") });
+      const frame = page.frameLocator("iframe");
+      await expect(frame.locator("body")).toHaveAttribute("data-ready", "true");
+      const bridge = page.frames().find((item) => item.url().startsWith(packageOrigin + "/"))!;
+      const call = (method: string, params: unknown = {}) => directCall(bridge, method, params);
+      const topology = await call("desktop.getTopology");
+      expect(topology).toMatchObject({ ok: true, result: [{ appId, status: "ready" }] });
+      const page1 = await call("notifications.list");
+      expect(page1).toMatchObject({
+        ok: true,
+        result: {
+          summary: { inboxUnreadCount: 1, modules: [{ appId, unreadCount: 1 }] },
+          items: [{ appId, id: "1" }],
+        },
+      });
+      expect((await call("notifications.markRead", { ids: ["1", "2"] })).ok).toBe(false);
+      expect(read).toEqual([]);
+      expect((await call("notifications.markRead", { ids: ["1"] })).ok).toBe(true);
+      expect(read).toEqual(["1"]);
+      expect(
+        (
+          await call("companion.setState", {
+            state: { status: "working", summary: "Indexing", updatedAt: new Date().toISOString() },
+          })
+        ).ok,
+      ).toBe(true);
+      const capsule = page.getByTestId("companion-capsule");
+      await expect(capsule).toHaveAccessibleName(
+        english ? "Assistant status Working" : "助手状态 执行中",
+      );
+      await capsule.click();
+      const overlay = page.getByRole("dialog", { name: english ? "Quick panel" : "快捷浮层" });
+      await expect(overlay).toContainText("Indexing");
+      await expect(capsule).toHaveAttribute("aria-expanded", "true");
+      await page.keyboard.press("Escape");
+      await expect(overlay).not.toBeVisible();
+      await page.keyboard.press("Alt+Space");
+      await expect(overlay).toBeVisible();
+      const pin = overlay.getByRole("button", {
+        name: english ? "Pin to right sidebar" : "固定到右侧栏",
+      });
+      await pin.press("Enter");
+      await expect(overlay).toHaveAttribute("data-mode", "dock");
+      await page.keyboard.press("Escape");
+      await expect(overlay).toBeVisible();
+      await overlay
+        .getByRole("button", { name: english ? "Close panel" : "关闭浮层" })
+        .press("Enter");
+      await expect(overlay).not.toBeVisible();
+      const plan = {
+        rollbackOnFailure: true,
+        fallbackToStack: false,
+        steps: [
+          { appId: "builtin-calculator", slot: "left" },
+          { appId: "builtin-memos", slot: "right" },
+        ],
+      };
+      expect(await call("desktop.choreograph", { plan })).toMatchObject({
+        ok: true,
+        result: {
+          ok: false,
+          rolledBack: true,
+          outcomes: [{ status: "placed" }, { status: "failed", reason: "viewport_too_small" }],
+          topology: [{ appId }],
+        },
+      });
+      await expect(page.locator(".desktop-window")).toHaveCount(1);
+      expect(
+        await call("desktop.choreograph", { plan: { ...plan, fallbackToStack: true } }),
+      ).toMatchObject({
+        ok: true,
+        result: {
+          ok: true,
+          usedStackFallback: true,
+          outcomes: [{ status: "placed" }, { status: "stacked" }],
+        },
+      });
+      await expect(page.locator(".desktop-window")).toHaveCount(3);
+      await page.locator(".task-app").filter({ hasText: app.name }).click();
+      await caller.getByRole("button", { name: "关闭窗口", exact: true }).click();
+      await expect(capsule).not.toBeVisible();
+      await installSession(page, { ...primary, id: "second-account", username: "other" });
+      await page.reload();
+      await expect(page.getByRole("button", { name: "开始菜单", exact: true })).toBeVisible();
+      await expect(page.locator(".desktop-window")).toHaveCount(0);
+      await expect(capsule).not.toBeVisible();
+    },
+  );
+}

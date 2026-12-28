@@ -80,6 +80,25 @@ describe("Harbor File backend", () => {
     expect(sdk.onWindowOpened.mock.results[0]!.value).toHaveBeenCalledOnce();
     expect(sdk.intents.onReceive.mock.results[0]!.value).toHaveBeenCalledOnce();
   });
+  it("redeems an opaque file reference in Files and never falls back to a supplied path", async () => {
+    const client = createFilesHostClient();
+    const observe = vi.fn();
+    const stop = client.onWindowOpened(observe);
+    const receive = sdk.intents.onReceive.mock.calls.at(-1)![0];
+    const reference = "a".repeat(32);
+    const request = { intent: "reveal-path", payload: { reference, path: "/injected" } };
+    sdk.appBackend.request.mockResolvedValueOnce({ status: 200, bodyText: '{"path":"/resolved"}' });
+    receive(request);
+    await vi.waitFor(() =>
+      expect(observe).toHaveBeenCalledWith({ intent: "reveal-path", path: "/resolved" }),
+    );
+    expect(sdk.appBackend.request).toHaveBeenLastCalledWith(
+      expect.objectContaining({ path: "/discovery/reveal", method: "POST", body: { reference } }),
+    );
+    receive({ intent: "reveal-path", payload: { reference: "bad", path: "/injected" } });
+    expect(observe).toHaveBeenCalledTimes(1);
+    stop();
+  });
   it("preserves backend status and code for sudo retries", async () => {
     sdk.appBackend.request.mockResolvedValueOnce({
       status: 403,

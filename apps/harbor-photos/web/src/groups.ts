@@ -5,6 +5,7 @@ export type Kind =
   | "manual"
   | "person"
   | "scene"
+  | "tone"
   | "place"
   | "folder"
   | "favorite"
@@ -25,10 +26,11 @@ export function groupsOf(
   zone = "UTC",
 ) {
   const groups = new Map<string, Group>();
+  const covers = new Map<string, number>();
   const scenes: Record<string, string> = {
     night: t("暗光", "Low light"),
-    green: t("绿植", "Greenery"),
-    sky: t("蓝天", "Blue skies"),
+    green: t("绿色调", "Green tones"),
+    sky: t("蓝色调", "Blue tones"),
     warm: t("暖色", "Warm tones"),
     other: t("其他", "Other"),
   };
@@ -69,19 +71,30 @@ export function groupsOf(
       if (book && asset.albums.includes(id)) book.image = asset;
     }
     for (const person of asset.people) {
+      if (
+        person.hidden ||
+        person.ignored ||
+        person.suggestion ||
+        (person.publication && person.publication !== "person")
+      )
+        continue;
       const name =
         person.name ??
         groups.get("person" + person.id)?.name ??
         t("未命名人物 ", "Person ") + ++unnamed;
       const entry = group("person", person.id, name);
       if (entry.items.at(-1) !== asset) entry.items.push(asset);
-      if (person.cover || !entry.image) {
+      const rank = person.cover ? 101 : (person.quality ?? 0);
+      if (rank > (covers.get(person.id) ?? -1)) {
+        covers.set(person.id, rank);
         entry.image = asset;
         entry.crop = person.crop;
       }
     }
-    if (asset.scene)
-      group("scene", asset.scene, scenes[asset.scene] ?? asset.scene).items.push(asset);
+    for (const scene of asset.scenes ?? [])
+      group("scene", scene.key, t(scene.zh, scene.en)).items.push(asset);
+    if (asset.scene && asset.scene !== "other" && scenes[asset.scene])
+      group("tone", asset.scene, scenes[asset.scene]!).items.push(asset);
     if (asset.place) group("place", asset.place, asset.placeName || asset.place).items.push(asset);
   }
   for (const batch of stacks(items)) {

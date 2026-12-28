@@ -14,7 +14,7 @@ namespace Harbor.Kernel.Tests;
 /// <summary>
 /// 验证桌面重构阶段的个人资料, 会话管理, 系统参数, 小组件/文件关联清单与软件源卸载清理闭环
 /// </summary>
-public sealed class DesktopOverhaulApiTests : IAsyncDisposable
+public sealed partial class DesktopOverhaulApiTests : IAsyncDisposable
 {
     /// <summary>
     /// 隔离测试数据目录
@@ -150,10 +150,21 @@ public sealed class DesktopOverhaulApiTests : IAsyncDisposable
             HpkgArchiveBuilder.PackDirectory(stageDir, fs, privPem, pubPem);
         }
 
+        var icons = Directory.CreateDirectory(Path.Combine(_directory, "shell", "store-icons"));
+        await File.WriteAllTextAsync(Path.Combine(icons.FullName, "widget-demo.svg"), DemoSvg);
         var localIndex = await SendJsonAsync("system/apps/local-repo/index.json");
-        Assert.Contains(
-            localIndex.GetProperty("packages").EnumerateArray(),
-            p => p.GetProperty("appId").GetString() == "widget-demo");
+        var item = localIndex.GetProperty("packages").EnumerateArray().Single(p => p.GetProperty("appId").GetString() == "widget-demo");
+        Assert.Equal("widget-demo-1.0.0.hpkg", item.GetProperty("downloadUrl").GetString());
+        Assert.Equal("/store-icons/widget-demo.svg", item.GetProperty("iconUrl").GetString());
+        var overview = await SendJsonAsync("system/apps/overview");
+        Assert.True(overview.GetProperty("catalog")[0].GetProperty("signatureVerified").GetBoolean());
+        var again = await SendJsonAsync("system/apps/local-repo/index.json");
+        Assert.Equal(localIndex.GetRawText(), again.GetRawText());
+        using var chunk = new HttpRequestMessage(HttpMethod.Get, "system/apps/local-repo/widget-demo-1.0.0.hpkg");
+        chunk.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(4, 17);
+        using var partial = await _client!.SendAsync(chunk);
+        Assert.Equal(System.Net.HttpStatusCode.PartialContent, partial.StatusCode);
+        Assert.Equal((await File.ReadAllBytesAsync(hpkgPath))[4..18], await partial.Content.ReadAsByteArrayAsync());
 
         await SendJsonAsync(
             "system/apps/install-source",
@@ -280,14 +291,22 @@ public sealed class DesktopOverhaulApiTests : IAsyncDisposable
     /// <summary>
     /// 启动测试微内核并初始化管理员会话
     /// </summary>
+    /// <param name="upstream">可选的离线仓库响应处理器</param>
     /// <returns>启动任务</returns>
-    private async Task StartAsync()
+    private async Task StartAsync(HttpMessageHandler? upstream = null)
     {
         _app = await KernelApplication.BuildInitializedAsync([], o =>
         {
             o.DataDirectory = _directory;
             o.WebRootDirectory = Path.Combine(_directory, "shell");
-        }, false, b => b.WebHost.UseTestServer());
+        }, false, b =>
+        {
+            b.WebHost.UseTestServer();
+            if (upstream != null)
+            {
+                b.Services.AddSingleton(_ => new HttpClient(upstream, disposeHandler: false));
+            }
+        });
         await _app.StartAsync();
         _client = _app.GetTestClient();
         _client.BaseAddress = new Uri("http://192.168.1.50:81/api/");

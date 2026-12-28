@@ -198,6 +198,7 @@ sudo bash deploy/kiosk-optional/install-debian-kiosk.sh wayland
 - **[AGENT.md](AGENT.md)** — 工程化强制标准与架构红线（必读）
 - **[AGENTS.md](AGENTS.md)** — AI 代理阅读顺序与协作规范
 - **[docs/engineering.md](docs/engineering.md)** — 工程开发、`.hpkg`/SDK 锁文件、安全防线与生产部署手册
+- **[软件中心 JSON 包源](docs/software-repositories.md)** — 发布带图标与安装包地址的签名索引，支持按账号选版、分片续传、更新审批及离线镜像
 - **[docs/ui-design-system.md](docs/ui-design-system.md)** — 前端 UI 视觉与交互设计规范（Windows 11 Fluent Design / 双模 Token / GSAP 动效）
 
 ---

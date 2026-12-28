@@ -94,6 +94,15 @@ export const useNotificationStore = defineStore("desktop-notifications", () => {
     return value;
   }
 
+  function moduleSummary(
+    moduleId: string,
+    value: DesktopNotificationSummary,
+  ): DesktopNotificationSummary {
+    if (!moduleId) return value;
+    const modules = value.modules.filter((item) => item.appId === moduleId);
+    return { cursor: value.cursor, modules, inboxUnreadCount: modules[0]?.unreadCount ?? 0 };
+  }
+
   async function list(
     moduleId: string,
     cursorValue?: string,
@@ -113,7 +122,7 @@ export const useNotificationStore = defineStore("desktop-notifications", () => {
     if (!isCurrent(expected)) throw new DOMException("会话已更新", "AbortError");
     signal?.throwIfAborted();
     publishSummary(page.summary);
-    return page;
+    return { ...page, summary: moduleSummary(moduleId, page.summary) };
   }
 
   async function markRead(
@@ -135,7 +144,7 @@ export const useNotificationStore = defineStore("desktop-notifications", () => {
     signal?.throwIfAborted();
     publishSummary(value);
     await refreshModule(moduleId, signal);
-    return value;
+    return moduleSummary(moduleId, value);
   }
 
   async function clearInbox(scope: "read" | "all", cursor: string) {

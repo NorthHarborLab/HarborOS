@@ -267,8 +267,8 @@ public sealed partial class KernelSdkSocketHost
                 {
                     await tx.ExecuteAsync("""
                         INSERT INTO ai_invocations(id,account_id,caller_source,model_logical_name,upstream_model,
-                            prompt_tokens,completion_tokens,cost_decimal,duration_ms,status,meter,created_at_ms,task_scope)
-                        VALUES($id,$account,$source,$model,$upstream,0,0,$cost,0,'reserved',$kind,$now,$task)
+                            prompt_tokens,completion_tokens,cost_decimal,duration_ms,status,meter,created_at_ms,task_scope,dispatched)
+                        VALUES($id,$account,$source,$model,$upstream,0,0,$cost,0,'reserved',$kind,$now,$task,0)
                         """, p =>
                     {
                         p.AddWithValue("$id", id);
@@ -297,6 +297,38 @@ public sealed partial class KernelSdkSocketHost
             throw;
         }
     }
+
+    /// <summary>
+    /// 在任何远端计费或外部进程启动前先持久化一次性派发标志
+    /// </summary>
+    /// <param name="gate">本次预算预占凭证</param>
+    /// <param name="ct">取消信号</param>
+    /// <returns>已成功持久化的派发许可</returns>
+    internal async Task MarkDispatchedAsync(AiBudgetGateResult gate, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!gate.Allowed || gate.Dispatched)
+        {
+            throw new InvalidOperationException();
+        }
+        if (gate.InvocationId is { } id && await aiDb.ExecuteWriteAsync("""
+            UPDATE ai_invocations SET dispatched=1 WHERE id=$id AND status='reserved' AND dispatched=0
+            """, p => p.AddWithValue("$id", id), ct) != 1)
+        {
+            throw new InvalidOperationException();
+        }
+        gate.MarkDispatched();
+    }
+
+    /// <summary>
+    /// 重启后释放从未派发的成本, 其余保留原预占以供对账
+    /// </summary>
+    /// <param name="ct">启动取消信号</param>
+    /// <returns>恢复的预占数量</returns>
+    internal Task<int> RecoverReservationsAsync(CancellationToken ct) => aiDb.ExecuteWriteAsync("""
+        UPDATE ai_invocations SET status=CASE WHEN dispatched=0 THEN 'cancelled' ELSE 'unconfirmed' END,
+          cost_decimal=CASE WHEN dispatched=0 THEN '0' ELSE cost_decimal END WHERE status='reserved'
+        """, cancellationToken: ct);
 
     /// <summary>
     /// 未取得可信回执时保持预占并等待核对, 已结算的调用不再变更
@@ -381,7 +413,7 @@ public sealed partial class KernelSdkSocketHost
         }
         request.Content = JsonContent.Create(body, KernelJsonContext.Default.JsonObject);
         ct.ThrowIfCancellationRequested();
-        gate.MarkDispatched();
+        await MarkDispatchedAsync(gate, ct);
         return await externalHttp.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
     }
 

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { evaluate } from "./faces.mjs";
-import { needsReview } from "../web/src/face-quality.mjs";
+import { needsReview, describeFace } from "../web/src/face-quality.mjs";
 
 const box = [0.1, 0.1, 0.2, 0.2],
   other = [0.7, 0.4, 0.2, 0.2];
@@ -77,4 +77,38 @@ test("foreground RGBA and background RGB use the same low-detail and small-face 
       true,
     );
   }
+});
+
+test("same landmark geometry and crop for CPU worker and browser", () => {
+  const detection = { score: 0.9, box: {x:5,y:8,width:48,height:48} };
+  const positions = Array.from({length:68}, () => ({x:30,y:30}));
+  positions[36]={x:15,y:21}; positions[45]={x:41,y:21}; positions[30]={x:28,y:31}; positions[57]={x:28,y:40};
+  const input = {detection, landmarks:{positions}, descriptor:Array(128).fill(0)};
+  const assess=(channels) => {
+    const pixels = new Uint8Array(96*64*channels);
+    for(let i=0; i<pixels.length;i+=2*channels) pixels[i]=255;
+    return describeFace(input,pixels,96,64,channels);
+  };
+  const [mark]=assess(3);
+  assert.deepEqual(mark,assess(4)[0]);
+  assert.equal(mark.review,false);
+  assert.ok(mark.quality>0 && mark.quality<=100);
+  assert.deepEqual(mark.crop,[0,0,64/96,1]);
+  positions[30].x=45;
+  assert.equal(assess(3)[0].review,true);
+  positions[30].x=NaN;
+  assert.equal(assess(3)[0].review,true);
+  detection.box.x=-100;
+  assert.deepEqual(assess(3),[]);
+});
+test("review and one-off sightings are reported separately without hiding detector failures", () => {
+  const input=fixture();
+  input.runs[0].images[2].faces[0].review=true;
+  const row=evaluate(input)[0].rows.find(x=>x.mode==="multi" && x.limit===16 && x.threshold===0.48);
+  assert.equal(row.review,1);
+  assert.equal(row.single,2);
+  assert.equal(row.publishedPeople,1);
+  assert.equal(row.publishedFaces,2);
+  assert.equal(row.review+row.single+row.publishedFaces,row.detected);
+  assert.equal(row.falseDetections,1);
 });

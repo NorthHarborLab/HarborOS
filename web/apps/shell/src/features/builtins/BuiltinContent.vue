@@ -36,6 +36,7 @@ const PackageManagerApp = defineAsyncComponent(() => import("../packages/Package
   />
   <PackageManagerApp
     v-else-if="id === 'builtin-package-manager'"
+    :storage="storage"
     :apps="apps"
     :initial-intent="initialIntent"
     :initial-file-path="initialFilePath"

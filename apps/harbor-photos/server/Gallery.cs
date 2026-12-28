@@ -22,9 +22,9 @@ internal sealed partial class PhotoStore
               coalesce(m.faces_scanned,0),
               (SELECT json_group_array(album) FROM album_items WHERE asset=a.asset_id),
               (SELECT json_group_array(json_object('id',p.id,'name',p.name,'crop',json(x.crop),
-                    'face',x.face,'alias',p.alias,'cover',coalesce(x.face=p.cover,0),'confirmed',x.confirmed))
-                 FROM face_matches x JOIN people p ON p.id=x.person WHERE x.asset=a.asset_id AND p.account=$account
-                   AND p.hidden=0 AND x.ignored=0)
+                    'face',x.face,'alias',p.alias,'cover',coalesce(x.face=p.cover,0),'confirmed',x.confirmed,'quality',x.quality,'publication',x.publication))
+                 FROM face_publication x JOIN people p ON p.id=x.person WHERE x.asset=a.asset_id AND p.account=$account
+                   AND x.publication='person')
             FROM json_each($files) f JOIN visible_assets a ON a.source=$id AND a.path=f.value->>'path'
               JOIN sources s ON s.id=a.source LEFT JOIN media_labels m ON m.asset=a.asset_id
             WHERE s.account=$account AND s.expires>unixepoch('subsec')*1000 AND a.fingerprint IS NOT NULL
@@ -217,6 +217,17 @@ internal sealed partial class PhotoStore
                 p.AddWithValue("$taken", (object?)input["taken"]?.GetValue<long>() ?? DBNull.Value);
                 p.AddWithValue("$scanned", faces is not null);
             }, token);
+            if (faces is not null && input["recheck"]?.GetValue<bool>() != true)
+            {
+                await tx.ExecuteAsync("""
+                    DELETE FROM face_matches WHERE asset=$asset AND face IN (
+                      SELECT face FROM replaceable_faces WHERE asset=$asset AND account=$account)
+                    """, p =>
+                {
+                    p.AddWithValue("$asset", asset);
+                    p.AddWithValue("$account", account);
+                }, token);
+            }
             if (faces is { Count: > 0 })
             {
                 await MatchFacesAsync(tx, account, asset, faces, detector, input["recheck"]?.GetValue<bool>() == true, token);

@@ -1,0 +1,199 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Harbor.AppSdk;
+using Harbor.Kernel.Contracts;
+
+namespace Harbor.Kernel.Packages;
+
+/// <summary>
+/// 将已认证的票据上下文传给指定的静态处理器
+/// </summary>
+/// <param name="Name">目录中精确匹配的工具全名</param>
+/// <param name="Account">核验后的归属账号, 应用级后台只读任务使用零</param>
+/// <param name="TicketId">原票据编号, 不含签名</param>
+/// <param name="BatchId">不可变任务批次</param>
+/// <param name="Arguments">校验类型, 长度和摘要后的输入</param>
+/// <param name="Scope">该次执行的资源与用途限制</param>
+internal sealed record McpToolCall(string Name, long Account, string TicketId, string BatchId, JsonObject Arguments, McpTicketScopeConfig Scope);
+
+/// <summary>
+/// 按键排序对象后计算稳定摘要, 不记录用户输入和凭据
+/// </summary>
+internal static class McpArgumentDigest
+{
+    /// <summary>
+    /// 保留数组次序和标量类型, 消除对象属性顺序对参数绑定的影响
+    /// </summary>
+    /// <param name="value">已通过大小限制的参数树</param>
+    /// <returns>独立副本, 保留空值</returns>
+    private static JsonNode? Sort(JsonNode? value) => value switch
+    {
+        JsonObject obj => new JsonObject(obj.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+            .Select(pair => KeyValuePair.Create(pair.Key, Sort(pair.Value)))),
+        JsonArray array => new JsonArray([.. array.Select(Sort)]),
+        _ => value?.DeepClone()
+    };
+
+    /// <summary>
+    /// 计算单次工具调用与审批共同使用的规范参数摘要
+    /// </summary>
+    /// <param name="arguments">完整的工具参数对象</param>
+    /// <returns>小写十六进制 SHA256</returns>
+    internal static string Compute(JsonObject arguments) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Sort(arguments)!.ToJsonString())));
+}
+
+/// <summary>
+/// 限定工具输入字段, 同一声明负责生成目录和执行时校验
+/// </summary>
+/// <param name="Name">大小写敏感的字段名</param>
+/// <param name="Kind">JSON 基本类型</param>
+/// <param name="Min">最小整数或最小字符数</param>
+/// <param name="Max">最大整数或最大字符数</param>
+/// <param name="Optional">是否允许缺省</param>
+/// <param name="Hex">是否只接受小写十六进制</param>
+internal sealed record McpField(string Name, string Kind = "string", long Min = 1, long Max = 128, bool Optional = false, bool Hex = false)
+{
+    /// <summary>
+    /// 对动态 JSON 节点验证实际类型以及取值范围, 不做字符串到数字的隐式转换
+    /// </summary>
+    /// <param name="value">非空字段值</param>
+    /// <returns>类型和取值均符合静态约束时返回真</returns>
+    internal bool Accepts(JsonNode? value)
+    {
+        if (Kind == "object")
+        {
+            return value is JsonObject headers && headers.Count <= 32 && headers.All(pair =>
+                pair.Key.Length is > 0 and <= 128 && !pair.Key.Any(char.IsControl) &&
+                pair.Value is JsonValue scalar && scalar.TryGetValue<string>(out var text) && text.Length <= 4096 && !text.Any(char.IsControl));
+        }
+        if (Kind == "integer")
+        {
+            return value?.GetValueKind() == JsonValueKind.Number &&
+                long.TryParse(value.ToJsonString(), System.Globalization.CultureInfo.InvariantCulture, out var number) &&
+                number >= Min && number <= Max;
+        }
+        return value is JsonValue item && item.TryGetValue<string>(out var str) && str.Length >= Min && str.Length <= Max &&
+            (Name is "body" or "payloadJson" || !str.Any(char.IsControl) && !string.IsNullOrWhiteSpace(str)) &&
+            (!Hex || str.All(char.IsAsciiHexDigitLower));
+    }
+
+    /// <summary>
+    /// 生成与服务端校验对应的字段约束
+    /// </summary>
+    /// <returns>字段的 JSON Schema</returns>
+    internal JsonObject Describe() => Kind switch
+    {
+        "object" => new() { ["type"] = Kind, ["maxProperties"] = 32, ["additionalProperties"] = new JsonObject { ["type"] = "string", ["maxLength"] = 4096 } },
+        "integer" => new() { ["type"] = Kind, ["minimum"] = Min, ["maximum"] = Max },
+        _ => new() { ["type"] = Kind, ["minLength"] = Min, ["maxLength"] = Max, ["pattern"] = Hex ? "^[0-9a-f]+$" : Name is "body" or "payloadJson" ? "^[\\s\\S]*$" : "\\S" }
+    };
+}
+
+/// <summary>
+/// 将受控工具输入, 附加能力和是否允许多次只读票放在同一静态目录
+/// </summary>
+/// <param name="Name">唯一工具名称</param>
+/// <param name="Description">工具说明</param>
+/// <param name="Capability">额外应用授权, 为空时使用基础票据和调用能力</param>
+/// <param name="Fields">输入字段白名单</param>
+/// <param name="Reusable">只允许已有基础只读工具使用可复用票据</param>
+/// <param name="Provider">还须核对当前账号的目标应用访问权</param>
+internal sealed record McpTool(string Name, string Description, string? Capability, McpField[] Fields, bool Reusable = false, string? Provider = null)
+{
+    /// <summary>
+    /// 从执行规则生成兼容现有 SDK 的静态描述符
+    /// </summary>
+    /// <returns>包含完整输入约束的工具条目</returns>
+    internal HarborSdkMcpToolDescriptor Describe()
+    {
+        var schema = new JsonObject
+        {
+            ["type"] = "object",
+            ["additionalProperties"] = false,
+            ["properties"] = new JsonObject(Fields.Select(f => KeyValuePair.Create(f.Name, (JsonNode?)f.Describe()))),
+            ["required"] = new JsonArray([.. Fields.Where(f => !f.Optional).Select(f => JsonValue.Create(f.Name))])
+        };
+        return new(Name, Description, schema.ToJsonString());
+    }
+
+    /// <summary>
+    /// 排除多余字段, 缺少必填字段以及不符合约定的类型或范围
+    /// </summary>
+    /// <param name="input">调用参数</param>
+    /// <returns>所有字段合法且总长度受限时返回真</returns>
+    internal bool Accepts(JsonObject input) =>
+        input.Count <= Fields.Length && input.All(pair => Fields.Any(f => f.Name == pair.Key && f.Accepts(pair.Value))) &&
+        Fields.All(field => field.Optional || input.ContainsKey(field.Name)) &&
+        Encoding.UTF8.GetByteCount(input.ToJsonString()) <= 65536;
+}
+
+/// <summary>
+/// 统一签发, 发现和执行使用的固定工具清单
+/// </summary>
+internal static class McpToolCatalog
+{
+    /// <summary>
+    /// 按协议顺序公开的所有工具, 不从程序集或业务清单反射发现
+    /// </summary>
+    internal static readonly McpTool[] Entries = Build();
+
+    /// <summary>
+    /// 按精确名称查找注册条目, 未知工具不允许签发
+    /// </summary>
+    /// <param name="name">请求的工具名</param>
+    /// <returns>静态描述或空值</returns>
+    internal static McpTool? Find(string name) => Array.Find(Entries, item => item.Name == name);
+
+    /// <summary>
+    /// 声明基础, 跨应用, 运维及审批工具的最小字段和权限
+    /// </summary>
+    /// <returns>只在初始化时创建的静态目录</returns>
+    private static McpTool[] Build()
+    {
+        var operation = new McpField("operationId", Min: 32, Max: 32, Hex: true);
+        var reference = new McpField("reference", Min: 32, Max: 32, Hex: true);
+        var task = new McpField("taskId");
+        var expected = new McpField("expectedUpdatedAtMs", "integer", 1, long.MaxValue);
+        var query = new McpField("query", Max: 120);
+        var provider = new McpField("provider", Max: 80);
+        var app = new McpField("appId", Max: 100);
+        var photos = "service.harbor-photos.media-search";
+        var files = "service.local-files.discovery";
+        return
+        [
+            new("host.pulse", "读取宿主机资源与磁盘健康摘要", "host.pulse", [], true),
+            new("events.publish", "按操作号发布应用事件", "events.bus", [new("topic"), new("payloadJson", Max: 32768), operation]),
+            new("events.poll", "读取指定主题的有序事件", "events.bus", [new("topic"), new("afterId", "integer", 0, long.MaxValue, true), new("limit", "integer", 1, 100, true)], true),
+            new("tasks.list", "列出本账号和应用的后台任务", "tasks.write", [], true),
+            new("workspace.list", "列出受控工作区的相对目录", "workspace.read", [new("path", Max: 1024, Optional: true)], true),
+            new("workspace.read", "读取受控工作区内的文本文件", "workspace.read", [new("path", Max: 1024)], true),
+            new("media.search", "在相册中查看匹配的照片", photos, [provider, query], Provider: "harbor-photos"),
+            new("secrets.proxy", "经受控代理访问已授权目标", "secrets.proxy", [new("method", Max: 6), new("url", Max: 4096), new("headers", "object", Optional: true), new("body", Min: 0, Max: 32768, Optional: true), new("contentType", Max: 128, Optional: true), operation with { Optional = true }]),
+            new("files.search", "在授权目录内查找文件", files, [new("grantToken", Min: 64, Max: 64, Hex: true), query, new("limit", "integer", 1, 20, true)], Provider: "local-files"),
+            new("files.stat", "查询文件版本的基础元数据", files, [reference], Provider: "local-files"),
+            new("files.locate", "在文件管理中定位授权版本", files, [reference], Provider: "local-files"),
+            new("media.timeline", "在相册中查看时间范围内的照片", photos, [provider, new("from", "integer", 0, long.MaxValue), new("to", "integer", 1, long.MaxValue)], Provider: "harbor-photos"),
+            new("media.albums", "在相册中查看相册列表", photos, [provider], Provider: "harbor-photos"),
+            new("media.locate", "在相册中定位所选相册", photos, [provider, new("album", Min: 32, Max: 32, Hex: true)], Provider: "harbor-photos"),
+            new("tasks.get", "读取指定任务的进度与状态", "tasks.write", [task]),
+            new("tasks.cancel", "申请取消运行中的任务", "tasks.write", [task, expected, operation]),
+            new("tasks.retry", "请求执行方以新编号重试任务", "tasks.write", [task, expected, operation]),
+            new("packages.list", "列出当前账号可见的已安装软件", "packages.read", [new("after", Max: 100, Optional: true)]),
+            new("packages.inspect", "查看已安装软件的公开声明", "packages.read", [app]),
+            new("packages.checkUpdates", "核对受信缓存中的可用更新", "packages.read", [app], Provider: "harbor-store"),
+            new("host.storage", "读取存储容量和磁盘健康概况", "host.storage", [], Provider: "host-disks"),
+            new("host.services", "查询指定系统服务的运行状态", "host.services", [new("unit", Max: 128)], Provider: "host-services"),
+            new("host.pressure", "查看当前资源调度压力", "host.pulse", []),
+            new("models.list", "查询本地模型目录", photos, [provider], Provider: "harbor-photos"),
+            new("models.status", "检查指定本地模型的状态", photos, [provider, new("model", Max: 64)], Provider: "harbor-photos"),
+            new("models.capabilities", "查看提供方公开的模型用途", photos, [provider], Provider: "harbor-photos"),
+            new("approvals.request", "提交待人工决定的操作申请", null, [operation, new("operationKind", Max: 80), new("targetVersion", Max: 2048), new("inputDigest", Min: 64, Max: 64, Hex: true), new("costMicros", "integer", 0, 1000000000), new("ttlSeconds", "integer", 30, 3600)]),
+            new("approvals.status", "查询当前应用的申请状态", null, [operation]),
+            new("audit.query", "查询本次操作的脱敏审计", null, [operation]),
+            new("operations.receipt", "查询本次操作的执行回执", null, [operation])
+        ];
+    }
+}

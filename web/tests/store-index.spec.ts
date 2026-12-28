@@ -1,0 +1,549 @@
+import { expect, test, type Page } from "@playwright/test";
+import { installSession, json, primary } from "./helpers/session";
+
+const source = {
+  id: "repo",
+  name: "Example",
+  kind: "http",
+  url: "https://repo.example.org/index.json",
+  enabled: true,
+  isBuiltin: false,
+  packageCount: 1,
+};
+
+const iconUrl = "/api/system/apps/sources/repo/icon/harbor-photos?version=1.2.3";
+const pkg = {
+  appId: "harbor-photos",
+  publisherKeyId: "official",
+  name: "Photos",
+  description: "Photo library",
+  icon: "harbor:harbor-photos",
+  version: "1.2.3",
+  sourceId: source.id,
+  sourceName: source.name,
+  signatureTrusted: true,
+  signatureVerified: false,
+  capabilities: [],
+  aptDependencies: [],
+  sizeBytes: 1024,
+  sha256: "a".repeat(64),
+  iconUrl,
+  downloadUrl: "https://repo.example.org/pool/harbor-photos.hpkg",
+};
+
+async function openStore(page: Page, preferredLocale = "zh-CN") {
+  await installSession(page);
+  await page.route("**/api/auth/me", (route) =>
+    json(route, {
+      ...primary,
+      isAdmin: false,
+      allowSudo: true,
+      sudoActive: true,
+      sudoExpiresAtMs: Date.now() + 60_000,
+      preferredLocale,
+      allowedAppIds: ["builtin-package-manager"],
+    }),
+  );
+  await page.route("**/api/identity/auth/desktop-catalog**", (route) => json(route, { apps: [] }));
+  await page.route("**/api/desktop/catalog**", (route) => json(route, { apps: [] }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "开始菜单", exact: true }).click();
+  await page.locator('.start-app[data-app-id="builtin-package-manager"]').click();
+  return page.getByTestId("package-manager");
+}
+
+test("JSON catalog selects one release, uses a scoped icon and installs by pinned identity", async ({
+  page,
+}) => {
+  let install: unknown;
+  let download: unknown;
+  const remoteRequests: string[] = [];
+  await page.route("https://repo.example.org/**", (route) => {
+    remoteRequests.push(route.request().url());
+    return route.abort();
+  });
+  await page.route("**" + iconUrl, (route) =>
+    route.fulfill({
+      contentType: "image/png",
+      body: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7ioAAAAASUVORK5CYII=",
+        "base64",
+      ),
+    }),
+  );
+  await page.route("**/api/system/apps/overview", (route) =>
+    json(route, {
+      installed: [],
+      catalog: [pkg, { ...pkg, version: "1.1.0" }],
+      publishers: [],
+      sources: [source],
+    }),
+  );
+  await page.route("**/api/system/apps/download-source", (route) => {
+    download = route.request().postDataJSON();
+    return json(route, {
+      downloadedBytes: pkg.sizeBytes,
+      totalBytes: pkg.sizeBytes,
+      complete: true,
+    });
+  });
+  await page.route("**/api/system/apps/install-source", (route) => {
+    install = route.request().postDataJSON();
+    return json(route, {}, 201);
+  });
+  const store = await openStore(page);
+  await store.getByTestId("store-tab-catalog").click();
+  const card = store.locator("article.pkg-card");
+  await expect(card).toHaveCount(1);
+  await expect(card).toContainText(pkg.name);
+  await expect(card).toContainText(pkg.description);
+  await expect(card).toContainText("发布者受信");
+  await expect(card).not.toContainText("已验签");
+  await expect(card.locator("img")).toHaveAttribute("src", iconUrl);
+  await expect
+    .poll(() => card.locator("img").evaluate((el: HTMLImageElement) => el.naturalWidth))
+    .toBe(1);
+  await card.locator("summary").press("Enter");
+  await expect(card.locator("code")).toBeVisible();
+  await expect(card.locator("code")).toHaveText(pkg.downloadUrl);
+  await card.getByRole("button", { name: "安装" }).click();
+  await store.getByRole("dialog").getByRole("button", { name: "确认并安装" }).click();
+  await expect
+    .poll(() => install)
+    .toEqual({
+      sourceId: pkg.sourceId,
+      appId: pkg.appId,
+      version: pkg.version,
+      publisherKeyId: pkg.publisherKeyId,
+      sha256: pkg.sha256,
+      grantedCapabilities: [],
+      expectedUpdatedAtMs: 0,
+      autoInstallAptDependencies: true,
+    });
+  expect(download).toEqual({
+    sourceId: pkg.sourceId,
+    appId: pkg.appId,
+    version: pkg.version,
+    publisherKeyId: pkg.publisherKeyId,
+    sha256: pkg.sha256,
+    grantedCapabilities: [],
+  });
+  expect(remoteRequests).toEqual([]);
+});
+
+test("source save syncs immediately, retry preserves the saved source and a missing icon falls back", async ({
+  page,
+}) => {
+  let saves = 0,
+    syncs = 0;
+  await page.route("**/api/system/apps/overview", (route) =>
+    json(route, {
+      installed: [],
+      catalog: syncs >= 2 ? [{ ...pkg, signatureTrusted: false }] : [],
+      publishers: [],
+      sources: saves
+        ? [{ ...source, lastError: syncs === 1 ? "package_source_failed" : null }]
+        : [],
+    }),
+  );
+  await page.route("**/api/system/apps/sources", (route) => {
+    saves++;
+    return json(route, source, 201);
+  });
+  await page.route("**/api/system/apps/sources/repo/refresh", (route) => {
+    syncs++;
+    return syncs === 1 ? json(route, { code: "package_source_failed" }, 502) : json(route, source);
+  });
+  await page.route("**" + iconUrl, (route) => route.fulfill({ status: 404 }));
+  const store = await openStore(page, "en-US");
+  await store.getByTestId("store-tab-sources").click();
+  await store.getByRole("button", { name: "Add source" }).click();
+  const dialog = store.getByRole("dialog");
+  await dialog.getByLabel("Name", { exact: true }).fill(source.name);
+  await dialog.getByPlaceholder(source.url).fill(source.url);
+  await dialog.getByRole("button", { name: "Save and sync" }).click();
+  await expect(store.getByRole("alert")).toContainText("Source saved but sync failed");
+  await store.getByRole("button", { name: "Retry" }).click();
+  await expect(store.getByRole("status")).toContainText("Source synced");
+  expect(saves).toBe(1);
+  expect(syncs).toBe(2);
+  await store.getByTestId("store-tab-catalog").click();
+  const card = store.locator("article.pkg-card");
+  await expect(card.getByRole("button", { name: "Install" })).toBeDisabled();
+  await expect
+    .poll(() => card.locator("img").evaluate((el: HTMLImageElement) => el.naturalWidth))
+    .toBeGreaterThan(0);
+  await expect(card.locator("img")).not.toHaveAttribute("src", iconUrl);
+});
+
+test("local JSON sources can be saved disabled without contacting the source", async ({ page }) => {
+  const draft = {
+    name: "Offline",
+    kind: "local",
+    url: "/srv/harbor/packages/index.json",
+    enabled: false,
+  };
+  let saved: unknown;
+  let syncs = 0;
+  await page.route("**/api/system/apps/overview", (route) =>
+    json(route, {
+      installed: [],
+      catalog: [],
+      publishers: [],
+      sources: saved ? [{ ...source, ...draft }] : [],
+    }),
+  );
+  await page.route("**/api/system/apps/sources", (route) => {
+    saved = route.request().postDataJSON();
+    return json(route, { ...source, ...draft }, 201);
+  });
+  await page.route("**/api/system/apps/sources/repo/refresh", (route) => {
+    syncs++;
+    return json(route, source);
+  });
+  const store = await openStore(page);
+  await store.getByTestId("store-tab-sources").click();
+  await store.getByRole("button", { name: "添加包源" }).click();
+  const dialog = store.getByRole("dialog");
+  await dialog.getByLabel("名称", { exact: true }).fill(draft.name);
+  await dialog.getByRole("combobox", { name: "类型" }).selectOption("local");
+  await dialog.getByPlaceholder("/srv/harbor/packages").fill(draft.url);
+  await dialog.getByRole("checkbox").uncheck();
+  await dialog.getByRole("button", { name: "保存" }).click();
+  await expect(store.locator(".source-table")).toContainText("已停用");
+  expect(saved).toEqual(draft);
+  expect(syncs).toBe(0);
+});
+
+test("verified built-in entries load the shipped icon before installation", async ({ page }) => {
+  const builtIn = {
+    ...pkg,
+    sourceId: "local-default",
+    signatureVerified: true,
+    iconUrl: "/store-icons/harbor-photos.svg",
+    downloadUrl: "/api/system/apps/local-repo/harbor-photos.hpkg",
+  };
+  await page.route("**/api/system/apps/overview", (route) =>
+    json(route, { installed: [], catalog: [builtIn], publishers: [], sources: [] }),
+  );
+  const store = await openStore(page);
+  await store.getByTestId("store-tab-catalog").click();
+  const card = store.locator("article.pkg-card");
+  await expect(card).toContainText("已验签");
+  await expect(card.locator("img")).toHaveAttribute("src", builtIn.iconUrl);
+  await expect
+    .poll(() => card.locator("img").evaluate((el: HTMLImageElement) => el.naturalWidth))
+    .toBeGreaterThan(0);
+});
+
+const active = {
+  ...pkg,
+  activeVersion: "1.1.0",
+  updatedAtMs: 17,
+  publisherName: "Official",
+  requestedCapabilities: ["files.read", "files.write", "old"],
+  grantedCapabilities: ["files.read"],
+  aptDependencies: [{ package: "libexample", minVersion: "1.1", satisfied: true }],
+  widgets: [],
+  fileHandlers: [],
+  enabled: true,
+  canUninstall: true,
+};
+const update = {
+  ...pkg,
+  capabilities: ["files.read", "files.write", "files.new"],
+  aptDependencies: [{ package: "libexample", minVersion: "1.2", satisfied: false }],
+};
+
+test("batch approval preserves denied permissions, pauses between chunks and retries only the failed item", async ({
+  page,
+}) => {
+  const installs: Array<{ appId: string; grantedCapabilities: string[] }> = [];
+  let chunks = 0;
+  let releaseChunk!: () => void;
+  const pauseGate = new Promise<void>((resolve) => {
+    releaseChunk = resolve;
+  });
+  const other = { appId: "other", name: "Other" };
+  await page.route("**/api/system/apps/overview", (route) =>
+    json(route, {
+      installed: [active, { ...active, ...other }],
+      catalog: [update, { ...update, ...other }],
+      publishers: [],
+      sources: [source],
+    }),
+  );
+  await page.route("**/api/system/apps/download-source", async (route) => {
+    chunks++;
+    if (chunks === 1) await pauseGate;
+    return json(route, {
+      downloadedBytes: chunks === 1 ? 512 : 1024,
+      totalBytes: 1024,
+      complete: chunks !== 1,
+    });
+  });
+  await page.route("**/api/system/apps/install-source", (route) => {
+    installs.push(route.request().postDataJSON());
+    return installs.length === 2
+      ? json(route, { message: "try again" }, 503)
+      : json(route, {}, 201);
+  });
+  const store = await openStore(page);
+  const all = store.getByRole("button", { name: /全部更新/ });
+  await all.click();
+  const dialog = store.getByRole("dialog");
+  await expect(dialog).toContainText("libexample 1.1 → 1.2");
+  await expect(dialog).toContainText("移除 · old");
+  await expect(dialog.getByRole("checkbox", { name: "files.write" }).first()).not.toBeChecked();
+  await dialog.getByRole("button", { name: "取消" }).click();
+  await expect(dialog).not.toBeVisible();
+  expect(installs).toHaveLength(0);
+  expect(chunks).toBe(0);
+  await all.click();
+  await dialog
+    .getByRole("checkbox", { name: /files.new/ })
+    .first()
+    .uncheck();
+  await dialog.getByRole("button", { name: "确认并安装" }).click();
+  await expect.poll(() => chunks).toBe(1);
+  await store.getByRole("button", { name: "暂停下载" }).click();
+  releaseChunk();
+  await expect(store.getByRole("button", { name: "继续下载" })).toBeVisible();
+  await expect(store.getByRole("progressbar")).toHaveAttribute("value", "512");
+  expect(installs).toHaveLength(0);
+  expect(chunks).toBe(1);
+  await store.getByRole("button", { name: "继续下载" }).click();
+  await expect(store.getByRole("alert")).toContainText("try again");
+  await store.getByRole("button", { name: "重试" }).click();
+  await expect(store.getByText("安装任务 · 2 / 2")).toBeVisible();
+  expect(installs.map((item) => item.appId)).toEqual(["harbor-photos", "other", "other"]);
+  expect(installs.map((item) => item.grantedCapabilities)).toEqual([
+    ["files.read"],
+    ["files.read", "files.new"],
+    ["files.read", "files.new"],
+  ]);
+});
+
+test("source ordering, release channel, lock and explicit historical rollback", async ({
+  page,
+}) => {
+  await page.route("**" + iconUrl, (route) => route.fulfill({ status: 404 }));
+  const mirror = { ...source, kind: "local", id: "mirror", name: "Mirror" };
+  const rollback = { ...pkg, sourceId: mirror.id, sourceName: mirror.name, version: "1.0.0" };
+  let installed: unknown;
+  await page.route("**/api/system/apps/overview", (route) =>
+    json(route, {
+      installed: [active],
+      catalog: [
+        pkg,
+        { ...rollback, version: "1.2.1" },
+        rollback,
+        { ...rollback, version: "2.0.0-beta.1" },
+      ],
+      publishers: [],
+      sources: [source, mirror],
+    }),
+  );
+  await page.route("**/api/system/apps/install-source", (route) => {
+    installed = route.request().postDataJSON();
+    return json(route, {}, 201);
+  });
+  const store = await openStore(page);
+  const sources = store.getByTestId("store-tab-sources");
+  await sources.click();
+  await store.getByRole("button", { name: "提高优先级 Mirror" }).click();
+  await expect(store.locator(".source-table tbody tr").first()).toContainText("Mirror");
+  await store.getByTestId("store-tab-installed").click();
+  await expect(store.locator("article")).toContainText("可更新 v1.2.1");
+  await store.getByTestId("store-tab-catalog").click();
+  await store.getByRole("button", { name: "包含测试版" }).click();
+  await expect(store.getByText(/2.0.0-beta.1/).first()).toBeVisible();
+  await store.getByTestId("store-tab-installed").click();
+  await store.locator("article").click();
+  await store.getByRole("button", { name: "锁定当前版本" }).click();
+  await expect(store.getByRole("button", { name: "解除版本锁定" })).toBeVisible();
+  await store.locator(".versions summary").click();
+  await expect(store.locator(".versions")).toContainText("已锁定");
+  await expect(store.locator(".versions button")).toHaveCount(0);
+  await store.getByRole("button", { name: "解除版本锁定" }).click();
+  await store.getByRole("button", { name: "回退", exact: true }).click();
+  await expect(store.getByRole("dialog")).toContainText("当前版本将保留");
+  expect(installed).toBeUndefined();
+  await store.getByRole("button", { name: "确认回退" }).click();
+  await expect
+    .poll(() => installed)
+    .toMatchObject({
+      appId: pkg.appId,
+      version: "1.0.0",
+      allowDowngrade: true,
+      sourceId: "mirror",
+    });
+});
+
+test("index pins show trust state and block expired metadata", async ({ page }) => {
+  await page.route("**" + iconUrl, (route) => route.fulfill({ status: 404 }));
+  const pinned = {
+    ...source,
+    indexKeyId: "official",
+    indexVerified: true,
+    indexExpiresAtMs: Date.now() - 1000,
+  };
+  const publisher = { keyId: "official", name: "Harbor" };
+  await page.route("**/api/system/apps/overview", (route) =>
+    json(route, {
+      installed: [],
+      catalog: [pkg],
+      publishers: [publisher],
+      sources: [pinned],
+    }),
+  );
+  const store = await openStore(page);
+  await store.getByTestId("store-tab-catalog").click();
+  await expect(store.locator("article")).toContainText("索引不可用");
+  await expect(store.locator("article button")).toHaveCount(0);
+  await store.getByTestId("store-tab-sources").click();
+  await expect(store.locator(".source-table")).toContainText("索引已过期");
+  await store.getByRole("button", { name: "编辑" }).click();
+  const dialog = store.getByRole("dialog");
+  await expect(dialog.getByRole("combobox", { name: "索引签名密钥" })).toHaveValue("official");
+  await expect(dialog).toContainText("删除包源后重新创建");
+});
+
+test("catalog pages cover a fixed repository without repeated overview requests", async ({
+  page,
+}, testInfo) => {
+  let requests = 0;
+  const catalog = Array.from({ length: 1001 }, (_, i) => ({
+    ...pkg,
+    appId: "photo-" + i,
+    name: "Photo #" + i,
+    iconUrl: null,
+  }));
+  await page.route("**/api/system/apps/overview", (route) => {
+    requests++;
+    return json(route, { installed: [], catalog, publishers: [], sources: [source] });
+  });
+  const store = await openStore(page);
+  const begin = Date.now();
+  await store.getByTestId("store-tab-catalog").click();
+  const cards = store.locator("article .pkg-card-title strong");
+  await expect(cards).toHaveCount(24);
+  const firstPaintMs = Date.now() - begin;
+  const names: string[] = [];
+  const next = store.getByRole("button", { name: "下一页" });
+  for (let i = 0; i < Math.ceil(catalog.length / 24); i++) {
+    if (i) await next.click();
+    names.push(...(await cards.allTextContents()));
+  }
+  await expect(next).toBeDisabled();
+  expect(names).toEqual(catalog.map((item) => item.name));
+  expect(requests).toBe(1);
+  const heap = await page.evaluate(
+    () =>
+      (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize,
+  );
+  await testInfo.attach("catalog-page-sample", {
+    contentType: "application/json",
+    body: JSON.stringify({ packages: names.length, requests, firstPaintMs, heap }),
+  });
+  await store.getByRole("textbox").fill("Photo #993");
+  await expect(cards).toHaveText(["Photo #993"]);
+});
+
+test("local approval keeps the file and manifest together when preflights finish out of order", async ({
+  page,
+}) => {
+  let started = false;
+  let releaseFirst!: () => void;
+  const first = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  let installed: unknown;
+  const archive = (letter: string) => ({
+    name: letter + ".hpkg",
+    mimeType: "application/octet-stream",
+    buffer: Buffer.from(letter),
+  });
+  await page.route("**/api/system/apps/overview", (route) =>
+    json(route, {
+      installed: [active],
+      catalog: [],
+      publishers: [],
+      sources: [],
+    }),
+  );
+  await page.route("**/api/system/apps/preflight", async (route) => {
+    const label = Buffer.from(route.request().postDataJSON().contentBase64, "base64").toString();
+    if (label === "A") {
+      started = true;
+      await first;
+    }
+    return json(route, {
+      ...pkg,
+      name: "Package " + label,
+      version: label === "A" ? "2.0.0" : "1.0.0",
+      installedVersion: active.activeVersion,
+      capabilities: [label],
+    });
+  });
+  await page.route("**/api/system/apps/install", (route) => {
+    installed = route.request().postDataJSON();
+    return json(route, {}, 201);
+  });
+  const store = await openStore(page);
+  await store.getByRole("button", { name: "本地安装 .hpkg" }).click();
+  const dialog = store.getByRole("dialog");
+  const picker = dialog.locator('input[type="file"]');
+  await picker.setInputFiles(archive("A"));
+  await expect.poll(() => started).toBe(true);
+  await picker.setInputFiles(archive("B"));
+  await expect(dialog).toContainText("Package B");
+  const delayed = page.waitForResponse("**/api/system/apps/preflight");
+  releaseFirst();
+  await (await delayed).finished();
+  await expect(dialog).not.toContainText("Package A");
+  await dialog.getByRole("button", { name: "确认回退" }).click();
+  await expect
+    .poll(() => installed)
+    .toEqual({
+      fileName: "B.hpkg",
+      contentBase64: archive("B").buffer.toString("base64"),
+      grantedCapabilities: ["B"],
+      autoInstallAptDependencies: true,
+      allowDowngrade: true,
+      expectedUpdatedAtMs: active.updatedAtMs,
+    });
+});
+
+test("lost update receipt reconciles the installed version while ambiguous reinstall needs a fresh review", async ({
+  page,
+}) => {
+  let attempts = 0;
+  const expectedUpdates: number[] = [];
+  const local = { ...source, kind: "local" };
+  await page.route("**/api/system/apps/overview", (route) =>
+    json(route, {
+      installed: [attempts ? { ...active, activeVersion: pkg.version, updatedAtMs: 18 } : active],
+      catalog: [{ ...pkg, iconUrl: null }],
+      publishers: [],
+      sources: [local],
+    }),
+  );
+  await page.route("**/api/system/apps/install-source", (route) => {
+    attempts++;
+    expectedUpdates.push(route.request().postDataJSON().expectedUpdatedAtMs);
+    return json(route, { message: "response lost" }, 502);
+  });
+  const store = await openStore(page);
+  await store.getByTestId("store-tab-catalog").click();
+  await store.getByRole("button", { name: "更新", exact: true }).click();
+  const approve = store.getByRole("button", { name: "确认并安装" });
+  await approve.click();
+  await expect(store.getByText("安装任务 · 1 / 1")).toBeVisible();
+  await expect(store.getByRole("button", { name: "重试" })).toHaveCount(0);
+  await store.getByRole("button", { name: "重装", exact: true }).click();
+  await approve.click();
+  await expect(store.getByRole("alert")).toContainText("未收到可靠的重装回执");
+  await expect(store.getByRole("button", { name: "重试" })).toHaveCount(0);
+  expect(expectedUpdates).toEqual([17, 18]);
+});

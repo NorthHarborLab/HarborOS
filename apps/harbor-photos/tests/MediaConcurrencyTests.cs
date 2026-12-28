@@ -195,6 +195,80 @@ public sealed class MediaConcurrencyTests
     }
 
     /// <summary>
+    /// 恢复私库时跳过已提交的隐私检查和缩略图, 只续做未提交的工作
+    /// </summary>
+    /// <returns>关闭旧连接后重新初始化和派发的检查任务</returns>
+    [Fact]
+    public async Task ReopenAfterPartialCommitOnlyDispatchesRemainingStages()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(root.FullName, "photos.db");
+            List<RenderJob> jobs;
+            using (var db = new SqliteDatabase(path))
+            {
+                var store = await PrepareAsync(db, 1);
+                await store.SettingsAsync(1, new JsonObject { ["concurrency"] = 4 }, default);
+                var options = JsonNode.Parse("""{"flags":1,"threshold":55,"words":[]}""")!.AsObject();
+                await store.ConfigurePrivacyAsync(1, options, default);
+                jobs = await store.NextBatchAsync([], 0, default);
+                Assert.Equal(4, jobs.Count);
+                foreach (var job in jobs.Take(3))
+                {
+                    Assert.Equal(1, await store.SavePrivacyAsync(job, 0, default));
+                }
+                foreach (var job in jobs.Take(2))
+                {
+                    var thumb = Assert.IsType<RenderJob>(await store.NextAsync(default, job));
+                    Assert.Equal(1, thumb.Flags);
+                    Assert.True(await store.SaveRenderAsync(thumb, [1, 2, 3], false, default));
+                }
+            }
+            using var reopened = new SqliteDatabase(path);
+            var restored = new PhotoStore(reopened);
+            await restored.InitializeAsync();
+            var remaining = await restored.NextBatchAsync([], 0, default);
+            Assert.Equal(2, remaining.Count);
+            Assert.Contains(jobs[3], remaining);
+            Assert.Contains(jobs[2] with { Flags = 1, Revision = 0 }, remaining);
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
+    /// <summary>
+    /// 临时降档不改变用户设置, 不额外领取或作废在途任务, 不绕过手动暂停
+    /// </summary>
+    /// <returns>受限补位和恢复检查任务</returns>
+    [Fact]
+    public async Task TemporaryLimitDoesNotReplaceSettingsOrInterruptValidJobs()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            using var db = new SqliteDatabase(Path.Combine(root.FullName, "photos.db"));
+            var store = await PrepareAsync(db, 1);
+            await store.SettingsAsync(1, new JsonObject { ["concurrency"] = 4, ["scanConcurrency"] = 2 }, default);
+            var batch = await store.NextBatchAsync([], 0, default, 2);
+            Assert.Equal(2, batch.Count);
+            Assert.Empty(await store.NextBatchAsync(batch, 1, default, 1));
+            Assert.Equal(batch[0], await store.NextAsync(default, batch[0]));
+            Assert.Equal(2, (await store.NextBatchAsync(batch, 1, default, 4)).Count);
+            Assert.Equal((4, 2), await store.ReadConcurrencyAsync(1, default));
+            await store.SettingsAsync(1, new JsonObject { ["paused"] = true }, default);
+            Assert.Empty(await store.NextBatchAsync([], 0, default, 4));
+            Assert.Null(await store.NextAsync(default, batch[0]));
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
+    /// <summary>
     /// 账号轮流获得空位, 升降档按剩余额度补位, 满载时不得多取文件
     /// </summary>
     /// <returns>多账号并发检查任务</returns>

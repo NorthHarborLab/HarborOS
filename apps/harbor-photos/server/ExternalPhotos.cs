@@ -107,6 +107,24 @@ internal static partial class GalleryApi
     }
 
     /// <summary>
+    /// 仅将来自当前账号的完整授权列表作为撤销完成依据, 请求错误不能视作授权清空
+    /// </summary>
+    /// <param name="sdk">当前账号的内核服务客户端</param>
+    /// <param name="ct">请求取消信号</param>
+    /// <returns>核验成功的内核链接清单</returns>
+    private static async Task<JsonObject> ReadLinksAsync(HarborKernelSdkClient sdk, CancellationToken ct)
+    {
+        using var response = await sdk.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Get, "links", ct: ct);
+        response.EnsureSuccessStatusCode();
+        var data = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct))!.AsObject();
+        if (data["items"] is not JsonArray rows || rows.Any(row => !Guid.TryParseExact(row?["id"]?.ToString(), "N", out _)))
+        {
+            throw new InvalidDataException();
+        }
+        return data;
+    }
+
+    /// <summary>
     /// 注册需要发布者在途身份的外链管理, 审核和单文件另存操作
     /// </summary>
     /// <param name="app">应用主机</param>
@@ -117,8 +135,8 @@ internal static partial class GalleryApi
     {
         app.MapGet("/links", async (HttpContext ctx, CancellationToken ct) =>
         {
-            using var response = await sdk.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Get, "links", ct: ct);
-            var data = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct))!.AsObject();
+            var data = await ReadLinksAsync(sdk, ct);
+            await store.ReconcileRevocationsAsync(Account(ctx), data["items"]!.AsArray(), ct);
             var grants = await sources.ListAsync(ct);
             data["folders"] = new JsonArray([.. grants.Where(g => g?["allowPublish"]?.GetValue<bool>() == true)
                 .Select(g => g!["id"]!.DeepClone())]);
@@ -142,11 +160,19 @@ internal static partial class GalleryApi
             using var response = await sdk.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Post, "links", body, ct: ct);
             return Results.Text(await response.Content.ReadAsStringAsync(ct), "application/json");
         });
-        app.MapDelete("/links/{id:guid}", async (string id, CancellationToken ct) =>
+        app.MapDelete("/links/{id:guid}", async (HttpContext ctx, string id, CancellationToken ct) =>
         {
-            using var response = await sdk.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Delete, "links/" + id, ct: ct);
-            await store.RevokeBackupAsync(id, CancellationToken.None);
-            return Results.NoContent();
+            var account = Account(ctx);
+            var data = await ReadLinksAsync(sdk, ct);
+            if (await store.StartRevocationAsync(account, id, data["items"]!.AsArray(), ct))
+            {
+                using var response = await sdk.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Delete, "links/" + id, ct: ct);
+                response.EnsureSuccessStatusCode();
+                data = await ReadLinksAsync(sdk, ct);
+            }
+            var active = data["items"]!.AsArray();
+            await store.ReconcileRevocationsAsync(account, active, CancellationToken.None);
+            return active.Any(row => row!["id"]!.ToString() == id) ? Results.Conflict() : Results.NoContent();
         });
         app.MapMethods("/inbox/{id:guid}", ["GET", "POST", "DELETE"], async (HttpContext ctx, string id, CancellationToken ct) =>
         {

@@ -63,6 +63,21 @@ export function createFilesHostClient(): Client {
   }
   const read = <T>(path: string, query?: Query) => request<T>("GET", path, undefined, query);
   const post = <T>(path: string, body?: unknown) => request<T>("POST", path, body);
+  function location(params?: DesktopOpenParams) {
+    const payload: unknown = params?.payload;
+    if (
+      params?.intent !== "reveal-path" ||
+      !payload ||
+      typeof payload !== "object" ||
+      !("reference" in payload)
+    )
+      return reveal(params);
+    const reference = payload.reference;
+    if (typeof reference !== "string" || !/^[a-f0-9]{32}$/.test(reference)) return;
+    return post<{ path: string }>("/discovery/reveal", { reference })
+      .then(({ path }) => ({ intent: "reveal-path", path }) as DesktopOpenParams)
+      .catch(() => undefined);
+  }
   const uploadPath = (id: string) => "/uploads/" + encodeURIComponent(id);
   const part = (id: string, partNumber: number, chunk: Uint8Array) =>
     request<Awaited<ReturnType<Client["storageAdmin"]["localUploadPart"]>>>(
@@ -213,13 +228,18 @@ export function createFilesHostClient(): Client {
     permissions: { ...base.permissions, can: () => Promise.resolve(true) },
     async ready() {
       const ctx = await base.ready();
-      return { ...ctx, params: reveal(ctx.params) };
+      return { ...ctx, params: await location(ctx.params) };
     },
     onWindowOpened(listener) {
-      const opened = base.onWindowOpened((params) => listener(reveal(params) ?? params));
+      function receive(params: DesktopOpenParams) {
+        const target = location(params);
+        if (target instanceof Promise) void target.then((next) => next && listener(next));
+        else if (target) listener(target);
+      }
+      const opened = base.onWindowOpened(receive);
       const received = base.intents.onReceive(({ intent, payload }) => {
         if (intent === "reveal-path" || intent === "review-files")
-          listener(reveal({ intent, payload } as DesktopOpenParams)!);
+          receive({ intent, payload } as DesktopOpenParams);
       });
       return () => {
         opened();

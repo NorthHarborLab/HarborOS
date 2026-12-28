@@ -8,6 +8,12 @@
         "resolved": "0.2.0-dev.2",
         "contentHash": "iv08kohH5/SwTMcXp/PUcuruInTLq/1CVBN1+zluNlEyPr+/Y2Uq5W1orfZBC8ETiM2LtfRtHevPWspwEhFqdg=="
       },
+      "Harbor.Inference": {
+        "type": "Direct",
+        "requested": "[0.1.0-dev.2, )",
+        "resolved": "0.1.0-dev.2",
+        "contentHash": "MWbDVwaxUvUdvEpGYPdybMsiYqkPFlJaJOhhAJSUTdH/9GnwVbxKMeJW4zVfDdilKq8waaTautDwA17WzRnYuw=="
+      },
       "Harbor.Sqlite": {
         "type": "Direct",
         "requested": "[0.2.0-dev.2, )",

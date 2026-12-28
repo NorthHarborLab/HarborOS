@@ -1,3 +1,4 @@
+using Harbor.Kernel.Contracts;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -201,7 +202,7 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// 验证签名常驻后台包没有桌面入口且禁用后停止, 同时拒绝缺少必要入口的包
+    /// 验证常驻包隐藏桌面入口且停用时拒绝并发唤醒, 同时拒绝缺少必要入口的包
     /// </summary>
     /// <returns>异步测试任务</returns>
     [Fact]
@@ -255,12 +256,30 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
         Assert.Equal("admin", (await SendJsonAsync("apps/hello-uds/echo")).GetProperty("caller").GetString());
         foreach (var (version, source) in new[] { ("1.1.0", update), ("1.0.0", archive) })
         {
-            await SendJsonAsync("system/apps/install",
-                $$"""{"fileName":"hello-uds-{{version}}.hpkg","contentBase64":"{{Convert.ToBase64String(source.ToArray())}}","grantedCapabilities":["notifications.send"]}""", 201);
+            var request = new InstallHpkgUploadInput($"hello-uds-{version}.hpkg",
+                Convert.ToBase64String(source.ToArray()), ["notifications.send"]);
+            if (version == "1.0.0")
+            {
+                await SendJsonAsync("system/apps/install", JsonSerializer.Serialize(
+                    request, KernelJsonContext.Default.InstallHpkgUploadInput), 409);
+                request = request with { AllowDowngrade = true };
+            }
+
+            await SendJsonAsync("system/apps/install", JsonSerializer.Serialize(
+                request, KernelJsonContext.Default.InstallHpkgUploadInput), 201);
             var context = (await SendJsonAsync("apps/hello-uds/echo")).GetProperty("sdkContext");
             Assert.Equal(version, context.GetProperty("version").GetString());
         }
-        await SendJsonAsync("system/apps/hello-uds", """{"enabled":false,"grantedCapabilities":[]}""", 200, "PUT");
+        var disable = SendJsonAsync("system/apps/hello-uds", """{"enabled":false,"grantedCapabilities":[]}""", 200, "PUT");
+        // 模拟常驻调度器在旧实例注销时立即尝试拉起, 即使停用请求尚未返回也必须拒绝
+        while (!disable.IsCompleted && supervisor.GetSessionSnapshot("hello-uds") is not null)
+        {
+            await Task.Delay(1);
+        }
+        await Assert.ThrowsAsync<InvalidOperationException>(() => supervisor.EnsureRunningAsync("hello-uds"));
+        var disabled = await disable;
+        Assert.Equal("stopped", disabled.GetProperty("runtimeState").GetString());
+        Assert.Null(supervisor.GetSessionSnapshot("hello-uds"));
         var installed = (await SendJsonAsync("system/apps/overview")).GetProperty("installed").EnumerateArray()
             .Single(item => item.GetProperty("appId").GetString() == "hello-uds");
         Assert.Equal("stopped", installed.GetProperty("runtimeState").GetString());

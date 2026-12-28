@@ -134,7 +134,7 @@ public sealed partial class AiCliService
         HarborSdkAiCliTurnRequest request,
         string? resolvedWorkspaceRoot,
         long? reservationInvocationId,
-        Action? onDispatched,
+        Func<Task>? onDispatched,
         Func<HarborSdkAiCliTurnEvent, CancellationToken, Task> emit,
         CancellationToken ct)
     {
@@ -186,7 +186,10 @@ public sealed partial class AiCliService
 
         try
         {
-            onDispatched?.Invoke();
+            if (onDispatched is not null)
+            {
+                await onDispatched();
+            }
             var (promptTokens, completionTokens, externalSessionId) = prepared.Engine switch
             {
                 EngineCodex => await StreamCodexTurnAsync(

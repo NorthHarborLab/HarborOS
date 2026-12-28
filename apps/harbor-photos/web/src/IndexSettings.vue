@@ -30,6 +30,7 @@ import {
   concurrencyOptions,
   indexStages,
   parseIndexSettings,
+  pipelineStats,
   useIndexDraft,
 } from "./index-settings";
 
@@ -110,7 +111,10 @@ const options = computed(() => [
     bit: 2,
     icon: Mountain,
     name: t("场景", "Scenes"),
-    hint: t("按画面内容自动归类", "Group photos by scene"),
+    hint: t(
+      "分析色彩与光线，启用中文搜图后可识别多种场景",
+      "Analyze colors and light. Enable Chinese CLIP for multiple scene labels.",
+    ),
   },
   {
     bit: 4,
@@ -147,10 +151,13 @@ const stages = computed(() => {
   };
   return indexStages(state.value).map((stage) => ({ ...stage, ...labels[stage.key] }));
 });
+const metrics = computed(() => pipelineStats(state.value));
 const status = computed(() => {
   const s = state.value;
   if (s.paused) return t("后台分析已暂停", "Background analysis paused");
   if (!permitted.value) return t("需要目录授权", "Folder access needed");
+  if (s.pending && metrics.value?.blocked)
+    return t("等待系统释放资源", "Waiting for system resources");
   if (s.pending) return t("后台分析已开启", "Background analysis enabled");
   if (s.failed) return t("部分项目处理失败", "Some items failed");
   return t("暂无待处理项目", "No items pending");
@@ -325,6 +332,49 @@ defineExpose({ open, sync, isOpen });
               "Later totals grow as items pass privacy checks. Videos only need thumbnails after that.",
             )
           }}</small>
+          <details v-if="metrics" class="diagnostics">
+            <summary>{{ t("本次运行统计", "Current session statistics") }}</summary>
+            <p>
+              {{ t("系统暂停次数", "System pauses") }} {{ format(metrics.pauses) }} ·
+              {{ format(metrics.seconds) }} {{ t("秒", "s") }}
+            </p>
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">{{ t("阶段", "Stage") }}</th>
+                  <th scope="col">{{ t("平均耗时", "Mean time") }}</th>
+                  <th scope="col">{{ t("提交 / 取消", "Commits / cancels") }}</th>
+                  <th scope="col">{{ t("模型启动 / 复用", "Starts / reuses") }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="stage in stages" :key="stage.key">
+                  <th scope="row">{{ stage.name }}</th>
+                  <td>
+                    {{
+                      metrics.stage[stage.key].attempts
+                        ? format(metrics.stage[stage.key].averageMs) + " ms"
+                        : "—"
+                    }}
+                  </td>
+                  <td>
+                    {{ format(metrics.stage[stage.key].committed) }} /
+                    {{ format(metrics.stage[stage.key].cancelled) }}
+                  </td>
+                  <td>
+                    {{ format(metrics.stage[stage.key].starts) }} /
+                    {{ format(metrics.stage[stage.key].reused) }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            <small>{{
+              t(
+                "平均耗时包含中断的尝试。重启服务后统计清零，已保存进度不受影响。",
+                "Averages include interrupted attempts. Restarting resets statistics and keeps saved progress.",
+              )
+            }}</small>
+          </details>
           <div class="shortcuts">
             <button
               v-if="!permitted"
@@ -910,5 +960,31 @@ footer button {
     flex: none;
     overflow: visible;
   }
+}
+.diagnostics {
+  margin-block: 12px;
+  overflow-x: auto;
+}
+.diagnostics summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.diagnostics table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.diagnostics th,
+.diagnostics td {
+  padding: 6px;
+  text-align: end;
+  border-bottom: 1px solid var(--border);
+}
+.diagnostics th:first-child {
+  text-align: start;
+}
+.diagnostics p {
+  color: var(--text-muted);
 }
 </style>

@@ -9,6 +9,7 @@
   <Folder Name="/sdk/">
     <Project Path="sdk/Harbor.AppSdk/Harbor.AppSdk.csproj" />
     <Project Path="sdk/Harbor.Packager/Harbor.Packager.csproj" />
+    <Project Path="sdk/Harbor.Inference/Harbor.Inference.csproj" />
     <Project Path="sdk/Harbor.Vector/Harbor.Vector.csproj" />
   </Folder>
   <Folder Name="/tests/">

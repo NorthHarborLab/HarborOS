@@ -9,12 +9,18 @@ namespace Harbor.Kernel.Contracts;
 /// <param name="AllowedPaths">允许访问的工作区相对路径前缀列表</param>
 /// <param name="AllowedHosts">允许通过出站密钥代理访问的目标主机白名单</param>
 /// <param name="AllowedSecrets">允许在密钥代理中引用的密钥标识前缀或完整名列表</param>
+/// <param name="Purpose">单次操作的完整工具名称</param>
+/// <param name="ArgumentDigest">按序号递归排序后计算的参数摘要, 不保存实际输入</param>
+/// <param name="AllowedMethods">密钥代理明确授权的 HTTP 方法</param>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record McpTicketScopeConfig(
     IReadOnlyList<string>? AllowedTopics = null,
     IReadOnlyList<string>? AllowedPaths = null,
     IReadOnlyList<string>? AllowedHosts = null,
-    IReadOnlyList<string>? AllowedSecrets = null);
+    IReadOnlyList<string>? AllowedSecrets = null,
+    string? Purpose = null,
+    string? ArgumentDigest = null,
+    IReadOnlyList<string>? AllowedMethods = null);
 
 /// <summary>
 /// 描述持久化在运维库中的 AI 预算与并发策略记录

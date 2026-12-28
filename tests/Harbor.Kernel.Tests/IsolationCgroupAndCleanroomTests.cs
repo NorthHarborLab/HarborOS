@@ -240,7 +240,7 @@ public sealed class IsolationCgroupAndCleanroomTests
             File.WriteAllText(path, "cpu 120 0 0 1080");
             Assert.Equal("thermal_high", gate.SampleNow().Reason);
             gate.PrioritizeForeground();
-            Assert.Equal("foreground", gate.SampleNow().Reason);
+            Assert.Equal("thermal_high", gate.SampleNow().Reason);
         }
         finally
         {

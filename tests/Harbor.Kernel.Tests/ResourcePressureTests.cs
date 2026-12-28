@@ -18,6 +18,8 @@ public sealed class ResourcePressureTests
     [InlineData("foreground", "foreground")]
     [InlineData("cpu_high", "cpu_high")]
     [InlineData("thermal_high", "thermal_high")]
+    [InlineData("memory_high", "memory_high")]
+    [InlineData("io_high", "io_high")]
     [InlineData("low_power", "low_power")]
     [InlineData("sensor_fault", "sensor_fault")]
     [InlineData("cooldown", "cooldown")]

@@ -1,6 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, shallowRef, watch } from "vue";
 import {
+  ArrowDown,
+  ArrowUp,
+  ChevronLeft,
+  ChevronRight,
+  LockKeyhole,
+  LockKeyholeOpen,
   CheckCircle2,
   Download,
   Globe,
@@ -19,6 +25,8 @@ import {
   Upload,
   AlertTriangle,
 } from "lucide-vue-next";
+import type { StorageService } from "@desktop/contracts";
+import { formatDesktopDateTime } from "@desktop/ui/dateTime";
 import type { AppManifest } from "@desktop/core";
 import FormModal from "@desktop/ui/FormModal.vue";
 import AppIcon from "@desktop/ui/AppIcon.vue";
@@ -33,11 +41,18 @@ import {
   type InstalledAppDto,
   type PackageSourceDto,
 } from "./api";
-import { buildCatalog, type CatalogEntry } from "./catalog";
+import { packageChanges, releaseAction, type CatalogEntry } from "./catalog";
+import { useCatalog } from "./useCatalog";
+import PackageChanges from "./PackageChanges.vue";
+import PackageHistory from "./PackageHistory.vue";
+import PackageQueue from "./PackageQueue.vue";
 import { validatePackageFile } from "./fileValidation";
 import { packageIconUrl } from "./packageIcons";
+import CatalogIcon from "./CatalogIcon.vue";
+import { catalogLabels } from "./catalogMessages";
 
 const props = defineProps<{
+  storage: StorageService;
   apps?: readonly AppManifest[];
   initialIntent?: string;
   initialFilePath?: string;
@@ -45,11 +60,7 @@ const props = defineProps<{
 const emit = defineEmits<{ dirty: [value: boolean]; catalogChanged: [] }>();
 
 const auth = useAuthStore();
-const catalogLabels = {
-  "zh-CN": { installed: "已安装", install: "安装", reinstall: "重装", update: "更新" },
-  "en-US": { installed: "Installed", install: "Install", reinstall: "Reinstall", update: "Update" },
-};
-function t(key: keyof typeof catalogLabels["zh-CN"]) {
+function t(key: keyof (typeof catalogLabels)["zh-CN"]) {
   return catalogLabels[auth.user?.preferredLocale === "en-US" ? "en-US" : "zh-CN"][key];
 }
 
@@ -66,13 +77,27 @@ const error = ref("");
 const notice = ref("");
 const query = ref("");
 
-const overview = ref<AppStoreOverviewDto>({
+const overview = shallowRef<AppStoreOverviewDto>({
   installed: [],
   catalog: [],
   publishers: [],
   sources: [],
 });
-const catalog = computed(() => buildCatalog(overview.value.catalog, overview.value.installed));
+const {
+  catalog,
+  preferences,
+  preferencesReady,
+  saving,
+  savePreferences,
+  orderedSources,
+  sourcePosition,
+  moveSource,
+  locked,
+  toggleLock,
+  status,
+} = useCatalog(overview, () => props.storage, error, t);
+const queue = ref<InstanceType<typeof PackageQueue>>();
+const reviewing = ref(false);
 const selectedAppId = ref<string | null>(null);
 const tabRefs = new Map<Tab, HTMLButtonElement>();
 function setTabRef(id: Tab, el: unknown): void {
@@ -80,21 +105,26 @@ function setTabRef(id: Tab, el: unknown): void {
 }
 const navItems = computed<Array<{ id: Tab; label: string; count: number; icon: typeof Package }>>(
   () => [
-    { id: "installed", label: t("installed"), count: overview.value.installed.length, icon: Package },
-    { id: "catalog", label: "软件仓库", count: catalog.value.entries.length, icon: Download },
-    { id: "sources", label: "包源管理", count: overview.value.sources.length, icon: Globe },
+    {
+      id: "installed",
+      label: t("installed"),
+      count: overview.value.installed.length,
+      icon: Package,
+    },
+    { id: "catalog", label: t("catalog"), count: catalog.value.entries.length, icon: Download },
+    { id: "sources", label: t("sources"), count: overview.value.sources.length, icon: Globe },
     {
       id: "publishers",
-      label: "受信任发布者",
+      label: t("publishers"),
       count: overview.value.publishers.length,
       icon: ShieldCheck,
     },
   ],
 );
 const searchPlaceholder = computed(() => {
-  if (activeTab.value === "sources") return "搜索包源名称或地址…";
-  if (activeTab.value === "publishers") return "搜索发布者名称或公钥指纹…";
-  return "搜索软件名称、ID 或描述…";
+  if (activeTab.value === "sources") return t("searchSources");
+  if (activeTab.value === "publishers") return t("searchPublishers");
+  return t("search");
 });
 function selectTab(next: Tab): void {
   activeTab.value = next;
@@ -133,16 +163,45 @@ const capabilityDraft = ref<string[]>([]);
 
 // Upload preflight modal
 const uploadOpen = ref(false);
-const uploadFile = ref<File | null>(null);
-const uploadBase64 = ref("");
-const preflight = ref<HpkgPreflightDto | null>(null);
+const fileInput = ref<HTMLInputElement>();
+let uploadSequence = 0;
+let pendingFile: File | undefined;
+const upload = shallowRef<{
+  file: File;
+  base64: string;
+  result: HpkgPreflightDto;
+  expectedUpdatedAtMs: number;
+}>();
+const preflight = computed(() => upload.value?.result);
 const preflightGrants = ref<string[]>([]);
 const autoInstallApt = ref(true);
+const preflightApp = computed(() =>
+  overview.value.installed.find((a) => a.appId === preflight.value?.appId),
+);
+const uploadDecision = computed(() => {
+  const pkg = preflight.value;
+  if (!pkg) return null;
+  return releaseAction(
+    { ...pkg, installedVersion: pkg.installedVersion ?? null },
+    preflightApp.value,
+    locked(pkg.appId),
+    false,
+  );
+});
 
 // Source modal
 const sourceModalOpen = ref(false);
 const editingSourceId = ref<string | undefined>();
-const sourceDraft = ref({ name: "", kind: "http" as "local" | "http", url: "", enabled: true });
+const sourceDraft = ref({
+  name: "",
+  kind: "http" as "local" | "http",
+  url: "",
+  enabled: true,
+  indexKeyId: "",
+});
+const existingPin = computed(
+  () => overview.value.sources.find((src) => src.id === editingSourceId.value)?.indexKeyId,
+);
 
 // Publisher modal
 const publisherModalOpen = ref(false);
@@ -150,6 +209,10 @@ const publisherDraft = ref({ name: "", publicKeyPem: "" });
 
 const canManage = computed(
   () => auth.isHighestAdministrator || auth.permissions.includes("desktop.package/manage"),
+);
+
+const disabled = computed(
+  () => busy.value || loading.value || saving.value || !canManage.value || !preferencesReady.value,
 );
 
 function availableUpdateFor(item: InstalledAppDto): CatalogEntry | undefined {
@@ -189,10 +252,25 @@ const filteredCatalog = computed(() => {
   );
 });
 
+const page = ref(1);
+const pageSize = 24;
+const indexBySource = computed(
+  () => new Map(overview.value.sources.map((source) => [source.id, t(status(source))])),
+);
+const pageCount = computed(() => Math.max(1, Math.ceil(filteredCatalog.value.length / pageSize)));
+const visibleCatalog = computed(() =>
+  filteredCatalog.value.slice((page.value - 1) * pageSize, page.value * pageSize),
+);
+watch([query, preferences], () => {
+  page.value = 1;
+});
+watch(pageCount, (count) => {
+  page.value = Math.min(page.value, count);
+});
 const filteredSources = computed(() => {
   const term = query.value.trim().toLowerCase();
-  if (!term) return overview.value.sources;
-  return overview.value.sources.filter((s) =>
+  if (!term) return orderedSources.value;
+  return orderedSources.value.filter((s) =>
     `${s.name} ${s.kind} ${s.url}`.toLowerCase().includes(term),
   );
 });
@@ -205,7 +283,7 @@ const filteredPublishers = computed(() => {
   );
 });
 
-watch([uploadOpen, sourceModalOpen, publisherModalOpen, busy], (vals) =>
+watch([uploadOpen, sourceModalOpen, publisherModalOpen, busy, reviewing, saving], (vals) =>
   emit("dirty", vals.some(Boolean)),
 );
 
@@ -234,8 +312,10 @@ async function load() {
       if (updated) capabilityDraft.value = [...updated.grantedCapabilities];
       else selectedAppId.value = null;
     }
+    return true;
   } catch (err) {
     error.value = err instanceof Error ? err.message : "无法读取软件中心数据";
+    return false;
   } finally {
     loading.value = false;
   }
@@ -244,8 +324,8 @@ async function load() {
 async function ensureSudo(): Promise<boolean> {
   try {
     const next = await sudo.requestElevation({
-      appName: "软件中心",
-      reason: "软件中心安装与系统依赖管理",
+      appName: t("store"),
+      reason: t("sudoReason"),
     });
     return next.elevated;
   } catch (err) {
@@ -277,25 +357,46 @@ async function runAction(
   }
 }
 
+function resetUpload(clearInput = true) {
+  if (clearInput && fileInput.value) fileInput.value.value = "";
+  uploadSequence++;
+  pendingFile = undefined;
+  upload.value = undefined;
+  preflightGrants.value = [];
+  autoInstallApt.value = true;
+}
+function closeUpload() {
+  error.value = "";
+  resetUpload();
+  uploadOpen.value = false;
+}
+
 async function onFileSelected(event: Event) {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
+  resetUpload(false);
+  error.value = "";
   if (!file) return;
   const invalid = validatePackageFile(file);
   if (invalid) {
     error.value = invalid;
     return;
   }
-  error.value = "";
-  uploadFile.value = file;
-  preflight.value = null;
+  const sequence = uploadSequence;
+  pendingFile = file;
+  const current = () => uploadOpen.value && sequence === uploadSequence && pendingFile === file;
   try {
-    const b64 = await fileToBase64(file);
-    uploadBase64.value = b64;
-    const result = await packageStoreApi.preflight(b64);
-    preflight.value = result;
-    preflightGrants.value = [...result.capabilities];
+    const base64 = await fileToBase64(file);
+    if (!current()) return;
+    const result = await packageStoreApi.preflight(base64);
+    if (!current()) return;
+    const app = overview.value.installed.find((item) => item.appId === result.appId);
+    preflightGrants.value = packageChanges(result, app).grants;
+    upload.value = { file, base64, result, expectedUpdatedAtMs: app?.updatedAtMs ?? 0 };
+    pendingFile = undefined;
   } catch (err) {
+    if (!current()) return;
+    resetUpload();
     error.value = err instanceof Error ? err.message : "软件包预检失败";
   }
 }
@@ -305,20 +406,28 @@ function toggleGrant(list: string[], cap: string): string[] {
 }
 
 async function confirmUploadInstall() {
-  if (!uploadFile.value || !preflight.value || !uploadBase64.value) return;
-  if (!(await ensureSudo())) return;
+  const candidate = upload.value;
+  const action = uploadDecision.value?.action;
+  if (disabled.value || !candidate?.result.signatureTrusted || !action) return;
+  const input = {
+    fileName: candidate.file.name,
+    contentBase64: candidate.base64,
+    grantedCapabilities: [...preflightGrants.value],
+    autoInstallAptDependencies: autoInstallApt.value,
+    allowDowngrade: action === "downgrade",
+    expectedUpdatedAtMs: candidate.expectedUpdatedAtMs,
+  };
+  if (
+    !(await ensureSudo()) ||
+    disabled.value ||
+    upload.value !== candidate ||
+    uploadDecision.value?.action !== action
+  )
+    return;
   await runAction(
     async () => {
-      await packageStoreApi.installUpload({
-        fileName: uploadFile.value!.name,
-        contentBase64: uploadBase64.value,
-        grantedCapabilities: preflightGrants.value,
-        autoInstallAptDependencies: autoInstallApt.value,
-      });
-      uploadOpen.value = false;
-      uploadFile.value = null;
-      uploadBase64.value = "";
-      preflight.value = null;
+      await packageStoreApi.installUpload(input);
+      closeUpload();
       activeTab.value = "installed";
     },
     "软件包已验签安装并同步到桌面",
@@ -326,23 +435,14 @@ async function confirmUploadInstall() {
   );
 }
 
-async function installFromCatalog(pkg: CatalogEntry) {
-  if (busy.value || !canManage.value || !pkg.signatureTrusted || !pkg.action) return;
-  if (!(await ensureSudo()) || !catalog.value.entries.includes(pkg)) return;
-  await runAction(
-    async () => {
-      await packageStoreApi.installSource({
-        sourceId: pkg.sourceId,
-        appId: pkg.appId,
-        version: pkg.version,
-        grantedCapabilities: [...pkg.capabilities],
-        autoInstallAptDependencies: true,
-      });
-      activeTab.value = "installed";
-    },
-    `已安装 ${pkg.name} (${pkg.version})`,
-    true,
-  );
+function installFromCatalog(pkg: CatalogEntry) {
+  if (!disabled.value) queue.value?.review([pkg]);
+}
+
+async function refreshAfterInstall(changed: boolean) {
+  const loaded = await load();
+  if (changed) emit("catalogChanged");
+  return loaded;
 }
 
 async function toggleEnabled(item: InstalledAppDto) {
@@ -420,38 +520,52 @@ async function rollbackFactory(item: InstalledAppDto) {
 }
 
 function openNewSource() {
+  error.value = "";
   editingSourceId.value = undefined;
-  sourceDraft.value = { name: "", kind: "http", url: "https://", enabled: true };
+  sourceDraft.value = { name: "", kind: "http", url: "", enabled: true, indexKeyId: "" };
   sourceModalOpen.value = true;
 }
 
 function openEditSource(src: PackageSourceDto) {
+  error.value = "";
   editingSourceId.value = src.id;
-  sourceDraft.value = { name: src.name, kind: src.kind, url: src.url, enabled: src.enabled };
+  sourceDraft.value = {
+    name: src.name,
+    kind: src.kind,
+    url: src.url,
+    enabled: src.enabled,
+    indexKeyId: src.indexKeyId ?? "",
+  };
   sourceModalOpen.value = true;
 }
 
+async function syncSource(id: string, justSaved = false) {
+  try {
+    await packageStoreApi.refreshSource(id);
+  } catch {
+    // A failed sync preserves the saved source and its last good snapshot. Reload for retry.
+    await load();
+    throw new Error(t(justSaved ? "savedSyncFailed" : "syncFailed"));
+  }
+}
+
 async function submitSource() {
-  if (!(await ensureSudo())) return;
+  if (!canManage.value || !(await ensureSudo())) return;
+  const draft = { ...sourceDraft.value, indexKeyId: sourceDraft.value.indexKeyId || undefined };
   await runAction(
     async () => {
-      await packageStoreApi.saveSource(sourceDraft.value, editingSourceId.value);
+      const saved = await packageStoreApi.saveSource(draft, editingSourceId.value);
       sourceModalOpen.value = false;
+      query.value = "";
+      if (saved.enabled) await syncSource(saved.id, true);
     },
-    "软件源已保存",
-    false,
+    t(draft.enabled ? "synced" : "saved"),
   );
 }
 
 async function refreshSource(src: PackageSourceDto) {
-  if (!(await ensureSudo())) return;
-  await runAction(
-    async () => {
-      await packageStoreApi.refreshSource(src.id);
-    },
-    `已刷新包源「${src.name}」`,
-    false,
-  );
+  if (!canManage.value || !(await ensureSudo())) return;
+  await runAction(() => syncSource(src.id), t("synced"));
 }
 
 async function deleteSource(src: PackageSourceDto) {
@@ -510,7 +624,7 @@ onMounted(() => {
         class="store-nav-list"
         role="tablist"
         aria-orientation="vertical"
-        aria-label="软件中心导航"
+        :aria-label="t('navigation')"
         @keydown="handleTabKeydown"
       >
         <button
@@ -540,19 +654,20 @@ onMounted(() => {
       <header class="store-toolbar">
         <div class="store-search">
           <Search :size="14" />
-          <input v-model="query" :placeholder="searchPlaceholder" aria-label="搜索软件" />
+          <input v-model="query" :placeholder="searchPlaceholder" :aria-label="searchPlaceholder" />
         </div>
         <div class="store-toolbar-actions">
-          <button type="button" class="button" :disabled="loading" @click="load">
-            <RefreshCw :size="14" />刷新
+          <button type="button" class="button" :disabled="loading || busy" @click="load">
+            <RefreshCw :size="14" />{{ t("refresh") }}
           </button>
           <button
             v-if="canManage && activeTab === 'sources'"
             type="button"
             class="button primary"
+            :disabled="busy"
             @click="openNewSource"
           >
-            <Plus :size="14" />添加包源
+            <Plus :size="14" />{{ t("add") }}
           </button>
           <button
             v-if="canManage && activeTab === 'publishers'"
@@ -562,18 +677,42 @@ onMounted(() => {
           >
             <KeyRound :size="14" />信任公钥
           </button>
-          <button v-if="canManage" type="button" class="button primary" @click="uploadOpen = true">
-            <Upload :size="14" />本地安装 .hpkg
+          <button
+            v-if="canManage"
+            type="button"
+            class="button primary"
+            :disabled="disabled"
+            @click="
+              error = '';
+              uploadOpen = true;
+            "
+          >
+            <Upload :size="14" />{{ t("upload") }}
           </button>
         </div>
       </header>
 
-      <p v-if="error" class="store-banner error" role="alert">{{ error }}</p>
+      <p v-if="error && !sourceModalOpen && !uploadOpen" class="store-banner error" role="alert">
+        {{ error }}
+      </p>
       <p v-else-if="notice" class="store-banner ok" role="status">{{ notice }}</p>
       <p v-if="props.initialFilePath" class="store-banner info">
         来自 Harbor File 的软件包：{{ props.initialFilePath }}（请在本地安装弹窗中选择上传）
       </p>
 
+      <PackageQueue
+        ref="queue"
+        v-model:busy="busy"
+        v-model:reviewing="reviewing"
+        :overview="overview"
+        :can-manage="canManage && preferencesReady"
+        :account-id="auth.user?.id"
+        :authorize="ensureSudo"
+        :refresh="refreshAfterInstall"
+        :t="t"
+        :format-size="formatSize"
+        :history="catalog.history"
+      />
       <section
         v-if="activeTab === 'installed'"
         id="store-panel-installed"
@@ -581,455 +720,616 @@ onMounted(() => {
         aria-labelledby="store-tab-installed"
         class="store-body"
       >
-      <div v-if="selectedInstalled" class="store-detail">
-        <div class="detail-head">
-          <button type="button" class="button" @click="selectedAppId = null">← 返回列表</button>
-          <div class="detail-title">
-            <AppIcon :app-id="selectedInstalled.appId" :name="selectedInstalled.icon" :src="packageIconUrl(selectedInstalled.appId, selectedInstalled.icon)" :size="28" />
-            <div>
-              <strong>{{ selectedInstalled.name }}</strong>
-              <small>{{ selectedInstalled.appId }} · v{{ selectedInstalled.activeVersion }}</small>
-            </div>
-          </div>
-          <div class="detail-actions">
-            <button
-              v-if="selectedUpdate && canManage"
-              type="button"
-              class="button primary"
-              :disabled="busy"
-              @click="installFromCatalog(selectedUpdate)"
-            >
-              <Download :size="14" />更新至 v{{ selectedUpdate.version }}
-            </button>
-            <button
-              v-if="
-                selectedInstalled.isSystemPackage &&
-                selectedInstalled.factoryVersion &&
-                selectedInstalled.activeVersion !== selectedInstalled.factoryVersion &&
-                canManage
-              "
-              type="button"
-              class="button"
-              :disabled="busy"
-              @click="rollbackFactory(selectedInstalled)"
-            >
-              <RotateCcw :size="14" />回退基线 (v{{ selectedInstalled.factoryVersion }})
-            </button>
-            <button
-              type="button"
-              class="button"
-              :disabled="busy"
-              @click="toggleEnabled(selectedInstalled)"
-            >
-              {{ selectedInstalled.enabled ? "停用" : "启用" }}
-            </button>
-            <button
-              v-if="selectedInstalled.canUninstall"
-              type="button"
-              class="button danger"
-              :disabled="busy"
-              @click="uninstall(selectedInstalled)"
-            >
-              <Trash2 :size="14" />卸载
-            </button>
-            <span v-else class="pill system protected-tag">系统基础软件（不可卸载）</span>
-          </div>
-        </div>
-        <p class="detail-desc">{{ selectedInstalled.description }}</p>
-
-        <div class="detail-grid">
-          <section class="panel">
-            <h3>运行状态</h3>
-            <dl class="kv">
-              <dt>类型</dt>
-              <dd>
-                {{
-                  selectedInstalled.isSystemPackage
-                    ? selectedInstalled.hasBackend
-                      ? "系统基础软件 (含后端)"
-                      : "系统基础软件 (T0)"
-                    : selectedInstalled.hasBackend
-                      ? "扩展全栈软件 (前后端)"
-                      : "扩展纯前端沙箱"
-                }}
-              </dd>
-              <dt>状态</dt>
-              <dd>
-                {{ selectedInstalled.runtimeState
-                }}<template v-if="selectedInstalled.pid">
-                  (PID {{ selectedInstalled.pid }})</template
-                >
-              </dd>
-              <template v-if="selectedInstalled.factoryVersion">
-                <dt>出厂基线</dt>
-                <dd>v{{ selectedInstalled.factoryVersion }}</dd>
-              </template>
-              <dt>发布者</dt>
-              <dd>
-                {{ selectedInstalled.publisherName }} ({{ selectedInstalled.publisherKeyId }})
-              </dd>
-              <template v-if="selectedInstalled.hasBackend">
-                <dt>休眠超时</dt>
-                <dd>{{ selectedInstalled.idleTimeoutSeconds }} 秒</dd>
-              </template>
-            </dl>
-            <div v-if="selectedInstalled.hasBackend" class="runtime-buttons">
-              <button
-                type="button"
-                class="button"
-                :disabled="busy"
-                @click="controlRuntime(selectedInstalled, 'wake')"
-              >
-                <Play :size="14" />唤醒
-              </button>
-              <button
-                type="button"
-                class="button"
-                :disabled="busy"
-                @click="controlRuntime(selectedInstalled, 'restart')"
-              >
-                <RotateCcw :size="14" />重启
-              </button>
-              <button
-                type="button"
-                class="button"
-                :disabled="busy"
-                @click="controlRuntime(selectedInstalled, 'stop')"
-              >
-                <Square :size="14" />停止
-              </button>
-            </div>
-          </section>
-
-          <section class="panel">
-            <h3>系统 SDK 能力授权</h3>
-            <div v-if="!selectedInstalled.requestedCapabilities.length" class="muted">
-              未申请系统敏感能力
-            </div>
-            <label
-              v-for="cap in selectedInstalled.requestedCapabilities"
-              :key="cap"
-              class="cap-row"
-            >
-              <input
-                type="checkbox"
-                :checked="capabilityDraft.includes(cap)"
-                @change="capabilityDraft = toggleGrant(capabilityDraft, cap)"
+        <div v-if="selectedInstalled" class="store-detail">
+          <div class="detail-head">
+            <button type="button" class="button" @click="selectedAppId = null">← 返回列表</button>
+            <div class="detail-title">
+              <AppIcon
+                :app-id="selectedInstalled.appId"
+                :name="selectedInstalled.icon"
+                :src="packageIconUrl(selectedInstalled.appId, selectedInstalled.icon)"
+                :size="28"
               />
-              <span>{{ cap }}</span>
-            </label>
+              <div>
+                <strong>{{ selectedInstalled.name }}</strong>
+                <small
+                  >{{ selectedInstalled.appId }} · v{{ selectedInstalled.activeVersion }}</small
+                >
+              </div>
+            </div>
+            <div class="detail-actions">
+              <button
+                v-if="selectedUpdate && canManage"
+                type="button"
+                class="button primary"
+                :disabled="disabled"
+                @click="installFromCatalog(selectedUpdate)"
+              >
+                <Download :size="14" />更新至 v{{ selectedUpdate.version }}
+              </button>
+              <button
+                v-if="
+                  selectedInstalled.isSystemPackage &&
+                  selectedInstalled.factoryVersion &&
+                  selectedInstalled.activeVersion !== selectedInstalled.factoryVersion &&
+                  canManage
+                "
+                type="button"
+                class="button"
+                :disabled="disabled || locked(selectedInstalled.appId)"
+                @click="rollbackFactory(selectedInstalled)"
+              >
+                <RotateCcw :size="14" />回退基线 (v{{ selectedInstalled.factoryVersion }})
+              </button>
+              <button
+                type="button"
+                class="button"
+                :disabled="busy"
+                @click="toggleEnabled(selectedInstalled)"
+              >
+                {{ selectedInstalled.enabled ? "停用" : "启用" }}
+              </button>
+              <button
+                v-if="selectedInstalled.canUninstall"
+                type="button"
+                class="button danger"
+                :disabled="busy"
+                @click="uninstall(selectedInstalled)"
+              >
+                <Trash2 :size="14" />卸载
+              </button>
+              <span v-else class="pill system protected-tag">系统基础软件（不可卸载）</span>
+            </div>
+          </div>
+          <p class="detail-desc">{{ selectedInstalled.description }}</p>
+
+          <div class="release-actions">
             <button
-              v-if="selectedInstalled.requestedCapabilities.length && canManage"
+              v-if="canManage"
+              type="button"
+              class="button"
+              :title="t('lockHelp')"
+              :disabled="disabled"
+              @click="toggleLock(selectedInstalled.appId)"
+            >
+              <LockKeyholeOpen v-if="locked(selectedInstalled.appId)" :size="14" />
+              <LockKeyhole v-else :size="14" />
+              {{ t(locked(selectedInstalled.appId) ? "unlock" : "lock") }}
+            </button>
+            <span v-if="selectedUpdate">
+              {{ t("recommended") }} · {{ selectedUpdate.sourceName }} ·
+              {{
+                selectedUpdate.priority
+                  ? t("priority") + " " + selectedUpdate.priority
+                  : t("highest")
+              }}
+              · {{ t(preferences.includeTesting ? "testing" : "stable") }}
+            </span>
+          </div>
+          <PackageHistory
+            :releases="catalog.history(selectedInstalled.appId)"
+            :t="t"
+            :disabled="disabled"
+            @review="installFromCatalog"
+          />
+          <div class="detail-grid">
+            <section class="panel">
+              <h3>运行状态</h3>
+              <dl class="kv">
+                <dt>类型</dt>
+                <dd>
+                  {{
+                    selectedInstalled.isSystemPackage
+                      ? selectedInstalled.hasBackend
+                        ? "系统基础软件 (含后端)"
+                        : "系统基础软件 (T0)"
+                      : selectedInstalled.hasBackend
+                        ? "扩展全栈软件 (前后端)"
+                        : "扩展纯前端沙箱"
+                  }}
+                </dd>
+                <dt>状态</dt>
+                <dd>
+                  {{ selectedInstalled.runtimeState
+                  }}<template v-if="selectedInstalled.pid">
+                    (PID {{ selectedInstalled.pid }})</template
+                  >
+                </dd>
+                <template v-if="selectedInstalled.factoryVersion">
+                  <dt>出厂基线</dt>
+                  <dd>v{{ selectedInstalled.factoryVersion }}</dd>
+                </template>
+                <dt>发布者</dt>
+                <dd>
+                  {{ selectedInstalled.publisherName }} ({{ selectedInstalled.publisherKeyId }})
+                </dd>
+                <template v-if="selectedInstalled.hasBackend">
+                  <dt>休眠超时</dt>
+                  <dd>{{ selectedInstalled.idleTimeoutSeconds }} 秒</dd>
+                </template>
+              </dl>
+              <div v-if="selectedInstalled.hasBackend" class="runtime-buttons">
+                <button
+                  type="button"
+                  class="button"
+                  :disabled="busy"
+                  @click="controlRuntime(selectedInstalled, 'wake')"
+                >
+                  <Play :size="14" />唤醒
+                </button>
+                <button
+                  type="button"
+                  class="button"
+                  :disabled="busy"
+                  @click="controlRuntime(selectedInstalled, 'restart')"
+                >
+                  <RotateCcw :size="14" />重启
+                </button>
+                <button
+                  type="button"
+                  class="button"
+                  :disabled="busy"
+                  @click="controlRuntime(selectedInstalled, 'stop')"
+                >
+                  <Square :size="14" />停止
+                </button>
+              </div>
+            </section>
+
+            <section class="panel">
+              <h3>系统 SDK 能力授权</h3>
+              <div v-if="!selectedInstalled.requestedCapabilities.length" class="muted">
+                未申请系统敏感能力
+              </div>
+              <label
+                v-for="cap in selectedInstalled.requestedCapabilities"
+                :key="cap"
+                class="cap-row"
+              >
+                <input
+                  type="checkbox"
+                  :checked="capabilityDraft.includes(cap)"
+                  @change="capabilityDraft = toggleGrant(capabilityDraft, cap)"
+                />
+                <span>{{ cap }}</span>
+              </label>
+              <button
+                v-if="selectedInstalled.requestedCapabilities.length && canManage"
+                type="button"
+                class="button primary"
+                :disabled="busy"
+                @click="saveCapabilities(selectedInstalled)"
+              >
+                保存能力开关
+              </button>
+            </section>
+
+            <section class="panel panel-wide">
+              <h3>宿主机 APT 依赖</h3>
+              <div v-if="!selectedInstalled.aptDependencies.length" class="muted">
+                无外部 APT 系统包依赖
+              </div>
+              <table v-else class="mini-table">
+                <thead>
+                  <tr>
+                    <th>软件包</th>
+                    <th>最低版本</th>
+                    <th>当前版本</th>
+                    <th>状态</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="dep in selectedInstalled.aptDependencies" :key="dep.package">
+                    <td>{{ dep.package }}</td>
+                    <td>{{ dep.minVersion || "任意" }}</td>
+                    <td>{{ dep.installedVersion || "未安装" }}</td>
+                    <td :class="dep.satisfied ? 'ok-text' : 'warn-text'">
+                      {{ dep.satisfied ? "已满足" : "缺失/过旧" }}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </section>
+
+            <section
+              v-if="selectedInstalled.widgets.length || selectedInstalled.fileHandlers.length"
+              class="panel panel-wide"
+            >
+              <h3>桌面扩展注册</h3>
+              <p v-if="selectedInstalled.widgets.length" class="muted">
+                小组件：{{ selectedInstalled.widgets.map((w) => w.name).join("、") }}
+              </p>
+              <p v-if="selectedInstalled.fileHandlers.length" class="muted">
+                文件关联：{{ selectedInstalled.fileHandlers.map((h) => h.name).join("、") }}
+              </p>
+            </section>
+          </div>
+        </div>
+
+        <template v-else>
+          <div class="filter-pills" role="group" aria-label="筛选已安装软件">
+            <button
+              type="button"
+              class="filter-pill"
+              :aria-pressed="installedFilter === 'all'"
+              @click="installedFilter = 'all'"
+            >
+              全部 ({{ overview.installed.length }})
+            </button>
+            <button
+              type="button"
+              class="filter-pill"
+              :aria-pressed="installedFilter === 'system'"
+              @click="installedFilter = 'system'"
+            >
+              基础软件 ({{ systemCount }})
+            </button>
+            <button
+              type="button"
+              class="filter-pill"
+              :aria-pressed="installedFilter === 'extension'"
+              @click="installedFilter = 'extension'"
+            >
+              扩展软件 ({{ extensionCount }})
+            </button>
+            <button
+              v-if="updatableCount > 0"
+              type="button"
+              class="filter-pill update"
+              :aria-pressed="installedFilter === 'updatable'"
+              @click="installedFilter = 'updatable'"
+            >
+              可更新 ({{ updatableCount }})
+            </button>
+            <button
+              v-if="canManage && updatableCount"
               type="button"
               class="button primary"
-              :disabled="busy"
-              @click="saveCapabilities(selectedInstalled)"
+              :disabled="disabled"
+              @click="queue?.review(Array.from(catalog.updates.values()))"
             >
-              保存能力开关
+              <Download :size="14" /> {{ t("updateAll") }} ({{ updatableCount }})
             </button>
-          </section>
+          </div>
 
-          <section class="panel panel-wide">
-            <h3>宿主机 APT 依赖</h3>
-            <div v-if="!selectedInstalled.aptDependencies.length" class="muted">
-              无外部 APT 系统包依赖
-            </div>
-            <table v-else class="mini-table">
-              <thead>
-                <tr>
-                  <th>软件包</th>
-                  <th>最低版本</th>
-                  <th>当前版本</th>
-                  <th>状态</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="dep in selectedInstalled.aptDependencies" :key="dep.package">
-                  <td>{{ dep.package }}</td>
-                  <td>{{ dep.minVersion || "任意" }}</td>
-                  <td>{{ dep.installedVersion || "未安装" }}</td>
-                  <td :class="dep.satisfied ? 'ok-text' : 'warn-text'">
-                    {{ dep.satisfied ? "已满足" : "缺失/过旧" }}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </section>
+          <div v-if="!filteredInstalled.length" class="store-empty">
+            <PackageOpen :size="38" />
+            <strong>当前筛选下暂无软件包</strong>
+            <span>可切换筛选条件，或前往「软件仓库」安装与更新 .hpkg 软件包。</span>
+          </div>
 
-          <section
-            v-if="selectedInstalled.widgets.length || selectedInstalled.fileHandlers.length"
-            class="panel panel-wide"
-          >
-            <h3>桌面扩展注册</h3>
-            <p v-if="selectedInstalled.widgets.length" class="muted">
-              小组件：{{ selectedInstalled.widgets.map((w) => w.name).join("、") }}
-            </p>
-            <p v-if="selectedInstalled.fileHandlers.length" class="muted">
-              文件关联：{{ selectedInstalled.fileHandlers.map((h) => h.name).join("、") }}
-            </p>
-          </section>
+          <div v-else class="card-grid">
+            <article
+              v-for="item in filteredInstalled"
+              :key="item.appId"
+              class="pkg-card"
+              tabindex="0"
+              role="button"
+              @keydown.enter="selectInstalled(item)"
+              @keydown.space.prevent="selectInstalled(item)"
+              @click="selectInstalled(item)"
+            >
+              <div class="pkg-card-head">
+                <AppIcon
+                  :app-id="item.appId"
+                  :name="item.icon"
+                  :src="packageIconUrl(item.appId, item.icon)"
+                  :size="30"
+                />
+                <div class="pkg-card-title">
+                  <strong>{{ item.name }}</strong>
+                  <small>{{ item.appId }} · v{{ item.activeVersion }}</small>
+                </div>
+                <div class="head-pills">
+                  <span v-if="item.isSystemPackage" class="pill system">基础</span>
+                  <span v-if="locked(item.appId)" class="pill muted">{{ t("locked") }}</span>
+                  <span v-if="availableUpdateFor(item)" class="pill update">
+                    可更新 v{{ availableUpdateFor(item)!.version }}
+                  </span>
+                  <span class="pill" :class="item.enabled ? 'ok' : 'muted'">{{
+                    item.enabled ? "已启用" : "已停用"
+                  }}</span>
+                </div>
+              </div>
+              <p>{{ item.description }}</p>
+              <footer>
+                <span>{{
+                  item.hasBackend
+                    ? `后端: ${item.runtimeState}`
+                    : item.isSystemPackage
+                      ? "系统基础包 · 不可卸载"
+                      : "纯前端"
+                }}</span>
+                <span>{{ item.widgets.length }} 小组件 · {{ item.fileHandlers.length }} 关联</span>
+              </footer>
+            </article>
+          </div>
+        </template>
+      </section>
+
+      <section
+        v-else-if="activeTab === 'catalog'"
+        id="store-panel-catalog"
+        role="tabpanel"
+        aria-labelledby="store-tab-catalog"
+        class="store-body"
+      >
+        <div class="catalog-controls">
+          <div role="group" class="channel" :aria-label="t('channel')">
+            <button
+              v-for="test in [false, true]"
+              :key="String(test)"
+              type="button"
+              class="filter-pill"
+              :disabled="disabled"
+              :aria-pressed="preferences.includeTesting === test"
+              @click="savePreferences({ includeTesting: test })"
+            >
+              {{ t(test ? "testing" : "stable") }}
+            </button>
+          </div>
+          <nav v-if="pageCount > 1" class="pager" :aria-label="t('page')">
+            <button
+              class="button"
+              type="button"
+              :aria-label="t('prev')"
+              :disabled="page <= 1"
+              @click="page--"
+            >
+              <ChevronLeft :size="14" />
+            </button>
+            <span aria-live="polite">{{ page }} / {{ pageCount }}</span>
+            <button
+              class="button"
+              type="button"
+              :aria-label="t('next')"
+              :disabled="page >= pageCount"
+              @click="page++"
+            >
+              <ChevronRight :size="14" />
+            </button>
+          </nav>
         </div>
-      </div>
-
-      <template v-else>
-        <div class="filter-pills" role="group" aria-label="筛选已安装软件">
-          <button
-            type="button"
-            class="filter-pill"
-            :aria-pressed="installedFilter === 'all'"
-            @click="installedFilter = 'all'"
-          >
-            全部 ({{ overview.installed.length }})
-          </button>
-          <button
-            type="button"
-            class="filter-pill"
-            :aria-pressed="installedFilter === 'system'"
-            @click="installedFilter = 'system'"
-          >
-            基础软件 ({{ systemCount }})
-          </button>
-          <button
-            type="button"
-            class="filter-pill"
-            :aria-pressed="installedFilter === 'extension'"
-            @click="installedFilter = 'extension'"
-          >
-            扩展软件 ({{ extensionCount }})
-          </button>
-          <button
-            v-if="updatableCount > 0"
-            type="button"
-            class="filter-pill update"
-            :aria-pressed="installedFilter === 'updatable'"
-            @click="installedFilter = 'updatable'"
-          >
-            可更新 ({{ updatableCount }})
-          </button>
-        </div>
-
-        <div v-if="!filteredInstalled.length" class="store-empty">
+        <div v-if="!filteredCatalog.length" class="store-empty">
           <PackageOpen :size="38" />
-          <strong>当前筛选下暂无软件包</strong>
-          <span>可切换筛选条件，或前往「软件仓库」安装与更新 .hpkg 软件包。</span>
+          <strong>{{ query.trim() ? t("noMatch") : t("empty") }}</strong>
+          <span v-if="!query.trim()">{{ t("emptyHelp") }}</span>
         </div>
-
         <div v-else class="card-grid">
           <article
-            v-for="item in filteredInstalled"
-            :key="item.appId"
+            v-for="pkg in visibleCatalog"
+            :key="`${pkg.sourceId}:${pkg.appId}:${pkg.publisherKeyId}`"
             class="pkg-card"
-            @click="selectInstalled(item)"
           >
             <div class="pkg-card-head">
-              <AppIcon :app-id="item.appId" :name="item.icon" :src="packageIconUrl(item.appId, item.icon)" :size="30" />
+              <CatalogIcon :pkg="pkg" />
               <div class="pkg-card-title">
-                <strong>{{ item.name }}</strong>
-                <small>{{ item.appId }} · v{{ item.activeVersion }}</small>
+                <strong>{{ pkg.name }}</strong>
+                <small>{{ pkg.appId }} · v{{ pkg.version }} · {{ pkg.sourceName }}</small>
               </div>
               <div class="head-pills">
-                <span v-if="item.isSystemPackage" class="pill system">基础</span>
-                <span v-if="availableUpdateFor(item)" class="pill update">
-                  可更新 v{{ availableUpdateFor(item)!.version }}
-                </span>
-                <span class="pill" :class="item.enabled ? 'ok' : 'muted'">{{
-                  item.enabled ? "已启用" : "已停用"
-                }}</span>
+                <span v-if="pkg.isSystemPackage" class="pill system">{{ t("system") }}</span>
+                <span v-if="!pkg.signatureTrusted" class="pill warn">{{ t("untrusted") }}</span>
+                <span v-else-if="pkg.signatureVerified" class="pill ok">{{ t("verified") }}</span>
+                <span v-else class="pill muted" :title="t('trustedHint')">{{ t("trusted") }}</span>
               </div>
             </div>
-            <p>{{ item.description }}</p>
+            <p>{{ pkg.description }}</p>
+            <details class="package-location">
+              <summary>{{ t("download") }}</summary>
+              <code dir="ltr">{{ pkg.downloadUrl || pkg.packageFileName }}</code>
+              <span>{{ t("publisher") }} · {{ pkg.publisherKeyId }}</span>
+              <div v-if="indexBySource.has(pkg.sourceId)">
+                {{ indexBySource.get(pkg.sourceId) }}
+              </div>
+              <div v-if="catalog.updates.get(pkg.appId) === pkg">
+                {{ t("recommended") }} ·
+                {{ pkg.priority ? t("priority") + " " + pkg.priority : t("highest") }}
+              </div>
+            </details>
             <footer>
-              <span>{{
-                item.hasBackend
-                  ? `后端: ${item.runtimeState}`
-                  : item.isSystemPackage
-                    ? "系统基础包 · 不可卸载"
-                    : "纯前端"
-              }}</span>
-              <span>{{ item.widgets.length }} 小组件 · {{ item.fileHandlers.length }} 关联</span>
+              <span>
+                {{ formatSize(pkg.sizeBytes) }}
+                <template v-if="pkg.action === 'update'">
+                  · v{{ pkg.installedVersion }} → v{{ pkg.version }}
+                </template>
+              </span>
+              <span v-if="pkg.blocked" class="pill warn">{{ t(pkg.blocked) }}</span>
+              <span v-else-if="!pkg.action" class="pill muted"
+                >{{ t("installed") }} v{{ pkg.installedVersion }}</span
+              >
+              <button
+                v-else
+                type="button"
+                class="button primary"
+                :disabled="disabled || !pkg.signatureTrusted"
+                @click="installFromCatalog(pkg)"
+              >
+                <Download :size="14" />{{ t(pkg.action) }}
+              </button>
             </footer>
           </article>
         </div>
-      </template>
-    </section>
+      </section>
 
-    <section
-      v-else-if="activeTab === 'catalog'"
-      id="store-panel-catalog"
-      role="tabpanel"
-      aria-labelledby="store-tab-catalog"
-      class="store-body"
-    >
-      <div v-if="!filteredCatalog.length" class="store-empty">
-        <PackageOpen :size="38" />
-        <strong>软件仓库暂无可用包</strong>
-        <span>请确认包源已启用并同步，或向本地包源目录放入 .hpkg 文件。</span>
-      </div>
-      <div v-else class="card-grid">
-        <article
-          v-for="pkg in filteredCatalog"
-          :key="`${pkg.sourceId}:${pkg.appId}:${pkg.publisherKeyId}`"
-          class="pkg-card"
-        >
-          <div class="pkg-card-head">
-            <AppIcon :app-id="pkg.appId" :name="pkg.icon" :src="packageIconUrl(pkg.appId, pkg.icon)" :size="30" />
-            <div class="pkg-card-title">
-              <strong>{{ pkg.name }}</strong>
-              <small>{{ pkg.appId }} · v{{ pkg.version }} · {{ pkg.sourceName }}</small>
-            </div>
-            <div class="head-pills">
-              <span v-if="pkg.isSystemPackage" class="pill system">基础软件</span>
-              <span class="pill" :class="pkg.signatureTrusted ? 'ok' : 'warn'">
-                {{ pkg.signatureTrusted ? "已验签" : "未信任" }}
-              </span>
-            </div>
-          </div>
-          <p>{{ pkg.description }}</p>
-          <footer>
-            <span>
-              {{ formatSize(pkg.sizeBytes) }}
-              <template v-if="pkg.action === 'update'">
-                · v{{ pkg.installedVersion }} → v{{ pkg.version }}
-              </template>
-            </span>
-            <span v-if="!pkg.action" class="pill muted">{{ t("installed") }} v{{ pkg.installedVersion }}</span>
-            <button
-              v-else
-              type="button"
-              class="button primary"
-              :disabled="busy || !canManage || !pkg.signatureTrusted"
-              @click="installFromCatalog(pkg)"
-            >
-              <Download :size="14" />{{ t(pkg.action) }}
-            </button>
-          </footer>
-        </article>
-      </div>
-    </section>
+      <section
+        v-else-if="activeTab === 'sources'"
+        id="store-panel-sources"
+        role="tabpanel"
+        aria-labelledby="store-tab-sources"
+        class="store-body"
+      >
+        <div class="catalog-controls">
+          <span class="source-hint">{{ t("orderHint") }}</span>
+          <button
+            v-if="preferences.sourceOrder.length"
+            type="button"
+            class="button"
+            :disabled="disabled"
+            @click="savePreferences({ sourceOrder: [] })"
+          >
+            {{ t("resetOrder") }}
+          </button>
+        </div>
+        <table class="mini-table source-table">
+          <thead>
+            <tr>
+              <th>{{ t("priority") }}</th>
+              <th>{{ t("name") }}</th>
+              <th>{{ t("kind") }}</th>
+              <th>{{ t("address") }}</th>
+              <th>{{ t("count") }}</th>
+              <th>{{ t("status") }}</th>
+              <th>{{ t("actions") }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="src in filteredSources" :key="src.id">
+              <td>
+                <div class="order">
+                  <span>{{ preferences.sourceOrder.indexOf(src.id) + 1 || "—" }}</span>
+                  <button
+                    type="button"
+                    class="button"
+                    :disabled="disabled || sourcePosition(src.id) <= 0"
+                    :aria-label="t('higher') + ' ' + src.name"
+                    @click="moveSource(src.id, -1)"
+                  >
+                    <ArrowUp :size="14" />
+                  </button>
+                  <button
+                    type="button"
+                    class="button"
+                    :disabled="disabled || sourcePosition(src.id) >= orderedSources.length - 1"
+                    :aria-label="t('lower') + ' ' + src.name"
+                    @click="moveSource(src.id, 1)"
+                  >
+                    <ArrowDown :size="14" />
+                  </button>
+                </div>
+              </td>
+              <td>
+                <strong>{{ src.name }}</strong>
+                <span v-if="src.isBuiltin" class="pill muted">{{ t("builtin") }}</span>
+              </td>
+              <td>
+                <HardDrive v-if="src.kind === 'local'" :size="14" /><Globe v-else :size="14" />
+                {{ src.kind === "http" ? t("remote") : t("local") }}
+              </td>
+              <td class="mono">{{ src.url }}</td>
+              <td>{{ src.packageCount }}</td>
+              <td>
+                <span v-if="!src.enabled">{{ t("disabled") }}</span>
+                <span v-else-if="src.lastError" class="sync-warning">
+                  {{ t(src.lastSyncedAtMs ? "stale" : "syncError") }}
+                </span>
+                <span v-else>{{ t("enabled") }}</span>
+                <div
+                  v-if="!src.isBuiltin"
+                  class="index-status"
+                  :class="status(src) === 'signedIndex' ? 'ok-text' : 'sync-warning'"
+                >
+                  {{ t(status(src)) }}
+                  <small v-if="src.indexExpiresAtMs"
+                    >{{ t("expires") }} {{ formatDesktopDateTime(src.indexExpiresAtMs) }}</small
+                  >
+                </div>
+              </td>
+              <td class="table-row-actions">
+                <button
+                  v-if="canManage && src.enabled"
+                  type="button"
+                  class="table-row-action"
+                  :disabled="busy"
+                  @click="refreshSource(src)"
+                >
+                  {{ t(src.lastError ? "retry" : "sync") }}
+                </button>
+                <button
+                  v-if="!src.isBuiltin && canManage"
+                  type="button"
+                  class="table-row-action"
+                  :disabled="busy"
+                  @click="openEditSource(src)"
+                >
+                  {{ t("edit") }}
+                </button>
+                <button
+                  v-if="!src.isBuiltin && canManage"
+                  type="button"
+                  class="table-row-action danger"
+                  :disabled="busy"
+                  @click="deleteSource(src)"
+                >
+                  {{ t("remove") }}
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
 
-    <section
-      v-else-if="activeTab === 'sources'"
-      id="store-panel-sources"
-      role="tabpanel"
-      aria-labelledby="store-tab-sources"
-      class="store-body"
-    >
-      <table class="mini-table">
-        <thead>
-          <tr>
-            <th>名称</th>
-            <th>类型</th>
-            <th>地址</th>
-            <th>包数量</th>
-            <th>状态</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="src in filteredSources" :key="src.id">
-            <td>
-              <strong>{{ src.name }}</strong>
-              <span v-if="src.isBuiltin" class="pill muted">内置</span>
-            </td>
-            <td>
-              <HardDrive v-if="src.kind === 'local'" :size="14" /><Globe v-else :size="14" />
-              {{ src.kind }}
-            </td>
-            <td class="mono">{{ src.url }}</td>
-            <td>{{ src.packageCount }}</td>
-            <td>
-              {{ src.lastError ? `异常: ${src.lastError}` : src.enabled ? "已启用" : "已停用" }}
-            </td>
-            <td class="table-row-actions">
-              <button
-                type="button"
-                class="table-row-action"
-                :disabled="busy"
-                @click="refreshSource(src)"
-              >
-                刷新
-              </button>
-              <button
-                v-if="!src.isBuiltin && canManage"
-                type="button"
-                class="table-row-action"
-                :disabled="busy"
-                @click="openEditSource(src)"
-              >
-                编辑
-              </button>
-              <button
-                v-if="!src.isBuiltin && canManage"
-                type="button"
-                class="table-row-action danger"
-                :disabled="busy"
-                @click="deleteSource(src)"
-              >
-                删除
-              </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </section>
-
-    <section
-      v-else
-      id="store-panel-publishers"
-      role="tabpanel"
-      aria-labelledby="store-tab-publishers"
-      class="store-body"
-    >
-      <table class="mini-table">
-        <thead>
-          <tr>
-            <th>发布者</th>
-            <th>公钥指纹</th>
-            <th>类型</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="pub in filteredPublishers" :key="pub.keyId">
-            <td>
-              <strong>{{ pub.name }}</strong>
-            </td>
-            <td class="mono">{{ pub.keyId }}</td>
-            <td>{{ pub.isBuiltin ? "内置" : "自定义" }}</td>
-            <td class="table-row-actions">
-              <button
-                v-if="!pub.isBuiltin && canManage"
-                type="button"
-                class="table-row-action danger"
-                :disabled="busy"
-                @click="removePublisher(pub.keyId, pub.name)"
-              >
-                移除
-              </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </section>
+      <section
+        v-else
+        id="store-panel-publishers"
+        role="tabpanel"
+        aria-labelledby="store-tab-publishers"
+        class="store-body"
+      >
+        <table class="mini-table">
+          <thead>
+            <tr>
+              <th>发布者</th>
+              <th>公钥指纹</th>
+              <th>类型</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="pub in filteredPublishers" :key="pub.keyId">
+              <td>
+                <strong>{{ pub.name }}</strong>
+              </td>
+              <td class="mono">{{ pub.keyId }}</td>
+              <td>{{ pub.isBuiltin ? "内置" : "自定义" }}</td>
+              <td class="table-row-actions">
+                <button
+                  v-if="!pub.isBuiltin && canManage"
+                  type="button"
+                  class="table-row-action danger"
+                  :disabled="busy"
+                  @click="removePublisher(pub.keyId, pub.name)"
+                >
+                  移除
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
     </div>
 
     <FormModal
       :open="uploadOpen"
       title="安装本地 .hpkg 软件包"
       :busy="busy"
-      :confirm-disabled="!preflight || !preflight.signatureTrusted"
-      confirm-text="确认并安装"
-      @cancel="uploadOpen = false"
-      @reset="
-        preflight = null;
-        uploadFile = null;
-      "
+      :confirm-disabled="disabled || !preflight?.signatureTrusted || !uploadDecision?.action"
+      :confirm-text="t(uploadDecision?.action === 'downgrade' ? 'approveDowngrade' : 'approve')"
+      :draft-error="uploadOpen ? error : undefined"
+      @cancel="closeUpload"
+      @reset="resetUpload"
       @confirm="confirmUploadInstall"
     >
       <div class="modal-stack">
         <label class="file-picker">
           <span>选择已签名的 .hpkg 文件</span>
-          <input type="file" accept=".hpkg" @change="onFileSelected" />
+          <input
+            ref="fileInput"
+            type="file"
+            accept=".hpkg"
+            :disabled="busy"
+            @change="onFileSelected"
+          />
         </label>
         <div v-if="preflight" class="preflight-box">
           <div class="preflight-head">
@@ -1053,17 +1353,13 @@ onMounted(() => {
             </span>
           </div>
           <p class="muted">{{ preflight.description }}</p>
-          <div v-if="preflight.capabilities.length">
-            <strong>申请的系统能力</strong>
-            <label v-for="cap in preflight.capabilities" :key="cap" class="cap-row">
-              <input
-                type="checkbox"
-                :checked="preflightGrants.includes(cap)"
-                @change="preflightGrants = toggleGrant(preflightGrants, cap)"
-              />
-              <span>{{ cap }}</span>
-            </label>
-          </div>
+          <span v-if="uploadDecision?.blocked" class="sync-warning">{{
+            t(uploadDecision.blocked)
+          }}</span>
+          <span v-if="uploadDecision?.action === 'downgrade'" class="sync-warning">{{
+            t("downgradeWarning")
+          }}</span>
+          <PackageChanges v-model="preflightGrants" :pkg="preflight" :app="preflightApp" :t="t" />
           <div v-if="preflight.aptDependencies.length">
             <strong>APT 系统依赖检查</strong>
             <label class="cap-row">
@@ -1085,27 +1381,70 @@ onMounted(() => {
 
     <FormModal
       :open="sourceModalOpen"
-      :title="editingSourceId ? '编辑包源' : '添加包源'"
+      :title="t(editingSourceId ? 'editSource' : 'add')"
       :busy="busy"
+      :busy-text="t('working')"
+      :draft-error="sourceModalOpen ? error : undefined"
+      :show-reset="false"
       :maximizable="false"
-      confirm-text="保存"
+      :confirm-disabled="!sourceDraft.name || !sourceDraft.url"
+      :confirm-text="t(sourceDraft.enabled ? 'saveSync' : 'save')"
       @cancel="sourceModalOpen = false"
-      @reset="sourceModalOpen = false"
       @confirm="submitSource"
     >
       <div class="modal-stack">
-        <label class="field"><span>名称</span><input v-model="sourceDraft.name" required /></label>
         <label class="field">
-          <span>类型</span>
-          <select v-model="sourceDraft.kind">
-            <option value="http">HTTP/HTTPS JSON 索引</option>
-            <option value="local">本地目录</option>
+          <span>{{ t("name") }}</span>
+          <input v-model.trim="sourceDraft.name" maxlength="128" required />
+        </label>
+        <label class="field">
+          <span>{{ t("kind") }}</span>
+          <select v-model="sourceDraft.kind" @change="sourceDraft.url = ''">
+            <option value="http">{{ t("remote") }}</option>
+            <option value="local">{{ t("local") }}</option>
           </select>
         </label>
-        <label class="field"><span>地址</span><input v-model="sourceDraft.url" required /></label>
-        <label class="cap-row"
-          ><input v-model="sourceDraft.enabled" type="checkbox" /><span>启用此包源</span></label
-        >
+        <label class="field">
+          <span>{{ t("address") }}</span>
+          <input
+            v-model.trim="sourceDraft.url"
+            :type="sourceDraft.kind === 'http' ? 'url' : 'text'"
+            :placeholder="
+              sourceDraft.kind === 'http'
+                ? 'https://repo.example.org/index.json'
+                : '/srv/harbor/packages'
+            "
+            maxlength="2048"
+            spellcheck="false"
+            required
+          />
+          <small class="source-hint">{{
+            t(sourceDraft.kind === "http" ? "remoteHint" : "localHint")
+          }}</small>
+        </label>
+        <label class="field">
+          <span>{{ t("indexKey") }}</span>
+          <select v-model="sourceDraft.indexKeyId" :aria-label="t('indexKey')">
+            <option v-if="!existingPin" value="">{{ t("optionalKey") }}</option>
+            <option
+              v-if="existingPin && !overview.publishers.some((pub) => pub.keyId === existingPin)"
+              :value="existingPin"
+              disabled
+            >
+              {{ t("missingKey") }} · {{ existingPin }}
+            </option>
+            <option v-for="pub in overview.publishers" :key="pub.keyId" :value="pub.keyId">
+              {{ pub.name }} · {{ pub.keyId }}
+            </option>
+          </select>
+          <small class="source-hint"
+            >{{ t("keyHint") }} {{ existingPin ? t("removePin") : "" }}</small
+          >
+        </label>
+        <label class="cap-row">
+          <input v-model="sourceDraft.enabled" type="checkbox" />
+          <span>{{ t("enable") }}</span>
+        </label>
       </div>
     </FormModal>
 
@@ -1316,12 +1655,61 @@ onMounted(() => {
   color: var(--danger, #c42b1c);
 }
 .store-banner.ok {
-  background: color-mix(in srgb, #107c10 14%, transparent);
-  color: #107c10;
+  background: var(--success-soft);
+  color: var(--success);
 }
 .store-banner.info {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   color: var(--accent);
+}
+.catalog-controls,
+.channel,
+.pager,
+.order,
+.release-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.catalog-controls,
+.release-actions {
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.catalog-controls {
+  justify-content: space-between;
+}
+.catalog-controls .source-hint {
+  flex: 1 1 320px;
+}
+.pager,
+.order {
+  font-variant-numeric: tabular-nums;
+}
+.pager .button,
+.order .button {
+  min-width: 28px;
+  padding: 4px;
+}
+.order {
+  gap: 4px;
+}
+.index-status {
+  display: grid;
+  gap: 4px;
+  min-width: 86px;
+  font-size: 12px;
+}
+.index-status.ok-text {
+  color: var(--success);
+}
+.index-status small {
+  color: var(--text-muted);
+}
+.store-detail .versions {
+  margin-bottom: 14px;
 }
 .store-body {
   flex: 1;
@@ -1330,7 +1718,7 @@ onMounted(() => {
 }
 .card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(276px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(276px, 100%), 1fr));
   gap: 12px;
 }
 .pkg-card {
@@ -1342,6 +1730,44 @@ onMounted(() => {
   border-radius: 8px;
   background: var(--surface);
   cursor: pointer;
+}
+#store-panel-catalog .pkg-card {
+  cursor: default;
+  overflow-wrap: anywhere;
+}
+.package-location {
+  font-size: 12px;
+}
+.package-location summary {
+  width: fit-content;
+  color: var(--accent-text);
+  cursor: pointer;
+}
+.package-location summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.package-location code {
+  display: block;
+  padding: 6px 8px;
+  margin-top: 6px;
+  background: var(--surface-muted);
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  user-select: text;
+}
+.source-hint {
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+.source-table .mono {
+  overflow-wrap: anywhere;
+  min-width: 120px;
+  user-select: text;
+}
+.sync-warning {
+  color: var(--warning);
 }
 .pkg-card:hover {
   border-color: var(--accent);
@@ -1417,6 +1843,8 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
   font-size: 12px;
   color: var(--text-muted);
 }
@@ -1427,12 +1855,12 @@ onMounted(() => {
   white-space: nowrap;
 }
 .pill.ok {
-  background: color-mix(in srgb, #107c10 16%, transparent);
-  color: #107c10;
+  background: var(--success-soft);
+  color: var(--success);
 }
 .pill.warn {
-  background: color-mix(in srgb, #c19c00 18%, transparent);
-  color: #9d5d00;
+  background: var(--warning-soft);
+  color: var(--warning);
 }
 .pill.muted {
   background: var(--control-hover);
@@ -1440,6 +1868,7 @@ onMounted(() => {
 }
 .detail-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   margin-bottom: 12px;
@@ -1455,6 +1884,7 @@ onMounted(() => {
 }
 .detail-actions {
   margin-left: auto;
+  flex-wrap: wrap;
   display: flex;
   gap: 8px;
 }
@@ -1482,7 +1912,8 @@ onMounted(() => {
 }
 .kv {
   display: grid;
-  grid-template-columns: 90px 1fr;
+  grid-template-columns: 90px minmax(0, 1fr);
+  overflow-wrap: anywhere;
   gap: 6px 10px;
   margin: 0 0 12px;
 }

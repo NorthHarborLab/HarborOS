@@ -173,6 +173,28 @@ public sealed partial class AppProcessSupervisor
     private readonly ConcurrentDictionary<string, (int Delay, long Next)> retries = new();
 
     /// <summary>
+    /// 在备份和回退期间独占软件启动锁并确保进程已退出
+    /// </summary>
+    /// <param name="appId">已验证的目标软件</param>
+    /// <param name="ct">取消信号</param>
+    /// <returns>使用结束时允许软件重新启动的停机作用域</returns>
+    internal async Task<IDisposable> HoldStoppedAsync(string appId, CancellationToken ct)
+    {
+        var gate = gates.GetOrAdd(appId, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        try
+        {
+            await RemoveAsync(appId);
+            return new PauseScope(() => gate.Release());
+        }
+        catch
+        {
+            gate.Release();
+            throw;
+        }
+    }
+
+    /// <summary>
     /// 安装期间暂时禁止自动唤醒
     /// </summary>
     private readonly ConcurrentDictionary<string, byte> paused = new();

@@ -33,8 +33,9 @@ internal static class Program
         using var sdk = HarborKernelSdkClient.CreateFromEnvironment();
         var sources = new SourceClient(sdk);
         builder.Services.AddSingleton(store);
-        builder.Services.AddSingleton(_ => new ClipModel(data));
-        builder.Services.AddSingleton(_ => new PhotoModelWorkers());
+        builder.Services.AddSingleton(_ => PhotoModelWorkers.CreatePool());
+        builder.Services.AddSingleton(sp => new ClipModel(data, sp.GetRequiredService<Harbor.Inference.CpuInferencePool>()));
+        builder.Services.AddSingleton(sp => new PhotoModelWorkers(shared: sp.GetRequiredService<Harbor.Inference.CpuInferencePool>()));
         builder.Services.AddSingleton(sdk);
         builder.Services.AddSingleton(sources);
         builder.Services.AddHostedService<PhotoWorker>();
@@ -45,6 +46,7 @@ internal static class Program
         var app = builder.Build();
         new ImportQueue(data, store, sdk).Map(app);
         GalleryApi.MapSemantic(app, store, sdk, sources, app.Services.GetRequiredService<ClipModel>());
+        GalleryApi.MapModels(app, store, app.Services.GetRequiredService<ClipModel>());
         using var updates = new SemaphoreSlim(1);
         app.Use(async (ctx, next) =>
         {
@@ -377,7 +379,8 @@ internal sealed class PhotoWorker(PhotoStore store, SourceClient sources, ILogge
                     if (lease is not null)
                     {
                         due.Add(lease);
-                        limit = (await store.ReadConcurrencyAsync(lease.Account, token)).Scan;
+                        var configured = (await store.ReadConcurrencyAsync(lease.Account, token)).Scan;
+                        limit = MediaSchedule.Apply(configured, store.Metrics.Schedule.Limit);
                         if (limit > 1)
                         {
                             due.AddRange(await store.ClaimPeersAsync(lease, Now, token, limit - 1));
@@ -385,8 +388,10 @@ internal sealed class PhotoWorker(PhotoStore store, SourceClient sources, ILogge
                     }
                 }, batch.Token))
                 {
+                    store.Metrics.Schedule.Observe(false);
                     continue;
                 }
+                store.Metrics.Schedule.Observe(true);
                 if (lease is not null)
                 {
                     await ReportAsync("running", batch.Token);
@@ -405,6 +410,7 @@ internal sealed class PhotoWorker(PhotoStore store, SourceClient sources, ILogge
                             peers = await store.ClaimPeersAsync(lease, Now, token);
                         }, batch.Token))
                         {
+                            store.Metrics.Schedule.Observe(false);
                             await ReportAsync("cancelled", batch.Token);
                             continue;
                         }
@@ -417,6 +423,7 @@ internal sealed class PhotoWorker(PhotoStore store, SourceClient sources, ILogge
             }
             catch (HarborSdkException ex) when (ex.StatusCode == 429)
             {
+                store.Metrics.Schedule.Observe(false);
                 await ReportAsync("cancelled", stoppingToken);
             }
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)

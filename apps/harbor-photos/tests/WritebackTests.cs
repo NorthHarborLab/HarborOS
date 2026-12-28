@@ -159,4 +159,99 @@ public sealed class WritebackTests
             root.Delete(true);
         }
     }
+
+    /// <summary>
+    /// 从合成写回记录构造真实文件服务的单段变更, 同时检查交换前后两个摘要
+    /// </summary>
+    /// <param name="image">当前原件字节</param>
+    /// <param name="patch">写回或恢复指令</param>
+    /// <returns>变更后的 JPEG</returns>
+    private static byte[] ApplyPatch(byte[] image, JsonObject patch)
+    {
+        var offset = patch["offset"]!.GetValue<int>();
+        var remove = patch["remove"]!.GetValue<int>();
+        var insert = Convert.FromBase64String(patch["insert"]!.ToString());
+        Assert.InRange(insert.Length, 1, 65537);
+        Assert.InRange(remove, 0, 65537);
+        byte[] result = [.. image[..offset], .. insert, .. image[(offset + remove)..]];
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(image)), patch["before"]!.ToString());
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(result)), patch["after"]!.ToString());
+        return result;
+    }
+
+    /// <summary>
+    /// 隔离库重启后只能将当前确认的版本恢复成原件, 内容或账号变化时拒绝, 成功后不能重复替换
+    /// </summary>
+    /// <param name="existing">初始文件是否已有 XMP 片段</param>
+    /// <returns>反向更新验证任务</returns>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RestoreRequiresMatchingVersionAndOriginalBytes(bool existing)
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var initial = existing ? ApplyPatch(Original, JpegWriteback.Patch(Original, 1, "旧说明", [], null)!) : Original;
+            var path = Path.Combine(root.FullName, "photos.db");
+            var key = new string('a', 64);
+            var restored = new string('b', 64);
+            byte[] updated = [];
+            using (var db = new SqliteDatabase(path))
+            {
+                var store = new PhotoStore(db);
+                await store.InitializeAsync();
+                await db.ExecuteWriteAsync("""
+                    INSERT INTO sources(id,account,expires,preview,media) VALUES('a',1,9999999999999,1,1);
+                    INSERT INTO assets(source,path,version,fingerprint) VALUES('a','one.jpg','4/'||$size,'original');
+                    INSERT INTO photo_details(asset,rating,caption) SELECT asset_id,5,'新说明' FROM assets;
+                    """, p => p.AddWithValue("$size", initial.Length));
+                await store.CommitWritebackAsync(1, "a", "original", initial, (patch, _) =>
+                {
+                    updated = ApplyPatch(initial, patch);
+                    return Task.FromResult(new JsonObject
+                    {
+                        ["path"] = "one.jpg", ["key"] = key, ["modified"] = 6L, ["size"] = updated.LongLength,
+                        ["backup"] = "original.bak"
+                    });
+                }, default);
+            }
+            using var reopened = new SqliteDatabase(path);
+            var library = new PhotoStore(reopened);
+            await library.InitializeAsync();
+            Assert.Empty(await library.WritebackStatusAsync(2, "a", key, default));
+            var status = await library.WritebackStatusAsync(1, "a", key, default);
+            Assert.Equal("written", status["phase"]!.ToString());
+            Assert.DoesNotContain("旧说明", status.ToJsonString());
+            var segment = Convert.ToBase64String(initial, status["start"]!.GetValue<int>(), status["removed"]!.GetValue<int>());
+            var undo = new JsonObject { ["operation"] = status["operation"]!.ToString(), ["segment"] = segment };
+            Func<JsonObject, CancellationToken, Task<JsonObject>> fail = (_, _) => throw new InvalidOperationException();
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => library.CommitWritebackAsync(2, "a", key, updated, fail, default, undo));
+            updated[3] ^= 1;
+            await Assert.ThrowsAsync<InvalidDataException>(() => library.CommitWritebackAsync(1, "a", key, updated, fail, default, undo));
+            updated[3] ^= 1;
+            undo["segment"] = Convert.ToBase64String(new byte[Math.Max(1, status["removed"]!.GetValue<int>())]);
+            await Assert.ThrowsAsync<InvalidDataException>(() => library.CommitWritebackAsync(1, "a", key, updated, fail, default, undo));
+            undo["segment"] = segment;
+            await Assert.ThrowsAsync<InvalidOperationException>(() => library.CommitWritebackAsync(1, "a", key, updated, fail, default, undo));
+            Assert.Equal("restoring", (await library.WritebackStatusAsync(1, "a", key, default))["phase"]!.ToString());
+            await library.CommitWritebackAsync(1, "a", key, updated, (patch, _) =>
+            {
+                var actual = ApplyPatch(updated, patch);
+                Assert.Equal(initial, actual);
+                return Task.FromResult(new JsonObject
+                {
+                    ["path"] = "one.jpg", ["key"] = restored, ["modified"] = 7L, ["size"] = actual.LongLength,
+                    ["backup"] = "updated.bak"
+                });
+            }, default, undo);
+            Assert.Equal("restored", (await library.WritebackStatusAsync(1, "a", restored, default))["phase"]!.ToString());
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => library.CommitWritebackAsync(1, "a", key, updated, fail, default, undo));
+            Assert.Equal(1, await reopened.QueryScalarInt64Async("SELECT count(*) FROM photo_details WHERE rating=5"));
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
 }

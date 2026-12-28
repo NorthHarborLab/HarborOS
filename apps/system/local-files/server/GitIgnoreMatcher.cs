@@ -343,7 +343,7 @@ internal sealed class GitIgnoreMatcher
     private static string NormalizeScopePrefix(string scope)
     {
         var clean = NormalizeRelativePath(scope);
-        return clean.Length == 0 ? "" : clean + "/";
+        return clean is "" or "." ? "" : clean + "/";
     }
 
     /// <summary>

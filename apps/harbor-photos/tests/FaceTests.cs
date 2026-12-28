@@ -126,7 +126,7 @@ public sealed class FaceTests
             {
                 vector.Add((JsonNode)JsonValue.Create(0.012f));
             }
-            var detection = new JsonObject { ["crop"] = new JsonArray(0d, 0d, 0.3d, 0.5d), ["descriptor"] = vector };
+            var detection = new JsonObject { ["crop"] = new JsonArray(0d, 0d, 0.3d, 0.5d), ["descriptor"] = vector, ["quality"] = 80, ["review"] = false };
             var input = new JsonObject { ["faces"] = new JsonArray((JsonNode)detection), ["source"] = "a", ["key"] = "x" };
             Assert.True(await store.AnalyzeAsync(1, input, default, 8));
             input["key"] = "y";
@@ -136,6 +136,9 @@ public sealed class FaceTests
             var rows = (await store.PageAsync(1, null, Sources(), default, true)).Rows;
             Assert.Equal(rows[1]["people"]![0]!["id"]!.ToString(), rows[0]["people"]![0]!["suggestion"]!.ToString());
             Assert.DoesNotContain("descriptor", rows[0].ToJsonString());
+            Assert.Equal("review", rows[0]["people"]![0]!["publication"]!.ToString());
+            Assert.All((await store.PageAsync(1, null, Sources(), default)).Rows,
+                item => Assert.Empty(item["people"]!.AsArray()));
             var edit = new JsonObject
             {
                 ["action"] = "crop", ["crop"] = new JsonArray(0.8d, 0.1d, 0.3d, 0.2d),
@@ -194,7 +197,8 @@ public sealed class FaceTests
             Assert.Equal(first["face"]!.ToString(), Assert.Single(await MarksAsync(store))!["face"]!.ToString());
             detection["crop"] = new JsonArray(0.5d, 0.5d, 0.4d, 0.4d);
             Assert.True(await store.AnalyzeAsync(1, input, default));
-            Assert.Equal(2, (await MarksAsync(store)).Count);
+            Assert.Single(await MarksAsync(store));
+            Assert.Equal(2, (await MarksAsync(store, true)).Count);
             Assert.Equal(1, await db.QueryScalarInt64Async("SELECT count(*) FROM face_matches WHERE model='old'"));
         }
         finally
@@ -357,4 +361,112 @@ public sealed class FaceTests
     /// <returns>标记清单</returns>
     private static async Task<JsonArray> MarksAsync(PhotoStore store, bool review = false) =>
         (await store.PageAsync(1, null, Sources(), default, review)).Rows.Single(x => x["key"]!.ToString() == "x")["people"]!.AsArray();
+
+    /// <summary>
+    /// 只有独立照片的可靠重复观测或人工决定能进入普通列表, 重算不重置其他模型位
+    /// </summary>
+    /// <returns>跨照片匹配, 重启续跑及重算授权测试任务</returns>
+    [Fact]
+    public async Task PublicationRequiresRepeatAndRescanRetainsManualEdits()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(root.FullName, "people.db");
+            var input = JsonNode.Parse("""{"source":"a","key":"x","faces":[{"crop":[0.2,0.2,0.4,0.4],"quality":72,"review":false}]}""")!.AsObject();
+            input["faces"]![0]!["descriptor"] = JsonNode.Parse("[" + string.Join(',', Enumerable.Repeat("0.125", 128)) + "]");
+            using (var db = new SqliteDatabase(path))
+            {
+                var store = new PhotoStore(db);
+                await PrepareAsync(store);
+                Assert.False(await store.RebuildFacesAsync(1, 0, default));
+                await store.SettingsAsync(1, new JsonObject { ["flags"] = 8, ["quota"] = 32 }, default);
+                Assert.True(await store.AnalyzeAsync(1, input, default, 8));
+                Assert.Empty(await MarksAsync(store));
+                Assert.Equal("single", Assert.Single(await MarksAsync(store, true))!["publication"]!.ToString());
+                input["key"] = "y";
+                Assert.True(await store.AnalyzeAsync(1, input, default, 8));
+                Assert.Equal("person", Assert.Single(await MarksAsync(store))!["publication"]!.ToString());
+                await db.ExecuteWriteAsync("UPDATE assets SET fingerprint=NULL WHERE path='two.png'");
+                Assert.Empty(await MarksAsync(store));
+                await db.ExecuteWriteAsync("UPDATE assets SET fingerprint='y' WHERE path='two.png'; UPDATE renders SET done=done|1;");
+                Assert.True(await store.OrganizeAsync(1, JsonNode.Parse("""
+                    {"action":"draw","source":"a","key":"x","name":"林","crop":[0,0,0.1,0.1]}
+                    """)!.AsObject(), default));
+                var manual = (await MarksAsync(store)).Single(x => x!["name"]?.ToString() == "林")!;
+                var profile = new JsonObject
+                {
+                    ["action"] = "profile", ["name"] = "林", ["alias"] = "小林", ["id"] = manual["id"]!.ToString()
+                };
+                Assert.True(await store.OrganizeAsync(1, profile, default));
+                Assert.False(await store.RebuildFacesAsync(2, 0, default));
+                Assert.True(await store.RebuildFacesAsync(1, 0, default));
+                Assert.False(await store.RebuildFacesAsync(1, 0, default));
+                Assert.Equal("小林", Assert.Single(await MarksAsync(store))!["alias"]!.ToString());
+                Assert.Equal(2, await db.QueryScalarInt64Async("SELECT count(*) FROM renders WHERE done=1"));
+                Assert.False(await store.AnalyzeAsync(1, input, default, 8));
+                input["revision"] = 1L;
+                input["faces"] = new JsonArray();
+                Assert.True(await store.AnalyzeAsync(1, input, default, 8));
+            }
+            using var reopened = new SqliteDatabase(path);
+            var library = new PhotoStore(reopened);
+            await library.InitializeAsync();
+            Assert.Equal(1, await reopened.QueryScalarInt64Async("SELECT count(*) FROM renders WHERE done=9"));
+            input["key"] = "x";
+            Assert.True(await library.AnalyzeAsync(1, input, default, 8));
+            Assert.Equal(1, await reopened.QueryScalarInt64Async("SELECT count(*) FROM face_matches"));
+            Assert.Equal("小林", Assert.Single(await MarksAsync(library))!["alias"]!.ToString());
+            Assert.True(await library.OrganizeAsync(1, new JsonObject { ["action"] = "undo" }, default));
+            Assert.Equal("林", Assert.Single(await MarksAsync(library))!["name"]!.ToString());
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
+    /// <summary>
+    /// 旧版无人工决定的框先隔离再重算, 迁移不破坏名称, 别名, 封面, 剔除及其他完成位
+    /// </summary>
+    /// <returns>从上一版真实结构迁移的测试任务</returns>
+    [Fact]
+    public async Task PublicationUpgradeQuarantinesOnlyDisposableObservations()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            using var db = new SqliteDatabase(Path.Combine(root.FullName, "old.db"));
+            var migrations = SqliteEmbeddedMigrations.LoadFromAssembly(typeof(PhotoStore).Assembly, "Harbor.Photos.Server.Migrations.");
+            await db.ApplyMigrationsAsync(migrations.Take(18).ToArray());
+            await db.ExecuteWriteAsync("""
+                INSERT INTO sources(id,account,expires,derive) VALUES('a',1,9999999999999,1);
+                INSERT INTO assets(source,path,version,fingerprint) VALUES('a','one.jpg','3/2','x');
+                INSERT INTO people(id,account,name,alias,cover,hidden) VALUES
+                  ('a1',1,NULL,NULL,NULL,0),('a2',1,'林','小林','f2',0),('a3',1,NULL,NULL,NULL,1),
+                  ('a4',1,NULL,NULL,NULL,0),('a5',1,NULL,NULL,NULL,0),('a6',1,NULL,NULL,NULL,0);
+                INSERT INTO face_matches(face,asset,person,model,crop,confirmed,ignored)
+                  SELECT 'f'||substr(id,2),1,id,'old','[0,0,0.5,0.5]',id='a4',id='a5' FROM people;
+                INSERT INTO face_exclusions VALUES('a5','a6');
+                INSERT INTO media_labels(asset,faces_scanned) VALUES(1,1);
+                UPDATE renders SET done=15;
+                """);
+            var store = new PhotoStore(db);
+            await store.InitializeAsync();
+            Assert.Equal(1, await db.QueryScalarInt64Async("SELECT count(*) FROM replaceable_faces"));
+            Assert.Equal(1, await db.QueryScalarInt64Async("SELECT count(*) FROM face_matches WHERE review=1"));
+            Assert.Equal(7, await db.QueryScalarInt64Async("SELECT done FROM renders"));
+            Assert.True(await store.AnalyzeAsync(1, JsonNode.Parse("""{"source":"a","key":"x","faces":[]}""")!.AsObject(), default));
+            Assert.Equal(5, await db.QueryScalarInt64Async("SELECT count(*) FROM face_matches"));
+            Assert.Equal(1, await db.QueryScalarInt64Async("SELECT count(*) FROM face_exclusions"));
+            Assert.Equal(0, await db.QueryScalarInt64Async("SELECT count(*) FROM people WHERE id='a1'"));
+            var profile = (await MarksAsync(store)).Single(x => x!["id"]!.ToString() == "a2")!;
+            Assert.Equal("小林", profile["alias"]!.ToString());
+            Assert.Equal(1, profile["cover"]!.GetValue<int>());
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
 }

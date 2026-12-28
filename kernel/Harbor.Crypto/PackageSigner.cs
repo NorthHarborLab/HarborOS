@@ -86,4 +86,11 @@ public static class PackageSigner
             throw new CryptographicException("Expected a P-256 key.");
         }
     }
+
+    /// <summary>
+    /// 为软件源的原始索引字节添加独立的签名用途前缀
+    /// </summary>
+    /// <param name="index">索引文件原始字节</param>
+    /// <returns>用于签名或验签的数据</returns>
+    public static byte[] RepositoryPayload(ReadOnlySpan<byte> index) => [.. "HarborOS.Repository.v1\n"u8, .. index];
 }

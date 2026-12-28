@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { categories, downloadModel, modelSize, sendParts, verifyModel } from "./semantic";
+import {
+  categories,
+  downloadModel,
+  indexStatus,
+  modelSize,
+  sendParts,
+  verifyModel,
+} from "./semantic";
 
 describe("Chinese CLIP download", () => {
   const partial = { enabled: false, installed: false, offset: 131072 };
@@ -129,5 +136,16 @@ describe("local Chinese CLIP import", () => {
     });
     await expect(sendParts(blob, 0, controller.signal, send, progress)).rejects.toThrow();
     expect(send).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("semantic index status", () => {
+  it("keeps 64-bit tickets exact and rejects invalid progress", () => {
+    const status = { phase: "building", ticket: "-9223372036854775808", ready: 2, total: 3 };
+    expect(indexStatus(status)).toEqual({ ...status, unreadable: 0 });
+    expect(indexStatus({ ...status, unreadable: 2 })?.unreadable).toBe(2);
+    expect(() => indexStatus({ ...status, unreadable: -1 })).toThrow("index");
+    for (const bad of [{ phase: "idle" }, { ticket: 1 }, { ready: -1 }, { total: 1 }])
+      expect(() => indexStatus({ ...status, ...bad })).toThrow("index");
   });
 });

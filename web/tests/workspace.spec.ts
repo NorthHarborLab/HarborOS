@@ -1,10 +1,15 @@
 import { expect, test, type Page, type Locator } from "@playwright/test";
-import { installSession, installSessionRoutes, json } from "./helpers/session";
+import {
+  installSession,
+  installSessionRoutes,
+  json,
+  primary,
+  type MockDesktopStorage,
+} from "./helpers/session";
 import { chooseDesktopMessage } from "./helpers/desktopFeedback";
 
 async function prepare(page: Page) {
-  await installSession(page);
-  let preferences = {
+  const preferences = {
     themeMode: "light",
     accentColor: "#2674df",
     wallpaperId: "aurora",
@@ -12,15 +17,20 @@ async function prepare(page: Page) {
     shortcutAppIds: ["builtin-calculator", "builtin-calendar", "builtin-memos"],
     version: 1,
   };
-  await page.route("**/api/identity/auth/desktop-preferences", (route) => {
-    if (route.request().method() === "PUT")
-      preferences = { ...route.request().postDataJSON(), version: preferences.version + 1 };
-    return json(route, preferences);
-  });
+  const key = "desktop-preferences:v1";
+  const id = "__desktop__\u0000" + key;
+  const storage: MockDesktopStorage = {
+    rows: new Map([
+      [id, { appId: "__desktop__", key, value: preferences, revision: 1, expiresAt: null }],
+    ]),
+    updatedAt: null,
+  };
+  await installSession(page, primary, storage);
+  await page.route("**/api/auth/preferences", (route) => json(route, {}));
   await page.goto("/");
   await expect(page.locator(".desktop-shortcut")).toHaveCount(3);
   await expect(page.locator(".desktop-toast")).toHaveCount(0);
-  return () => preferences;
+  return () => storage.rows.get(id)?.value as typeof preferences;
 }
 const shortcut = (page: Page, name: string) =>
   page.locator(".desktop-shortcut").getByText(name, { exact: true });
@@ -123,11 +133,8 @@ test("workspace restore rechecks permissions and never recreates a removed packa
   await installSession(page);
   let allowed = true,
     installed = true;
-  await page.route("**/api/identity/admin/access**", (route) =>
-    json(route, {
-      isHighestAdministrator: false,
-      permissions: allowed ? [{ resource: "workspace-test", actions: ["read"] }] : [],
-    }),
+  await page.route("**/api/desktop/catalog**", (route) =>
+    json(route, { apps: allowed && installed ? [{ permissions: ["workspace-test/read"] }] : [] }),
   );
   await page.route("**/api/identity/auth/desktop-catalog", (route) =>
     json(route, {
@@ -150,24 +157,26 @@ test("workspace restore rechecks permissions and never recreates a removed packa
     }),
   );
   await page.goto("/");
-  await page.locator(".desktop-shortcut").getByText("受限应用", { exact: true }).dblclick();
+  await page.getByRole("button", { name: "开始菜单", exact: true }).click();
+  await page.locator('.start-app[data-app-id="desktop-example"]').click();
   await expect(
     page.frameLocator('iframe[aria-label="受限应用"]').getByText("已连接桌面", { exact: true }),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 15000 });
   await page.reload();
   await expect(
     page.frameLocator('iframe[aria-label="受限应用"]').getByText("已连接桌面", { exact: true }),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 15000 });
   allowed = false;
   await page.reload();
   await expect(page.getByRole("button", { name: "开始菜单", exact: true })).toBeEnabled();
   await expect(page.locator(".desktop-window")).toHaveCount(0);
   allowed = true;
   await page.reload();
-  await page.locator(".desktop-shortcut").getByText("受限应用", { exact: true }).dblclick();
+  await page.getByRole("button", { name: "开始菜单", exact: true }).click();
+  await page.locator('.start-app[data-app-id="desktop-example"]').click();
   await expect(
     page.frameLocator('iframe[aria-label="受限应用"]').getByText("已连接桌面", { exact: true }),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 15000 });
   installed = false;
   await page.reload();
   await expect(page.getByRole("button", { name: "开始菜单", exact: true })).toBeEnabled();

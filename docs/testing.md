@@ -64,6 +64,14 @@ dotnet publish sdk/Harbor.Packager/Harbor.Packager.csproj -c Release -r linux-x6
 
 发布时再核对每个已验签归档的 ID、版本、目标平台与同次构建清单，拒绝缺失、重复、多余或旧版本混入。检查完整发布集合，增量发版须记录未替换包沿用的版本。
 
+### 2026-12-28 配套升级复核
+
+- 在[常驻包用例](../tests/Harbor.Kernel.Tests/M3PackageRuntimeTests.cs)中，停用后观察旧实例注销，立即通过进程管理器尝试唤醒。修复前能拉起新实例，修复后唤醒被拒绝，停用响应和软件中心均为 `stopped`。相册直升联调保留同样的停用检查，同时核对目录授权已清除。
+- 运行本地模型分片导入前同时核对临时盘空间和当前用户的磁盘配额。两版包展开和完整模型至少需要约 376 MiB，另给数据、缓存和并发构建留出余量。若分片中途失败，检查临时盘和已写字节后重新运行完整流程，保留模型摘要及双代切换验证。
+- 本轮以 Linux x64、.NET 11.0.100、Node 24.22.2 和 pnpm 10.26.0 在独立目录执行里程碑脚本。为测试指定短路径临时目录，避免 Linux UDS 路径过长。内核 190 项、30 个应用候选、22 个默认包断网两次引导及无窗口探针的升级和恢复均通过。包源工具另跑 16 项，模拟断网安装、升级和显式回退通过。
+- Chromium 专项覆盖软件中心 10 项、应用数据缓存和账号切换、工作区恢复、浮层与窗口等。按现有「设置 → 应用数据」路径复测缓存重建和清空。旧版 [通知用例](../web/tests/notifications.spec.ts)仍模拟 `/api/notification/desktop/*` 与旧权限端点，5 项未通过。按[当前客户端](../web/apps/shell/src/features/notifications/api.ts)在隔离会话补测账户收件箱与已读、普通应用范围及服务端拒绝，3 项通过。旧用例的翻页、撤权和最小化恢复仍需迁移并独立复核。
+- 上述结果只覆盖开发与隔离验证。生产版本、授权和数据库迁移按[配套升级说明](deployment.md#相册与受控调用的配套升级)分别检查。资源退让与模型质量另见[调度实测](adr/0022-resource-scheduling.md)和[相册评测](harbor-photos.md#080-候选验证)。
+
 ### 中文文案复查
 
 在 `web/` 运行 `pnpm check:ui-messages`。默认比较工作树与 HEAD，提交后用 `pnpm check:ui-messages --base=origin/main` 指定可信基线。新增中文模板文本、静态提示属性或常见通知函数的直接中文参数将导致失败。`pnpm check:ui-messages --all` 列出全部存量命中并返回非零。检查覆盖正式应用、桌面与共享包，不包含历史应用副本。还须人工检查绑定表达式、目录数据、英文及技术名称、字典覆盖和后端消息。增量通过不能代替存量整改。
@@ -102,10 +110,52 @@ HARBOR_PHOTO_TEST_STAGE="$HARBOR_STAGE_PARENT" HARBOR_PHOTO_TEST_IDLE=1 \
 
 [集成用例](../scripts/verify/PhotosIntegration.cs) 将文件服务登记到隔离内核，生成临时发布者、签名安装相册、申请目录委托，并在首次访问相册接口前检查后台回执。长测额外等待 305 秒后终止测试相册进程，再改名、删除、移出根、增加重复内容和隐藏目录，检查新进程在首次请求前的处理回执。交付测试在文件包已响应但内核尚未转发时撤权，要求响应 403 且正文为空。最后核验中文与全文查询、隐私标记、授权事件、撤权清理、重授权后旧代次拒绝、禁用停机和卸载后原件留存。相册库测试还会添加两个目录，检查同名文件、同名子目录、统一分页、隐私标记、移除单个来源和停用后普通文件访问。省略 `HARBOR_PHOTO_TEST_IDLE` 可跑快速链路。根解决方案的默认测试不包含该原生候选联调。
 
+### 软件中心 JSON 包源
+
+从仓库根目录执行以下命令。发布格式、资源地址和安装校验规则见[包源指南](software-repositories.md)。
+
+```bash
+python3 -B -m unittest discover -s scripts/packaging
+dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore --filter 'FullyQualifiedName~DesktopOverhaulApiTests'
+(
+  cd web
+  HARBOR_TEST_BASE_URL=http://127.0.0.1:45932 HARBOR_DESKTOP_PORT=45932 \
+    HARBOR_API_URL=http://127.0.0.1:1 HARBOR_TEST_WEB_SERVER_COMMAND='pnpm --filter @desktop/shell dev' \
+    pnpm exec playwright test tests/store-index.spec.ts --workers=1
+)
+```
+
+1. 以临时签名包生成静态仓库。在隔离内核中分别订阅本地文件、含索引的目录和测试 HTTP 站点。同步和浏览期间不得下载远端归档，读取图标后才出现对应的图标请求。安装时核对实际归档、发布者、摘要、权限及依赖。
+2. 远程地址跨站、目录越界、符号链接、重复版本或无效 JSON 均应拒绝同步。旧快照保留并允许重试。图标不可读应退回清单图标，已停用或删除源的受控图标入口不可用。
+3. 同版本替换归档、伪造索引验签标记、变更请求中的发布者或摘要，确认无法绕过签名和当前源校验。显式同步内置源可强制重扫。无变更连续读索引，核对更新时间不变。
+4. 浏览器用例模拟桌面接口，覆盖中英文、安装参数、错误重试、图标回退与停用源。原生联调应另用独立数据目录、临时发布者及回环端口，验收真实下载和安装。
+
+5. 按[签名和离线步骤](software-repositories.md#签名更新和离线镜像)验证签名完整性、签名源切换、过期、撤信和索引回放。使用可分段服务器故意中断、恢复、替换归档并核对重新下载。停掉回环源后从镜像升级，再拒绝一次未确认的降级，明确确认后回退。
+6. 用两个账号上报同一任务号，验证互不可见、不能互改或撤销票据。测试无在途用户的应用级任务、失效凭据、重复终态和已删除工作区。运行 `node apps/harbor-agent/tests/smoke.mjs`，使用自定义暂存目录时将 Agent 服务可执行文件的绝对路径作为首个参数。
+
 ### 软件中心多版本与相册图标
 
 - 在同一包源提供同一发布者的多个版本，核对侧栏计数、按 ID 搜索、已安装列表及详情。版本 0.7.10 应高于 0.7.9，正式版应高于同版本的预发布版。不同包源或发布者各自呈现，未信任的包不得触发更新。
 - 已装 0.7.5 且包源最高为 0.7.3 时，仓库中仅一张相册卡片，不显示降级箭头和更新按钮。加入已验签的 0.7.6 后可从仓库或已安装详情更新。确认相册图标在浅色和深色背景下可辨，其他使用通用图片图标的应用保持原样。
+
+### 相册 0.7.7 隔离升级和故障恢复
+
+在上面的候选目录准备文件管理 1.10.1、相册 0.7.7 和 Agent 1.2.0。另将 `BASELINE` 指向已审核且包含 `manifest.json` 的相册 0.7.6 暂存目录，`MODEL_DIR` 指向含固定中文模型的本地目录。测试主目录与 `TMPDIR` 需要足够的容量、写入配额和可执行权限。建议将模型联调和 305 秒关窗重启分开运行，避免压测共享临时盘。
+
+```bash
+bash scripts/verify/verify-app.sh apps/harbor-agent/manifest.json
+bash scripts/verify/photo-crashes.sh
+HARBOR_PHOTO_TEST_STAGE="$HARBOR_STAGE_PARENT" HARBOR_PHOTO_TEST_BASELINE="$BASELINE" \
+HARBOR_PHOTO_TEST_AGENT="$HARBOR_STAGE_PARENT/harbor-agent" HARBOR_PHOTO_TEST_RESTART=1 \
+HARBOR_PHOTO_TEST_CLIP="$MODEL_DIR/chinese-clip.hmodel" HARBOR_PHOTO_TEST_PRIVACY=1 \
+HARBOR_PHOTO_TEST_VOLUME=1 HARBOR_PHOTO_TEST_IMPORT=1 \
+  dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore -m:1 \
+  --filter FullyQualifiedName~NativePhotoDirectoryRoundTrip
+```
+
+- 故障演练用隔离进程在相册私库从迁移 17 升至 18、认领、提交和模型切换等边界中断，并在限容文件系统中触发 SQLite 写满。重启后检查迁移记录、游标、旧模型可用性、撤权清理和完整性。
+- 原生联调在小样本上启用真实模型，验证搜索、双代重建、切换、回退以及 Agent 请求重查。两个目录各写入 5,000 个测试文件时暂停媒体分析，按来源和相对路径逐项核对分页结果，必须全部返回且不重复。
+- [调度性能测量](adr/0017-photo-pipeline.md)和[双代迁移](adr/0018-semantic-generation.md)分别记录。真实混合媒体六阶段吞吐、家庭场景召回率和物理设备压力需另测。
 
 ### 相册 0.7.6 索引速度与抢占
 
@@ -300,7 +350,7 @@ HARBOR_TIDAL_BENCHMARK=1 dotnet test tests/Harbor.Kernel.Tests -c Release --no-r
 
 - [离线安装](../scripts/verify/offline-install.sh) 在独立网络和数据目录用临时密钥签名 22 个系统包。[原生引导](../scripts/verify/offline-native-boot.sh) 启动两次发布内核，通过回环 HTTP 校验就绪状态和桌面首页，再由测试宿主复核幂等播种与备份恢复。设置 `HARBOR_OFFLINE_PROBE` 后还会经 HTTP 安装无窗口包、检查桌面隐藏、重启自动拉起、改变清单版本升级及回退、禁用并卸载。保留清单、依赖、摘要和 `connect/execve` 记录。宿主的只读依赖已预装。该测试不启动真实 HostAgent，不执行宿主 APT 变更，未覆盖整机断电。
 - [故障矩阵](../scripts/verify/photo-crashes.sh) 在独立 4 MiB 临时盘内分别中断私库升级、入队前后、领取后、提交后、模型切换前后，并以真实 `SQLITE_FULL` 检查回滚。每个阶段都必须由新进程恢复并通过完整性检查。
-- [压力测试](../scripts/verify/TidalBenchmarks.cs) 各注入 30 次高负载、高温、传感器故障与前台抢占。使用默认 250 ms 采样，测试冷却期缩短为 50 ms，前台优先窗口为 750 ms。停发 P95 不超过 1 秒，在途退出 P95 不超过 2 秒，前台耗时 P95 相对空闲增幅不超过 10%。默认 5 秒冷却的迟滞行为另用可控时钟覆盖。请在编译、浏览器和向量基准结束后单独运行。
+- [压力测试](../scripts/verify/TidalBenchmarks.cs) 各注入 30 次高负载、高温、传感器故障、内存压力、I/O 压力、节电与前台抢占。使用默认 250 ms 采样，测试冷却期缩短为 50 ms，前台优先窗口为 750 ms。停发 P95 不超过 1 秒，在途退出 P95 不超过 2 秒，前台耗时 P95 相对空闲增幅不超过 10%。默认 5 秒冷却的迟滞行为另用可控时钟覆盖。请在编译、浏览器和向量基准结束后单独运行。
 
 ## 相册本地向量基准
 

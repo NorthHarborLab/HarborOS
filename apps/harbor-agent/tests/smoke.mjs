@@ -24,6 +24,13 @@ const workspace = {
 };
 const workspaces = [workspace];
 const actions = [];
+const tasks = new Map();
+const expiredId = "6".repeat(32);
+let revokeAfterTree = false;
+let interruptStarted;
+const interrupted = new Promise((ready) => {
+  interruptStarted = ready;
+});
 let version = 1;
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, "http://sdk");
@@ -39,8 +46,17 @@ const server = createServer(async (req, res) => {
   actions.push(path);
   switch (path) {
     case "/tickets/issue":
+      if (req.headers["x-harbor-trace-id"] === "check-test") {
+        assert.equal(body.allowedTools.length, 1);
+        assert.equal(body.allowedTools[0], JSON.parse(body.scopeJson).purpose);
+        assert.match(JSON.parse(body.scopeJson).argumentDigest, /^[0-9a-f]{64}$/);
+        assert.equal(body.maxCalls, 1);
+        return json({ ...body, ticketId: "check", signedToken: "check-ticket", expiresAtMs: Date.now() + 120000 });
+      }
       assert.equal(req.headers["x-harbor-trace-id"], "photos-test");
       assert.deepEqual(body.allowedTools, ["media.search"]);
+      assert.equal(JSON.parse(body.scopeJson).purpose, "media.search");
+      assert.match(JSON.parse(body.scopeJson).argumentDigest, /^[a-f0-9]{64}$/);
       assert.equal(body.maxCalls, 1);
       assert.equal(body.ttlSeconds, 120);
       assert.match(body.batchId, /^photos-[a-f0-9]{32}$/);
@@ -51,9 +67,18 @@ const server = createServer(async (req, res) => {
         allowedTools: body.allowedTools,
         scopeJson: body.scopeJson,
         maxCalls: 1,
-        expiresAtMs: Date.now() + 120000,
+        expiresAtMs: Date.now() + (body.batchId === "photos-" + expiredId ? -1 : 120000),
       });
     case "/mcp/rpc":
+      if (req.headers["x-harbor-trace-id"] === "check-test") {
+        assert.equal(req.headers["x-harbor-mcp-ticket"], "check-ticket");
+        assert.ok(["files.search", "files.stat", "files.locate", "tasks.get"].includes(body.params.name));
+        return json({
+          jsonrpc: "2.0",
+          id: body.id,
+          result: { content: [{ type: "text", text: JSON.stringify({ name: body.params.name }) }] },
+        });
+      }
       assert.equal(req.headers["x-harbor-trace-id"], "photos-test");
       assert.equal(req.headers["x-harbor-mcp-ticket"], "test-signature");
       assert.equal(body.method, "tools/call");
@@ -70,7 +95,12 @@ const server = createServer(async (req, res) => {
           },
         });
       }
-      assert.deepEqual(body.params.arguments, { provider: "harbor-photos", query: "旅行" });
+      if (body.params.arguments.query === "restart") {
+        interruptStarted();
+        return;
+      }
+      if (body.params.arguments.query === "cancel") await delay(600);
+      else assert.deepEqual(body.params.arguments, { provider: "harbor-photos", query: "旅行" });
       return json({
         jsonrpc: "2.0",
         id: body.id,
@@ -138,6 +168,10 @@ const server = createServer(async (req, res) => {
       return res.end();
     }
     case "/workspaces/w/tree":
+      if (revokeAfterTree) {
+        revokeAfterTree = false;
+        workspaces.shift();
+      }
       return json({
         workspaceId: "w",
         relativePath: "",
@@ -200,8 +234,12 @@ const server = createServer(async (req, res) => {
         exited: true,
         exitCode: 0,
       });
-    case "/tasks":
-      return json({ ...body, appId: "harbor-agent", cancelRequested: false, updatedAtMs: 1 });
+    case "/tasks": {
+      if (req.method === "GET") return json({ items: [...tasks.values()] });
+      const row = { ...body, appId: "harbor-agent", cancelRequested: false, updatedAtMs: 1 };
+      tasks.set(body.taskId, row);
+      return json(row);
+    }
     case "/notifications/send":
       return json({ messageId: "ok" });
     case "/preview/tickets":
@@ -226,7 +264,9 @@ const server = createServer(async (req, res) => {
 function call(path, body, status = 200, account = "1", trace = true) {
   return new Promise((ok, fail) => {
     const headers = account ? { "X-Harbor-Account-Id": account } : {};
-    if (path === "/photos/search" && trace) headers["X-Harbor-Trace-Id"] = "photos-test";
+    if ((path === "/photos/search" || path.startsWith("/receipts/")) && trace) headers["X-Harbor-Trace-Id"] = "photos-test";
+    if (path.startsWith("/checks/") && trace) headers["X-Harbor-Trace-Id"] = "check-test";
+    if (path === "/tasks/workspace-check" && trace) headers["X-Harbor-Trace-Id"] = "workspace-check";
     if (path.startsWith("/libraries/")) headers["X-Harbor-Trace-Id"] = "library-test";
     const out = request(
       { socketPath: app, method: body ? "POST" : "GET", path, headers },
@@ -264,7 +304,7 @@ async function start() {
     stdio: "inherit",
   });
   for (let i = 0; i < 100 && !existsSync(app); i++) await delay(25);
-  assert.equal((await call("/status")).version, "1.2.0");
+  assert.equal((await call("/status")).version, "1.3.0");
 }
 async function stop() {
   if (child?.exitCode === null && child.kill()) await once(child, "exit");
@@ -289,9 +329,47 @@ try {
   await call(search, { query: "a".repeat(121) }, 400);
   await call(search, { query: "  " }, 400);
   assert.deepEqual(actions, []);
-  assert.deepEqual(await call(search, { query: " 旅行 " }), { reference: "a".repeat(32) });
-  await call(search, { query: "denied" }, 403);
+  const requestId = "ab".repeat(16);
+  const target = "/receipts/" + requestId;
+  const query = { requestId, query: " 旅行 " };
+  const reference = { reference: "a".repeat(32) };
+  assert.deepEqual(await call(search, query), reference);
+  assert.deepEqual(await call(search, { query: query.query, requestId: requestId.toUpperCase() }), reference);
+  const receipt = await call(target);
+  assert.equal(receipt.reference, reference.reference);
+  assert.equal(receipt.status, "succeeded");
+  assert.ok(receipt.expiresAtMs > Date.now());
+  assert.doesNotMatch(JSON.stringify(receipt), /旅行|query|digest|test-signature/);
+  await call(target, null, 404, "2");
+  await call(target, null, 401, "1", false);
+  await call(search, { requestId, query: "changed" }, 409);
+  const denied = { query: "denied", requestId: "2".repeat(32) };
+  const deniedReply = await call(search, denied, 403);
+  assert.deepEqual(await call(search, denied, 403), deniedReply);
+  assert.equal((await call("/receipts/" + "2".repeat(32))).reason, "denied");
   assert.deepEqual(actions, ["/tickets/issue", "/mcp/rpc", "/tickets/issue", "/mcp/rpc"]);
+  const cancelId = "3".repeat(32);
+  const cancelTarget = "/receipts/" + cancelId;
+  const pending = call(search, { requestId: cancelId, query: "cancel" }, 409);
+  for (let i = 0; i < 100 && actions.length < 6; i++) await delay(5);
+  await call(search, { requestId: cancelId, query: "cancel" }, 409);
+  assert.equal((await call(cancelTarget + "/cancel", {})).status, "cancelled");
+  await pending;
+  assert.equal((await call(cancelTarget)).status, "cancelled");
+  assert.equal(actions.length, 6);
+  assert.deepEqual(await call(target + "/cancel", {}), receipt);
+  const expired = { requestId: expiredId, query: "旅行" };
+  await call(search, expired, 409);
+  const expiredReceipt = await call("/receipts/" + expiredId);
+  assert.ok(expiredReceipt.expiresAtMs <= Date.now());
+  assert.ok(!("reference" in expiredReceipt));
+  await call(search, expired, 409);
+  assert.equal(actions.length, 8);
+  const invalid = { requestId: "7".repeat(32), query: "  " };
+  await call(search, invalid, 400);
+  await call(search, invalid, 400);
+  assert.equal((await call("/receipts/" + invalid.requestId)).reason, "invalid_request");
+  assert.equal(actions.length, 8);
   assert.equal((await call("/engines")).engines.length, 3);
   assert.equal((await call("/engines?engine=custom")).models[0].id, "model");
   assert.equal((await call("/projects", workspace)).id, "w");
@@ -303,6 +381,30 @@ try {
   assert.equal((await post("/git/branches")).current, "main");
   assert.equal((await post("/git/worktrees")).items.length, 1);
   assert.equal((await post("/editor/tree")).items[0].name, "demo.md");
+  const locate = { requestId: "4".repeat(32), relativePath: "demo.md" };
+  const located = await post("/receipts/locate", locate);
+  assert.equal(located.summary, "file");
+  assert.doesNotMatch(JSON.stringify(located), /demo.md|workspace|digest|relativePath/);
+  const locatePath = "/receipts/" + locate.requestId;
+  assert.deepEqual(await call(locatePath), located);
+  await call("/receipts/locate", { ...ws, ...locate }, 404, "2");
+  await call("/receipts/locate", { ...ws, ...locate }, 404, "2");
+  assert.equal((await call(locatePath, null, 200, "2")).reason, "not_found");
+  const beforeRevoke = actions.filter((x) => x === "/workspaces/w/tree").length;
+  revokeAfterTree = true;
+  const revoked = { ...ws, ...locate, requestId: "8".repeat(32) };
+  await call("/receipts/locate", revoked, 403);
+  const rejected = await call("/receipts/" + revoked.requestId);
+  assert.equal(rejected.status, "failed");
+  assert.equal(rejected.reason, "denied");
+  assert.ok(!("summary" in rejected));
+  assert.ok(!("summary" in (await call(locatePath))));
+  assert.ok(!("summary" in (await call(locatePath + "/cancel", {}))));
+  await call("/receipts/locate", { ...ws, ...locate }, 403);
+  workspaces.unshift(workspace);
+  await call("/receipts/locate", revoked, 403);
+  assert.ok(!("summary" in (await call(locatePath))));
+  assert.equal(actions.filter((x) => x === "/workspaces/w/tree").length, beforeRevoke + 1);
   await call(
     "/editor/writeFile",
     { ...ws, relativePath: "demo.md", content: "stale", expectedEtag: "0" },
@@ -325,6 +427,14 @@ try {
   assert.match(events, /hello/);
   assert.match(events, /event: done/);
   assert.equal((await call(path)).session.status, "completed");
+  const statusInput = { requestId: "5".repeat(32), sessionId: id };
+  const status = await post("/receipts/status", statusInput);
+  assert.equal(status.summary, "completed");
+  assert.doesNotMatch(JSON.stringify(status), /workspace|sessionId|digest/);
+  workspace.createdAtMs++;
+  await call("/receipts/status", { ...ws, ...statusInput }, 403);
+  assert.ok(!("summary" in (await call("/receipts/" + status.id))));
+  workspace.createdAtMs--;
   await call(path, null, 404, "2");
   assert.equal((await call(path + "/events?afterSeq=1")).events[0].sequence, 2);
   assert.ok(actions.indexOf("release") > actions.indexOf("acquire"));
@@ -391,8 +501,52 @@ try {
   assert.equal((await post("/preview", { port: 3000 })).ticket, "ok");
   for (const route of ["/tasks", "/audit", "/notifications/send"])
     assert.ok(actions.includes(route));
+  await call("/tasks/workspace-check", {}, 401, "1", false);
+  await call("/tasks/workspace-check", { taskId: "forged" }, 400);
+  const probe = await call("/tasks/workspace-check", {});
+  assert.equal(probe.status, "completed");
+  assert.match(probe.taskId, /^harbor-agent:workspace-check-[0-9a-f]{32}$/);
+  assert.deepEqual(Object.keys(probe).sort(), ["status", "taskId", "updatedAtMs"]);
+  for (const [name, input] of [
+    ["files.search", { grantToken: "b".repeat(64), query: "sample" }],
+    ["files.stat", { reference: "b".repeat(32) }],
+    ["files.locate", { reference: "b".repeat(32) }],
+    ["tasks.get", { taskId: probe.taskId }],
+  ]) {
+    assert.deepEqual(await call("/checks/" + name, input), { name });
+  }
+  await call("/checks/tasks.cancel", {}, 404);
+  await call("/checks/files.stat", {}, 401, "1", false);
+  // Crash only the isolated fixture after ticket issue and before the RPC response.
+  const restart = { requestId: "9".repeat(32), query: "restart" };
+  const restartPath = "/receipts/" + restart.requestId;
+  const lost = assert.rejects(call(search, restart), /socket hang up|ECONNRESET|aborted/);
+  await Promise.race([interrupted, delay(4000, null, { ref: false })]);
+  assert.equal((await call(restartPath)).status, "running");
+  const exited = once(child, "exit");
+  assert.ok(child.kill("SIGKILL"));
+  await exited;
+  await lost;
+  rmSync(app, { force: true });
+  const ticketCount = actions.filter((x) => x === "/tickets/issue").length;
+  await start();
+  const recovered = await call(restartPath);
+  assert.equal(recovered.status, "failed");
+  assert.equal(recovered.reason, "server_restarted");
+  assert.match(recovered.finishedAt, /T.*Z$/);
+  assert.doesNotMatch(JSON.stringify(recovered), /digest|test-signature|reference/);
+  await call(search, restart, 409);
+  await call(search, denied, 403);
+  await call(search, expired, 409);
+  assert.ok(!("reference" in (await call("/receipts/" + expiredId))));
+  assert.ok(!("summary" in (await call(locatePath))));
   await stop();
   await start();
+  assert.deepEqual(await call(restartPath), recovered);
+  assert.deepEqual(await call(target), receipt);
+  assert.deepEqual(await call(search, query), reference);
+  assert.equal(actions.filter((x) => x === "/tickets/issue").length, ticketCount);
+  assert.equal((await call(cancelTarget)).status, "cancelled");
   assert.equal((await call(path)).session.status, "interrupted");
   assert.deepEqual(await call("/libraries/development/roots"), [{ id: "w", root: cwd }]);
   assert.deepEqual(await call("/libraries/work/roots"), []);

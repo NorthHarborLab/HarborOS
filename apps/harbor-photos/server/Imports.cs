@@ -37,7 +37,12 @@ internal sealed partial class ImportQueue(string root, PhotoStore store, HarborK
             await writer.WaitAsync(ct);
             try
             {
-                if (input["action"]?.ToString() == "writeback")
+                if (input["action"]?.ToString() == "writebackStatus")
+                {
+                    var status = await store.WritebackStatusAsync(owner, input["source"]!.ToString(), input["key"]!.ToString(), ct);
+                    return Results.Json(status, PhotoJson.Default.JsonObject);
+                }
+                if (input["action"]?.ToString() is "writeback" or "restoreWriteback")
                 {
                     var result = await WritebackAsync(owner, input, ct);
                     return Results.Json(result, PhotoJson.Default.JsonObject);

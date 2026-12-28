@@ -135,10 +135,9 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
             services.GetRequiredKeyedService<SqliteDatabase>("Ai"), services.GetRequiredService<SecretVaultService>(),
             services.GetRequiredService<HttpClient>(), services.GetRequiredService<RollingAuditStore>(),
             services.GetRequiredService<ILogger<KernelSdkSocketHost>>(),
-            services.GetService<MasterKeyProvider>()?.Tickets)
+            services.GetService<MasterKeyProvider>()?.Tickets, services.GetRequiredService<Harbor.HostBridge.ITidalExecutionGate>())
     {
         fileGrants = services.GetRequiredService<FileGrantStore>();
-        tidalGate = services.GetRequiredService<Harbor.HostBridge.ITidalExecutionGate>();
         agent = services.GetRequiredService<Harbor.HostBridge.IHarborHostBridge>();
         ticketStore = services.GetRequiredService<OneTimeTicketStore>();
         aiCli = services.GetRequiredService<AiCliService>();
@@ -158,10 +157,11 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
     /// <param name="auditStore">审计库</param>
     /// <param name="logger">服务日志</param>
     /// <param name="ticketSigningKey">可选票据签名密钥</param>
+    /// <param name="executionGate">内核共享门控, 直接构造时使用相同的默认配置</param>
     internal KernelSdkSocketHost(KernelOptions options, AppProcessSupervisor supervisor, SqliteDatabase coreDb,
         [FromKeyedServices("Ops")] SqliteDatabase opsDb, [FromKeyedServices("Ai")] SqliteDatabase aiDb,
         SecretVaultService secretVault, HttpClient externalHttp, RollingAuditStore auditStore,
-        ILogger<KernelSdkSocketHost> logger, byte[]? ticketSigningKey = null)
+        ILogger<KernelSdkSocketHost> logger, byte[]? ticketSigningKey = null, Harbor.HostBridge.ITidalExecutionGate? executionGate = null)
     {
         this.options = options;
         this.supervisor = supervisor;
@@ -172,6 +172,7 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
         this.externalHttp = externalHttp;
         this.auditStore = auditStore;
         this.logger = logger;
+        tidalGate = executionGate ?? CreateBatchGate();
         var keyBytes = ticketSigningKey is { Length: >= 16 } ? ticketSigningKey : RandomNumberGenerator.GetBytes(32);
         ticketStore = new OneTimeTicketStore(keyBytes);
         bus = new KernelEventBus(opsDb);
@@ -187,8 +188,7 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
     /// <returns>启动任务</returns>
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        await aiDb.ExecuteWriteAsync(
-            "UPDATE ai_invocations SET status='unconfirmed' WHERE status='reserved'", cancellationToken: cancellationToken);
+        await RecoverReservationsAsync(cancellationToken);
         var socket = options.KernelSdkSocketPath;
         Directory.CreateDirectory(options.RuntimeSocketsDirectory);
         File.Delete(socket);

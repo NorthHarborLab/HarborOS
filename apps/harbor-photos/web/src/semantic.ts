@@ -37,6 +37,37 @@ export const categories = [
 
 export type DownloadError = "conflict" | "invalid" | "network" | "storage";
 
+export function indexStatus(value: unknown) {
+  if (value == null) return;
+  if (
+    typeof value !== "object" ||
+    !("ticket" in value) ||
+    typeof value.ticket !== "string" ||
+    !/^-?\d{1,19}$/.test(value.ticket) ||
+    !("phase" in value) ||
+    (value.phase !== "active" && value.phase !== "building" && value.phase !== "backup") ||
+    !("ready" in value) ||
+    typeof value.ready !== "number" ||
+    !Number.isSafeInteger(value.ready) ||
+    !("total" in value) ||
+    typeof value.total !== "number" ||
+    !Number.isSafeInteger(value.total) ||
+    value.ready < 0 ||
+    value.ready > value.total
+  )
+    throw Error("index");
+  const unreadable = "unreadable" in value ? value.unreadable : 0;
+  if (typeof unreadable !== "number" || !Number.isSafeInteger(unreadable) || unreadable < 0)
+    throw Error("index");
+  return {
+    ticket: value.ticket,
+    phase: value.phase,
+    ready: value.ready,
+    total: value.total,
+    unreadable,
+  };
+}
+
 export function modelStatus(value: unknown) {
   if (
     !value ||
@@ -54,7 +85,12 @@ export function modelStatus(value: unknown) {
     (value.installed && value.offset !== 0)
   )
     throw Error("status");
-  return { installed: value.installed, enabled: value.enabled, offset: value.offset };
+  return {
+    installed: value.installed,
+    enabled: value.enabled,
+    offset: value.offset,
+    index: indexStatus("index" in value ? value.index : null),
+  };
 }
 
 // 每批都等待服务端确认。暂停时允许当前批次落盘，下一次从私库断点继续。

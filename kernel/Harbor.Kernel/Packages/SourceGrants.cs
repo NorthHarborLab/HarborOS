@@ -22,13 +22,34 @@ public sealed partial class KernelSdkSocketHost
     /// <summary>
     /// 对无人值守的目录读取执行负载让位和在途取消
     /// </summary>
-    private readonly Harbor.HostBridge.ITidalExecutionGate tidalGate = new Harbor.HostBridge.TidalExecutionGate(
-        new Harbor.HostBridge.TidalGateOptions { ShareThermalSample = true });
+    private readonly Harbor.HostBridge.ITidalExecutionGate tidalGate;
 
     /// <summary>
-    /// 记录已发布的负载状态, 监控期间的抢占也须通知订阅者
+    /// 统一内核服务和直接构造的采样策略, 并发续期在短窗口内共享传感器读取
     /// </summary>
-    private int pressure = -1;
+    /// <returns>后台微批使用的硬件门控</returns>
+    internal static Harbor.HostBridge.ITidalExecutionGate CreateBatchGate() =>
+        new Harbor.HostBridge.TidalExecutionGate(new Harbor.HostBridge.TidalGateOptions { ShareThermalSample = true });
+
+    /// <summary>
+    /// 轮转微批许可与无人值守读取的采样机会
+    /// </summary>
+    private readonly BatchPermitQueue permitQueue = new();
+
+    /// <summary>
+    /// 串行发布门控变更, 失败允许后续重新投递
+    /// </summary>
+    private readonly SemaphoreSlim pressureGate = new(1, 1);
+
+    /// <summary>
+    /// 最近一次已发布的暂停原因, 恢复后为运行状态
+    /// </summary>
+    private string? pressureReason;
+
+    /// <summary>
+    /// 当前暂停原因开始的单调时刻
+    /// </summary>
+    private long pressureSince;
 
     /// <summary>
     /// 每个目录代次只允许一项正在交换的请求, 撤权时尽快中止候选写入
@@ -47,10 +68,18 @@ public sealed partial class KernelSdkSocketHost
         {
             return """{"version":1,"paused":false}""";
         }
-        var category = reason is "foreground" or "cpu_high" or "thermal_high" or "low_power" or "sensor_fault" or "cooldown"
-            ? reason : "preempted";
+        var category = PressureCategory(reason);
         return $$"""{"version":1,"paused":true,"reason":"{{category}}"}""";
     }
+
+    /// <summary>
+    /// 将外部实现返回的信号约束到可记录的类别
+    /// </summary>
+    /// <param name="reason">采样返回的原因</param>
+    /// <returns>可向订阅方披露的原因类别</returns>
+    private static string PressureCategory(string? reason) =>
+        reason is "foreground" or "cpu_high" or "thermal_high" or "low_power" or "sensor_fault" or "cooldown"
+            or "memory_high" or "io_high" ? reason : "preempted";
 
     /// <summary>
     /// 按暂停状态去重, 同一暂停期间的冷却不覆盖触发原因, 投递失败允许下次重报
@@ -61,18 +90,27 @@ public sealed partial class KernelSdkSocketHost
     /// <returns>通知任务</returns>
     private async Task ReportPressureAsync(bool paused, string? reason, CancellationToken ct)
     {
-        var state = paused ? 1 : 0;
-        if (Interlocked.Exchange(ref pressure, state) != state)
+        await pressureGate.WaitAsync(ct);
+        try
         {
-            try
+            var state = paused ? PressureCategory(reason) : "running";
+            if (state == pressureReason || pressureReason is not (null or "running" or "foreground") &&
+                state is "foreground" or "cooldown")
             {
-                await bus.PublishInternalAsync("kernel", "os.resources.pressure", PressurePayload(paused, reason), ct: ct);
+                return;
             }
-            catch
+            await bus.PublishInternalAsync("kernel", "os.resources.pressure", PressurePayload(paused, state), ct: ct);
+            var now = Environment.TickCount64;
+            if (pressureReason is not (null or "running"))
             {
-                Interlocked.CompareExchange(ref pressure, -1, state);
-                throw;
+                logger.LogInformation("后台派发让位 {Reason} 持续 {DurationMs} 毫秒", pressureReason, now - pressureSince);
             }
+            pressureReason = state;
+            pressureSince = now;
+        }
+        finally
+        {
+            pressureGate.Release();
         }
     }
 
@@ -84,10 +122,15 @@ public sealed partial class KernelSdkSocketHost
     /// <returns>微批派发状态</returns>
     private async Task<IResult> BatchPermitAsync(HttpContext ctx, HarborSdkContextResponse identity)
     {
-        var sample = tidalGate.SampleNow();
-        await ReportPressureAsync(sample.Inhibited, sample.Reason, ctx.RequestAborted);
         ctx.Response.Headers.CacheControl = "no-store";
-        return Results.Json(new HarborSdkBatchPermit(!sample.Inhibited, sample.SampledAtUtc.ToUnixTimeMilliseconds() + 800),
+        var sample = await permitQueue.SampleAsync(identity.AppId, tidalGate, ctx.RequestAborted);
+        if (sample == null)
+        {
+            return Results.Json(new HarborSdkBatchPermit(false, 0), Sdk.HarborSdkBatchPermit);
+        }
+        await ReportPressureAsync(sample.Inhibited, sample.Reason, ctx.RequestAborted);
+        return Results.Json(new HarborSdkBatchPermit(!sample.Inhibited && !tidalGate.IsInhibited,
+            sample.SampledAtUtc.ToUnixTimeMilliseconds() + 800),
             Sdk.HarborSdkBatchPermit);
     }
 
@@ -333,7 +376,11 @@ public sealed partial class KernelSdkSocketHost
                     grant.Caller.AccountId, id, ctx.Response.StatusCode == 200 ? "success" : "denied", ctx.TraceIdentifier, "unix", ct: ct);
                 return Results.Empty;
             }
-            var sample = tidalGate.SampleNow();
+            var sample = await permitQueue.SampleAsync(app, tidalGate, timeout.Token);
+            if (sample == null)
+            {
+                return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+            }
             await ReportPressureAsync(sample.Inhibited, sample.Reason, ct);
             if (sample.Inhibited)
             {

@@ -12,12 +12,13 @@ public sealed partial class KernelSdkSocketHost
     /// 限定当前代理请求的账号, 外部请求头不能构造此标记
     /// </summary>
     /// <param name="Account">通过票据和在途身份双重校验的账号</param>
-    private sealed record MediaRequest(long Account);
+    /// <param name="Route">由票据处理器选择的固定服务子路径</param>
+    private sealed record MediaRequest(long Account, string Route);
 
     /// <summary>
     /// 仅保存应用和票据绑定, 查询内容与命中文件始终留在相册
     /// </summary>
-    private readonly Dictionary<string, (long Account, string Caller, string Provider, string Ticket, long Until)> mediaReferences = new();
+    private readonly Dictionary<string, (long Account, string Caller, string Provider, string Ticket, string Tool, long Until)> mediaReferences = new();
 
     /// <summary>
     /// 消费原受托账号的单次引用, 再次复核签发者权限和未撤销的原票据
@@ -31,6 +32,7 @@ public sealed partial class KernelSdkSocketHost
     {
         string caller;
         string ticket;
+        string tool;
         lock (mediaReferences)
         {
             if (!mediaReferences.TryGetValue(id, out var entry) || entry.Account != account || entry.Provider != provider ||
@@ -41,12 +43,14 @@ public sealed partial class KernelSdkSocketHost
             mediaReferences.Remove(id);
             caller = entry.Caller;
             ticket = entry.Ticket;
+            tool = entry.Tool;
         }
         var status = await mcpTickets.GetStatusAsync(ticket, caller, ct);
         return status is { Revoked: false } && status.AccountId == account &&
             status.ExpiresAtMs > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() &&
-            status.AllowedTools.Contains("media.search", StringComparer.Ordinal) &&
-            !supervisor.DevSessions.ContainsKey(caller) && await CanSearchMediaAsync(account, caller, provider, ct);
+            status.AllowedTools.Contains(tool, StringComparer.Ordinal) &&
+            !supervisor.DevSessions.ContainsKey(caller) && !supervisor.DevSessions.ContainsKey(provider) &&
+            await CanSearchMediaAsync(account, caller, provider, ct);
     }
 
     /// <summary>
@@ -58,28 +62,26 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ticket">仅用于复核的原票据编号</param>
     /// <param name="args">提供服务的软件和查询, 不接受目标路径或用户身份</param>
     /// <param name="ct">查询取消信号</param>
-    /// <returns>不含媒体元数据的结果引用</returns>
+    /// <param name="tool">已由前台单次票绑定的只读工具</param>
+    /// <returns>不含媒体元数据的结果引用或白名单模型状态</returns>
     private async Task<string> SearchMediaAsync(HttpContext ctx, HarborSdkContextResponse identity, long account,
-        string ticket, JsonObject? args, CancellationToken ct)
+        string ticket, JsonObject? args, CancellationToken ct, string tool)
     {
-        if (args is not { Count: 2 } || args["provider"]?.GetValue<string>() is not { Length: > 0 and <= 80 } provider ||
-            !IsValidRouteIdentifier(provider) || args["query"]?.GetValue<string>().Trim() is not { Length: > 0 and <= 120 } query ||
-            query.Any(char.IsControl))
-        {
-            throw new ArgumentException();
-        }
+        const string provider = "harbor-photos";
+        var input = PhotoToolInput(tool, args ?? throw new ArgumentException(), identity.AppId);
+        var route = tool == "media.search" ? "search" : "query";
         if (account <= 0 || supervisor.ResolveCaller(identity.AppId, ctx.Request.Headers)?.AccountId != account ||
             supervisor.DevSessions.ContainsKey(provider) || supervisor.DevSessions.ContainsKey(identity.AppId) ||
             !await CanSearchMediaAsync(account, identity.AppId, provider, ct))
         {
             throw new UnauthorizedAccessException();
         }
-        var bytes = System.Text.Encoding.UTF8.GetBytes(new JsonObject { ["query"] = query, ["caller"] = identity.AppId }.ToJsonString());
+        var bytes = System.Text.Encoding.UTF8.GetBytes(input.ToJsonString());
         using var body = new MemoryStream(bytes, false);
-        using var reply = new MemoryStream(new byte[1024], true);
+        using var reply = new MemoryStream(new byte[4096], true);
         reply.SetLength(0);
         var proxy = new DefaultHttpContext { RequestServices = ctx.RequestServices, RequestAborted = ct };
-        proxy.Features.Set(new MediaRequest(account));
+        proxy.Features.Set(new MediaRequest(account, route));
         proxy.Request.Method = "POST";
         proxy.Request.ContentType = "application/json";
         proxy.Request.ContentLength = bytes.Length;
@@ -87,7 +89,7 @@ public sealed partial class KernelSdkSocketHost
         proxy.Request.Headers[HarborAppHost.HeaderTraceId] = ctx.Request.Headers[HarborAppHost.HeaderTraceId];
         proxy.Request.RouteValues["targetAppId"] = provider;
         proxy.Request.RouteValues["serviceId"] = "media-search";
-        proxy.Request.RouteValues["subPath"] = "search";
+        proxy.Request.RouteValues["subPath"] = route;
         proxy.Response.Body = reply;
         await ProxyAppServiceAsync(proxy, identity);
         if (proxy.Response.StatusCode != 200 || reply.Length == 0 ||
@@ -96,7 +98,12 @@ public sealed partial class KernelSdkSocketHost
         {
             throw new UnauthorizedAccessException();
         }
-        var token = JsonNode.Parse(reply.ToArray())?["reference"]?.GetValue<string>();
+        var result = JsonNode.Parse(reply.ToArray())?.AsObject() ?? throw new InvalidDataException();
+        if (tool.StartsWith("models.", StringComparison.Ordinal))
+        {
+            return PhotoModelOutput(tool, input, result);
+        }
+        var token = result["reference"]?.GetValue<string>();
         if (!Guid.TryParseExact(token, "N", out _))
         {
             throw new InvalidDataException();
@@ -107,7 +114,7 @@ public sealed partial class KernelSdkSocketHost
             {
                 mediaReferences.Remove(mediaReferences.MinBy(x => x.Value.Until).Key);
             }
-            mediaReferences.Add(token, (account, identity.AppId, provider, ticket, Environment.TickCount64 + 120000));
+            mediaReferences.Add(token, (account, identity.AppId, provider, ticket, tool, Environment.TickCount64 + 120000));
         }
         return new JsonObject { ["reference"] = token }.ToJsonString();
     }

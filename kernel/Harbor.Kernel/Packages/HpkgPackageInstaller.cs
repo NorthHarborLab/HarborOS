@@ -49,6 +49,11 @@ public sealed class HpkgInstallException : Exception
 public sealed partial class HpkgPackageInstaller
 {
     /// <summary>
+    /// 保护同一内核中的安装, 回退和应用授权修改
+    /// </summary>
+    internal SemaphoreSlim ChangeGate { get; } = new(1, 1);
+
+    /// <summary>
     /// 单个归档允许的最大成员数
     /// </summary>
     private const int MaxEntryCount = 5000;
@@ -229,24 +234,60 @@ public sealed partial class HpkgPackageInstaller
         name.IndexOfAny(['/', '\\', ':', '\0']) < 0 && !name.Contains("..", StringComparison.Ordinal);
 
     /// <summary>
-    /// 扫描本地软件包并原子更新内置仓库索引
+    /// 进程内复用内置目录的已验签快照, 不接受外部 JSON 声明的信任状态
+    /// </summary>
+    /// <param name="Files">归档路径, 长度和修改时间</param>
+    /// <param name="Publishers">扫描时信任的密钥标识</param>
+    /// <param name="Index">从实际归档生成的索引</param>
+    /// <param name="Trusted">已经验签的文件名</param>
+    private sealed record CatalogSnapshot((string Path, long Size, long Modified)[] Files, string[] Publishers,
+        HarborRepositoryIndexDto Index, HashSet<string> Trusted);
+
+    /// <summary>
+    /// 当前内置仓库快照, 完整生成后整体替换
+    /// </summary>
+    private volatile CatalogSnapshot? _catalogSnapshot;
+
+    /// <summary>
+    /// 校验索引的软件标识与清单使用相同的字符集和长度
+    /// </summary>
+    /// <param name="id">索引声明的应用标识</param>
+    /// <returns>是否为合法的应用标识</returns>
+    internal static bool ValidCatalogId(string? id) => id != null && !id.Contains('\n') && AppIdRegex.IsMatch(id);
+
+    /// <summary>
+    /// 扫描本地软件包并原子更新内置仓库索引, 安装时始终独立验证实际文件
     /// </summary>
     /// <param name="directory">自定义仓库目录或空值</param>
     /// <param name="publishers">受信任的发布者密钥</param>
     /// <param name="ct">取消令牌</param>
+    /// <param name="force">显式刷新时跳过进程内缓存</param>
     /// <returns>仓库索引和已验签的文件名</returns>
     internal async Task<(HarborRepositoryIndexDto Index, HashSet<string> Trusted)> ScanCatalogPackagesAsync(
-        string? directory, IReadOnlyDictionary<string, string>? publishers, CancellationToken ct)
+        string? directory, IReadOnlyDictionary<string, string>? publishers, CancellationToken ct, bool force = false)
     {
         var root = directory ?? _options.PackagesCatalogDirectory;
         if (directory == null)
         {
             Directory.CreateDirectory(root);
+            publishers ??= (await _coreDb.QueryListAsync("SELECT key_id,public_key_pem FROM trusted_publishers",
+                r => (Id: r.GetString(0), Pem: r.GetString(1)), cancellationToken: ct)).ToDictionary(p => p.Id, p => p.Pem);
+        }
+
+        var files = new DirectoryInfo(root).EnumerateFiles("*.hpkg")
+            .Where(f => f.LinkTarget == null && ValidPackageName(f.Name))
+            .OrderBy(f => f.Name, StringComparer.Ordinal)
+            .Select(f => (Path: f.FullName, Size: f.Length, Modified: f.LastWriteTimeUtc.Ticks)).ToArray();
+        var keys = publishers?.Keys.Order(StringComparer.Ordinal).ToArray() ?? [];
+        if (directory == null && !force && _catalogSnapshot is { } saved && files.SequenceEqual(saved.Files)
+            && keys.SequenceEqual(saved.Publishers) && File.Exists(Path.Combine(root, "index.json")))
+        {
+            return (saved.Index, saved.Trusted);
         }
 
         var packages = new List<HarborRepositoryPackageItemDto>();
         var trusted = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var path in Directory.EnumerateFiles(root, "*.hpkg").Order(StringComparer.Ordinal))
+        foreach (var (path, _, _) in files)
         {
             ct.ThrowIfCancellationRequested();
             var name = Path.GetFileName(path);
@@ -272,10 +313,13 @@ public sealed partial class HpkgPackageInstaller
                     trusted.Add(name);
                 }
 
+                var iconUrl = directory == null && ValidCatalogId(manifest.Id) &&
+                    File.Exists(Path.Combine(_options.WebRootDirectory, "store-icons", manifest.Id + ".svg"))
+                    ? "/store-icons/" + manifest.Id + ".svg" : null;
                 packages.Add(new(manifest.Id, manifest.Name, manifest.Description, manifest.Version, manifest.Icon,
                     manifest.Backend != null, name, Uri.EscapeDataString(name), file.Length, hash, sig.KeyId,
                     manifest.Capabilities.ToArray(), manifest.AptDependencies?.ToArray() ?? [],
-                    manifest.Widgets?.ToArray() ?? [], manifest.FileHandlers?.ToArray() ?? [], manifest.Locales, "apps"));
+                    manifest.Widgets?.ToArray() ?? [], manifest.FileHandlers?.ToArray() ?? [], manifest.Locales, "apps", iconUrl));
             }
             catch (Exception ex) when (ex is HpkgInstallException or IOException or InvalidDataException or
                 UnauthorizedAccessException or FormatException or CryptographicException)
@@ -296,6 +340,7 @@ public sealed partial class HpkgPackageInstaller
                 }
 
                 File.Move(temp, Path.Combine(root, "index.json"), true);
+                _catalogSnapshot = new CatalogSnapshot(files, keys, index, trusted);
             }
             finally
             {
@@ -387,6 +432,52 @@ public sealed partial class HpkgPackageInstaller
     }
 
     /// <summary>
+    /// 按主版本及先行标识逐段比较版本, 未知格式保守要求确认
+    /// </summary>
+    /// <param name="candidate">选中的候选版本</param>
+    /// <param name="active">当前版本</param>
+    /// <returns>是否需要明确确认回退</returns>
+    internal static bool IsOlderPackage(string candidate, string active)
+    {
+        var left = candidate.Trim().TrimStart('v', 'V').Split('+')[0].Split('-', 2);
+        var right = active.Trim().TrimStart('v', 'V').Split('+')[0].Split('-', 2);
+        if (!Version.TryParse(left[0], out var a) || !Version.TryParse(right[0], out var b))
+        {
+            return candidate != active;
+        }
+
+        if (a != b || left.Length != right.Length)
+        {
+            return a < b || a == b && left.Length > right.Length;
+        }
+
+        if (left.Length == 1)
+        {
+            return false;
+        }
+
+        var x = left[1].Split('.');
+        var y = right[1].Split('.');
+        for (var i = 0; i < Math.Min(x.Length, y.Length); i++)
+        {
+            if (x[i] != y[i])
+            {
+                var numericX = x[i].All(char.IsAsciiDigit);
+                var numericY = y[i].All(char.IsAsciiDigit);
+                if (numericX != numericY)
+                {
+                    return numericX;
+                }
+
+                return numericX && x[i].Length != y[i].Length
+                    ? x[i].Length < y[i].Length : string.CompareOrdinal(x[i], y[i]) < 0;
+            }
+        }
+
+        return x.Length < y.Length;
+    }
+
+    /// <summary>
     /// 验签并核验或自动通过 APT 安装系统依赖包后, 将前端与后端物理分流落盘并更新数据库元数据与能力授权
     /// </summary>
     /// <param name="hpkgStream">可读的 .hpkg 归档流</param>
@@ -395,20 +486,54 @@ public sealed partial class HpkgPackageInstaller
     /// <param name="actorAccountId">执行安装的管理员账号雪花 ID</param>
     /// <param name="actorUsername">执行安装的管理员用户名</param>
     /// <param name="expected">软件源选定的元数据</param>
+    /// <param name="allowDowngrade">管理员已针对选定版本确认降级</param>
+    /// <param name="expectedUpdatedAtMs">批准时安装记录的版本</param>
     /// <param name="ct">取消令牌</param>
     /// <returns>安装成功的软件清单, 发布者指纹与可选 APT 终端日志</returns>
-    public async Task<(HarborPackageManifest Manifest, string PublisherKeyId, string? AptInstallLog)> InstallAsync(
+    public Task<(HarborPackageManifest Manifest, string PublisherKeyId, string? AptInstallLog)> InstallAsync(
         Stream hpkgStream,
         string[] grantedCapabilities,
         bool autoInstallAptDependencies,
         long actorAccountId,
         string actorUsername,
         CancellationToken ct = default,
-        HarborRepositoryPackageItemDto? expected = null)
+        HarborRepositoryPackageItemDto? expected = null,
+        bool allowDowngrade = false,
+        long? expectedUpdatedAtMs = null) =>
+        InstallCoreAsync(hpkgStream, grantedCapabilities, autoInstallAptDependencies, actorAccountId, actorUsername,
+            null, ct, expected, allowDowngrade, expectedUpdatedAtMs);
+
+    /// <summary>
+    /// 验签并核验或自动通过 APT 安装系统依赖包后, 将前端与后端物理分流落盘并更新数据库元数据与能力授权
+    /// </summary>
+    /// <param name="hpkgStream">可读的 .hpkg 归档流</param>
+    /// <param name="grantedCapabilities">管理员批准授予的能力集合</param>
+    /// <param name="autoInstallAptDependencies">存在未满足 APT 依赖时是否自动触发 APT 安装升级</param>
+    /// <param name="actorAccountId">执行安装的管理员账号雪花 ID</param>
+    /// <param name="actorUsername">执行安装的管理员用户名</param>
+    /// <param name="expected">软件源选定的元数据</param>
+    /// <param name="allowDowngrade">管理员已针对选定版本确认降级</param>
+    /// <param name="expectedUpdatedAtMs">批准时安装记录的版本</param>
+    /// <param name="ct">取消令牌</param>
+    /// <param name="change">已认领并持有应用停机锁的审批变更</param>
+    /// <returns>安装成功的软件清单, 发布者指纹与可选 APT 终端日志</returns>
+    private async Task<(HarborPackageManifest Manifest, string PublisherKeyId, string? AptInstallLog)> InstallCoreAsync(
+        Stream hpkgStream,
+        string[] grantedCapabilities,
+        bool autoInstallAptDependencies,
+        long actorAccountId,
+        string actorUsername,
+        ApprovedChange? change,
+        CancellationToken ct,
+        HarborRepositoryPackageItemDto? expected = null,
+        bool allowDowngrade = false,
+        long? expectedUpdatedAtMs = null)
     {
         var (entries, sigDoc, manifest, isHeadless) = ParseAndVerifyArchiveStructureWithMetadata(hpkgStream);
         if (expected != null && (manifest.Id != expected.AppId || manifest.Version != expected.Version ||
-            sigDoc.KeyId != expected.PublisherKeyId))
+            sigDoc.KeyId != expected.PublisherKeyId ||
+            !manifest.Capabilities.ToHashSet(StringComparer.Ordinal).SetEquals(expected.Capabilities) ||
+            !(manifest.AptDependencies ?? []).ToHashSet().SetEquals(expected.AptDependencies)))
         {
             throw new HpkgInstallException(400, "hpkg_invalid_package", "Repository metadata mismatch");
         }
@@ -430,12 +555,30 @@ public sealed partial class HpkgPackageInstaller
         }
 
         var isSystem = SystemPackageWhitelist.IsSystemPackage(manifest.Id);
-        var existingFactory = await _coreDb.QuerySingleOrDefaultAsync(
-            "SELECT factory_version FROM installed_apps WHERE app_id = $id",
-            r => r.GetNullableString(0),
+        var existing = await _coreDb.QuerySingleOrDefaultAsync(
+            "SELECT factory_version,active_version,publisher_key_id,updated_at_ms FROM installed_apps WHERE app_id = $id",
+            r => (Factory: r.GetNullableString(0), Active: r.GetString(1), Publisher: r.GetString(2), Revision: r.GetInt64(3)),
             p => p.AddWithValue("$id", manifest.Id),
             ct);
-        var factoryVersion = isSystem ? ResolveFactoryVersion(manifest.Id, existingFactory) : null;
+        if (expectedUpdatedAtMs.HasValue && expectedUpdatedAtMs != existing.Revision)
+        {
+            throw new HpkgInstallException(409, "state_changed", "Review current version and permissions");
+        }
+
+        if (existing.Active != null)
+        {
+            if (existing.Publisher != sigDoc.KeyId)
+            {
+                throw new HpkgInstallException(409, "hpkg_untrusted_publisher", "Publisher change requires explicit removal");
+            }
+
+            if (!allowDowngrade && IsOlderPackage(manifest.Version, existing.Active))
+            {
+                throw new HpkgInstallException(409, "hpkg_downgrade_confirmation_required", "Confirm rollback first");
+            }
+        }
+
+        var factoryVersion = isSystem ? ResolveFactoryVersion(manifest.Id, existing.Factory) : null;
         if (isSystem &&
             factoryVersion is not null &&
             HostAptDependencyProbe.CompareDebianVersionPure(manifest.Version, factoryVersion) < 0)
@@ -527,7 +670,15 @@ public sealed partial class HpkgPackageInstaller
         var upgrade = await _coreDb.QueryScalarInt64Async("SELECT count(*) FROM installed_apps WHERE app_id=$id",
             p => p.AddWithValue("$id", manifest.Id), ct) != 0;
         using var pause = _supervisor.PauseDaemon(manifest.Id);
-        await _supervisor.StopAppAsync(manifest.Id, ct);
+        if (change == null)
+        {
+            await _supervisor.StopAppAsync(manifest.Id, ct);
+        }
+        else
+        {
+            await ConfirmPackageAsync(change, manifest.Id, sigDoc.KeyId, ct);
+            await PreparePackageAsync(change, manifest.Id, manifest.Version, ct);
+        }
 
         var publicWebDir = Path.GetFullPath(Path.Combine(_options.PublicPackagesDirectory, manifest.Id, manifest.Version));
         var privateServerDir = manifest.Backend is not null
@@ -536,6 +687,15 @@ public sealed partial class HpkgPackageInstaller
 
         ExtractEntriesAtomically(entries, manifest, publicWebDir, privateServerDir);
 
+        if (change != null)
+        {
+            var code = await PackageCodeAsync(manifest.Id, manifest.Version, ct);
+            await _coreDb.ExecuteWriteAsync("UPDATE package_recovery SET active_code=$code WHERE ticket=$ticket AND activated=0", p =>
+            {
+                p.AddWithValue("$ticket", change.Ticket);
+                p.AddWithValue("$code", code);
+            }, ct);
+        }
         var manifestCanonicalJson = SerializeCanonicalManifest(manifest, isHeadless);
         var requestedSet = manifest.Capabilities.ToHashSet(StringComparer.Ordinal);
         var cleanGrants = (grantedCapabilities ?? [])
@@ -546,6 +706,18 @@ public sealed partial class HpkgPackageInstaller
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         await _coreDb.ExecuteInWriteTransactionAsync(async (tx, token) =>
         {
+            if (change != null && await tx.QueryScalarInt64Async("""
+                SELECT EXISTS(SELECT 1 FROM source_grants WHERE app_id=$app)
+                    OR EXISTS(SELECT 1 FROM source_collections WHERE app_id=$app)
+                    OR COALESCE((SELECT updated_at_ms FROM installed_apps WHERE app_id=$app),0)<>$revision
+                """, p =>
+                {
+                    p.AddWithValue("$app", manifest.Id);
+                    p.AddWithValue("$revision", change.Revision);
+                }, token) != 0)
+            {
+                throw new UnauthorizedAccessException();
+            }
             await tx.ExecuteAsync(
                 """
                 INSERT INTO installed_apps(
@@ -558,7 +730,7 @@ public sealed partial class HpkgPackageInstaller
                     has_backend = excluded.has_backend,
                     publisher_key_id = excluded.publisher_key_id,
                     manifest_json = excluded.manifest_json,
-                    updated_at_ms = excluded.updated_at_ms,
+                    updated_at_ms = max(installed_apps.updated_at_ms+1,excluded.updated_at_ms),
                     is_system = CASE WHEN installed_apps.is_system = 1 OR excluded.is_system = 1 THEN 1 ELSE 0 END,
                     factory_version = COALESCE(installed_apps.factory_version, excluded.factory_version)
                 """,
@@ -621,6 +793,10 @@ public sealed partial class HpkgPackageInstaller
                         p.AddWithValue("$now", now);
                     },
                     token);
+            }
+            if (change != null)
+            {
+                await RecordPackageAsync(tx, change, manifest.Id, token);
             }
         }, ct);
 

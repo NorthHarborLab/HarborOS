@@ -17,13 +17,13 @@ internal sealed partial class PhotoStore
     /// <returns>原子更新任务</returns>
     internal Task<int> ConfigureSemanticAsync(long account, bool enable, CancellationToken ct) =>
         db.ExecuteWriteAsync("""
-            DELETE FROM semantic_settings WHERE account=$account AND (NOT $enable OR model<>$model);
-            INSERT OR IGNORE INTO semantic_settings SELECT $account,random(),$model WHERE $enable;
+            DELETE FROM semantic_settings WHERE account=$account AND NOT $enable;
+            INSERT OR IGNORE INTO semantic_settings(account,generation,model) SELECT $account,random(),$model WHERE $enable;
             """, p =>
         {
             p.AddWithValue("$account", account);
             p.AddWithValue("$enable", enable);
-            p.AddWithValue("$model", ClipModel.Model);
+            p.AddWithValue("$model", ClipModel.Profile);
         }, ct);
 
     /// <summary>
@@ -31,13 +31,15 @@ internal sealed partial class PhotoStore
     /// </summary>
     /// <param name="account">当前账号</param>
     /// <param name="ct">取消信号</param>
+    /// <param name="writing">是否核验后台写入代次</param>
     /// <returns>本账号目前启用的模型代次</returns>
-    internal Task<long?> SemanticGenerationAsync(long account, CancellationToken ct) =>
-        db.QuerySingleOrDefaultAsync("SELECT generation FROM semantic_settings WHERE account=$account AND model=$model",
+    internal Task<long?> SemanticGenerationAsync(long account, CancellationToken ct, bool writing = false) =>
+        db.QuerySingleOrDefaultAsync("SELECT coalesce(CASE WHEN $writing THEN building_generation END,generation) FROM semantic_settings WHERE account=$account AND model=$model",
             r => (long?)r.GetInt64(0), p =>
             {
+                p.AddWithValue("$writing", writing);
                 p.AddWithValue("$account", account);
-                p.AddWithValue("$model", ClipModel.Model);
+                p.AddWithValue("$model", ClipModel.Profile);
             }, ct);
 
     /// <summary>
@@ -58,7 +60,7 @@ internal sealed partial class PhotoStore
         return db.ExecuteInWriteTransactionAsync(async (tx, token) =>
         {
             var asset = await tx.QuerySingleOrDefaultAsync("""
-                SELECT a.asset FROM semantic_assets a LEFT JOIN preferences p ON p.account=a.owner
+                SELECT a.asset FROM semantic_writers a LEFT JOIN preferences p ON p.account=a.owner
                 WHERE a.owner=$account AND a.source=$source AND a.fingerprint=$key AND a.model=$model
                   AND a.generation=$generation AND coalesce(p.paused,0)=0
                 """, r => r.GetInt64(0), p =>
@@ -66,7 +68,7 @@ internal sealed partial class PhotoStore
                 p.AddWithValue("$account", job.Account);
                 p.AddWithValue("$source", job.Source);
                 p.AddWithValue("$key", job.Key);
-                p.AddWithValue("$model", ClipModel.Model);
+                p.AddWithValue("$model", ClipModel.Profile);
                 p.AddWithValue("$generation", job.Revision);
             }, token);
             if (asset == 0)
@@ -74,8 +76,10 @@ internal sealed partial class PhotoStore
                 return false;
             }
             await tx.ExecuteAsync("""
-                INSERT INTO semantic_images VALUES($asset,$account,$feature,$category)
-                ON CONFLICT(asset) DO UPDATE SET feature=excluded.feature,category=excluded.category;
+                INSERT INTO semantic_vectors(asset,owner,slot,feature,category)
+                SELECT $asset,$account,CASE WHEN building_generation IS NULL THEN active ELSE 1-active END,$feature,$category
+                FROM semantic_settings WHERE account=$account
+                ON CONFLICT(asset,slot) DO UPDATE SET feature=excluded.feature,category=excluded.category;
                 UPDATE renders SET done=done|256 WHERE asset=$asset;
                 DELETE FROM semantic_retries WHERE asset=$asset;
                 """, p =>
@@ -97,7 +101,7 @@ internal sealed partial class PhotoStore
     /// <returns>成功记录的任务数</returns>
     private Task<int> DeferSemanticAsync(RenderJob job, CancellationToken ct) => db.ExecuteWriteAsync("""
         INSERT INTO semantic_retries(asset,owner,failures,retry)
-        SELECT a.asset,a.owner,1,unixepoch()+30 FROM semantic_assets a JOIN renders r ON r.asset=a.asset
+        SELECT a.asset,a.owner,1,unixepoch()+30 FROM semantic_writers a JOIN renders r ON r.asset=a.asset
         WHERE a.source=$source AND a.fingerprint=$key AND a.owner=$account AND a.generation=$generation
           AND a.model=$model AND (r.done&256)=0
         ON CONFLICT(asset) DO UPDATE SET retry=unixepoch()+(30<<failures),failures=failures+1 WHERE failures<4
@@ -107,7 +111,7 @@ internal sealed partial class PhotoStore
         p.AddWithValue("$key", job.Key);
         p.AddWithValue("$account", job.Account);
         p.AddWithValue("$generation", job.Revision);
-        p.AddWithValue("$model", ClipModel.Model);
+        p.AddWithValue("$model", ClipModel.Profile);
     }, ct);
 
     /// <summary>
@@ -117,18 +121,26 @@ internal sealed partial class PhotoStore
     /// <param name="generation">查询开始时的图文用途代次</param>
     /// <param name="vector">查询文本特征</param>
     /// <param name="ct">取消信号</param>
+    /// <param name="skip">之前已经向文件服务核验过的画面候选</param>
+    /// <param name="roots">当前仍授权本账号的来源集合</param>
     /// <returns>按相似度排列的待核验版本</returns>
-    internal async Task<JsonArray> SemanticMatchesAsync(long account, long generation, float[] vector, CancellationToken ct)
+    internal async Task<JsonArray> SemanticMatchesAsync(long account, long generation, float[] vector, CancellationToken ct,
+        IReadOnlySet<string>? skip = null, IReadOnlySet<string>? roots = null)
     {
         var search = new ExactSearch(vector, 100);
         await db.QueryListAsync("""
             SELECT a.source,a.fingerprint,i.feature FROM semantic_images i
             JOIN semantic_assets a ON a.asset=i.asset AND a.owner=i.owner
             WHERE a.owner=$account AND a.model=$model AND a.generation=$generation
-            """, r => search.Add(r.GetString(0) + r.GetString(1), r.GetBytes(2)), p =>
+            """, r =>
+        {
+            var source = r.GetString(0);
+            var id = source + r.GetString(1);
+            return (roots is null || roots.Contains(source)) && skip?.Contains(id) != true && search.Add(id, r.GetBytes(2));
+        }, p =>
         {
             p.AddWithValue("$account", account);
-            p.AddWithValue("$model", ClipModel.Model);
+            p.AddWithValue("$model", ClipModel.Profile);
             p.AddWithValue("$generation", generation);
         }, ct);
         var result = new JsonArray();

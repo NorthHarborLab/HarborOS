@@ -1,7 +1,14 @@
-import type { InstalledAppDto, StoreCatalogPackageDto } from "./api";
+import type {
+  InstalledAppDto,
+  StoreCatalogPackageDto,
+  PackageSourceDto,
+  TrustedPublisherDto,
+} from "./api";
 
 export type CatalogEntry = StoreCatalogPackageDto & {
-  action: "install" | "update" | "reinstall" | null;
+  action: "install" | "update" | "reinstall" | "downgrade" | null;
+  blocked?: "locked" | "indexBlocked" | "publisherMismatch";
+  priority?: number;
 };
 
 function compareIdentifier(a: string, b: string): number {
@@ -38,12 +45,79 @@ function compareVersions(a: string, b: string): number {
   return left.pre.length - right.pre.length;
 }
 
+export interface CatalogPreferences {
+  includeTesting: boolean;
+  sourceOrder: string[];
+  locked: string[];
+}
+
+export function parsePreferences(raw: unknown): CatalogPreferences {
+  const value = (raw ?? {}) as Partial<CatalogPreferences>;
+  const strings = (list: unknown) =>
+    Array.isArray(list)
+      ? [...new Set(list.filter((item): item is string => typeof item === "string"))]
+      : [];
+  return {
+    includeTesting: value.includeTesting === true,
+    sourceOrder: strings(value.sourceOrder),
+    locked: strings(value.locked),
+  };
+}
+
+export function indexStatus(
+  src: Pick<PackageSourceDto, "isBuiltin" | "indexKeyId" | "indexVerified" | "indexExpiresAtMs">,
+  publishers: readonly Pick<TrustedPublisherDto, "keyId">[],
+  now = Date.now(),
+) {
+  if (src.isBuiltin) return "builtin";
+  if (!src.indexKeyId) return "unsignedIndex";
+  if (src.indexExpiresAtMs && src.indexExpiresAtMs <= now) return "expiredIndex";
+  if (!src.indexVerified || !publishers.some((pub) => pub.keyId === src.indexKeyId))
+    return "indexBlocked";
+  if (!src.indexExpiresAtMs) return "indexBlocked";
+  return "signedIndex";
+}
+
+type InstalledVersion = Pick<InstalledAppDto, "appId" | "activeVersion" | "publisherKeyId">;
+
+export function releaseAction(
+  pkg: Pick<
+    StoreCatalogPackageDto,
+    "appId" | "publisherKeyId" | "installedVersion" | "version" | "signatureTrusted"
+  >,
+  app: InstalledVersion | undefined,
+  locked: boolean,
+  blockedIndex: boolean,
+): Pick<CatalogEntry, "action" | "blocked"> {
+  const installed = app?.activeVersion ?? pkg.installedVersion;
+  if (blockedIndex) return { action: null, blocked: "indexBlocked" };
+  if (app && app.publisherKeyId !== pkg.publisherKeyId)
+    return { action: null, blocked: "publisherMismatch" };
+  if (locked && installed) return { action: null, blocked: "locked" };
+  if (!installed) return { action: "install" };
+  if (!pkg.signatureTrusted) return { action: null };
+  if (installed === pkg.version) return { action: "reinstall" };
+  if (!versionParts(installed) || !versionParts(pkg.version)) return { action: null };
+  const direction = compareVersions(pkg.version, installed);
+  return { action: direction > 0 ? "update" : direction < 0 ? "downgrade" : null };
+}
+
 export function buildCatalog(
   packages: readonly StoreCatalogPackageDto[],
-  installed: readonly Pick<InstalledAppDto, "appId" | "activeVersion" | "publisherKeyId">[],
+  installed: readonly InstalledVersion[],
+  preferences = parsePreferences(null),
+  blockedSources: ReadonlySet<string> = new Set(),
 ) {
+  const priorities = new Map(preferences.sourceOrder.map((id, index) => [id, index + 1]));
+  const locks = new Set(preferences.locked);
+  const active = new Map(installed.map((app) => [app.appId, app]));
   const latest = new Map<string, StoreCatalogPackageDto>();
+  const available = new Map<string, StoreCatalogPackageDto[]>();
   for (const pkg of packages) {
+    if (!preferences.includeTesting && versionParts(pkg.version)?.pre.length) continue;
+    const bucket = available.get(pkg.appId) ?? [];
+    bucket.push(pkg);
+    available.set(pkg.appId, bucket);
     const key = JSON.stringify([pkg.sourceId, pkg.publisherKeyId, pkg.appId]);
     const previous = latest.get(key);
     if (
@@ -51,30 +125,66 @@ export function buildCatalog(
       (pkg.signatureTrusted !== previous.signatureTrusted
         ? pkg.signatureTrusted
         : compareVersions(pkg.version, previous.version) > 0)
-    ) {
+    )
       latest.set(key, pkg);
-    }
   }
 
-  const active = new Map(installed.map((app) => [app.appId, app]));
+  function release(pkg: StoreCatalogPackageDto): CatalogEntry {
+    const app = active.get(pkg.appId);
+    return {
+      ...pkg,
+      installedVersion: app?.activeVersion ?? pkg.installedVersion,
+      priority: priorities.get(pkg.sourceId),
+      ...releaseAction(pkg, app, locks.has(pkg.appId), blockedSources.has(pkg.sourceId)),
+    };
+  }
+  function preferred(a: CatalogEntry, b: CatalogEntry) {
+    return (
+      (a.priority ?? Infinity) - (b.priority ?? Infinity) ||
+      compareVersions(b.version, a.version) ||
+      a.sourceId.localeCompare(b.sourceId)
+    );
+  }
   const entries: CatalogEntry[] = [];
   const updates = new Map<string, CatalogEntry>();
   for (const pkg of latest.values()) {
-    const app = active.get(pkg.appId);
-    const installedVersion = app?.activeVersion ?? pkg.installedVersion;
-    let action: CatalogEntry["action"] = null;
-    if (!installedVersion) action = "install";
-    else if (pkg.signatureTrusted && (!app || app.publisherKeyId === pkg.publisherKeyId)) {
-      if (installedVersion === pkg.version) action = "reinstall";
-      else if (versionParts(installedVersion) && compareVersions(pkg.version, installedVersion) > 0)
-        action = "update";
-    }
-    const entry = { ...pkg, installedVersion, action };
+    const entry = release(pkg);
+    // Downgrade is only offered through an explicit history selection.
+    if (entry.action === "downgrade") entry.action = null;
     entries.push(entry);
-    if (action !== "update") continue;
+    if (entry.action !== "update") continue;
     const previous = updates.get(pkg.appId);
-    if (!previous || compareVersions(pkg.version, previous.version) > 0)
-      updates.set(pkg.appId, entry);
+    if (!previous || preferred(entry, previous) < 0) updates.set(pkg.appId, entry);
   }
-  return { entries, updates };
+  return {
+    entries,
+    updates,
+    history: (appId: string) => (available.get(appId) ?? []).map(release).sort(preferred),
+  };
+}
+
+type PackageChanges = Pick<StoreCatalogPackageDto, "capabilities" | "aptDependencies">;
+type CurrentPermissions = Pick<
+  InstalledAppDto,
+  "requestedCapabilities" | "grantedCapabilities" | "aptDependencies"
+>;
+
+export function packageChanges(pkg: PackageChanges, app?: CurrentPermissions) {
+  const current = new Set(app?.requestedCapabilities);
+  const next = new Set(pkg.capabilities);
+  const granted = new Set(app?.grantedCapabilities);
+  const oldDeps = new Map((app?.aptDependencies ?? []).map((dep) => [dep.package, dep]));
+  const newDeps = new Map((pkg.aptDependencies ?? []).map((dep) => [dep.package, dep]));
+  return {
+    added: [...next].filter((cap) => !current.has(cap)),
+    removed: [...current].filter((cap) => !next.has(cap)),
+    // Keep previously denied capabilities off during an upgrade.
+    grants: [...next].filter((cap) => !current.has(cap) || granted.has(cap)),
+    dependencies: [...new Set([...oldDeps.keys(), ...newDeps.keys()])].flatMap((name) => {
+      const before = oldDeps.get(name);
+      const after = newDeps.get(name);
+      if (before && after?.satisfied && before.minVersion === after.minVersion) return [];
+      return [{ name, before, after }];
+    }),
+  };
 }

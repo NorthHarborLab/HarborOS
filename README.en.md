@@ -198,6 +198,7 @@ See the [engineering index](docs/README.md), [contributing guide](CONTRIBUTING.m
 - **[AGENT.md](AGENT.md)** — Authoritative engineering standards and architectural rules
 - **[AGENTS.md](AGENTS.md)** — AI agent reading order and workflow guidelines
 - **[docs/engineering.md](docs/engineering.md)** — Engineering, `.hpkg`/SDK lockfile, security & deployment handbook
+- **[Software Center JSON repositories](docs/software-repositories.md)** — Publish signed indexes with icon and download URLs, resume transfers, review updates and build offline mirrors.
 - **[docs/ui-design-system.md](docs/ui-design-system.md)** — Frontend UI visual and motion design system (Windows 11 Fluent Design)
 
 ---

@@ -9,6 +9,8 @@ export interface FaceMark {
   alias?: string | null;
   cover?: number;
   confirmed?: number;
+  publication?: "person" | "single" | "review" | "ignored" | "hidden";
+  quality?: number;
   hidden?: number;
   ignored?: number;
   suggestion?: string | null;
@@ -28,7 +30,9 @@ export function rectangle(x0: number, y0: number, x1: number, y1: number): FaceB
 export function markMatches(mark: FaceMark, section: string) {
   if (mark.hidden) return section === "hidden";
   if (mark.ignored) return section === "ignored";
+  if (mark.publication === "review" || mark.suggestion) return section === "pending";
+  if (mark.publication === "single") return section === "single";
   if (section === "unnamed") return !mark.name;
-  if (section === "pending") return !mark.confirmed;
+  if (section === "pending") return !mark.publication && !mark.confirmed;
   return section === "all";
 }

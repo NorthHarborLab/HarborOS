@@ -20,6 +20,22 @@
 - [0013 相册按需下载中文搜图模型](0013-photo-model-download.md)
 - [0014 相册后台并发与检查点](0014-photo-concurrency.md)
 - [0015 后台许可采样与相册模型复用](0015-photo-execution.md)
+- [0016 软件中心 JSON 包源](0016-store-json-index.md)
+- [0017 相册后台分段计时与分页完整性](0017-photo-pipeline.md)
+- [0018 相册图文索引重建与核权补足](0018-semantic-generation.md)
+- [0019 软件源索引信任与续传](0019-repository-trust.md)
+- [0020 用户发起的只读任务与回执](0020-agent-receipts.md)
+- [0021 系统任务和工具票据按账号隔离](0021-task-owner.md)
+- [0022 资源压力与后台让位](0022-resource-scheduling.md)
+- [0023 本机 CPU 推理进程池](0023-cpu-inference.md)
+- [0024 人物分层与纠错](0024-photo-people.md)
+- [0025 视觉属性与场景标签](0025-scene-labels.md)
+- [0026 MCP 受控工具](0026-mcp-tools.md)
+- [0027 受限文件与任务工具](0027-file-task-tools.md)
+- [0028 操作审批与回执](0028-operation-receipts.md)
+- [0029 文件库批量操作与补偿](0029-library-compensation.md)
+- [0030 相册恢复凭证](0030-photo-recovery.md)
+- [0031 软件包激活和配套私库恢复](0031-package-recovery.md)
 
 ## 新建记录
 

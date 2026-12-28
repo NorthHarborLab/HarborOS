@@ -215,4 +215,43 @@ public sealed class MobileBackupTests
             dir.Delete(true);
         }
     }
+
+    /// <summary>
+    /// 撤销请求丢失回执后从内核实时有效列表对账, 不影响其他账号或仍有效的授权
+    /// </summary>
+    /// <returns>断点持久化, 授权隔离和可重复回收验证任务</returns>
+    [Fact]
+    public async Task RevocationReconcilesMissingResponseAfterRestart()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(root.FullName, "links.db");
+            var id = Guid.NewGuid().ToString("N");
+            var active = new JsonArray((JsonNode)new JsonObject { ["id"] = id });
+            using (var current = new SqliteDatabase(path))
+            {
+                var store = new PhotoStore(current);
+                await store.InitializeAsync();
+                Assert.True(await store.StartRevocationAsync(1, id, active, default));
+                await store.ReconcileRevocationsAsync(1, active, default);
+                Assert.Equal(0, await current.QueryScalarInt64Async("SELECT count(*) FROM backup_revoked"));
+            }
+            using var reopened = new SqliteDatabase(path);
+            var library = new PhotoStore(reopened);
+            await library.InitializeAsync();
+            await library.ReconcileRevocationsAsync(2, [], default);
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => library.StartRevocationAsync(2, id, [], default));
+            Assert.Equal(0, await reopened.QueryScalarInt64Async("SELECT count(*) FROM backup_revoked"));
+            await library.ReconcileRevocationsAsync(1, [], default);
+            Assert.False(await library.StartRevocationAsync(1, id, [], default));
+            await library.ReconcileRevocationsAsync(1, [], default);
+            Assert.Equal(1, await reopened.QueryScalarInt64Async("SELECT count(*) FROM backup_revoked"));
+            Assert.Equal(1, await reopened.QueryScalarInt64Async("SELECT count(*) FROM link_revocations WHERE completed>0"));
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
 }

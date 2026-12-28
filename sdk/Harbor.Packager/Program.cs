@@ -51,6 +51,46 @@ public static class Program
                 return 0;
             }
 
+            if (command is "sign-index" or "verify-index" && args.Length == 3)
+            {
+                using var file = File.OpenRead(args[1]);
+                if (file.Length is <= 0 or > 4 * 1024 * 1024)
+                {
+                    throw new InvalidDataException("Index must be between 1 byte and 4 MiB.");
+                }
+
+                var bytes = new byte[file.Length];
+                file.ReadExactly(bytes);
+                var output = args[1] + ".sig";
+                var payload = PackageSigner.RepositoryPayload(bytes);
+                var key = File.ReadAllText(args[2]);
+                if (command == "verify-index")
+                {
+                    if (new FileInfo(output).Length is <= 0 or > 1024 ||
+                        !PackageSigner.VerifyDetached(payload, File.ReadAllText(output).Trim(), key))
+                    {
+                        throw new InvalidDataException("Invalid repository signature.");
+                    }
+
+                    Console.WriteLine("Verified repository signature");
+                    return 0;
+                }
+
+                var signature = PackageSigner.SignDetached(payload, key);
+                var temporary = output + "." + Guid.NewGuid().ToString("N");
+                try
+                {
+                    File.WriteAllText(temporary, signature);
+                    File.Move(temporary, output, true);
+                }
+                finally
+                {
+                    File.Delete(temporary);
+                }
+
+                return 0;
+            }
+
             if (command == "pack" && args.Length == 5)
             {
                 var sourceDir = args[1];
@@ -146,6 +186,8 @@ public static class Program
         Console.Error.WriteLine("Usage:");
         Console.Error.WriteLine("  harbor-cli new <app-id> [--dir <output-dir>] [--name <display-name>] [--daemon] [--headless]");
         Console.Error.WriteLine("  harbor-cli dev <project-dir> [--kernel http://127.0.0.1:81] [--frontend-port 5173] [--backend-socket /tmp/harbor-dev.sock] [--cookie <cookie>]");
+        Console.Error.WriteLine("  harbor-packager verify-index <index.json> <public.pem>");
+        Console.Error.WriteLine("  harbor-packager sign-index <index.json> <private.pem>");
         Console.Error.WriteLine("  harbor-packager keygen <private.pem> <public.pem>");
         Console.Error.WriteLine("  harbor-packager pack <source-dir> <output.hpkg> <private.pem> <public.pem>");
         Console.Error.WriteLine("  harbor-packager verify <package.hpkg> <public.pem>");

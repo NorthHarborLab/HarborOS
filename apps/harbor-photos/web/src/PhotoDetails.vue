@@ -29,6 +29,20 @@ const unsaved = computed(
     caption.value !== (detail.value?.caption ?? ""),
 );
 const confirmVersion = ref("");
+const restoring = ref(false);
+const backup = ref<HTMLInputElement>();
+const recovery = ref<{
+  phase: "writing" | "written" | "restoring" | "restored";
+  operation: string;
+  start: number;
+  size: number;
+  removed: number;
+  backup: string;
+}>();
+const restoreReady = computed(
+  () => recovery.value?.phase === "written" || recovery.value?.phase === "restoring",
+);
+
 const completed = ref("");
 const replaced = ref(false);
 const editAlbum = computed(() => props.album && !props.items.length);
@@ -48,7 +62,34 @@ const order = ref<Album["order"]>("newest"),
   rule = ref(""),
   error = ref(""),
   busy = ref(false);
+const sceneOptions = ref<NonNullable<Asset["scenes"]>>([]);
+const newLabel = ref("");
+async function sceneAction(label: string, decision: number) {
+  if (!item.value || busy.value || unsaved.value) return;
+  busy.value = true;
+  try {
+    await request("/scene-feedback", "POST", { ...reference(item.value), label, decision });
+    pane.value?.close();
+    emit("changed");
+  } catch {
+    error.value = t(
+      "更新场景失败，请刷新后重试。",
+      "Could not change scenes. Refresh and try again.",
+    );
+  } finally {
+    busy.value = false;
+  }
+}
 function open() {
+  newLabel.value = "";
+  if (item.value?.scenes && !sceneOptions.value.length)
+    void request("/scene-labels")
+      .then((raw) => {
+        sceneOptions.value = JSON.parse(raw);
+      })
+      .catch(() => {
+        error.value = t("场景选项加载失败。", "Could not load scene labels.");
+      });
   const d = detail.value;
   rating.value = d?.rating ?? 0;
   caption.value = d?.caption ?? "";
@@ -62,6 +103,23 @@ function open() {
   completed.value = "";
   confirmVersion.value = "";
   replaced.value = false;
+  restoring.value = false;
+  recovery.value = undefined;
+  const photo = item.value;
+  if (photo && canWrite.value) {
+    void request("/imports", "POST", { action: "writebackStatus", ...reference(photo) })
+      .then((raw) => {
+        if (
+          photo.source === item.value?.source &&
+          photo.key === item.value?.key &&
+          !confirmVersion.value
+        )
+          recovery.value = JSON.parse(raw);
+      })
+      .catch(() => {
+        error.value = t("无法核实上次 JPEG 写回状态。", "Could not verify the last JPEG update.");
+      });
+  }
   pane.value?.showModal();
 }
 function closed() {
@@ -80,6 +138,30 @@ async function writeback() {
   busy.value = true;
   error.value = "";
   try {
+    const restore = restoring.value && recovery.value;
+    let segment = "";
+    if (restore) {
+      if (!restoreReady.value || !restore.operation) throw new Error();
+      if (restore.removed > 0) {
+        const file = backup.value?.files?.[0];
+        if (
+          !file ||
+          file.name !== restore.backup ||
+          file.size !== restore.size ||
+          restore.removed > 65537 ||
+          restore.start + restore.removed > file.size
+        ) {
+          error.value = t("请选择对应的 .bak 备份。", "Select the matching .bak backup.");
+          return;
+        }
+        const bytes = new Uint8Array(
+          await file.slice(restore.start, restore.start + restore.removed).arrayBuffer(),
+        );
+        let raw = "";
+        for (const byte of bytes) raw += String.fromCharCode(byte);
+        segment = btoa(raw);
+      }
+    }
     const picked = await client.dialogs.saveFile({
       suggestedName: photo.path.split("/").pop(),
       accept: [".jpg", ".jpeg"],
@@ -88,7 +170,8 @@ async function writeback() {
       return;
     const response = JSON.parse(
       await request("/imports", "POST", {
-        action: "writeback",
+        action: restore ? "restoreWriteback" : "writeback",
+        ...(restore ? { operation: restore.operation, segment } : {}),
         ...reference(photo),
         confirmed: true,
         grantToken: picked.grantToken,
@@ -97,10 +180,15 @@ async function writeback() {
     replaced.value = !!response.backup;
     completed.value = response.unchanged
       ? t("没有需要写入的变更。原件未修改。", "No metadata changes. The original was left intact.")
-      : t(
-          "已写入 JPEG。原件备份位于同一文件夹。",
-          "JPEG updated. The original backup is in the same folder.",
-        ) +
+      : (restore
+          ? t(
+              "已恢复写回前的原件。当前版本另有备份。",
+              "Original restored. The displaced version was also backed up.",
+            )
+          : t(
+              "已写入 JPEG。原件备份位于同一文件夹。",
+              "JPEG updated. The original backup is in the same folder.",
+            )) +
         " " +
         response.backup;
   } catch {
@@ -199,9 +287,30 @@ async function save(action = "edit") {
         </button>
       </div>
       <div v-else-if="confirmVersion" class="writeback">
-        <h2>{{ t("写入 JPEG 原件？", "Update the original JPEG?") }}</h2>
+        <h2>
+          {{
+            restoring
+              ? t("恢复写回前的 JPEG？", "Restore the previous JPEG?")
+              : t("写入 JPEG 原件？", "Update the original JPEG?")
+          }}
+        </h2>
         <p class="path">{{ item?.path }}</p>
-        <p>
+        <p v-if="error" role="alert">{{ error }}</p>
+        <template v-if="restoring && recovery">
+          <p>
+            {{
+              t(
+                "仅恢复上次写回前的文件，不更改相册内的评分和说明。文件版本或内容不符时将停止。",
+                "Only the previous file is restored. Library ratings and captions stay intact. A version or content mismatch stops recovery.",
+              )
+            }}
+          </p>
+          <label v-if="recovery.removed"
+            >{{ t("选择同目录原件备份", "Select the original backup") }} · {{ recovery.backup
+            }}<input ref="backup" type="file" accept=".bak" :disabled="busy"
+          /></label>
+        </template>
+        <p v-else>
           {{
             t(
               "写入已保存的评分、说明和更正时间，合并标签。空字段保留原值，像素和 EXIF 保持不变。",
@@ -321,6 +430,60 @@ async function save(action = "edit") {
                 )
               }}</small></template
             >
+            <details v-if="item.scenes">
+              <summary>
+                {{ t("场景与物体", "Scenes and objects") }} · {{ item.scenes.length }}
+              </summary>
+              <small>{{
+                unsaved
+                  ? t("请先保存其他修改。", "Save other changes first.")
+                  : t("仅影响个人分类。", "Only affects your library.")
+              }}</small>
+              <div class="scene-edit" v-for="label in item.scenes" :key="label.key">
+                <span
+                  >{{ t(label.zh, label.en) }} ·
+                  {{ label.manual ? t("已确认", "Confirmed") : t("自动", "Automatic") }}</span
+                >
+                <button
+                  v-if="!label.manual"
+                  type="button"
+                  :disabled="busy || unsaved"
+                  @click="sceneAction(label.key, 1)"
+                >
+                  {{ t("确认", "Confirm") }}
+                </button>
+                <button
+                  type="button"
+                  :disabled="busy || unsaved"
+                  @click="sceneAction(label.key, -1)"
+                >
+                  {{ t("排除", "Exclude") }}
+                </button>
+              </div>
+              <div class="scene-edit">
+                <select v-model="newLabel" :aria-label="t('添加场景', 'Add scene')">
+                  <option value="">{{ t("选择场景", "Choose a scene") }}</option>
+                  <option v-for="opt in sceneOptions" :key="opt.key" :value="opt.key">
+                    {{ t(opt.zh, opt.en) }}
+                  </option>
+                </select>
+                <button
+                  type="button"
+                  :disabled="!newLabel || busy || unsaved"
+                  @click="sceneAction(newLabel, 1)"
+                >
+                  {{ t("添加", "Add") }}
+                </button>
+                <button
+                  v-if="item.sceneEdited"
+                  type="button"
+                  :disabled="busy || unsaved"
+                  @click="sceneAction('', 0)"
+                >
+                  {{ t("恢复自动分类", "Reset labels") }}
+                </button>
+              </div>
+            </details>
             <details v-if="detail?.ocr">
               <summary>{{ t("识别文字", "Recognized text") }}</summary>
               <p class="path">{{ detail.ocr }}</p>
@@ -352,10 +515,30 @@ async function save(action = "edit") {
               v-if="canWrite"
               type="button"
               :disabled="busy || unsaved"
-              @click="confirmVersion = item.key"
+              @click="
+                restoring = false;
+                confirmVersion = item.key;
+              "
             >
               {{ t("写回 JPEG 原件…", "Write to JPEG…") }}
             </button>
+            <button
+              v-if="canWrite && restoreReady"
+              type="button"
+              :disabled="busy || unsaved"
+              @click="
+                restoring = true;
+                confirmVersion = item.key;
+              "
+            >
+              {{ t("恢复上次写回前的 JPEG…", "Restore previous JPEG…") }}
+            </button>
+            <small v-if="recovery?.phase === 'writing' || recovery?.phase === 'restoring'">{{
+              t(
+                "上次写回结果未确认，请先核对当前文件和同目录备份。",
+                "The last update is unconfirmed. Check the current file and its backup first.",
+              )
+            }}</small>
             <small v-if="canWrite && unsaved">{{
               t("请先保存更改，再写回原件。", "Save your changes before updating the original.")
             }}</small>
@@ -422,5 +605,16 @@ async function save(action = "edit") {
 }
 details summary {
   cursor: pointer;
+}
+.scene-edit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.scene-edit span,
+.scene-edit select {
+  flex: 1;
 }
 </style>

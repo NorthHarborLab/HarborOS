@@ -31,8 +31,12 @@ internal sealed partial class CoreApi
     /// <param name="invoke">请求处理器包装委托</param>
     internal static void MapAppStoreAndGateway(RouteGroupBuilder routes, Func<Func<CoreApi, Task<IResult>>, RequestDelegate> invoke)
     {
+        routes.MapPost("/governance/packages/{operation}/{step}", invoke(api => api.WithSudoAccess("app-store",
+            () => api.WithPackageChange(api.ApprovedPackageAsync), "governance.package")));
         routes.MapGet("/system/apps/local-repo/index.json", invoke(api => api.WithAccess(null, api.LocalIndex)));
         routes.MapGet("/system/apps/local-repo/{fileName}", invoke(api => api.WithAccess(null, api.LocalFile)));
+        routes.MapGet("/system/apps/sources/{sourceId}/icon/{appId}", invoke(api =>
+            api.WithAccess("app-store", api.SourceIcon)));
         routes.MapPost("/system/apps/sources", invoke(api => api.WithSudoAccess("app-store", async () =>
             await api.SaveSource(await api.Read(KernelJsonContext.Default.UpsertPackageSourceInput), null), "apps.source.create")));
         routes.MapPut("/system/apps/sources/{sourceId}", invoke(api => api.WithSudoAccess("app-store", async () =>
@@ -41,6 +45,8 @@ internal sealed partial class CoreApi
             api.WithSudoAccess("app-store", api.DeleteSource, "apps.source.delete")));
         routes.MapPost("/system/apps/sources/{sourceId}/refresh", invoke(api =>
             api.WithSudoAccess("app-store", api.RefreshSource, "apps.source.refresh")));
+        routes.MapPost("/system/apps/download-source", invoke(api => api.WithSudoAccess("app-store", async () =>
+            await api.InstallSource(await api.Read(KernelJsonContext.Default.InstallSourcePackageInput), true), "apps.download-source")));
         routes.MapPost("/system/apps/install-source", invoke(api => api.WithSudoAccess("app-store", async () =>
             await api.InstallSource(await api.Read(KernelJsonContext.Default.InstallSourcePackageInput)), "apps.install-source")));
         routes.MapGet("/system/apps/overview", invoke(api =>
@@ -60,13 +66,14 @@ internal sealed partial class CoreApi
         routes.MapPost("/system/apps/install-catalog", invoke(api =>
             api.WithSudoAccess("app-store", async () => await api.InstallCatalogPackage(await api.Read(KernelJsonContext.Default.InstallCatalogHpkgInput)), "apps.install-catalog")));
         routes.MapPut("/system/apps/{appId}", invoke(api =>
-            api.WithSudoAccess("app-store", async () => await api.UpdateInstalledApp(await api.Read(KernelJsonContext.Default.UpdateInstalledAppInput)), "apps.update")));
+            api.WithSudoAccess("app-store", () => api.WithPackageChange(async () =>
+                await api.UpdateInstalledApp(await api.Read(KernelJsonContext.Default.UpdateInstalledAppInput))), "apps.update")));
         routes.MapPost("/system/apps/{appId}/runtime", invoke(api =>
             api.WithAccess("app-store", async () => await api.ControlAppRuntime(await api.Read(KernelJsonContext.Default.AppRuntimeActionInput)), "apps.runtime")));
         routes.MapPost("/system/apps/{appId}/rollback-factory", invoke(api =>
-            api.WithSudoAccess("app-store", () => api.RollbackSystemPackage(), "apps.rollback-factory")));
+            api.WithSudoAccess("app-store", () => api.WithPackageChange(api.RollbackSystemPackage), "apps.rollback-factory")));
         routes.MapDelete("/system/apps/{appId}", invoke(api =>
-            api.WithSudoAccess("app-store", () => api.UninstallPackage(), "apps.uninstall")));
+            api.WithSudoAccess("app-store", () => api.WithPackageChange(api.UninstallPackage), "apps.uninstall")));
 
         routes.MapPost("/system/apps/publishers", invoke(api =>
             api.WithSudoAccess("app-store", async () => await api.TrustPublisherKey(await api.Read(KernelJsonContext.Default.TrustPublisherInput)), "apps.publisher.trust")));
@@ -384,7 +391,8 @@ internal sealed partial class CoreApi
         }
 
         using var ms = new MemoryStream(rawBytes, writable: false);
-        return await ExecuteInstallStreamAsync(ms, input.GrantedCapabilities ?? [], input.AutoInstallAptDependencies);
+        return await ExecuteInstallStreamAsync(ms, input.GrantedCapabilities ?? [], input.AutoInstallAptDependencies,
+            allowDowngrade: input.AllowDowngrade, expectedUpdatedAtMs: input.ExpectedUpdatedAtMs);
     }
 
     /// <summary>
@@ -412,7 +420,30 @@ internal sealed partial class CoreApi
             return Error(413, "hpkg_invalid_package");
         }
 
-        return await ExecuteInstallStreamAsync(fs, input.GrantedCapabilities ?? [], input.AutoInstallAptDependencies);
+        return await ExecuteInstallStreamAsync(fs, input.GrantedCapabilities ?? [], input.AutoInstallAptDependencies,
+            allowDowngrade: input.AllowDowngrade, expectedUpdatedAtMs: input.ExpectedUpdatedAtMs);
+    }
+
+    /// <summary>
+    /// 串行执行安装与宿主依赖变更, 并发请求返回冲突供用户稍后重试
+    /// </summary>
+    /// <param name="operation">完成权限检查后的软件变更</param>
+    /// <returns>变更结果或并发冲突</returns>
+    private async Task<IResult> WithPackageChange(Func<Task<IResult>> operation)
+    {
+        if (!await Installer.ChangeGate.WaitAsync(0, Ct))
+        {
+            return Error(409, "state_changed");
+        }
+
+        try
+        {
+            return await operation();
+        }
+        finally
+        {
+            Installer.ChangeGate.Release();
+        }
     }
 
     /// <summary>
@@ -422,9 +453,12 @@ internal sealed partial class CoreApi
     /// <param name="grants">批准的能力集合</param>
     /// <param name="autoInstallApt">是否自动补齐缺失 APT 依赖</param>
     /// <param name="expected">软件源中的目标包</param>
+    /// <param name="allowDowngrade">用户已确认回退</param>
+    /// <param name="expectedUpdatedAtMs">批准操作时的安装记录版本</param>
     /// <returns>HTTP 结果</returns>
-    private async Task<IResult> ExecuteInstallStreamAsync(Stream stream, string[] grants, bool autoInstallApt,
-        HarborRepositoryPackageItemDto? expected = null)
+    private Task<IResult> ExecuteInstallStreamAsync(Stream stream, string[] grants, bool autoInstallApt,
+        HarborRepositoryPackageItemDto? expected = null, bool allowDowngrade = false, long? expectedUpdatedAtMs = null) =>
+        WithPackageChange(async () =>
     {
         try
         {
@@ -435,7 +469,7 @@ internal sealed partial class CoreApi
                 autoInstallApt,
                 actorId,
                 User.Profile.Username,
-                Ct, expected);
+                Ct, expected, allowDowngrade, expectedUpdatedAtMs);
             AuditTarget = $"{manifest.Id}@{manifest.Version}";
             var all = await LoadInstalledAppDtosAsync(KernelLocalizer.Locale(context));
             var item = all.First(a => a.AppId == manifest.Id) with { AptInstallLog = aptLog };
@@ -445,10 +479,10 @@ internal sealed partial class CoreApi
         {
             return Error(ex.StatusCode, ex.ErrorCode);
         }
-    }
+    });
 
     /// <summary>
-    /// 更新已安装软件的启用状态与系统 SDK 能力授权清单
+    /// 原子更新软件启用状态与授权, 停用提交后等待后台进程退出
     /// </summary>
     /// <param name="input">更新参数</param>
     /// <returns>更新后的软件 DTO</returns>
@@ -508,11 +542,6 @@ internal sealed partial class CoreApi
             return Results.Json(sysUpdated, KernelJsonContext.Default.InstalledAppDto);
         }
 
-        if (!input.Enabled)
-        {
-            await Supervisor.StopAppAsync(appId, Ct);
-        }
-
         var manifest = JsonSerializer.Deserialize(manifestJson, HarborAppSdkJsonContext.Default.HarborPackageManifest);
         var allowedSet = (manifest?.Capabilities ?? []).ToHashSet(StringComparer.Ordinal);
         var cleanGrants = (input.GrantedCapabilities ?? [])
@@ -524,7 +553,7 @@ internal sealed partial class CoreApi
         await db.ExecuteInWriteTransactionAsync(async (tx, token) =>
         {
             await tx.ExecuteAsync(
-                "UPDATE installed_apps SET enabled = $en, updated_at_ms = $now WHERE app_id = $id",
+                "UPDATE installed_apps SET enabled = $en, updated_at_ms = max(updated_at_ms+1,$now) WHERE app_id = $id",
                 p =>
                 {
                     p.AddWithValue("$en", input.Enabled ? 1 : 0);
@@ -552,6 +581,12 @@ internal sealed partial class CoreApi
                     token);
             }
         }, Ct);
+
+        if (!input.Enabled)
+        {
+            // 先提交停用, 让排队唤醒的常驻任务读到禁用状态. 请求断开也必须完成进程清理
+            await Supervisor.StopAppAsync(appId, CancellationToken.None);
+        }
 
         var updated = (await LoadInstalledAppDtosAsync(KernelLocalizer.Locale(context))).First(a => a.AppId == appId);
         return Results.Json(updated, KernelJsonContext.Default.InstalledAppDto);
@@ -891,6 +926,10 @@ internal sealed partial class CoreApi
 
         try
         {
+            if (IsForegroundRequest(http.Request))
+            {
+                http.RequestServices.GetRequiredService<ITidalExecutionGate>().PrioritizeForeground();
+            }
             await api.Supervisor.ProxyHttpAsync(http, appId, rewrittenPath, caller);
         }
         catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or IOException or System.Net.WebSockets.WebSocketException)
@@ -901,6 +940,17 @@ internal sealed partial class CoreApi
             }
         }
     }
+
+    /// <summary>
+    /// 只将经网关鉴权的媒体浏览和用户主动导航视为前台交互, 排除预取和常规轮询
+    /// </summary>
+    /// <param name="request">已核验目标应用访问权的浏览器请求</param>
+    /// <returns>需要抢占后台工作的交互请求</returns>
+    internal static bool IsForegroundRequest(HttpRequest request) =>
+        HttpMethods.IsGet(request.Method) && !request.Headers.ContainsKey("Sec-Purpose") &&
+        !request.Headers.ContainsKey("Purpose") &&
+        (request.Headers["Sec-Fetch-Dest"].ToString() is "image" or "audio" or "video" ||
+            request.Headers["Sec-Fetch-User"].ToString() == "?1" || request.Headers.Range.Count > 0);
 
     /// <summary>
     /// 验证用户软件访问授权后按需唤醒 .hpkg 后端进程并将 HTTP 请求经专属 Unix 域套接字转发
@@ -961,6 +1011,10 @@ internal sealed partial class CoreApi
 
         try
         {
+            if (IsForegroundRequest(http.Request))
+            {
+                http.RequestServices.GetRequiredService<ITidalExecutionGate>().PrioritizeForeground();
+            }
             await api.Supervisor.ProxyHttpAsync(http, appId, subPath, caller);
         }
         catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or IOException or System.Net.WebSockets.WebSocketException)

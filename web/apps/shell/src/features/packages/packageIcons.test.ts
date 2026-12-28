@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { builtinApps, withBuiltins } from "../builtins/registry";
-import { packageIconUrl, withPackageIcon } from "./packageIcons";
+import { catalogIconUrl, packageIconUrl, withPackageIcon } from "./packageIcons";
 
 describe("Photos artwork in the Shell and Software Center", () => {
   const id = "harbor-photos";
@@ -18,5 +18,29 @@ describe("Photos artwork in the Shell and Software Center", () => {
     expect(packageIconUrl(id, "lucide:camera")).toBeUndefined();
     const custom = { ...app, iconUrl: "https://example.test/packages/harbor-photos/1/photo.svg" };
     expect(withPackageIcon(custom)).toBe(custom);
+  });
+});
+
+describe("catalog icon URLs", () => {
+  const pkg = { appId: "harbor-photos", sourceId: "local-default", version: "1.0.0+build" };
+  const proxy = "/api/system/apps/sources/local-default/icon/harbor-photos?version=1.0.0%2Bbuild";
+  it.each([proxy, "/store-icons/harbor-photos.svg", "/store-icons/fallback.svg"])(
+    "accepts the exact proxy or Shell URL %s",
+    (iconUrl) => expect(catalogIconUrl({ ...pkg, iconUrl })).toBe(iconUrl),
+  );
+
+  it.each([
+    null,
+    "https://repository.test/icon.png",
+    "//repository.test/icon.png",
+    "data:image/svg+xml,<svg/>",
+    "/store-icons/../icon.svg",
+    "/store-icons/harbor-code.svg",
+    proxy.replace("local-default", "other"),
+    proxy.replace("harbor-photos", "other"),
+    proxy.replace("1.0.0", "2.0.0"),
+    proxy + "&url=https://repository.test",
+  ])("rejects other destinations and mismatched identities %s", (iconUrl) => {
+    expect(catalogIconUrl({ ...pkg, iconUrl })).toBeUndefined();
   });
 });

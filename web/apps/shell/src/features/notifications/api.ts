@@ -115,7 +115,7 @@ export const notificationApi = {
     const raw = await request<HarborInboxPage>("/api/desktop/inbox", { signal });
     const all = (raw.items ?? []).map(toNotification);
     const filtered = all.filter((item) => {
-      if (appId && appId !== "inbox" && item.appId !== appId) return false;
+      if (appId && item.appId !== appId) return false;
       if (unreadOnly && item.readAt) return false;
       return true;
     });
@@ -125,7 +125,21 @@ export const notificationApi = {
       summary: toSummary(raw),
     };
   },
-  markRead: async (_appId: string, messageIds: string[], signal?: AbortSignal) => {
+  markRead: async (appId: string, messageIds: string[], signal?: AbortSignal) => {
+    // Native inbox endpoints are account scoped. Check the full batch before any
+    // write on behalf of an app. Only the manifest's empty inbox scope spans apps.
+    if (appId) {
+      const raw = await request<HarborInboxPage>("/api/desktop/inbox", { signal });
+      const owned = new Set(
+        raw.items.filter((item) => (item.source || "system") === appId).map((item) => item.id),
+      );
+      if (!messageIds.length || messageIds.some((id) => !owned.has(id)))
+        throw Object.assign(new Error("notification_access_denied"), {
+          code: "FORBIDDEN",
+          status: 403,
+        });
+      signal?.throwIfAborted();
+    }
     if (!messageIds.length) {
       await request("/api/desktop/inbox/read-all", { method: "POST", signal });
     } else {

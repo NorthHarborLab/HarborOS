@@ -112,7 +112,7 @@ import LocalFileCompressModal from "./LocalFileCompressModal.vue";
 import LocalFileDestinationModal from "./LocalFileDestinationModal.vue";
 import LocalFileExtractModal from "./LocalFileExtractModal.vue";
 import ReviewFilesModal from "./ReviewFilesModal.vue";
-import { parseReview, type Review } from "./reviewFiles";
+import { parseRecovery, parseReview, type Review } from "./reviewFiles";
 import LocalTrashModal from "./LocalTrashModal.vue";
 import LocalTrashPolicyModal from "./LocalTrashPolicyModal.vue";
 import LocalFileIndexModal from "./LocalFileIndexModal.vue";
@@ -2820,7 +2820,10 @@ onMounted(async () => {
     }, 15000);
     const initialReveal = parseLocalFilesRevealIntent(context.params);
     const needsContext = Boolean(
-      pendingRevealPath || initialReveal?.path || context.params?.retryTask,
+      pendingRevealPath ||
+      initialReveal?.path ||
+      context.params?.retryTask ||
+      context.params?.intent === "review-files",
     );
     const access = Promise.all([refreshPermissions(), refreshSudoStatus()])
       .then(() => loadBuckets())
@@ -2832,7 +2835,18 @@ onMounted(async () => {
     });
     if (needsContext) await Promise.all([access, placesReady]);
     ready.value = true;
-    if (context.params?.retryTask) handleIncomingWindowParams(context.params);
+    if (context.params?.retryTask || context.params?.intent === "review-files")
+      handleIncomingWindowParams(context.params);
+    if (!needsContext && !review.value && !hasOpenModal()) {
+      void client.appBackend
+        .request({ method: "GET", path: "/library-recovery" })
+        .then((reply) => {
+          if (reply.status !== 200 || sudoMode.value || hasOpenModal()) return;
+          const pending = parseRecovery(JSON.parse(reply.bodyText));
+          if (pending) review.value = pending;
+        })
+        .catch(() => notify(operationMessage("originalsUnavailable"), "error"));
+    }
     const targetToReveal = pendingRevealPath ?? initialReveal?.path ?? null;
     pendingRevealPath = null;
     if (targetToReveal) {

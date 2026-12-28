@@ -1,6 +1,6 @@
 import type { Asset } from "./library";
 
-const scenes: Record<string, string> = {
+const ruleScenes: Record<string, string> = {
   night: "夜晚 夜景 暗光 low light night",
   sky: "天空 蓝天 blue skies",
   green: "绿色 绿植 植物 greenery",
@@ -8,6 +8,12 @@ const scenes: Record<string, string> = {
   other: "其他 other",
 };
 
+const tones: Record<string, string> = {
+  night: "暗光 low light",
+  sky: "蓝色调 blue tones",
+  green: "绿色调 green tones",
+  warm: "暖色 warm tones",
+};
 const formatters = new Map<string, Intl.DateTimeFormat>();
 export function dayKey(at: number, zone: string) {
   if (!formatters.has(zone))
@@ -23,7 +29,12 @@ export function dayKey(at: number, zone: string) {
   return formatters.get(zone)!.format(at);
 }
 
-export function matches(item: Asset, query: string, zone = "UTC") {
+export function matches(
+  item: Asset,
+  query: string,
+  zone = "UTC",
+  scope: "rule" | "browse" = "rule",
+) {
   if (!query.trim()) return true;
   const info = item.detail;
   const people = item.people.flatMap((person) => [person.name, person.alias]).join(" ");
@@ -33,11 +44,19 @@ export function matches(item: Asset, query: string, zone = "UTC") {
     tag: item.tags?.join(" "),
     person: people,
     place: [item.place, item.placeName].join(" "),
-    scene: scenes[item.scene ?? ""],
+    scene:
+      scope === "rule"
+        ? ruleScenes[item.scene ?? ""]
+        : [tones[item.scene ?? ""], ...(item.scenes ?? []).flatMap((x) => [x.zh, x.en])].join(" "),
     ocr: info?.ocr,
     folder: item.path?.slice(0, Math.max(0, item.path.lastIndexOf("/"))),
   };
-  const text = [...Object.values(fields), item.path, item.scene, info?.caption]
+  const text = [
+    ...Object.values(fields),
+    item.path,
+    scope === "rule" ? item.scene : null,
+    info?.caption,
+  ]
     .join(" ")
     .toLowerCase();
   return (query.toLowerCase().match(/-?(?:\w+:)?"[^"]+"|\S+/g) ?? []).every((term) => {

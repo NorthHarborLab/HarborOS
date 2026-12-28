@@ -38,7 +38,7 @@ install -m644 "$root/worker/frames.mjs" "$worker/"
 install -m644 "$root/worker/details.mjs" "$worker/"
 install -m644 "$face/dist/face-api.esm.js" "$worker/face.mjs"
 install -m644 "$root/web/node_modules/exifr/dist/full.esm.mjs" "$worker/exif.mjs"
-install -m644 "$root/web/src/face-quality.mjs" "$worker/"
+install -m644 "$root/web/src/face-quality.mjs" "$root/web/src/scene-colors.mjs" "$worker/"
 install -m644 "$face/LICENSE" "$worker/face-api-LICENSE.txt"
 for net in tiny_face_detector ssd_mobilenetv1 face_landmark_68_tiny face_recognition; do
   install -m644 "$face/model/${net}_model.bin" "$face/model/${net}_model-weights_manifest.json" "$worker/"

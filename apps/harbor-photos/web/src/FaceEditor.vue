@@ -67,9 +67,10 @@ const samePerson = computed(() =>
     : [],
 );
 const sections = computed(() => ({
-  all: t("全部", "All"),
+  all: t("人物", "People"),
+  single: t("单次发现", "Seen once"),
   unnamed: t("未命名", "Unnamed"),
-  pending: t("待确认", "Review"),
+  pending: t("待复核", "Review"),
   hidden: t("已隐藏", "Hidden"),
   ignored: t("已忽略", "Ignored"),
 }));
@@ -269,7 +270,21 @@ async function save(action: string) {
       </p>
       <p v-else-if="notice" role="status">{{ notice }}</p>
       <template v-if="!photo">
-        <FaceModel v-if="!item" />
+        <FaceModel
+          v-if="!item"
+          @rebuilt="
+            emit('changed');
+            load();
+          "
+        />
+        <p>
+          {{
+            t(
+              "人物页仅显示已确认或在多张照片中识别到的人物。单次发现和待复核的面孔可在这里确认。",
+              "People shows confirmed faces and those seen across photos. Confirm single sightings and uncertain matches here.",
+            )
+          }}
+        </p>
         <div class="review-tools">
           <button
             v-for="(label, key) in sections"
@@ -310,7 +325,11 @@ async function save(action: string) {
                   ? t("已隐藏", "Hidden")
                   : mark.confirmed
                     ? t("已确认", "Confirmed")
-                    : t("待确认", "Review")
+                    : mark.publication === "single"
+                      ? t("单次发现", "Seen once")
+                      : mark.publication === "review"
+                        ? t("待复核", "Review")
+                        : t("自动归类", "Grouped")
             }}</small>
           </button>
         </div>

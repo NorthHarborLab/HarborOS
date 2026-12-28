@@ -51,7 +51,8 @@ internal sealed partial class SharedRule
         {
             ["camera"] = detail?["camera"]?.ToString(), ["lens"] = detail?["lens"]?.ToString(),
             ["tag"] = string.Join(" ", item["tags"]?.AsArray().Select(t => t?.ToString()) ?? []),
-            ["person"] = string.Join(" ", item["people"]!.AsArray().Select(p => $"{p!["name"]} {p["alias"]}")),
+            ["person"] = string.Join(" ", item["people"]!.AsArray()
+                .Where(p => p!["publication"]?.ToString() == "person").Select(p => $"{p!["name"]} {p["alias"]}")),
             ["place"] = $"{item["place"]} {item["placeName"]}",
             ["scene"] = scene switch
             {

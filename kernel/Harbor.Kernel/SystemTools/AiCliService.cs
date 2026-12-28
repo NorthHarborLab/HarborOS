@@ -605,7 +605,7 @@ public sealed partial class AiCliService
         string model,
         string prompt,
         long reservation,
-        Action dispatch,
+        Func<Task> dispatch,
         AiCliCleanroomOptions? cleanroom,
         CancellationToken ct)
     {
@@ -679,7 +679,7 @@ public sealed partial class AiCliService
             }
 
             timeout.Token.ThrowIfCancellationRequested();
-            dispatch();
+            await dispatch();
             var (text, reportedPromptTokens, reportedCompletionTokens) = engine == EngineAgy
                 ? await RunAgyTextAsync(actor, effectiveExe, bwrapPrefix, sandboxDir, model, prompt, timeout.Token).ConfigureAwait(false)
                 : await RunCodexTextAsync(actor, effectiveExe, bwrapPrefix, sandboxDir, model, prompt, timeout.Token).ConfigureAwait(false);

@@ -260,7 +260,7 @@ public sealed partial class M3PackageRuntimeTests
             }
             if (Environment.GetEnvironmentVariable("HARBOR_PHOTO_TEST_AGENT") is { } agent)
             {
-                await VerifyPhotoSearchAsync(db, agent, secondId!, name);
+                await VerifyPhotoSearchAsync(db, agent, secondId!, name, folder.FullName);
             }
             await VerifyPlaybackAsync(secondId!);
             await VerifySemanticAndWritebackAsync(photos, folder.FullName, secondId!, name, fixture);
@@ -433,8 +433,9 @@ public sealed partial class M3PackageRuntimeTests
     /// <param name="agent">已审核的调用包暂存目录</param>
     /// <param name="source">有效媒体来源</param>
     /// <param name="name">授权目录下的样本名</param>
+    /// <param name="directory">仅含测试样本的授权目录</param>
     /// <returns>异步验收任务</returns>
-    private async Task VerifyPhotoSearchAsync(SqliteDatabase db, string agent, string source, string name)
+    private async Task VerifyPhotoSearchAsync(SqliteDatabase db, string agent, string source, string name, string directory)
     {
         var manifest = await File.ReadAllTextAsync(Path.Combine(agent, "manifest.json"));
         await db.ExecuteWriteAsync("""
@@ -444,26 +445,79 @@ public sealed partial class M3PackageRuntimeTests
               VALUES('harbor-agent',json_extract($m,'$.version'),$web,$server,$m,1);
             INSERT INTO app_capability_grants(app_id,capability,approved_by,approved_at_ms)
               SELECT 'harbor-agent',c.value,a.id,1 FROM accounts a JOIN json_each($m,'$.capabilities') c
-              WHERE a.username='admin' AND c.value IN ('mcp.invoke','mcp.tickets','service.harbor-photos.media-search');
+              WHERE a.username='admin' AND c.value IN ('mcp.invoke','mcp.tickets','service.harbor-photos.media-search',
+                'service.local-files.discovery','tasks.write','workspaces.read');
             """, p =>
         {
             p.AddWithValue("$m", manifest);
             p.AddWithValue("$web", Path.Combine(agent, "web"));
             p.AddWithValue("$server", Path.Combine(agent, "server"));
         });
+        await VerifyAgentFilesAsync(db, directory, name);
         const string route = "apps/harbor-agent/photos/search";
-        var body = $$"""{"query":"{{name}}"}""";
+        var requestId = Guid.NewGuid().ToString("N");
+        var body = $$"""{"requestId":"{{requestId}}","query":"{{name}}"}""";
         var found = await SendJsonAsync(route, body);
         var reference = Assert.Single(found.EnumerateObject());
         Assert.Equal("reference", reference.Name);
+        var receipt = await SendJsonAsync("apps/harbor-agent/receipts/" + requestId);
+        Assert.Equal("succeeded", receipt.GetProperty("status").GetString());
+        Assert.Equal(reference.Value.GetString(), receipt.GetProperty("reference").GetString());
+        Assert.DoesNotContain(name, receipt.GetRawText(), StringComparison.Ordinal);
+        Assert.Equal(found.GetRawText(), (await SendJsonAsync(route, body)).GetRawText());
         var results = "apps/harbor-photos/results/" + reference.Value.GetString();
         var opened = await SendJsonAsync(results, "{}");
         Assert.Equal(source, Assert.Single(opened.GetProperty("items").EnumerateArray()).GetProperty("source").GetString());
         using var duplicate = await SendRawAsync(results, "{}", 404);
-        var revoked = (await SendJsonAsync(route, body)).GetProperty("reference").GetString();
+        var nextBody = body.Replace(requestId, Guid.NewGuid().ToString("N"), StringComparison.Ordinal);
+        var revoked = (await SendJsonAsync(route, nextBody)).GetProperty("reference").GetString();
         await db.ExecuteWriteAsync("DELETE FROM app_capability_grants WHERE app_id='harbor-agent' AND capability='service.harbor-photos.media-search'");
         using var closed = await SendRawAsync("apps/harbor-photos/results/" + revoked, "{}", 403);
         using var cleanup = await SendRawAsync("system/apps/harbor-agent", null, 204, "DELETE");
+    }
+
+    /// <summary>
+    /// 经原生 Agent 和文件管理验证选择器授权, 参数绑定, 单次定位, 撤权及只读任务查询
+    /// </summary>
+    /// <param name="db">隔离内核的授权库</param>
+    /// <param name="directory">本次临时测试目录</param>
+    /// <param name="name">已存放的测试文件名</param>
+    /// <returns>跨套接字的真实处理器验证</returns>
+    private async Task VerifyAgentFilesAsync(SqliteDatabase db, string directory, string name)
+    {
+        const string checks = "apps/harbor-agent/checks/";
+        var grant = await SendJsonAsync("system/file-grants",
+            $$"""{"appId":"harbor-agent","path":"{{directory}}","isDirectory":true,"writable":false}""");
+        var token = grant.GetProperty("grantToken").GetString()!;
+        var found = await SendJsonAsync(checks + "files.search",
+            $$"""{"grantToken":"{{token}}","query":"{{name}}","limit":2}""");
+        Assert.DoesNotContain(directory, found.GetRawText(), StringComparison.Ordinal);
+        Assert.DoesNotContain(token, found.GetRawText(), StringComparison.Ordinal);
+        var item = Assert.Single(found.GetProperty("items").EnumerateArray());
+        Assert.Equal(name, item.GetProperty("name").GetString());
+        Assert.False(item.TryGetProperty("key", out _));
+        var request = $$"""{"reference":"{{item.GetProperty("reference").GetString()}}"}""";
+        var stat = await SendJsonAsync(checks + "files.stat", request);
+        var path = Path.Combine(directory, name);
+        Assert.Equal(new FileInfo(path).Length, stat.GetProperty("size").GetInt64());
+        Assert.False(stat.TryGetProperty("path", out _));
+        var location = await SendJsonAsync(checks + "files.locate", request);
+        Assert.Equal("reveal-path", location.GetProperty("intent").GetString());
+        var payload = location.GetProperty("payload").GetRawText();
+        Assert.DoesNotContain(directory, payload, StringComparison.Ordinal);
+        const string reveal = "apps/local-files/discovery/reveal";
+        Assert.Equal(path, (await SendJsonAsync(reveal, payload)).GetProperty("path").GetString());
+        using var consumed = await SendRawAsync(reveal, payload, 403);
+        var task = await SendJsonAsync("apps/harbor-agent/tasks/workspace-check", "{}");
+        var taskId = task.GetProperty("taskId").GetString();
+        var status = await SendJsonAsync(checks + "tasks.get", $$"""{"taskId":"{{taskId}}"}""");
+        Assert.Equal("completed", status.GetProperty("status").GetString());
+        Assert.False(status.TryGetProperty("message", out _));
+        using var refused = await SendRawAsync(checks + "tasks.cancel", "{}", 404);
+        await db.ExecuteWriteAsync("""
+            DELETE FROM app_capability_grants WHERE app_id='harbor-agent' AND capability='service.local-files.discovery'
+            """);
+        using var denied = await SendRawAsync(checks + "files.stat", request, 403);
     }
 
     /// <summary>

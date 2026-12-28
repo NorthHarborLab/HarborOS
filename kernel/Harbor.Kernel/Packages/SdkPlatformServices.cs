@@ -135,7 +135,18 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="app">应用标识</param>
     /// <param name="account">查询时绑定的账号</param>
     /// <returns>当前是否仍有访问权</returns>
-    private Task<bool> CanReadEventsAsync(HttpContext ctx, string app, long account)
+    private Task<bool> CanReadEventsAsync(HttpContext ctx, string app, long account) =>
+        CanUseScopedSdkAsync(ctx, app, account, "events.bus");
+
+    /// <summary>
+    /// 复核应用能力, 账号状态和本次请求的身份, 失效委托不可降为应用级任务
+    /// </summary>
+    /// <param name="ctx">当前请求</param>
+    /// <param name="app">调用方应用</param>
+    /// <param name="account">已核实的账号或应用级零值</param>
+    /// <param name="capability">目标能力</param>
+    /// <returns>是否允许访问指定账号的资源</returns>
+    private Task<bool> CanUseScopedSdkAsync(HttpContext ctx, string app, long account, string capability)
     {
         var headers = ctx.Request.Headers;
         var caller = supervisor.ResolveCaller(app, headers);
@@ -146,11 +157,12 @@ public sealed partial class KernelSdkSocketHost
         }
         return coreDb.QuerySingleOrDefaultAsync("""
             SELECT 1 FROM app_capability_grants c JOIN installed_apps i ON c.app_id=i.app_id
-            WHERE i.enabled=1 AND i.app_id=$app AND c.capability='events.bus' AND
+            WHERE i.enabled=1 AND i.app_id=$app AND c.capability=$cap AND
                 ($account=0 OR EXISTS(SELECT 1 FROM accounts a WHERE a.id=$account AND a.status='active'
                 AND (a.is_admin=1 OR EXISTS(SELECT 1 FROM user_app_grants WHERE account_id=a.id AND app_id=$app))))
             """, row => row.GetBoolean(0), p =>
         {
+            p.AddWithValue("$cap", capability);
             p.AddWithValue("$app", app);
             p.AddWithValue("$account", account);
         }, ctx.RequestAborted);
@@ -408,69 +420,15 @@ public sealed partial class KernelSdkSocketHost
     /// <returns>任务列表响应</returns>
     private async Task<IResult> ListTasksAsync(HttpContext ctx, HarborSdkContextResponse identity)
     {
+        var account = supervisor.ResolveAttributionAccountId(identity.AppId, ctx.Request.Headers);
+        if (!await CanUseScopedSdkAsync(ctx, identity.AppId, account, "tasks.write"))
+        {
+            return Error(ctx, 403, "access_denied");
+        }
+
         var items = await opsDb.QueryListAsync("""
             SELECT task_id,app_id,title,status,progress,message,cancellable,cancel_requested,updated_at_ms
-            FROM sdk_app_tasks WHERE app_id=$app ORDER BY updated_at_ms DESC LIMIT 100
-            """, r => new HarborSdkTaskItem(
-                r.GetString(0),
-                r.GetString(1),
-                r.GetString(2),
-                r.GetString(3),
-                r.GetNullableDouble(4),
-                r.GetNullableString(5),
-                r.GetBoolean(6),
-                r.GetBoolean(7),
-                r.GetInt64(8)),
-            p => p.AddWithValue("$app", identity.AppId), ctx.RequestAborted).ConfigureAwait(false);
-        return Results.Json(new HarborSdkTaskListResponse(items), Sdk.HarborSdkTaskListResponse);
-    }
-
-    /// <summary>
-    /// 创建或更新当前应用在系统任务中心的进度条目
-    /// </summary>
-    /// <param name="ctx">HTTP 上下文</param>
-    /// <param name="identity">调用应用身份</param>
-    /// <returns>更新后的任务快照</returns>
-    private async Task<IResult> UpsertTaskAsync(HttpContext ctx, HarborSdkContextResponse identity)
-    {
-        var input = await Input(ctx, Sdk.HarborSdkTaskUpsertRequest).ConfigureAwait(false);
-        if (string.IsNullOrWhiteSpace(input.TaskId) || string.IsNullOrWhiteSpace(input.Title) ||
-            input.Status is not ("running" or "completed" or "failed" or "cancelled"))
-        {
-            return Error(ctx, 400, "invalid_request");
-        }
-
-        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
-        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        var taskKey = $"{identity.AppId}:{input.TaskId.Trim()}";
-        var changed = await opsDb.ExecuteWriteAsync("""
-            INSERT INTO sdk_app_tasks(task_id,app_id,account_id,title,status,progress,message,cancellable,cancel_requested,created_at_ms,updated_at_ms)
-            VALUES($id,$app,$account,$title,$status,$progress,$msg,$cancel,0,$now,$now)
-            ON CONFLICT(task_id) DO UPDATE SET title=$title,status=$status,progress=$progress,message=$msg,cancellable=$cancel,updated_at_ms=$now
-            WHERE app_id=$app AND (status<>'completed' OR $status<>'completed')
-            """, p =>
-        {
-            p.AddWithValue("$id", taskKey);
-            p.AddWithValue("$app", identity.AppId);
-            p.AddWithValue("$account", caller?.AccountId ?? 0);
-            p.AddWithValue("$title", input.Title.Trim());
-            p.AddWithValue("$status", input.Status);
-            p.AddWithValue("$progress", input.Progress.HasValue ? Math.Clamp(input.Progress.Value, 0, 100) : DBNull.Value);
-            p.AddWithValue("$msg", (object?)input.Message ?? DBNull.Value);
-            p.AddWithValue("$cancel", input.Cancellable ? 1 : 0);
-            p.AddWithValue("$now", now);
-        }, ctx.RequestAborted).ConfigureAwait(false);
-
-        if (changed == 1 && input.Status == "completed" && caller is { AccountId: > 0 })
-        {
-            var reference = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
-                System.Text.Encoding.UTF8.GetBytes(taskKey)));
-            await bus.PublishInternalAsync("kernel", "os.tasks.completed",
-                $$"""{"id":"{{reference}}","version":1}""", caller.AccountId, ctx.RequestAborted);
-        }
-        var row = await opsDb.QuerySingleOrDefaultAsync("""
-            SELECT task_id,app_id,title,status,progress,message,cancellable,cancel_requested,updated_at_ms
-            FROM sdk_app_tasks WHERE task_id=$id AND app_id=$app
+            FROM sdk_app_tasks WHERE app_id=$app AND account_id=$account ORDER BY updated_at_ms DESC LIMIT 100
             """, r => new HarborSdkTaskItem(
                 r.GetString(0),
                 r.GetString(1),
@@ -483,6 +441,77 @@ public sealed partial class KernelSdkSocketHost
                 r.GetInt64(8)),
             p =>
             {
+                p.AddWithValue("$account", account);
+                p.AddWithValue("$app", identity.AppId);
+            }, ctx.RequestAborted).ConfigureAwait(false);
+        return Results.Json(new HarborSdkTaskListResponse(items), Sdk.HarborSdkTaskListResponse);
+    }
+
+    /// <summary>
+    /// 创建或更新当前应用在系统任务中心的进度条目
+    /// </summary>
+    /// <param name="ctx">HTTP 上下文</param>
+    /// <param name="identity">调用应用身份</param>
+    /// <returns>更新后的任务快照</returns>
+    private async Task<IResult> UpsertTaskAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    {
+        var account = supervisor.ResolveAttributionAccountId(identity.AppId, ctx.Request.Headers);
+        if (!await CanUseScopedSdkAsync(ctx, identity.AppId, account, "tasks.write"))
+        {
+            return Error(ctx, 403, "access_denied");
+        }
+
+        var input = await Input(ctx, Sdk.HarborSdkTaskUpsertRequest).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(input.TaskId) || string.IsNullOrWhiteSpace(input.Title) ||
+            input.Status is not ("running" or "completed" or "failed" or "cancelled"))
+        {
+            return Error(ctx, 400, "invalid_request");
+        }
+
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var raw = input.TaskId.Trim();
+        var taskKey = raw.StartsWith(identity.AppId + ":", StringComparison.Ordinal) ? raw : $"{identity.AppId}:{raw}";
+        var changed = await opsDb.ExecuteWriteAsync("""
+            INSERT INTO sdk_app_tasks(task_id,app_id,account_id,title,status,progress,message,cancellable,cancel_requested,created_at_ms,updated_at_ms)
+            VALUES($id,$app,$account,$title,$status,$progress,$msg,$cancel,0,$now,$now)
+            ON CONFLICT(account_id,task_id) DO UPDATE SET title=$title,status=$status,progress=$progress,message=$msg,cancellable=$cancel,updated_at_ms=$now
+            WHERE app_id=$app AND (status='running' OR ($account=0 AND $status='running'))
+            """, p =>
+        {
+            p.AddWithValue("$id", taskKey);
+            p.AddWithValue("$app", identity.AppId);
+            p.AddWithValue("$account", account);
+            p.AddWithValue("$title", input.Title.Trim());
+            p.AddWithValue("$status", input.Status);
+            p.AddWithValue("$progress", input.Progress.HasValue ? Math.Clamp(input.Progress.Value, 0, 100) : DBNull.Value);
+            p.AddWithValue("$msg", (object?)input.Message ?? DBNull.Value);
+            p.AddWithValue("$cancel", input.Cancellable ? 1 : 0);
+            p.AddWithValue("$now", now);
+        }, ctx.RequestAborted).ConfigureAwait(false);
+
+        if (changed == 1 && input.Status == "completed" && account > 0)
+        {
+            var reference = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+                System.Text.Encoding.UTF8.GetBytes(taskKey)));
+            await bus.PublishInternalAsync("kernel", "os.tasks.completed",
+                $$"""{"id":"{{reference}}","version":1}""", account, ctx.RequestAborted);
+        }
+        var row = await opsDb.QuerySingleOrDefaultAsync("""
+            SELECT task_id,app_id,title,status,progress,message,cancellable,cancel_requested,updated_at_ms
+            FROM sdk_app_tasks WHERE task_id=$id AND app_id=$app AND account_id=$account
+            """, r => new HarborSdkTaskItem(
+                r.GetString(0),
+                r.GetString(1),
+                r.GetString(2),
+                r.GetString(3),
+                r.GetNullableDouble(4),
+                r.GetNullableString(5),
+                r.GetBoolean(6),
+                r.GetBoolean(7),
+                r.GetInt64(8)),
+            p =>
+            {
+                p.AddWithValue("$account", account);
                 p.AddWithValue("$id", taskKey);
                 p.AddWithValue("$app", identity.AppId);
             }, ctx.RequestAborted).ConfigureAwait(false);
@@ -497,10 +526,17 @@ public sealed partial class KernelSdkSocketHost
     /// <returns>删除响应</returns>
     private async Task<IResult> DeleteTaskAsync(HttpContext ctx, HarborSdkContextResponse identity)
     {
+        var account = supervisor.ResolveAttributionAccountId(identity.AppId, ctx.Request.Headers);
+        if (!await CanUseScopedSdkAsync(ctx, identity.AppId, account, "tasks.write"))
+        {
+            return Error(ctx, 403, "access_denied");
+        }
+
         var raw = ctx.Request.RouteValues["taskId"]?.ToString() ?? string.Empty;
         var fullId = raw.StartsWith(identity.AppId + ":", StringComparison.Ordinal) ? raw : $"{identity.AppId}:{raw}";
-        await opsDb.ExecuteWriteAsync("DELETE FROM sdk_app_tasks WHERE task_id=$id AND app_id=$app", p =>
+        await opsDb.ExecuteWriteAsync("DELETE FROM sdk_app_tasks WHERE task_id=$id AND app_id=$app AND account_id=$account", p =>
         {
+            p.AddWithValue("$account", account);
             p.AddWithValue("$id", fullId);
             p.AddWithValue("$app", identity.AppId);
         }, ctx.RequestAborted).ConfigureAwait(false);
@@ -890,7 +926,7 @@ public sealed partial class KernelSdkSocketHost
         try
         {
             var (text, completedAt) = await aiCli.CompleteTextAsync(caller.AccountId, caller.LinuxUid, false,
-                input.Engine, input.Model, input.Prompt, gate.InvocationId!.Value, gate.MarkDispatched, null, ct);
+                input.Engine, input.Model, input.Prompt, gate.InvocationId!.Value, () => MarkDispatchedAsync(gate, ct), null, ct);
             return Results.Json(new HarborSdkAiCliCompleteResponse(input.Engine, input.Model, text, completedAt),
                 Sdk.HarborSdkAiCliCompleteResponse);
         }
@@ -1026,6 +1062,7 @@ public sealed partial class KernelSdkSocketHost
         Harbor.Kernel.SystemTools.AiCliTurnSummary? summary = null;
         var scene = string.IsNullOrWhiteSpace(input.Scene) ? $"app:{identity.AppId}" : input.Scene.Trim();
 
+        HarborSdkAiCliTurnEvent? terminal = null;
         try
         {
             summary = await aiCli.StreamTurnAsync(
@@ -1033,9 +1070,14 @@ public sealed partial class KernelSdkSocketHost
                 input,
                 resolvedWorkspaceRoot,
                 gate.InvocationId,
-                gate.MarkDispatched,
+                () => MarkDispatchedAsync(gate, ct),
                 async (evt, token) =>
                 {
+                    if (evt.Done)
+                    {
+                        terminal = evt;
+                        return;
+                    }
                     await ctx.Response.WriteAsync(
                         "data: " + JsonSerializer.Serialize(evt, KernelJsonContext.Default.HarborSdkAiCliTurnEvent) + "\n\n",
                         token).ConfigureAwait(false);
@@ -1053,19 +1095,8 @@ public sealed partial class KernelSdkSocketHost
         catch (Exception ex)
         {
             recordStatus = "failed";
-            recordError = ex.Message.Length > 240 ? ex.Message[..240] : ex.Message;
-            try
-            {
-                var errEvt = new HarborSdkAiCliTurnEvent("error", Content: recordError, Done: true);
-                await ctx.Response.WriteAsync(
-                    "data: " + JsonSerializer.Serialize(errEvt, KernelJsonContext.Default.HarborSdkAiCliTurnEvent) + "\n\n",
-                    CancellationToken.None).ConfigureAwait(false);
-                await ctx.Response.Body.FlushAsync(CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (Exception writeEx) when (writeEx is IOException or ObjectDisposedException or OperationCanceledException)
-            {
-            }
-
+            recordError = ex is TimeoutException ? "timeout" : "cli_failed";
+            terminal = new HarborSdkAiCliTurnEvent("error", Content: recordError, Done: true);
             return Results.Empty;
         }
         finally
@@ -1088,10 +1119,23 @@ public sealed partial class KernelSdkSocketHost
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
+                    terminal = new HarborSdkAiCliTurnEvent("error", Content: "ledger_unavailable", Done: true);
                 }
             }
 
             await FinishAiBudgetAsync(gate).ConfigureAwait(false);
+            if (terminal is not null && !ct.IsCancellationRequested)
+            {
+                try
+                {
+                    await ctx.Response.WriteAsync(
+                        "data: " + JsonSerializer.Serialize(terminal, KernelJsonContext.Default.HarborSdkAiCliTurnEvent) + "\n\n", ct);
+                    await ctx.Response.Body.FlushAsync(ct);
+                }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
+                {
+                }
+            }
         }
     }
 

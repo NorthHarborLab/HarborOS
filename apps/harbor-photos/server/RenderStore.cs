@@ -19,20 +19,25 @@ internal sealed record RenderJob(long Account, string Source, string Key, int Fl
 internal sealed partial class PhotoStore
 {
     /// <summary>
+    /// 私库实例独享的后台处理计数器
+    /// </summary>
+    internal MediaMetrics Metrics { get; } = new();
+
+    /// <summary>
     /// 分派和续期使用同一组权限, 退避, 隐私和分析阶段条件
     /// </summary>
     private const string PendingMedia = """
-        SELECT s.account,s.id,a.fingerprint,v.revision,o.generation,
+        SELECT s.account,s.id,a.fingerprint,v.revision,coalesce(o.building_generation,o.generation),
           CASE WHEN v.state='waiting' AND r.failures<4 AND r.retry<=unixepoch() THEN 128
             WHEN v.state IN ('safe','ordinary') THEN (
               CASE WHEN r.failures<4 AND r.retry<=unixepoch() THEN 1|CASE WHEN a.video THEN 0 ELSE coalesce(p.flags,0) END ELSE 0 END
               | CASE WHEN o.account IS NOT NULL AND s.media AND s.preview AND NOT a.video AND (r.done&1)!=0
                 AND coalesce(q.failures,0)<4 AND coalesce(q.retry,0)<=unixepoch() THEN 256 ELSE 0 END) & ~r.done
-            ELSE 0 END AS pending
+            ELSE 0 END AS pending_flags
         FROM renders r JOIN assets a ON a.asset_id=r.asset JOIN sources s ON s.id=a.source
         JOIN privacy_scope v ON v.asset=a.asset_id LEFT JOIN semantic_settings o ON o.account=s.account AND o.model=$model LEFT JOIN preferences p ON p.account=s.account
         LEFT JOIN semantic_retries q ON q.asset=r.asset AND q.owner=o.account
-        WHERE pending!=0 AND s.derive=1 AND coalesce(p.paused,0)=0
+        WHERE pending_flags!=0 AND s.derive=1 AND coalesce(p.paused,0)=0
           AND a.fingerprint IS NOT NULL AND s.expires>unixepoch('subsec')*1000
         """;
 
@@ -45,10 +50,10 @@ internal sealed partial class PhotoStore
     /// 同一快照内分别沿 render_dispatch 取待检, 待缩略及后续分析候选, 优先推进分析中的版本并按入库顺序接收新缩略图
     /// </summary>
     private const string DispatchCandidates =
-        "SELECT * FROM (" + OwnerPending + " AND v.state='waiting' ORDER BY r.done,r.asset LIMIT $limit)" +
+        "SELECT * FROM (" + OwnerPending + " AND $privacy AND v.state='waiting' ORDER BY r.done,r.asset LIMIT $limit)" +
         " UNION ALL SELECT * FROM (" + OwnerPending + " AND (r.done&1)=0 AND v.state!='waiting' ORDER BY r.done,r.asset LIMIT $limit)" +
-        " UNION ALL SELECT * FROM (" + OwnerPending + " AND r.done>1 AND (r.done&1)!=0 AND v.state!='waiting' ORDER BY r.done DESC,r.asset DESC LIMIT $limit)" +
-        " UNION ALL SELECT * FROM (" + OwnerPending + " AND r.done=1 AND v.state!='waiting' ORDER BY r.asset LIMIT $limit)";
+        " UNION ALL SELECT * FROM (" + OwnerPending + " AND $analysis!=0 AND r.done>1 AND (r.done&1)!=0 AND (r.done&$analysis)!=$analysis AND v.state!='waiting' ORDER BY r.done DESC,r.asset DESC LIMIT $limit)" +
+        " UNION ALL SELECT * FROM (" + OwnerPending + " AND $analysis!=0 AND r.done=1 AND v.state!='waiting' ORDER BY r.asset LIMIT $limit)";
 
     /// <summary>
     /// 单一分派循环保存各账号下一次优先的任务组, 不持久化或改变媒体完成状态
@@ -89,7 +94,7 @@ internal sealed partial class PhotoStore
         return await db.QuerySingleOrDefaultAsync(PendingMedia +
             " AND s.account=$account AND a.source=$source AND a.fingerprint=$key", ReadJob, p =>
         {
-            p.AddWithValue("$model", ClipModel.Model);
+            p.AddWithValue("$model", ClipModel.Profile);
             p.AddWithValue("$account", current.Account);
             p.AddWithValue("$source", current.Source);
             p.AddWithValue("$key", current.Key);
@@ -102,24 +107,30 @@ internal sealed partial class PhotoStore
     /// <param name="running">尚未退出的后台任务, 含正在取消的版本</param>
     /// <param name="lastAccount">上次取得空位的账号, 首轮为零</param>
     /// <param name="ct">算力许可过期或服务关闭信号</param>
+    /// <param name="limit">调度器本轮临时并发上限</param>
     /// <returns>不超过应用和账号剩余额度的工作项</returns>
-    internal async Task<List<RenderJob>> NextBatchAsync(IReadOnlyCollection<RenderJob> running, long lastAccount, CancellationToken ct)
+    internal async Task<List<RenderJob>> NextBatchAsync(IReadOnlyCollection<RenderJob> running, long lastAccount, CancellationToken ct,
+        int limit = MaxConcurrency)
     {
+        limit = Math.Clamp(limit, 1, MaxConcurrency);
         var result = new List<RenderJob>();
-        if (running.Count >= MaxConcurrency)
+        if (running.Count >= limit)
         {
             return result;
         }
         var owners = await db.QueryListAsync("""
-            SELECT DISTINCT s.account,coalesce(l.media,2) FROM sources s
+            SELECT DISTINCT s.account,coalesce(l.media,2),coalesce(o.flags,0)&3,
+              coalesce(p.flags,0)|CASE WHEN m.account IS NOT NULL THEN 256 ELSE 0 END
+            FROM sources s LEFT JOIN privacy_options o ON o.account=s.account
+            LEFT JOIN semantic_settings m ON m.account=s.account
             LEFT JOIN processing_limits l ON l.account=s.account LEFT JOIN preferences p ON p.account=s.account
             WHERE s.derive=1 AND s.expires>unixepoch('subsec')*1000 AND coalesce(p.paused,0)=0
             ORDER BY s.account<=$last,s.account
-            """, r => (Account: r.GetInt64(0), Limit: r.GetInt32(1)), p => p.AddWithValue("$last", lastAccount), ct);
+            """, r => (Account: r.GetInt64(0), Limit: r.GetInt32(1), Privacy: r.GetInt32(2), Analysis: r.GetInt32(3)), p => p.AddWithValue("$last", lastAccount), ct);
         foreach (var owner in owners)
         {
             var busy = running.Where(j => j.Account == owner.Account).ToArray();
-            var free = Math.Min(owner.Limit - busy.Length, MaxConcurrency - running.Count - result.Count);
+            var free = Math.Min(MediaSchedule.Apply(owner.Limit, limit) - busy.Length, limit - running.Count - result.Count);
             if (free <= 0)
             {
                 continue;
@@ -127,8 +138,11 @@ internal sealed partial class PhotoStore
             // 每组额外包含所有可能被在途版本占据的位置, 即使阶段已改变也要排除该版本。
             var candidates = await db.QueryListAsync(DispatchCandidates, ReadJob, p =>
             {
-                p.AddWithValue("$model", ClipModel.Model);
+                p.AddWithValue("$model", ClipModel.Profile);
                 p.AddWithValue("$account", owner.Account);
+                // 这些提前过滤条件只跳过确定未启用或已完成的组, 实际派发仍以当前权限和用途为准。
+                p.AddWithValue("$privacy", owner.Privacy);
+                p.AddWithValue("$analysis", owner.Analysis);
                 p.AddWithValue("$limit", busy.Length + free);
             }, ct);
             if (candidates.Count == 0)
@@ -158,7 +172,7 @@ internal sealed partial class PhotoStore
                 nextGroup[owner.Account] = turn;
                 free--;
             }
-            if (running.Count + result.Count == MaxConcurrency)
+            if (running.Count + result.Count == limit)
             {
                 break;
             }
@@ -272,20 +286,21 @@ internal sealed partial class PhotoStore
     /// <param name="hd">是否为高清图</param>
     /// <param name="ct">取消令牌</param>
     /// <param name="pixels">本次解码获知的原图或影片每帧像素数, 未取得时不覆盖已知值</param>
-    /// <returns>异步保存任务</returns>
-    internal async Task SaveRenderAsync(RenderJob job, byte[] bytes, bool hd, CancellationToken ct, long? pixels = null)
+    /// <returns>本次写入是否在有效授权下提交成功</returns>
+    internal async Task<bool> SaveRenderAsync(RenderJob job, byte[] bytes, bool hd, CancellationToken ct, long? pixels = null)
     {
         if (job.Flags is not (0 or 1) || job.Flags == 1 && hd || bytes.Length == 0)
         {
             throw new ArgumentException();
         }
-        var saved = await db.ExecuteInWriteTransactionAsync(async (tx, token) =>
+        return await db.ExecuteInWriteTransactionAsync(async (tx, token) =>
         {
             var asset = await tx.QuerySingleOrDefaultAsync("""
                 UPDATE renders SET thumb=CASE WHEN $hd THEN thumb ELSE $bytes END,
                   pixels=coalesce($pixels,pixels),preview=CASE WHEN $hd THEN $bytes ELSE preview END,accessed=unixepoch(),
                   failures=CASE WHEN $background THEN 0 ELSE failures END,retry=CASE WHEN $background THEN 0 ELSE retry END,
-                  done=done|CASE WHEN $hd THEN 0 ELSE 1 END WHERE account=$account AND asset IN (
+                  done=done|CASE WHEN $hd THEN 0 ELSE 1 END WHERE account=$account
+                  AND (NOT $background OR (done&1)=0) AND asset IN (
                     SELECT a.asset_id FROM visible_assets a JOIN sources s ON s.id=a.source LEFT JOIN preferences p ON p.account=s.account
                     WHERE s.account=$account AND s.expires>unixepoch('subsec')*1000 AND a.source=$source AND a.fingerprint=$key
                     AND (NOT $background OR (s.derive=1 AND coalesce(p.paused,0)=0)))
@@ -305,21 +320,21 @@ internal sealed partial class PhotoStore
                 await tx.ExecuteAsync("UPDATE photo_details SET failure=NULL WHERE asset=$asset AND failure IS NOT NULL",
                     p => p.AddWithValue("$asset", asset), token);
             }
+            if (asset != 0 && await tx.QueryScalarInt64Async("""
+                SELECT EXISTS(SELECT 1 FROM render_usage u LEFT JOIN preferences p ON p.account=u.account
+                  WHERE u.account=$account AND u.bytes>coalesce(p.quota,2048)*1048576)
+                """, p => p.AddWithValue("$account", job.Account), token) != 0)
+            {
+                await tx.ExecuteAsync(TrimSql, p => p.AddWithValue("$account", job.Account), token);
+            }
             return asset != 0;
         }, ct);
-        if (saved)
-        {
-            await TrimAsync(job.Account, ct);
-        }
     }
 
     /// <summary>
     /// 按账号配额优先保留最近访问的条目, 驱逐后按需恢复以避免后台循环重建
     /// </summary>
-    /// <param name="account">缓存拥有者</param>
-    /// <param name="ct">取消令牌</param>
-    /// <returns>被清理的记录数</returns>
-    private Task<int> TrimAsync(long account, CancellationToken ct) => db.ExecuteWriteAsync("""
+    private const string TrimSql = """
         WITH sizes AS (SELECT r.asset,r.accessed,coalesce(length(r.thumb),0)+coalesce(length(r.preview),0) AS bytes
           FROM renders r JOIN assets a ON a.asset_id=r.asset JOIN sources s ON s.id=a.source
           WHERE s.account=$account AND (r.thumb IS NOT NULL OR r.preview IS NOT NULL)),
@@ -327,7 +342,7 @@ internal sealed partial class PhotoStore
         ranked AS (SELECT asset,sum(bytes) OVER(ORDER BY accessed DESC,asset DESC) AS total FROM sizes)
         UPDATE renders SET preview=NULL,thumb=NULL WHERE (SELECT bytes FROM render_usage WHERE account=$account)>(SELECT cap FROM budget)
         AND asset IN (SELECT asset FROM ranked WHERE total>(SELECT cap*0.95 FROM budget))
-        """, p => p.AddWithValue("$account", account), ct);
+        """;
 
     /// <summary>
     /// 查询分阶段进度或调整个人后台处理项目, 仅暂停或改变并发时保留其他选项与缓存
@@ -398,7 +413,7 @@ internal sealed partial class PhotoStore
                 p.AddWithValue("$reset", input["reset"]?.GetValue<bool>() ?? false);
                 p.AddWithValue("$quota", quota);
             }, ct);
-            await TrimAsync(account, ct);
+            await db.ExecuteWriteAsync(TrimSql, p => p.AddWithValue("$account", account), ct);
         }
         var state = (await db.QuerySingleOrDefaultAsync("""
             SELECT coalesce(p.paused,0),coalesce(p.flags,0),coalesce(p.quota,2048),
@@ -407,6 +422,9 @@ internal sealed partial class PhotoStore
                'pending',count(*) FILTER(WHERE (v.state='waiting' AND r.failures<4) OR (v.state IN ('ordinary','safe') AND (
                  (r.failures<4 AND ((1|CASE WHEN a.video THEN 0 ELSE coalesce(p.flags,0) END)&~r.done)!=0)
                  OR (o.account IS NOT NULL AND s.media AND s.preview AND NOT a.video AND (r.done&257)=1 AND coalesce(q.failures,0)<4)))),
+               'complete',count(*) FILTER(WHERE v.state IN ('ordinary','safe')
+                 AND ((1|CASE WHEN a.video THEN 0 ELSE coalesce(p.flags,0) END)&~r.done)=0
+                 AND (o.account IS NULL OR NOT s.media OR NOT s.preview OR a.video OR (r.done&256)!=0)),
                'failed',count(*) FILTER(WHERE r.failures>=4 OR q.failures>=4),
                'privacyTotal',count(*) FILTER(WHERE (po.flags&3)!=0 AND (NOT a.video OR (po.flags&4)!=0)),
                'privacyPending',count(*) FILTER(WHERE v.state='waiting'),
@@ -420,7 +438,8 @@ internal sealed partial class PhotoStore
                'details',count(*) FILTER(WHERE v.state IN ('safe','ordinary') AND NOT a.video
                  AND (p.flags&48)!=0 AND (p.flags&48&~r.done)=0),
                'semanticTotal',count(*) FILTER(WHERE v.state IN ('safe','ordinary') AND NOT a.video
-                 AND o.account IS NOT NULL AND s.media AND s.preview),
+                 AND o.account IS NOT NULL AND s.media AND s.preview
+                 AND (r.failures<4 OR NOT EXISTS(SELECT 1 FROM semantic_unreadable u WHERE u.asset=r.asset))),
                'semantic',count(*) FILTER(WHERE v.state IN ('safe','ordinary') AND NOT a.video
                  AND o.account IS NOT NULL AND s.media AND s.preview AND (r.done&256)!=0),
                'ocrTotal',count(*) FILTER(WHERE v.state IN ('safe','ordinary') AND NOT a.video),
@@ -448,8 +467,9 @@ internal sealed partial class PhotoStore
         }, p =>
         {
             p.AddWithValue("$account", account);
-            p.AddWithValue("$model", ClipModel.Model);
+            p.AddWithValue("$model", ClipModel.Profile);
         }, ct))!;
+        state["pipeline"] = Metrics.Snapshot(account, state["paused"]!.GetValue<bool>());
         return state;
     }
 

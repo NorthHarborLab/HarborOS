@@ -117,7 +117,11 @@ describe("desktop notification store", () => {
       summary: { cursor: "2", inboxUnreadCount: 2, modules: [] as [] },
     };
     finish(result);
-    await expect(page).resolves.toEqual(result);
+    await expect(page).resolves.toEqual({
+      ...result,
+      summary: { ...result.summary, inboxUnreadCount: 0 },
+    });
+    expect(store.summary.inboxUnreadCount).toBe(2);
     expect(store.summary.cursor).toBe("2");
     store.reset();
   });

@@ -102,6 +102,8 @@ Harbor Agent 1.1.0 使用 `Harbor.AppSdk 0.2.0-dev.4`。旧 `dev.3` 的 Agent �
 
 用户通过 `dialogs.saveFile` 授予单个目标。签发时不存在的文件首次写入遇到重名会失败，避免在选择与提交之间覆盖其他写入。相册导入仅接受匹配格式的媒体，提交后回读核对，既有相同内容可确认成功。移动和回收使用文件管理的 `review-files` 意图，文件管理重查当前普通用户权限并二次确认。
 
+文件管理 1.11.0 在本人窗口接收最多 100 个来源和文件版本引用。来源应用不能指定宿主目标、确认结果或操作号。选择移动目录后重新生成五分钟内有效的清单。确认只允许同一文件系统内的不覆盖重命名，删除进入本人回收站。提交后可在窗口中查看结果和撤销。断线后先查原操作状态，文件管理重启会提示最近一份待恢复清单。撤销按逆序恢复，遇到版本变化、原位置已占用或授权失效即停止。回收站自动清理后可能无法恢复。详情见[文件库批量操作决策](adr/0029-library-compensation.md)。
+
 文件管理 1.10.0 的 `sources` 服务新增 `POST replace/{source}/{key}`。相册通过 `InvokeAppServiceAsync` 交付 `grantToken` 和有限的 `patch`。只支持当前前台账号在系统选择器中确认的同一既有 JPEG。内核核对目录授权、文件版本和单项写许可，向文件管理转发核准的目标与期限。成功后旧指纹失效，原件的明文备份留在同目录。异常时先检查文件和备份，禁止无条件重试。详见[单文件写回](adr/0011-photo-writeback.md)。
 
 手机备份复用外部传输隔离域。仅单独签发的 `backup` 凭证和对应访问码可以投递原件。手机不能获取来源清单、桌面会话、审核预览或写文件令牌。交付、撤回和保留范围见[手机备份决策](adr/0012-photo-mobile-backup.md)。相册 0.7.0 的 `/semantic` 仅供相册前台使用，模型、查询和结果不通过 MCP 开放。
@@ -110,12 +112,71 @@ Harbor Agent 1.1.0 使用 `Harbor.AppSdk 0.2.0-dev.4`。旧 `dev.3` 的 Agent �
 
 相册 0.6.0 在查找与结果兑换时复查隐私可见性。已隔离、检查中和私密相册条目均不交付。客户端口令、密钥、检测类别和私密相册接口不进入 MCP 服务。应用另有权限读取的 Files 原件仍由文件服务自己的授权约束。见[隐私决策](adr/0009-photo-privacy.md)。
 
-从 Harbor Agent 1.2.0 的「搜索相册」手动发起。调用方清单和管理员授权均需 `mcp.tickets`、`mcp.invoke`、`service.harbor-photos.media-search`。不向对话或模型发送查询及结果。提供方相册 0.5.0 声明 `media-search` 服务和 `open-results` 意图。调用入口需有实际前台账号，不允许开发会话代替已安装应用。
+从 Harbor Agent 的「搜索相册」手动发起。调用方清单和管理员授权均需 `mcp.tickets`、`mcp.invoke`、`service.harbor-photos.media-search`。不向对话或模型发送查询及结果。提供方相册声明 `media-search` 服务和 `open-results` 意图。调用入口需有实际前台账号，不允许开发会话代替已安装应用。
 
-1. 在途后端申请仅含 `media.search` 的一次票据，最长使用窗口由本次请求的 120 秒及结果表期限共同限制。通配票据不能调用此工具。
-2. 通过 `CallMcpToolAsync` 传入 `{"provider":"harbor-photos","query":"海港 落日"}`。非空查询最多 120 字符，按空格取交集，最多核验 100 个候选。只返回 `{"reference":"一次性引用"}`，不附命中数量、路径、特征或凭据。
+1. 在途后端申请只含目标工具的一次票据，最长使用窗口由本次请求的 120 秒及结果表期限共同限制。`scopeJson` 必须包含工具名 `purpose` 和规范参数的 SHA-256 小写十六进制摘要 `argumentDigest`，见[工具契约](adr/0026-mcp-tools.md)。通配票据和混合票据均被拒绝。
+2. 通过 `CallMcpToolAsync` 传入 `{"provider":"harbor-photos","query":"海港 落日"}`。非空查询最多 120 字符，按空格取交集。此 MCP 入口至多取 100 条文本候选，交付和兑换分别核权。相册内的画面与融合检索另外支持分批补足失效候选。只返回 `{"reference":"一次性引用"}`，不附命中数量、路径、特征或凭据。
 3. 用 `client.intents.send({ appId: "harbor-photos", intent: "open-results", payload: { reference } })` 打开相册。相册复核当前版本与目录，内核再检查发起方权限、账号、票据撤销和期限。引用一次性使用，进程重启、过期或容量淘汰后需要重查。未安装、禁用或失权时拒绝交付。
 4. [Harbor Agent 请求实现](../apps/harbor-agent/server/Photos.cs)、[内核代理](../kernel/Harbor.Kernel/Packages/SdkMediaSearch.cs)和[相册兑换](../apps/harbor-photos/server/Discovery.cs)构成同一调用链。不能以普通应用服务调用替代票据。
+
+所有工具的 `provider` 都是 `harbor-photos`，下表列出除此以外的必填参数。不接受其他参数。`media.*` 结果一律通过上述相册前台意图兑换，`models.*` 只返回当前账号的 `models` 数组，不提供安装、分析启用或写入操作。
+
+| 工具 | 其他参数 | 结果 |
+| --- | --- | --- |
+| `media.search` | `query` 为 1 至 120 字符文本 | 本人可见的照片与视频引用 |
+| `media.timeline` | `from` 和 `to` 为非负 UTC 毫秒整数，含起点不含终点，跨度不超过 366 天 | 最近至多 100 项，兑换时复查日期范围和可见性 |
+| `media.albums` | 无 | 在相册窗口定位本人的相册列表 |
+| `media.locate` | `album` 为本人的手工相册编号，32 位小写十六进制 | 在相册窗口定位指定相册，删除后引用失效 |
+| `models.list` | 无 | 支持的模型编号 |
+| `models.status` | `model` 为 `tiny`、`ssd`、`landmark`、`recognition`、`privacy` 或 `clip` | 指定模型的校验、安装、启用与可用状态 |
+| `models.capabilities` | 无 | 模型编号、预定义用途及可用状态 |
+
+### Agent 只读请求和回执
+
+Agent 1.3.0 的浏览器和后端一起更新。以下均为 Agent 应用自己的相对路径。调用需可核验的前台账号和跟踪标识，带委托令牌的请求被拒绝。请求体不超过 4 KiB。客户端为每个逻辑请求生成 32 位十六进制随机 `requestId`，相同账号、编号和参数只执行一次。变参返回冲突，取消与完成先提交的一方决定终态。
+
+| 接口 | 输入和权限 | 结果及重新核权 |
+| --- | --- | --- |
+| `POST /photos/search` | requestId、query，需上文三项能力 | 成功只返回相册引用，批次号为 `photos-` 加请求号。引用最长 120 秒，兑换时重新核权 |
+| `POST /receipts/locate` | requestId、workspaceId、relativePath，需可读的本人共享工作区 | 只核对父目录清单，返回 file 或 directory，不读取文件正文 |
+| `POST /receipts/status` | requestId、workspaceId、sessionId，需本人工作区和会话 | 只返回会话状态，不传对话、项目或文件内容 |
+| `GET /receipts/{id}` | 本账号请求号 | 查询 running、succeeded、failed 或 cancelled 与可用的限时结果，禁止缓存 |
+| `POST /receipts/{id}/cancel` | 本账号请求号 | 取消在途工作，重复请求不会改写已提交的终态 |
+
+请求限时 30 秒。应用重启将未结束请求结算为失败，不重新取票。网络响应丢失先按编号查回执，引用已失效时由用户发起新请求。Agent 私库只保存请求摘要和回执。相册始终独立消费引用并核验当前权限。[决策和边界](adr/0020-agent-receipts.md)适用于这些只读任务。
+
+### 文件检索和任务控制
+
+Agent 1.3.0 的前台 `POST /checks/files.search`、`/checks/files.stat`、`/checks/files.locate` 和 `/checks/tasks.get` 各只申请同名工具的一张单次票。请求体就是工具参数，不接受通用工具名或额外路径。文件管理 1.11.0 的 `service.local-files.discovery` 只供内核代理，不能作为普通应用服务直连。
+
+- `files.search` 接受选择器给同账号、同应用签发的只读目录 `grantToken`、1 至 120 字符的 `query` 和可选的 `limit`，默认 10，最多 20。按文件名匹配并遵循隐藏、忽略、隐私规则。结果为文件名和不超过两分钟的 `reference`。
+- `files.stat` 用该引用查询 `name`、`size`、`modifiedAtMs`。`files.locate` 用该引用换取文件管理的 `reveal-path` 意图及一次性 `payload.reference`。文件管理在本人窗口核验版本后定位。调用应用收不到绝对路径、内部指纹或文件正文。
+- `tasks.get` 用任务中心的完整 `taskId` 查询本应用与账号的状态、进度、可取消标记、取消请求及 `updatedAtMs`。`tasks.cancel` 和 `tasks.retry` 另需独立的 `mcp.write` 授权、32 位小写十六进制 `operationId` 和 `expectedUpdatedAtMs`。超时后可用相同参数申请新票查询同一结果。参数变化、过期版本和其他账号的任务均被拒绝。取消申请以 `cancelRequested` 表示，只有 `status=cancelled` 才表示执行已停止。
+- Agent 前台 `POST /tasks/workspace-check` 提交空对象，检查本账号的工作区服务可用性，返回任务号和状态。仅该类检查的失败任务有安全重试处理器。重试产生独立任务号，不能重放模型、命令或文件变更。Agent 常规只读入口没有任务变更权限。
+
+见[文件与任务工具决策](adr/0027-file-task-tools.md)。
+
+### 工具与身份范围
+
+网关静态注册 30 个工具。调用方需同时声明并获得 `mcp.tickets` 和 `mcp.invoke`。可通过 `ListMcpToolsAsync` 读取本次授权的参数契约，调用时禁止额外字段。SDK 请求体最多 96 KiB，工具参数最多 64 KiB，结果最多 256 KiB，每次调用限时 30 秒。
+
+只有 `host.pulse`、`events.poll`、`tasks.list`、`workspace.list`、`workspace.read` 可复用同一任务的票据。其余工具只能由前台申请点名的单次票，期限 5 至 120 秒。`scopeJson` 必填 `purpose`（工具名）和 `argumentDigest`（按键递归排序后对紧凑 JSON 取 SHA-256 小写十六进制摘要），见[静态工具契约](adr/0026-mcp-tools.md)。升级时旧票作废。票据绑定实际账号、应用版本和请求身份。调用中撤权会阻止结果交付。取消或超时后不退还已扣次数。
+
+| MCP 工具 | 附加能力及返回范围 |
+| --- | --- |
+| `host.pulse`、`host.pressure` | `host.pulse`，资源摘要或当前调度压力 |
+| `host.storage`、`host.services` | 对应同名能力和磁盘或服务管理应用的使用权。存储无参数，服务按 `unit` 返回状态 |
+| `events.publish`、`events.poll` | `events.bus`，按 `allowedTopics` 和账号限制。发布另需 `mcp.write` 以及 `operationId` |
+| `tasks.list`、`tasks.get`、`tasks.cancel`、`tasks.retry` | `tasks.write`，限本人及本应用，列表最多 100 条。变更另需 `mcp.write`，详见上文 |
+| `workspace.list`、`workspace.read` | `workspace.read` 或 `workspace.rw`，按 `allowedPaths` 限制目录或文本 |
+| `packages.list`、`packages.inspect`、`packages.checkUpdates` | `packages.read`，只读已授权应用。列表可按 `after` 续页，另两项必填 `appId`。检查更新还需软件中心访问权，只查已验证的有效缓存 |
+| `files.*`、`media.*`、`models.*` | 各自的应用服务权限和提供方授权，字段与结果见上文 |
+| `secrets.proxy` | 同名能力，限一个 `allowedHosts` 目标和一个 `allowedMethods` 方法，显式列出 `allowedSecrets`。直接 SDK 代理限 GET 和 HEAD。外发写还需 `mcp.write`、操作号和人工批准 |
+| `approvals.request`、`approvals.status`、`audit.query`、`operations.receipt` | 只限当前账号和应用的 `operationId`。申请另传 `operationKind`、`targetVersion`、`inputDigest`、`costMicros`、`ttlSeconds`。工具不能替人批准 |
+
+`operationId` 用 32 位小写十六进制数表示。外发写申请使用 `proxy.write`，费用为零，目标为大写方法、空格与不含查询串的 HTTPS 地址，输入摘要按去掉 `operationId` 后的完整工具参数计算。实际取票仍须绑定含操作号的参数。丢失回执先查状态，禁止自动重发外部写。
+
+后台无身份任务单独归属账号 0。普通用户不能读取该范围。SDK 任务标识在应用和账号内唯一，用户任务重跑需分配新编号，重复完成不再发送完成事件。详见[账号隔离](adr/0021-task-owner.md)。
 
 ## 预算和审批
 
@@ -128,3 +189,22 @@ CLI 的单轮文本调用要求有效在途身份。管理员通过 `PUT /api/sy
 受控导出只开放新建文本文件。登录用户向 `POST /api/governance/exports` 提交 `appId`、`version`、`taskId`、`name` 和 `content`。名称只能使用 ASCII 字母、数字、连字符和下划线。管理员按现有审批接口决定后，申请人使用有效 Sudo 将相同参数提交到 `POST /api/governance/consents/{id}/export`。仅授权了 `workspace.rw` 的启用版本可写入内核隔离目录 `approved-exports/<account>/<app>/<name>.txt`。执行前申请人可调用 `POST /api/governance/consents/{id}/cancel`。执行中断时重试只核对目标，不覆盖已有文件。无法核对时停止并人工检查。
 
 使用同一申请账号、新鲜 Sudo 和相同参数调用 `POST /api/governance/consents/{id}/export/rollback`。只撤回内容仍与批准摘要一致的普通文件，移入同目录下的 `.<id>.reverted`。同一账号和应用不能复用已认领的任务号。回滚不会撤销已发生的上游费用。
+
+### 受控操作与派发回执
+
+[工具目录](adr/0026-mcp-tools.md)限定单次前台调用。申请使用 `approvals.request`，参数包含 32 位小写十六进制 `operationId`、`operationKind`、`targetVersion`、64 位小写十六进制 `inputDigest`、`costMicros` 和 30 到 3600 秒的 `ttlSeconds`。同一应用和账号重用操作号只能查回相同申请，不能替换内容。随后用新票调用 `approvals.status`、`audit.query` 或 `operations.receipt`，只传操作号。票据签发、持久化审批和实际执行各自核权。审批仍由管理员在现有治理入口决定，工具没有代批权限。
+
+代理写入使用 `proxy.write`，目标为大写方法、一个空格和 HTTPS 地址的源与路径。参数摘要覆盖从完整调用参数移除 `operationId` 后的规范 JSON，包含标头、密钥引用和请求体。费用填零。执行与申请必须使用同一任务批次。若状态为 `unknown`，先核对外部服务回执，不得重新派发。后续核对以[状态机](adr/0028-operation-receipts.md)为准。
+
+系统服务仅对具备有效提权的管理员开放 `POST /api/governance/services/{operation}/{step}`。操作号为 32 位小写十六进制，正文如 `{"unit":"sample.service","action":"enable"}`。先用 `request` 生成审批单，人工批准后用 `apply`，可用 `revert` 撤销或用 `check` 在断连后核对。仅支持启用或禁用自启，目标单元、配置、应用版本或运行健康状态变化时拒绝恢复，不启动或停止服务。
+
+AI 库迁移 0005 持久记录向外部派发的边界。启动后仅释放确认尚未派发的预占，旧数据库无法证明派发状态的预占与已派发未结算的调用仍需对账。CLI 流式完成事件在记账和额度释放后交付。模型输出、用户提示词、外部请求正文不写入操作审计。
+
+### 本机进程复用
+
+`Harbor.Inference 0.1.0-dev.2` 通过[制品导出](engineering.md)供应用引用。一个应用实例共享进程池，按账号和模型用途隔离，进程独占处理一帧，取消或协议异常丢弃会话。停用先阻止新请求再调用 `Unload`，空闲立即释放，在途归还即关闭。池预算以标称驻留量计，不能代替进程组实际内存限制。详见[推理进程决策](adr/0023-cpu-inference.md)。
+
+### 异常核对和受限恢复
+
+- 代理写操作收到 HTTP 202 或不能确认最终成功的响应后进入 `unknown`，不会再次派发。管理员在有效提权会话中核对独立证据后，向 `POST /api/governance/consents/{id}/proxy-resolution` 提交 `executed` 布尔值及小写 SHA-256 `proofDigest`。只接收结果未知或已过期且已派发的原操作，重复结论拒绝，不会触发新的请求。
+- 受信本地包可使用 `POST /api/governance/packages/{operation}/{step}`。使用条件、备份上限、回退拒绝和私库恢复见[软件治理](adr/0031-package-recovery.md)。业务提供方负责[文件库](adr/0029-library-compensation.md)及[相册](adr/0030-photo-recovery.md)恢复，不向 MCP 开放直接写入文件、模型或共享权限。

@@ -31,7 +31,7 @@ internal sealed partial class CoreApi
         try
         {
             var (index, _) = await Installer.ScanCatalogPackagesAsync(null, null, Ct);
-            if (source != null)
+            if (source != null && (source.LastSyncedAtMs != index.UpdatedAtMs || source.LastError != null))
             {
                 await CacheIndex(source, index);
             }
@@ -67,7 +67,7 @@ internal sealed partial class CoreApi
             var bytes = await LocalBytes(path);
             using var stream = new MemoryStream(bytes, false);
             HpkgPackageInstaller.ParseAndVerifyArchiveStructure(stream);
-            return Results.File(bytes, "application/octet-stream", name);
+            return Results.File(bytes, "application/octet-stream", name, enableRangeProcessing: true);
         }
         catch (Exception ex) when (ex is HpkgInstallException or IOException or InvalidDataException or UnauthorizedAccessException)
         {
@@ -82,15 +82,19 @@ internal sealed partial class CoreApi
     /// <returns>软件源列表</returns>
     private Task<List<(PackageSourceDto Source, HarborRepositoryIndexDto? Index)>> LoadSources(string? id = null) =>
         db.QueryListAsync("""
-            SELECT id,name,kind,url,enabled,is_builtin,last_synced_at_ms,last_error,created_at_ms,updated_at_ms,cached_index_json
+            SELECT id,name,kind,url,enabled,is_builtin,last_synced_at_ms,last_error,created_at_ms,updated_at_ms,cached_index_json,
+                index_key_id,EXISTS(SELECT 1 FROM trusted_publishers WHERE key_id=index_key_id)
             FROM package_sources WHERE $id IS NULL OR id=$id ORDER BY is_builtin DESC,name,id
             """, r =>
         {
             var index = r.GetNullableString(10) is { } json
                 ? JsonSerializer.Deserialize(json, KernelJsonContext.Default.HarborRepositoryIndexDto) : null;
+            var pin = r.GetNullableString(11);
+            var verified = pin != null && r.GetBoolean(12) && index?.IndexDigest != null && index.ExpiresAtMs > Now;
+            var usable = pin == null || verified;
             return (new PackageSourceDto(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3),
                 r.GetBoolean(4), r.GetBoolean(5), r.GetNullableInt64(6), r.GetNullableString(7),
-                index?.Packages.Length ?? 0, r.GetInt64(8), r.GetInt64(9)), index);
+                usable ? index?.Packages.Length ?? 0 : 0, r.GetInt64(8), r.GetInt64(9), pin, verified, index?.ExpiresAtMs), index);
         }, p => p.AddWithValue("$id", (object?)id ?? DBNull.Value), Ct);
 
     /// <summary>
@@ -103,25 +107,37 @@ internal sealed partial class CoreApi
     {
         if (string.IsNullOrWhiteSpace(input.Name) || input.Name.Length > 128 || string.IsNullOrWhiteSpace(input.Url) ||
             input.Url.Length > 2048 || input.Url.Contains('\0') || input.Kind is not ("local" or "http") ||
-            (input.Kind == "http" ? !WebUrl(input.Url) :
+            (input.Kind == "http" ? !WebUrl(input.Url) || input.Url.Contains('#') :
                 input.Url != "local://package-repo" && !Path.IsPathFullyQualified(input.Url)))
         {
             return Error();
         }
 
+        if (input.IndexKeyId != null && (input.Url == "local://package-repo" ||
+            await RepositoryPublicKey(input.IndexKeyId) == null))
+        {
+            return Error(400, "hpkg_untrusted_publisher");
+        }
+
+        if (id != null && input.IndexKeyId == null && (await LoadSources(id)).SingleOrDefault().Source?.IndexKeyId != null)
+        {
+            return Error(409, "package_source_failed");
+        }
+
         var key = AuditTarget = id ?? NewId();
         var changed = await db.ExecuteWriteAsync(id == null ? """
-            INSERT INTO package_sources(id,name,kind,url,enabled,created_at_ms,updated_at_ms)
-            VALUES($id,$name,$kind,$url,$enabled,$now,$now)
+            INSERT INTO package_sources(id,name,kind,url,enabled,created_at_ms,updated_at_ms,index_key_id)
+            VALUES($id,$name,$kind,$url,$enabled,$now,$now,$pin)
             """ : """
-            UPDATE package_sources SET name=$name,kind=$kind,url=$url,enabled=$enabled,updated_at_ms=$now,
-                cached_index_json=CASE WHEN kind=$kind AND url=$url THEN cached_index_json END,
-                last_synced_at_ms=CASE WHEN kind=$kind AND url=$url THEN last_synced_at_ms END,last_error=NULL
-            WHERE id=$id AND (is_builtin=0 OR (kind=$kind AND url=$url))
+            UPDATE package_sources SET name=$name,kind=$kind,url=$url,enabled=$enabled,updated_at_ms=max(updated_at_ms+1,$now),index_key_id=$pin,
+                cached_index_json=CASE WHEN kind=$kind AND url=$url AND index_key_id IS $pin THEN cached_index_json END,
+                last_synced_at_ms=CASE WHEN kind=$kind AND url=$url AND index_key_id IS $pin THEN last_synced_at_ms END,last_error=NULL
+            WHERE id=$id AND (index_key_id IS NULL OR $pin IS NOT NULL) AND (is_builtin=0 OR (kind=$kind AND url=$url AND $pin IS NULL))
             """, p =>
         {
             p.AddWithValue("$id", key);
             p.AddWithValue("$name", input.Name.Trim());
+            p.AddWithValue("$pin", (object?)input.IndexKeyId ?? DBNull.Value);
             p.AddWithValue("$kind", input.Kind);
             p.AddWithValue("$url", input.Url);
             p.AddWithValue("$enabled", input.Enabled);
@@ -165,11 +181,12 @@ internal sealed partial class CoreApi
     }
 
     /// <summary>
-    /// 限制本地包大小并拒绝符号链接
+    /// 限制本地索引, 图标和软件包大小并拒绝符号链接
     /// </summary>
     /// <param name="path">本地文件路径</param>
-    /// <returns>本地包字节</returns>
-    private async Task<byte[]> LocalBytes(string path)
+    /// <param name="limit">当前资源的最大字节数</param>
+    /// <returns>本地资源字节</returns>
+    private async Task<byte[]> LocalBytes(string path, int limit = PackageLimit)
     {
         if (!File.Exists(path) || File.ResolveLinkTarget(path, false) != null)
         {
@@ -177,70 +194,15 @@ internal sealed partial class CoreApi
         }
 
         await using var file = File.OpenRead(path);
-        if (file.Length > PackageLimit)
+        var length = file.Length;
+        if (length > limit)
         {
             throw new InvalidDataException();
         }
 
-        var bytes = new byte[file.Length];
+        var bytes = new byte[length];
         await file.ReadExactlyAsync(bytes, Ct);
         return bytes;
-    }
-
-    /// <summary>
-    /// 相对于索引解析下载地址并限制协议
-    /// </summary>
-    /// <param name="source">软件源</param>
-    /// <param name="item">索引条目</param>
-    /// <returns>下载地址</returns>
-    private static Uri PackageUri(PackageSourceDto source, HarborRepositoryPackageItemDto item)
-    {
-        var link = string.IsNullOrWhiteSpace(item.DownloadUrl) ? Uri.EscapeDataString(item.FileName) : item.DownloadUrl;
-        if (!Uri.TryCreate(new Uri(source.Url), link, out var url) || !WebUrl(url.AbsoluteUri))
-        {
-            throw new InvalidDataException();
-        }
-
-        return url;
-    }
-
-    /// <summary>
-    /// 读取并规范化远端索引
-    /// </summary>
-    /// <param name="source">软件源</param>
-    /// <returns>已验证的索引</returns>
-    private async Task<HarborRepositoryIndexDto> RemoteIndex(PackageSourceDto source)
-    {
-        var bytes = await DownloadBytes(new Uri(source.Url), 4 * 1024 * 1024);
-        var index = JsonSerializer.Deserialize(bytes, KernelJsonContext.Default.HarborRepositoryIndexDto);
-        if (index is not { SchemaVersion: 1, Packages: not null })
-        {
-            throw new InvalidDataException();
-        }
-
-        var ids = new HashSet<(string, string)>();
-        for (var i = 0; i < index.Packages.Length; i++)
-        {
-            var item = index.Packages[i];
-            if (item == null || !HpkgPackageInstaller.ValidPackageName(item.FileName) || string.IsNullOrWhiteSpace(item.AppId) ||
-                string.IsNullOrWhiteSpace(item.Version) || !ids.Add((item.AppId, item.Version)) ||
-                string.IsNullOrWhiteSpace(item.Name) || string.IsNullOrWhiteSpace(item.PublisherKeyId) ||
-                item.SizeBytes is < 0 or > PackageLimit ||
-                (item.Sha256 is { Length: > 0 } hash && (hash.Length != 64 || !hash.All(char.IsAsciiHexDigit))) ||
-                item.AptDependencies?.Any(d => d == null || !HostAptDependencyProbe.IsValidSpec(d.Package, d.MinVersion)) == true ||
-                !HpkgPackageInstaller.ValidExtensions(item.Widgets, item.FileHandlers))
-            {
-                throw new InvalidDataException();
-            }
-
-            index.Packages[i] = item with
-            {
-                DownloadUrl = PackageUri(source, item).AbsoluteUri, Capabilities = item.Capabilities ?? [],
-                AptDependencies = item.AptDependencies ?? [], Widgets = item.Widgets ?? [], FileHandlers = item.FileHandlers ?? []
-            };
-        }
-
-        return index;
     }
 
     /// <summary>
@@ -256,7 +218,7 @@ internal sealed partial class CoreApi
         return await db.ExecuteWriteAsync("""
             UPDATE package_sources SET cached_index_json=coalesce($json,cached_index_json),
                 last_synced_at_ms=CASE WHEN $json IS NULL THEN last_synced_at_ms ELSE $now END,
-                last_error=CASE WHEN $json IS NULL THEN 'package_source_failed' END,updated_at_ms=$now
+                last_error=CASE WHEN $json IS NULL THEN 'package_source_failed' END,updated_at_ms=max(updated_at_ms+1,$now)
             WHERE id=$id AND kind=$kind AND url=$url AND updated_at_ms=$previous
             """, p =>
         {
@@ -285,7 +247,7 @@ internal sealed partial class CoreApi
     private async Task<IResult> RefreshSource()
     {
         AuditTarget = SourceId;
-        var source = (await LoadSources(SourceId)).SingleOrDefault().Source;
+        var (source, previous) = (await LoadSources(SourceId)).SingleOrDefault();
         if (source == null)
         {
             return Error(404, "not_found");
@@ -293,8 +255,7 @@ internal sealed partial class CoreApi
 
         try
         {
-            var index = source.Kind == "http" ? await RemoteIndex(source) :
-                (await Installer.ScanCatalogPackagesAsync(source.Url == "local://package-repo" ? null : source.Url, null, Ct)).Index;
+            var index = await ReadSourceIndex(source, previous);
             if (!await CacheIndex(source, index))
             {
                 return Error(409, "package_source_failed");
@@ -313,8 +274,9 @@ internal sealed partial class CoreApi
     /// 按启用的软件源和明确版本获取归档并校验摘要
     /// </summary>
     /// <param name="input">安装请求</param>
+    /// <param name="downloadOnly">只传输远端归档的下一个分片</param>
     /// <returns>安装结果</returns>
-    private async Task<IResult> InstallSource(InstallSourcePackageInput input)
+    private async Task<IResult> InstallSource(InstallSourcePackageInput input, bool downloadOnly = false)
     {
         if (string.IsNullOrWhiteSpace(input.SourceId) || string.IsNullOrWhiteSpace(input.Version) || string.IsNullOrWhiteSpace(input.AppId))
         {
@@ -326,12 +288,13 @@ internal sealed partial class CoreApi
         {
             try
             {
-                index = (await Installer.ScanCatalogPackagesAsync(
-                    source.Url == "local://package-repo" ? null : source.Url, null, Ct)).Index;
+                index = await ReadSourceIndex(source);
                 if (!await CacheIndex(source, index))
                 {
                     return Error(409, "package_source_failed");
                 }
+
+                (source, index) = (await LoadSources(input.SourceId)).SingleOrDefault();
             }
             catch (Exception ex) when (SourceFailure(ex))
             {
@@ -339,27 +302,46 @@ internal sealed partial class CoreApi
             }
         }
 
-        var item = index?.Packages.FirstOrDefault(p => p.AppId == input.AppId && p.Version == input.Version);
-        if (source is not { Enabled: true } || item == null || !HpkgPackageInstaller.ValidPackageName(item.FileName))
+        var item = index?.Packages.FirstOrDefault(p => p.AppId == input.AppId && p.Version == input.Version &&
+            (input.PublisherKeyId == null || p.PublisherKeyId == input.PublisherKeyId) &&
+            (input.Sha256 == null || string.Equals(input.Sha256, p.Sha256, StringComparison.OrdinalIgnoreCase)));
+        if (source is not { Enabled: true } || source.IndexKeyId != null && !source.IndexVerified ||
+            downloadOnly && (source.Kind != "http" || input.PublisherKeyId == null || input.Sha256 == null) ||
+            item == null || !HpkgPackageInstaller.ValidPackageName(item.FileName))
         {
             return Error(404, "not_found");
         }
 
-        byte[] bytes;
+        SourceDownloadDto? progress = null;
+        byte[]? bytes;
         try
         {
-            bytes = source.Kind == "http" ? await DownloadBytes(PackageUri(source, item), PackageLimit) :
-                await LocalBytes(Path.Combine(source.Url == "local://package-repo" ? options.PackagesCatalogDirectory : source.Url,
-                    item.FileName));
+            if (item.SizeBytes is <= 0 or > PackageLimit || item.Sha256 is not { Length: 64 })
+            {
+                return Error(400, "hpkg_invalid_package");
+            }
+
+            if (source.Kind == "http")
+            {
+                (progress, bytes) = await DownloadArchive(source, item, downloadOnly);
+                if (progress == null)
+                {
+                    return Error(400, "hpkg_invalid_package");
+                }
+            }
+            else
+            {
+                var link = item.DownloadUrl ?? Uri.EscapeDataString(item.FileName);
+                bytes = await LocalBytes(SourcePath(source, link), (int)item.SizeBytes);
+            }
         }
         catch (Exception ex) when (SourceFailure(ex))
         {
             return Error(502, "package_source_failed");
         }
 
-        if ((item.SizeBytes > 0 && item.SizeBytes != bytes.Length) ||
-            (!string.IsNullOrEmpty(item.Sha256) && !string.Equals(item.Sha256, Convert.ToHexStringLower(SHA256.HashData(bytes)),
-                StringComparison.OrdinalIgnoreCase)))
+        if (!downloadOnly && (bytes == null || item.SizeBytes != bytes.Length ||
+            !string.Equals(item.Sha256, Convert.ToHexStringLower(SHA256.HashData(bytes)), StringComparison.OrdinalIgnoreCase)))
         {
             return Error(400, "hpkg_invalid_package");
         }
@@ -374,8 +356,24 @@ internal sealed partial class CoreApi
             return Error(403, "sudo_elevation_required");
         }
 
-        using var stream = new MemoryStream(bytes, false);
-        return await ExecuteInstallStreamAsync(stream, input.GrantedCapabilities ?? [], input.AutoInstallAptDependencies, item);
+        // 下载期间管理员可能撤销软件源或替换同版本归档, 只继续安装当前仍被列出的选择
+        var (current, latest) = (await LoadSources(input.SourceId)).SingleOrDefault();
+        if (current is not { Enabled: true } || current.Kind != source.Kind || current.Url != source.Url ||
+            current.IndexKeyId != source.IndexKeyId || current.IndexKeyId != null && !current.IndexVerified ||
+            latest?.Packages.Any(p => p.AppId == item.AppId && p.Version == item.Version &&
+                p.PublisherKeyId == item.PublisherKeyId && p.Sha256 == item.Sha256) != true)
+        {
+            return Error(409, "package_source_failed");
+        }
+
+        if (downloadOnly)
+        {
+            return Results.Json(progress, KernelJsonContext.Default.SourceDownloadDto);
+        }
+
+        using var stream = new MemoryStream(bytes!, false);
+        return await ExecuteInstallStreamAsync(stream, input.GrantedCapabilities ?? [], input.AutoInstallAptDependencies,
+            item, input.AllowDowngrade, input.ExpectedUpdatedAtMs);
     }
 
     /// <summary>
@@ -394,7 +392,7 @@ internal sealed partial class CoreApi
         for (var i = 0; i < sources.Count; i++)
         {
             var (source, index) = sources[i];
-            if (!source.Enabled)
+            if (!source.Enabled || (source.IndexKeyId != null && !source.IndexVerified))
             {
                 continue;
             }
@@ -405,7 +403,7 @@ internal sealed partial class CoreApi
                 try
                 {
                     (index, trusted) = await Installer.ScanCatalogPackagesAsync(null, publishers, Ct);
-                    if (await CacheIndex(source, index))
+                    if ((source.LastSyncedAtMs != index.UpdatedAtMs || source.LastError != null) && await CacheIndex(source, index))
                     {
                         sources[i] = (source with
                         {
@@ -435,7 +433,7 @@ internal sealed partial class CoreApi
             var (source, item, trusted) = entry;
             var text = item.Locales?.GetValueOrDefault(locale);
             var url = source.IsBuiltin ? "/api/system/apps/local-repo/" + Uri.EscapeDataString(item.FileName) :
-                source.Kind == "http" ? item.DownloadUrl : null;
+                item.DownloadUrl;
             var isTrusted = source.IsBuiltin && source.Kind == "local"
                 ? trusted
                 : publishers.ContainsKey(item.PublisherKeyId);
@@ -443,7 +441,8 @@ internal sealed partial class CoreApi
                 text?.Description ?? item.Description, item.Version, item.Icon, item.HasBackend, item.PublisherKeyId,
                 isTrusted, item.Capabilities, HpkgPackageInstaller.ResolveMappedAptStatuses(item.AptDependencies, lookup),
                 versions.GetValueOrDefault(item.AppId), source.Id, source.Name, url, item.SizeBytes, item.Sha256,
-                item.Widgets, item.FileHandlers, SystemPackageWhitelist.IsSystemPackage(item.AppId));
+                item.Widgets, item.FileHandlers, SystemPackageWhitelist.IsSystemPackage(item.AppId),
+                CatalogIcon(source, item), trusted);
         }).OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ThenByDescending(p => p.Version, StringComparer.Ordinal).ToArray();
     }
 }

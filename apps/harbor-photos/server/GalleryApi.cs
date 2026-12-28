@@ -68,6 +68,41 @@ internal static partial class GalleryApi
     }
 
     /// <summary>
+    /// 在同一页内有限重试临时过载, 任一目录仍不可核权时抛出错误并保留原游标
+    /// </summary>
+    /// <param name="rows">私库筛选后的候选版本</param>
+    /// <param name="check">文件服务对单个来源的实时核权</param>
+    /// <param name="ct">浏览请求中止信号</param>
+    /// <returns>通过核权的媒体和整页核权重试次数</returns>
+    internal static async Task<(JsonArray Items, int Retries)> CheckPageAsync(List<JsonObject> rows,
+        Func<string, JsonArray, CancellationToken, Task<JsonArray>> check, CancellationToken ct)
+    {
+        var approved = new HashSet<(string Source, string Key)>();
+        var retries = 0;
+        foreach (var group in rows.GroupBy(row => row["source"]!.ToString()))
+        {
+            for (var attempt = 0; ; attempt++)
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    var keys = new JsonArray([.. group.Select(row => row["key"]!.DeepClone())]);
+                    var visible = await check(group.Key, keys, ct);
+                    approved.UnionWith(visible.Select(key => (group.Key, key!.ToString())));
+                    break;
+                }
+                catch (HarborSdkException ex) when (attempt < 2 && ex.StatusCode is 408 or 429 or 500 or 502 or 503 or 504)
+                {
+                    retries++;
+                    await Task.Delay(100 << attempt, ct);
+                }
+            }
+        }
+        var media = new JsonArray([.. rows.Where(row => approved.Contains((row["source"]!.ToString(), row["key"]!.ToString())))]);
+        return (media, retries);
+    }
+
+    /// <summary>
     /// 注册仅限有效在途身份的浏览与管理接口
     /// </summary>
     /// <param name="app">应用主机</param>
@@ -92,30 +127,20 @@ internal static partial class GalleryApi
             var grants = await sources.ListAsync(ct);
             var page = await store.PageAsync(account, ctx.Request.Query["cursor"], grants, ct,
                 ctx.Request.Query["review"] == "1");
-            var approved = new HashSet<string>();
-            var skipped = 0;
-            foreach (var group in page.Rows.GroupBy(row => row["source"]!.ToString()))
+            var (media, retries) = await CheckPageAsync(page.Rows, async (source, keys, token) =>
             {
-                try
-                {
-                    var keys = new JsonArray([.. group.Select(row => row["key"]!.DeepClone())]);
-                    using var input = new StringContent(new JsonObject { ["keys"] = keys }.ToJsonString(), Encoding.UTF8, "application/json");
-                    using var response = await sdk.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Post,
-                        $"check/{group.Key}", input, ct: ct);
-                    var visible = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct))!["keys"]!.AsArray();
-                    approved.UnionWith(visible.Select(key => group.Key + key!.ToString()));
-                }
-                catch (HarborSdkException)
-                {
-                    skipped++;
-                }
-            }
+                using var input = new StringContent(new JsonObject { ["keys"] = keys }.ToJsonString(), Encoding.UTF8, "application/json");
+                using var response = await sdk.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Post,
+                    $"check/{source}", input, ct: token);
+                return JsonNode.Parse(await response.Content.ReadAsStringAsync(token))!["keys"]!.AsArray();
+            }, ct);
             if (!JsonNode.DeepEquals(grants, await sources.ListAsync(ct)))
             {
                 return Results.Conflict();
             }
-            var media = new JsonArray([.. page.Rows.Where(x => approved.Contains(x["source"]!.ToString() + x["key"]!.ToString()))]);
-            return Results.Json(new JsonObject { ["items"] = media, ["albums"] = new JsonArray([.. albums]), ["skipped"] = skipped,
+            return Results.Json(new JsonObject { ["items"] = media, ["albums"] = new JsonArray([.. albums]), ["skipped"] = 0,
+                ["candidates"] = page.Rows.Count, ["approved"] = media.Count, ["filtered"] = page.Rows.Count - media.Count,
+                ["checkRetries"] = retries,
                 ["displayFilter"] = ctx.Request.Query.ContainsKey("cursor") ? null : await store.DisplayFilterAsync(account, null, ct),
                 ["next"] = page.Next }, PhotoJson.Default.JsonObject);
         });
@@ -128,6 +153,26 @@ internal static partial class GalleryApi
         app.MapPost("/appearance", async (HttpContext ctx, CancellationToken ct) =>
             await store.AppearanceAsync(Account(ctx), await InputAsync(ctx), ct) == 1
                 ? Results.NoContent() : Results.Conflict());
+        app.MapGet("/scene-labels", () => Results.Json(SceneLabels.Options(), PhotoJson.Default.JsonArray));
+        app.MapPost("/scene-feedback", async (HttpContext ctx, CancellationToken ct) =>
+        {
+            var input = await InputAsync(ctx);
+            var source = input["source"]?.ToString() ?? "";
+            var key = input["key"]?.ToString() ?? "";
+            var path = Media(source, key);
+            var account = Account(ctx);
+            var grants = await sources.ListAsync(ct);
+            if (!grants.Any(g => g!["id"]?.ToString() == source && g["account"]?.GetValue<long>() == account &&
+                g["media"]?.GetValue<bool>() == true && g["derive"]?.GetValue<bool>() == true &&
+                g["preview"]?.GetValue<bool>() == true && g["expires"]?.GetValue<long>() > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()))
+            {
+                throw new UnauthorizedAccessException();
+            }
+            using var verified = await sdk.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Get, path + "info", ct: ct);
+            var count = await store.CorrectSceneAsync(account, source, key, input["label"]?.ToString() ?? "",
+                input["decision"]?.GetValue<int>() ?? throw new ArgumentException(), ct);
+            return count > 0 ? Results.NoContent() : Results.Conflict();
+        });
         app.MapPost("/organize", async (HttpContext ctx, CancellationToken ct) =>
         {
             var input = await InputAsync(ctx);

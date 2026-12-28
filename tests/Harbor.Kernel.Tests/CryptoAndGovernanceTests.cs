@@ -508,8 +508,10 @@ public sealed class CryptoAndGovernanceTests
             // 模拟原子移动完成后未收到回执, 再次提交只能确认而不能改写
             await coreDb.ExecuteWriteAsync("UPDATE governance_consent_tickets SET status='executing' WHERE id=$id",
                 p => p.AddWithValue("$id", exportId));
+            utcNow = utcNow.AddDays(8);
             var timestamp = File.GetLastWriteTimeUtc(target);
-            Assert.True(await service.ExecuteExportAsync(exportId, 11, export, tempDir, default));
+            Assert.True(await service.ExecuteExportAsync(exportId, 11, export, tempDir, default,
+                _ => throw new InvalidOperationException()));
             Assert.Equal(timestamp, File.GetLastWriteTimeUtc(target));
             await coreDb.ExecuteWriteAsync("UPDATE governance_consent_tickets SET status='executing' WHERE id=$id",
                 p => p.AddWithValue("$id", exportId));

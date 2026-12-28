@@ -1,8 +1,9 @@
+import { sceneOf } from "./scene-colors.mjs";
 // Worker receives a length-prefixed metadata sample and a downscaled PPM on stdin.
 // No file paths, account identifiers or SDK credentials enter the decoder.
 import { readFileSync, writeFileSync } from "node:fs";
 import { parse } from "./exif.mjs";
-import { needsReview } from "./face-quality.mjs";
+import { describeFace } from "./face-quality.mjs";
 
 let bundle;
 async function loadBundle() {
@@ -77,32 +78,7 @@ async function analyze(raw, options) {
   const pixels = raw.subarray(end + header[0].length);
   if (!width || !height || width > 1024 || height > 1024 || pixels.length !== width * height * 3)
     throw Error("invalid pixel count");
-  if (options.has("scene")) {
-    let dark = 0,
-      green = 0,
-      sky = 0,
-      warm = 0;
-    for (let i = 0; i < pixels.length; i += 3) {
-      const r = pixels[i],
-        g = pixels[i + 1],
-        b = pixels[i + 2];
-      if (r + g * 2 + b < 260) dark++;
-      if (b > 145 && b > r * 1.28 && b > g * 1.04 && i < pixels.length * 0.55) sky++;
-      if (g > 75 && g > r * 1.16 && g > b * 1.04) green++;
-      if (r > 160 && r > g * 1.25 && g > b * 1.12) warm++;
-    }
-    const n = width * height;
-    result.scene =
-      dark > n * 0.55
-        ? "night"
-        : green > n * 0.25
-          ? "green"
-          : sky > n * 0.18
-            ? "sky"
-            : warm > n * 0.25
-              ? "warm"
-              : "other";
-  }
+  if (options.has("scene")) result.scene = sceneOf(pixels, 3);
   if (options.has("people")) {
     const ssd = options.has("ssd");
     const { tf, detectAllFaces, TinyFaceDetectorOptions, SsdMobilenetv1Options } = await detector(ssd);
@@ -119,18 +95,11 @@ async function analyze(raw, options) {
       const benchmark = options.has("benchmark");
       result.faces = detections
         .slice(0, benchmark ? 32 : 16)
-        .map(({ descriptor, detection: { box, score } }) => {
-          const size = Math.min(width, height, Math.max(box.width, box.height) * 1.75);
-          const x = Math.max(0, Math.min(width - size, box.x + (box.width - size) / 2));
-          const y = Math.max(0, Math.min(height - size, box.y + (box.height - size) / 2));
-          return {
-            ...(benchmark
-              ? { box: [box.x / width, box.y / height, box.width / width, box.height / height] }
-              : {}),
-            descriptor: Array.from(descriptor),
-            review: needsReview({ box, score }, pixels, width, height, 3),
-            crop: [x / width, y / height, size / width, size / height],
-          };
+        .flatMap((face) => {
+          const marks = describeFace(face, pixels, width, height, 3);
+          if (!benchmark || !marks.length) return marks;
+          const { box } = face.detection;
+          return [{ ...marks[0], box: [box.x / width, box.y / height, box.width / width, box.height / height] }];
         });
       if (benchmark) result.peakKiB = process.resourceUsage().maxRSS;
     } finally {

@@ -118,3 +118,39 @@ export function useIndexDraft(state: Ref<IndexSettings>) {
   }
   return { draft, dirty, valid, validQuota, receive, changes, lastRead };
 }
+
+// 诊断信息来自本次服务进程。白名单确保未知字段不会进入界面或保存请求。
+export function pipelineStats(settings: unknown) {
+  if (!isRecord(settings) || !isRecord(settings.pipeline)) return;
+  const source = settings.pipeline;
+  const count = (entry: unknown, key: string) => {
+    const value = isRecord(entry) ? entry[key] : undefined;
+    return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
+  };
+  const permit = source.permitPause;
+  const stats = (key: string) => {
+    const row = source[key];
+    const attempts = count(row, "attempts");
+    return {
+      attempts,
+      averageMs: attempts ? Math.round(count(row, "workMs") / attempts) : 0,
+      committed: count(row, "committed"),
+      cancelled: count(row, "cancelled"),
+      starts: count(row, "modelStarts"),
+      reused: count(row, "modelReuses"),
+    };
+  };
+  return {
+    blocked: isRecord(permit) && permit.active === true,
+    pauses: count(permit, "count"),
+    seconds: Math.round(count(permit, "ms") / 1000),
+    stage: {
+      privacy: stats("privacy"),
+      thumbs: stats("thumbnail"),
+      classified: stats("classification"),
+      details: stats("details"),
+      semantic: stats("semantic"),
+      ocr: stats("ocr"),
+    },
+  };
+}

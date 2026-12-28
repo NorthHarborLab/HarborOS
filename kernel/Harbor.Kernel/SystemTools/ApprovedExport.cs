@@ -70,7 +70,8 @@ internal sealed partial class GovernanceService
         var claim = await coreDb.QuerySingleOrDefaultAsync("""
             SELECT status FROM governance_consent_tickets WHERE id=$id AND operation_digest=$digest
               AND requested_by_account_id=$actor AND operation_kind='export.create'
-              AND status IN ('approved','executing') AND expires_at_ms>$now
+              AND ((status='approved' AND expires_at_ms>$now) OR
+                   (status='executing' AND EXISTS(SELECT 1 FROM export_receipts WHERE ticket=$id AND rolled_back=0)))
             """, r => r.GetString(0), p =>
         {
             p.AddWithValue("$id", ticket);
@@ -171,9 +172,16 @@ internal sealed partial class GovernanceService
                 File.Delete(temp);
             }
         }
-        else if (!File.Exists(target) || !string.Equals(await File.ReadAllTextAsync(target, ct), input.Content, StringComparison.Ordinal))
+        else
         {
-            return false;
+            // 过期后只允许比对已认领结果, 不再调用计费委托或写入文件
+            var info = new FileInfo(target);
+            var expected = Encoding.UTF8.GetBytes(input.Content);
+            if (!info.Exists || info.LinkTarget is not null || info.Length != expected.Length ||
+                !(await File.ReadAllBytesAsync(target, ct)).AsSpan().SequenceEqual(expected))
+            {
+                return false;
+            }
         }
 
         var recorded = await coreDb.ExecuteWriteAsync("""

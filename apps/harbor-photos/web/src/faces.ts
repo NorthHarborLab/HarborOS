@@ -1,4 +1,4 @@
-import { needsReview } from "./face-quality.mjs";
+import { describeFace } from "./face-quality.mjs";
 import {
   nets,
   tf,
@@ -50,15 +50,7 @@ export async function descriptors(canvas: HTMLCanvasElement, ssd = false) {
     .withFaceDescriptors();
   if (!faces.length) return [];
   const pixels = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data;
-  return faces.slice(0, 16).map(({ descriptor, detection: { box, score } }) => {
-    const { width, height } = canvas;
-    const size = Math.min(width, height, Math.max(box.width, box.height) * 1.75);
-    const x = Math.max(0, Math.min(width - size, box.x + (box.width - size) / 2));
-    const y = Math.max(0, Math.min(height - size, box.y + (box.height - size) / 2));
-    return {
-      descriptor: Array.from(descriptor),
-      review: needsReview({ box, score }, pixels, width, height, 4),
-      crop: [x / width, y / height, size / width, size / height],
-    };
-  });
+  return faces
+    .slice(0, 16)
+    .flatMap((face) => describeFace(face, pixels, canvas.width, canvas.height, 4));
 }

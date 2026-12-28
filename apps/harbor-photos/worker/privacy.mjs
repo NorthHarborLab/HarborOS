@@ -3,17 +3,17 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import ort from "./ort/dist/index.js";
 
-const model = await ort.InferenceSession.create(
-  fileURLToPath(new URL("./320n.onnx", import.meta.url)),
-  {
-    executionProviders: ["cpu"],
-    intraOpNumThreads: 1,
-    interOpNumThreads: 1,
-  },
-);
-
+let model;
 async function inspect(ppm, flags = 0) {
   if (flags !== 0) throw Error("flags");
+  model ??= await ort.InferenceSession.create(
+    fileURLToPath(new URL("./320n.onnx", import.meta.url)),
+    {
+      executionProviders: ["cpu"],
+      intraOpNumThreads: 1,
+      interOpNumThreads: 1,
+    },
+  );
   const header = /^P6\n(\d+) (\d+)\n255\n/.exec(ppm.toString("ascii", 0, 32));
   if (!header) throw Error("frame");
   const w = Number(header[1]),

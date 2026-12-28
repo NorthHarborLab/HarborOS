@@ -83,6 +83,8 @@ public sealed record InstalledAppDto(
 /// <param name="Widgets">小组件列表</param>
 /// <param name="FileHandlers">文件处理器列表</param>
 /// <param name="IsSystemPackage">是否为系统基础软件包更新包</param>
+/// <param name="IconUrl">同源仓库图标地址, 缺失时使用清单图标</param>
+/// <param name="SignatureVerified">该版本归档是否已由本机验签, 仅信任发布者不代表已经验签</param>
 public sealed record StoreCatalogPackageDto(
     string PackageFileName,
     string AppId,
@@ -103,7 +105,9 @@ public sealed record StoreCatalogPackageDto(
     string? Sha256,
     HarborWidgetDefinition[] Widgets,
     HarborFileHandlerDefinition[] FileHandlers,
-    bool IsSystemPackage = false);
+    bool IsSystemPackage = false,
+    string? IconUrl = null,
+    bool SignatureVerified = false);
 
 /// <summary>
 /// 描述受信任的 .hpkg 发布者 ECDSA P-256 公钥记录 DTO
@@ -174,11 +178,15 @@ public sealed record HpkgPreflightResponse(
 /// <param name="ContentBase64">归档字节 Base64 文本</param>
 /// <param name="GrantedCapabilities">安装时批准授予的系统 SDK 能力列表</param>
 /// <param name="AutoInstallAptDependencies">当宿主机缺少所需 APT 依赖或版本偏低时是否自动执行 APT 安装升级</param>
+/// <param name="AllowDowngrade">用户已确认按此归档回退版本</param>
+/// <param name="ExpectedUpdatedAtMs">审阅时软件更新时间, 零表示预期未安装</param>
 public sealed record InstallHpkgUploadInput(
     string FileName,
     string ContentBase64,
     string[] GrantedCapabilities,
-    bool AutoInstallAptDependencies = true);
+    bool AutoInstallAptDependencies = true,
+    bool AllowDowngrade = false,
+    long? ExpectedUpdatedAtMs = null);
 
 /// <summary>
 /// 描述从软件源目录一键安装指定 .hpkg 文件请求
@@ -186,10 +194,14 @@ public sealed record InstallHpkgUploadInput(
 /// <param name="PackageFileName">软件源目录中的 .hpkg 文件名</param>
 /// <param name="GrantedCapabilities">安装时批准授予的系统 SDK 能力列表</param>
 /// <param name="AutoInstallAptDependencies">当宿主机缺少所需 APT 依赖或版本偏低时是否自动执行 APT 安装升级</param>
+/// <param name="AllowDowngrade">用户已确认按此归档回退版本</param>
+/// <param name="ExpectedUpdatedAtMs">审阅时软件更新时间, 零表示预期未安装</param>
 public sealed record InstallCatalogHpkgInput(
     string PackageFileName,
     string[] GrantedCapabilities,
-    bool AutoInstallAptDependencies = true);
+    bool AutoInstallAptDependencies = true,
+    bool AllowDowngrade = false,
+    long? ExpectedUpdatedAtMs = null);
 
 /// <summary>
 /// 描述更新已安装软件的启用状态与系统 SDK 能力开关请求
@@ -230,6 +242,9 @@ public sealed record TrustPublisherInput(
 /// <param name="PackageCount">软件包数量</param>
 /// <param name="CreatedAtMs">创建时间</param>
 /// <param name="UpdatedAtMs">更新时间</param>
+/// <param name="IndexKeyId">管理员指定的索引签名密钥</param>
+/// <param name="IndexVerified">缓存的索引签名当前是否有效</param>
+/// <param name="IndexExpiresAtMs">索引过期时间</param>
 public sealed record PackageSourceDto(
     string Id,
     string Name,
@@ -241,7 +256,10 @@ public sealed record PackageSourceDto(
     string? LastError,
     int PackageCount,
     long CreatedAtMs,
-    long UpdatedAtMs);
+    long UpdatedAtMs,
+    string? IndexKeyId = null,
+    bool IndexVerified = false,
+    long? IndexExpiresAtMs = null);
 
 /// <summary>
 /// 新增或更新软件源的请求
@@ -250,11 +268,13 @@ public sealed record PackageSourceDto(
 /// <param name="Kind">软件源类型</param>
 /// <param name="Url">软件源地址</param>
 /// <param name="Enabled">是否启用</param>
+/// <param name="IndexKeyId">管理员指定的索引签名密钥</param>
 public sealed record UpsertPackageSourceInput(
     string Name,
     string Kind,
     string Url,
-    bool Enabled);
+    bool Enabled,
+    string? IndexKeyId = null);
 
 /// <summary>
 /// 仓库索引中的软件包元数据
@@ -276,6 +296,7 @@ public sealed record UpsertPackageSourceInput(
 /// <param name="FileHandlers">文件处理器列表</param>
 /// <param name="Locales">多语言文本</param>
 /// <param name="Category">分类</param>
+/// <param name="IconUrl">图标地址, 相对路径以索引所在目录为基准</param>
 public sealed record HarborRepositoryPackageItemDto(
     string AppId,
     string Name,
@@ -293,7 +314,8 @@ public sealed record HarborRepositoryPackageItemDto(
     HarborWidgetDefinition[] Widgets,
     HarborFileHandlerDefinition[] FileHandlers,
     IReadOnlyDictionary<string, HarborPackageLocalizedText>? Locales,
-    string? Category);
+    string? Category,
+    string? IconUrl = null);
 
 /// <summary>
 /// 软件仓库索引
@@ -303,12 +325,18 @@ public sealed record HarborRepositoryPackageItemDto(
 /// <param name="Description">仓库说明</param>
 /// <param name="UpdatedAtMs">更新时间</param>
 /// <param name="Packages">软件包列表</param>
+/// <param name="ExpiresAtMs">索引有效期截止时间</param>
+/// <param name="EntityTag">内核保存的 HTTP 实体标签</param>
+/// <param name="IndexDigest">内核计算的原始索引摘要</param>
 public sealed record HarborRepositoryIndexDto(
     int SchemaVersion,
     string Name,
     string Description,
     long UpdatedAtMs,
-    HarborRepositoryPackageItemDto[] Packages);
+    HarborRepositoryPackageItemDto[] Packages,
+    long? ExpiresAtMs = null,
+    string? EntityTag = null,
+    string? IndexDigest = null);
 
 /// <summary>
 /// 按软件源安装指定版本
@@ -318,9 +346,25 @@ public sealed record HarborRepositoryIndexDto(
 /// <param name="Version">版本</param>
 /// <param name="GrantedCapabilities">批准能力</param>
 /// <param name="AutoInstallAptDependencies">是否自动补齐系统依赖</param>
+/// <param name="PublisherKeyId">选中版本的发布者, 防止刷新后切换到另一发布者</param>
+/// <param name="Sha256">选中归档的摘要, 用于拒绝已变更的版本</param>
+/// <param name="AllowDowngrade">用户已确认回退版本</param>
+/// <param name="ExpectedUpdatedAtMs">审阅时软件更新时间, 零表示预期未安装</param>
 public sealed record InstallSourcePackageInput(
     string SourceId,
     string AppId,
     string Version,
     string[] GrantedCapabilities,
-    bool AutoInstallAptDependencies = true);
+    bool AutoInstallAptDependencies = true,
+    string? PublisherKeyId = null,
+    string? Sha256 = null,
+    bool AllowDowngrade = false,
+    long? ExpectedUpdatedAtMs = null);
+
+/// <summary>
+/// 单个归档已持久化的传输进度
+/// </summary>
+/// <param name="DownloadedBytes">已保存字节数</param>
+/// <param name="TotalBytes">预期字节数</param>
+/// <param name="Complete">已通过摘要校验</param>
+public sealed record SourceDownloadDto(long DownloadedBytes, long TotalBytes, bool Complete);

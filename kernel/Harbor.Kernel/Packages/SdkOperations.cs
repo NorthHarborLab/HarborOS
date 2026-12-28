@@ -228,9 +228,33 @@ public sealed partial class KernelSdkSocketHost
     /// <returns>签发结果</returns>
     private async Task<IResult> IssueMcpTicketAsync(HttpContext ctx, HarborSdkContextResponse identity)
     {
-        var input = await Input(ctx, Sdk.HarborSdkMcpTicketIssueRequest).ConfigureAwait(false);
         var accountId = supervisor.ResolveAttributionAccountId(identity.AppId, ctx.Request.Headers);
-        var issued = await mcpTickets.IssueTicketAsync(identity.AppId, accountId, input, ctx.RequestAborted).ConfigureAwait(false);
+        if (!await CanUseScopedSdkAsync(ctx, identity.AppId, accountId, "mcp.tickets"))
+        {
+            return Error(ctx, 403, "access_denied");
+        }
+
+        var input = await ReadMcpAsync(ctx, Sdk.HarborSdkMcpTicketIssueRequest).ConfigureAwait(false);
+        var scope = McpTicketManager.ParseScopeOrThrow(input.ScopeJson ?? "{}");
+        var headers = ctx.Request.Headers;
+        if (input.AllowedTools is not { Count: > 0 and <= 30 } ||
+            headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken) &&
+            supervisor.BillingTask(identity.AppId, headers) != $"task:{identity.AppId}:{input.BatchId}")
+        {
+            return Error(ctx, 400, "invalid_request");
+        }
+        foreach (var name in input.AllowedTools)
+        {
+            if (McpToolCatalog.Find(name) is not { } tool ||
+                !await AuthorizeMcpAsync(ctx, identity, accountId, tool, scope, ctx.RequestAborted))
+            {
+                await auditStore.RecordAsync("mcp", "ticket.issue", $"app:{identity.AppId}", accountId > 0 ? accountId : null,
+                    "unknown", "denied", "tool_not_allowed", "unix");
+                return Error(ctx, 403, "access_denied");
+            }
+        }
+        var issued = await mcpTickets.IssueTicketAsync(identity.AppId, accountId, input, ctx.RequestAborted,
+            McpBinding(ctx, identity)).ConfigureAwait(false);
         await auditStore.RecordAsync(
             "mcp",
             "ticket.issue",
@@ -252,18 +276,24 @@ public sealed partial class KernelSdkSocketHost
     /// <returns>吊销结果</returns>
     private async Task<IResult> RevokeMcpTicketBatchAsync(HttpContext ctx, HarborSdkContextResponse identity)
     {
-        var input = await Input(ctx, Sdk.HarborSdkMcpTicketRevokeBatchRequest).ConfigureAwait(false);
+        var accountId = supervisor.ResolveAttributionAccountId(identity.AppId, ctx.Request.Headers);
+        if (!await CanUseScopedSdkAsync(ctx, identity.AppId, accountId, "mcp.tickets"))
+        {
+            return Error(ctx, 403, "access_denied");
+        }
+
+        var input = await ReadMcpAsync(ctx, Sdk.HarborSdkMcpTicketRevokeBatchRequest).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(input.BatchId))
         {
             return Error(ctx, 400, "invalid_request");
         }
 
-        var count = await mcpTickets.RevokeBatchAsync(input.BatchId, identity.AppId, ctx.RequestAborted).ConfigureAwait(false);
+        var count = await mcpTickets.RevokeBatchAsync(input.BatchId, identity.AppId, ctx.RequestAborted, accountId).ConfigureAwait(false);
         await auditStore.RecordAsync(
             "mcp",
             "ticket.revoke_batch",
             $"app:{identity.AppId}",
-            null,
+            accountId > 0 ? accountId : null,
             input.BatchId.Trim(),
             "success",
             $"revoked={count}",
@@ -280,8 +310,14 @@ public sealed partial class KernelSdkSocketHost
     /// <returns>票据状态或 404</returns>
     private async Task<IResult> GetMcpTicketStatusAsync(HttpContext ctx, HarborSdkContextResponse identity)
     {
+        var accountId = supervisor.ResolveAttributionAccountId(identity.AppId, ctx.Request.Headers);
+        if (!await CanUseScopedSdkAsync(ctx, identity.AppId, accountId, "mcp.tickets"))
+        {
+            return Error(ctx, 403, "access_denied");
+        }
+
         var ticketId = ctx.Request.RouteValues["ticketId"]?.ToString() ?? string.Empty;
-        var status = await mcpTickets.GetStatusAsync(ticketId, identity.AppId, ctx.RequestAborted).ConfigureAwait(false);
+        var status = await mcpTickets.GetStatusAsync(ticketId, identity.AppId, ctx.RequestAborted, accountId).ConfigureAwait(false);
         return status is null ? Error(ctx, 404, "ticket_not_found") : Results.Json(status, Sdk.HarborSdkMcpTicketStatusResponse);
     }
 
@@ -293,8 +329,16 @@ public sealed partial class KernelSdkSocketHost
     /// <returns>无内容响应或 404</returns>
     private async Task<IResult> RevokeMcpTicketAsync(HttpContext ctx, HarborSdkContextResponse identity)
     {
+        var accountId = supervisor.ResolveAttributionAccountId(identity.AppId, ctx.Request.Headers);
+        if (!await CanUseScopedSdkAsync(ctx, identity.AppId, accountId, "mcp.tickets"))
+        {
+            return Error(ctx, 403, "access_denied");
+        }
+
         var ticketId = ctx.Request.RouteValues["ticketId"]?.ToString() ?? string.Empty;
-        var revoked = await mcpTickets.RevokeTicketAsync(ticketId, identity.AppId, ctx.RequestAborted).ConfigureAwait(false);
+        var revoked = await mcpTickets.RevokeTicketAsync(ticketId, identity.AppId, ctx.RequestAborted, accountId).ConfigureAwait(false);
+        await auditStore.RecordAsync("mcp", "ticket.revoke", $"app:{identity.AppId}", accountId > 0 ? accountId : null,
+            revoked ? ticketId : "unknown", revoked ? "success" : "denied", "", "unix");
         return revoked ? Results.NoContent() : Error(ctx, 404, "ticket_not_found");
     }
 
@@ -306,36 +350,21 @@ public sealed partial class KernelSdkSocketHost
     /// <returns>JSON-RPC 2.0 响应</returns>
     private async Task<IResult> HandleMcpRpcAsync(HttpContext ctx, HarborSdkContextResponse identity)
     {
-        var input = await Input(ctx, Sdk.HarborSdkMcpRpcRequest).ConfigureAwait(false);
-        if (input.Method == "tools/call")
+        var accountId = supervisor.ResolveAttributionAccountId(identity.AppId, ctx.Request.Headers);
+        if (!await CanUseScopedSdkAsync(ctx, identity.AppId, accountId, "mcp.invoke"))
         {
-            var capability = input.Params?["name"]?.GetValue<string>()?.Trim() switch
-            {
-                "events.poll" or "events.publish" => "events.bus",
-                "workspace.list" or "workspace.read" => "workspace.read",
-                "tasks.list" => "tasks.write",
-                "secrets.proxy" => "secrets.proxy",
-                "host.pulse" => "host.pulse",
-                _ => null,
-            };
-            if (capability is not null && !await HasCapabilityAsync(identity.AppId, capability, ctx.RequestAborted) &&
-                !(capability == "workspace.read" && await HasCapabilityAsync(identity.AppId, "workspace.rw", ctx.RequestAborted)))
-            {
-                await auditStore.RecordAsync("sdk", "capability_denied", $"app:{identity.AppId}", null,
-                    capability, "denied", ctx.Request.Path, "unix");
-                return Error(ctx, 403, "capability_denied");
-            }
+            return Error(ctx, 403, "access_denied");
         }
 
-        var ticketHeader = ctx.Request.Headers[HarborAppHost.HeaderMcpTicket].ToString();
-        var response = await mcpGateway.HandleRpcAsync(
-            input,
-            ticketHeader,
-            identity.AppId,
-            BuildHostPulseAsync,
-            options.WorkspaceDirectory,
-            ctx.RequestAborted,
-            (account, ticket, args, ct) => SearchMediaAsync(ctx, identity, account, ticket, args, ct)).ConfigureAwait(false);
+        ctx.Response.Headers.CacheControl = "no-store";
+        var input = await ReadMcpAsync(ctx, Sdk.HarborSdkMcpRpcRequest);
+        var dispatch = new McpDispatch(McpBinding(ctx, identity),
+            (tool, scope, ct) => AuthorizeMcpAsync(ctx, identity, accountId, tool, scope, ct),
+            (call, ct) => DispatchMcpAsync(ctx, identity, call, ct),
+            (call, execute, ct) => McpProxyWriteAsync(ctx, identity, call, execute, ct));
+        var response = await mcpGateway.HandleRpcAsync(input,
+            ctx.Request.Headers[HarborAppHost.HeaderMcpTicket].ToString(), identity.AppId, BuildHostPulseAsync,
+            options.WorkspaceDirectory, ctx.RequestAborted, dispatch, accountId);
         return Results.Json(response, Sdk.HarborSdkMcpRpcResponse);
     }
 
@@ -349,6 +378,12 @@ public sealed partial class KernelSdkSocketHost
     {
         ctx.Response.Headers.CacheControl = "no-store";
         var input = await Input(ctx, Sdk.HarborSdkSecretProxyRequest).ConfigureAwait(false);
+        if (input.Method?.Trim().ToUpperInvariant() is not ("GET" or "HEAD"))
+        {
+            await auditStore.RecordAsync("sdk", "secrets.proxy", $"app:{identity.AppId}", null,
+                "external", "denied", "approval_required", "unix");
+            return Error(ctx, 403, "access_denied");
+        }
         try
         {
             var result = await secretProxy.ExecuteAsync(identity.AppId, input, scope: null, ctx.RequestAborted).ConfigureAwait(false);

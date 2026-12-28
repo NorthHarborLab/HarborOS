@@ -81,7 +81,8 @@ function cluster(images, limit, threshold, legacy) {
   const truth = new Map(),
     clusters = new Map(),
     cross = new Map(),
-    representatives = new Map();
+    representatives = new Map(),
+    accepted = new Map();
   for (const image of images) {
     const faces = image.faces.slice(0, limit);
     const pairs = pairBoxes(image.expected, faces);
@@ -93,7 +94,7 @@ function cluster(images, limit, threshold, legacy) {
     for (const [index, face] of faces.entries()) {
       const nearest = [];
       for (const [id, vectors] of representatives) {
-        const d = Math.min(...vectors.map((x) => distance(x, face.descriptor)));
+        const d = Math.min(...vectors.map((x) => distance(x.descriptor, face.descriptor)));
         if (d < 0.56) nearest.push({ id, d });
       }
       nearest.sort((a, b) => a.d - b.d);
@@ -106,8 +107,10 @@ function cluster(images, limit, threshold, legacy) {
           (!face.review && !assigned.has(first.id) && (!second || second.d - first.d > 0.04)));
       const cluster = confident ? first.id : next++;
       assigned.add(cluster);
-      if (legacy || (!face.review && (!first || confident))) newReps.push({ cluster, face });
-      else review++;
+      if (legacy || (!face.review && (!first || confident))) {
+        newReps.push({ cluster, face });
+        increment(accepted, cluster);
+      } else review++;
       const person = pairs.get(index);
       if (person === undefined) continue;
       samePerson += increment(truth, person);
@@ -118,9 +121,12 @@ function cluster(images, limit, threshold, legacy) {
     for (const { cluster, face } of newReps) {
       const prior = representatives.get(cluster) ?? [];
       if (legacy && prior.length) continue;
-      representatives.set(cluster, [face.descriptor, ...prior].slice(0, 3));
+      const candidates = [face, ...prior];
+      candidates.sort((a,b) => (b.quality ?? 0) - (a.quality ?? 0));
+      representatives.set(cluster, candidates.slice(0, 3));
     }
   }
+  const single = [...accepted.values()].filter((n) => n === 1).length;
   return {
     mode: legacy ? "single" : "multi",
     limit,
@@ -137,6 +143,9 @@ function cluster(images, limit, threshold, legacy) {
     pairPrecision: divide(correctPairs, sameCluster),
     pairRecall: divide(correctPairs, samePerson),
     review,
+    single,
+    publishedFaces: detected - review - single,
+    publishedPeople: accepted.size - single,
   };
 }
 function labels(input) {
@@ -178,6 +187,7 @@ export function evaluate(input) {
               Array.isArray(x.descriptor) &&
               x.descriptor.length === 128 &&
               x.descriptor.every((v) => Number.isFinite(v) && Math.abs(v) <= 4) &&
+              (x.quality === undefined || (Number.isInteger(x.quality) && x.quality >= 0 && x.quality <= 100)) &&
               (x.review === undefined || typeof x.review === "boolean"),
           ),
       );
@@ -277,7 +287,7 @@ function infer(args, input) {
     child.stdin.end(input);
   });
 }
-async function runLocal(data, folder) {
+export async function runLocal(data, folder) {
   labels(data);
   const root = realpathSync(folder);
   check(statSync(root).isDirectory());
@@ -287,6 +297,7 @@ async function runLocal(data, folder) {
   const dir = mkdtempSync(join(tmpdir(), "harbor-face-eval-"));
   try {
     copyFileSync(join(app, "worker/analyze.mjs"), join(dir, "analyze.mjs"));
+    copyFileSync(join(app, "web/src/scene-colors.mjs"), join(dir, "scene-colors.mjs"));
     copyFileSync(join(app, "web/src/face-quality.mjs"), join(dir, "face-quality.mjs"));
     copyFileSync(join(face, "dist/face-api.esm.js"), join(dir, "face.mjs"));
     copyFileSync(join(modules, "exifr/dist/full.esm.mjs"), join(dir, "exif.mjs"));

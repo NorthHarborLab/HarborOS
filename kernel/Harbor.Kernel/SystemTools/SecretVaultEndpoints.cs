@@ -605,7 +605,7 @@ internal sealed partial class CoreApi
         var ops = context.RequestServices.GetRequiredKeyedService<SqliteDatabase>("Ops");
         var items = await ops.QueryListAsync("""
             SELECT task_id,app_id,title,status,progress,message,cancellable,cancel_requested,updated_at_ms
-            FROM sdk_app_tasks ORDER BY updated_at_ms DESC LIMIT 100
+            FROM sdk_app_tasks WHERE account_id=$account ORDER BY updated_at_ms DESC LIMIT 100
             """, r => new Harbor.AppSdk.HarborSdkTaskItem(
                 r.GetString(0),
                 r.GetString(1),
@@ -615,7 +615,7 @@ internal sealed partial class CoreApi
                 r.GetNullableString(5),
                 r.GetBoolean(6),
                 r.GetBoolean(7),
-                r.GetInt64(8)), cancellationToken: Ct);
+                r.GetInt64(8)), p => p.AddWithValue("$account", SnowflakeId.Parse(User.Profile.Id)), Ct);
         return Results.Json(new Harbor.AppSdk.HarborSdkTaskListResponse(items), Harbor.AppSdk.HarborAppSdkJsonContext.Default.HarborSdkTaskListResponse);
     }
 
@@ -628,9 +628,10 @@ internal sealed partial class CoreApi
         var taskId = context.Request.RouteValues["taskId"]?.ToString() ?? string.Empty;
         var ops = context.RequestServices.GetRequiredKeyedService<SqliteDatabase>("Ops");
         var rows = await ops.ExecuteWriteAsync(
-            "UPDATE sdk_app_tasks SET cancel_requested=1,updated_at_ms=$now WHERE task_id=$id AND cancellable=1",
+            "UPDATE sdk_app_tasks SET cancel_requested=1,updated_at_ms=$now WHERE task_id=$id AND account_id=$account AND status='running' AND cancellable=1",
             p =>
             {
+                p.AddWithValue("$account", SnowflakeId.Parse(User.Profile.Id));
                 p.AddWithValue("$id", taskId);
                 p.AddWithValue("$now", Now);
             }, Ct);

@@ -20,8 +20,11 @@ internal static partial class GalleryApi
             if (HttpMethods.IsPost(ctx.Request.Method))
             {
                 var input = await InputAsync(ctx);
-                if (!await store.SelectDetectorAsync(account, input["detector"]?.ToString() ?? "",
-                    input["revision"]?.GetValue<long>() ?? -1, ct))
+                var revision = input["revision"]?.GetValue<long>() ?? -1;
+                var changed = input["rebuild"]?.GetValue<bool>() == true
+                    ? await store.RebuildFacesAsync(account, revision, ct)
+                    : await store.SelectDetectorAsync(account, input["detector"]?.ToString() ?? "", revision, ct);
+                if (!changed)
                 {
                     return Results.Conflict();
                 }
@@ -71,4 +74,43 @@ internal sealed partial class PhotoStore
             p.AddWithValue("$detector", detector);
             p.AddWithValue("$revision", revision);
         }, ct) == 1;
+
+    /// <summary>
+    /// 按当前检测器重新派发已授权图像, 保留人工操作及其他处理位, 未完成项目沿用原有持久化队列续跑
+    /// </summary>
+    /// <param name="account">当前账号</param>
+    /// <param name="revision">请求方上次读取的配置代次</param>
+    /// <param name="ct">取消信号</param>
+    /// <returns>仅在人物分析已启用且配置未改变时成功</returns>
+    internal Task<bool> RebuildFacesAsync(long account, long revision, CancellationToken ct) =>
+        db.ExecuteInWriteTransactionAsync(async (tx, token) =>
+        {
+            if (await tx.ExecuteAsync("""
+                INSERT INTO face_profiles(account,detector,revision)
+                SELECT p.account,coalesce(f.detector,'tiny'),$revision+1 FROM preferences p
+                  LEFT JOIN face_profiles f ON f.account=p.account
+                  WHERE p.account=$account AND (p.flags&8)!=0 AND coalesce(f.revision,0)=$revision
+                ON CONFLICT(account) DO UPDATE SET revision=excluded.revision
+                """, p =>
+            {
+                p.AddWithValue("$account", account);
+                p.AddWithValue("$revision", revision);
+            }, token) != 1)
+            {
+                return false;
+            }
+            await tx.ExecuteAsync("""
+                UPDATE renders SET done=done&~8 WHERE account=$account AND asset IN (
+                  SELECT a.asset_id FROM assets a JOIN sources s ON s.id=a.source WHERE s.account=$account
+                  AND s.derive AND NOT a.video AND s.expires>unixepoch('subsec')*1000);
+                UPDATE media_labels SET faces_scanned=0 WHERE asset IN (
+                  SELECT a.asset_id FROM assets a JOIN sources s ON s.id=a.source WHERE s.account=$account
+                  AND s.derive AND NOT a.video AND s.expires>unixepoch('subsec')*1000);
+                UPDATE face_matches SET review=1 WHERE face IN (
+                  SELECT x.face FROM replaceable_faces x JOIN assets a ON a.asset_id=x.asset
+                    JOIN sources s ON a.source=s.id WHERE x.account=$account AND s.account=$account
+                    AND s.derive AND NOT a.video AND s.expires>unixepoch('subsec')*1000);
+                """, p => p.AddWithValue("$account", account), token);
+            return true;
+        }, ct);
 }

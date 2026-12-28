@@ -197,8 +197,9 @@ internal sealed partial class HostLocalFileExecutor
         stream.ReadExactly(header);
         var mime = Path.GetExtension(path).ToLowerInvariant() switch
         {
-            ".png" when header.StartsWith((ReadOnlySpan<byte>)[137, 80, 78, 71, 13, 10, 26, 10]) => "image/png",
-            ".jpg" or ".jpeg" when header.StartsWith((ReadOnlySpan<byte>)[255, 216, 255]) => "image/jpeg",
+            // 仅对这两种已授权的位图按文件头纠正扩展名, 信息与分片返回相同类型。
+            ".png" or ".jpg" or ".jpeg" when header.StartsWith((ReadOnlySpan<byte>)[137, 80, 78, 71, 13, 10, 26, 10]) => "image/png",
+            ".png" or ".jpg" or ".jpeg" when header.StartsWith((ReadOnlySpan<byte>)[255, 216, 255]) => "image/jpeg",
             ".webp" when header.StartsWith("RIFF"u8) && header[8..].StartsWith("WEBP"u8) => "image/webp",
             ".gif" when header.StartsWith("GIF8"u8) => "image/gif",
             ".webm" when header.StartsWith((ReadOnlySpan<byte>)[26, 69, 223, 163]) => "video/webm",

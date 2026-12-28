@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { StoreCatalogPackageDto } from "./api";
-import { buildCatalog } from "./catalog";
+import { buildCatalog, parsePreferences, packageChanges, indexStatus } from "./catalog";
 
 const active = { appId: "harbor-photos", activeVersion: "0.7.5", publisherKeyId: "official" };
 
@@ -77,7 +77,89 @@ describe("package catalog", () => {
     ["unknown", "1.0.0", null],
     ["1.0.0", "unknown", null],
   ])("resolves %s against %s", (version, installedVersion, action) => {
-    const { entries } = buildCatalog([photo(version, { installedVersion })], []);
+    const { entries } = buildCatalog(
+      [photo(version, { installedVersion })],
+      [],
+      parsePreferences({ includeTesting: true }),
+    );
     expect(entries[0]?.action).toBe(action);
+  });
+});
+
+describe("administrator selection and approval", () => {
+  const releases = [
+    photo("0.7.6"),
+    photo("0.6.0"),
+    photo("0.7.9", { sourceId: "remote" }),
+    photo("1.0.0-beta.2"),
+    photo("2.0.0", { publisherKeyId: "third-party" }),
+  ];
+  it("prioritizes a selected source, then falls back to another trusted update", () => {
+    const prefs = parsePreferences({ sourceOrder: ["local", "remote"] });
+    const catalog = buildCatalog(releases, [active], prefs);
+    expect(catalog.updates.get(active.appId)).toMatchObject({ version: "0.7.6", priority: 1 });
+    expect(catalog.entries).toHaveLength(3);
+    expect(catalog.history(active.appId).find((pkg) => pkg.version === "0.6.0")?.action).toBe(
+      "downgrade",
+    );
+    expect(catalog.history(active.appId).find((pkg) => pkg.version === "2.0.0")?.blocked).toBe(
+      "publisherMismatch",
+    );
+    const fallback = buildCatalog(releases, [active], prefs, new Set(["local"]));
+    expect(fallback.updates.get(active.appId)?.version).toBe("0.7.9");
+    expect(fallback.history(active.appId).find((pkg) => pkg.version === "0.6.0")?.blocked).toBe(
+      "indexBlocked",
+    );
+    expect(
+      buildCatalog(releases, [active], parsePreferences({ includeTesting: true })).updates.get(
+        active.appId,
+      )?.version,
+    ).toBe("1.0.0-beta.2");
+  });
+  it("a lock also covers testing releases and historical rollback", () => {
+    const result = buildCatalog(
+      releases,
+      [active],
+      parsePreferences({ includeTesting: true, locked: [active.appId] }),
+    );
+    expect(result.updates.size).toBe(0);
+    expect(result.history(active.appId).every((pkg) => pkg.action === null)).toBe(true);
+  });
+  it("does not inherit a publisher trust decision across expired or revoked index keys", () => {
+    const src = {
+      isBuiltin: false,
+      indexVerified: true,
+      indexKeyId: "key",
+      indexExpiresAtMs: 1234,
+    };
+    expect(indexStatus(src, [{ keyId: "key" }], 1233)).toBe("signedIndex");
+    expect(indexStatus(src, [{ keyId: "key" }], 1234)).toBe("expiredIndex");
+    expect(indexStatus(src, [], 1200)).toBe("indexBlocked");
+    expect(indexStatus({ ...src, indexKeyId: null }, [], 1200)).toBe("unsignedIndex");
+  });
+  it("preserves denied capabilities and reports new, removed and changed dependencies", () => {
+    const library = { installed: true, satisfied: true, package: "library", minVersion: "1.0" };
+    const changes = packageChanges(
+      {
+        capabilities: ["new", "existing", "denied"],
+        aptDependencies: [
+          { ...library, minVersion: "2.0", satisfied: false },
+          { ...library, package: "added" },
+        ],
+      },
+      {
+        requestedCapabilities: ["existing", "removed", "denied"],
+        grantedCapabilities: ["existing"],
+        aptDependencies: [library, { ...library, package: "removed" }],
+      },
+    );
+    expect(changes.added).toEqual(["new"]);
+    expect(changes.removed).toEqual(["removed"]);
+    expect(changes.grants).toEqual(["new", "existing"]);
+    expect(changes.dependencies).toMatchObject([
+      { name: "library", before: { minVersion: "1.0" }, after: { minVersion: "2.0" } },
+      { name: "removed", after: undefined },
+      { name: "added", before: undefined },
+    ]);
   });
 });

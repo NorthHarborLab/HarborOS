@@ -9,6 +9,56 @@ namespace Harbor.Files.Server.Tests;
 public sealed partial class LocalFilesDataFixTests
 {
     /// <summary>
+    /// JPEG 和 PNG 误后缀只影响授权媒体的类型判断, 独立的严格预览仍需同时匹配后缀与文件头
+    /// </summary>
+    /// <param name="name">误命名的文件</param>
+    /// <param name="expected">按原件内容识别的类型</param>
+    [Theory]
+    [InlineData("copy.png", "image/jpeg")]
+    [InlineData("copy.jpg", "image/png")]
+    [InlineData("copy.JPEG", "image/png")]
+    public void MediaPartCorrectsOnlyJpegAndPng(string name, string expected)
+    {
+        var home = Path.Combine(_tempRoot, "media");
+        var root = Directory.CreateDirectory(Path.Combine(home, "photos")).FullName;
+        var executor = CreateExecutor(home);
+        var bytes = Convert.FromBase64String(expected == "image/jpeg"
+            ? "/9j/4AAQSkZJRgABAgAAAQABAAD//gAQTGF2YzYyLjExLjEwMAD/2wBDAAgEBAQEBAUFBQUFBQYGBgYGBgYGBgYGBgYHBwcICAgHBwcGBgcHCAgICAkJCQgICAgJCQoKCgwMCwsODg4RERT/xABLAAEBAAAAAAAAAAAAAAAAAAAACAEBAAAAAAAAAAAAAAAAAAAAABABAAAAAAAAAAAAAAAAAAAAABEBAAAAAAAAAAAAAAAAAAAAAP/AABEIACAAIAMBIgACEQADEQD/2gAMAwEAAhEDEQA/AJ/AAAAAAAB//9k="
+            : "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=");
+        File.WriteAllBytes(Path.Combine(root, name), bytes);
+        var row = executor.SourceSnapshot(root, default)["files"]![0]!;
+        var key = FileIndex.Fingerprint(row);
+        var info = Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IValueHttpResult>(executor.MediaPart(root, key, "info", default));
+        Assert.Equal(expected, Assert.IsType<JsonObject>(info.Value)["type"]!.ToString());
+        var part = Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IContentTypeHttpResult>(executor.MediaPart(root, key, "0", default));
+        Assert.Equal(expected, part.ContentType);
+        Assert.Throws<FileFault>(() => executor.Preview(root, key, default));
+    }
+
+    /// <summary>
+    /// 非 JPEG 或 PNG 的伪装, 未知格式和视频后缀不能获取媒体信息或分片
+    /// </summary>
+    /// <param name="name">受测文件名</param>
+    /// <param name="header">文件头的十六进制表示</param>
+    [Theory]
+    [InlineData("copy.webp", "FFD8FF")]
+    [InlineData("copy.mp4", "89504E470D0A1A0A")]
+    [InlineData("copy.jpeg", "47494638")]
+    [InlineData("copy.png", "0000000000000000")]
+    public void MediaPartRejectsUnrelatedFormats(string name, string header)
+    {
+        var home = Path.Combine(_tempRoot, "media");
+        var root = Directory.CreateDirectory(Path.Combine(home, "photos")).FullName;
+        var executor = CreateExecutor(home);
+        File.WriteAllBytes(Path.Combine(root, name), Convert.FromHexString(header.PadRight(32, '0')));
+        var row = executor.SourceSnapshot(root, default)["files"]![0]!;
+        var key = FileIndex.Fingerprint(row);
+        Assert.Throws<FileFault>(() => executor.MediaPart(root, key, "info", default));
+        Assert.Throws<FileFault>(() => executor.MediaPart(root, key, "0", default));
+        Assert.Throws<FileFault>(() => executor.Preview(root, key, default));
+    }
+
+    /// <summary>
     /// 跨过旧的单根上限后逐页核对完整性, 拒绝跨授权续页和新增隐私标记后的旧页
     /// </summary>
     [Fact]

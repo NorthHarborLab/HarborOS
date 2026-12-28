@@ -23,7 +23,7 @@ namespace Harbor.Kernel.Tests;
 /// <summary>
 /// 验证持久化事件总线, 任务级 MCP 能力票据与静态网关, 不透明出站密钥代理, AI 预算策略, 调用身份收紧, 脉冲接口与 IPv6 预览解析
 /// </summary>
-public sealed class KernelBusMcpAndSdkTests : IAsyncLifetime
+public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
 {
     /// <summary>
     /// 隔离测试根目录
@@ -180,16 +180,16 @@ public sealed class KernelBusMcpAndSdkTests : IAsyncLifetime
         var issued = await manager.IssueTicketAsync(
             "demo-agent",
             accountId: 42,
-            new HarborSdkMcpTicketIssueRequest("batch-alpha", ["events.publish", "workspace.read", "secrets.proxy"], scopeJson, MaxCalls: 2, TtlSeconds: 120));
+            new HarborSdkMcpTicketIssueRequest("batch-alpha", ["events.poll", "workspace.read"], scopeJson, MaxCalls: 2, TtlSeconds: 120));
 
         // 签名篡改必须失败关闭
         var tampered = issued.SignedToken[..^4] + "AAAA";
-        var tamperedRes = await manager.ValidateAndConsumeAsync(tampered, "demo-agent", "events.publish", new JsonObject { ["topic"] = "demo.ok" });
+        var tamperedRes = await manager.ValidateAndConsumeAsync(tampered, "demo-agent", "events.poll", new JsonObject { ["topic"] = "demo.ok" });
         Assert.False(tamperedRes.Allowed);
         Assert.Equal("ticket_invalid_signature", tamperedRes.ErrorCode);
 
         // 跨应用冒用必须失败关闭
-        var wrongAppRes = await manager.ValidateAndConsumeAsync(issued.SignedToken, "other-app", "events.publish", new JsonObject { ["topic"] = "demo.ok" });
+        var wrongAppRes = await manager.ValidateAndConsumeAsync(issued.SignedToken, "other-app", "events.poll", new JsonObject { ["topic"] = "demo.ok" });
         Assert.False(wrongAppRes.Allowed);
         Assert.Equal("ticket_app_mismatch", wrongAppRes.ErrorCode);
 
@@ -199,7 +199,7 @@ public sealed class KernelBusMcpAndSdkTests : IAsyncLifetime
         Assert.Equal("tool_not_allowed", disallowedTool.ErrorCode);
 
         // 超出范围的主题, 路径与主机必须拒绝且不扣减调用次数
-        var outTopic = await manager.ValidateAndConsumeAsync(issued.SignedToken, "demo-agent", "events.publish", new JsonObject { ["topic"] = "other.topic" });
+        var outTopic = await manager.ValidateAndConsumeAsync(issued.SignedToken, "demo-agent", "events.poll", new JsonObject { ["topic"] = "other.topic" });
         Assert.False(outTopic.Allowed);
         Assert.Equal("ticket_scope_denied", outTopic.ErrorCode);
 
@@ -207,12 +207,21 @@ public sealed class KernelBusMcpAndSdkTests : IAsyncLifetime
         Assert.False(outPath.Allowed);
         Assert.Equal("ticket_scope_denied", outPath.ErrorCode);
 
-        var outHost = await manager.ValidateAndConsumeAsync(issued.SignedToken, "demo-agent", "secrets.proxy", new JsonObject { ["url"] = "https://evil.invalid/steal" });
+        var args = new JsonObject { ["method"] = "GET", ["url"] = "https://evil.invalid/steal" };
+        var scope = new JsonObject
+        {
+            ["purpose"] = "secrets.proxy", ["argumentDigest"] = McpArgumentDigest.Compute(args),
+            ["allowedMethods"] = new JsonArray("GET"), ["allowedHosts"] = new JsonArray("api.example.com"),
+            ["allowedSecrets"] = new JsonArray()
+        };
+        var proxyTicket = await manager.IssueTicketAsync("demo-agent", 42, new HarborSdkMcpTicketIssueRequest(
+            "batch-proxy", ["secrets.proxy"], scope.ToJsonString(), 1, 120));
+        var outHost = await manager.ValidateAndConsumeAsync(proxyTicket.SignedToken, "demo-agent", "secrets.proxy", args);
         Assert.False(outHost.Allowed);
         Assert.Equal("ticket_scope_denied", outHost.ErrorCode);
 
         // 范围内调用消耗 2 次预算后第 3 次必须拒绝
-        var call1 = await manager.ValidateAndConsumeAsync(issued.SignedToken, "demo-agent", "events.publish", new JsonObject { ["topic"] = "demo.step1" });
+        var call1 = await manager.ValidateAndConsumeAsync(issued.SignedToken, "demo-agent", "events.poll", new JsonObject { ["topic"] = "demo.step1" });
         Assert.True(call1.Allowed);
         Assert.Equal(1, call1.RemainingCalls);
 
@@ -220,7 +229,7 @@ public sealed class KernelBusMcpAndSdkTests : IAsyncLifetime
         Assert.True(call2.Allowed);
         Assert.Equal(0, call2.RemainingCalls);
 
-        var call3 = await manager.ValidateAndConsumeAsync(issued.SignedToken, "demo-agent", "events.publish", new JsonObject { ["topic"] = "demo.step3" });
+        var call3 = await manager.ValidateAndConsumeAsync(issued.SignedToken, "demo-agent", "events.poll", new JsonObject { ["topic"] = "demo.step3" });
         Assert.False(call3.Allowed);
         Assert.Equal("ticket_budget_exceeded", call3.ErrorCode);
 
@@ -334,6 +343,13 @@ public sealed class KernelBusMcpAndSdkTests : IAsyncLifetime
         Assert.Contains(SentinelSecretProxy.RedactionMask, proxyResp.Body, StringComparison.Ordinal);
         Assert.Equal(SentinelSecretProxy.RedactionMask, proxyResp.Headers["X-Echo-Secret"]);
 
+        capturedAuthHeader = null;
+        var pendingRequest = new HarborSdkSecretProxyRequest("POST", "https://api.example.com/approved",
+            new Dictionary<string, string> { ["Authorization"] = $"Bearer {recordRef}" });
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            proxy.ExecuteAsync("demo-agent", pendingRequest, beforeSend: _ => throw new UnauthorizedAccessException()));
+        Assert.Null(capturedAuthHeader);
+
         // 上游异常信息中的密钥明文也必须脱敏
         var errEx = await Assert.ThrowsAsync<SentinelProxyException>(() =>
             proxy.ExecuteAsync("demo-agent", new HarborSdkSecretProxyRequest(
@@ -362,7 +378,7 @@ public sealed class KernelBusMcpAndSdkTests : IAsyncLifetime
 
         var ticket = await ticketManager.IssueTicketAsync("demo-agent", 7, new HarborSdkMcpTicketIssueRequest(
             "batch-mcp-1",
-            ["workspace.read", "events.publish", "secrets.proxy"],
+            ["workspace.read", "events.poll"],
             """{"allowedPaths":["docs"],"allowedTopics":["demo.*"],"allowedHosts":["api.example.com"]}""",
             MaxCalls: 5,
             TtlSeconds: 120));
@@ -375,7 +391,7 @@ public sealed class KernelBusMcpAndSdkTests : IAsyncLifetime
             opts.WorkspaceDirectory);
         Assert.Null(listRpc.Error);
         var listed = listRpc.Result!.Deserialize(KernelJsonContext.Default.HarborSdkMcpToolsListResult)!;
-        Assert.Equal(["events.publish", "workspace.read", "secrets.proxy"], listed.Tools.Select(t => t.Name).ToArray());
+        Assert.Equal(["events.poll", "workspace.read"], listed.Tools.Select(t => t.Name).ToArray());
 
         var readRpc = await gateway.HandleRpcAsync(
             new HarborSdkMcpRpcRequest("2.0", "req-2", "tools/call", new JsonObject
@@ -406,38 +422,32 @@ public sealed class KernelBusMcpAndSdkTests : IAsyncLifetime
         Assert.NotNull(deniedRpc.Error);
         Assert.Equal("tool_not_allowed", deniedRpc.Error!.ErrorCode);
 
-        foreach (var scope in new[] { "*", "media.search" })
+        var arguments = new JsonObject { ["provider"] = "harbor-photos", ["query"] = "private-query" };
+        var single = new HarborSdkMcpTicketIssueRequest("photos-test", ["media.search"], new JsonObject
         {
-            var media = await ticketManager.IssueTicketAsync("demo-agent", 7,
-                new HarborSdkMcpTicketIssueRequest("photos-test", [scope], "{}", MaxCalls: 2, TtlSeconds: 120));
-            var called = false;
-            var reply = await gateway.HandleRpcAsync(
-                new HarborSdkMcpRpcRequest("2.0", "search", "tools/call", new JsonObject
-                {
-                    ["name"] = "media.search",
-                    ["arguments"] = new JsonObject { ["provider"] = "harbor-photos", ["query"] = "private-query" }
-                }),
-                media.SignedToken, "demo-agent", _ => throw new InvalidOperationException(), opts.WorkspaceDirectory,
-                mediaSearch: (account, grantId, args, _) =>
-                {
-                    Assert.Equal(media.TicketId, grantId);
-                    called = true;
-                    Assert.Equal(7, account);
-                    Assert.Equal("private-query", args!["query"]!.ToString());
-                    return Task.FromResult("""{"reference":"one-use"}""");
-                });
-            Assert.Equal(scope != "*", called);
-            if (called)
-            {
-                Assert.Null(reply.Error);
-                Assert.Contains("one-use", reply.Result!.ToJsonString());
-                Assert.DoesNotContain("private-query", reply.Result.ToJsonString());
-            }
-            else
-            {
-                Assert.Equal("tool_not_allowed", reply.Error!.ErrorCode);
-            }
+            ["purpose"] = "media.search", ["argumentDigest"] = McpArgumentDigest.Compute(arguments)
+        }.ToJsonString(), 1, 120);
+        foreach (var invalid in new[] { single with { AllowedTools = ["*"] }, single with { AllowedTools = ["media.search", "host.pulse"] },
+                     single with { MaxCalls = 2 }, single with { TtlSeconds = 121 }, single with { ScopeJson = "{}" } })
+        {
+            await Assert.ThrowsAsync<ArgumentException>(() => ticketManager.IssueTicketAsync("demo-agent", 7, invalid));
         }
+        var media = await ticketManager.IssueTicketAsync("demo-agent", 7, single);
+        var reply = await gateway.HandleRpcAsync(
+            new HarborSdkMcpRpcRequest("2.0", "search", "tools/call", new JsonObject
+            {
+                ["name"] = "media.search", ["arguments"] = arguments
+            }), media.SignedToken, "demo-agent", _ => throw new InvalidOperationException(), opts.WorkspaceDirectory,
+            dispatch: new McpDispatch("", (_, _, _) => Task.FromResult(true), (call, _) =>
+            {
+                Assert.Equal(media.TicketId, call.TicketId);
+                Assert.Equal(7, call.Account);
+                Assert.Equal("private-query", call.Arguments["query"]!.ToString());
+                return Task.FromResult("""{"reference":"one-use"}""");
+            }, (_, _, _) => throw new InvalidOperationException()));
+        Assert.Null(reply.Error);
+        Assert.Contains("one-use", reply.Result!.ToJsonString());
+        Assert.DoesNotContain("private-query", reply.Result.ToJsonString());
 
         var auditPage = await audit.Query(DateTimeOffset.UtcNow.ToString("yyyy-MM"), "mcp", string.Empty, 20, CancellationToken.None);
         Assert.Contains(auditPage.Items, item => item.Action == "tool.workspace.read" && item.Outcome == "success");
@@ -509,7 +519,7 @@ public sealed class KernelBusMcpAndSdkTests : IAsyncLifetime
         var cliGate = await sdkHost.EvaluateAndEnterAiBudgetAsync("ai-app", 88, default, cli);
         Assert.True(cliGate.Allowed);
         Assert.False((await sdkHost.EvaluateAndEnterAiBudgetAsync("ai-app", 88, default, cli)).Allowed);
-        cliGate.MarkDispatched();
+        await sdkHost.MarkDispatchedAsync(cliGate, default);
         await sdkHost.FinishAiBudgetAsync(cliGate);
         Assert.Equal("1.5", await aiDb.QueryScalarStringAsync(
             "SELECT cost_decimal FROM ai_invocations WHERE meter='cli' AND status='unconfirmed'"));
@@ -528,6 +538,8 @@ public sealed class KernelBusMcpAndSdkTests : IAsyncLifetime
         var admitted = await sdkHost.EvaluateAndEnterAiBudgetAsync("ai-app", 88, default, cheap);
         Assert.True(admitted.Allowed);
         Assert.False((await sdkHost.EvaluateAndEnterAiBudgetAsync("ai-app", 88, default, cheap)).Allowed);
+        Assert.Equal(1, await sdkHost.RecoverReservationsAsync(default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sdkHost.MarkDispatchedAsync(admitted, default));
         await sdkHost.FinishAiBudgetAsync(admitted);
         Assert.Equal("0", await aiDb.QueryScalarStringAsync(
             "SELECT cost_decimal FROM ai_invocations WHERE task_scope='task:ai-app:index' AND status='cancelled'"));
@@ -542,7 +554,8 @@ public sealed class KernelBusMcpAndSdkTests : IAsyncLifetime
         var winner = Assert.Single(attempts, attempt => attempt.Allowed);
         Assert.NotNull(winner.InvocationId);
         Assert.Equal(1, await aiDb.QueryScalarInt64Async("SELECT count(*) FROM ai_invocations WHERE status='reserved'"));
-        winner.MarkDispatched();
+        await sdkHost.MarkDispatchedAsync(winner, default);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sdkHost.MarkDispatchedAsync(winner, default));
         await sdkHost.FinishAiBudgetAsync(winner);
         Assert.Equal(1, await aiDb.QueryScalarInt64Async("SELECT count(*) FROM ai_invocations WHERE status='unconfirmed'"));
         Assert.False((await sdkHost.EvaluateAndEnterAiBudgetAsync("ai-app", 88, default, charge)).Allowed);
@@ -804,7 +817,11 @@ public sealed class KernelBusMcpAndSdkTests : IAsyncLifetime
                 opts.AutoSyncLinuxUsersOnStartup = false;
             },
             bindKestrelPorts: false,
-            configureBuilder: b => b.WebHost.UseTestServer());
+            configureBuilder: b =>
+            {
+                b.WebHost.UseTestServer();
+                b.Services.AddSingleton<Harbor.HostBridge.IHarborHostBridge>(new McpReadOnlyBridge());
+            });
 
         try
         {
@@ -861,7 +878,7 @@ public sealed class KernelBusMcpAndSdkTests : IAsyncLifetime
             var manifest = new HarborPackageManifest(
                 1, appId, "SDK E2E App", "Test", "1.0.0", "lucide:box", "index.html",
                 new HarborWindowSize(800, 600), new HarborWindowSize(400, 300),
-                ["events.bus", "host.pulse", "mcp.tickets", "mcp.invoke", "secrets.proxy", "ai.invoke", "preview.ticket", "service.local-files.sources", "tasks.write"],
+                ["events.bus", "host.pulse", "host.storage", "host.services", "packages.read", "mcp.tickets", "mcp.invoke", "secrets.proxy", "ai.invoke", "preview.ticket", "service.local-files.sources", "tasks.write"],
                 new HarborAppBackendSpec("run-backend.sh", IdleTimeoutSeconds: 60, Headless: true),
                 Headless: true);
             var manifestJson = JsonSerializer.Serialize(manifest, HarborAppSdkJsonContext.Default.HarborPackageManifest);
@@ -938,6 +955,8 @@ public sealed class KernelBusMcpAndSdkTests : IAsyncLifetime
                 {
                     accessor.HttpContext = new DefaultHttpContext();
                     accessor.HttpContext.Request.Headers[HarborAppHost.HeaderTraceId] = scoped.TraceId;
+                    await VerifyMcpSystemToolsAsync(sdkClient, coreDb, appId);
+                    await VerifyGovernanceToolsAsync(sdkClient);
                     using var current = await sdkClient.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Get, "grants");
                     var visible = JsonNode.Parse(await current.Content.ReadAsStringAsync())!.AsArray();
                     Assert.Equal("/a", Assert.Single(visible)!["root"]!.ToString());
@@ -947,6 +966,30 @@ public sealed class KernelBusMcpAndSdkTests : IAsyncLifetime
                     var job = new HarborSdkTaskUpsertRequest("scan", "Index", "completed", 100);
                     await sdkClient.UpsertTaskAsync(job);
                     await sdkClient.UpsertTaskAsync(job);
+                    var late = await sdkClient.UpsertTaskAsync(new HarborSdkTaskUpsertRequest(
+                        appId + ":scan", "Late result", "running", 10));
+                    Assert.Equal("completed", late.Status);
+                    Assert.Equal("Index", late.Title);
+                    var taskTicket = await sdkClient.IssueMcpTicketAsync(
+                        new HarborSdkMcpTicketIssueRequest("owner-tasks", ["tasks.list"], "{}", MaxCalls: 1, TtlSeconds: 60));
+                    var second = new HarborCallerIdentity(202, "second", 1002, true, false, "trace2");
+                    await supervisor.WithCallerAsync(appId, second, async otherScope =>
+                    {
+                        accessor.HttpContext!.Request.Headers[HarborAppHost.HeaderTraceId] = otherScope.TraceId;
+                        Assert.Empty((await sdkClient.ListTasksAsync()).Items);
+                        await sdkClient.UpsertTaskAsync(new HarborSdkTaskUpsertRequest("scan", "Other", "running", 10));
+                        Assert.Equal("Other", Assert.Single((await sdkClient.ListTasksAsync()).Items).Title);
+                        await Assert.ThrowsAsync<HarborSdkException>(() =>
+                            sdkClient.CallMcpToolAsync(taskTicket.SignedToken, "tasks.list"));
+                        await Assert.ThrowsAsync<HarborSdkException>(() => sdkClient.GetMcpTicketStatusAsync(taskTicket.TicketId));
+                        await Assert.ThrowsAsync<HarborSdkException>(() => sdkClient.RevokeMcpTicketAsync(taskTicket.TicketId));
+                        Assert.Equal(0, (await sdkClient.RevokeMcpTicketBatchAsync("owner-tasks")).RevokedCount);
+                    });
+                    accessor.HttpContext.Request.Headers[HarborAppHost.HeaderTraceId] = scoped.TraceId;
+                    Assert.Equal("Index", Assert.Single((await sdkClient.ListTasksAsync()).Items).Title);
+                    var taskResult = await sdkClient.CallMcpToolAsync(taskTicket.SignedToken, "tasks.list");
+                    Assert.Contains("Index", Assert.Single(taskResult.Content!).Text!, StringComparison.Ordinal);
+                    Assert.DoesNotContain("Other", Assert.Single(taskResult.Content!).Text!, StringComparison.Ordinal);
                     var events = await sdkClient.PollEventsAsync("os.tasks.completed");
                     Assert.Single(events.Items);
                     Assert.DoesNotContain("Index", events.Items[0].PayloadJson, StringComparison.Ordinal);
@@ -959,6 +1002,7 @@ public sealed class KernelBusMcpAndSdkTests : IAsyncLifetime
                     Assert.False(await stream.MoveNextAsync());
                     var rejected = await Assert.ThrowsAsync<HarborSdkException>(() => sdkClient.PollEventsAsync("os.*"));
                     Assert.Equal(403, rejected.StatusCode);
+                    await Assert.ThrowsAsync<HarborSdkException>(() => sdkClient.ListTasksAsync());
                 }
                 finally
                 {

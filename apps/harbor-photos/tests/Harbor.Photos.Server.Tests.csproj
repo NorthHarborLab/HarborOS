@@ -27,5 +27,13 @@
   </ItemGroup>
   <ItemGroup Condition="'$(HARBOR_PHOTO_BENCHMARK)' == '1'">
     <Compile Include="../benchmarks/VectorBenchmarks.cs" />
+    <Compile Include="../benchmarks/PipelineBenchmarks.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(HARBOR_SCENE_BENCHMARK)' == '1'">
+    <Compile Include="../benchmarks/SceneBenchmarks.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(HARBOR_PHOTO_MODEL_BENCHMARK)' == '1'">
+    <Compile Include="../benchmarks/PipelineModelBenchmarks.cs" />
+    <None Include="../worker/semantic.mjs" Link="semantic.mjs" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

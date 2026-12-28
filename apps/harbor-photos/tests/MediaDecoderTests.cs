@@ -40,6 +40,28 @@ public sealed class MediaDecoderTests
     }
 
     /// <summary>
+    /// 文件后缀与原始格式互换时, 缩略图和双塔模型仍取得一致图像且不扩展允许的媒体类型
+    /// </summary>
+    /// <param name="extension">真实图像格式</param>
+    /// <param name="type">图像的正确类型</param>
+    /// <param name="named">扩展名对应的错误类型</param>
+    /// <returns>异步验证任务</returns>
+    [Theory]
+    [InlineData("jpg", "image/jpeg", "image/png")]
+    [InlineData("png", "image/png", "image/jpeg")]
+    public async Task DecodesNamedCopyByRestrictedImageHeader(string extension, string type, string named)
+    {
+        var bytes = await SampleAsync("testsrc2=size=80x40", extension);
+        var expected = await MediaEngine.FrameAsync(bytes, type, 224, true, default, true);
+        Assert.Equal(expected, await MediaEngine.FrameAsync(bytes, named, 224, true, default, true));
+        var measured = new PixelCount();
+        Assert.NotEmpty(await MediaEngine.FrameAsync(bytes, named, 32, false, default, measure: measured));
+        Assert.Equal(3200, measured.Value);
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            MediaEngine.FrameAsync(bytes, "application/octet-stream", 32, false, default));
+    }
+
+    /// <summary>
     /// 低位深分析输入与缩略图方向一致, 内嵌预览优先选择包含完整扫描的大尺寸版本
     /// </summary>
     /// <returns>格式和方向验证任务</returns>
@@ -159,5 +181,40 @@ public sealed class MediaDecoderTests
         Assert.Null(missing.Value);
         missing.Set(long.MaxValue, long.MaxValue);
         Assert.Null(missing.Value);
+    }
+
+    /// <summary>
+    /// 将六个合成样本的索引移到像素之后, 验证顺序管道不能回读时仍得到与原图相同的缩略图和分类帧
+    /// </summary>
+    /// <returns>格式验证和有界回读测试</returns>
+    [Fact]
+    public async Task AvifWithTrailingMetadataUsesAnonymousSeekableInput()
+    {
+        var original = await SampleAsync("testsrc2=size=320x180", "avif", "-c:v", "libaom-av1", "-cpu-used", "8");
+        var metadata = original.AsSpan().IndexOf("meta"u8) - 4;
+        var data = original.AsSpan().IndexOf("mdat"u8) - 4;
+        Assert.True(metadata > 0 && data > metadata);
+        var encodedOffset = new byte[4];
+        BinaryPrimitives.WriteInt32BigEndian(encodedOffset, data + 8);
+        var offset = original.AsSpan().IndexOf(encodedOffset);
+        Assert.InRange(offset, metadata, data - 4);
+        BinaryPrimitives.WriteInt32BigEndian(encodedOffset, metadata + 8);
+        for (var i = 1; i <= 6; i++)
+        {
+            var padding = new byte[65536 * i];
+            BinaryPrimitives.WriteInt32BigEndian(padding, padding.Length);
+            "free"u8.CopyTo(padding.AsSpan(4));
+            byte[] tail = [.. original[..metadata], .. original[data..], .. padding,
+                .. original[metadata..offset], .. encodedOffset, .. original[(offset + 4)..data]];
+            var pixels = i % 2 == 0;
+            var edge = 32 * i;
+            var measure = new PixelCount();
+            var expected = await MediaEngine.FrameAsync(original, "image/avif", edge, pixels, default, i == 6);
+            Assert.Equal(expected, await MediaEngine.FrameAsync(tail, "image/avif", edge, pixels, default, i == 6, measure));
+            Assert.Equal(320 * 180, measure.Value);
+        }
+        var invalid = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            MediaEngine.FrameAsync(original.AsMemory(0, metadata), "image/avif", 64, true, default));
+        Assert.Equal("avif", invalid.Message);
     }
 }

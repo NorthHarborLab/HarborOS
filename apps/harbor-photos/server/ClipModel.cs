@@ -1,3 +1,4 @@
+using Harbor.Inference;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
@@ -8,12 +9,18 @@ namespace Harbor.Photos.Server;
 /// 管理用户下载或导入的固定词表与权重, 串行运行一个限时的本机 CPU 工作器
 /// </summary>
 /// <param name="root">应用私有数据根</param>
-internal sealed partial class ClipModel(string root) : IDisposable
+/// <param name="shared">由宿主创建的跨用途预算</param>
+internal sealed partial class ClipModel(string root, CpuInferencePool? shared = null) : IDisposable
 {
     /// <summary>
     /// 固定版本的词表与量化模型顺序拼接后的内容摘要
     /// </summary>
     internal const string Model = "bd75faefa22160d592a6de6edb8c7f8f9eaa2460bf1faa490cc5885dbafb5ed8";
+
+    /// <summary>
+    /// 固定词表, 图像预处理, 文本编码与权重共同标识的特征空间
+    /// </summary>
+    internal const string Profile = "clip-zh-f2690486-v1";
 
     /// <summary>
     /// 完整模型文件字节数, 同时限制未完成导入的账号占用
@@ -31,14 +38,14 @@ internal sealed partial class ClipModel(string root) : IDisposable
     private readonly SemaphoreSlim gate = new(1);
 
     /// <summary>
-    /// 当前占用模型的工作器, 空闲两分钟后自行退出
+    /// 单份图文模型预计驻留量, 单位 MiB
     /// </summary>
-    private Process? worker;
+    internal const int MemoryMiB = 768;
 
     /// <summary>
-    /// 工作器所属账号, 更换账号前必须释放旧会话
+    /// 与其他本地分析任务共享的进程和内存预算
     /// </summary>
-    private long owner;
+    private readonly CpuInferencePool pool = shared ?? PhotoModelWorkers.CreatePool();
 
     /// <summary>
     /// 构造仅依赖当前身份与固定摘要的私有文件名
@@ -106,11 +113,19 @@ internal sealed partial class ClipModel(string root) : IDisposable
     {
         var file = Location(account);
         var partial = file + ".part";
+        if (new FileInfo(partial).LinkTarget != null || new FileInfo(file).LinkTarget != null)
+        {
+            throw new InvalidDataException();
+        }
         await using (var output = new FileStream(partial, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None))
         {
             output.SetLength(offset);
             output.Position = offset;
             await output.WriteAsync(data, ct);
+            if (offset + data.Length == Length)
+            {
+                output.Flush(true);
+            }
         }
         var next = offset + data.Length;
         if (next == Length)
@@ -155,22 +170,52 @@ internal sealed partial class ClipModel(string root) : IDisposable
             var enable = action == "enable";
             if (enable)
             {
-                if (!Installed(account))
+                if (await ModelCatalog.InspectAsync(Location(account), Length, Model, ct) != "verified")
                 {
                     throw new InvalidDataException();
                 }
                 await EncodeAsync(account, new JsonObject { ["query"] = "一张照片" }, ct);
             }
             await store.ConfigureSemanticAsync(account, enable, ct);
-            if (!enable && owner == account)
+            if (!enable)
             {
-                Release();
+                pool.Unload(account, Profile);
             }
             if (action == "remove")
             {
                 File.Delete(Location(account));
                 File.Delete(Location(account) + ".part");
             }
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// 在独占模型会话内验证重建所需的本地权重, 再切换索引状态
+    /// </summary>
+    /// <param name="account">核验后的账号</param>
+    /// <param name="store">相册私库</param>
+    /// <param name="action">索引操作</param>
+    /// <param name="ticket">前台获取的写入代次</param>
+    /// <param name="ct">取消信号</param>
+    /// <returns>条件满足时提交状态变更</returns>
+    internal async Task<bool> ChangeGenerationAsync(long account, PhotoStore store, string action, string ticket, CancellationToken ct)
+    {
+        await gate.WaitAsync(ct);
+        try
+        {
+            if (action is "rebuild" or "activate" or "rollback")
+            {
+                if (await ModelCatalog.InspectAsync(Location(account), Length, Model, ct) != "verified")
+                {
+                    throw new InvalidDataException();
+                }
+                await EncodeAsync(account, new JsonObject { ["query"] = "一张照片" }, ct);
+            }
+            return await store.ChangeSemanticAsync(account, action, ticket, ct);
         }
         finally
         {
@@ -190,27 +235,23 @@ internal sealed partial class ClipModel(string root) : IDisposable
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
         var token = timeout.Token;
-        try
+        if (!Installed(account))
         {
-            if (worker is null || worker.HasExited || owner != account)
+            throw new InvalidDataException();
+        }
+        return await pool.ExecuteAsync(account, Profile, MemoryMiB, 1, () => new ProcessStartInfo("node")
+        {
+            WorkingDirectory = AppContext.BaseDirectory,
+            ArgumentList = { "--max-old-space-size=384", "semantic.mjs", Location(account) }
+        }, async (worker, reused, pending) =>
+        {
+            if (input.ContainsKey("frame"))
             {
-                Release();
-                var start = new ProcessStartInfo("node")
-                {
-                    WorkingDirectory = AppContext.BaseDirectory,
-                    RedirectStandardInput = true, RedirectStandardOutput = true,
-                    RedirectStandardError = true, UseShellExecute = false,
-                    ArgumentList = { "semantic.mjs", Location(account) }
-                };
-                start.Environment.Clear();
-                start.Environment["PATH"] = "/usr/bin:/bin";
-                worker = Process.Start(start) ?? throw new InvalidDataException();
-                worker.BeginErrorReadLine();
-                owner = account;
+                MediaMetrics.Model(reused, 1);
             }
-            await worker.StandardInput.WriteLineAsync(input.ToJsonString().AsMemory(), token);
-            await worker.StandardInput.FlushAsync(token);
-            var line = await worker.StandardOutput.ReadLineAsync(token);
+            await worker.StandardInput.WriteLineAsync(input.ToJsonString().AsMemory(), pending);
+            await worker.StandardInput.FlushAsync(pending);
+            var line = await worker.StandardOutput.ReadLineAsync(pending);
             if (line is not { Length: > 0 and < 32768 } || JsonNode.Parse(line) is not JsonObject row ||
                 row["vector"] is not JsonArray { Count: 512 } features)
             {
@@ -222,12 +263,7 @@ internal sealed partial class ClipModel(string root) : IDisposable
                 throw new InvalidDataException();
             }
             return (vector, row["category"]?.GetValue<int>());
-        }
-        catch
-        {
-            Release();
-            throw;
-        }
+        }, token);
     }
 
     /// <summary>
@@ -241,13 +277,17 @@ internal sealed partial class ClipModel(string root) : IDisposable
     /// <returns>已核验的 512 维结果与可选类别</returns>
     internal async Task<(float[] Vector, int? Category)> RunAsync(PhotoStore store, long account, long generation, JsonObject input, CancellationToken ct)
     {
-        await gate.WaitAsync(ct);
+        using (MediaMetrics.Time("modelQueueMs"))
+        {
+            await gate.WaitAsync(ct);
+        }
         try
         {
-            if (await store.SemanticGenerationAsync(account, ct) != generation)
+            if (await store.SemanticGenerationAsync(account, ct, input.ContainsKey("frame")) != generation)
             {
                 throw new UnauthorizedAccessException();
             }
+            using var timing = MediaMetrics.Time("inferenceMs");
             return await EncodeAsync(account, input, ct);
         }
         finally
@@ -257,36 +297,14 @@ internal sealed partial class ClipModel(string root) : IDisposable
     }
 
     /// <summary>
-    /// 终止当前会话并释放子进程管道
-    /// </summary>
-    private void Release()
-    {
-        if (worker is null)
-        {
-            return;
-        }
-        try
-        {
-            if (!worker.HasExited)
-            {
-                worker.Kill(true);
-            }
-        }
-        catch (InvalidOperationException)
-        {
-            // 空闲工作器恰好自行退出
-        }
-        worker.Dispose();
-        worker = null;
-        owner = 0;
-    }
-
-    /// <summary>
-    /// 应用停止后释放独占会话和互斥门
+    /// 独立运行时释放进程, 共享预算的生命周期由宿主控制
     /// </summary>
     public void Dispose()
     {
-        Release();
+        if (shared is null)
+        {
+            pool.Dispose();
+        }
         gate.Dispose();
     }
 }

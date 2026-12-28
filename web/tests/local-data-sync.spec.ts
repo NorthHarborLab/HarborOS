@@ -1,63 +1,17 @@
 import { expect, test, type Page } from "@playwright/test";
-import type {
-  DesktopStorageItem,
-  DesktopStorageMutation,
-  DesktopStorageSnapshot,
-} from "../apps/shell/src/features/localData/types";
-import { installSession, json, primary } from "./helpers/session";
+import { installSession, primary, type MockDesktopStorage } from "./helpers/session";
 import { chooseDesktopMessage } from "./helpers/desktopFeedback";
 
-interface MockStorageState {
-  rows: Map<string, DesktopStorageItem>;
-  updatedAt: string | null;
-}
-
-function createState(): MockStorageState {
+function createState(): MockDesktopStorage {
   return { rows: new Map(), updatedAt: null };
-}
-
-function snapshotOf(state: MockStorageState): DesktopStorageSnapshot {
-  return { entries: [...state.rows.values()], updatedAt: state.updatedAt };
-}
-
-async function prepare(page: Page, state: MockStorageState) {
-  await installSession(page);
-  await page.route("**/api/identity/auth/desktop-storage/mutate?**", (route) => {
-    const body = route.request().postDataJSON() as { operations: DesktopStorageMutation[] };
-    for (const op of body.operations) {
-      if (op.type === "clearAccount") {
-        state.rows.clear();
-      } else if (op.type === "clearApp") {
-        for (const [key, item] of state.rows) {
-          if (item.appId === op.appId) state.rows.delete(key);
-        }
-      } else if (op.type === "remove") {
-        state.rows.delete(`${op.appId}\u0000${op.key}`);
-      } else if (op.type === "set") {
-        const mapKey = `${op.appId}\u0000${op.key}`;
-        const prev = state.rows.get(mapKey);
-        state.rows.set(mapKey, {
-          appId: op.appId,
-          key: op.key,
-          value: op.value,
-          revision: (prev?.revision ?? 0) + 1,
-          expiresAt: op.expiresAt ?? null,
-        });
-      }
-    }
-    state.updatedAt = new Date().toISOString();
-    return json(route, { applied: body.operations.length, updatedAt: state.updatedAt });
-  });
-  await page.route("**/api/identity/auth/desktop-storage?**", (route) =>
-    json(route, snapshotOf(state)),
-  );
 }
 
 async function openStorageDialog(page: Page) {
   await page.getByRole("button", { name: "开始菜单", exact: true }).click();
-  await page.getByRole("button", { name: "应用数据", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "应用数据与本地缓存", exact: true });
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "设置", exact: true });
   await expect(dialog).toBeVisible();
+  await dialog.getByRole("tab", { name: "应用数据", exact: true }).click();
   return dialog;
 }
 
@@ -82,7 +36,7 @@ test("dual-writes memos immediately, hydrates on another browser login, and isol
   browser,
 }) => {
   const state = createState();
-  await prepare(page, state);
+  await installSession(page, primary, state);
   await page.goto("/");
   await createMemo(page, "跨浏览器实时双写备忘");
 
@@ -94,16 +48,13 @@ test("dual-writes memos immediately, hydrates on another browser login, and isol
   const otherContext = await browser.newContext({ viewport: { width: 1440, height: 1024 } });
   try {
     const other = await otherContext.newPage();
-    await prepare(other, state);
-    await other.goto("http://127.0.0.1:5680/");
+    await installSession(other, primary, state);
+    await other.goto(new URL("/", page.url()).href);
     await expect(
       (await openMemos(other)).getByText("跨浏览器实时双写备忘", { exact: true }),
     ).toBeVisible();
 
     await installSession(other, { ...primary, id: "another-data-owner", username: "other-owner" });
-    await other.route("**/api/identity/auth/desktop-storage?**", (route) =>
-      json(route, { entries: [], updatedAt: null }),
-    );
     await other.reload();
     await expect((await openMemos(other)).getByText("还没有备忘", { exact: true })).toBeVisible();
   } finally {
@@ -115,7 +66,7 @@ test("storage cache dialog rebuilds local cache from server and supports dual-si
   page,
 }) => {
   const state = createState();
-  await prepare(page, state);
+  await installSession(page, primary, state);
   await page.goto("/");
   await createMemo(page, "缓存重建保留的备忘");
   await expect
@@ -125,8 +76,10 @@ test("storage cache dialog rebuilds local cache from server and supports dual-si
   let dialog = await openStorageDialog(page);
   await dialog.getByRole("button", { name: "重建本地缓存库", exact: true }).click();
   await chooseDesktopMessage(page, "重建", "重建本地缓存库");
-  await expect(dialog).not.toBeVisible();
   await expect(page.locator(".desktop-grid")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "重建本地缓存库", exact: true })).toBeEnabled();
+  await dialog.getByRole("button", { name: "关闭设置", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
   await expect(
     (await openMemos(page)).getByText("缓存重建保留的备忘", { exact: true }),
   ).toBeVisible();
@@ -144,6 +97,6 @@ test("storage cache dialog rebuilds local cache from server and supports dual-si
       ),
     )
     .toBe(true);
-  await dialog.getByRole("button", { name: "关闭", exact: true }).first().click();
+  await dialog.getByRole("button", { name: "关闭设置", exact: true }).click();
   await expect((await openMemos(page)).getByText("还没有备忘", { exact: true })).toBeVisible();
 });

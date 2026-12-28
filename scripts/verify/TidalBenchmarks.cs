@@ -40,7 +40,7 @@ public sealed class TidalBenchmarks(ITestOutputHelper log)
     }
 
     /// <summary>
-    /// 对照四类压力信号, 记录三十组分位数
+    /// 对照七类压力信号, 记录三十组分位数
     /// </summary>
     /// <param name="kind">压力类型</param>
     /// <returns>测试任务</returns>
@@ -49,6 +49,9 @@ public sealed class TidalBenchmarks(ITestOutputHelper log)
     [InlineData("thermal_high")]
     [InlineData("sensor_fault")]
     [InlineData("foreground")]
+    [InlineData("low_power")]
+    [InlineData("memory_high")]
+    [InlineData("io_high")]
     public async Task MeasurePauseAndRecovery(string kind)
     {
         var idle = new List<double>();
@@ -74,6 +77,13 @@ public sealed class TidalBenchmarks(ITestOutputHelper log)
                     "thermal_high" => (10d, 95d),
                     "sensor_fault" => (double.NaN, null),
                     _ => (10d, 48d)
+                },
+                lowPower: () => Volatile.Read(ref raised) != 0 && kind == "low_power",
+                pressure: () => Volatile.Read(ref raised) == 0 ? (0, 0) : kind switch
+                {
+                    "memory_high" => (15, 0),
+                    "io_high" => (0, 35),
+                    _ => (0, 0)
                 });
             idle.Add(Foreground());
             var active = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

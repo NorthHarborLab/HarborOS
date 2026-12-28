@@ -54,6 +54,7 @@ internal sealed class McpTicketManager
     /// <param name="ExpiresAtMs">过期毫秒时间戳</param>
     /// <param name="Revoked">是否已吊销</param>
     /// <param name="CreatedAtMs">创建毫秒时间戳</param>
+    /// <param name="Binding">签发时的应用版本和身份凭据摘要</param>
     private sealed record StoredTicketRow(
         string TicketId,
         string BatchId,
@@ -65,7 +66,8 @@ internal sealed class McpTicketManager
         int UsedCalls,
         long ExpiresAtMs,
         bool Revoked,
-        long CreatedAtMs);
+        long CreatedAtMs,
+        string Binding);
 
     /// <summary>
     /// 运维数据库连接
@@ -105,37 +107,47 @@ internal sealed class McpTicketManager
     /// <param name="accountId">触发账号标识</param>
     /// <param name="request">票据签发参数</param>
     /// <param name="ct">取消令牌</param>
+    /// <param name="binding">由 SDK 确认的调用方上下文摘要</param>
     /// <returns>包含签名令牌的票据签发响应</returns>
     internal async Task<HarborSdkMcpTicketIssueResponse> IssueTicketAsync(
         string appId,
         long accountId,
         HarborSdkMcpTicketIssueRequest request,
-        CancellationToken ct = default)
+        CancellationToken ct = default, string binding = "")
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(appId);
         ArgumentNullException.ThrowIfNull(request);
 
         var batchId = request.BatchId?.Trim() ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(batchId) || batchId.Length > 128)
+        if (batchId.Length is 0 or > 128 || batchId.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '-' or '_' or ':')))
         {
             throw new ArgumentException("BatchId is required and must be at most 128 characters", nameof(request));
         }
 
-        var normalizedTools = (request.AllowedTools ?? [])
-            .Where(t => !string.IsNullOrWhiteSpace(t))
-            .Select(t => t.Trim())
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
-        if (normalizedTools.Length == 0)
-        {
-            throw new ArgumentException("AllowedTools must contain at least one tool", nameof(request));
-        }
-
+        var normalizedTools = request.AllowedTools?.ToArray() ?? [];
         var scopeText = string.IsNullOrWhiteSpace(request.ScopeJson) ? "{}" : request.ScopeJson.Trim();
-        _ = ParseScopeOrThrow(scopeText);
-
-        var maxCalls = Math.Clamp(request.MaxCalls, 1, 10_000);
-        var ttlSeconds = Math.Clamp(request.TtlSeconds, 5, 86_400);
+        var scope = ParseScopeOrThrow(scopeText);
+        var maxCalls = request.MaxCalls;
+        var ttlSeconds = request.TtlSeconds;
+        if (normalizedTools.Length is 0 or > 30 || normalizedTools.Distinct(StringComparer.Ordinal).Count() != normalizedTools.Length ||
+            maxCalls is < 1 or > 10000 || ttlSeconds is < 5 or > 86400)
+        {
+            throw new ArgumentException("Invalid MCP limits or tool set");
+        }
+        foreach (var name in normalizedTools)
+        {
+            var tool = McpToolCatalog.Find(name) ?? throw new ArgumentException("Unknown tool");
+            if (!tool.Reusable && (normalizedTools.Length != 1 || accountId <= 0 || maxCalls != 1 || ttlSeconds > 120 ||
+                scope.Purpose != name || scope.ArgumentDigest is not { Length: 64 } digest || !digest.All(char.IsAsciiHexDigitLower)) ||
+                tool.Reusable && (scope.Purpose != null || scope.ArgumentDigest != null) ||
+                name is "events.publish" or "events.poll" && scope.AllowedTopics is not { Count: > 0 } ||
+                name is "workspace.list" or "workspace.read" && scope.AllowedPaths is not { Count: > 0 } ||
+                name == "secrets.proxy" && (scope.AllowedHosts is not { Count: 1 } || scope.AllowedSecrets is null ||
+                    scope.AllowedMethods is not { Count: 1 } || scope.AllowedMethods[0] is not ("GET" or "HEAD" or "POST" or "PUT" or "PATCH" or "DELETE")))
+            {
+                throw new ArgumentException("Invalid MCP scope");
+            }
+        }
         var now = utcNowMs();
         var expiresAtMs = now + ttlSeconds * 1000L;
         var ticketId = "hmt_" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
@@ -144,8 +156,8 @@ internal sealed class McpTicketManager
         await opsDb.ExecuteWriteAsync("""
             INSERT INTO mcp_capability_tickets(
                 ticket_id, batch_id, account_id, app_id, allowed_tools_json, scope_json,
-                max_calls, used_calls, expires_at_ms, revoked, created_at_ms)
-            VALUES($id, $batch, $account, $app, $tools, $scope, $maxCalls, 0, $expires, 0, $now);
+                max_calls, used_calls, expires_at_ms, revoked, created_at_ms, identity_binding)
+            VALUES($id, $batch, $account, $app, $tools, $scope, $maxCalls, 0, $expires, 0, $now, $binding);
             """, p =>
         {
             p.AddWithValue("$id", ticketId);
@@ -155,11 +167,14 @@ internal sealed class McpTicketManager
             p.AddWithValue("$tools", allowedToolsJson);
             p.AddWithValue("$scope", scopeText);
             p.AddWithValue("$maxCalls", maxCalls);
+            p.AddWithValue("$binding", binding);
             p.AddWithValue("$expires", expiresAtMs);
             p.AddWithValue("$now", now);
         }, ct).ConfigureAwait(false);
 
-        var signedToken = BuildSignedToken(ticketId, batchId, appId, accountId, expiresAtMs);
+        var signature = ComputeSignature(new StoredTicketRow(ticketId, batchId, accountId, appId, allowedToolsJson,
+            scopeText, maxCalls, 0, expiresAtMs, false, now, binding));
+        var signedToken = $"hmt2.{ticketId}.{Base64UrlCodec.Encode(signature)}";
         return new HarborSdkMcpTicketIssueResponse(
             ticketId,
             batchId,
@@ -176,14 +191,15 @@ internal sealed class McpTicketManager
     /// <param name="signedToken">待验证签名票据令牌</param>
     /// <param name="callerAppId">调用软件标识</param>
     /// <param name="ct">取消令牌</param>
+    /// <param name="binding">SDK 执行时的身份与版本摘要</param>
     /// <returns>票据核验结果</returns>
     internal async Task<McpTicketValidationResult> InspectTicketAsync(
         string? signedToken,
         string callerAppId,
-        CancellationToken ct = default)
+        CancellationToken ct = default, string binding = "")
     {
         var (ok, error, row, allowedTools, scope) = await LoadAndVerifyTicketAsync(signedToken, callerAppId, ct).ConfigureAwait(false);
-        if (!ok || row is null)
+        if (!ok || row is null || row.Binding != binding)
         {
             return new McpTicketValidationResult(false, error ?? "ticket_invalid", row?.TicketId, row?.BatchId, row?.AccountId ?? 0, row?.AppId);
         }
@@ -208,13 +224,15 @@ internal sealed class McpTicketManager
     /// <param name="toolName">目标工具名称</param>
     /// <param name="arguments">工具调用参数 JSON 对象</param>
     /// <param name="ct">取消令牌</param>
+    /// <param name="callerAccount">由 SDK 入口核实的账号, 仅内核内部调用可省略</param>
+    /// <param name="binding">SDK 执行时的身份与版本摘要</param>
     /// <returns>核验与扣减结果 (任意异常或越权默认拒绝)</returns>
     internal async Task<McpTicketValidationResult> ValidateAndConsumeAsync(
         string? signedToken,
         string callerAppId,
         string toolName,
         JsonObject? arguments,
-        CancellationToken ct = default)
+        CancellationToken ct = default, long? callerAccount = null, string binding = "")
     {
         if (string.IsNullOrWhiteSpace(toolName))
         {
@@ -227,14 +245,24 @@ internal sealed class McpTicketManager
             return new McpTicketValidationResult(false, error ?? "ticket_invalid", row?.TicketId, row?.BatchId, row?.AccountId ?? 0, row?.AppId);
         }
 
-        var toolPermitted = allowedTools.Contains(toolName, StringComparer.Ordinal)
-            || toolName != "media.search" && allowedTools.Contains("*", StringComparer.Ordinal);
+        if (callerAccount.HasValue && row.AccountId != callerAccount || row.Binding != binding)
+        {
+            return new McpTicketValidationResult(false, "ticket_invalid");
+        }
+
+        var toolPermitted = allowedTools.Contains(toolName, StringComparer.Ordinal);
         if (!toolPermitted)
         {
             return new McpTicketValidationResult(false, "tool_not_allowed", row.TicketId, row.BatchId, row.AccountId, row.AppId);
         }
 
-        if (!IsWithinScope(toolName, arguments, scope))
+        arguments ??= new JsonObject();
+        if (McpToolCatalog.Find(toolName) is not { } tool || !tool.Accepts(arguments))
+        {
+            return new McpTicketValidationResult(false, "invalid_request", row.TicketId, row.BatchId, row.AccountId, row.AppId);
+        }
+        if (!tool.Reusable && (scope?.Purpose != toolName || scope.ArgumentDigest != McpArgumentDigest.Compute(arguments)) ||
+            !IsWithinScope(toolName, arguments, scope))
         {
             return new McpTicketValidationResult(false, "ticket_scope_denied", row.TicketId, row.BatchId, row.AccountId, row.AppId);
         }
@@ -281,8 +309,9 @@ internal sealed class McpTicketManager
     /// <param name="batchId">任务批次标识</param>
     /// <param name="appId">可选限定归属软件标识</param>
     /// <param name="ct">取消令牌</param>
+    /// <param name="callerAccount">由 SDK 入口核实的账号, 仅内核内部调用可省略</param>
     /// <returns>本次新吊销的票据数量</returns>
-    internal async Task<int> RevokeBatchAsync(string batchId, string? appId = null, CancellationToken ct = default)
+    internal async Task<int> RevokeBatchAsync(string batchId, string? appId = null, CancellationToken ct = default, long? callerAccount = null)
     {
         if (string.IsNullOrWhiteSpace(batchId))
         {
@@ -298,11 +327,12 @@ internal sealed class McpTicketManager
         }
 
         return await opsDb.ExecuteWriteAsync(
-            "UPDATE mcp_capability_tickets SET revoked = 1 WHERE batch_id = $batch AND app_id = $app AND revoked = 0;",
+            "UPDATE mcp_capability_tickets SET revoked = 1 WHERE batch_id = $batch AND app_id = $app AND ($owner IS NULL OR account_id=$owner) AND revoked = 0;",
             p =>
             {
                 p.AddWithValue("$batch", batchId.Trim());
                 p.AddWithValue("$app", appId);
+                p.AddWithValue("$owner", (object?)callerAccount ?? DBNull.Value);
             },
             ct).ConfigureAwait(false);
     }
@@ -313,8 +343,9 @@ internal sealed class McpTicketManager
     /// <param name="ticketId">票据唯一标识</param>
     /// <param name="appId">可选限定归属软件标识</param>
     /// <param name="ct">取消令牌</param>
+    /// <param name="callerAccount">由 SDK 入口核实的账号, 仅内核内部调用可省略</param>
     /// <returns>是否成功吊销</returns>
-    internal async Task<bool> RevokeTicketAsync(string ticketId, string? appId = null, CancellationToken ct = default)
+    internal async Task<bool> RevokeTicketAsync(string ticketId, string? appId = null, CancellationToken ct = default, long? callerAccount = null)
     {
         if (string.IsNullOrWhiteSpace(ticketId))
         {
@@ -327,11 +358,12 @@ internal sealed class McpTicketManager
                 p => p.AddWithValue("$id", ticketId.Trim()),
                 ct).ConfigureAwait(false)
             : await opsDb.ExecuteWriteAsync(
-                "UPDATE mcp_capability_tickets SET revoked = 1 WHERE ticket_id = $id AND app_id = $app;",
+                "UPDATE mcp_capability_tickets SET revoked = 1 WHERE ticket_id = $id AND app_id = $app AND ($owner IS NULL OR account_id=$owner);",
                 p =>
                 {
                     p.AddWithValue("$id", ticketId.Trim());
                     p.AddWithValue("$app", appId);
+                    p.AddWithValue("$owner", (object?)callerAccount ?? DBNull.Value);
                 },
                 ct).ConfigureAwait(false);
         return affected > 0;
@@ -343,11 +375,13 @@ internal sealed class McpTicketManager
     /// <param name="ticketId">票据标识</param>
     /// <param name="appId">归属软件标识</param>
     /// <param name="ct">取消令牌</param>
+    /// <param name="callerAccount">由 SDK 入口核实的账号, 仅内核内部调用可省略</param>
     /// <returns>票据状态或空值</returns>
-    internal async Task<HarborSdkMcpTicketStatusResponse?> GetStatusAsync(string ticketId, string appId, CancellationToken ct = default)
+    internal async Task<HarborSdkMcpTicketStatusResponse?> GetStatusAsync(string ticketId, string appId, CancellationToken ct = default, long? callerAccount = null)
     {
         var row = await LoadRowAsync(ticketId, ct).ConfigureAwait(false);
-        if (row is null || !string.Equals(row.AppId, appId, StringComparison.Ordinal))
+        if (row is null || !string.Equals(row.AppId, appId, StringComparison.Ordinal) ||
+            callerAccount.HasValue && callerAccount != row.AccountId)
         {
             return null;
         }
@@ -385,7 +419,7 @@ internal sealed class McpTicketManager
         }
 
         var parts = signedToken.Trim().Split('.');
-        if (parts.Length != 3 || !string.Equals(parts[0], "hmt1", StringComparison.Ordinal) ||
+        if (parts.Length != 3 || !string.Equals(parts[0], "hmt2", StringComparison.Ordinal) ||
             string.IsNullOrWhiteSpace(parts[1]) || string.IsNullOrWhiteSpace(parts[2]))
         {
             return (false, "ticket_invalid", null, null, null);
@@ -407,7 +441,7 @@ internal sealed class McpTicketManager
             return (false, "ticket_invalid_signature", row, null, null);
         }
 
-        var expectedSig = ComputeSignature(row.TicketId, row.BatchId, row.AppId, row.AccountId, row.ExpiresAtMs);
+        var expectedSig = ComputeSignature(row);
         if (providedSig.Length != expectedSig.Length || !CryptographicOperations.FixedTimeEquals(providedSig, expectedSig))
         {
             return (false, "ticket_invalid_signature", row, null, null);
@@ -458,7 +492,7 @@ internal sealed class McpTicketManager
     private Task<StoredTicketRow?> LoadRowAsync(string ticketId, CancellationToken ct) =>
         opsDb.QuerySingleOrDefaultAsync("""
             SELECT ticket_id, batch_id, account_id, app_id, allowed_tools_json, scope_json,
-                   max_calls, used_calls, expires_at_ms, revoked, created_at_ms
+                   max_calls, used_calls, expires_at_ms, revoked, created_at_ms, identity_binding
             FROM mcp_capability_tickets
             WHERE ticket_id = $id;
             """, r => new StoredTicketRow(
@@ -472,7 +506,8 @@ internal sealed class McpTicketManager
                 r.GetInt32(7),
                 r.GetInt64(8),
                 r.GetBoolean(9),
-                r.GetInt64(10)),
+                r.GetInt64(10),
+                r.GetString(11)),
             p => p.AddWithValue("$id", ticketId),
             ct);
 
@@ -481,9 +516,13 @@ internal sealed class McpTicketManager
     /// </summary>
     /// <param name="scopeJson">范围 JSON 字符串</param>
     /// <returns>强类型范围约束对象</returns>
-    private static McpTicketScopeConfig ParseScopeOrThrow(string scopeJson)
+    internal static McpTicketScopeConfig ParseScopeOrThrow(string scopeJson)
     {
-        using var doc = JsonDocument.Parse(scopeJson);
+        if (scopeJson.Length > 8192)
+        {
+            throw new JsonException("Scope too large");
+        }
+        using var doc = JsonDocument.Parse(scopeJson, new JsonDocumentOptions { AllowDuplicateProperties = false, MaxDepth = 4 });
         if (doc.RootElement.ValueKind != JsonValueKind.Object)
         {
             throw new JsonException("ScopeJson must be a JSON object");
@@ -494,7 +533,8 @@ internal sealed class McpTicketManager
         if (scope.AllowedTopics?.Any(string.IsNullOrWhiteSpace) == true ||
             scope.AllowedPaths?.Any(string.IsNullOrWhiteSpace) == true ||
             scope.AllowedHosts?.Any(string.IsNullOrWhiteSpace) == true ||
-            scope.AllowedSecrets?.Any(string.IsNullOrWhiteSpace) == true)
+            scope.AllowedSecrets?.Any(string.IsNullOrWhiteSpace) == true ||
+            scope.AllowedMethods?.Any(string.IsNullOrWhiteSpace) == true)
         {
             throw new JsonException("Empty scope entry");
         }
@@ -559,7 +599,10 @@ internal sealed class McpTicketManager
 
         if (toolName == "secrets.proxy")
         {
-            if (arguments?["url"] is not JsonValue url || !url.TryGetValue<string>(out var urlText) ||
+            if (arguments?["method"]?.GetValue<string>() is not { } method ||
+                scope.AllowedMethods?.Contains(method, StringComparer.Ordinal) != true ||
+                (method is not ("GET" or "HEAD")) != arguments.ContainsKey("operationId") ||
+                arguments["url"] is not JsonValue url || !url.TryGetValue<string>(out var urlText) ||
                 !Uri.TryCreate(urlText, UriKind.Absolute, out var uri) ||
                 uri.Scheme is not ("http" or "https") || uri.UserInfo.Length != 0 ||
                 (scope.AllowedHosts is not null &&
@@ -589,33 +632,15 @@ internal sealed class McpTicketManager
     }
 
     /// <summary>
-    /// 构造标准签名票据令牌字符串
+    /// 签名包括不可变的应用身份, 资源范围和额度, 不包含可变的消费次数
     /// </summary>
-    /// <param name="ticketId">票据标识</param>
-    /// <param name="batchId">批次标识</param>
-    /// <param name="appId">软件标识</param>
-    /// <param name="accountId">账号标识</param>
-    /// <param name="expiresAtMs">过期毫秒时间戳</param>
-    /// <returns>签名后的票据令牌</returns>
-    private string BuildSignedToken(string ticketId, string batchId, string appId, long accountId, long expiresAtMs)
+    /// <param name="row">已持久化票据的绑定字段</param>
+    /// <returns>票据认证标签</returns>
+    private byte[] ComputeSignature(StoredTicketRow row)
     {
-        var sig = ComputeSignature(ticketId, batchId, appId, accountId, expiresAtMs);
-        return $"hmt1.{ticketId}.{Base64UrlCodec.Encode(sig)}";
-    }
-
-    /// <summary>
-    /// 计算票据绑定字段的 HMAC-SHA256 认证标签
-    /// </summary>
-    /// <param name="ticketId">票据标识</param>
-    /// <param name="batchId">批次标识</param>
-    /// <param name="appId">软件标识</param>
-    /// <param name="accountId">账号标识</param>
-    /// <param name="expiresAtMs">过期毫秒时间戳</param>
-    /// <returns>32 字节摘要签名</returns>
-    private byte[] ComputeSignature(string ticketId, string batchId, string appId, long accountId, long expiresAtMs)
-    {
-        var payload = FormattableString.Invariant($"hmt1:{ticketId}:{batchId}:{appId}:{accountId}:{expiresAtMs}");
-        return HMACSHA256.HashData(signingKey, Encoding.UTF8.GetBytes(payload));
+        var payload = new JsonArray("hmt2", row.TicketId, row.BatchId, row.AppId, row.AccountId, row.ExpiresAtMs,
+            row.AllowedToolsJson, row.ScopeJson, row.MaxCalls, row.Binding);
+        return HMACSHA256.HashData(signingKey, Encoding.UTF8.GetBytes(payload.ToJsonString()));
     }
 }
 
@@ -689,12 +714,13 @@ internal sealed partial class SentinelSecretProxy(
     /// <param name="request">代理请求参数</param>
     /// <param name="scope">可选票据范围约束</param>
     /// <param name="ct">取消令牌</param>
+    /// <param name="beforeSend">解析目标和密钥后, 发出请求前复核调用权限</param>
     /// <returns>脱敏后的代理响应</returns>
     internal async Task<HarborSdkSecretProxyResponse> ExecuteAsync(
         string callerAppId,
         HarborSdkSecretProxyRequest request,
         McpTicketScopeConfig? scope = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default, Func<CancellationToken, Task>? beforeSend = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(callerAppId);
         ArgumentNullException.ThrowIfNull(request);
@@ -719,6 +745,7 @@ internal sealed partial class SentinelSecretProxy(
 
         var resolvedSecrets = new List<string>();
         var secretRefCount = 0;
+        var bindings = new Dictionary<string, string>(StringComparer.Ordinal);
 
         // 解析已授权的引用并按目标位置编码密钥值
         async Task<string> ResolvePlaceholdersAsync(string rawText, bool encodeUrl = false)
@@ -746,6 +773,11 @@ internal sealed partial class SentinelSecretProxy(
                     throw new SentinelProxyException(403, "secret_access_denied", "Secret reference could not be resolved for caller");
                 }
 
+                if (bindings.TryGetValue(vaultRef, out var prior) && prior != plaintext)
+                {
+                    throw new SentinelProxyException(403, "secret_access_denied", "Secret changed");
+                }
+                bindings[vaultRef] = plaintext;
                 secretRefCount++;
                 RegisterRedactionVariants(resolvedSecrets, plaintext);
                 sb.Append(encodeUrl ? Uri.EscapeDataString(plaintext) : plaintext);
@@ -861,6 +893,18 @@ internal sealed partial class SentinelSecretProxy(
             {
                 throw new SentinelProxyException(502, "secret_proxy_upstream_failed", "Destination resolution failed " + RedactionMask);
             }
+        }
+
+        foreach (var pair in bindings)
+        {
+            if (await secretVault.TryResolveReferenceAsync(pair.Key, callerAppId, timeoutCts.Token) != pair.Value)
+            {
+                throw new SentinelProxyException(403, "secret_access_denied", "Secret changed");
+            }
+        }
+        if (beforeSend != null)
+        {
+            await beforeSend(timeoutCts.Token);
         }
 
         try
@@ -1078,45 +1122,6 @@ internal sealed class McpStaticGateway(
     RollingAuditStore auditStore)
 {
     /// <summary>
-    /// 静态注册的零反射内建工具目录
-    /// </summary>
-    private static readonly HarborSdkMcpToolDescriptor[] StaticToolCatalog =
-    [
-        new(
-            "host.pulse",
-            "读取宿主机 CPU, 内存, 负载, 温度传感器与磁盘 SMART 轻量脉冲摘要",
-            """{"type":"object","properties":{},"additionalProperties":false}"""),
-        new(
-            "events.publish",
-            "向持久化内核事件总线发布应用事件 (受 os.* 主题 ACL 约束)",
-            """{"type":"object","required":["topic","payloadJson"],"properties":{"topic":{"type":"string"},"payloadJson":{"type":"string"}}}"""),
-        new(
-            "events.poll",
-            "从持久化内核事件总线按游标与通配模式拉取有序事件",
-            """{"type":"object","required":["topic"],"properties":{"topic":{"type":"string"},"afterId":{"type":"integer"},"limit":{"type":"integer"}}}"""),
-        new(
-            "tasks.list",
-            "列出当前应用上报至系统任务中心的后台任务快照",
-            """{"type":"object","properties":{},"additionalProperties":false}"""),
-        new(
-            "workspace.list",
-            "列举受控工作区指定相对目录下的文件与子目录",
-            """{"type":"object","properties":{"path":{"type":"string"}}}"""),
-        new(
-            "workspace.read",
-            "读取受控工作区内的 UTF-8 文本文件内容",
-            """{"type":"object","required":["path"],"properties":{"path":{"type":"string"}}}"""),
-        new(
-            "media.search",
-            "使用当前账号的媒体服务检索并返回临时结果引用",
-            """{"type":"object","required":["provider","query"],"properties":{"provider":{"type":"string"},"query":{"type":"string","minLength":1,"maxLength":120}},"additionalProperties":false}"""),
-        new(
-            "secrets.proxy",
-            "通过不透明出站密钥代理发起外部 HTTP 请求并对返回内容执行强制脱敏",
-            """{"type":"object","required":["method","url"],"properties":{"method":{"type":"string"},"url":{"type":"string"},"headers":{"type":"object"},"body":{"type":"string"},"contentType":{"type":"string"}}}"""),
-    ];
-
-    /// <summary>
     /// 处理单次 MCP JSON-RPC 2.0 协议请求并执行票据验证与全量审计记账
     /// </summary>
     /// <param name="request">JSON-RPC 2.0 请求对象</param>
@@ -1125,7 +1130,8 @@ internal sealed class McpStaticGateway(
     /// <param name="pulseProvider">宿主机脉冲采样委托</param>
     /// <param name="workspaceDirectory">受控工作区根目录</param>
     /// <param name="ct">取消令牌</param>
-    /// <param name="mediaSearch">仅在持有在途用户身份的受控网关提供媒体搜索回调</param>
+    /// <param name="dispatch">SDK 入口提供的实时授权与受限分发委托</param>
+    /// <param name="callerAccount">由 SDK 入口核实的账号, 仅内核内部调用可省略</param>
     /// <returns>JSON-RPC 2.0 响应对象</returns>
     internal async Task<HarborSdkMcpRpcResponse> HandleRpcAsync(
         HarborSdkMcpRpcRequest request,
@@ -1134,7 +1140,7 @@ internal sealed class McpStaticGateway(
         Func<CancellationToken, Task<HarborSdkHostPulseResponse>> pulseProvider,
         string workspaceDirectory,
         CancellationToken ct = default,
-        Func<long, string, JsonObject?, CancellationToken, Task<string>>? mediaSearch = null)
+        McpDispatch? dispatch = null, long? callerAccount = null)
     {
         var id = string.IsNullOrEmpty(request.Id) ? "0" : request.Id;
         if (!string.Equals(request.Jsonrpc, "2.0", StringComparison.Ordinal))
@@ -1142,9 +1148,12 @@ internal sealed class McpStaticGateway(
             return new HarborSdkMcpRpcResponse("2.0", id, Error: new HarborSdkMcpRpcError(-32600, "Invalid JSON-RPC version", "invalid_request"));
         }
 
-        var ticketToken = !string.IsNullOrWhiteSpace(headerTicket)
-            ? headerTicket.Trim()
-            : request.Params?["ticket"]?.GetValue<string>()?.Trim();
+        var parameterTicket = request.Params?["ticket"];
+        if (parameterTicket != null && (!string.IsNullOrWhiteSpace(headerTicket) || parameterTicket.GetValueKind() != JsonValueKind.String))
+        {
+            return new HarborSdkMcpRpcResponse("2.0", id, Error: new HarborSdkMcpRpcError(-32600, "Invalid ticket source", "invalid_request"));
+        }
+        var ticketToken = !string.IsNullOrWhiteSpace(headerTicket) ? headerTicket.Trim() : parameterTicket?.GetValue<string>()?.Trim();
 
         switch (request.Method)
         {
@@ -1167,14 +1176,14 @@ internal sealed class McpStaticGateway(
             }
             case "tools/list":
             {
-                var inspection = await ticketManager.InspectTicketAsync(ticketToken, callerAppId, ct).ConfigureAwait(false);
-                if (!inspection.Allowed || inspection.AllowedTools is null)
+                var inspection = await ticketManager.InspectTicketAsync(ticketToken, callerAppId, ct, dispatch?.Binding ?? "").ConfigureAwait(false);
+                if (!inspection.Allowed || inspection.RemainingCalls == 0 || inspection.AllowedTools is null || callerAccount.HasValue && inspection.AccountId != callerAccount)
                 {
                     await auditStore.RecordAsync(
                         "mcp",
                         "tools.list",
                         $"app:{callerAppId}",
-                        inspection.AccountId > 0 ? inspection.AccountId : null,
+                        (callerAccount ?? inspection.AccountId) > 0 ? callerAccount ?? inspection.AccountId : null,
                         inspection.TicketId ?? "unknown",
                         "denied",
                         inspection.ErrorCode ?? "ticket_invalid",
@@ -1186,89 +1195,87 @@ internal sealed class McpStaticGateway(
                         Error: new HarborSdkMcpRpcError(-32001, "MCP ticket rejected", inspection.ErrorCode ?? "ticket_invalid"));
                 }
 
-                var allowAll = inspection.AllowedTools.Contains("*", StringComparer.Ordinal);
-                var visible = StaticToolCatalog
-                    .Where(tool => tool.Name == "media.search"
-                        ? mediaSearch is not null && inspection.AllowedTools.Contains(tool.Name, StringComparer.Ordinal)
-                        : allowAll || inspection.AllowedTools.Contains(tool.Name, StringComparer.Ordinal))
-                    .ToArray();
+                var visible = new List<HarborSdkMcpToolDescriptor>();
+                foreach (var tool in McpToolCatalog.Entries)
+                {
+                    if (inspection.AllowedTools.Contains(tool.Name, StringComparer.Ordinal) &&
+                        (dispatch is null || await dispatch.Authorize(tool, inspection.Scope, ct)))
+                    {
+                        visible.Add(tool.Describe());
+                    }
+                }
                 var listResult = new HarborSdkMcpToolsListResult(visible);
                 var node = JsonSerializer.SerializeToNode(listResult, KernelJsonContext.Default.HarborSdkMcpToolsListResult);
                 return new HarborSdkMcpRpcResponse("2.0", id, Result: node);
             }
             case "tools/call":
             {
-                var toolName = request.Params?["name"]?.GetValue<string>()?.Trim() ?? string.Empty;
+                var toolName = request.Params?["name"] is JsonValue requested && requested.TryGetValue<string>(out var name) ? name : "";
+                var tool = McpToolCatalog.Find(toolName);
                 var arguments = request.Params?["arguments"] as JsonObject;
-                var validation = await ticketManager.ValidateAndConsumeAsync(ticketToken, callerAppId, toolName, arguments, ct).ConfigureAwait(false);
-                if (!validation.Allowed)
+                var malformed = request.Params is null ||
+                    request.Params.Any(pair => pair.Key is not ("name" or "arguments" or "ticket")) ||
+                    request.Params.ContainsKey("arguments") && arguments is null;
+                arguments ??= new JsonObject();
+                var validation = malformed || tool == null
+                    ? new McpTicketValidationResult(false, malformed ? "invalid_request" : "tool_not_allowed")
+                    : await ticketManager.ValidateAndConsumeAsync(ticketToken, callerAppId, toolName, arguments,
+                        ct, callerAccount, dispatch?.Binding ?? "");
+                var account = callerAccount ?? validation.AccountId;
+                var action = "tool." + (tool?.Name ?? "unknown");
+                var ticket = validation.TicketId ?? "unknown";
+                if (!validation.Allowed || tool == null || validation.Scope is null)
                 {
-                    await auditStore.RecordAsync(
-                        "mcp",
-                        $"tool.{toolName}",
-                        $"app:{callerAppId}",
-                        validation.AccountId > 0 ? validation.AccountId : null,
-                        validation.TicketId ?? toolName,
-                        "denied",
-                        validation.ErrorCode ?? "ticket_denied",
-                        "unix",
-                        ct: ct).ConfigureAwait(false);
-                    return new HarborSdkMcpRpcResponse(
-                        "2.0",
-                        id,
-                        Error: new HarborSdkMcpRpcError(-32001, "MCP tool call denied by capability ticket", validation.ErrorCode ?? "ticket_denied"));
+                    await auditStore.RecordAsync("mcp", action, $"app:{callerAppId}", account > 0 ? account : null,
+                        ticket, "denied", validation.ErrorCode ?? "ticket_denied", "unix");
+                    return new HarborSdkMcpRpcResponse("2.0", id,
+                        Error: new HarborSdkMcpRpcError(-32001, "MCP tool call denied", validation.ErrorCode ?? "ticket_denied"));
                 }
 
+                var call = new McpToolCall(toolName, account, ticket, validation.BatchId!, arguments, validation.Scope);
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                deadline.CancelAfter(TimeSpan.FromSeconds(30));
+                var token = deadline.Token;
+                var correlation = $"batch={call.BatchId};remaining={validation.RemainingCalls}";
+                if (arguments["operationId"] is JsonValue operation)
+                {
+                    correlation += $";operation={operation}";
+                }
                 try
                 {
-                    var textResult = toolName == "media.search"
-                        ? await (mediaSearch ?? throw new UnauthorizedAccessException())(validation.AccountId, validation.TicketId ?? throw new UnauthorizedAccessException(), arguments, ct)
-                        : await ExecuteStaticToolAsync(
-                        toolName,
-                        arguments,
-                        callerAppId,
-                        validation.AccountId,
-                        validation.Scope,
-                        pulseProvider,
-                        workspaceDirectory,
-                        ct).ConfigureAwait(false);
-
-                    await auditStore.RecordAsync(
-                        "mcp",
-                        $"tool.{toolName}",
-                        $"app:{callerAppId}",
-                        validation.AccountId > 0 ? validation.AccountId : null,
-                        validation.TicketId ?? toolName,
-                        "success",
-                        $"batch={validation.BatchId};remaining={validation.RemainingCalls}",
-                        "unix",
-                        ct: ct).ConfigureAwait(false);
-
+                    await ConfirmAsync(dispatch, tool, call.Scope, ticketToken, callerAppId, token);
+                    await auditStore.RecordAsync("mcp", action, $"app:{callerAppId}", account > 0 ? account : null,
+                        ticket, "started", correlation, "unix", ct: token);
+                    var textResult = await ExecuteStaticToolAsync(call, callerAppId, dispatch, pulseProvider,
+                        workspaceDirectory, confirmation => ConfirmAsync(dispatch, tool, call.Scope, ticketToken, callerAppId, confirmation), token);
+                    if (Encoding.UTF8.GetByteCount(textResult) > 262144)
+                    {
+                        throw new InvalidDataException();
+                    }
+                    await ConfirmAsync(dispatch, tool, call.Scope, ticketToken, callerAppId, token);
+                    await auditStore.RecordAsync("mcp", action, $"app:{callerAppId}", account > 0 ? account : null,
+                        ticket, "success", correlation, "unix");
                     var callResult = new HarborSdkMcpToolCallResult([new HarborSdkMcpToolContent("text", textResult)], IsError: false);
                     var node = JsonSerializer.SerializeToNode(callResult, KernelJsonContext.Default.HarborSdkMcpToolCallResult);
                     return new HarborSdkMcpRpcResponse("2.0", id, Result: node);
                 }
-                catch (Exception ex) when (!ct.IsCancellationRequested)
+                catch (Exception ex)
                 {
                     var errCode = ex switch
                     {
+                        _ when ct.IsCancellationRequested => "cancelled",
+                        OperationCanceledException or TimeoutException => "timeout",
                         SentinelProxyException spe => spe.ErrorCode,
                         UnauthorizedAccessException => "access_denied",
-                        FileNotFoundException or DirectoryNotFoundException => "not_found",
+                        FileNotFoundException or DirectoryNotFoundException or KeyNotFoundException => "not_found",
                         ArgumentException or JsonException => "invalid_request",
+                        InvalidDataException => "invalid_response",
+                        HttpRequestException or IOException => "unavailable",
                         _ => "tool_execution_failed",
                     };
-                    await auditStore.RecordAsync(
-                        "mcp",
-                        $"tool.{toolName}",
-                        $"app:{callerAppId}",
-                        validation.AccountId > 0 ? validation.AccountId : null,
-                        validation.TicketId ?? toolName,
-                        "failed",
-                        errCode,
-                        "unix",
-                        ct: ct).ConfigureAwait(false);
-
+                    await auditStore.RecordAsync("mcp", action, $"app:{callerAppId}", account > 0 ? account : null,
+                        ticket, errCode == "access_denied" ? "denied" : "failed", $"{correlation};reason={errCode}", "unix");
+                    ct.ThrowIfCancellationRequested();
                     var errResult = new HarborSdkMcpToolCallResult([new HarborSdkMcpToolContent("text", errCode)], IsError: true);
                     var node = JsonSerializer.SerializeToNode(errResult, KernelJsonContext.Default.HarborSdkMcpToolCallResult);
                     return new HarborSdkMcpRpcResponse("2.0", id, Result: node);
@@ -1280,27 +1287,43 @@ internal sealed class McpStaticGateway(
     }
 
     /// <summary>
-    /// 使用零反射静态分发执行单个受票据约束的内核工具
+    /// 执行与交付分别复核当前应用, 账号与原票据, 已消费的单次票仍须未撤销且未过期
     /// </summary>
-    /// <param name="toolName">目标工具名</param>
-    /// <param name="arguments">工具输入参数</param>
-    /// <param name="callerAppId">调用软件标识</param>
-    /// <param name="accountId">归属账号标识</param>
-    /// <param name="scope">票据资源范围约束</param>
-    /// <param name="pulseProvider">宿主机脉冲采样委托</param>
-    /// <param name="workspaceDirectory">受控工作区根目录</param>
-    /// <param name="ct">取消令牌</param>
-    /// <returns>工具返回的 JSON 文本结果</returns>
-    private async Task<string> ExecuteStaticToolAsync(
-        string toolName,
-        JsonObject? arguments,
-        string callerAppId,
-        long accountId,
-        McpTicketScopeConfig? scope,
-        Func<CancellationToken, Task<HarborSdkHostPulseResponse>> pulseProvider,
-        string workspaceDirectory,
-        CancellationToken ct)
+    /// <param name="dispatch">SDK 的即时授权检查</param>
+    /// <param name="tool">目录内的工具</param>
+    /// <param name="scope">经过签名核对的工具范围</param>
+    /// <param name="signedToken">当前任务提交的原始签名票</param>
+    /// <param name="app">已认证调用方</param>
+    /// <param name="ct">本次调用截止信号</param>
+    /// <returns>核验完成任务, 失权时抛出拒绝访问异常</returns>
+    private async Task ConfirmAsync(McpDispatch? dispatch, McpTool tool, McpTicketScopeConfig scope, string? signedToken, string app, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
+        if (dispatch != null && !await dispatch.Authorize(tool, scope, ct) ||
+            !(await ticketManager.InspectTicketAsync(signedToken, app, ct, dispatch?.Binding ?? "")).Allowed)
+        {
+            throw new UnauthorizedAccessException();
+        }
+    }
+
+    /// <summary>
+    /// 执行受票据和当前能力限定的静态工具, 跨包请求只能由 SDK 入口分发
+    /// </summary>
+    /// <param name="call">已绑定的工具调用</param>
+    /// <param name="callerAppId">已认证的应用</param>
+    /// <param name="dispatch">当前 SDK 请求的受限处理器</param>
+    /// <param name="pulseProvider">实时宿主脉冲采样</param>
+    /// <param name="workspaceDirectory">受控工作区根</param>
+    /// <param name="beforeSend">出站前的即时授权核验</param>
+    /// <param name="ct">本次调用截止信号</param>
+    /// <returns>受限工具的 JSON 结果</returns>
+    private async Task<string> ExecuteStaticToolAsync(McpToolCall call, string callerAppId, McpDispatch? dispatch,
+        Func<CancellationToken, Task<HarborSdkHostPulseResponse>> pulseProvider, string workspaceDirectory,
+        Func<CancellationToken, Task> beforeSend, CancellationToken ct)
+    {
+        var toolName = call.Name;
+        var arguments = call.Arguments;
+        var accountId = call.Account;
         switch (toolName)
         {
             case "host.pulse":
@@ -1318,7 +1341,7 @@ internal sealed class McpStaticGateway(
                     new HarborSdkEventPublishRequest(topic, payloadJson),
                     accountId,
                     isKernelInternal: false,
-                    ct).ConfigureAwait(false);
+                    ct, call.Arguments["operationId"]!.GetValue<string>(), call.Scope.ArgumentDigest).ConfigureAwait(false);
                 return JsonSerializer.Serialize(new HarborSdkEventPublishResponse(eventId), HarborAppSdkJsonContext.Default.HarborSdkEventPublishResponse);
             }
             case "events.poll":
@@ -1333,7 +1356,7 @@ internal sealed class McpStaticGateway(
             {
                 var items = await opsDb.QueryListAsync("""
                     SELECT task_id, app_id, title, status, progress, message, cancellable, cancel_requested, updated_at_ms
-                    FROM sdk_app_tasks WHERE app_id = $app ORDER BY updated_at_ms DESC LIMIT 100;
+                    FROM sdk_app_tasks WHERE app_id = $app AND account_id=$owner ORDER BY updated_at_ms DESC LIMIT 100;
                     """, r => new HarborSdkTaskItem(
                         r.GetString(0),
                         r.GetString(1),
@@ -1344,7 +1367,11 @@ internal sealed class McpStaticGateway(
                         r.GetBoolean(6),
                         r.GetBoolean(7),
                         r.GetInt64(8)),
-                    p => p.AddWithValue("$app", callerAppId),
+                    p =>
+                    {
+                        p.AddWithValue("$app", callerAppId);
+                        p.AddWithValue("$owner", accountId);
+                    },
                     ct).ConfigureAwait(false);
                 return JsonSerializer.Serialize(new HarborSdkTaskListResponse(items), HarborAppSdkJsonContext.Default.HarborSdkTaskListResponse);
             }
@@ -1393,11 +1420,17 @@ internal sealed class McpStaticGateway(
                 var body = arguments?["body"]?.GetValue<string>();
                 var contentType = arguments?["contentType"]?.GetValue<string>();
                 var proxyReq = new HarborSdkSecretProxyRequest(method, url, headers, body, contentType);
-                var proxyResp = await secretProxy.ExecuteAsync(callerAppId, proxyReq, scope, ct).ConfigureAwait(false);
-                return JsonSerializer.Serialize(proxyResp, KernelJsonContext.Default.HarborSdkSecretProxyResponse);
+                async Task<string> SendAsync(CancellationToken token)
+                {
+                    var response = await secretProxy.ExecuteAsync(callerAppId, proxyReq, call.Scope, token, beforeSend);
+                    return JsonSerializer.Serialize(response, KernelJsonContext.Default.HarborSdkSecretProxyResponse);
+                }
+                return method is "GET" or "HEAD"
+                    ? await SendAsync(ct)
+                    : await (dispatch ?? throw new UnauthorizedAccessException()).ProxyWrite(call, SendAsync, ct);
             }
             default:
-                throw new ArgumentException($"Unknown MCP tool: {toolName}");
+                return await (dispatch ?? throw new UnauthorizedAccessException()).Execute(call, ct);
         }
     }
 }

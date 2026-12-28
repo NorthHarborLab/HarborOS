@@ -1,5 +1,7 @@
 # .hpkg 构建、验证与生命周期
 
+发布已验签的归档时，参见[软件中心 JSON 包源](software-repositories.md)。生成索引只需要公开的归档和图标，不需要发布者私钥。
+
 ## 发布输入
 
 正式应用的根清单位于 `apps/system/<id>/manifest.json` 或 `apps/harbor-*/manifest.json`。参照[纯前端包](../apps/system/notification-center/manifest.json)、[常驻后端包](../apps/system/host-backup/manifest.json)和[跨应用服务](../apps/system/local-files/manifest.json)。旧前端工具的 `desktop-package.jsonc` 只描述前端构建，不能代替内核安装清单。

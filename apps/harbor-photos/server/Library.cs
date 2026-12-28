@@ -27,16 +27,25 @@ internal sealed partial class PhotoStore
             throw new ArgumentException();
         }
         var data = await db.QueryListAsync("""
+            WITH page AS MATERIALIZED (
+              SELECT a.asset_id,a.source,a.fingerprint,a.path,a.stamp,a.version
+              FROM visible_assets a JOIN sources s ON a.source=s.id
+              WHERE s.account=$account AND s.expires>unixepoch('subsec')*1000 AND a.fingerprint IS NOT NULL
+                AND s.id IN (SELECT value->>'id' FROM json_each($grants))
+                AND ($fingerprint IS NULL OR a.fingerprint=$fingerprint)
+                AND (a.stamp,a.asset_id)<($stamp,$row)
+              ORDER BY a.stamp DESC,a.asset_id DESC LIMIT 201
+            )
             SELECT a.asset_id,a.stamp,a.source,a.path,a.fingerprint,CAST(substr(a.version,instr(a.version,'/')+1) AS INTEGER),
               (CAST(a.version AS INTEGER)-621355968000000000)/10000,coalesce(d.corrected,d.camera_time,m.taken),m.scene,m.place,coalesce(m.faces_scanned,0),
               coalesce(n.favorite,0),coalesce(n.tags,'[]'),
               (SELECT json_group_array(album) FROM album_items WHERE asset=a.asset_id),
               (SELECT json_group_array(json_object('id',p.id,'name',p.name,'crop',json(x.crop),
                   'face',x.face,'detector',CASE WHEN x.model='manual' THEN 'manual' ELSE x.detector END,
-                  'alias',p.alias,'cover',coalesce(x.face=p.cover,0),'confirmed',x.confirmed,
+                  'alias',p.alias,'cover',coalesce(x.face=p.cover,0),'confirmed',x.confirmed,'quality',x.quality,'publication',x.publication,
                   'hidden',p.hidden,'ignored',x.ignored,'suggestion',CASE WHEN $review THEN x.suggestion END))
-               FROM face_matches x JOIN people p ON p.id=x.person WHERE x.asset=a.asset_id AND p.account=$account
-                 AND ($review OR (p.hidden=0 AND x.ignored=0)))
+               FROM face_publication x JOIN people p ON p.id=x.person WHERE x.asset=a.asset_id AND p.account=$account
+                 AND ($review OR x.publication='person'))
             ,json_object('rating',coalesce(d.rating,0),'picked',d.picked,'caption',d.caption,'corrected',d.corrected,'offset',d.utc_offset,
              'camera',d.camera,'lens',d.lens,'zone',d.camera_zone,'exif',coalesce(d.camera_time,m.taken),
              'visual',d.visual,'ocr',d.recognized,'failure',coalesce(d.failure,CASE WHEN q.asset IS NOT NULL THEN 'semantic' END)),
@@ -51,7 +60,12 @@ internal sealed partial class PhotoStore
               AND $fingerprint IS NULL AND NOT $review AND s.id IN (
                 SELECT value->>'id' FROM json_each($grants) WHERE value->>'account'=$account
                 AND value->>'preview' AND value->>'media' AND value->>'expires'>unixepoch('subsec')*1000))
-            FROM visible_assets a JOIN sources s ON a.source=s.id
+            ,CASE WHEN (pref.flags&2)<>0 THEN x.feature END,
+             CASE WHEN x.asset IS NOT NULL AND (pref.flags&66)=66 THEN substr(d.recognized,1,1024) END,
+             CASE WHEN x.asset IS NOT NULL AND (pref.flags&2)<>0 THEN (
+               SELECT json_group_object(label,decision) FROM scene_feedback f WHERE f.asset=x.asset AND f.owner=x.owner) END
+            FROM page a JOIN sources s ON a.source=s.id
+            LEFT JOIN preferences pref ON pref.account=s.account
             LEFT JOIN semantic_settings o ON o.account=s.account AND o.model=$model
               AND $fingerprint IS NULL AND NOT $review AND s.id IN (
                 SELECT value->>'id' FROM json_each($grants) WHERE value->>'account'=$account
@@ -60,11 +74,7 @@ internal sealed partial class PhotoStore
             LEFT JOIN semantic_images x ON x.asset=a.asset_id AND x.owner=o.account AND s.derive AND s.media AND s.preview
             LEFT JOIN photo_details d ON d.asset=a.asset_id
             LEFT JOIN media_labels m ON m.asset=a.asset_id LEFT JOIN annotations n ON n.source=a.source AND n.path=a.path
-            WHERE s.account=$account AND s.expires>unixepoch('subsec')*1000 AND a.fingerprint IS NOT NULL
-              AND s.id IN (SELECT value->>'id' FROM json_each($grants))
-              AND ($fingerprint IS NULL OR a.fingerprint=$fingerprint)
-              AND (a.stamp,a.asset_id)<($stamp,$row)
-            ORDER BY a.stamp DESC,a.asset_id DESC LIMIT 201
+            ORDER BY a.stamp DESC,a.asset_id DESC
             """, r => (Cursor: $"{r.GetInt64(1)}_{r.GetInt64(0)}", Item: new JsonObject
         {
             ["source"] = r.GetString(2), ["path"] = r.GetString(3), ["key"] = r.GetString(4),
@@ -75,12 +85,15 @@ internal sealed partial class PhotoStore
             ["detail"] = JsonNode.Parse(r.GetString(15)), ["covers"] = JsonNode.Parse(r.GetString(16)),
             ["placeName"] = r.IsNull(17) ? null : r.GetString(17), ["example"] = r.GetBoolean(18),
             ["semantic"] = r.GetBoolean(19), ["category"] = r.IsNull(20) ? null : r.GetInt32(20),
-            ["pixels"] = r.IsNull(21) ? null : r.GetInt64(21)
+            ["pixels"] = r.IsNull(21) ? null : r.GetInt64(21),
+            ["scenes"] = r.IsNull(22) ? null : SceneLabels.Predict(r.GetBytes(22), r.IsNull(23) ? "" : r.GetString(23),
+                JsonNode.Parse(r.GetString(24))!.AsObject()),
+            ["sceneEdited"] = !r.IsNull(24) && r.GetString(24) != "{}"
         }), p =>
         {
             p.AddWithValue("$account", account);
             p.AddWithValue("$review", review);
-            p.AddWithValue("$model", ClipModel.Model);
+            p.AddWithValue("$model", ClipModel.Profile);
             p.AddWithValue("$fingerprint", (object?)fingerprint ?? DBNull.Value);
             p.AddWithValue("$grants", grants.ToJsonString());
             p.AddWithValue("$stamp", stamp);

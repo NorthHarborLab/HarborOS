@@ -87,7 +87,20 @@ async function receiveSearch(intent: unknown, payload: unknown) {
   try {
     const response = JSON.parse(await request("/results/" + id, "POST", {})) as {
       items: Array<{ source: string; key: string }>;
+      album?: string | null;
     };
+    if (typeof response.album === "string") {
+      await router.push("/albums");
+      await refresh();
+      if (response.album) {
+        if (!/^[0-9a-f]{32}$/.test(response.album)) throw new Error();
+        groupKey.value = "manual" + response.album;
+      } else {
+        await nextTick();
+        documentScroll("manual");
+      }
+      return;
+    }
     openedResult.value = new Set(response.items.map((x) => x.source + x.key));
     await refresh();
   } catch {
@@ -107,6 +120,7 @@ const sections = computed(
     [
       { kind: "person", name: t("人物", "People"), icon: ScanFace },
       { kind: "scene", name: t("场景", "Scenes"), icon: Mountain },
+      { kind: "tone", name: t("色彩与光线", "Color and light"), icon: Images },
       { kind: "place", name: t("地点", "Places"), icon: MapPin },
       { kind: "favorite", name: t("收藏", "Favorites"), icon: Heart },
       { kind: "tag", name: t("标签", "Tags"), icon: Tags },
@@ -188,7 +202,7 @@ const browseResults = computed(() => {
       (!openedResult.value || openedResult.value.has(identity(item))) &&
       (!source.value || source.value === item.source) &&
       (filter.value === "all" || video(item) === (filter.value === "video")) &&
-      matches(item, query.value, lib.zone),
+      matches(item, query.value, lib.zone, "browse"),
   );
   if (!similarTo.value) return result;
   const hash = lib.items.find((x) => identity(x) === similarTo.value)?.detail?.visual;
@@ -1244,7 +1258,7 @@ const canSubmit = computed(() =>
         >
         <label
           ><input v-model="options.scene" type="checkbox" :disabled="saving" />{{
-            t("场景 · 按光线和颜色分类", "Scenes · classify by lighting and color")
+            t("色彩与光线", "Color and light")
           }}</label
         >
         <label

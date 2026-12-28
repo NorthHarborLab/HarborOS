@@ -56,3 +56,15 @@ it("keeps album order and cover separate, builds folders and collapses related f
   );
   expect(difference("", "")).toBe(Infinity);
 });
+it("uses scene corrections only in personal search and keeps old sharing predicates stable", () => {
+  const sign = {
+    ...item,
+    scene: "green",
+    scenes: [{ key: "sign", group: "records", zh: "广告招牌", en: "Signboard", manual: true }],
+  };
+  expect(matches(sign, "绿植", "UTC", "browse")).toBe(false);
+  expect(matches(sign, "绿色调 scene:广告招牌", "UTC", "browse")).toBe(true);
+  expect(matches(sign, "scene:Signboard", "UTC", "browse")).toBe(true);
+  expect(matches(sign, "scene:广告招牌")).toBe(false);
+  expect(matches(sign, "绿植")).toBe(true);
+});

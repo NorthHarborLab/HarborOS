@@ -49,6 +49,92 @@ internal static partial class GalleryApi
     }
 
     /// <summary>
+    /// 按当前文件许可逐批补足每路有效候选, 已失效版本不占用融合排名
+    /// </summary>
+    /// <param name="store">相册私库</param>
+    /// <param name="account">请求账号</param>
+    /// <param name="generation">当前读取代次</param>
+    /// <param name="vector">已归一化查询向量</param>
+    /// <param name="query">前台中文检索词</param>
+    /// <param name="blend">是否同时匹配文件名和文字</param>
+    /// <param name="roots">当前有权读取的来源</param>
+    /// <param name="check">按版本向文件服务核权的回调</param>
+    /// <param name="ct">取消信号</param>
+    /// <returns>原件核权后的可见排序结果</returns>
+    internal static async Task<JsonArray> RankSemanticAsync(PhotoStore store, long account, long generation,
+        float[] vector, string query, bool blend, HashSet<string> roots,
+        Func<JsonArray, CancellationToken, Task<JsonArray>> check, CancellationToken ct)
+    {
+        var seen = new HashSet<string>();
+        var permitted = new HashSet<string>();
+        var ranked = new JsonArray();
+        var matches = new JsonArray();
+        var target = blend ? 100 : 48;
+        while (ranked.Count < target && roots.Count != 0)
+        {
+            var page = await store.SemanticMatchesAsync(account, generation, vector, ct, seen, roots);
+            var confirmed = page.Count == 0 ? [] : (await check(page, ct)).Select(SemanticKey).ToHashSet();
+            foreach (var item in page)
+            {
+                var id = SemanticKey(item);
+                if (seen.Add(id) && confirmed.Contains(id))
+                {
+                    permitted.Add(id);
+                    if (ranked.Count < target)
+                    {
+                        ranked.Add(item!.DeepClone());
+                    }
+                }
+            }
+            if (page.Count < 100)
+            {
+                break;
+            }
+        }
+        (long Stamp, long Id)? cursor = null;
+        var names = 0;
+        while (blend && names < 100 && roots.Count != 0)
+        {
+            var page = await store.DiscoverAsync(account, query, ct, generation, cursor);
+            var candidates = page.Where(item => roots.Contains(item!["source"]!.ToString()) &&
+                (matches.Count < 100 || item["name"]!.GetValue<bool>())).ToArray();
+            var fresh = new JsonArray([.. candidates.Where(item => !seen.Contains(SemanticKey(item)))
+                .Select(item => item!.DeepClone())]);
+            if (fresh.Count > 0)
+            {
+                permitted.UnionWith((await check(fresh, ct)).Select(SemanticKey));
+            }
+            foreach (var item in candidates.Where(item => permitted.Contains(SemanticKey(item))))
+            {
+                if (item!["name"]!.GetValue<bool>())
+                {
+                    names++;
+                }
+                else if (matches.Count >= 100)
+                {
+                    continue;
+                }
+                matches.Add(item.DeepClone());
+            }
+            if (page.Count < 100)
+            {
+                break;
+            }
+            cursor = (page[^1]!["stamp"]!.GetValue<long>(), page[^1]!["asset"]!.GetValue<long>());
+        }
+        var items = new JsonArray();
+        foreach (var hit in MergeSemantic(ranked, matches, permitted, blend))
+        {
+            var id = hit!["id"]!.ToString();
+            if (await store.VisibleAsync(id[..^64], id[^64..], ct))
+            {
+                items.Add(hit.DeepClone());
+            }
+        }
+        return items;
+    }
+
+    /// <summary>
     /// 为相册页面注册受限图文接口, 文件服务复核后再次核验用途和隐私状态
     /// </summary>
     /// <param name="app">相册应用</param>
@@ -77,26 +163,14 @@ internal static partial class GalleryApi
             {
                 var generation = await store.SemanticGenerationAsync(account, ct) ?? throw new UnauthorizedAccessException();
                 var result = await model.RunAsync(store, account, generation, new JsonObject { ["query"] = query }, ct);
-                var ranked = await store.SemanticMatchesAsync(account, generation, result.Vector, ct);
                 var blend = input["blend"]?.GetValue<bool>() == true;
-                var matches = blend ? await store.DiscoverAsync(account, query, ct, generation) : new JsonArray();
                 var grants = await sources.ListAsync(ct);
                 var roots = grants.Where(g => g!["account"]?.GetValue<long>() == account &&
                     g["derive"]?.GetValue<bool>() == true && g["preview"]?.GetValue<bool>() == true &&
                     g["media"]?.GetValue<bool>() == true && g["expires"]?.GetValue<long>() > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
                     .Select(g => g!["id"]!.ToString()).ToHashSet();
-                var rows = ranked.Concat(matches).Where(r => roots.Contains(r!["source"]!.ToString())).DistinctBy(SemanticKey);
-                var candidates = new JsonArray([.. rows.Select(r => r!.DeepClone())]);
-                var permitted = (await AllowedAsync(sdk, candidates, ct)).Select(SemanticKey).ToHashSet();
-                var items = new JsonArray();
-                foreach (var hit in MergeSemantic(ranked, matches, permitted, blend))
-                {
-                    var id = hit!["id"]!.ToString();
-                    if (await store.VisibleAsync(id[..^64], id[^64..], ct))
-                    {
-                        items.Add(hit.DeepClone());
-                    }
-                }
+                var items = await RankSemanticAsync(store, account, generation, result.Vector, query, blend, roots,
+                    (page, token) => AllowedAsync(sdk, page, token), ct);
                 if (generation != await store.SemanticGenerationAsync(account, ct) ||
                     !JsonNode.DeepEquals(grants, await sources.ListAsync(ct)))
                 {
@@ -113,14 +187,23 @@ internal static partial class GalleryApi
             {
                 await model.ConfigureAsync(account, store, action, ct);
             }
+            else if (action is "rebuild" or "activate" or "rollback" or "cancelRebuild" or "dropBackup")
+            {
+                if (input["ticket"]?.GetValue<string>() is not { Length: > 0 and <= 20 } ticket ||
+                    !await model.ChangeGenerationAsync(account, store, action, ticket, ct))
+                {
+                    return Results.Conflict();
+                }
+            }
             else if (action != "status")
             {
                 return Results.BadRequest();
             }
+            var index = await store.SemanticStateAsync(account, ct);
             return Results.Json(new JsonObject
             {
                 ["installed"] = model.Installed(account), ["offset"] = model.Offset(account),
-                ["enabled"] = await store.SemanticGenerationAsync(account, ct) is not null, ["error"] = error
+                ["enabled"] = index is not null, ["index"] = index, ["error"] = error
             }, PhotoJson.Default.JsonObject);
         });
     }

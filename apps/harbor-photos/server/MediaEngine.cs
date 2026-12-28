@@ -39,6 +39,7 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
     /// <returns>受控响应正文</returns>
     private async Task<byte[]> ReadAsync(string path, CancellationToken ct)
     {
+        using var timing = MediaMetrics.Time("readMs");
         using var reply = await sdk.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Get, path, ct: ct);
         var bytes = await reply.Content.ReadAsByteArrayAsync(ct);
         if (path.StartsWith("shared/", StringComparison.Ordinal))
@@ -87,6 +88,7 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
     /// <returns>传输任务</returns>
     internal async Task PlayAsync(HttpContext ctx, string path)
     {
+        store.Metrics.Schedule.Observe(false);
         var ct = ctx.RequestAborted;
         var meta = JsonNode.Parse(await ReadAsync(path + "info", ct))!;
         var length = meta["size"]!.GetValue<long>();
@@ -135,6 +137,7 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
     /// <returns>解码输出或分类结果</returns>
     private static async Task<byte[]> RunAsync(string tool, IEnumerable<string> args, ReadOnlyMemory<byte> input, CancellationToken ct)
     {
+        using var timing = tool is "node" or "tesseract" ? MediaMetrics.Time("inferenceMs") : null;
         var start = new ProcessStartInfo(tool)
         {
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
@@ -149,6 +152,10 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
             start.ArgumentList.Add(arg);
         }
         using var process = Process.Start(start) ?? throw new InvalidOperationException();
+        if (tool == "tesseract")
+        {
+            MediaMetrics.Model(false);
+        }
         using var stop = ct.Register(() =>
         {
             try
@@ -244,7 +251,20 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
     }
 
     /// <summary>
-    /// 仅从标准输入解码单帧, 强制输入格式并禁止外部资源
+    /// 在已允许的 JPEG 和 PNG 之间按固定文件头纠正扩展名误报, 不让解码器自动探测其他协议
+    /// </summary>
+    /// <param name="bytes">已核验原件的字节</param>
+    /// <param name="type">文件服务返回的媒体类型</param>
+    /// <returns>白名单内与文件头匹配的类型, 未知时维持原判定</returns>
+    private static string ImageType(ReadOnlySpan<byte> bytes, string type) => type switch
+    {
+        "image/png" when bytes is [0xff, 0xd8, 0xff, ..] => "image/jpeg",
+        "image/jpeg" when bytes is [0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, ..] => "image/png",
+        _ => type
+    };
+
+    /// <summary>
+    /// 默认通过标准输入解码单帧, 强制输入格式并禁止外部资源
     /// </summary>
     /// <param name="bytes">经核验的原件</param>
     /// <param name="type">文件服务给出的媒体类型</param>
@@ -257,6 +277,7 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
     internal static async Task<byte[]> FrameAsync(ReadOnlyMemory<byte> bytes, string type, int edge, bool pixels, CancellationToken ct,
         bool square = false, PixelCount? measure = null)
     {
+        type = ImageType(bytes.Span, type);
         var format = type switch
         {
             "video/webm" or "video/x-matroska" => "matroska", "video/x-msvideo" => "avi",
@@ -274,6 +295,22 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
             measure?.Inspect(bytes.Span, type);
             return frame;
         }
+        catch (InvalidDataException) when (type == "image/avif" && OperatingSystem.IsLinux() && bytes.Length is > 0 and <= 128 * Chunk)
+        {
+            // 一些 AVIF 在图像数据之后才给出索引, 管道无法回退到指定位置。
+            ct.ThrowIfCancellationRequested();
+            await using var file = AnonymousMedia();
+            await file.WriteAsync(bytes, ct);
+            await file.FlushAsync(ct);
+            try
+            {
+                return await DecodeAsync(default, format, file, edge, pixels, ct, square: square, measure: measure);
+            }
+            catch (InvalidDataException ex)
+            {
+                throw new InvalidDataException("avif", ex);
+            }
+        }
         catch (InvalidDataException) when (type == "image/tiff")
         {
             return await DecodeAsync(RawPreview(bytes, ct), "jpeg_pipe", null, edge, pixels, ct, square: square);
@@ -285,7 +322,7 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
     /// </summary>
     /// <param name="bytes">已验证的管道输入</param>
     /// <param name="format">内部白名单中的解复用器</param>
-    /// <param name="file">仅用于尾索引影片的匿名文件描述符</param>
+    /// <param name="file">尾索引照片或影片使用的匿名文件描述符</param>
     /// <param name="edge">缩略图长边上限</param>
     /// <param name="pixels">是否输出供本地模型使用的三通道像素</param>
     /// <param name="ct">解码停止信号</param>
@@ -296,6 +333,7 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
     private static async Task<byte[]> DecodeAsync(ReadOnlyMemory<byte> bytes, string format, FileStream? file,
         int edge, bool pixels, CancellationToken ct, double seconds = 0, bool square = false, PixelCount? measure = null)
     {
+        using var timing = MediaMetrics.Time("decodeMs");
         if (edge is < 1 or > 4096)
         {
             throw new InvalidDataException();
@@ -340,6 +378,34 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
     }
 
     /// <summary>
+    /// 建立只允许当前账号访问的空文件并先移除目录项, 确保媒体正文不会以具名文件保留
+    /// </summary>
+    /// <returns>仅在当前解码期间有效的可定位文件</returns>
+    private static FileStream AnonymousMedia()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            throw new InvalidDataException();
+        }
+        var name = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        var file = new FileStream(name, new FileStreamOptions
+        {
+            Mode = FileMode.CreateNew, Access = FileAccess.ReadWrite, Share = FileShare.Read,
+            UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
+        });
+        try
+        {
+            File.Delete(name);
+            return file;
+        }
+        catch
+        {
+            file.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
     /// 用已核权的头尾分片建立匿名稀疏文件, 使尾部带索引的影片可定位首帧
     /// </summary>
     /// <param name="head">影片前部数据</param>
@@ -357,13 +423,7 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
         {
             throw new InvalidDataException();
         }
-        var name = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
-        await using var file = new FileStream(name, new FileStreamOptions
-        {
-            Mode = FileMode.CreateNew, Access = FileAccess.ReadWrite, Share = FileShare.Read,
-            UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
-        });
-        File.Delete(name);
+        await using var file = AnonymousMedia();
         file.SetLength(length);
         await file.WriteAsync(head, ct);
         var start = Math.Max(head.Length / Chunk, (length - 1) / Chunk - 7);
@@ -431,6 +491,11 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
     /// <returns>压缩图, 仅分析时可为空</returns>
     internal async Task<byte[]?> RenderAsync(string path, RenderJob? job, bool hd, CancellationToken ct)
     {
+        var foreground = job is null or { Flags: 0 };
+        if (foreground)
+        {
+            store.Metrics.Schedule.Observe(false);
+        }
         var meta = JsonNode.Parse(await ReadAsync(path + "info", ct))!;
         var type = meta["type"]!.ToString();
         if (type == "image/tiff" && Path.GetExtension(meta["name"]?.ToString())?.ToLowerInvariant() is ".arw" or ".cr2" or ".dng" or ".nef")
@@ -445,7 +510,6 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(job?.Flags == 128 ? 300 : 45));
         var token = timeout.Token;
-        var foreground = job is null or { Flags: 0 };
         if (foreground)
         {
             await previewSlots.WaitAsync(token);
@@ -459,13 +523,15 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
                 var data = await ReadAsync(path + (pos / Chunk), token);
                 data.AsSpan(0, Math.Min(Chunk, size - pos)).CopyTo(bytes.AsSpan(pos));
             }
+            type = ImageType(bytes, type);
             if (job is { Flags: 256 })
             {
                 var frame = await FrameAsync(bytes, type, 224, true, token, true);
                 var result = await clip.RunAsync(store, job.Account, job.Revision,
                     new JsonObject { ["frame"] = Convert.ToBase64String(frame) }, token);
                 await ReadAsync(path + "info", token);
-                await store.SaveSemanticAsync(job, result.Vector, result.Category, token);
+                using var write = MediaMetrics.Time("writeMs");
+                MediaMetrics.Commit(await store.SaveSemanticAsync(job, result.Vector, result.Category, token));
                 return null;
             }
             if (job is { Flags: 128 })
@@ -477,7 +543,8 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
             {
                 var details = await InspectAsync(bytes, type, job.Flags, token);
                 await ReadAsync(path + "info", token);
-                await store.SaveDetailsAsync(job, details, token);
+                using var write = MediaMetrics.Time("writeMs");
+                MediaMetrics.Commit(await store.SaveDetailsAsync(job, details, token) == 1);
                 return null;
             }
             if (job is not null && !video && (job.Flags & 14) != 0)
@@ -499,7 +566,8 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
                 labels["source"] = job.Source;
                 labels["key"] = job.Key;
                 await ReadAsync(path + "info", token);
-                await store.AnalyzeAsync(job.Account, labels, token, job.Flags);
+                using var write = MediaMetrics.Time("writeMs");
+                MediaMetrics.Commit(await store.AnalyzeAsync(job.Account, labels, token, job.Flags));
                 return null;
             }
             byte[] image;
@@ -516,7 +584,8 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
             await ReadAsync(path + "info", token);
             if (job is not null)
             {
-                await store.SaveRenderAsync(job, image, hd, token, measure?.Value);
+                using var write = MediaMetrics.Time("writeMs");
+                MediaMetrics.Commit(await store.SaveRenderAsync(job, image, hd, token, measure?.Value));
             }
             return image;
         }
@@ -541,6 +610,7 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
     /// <returns>缩略图内容</returns>
     internal async Task<byte[]> SmallAsync(string path, CancellationToken ct)
     {
+        store.Metrics.Schedule.Observe(false);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
         await previewSlots.WaitAsync(timeout.Token);
@@ -574,18 +644,20 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
                     running.Remove(entry.Key);
                     await entry.Value;
                 }
-                if (running.Count < PhotoStore.MaxConcurrency)
+                var schedule = store.Metrics.Schedule;
+                var idleDelay = 1800;
+                if (running.Count < schedule.Limit)
                 {
                     try
                     {
                         var started = Environment.TickCount64;
-                        await sdk.RunLowPriorityBatchAsync(async ct =>
+                        var permitted = await sdk.RunLowPriorityBatchAsync(async ct =>
                         {
-                            var batch = await store.NextBatchAsync(running.Keys, lastAccount, ct);
+                            var batch = await store.NextBatchAsync(running.Keys, lastAccount, ct, schedule.Limit);
                             foreach (var job in batch)
                             {
                                 ct.ThrowIfCancellationRequested();
-                                if (Environment.TickCount64 - started >= PermitMilliseconds)
+                                if (running.Count >= schedule.Limit || Environment.TickCount64 - started >= PermitMilliseconds)
                                 {
                                     break;
                                 }
@@ -593,6 +665,11 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
                                 lastAccount = job.Account;
                             }
                         }, stoppingToken);
+                        store.Metrics.Gate(permitted);
+                        if (!permitted)
+                        {
+                            idleDelay = 500;
+                        }
                     }
                     catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
                     {
@@ -603,7 +680,7 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
                 }
                 if (running.Count == 0)
                 {
-                    await Task.Delay(1800, stoppingToken);
+                    await Task.Delay(idleDelay, stoppingToken);
                 }
                 else if (running.Count == PhotoStore.MaxConcurrency)
                 {
@@ -631,10 +708,14 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
     /// <returns>包含解码器回收及失败退避的任务</returns>
     private async Task ProcessAsync(RenderJob job, long started, CancellationToken stoppingToken)
     {
+        using var metrics = store.Metrics.Begin(job, started);
+        var reason = "leaseExpired";
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         var lifetime = PermitMilliseconds - (Environment.TickCount64 - started);
         if (lifetime <= 0)
         {
+            metrics.Add(reason);
+            metrics.Add("cancelled");
             return;
         }
         cancel.CancelAfter((int)lifetime);
@@ -644,21 +725,39 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
             while (await Task.WhenAny(pending, Task.Delay((int)Math.Max(1, lifetime - 300), cancel.Token)) != pending)
             {
                 started = Environment.TickCount64;
-                var permitted = await sdk.RunLowPriorityBatchAsync(async ct =>
+                var permitted = false;
+                try
                 {
-                    if (job != await store.NextAsync(ct, job))
+                    permitted = await sdk.RunLowPriorityBatchAsync(async ct =>
                     {
-                        cancel.Cancel();
-                        return;
-                    }
-                    lifetime = PermitMilliseconds - (Environment.TickCount64 - started);
-                    if (lifetime > 0)
+                        if (job != await store.NextAsync(ct, job))
+                        {
+                            reason = "invalidated";
+                            cancel.Cancel();
+                            return;
+                        }
+                        lifetime = PermitMilliseconds - (Environment.TickCount64 - started);
+                        if (lifetime > 0)
+                        {
+                            cancel.CancelAfter((int)lifetime);
+                        }
+                    }, cancel.Token);
+                }
+                finally
+                {
+                    var elapsed = Environment.TickCount64 - started;
+                    metrics.Renewal(elapsed);
+                    if (!stoppingToken.IsCancellationRequested && reason != "invalidated")
                     {
-                        cancel.CancelAfter((int)lifetime);
+                        store.Metrics.Gate(permitted && lifetime > 0 && !cancel.IsCancellationRequested, elapsed);
                     }
-                }, cancel.Token);
+                }
                 if (!permitted || lifetime <= 0 || cancel.IsCancellationRequested)
                 {
+                    if (!permitted && !cancel.IsCancellationRequested)
+                    {
+                        reason = "permitDenied";
+                    }
                     break;
                 }
             }
@@ -666,10 +765,15 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
         catch (Exception) when (!stoppingToken.IsCancellationRequested)
         {
             // 门控失联或续期失败时撤销当前解码, 不将基础设施异常计入原件失败。
+            if (!cancel.IsCancellationRequested)
+            {
+                reason = "renewalFailed";
+            }
             cancel.Cancel();
         }
         finally
         {
+            var cleanup = Stopwatch.GetTimestamp();
             if (!pending.IsCompleted)
             {
                 cancel.Cancel();
@@ -680,18 +784,25 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
             }
             catch (Exception) when (cancel.IsCancellationRequested)
             {
-                // 被抢占或暂停后从已持久化的阶段恢复。
+                metrics.Add("cancelled");
+                metrics.Add(stoppingToken.IsCancellationRequested ? "shutdown" : reason);
+                metrics.Add("cancelMs", Stopwatch.GetElapsedTime(cleanup).TotalMilliseconds);
             }
             catch (HarborSdkException ex) when (ex.StatusCode == 429)
             {
+                store.Metrics.Schedule.Observe(false);
+                metrics.Add("rateLimited");
+                using var backoff = MediaMetrics.Time("retryMs");
                 await Task.Delay(1200, stoppingToken);
             }
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {
-                var reason = ex switch
+                using var backoff = MediaMetrics.Time("retryMs");
+                var failure = ex switch
                 {
                     HarborSdkException => "access",
                     System.ComponentModel.Win32Exception => "dependency",
+                    InvalidDataException { Message: "avif" } => "avif",
                     InvalidDataException => "decode",
                     IOException or Microsoft.Data.Sqlite.SqliteException => "storage",
                     _ => "analysis"
@@ -700,7 +811,9 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
                 {
                     if (job == await store.NextAsync(stoppingToken, job))
                     {
-                        await store.DeferAsync(job, stoppingToken, reason);
+                        await store.DeferAsync(job, stoppingToken, failure);
+                        metrics.Add("deferred");
+                        metrics.Add(failure + "Failures");
                     }
                 }
                 catch (Microsoft.Data.Sqlite.SqliteException)

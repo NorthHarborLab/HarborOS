@@ -197,6 +197,11 @@ internal sealed partial class FileApi
                 var stored = ChildPath(slot, Path.GetFileName(original));
                 try
                 {
+                    if (action != "delete" && item["reviewVersion"] is { } version &&
+                        fs.ReviewedVersion(stored, true) != version.ToString())
+                    {
+                        throw new FileFault(409, "file_changed", "原件版本变化, 请人工核对");
+                    }
                     if (action == "delete" && !permanent)
                     {
                         EnsureDirectory(fs, slot);

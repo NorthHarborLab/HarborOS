@@ -24,13 +24,13 @@ kernel_request() {
     -H "X-Harbor-Shell: 1" -H "Content-Type: application/json" "$origin/api/$route" "$@"
 }
 install_probe() {
-  local version=$1
+  local version=$1 allow_downgrade=${2:-false}
   jq --arg value "$version" '.version=$value' /probe/manifest.json > probe/manifest.json
   /packager pack probe "probe-$version.hpkg" "$publisher-private.pem" "$publisher-public.pem"
   {
     printf '{"fileName":"photo-probe-%s.hpkg","contentBase64":"' "$version"
     base64 -w0 "probe-$version.hpkg"
-    printf '","grantedCapabilities":[]}'
+    printf '","grantedCapabilities":[],"allowDowngrade":%s}' "$allow_downgrade"
   } > install.json
   kernel_request system/apps/install --data-binary @install.json > /tmp/receipt
   test "$(sqlite3 -readonly "$core" "SELECT active_version FROM installed_apps WHERE app_id='photo-probe';")" = "$version"
@@ -83,7 +83,7 @@ for boot in 1 2; do
       kernel_request auth/sudo --data-binary @sudo.json > /dev/null
       install_probe 1.1.0
       wait_probe
-      install_probe 1.0.0
+      install_probe 1.0.0 true
       wait_probe
       kernel_request system/apps/photo-probe -X PUT -d '{"enabled":false,"grantedCapabilities":[]}' >/dev/null
       if pgrep -x photo-probe-ser >/dev/null; then exit 1; fi

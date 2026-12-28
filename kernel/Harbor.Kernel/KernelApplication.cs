@@ -87,7 +87,7 @@ public static class KernelApplication
 
         builder.Services.AddSingleton(options);
         builder.Services.AddSingleton(keys);
-        builder.Services.TryAddSingleton<ITidalExecutionGate>(_ => new TidalExecutionGate());
+        builder.Services.TryAddSingleton<ITidalExecutionGate>(_ => KernelSdkSocketHost.CreateBatchGate());
         builder.Services.AddSingleton(_ => new SqliteDatabase(Path.Combine(options.SystemDatabaseDirectory, "os_core.db")));
         foreach (var name in new[] { "Secrets", "Ops", "Ai" })
         {
