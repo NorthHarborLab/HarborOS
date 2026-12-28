@@ -101,7 +101,8 @@ internal sealed record McpField(string Name, string Kind = "string", long Min = 
 /// <param name="Fields">输入字段白名单</param>
 /// <param name="Reusable">只允许已有基础只读工具使用可复用票据</param>
 /// <param name="Provider">还须核对当前账号的目标应用访问权</param>
-internal sealed record McpTool(string Name, string Description, string? Capability, McpField[] Fields, bool Reusable = false, string? Provider = null)
+/// <param name="AllowBackgroundRead">是否允许经账号级后台只读委托免交互执行</param>
+internal sealed record McpTool(string Name, string Description, string? Capability, McpField[] Fields, bool Reusable = false, string? Provider = null, bool AllowBackgroundRead = false)
 {
     /// <summary>
     /// 从执行规则生成兼容现有 SDK 的静态描述符
@@ -162,12 +163,13 @@ internal static class McpToolCatalog
         var app = new McpField("appId", Max: 100);
         var photos = "service.harbor-photos.media-search";
         var files = "service.local-files.discovery";
+        var agentTasks = "service.harbor-agent.tasks";
         return
         [
-            new("host.pulse", "读取宿主机资源与磁盘健康摘要", "host.pulse", [], true),
+            new("host.pulse", "读取宿主机资源与磁盘健康摘要", "host.pulse", [], true, AllowBackgroundRead: true),
             new("events.publish", "按操作号发布应用事件", "events.bus", [new("topic"), new("payloadJson", Max: 32768), operation]),
-            new("events.poll", "读取指定主题的有序事件", "events.bus", [new("topic"), new("afterId", "integer", 0, long.MaxValue, true), new("limit", "integer", 1, 100, true)], true),
-            new("tasks.list", "列出本账号和应用的后台任务", "tasks.write", [], true),
+            new("events.poll", "读取指定主题的有序事件", "events.bus", [new("topic"), new("afterId", "integer", 0, long.MaxValue, true), new("limit", "integer", 1, 100, true)], true, AllowBackgroundRead: true),
+            new("tasks.list", "列出本账号和应用的后台任务", "tasks.write", [], true, AllowBackgroundRead: true),
             new("workspace.list", "列出受控工作区的相对目录", "workspace.read", [new("path", Max: 1024, Optional: true)], true),
             new("workspace.read", "读取受控工作区内的文本文件", "workspace.read", [new("path", Max: 1024)], true),
             new("media.search", "在相册中查看匹配的照片", photos, [provider, query], Provider: "harbor-photos"),
@@ -178,22 +180,25 @@ internal static class McpToolCatalog
             new("media.timeline", "在相册中查看时间范围内的照片", photos, [provider, new("from", "integer", 0, long.MaxValue), new("to", "integer", 1, long.MaxValue)], Provider: "harbor-photos"),
             new("media.albums", "在相册中查看相册列表", photos, [provider], Provider: "harbor-photos"),
             new("media.locate", "在相册中定位所选相册", photos, [provider, new("album", Min: 32, Max: 32, Hex: true)], Provider: "harbor-photos"),
-            new("tasks.get", "读取指定任务的进度与状态", "tasks.write", [task]),
+            new("tasks.get", "读取指定任务的进度与状态", "tasks.write", [task], AllowBackgroundRead: true),
             new("tasks.cancel", "申请取消运行中的任务", "tasks.write", [task, expected, operation]),
             new("tasks.retry", "请求执行方以新编号重试任务", "tasks.write", [task, expected, operation]),
-            new("packages.list", "列出当前账号可见的已安装软件", "packages.read", [new("after", Max: 100, Optional: true)]),
-            new("packages.inspect", "查看已安装软件的公开声明", "packages.read", [app]),
-            new("packages.checkUpdates", "核对受信缓存中的可用更新", "packages.read", [app], Provider: "harbor-store"),
-            new("host.storage", "读取存储容量和磁盘健康概况", "host.storage", [], Provider: "host-disks"),
-            new("host.services", "查询指定系统服务的运行状态", "host.services", [new("unit", Max: 128)], Provider: "host-services"),
-            new("host.pressure", "查看当前资源调度压力", "host.pulse", []),
-            new("models.list", "查询本地模型目录", photos, [provider], Provider: "harbor-photos"),
-            new("models.status", "检查指定本地模型的状态", photos, [provider, new("model", Max: 64)], Provider: "harbor-photos"),
-            new("models.capabilities", "查看提供方公开的模型用途", photos, [provider], Provider: "harbor-photos"),
+            new("packages.list", "列出当前账号可见的已安装软件", "packages.read", [new("after", Max: 100, Optional: true)], AllowBackgroundRead: true),
+            new("packages.inspect", "查看已安装软件的公开声明", "packages.read", [app], AllowBackgroundRead: true),
+            new("packages.checkUpdates", "核对受信缓存中的可用更新", "packages.read", [app], Provider: "harbor-store", AllowBackgroundRead: true),
+            new("host.storage", "读取存储容量和磁盘健康概况", "host.storage", [], Provider: "host-disks", AllowBackgroundRead: true),
+            new("host.services", "查询指定系统服务的运行状态", "host.services", [new("unit", Max: 128)], Provider: "host-services", AllowBackgroundRead: true),
+            new("host.pressure", "查看当前资源调度压力", "host.pulse", [], AllowBackgroundRead: true),
+            new("models.list", "查询本地模型目录", photos, [provider], Provider: "harbor-photos", AllowBackgroundRead: true),
+            new("models.status", "检查指定本地模型的状态", photos, [provider, new("model", Max: 64)], Provider: "harbor-photos", AllowBackgroundRead: true),
+            new("models.capabilities", "查看提供方公开的模型用途", photos, [provider], Provider: "harbor-photos", AllowBackgroundRead: true),
             new("approvals.request", "提交待人工决定的操作申请", null, [operation, new("operationKind", Max: 80), new("targetVersion", Max: 2048), new("inputDigest", Min: 64, Max: 64, Hex: true), new("costMicros", "integer", 0, 1000000000), new("ttlSeconds", "integer", 30, 3600)]),
-            new("approvals.status", "查询当前应用的申请状态", null, [operation]),
-            new("audit.query", "查询本次操作的脱敏审计", null, [operation]),
-            new("operations.receipt", "查询本次操作的执行回执", null, [operation])
+            new("approvals.status", "查询当前应用的申请状态", null, [operation], AllowBackgroundRead: true),
+            new("audit.query", "查询本次操作的脱敏审计", null, [operation], AllowBackgroundRead: true),
+            new("operations.receipt", "查询本次操作的执行回执", null, [operation], AllowBackgroundRead: true),
+            new("agent.tasks.create", "向 Harbor Agent 派发受控分析或独立工作树任务", agentTasks, [new("workspaceId", Max: 128), new("mode", Max: 32), new("prompt", Max: 32768), new("engine", Max: 32, Optional: true), operation], Provider: "harbor-agent"),
+            new("agent.tasks.status", "查询 Harbor Agent 受控派工任务状态", agentTasks, [task], Provider: "harbor-agent", AllowBackgroundRead: true),
+            new("agent.tasks.cancel", "取消 Harbor Agent 受控派工任务", agentTasks, [task, operation], Provider: "harbor-agent")
         ];
     }
 }

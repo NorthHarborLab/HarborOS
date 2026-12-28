@@ -77,6 +77,13 @@ import { canUseUserManagement, createUserManagementBridge } from "../users/bridg
 import { snapBounds, snapWindow, type SnapSide } from "@desktop/core";
 import { executeChoreography, getDesktopTopology } from "./choreographer";
 import { createPresenceSampler } from "./presenceSampler";
+import {
+  decideCompanionProposal,
+  getCompanionSnapshot,
+  reportDesktopPresence,
+} from "../companion/api";
+import type { CompanionProposalDecision, CompanionProposalDto } from "../companion/types";
+import { useGovernanceStore } from "../governance/store";
 import { refreshWindowPresentation } from "./runtimePresentation";
 import { useWorkspace } from "./useWorkspace";
 import { restoreWindow, type WorkspaceWindow } from "./workspace";
@@ -178,10 +185,75 @@ export function useDesktop() {
   const accountPermissions = createAccountPermissionCache();
   const optionCache = createOptionCache();
   const pushState = shallowRef<DesktopPushState>({ connected: false, resources: [] });
+  const governance = useGovernanceStore();
   const companionState = shallowRef<DesktopCompanionState | undefined>(undefined);
+  const companionProposals = shallowRef<CompanionProposalDto[]>([]);
+  let companionStateServerBacked = false;
+  let lastPresenceSentAt = 0;
+  let lastPresenceSentState = "";
+  async function refreshCompanionSnapshot() {
+    if (!auth.authenticated) return;
+    try {
+      const snap = await getCompanionSnapshot();
+      companionProposals.value = Array.isArray(snap.proposals) ? snap.proposals : [];
+      governance.setBadgeCounts(snap.pendingApprovals, snap.unresolvedOperations);
+      if (snap.state) {
+        companionStateServerBacked = true;
+        companionState.value = {
+          appId: snap.state.appId,
+          status: snap.state.status,
+          summary: snap.state.summary ?? undefined,
+          badgeText: snap.state.badgeText ?? undefined,
+          updatedAt: new Date(snap.state.updatedAtMs || Date.now()).toISOString(),
+        };
+      } else if (companionStateServerBacked) {
+        companionStateServerBacked = false;
+        companionState.value = undefined;
+      }
+    } catch {
+      // Keep existing local state when snapshot endpoint is unavailable.
+    }
+  }
+  async function decideProposal(proposalId: string, decision: CompanionProposalDecision) {
+    try {
+      await decideCompanionProposal(proposalId, decision);
+      companionProposals.value = companionProposals.value.filter(
+        (item) => item.proposalId !== proposalId,
+      );
+      await refreshCompanionSnapshot();
+    } catch (reason) {
+      message(reason);
+    }
+  }
+  async function arrangeProposal(proposal: CompanionProposalDto) {
+    if (proposal.choreographyJson) {
+      try {
+        const plan = JSON.parse(proposal.choreographyJson) as DesktopChoreographyPlan;
+        await choreograph(plan);
+      } catch (reason) {
+        message(reason);
+        return;
+      }
+    }
+    await decideProposal(proposal.proposalId, "accept");
+  }
   const presenceSampler = createPresenceSampler({
     onChange(snapshot) {
       presenceSnapshot.value = snapshot;
+      if (!auth.authenticated || status.value !== "ready") return;
+      const nowMs = Date.now();
+      if (
+        snapshot.state !== lastPresenceSentState ||
+        nowMs - lastPresenceSentAt >= 15_000
+      ) {
+        lastPresenceSentState = snapshot.state;
+        lastPresenceSentAt = nowMs;
+        void reportDesktopPresence({
+          state: snapshot.state,
+          idleSeconds: snapshot.idleSeconds,
+          windowFocused: snapshot.windowFocused,
+        }).catch(() => {});
+      }
     },
   });
   const presenceSnapshot = shallowRef<DesktopPresenceSnapshot>(presenceSampler.getSnapshot());
@@ -367,6 +439,19 @@ export function useDesktop() {
       return;
     }
     if (event.type === "heartbeat") return;
+    if (
+      event.resource === "os.companion.updated" ||
+      event.resource === "os.companion.decided" ||
+      event.resource === "os.governance.updated" ||
+      event.resource === "companion" ||
+      event.resource === "governance"
+    ) {
+      void refreshCompanionSnapshot();
+      if (governance.open && (event.resource?.includes("governance") ?? false)) {
+        void governance.refresh();
+      }
+      return;
+    }
     if (event.type === "task.changed" && event.resource) refreshServerTasks(event.resource);
     if (event.resource === "memo-reminders") {
       window.dispatchEvent(new CustomEvent("harbor:memo-reminders-changed"));
@@ -648,7 +733,10 @@ export function useDesktop() {
       status.value = "ready";
       push.start();
       await workspace.load();
-      if (current(expected)) presenceSampler.start();
+      if (current(expected)) {
+        presenceSampler.start();
+        void refreshCompanionSnapshot();
+      }
     } catch (reason) {
       if (current(expected)) {
         status.value = "failed";
@@ -758,9 +846,11 @@ export function useDesktop() {
     return getDesktopTopology(windows);
   }
   function setCompanionState(state: DesktopCompanionState) {
+    companionStateServerBacked = false;
     companionState.value = { ...state };
   }
   function clearCompanionState() {
+    companionStateServerBacked = false;
     companionState.value = undefined;
   }
   let choreographing = false;
@@ -2043,7 +2133,7 @@ export function useDesktop() {
       return false;
     const runtime = runtimes.get(item.id);
     void taskService?.interruptInstance(item.id).catch(message);
-    if (companionState.value?.appId === item.app.id) {
+    if (companionState.value?.appId === item.app.id && !companionStateServerBacked) {
       clearCompanionState();
     }
     runtimes.delete(item.id);
@@ -2486,6 +2576,10 @@ export function useDesktop() {
     getTopology,
     choreograph,
     companionState,
+    companionProposals,
+    refreshCompanionSnapshot,
+    decideProposal,
+    arrangeProposal,
     setCompanionState,
     clearCompanionState,
     presenceSnapshot,

@@ -1015,6 +1015,18 @@ public sealed partial class KernelSdkSocketHost
             resolvedWorkspaceRoot = workspace.RootPath;
         }
 
+        string? cleanroomMcpTicket = null;
+        var mcpBinding = McpBinding(ctx, identity);
+        if (prepared.ExecutionMode == "cleanroom" && !string.IsNullOrWhiteSpace(input.McpSignedTicket))
+        {
+            cleanroomMcpTicket = input.McpSignedTicket.Trim();
+            var inspect = await mcpTickets.InspectTicketAsync(cleanroomMcpTicket, identity.AppId, ct, mcpBinding).ConfigureAwait(false);
+            if (!inspect.Allowed)
+            {
+                return Error(ctx, 403, inspect.ErrorCode ?? "ticket_invalid");
+            }
+        }
+
         var rate = await aiDb.QueryScalarStringAsync("""
             SELECT ceiling_usd FROM ai_cli_reservations
             WHERE engine=$engine AND (model=$model OR model='default')
@@ -1062,6 +1074,36 @@ public sealed partial class KernelSdkSocketHost
         Harbor.Kernel.SystemTools.AiCliTurnSummary? summary = null;
         var scene = string.IsNullOrWhiteSpace(input.Scene) ? $"app:{identity.AppId}" : input.Scene.Trim();
 
+        Func<string, CancellationToken, Task<Harbor.Kernel.SystemTools.AiCliCleanroomMcpSession?>>? cleanroomMcpFactory = null;
+        if (cleanroomMcpTicket is not null)
+        {
+            var dispatch = new McpDispatch(
+                mcpBinding,
+                (tool, scope, token) => AuthorizeMcpAsync(ctx, identity, caller.AccountId, tool, scope, token),
+                (call, token) => DispatchMcpAsync(ctx, identity, call, token),
+                (call, execute, token) => McpProxyWriteAsync(ctx, identity, call, execute, token),
+                McpTicketManager.ComputeSubdelegatedBinding(identity.AppId, identity.Version, caller.AccountId));
+            cleanroomMcpFactory = (sockDir, token) => Task.FromResult<Harbor.Kernel.SystemTools.AiCliCleanroomMcpSession?>(
+                Harbor.Kernel.SystemTools.AiCliCleanroomMcpSession.Start(
+                    sockDir,
+                    input.McpServerName,
+                    (rpcReq, rpcCt) => mcpGateway.HandleRpcAsync(
+                        rpcReq,
+                        cleanroomMcpTicket,
+                        identity.AppId,
+                        BuildHostPulseAsync,
+                        options.WorkspaceDirectory,
+                        rpcCt,
+                        dispatch,
+                        caller.AccountId),
+                    async checkCt =>
+                    {
+                        var check = await mcpTickets.InspectTicketAsync(cleanroomMcpTicket, identity.AppId, checkCt, mcpBinding).ConfigureAwait(false);
+                        return (check.Allowed, check.ErrorCode);
+                    },
+                    token));
+        }
+
         HarborSdkAiCliTurnEvent? terminal = null;
         try
         {
@@ -1083,7 +1125,8 @@ public sealed partial class KernelSdkSocketHost
                         token).ConfigureAwait(false);
                     await ctx.Response.Body.FlushAsync(token).ConfigureAwait(false);
                 },
-                ct).ConfigureAwait(false);
+                ct,
+                cleanroomMcpFactory).ConfigureAwait(false);
             return Results.Empty;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

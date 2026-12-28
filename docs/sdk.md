@@ -208,3 +208,21 @@ AI 库迁移 0005 持久记录向外部派发的边界。启动后仅释放确�
 
 - 代理写操作收到 HTTP 202 或不能确认最终成功的响应后进入 `unknown`，不会再次派发。管理员在有效提权会话中核对独立证据后，向 `POST /api/governance/consents/{id}/proxy-resolution` 提交 `executed` 布尔值及小写 SHA-256 `proofDigest`。只接收结果未知或已过期且已派发的原操作，重复结论拒绝，不会触发新的请求。
 - 受信本地包可使用 `POST /api/governance/packages/{operation}/{step}`。使用条件、备份上限、回退拒绝和私库恢复见[软件治理](adr/0031-package-recovery.md)。业务提供方负责[文件库](adr/0029-library-compensation.md)及[相册](adr/0030-photo-recovery.md)恢复，不向 MCP 开放直接写入文件、模型或共享权限。
+
+## 主脑前置桥接与 `0.2.0-dev.5` / `0.1.0-dev.3` 增量
+
+本轮保持 `@harbor/desktop-sdk` 为 `1.1.0-dev.3` 不变（`.artifacts/sdk/npm/` 归档字节一致），新增以下向后兼容能力（见 [ADR 0032](adr/0032-background-yielding-and-tree-limits.md)、[ADR 0033](adr/0033-desktop-governance-and-companion-bridge.md) 与 [ADR 0034](adr/0034-cleanroom-mcp-bridge-subdelegation-and-local-embeddings.md)）：
+
+- **`Harbor.AppSdk 0.2.0-dev.5`**：
+  - `HarborAppBackendSpec` 新增可选 `MaxTasks` 与 `LowPriorityCpuWeight`，由内核 `AppProcessSupervisor` 转为 `systemd-run --scope` 的 `MemorySwapMax=0`、`TasksMax`、`CPUWeight`、`IOWeight` 参数（无 cgroup 时退化为 `/usr/bin/nice -n 10` 并向子进程注入 `HARBOR_RESOURCE_QUOTA_MODE` 与 `HARBOR_MAX_MEMORY_MB`）。
+  - 伴生状态与提议卡片：`PUT/GET /sdk/v1/companion/state`、`POST/GET /sdk/v1/companion/proposals`、`GET /sdk/v1/companion/proposals/{proposalId}`（需 `companion.manage` 能力）；桌面端通过 `GET /api/desktop/companion/snapshot` 与 `POST /api/desktop/companion/proposals/{id}/decide` 持久化决策，`rejected` / `grounded` 后相同 `dedupeKey` 不再重复弹窗。
+  - 脱敏活跃度聚合：`POST /api/desktop/presence`（浏览器节流上报 `active`/`idle`/`locked`、空闲秒数与焦点）与 `GET /sdk/v1/desktop/presence`（需 `presence.read` 能力）。
+  - 账号级持久后台只读委托：`GET /api/governance/delegations`、`PUT/DELETE /api/governance/delegations/{appId}` 及 `POST /sdk/v1/delegations/lease`（最长 300 秒、剥离 Sudo）；配合 `McpTool.AllowBackgroundRead` 仅放行只读工具，暂停或撤销立即吊销关联票据。
+  - 单层受限 MCP 子委托：`POST /sdk/v1/tickets/subdelegate`（严禁递归二跳，工具与范围必须收敛为父票据子集，额度与期限不得超过父票据剩余值；撤销父票据或同批次立即级联失效子票据）。
+  - 洁净室 CLI 扩展：`HarborSdkAiCliTurnRequest` 新增可选 `McpSignedTicket` 与 `McpServerName`，内核在 `cleanroom` 模式下写入受控 `AGENTS.md`，并通过 `harbor-mcp-bridge` 与单轮 Unix 套接字接入唯一绑定的能力票据。
+- **`Harbor.Inference 0.1.0-dev.3`**：
+  - 新增 `ProcessTreeResourceMonitor`（递归采集 Linux `/proc/{pid}/task/*/children` 与 `statm` 真实 RSS）、`CpuInferencePoolDiagnostics`、`InferenceResourceLimitException` 与 `ExecuteTransientCommandAsync`（将短时解码/识别子进程纳入同一进程树物理内存硬上限与 90% 高水位空闲驱逐）。
+  - 新增 `LocalTextEmbeddingEngine` 与 `LocalTextEmbeddingManifest`：内核 `POST /sdk/v1/ai/embeddings` 支持 `protocol == "local-cpu"`，执行零出网 CPU 推理、权重 SHA-256 校验、冷启动 L2 归一化探针（误差 `<= 1e-4`）并按零费用记账；缺失清单返回 `503 local_embedding_model_missing`，校验或执行失败返回 `502 local_embedding_verification_failed`。
+- **`Harbor.McpBridge`**：独立零引用 Native AOT CLI（`harbor-mcp-bridge --socket <path>`），仅转发有长度上限（256 KiB）的 JSON-RPC 2.0 行帧，不接触内核套接字或任何凭据。
+- **受控派工与工具目录扩容**：静态 MCP 目录增至 33 项，新增 `agent.tasks.create`、`agent.tasks.status`（允许后台只读委托）与 `agent.tasks.cancel`，由 `harbor-agent 1.4.0` 的 `tasks` 服务（`/dispatch/tasks*`）按 `(owner, operationId)` 幂等执行。
+- **Forge 离线源构建验证**：`scripts/verify/forge-sandbox-verify.sh` 新增 `--build-source`、`--sdk-dir` 与 `--nuget-cache`，在 `bwrap --unshare-net`（隔离签名私钥与宿主机根目录）下执行 `--locked-mode` 离线还原、测试与 Native AOT 发布，并在报告 JSON 写入 `offlineBuild` 字段。

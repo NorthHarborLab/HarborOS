@@ -3,7 +3,7 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: forge-sandbox-verify.sh <candidate-dir-or-hpkg> [options]
+Usage: forge-sandbox-verify.sh [<candidate-dir-or-hpkg>] [options]
 
 Offline, network-denied (bwrap --unshare-net) verification for .hpkg candidates.
 Publisher signing keys are always kept outside the sandbox.
@@ -12,6 +12,9 @@ Options:
   --mode <restricted-frontend|fullstack>  Verification mode (default: auto from manifest)
   --system-id <id>                       Check against reviewed system policy (auto only)
   --baseline <manifest.json>              Optional baseline manifest for capability diff
+  --build-source <app-source-dir>         Optional app source dir to build offline inside bwrap
+  --sdk-dir <dir>                         Exported SDK artifact root (default: .artifacts/sdk)
+  --nuget-cache <dir>                     Read-only NuGet cache dir for offline restore
   --report <output.json>                  Optional path to write JSON report
   --help                                  Show this help message
 EOF
@@ -28,6 +31,9 @@ system_id=""
 policy=""
 baseline_manifest=""
 report_path=""
+build_source=""
+sdk_dir=".artifacts/sdk"
+nuget_cache="${NUGET_PACKAGES:-$HOME/.nuget/packages}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -42,6 +48,18 @@ while [[ $# -gt 0 ]]; do
       ;;
     --baseline)
       baseline_manifest="${2:-}"
+      shift 2
+      ;;
+    --build-source)
+      build_source="${2:-}"
+      shift 2
+      ;;
+    --sdk-dir)
+      sdk_dir="${2:-}"
+      shift 2
+      ;;
+    --nuget-cache)
+      nuget_cache="${2:-}"
       shift 2
       ;;
     --report)
@@ -72,6 +90,22 @@ done
 if [[ "$mode" != "auto" && "$mode" != "restricted-frontend" && "$mode" != "fullstack" ]]; then
   echo "Invalid --mode: $mode" >&2
   exit 2
+fi
+
+if [[ -z "$candidate" && -z "$build_source" ]]; then
+  usage >&2
+  exit 2
+fi
+
+if [[ -n "$build_source" ]]; then
+  if [[ ! -d "$build_source" ]]; then
+    echo "Build source directory not found: $build_source" >&2
+    exit 2
+  fi
+  build_source="$(realpath "$build_source")"
+  if [[ -z "$candidate" ]]; then
+    candidate="$build_source"
+  fi
 fi
 
 if [[ ! -e "$candidate" ]]; then
@@ -163,6 +197,139 @@ done
 
 if [[ -n "$baseline_manifest" ]]; then
   bwrap_args+=(--ro-bind "$baseline_manifest" "$baseline_manifest")
+fi
+
+# Optional offline --build-source stage inside bwrap --unshare-net
+offline_build_json='{"enabled":false}'
+if [[ -n "$build_source" ]]; then
+  if [[ ! -d "$sdk_dir" ]]; then
+    echo "SDK directory not found: $sdk_dir" >&2
+    exit 2
+  fi
+  if [[ ! -d "$nuget_cache" ]]; then
+    echo "NuGet cache directory not found: $nuget_cache" >&2
+    exit 2
+  fi
+  dotnet_bin="$(command -v dotnet || true)"
+  if [[ -z "$dotnet_bin" ]]; then
+    echo "dotnet is required for --build-source offline build" >&2
+    exit 2
+  fi
+  dotnet_real="$(readlink -f "$dotnet_bin")"
+  dotnet_root="$(dirname "$dotnet_real")"
+  sdk_dir_abs="$(realpath "$sdk_dir")"
+  nuget_cache_abs="$(realpath "$nuget_cache")"
+
+  src_copy="$work_dir/src"
+  staged_dir="$work_dir/staged-candidate"
+  sandbox_home="$work_dir/home"
+  mkdir -p "$src_copy" "$staged_dir" "$sandbox_home/.nuget"
+  uid_num="$(id -u)"
+  gid_num="$(id -g)"
+  printf 'root:x:0:0:root:/root:/bin/sh\nbuilder:x:%s:%s:builder:%s:/bin/sh\n' "$uid_num" "$gid_num" "$sandbox_home" > "$work_dir/passwd"
+  printf 'root:x:0:\nbuilder:x:%s:\n' "$gid_num" > "$work_dir/group"
+  # Copy source tree without .local, bin, obj or node_modules to ensure clean offline build
+  tar -C "$build_source" \
+    --exclude='./.local' \
+    --exclude='./server/bin' \
+    --exclude='./server/obj' \
+    --exclude='./tests/bin' \
+    --exclude='./tests/obj' \
+    --exclude='./web/node_modules' \
+    -cf - . | tar -C "$src_copy" -xf -
+
+  cat > "$work_dir/nuget.config" <<EOF
+<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <packageSources>
+    <clear />
+    <add key="harbor-sdk" value="$sdk_dir_abs/nuget" />
+    <add key="local-cache" value="$nuget_cache_abs" />
+  </packageSources>
+</configuration>
+EOF
+
+  build_bwrap=(
+    --unshare-net
+    --unshare-pid
+    --die-with-parent
+    --tmpfs /
+    --proc /proc
+    --dev /dev
+    --tmpfs /tmp
+    --bind "$work_dir" "$work_dir"
+    --ro-bind "$work_dir/passwd" /etc/passwd
+    --ro-bind "$work_dir/group" /etc/group
+    --ro-bind "$dotnet_root" "$dotnet_root"
+    --ro-bind "$sdk_dir_abs" "$sdk_dir_abs"
+    --ro-bind "$nuget_cache_abs" "$nuget_cache_abs"
+    --clearenv
+    --setenv PATH "$dotnet_root:/usr/local/bin:/usr/bin:/bin"
+    --setenv DOTNET_ROOT "$dotnet_root"
+    --setenv HOME "$sandbox_home"
+    --setenv USER "builder"
+    --setenv LOGNAME "builder"
+    --setenv NUGET_PACKAGES "$nuget_cache_abs"
+    --setenv DOTNET_CLI_TELEMETRY_OPTOUT "1"
+    --setenv DOTNET_SKIP_FIRST_TIME_EXPERIENCE "1"
+    --setenv DOTNET_NOLOGO "1"
+    --setenv DOTNET_CLI_HOME "$sandbox_home"
+    --setenv MSBUILDDISABLENODEREUSE "1"
+    --setenv NUGET_NET_TIMEOUT "1"
+  )
+  for sys_path in /usr /bin /sbin /lib /lib64 /lib32 /etc/alternatives /etc/ld.so.cache /etc/ld.so.conf /etc/ld.so.conf.d /etc/ssl; do
+    if [[ -e "$sys_path" ]]; then
+      if [[ -L "$sys_path" ]]; then
+        link_target="$(readlink "$sys_path")"
+        build_bwrap+=(--symlink "$link_target" "$sys_path")
+      else
+        build_bwrap+=(--ro-bind "$sys_path" "$sys_path")
+      fi
+    fi
+  done
+
+  build_log="$work_dir/offline-build.log"
+  set +e
+  bwrap "${build_bwrap[@]}" -- bash -euo pipefail -c '
+    src="$1"; stage="$2"; nuget_cfg="$3"
+    cp "$src/manifest.json" "$stage/manifest.json"
+    if [[ -d "$src/web/dist" ]]; then
+      mkdir -p "$stage/web"
+      cp -r "$src/web/dist/." "$stage/web/"
+    elif [[ -d "$src/web" && -f "$src/web/index.html" ]]; then
+      mkdir -p "$stage/web"
+      cp -r "$src/web/." "$stage/web/"
+    fi
+    server_proj="$(find "$src/server" -maxdepth 1 -name "*.csproj" 2>/dev/null | head -n 1 || true)"
+    if [[ -n "$server_proj" ]]; then
+      dotnet restore "$server_proj" --locked-mode --configfile "$nuget_cfg" -p:NuGetAudit=false --disable-build-servers
+      dotnet publish "$server_proj" -c Release -r linux-x64 --no-restore --disable-build-servers -o "$stage/server/linux-x64"
+    fi
+    test_proj="$(find "$src/tests" -maxdepth 1 -name "*.csproj" 2>/dev/null | head -n 1 || true)"
+    if [[ -n "$test_proj" ]]; then
+      dotnet restore "$test_proj" --locked-mode --configfile "$nuget_cfg" -p:NuGetAudit=false --disable-build-servers
+      dotnet test "$test_proj" -c Release --no-restore
+    fi
+  ' _ "$src_copy" "$staged_dir" "$work_dir/nuget.config" "$sdk_dir_abs" >"$build_log" 2>&1
+  build_status=$?
+  set -e
+
+  if [[ "$build_status" -eq 0 ]]; then
+    offline_build_json='{"enabled":true,"passed":true,"networkDenied":true,"lockedMode":true}'
+    target_dir="$staged_dir"
+    bwrap_args+=(--ro-bind "$staged_dir" "$staged_dir")
+  else
+    err_tail="$(tail -n 25 "$build_log" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')"
+    offline_build_json="{\"enabled\":true,\"passed\":false,\"networkDenied\":true,\"lockedMode\":true,\"error\":$err_tail}"
+    echo "Offline --build-source build failed:" >&2
+    tail -n 40 "$build_log" >&2
+    if [[ -n "$report_path" ]]; then
+      mkdir -p "$(dirname "$report_path")"
+      printf '{"schemaVersion":1,"mode":"%s","offlineBuild":%s,"passed":false}\n' "$mode" "$offline_build_json" > "$report_path"
+    fi
+    printf '{"schemaVersion":1,"mode":"%s","offlineBuild":%s,"passed":false}\n' "$mode" "$offline_build_json"
+    exit "$build_status"
+  fi
 fi
 
 # Ensure a writable scratch path for the sandbox report.
@@ -396,6 +563,15 @@ add_check(
 )
 
 overall_passed = all(c["passed"] for c in checks)
+offline_build = json.loads(sys.argv[7]) if len(sys.argv) > 7 and sys.argv[7] else {"enabled": False}
+if offline_build.get("enabled"):
+    add_check(
+        "offline_source_build",
+        bool(offline_build.get("passed")),
+        "Offline bwrap --unshare-net locked build succeeded" if offline_build.get("passed") else "Offline build failed",
+    )
+    overall_passed = all(c["passed"] for c in checks)
+
 report = {
     "schemaVersion": 1,
     "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z"),
@@ -406,6 +582,7 @@ report = {
         "networkDenied": True,
         "signingKeysIsolated": len(signing_env_leaked) == 0,
     },
+    "offlineBuild": offline_build,
     "capabilityDiff": {
         "added": added_caps,
         "removed": removed_caps,
@@ -424,7 +601,7 @@ sys.exit(0 if overall_passed else 1)
 PY
 
 set +e
-bwrap "${bwrap_args[@]}" -- python3 "$work_dir/verify_inner.py" "$target_dir" "$mode" "$baseline_manifest" "$sandbox_report" "$system_id" "$policy"
+bwrap "${bwrap_args[@]}" -- python3 "$work_dir/verify_inner.py" "$target_dir" "$mode" "$baseline_manifest" "$sandbox_report" "$system_id" "$policy" "$offline_build_json"
 status=$?
 set -e
 

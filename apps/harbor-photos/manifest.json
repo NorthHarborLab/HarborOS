@@ -1,14 +1,21 @@
 {
   "schemaVersion": 1,
   "id": "harbor-photos",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "name": "相册",
   "description": "浏览照片与视频，整理相册并与指定用户共享",
   "icon": "harbor:harbor-photos",
   "webEntry": "index.html",
   "defaultSize": { "width": 1080, "height": 720 },
   "minSize": { "width": 560, "height": 420 },
-  "backend": { "entrypoint": "harbor-photos-server", "lifecycle": "daemon" },
+  "backend": {
+    "entrypoint": "harbor-photos-server",
+    "lifecycle": "daemon",
+    "maxMemoryMb": 1536,
+    "cpuQuotaPercent": 200,
+    "maxTasks": 96,
+    "lowPriorityCpuWeight": 25
+  },
   "intents": [
     {
       "id": "open-results",

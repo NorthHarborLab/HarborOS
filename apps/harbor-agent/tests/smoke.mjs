@@ -304,7 +304,7 @@ async function start() {
     stdio: "inherit",
   });
   for (let i = 0; i < 100 && !existsSync(app); i++) await delay(25);
-  assert.equal((await call("/status")).version, "1.3.0");
+  assert.equal((await call("/status")).version, "1.4.0");
 }
 async function stop() {
   if (child?.exitCode === null && child.kill()) await once(child, "exit");
@@ -555,8 +555,33 @@ try {
   assert.deepEqual(await call("/libraries/work/roots"), [{ id: "tree", root: tree.worktreePath }]);
   assert.deepEqual(await call("/libraries/development/roots", null, 200, "2"), []);
   assert.deepEqual(await call("/libraries/work/roots", null, 200, "2"), []);
+  const opId = "c".repeat(32);
+  const createdDispatch = await call("/dispatch/tasks", {
+    workspaceId: "w",
+    mode: "isolated-worktree",
+    prompt: "inspect repo",
+    operationId: opId,
+    callerAppId: "harbor-mind",
+  }, 201);
+  assert.equal(createdDispatch.status, "queued");
+  assert.equal(createdDispatch.mode, "isolated-worktree");
+  assert.equal(createdDispatch.replayed, false);
+  const replayedDispatch = await call("/dispatch/tasks", {
+    workspaceId: "w",
+    mode: "isolated-worktree",
+    prompt: "inspect repo",
+    operationId: opId,
+    callerAppId: "harbor-mind",
+  }, 200);
+  assert.equal(replayedDispatch.taskId, createdDispatch.taskId);
+  assert.equal(replayedDispatch.replayed, true);
+  assert.equal((await call("/dispatch/tasks/" + createdDispatch.taskId)).status, "queued");
+  const cancelledDispatch = await call("/dispatch/tasks/" + createdDispatch.taskId + "/cancel", {
+    operationId: "d".repeat(32),
+  }, 200);
+  assert.equal(cancelledDispatch.status, "cancelled");
   console.log(
-    "Native UDS smoke passed: Photos search, libraries, projects, models, Git, files, checkpoints, lock, reviews, stream, queue, interrupt, CLI, PTY, preview, reporting and restart",
+    "Native UDS smoke passed: Photos search, libraries, projects, models, Git, files, checkpoints, lock, reviews, stream, queue, interrupt, CLI, PTY, preview, dispatch, reporting and restart",
   );
 } finally {
   await stop();

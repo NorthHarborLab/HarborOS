@@ -259,6 +259,22 @@ public sealed partial class KernelSdkSocketHost
             }
             upstreamCaller = upstreamCaller with { SudoActive = false, IsAdmin = false };
         }
+        if (targetAppId == "harbor-agent" && serviceId == "tasks")
+        {
+            var dispatchCaller = supervisor.ResolveCaller(identity.AppId, ctx.Request.Headers);
+            if (ctx.Features.Get<AgentTaskDispatchBinding>() is not { } binding ||
+                dispatchCaller?.AccountId != binding.Account ||
+                requiredCapability != "service.harbor-agent.tasks" ||
+                !string.Equals(ctx.Request.Method, binding.Method, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(subPath, binding.SubPath, StringComparison.Ordinal) ||
+                ctx.Request.QueryString.HasValue ||
+                ctx.WebSockets.IsWebSocketRequest)
+            {
+                return Error(ctx, 403, "app_access_denied");
+            }
+
+            upstreamCaller = dispatchCaller with { SudoActive = false, IsAdmin = false };
+        }
         if (upstreamCaller is { AccountId: > 0 } &&
             (serviceId == "media-search" || targetAppId == "local-files" && serviceId == "discovery"))
         {

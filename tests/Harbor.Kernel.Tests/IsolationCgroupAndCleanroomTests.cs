@@ -522,10 +522,11 @@ public sealed class IsolationCgroupAndCleanroomTests
             "/opt/app/bin",
             new HarborAppBackendSpec("bin", MaxMemoryMb: 128, CpuQuotaPercent: 50),
             forceSystemdScope: false);
-        if (File.Exists("/usr/bin/prlimit"))
+        if (File.Exists("/usr/bin/nice"))
         {
-            Assert.Equal("/usr/bin/prlimit", startFallback.FileName);
-            Assert.Contains("--as=134217728", startFallback.ArgumentList);
+            Assert.Equal("/usr/bin/nice", startFallback.FileName);
+            Assert.Contains("-n", startFallback.ArgumentList);
+            Assert.Contains("10", startFallback.ArgumentList);
         }
 
         var envProbe = new ProcessStartInfo("/bin/true");

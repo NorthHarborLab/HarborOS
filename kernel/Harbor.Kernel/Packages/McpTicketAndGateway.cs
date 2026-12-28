@@ -55,6 +55,8 @@ internal sealed class McpTicketManager
     /// <param name="Revoked">是否已吊销</param>
     /// <param name="CreatedAtMs">创建毫秒时间戳</param>
     /// <param name="Binding">签发时的应用版本和身份凭据摘要</param>
+    /// <param name="ParentTicketId">单层子委托的父票据标识, 根票据为空</param>
+    /// <param name="IssuerAppId">子委托发起方应用标识, 根票据为空</param>
     private sealed record StoredTicketRow(
         string TicketId,
         string BatchId,
@@ -67,7 +69,9 @@ internal sealed class McpTicketManager
         long ExpiresAtMs,
         bool Revoked,
         long CreatedAtMs,
-        string Binding);
+        string Binding,
+        string? ParentTicketId = null,
+        string? IssuerAppId = null);
 
     /// <summary>
     /// 运维数据库连接
@@ -186,20 +190,242 @@ internal sealed class McpTicketManager
     }
 
     /// <summary>
+    /// 计算跨应用单层子委托票据的稳定绑定摘要, 不依赖发起方瞬态请求追踪号
+    /// </summary>
+    /// <param name="targetAppId">接收子票据的目标应用标识</param>
+    /// <param name="targetVersion">目标应用当前激活版本</param>
+    /// <param name="accountId">归属账号标识</param>
+    /// <returns>不可反向使用的绑定摘要</returns>
+    internal static string ComputeSubdelegatedBinding(string targetAppId, string targetVersion, long accountId) =>
+        McpArgumentDigest.Compute(new JsonObject
+        {
+            ["kind"] = "subdelegated",
+            ["app"] = targetAppId,
+            ["version"] = targetVersion,
+            ["account"] = accountId
+        });
+
+    /// <summary>
+    /// 将现有根票据单层受限子委托给目标工兵应用, 严禁递归再委托或越权扩容
+    /// </summary>
+    /// <param name="issuerAppId">持有父票据的发起应用标识</param>
+    /// <param name="callerAccountId">经核验的调用账号标识</param>
+    /// <param name="parentBinding">父票据调用时的绑定摘要</param>
+    /// <param name="targetVersion">目标应用当前激活版本</param>
+    /// <param name="request">子委托请求参数</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>子票据签发响应与错误码元组</returns>
+    internal async Task<(HarborSdkMcpTicketIssueResponse? Response, string? ErrorCode)> SubdelegateTicketAsync(
+        string issuerAppId,
+        long callerAccountId,
+        string parentBinding,
+        string targetVersion,
+        HarborSdkMcpSubdelegateRequest request,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(issuerAppId);
+        ArgumentNullException.ThrowIfNull(request);
+
+        var targetAppId = request.TargetAppId?.Trim() ?? string.Empty;
+        if (callerAccountId <= 0 || string.IsNullOrWhiteSpace(targetAppId) ||
+            string.Equals(targetAppId, issuerAppId, StringComparison.Ordinal))
+        {
+            return (null, "invalid_request");
+        }
+
+        var (ok, error, parentRow, parentTools, parentScope) =
+            await LoadAndVerifyTicketAsync(request.ParentSignedToken, issuerAppId, ct).ConfigureAwait(false);
+        if (!ok || parentRow is null || parentTools is null)
+        {
+            return (null, error ?? "ticket_invalid");
+        }
+
+        if (parentRow.AccountId != callerAccountId || parentRow.Binding != parentBinding)
+        {
+            return (null, "ticket_invalid");
+        }
+
+        if (!string.IsNullOrEmpty(parentRow.ParentTicketId))
+        {
+            return (null, "subdelegation_depth_exceeded");
+        }
+
+        var requestedTools = request.AllowedTools?.Distinct(StringComparer.Ordinal).ToArray() ?? [];
+        if (requestedTools.Length is 0 or > 30 ||
+            requestedTools.Any(t => !parentTools.Contains(t, StringComparer.Ordinal)))
+        {
+            return (null, "tool_not_allowed");
+        }
+
+        McpTicketScopeConfig childScope;
+        var scopeText = string.IsNullOrWhiteSpace(request.ScopeJson) ? "{}" : request.ScopeJson.Trim();
+        try
+        {
+            childScope = ParseScopeOrThrow(scopeText);
+        }
+        catch (JsonException)
+        {
+            return (null, "invalid_request");
+        }
+
+        if (!IsScopeSubset(childScope, parentScope))
+        {
+            return (null, "ticket_scope_denied");
+        }
+
+        var remaining = Math.Max(0, parentRow.MaxCalls - parentRow.UsedCalls);
+        if (remaining < 1 || request.MaxCalls < 1 || request.MaxCalls > remaining || request.TtlSeconds < 5)
+        {
+            return (null, "ticket_budget_exceeded");
+        }
+
+        var now = utcNowMs();
+        var expiresAtMs = Math.Min(parentRow.ExpiresAtMs, now + request.TtlSeconds * 1000L);
+        if (expiresAtMs <= now)
+        {
+            return (null, "ticket_expired");
+        }
+
+        var childTicketId = "hmt_" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
+        var allowedToolsJson = JsonSerializer.Serialize(requestedTools, KernelJsonContext.Default.StringArray);
+        var childBinding = ComputeSubdelegatedBinding(targetAppId, targetVersion, callerAccountId);
+
+        await opsDb.ExecuteWriteAsync("""
+            INSERT INTO mcp_capability_tickets(
+                ticket_id, batch_id, account_id, app_id, allowed_tools_json, scope_json,
+                max_calls, used_calls, expires_at_ms, revoked, created_at_ms, identity_binding,
+                parent_ticket_id, issuer_app_id)
+            VALUES($id, $batch, $account, $app, $tools, $scope, $maxCalls, 0, $expires, 0, $now, $binding,
+                   $parent, $issuer);
+            """, p =>
+        {
+            p.AddWithValue("$id", childTicketId);
+            p.AddWithValue("$batch", parentRow.BatchId);
+            p.AddWithValue("$account", callerAccountId);
+            p.AddWithValue("$app", targetAppId);
+            p.AddWithValue("$tools", allowedToolsJson);
+            p.AddWithValue("$scope", scopeText);
+            p.AddWithValue("$maxCalls", request.MaxCalls);
+            p.AddWithValue("$expires", expiresAtMs);
+            p.AddWithValue("$now", now);
+            p.AddWithValue("$binding", childBinding);
+            p.AddWithValue("$parent", parentRow.TicketId);
+            p.AddWithValue("$issuer", issuerAppId);
+        }, ct).ConfigureAwait(false);
+
+        var signature = ComputeSignature(new StoredTicketRow(
+            childTicketId,
+            parentRow.BatchId,
+            callerAccountId,
+            targetAppId,
+            allowedToolsJson,
+            scopeText,
+            request.MaxCalls,
+            0,
+            expiresAtMs,
+            false,
+            now,
+            childBinding,
+            parentRow.TicketId,
+            issuerAppId));
+        var signedToken = $"hmt2.{childTicketId}.{Base64UrlCodec.Encode(signature)}";
+        return (new HarborSdkMcpTicketIssueResponse(
+            childTicketId,
+            parentRow.BatchId,
+            signedToken,
+            requestedTools,
+            scopeText,
+            request.MaxCalls,
+            expiresAtMs), null);
+    }
+
+    /// <summary>
+    /// 校验子委托范围约束是否严格收敛于父票据范围之内
+    /// </summary>
+    /// <param name="child">子票据范围</param>
+    /// <param name="parent">父票据范围</param>
+    /// <returns>满足子集约束时返回真</returns>
+    private static bool IsScopeSubset(McpTicketScopeConfig child, McpTicketScopeConfig? parent)
+    {
+        if (parent is null)
+        {
+            return true;
+        }
+
+        if (parent.AllowedTopics is not null &&
+            (child.AllowedTopics is null || child.AllowedTopics.Any(t => !parent.AllowedTopics.Any(p => KernelEventBus.MatchesTopic(p, t)))))
+        {
+            return false;
+        }
+
+        if (parent.AllowedPaths is not null &&
+            (child.AllowedPaths is null || child.AllowedPaths.Any(c =>
+            {
+                var normC = c.Replace('\\', '/').Trim('/');
+                return !parent.AllowedPaths.Any(p =>
+                {
+                    var normP = p.Replace('\\', '/').Trim('/');
+                    return normP.Length == 0 || normP == "*" ||
+                           string.Equals(normC, normP, StringComparison.Ordinal) ||
+                           normC.StartsWith(normP + "/", StringComparison.Ordinal);
+                });
+            })))
+        {
+            return false;
+        }
+
+        if (parent.AllowedHosts is not null &&
+            (child.AllowedHosts is null || child.AllowedHosts.Any(h =>
+                !parent.AllowedHosts.Any(p => string.Equals(p.Trim(), h.Trim(), StringComparison.OrdinalIgnoreCase)))))
+        {
+            return false;
+        }
+
+        if (parent.AllowedSecrets is not null &&
+            (child.AllowedSecrets is null || child.AllowedSecrets.Any(s =>
+                !parent.AllowedSecrets.Contains(s, StringComparer.Ordinal))))
+        {
+            return false;
+        }
+
+        if (parent.AllowedMethods is not null &&
+            (child.AllowedMethods is null || child.AllowedMethods.Any(m =>
+                !parent.AllowedMethods.Contains(m, StringComparer.Ordinal))))
+        {
+            return false;
+        }
+
+        if (parent.Purpose is not null && !string.Equals(parent.Purpose, child.Purpose, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (parent.ArgumentDigest is not null && !string.Equals(parent.ArgumentDigest, child.ArgumentDigest, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
     /// 在不扣减调用预算的前提下验证票据合法性并返回允许的工具清单 (供 tools/list 使用)
     /// </summary>
     /// <param name="signedToken">待验证签名票据令牌</param>
     /// <param name="callerAppId">调用软件标识</param>
     /// <param name="ct">取消令牌</param>
     /// <param name="binding">SDK 执行时的身份与版本摘要</param>
+    /// <param name="subdelegatedBinding">可选子委托票据的稳定应用版本绑定摘要</param>
     /// <returns>票据核验结果</returns>
     internal async Task<McpTicketValidationResult> InspectTicketAsync(
         string? signedToken,
         string callerAppId,
-        CancellationToken ct = default, string binding = "")
+        CancellationToken ct = default, string binding = "", string? subdelegatedBinding = null)
     {
         var (ok, error, row, allowedTools, scope) = await LoadAndVerifyTicketAsync(signedToken, callerAppId, ct).ConfigureAwait(false);
-        if (!ok || row is null || row.Binding != binding)
+        var bindingOk = row is not null && (row.Binding == binding ||
+            (!string.IsNullOrEmpty(row.ParentTicketId) && subdelegatedBinding is not null && row.Binding == subdelegatedBinding));
+        if (!ok || row is null || !bindingOk)
         {
             return new McpTicketValidationResult(false, error ?? "ticket_invalid", row?.TicketId, row?.BatchId, row?.AccountId ?? 0, row?.AppId);
         }
@@ -226,13 +452,14 @@ internal sealed class McpTicketManager
     /// <param name="ct">取消令牌</param>
     /// <param name="callerAccount">由 SDK 入口核实的账号, 仅内核内部调用可省略</param>
     /// <param name="binding">SDK 执行时的身份与版本摘要</param>
+    /// <param name="subdelegatedBinding">可选子委托票据的稳定应用版本绑定摘要</param>
     /// <returns>核验与扣减结果 (任意异常或越权默认拒绝)</returns>
     internal async Task<McpTicketValidationResult> ValidateAndConsumeAsync(
         string? signedToken,
         string callerAppId,
         string toolName,
         JsonObject? arguments,
-        CancellationToken ct = default, long? callerAccount = null, string binding = "")
+        CancellationToken ct = default, long? callerAccount = null, string binding = "", string? subdelegatedBinding = null)
     {
         if (string.IsNullOrWhiteSpace(toolName))
         {
@@ -245,7 +472,9 @@ internal sealed class McpTicketManager
             return new McpTicketValidationResult(false, error ?? "ticket_invalid", row?.TicketId, row?.BatchId, row?.AccountId ?? 0, row?.AppId);
         }
 
-        if (callerAccount.HasValue && row.AccountId != callerAccount || row.Binding != binding)
+        var bindingOk = row.Binding == binding ||
+            (!string.IsNullOrEmpty(row.ParentTicketId) && subdelegatedBinding is not null && row.Binding == subdelegatedBinding);
+        if (callerAccount.HasValue && row.AccountId != callerAccount || !bindingOk)
         {
             return new McpTicketValidationResult(false, "ticket_invalid");
         }
@@ -327,7 +556,7 @@ internal sealed class McpTicketManager
         }
 
         return await opsDb.ExecuteWriteAsync(
-            "UPDATE mcp_capability_tickets SET revoked = 1 WHERE batch_id = $batch AND app_id = $app AND ($owner IS NULL OR account_id=$owner) AND revoked = 0;",
+            "UPDATE mcp_capability_tickets SET revoked = 1 WHERE batch_id = $batch AND (app_id = $app OR issuer_app_id = $app) AND ($owner IS NULL OR account_id=$owner) AND revoked = 0;",
             p =>
             {
                 p.AddWithValue("$batch", batchId.Trim());
@@ -338,10 +567,10 @@ internal sealed class McpTicketManager
     }
 
     /// <summary>
-    /// 即时吊销单张指定的能力票据
+    /// 即时吊销单张指定的能力票据及其派生的所有单层子委托票据
     /// </summary>
     /// <param name="ticketId">票据唯一标识</param>
-    /// <param name="appId">可选限定归属软件标识</param>
+    /// <param name="appId">可选限定归属或签发软件标识</param>
     /// <param name="ct">取消令牌</param>
     /// <param name="callerAccount">由 SDK 入口核实的账号, 仅内核内部调用可省略</param>
     /// <returns>是否成功吊销</returns>
@@ -354,11 +583,11 @@ internal sealed class McpTicketManager
 
         var affected = string.IsNullOrWhiteSpace(appId)
             ? await opsDb.ExecuteWriteAsync(
-                "UPDATE mcp_capability_tickets SET revoked = 1 WHERE ticket_id = $id;",
+                "UPDATE mcp_capability_tickets SET revoked = 1 WHERE ticket_id = $id OR parent_ticket_id = $id;",
                 p => p.AddWithValue("$id", ticketId.Trim()),
                 ct).ConfigureAwait(false)
             : await opsDb.ExecuteWriteAsync(
-                "UPDATE mcp_capability_tickets SET revoked = 1 WHERE ticket_id = $id AND app_id = $app AND ($owner IS NULL OR account_id=$owner);",
+                "UPDATE mcp_capability_tickets SET revoked = 1 WHERE (ticket_id = $id OR parent_ticket_id = $id) AND (app_id = $app OR issuer_app_id = $app) AND ($owner IS NULL OR account_id=$owner);",
                 p =>
                 {
                     p.AddWithValue("$id", ticketId.Trim());
@@ -463,6 +692,20 @@ internal sealed class McpTicketManager
             return (false, "ticket_expired", row, null, null);
         }
 
+        if (!string.IsNullOrEmpty(row.ParentTicketId))
+        {
+            var parentRow = await LoadRowAsync(row.ParentTicketId, ct).ConfigureAwait(false);
+            if (parentRow is null || parentRow.Revoked)
+            {
+                return (false, "ticket_revoked", row, null, null);
+            }
+
+            if (parentRow.ExpiresAtMs <= now)
+            {
+                return (false, "ticket_expired", row, null, null);
+            }
+        }
+
         string[]? allowedTools;
         McpTicketScopeConfig? scope;
         try
@@ -492,7 +735,8 @@ internal sealed class McpTicketManager
     private Task<StoredTicketRow?> LoadRowAsync(string ticketId, CancellationToken ct) =>
         opsDb.QuerySingleOrDefaultAsync("""
             SELECT ticket_id, batch_id, account_id, app_id, allowed_tools_json, scope_json,
-                   max_calls, used_calls, expires_at_ms, revoked, created_at_ms, identity_binding
+                   max_calls, used_calls, expires_at_ms, revoked, created_at_ms, identity_binding,
+                   parent_ticket_id, issuer_app_id
             FROM mcp_capability_tickets
             WHERE ticket_id = $id;
             """, r => new StoredTicketRow(
@@ -507,7 +751,9 @@ internal sealed class McpTicketManager
                 r.GetInt64(8),
                 r.GetBoolean(9),
                 r.GetInt64(10),
-                r.GetString(11)),
+                r.GetString(11),
+                r.GetNullableString(12),
+                r.GetNullableString(13)),
             p => p.AddWithValue("$id", ticketId),
             ct);
 
@@ -638,8 +884,11 @@ internal sealed class McpTicketManager
     /// <returns>票据认证标签</returns>
     private byte[] ComputeSignature(StoredTicketRow row)
     {
-        var payload = new JsonArray("hmt2", row.TicketId, row.BatchId, row.AppId, row.AccountId, row.ExpiresAtMs,
-            row.AllowedToolsJson, row.ScopeJson, row.MaxCalls, row.Binding);
+        var payload = string.IsNullOrEmpty(row.ParentTicketId)
+            ? new JsonArray("hmt2", row.TicketId, row.BatchId, row.AppId, row.AccountId, row.ExpiresAtMs,
+                row.AllowedToolsJson, row.ScopeJson, row.MaxCalls, row.Binding)
+            : new JsonArray("hmt2", row.TicketId, row.BatchId, row.AppId, row.AccountId, row.ExpiresAtMs,
+                row.AllowedToolsJson, row.ScopeJson, row.MaxCalls, row.Binding, row.ParentTicketId, row.IssuerAppId ?? string.Empty);
         return HMACSHA256.HashData(signingKey, Encoding.UTF8.GetBytes(payload.ToJsonString()));
     }
 }
@@ -1176,7 +1425,7 @@ internal sealed class McpStaticGateway(
             }
             case "tools/list":
             {
-                var inspection = await ticketManager.InspectTicketAsync(ticketToken, callerAppId, ct, dispatch?.Binding ?? "").ConfigureAwait(false);
+                var inspection = await ticketManager.InspectTicketAsync(ticketToken, callerAppId, ct, dispatch?.Binding ?? "", dispatch?.SubdelegatedBinding).ConfigureAwait(false);
                 if (!inspection.Allowed || inspection.RemainingCalls == 0 || inspection.AllowedTools is null || callerAccount.HasValue && inspection.AccountId != callerAccount)
                 {
                     await auditStore.RecordAsync(
@@ -1220,7 +1469,7 @@ internal sealed class McpStaticGateway(
                 var validation = malformed || tool == null
                     ? new McpTicketValidationResult(false, malformed ? "invalid_request" : "tool_not_allowed")
                     : await ticketManager.ValidateAndConsumeAsync(ticketToken, callerAppId, toolName, arguments,
-                        ct, callerAccount, dispatch?.Binding ?? "");
+                        ct, callerAccount, dispatch?.Binding ?? "", dispatch?.SubdelegatedBinding);
                 var account = callerAccount ?? validation.AccountId;
                 var action = "tool." + (tool?.Name ?? "unknown");
                 var ticket = validation.TicketId ?? "unknown";
@@ -1300,7 +1549,7 @@ internal sealed class McpStaticGateway(
     {
         ct.ThrowIfCancellationRequested();
         if (dispatch != null && !await dispatch.Authorize(tool, scope, ct) ||
-            !(await ticketManager.InspectTicketAsync(signedToken, app, ct, dispatch?.Binding ?? "")).Allowed)
+            !(await ticketManager.InspectTicketAsync(signedToken, app, ct, dispatch?.Binding ?? "", dispatch?.SubdelegatedBinding)).Allowed)
         {
             throw new UnauthorizedAccessException();
         }

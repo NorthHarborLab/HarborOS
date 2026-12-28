@@ -66,6 +66,7 @@ public sealed partial class KernelSdkSocketHost
         routes.MapPost("/cache/provision", Handle("cache.redis", Provision));
         routes.MapPost("/ai/chat/stream", Handle("ai.invoke", ChatAsync));
         routes.MapPost("/ai/embeddings", Handle("ai.invoke", Embeddings));
+        MapCompanionAndDelegation(routes);
     }
 
     /// <summary>
@@ -361,7 +362,8 @@ public sealed partial class KernelSdkSocketHost
         var dispatch = new McpDispatch(McpBinding(ctx, identity),
             (tool, scope, ct) => AuthorizeMcpAsync(ctx, identity, accountId, tool, scope, ct),
             (call, ct) => DispatchMcpAsync(ctx, identity, call, ct),
-            (call, execute, ct) => McpProxyWriteAsync(ctx, identity, call, execute, ct));
+            (call, execute, ct) => McpProxyWriteAsync(ctx, identity, call, execute, ct),
+            McpTicketManager.ComputeSubdelegatedBinding(identity.AppId, identity.Version, accountId));
         var response = await mcpGateway.HandleRpcAsync(input,
             ctx.Request.Headers[HarborAppHost.HeaderMcpTicket].ToString(), identity.AppId, BuildHostPulseAsync,
             options.WorkspaceDirectory, ctx.RequestAborted, dispatch, accountId);

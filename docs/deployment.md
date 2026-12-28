@@ -13,7 +13,7 @@
 
 | 位置 | 约束 |
 | --- | --- |
-| `/opt/harbor/os/` | 同一发布集的 `harbor-kernel`、`libe_sqlite3.so`、`wwwroot/` 与已签名 `system-packages/*.hpkg` |
+| `/opt/harbor/os/` | 同一发布集的 `harbor-kernel`、`harbor-mcp-bridge`、`libe_sqlite3.so`、`wwwroot/` 与已签名 `system-packages/*.hpkg` |
 | `/opt/harbor/host-agent/` | 受控的 `harbor-host-agent` 原生程序 |
 | `/opt/harbor/ladder/` | **独立运行目录，任何安装、更新、清理、回退均严禁删除或覆盖** |
 | `/var/lib/harbor-os/` | 持久化库、私有应用、数据和本地发布者材料，禁止随程序目录替换 |
@@ -61,6 +61,12 @@ journalctl -u harbor-host-agent -u harbor-kernel -n 50 --no-pager
 系统备份 2.3.0 不再声明 `host.exec`，只处理本地 SQLite 和文件。存在外部数据库备份计划的主机须先迁移该计划。旧版单独安装的系统包如仍高于预置版，应分别记录激活版本和出厂版本。已发布同版本归档不可覆盖。
 
 回退时核对[操作回执](adr/0028-operation-receipts.md)和未决费用。相册使用与版本匹配的私库，先核对授权、人工修正和新写入，再恢复索引。不得直接把旧版进程接到新版数据库，也不得用恢复旧快照的方式重发结果未知的操作。
+
+### 主脑前置基础设施升级增量
+
+- `/opt/harbor/os/` 需同时放置与 `harbor-kernel` 同批构建的 `harbor-mcp-bridge`（权限 `0755`），用于洁净室 AI CLI 的单轮 Unix 套接字 MCP 转发。
+- 内核启动自动执行增量迁移：核心库 `Core 0021`（`background_app_delegations`）、运维库 `Ops 0013`–`0014`（`companion_states`、`companion_proposals`、`account_presence_states` 以及 `mcp_capability_tickets` 的 `parent_ticket_id` / `issuer_app_id`）。
+- 切换前须保留核心、运维、AI、密钥四库在线一致性快照与旧程序副本；`harbor-photos 0.8.1` 与 `harbor-agent 1.4.0` 仅上架至本地软件源，不自动覆盖已安装版本或授权。
 
 ## 回退与灾难恢复
 

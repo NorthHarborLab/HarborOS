@@ -128,7 +128,12 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
     }
 
     /// <summary>
-    /// 以固定程序和参数执行有界的管道任务, 不传递应用环境及凭据
+    /// 共享推理与解码子进程资源池, 测试或静态解码未注入时使用默认上限
+    /// </summary>
+    private static Harbor.Inference.CpuInferencePool? SharedPool;
+
+    /// <summary>
+    /// 以固定程序和参数执行有界的管道任务, 纳入应用级进程树预算且不传递凭据
     /// </summary>
     /// <param name="tool">程序名称</param>
     /// <param name="args">内部参数</param>
@@ -138,24 +143,70 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
     private static async Task<byte[]> RunAsync(string tool, IEnumerable<string> args, ReadOnlyMemory<byte> input, CancellationToken ct)
     {
         using var timing = tool is "node" or "tesseract" ? MediaMetrics.Time("inferenceMs") : null;
-        var start = new ProcessStartInfo(tool)
+        var argList = args.ToArray();
+        ProcessStartInfo BuildStart()
         {
-            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory
-        };
-        start.Environment.Clear();
-        start.Environment["OMP_THREAD_LIMIT"] = "1";
-        start.Environment["TZ"] = "UTC";
-        start.Environment["PATH"] = "/usr/bin:/bin";
-        foreach (var arg in args)
-        {
-            start.ArgumentList.Add(arg);
+            var start = new ProcessStartInfo(tool)
+            {
+                RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+                UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory
+            };
+            start.Environment.Clear();
+            start.Environment["OMP_THREAD_LIMIT"] = "1";
+            start.Environment["TZ"] = "UTC";
+            start.Environment["PATH"] = "/usr/bin:/bin";
+            foreach (var arg in argList)
+            {
+                start.ArgumentList.Add(arg);
+            }
+
+            return start;
         }
+
+        async Task<byte[]> Exchange(Process process, CancellationToken token)
+        {
+            if (tool == "tesseract")
+            {
+                MediaMetrics.Model(false);
+            }
+
+            var errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null, token);
+            using var output = new MemoryStream();
+            var read = process.StandardOutput.BaseStream.CopyToAsync(output, token);
+            try
+            {
+                await process.StandardInput.BaseStream.WriteAsync(input, token);
+            }
+            catch (IOException)
+            {
+                // 解码器取得视频首帧后可以提前关闭输入
+            }
+
+            process.StandardInput.Close();
+            await Task.WhenAll(process.WaitForExitAsync(token), read, errors);
+            if (process.ExitCode != 0 || output.Length > 16777216 || output.Length == 0 && tool != "tesseract")
+            {
+                throw new InvalidDataException();
+            }
+
+            return output.ToArray();
+        }
+
+        if (SharedPool is { } pool)
+        {
+            var estimatedMb = tool switch
+            {
+                "ffmpeg" => 128,
+                "tesseract" => 160,
+                "node" => 128,
+                _ => 64
+            };
+            return await pool.ExecuteTransientCommandAsync(tool, estimatedMb, tool == "tesseract" ? 1 : 4, BuildStart, Exchange, ct);
+        }
+
+        var start = BuildStart();
+        Harbor.Inference.CpuInferencePool.ConfigureLowPrioritySubprocess(start);
         using var process = Process.Start(start) ?? throw new InvalidOperationException();
-        if (tool == "tesseract")
-        {
-            MediaMetrics.Model(false);
-        }
         using var stop = ct.Register(() =>
         {
             try
@@ -167,24 +218,7 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
                 // 子进程刚好自然结束
             }
         });
-        var errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null, ct);
-        using var output = new MemoryStream();
-        var read = process.StandardOutput.BaseStream.CopyToAsync(output, ct);
-        try
-        {
-            await process.StandardInput.BaseStream.WriteAsync(input, ct);
-        }
-        catch (IOException)
-        {
-            // 解码器取得视频首帧后可以提前关闭输入
-        }
-        process.StandardInput.Close();
-        await Task.WhenAll(process.WaitForExitAsync(ct), read, errors);
-        if (process.ExitCode != 0 || output.Length > 16777216 || output.Length == 0 && tool != "tesseract")
-        {
-            throw new InvalidDataException();
-        }
-        return output.ToArray();
+        return await Exchange(process, ct);
     }
 
     /// <summary>
@@ -633,6 +667,8 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
     /// <returns>等待所有子进程停止后退出的调度循环</returns>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        SharedPool = models.Pool;
+        store.Metrics.PoolDiagnostics = models.GetDiagnostics;
         var running = new Dictionary<RenderJob, Task>();
         long lastAccount = 0;
         try
@@ -787,6 +823,14 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
                 metrics.Add("cancelled");
                 metrics.Add(stoppingToken.IsCancellationRequested ? "shutdown" : reason);
                 metrics.Add("cancelMs", Stopwatch.GetElapsedTime(cleanup).TotalMilliseconds);
+            }
+            catch (Harbor.Inference.InferenceResourceLimitException)
+            {
+                // 进程树达到硬内存上限时退让并保留断点, 不计入媒体损坏重试
+                store.Metrics.Schedule.Observe(false);
+                metrics.Add("resourceLimitPaused");
+                using var backoff = MediaMetrics.Time("retryMs");
+                await Task.Delay(2000, stoppingToken);
             }
             catch (HarborSdkException ex) when (ex.StatusCode == 429)
             {

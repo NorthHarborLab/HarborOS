@@ -1,10 +1,15 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { gsap } from "gsap";
-import { Pin, PinOff, X } from "lucide-vue-next";
+import { Pin, PinOff, ShieldAlert, X } from "lucide-vue-next";
 import { getShellLabels } from "../features/settings/i18n";
+import { getGovernanceLabels } from "../features/governance/i18n";
 import { useMotion } from "@desktop/ui/useMotion";
 import type { DesktopCompanionState, DesktopPresenceSnapshot } from "@desktop/contracts";
+import type {
+  CompanionProposalDecision,
+  CompanionProposalDto,
+} from "../features/companion/types";
 
 const props = defineProps<{
   open: boolean;
@@ -13,12 +18,17 @@ const props = defineProps<{
   locale?: string;
   companionState?: DesktopCompanionState;
   presence?: DesktopPresenceSnapshot;
+  proposals?: CompanionProposalDto[];
+  pendingGovernanceCount?: number;
 }>();
 
 const emit = defineEmits<{
   "update:open": [value: boolean];
   "update:pinned": [value: boolean];
   close: [];
+  "open-governance": [];
+  "decide-proposal": [proposalId: string, decision: CompanionProposalDecision];
+  "arrange-proposal": [proposal: CompanionProposalDto];
 }>();
 
 const panelRef = ref<HTMLElement>();
@@ -26,6 +36,7 @@ const motion = useMotion();
 let activeTween: gsap.core.Tween | undefined;
 
 const labels = computed(() => getShellLabels(props.locale));
+const govLabels = computed(() => getGovernanceLabels(props.locale));
 const presenceLabel = computed(() => props.presence && labels.value.presence[props.presence.state]);
 
 watch(motion.reduced, (reduced) => {
@@ -197,6 +208,17 @@ onBeforeUnmount(() => {
       </header>
       <div class="overlay-body">
         <slot>
+          <button
+            v-if="pendingGovernanceCount && pendingGovernanceCount > 0"
+            type="button"
+            class="overlay-gov-shortcut"
+            data-testid="overlay-governance-shortcut"
+            @click="emit('open-governance')"
+          >
+            <ShieldAlert :size="14" />
+            <span>{{ govLabels.overlayPendingShortcut }}</span>
+            <span class="gov-shortcut-badge">{{ pendingGovernanceCount }}</span>
+          </button>
           <section class="overlay-status-card">
             <div class="status-row">
               <span class="status-title">{{ labels.assistant }}</span>
@@ -205,6 +227,59 @@ onBeforeUnmount(() => {
               }}</span>
             </div>
             <p class="status-summary">{{ companionState?.summary || labels.overlayHint }}</p>
+          </section>
+          <section
+            v-if="proposals && proposals.length > 0"
+            class="overlay-proposals"
+            data-testid="overlay-proposals"
+          >
+            <article
+              v-for="proposal in proposals"
+              :key="proposal.proposalId"
+              class="proposal-card"
+              :data-testid="`proposal-card-${proposal.proposalId}`"
+            >
+              <div class="proposal-head">
+                <strong>{{ proposal.title }}</strong>
+                <span class="proposal-kind">{{ proposal.kind }}</span>
+              </div>
+              <p class="proposal-summary">{{ proposal.summary }}</p>
+              <div class="proposal-actions">
+                <button
+                  type="button"
+                  class="proposal-btn is-primary"
+                  :data-testid="`proposal-accept-${proposal.proposalId}`"
+                  @click="emit('decide-proposal', proposal.proposalId, 'accept')"
+                >
+                  {{ govLabels.proposalAccept }}
+                </button>
+                <button
+                  v-if="proposal.choreographyJson"
+                  type="button"
+                  class="proposal-btn"
+                  :data-testid="`proposal-arrange-${proposal.proposalId}`"
+                  @click="emit('arrange-proposal', proposal)"
+                >
+                  {{ govLabels.proposalArrange }}
+                </button>
+                <button
+                  type="button"
+                  class="proposal-btn"
+                  :data-testid="`proposal-reject-${proposal.proposalId}`"
+                  @click="emit('decide-proposal', proposal.proposalId, 'reject')"
+                >
+                  {{ govLabels.proposalReject }}
+                </button>
+                <button
+                  type="button"
+                  class="proposal-btn"
+                  :data-testid="`proposal-ground-${proposal.proposalId}`"
+                  @click="emit('decide-proposal', proposal.proposalId, 'ground')"
+                >
+                  {{ govLabels.proposalGround }}
+                </button>
+              </div>
+            </article>
           </section>
         </slot>
       </div>
@@ -364,6 +439,94 @@ onBeforeUnmount(() => {
   font-size: 12px;
   line-height: 1.5;
   color: var(--text-muted);
+}
+.overlay-gov-shortcut {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.gov-shortcut-badge {
+  margin-left: auto;
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--warning);
+  color: var(--on-accent);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.overlay-proposals {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+.proposal-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.proposal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.proposal-head strong {
+  font-size: 13px;
+  color: var(--text-strong, var(--text));
+}
+.proposal-kind {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--control);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+.proposal-summary {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+.proposal-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.proposal-btn {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--control);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.proposal-btn.is-primary {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: transparent;
 }
 @media (prefers-reduced-motion: reduce) {
   .overlay-icon-btn {

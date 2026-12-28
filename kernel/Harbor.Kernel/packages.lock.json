@@ -66,6 +66,9 @@
       "harbor.hostbridge": {
         "type": "Project"
       },
+      "harbor.inference": {
+        "type": "Project"
+      },
       "harbor.sqlite": {
         "type": "Project",
         "dependencies": {

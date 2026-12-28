@@ -3,7 +3,7 @@
   "id": "harbor-agent",
   "name": "Harbor Agent",
   "description": "在共享工作区中使用 AI 编程, 审阅变更并管理 Git 和终端",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "icon": "harbor:dev-workbench",
   "webEntry": "index.html",
   "defaultSize": { "width": 1360, "height": 860 },
@@ -28,6 +28,16 @@
       "locales": {
         "zh-CN": { "name": "Work", "description": "Work库中的个人目录" },
         "en-US": { "name": "Work", "description": "Personal folders in the Work library" }
+      }
+    },
+    {
+      "id": "tasks",
+      "name": "受控派工",
+      "pathPrefix": "/dispatch",
+      "requiredCapability": "service.harbor-agent.tasks",
+      "locales": {
+        "zh-CN": { "name": "受控派工", "description": "跨应用受控分析与独立工作树派工服务" },
+        "en-US": { "name": "Controlled dispatch", "description": "Cross-app controlled analysis and isolated worktree dispatch service" }
       }
     }
   ],

@@ -264,14 +264,21 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
             WorkingDirectory = data.FullName, UseShellExecute = false,
             RedirectStandardOutput = true, RedirectStandardError = true
         };
-        ConfigureResourceQuotaStartInfo(start, exe, spec);
-        HostEnvironmentSanitizer.Sanitize(start, new Dictionary<string, string>
+        var quotaMode = ConfigureResourceQuotaStartInfo(start, exe, spec);
+        var injectedEnv = new Dictionary<string, string>
         {
             [HarborAppHost.EnvAppSocket] = socket,
             [HarborAppHost.EnvAppDataDir] = data.FullName,
             [HarborAppHost.EnvKernelSdkSocket] = options.KernelSdkSocketPath,
-            [HarborAppHost.EnvInstanceToken] = token
-        });
+            [HarborAppHost.EnvInstanceToken] = token,
+            ["HARBOR_RESOURCE_QUOTA_MODE"] = quotaMode
+        };
+        if (spec.MaxMemoryMb is > 0)
+        {
+            injectedEnv["HARBOR_MAX_MEMORY_MB"] = spec.MaxMemoryMb.Value.ToString(CultureInfo.InvariantCulture);
+        }
+
+        HostEnvironmentSanitizer.Sanitize(start, injectedEnv);
         StripSensitiveKernelEnvironment(start);
 
         var client = new HttpClient(new SocketsHttpHandler
@@ -484,13 +491,49 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
     }
 
     /// <summary>
-    /// 为应用后端进程配置基于 cgroup v2 (systemd-run --scope) 或 prlimit 回退的 CPU 与内存硬配额
+    /// 探测指定后端规格在当前宿主机下实际生效的资源限额模式
+    /// </summary>
+    /// <param name="spec">清单声明的后端运行规格</param>
+    /// <param name="forceSystemdScope">可选测试覆写开关</param>
+    /// <returns>生效模式标识 (systemd-cgroup-v2, nice-soft-limit 或 none)</returns>
+    public static string ResolveQuotaEnforcementMode(
+        HarborAppBackendSpec spec,
+        bool? forceSystemdScope = null)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+        var hasQuota = spec.CpuQuotaPercent is > 0 ||
+                       spec.MaxMemoryMb is > 0 ||
+                       spec.MaxTasks is > 0 ||
+                       spec.LowPriorityCpuWeight is > 0;
+        if (!hasQuota)
+        {
+            return "none";
+        }
+
+        var isRoot = OperatingSystem.IsLinux() && LinuxPeerCredentials.GetCurrentEffectiveUid() == 0;
+        if (forceSystemdScope ?? CanUseSystemdScope(isRoot))
+        {
+            return "systemd-cgroup-v2";
+        }
+
+        if (OperatingSystem.IsLinux() && File.Exists("/usr/bin/nice") &&
+            (spec.LowPriorityCpuWeight is > 0 and < 100 || spec.MaxMemoryMb is > 0))
+        {
+            return "nice-soft-limit";
+        }
+
+        return "none";
+    }
+
+    /// <summary>
+    /// 为应用后端进程配置基于 cgroup v2 (systemd-run --scope) 或 nice 软降权的整体进程树硬配额
     /// </summary>
     /// <param name="start">待配置的进程启动信息</param>
     /// <param name="executable">应用后端可执行文件绝对路径</param>
     /// <param name="spec">清单声明的后端运行规格</param>
     /// <param name="forceSystemdScope">可选测试覆写开关 (为空时自动探测宿主机 systemd 作用域可用性)</param>
-    public static void ConfigureResourceQuotaStartInfo(
+    /// <returns>实际生效的资源限额模式标识</returns>
+    public static string ConfigureResourceQuotaStartInfo(
         ProcessStartInfo start,
         string executable,
         HarborAppBackendSpec spec,
@@ -502,9 +545,11 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
 
         var hasCpuQuota = spec.CpuQuotaPercent is > 0;
         var hasMemoryLimit = spec.MaxMemoryMb is > 0;
-        if (!hasCpuQuota && !hasMemoryLimit)
+        var hasTasksLimit = spec.MaxTasks is > 0;
+        var hasCpuWeight = spec.LowPriorityCpuWeight is > 0;
+        if (!hasCpuQuota && !hasMemoryLimit && !hasTasksLimit && !hasCpuWeight)
         {
-            return;
+            return "none";
         }
 
         var isRoot = OperatingSystem.IsLinux() && LinuxPeerCredentials.GetCurrentEffectiveUid() == 0;
@@ -540,21 +585,45 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
 
                 start.ArgumentList.Add("-p");
                 start.ArgumentList.Add($"MemoryMax={maxMb}M");
+                start.ArgumentList.Add("-p");
+                start.ArgumentList.Add("MemorySwapMax=0");
+            }
+
+            if (hasTasksLimit || hasMemoryLimit || hasCpuQuota)
+            {
+                var tasksMax = Math.Clamp(spec.MaxTasks ?? 128, 16, 4096);
+                start.ArgumentList.Add("-p");
+                start.ArgumentList.Add($"TasksMax={tasksMax}");
+            }
+
+            if (hasCpuWeight)
+            {
+                var weight = Math.Clamp(spec.LowPriorityCpuWeight!.Value, 1, 10000);
+                start.ArgumentList.Add("-p");
+                start.ArgumentList.Add($"CPUWeight={weight}");
+                start.ArgumentList.Add("-p");
+                start.ArgumentList.Add($"IOWeight={weight}");
             }
 
             start.ArgumentList.Add("--");
             start.ArgumentList.Add(executable);
-            return;
+            return "systemd-cgroup-v2";
         }
 
-        if (hasMemoryLimit && File.Exists("/usr/bin/prlimit"))
+        // 不再使用 prlimit --as, 避免误杀使用虚拟地址映射的 .NET/Node/ONNX 运行时
+        if (OperatingSystem.IsLinux() && File.Exists("/usr/bin/nice") &&
+            (spec.LowPriorityCpuWeight is > 0 and < 100 || hasMemoryLimit))
         {
-            start.FileName = "/usr/bin/prlimit";
+            start.FileName = "/usr/bin/nice";
             start.ArgumentList.Clear();
-            start.ArgumentList.Add($"--as={spec.MaxMemoryMb!.Value * 1048576L}");
+            start.ArgumentList.Add("-n");
+            start.ArgumentList.Add("10");
             start.ArgumentList.Add("--");
             start.ArgumentList.Add(executable);
+            return "nice-soft-limit";
         }
+
+        return "none";
     }
 
     /// <summary>

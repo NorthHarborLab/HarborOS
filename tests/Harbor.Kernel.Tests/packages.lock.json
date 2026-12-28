@@ -151,16 +151,17 @@
       "harbor-kernel": {
         "type": "Project",
         "dependencies": {
-          "Harbor.AppSdk": "[1.0.0, )",
+          "Harbor.AppSdk": "[0.2.0-dev.5, )",
           "Harbor.Crypto": "[1.0.0, )",
           "Harbor.HostBridge": "[1.0.0, )",
-          "Harbor.Sqlite": "[1.0.0, )"
+          "Harbor.Inference": "[0.1.0-dev.3, )",
+          "Harbor.Sqlite": "[0.2.0-dev.2, )"
         }
       },
       "harbor-packager": {
         "type": "Project",
         "dependencies": {
-          "Harbor.AppSdk": "[1.0.0, )",
+          "Harbor.AppSdk": "[0.2.0-dev.5, )",
           "Harbor.Crypto": "[1.0.0, )"
         }
       },
@@ -171,6 +172,9 @@
         "type": "Project"
       },
       "harbor.hostbridge": {
+        "type": "Project"
+      },
+      "harbor.inference": {
         "type": "Project"
       },
       "harbor.sqlite": {

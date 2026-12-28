@@ -2,6 +2,21 @@
 
 按[维护变更日志](https://keepachangelog.com/zh-CN/1.1.0/)的方式记录用户和维护者关心的变更。发版时将已交付内容移到对应版本和日期下，注明影响组件、兼容性及迁移要求。历史提交不在此追溯推定为正式版本。
 
+## 2026-12-28 主脑前置基础设施与桌面治理中心
+
+- 本轮完成主脑前九项基础设施能力的开发与隔离验收（详见 [ADR 0032](docs/adr/0032-background-yielding-and-tree-limits.md)、[ADR 0033](docs/adr/0033-desktop-governance-and-companion-bridge.md) 与 [ADR 0034](docs/adr/0034-cleanroom-mcp-bridge-subdelegation-and-local-embeddings.md)）。
+- **系统组件**：激活 `harbor-kernel`（Core 0021、Ops 0013–0014）、`harbor-host-agent`、独立洁净室桥接器 `harbor-mcp-bridge` 与新版桌面 Shell（统一治理与恢复中心、伴生提议卡片与脱敏活跃度心跳）。
+- **本地软件源**：上架 `harbor-photos 0.8.1` 与 `harbor-agent 1.4.0`，保留既有已安装版本与授权，由管理员在软件中心按需升级与逐项审批。
+- **SDK 制品**：`Harbor.AppSdk 0.2.0-dev.5`、`Harbor.Inference 0.1.0-dev.3`，`@harbor/desktop-sdk` 保持 `1.1.0-dev.3` 字节不变。
+
+### 新增
+
+- **资源调度与进程树硬限制**：`TidalExecutionGate` 增加分段抢占计时与活跃监控间隔自适应（移除跨 `await` 线程优先级改动），七组 `TidalBenchmarks` 全部达标（前台退化比 `0.967–1.081 ≤ 1.10`）。`AppProcessSupervisor` 支持 `MaxTasks` / `LowPriorityCpuWeight` 与 `MemorySwapMax=0`（无 cgroup 退化为 `/usr/bin/nice -n 10`）；`Harbor.Inference 0.1.0-dev.3` 新增 `ProcessTreeResourceMonitor`、高水位空闲驱逐与 `ExecuteTransientCommandAsync`；`harbor-photos 0.8.1` 声明 `maxMemoryMb=1536` / `cpuQuotaPercent=200` / `maxTasks=96` / `lowPriorityCpuWeight=25`。
+- **统一桌面治理与恢复中心**：内核新增 `GET /api/governance/overview` 与 `POST /api/governance/consents/{id}/manual-takeover`；Shell 新增 `GovernanceCenterModal.vue`（双语 Fluent Token、Sudo 提权联动、待批操作、未知/补偿失败/人工接管核对、未核销 AI 账单、后台只读委托与时间锁审计校验）。
+- **1C 只读主脑前置桥**：新增伴生胶囊状态持久化、防重打扰提议卡片（`rejected`/`grounded` 同键去重）、脱敏活跃度心跳上报/读取、账号级持久后台只读委托（`AllowBackgroundRead` 放行与撤权即时吊销），以及带滞回边界的 `SystemHealthEventMonitor`（`os.resources.pressure`、`os.health.storage`、`os.health.governance`）。
+- **洁净室 MCP 桥接与子委托派工**：新增零引用 Native AOT `sdk/Harbor.McpBridge` 与 `AiCliCleanroomMcpSession`（单轮 Unix 套接字、方法白名单与 250 ms 撤票断路器）；支持受控 `AGENTS.md` 注入；实现单层非递归 MCP 子委托与父票据/批次级联吊销；静态工具目录增至 33 项并接入 `harbor-agent 1.4.0` `/dispatch/tasks*` 幂等派工服务。
+- **通用端侧 CPU 文本 Embedding 与 Forge 离线源构建**：新增 `LocalTextEmbeddingEngine`（SHA-256 校验、冷启动 L2 归一化探针、`protocol == "local-cpu"` 零费用记账）；`scripts/verify/forge-sandbox-verify.sh` 支持 `--build-source` 在 `bwrap --unshare-net` 下执行 `--locked-mode` 离线构建与测试。
+
 ## 2026-12-28 本地软件源
 
 - 内核、宿主代理、Shell、文件管理 1.11.0 和软件中心 1.0.1 已激活。[相册 0.8.0](docs/harbor-photos.md#080-本地源发布)已上架，从 0.7.6 直接升级的隔离验证通过。[本机复核](docs/harbor-photos.md#2026-12-28-本机运行记录)时相册仍为 0.7.6。Agent 1.3.0 同步上架，已安装的 1.1.0 与原授权保持不变。

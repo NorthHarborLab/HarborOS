@@ -4,15 +4,15 @@
     "net11.0": {
       "Harbor.AppSdk": {
         "type": "Direct",
-        "requested": "[0.2.0-dev.2, )",
-        "resolved": "0.2.0-dev.2",
-        "contentHash": "iv08kohH5/SwTMcXp/PUcuruInTLq/1CVBN1+zluNlEyPr+/Y2Uq5W1orfZBC8ETiM2LtfRtHevPWspwEhFqdg=="
+        "requested": "[0.2.0-dev.5, )",
+        "resolved": "0.2.0-dev.5",
+        "contentHash": "BHF2szVUum4E7gjxp2iLdKMDyQnqvLi5szU6YST3cbBv2Rf9nCavXkj1bTrpMeC+hQRwuQncIFzNx0CMHZGJ3A=="
       },
       "Harbor.Inference": {
         "type": "Direct",
-        "requested": "[0.1.0-dev.2, )",
-        "resolved": "0.1.0-dev.2",
-        "contentHash": "MWbDVwaxUvUdvEpGYPdybMsiYqkPFlJaJOhhAJSUTdH/9GnwVbxKMeJW4zVfDdilKq8waaTautDwA17WzRnYuw=="
+        "requested": "[0.1.0-dev.3, )",
+        "resolved": "0.1.0-dev.3",
+        "contentHash": "X5hy0pS6N9+Nv2M6PawyyQegXeENX/70cbplH5cHr1iTMVrdM/pLq8vYgP1aqIVkAN4k4b8VOtScZYdAxZAEXA=="
       },
       "Harbor.Sqlite": {
         "type": "Direct",

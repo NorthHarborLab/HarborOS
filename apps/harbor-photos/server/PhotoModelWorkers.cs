@@ -28,7 +28,18 @@ internal sealed class PhotoModelWorkers(string? directory = null, CpuInferencePo
     /// <returns>按当前实例可用内存创建的工作器池</returns>
     internal static CpuInferencePool CreatePool() =>
         new(4, (int)Math.Clamp(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / (4L * 1024 * 1024),
-            ClipModel.MemoryMiB, 2048));
+            ClipModel.MemoryMiB, 1280));
+
+    /// <summary>
+    /// 获取当前共享池的真实进程树资源诊断信息
+    /// </summary>
+    /// <returns>内存预留, 峰值 RSS 及驱逐计数快照</returns>
+    internal CpuInferencePoolDiagnostics GetDiagnostics() => pool.GetDiagnostics();
+
+    /// <summary>
+    /// 获取由宿主共享的应用级推理与解码进程池
+    /// </summary>
+    internal CpuInferencePool Pool => pool;
 
     /// <summary>
     /// 由宿主或独立测试创建的应用级预算

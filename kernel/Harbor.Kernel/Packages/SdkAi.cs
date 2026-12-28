@@ -566,13 +566,24 @@ public sealed partial class KernelSdkSocketHost
         {
             return Error(ctx, 503, "embedding_model_not_configured");
         }
+        var isLocalCpu = string.Equals(route.Protocol, "local-cpu", StringComparison.OrdinalIgnoreCase);
+        string? localModelDir = null;
+        if (isLocalCpu)
+        {
+            localModelDir = ResolveLocalEmbeddingDirectory(route.Url);
+            if (localModelDir is null || !Directory.Exists(localModelDir) ||
+                !File.Exists(Path.Combine(localModelDir, "manifest.json")))
+            {
+                return Error(ctx, 503, "local_embedding_model_missing");
+            }
+        }
         var task = supervisor.BillingTask(identity.AppId, ctx.Request.Headers);
         if (task is null && ctx.Request.Headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken))
         {
             return Error(ctx, 403, "ai_budget_required");
         }
         var charge = new AiCharge(route.Name, route.Model, "embeddings",
-            input.Input.Sum(text => Encoding.UTF8.GetByteCount(text) + 32), route.InputPrice, "0", task);
+            input.Input.Sum(text => Encoding.UTF8.GetByteCount(text) + 32), isLocalCpu ? "0" : route.InputPrice, "0", task);
         var gate = await EvaluateAndEnterAiBudgetAsync(identity.AppId, accountId, ct, charge);
         if (!gate.Allowed)
         {
@@ -583,6 +594,12 @@ public sealed partial class KernelSdkSocketHost
         {
             float[][] vectors;
             int tokens;
+            if (isLocalCpu)
+            {
+                var engine = GetOrCreateLocalEmbeddingEngine();
+                (vectors, tokens) = await engine.EmbedAsync(localModelDir!, input.Input, accountId, ct).ConfigureAwait(false);
+            }
+            else
             {
                 using var response = await ModelRequest(route.Url.TrimEnd('/') + "/embeddings", route.Key, new()
                 {
@@ -622,12 +639,12 @@ public sealed partial class KernelSdkSocketHost
 
             if (tokens <= 0)
             {
-                return Error(ctx, 502, "ai_upstream_failed");
+                return Error(ctx, 502, isLocalCpu ? "local_embedding_verification_failed" : "ai_upstream_failed");
             }
-            var unitPrice = decimal.TryParse(route.InputPrice, NumberStyles.Number, CultureInfo.InvariantCulture, out var parsedPrice) && parsedPrice > 0m
+            var unitPrice = !isLocalCpu && decimal.TryParse(route.InputPrice, NumberStyles.Number, CultureInfo.InvariantCulture, out var parsedPrice) && parsedPrice > 0m
                 ? parsedPrice
                 : 0m;
-            var costDecimal = (tokens * unitPrice / 1_000_000m).ToString(CultureInfo.InvariantCulture);
+            var costDecimal = isLocalCpu ? "0" : (tokens * unitPrice / 1_000_000m).ToString(CultureInfo.InvariantCulture);
             await aiDb.ExecuteWriteAsync("""
                 UPDATE ai_invocations SET prompt_tokens=$prompt,cost_decimal=$cost,status='success',error_message=NULL
                 WHERE id=$id AND status='reserved'
@@ -641,6 +658,10 @@ public sealed partial class KernelSdkSocketHost
             return Results.Json(new HarborSdkAiEmbeddingResponse(route.Name, vectors, tokens),
                 Sdk.HarborSdkAiEmbeddingResponse);
         }
+        catch (Harbor.Inference.LocalEmbeddingException ex)
+        {
+            return Error(ctx, ex.ErrorCode == "local_embedding_model_missing" ? 503 : 502, ex.ErrorCode);
+        }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or HttpRequestException or IOException ||
             ex is OperationCanceledException && !ct.IsCancellationRequested)
         {
@@ -650,5 +671,68 @@ public sealed partial class KernelSdkSocketHost
         {
             await FinishAiBudgetAsync(gate);
         }
+    }
+
+    /// <summary>
+    /// 懒加载端侧 CPU 文本嵌入共享推理池与引擎实例
+    /// </summary>
+    private Harbor.Inference.LocalTextEmbeddingEngine? localEmbeddingEngine;
+
+    /// <summary>
+    /// 保护端侧 CPU 文本嵌入引擎懒加载初始化的互斥锁
+    /// </summary>
+    private readonly Lock localEmbeddingLock = new();
+
+    /// <summary>
+    /// 获取或创建进程级共享的端侧 CPU 文本嵌入引擎
+    /// </summary>
+    /// <returns>线程安全的本地嵌入引擎实例</returns>
+    private Harbor.Inference.LocalTextEmbeddingEngine GetOrCreateLocalEmbeddingEngine()
+    {
+        lock (localEmbeddingLock)
+        {
+            return localEmbeddingEngine ??= new Harbor.Inference.LocalTextEmbeddingEngine(
+                new Harbor.Inference.CpuInferencePool(maxProcesses: 2, memoryMiB: 512, hardTreeMemoryLimitMiB: 1024));
+        }
+    }
+
+    /// <summary>
+    /// 将 local-cpu 路由地址解析为受控本地模型制品目录绝对路径
+    /// </summary>
+    /// <param name="rawUrl">路由配置中的模型地址 (file:// 或相对/绝对路径)</param>
+    /// <returns>规范化目录路径, 无效时返回空值</returns>
+    private string? ResolveLocalEmbeddingDirectory(string rawUrl)
+    {
+        var trimmed = (rawUrl ?? string.Empty).Trim();
+        if (trimmed.Length == 0)
+        {
+            return null;
+        }
+
+        string candidate;
+        if (trimmed.StartsWith("file://", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) || !uri.IsFile)
+            {
+                return null;
+            }
+
+            candidate = uri.LocalPath;
+        }
+        else if (Path.IsPathRooted(trimmed))
+        {
+            candidate = trimmed;
+        }
+        else
+        {
+            if (trimmed.Contains("..", StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            candidate = Path.Combine(options.DataDirectory, "models", trimmed);
+        }
+
+        return Path.GetFullPath(candidate);
     }
 }

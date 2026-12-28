@@ -31,6 +31,11 @@ internal sealed class MediaMetrics
     internal MediaSchedule Schedule { get; } = new();
 
     /// <summary>
+    /// 可选进程池诊断回调, 用于向设置页公开真实进程树内存和硬上限驱逐统计
+    /// </summary>
+    internal Func<Harbor.Inference.CpuInferencePoolDiagnostics>? PoolDiagnostics { get; set; }
+
+    /// <summary>
     /// 只用于本次运行中比较重复派发的随机密钥, 不跨进程保存
     /// </summary>
     private readonly byte[] runKey = RandomNumberGenerator.GetBytes(32);
@@ -211,6 +216,14 @@ internal sealed class MediaMetrics
             snapshot["manualPause"] = manual.Snapshot();
             snapshot["permitPause"] = gate.Snapshot();
             snapshot["concurrencyCeiling"] = Schedule.Limit;
+            if (PoolDiagnostics?.Invoke() is { } diag)
+            {
+                snapshot["peakTreeRssBytes"] = diag.PeakTreeRssBytes;
+                snapshot["currentTreeRssBytes"] = diag.CurrentTreeRssBytes;
+                snapshot["hardTreeLimitMiB"] = diag.HardTreeLimitMiB;
+                snapshot["quotaMode"] = diag.QuotaMode;
+                snapshot["overLimitEvictions"] = diag.OverLimitEvictions;
+            }
             return snapshot;
         }
     }

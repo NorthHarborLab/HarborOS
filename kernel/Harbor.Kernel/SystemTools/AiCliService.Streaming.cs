@@ -128,6 +128,7 @@ public sealed partial class AiCliService
     /// <param name="onDispatched">在真正启动外部 CLI 子进程前触发的回调</param>
     /// <param name="emit">向 SSE 流推送归一化事件的异步回调</param>
     /// <param name="ct">取消令牌</param>
+    /// <param name="cleanroomMcpFactory">可选洁净室 MCP stdio 桥接宿主工厂 (接收专用套接字目录与联动取消令牌)</param>
     /// <returns>本轮执行的令牌与会话摘要</returns>
     internal async Task<AiCliTurnSummary> StreamTurnAsync(
         AiCliTurnPreparation prepared,
@@ -136,7 +137,8 @@ public sealed partial class AiCliService
         long? reservationInvocationId,
         Func<Task>? onDispatched,
         Func<HarborSdkAiCliTurnEvent, CancellationToken, Task> emit,
-        CancellationToken ct)
+        CancellationToken ct,
+        Func<string, CancellationToken, Task<AiCliCleanroomMcpSession?>>? cleanroomMcpFactory = null)
     {
         var actor = prepared.Actor ?? throw new InvalidOperationException("CLI actor missing");
         var executable = prepared.ExecutablePath ?? throw new InvalidOperationException("CLI executable missing");
@@ -146,6 +148,9 @@ public sealed partial class AiCliService
         string workingDirectory;
         var effectiveExe = executable;
         string[]? bwrapPrefix = null;
+        AiCliCleanroomMcpSession? mcpSession = null;
+        CancellationTokenSource? linkedCts = null;
+        var effectiveCt = ct;
 
         if (cleanroom)
         {
@@ -154,6 +159,22 @@ public sealed partial class AiCliService
             var tempHome = Path.Combine(sandboxRoot, "home");
             Directory.CreateDirectory(sandboxDir);
             Directory.CreateDirectory(tempHome);
+            if (!string.IsNullOrWhiteSpace(request.SystemInstructions))
+            {
+                var agentsFile = Path.Combine(sandboxDir, "AGENTS.md");
+                await File.WriteAllTextAsync(agentsFile, request.SystemInstructions.Trim() + "\n", ct).ConfigureAwait(false);
+                if (OperatingSystem.IsLinux())
+                {
+                    try
+                    {
+                        File.SetUnixFileMode(agentsFile, UnixFileMode.UserRead | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                    }
+                }
+            }
+
             if (OperatingSystem.IsLinux())
             {
                 try
@@ -166,16 +187,30 @@ public sealed partial class AiCliService
                 }
             }
 
+            if (cleanroomMcpFactory is not null)
+            {
+                var sandboxMcpDir = Path.Combine(sandboxRoot, "mcp");
+                mcpSession = await cleanroomMcpFactory(sandboxMcpDir, ct).ConfigureAwait(false);
+                if (mcpSession is not null)
+                {
+                    linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, mcpSession.CircuitBreakerToken);
+                    effectiveCt = linkedCts.Token;
+                }
+            }
+
             var bwrapPath = ResolveBwrapBinary()
                 ?? throw new InvalidOperationException("Bubblewrap (bwrap) is required for cleanroom execution");
             var effectivePath = AiCliRpcClient.BuildPathVar(actor.HomeDirectory);
-            bwrapPrefix = BuildCleanroomArguments(
+            var baseBwrapPrefix = BuildCleanroomArguments(
                 executable,
                 [],
                 sandboxDir,
                 tempHome,
                 new AiCliCleanroomOptions(DisableNetwork: false, RequireBubblewrap: true),
                 effectivePath);
+            bwrapPrefix = mcpSession is null
+                ? baseBwrapPrefix
+                : InjectCleanroomMcpMounts(baseBwrapPrefix, mcpSession.Descriptor);
             effectiveExe = bwrapPath;
             workingDirectory = sandboxDir;
         }
@@ -190,6 +225,7 @@ public sealed partial class AiCliService
             {
                 await onDispatched();
             }
+            var mcpDescriptor = mcpSession?.Descriptor;
             var (promptTokens, completionTokens, externalSessionId) = prepared.Engine switch
             {
                 EngineCodex => await StreamCodexTurnAsync(
@@ -205,7 +241,8 @@ public sealed partial class AiCliService
                     request.Prompt,
                     request.SystemInstructions,
                     emit,
-                    ct).ConfigureAwait(false),
+                    effectiveCt,
+                    mcpDescriptor).ConfigureAwait(false),
                 EngineAgy when cleanroom => await StreamAgyCleanroomTurnAsync(
                     actor,
                     effectiveExe,
@@ -215,7 +252,8 @@ public sealed partial class AiCliService
                     request.Prompt,
                     request.SystemInstructions,
                     emit,
-                    ct).ConfigureAwait(false),
+                    effectiveCt,
+                    mcpDescriptor).ConfigureAwait(false),
                 _ => await StreamAgyWorkspaceTurnAsync(
                     actor,
                     executable,
@@ -226,7 +264,7 @@ public sealed partial class AiCliService
                     request.ExternalSessionId,
                     request.Prompt,
                     emit,
-                    ct).ConfigureAwait(false),
+                    effectiveCt).ConfigureAwait(false),
             };
 
             if (reservationInvocationId is { } invocationId)
@@ -255,13 +293,66 @@ public sealed partial class AiCliService
 
             return new AiCliTurnSummary(promptTokens, completionTokens, sw.ElapsedMilliseconds, externalSessionId);
         }
+        catch (OperationCanceledException) when (mcpSession?.TrippedReason is { } tripReason && !ct.IsCancellationRequested)
+        {
+            throw new InvalidOperationException($"mcp_circuit_breaker:{tripReason}");
+        }
         finally
         {
+            linkedCts?.Dispose();
+            if (mcpSession is not null)
+            {
+                await mcpSession.DisposeAsync().ConfigureAwait(false);
+            }
+
             if (sandboxRoot is not null)
             {
                 CleanupDirectoryTree(sandboxRoot);
             }
         }
+    }
+
+    /// <summary>
+    /// 在 Bubblewrap 参数的分隔符之前注入只读桥接器目录与单轮 Unix 套接字目录挂载
+    /// </summary>
+    /// <param name="bwrapPrefix">基础洁净室 bwrap 参数数组</param>
+    /// <param name="descriptor">单轮 MCP 桥接挂载描述符</param>
+    /// <returns>追加挂载参数后的 bwrap 参数数组</returns>
+    internal static string[] InjectCleanroomMcpMounts(string[] bwrapPrefix, AiCliCleanroomMcpDescriptor descriptor)
+    {
+        var bridgeDir = Path.GetDirectoryName(descriptor.HostBridgeBinaryPath)
+            ?? throw new InvalidOperationException("Bridge binary directory missing");
+        var list = new List<string>(bwrapPrefix.Length + 8);
+        var sepIndex = Array.IndexOf(bwrapPrefix, "--");
+        if (sepIndex < 0)
+        {
+            list.AddRange(bwrapPrefix);
+            list.Add("--ro-bind");
+            list.Add(bridgeDir);
+            list.Add("/run/harbor-mcp/bin");
+            list.Add("--bind");
+            list.Add(descriptor.HostSocketDirectory);
+            list.Add("/run/harbor-mcp/sock");
+            return list.ToArray();
+        }
+
+        for (var i = 0; i < sepIndex; i++)
+        {
+            list.Add(bwrapPrefix[i]);
+        }
+
+        list.Add("--ro-bind");
+        list.Add(bridgeDir);
+        list.Add("/run/harbor-mcp/bin");
+        list.Add("--bind");
+        list.Add(descriptor.HostSocketDirectory);
+        list.Add("/run/harbor-mcp/sock");
+        for (var i = sepIndex; i < bwrapPrefix.Length; i++)
+        {
+            list.Add(bwrapPrefix[i]);
+        }
+
+        return list.ToArray();
     }
 
     /// <summary>
@@ -501,6 +592,7 @@ public sealed partial class AiCliService
     /// <param name="systemInstructions">可选统帅洁净室系统指令前缀</param>
     /// <param name="emit">事件推送回调</param>
     /// <param name="ct">取消令牌</param>
+    /// <param name="mcpDescriptor">可选洁净室 MCP 桥接挂载描述符</param>
     /// <returns>输入输出令牌统计与会话标识</returns>
     private async Task<(int PromptTokens, int CompletionTokens, string? ExternalSessionId)> StreamAgyCleanroomTurnAsync(
         AiCliActor actor,
@@ -511,7 +603,8 @@ public sealed partial class AiCliService
         string prompt,
         string? systemInstructions,
         Func<HarborSdkAiCliTurnEvent, CancellationToken, Task> emit,
-        CancellationToken ct)
+        CancellationToken ct,
+        AiCliCleanroomMcpDescriptor? mcpDescriptor = null)
     {
         int? reportedPrompt = null;
         int? reportedCompletion = null;
@@ -591,6 +684,19 @@ public sealed partial class AiCliService
                 w.WriteStartObject();
                 w.WriteString("cwd", rpcCwd);
                 w.WriteStartArray("mcpServers");
+                if (mcpDescriptor is not null)
+                {
+                    w.WriteStartObject();
+                    w.WriteString("name", mcpDescriptor.ServerName);
+                    w.WriteString("command", "/run/harbor-mcp/bin/harbor-mcp-bridge");
+                    w.WriteStartArray("args");
+                    w.WriteStringValue("--socket");
+                    w.WriteStringValue("/run/harbor-mcp/sock/mcp.sock");
+                    w.WriteEndArray();
+                    w.WriteStartArray("env");
+                    w.WriteEndArray();
+                    w.WriteEndObject();
+                }
                 w.WriteEndArray();
                 w.WriteEndObject();
             }, ct).ConfigureAwait(false);
@@ -656,6 +762,7 @@ public sealed partial class AiCliService
     /// <param name="systemInstructions">可选洁净室系统指令覆写</param>
     /// <param name="emit">事件推送回调</param>
     /// <param name="ct">取消令牌</param>
+    /// <param name="mcpDescriptor">可选洁净室 MCP 桥接挂载描述符</param>
     /// <returns>输入输出令牌统计与最新线程标识</returns>
     private async Task<(int PromptTokens, int CompletionTokens, string? ExternalSessionId)> StreamCodexTurnAsync(
         AiCliActor actor,
@@ -670,11 +777,18 @@ public sealed partial class AiCliService
         string prompt,
         string? systemInstructions,
         Func<HarborSdkAiCliTurnEvent, CancellationToken, Task> emit,
-        CancellationToken ct)
+        CancellationToken ct,
+        AiCliCleanroomMcpDescriptor? mcpDescriptor = null)
     {
         var sandbox = cleanroom || mode == "plan" ? "read-only" : "workspace-write";
         var rpcCwd = bwrapPrefix is null ? workingDirectory : "/workspace";
-        string[] cliArgs = ["app-server", "--stdio"];
+        string[] cliArgs = cleanroom && mcpDescriptor is not null
+            ? [
+                "-c", $"mcp_servers.{mcpDescriptor.ServerName}.command=\"/run/harbor-mcp/bin/harbor-mcp-bridge\"",
+                "-c", $"mcp_servers.{mcpDescriptor.ServerName}.args=[\"--socket\",\"/run/harbor-mcp/sock/mcp.sock\"]",
+                "app-server", "--stdio"
+            ]
+            : ["app-server", "--stdio"];
         var startArgs = bwrapPrefix is null ? cliArgs : [.. bwrapPrefix, .. cliArgs];
 
         var turnDone = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);

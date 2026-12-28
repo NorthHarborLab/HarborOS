@@ -64,6 +64,15 @@ dotnet publish sdk/Harbor.Packager/Harbor.Packager.csproj -c Release -r linux-x6
 
 发布时再核对每个已验签归档的 ID、版本、目标平台与同次构建清单，拒绝缺失、重复、多余或旧版本混入。检查完整发布集合，增量发版须记录未替换包沿用的版本。
 
+### 2026-12-28 主脑前置能力验收记录
+
+- **C# 门禁与边界**：`csharp-xml-comments.sh`（469 文件 / 6468 声明）、`csharp-style.sh`（469 文件 / 6468 注释 / 8449 方法体）、`aot-boundary.sh`（201 文件及 469 文件扩展检查 0 违规）全部通过。
+- **构建、测试与 Native AOT**：`dotnet build HarborOS.slnx -c Release --no-restore`（0 警告 0 错误）；`dotnet test HarborOS.slnx -c Release --no-build`（195/195 通过，含新增 `MindPrerequisitesTests.cs`）；`Harbor.Kernel`、`Harbor.HostAgent`、`Harbor.Packager`、`Harbor.McpBridge` 四个 Linux x64 Native AOT 发布均通过。
+- **潮汐抢占基准**：`HARBOR_TIDAL_BENCHMARK=1 dotnet test tests/Harbor.Kernel.Tests -c Release -p:HARBOR_TIDAL_BENCHMARK=1 --filter FullyQualifiedName~TidalBenchmarks` 七组全部通过（`cpu_high` 1.038、`low_power` 1.028、`thermal_high` 1.081、`memory_high` 0.967、`foreground` 1.001、`sensor_fault` 0.990、`io_high` 0.995，停发 P95 均 ≤ 1.26 ms、退出 P95 均 ≤ 2.36 ms）。
+- **前端与系统包**：Shell `typecheck`、`lint`（0 警告）、`test`（169 个测试文件全通过，含 `GovernanceCenterModal.spec.ts`）、`test:engineering`（39/39）、`test:sdk`（4/4，使用 `COREPACK_HOME=/home/hope/.cache/node/corepack/v1`）、`check:ui-messages`（12 文件 0 待处理中文）、`build:shell` 与 `check-packages.mjs`（22/22）全部通过。
+- **全栈应用与断网沙盒**：`verify-app.sh apps/harbor-photos/manifest.json`（143/143 后端测试）、`verify-app.sh apps/harbor-agent/manifest.json`（367/367 前端测试）、`node apps/harbor-agent/tests/smoke.mjs`（含 `1.4.0` 与 `/dispatch/tasks` 幂等创建/查询/取消）以及 `forge-sandbox-verify.sh --build-source apps/harbor-devkit --sdk-dir .artifacts/sdk`（`networkDenied: true`、`signingKeysIsolated: true`、`offlineBuild.passed: true`）均通过。
+- **仍保留的正式验收**：真实多磁盘万项混合原件与低功耗机实测、≥500 张获许可家庭标注集评测、生产环境工具与 `harbor-agent 1.4.0` 授权签收、以及物理掉电/写满实机故障矩阵仍待对应环境与数据集就绪后独立验收。
+
 ### 2026-12-28 配套升级复核
 
 - 在[常驻包用例](../tests/Harbor.Kernel.Tests/M3PackageRuntimeTests.cs)中，停用后观察旧实例注销，立即通过进程管理器尝试唤醒。修复前能拉起新实例，修复后唤醒被拒绝，停用响应和软件中心均为 `stopped`。相册直升联调保留同样的停用检查，同时核对目录授权已清除。

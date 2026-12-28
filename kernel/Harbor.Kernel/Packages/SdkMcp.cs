@@ -13,11 +13,13 @@ namespace Harbor.Kernel.Packages;
 /// <param name="Authorize">在执行和交付时重新核对能力及身份</param>
 /// <param name="Execute">固定业务提供方处理器</param>
 /// <param name="ProxyWrite">人工审批并认领后的出站操作</param>
+/// <param name="SubdelegatedBinding">可选单层子委托票据的稳定应用版本绑定摘要</param>
 internal sealed record McpDispatch(
     string Binding,
     Func<McpTool, McpTicketScopeConfig?, CancellationToken, Task<bool>> Authorize,
     Func<McpToolCall, CancellationToken, Task<string>> Execute,
-    Func<McpToolCall, Func<CancellationToken, Task<string>>, CancellationToken, Task<string>> ProxyWrite);
+    Func<McpToolCall, Func<CancellationToken, Task<string>>, CancellationToken, Task<string>> ProxyWrite,
+    string? SubdelegatedBinding = null);
 
 /// <summary>
 /// 限制工具参数, 明确区分应用级只读任务, 已登记的后台任务与真实前台请求
@@ -73,9 +75,15 @@ public sealed partial class KernelSdkSocketHost
     {
         ct.ThrowIfCancellationRequested();
         var app = identity.AppId;
+        var isDelegated = ctx.Request.Headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken);
         if (supervisor.DevSessions.ContainsKey(app) || tool.Provider is { } provider && supervisor.DevSessions.ContainsKey(provider) ||
-            !tool.Reusable && (account <= 0 || ctx.Request.Headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken)) ||
+            !tool.Reusable && (account <= 0 || isDelegated && !tool.AllowBackgroundRead) ||
             !await CanUseScopedSdkAsync(ctx, app, account, "mcp.invoke"))
+        {
+            return false;
+        }
+        if (isDelegated && tool.AllowBackgroundRead && account > 0 &&
+            await FindActiveBackgroundDelegationAsync(app, account, ct).ConfigureAwait(false) is null)
         {
             return false;
         }
@@ -122,6 +130,8 @@ public sealed partial class KernelSdkSocketHost
             "host.storage" or "host.services" or "host.pressure" => McpHostAsync(call, ct),
             "approvals.request" or "approvals.status" or "operations.receipt" or "audit.query" =>
                 McpGovernanceAsync(ctx, identity, call, ct),
+            "agent.tasks.create" or "agent.tasks.status" or "agent.tasks.cancel" =>
+                McpAgentDispatchAsync(ctx, identity, call, ct),
             _ => throw new UnauthorizedAccessException()
         };
 }

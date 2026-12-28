@@ -36,6 +36,9 @@
 - [0029 文件库批量操作与补偿](0029-library-compensation.md)
 - [0030 相册恢复凭证](0030-photo-recovery.md)
 - [0031 软件包激活和配套私库恢复](0031-package-recovery.md)
+- [0032 后台活跃期抢占退让与进程树资源硬限制](0032-background-yielding-and-tree-limits.md)
+- [0033 统一桌面治理中心, 伴生浮层桥接与后台只读委托](0033-desktop-governance-and-companion-bridge.md)
+- [0034 洁净室 MCP 桥接, 跨包受限子委托, 本地文本嵌入与 Forge 无网构建](0034-cleanroom-mcp-bridge-subdelegation-and-local-embeddings.md)
 
 ## 新建记录
 

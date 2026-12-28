@@ -1593,9 +1593,145 @@ public sealed class HarborKernelSdkClient : IDisposable
     }
 
     /// <summary>
-    /// 执行零反射 HTTP 请求并解析响应或错误信封
+    /// 按账号级持久只读授权申请短时后台委托任务令牌
     /// </summary>
-    /// <typeparam name="TResult">响应契约类型</typeparam>
+    /// <param name="request">委托令牌申请参数</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>绑定账号且剥离 Sudo 的短时委托令牌</returns>
+    public Task<HarborSdkBackgroundDelegationLeaseResponse> LeaseBackgroundDelegationAsync(
+        HarborSdkBackgroundDelegationLeaseRequest request,
+        CancellationToken ct = default) =>
+        SendAsync(
+            HttpMethod.Post,
+            "/sdk/v1/delegations/lease",
+            JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkBackgroundDelegationLeaseRequest),
+            HarborAppSdkJsonContext.Default.HarborSdkBackgroundDelegationLeaseResponse,
+            ct);
+
+    /// <summary>
+    /// 将当前应用持有的父级 MCP 票据单层受限子委托给目标工兵应用
+    /// </summary>
+    /// <param name="request">子委托请求参数</param>
+    /// <param name="delegatedTaskToken">可选已登记后台委托令牌</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>签发的子票据响应</returns>
+    public async Task<HarborSdkMcpTicketIssueResponse> SubdelegateMcpTicketAsync(
+        HarborSdkMcpSubdelegateRequest request,
+        string? delegatedTaskToken = null,
+        CancellationToken ct = default)
+    {
+        using var message = new HttpRequestMessage(HttpMethod.Post, "/sdk/v1/tickets/subdelegate")
+        {
+            Content = JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkMcpSubdelegateRequest)
+        };
+        if (!string.IsNullOrWhiteSpace(delegatedTaskToken))
+        {
+            message.Headers.TryAddWithoutValidation(HarborAppHost.HeaderDelegatedTaskToken, delegatedTaskToken.Trim());
+        }
+
+        using var response = await SendCheckedAsync(message, ct).ConfigureAwait(false);
+        return await response.Content.ReadFromJsonAsync(HarborAppSdkJsonContext.Default.HarborSdkMcpTicketIssueResponse, ct).ConfigureAwait(false)
+               ?? throw new HarborSdkException(502, "sdk_empty_response", "Kernel SDK returned null subdelegated ticket");
+    }
+
+    /// <summary>
+    /// 更新当前账号在桌面任务栏的常驻伴生胶囊状态
+    /// </summary>
+    /// <param name="request">伴生状态请求</param>
+    /// <param name="delegatedTaskToken">可选后台委托令牌</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>已持久化的伴生状态快照</returns>
+    public async Task<HarborSdkCompanionStateResponse> SetCompanionStateAsync(
+        HarborSdkCompanionStateRequest request,
+        string? delegatedTaskToken = null,
+        CancellationToken ct = default)
+    {
+        using var message = new HttpRequestMessage(HttpMethod.Put, "/sdk/v1/companion/state")
+        {
+            Content = JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkCompanionStateRequest)
+        };
+        if (!string.IsNullOrWhiteSpace(delegatedTaskToken))
+        {
+            message.Headers.TryAddWithoutValidation(HarborAppHost.HeaderDelegatedTaskToken, delegatedTaskToken.Trim());
+        }
+
+        using var response = await SendCheckedAsync(message, ct).ConfigureAwait(false);
+        return await response.Content.ReadFromJsonAsync(HarborAppSdkJsonContext.Default.HarborSdkCompanionStateResponse, ct).ConfigureAwait(false)
+               ?? throw new HarborSdkException(502, "sdk_empty_response", "Kernel SDK returned null companion state");
+    }
+
+    /// <summary>
+    /// 向当前账号桌面浮层投递低打扰伴生提议卡片
+    /// </summary>
+    /// <param name="request">提议卡片请求</param>
+    /// <param name="delegatedTaskToken">可选后台委托令牌</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>新建或按去重键返回的既有提议回执</returns>
+    public async Task<HarborSdkCompanionProposalDto> SubmitCompanionProposalAsync(
+        HarborSdkCompanionProposalRequest request,
+        string? delegatedTaskToken = null,
+        CancellationToken ct = default)
+    {
+        using var message = new HttpRequestMessage(HttpMethod.Post, "/sdk/v1/companion/proposals")
+        {
+            Content = JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkCompanionProposalRequest)
+        };
+        if (!string.IsNullOrWhiteSpace(delegatedTaskToken))
+        {
+            message.Headers.TryAddWithoutValidation(HarborAppHost.HeaderDelegatedTaskToken, delegatedTaskToken.Trim());
+        }
+
+        using var response = await SendCheckedAsync(message, ct).ConfigureAwait(false);
+        return await response.Content.ReadFromJsonAsync(HarborAppSdkJsonContext.Default.HarborSdkCompanionProposalDto, ct).ConfigureAwait(false)
+               ?? throw new HarborSdkException(502, "sdk_empty_response", "Kernel SDK returned null companion proposal");
+    }
+
+    /// <summary>
+    /// 查询当前账号的桌面伴生提议列表与决策状态
+    /// </summary>
+    /// <param name="delegatedTaskToken">可选后台委托令牌</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>提议列表响应</returns>
+    public async Task<HarborSdkCompanionProposalListResponse> ListCompanionProposalsAsync(
+        string? delegatedTaskToken = null,
+        CancellationToken ct = default)
+    {
+        using var message = new HttpRequestMessage(HttpMethod.Get, "/sdk/v1/companion/proposals");
+        if (!string.IsNullOrWhiteSpace(delegatedTaskToken))
+        {
+            message.Headers.TryAddWithoutValidation(HarborAppHost.HeaderDelegatedTaskToken, delegatedTaskToken.Trim());
+        }
+
+        using var response = await SendCheckedAsync(message, ct).ConfigureAwait(false);
+        return await response.Content.ReadFromJsonAsync(HarborAppSdkJsonContext.Default.HarborSdkCompanionProposalListResponse, ct).ConfigureAwait(false)
+               ?? throw new HarborSdkException(502, "sdk_empty_response", "Kernel SDK returned null proposals response");
+    }
+
+    /// <summary>
+    /// 读取当前账号脱敏后的桌面在场活跃度聚合快照
+    /// </summary>
+    /// <param name="delegatedTaskToken">可选后台委托令牌</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>脱敏活跃度快照</returns>
+    public async Task<HarborSdkPresenceSnapshot> GetDesktopPresenceAsync(
+        string? delegatedTaskToken = null,
+        CancellationToken ct = default)
+    {
+        using var message = new HttpRequestMessage(HttpMethod.Get, "/sdk/v1/desktop/presence");
+        if (!string.IsNullOrWhiteSpace(delegatedTaskToken))
+        {
+            message.Headers.TryAddWithoutValidation(HarborAppHost.HeaderDelegatedTaskToken, delegatedTaskToken.Trim());
+        }
+
+        using var response = await SendCheckedAsync(message, ct).ConfigureAwait(false);
+        return await response.Content.ReadFromJsonAsync(HarborAppSdkJsonContext.Default.HarborSdkPresenceSnapshot, ct).ConfigureAwait(false)
+               ?? throw new HarborSdkException(502, "sdk_empty_response", "Kernel SDK returned null presence snapshot");
+    }
+
+    /// <summary>
+    /// 发送强类型 JSON 请求并读取响应正文
+    /// </summary>
+    /// <typeparam name="TResult">响应类型</typeparam>
     /// <param name="method">HTTP 方法</param>
     /// <param name="path">请求路径</param>
     /// <param name="content">可选序列化请求体</param>

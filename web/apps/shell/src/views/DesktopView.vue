@@ -45,6 +45,11 @@ import SystemFileDialogModal from "../features/dialogs/SystemFileDialogModal.vue
 import SecretPickerModal from "../features/dialogs/SecretPickerModal.vue";
 import SudoElevationModal from "../features/sudo/SudoElevationModal.vue";
 import { useSudoStore } from "../features/sudo/store";
+import GovernanceCenterModal from "../features/governance/GovernanceCenterModal.vue";
+import { useGovernanceStore } from "../features/governance/store";
+import { getGovernanceLabels } from "../features/governance/i18n";
+const governance = useGovernanceStore();
+const govLabels = computed(() => getGovernanceLabels(auth.user?.preferredLocale));
 const taskStore = useDesktopTaskStore();
 const taskCenterOpen = ref(false);
 const commandOpen = ref(false);
@@ -657,6 +662,12 @@ const commandEntries = computed<CommandEntry[]>(() => {
       detail: "预览并下载脱敏诊断报告",
       run: () => (desktop.commonServices.feedbackOpen.value = true),
     },
+    {
+      id: "desktop:governance",
+      title: govLabels.value.commandTitle,
+      detail: govLabels.value.commandDetail,
+      run: () => void governance.openCenter(),
+    },
   ];
   const registered = desktop.commandRegistry.commands.value.flatMap((command): CommandEntry[] => {
     const app = availableApps.value.find((entry) => entry.id === command.appId);
@@ -836,6 +847,20 @@ const commandEntries = computed<CommandEntry[]>(() => {
         </button>
         <button
           class="icon-button"
+          :aria-label="govLabels.taskbarButton"
+          :disabled="status !== 'ready'"
+          data-testid="governance-taskbar-btn"
+          @click="governance.openCenter()"
+        >
+          <ShieldCheck :size="18" />
+          <span
+            v-if="governance.badgeCount > 0"
+            class="app-badge"
+            data-testid="governance-taskbar-badge"
+          >{{ governance.badgeCount }}</span>
+        </button>
+        <button
+          class="icon-button"
           aria-label="任务与下载中心"
           :disabled="status !== 'ready'"
           :aria-expanded="taskCenterOpen"
@@ -904,7 +929,13 @@ const commandEntries = computed<CommandEntry[]>(() => {
       :locale="auth.user?.preferredLocale"
       :companion-state="desktop.companionState.value"
       :presence="desktop.presenceSnapshot.value"
+      :proposals="desktop.companionProposals.value"
+      :pending-governance-count="governance.badgeCount"
+      @open-governance="governance.openCenter()"
+      @decide-proposal="(id, decision) => void desktop.decideProposal(id, decision)"
+      @arrange-proposal="(proposal) => void desktop.arrangeProposal(proposal)"
     />
+    <GovernanceCenterModal :locale="auth.user?.preferredLocale" />
     <CommandPalette
       :open="commandOpen"
       :initial-query="commandQuery"

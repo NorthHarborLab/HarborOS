@@ -13,6 +13,7 @@
     <ProjectReference Include="../Harbor.Crypto/Harbor.Crypto.csproj" />
     <ProjectReference Include="../Harbor.HostBridge/Harbor.HostBridge.csproj" />
     <ProjectReference Include="../../sdk/Harbor.AppSdk/Harbor.AppSdk.csproj" />
+    <ProjectReference Include="../../sdk/Harbor.Inference/Harbor.Inference.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Harbor.Kernel.Tests" />

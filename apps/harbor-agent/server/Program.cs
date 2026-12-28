@@ -73,7 +73,24 @@ internal static class Program
                 }));
                 app.MapGet("/status", (RequestDelegate)(async ctx =>
                 {
-                    await Reply(ctx, new JsonObject { ["id"] = "harbor-agent", ["version"] = "1.3.0", ["accountId"] = Service(ctx).Owner });
+                    await Reply(ctx, new JsonObject { ["id"] = "harbor-agent", ["version"] = "1.4.0", ["accountId"] = Service(ctx).Owner });
+                }));
+                app.MapPost("/dispatch/tasks", (RequestDelegate)(async ctx =>
+                {
+                    ctx.Response.Headers.CacheControl = "no-store";
+                    var created = await Service(ctx).CreateDispatchTaskAsync(await Body(ctx));
+                    ctx.Response.StatusCode = created["replayed"]?.GetValue<bool>() == true ? 200 : 201;
+                    await Reply(ctx, created);
+                }));
+                app.MapGet("/dispatch/tasks/{id}", (RequestDelegate)(async ctx =>
+                {
+                    ctx.Response.Headers.CacheControl = "no-store";
+                    await Reply(ctx, Service(ctx).GetDispatchTask(Id(ctx)));
+                }));
+                app.MapPost("/dispatch/tasks/{id}/cancel", (RequestDelegate)(async ctx =>
+                {
+                    ctx.Response.Headers.CacheControl = "no-store";
+                    await Reply(ctx, await Service(ctx).CancelDispatchTaskAsync(Id(ctx), await Body(ctx)));
                 }));
                 foreach (var name in new[] { "files.search", "files.stat", "files.locate", "tasks.get" })
                 {

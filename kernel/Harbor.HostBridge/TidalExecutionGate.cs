@@ -31,6 +31,16 @@ public sealed record TidalGateOptions(
     public bool ShareThermalSample { get; init; }
 
     /// <summary>
+    /// 可选活跃期抢占监控采样间隔, 未指定且 PollInterval 为空时按采集模式自适应缩短
+    /// </summary>
+    public TimeSpan? ActiveMonitorInterval { get; init; }
+
+    /// <summary>
+    /// 是否在允许的后台执行线程上请求降低调度优先级以优先服务前台
+    /// </summary>
+    public bool LowerBackgroundThreadPriority { get; init; } = true;
+
+    /// <summary>
     /// 获取生效的冷却持续时长 (默认 5 秒)
     /// </summary>
     public TimeSpan EffectiveCooldown => CooldownDuration ?? TimeSpan.FromSeconds(5);
@@ -73,6 +83,19 @@ public sealed record TidalGateSample(
 }
 
 /// <summary>
+/// 记录最近一次潮汐抢占从检测到信号停发及在途任务退出的分段耗时
+/// </summary>
+/// <param name="Reason">触发抢占的压力原因代码</param>
+/// <param name="DetectedAtUtc">检测到抑制状态的 UTC 时间戳</param>
+/// <param name="SignalLatencyMs">检测到抑制至取消信号发出的耗时毫秒数</param>
+/// <param name="ExitLatencyMs">检测到抑制至在途工作完全退出的耗时毫秒数</param>
+public sealed record TidalPreemptionTiming(
+    string Reason,
+    DateTimeOffset DetectedAtUtc,
+    double SignalLatencyMs,
+    double ExitLatencyMs);
+
+/// <summary>
 /// 定义用于后台重载任务让位与热负载抢占的潮汐执行门控抽象
 /// </summary>
 public interface ITidalExecutionGate
@@ -91,6 +114,11 @@ public interface ITidalExecutionGate
     /// 获取最近一次采样得到的潮汐状态快照
     /// </summary>
     TidalGateSample? LastSample { get; }
+
+    /// <summary>
+    /// 获取最近一次抢占的分段耗时快照
+    /// </summary>
+    TidalPreemptionTiming? LastPreemptionTiming => null;
 
     /// <summary>
     /// 按有效差分窗口采样整机负载, 每次均复核抢占信号并刷新抑制状态机
@@ -218,14 +246,34 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
         internal Task Callbacks { get; private set; } = Task.CompletedTask;
 
         /// <summary>
+        /// 记录本次工作检测到抢占的单调时刻
+        /// </summary>
+        internal long DetectedAtTicks;
+
+        /// <summary>
+        /// 记录本次工作触发取消信号的耗时毫秒数
+        /// </summary>
+        internal double SignalLatencyMs;
+
+        /// <summary>
+        /// 记录触发抢占的原因代码
+        /// </summary>
+        internal string Reason = "preempted";
+
+        /// <summary>
         /// 在状态锁内同步设置取消位, 让用户回调异步运行, 重复通知不覆盖清理任务
         /// </summary>
-        internal void Preempt()
+        /// <param name="reason">触发本次抢占的原因代码</param>
+        internal void Preempt(string reason)
         {
             if (!Preempted)
             {
+                var start = System.Diagnostics.Stopwatch.GetTimestamp();
+                DetectedAtTicks = start;
+                Reason = reason;
                 Preempted = true;
                 Callbacks = source.CancelAsync();
+                SignalLatencyMs = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             }
         }
     }
@@ -244,7 +292,7 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
             }
             foreach (var work in _active)
             {
-                work.Preempt();
+                work.Preempt("foreground");
             }
         }
     }
@@ -258,6 +306,11 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
     /// 最近一次采样快照
     /// </summary>
     private TidalGateSample? _lastSample;
+
+    /// <summary>
+    /// 最近一次抢占的分段耗时记录
+    /// </summary>
+    private TidalPreemptionTiming? _lastPreemptionTiming;
 
     /// <summary>
     /// 初始化面向宿主机真实 /proc/stat 与 /sys 传感器的潮汐执行门控
@@ -333,6 +386,20 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
             lock (_stateLock)
             {
                 return _lastSample;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 获取最近一次抢占的分段耗时快照
+    /// </summary>
+    public TidalPreemptionTiming? LastPreemptionTiming
+    {
+        get
+        {
+            lock (_stateLock)
+            {
+                return _lastPreemptionTiming;
             }
         }
     }
@@ -429,9 +496,10 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
             _lastSample = sample;
             if (sample.Inhibited)
             {
+                var preemptReason = sample.Reason ?? "preempted";
                 foreach (var work in _active)
                 {
-                    work.Preempt();
+                    work.Preempt(preemptReason);
                 }
             }
             return sample;
@@ -494,9 +562,7 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
 
         var monitorTask = Task.Run(async () =>
         {
-            var interval = _options.EffectivePollInterval > TimeSpan.Zero
-                ? _options.EffectivePollInterval
-                : TimeSpan.FromMilliseconds(20);
+            var interval = ResolveActiveMonitorInterval();
             try
             {
                 while (!stopMonitorCts.Token.IsCancellationRequested && !preemptCts.IsCancellationRequested)
@@ -528,11 +594,40 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
             lock (_stateLock)
             {
                 _active.Remove(active);
+                if (active.Preempted && active.DetectedAtTicks > 0)
+                {
+                    var exitMs = System.Diagnostics.Stopwatch.GetElapsedTime(active.DetectedAtTicks).TotalMilliseconds;
+                    _lastPreemptionTiming = new TidalPreemptionTiming(active.Reason, _clock(), active.SignalLatencyMs, exitMs);
+                }
             }
             await stopMonitorCts.CancelAsync().ConfigureAwait(false);
             await monitorTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             await active.Callbacks.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
+    }
+
+    /// <summary>
+    /// 计算在途可抢占任务的活跃监控采样间隔, 显式指定轮询间隔时严格尊重调用方设置
+    /// </summary>
+    /// <returns>生效的活跃监控采样周期</returns>
+    private TimeSpan ResolveActiveMonitorInterval()
+    {
+        if (_options.ActiveMonitorInterval is { } explicitActive)
+        {
+            return explicitActive > TimeSpan.Zero ? explicitActive : TimeSpan.FromMilliseconds(1);
+        }
+
+        if (_options.PollInterval.HasValue)
+        {
+            return _options.EffectivePollInterval > TimeSpan.Zero
+                ? _options.EffectivePollInterval
+                : TimeSpan.FromMilliseconds(20);
+        }
+
+        // 未显式覆盖轮询间隔时, 在途阶段提高检测频率以缩短前台争抢窗口
+        return _telemetryOverride is not null || _pressureOverride is not null
+            ? TimeSpan.FromMilliseconds(1)
+            : TimeSpan.FromMilliseconds(20);
     }
 
     /// <summary>

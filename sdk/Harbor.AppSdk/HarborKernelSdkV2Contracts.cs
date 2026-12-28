@@ -337,6 +337,8 @@ public sealed record HarborSdkAiCliCompleteResponse(
 /// <param name="Scene">调用来源场景标识</param>
 /// <param name="TaskId">可选已注册后台委托任务标识 (用于任务级预算核验)</param>
 /// <param name="SystemInstructions">可选洁净室模式系统指令覆写文本</param>
+/// <param name="McpSignedTicket">洁净室模式下可选挂载的单轮受限 MCP 签名票据</param>
+/// <param name="McpServerName">洁净室模式下可选注册的受控 MCP 服务名</param>
 public sealed record HarborSdkAiCliTurnRequest(
     string Engine,
     string Prompt,
@@ -348,7 +350,9 @@ public sealed record HarborSdkAiCliTurnRequest(
     string? WorkspaceId = null,
     string Scene = "app.cli",
     string? TaskId = null,
-    string? SystemInstructions = null);
+    string? SystemInstructions = null,
+    string? McpSignedTicket = null,
+    string? McpServerName = null);
 
 /// <summary>
 /// 描述内核统一流式 CLI 轮次推送的归一化事件帧

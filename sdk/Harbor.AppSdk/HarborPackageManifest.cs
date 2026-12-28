@@ -21,6 +21,8 @@ public sealed record HarborWindowSize(
 /// <param name="CpuQuotaPercent">可选 CPU 配额百分比</param>
 /// <param name="Hooks">可选生命周期回调配置</param>
 /// <param name="Headless">是否为无界面纯后台运行模式</param>
+/// <param name="MaxTasks">可选整个应用进程树的最大线程与子进程数硬上限</param>
+/// <param name="LowPriorityCpuWeight">可选低优先级 cgroup CPU 与 I/O 调度权重 (1 到 10000)</param>
 public sealed record HarborAppBackendSpec(
     string Entrypoint,
     int IdleTimeoutSeconds = 300,
@@ -28,7 +30,9 @@ public sealed record HarborAppBackendSpec(
     int? MaxMemoryMb = null,
     int? CpuQuotaPercent = null,
     HarborAppLifecycleHooks? Hooks = null,
-    bool Headless = false);
+    bool Headless = false,
+    int? MaxTasks = null,
+    int? LowPriorityCpuWeight = null);
 
 /// <summary>
 /// 描述软件生命周期各阶段的可选回调路径
@@ -404,6 +408,17 @@ public sealed record HarborPackageSignature(
 [JsonSerializable(typeof(HarborSdkMcpToolCallResult))]
 [JsonSerializable(typeof(HarborSdkSecretProxyRequest))]
 [JsonSerializable(typeof(HarborSdkSecretProxyResponse))]
+[JsonSerializable(typeof(HarborSdkCompanionStateRequest))]
+[JsonSerializable(typeof(HarborSdkCompanionStateResponse))]
+[JsonSerializable(typeof(HarborSdkCompanionProposalRequest))]
+[JsonSerializable(typeof(HarborSdkCompanionProposalDto))]
+[JsonSerializable(typeof(HarborSdkCompanionProposalDto[]))]
+[JsonSerializable(typeof(IReadOnlyList<HarborSdkCompanionProposalDto>))]
+[JsonSerializable(typeof(HarborSdkCompanionProposalListResponse))]
+[JsonSerializable(typeof(HarborSdkPresenceSnapshot))]
+[JsonSerializable(typeof(HarborSdkBackgroundDelegationLeaseRequest))]
+[JsonSerializable(typeof(HarborSdkBackgroundDelegationLeaseResponse))]
+[JsonSerializable(typeof(HarborSdkMcpSubdelegateRequest))]
 [JsonSerializable(typeof(Dictionary<string, string>))]
 [JsonSerializable(typeof(IReadOnlyDictionary<string, string>))]
 [JsonSerializable(typeof(System.Text.Json.Nodes.JsonObject))]

@@ -11,9 +11,9 @@
     <EmbeddedResource Include="Scenes.json" LogicalName="Scenes.json" />
     <Content Remove="Scenes.json" />
     <InternalsVisibleTo Include="Harbor.Photos.Server.Tests" />
-    <PackageReference Include="Harbor.AppSdk" Version="0.2.0-dev.2" />
+    <PackageReference Include="Harbor.AppSdk" Version="0.2.0-dev.5" />
     <PackageReference Include="Harbor.Sqlite" Version="0.2.0-dev.2" />
     <PackageReference Include="Harbor.Vector" Version="0.1.0-dev.2" />
-    <PackageReference Include="Harbor.Inference" Version="0.1.0-dev.2" />
+    <PackageReference Include="Harbor.Inference" Version="0.1.0-dev.3" />
   </ItemGroup>
 </Project>

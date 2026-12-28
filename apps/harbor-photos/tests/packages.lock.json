@@ -37,13 +37,13 @@
       },
       "Harbor.AppSdk": {
         "type": "Transitive",
-        "resolved": "0.2.0-dev.2",
-        "contentHash": "iv08kohH5/SwTMcXp/PUcuruInTLq/1CVBN1+zluNlEyPr+/Y2Uq5W1orfZBC8ETiM2LtfRtHevPWspwEhFqdg=="
+        "resolved": "0.2.0-dev.5",
+        "contentHash": "BHF2szVUum4E7gjxp2iLdKMDyQnqvLi5szU6YST3cbBv2Rf9nCavXkj1bTrpMeC+hQRwuQncIFzNx0CMHZGJ3A=="
       },
       "Harbor.Inference": {
         "type": "Transitive",
-        "resolved": "0.1.0-dev.2",
-        "contentHash": "MWbDVwaxUvUdvEpGYPdybMsiYqkPFlJaJOhhAJSUTdH/9GnwVbxKMeJW4zVfDdilKq8waaTautDwA17WzRnYuw=="
+        "resolved": "0.1.0-dev.3",
+        "contentHash": "X5hy0pS6N9+Nv2M6PawyyQegXeENX/70cbplH5cHr1iTMVrdM/pLq8vYgP1aqIVkAN4k4b8VOtScZYdAxZAEXA=="
       },
       "Harbor.Sqlite": {
         "type": "Transitive",
@@ -172,8 +172,8 @@
       "harbor-photos-server": {
         "type": "Project",
         "dependencies": {
-          "Harbor.AppSdk": "[0.2.0-dev.2, )",
-          "Harbor.Inference": "[0.1.0-dev.2, )",
+          "Harbor.AppSdk": "[0.2.0-dev.5, )",
+          "Harbor.Inference": "[0.1.0-dev.3, )",
           "Harbor.Sqlite": "[0.2.0-dev.2, )",
           "Harbor.Vector": "[0.1.0-dev.2, )"
         }
