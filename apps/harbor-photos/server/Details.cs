@@ -104,7 +104,7 @@ internal sealed partial class PhotoStore
             INSERT INTO photo_details(asset,camera,lens,camera_time,camera_zone,visual,recognized)
             SELECT asset_id,json_extract($json,'$.camera'),json_extract($json,'$.lens'),json_extract($json,'$.taken'),
               json_extract($json,'$.zone'),json_extract($json,'$.visual'),json_extract($json,'$.ocr')
-            FROM assets a JOIN sources s ON s.id=a.source JOIN preferences p ON p.account=s.account
+            FROM visible_assets a JOIN sources s ON s.id=a.source JOIN preferences p ON p.account=s.account
             WHERE a.source=$source AND a.fingerprint=$key AND s.account=$account AND s.derive=1
             AND s.expires>unixepoch('subsec')*1000 AND p.paused=0 AND ($flags & ~p.flags)=0
             ON CONFLICT(asset) DO UPDATE SET

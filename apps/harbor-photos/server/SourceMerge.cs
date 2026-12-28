@@ -19,22 +19,28 @@ internal sealed record ScanResult(ScanLease Lease, JsonArray Files, string? Curs
 internal sealed partial class PhotoStore
 {
     /// <summary>
-    /// 发现变动时同时领取此账号的其余在线目录, 同一批次核对跨根移动
+    /// 首轮只领取同账号的到期目录, 发现变动时再补齐其余在线目录核对跨根移动
     /// </summary>
     /// <param name="lease">已取得的租约</param>
     /// <param name="now">当前毫秒时钟</param>
     /// <param name="ct">取消信号</param>
+    /// <param name="dueLimit">首轮可用的额外并发数, 空值表示核对所有未退避的其余目录</param>
     /// <returns>同账号的其他可用目录</returns>
-    internal Task<List<ScanLease>> ClaimPeersAsync(ScanLease lease, long now, CancellationToken ct) =>
+    internal Task<List<ScanLease>> ClaimPeersAsync(ScanLease lease, long now, CancellationToken ct, int? dueLimit = null) =>
         db.ExecuteInWriteTransactionAsync((tx, token) => tx.QueryListAsync("""
             UPDATE sources SET epoch=epoch+1,lease=$now+30000
-            WHERE id<>$id AND account=$account AND expires>$now AND lease<=$now AND failures=0
+            WHERE id IN (
+              SELECT id FROM sources WHERE id<>$id AND account=$account AND expires>$now AND lease<=$now
+                AND CASE WHEN $limit IS NULL THEN failures=0 ELSE due<=$now END
+              ORDER BY due,id LIMIT coalesce($limit,-1)
+            )
             RETURNING id,epoch,account,cursor,volume
             """, r => new ScanLease(r.GetString(0), r.GetInt64(1), r.GetInt64(2), r.GetString(3), r.IsNull(4) ? null : r.GetString(4)), p =>
         {
             p.AddWithValue("$id", lease.Id);
             p.AddWithValue("$account", lease.Account);
             p.AddWithValue("$now", now);
+            p.AddWithValue("$limit", (object?)dueLimit ?? DBNull.Value);
         }, token), ct);
 
     /// <summary>

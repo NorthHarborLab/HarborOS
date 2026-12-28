@@ -4,6 +4,7 @@ import { markRaw } from "vue";
 import { defineStore } from "pinia";
 import { createDesktopClient } from "@harbor/desktop-sdk";
 import { load, mediaAccess, originalLimit, type Source } from "./sources";
+import { initialSettings } from "./index-settings";
 import { emptyFilter, type DisplayFilter } from "./display-filter";
 
 export interface Album {
@@ -97,24 +98,7 @@ export const useLibrary = defineStore("library", {
     loading: false,
     revision: 0,
     policies: [] as Policy[],
-    settings: {
-      flags: 0,
-      paused: false,
-      quota: 2048,
-      bytes: 0,
-      pending: 0,
-      failed: 0,
-      total: 0,
-      privacyTotal: 0,
-      privacyPending: 0,
-      privacyReview: 0,
-      thumbTotal: 0,
-      ocrTotal: 0,
-      thumbs: 0,
-      cached: 0,
-      waiting: 0,
-      ocr: 0,
-    },
+    settings: { ...initialSettings },
   }),
   actions: {
     t(zh: string, en: string) {

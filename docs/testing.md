@@ -102,6 +102,23 @@ HARBOR_PHOTO_TEST_STAGE="$HARBOR_STAGE_PARENT" HARBOR_PHOTO_TEST_IDLE=1 \
 
 [集成用例](../scripts/verify/PhotosIntegration.cs) 将文件服务登记到隔离内核，生成临时发布者、签名安装相册、申请目录委托，并在首次访问相册接口前检查后台回执。长测额外等待 305 秒后终止测试相册进程，再改名、删除、移出根、增加重复内容和隐藏目录，检查新进程在首次请求前的处理回执。交付测试在文件包已响应但内核尚未转发时撤权，要求响应 403 且正文为空。最后核验中文与全文查询、隐私标记、授权事件、撤权清理、重授权后旧代次拒绝、禁用停机和卸载后原件留存。相册库测试还会添加两个目录，检查同名文件、同名子目录、统一分页、隐私标记、移除单个来源和停用后普通文件访问。省略 `HARBOR_PHOTO_TEST_IDLE` 可跑快速链路。根解决方案的默认测试不包含该原生候选联调。
 
+### 相册 0.7.3 后台并发
+
+在全新暂存目录准备相册 0.7.3 和文件管理 1.10.0。设置 `HARBOR_STAGE_PARENT` 指向包含这两个应用的父目录，`HARBOR_PHOTO_TEST_BASELINE` 指向已核验的相册 0.7.2 暂存目录。先完成根解决方案及相册测试工程的锁定还原。
+
+```bash
+dotnet test apps/harbor-photos/tests -c Release --no-restore
+HARBOR_PHOTO_TEST_STAGE="$HARBOR_STAGE_PARENT" HARBOR_PHOTO_TEST_VOLUME=1 \
+  HARBOR_PHOTO_TEST_BASELINE="$HARBOR_PHOTO_TEST_BASELINE" \
+  HARBOR_PHOTO_TEST_RESTART=1 HARBOR_PHOTO_TEST_PRIVACY=1 \
+  dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore -m:1 \
+  --filter FullyQualifiedName~NativePhotoDirectoryRoundTrip
+```
+
+- [设置和目录测试](../apps/harbor-photos/tests/ProcessingLimitTests.cs)覆盖旧库、非法输入、账号隔离、离线来源和多目录限流。[媒体测试](../apps/harbor-photos/tests/MediaConcurrencyTests.cs)覆盖多个账号竞争、乱序完成、撤权、暂停及隐私规则变更时拒绝晚到结果。
+- 用 766 × 642 中文浅色、560 × 420 英文深色窗口验证「后台索引与缓存 → 并发设置」。确认默认均为 2，可用键盘独立更改。暂停后保存并重开，取消不应覆盖已有上限，轮询不能清除未保存的修改。
+- 单独做吞吐对照时使用隔离测试账号、相同的 16 张含文字的 1920 × 1080 合成 JPEG 和相同授权。依次设置 1、2、4，每轮暂停、重建测试缩略图、重新保存隐私规则，再恢复。启用视觉和文字隐私检查，关闭额外分类。从恢复到全部通过检查并生成缩略图计时，核对失败数、峰值和重复处理。运行中再测 4 → 暂停 → 1 → 恢复 → 4。不得在用户图库执行重建或重检。
+
 ### 相册 0.7.2 时间轴与后台设置
 
 沿用相册 0.7.0 的构建准备，用独立暂存目录放置相册 0.7.2 和文件管理 1.10.0，另构建桌面 Shell。将 `HARBOR_PHOTO_TEST_BASELINE` 指向验证过的相册 0.7.1 暂存目录，检查升级保留设置。仅使用隔离账号和样例图库。

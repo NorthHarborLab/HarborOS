@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, toRef } from "vue";
 import {
   Activity,
   Camera,
   CircleCheck,
   CircleAlert,
   CirclePause,
+  Cpu,
   Database,
   FolderCog,
   HardDrive,
@@ -25,6 +26,7 @@ import {
 } from "lucide-vue-next";
 import Backup from "./Backup.vue";
 import { request, useLibrary } from "./library";
+import { concurrencyOptions, parseIndexSettings, useIndexDraft } from "./index-settings";
 
 const emit = defineEmits<{
   changed: [];
@@ -34,29 +36,16 @@ const emit = defineEmits<{
 }>();
 const lib = useLibrary();
 const t = lib.t;
-const state = computed(() => lib.settings);
+const state = toRef(lib, "settings");
 const panel = ref<HTMLDialogElement>();
 const body = ref<HTMLDivElement>();
 const isOpen = ref(false);
 const saving = ref(false);
 const ready = ref(false);
 const error = ref("");
-const page = ref<"progress" | "analysis" | "cache">("progress");
-const flags = ref(0);
-const quota = ref(0);
-const reset = ref(false);
-const retry = ref(false);
-const changedFlags = computed(() => state.value.flags & ~flags.value);
-const dirty = computed(
-  () =>
-    reset.value ||
-    retry.value ||
-    flags.value !== state.value.flags ||
-    quota.value !== state.value.quota,
-);
-const valid = computed(
-  () => Number.isInteger(quota.value) && quota.value >= 16 && quota.value <= 65536,
-);
+const page = ref<"progress" | "analysis" | "concurrency" | "cache">("progress");
+const { draft, dirty, validQuota, valid, receive, changes } = useIndexDraft(state);
+const changedFlags = computed(() => state.value.flags & ~draft.flags);
 const permitted = computed(() => lib.sources.some((s) => s.derive));
 const format = (n: number) => n.toLocaleString(lib.en ? "en-US" : "zh-CN");
 const storage = computed(() =>
@@ -67,8 +56,32 @@ const storage = computed(() =>
 const pages = computed(() => ({
   progress: t("处理进度", "Progress"),
   analysis: t("分析项目", "Analysis"),
+  concurrency: t("并发设置", "Concurrency"),
   cache: t("缓存与维护", "Storage & tools"),
 }));
+const limits = computed(
+  () =>
+    [
+      {
+        key: "concurrency",
+        icon: Cpu,
+        name: t("媒体分析与索引", "Media analysis and indexing"),
+        hint: t(
+          "隐私检查、缩略图、分类和文字识别共用此并发上限。",
+          "Privacy checks, thumbnails, classification and OCR share this limit.",
+        ),
+      },
+      {
+        key: "scanConcurrency",
+        icon: FolderCog,
+        name: t("目录扫描", "Folder scanning"),
+        hint: t(
+          "下一轮起同时扫描的目录数。每个目录仍按页顺序读取。",
+          "Applies next scan. Each folder is read one page at a time.",
+        ),
+      },
+    ] as const,
+);
 const options = computed(() => [
   {
     bit: 16,
@@ -167,15 +180,10 @@ async function sync() {
   const id = ++generation;
   reading = true;
   try {
-    const data = JSON.parse(await request("/settings"));
+    const data = parseIndexSettings(await request("/settings"));
     if (id !== generation) return;
-    const initialize = !ready.value || !dirty.value;
-    lib.settings = data;
-    if (initialize) {
-      flags.value = data.flags;
-      quota.value = data.quota;
-      ready.value = true;
-    }
+    receive(data, !ready.value);
+    ready.value = true;
     if (readFailed.value) error.value = "";
     readFailed.value = false;
   } catch {
@@ -191,7 +199,7 @@ function open() {
   if (isOpen.value) return;
   isOpen.value = true;
   page.value = "progress";
-  ready.value = readFailed.value = retry.value = reset.value = false;
+  ready.value = readFailed.value = false;
   error.value = "";
   panel.value?.showModal();
   void sync();
@@ -206,10 +214,7 @@ async function update(pauseOnly: boolean) {
   saving.value = true;
   error.value = "";
   try {
-    const changes = pauseOnly
-      ? { paused: !state.value.paused }
-      : { flags: flags.value, quota: quota.value, reset: reset.value, retry: retry.value };
-    lib.settings = JSON.parse(await request("/settings", "POST", changes));
+    receive(parseIndexSettings(await request("/settings", "POST", changes(pauseOnly))));
     if (!pauseOnly) {
       panel.value?.close();
       emit("changed");
@@ -347,8 +352,8 @@ defineExpose({ open, sync, isOpen });
             >
               {{ t("查看失败项目", "Review errors") }}
             </button>
-            <label v-if="state.failed || state.waiting || retry"
-              ><input v-model="retry" type="checkbox" :disabled="saving" />{{
+            <label v-if="state.failed || state.waiting || draft.retry"
+              ><input v-model="draft.retry" type="checkbox" :disabled="saving" />{{
                 t("保存后重试", "Retry on save")
               }}</label
             >
@@ -365,8 +370,8 @@ defineExpose({ open, sync, isOpen });
               <input
                 type="checkbox"
                 :disabled="saving"
-                :checked="!!(flags & option.bit)"
-                @change="flags ^= option.bit"
+                :checked="!!(draft.flags & option.bit)"
+                @change="draft.flags ^= option.bit"
               />
             </label>
           </div>
@@ -392,6 +397,29 @@ defineExpose({ open, sync, isOpen });
               <Trash2 />{{ t("清除分类数据", "Clear analysis") }}
             </button>
           </div>
+        </template>
+        <template v-else-if="page === 'concurrency'">
+          <label v-for="limit in limits" :key="limit.key" class="limit parallel">
+            <component :is="limit.icon" :size="18" />
+            <span>
+              <strong :id="limit.key">{{ limit.name }}</strong>
+              <small :id="limit.key + '-hint'">{{ limit.hint }}</small>
+            </span>
+            <select
+              v-model.number="draft[limit.key]"
+              :aria-labelledby="limit.key"
+              :aria-describedby="limit.key + '-hint'"
+              :disabled="saving"
+            >
+              <option v-for="n in concurrencyOptions" :key="n" :value="n">{{ format(n) }}</option>
+            </select>
+          </label>
+          <small>{{
+            t(
+              "提高并发数会占用更多 CPU 和内存。系统按负载调度，所有账号合计最多同时处理 4 项媒体。",
+              "Higher limits use more CPU and memory. Depending on system load, Photos processes up to 4 items at once across all accounts.",
+            )
+          }}</small>
         </template>
         <template v-else>
           <div class="stage">
@@ -420,8 +448,8 @@ defineExpose({ open, sync, isOpen });
               max="65536"
               step="1"
               :aria-label="t('缓存上限 (MiB)', 'Cache limit (MiB)')"
-              :aria-invalid="!valid"
-              v-model.number="quota"
+              :aria-invalid="!validQuota"
+              v-model.number="draft.quota"
               :disabled="saving"
             />
             MiB
@@ -435,7 +463,7 @@ defineExpose({ open, sync, isOpen });
                   "On save, clear the cache and retry failures. Originals and albums are kept.",
                 )
               }}</small> </span
-            ><input v-model="reset" type="checkbox" :disabled="saving"
+            ><input v-model="draft.reset" type="checkbox" :disabled="saving"
           /></label>
           <div class="shortcuts">
             <button
@@ -458,13 +486,15 @@ defineExpose({ open, sync, isOpen });
     <p v-if="error" class="feedback danger" role="alert">{{ error }}</p>
     <p v-else-if="ready && !valid" class="feedback danger" role="alert">
       {{
-        t(
-          "请在缓存与维护中输入 16 至 65,536 的整数。",
-          "Enter a whole number from 16 to 65,536 in Storage & tools.",
-        )
+        !validQuota
+          ? t(
+              "请在缓存与维护中输入 16 至 65,536 的整数。",
+              "Enter a whole number from 16 to 65,536 in Storage & tools.",
+            )
+          : t("请在并发设置中选择 1 至 4。", "Choose a limit from 1 to 4 in Concurrency.")
       }}
     </p>
-    <div v-else-if="ready && (changedFlags || reset)" class="feedback" role="status">
+    <div v-else-if="ready && (changedFlags || draft.reset)" class="feedback" role="status">
       <p v-if="changedFlags">
         {{
           t(
@@ -473,7 +503,7 @@ defineExpose({ open, sync, isOpen });
           )
         }}
       </p>
-      <p v-if="reset">
+      <p v-if="draft.reset">
         {{ t("保存后将清空并重建缓存。", "Saving will clear and rebuild the cache.") }}
       </p>
     </div>
@@ -529,6 +559,7 @@ footer {
 }
 .index-head svg,
 .checks svg,
+.parallel svg,
 .row svg,
 .reset svg {
   color: var(--accent);
@@ -722,6 +753,18 @@ input[type="checkbox"] {
   cursor: default;
   margin-bottom: 10px;
 }
+.parallel strong {
+  white-space: normal;
+}
+.parallel select {
+  width: 72px;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.parallel select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .limit input {
   width: 98px;
 }
@@ -797,6 +840,10 @@ footer button {
   }
   .index-body {
     padding-block: 12px;
+  }
+  .parallel {
+    padding-block: 8px;
+    margin-bottom: 8px;
   }
 }
 @media (max-width: 430px) {

@@ -18,6 +18,7 @@
 - [0011 原件元数据写回与单文件授权](0011-photo-writeback.md)
 - [0012 手机照片单向原件备份与隔离审核](0012-photo-mobile-backup.md)
 - [0013 相册按需下载中文搜图模型](0013-photo-model-download.md)
+- [0014 相册后台并发与检查点](0014-photo-concurrency.md)
 
 ## 新建记录
 

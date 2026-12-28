@@ -11,12 +11,19 @@ namespace Harbor.Photos.Server;
 /// <param name="store">应用私库</param>
 /// <param name="sdk">受控服务调用客户端</param>
 /// <param name="clip">按需启动的中文图文模型</param>
-internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClient sdk, ClipModel clip) : BackgroundService
+/// <param name="logger">只记录调度失败的异常类型, 不包含路径或账号信息</param>
+internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClient sdk, ClipModel clip,
+    ILogger<MediaEngine> logger) : BackgroundService
 {
     /// <summary>
-    /// 限制同时解码的资产数量
+    /// 从申请开始按毫秒计算许可有效期, 为内核八百毫秒的微批额度保留传输余量
     /// </summary>
-    private readonly SemaphoreSlim slots = new(2);
+    private const int PermitMilliseconds = 750;
+
+    /// <summary>
+    /// 前台预览的两个独立解码位置, 后台任务由分派器统一限流
+    /// </summary>
+    private readonly SemaphoreSlim previewSlots = new(2);
 
     /// <summary>
     /// 单片字节上限与文件服务保持一致
@@ -440,7 +447,11 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(job?.Flags == 128 ? 300 : 45));
         var token = timeout.Token;
-        await slots.WaitAsync(token);
+        var foreground = job is null or { Flags: 0 };
+        if (foreground)
+        {
+            await previewSlots.WaitAsync(token);
+        }
         try
         {
             var size = checked((int)Math.Min(meta["size"]!.GetValue<long>(), video ? 16 * Chunk : 128 * Chunk));
@@ -545,7 +556,10 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
         }
         finally
         {
-            slots.Release();
+            if (foreground)
+            {
+                previewSlots.Release();
+            }
         }
     }
 
@@ -559,7 +573,7 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
-        await slots.WaitAsync(timeout.Token);
+        await previewSlots.WaitAsync(timeout.Token);
         try
         {
             var bytes = await ReadAsync(path, timeout.Token);
@@ -568,94 +582,161 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
         }
         finally
         {
-            slots.Release();
+            previewSlots.Release();
         }
     }
 
     /// <summary>
-    /// 每次只运行一个版本, 处理长任务期间持续询问调度门控和个人暂停设置
+    /// 单一分派器登记在途版本, 任一任务退出即可补位, 无需等待同批最慢的文件
     /// </summary>
     /// <param name="stoppingToken">应用关停信号</param>
-    /// <returns>可从数据库进度恢复的循环</returns>
+    /// <returns>等待所有子进程停止后退出的调度循环</returns>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        while (!stoppingToken.IsCancellationRequested)
+        var running = new Dictionary<RenderJob, Task>();
+        long lastAccount = 0;
+        try
         {
-            RenderJob? job = null;
-            try
+            while (!stoppingToken.IsCancellationRequested)
             {
-                using var cancel = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-                Task<byte[]?>? pending = null;
-                try
+                foreach (var entry in running.Where(pair => pair.Value.IsCompleted).ToArray())
                 {
-                    do
-                    {
-                        // 按发起时间保守计算许可寿命, 续期失联时也能中断解码器
-                        var started = Environment.TickCount64;
-                        var permitted = await sdk.RunLowPriorityBatchAsync(async ct =>
-                        {
-                            var current = await store.NextAsync(ct);
-                            var remaining = 750 - (Environment.TickCount64 - started);
-                            if (current is null || job is not null && job != current || remaining <= 0)
-                            {
-                                cancel.Cancel();
-                                return;
-                            }
-                            cancel.CancelAfter((int)remaining);
-                            job = current;
-                            pending ??= RenderAsync($"media/{current.Source}/{current.Key}-", current, false, cancel.Token);
-                        }, stoppingToken);
-                        if (!permitted || pending is null || cancel.IsCancellationRequested)
-                        {
-                            break;
-                        }
-                    } while (await Task.WhenAny(pending, Task.Delay(450, cancel.Token)) != pending);
+                    running.Remove(entry.Key);
+                    await entry.Value;
                 }
-                finally
+                if (running.Count < PhotoStore.MaxConcurrency)
                 {
-                    if (pending is not null)
+                    try
                     {
-                        if (!pending.IsCompleted)
+                        var started = Environment.TickCount64;
+                        await sdk.RunLowPriorityBatchAsync(async ct =>
                         {
-                            cancel.Cancel();
-                        }
-                        await pending;
+                            var batch = await store.NextBatchAsync(running.Keys, lastAccount, ct);
+                            foreach (var job in batch)
+                            {
+                                ct.ThrowIfCancellationRequested();
+                                if (Environment.TickCount64 - started >= PermitMilliseconds)
+                                {
+                                    break;
+                                }
+                                running.Add(job, ProcessAsync(job, started, stoppingToken));
+                                lastAccount = job.Account;
+                            }
+                        }, stoppingToken);
+                    }
+                    catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+                    {
+                        // 取队列或申请许可失败时不扣减任何文件的重试次数。
+                        logger.LogWarning("相册后台任务分派失败 {Reason}", ex.GetType().Name);
+                        await Task.Delay(1200, stoppingToken);
                     }
                 }
-                if (pending is null)
+                if (running.Count == 0)
                 {
                     await Task.Delay(1800, stoppingToken);
                 }
+                else if (running.Count == PhotoStore.MaxConcurrency)
+                {
+                    await Task.WhenAny(running.Values);
+                }
+                else
+                {
+                    // 有空位时定期接收新账号任务或调高后的额度。
+                    await Task.WhenAny(running.Values.Append(Task.Delay(1200, stoppingToken)));
+                }
+            }
+        }
+        finally
+        {
+            await Task.WhenAll(running.Values);
+        }
+    }
+
+    /// <summary>
+    /// 在独立的算力许可期限内处理一个阶段, 撤权或暂停不影响其他文件的进度
+    /// </summary>
+    /// <param name="job">已登记的账号和媒体版本</param>
+    /// <param name="started">本批次开始申请算力许可时的单调毫秒时钟</param>
+    /// <param name="stoppingToken">服务退出信号</param>
+    /// <returns>包含解码器回收及失败退避的任务</returns>
+    private async Task ProcessAsync(RenderJob job, long started, CancellationToken stoppingToken)
+    {
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        var lifetime = PermitMilliseconds - (Environment.TickCount64 - started);
+        if (lifetime <= 0)
+        {
+            return;
+        }
+        cancel.CancelAfter((int)lifetime);
+        var pending = RenderAsync($"media/{job.Source}/{job.Key}-", job, false, cancel.Token);
+        try
+        {
+            while (await Task.WhenAny(pending, Task.Delay((int)Math.Max(1, lifetime - 300), cancel.Token)) != pending)
+            {
+                started = Environment.TickCount64;
+                var permitted = await sdk.RunLowPriorityBatchAsync(async ct =>
+                {
+                    if (job != await store.NextAsync(ct, job))
+                    {
+                        cancel.Cancel();
+                        return;
+                    }
+                    lifetime = PermitMilliseconds - (Environment.TickCount64 - started);
+                    if (lifetime > 0)
+                    {
+                        cancel.CancelAfter((int)lifetime);
+                    }
+                }, cancel.Token);
+                if (!permitted || lifetime <= 0 || cancel.IsCancellationRequested)
+                {
+                    break;
+                }
+            }
+        }
+        catch (Exception) when (!stoppingToken.IsCancellationRequested)
+        {
+            // 门控失联或续期失败时撤销当前解码, 不将基础设施异常计入原件失败。
+            cancel.Cancel();
+        }
+        finally
+        {
+            if (!pending.IsCompleted)
+            {
+                cancel.Cancel();
+            }
+            try
+            {
+                await pending;
+            }
+            catch (Exception) when (cancel.IsCancellationRequested)
+            {
+                // 被抢占或暂停后从已持久化的阶段恢复。
             }
             catch (HarborSdkException ex) when (ex.StatusCode == 429)
             {
                 await Task.Delay(1200, stoppingToken);
             }
-            catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested)
-            {
-                await Task.Delay(900, stoppingToken);
-            }
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {
-                if (job is not null)
+                var reason = ex switch
                 {
-                    var reason = ex switch
-                    {
-                        HarborSdkException => "access",
-                        System.ComponentModel.Win32Exception => "dependency",
-                        InvalidDataException => "decode",
-                        IOException or Microsoft.Data.Sqlite.SqliteException => "storage",
-                        _ => "analysis"
-                    };
-                    try
+                    HarborSdkException => "access",
+                    System.ComponentModel.Win32Exception => "dependency",
+                    InvalidDataException => "decode",
+                    IOException or Microsoft.Data.Sqlite.SqliteException => "storage",
+                    _ => "analysis"
+                };
+                try
+                {
+                    if (job == await store.NextAsync(stoppingToken, job))
                     {
                         await store.DeferAsync(job, stoppingToken, reason);
                     }
-                    catch (Microsoft.Data.Sqlite.SqliteException)
-                    {
-                        // 磁盘不可写时无法保存退避, 限速等待恢复
-                        await Task.Delay(10000, stoppingToken);
-                    }
+                }
+                catch (Microsoft.Data.Sqlite.SqliteException)
+                {
+                    // 磁盘不可写时保留进度, 限速等待恢复。
+                    await Task.Delay(10000, stoppingToken);
                 }
                 await Task.Delay(200, stoppingToken);
             }

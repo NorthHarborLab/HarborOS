@@ -164,7 +164,7 @@ internal sealed partial class PhotoStore
         db.ExecuteInWriteTransactionAsync(async (tx, token) =>
         {
             var asset = await tx.QueryScalarInt64Async("""
-                SELECT coalesce(max(asset_id),0) FROM assets JOIN sources ON id=source WHERE account=$account
+                SELECT coalesce(max(asset_id),0) FROM visible_assets JOIN sources ON id=source WHERE account=$account
                 AND source=$id AND fingerprint=$key AND expires>unixepoch('subsec')*1000
                 AND ($flags=0 OR (derive=1 AND EXISTS(SELECT 1 FROM preferences WHERE account=$account
                  AND paused=0 AND ($flags&~(1|flags))=0)))

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "harbor-photos",
-  "version": "0.7.2",
+  "version": "0.7.3",
   "name": "相册",
   "description": "浏览照片与视频，整理相册并与指定用户共享",
   "icon": "lucide:images",

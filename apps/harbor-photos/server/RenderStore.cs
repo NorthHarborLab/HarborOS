@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Harbor.Sqlite;
 
 namespace Harbor.Photos.Server;
 
@@ -18,11 +19,9 @@ internal sealed record RenderJob(long Account, string Source, string Key, int Fl
 internal sealed partial class PhotoStore
 {
     /// <summary>
-    /// 在当前授权范围查找下一项工作, 单实例串行执行, 完成位即重启检查点
+    /// 分派和续期使用同一组权限, 退避, 隐私和分析阶段条件
     /// </summary>
-    /// <param name="ct">取消令牌</param>
-    /// <returns>待处理记录或空</returns>
-    internal Task<RenderJob?> NextAsync(CancellationToken ct) => db.QuerySingleOrDefaultAsync("""
+    private const string PendingMedia = """
         SELECT s.account,s.id,a.fingerprint,v.revision,o.generation,
           CASE WHEN v.state='waiting' AND r.failures<4 AND r.retry<=unixepoch() THEN 128
             WHEN v.state IN ('safe','ordinary') THEN (
@@ -35,10 +34,90 @@ internal sealed partial class PhotoStore
         LEFT JOIN semantic_retries q ON q.asset=r.asset AND q.owner=o.account
         WHERE pending!=0 AND s.derive=1 AND coalesce(p.paused,0)=0
           AND a.fingerprint IS NOT NULL AND s.expires>unixepoch('subsec')*1000
-        ORDER BY pending=128 DESC,r.done,r.asset LIMIT 1
-        """, r => new RenderJob(r.GetInt64(0), r.GetString(1), r.GetString(2), NextStage(r.GetInt32(5)),
-            NextStage(r.GetInt32(5)) switch { 128 => r.GetInt64(3), 256 => r.GetInt64(4), _ => 0 }),
-            p => p.AddWithValue("$model", ClipModel.Model), ct);
+        """;
+
+    /// <summary>
+    /// 只携带当前阶段所需的规则或模型代次
+    /// </summary>
+    /// <param name="row">当前仍有未完成处理项的版本</param>
+    /// <returns>该版本唯一可执行的阶段</returns>
+    private static RenderJob ReadJob(SqliteRow row)
+    {
+        var stage = NextStage(row.GetInt32(5));
+        return new RenderJob(row.GetInt64(0), row.GetString(1), row.GetString(2), stage,
+            stage switch { 128 => row.GetInt64(3), 256 => row.GetInt64(4), _ => 0 });
+    }
+
+    /// <summary>
+    /// 有在途任务时只复核其版本, 其他图片的完成或加入不会中止该任务
+    /// </summary>
+    /// <param name="ct">取消令牌</param>
+    /// <param name="current">需续期的任务, 为空时取队首</param>
+    /// <returns>该版本当前应运行的阶段, 已失效或完成时为空</returns>
+    internal async Task<RenderJob?> NextAsync(CancellationToken ct, RenderJob? current = null)
+    {
+        if (current is null)
+        {
+            return (await NextBatchAsync([], 0, ct)).FirstOrDefault();
+        }
+        return await db.QuerySingleOrDefaultAsync(PendingMedia +
+            " AND s.account=$account AND a.source=$source AND a.fingerprint=$key", ReadJob, p =>
+        {
+            p.AddWithValue("$model", ClipModel.Model);
+            p.AddWithValue("$account", current.Account);
+            p.AddWithValue("$source", current.Source);
+            p.AddWithValue("$key", current.Key);
+        }, ct);
+    }
+
+    /// <summary>
+    /// 单一分派器按账号轮转补充空位, 运行中的同一版本即使阶段改变也不能重复领取
+    /// </summary>
+    /// <param name="running">尚未退出的后台任务, 含正在取消的版本</param>
+    /// <param name="lastAccount">上次取得空位的账号, 首轮为零</param>
+    /// <param name="ct">算力许可过期或服务关闭信号</param>
+    /// <returns>不超过应用和账号剩余额度的工作项</returns>
+    internal async Task<List<RenderJob>> NextBatchAsync(IReadOnlyCollection<RenderJob> running, long lastAccount, CancellationToken ct)
+    {
+        var result = new List<RenderJob>();
+        if (running.Count >= MaxConcurrency)
+        {
+            return result;
+        }
+        var owners = await db.QueryListAsync("""
+            SELECT DISTINCT s.account,coalesce(l.media,2) FROM sources s
+            LEFT JOIN processing_limits l ON l.account=s.account LEFT JOIN preferences p ON p.account=s.account
+            WHERE s.derive=1 AND s.expires>unixepoch('subsec')*1000 AND coalesce(p.paused,0)=0
+            ORDER BY s.account<=$last,s.account
+            """, r => (Account: r.GetInt64(0), Limit: r.GetInt32(1)), p => p.AddWithValue("$last", lastAccount), ct);
+        foreach (var owner in owners)
+        {
+            var busy = running.Where(j => j.Account == owner.Account).ToArray();
+            var free = Math.Min(owner.Limit - busy.Length, MaxConcurrency - running.Count - result.Count);
+            if (free <= 0)
+            {
+                continue;
+            }
+            // 沿 render_dispatch 取少量候选, 不对整库计算优先级并排序。
+            var candidates = await db.QueryListAsync(PendingMedia + """
+
+                AND r.account=$account AND s.account=$account ORDER BY r.done,r.asset LIMIT 32
+                """, ReadJob, p =>
+            {
+                p.AddWithValue("$model", ClipModel.Model);
+                p.AddWithValue("$account", owner.Account);
+            }, ct);
+            // 已有隐私检测在运行时, 给已通过检测的缩略图留出机会。
+            var thumbnail = busy.Any(j => j.Flags == 128) && !busy.Any(j => j.Flags == 1);
+            result.AddRange(candidates.Where(j => !busy.Any(b => b.Source == j.Source && b.Key == j.Key))
+                .OrderByDescending(j => thumbnail && j.Flags == 1).ThenByDescending(j => j.Flags == 128).Take(free));
+            if (running.Count + result.Count == MaxConcurrency)
+            {
+                break;
+            }
+        }
+        return result;
+    }
 
     /// <summary>
     /// 优先生成缩略图, 文字识别失败不影响其它派生数据
@@ -117,7 +196,8 @@ internal sealed partial class PhotoStore
               done=done|$flags|(CASE WHEN NOT $hd AND $bytes IS NOT NULL THEN 1 ELSE 0 END) WHERE asset IN (
                 SELECT a.asset_id FROM assets a JOIN sources s ON s.id=a.source LEFT JOIN preferences p ON p.account=s.account
                 WHERE s.account=$account AND s.expires>unixepoch('subsec')*1000 AND a.source=$source AND a.fingerprint=$key
-                AND ($flags=0 OR (s.derive=1 AND coalesce(p.paused,0)=0 AND ($flags & ~(1|CASE WHEN a.video THEN 0 ELSE coalesce(p.flags,0) END))=0)))
+                AND ($flags=0 OR (s.derive=1 AND coalesce(p.paused,0)=0 AND ($flags & ~(1|CASE WHEN a.video THEN 0 ELSE coalesce(p.flags,0) END))=0
+                  AND EXISTS(SELECT 1 FROM privacy_scope v WHERE v.asset=a.asset_id AND v.state IN ('ordinary','safe')))))
             """, p =>
         {
             p.AddWithValue("$flags", job.Flags);
@@ -151,7 +231,7 @@ internal sealed partial class PhotoStore
         """, p => p.AddWithValue("$account", account), ct);
 
     /// <summary>
-    /// 查询分阶段进度或调整个人后台处理项目, 单独暂停和恢复时保留分析选项与缓存
+    /// 查询分阶段进度或调整个人后台处理项目, 仅暂停或改变并发时保留其他选项与缓存
     /// </summary>
     /// <param name="account">登录账号</param>
     /// <param name="input">仅查询时为空</param>
@@ -159,6 +239,8 @@ internal sealed partial class PhotoStore
     /// <returns>状态和个人占用量</returns>
     internal async Task<JsonObject> SettingsAsync(long account, JsonObject? input, CancellationToken ct)
     {
+        var media = ReadLimit(input, "concurrency");
+        var scan = ReadLimit(input, "scanConcurrency");
         if (input is { Count: 1 } && input["paused"]?.GetValue<bool>() is bool paused)
         {
             await db.ExecuteWriteAsync("""
@@ -168,6 +250,15 @@ internal sealed partial class PhotoStore
             {
                 p.AddWithValue("$account", account);
                 p.AddWithValue("$paused", paused);
+            }, ct);
+        }
+        else if (input is { Count: > 0 } && input.All(pair => pair.Key is "concurrency" or "scanConcurrency"))
+        {
+            await db.ExecuteWriteAsync(SaveLimits, p =>
+            {
+                p.AddWithValue("$account", account);
+                p.AddWithValue("$media", (object?)media ?? DBNull.Value);
+                p.AddWithValue("$scan", (object?)scan ?? DBNull.Value);
             }, ct);
         }
         else if (input is not null)
@@ -197,10 +288,12 @@ internal sealed partial class PhotoStore
                 ON CONFLICT(account) DO UPDATE SET paused=coalesce($paused,preferences.paused),flags=$flags,quota=$quota;
                 UPDATE renders SET thumb=NULL,preview=NULL,done=done&~1,retry=0,failures=0
                  WHERE $reset AND asset IN (SELECT asset_id FROM assets JOIN sources ON id=source WHERE account=$account);
-                """, p =>
+                """ + SaveLimits, p =>
             {
                 p.AddWithValue("$account", account);
                 p.AddWithValue("$flags", flags);
+                p.AddWithValue("$media", (object?)media ?? DBNull.Value);
+                p.AddWithValue("$scan", (object?)scan ?? DBNull.Value);
                 p.AddWithValue("$paused", (object?)input["paused"]?.GetValue<bool>() ?? DBNull.Value);
                 p.AddWithValue("$retry", input["retry"]?.GetValue<bool>() ?? false);
                 p.AddWithValue("$reset", input["reset"]?.GetValue<bool>() ?? false);
@@ -229,13 +322,16 @@ internal sealed partial class PhotoStore
              JOIN privacy_scope v ON v.asset=r.asset LEFT JOIN privacy_options po ON po.account=s.account
              LEFT JOIN semantic_settings o ON o.account=s.account AND o.model=$model
              LEFT JOIN semantic_retries q ON q.asset=r.asset AND q.owner=o.account
-             WHERE s.account=$account AND s.derive=1 AND s.expires>unixepoch('subsec')*1000 AND a.fingerprint IS NOT NULL)
+             WHERE s.account=$account AND s.derive=1 AND s.expires>unixepoch('subsec')*1000 AND a.fingerprint IS NOT NULL),
+            coalesce(l.media,2),coalesce(l.scan,2)
             FROM (SELECT $account AS id) u LEFT JOIN preferences p ON p.account=u.id
+            LEFT JOIN processing_limits l ON l.account=u.id
             """, r =>
         {
             var result = new JsonObject
             {
-                ["paused"] = r.GetBoolean(0), ["flags"] = r.GetInt64(1), ["quota"] = r.GetInt64(2), ["bytes"] = r.GetInt64(3)
+                ["paused"] = r.GetBoolean(0), ["flags"] = r.GetInt64(1), ["quota"] = r.GetInt64(2), ["bytes"] = r.GetInt64(3),
+                ["concurrency"] = r.GetInt64(5), ["scanConcurrency"] = r.GetInt64(6)
             };
             foreach (var entry in JsonNode.Parse(r.GetString(4))!.AsObject())
             {
@@ -249,4 +345,50 @@ internal sealed partial class PhotoStore
         }, ct))!;
         return state;
     }
+
+    /// <summary>
+    /// 单项并发上限, 控制目录读取和媒体解码资源占用
+    /// </summary>
+    internal const int MaxConcurrency = 4;
+
+    /// <summary>
+    /// 仅更新明确提供的上限, 完整保存时与原有设置同事务提交
+    /// </summary>
+    private const string SaveLimits = """
+        INSERT INTO processing_limits(account,media,scan)
+          SELECT $account,coalesce($media,2),coalesce($scan,2) WHERE $media IS NOT NULL OR $scan IS NOT NULL
+          ON CONFLICT(account) DO UPDATE SET media=coalesce($media,processing_limits.media),scan=coalesce($scan,processing_limits.scan);
+        """;
+
+    /// <summary>
+    /// 仅接受整数上限, 未传入时保留现值
+    /// </summary>
+    /// <param name="input">设置请求, 仅查询时为空</param>
+    /// <param name="key">要检查的并发字段</param>
+    /// <returns>合法的并发数或空</returns>
+    /// <exception cref="ArgumentException">显式传入空值, 非整数或超过范围时抛出</exception>
+    private static int? ReadLimit(JsonObject? input, string key)
+    {
+        if (input is null || !input.TryGetPropertyValue(key, out var node))
+        {
+            return null;
+        }
+        if (node is not JsonValue value || !value.TryGetValue<int>(out var limit) || limit is < 1 or > MaxConcurrency)
+        {
+            throw new ArgumentException();
+        }
+        return limit;
+    }
+
+    /// <summary>
+    /// 领取新批次时仅查询当前账号的并发上限, 不扫描媒体统计
+    /// </summary>
+    /// <param name="account">当前任务的拥有账号</param>
+    /// <param name="ct">取消信号</param>
+    /// <returns>媒体和目录并发数, 未设置的账号各为二</returns>
+    internal Task<(int Media, int Scan)> ReadConcurrencyAsync(long account, CancellationToken ct) =>
+        db.QuerySingleOrDefaultAsync("""
+            SELECT coalesce(l.media,2),coalesce(l.scan,2) FROM (SELECT $account AS id) u
+            LEFT JOIN processing_limits l ON l.account=u.id
+            """, r => (r.GetInt32(0), r.GetInt32(1)), p => p.AddWithValue("$account", account), ct);
 }

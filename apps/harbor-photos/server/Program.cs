@@ -318,6 +318,35 @@ internal sealed class PhotoWorker(PhotoStore store, SourceClient sources, ILogge
     }
 
     /// <summary>
+    /// 按账号上限并行读取各目录的完整快照, 离线目录独立退避, 限流和取消中止整个批次
+    /// </summary>
+    /// <param name="store">保存失败租约与重试时间的私库</param>
+    /// <param name="leases">本批同账号已领取的目录</param>
+    /// <param name="limit">可同时读取的目录数, 每个目录内部仍顺序分页</param>
+    /// <param name="read">读取并核验单一目录所有页面的操作</param>
+    /// <param name="ct">本轮超时或关停信号</param>
+    /// <returns>按领取顺序返回的有效快照, 失败项不参与合并</returns>
+    internal static async Task<List<ScanResult>> ReadBatchAsync(PhotoStore store, IReadOnlyList<ScanLease> leases,
+        int limit, Func<ScanLease, CancellationToken, Task<ScanResult>> read, CancellationToken ct)
+    {
+        var results = new ScanResult?[leases.Count];
+        var options = new ParallelOptions { MaxDegreeOfParallelism = limit, CancellationToken = ct };
+        await Parallel.ForEachAsync(Enumerable.Range(0, leases.Count), options, async (index, token) =>
+        {
+            var current = leases[index];
+            try
+            {
+                results[index] = await read(current, token);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or HttpRequestException or HarborSdkException { StatusCode: not 429 })
+            {
+                await store.FailAsync(current, Now, token);
+            }
+        });
+        return results.OfType<ScanResult>().ToList();
+    }
+
+    /// <summary>
     /// 每轮只处理同一账号的有界目录任务, 部分目录离线时仍允许其他目录完成
     /// </summary>
     /// <param name="stoppingToken">停止信号</param>
@@ -329,6 +358,8 @@ internal sealed class PhotoWorker(PhotoStore store, SourceClient sources, ILogge
         do
         {
             ScanLease? lease = null;
+            var due = new List<ScanLease>();
+            var limit = 1;
             using var batch = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
             batch.CancelAfter(TimeSpan.FromSeconds(25));
             try
@@ -342,6 +373,15 @@ internal sealed class PhotoWorker(PhotoStore store, SourceClient sources, ILogge
                 if (!await sdk.RunLowPriorityBatchAsync(async token =>
                 {
                     lease = await store.ClaimAsync(Now, token);
+                    if (lease is not null)
+                    {
+                        due.Add(lease);
+                        limit = (await store.ReadConcurrencyAsync(lease.Account, token)).Scan;
+                        if (limit > 1)
+                        {
+                            due.AddRange(await store.ClaimPeersAsync(lease, Now, token, limit - 1));
+                        }
+                    }
                 }, batch.Token))
                 {
                     continue;
@@ -349,22 +389,25 @@ internal sealed class PhotoWorker(PhotoStore store, SourceClient sources, ILogge
                 if (lease is not null)
                 {
                     await ReportAsync("running", batch.Token);
-                    var primary = await ReadScanAsync(lease, batch.Token);
-                    var scans = new List<ScanResult> { primary };
-                    if (primary.Files.Count > 0 || primary.Removed is not { Count: 0 })
+                    var scans = await ReadBatchAsync(store, due, limit, ReadScanAsync, batch.Token);
+                    if (scans.Count == 0)
                     {
-                        var peers = await store.ClaimPeersAsync(lease, Now, batch.Token);
-                        foreach (var peer in peers)
+                        await ReportAsync("failed", batch.Token);
+                        continue;
+                    }
+                    if (scans.Any(scan => scan.Files.Count > 0 || scan.Removed is not { Count: 0 }))
+                    {
+                        // 完整合并之前补查其余目录, 不把用户跨根移动误判为删除后重新添加。
+                        List<ScanLease> peers = [];
+                        if (!await sdk.RunLowPriorityBatchAsync(async token =>
                         {
-                            try
-                            {
-                                scans.Add(await ReadScanAsync(peer, batch.Token));
-                            }
-                            catch (Exception ex) when (ex is IOException or HarborSdkException { StatusCode: not 429 })
-                            {
-                                await store.FailAsync(peer, Now, batch.Token);
-                            }
+                            peers = await store.ClaimPeersAsync(lease, Now, token);
+                        }, batch.Token))
+                        {
+                            await ReportAsync("cancelled", batch.Token);
+                            continue;
                         }
+                        scans.AddRange(await ReadBatchAsync(store, peers, limit, ReadScanAsync, batch.Token));
                     }
                     await sources.SynchronizeAsync(store, batch.Token);
                     var completed = await store.CommitScansAsync(scans, Now, batch.Token, sdk);
