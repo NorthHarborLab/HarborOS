@@ -38,6 +38,46 @@ const server = createServer(async (req, res) => {
   };
   actions.push(path);
   switch (path) {
+    case "/tickets/issue":
+      assert.equal(req.headers["x-harbor-trace-id"], "photos-test");
+      assert.deepEqual(body.allowedTools, ["media.search"]);
+      assert.equal(body.maxCalls, 1);
+      assert.equal(body.ttlSeconds, 120);
+      assert.match(body.batchId, /^photos-[a-f0-9]{32}$/);
+      return json({
+        ticketId: "photos-ticket",
+        batchId: body.batchId,
+        signedToken: "test-signature",
+        allowedTools: body.allowedTools,
+        scopeJson: body.scopeJson,
+        maxCalls: 1,
+        expiresAtMs: Date.now() + 120000,
+      });
+    case "/mcp/rpc":
+      assert.equal(req.headers["x-harbor-trace-id"], "photos-test");
+      assert.equal(req.headers["x-harbor-mcp-ticket"], "test-signature");
+      assert.equal(body.method, "tools/call");
+      assert.equal(body.params.name, "media.search");
+      assert.equal(body.params.arguments.provider, "harbor-photos");
+      if (body.params.arguments.query === "denied") {
+        return json({
+          jsonrpc: "2.0",
+          id: body.id,
+          error: {
+            code: -32001,
+            message: "MCP tool call denied",
+            errorCode: "access_denied",
+          },
+        });
+      }
+      assert.deepEqual(body.params.arguments, { provider: "harbor-photos", query: "旅行" });
+      return json({
+        jsonrpc: "2.0",
+        id: body.id,
+        result: {
+          content: [{ type: "text", text: JSON.stringify({ reference: "a".repeat(32) }) }],
+        },
+      });
     case "/workspaces":
       if (req.method === "GET") return json({ items: workspaces });
       if (body.rootPath === cwd) return json(workspace);
@@ -183,9 +223,10 @@ const server = createServer(async (req, res) => {
       throw Error(path);
   }
 });
-function call(path, body, status = 200, account = "1") {
+function call(path, body, status = 200, account = "1", trace = true) {
   return new Promise((ok, fail) => {
     const headers = account ? { "X-Harbor-Account-Id": account } : {};
+    if (path === "/photos/search" && trace) headers["X-Harbor-Trace-Id"] = "photos-test";
     if (path.startsWith("/libraries/")) headers["X-Harbor-Trace-Id"] = "library-test";
     const out = request(
       { socketPath: app, method: body ? "POST" : "GET", path, headers },
@@ -223,7 +264,7 @@ async function start() {
     stdio: "inherit",
   });
   for (let i = 0; i < 100 && !existsSync(app); i++) await delay(25);
-  assert.equal((await call("/status")).version, "1.0.0");
+  assert.equal((await call("/status")).version, "1.2.0");
 }
 async function stop() {
   if (child?.exitCode === null && child.kill()) await once(child, "exit");
@@ -241,6 +282,16 @@ try {
   await once(server, "listening");
   await start();
   await call("/status", null, 401, "");
+  const search = "/photos/search";
+  await call(search, { query: "旅行" }, 401, "");
+  await call(search, { query: "旅行" }, 401, "1", false);
+  await call(search, { query: "旅行", provider: "other" }, 400);
+  await call(search, { query: "a".repeat(121) }, 400);
+  await call(search, { query: "  " }, 400);
+  assert.deepEqual(actions, []);
+  assert.deepEqual(await call(search, { query: " 旅行 " }), { reference: "a".repeat(32) });
+  await call(search, { query: "denied" }, 403);
+  assert.deepEqual(actions, ["/tickets/issue", "/mcp/rpc", "/tickets/issue", "/mcp/rpc"]);
   assert.equal((await call("/engines")).engines.length, 3);
   assert.equal((await call("/engines?engine=custom")).models[0].id, "model");
   assert.equal((await call("/projects", workspace)).id, "w");
@@ -351,7 +402,7 @@ try {
   assert.deepEqual(await call("/libraries/development/roots", null, 200, "2"), []);
   assert.deepEqual(await call("/libraries/work/roots", null, 200, "2"), []);
   console.log(
-    "Native UDS smoke passed: libraries, projects, models, Git, files, checkpoints, lock, reviews, stream, queue, interrupt, CLI, PTY, preview, reporting and restart",
+    "Native UDS smoke passed: Photos search, libraries, projects, models, Git, files, checkpoints, lock, reviews, stream, queue, interrupt, CLI, PTY, preview, reporting and restart",
   );
 } finally {
   await stop();

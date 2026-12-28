@@ -1,12 +1,29 @@
+import { matches, stacks, representative } from "./discover";
 import type { Album, Asset } from "./library";
 
-export type Kind = "manual" | "person" | "scene" | "place" | "folder" | "favorite" | "tag";
+export type Kind =
+  | "manual"
+  | "person"
+  | "scene"
+  | "place"
+  | "folder"
+  | "favorite"
+  | "tag"
+  | "similar";
 export interface Group extends Album {
   kind: Kind;
   items: Asset[];
+  image?: Asset;
+  crop?: [number, number, number, number];
+  parent?: string;
 }
 
-export function groupsOf(items: Asset[], albums: Album[], t: (zh: string, en: string) => string) {
+export function groupsOf(
+  items: Asset[],
+  albums: Album[],
+  t: (zh: string, en: string) => string,
+  zone = "UTC",
+) {
   const groups = new Map<string, Group>();
   const scenes: Record<string, string> = {
     night: t("暗光", "Low light"),
@@ -25,45 +42,64 @@ export function groupsOf(items: Asset[], albums: Album[], t: (zh: string, en: st
     return entry;
   }
   const rules = albums.filter((a) => a.rule);
-  for (const album of albums) group("manual", album.id, album.name).rule = album.rule;
+  for (const album of albums) Object.assign(group("manual", album.id, album.name), album);
   let unnamed = 0;
   for (const asset of items) {
     if (asset.path && asset.source) {
       const folder = asset.path.slice(0, Math.max(0, asset.path.lastIndexOf("/")));
-      group("folder", asset.source + "/" + folder, folder || t("根目录", "Root")).items.push(asset);
+      const parts = folder.split("/");
+      let parent: string | undefined;
+      let path = "";
+      for (const part of parts) {
+        path = path ? path + "/" + part : part;
+        const entry = group("folder", asset.source + "/" + path, part || t("根目录", "Root"));
+        entry.parent = parent;
+        entry.items.push(asset);
+        parent = entry.id;
+      }
     }
     if (asset.favorite) group("favorite", "favorites", t("收藏", "Favorites")).items.push(asset);
     for (const tag of asset.tags ?? []) group("tag", tag, tag).items.push(asset);
     for (const album of rules) {
-      const text = [
-        asset.path,
-        asset.scene,
-        scenes[asset.scene ?? ""],
-        asset.place,
-        ...asset.people.map((p) => p.name),
-        ...(asset.tags ?? []),
-      ]
-        .join(" ")
-        .toLowerCase();
-      if (
-        album
-          .rule!.toLowerCase()
-          .split(/\s+/)
-          .every((q) => (q === "★" ? asset.favorite : text.includes(q)))
-      )
-        groups.get("manual" + album.id)?.items.push(asset);
+      if (matches(asset, album.rule!, zone)) groups.get("manual" + album.id)?.items.push(asset);
     }
     for (const id of asset.albums) groups.get("manual" + id)?.items.push(asset);
+    for (const id of asset.covers ?? []) {
+      const book = groups.get("manual" + id);
+      if (book && asset.albums.includes(id)) book.image = asset;
+    }
     for (const person of asset.people) {
       const name =
         person.name ??
         groups.get("person" + person.id)?.name ??
         t("未命名人物 ", "Person ") + ++unnamed;
-      group("person", person.id, name).items.push(asset);
+      const entry = group("person", person.id, name);
+      if (entry.items.at(-1) !== asset) entry.items.push(asset);
+      if (person.cover || !entry.image) {
+        entry.image = asset;
+        entry.crop = person.crop;
+      }
     }
     if (asset.scene)
       group("scene", asset.scene, scenes[asset.scene] ?? asset.scene).items.push(asset);
-    if (asset.place) group("place", asset.place, asset.place).items.push(asset);
+    if (asset.place) group("place", asset.place, asset.placeName || asset.place).items.push(asset);
+  }
+  for (const batch of stacks(items)) {
+    const first = batch[0]!;
+    const g = group(
+      "similar",
+      first.source + first.key,
+      t("相似照片", "Similar photos") + " " + (first.path.split("/").pop() ?? ""),
+    );
+    g.items = batch;
+    g.image = representative(batch);
+  }
+  for (const g of groups.values()) {
+    if (g.order === "oldest") g.items.reverse();
+    if (g.order === "name") g.items.sort((a, b) => a.path.localeCompare(b.path));
+    if (g.order === "rating")
+      g.items.sort((a, b) => (b.detail?.rating ?? 0) - (a.detail?.rating ?? 0));
+    g.image ??= g.items[0];
   }
   return [...groups.values()];
 }

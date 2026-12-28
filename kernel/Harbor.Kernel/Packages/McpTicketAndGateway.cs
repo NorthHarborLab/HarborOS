@@ -228,7 +228,7 @@ internal sealed class McpTicketManager
         }
 
         var toolPermitted = allowedTools.Contains(toolName, StringComparer.Ordinal)
-            || allowedTools.Contains("*", StringComparer.Ordinal);
+            || toolName != "media.search" && allowedTools.Contains("*", StringComparer.Ordinal);
         if (!toolPermitted)
         {
             return new McpTicketValidationResult(false, "tool_not_allowed", row.TicketId, row.BatchId, row.AccountId, row.AppId);
@@ -1107,6 +1107,10 @@ internal sealed class McpStaticGateway(
             "读取受控工作区内的 UTF-8 文本文件内容",
             """{"type":"object","required":["path"],"properties":{"path":{"type":"string"}}}"""),
         new(
+            "media.search",
+            "使用当前账号的媒体服务检索并返回临时结果引用",
+            """{"type":"object","required":["provider","query"],"properties":{"provider":{"type":"string"},"query":{"type":"string","minLength":1,"maxLength":120}},"additionalProperties":false}"""),
+        new(
             "secrets.proxy",
             "通过不透明出站密钥代理发起外部 HTTP 请求并对返回内容执行强制脱敏",
             """{"type":"object","required":["method","url"],"properties":{"method":{"type":"string"},"url":{"type":"string"},"headers":{"type":"object"},"body":{"type":"string"},"contentType":{"type":"string"}}}"""),
@@ -1121,6 +1125,7 @@ internal sealed class McpStaticGateway(
     /// <param name="pulseProvider">宿主机脉冲采样委托</param>
     /// <param name="workspaceDirectory">受控工作区根目录</param>
     /// <param name="ct">取消令牌</param>
+    /// <param name="mediaSearch">仅在持有在途用户身份的受控网关提供媒体搜索回调</param>
     /// <returns>JSON-RPC 2.0 响应对象</returns>
     internal async Task<HarborSdkMcpRpcResponse> HandleRpcAsync(
         HarborSdkMcpRpcRequest request,
@@ -1128,7 +1133,8 @@ internal sealed class McpStaticGateway(
         string callerAppId,
         Func<CancellationToken, Task<HarborSdkHostPulseResponse>> pulseProvider,
         string workspaceDirectory,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Func<long, string, JsonObject?, CancellationToken, Task<string>>? mediaSearch = null)
     {
         var id = string.IsNullOrEmpty(request.Id) ? "0" : request.Id;
         if (!string.Equals(request.Jsonrpc, "2.0", StringComparison.Ordinal))
@@ -1182,7 +1188,9 @@ internal sealed class McpStaticGateway(
 
                 var allowAll = inspection.AllowedTools.Contains("*", StringComparer.Ordinal);
                 var visible = StaticToolCatalog
-                    .Where(tool => allowAll || inspection.AllowedTools.Contains(tool.Name, StringComparer.Ordinal))
+                    .Where(tool => tool.Name == "media.search"
+                        ? mediaSearch is not null && inspection.AllowedTools.Contains(tool.Name, StringComparer.Ordinal)
+                        : allowAll || inspection.AllowedTools.Contains(tool.Name, StringComparer.Ordinal))
                     .ToArray();
                 var listResult = new HarborSdkMcpToolsListResult(visible);
                 var node = JsonSerializer.SerializeToNode(listResult, KernelJsonContext.Default.HarborSdkMcpToolsListResult);
@@ -1213,7 +1221,9 @@ internal sealed class McpStaticGateway(
 
                 try
                 {
-                    var textResult = await ExecuteStaticToolAsync(
+                    var textResult = toolName == "media.search"
+                        ? await (mediaSearch ?? throw new UnauthorizedAccessException())(validation.AccountId, validation.TicketId ?? throw new UnauthorizedAccessException(), arguments, ct)
+                        : await ExecuteStaticToolAsync(
                         toolName,
                         arguments,
                         callerAppId,

@@ -118,6 +118,7 @@ internal sealed partial class CoreApi
         }
         var writable = (body["writable"] ?? body["canWrite"])?.ToString() == "true";
         path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        var newFile = false;
         HostFileEntryItem entry;
         try
         {
@@ -130,6 +131,7 @@ internal sealed partial class CoreApi
             {
                 return Error(403, "path_forbidden");
             }
+            newFile = true;
             entry = parent with { Name = Path.GetFileName(path), Path = path, SizeBytes = 0, EntryKind = "file" };
         }
         if (entry.EntryKind == "symlink" || writable && (!entry.Writable || ProtectedDatabase(path)))
@@ -147,14 +149,14 @@ internal sealed partial class CoreApi
             var id = Guid.NewGuid().ToString("N");
             var until = Now + (long)TimeSpan.FromDays(30).TotalMilliseconds;
             var changed = await db.ExecuteWriteAsync("""
-                INSERT INTO source_grants(id,account_id,linux_uid,app_id,root,expires_at_ms,allow_preview,allow_media,derive,large_video)
-                SELECT $id,$account,$uid,$app,$root,$until,$preview,$media,$derive,$large FROM installed_apps i
+                INSERT INTO source_grants(id,account_id,linux_uid,app_id,root,expires_at_ms,allow_preview,allow_media,derive,large_video,allow_publish)
+                SELECT $id,$account,$uid,$app,$root,$until,$preview,$media,$derive,$large,$publish FROM installed_apps i
                 JOIN app_capability_grants c ON c.app_id=i.app_id AND c.capability='service.local-files.sources'
                 WHERE i.app_id=$app AND i.enabled=1 AND EXISTS
                     (SELECT 1 FROM installed_apps WHERE app_id='local-files' AND enabled=1)
                 ON CONFLICT(account_id,app_id,root) DO UPDATE SET
                     id=excluded.id,linux_uid=excluded.linux_uid,expires_at_ms=excluded.expires_at_ms,allow_preview=excluded.allow_preview,
-                    allow_media=excluded.allow_media,derive=excluded.derive,large_video=excluded.large_video
+                    allow_media=excluded.allow_media,derive=excluded.derive,large_video=excluded.large_video,allow_publish=excluded.allow_publish
                 """, p =>
             {
                 p.AddWithValue("$id", id);
@@ -168,6 +170,8 @@ internal sealed partial class CoreApi
                 var media = preview && body["media"]?.GetValue<bool>() == true;
                 p.AddWithValue("$media", media);
                 p.AddWithValue("$derive", media && body["derive"]?.GetValue<bool>() == true);
+                p.AddWithValue("$publish", media && body["derive"]?.GetValue<bool>() == true &&
+                    body["allowPublish"]?.GetValue<bool>() == true && ExternalTransfers.Origin(options) is not null);
                 p.AddWithValue("$large", media && body["largeVideo"]?.GetValue<bool>() == true);
             }, Ct);
             if (changed != 1)
@@ -191,7 +195,7 @@ internal sealed partial class CoreApi
         }
         var expires = Now + 3600000;
         var token = context.RequestServices.GetRequiredService<FileGrantStore>().Issue(new(app, User.Profile.Id, ActorUid,
-            AccountHome, entry.Path, entry.EntryKind == "directory", writable, expires));
+            AccountHome, entry.Path, entry.EntryKind == "directory", writable, expires, newFile));
         return Json(new() { ["path"] = entry.Path, ["token"] = token, ["grantToken"] = token, ["name"] = entry.Name, ["isDirectory"] = entry.EntryKind == "directory",
             ["canWrite"] = writable, ["sizeBytes"] = entry.SizeBytes, ["expiresAtMs"] = expires });
     }

@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+
 namespace Harbor.Files.Server;
 
 /// <summary>
@@ -6,9 +9,55 @@ namespace Harbor.Files.Server;
 internal sealed partial class HostLocalFileExecutor
 {
     /// <summary>
+    /// 不可变的通用过滤规则, 目录规则仅在本次请求中追加
+    /// </summary>
+    private static readonly GitIgnoreMatcher DefaultSourceRules = GitIgnoreMatcher.Parse(GitIgnoreMatcher.DefaultIgnoreRulesText);
+
+    /// <summary>
     /// 按规范根路径保存有限的指纹定位表, 不缓存任何可见性判断或媒体正文
     /// </summary>
     private static readonly Dictionary<string, Dictionary<string, string>> Locations = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// 以设备, 节点号和创建时刻标识物理对象, 不暴露原始设备号或额外读取文件正文
+    /// </summary>
+    /// <param name="stat">固定对象的真实元数据</param>
+    /// <returns>当前对象的标识, 文件系统不支持创建时间时为空</returns>
+    private static string? PhysicalId(LinuxFileNode.Metadata stat) =>
+        (stat.Mask & 0x900) == 0x900
+            ? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
+                $"{stat.DeviceMajor}/{stat.DeviceMinor}/{stat.Inode}/{stat.Birth}/{stat.BirthNanos}")))
+            : null;
+
+    /// <summary>
+    /// 构造版本指纹的输入, 保留纳秒级元数据以区分同名同大小的连续覆盖
+    /// </summary>
+    /// <param name="relative">已通过过滤的相对路径</param>
+    /// <param name="stat">已固定的文件信息</param>
+    /// <returns>目录清单记录</returns>
+    private static JsonObject MetadataRow(string relative, LinuxFileNode.Metadata stat) => new()
+    {
+        ["path"] = relative, ["size"] = stat.Size,
+        ["modified"] = DateTimeOffset.FromUnixTimeSeconds(stat.Modified).UtcTicks + stat.ModifiedNanos / 100,
+        ["identity"] = PhysicalId(stat), ["changed"] = $"{stat.Changed * 1000 + stat.ChangedNanos / 1000000}/{stat.ChangedNanos}/{stat.ModifiedNanos}"
+    };
+
+    /// <summary>
+    /// 根据文件描述符重新核对版本, 只从核验通过的同一节点打开原件
+    /// </summary>
+    /// <param name="path">已核验的真实文件路径</param>
+    /// <param name="relative">委托目录内的相对路径</param>
+    /// <param name="key">请求版本指纹</param>
+    /// <returns>绑定原节点的可读流</returns>
+    private static FileStream OpenVersion(string path, string relative, string key)
+    {
+        using var node = new LinuxFileNode(path);
+        if (!node.Regular || node.Stat.Links != 1 || FileIndex.Fingerprint(MetadataRow(relative, node.Stat)) != key)
+        {
+            throw Denied();
+        }
+        return File.OpenRead(node.Reference);
+    }
 
     /// <summary>
     /// 定位后沿目录逐段复核排除规则并用固定描述符核对版本, 禁止信任旧快照
@@ -16,8 +65,10 @@ internal sealed partial class HostLocalFileExecutor
     /// <param name="root">委托目录</param>
     /// <param name="key">版本指纹</param>
     /// <param name="ct">请求取消令牌</param>
+    /// <param name="ruleCache">限同一分页请求复用的目录过滤规则</param>
     /// <returns>当前仍可见的版本或空</returns>
-    internal JsonObject? ResolveVersion(string root, string key, CancellationToken ct)
+    internal JsonObject? ResolveVersion(string root, string key, CancellationToken ct,
+        Dictionary<string, GitIgnoreMatcher>? ruleCache = null)
     {
         ct.ThrowIfCancellationRequested();
         try
@@ -52,12 +103,24 @@ internal sealed partial class HostLocalFileExecutor
                 }
             }
             var full = Check(Path.Combine(root, relative), false);
-            using var stream = OpenRead(full);
-            var rules = GitIgnoreMatcher.Parse(GitIgnoreMatcher.DefaultIgnoreRulesText);
+            using var node = new LinuxFileNode(full);
+            if (!node.Regular || node.Stat.Links != 1 || LinuxFileNode.Access(node.Reference, 4) != 0)
+            {
+                return null;
+            }
+            var rules = DefaultSourceRules;
             var current = root;
             foreach (var name in relative.Split('/'))
             {
-                rules = rules.ExtendForDirectory(current, Path.GetRelativePath(root, current), true);
+                if (ruleCache is null || !ruleCache.TryGetValue(current, out var cached))
+                {
+                    rules = rules.ExtendForDirectory(current, Path.GetRelativePath(root, current), true);
+                    ruleCache?.TryAdd(current, rules);
+                }
+                else
+                {
+                    rules = cached;
+                }
                 current = Check(Path.Combine(current, name), false);
                 if (name.StartsWith('.') || rules.IsSubtreeExcluded ||
                     rules.IsIgnored(Path.GetRelativePath(root, current), current != full))
@@ -65,11 +128,7 @@ internal sealed partial class HostLocalFileExecutor
                     return null;
                 }
             }
-            var row = new JsonObject
-            {
-                ["path"] = relative, ["size"] = stream.Length,
-                ["modified"] = File.GetLastWriteTimeUtc(stream.SafeFileHandle).Ticks
-            };
+            var row = MetadataRow(relative, node.Stat);
             return FileIndex.Fingerprint(row) == key ? row : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FileFault)
@@ -90,7 +149,7 @@ internal sealed partial class HostLocalFileExecutor
         var file = ResolveVersion(root, key, ct)
             ?? throw Denied();
         var path = Path.Combine(root, file["path"]!.GetValue<string>());
-        using var stream = OpenRead(path);
+        using var stream = OpenVersion(path, file["path"]!.GetValue<string>(), key);
         var size = stream.Length;
         if (size is < 8 or > 4194304 || size != file["size"]!.GetValue<long>() ||
             File.GetLastWriteTimeUtc(stream.SafeFileHandle).Ticks != file["modified"]!.GetValue<long>())
@@ -127,7 +186,7 @@ internal sealed partial class HostLocalFileExecutor
         var file = ResolveVersion(root, key, ct)
             ?? throw Denied();
         var path = Path.Combine(root, file["path"]!.GetValue<string>());
-        using var stream = OpenRead(path);
+        using var stream = OpenVersion(path, file["path"]!.GetValue<string>(), key);
         var size = stream.Length;
         if (size < 12 || size > 134217728 && !extended || size != file["size"]!.GetValue<long>() ||
             File.GetLastWriteTimeUtc(stream.SafeFileHandle).Ticks != file["modified"]!.GetValue<long>())
@@ -144,7 +203,15 @@ internal sealed partial class HostLocalFileExecutor
             ".gif" when header.StartsWith("GIF8"u8) => "image/gif",
             ".webm" when header.StartsWith((ReadOnlySpan<byte>)[26, 69, 223, 163]) => "video/webm",
             ".mp4" or ".m4v" or ".mov" when header[4..].StartsWith("ftyp"u8) => "video/mp4",
-            ".avif" when header[4..].StartsWith("ftypavif"u8) => "image/avif",
+            ".avif" when header[4..].StartsWith("ftypavif"u8) || header[4..].StartsWith("ftypavis"u8) => "image/avif",
+            ".heif" or ".heic" when header[4..].StartsWith("ftyp"u8) &&
+                (header[8..].StartsWith("hei"u8) || header[8..].StartsWith("hev"u8) ||
+                 header[8..].StartsWith("mif1"u8) || header[8..].StartsWith("msf1"u8)) => "image/heif",
+            ".tiff" or ".tif" or ".dng" or ".nef" or ".arw" or ".cr2" when
+                header.StartsWith((ReadOnlySpan<byte>)[73, 73, 42, 0]) ||
+                header.StartsWith((ReadOnlySpan<byte>)[77, 77, 0, 42]) => "image/tiff",
+            ".avi" when header.StartsWith("RIFF"u8) && header[8..].StartsWith("AVI "u8) => "video/x-msvideo",
+            ".mkv" when header.StartsWith((ReadOnlySpan<byte>)[26, 69, 223, 163]) => "video/x-matroska",
             _ => throw Denied()
         };
         if (size > 134217728 && !mime.StartsWith("video/", StringComparison.Ordinal))
@@ -153,6 +220,10 @@ internal sealed partial class HostLocalFileExecutor
         }
         if (part == "info")
         {
+            if (ResolveVersion(root, key, ct) is null)
+            {
+                throw Denied();
+            }
             return FileApi.Json(new JsonObject { ["name"] = Path.GetFileName(path), ["size"] = size, ["type"] = mime });
         }
         const int limit = 1048576;
@@ -200,8 +271,11 @@ internal sealed partial class HostLocalFileExecutor
         }
         var pending = new Stack<(string Directory, GitIgnoreMatcher Matcher)>();
         pending.Push((root, GitIgnoreMatcher.Parse(GitIgnoreMatcher.DefaultIgnoreRulesText)));
-        var remaining = 32768;
-        var bytes = 6000000;
+        using var pinned = PinDirectory(root);
+        result["volume"] = PhysicalId(pinned.Stat);
+        // 授权树遍历和网络响应独立限额, 禁止在达到上限时发布残缺快照
+        var remaining = 262144;
+        var bytes = 96 * 1024 * 1024;
         while (pending.TryPop(out var item))
         {
             ct.ThrowIfCancellationRequested();
@@ -210,12 +284,17 @@ internal sealed partial class HostLocalFileExecutor
             {
                 continue;
             }
-            foreach (var child in Children(item.Directory))
+            foreach (var path in ChildPaths(item.Directory))
             {
                 ct.ThrowIfCancellationRequested();
-                var relative = Path.GetRelativePath(root, child.Path);
-                var directory = child.EntryKind == "directory";
-                bytes -= 184 + relative.Length * 6;
+                if (Path.GetFileName(path).StartsWith('.') || PrivatePath(path) || IsPrivacyExcluded(path))
+                {
+                    continue;
+                }
+                using var child = new LinuxFileNode(path);
+                var relative = Path.GetRelativePath(root, path);
+                var directory = child.Directory;
+                bytes -= 320 + relative.Length * 6;
                 if (--remaining < 0 || bytes < 0)
                 {
                     throw new FileFault(413, "source_too_large", "请授权较小的目录");
@@ -226,23 +305,24 @@ internal sealed partial class HostLocalFileExecutor
                 }
                 if (directory)
                 {
-                    pending.Push((child.Path, rules));
+                    pending.Push((path, rules));
                 }
-                else if (child.EntryKind == "file")
+                else if (child.Regular && child.Stat.Links == 1 && LinuxFileNode.Access(child.Reference, 4) == 0)
                 {
-                    files.Add((JsonNode)new JsonObject
-                    {
-                        ["path"] = relative,
-                        ["size"] = child.SizeBytes,
-                        ["modified"] = child.ModifiedAt.UtcTicks
-                    });
+                    files.Add((JsonNode)MetadataRow(relative, child.Stat));
                 }
             }
+        }
+        using var current = PinDirectory(root);
+        if (PhysicalId(current.Stat) != PhysicalId(pinned.Stat))
+        {
+            throw new IOException("目录挂载已变化");
         }
         var map = files.ToDictionary(row => FileIndex.Fingerprint(row!), row => row!["path"]!.ToString(), StringComparer.Ordinal);
         lock (Locations)
         {
-            if (Locations.Count >= 64 && !Locations.ContainsKey(root))
+            Locations.Remove(root);
+            while (Locations.Count >= 64 || Locations.Values.Sum(m => m.Count) + map.Count > 524288)
             {
                 Locations.Remove(Locations.Keys.First());
             }

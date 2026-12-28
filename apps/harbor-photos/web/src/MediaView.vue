@@ -13,9 +13,11 @@ async function limited(load: () => Promise<void>) {
 }
 </script>
 <script lang="ts" setup>
-import { computed, onMounted, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onMounted, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { ImageOff, Play, LoaderCircle, Film, LockKeyhole } from "lucide-vue-next";
 import { client, label, video, identity, useLibrary, type Media } from "./library";
+import MotionClip from "./MotionClip.vue";
+import { animation, supportsMotion } from "./motion";
 const props = defineProps<{
   item: Media;
   full?: boolean;
@@ -38,7 +40,57 @@ const library = useLibrary();
 const access = computed(() => library.access(props.item));
 const host = ref<HTMLElement>();
 const url = ref("");
+const animated = ref(false);
+const originalData = shallowRef<Blob>();
+const canAnimate = computed(
+  () =>
+    props.full &&
+    !props.original &&
+    animation(label(props.item)) &&
+    (access.value === "original" ||
+      (access.value === "shared" && "id" in props.item && props.item.download !== false)),
+);
+watch([() => props.original, () => identity(props.item), access], () => {
+  animated.value = false;
+});
 const failed = ref(false);
+const player = ref<HTMLVideoElement>();
+let issued = 0;
+let resume: { time: number; playing: boolean; speed: number } | undefined;
+let renewing = false;
+async function renew(onError = false) {
+  const videoEl = player.value;
+  const item = props.item;
+  if (!videoEl || renewing || !props.full || !video(item)) return;
+  if (performance.now() - issued < 27 * 60 * 1000) {
+    if (onError) failed.value = true;
+    return;
+  }
+  renewing = true;
+  const previous = url.value;
+  try {
+    const path = "source" in item ? item.source + "/" + item.key : "shared/" + item.id;
+    const ticket = await client.appBackend.createStreamTicket({ path: "/_playback/" + path });
+    if (!ticket.directUrl) throw Error();
+    if (url.value !== previous || player.value !== videoEl) return;
+    resume = { time: videoEl.currentTime, playing: !videoEl.paused, speed: videoEl.playbackRate };
+    issued = performance.now();
+    url.value = ticket.directUrl;
+  } catch {
+    if (url.value === previous) failed.value = true;
+  } finally {
+    renewing = false;
+  }
+}
+function restorePosition() {
+  const el = player.value;
+  if (!el || !resume) return;
+  const saved = resume;
+  resume = undefined;
+  el.currentTime = saved.time;
+  el.playbackRate = saved.speed;
+  if (saved.playing) void el.play().catch(() => undefined);
+}
 const visible = ref(!!props.full);
 const observer = new IntersectionObserver(
   (entries) => {
@@ -51,11 +103,12 @@ onMounted(() => {
 });
 onBeforeUnmount(() => observer.disconnect());
 watch(
-  [visible, access, () => props.original, () => identity(props.item)],
+  [visible, access, () => props.original || animated.value, () => identity(props.item)],
   ([show, mode], _, cleanup) => {
     const controller = new AbortController();
     cleanup(() => {
       controller.abort();
+      originalData.value = undefined;
       if (url.value.startsWith("blob:")) URL.revokeObjectURL(url.value);
       url.value = "";
     });
@@ -74,7 +127,11 @@ watch(
           const key = "source" in item ? item.source + "/" + item.key : "shared/" + item.id;
           const ticket = await client.appBackend.createStreamTicket({ path: "/_playback/" + key });
           if (!ticket.directUrl) throw new Error("ticket");
-          if (!signal.aborted) url.value = ticket.directUrl;
+          if (!signal.aborted) {
+            issued = performance.now();
+            resume = undefined;
+            url.value = ticket.directUrl;
+          }
           return;
         }
         const swap = (data: Blob) => {
@@ -82,9 +139,15 @@ watch(
           if (url.value) URL.revokeObjectURL(url.value);
           url.value = URL.createObjectURL(data);
         };
-        if ((mode === "preview" && props.full) || props.original)
-          swap(await library.blob(item, signal));
-        else {
+        if (
+          (mode === "preview" && props.full) ||
+          props.original ||
+          (canAnimate.value && animated.value)
+        ) {
+          const data = await library.blob(item, signal);
+          if (!signal.aborted && mode === "original" && props.original) originalData.value = data;
+          swap(data);
+        } else {
           swap(await library.preview(item, false, signal));
           if (props.full && !signal.aborted) swap(await library.preview(item, true, signal));
         }
@@ -130,12 +193,35 @@ watch(
         :controls="full"
         :muted="!full"
         playsinline
+        ref="player"
         preload="metadata"
-        @error="failed = true"
+        @loadedmetadata="restorePosition"
+        @timeupdate="renew()"
+        @play="renew()"
+        @seeking="renew()"
+        @error="renew(true)"
       />
       <img v-else :src="url" :style="cropStyle" :alt="label(item)" @error="failed = true" />
     </template>
     <LoaderCircle v-else-if="visible" class="spin" :size="18" />
+    <MotionClip
+      v-if="full && access === 'original' && 'source' in item && supportsMotion(item.path)"
+      :item="item"
+      :original="originalData"
+    />
+    <button
+      v-if="canAnimate"
+      class="original animate-image"
+      :aria-pressed="animated"
+      @click="animated = !animated"
+    >
+      <Play v-if="!animated" :size="16" />
+      {{
+        animated
+          ? library.t("静帧预览", "Still preview")
+          : library.t("播放动图原件", "Play original animation")
+      }}
+    </button>
     <Play
       v-if="video(item) && !full && access !== 'restricted'"
       class="play"
@@ -144,3 +230,10 @@ watch(
     />
   </span>
 </template>
+<style scoped>
+.animate-image {
+  position: absolute;
+  top: 8px;
+  left: 12px;
+}
+</style>

@@ -64,7 +64,7 @@ public sealed class PhotoStoreTests
         {
             var path = Path.Combine(root.FullName, "photos.db");
             var grants = JsonNode.Parse("""[{"id":"a","account":1,"root":"/a","expires":999999}]""")!.AsArray();
-            var files = JsonNode.Parse("""[{"path":"x.jpg","modified":3,"size":2}]""")!.AsArray();
+            var files = JsonNode.Parse("""[{"path":"x.jpg","modified":3,"size":2,"key":"version"}]""")!.AsArray();
             ScanLease old;
             using (var first = new SqliteDatabase(path))
             {

@@ -10,7 +10,8 @@ namespace Harbor.Photos.Server;
 /// <param name="Epoch">租约序号</param>
 /// <param name="Account">拥有账号</param>
 /// <param name="Cursor">最近已提交的文件游标</param>
-internal sealed record ScanLease(string Id, long Epoch, long Account, string Cursor);
+/// <param name="Volume">上次完整扫描时的目录物理标识</param>
+internal sealed record ScanLease(string Id, long Epoch, long Account, string Cursor, string? Volume = null);
 
 /// <summary>
 /// 维护相册私有目录队列和只读资产引用
@@ -62,6 +63,13 @@ internal sealed partial class PhotoStore(SqliteDatabase db)
                             END;
                             """, null, token);
                     }
+                    await tx.ExecuteAsync("""
+                        CREATE TRIGGER IF NOT EXISTS rename_path AFTER UPDATE OF path ON assets
+                        WHEN OLD.path<>NEW.path BEGIN
+                          INSERT INTO path_search(path_search,rowid,path) VALUES('delete',OLD.asset_id,OLD.path);
+                          INSERT INTO path_search(rowid,path) VALUES(NEW.asset_id,NEW.path);
+                        END;
+                        """, null, token);
                 });
                 FullText = true;
                 return;
@@ -73,7 +81,7 @@ internal sealed partial class PhotoStore(SqliteDatabase db)
                 // 运行时缺少分词能力时保留精确子串查询
             }
         }
-        await db.ExecuteWriteAsync("DROP TRIGGER IF EXISTS index_path; DROP TRIGGER IF EXISTS remove_path;");
+        await db.ExecuteWriteAsync("DROP TRIGGER IF EXISTS index_path; DROP TRIGGER IF EXISTS remove_path; DROP TRIGGER IF EXISTS rename_path;");
     }
 
     /// <summary>
@@ -106,15 +114,37 @@ internal sealed partial class PhotoStore(SqliteDatabase db)
                 }, token);
             }
             return await tx.ExecuteAsync("""
+            INSERT INTO sources(id,account,expires,derive,large_video,media,preview,lineage)
+              SELECT value->>'id',value->>'account',value->>'expires',coalesce(value->>'derive',0),
+                     coalesce(value->>'largeVideo',0),coalesce(value->>'media',0),coalesce(value->>'preview',0),
+                     coalesce(value->>'lineage',value->>'id') FROM json_each($grants)
+              WHERE value->>'id' NOT IN (SELECT id FROM cleanup)
+              ON CONFLICT(id) DO UPDATE SET derive=excluded.derive,large_video=excluded.large_video,
+                media=excluded.media,preview=excluded.preview,lineage=excluded.lineage
+              WHERE derive!=excluded.derive OR large_video!=excluded.large_video OR media!=excluded.media
+                OR preview!=excluded.preview OR lineage IS NOT excluded.lineage;
             INSERT INTO cleanup SELECT id,unixepoch('subsec')*1000 FROM sources
               WHERE id NOT IN (SELECT value->>'id' FROM json_each($grants))
               ON CONFLICT DO NOTHING;
+            CREATE TEMP TABLE renewed(old TEXT PRIMARY KEY, fresh TEXT UNIQUE);
+            INSERT INTO renewed
+              SELECT prior.id,current.id FROM sources prior JOIN sources current
+                ON current.lineage=prior.lineage AND current.account=prior.account
+              WHERE prior.id IN (SELECT id FROM cleanup) AND current.id NOT IN (SELECT id FROM cleanup)
+                AND prior.media<=current.media AND prior.preview<=current.preview
+                AND prior.derive<=current.derive AND prior.large_video<=current.large_video;
+            -- 授权代次变化使旧任务和指纹立即失效, 在新清单核对前不对前台交付原件
+            UPDATE sources SET volume=prior.volume FROM renewed r JOIN sources prior ON prior.id=r.old
+              WHERE sources.id=r.fresh;
+            DELETE FROM model_work WHERE source IN (SELECT old FROM renewed);
+            PRAGMA defer_foreign_keys=ON;
+            UPDATE annotations SET source=fresh FROM renewed WHERE source=old;
+            UPDATE assets SET source=fresh,pending_key=coalesce(fingerprint,pending_key),fingerprint=NULL
+              FROM renewed WHERE source=old;
+            UPDATE features SET source=fresh FROM renewed WHERE source=old;
+            UPDATE active_models SET source=fresh FROM renewed WHERE source=old;
             DELETE FROM sources WHERE id IN (SELECT id FROM cleanup);
-            INSERT INTO sources(id,account,expires,derive,large_video)
-              SELECT value->>'id',value->>'account',value->>'expires',coalesce(value->>'derive',0),coalesce(value->>'largeVideo',0) FROM json_each($grants)
-              WHERE value->>'id' NOT IN (SELECT id FROM cleanup)
-              ON CONFLICT(id) DO UPDATE SET derive=excluded.derive,large_video=excluded.large_video
-              WHERE derive!=excluded.derive OR large_video!=excluded.large_video;
+            DROP TABLE renewed;
             """, p => p.AddWithValue("$grants", grants.ToJsonString()), token);
         }, ct);
         if (changed > 0)
@@ -133,9 +163,9 @@ internal sealed partial class PhotoStore(SqliteDatabase db)
         db.ExecuteInWriteTransactionAsync((tx, token) => tx.QuerySingleOrDefaultAsync("""
             UPDATE sources SET epoch=epoch+1,lease=$now+30000
               WHERE id=(SELECT id FROM sources WHERE due<=$now AND lease<=$now
-                AND expires>$now AND failures<5 ORDER BY due,id LIMIT 1)
-              RETURNING id,epoch,account,cursor
-            """, r => new ScanLease(r.GetString(0), r.GetInt64(1), r.GetInt64(2), r.GetString(3)),
+                AND expires>$now ORDER BY due,id LIMIT 1)
+              RETURNING id,epoch,account,cursor,volume
+            """, r => new ScanLease(r.GetString(0), r.GetInt64(1), r.GetInt64(2), r.GetString(3), r.IsNull(4) ? null : r.GetString(4)),
             p => p.AddWithValue("$now", now), token), ct);
 
     /// <summary>
@@ -169,42 +199,7 @@ internal sealed partial class PhotoStore(SqliteDatabase db)
     /// <returns>本次提交是否有效</returns>
     internal Task<bool> CompleteAsync(ScanLease job, JsonArray files, long now, CancellationToken ct,
         string? cursor = null, JsonArray? removed = null) =>
-        db.ExecuteInWriteTransactionAsync(async (tx, token) =>
-        {
-            var changed = await tx.ExecuteAsync("""
-                UPDATE sources SET cursor=$cursor,completed=$now,queued=$now+60000,due=$now+60000,lease=0,failures=0
-                WHERE id=$id AND epoch=$epoch AND account=$account AND lease>$now AND expires>$now
-                """, p =>
-            {
-                p.AddWithValue("$now", now);
-                p.AddWithValue("$id", job.Id);
-                p.AddWithValue("$account", job.Account);
-                p.AddWithValue("$cursor", cursor ?? "start");
-                p.AddWithValue("$epoch", job.Epoch);
-            }, token);
-            if (changed == 0)
-            {
-                return false;
-            }
-            await tx.ExecuteAsync("""
-                CREATE TEMP TABLE incoming(path TEXT PRIMARY KEY,version TEXT NOT NULL,fingerprint TEXT);
-                INSERT INTO incoming SELECT value->>'path',(value->>'modified') || '/' || (value->>'size'),value->>'key'
-                  FROM json_each($files);
-                DELETE FROM assets WHERE source=$id AND (
-                  fingerprint IN (SELECT value FROM json_each($removed)) OR
-                  ($removed IS NULL AND NOT EXISTS(
-                    SELECT 1 FROM incoming WHERE incoming.path=assets.path AND incoming.version=assets.version
-                  ))
-                );
-                INSERT OR IGNORE INTO assets(source,path,version,fingerprint) SELECT $id,path,version,fingerprint FROM incoming;
-                """, p =>
-            {
-                p.AddWithValue("$id", job.Id);
-                p.AddWithValue("$files", files.ToJsonString());
-                p.AddWithValue("$removed", (object?)removed?.ToJsonString() ?? DBNull.Value);
-            }, token);
-            return true;
-        }, ct);
+        CommitScansAsync([new ScanResult(job, files, cursor, removed, null)], now, ct);
 
     /// <summary>
     /// 失败时保留已提交的检查点并执行有界指数退避
@@ -214,7 +209,7 @@ internal sealed partial class PhotoStore(SqliteDatabase db)
     /// <param name="ct">取消令牌</param>
     /// <returns>状态写入任务</returns>
     internal Task FailAsync(ScanLease job, long now, CancellationToken ct) => db.ExecuteWriteAsync("""
-        UPDATE sources SET lease=0,due=$now+(5000 << failures),failures=failures+1
+        UPDATE sources SET lease=0,due=$now+(5000 << min(failures,6)),failures=min(failures+1,7)
           WHERE id=$id AND epoch=$epoch AND lease>$now;
         """, p =>
     {
@@ -270,10 +265,10 @@ internal sealed partial class PhotoStore(SqliteDatabase db)
             : "instr(lower(a.path),lower($query))>0";
         var paths = await db.QueryListAsync($"""
             SELECT a.path FROM json_each($visible) v
-            JOIN assets a ON a.source=$id AND a.path=v.value->>'path'
+            JOIN visible_assets a ON a.source=$id AND a.path=v.value->>'path'
               AND a.version=(v.value->>'modified') || '/' || (v.value->>'size')
             JOIN sources s ON s.id=a.source AND s.account=$account AND s.expires>unixepoch('subsec')*1000
-            WHERE {filter}
+            WHERE (v.value->>'key' IS NULL OR a.fingerprint=v.value->>'key') AND {filter}
             ORDER BY a.path
             """, r => r.GetString(0), p =>
         {
@@ -300,7 +295,7 @@ internal sealed partial class PhotoStore(SqliteDatabase db)
     /// <returns>文件指纹或空</returns>
     internal Task<string?> PreviewKeyAsync(string id, long account, string path, CancellationToken ct) =>
         db.QueryScalarStringAsync("""
-            SELECT fingerprint FROM assets JOIN sources ON source=id
+            SELECT fingerprint FROM visible_assets JOIN sources ON source=id
             WHERE id=$id AND account=$account AND path=$path AND expires>unixepoch('subsec')*1000
             """, p =>
         {
@@ -320,7 +315,8 @@ internal sealed partial class PhotoStore(SqliteDatabase db)
     {
         var rows = await db.QueryListAsync("""
             SELECT g.value->>'id',g.value->>'root',g.value->>'expires',coalesce(s.completed,0),
-              coalesce(s.failures,0),(SELECT count(*) FROM assets WHERE source=s.id),coalesce(g.value->>'preview',0),
+              coalesce(s.failures,0),(SELECT count(*) FROM assets WHERE source=s.id AND fingerprint IS NOT NULL
+                AND pending_key IS NULL AND legacy_completed=0),coalesce(g.value->>'preview',0),
               coalesce(s.queued<=unixepoch('subsec')*1000,1),
               coalesce(max(0,CAST(unixepoch('subsec')*1000 AS INTEGER)-s.queued),0),
               coalesce((SELECT resyncs FROM progress WHERE id=1),0),coalesce(g.value->>'media',0),coalesce(g.value->>'derive',0),coalesce(g.value->>'largeVideo',0)

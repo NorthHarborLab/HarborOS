@@ -5,7 +5,7 @@ using Harbor.Kernel.Contracts;
 namespace Harbor.Kernel.Packages;
 
 /// <summary>
-/// 仅在内核转发期间有效的只读目录委托
+/// 仅在内核转发期间有效的目录读取委托, 替换文件另需一次性单文件写授权
 /// </summary>
 /// <param name="Root">授权根目录</param>
 /// <param name="Id">授权代次</param>
@@ -28,6 +28,11 @@ public sealed partial class KernelSdkSocketHost
     /// 记录已发布的负载状态, 监控期间的抢占也须通知订阅者
     /// </summary>
     private int pressure = -1;
+
+    /// <summary>
+    /// 每个目录代次只允许一项正在交换的请求, 撤权时尽快中止候选写入
+    /// </summary>
+    private readonly Dictionary<string, CancellationTokenSource> sourceReplacements = new(StringComparer.Ordinal);
 
     /// <summary>
     /// 汇总压力变化并且仅在切换时投递
@@ -80,13 +85,20 @@ public sealed partial class KernelSdkSocketHost
             return Error(ctx, 403, "app_access_denied");
         }
         var account = user?.AccountId ?? 0;
+        if (HttpMethods.IsPost(request.Method) && path.StartsWith("media-result/", StringComparison.Ordinal))
+        {
+            var mediaId = path["media-result/".Length..];
+            return account > 0 && Guid.TryParseExact(mediaId, "N", out _) && await ConfirmMediaAsync(account, app, mediaId, ct)
+                ? Results.NoContent() : Error(ctx, 403, "app_access_denied");
+        }
         if (HttpMethods.IsGet(request.Method) && path is "grants" or "state")
         {
             var position = path == "state" ? await opsDb.QuerySingleOrDefaultAsync("""
                 SELECT coalesce(min(sequence),0),coalesce(max(sequence),0) FROM os_event_log
                 """, r => new JsonObject { ["first"] = r.GetInt64(0), ["last"] = r.GetInt64(1) }, cancellationToken: ct) : null;
             var items = await coreDb.QueryListAsync("""
-                SELECT id,account_id,root,expires_at_ms,allow_preview,allow_media,derive,large_video FROM active_source_grants
+                SELECT id,account_id,root,expires_at_ms,allow_preview,allow_media,derive,large_video,lineage,allow_publish
+                FROM active_source_grants JOIN source_continuity ON grant_id=id
                 WHERE app_id=$app AND ($account=0 OR account_id=$account) AND expires_at_ms>$now
                 ORDER BY id
                 """, row => new JsonObject
@@ -98,7 +110,9 @@ public sealed partial class KernelSdkSocketHost
                 ["preview"] = row.GetBoolean(4),
                 ["media"] = row.GetBoolean(5),
                 ["derive"] = row.GetBoolean(6),
-                ["largeVideo"] = row.GetBoolean(7)
+                ["largeVideo"] = row.GetBoolean(7),
+                ["lineage"] = row.GetString(8),
+                ["allowPublish"] = row.GetBoolean(9)
             }, p =>
             {
                 p.AddWithValue("$app", app);
@@ -114,9 +128,13 @@ public sealed partial class KernelSdkSocketHost
         }
 
         var parts = path.Split('/');
-        if (parts[0] is "shared" or "shares" or "collections" && !await HasCapabilityAsync(app, "service.local-files.share", ct))
+        if (parts[0] is "shared" or "shares" or "collections" or "links" && !await HasCapabilityAsync(app, "service.local-files.share", ct))
         {
             return Error(ctx, 403, "app_access_denied");
+        }
+        if (parts[0] == "links")
+        {
+            return await ExternalAccessAsync(ctx, app, account, parts);
         }
         if (parts[0] == "shares")
         {
@@ -128,13 +146,18 @@ public sealed partial class KernelSdkSocketHost
         }
         string? receipt = null;
         var owner = account;
-        if (parts is ["shared", var token, var part] && account > 0 && Guid.TryParseExact(token, "N", out _))
+        var original = false;
+        if (parts is ["shared", _, _] or ["shared", _, "render", _] && account > 0 && Guid.TryParseExact(parts[1], "N", out _))
         {
+            var token = parts[1];
+            var part = parts[^1];
+            original = parts.Length == 3 && part != "info";
             var shared = await coreDb.QuerySingleOrDefaultAsync("""
                 SELECT source_id,fingerprint,account_id FROM active_source_shares
-                WHERE id=$token AND app_id=$app AND (account_id=$account OR recipient=$account)
+                WHERE id=$token AND app_id=$app AND (account_id=$account OR recipient=$account) AND ($original=0 OR download=1)
                 """, r => new { Id = r.GetString(0), Key = r.GetString(1), Owner = r.GetInt64(2) }, p =>
             {
+                p.AddWithValue("$original", original);
                 p.AddWithValue("$token", token);
                 p.AddWithValue("$app", app);
                 p.AddWithValue("$account", account);
@@ -147,14 +170,18 @@ public sealed partial class KernelSdkSocketHost
             owner = shared.Owner;
             parts = ["media", shared.Id, shared.Key + "-" + part];
         }
-        var media = parts.Length == 3 && parts[0] == "media";
-        var detail = media ? parts[2].Split('-') : [];
+        var replace = parts is ["replace", _, { Length: 64 }] && parts[2].All(char.IsAsciiHexDigit) &&
+            account > 0 && HttpMethods.IsPost(request.Method) && request.ContentLength is > 0 and <= 131072;
+        var media = replace || parts.Length == 3 && parts[0] == "media";
+        var detail = media && !replace ? parts[2].Split('-') : [];
         var preview = parts.Length == 3 && (account > 0 || media) &&
-            (parts[0] == "preview" && parts[2].Length == 64 && parts[2].All(char.IsAsciiHexDigit) ||
+            (replace || parts[0] == "preview" && parts[2].Length == 64 && parts[2].All(char.IsAsciiHexDigit) ||
             media && detail is [var hash, var chunk] && hash.Length == 64 && hash.All(char.IsAsciiHexDigit) &&
             (chunk == "info" || uint.TryParse(chunk, out var number) && number <= int.MaxValue));
         if (parts.Length is < 2 or > 3 || !Guid.TryParseExact(parts[1], "N", out _) ||
-            parts.Length == 3 && !preview && (parts[0] != "changes" || parts[2] != "start" && !Guid.TryParseExact(parts[2], "N", out _)))
+            parts.Length == 3 && !preview && (parts[0] != "changes" || parts[2] != "start" &&
+                !Guid.TryParseExact(parts[2], "N", out _) &&
+                !(parts[2] is { Length: 33 } page && page[0] == 'p' && Guid.TryParseExact(page.AsSpan(1), "N", out _))))
         {
             return Error(ctx, 400, "invalid_request");
         }
@@ -170,6 +197,13 @@ public sealed partial class KernelSdkSocketHost
                 }, ct);
             if (deleted > 0)
             {
+                lock (sourceReplacements)
+                {
+                    if (sourceReplacements.TryGetValue(id, out var pending))
+                    {
+                        pending.Cancel();
+                    }
+                }
                 await auditStore.RecordAsync("sources", "sources.revoke", $"app:{app}", account,
                     id, "success", "metadata", "unix", ct: ct);
                 await bus.PublishInternalAsync("kernel", "os.sources.changed",
@@ -178,17 +212,18 @@ public sealed partial class KernelSdkSocketHost
             return Results.NoContent();
         }
         var check = parts is ["check", _] && HttpMethods.IsPost(request.Method) && request.ContentLength is > 0 and <= 32768;
-        if (!check && (!HttpMethods.IsGet(request.Method) || !preview && parts[0] != "snapshot" && (parts[0] != "changes" || parts.Length != 3)))
+        if (!replace && !check && (!HttpMethods.IsGet(request.Method) || !preview && parts[0] != "snapshot" && (parts[0] != "changes" || parts.Length != 3)))
         {
             return Error(ctx, 403, "app_access_denied");
         }
         var grant = await coreDb.QuerySingleOrDefaultAsync("""
-            SELECT root,account_id,username,linux_uid,large_video FROM active_source_grants
+            SELECT root,account_id,username,linux_uid,large_video,expires_at_ms FROM active_source_grants
             WHERE id=$id AND app_id=$app AND expires_at_ms>$now AND ($account=0 OR account_id=$account)
               AND ($account>0 OR $media=0 OR derive=1) AND ($preview=0 OR allow_preview=1) AND ($media=0 OR allow_media=1)
             """, row => new
         {
             Root = row.GetString(0),
+            Expires = row.GetInt64(5),
             Large = row.GetBoolean(4),
             Caller = new HarborCallerIdentity(row.GetInt64(1), row.GetString(2), checked((uint)row.GetInt64(3)),
                 false, false, ctx.TraceIdentifier)
@@ -205,21 +240,40 @@ public sealed partial class KernelSdkSocketHost
         {
             return Error(ctx, 403, "app_access_denied");
         }
+        var expires = grant.Expires;
+        if (replace)
+        {
+            var input = await System.Text.Json.JsonSerializer.DeserializeAsync(request.Body, KernelJsonContext.Default.JsonObject, ct);
+            if (input?["grantToken"]?.GetValue<string>() is not { Length: 64 } writeToken ||
+                grant.Caller.LinuxUid is not { } uid || user?.LinuxUid is { } current && uid != current ||
+                fileGrants.ConsumeWrite(writeToken, app, account, uid, grant.Root) is not { } write)
+            {
+                return Error(ctx, 403, "app_access_denied");
+            }
+            expires = Math.Min(expires, write.Expires);
+            // 重新构造请求, 调用方无法指定路径或将文件选择器凭据带给另一个应用
+            var forwarded = new JsonObject { ["target"] = write.Target, ["expires"] = expires, ["patch"] = input["patch"]?.DeepClone() };
+            var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(forwarded, KernelJsonContext.Default.JsonObject);
+            request.Body = new MemoryStream(bytes, writable: false);
+            request.ContentLength = bytes.Length;
+        }
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        timeout.CancelAfter(TimeSpan.FromMilliseconds(Math.Clamp(expires - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), 0, 15000)));
         ctx.RequestAborted = timeout.Token;
         ctx.Features.Set(new SourceScope(grant.Root, id, !preview && parts.Length == 3 ? parts[2] : null,
-            preview ? parts[2] + (media && grant.Large ? "-extended" : "") : null, async () => (user is null || supervisor.ResolveCaller(app, request.Headers) == user) &&
+            preview ? parts[2] + (media && !replace && grant.Large ? "-extended" : "") : null, async () => (user is null || supervisor.ResolveCaller(app, request.Headers) == user) &&
             await coreDb.QuerySingleOrDefaultAsync(
             """
             SELECT 1 FROM active_source_grants WHERE id=$id AND app_id=$app AND expires_at_ms>$now
             AND ($receipt IS NULL OR EXISTS(SELECT 1 FROM active_source_shares
-              WHERE id=$receipt AND source_id=$id AND app_id=$app AND (recipient=$viewer OR account_id=$viewer)))
+              WHERE id=$receipt AND source_id=$id AND app_id=$app AND (recipient=$viewer OR account_id=$viewer)
+                AND ($original=0 OR download=1)))
             """,
             row => row.GetBoolean(0), p =>
             {
                 p.AddWithValue("$id", id);
                 p.AddWithValue("$viewer", account);
+                p.AddWithValue("$original", original);
                 p.AddWithValue("$receipt", (object?)receipt ?? DBNull.Value);
                 p.AddWithValue("$app", app);
                 p.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
@@ -230,8 +284,26 @@ public sealed partial class KernelSdkSocketHost
             {
                 tidalGate.PrioritizeForeground();
                 await ReportPressureAsync(true, ct);
+                if (replace)
+                {
+                    lock (sourceReplacements)
+                    {
+                        if (!sourceReplacements.TryAdd(id, timeout))
+                        {
+                            return Error(ctx, 409, "file_changed");
+                        }
+                    }
+                    if (!await ctx.Features.Get<SourceScope>()!.Validate())
+                    {
+                        return Error(ctx, 403, "app_access_denied");
+                    }
+                }
                 await supervisor.ProxyHttpAsync(ctx, "local-files", "sources/snapshot", grant.Caller);
-                await auditStore.RecordAsync("sources", preview ? "sources.preview" : "sources.snapshot", $"app:{app}",
+                if (replace && ctx.Response.StatusCode == StatusCodes.Status200OK)
+                {
+                    await RestrictVersionAsync(app, account, id, parts[2], ct);
+                }
+                await auditStore.RecordAsync("sources", replace ? "sources.replace" : preview ? "sources.preview" : "sources.snapshot", $"app:{app}",
                     grant.Caller.AccountId, id, ctx.Response.StatusCode == 200 ? "success" : "denied", ctx.TraceIdentifier, "unix", ct: ct);
                 return Results.Empty;
             }
@@ -264,6 +336,16 @@ public sealed partial class KernelSdkSocketHost
         }
         finally
         {
+            if (replace)
+            {
+                lock (sourceReplacements)
+                {
+                    if (sourceReplacements.GetValueOrDefault(id) == timeout)
+                    {
+                        sourceReplacements.Remove(id);
+                    }
+                }
+            }
             ctx.RequestAborted = ct;
         }
     }

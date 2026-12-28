@@ -9,7 +9,7 @@ namespace Harbor.Files.Server;
 internal sealed partial class FileIndex
 {
     /// <summary>
-    /// 绑定相对路径, 字节数与最后修改时刻
+    /// 绑定相对路径, 字节数, 节点身份和高精度修改时间
     /// </summary>
     /// <param name="file">经隐私规则过滤的清单项</param>
     /// <returns>版本指纹</returns>

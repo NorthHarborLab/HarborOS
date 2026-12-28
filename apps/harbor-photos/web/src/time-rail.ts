@@ -1,0 +1,77 @@
+export const keyLength = { day: 10, month: 7, year: 4 };
+
+export interface TimeGroup {
+  /** Library-local YYYY-MM-DD, YYYY-MM or YYYY, in display order. */
+  key: string;
+  title: string;
+  top: number;
+  stamp: number;
+}
+
+// Each date covers its actual virtual rows, including large same-day imports.
+export function sectionAt(dates: TimeGroup[], offset: number) {
+  let lo = 0;
+  let hi = dates.length;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1;
+    if (dates[mid]!.top <= offset) lo = mid;
+    else hi = mid;
+  }
+  return lo;
+}
+
+export function keyOffset(key: string, dates: TimeGroup[], y: number, page: number, span: number) {
+  const index = sectionAt(dates, y + 0.5);
+  switch (key) {
+    case "ArrowUp":
+    case "ArrowLeft":
+      return Math.max(y - page, dates[index - 1]?.top ?? 0);
+    case "ArrowDown":
+    case "ArrowRight":
+      return Math.min(y + page, dates[index + 1]?.top ?? span);
+    case "PageUp":
+      return Math.max(0, y - page);
+    case "PageDown":
+      return Math.min(y + page, span);
+    case "Home":
+      return 0;
+    case "End":
+      return span;
+  }
+}
+
+export function timeMarks(dates: TimeGroup[], span: number, height: number) {
+  const marks: { index: number; position: number; year: boolean; label: boolean }[] = [];
+  let lastTick = -Infinity;
+  let lastLabel = -Infinity;
+  let lastYear = "";
+  for (const [index, date] of dates.entries()) {
+    const position = date.top / span;
+    const pixel = height * position;
+    if (pixel - lastTick < 5) continue;
+    const year = index > 0 && date.key.slice(0, 4) !== lastYear;
+    const label = pixel - lastLabel >= 32;
+    if (label) {
+      lastLabel = pixel;
+      lastYear = date.key.slice(0, 4);
+    }
+    marks.push({ index, position, year, label });
+    lastTick = pixel;
+  }
+  return marks;
+}
+
+// The gallery cursor always pages newest first, including in oldest-first albums.
+// A filtered-out page can end partway through the requested date.
+export function dateTarget(
+  dates: TimeGroup[],
+  target: string,
+  oldestLoaded: string,
+  cursor: string | null,
+  requested: ReadonlySet<string>,
+) {
+  const found = dates.find((date) => date.key === target);
+  if (found) return found.top;
+  if (!cursor || target > oldestLoaded.slice(0, target.length)) return "missing";
+  return requested.has(cursor) ? "stalled" : "next";
+}

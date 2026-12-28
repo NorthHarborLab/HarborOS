@@ -51,6 +51,11 @@ public sealed class KernelOptions
     public string? PublicDevPreviewOrigin { get; set; }
 
     /// <summary>
+    /// 独立 HTTPS 外链入口, 仅允许经本机受信代理抵达, 未配置时关闭
+    /// </summary>
+    public string? ExternalShareOrigin { get; set; }
+
+    /// <summary>
     /// 获取系统 SQLite 数据库存放目录路径
     /// </summary>
     public string SystemDatabaseDirectory => Path.Combine(Path.GetFullPath(DataDirectory), "system");

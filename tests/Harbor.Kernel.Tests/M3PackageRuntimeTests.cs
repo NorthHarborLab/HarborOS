@@ -606,8 +606,9 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
     /// </summary>
     /// <param name="customHostBridge">可选注入的模拟宿主机守护桥接</param>
     /// <param name="restart">是否关闭前一实例并复用原始数据目录</param>
+    /// <param name="tidalGate">测试专用的可控资源状态采样</param>
     /// <returns>异步启动任务</returns>
-    private async Task StartKernelAsync(IHarborHostBridge? customHostBridge = null, bool restart = false)
+    private async Task StartKernelAsync(IHarborHostBridge? customHostBridge = null, bool restart = false, ITidalExecutionGate? tidalGate = null)
     {
         if (restart)
         {
@@ -627,6 +628,10 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
             configureBuilder: b =>
             {
                 b.WebHost.UseTestServer();
+                if (tidalGate is not null)
+                {
+                    b.Services.AddSingleton(tidalGate);
+                }
                 if (customHostBridge is not null)
                 {
                     b.Services.AddSingleton(customHostBridge);
@@ -655,6 +660,9 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
             ["git"] = "1:2.43.0-1",
             ["ffmpeg"] = "6.1.1",
             ["nodejs"] = "22.0.0",
+            ["tesseract-ocr"] = "5.3.4",
+            ["tesseract-ocr-chi-sim"] = "4.1.0",
+            ["tesseract-ocr-eng"] = "4.1.0",
         };
 
         /// <summary>

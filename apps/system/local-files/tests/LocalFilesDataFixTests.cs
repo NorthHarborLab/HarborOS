@@ -6,7 +6,7 @@ namespace Harbor.Files.Server.Tests;
 /// <summary>
 /// 验证忽略规则短路, 隐私盲区隔离与内容摘要去重及重命名继承行为
 /// </summary>
-public sealed class LocalFilesDataFixTests : IDisposable
+public sealed partial class LocalFilesDataFixTests : IDisposable
 {
     /// <summary>
     /// 隔离测试使用的临时根目录

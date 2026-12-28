@@ -46,7 +46,7 @@ Harbor Agent 1.1.0 使用 `Harbor.AppSdk 0.2.0-dev.4`。旧 `dev.3` 的 Agent �
 
 ## 后台目录授权
 
-桌面 SDK `1.1.0-dev.3` 起可调用 `client.dialogs.selectDirectory({ backgroundIndex: true })`。需要新版 Shell、内核、文件服务及应用能力 `service.local-files.sources`。系统选择器单独确认账号主目录内的目录及 30 天有效期。取消不签发。普通选择器返回的临时授权不能用于后台索引。后台索引只含文件名、相对路径、大小与修改时间。选择器中的原件预览默认关闭，勾选后为本次授权设置 `preview` 和 `media`。此时仅允许在途用户读取受限照片和视频。另勾选后台媒体授权才会签发 `derive=true`，允许应用后台按版本读取媒体用于派生图与另行启用的本地分析。可单独选择大视频 `largeVideo=true`。两者均要求原件授权。重新选择会轮换代次，原代次的相册引用和共享失效。智能分析和指定用户共享需在应用中单独操作。
+桌面 SDK `1.1.0-dev.3` 起可调用 `client.dialogs.selectDirectory({ backgroundIndex: true })`。需要新版 Shell、内核、文件服务及应用能力 `service.local-files.sources`。系统选择器单独确认账号主目录内的目录及 30 天有效期。取消不签发。普通选择器返回的临时授权不能用于后台索引。后台目录对账只交付授权范围内的文件名、相对路径、版本与节点标识等元数据。选择器中的原件预览默认关闭，勾选后为本次授权设置 `preview` 和 `media`。此时仅允许在途用户读取受限照片和视频。另勾选后台媒体授权才会签发 `derive=true`，允许应用后台按版本读取媒体用于派生图与另行启用的本地分析。可单独选择大视频 `largeVideo=true`。两者均要求原件授权。重新选择会轮换代次，原代次的访问凭据和共享失效。相册仅在核实当前授权和文件一致后承接人工整理。智能分析和指定用户共享需在应用中单独操作。
 
 浏览器用 `appBackend.createStreamTicket` 取得直连 URL。普通流票据只能使用一次。专用 `/_playback/` 路径的 GET 视频引用允许同会话在 30 分钟内多次请求同一路径并按 Range 定位。不可携带额外查询参数，重新登录或重启内核后须重新获取。详见 [ADR 0007](adr/0007-photo-library.md)。
 
@@ -61,9 +61,12 @@ Harbor Agent 1.1.0 使用 `Harbor.AppSdk 0.2.0-dev.4`。旧 `dev.3` 的 Agent �
 | `POST check/{id}` | 提交 `{"keys":["文件指纹"]}`，每次最多 256 项，返回当前仍可见的版本供分页核权 |
 | `POST collections`、`GET collections`、`DELETE collections/{id}` | 需共享能力。按 `collection`、`name`、`items`（来源与指纹）和本机用户名 `recipient` 发布。省略用户名同步该集合的全部接收人，空名称撤销整个集合。查询或按策略 ID 撤销仅限发布人 |
 | `POST shares` 和 `GET shares` | 另需 `service.local-files.share`。提交 `{"source":"授权代次","key":"文件指纹","recipient":"用户名"}` 只读发布。通过 `GET shares/{sent或received}/{从零开始的页号}` 分页，步长 48，多取一项判断是否还有下一页。本人列表按收发角色返回凭据，不返回来源目录。接收人须启用本应用 |
+| `GET shares/{id}` | 仅供持有共享能力的应用在当前账号会话中复核。单项返回版本引用 `guard` 及适用的条件相册凭据 `proof`。相册按当前普通可见范围复核后移除两者，禁止透传给接收端 |
+| `POST shares/restrict` | 需要当前登录账号和共享能力，提交 `{"source":"授权代次","key":"版本指纹"}`。仅撤销当前应用和本人该版本的单项、集合成员和外链记录，幂等返回 204。保留原件和其他目录许可 |
 | `GET shared/{id}/{part}` 和 `DELETE shares/{id}` | 同样要求共享能力。仅收发双方通过凭据读取 `info` 或分片，仅发送人可撤回。授权轮换、失效或撤回阻止后续交付 |
-| `GET snapshot/{id}` | 返回完整可见清单。每根最多 32,768 个条目，另有字节上限。超限请缩小目录 |
-| `GET changes/{id}/{cursor}` | 初次使用 `start`。返回 `files`、`removed` 和新游标。删除项为旧版本指纹，`removed=null` 表示必须按完整清单对账。变更和游标在消费者同一事务提交 |
+| `GET snapshot/{id}` | 读取第一批可见清单。文件服务按条目数和体积分页。版本标识与目录代次及权限分开处理 |
+| `GET changes/{id}/{cursor}` | 初次用 `start`。若返回 `nextPage`，把它作为同一来源的临时续页游标，读到结束再提交最终 `cursor`。合并 `files` 和 `removed`，其中 `removed=null` 表示全量对账。失效时重新对账，不能把断页或离线当作删除 |
+| `POST media-result/{id}` | 当前检索提供方在交付结果前核销一次引用。内核复核票据、双方软件和当前账号。成功无正文 |
 | `DELETE grants/{id}` | 仅在途授权人可撤销。已不存在时重复调用无副作用 |
 
 负载抢占时暂停并延后重试。文件遍历仍需检查整个授权根，游标用于减少传输及写入量。事件日志最多保留 65,536 条。轮询和 SSE 首次响应头 `X-Harbor-First-Event` 表示最早保留序号。游标过期返回 HTTP 410，重新读取权威快照后从保留窗口起点回放，按业务键去重。不要用事件代替授权核验。
@@ -92,6 +95,27 @@ Harbor Agent 1.1.0 使用 `Harbor.AppSdk 0.2.0-dev.4`。旧 `dev.3` 的 Agent �
 提供者实现 `GET <pathPrefix>/roots`，对在途账号核权，返回 JSON 数组，如 `[{"id":"workspace-1","root":"/home/demo/project"}]`。目录必须归当前账号且在主目录内。有限期的授权另返回 `expires` 毫秒时间戳，续期或重新授权须轮换 `id`。禁止返回其他账号路径、令牌和业务数据。实际示例见 [Code](../apps/harbor-code/server/Program.cs)、[Agent](../apps/harbor-agent/server/Workspaces.cs) 和[相册](../apps/harbor-photos/server/Program.cs)。
 
 文件管理通过 `GET /libraries` 获取按键分组的名称，通过 `GET /libraries/{key}` 合并第一层内容，支持 `page`、`pageSize` 和 `search`。根路径由提供者给出，经过文件权限与隐私检查，用户输入不能替换。库无可用提供者时返回 404，全部提供者故障时返回 503，交付前来源变化时返回 409。
+
+### 协作与写入边界
+
+桌面选择器对外发布单独确认。普通目录读取许可不包含分享或写入原件。对方只能访问已发布的版本，角色、原件访问和有效期逐次生效。相册的新共享默认只提供去元数据的派生预览。动态相册同步以发布时目录代次为上限。见[共享说明](harbor-photos.md#共享与收件)。
+
+用户通过 `dialogs.saveFile` 授予单个目标。签发时不存在的文件首次写入遇到重名会失败，避免在选择与提交之间覆盖其他写入。相册导入仅接受匹配格式的媒体，提交后回读核对，既有相同内容可确认成功。移动和回收使用文件管理的 `review-files` 意图，文件管理重查当前普通用户权限并二次确认。
+
+文件管理 1.10.0 的 `sources` 服务新增 `POST replace/{source}/{key}`。相册通过 `InvokeAppServiceAsync` 交付 `grantToken` 和有限的 `patch`。只支持当前前台账号在系统选择器中确认的同一既有 JPEG。内核核对目录授权、文件版本和单项写许可，向文件管理转发核准的目标与期限。成功后旧指纹失效，原件的明文备份留在同目录。异常时先检查文件和备份，禁止无条件重试。详见[单文件写回](adr/0011-photo-writeback.md)。
+
+手机备份复用外部传输隔离域。仅单独签发的 `backup` 凭证和对应访问码可以投递原件。手机不能获取来源清单、桌面会话、审核预览或写文件令牌。交付、撤回和保留范围见[手机备份决策](adr/0012-photo-mobile-backup.md)。相册 0.7.0 的 `/semantic` 仅供相册前台使用，模型、查询和结果不通过 MCP 开放。
+
+## 受控相册查询
+
+相册 0.6.0 在查找与结果兑换时复查隐私可见性。已隔离、检查中和私密相册条目均不交付。客户端口令、密钥、检测类别和私密相册接口不进入 MCP 服务。应用另有权限读取的 Files 原件仍由文件服务自己的授权约束。见[隐私决策](adr/0009-photo-privacy.md)。
+
+从 Harbor Agent 1.2.0 的「搜索相册」手动发起。调用方清单和管理员授权均需 `mcp.tickets`、`mcp.invoke`、`service.harbor-photos.media-search`。不向对话或模型发送查询及结果。提供方相册 0.5.0 声明 `media-search` 服务和 `open-results` 意图。调用入口需有实际前台账号，不允许开发会话代替已安装应用。
+
+1. 在途后端申请仅含 `media.search` 的一次票据，最长使用窗口由本次请求的 120 秒及结果表期限共同限制。通配票据不能调用此工具。
+2. 通过 `CallMcpToolAsync` 传入 `{"provider":"harbor-photos","query":"海港 落日"}`。非空查询最多 120 字符，按空格取交集，最多核验 100 个候选。只返回 `{"reference":"一次性引用"}`，不附命中数量、路径、特征或凭据。
+3. 用 `client.intents.send({ appId: "harbor-photos", intent: "open-results", payload: { reference } })` 打开相册。相册复核当前版本与目录，内核再检查发起方权限、账号、票据撤销和期限。引用一次性使用，进程重启、过期或容量淘汰后需要重查。未安装、禁用或失权时拒绝交付。
+4. [Harbor Agent 请求实现](../apps/harbor-agent/server/Photos.cs)、[内核代理](../kernel/Harbor.Kernel/Packages/SdkMediaSearch.cs)和[相册兑换](../apps/harbor-photos/server/Discovery.cs)构成同一调用链。不能以普通应用服务调用替代票据。
 
 ## 预算和审批
 

@@ -102,7 +102,7 @@ it("only requests persistent indexing on explicit folder consent", async () => {
   });
 });
 
-it("keeps background media and extended video opt-in separate from original previews", async () => {
+it("keeps media, extended video and public links opt-in separate from original previews", async () => {
   const { active, bind } = createFileDialogs();
   const dialogs = bind("viewer", "Viewer", options().signal, () => {});
   for (const [i, flags] of [
@@ -110,6 +110,7 @@ it("keeps background media and extended video opt-in separate from original prev
     { derive: true },
     { largeVideo: true },
     { derive: true, largeVideo: true },
+    { derive: true, allowPublish: true },
   ].entries()) {
     const picking = dialogs.selectDirectory({ backgroundIndex: true });
     reply({ name: "photos", grantToken: "grant", isDirectory: true, sizeBytes: 0 });
@@ -118,6 +119,7 @@ it("keeps background media and extended video opt-in separate from original prev
       true,
       "derive" in flags,
       "largeVideo" in flags,
+      "allowPublish" in flags || !("derive" in flags),
     );
     expect((await picking)?.grantToken).toBe("grant");
     check(i, "POST", "/api/system/file-grants", {

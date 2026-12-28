@@ -33,12 +33,17 @@ internal static class Program
         using var sdk = HarborKernelSdkClient.CreateFromEnvironment();
         var sources = new SourceClient(sdk);
         builder.Services.AddSingleton(store);
+        builder.Services.AddSingleton(_ => new ClipModel(data));
         builder.Services.AddSingleton(sdk);
         builder.Services.AddSingleton(sources);
         builder.Services.AddHostedService<PhotoWorker>();
+        builder.Services.AddSingleton<LiveCollections>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<LiveCollections>());
         builder.Services.AddSingleton<MediaEngine>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<MediaEngine>());
         var app = builder.Build();
+        new ImportQueue(data, store, sdk).Map(app);
+        GalleryApi.MapSemantic(app, store, sdk, sources, app.Services.GetRequiredService<ClipModel>());
         using var updates = new SemaphoreSlim(1);
         app.Use(async (ctx, next) =>
         {
@@ -61,6 +66,12 @@ internal static class Program
         {
             try
             {
+                if (ctx.Request.Path == "/_public-transfer")
+                {
+                    var result = await GalleryApi.ReceiveTransferAsync(ctx, store, sdk);
+                    await result.ExecuteAsync(ctx);
+                    return;
+                }
                 ctx.Features.Set(HarborAppHost.RequireCaller(ctx));
                 if (!ctx.Request.Headers.ContainsKey(HarborAppHost.HeaderTraceId))
                 {
@@ -201,17 +212,47 @@ internal sealed class SourceClient(HarborKernelSdkClient sdk)
     /// <param name="id">授权代次</param>
     /// <param name="ct">取消令牌</param>
     /// <param name="cursor">非空时请求增量或首次对账</param>
-    /// <returns>图片元数据清单与文件消费进度</returns>
-    internal async Task<(JsonArray Files, string? Cursor, JsonArray? Removed)> SnapshotAsync(
+    /// <returns>完整媒体清单或增量, 最后一页的检查点与目录物理标识</returns>
+    internal async Task<(JsonArray Files, string? Cursor, JsonArray? Removed, string? Volume)> SnapshotAsync(
         string id, CancellationToken ct, string? cursor = null)
     {
         var response = await ReadAsync(cursor is null ? $"snapshot/{id}" : $"changes/{id}/{cursor}", ct);
-        var files = response["files"]!.AsArray();
-        var photos = files.Where(file => Path.GetExtension(file!["path"]!.GetValue<string>()).ToLowerInvariant()
-            is ".jpg" or ".jpeg" or ".png" or ".webp" or ".heic" or ".avif" or ".gif" or ".tiff"
-            or ".mp4" or ".m4v" or ".mov" or ".webm");
-        return (new JsonArray([.. photos.Select(file => file!.DeepClone())]), response["cursor"]?.GetValue<string>(),
-            response["removed"]?.AsArray());
+        var volume = response["volume"]?.GetValue<string>();
+        var files = new JsonArray();
+        JsonArray? removed = response["removed"] is null ? null : [];
+        while (true)
+        {
+            if (volume != response["volume"]?.GetValue<string>() || (removed is null) != (response["removed"] is null))
+            {
+                throw new InvalidDataException();
+            }
+            foreach (var file in response["files"]!.AsArray())
+            {
+                ct.ThrowIfCancellationRequested();
+                if (Path.GetExtension(file!["path"]!.GetValue<string>()).ToLowerInvariant()
+                    is ".jpg" or ".jpeg" or ".png" or ".webp" or ".heic" or ".heif" or ".avif" or ".gif" or ".tiff"
+                    or ".tif" or ".dng" or ".nef" or ".arw" or ".cr2" or ".mp4" or ".m4v" or ".mov" or ".webm" or ".mkv" or ".avi")
+                {
+                    files.Add(file.DeepClone());
+                }
+            }
+            if (response["removed"] is JsonArray deleted)
+            {
+                foreach (var key in deleted)
+                {
+                    removed!.Add(key!.DeepClone());
+                }
+            }
+            if (response["nextPage"]?.GetValue<string>() is not { } ticket)
+            {
+                return (files, response["cursor"]?.GetValue<string>(), removed, volume);
+            }
+            if (ticket.Length != 33 || ticket[0] != 'p' || !Guid.TryParseExact(ticket.AsSpan(1), "N", out _))
+            {
+                throw new InvalidDataException();
+            }
+            response = await ReadAsync($"changes/{id}/{ticket}", ct);
+        }
     }
 
     /// <summary>
@@ -261,13 +302,30 @@ internal sealed class PhotoWorker(PhotoStore store, SourceClient sources, ILogge
     }
 
     /// <summary>
-    /// 每轮只派发一个有时限的目录任务
+    /// 挂载根身份变更视为原卷离线, 不按空目录删除已有整理
+    /// </summary>
+    /// <param name="lease">当前授权任务</param>
+    /// <param name="ct">任务取消信号</param>
+    /// <returns>原卷清单或经过隐私排除的空清单</returns>
+    private async Task<ScanResult> ReadScanAsync(ScanLease lease, CancellationToken ct)
+    {
+        var photos = await sources.SnapshotAsync(lease.Id, ct, lease.Cursor);
+        if (lease.Volume is not null && photos.Volume is not null && lease.Volume != photos.Volume)
+        {
+            throw new IOException("原目录卷不可用");
+        }
+        return new ScanResult(lease, photos.Files, photos.Cursor, photos.Removed, photos.Volume);
+    }
+
+    /// <summary>
+    /// 每轮只处理同一账号的有界目录任务, 部分目录离线时仍允许其他目录完成
     /// </summary>
     /// <param name="stoppingToken">停止信号</param>
     /// <returns>持续运行任务</returns>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(10));
+        long nextBackupCleanup = 0;
         do
         {
             ScanLease? lease = null;
@@ -275,6 +333,11 @@ internal sealed class PhotoWorker(PhotoStore store, SourceClient sources, ILogge
             batch.CancelAfter(TimeSpan.FromSeconds(25));
             try
             {
+                if (Now >= nextBackupCleanup)
+                {
+                    await store.ExpireBackupsAsync(batch.Token);
+                    nextBackupCleanup = Now + 300000;
+                }
                 await sources.SynchronizeAsync(store, batch.Token);
                 if (!await sdk.RunLowPriorityBatchAsync(async token =>
                 {
@@ -286,13 +349,25 @@ internal sealed class PhotoWorker(PhotoStore store, SourceClient sources, ILogge
                 if (lease is not null)
                 {
                     await ReportAsync("running", batch.Token);
-                    var photos = await sources.SnapshotAsync(lease.Id, batch.Token, lease.Cursor);
-                    await sources.SynchronizeAsync(store, batch.Token);
-                    var completed = false;
-                    await sdk.RunLowPriorityBatchAsync(async token =>
+                    var primary = await ReadScanAsync(lease, batch.Token);
+                    var scans = new List<ScanResult> { primary };
+                    if (primary.Files.Count > 0 || primary.Removed is not { Count: 0 })
                     {
-                        completed = await store.CompleteAsync(lease, photos.Files, Now, token, photos.Cursor, photos.Removed);
-                    }, batch.Token);
+                        var peers = await store.ClaimPeersAsync(lease, Now, batch.Token);
+                        foreach (var peer in peers)
+                        {
+                            try
+                            {
+                                scans.Add(await ReadScanAsync(peer, batch.Token));
+                            }
+                            catch (Exception ex) when (ex is IOException or HarborSdkException { StatusCode: not 429 })
+                            {
+                                await store.FailAsync(peer, Now, batch.Token);
+                            }
+                        }
+                    }
+                    await sources.SynchronizeAsync(store, batch.Token);
+                    var completed = await store.CommitScansAsync(scans, Now, batch.Token, sdk);
                     await ReportAsync(completed ? "completed" : "cancelled", batch.Token);
                 }
             }

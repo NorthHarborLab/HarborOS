@@ -204,6 +204,10 @@ main {
   padding: 0 clamp(16px, 3vw, 44px) 32px;
   scrollbar-gutter: stable;
 }
+/* 虚拟行会被替换，追加分页时由时间线维护滚动位置。 */
+main:has(.timeline-view) {
+  overflow-anchor: none;
+}
 .tools {
   padding-top: 18px;
   flex-wrap: wrap;
@@ -641,4 +645,55 @@ footer {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.folder-tree {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+progress {
+  accent-color: var(--accent);
+  width: 100%;
+}
+@media (max-width: 680px) {
+  .bar {
+    gap: 6px;
+    padding-inline: 6px;
+  }
+  .bar span {
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 760px) {
+  .album-tools h1 {
+    flex-basis: 100%;
+  }
+  .album-tools .primary {
+    margin-inline-start: auto;
+  }
+}
+
+.rail .pause-icon {
+  color: var(--warning);
+  width: 22px;
+  height: 22px;
+}
+.pause-notice {
+  margin-top: 12px;
+  padding-inline: 12px;
+  background: var(--warning-soft);
+  border-color: transparent;
+  font-weight: 600;
+  white-space: normal;
+  gap: 8px;
+}
+.pause-notice svg {
+  color: var(--warning);
+}
+.pause-notice span {
+  font-weight: 400;
+  margin-inline-start: 8px;
+  color: var(--accent-text);
 }

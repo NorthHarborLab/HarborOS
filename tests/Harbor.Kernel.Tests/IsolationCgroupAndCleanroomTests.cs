@@ -28,6 +28,25 @@ namespace Harbor.Kernel.Tests;
 public sealed class IsolationCgroupAndCleanroomTests
 {
     /// <summary>
+    /// 节电档位抑制新微批, 退出节电后仍需完整走完冷却期
+    /// </summary>
+    [Fact]
+    public void LowPowerBlocksBackgroundWorkUntilRecovery()
+    {
+        var lowPower = true;
+        var now = DateTimeOffset.UtcNow;
+        var gate = new TidalExecutionGate(new TidalGateOptions(CooldownDuration: TimeSpan.FromSeconds(3)),
+            telemetryOverride: () => (10, 40), clock: () => now, lowPower: () => lowPower);
+        Assert.Equal("low_power", gate.SampleNow().Reason);
+        now = now.AddSeconds(30);
+        Assert.True(gate.SampleNow().Inhibited);
+        lowPower = false;
+        Assert.Equal("cooldown", gate.SampleNow().Reason);
+        now = now.AddSeconds(3);
+        Assert.False(gate.SampleNow().Inhibited);
+    }
+
+    /// <summary>
     /// 验证潮汐门控在 CPU 或温度超限时立即抑制, 在迟滞区间与冷却期内持续保持抑制, 并在恢复后退出抑制
     /// </summary>
     /// <returns>异步验证任务</returns>

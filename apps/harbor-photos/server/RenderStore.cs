@@ -9,7 +9,8 @@ namespace Harbor.Photos.Server;
 /// <param name="Source">来源代次</param>
 /// <param name="Key">文件版本指纹</param>
 /// <param name="Flags">未完成的处理项</param>
-internal sealed record RenderJob(long Account, string Source, string Key, int Flags);
+/// <param name="Revision">隐私或图文用途的代次</param>
+internal sealed record RenderJob(long Account, string Source, string Key, int Flags, long Revision = 0);
 
 /// <summary>
 /// 将派生数据和处理进度按资产版本持久化, 源记录删除时级联清理
@@ -22,25 +23,48 @@ internal sealed partial class PhotoStore
     /// <param name="ct">取消令牌</param>
     /// <returns>待处理记录或空</returns>
     internal Task<RenderJob?> NextAsync(CancellationToken ct) => db.QuerySingleOrDefaultAsync("""
-        SELECT s.account,s.id,a.fingerprint,((1|coalesce(p.flags,0)) & ~r.done) AS pending
+        SELECT s.account,s.id,a.fingerprint,v.revision,o.generation,
+          CASE WHEN v.state='waiting' AND r.failures<4 AND r.retry<=unixepoch() THEN 128
+            WHEN v.state IN ('safe','ordinary') THEN (
+              CASE WHEN r.failures<4 AND r.retry<=unixepoch() THEN 1|CASE WHEN a.video THEN 0 ELSE coalesce(p.flags,0) END ELSE 0 END
+              | CASE WHEN o.account IS NOT NULL AND s.media AND s.preview AND NOT a.video AND (r.done&1)!=0
+                AND coalesce(q.failures,0)<4 AND coalesce(q.retry,0)<=unixepoch() THEN 256 ELSE 0 END) & ~r.done
+            ELSE 0 END AS pending
         FROM renders r JOIN assets a ON a.asset_id=r.asset JOIN sources s ON s.id=a.source
-        LEFT JOIN preferences p ON p.account=s.account
-        WHERE pending!=0 AND s.derive=1 AND coalesce(p.paused,0)=0 AND r.failures<4
-          AND a.fingerprint IS NOT NULL AND r.retry<=unixepoch() AND s.expires>unixepoch('subsec')*1000
-        ORDER BY r.done,r.asset LIMIT 1
-        """, r => new RenderJob(r.GetInt64(0), r.GetString(1), r.GetString(2), checked((int)r.GetInt64(3))), cancellationToken: ct);
+        JOIN privacy_scope v ON v.asset=a.asset_id LEFT JOIN semantic_settings o ON o.account=s.account AND o.model=$model LEFT JOIN preferences p ON p.account=s.account
+        LEFT JOIN semantic_retries q ON q.asset=r.asset AND q.owner=o.account
+        WHERE pending!=0 AND s.derive=1 AND coalesce(p.paused,0)=0
+          AND a.fingerprint IS NOT NULL AND s.expires>unixepoch('subsec')*1000
+        ORDER BY pending=128 DESC,r.done,r.asset LIMIT 1
+        """, r => new RenderJob(r.GetInt64(0), r.GetString(1), r.GetString(2), NextStage(r.GetInt32(5)),
+            NextStage(r.GetInt32(5)) switch { 128 => r.GetInt64(3), 256 => r.GetInt64(4), _ => 0 }),
+            p => p.AddWithValue("$model", ClipModel.Model), ct);
+
+    /// <summary>
+    /// 优先生成缩略图, 文字识别失败不影响其它派生数据
+    /// </summary>
+    /// <param name="pending">本版本未处理的用途</param>
+    /// <returns>下一阶段应提交的任务位</returns>
+    private static int NextStage(int pending) => pending == 128 ? 128 : (pending & 1) != 0 ? 1 :
+        (pending & 14) != 0 ? pending & 14 : (pending & 48) != 0 ? pending & 48 : (pending & 256) != 0 ? 256 : pending & 64;
 
     /// <summary>
     /// 记录损坏文件的指数退避, 不阻塞其它资产
     /// </summary>
     /// <param name="job">失败的版本</param>
     /// <param name="ct">取消令牌</param>
+    /// <param name="reason">脱敏的失败类型</param>
     /// <returns>受影响记录数</returns>
-    internal Task<int> DeferAsync(RenderJob job, CancellationToken ct) => db.ExecuteWriteAsync("""
+    internal Task<int> DeferAsync(RenderJob job, CancellationToken ct, string reason = "decode") =>
+        job.Flags == 256 ? DeferSemanticAsync(job, ct) : db.ExecuteWriteAsync("""
+        INSERT INTO photo_details(asset,failure)
+        SELECT asset_id,$reason FROM assets WHERE source=$source AND fingerprint=$key
+        ON CONFLICT(asset) DO UPDATE SET failure=excluded.failure;
         UPDATE renders SET retry=unixepoch()+(30<<failures),failures=failures+1 WHERE asset IN
         (SELECT asset_id FROM assets WHERE source=$source AND fingerprint=$key)
         """, p =>
     {
+        p.AddWithValue("$reason", reason);
         p.AddWithValue("$source", job.Source);
         p.AddWithValue("$key", job.Key);
     }, ct);
@@ -55,7 +79,7 @@ internal sealed partial class PhotoStore
     internal async Task<byte[]?> CachedAsync(RenderJob job, bool hd, CancellationToken ct)
     {
         var hit = await db.QuerySingleOrDefaultAsync("""
-            SELECT r.asset,r.accessed,CASE WHEN $hd THEN preview ELSE thumb END FROM renders r
+            SELECT r.asset,r.accessed,CASE WHEN $hd THEN r.preview ELSE r.thumb END FROM renders r
               JOIN assets a ON r.asset=a.asset_id JOIN sources s ON s.id=a.source
               WHERE s.account=$account AND a.source=$source AND a.fingerprint=$key AND s.expires>unixepoch('subsec')*1000
             """, r => r.IsNull(2) ? null : new { Id = r.GetInt64(0), Time = r.GetInt64(1), Bytes = r.GetBytes(2) }, p =>
@@ -79,16 +103,21 @@ internal sealed partial class PhotoStore
     /// <param name="bytes">生成的图片或仅提交分类进度时为空</param>
     /// <param name="hd">是否为高清图</param>
     /// <param name="ct">取消令牌</param>
+    /// <param name="pixels">本次解码获知的原图或影片每帧像素数, 未取得时不覆盖已知值</param>
     /// <returns>异步保存任务</returns>
-    internal async Task SaveRenderAsync(RenderJob job, byte[]? bytes, bool hd, CancellationToken ct)
+    internal async Task SaveRenderAsync(RenderJob job, byte[]? bytes, bool hd, CancellationToken ct, long? pixels = null)
     {
         await db.ExecuteWriteAsync("""
+            UPDATE photo_details SET failure=NULL WHERE $flags>0 AND asset IN
+              (SELECT asset_id FROM assets WHERE source=$source AND fingerprint=$key);
             UPDATE renders SET thumb=CASE WHEN $hd THEN thumb ELSE coalesce($bytes,thumb) END,
-              preview=CASE WHEN $hd THEN $bytes ELSE preview END,accessed=unixepoch(),failures=0,retry=0,
+              pixels=coalesce($pixels,pixels),
+              preview=CASE WHEN $hd THEN $bytes ELSE preview END,accessed=unixepoch(),
+              failures=CASE WHEN $flags>0 THEN 0 ELSE failures END,retry=CASE WHEN $flags>0 THEN 0 ELSE retry END,
               done=done|$flags|(CASE WHEN NOT $hd AND $bytes IS NOT NULL THEN 1 ELSE 0 END) WHERE asset IN (
                 SELECT a.asset_id FROM assets a JOIN sources s ON s.id=a.source LEFT JOIN preferences p ON p.account=s.account
                 WHERE s.account=$account AND s.expires>unixepoch('subsec')*1000 AND a.source=$source AND a.fingerprint=$key
-                AND ($flags=0 OR (s.derive=1 AND coalesce(p.paused,0)=0 AND ($flags & ~(1|coalesce(p.flags,0)))=0)))
+                AND ($flags=0 OR (s.derive=1 AND coalesce(p.paused,0)=0 AND ($flags & ~(1|CASE WHEN a.video THEN 0 ELSE coalesce(p.flags,0) END))=0)))
             """, p =>
         {
             p.AddWithValue("$flags", job.Flags);
@@ -96,6 +125,7 @@ internal sealed partial class PhotoStore
             p.AddWithValue("$source", job.Source);
             p.AddWithValue("$key", job.Key);
             p.AddWithValue("$bytes", (object?)bytes ?? DBNull.Value);
+            p.AddWithValue("$pixels", bytes is not null && pixels is > 0 and <= 120000000 ? pixels.Value : DBNull.Value);
             p.AddWithValue("$hd", hd);
         }, ct);
         if (bytes is not null)
@@ -113,7 +143,7 @@ internal sealed partial class PhotoStore
     private Task<int> TrimAsync(long account, CancellationToken ct) => db.ExecuteWriteAsync("""
         WITH sizes AS (SELECT r.asset,r.accessed,coalesce(length(r.thumb),0)+coalesce(length(r.preview),0) AS bytes
           FROM renders r JOIN assets a ON a.asset_id=r.asset JOIN sources s ON s.id=a.source
-          WHERE s.account=$account AND (thumb IS NOT NULL OR preview IS NOT NULL)),
+          WHERE s.account=$account AND (r.thumb IS NOT NULL OR r.preview IS NOT NULL)),
         budget AS (SELECT coalesce((SELECT quota FROM preferences WHERE account=$account),2048)*1048576 AS cap),
         ranked AS (SELECT asset,sum(bytes) OVER(ORDER BY accessed DESC,asset DESC) AS total FROM sizes)
         UPDATE renders SET preview=NULL,thumb=NULL WHERE (SELECT bytes FROM render_usage WHERE account=$account)>(SELECT cap FROM budget)
@@ -121,7 +151,7 @@ internal sealed partial class PhotoStore
         """, p => p.AddWithValue("$account", account), ct);
 
     /// <summary>
-    /// 查询或调整个人后台处理项目, 重新生成不改变原件和相册关系
+    /// 查询分阶段进度或调整个人后台处理项目, 单独暂停和恢复时保留分析选项与缓存
     /// </summary>
     /// <param name="account">登录账号</param>
     /// <param name="input">仅查询时为空</param>
@@ -129,11 +159,22 @@ internal sealed partial class PhotoStore
     /// <returns>状态和个人占用量</returns>
     internal async Task<JsonObject> SettingsAsync(long account, JsonObject? input, CancellationToken ct)
     {
-        if (input is not null)
+        if (input is { Count: 1 } && input["paused"]?.GetValue<bool>() is bool paused)
+        {
+            await db.ExecuteWriteAsync("""
+                INSERT INTO preferences(account,paused) VALUES($account,$paused)
+                ON CONFLICT(account) DO UPDATE SET paused=excluded.paused;
+                """, p =>
+            {
+                p.AddWithValue("$account", account);
+                p.AddWithValue("$paused", paused);
+            }, ct);
+        }
+        else if (input is not null)
         {
             var quota = input["quota"]?.GetValue<int>() ?? throw new ArgumentException();
             var flags = input["flags"]?.GetValue<int>() ?? throw new ArgumentException();
-            if (quota is < 16 or > 65536 || (flags & ~14) != 0)
+            if (quota is < 16 or > 65536 || (flags & ~126) != 0)
             {
                 throw new ArgumentException();
             }
@@ -148,32 +189,64 @@ internal sealed partial class PhotoStore
                 UPDATE renders SET done=done&~(SELECT bits FROM disabled)
                   WHERE account=$account AND (SELECT bits FROM disabled)>0;
                 DROP TABLE disabled;
-                INSERT INTO preferences VALUES($account,$paused,$flags,$quota)
-                ON CONFLICT(account) DO UPDATE SET paused=$paused,flags=$flags,quota=$quota;
+                DELETE FROM semantic_retries WHERE owner=$account AND ($retry OR $reset);
+                UPDATE renders SET retry=0,failures=0 WHERE account=$account AND ($retry OR ((1|$flags)&~done)=0);
+                UPDATE photo_details SET failure=NULL WHERE failure IS NOT NULL AND asset IN
+                  (SELECT asset FROM renders WHERE account=$account AND ($reset OR $retry OR failures=0));
+                INSERT INTO preferences VALUES($account,coalesce($paused,0),$flags,$quota)
+                ON CONFLICT(account) DO UPDATE SET paused=coalesce($paused,preferences.paused),flags=$flags,quota=$quota;
                 UPDATE renders SET thumb=NULL,preview=NULL,done=done&~1,retry=0,failures=0
                  WHERE $reset AND asset IN (SELECT asset_id FROM assets JOIN sources ON id=source WHERE account=$account);
                 """, p =>
             {
                 p.AddWithValue("$account", account);
                 p.AddWithValue("$flags", flags);
-                p.AddWithValue("$paused", input["paused"]?.GetValue<bool>() ?? false);
+                p.AddWithValue("$paused", (object?)input["paused"]?.GetValue<bool>() ?? DBNull.Value);
+                p.AddWithValue("$retry", input["retry"]?.GetValue<bool>() ?? false);
                 p.AddWithValue("$reset", input["reset"]?.GetValue<bool>() ?? false);
                 p.AddWithValue("$quota", quota);
             }, ct);
             await TrimAsync(account, ct);
         }
-        return (await db.QuerySingleOrDefaultAsync("""
+        var state = (await db.QuerySingleOrDefaultAsync("""
             SELECT coalesce(p.paused,0),coalesce(p.flags,0),coalesce(p.quota,2048),
             coalesce((SELECT bytes FROM render_usage WHERE account=$account),0),
-            (SELECT count(*) FROM renders r JOIN assets a ON a.asset_id=r.asset JOIN sources s ON s.id=a.source
-              WHERE s.account=$account AND s.derive=1 AND ((1|coalesce(p.flags,0))&~r.done)!=0 AND r.failures<4),
-            (SELECT count(*) FROM renders r JOIN assets a ON a.asset_id=r.asset JOIN sources s ON s.id=a.source
-              WHERE s.account=$account AND r.failures>=4)
+            (SELECT json_object('total',count(*),
+               'pending',count(*) FILTER(WHERE (v.state='waiting' AND r.failures<4) OR (v.state IN ('ordinary','safe') AND (
+                 (r.failures<4 AND ((1|CASE WHEN a.video THEN 0 ELSE coalesce(p.flags,0) END)&~r.done)!=0)
+                 OR (o.account IS NOT NULL AND s.media AND s.preview AND NOT a.video AND (r.done&257)=1 AND coalesce(q.failures,0)<4)))),
+               'failed',count(*) FILTER(WHERE r.failures>=4 OR q.failures>=4),
+               'privacyTotal',count(*) FILTER(WHERE (po.flags&3)!=0 AND (NOT a.video OR (po.flags&4)!=0)),
+               'privacyPending',count(*) FILTER(WHERE v.state='waiting'),
+               'privacyReview',count(*) FILTER(WHERE v.state IN ('review','manual')),
+               'thumbTotal',count(*) FILTER(WHERE v.state IN ('safe','ordinary')),
+               'thumbs',count(*) FILTER(WHERE v.state IN ('safe','ordinary') AND (r.done&1)!=0),
+               'cached',count(*) FILTER(WHERE r.thumb IS NOT NULL),
+               'waiting',count(*) FILTER(WHERE r.failures BETWEEN 1 AND 3 OR q.failures BETWEEN 1 AND 3),
+               'ocrTotal',count(*) FILTER(WHERE v.state IN ('safe','ordinary') AND NOT a.video),
+               'ocr',count(*) FILTER(WHERE v.state IN ('safe','ordinary') AND NOT a.video AND (r.done&64)!=0))
+             FROM renders r JOIN assets a ON a.asset_id=r.asset JOIN sources s ON s.id=a.source
+             JOIN privacy_scope v ON v.asset=r.asset LEFT JOIN privacy_options po ON po.account=s.account
+             LEFT JOIN semantic_settings o ON o.account=s.account AND o.model=$model
+             LEFT JOIN semantic_retries q ON q.asset=r.asset AND q.owner=o.account
+             WHERE s.account=$account AND s.derive=1 AND s.expires>unixepoch('subsec')*1000 AND a.fingerprint IS NOT NULL)
             FROM (SELECT $account AS id) u LEFT JOIN preferences p ON p.account=u.id
-            """, r => new JsonObject
+            """, r =>
         {
-            ["paused"] = r.GetBoolean(0), ["flags"] = r.GetInt64(1), ["quota"] = r.GetInt64(2),
-            ["bytes"] = r.GetInt64(3), ["pending"] = r.GetInt64(4), ["failed"] = r.GetInt64(5)
-        }, p => p.AddWithValue("$account", account), ct))!;
+            var result = new JsonObject
+            {
+                ["paused"] = r.GetBoolean(0), ["flags"] = r.GetInt64(1), ["quota"] = r.GetInt64(2), ["bytes"] = r.GetInt64(3)
+            };
+            foreach (var entry in JsonNode.Parse(r.GetString(4))!.AsObject())
+            {
+                result[entry.Key] = entry.Value!.GetValue<long>();
+            }
+            return result;
+        }, p =>
+        {
+            p.AddWithValue("$account", account);
+            p.AddWithValue("$model", ClipModel.Model);
+        }, ct))!;
+        return state;
     }
 }

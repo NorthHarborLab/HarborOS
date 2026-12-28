@@ -111,6 +111,8 @@ import LocalFileArchiveBrowserModal from "./LocalFileArchiveBrowserModal.vue";
 import LocalFileCompressModal from "./LocalFileCompressModal.vue";
 import LocalFileDestinationModal from "./LocalFileDestinationModal.vue";
 import LocalFileExtractModal from "./LocalFileExtractModal.vue";
+import ReviewFilesModal from "./ReviewFilesModal.vue";
+import { parseReview, type Review } from "./reviewFiles";
 import LocalTrashModal from "./LocalTrashModal.vue";
 import LocalTrashPolicyModal from "./LocalTrashPolicyModal.vue";
 import LocalFileIndexModal from "./LocalFileIndexModal.vue";
@@ -155,7 +157,9 @@ const pathInputRef = ref<HTMLInputElement>();
 const pathDraft = ref("");
 const currentPath = ref("");
 const navigationLocation = computed(() =>
-  inLibrary.value && selectedLibrary.value ? libraryLocation(selectedLibrary.value.key) : currentPath.value,
+  inLibrary.value && selectedLibrary.value
+    ? libraryLocation(selectedLibrary.value.key)
+    : currentPath.value,
 );
 const parentPath = ref<string | null>(null);
 const currentWritable = ref(true);
@@ -284,6 +288,7 @@ const renameDraft = ref("");
 const deleteOpen = ref(false);
 const permanentDelete = ref(false);
 const trashOpen = ref(false);
+const review = ref<Review>();
 const trashRevision = ref(0);
 const settingsOpen = ref(false);
 const policyRevision = ref(0);
@@ -661,7 +666,11 @@ function exitIndexSearch(): void {
 }
 
 function openPrimary(entry: DesktopLocalFileEntry): void {
-  if (!isBucketView.value && entry.entryKind === "file" && entry.name.toLowerCase().endsWith(".hpkg")) {
+  if (
+    !isBucketView.value &&
+    entry.entryKind === "file" &&
+    entry.name.toLowerCase().endsWith(".hpkg")
+  ) {
     void client.fileHandlers.openWith({
       appId: "builtin-package-manager",
       handlerId: "sideload-hpkg",
@@ -2035,7 +2044,27 @@ async function handleRevealPathIntent(rawPath: string): Promise<void> {
   }
 }
 
+async function reviewCompleted() {
+  review.value = undefined;
+  clearSelection();
+  trashRevision.value++;
+  clearTreeCache();
+  await reloadView(false);
+  notify(operationMessage("originalsSubmitted"));
+}
+
 function handleIncomingWindowParams(params?: DesktopOpenParams | null): void {
+  if (params?.intent === "review-files") {
+    if (!params.payload) return;
+    const selection = parseReview(params.payload);
+    if (!selection || hasOpenModal() || sudoMode.value) {
+      notify(operationMessage("originalsUnavailable"), "error");
+      return;
+    }
+    if (selection.action === "restore") trashOpen.value = true;
+    else review.value = selection;
+    return;
+  }
   if (params?.retryTask === true && typeof params.taskId === "string") {
     if (sudoMode.value) notify(SUDO_BULK_UNSUPPORTED_TITLE, "error");
     else if (!perms.create || !transfers.retry(params.taskId))
@@ -2330,7 +2359,8 @@ async function pasteClipboard(): Promise<void> {
   // Case 1: local -> bucket (server-side streaming transfer)
   if (!srcIsBucket && dstBucket) {
     busy.value = true;
-    const label = clip.mode === "move" ? operationMessage("moveToBucket") : operationMessage("copyToBucket");
+    const label =
+      clip.mode === "move" ? operationMessage("moveToBucket") : operationMessage("copyToBucket");
     try {
       const job = await client.storageAdmin.transferLocalToBucket({
         localPaths: clip.paths,
@@ -2357,7 +2387,10 @@ async function pasteClipboard(): Promise<void> {
       .filter((item): item is { bucketKey: string; entryId: string } => Boolean(item?.entryId));
     if (!parsed.length) return;
     busy.value = true;
-    const label = clip.mode === "move" ? operationMessage("moveFromBucket") : operationMessage("fetchFromBucket");
+    const label =
+      clip.mode === "move"
+        ? operationMessage("moveFromBucket")
+        : operationMessage("fetchFromBucket");
     try {
       const job = await client.storageAdmin.transferBucketToLocal({
         sourceBucketKey: parsed[0]!.bucketKey,
@@ -2647,6 +2680,7 @@ function hasOpenModal(): boolean {
     renameOpen.value ||
     deleteOpen.value ||
     trashOpen.value ||
+    !!review.value ||
     settingsOpen.value ||
     destinationOpen.value ||
     indexModalOpen.value ||
@@ -3511,57 +3545,57 @@ onBeforeUnmount(() => {
                 </button>
               </div>
               <div class="lf-cards-wrap" style="flex: 1; min-height: 0">
-              <button
-                v-for="entry in displayRows"
-                :key="entry.path"
-                type="button"
-                class="lf-card"
-                :data-file-path="'progress' in entry ? undefined : entry.path"
-                :aria-pressed="selectedPaths.includes(entry.path)"
-                :disabled="'progress' in entry"
-                :class="{
-                  selected: selectedPaths.includes(entry.path),
-                  'lf-ghost': 'progress' in entry,
-                }"
-                :aria-description="
-                  'measurement' in entry && entry.measurement
-                    ? entry.measurement
-                    : entry.path + ' · ' + entryVisual(entry).label
-                "
-                @click="!('progress' in entry) && selectItem(entry.path, $event)"
-                @dblclick="!('progress' in entry) && openPreview(entry)"
-                @contextmenu.stop="openContextMenu(entry, $event)"
-              >
-                <span
-                  class="lf-icon-badge grid"
-                  :style="{ '--lf-icon-accent': entryVisual(entry).colorVar }"
+                <button
+                  v-for="entry in displayRows"
+                  :key="entry.path"
+                  type="button"
+                  class="lf-card"
+                  :data-file-path="'progress' in entry ? undefined : entry.path"
+                  :aria-pressed="selectedPaths.includes(entry.path)"
+                  :disabled="'progress' in entry"
+                  :class="{
+                    selected: selectedPaths.includes(entry.path),
+                    'lf-ghost': 'progress' in entry,
+                  }"
+                  :aria-description="
+                    'measurement' in entry && entry.measurement
+                      ? entry.measurement
+                      : entry.path + ' · ' + entryVisual(entry).label
+                  "
+                  @click="!('progress' in entry) && selectItem(entry.path, $event)"
+                  @dblclick="!('progress' in entry) && openPreview(entry)"
+                  @contextmenu.stop="openContextMenu(entry, $event)"
                 >
-                  <component :is="entryVisual(entry).icon" :size="20" />
-                </span>
-                <span class="lf-card-name">{{ entry.name }}</span>
-                <template v-if="'progress' in entry">
-                  <span class="lf-card-meta"
-                    >{{ entry.operation }}中
-                    {{ entry.progress === null ? "" : entry.progress + "%" }}</span
+                  <span
+                    class="lf-icon-badge grid"
+                    :style="{ '--lf-icon-accent': entryVisual(entry).colorVar }"
                   >
-                  <progress
-                    class="lf-progress"
-                    max="100"
-                    :value="entry.progress ?? undefined"
-                    :aria-label="entry.operation + entry.name"
-                  />
-                </template>
-                <span v-else class="lf-card-meta">
-                  {{
-                    entry.entryKind === "directory"
-                      ? entry.sizeIndexed
-                        ? formatBytes(entry.sizeBytes)
-                        : entryVisual(entry).label
-                      : `${entryVisual(entry).label} · ${formatBytes(entry.sizeBytes)}`
-                  }}
-                </span>
-              </button>
-            </div>
+                    <component :is="entryVisual(entry).icon" :size="20" />
+                  </span>
+                  <span class="lf-card-name">{{ entry.name }}</span>
+                  <template v-if="'progress' in entry">
+                    <span class="lf-card-meta"
+                      >{{ entry.operation }}中
+                      {{ entry.progress === null ? "" : entry.progress + "%" }}</span
+                    >
+                    <progress
+                      class="lf-progress"
+                      max="100"
+                      :value="entry.progress ?? undefined"
+                      :aria-label="entry.operation + entry.name"
+                    />
+                  </template>
+                  <span v-else class="lf-card-meta">
+                    {{
+                      entry.entryKind === "directory"
+                        ? entry.sizeIndexed
+                          ? formatBytes(entry.sizeBytes)
+                          : entryVisual(entry).label
+                        : `${entryVisual(entry).label} · ${formatBytes(entry.sizeBytes)}`
+                    }}
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -3641,21 +3675,14 @@ onBeforeUnmount(() => {
           </button>
         </template>
         <template v-if="contextHandlerTarget && matchedFileHandlers.length">
-          <div
-            v-if="contextMenu.kind === 'entry' && singleEntry"
-            class="lf-context-sep"
-          />
+          <div v-if="contextMenu.kind === 'entry' && singleEntry" class="lf-context-sep" />
           <button
             v-for="handler in matchedFileHandlers"
             :key="`${handler.appId}:${handler.handlerId}`"
             type="button"
             :data-testid="`local-file-handler-${handler.appId}-${handler.handlerId}`"
             @click="
-              openWithHandler(
-                handler,
-                contextHandlerTarget.path,
-                contextHandlerTarget.isDirectory,
-              )
+              openWithHandler(handler, contextHandlerTarget.path, contextHandlerTarget.isDirectory)
             "
           >
             <component :is="fileHandlerIcon(handler.icon)" :size="14" />{{ handler.handlerName }}
@@ -3840,6 +3867,14 @@ onBeforeUnmount(() => {
       </div>
     </FormModal>
 
+    <ReviewFilesModal
+      v-if="review"
+      :client="client"
+      :review="review"
+      :allowed="ready && !sudoMode && (review.action === 'move' ? perms.move : perms.delete)"
+      @cancel="review = undefined"
+      @changed="reviewCompleted"
+    />
     <LocalTrashModal
       :open="trashOpen"
       :revision="trashRevision"
@@ -3920,7 +3955,9 @@ onBeforeUnmount(() => {
       @saved="onPreviewSaved"
       @elevated="onElevatedFromOperation"
       @notify="notify"
-      @open-with="(handler) => previewEntry && void openWithHandler(handler, previewEntry.path, false)"
+      @open-with="
+        (handler) => previewEntry && void openWithHandler(handler, previewEntry.path, false)
+      "
       @browse-archive="
         (entry) => {
           previewOpen = false;

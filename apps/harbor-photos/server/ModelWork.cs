@@ -28,7 +28,7 @@ internal sealed partial class FeatureIndex
         }
         return db.ExecuteWriteAsync("""
             INSERT OR IGNORE INTO model_work(source,path,version,kind,model,dimension)
-            SELECT a.source,a.path,a.version,$kind,$model,$dim FROM assets a JOIN sources s ON s.id=a.source
+            SELECT a.source,a.path,a.version,$kind,$model,$dim FROM visible_assets a JOIN sources s ON s.id=a.source
             WHERE s.id=$source AND s.account=$account AND s.expires>unixepoch('subsec')*1000
               AND NOT EXISTS(SELECT 1 FROM features f WHERE f.source=a.source AND f.kind=$kind
                 AND f.model=$model AND f.path=a.path)
@@ -46,6 +46,7 @@ internal sealed partial class FeatureIndex
         db.ExecuteInWriteTransactionAsync((tx, token) => tx.QuerySingleOrDefaultAsync("""
             UPDATE model_work SET epoch=epoch+1,lease=$now+30000 WHERE id=(
               SELECT w.id FROM model_work w JOIN sources s ON w.source=s.id
+              JOIN visible_assets a ON a.source=w.source AND a.path=w.path AND a.version=w.version
               WHERE w.source=$source AND w.model=$model AND w.kind=$kind AND w.dimension=$dim
                 AND s.account=$account AND s.expires>$now AND w.due<=$now AND w.lease<=$now AND w.failures<5
               ORDER BY w.due,w.id LIMIT 1)

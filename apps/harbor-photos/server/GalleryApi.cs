@@ -8,7 +8,7 @@ namespace Harbor.Photos.Server;
 /// <summary>
 /// 绑定相册前台的组织, 分类和定向共享操作
 /// </summary>
-internal static class GalleryApi
+internal static partial class GalleryApi
 {
     /// <summary>
     /// 获取由进程监管器绑定的当前账号
@@ -38,7 +38,7 @@ internal static class GalleryApi
     /// <param name="source">目录代次</param>
     /// <param name="key">文件指纹</param>
     /// <returns>受限的服务路径前缀</returns>
-    private static string Media(string? source, string? key)
+    internal static string Media(string? source, string? key)
     {
         if (!Guid.TryParseExact(source, "N", out _) || key is not { Length: 64 } || !key.All(char.IsAsciiHexDigit))
         {
@@ -57,7 +57,7 @@ internal static class GalleryApi
     /// <returns>媒体描述或分片正文</returns>
     private static async Task<IResult> PartAsync(HarborKernelSdkClient sdk, string path, string part, CancellationToken ct)
     {
-        if (part != "info" && (!uint.TryParse(part, out var index) || index >= 128))
+        if (part != "info" && (!uint.TryParse(part, out var index) || index > int.MaxValue))
         {
             return Results.BadRequest();
         }
@@ -76,12 +76,22 @@ internal static class GalleryApi
     /// <param name="sdk">内核服务客户端</param>
     internal static void Map(WebApplication app, PhotoStore store, SourceClient sources, HarborKernelSdkClient sdk)
     {
+        MapDiscovery(app, store, sdk);
+        MapPrivacy(app, store, sdk);
+        MapVault(app, store, sources, sdk);
+        MapExamples(app, store, sdk);
+        MapMotion(app, store, sdk);
+        MapFaceModel(app, store);
+        MapBackup(app, store, sources, sdk);
+        app.MapPost("/display-filter", async (HttpContext ctx, CancellationToken ct) =>
+            Results.Json(await store.DisplayFilterAsync(Account(ctx), await InputAsync(ctx), ct), PhotoJson.Default.JsonObject));
         app.MapGet("/gallery", async (HttpContext ctx, CancellationToken ct) =>
         {
             var account = Account(ctx);
             var albums = await store.AlbumsAsync(account, ct);
             var grants = await sources.ListAsync(ct);
-            var page = await store.PageAsync(account, ctx.Request.Query["cursor"], grants, ct);
+            var page = await store.PageAsync(account, ctx.Request.Query["cursor"], grants, ct,
+                ctx.Request.Query["review"] == "1");
             var approved = new HashSet<string>();
             var skipped = 0;
             foreach (var group in page.Rows.GroupBy(row => row["source"]!.ToString()))
@@ -106,11 +116,32 @@ internal static class GalleryApi
             }
             var media = new JsonArray([.. page.Rows.Where(x => approved.Contains(x["source"]!.ToString() + x["key"]!.ToString()))]);
             return Results.Json(new JsonObject { ["items"] = media, ["albums"] = new JsonArray([.. albums]), ["skipped"] = skipped,
+                ["displayFilter"] = ctx.Request.Query.ContainsKey("cursor") ? null : await store.DisplayFilterAsync(account, null, ct),
                 ["next"] = page.Next }, PhotoJson.Default.JsonObject);
         });
-        app.MapPost("/organize", async (HttpContext ctx) =>
-            await store.OrganizeAsync(Account(ctx), await InputAsync(ctx), ctx.RequestAborted)
+        app.MapPost("/places", async (HttpContext ctx, CancellationToken ct) =>
+            await store.NamePlacesAsync(Account(ctx), await InputAsync(ctx), ct)
                 ? Results.NoContent() : Results.Conflict());
+        app.MapPost("/details", async (HttpContext ctx, CancellationToken ct) =>
+            await store.DescribeAsync(Account(ctx), await InputAsync(ctx), ct)
+                ? Results.NoContent() : Results.Conflict());
+        app.MapPost("/appearance", async (HttpContext ctx, CancellationToken ct) =>
+            await store.AppearanceAsync(Account(ctx), await InputAsync(ctx), ct) == 1
+                ? Results.NoContent() : Results.Conflict());
+        app.MapPost("/organize", async (HttpContext ctx, CancellationToken ct) =>
+        {
+            var input = await InputAsync(ctx);
+            if (input["action"]?.ToString() == "draw")
+            {
+                var path = Media(input["source"]?.ToString(), input["key"]?.ToString());
+                if (!await store.VisibleAsync(input["source"]!.ToString(), input["key"]!.ToString(), ct))
+                {
+                    throw new UnauthorizedAccessException();
+                }
+                using var verified = await sdk.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Get, path + "info", ct: ct);
+            }
+            return await store.OrganizeAsync(Account(ctx), input, ct) ? Results.NoContent() : Results.Conflict();
+        });
         app.MapMethods("/settings", ["GET", "POST"], async (HttpContext ctx, CancellationToken ct) =>
             Results.Json(await store.SettingsAsync(Account(ctx), HttpMethods.IsPost(ctx.Request.Method) ? await InputAsync(ctx) : null, ct),
                 PhotoJson.Default.JsonObject));
@@ -163,6 +194,8 @@ internal static class GalleryApi
             }
             return Results.NoContent();
         });
+        MapShareAccess(app, store, sdk);
+        MapTransfers(app, store, sources, sdk);
         app.MapGet("/collections", async (CancellationToken ct) =>
         {
             using var response = await sdk.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Get, "collections", ct: ct);
@@ -176,7 +209,23 @@ internal static class GalleryApi
             {
                 return Results.BadRequest();
             }
+            await RequirePoliciesAsync(sdk, ct);
+            if (data["automatic"]?.GetValue<bool>() == true)
+            {
+                if (input["zone"]?.ToString() is not { Length: > 0 and <= 80 } zone || !TimeZoneInfo.TryFindSystemTimeZoneById(zone, out _))
+                {
+                    return Results.BadRequest();
+                }
+                data["automaticZone"] = zone;
+            }
             data["recipient"] = recipient;
+            foreach (var field in new[] { "download", "role", "expires" })
+            {
+                if (input.ContainsKey(field))
+                {
+                    data[field] = input[field]?.DeepClone();
+                }
+            }
             using var body = new StringContent(data.ToJsonString(), Encoding.UTF8, "application/json");
             using var result = await sdk.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Post, "collections", body, ct: ct);
             return Results.NoContent();
@@ -184,6 +233,7 @@ internal static class GalleryApi
         app.MapDelete("/collections/{id:guid}", async (string id, CancellationToken ct) =>
         {
             using var result = await sdk.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Delete, "collections/" + id, ct: ct);
+            await store.ForgetNotesAsync(id, ct);
             return Results.NoContent();
         });
         app.MapGet("/small/{source}/{key}", async (MediaEngine engine, string source, string key, CancellationToken ct) =>
@@ -198,30 +248,43 @@ internal static class GalleryApi
             return Results.Bytes(bytes!, "image/jpeg");
         });
         app.MapGet("/render/shared/{id:guid}/{size}", async (MediaEngine engine, string id, string size, CancellationToken ct) =>
-            Results.Bytes((await engine.RenderAsync($"shared/{id}/", null, size == "hd", ct))!, "image/jpeg"));
+            Results.Bytes((await engine.RenderAsync($"shared/{id}/render/", null, size == "hd", ct))!, "image/jpeg"));
         app.MapGet("/_playback/{source}/{key}", (HttpContext ctx, MediaEngine engine, string source, string key) =>
             engine.PlayAsync(ctx, Media(source, key)));
         app.MapGet("/_playback/shared/{id:guid}", (HttpContext ctx, MediaEngine engine, string id) =>
             engine.PlayAsync(ctx, $"shared/{id}/"));
-        app.MapGet("/media/{source}/{key}/{part}", (string source, string key, string part, CancellationToken ct) =>
-            PartAsync(sdk, Media(source, key), part, ct));
+        app.MapGet("/media/{source}/{key}/{part}", async (string source, string key, string part, CancellationToken ct) =>
+        {
+            var result = await PartAsync(sdk, Media(source, key), part, ct);
+            await store.RequireOriginalAsync(source, key, ct);
+            return result;
+        });
         app.MapPost("/analysis", async (HttpContext ctx, CancellationToken ct) =>
         {
             var input = await InputAsync(ctx);
             var path = Media(input["source"]?.ToString(), input["key"]?.ToString());
+            if (!await store.VisibleAsync(input["source"]!.ToString(), input["key"]!.ToString(), ct))
+            {
+                throw new UnauthorizedAccessException();
+            }
             using var verified = await sdk.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Get, path + "info", ct: ct);
             return await store.AnalyzeAsync(Account(ctx), input, ct) ? Results.NoContent() : Results.Conflict();
         });
         app.MapPost("/shares", async (HttpContext ctx, CancellationToken ct) =>
         {
+            await RequirePoliciesAsync(sdk, ct);
             var input = await InputAsync(ctx);
             var path = Media(input["source"]?.ToString(), input["key"]?.ToString());
+            if (!await store.VisibleAsync(input["source"]!.ToString(), input["key"]!.ToString(), ct))
+            {
+                throw new UnauthorizedAccessException();
+            }
             using var verified = await sdk.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Get, path + "info", ct: ct);
             using var body = new StringContent(input.ToJsonString(), Encoding.UTF8, "application/json");
             using var response = await sdk.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Post, "shares", body, ct: ct);
             return Results.NoContent();
         });
-        app.MapGet("/shares", async (HttpContext ctx, CancellationToken ct) =>
+        app.MapGet("/shares", async (HttpContext ctx, LiveCollections live, CancellationToken ct) =>
         {
             var side = ctx.Request.Query["side"].ToString();
             var paged = side is "received" or "sent";
@@ -234,18 +297,26 @@ internal static class GalleryApi
                 }
                 path = $"shares/{side}/{page}";
             }
+            await live.RefreshAsync(Account(ctx), ct);
             using var response = await sdk.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Get, path, ct: ct);
             var list = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct))!.AsArray();
             var result = new JsonArray();
             foreach (var entry in list.Take(paged ? 48 : list.Count))
             {
                 var share = entry!.AsObject();
+                share.Remove("proof");
+                share.Remove("guard");
                 try
                 {
                     using var info = await sdk.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Get,
                         $"shared/{share["id"]}/info", ct: ct);
+                    await ShareAccessAsync(sdk, store, share["id"]!.ToString(), ct, false);
                     share["info"] = JsonNode.Parse(await info.Content.ReadAsStringAsync(ct));
                     result.Add(share.DeepClone());
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    continue;
                 }
                 catch (HarborSdkException)
                 {
@@ -262,8 +333,16 @@ internal static class GalleryApi
             }
             return Results.Json(result, PhotoJson.Default.JsonArray);
         });
-        app.MapGet("/shares/{id}/{part}", (string id, string part, CancellationToken ct) =>
-            Guid.TryParseExact(id, "N", out _) ? PartAsync(sdk, $"shared/{id}/", part, ct) : throw new ArgumentException());
+        app.MapGet("/shares/{id}/{part}", async (string id, string part, CancellationToken ct) =>
+        {
+            if (!Guid.TryParseExact(id, "N", out _))
+            {
+                throw new ArgumentException();
+            }
+            var result = await PartAsync(sdk, $"shared/{id}/", part, ct);
+            await ShareAccessAsync(sdk, store, id, ct, false);
+            return result;
+        });
         app.MapDelete("/shares/{id}", async (string id, CancellationToken ct) =>
         {
             if (!Guid.TryParseExact(id, "N", out _))
@@ -271,6 +350,7 @@ internal static class GalleryApi
                 return Results.BadRequest();
             }
             using var response = await sdk.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Delete, "shares/" + id, ct: ct);
+            await store.ForgetNotesAsync(id, ct);
             return Results.NoContent();
         });
     }

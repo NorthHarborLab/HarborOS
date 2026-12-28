@@ -52,6 +52,7 @@ import SessionNavigator from "./components/SessionNavigator.vue";
 import FileNavigator from "./components/FileNavigator.vue";
 import EditorDock from "./components/EditorDock.vue";
 import WorkspaceBrowser from "./components/WorkspaceBrowser.vue";
+import PhotosSearch from "./components/PhotosSearch.vue";
 import BrowserLiveModal from "./components/BrowserLiveModal.vue";
 import BrowserReportModal from "./components/BrowserReportModal.vue";
 import AgentConversationPane from "./components/AgentConversationPane.vue";
@@ -797,6 +798,7 @@ onBeforeUnmount(() => {
               <Globe :size="14" />
               <span>{{ tAgent("端口预览", "Port Preview") }}</span>
             </button>
+            <PhotosSearch />
             <WorkspaceBrowser
               v-if="wb.workspaceBrowserAllowed.value && wb.activeWorkspace.value"
               :key="wb.activeWorkspace.value.id"

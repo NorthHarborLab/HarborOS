@@ -334,7 +334,8 @@ public sealed partial class KernelSdkSocketHost
             identity.AppId,
             BuildHostPulseAsync,
             options.WorkspaceDirectory,
-            ctx.RequestAborted).ConfigureAwait(false);
+            ctx.RequestAborted,
+            (account, ticket, args, ct) => SearchMediaAsync(ctx, identity, account, ticket, args, ct)).ConfigureAwait(false);
         return Results.Json(response, Sdk.HarborSdkMcpRpcResponse);
     }
 
@@ -517,6 +518,11 @@ public sealed partial class KernelSdkSocketHost
         {
             return Error(ctx, 403, "path_forbidden");
         }
+        if (ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit &&
+            limit.MaxRequestBodySize is < 134217728)
+        {
+            limit.MaxRequestBodySize = 134217728;
+        }
         var parent = Path.GetDirectoryName(path)!;
         var slot = ".harbor-grant-" + Guid.NewGuid().ToString("N");
         var directory = Path.Combine(parent, slot);
@@ -533,7 +539,9 @@ public sealed partial class KernelSdkSocketHost
                 await GrantedOp(input with { Operation = WriteRange, Path = temp, RangeOffset = offset, Data = bytes[..read] }, ct);
                 offset += read;
             } while (read > 0);
-            await GrantedOp(input with { Operation = Move, Path = temp, TargetDirectory = parent, ConflictPolicy = "overwrite" }, ct);
+            await GrantedOp(input with { Operation = Move, Path = temp, TargetDirectory = parent,
+                ConflictPolicy = grant.NewFile ? null : "overwrite" }, ct);
+            fileGrants.Created(ctx.Request.RouteValues["token"]!.ToString()!, grant);
             return Results.NoContent();
         }
         finally

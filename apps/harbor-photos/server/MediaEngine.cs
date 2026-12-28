@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using Harbor.AppSdk;
@@ -9,7 +10,8 @@ namespace Harbor.Photos.Server;
 /// </summary>
 /// <param name="store">应用私库</param>
 /// <param name="sdk">受控服务调用客户端</param>
-internal sealed class MediaEngine(PhotoStore store, HarborKernelSdkClient sdk) : BackgroundService
+/// <param name="clip">按需启动的中文图文模型</param>
+internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClient sdk, ClipModel clip) : BackgroundService
 {
     /// <summary>
     /// 限制同时解码的资产数量
@@ -30,7 +32,20 @@ internal sealed class MediaEngine(PhotoStore store, HarborKernelSdkClient sdk) :
     private async Task<byte[]> ReadAsync(string path, CancellationToken ct)
     {
         using var reply = await sdk.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Get, path, ct: ct);
-        return await reply.Content.ReadAsByteArrayAsync(ct);
+        var bytes = await reply.Content.ReadAsByteArrayAsync(ct);
+        if (path.StartsWith("shared/", StringComparison.Ordinal))
+        {
+            await GalleryApi.ShareAccessAsync(sdk, store, path.Split('/')[1], ct, false);
+        }
+        else if (path.Split('/') is ["media", var source, var part] && part.Length > 64)
+        {
+            await store.RequireOriginalAsync(source, part[..64], ct);
+        }
+        else if (path.Split('/') is ["preview", var scope, var key])
+        {
+            await store.RequireOriginalAsync(scope, key, ct);
+        }
+        return bytes;
     }
 
     /// <summary>
@@ -118,6 +133,8 @@ internal sealed class MediaEngine(PhotoStore store, HarborKernelSdkClient sdk) :
             UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory
         };
         start.Environment.Clear();
+        start.Environment["OMP_THREAD_LIMIT"] = "1";
+        start.Environment["TZ"] = "UTC";
         start.Environment["PATH"] = "/usr/bin:/bin";
         foreach (var arg in args)
         {
@@ -148,11 +165,74 @@ internal sealed class MediaEngine(PhotoStore store, HarborKernelSdkClient sdk) :
         }
         process.StandardInput.Close();
         await Task.WhenAll(process.WaitForExitAsync(ct), read, errors);
-        if (process.ExitCode != 0 || output.Length is 0 or > 16777216)
+        if (process.ExitCode != 0 || output.Length > 16777216 || output.Length == 0 && tool != "tesseract")
         {
             throw new InvalidDataException();
         }
         return output.ToArray();
+    }
+
+    /// <summary>
+    /// 在相机原始文件中查找可独立解码的预览, 跳过元数据段中的缩略图并优先选取较大画幅
+    /// </summary>
+    /// <param name="bytes">通过文件服务格式检查的原始字节</param>
+    /// <param name="ct">取消信号</param>
+    /// <returns>完整的相机内嵌预览, 不含尾随的传感器数据</returns>
+    private static ReadOnlyMemory<byte> RawPreview(ReadOnlyMemory<byte> bytes, CancellationToken ct)
+    {
+        var raw = bytes.Span;
+        if (!raw.StartsWith("II*\0"u8) && !raw.StartsWith("MM\0*"u8))
+        {
+            throw new InvalidDataException();
+        }
+        var best = 0L;
+        var preview = ReadOnlyMemory<byte>.Empty;
+        ReadOnlySpan<byte> start = [255, 216, 255];
+        ReadOnlySpan<byte> end = [255, 217];
+        var offset = 0;
+        for (var count = 0; count < 64 && offset < raw.Length; count++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var index = raw[offset..].IndexOf(start);
+            if (index < 0)
+            {
+                break;
+            }
+            var image = offset + index;
+            offset = image + 2;
+            var area = 0L;
+            for (var pos = offset; pos <= raw.Length - 4 && raw[pos] == 255;)
+            {
+                var marker = raw[pos + 1];
+                var size = BinaryPrimitives.ReadUInt16BigEndian(raw[(pos + 2)..]);
+                if (size < 2 || size > raw.Length - pos - 2)
+                {
+                    break;
+                }
+                if (marker is 192 or 193 or 194 && size >= 8 && raw[pos + 4] == 8)
+                {
+                    area = (long)BinaryPrimitives.ReadUInt16BigEndian(raw[(pos + 5)..]) *
+                        BinaryPrimitives.ReadUInt16BigEndian(raw[(pos + 7)..]);
+                }
+                pos += size + 2;
+                if (marker == 218)
+                {
+                    var payload = raw[pos..].IndexOf(end);
+                    if (payload < 0)
+                    {
+                        break;
+                    }
+                    offset = pos + payload + 2;
+                    if (area > best && area <= 120000000)
+                    {
+                        best = area;
+                        preview = bytes[image..offset];
+                    }
+                    break;
+                }
+            }
+        }
+        return preview.IsEmpty ? throw new InvalidDataException() : preview;
     }
 
     /// <summary>
@@ -163,19 +243,177 @@ internal sealed class MediaEngine(PhotoStore store, HarborKernelSdkClient sdk) :
     /// <param name="edge">长边像素上限</param>
     /// <param name="pixels">分类时输出像素, 否则输出压缩图</param>
     /// <param name="ct">中止信号</param>
-    /// <returns>等比例缩放的首帧</returns>
-    internal static Task<byte[]> FrameAsync(ReadOnlyMemory<byte> bytes, string type, int edge, bool pixels, CancellationToken ct)
+    /// <param name="square">图文模型是否按清单缩放到固定正方形</param>
+    /// <param name="measure">普通预览可选记录同次解码时获得的原图尺寸</param>
+    /// <returns>指定格式与尺寸的首帧</returns>
+    internal static async Task<byte[]> FrameAsync(ReadOnlyMemory<byte> bytes, string type, int edge, bool pixels, CancellationToken ct,
+        bool square = false, PixelCount? measure = null)
     {
         var format = type switch
         {
-            "video/webm" => "matroska", "video/mp4" or "image/avif" => "mov",
-            "image/jpeg" => "jpeg_pipe", "image/png" => "png_pipe", "image/webp" => "webp_pipe",
+            "video/webm" or "video/x-matroska" => "matroska", "video/x-msvideo" => "avi",
+            "video/mp4" or "image/avif" or "image/heif" or "image/heic" => "mov", "image/tiff" => "tiff_pipe",
+            "image/jpeg" or "image/x-raw" => "jpeg_pipe", "image/png" => "png_pipe", "image/webp" => "webp_pipe",
             "image/gif" => "gif", _ => throw new InvalidDataException()
         };
-        return RunAsync("ffmpeg", ["-v","error","-nostdin","-threads","1","-filter_threads","1",
-            "-max_alloc","268435456","-protocol_whitelist","pipe","-f",format,"-i","pipe:0","-frames:v","1",
-            "-an","-sn","-vf",$"scale='min({edge},iw)':'min({edge},ih)':force_original_aspect_ratio=decrease",
-            "-map_metadata","-1","-threads","1","-c:v",pixels ? "ppm" : "mjpeg","-q:v","4","-f","image2pipe","pipe:1"], bytes, ct);
+        if (type == "image/x-raw")
+        {
+            bytes = RawPreview(bytes, ct);
+        }
+        try
+        {
+            var frame = await DecodeAsync(bytes, format, null, edge, pixels, ct, square: square, measure: measure);
+            measure?.Inspect(bytes.Span, type);
+            return frame;
+        }
+        catch (InvalidDataException) when (type == "image/tiff")
+        {
+            return await DecodeAsync(RawPreview(bytes, ct), "jpeg_pipe", null, edge, pixels, ct, square: square);
+        }
+    }
+
+    /// <summary>
+    /// 让首帧和可定位的影片共用受限解码器, 按传递函数处理高动态范围, 统一输出八位且方向正确的图像
+    /// </summary>
+    /// <param name="bytes">已验证的管道输入</param>
+    /// <param name="format">内部白名单中的解复用器</param>
+    /// <param name="file">仅用于尾索引影片的匿名文件描述符</param>
+    /// <param name="edge">缩略图长边上限</param>
+    /// <param name="pixels">是否输出供本地模型使用的三通道像素</param>
+    /// <param name="ct">解码停止信号</param>
+    /// <param name="seconds">影片定位秒数</param>
+    /// <param name="square">是否使用图文模型规定的双三次方形缩放</param>
+    /// <param name="measure">复用影片色彩探测得到的帧尺寸</param>
+    /// <returns>单帧压缩图或八位像素数据</returns>
+    private static async Task<byte[]> DecodeAsync(ReadOnlyMemory<byte> bytes, string format, FileStream? file,
+        int edge, bool pixels, CancellationToken ct, double seconds = 0, bool square = false, PixelCount? measure = null)
+    {
+        if (edge is < 1 or > 4096)
+        {
+            throw new InvalidDataException();
+        }
+        ct.ThrowIfCancellationRequested();
+        var source = file is null ? "pipe:0" : $"/proc/{Environment.ProcessId}/fd/{file.SafeFileHandle.DangerousGetHandle()}";
+        var args = new List<string>
+        {
+            "-v", "error", "-threads", "1", "-max_alloc", "268435456", "-max_pixels", "120000000",
+            "-protocol_whitelist", file is null ? "pipe" : "file", "-f", format
+        };
+        if (format == "mov")
+        {
+            args.AddRange(["-enable_drefs", "0", "-use_absolute_path", "0"]);
+        }
+        if (format == "tiff_pipe")
+        {
+            // 无法在匿名管道上反向定位目录, 指定完整帧长度以便解码器读取偏移表
+            args.AddRange(["-frame_size", bytes.Length.ToString()]);
+        }
+        var filter = square ? $"scale={edge}:{edge}:flags=bicubic" : $"scale='min({edge},iw)':'min({edge},ih)':force_original_aspect_ratio=decrease";
+        if (format is "mov" or "matroska" or "avi")
+        {
+            var report = await RunAsync("ffprobe", [.. args, "-select_streams", "v:0", "-show_entries",
+                "stream=color_transfer,width,height", "-of", "json", "-i", source], bytes, ct);
+            var stream = JsonNode.Parse(report)?["streams"]?.AsArray().FirstOrDefault();
+            measure?.Set(stream?["width"]?.GetValue<long>() ?? 0, stream?["height"]?.GetValue<long>() ?? 0);
+            if (stream?["color_transfer"]?.ToString() is "smpte2084" or "arib-std-b67")
+            {
+                filter += ",zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709," +
+                    "tonemap=tonemap=hable:desat=1,zscale=t=bt709:m=bt709:r=full,format=yuv444p";
+            }
+        }
+        if (seconds > 0)
+        {
+            args.AddRange(["-ss", seconds.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+        }
+        return await RunAsync("ffmpeg", [.. args, "-nostdin", "-filter_threads", "1", "-autorotate", "-i", source,
+            "-map", "0:v:0", "-frames:v", "1", "-an", "-sn", "-vf", filter, "-map_metadata", "-1", "-threads", "1",
+            "-pix_fmt", pixels ? "rgb24" : "yuvj444p", "-c:v", pixels ? "ppm" : "mjpeg", "-q:v", "4",
+            "-f", "image2pipe", "pipe:1"], bytes, ct);
+    }
+
+    /// <summary>
+    /// 用已核权的头尾分片建立匿名稀疏文件, 使尾部带索引的影片可定位首帧
+    /// </summary>
+    /// <param name="head">影片前部数据</param>
+    /// <param name="length">原件总字节数</param>
+    /// <param name="edge">封面最长边</param>
+    /// <param name="read">通过文件服务逐次核验版本和授权的分片读取器</param>
+    /// <param name="ct">停止读取和解码</param>
+    /// <param name="measure">可选返回原始影片帧像素数</param>
+    /// <returns>去除元数据的封面</returns>
+    internal static async Task<byte[]> MovieCoverAsync(byte[] head, long length, int edge,
+        Func<long, CancellationToken, Task<byte[]>> read, CancellationToken ct, PixelCount? measure = null)
+    {
+        if (!OperatingSystem.IsLinux() || length <= 0 || length > 1L << 40 || head.Length > length ||
+            head.Length is 0 or > 16 * Chunk || head.Length < length && head.Length % Chunk != 0)
+        {
+            throw new InvalidDataException();
+        }
+        var name = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        await using var file = new FileStream(name, new FileStreamOptions
+        {
+            Mode = FileMode.CreateNew, Access = FileAccess.ReadWrite, Share = FileShare.Read,
+            UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
+        });
+        File.Delete(name);
+        file.SetLength(length);
+        await file.WriteAsync(head, ct);
+        var start = Math.Max(head.Length / Chunk, (length - 1) / Chunk - 7);
+        for (var index = start; head.Length < length && index * Chunk < length; index++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var chunk = await read(index, ct);
+            file.Position = index * Chunk;
+            if (chunk.Length != Math.Min(Chunk, length - file.Position))
+            {
+                throw new InvalidDataException();
+            }
+            await file.WriteAsync(chunk, ct);
+        }
+        await file.FlushAsync(ct);
+        return await DecodeAsync(default, "mov", file, edge, false, ct, measure: measure);
+    }
+
+    /// <summary>
+    /// 依据独立用途开关生成相机信息, 视觉指纹及离线中英文文字, 不读取地理或人脸信息
+    /// </summary>
+    /// <param name="bytes">当前获准照片</param>
+    /// <param name="type">验证过的格式</param>
+    /// <param name="flags">启用的处理项</param>
+    /// <param name="ct">许可被撤销时终止进程</param>
+    /// <returns>不含文件路径的结果</returns>
+    internal static async Task<JsonObject> InspectAsync(byte[] bytes, string type, int flags, CancellationToken ct)
+    {
+        var result = new JsonObject();
+        if ((flags & 48) != 0)
+        {
+            var args = new List<string> { "--max-old-space-size=96", "details.mjs" };
+            var prefix = 0;
+            if ((flags & 16) != 0)
+            {
+                prefix = Math.Min(Chunk, bytes.Length);
+                args.Add("metadata");
+            }
+            byte[] rgb = [];
+            if ((flags & 32) != 0)
+            {
+                args.Add("visual");
+                rgb = await FrameAsync(bytes, type, 64, true, ct);
+            }
+            var input = new byte[4 + prefix + rgb.Length];
+            BitConverter.TryWriteBytes(input.AsSpan(), prefix);
+            bytes.AsSpan(0, prefix).CopyTo(input.AsSpan(4));
+            rgb.CopyTo(input, prefix + 4);
+            result = JsonNode.Parse(await RunAsync("node", args, input, ct))!.AsObject();
+        }
+        if ((flags & 64) != 0)
+        {
+            var frame = await FrameAsync(bytes, type, 1920, false, ct);
+            var text = System.Text.Encoding.UTF8.GetString(await RunAsync("tesseract",
+                ["stdin", "stdout", "-l", "chi_sim+eng", "--psm", "11"], frame, ct)).Trim();
+            result["ocr"] = text.Length <= 2048 ? text : text[..2048];
+        }
+        return result;
     }
 
     /// <summary>
@@ -190,13 +428,17 @@ internal sealed class MediaEngine(PhotoStore store, HarborKernelSdkClient sdk) :
     {
         var meta = JsonNode.Parse(await ReadAsync(path + "info", ct))!;
         var type = meta["type"]!.ToString();
+        if (type == "image/tiff" && Path.GetExtension(meta["name"]?.ToString())?.ToLowerInvariant() is ".arw" or ".cr2" or ".dng" or ".nef")
+        {
+            type = "image/x-raw";
+        }
         var video = type.StartsWith("video/", StringComparison.Ordinal);
         if (job is { Flags: 0 } && await store.CachedAsync(job, hd, ct) is { } hit)
         {
             return hit;
         }
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(45));
+        timeout.CancelAfter(TimeSpan.FromSeconds(job?.Flags == 128 ? 300 : 45));
         var token = timeout.Token;
         await slots.WaitAsync(token);
         try
@@ -208,13 +450,45 @@ internal sealed class MediaEngine(PhotoStore store, HarborKernelSdkClient sdk) :
                 var data = await ReadAsync(path + (pos / Chunk), token);
                 data.AsSpan(0, Math.Min(Chunk, size - pos)).CopyTo(bytes.AsSpan(pos));
             }
+            if (job is { Flags: 256 })
+            {
+                var frame = await FrameAsync(bytes, type, 224, true, token, true);
+                var result = await clip.RunAsync(store, job.Account, job.Revision,
+                    new JsonObject { ["frame"] = Convert.ToBase64String(frame) }, token);
+                await ReadAsync(path + "info", token);
+                await store.SaveSemanticAsync(job, result.Vector, result.Category, token);
+                return null;
+            }
+            if (job is { Flags: 128 })
+            {
+                await ScanPrivacyAsync(job, path, bytes, type, meta["size"]!.GetValue<long>(), token);
+                return null;
+            }
             byte[]? image = null;
+            var measure = job is null ? null : new PixelCount();
             if (job is null || job.Flags == 0 || (job.Flags & 1) != 0)
             {
-                image = await FrameAsync(bytes, type, hd ? 1920 : 320, false, token);
+                try
+                {
+                    image = await FrameAsync(bytes, type, hd ? 1920 : 320, false, token, measure: measure);
+                }
+                catch (InvalidDataException) when (type == "video/mp4")
+                {
+                    image = await MovieCoverAsync(bytes, meta["size"]!.GetValue<long>(), hd ? 1920 : 320,
+                        (index, stop) => ReadAsync(path + index, stop), token, measure);
+                }
             }
             if (job is not null)
             {
+                if (!video && (job.Flags & 112) != 0)
+                {
+                    var details = await InspectAsync(bytes, type, job.Flags, token);
+                    await ReadAsync(path + "info", token);
+                    if (await store.SaveDetailsAsync(job, details, token) != 1)
+                    {
+                        throw new OperationCanceledException();
+                    }
+                }
                 if (!video && (job.Flags & 14) != 0)
                 {
                     var args = new List<string> { "--max-old-space-size=384", "analyze.mjs" };
@@ -226,9 +500,15 @@ internal sealed class MediaEngine(PhotoStore store, HarborKernelSdkClient sdk) :
                     {
                         args.Add("place");
                     }
+                    JsonObject? profile = null;
                     if ((job.Flags & 8) != 0)
                     {
                         args.Add("people");
+                        profile = await store.FaceModelAsync(job.Account, token);
+                        if (profile["detector"]!.ToString() == "ssd")
+                        {
+                            args.Add("ssd");
+                        }
                     }
                     var rgb = await FrameAsync(bytes, type, args.Contains("people") ? 1024 : 96, true, token);
                     var count = Math.Min(bytes.Length, Chunk);
@@ -237,6 +517,11 @@ internal sealed class MediaEngine(PhotoStore store, HarborKernelSdkClient sdk) :
                     bytes.AsSpan(0, count).CopyTo(sample.AsSpan(4));
                     rgb.CopyTo(sample, count + 4);
                     var labels = JsonNode.Parse(await RunAsync("node", args, sample, token))!.AsObject();
+                    if (profile is not null)
+                    {
+                        labels["detector"] = profile["detector"]!.DeepClone();
+                        labels["revision"] = profile["revision"]!.DeepClone();
+                    }
                     labels["source"] = job.Source;
                     labels["key"] = job.Key;
                     await ReadAsync(path + "info", token);
@@ -246,7 +531,7 @@ internal sealed class MediaEngine(PhotoStore store, HarborKernelSdkClient sdk) :
                     }
                 }
                 await ReadAsync(path + "info", token);
-                await store.SaveRenderAsync(job, image, hd, token);
+                await store.SaveRenderAsync(job, image, hd, token, measure?.Value);
             }
             else
             {
@@ -350,11 +635,27 @@ internal sealed class MediaEngine(PhotoStore store, HarborKernelSdkClient sdk) :
             {
                 await Task.Delay(900, stoppingToken);
             }
-            catch (Exception) when (!stoppingToken.IsCancellationRequested)
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {
                 if (job is not null)
                 {
-                    await store.DeferAsync(job, stoppingToken);
+                    var reason = ex switch
+                    {
+                        HarborSdkException => "access",
+                        System.ComponentModel.Win32Exception => "dependency",
+                        InvalidDataException => "decode",
+                        IOException or Microsoft.Data.Sqlite.SqliteException => "storage",
+                        _ => "analysis"
+                    };
+                    try
+                    {
+                        await store.DeferAsync(job, stoppingToken, reason);
+                    }
+                    catch (Microsoft.Data.Sqlite.SqliteException)
+                    {
+                        // 磁盘不可写时无法保存退避, 限速等待恢复
+                        await Task.Delay(10000, stoppingToken);
+                    }
                 }
                 await Task.Delay(200, stoppingToken);
             }

@@ -44,7 +44,7 @@ internal static class Program
         var app = builder.Build();
         foreach (var route in new[]
         {
-            "GET sources/snapshot", "POST sources/snapshot", "GET libraries", "GET libraries/{id}", "GET places", "GET entries", "GET tree", "GET properties", "POST calculate-size", "GET content", "PUT content",
+            "GET sources/snapshot", "POST sources/snapshot", "GET libraries", "GET libraries/{id}", "POST library-reviews/{id}", "GET places", "GET entries", "GET tree", "GET properties", "POST calculate-size", "GET content", "PUT content",
             "POST directories", "POST rename", "POST copy", "POST move", "POST permissions", "POST delete",
             "GET delete-jobs", "GET delete-jobs/{id}", "GET trash", "GET trash/policy", "PUT trash/policy",
             "POST trash/restore", "POST trash/purge", "GET index/status", "POST index/scan", "PUT index/ignore-rules",
@@ -147,7 +147,7 @@ internal static class Program
             HostLocalFileExecutor.ActivePrivacyExclusions.Value = FileIndex.LoadPrivacyExclusions(caller.AccountId, LinuxAccounts.Home(caller));
             try
             {
-                if (action is "libraries" or "libraries/{id}")
+                if (action is "libraries" or "libraries/{id}" or "library-reviews/{id}")
                 {
                     if (caller.AccountId <= 0 || !req.Headers.ContainsKey(HarborAppHost.HeaderTraceId))
                     {
@@ -155,7 +155,9 @@ internal static class Program
                     }
                     ctx.Response.Headers.CacheControl = "no-store";
                     var library = new FileApi(caller, req, body, english);
-                    var page = await library.LibrariesAsync(SdkClient!, ctx.RequestAborted);
+                    var page = action == "library-reviews/{id}"
+                        ? await library.ReviewLibraryAsync(SdkClient!, req, ctx.RequestAborted)
+                        : await library.LibrariesAsync(SdkClient!, ctx.RequestAborted);
                     await page.ExecuteAsync(ctx);
                     return;
                 }
@@ -177,6 +179,18 @@ internal static class Program
                     var directory = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(root));
                     if (HttpMethods.IsPost(req.Method))
                     {
+                        if (req.Headers.TryGetValue("X-Harbor-Source-Preview", out var version))
+                        {
+                            // 仅内核复核独立单文件写授权后才能同时传入版本头和受控目标
+                            var changed = await executor.ReplaceVersionAsync(directory, version.ToString(),
+                                body["target"]?.GetValue<string>() ?? throw new JsonException(),
+                                body["patch"]?.AsObject() ?? throw new JsonException(), caller.AccountId,
+                                caller.LinuxUid ?? throw new UnauthorizedAccessException(), ctx.RequestAborted,
+                                body["expires"]?.GetValue<long>() ?? throw new JsonException());
+                            ctx.Response.Headers.CacheControl = "no-store";
+                            await FileApi.Json(changed).ExecuteAsync(ctx);
+                            return;
+                        }
                         if (body["keys"] is not JsonArray { Count: <= 256 } keys)
                         {
                             throw new JsonException();
@@ -204,14 +218,22 @@ internal static class Program
                         await media.ExecuteAsync(ctx);
                         return;
                     }
+                    var grant = req.Headers["X-Harbor-Source-Generation"].ToString();
+                    var cursor = req.Headers["X-Harbor-Source-Cursor"].ToString();
+                    if (cursor.StartsWith('p'))
+                    {
+                        var page = executor.ContinuePage(directory, grant, cursor, ctx.RequestAborted);
+                        await FileApi.Json(page).ExecuteAsync(ctx);
+                        return;
+                    }
                     var data = executor.SourceSnapshot(directory, ctx.RequestAborted);
-                    if (req.Headers.TryGetValue("X-Harbor-Source-Cursor", out var cursor))
+                    var volume = data["volume"]?.ToString();
+                    if (!string.IsNullOrEmpty(cursor))
                     {
                         using var index = new FileIndex(caller.AccountId, LinuxAccounts.Home(caller), executor, false);
-                        data = index.Changes(req.Headers["X-Harbor-Source-Generation"].ToString(), cursor.ToString(),
-                            data["files"]!.AsArray(), ctx.RequestAborted);
+                        data = index.Changes(grant, cursor, data["files"]!.AsArray(), ctx.RequestAborted);
                     }
-                    await FileApi.Json(data).ExecuteAsync(ctx);
+                    await FileApi.Json(HostLocalFileExecutor.FirstPage(grant, data, volume)).ExecuteAsync(ctx);
                     return;
                 }
                 var api = new FileApi(caller, req, body, english);
@@ -233,7 +255,7 @@ internal static class Program
         {
             var (status, code, zh, en) = ex switch
             {
-                HarborSdkException or HttpRequestException when action is "libraries" or "libraries/{id}" =>
+                HarborSdkException or HttpRequestException when action is "libraries" or "libraries/{id}" or "library-reviews/{id}" =>
                     (503, "library_unavailable", "无法访问文件库", "File library unavailable"),
                 FileFault f => (f.StatusCode, f.ErrorCode, f.Message, f.ErrorCode switch
                 {

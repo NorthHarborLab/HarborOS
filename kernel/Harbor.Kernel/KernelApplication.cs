@@ -247,6 +247,7 @@ public static class KernelApplication
         options.SystemPackagesDirectory = configuration["Harbor:SystemPackagesDirectory"] ?? options.SystemPackagesDirectory;
         options.PublicPackageOrigin = configuration["Harbor:PublicPackageOrigin"];
         options.PublicDevPreviewOrigin = configuration["Harbor:PublicDevPreviewOrigin"];
+        options.ExternalShareOrigin = configuration["Harbor:ExternalShareOrigin"];
         return options;
     }
 
@@ -278,6 +279,11 @@ public static class KernelApplication
                 return;
             }
 
+            if (ExternalTransfers.MatchesHost(context, options))
+            {
+                await ExternalTransfers.HandleAsync(context, options);
+                return;
+            }
             var role = ThreeOriginResolver.ResolveRole(context, options);
             if (role == OriginRole.Rejected)
             {

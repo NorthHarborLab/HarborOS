@@ -1,0 +1,845 @@
+<script setup lang="ts">
+import { computed, ref } from "vue";
+import {
+  Activity,
+  Camera,
+  CircleCheck,
+  CircleAlert,
+  CirclePause,
+  Database,
+  FolderCog,
+  HardDrive,
+  Images,
+  Layers,
+  MapPin,
+  Mountain,
+  Pause,
+  Play,
+  RefreshCw,
+  ScanFace,
+  ScanSearch,
+  ScanText,
+  ShieldCheck,
+  Trash2,
+  X,
+} from "lucide-vue-next";
+import Backup from "./Backup.vue";
+import { request, useLibrary } from "./library";
+
+const emit = defineEmits<{
+  changed: [];
+  navigate: [action: "folders" | "analysis" | "clear"];
+  failed: [];
+  review: [];
+}>();
+const lib = useLibrary();
+const t = lib.t;
+const state = computed(() => lib.settings);
+const panel = ref<HTMLDialogElement>();
+const body = ref<HTMLDivElement>();
+const isOpen = ref(false);
+const saving = ref(false);
+const ready = ref(false);
+const error = ref("");
+const page = ref<"progress" | "analysis" | "cache">("progress");
+const flags = ref(0);
+const quota = ref(0);
+const reset = ref(false);
+const retry = ref(false);
+const changedFlags = computed(() => state.value.flags & ~flags.value);
+const dirty = computed(
+  () =>
+    reset.value ||
+    retry.value ||
+    flags.value !== state.value.flags ||
+    quota.value !== state.value.quota,
+);
+const valid = computed(
+  () => Number.isInteger(quota.value) && quota.value >= 16 && quota.value <= 65536,
+);
+const permitted = computed(() => lib.sources.some((s) => s.derive));
+const format = (n: number) => n.toLocaleString(lib.en ? "en-US" : "zh-CN");
+const storage = computed(() =>
+  (state.value.bytes / 1048576).toLocaleString(lib.en ? "en-US" : "zh-CN", {
+    maximumFractionDigits: 1,
+  }),
+);
+const pages = computed(() => ({
+  progress: t("处理进度", "Progress"),
+  analysis: t("分析项目", "Analysis"),
+  cache: t("缓存与维护", "Storage & tools"),
+}));
+const options = computed(() => [
+  {
+    bit: 16,
+    icon: Camera,
+    name: t("拍摄信息", "Camera details"),
+    hint: t("相机、镜头和拍摄时间", "Camera, lens and capture time"),
+  },
+  {
+    bit: 32,
+    icon: Layers,
+    name: t("相似照片", "Similar photos"),
+    hint: t("查找相似照片和连拍分组", "Find similar shots and bursts"),
+  },
+  {
+    bit: 64,
+    icon: ScanText,
+    name: t("文字识别", "Text recognition"),
+    hint: t("在本机识别中文和英文", "Read Chinese and English offline"),
+  },
+  {
+    bit: 2,
+    icon: Mountain,
+    name: t("场景", "Scenes"),
+    hint: t("按画面内容自动归类", "Group photos by scene"),
+  },
+  {
+    bit: 4,
+    icon: MapPin,
+    name: t("地点", "Places"),
+    hint: t("读取照片中的 GPS 坐标", "Read photo GPS coordinates"),
+  },
+  {
+    bit: 8,
+    icon: ScanFace,
+    name: t("人物", "People"),
+    hint: t("在本机保存人脸特征", "Store face descriptors locally"),
+  },
+]);
+const stages = computed(() => {
+  const s = state.value;
+  return [
+    {
+      icon: ShieldCheck,
+      name: t("隐私检查", "Privacy checks"),
+      done: s.privacyTotal - s.privacyPending,
+      total: s.privacyTotal,
+      show: s.privacyTotal > 0,
+    },
+    {
+      icon: Images,
+      name: t("缩略图", "Thumbnails"),
+      done: s.thumbs,
+      total: s.thumbTotal,
+      show: true,
+    },
+    {
+      icon: ScanText,
+      name: t("文字识别", "Text recognition"),
+      done: s.ocr,
+      total: s.ocrTotal,
+      show: !!(s.flags & 64),
+    },
+  ].filter((stage) => stage.show);
+});
+const status = computed(() => {
+  const s = state.value;
+  if (s.paused) return t("后台分析已暂停", "Background analysis paused");
+  if (!permitted.value) return t("需要目录授权", "Folder access needed");
+  if (s.pending) return t("后台分析已开启", "Background analysis enabled");
+  if (s.failed) return t("部分项目处理失败", "Some items failed");
+  return t("暂无待处理项目", "No items pending");
+});
+const hint = computed(() => {
+  if (state.value.paused)
+    return t(
+      "进度已保留，目录扫描和手动浏览仍可用。",
+      "Progress is saved. Folder scans and browsing continue.",
+    );
+  if (!permitted.value)
+    return t(
+      "请为至少一个目录允许后台处理。",
+      "Allow background processing for at least one folder.",
+    );
+  return t(
+    "仅处理已授权的目录，关闭相册后继续。",
+    "Authorized folders keep processing after you close Photos.",
+  );
+});
+
+// 暂停单独提交。轮询只更新服务器状态，不能覆盖本地编辑或迟到覆盖一次写入。
+let generation = 0;
+let reading = false;
+const readFailed = ref(false);
+async function sync() {
+  if (!isOpen.value || saving.value || reading) return;
+  const id = ++generation;
+  reading = true;
+  try {
+    const data = JSON.parse(await request("/settings"));
+    if (id !== generation) return;
+    const initialize = !ready.value || !dirty.value;
+    lib.settings = data;
+    if (initialize) {
+      flags.value = data.flags;
+      quota.value = data.quota;
+      ready.value = true;
+    }
+    if (readFailed.value) error.value = "";
+    readFailed.value = false;
+  } catch {
+    if (id === generation && isOpen.value) {
+      readFailed.value = true;
+      error.value = t("无法读取最新进度，正在重试。", "Unable to update progress. Retrying.");
+    }
+  } finally {
+    if (id === generation) reading = false;
+  }
+}
+function open() {
+  if (isOpen.value) return;
+  isOpen.value = true;
+  page.value = "progress";
+  ready.value = readFailed.value = retry.value = reset.value = false;
+  error.value = "";
+  panel.value?.showModal();
+  void sync();
+}
+function close() {
+  if (!saving.value) panel.value?.close();
+}
+async function update(pauseOnly: boolean) {
+  if (saving.value || !ready.value || (!pauseOnly && (!valid.value || !dirty.value))) return;
+  generation++;
+  reading = readFailed.value = false;
+  saving.value = true;
+  error.value = "";
+  try {
+    const changes = pauseOnly
+      ? { paused: !state.value.paused }
+      : { flags: flags.value, quota: quota.value, reset: reset.value, retry: retry.value };
+    lib.settings = JSON.parse(await request("/settings", "POST", changes));
+    if (!pauseOnly) {
+      panel.value?.close();
+      emit("changed");
+    }
+  } catch {
+    error.value = t(
+      "操作失败，请检查连接后重试。",
+      "Action failed. Check your connection and retry.",
+    );
+  } finally {
+    saving.value = false;
+  }
+}
+defineExpose({ open, sync, isOpen });
+</script>
+
+<template>
+  <dialog
+    ref="panel"
+    class="index-panel"
+    aria-labelledby="index-heading"
+    @cancel="saving && $event.preventDefault()"
+    @close="isOpen = false"
+  >
+    <div class="index-head">
+      <h2 id="index-heading">
+        <Database :size="19" />{{ t("后台索引与缓存", "Background indexing and cache") }}
+      </h2>
+      <button :aria-label="t('关闭', 'Close')" :disabled="saving" @click="close"><X /></button>
+    </div>
+    <template v-if="ready">
+      <div
+        class="status"
+        :class="{ paused: state.paused, attention: !permitted || (!state.pending && state.failed) }"
+      >
+        <component
+          :is="
+            state.paused
+              ? CirclePause
+              : !permitted || (!state.pending && state.failed)
+                ? CircleAlert
+                : state.pending
+                  ? Activity
+                  : CircleCheck
+          "
+          :size="25"
+        />
+        <div role="status">
+          <strong>{{ status }}</strong
+          ><small>{{ hint }}</small>
+        </div>
+        <button :class="{ primary: state.paused }" :disabled="saving" @click="update(true)">
+          <Play v-if="state.paused" /><Pause v-else />{{
+            state.paused ? t("恢复分析", "Resume analysis") : t("暂停分析", "Pause analysis")
+          }}
+        </button>
+      </div>
+      <div class="sections" role="group" :aria-label="t('后台设置', 'Background settings')">
+        <button
+          v-for="(name, key) in pages"
+          :key="key"
+          :aria-pressed="key === page"
+          @click="
+            page = key;
+            body?.scrollTo(0, 0);
+          "
+        >
+          {{ name }}
+        </button>
+      </div>
+      <div ref="body" class="index-body" tabindex="0">
+        <template v-if="page === 'progress'">
+          <dl class="counters">
+            <div>
+              <dt>{{ t("已授权媒体", "Eligible items") }}</dt>
+              <dd>{{ format(state.total) }}</dd>
+            </div>
+            <div>
+              <dt>{{ t("待处理", "Pending") }}</dt>
+              <dd>{{ format(state.pending) }}</dd>
+            </div>
+            <div>
+              <dt>{{ t("等待重试", "Retrying") }}</dt>
+              <dd>{{ format(state.waiting) }}</dd>
+            </div>
+            <div>
+              <dt>{{ t("失败", "Failed") }}</dt>
+              <dd :class="{ danger: state.failed }">{{ format(state.failed) }}</dd>
+            </div>
+          </dl>
+          <div v-for="stage in stages" :key="stage.name" class="stage">
+            <div class="row">
+              <component :is="stage.icon" :size="16" />{{ stage.name }}
+              <span>{{ format(stage.done) }} / {{ format(stage.total) }}</span>
+            </div>
+            <progress :aria-label="stage.name" :max="stage.total || 1" :value="stage.done" />
+          </div>
+          <small v-if="state.privacyTotal">{{
+            t(
+              "通过隐私检查后才会生成缩略图和识别文字。视频不参与文字识别。",
+              "Thumbnails and OCR follow privacy checks. OCR excludes videos.",
+            )
+          }}</small>
+          <div class="shortcuts">
+            <button
+              v-if="!permitted"
+              class="link"
+              :disabled="saving || dirty"
+              @click="
+                close();
+                emit('navigate', 'folders');
+              "
+            >
+              {{ t("管理目录", "Manage folders") }}
+            </button>
+            <button
+              v-if="state.privacyReview"
+              class="link"
+              :disabled="saving || dirty"
+              @click="
+                close();
+                emit('review');
+              "
+            >
+              {{ t("待复核", "To review") }} · {{ format(state.privacyReview) }}
+            </button>
+            <button
+              v-if="state.failed || state.waiting"
+              class="link"
+              :disabled="saving || dirty"
+              @click="
+                close();
+                emit('failed');
+              "
+            >
+              {{ t("查看失败项目", "Review errors") }}
+            </button>
+            <label v-if="state.failed || state.waiting || retry"
+              ><input v-model="retry" type="checkbox" :disabled="saving" />{{
+                t("保存后重试", "Retry on save")
+              }}</label
+            >
+          </div>
+        </template>
+        <template v-else-if="page === 'analysis'">
+          <div class="checks">
+            <label v-for="option in options" :key="option.bit">
+              <component :is="option.icon" :size="18" />
+              <span
+                ><strong>{{ option.name }}</strong
+                ><small>{{ option.hint }}</small></span
+              >
+              <input
+                type="checkbox"
+                :disabled="saving"
+                :checked="!!(flags & option.bit)"
+                @change="flags ^= option.bit"
+              />
+            </label>
+          </div>
+          <div class="shortcuts">
+            <button
+              class="link"
+              :disabled="saving || dirty"
+              @click="
+                close();
+                emit('navigate', 'analysis');
+              "
+            >
+              <ScanSearch />{{ t("仅在当前窗口分析一次", "Analyze once in this window") }}
+            </button>
+            <button
+              class="link danger"
+              :disabled="saving || dirty"
+              @click="
+                close();
+                emit('navigate', 'clear');
+              "
+            >
+              <Trash2 />{{ t("清除分类数据", "Clear analysis") }}
+            </button>
+          </div>
+        </template>
+        <template v-else>
+          <div class="stage">
+            <div class="row">
+              <HardDrive :size="17" />{{ t("已用缓存", "Cache used")
+              }}<span>{{ storage }} / {{ format(state.quota) }} MiB</span>
+            </div>
+            <progress
+              :aria-label="t('已用缓存', 'Cache used')"
+              :max="state.quota * 1048576"
+              :value="state.bytes"
+            />
+            <small>{{ t("已缓存缩略图", "Cached thumbnails") }} · {{ format(state.cached) }}</small>
+          </div>
+          <label class="limit">
+            <span
+              >{{ t("缓存上限", "Cache limit")
+              }}<small>{{
+                t("可设置 16 至 65,536 MiB", "Set between 16 and 65,536 MiB")
+              }}</small></span
+            >
+            <input
+              type="number"
+              required
+              min="16"
+              max="65536"
+              step="1"
+              :aria-label="t('缓存上限 (MiB)', 'Cache limit (MiB)')"
+              :aria-invalid="!valid"
+              v-model.number="quota"
+              :disabled="saving"
+            />
+            MiB
+          </label>
+          <label class="reset"
+            ><RefreshCw :size="17" /><span
+              >{{ t("重建缓存", "Rebuild cache") }}
+              <small>{{
+                t(
+                  "保存后清空缓存并重试失败项目，保留原件和相册。",
+                  "On save, clear the cache and retry failures. Originals and albums are kept.",
+                )
+              }}</small> </span
+            ><input v-model="reset" type="checkbox" :disabled="saving"
+          /></label>
+          <div class="shortcuts">
+            <button
+              :disabled="saving || dirty"
+              @click="
+                close();
+                emit('navigate', 'folders');
+              "
+            >
+              <FolderCog />{{ t("相册目录", "Photo folders") }}
+            </button>
+            <Backup @changed="emit('changed')" />
+          </div>
+        </template>
+      </div>
+    </template>
+    <div v-else class="index-body" role="status">
+      {{ t("正在读取后台设置…", "Loading settings…") }}
+    </div>
+    <p v-if="error" class="feedback danger" role="alert">{{ error }}</p>
+    <p v-else-if="ready && !valid" class="feedback danger" role="alert">
+      {{
+        t(
+          "请在缓存与维护中输入 16 至 65,536 的整数。",
+          "Enter a whole number from 16 to 65,536 in Storage & tools.",
+        )
+      }}
+    </p>
+    <div v-else-if="ready && (changedFlags || reset)" class="feedback" role="status">
+      <p v-if="changedFlags">
+        {{
+          t(
+            "保存将删除已关闭分类的分组和特征。暂停分析可保留结果。",
+            "Saving removes disabled groups and features. Pause analysis to keep results.",
+          )
+        }}
+      </p>
+      <p v-if="reset">
+        {{ t("保存后将清空并重建缓存。", "Saving will clear and rebuild the cache.") }}
+      </p>
+    </div>
+    <footer>
+      <small v-if="ready && dirty">{{ t("有未保存的更改", "Unsaved changes") }}</small>
+      <button :disabled="saving" @click="close">
+        {{ ready && dirty ? t("取消", "Cancel") : t("关闭", "Close") }}
+      </button>
+      <button
+        v-if="ready && (page !== 'progress' || dirty)"
+        class="primary"
+        :disabled="!valid || !dirty || saving"
+        @click="update(false)"
+      >
+        {{ t("保存设置", "Save settings") }}
+      </button>
+    </footer>
+  </dialog>
+</template>
+
+<style scoped>
+.index-panel[open] {
+  --edge: 22px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  width: min(700px, calc(100vw - 24px));
+  height: min(570px, calc(100dvh - 24px));
+  max-width: none;
+  max-height: none;
+  font-variant-numeric: tabular-nums;
+}
+.index-head,
+h2,
+.status,
+.sections,
+.row,
+label,
+.shortcuts {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.index-head,
+footer {
+  padding: 12px var(--edge);
+  margin: 0;
+  flex: none;
+}
+.index-head {
+  padding-right: 14px;
+  justify-content: space-between;
+}
+.index-head svg,
+.checks svg,
+.row svg,
+.reset svg {
+  color: var(--accent);
+  flex: none;
+}
+.index-head button svg {
+  color: var(--text);
+}
+.status {
+  background: var(--accent-subtle);
+  margin: 0 var(--edge);
+  border-radius: 7px;
+  padding: 14px 16px;
+  gap: 12px;
+}
+.status > svg {
+  color: var(--accent);
+  flex: none;
+}
+.status.paused,
+.status.attention {
+  background: var(--warning-soft);
+}
+.status.paused > svg,
+.status.attention > svg {
+  color: var(--warning);
+}
+.status strong {
+  font-size: 16px;
+  white-space: normal;
+}
+.status small {
+  margin-top: 2px;
+  color: var(--text);
+}
+.status button {
+  margin-left: auto;
+  flex: none;
+  font-weight: 600;
+  min-width: 112px;
+  min-height: 38px;
+}
+.status button:not(.primary) {
+  color: var(--accent-text);
+  border-color: var(--accent-border);
+  background: var(--surface-elevated);
+}
+.status button:not(.primary):hover {
+  background: var(--control-hover);
+}
+.sections {
+  padding-inline: var(--edge);
+  border-bottom: 1px solid var(--border);
+  gap: 20px;
+  margin-top: 6px;
+  overflow-x: auto;
+  flex: none;
+}
+.sections button {
+  position: relative;
+  min-height: 43px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  padding-inline: 4px;
+}
+.sections button[aria-pressed="true"] {
+  color: var(--accent);
+  font-weight: 600;
+}
+.sections button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  inset-inline: 0;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--accent);
+}
+.sections button:focus-visible,
+.index-body:focus-visible {
+  outline-offset: -2px;
+}
+.index-body {
+  flex: 1;
+  overflow: auto;
+  padding: 18px var(--edge) 12px;
+  min-height: 0;
+}
+.counters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0 0 18px;
+  gap: 8px;
+}
+.counters div {
+  padding: 0 14px;
+  border-left: 1px solid var(--border);
+}
+.counters div:first-child {
+  padding-left: 0;
+  border: 0;
+}
+dt {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+dd {
+  margin: 1px 0 0;
+  font-weight: 600;
+  font-size: 20px;
+  line-height: 1.3;
+  color: var(--text-strong);
+}
+.stage {
+  margin-bottom: 15px;
+  display: grid;
+  gap: 7px;
+}
+.row {
+  font-weight: 500;
+}
+.row span {
+  font-size: 13px;
+  margin-left: auto;
+  color: var(--text-muted);
+  font-weight: 400;
+}
+progress {
+  display: block;
+  appearance: none;
+  border: 0;
+  height: 6px;
+  background: var(--control-active);
+  border-radius: 4px;
+  overflow: hidden;
+}
+progress::-webkit-progress-bar {
+  background: transparent;
+}
+progress::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: 4px;
+}
+progress::-moz-progress-bar {
+  background: var(--accent);
+}
+.shortcuts {
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 10px;
+}
+.shortcuts .link {
+  background: transparent;
+}
+.shortcuts .link:hover:not(:disabled) {
+  text-decoration: underline;
+}
+.checks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+label {
+  cursor: pointer;
+}
+.checks label,
+.reset,
+.limit {
+  padding: 13px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  gap: 12px;
+}
+.checks label:hover,
+.reset:hover {
+  background: var(--control-hover);
+}
+label span {
+  flex: 1;
+}
+input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.limit {
+  cursor: default;
+  margin-bottom: 10px;
+}
+.limit input {
+  width: 98px;
+}
+.limit input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.feedback {
+  padding: 8px var(--edge);
+  background: var(--warning-soft);
+  font-size: 13px;
+  max-height: 20vh;
+  overflow: auto;
+}
+.feedback p {
+  color: var(--text);
+}
+.feedback.danger {
+  background: var(--danger-soft);
+}
+footer {
+  background: var(--surface-subtle);
+  border-top: 1px solid var(--border);
+}
+footer small {
+  margin-right: auto;
+}
+footer button {
+  min-width: 90px;
+}
+@media (max-width: 600px) {
+  .index-panel[open] {
+    --edge: 14px;
+  }
+  .checks {
+    grid-template-columns: 1fr;
+  }
+  .sections {
+    gap: 10px;
+  }
+  .status {
+    padding: 10px;
+    gap: 8px;
+  }
+  .status strong {
+    font-size: 14px;
+  }
+  .status small {
+    display: none;
+  }
+  .status button {
+    min-width: 0;
+  }
+  .counters div {
+    padding: 0 8px;
+  }
+}
+@media (max-height: 500px) {
+  .index-head,
+  footer {
+    padding-block: 6px;
+  }
+  .status {
+    padding-block: 8px;
+  }
+  .status small {
+    display: none;
+  }
+  .sections {
+    margin-top: 0;
+  }
+  .sections button {
+    min-height: 36px;
+  }
+  .index-body {
+    padding-block: 12px;
+  }
+}
+@media (max-width: 430px) {
+  .status {
+    flex-wrap: wrap;
+  }
+  .status div {
+    flex: 1;
+  }
+  .status button {
+    white-space: normal;
+    max-width: 44%;
+  }
+  .sections {
+    gap: 4px;
+    padding-inline: 10px;
+  }
+  .sections button {
+    font-size: 13px;
+  }
+  .counters {
+    gap: 3px;
+  }
+  .counters div {
+    padding: 0 4px;
+  }
+  dd {
+    font-size: 17px;
+  }
+  .row span {
+    font-size: 12px;
+  }
+  footer button {
+    min-width: 0;
+  }
+}
+@media (max-height: 350px) {
+  .index-panel[open] {
+    overflow: auto;
+  }
+  .index-body {
+    flex: none;
+    overflow: visible;
+  }
+}
+</style>

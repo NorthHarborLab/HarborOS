@@ -34,8 +34,13 @@ cp "$root/manifest.json" "$stage/manifest.json"
 worker="$stage/server/linux-x64"
 face="$root/web/node_modules/@vladmandic/face-api"
 install -m644 "$root/worker/analyze.mjs" "$worker/"
+install -m644 "$root/worker/details.mjs" "$worker/"
 install -m644 "$face/dist/face-api.esm.js" "$worker/face.mjs"
 install -m644 "$root/web/node_modules/exifr/dist/full.esm.mjs" "$worker/exif.mjs"
-for net in tiny_face_detector face_landmark_68_tiny face_recognition; do
+install -m644 "$root/web/src/face-quality.mjs" "$worker/"
+install -m644 "$face/LICENSE" "$worker/face-api-LICENSE.txt"
+for net in tiny_face_detector ssd_mobilenetv1 face_landmark_68_tiny face_recognition; do
   install -m644 "$face/model/${net}_model.bin" "$face/model/${net}_model-weights_manifest.json" "$worker/"
 done
+install -m644 "$root/worker/semantic.mjs" "$worker/"
+bash "$root/worker/stage-privacy.sh" "$worker"

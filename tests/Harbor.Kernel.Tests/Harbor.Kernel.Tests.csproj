@@ -11,6 +11,9 @@
   </ItemGroup>
   <ItemGroup Condition="'$(HARBOR_PHOTO_TEST_STAGE)' != ''">
     <Compile Include="../../scripts/verify/PhotosIntegration.cs" Link="PhotosIntegration.cs" />
+    <Compile Include="../../scripts/verify/PhotoBackupIntegration.cs" Link="PhotoBackupIntegration.cs" />
+    <Compile Include="../../scripts/verify/PhotoSemanticIntegration.cs" Link="PhotoSemanticIntegration.cs" />
+    <Compile Include="../../scripts/verify/PhotoVaultBrowser.cs" Link="PhotoVaultBrowser.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.TestHost" />

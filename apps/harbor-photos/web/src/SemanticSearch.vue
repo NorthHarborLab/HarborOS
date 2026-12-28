@@ -1,0 +1,455 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
+import { Download, Pause, ScanText, Search, Upload, RefreshCw } from "lucide-vue-next";
+import { identity, request, useLibrary, type Asset } from "./library";
+import {
+  categories,
+  downloadModel,
+  modelSize,
+  modelStatus,
+  sendParts,
+  verifyModel,
+  type DownloadError,
+} from "./semantic";
+import { screenMedia } from "./display-filter";
+import MediaView from "./MediaView.vue";
+
+const emit = defineEmits<{ open: [item: Asset, results: Asset[]]; changed: [] }>();
+const lib = useLibrary(),
+  t = lib.t;
+const input = ref<HTMLInputElement>();
+const state = ref<ReturnType<typeof modelStatus>>();
+const downloading = ref(false);
+const pausing = ref(false);
+const failure = ref<DownloadError>();
+const downloadError = computed(() => {
+  switch (failure.value) {
+    case "storage":
+      return t(
+        "无法保存模型，请检查主机可用空间和写入权限。",
+        "Check free space and write access on the host.",
+      );
+    case "invalid":
+      return t(
+        "模型校验失败，请重新下载或导入本地模型。",
+        "Model verification failed. Download again or import a local model.",
+      );
+    case "conflict":
+      return t("下载进度已变更，请确认后继续。", "Progress changed. Review it before continuing.");
+    case "network":
+      return t(
+        "下载中断，请检查主机网络后重试，或导入本地模型。",
+        "Download interrupted. Check the host connection and retry, or import a local model.",
+      );
+    default:
+      return "";
+  }
+});
+const percent = computed(() => new Intl.NumberFormat(t("zh-CN", "en-US"), { style: "percent" }));
+function progressLabel(offset: number) {
+  return percent.value.format(Math.floor((offset * 100) / modelSize) / 100);
+}
+const busy = ref(false),
+  progress = ref(""),
+  error = ref(""),
+  query = ref("");
+const confirm = ref<"disable" | "remove" | "discard">();
+type Hit = { id: string; name: boolean; text: boolean; image: boolean };
+const ranked = shallowRef<Hit[]>();
+const blend = ref(true);
+const reasons = computed(
+  () =>
+    new Map(
+      ranked.value?.map((hit) => {
+        const description = hit.name ? t("文件名", "Name") : hit.text ? t("文字", "Text") : "";
+        return [
+          hit.id,
+          [description, hit.image && t("画面", "Image")].filter(Boolean).join(" · "),
+        ] as const;
+      }),
+    ),
+);
+const category = ref<number>();
+const page = ref(0);
+const eligible = computed(
+  () =>
+    screenMedia(
+      lib.items.filter((x) => x.semantic && lib.access(x) === "original"),
+      lib.displayFilter,
+    ).items,
+);
+const labels = computed(() => {
+  const counts = new Map<number, number>();
+  for (const item of eligible.value)
+    if (item.category != null) counts.set(item.category, (counts.get(item.category) ?? 0) + 1);
+  return categories
+    .map(([zh, en], id) => ({ name: t(zh, en), id, count: counts.get(id) ?? 0 }))
+    .filter((x) => x.count);
+});
+const results = computed(() => {
+  if (category.value !== undefined)
+    return eligible.value.filter((x) => x.category === category.value);
+  const selected = new Map(eligible.value.map((x) => [identity(x), x]));
+  return ranked.value?.flatMap(({ id }) => selected.get(id) ?? []) ?? [];
+});
+let transfer: AbortController | undefined;
+onBeforeUnmount(() => transfer?.abort());
+function reset() {
+  category.value = undefined;
+  ranked.value = undefined;
+  page.value = 0;
+}
+watch(() => lib.sources.map((x) => x.id).join(), reset);
+async function action(name: string, extra: Record<string, unknown> = {}) {
+  return JSON.parse(await request("/semantic", "POST", { action: name, ...extra }));
+}
+async function update(name = "status") {
+  if (busy.value) return;
+  busy.value = true;
+  confirm.value = undefined;
+  error.value = "";
+  failure.value = undefined;
+  try {
+    state.value = modelStatus(await action(name));
+    if (!state.value?.enabled) reset();
+    if (name !== "status") emit("changed");
+  } catch {
+    error.value = t(
+      "无法读取或启用本地模型，请检查导入文件、可用内存和目录权限。",
+      "Check the model file, available memory and folder access.",
+    );
+  } finally {
+    busy.value = false;
+  }
+}
+async function download() {
+  if (busy.value || state.value?.installed) return;
+  busy.value = downloading.value = true;
+  error.value = "";
+  failure.value = undefined;
+  confirm.value = undefined;
+  transfer = new AbortController();
+  try {
+    failure.value = await downloadModel(transfer.signal, action, (next) => (state.value = next));
+  } catch {
+    error.value = t(
+      "无法读取下载进度，请稍后重试。",
+      "Could not check download progress. Try again later.",
+    );
+  } finally {
+    transfer = undefined;
+    pausing.value = downloading.value = busy.value = false;
+  }
+}
+function pauseDownload() {
+  pausing.value = true;
+  transfer?.abort();
+}
+async function install() {
+  const file = input.value?.files?.[0];
+  if (!file || busy.value) return;
+  input.value!.value = "";
+  busy.value = true;
+  error.value = "";
+  confirm.value = undefined;
+  failure.value = undefined;
+  transfer = new AbortController();
+  const signal = transfer.signal;
+  try {
+    progress.value = t("正在验证模型…", "Verifying model…");
+    await verifyModel(file, signal);
+    const start = modelStatus(await action("status")).offset;
+    await sendParts(
+      file,
+      start,
+      signal,
+      async (offset, data) => (await action("part", { offset, data })).offset,
+      (pos) => (progress.value = t("导入中", "Importing") + " " + progressLabel(pos)),
+    );
+    state.value = modelStatus(await action("status"));
+  } catch {
+    if (!signal.aborted)
+      error.value = t(
+        "导入失败。请选择指定版本的 .hmodel 文件，检查可用空间后重试。",
+        "Select the pinned .hmodel file and check free space before retrying.",
+      );
+    try {
+      state.value = modelStatus(await action("status"));
+    } catch {
+      state.value = undefined;
+    }
+  } finally {
+    progress.value = "";
+    busy.value = false;
+    transfer = undefined;
+  }
+}
+async function search() {
+  const text = query.value.trim();
+  if (!text || busy.value) return;
+  reset();
+  busy.value = true;
+  error.value = "";
+  try {
+    ranked.value = await action("search", { query: text, blend: blend.value });
+    emit("changed");
+  } catch {
+    error.value = t(
+      "检索失败，请刷新模型状态和目录授权。",
+      "Check the model and folder access, then retry.",
+    );
+  } finally {
+    busy.value = false;
+  }
+}
+</script>
+<template>
+  <details class="semantic" @toggle="($event.target as HTMLDetailsElement).open && update()">
+    <summary><ScanText />{{ t("中文搜图与物体分类", "Chinese image search and objects") }}</summary>
+    <template v-if="state">
+      <template v-if="!state.installed">
+        <p>
+          {{
+            t(
+              "安装并启用 Chinese CLIP 后，可用中文描述找照片。照片和搜索词始终留在本机。",
+              "Install and enable Chinese CLIP to search by description in Chinese. Photos and queries stay on this system.",
+            )
+          }}
+        </p>
+        <small>{{
+          t(
+            "从 Hugging Face 下载约 191 MB，或导入已有的 .hmodel 文件。",
+            "Download about 191 MB from Hugging Face or import an existing .hmodel file.",
+          )
+        }}</small>
+        <input type="file" hidden accept=".hmodel" ref="input" @change="install" />
+        <div v-if="!progress && (downloading || state.offset)" class="row download-progress">
+          <progress
+            :value="state.offset"
+            :max="modelSize"
+            :aria-label="t('模型下载进度', 'Model download progress')"
+          />
+          <small role="status">{{ progressLabel(state.offset) }}</small>
+        </div>
+        <div class="row model-actions">
+          <button v-if="downloading" :disabled="pausing" @click="pauseDownload">
+            <Pause />{{ pausing ? t("正在暂停…", "Pausing…") : t("暂停下载", "Pause download") }}
+          </button>
+          <button v-else-if="progress" @click="transfer?.abort()">
+            {{ t("暂停导入", "Pause import") }}
+          </button>
+          <template v-else>
+            <button class="primary" :disabled="busy" @click="download">
+              <Download />{{
+                state.offset
+                  ? t("继续下载", "Resume download")
+                  : t("下载并安装", "Download and install")
+              }}
+            </button>
+            <button :disabled="busy" @click="input?.click()">
+              <Upload />{{ t("导入本地模型", "Import local model") }}
+            </button>
+          </template>
+          <small v-if="progress" role="status">{{ progress }}</small>
+        </div>
+      </template>
+      <template v-else-if="!state.enabled">
+        <p>
+          {{
+            t(
+              "模型已安装。启用后用本机 CPU 分析已授权后台读取的普通照片，在相册私库保存特征和分类建议。",
+              "Model installed. Enable local CPU analysis for ordinary photos with background access. Features and suggestions stay in Photos.",
+            )
+          }}
+        </p>
+        <button class="primary" :disabled="busy" @click="update('enable')">
+          {{ t("启用中文搜图", "Enable Chinese search") }}
+        </button>
+      </template>
+      <template v-else>
+        <form class="row" @submit.prevent="search">
+          <input
+            type="search"
+            v-model="query"
+            maxlength="120"
+            :aria-label="t('描述照片', 'Describe a photo in Chinese')"
+            :placeholder="t('例如，海边的日落', 'Describe a photo in Chinese')"
+          />
+          <button class="primary" :disabled="busy || !query.trim()">
+            <Search />{{ t("搜图", "Search") }}
+          </button>
+        </form>
+        <label class="blend">
+          <input type="checkbox" v-model="blend" :disabled="busy" @change="reset" />
+          {{
+            t(
+              "同时匹配文件名、标签、说明和已识别的文字",
+              "Include names, tags, captions and recognized text",
+            )
+          }}
+        </label>
+        <div class="row">
+          <small
+            >{{ t("已加载的索引照片", "Indexed photos loaded") }} · {{ eligible.length }}</small
+          >
+          <button class="link" :disabled="busy" @click="emit('changed')">
+            <RefreshCw />{{ t("刷新进度", "Refresh progress") }}
+          </button>
+        </div>
+        <small v-if="!lib.sources.some((x) => x.derive && x.media && x.preview)">{{
+          t(
+            "请先允许至少一个目录后台读取原件。",
+            "Allow background access to originals for at least one folder.",
+          )
+        }}</small>
+        <small>{{
+          t(
+            "联合搜索最多显示 20 张，仅按画面搜索最多 48 张。自动分类和检索结果可能有误。",
+            "Combined search shows up to 20 results, image-only search up to 48. Suggestions may be inaccurate.",
+          )
+        }}</small>
+        <div class="row">
+          <button
+            v-for="entry in labels"
+            :key="entry.id"
+            :aria-pressed="category === entry.id"
+            :disabled="busy"
+            @click="
+              reset();
+              category = entry.id;
+            "
+          >
+            {{ entry.name }} · {{ entry.count }}
+          </button>
+        </div>
+        <template v-if="ranked || category !== undefined">
+          <div class="row">
+            <button class="link" @click="reset">{{ t("收起结果", "Close results") }}</button>
+            <small v-if="!results.length">{{
+              t("暂无可见的已索引照片。", "No indexed photos are visible.")
+            }}</small>
+            <template v-if="results.length > 48">
+              <button :disabled="!page" @click="page--">{{ t("上一页", "Previous") }}</button>
+              <button :disabled="(page + 1) * 48 >= results.length" @click="page++">
+                {{ t("下一页", "Next") }}
+              </button>
+            </template>
+          </div>
+          <div class="tiles">
+            <article v-for="item in results.slice(page * 48, page * 48 + 48)" :key="identity(item)">
+              <button
+                class="cover"
+                :title="item.path"
+                :aria-label="item.path"
+                @click="emit('open', item, results)"
+              >
+                <MediaView :item="item" />
+              </button>
+              <small v-if="ranked">{{ reasons.get(identity(item)) }}</small>
+            </article>
+          </div>
+        </template>
+      </template>
+      <div class="row" v-if="!confirm && !downloading && (state.installed || state.offset)">
+        <button v-if="state.enabled" class="link" :disabled="busy" @click="confirm = 'disable'">
+          {{ t("关闭并清除索引", "Disable and clear index") }}
+        </button>
+        <button
+          class="link"
+          :disabled="busy"
+          @click="confirm = state.installed ? 'remove' : 'discard'"
+        >
+          {{
+            state.installed
+              ? t("移除模型", "Remove model")
+              : t("清除未完成的模型文件", "Clear partial model file")
+          }}
+        </button>
+      </div>
+      <div class="row" v-else-if="confirm">
+        <small>{{
+          !state.installed
+            ? t(
+                "清除后需从头下载或导入。",
+                "Clearing the file resets download and import progress.",
+              )
+            : t(
+                "将清除中文搜图的全部特征和建议，原件与手动标签保留。",
+                "This clears search features and suggestions. Originals and manual tags stay intact.",
+              )
+        }}</small>
+        <button @click="confirm = undefined">{{ t("取消", "Cancel") }}</button>
+        <button @click="update(confirm)">
+          {{
+            !state.installed
+              ? t("确认清除", "Clear file")
+              : confirm === "remove"
+                ? t("确认移除模型和索引", "Remove model and index")
+                : t("确认清除索引", "Clear index")
+          }}
+        </button>
+      </div>
+    </template>
+    <p role="alert" v-if="error || downloadError" class="danger">{{ error || downloadError }}</p>
+    <button v-if="!state && error" class="link" :disabled="busy" @click="update()">
+      {{ t("重试", "Retry") }}
+    </button>
+  </details>
+</template>
+<style scoped>
+.semantic {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding-inline: 12px;
+  margin-top: 12px;
+}
+summary {
+  cursor: pointer;
+  line-height: 40px;
+  font-weight: 600;
+}
+summary svg {
+  vertical-align: middle;
+  margin-inline: 4px;
+}
+.row {
+  display: flex;
+  align-items: center;
+  flex-flow: row wrap;
+  gap: 6px;
+  padding: 6px 0;
+}
+.model-actions button svg {
+  width: 16px;
+  height: 16px;
+}
+.download-progress progress {
+  flex: 1;
+  min-width: 0;
+}
+.download-progress small {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.blend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.tiles article small {
+  display: block;
+}
+.row input {
+  flex: 1;
+  min-width: 125px;
+}
+[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+p,
+small {
+  margin-bottom: 6px;
+}
+</style>

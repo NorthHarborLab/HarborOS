@@ -3,7 +3,7 @@
   "id": "harbor-agent",
   "name": "Harbor Agent",
   "description": "在共享工作区中使用 AI 编程, 审阅变更并管理 Git 和终端",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "icon": "harbor:dev-workbench",
   "webEntry": "index.html",
   "defaultSize": { "width": 1360, "height": 860 },
@@ -31,7 +31,7 @@
       }
     }
   ],
-  "capabilities": ["workspaces.read","workspaces.rw","ai.invoke","host.pty","host.exec","secrets.read","preview.ticket","tasks.write","audit.write","notifications.send","cron.schedule"],
+  "capabilities": ["workspaces.read","workspaces.rw","ai.invoke","host.pty","host.exec","secrets.read","preview.ticket","tasks.write","audit.write","notifications.send","cron.schedule","mcp.tickets","mcp.invoke","service.harbor-photos.media-search"],
   "aptDependencies": [{ "package": "git", "minVersion": "2.30" }],
   "fileHandlers": [{
     "id": "open-in-agent", "name": "用 Harbor Agent 打开", "supportsDirectories": true, "extensions": [],

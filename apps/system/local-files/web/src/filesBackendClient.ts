@@ -218,7 +218,8 @@ export function createFilesHostClient(): Client {
     onWindowOpened(listener) {
       const opened = base.onWindowOpened((params) => listener(reveal(params) ?? params));
       const received = base.intents.onReceive(({ intent, payload }) => {
-        if (intent === "reveal-path") listener(reveal({ intent, payload } as DesktopOpenParams)!);
+        if (intent === "reveal-path" || intent === "review-files")
+          listener(reveal({ intent, payload } as DesktopOpenParams)!);
       });
       return () => {
         opened();

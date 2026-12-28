@@ -1,6 +1,14 @@
 import { createTranslator } from "@harbor/desktop-sdk";
 
 const messages = {
+  originalsSubmitted: {
+    "zh-CN": "已提交原件变更，请在文件管理中查看结果。",
+    "en-US": "Changes to the originals were submitted. Check the results in Files.",
+  },
+  originalsUnavailable: {
+    "zh-CN": "无法核对原件。请关闭其他对话框并退出提权模式后重试。",
+    "en-US": "Cannot review originals. Close other dialogs and exit Sudo mode, then try again.",
+  },
   elevated: {
     "zh-CN": "已开启 Harbor File Sudo 管理员模式",
     "en-US": "Harbor File Sudo mode enabled",

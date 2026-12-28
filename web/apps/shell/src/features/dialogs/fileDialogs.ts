@@ -23,6 +23,7 @@ export interface FileDialog {
     preview?: boolean,
     derive?: boolean,
     largeVideo?: boolean,
+    allowPublish?: boolean,
   ): Promise<void>;
   cancel(): void;
 }
@@ -71,7 +72,13 @@ export function createFileDialogs() {
               { method: "GET", signal: session },
             );
           },
-          async confirm(paths, preview = false, derive = false, largeVideo = false) {
+          async confirm(
+            paths,
+            preview = false,
+            derive = false,
+            largeVideo = false,
+            allowPublish = false,
+          ) {
             check();
             if (session.aborted || !paths.length || (mode !== "openFiles" && paths.length !== 1))
               return;
@@ -97,6 +104,7 @@ export function createFileDialogs() {
                               media: true,
                               ...(derive ? { derive: true } : {}),
                               ...(largeVideo ? { largeVideo: true } : {}),
+                              ...(allowPublish && derive ? { allowPublish: true } : {}),
                             }
                           : {}),
                         writable: mode === "saveFile",

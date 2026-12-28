@@ -27,7 +27,7 @@ export function mediaAccess(
   size: number,
 ) {
   if (!source) return "missing";
-  if (size > originalLimit && !(source.largeVideo && /\.(mp4|m4v|webm|mov)$/i.test(path)))
+  if (size > originalLimit && !(source.largeVideo && /\.(mp4|m4v|webm|mov|mkv|avi)$/i.test(path)))
     return "oversize";
   if (source.media && source.preview) return "original";
   if (source.preview && size <= 4 * 1024 * 1024 && /\.(png|jpe?g|webp)$/i.test(path))

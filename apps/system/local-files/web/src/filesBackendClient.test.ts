@@ -73,6 +73,9 @@ describe("Harbor File backend", () => {
     sdk.intents.onReceive.mock.calls[0]![0]({ intent: "reveal-path", payload: { path: "/third" } });
     sdk.intents.onReceive.mock.calls[0]![0]({ intent: "other" });
     expect(seen.mock.calls.map(([p]) => p.path)).toEqual(["/second", "/third"]);
+    const review = { intent: "review-files", payload: { action: "restore", files: [] } };
+    sdk.intents.onReceive.mock.calls[0]![0](review);
+    expect(seen).toHaveBeenLastCalledWith(review);
     stop();
     expect(sdk.onWindowOpened.mock.results[0]!.value).toHaveBeenCalledOnce();
     expect(sdk.intents.onReceive.mock.results[0]!.value).toHaveBeenCalledOnce();

@@ -406,6 +406,39 @@ public sealed class KernelBusMcpAndSdkTests : IAsyncLifetime
         Assert.NotNull(deniedRpc.Error);
         Assert.Equal("tool_not_allowed", deniedRpc.Error!.ErrorCode);
 
+        foreach (var scope in new[] { "*", "media.search" })
+        {
+            var media = await ticketManager.IssueTicketAsync("demo-agent", 7,
+                new HarborSdkMcpTicketIssueRequest("photos-test", [scope], "{}", MaxCalls: 2, TtlSeconds: 120));
+            var called = false;
+            var reply = await gateway.HandleRpcAsync(
+                new HarborSdkMcpRpcRequest("2.0", "search", "tools/call", new JsonObject
+                {
+                    ["name"] = "media.search",
+                    ["arguments"] = new JsonObject { ["provider"] = "harbor-photos", ["query"] = "private-query" }
+                }),
+                media.SignedToken, "demo-agent", _ => throw new InvalidOperationException(), opts.WorkspaceDirectory,
+                mediaSearch: (account, grantId, args, _) =>
+                {
+                    Assert.Equal(media.TicketId, grantId);
+                    called = true;
+                    Assert.Equal(7, account);
+                    Assert.Equal("private-query", args!["query"]!.ToString());
+                    return Task.FromResult("""{"reference":"one-use"}""");
+                });
+            Assert.Equal(scope != "*", called);
+            if (called)
+            {
+                Assert.Null(reply.Error);
+                Assert.Contains("one-use", reply.Result!.ToJsonString());
+                Assert.DoesNotContain("private-query", reply.Result.ToJsonString());
+            }
+            else
+            {
+                Assert.Equal("tool_not_allowed", reply.Error!.ErrorCode);
+            }
+        }
+
         var auditPage = await audit.Query(DateTimeOffset.UtcNow.ToString("yyyy-MM"), "mcp", string.Empty, 20, CancellationToken.None);
         Assert.Contains(auditPage.Items, item => item.Action == "tool.workspace.read" && item.Outcome == "success");
         Assert.Contains(auditPage.Items, item => item.Action == "tool.host.pulse" && item.Outcome == "denied");

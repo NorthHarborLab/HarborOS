@@ -39,6 +39,8 @@ export function location(lat: number, lng: number) {
 }
 export async function analyze(blob: Blob, options: Options) {
   const data: {
+    detector?: string;
+    revision?: number;
     scene?: string;
     faces?: { descriptor: number[]; crop: number[] }[];
     place?: string;
@@ -66,7 +68,13 @@ export async function analyze(blob: Blob, options: Options) {
     image.close();
     if (options.scene)
       data.scene = sceneOf(ctx.getImageData(0, 0, canvas.width, canvas.height).data);
-    if (options.people) data.faces = await (await import("./faces")).descriptors(canvas);
+    if (options.people) {
+      const { request } = await import("./library");
+      const model = JSON.parse(await request("/face-model"));
+      data.detector = model.detector;
+      data.revision = model.revision;
+      data.faces = await (await import("./faces")).descriptors(canvas, model.detector === "ssd");
+    }
   }
   return data;
 }

@@ -92,7 +92,7 @@ Each suite installs independently. Its manifest defines the backend lifecycle.
 | **Harbor DB** | Multi-engine database studio: SQLite, PostgreSQL, MySQL & Redis explorer, SQL runner & key-value editor |
 | **Harbor ApiMan** | API workbench: collections, environments, HTTP / SSE / WebSocket debugging & `.http` import/export |
 | **Harbor Ladder** | Host traffic routing: rule sets, node subscriptions, DNS probing & controlled TUN proxy orchestration |
-| **[Harbor Photos](docs/harbor-photos.md)** | Browse multiple folders by day, month or year. Generate thumbnails and group people, scenes and places locally in the background. Create manual or rule-based albums and share live updates to manual albums with selected accounts. Files combines sources in the Photos library |
+| **[Harbor Photos](docs/harbor-photos.md)** | Browse multiple folders by day, month or year. Generate thumbnails and group people, scenes and places locally in the background. Create manual or rule-based albums and share live updates to manual albums with selected accounts. Files combines sources in the Photos library. Photos supports local privacy checks, a separate password for private albums, optional Chinese image search, JPEG metadata updates and scheduled uploads from Android. Download the search model on demand or import it offline. |
 | **Harbor DevKit** | Official full-stack SDK reference package demonstrating private storage, widgets, file handlers & OS bridges |
 
 ### 2. Twenty-Two Built-In System Apps (Protected System `.hpkg` with Upgrade & Factory Rollback)

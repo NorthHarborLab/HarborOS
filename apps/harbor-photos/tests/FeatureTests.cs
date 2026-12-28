@@ -97,6 +97,11 @@ public sealed class FeatureTests
             var hits = await index.SearchAsync(first, [1, 2, 3], 20, full, default);
             Assert.Equal(["a", "z"], hits.Select(hit => hit.Id));
             Assert.True(index.ResidentBytes > 0);
+            var rules = JsonNode.Parse("""{"flags":1,"threshold":55,"words":[]}""")!.AsObject();
+            await store.ConfigurePrivacyAsync(1, rules, default);
+            Assert.Empty(await index.SearchAsync(first, [1, 2, 3], 20, full, default));
+            rules["flags"] = 0;
+            await store.ConfigurePrivacyAsync(1, rules, default);
             var entry = new FeatureIndex.Entry("a", "1:2", ExactSearch.Encode([1, 2, 3]));
             Assert.True(entry.Intact);
             entry.Blob[^1] ^= 1;

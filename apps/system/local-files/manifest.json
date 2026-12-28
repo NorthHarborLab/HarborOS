@@ -3,7 +3,7 @@
   "id": "local-files",
   "name": "文件管理",
   "description": "管理宿主机文件、归档解压与已挂载对象存储桶",
-  "version": "1.8.0",
+  "version": "1.10.0",
   "icon": "harbor:local-files",
   "webEntry": "index.html",
   "defaultSize": { "width": 1200, "height": 760 },
@@ -20,6 +20,15 @@
   ],
   "intents": [
     {
+      "id": "review-files",
+      "name": "核对文件操作",
+      "description": "核验库中的选定版本并由用户确认移动或移入回收站",
+      "locales": {
+        "zh-CN": { "name": "核对文件操作", "description": "在文件管理中核对原件和操作" },
+        "en-US": { "name": "Review files", "description": "Review originals and confirm actions in Files" }
+      }
+    },
+    {
       "id": "reveal-path",
       "name": "打开目录",
       "description": "在文件管理中定位目录",
@@ -35,10 +44,10 @@
       "name": "后台目录索引",
       "pathPrefix": "/sources",
       "requiredCapability": "service.local-files.sources",
-      "description": "用户授权范围内的只读文件元数据",
+      "description": "目录只读索引，前台替换另需单文件写授权",
       "locales": {
-        "zh-CN": { "name": "后台目录索引", "description": "用户授权范围内的只读文件元数据" },
-        "en-US": { "name": "Directory indexing", "description": "Read-only file metadata within a user grant" }
+        "zh-CN": { "name": "后台目录索引", "description": "目录只读索引，前台替换另需单文件写授权" },
+        "en-US": { "name": "Directory indexing", "description": "Read-only indexing. Foreground replacement requires a separate file write grant." }
       }
     },
     {

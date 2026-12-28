@@ -102,6 +102,95 @@ HARBOR_PHOTO_TEST_STAGE="$HARBOR_STAGE_PARENT" HARBOR_PHOTO_TEST_IDLE=1 \
 
 [集成用例](../scripts/verify/PhotosIntegration.cs) 将文件服务登记到隔离内核，生成临时发布者、签名安装相册、申请目录委托，并在首次访问相册接口前检查后台回执。长测额外等待 305 秒后终止测试相册进程，再改名、删除、移出根、增加重复内容和隐藏目录，检查新进程在首次请求前的处理回执。交付测试在文件包已响应但内核尚未转发时撤权，要求响应 403 且正文为空。最后核验中文与全文查询、隐私标记、授权事件、撤权清理、重授权后旧代次拒绝、禁用停机和卸载后原件留存。相册库测试还会添加两个目录，检查同名文件、同名子目录、统一分页、隐私标记、移除单个来源和停用后普通文件访问。省略 `HARBOR_PHOTO_TEST_IDLE` 可跑快速链路。根解决方案的默认测试不包含该原生候选联调。
 
+### 相册 0.7.2 时间轴与后台设置
+
+沿用相册 0.7.0 的构建准备，用独立暂存目录放置相册 0.7.2 和文件管理 1.10.0，另构建桌面 Shell。将 `HARBOR_PHOTO_TEST_BASELINE` 指向验证过的相册 0.7.1 暂存目录，检查升级保留设置。仅使用隔离账号和样例图库。
+
+```bash
+HARBOR_PHOTO_TEST_STAGE="$HARBOR_STAGE_PARENT" HARBOR_PHOTO_TEST_VOLUME=1 \
+  HARBOR_PHOTO_TEST_BASELINE="$HARBOR_PHOTO_TEST_BASELINE" \
+  dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore -m:1 \
+  --filter FullyQualifiedName~NativePhotoDirectoryRoundTrip
+```
+
+- 在 766 × 642 中文浅色、560 × 420 英文深色窗口检查照片网格。时间轴不挡选择框，日、月、年对应正确。点击刻度、拖动松开、方向键及 Home/End 可定位。日历检查跨页、无结果、取消及失效游标。确认切换非时间排序后隐藏滑轨。
+- 暂停后重新打开应用，照片页与隐私中心均提示已暂停。改变配额后点恢复再取消，应保留原配额和六项分析选项，保持恢复状态。暂停中保存配额不能自动恢复。空值、小数、越界不可保存。复核待检查项、已放行媒体、视频和失败项的分阶段计数。
+- 隐私中心检查复核、私密相册和检测设置。默认不取图，查看后切换项目、关闭、翻页或按 Esc 应遮挡并释放资源。勾选后才出现批量操作。检查小窗口中操作栏、遮罩与预览按钮互不重叠。
+- 在 770 × 786、375 × 667 和 560 × 420 检查系统文件夹选择器。上一级、方向键导航、当前路径、隐藏文件和授权区均可访问。撤销读取权限后再打开，后台、大视频和对外权限均保持关闭。确认与取消要覆盖目录授权、普通选文件和另存为。
+
+### 相册 0.7.1 模型下载
+
+沿用 0.7.0 的构建方式，在全新暂存目录准备相册 0.7.1 和文件管理 1.10.0。安装与使用不新增能力。测试账号和图库均须隔离。默认测试只用内存响应覆盖异常。真实下载测试须在可直接访问 Hugging Face 的主机显式启用，将下载约 191 MB。可将 `HARBOR_PHOTO_TEST_BASELINE` 指向已验证的 0.7.0 暂存目录。
+
+```bash
+HARBOR_PHOTO_TEST_STAGE="$HARBOR_STAGE_PARENT" HARBOR_PHOTO_TEST_CLIP_DOWNLOAD=1 \
+  dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore -m:1 \
+  --filter FullyQualifiedName~NativePhotoDirectoryRoundTrip
+```
+
+- [原生包联调](../scripts/verify/PhotoSemanticIntegration.cs)核对下载进度、状态回读、旧断点冲突、完整校验、显式启用、索引、查询与移除。另跑下节的离线文件导入回归，运行时不要设置下载开关。
+- 在中文浅色和英文深色最小窗口操作。首次展开面板只读取状态，按键启动下载、暂停、恢复、模拟断网、重试、移除断点，确认安装成功不会默认分析照片。检查禁用重定向、错误范围、断连、截断、跨账号和完整性校验的[后端测试](../apps/harbor-photos/tests/ClipDownloadTests.cs)。
+
+### 相册 0.7.0 候选
+
+若在干净副本运行全仓脚本，先按各应用的锁文件准备对应历史 SDK 制品。仅从当前源码导出最新版不能满足引用旧版本的独立包。
+
+使用前文的全新暂存目录构建文件管理 1.10.0、相册 0.7.0。使用当前内核代码和已锁定的 SDK。模型构建机需能访问固定版本的权重，运行机可离线。先按[隐私检查说明](#相册-060-隐私保护中心)准备构建依赖。如需覆盖 0.6.0 升级和 Agent 入口，另设 `HARBOR_PHOTO_TEST_BASELINE` 和 `HARBOR_PHOTO_TEST_AGENT` 为各自已审核的候选包目录，目录内均须有 `manifest.json`。浏览器联调依赖 Shell 的 Playwright 和本机 Chrome，可指定 `CHROME_EXECUTABLE_PATH`。
+
+```bash
+python3 -B -m unittest discover -s apps/harbor-photos/mobile/tests -v
+node apps/harbor-photos/benchmarks/semantic.test.mjs
+MODEL_DIR="$(mktemp -d)"
+bash apps/harbor-photos/worker/prepare-clip.sh "$MODEL_DIR/chinese-clip.hmodel"
+HARBOR_PHOTO_TEST_STAGE="$HARBOR_STAGE_PARENT" \
+HARBOR_PHOTO_TEST_CLIP="$MODEL_DIR/chinese-clip.hmodel" \
+HARBOR_PHOTO_TEST_WRITEBACK=1 HARBOR_PHOTO_TEST_TLS=1 \
+HARBOR_PHOTO_TEST_VAULT_BROWSER=1 HARBOR_PHOTO_TEST_PRIVACY=1 \
+HARBOR_PHOTO_TEST_VOLUME=1 HARBOR_PHOTO_TEST_IMPORT=1 \
+  dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore -m:1 \
+  --filter FullyQualifiedName~NativePhotoDirectoryRoundTrip
+```
+
+- [真实模型与写回](../scripts/verify/PhotoSemanticIntegration.cs)使用独立测试原件。核对导入、后台索引、检索、移除清除，另查新指纹、嵌入说明、逐字节备份和其他文件未变。不要对个人文件执行写入验收。独立评测参考[中文检索评测](../apps/harbor-photos/benchmarks/中文检索评测.md)。
+- [外链与万张浏览](../apps/harbor-photos/benchmarks/浏览器验收.md)区分回环 TLS、模拟桌面桥及原生目录用例。开启 `HARBOR_PHOTO_TEST_TLS` 时也会启动[手机客户端互操作测试](../apps/harbor-photos/mobile/tests/interop_tls.py)，需要 Python 3 和回环套接字。手机端另按[安装手册](../apps/harbor-photos/mobile/README.md)复测。只写收集与手机原件凭证不可混用。独立检查错码、乱序、丢失回执、同一片重传、过期、撤回、配额和审核原件另存。真机还需测试断网、重启和省电。
+- [浏览器私密相册](../scripts/verify/PhotoVaultBrowser.cs)只转发受限接口到已安装的原生包。核对锁定、解锁、归档恢复、原条目和副本解密摘要，以及旧共享、原件与其他账号访问状态。测试结束自动清理测试账号和目录，不代替生产桌面和密钥审计。
+
+### 相册 0.6.0 隐私保护中心
+
+复测历史 0.6.0 基线使用文件管理 1.9.0。当前候选请使用配套版本和上述隔离目录。构建脚本需要 curl、unzip、tar 和 sha256sum。首次允许构建机下载固定依赖，运行时离线。可提前在 `HARBOR_PHOTO_MODELS` 放入 [脚本](../apps/harbor-photos/worker/stage-privacy.sh) 中名为 `nudenet`、`onnxruntime-node` 和 `onnxruntime-common` 的原始归档，摘要不符会尝试重新下载。切勿指向用户图库。
+
+```bash
+HARBOR_PHOTO_TEST_STAGE="$HARBOR_STAGE_PARENT" HARBOR_PHOTO_TEST_PRIVACY=1 \
+  dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore \
+  --filter FullyQualifiedName~NativePhotoDirectoryRoundTrip
+```
+
+- 新装和升级分别执行。升级时另设置 `HARBOR_PHOTO_TEST_BASELINE` 指向上一次验收的 0.5.0 暂存包。检查私库迁移、缓存配额、合成影片与图片的真实离线推理、三个账号的共享读取、隔离后拒绝、放行、加密提交后旧地址失效及 Files 原件保留。集成测试使用随机分片验证服务端传输和提交，密码与密文认证由前端测试独立覆盖。
+- 在有中英文 Tesseract 的环境设置 `HARBOR_PHOTO_OCR_TEST` 指向合成的含大写 HARBOR 的 JPEG。运行相册后端测试，检查敏感文字规则和自定义关键词。前端在 `apps/harbor-photos/web` 执行 `pnpm run test`，覆盖错误口令、恢复码、错序、读回损坏、截断、锁定中止、归档重加密与原始字节往返。
+- 用隔离账号在暗色 560×420 和浅色桌面复核。提醒列表不应提前读取敏感预览。选择、加密、锁定、恢复码重设后可独立打开。切换页面或闲置 5 分钟应锁定，明文副本必须显式导出。原件清理须经 Files 再次确认。
+- 开发验收不包含真实裸露样本命中率、生产密钥审计、介质残留清除或正式发布。限制见[相册说明](harbor-photos.md#隐私保护中心)。
+
+### 相册 0.5.0 配套升级
+
+在上面的临时父目录验证相册与文件管理后，另构建 Agent。可将 `HARBOR_PHOTO_TEST_BASELINE` 指向已审核的 0.4.1 暂存包目录。设置后在同一测试账号先安装旧包，调整缓存配额，再签名安装新版，验证旧设置和空授权不变。留空时走直接新装。
+
+```bash
+bash scripts/verify/verify-app.sh apps/harbor-agent/manifest.json
+HARBOR_PHOTO_TEST_STAGE="$HARBOR_STAGE_PARENT" HARBOR_PHOTO_TEST_AGENT="$HARBOR_STAGE_PARENT/harbor-agent" \
+  HARBOR_PHOTO_TEST_IMPORT=1 HARBOR_PHOTO_TEST_VOLUME=1 \
+  dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore \
+  --filter FullyQualifiedName~NativePhotoDirectoryRoundTrip
+node apps/harbor-photos/benchmarks/faces.test.mjs
+node apps/harbor-photos/benchmarks/details.test.mjs
+```
+
+- `HARBOR_PHOTO_TEST_AGENT` 启动第三个原生进程。经 Agent 在途访问 MCP 检索照片，兑换结果并拒绝重放、撤销能力后再兑换。不能用直接请求相册服务替代此用例。
+- `HARBOR_PHOTO_TEST_IMPORT=1` 验证系统单文件授权、摘要、回读和重复跳过。`HARBOR_PHOTO_TEST_VOLUME=1` 在两个目录各写 5,000 个测试文件，核验对账与时间线全分页不漏不重。样本内容重复，不能代替真实混合图库性能测试。
+- `HARBOR_PHOTO_TEST_RESTART=1` 在不等待空闲时长时演练重启，验证改名、移出、隐私排除和恢复扫描。完整空闲测试仍用 `HARBOR_PHOTO_TEST_IDLE=1`。集成夹具固定 CPU 和温度，仍走实际前台抢占与冷却。另由 `IsolationCgroupAndCleanroomTests` 覆盖高温、节电和恢复。
+- 选装真实 Tesseract 后可将 `HARBOR_PHOTO_OCR_TEST` 指向含大写 HARBOR 的本地 JPEG 再运行相册测试。检查 `chi_sim` 与 `eng` 均可用。人物的[独立评测](../apps/harbor-photos/benchmarks/人物评测.md)要求获准的标注样本。未提供样本时只记录推理冒烟和统计逻辑。
+- 外链在测试请求上下文模拟 HTTPS，验证令牌重放、过期、收集、审核和撤回，不自动开放监听端口。真实证书和反代须使用独立域名另验。普通恢复必须拒绝错账号、缺来源、文件版本不同和现有数据冲突。
+- 换盘恢复分别运行 [原件分片摘要测试](../apps/harbor-photos/tests/BackupHashTests.cs) 和 [重关联用例](../apps/harbor-photos/web/src/portable.test.ts)。核对同根优先、唯一新目录、相对路径歧义、同名替换、断片和撤权。原生联调比较已授权的原件摘要，禁止共享接收人调用原件摘要接口。真机演练先另存原件，在空整理库中启用新目录，预检后逐项核对目标，确认旧共享和旧权限均未恢复。
+
 ### 相册浏览、归类和共享
 
 上述原生用例还会用签名相册建立手动相册、提交分类，用三个独立在途身份验证发布、读取、隐私标记和撤回。接收人能凭共享标识读取原件，无法直接使用发送人的目录授权。第三人即使持有共享标识也必须收到 403。测试不需要真实用户数据。

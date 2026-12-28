@@ -21,19 +21,28 @@ public sealed partial class KernelSdkSocketHost
     {
         var ct = ctx.RequestAborted;
         var request = ctx.Request;
+        if (account == 0 && parts is ["collections", "live", _])
+        {
+            return await SyncCollectionsAsync(ctx, app, parts[2]);
+        }
         if (account <= 0)
         {
             return Error(ctx, 403, "app_access_denied");
         }
+        if (parts.Length == 2 && HttpMethods.IsPost(request.Method))
+        {
+            return await UpdateSharePolicyAsync(ctx, app, account, parts[1], true);
+        }
         if (parts.Length == 1 && HttpMethods.IsGet(request.Method))
         {
             var rows = await coreDb.QueryListAsync("""
-                SELECT c.id,c.collection,c.name,a.username FROM source_collections c JOIN accounts a ON a.id=c.recipient
-                WHERE c.owner=$owner AND c.app_id=$app ORDER BY c.created DESC
+                SELECT c.id,c.collection,c.name,a.username,c.role,c.expires,c.download FROM source_collections c JOIN accounts a ON a.id=c.recipient
+                WHERE c.owner=$owner AND c.app_id=$app AND (c.expires=0 OR c.expires>unixepoch('subsec')*1000) ORDER BY c.created DESC
                 """, r => new JsonObject
             {
                 ["id"] = r.GetString(0), ["collection"] = r.GetString(1),
-                ["name"] = r.GetString(2), ["recipient"] = r.GetString(3)
+                ["name"] = r.GetString(2), ["recipient"] = r.GetString(3),
+                ["role"] = r.GetString(4), ["expires"] = r.GetInt64(5), ["download"] = r.GetBoolean(6)
             }, p =>
             {
                 p.AddWithValue("$owner", account);
@@ -67,7 +76,10 @@ public sealed partial class KernelSdkSocketHost
         var group = body?["collection"]?.ToString();
         var name = body?["name"]?.ToString();
         var recipient = body?["recipient"]?.ToString().Trim();
-        if (!Guid.TryParseExact(group, "N", out _) || name is not { Length: <= 80 } ||
+        var zone = body?["automaticZone"]?.ToString();
+        if (!ReadSharePolicy(body, out var role, out var expires, out var download) ||
+            zone is not null && (zone.Length > 80 || !TimeZoneInfo.TryFindSystemTimeZoneById(zone, out _) || body?["download"] is null) ||
+            !Guid.TryParseExact(group, "N", out _) || name is not { Length: <= 80 } ||
             body?["items"] is not JsonArray { Count: <= 25000 } items ||
             items.Any(i => i is not JsonObject || i["key"]?.ToString() is not { Length: 64 } key || !key.All(char.IsAsciiHexDigit)))
         {
@@ -77,12 +89,27 @@ public sealed partial class KernelSdkSocketHost
         {
             if (recipient is not null)
             {
+                await tx.ExecuteAsync("""
+                    DELETE FROM source_collections WHERE owner=$owner AND app_id=$app AND collection=$group
+                      AND expires>0 AND expires<=unixepoch('subsec')*1000;
+                    """, p =>
+                {
+                    p.AddWithValue("$owner", account);
+                    p.AddWithValue("$app", app);
+                    p.AddWithValue("$group", group);
+                }, token);
                 var created = await tx.ExecuteAsync("""
-                    INSERT INTO source_collections(id,owner,app_id,collection,name,recipient,created)
-                    SELECT $id,$owner,$app,$group,$name,id,unixepoch('subsec')*1000 FROM accounts a
+                    INSERT INTO source_collections(id,owner,app_id,collection,name,recipient,created,role,expires,download,automatic_zone,bound_sources)
+                    SELECT $id,$owner,$app,$group,$name,id,unixepoch('subsec')*1000,$role,$expires,$download,$zone,
+                      (SELECT json_group_array(g.id) FROM active_source_grants g
+                       WHERE g.account_id=$owner AND g.app_id=$app AND g.allow_media=1 AND g.allow_preview=1
+                       AND g.expires_at_ms>unixepoch('subsec')*1000)
+                    FROM accounts a
                     WHERE a.username=$target AND a.status='active' AND a.id!=$owner
                       AND (a.is_admin=1 OR EXISTS(SELECT 1 FROM user_app_grants WHERE account_id=a.id AND app_id=$app))
-                    ON CONFLICT(owner,app_id,collection,recipient) DO UPDATE SET name=excluded.name
+                    ON CONFLICT(owner,app_id,collection,recipient) DO UPDATE SET name=excluded.name,
+                      role=excluded.role,expires=excluded.expires,download=excluded.download
+                    WHERE automatic_zone IS excluded.automatic_zone
                     """, p =>
                 {
                     p.AddWithValue("$owner", account);
@@ -91,6 +118,10 @@ public sealed partial class KernelSdkSocketHost
                     p.AddWithValue("$group", group);
                     p.AddWithValue("$name", name);
                     p.AddWithValue("$target", recipient);
+                    p.AddWithValue("$role", role);
+                    p.AddWithValue("$expires", expires);
+                    p.AddWithValue("$download", download);
+                    p.AddWithValue("$zone", (object?)zone ?? DBNull.Value);
                 }, token);
                 if (created == 0)
                 {
@@ -105,12 +136,13 @@ public sealed partial class KernelSdkSocketHost
                   JOIN active_source_grants g ON g.id=i.value->>'source' AND g.account_id=$owner AND g.app_id=$app
                   WHERE g.allow_media=1 AND g.expires_at_ms>unixepoch('subsec')*1000;
                 DELETE FROM source_members WHERE policy IN
-                  (SELECT id FROM source_collections WHERE owner=$owner AND app_id=$app AND collection=$group)
+                  (SELECT id FROM source_collections WHERE owner=$owner AND app_id=$app AND collection=$group AND automatic_zone IS NULL)
                   AND (source_id,fingerprint) NOT IN chosen_versions;
                 INSERT OR IGNORE INTO source_members
                   SELECT lower(hex(randomblob(16))),c.id,m.source,m.fingerprint
                   FROM source_collections c CROSS JOIN chosen_versions m
-                  WHERE c.owner=$owner AND c.app_id=$app AND c.collection=$group;
+                  WHERE c.owner=$owner AND c.app_id=$app AND c.collection=$group AND c.automatic_zone IS NULL
+                    AND m.source IN (SELECT value FROM json_each(c.bound_sources));
                 DROP TABLE chosen_versions;
                 """, p =>
             {

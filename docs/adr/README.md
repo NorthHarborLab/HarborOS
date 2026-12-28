@@ -12,6 +12,12 @@
 - [0005 应用注册文件库](0005-file-libraries.md)
 - [0006 相册媒体浏览、自动归类和定向共享](0006-photo-media.md)
 - [0007 相册派生媒体和动态共享](0007-photo-library.md)
+- [0008 相册整理、导入与受控检索](0008-photo-workflows.md)
+- [0009 相册本地检测与私密相册](0009-photo-privacy.md)
+- [0010 相册本地图文检索](0010-photo-semantic.md)
+- [0011 原件元数据写回与单文件授权](0011-photo-writeback.md)
+- [0012 手机照片单向原件备份与隔离审核](0012-photo-mobile-backup.md)
+- [0013 相册按需下载中文搜图模型](0013-photo-model-download.md)
 
 ## 新建记录
 

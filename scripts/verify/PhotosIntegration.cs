@@ -1,6 +1,14 @@
 using System.Diagnostics;
+using System.Net;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
 using System.Text.Json;
 using Harbor.AppSdk;
+using Harbor.Kernel.Configuration;
+using Harbor.Kernel.Gateway;
 using Harbor.Kernel.Packages;
 using Microsoft.AspNetCore.Http;
 using Harbor.Crypto;
@@ -30,7 +38,9 @@ public sealed partial class M3PackageRuntimeTests
         var outside = Directory.CreateDirectory(Path.Combine(home, "harbor-move-" + Guid.NewGuid().ToString("N")));
         try
         {
-            await StartKernelAsync(new FakeAptHostBridge());
+            // 固定传感器采样, 保留真实前台让位与冷却逻辑, 避免并行编译导致主机热抑制
+            await StartKernelAsync(new FakeAptHostBridge(), tidalGate:
+                new Harbor.HostBridge.TidalExecutionGate(telemetryOverride: () => (10, 40)));
             var db = _app!.Services.GetRequiredService<SqliteDatabase>();
             var files = Path.Combine(stage, "local-files");
             var fileManifest = await File.ReadAllTextAsync(Path.Combine(files, "manifest.json"));
@@ -63,8 +73,25 @@ public sealed partial class M3PackageRuntimeTests
             HpkgArchiveBuilder.PackDirectory(Path.Combine(stage, "harbor-photos"), archive, key, pub);
             await SendJsonAsync("system/apps/publishers", JsonSerializer.Serialize(
                 new TrustPublisherInput("Photos test", pub), KernelJsonContext.Default.TrustPublisherInput), 201);
+            var baseline = Environment.GetEnvironmentVariable("HARBOR_PHOTO_TEST_BASELINE");
+            if (!string.IsNullOrWhiteSpace(baseline))
+            {
+                using var previous = new MemoryStream();
+                HpkgArchiveBuilder.PackDirectory(baseline, previous, key, pub);
+                await SendJsonAsync("system/apps/install",
+                    $$"""{"fileName":"harbor-photos.hpkg","contentBase64":"{{Convert.ToBase64String(previous.ToArray())}}","grantedCapabilities":["db.sqlite","service.local-files.sources","service.local-files.share","tasks.write"]}""", 201);
+                var oldSettings = await SendJsonAsync("apps/harbor-photos/settings", """{"quota":67,"flags":0}""");
+                Assert.Equal(67, oldSettings.GetProperty("quota").GetInt32());
+            }
             await SendJsonAsync("system/apps/install",
                 $$"""{"fileName":"harbor-photos.hpkg","contentBase64":"{{Convert.ToBase64String(archive.ToArray())}}","grantedCapabilities":["db.sqlite","service.local-files.sources","service.local-files.share","tasks.write"]}""", 201);
+            if (!string.IsNullOrWhiteSpace(baseline))
+            {
+                var migrated = await SendJsonAsync("apps/harbor-photos/settings");
+                Assert.Equal(67, migrated.GetProperty("quota").GetInt32());
+                Assert.Equal(0, migrated.GetProperty("flags").GetInt32());
+                Assert.Empty((await SendJsonAsync("apps/harbor-photos/sources")).EnumerateArray());
+            }
             Assert.Equal("photos", Assert.Single((await SendJsonAsync(catalog)).EnumerateArray()).GetProperty("key").GetString());
             const string library = "apps/local-files/libraries/photos";
             Assert.Equal(0, (await SendJsonAsync(library)).GetProperty("total").GetInt32());
@@ -72,10 +99,15 @@ public sealed partial class M3PackageRuntimeTests
                 "/9j/4AAQSkZJRgABAgAAAQABAAD//gAQTGF2YzYyLjExLjEwMAD/2wBDAAgEBAQEBAUFBQUFBQYGBgYGBgYGBgYGBgYHBwcICAgHBwcGBgcHCAgICAkJCQgICAgJCQoKCgwMCwsODg4RERT/xABLAAEBAAAAAAAAAAAAAAAAAAAACAEBAAAAAAAAAAAAAAAAAAAAABABAAAAAAAAAAAAAAAAAAAAABEBAAAAAAAAAAAAAAAAAAAAAP/AABEIACAAIAMBIgACEQADEQD/2gAMAwEAAhEDEQA/AJ/AAAAAAAB//9k=");
             await File.WriteAllBytesAsync(Path.Combine(folder.FullName, "山.jpg"), fixture);
             var idle = Environment.GetEnvironmentVariable("HARBOR_PHOTO_TEST_IDLE") == "1";
-            if (idle)
+            var restart = idle || Environment.GetEnvironmentVariable("HARBOR_PHOTO_TEST_RESTART") == "1";
+            if (restart)
             {
                 await File.WriteAllBytesAsync(Path.Combine(folder.FullName, "remove.jpg"), fixture);
                 await File.WriteAllBytesAsync(Path.Combine(folder.FullName, "move.jpg"), fixture);
+            }
+            if (Environment.GetEnvironmentVariable("HARBOR_PHOTO_TEST_IMPORT") == "1")
+            {
+                await VerifyImportAsync(outside.FullName, fixture);
             }
             var grant = await SendJsonAsync("system/file-grants",
                 $$"""{"appId":"harbor-photos","path":"{{folder.FullName}}","isDirectory":true,"backgroundIndex":true}""");
@@ -95,12 +127,18 @@ public sealed partial class M3PackageRuntimeTests
             var name = "山.jpg";
             Assert.Equal(0, await db.QueryScalarInt64Async("SELECT count(*) FROM sqlite_master WHERE name IN ('features','model_work')"));
             Assert.Equal(2, await photos.QueryScalarInt64Async("SELECT count(*) FROM sqlite_master WHERE name IN ('features','model_work')"));
-            if (idle)
+            if (restart)
             {
                 Assert.Equal(3, await photos.QueryScalarInt64Async("SELECT count(*) FROM assets"));
+                var initialAsset = await photos.QueryScalarInt64Async(
+                    "SELECT coalesce(max(asset_id),0) FROM assets WHERE path=$path AND physical IS NOT NULL",
+                    p => p.AddWithValue("$path", name));
                 var supervisor = _app.Services.GetRequiredService<AppProcessSupervisor>();
                 var started = await supervisor.EnsureRunningAsync("harbor-photos");
-                await Task.Delay(TimeSpan.FromSeconds(305));
+                if (idle)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(305));
+                }
                 using var child = Process.GetProcessById(started.Pid);
                 Assert.StartsWith(_tempDir, child.MainModule!.FileName, StringComparison.Ordinal);
                 child.Kill();
@@ -114,15 +152,38 @@ public sealed partial class M3PackageRuntimeTests
                 File.Move(Path.Combine(folder.FullName, "hidden.jpg"), Path.Combine(ignored.FullName, "hidden.jpg"));
                 name = "山林.jpg";
                 File.Move(Path.Combine(folder.FullName, "山.jpg"), Path.Combine(folder.FullName, name));
-                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(100));
+                // 只读取监管器快照和私库回执, 不能调用应用接口唤醒进程并掩盖自动重启问题
+                var elapsed = Stopwatch.StartNew();
+                var traceAt = 0L;
                 while (await photos.QueryScalarInt64Async("SELECT count(*) FROM assets WHERE path=$name",
                     p => p.AddWithValue("$name", name)) == 0)
                 {
-                    await Task.Delay(500, deadline.Token);
+                    if (elapsed.ElapsedMilliseconds >= traceAt)
+                    {
+                        var state = await photos.QueryScalarStringAsync("""
+                            SELECT json_object('epoch',epoch,'failures',failures,
+                              'dueIn',due-CAST(unixepoch('subsec')*1000 AS INTEGER),
+                              'leaseIn',max(0,lease-CAST(unixepoch('subsec')*1000 AS INTEGER)),
+                              'assets',(SELECT count(*) FROM assets WHERE source=s.id))
+                            FROM sources s WHERE s.id=$id
+                            """, p => p.AddWithValue("$id", id));
+                        var running = supervisor.GetSessionSnapshot("harbor-photos");
+                        var detail = $"重启后等待 {elapsed.ElapsedMilliseconds} ms, 进程 {running?.Pid}, 来源 {state}";
+                        Console.WriteLine(detail);
+                        Assert.True(elapsed.Elapsed < TimeSpan.FromSeconds(100), detail);
+                        traceAt += 10000;
+                    }
+                    await Task.Delay(500);
                 }
                 Assert.Equal(2, await photos.QueryScalarInt64Async("SELECT count(*) FROM assets"));
                 Assert.Equal(1, await photos.QueryScalarInt64Async("SELECT count(*) FROM assets WHERE path='copy.png'"));
-                Assert.NotEqual(started.Pid, (await supervisor.EnsureRunningAsync("harbor-photos")).Pid);
+                if (initialAsset != 0)
+                {
+                    Assert.Equal(initialAsset, await photos.QueryScalarInt64Async("SELECT asset_id FROM assets WHERE path=$path",
+                        p => p.AddWithValue("$path", name)));
+                }
+                Assert.NotEqual(started.Pid, Assert.IsType<RunningAppSession>(supervisor.GetSessionSnapshot("harbor-photos")).Pid);
+                Console.WriteLine($"常驻进程自行恢复并完成对账, 耗时 {elapsed.ElapsedMilliseconds} ms");
             }
             var status = await SendJsonAsync("apps/harbor-photos/sources");
             Assert.Equal(name == "山.jpg" ? 1 : 2, status[0].GetProperty("count").GetInt32());
@@ -163,6 +224,19 @@ public sealed partial class M3PackageRuntimeTests
                 movie.Position = 150L * 1048576;
                 movie.WriteByte(77);
             }
+            var privacyTest = Environment.GetEnvironmentVariable("HARBOR_PHOTO_TEST_PRIVACY") == "1";
+            if (privacyTest)
+            {
+                var sample = new ProcessStartInfo("ffmpeg") { UseShellExecute = false };
+                foreach (var arg in new[] { "-nostdin", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x240:d=3",
+                    "-threads", "1", "-c:v", "mpeg4", Path.Combine(folder.FullName, "privacy.mp4") })
+                {
+                    sample.ArgumentList.Add(arg);
+                }
+                using var encoder = Process.Start(sample)!;
+                await encoder.WaitForExitAsync();
+                Assert.Equal(0, encoder.ExitCode);
+            }
             using var background = await SendRawAsync("apps/harbor-photos/settings",
                 """{"flags":2,"paused":false,"quota":64}""", 200);
             var replacement = await SendJsonAsync("system/file-grants",
@@ -178,12 +252,40 @@ public sealed partial class M3PackageRuntimeTests
             }
             while (await photos.QueryScalarInt64Async("""
                 SELECT count(*) FROM renders JOIN media_labels USING(asset) JOIN assets ON asset=asset_id
-                WHERE path='山.jpg' AND thumb IS NOT NULL AND done=3 AND scene='night'
-                """) == 0)
+                WHERE path=$path AND thumb IS NOT NULL AND done=3 AND scene='night'
+                """, p => p.AddWithValue("$path", name)) == 0)
             {
-                await Task.Delay(500, another.Token);
+                Assert.False(another.IsCancellationRequested, $"重授权后未能为 {name} 生成缩略图和场景");
+                await Task.Delay(500);
+            }
+            if (Environment.GetEnvironmentVariable("HARBOR_PHOTO_TEST_AGENT") is { } agent)
+            {
+                await VerifyPhotoSearchAsync(db, agent, secondId!, name);
             }
             await VerifyPlaybackAsync(secondId!);
+            await VerifySemanticAndWritebackAsync(photos, folder.FullName, secondId!, name, fixture);
+            if (privacyTest)
+            {
+                const string route = "apps/harbor-photos/privacy";
+                var media = (await SendJsonAsync("apps/harbor-photos/gallery")).GetProperty("items").EnumerateArray();
+                var fixtureKey = media.Single(row => row.GetProperty("path").GetString() == "movie.mp4").GetProperty("key").GetString();
+                await SendJsonAsync(route, $$"""{"items":[{"source":"{{secondId}}","key":"{{fixtureKey}}"}],"decision":"ordinary"}""");
+                await SendJsonAsync(route, """{"options":{"flags":5,"threshold":95,"words":[]}}""");
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(80));
+                while (await photos.QueryScalarInt64Async("""
+                    SELECT count(*) FROM assets a JOIN privacy_checks c ON c.asset=a.asset_id
+                    WHERE a.path IN ($name,'privacy.mp4') AND c.state='safe'
+                    """, p => p.AddWithValue("$name", name)) < 2)
+                {
+                    var failures = await photos.QueryScalarStringAsync("""
+                        SELECT group_concat(a.path||'/'||d.failure) FROM assets a JOIN photo_details d ON d.asset=a.asset_id
+                        WHERE a.path IN ($name,'privacy.mp4')
+                        """, p => p.AddWithValue("$name", name));
+                    Assert.False(deadline.IsCancellationRequested, $"隐私图片与视频检测未完成 {failures}");
+                    await Task.Delay(500);
+                }
+                await SendJsonAsync(route, """{"options":{"flags":0,"threshold":55,"words":[]}}""");
+            }
             var preview = $"apps/harbor-photos/sources/{secondId}/preview?path={Uri.EscapeDataString(name)}";
             using var loaded = await SendRawAsync(preview, null);
             Assert.Equal(fixture, Convert.FromBase64String(await loaded.Content.ReadAsStringAsync()));
@@ -325,6 +427,71 @@ public sealed partial class M3PackageRuntimeTests
     }
 
     /// <summary>
+    /// 从真实在途应用入口申请票据, 测试打开时再校验, 能力撤销及单次消费
+    /// </summary>
+    /// <param name="db">测试内核数据库</param>
+    /// <param name="agent">已审核的调用包暂存目录</param>
+    /// <param name="source">有效媒体来源</param>
+    /// <param name="name">授权目录下的样本名</param>
+    /// <returns>异步验收任务</returns>
+    private async Task VerifyPhotoSearchAsync(SqliteDatabase db, string agent, string source, string name)
+    {
+        var manifest = await File.ReadAllTextAsync(Path.Combine(agent, "manifest.json"));
+        await db.ExecuteWriteAsync("""
+            INSERT INTO installed_apps(app_id,name,active_version,enabled,has_backend,publisher_key_id,manifest_json,installed_at_ms,updated_at_ms)
+              VALUES('harbor-agent','Agent',json_extract($m,'$.version'),1,1,'test',$m,1,1);
+            INSERT INTO app_versions(app_id,version,public_web_dir,private_server_dir,manifest_json,installed_at_ms)
+              VALUES('harbor-agent',json_extract($m,'$.version'),$web,$server,$m,1);
+            INSERT INTO app_capability_grants(app_id,capability,approved_by,approved_at_ms)
+              SELECT 'harbor-agent',c.value,a.id,1 FROM accounts a JOIN json_each($m,'$.capabilities') c
+              WHERE a.username='admin' AND c.value IN ('mcp.invoke','mcp.tickets','service.harbor-photos.media-search');
+            """, p =>
+        {
+            p.AddWithValue("$m", manifest);
+            p.AddWithValue("$web", Path.Combine(agent, "web"));
+            p.AddWithValue("$server", Path.Combine(agent, "server"));
+        });
+        const string route = "apps/harbor-agent/photos/search";
+        var body = $$"""{"query":"{{name}}"}""";
+        var found = await SendJsonAsync(route, body);
+        var reference = Assert.Single(found.EnumerateObject());
+        Assert.Equal("reference", reference.Name);
+        var results = "apps/harbor-photos/results/" + reference.Value.GetString();
+        var opened = await SendJsonAsync(results, "{}");
+        Assert.Equal(source, Assert.Single(opened.GetProperty("items").EnumerateArray()).GetProperty("source").GetString());
+        using var duplicate = await SendRawAsync(results, "{}", 404);
+        var revoked = (await SendJsonAsync(route, body)).GetProperty("reference").GetString();
+        await db.ExecuteWriteAsync("DELETE FROM app_capability_grants WHERE app_id='harbor-agent' AND capability='service.harbor-photos.media-search'");
+        using var closed = await SendRawAsync("apps/harbor-photos/results/" + revoked, "{}", 403);
+        using var cleanup = await SendRawAsync("system/apps/harbor-agent", null, 204, "DELETE");
+    }
+
+    /// <summary>
+    /// 通过真实原生服务和单文件授权验证上传校验, 回读和幂等跳过
+    /// </summary>
+    /// <param name="root">隔离的用户工作目录</param>
+    /// <param name="fixture">本地有效样片</param>
+    /// <returns>异步验收任务</returns>
+    private async Task VerifyImportAsync(string root, byte[] fixture)
+    {
+        const string route = "apps/harbor-photos/imports";
+        var target = Path.Combine(root, "backup.jpg");
+        var file = await SendJsonAsync("system/file-grants",
+            $$"""{"appId":"harbor-photos","path":"{{target}}","writable":true}""");
+        var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(fixture));
+        var start = $$"""{"action":"begin","digest":"{{digest}}","size":{{fixture.Length}}}""";
+        Assert.Equal(0, (await SendJsonAsync(route, start)).GetProperty("offset").GetInt64());
+        var part = $$"""{"action":"part","digest":"{{digest}}","size":{{fixture.Length}},"offset":0,"data":"{{Convert.ToBase64String(fixture)}}"}""";
+        Assert.Equal(fixture.Length, (await SendJsonAsync(route, part)).GetProperty("offset").GetInt64());
+        var grant = file.GetProperty("grantToken").GetString();
+        var finish = $$"""{"action":"finish","digest":"{{digest}}","size":{{fixture.Length}},"grantToken":"{{grant}}"}""";
+        await SendJsonAsync(route, finish);
+        Assert.Equal(fixture, await File.ReadAllBytesAsync(target));
+        Assert.True((await SendJsonAsync(route, start)).GetProperty("duplicate").GetBoolean());
+        File.Delete(target);
+    }
+
+    /// <summary>
     /// 通过真实网关连续读取同一大视频首尾区间并验证票据作用域
     /// </summary>
     /// <param name="source">允许大视频的目录</param>
@@ -380,10 +547,20 @@ public sealed partial class M3PackageRuntimeTests
         Assert.True((await thumbnail.Content.ReadAsByteArrayAsync()).Length > 20);
         using var created = await SendRawAsync(app + "albums",
             $$"""{"action":"create","name":"旅行","items":[{{reference}}]}""", 204);
+        var checksum = await SendJsonAsync(app + $"backup-hash/{source}/{key}", "{}");
+        Assert.Equal(fixture.Length, checksum.GetProperty("size").GetInt64());
+        Assert.Equal(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(fixture)),
+            checksum.GetProperty("digest").GetString());
+        var backup = await SendJsonAsync(app + "backup/export", "{}");
+        Assert.Contains(backup.GetProperty("items").EnumerateArray(), row => row.GetProperty("key").GetString() == key);
+        var report = await SendJsonAsync(app + "backup/preview", backup.GetRawText());
+        Assert.Equal(0, report.GetProperty("missing").GetInt32());
+        Assert.Equal(0, report.GetProperty("unavailable").GetInt32());
+        Assert.True(report.GetProperty("conflicts").GetInt32() > 0);
         using var analyzed = await SendRawAsync(app + "analysis",
             $$"""{"source":"{{source}}","key":"{{key}}","scene":"sky"}""", 204);
         using var sent = await SendRawAsync(app + "shares",
-            $$"""{"source":"{{source}}","key":"{{key}}","recipient":"recipient"}""", 204);
+            $$"""{"source":"{{source}}","key":"{{key}}","recipient":"recipient","download":true}""", 204);
         var entry = Assert.Single((await SendJsonAsync(app + "shares")).EnumerateArray());
         Assert.True(entry.GetProperty("sent").GetBoolean());
         var id = entry.GetProperty("id").GetString();
@@ -395,6 +572,30 @@ public sealed partial class M3PackageRuntimeTests
         Assert.Equal(fixture, Convert.FromBase64String(await ReadPhotoAsAsync(recipient, path, 200)));
         await ReadPhotoAsAsync(other, path, 403);
         await ReadPhotoAsAsync(recipient, $"media/{source}/{key}/0", 403);
+        await ReadPhotoAsAsync(recipient, $"backup-hash/{source}/{key}", 403, "{}");
+        Assert.False(entry.TryGetProperty("guard", out _));
+        var isolated = await SendJsonAsync(app + "privacy", $$"""{"decision":"ignore","items":[{{reference}}],"tab":"ignore"}""");
+        Assert.Single(isolated.GetProperty("items").EnumerateArray());
+        await ReadPhotoAsAsync(recipient, path, 403);
+        Assert.Equal("[]", await ReadPhotoAsAsync(recipient, "shares", 200));
+        await SendJsonAsync(app + "privacy", $$"""{"decision":"ordinary","items":[{{reference}}]}""");
+        Assert.Equal(fixture, Convert.FromBase64String(await ReadPhotoAsAsync(recipient, path, 200)));
+        const string restricted = """{"role":"commenter","download":false,"expires":0}""";
+        const string comment = """{"text":"Test review"}""";
+        await ReadPhotoAsAsync(recipient, $"shares/{id}/policy", 403, restricted);
+        await ReadPhotoAsAsync(recipient, $"shares/{id}/notes", 403, comment);
+        using var restrictedShare = await SendRawAsync(app + $"shares/{id}/policy", restricted, 204);
+        await ReadPhotoAsAsync(recipient, path, 403);
+        await ReadPhotoAsAsync(recipient, $"render/shared/{id}/hd", 200);
+        Assert.Contains("Test review", await ReadPhotoAsAsync(recipient, $"shares/{id}/notes", 200, comment));
+        await ReadPhotoAsAsync(other, $"shares/{id}/notes", 403);
+        var note = Assert.Single((await SendJsonAsync(app + $"shares/{id}/notes")).EnumerateArray());
+        Assert.False(note.GetProperty("mine").GetBoolean());
+        using var viewer = await SendRawAsync(app + $"shares/{id}/policy",
+            """{"role":"viewer","download":true,"expires":0}""", 204);
+        await ReadPhotoAsAsync(recipient, $"shares/{id}/notes", 403, comment);
+        Assert.Equal(fixture, Convert.FromBase64String(await ReadPhotoAsAsync(recipient, path, 200)));
+        using var invalidExpiry = await SendRawAsync(app + $"shares/{id}/policy", """{"role":"viewer","download":true,"expires":1}""", 400);
         var marker = Path.Combine(Path.GetDirectoryName(original)!, ".nomedia");
         await File.WriteAllTextAsync(marker, "");
         using var hiddenThumb = await SendRawAsync(app + $"render/{source}/{key}/thumb", null, 403);
@@ -403,9 +604,18 @@ public sealed partial class M3PackageRuntimeTests
         File.Delete(marker);
         using var revoked = await SendRawAsync(app + "shares/" + id, null, 204, "DELETE");
         await ReadPhotoAsAsync(recipient, path, 403);
+        await ReadPhotoAsAsync(recipient, $"shares/{id}/notes", 403);
+        await VerifyExternalTransfersAsync(db, recipient, source, key!, fixture, Path.GetDirectoryName(original)!);
+        using var safe = await SendRawAsync(app + "shares",
+            $$"""{"source":"{{source}}","key":"{{key}}","recipient":"recipient"}""", 204);
+        var limited = Assert.Single((await SendJsonAsync(app + "shares")).EnumerateArray());
+        var limitedId = limited.GetProperty("id").GetString();
+        Assert.False(limited.GetProperty("download").GetBoolean());
+        await ReadPhotoAsAsync(recipient, $"shares/{limitedId}/0", 403);
+        using var end = await SendRawAsync(app + "shares/" + limitedId, null, 204, "DELETE");
         var book = Assert.Single((await SendJsonAsync(app + "gallery")).GetProperty("albums").EnumerateArray())
             .GetProperty("id").GetString();
-        using var published = await SendRawAsync(app + "collections", $$"""{"id":"{{book}}","recipient":"recipient"}""", 204);
+        using var published = await SendRawAsync(app + "collections", $$"""{"id":"{{book}}","recipient":"recipient","download":true}""", 204);
         var policy = Assert.Single((await SendJsonAsync(app + "collections")).EnumerateArray()).GetProperty("id").GetString();
         var page = await SendJsonAsync(app + "shares?side=sent&page=0");
         Assert.False(page.GetProperty("more").GetBoolean());
@@ -422,9 +632,318 @@ public sealed partial class M3PackageRuntimeTests
         Assert.NotEqual(member, updated);
         path = $"shares/{updated}/0";
         Assert.Equal(fixture, Convert.FromBase64String(await ReadPhotoAsAsync(recipient, path, 200)));
+        using var restrictedGroup = await SendRawAsync(app + $"collections/{policy}/policy", restricted, 204);
+        await ReadPhotoAsAsync(recipient, path, 403);
+        await ReadPhotoAsAsync(recipient, $"render/shared/{updated}/thumb", 200);
+        await db.ExecuteWriteAsync("UPDATE source_collections SET expires=1 WHERE id=$id", p => p.AddWithValue("$id", policy));
+        Assert.Equal("[]", await ReadPhotoAsAsync(recipient, "shares", 200));
+        await ReadPhotoAsAsync(recipient, $"render/shared/{updated}/thumb", 403);
+        using var expired = await SendRawAsync(app + $"collections/{policy}/policy", restricted, 403);
         using var canceled = await SendRawAsync(app + "collections/" + policy, null, 204, "DELETE");
         await ReadPhotoAsAsync(recipient, path, 403);
         Assert.Equal("[]", await ReadPhotoAsAsync(recipient, "shares", 200));
+        using var smart = await SendRawAsync(app + "albums",
+            """{"action":"create","name":"选集","rule":"★ tag:旅行 type:photo -folder:private","items":[]}""", 204);
+        var auto = (await SendJsonAsync(app + "gallery")).GetProperty("albums").EnumerateArray()
+            .Single(a => a.GetProperty("name").GetString() == "选集").GetProperty("id").GetString();
+        using var live = await SendRawAsync(app + "collections",
+            $$"""{"id":"{{auto}}","recipient":"recipient","zone":"UTC","role":"viewer","download":false,"expires":0}""", 204);
+        Assert.Equal("[]", await ReadPhotoAsAsync(recipient, "shares", 200));
+        using var tagged = await SendRawAsync(app + "organize",
+            $$"""{"action":"tag","name":"旅行","items":[{{reference}}]}""", 204);
+        using var star = await SendRawAsync(app + "organize",
+            $$"""{"action":"favorite","value":true,"items":[{{reference}}]}""", 204);
+        using var list = JsonDocument.Parse(await ReadPhotoAsAsync(recipient, "shares", 200));
+        var automatic = Assert.Single(list.RootElement.EnumerateArray());
+        Assert.False(automatic.TryGetProperty("proof", out _));
+        var automaticId = automatic.GetProperty("id").GetString();
+        await ReadPhotoAsAsync(recipient, $"shares/{automaticId}/0", 403);
+        await ReadPhotoAsAsync(recipient, $"render/shared/{automaticId}/hd", 200);
+        await ReadPhotoAsAsync(other, $"render/shared/{automaticId}/thumb", 403);
+        using var unstar = await SendRawAsync(app + "organize",
+            $$"""{"action":"favorite","value":false,"items":[{{reference}}]}""", 204);
+        await ReadPhotoAsAsync(recipient, $"render/shared/{automaticId}/hd", 403);
+        Assert.Equal("[]", await ReadPhotoAsAsync(recipient, "shares", 200));
+        using var newRule = await SendRawAsync(app + "appearance",
+            $$"""{"id":"{{auto}}","rule":"tag:旅行"}""", 204);
+        using var second = JsonDocument.Parse(await ReadPhotoAsAsync(recipient, "shares", 200));
+        var changedId = Assert.Single(second.RootElement.EnumerateArray()).GetProperty("id").GetString();
+        Assert.NotEqual(automaticId, changedId);
+        using var deleted = await SendRawAsync(app + "albums", $$"""{"action":"delete","id":"{{auto}}"}""", 204);
+        await ReadPhotoAsAsync(recipient, $"render/shared/{changedId}/hd", 403);
+        Assert.Equal("[]", await ReadPhotoAsAsync(recipient, "shares", 200));
+        using var finalShare = await SendRawAsync(app + "shares",
+            $$"""{"source":"{{source}}","key":"{{key}}","recipient":"recipient","download":true}""", 204);
+        var finalId = Assert.Single((await SendJsonAsync(app + "shares")).EnumerateArray()).GetProperty("id").GetString();
+        var proof = new string('a', 64);
+        if (Environment.GetEnvironmentVariable("HARBOR_PHOTO_TEST_VAULT_BROWSER") == "1")
+        {
+            await SendJsonAsync(app + "privacy", $$"""{"decision":"manual","items":[{{reference}}]}""");
+            await VerifyBrowserVaultAsync(source, key!, checksum.GetProperty("digest").GetString()!);
+        }
+        else
+        {
+            var envelope = new string('x', 128);
+            var vaultId = Guid.NewGuid().ToString("N");
+            var vault = app + "vault";
+            await SendJsonAsync(vault, $$"""{"action":"create","proof":"{{proof}}","header":"{{envelope}}"}""");
+            await SendJsonAsync(vault, $$"""{"action":"start","proof":"{{proof}}","id":"{{vaultId}}","meta":"{{envelope}}","total":1}""");
+            var packet = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(fixture.Length + 28));
+            var echoed = await SendJsonAsync(vault,
+                $$"""{"action":"part","proof":"{{proof}}","id":"{{vaultId}}","part":0,"data":"{{packet}}"}""");
+            Assert.Equal(packet, echoed.GetProperty("data").GetString());
+            var commit = $$"""
+                {"action":"commit","proof":"{{proof}}","id":"{{vaultId}}","source":"{{source}}","key":"{{key}}",
+                 "size":{{fixture.Length}},"digest":"{{checksum.GetProperty("digest").GetString()}}"}
+                """;
+            await SendJsonAsync(vault, commit);
+            Assert.Single((await SendJsonAsync(vault, $$"""{"action":"list","proof":"{{proof}}"}""")).GetProperty("items").EnumerateArray());
+        }
+        await ReadPhotoAsAsync(recipient, $"shares/{finalId}/0", 403);
+        using var sealedThumb = await SendRawAsync(app + $"render/{source}/{key}/thumb", null, 403);
+        using var sealedPart = await SendRawAsync(app + $"media/{source}/{key}/0", null, 403);
+        await ReadPhotoAsAsync(recipient, "vault", 403, $$"""{"action":"list","proof":"{{proof}}"}""");
+        Assert.DoesNotContain((await SendJsonAsync(app + "gallery")).GetProperty("items").EnumerateArray(),
+            row => row.GetProperty("key").GetString() == key);
+        Assert.Equal(fixture, await File.ReadAllBytesAsync(original));
+    }
+
+    /// <summary>
+    /// 使用隔离的内核配置与真实应用套接字验证外部授权, 只写收件及撤权
+    /// </summary>
+    /// <param name="db">内核测试数据库</param>
+    /// <param name="other">无收件权限的账号</param>
+    /// <param name="source">已有目录授权</param>
+    /// <param name="key">已索引媒体指纹</param>
+    /// <param name="fixture">测试图片</param>
+    /// <param name="folder">隔离的用户测试目录</param>
+    /// <returns>异步测试任务</returns>
+    private async Task VerifyExternalTransfersAsync(SqliteDatabase db, HarborCallerIdentity other, string source, string key, byte[] fixture, string folder)
+    {
+        const string links = "apps/harbor-photos/links";
+        var options = _app!.Services.GetRequiredService<KernelOptions>();
+        var oldOrigin = options.ExternalShareOrigin;
+        var view = $$"""{"kind":"view","source":"{{source}}","key":"{{key}}","days":1,"code":true}""";
+        var drop = $$"""{"kind":"drop","source":"{{source}}","days":1,"code":false}""";
+        try
+        {
+            options.ExternalShareOrigin = null;
+            using var disabled = await SendRawAsync(links, view, 403);
+            options.ExternalShareOrigin = "https://transfers.test";
+            using var privateFolder = await SendRawAsync(links, view, 403);
+            await db.ExecuteWriteAsync("UPDATE source_grants SET allow_publish=1 WHERE id=$id", p => p.AddWithValue("$id", source));
+            var browser = Environment.GetEnvironmentVariable("HARBOR_PHOTO_TEST_TLS") == "1";
+            var opened = await SendJsonAsync(links, view);
+            Assert.Equal("/public-transfer", new Uri(opened.GetProperty("url").GetString()!).AbsolutePath);
+            var secret = new Uri(opened.GetProperty("url").GetString()!).Fragment.Split('/')[1];
+            var code = opened.GetProperty("code").GetString()!;
+            Assert.Equal(12, code.Length);
+            var ticket = _app.Services.GetRequiredService<OneTimeTicketStore>().IssueTicket("external-transfer/harbor-photos",
+                opened.GetProperty("id").GetString()!, TimeSpan.FromSeconds(10));
+            var proxy = _app.Services.GetRequiredService<AppProcessSupervisor>();
+            using var preview = await proxy.TransferAsync("harbor-photos", ticket, [], default);
+            Assert.NotNull(preview);
+            Assert.Equal(System.Net.HttpStatusCode.OK, preview.StatusCode);
+            Assert.Equal("image/jpeg", preview.Content.Headers.ContentType!.MediaType);
+            using var replay = await proxy.TransferAsync("harbor-photos", ticket, [], default);
+            Assert.Equal(System.Net.HttpStatusCode.Forbidden, replay!.StatusCode);
+            await TransferForTestAsync(options, secret, [], 404);
+            await TransferForTestAsync(options, secret + code, [], 404, "https://other.test");
+            await TransferForTestAsync(options, secret + code, [], 200);
+            if (browser)
+            {
+                await VerifyTransferBrowserAsync(options, opened, "preview", []);
+            }
+            using var revoked = await SendRawAsync(links + "/" + opened.GetProperty("id").GetString(), null, 204, "DELETE");
+            await TransferForTestAsync(options, secret + code, [], 404);
+            if (browser)
+            {
+                await VerifyTransferBrowserAsync(options, opened, "revoked", []);
+            }
+            var collect = await SendJsonAsync(links, drop);
+            var upload = new Uri(collect.GetProperty("url").GetString()!).Fragment.Split('/')[1];
+            await TransferForTestAsync(options, upload, [], 404);
+            await TransferForTestAsync(options, upload, "ignored"u8.ToArray(), 404);
+            if (browser)
+            {
+                await VerifyTransferBrowserAsync(options, collect, "collect", fixture);
+            }
+            else
+            {
+                await TransferForTestAsync(options, upload, fixture, 204);
+            }
+            var entry = Assert.Single((await SendJsonAsync(links)).GetProperty("inbox").EnumerateArray());
+            var incoming = "inbox/" + entry.GetProperty("id").GetString();
+            await ReadPhotoAsAsync(other, incoming, 403);
+            using var image = await SendRawAsync("apps/harbor-photos/" + incoming, null, 200);
+            Assert.Equal("image/jpeg", image.Content.Headers.ContentType!.MediaType);
+            using var rejected = await SendRawAsync("apps/harbor-photos/" + incoming, null, 204, "DELETE");
+            Assert.Empty((await SendJsonAsync(links)).GetProperty("inbox").EnumerateArray());
+            var target = Path.Combine(folder, "approved.jpg");
+            await TransferForTestAsync(options, upload, fixture, 204);
+            var accepted = Assert.Single((await SendJsonAsync(links)).GetProperty("inbox").EnumerateArray());
+            var review = "apps/harbor-photos/inbox/" + accepted.GetProperty("id").GetString();
+            Assert.False(File.Exists(target));
+            var save = await SendJsonAsync("system/file-grants",
+                $$"""{"appId":"harbor-photos","path":"{{target}}","writable":true}""");
+            var write = save.GetProperty("grantToken").GetString();
+            using var approved = await SendRawAsync(review, $$"""{"grantToken":"{{write}}"}""", 204);
+            Assert.Equal(await image.Content.ReadAsByteArrayAsync(), await File.ReadAllBytesAsync(target));
+            File.Delete(target);
+            Assert.Empty((await SendJsonAsync(links)).GetProperty("inbox").EnumerateArray());
+            using var stopped = await SendRawAsync(links + "/" + collect.GetProperty("id").GetString(), null, 204, "DELETE");
+            await TransferForTestAsync(options, upload, fixture, 404);
+            await VerifyPhotoBackupAsync(options, other, source, fixture, folder);
+            var last = await SendJsonAsync(links, drop);
+            var token = new Uri(last.GetProperty("url").GetString()!).Fragment.Split('/')[1];
+            await db.ExecuteWriteAsync("UPDATE external_transfers SET expires=1 WHERE id=$id",
+                p => p.AddWithValue("$id", last.GetProperty("id").GetString()));
+            await TransferForTestAsync(options, token, fixture, 404);
+            Assert.Empty((await SendJsonAsync(links)).GetProperty("inbox").EnumerateArray());
+        }
+        finally
+        {
+            options.ExternalShareOrigin = oldOrigin;
+            await db.ExecuteWriteAsync("UPDATE source_grants SET allow_publish=0 WHERE id=$id", p => p.AddWithValue("$id", source));
+        }
+    }
+
+    /// <summary>
+    /// 用临时回环证书和独立的浏览器或手机客户端验证外链, 代理只转发无查询参数的指定路径到当前测试内核
+    /// </summary>
+    /// <param name="options">供测试内核识别请求来源的实际配置</param>
+    /// <param name="link">本轮创建的隔离链接与访问码, 仅从管道传入客户端脚本</param>
+    /// <param name="mode">预览, 撤销, 收件或手机备份场景</param>
+    /// <param name="photo">收件或手机备份场景使用的合成图片</param>
+    /// <returns>短时本机客户端验收任务</returns>
+    private async Task VerifyTransferBrowserAsync(KernelOptions options, JsonElement link, string mode, byte[] photo)
+    {
+        using var key = RSA.Create(2048);
+        var names = new SubjectAlternativeNameBuilder();
+        names.AddDnsName("transfers.test");
+        var request = new CertificateRequest("CN=transfers.test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        request.CertificateExtensions.Add(names.Build());
+        var now = DateTimeOffset.UtcNow;
+        using var cert = request.CreateSelfSigned(now.AddMinutes(-1), now.AddMinutes(10));
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0, server => server.UseHttps(cert)));
+        await using var proxy = builder.Build();
+        proxy.Run(async incoming =>
+        {
+            var req = incoming.Request;
+            if (req.Host.Host != "transfers.test" || req.Path != "/public-transfer" || req.QueryString.HasValue ||
+                req.Method is not ("GET" or "POST") || req.ContentLength is > 8388608 ||
+                (req.Method == "POST" && req.ContentLength is null))
+            {
+                incoming.Response.StatusCode = 404;
+                return;
+            }
+            using var body = new MemoryStream();
+            await req.Body.CopyToAsync(body, incoming.RequestAborted);
+            body.Position = 0;
+            var response = await _app!.GetTestServer().SendAsync(ctx =>
+            {
+                ctx.Connection.LocalPort = options.ShellPort;
+                ctx.Connection.RemoteIpAddress = IPAddress.Loopback;
+                ctx.Request.Scheme = "http";
+                ctx.Request.Method = req.Method;
+                ctx.Request.Host = req.Host;
+                ctx.Request.Path = req.Path;
+                ctx.Request.Headers["X-Forwarded-Proto"] = "https";
+                foreach (var header in new[] { "Origin", "X-Transfer-Key", "Cookie", "Authorization", "Content-Type" })
+                {
+                    if (req.Headers.TryGetValue(header, out var value))
+                    {
+                        ctx.Request.Headers[header] = value;
+                    }
+                }
+                ctx.Request.ContentLength = body.Length;
+                ctx.Request.Body = body;
+            }, incoming.RequestAborted);
+            incoming.Response.StatusCode = response.Response.StatusCode;
+            foreach (var header in response.Response.Headers)
+            {
+                incoming.Response.Headers[header.Key] = header.Value;
+            }
+            await using var stream = response.Response.Body;
+            await stream.CopyToAsync(incoming.Response.Body, incoming.RequestAborted);
+        });
+        await proxy.StartAsync();
+        var mobile = mode is "backup" or "backup-revoked";
+        var root = Path.GetFullPath("../../../../../apps/harbor-photos", AppContext.BaseDirectory);
+        var start = new ProcessStartInfo(mobile ? "python3" : "node")
+        {
+            UseShellExecute = false, RedirectStandardInput = true
+        };
+        if (mobile)
+        {
+            start.ArgumentList.Add("-I");
+            start.ArgumentList.Add("-B");
+        }
+        start.ArgumentList.Add(Path.Combine(root, mobile ? "mobile/tests/interop_tls.py" : "benchmarks/transfer-tls.mjs"));
+        using var process = Process.Start(start) ?? throw new InvalidOperationException();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        try
+        {
+            var port = new Uri(proxy.Urls.Single()).Port;
+            var pin = Convert.ToBase64String(SHA256.HashData(key.ExportSubjectPublicKeyInfo()));
+            var command = new System.Text.Json.Nodes.JsonObject
+            {
+                ["port"] = port, ["pin"] = pin, ["mode"] = mode, ["url"] = link.GetProperty("url").GetString(),
+                ["code"] = link.TryGetProperty("code", out var code) ? code.GetString() : null,
+                ["photo"] = Convert.ToBase64String(photo),
+                ["certificate"] = mobile ? cert.ExportCertificatePem() : null
+            };
+            await process.StandardInput.WriteLineAsync(command.ToJsonString().AsMemory(), timeout.Token);
+            process.StandardInput.Close();
+            await process.WaitForExitAsync(timeout.Token);
+            Assert.Equal(0, process.ExitCode);
+        }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            await proxy.StopAsync();
+        }
+    }
+
+    /// <summary>
+    /// 通过受控外链入口传输固定测试图片, 不传递桌面身份
+    /// </summary>
+    /// <param name="options">隔离主机配置</param>
+    /// <param name="secret">测试令牌</param>
+    /// <param name="body">上传正文或空预览请求</param>
+    /// <param name="status">预期状态</param>
+    /// <param name="origin">请求来源</param>
+    /// <returns>异步断言任务</returns>
+    private async Task TransferForTestAsync(KernelOptions options, string secret, byte[] body, int status, string origin = "https://transfers.test")
+    {
+        var ctx = new DefaultHttpContext { RequestServices = _app!.Services };
+        ctx.Connection.LocalPort = options.ShellPort;
+        ctx.Request.Scheme = "https";
+        ctx.Request.Host = new HostString("transfers.test");
+        ctx.Request.Path = "/public-transfer";
+        ctx.Request.Method = "POST";
+        ctx.Request.Headers.Origin = origin;
+        ctx.Request.Headers["X-Transfer-Key"] = secret;
+        ctx.Request.ContentLength = body.Length;
+        using var payload = new MemoryStream(body);
+        using var result = new MemoryStream();
+        ctx.Request.Body = payload;
+        ctx.Response.Body = result;
+        await ExternalTransfers.HandleAsync(ctx, options);
+        Assert.Equal(status, ctx.Response.StatusCode);
+        if (status == 200)
+        {
+            Assert.Equal("image/jpeg", ctx.Response.ContentType);
+            Assert.True(result.Length > 20);
+        }
+        else
+        {
+            Assert.Equal(0, result.Length);
+        }
     }
 
     /// <summary>
@@ -433,11 +952,19 @@ public sealed partial class M3PackageRuntimeTests
     /// <param name="caller">受测账号</param>
     /// <param name="path">相册内部路径</param>
     /// <param name="status">期望状态</param>
+    /// <param name="body">非空时提交在途账号的管理或讨论操作</param>
     /// <returns>响应正文</returns>
-    private async Task<string> ReadPhotoAsAsync(HarborCallerIdentity caller, string path, int status)
+    private async Task<string> ReadPhotoAsAsync(HarborCallerIdentity caller, string path, int status, string? body = null)
     {
         var request = new DefaultHttpContext { RequestServices = _app!.Services };
-        request.Request.Method = "GET";
+        request.Request.Method = body is null ? "GET" : "POST";
+        using var payload = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(body ?? ""));
+        if (body is not null)
+        {
+            request.Request.Body = payload;
+            request.Request.ContentType = "application/json";
+            request.Request.ContentLength = payload.Length;
+        }
         using var result = new MemoryStream();
         request.Response.Body = result;
         await _app.Services.GetRequiredService<AppProcessSupervisor>().ProxyHttpAsync(request, "harbor-photos", path, caller);

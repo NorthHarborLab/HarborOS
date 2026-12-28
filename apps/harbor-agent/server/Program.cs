@@ -73,7 +73,22 @@ internal static class Program
                 }));
                 app.MapGet("/status", (RequestDelegate)(async ctx =>
                 {
-                    await Reply(ctx, new JsonObject { ["id"] = "harbor-agent", ["version"] = "1.0.0", ["accountId"] = Service(ctx).Owner });
+                    await Reply(ctx, new JsonObject { ["id"] = "harbor-agent", ["version"] = "1.2.0", ["accountId"] = Service(ctx).Owner });
+                }));
+                app.MapPost("/photos/search", (RequestDelegate)(async ctx =>
+                {
+                    ctx.Response.Headers.CacheControl = "no-store";
+                    var headers = ctx.Request.Headers;
+                    if (headers[HarborAppHost.HeaderTraceId] is not { Count: 1 } traces || string.IsNullOrWhiteSpace(traces[0]) ||
+                        headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken))
+                    {
+                        throw new UnauthorizedAccessException();
+                    }
+                    if (ctx.Request.QueryString.HasValue || ctx.Request.ContentLength is not (> 0 and <= 4096))
+                    {
+                        throw new ArgumentException();
+                    }
+                    await Reply(ctx, await Service(ctx).SearchPhotosAsync(await Body(ctx)));
                 }));
                 app.MapGet("/engines", (RequestDelegate)(async ctx =>
                 {

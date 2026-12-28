@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "harbor-photos",
-  "version": "0.4.1",
+  "version": "0.7.2",
   "name": "相册",
   "description": "浏览照片与视频，整理相册并与指定用户共享",
   "icon": "lucide:images",
@@ -9,7 +9,27 @@
   "defaultSize": { "width": 1080, "height": 720 },
   "minSize": { "width": 560, "height": 420 },
   "backend": { "entrypoint": "harbor-photos-server", "lifecycle": "daemon" },
+  "intents": [
+    {
+      "id": "open-results",
+      "name": "在相册中查看结果",
+      "locales": {
+        "zh-CN": { "name": "在相册中查看结果" },
+        "en-US": { "name": "Open results in Photos" }
+      }
+    }
+  ],
   "services": [
+    {
+      "id": "media-search",
+      "name": "相册检索",
+      "pathPrefix": "/discovery",
+      "requiredCapability": "service.harbor-photos.media-search",
+      "locales": {
+        "zh-CN": { "name": "相册检索" },
+        "en-US": { "name": "Photo search" }
+      }
+    },
     {
       "id": "library-photos",
       "name": "相册",
@@ -21,7 +41,9 @@
       }
     }
   ],
-  "aptDependencies": [{ "package": "ffmpeg" }, { "package": "nodejs", "minVersion": "18" }],
+  "aptDependencies": [{ "package": "ffmpeg" }, { "package": "nodejs", "minVersion": "18" },
+    { "package": "tesseract-ocr" }, { "package": "tesseract-ocr-chi-sim" }, { "package": "tesseract-ocr-eng" }
+  ],
   "capabilities": ["db.sqlite", "service.local-files.sources", "service.local-files.share", "tasks.write"],
   "locales": {
     "zh-CN": { "name": "相册", "description": "浏览照片与视频，整理相册并与指定用户共享" },

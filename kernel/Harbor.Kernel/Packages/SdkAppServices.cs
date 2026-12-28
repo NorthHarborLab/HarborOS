@@ -239,6 +239,15 @@ public sealed partial class KernelSdkSocketHost
         }
 
         var upstreamCaller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+        if (serviceId == "media-search")
+        {
+            if (ctx.Features.Get<MediaRequest>() is not { } binding || upstreamCaller?.AccountId != binding.Account ||
+                requiredCapability != $"service.{targetAppId}.media-search" || subPath != "search")
+            {
+                return Error(ctx, 403, "app_access_denied");
+            }
+            upstreamCaller = upstreamCaller with { SudoActive = false, IsAdmin = false };
+        }
         if (requiredCapability == LibraryCapability)
         {
             if (upstreamCaller is null || !HttpMethods.IsGet(ctx.Request.Method) || ctx.WebSockets.IsWebSocketRequest ||

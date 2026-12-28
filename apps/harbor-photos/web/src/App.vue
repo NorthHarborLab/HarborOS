@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, reactive, watch, nextTick, onBeforeUnmount } from "vue";
-import { RouterLink, useRoute } from "vue-router";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
 import {
+  ShieldCheck,
   Images,
   BookImage,
   Users,
@@ -24,6 +25,8 @@ import {
   Heart,
   Tags,
   Settings2,
+  CirclePause,
+  Layers,
   FolderOpen,
   Album,
   ChevronLeft,
@@ -44,9 +47,53 @@ import {
 } from "./library";
 import { groupsOf, type Group, type Kind } from "./groups";
 import Timeline from "./PhotoTimeline.vue";
+import { difference, matches } from "./discover";
+import PhotoDetails from "./PhotoDetails.vue";
+import PhotoFilters from "./PhotoFilters.vue";
+import { hasLimits, screenMedia } from "./display-filter";
+import IndexSettings from "./IndexSettings.vue";
+import PrivacyCenter from "./PrivacyCenter.vue";
+import OriginalActions from "./OriginalActions.vue";
+import PhotoImport from "./PhotoImport.vue";
+import FolderBranch from "./FolderBranch.vue";
 import MediaView from "./MediaView.vue";
+import FaceEditor from "./FaceEditor.vue";
+import LocalPlaces from "./LocalPlaces.vue";
+import SemanticSearch from "./SemanticSearch.vue";
+import VisualSearch from "./VisualSearch.vue";
+import ShareOptions from "./ShareOptions.vue";
+import SharePanel from "./SharePanel.vue";
+import ShareLinks from "./ShareLinks.vue";
+import { shareDefaults } from "./sharing";
 
 const route = useRoute();
+const router = useRouter();
+const openedResult = ref<Set<string>>();
+let lastReference = "";
+let unsubscribeIntent: (() => void) | undefined;
+async function receiveSearch(intent: unknown, payload: unknown) {
+  if (
+    intent !== "open-results" ||
+    !payload ||
+    typeof payload !== "object" ||
+    !("reference" in payload)
+  )
+    return;
+  const id = payload.reference;
+  if (typeof id !== "string" || !/^[0-9a-f]{32}$/.test(id) || id === lastReference) return;
+  lastReference = id;
+  await router.push("/photos");
+  reset();
+  try {
+    const response = JSON.parse(await request("/results/" + id, "POST", {})) as {
+      items: Array<{ source: string; key: string }>;
+    };
+    openedResult.value = new Set(response.items.map((x) => x.source + x.key));
+    await refresh();
+  } catch {
+    error.value = t("搜索结果已过期或授权已变更。", "Search results expired or access changed.");
+  }
+}
 const theme = bindModuleTheme(client);
 const lib = useLibrary();
 const t = lib.t;
@@ -64,6 +111,7 @@ const sections = computed(
       { kind: "favorite", name: t("收藏", "Favorites"), icon: Heart },
       { kind: "tag", name: t("标签", "Tags"), icon: Tags },
       { kind: "folder", name: t("文件夹", "Folders"), icon: FolderOpen },
+      { kind: "similar", name: t("相似与连拍", "Similar and burst photos"), icon: Images },
       { kind: "manual", name: t("我的相册", "My albums"), icon: Album },
     ] as const,
 );
@@ -84,17 +132,41 @@ function sharePage(outgoing: boolean, page = 0) {
   lib.moreShares = false;
   void refresh(false);
 }
+const indexing = ref<InstanceType<typeof IndexSettings>>();
+const privacy = ref<InstanceType<typeof PrivacyCenter>>();
 const selected = ref<string[]>([]);
 const groupKey = ref("");
-const groups = computed(() => groupsOf(lib.items, lib.albums, t));
+const groups = computed(() => groupsOf(lib.items, lib.albums, t, lib.zone));
+const folderChildren = computed(() => {
+  const result = new Map<string, Group[]>();
+  for (const folder of groups.value.filter((g) => g.kind === "folder")) {
+    const parent = folder.parent ?? "";
+    if (!result.has(parent)) result.set(parent, []);
+    result.get(parent)!.push(folder);
+  }
+  return result;
+});
+const similarTo = ref("");
+const collapseSimilar = ref(false);
+async function showFailed() {
+  overlay.value?.close();
+  await router.push("/photos");
+  reset();
+  query.value = "!failed";
+}
+async function findSimilar(item: Asset) {
+  lightbox.value?.close();
+  await router.push("/photos");
+  reset();
+  similarTo.value = identity(item);
+}
 const period = ref<"day" | "month" | "year">("day");
 const original = ref(false);
 const rule = ref("");
 const dynamic = ref(false);
+const shareOptions = ref(shareDefaults());
 const untag = ref(false);
 const mergeTarget = ref("");
-const optionsDraft = ref({ ...lib.settings });
-const rebuild = ref(false);
 const periods = computed(() => ({
   day: t("日", "Day"),
   month: t("月", "Month"),
@@ -107,20 +179,30 @@ const current = computed(() =>
 );
 const adding = ref(false);
 const shares = computed(() => lib.shares.filter((x) => x.sent === sent.value));
-const visible = computed(() =>
-  (adding.value
+const browseResults = computed(() => {
+  const list = adding.value
     ? lib.items.filter((item) => !item.albums.includes(current.value?.id ?? ""))
-    : (current.value?.items ?? lib.items)
-  ).filter(
+    : (current.value?.items ?? lib.items);
+  const result = list.filter(
     (item) =>
+      (!openedResult.value || openedResult.value.has(identity(item))) &&
       (!source.value || source.value === item.source) &&
       (filter.value === "all" || video(item) === (filter.value === "video")) &&
-      [item.path, ...item.people.map((p) => p.name ?? ""), item.place ?? "", ...(item.tags ?? [])]
-        .join(" ")
-        .toLowerCase()
-        .includes(query.value.trim().toLowerCase()),
-  ),
-);
+      matches(item, query.value, lib.zone),
+  );
+  if (!similarTo.value) return result;
+  const hash = lib.items.find((x) => identity(x) === similarTo.value)?.detail?.visual;
+  if (!hash) return [];
+  return result
+    .map((item) => ({ item, score: difference(hash, item.detail?.visual ?? "") }))
+    .filter((x) => x.score <= 24)
+    .sort((a, b) => a.score - b.score)
+    .map((x) => x.item);
+});
+const limited = computed(() => route.name !== "shared" && hasLimits(lib.displayFilter));
+const screened = computed(() => screenMedia(browseResults.value, lib.displayFilter));
+const visible = computed(() => (limited.value ? screened.value.items : browseResults.value));
+const limits = computed(() => JSON.stringify(lib.displayFilter));
 const selection = computed(() => visible.value.filter((x) => selected.value.includes(identity(x))));
 async function loadMore() {
   if (busy.value || !lib.next || lib.loading || error.value) return;
@@ -131,7 +213,13 @@ async function loadMore() {
   }
 }
 const needsAll = computed(
-  () => route.name === "albums" || !!(query.value || source.value) || filter.value !== "all",
+  () =>
+    route.name === "albums" ||
+    limited.value ||
+    !!openedResult.value ||
+    !!similarTo.value ||
+    !!(query.value || source.value) ||
+    filter.value !== "all",
 );
 watch(
   () => [lib.next, needsAll.value, busy.value, lib.loading],
@@ -139,13 +227,19 @@ watch(
     if (needsAll.value) void loadMore();
   },
 );
-watch([filter, source, period, query], () => document.querySelector("main")?.scrollTo(0, 0));
+watch([filter, source, period, query, limits], () =>
+  document.querySelector("main")?.scrollTo(0, 0),
+);
 const overlay = ref<HTMLDialogElement>();
 const lightbox = ref<HTMLDialogElement>();
 const focus = ref("");
-const viewing = computed<Media[]>(() =>
-  route.name === "shared" ? shares.value.filter((x) => x.info) : visible.value,
-);
+const rankedOrder = ref<string[]>();
+const viewing = computed<Media[]>(() => {
+  if (route.name === "shared") return shares.value.filter((x) => x.info);
+  if (!rankedOrder.value) return visible.value;
+  const available = new Map(visible.value.filter((x) => x.semantic).map((x) => [identity(x), x]));
+  return rankedOrder.value.flatMap((id) => available.get(id) ?? []);
+});
 const index = computed(() => viewing.value.findIndex((x) => identity(x) === focus.value));
 const active = computed(() => viewing.value[index.value]);
 const activeFolder = computed(() => {
@@ -158,8 +252,8 @@ const limitedFolders = computed(() =>
 );
 const permissionHint = computed(() =>
   t(
-    "请在选择文件夹时勾选「允许在使用应用时读取照片和视频原件」，然后点击「选择」。",
-    "In the folder picker, allow the app to read original photos and videos, then confirm.",
+    "请在文件夹选择器中勾选「读取原件」，再点「选择并授权」。",
+    "Check “Read originals” in the folder picker, then click “Select and allow”.",
   ),
 );
 const renewalNote = computed(() =>
@@ -167,8 +261,8 @@ const renewalNote = computed(() =>
     (item) => item.albums.length && lib.sources.some((s) => s.id === item.source && !s.media),
   )
     ? t(
-        "重新授权会重建该目录的索引，需要将其中的照片重新加入手动相册。",
-        "Renewing access rebuilds the folder index. Add its photos back to manual albums afterward.",
+        "请保留原有授权范围。缩小权限或移除来源后，原相册成员可能失效。",
+        "Keep existing access when renewing. Reducing access or removing a source can invalidate album entries.",
       )
     : "",
 );
@@ -178,6 +272,10 @@ watch(focus, () => {
 watch(active, (item) => {
   if (!item) lightbox.value?.close();
 });
+function openRanked(item: Asset, results: Asset[]) {
+  rankedOrder.value = results.map(identity);
+  open(item);
+}
 function open(item: Media) {
   focus.value = identity(item);
   lightbox.value?.showModal();
@@ -191,6 +289,8 @@ function step(delta: number) {
   }
 }
 function reset(group?: Group) {
+  openedResult.value = undefined;
+  similarTo.value = "";
   groupKey.value = group ? group.kind + group.id : "";
   adding.value = false;
   filter.value = "all";
@@ -201,7 +301,7 @@ function reset(group?: Group) {
   error.value = "";
   document.querySelector("main")?.scrollTo(0, 0);
 }
-watch([filter, source, query], () => (selected.value = []));
+watch([filter, source, query, limits], () => (selected.value = []));
 watch(
   () => route.name,
   () => {
@@ -218,7 +318,8 @@ async function refresh(force = true) {
   }
   busy.value = true;
   try {
-    await lib.refresh(force, route.name === "shared");
+    const visibilityChanged = await privacy.value?.check();
+    await lib.refresh(force || !!visibilityChanged, route.name === "shared");
     if (!lib.sources.some((s) => s.id === source.value)) source.value = "";
     selected.value = selection.value.map(identity);
     if (!current.value) adding.value = false;
@@ -248,9 +349,20 @@ void client
     lib.zone = ctx.timeZone ?? "UTC";
     busy.value = false;
     await refresh();
+    unsubscribeIntent = client.intents.onReceive(
+      ({ intent, payload }) => void receiveSearch(intent, payload),
+    );
+    await receiveSearch(ctx.params?.intent, ctx.params);
+    let lastRefresh = Date.now();
     timer = setInterval(() => {
-      if (!document.hidden && !overlay.value?.open) void refresh(false);
-    }, 15000);
+      if (document.hidden) return;
+      if (indexing.value?.isOpen) {
+        void indexing.value.sync();
+      } else if (!overlay.value?.open && Date.now() - lastRefresh >= 15000) {
+        lastRefresh = Date.now();
+        void refresh(false);
+      }
+    }, 3000);
   })
   .catch(() => {
     busy.value = false;
@@ -258,12 +370,12 @@ void client
   });
 onBeforeUnmount(() => {
   clearInterval(timer);
+  unsubscribeIntent?.();
   controller?.abort();
   theme.stop();
   client.destroy();
 });
 type Mode =
-  | "settings"
   | "tag"
   | "move"
   | "merge"
@@ -313,19 +425,10 @@ let controller: AbortController | undefined;
 async function show(action: Mode, id = "") {
   mode.value = action;
   rule.value = "";
-  rebuild.value = false;
   untag.value = false;
   dynamic.value = false;
+  shareOptions.value = shareDefaults();
   mergeTarget.value = byKind("person").find((x) => x.id !== current.value?.id)?.id ?? "";
-  if (action === "settings") {
-    try {
-      lib.settings = JSON.parse(await request("/settings"));
-      optionsDraft.value = { ...lib.settings };
-    } catch {
-      error.value = t("无法读取后台设置", "Could not load background settings");
-      return;
-    }
-  }
   target.value = id;
   name.value = action === "rename" ? (current.value?.name ?? "") : "";
   problem.value = "";
@@ -416,14 +519,11 @@ async function save(action: string = mode.value) {
   saving.value = true;
   problem.value = "";
   try {
-    if (action === "settings") {
-      lib.settings = JSON.parse(
-        await request("/settings", "POST", { ...optionsDraft.value, reset: rebuild.value }),
-      );
-    } else if (action === "unpublish") await request("/collections/" + target.value, "DELETE");
+    if (action === "unpublish") await request("/collections/" + target.value, "DELETE");
     else if (["tag", "favorite", "move", "merge", "split", "ignore"].includes(action)) {
       await request("/organize", "POST", {
-        action: action === "tag" && untag.value ? "untag" : action,
+        action:
+          action === "tag" && untag.value ? "untag" : action === "ignore" ? "dismiss" : action,
         name: name.value.trim(),
         id: current.value?.id,
         target: mergeTarget.value,
@@ -435,7 +535,9 @@ async function save(action: string = mode.value) {
     } else if (action === "share" && dynamic.value) {
       await request("/collections", "POST", {
         id: current.value?.id,
+        zone: lib.zone,
         recipient: name.value.trim(),
+        ...shareOptions.value,
       });
       message.value = t(
         "已共享相册，成员变更将自动同步。",
@@ -447,7 +549,11 @@ async function save(action: string = mode.value) {
     else if (action === "share") {
       let published = 0;
       for (const item of draft.value) {
-        await request("/shares", "POST", { ...reference(item), recipient: name.value.trim() });
+        await request("/shares", "POST", {
+          ...reference(item),
+          recipient: name.value.trim(),
+          ...shareOptions.value,
+        });
         published++;
         progress.value = published + " / " + draft.value.length;
       }
@@ -479,18 +585,16 @@ const destructive = computed(() =>
   ["delete", "clear", "disconnect", "revoke", "unpublish", "ignore"].includes(mode.value),
 );
 const canSubmit = computed(() =>
-  mode.value === "settings"
-    ? optionsDraft.value.quota >= 16 && optionsDraft.value.quota <= 65536
-    : mode.value === "share"
-      ? !!name.value.trim() &&
-        (dynamic.value || draft.value.length > 0) &&
-        draft.value.every(allowed)
-      : ["merge", "move"].includes(mode.value)
-        ? !!mergeTarget.value
-        : mode.value === "analysis"
-          ? candidates.value.length > 0 ||
-            (!!lib.next && (options.scene || options.people || options.place))
-          : destructive.value || (mode.value === "add" ? !!target.value : !!name.value.trim()),
+  mode.value === "share"
+    ? !!name.value.trim() &&
+      (dynamic.value || (draft.value.length > 0 && (!lib.next || selection.value.length > 0))) &&
+      draft.value.every(allowed)
+    : ["merge", "move"].includes(mode.value)
+      ? !!mergeTarget.value
+      : mode.value === "analysis"
+        ? candidates.value.length > 0 ||
+          (!!lib.next && (options.scene || options.people || options.place))
+        : destructive.value || (mode.value === "add" ? !!target.value : !!name.value.trim()),
 );
 </script>
 <template>
@@ -508,8 +612,10 @@ const canSubmit = computed(() =>
       </RouterLink>
     </nav>
     <div class="actions" role="group" :aria-label="t('相册工具', 'Photo tools')">
-      <button :aria-label="titles.settings" :title="titles.settings" @click="show('settings')">
-        <Settings2 />
+      <PrivacyCenter ref="privacy" @changed="refresh()" @settings="indexing?.open()" />
+      <button :aria-label="titles.settings" :title="titles.settings" @click="indexing?.open()">
+        <CirclePause v-if="lib.settings.paused" class="pause-icon" />
+        <Settings2 v-else />
       </button>
       <button
         :title="t('刷新', 'Refresh')"
@@ -524,7 +630,18 @@ const canSubmit = computed(() =>
       </button>
     </div>
   </aside>
+  <IndexSettings
+    ref="indexing"
+    @changed="refresh()"
+    @navigate="show"
+    @failed="showFailed"
+    @review="privacy?.open()"
+  />
   <main>
+    <button v-if="lib.settings.paused" class="pause-notice" @click="indexing?.open()">
+      <CirclePause />{{ t("后台分析已暂停", "Background analysis paused") }}
+      <span>{{ t("查看设置", "View settings") }}</span>
+    </button>
     <p v-if="error" class="notice danger" role="alert">{{ error }}</p>
     <p v-if="message" class="notice" role="status">{{ message }}</p>
     <p v-if="lib.skipped && route.name !== 'shared'" class="notice">
@@ -540,6 +657,7 @@ const canSubmit = computed(() =>
         <button :aria-pressed="sent" :disabled="busy" @click="sharePage(true)">
           {{ t("我共享的", "Shared by me") }}
         </button>
+        <ShareLinks />
       </div>
       <div v-if="lib.sharePage || lib.moreShares" class="tools">
         <button :disabled="busy || !lib.sharePage" @click="sharePage(sent, lib.sharePage - 1)">
@@ -551,9 +669,15 @@ const canSubmit = computed(() =>
         </button>
       </div>
       <template v-if="sent">
-        <div v-for="policy in lib.policies" :key="policy.id" class="line notice">
+        <div
+          v-for="policy in lib.policies"
+          :key="policy.id"
+          class="line notice"
+          style="flex-wrap: wrap"
+        >
           <strong>{{ policy.name }}</strong
-          ><span> → {{ policy.recipient }} · {{ t("动态只读", "Live · read only") }}</span>
+          ><span> → {{ policy.recipient }}</span>
+          <SharePanel :item="policy" @refresh="refresh()" />
           <button @click="show('unpublish', policy.id)">{{ titles.unpublish }}</button>
         </div>
       </template>
@@ -616,13 +740,16 @@ const canSubmit = computed(() =>
               })
             }}</small
           >
+          <SharePanel :item="share" @refresh="refresh()" />
         </article>
       </div>
     </template>
     <template v-else-if="route.name === 'albums' && !current">
-      <div class="tools">
+      <div class="tools album-tools">
         <h1>{{ t("自动相册", "Automatic albums") }}</h1>
-        <button @click="show('settings')"><ScanSearch />{{ titles.analysis }}</button>
+        <OriginalActions :items="[]" @changed="refresh()" />
+        <FaceEditor @changed="refresh()" />
+        <button @click="indexing?.open()"><ScanSearch />{{ titles.analysis }}</button>
         <button class="primary" @click="show('create')"><Plus />{{ titles.create }}</button>
       </div>
       <div class="auto">
@@ -630,7 +757,7 @@ const canSubmit = computed(() =>
           v-for="section in sections.slice(0, 3)"
           :key="section.kind"
           :class="section.kind"
-          @click="byKind(section.kind).length ? documentScroll(section.kind) : show('settings')"
+          @click="byKind(section.kind).length ? documentScroll(section.kind) : indexing?.open()"
         >
           <component :is="section.icon" :size="26" /><span
             >{{ section.name
@@ -638,6 +765,12 @@ const canSubmit = computed(() =>
           ><ChevronRight />
         </button>
       </div>
+      <SemanticSearch @changed="refresh()" @open="openRanked" />
+      <VisualSearch @changed="refresh()" @open="open" />
+      <LocalPlaces
+        @changed="refresh()"
+        @open="(place) => reset(byKind('place').find((g) => g.id === place))"
+      />
       <section v-for="section in sections" :id="section.kind" :key="section.kind">
         <h2 v-if="section.kind === 'manual' || byKind(section.kind).length">{{ section.name }}</h2>
         <div v-if="section.kind === 'manual' && !lib.albums.length" class="empty compact">
@@ -653,7 +786,18 @@ const canSubmit = computed(() =>
           </p>
           <button @click="show('create')"><Plus />{{ titles.create }}</button>
         </div>
-        <div class="cards">
+        <ul v-if="section.kind === 'folder'" class="folder-tree">
+          <FolderBranch
+            v-for="entry in folderChildren.get('')"
+            :key="entry.id"
+            :node="entry"
+            :children="folderChildren"
+            :expand-label="t('展开或折叠', 'Toggle')"
+            :source="lib.sources.find((s) => s.id === entry.items[0]?.source)?.root"
+            @open="reset"
+          />
+        </ul>
+        <div v-else class="cards">
           <button
             v-for="group in byKind(section.kind)"
             :key="group.id"
@@ -662,23 +806,13 @@ const canSubmit = computed(() =>
           >
             <span class="cover" :class="{ portrait: group.kind === 'person' }">
               <MediaView
-                v-if="group.items[0]"
-                :key="identity(group.items[0])"
-                :item="group.items[0]"
-                :crop="
-                  group.kind === 'person'
-                    ? group.items[0].people.find((p) => p.id === group.id)?.crop
-                    : undefined
-                "
+                v-if="group.image"
+                :key="identity(group.image)"
+                :item="group.image"
+                :crop="group.crop"
               /><BookImage v-else :size="32" />
             </span>
             <strong>{{ group.name }}</strong>
-            <small
-              v-if="group.kind === 'folder'"
-              class="ellipsis"
-              :title="lib.sources.find((s) => s.id === group.items[0]?.source)?.root"
-              >{{ lib.sources.find((s) => s.id === group.items[0]?.source)?.root }}</small
-            >
             <small v-if="group.rule" class="ellipsis"
               >{{ t("条件", "Rule") }} · {{ group.rule }}</small
             >
@@ -707,6 +841,7 @@ const canSubmit = computed(() =>
             {{ titles.merge }}
           </button>
           <template v-if="current.kind === 'manual'">
+            <PhotoDetails :items="[]" :album="current" @changed="refresh()" />
             <button :title="titles.rename" :aria-label="titles.rename" @click="show('rename')">
               <Pencil />
             </button>
@@ -724,11 +859,7 @@ const canSubmit = computed(() =>
             </button>
           </template>
           <button
-            v-if="
-              (visible.length || (current.kind === 'manual' && !current.rule)) &&
-              !selection.length &&
-              !lib.next
-            "
+            v-if="!selection.length && (current.kind === 'manual' || (visible.length && !lib.next))"
             @click="show('share')"
           >
             <Share2 />{{ t("共享", "Share") }}
@@ -750,6 +881,16 @@ const canSubmit = computed(() =>
                   : t("收藏", "Favorite")
               }}
             </button>
+            <button @click="privacy?.open(selection)">
+              <ShieldCheck />{{ t("隐私保护", "Protect") }}
+            </button>
+            <OriginalActions :items="selection" @changed="refresh()" />
+            <PhotoDetails
+              :items="selection"
+              :album="current?.kind === 'manual' ? current : undefined"
+              @changed="refresh()"
+              @similar="findSimilar"
+            />
             <button @click="show('tag')"><Tags />{{ titles.tag }}</button>
             <template v-if="current?.kind === 'person'">
               <button @click="show('split')">{{ titles.split }}</button>
@@ -768,6 +909,10 @@ const canSubmit = computed(() =>
             <button @click="show(manual.length ? 'add' : 'create')">
               <ImagePlus />{{ titles.add }}
             </button>
+            <ShareLinks
+              v-if="selection.length === 1 && allowed(selection[0]!)"
+              :asset="selection[0]"
+            />
             <button class="primary" @click="show('share')">
               <Share2 />{{ t("共享", "Share") }}
             </button>
@@ -802,6 +947,17 @@ const canSubmit = computed(() =>
             <option value="">{{ t("所有目录", "All folders") }}</option>
             <option v-for="s in lib.sources" :key="s.id" :value="s.id">{{ s.root }}</option>
           </select>
+          <PhotoImport v-if="!current" @changed="refresh()" />
+          <button
+            v-if="!current && !similarTo && lib.items.some((x) => x.detail?.visual)"
+            :aria-pressed="collapseSimilar"
+            :aria-label="t('折叠相似照片', 'Stack similar photos')"
+            :title="t('折叠相似照片', 'Stack similar photos')"
+            @click="collapseSimilar = !collapseSimilar"
+          >
+            <Layers />
+          </button>
+          <PhotoFilters v-model="query" :candidates="browseResults" />
           <label class="search"
             ><Search :size="16" /><input
               v-model="query"
@@ -826,8 +982,8 @@ const canSubmit = computed(() =>
         <p>
           {{
             t(
-              "选择一个或多个目录。勾选原件预览后，就能浏览媒体、智能分类和共享。",
-              "Choose folders and allow original previews to browse, classify and share media.",
+              "可以逐个添加多个目录。勾选「读取原件」即可浏览照片和视频，勾选「后台处理」可自动生成缩略图。",
+              "Add one or more folders. Choose “Read originals” to browse and “Background processing” for automatic thumbnails.",
             )
           }}
         </p>
@@ -852,7 +1008,17 @@ const canSubmit = computed(() =>
             {{ limitedFolders.length === 1 ? t("重新授权", "Review access") : titles.folders }}
           </button>
         </div>
-        <div v-if="!visible.length && !busy" class="empty">
+        <p v-if="limited" class="notice">
+          {{ t("当前结果已过滤", "Filtered from these results") }} {{ screened.hidden }} ·
+          {{ t("文件大小", "File size") }} {{ screened.sizeHits }} · {{ t("像素", "Pixels") }}
+          {{ screened.pixelHits }} ·
+          {{ t("尺寸未知，仅按大小判断", "Unknown dimensions, file size only") }}
+          {{ screened.unknown }}
+          <template v-if="lib.next || lib.skipped">
+            · {{ t("仅统计已加载项", "Loaded items only") }}</template
+          >
+        </p>
+        <div v-if="!visible.length && !busy && !(limited && lib.next)" class="empty">
           <Images :size="40" />
           <h3>
             {{
@@ -862,10 +1028,22 @@ const canSubmit = computed(() =>
             }}
           </h3>
         </div>
+        <div v-if="openedResult" class="line notice">
+          {{ t("授权搜索结果", "Authorized search results")
+          }}<button @click="reset()">{{ t("显示全部", "Show all") }}</button>
+        </div>
+        <div v-if="similarTo" class="line notice">
+          {{ t("按画面相似度排列", "Ranked by visual similarity")
+          }}<button @click="reset()">{{ t("清除", "Clear") }}</button>
+        </div>
         <Timeline
           v-model="selected"
           :items="visible"
+          :collapse="collapseSimilar && !current && !similarTo"
           :period="period"
+          :flat="
+            !!similarTo || (!adding && (current?.order === 'name' || current?.order === 'rating'))
+          "
           :more="!!lib.next && !lib.loading && !busy"
           @open="open"
           @load="loadMore"
@@ -879,15 +1057,35 @@ const canSubmit = computed(() =>
   <dialog
     ref="lightbox"
     class="viewer"
-    @close="focus = ''"
+    @close="
+      focus = '';
+      rankedOrder = undefined;
+    "
     @keydown.left="step(-1)"
     @keydown.right="step(1)"
   >
     <template v-if="active">
       <div class="bar">
         <strong>{{ label(active) }}</strong>
+        <FaceEditor
+          v-if="'key' in active && !video(active) && lib.access(active) === 'original'"
+          :item="active"
+          @changed="refresh()"
+        />
+        <PhotoDetails
+          v-if="'key' in active"
+          :items="[active]"
+          :album="current?.kind === 'manual' ? current : undefined"
+          compact
+          @changed="refresh()"
+          @similar="findSimilar"
+        />
         <button
-          v-if="!video(active) && ['original', 'shared'].includes(lib.access(active))"
+          v-if="
+            (!('id' in active) || active.download !== false) &&
+            !video(active) &&
+            ['original', 'shared'].includes(lib.access(active))
+          "
           class="original"
           @click="original = !original"
         >
@@ -942,66 +1140,7 @@ const canSubmit = computed(() =>
           <X />
         </button>
       </div>
-      <template v-if="mode === 'settings'">
-        <p>
-          {{
-            t(
-              "适用于允许后台读取的目录。任务按文件保存进度，暂停不影响手动浏览。",
-              "Applies to folders with background access. Progress is saved per item.",
-            )
-          }}
-        </p>
-        <strong
-          >{{ t("待处理", "Pending") }} {{ lib.settings.pending }} · {{ t("失败", "Failed") }}
-          {{ lib.settings.failed }} · {{ (lib.settings.bytes / 1048576).toFixed(1) }} MiB</strong
-        >
-        <label
-          ><input type="checkbox" v-model="optionsDraft.paused" />{{
-            t("暂停后台媒体处理", "Pause background media processing")
-          }}</label
-        >
-        <label
-          v-for="entry in [
-            { bit: 2, label: t('场景', 'Scenes') },
-            { bit: 4, label: t('地点 · 读取 GPS', 'Places · read GPS') },
-            { bit: 8, label: t('人物 · 保存人脸特征', 'People · save face descriptors') },
-          ]"
-          :key="entry.bit"
-        >
-          <input
-            type="checkbox"
-            :checked="!!(optionsDraft.flags & entry.bit)"
-            @change="optionsDraft.flags ^= entry.bit"
-          />{{ entry.label }}
-        </label>
-        <label
-          >{{ t("缓存上限 (MiB)", "Cache limit (MiB)")
-          }}<input type="number" required min="16" max="65536" v-model.number="optionsDraft.quota"
-        /></label>
-        <label
-          ><input type="checkbox" v-model="rebuild" />{{
-            t("清空并重建缓存，重试失败项", "Rebuild cache and retry failures")
-          }}</label
-        >
-        <small v-if="!lib.sources.some((s) => s.derive)">{{
-          t(
-            "还没有允许后台读取的目录，请先在目录管理中授权。",
-            "Allow background access for at least one folder first.",
-          )
-        }}</small>
-        <small v-if="lib.settings.flags & ~optionsDraft.flags">{{
-          t(
-            "关闭分类会删除对应的分组和特征。暂停可保留结果。",
-            "Turning a category off deletes its groups and features. Pause to keep them.",
-          )
-        }}</small>
-        <button type="button" class="link" @click="show('folders')">{{ titles.folders }}</button>
-        <button type="button" class="link" @click="show('analysis')">
-          {{ t("仅在当前窗口分析一次", "Analyze once in this window") }}
-        </button>
-        <button type="button" class="link" @click="show('clear')">{{ titles.clear }}</button>
-      </template>
-      <template v-else-if="mode === 'folders'">
+      <template v-if="mode === 'folders'">
         <p>
           {{
             t(
@@ -1137,13 +1276,24 @@ const canSubmit = computed(() =>
               : t("将所选照片中的此人重新归类。", "Reassign this person in selected photos.")
           }}
         </p>
+        <p v-if="mode === 'merge' && current">
+          {{ current.name }} → {{ byKind("person").find((p) => p.id === mergeTarget)?.name }} ·
+          {{ t("同框照片", "Shared photos") }}
+          {{ current.items.filter((item) => item.people.some((p) => p.id === mergeTarget)).length }}
+          {{
+            t(
+              "。保留所有人脸框，可在人物管理中撤销上一次操作。",
+              ". All boxes are retained. Undo the last edit in Manage people.",
+            )
+          }}
+        </p>
         <select v-model="mergeTarget" :aria-label="titles[mode]">
           <option
             v-for="person in byKind('person').filter((p) => p.id !== current?.id)"
             :key="person.id"
             :value="person.id"
           >
-            {{ person.name }}
+            {{ person.name }} · {{ person.id.slice(0, 6) }}
           </option>
         </select>
       </template>
@@ -1203,32 +1353,33 @@ const canSubmit = computed(() =>
         </button>
       </template>
       <template v-else>
-        <label
-          v-if="
-            mode === 'share' && current?.kind === 'manual' && !current.rule && !selection.length
-          "
-        >
+        <label v-if="mode === 'share' && current?.kind === 'manual' && !selection.length">
           <input type="checkbox" v-model="dynamic" />{{
-            t("动态共享整本相册 · 只读", "Share entire live album · read only")
+            t("动态共享整本相册", "Share entire live album")
           }}
         </label>
-        <p v-if="mode === 'share' && dynamic">
+        <p v-if="mode === 'share' && lib.next && !selection.length">
           {{
             t(
-              "该用户可查看整本相册及后续加入的原件，可能含位置。移出成员后同步停止共享。",
-              "All current and future originals, including location metadata, will be visible until removed.",
+              "还有照片未载入。动态共享包含未载入的成员，单独共享请先选中照片。",
+              "Live sharing includes items still loading. Select specific photos to share only those.",
             )
           }}
         </p>
-        <p v-else-if="mode === 'share'">
-          {{ draft.length
-          }}{{
+        <p v-if="mode === 'share' && dynamic && current?.rule">
+          {{
             t(
-              " 项原件将只读共享给指定的本机账号，可能包含定位信息。后续新增内容不会自动共享。",
-              " originals will be shared read-only with this local account. Files may contain GPS data. Future additions stay private.",
+              "只同步当前授权目录。修改条件、标签或识别结果可能自动公开更多照片。",
+              "Only current folders are included. Changes to rules, labels or analysis may share more items.",
             )
           }}
         </p>
+        <ShareOptions
+          v-if="mode === 'share'"
+          v-model="shareOptions"
+          :dynamic="dynamic"
+          :count="draft.length"
+        />
         <p v-if="mode === 'share' && !draft.every(allowed)" class="danger">
           {{ t("所选项目需要原件预览权限。", "Selected items require original access.") }}
         </p>
@@ -1259,8 +1410,8 @@ const canSubmit = computed(() =>
           />
           <small>{{
             t(
-              "留空则手动添加。条件按路径、人物、场景、地点或标签自动匹配。空格表示同时满足，★ 表示已收藏。",
-              "Blank for manual albums. Match path, person, scene, place or tag. Spaces combine terms, ★ requires favorites.",
+              "留空则手动添加。条件按路径、人物、场景、地点或标签自动匹配。空格同时匹配，- 排除，★ 表示收藏，rating:4 表示至少四星。",
+              "Blank for manual albums. Match path, person, scene, place or tag. Use - to exclude, ★ for favorites and rating:4 for four stars or more.",
             )
           }}</small>
         </template>

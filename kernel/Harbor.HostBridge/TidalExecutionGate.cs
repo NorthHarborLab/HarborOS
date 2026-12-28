@@ -117,6 +117,11 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
     private readonly Func<(double CpuPercent, double? MaxTemperatureCelsius)>? _telemetryOverride;
 
     /// <summary>
+    /// 设备节电模式信号, 测试可与模拟负载独立切换
+    /// </summary>
+    private readonly Func<bool> _lowPower;
+
+    /// <summary>
     /// 单调时钟读取委托 (返回当前时间点)
     /// </summary>
     private readonly Func<DateTimeOffset> _clock;
@@ -173,10 +178,11 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
     /// <param name="options">可选门控配置</param>
     /// <param name="telemetryOverride">可选确定性遥测回调 (为空时直读 Linux 内核文件)</param>
     /// <param name="clock">可选单调时钟提供器</param>
+    /// <param name="lowPower">节电状态采样回调</param>
     public TidalExecutionGate(
         TidalGateOptions? options = null,
         Func<(double CpuPercent, double? MaxTemperatureCelsius)>? telemetryOverride = null,
-        Func<DateTimeOffset>? clock = null)
+        Func<DateTimeOffset>? clock = null, Func<bool>? lowPower = null)
     {
         _options = options ?? new TidalGateOptions();
         if (_options.CpuResumeThresholdPercent > _options.CpuInhibitThresholdPercent)
@@ -190,7 +196,25 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
         }
 
         _telemetryOverride = telemetryOverride;
+        _lowPower = lowPower ?? (() => telemetryOverride is null && PowerSaving());
         _clock = clock ?? (() => DateTimeOffset.UtcNow);
+    }
+
+    /// <summary>
+    /// 读取 Linux ACPI 已生效的节电档位, 无平台档位的设备沿用 CPU 和温度门控
+    /// </summary>
+    /// <returns>平台是否明确设置为节电</returns>
+    private static bool PowerSaving()
+    {
+        const string profile = "/sys/firmware/acpi/platform_profile";
+        try
+        {
+            return File.Exists(profile) && File.ReadAllText(profile).Trim() == "low-power";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -231,6 +255,7 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
             ? _telemetryOverride()
             : ReadDirectLinuxTelemetry();
 
+        var lowPower = _lowPower();
         var sensorFault = !double.IsFinite(cpuPercent) || maxTemp.HasValue && !double.IsFinite(maxTemp.Value);
         var clampedCpu = sensorFault ? 100.0 : Math.Clamp(Math.Round(cpuPercent, 2), 0.0, 100.0);
         var now = _clock();
@@ -241,13 +266,13 @@ public sealed class TidalExecutionGate : ITidalExecutionGate
             var tempHigh = maxTemp.HasValue && maxTemp.Value > _options.TemperatureInhibitCelsius;
             string? reason = null;
 
-            if (cpuHigh || tempHigh || now < _foregroundUntil)
+            if (cpuHigh || tempHigh || lowPower || now < _foregroundUntil)
             {
                 _inhibited = true;
                 _lastHighLoadAt = now;
                 _cooldownStartedAt = null;
                 reason = sensorFault ? "sensor_fault" : now < _foregroundUntil ? "foreground" :
-                    cpuHigh ? "cpu_high" : "thermal_high";
+                    lowPower ? "low_power" : cpuHigh ? "cpu_high" : "thermal_high";
             }
             else if (_inhibited)
             {

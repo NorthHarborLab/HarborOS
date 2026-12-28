@@ -1,12 +1,16 @@
+import type { FaceMark } from "./faces-data";
+import type { Policy, ShareOptions } from "./sharing";
 import { markRaw } from "vue";
 import { defineStore } from "pinia";
 import { createDesktopClient } from "@harbor/desktop-sdk";
 import { load, mediaAccess, originalLimit, type Source } from "./sources";
+import { emptyFilter, type DisplayFilter } from "./display-filter";
 
 export interface Album {
   id: string;
   name: string;
   rule?: string | null;
+  order?: "newest" | "oldest" | "name" | "rating";
 }
 export interface Asset {
   source: string;
@@ -14,12 +18,32 @@ export interface Asset {
   path: string;
   modified: number;
   size: number;
+  pixels?: number | null;
   albums: string[];
+  covers?: string[];
+  detail?: {
+    rating: number;
+    picked?: number | null;
+    caption?: string | null;
+    corrected?: number | null;
+    offset?: number | null;
+    exif?: number | null;
+    camera?: string | null;
+    lens?: string | null;
+    zone?: string | null;
+    visual?: string | null;
+    ocr?: string | null;
+    failure?: string | null;
+  };
   favorite?: boolean;
   tags?: string[];
-  people: { id: string; name: string | null; crop: [number, number, number, number] }[];
+  people: FaceMark[];
   scene: string | null;
   place: string | null;
+  placeName?: string | null;
+  example?: boolean;
+  semantic?: boolean;
+  category?: number | null;
   scanned: boolean;
   taken: number | null;
 }
@@ -28,7 +52,7 @@ interface Info {
   size: number;
   type: string;
 }
-export interface Share {
+export interface Share extends Partial<ShareOptions> {
   id: string;
   sent: boolean;
   album?: string;
@@ -41,7 +65,8 @@ export interface Share {
 export type Media = Asset | Share;
 export const client = createDesktopClient();
 export const label = (item: Media) => ("key" in item ? item.path : (item.info?.name ?? ""));
-export const video = (item: Media) => /\.(mp4|m4v|mov|webm)$/i.test(label(item));
+export const video = (item: Media) =>
+  !("id" in item && item.download === false) && /\.(mp4|m4v|mov|webm|mkv|avi)$/i.test(label(item));
 export const identity = (item: Media) => ("key" in item ? item.source + item.key : item.id);
 export const reference = ({ source, key }: Asset) => ({ source, key });
 
@@ -67,11 +92,29 @@ export const useLibrary = defineStore("library", {
     moreShares: false,
     sent: false,
     skipped: 0,
+    displayFilter: emptyFilter(),
     next: null as string | null,
     loading: false,
     revision: 0,
-    policies: [] as { id: string; collection: string; recipient: string; name: string }[],
-    settings: { flags: 0, paused: false, quota: 2048, bytes: 0, pending: 0, failed: 0 },
+    policies: [] as Policy[],
+    settings: {
+      flags: 0,
+      paused: false,
+      quota: 2048,
+      bytes: 0,
+      pending: 0,
+      failed: 0,
+      total: 0,
+      privacyTotal: 0,
+      privacyPending: 0,
+      privacyReview: 0,
+      thumbTotal: 0,
+      ocrTotal: 0,
+      thumbs: 0,
+      cached: 0,
+      waiting: 0,
+      ocr: 0,
+    },
   }),
   actions: {
     t(zh: string, en: string) {
@@ -121,11 +164,13 @@ export const useLibrary = defineStore("library", {
       ) {
         const revision = ++this.revision;
         const limit = sharing ? 0 : this.items.length;
+        const priorFilter = this.displayFilter;
         const gallery = JSON.parse(await request("/gallery")) as {
           next: string | null;
           items: Asset[];
           albums: Album[];
           skipped: number;
+          displayFilter: DisplayFilter;
         };
         while (gallery.next && gallery.items.length < limit) {
           const extra = JSON.parse(
@@ -136,6 +181,9 @@ export const useLibrary = defineStore("library", {
           gallery.next = extra.next;
           gallery.skipped += extra.skipped;
         }
+        if (revision !== this.revision) return;
+        if (priorFilter === this.displayFilter)
+          this.displayFilter = gallery.displayFilter ?? emptyFilter();
         this.next = gallery.next;
         this.sources = sources;
         this.items = [...new Map(gallery.items.map((x) => [identity(x), markRaw(x)])).values()];

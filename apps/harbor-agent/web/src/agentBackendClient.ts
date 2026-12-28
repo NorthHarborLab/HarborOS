@@ -29,6 +29,27 @@ async function request<T>(client: Client, input: DesktopAppBackendRequest): Prom
   return JSON.parse(bodyText || "null");
 }
 
+/** A manual Photos lookup never passes through a conversation or returns media to this client. */
+export async function openPhotoResults(client: Client, value: string, signal: AbortSignal) {
+  const query = value.trim();
+  if (!query || query.length > 120 || /\p{Cc}/u.test(query)) throw new Error("invalid_query");
+  const appId = "harbor-photos";
+  const intent = "open-results";
+  if (!(await client.intents.list(intent)).some((item) => item.appId === appId))
+    throw new Error("photos_unavailable");
+  signal.throwIfAborted();
+  const result = await request<{ reference?: string }>(client, {
+    path: "/photos/search",
+    method: "POST",
+    body: { query },
+  });
+  const reference = result?.reference;
+  if (typeof reference !== "string" || !/^[0-9a-f]{32}$/.test(reference))
+    throw new Error("invalid_reference");
+  signal.throwIfAborted();
+  await client.intents.send({ appId, intent, payload: { reference } });
+}
+
 export async function preview(client: Client, port: number, path = "/") {
   const ticket = await request<{ bootstrapUrl: string }>(client, {
     path: "/preview",

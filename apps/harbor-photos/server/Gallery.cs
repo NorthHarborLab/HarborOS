@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using Harbor.Sqlite;
 
@@ -22,9 +21,11 @@ internal sealed partial class PhotoStore
             SELECT a.path,a.fingerprint,f.value->>'modified',f.value->>'size',m.scene,m.place,m.taken,
               coalesce(m.faces_scanned,0),
               (SELECT json_group_array(album) FROM album_items WHERE asset=a.asset_id),
-              (SELECT json_group_array(json_object('id',p.id,'name',p.name,'crop',json(x.crop)))
-                 FROM face_matches x JOIN people p ON p.id=x.person WHERE x.asset=a.asset_id AND p.account=$account)
-            FROM json_each($files) f JOIN assets a ON a.source=$id AND a.path=f.value->>'path'
+              (SELECT json_group_array(json_object('id',p.id,'name',p.name,'crop',json(x.crop),
+                    'face',x.face,'alias',p.alias,'cover',coalesce(x.face=p.cover,0),'confirmed',x.confirmed))
+                 FROM face_matches x JOIN people p ON p.id=x.person WHERE x.asset=a.asset_id AND p.account=$account
+                   AND p.hidden=0 AND x.ignored=0)
+            FROM json_each($files) f JOIN visible_assets a ON a.source=$id AND a.path=f.value->>'path'
               JOIN sources s ON s.id=a.source LEFT JOIN media_labels m ON m.asset=a.asset_id
             WHERE s.account=$account AND s.expires>unixepoch('subsec')*1000 AND a.fingerprint IS NOT NULL
               AND a.version=(f.value->>'modified') || '/' || (f.value->>'size')
@@ -50,8 +51,8 @@ internal sealed partial class PhotoStore
     /// <param name="ct">取消信号</param>
     /// <returns>包含空相册的清单</returns>
     internal Task<List<JsonObject>> AlbumsAsync(long account, CancellationToken ct) =>
-        db.QueryListAsync("SELECT id,name,rule FROM albums WHERE account=$account ORDER BY rowid DESC",
-            r => new JsonObject { ["id"] = r.GetString(0), ["name"] = r.GetString(1), ["rule"] = r.IsNull(2) ? null : r.GetString(2) },
+        db.QueryListAsync("SELECT id,name,rule,ordering FROM albums WHERE account=$account ORDER BY rowid DESC",
+            r => new JsonObject { ["id"] = r.GetString(0), ["name"] = r.GetString(1), ["order"] = r.GetString(3), ["rule"] = r.IsNull(2) ? null : r.GetString(2) },
             p => p.AddWithValue("$account", account), ct);
 
     /// <summary>
@@ -81,12 +82,22 @@ internal sealed partial class PhotoStore
                 "create" => "INSERT OR IGNORE INTO albums(id,account,name,rule) VALUES($id,$account,$name,$rule)",
                 "rename" => "UPDATE OR IGNORE albums SET name=$name WHERE account=$account AND id=$id",
                 "delete" => "DELETE FROM albums WHERE account=$account AND id=$id",
-                "person" => "UPDATE people SET name=$name WHERE account=$account AND id=$id",
+                "person" => """
+                    DELETE FROM face_undo WHERE account=$account AND EXISTS(
+                      SELECT 1 FROM people WHERE account=$account AND id=$id);
+                    UPDATE people SET name=$name WHERE account=$account AND id=$id;
+                    """,
                 "clear" => """
+                    INSERT INTO face_profiles VALUES($account,'tiny',1)
+                      ON CONFLICT(account) DO UPDATE SET revision=revision+1;
                     UPDATE preferences SET flags=0 WHERE account=$account;
-                    UPDATE renders SET done=done&1 WHERE asset IN (SELECT asset_id FROM assets JOIN sources ON id=source WHERE account=$account);
+                    UPDATE renders SET done=done&1,retry=0,failures=0 WHERE account=$account;
+                    UPDATE photo_details SET failure=NULL WHERE asset IN (SELECT asset FROM renders WHERE account=$account);
                     DELETE FROM media_labels WHERE asset IN (SELECT asset_id FROM assets JOIN sources ON id=source WHERE account=$account);
                     DELETE FROM people WHERE account=$account;
+                    DELETE FROM semantic_settings WHERE account=$account;
+                    DELETE FROM example_sessions WHERE account=$account;
+                    DELETE FROM example_vectors WHERE asset IN (SELECT asset_id FROM assets JOIN sources ON id=source WHERE account=$account);
                     """,
                 "add" or "remove" => null,
                 _ => throw new ArgumentException()
@@ -108,7 +119,7 @@ internal sealed partial class PhotoStore
             if (!(action == "create" && !string.IsNullOrEmpty(rule)) && action is "add" or "remove" or "create" && input["items"] is JsonArray { Count: > 0 } items)
             {
                 var valid = await tx.QueryScalarInt64Async("""
-                    SELECT count(*) FROM json_each($items) i JOIN assets a
+                    SELECT count(*) FROM json_each($items) i JOIN visible_assets a
                       ON a.source=i.value->>'source' AND a.fingerprint=i.value->>'key'
                     JOIN sources s ON s.id=a.source AND s.account=$account AND s.expires>unixepoch('subsec')*1000
                     """, p =>
@@ -122,7 +133,7 @@ internal sealed partial class PhotoStore
                 }
                 var query = """
                     WITH chosen AS (
-                      SELECT a.asset_id FROM json_each($items) i JOIN assets a
+                      SELECT a.asset_id FROM json_each($items) i JOIN visible_assets a
                         ON a.source=i.value->>'source' AND a.fingerprint=i.value->>'key'
                       JOIN sources s ON s.id=a.source AND s.account=$account AND s.expires>unixepoch('subsec')*1000
                       JOIN albums b ON b.id=$id AND b.account=s.account AND b.rule IS NULL
@@ -168,9 +179,22 @@ internal sealed partial class PhotoStore
             {
                 return false;
             }
-            const string model = "face-api-1.7.15/face_recognition_model";
             var faces = input["faces"] as JsonArray;
+            var detector = input["detector"]?.ToString() ?? "tiny";
             if (faces is not null && await tx.QueryScalarInt64Async("""
+                SELECT coalesce((SELECT detector FROM face_profiles WHERE account=$account),'tiny')=$detector
+                   AND coalesce((SELECT revision FROM face_profiles WHERE account=$account),0)=$revision
+                """, p =>
+            {
+                p.AddWithValue("$account", account);
+                p.AddWithValue("$detector", detector);
+                p.AddWithValue("$revision", input["revision"]?.GetValue<long>() ?? 0);
+            }, token) != 1)
+            {
+                return false;
+            }
+            if (faces is not null && !(flags == 0 && input["recheck"]?.GetValue<bool>() == true) &&
+                await tx.QueryScalarInt64Async("""
                 SELECT count(*) FROM media_labels WHERE asset=$asset AND faces_scanned=1
                 """, p => p.AddWithValue("$asset", asset), token) != 0)
             {
@@ -200,60 +224,7 @@ internal sealed partial class PhotoStore
             {
                 return true;
             }
-            var candidates = await tx.QueryListAsync("""
-                SELECT p.id,x.descriptor FROM people p JOIN face_matches x ON p.id=x.person
-                JOIN assets a ON a.asset_id=x.asset JOIN sources s ON s.id=a.source
-                WHERE p.account=$account AND x.model=$model AND s.expires>unixepoch('subsec')*1000 GROUP BY p.id
-                """, r => (Id: r.GetString(0), Vector: r.GetBytes(1)), p =>
-            {
-                p.AddWithValue("$account", account);
-                p.AddWithValue("$model", model);
-            }, token);
-            foreach (var face in faces)
-            {
-                if (face is not JsonObject data || data["descriptor"] is not JsonArray { Count: 128 } descriptor ||
-                    data["crop"] is not JsonArray { Count: 4 } crop ||
-                    crop.Any(v => v?.GetValue<double>() is not (>= 0 and <= 1)) ||
-                    crop[2]!.GetValue<double>() <= 0 || crop[3]!.GetValue<double>() <= 0)
-                {
-                    throw new ArgumentException();
-                }
-                var vector = descriptor.Select(x => x?.GetValue<float>() ?? float.NaN).ToArray();
-                if (vector.Any(x => !float.IsFinite(x) || Math.Abs(x) > 4))
-                {
-                    throw new ArgumentException();
-                }
-                string? person = null;
-                var best = 0.48f * 0.48f;
-                foreach (var candidate in candidates)
-                {
-                    var other = MemoryMarshal.Cast<byte, float>(candidate.Vector.AsSpan());
-                    var distance = 0f;
-                    for (var i = 0; i < vector.Length; i++)
-                    {
-                        var difference = vector[i] - other[i];
-                        distance += difference * difference;
-                    }
-                    if (distance < best)
-                    {
-                        best = distance;
-                        person = candidate.Id;
-                    }
-                }
-                person ??= Guid.NewGuid().ToString("N");
-                await tx.ExecuteAsync("""
-                    INSERT OR IGNORE INTO people VALUES($person,$account,NULL);
-                    INSERT OR IGNORE INTO face_matches VALUES($asset,$person,$model,$vector,$crop);
-                    """, p =>
-                {
-                    p.AddWithValue("$person", person);
-                    p.AddWithValue("$account", account);
-                    p.AddWithValue("$asset", asset);
-                    p.AddWithValue("$model", model);
-                    p.AddWithValue("$crop", crop.ToJsonString());
-                    p.AddWithValue("$vector", MemoryMarshal.AsBytes(vector.AsSpan()).ToArray());
-                }, token);
-            }
+            await MatchFacesAsync(tx, account, asset, faces, detector, input["recheck"]?.GetValue<bool>() == true, token);
             return true;
         }, ct);
 }

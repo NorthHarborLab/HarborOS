@@ -119,7 +119,7 @@ internal sealed partial class FeatureIndex(SqliteDatabase db, int capacity = 60 
         var data = ExactSearch.Encode(vector);
         return db.ExecuteWriteAsync("""
             INSERT OR IGNORE INTO features(source,path,version,kind,model,dimension,data)
-            SELECT a.source,a.path,a.version,$kind,$model,$dim,$blob FROM assets a JOIN sources s ON s.id=a.source
+            SELECT a.source,a.path,a.version,$kind,$model,$dim,$blob FROM visible_assets a JOIN sources s ON s.id=a.source
             WHERE s.id=$source AND s.account=$account AND s.expires>unixepoch('subsec')*1000
               AND a.path=$path AND a.version=$version AND EXISTS(
                 SELECT 1 FROM model_work w WHERE w.source=a.source AND w.path=a.path AND w.version=a.version
@@ -230,10 +230,11 @@ internal sealed partial class FeatureIndex(SqliteDatabase db, int capacity = 60 
             var page = new List<Entry>();
             var bytes = 0;
             await db.VisitAsync("""
-                SELECT path,version,data FROM features
+                SELECT path,version,data FROM features f
                 WHERE source=$source AND kind=$kind AND model=$model
                   AND dimension=$dim AND encoding=1 AND path>$after AND length(data)=4*$dim
                   AND EXISTS(SELECT 1 FROM sources WHERE id=$source AND account=$account AND revision=$rev)
+                  AND EXISTS(SELECT 1 FROM visible_assets a WHERE a.source=f.source AND a.path=f.path AND a.version=f.version)
                 ORDER BY path
                 """, row =>
             {

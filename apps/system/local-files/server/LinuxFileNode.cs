@@ -57,7 +57,7 @@ internal sealed class LinuxFileNode : IDisposable
             };
         }
         _handle = new SafeFileHandle(fd, true);
-        if (Statx(fd, "", 0x1000, 0x7ff, out Stat) != 0)
+        if (Statx(fd, "", 0x1000, 0xfff, out Stat) != 0)
         {
             Dispose();
             throw new IOException("无法读取文件属性");
@@ -90,6 +90,12 @@ internal sealed class LinuxFileNode : IDisposable
     internal struct Metadata
     {
         /// <summary>
+        /// 内核实际返回的元数据掩码
+        /// </summary>
+        [FieldOffset(0)]
+        internal uint Mask;
+
+        /// <summary>
         /// 指向当前文件节点的硬链接数量
         /// </summary>
         [FieldOffset(16)]
@@ -114,6 +120,12 @@ internal sealed class LinuxFileNode : IDisposable
         internal ushort Mode;
 
         /// <summary>
+        /// 挂载设备内的文件节点标识
+        /// </summary>
+        [FieldOffset(32)]
+        internal ulong Inode;
+
+        /// <summary>
         /// 文件字节长度
         /// </summary>
         [FieldOffset(40)]
@@ -126,6 +138,30 @@ internal sealed class LinuxFileNode : IDisposable
         internal long Access;
 
         /// <summary>
+        /// 文件创建时间的秒数部分
+        /// </summary>
+        [FieldOffset(80)]
+        internal long Birth;
+
+        /// <summary>
+        /// 文件创建时间的纳秒部分
+        /// </summary>
+        [FieldOffset(88)]
+        internal uint BirthNanos;
+
+        /// <summary>
+        /// 文件节点最近变更时间的秒数部分
+        /// </summary>
+        [FieldOffset(96)]
+        internal long Changed;
+
+        /// <summary>
+        /// 文件节点最近变更时间的纳秒部分
+        /// </summary>
+        [FieldOffset(104)]
+        internal uint ChangedNanos;
+
+        /// <summary>
         /// 文件内容最近修改时间的 Unix 秒数部分
         /// </summary>
         [FieldOffset(112)]
@@ -136,6 +172,18 @@ internal sealed class LinuxFileNode : IDisposable
         /// </summary>
         [FieldOffset(120)]
         internal uint ModifiedNanos;
+
+        /// <summary>
+        /// 文件所在设备的主编号
+        /// </summary>
+        [FieldOffset(136)]
+        internal uint DeviceMajor;
+
+        /// <summary>
+        /// 文件所在设备的次编号
+        /// </summary>
+        [FieldOffset(140)]
+        internal uint DeviceMinor;
     }
 
     /// <summary>
