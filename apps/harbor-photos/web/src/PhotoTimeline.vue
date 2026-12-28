@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch, nextTick } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch, nextTick } from "vue";
 import { dayKey, representative, stacks } from "./discover";
 import { Check, Heart, Layers } from "lucide-vue-next";
 import MediaView from "./MediaView.vue";
 import PhotoTimeRail from "./PhotoTimeRail.vue";
-import { keyLength, type TimeGroup } from "./time-rail";
+import { keyLength, type ScrollMetrics, type TimeGroup } from "./time-rail";
 import { identity, useLibrary, type Asset } from "./library";
 
 const props = defineProps<{
@@ -18,13 +18,13 @@ const selected = defineModel<string[]>({ required: true });
 const emit = defineEmits<{ open: [item: Asset]; load: [] }>();
 const lib = useLibrary();
 const box = ref<HTMLElement>();
+const scroll = reactive<ScrollMetrics>({ top: 0, range: 0, viewport: 600, inset: 0 });
 const width = ref(800),
-  height = ref(600),
   sticky = ref(0),
   top = ref(0);
 // The last few dates can all fit in the final viewport. Keep the selected
 // heading active when the scroll container cannot bring it all the way up.
-const pinned = ref<{ offset: number; scroll: number }>();
+const pinned = ref<{ key: string; offset: number; scroll: number }>();
 const columns = computed(() =>
   Math.max(2, Math.floor((width.value + 4) / { day: 147, month: 110, year: 78 }[props.period])),
 );
@@ -82,7 +82,7 @@ const layout = computed(() => {
   let last = "";
   for (const { key, title, items } of sections.value) {
     last = title;
-    if (key) dates.push({ key, title, top: y, stamp: items[0]!.taken ?? items[0]!.modified });
+    if (key) dates.push({ key, title, top: y });
     rows.push({ top: y, title, count: items.length, items: [] });
     y += 48;
     for (let i = 0; i < items.length; i += columns.value) {
@@ -102,7 +102,7 @@ const windowRows = computed(() => {
     else hi = mid;
   }
   let end = lo;
-  while (end < rows.length && rows[end]!.top < top.value + height.value + 220) end++;
+  while (end < rows.length && rows[end]!.top < top.value + scroll.viewport + 220) end++;
   return rows.slice(lo, end);
 });
 function measure() {
@@ -110,12 +110,21 @@ function measure() {
   if (!el || !parent) return;
   if (pinned.value && parent.scrollTop !== pinned.value.scroll) pinned.value = undefined;
   width.value = el.clientWidth;
-  height.value = parent.clientHeight;
+  scroll.viewport = parent.clientHeight;
+  scroll.range = Math.max(0, parent.scrollHeight - scroll.viewport);
+  scroll.top = Math.max(0, Math.min(scroll.range, parent.scrollTop));
   sticky.value = selected.value.length
     ? (parent.querySelector<HTMLElement>(".tools:has(b)")?.offsetHeight ?? 0)
     : 0;
   top.value = parent.getBoundingClientRect().top - el.getBoundingClientRect().top;
-  if (props.more && top.value + height.value + 650 >= layout.value.total) emit("load");
+  scroll.inset = scroll.top - top.value - sticky.value;
+  if (props.more && top.value + scroll.viewport + 650 >= layout.value.total) emit("load");
+}
+function scrollToFraction(fraction: number) {
+  if (!parent) return;
+  pinned.value = undefined;
+  parent.scrollTop = fraction * scroll.range;
+  measure();
 }
 function jump(offset: number) {
   if (!parent || !box.value) return;
@@ -129,10 +138,23 @@ function jump(offset: number) {
       parent.getBoundingClientRect().top;
   measure();
   if (offset > top.value + sticky.value + 1 && offset > 0) {
-    pinned.value = { offset, scroll: parent.scrollTop };
+    const heading = layout.value.dates.find((date) => date.top === offset);
+    if (heading) pinned.value = { key: heading.key, offset, scroll: parent.scrollTop };
   }
 }
-watch(layout, () => (pinned.value = undefined));
+// A date found near the page boundary may be clamped to the old scroll limit.
+// Finish the jump after appending rows unless the user has already scrolled away.
+watch(
+  layout,
+  (next, previous) => {
+    const target = pinned.value;
+    pinned.value = undefined;
+    if (!target || parent?.scrollTop !== target.scroll || next.total <= previous.total) return;
+    const heading = next.dates.find((date) => date.key === target.key);
+    if (heading) jump(heading.top);
+  },
+  { flush: "post" },
+);
 let parent: HTMLElement | null = null;
 const observer = new ResizeObserver(measure);
 onMounted(() => {
@@ -201,11 +223,13 @@ onBeforeUnmount(() => {
       :dates="layout.dates"
       :period="period"
       :offset="pinned?.offset ?? Math.max(0, top + sticky)"
-      :height="Math.min(layout.total, Math.max(128, height - Math.max(-top, sticky) - 16))"
+      :height="Math.min(layout.total, Math.max(128, scroll.viewport - Math.max(-top, sticky) - 16))"
+      :scroll="scroll"
       :total="layout.total"
       :more="more"
       :style="{ top: sticky + 8 + 'px' }"
       @jump="jump"
+      @scroll-to="scrollToFraction"
       @load="emit('load')"
     />
   </div>

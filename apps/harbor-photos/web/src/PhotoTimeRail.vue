@@ -7,7 +7,10 @@ import {
   dateTarget,
   type keyLength,
   keyOffset,
+  type ScrollMetrics,
   sectionAt,
+  thumbSize,
+  trackFraction,
   timeMarks,
   type TimeGroup,
 } from "./time-rail";
@@ -17,52 +20,67 @@ const props = defineProps<{
   period: keyof typeof keyLength;
   offset: number;
   height: number;
+  scroll: ScrollMetrics;
   total: number;
   more: boolean;
 }>();
-const emit = defineEmits<{ jump: [offset: number]; load: [] }>();
+const emit = defineEmits<{ jump: [offset: number]; scrollTo: [fraction: number]; load: [] }>();
 const lib = useLibrary();
 const span = computed(() => Math.max(1, props.dates.at(-1)!.top, props.total - props.height));
-const trackHeight = computed(() => props.height - 62);
+const trackHeight = computed(() => props.height - 52);
+// Keep space for the first year above its mark even when everything fits.
+const size = computed(() => thumbSize(trackHeight.value, props.scroll) || 40);
+const travel = computed(() => trackHeight.value - size.value);
+const range = computed(() => props.scroll.range || span.value);
+const inset = computed(() => (props.scroll.range ? props.scroll.inset : 0));
+function center(fraction: number) {
+  return size.value / 2 + fraction * travel.value;
+}
 const locale = computed(() => (lib.en ? "en-US" : "zh-CN"));
-const compact = computed(
-  () =>
-    new Intl.DateTimeFormat(locale.value, {
-      month: props.period === "day" ? "numeric" : "short",
-      day: props.period === "day" ? "numeric" : undefined,
-      timeZone: lib.zone,
-    }),
-);
-const marks = computed(() =>
-  timeMarks(props.dates, span.value, trackHeight.value).map((mark) => {
-    const date = props.dates[mark.index]!;
-    const year = mark.year || props.period === "year";
-    return {
-      ...mark,
-      text: !mark.label ? "" : year ? date.key.slice(0, 4) : compact.value.format(date.stamp),
-    };
-  }),
-);
+const marks = computed(() => timeMarks(props.dates, range.value, travel.value, inset.value));
 const active = computed(() => sectionAt(props.dates, props.offset + 0.5));
 const current = computed(() => props.dates[active.value]!);
-const fraction = computed(() => Math.min(1, props.offset / span.value));
-const hover = ref<number>();
-const preview = computed(() =>
-  hover.value === undefined
-    ? current.value
-    : props.dates[sectionAt(props.dates, hover.value * span.value + 0.5)]!,
+const fraction = computed(() =>
+  props.scroll.range
+    ? props.scroll.top / props.scroll.range
+    : Math.min(1, props.offset / span.value),
 );
-const dragging = ref(false);
+const hover = ref<{ position: number; date?: number }>();
+const drag = ref<{ pointer: number; grab?: number }>();
+const position = computed(() =>
+  drag.value && hover.value ? hover.value.position : fraction.value,
+);
+const preview = computed(() => {
+  if (!hover.value) return current.value;
+  const { position, date } = hover.value;
+  return props.dates[date ?? sectionAt(props.dates, position * range.value - inset.value + 0.5)]!;
+});
 
 function point(event: PointerEvent) {
-  const track = event.currentTarget as HTMLElement;
-  const bounds = track.getBoundingClientRect();
+  if (!event.isPrimary || (drag.value && drag.value.pointer !== event.pointerId)) return;
+  const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect();
   const y = event.clientY - bounds.top;
-  // Make the full height of a date label clickable while keeping the line precise.
+  const onTrack = bounds.right - event.clientX <= 16;
+  const grab = y - fraction.value * travel.value;
+  const onThumb = onTrack && props.scroll.range > 0 && grab >= 0 && grab <= size.value;
+  if (event.type === "pointerdown") {
+    drag.value = { pointer: event.pointerId, grab: onThumb ? grab : undefined };
+  }
+  // Grabbing the thumb preserves the exact contact point. Date labels are
+  // separate targets so a long day can be scrolled without snapping to its start.
   const hit =
-    bounds.right - event.clientX > 16 &&
-    marks.value.find((mark) => mark.label && Math.abs(mark.position * bounds.height - y) <= 12);
-  hover.value = hit ? hit.position : Math.min(1, Math.max(0, y / bounds.height));
+    !onTrack &&
+    drag.value?.grab === undefined &&
+    marks.value.find((mark) => Math.abs(center(mark.position) - 10 - y) <= 12);
+  if (hit) {
+    hover.value = { position: hit.position, date: hit.index };
+    return;
+  }
+  const position =
+    !drag.value && onThumb
+      ? fraction.value
+      : trackFraction(y, trackHeight.value, size.value, drag.value?.grab);
+  hover.value = { position };
 }
 function start(event: PointerEvent) {
   if (!event.isPrimary || event.button !== 0) return;
@@ -70,19 +88,19 @@ function start(event: PointerEvent) {
   const track = event.currentTarget as HTMLElement;
   track.focus({ preventScroll: true });
   track.setPointerCapture(event.pointerId);
-  dragging.value = true;
   point(event);
 }
 function release() {
-  dragging.value = false;
+  drag.value = undefined;
   hover.value = undefined;
 }
+watch(() => props.dates, release);
 function commit(event: PointerEvent) {
-  if (!dragging.value || !event.isPrimary) return;
+  if (drag.value?.pointer !== event.pointerId) return;
   point(event);
-  const y = hover.value! * span.value;
-  // Preview during scrubbing and mount only the destination thumbnails on release.
-  emit("jump", y - preview.value.top < props.height ? preview.value.top : y);
+  // Only mount thumbnails at the destination when the pointer is released.
+  if (hover.value?.date !== undefined || !props.scroll.range) emit("jump", preview.value.top);
+  else if (hover.value) emit("scrollTo", hover.value.position);
   release();
 }
 function key(event: KeyboardEvent) {
@@ -96,7 +114,8 @@ function key(event: KeyboardEvent) {
   if (destination === undefined) return;
   event.preventDefault();
   release();
-  emit("jump", destination);
+  if (event.key === "End" && props.scroll.range) emit("scrollTo", 1);
+  else emit("jump", destination);
 }
 
 const picker = ref<HTMLDialogElement>();
@@ -194,28 +213,28 @@ function failed() {
       aria-haspopup="dialog"
       @click="openPicker"
     >
-      <CalendarDays :size="16" />{{ current.key.slice(0, 4) }}
+      <CalendarDays :size="16" />
     </button>
     <div
       role="slider"
       tabindex="0"
       class="track"
-      :class="{ dragging }"
+      :class="{ dragging: drag }"
       :style="{
         height: trackHeight + 'px',
-        '--position': (dragging ? hover! : fraction) * 100 + '%',
+        '--position': position * travel + 'px',
       }"
       aria-orientation="vertical"
       :aria-label="lib.t('按时间浏览已加载的照片', 'Browse loaded photos by date')"
       :aria-valuemin="0"
       :aria-valuemax="100"
-      :aria-valuenow="Math.round(fraction * 100)"
-      :aria-valuetext="current.title"
+      :aria-valuenow="Math.round(position * 100)"
+      :aria-valuetext="drag ? preview.title : current.title"
       @keydown="key"
       @pointerdown="start"
       @pointermove="point"
       @pointerup="commit"
-      @pointerleave="!dragging && release()"
+      @pointerleave="!drag && release()"
       @lostpointercapture="release"
       @pointercancel="release"
     >
@@ -224,17 +243,25 @@ function failed() {
         :key="mark.index"
         aria-hidden="true"
         class="tick"
-        :class="{ major: mark.label, active: mark.index === active }"
-        :style="{ top: mark.position * 100 + '%' }"
+        :class="{ active: current.key.startsWith(mark.year) }"
+        :style="{ top: center(mark.position) + 'px' }"
       >
-        {{ mark.text }}
+        {{ mark.year }}
       </span>
-      <span class="thumb"></span>
+      <span
+        v-if="scroll.range"
+        aria-hidden="true"
+        class="indicator"
+        :style="{ top: center(hover?.position ?? fraction) + 'px' }"
+      ></span>
+      <span v-if="scroll.range" class="thumb" aria-hidden="true" :style="{ height: size + 'px' }">
+        <span class="grip"></span>
+      </span>
       <span
         aria-hidden="true"
         class="hint"
         :class="{ visible: hover !== undefined }"
-        :style="{ top: (hover ?? fraction) * 100 + '%' }"
+        :style="{ top: center(hover?.position ?? fraction) + 'px' }"
         >{{ preview.title }}</span
       >
     </div>
@@ -295,22 +322,22 @@ function failed() {
 .time-rail {
   position: sticky;
   z-index: 1;
-  width: 66px;
-  margin-inline-start: clamp(8px, 1.2vw, 20px);
+  width: 50px;
+  margin-inline-start: 4px;
   font-variant-numeric: tabular-nums;
 }
 .calendar {
-  width: 100%;
+  display: flex;
+  width: 34px;
+  margin: auto;
   padding-inline: 0;
   border-color: transparent;
   background: transparent;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--accent-text);
+  color: var(--text-muted);
 }
 .track {
   position: relative;
-  margin-block-start: 16px;
+  margin-block-start: 6px;
   cursor: pointer;
   touch-action: none;
   user-select: none;
@@ -320,73 +347,91 @@ function failed() {
   outline: 2px solid var(--accent);
   outline-offset: 4px;
 }
-.track::before,
-.track::after {
+.track::before {
   content: "";
   position: absolute;
-  right: 8px;
-  width: 2px;
-  height: 100%;
-  background: var(--border-strong);
-}
-.track::after {
-  height: var(--position);
-  background: var(--accent);
+  inset-block: 0;
+  right: 0;
+  width: 10px;
+  background:
+    repeating-linear-gradient(to bottom, var(--scrollbar-thumb) 0 1px, transparent 1px 45px),
+    repeating-linear-gradient(to bottom, var(--border-strong) 0 1px, transparent 1px 9px) right
+      top / 5px 100% no-repeat;
 }
 .tick,
 .hint,
-.thumb {
+.indicator {
   position: absolute;
-  transform: translateY(-50%);
   pointer-events: none;
 }
 .tick {
-  right: 8px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
+  right: 15px;
+  transform: translateY(calc(-100% - 2px));
+  z-index: 1;
+  padding: 0 2px;
+  background: var(--surface);
   color: var(--text-muted);
-}
-.tick::after {
-  content: "";
-  width: 6px;
-  height: 1px;
-  background: var(--border-strong);
-}
-.tick.major::after {
-  width: 11px;
-  background: currentColor;
+  font-size: 12px;
+  line-height: 16px;
 }
 .tick.active {
-  color: var(--accent-text);
+  color: var(--text-strong);
   font-weight: 600;
 }
-.thumb {
-  right: 3px;
-  top: var(--position);
-  z-index: 1;
-  width: 12px;
-  height: 12px;
-  background: var(--accent);
-  border-radius: 50%;
-  border: 2px solid var(--surface);
-  box-shadow: 0 0 0 1px var(--accent);
+.indicator {
+  inset-inline: -4px 0;
+  border-top: 2px solid var(--accent);
 }
-.track:hover .thumb,
-.track:focus-visible .thumb,
-.track.dragging .thumb {
-  background: var(--accent-hover);
+.thumb {
+  position: absolute;
+  cursor: grab;
+  top: var(--position);
+  right: 0;
+  width: 10px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  background: var(--scrollbar-thumb);
+  color: var(--surface);
+}
+.grip {
+  display: grid;
+  align-items: center;
+  width: 6px;
+  height: 9px;
+  border-block: 1px solid;
+}
+.grip::before {
+  content: "";
+  border-top: 1px solid;
+}
+.track:is(:hover, :focus-visible, .dragging) .thumb {
+  width: 12px;
+  background: var(--scrollbar-thumb-active);
+  color: var(--on-accent);
+}
+.track.dragging {
+  cursor: grabbing;
+}
+@media (forced-colors: active) {
+  .thumb {
+    forced-color-adjust: none;
+    --scrollbar-thumb: Highlight;
+    --scrollbar-thumb-active: Highlight;
+    --surface: HighlightText;
+    --on-accent: HighlightText;
+  }
 }
 .hint {
   right: calc(100% + 4px);
+  transform: translateY(calc(-100% - 3px));
   display: none;
-  padding: 6px 12px;
-  border-radius: 5px;
-  background: var(--accent);
-  color: var(--on-accent);
+  padding: 4px 9px;
+  border-radius: 4px;
+  background: var(--text-strong);
+  color: var(--surface);
   white-space: nowrap;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
 }
 .hint.visible,

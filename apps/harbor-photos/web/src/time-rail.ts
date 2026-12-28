@@ -5,7 +5,25 @@ export interface TimeGroup {
   key: string;
   title: string;
   top: number;
-  stamp: number;
+}
+
+export interface ScrollMetrics {
+  top: number;
+  range: number;
+  viewport: number;
+  /** Distance from the start of the scroll container to the first unoccluded row. */
+  inset: number;
+}
+
+// The scroll container includes the toolbar and footer. Its full travel differs
+// from the distance between the first and last date headings.
+export function thumbSize(height: number, { viewport, range }: ScrollMetrics) {
+  if (range <= 0) return 0;
+  return Math.min(height / 2, 72, Math.max(40, (height * viewport) / (viewport + range)));
+}
+
+export function trackFraction(y: number, height: number, size: number, grab = size / 2) {
+  return Math.min(1, Math.max(0, (y - grab) / (height - size)));
 }
 
 // Each date covers its actual virtual rows, including large same-day imports.
@@ -40,23 +58,19 @@ export function keyOffset(key: string, dates: TimeGroup[], y: number, page: numb
   }
 }
 
-export function timeMarks(dates: TimeGroup[], span: number, height: number) {
-  const marks: { index: number; position: number; year: boolean; label: boolean }[] = [];
-  let lastTick = -Infinity;
+export function timeMarks(dates: TimeGroup[], span: number, height: number, inset = 0) {
+  const marks: { index: number; position: number; year: string }[] = [];
   let lastLabel = -Infinity;
   let lastYear = "";
   for (const [index, date] of dates.entries()) {
-    const position = date.top / span;
+    const year = date.key.slice(0, 4);
+    if (year === lastYear) continue;
+    lastYear = year;
+    const position = index === 0 ? 0 : Math.min(1, Math.max(0, (date.top + inset) / span));
     const pixel = height * position;
-    if (pixel - lastTick < 5) continue;
-    const year = index > 0 && date.key.slice(0, 4) !== lastYear;
-    const label = pixel - lastLabel >= 32;
-    if (label) {
-      lastLabel = pixel;
-      lastYear = date.key.slice(0, 4);
-    }
-    marks.push({ index, position, year, label });
-    lastTick = pixel;
+    if (pixel - lastLabel < 32) continue;
+    lastLabel = pixel;
+    marks.push({ index, position, year });
   }
   return marks;
 }

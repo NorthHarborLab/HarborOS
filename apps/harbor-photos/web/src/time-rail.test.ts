@@ -1,8 +1,16 @@
 import { expect, it } from "vitest";
 import { dayKey } from "./discover";
-import { dateTarget, keyLength, keyOffset, sectionAt, timeMarks } from "./time-rail";
+import {
+  dateTarget,
+  keyLength,
+  keyOffset,
+  sectionAt,
+  thumbSize,
+  timeMarks,
+  trackFraction,
+} from "./time-rail";
 
-const group = (key: string, top: number) => ({ key, top, title: key, stamp: Date.parse(key) });
+const group = (key: string, top: number) => ({ key, top, title: key });
 const dates = [group("2026-03-31", 0), group("2026-02-28", 200), group("2025-12-31", 1800)];
 
 it("locates the exact virtual section, including the first, the last and a very tall day", () => {
@@ -21,13 +29,52 @@ it("limits rendered marks to the available height even with 10,000 day groups", 
   const height = 248;
   const marks = timeMarks(days, days.at(-1)!.top, height);
   expect(marks[0]?.position).toBe(0);
-  expect(marks.length).toBeLessThanOrEqual(1 + height / 5);
-  const labels = marks.filter((mark) => mark.label);
-  expect(labels.length).toBeGreaterThan(1);
-  expect(labels.some((mark) => mark.year)).toBe(true);
-  for (let i = 1; i < labels.length; i++) {
-    expect((labels[i]!.position - labels[i - 1]!.position) * height).toBeGreaterThanOrEqual(32);
+  expect(marks.length).toBeLessThanOrEqual(1 + height / 32);
+  expect(marks.length).toBeGreaterThan(1);
+  expect(marks[0]?.year).toBe("2026");
+  for (let i = 1; i < marks.length; i++) {
+    expect((marks[i]!.position - marks[i - 1]!.position) * height).toBeGreaterThanOrEqual(32);
   }
+});
+
+it("sizes the handle to the viewport, with room to drag even on a short track", () => {
+  const metrics = { top: 0, range: 0, viewport: 600, inset: 100 };
+  expect(thumbSize(400, metrics)).toBe(0);
+  expect(thumbSize(400, { ...metrics, range: 3400 })).toBe(60);
+  expect(thumbSize(400, { ...metrics, range: 1000000 })).toBe(40);
+  expect(thumbSize(64, { ...metrics, range: 50 })).toBe(32);
+});
+
+it("preserves the grip offset and reaches both ends without snapping to a date", () => {
+  for (const grab of [0, 3, 20, 39, 40]) {
+    expect(trackFraction(90 + grab, 400, 40, grab)).toBe(0.25);
+    expect(trackFraction(-10, 400, 40, grab)).toBe(0);
+    expect(trackFraction(415, 400, 40, grab)).toBe(1);
+  }
+  expect(trackFraction(200, 400, 40)).toBe(0.5);
+  expect(trackFraction(0, 400, 0)).toBe(0);
+});
+
+it("aligns date labels with the toolbar inset and clamps headings sharing the last screen", () => {
+  const marks = timeMarks(
+    [dates[0]!, group("2025-12-31", 200), group("2024-12-31", 1800), group("2023-12-31", 1950)],
+    1500,
+    360,
+    100,
+  );
+  expect(marks.map((mark) => mark.position)).toEqual([0, 0.2, 1]);
+  expect(marks.at(-1)?.year).toBe("2024");
+});
+
+it("labels only year boundaries, even when multiple months and days fit", () => {
+  expect(timeMarks(dates, 2000, 800).map((m) => [m.index, m.year])).toEqual([
+    [0, "2026"],
+    [2, "2025"],
+  ]);
+  expect(timeMarks([group("2024", 0), group("2025", 400)], 800, 200).map((m) => m.year)).toEqual([
+    "2024",
+    "2025",
+  ]);
 });
 
 it("steps by date or by viewport inside a long date and leaves unrelated keys alone", () => {
