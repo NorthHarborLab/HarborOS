@@ -1,4 +1,4 @@
-import { computed, reactive, type Ref } from "vue";
+import { computed, reactive, ref, type Ref } from "vue";
 
 export const concurrencyOptions = [1, 2, 3, 4];
 export const initialSettings = {
@@ -17,6 +17,10 @@ export const initialSettings = {
   thumbTotal: 0,
   ocrTotal: 0,
   thumbs: 0,
+  classified: 0,
+  details: 0,
+  semantic: 0,
+  semanticTotal: 0,
   cached: 0,
   waiting: 0,
   ocr: 0,
@@ -51,8 +55,28 @@ export function parseIndexSettings(body: string): IndexSettings {
   return value;
 }
 
+// 按已保存的分析选项显示进度。分类、拍摄信息和文字识别只统计通过隐私检查的照片。
+export function indexStages(s: IndexSettings) {
+  return (
+    [
+      {
+        key: "privacy",
+        done: s.privacyTotal - s.privacyPending,
+        total: s.privacyTotal,
+        show: s.privacyTotal > 0,
+      },
+      { key: "thumbs", done: s.thumbs, total: s.thumbTotal, show: true },
+      { key: "classified", done: s.classified, total: s.ocrTotal, show: !!(s.flags & 14) },
+      { key: "details", done: s.details, total: s.ocrTotal, show: !!(s.flags & 48) },
+      { key: "semantic", done: s.semantic, total: s.semanticTotal, show: s.semanticTotal > 0 },
+      { key: "ocr", done: s.ocr, total: s.ocrTotal, show: !!(s.flags & 64) },
+    ] as const
+  ).filter((stage) => stage.show);
+}
+
 // 进度轮询和暂停共用服务端状态，待保存的配置单独保留。
 export function useIndexDraft(state: Ref<IndexSettings>) {
+  const lastRead = ref(0);
   const draft = reactive({
     flags: 0,
     quota: initialSettings.quota,
@@ -86,10 +110,11 @@ export function useIndexDraft(state: Ref<IndexSettings>) {
     }
     if (initialize) draft.reset = draft.retry = false;
     state.value = data;
+    lastRead.value = Date.now();
   }
 
   function changes(pauseOnly: boolean) {
     return pauseOnly ? { paused: !state.value.paused } : edits.value;
   }
-  return { draft, dirty, valid, validQuota, receive, changes };
+  return { draft, dirty, valid, validQuota, receive, changes, lastRead };
 }

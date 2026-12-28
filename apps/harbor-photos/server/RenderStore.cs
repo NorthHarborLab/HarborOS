@@ -37,6 +37,32 @@ internal sealed partial class PhotoStore
         """;
 
     /// <summary>
+    /// 限定派发账号, 保留与单项续期相同的可执行条件
+    /// </summary>
+    private const string OwnerPending = PendingMedia + " AND r.account=$account AND s.account=$account";
+
+    /// <summary>
+    /// 同一快照内分别沿 render_dispatch 取待检, 待缩略及后续分析候选, 优先推进分析中的版本并按入库顺序接收新缩略图
+    /// </summary>
+    private const string DispatchCandidates =
+        "SELECT * FROM (" + OwnerPending + " AND v.state='waiting' ORDER BY r.done,r.asset LIMIT $limit)" +
+        " UNION ALL SELECT * FROM (" + OwnerPending + " AND (r.done&1)=0 AND v.state!='waiting' ORDER BY r.done,r.asset LIMIT $limit)" +
+        " UNION ALL SELECT * FROM (" + OwnerPending + " AND r.done>1 AND (r.done&1)!=0 AND v.state!='waiting' ORDER BY r.done DESC,r.asset DESC LIMIT $limit)" +
+        " UNION ALL SELECT * FROM (" + OwnerPending + " AND r.done=1 AND v.state!='waiting' ORDER BY r.asset LIMIT $limit)";
+
+    /// <summary>
+    /// 单一分派循环保存各账号下一次优先的任务组, 不持久化或改变媒体完成状态
+    /// </summary>
+    private readonly Dictionary<long, int> nextGroup = new();
+
+    /// <summary>
+    /// 将待检, 缩略图以及通过检查后的各分析阶段分为三个轮换组
+    /// </summary>
+    /// <param name="job">已按单版本规则选定阶段的任务</param>
+    /// <returns>从零开始的轮换组编号</returns>
+    private static int DispatchGroup(RenderJob job) => job.Flags switch { 128 => 0, 1 => 1, _ => 2 };
+
+    /// <summary>
     /// 只携带当前阶段所需的规则或模型代次
     /// </summary>
     /// <param name="row">当前仍有未完成处理项的版本</param>
@@ -71,7 +97,7 @@ internal sealed partial class PhotoStore
     }
 
     /// <summary>
-    /// 单一分派器按账号轮转补充空位, 运行中的同一版本即使阶段改变也不能重复领取
+    /// 按账号和任务组轮转补位, 优先分给在途数少的组, 不重复领取同一版本
     /// </summary>
     /// <param name="running">尚未退出的后台任务, 含正在取消的版本</param>
     /// <param name="lastAccount">上次取得空位的账号, 首轮为零</param>
@@ -98,19 +124,40 @@ internal sealed partial class PhotoStore
             {
                 continue;
             }
-            // 沿 render_dispatch 取少量候选, 不对整库计算优先级并排序。
-            var candidates = await db.QueryListAsync(PendingMedia + """
-
-                AND r.account=$account AND s.account=$account ORDER BY r.done,r.asset LIMIT 32
-                """, ReadJob, p =>
+            // 每组额外包含所有可能被在途版本占据的位置, 即使阶段已改变也要排除该版本。
+            var candidates = await db.QueryListAsync(DispatchCandidates, ReadJob, p =>
             {
                 p.AddWithValue("$model", ClipModel.Model);
                 p.AddWithValue("$account", owner.Account);
+                p.AddWithValue("$limit", busy.Length + free);
             }, ct);
-            // 已有隐私检测在运行时, 给已通过检测的缩略图留出机会。
-            var thumbnail = busy.Any(j => j.Flags == 128) && !busy.Any(j => j.Flags == 1);
-            result.AddRange(candidates.Where(j => !busy.Any(b => b.Source == j.Source && b.Key == j.Key))
-                .OrderByDescending(j => thumbnail && j.Flags == 1).ThenByDescending(j => j.Flags == 128).Take(free));
+            if (candidates.Count == 0)
+            {
+                nextGroup.Remove(owner.Account);
+                continue;
+            }
+            var available = candidates.Where(j => !busy.Any(b => b.Source == j.Source && b.Key == j.Key)).ToList();
+            var counts = new int[3];
+            foreach (var job in busy)
+            {
+                counts[DispatchGroup(job)]++;
+            }
+            var turn = nextGroup.GetValueOrDefault(owner.Account);
+            while (free > 0 && available.Count > 0)
+            {
+                var job = available.MinBy(candidate =>
+                {
+                    var group = DispatchGroup(candidate);
+                    return (counts[group], (group + counts.Length - turn) % counts.Length);
+                })!;
+                result.Add(job);
+                available.Remove(job);
+                var selected = DispatchGroup(job);
+                counts[selected]++;
+                turn = (selected + 1) % counts.Length;
+                nextGroup[owner.Account] = turn;
+                free--;
+            }
             if (running.Count + result.Count == MaxConcurrency)
             {
                 break;
@@ -316,6 +363,14 @@ internal sealed partial class PhotoStore
                'thumbs',count(*) FILTER(WHERE v.state IN ('safe','ordinary') AND (r.done&1)!=0),
                'cached',count(*) FILTER(WHERE r.thumb IS NOT NULL),
                'waiting',count(*) FILTER(WHERE r.failures BETWEEN 1 AND 3 OR q.failures BETWEEN 1 AND 3),
+               'classified',count(*) FILTER(WHERE v.state IN ('safe','ordinary') AND NOT a.video
+                 AND (p.flags&14)!=0 AND (p.flags&14&~r.done)=0),
+               'details',count(*) FILTER(WHERE v.state IN ('safe','ordinary') AND NOT a.video
+                 AND (p.flags&48)!=0 AND (p.flags&48&~r.done)=0),
+               'semanticTotal',count(*) FILTER(WHERE v.state IN ('safe','ordinary') AND NOT a.video
+                 AND o.account IS NOT NULL AND s.media AND s.preview),
+               'semantic',count(*) FILTER(WHERE v.state IN ('safe','ordinary') AND NOT a.video
+                 AND o.account IS NOT NULL AND s.media AND s.preview AND (r.done&256)!=0),
                'ocrTotal',count(*) FILTER(WHERE v.state IN ('safe','ordinary') AND NOT a.video),
                'ocr',count(*) FILTER(WHERE v.state IN ('safe','ordinary') AND NOT a.video AND (r.done&64)!=0))
              FROM renders r JOIN assets a ON a.asset_id=r.asset JOIN sources s ON s.id=a.source

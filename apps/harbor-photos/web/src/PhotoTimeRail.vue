@@ -7,10 +7,10 @@ import {
   dateTarget,
   type keyLength,
   keyOffset,
+  railInset,
+  railPoint,
   type ScrollMetrics,
   sectionAt,
-  thumbSize,
-  trackFraction,
   timeMarks,
   type TimeGroup,
 } from "./time-rail";
@@ -28,13 +28,11 @@ const emit = defineEmits<{ jump: [offset: number]; scrollTo: [fraction: number];
 const lib = useLibrary();
 const span = computed(() => Math.max(1, props.dates.at(-1)!.top, props.total - props.height));
 const trackHeight = computed(() => props.height - 52);
-// Keep space for the first year above its mark even when everything fits.
-const size = computed(() => thumbSize(trackHeight.value, props.scroll) || 40);
-const travel = computed(() => trackHeight.value - size.value);
+const travel = computed(() => Math.max(1, trackHeight.value - railInset * 2));
 const range = computed(() => props.scroll.range || span.value);
 const inset = computed(() => (props.scroll.range ? props.scroll.inset : 0));
 function center(fraction: number) {
-  return size.value / 2 + fraction * travel.value;
+  return railInset + fraction * travel.value;
 }
 const locale = computed(() => (lib.en ? "en-US" : "zh-CN"));
 const marks = computed(() => timeMarks(props.dates, range.value, travel.value, inset.value));
@@ -46,7 +44,9 @@ const fraction = computed(() =>
     : Math.min(1, props.offset / span.value),
 );
 const hover = ref<{ position: number; date?: number }>();
-const drag = ref<{ pointer: number; grab?: number }>();
+const drag = ref<{ pointer: number; fromLabel: boolean }>();
+const pointerFocus = ref(false);
+const cursorY = ref(0);
 const position = computed(() =>
   drag.value && hover.value ? hover.value.position : fraction.value,
 );
@@ -60,31 +60,19 @@ function point(event: PointerEvent) {
   if (!event.isPrimary || (drag.value && drag.value.pointer !== event.pointerId)) return;
   const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect();
   const y = event.clientY - bounds.top;
-  const onTrack = bounds.right - event.clientX <= 16;
-  const grab = y - fraction.value * travel.value;
-  const onThumb = onTrack && props.scroll.range > 0 && grab >= 0 && grab <= size.value;
+  // Dragging from the ruler stays continuous even if the pointer crosses a year.
+  const labels = (!drag.value || drag.value.fromLabel) && bounds.right - event.clientX > 16;
+  const target = railPoint(y, travel.value, labels ? marks.value : []);
   if (event.type === "pointerdown") {
-    drag.value = { pointer: event.pointerId, grab: onThumb ? grab : undefined };
+    drag.value = { pointer: event.pointerId, fromLabel: target.date !== undefined };
   }
-  // Grabbing the thumb preserves the exact contact point. Date labels are
-  // separate targets so a long day can be scrolled without snapping to its start.
-  const hit =
-    !onTrack &&
-    drag.value?.grab === undefined &&
-    marks.value.find((mark) => Math.abs(center(mark.position) - 10 - y) <= 12);
-  if (hit) {
-    hover.value = { position: hit.position, date: hit.index };
-    return;
-  }
-  const position =
-    !drag.value && onThumb
-      ? fraction.value
-      : trackFraction(y, trackHeight.value, size.value, drag.value?.grab);
-  hover.value = { position };
+  cursorY.value = center(target.position);
+  hover.value = target;
 }
 function start(event: PointerEvent) {
   if (!event.isPrimary || event.button !== 0) return;
   event.preventDefault();
+  pointerFocus.value = true;
   const track = event.currentTarget as HTMLElement;
   track.focus({ preventScroll: true });
   track.setPointerCapture(event.pointerId);
@@ -104,6 +92,7 @@ function commit(event: PointerEvent) {
   release();
 }
 function key(event: KeyboardEvent) {
+  pointerFocus.value = false;
   const destination = keyOffset(
     event.key,
     props.dates,
@@ -219,10 +208,11 @@ function failed() {
       role="slider"
       tabindex="0"
       class="track"
-      :class="{ dragging: drag }"
+      :class="{ dragging: drag, previewing: hover, 'pointer-focus': pointerFocus }"
       :style="{
         height: trackHeight + 'px',
-        '--position': position * travel + 'px',
+        '--cursor': cursorY + 'px',
+        '--position': center(hover?.position ?? fraction) + 'px',
       }"
       aria-orientation="vertical"
       :aria-label="lib.t('按时间浏览已加载的照片', 'Browse loaded photos by date')"
@@ -231,6 +221,8 @@ function failed() {
       :aria-valuenow="Math.round(position * 100)"
       :aria-valuetext="drag ? preview.title : current.title"
       @keydown="key"
+      @blur="pointerFocus = false"
+      @pointerenter="point"
       @pointerdown="start"
       @pointermove="point"
       @pointerup="commit"
@@ -243,27 +235,16 @@ function failed() {
         :key="mark.index"
         aria-hidden="true"
         class="tick"
-        :class="{ active: current.key.startsWith(mark.year) }"
+        :class="{
+          active: current.key.startsWith(mark.year),
+          nearby: hover && Math.abs(center(mark.position) - cursorY) < 46,
+        }"
         :style="{ top: center(mark.position) + 'px' }"
       >
         {{ mark.year }}
       </span>
-      <span
-        v-if="scroll.range"
-        aria-hidden="true"
-        class="indicator"
-        :style="{ top: center(hover?.position ?? fraction) + 'px' }"
-      ></span>
-      <span v-if="scroll.range" class="thumb" aria-hidden="true" :style="{ height: size + 'px' }">
-        <span class="grip"></span>
-      </span>
-      <span
-        aria-hidden="true"
-        class="hint"
-        :class="{ visible: hover !== undefined }"
-        :style="{ top: center(hover?.position ?? fraction) + 'px' }"
-        >{{ preview.title }}</span
-      >
+      <span v-if="scroll.range || hover" aria-hidden="true" class="indicator"></span>
+      <span aria-hidden="true" class="hint">{{ preview.title }}</span>
     </div>
     <dialog
       ref="picker"
@@ -341,22 +322,39 @@ function failed() {
   cursor: pointer;
   touch-action: none;
   user-select: none;
-  border-radius: 4px;
+  --minor: var(--border-strong);
+  --major: var(--text-muted);
+  --highlight: var(--accent);
 }
-.track:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 4px;
+.track.dragging {
+  cursor: grabbing;
 }
-.track::before {
+.track::before,
+.track::after {
   content: "";
   position: absolute;
   inset-block: 0;
   right: 0;
+  pointer-events: none;
+}
+.track::before {
   width: 10px;
   background:
-    repeating-linear-gradient(to bottom, var(--scrollbar-thumb) 0 1px, transparent 1px 45px),
-    repeating-linear-gradient(to bottom, var(--border-strong) 0 1px, transparent 1px 9px) right
-      top / 5px 100% no-repeat;
+    repeating-linear-gradient(to bottom, var(--major) 0 1px, transparent 1px 40px),
+    repeating-linear-gradient(to bottom, var(--minor) 0 1px, transparent 1px 8px) right top / 5px
+      100% no-repeat;
+}
+/* Clip a second set of aligned ticks to a semicircle without moving the hit area. */
+.track::after {
+  width: 38px;
+  background: repeating-linear-gradient(to bottom, var(--highlight) 0 1px, transparent 1px 8px);
+  clip-path: circle(38px at 100% var(--cursor));
+  opacity: 0.75;
+  transform-origin: right;
+  transform: scaleX(0);
+}
+.track.previewing::after {
+  transform: scaleX(1);
 }
 .tick,
 .hint,
@@ -366,10 +364,7 @@ function failed() {
 }
 .tick {
   right: 15px;
-  transform: translateY(calc(-100% - 2px));
-  z-index: 1;
-  padding: 0 2px;
-  background: var(--surface);
+  transform: translateY(-50%);
   color: var(--text-muted);
   font-size: 12px;
   line-height: 16px;
@@ -378,53 +373,34 @@ function failed() {
   color: var(--text-strong);
   font-weight: 600;
 }
+.tick.nearby {
+  opacity: 0;
+}
 .indicator {
-  inset-inline: -4px 0;
-  border-top: 2px solid var(--accent);
-}
-.thumb {
-  position: absolute;
-  cursor: grab;
-  top: var(--position);
   right: 0;
-  width: 10px;
-  display: grid;
-  place-items: center;
-  border-radius: 5px;
-  background: var(--scrollbar-thumb);
-  color: var(--surface);
+  top: 0;
+  width: 14px;
+  border-top: 2px solid var(--highlight);
+  transform-origin: right;
+  transform: translateY(var(--position));
 }
-.grip {
-  display: grid;
-  align-items: center;
-  width: 6px;
-  height: 9px;
-  border-block: 1px solid;
+.previewing .indicator {
+  /* Highlight the nearest tick without quantizing the actual scroll destination. */
+  transform: translateY(var(--position)) scaleX(3);
+  transform: translateY(round(nearest, var(--position), 8px)) scaleX(3);
 }
-.grip::before {
-  content: "";
-  border-top: 1px solid;
-}
-.track:is(:hover, :focus-visible, .dragging) .thumb {
-  width: 12px;
-  background: var(--scrollbar-thumb-active);
-  color: var(--on-accent);
-}
-.track.dragging {
-  cursor: grabbing;
-}
-@media (forced-colors: active) {
-  .thumb {
-    forced-color-adjust: none;
-    --scrollbar-thumb: Highlight;
-    --scrollbar-thumb-active: Highlight;
-    --surface: HighlightText;
-    --on-accent: HighlightText;
+@media (prefers-reduced-motion: no-preference) {
+  .track::after {
+    transition: transform var(--motion-fast, 120ms) var(--motion-ease-standard, ease-out);
+  }
+  .tick {
+    transition: opacity var(--motion-instant, 80ms);
   }
 }
 .hint {
   right: calc(100% + 4px);
-  transform: translateY(calc(-100% - 3px));
+  top: 0;
+  transform: translateY(calc(var(--position) - 50%));
   display: none;
   padding: 4px 9px;
   border-radius: 4px;
@@ -432,11 +408,35 @@ function failed() {
   color: var(--surface);
   white-space: nowrap;
   font-size: 12px;
+  line-height: 16px;
   font-weight: 600;
 }
-.hint.visible,
-.track:focus-visible .hint {
+.previewing .hint {
   display: block;
+}
+.track:focus-visible {
+  /* Keep the keyboard focus ring on the current date. */
+  outline: none;
+}
+.track:focus-visible:not(.pointer-focus) .hint {
+  display: block;
+  outline: 2px solid var(--highlight);
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  .track {
+    --major: CanvasText;
+    --minor: CanvasText;
+    --highlight: Highlight;
+  }
+  .track::before,
+  .track::after,
+  .indicator {
+    forced-color-adjust: none;
+  }
+  .hint {
+    border: 1px solid CanvasText;
+  }
 }
 dialog {
   width: min(360px, 92vw);

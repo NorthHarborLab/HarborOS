@@ -15,15 +15,13 @@ export interface ScrollMetrics {
   inset: number;
 }
 
-// The scroll container includes the toolbar and footer. Its full travel differs
-// from the distance between the first and last date headings.
-export function thumbSize(height: number, { viewport, range }: ScrollMetrics) {
-  if (range <= 0) return 0;
-  return Math.min(height / 2, 72, Math.max(40, (height * viewport) / (viewport + range)));
-}
-
-export function trackFraction(y: number, height: number, size: number, grab = size / 2) {
-  return Math.min(1, Math.max(0, (y - grab) / (height - size)));
+// Reserve room for centered year labels and the date preview at either end.
+export const railInset = 16;
+export function railPoint(y: number, travel: number, labels: ReturnType<typeof timeMarks>) {
+  const offset = y - railInset;
+  const hit = labels.find((mark) => Math.abs(mark.position * travel - offset) <= 12);
+  if (hit) return { position: hit.position, date: hit.index };
+  return { position: Math.min(1, Math.max(0, offset / travel)) };
 }
 
 // Each date covers its actual virtual rows, including large same-day imports.

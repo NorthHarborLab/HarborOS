@@ -5,9 +5,9 @@ import {
   keyLength,
   keyOffset,
   sectionAt,
-  thumbSize,
+  railInset,
+  railPoint,
   timeMarks,
-  trackFraction,
 } from "./time-rail";
 
 const group = (key: string, top: number) => ({ key, top, title: key });
@@ -37,22 +37,25 @@ it("limits rendered marks to the available height even with 10,000 day groups", 
   }
 });
 
-it("sizes the handle to the viewport, with room to drag even on a short track", () => {
-  const metrics = { top: 0, range: 0, viewport: 600, inset: 100 };
-  expect(thumbSize(400, metrics)).toBe(0);
-  expect(thumbSize(400, { ...metrics, range: 3400 })).toBe(60);
-  expect(thumbSize(400, { ...metrics, range: 1000000 })).toBe(40);
-  expect(thumbSize(64, { ...metrics, range: 50 })).toBe(32);
+it("maps the pointer directly to the date, clamping the ends even on a short timeline", () => {
+  for (const travel of [44, 400, 1000]) {
+    expect(railPoint(-10, travel, []).position).toBe(0);
+    expect(railPoint(railInset, travel, []).position).toBe(0);
+    expect(railPoint(railInset + travel / 4, travel, []).position).toBe(0.25);
+    expect(railPoint(railInset + travel, travel, []).position).toBe(1);
+    expect(railPoint(travel + 200, travel, []).position).toBe(1);
+  }
 });
 
-it("preserves the grip offset and reaches both ends without snapping to a date", () => {
-  for (const grab of [0, 3, 20, 39, 40]) {
-    expect(trackFraction(90 + grab, 400, 40, grab)).toBe(0.25);
-    expect(trackFraction(-10, 400, 40, grab)).toBe(0);
-    expect(trackFraction(415, 400, 40, grab)).toBe(1);
+it("targets the exact year only on its label and keeps dragging through long days continuous", () => {
+  const labels = timeMarks(dates, 3600, 400);
+  const y = railInset + 200;
+  for (const delta of [-12, 0, 12]) {
+    expect(railPoint(y + delta, 400, labels)).toEqual({ position: 0.5, date: 2 });
+    expect(railPoint(y + delta, 400, [])).toEqual({ position: (200 + delta) / 400 });
   }
-  expect(trackFraction(200, 400, 40)).toBe(0.5);
-  expect(trackFraction(0, 400, 0)).toBe(0);
+  expect(railPoint(y + 13, 400, labels)).toEqual({ position: 213 / 400 });
+  expect(railPoint(railInset, 400, labels)).toEqual({ position: 0, date: 0 });
 });
 
 it("aligns date labels with the toolbar inset and clamps headings sharing the last screen", () => {

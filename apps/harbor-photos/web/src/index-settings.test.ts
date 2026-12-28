@@ -1,6 +1,73 @@
 import { ref } from "vue";
-import { describe, expect, it } from "vitest";
-import { initialSettings, parseIndexSettings, useIndexDraft } from "./index-settings";
+import { describe, expect, it, vi } from "vitest";
+import { indexStages, initialSettings, parseIndexSettings, useIndexDraft } from "./index-settings";
+
+describe("background indexing progress", () => {
+  it("reports each enabled stage using its own eligible media count", () => {
+    const progress = {
+      ...initialSettings,
+      flags: 126,
+      privacyTotal: 10011,
+      privacyPending: 7286,
+      thumbTotal: 2718,
+      thumbs: 995,
+      classified: 14,
+      details: 6,
+      ocr: 2,
+      ocrTotal: 2700,
+      semantic: 3,
+      semanticTotal: 610,
+    };
+    expect(
+      indexStages(parseIndexSettings(JSON.stringify(progress))).map((s) => [
+        s.key,
+        s.done,
+        s.total,
+      ]),
+    ).toEqual([
+      ["privacy", 2725, 10011],
+      ["thumbs", 995, 2718],
+      ["classified", 14, 2700],
+      ["details", 6, 2700],
+      ["semantic", 3, 610],
+      ["ocr", 2, 2700],
+    ]);
+    const keys = (flags: number) => indexStages({ ...initialSettings, flags }).map((s) => s.key);
+    expect(keys(0)).toEqual(["thumbs"]);
+    for (const bit of [2, 4, 8]) expect(keys(bit)).toEqual(["thumbs", "classified"]);
+    for (const bit of [16, 32]) expect(keys(bit)).toEqual(["thumbs", "details"]);
+    expect(keys(64)).toEqual(["thumbs", "ocr"]);
+  });
+
+  it("tracks successful reads even if unfinished counts stay unchanged, preserving draft edits", () => {
+    const state = ref({ ...initialSettings, flags: 126, pending: 9998, thumbs: 995 });
+    const editor = useIndexDraft(state);
+    editor.draft.flags = 0;
+    const now = vi.spyOn(Date, "now");
+    try {
+      now.mockReturnValue(1000);
+      editor.receive({ ...state.value });
+      expect(editor.lastRead.value).toBe(1000);
+      now.mockReturnValue(4000);
+      editor.receive({ ...state.value, thumbs: 1012 });
+      expect(editor.lastRead.value).toBe(4000);
+      expect(state.value).toMatchObject({ pending: 9998, thumbs: 1012 });
+      expect(editor.draft.flags).toBe(0);
+      expect(indexStages(state.value)).toHaveLength(4);
+      now.mockReturnValue(7000);
+      for (const key of ["classified", "details", "semantic", "semanticTotal"]) {
+        for (const invalid of [undefined, -1, 1.1, "10"]) {
+          expect(() =>
+            editor.receive(parseIndexSettings(JSON.stringify({ ...state.value, [key]: invalid }))),
+          ).toThrow();
+        }
+      }
+      expect(editor.lastRead.value).toBe(4000);
+    } finally {
+      now.mockRestore();
+    }
+  });
+});
 
 describe("background indexing limits", () => {
   it("starts at two jobs per queue and accepts independent integer limits", () => {

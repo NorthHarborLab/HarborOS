@@ -26,7 +26,12 @@ import {
 } from "lucide-vue-next";
 import Backup from "./Backup.vue";
 import { request, useLibrary } from "./library";
-import { concurrencyOptions, parseIndexSettings, useIndexDraft } from "./index-settings";
+import {
+  concurrencyOptions,
+  indexStages,
+  parseIndexSettings,
+  useIndexDraft,
+} from "./index-settings";
 
 const emit = defineEmits<{
   changed: [];
@@ -44,7 +49,7 @@ const saving = ref(false);
 const ready = ref(false);
 const error = ref("");
 const page = ref<"progress" | "analysis" | "concurrency" | "cache">("progress");
-const { draft, dirty, validQuota, valid, receive, changes } = useIndexDraft(state);
+const { draft, dirty, validQuota, valid, receive, changes, lastRead } = useIndexDraft(state);
 const changedFlags = computed(() => state.value.flags & ~draft.flags);
 const permitted = computed(() => lib.sources.some((s) => s.derive));
 const format = (n: number) => n.toLocaleString(lib.en ? "en-US" : "zh-CN");
@@ -120,31 +125,27 @@ const options = computed(() => [
     hint: t("在本机保存人脸特征", "Store face descriptors locally"),
   },
 ]);
+const readTime = computed(() =>
+  new Intl.DateTimeFormat(lib.en ? "en-US" : "zh-CN", {
+    timeZone: lib.zone,
+    timeStyle: "medium",
+  }).format(lastRead.value),
+);
 const stages = computed(() => {
-  const s = state.value;
-  return [
-    {
-      icon: ShieldCheck,
-      name: t("隐私检查", "Privacy checks"),
-      done: s.privacyTotal - s.privacyPending,
-      total: s.privacyTotal,
-      show: s.privacyTotal > 0,
-    },
-    {
-      icon: Images,
-      name: t("缩略图", "Thumbnails"),
-      done: s.thumbs,
-      total: s.thumbTotal,
-      show: true,
-    },
-    {
-      icon: ScanText,
-      name: t("文字识别", "Text recognition"),
-      done: s.ocr,
-      total: s.ocrTotal,
-      show: !!(s.flags & 64),
-    },
-  ].filter((stage) => stage.show);
+  const enabled = (mask: number) =>
+    options.value
+      .filter((option) => option.bit & state.value.flags & mask)
+      .map((option) => option.name)
+      .join(" · ");
+  const labels = {
+    privacy: { icon: ShieldCheck, name: t("隐私检查", "Privacy checks") },
+    thumbs: { icon: Images, name: t("缩略图", "Thumbnails") },
+    classified: { icon: ScanFace, name: enabled(14) },
+    details: { icon: Camera, name: enabled(48) },
+    semantic: { icon: ScanSearch, name: t("中文搜图", "Chinese image search") },
+    ocr: { icon: ScanText, name: t("文字识别", "Text recognition") },
+  };
+  return indexStages(state.value).map((stage) => ({ ...stage, ...labels[stage.key] }));
 });
 const status = computed(() => {
   const s = state.value;
@@ -293,11 +294,11 @@ defineExpose({ open, sync, isOpen });
               <dd>{{ format(state.total) }}</dd>
             </div>
             <div>
-              <dt>{{ t("待处理", "Pending") }}</dt>
+              <dt>{{ t("未完成媒体", "Unfinished items") }}</dt>
               <dd>{{ format(state.pending) }}</dd>
             </div>
             <div>
-              <dt>{{ t("等待重试", "Retrying") }}</dt>
+              <dt>{{ t("等待重试", "Awaiting retry") }}</dt>
               <dd>{{ format(state.waiting) }}</dd>
             </div>
             <div>
@@ -305,17 +306,23 @@ defineExpose({ open, sync, isOpen });
               <dd :class="{ danger: state.failed }">{{ format(state.failed) }}</dd>
             </div>
           </dl>
-          <div v-for="stage in stages" :key="stage.name" class="stage">
-            <div class="row">
-              <component :is="stage.icon" :size="16" />{{ stage.name }}
+          <small>{{
+            t(
+              "未完成数包含处理中和等待重试的媒体。生成缩略图后，若还有其他分析任务，该项仍计入未完成数。",
+              "Unfinished items include work in progress and retries. Items still needing analysis count even after their thumbnails are ready.",
+            )
+          }}</small>
+          <div class="stages">
+            <template v-for="stage in stages" :key="stage.key">
+              <div class="row"><component :is="stage.icon" :size="16" />{{ stage.name }}</div>
+              <progress :aria-label="stage.name" :max="stage.total || 1" :value="stage.done" />
               <span>{{ format(stage.done) }} / {{ format(stage.total) }}</span>
-            </div>
-            <progress :aria-label="stage.name" :max="stage.total || 1" :value="stage.done" />
+            </template>
           </div>
           <small v-if="state.privacyTotal">{{
             t(
-              "通过隐私检查后才会生成缩略图和识别文字。视频不参与文字识别。",
-              "Thumbnails and OCR follow privacy checks. OCR excludes videos.",
+              "通过隐私检查后，媒体才计入后续步骤的总数。视频只生成缩略图。",
+              "Later totals grow as items pass privacy checks. Videos only need thumbnails after that.",
             )
           }}</small>
           <div class="shortcuts">
@@ -509,6 +516,9 @@ defineExpose({ open, sync, isOpen });
     </div>
     <footer>
       <small v-if="ready && dirty">{{ t("有未保存的更改", "Unsaved changes") }}</small>
+      <small v-else-if="ready && page === 'progress'">
+        {{ t("上次读取进度", "Last progress check") }} · {{ readTime }}
+      </small>
       <button :disabled="saving" @click="close">
         {{ ready && dirty ? t("取消", "Cancel") : t("关闭", "Close") }}
       </button>
@@ -652,7 +662,7 @@ footer {
 .counters {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  margin: 0 0 18px;
+  margin: 0 0 8px;
   gap: 8px;
 }
 .counters div {
@@ -673,6 +683,18 @@ dd {
   font-size: 20px;
   line-height: 1.3;
   color: var(--text-strong);
+}
+.stages {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(60px, 1fr) max-content;
+  align-items: center;
+  gap: 9px 16px;
+  margin-block: 14px;
+}
+.stages span {
+  text-align: right;
+  font-size: 13px;
+  color: var(--text-muted);
 }
 .stage {
   margin-bottom: 15px;
