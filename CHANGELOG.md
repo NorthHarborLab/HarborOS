@@ -19,6 +19,11 @@
 - **Playwright E2E 与沙箱导出**：迁移 `web/tests/notifications.spec.ts` 至当前 `/api/desktop/inbox*` 契约并新增 `web/tests/governance-and-companion.spec.ts`；`scripts/verify/forge-sandbox-verify.sh` 新增 `--stage-out` 导出未签名产物供沙箱外签名。
 - **本地软件源**：上架 `harbor-agent 1.5.0` 并刷新 `/var/lib/harbor-os/package-repo/index.json`，保留既有已安装应用版本与授权不变。
 
+### 修复与本机服务激活
+
+- **修复非 root `systemd-run --user --scope` 总线缺失导致的常驻守护启动失败**：`AppProcessSupervisor` 在 `HostEnvironmentSanitizer.Sanitize` 之后为用户态 `systemd-run --user --scope` 传入 `XDG_RUNTIME_DIR` 与 `DBUS_SESSION_BUS_ADDRESS`，并在进入子进程前通过 `/usr/bin/env -u XDG_RUNTIME_DIR -u DBUS_SESSION_BUS_ADDRESS --` 立即剥离，避免向应用泄露桌面总线变量；若无活跃用户 systemd 实例则自动降级为 `nice -n 10` 重试一次，恢复 `harbor-photos 0.8.1` 常驻运行。
+- **内置本地源自动同步与受控维护升级 CLI**：`GET /api/system/apps/overview` 自动同步变化的 `local-default` 目录索引缓存；`harbor-kernel` 新增 `--upgrade-installed-package <hpkg>` 停机维护入口（仅允许同权限或权限收敛的已安装应用升级，存在新增能力时以退出码 `3` 拒绝并要求在软件中心人工审批），用于完成本机 `harbor-agent 1.4.0 → 1.5.0` 升级。
+
 ### 新增
 
 - **资源调度与进程树硬限制**：`TidalExecutionGate` 增加分段抢占计时与活跃监控间隔自适应（移除跨 `await` 线程优先级改动），七组 `TidalBenchmarks` 全部达标（前台退化比 `0.967–1.081 ≤ 1.10`）。`AppProcessSupervisor` 支持 `MaxTasks` / `LowPriorityCpuWeight` 与 `MemorySwapMax=0`（无 cgroup 退化为 `/usr/bin/nice -n 10`）；`Harbor.Inference 0.1.0-dev.3` 新增 `ProcessTreeResourceMonitor`、高水位空闲驱逐与 `ExecuteTransientCommandAsync`；`harbor-photos 0.8.1` 声明 `maxMemoryMb=1536` / `cpuQuotaPercent=200` / `maxTasks=96` / `lowPriorityCpuWeight=25`。

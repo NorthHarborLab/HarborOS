@@ -5,6 +5,8 @@ using Harbor.Crypto;
 using Harbor.Kernel.Core;
 using Harbor.Kernel.Packages;
 using Harbor.Kernel.SystemTools;
+using Harbor.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Harbor.Kernel.Tests;
@@ -121,6 +123,110 @@ public sealed class Wave2GovernanceAndPulseTests
             if (Directory.Exists(temp))
             {
                 Directory.Delete(temp, recursive: true);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 验证维护升级命令保留既有授权升级同权限新版本, 并严格拒绝请求新增能力的归档
+    /// </summary>
+    /// <returns>异步验证任务</returns>
+    [Fact]
+    public async Task MaintenanceUpgradePreservesGrantsAndRejectsExpandedCapabilities()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"harbor-maint-upg-{Guid.NewGuid():N}");
+        var dataDir = Path.Combine(tempRoot, "data");
+        var webRoot = Path.Combine(tempRoot, "www");
+        var sysPkgs = Path.Combine(tempRoot, "sys");
+        Directory.CreateDirectory(dataDir);
+        Directory.CreateDirectory(webRoot);
+        Directory.CreateDirectory(sysPkgs);
+        try
+        {
+            await using var app = await Harbor.Kernel.KernelApplication.BuildInitializedAsync([], opts =>
+            {
+                opts.DataDirectory = dataDir;
+                opts.WebRootDirectory = webRoot;
+                opts.SystemPackagesDirectory = sysPkgs;
+                opts.HostAgentSocketPath = Path.Combine(tempRoot, "absent.sock");
+                opts.AutoSyncLinuxUsersOnStartup = false;
+            }, bindKestrelPorts: false);
+
+            var c = app.Services.GetRequiredService<SqliteDatabase>();
+            var installer = app.Services.GetRequiredService<HpkgPackageInstaller>();
+            var log = app.Services.GetRequiredService<RollingAuditStore>();
+            var keys = app.Services.GetRequiredService<LocalPublisherKeyStore>();
+            var catalogDir = Path.Combine(dataDir, "package-repo");
+            Directory.CreateDirectory(catalogDir);
+            var privPem = await File.ReadAllTextAsync(keys.PrivateKeyPath);
+
+            string PackSample(string version, string[] caps)
+            {
+                var stage = Path.Combine(tempRoot, $"stage-{version}");
+                Directory.CreateDirectory(Path.Combine(stage, "web"));
+                var manifest = new HarborPackageManifest(
+                    SchemaVersion: 1,
+                    Id: "demo-maint-app",
+                    Name: "Demo Maint",
+                    Description: "Maintenance upgrade test",
+                    Version: version,
+                    Icon: "lucide:Box",
+                    WebEntry: "index.html",
+                    DefaultSize: new HarborWindowSize(800, 600),
+                    MinSize: new HarborWindowSize(400, 300),
+                    Backend: null,
+                    Capabilities: caps);
+                File.WriteAllBytes(
+                    Path.Combine(stage, "manifest.json"),
+                    JsonSerializer.SerializeToUtf8Bytes(manifest, HarborAppSdkJsonContext.Default.HarborPackageManifest));
+                File.WriteAllText(Path.Combine(stage, "web", "index.html"), $"<!doctype html><title>{version}</title>", Encoding.UTF8);
+                var archivePath = Path.Combine(catalogDir, $"demo-maint-app-{version}.hpkg");
+                ForgePackageSigner.PackAndSign(stage, archivePath, privPem, keys.PublicKeyPem);
+                return archivePath;
+            }
+
+            var pkg10 = PackSample("1.0.0", ["notifications.send"]);
+            var pkg11 = PackSample("1.1.0", ["notifications.send"]);
+            var pkg12Expanded = PackSample("1.2.0", ["notifications.send", "host.exec"]);
+
+            // Not yet installed -> exit code 2
+            var (notInstalledCode, _) = await Harbor.Kernel.Program.ExecuteMaintenanceUpgradeAsync(c, installer, log, pkg10);
+            Assert.Equal(2, notInstalledCode);
+
+            // Install 1.0.0 formally first
+            await using (var initStream = File.OpenRead(pkg10))
+            {
+                await installer.InstallAsync(initStream, ["notifications.send"], false, 1L, "admin");
+            }
+
+            // Same capabilities -> upgrades to 1.1.0 and preserves grant
+            var (okCode, okMessage) = await Harbor.Kernel.Program.ExecuteMaintenanceUpgradeAsync(c, installer, log, pkg11);
+            Assert.Equal(0, okCode);
+            Assert.Contains("1.0.0 -> 1.1.0", okMessage);
+            var activeVer = await c.QuerySingleOrDefaultAsync(
+                "SELECT active_version FROM installed_apps WHERE app_id='demo-maint-app'",
+                r => r.GetString(0));
+            Assert.Equal("1.1.0", activeVer);
+
+            var grants = await c.QueryListAsync(
+                "SELECT capability FROM app_capability_grants WHERE app_id='demo-maint-app'",
+                r => r.GetString(0));
+            Assert.Equal(["notifications.send"], grants);
+
+            // Expanded capabilities -> strictly refused with exit code 3
+            var (refusedCode, refusedMessage) = await Harbor.Kernel.Program.ExecuteMaintenanceUpgradeAsync(c, installer, log, pkg12Expanded);
+            Assert.Equal(3, refusedCode);
+            Assert.Contains("host.exec", refusedMessage);
+            var unchangedVer = await c.QuerySingleOrDefaultAsync(
+                "SELECT active_version FROM installed_apps WHERE app_id='demo-maint-app'",
+                r => r.GetString(0));
+            Assert.Equal("1.1.0", unchangedVer);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
             }
         }
     }

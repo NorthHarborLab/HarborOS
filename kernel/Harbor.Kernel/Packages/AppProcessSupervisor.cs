@@ -221,7 +221,7 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
     }
 
     /// <summary>
-    /// 根据生效版本启动子进程并在就绪前允许其调用内核
+    /// 根据生效版本启动子进程并在就绪前允许其调用内核, 若用户态作用域不可用则自动降级为 nice 软限额重试一次
     /// </summary>
     /// <param name="appId">软件标识</param>
     /// <param name="ct">取消信号</param>
@@ -243,7 +243,39 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
             throw new InvalidOperationException("Application backend unavailable");
         }
 
-        var exe = ResolveExecutable(row.Server, spec.Entrypoint);
+        try
+        {
+            return await LaunchCoreAsync(appId, row.Version, row.Server, spec, forceSystemdScope: null, ct).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException ex) when (
+            !ct.IsCancellationRequested &&
+            OperatingSystem.IsLinux() &&
+            ResolveQuotaEnforcementMode(spec) == "systemd-cgroup-v2")
+        {
+            logger.LogWarning(ex, "systemd-run scope launch failed for {AppId}; falling back to nice-soft-limit", appId);
+            return await LaunchCoreAsync(appId, row.Version, row.Server, spec, forceSystemdScope: false, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// 执行单个应用后端子进程的启动, 环境变量隔离与套接字就绪探测
+    /// </summary>
+    /// <param name="appId">软件标识</param>
+    /// <param name="version">生效版本号</param>
+    /// <param name="serverDir">私有服务端目录</param>
+    /// <param name="spec">清单声明的后端运行规格</param>
+    /// <param name="forceSystemdScope">可选测试或回退开关</param>
+    /// <param name="ct">取消信号</param>
+    /// <returns>就绪快照</returns>
+    private async Task<RunningAppSession> LaunchCoreAsync(
+        string appId,
+        string version,
+        string serverDir,
+        HarborAppBackendSpec spec,
+        bool? forceSystemdScope,
+        CancellationToken ct)
+    {
+        var exe = ResolveExecutable(serverDir, spec.Entrypoint);
         var sockets = Directory.CreateDirectory(Path.Combine(options.RuntimeSocketsDirectory, "apps"));
         var socket = Path.Combine(sockets.FullName, appId + ".sock");
         var data = Directory.CreateDirectory(Path.Combine(options.AppDataRootDirectory, appId));
@@ -264,7 +296,7 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
             WorkingDirectory = data.FullName, UseShellExecute = false,
             RedirectStandardOutput = true, RedirectStandardError = true
         };
-        var quotaMode = ConfigureResourceQuotaStartInfo(start, exe, spec);
+        var quotaMode = ConfigureResourceQuotaStartInfo(start, exe, spec, forceSystemdScope);
         var injectedEnv = new Dictionary<string, string>
         {
             [HarborAppHost.EnvAppSocket] = socket,
@@ -280,6 +312,7 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
 
         HostEnvironmentSanitizer.Sanitize(start, injectedEnv);
         StripSensitiveKernelEnvironment(start);
+        AttachUserScopeBusWithChildIsolation(start, exe, quotaMode);
 
         var client = new HttpClient(new SocketsHttpHandler
         {
@@ -293,7 +326,7 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
             {
                 ct.ThrowIfCancellationRequested();
                 var child = Process.Start(start) ?? throw new InvalidOperationException("Backend start failed");
-                entry = new Instance(child, new RunningAppSession(appId, row.Version, child.Id, socket,
+                entry = new Instance(child, new RunningAppSession(appId, version, child.Id, socket,
                     data.FullName, spec.IdleTimeoutSeconds, 0, Now), token, client) { Policy = spec };
                 instances.Add(appId, entry);
             }
@@ -349,6 +382,51 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
         {
             await RemoveAsync(appId);
             throw;
+        }
+    }
+
+    /// <summary>
+    /// 为非 root 的 systemd-run --user --scope 注入用户总线变量并在进入子进程前立即剥离
+    /// </summary>
+    /// <param name="start">待启动的进程信息</param>
+    /// <param name="exe">真实应用可执行文件绝对路径</param>
+    /// <param name="quotaMode">当前资源限额模式标识</param>
+    private static void AttachUserScopeBusWithChildIsolation(ProcessStartInfo start, string exe, string quotaMode)
+    {
+        if (!OperatingSystem.IsLinux() ||
+            !string.Equals(quotaMode, "systemd-cgroup-v2", StringComparison.Ordinal) ||
+            LinuxPeerCredentials.GetCurrentEffectiveUid() == 0)
+        {
+            return;
+        }
+
+        var runtimeDir = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");
+        if (string.IsNullOrWhiteSpace(runtimeDir))
+        {
+            runtimeDir = $"/run/user/{LinuxPeerCredentials.GetCurrentEffectiveUid()}";
+        }
+
+        start.Environment["XDG_RUNTIME_DIR"] = runtimeDir;
+        var busPath = Path.Combine(runtimeDir, "bus");
+        if (File.Exists(busPath))
+        {
+            start.Environment["DBUS_SESSION_BUS_ADDRESS"] = $"unix:path={busPath}";
+        }
+
+        var argCount = start.ArgumentList.Count;
+        if (File.Exists("/usr/bin/env") &&
+            argCount >= 2 &&
+            string.Equals(start.ArgumentList[argCount - 2], "--", StringComparison.Ordinal) &&
+            string.Equals(start.ArgumentList[argCount - 1], exe, StringComparison.Ordinal))
+        {
+            start.ArgumentList.RemoveAt(argCount - 1);
+            start.ArgumentList.Add("/usr/bin/env");
+            start.ArgumentList.Add("-u");
+            start.ArgumentList.Add("XDG_RUNTIME_DIR");
+            start.ArgumentList.Add("-u");
+            start.ArgumentList.Add("DBUS_SESSION_BUS_ADDRESS");
+            start.ArgumentList.Add("--");
+            start.ArgumentList.Add(exe);
         }
     }
 

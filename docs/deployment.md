@@ -73,6 +73,8 @@ journalctl -u harbor-host-agent -u harbor-kernel -n 50 --no-pager
 - 内核启动自动执行增量迁移 `Core 0022`（`governance_forge_builds`），挂载 `/api/governance/forge/*` 与 `GET /api/governance/audit/dissent`。生产部署需同步放置 `scripts/verify/forge-sandbox-verify.sh` 至 `/opt/harbor/os/scripts/verify/forge-sandbox-verify.sh`（支持 `--stage-out` 导出未签名构建产物，私钥始终留于沙箱外）。
 - 端侧通用中文文本向量模型通过 `bash scripts/inference/prepare-bge-small-zh.sh /var/lib/harbor-os/models/bge-small-zh-v1.5` 外置装配（MIT 许可 `Xenova/bge-small-zh-v1.5`，固定提交与 SHA-256 校验，零 Python 依赖）；**严禁将模型权重纳入 Git 仓库**。
 - `harbor-agent 1.5.0` 上架至 `/var/lib/harbor-os/package-repo/` 后刷新 `index.json`，保持已安装的 `harbor-photos 0.8.0` / `harbor-agent 1.1.0` 与现有授权不变。
+- 非 root 内核服务通过 `AppProcessSupervisor` 启动声明了配额的常驻后端时，会为 `systemd-run --user --scope` 临时提供用户总线地址并在子进程入口立即剥离；无活跃用户会话时自动降级为 `nice -n 10` 软限额。
+- 停机维护窗口中如需升级权限未扩大的已安装应用，可先停止 `harbor-kernel.service`，再以内核账号运行 `harbor-kernel --upgrade-installed-package <已签名.hpkg>`（请求新增能力时返回退出码 `3` 并拒绝自动授权，必须改由软件中心人工逐项审批），完成后重启服务。
 
 ## 回退与灾难恢复
 
