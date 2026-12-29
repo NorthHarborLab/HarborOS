@@ -199,6 +199,7 @@ public static class KernelApplication
             ConfigurePipeline(app, options, coreDb, ticketStore, keys);
             CoreApi.Map(app, coreDb, keys, options, resolvedBridge);
             CoreApi.MapGovernance(app, coreDb, keys, options, resolvedBridge);
+            CoreApi.MapForgeGovernance(app, coreDb, keys, options, resolvedBridge);
             CoreApi.MapCompanionAndDelegations(app, coreDb, keys, options, resolvedBridge);
             CoreApi.MapSystemEvents(app, coreDb, keys, options, resolvedBridge);
             app.MapFallback("/{**path}", context => ServeShell(context, options.WebRootDirectory));

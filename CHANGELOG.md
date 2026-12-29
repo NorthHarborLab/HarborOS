@@ -9,6 +9,16 @@
 - **本地软件源**：上架 `harbor-photos 0.8.1` 与 `harbor-agent 1.4.0`，保留既有已安装版本与授权，由管理员在软件中心按需升级与逐项审批。
 - **SDK 制品**：`Harbor.AppSdk 0.2.0-dev.5`、`Harbor.Inference 0.1.0-dev.3`，`@harbor/desktop-sdk` 保持 `1.1.0-dev.3` 字节不变。
 
+### Wave 2 收口（主脑开发前全量前置闭环）
+
+- **System Pulse AI 预算与配额只读汇总**：`Harbor.AppSdk` 升级为 `0.2.0-dev.6`（`@harbor/desktop-sdk` 保持 `1.1.0-dev.3` 字节不变），新增 `GET /sdk/v1/ai/budget-summary` 与只读 MCP 工具 `ai.quota`（`AllowBackgroundRead: true`，静态工具目录增至 34 项），非阻塞返回当日预算使用量、未核对调用计数及本机 CLI 配额缓存快照。
+- **治理中心三项闭环与 Forge 页签**：新增 `GET /api/governance/audit/dissent`、`GovernanceService.EvaluateUlyssesBreakGlass`（强制管理员、有效 Sudo、>=40 字且 >=10 不同字符的理由及 `BREAK-GLASS:<id>` 确认码）及 `Core/0022_forge_builds.sql`（`/api/governance/forge/{verify,builds,builds/{id}/sign-and-install,builds/{id}/rollback}`）。`GovernanceCenterModal.vue` 补齐 AI 待核对直结、异议记录浏览/提交、180s 冷静期应急旁路仪式与微应用工厂沙箱外签名安装/回滚页签。
+- **Harbor Agent 1.5.0 受控派工工作树与返工对比**：升级 `apps/harbor-agent/server/Dispatch.cs`，支持后台真实执行 `read-only-analysis`（`plan` 模式）与 `isolated-worktree`（`git worktree add -b harbor-dispatch/{taskId}`，绝不修改主工作分支）、Diff 遥测采集与 `GET /dispatch/tasks/{id}/rework` 对比接口；`SdkMcpAgentDispatch.cs` 同步扩充白名单投影字段。
+- **端侧 CPU 中文 ONNX 向量运行时**：新增零 Python `scripts/inference/text-embedding-worker.mjs` 与 `scripts/inference/prepare-bge-small-zh.sh`，支持将 MIT 许可的 `BAAI/bge-small-zh-v1.5`（512 维，固定提交与 SHA-256 校验）外置装配至 `/var/lib/harbor-os/models/bge-small-zh-v1.5/` 并经 `LocalTextEmbeddingEngine` 通过真实中文语义相似度校验（权重不入库）。
+- **伴生浮层富卡片与拖拽引用**：`MicaOverlayHost.vue` 支持安全解析 `actionPayloadJson` 渲染相对路径照片预览网格与代码 Diff/沙箱校验回执富卡片，并新增拖拽引用目标区与可移除芯片。
+- **Playwright E2E 与沙箱导出**：迁移 `web/tests/notifications.spec.ts` 至当前 `/api/desktop/inbox*` 契约并新增 `web/tests/governance-and-companion.spec.ts`；`scripts/verify/forge-sandbox-verify.sh` 新增 `--stage-out` 导出未签名产物供沙箱外签名。
+- **本地软件源**：上架 `harbor-agent 1.5.0` 并刷新 `/var/lib/harbor-os/package-repo/index.json`，保留既有已安装应用版本与授权不变。
+
 ### 新增
 
 - **资源调度与进程树硬限制**：`TidalExecutionGate` 增加分段抢占计时与活跃监控间隔自适应（移除跨 `await` 线程优先级改动），七组 `TidalBenchmarks` 全部达标（前台退化比 `0.967–1.081 ≤ 1.10`）。`AppProcessSupervisor` 支持 `MaxTasks` / `LowPriorityCpuWeight` 与 `MemorySwapMax=0`（无 cgroup 退化为 `/usr/bin/nice -n 10`）；`Harbor.Inference 0.1.0-dev.3` 新增 `ProcessTreeResourceMonitor`、高水位空闲驱逐与 `ExecuteTransientCommandAsync`；`harbor-photos 0.8.1` 声明 `maxMemoryMb=1536` / `cpuQuotaPercent=200` / `maxTasks=96` / `lowPriorityCpuWeight=25`。

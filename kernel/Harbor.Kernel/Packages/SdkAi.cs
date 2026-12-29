@@ -735,4 +735,146 @@ public sealed partial class KernelSdkSocketHost
 
         return Path.GetFullPath(candidate);
     }
+
+    /// <summary>
+    /// 聚合指定应用与账号的当日 AI 预算使用量, 在途并发与非阻塞 CLI 配额缓存摘要
+    /// </summary>
+    /// <param name="appId">调用应用标识</param>
+    /// <param name="accountId">归属账号标识</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>脱敏后的只读预算与配额摘要</returns>
+    internal async Task<HarborSdkAiBudgetSummaryResponse> BuildAiBudgetSummaryAsync(
+        string appId,
+        long accountId,
+        CancellationToken ct = default)
+    {
+        var nowUtc = DateTimeOffset.UtcNow;
+        var utcDayStartMs = new DateTimeOffset(nowUtc.UtcDateTime.Date, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        var candidateScopes = new List<string> { "global", $"app:{appId}" };
+        if (accountId > 0)
+        {
+            candidateScopes.Add($"account:{accountId.ToString(CultureInfo.InvariantCulture)}");
+        }
+
+        var scopeSummaries = new List<HarborSdkAiBudgetScopeSummary>(candidateScopes.Count);
+        foreach (var scopeKey in candidateScopes)
+        {
+            var policy = await opsDb.QuerySingleOrDefaultAsync("""
+                SELECT scope_key, daily_limit_usd, max_output_tokens, max_concurrency, updated_at_ms
+                FROM ai_budget_policies
+                WHERE scope_key = $scope;
+                """, r => new AiBudgetPolicyRecord(
+                    r.GetString(0),
+                    r.GetString(1),
+                    r.GetInt32(2),
+                    r.GetInt32(3),
+                    r.GetInt64(4)),
+                p => p.AddWithValue("$scope", scopeKey),
+                ct).ConfigureAwait(false);
+            if (policy is null)
+            {
+                continue;
+            }
+
+            var costs = await aiDb.QueryListAsync("""
+                SELECT cost_decimal FROM ai_invocations
+                WHERE created_at_ms >= $start
+                  AND status IN ('success','reserved','unconfirmed')
+                  AND ($scope='global' OR $scope=caller_source OR $scope='account:'||account_id)
+                """, row => row.GetString(0), p =>
+            {
+                p.AddWithValue("$start", utcDayStartMs);
+                p.AddWithValue("$scope", scopeKey);
+            }, ct).ConfigureAwait(false);
+            var spent = SumDecimalStrings(costs);
+            var limit = ParseDecimalSafe(policy.DailyLimitUsd);
+            var remaining = Math.Max(0m, limit - spent);
+            var active = activeAiConcurrency.TryGetValue(scopeKey, out var count) ? Math.Max(0, count) : 0;
+            scopeSummaries.Add(new HarborSdkAiBudgetScopeSummary(
+                scopeKey,
+                limit.ToString("0.######", CultureInfo.InvariantCulture),
+                spent.ToString("0.######", CultureInfo.InvariantCulture),
+                remaining.ToString("0.######", CultureInfo.InvariantCulture),
+                policy.MaxOutputTokens,
+                policy.MaxConcurrency,
+                active));
+        }
+
+        var globalCosts = await aiDb.QueryListAsync("""
+            SELECT cost_decimal FROM ai_invocations
+            WHERE created_at_ms >= $start
+              AND status IN ('success','reserved','unconfirmed')
+            """, row => row.GetString(0), p => p.AddWithValue("$start", utcDayStartMs), ct).ConfigureAwait(false);
+        var globalSpent = SumDecimalStrings(globalCosts);
+
+        var unconfirmedCount = (int)await aiDb.QueryScalarInt64Async(
+            "SELECT count(*) FROM ai_invocations WHERE status = 'unconfirmed';",
+            cancellationToken: ct).ConfigureAwait(false);
+
+        var cliQuotas = new List<HarborSdkAiCliQuotaEntry>();
+        if (aiCli is not null)
+        {
+            foreach (var entry in aiCli.GetCachedQuotasSnapshot())
+            {
+                var windows = entry.Quotas
+                    .Select(w => new HarborSdkAiCliQuotaWindow(w.Label, w.RemainingPercent, w.ResetsAt))
+                    .ToArray();
+                cliQuotas.Add(new HarborSdkAiCliQuotaEntry(
+                    entry.Engine,
+                    entry.Available,
+                    entry.LoginRequired,
+                    entry.AccountType,
+                    windows));
+            }
+        }
+
+        return new HarborSdkAiBudgetSummaryResponse(
+            nowUtc.ToUnixTimeMilliseconds(),
+            globalSpent.ToString("0.######", CultureInfo.InvariantCulture),
+            unconfirmedCount,
+            scopeSummaries,
+            cliQuotas);
+    }
+
+    /// <summary>
+    /// 响应 /sdk/v1/ai/budget-summary 请求并返回脱敏预算与配额摘要
+    /// </summary>
+    /// <param name="ctx">当前请求上下文</param>
+    /// <param name="identity">调用应用身份</param>
+    /// <returns>JSON 汇总响应</returns>
+    private async Task<IResult> GetAiBudgetSummaryAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    {
+        var accountId = supervisor.ResolveAttributionAccountId(identity.AppId, ctx.Request.Headers);
+        if (!await CanUseScopedSdkAsync(ctx, identity.AppId, accountId, "ai.invoke").ConfigureAwait(false))
+        {
+            return Error(ctx, 403, "access_denied");
+        }
+
+        var summary = await BuildAiBudgetSummaryAsync(identity.AppId, accountId, ctx.RequestAborted).ConfigureAwait(false);
+        return Results.Json(summary, Sdk.HarborSdkAiBudgetSummaryResponse);
+    }
+
+    /// <summary>
+    /// 安全累加一组十进制金额字符串
+    /// </summary>
+    /// <param name="values">十进制字符串列表</param>
+    /// <returns>累加结果</returns>
+    private static decimal SumDecimalStrings(IEnumerable<string> values)
+    {
+        var total = 0m;
+        foreach (var raw in values)
+        {
+            total += ParseDecimalSafe(raw);
+        }
+
+        return total;
+    }
+
+    /// <summary>
+    /// 按不变区域安全解析十进制金额文本
+    /// </summary>
+    /// <param name="raw">原始文本</param>
+    /// <returns>解析值, 无效时返回零</returns>
+    private static decimal ParseDecimalSafe(string? raw) =>
+        decimal.TryParse(raw, NumberStyles.Number, CultureInfo.InvariantCulture, out var parsed) ? parsed : 0m;
 }

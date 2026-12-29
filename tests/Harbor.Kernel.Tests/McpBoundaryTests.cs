@@ -149,11 +149,14 @@ public sealed partial class KernelBusMcpAndSdkTests
     [Fact]
     public void McpCatalogRejectsExtraneousFieldsAndPreservesArrayOrder()
     {
-        Assert.Equal(33, McpToolCatalog.Entries.Select(t => t.Name).Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(34, McpToolCatalog.Entries.Select(t => t.Name).Distinct(StringComparer.Ordinal).Count());
         Assert.NotNull(McpToolCatalog.Find("agent.tasks.create"));
         Assert.True(McpToolCatalog.Find("agent.tasks.status")!.AllowBackgroundRead);
         Assert.False(McpToolCatalog.Find("agent.tasks.create")!.AllowBackgroundRead);
         Assert.NotNull(McpToolCatalog.Find("agent.tasks.cancel"));
+        Assert.NotNull(McpToolCatalog.Find("ai.quota"));
+        Assert.True(McpToolCatalog.Find("ai.quota")!.AllowBackgroundRead);
+        Assert.True(McpToolCatalog.Find("ai.quota")!.Reusable);
         Assert.Null(McpToolCatalog.Find("*"));
         foreach (var tool in McpToolCatalog.Entries)
         {

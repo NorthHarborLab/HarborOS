@@ -11,6 +11,37 @@ import type {
   CompanionProposalDto,
 } from "../features/companion/types";
 
+interface PhotoPreviewItem {
+  id: string;
+  title: string;
+  thumbnailUrl: string;
+  takenAt?: string;
+}
+
+interface DiffReceiptPayload {
+  cardType: "diff";
+  title?: string;
+  workspaceId?: string;
+  baseCommit?: string;
+  changedFilesCount?: number;
+  insertions?: number;
+  deletions?: number;
+  diffStat?: string;
+  sandboxVerified?: boolean;
+}
+
+interface PhotosCardPayload {
+  cardType: "photos";
+  items: PhotoPreviewItem[];
+}
+
+export interface OverlayReferenceChip {
+  id: string;
+  kind: "file" | "window" | "text";
+  label: string;
+  path?: string;
+}
+
 const props = defineProps<{
   open: boolean;
   pinned: boolean;
@@ -29,7 +60,131 @@ const emit = defineEmits<{
   "open-governance": [];
   "decide-proposal": [proposalId: string, decision: CompanionProposalDecision];
   "arrange-proposal": [proposal: CompanionProposalDto];
+  "attach-references": [references: OverlayReferenceChip[]];
 }>();
+
+const isDragOver = ref(false);
+const attachedRefs = ref<OverlayReferenceChip[]>([]);
+
+function isSafePreviewUrl(raw: unknown): raw is string {
+  return (
+    typeof raw === "string" &&
+    (raw.startsWith("/api/") || raw.startsWith("/packages/")) &&
+    !raw.includes("..")
+  );
+}
+
+function parseRichCard(
+  proposal: CompanionProposalDto,
+): PhotosCardPayload | DiffReceiptPayload | null {
+  if (!proposal.actionPayloadJson) return null;
+  try {
+    const parsed = JSON.parse(proposal.actionPayloadJson) as Record<string, unknown>;
+    if (parsed.cardType === "photos" && Array.isArray(parsed.items)) {
+      const items: PhotoPreviewItem[] = [];
+      for (const entry of parsed.items) {
+        if (!entry || typeof entry !== "object") continue;
+        const obj = entry as Record<string, unknown>;
+        if (!isSafePreviewUrl(obj.thumbnailUrl)) continue;
+        items.push({
+          id: typeof obj.id === "string" ? obj.id : obj.thumbnailUrl,
+          title: typeof obj.title === "string" ? obj.title : "",
+          thumbnailUrl: obj.thumbnailUrl,
+          takenAt: typeof obj.takenAt === "string" ? obj.takenAt : undefined,
+        });
+        if (items.length >= 6) break;
+      }
+      return items.length > 0 ? { cardType: "photos", items } : null;
+    }
+    if (parsed.cardType === "diff") {
+      return {
+        cardType: "diff",
+        title: typeof parsed.title === "string" ? parsed.title : undefined,
+        workspaceId: typeof parsed.workspaceId === "string" ? parsed.workspaceId : undefined,
+        baseCommit: typeof parsed.baseCommit === "string" ? parsed.baseCommit : undefined,
+        changedFilesCount:
+          typeof parsed.changedFilesCount === "number" ? parsed.changedFilesCount : undefined,
+        insertions: typeof parsed.insertions === "number" ? parsed.insertions : undefined,
+        deletions: typeof parsed.deletions === "number" ? parsed.deletions : undefined,
+        diffStat: typeof parsed.diffStat === "string" ? parsed.diffStat : undefined,
+        sandboxVerified: parsed.sandboxVerified === true,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function onDragOver(event: DragEvent) {
+  event.preventDefault();
+  isDragOver.value = true;
+}
+
+function onDragLeave() {
+  isDragOver.value = false;
+}
+
+function onDrop(event: DragEvent) {
+  event.preventDefault();
+  isDragOver.value = false;
+  const dt = event.dataTransfer;
+  if (!dt) return;
+  const added: OverlayReferenceChip[] = [];
+  const rawHarbor = dt.getData("application/x-harbor-ref");
+  if (rawHarbor) {
+    try {
+      const parsed = JSON.parse(rawHarbor) as Record<string, unknown>;
+      const kind =
+        parsed.kind === "file" || parsed.kind === "window" || parsed.kind === "text"
+          ? parsed.kind
+          : "text";
+      const label = typeof parsed.label === "string" ? parsed.label.trim() : "";
+      if (label) {
+        added.push({
+          id: typeof parsed.id === "string" ? parsed.id : `${kind}:${label}`,
+          kind,
+          label,
+          path: typeof parsed.path === "string" ? parsed.path : undefined,
+        });
+      }
+    } catch {
+      // Ignore malformed custom drop payloads.
+    }
+  } else if (dt.files && dt.files.length > 0) {
+    for (const file of Array.from(dt.files).slice(0, 5)) {
+      added.push({
+        id: `file:${file.name}`,
+        kind: "file",
+        label: file.name,
+      });
+    }
+  } else {
+    const text = dt.getData("text/plain").trim();
+    if (text) {
+      added.push({
+        id: `text:${text.slice(0, 32)}`,
+        kind: "text",
+        label: text.slice(0, 64),
+      });
+    }
+  }
+  if (added.length > 0) {
+    const next = [...attachedRefs.value];
+    for (const chip of added) {
+      if (!next.some((existing) => existing.id === chip.id)) {
+        next.push(chip);
+      }
+    }
+    attachedRefs.value = next;
+    emit("attach-references", next);
+  }
+}
+
+function removeRefChip(id: string) {
+  attachedRefs.value = attachedRefs.value.filter((chip) => chip.id !== id);
+  emit("attach-references", attachedRefs.value);
+}
 
 const panelRef = ref<HTMLElement>();
 const motion = useMotion();
@@ -244,6 +399,58 @@ onBeforeUnmount(() => {
                 <span class="proposal-kind">{{ proposal.kind }}</span>
               </div>
               <p class="proposal-summary">{{ proposal.summary }}</p>
+              <div
+                v-if="parseRichCard(proposal)?.cardType === 'photos'"
+                class="proposal-rich-photos"
+                data-testid="proposal-rich-photos"
+              >
+                <span class="rich-card-label">{{ govLabels.richPhotosTitle }}</span>
+                <div class="photo-grid">
+                  <figure
+                    v-for="photo in (parseRichCard(proposal) as PhotosCardPayload).items"
+                    :key="photo.id"
+                    class="photo-tile"
+                  >
+                    <img :src="photo.thumbnailUrl" :alt="photo.title" loading="lazy" />
+                  </figure>
+                </div>
+              </div>
+              <div
+                v-else-if="parseRichCard(proposal)?.cardType === 'diff'"
+                class="proposal-rich-diff"
+                data-testid="proposal-rich-diff"
+              >
+                <div class="rich-diff-head">
+                  <span class="rich-card-label">
+                    {{ (parseRichCard(proposal) as DiffReceiptPayload).title || govLabels.richDiffTitle }}
+                  </span>
+                  <span
+                    class="rich-diff-badge"
+                    :class="(parseRichCard(proposal) as DiffReceiptPayload).sandboxVerified ? 'is-ok' : 'is-warn'"
+                  >
+                    {{
+                      (parseRichCard(proposal) as DiffReceiptPayload).sandboxVerified
+                        ? govLabels.richDiffVerified
+                        : govLabels.richDiffUnverified
+                    }}
+                  </span>
+                </div>
+                <div class="rich-diff-meta">
+                  <span v-if="(parseRichCard(proposal) as DiffReceiptPayload).baseCommit">
+                    {{ (parseRichCard(proposal) as DiffReceiptPayload).baseCommit?.slice(0, 8) }}
+                  </span>
+                  <span v-if="typeof (parseRichCard(proposal) as DiffReceiptPayload).changedFilesCount === 'number'">
+                    {{ (parseRichCard(proposal) as DiffReceiptPayload).changedFilesCount }}f
+                  </span>
+                  <span v-if="typeof (parseRichCard(proposal) as DiffReceiptPayload).insertions === 'number'" class="is-add">
+                    +{{ (parseRichCard(proposal) as DiffReceiptPayload).insertions }}
+                  </span>
+                  <span v-if="typeof (parseRichCard(proposal) as DiffReceiptPayload).deletions === 'number'" class="is-del">
+                    -{{ (parseRichCard(proposal) as DiffReceiptPayload).deletions }}
+                  </span>
+                </div>
+                <pre v-if="(parseRichCard(proposal) as DiffReceiptPayload).diffStat" class="rich-diff-stat">{{ (parseRichCard(proposal) as DiffReceiptPayload).diffStat }}</pre>
+              </div>
               <div class="proposal-actions">
                 <button
                   type="button"
@@ -280,6 +487,38 @@ onBeforeUnmount(() => {
                 </button>
               </div>
             </article>
+          </section>
+          <section
+            class="overlay-drop-zone"
+            :class="{ 'is-drag-over': isDragOver }"
+            data-testid="overlay-drop-zone"
+            @dragover="onDragOver"
+            @dragleave="onDragLeave"
+            @drop="onDrop"
+          >
+            <span class="drop-zone-label">
+              {{ isDragOver ? govLabels.dropZoneActive : govLabels.dropZoneLabel }}
+            </span>
+            <div v-if="attachedRefs.length > 0" class="ref-chip-list">
+              <span
+                v-for="chip in attachedRefs"
+                :key="chip.id"
+                class="ref-chip"
+                data-testid="overlay-ref-chip"
+              >
+                <span class="ref-chip-kind">{{ chip.kind }}</span>
+                <span class="ref-chip-label">{{ chip.label }}</span>
+                <button
+                  type="button"
+                  class="ref-chip-remove"
+                  :aria-label="govLabels.dropZoneRemove"
+                  :data-testid="`overlay-ref-remove-${chip.id}`"
+                  @click="removeRefChip(chip.id)"
+                >
+                  <X :size="10" />
+                </button>
+              </span>
+            </div>
           </section>
         </slot>
       </div>
@@ -527,6 +766,147 @@ onBeforeUnmount(() => {
   background: var(--accent);
   color: var(--on-accent);
   border-color: transparent;
+}
+.proposal-rich-photos,
+.proposal-rich-diff {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-muted);
+}
+.rich-card-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.photo-tile {
+  margin: 0;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--control);
+}
+.photo-tile img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.rich-diff-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.rich-diff-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+}
+.rich-diff-badge.is-ok {
+  background: var(--success-soft);
+  color: var(--success);
+}
+.rich-diff-badge.is-warn {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+.rich-diff-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.rich-diff-meta .is-add {
+  color: var(--success);
+}
+.rich-diff-meta .is-del {
+  color: var(--danger);
+}
+.rich-diff-stat {
+  margin: 0;
+  max-height: 88px;
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.overlay-drop-zone {
+  margin-top: 12px;
+  padding: 10px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.overlay-drop-zone.is-drag-over {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.drop-zone-label {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.ref-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ref-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--control);
+  color: var(--text);
+  font-size: 11px;
+}
+.ref-chip-kind {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--accent-text);
+}
+.ref-chip-label {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ref-chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.ref-chip-remove:hover {
+  background: var(--control-hover);
+  color: var(--text-strong);
 }
 @media (prefers-reduced-motion: reduce) {
   .overlay-icon-btn {

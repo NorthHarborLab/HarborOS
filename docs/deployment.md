@@ -68,6 +68,12 @@ journalctl -u harbor-host-agent -u harbor-kernel -n 50 --no-pager
 - 内核启动自动执行增量迁移：核心库 `Core 0021`（`background_app_delegations`）、运维库 `Ops 0013`–`0014`（`companion_states`、`companion_proposals`、`account_presence_states` 以及 `mcp_capability_tickets` 的 `parent_ticket_id` / `issuer_app_id`）。
 - 切换前须保留核心、运维、AI、密钥四库在线一致性快照与旧程序副本；`harbor-photos 0.8.1` 与 `harbor-agent 1.4.0` 仅上架至本地软件源，不自动覆盖已安装版本或授权。
 
+### Wave 2 增量（`Core 0022`, 端侧 ONNX 模型与 Forge 治理）
+
+- 内核启动自动执行增量迁移 `Core 0022`（`governance_forge_builds`），挂载 `/api/governance/forge/*` 与 `GET /api/governance/audit/dissent`。生产部署需同步放置 `scripts/verify/forge-sandbox-verify.sh` 至 `/opt/harbor/os/scripts/verify/forge-sandbox-verify.sh`（支持 `--stage-out` 导出未签名构建产物，私钥始终留于沙箱外）。
+- 端侧通用中文文本向量模型通过 `bash scripts/inference/prepare-bge-small-zh.sh /var/lib/harbor-os/models/bge-small-zh-v1.5` 外置装配（MIT 许可 `Xenova/bge-small-zh-v1.5`，固定提交与 SHA-256 校验，零 Python 依赖）；**严禁将模型权重纳入 Git 仓库**。
+- `harbor-agent 1.5.0` 上架至 `/var/lib/harbor-os/package-repo/` 后刷新 `index.json`，保持已安装的 `harbor-photos 0.8.0` / `harbor-agent 1.1.0` 与现有授权不变。
+
 ## 回退与灾难恢复
 
 服务未就绪、授权异常、数据不一致或关键包不能启动时停止扩大发布。限制新写入，保留故障现场、日志和当前快照。按以下情形处理。

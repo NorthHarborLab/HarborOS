@@ -132,6 +132,20 @@ public sealed partial class KernelSdkSocketHost
                 McpGovernanceAsync(ctx, identity, call, ct),
             "agent.tasks.create" or "agent.tasks.status" or "agent.tasks.cancel" =>
                 McpAgentDispatchAsync(ctx, identity, call, ct),
+            "ai.quota" => McpAiQuotaAsync(identity, call, ct),
             _ => throw new UnauthorizedAccessException()
         };
+
+    /// <summary>
+    /// 执行 ai.quota 只读 MCP 工具并返回脱敏后的 AI 预算与 CLI 配额摘要 JSON
+    /// </summary>
+    /// <param name="identity">已认证调用应用身份</param>
+    /// <param name="call">已核验的只读工具调用上下文</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>源生成序列化的预算摘要 JSON</returns>
+    private async Task<string> McpAiQuotaAsync(HarborSdkContextResponse identity, McpToolCall call, CancellationToken ct)
+    {
+        var summary = await BuildAiBudgetSummaryAsync(identity.AppId, call.Account, ct).ConfigureAwait(false);
+        return JsonSerializer.Serialize(summary, Sdk.HarborSdkAiBudgetSummaryResponse);
+    }
 }

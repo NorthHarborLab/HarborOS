@@ -65,6 +65,8 @@ internal sealed partial class CoreApi
 
         routes.MapGet("/audit/verify", Invoke(api =>
             api.WithAccess("system-audit", () => api.VerifyAuditChain())));
+        routes.MapGet("/audit/dissent", Invoke(api =>
+            api.WithAccess(null, () => api.ListDissents())));
         routes.MapPost("/audit/dissent", Invoke(api =>
             api.WithAccess(null, async () => await api.RecordDissent(await api.Read(KernelJsonContext.Default.RecordDissentRequest)))));
 
@@ -100,7 +102,7 @@ internal sealed partial class CoreApi
     /// <returns>治理服务实例</returns>
     private GovernanceService Governance =>
         context.RequestServices.GetService<GovernanceService>() ??
-        new GovernanceService(db, Audit);
+        new GovernanceService(db, Audit, breakGlassPredicate: GovernanceService.EvaluateUlyssesBreakGlass);
 
     /// <summary>
     /// 当前客户端 IP 文本
@@ -686,6 +688,21 @@ internal sealed partial class CoreApi
 
         var result = await Audit.VerifyChainAsync(month, Ct);
         return Results.Json(result, KernelJsonContext.Default.AuditChainVerificationResult);
+    }
+
+    /// <summary>
+    /// 只读查询近期不可变异议意见审计记录
+    /// </summary>
+    /// <returns>异议意见列表响应</returns>
+    private async Task<IResult> ListDissents()
+    {
+        var items = await Audit.QueryByEntryKindAsync(
+            RollingAuditStore.EntryKindDissentingOpinion,
+            Number("limit", 50, 200),
+            Ct);
+        return Results.Json(
+            new DissentingOpinionListResponse(items),
+            KernelJsonContext.Default.DissentingOpinionListResponse);
     }
 
     /// <summary>

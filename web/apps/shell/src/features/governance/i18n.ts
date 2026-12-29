@@ -13,6 +13,7 @@ export interface GovernanceLabels {
   navUnresolved: string;
   navDelegations: string;
   navTimeLocks: string;
+  navForge: string;
   taskbarButton: string;
   commandTitle: string;
   commandDetail: string;
@@ -34,6 +35,9 @@ export interface GovernanceLabels {
   journalTitle: string;
   aiLedgerTitle: string;
   aiSettleHint: string;
+  aiSettleBtn: string;
+  aiSettleCostPlaceholder: string;
+  aiSettleCostInvalid: string;
   delegationGrantTitle: string;
   delegationAppPlaceholder: string;
   delegationScopesPlaceholder: string;
@@ -49,11 +53,42 @@ export interface GovernanceLabels {
   auditVerifyBtn: string;
   auditValid: string;
   auditInvalid: string;
+  dissentTitle: string;
+  dissentEmpty: string;
+  dissentTargetPlaceholder: string;
+  dissentSummaryPlaceholder: string;
+  dissentDetailPlaceholder: string;
+  dissentSubmit: string;
+  breakGlassOpen: string;
+  breakGlassClose: string;
+  breakGlassTitle: string;
+  breakGlassCountdown: string;
+  breakGlassReady: string;
+  breakGlassTokenPlaceholder: string;
+  breakGlassCodePlaceholder: string;
+  breakGlassReasonPlaceholder: string;
+  breakGlassReasonHint: string;
+  breakGlassSubmit: string;
+  forgeTitle: string;
+  forgeSourcePlaceholder: string;
+  forgeVerifyBtn: string;
+  forgeEmpty: string;
+  forgeSignInstallBtn: string;
+  forgeRollbackBtn: string;
+  forgeTicketLabel: string;
+  forgeShaLabel: string;
   overlayPendingShortcut: string;
   proposalAccept: string;
   proposalArrange: string;
   proposalReject: string;
   proposalGround: string;
+  richPhotosTitle: string;
+  richDiffTitle: string;
+  richDiffVerified: string;
+  richDiffUnverified: string;
+  dropZoneLabel: string;
+  dropZoneActive: string;
+  dropZoneRemove: string;
   statusMap: Record<string, string>;
   actionDone: string;
   actionError: string;
@@ -74,6 +109,7 @@ const zhCN: GovernanceLabels = {
   navUnresolved: "未决与恢复",
   navDelegations: "后台只读委托",
   navTimeLocks: "时间锁与审计",
+  navForge: "应用工厂",
   taskbarButton: "治理与审批中心",
   commandTitle: "治理与审批中心",
   commandDetail: "查看待批操作、核对未知结果与管理后台委托",
@@ -94,7 +130,10 @@ const zhCN: GovernanceLabels = {
   digestLabel: "输入摘要",
   journalTitle: "状态日志",
   aiLedgerTitle: "未核销 AI 调用账单",
-  aiSettleHint: "已派发的调用不会自动退款，请结合上游账单人工确认。",
+  aiSettleHint: "已派发的调用不会自动退款，请结合上游账单人工确认（填 0 表示未扣费）。",
+  aiSettleBtn: "结算",
+  aiSettleCostPlaceholder: "实际金额",
+  aiSettleCostInvalid: "请输入大于或等于 0 的金额。",
   delegationGrantTitle: "授予或更新后台只读委托",
   delegationAppPlaceholder: "应用 ID（例如 harbor-mind）",
   delegationScopesPlaceholder: "范围（逗号分隔，例如 read.host,read.tasks）",
@@ -110,11 +149,42 @@ const zhCN: GovernanceLabels = {
   auditVerifyBtn: "校验本月哈希链",
   auditValid: "审计哈希链完整无篡改",
   auditInvalid: "检测到审计链异常",
+  dissentTitle: "不可变异议意见",
+  dissentEmpty: "当前暂无异议意见记录。",
+  dissentTargetPlaceholder: "目标标识（例如 pkg:demo）",
+  dissentSummaryPlaceholder: "异议摘要",
+  dissentDetailPlaceholder: "详细依据与风险说明",
+  dissentSubmit: "记录异议",
+  breakGlassOpen: "应急旁路",
+  breakGlassClose: "收起",
+  breakGlassTitle: "Ulysses 应急旁路仪式（需 180 秒冷静期与管理员 Sudo）",
+  breakGlassCountdown: "冷静期倒计时：{s} 秒",
+  breakGlassReady: "倒计时已结束，确认无误后可提交旁路核销。",
+  breakGlassTokenPlaceholder: "输入一次性挑战令牌",
+  breakGlassCodePlaceholder: "输入确认码：{code}",
+  breakGlassReasonPlaceholder: "填写应急理由与回滚方案（至少 40 个字符，含 10 个以上不同字符）",
+  breakGlassReasonHint: "当前有效字符 {n}/40，去重非空白字符 {d}/10",
+  breakGlassSubmit: "确认应急旁路核销",
+  forgeTitle: "微应用工厂（无网沙箱验证与沙箱外签名）",
+  forgeSourcePlaceholder: "输入待验证源码目录绝对路径",
+  forgeVerifyBtn: "无网验证构建",
+  forgeEmpty: "当前没有微应用工厂构建记录。",
+  forgeSignInstallBtn: "沙箱外签名并安装",
+  forgeRollbackBtn: "回滚版本",
+  forgeTicketLabel: "审批票据",
+  forgeShaLabel: "安装包摘要",
   overlayPendingShortcut: "待处理治理项",
   proposalAccept: "采纳",
   proposalArrange: "编排桌面",
   proposalReject: "忽略",
   proposalGround: "不再提示",
+  richPhotosTitle: "照片预览",
+  richDiffTitle: "代码变更回执",
+  richDiffVerified: "沙箱已校验",
+  richDiffUnverified: "待沙箱校验",
+  dropZoneLabel: "拖拽桌面文件或窗口至此作为引用",
+  dropZoneActive: "松开以添加引用",
+  dropZoneRemove: "移除引用",
   statusMap: {
     pending: "待审批",
     approved: "已批准",
@@ -128,7 +198,12 @@ const zhCN: GovernanceLabels = {
     manual: "人工接管",
     failed: "已失败",
     active: "冷静期中",
+    cooling_off: "冷静期中",
     consumed: "已核销",
+    verified_pending_approval: "待审批安装",
+    verify_failed: "验证失败",
+    installed: "已安装",
+    rolled_back: "已回滚",
   },
   actionDone: "操作已提交并记录审计。",
   actionError: "操作失败，请检查权限或刷新重试。",
@@ -149,6 +224,7 @@ const enUS: GovernanceLabels = {
   navUnresolved: "Unresolved & Recovery",
   navDelegations: "Background Delegations",
   navTimeLocks: "Time Locks & Audit",
+  navForge: "App Forge",
   taskbarButton: "Governance & Approvals",
   commandTitle: "Governance & Approvals",
   commandDetail: "Review pending approvals, reconcile unknown outcomes and manage delegations",
@@ -169,7 +245,10 @@ const enUS: GovernanceLabels = {
   digestLabel: "Digest",
   journalTitle: "Journal",
   aiLedgerTitle: "Unconfirmed AI Invocations",
-  aiSettleHint: "Dispatched provider charges are never automatically refunded; reconcile manually.",
+  aiSettleHint: "Dispatched provider charges are never automatically refunded; reconcile manually (enter 0 if unbilled).",
+  aiSettleBtn: "Settle",
+  aiSettleCostPlaceholder: "Final cost",
+  aiSettleCostInvalid: "Enter a non-negative amount.",
   delegationGrantTitle: "Grant or Update Background Read-Only Delegation",
   delegationAppPlaceholder: "App ID (e.g. harbor-mind)",
   delegationScopesPlaceholder: "Scopes (comma-separated, e.g. read.host,read.tasks)",
@@ -185,11 +264,42 @@ const enUS: GovernanceLabels = {
   auditVerifyBtn: "Verify Current Month",
   auditValid: "Audit hash chain verified",
   auditInvalid: "Audit chain anomaly detected",
+  dissentTitle: "Immutable Dissenting Opinions",
+  dissentEmpty: "No dissenting opinions recorded yet.",
+  dissentTargetPlaceholder: "Target (e.g. pkg:demo)",
+  dissentSummaryPlaceholder: "Summary",
+  dissentDetailPlaceholder: "Detailed rationale and risk assessment",
+  dissentSubmit: "Record Dissent",
+  breakGlassOpen: "Break-Glass",
+  breakGlassClose: "Collapse",
+  breakGlassTitle: "Ulysses Break-Glass Ceremony (180s hold + Admin Sudo)",
+  breakGlassCountdown: "Cooling-off hold: {s}s remaining",
+  breakGlassReady: "Hold elapsed. Review carefully before submitting.",
+  breakGlassTokenPlaceholder: "Enter one-time challenge token",
+  breakGlassCodePlaceholder: "Enter confirmation code: {code}",
+  breakGlassReasonPlaceholder: "State emergency rationale and rollback plan (>=40 chars, >=10 distinct)",
+  breakGlassReasonHint: "Length {n}/40, distinct non-whitespace {d}/10",
+  breakGlassSubmit: "Execute Break-Glass Override",
+  forgeTitle: "App Forge (Offline Sandbox Verify & Out-of-Sandbox Sign)",
+  forgeSourcePlaceholder: "Absolute source directory path",
+  forgeVerifyBtn: "Verify Offline",
+  forgeEmpty: "No app forge build records yet.",
+  forgeSignInstallBtn: "Sign & Install",
+  forgeRollbackBtn: "Rollback",
+  forgeTicketLabel: "Consent ticket",
+  forgeShaLabel: "Package SHA-256",
   overlayPendingShortcut: "Pending governance items",
   proposalAccept: "Accept",
   proposalArrange: "Arrange Desktop",
   proposalReject: "Dismiss",
   proposalGround: "Don't suggest again",
+  richPhotosTitle: "Photo Preview",
+  richDiffTitle: "Code Diff Receipt",
+  richDiffVerified: "Sandbox Verified",
+  richDiffUnverified: "Unverified",
+  dropZoneLabel: "Drop desktop files or windows here to reference",
+  dropZoneActive: "Release to attach reference",
+  dropZoneRemove: "Remove reference",
   statusMap: {
     pending: "Pending",
     approved: "Approved",
@@ -203,7 +313,12 @@ const enUS: GovernanceLabels = {
     manual: "Manual",
     failed: "Failed",
     active: "Cooling off",
+    cooling_off: "Cooling off",
     consumed: "Consumed",
+    verified_pending_approval: "Pending Approval",
+    verify_failed: "Verify Failed",
+    installed: "Installed",
+    rolled_back: "Rolled Back",
   },
   actionDone: "Operation recorded and audited.",
   actionError: "Operation failed. Check permissions or refresh.",

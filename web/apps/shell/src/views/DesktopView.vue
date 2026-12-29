@@ -934,6 +934,7 @@ const commandEntries = computed<CommandEntry[]>(() => {
       @open-governance="governance.openCenter()"
       @decide-proposal="(id, decision) => void desktop.decideProposal(id, decision)"
       @arrange-proposal="(proposal) => void desktop.arrangeProposal(proposal)"
+      @attach-references="() => undefined"
     />
     <GovernanceCenterModal :locale="auth.user?.preferredLocale" />
     <CommandPalette

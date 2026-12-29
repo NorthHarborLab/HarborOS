@@ -226,3 +226,13 @@ AI 库迁移 0005 持久记录向外部派发的边界。启动后仅释放确�
 - **`Harbor.McpBridge`**：独立零引用 Native AOT CLI（`harbor-mcp-bridge --socket <path>`），仅转发有长度上限（256 KiB）的 JSON-RPC 2.0 行帧，不接触内核套接字或任何凭据。
 - **受控派工与工具目录扩容**：静态 MCP 目录增至 33 项，新增 `agent.tasks.create`、`agent.tasks.status`（允许后台只读委托）与 `agent.tasks.cancel`，由 `harbor-agent 1.4.0` 的 `tasks` 服务（`/dispatch/tasks*`）按 `(owner, operationId)` 幂等执行。
 - **Forge 离线源构建验证**：`scripts/verify/forge-sandbox-verify.sh` 新增 `--build-source`、`--sdk-dir` 与 `--nuget-cache`，在 `bwrap --unshare-net`（隔离签名私钥与宿主机根目录）下执行 `--locked-mode` 离线还原、测试与 Native AOT 发布，并在报告 JSON 写入 `offlineBuild` 字段。
+
+## Wave 2 增量（`Harbor.AppSdk 0.2.0-dev.6` 与 `harbor-agent 1.5.0`）
+
+本轮保持 `@harbor/desktop-sdk` 为 `1.1.0-dev.3` 字节不变，仅导出 `Harbor.AppSdk 0.2.0-dev.6` NuGet 制品（详见 [ADR 0035](adr/0035-mind-prerequisites-wave2-pulse-worktree-onnx-forge.md)）：
+
+- **`GET /sdk/v1/ai/budget-summary`（`GetAiBudgetSummaryAsync`）**：需 `ai.invoke` 能力，返回 `HarborSdkAiBudgetSummaryResponse`（当日 UTC 已消费/预占/未核对金额、策略作用域与在途并发、以及非阻塞的本机 CLI 配额缓存快照 `CliQuotas`）。
+- **MCP 静态工具 `ai.quota`**：静态目录由 33 项增至 34 项；声明 `AllowBackgroundRead: true` 与 `Reusable: true`，严禁泄露私钥、token 或原始 prompt。
+- **Harbor Agent `1.5.0` `/dispatch/tasks` 闭环**：
+  - `POST /dispatch/tasks` 后台真实执行 `read-only-analysis`（`plan` 模式）或 `isolated-worktree`（创建 `harbor-dispatch/{taskId}` 分支工作树并登记为共享工作区，绝不写入主分支），采集 `baseCommit`、`worktreeBranch`、`changedFilesCount`、`insertions`、`deletions`、`diffStat` 与 `diffSummary`。
+  - 新增 `GET /dispatch/tasks/{id}/rework` 对比基准提交与当前隔离工作树状态；`SdkMcpAgentDispatch.cs` 白名单投影同步返回上述遥测字段。

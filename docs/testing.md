@@ -374,3 +374,21 @@ HARBOR_PHOTO_BENCHMARK=1 dotnet test apps/harbor-photos/tests -c Release --no-re
 [基准程序](../apps/harbor-photos/benchmarks/VectorBenchmarks.cs) 用种子 42 构造 768 维向量，输出原始向量编码摘要。逐次核对授权候选集、标量 Top-20 排名和分数。分别禁用缓存、使用 60 MiB 上限、使用每次查询前清空的 2 MiB 小缓存。每组先运行 3 次，再采样 30 次。首查只保证应用块池为空，不清操作系统页缓存。延迟以毫秒计，含可见清单映射、SQLite 查询和排序，不含文件扫描、IPC 和推理。分配量是测试进程的托管分配增量，RSS 为进程累计峰值，物理读取量取自 `/proc/self/io`。测试通过仅证明正确性与块池上限，耗时和分配量须另行对照预算。
 
 10 万候选、60 MiB 缓存组断言热查 P95 不超过 300 ms、托管分配 P95 不超过 16 MiB。基准不计入模型、桌面和跨包目录扫描时间。物理读数来自 Linux `/proc/self/io`，临时目录位于内存盘时不可据此推断冷盘延迟。
+
+## Wave 2 补充验收（Playwright 与真实中文 ONNX 向量）
+
+```bash
+# 端侧中文 ONNX 文本向量与 Wave 2 治理单测
+dotnet test tests/Harbor.Kernel.Tests/Harbor.Kernel.Tests.csproj -c Release \
+  --filter "FullyQualifiedName~LocalTextEmbeddingTests|FullyQualifiedName~Wave2GovernanceAndPulseTests"
+
+# 桌面通知中心与治理中心/伴生浮层 E2E
+cd web && HARBOR_TEST_CHROME=/usr/bin/google-chrome \
+  pnpm exec playwright test tests/notifications.spec.ts tests/governance-and-companion.spec.ts --workers=1
+
+# Forge 无网构建与未签名产物导出校验
+bash scripts/verify/forge-sandbox-verify.sh --build-source apps/harbor-devkit --stage-out /tmp/forge-stage-check
+```
+
+- `LocalTextEmbeddingTests` 在 `/var/lib/harbor-os/models/bge-small-zh-v1.5/manifest.json` 存在时执行真实 `bge-small-zh-v1.5` 推理并断言 512 维单位向量与中文语义区分度；若 CI 环境未部署模型目录，则安全跳过真实权重用例并保留错误码断言。
+- 以下项目仍需在真实目标硬件与授权数据环境下单独执行人工验收，**不得以合成数据或隔离单测替代**：真实多盘 SMART/拔盘与物理断电故障矩阵、经授权的 >=500 张家庭照片真实图库检索召回与隐私误杀率评估。

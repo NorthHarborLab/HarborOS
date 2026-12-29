@@ -198,7 +198,8 @@ internal static class McpToolCatalog
             new("operations.receipt", "查询本次操作的执行回执", null, [operation], AllowBackgroundRead: true),
             new("agent.tasks.create", "向 Harbor Agent 派发受控分析或独立工作树任务", agentTasks, [new("workspaceId", Max: 128), new("mode", Max: 32), new("prompt", Max: 32768), new("engine", Max: 32, Optional: true), operation], Provider: "harbor-agent"),
             new("agent.tasks.status", "查询 Harbor Agent 受控派工任务状态", agentTasks, [task], Provider: "harbor-agent", AllowBackgroundRead: true),
-            new("agent.tasks.cancel", "取消 Harbor Agent 受控派工任务", agentTasks, [task, operation], Provider: "harbor-agent")
+            new("agent.tasks.cancel", "取消 Harbor Agent 受控派工任务", agentTasks, [task, operation], Provider: "harbor-agent"),
+            new("ai.quota", "读取当前账号和应用的 AI 预算与本机 CLI 配额只读摘要", "ai.invoke", [], true, AllowBackgroundRead: true)
         ];
     }
 }

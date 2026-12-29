@@ -112,6 +112,11 @@ const server = createServer(async (req, res) => {
       if (req.method === "GET") return json({ items: workspaces });
       if (body.rootPath === cwd) return json(workspace);
       assert.ok(body.rootPath.startsWith(cwd + "-agent-"));
+      if (body.rootPath.includes("-agent-dispatch-")) {
+        const id = "dsp_tree_" + workspaces.length;
+        workspaces.push({ ...workspace, id, rootPath: body.rootPath });
+        return json(workspaces.at(-1));
+      }
       workspaces.push({ ...workspace, id: "tree", rootPath: body.rootPath });
       return json(workspaces.at(-1));
     case "/ai/cli-engines":
@@ -155,7 +160,7 @@ const server = createServer(async (req, res) => {
       return res.end();
     }
     case "/ai/cli/turns/stream": {
-      assert.equal(body.workspaceId, "w");
+      assert.ok(workspaces.some((w) => w.id === body.workspaceId));
       assert.equal(body.executionMode, "workspace");
       res.setHeader("content-type", "text/event-stream");
       const emit = (evt) => res.write("data: " + JSON.stringify(evt) + "\n\n");
@@ -164,6 +169,12 @@ const server = createServer(async (req, res) => {
       emit({ kind: "thinking", content: "plan " + body.engine });
       emit({ kind: "assistant", content: "cli:" + body.engine + ":" + extId });
       emit({ kind: "tool", content: "checked", toolName: "read" });
+      if (body.scene === "harbor-agent-dispatch") {
+        const target = workspaces.find((w) => w.id === body.workspaceId);
+        if (target && target.rootPath.includes("-agent-dispatch-")) {
+          writeFileSync(target.rootPath + "/dispatch-note.md", "dispatch change\n");
+        }
+      }
       emit({ kind: "done", externalSessionId: extId, promptTokens: 4, completionTokens: 6, done: true });
       return res.end();
     }
@@ -215,9 +226,9 @@ const server = createServer(async (req, res) => {
       });
     case "/host/exec": {
       assert.equal(body.executable, "git");
-      assert.equal(body.workingDirectory, cwd);
+      assert.ok(workspaces.some((w) => w.rootPath === body.workingDirectory));
       assert.equal(body.runAsCallerUid, true);
-      const result = spawnSync("git", body.arguments, { cwd, encoding: "utf8" });
+      const result = spawnSync("git", body.arguments, { cwd: body.workingDirectory, encoding: "utf8" });
       return json({ exitCode: result.status, stdout: result.stdout, stderr: result.stderr });
     }
     case "/host/pty":
@@ -258,6 +269,12 @@ const server = createServer(async (req, res) => {
     case "/host/pty/p/resize":
       return json({});
     default:
+      if (path.startsWith("/workspaces/dsp_tree_") && req.method === "DELETE") {
+        const id = path.slice("/workspaces/".length);
+        const idx = workspaces.findIndex((w) => w.id === id);
+        if (idx >= 0) workspaces.splice(idx, 1);
+        return json({ deleted: true });
+      }
       throw Error(path);
   }
 });
@@ -304,7 +321,7 @@ async function start() {
     stdio: "inherit",
   });
   for (let i = 0; i < 100 && !existsSync(app); i++) await delay(25);
-  assert.equal((await call("/status")).version, "1.4.0");
+  assert.equal((await call("/status")).version, "1.5.0");
 }
 async function stop() {
   if (child?.exitCode === null && child.kill()) await once(child, "exit");
@@ -563,7 +580,6 @@ try {
     operationId: opId,
     callerAppId: "harbor-mind",
   }, 201);
-  assert.equal(createdDispatch.status, "queued");
   assert.equal(createdDispatch.mode, "isolated-worktree");
   assert.equal(createdDispatch.replayed, false);
   const replayedDispatch = await call("/dispatch/tasks", {
@@ -575,11 +591,39 @@ try {
   }, 200);
   assert.equal(replayedDispatch.taskId, createdDispatch.taskId);
   assert.equal(replayedDispatch.replayed, true);
-  assert.equal((await call("/dispatch/tasks/" + createdDispatch.taskId)).status, "queued");
-  const cancelledDispatch = await call("/dispatch/tasks/" + createdDispatch.taskId + "/cancel", {
+  let settledDispatch = createdDispatch;
+  for (let i = 0; i < 60 && (settledDispatch.status === "queued" || settledDispatch.status === "running"); i++) {
+    await delay(100);
+    settledDispatch = await call("/dispatch/tasks/" + createdDispatch.taskId);
+  }
+  assert.equal(settledDispatch.status, "completed");
+  assert.ok(settledDispatch.baseCommit && settledDispatch.baseCommit.length >= 7);
+  assert.ok(settledDispatch.worktreeBranch && settledDispatch.worktreeBranch.startsWith("harbor-dispatch/"));
+  assert.ok(settledDispatch.changedFilesCount >= 1);
+  assert.equal(existsSync(cwd + "/dispatch-note.md"), false);
+  const rework = await call("/dispatch/tasks/" + createdDispatch.taskId + "/rework");
+  assert.equal(rework.reworkReady, true);
+  assert.equal(rework.hasUncommittedChanges, true);
+  assert.equal(rework.baseCommit, settledDispatch.baseCommit);
+  const cancelOpId = "e".repeat(32);
+  const cancelledAfterDone = await call("/dispatch/tasks/" + createdDispatch.taskId + "/cancel", {
     operationId: "d".repeat(32),
   }, 200);
-  assert.equal(cancelledDispatch.status, "cancelled");
+  assert.equal(cancelledAfterDone.status, "completed");
+  const roDispatch = await call("/dispatch/tasks", {
+    workspaceId: "w",
+    mode: "read-only-analysis",
+    prompt: "read only check",
+    operationId: cancelOpId,
+    callerAppId: "harbor-mind",
+  }, 201);
+  let settledRo = roDispatch;
+  for (let i = 0; i < 60 && (settledRo.status === "queued" || settledRo.status === "running"); i++) {
+    await delay(100);
+    settledRo = await call("/dispatch/tasks/" + roDispatch.taskId);
+  }
+  assert.equal(settledRo.status, "completed");
+  assert.equal(settledRo.mode, "read-only-analysis");
   console.log(
     "Native UDS smoke passed: Photos search, libraries, projects, models, Git, files, checkpoints, lock, reviews, stream, queue, interrupt, CLI, PTY, preview, dispatch, reporting and restart",
   );

@@ -39,6 +39,7 @@
 - [0032 后台活跃期抢占退让与进程树资源硬限制](0032-background-yielding-and-tree-limits.md)
 - [0033 统一桌面治理中心, 伴生浮层桥接与后台只读委托](0033-desktop-governance-and-companion-bridge.md)
 - [0034 洁净室 MCP 桥接, 跨包受限子委托, 本地文本嵌入与 Forge 无网构建](0034-cleanroom-mcp-bridge-subdelegation-and-local-embeddings.md)
+- [0035 主脑前置能力收口 Wave 2: AI 预算配额脉冲, 受控派工工作树, 端侧中文 ONNX 向量与 Forge 沙箱外签名治理](0035-mind-prerequisites-wave2-pulse-worktree-onnx-forge.md)
 
 ## 新建记录
 

@@ -1729,6 +1729,27 @@ public sealed class HarborKernelSdkClient : IDisposable
     }
 
     /// <summary>
+    /// 读取当前应用和账号的 AI 预算使用量与本机 CLI 配额只读汇总
+    /// </summary>
+    /// <param name="delegatedTaskToken">可选后台只读委托令牌</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>AI 预算与 CLI 配额只读汇总响应</returns>
+    public async Task<HarborSdkAiBudgetSummaryResponse> GetAiBudgetSummaryAsync(
+        string? delegatedTaskToken = null,
+        CancellationToken ct = default)
+    {
+        using var message = new HttpRequestMessage(HttpMethod.Get, "/sdk/v1/ai/budget-summary");
+        if (!string.IsNullOrWhiteSpace(delegatedTaskToken))
+        {
+            message.Headers.TryAddWithoutValidation(HarborAppHost.HeaderDelegatedTaskToken, delegatedTaskToken.Trim());
+        }
+
+        using var response = await SendCheckedAsync(message, ct).ConfigureAwait(false);
+        return await response.Content.ReadFromJsonAsync(HarborAppSdkJsonContext.Default.HarborSdkAiBudgetSummaryResponse, ct).ConfigureAwait(false)
+               ?? throw new HarborSdkException(502, "sdk_empty_response", "Kernel SDK returned null AI budget summary");
+    }
+
+    /// <summary>
     /// 发送强类型 JSON 请求并读取响应正文
     /// </summary>
     /// <typeparam name="TResult">响应类型</typeparam>

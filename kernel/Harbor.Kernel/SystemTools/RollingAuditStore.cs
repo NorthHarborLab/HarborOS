@@ -465,6 +465,63 @@ public sealed class RollingAuditStore(string directory) : IDisposable
     }
 
     /// <summary>
+    /// 跨近期月度审计库按记录类型倒序只读查询不可变条目 (如异议意见)
+    /// </summary>
+    /// <param name="entryKind">记录类型标识</param>
+    /// <param name="limit">最大返回条数 (上限 200)</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>按时间倒序排列的条目列表</returns>
+    internal async Task<DissentingOpinionDto[]> QueryByEntryKindAsync(
+        string entryKind,
+        int limit = 50,
+        CancellationToken ct = default)
+    {
+        if (!AllowedEntryKinds.Contains(entryKind))
+        {
+            throw new ArgumentException($"Unsupported audit entry kind: {entryKind}", nameof(entryKind));
+        }
+
+        var remaining = Math.Clamp(limit, 1, 200);
+        var collected = new List<DissentingOpinionDto>(Math.Min(remaining, 64));
+        foreach (var month in Months())
+        {
+            if (remaining <= 0)
+            {
+                break;
+            }
+
+            var path = Path.Combine(directory, $"os_audit_{month.Replace('-', '_')}.db");
+            if (!File.Exists(path))
+            {
+                continue;
+            }
+
+            var database = await Open(month, ct);
+            var rows = await database.QueryListAsync("""
+                SELECT id,actor_username,target,detail,created_at_ms,entry_hash
+                FROM audit_events
+                WHERE entry_kind=$kind
+                ORDER BY created_at_ms DESC,id DESC
+                LIMIT $limit
+                """, r => new DissentingOpinionDto(
+                r.GetString(0),
+                r.GetString(1),
+                r.GetString(2),
+                r.GetString(3),
+                r.GetInt64(4),
+                r.GetString(5)), p =>
+            {
+                p.AddWithValue("$kind", entryKind);
+                p.AddWithValue("$limit", remaining);
+            }, ct);
+            collected.AddRange(rows);
+            remaining -= rows.Count;
+        }
+
+        return collected.ToArray();
+    }
+
+    /// <summary>
     /// 通过写门控对当前活跃月度审计库执行在线一致性快照备份
     /// </summary>
     /// <param name="destinationPath">快照目标文件完整路径</param>

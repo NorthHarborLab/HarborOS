@@ -236,6 +236,93 @@ public sealed record BackgroundDelegationListResponse(
     IReadOnlyList<BackgroundDelegationDto> Items);
 
 /// <summary>
+/// 描述不可变异议意见只读视图
+/// </summary>
+/// <param name="Id">审计事件唯一标识</param>
+/// <param name="ActorUsername">提出异议的用户名</param>
+/// <param name="Target">异议目标标识</param>
+/// <param name="Detail">异议摘要与正文详情</param>
+/// <param name="CreatedAtMs">记录 UTC 毫秒时间戳</param>
+/// <param name="EntryHash">SHA-256 哈希链摘要</param>
+public sealed record DissentingOpinionDto(
+    string Id,
+    string ActorUsername,
+    string Target,
+    string Detail,
+    long CreatedAtMs,
+    string EntryHash);
+
+/// <summary>
+/// 描述不可变异议意见列表响应
+/// </summary>
+/// <param name="Items">按时间倒序排列的异议意见列表</param>
+public sealed record DissentingOpinionListResponse(
+    IReadOnlyList<DissentingOpinionDto> Items);
+
+/// <summary>
+/// 描述发起微应用工厂无网沙箱验证构建的请求
+/// </summary>
+/// <param name="SourcePath">待验证应用源码根目录绝对路径</param>
+/// <param name="Reason">可选发起理由</param>
+public sealed record ForgeVerifyRequest(
+    string SourcePath,
+    string? Reason = null);
+
+/// <summary>
+/// 描述微应用工厂构建与治理签名安装记录视图
+/// </summary>
+/// <param name="Id">构建记录唯一标识</param>
+/// <param name="AppId">应用标识</param>
+/// <param name="Version">目标版本号</param>
+/// <param name="SourcePath">源码目录绝对路径</param>
+/// <param name="Status">状态 (verified_pending_approval, verify_failed, installed 或 rolled_back)</param>
+/// <param name="ConsentTicketId">关联审批票据标识</param>
+/// <param name="PackageSha256">沙箱外签名后的安装包 SHA-256 摘要</param>
+/// <param name="PreviousVersion">安装前已有版本号 (首次安装为空)</param>
+/// <param name="VerificationLog">脱敏截断的沙箱验证日志</param>
+/// <param name="ErrorCode">可选错误代码</param>
+/// <param name="RequestedByUsername">发起人用户名</param>
+/// <param name="CreatedAtMs">创建 UTC 毫秒时间戳</param>
+/// <param name="UpdatedAtMs">更新 UTC 毫秒时间戳</param>
+public sealed record ForgeBuildDto(
+    string Id,
+    string AppId,
+    string Version,
+    string SourcePath,
+    string Status,
+    string? ConsentTicketId,
+    string? PackageSha256,
+    string? PreviousVersion,
+    string VerificationLog,
+    string? ErrorCode,
+    string RequestedByUsername,
+    long CreatedAtMs,
+    long UpdatedAtMs);
+
+/// <summary>
+/// 描述微应用工厂构建记录列表响应
+/// </summary>
+/// <param name="Items">按时间倒序排列的构建记录列表</param>
+public sealed record ForgeBuildListResponse(
+    IReadOnlyList<ForgeBuildDto> Items);
+
+/// <summary>
+/// 描述批准后触发沙箱外签名并安装构建产物的请求
+/// </summary>
+/// <param name="GrantedCapabilities">可选显式授予能力列表</param>
+/// <param name="Reason">可选安装备注</param>
+public sealed record ForgeSignInstallRequest(
+    string[]? GrantedCapabilities = null,
+    string? Reason = null);
+
+/// <summary>
+/// 描述回滚已安装的微应用工厂构建产物的请求
+/// </summary>
+/// <param name="Reason">可选回滚原因</param>
+public sealed record ForgeRollbackRequest(
+    string? Reason = null);
+
+/// <summary>
 /// 为统一治理中心与桌面伴生通道注册源生成 JSON 序列化元数据
 /// </summary>
 [JsonSerializable(typeof(GovernedOperationEventDto))]
@@ -254,6 +341,17 @@ public sealed record BackgroundDelegationListResponse(
 [JsonSerializable(typeof(ManualTakeoverRequest))]
 [JsonSerializable(typeof(GovernanceOverviewResponse))]
 [JsonSerializable(typeof(BackgroundDelegationListResponse))]
+[JsonSerializable(typeof(DissentingOpinionDto))]
+[JsonSerializable(typeof(DissentingOpinionDto[]))]
+[JsonSerializable(typeof(IReadOnlyList<DissentingOpinionDto>))]
+[JsonSerializable(typeof(DissentingOpinionListResponse))]
+[JsonSerializable(typeof(ForgeVerifyRequest))]
+[JsonSerializable(typeof(ForgeBuildDto))]
+[JsonSerializable(typeof(ForgeBuildDto[]))]
+[JsonSerializable(typeof(IReadOnlyList<ForgeBuildDto>))]
+[JsonSerializable(typeof(ForgeBuildListResponse))]
+[JsonSerializable(typeof(ForgeSignInstallRequest))]
+[JsonSerializable(typeof(ForgeRollbackRequest))]
 [JsonSerializable(typeof(DesktopCompanionStateDto))]
 [JsonSerializable(typeof(DesktopCompanionProposalDto))]
 [JsonSerializable(typeof(DesktopCompanionProposalDto[]))]

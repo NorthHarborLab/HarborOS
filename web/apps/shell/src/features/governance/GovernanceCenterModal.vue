@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { CheckCircle2, RefreshCw, ShieldAlert, ShieldCheck, X, XCircle } from "lucide-vue-next";
 import { useSudoStore } from "../sudo/store";
 import { getGovernanceLabels } from "./i18n";
@@ -20,6 +20,88 @@ const newDelegation = reactive({
   appId: "",
   scopes: "read.host,read.tasks,read.packages",
   ttlDays: 30,
+});
+const aiCosts = reactive<Record<string, string>>({});
+const newDissent = reactive({
+  target: "",
+  summary: "",
+  detail: "",
+});
+const forgeSourcePath = ref("");
+const forgeReason = ref("");
+
+const activeBreakGlassId = ref<string | null>(null);
+const breakGlassRemaining = ref(0);
+const breakGlassForm = reactive({
+  challengeToken: "",
+  code: "",
+  reason: "",
+});
+let breakGlassTimer: ReturnType<typeof setInterval> | undefined;
+
+function getBreakGlassHoldSeconds(): number {
+  if (typeof window !== "undefined") {
+    const override = (window as { __HARBOR_TEST_TIMELOCK_SECONDS__?: number })
+      .__HARBOR_TEST_TIMELOCK_SECONDS__;
+    if (typeof override === "number" && override >= 0 && Number.isFinite(override)) {
+      return Math.floor(override);
+    }
+  }
+  return 180;
+}
+
+function stopBreakGlassTimer(): void {
+  if (breakGlassTimer !== undefined) {
+    clearInterval(breakGlassTimer);
+    breakGlassTimer = undefined;
+  }
+}
+
+function toggleBreakGlass(id: string): void {
+  if (activeBreakGlassId.value === id) {
+    activeBreakGlassId.value = null;
+    stopBreakGlassTimer();
+    return;
+  }
+  activeBreakGlassId.value = id;
+  breakGlassForm.challengeToken = "";
+  breakGlassForm.code = "";
+  breakGlassForm.reason = "";
+  breakGlassRemaining.value = getBreakGlassHoldSeconds();
+  stopBreakGlassTimer();
+  if (breakGlassRemaining.value > 0) {
+    breakGlassTimer = setInterval(() => {
+      breakGlassRemaining.value = Math.max(0, breakGlassRemaining.value - 1);
+      if (breakGlassRemaining.value === 0) {
+        stopBreakGlassTimer();
+      }
+    }, 1000);
+  }
+}
+
+const breakGlassStats = computed(() => {
+  const trimmed = breakGlassForm.reason.trim();
+  const distinct = new Set<string>();
+  for (const ch of trimmed) {
+    if (!/\s/.test(ch)) {
+      distinct.add(ch);
+    }
+  }
+  return { length: trimmed.length, distinct: distinct.size };
+});
+
+function isBreakGlassValid(lockId: string): boolean {
+  return (
+    breakGlassRemaining.value === 0 &&
+    breakGlassForm.challengeToken.trim().length > 0 &&
+    breakGlassForm.code.trim() === `BREAK-GLASS:${lockId}` &&
+    breakGlassStats.value.length >= 40 &&
+    breakGlassStats.value.distinct >= 10
+  );
+}
+
+onBeforeUnmount(() => {
+  stopBreakGlassTimer();
 });
 
 const navItems = computed<Array<{ id: GovernanceSection; label: string; count?: number }>>(() => [
@@ -42,6 +124,11 @@ const navItems = computed<Array<{ id: GovernanceSection; label: string; count?: 
     id: "timelocks",
     label: labels.value.navTimeLocks,
     count: governance.overview.timeLocks.length,
+  },
+  {
+    id: "forge",
+    label: labels.value.navForge,
+    count: governance.forgeBuilds.filter((b) => b.status === "verified_pending_approval").length,
   },
 ]);
 
@@ -135,6 +222,73 @@ async function onSaveNewDelegation(): Promise<void> {
 
 async function onToggleDelegationPause(appId: string, scopes: string[], paused: boolean): Promise<void> {
   await governance.saveDelegation(appId, { scopes, ttlDays: 30, paused }, labels.value.actionDone);
+}
+
+async function onSettleAi(invocationId: string, defaultCost: string): Promise<void> {
+  const costText = (aiCosts[invocationId] ?? defaultCost).trim();
+  const parsed = Number(costText);
+  if (costText.length === 0 || !Number.isFinite(parsed) || parsed < 0) {
+    governance.error = labels.value.aiSettleCostInvalid;
+    return;
+  }
+  if (!(await ensureSudo(labels.value.aiSettleBtn))) return;
+  await governance.settleAi(invocationId, costText, labels.value.actionDone);
+}
+
+async function onSubmitDissent(): Promise<void> {
+  const target = newDissent.target.trim();
+  const summary = newDissent.summary.trim();
+  const detail = newDissent.detail.trim();
+  if (!target || !summary || !detail) return;
+  const ok = await governance.submitDissent({ target, summary, detail }, labels.value.actionDone);
+  if (ok) {
+    newDissent.target = "";
+    newDissent.summary = "";
+    newDissent.detail = "";
+  }
+}
+
+async function onSubmitBreakGlass(lockId: string, operationDigest: string): Promise<void> {
+  if (!isBreakGlassValid(lockId)) return;
+  if (!(await ensureSudo(labels.value.breakGlassTitle))) return;
+  const ok = await governance.consumeBreakGlass(
+    lockId,
+    {
+      challengeToken: breakGlassForm.challengeToken.trim(),
+      operationDigest,
+      breakGlassReason: breakGlassForm.reason.trim(),
+      breakGlassCode: breakGlassForm.code.trim(),
+    },
+    labels.value.actionDone,
+  );
+  if (ok) {
+    activeBreakGlassId.value = null;
+    stopBreakGlassTimer();
+  }
+}
+
+async function onVerifyForge(): Promise<void> {
+  const sourcePath = forgeSourcePath.value.trim();
+  if (!sourcePath) return;
+  const ok = await governance.verifyForge(
+    sourcePath,
+    forgeReason.value.trim(),
+    labels.value.actionDone,
+  );
+  if (ok) {
+    forgeSourcePath.value = "";
+    forgeReason.value = "";
+  }
+}
+
+async function onSignInstallForge(buildId: string): Promise<void> {
+  if (!(await ensureSudo(labels.value.forgeSignInstallBtn))) return;
+  await governance.signInstallForge(buildId, labels.value.forgeSignInstallBtn, labels.value.actionDone);
+}
+
+async function onRollbackForge(buildId: string): Promise<void> {
+  if (!(await ensureSudo(labels.value.forgeRollbackBtn))) return;
+  await governance.rollbackForge(buildId, labels.value.forgeRollbackBtn, labels.value.actionDone);
 }
 
 const activeError = ref("");
@@ -409,12 +563,31 @@ watch(
                 v-for="ai in governance.overview.unconfirmedAi"
                 :key="ai.invocationId"
                 class="gov-list-row"
+                :data-testid="`gov-ai-row-${ai.invocationId}`"
               >
                 <div>
                   <strong class="gov-mono">{{ ai.modelLogicalName }}</strong>
                   <span class="gov-meta">{{ ai.callerSource }} · {{ formatTime(ai.createdAtMs) }}</span>
                 </div>
-                <span class="gov-mono gov-cost">{{ ai.costDecimal }}</span>
+                <div class="gov-ai-settle-controls">
+                  <input
+                    :value="aiCosts[ai.invocationId] ?? ai.costDecimal"
+                    type="text"
+                    class="gov-input gov-input-num gov-mono"
+                    :placeholder="labels.aiSettleCostPlaceholder"
+                    :data-testid="`gov-ai-cost-${ai.invocationId}`"
+                    @input="aiCosts[ai.invocationId] = ($event.target as HTMLInputElement).value"
+                  />
+                  <button
+                    type="button"
+                    class="table-row-action is-primary"
+                    :disabled="governance.busyId === ai.invocationId"
+                    :data-testid="`gov-ai-settle-${ai.invocationId}`"
+                    @click="onSettleAi(ai.invocationId, ai.costDecimal)"
+                  >
+                    {{ labels.aiSettleBtn }}
+                  </button>
+                </div>
               </div>
             </section>
           </template>
@@ -490,7 +663,7 @@ watch(
             </article>
           </template>
 
-          <template v-else>
+          <template v-else-if="governance.section === 'timelocks'">
             <section class="gov-subpanel">
               <header class="gov-subhead">
                 <strong>{{ labels.auditVerifyTitle }}</strong>
@@ -513,6 +686,59 @@ watch(
                 </span>
               </div>
             </section>
+
+            <section class="gov-subpanel">
+              <header class="gov-subhead">
+                <strong>{{ labels.dissentTitle }}</strong>
+              </header>
+              <form class="gov-dissent-form" @submit.prevent="onSubmitDissent">
+                <input
+                  v-model="newDissent.target"
+                  type="text"
+                  class="gov-input"
+                  data-testid="gov-dissent-target"
+                  :placeholder="labels.dissentTargetPlaceholder"
+                />
+                <input
+                  v-model="newDissent.summary"
+                  type="text"
+                  class="gov-input"
+                  data-testid="gov-dissent-summary"
+                  :placeholder="labels.dissentSummaryPlaceholder"
+                />
+                <textarea
+                  v-model="newDissent.detail"
+                  class="gov-textarea"
+                  rows="2"
+                  data-testid="gov-dissent-detail"
+                  :placeholder="labels.dissentDetailPlaceholder"
+                />
+                <button
+                  type="submit"
+                  class="table-row-action is-primary"
+                  :disabled="governance.busyId === 'dissent'"
+                  data-testid="gov-dissent-submit"
+                >
+                  {{ labels.dissentSubmit }}
+                </button>
+              </form>
+              <p v-if="governance.dissents.length === 0" class="gov-empty">
+                {{ labels.dissentEmpty }}
+              </p>
+              <article
+                v-for="dissent in governance.dissents"
+                :key="dissent.id"
+                class="gov-card"
+                :data-testid="`gov-dissent-item-${dissent.id}`"
+              >
+                <div class="gov-card-head">
+                  <strong class="gov-mono">{{ dissent.target }}</strong>
+                  <span class="gov-meta">{{ dissent.actorUsername }} · {{ formatTime(dissent.createdAtMs) }}</span>
+                </div>
+                <p class="gov-boundary">{{ dissent.detail }}</p>
+              </article>
+            </section>
+
             <section class="gov-subpanel">
               <header class="gov-subhead">
                 <strong>{{ labels.timeLockTitle }}</strong>
@@ -523,25 +749,174 @@ watch(
               <div
                 v-for="lk in governance.overview.timeLocks"
                 :key="lk.id"
-                class="gov-list-row"
+                class="gov-card"
+                :data-testid="`gov-timelock-${lk.id}`"
               >
-                <div>
-                  <strong>{{ lk.operationKind }}</strong>
-                  <span class="gov-meta">{{ lk.reason }} · {{ statusText(lk.status) }}</span>
+                <div class="gov-card-head">
+                  <div>
+                    <strong>{{ lk.operationKind }}</strong>
+                    <span class="gov-meta"> · {{ lk.reason }} · {{ statusText(lk.status) }}</span>
+                  </div>
+                  <div class="table-row-actions">
+                    <button
+                      v-if="lk.status === 'active' || lk.status === 'cooling_off'"
+                      type="button"
+                      class="table-row-action"
+                      :data-testid="`gov-bg-toggle-${lk.id}`"
+                      @click="toggleBreakGlass(lk.id)"
+                    >
+                      {{ activeBreakGlassId === lk.id ? labels.breakGlassClose : labels.breakGlassOpen }}
+                    </button>
+                    <button
+                      v-if="lk.status === 'active' || lk.status === 'cooling_off'"
+                      type="button"
+                      class="table-row-action"
+                      :disabled="governance.busyId === lk.id"
+                      @click="governance.cancelLock(lk.id, labels.actionDone)"
+                    >
+                      {{ labels.cancel }}
+                    </button>
+                  </div>
                 </div>
-                <div class="table-row-actions">
+                <div
+                  v-if="activeBreakGlassId === lk.id"
+                  class="gov-bg-panel"
+                  :data-testid="`gov-bg-panel-${lk.id}`"
+                >
+                  <strong class="gov-section-label">{{ labels.breakGlassTitle }}</strong>
+                  <p class="gov-meta" data-testid="gov-bg-countdown">
+                    {{
+                      breakGlassRemaining > 0
+                        ? labels.breakGlassCountdown.replace("{s}", String(breakGlassRemaining))
+                        : labels.breakGlassReady
+                    }}
+                  </p>
+                  <input
+                    v-model="breakGlassForm.challengeToken"
+                    type="text"
+                    class="gov-input gov-mono"
+                    data-testid="gov-bg-token"
+                    :placeholder="labels.breakGlassTokenPlaceholder"
+                  />
+                  <input
+                    v-model="breakGlassForm.code"
+                    type="text"
+                    class="gov-input gov-mono"
+                    data-testid="gov-bg-code"
+                    :placeholder="labels.breakGlassCodePlaceholder.replace('{code}', `BREAK-GLASS:${lk.id}`)"
+                  />
+                  <textarea
+                    v-model="breakGlassForm.reason"
+                    class="gov-textarea"
+                    rows="3"
+                    data-testid="gov-bg-reason"
+                    :placeholder="labels.breakGlassReasonPlaceholder"
+                  />
+                  <span class="gov-meta">
+                    {{
+                      labels.breakGlassReasonHint
+                        .replace("{n}", String(breakGlassStats.length))
+                        .replace("{d}", String(breakGlassStats.distinct))
+                    }}
+                  </span>
                   <button
-                    v-if="lk.status === 'active'"
                     type="button"
-                    class="table-row-action"
-                    :disabled="governance.busyId === lk.id"
-                    @click="governance.cancelLock(lk.id, labels.actionDone)"
+                    class="table-row-action is-primary"
+                    :disabled="!isBreakGlassValid(lk.id) || governance.busyId === lk.id"
+                    data-testid="gov-bg-submit"
+                    @click="onSubmitBreakGlass(lk.id, lk.operationDigest)"
                   >
-                    {{ labels.cancel }}
+                    {{ labels.breakGlassSubmit }}
                   </button>
                 </div>
               </div>
             </section>
+          </template>
+
+          <template v-else>
+            <section class="gov-subpanel">
+              <header class="gov-subhead">
+                <strong>{{ labels.forgeTitle }}</strong>
+              </header>
+              <form class="gov-delegation-form" @submit.prevent="onVerifyForge">
+                <input
+                  v-model="forgeSourcePath"
+                  type="text"
+                  class="gov-input gov-mono"
+                  data-testid="gov-forge-source"
+                  :placeholder="labels.forgeSourcePlaceholder"
+                />
+                <input
+                  v-model="forgeReason"
+                  type="text"
+                  class="gov-input"
+                  :placeholder="labels.reasonPlaceholder"
+                />
+                <button
+                  type="submit"
+                  class="table-row-action is-primary"
+                  :disabled="governance.busyId === 'forge-verify'"
+                  data-testid="gov-forge-verify-btn"
+                >
+                  {{ labels.forgeVerifyBtn }}
+                </button>
+              </form>
+            </section>
+            <p v-if="governance.forgeBuilds.length === 0" class="gov-empty">
+              {{ labels.forgeEmpty }}
+            </p>
+            <article
+              v-for="build in governance.forgeBuilds"
+              :key="build.id"
+              class="gov-card"
+              :data-testid="`gov-forge-build-${build.id}`"
+            >
+              <div class="gov-card-head">
+                <div class="gov-card-title">
+                  <strong class="gov-mono">{{ build.appId }}@{{ build.version }}</strong>
+                  <span
+                    class="gov-badge"
+                    :class="build.status === 'installed' ? 'is-ok' : build.status === 'verify_failed' ? 'is-warn' : ''"
+                  >
+                    {{ statusText(build.status) }}
+                  </span>
+                </div>
+                <span class="gov-meta">{{ formatTime(build.updatedAtMs) }}</span>
+              </div>
+              <dl class="gov-details">
+                <div v-if="build.consentTicketId">
+                  <dt>{{ labels.forgeTicketLabel }}</dt>
+                  <dd class="gov-mono">{{ build.consentTicketId }}</dd>
+                </div>
+                <div v-if="build.packageSha256">
+                  <dt>{{ labels.forgeShaLabel }}</dt>
+                  <dd class="gov-mono">{{ shortDigest(build.packageSha256) }}</dd>
+                </div>
+              </dl>
+              <pre v-if="build.verificationLog" class="gov-log">{{ build.verificationLog.slice(-400) }}</pre>
+              <div class="table-row-actions">
+                <button
+                  v-if="build.status === 'verified_pending_approval'"
+                  type="button"
+                  class="table-row-action is-primary"
+                  :disabled="governance.busyId === build.id"
+                  :data-testid="`gov-forge-install-${build.id}`"
+                  @click="onSignInstallForge(build.id)"
+                >
+                  {{ labels.forgeSignInstallBtn }}
+                </button>
+                <button
+                  v-if="build.status === 'installed'"
+                  type="button"
+                  class="table-row-action"
+                  :disabled="governance.busyId === build.id"
+                  :data-testid="`gov-forge-rollback-${build.id}`"
+                  @click="onRollbackForge(build.id)"
+                >
+                  {{ labels.forgeRollbackBtn }}
+                </button>
+              </div>
+            </article>
           </template>
         </div>
       </section>
@@ -809,6 +1184,48 @@ watch(
 }
 .gov-cost {
   font-weight: 600;
+}
+.gov-ai-settle-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gov-dissent-form,
+.gov-bg-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.gov-bg-panel {
+  margin-top: 8px;
+  padding: 10px;
+  border: 1px dashed var(--warning);
+  border-radius: 6px;
+  background: var(--warning-soft);
+}
+.gov-textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--control);
+  color: var(--text);
+  font-size: 12px;
+  font-family: inherit;
+  resize: vertical;
+}
+.gov-log {
+  margin: 0;
+  padding: 8px;
+  max-height: 120px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface-muted, var(--surface));
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: pre-wrap;
+  word-break: break-all;
 }
 .table-row-action.is-primary {
   background: var(--accent);

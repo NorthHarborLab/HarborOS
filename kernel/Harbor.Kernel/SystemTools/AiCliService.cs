@@ -425,6 +425,28 @@ public sealed partial class AiCliService
     }
 
     /// <summary>
+    /// 非阻塞读取进程内已缓存的本机 CLI 引擎配额快照, 避免在心跳或后台只读查询时拉起子进程
+    /// </summary>
+    /// <returns>按引擎代码去重后的最新缓存配额快照列表</returns>
+    internal AiCliEngineQuotaStatusDto[] GetCachedQuotasSnapshot()
+    {
+        var byEngine = new Dictionary<string, (AiCliEngineQuotaStatusDto Status, DateTimeOffset ExpiresAt)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in _quotaCache.Values)
+        {
+            var code = entry.Status.Engine;
+            if (!byEngine.TryGetValue(code, out var current) || entry.ExpiresAt > current.ExpiresAt)
+            {
+                byEngine[code] = (entry.Status with { FromCache = true }, entry.ExpiresAt);
+            }
+        }
+
+        return byEngine.Values
+            .OrderBy(item => item.Status.Engine, StringComparer.OrdinalIgnoreCase)
+            .Select(item => item.Status)
+            .ToArray();
+    }
+
+    /// <summary>
     /// 列出指定 CLI 引擎在当前 Linux 账号下的 MCP, 插件或钩子清单
     /// </summary>
     /// <param name="accountId">调用者账号标识</param>

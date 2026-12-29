@@ -13,6 +13,7 @@ Options:
   --system-id <id>                       Check against reviewed system policy (auto only)
   --baseline <manifest.json>              Optional baseline manifest for capability diff
   --build-source <app-source-dir>         Optional app source dir to build offline inside bwrap
+  --stage-out <dir>                       Optional dir to export unsigned built candidate after verification
   --sdk-dir <dir>                         Exported SDK artifact root (default: .artifacts/sdk)
   --nuget-cache <dir>                     Read-only NuGet cache dir for offline restore
   --report <output.json>                  Optional path to write JSON report
@@ -32,6 +33,7 @@ policy=""
 baseline_manifest=""
 report_path=""
 build_source=""
+stage_out=""
 sdk_dir=".artifacts/sdk"
 nuget_cache="${NUGET_PACKAGES:-$HOME/.nuget/packages}"
 
@@ -52,6 +54,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --build-source)
       build_source="${2:-}"
+      shift 2
+      ;;
+    --stage-out)
+      stage_out="${2:-}"
       shift 2
       ;;
     --sdk-dir)
@@ -611,6 +617,15 @@ if [[ -f "$sandbox_report" ]]; then
     cp "$sandbox_report" "$report_path"
   fi
   cat "$sandbox_report"
+fi
+
+if [[ "$status" -eq 0 && -n "$stage_out" ]]; then
+  if [[ -e "$target_dir/signature.json" ]]; then
+    echo "Refusing to export candidate containing signature.json" >&2
+    exit 1
+  fi
+  mkdir -p "$stage_out"
+  cp -a "$target_dir/." "$stage_out/"
 fi
 
 exit "$status"

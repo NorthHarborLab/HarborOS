@@ -84,4 +84,39 @@ export interface AuditChainVerificationResult {
   detail?: string | null;
 }
 
-export type GovernanceSection = "pending" | "unresolved" | "delegations" | "timelocks";
+export interface DissentingOpinionDto {
+  id: string;
+  actorUsername: string;
+  target: string;
+  detail: string;
+  createdAtMs: number;
+  entryHash: string;
+}
+
+export interface ForgeBuildDto {
+  id: string;
+  appId: string;
+  version: string;
+  sourcePath: string;
+  status: string;
+  consentTicketId?: string | null;
+  packageSha256?: string | null;
+  previousVersion?: string | null;
+  verificationLog: string;
+  errorCode?: string | null;
+  requestedByUsername: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface TimeLockConsumeResultDto {
+  timeLockId?: string | null;
+  allowed: boolean;
+  breakGlassUsed: boolean;
+  remainingSeconds: number;
+  status: string;
+  errorCode?: string | null;
+  auditEventId?: string | null;
+}
+
+export type GovernanceSection = "pending" | "unresolved" | "delegations" | "timelocks" | "forge";

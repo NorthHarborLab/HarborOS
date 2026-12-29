@@ -86,6 +86,42 @@ internal sealed partial class GovernanceService(
     private readonly Func<GovernanceBreakGlassContext, bool> _breakGlassPredicate = breakGlassPredicate ?? (_ => false);
 
     /// <summary>
+    /// 评估生产环境 Ulysses 时间锁应急旁路 (Break-Glass) 条件, 拒绝敷衍理由或缺失新鲜 Sudo 的绕过请求
+    /// </summary>
+    /// <param name="context">应急旁路核验上下文</param>
+    /// <returns>满足管理员, 有效 Sudo, 实质理由 (>=40 字符且去重 >=10) 与精确确认码时返回 true</returns>
+    internal static bool EvaluateUlyssesBreakGlass(GovernanceBreakGlassContext context)
+    {
+        if (context is null || !context.IsAdmin || !context.HasActiveSudo)
+        {
+            return false;
+        }
+
+        var expectedCode = $"BREAK-GLASS:{context.TimeLockId}";
+        if (!string.Equals(context.BreakGlassCode?.Trim(), expectedCode, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var reason = context.BreakGlassReason?.Trim() ?? string.Empty;
+        if (reason.Length < 40)
+        {
+            return false;
+        }
+
+        var distinctChars = new HashSet<int>();
+        foreach (var rune in reason.EnumerateRunes())
+        {
+            if (!Rune.IsWhiteSpace(rune))
+            {
+                distinctChars.Add(rune.Value);
+            }
+        }
+
+        return distinctChars.Count >= 10;
+    }
+
+    /// <summary>
     /// 判断指定 UTC 时间是否位于配置的受保护时间窗内
     /// </summary>
     /// <param name="utcTime">待检测 UTC 时间</param>

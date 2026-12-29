@@ -138,3 +138,52 @@ public sealed record HarborSdkMcpSubdelegateRequest(
     string ScopeJson = "{}",
     int MaxCalls = 4,
     int TtlSeconds = 120);
+
+/// <summary>
+/// 描述单个 AI 预算作用域在当日 UTC 窗口内的限额, 已用额度与在途并发摘要
+/// </summary>
+/// <param name="ScopeKey">策略作用范围键 (global, app:{id} 或 account:{id})</param>
+/// <param name="DailyLimitUsd">每日消费限额十进制字符串</param>
+/// <param name="SpentTodayUsd">当日已消费, 预占与待核对总额十进制字符串</param>
+/// <param name="RemainingUsd">当日剩余可用额度十进制字符串</param>
+/// <param name="MaxOutputTokens">单次最大输出 Token 上限</param>
+/// <param name="MaxConcurrency">最大并发请求数</param>
+/// <param name="ActiveConcurrency">当前在途并发请求数</param>
+public sealed record HarborSdkAiBudgetScopeSummary(
+    string ScopeKey,
+    string DailyLimitUsd,
+    string SpentTodayUsd,
+    string RemainingUsd,
+    int MaxOutputTokens,
+    int MaxConcurrency,
+    int ActiveConcurrency);
+
+/// <summary>
+/// 描述本机单个订阅制 AI CLI 引擎的非阻塞配额缓存快照
+/// </summary>
+/// <param name="Engine">引擎标识 (agy 或 codex)</param>
+/// <param name="Available">可执行文件是否探测可用</param>
+/// <param name="LoginRequired">是否需要人工重新登录</param>
+/// <param name="AccountType">可选账号订阅等级摘要</param>
+/// <param name="Quotas">配额窗口明细集合</param>
+public sealed record HarborSdkAiCliQuotaEntry(
+    string Engine,
+    bool Available,
+    bool LoginRequired,
+    string? AccountType,
+    IReadOnlyList<HarborSdkAiCliQuotaWindow> Quotas);
+
+/// <summary>
+/// 描述面向 System Pulse 的 AI 预算使用量与本机 CLI 配额只读汇总响应
+/// </summary>
+/// <param name="CollectedAtMs">采样 UTC 毫秒时间戳</param>
+/// <param name="GlobalSpentTodayUsd">全局当日已消费与预占总额十进制字符串</param>
+/// <param name="UnconfirmedCount">待人工核对结算的 AI 调用条数</param>
+/// <param name="Policies">命中的预算策略作用域摘要列表</param>
+/// <param name="CliQuotas">本机 CLI 引擎配额缓存摘要列表</param>
+public sealed record HarborSdkAiBudgetSummaryResponse(
+    long CollectedAtMs,
+    string GlobalSpentTodayUsd,
+    int UnconfirmedCount,
+    IReadOnlyList<HarborSdkAiBudgetScopeSummary> Policies,
+    IReadOnlyList<HarborSdkAiCliQuotaEntry> CliQuotas);

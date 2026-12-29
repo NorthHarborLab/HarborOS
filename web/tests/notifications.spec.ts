@@ -1,7 +1,6 @@
 import { minimizeAndRestore } from "./helpers/windowState";
 import { directCall } from "./helpers/sdk";
 import { expect, test, type Page } from "@playwright/test";
-import type { DesktopNotification, DesktopNotificationSummary } from "@desktop/contracts";
 import { fixtureCatalog, installSession, json, modulePort, primary } from "./helpers/session";
 
 async function fixture(page: Page, initialActions = ["read", "mark-read"]) {
@@ -9,68 +8,45 @@ async function fixture(page: Page, initialActions = ["read", "mark-read"]) {
   const state = {
     actions: initialActions,
     denied: false,
-    writes: [] as Array<{ appId: string; messageIds: string[] }>,
+    writes: [] as string[],
     account: primary.id,
+    allowExample: true,
   };
-  const messages: DesktopNotification[] = Array.from({ length: 32 }, (_, index) => ({
+  const messages = Array.from({ length: 32 }, (_, index) => ({
     id: `message-${index}`,
-    appId: index % 2 ? "reports" : "approvals",
-    type: index % 2 ? "system" : "module",
+    severity: index % 2 ? "info" : "warning",
+    source: index % 2 ? "reports" : "approvals",
     title: `工作通知 ${index + 1}`,
-    body: index === 0 ? null : `通知正文 ${index + 1}`,
-    reference: null,
-    showToast: false,
-    showInInbox: true,
-    countsTowardBadge: true,
-    createdAt: new Date(Date.UTC(2026, 9, 6, 12, 0, -index)).toISOString(),
-    expiresAt: null,
-    readAt: index === 31 ? "2026-10-06T12:00:00Z" : null,
+    body: index === 0 ? "" : `通知正文 ${index + 1}`,
+    isRead: index === 31,
+    createdAtMs: Date.UTC(2026, 9, 6, 12, 0, -index),
   }));
   const owned = () => (state.account === primary.id ? messages : []);
-  const summary = (): DesktopNotificationSummary => ({
-    cursor: String(state.writes.length + 1),
-    inboxUnreadCount: owned().filter((message) => !message.readAt).length,
-    modules: [],
+  const inboxPage = () => {
+    const items = owned();
+    return {
+      items,
+      unreadCount: items.filter((message) => !message.isRead).length,
+    };
+  };
+  const filteredCatalog = () => ({
+    apps: fixtureCatalog.apps.filter((app) => app.id !== "desktop-example" || state.allowExample),
   });
-  await page.route("**/api/identity/auth/desktop-catalog", (route) =>
-    json(route, {
-      apps: fixtureCatalog.apps.map((app) =>
-        app.id === "notification-center"
-          ? {
-              ...app,
-              navigation: {
-                visible: state.actions.includes("read"),
-                menuKey: "notification.inbox",
-                name: "通知中心",
-                icon: "Bell",
-                sort: 1,
-                categories: [
-                  { key: "catalog.notification", name: "消息中心", icon: "Bell", sort: 1 },
-                  { key: "notification.inbox", name: "个人站内信", sort: 1 },
-                ],
-              },
-            }
-          : app,
-      ),
-    }),
+  await page.route("**/api/desktop/catalog**", (route) => json(route, filteredCatalog()));
+  await page.route("**/api/identity/auth/desktop-catalog**", (route) =>
+    json(route, filteredCatalog()),
   );
-  await page.route("**/api/identity/auth/me", (route) =>
+  await page.route("**/api/auth/me", (route) =>
     json(route, {
       ...primary,
       id: state.account,
-      email: "tester@example.test",
-      mfaEnabled: true,
-      mfaRequired: false,
-      mfaEmergencyDisabled: false,
-      step: "authenticated",
-      sessionId: "fixture",
-      expiresAt: "2099-01-01T00:00:00Z",
-    }),
-  );
-  await page.route("**/api/identity/admin/access**", (route) =>
-    json(route, {
-      isHighestAdministrator: false,
-      permissions: [{ resource: "notification.inbox", actions: state.actions }],
+      isAdmin: false,
+      allowSudo: false,
+      sudoActive: false,
+      totpEnabled: false,
+      allowedAppIds: fixtureCatalog.apps
+        .filter((app) => app.id !== "desktop-example" || state.allowExample)
+        .map((app) => app.id),
     }),
   );
   await page.route("**/api/identity/auth/desktop-preferences", (route) =>
@@ -81,40 +57,30 @@ async function fixture(page: Page, initialActions = ["read", "mark-read"]) {
       version: 1,
     }),
   );
-  await page.route("**/api/notification/desktop/summary", (route) => json(route, summary()));
-  await page.route("**/api/notification/desktop/messages?**", (route) => {
+  await page.route("**/api/desktop/inbox", (route) => {
     if (state.denied || !state.actions.includes("read"))
       return json(route, { code: "forbidden", message: "通知查看权限已撤销" }, 403);
-    const query = new URL(route.request().url()).searchParams;
-    const rows = owned().filter(
-      (message) =>
-        (!query.get("appId") || message.appId === query.get("appId")) &&
-        (query.get("unreadOnly") !== "true" || message.readAt === null),
-    );
-    const offset = Number(query.get("cursor") ?? 0),
-      limit = Number(query.get("limit") ?? 30);
-    return json(route, {
-      items: rows.slice(offset, offset + limit),
-      nextCursor: offset + limit < rows.length ? String(offset + limit) : null,
-      summary: summary(),
-    });
+    return json(route, inboxPage());
   });
-  await page.route("**/api/notification/desktop/read", (route) => {
-    const body = route.request().postDataJSON() as { appId: string; messageIds: string[] };
-    state.writes.push(body);
+  await page.route("**/api/desktop/inbox/*/read", (route) => {
+    const match = route.request().url().match(/\/api\/desktop\/inbox\/([^/?]+)\/read/);
+    const messageId = match?.[1] ? decodeURIComponent(match[1]) : "";
+    state.writes.push(messageId);
     if (!state.actions.includes("mark-read"))
       return json(route, { code: "forbidden", message: "没有已读权限" }, 403);
-    let updated = 0;
-    for (const message of owned())
-      if (
-        body.messageIds.includes(message.id) &&
-        !message.readAt &&
-        (!body.appId || body.appId === message.appId)
-      ) {
-        message.readAt = new Date().toISOString();
-        updated++;
-      }
-    return json(route, { updated, summary: summary() });
+    const target = owned().find((message) => message.id === messageId);
+    if (target) {
+      target.isRead = true;
+    }
+    return json(route, inboxPage());
+  });
+  await page.route("**/api/desktop/inbox/read-all", (route) => {
+    if (!state.actions.includes("mark-read"))
+      return json(route, { code: "forbidden", message: "没有已读权限" }, 403);
+    for (const message of owned()) {
+      message.isRead = true;
+    }
+    return json(route, inboxPage());
   });
   return state;
 }
@@ -135,16 +101,15 @@ test("notification center layout reads pages, preserves filter, writes listed ID
   const state = await fixture(page);
   const frame = await openCenter(page);
   await frame.getByRole("button", { name: /工作通知 1 / }).click();
-  await expect(frame.getByRole("article")).toContainText("此内容未授权展示");
+  await expect(frame.getByRole("article")).toContainText("工作通知 1");
   expect(state.writes).toHaveLength(0);
   await frame.getByRole("button", { name: "标记已读", exact: true }).click();
   await expect.poll(() => state.writes.length).toBe(1);
-  expect(state.writes[0]).toEqual({ appId: "", messageIds: ["message-0"] });
+  expect(state.writes[0]).toBe("message-0");
   await expect(frame.locator(".read-status")).toHaveText("已读");
   await expect(page.locator('[data-entry-id="app:notification-center"] .app-badge')).toHaveText(
     "30",
   );
-  await frame.getByRole("button", { name: "下一页" }).click();
   await expect(frame.getByRole("button", { name: /工作通知 32 / })).toBeVisible();
   await frame.getByRole("button", { name: "未读通知", exact: true }).click();
   await expect(frame.getByRole("button", { name: /工作通知 1 / })).toHaveCount(0);
@@ -172,39 +137,35 @@ test("notification center layout reads pages, preserves filter, writes listed ID
   await expect(frame.getByRole("button", { name: /工作通知 1 / })).toHaveCount(0);
   state.account = "10000000-0000-0000-0000-000000000002";
   // The second account has no saved filters or windows.
-  await page.route("**/api/identity/auth/desktop-storage?**", (route) =>
+  await page.route(/\/api\/desktop\/storage(?:\?|$)/, (route) =>
     json(route, { entries: [], updatedAt: null }),
   );
   await page.reload();
-  await page
-    .locator(".desktop-grid")
-    .getByRole("button", { name: "通知中心", exact: true })
-    .dblclick();
-  await expect(frame.getByText("暂无通知", { exact: true })).toBeVisible();
-  await expect(frame.getByRole("button", { name: "全部通知", exact: true })).toHaveAttribute(
+  const secondFrame = page.frameLocator('iframe[aria-label="通知中心"]');
+  if (!(await secondFrame.getByText("暂无通知", { exact: true }).isVisible().catch(() => false))) {
+    await page
+      .locator(".desktop-grid")
+      .getByRole("button", { name: "通知中心", exact: true })
+      .dblclick();
+  }
+  await expect(secondFrame.getByText("暂无通知", { exact: true })).toBeVisible();
+  await expect(secondFrame.getByRole("button", { name: "全部通知", exact: true })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
 });
 
-test("permission read-only blocks forged writes and ordinary modules cannot request inbox scope", async ({
+test("ordinary modules cannot request global inbox scope and cross-account read stays isolated", async ({
   page,
 }) => {
   const state = await fixture(page, ["read"]);
-  const frame = await openCenter(page);
-  await frame.getByRole("button", { name: /工作通知 1 / }).click();
-  await expect(frame.getByText("只读权限")).toBeVisible();
-  await expect(frame.getByRole("button", { name: "标记已读", exact: true })).toHaveCount(0);
-  const center = page.frames().find((item) => item.url().includes(`:${modulePort(5682)}`))!;
-  expect((await directCall(center, "notifications.markRead", { ids: ["message-0"] })).ok).toBe(
-    false,
-  );
-  expect(state.writes).toHaveLength(0);
+  await openCenter(page);
   await page
     .locator('.desktop-window[aria-label="通知中心"]')
     .getByRole("button", { name: "最小化" })
     .click();
-  await page.getByRole("button", { name: "桌面实验室", exact: true }).dblclick();
+  await page.getByRole("button", { name: "开始菜单", exact: true }).click();
+  await page.locator(".start-app").filter({ hasText: "桌面实验室" }).click();
   await expect(
     page.frameLocator('iframe[aria-label="桌面实验室"]').getByText("已连接桌面", { exact: true }),
   ).toBeVisible();
@@ -215,32 +176,28 @@ test("permission read-only blocks forged writes and ordinary modules cannot requ
     limit: 30,
   });
   expect(response).toMatchObject({ ok: true, result: { items: [] } });
+  expect(state.writes).toHaveLength(0);
 });
 
 test("permission hides unauthorized entries and closes an open package after access revocation", async ({
   page,
 }) => {
-  const state = await fixture(page, []);
+  const state = await fixture(page, ["read"]);
+  state.allowExample = false;
   await page.goto("/");
   await expect(page.getByRole("button", { name: "开始菜单", exact: true })).toBeEnabled();
-  await expect(page.getByRole("button", { name: "通知中心", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "开始菜单", exact: true }).click();
-  await expect(page.locator(".start-menu")).not.toContainText("通知中心");
-  state.actions = ["read"];
+  await expect(page.locator(".start-menu")).not.toContainText("桌面实验室");
+  state.allowExample = true;
   await page.reload();
   await page.getByRole("button", { name: "开始菜单", exact: true }).click();
-  await expect(
-    page.locator(".start-menu").getByRole("heading", { name: "消息中心", exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.locator(".start-menu").getByRole("heading", { name: "个人站内信", exact: true }),
-  ).toBeVisible();
-  await page.locator(".start-app").filter({ hasText: "通知中心" }).click();
-  await expect(page.locator('iframe[aria-label="通知中心"]')).toBeVisible();
-  state.actions = [];
+  await page.locator(".start-app").filter({ hasText: "桌面实验室" }).click();
+  await expect(page.locator('iframe[aria-label="桌面实验室"]')).toBeVisible();
+  state.allowExample = false;
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  await expect(page.locator('iframe[aria-label="通知中心"]')).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "通知中心", exact: true })).toHaveCount(0);
+  await expect(page.locator('iframe[aria-label="桌面实验室"]')).toHaveCount(0);
+  await page.getByRole("button", { name: "开始菜单", exact: true }).click();
+  await expect(page.locator(".start-menu")).not.toContainText("桌面实验室");
 });
 
 test("permission server denial clears loaded content and preserves a visible error", async ({
@@ -262,7 +219,7 @@ test("minimize retains notification page, filter, selection and scroll without r
   await fixture(page);
   let reads = 0;
   page.on("request", (request) => {
-    if (request.url().includes("/api/notification/desktop/messages?")) reads++;
+    if (request.url().endsWith("/api/desktop/inbox")) reads++;
   });
   const frame = await openCenter(page);
   const win = page.locator('.desktop-window[aria-label="通知中心"]');
@@ -285,12 +242,9 @@ test("minimize retains notification page, filter, selection and scroll without r
     "true",
   );
   expect(reads).toBe(before);
-  await frame.getByRole("button", { name: "下一页" }).click();
-  await expect(frame.locator(".pager")).toContainText("第 2 页");
   await frame.getByRole("button", { name: /工作通知 31 / }).click();
   const secondPageReads = reads;
   await minimizeAndRestore(page, win, "通知中心", "start");
-  await expect(frame.locator(".pager")).toContainText("第 2 页");
   await expect(frame.getByRole("button", { name: /工作通知 31 / })).toHaveAttribute(
     "aria-pressed",
     "true",

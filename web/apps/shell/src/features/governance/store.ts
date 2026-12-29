@@ -3,16 +3,26 @@ import { computed, ref } from "vue";
 import {
   cancelConsent,
   cancelTimeLock,
+  consumeTimeLock,
   decideConsent,
   getGovernanceOverview,
+  listDissents,
+  listForgeBuilds,
   manualTakeoverConsent,
+  recordDissent,
   resolveProxyConsent,
   revokeBackgroundDelegation,
+  rollbackForgeBuild,
+  settleAiInvocation,
+  signAndInstallForgeBuild,
   upsertBackgroundDelegation,
   verifyAuditChain,
+  verifyForgeBuild,
 } from "./api";
 import type {
   AuditChainVerificationResult,
+  DissentingOpinionDto,
+  ForgeBuildDto,
   GovernanceOverviewResponse,
   GovernanceSection,
 } from "./types";
@@ -34,6 +44,8 @@ export const useGovernanceStore = defineStore("desktop-governance", () => {
     delegations: [],
   });
   const auditReport = ref<AuditChainVerificationResult | null>(null);
+  const dissents = ref<DissentingOpinionDto[]>([]);
+  const forgeBuilds = ref<ForgeBuildDto[]>([]);
 
   const badgeCount = computed(
     () => overview.value.pendingCount + overview.value.unresolvedCount,
@@ -63,7 +75,14 @@ export const useGovernanceStore = defineStore("desktop-governance", () => {
     loading.value = true;
     error.value = "";
     try {
-      overview.value = await getGovernanceOverview();
+      const [ov, ds, fb] = await Promise.all([
+        getGovernanceOverview(),
+        listDissents().catch(() => [] as DissentingOpinionDto[]),
+        listForgeBuilds().catch(() => [] as ForgeBuildDto[]),
+      ]);
+      overview.value = ov;
+      dissents.value = ds;
+      forgeBuilds.value = fb;
     } catch (reason) {
       error.value = reason instanceof Error ? reason.message : "load_failed";
     } finally {
@@ -109,6 +128,8 @@ export const useGovernanceStore = defineStore("desktop-governance", () => {
     notice,
     overview,
     auditReport,
+    dissents,
+    forgeBuilds,
     badgeCount,
     pendingOperations,
     unresolvedOperations,
@@ -145,6 +166,56 @@ export const useGovernanceStore = defineStore("desktop-governance", () => {
       ),
     revokeDelegation: (appId: string, doneText: string) =>
       runAction(appId, () => revokeBackgroundDelegation(appId), doneText),
+    settleAi: (invocationId: string, cost: string, doneText: string) =>
+      runAction(invocationId, () => settleAiInvocation(invocationId, cost), doneText),
+    submitDissent: (
+      payload: { target: string; summary: string; detail: string },
+      doneText: string,
+    ) => runAction("dissent", () => recordDissent(payload), doneText),
+    consumeBreakGlass: (
+      id: string,
+      payload: {
+        challengeToken: string;
+        operationDigest: string;
+        breakGlassReason: string;
+        breakGlassCode: string;
+      },
+      doneText: string,
+    ) =>
+      runAction(
+        id,
+        async () => {
+          const result = await consumeTimeLock({ ...payload, breakGlass: true });
+          if (!result.allowed) {
+            throw new Error(result.errorCode || "break_glass_denied");
+          }
+        },
+        doneText,
+      ),
+    verifyForge: (sourcePath: string, reason: string, doneText: string) =>
+      runAction(
+        "forge-verify",
+        async () => {
+          await verifyForgeBuild(sourcePath, reason);
+        },
+        doneText,
+      ),
+    signInstallForge: (buildId: string, reason: string, doneText: string) =>
+      runAction(
+        buildId,
+        async () => {
+          await signAndInstallForgeBuild(buildId, undefined, reason);
+        },
+        doneText,
+      ),
+    rollbackForge: (buildId: string, reason: string, doneText: string) =>
+      runAction(
+        buildId,
+        async () => {
+          await rollbackForgeBuild(buildId, reason);
+        },
+        doneText,
+      ),
     runAuditVerify: async () => {
       busyId.value = "audit";
       error.value = "";
