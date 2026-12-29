@@ -2,10 +2,19 @@ import { t } from "../locale";
 import { ENGINE_META } from "../definitions/constants";
 import type {
   ConnectionFormDraft,
+  DbEnvColor,
   DesktopDbConnection,
   DesktopDbConnectionInput,
   DesktopDbEngine,
 } from "../definitions/types";
+
+export function normalizeConnectionEnvColor(raw?: string | null): DbEnvColor {
+  const clean = (raw ?? "").trim().toLowerCase();
+  if (clean === "dev" || clean === "staging" || clean === "prod") {
+    return clean;
+  }
+  return "none";
+}
 
 export function createEmptyConnectionDraft(
   engine: DesktopDbEngine = "postgres",
@@ -14,6 +23,8 @@ export function createEmptyConnectionDraft(
   return {
     name: "",
     engine,
+    groupName: "",
+    envColor: "none",
     host: engine === "sqlite" ? "" : "127.0.0.1",
     port: meta.defaultPort !== null ? String(meta.defaultPort) : "",
     database: "",
@@ -32,6 +43,8 @@ export function draftFromConnection(conn: DesktopDbConnection): ConnectionFormDr
     version: conn.version,
     name: conn.name,
     engine: conn.engine,
+    groupName: conn.groupName ?? "",
+    envColor: normalizeConnectionEnvColor(conn.envColor),
     host: conn.host ?? "",
     port: conn.port !== null ? String(conn.port) : "",
     database: conn.database ?? "",
@@ -47,15 +60,15 @@ export function draftFromConnection(conn: DesktopDbConnection): ConnectionFormDr
 /**
  * Counts visible form fields for a selected engine so `FormModal` switches to
  * a 2-column grid whenever visible items > 6 on desktop (> 720px).
- * - sqlite: name, engine, sqliteFilePath, readOnly = 4 fields (1 column)
- * - postgres / mysql: name, engine, host, port, database, username, passwordSecretReference, sslMode, readOnly = 9 fields (> 6 -> 2 columns)
- * - redis: name, engine, host, port, redisDatabase, username, passwordSecretReference, sslMode, readOnly = 9 fields (> 6 -> 2 columns)
+ * - sqlite: name, engine, groupName, envColor, sqliteFilePath, readOnly = 6 fields (1 column)
+ * - postgres / mysql: name, engine, groupName, envColor, host, port, database, username, passwordSecretReference, sslMode, readOnly = 11 fields (> 6 -> 2 columns)
+ * - redis: name, engine, groupName, envColor, host, port, redisDatabase, username, passwordSecretReference, sslMode, readOnly = 11 fields (> 6 -> 2 columns)
  */
 export function countVisibleConnectionFormFields(engine: DesktopDbEngine): number {
   if (engine === "sqlite") {
-    return 4;
+    return 6;
   }
-  return 9;
+  return 11;
 }
 
 export function validateAndBuildConnectionPayload(draft: ConnectionFormDraft):
@@ -75,6 +88,19 @@ export function validateAndBuildConnectionPayload(draft: ConnectionFormDraft):
     return { ok: false, error: t("连接名称不能超过 100 字符或包含控制字符") };
   }
 
+  const groupRaw = (draft.groupName ?? "").trim();
+  if (groupRaw.length > 64 || /[\0\r\n]/.test(groupRaw)) {
+    return { ok: false, error: t("连接分组名称不能超过 64 字符或包含控制字符") };
+  }
+  const groupName = groupRaw || null;
+
+  const envRaw = (draft.envColor ?? "none").trim().toLowerCase();
+  if (!["", "none", "dev", "staging", "prod"].includes(envRaw)) {
+    return { ok: false, error: t("环境颜色标识无效") };
+  }
+  const envColor: DbEnvColor =
+    envRaw === "dev" || envRaw === "staging" || envRaw === "prod" ? envRaw : "none";
+
   if (draft.engine === "sqlite") {
     if (!draft.sqliteFilePath || /[/\\\0\r\n]/.test(draft.sqliteFilePath)) {
       return { ok: false, error: t("请通过系统文件选择器授权 SQLite 文件") };
@@ -86,6 +112,8 @@ export function validateAndBuildConnectionPayload(draft: ConnectionFormDraft):
         engine: "sqlite",
         sqliteFilePath: draft.sqliteFilePath,
         readOnly: draft.readOnly,
+        groupName,
+        envColor,
       },
     };
   }
@@ -140,6 +168,8 @@ export function validateAndBuildConnectionPayload(draft: ConnectionFormDraft):
       redisDatabase,
       sslMode,
       readOnly: draft.readOnly,
+      groupName,
+      envColor,
     },
   };
 }

@@ -2,6 +2,15 @@
 
 按[维护变更日志](https://keepachangelog.com/zh-CN/1.1.0/)的方式记录用户和维护者关心的变更。发版时将已交付内容移到对应版本和日期下，注明影响组件、兼容性及迁移要求。历史提交不在此追溯推定为正式版本。
 
+## 2026-12-29 Harbor DB 2.0.0
+
+- **[Harbor DB 2.0.0](apps/harbor-db/README.md) 全栈数据库工作台升级**：
+  - **分层对象树与可视化设计器**：新增连接目录分组与环境语义警示色（开发/预发/生产）；提供 PostgreSQL `Database -> Schema -> 分类目录` 与 MySQL `Database -> 分类目录` 分层对象树及表子特性下钻；内置 SQLite / PostgreSQL / MySQL 三引擎可视化表设计器（含 SQLite 事务性智能表重建迁移与 MySQL 物理列顺序调整）、视图/物化视图设计器、函数/存储过程/定时事件设计器（含参数化运行器）及多级用户与权限矩阵设计器。
+  - **交互式数据与智能 SQL 工作台**：数据网格支持三行可配置表头与双轨列拖拽排序、单页最高 50,000 行虚拟滚动与大表按需 `COUNT(*)`、22 类参数化 `AND`/`OR` 组合筛选树与表配置文件（Table Profiles）、四合一停靠式单元格编辑器（文本/JSON、十六进制、图像预览、零权限沙箱网页预览与 8 MiB 原始大字段读取）、行内 CRUD 与单行表单视图切换，以及跨请求有状态交互式事务（5 分钟空闲自动回滚）；SQL 工作台新增命名保存查询、200 条执行历史、融合字段类型与列注释的上下文智能补全及可视化 `EXPLAIN` 执行计划。
+  - **同步、流式导入导出与运维视图**：支持同引擎跨连接/跨库/跨模式结构同步（Monaco DiffEditor 并排 DDL 差异）与外键拓扑数据同步（主键游标流式分块比对）、7 种格式流式导出（含零反射 OpenXML `.xlsx`）、五步数据导入向导、大型 `.sql` 脚本流式执行、交互式 SVG 逆向 ER 图与活跃会话监控。
+- **向后兼容与零权限扩大**：私有库 `$HARBOR_APP_DATA_DIR/db-studio.db` 原位向后兼容 1.x 连接档案（幂等扩展 `table_configs`、`saved_queries`、`query_history` 表，严格按账号隔离）；`manifest.json` 权限清单零扩大（保持原有 `secrets.read`、`secrets.write`、`file-grants.realpath`、`audit.write`、`notifications.send` 五项能力与 `sqlite3` 依赖不变），前端升级至 `@harbor/desktop-sdk 1.2.2`，全部写操作保留只读锁、`HTTP 428` 二次确认与先审计后执行防线。
+- **本地软件源上架**：已签名并完成洁净室复核的 `harbor-db-2.0.0.hpkg`（`publisherKeyId: 3338d56a435b36c3`）已上架本机 `/var/lib/harbor-os/package-repo/` 并刷新 `index.json`，保留既有已安装版本与授权不变，用户可在软件中心自行安装或升级。
+
 ## 2026-12-29 桌面、SDK 与应用升级
 
 ### 桌面与首屏数据

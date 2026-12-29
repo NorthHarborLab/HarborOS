@@ -1,7 +1,9 @@
 import { ref } from "vue";
+import { DATA_EN_MESSAGES } from "./features/data/dataLocale";
+import { SCHEMA_EN_MESSAGES } from "./features/schema/schemaLocale";
 
 export const locale = ref("zh-CN");
-const english: Record<string, string> = {
+const baseEnglish: Record<string, string> = {
   加载数据库对象树失败: "Could not load database objects",
   "已只读挂载 SQLite 文件": "Opened SQLite file in read-only mode",
   "打开 SQLite 文件失败": "Could not open SQLite file",
@@ -308,8 +310,62 @@ const english: Record<string, string> = {
   "选择连接或新建 SQL 查询": "Select a connection or start a query",
   "检测到写入或结构变更操作，请确认写入风险后重新提交。":
     "Confirm this change to data or schema before proceeding.",
+  "连接分组（可选）": "Connection group (optional)",
+  "例如：生产集群 / 核心业务 / 本地开发": "Production cluster, Core services or Local dev",
+  环境颜色标识: "Environment badge",
+  无标识: "None",
+  "开发环境（绿）": "Development (Green)",
+  "预发环境（橙）": "Staging (Orange)",
+  "生产环境（红）": "Production (Red)",
+  开发环境: "Development",
+  预发环境: "Staging",
+  生产环境: "Production",
+  "连接分组名称不能超过 64 字符或包含控制字符":
+    "Use up to 64 characters without control characters for group name",
+  环境颜色标识无效: "Invalid environment color",
+  新建查询: "New query",
+  新建表: "New table",
+  在当前连接创建可视化新表设计标签: "Open the visual table designer to create a new table",
+  "只读连接或未选择关系型连接，无法新建表":
+    "Select a writable relational connection to create a table",
+  "导入 / 导出": "Import / Export",
+  "打开流式数据导出、五步导入向导或运行 SQL 脚本":
+    "Open streaming export, 5-step import wizard or run SQL script",
+  结构同步: "Structure sync",
+  "同引擎跨连接 / 跨库 / 跨模式结构比对与 DDL 迁移部署":
+    "Compare schemas across connections or databases and deploy DDL",
+  数据同步: "Data sync",
+  同引擎源与目标表基于主键游标的数据差异比对与同步:
+    "Compare and synchronize table rows by primary key",
+  用户管理: "Users",
+  "管理 PostgreSQL 角色或 MySQL 用户账号与权限矩阵":
+    "Manage PostgreSQL roles or MySQL users and privileges",
+  "仅 PostgreSQL 与 MySQL 连接支持数据库用户与权限管理":
+    "User and privilege management is available for PostgreSQL and MySQL",
+  会话监控: "Sessions",
+  "监控服务器活跃会话、慢查询与锁阻塞并支持终止会话": "Monitor active server sessions and locks",
+  "仅 PostgreSQL 与 MySQL 连接支持服务器会话监控":
+    "Session monitoring is available for PostgreSQL and MySQL",
+  "生产环境连接：所有写入与 DDL 操作将影响线上数据，请谨慎核对":
+    "Production connection: writes and DDL changes affect live data",
+  "预发环境连接：执行结构或数据变更前请确认影响范围":
+    "Staging connection: verify impact before modifying data or schema",
+  表设计: "Design table",
+  新建视图: "New view",
+  新建物化视图: "New materialized view",
+  视图设计: "Design view",
+  新建函数: "New function",
+  新建过程: "New procedure",
+  新建事件: "New event",
+  例程设计: "Design routine",
+  新建用户: "New user",
+  "逆向 ER 图": "ER diagram",
+  当前没有可用的关系型数据库连接: "Add or open a relational database connection first",
 };
 
 export function t(zh: string, en?: string): string {
-  return locale.value.toLowerCase().startsWith("en") ? (en ?? english[zh] ?? zh) : zh;
+  if (!locale.value.toLowerCase().startsWith("en")) {
+    return zh;
+  }
+  return en ?? baseEnglish[zh] ?? DATA_EN_MESSAGES[zh] ?? SCHEMA_EN_MESSAGES[zh] ?? zh;
 }

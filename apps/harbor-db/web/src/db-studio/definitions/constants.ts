@@ -128,6 +128,49 @@ export const TABLE_FILTER_OPERATORS = [
 
 export const REDIS_KEY_TYPES = ["string", "hash", "list", "set", "zset"] as const;
 
+export const ENV_COLOR_OPTIONS = [
+  {
+    value: "none",
+    tone: "neutral",
+    get label() {
+      return t("无标识");
+    },
+    get badgeLabel() {
+      return "";
+    },
+  },
+  {
+    value: "dev",
+    tone: "success",
+    get label() {
+      return t("开发环境（绿）");
+    },
+    get badgeLabel() {
+      return t("开发环境");
+    },
+  },
+  {
+    value: "staging",
+    tone: "warning",
+    get label() {
+      return t("预发环境（橙）");
+    },
+    get badgeLabel() {
+      return t("预发环境");
+    },
+  },
+  {
+    value: "prod",
+    tone: "danger",
+    get label() {
+      return t("生产环境（红）");
+    },
+    get badgeLabel() {
+      return t("生产环境");
+    },
+  },
+] as const;
+
 export const ENGINE_META: Record<
   DesktopDbEngine,
   {

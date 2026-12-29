@@ -160,13 +160,182 @@ public static class SqlStatementClassifier
     }
 
     /// <summary>
-    /// 在跳过单行注释, 多行注释与各类引号字面量的前提下按顶层分号切分原始 SQL 文本
+    /// 跟踪顶层 CREATE 或 ALTER 触发器, 函数, 存储过程与事件的 BEGIN 至 END 复合语句块嵌套深度
+    /// </summary>
+    internal struct CompoundBlockTracker
+    {
+        /// <summary>
+        /// 当前语句首个顶层关键字
+        /// </summary>
+        private string? _firstWord;
+
+        /// <summary>
+        /// 当前圆括号嵌套深度
+        /// </summary>
+        private int _parenDepth;
+
+        /// <summary>
+        /// 当前语句是否已识别为可包含 BEGIN 复合体的触发器或例程定义头部
+        /// </summary>
+        private bool _isCompoundHeader;
+
+        /// <summary>
+        /// 是否已进入复合体顶层 BEGIN 块内部
+        /// </summary>
+        private bool _enteredCompoundBody;
+
+        /// <summary>
+        /// 当前尚未闭合的 BEGIN 与 CASE 嵌套层数
+        /// </summary>
+        private int _blockDepth;
+
+        /// <summary>
+        /// 是否刚扫描到待根据后继词元区分 END IF 与真实块闭合的 END 关键字
+        /// </summary>
+        private bool _pendingEnd;
+
+        /// <summary>
+        /// 判断当前分号是否处于未闭合的复合语句块内部
+        /// </summary>
+        public readonly bool IsInsideBlock => _blockDepth > 0;
+
+        /// <summary>
+        /// 在单条顶层语句切分完成后重置全部跟踪状态
+        /// </summary>
+        public void Reset()
+        {
+            _firstWord = null;
+            _parenDepth = 0;
+            _isCompoundHeader = false;
+            _enteredCompoundBody = false;
+            _blockDepth = 0;
+            _pendingEnd = false;
+        }
+
+        /// <summary>
+        /// 处理剥离注释与引号后的顶层标识符词元并更新复合块嵌套计数
+        /// </summary>
+        /// <param name="upperWord">已转为大写的词元文本</param>
+        /// <param name="precededByDot">该词元前是否紧邻点号成员限定符</param>
+        public void OnWord(string upperWord, bool precededByDot)
+        {
+            if (precededByDot)
+            {
+                ResolvePendingEndForSymbol();
+                return;
+            }
+
+            if (_pendingEnd)
+            {
+                _pendingEnd = false;
+                if (upperWord is "IF" or "LOOP" or "WHILE" or "REPEAT")
+                {
+                    return;
+                }
+
+                if (upperWord == "CASE")
+                {
+                    DecrementBlock();
+                    return;
+                }
+
+                DecrementBlock();
+            }
+
+            if (_firstWord == null)
+            {
+                _firstWord = upperWord;
+                return;
+            }
+
+            if (!_enteredCompoundBody)
+            {
+                if (!_isCompoundHeader)
+                {
+                    if ((_firstWord == "CREATE" || _firstWord == "ALTER") &&
+                        _parenDepth == 0 &&
+                        upperWord is "TRIGGER" or "PROCEDURE" or "FUNCTION" or "EVENT")
+                    {
+                        _isCompoundHeader = true;
+                    }
+                }
+                else if (_parenDepth == 0 && upperWord == "BEGIN")
+                {
+                    _enteredCompoundBody = true;
+                    _blockDepth = 1;
+                }
+
+                return;
+            }
+
+            if (upperWord is "BEGIN" or "CASE")
+            {
+                _blockDepth++;
+            }
+            else if (upperWord == "END")
+            {
+                _pendingEnd = true;
+            }
+        }
+
+        /// <summary>
+        /// 处理非空白且非注释的符号或字面量边界, 结算悬置的 END 关键字并维护括号深度
+        /// </summary>
+        /// <param name="symbol">当前非空白语法字符</param>
+        public void OnSymbol(char symbol)
+        {
+            ResolvePendingEndForSymbol();
+            if (symbol == '(')
+            {
+                _parenDepth++;
+            }
+            else if (symbol == ')')
+            {
+                _parenDepth = Math.Max(0, _parenDepth - 1);
+            }
+        }
+
+        /// <summary>
+        /// 当 END 后紧跟分号, 右括号或运算符等非关键字时确认闭合一层复合块
+        /// </summary>
+        private void ResolvePendingEndForSymbol()
+        {
+            if (!_pendingEnd)
+            {
+                return;
+            }
+
+            _pendingEnd = false;
+            DecrementBlock();
+        }
+
+        /// <summary>
+        /// 安全递减一层复合块深度并在归零时退出复合体模式
+        /// </summary>
+        private void DecrementBlock()
+        {
+            if (_blockDepth > 0)
+            {
+                _blockDepth--;
+            }
+
+            if (_blockDepth == 0)
+            {
+                _enteredCompoundBody = false;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 在跳过单行注释, 多行注释, 引号字面量及触发器或例程 BEGIN...END 复合块的前提下按顶层分号切分原始 SQL 文本
     /// </summary>
     /// <param name="sql">完整 SQL 文本</param>
     /// <returns>未为空白的原始单条语句片段列表</returns>
     private static List<string> SplitTopLevelStatements(string sql)
     {
         var segments = new List<string>();
+        var tracker = new CompoundBlockTracker();
+        var lastSigChar = '\0';
         var start = 0;
         var index = 0;
         var length = sql.Length;
@@ -174,6 +343,12 @@ public static class SqlStatementClassifier
         while (index < length)
         {
             var ch = sql[index];
+            if (char.IsWhiteSpace(ch))
+            {
+                index++;
+                continue;
+            }
+
             if (ch == '-' && index + 1 < length && sql[index + 1] == '-')
             {
                 index = SkipToLineEnd(sql, index + 2);
@@ -194,35 +369,67 @@ public static class SqlStatementClassifier
 
             if (ch is '\'' or '"' or '`')
             {
+                tracker.OnSymbol(ch);
+                lastSigChar = ch;
                 index = SkipQuotedSpan(sql, index, ch);
                 continue;
             }
 
             if (ch == '[')
             {
+                tracker.OnSymbol(ch);
+                lastSigChar = ']';
                 index = SkipBracketSpan(sql, index);
                 continue;
             }
 
             if (ch == '$' && TryReadDollarTag(sql, index, out var tag))
             {
+                tracker.OnSymbol(ch);
+                lastSigChar = '$';
                 index = SkipDollarQuotedSpan(sql, index, tag);
+                continue;
+            }
+
+            if (char.IsLetter(ch) || ch == '_')
+            {
+                var wordStart = index;
+                index++;
+                while (index < length && (char.IsLetterOrDigit(sql[index]) || sql[index] == '_'))
+                {
+                    index++;
+                }
+
+                tracker.OnWord(sql[wordStart..index].ToUpperInvariant(), lastSigChar == '.');
+                lastSigChar = 'W';
                 continue;
             }
 
             if (ch == ';')
             {
+                tracker.OnSymbol(';');
+                if (tracker.IsInsideBlock)
+                {
+                    lastSigChar = ';';
+                    index++;
+                    continue;
+                }
+
                 var slice = sql[start..index].Trim();
                 if (slice.Length > 0)
                 {
                     segments.Add(slice);
                 }
 
+                tracker.Reset();
+                lastSigChar = '\0';
                 index++;
                 start = index;
                 continue;
             }
 
+            tracker.OnSymbol(ch);
+            lastSigChar = ch;
             index++;
         }
 

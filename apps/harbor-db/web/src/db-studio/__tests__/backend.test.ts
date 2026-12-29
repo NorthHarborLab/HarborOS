@@ -2,6 +2,10 @@ import { useAppFeedback, useAppLoading } from "@harbor/desktop-sdk";
 import { it, expect, vi } from "vitest";
 import { createDbStudioApi, type HarborDesktopClient } from "../api";
 import { AUTO_COLLAPSE_WIDTH, COLLAPSED_SIDEBAR_WIDTH } from "../definitions/constants";
+import { bytesToBase64, tryParseBase64ToBytes } from "../features/data/cellCodecAndMagic";
+import { createDataWorkbenchApi } from "../features/data/dataApi";
+import { dt } from "../features/data/dataLocale";
+import { createSchemaApi } from "../features/schema/schemaApi";
 import {
   createEmptyConnectionDraft,
   validateAndBuildConnectionPayload,
@@ -144,5 +148,105 @@ it("通过宿主 useAppFeedback 转发错误与操作反馈，并使用 100ms �
     expect(loading.visible.value).toBe(false);
   } finally {
     vi.useRealTimers();
+  }
+});
+
+it("Harbor DB 2.0 双语字典全合并且 Data / Schema /v2 API 统一透传语言与 428 写门控", async () => {
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce({
+      status: 200,
+      bodyText: JSON.stringify({
+        transactionId: "tx-1",
+        engine: "sqlite",
+        isolationLevel: "serializable",
+        startedAt: "2026-12-29T00:00:00Z",
+        statementCount: 0,
+      }),
+    })
+    .mockResolvedValueOnce({
+      status: 428,
+      bodyText: JSON.stringify({
+        code: "db_write_confirmation_required",
+        message: "Confirm schema change",
+      }),
+    })
+    .mockResolvedValueOnce({
+      status: 200,
+      bodyText: JSON.stringify({
+        executed: true,
+        requiresSqliteRebuild: true,
+        sqlStatements: ['CREATE TABLE "users" ("id" INTEGER PRIMARY KEY);'],
+        warnings: [],
+      }),
+    });
+
+  const client = { appBackend: { request } } as unknown as HarborDesktopClient;
+  const dataApi = createDataWorkbenchApi(client);
+  const schemaApi = createSchemaApi(client);
+
+  try {
+    locale.value = "en-US";
+    // Merged entries from baseEnglish, DATA_EN_MESSAGES, and SCHEMA_EN_MESSAGES
+    expect(t("结构同步")).toBe("Structure sync");
+    expect(t("数据同步")).toBe("Data sync");
+    expect(t("生产环境")).toBe("Production");
+    expect(t("包含不区分大小写")).toBe("Contains (case-insensitive)");
+    expect(t("物化视图")).toBe("Materialized Views");
+    expect(dt("结果集导出完成")).toBe("Result set exported");
+
+    const sampleBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const prefixed = `base64:${bytesToBase64(sampleBytes)}`;
+    expect(Array.from(tryParseBase64ToBytes(prefixed) ?? [])).toEqual(Array.from(sampleBytes));
+
+    const tx = await dataApi.beginTransaction({
+      connectionId: "c1",
+      isolationLevel: "serializable",
+    });
+    expect(tx.transactionId).toBe("tx-1");
+    expect(request.mock.calls[0]?.[0].headers["Accept-Language"]).toBe("en-US");
+    expect(request.mock.calls[0]?.[0].path).toBe("/v2/transactions/begin");
+
+    const requestConfirmation = vi.fn().mockResolvedValue(true);
+    const saveOutcome = await executeWithWriteConfirmation({
+      requestConfirmation,
+      attempt: (confirmWrite) =>
+        schemaApi.saveTableDesign({
+          connectionId: "c1",
+          isNewTable: true,
+          confirmWrite,
+          draft: {
+            tableName: "users",
+            columns: [
+              {
+                id: "col_1",
+                name: "id",
+                dataType: "INTEGER",
+                notNull: true,
+                primaryKeyOrder: 1,
+                autoIncrement: true,
+              },
+            ],
+            indexes: [],
+            foreignKeys: [],
+            uniqueKeys: [],
+            checks: [],
+            excludes: [],
+            rules: [],
+            triggers: [],
+            partitions: { items: [] },
+            options: {},
+          },
+        }),
+    });
+    expect(saveOutcome.confirmed).toBe(true);
+    if (saveOutcome.confirmed) {
+      expect(saveOutcome.value.executed).toBe(true);
+      expect(saveOutcome.value.requiresSqliteRebuild).toBe(true);
+    }
+    expect(requestConfirmation).toHaveBeenCalledWith("Confirm schema change");
+    expect(request.mock.calls[2]?.[0].body.confirmWrite).toBe(true);
+  } finally {
+    locale.value = "zh-CN";
   }
 });

@@ -1,3 +1,6 @@
+@import "./features/data/data-workbench.css";
+@import "./features/schema/schema-designers.css";
+
 *,
 *::before,
 *::after {
@@ -65,8 +68,9 @@ body.db-resizing {
   background: var(--canvas);
 }
 
-/* 42px 紧凑顶部上下文工具栏（零重复 h1） */
+/* 42px 紧凑顶部上下文工具栏（零重复 h1）+ 连接环境语义警示色带 */
 .db-toolbar {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -78,6 +82,65 @@ body.db-resizing {
   border-bottom: 1px solid var(--border);
   overflow-x: auto;
   overflow-y: hidden;
+}
+
+.db-toolbar[data-env="dev"] {
+  box-shadow: inset 0 2px 0 var(--success);
+}
+
+.db-toolbar[data-env="staging"] {
+  background: color-mix(in srgb, var(--warning-soft) 38%, var(--surface-muted));
+  border-bottom-color: color-mix(in srgb, var(--warning) 32%, var(--border));
+  box-shadow: inset 0 2px 0 var(--warning);
+}
+
+.db-toolbar[data-env="prod"] {
+  background: color-mix(in srgb, var(--danger-soft) 45%, var(--surface-muted));
+  border-bottom-color: color-mix(in srgb, var(--danger) 36%, var(--border));
+  box-shadow: inset 0 2px 0 var(--danger);
+}
+
+.db-env-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex: none;
+  background: var(--text-subtle);
+}
+
+.db-env-dot[data-env="dev"] {
+  background: var(--success);
+}
+
+.db-env-dot[data-env="staging"] {
+  background: var(--warning);
+}
+
+.db-env-dot[data-env="prod"] {
+  background: var(--danger);
+}
+
+.db-rail-env-dot {
+  position: absolute;
+  right: 5px;
+  top: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  pointer-events: none;
+}
+
+.db-rail-env-dot[data-env="dev"] {
+  background: var(--success);
+}
+
+.db-rail-env-dot[data-env="staging"] {
+  background: var(--warning);
+}
+
+.db-rail-env-dot[data-env="prod"] {
+  background: var(--danger);
 }
 
 .db-toolbar-group {

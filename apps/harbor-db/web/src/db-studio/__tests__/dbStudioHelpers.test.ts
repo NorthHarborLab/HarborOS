@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import {
   countVisibleConnectionFormFields,
   createEmptyConnectionDraft,
+  draftFromConnection,
+  normalizeConnectionEnvColor,
   validateAndBuildConnectionPayload,
 } from "../helpers/connectionForm";
 import {
@@ -259,15 +261,17 @@ describe("db-studio 方言 SQL 生成、选中执行、连接表单两列判定�
     });
   });
 
-  it("连接档案表单按引擎统计可见项（超 6 项触发两列）并规范化校验", () => {
-    expect(countVisibleConnectionFormFields("sqlite")).toBe(4);
-    expect(countVisibleConnectionFormFields("postgres")).toBe(9);
-    expect(countVisibleConnectionFormFields("mysql")).toBe(9);
-    expect(countVisibleConnectionFormFields("redis")).toBe(9);
+  it("连接档案表单按引擎统计可见项（超 6 项触发两列）并校验分组与环境警示色", () => {
+    expect(countVisibleConnectionFormFields("sqlite")).toBe(6);
+    expect(countVisibleConnectionFormFields("postgres")).toBe(11);
+    expect(countVisibleConnectionFormFields("mysql")).toBe(11);
+    expect(countVisibleConnectionFormFields("redis")).toBe(11);
 
     const pgDraft = {
       ...createEmptyConnectionDraft("postgres"),
       name: "本地 PG",
+      groupName: "  核心生产组  ",
+      envColor: "prod" as const,
       host: "127.0.0.1",
       port: "5432",
       database: "harbor",
@@ -280,7 +284,41 @@ describe("db-studio 方言 SQL 生成、选中执行、连接表单两列判定�
     if (res.ok) {
       expect(res.payload.passwordSecretReference).toBe("db/pg-main");
       expect(res.payload.port).toBe(5432);
+      expect(res.payload.groupName).toBe("核心生产组");
+      expect(res.payload.envColor).toBe("prod");
     }
+
+    expect(
+      validateAndBuildConnectionPayload({
+        ...pgDraft,
+        groupName: "x".repeat(65),
+      }).ok,
+    ).toBe(false);
+
+    expect(normalizeConnectionEnvColor("STAGING")).toBe("staging");
+    expect(normalizeConnectionEnvColor("unknown")).toBe("none");
+
+    const restored = draftFromConnection({
+      id: "c1",
+      name: "线上主库",
+      engine: "mysql",
+      host: "10.0.0.5",
+      port: 3306,
+      database: "orders",
+      username: "admin",
+      passwordSecretReference: "sec/orders",
+      sqliteFilePath: null,
+      redisDatabase: null,
+      sslMode: "require",
+      readOnly: false,
+      version: 2,
+      createdAt: "2026-12-29T00:00:00Z",
+      updatedAt: "2026-12-29T00:00:00Z",
+      groupName: "电商集群",
+      envColor: "prod",
+    });
+    expect(restored.groupName).toBe("电商集群");
+    expect(restored.envColor).toBe("prod");
   });
 
   it("动态解析 CSS 颜色并构建无硬编码色值的 Monaco 明暗双模主题", () => {

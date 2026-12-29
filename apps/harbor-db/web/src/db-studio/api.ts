@@ -3,9 +3,6 @@ import type {
   createDesktopClient,
   DesktopAppBackendRequest,
   DesktopDbBrowseRowsInput,
-  DesktopDbConnection,
-  DesktopDbConnectionInput,
-  DesktopDbConnectionUpdateInput,
   DesktopDbConnectionTestResult,
   DesktopDbDescribeTableInput,
   DesktopDbExecuteInput,
@@ -23,6 +20,11 @@ import type {
   DesktopRedisKeyValue,
   DesktopRedisSaveKeyInput,
 } from "@harbor/desktop-sdk";
+import type {
+  DesktopDbConnection,
+  DesktopDbConnectionInput,
+  DesktopDbConnectionUpdateInput,
+} from "./definitions/types";
 
 export type HarborDesktopClient = ReturnType<typeof createDesktopClient>;
 

@@ -3,19 +3,17 @@ import {
   createDesktopClient,
   useAppFeedback,
   useAppLoading,
-  type DesktopDbConnectionInput,
   type DesktopDbTarget,
   type DesktopOpenParams,
 } from "@harbor/desktop-sdk";
 import AppLoadingOverlay from "@harbor/desktop-sdk/ui/AppLoadingOverlay.vue";
 import AppPageTransition from "@harbor/desktop-sdk/ui/AppPageTransition.vue";
 import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { createDbStudioApi } from "./api";
 import AdhocSqliteModal from "./components/AdhocSqliteModal.vue";
 import ConnectionFormModal from "./components/ConnectionFormModal.vue";
 import DbCollapsedRail from "./components/DbCollapsedRail.vue";
-import DbExplorerSidebar from "./components/DbExplorerSidebar.vue";
 import DbTopToolbar from "./components/DbTopToolbar.vue";
 import DeleteConnectionModal from "./components/DeleteConnectionModal.vue";
 import RedisWorkspace from "./components/RedisWorkspace.vue";
@@ -25,6 +23,7 @@ import {
   AUTO_COLLAPSE_WIDTH,
   DEFAULT_SIDEBAR_WIDTH,
   ENGINE_META,
+  ENV_COLOR_OPTIONS,
   MAX_SIDEBAR_WIDTH,
   MIN_SIDEBAR_WIDTH,
   SIDEBAR_COLLAPSED_STORAGE_KEY,
@@ -34,23 +33,51 @@ import type {
   ActiveDbTarget,
   AdhocSqliteEntry,
   ConnectionFormDraft,
+  DesktopDbCellValue,
   DesktopDbConnection,
+  DesktopDbConnectionInput,
   DesktopDbConnectionTestResult,
   DesktopDbObjectItem,
+  ErDiagramTab,
   RedisWorkspaceTabMode,
   RelationalWorkspaceTab,
   SqlQueryTab,
+  TableBrowseTab,
+  TableDesignerTab,
   TargetObjectTreeState,
+  UserPrivilegeDesignerTab,
   WriteConfirmationRequest,
 } from "./definitions/types";
-import { createEmptyConnectionDraft, draftFromConnection } from "./helpers/connectionForm";
+import {
+  createDataWorkbenchApi,
+  type ForeignKeyDrilldownEvent,
+  type RichTableColumnMeta,
+  type SqlCatalogSchemaContext,
+  type SqlCatalogTableItem,
+} from "./features/data";
+import {
+  createSchemaApi,
+  ImportExportWizardModal,
+  NavicatObjectTree,
+  toRelationalEngine,
+  type ExportFormat,
+  type NavicatTreeActionEvent,
+  type RelationalDbEngine,
+  type RoutineKind,
+  type RunConfirmedWriteFn,
+  type SchemaTargetRef,
+  type SqlDumpMode,
+  type TableDesignerSubTab,
+  type WizardInitialMode,
+} from "./features/schema";
+import {
+  createEmptyConnectionDraft,
+  draftFromConnection,
+  normalizeConnectionEnvColor,
+} from "./helpers/connectionForm";
 import { resolveOpenSqliteFileIntent } from "./helpers/intentAndPaths";
 import { disposeSqlMonacoThemeObserver } from "./helpers/monacoSetup";
-import {
-  buildSelectSqlTemplate,
-  quoteSqlIdentifier,
-  resolveExecutableSqlText,
-} from "./helpers/sqlGenerator";
+import { buildSelectSqlTemplate, quoteSqlIdentifier } from "./helpers/sqlGenerator";
 import { executeWithWriteConfirmation } from "./helpers/writeConfirmation";
 import { locale as currentLocale, t } from "./locale";
 
@@ -59,6 +86,8 @@ const theme = bindModuleTheme(client);
 const feedback = useAppFeedback(client);
 const loading = useAppLoading({ delayMs: 100 });
 const api = createDbStudioApi(client);
+const dataApi = createDataWorkbenchApi(client);
+const schemaApi = createSchemaApi(client);
 
 const rootRef = ref<HTMLElement>();
 const ready = ref(false);
@@ -76,6 +105,9 @@ const activeTargetKey = ref<string | null>(null);
 const objectTrees = reactive<Record<string, TargetObjectTreeState>>({});
 const testResults = reactive<Record<string, DesktopDbConnectionTestResult>>({});
 const testingIds = reactive<Record<string, boolean>>({});
+const availableDatabasesByTarget = reactive<Record<string, string[]>>({});
+const availableSchemasByTarget = reactive<Record<string, string[]>>({});
+const schemaContextByTarget = reactive<Record<string, SqlCatalogSchemaContext>>({});
 
 const tabs = ref<RelationalWorkspaceTab[]>([]);
 const activeTabId = ref<string | null>(null);
@@ -83,7 +115,13 @@ let tabSeq = 0;
 
 const redisTabMode = ref<RedisWorkspaceTabMode>("keys");
 const redisWorkspaceRef = ref<{ reloadWorkspace: () => Promise<void> }>();
-const sidebarRef = ref<{ setTargetExpanded: (key: string, value: boolean) => void }>();
+const relationalWorkspaceRef = ref<{
+  confirmBeforeCloseTab: (tabId: string) => Promise<boolean>;
+}>();
+const sidebarRef = ref<{
+  setTargetExpanded: (key: string, value: boolean) => void;
+  reloadHierarchy: (targetKey?: string) => Promise<void>;
+}>();
 
 const sidebarCollapsed = ref(false);
 let manualCollapseOverride: boolean | undefined;
@@ -111,6 +149,32 @@ const writeConfirmBusy = ref(false);
 const writeConfirmRequest = ref<WriteConfirmationRequest | null>(null);
 let pendingWriteResolver: ((approved: boolean) => void) | null = null;
 
+const wizardState = reactive<{
+  open: boolean;
+  targetKey: string;
+  engine: RelationalDbEngine;
+  target: SchemaTargetRef;
+  targetLabel: string;
+  mode: WizardInitialMode;
+  initialTable: string | null;
+  initialSqlDumpMode: SqlDumpMode;
+  initialFormat: ExportFormat;
+  availableTables: string[];
+  readOnly: boolean;
+}>({
+  open: false,
+  targetKey: "",
+  engine: "postgres",
+  target: {},
+  targetLabel: "",
+  mode: "export",
+  initialTable: null,
+  initialSqlDumpMode: "both",
+  initialFormat: "csv",
+  availableTables: [],
+  readOnly: true,
+});
+
 function notify(message: string, kind: "success" | "error" | "warning" | "info" = "success"): void {
   if (kind === "error") {
     void feedback.tip.error(message);
@@ -126,6 +190,23 @@ function notify(message: string, kind: "success" | "error" | "warning" | "info" 
 const activeTarget = computed<ActiveDbTarget | null>(() => {
   const key = activeTargetKey.value;
   if (!key) return null;
+  return resolveTargetByKey(key);
+});
+
+const hasRelationalTarget = computed<boolean>(
+  () =>
+    adhocFiles.value.length > 0 ||
+    connections.value.some((conn) => ENGINE_META[conn.engine].isRelational),
+);
+
+const workspaceViewKey = computed<string>(() => {
+  if (activeTarget.value?.kind === "connection" && activeTarget.value.engine === "redis") {
+    return `redis:${activeTarget.value.connectionId}`;
+  }
+  return tabs.value.length > 0 ? "relational-tabs" : "relational-empty";
+});
+
+function resolveTargetByKey(key: string): ActiveDbTarget | null {
   if (key.startsWith("conn:")) {
     const id = key.slice(5);
     const conn = connections.value.find((c) => c.id === id);
@@ -153,14 +234,22 @@ const activeTarget = computed<ActiveDbTarget | null>(() => {
     engine: "sqlite",
     readOnly: true,
   };
-});
+}
 
-const workspaceViewKey = computed<string>(() => {
-  if (activeTarget.value?.kind === "connection" && activeTarget.value.engine === "redis") {
-    return `redis:${activeTarget.value.connectionId}`;
+function resolveFirstRelationalTarget(): ActiveDbTarget | null {
+  if (activeTarget.value && ENGINE_META[activeTarget.value.engine].isRelational) {
+    return activeTarget.value;
   }
-  return tabs.value.length > 0 ? "relational-tabs" : "relational-empty";
-});
+  const firstRelConn = connections.value.find((c) => ENGINE_META[c.engine].isRelational);
+  if (firstRelConn) {
+    return resolveTargetByKey(`conn:${firstRelConn.id}`);
+  }
+  const firstAdhoc = adhocFiles.value[0];
+  if (firstAdhoc) {
+    return resolveTargetByKey(firstAdhoc.key);
+  }
+  return null;
+}
 
 function toDbTarget(target: ActiveDbTarget): DesktopDbTarget {
   return target.kind === "connection"
@@ -168,8 +257,38 @@ function toDbTarget(target: ActiveDbTarget): DesktopDbTarget {
     : { sqliteFilePath: target.filePath };
 }
 
+function toSchemaTarget(
+  target: ActiveDbTarget,
+  database?: string | null,
+  schema?: string | null,
+): SchemaTargetRef {
+  if (target.kind === "connection") {
+    const defaultDb = database ?? target.connection.database ?? null;
+    const defaultSchema =
+      schema ?? (target.engine === "postgres" ? "public" : (defaultDb ?? undefined)) ?? null;
+    return {
+      connectionId: target.connectionId,
+      database: defaultDb,
+      schema: defaultSchema,
+    };
+  }
+  return {
+    sqliteFilePath: target.filePath,
+    database: database ?? "main",
+    schema: schema ?? "main",
+  };
+}
+
 function targetDisplayLabel(target: ActiveDbTarget): string {
   return target.kind === "connection" ? target.name : target.fileName;
+}
+
+function targetDisplayLabelWithEnv(target: ActiveDbTarget | null, fallbackLabel: string): string {
+  if (!target || target.kind !== "connection") return fallbackLabel;
+  const envColor = normalizeConnectionEnvColor(target.connection.envColor);
+  if (envColor === "none") return target.name;
+  const badge = ENV_COLOR_OPTIONS.find((item) => item.value === envColor)?.badgeLabel;
+  return badge ? `[${badge}] ${target.name}` : target.name;
 }
 
 function setSidebarCollapsed(next: boolean, manual = true): void {
@@ -243,6 +362,136 @@ function endSidebarResize(event: PointerEvent): void {
     .catch(() => undefined);
 }
 
+async function hydrateSqlCatalogContext(
+  target: ActiveDbTarget,
+  preferredDb?: string | null,
+  preferredSchema?: string | null,
+): Promise<void> {
+  if (!ENGINE_META[target.engine].isRelational) return;
+  const relEngine = toRelationalEngine(target.engine);
+  try {
+    const hierarchy = await schemaApi.fetchCatalogHierarchy(
+      toSchemaTarget(target, preferredDb, preferredSchema),
+      relEngine,
+    );
+    const dbNames = hierarchy.databases.map((d) => d.name);
+    availableDatabasesByTarget[target.key] = dbNames;
+    const activeDb =
+      preferredDb ||
+      hierarchy.currentDatabase ||
+      hierarchy.databases.find((d) => d.isCurrent)?.name ||
+      dbNames[0] ||
+      (relEngine === "sqlite" ? "main" : null);
+    const dbNode = hierarchy.databases.find((d) => d.name === activeDb) ?? hierarchy.databases[0];
+    const schemaNames =
+      relEngine === "postgres"
+        ? (dbNode?.schemas.map((s) => s.name) ?? ["public"])
+        : relEngine === "sqlite"
+          ? ["main"]
+          : dbNames;
+    availableSchemasByTarget[target.key] = schemaNames;
+
+    const activeSchema =
+      preferredSchema ||
+      hierarchy.currentSchema ||
+      (relEngine === "postgres" ? "public" : relEngine === "sqlite" ? "main" : activeDb);
+    const [objectsOutcome, erOutcome] = await Promise.allSettled([
+      schemaApi.listCatalogObjects(toSchemaTarget(target, activeDb, activeSchema)),
+      schemaApi.fetchErDiagram(toSchemaTarget(target, activeDb, activeSchema)),
+    ]);
+
+    const columnsByTable: Record<string, RichTableColumnMeta[]> = {};
+    if (erOutcome.status === "fulfilled") {
+      const erData = erOutcome.value;
+      const fkBySource = new Map<
+        string,
+        { targetSchema: string | null; targetTable: string; targetColumn: string | null }
+      >();
+      for (const rel of erData.relations) {
+        const srcSchema = (rel.sourceSchema ?? activeSchema ?? "").toLowerCase();
+        const srcTbl = rel.sourceTable.toLowerCase();
+        rel.sourceColumns.forEach((srcCol, colIdx) => {
+          fkBySource.set(`${srcSchema}.${srcTbl}.${srcCol.toLowerCase()}`, {
+            targetSchema: rel.targetSchema ?? null,
+            targetTable: rel.targetTable,
+            targetColumn: rel.targetColumns[colIdx] ?? rel.targetColumns[0] ?? null,
+          });
+        });
+      }
+
+      for (const erTbl of erData.tables) {
+        const tblSchema = erTbl.schema ?? activeSchema ?? null;
+        const schemaLower = (tblSchema ?? "").toLowerCase();
+        const tblLower = erTbl.name.toLowerCase();
+        const richCols: RichTableColumnMeta[] = erTbl.columns.map((col) => {
+          const fk = fkBySource.get(`${schemaLower}.${tblLower}.${col.name.toLowerCase()}`);
+          return {
+            name: col.name,
+            dataType: col.dataType,
+            comment: col.comment ?? null,
+            isPrimaryKey: col.isPrimaryKey,
+            isForeignKey: col.isForeignKey || Boolean(fk),
+            fkTargetSchema: fk?.targetSchema ?? null,
+            fkTargetTable: fk?.targetTable ?? null,
+            fkTargetColumn: fk?.targetColumn ?? null,
+            nullable: col.nullable,
+          };
+        });
+        columnsByTable[erTbl.name] = richCols;
+        if (tblSchema) {
+          columnsByTable[`${tblSchema}.${erTbl.name}`] = richCols;
+        }
+      }
+    }
+
+    const objectsItems = objectsOutcome.status === "fulfilled" ? objectsOutcome.value.items : [];
+    const tables: SqlCatalogTableItem[] = objectsItems
+      .filter(
+        (item) => item.kind === "table" || item.kind === "view" || item.kind === "materializedView",
+      )
+      .map((item) => {
+        const itemSchema = item.schema ?? activeSchema;
+        const itemCols =
+          (itemSchema ? columnsByTable[`${itemSchema}.${item.name}`] : undefined) ??
+          columnsByTable[item.name];
+        return {
+          name: item.name,
+          schema: itemSchema,
+          kind:
+            item.kind === "materializedView"
+              ? "materializedView"
+              : item.kind === "view"
+                ? "view"
+                : "table",
+          comment: item.comment,
+          estimatedRows: item.estimatedRows,
+          ...(itemCols ? { columns: itemCols } : {}),
+        };
+      });
+    const functions = objectsItems
+      .filter((item) => item.kind === "function" || item.kind === "procedure")
+      .map((item) => ({
+        name: item.name,
+        schema: item.schema ?? activeSchema,
+        signature: item.argumentSignature,
+        returnType: item.returnType,
+        comment: item.comment,
+      }));
+
+    schemaContextByTarget[target.key] = {
+      engine: target.engine,
+      activeDatabase: activeDb,
+      activeSchema,
+      schemas: schemaNames,
+      tables,
+      columnsByTable,
+      functions,
+    };
+  } catch {
+    // Non-blocking enrichment for SQL IntelliSense & wizard table dropdowns.
+  }
+}
+
 async function loadConnections(): Promise<void> {
   const res = await api.listConnections();
   connections.value = res.items;
@@ -276,7 +525,7 @@ async function loadObjectTree(target: ActiveDbTarget, force = false): Promise<vo
       schemas: res.schemas,
       items: res.items,
     };
-  } catch (error) {
+  } catch {
     objectTrees[target.key] = {
       loading: false,
       loaded: false,
@@ -284,49 +533,50 @@ async function loadObjectTree(target: ActiveDbTarget, force = false): Promise<vo
       schemas: [],
       items: [],
     };
-    await feedback.notifyError(error, t("加载数据库对象树失败"));
   }
 }
 
 function selectConnection(conn: DesktopDbConnection): void {
   const key = `conn:${conn.id}`;
   activeTargetKey.value = key;
-  sidebarRef.value?.setTargetExpanded(key, true);
+  void nextTick(() => {
+    sidebarRef.value?.setTargetExpanded(key, true);
+  });
   openPendingScript();
   if (ENGINE_META[conn.engine].isRelational) {
-    void loadObjectTree(
-      {
-        kind: "connection",
-        key,
-        connectionId: conn.id,
-        name: conn.name,
-        engine: conn.engine,
-        readOnly: conn.readOnly,
-        connection: conn,
-      },
-      false,
-    );
+    const target: ActiveDbTarget = {
+      kind: "connection",
+      key,
+      connectionId: conn.id,
+      name: conn.name,
+      engine: conn.engine,
+      readOnly: conn.readOnly,
+      connection: conn,
+    };
+    void loadObjectTree(target, false);
+    void hydrateSqlCatalogContext(target);
   }
 }
 
 function selectAdhoc(entry: AdhocSqliteEntry): void {
   activeTargetKey.value = entry.key;
-  sidebarRef.value?.setTargetExpanded(entry.key, true);
+  void nextTick(() => {
+    sidebarRef.value?.setTargetExpanded(entry.key, true);
+  });
   openPendingScript();
-  void loadObjectTree(
-    {
-      kind: "adhoc-sqlite",
-      key: entry.key,
-      filePath: entry.filePath,
-      fileName: entry.fileName,
-      sizeBytes: entry.sizeBytes,
-      writableByProcess: entry.writableByProcess,
-      existingConnectionId: entry.existingConnectionId,
-      engine: "sqlite",
-      readOnly: true,
-    },
-    false,
-  );
+  const target: ActiveDbTarget = {
+    kind: "adhoc-sqlite",
+    key: entry.key,
+    filePath: entry.filePath,
+    fileName: entry.fileName,
+    sizeBytes: entry.sizeBytes,
+    writableByProcess: entry.writableByProcess,
+    existingConnectionId: entry.existingConnectionId,
+    engine: "sqlite",
+    readOnly: true,
+  };
+  void loadObjectTree(target, false);
+  void hydrateSqlCatalogContext(target);
 }
 
 async function inspectAndMountSqliteFile(filePath: string): Promise<void> {
@@ -349,11 +599,6 @@ async function inspectAndMountSqliteFile(filePath: string): Promise<void> {
     adhocFiles.value.unshift(entry);
   }
 
-  activeTargetKey.value = key;
-  setSidebarCollapsed(false, false);
-  sidebarRef.value?.setTargetExpanded(key, true);
-  openPendingScript();
-
   objectTrees[key] = {
     loading: false,
     loaded: true,
@@ -361,6 +606,16 @@ async function inspectAndMountSqliteFile(filePath: string): Promise<void> {
     schemas: ["main"],
     items: inspected.tables,
   };
+
+  activeTargetKey.value = key;
+  setSidebarCollapsed(false, false);
+  await nextTick();
+  sidebarRef.value?.setTargetExpanded(key, true);
+  openPendingScript();
+  const target = resolveTargetByKey(key);
+  if (target) {
+    void hydrateSqlCatalogContext(target);
+  }
 }
 
 async function handleAdhocModalSubmit(token: string): Promise<void> {
@@ -380,6 +635,9 @@ async function handleAdhocModalSubmit(token: string): Promise<void> {
 function removeAdhocFile(key: string): void {
   adhocFiles.value = adhocFiles.value.filter((item) => item.key !== key);
   delete objectTrees[key];
+  delete availableDatabasesByTarget[key];
+  delete availableSchemasByTarget[key];
+  delete schemaContextByTarget[key];
   tabs.value = tabs.value.filter((tab) => tab.targetKey !== key);
   if (!tabs.value.some((tab) => tab.id === activeTabId.value)) {
     activeTabId.value = tabs.value[0]?.id ?? null;
@@ -453,18 +711,7 @@ async function handleConnectionFormSubmit(payload: {
     }
     selectConnection(saved);
     if (ENGINE_META[saved.engine].isRelational) {
-      void loadObjectTree(
-        {
-          kind: "connection",
-          key: `conn:${saved.id}`,
-          connectionId: saved.id,
-          name: saved.name,
-          engine: saved.engine,
-          readOnly: saved.readOnly,
-          connection: saved,
-        },
-        true,
-      );
+      await handleCatalogChanged(`conn:${saved.id}`);
     }
   } catch (error) {
     await feedback.notifyError(error, t("保存数据库连接档案失败"));
@@ -487,6 +734,9 @@ async function confirmDeleteConnection(): Promise<void> {
     const key = `conn:${target.id}`;
     delete objectTrees[key];
     delete testResults[target.id];
+    delete availableDatabasesByTarget[key];
+    delete availableSchemasByTarget[key];
+    delete schemaContextByTarget[key];
     tabs.value = tabs.value.filter((tab) => tab.targetKey !== key);
     if (!tabs.value.some((tab) => tab.id === activeTabId.value)) {
       activeTabId.value = tabs.value[0]?.id ?? null;
@@ -540,6 +790,17 @@ async function handleTestConnection(conn: DesktopDbConnection): Promise<void> {
   }
 }
 
+async function handleCatalogChanged(targetKey?: string): Promise<void> {
+  const key = targetKey || activeTargetKey.value;
+  if (!key) return;
+  await sidebarRef.value?.reloadHierarchy(key);
+  const resolved = resolveTargetByKey(key);
+  if (resolved && ENGINE_META[resolved.engine].isRelational) {
+    void loadObjectTree(resolved, true);
+    void hydrateSqlCatalogContext(resolved);
+  }
+}
+
 async function refreshAll(): Promise<void> {
   if (refreshBusy.value) return;
   refreshBusy.value = true;
@@ -551,7 +812,7 @@ async function refreshAll(): Promise<void> {
         if (current.engine === "redis") {
           await redisWorkspaceRef.value?.reloadWorkspace();
         } else {
-          await loadObjectTree(current, true);
+          await handleCatalogChanged(current.key);
         }
       }
     }, t("正在刷新连接与对象…"));
@@ -566,20 +827,24 @@ function openSqlQueryTab(
   target: ActiveDbTarget,
   initialSql = "",
   titlePrefix = t("SQL 查询"),
+  context?: { database?: string | null; schema?: string | null; exactTitle?: string },
 ): void {
   if (!ENGINE_META[target.engine].isRelational) return;
   const seq = ++tabSeq;
+  const schemaRef = toSchemaTarget(target, context?.database, context?.schema);
   const tab: SqlQueryTab = {
     id: `tab_${seq}`,
     kind: "sql",
-    title: `${titlePrefix} #${seq}`,
+    title: context?.exactTitle || `${titlePrefix} #${seq}`,
     targetKey: target.key,
     targetLabel: targetDisplayLabel(target),
     engine: target.engine,
     target: toDbTarget(target),
     readOnlyTarget: target.readOnly,
+    database: schemaRef.database ?? null,
+    schema: schemaRef.schema ?? null,
     sql: initialSql || t("-- 输入 SQL 语句，按 Ctrl+Enter 执行\nSELECT 1 AS ok;"),
-    maxRows: 500,
+    maxRows: 1000,
     timeoutSeconds: 30,
     executing: false,
     result: null,
@@ -590,16 +855,31 @@ function openSqlQueryTab(
   activeTargetKey.value = target.key;
 }
 
-function openBrowseTableTab(target: ActiveDbTarget, schema: string | null, table: string): void {
+function openBrowseTableTab(
+  target: ActiveDbTarget,
+  schema: string | null,
+  table: string,
+  options?: {
+    database?: string | null;
+    initialFilterColumn?: string | null;
+    initialFilterValue?: DesktopDbCellValue;
+  },
+): void {
+  const schemaRef = toSchemaTarget(target, options?.database, schema);
   const existing = tabs.value.find(
-    (t) =>
-      t.kind === "browse" &&
-      t.targetKey === target.key &&
-      (t.schema ?? "") === (schema ?? "") &&
-      t.table === table,
+    (tab): tab is TableBrowseTab =>
+      tab.kind === "browse" &&
+      tab.targetKey === target.key &&
+      (tab.database ?? "") === (schemaRef.database ?? "") &&
+      (tab.schema ?? "") === (schemaRef.schema ?? "") &&
+      tab.table === table,
   );
   activeTargetKey.value = target.key;
   if (existing) {
+    if (options?.initialFilterColumn) {
+      existing.initialFilterColumn = options.initialFilterColumn;
+      existing.initialFilterValue = options.initialFilterValue;
+    }
     activeTabId.value = existing.id;
     return;
   }
@@ -612,42 +892,551 @@ function openBrowseTableTab(target: ActiveDbTarget, schema: string | null, table
     targetLabel: targetDisplayLabel(target),
     engine: target.engine,
     target: toDbTarget(target),
-    schema,
+    readOnlyTarget: target.readOnly,
+    database: schemaRef.database ?? null,
+    schema: schemaRef.schema ?? null,
     table,
+    initialFilterColumn: options?.initialFilterColumn ?? null,
+    initialFilterValue: options?.initialFilterValue,
   });
   activeTabId.value = id;
 }
 
-function openStructureTableTab(target: ActiveDbTarget, schema: string | null, table: string): void {
+function openTableDesignerTab(
+  target: ActiveDbTarget,
+  options: {
+    database?: string | null;
+    schema?: string | null;
+    tableName?: string | null;
+    isNew?: boolean;
+    initialSubTab?: TableDesignerSubTab;
+  } = {},
+): void {
+  if (!ENGINE_META[target.engine].isRelational) return;
+  const relEngine = toRelationalEngine(target.engine);
+  const schemaRef = toSchemaTarget(target, options.database, options.schema);
+  const isNew = Boolean(options.isNew || !options.tableName);
+  const subTab = options.initialSubTab ?? "columns";
+
+  if (!isNew && options.tableName) {
+    const existing = tabs.value.find(
+      (tab): tab is TableDesignerTab =>
+        tab.kind === "table-designer" &&
+        !tab.isNew &&
+        tab.targetKey === target.key &&
+        (tab.target.database ?? "") === (schemaRef.database ?? "") &&
+        (tab.target.schema ?? "") === (schemaRef.schema ?? "") &&
+        tab.tableName === options.tableName,
+    );
+    if (existing) {
+      existing.initialSubTab = subTab;
+      existing.subTabNonce += 1;
+      activeTabId.value = existing.id;
+      activeTargetKey.value = target.key;
+      return;
+    }
+  }
+
+  const seq = ++tabSeq;
+  const title =
+    !isNew && options.tableName
+      ? `${t("表设计")} · ${options.tableName}`
+      : `${t("新建表")} #${seq}`;
+  const tab: TableDesignerTab = {
+    id: `tab_${seq}`,
+    kind: "table-designer",
+    title,
+    targetKey: target.key,
+    targetLabel: targetDisplayLabel(target),
+    engine: relEngine,
+    target: schemaRef,
+    readOnlyTarget: target.readOnly,
+    tableName: isNew ? null : (options.tableName ?? null),
+    isNew,
+    initialSubTab: subTab,
+    subTabNonce: 1,
+  };
+  tabs.value.push(tab);
+  activeTabId.value = tab.id;
+  activeTargetKey.value = target.key;
+}
+
+function openViewDesignerTab(
+  target: ActiveDbTarget,
+  options: {
+    database?: string | null;
+    schema?: string | null;
+    viewName?: string | null;
+    isMaterialized?: boolean;
+    isNew?: boolean;
+  } = {},
+): void {
+  if (!ENGINE_META[target.engine].isRelational) return;
+  const relEngine = toRelationalEngine(target.engine);
+  const schemaRef = toSchemaTarget(target, options.database, options.schema);
+  const isNew = Boolean(options.isNew || !options.viewName);
+  const isMat = Boolean(options.isMaterialized);
+
+  if (!isNew && options.viewName) {
+    const existing = tabs.value.find(
+      (tab) =>
+        tab.kind === "view-designer" &&
+        !tab.isNew &&
+        tab.targetKey === target.key &&
+        (tab.target.database ?? "") === (schemaRef.database ?? "") &&
+        (tab.target.schema ?? "") === (schemaRef.schema ?? "") &&
+        tab.viewName === options.viewName,
+    );
+    if (existing) {
+      activeTabId.value = existing.id;
+      activeTargetKey.value = target.key;
+      return;
+    }
+  }
+
+  const seq = ++tabSeq;
+  const title =
+    !isNew && options.viewName
+      ? `${t("视图设计")} · ${options.viewName}`
+      : `${isMat ? t("新建物化视图") : t("新建视图")} #${seq}`;
+  tabs.value.push({
+    id: `tab_${seq}`,
+    kind: "view-designer",
+    title,
+    targetKey: target.key,
+    targetLabel: targetDisplayLabel(target),
+    engine: relEngine,
+    target: schemaRef,
+    readOnlyTarget: target.readOnly,
+    viewName: isNew ? null : (options.viewName ?? null),
+    isMaterialized: isMat,
+    isNew,
+  });
+  activeTabId.value = `tab_${seq}`;
+  activeTargetKey.value = target.key;
+}
+
+function openRoutineDesignerTab(
+  target: ActiveDbTarget,
+  options: {
+    database?: string | null;
+    schema?: string | null;
+    routineName?: string | null;
+    routineKind?: RoutineKind;
+    isNew?: boolean;
+  } = {},
+): void {
+  if (!ENGINE_META[target.engine].isRelational) return;
+  const relEngine = toRelationalEngine(target.engine);
+  const schemaRef = toSchemaTarget(target, options.database, options.schema);
+  const isNew = Boolean(options.isNew || !options.routineName);
+  const kind: RoutineKind = options.routineKind ?? "function";
+
+  if (!isNew && options.routineName) {
+    const existing = tabs.value.find(
+      (tab) =>
+        tab.kind === "routine-designer" &&
+        !tab.isNew &&
+        tab.targetKey === target.key &&
+        (tab.target.database ?? "") === (schemaRef.database ?? "") &&
+        (tab.target.schema ?? "") === (schemaRef.schema ?? "") &&
+        tab.routineKind === kind &&
+        tab.routineName === options.routineName,
+    );
+    if (existing) {
+      activeTabId.value = existing.id;
+      activeTargetKey.value = target.key;
+      return;
+    }
+  }
+
+  const seq = ++tabSeq;
+  const newLabel =
+    kind === "procedure" ? t("新建过程") : kind === "event" ? t("新建事件") : t("新建函数");
+  const title =
+    !isNew && options.routineName
+      ? `${t("例程设计")} · ${options.routineName}`
+      : `${newLabel} #${seq}`;
+  tabs.value.push({
+    id: `tab_${seq}`,
+    kind: "routine-designer",
+    title,
+    targetKey: target.key,
+    targetLabel: targetDisplayLabel(target),
+    engine: relEngine,
+    target: schemaRef,
+    readOnlyTarget: target.readOnly,
+    routineName: isNew ? null : (options.routineName ?? null),
+    routineKind: kind,
+    isNew,
+  });
+  activeTabId.value = `tab_${seq}`;
+  activeTargetKey.value = target.key;
+}
+
+function openUserDesignerTab(
+  target: ActiveDbTarget,
+  options: {
+    database?: string | null;
+    schema?: string | null;
+    username?: string | null;
+    host?: string | null;
+    isNew?: boolean;
+  } = {},
+): void {
+  if (target.engine !== "postgres" && target.engine !== "mysql") {
+    notify(t("仅 PostgreSQL 与 MySQL 连接支持数据库用户与权限管理"), "warning");
+    return;
+  }
+  const schemaRef = toSchemaTarget(target, options.database, options.schema);
   const existing = tabs.value.find(
-    (t) =>
-      t.kind === "structure" &&
-      t.targetKey === target.key &&
-      (t.schema ?? "") === (schema ?? "") &&
-      t.table === table,
+    (tab): tab is UserPrivilegeDesignerTab =>
+      tab.kind === "user-designer" && tab.targetKey === target.key,
+  );
+  activeTargetKey.value = target.key;
+  if (existing) {
+    existing.initialUsername = options.username ?? null;
+    existing.initialHost = options.host ?? null;
+    existing.isNew = Boolean(options.isNew);
+    existing.selectionNonce += 1;
+    activeTabId.value = existing.id;
+    return;
+  }
+
+  const seq = ++tabSeq;
+  tabs.value.push({
+    id: `tab_${seq}`,
+    kind: "user-designer",
+    title: options.isNew ? t("新建用户") : t("用户管理"),
+    targetKey: target.key,
+    targetLabel: targetDisplayLabel(target),
+    engine: target.engine,
+    target: schemaRef,
+    readOnlyTarget: target.readOnly,
+    initialUsername: options.username ?? null,
+    initialHost: options.host ?? null,
+    isNew: Boolean(options.isNew),
+    selectionNonce: 1,
+  });
+  activeTabId.value = `tab_${seq}`;
+}
+
+function openStructureSyncTab(sourceTarget?: ActiveDbTarget | null, sourceRef?: SchemaTargetRef) {
+  const resolved = sourceTarget ?? resolveFirstRelationalTarget();
+  if (!resolved) {
+    notify(t("当前没有可用的关系型数据库连接"), "warning");
+    return;
+  }
+  const relEngine = toRelationalEngine(resolved.engine);
+  const seq = ++tabSeq;
+  tabs.value.push({
+    id: `tab_${seq}`,
+    kind: "structure-sync",
+    title: `${t("结构同步")} #${seq}`,
+    targetKey: resolved.key,
+    targetLabel: targetDisplayLabel(resolved),
+    engine: relEngine,
+    initialSource: sourceRef ?? toSchemaTarget(resolved),
+  });
+  activeTabId.value = `tab_${seq}`;
+  if (!activeTarget.value || activeTarget.value.engine === "redis") {
+    activeTargetKey.value = resolved.key;
+  }
+}
+
+function openDataSyncTab(sourceTarget?: ActiveDbTarget | null, sourceRef?: SchemaTargetRef) {
+  const resolved = sourceTarget ?? resolveFirstRelationalTarget();
+  if (!resolved) {
+    notify(t("当前没有可用的关系型数据库连接"), "warning");
+    return;
+  }
+  const relEngine = toRelationalEngine(resolved.engine);
+  const seq = ++tabSeq;
+  tabs.value.push({
+    id: `tab_${seq}`,
+    kind: "data-sync",
+    title: `${t("数据同步")} #${seq}`,
+    targetKey: resolved.key,
+    targetLabel: targetDisplayLabel(resolved),
+    engine: relEngine,
+    initialSource: sourceRef ?? toSchemaTarget(resolved),
+  });
+  activeTabId.value = `tab_${seq}`;
+  if (!activeTarget.value || activeTarget.value.engine === "redis") {
+    activeTargetKey.value = resolved.key;
+  }
+}
+
+function openErDiagramTab(
+  target: ActiveDbTarget,
+  database?: string | null,
+  schema?: string | null,
+) {
+  if (!ENGINE_META[target.engine].isRelational) return;
+  const relEngine = toRelationalEngine(target.engine);
+  const schemaRef = toSchemaTarget(target, database, schema);
+  const existing = tabs.value.find(
+    (tab): tab is ErDiagramTab =>
+      tab.kind === "er-diagram" &&
+      tab.targetKey === target.key &&
+      (tab.target.database ?? "") === (schemaRef.database ?? "") &&
+      (tab.target.schema ?? "") === (schemaRef.schema ?? ""),
   );
   activeTargetKey.value = target.key;
   if (existing) {
     activeTabId.value = existing.id;
     return;
   }
-  const id = `tab_${++tabSeq}`;
+  const seq = ++tabSeq;
+  const scopeSuffix = schemaRef.schema || schemaRef.database || "";
   tabs.value.push({
-    id,
-    kind: "structure",
-    title: t(`结构 ${table}`, `Structure ${table}`),
+    id: `tab_${seq}`,
+    kind: "er-diagram",
+    title: scopeSuffix ? `${t("逆向 ER 图")} · ${scopeSuffix}` : t("逆向 ER 图"),
     targetKey: target.key,
     targetLabel: targetDisplayLabel(target),
-    engine: target.engine,
-    target: toDbTarget(target),
-    schema,
-    table,
+    engine: relEngine,
+    target: schemaRef,
   });
-  activeTabId.value = id;
+  activeTabId.value = `tab_${seq}`;
 }
 
-function closeRelationalTab(tabId: string): void {
-  const idx = tabs.value.findIndex((t) => t.id === tabId);
+function openServerMonitorTab(target: ActiveDbTarget, database?: string | null): void {
+  if (target.engine !== "postgres" && target.engine !== "mysql") {
+    notify(t("仅 PostgreSQL 与 MySQL 连接支持服务器会话监控"), "warning");
+    return;
+  }
+  const existing = tabs.value.find(
+    (tab) => tab.kind === "server-monitor" && tab.targetKey === target.key,
+  );
+  activeTargetKey.value = target.key;
+  if (existing) {
+    activeTabId.value = existing.id;
+    return;
+  }
+  const seq = ++tabSeq;
+  tabs.value.push({
+    id: `tab_${seq}`,
+    kind: "server-monitor",
+    title: `${t("会话监控")} · ${targetDisplayLabel(target)}`,
+    targetKey: target.key,
+    targetLabel: targetDisplayLabel(target),
+    engine: toRelationalEngine(target.engine),
+    target: toSchemaTarget(target, database),
+    readOnlyTarget: target.readOnly,
+  });
+  activeTabId.value = `tab_${seq}`;
+}
+
+function openImportExportWizard(
+  target: ActiveDbTarget,
+  options: {
+    mode?: WizardInitialMode;
+    database?: string | null;
+    schema?: string | null;
+    table?: string | null;
+    sqlDumpMode?: SqlDumpMode;
+    format?: ExportFormat;
+  } = {},
+): void {
+  if (!ENGINE_META[target.engine].isRelational) return;
+  const relEngine = toRelationalEngine(target.engine);
+  const schemaRef = toSchemaTarget(target, options.database, options.schema);
+  const ctxTables =
+    schemaContextByTarget[target.key]?.tables
+      .filter((tbl) => tbl.kind === "table")
+      .map((tbl) => tbl.name) ?? [];
+  const legacyTables =
+    objectTrees[target.key]?.items
+      .filter((item) => item.kind === "table")
+      .map((item) => item.name) ?? [];
+  const tableSet = Array.from(new Set([...ctxTables, ...legacyTables]));
+
+  wizardState.targetKey = target.key;
+  wizardState.engine = relEngine;
+  wizardState.target = schemaRef;
+  wizardState.targetLabel = targetDisplayLabel(target);
+  wizardState.mode = options.mode ?? "export";
+  wizardState.initialTable = options.table ?? tableSet[0] ?? null;
+  wizardState.initialSqlDumpMode = options.sqlDumpMode ?? "both";
+  wizardState.initialFormat = options.format ?? "csv";
+  wizardState.availableTables = tableSet;
+  wizardState.readOnly = target.readOnly;
+  wizardState.open = true;
+}
+
+function handleNavicatTreeAction(ev: NavicatTreeActionEvent): void {
+  const target = resolveTargetByKey(ev.targetKey) ?? activeTarget.value;
+  if (!target) return;
+
+  switch (ev.action) {
+    case "openTable":
+    case "openView":
+      if (ev.objectName) {
+        openBrowseTableTab(target, ev.target.schema ?? null, ev.objectName, {
+          database: ev.target.database ?? null,
+        });
+      }
+      break;
+    case "designTable":
+      openTableDesignerTab(target, {
+        database: ev.target.database,
+        schema: ev.target.schema,
+        tableName: ev.objectName ?? null,
+        isNew: false,
+        initialSubTab: ev.initialSubTab ?? "columns",
+      });
+      break;
+    case "newTable":
+      openTableDesignerTab(target, {
+        database: ev.target.database,
+        schema: ev.target.schema,
+        isNew: true,
+        initialSubTab: "columns",
+      });
+      break;
+    case "designView":
+      openViewDesignerTab(target, {
+        database: ev.target.database,
+        schema: ev.target.schema,
+        viewName: ev.objectName ?? null,
+        isMaterialized: ev.objectKind === "materializedView",
+        isNew: false,
+      });
+      break;
+    case "newView":
+    case "newMaterializedView":
+      openViewDesignerTab(target, {
+        database: ev.target.database,
+        schema: ev.target.schema,
+        isMaterialized: ev.action === "newMaterializedView",
+        isNew: true,
+      });
+      break;
+    case "designRoutine":
+      openRoutineDesignerTab(target, {
+        database: ev.target.database,
+        schema: ev.target.schema,
+        routineName: ev.objectName ?? null,
+        routineKind:
+          ev.objectKind === "procedure"
+            ? "procedure"
+            : ev.objectKind === "event"
+              ? "event"
+              : "function",
+        isNew: false,
+      });
+      break;
+    case "newFunction":
+    case "newProcedure":
+    case "newEvent":
+      openRoutineDesignerTab(target, {
+        database: ev.target.database,
+        schema: ev.target.schema,
+        routineKind:
+          ev.action === "newProcedure"
+            ? "procedure"
+            : ev.action === "newEvent"
+              ? "event"
+              : "function",
+        isNew: true,
+      });
+      break;
+    case "openSavedQuery":
+      if (ev.savedQuery) {
+        openSqlQueryTab(target, ev.savedQuery.sqlText, ev.savedQuery.name, {
+          database: ev.savedQuery.dbName ?? ev.target.database,
+          schema: ev.savedQuery.schemaName ?? ev.target.schema,
+          exactTitle: ev.savedQuery.name,
+        });
+      }
+      break;
+    case "newQuery":
+      openSqlQueryTab(target, "", t("SQL 查询"), {
+        database: ev.target.database,
+        schema: ev.target.schema,
+      });
+      break;
+    case "designUser":
+      openUserDesignerTab(target, {
+        database: ev.target.database,
+        schema: ev.target.schema,
+        username: ev.objectName ?? null,
+        host: ev.userHost ?? null,
+        isNew: false,
+      });
+      break;
+    case "newUser":
+      openUserDesignerTab(target, {
+        database: ev.target.database,
+        schema: ev.target.schema,
+        isNew: true,
+      });
+      break;
+    case "openErDiagram":
+      openErDiagramTab(target, ev.target.database, ev.target.schema);
+      break;
+    case "openMonitor":
+      openServerMonitorTab(target, ev.target.database);
+      break;
+    case "openStructureSync":
+      openStructureSyncTab(target, ev.target);
+      break;
+    case "openDataSync":
+      openDataSyncTab(target, ev.target);
+      break;
+    case "exportTable":
+      openImportExportWizard(target, {
+        mode: "export",
+        database: ev.target.database,
+        schema: ev.target.schema,
+        table: ev.objectName ?? null,
+        format: "csv",
+      });
+      break;
+    case "dumpSqlBoth":
+      openImportExportWizard(target, {
+        mode: "export",
+        database: ev.target.database,
+        schema: ev.target.schema,
+        table: ev.objectName ?? null,
+        format: "sql",
+        sqlDumpMode: "both",
+      });
+      break;
+    case "dumpSqlStructure":
+      openImportExportWizard(target, {
+        mode: "export",
+        database: ev.target.database,
+        schema: ev.target.schema,
+        table: ev.objectName ?? null,
+        format: "sql",
+        sqlDumpMode: "structure",
+      });
+      break;
+    case "importTable":
+      openImportExportWizard(target, {
+        mode: "import",
+        database: ev.target.database,
+        schema: ev.target.schema,
+        table: ev.objectName ?? null,
+      });
+      break;
+    case "runSqlFile":
+      openImportExportWizard(target, {
+        mode: "sqlFile",
+        database: ev.target.database,
+        schema: ev.target.schema,
+      });
+      break;
+  }
+}
+
+async function closeRelationalTab(tabId: string): Promise<void> {
+  const canClose = (await relationalWorkspaceRef.value?.confirmBeforeCloseTab(tabId)) ?? true;
+  if (!canClose) return;
+
+  const idx = tabs.value.findIndex((tab) => tab.id === tabId);
   if (idx < 0) return;
   tabs.value.splice(idx, 1);
   if (activeTabId.value === tabId) {
@@ -715,92 +1504,58 @@ async function runConfirmedWriteForTarget<T>(options: {
   });
 }
 
-async function handleExecuteSqlInTab(payload: {
-  tabId: string;
-  selectedText: string;
-}): Promise<void> {
-  const tab = tabs.value.find((t): t is SqlQueryTab => t.id === payload.tabId && t.kind === "sql");
-  if (!tab || tab.executing) return;
+const runConfirmedWriteAdapter: RunConfirmedWriteFn = <T>(options: {
+  title: string;
+  operationKindLabel: string;
+  previewText: string;
+  targetLabel?: string;
+  engineLabel?: string;
+  attempt: (confirmWrite?: boolean) => Promise<T>;
+}) => {
+  const current = activeTarget.value;
+  const baseLabel =
+    options.targetLabel || (current ? targetDisplayLabel(current) : t("未选择目标连接"));
+  const decoratedLabel = targetDisplayLabelWithEnv(current, baseLabel);
+  const engineLabel =
+    options.engineLabel || (current ? ENGINE_META[current.engine].label : "Database");
+  return runConfirmedWriteForTarget({
+    targetLabel: decoratedLabel,
+    engineLabel,
+    title: options.title,
+    operationKindLabel: options.operationKindLabel,
+    previewText: options.previewText,
+    attempt: options.attempt,
+  });
+};
 
-  const resolved = resolveExecutableSqlText(tab.sql, payload.selectedText);
-  if (!resolved.sql) {
-    await feedback.tip.warning(t("请输入需要执行的 SQL 语句"));
-    return;
-  }
-
-  tab.executing = true;
-  try {
-    const outcome = await runConfirmedWriteForTarget({
-      targetLabel: tab.targetLabel,
-      engineLabel: ENGINE_META[tab.engine].label,
-      title: t("确认执行 SQL 写入 / DDL 语句"),
-      operationKindLabel: "SQL WRITE / DDL",
-      previewText: resolved.sql,
-      attempt: (confirmWrite) =>
-        api.executeSql({
-          ...tab.target,
-          sql: resolved.sql,
-          maxRows: tab.maxRows,
-          timeoutSeconds: tab.timeoutSeconds,
-          ...(confirmWrite ? { confirmWrite: true } : {}),
-        }),
-    });
-    if (!outcome.confirmed) {
-      return;
-    }
-
-    tab.result = outcome.value;
-    tab.activeResultSetIndex = 0;
-
-    if (outcome.value.classification === "ddl") {
-      const target = activeTarget.value;
-      if (target && target.key === tab.targetKey) {
-        void loadObjectTree(target, true);
-      }
-    }
-  } catch (error) {
-    await feedback.notifyError(error, t("SQL 语句执行失败"));
-  } finally {
-    tab.executing = false;
-  }
+function requestTabWriteConfirmation(
+  tab: RelationalWorkspaceTab,
+  info: {
+    title: string;
+    operationKindLabel: string;
+    previewText: string;
+    serverMessage: string;
+  },
+): Promise<boolean> {
+  const resolved = resolveTargetFromRelationalTab(tab);
+  return requestUserWriteConfirmation({
+    title: info.title,
+    targetLabel: targetDisplayLabelWithEnv(resolved, tab.targetLabel),
+    engineLabel: ENGINE_META[tab.engine].label,
+    operationKindLabel: info.operationKindLabel,
+    serverMessage: info.serverMessage,
+    previewText: info.previewText,
+  });
 }
 
 function resolveTargetFromRelationalTab(tab: RelationalWorkspaceTab): ActiveDbTarget | null {
-  if (tab.targetKey.startsWith("conn:")) {
-    const conn = connections.value.find((c) => `conn:${c.id}` === tab.targetKey);
-    if (conn) {
-      return {
-        kind: "connection",
-        key: tab.targetKey,
-        connectionId: conn.id,
-        name: conn.name,
-        engine: conn.engine,
-        readOnly: conn.readOnly,
-        connection: conn,
-      };
-    }
-  } else {
-    const adhoc = adhocFiles.value.find((a) => a.key === tab.targetKey);
-    if (adhoc) {
-      return {
-        kind: "adhoc-sqlite",
-        key: adhoc.key,
-        filePath: adhoc.filePath,
-        fileName: adhoc.fileName,
-        sizeBytes: adhoc.sizeBytes,
-        writableByProcess: adhoc.writableByProcess,
-        existingConnectionId: adhoc.existingConnectionId,
-        engine: "sqlite",
-        readOnly: true,
-      };
-    }
-  }
-  return activeTarget.value;
+  return resolveTargetByKey(tab.targetKey) ?? activeTarget.value;
 }
 
 function handleGenerateSelectFromTree(payload: {
   target: ActiveDbTarget;
   item: DesktopDbObjectItem;
+  database?: string | null;
 }): void {
   const sql = buildSelectSqlTemplate({
     engine: payload.target.engine,
@@ -808,14 +1563,40 @@ function handleGenerateSelectFromTree(payload: {
     schema: payload.item.schema,
     limit: 100,
   });
-  openSqlQueryTab(payload.target, sql, `SELECT ${payload.item.name}`);
+  openSqlQueryTab(payload.target, sql, `SELECT ${payload.item.name}`, {
+    database: payload.database,
+    schema: payload.item.schema,
+  });
+}
+
+function handleDescribeFromTree(payload: {
+  target: ActiveDbTarget;
+  item: DesktopDbObjectItem;
+  database?: string | null;
+}): void {
+  if (payload.item.kind.toLowerCase() === "view") {
+    openViewDesignerTab(payload.target, {
+      database: payload.database,
+      schema: payload.item.schema,
+      viewName: payload.item.name,
+      isNew: false,
+    });
+    return;
+  }
+  openTableDesignerTab(payload.target, {
+    database: payload.database,
+    schema: payload.item.schema,
+    tableName: payload.item.name,
+    isNew: false,
+    initialSubTab: "columns",
+  });
 }
 
 function handleOpenSelectFromTab(payload: {
   tab: RelationalWorkspaceTab;
   columnNames: string[];
 }): void {
-  if (payload.tab.kind === "sql") return;
+  if (payload.tab.kind !== "browse" && payload.tab.kind !== "structure") return;
   const target = resolveTargetFromRelationalTab(payload.tab);
   if (!target) return;
   const sql = buildSelectSqlTemplate({
@@ -825,7 +1606,10 @@ function handleOpenSelectFromTab(payload: {
     columnNames: payload.columnNames,
     limit: 100,
   });
-  openSqlQueryTab(target, sql, `SELECT ${payload.tab.table}`);
+  openSqlQueryTab(target, sql, `SELECT ${payload.tab.table}`, {
+    database: payload.tab.kind === "browse" ? payload.tab.database : null,
+    schema: payload.tab.schema,
+  });
 }
 
 function handleOpenDdlFromTab(payload: { tab: RelationalWorkspaceTab; ddl: string }): void {
@@ -838,7 +1622,7 @@ function handleQueryByColumnFromTab(payload: {
   tab: RelationalWorkspaceTab;
   columnName: string;
 }): void {
-  if (payload.tab.kind === "sql") return;
+  if (payload.tab.kind !== "structure") return;
   const target = resolveTargetFromRelationalTab(payload.tab);
   if (!target) return;
   const baseSelect = buildSelectSqlTemplate({
@@ -864,6 +1648,70 @@ function handleBrowseFromStructureTab(tab: RelationalWorkspaceTab): void {
   const target = resolveTargetFromRelationalTab(tab);
   if (!target) return;
   openBrowseTableTab(target, tab.schema, tab.table);
+}
+
+function handleNavigateForeignKey(payload: {
+  tab: TableBrowseTab;
+  event: ForeignKeyDrilldownEvent;
+}): void {
+  const target = resolveTargetFromRelationalTab(payload.tab);
+  if (!target) return;
+  openBrowseTableTab(
+    target,
+    payload.event.targetSchema ?? payload.tab.schema,
+    payload.event.targetTable,
+    {
+      database: payload.tab.database,
+      initialFilterColumn: payload.event.targetColumn,
+      initialFilterValue: payload.event.value,
+    },
+  );
+}
+
+function handleDesignerSaved(payload: { tab: RelationalWorkspaceTab; objectName: string }): void {
+  const tab = payload.tab;
+  if (tab.kind === "table-designer" && payload.objectName) {
+    tab.isNew = false;
+    tab.tableName = payload.objectName;
+    tab.title = `${t("表设计")} · ${payload.objectName}`;
+  } else if (tab.kind === "view-designer" && payload.objectName) {
+    tab.isNew = false;
+    tab.viewName = payload.objectName;
+    tab.title = `${t("视图设计")} · ${payload.objectName}`;
+  } else if (tab.kind === "routine-designer" && payload.objectName) {
+    tab.isNew = false;
+    tab.routineName = payload.objectName;
+    tab.title = `${t("例程设计")} · ${payload.objectName}`;
+  } else if (tab.kind === "user-designer" && payload.objectName) {
+    tab.isNew = false;
+    tab.initialUsername = payload.objectName;
+    tab.title = t("用户管理");
+  }
+  void handleCatalogChanged(tab.targetKey);
+}
+
+function handleBrowseFromDesigner(payload: { tab: TableDesignerTab; tableName: string }): void {
+  const target = resolveTargetFromRelationalTab(payload.tab);
+  if (!target) return;
+  openBrowseTableTab(target, payload.tab.target.schema ?? null, payload.tableName, {
+    database: payload.tab.target.database ?? null,
+  });
+}
+
+function handleDesignTableFromEr(payload: {
+  tab: ErDiagramTab;
+  tableName: string;
+  schema?: string | null;
+}): void {
+  const target = resolveTargetFromRelationalTab(payload.tab);
+  if (!target) return;
+  openTableDesignerTab(target, {
+    database: payload.tab.target.database,
+    schema: payload.schema ?? payload.tab.target.schema,
+    tableName: payload.tableName,
+    isNew: false,
+    initialSubTab: "columns",
+  });
 }
 
 function openPendingScript(): void {
@@ -894,9 +1742,18 @@ async function applyIncomingParams(params?: DesktopOpenParams | null): Promise<v
         token ||
         (await client.dialogs.openFile({ accept: [".sql"], initialPath: parentDir }))?.grantToken;
       if (!grant) return;
-      pendingScript = (await api.readScript(grant)).text;
-      openPendingScript();
-      if (pendingScript) await feedback.tip.info(t("请选择关系型连接以打开脚本"));
+      try {
+        pendingScript = (await api.readScript(grant)).text;
+        openPendingScript();
+        if (pendingScript) await feedback.tip.info(t("请选择关系型连接以打开脚本"));
+      } catch {
+        const relTarget = resolveFirstRelationalTarget();
+        if (relTarget) {
+          openImportExportWizard(relTarget, { mode: "sqlFile" });
+        } else {
+          await feedback.tip.info(t("请选择关系型连接以打开脚本"));
+        }
+      }
       return;
     }
     const grant =
@@ -976,6 +1833,7 @@ onBeforeUnmount(() => {
         :can-manage="true"
         :refresh-busy="refreshBusy"
         :redis-tab-mode="redisTabMode"
+        :has-relational-target="hasRelationalTarget"
         @toggle-sidebar="setSidebarCollapsed(!sidebarCollapsed)"
         @open-create-connection="openCreateConnectionModal"
         @open-adhoc-sqlite="adhocModalOpen = true"
@@ -992,6 +1850,12 @@ onBeforeUnmount(() => {
           })
         "
         @new-sql-tab="activeTarget && openSqlQueryTab(activeTarget)"
+        @new-table-tab="activeTarget && openTableDesignerTab(activeTarget, { isNew: true })"
+        @open-import-export="activeTarget && openImportExportWizard(activeTarget)"
+        @open-structure-sync="openStructureSyncTab(activeTarget)"
+        @open-data-sync="openDataSyncTab(activeTarget)"
+        @open-user-manager="activeTarget && openUserDesignerTab(activeTarget)"
+        @open-server-monitor="activeTarget && openServerMonitorTab(activeTarget)"
         @update:redis-tab-mode="redisTabMode = $event"
         @refresh="refreshAll"
       />
@@ -1012,16 +1876,19 @@ onBeforeUnmount(() => {
 
         <template v-else>
           <div class="db-sidebar-host" :style="{ width: `${sidebarWidth}px` }">
-            <DbExplorerSidebar
+            <NavicatObjectTree
               ref="sidebarRef"
               :connections="connections"
               :adhoc-files="adhocFiles"
               :active-target-key="activeTargetKey"
+              :schema-api="schemaApi"
               :object-trees="objectTrees"
               :test-results="testResults"
               :testing-ids="testingIds"
               :can-manage="true"
               :can-query="true"
+              :can-write="true"
+              :run-confirmed-write="runConfirmedWriteAdapter"
               @select-connection="selectConnection"
               @test-connection="handleTestConnection"
               @edit-connection="openEditConnectionModal"
@@ -1029,14 +1896,16 @@ onBeforeUnmount(() => {
               @select-adhoc="selectAdhoc"
               @save-adhoc="openSaveAdhocModal"
               @remove-adhoc="removeAdhocFile"
-              @reload-objects="loadObjectTree($event, true)"
+              @reload-objects="handleCatalogChanged($event.key)"
               @browse-table="
-                openBrowseTableTab($event.target, $event.item.schema, $event.item.name)
+                openBrowseTableTab($event.target, $event.item.schema, $event.item.name, {
+                  database: $event.database,
+                })
               "
-              @describe-table="
-                openStructureTableTab($event.target, $event.item.schema, $event.item.name)
-              "
+              @describe-table="handleDescribeFromTree"
               @generate-select="handleGenerateSelectFromTree"
+              @schema-action="handleNavicatTreeAction"
+              @notify="notify"
             />
           </div>
 
@@ -1065,7 +1934,10 @@ onBeforeUnmount(() => {
               :run-confirmed-write="
                 (opts) =>
                   runConfirmedWriteForTarget({
-                    targetLabel: activeTarget?.kind === 'connection' ? activeTarget.name : 'Redis',
+                    targetLabel: targetDisplayLabelWithEnv(
+                      activeTarget,
+                      activeTarget?.kind === 'connection' ? activeTarget.name : 'Redis',
+                    ),
                     engineLabel: 'Redis',
                     ...opts,
                   })
@@ -1076,55 +1948,77 @@ onBeforeUnmount(() => {
 
             <RelationalWorkspace
               v-else
+              ref="relationalWorkspaceRef"
               :tabs="tabs"
               :active-tab-id="activeTabId"
               :active-target="activeTarget"
+              :connections="connections"
+              :adhoc-files="adhocFiles"
               :api="api"
+              :data-api="dataApi"
+              :schema-api="schemaApi"
               :can-query="true"
               :can-write="true"
               :can-manage="true"
+              :has-relational-target="hasRelationalTarget"
+              :available-databases-by-target="availableDatabasesByTarget"
+              :available-schemas-by-target="availableSchemasByTarget"
+              :schema-context-by-target="schemaContextByTarget"
+              :run-confirmed-write="runConfirmedWriteAdapter"
+              :request-tab-write-confirmation="requestTabWriteConfirmation"
               @select-tab="activeTabId = $event"
               @close-tab="closeRelationalTab"
               @new-sql-tab="activeTarget && openSqlQueryTab(activeTarget)"
+              @new-table-tab="activeTarget && openTableDesignerTab(activeTarget, { isNew: true })"
+              @open-structure-sync="openStructureSyncTab(activeTarget)"
               @open-create-connection="openCreateConnectionModal"
               @open-adhoc-sqlite="adhocModalOpen = true"
               @update-sql="
                 ({ tabId, sql }) => {
                   const found = tabs.find(
-                    (t): t is SqlQueryTab => t.id === tabId && t.kind === 'sql',
+                    (tab): tab is SqlQueryTab => tab.id === tabId && tab.kind === 'sql',
                   );
                   if (found) found.sql = sql;
                 }
               "
-              @update-max-rows="
-                ({ tabId, maxRows }) => {
+              @update-sql-context="
+                ({ tabId, database, schema }) => {
                   const found = tabs.find(
-                    (t): t is SqlQueryTab => t.id === tabId && t.kind === 'sql',
+                    (tab): tab is SqlQueryTab => tab.id === tabId && tab.kind === 'sql',
                   );
-                  if (found) found.maxRows = maxRows;
+                  if (found) {
+                    found.database = database;
+                    found.schema = schema;
+                    const resolved = resolveTargetByKey(found.targetKey);
+                    if (resolved) void hydrateSqlCatalogContext(resolved, database, schema);
+                  }
                 }
               "
-              @update-timeout="
-                ({ tabId, timeoutSeconds }) => {
-                  const found = tabs.find(
-                    (t): t is SqlQueryTab => t.id === tabId && t.kind === 'sql',
-                  );
-                  if (found) found.timeoutSeconds = timeoutSeconds;
-                }
-              "
-              @update-result-set-index="
-                ({ tabId, index }) => {
-                  const found = tabs.find(
-                    (t): t is SqlQueryTab => t.id === tabId && t.kind === 'sql',
-                  );
-                  if (found) found.activeResultSetIndex = index;
-                }
-              "
-              @execute-sql="handleExecuteSqlInTab"
               @open-select-from-tab="handleOpenSelectFromTab"
               @open-ddl-from-tab="handleOpenDdlFromTab"
               @query-by-column-from-tab="handleQueryByColumnFromTab"
               @browse-from-structure-tab="handleBrowseFromStructureTab"
+              @open-export-from-tab="
+                ({ tab, database, schema, table }) => {
+                  const resolved = resolveTargetFromRelationalTab(tab);
+                  if (resolved) {
+                    openImportExportWizard(resolved, { mode: 'export', database, schema, table });
+                  }
+                }
+              "
+              @open-import-from-tab="
+                ({ tab, database, schema, table }) => {
+                  const resolved = resolveTargetFromRelationalTab(tab);
+                  if (resolved) {
+                    openImportExportWizard(resolved, { mode: 'import', database, schema, table });
+                  }
+                }
+              "
+              @navigate-foreign-key="handleNavigateForeignKey"
+              @designer-saved="handleDesignerSaved"
+              @browse-from-designer="handleBrowseFromDesigner"
+              @design-table-from-er="handleDesignTableFromEr"
+              @catalog-changed="handleCatalogChanged"
               @notify="notify"
             />
           </AppPageTransition>
@@ -1163,6 +2057,24 @@ onBeforeUnmount(() => {
       :target="deleteTarget"
       @cancel="deleteModalOpen = false"
       @confirm="confirmDeleteConnection"
+    />
+
+    <ImportExportWizardModal
+      :open="wizardState.open"
+      :engine="wizardState.engine"
+      :target="wizardState.target"
+      :target-label="wizardState.targetLabel"
+      :schema-api="schemaApi"
+      :initial-mode="wizardState.mode"
+      :initial-table="wizardState.initialTable"
+      :initial-sql-dump-mode="wizardState.initialSqlDumpMode"
+      :initial-format="wizardState.initialFormat"
+      :available-tables="wizardState.availableTables"
+      :read-only="wizardState.readOnly"
+      :run-confirmed-write="runConfirmedWriteAdapter"
+      @close="wizardState.open = false"
+      @completed="handleCatalogChanged(wizardState.targetKey)"
+      @notify="notify"
     />
 
     <WriteConfirmModal

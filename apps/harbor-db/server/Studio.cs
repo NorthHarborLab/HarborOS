@@ -133,12 +133,23 @@ internal sealed class Studio(ProfileStore store, IHarborKernelSdkClient sdk)
         {
             throw new DataStudioException(400, "secret_invalid", "密钥引用无效");
         }
+        var groupName = string.IsNullOrWhiteSpace(input.GroupName) ? null : input.GroupName.Trim();
+        if (groupName != null && (groupName.Length > 64 || groupName.Any(char.IsControl)))
+        {
+            throw new DataStudioException(400, "db_group_invalid", "连接分组名称长度不能超过 64 个字符且不能包含控制字符");
+        }
+        var envColor = string.IsNullOrWhiteSpace(input.EnvColor) ? null : input.EnvColor.Trim().ToLowerInvariant();
+        if (envColor is not (null or "none" or "dev" or "staging" or "prod"))
+        {
+            throw new DataStudioException(400, "db_env_color_invalid", "环境警示色仅支持 none, dev, staging 或 prod");
+        }
         var now = DateTimeOffset.UtcNow;
         var profile = new Profile(id ?? Guid.NewGuid().ToString("N"), input.Name.Trim(), engine,
             local ? null : input.Host, local ? null : input.Port ?? (engine == "redis" ? 6379 : engine == "mysql" ? 3306 : 5432),
             local || engine == "redis" ? null : input.Database, local ? null : input.Username, secretKey,
             local ? input.SqliteFilePath : null, engine == "redis" ? input.RedisDatabase ?? 0 : null,
-            local ? null : input.SslMode ?? "prefer", input.ReadOnly, (old?.Version ?? 0) + 1, old?.CreatedAt ?? now, now);
+            local ? null : input.SslMode ?? "prefer", input.ReadOnly, (old?.Version ?? 0) + 1, old?.CreatedAt ?? now, now,
+            groupName, envColor);
         store.Change(owner, profile.Id, profile.Version - 1, profile);
         return profile;
     }
@@ -165,17 +176,51 @@ internal sealed class Studio(ProfileStore store, IHarborKernelSdkClient sdk)
     }
 
     /// <summary>
-    /// 校验只读锁与二次确认, 在执行前记录写入授权以避免审计失败后误重试
+    /// 每次操作重新解析密钥和授权, 支持按需覆盖网络数据库名称且临时文件强制只读
     /// </summary>
     /// <param name="owner">账号标识</param>
     /// <param name="id">档案标识</param>
+    /// <param name="token">临时文件令牌</param>
+    /// <param name="databaseOverride">可选覆盖的目标数据库名称</param>
+    /// <param name="ct">取消信号</param>
+    /// <returns>仅本次操作使用的连接参数</returns>
+    internal async Task<DataStudioConnectionSettings> ResolveAsync(
+        long owner,
+        string? id,
+        string? token,
+        string? databaseOverride,
+        CancellationToken ct)
+    {
+        var settings = await ResolveAsync(owner, id, token, ct);
+        if (!string.IsNullOrWhiteSpace(databaseOverride) && settings.Engine is "postgres" or "mysql")
+        {
+            var cleanDatabase = databaseOverride.Trim();
+            if (cleanDatabase.Contains('\0', StringComparison.Ordinal) || cleanDatabase.Any(char.IsControl))
+            {
+                throw new DataStudioException(400, "db_identifier_invalid", "目标数据库名称包含非法控制字符");
+            }
+            return settings with { Database = cleanDatabase };
+        }
+        return settings;
+    }
+
+    /// <summary>
+    /// 校验只读锁与二次确认, 在执行前记录写入授权审计以供各数据修改特性统一复用
+    /// </summary>
+    /// <param name="owner">账号标识</param>
+    /// <param name="id">档案标识或空值</param>
     /// <param name="settings">连接参数</param>
     /// <param name="confirmed">用户确认标志</param>
     /// <param name="action">固定操作分类</param>
     /// <param name="ct">取消信号</param>
     /// <returns>授权检查和审计写入任务</returns>
-    private async Task AuthorizeAsync(long owner, string id, DataStudioConnectionSettings settings,
-        bool confirmed, string action, CancellationToken ct)
+    internal async Task AuthorizeWriteAsync(
+        long owner,
+        string? id,
+        DataStudioConnectionSettings settings,
+        bool confirmed,
+        string action,
+        CancellationToken ct)
     {
         if (settings.ReadOnly)
         {
@@ -185,8 +230,23 @@ internal sealed class Studio(ProfileStore store, IHarborKernelSdkClient sdk)
         {
             throw new DataStudioException(428, "db_write_confirmation_required", "该操作将更改数据或结构, 请确认后继续");
         }
-        await sdk.WriteAuditAsync(new("harbor-db", action, id, "success", $"account={owner} engine={settings.Engine}"), ct);
+        var targetId = string.IsNullOrWhiteSpace(id) ? "sqlite-grant" : id;
+        await sdk.WriteAuditAsync(new("harbor-db", action, targetId, "success", $"account={owner} engine={settings.Engine}"), ct);
     }
+
+    /// <summary>
+    /// 校验只读锁与二次确认, 在执行前记录写入授权以避免审计失败后误重试
+    /// </summary>
+    /// <param name="owner">账号标识</param>
+    /// <param name="id">档案标识</param>
+    /// <param name="settings">连接参数</param>
+    /// <param name="confirmed">用户确认标志</param>
+    /// <param name="action">固定操作分类</param>
+    /// <param name="ct">取消信号</param>
+    /// <returns>授权检查和审计写入任务</returns>
+    private Task AuthorizeAsync(long owner, string id, DataStudioConnectionSettings settings,
+        bool confirmed, string action, CancellationToken ct) =>
+        AuthorizeWriteAsync(owner, id, settings, confirmed, action, ct);
 
     /// <summary>
     /// 对完整批次分级并为读取操作开启引擎只读限制

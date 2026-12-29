@@ -1,45 +1,158 @@
 <script setup lang="ts">
 import { t } from "../locale";
 import AppPageTransition from "@harbor/desktop-sdk/ui/AppPageTransition.vue";
-import { Database, FileCode2, FileSpreadsheet, FolderOpen, Info, Plus, X } from "lucide-vue-next";
+import {
+  Activity,
+  ArrowLeftRight,
+  Code2,
+  Database,
+  Eye,
+  FileCode2,
+  FileSpreadsheet,
+  FolderOpen,
+  GitCompareArrows,
+  Info,
+  Network,
+  Plus,
+  Table2,
+  Users,
+  Wrench,
+  X,
+} from "lucide-vue-next";
 import { computed } from "vue";
 import type { DbStudioApi } from "../api";
-import type { ActiveDbTarget, RelationalWorkspaceTab } from "../definitions/types";
-import SqlQueryTabPane from "./SqlQueryTabPane.vue";
-import TableBrowseTabPane from "./TableBrowseTabPane.vue";
+import type {
+  ActiveDbTarget,
+  AdhocSqliteEntry,
+  DesktopDbConnection,
+  ErDiagramTab,
+  RelationalWorkspaceTab,
+  TableBrowseTab,
+  TableDesignerTab,
+} from "../definitions/types";
+import {
+  EnhancedSqlQueryPane,
+  TableDataWorkbenchPane,
+  type DataWorkbenchApi,
+  type ForeignKeyDrilldownEvent,
+  type SqlCatalogSchemaContext,
+} from "../features/data";
+import {
+  DataSyncPane,
+  ErDiagramPane,
+  RoutineDesignerPane,
+  ServerMonitorPane,
+  StructureSyncPane,
+  TableDesignerPane,
+  UserPrivilegeDesignerPane,
+  ViewDesignerPane,
+  type RunConfirmedWriteFn,
+  type SchemaApi,
+} from "../features/schema";
 import TableStructureTabPane from "./TableStructureTabPane.vue";
 
 const props = defineProps<{
   tabs: RelationalWorkspaceTab[];
   activeTabId: string | null;
   activeTarget: ActiveDbTarget | null;
+  connections: DesktopDbConnection[];
+  adhocFiles: AdhocSqliteEntry[];
   api: DbStudioApi;
+  dataApi: DataWorkbenchApi;
+  schemaApi: SchemaApi;
   canQuery: boolean;
   canWrite: boolean;
   canManage: boolean;
+  hasRelationalTarget: boolean;
+  availableDatabasesByTarget: Record<string, string[]>;
+  availableSchemasByTarget: Record<string, string[]>;
+  schemaContextByTarget: Record<string, SqlCatalogSchemaContext>;
+  runConfirmedWrite: RunConfirmedWriteFn;
+  requestTabWriteConfirmation: (
+    tab: RelationalWorkspaceTab,
+    info: {
+      title: string;
+      operationKindLabel: string;
+      previewText: string;
+      serverMessage: string;
+    },
+  ) => Promise<boolean>;
 }>();
 
 const emit = defineEmits<{
   "select-tab": [tabId: string];
   "close-tab": [tabId: string];
   "new-sql-tab": [];
+  "new-table-tab": [];
+  "open-structure-sync": [];
   "open-create-connection": [];
   "open-adhoc-sqlite": [];
   "update-sql": [payload: { tabId: string; sql: string }];
-  "update-max-rows": [payload: { tabId: string; maxRows: number }];
-  "update-timeout": [payload: { tabId: string; timeoutSeconds: number }];
-  "update-result-set-index": [payload: { tabId: string; index: number }];
-  "execute-sql": [payload: { tabId: string; selectedText: string }];
+  "update-sql-context": [
+    payload: { tabId: string; database: string | null; schema: string | null },
+  ];
   "open-select-from-tab": [payload: { tab: RelationalWorkspaceTab; columnNames: string[] }];
   "open-ddl-from-tab": [payload: { tab: RelationalWorkspaceTab; ddl: string }];
   "query-by-column-from-tab": [payload: { tab: RelationalWorkspaceTab; columnName: string }];
   "browse-from-structure-tab": [tab: RelationalWorkspaceTab];
+  "open-export-from-tab": [
+    payload: { tab: TableBrowseTab; database: string | null; schema: string | null; table: string },
+  ];
+  "open-import-from-tab": [
+    payload: { tab: TableBrowseTab; database: string | null; schema: string | null; table: string },
+  ];
+  "navigate-foreign-key": [payload: { tab: TableBrowseTab; event: ForeignKeyDrilldownEvent }];
+  "designer-saved": [payload: { tab: RelationalWorkspaceTab; objectName: string }];
+  "browse-from-designer": [payload: { tab: TableDesignerTab; tableName: string }];
+  "design-table-from-er": [
+    payload: { tab: ErDiagramTab; tableName: string; schema?: string | null },
+  ];
+  "catalog-changed": [targetKey: string];
   notify: [message: string, kind?: "success" | "error" | "warning" | "info"];
 }>();
 
 const activeTab = computed(
-  () => props.tabs.find((t) => t.id === props.activeTabId) ?? props.tabs[0] ?? null,
+  () => props.tabs.find((tab) => tab.id === props.activeTabId) ?? props.tabs[0] ?? null,
 );
+
+interface ClosablePaneHandle {
+  confirmBeforeClose: () => Promise<boolean>;
+}
+
+const closablePanes = new Map<string, ClosablePaneHandle>();
+
+function bindClosablePane(tabId: string, instance: unknown): void {
+  if (
+    instance &&
+    typeof instance === "object" &&
+    typeof (instance as { confirmBeforeClose?: unknown }).confirmBeforeClose === "function"
+  ) {
+    closablePanes.set(tabId, instance as ClosablePaneHandle);
+  } else {
+    closablePanes.delete(tabId);
+  }
+}
+
+function makeClosablePaneRef(tabId: string): (instance: unknown) => void {
+  return (instance: unknown) => bindClosablePane(tabId, instance);
+}
+
+function makeTabWriteConfirmation(tab: RelationalWorkspaceTab) {
+  return (info: {
+    title: string;
+    operationKindLabel: string;
+    previewText: string;
+    serverMessage: string;
+  }) => props.requestTabWriteConfirmation(tab, info);
+}
+
+async function confirmBeforeCloseTab(tabId: string): Promise<boolean> {
+  const pane = closablePanes.get(tabId);
+  if (!pane) return true;
+  return pane.confirmBeforeClose();
+}
+
+defineExpose({ confirmBeforeCloseTab });
 </script>
 
 <template>
@@ -59,6 +172,18 @@ const activeTab = computed(
         >
           <FileCode2 v-if="tab.kind === 'sql'" :size="14" class="db-tab-icon" />
           <FileSpreadsheet v-else-if="tab.kind === 'browse'" :size="14" class="db-tab-icon" />
+          <Wrench v-else-if="tab.kind === 'table-designer'" :size="14" class="db-tab-icon" />
+          <Eye v-else-if="tab.kind === 'view-designer'" :size="14" class="db-tab-icon" />
+          <Code2 v-else-if="tab.kind === 'routine-designer'" :size="14" class="db-tab-icon" />
+          <Users v-else-if="tab.kind === 'user-designer'" :size="14" class="db-tab-icon" />
+          <GitCompareArrows
+            v-else-if="tab.kind === 'structure-sync'"
+            :size="14"
+            class="db-tab-icon"
+          />
+          <ArrowLeftRight v-else-if="tab.kind === 'data-sync'" :size="14" class="db-tab-icon" />
+          <Network v-else-if="tab.kind === 'er-diagram'" :size="14" class="db-tab-icon" />
+          <Activity v-else-if="tab.kind === 'server-monitor'" :size="14" class="db-tab-icon" />
           <Info v-else :size="14" class="db-tab-icon" />
           <span class="db-tab-title">
             {{ tab.title }}
@@ -88,31 +213,172 @@ const activeTab = computed(
 
     <div v-if="activeTab" class="db-tab-stage">
       <AppPageTransition :page-key="activeTab.id" direction="fade">
-        <SqlQueryTabPane
+        <EnhancedSqlQueryPane
           v-if="activeTab.kind === 'sql'"
           :key="activeTab.id"
-          :tab="activeTab"
+          :ref="makeClosablePaneRef(activeTab.id)"
+          :tab-id="activeTab.id"
+          :sql="activeTab.sql"
+          :engine="activeTab.engine"
+          :target="activeTab.target"
+          :target-label="activeTab.targetLabel"
+          :data-api="dataApi"
+          :read-only="activeTab.readOnlyTarget || !canWrite"
           :can-query="canQuery"
-          :can-write="canWrite"
+          :can-write="canWrite && !activeTab.readOnlyTarget"
+          :initial-database="activeTab.database"
+          :initial-schema="activeTab.schema"
+          :available-databases="availableDatabasesByTarget[activeTab.targetKey] ?? []"
+          :available-schemas="availableSchemasByTarget[activeTab.targetKey] ?? []"
+          :schema-context="schemaContextByTarget[activeTab.targetKey]"
+          :request-write-confirmation="makeTabWriteConfirmation(activeTab)"
           @update:sql="emit('update-sql', { tabId: activeTab.id, sql: $event })"
-          @update:max-rows="emit('update-max-rows', { tabId: activeTab.id, maxRows: $event })"
-          @update:timeout-seconds="
-            emit('update-timeout', { tabId: activeTab.id, timeoutSeconds: $event })
-          "
-          @update:active-result-set="
-            emit('update-result-set-index', { tabId: activeTab.id, index: $event })
-          "
-          @execute-sql="emit('execute-sql', { tabId: activeTab.id, selectedText: $event })"
+          @update:context="emit('update-sql-context', { tabId: activeTab.id, ...$event })"
+          @saved-queries-changed="emit('catalog-changed', activeTab.targetKey)"
+          @ddl-executed="emit('catalog-changed', activeTab.targetKey)"
           @notify="(msg, kind) => emit('notify', msg, kind)"
         />
 
-        <TableBrowseTabPane
+        <TableDataWorkbenchPane
           v-else-if="activeTab.kind === 'browse'"
           :key="activeTab.id"
-          :tab="activeTab"
-          :api="api"
+          :ref="makeClosablePaneRef(activeTab.id)"
+          :tab-id="activeTab.id"
+          :engine="activeTab.engine"
+          :target="activeTab.target"
+          :target-key="activeTab.targetKey"
+          :target-label="activeTab.targetLabel"
+          :database="activeTab.database"
+          :schema="activeTab.schema"
+          :table="activeTab.table"
+          :data-api="dataApi"
+          :read-only="activeTab.readOnlyTarget || !canWrite"
           :can-query="canQuery"
+          :can-write="canWrite && !activeTab.readOnlyTarget"
+          :initial-filter-column="activeTab.initialFilterColumn"
+          :initial-filter-value="activeTab.initialFilterValue"
+          :request-write-confirmation="makeTabWriteConfirmation(activeTab)"
           @open-select-sql="emit('open-select-from-tab', { tab: activeTab, columnNames: $event })"
+          @open-export-wizard="emit('open-export-from-tab', { tab: activeTab, ...$event })"
+          @open-import-wizard="emit('open-import-from-tab', { tab: activeTab, ...$event })"
+          @navigate-foreign-key="emit('navigate-foreign-key', { tab: activeTab, event: $event })"
+          @notify="(msg, kind) => emit('notify', msg, kind)"
+        />
+
+        <TableDesignerPane
+          v-else-if="activeTab.kind === 'table-designer'"
+          :key="`${activeTab.id}:${activeTab.subTabNonce}`"
+          :engine="activeTab.engine"
+          :target="activeTab.target"
+          :target-label="activeTab.targetLabel"
+          :schema-api="schemaApi"
+          :table-name="activeTab.tableName"
+          :is-new="activeTab.isNew"
+          :initial-sub-tab="activeTab.initialSubTab"
+          :read-only="activeTab.readOnlyTarget || !canWrite"
+          :run-confirmed-write="runConfirmedWrite"
+          @saved="emit('designer-saved', { tab: activeTab, objectName: $event })"
+          @browse-table="emit('browse-from-designer', { tab: activeTab, tableName: $event })"
+          @open-sql="emit('open-ddl-from-tab', { tab: activeTab, ddl: $event })"
+          @notify="(msg, kind) => emit('notify', msg, kind)"
+        />
+
+        <ViewDesignerPane
+          v-else-if="activeTab.kind === 'view-designer'"
+          :key="activeTab.id"
+          :engine="activeTab.engine"
+          :target="activeTab.target"
+          :target-label="activeTab.targetLabel"
+          :schema-api="schemaApi"
+          :view-name="activeTab.viewName"
+          :is-materialized="activeTab.isMaterialized"
+          :is-new="activeTab.isNew"
+          :read-only="activeTab.readOnlyTarget || !canWrite"
+          :run-confirmed-write="runConfirmedWrite"
+          @saved="emit('designer-saved', { tab: activeTab, objectName: $event })"
+          @open-sql="emit('open-ddl-from-tab', { tab: activeTab, ddl: $event })"
+          @notify="(msg, kind) => emit('notify', msg, kind)"
+        />
+
+        <RoutineDesignerPane
+          v-else-if="activeTab.kind === 'routine-designer'"
+          :key="activeTab.id"
+          :engine="activeTab.engine"
+          :target="activeTab.target"
+          :target-label="activeTab.targetLabel"
+          :schema-api="schemaApi"
+          :routine-name="activeTab.routineName"
+          :routine-kind="activeTab.routineKind"
+          :is-new="activeTab.isNew"
+          :read-only="activeTab.readOnlyTarget || !canWrite"
+          :run-confirmed-write="runConfirmedWrite"
+          @saved="emit('designer-saved', { tab: activeTab, objectName: $event })"
+          @open-sql="emit('open-ddl-from-tab', { tab: activeTab, ddl: $event })"
+          @notify="(msg, kind) => emit('notify', msg, kind)"
+        />
+
+        <UserPrivilegeDesignerPane
+          v-else-if="activeTab.kind === 'user-designer'"
+          :key="`${activeTab.id}:${activeTab.selectionNonce}`"
+          :engine="activeTab.engine"
+          :target="activeTab.target"
+          :target-label="activeTab.targetLabel"
+          :schema-api="schemaApi"
+          :initial-username="activeTab.initialUsername"
+          :initial-host="activeTab.initialHost"
+          :is-new="activeTab.isNew"
+          :read-only="activeTab.readOnlyTarget || !canWrite"
+          :run-confirmed-write="runConfirmedWrite"
+          @saved="emit('designer-saved', { tab: activeTab, objectName: $event })"
+          @open-sql="emit('open-ddl-from-tab', { tab: activeTab, ddl: $event })"
+          @notify="(msg, kind) => emit('notify', msg, kind)"
+        />
+
+        <StructureSyncPane
+          v-else-if="activeTab.kind === 'structure-sync'"
+          :key="activeTab.id"
+          :connections="connections"
+          :adhoc-files="adhocFiles"
+          :initial-source="activeTab.initialSource"
+          :initial-engine="activeTab.engine"
+          :schema-api="schemaApi"
+          :run-confirmed-write="runConfirmedWrite"
+          @deployed="emit('catalog-changed', activeTab.targetKey)"
+          @notify="(msg, kind) => emit('notify', msg, kind)"
+        />
+
+        <DataSyncPane
+          v-else-if="activeTab.kind === 'data-sync'"
+          :key="activeTab.id"
+          :connections="connections"
+          :adhoc-files="adhocFiles"
+          :initial-source="activeTab.initialSource"
+          :initial-engine="activeTab.engine"
+          :schema-api="schemaApi"
+          :run-confirmed-write="runConfirmedWrite"
+          @deployed="emit('catalog-changed', activeTab.targetKey)"
+          @notify="(msg, kind) => emit('notify', msg, kind)"
+        />
+
+        <ErDiagramPane
+          v-else-if="activeTab.kind === 'er-diagram'"
+          :key="activeTab.id"
+          :target="activeTab.target"
+          :target-label="activeTab.targetLabel"
+          :schema-api="schemaApi"
+          @design-table="emit('design-table-from-er', { tab: activeTab, ...$event })"
+          @notify="(msg, kind) => emit('notify', msg, kind)"
+        />
+
+        <ServerMonitorPane
+          v-else-if="activeTab.kind === 'server-monitor'"
+          :key="activeTab.id"
+          :engine="activeTab.engine"
+          :target="activeTab.target"
+          :target-label="activeTab.targetLabel"
+          :schema-api="schemaApi"
+          :read-only="activeTab.readOnlyTarget || !canWrite"
+          :run-confirmed-write="runConfirmedWrite"
           @notify="(msg, kind) => emit('notify', msg, kind)"
         />
 
@@ -164,6 +430,24 @@ const activeTab = computed(
           >
             <Plus :size="16" />
             <span>{{ t("新建数据库连接") }}</span>
+          </button>
+          <button
+            v-if="activeTarget && canWrite && !activeTarget.readOnly"
+            type="button"
+            class="button"
+            @click="emit('new-table-tab')"
+          >
+            <Table2 :size="16" />
+            <span>{{ t("新建表") }}</span>
+          </button>
+          <button
+            v-if="hasRelationalTarget"
+            type="button"
+            class="button"
+            @click="emit('open-structure-sync')"
+          >
+            <GitCompareArrows :size="16" />
+            <span>{{ t("结构同步") }}</span>
           </button>
           <button type="button" class="button" @click="emit('open-adhoc-sqlite')">
             <FolderOpen :size="16" />

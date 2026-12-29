@@ -89,7 +89,7 @@ Install individual apps from Software Center. Each manifest lists the required p
 | **Harbor Code** | Full-stack code studio: Monaco multi-tab editor, shared workspace write locks, full-text search & Git |
 | **Harbor Agent** | AI coding workbench: integrates with OS AI routing & CLI agents, reviews diffs, manages Git & terminals |
 | **Harbor Docker** | Container & Compose manager: containers, images, networks, volumes, live log streaming & interactive exec |
-| **Harbor DB** | Multi-engine database studio: SQLite, PostgreSQL, MySQL & Redis explorer, SQL runner & key-value editor |
+| **[Harbor DB](apps/harbor-db/README.md)** | Multi-engine database studio (2.0.0): SQLite, PostgreSQL, MySQL & Redis with visual table/view/routine/privilege designers, stateful transaction data grid, 22-operator filter tree, IntelliSense SQL & EXPLAIN, structure/data sync, 7-format streaming import/export, reverse ER diagrams, session monitor & key-value editor |
 | **Harbor ApiMan** | API workbench: collections, environments, HTTP / SSE / WebSocket debugging & `.http` import/export |
 | **[Harbor Browser](apps/harbor-browser/README.md)** | Run Chromium or Chrome in an isolated environment on the server. View the live browser, switch tabs, or take control from the desktop. During manual control, automation tools cannot observe or interact with the page. |
 | **Harbor Ladder** | Host traffic routing: rule sets, node subscriptions, DNS probing & controlled TUN proxy orchestration |

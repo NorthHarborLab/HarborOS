@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "id": "harbor-db",
   "name": "Harbor DB",
-  "description": "管理 SQLite、PostgreSQL、MySQL 与 Redis 连接，浏览表结构和数据，执行 SQL 并编辑 Redis 键值。",
-  "version": "1.1.0",
+  "description": "管理 SQLite、PostgreSQL、MySQL 与 Redis 连接，提供可视化表/视图/函数/权限设计器、交互式事务数据工作台、结构与数据同步、流式导入导出及 Redis 键值管理。",
+  "version": "2.0.0",
   "icon": "harbor:db-studio",
   "webEntry": "index.html",
   "defaultSize": { "width": 1180, "height": 760 },
@@ -47,7 +47,7 @@
     }
   ],
   "locales": {
-    "zh-CN": { "name": "Harbor DB", "description": "管理 SQLite、PostgreSQL、MySQL 与 Redis 连接，浏览表结构和数据，执行 SQL 并编辑 Redis 键值。" },
-    "en-US": { "name": "Harbor DB", "description": "Manage SQLite, PostgreSQL, MySQL and Redis connections, explore tables, run SQL and edit Redis keys." }
+    "zh-CN": { "name": "Harbor DB", "description": "管理 SQLite、PostgreSQL、MySQL 与 Redis 连接，提供可视化表/视图/函数/权限设计器、交互式事务数据工作台、结构与数据同步、流式导入导出及 Redis 键值管理。" },
+    "en-US": { "name": "Harbor DB", "description": "Manage SQLite, PostgreSQL, MySQL and Redis connections with visual designers, stateful transactions, structure/data sync, streaming import/export and Redis tools." }
   }
 }

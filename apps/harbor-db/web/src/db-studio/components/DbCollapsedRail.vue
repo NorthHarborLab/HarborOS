@@ -1,8 +1,14 @@
 <script setup lang="ts">
 import AppIcon from "@harbor/desktop-sdk/ui/AppIcon.vue";
 import { computed, onBeforeUnmount } from "vue";
-import { ENGINE_META } from "../definitions/constants";
-import type { AdhocSqliteEntry, DesktopDbConnection, DesktopDbEngine } from "../definitions/types";
+import { ENGINE_META, ENV_COLOR_OPTIONS } from "../definitions/constants";
+import type {
+  AdhocSqliteEntry,
+  DbEnvColor,
+  DesktopDbConnection,
+  DesktopDbEngine,
+} from "../definitions/types";
+import { normalizeConnectionEnvColor } from "../helpers/connectionForm";
 import { t } from "../locale";
 
 const props = defineProps<{
@@ -24,6 +30,7 @@ interface RailTargetItem {
   key: string;
   label: string;
   icon: string;
+  envColor: DbEnvColor;
   onSelect: () => void;
 }
 
@@ -33,19 +40,31 @@ function engineIconName(engine: DesktopDbEngine): string {
   return "lucide:database";
 }
 
+function envBadgeText(envColor: DbEnvColor): string {
+  const found = ENV_COLOR_OPTIONS.find((item) => item.value === envColor);
+  return found?.badgeLabel ?? "";
+}
+
 const railTargets = computed<RailTargetItem[]>(() => {
   const adhocItems: RailTargetItem[] = props.adhocFiles.map((entry) => ({
     key: entry.key,
     label: `${entry.fileName} (SQLite · ${t("只读")})`,
     icon: "lucide:hard-drive",
+    envColor: "none",
     onSelect: () => emit("select-adhoc", entry),
   }));
-  const connItems: RailTargetItem[] = props.connections.map((conn) => ({
-    key: `conn:${conn.id}`,
-    label: `${conn.name} (${ENGINE_META[conn.engine].label}${conn.readOnly ? ` · ${t("只读")}` : ""})`,
-    icon: engineIconName(conn.engine),
-    onSelect: () => emit("select-connection", conn),
-  }));
+  const connItems: RailTargetItem[] = props.connections.map((conn) => {
+    const envColor = normalizeConnectionEnvColor(conn.envColor);
+    const envText = envBadgeText(envColor);
+    const groupPrefix = conn.groupName ? `[${conn.groupName}] ` : "";
+    return {
+      key: `conn:${conn.id}`,
+      label: `${groupPrefix}${conn.name} (${ENGINE_META[conn.engine].label}${envText ? ` · ${envText}` : ""}${conn.readOnly ? ` · ${t("只读")}` : ""})`,
+      icon: engineIconName(conn.engine),
+      envColor,
+      onSelect: () => emit("select-connection", conn),
+    };
+  });
   return [...adhocItems, ...connItems];
 });
 
@@ -163,6 +182,12 @@ function handleTabKeydown(event: KeyboardEvent, currentIndex: number): void {
       >
         <span class="db-rail-indicator" aria-hidden="true" />
         <AppIcon :name="item.icon" :size="18" />
+        <span
+          v-if="item.envColor !== 'none'"
+          class="db-rail-env-dot"
+          :data-env="item.envColor"
+          aria-hidden="true"
+        />
       </button>
     </nav>
   </aside>

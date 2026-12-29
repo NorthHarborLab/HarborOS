@@ -5,9 +5,10 @@ import { FolderOpen } from "lucide-vue-next";
 import type { DbStudioApi } from "../api";
 import { computed, ref, watch } from "vue";
 import AdhocSqliteModal from "./AdhocSqliteModal.vue";
-import { ENGINE_META, SSL_MODE_OPTIONS } from "../definitions/constants";
+import { ENGINE_META, ENV_COLOR_OPTIONS, SSL_MODE_OPTIONS } from "../definitions/constants";
 import type {
   ConnectionFormDraft,
+  DbEnvColor,
   DesktopDbConnectionInput,
   DesktopDbEngine,
 } from "../definitions/types";
@@ -82,6 +83,10 @@ function handleEngineChange(nextEngine: DesktopDbEngine): void {
   }
 }
 
+function handleEnvColorChange(nextEnv: DbEnvColor): void {
+  draft.value.envColor = nextEnv;
+}
+
 function handleReset(): void {
   loadSnapshot(snapshot);
 }
@@ -124,6 +129,7 @@ function handleSubmit(): void {
           maxlength="100"
           :disabled="busy"
           autocomplete="off"
+          data-testid="conn-input-name"
           :placeholder="t('例如：生产只读库 / 本地 Redis 缓存')"
         />
       </label>
@@ -133,6 +139,7 @@ function handleSubmit(): void {
         <select
           :value="draft.engine"
           :disabled="busy"
+          data-testid="conn-select-engine"
           @change="
             handleEngineChange(($event.target as HTMLSelectElement).value as DesktopDbEngine)
           "
@@ -141,6 +148,41 @@ function handleSubmit(): void {
           <option value="mysql">MySQL / MariaDB</option>
           <option value="sqlite">{{ t("SQLite（宿主机文件）") }}</option>
           <option value="redis">Redis</option>
+        </select>
+      </label>
+
+      <label class="db-field">
+        <span>{{ t("连接分组（可选）") }}</span>
+        <input
+          v-model="draft.groupName"
+          type="text"
+          maxlength="64"
+          :disabled="busy"
+          autocomplete="off"
+          data-testid="conn-input-group"
+          :placeholder="t('例如：生产集群 / 核心业务 / 本地开发')"
+        />
+      </label>
+
+      <label class="db-field">
+        <span>
+          {{ t("环境颜色标识") }}
+          <span
+            v-if="draft.envColor !== 'none'"
+            class="db-env-dot"
+            :data-env="draft.envColor"
+            aria-hidden="true"
+          />
+        </span>
+        <select
+          :value="draft.envColor"
+          :disabled="busy"
+          data-testid="conn-select-env-color"
+          @change="handleEnvColorChange(($event.target as HTMLSelectElement).value as DbEnvColor)"
+        >
+          <option v-for="opt in ENV_COLOR_OPTIONS" :key="opt.value" :value="opt.value">
+            {{ opt.label }}
+          </option>
         </select>
       </label>
 
