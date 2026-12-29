@@ -614,10 +614,11 @@ public sealed partial class AiCliService
     /// <param name="engine">引擎代码</param>
     /// <param name="model">目标模型标识</param>
     /// <param name="prompt">输入提示词</param>
-    /// <param name="reservation">内核预占的唯一调用编号</param>
+    /// <param name="reservation">可选内核预占的唯一调用编号</param>
     /// <param name="dispatch">即将执行命令的计费通知</param>
     /// <param name="cleanroom">可选 Bubblewrap 洁净室执行选项</param>
     /// <param name="ct">取消令牌</param>
+    /// <param name="callerSource">无预占交互式调用的账本来源标识</param>
     /// <returns>净化后的文本回复与完成时间</returns>
     public async Task<(string Text, string CompletedAt)> CompleteTextAsync(
         long accountId,
@@ -626,10 +627,11 @@ public sealed partial class AiCliService
         string engine,
         string model,
         string prompt,
-        long reservation,
+        long? reservation,
         Func<Task> dispatch,
         AiCliCleanroomOptions? cleanroom,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? callerSource = null)
     {
         ValidateEngine(engine);
         if (string.IsNullOrWhiteSpace(prompt) || prompt.Length > 64000)
@@ -670,6 +672,7 @@ public sealed partial class AiCliService
 
         var estimatedPromptTokens = EstimateTokenCount(prompt);
         var sw = Stopwatch.StartNew();
+        var dispatched = false;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(90));
         try
@@ -701,7 +704,8 @@ public sealed partial class AiCliService
             }
 
             timeout.Token.ThrowIfCancellationRequested();
-            await dispatch();
+            await dispatch().ConfigureAwait(false);
+            dispatched = true;
             var (text, reportedPromptTokens, reportedCompletionTokens) = engine == EngineAgy
                 ? await RunAgyTextAsync(actor, effectiveExe, bwrapPrefix, sandboxDir, model, prompt, timeout.Token).ConfigureAwait(false)
                 : await RunCodexTextAsync(actor, effectiveExe, bwrapPrefix, sandboxDir, model, prompt, timeout.Token).ConfigureAwait(false);
@@ -713,19 +717,65 @@ public sealed partial class AiCliService
 
             var promptTokens = reportedPromptTokens is > 0 ? reportedPromptTokens.Value : estimatedPromptTokens;
             var completionTokens = reportedCompletionTokens is > 0 ? reportedCompletionTokens.Value : EstimateTokenCount(cleaned);
-            // 引擎只报告令牌数, 实际费用由管理员按原调用号对账, 不重复新增记录
-            await _aiDb.ExecuteWriteAsync("""
-                UPDATE ai_invocations SET prompt_tokens=$prompt,completion_tokens=$completion,duration_ms=$duration
-                WHERE id=$id AND account_id=$account AND status='reserved' AND meter='cli'
-                """, p =>
+            if (reservation is { } reservationId)
             {
-                p.AddWithValue("$id", reservation);
-                p.AddWithValue("$account", accountId);
-                p.AddWithValue("$prompt", promptTokens);
-                p.AddWithValue("$completion", completionTokens);
-                p.AddWithValue("$duration", sw.ElapsedMilliseconds);
-            }, CancellationToken.None);
+                // 引擎只报告令牌数, 实际费用由管理员按原调用号对账, 不重复新增记录
+                await _aiDb.ExecuteWriteAsync("""
+                    UPDATE ai_invocations SET prompt_tokens=$prompt,completion_tokens=$completion,duration_ms=$duration
+                    WHERE id=$id AND account_id=$account AND status='reserved' AND meter='cli'
+                    """, p =>
+                {
+                    p.AddWithValue("$id", reservationId);
+                    p.AddWithValue("$account", accountId);
+                    p.AddWithValue("$prompt", promptTokens);
+                    p.AddWithValue("$completion", completionTokens);
+                    p.AddWithValue("$duration", sw.ElapsedMilliseconds);
+                }, CancellationToken.None).ConfigureAwait(false);
+            }
+            else
+            {
+                await RecordInvocationAsync(
+                    accountId,
+                    string.IsNullOrWhiteSpace(callerSource) ? "harbor-cli" : callerSource,
+                    engine,
+                    model,
+                    promptTokens,
+                    completionTokens,
+                    sw.ElapsedMilliseconds,
+                    "success",
+                    null,
+                    CancellationToken.None).ConfigureAwait(false);
+            }
+
             return (cleaned, DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            if (dispatched && reservation is null)
+            {
+                var errorSummary = ex is OperationCanceledException
+                    ? (ct.IsCancellationRequested ? "cancelled" : "timeout")
+                    : "cli_failed";
+                try
+                {
+                    await RecordInvocationAsync(
+                        accountId,
+                        string.IsNullOrWhiteSpace(callerSource) ? "harbor-cli" : callerSource,
+                        engine,
+                        model,
+                        estimatedPromptTokens,
+                        0,
+                        sw.ElapsedMilliseconds,
+                        "failed",
+                        errorSummary,
+                        CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception recordEx) when (recordEx is not OutOfMemoryException)
+                {
+                }
+            }
+
+            throw;
         }
         finally
         {
@@ -2006,6 +2056,10 @@ public sealed partial class AiCliService
             if (element.TryGetProperty(childKey, out var child))
             {
                 InspectUsageObject(child, ref promptTokens, ref completionTokens);
+                if (child.ValueKind == JsonValueKind.Object && child.TryGetProperty("total", out var total))
+                {
+                    InspectUsageObject(total, ref promptTokens, ref completionTokens);
+                }
             }
         }
     }

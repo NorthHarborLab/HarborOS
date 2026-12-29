@@ -12,9 +12,9 @@
 - **双形态运行模式与工作区鉴权**：
   - `workspace` 模式必须传入 `workspaceId`，由内核查 `sdk_workspaces` 校验账号归属与工作区能力（`plan` 需 `workspaces.read`，写模式需 `workspaces.rw`），严禁应用提交任意宿主机目录路径。
   - `cleanroom` 模式忽略工作区，由内核基于 Bubblewrap（`bwrap`）创建空白只读 `/workspace` 与隔离 `/cleanroom/home`，默认拒绝原生文件写入与终端权限请求，并预留 `systemInstructions` 供后续主脑等受控编排场景使用。
-- **分级预算门控（方案 A）**：
-  - 后台委托任务（携带 `taskId` 或缺少在途用户身份）必须同时具备有效的 `ai_cli_reservations` 正数上限与对应预算策略，否则返回 `403 ai_budget_required`。
-  - 在途用户的交互式会话若已配置 `ai_cli_reservations` 正数上限，强制走原子预占与并发门控；未配置预占价格上限时，仍按已配置的并发策略限流并允许执行，同时由内核统一向 `ai_invocations` 写入真实令牌与耗时账本，不再依赖应用事后补报。
+- **分级预算门控（方案 A，统一覆盖 `/sdk/v1/ai/cli/turns/stream` 与 `/sdk/v1/ai/cli/complete`）**：
+  - 后台委托任务（携带 `taskId`、受托任务令牌或缺少在途用户身份）必须同时具备有效的 `ai_cli_reservations` 正数上限（支持按 `(engine, model)` 精确匹配或回退 `model='default'`）与对应预算策略，否则返回 `403 ai_budget_required`。
+  - 在途用户的交互式调用（包括流式研发会话与 `harbor-code` / `harbor-agent` 无状态单轮提交说明生成）若已配置 `ai_cli_reservations` 正数上限，强制走原子预占与并发门控；未配置预占价格上限时，仍按已配置的并发与日限策略限流并允许执行，同时由内核统一向 `ai_invocations` 写入真实令牌与耗时账本，不再依赖应用事后补报。
 - **兼容与弃用策略**：`/sdk/v1/ai/cli/invocations` 暂时保留以兼容尚未升级的 `Harbor.AppSdk 0.2.0-dev.2` 消费方；新版本 `harbor-agent` 迁移至 `/sdk/v1/ai/cli/turns/stream` 后停止调用该事后补报端点，并不再借 `host.exec` 拉起 AI CLI。
 
 ## 验证与回退

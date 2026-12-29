@@ -73,6 +73,52 @@ public sealed class AiCliStreamTurnTests : IAsyncLifetime
             if "--version" in args:
                 print("agy 1.9.9-test")
                 sys.exit(0)
+            if "acp" in args:
+                selected_model = "gemini-default"
+                for raw in sys.stdin:
+                    line = raw.strip()
+                    if not line:
+                        continue
+                    msg = json.loads(line)
+                    method = msg.get("method", "")
+                    req_id = msg.get("id")
+                    params = msg.get("params") or {}
+                    if method == "initialize":
+                        print(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"protocolVersion": 1}}), flush=True)
+                    elif method == "session/new":
+                        print(json.dumps({
+                            "jsonrpc": "2.0",
+                            "id": req_id,
+                            "result": {
+                                "sessionId": "acp-sess-1",
+                                "configOptions": [
+                                    {"id": "model", "currentValue": selected_model, "options": [{"value": "gemini-default"}, {"value": "gemini-4-neon-high"}]},
+                                    {"id": "mode", "currentValue": "default", "options": [{"value": "plan"}, {"value": "default"}]}
+                                ]
+                            }
+                        }), flush=True)
+                    elif method == "session/set_config_option":
+                        if params.get("configId") == "model":
+                            selected_model = params.get("value") or selected_model
+                        print(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"sessionId": "acp-sess-1", "configOptions": []}}), flush=True)
+                    elif method == "session/prompt":
+                        p_text = (params.get("prompt") or [{}])[0].get("text", "")
+                        print(json.dumps({
+                            "jsonrpc": "2.0",
+                            "method": "session/update",
+                            "params": {
+                                "update": {
+                                    "sessionUpdate": "agent_message_chunk",
+                                    "content": {"text": "  draft-agy:" + selected_model + ":" + p_text + "  "}
+                                }
+                            }
+                        }), flush=True)
+                        print(json.dumps({
+                            "jsonrpc": "2.0",
+                            "id": req_id,
+                            "result": {"usage": {"input_tokens": 19, "output_tokens": 7}}
+                        }), flush=True)
+                sys.exit(0)
             prompt = ""
             conv = ""
             for i, a in enumerate(args):
@@ -262,6 +308,11 @@ public sealed class AiCliStreamTurnTests : IAsyncLifetime
                 Assert.Equal(403, noCaller.StatusCode);
                 Assert.Equal("ai_budget_required", noCaller.ErrorCode);
 
+                var noCallerComplete = await Assert.ThrowsAsync<HarborSdkException>(() =>
+                    sdkClient.CompleteAiCliTextAsync(new HarborSdkAiCliCompleteRequest("codex", "gpt-6.1-sol", "hi", "harbor-code.commit-draft")));
+                Assert.Equal(403, noCallerComplete.StatusCode);
+                Assert.Equal("ai_budget_required", noCallerComplete.ErrorCode);
+
                 var accessor = new HttpContextAccessor();
                 var alice = new HarborCallerIdentity(301, "alice", currentUid, false, false, "trace-alice");
                 await supervisor.WithCallerAsync(appId, alice, async scoped =>
@@ -400,6 +451,70 @@ public sealed class AiCliStreamTurnTests : IAsyncLifetime
                             sdkClient.OpenAiCliTurnStreamAsync(new HarborSdkAiCliTurnRequest("agy", "blocked", WorkspaceId: "ws-alice")));
                         Assert.Equal(503, disabled.StatusCode);
                         Assert.Equal("ai_cli_disabled", disabled.ErrorCode);
+
+                        var completeDisabled = await Assert.ThrowsAsync<HarborSdkException>(() =>
+                            sdkClient.CompleteAiCliTextAsync(new HarborSdkAiCliCompleteRequest("agy", "gemini-4-neon-high", "draft", "harbor-agent.commit-draft")));
+                        Assert.Equal(503, completeDisabled.StatusCode);
+                        Assert.Equal("ai_cli_disabled", completeDisabled.ErrorCode);
+
+                        // 8. 恢复引擎并验证 /sdk/v1/ai/cli/complete 分级预算门控 (harbor-code 与 harbor-agent 提交消息草稿链路)
+                        await aiCli.UpdateConfigItemsAsync(
+                        [
+                            new AiCliEngineConfigItem("agy", "Fake Agy", true, fakeAgy, now + 2),
+                            new AiCliEngineConfigItem("codex", "Fake Codex", true, fakeCodex, now + 2),
+                        ], CancellationToken.None);
+                        await aiDb.ExecuteWriteAsync("DELETE FROM ai_invocations WHERE account_id=301;");
+
+                        var codexDraft = await sdkClient.CompleteAiCliTextAsync(
+                            new HarborSdkAiCliCompleteRequest("codex", "gpt-6.1-sol", "feat-diff", "harbor-code.commit-draft"));
+                        Assert.Equal("codex", codexDraft.Engine);
+                        Assert.Equal("gpt-6.1-sol", codexDraft.Model);
+                        Assert.Equal("reply-codex:feat-diff:codex-thread-7", codexDraft.Text);
+
+                        var agyDraft = await sdkClient.CompleteAiCliTextAsync(
+                            new HarborSdkAiCliCompleteRequest("agy", "gemini-4-neon-high", "fix-diff", "harbor-agent.commit-draft"));
+                        Assert.Equal("agy", agyDraft.Engine);
+                        Assert.Equal("gemini-4-neon-high", agyDraft.Model);
+                        Assert.Equal("draft-agy:gemini-4-neon-high:fix-diff", agyDraft.Text);
+
+                        var completeLogged = await aiDb.QueryListAsync(
+                            "SELECT caller_source,model_logical_name,prompt_tokens,completion_tokens,status,meter FROM ai_invocations WHERE account_id=301 ORDER BY created_at_ms ASC;",
+                            r => (r.GetString(0), r.GetString(1), r.GetInt32(2), r.GetInt32(3), r.GetString(4), r.GetString(5)));
+                        Assert.Equal(2, completeLogged.Count);
+                        Assert.Equal(("harbor-code.commit-draft", "codex:gpt-6.1-sol", 23, 31, "success", "cli"), completeLogged[0]);
+                        Assert.Equal(("harbor-agent.commit-draft", "agy:gemini-4-neon-high", 19, 7, "success", "cli"), completeLogged[1]);
+
+                        // 9. 受托后台调用未配置 ceiling_usd 时必须返回 403 ai_budget_required
+                        supervisor.RegisterDelegatedCaller(appId, "delegated-tok-1", alice, TimeSpan.FromMinutes(2), $"task:{appId}:bg-draft");
+                        accessor.HttpContext = new DefaultHttpContext();
+                        accessor.HttpContext.Request.Headers[HarborAppHost.HeaderDelegatedTaskToken] = "delegated-tok-1";
+                        var delegatedCompleteDenied = await Assert.ThrowsAsync<HarborSdkException>(() =>
+                            sdkClient.CompleteAiCliTextAsync(new HarborSdkAiCliCompleteRequest("codex", "gpt-6.1-sol", "bg-diff", "harbor-agent.commit-draft")));
+                        Assert.Equal(403, delegatedCompleteDenied.StatusCode);
+                        Assert.Equal("ai_budget_required", delegatedCompleteDenied.ErrorCode);
+
+                        // 10. 恢复前台身份并验证 model='default' 回退预占上限与日限拦截
+                        accessor.HttpContext = new DefaultHttpContext();
+                        accessor.HttpContext.Request.Headers[HarborAppHost.HeaderTraceId] = scoped.TraceId;
+                        await aiDb.ExecuteWriteAsync(
+                            "INSERT INTO ai_cli_reservations(engine,model,ceiling_usd) VALUES('codex','default','0.6');");
+                        await opsDb.ExecuteWriteAsync(
+                            "INSERT INTO ai_budget_policies(scope_key,daily_limit_usd,max_output_tokens,max_concurrency,updated_at_ms) VALUES('global','1.0',4096,2,$now);",
+                            p => p.AddWithValue("$now", now + 2));
+
+                        var budgetedDraft = await sdkClient.CompleteAiCliTextAsync(
+                            new HarborSdkAiCliCompleteRequest("codex", "gpt-6.1-sol", "budgeted-diff", "harbor-code.commit-draft"));
+                        Assert.Equal("reply-codex:budgeted-diff:codex-thread-7", budgetedDraft.Text);
+                        Assert.Equal(
+                            (23, 31, "0.6", "unconfirmed"),
+                            await aiDb.QuerySingleOrDefaultAsync(
+                                "SELECT prompt_tokens,completion_tokens,cost_decimal,status FROM ai_invocations WHERE account_id=301 AND status='unconfirmed';",
+                                r => (r.GetInt32(0), r.GetInt32(1), r.GetString(2), r.GetString(3))));
+
+                        var completeExceeded = await Assert.ThrowsAsync<HarborSdkException>(() =>
+                            sdkClient.CompleteAiCliTextAsync(new HarborSdkAiCliCompleteRequest("codex", "gpt-6.1-sol", "over-limit-diff", "harbor-code.commit-draft")));
+                        Assert.Equal(429, completeExceeded.StatusCode);
+                        Assert.Equal("ai_budget_exceeded", completeExceeded.ErrorCode);
                     }
                     finally
                     {

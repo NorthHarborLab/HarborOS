@@ -23,6 +23,7 @@
 
 - **修复非 root `systemd-run --user --scope` 总线缺失导致的常驻守护启动失败**：`AppProcessSupervisor` 在 `HostEnvironmentSanitizer.Sanitize` 之后为用户态 `systemd-run --user --scope` 传入 `XDG_RUNTIME_DIR` 与 `DBUS_SESSION_BUS_ADDRESS`，并在进入子进程前通过 `/usr/bin/env -u XDG_RUNTIME_DIR -u DBUS_SESSION_BUS_ADDRESS --` 立即剥离，避免向应用泄露桌面总线变量；若无活跃用户 systemd 实例则自动降级为 `nice -n 10` 重试一次，恢复 `harbor-photos 0.8.1` 常驻运行。
 - **内置本地源自动同步与受控维护升级 CLI**：`GET /api/system/apps/overview` 自动同步变化的 `local-default` 目录索引缓存；`harbor-kernel` 新增 `--upgrade-installed-package <hpkg>` 停机维护入口（仅允许同权限或权限收敛的已安装应用升级，存在新增能力时以退出码 `3` 拒绝并要求在软件中心人工审批），用于完成本机 `harbor-agent 1.4.0 → 1.5.0` 升级。
+- **修复无状态 AI CLI 单轮文本生成被预占表空值误拦截（403）的问题**：将内核 `POST /sdk/v1/ai/cli/complete`（`CompleteAiCliTextAsync` 与 `AiCliService.CompleteTextAsync`）与 [ADR 0004](docs/adr/0004-unified-ai-cli-runtime.md) 分级预算门控对齐——受托后台调用仍强制要求 `ai_cli_reservations` 正数上限，而在途前台用户调用（如 `harbor-code` 与 `harbor-agent` 的本机订阅 CLI 提交消息草稿生成）在未配置 `ai_cli_reservations` 价格上限时允许按并发/日限策略放行并自动将真实输入/输出令牌（含 Codex `tokenUsage.total` 嵌套统计）与耗时落库至 `ai_invocations`。
 
 ### 新增
 

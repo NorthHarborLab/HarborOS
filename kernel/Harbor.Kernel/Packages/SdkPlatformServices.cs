@@ -887,11 +887,11 @@ public sealed partial class KernelSdkSocketHost
     }
 
     /// <summary>
-    /// 通过本机 CLI 执行只读单轮纯文本生成
+    /// 通过本机 CLI 执行只读单轮纯文本生成并按分级预算策略门控与落库
     /// </summary>
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
-    /// <returns>生成的纯文本结果</returns>
+    /// <returns>生成的纯文本结果或前置校验错误</returns>
     private async Task<IResult> CompleteAiCliTextAsync(HttpContext ctx, HarborSdkContextResponse identity)
     {
         if (aiCli is null)
@@ -900,39 +900,105 @@ public sealed partial class KernelSdkSocketHost
         }
 
         var input = await Input(ctx, Sdk.HarborSdkAiCliCompleteRequest).ConfigureAwait(false);
-        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+        var ct = ctx.RequestAborted;
+        var caller = supervisor.ResolveCaller(identity.AppId, ctx.Request.Headers);
         if (caller is not { AccountId: > 0 })
         {
             return Error(ctx, 403, "ai_budget_required");
         }
-        var ct = ctx.RequestAborted;
-        var rate = await aiDb.QueryScalarStringAsync("""
-            SELECT ceiling_usd FROM ai_cli_reservations WHERE engine=$engine AND model=$model
-            """, p =>
-        {
-            p.AddWithValue("$engine", input.Engine);
-            p.AddWithValue("$model", input.Model);
-        }, ct);
-        if (!decimal.TryParse(rate, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var ceiling) || ceiling <= 0)
+
+        var hasDelegatedHeader = ctx.Request.Headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken);
+        var billingTask = hasDelegatedHeader ? supervisor.BillingTask(identity.AppId, ctx.Request.Headers) : null;
+        if (hasDelegatedHeader && billingTask is null)
         {
             return Error(ctx, 403, "ai_budget_required");
         }
-        var charge = new AiCharge(input.Model, input.Engine, "cli", 0, "0", "0", FixedMaximum: ceiling);
-        var gate = await EvaluateAndEnterAiBudgetAsync(identity.AppId, caller.AccountId, ct, charge);
+
+        var engine = (input.Engine ?? string.Empty).Trim().ToLowerInvariant();
+        if (engine is not (Harbor.Kernel.SystemTools.AiCliService.EngineAgy or Harbor.Kernel.SystemTools.AiCliService.EngineCodex) ||
+            string.IsNullOrWhiteSpace(input.Prompt) ||
+            input.Prompt.Length > 64000)
+        {
+            return Error(ctx, 400, "invalid_request");
+        }
+
+        var model = string.IsNullOrWhiteSpace(input.Model) ? "default" : input.Model.Trim();
+        var scene = string.IsNullOrWhiteSpace(input.Scene) ? $"app:{identity.AppId}" : input.Scene.Trim();
+        var rate = await aiDb.QueryScalarStringAsync("""
+            SELECT ceiling_usd FROM ai_cli_reservations
+            WHERE engine=$engine AND (model=$model OR model='default')
+            ORDER BY CASE WHEN model=$model THEN 0 ELSE 1 END
+            LIMIT 1
+            """, p =>
+        {
+            p.AddWithValue("$engine", engine);
+            p.AddWithValue("$model", model);
+        }, ct).ConfigureAwait(false);
+        var hasCeiling = decimal.TryParse(rate, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var ceiling) && ceiling > 0;
+        if (hasDelegatedHeader && !hasCeiling)
+        {
+            return Error(ctx, 403, "ai_budget_required");
+        }
+
+        AiCharge? charge = hasCeiling
+            ? new AiCharge(
+                $"{engine}:{model}",
+                model,
+                "cli",
+                0,
+                "0",
+                "0",
+                billingTask,
+                FixedMaximum: ceiling)
+            : null;
+        var gate = await EvaluateAndEnterAiBudgetAsync(identity.AppId, caller.AccountId, ct, charge).ConfigureAwait(false);
         if (!gate.Allowed)
         {
-            return Error(ctx, 429, gate.ErrorCode ?? "ai_budget_exceeded");
+            var status = gate.ErrorCode == "ai_budget_required" ? 403 : 429;
+            return Error(ctx, status, gate.ErrorCode ?? "ai_budget_exceeded");
         }
+
         try
         {
-            var (text, completedAt) = await aiCli.CompleteTextAsync(caller.AccountId, caller.LinuxUid, false,
-                input.Engine, input.Model, input.Prompt, gate.InvocationId!.Value, () => MarkDispatchedAsync(gate, ct), null, ct);
-            return Results.Json(new HarborSdkAiCliCompleteResponse(input.Engine, input.Model, text, completedAt),
+            var (text, completedAt) = await aiCli.CompleteTextAsync(
+                caller.AccountId,
+                caller.LinuxUid,
+                false,
+                engine,
+                model,
+                input.Prompt,
+                gate.InvocationId,
+                () => MarkDispatchedAsync(gate, ct),
+                null,
+                ct,
+                scene).ConfigureAwait(false);
+            return Results.Json(
+                new HarborSdkAiCliCompleteResponse(engine, model, text, completedAt),
                 Sdk.HarborSdkAiCliCompleteResponse);
+        }
+        catch (ArgumentException)
+        {
+            return Error(ctx, 400, "invalid_request");
+        }
+        catch (FileNotFoundException)
+        {
+            return Error(ctx, 503, "ai_cli_unavailable");
+        }
+        catch (InvalidOperationException ex) when (ex.Message.Contains("is disabled", StringComparison.OrdinalIgnoreCase))
+        {
+            return Error(ctx, 503, "ai_cli_disabled");
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return Error(ctx, 504, "ai_cli_timeout");
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or Harbor.HostBridge.HostBridgeException)
+        {
+            return Error(ctx, 502, "ai_cli_failed");
         }
         finally
         {
-            await FinishAiBudgetAsync(gate);
+            await FinishAiBudgetAsync(gate).ConfigureAwait(false);
         }
     }
 
