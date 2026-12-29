@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { computed, defineAsyncComponent, onErrorCaptured } from "vue";
+import { agentFeedback, tFeedback } from "../agentFeedback";
 import { useIsolatedAgent, type IsolatedAgentAccess } from "../useIsolatedAgent";
 
 const props = defineProps<IsolatedAgentAccess>();
@@ -18,7 +19,6 @@ const {
   confirmed,
   diffReady,
   issue,
-  notice,
   busy,
   canWrite,
   preview,
@@ -57,7 +57,8 @@ function submit() {
   else void preview();
 }
 onErrorCaptured(() => {
-  issue.value = "无法加载差异预览，请关闭后重试。";
+  issue.value = tFeedback("isolatedDiffPreviewFailed");
+  void agentFeedback.tip.error(issue.value);
   diffReady.value = false;
   return false;
 });
@@ -199,15 +200,9 @@ onErrorCaptured(() => {
           </template>
         </template>
       </template>
-      <p v-if="dirty" class="dw-field-error" role="alert">
-        {{
-          result
-            ? "请先保存内嵌编辑器中的草稿，再核对磁盘版本。"
-            : "内嵌编辑器有未保存的修改。运行只使用已保存的磁盘版本。"
-        }}
+      <p v-if="dirty" class="dw-field-hint">
+        {{ result ? tFeedback("isolatedDirtyAfterRun") : tFeedback("isolatedDirtyBeforeRun") }}
       </p>
-      <p v-if="issue" role="alert" class="dw-field-error">{{ issue }}</p>
-      <p v-if="notice" role="status" class="dw-modal-lead">{{ notice }}</p>
     </div>
     <template #footer-actions>
       <button

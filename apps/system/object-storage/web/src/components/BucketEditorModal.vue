@@ -15,7 +15,6 @@ const props = defineProps<{
   editing: DesktopStorageBucket | null;
   profiles: DesktopStorageProfile[];
   busy: boolean;
-  error: string;
 }>();
 
 const emit = defineEmits<{
@@ -118,7 +117,6 @@ function submit() {
     :busy="busy"
     :confirm-disabled="!valid"
     :confirm-text="isEdit ? '保存更改' : '创建逻辑桶'"
-    :draft-error="error"
     @cancel="emit('cancel')"
     @reset="reset"
     @confirm="submit"

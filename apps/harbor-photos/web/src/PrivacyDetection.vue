@@ -80,7 +80,7 @@ function save() {
             autocomplete="off"
             :placeholder="t('用逗号分隔，最多 32 个', 'Up to 32 keywords, separated by commas')"
           />
-          <small v-if="invalid" role="alert">{{
+          <small v-if="invalid" class="field-hint">{{
             t(
               "最多 32 个关键词，每个不超过 64 个字符。",
               "Use up to 32 keywords of at most 64 characters each.",
@@ -98,7 +98,7 @@ function save() {
                 "Check five frames per video using the rules enabled above.",
               )
             }}</small>
-            <small v-if="videos && !visuals && !text" role="alert">{{
+            <small v-if="videos && !visuals && !text" class="field-hint">{{
               t("请先开启至少一项检测规则。", "Enable at least one rule above.")
             }}</small> </span
           ><input v-model="videos" type="checkbox"
@@ -169,8 +169,8 @@ input[type="range"] {
   width: 100%;
   min-width: 0;
 }
-[role="alert"] {
-  color: var(--danger);
+.field-hint {
+  color: var(--text-muted);
 }
 button {
   align-self: flex-end;

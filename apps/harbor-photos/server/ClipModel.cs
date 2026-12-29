@@ -239,7 +239,8 @@ internal sealed partial class ClipModel(string root, CpuInferencePool? shared = 
         {
             throw new InvalidDataException();
         }
-        return await pool.ExecuteAsync(account, Profile, MemoryMiB, 1, () => new ProcessStartInfo("node")
+        var nodePath = MediaEngine.ResolveExecutable("node");
+        return await pool.ExecuteAsync(account, Profile, MemoryMiB, 1, () => new ProcessStartInfo(nodePath)
         {
             WorkingDirectory = AppContext.BaseDirectory,
             ArgumentList = { "--max-old-space-size=384", "semantic.mjs", Location(account) }

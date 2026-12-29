@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { t } from "../i18n";
+import { feedback } from "../desktop";
 import type {
   DesktopHostDockerContainerItem,
   DesktopHostDockerExecTicketInput,
@@ -7,7 +8,7 @@ import type {
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
-import { AlertTriangle, RotateCw, Terminal as TerminalIcon } from "lucide-vue-next";
+import { RotateCw, Terminal as TerminalIcon } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { CONTAINER_EXEC_SHELLS } from "../definitions/constants";
 import type { SemanticTone, TerminalSessionState } from "../definitions/types";
@@ -226,6 +227,9 @@ async function connectSession(): Promise<void> {
     sessionState.value = "error";
     statusMessage.value = msg;
     term.writeln(`\r\n[Harbor] ${msg}`);
+    void feedback.tip.error(
+      `${msg} ${t("（若目标极简镜像未安装 `/bin/bash`，请切换至 `/bin/sh` 重试）")}`,
+    );
     return;
   }
 
@@ -283,6 +287,9 @@ async function connectSession(): Promise<void> {
         sessionState.value = "error";
         statusMessage.value = frame.message;
         term?.writeln(t("\r\n[Harbor 错误] {0}", frame.message));
+        void feedback.tip.error(
+          `${frame.message} ${t("（若目标极简镜像未安装 `/bin/bash`，请切换至 `/bin/sh` 重试）")}`,
+        );
         break;
       case "pong":
         break;
@@ -291,9 +298,10 @@ async function connectSession(): Promise<void> {
 
   ws.onerror = () => {
     if (mySeq !== connectSeq) return;
-    if (sessionState.value !== "exited") {
+    if (sessionState.value !== "exited" && sessionState.value !== "error") {
       sessionState.value = "error";
       statusMessage.value = statusMessage.value || t("终端 WebSocket 连接中断");
+      void feedback.tip.error(statusMessage.value);
     }
   };
 
@@ -402,14 +410,6 @@ onBeforeUnmount(() => {
 
         <span v-if="container" class="hd-muted hd-mono hd-truncate" style="margin-left: auto">
           {{ container.image }} ({{ container.shortId }})
-        </span>
-      </div>
-
-      <div v-if="sessionState === 'error' && statusMessage" class="hd-alert danger" role="alert">
-        <AlertTriangle :size="14" />
-        <span>
-          {{ statusMessage
-          }}{{ t("（若目标极简镜像未安装 `/bin/bash`，请切换至 `/bin/sh` 重试）") }}
         </span>
       </div>
 

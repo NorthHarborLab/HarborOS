@@ -2,17 +2,23 @@
   "version": 1,
   "dependencies": {
     "net11.0": {
+      "Cronos": {
+        "type": "Direct",
+        "requested": "[0.13.0, )",
+        "resolved": "0.13.0",
+        "contentHash": "Nkve+Yi0+ol3ntSBRHeW0ka9cJQ8vndSUvvkXqF9LVqwpoqWueyxu/HS275r98RDOmF7/mzRnZW5XXUBXob+TA=="
+      },
       "Harbor.AppSdk": {
         "type": "Direct",
-        "requested": "[0.2.0-dev.2, )",
-        "resolved": "0.2.0-dev.2",
-        "contentHash": "iv08kohH5/SwTMcXp/PUcuruInTLq/1CVBN1+zluNlEyPr+/Y2Uq5W1orfZBC8ETiM2LtfRtHevPWspwEhFqdg=="
+        "requested": "[0.3.0, )",
+        "resolved": "0.3.0",
+        "contentHash": "4iYtB0SN5ie/HflWzSOn9LL/cSQBRP4X1kq9UlHX9/3okrXZ8DpKyFtWtdmw5iAYfkj6ax0+mHpcvYq8eb7SZw=="
       },
       "Harbor.Sqlite": {
         "type": "Direct",
-        "requested": "[0.2.0-dev.2, )",
-        "resolved": "0.2.0-dev.2",
-        "contentHash": "PNIZ5X0sBmaOD944O1o0mVlGi/DKqwFOsyiOZhwyOzVXZ4iXlgp9QoB6qdbvbz6B5l/N9jWK6sJACy8wOj6wsA==",
+        "requested": "[0.3.0, )",
+        "resolved": "0.3.0",
+        "contentHash": "NKhmHrjjnlU3ou+0TtGNqEgpd1WVK4VLyxZqNqigPfCpH4bLJ2RcPI9OPLFfRJDUJLrx62Zx1ipttBXHvYTphQ==",
         "dependencies": {
           "Microsoft.Data.Sqlite": "11.0.1"
         }

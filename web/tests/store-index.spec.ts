@@ -31,7 +31,7 @@ const pkg = {
   downloadUrl: "https://repo.example.org/pool/harbor-photos.hpkg",
 };
 
-async function openStore(page: Page, preferredLocale = "zh-CN") {
+async function openStore(page: Page, preferredLocale = "zh-CN", storeVersion?: string) {
   await installSession(page);
   await page.route("**/api/auth/me", (route) =>
     json(route, {
@@ -45,12 +45,51 @@ async function openStore(page: Page, preferredLocale = "zh-CN") {
     }),
   );
   await page.route("**/api/identity/auth/desktop-catalog**", (route) => json(route, { apps: [] }));
-  await page.route("**/api/desktop/catalog**", (route) => json(route, { apps: [] }));
+  const packageOrigin = "http://127.0.0.1:18082";
+  const apps = storeVersion
+    ? [
+        {
+          id: "harbor-store",
+          name: "软件中心",
+          kind: "system",
+          description: "系统软件中心",
+          icon: "harbor:app-store",
+          version: storeVersion,
+          entryUrl: `${packageOrigin}/packages/harbor-store/${storeVersion}/index.html`,
+          protocolVersion: 1,
+          permissions: [],
+          navigation: { visible: false, sort: 20, categories: [] },
+          defaultSize: { width: 1180, height: 760 },
+          minSize: { width: 820, height: 540 },
+        },
+      ]
+    : [];
+  if (storeVersion) {
+    await page.route("**/desktop-config.json", (route) =>
+      json(route, {
+        osName: "HarborOS",
+        packageOrigin,
+        devPreviewOrigin: "http://127.0.0.1:18083",
+      }),
+    );
+  }
+  await page.route("**/api/desktop/catalog**", (route) => json(route, { apps }));
   await page.goto("/");
   await page.getByRole("button", { name: "开始菜单", exact: true }).click();
   await page.locator('.start-app[data-app-id="builtin-package-manager"]').click();
   return page.getByTestId("package-manager");
 }
+
+test("the built-in software center shows the active system package version", async ({ page }) => {
+  await page.route("**/api/system/apps/overview", (route) =>
+    json(route, { installed: [], catalog: [], publishers: [], sources: [] }),
+  );
+  const store = await openStore(page, "zh-CN", "1.1.7");
+  await expect(store).toBeVisible();
+  const win = page.locator(".desktop-window").filter({ has: store });
+  await expect(win.locator(".window-titlebar .version-label")).toHaveText("1.1.7");
+  await expect(win.locator("iframe")).toHaveCount(0);
+});
 
 test("JSON catalog selects one release, uses a scoped icon and installs by pinned identity", async ({
   page,
@@ -120,6 +159,8 @@ test("JSON catalog selects one release, uses a scoped icon and installs by pinne
       expectedUpdatedAtMs: 0,
       autoInstallAptDependencies: true,
     });
+  await expect(store.locator(".queue")).toHaveCount(0);
+  await expect(page.locator(".desktop-tip.success")).toContainText("安装成功");
   expect(download).toEqual({
     sourceId: pkg.sourceId,
     appId: pkg.appId,
@@ -162,9 +203,9 @@ test("source save syncs immediately, retry preserves the saved source and a miss
   await dialog.getByLabel("Name", { exact: true }).fill(source.name);
   await dialog.getByPlaceholder(source.url).fill(source.url);
   await dialog.getByRole("button", { name: "Save and sync" }).click();
-  await expect(store.getByRole("alert")).toContainText("Source saved but sync failed");
+  await expect(page.getByRole("alert")).toContainText("Source saved but sync failed");
   await store.getByRole("button", { name: "Retry" }).click();
-  await expect(store.getByRole("status")).toContainText("Source synced");
+  await expect(page.getByRole("status")).toContainText("Source synced");
   expect(saves).toBe(1);
   expect(syncs).toBe(2);
   await store.getByTestId("store-tab-catalog").click();
@@ -267,7 +308,25 @@ test("batch approval preserves denied permissions, pauses between chunks and ret
   const other = { appId: "other", name: "Other" };
   await page.route("**/api/system/apps/overview", (route) =>
     json(route, {
-      installed: [active, { ...active, ...other }],
+      installed: [
+        installs.some((item) => item.appId === "harbor-photos")
+          ? {
+              ...active,
+              activeVersion: pkg.version,
+              updatedAtMs: 18,
+              grantedCapabilities: ["files.read"],
+            }
+          : active,
+        installs.filter((item) => item.appId === "other").length >= 2
+          ? {
+              ...active,
+              ...other,
+              activeVersion: pkg.version,
+              updatedAtMs: 19,
+              grantedCapabilities: ["files.read", "files.new"],
+            }
+          : { ...active, ...other },
+      ],
       catalog: [update, { ...update, ...other }],
       publishers: [],
       sources: [source],
@@ -313,9 +372,13 @@ test("batch approval preserves denied permissions, pauses between chunks and ret
   expect(installs).toHaveLength(0);
   expect(chunks).toBe(1);
   await store.getByRole("button", { name: "继续下载" }).click();
-  await expect(store.getByRole("alert")).toContainText("try again");
-  await store.getByRole("button", { name: "重试" }).click();
-  await expect(store.getByText("安装任务 · 2 / 2")).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("try again");
+  await expect(page.locator(".desktop-tip.success")).toContainText("Photos v1.2.3 · 安装成功");
+  await expect(store.locator(".queue")).toHaveCount(0);
+  await store.getByRole("button", { name: /全部更新/ }).click();
+  await store.getByRole("dialog").getByRole("button", { name: "确认并安装" }).click();
+  await expect(page.locator(".desktop-tip.success").last()).toContainText("Other v1.2.3 · 安装成功");
+  await expect(store.locator(".queue")).toHaveCount(0);
   expect(installs.map((item) => item.appId)).toEqual(["harbor-photos", "other", "other"]);
   expect(installs.map((item) => item.grantedCapabilities)).toEqual([
     ["files.read"],
@@ -539,11 +602,11 @@ test("lost update receipt reconciles the installed version while ambiguous reins
   await store.getByRole("button", { name: "更新", exact: true }).click();
   const approve = store.getByRole("button", { name: "确认并安装" });
   await approve.click();
-  await expect(store.getByText("安装任务 · 1 / 1")).toBeVisible();
-  await expect(store.getByRole("button", { name: "重试" })).toHaveCount(0);
+  await expect(page.locator(".desktop-tip.success")).toContainText("Photos v1.2.3 · 安装成功");
+  await expect(store.locator(".queue")).toHaveCount(0);
   await store.getByRole("button", { name: "重装", exact: true }).click();
   await approve.click();
-  await expect(store.getByRole("alert")).toContainText("未收到可靠的重装回执");
-  await expect(store.getByRole("button", { name: "重试" })).toHaveCount(0);
+  await expect(page.getByRole("alert")).toContainText("未收到可靠的重装回执");
+  await expect(store.locator(".queue")).toHaveCount(0);
   expect(expectedUpdates).toEqual([17, 18]);
 });

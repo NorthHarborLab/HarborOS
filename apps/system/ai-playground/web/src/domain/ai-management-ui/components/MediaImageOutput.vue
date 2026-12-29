@@ -1,16 +1,21 @@
 <script setup lang="ts">
-import { CircleAlert, Download, LoaderCircle, RefreshCw } from "lucide-vue-next";
+import { AppLoadingState, EmptyState, type AppFeedbackController } from "@harbor/desktop-sdk";
+import { Download, RefreshCw } from "lucide-vue-next";
 import { onBeforeUnmount, watch } from "vue";
 import { errorMessage } from "../api";
 import { type MediaContentLoader, useMediaContent } from "../definitions/mediaContent";
+import { t } from "../i18n";
 
 const props = defineProps<{
+  feedback: AppFeedbackController;
   loadContent: MediaContentLoader;
   outputIndex: number;
   taskId: string;
 }>();
 
-const content = useMediaContent(props.loadContent, errorMessage);
+const content = useMediaContent(props.loadContent, errorMessage, (reason) => {
+  void props.feedback.notifyError(reason, t("media.loadImageFailedTitle"));
+});
 
 watch(
   () => [props.taskId, props.outputIndex] as const,
@@ -18,43 +23,51 @@ watch(
   { immediate: true },
 );
 
+function handleImageError(): void {
+  const message = t("media.imagePreviewError");
+  content.reportDisplayError(message);
+  void props.feedback.tip.error(message);
+}
+
 onBeforeUnmount(content.dispose);
 </script>
 
 <template>
   <div class="media-image-output" data-testid="media-image-output">
-    <div v-if="content.loading.value" class="media-video-state" data-testid="media-image-loading">
-      <LoaderCircle :size="18" class="spinning" />
-      <span>正在安全加载图片…</span>
-    </div>
-    <div
+    <AppLoadingState
+      v-if="content.loading.value"
+      data-testid="media-image-loading"
+      size="sm"
+      :min-height="180"
+      :text="t('media.loadingImage')"
+    />
+    <EmptyState
       v-else-if="content.error.value"
-      class="media-video-state error"
+      compact
       data-testid="media-output-error"
-      role="alert"
+      icon="lucide:image"
+      :title="t('media.loadImageFailedTitle')"
+      :description="content.error.value"
     >
-      <CircleAlert :size="18" />
-      <span>{{ content.error.value }}</span>
-      <button
-        class="button secondary compact"
-        type="button"
-        data-testid="media-output-retry"
-        @click.stop="content.load(taskId, outputIndex)"
-      >
-        <RefreshCw :size="14" />重试加载
-      </button>
-    </div>
+      <template #action>
+        <button
+          class="button secondary compact"
+          type="button"
+          data-testid="media-output-retry"
+          @click.stop="content.load(taskId, outputIndex)"
+        >
+          <RefreshCw :size="14" />{{ t("media.retryLoad") }}
+        </button>
+      </template>
+    </EmptyState>
     <template v-else-if="content.objectUrl.value">
       <img
         data-testid="media-output-image"
         :src="content.objectUrl.value"
-        alt="AI 生成图片"
-        @error="content.reportDisplayError('图片无法预览，可下载后查看或重试加载')"
+        :alt="t('media.generatedImageAlt')"
+        @error="handleImageError"
       />
       <div class="media-video-actions">
-        <span v-if="content.displayError.value" role="alert">
-          {{ content.displayError.value }}
-        </span>
         <button
           v-if="content.displayError.value"
           class="button secondary compact"
@@ -62,7 +75,7 @@ onBeforeUnmount(content.dispose);
           data-testid="media-output-retry"
           @click.stop="content.load(taskId, outputIndex)"
         >
-          <RefreshCw :size="14" />重试加载
+          <RefreshCw :size="14" />{{ t("media.retryLoad") }}
         </button>
         <a
           class="button secondary compact"
@@ -71,7 +84,7 @@ onBeforeUnmount(content.dispose);
           :download="content.fileName.value || 'ai-image.png'"
           @click.stop
         >
-          <Download :size="14" />下载图片
+          <Download :size="14" />{{ t("media.downloadImage") }}
         </a>
       </div>
     </template>

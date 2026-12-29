@@ -13,10 +13,24 @@
 html,
 body,
 #app,
+.app-root,
 .work {
   height: 100%;
   margin: 0;
   overflow: hidden;
+}
+.app-root {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+.denied-stage {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
 }
 button,
 input,
@@ -48,7 +62,14 @@ p {
   min-height: 0;
 }
 .work {
-  padding: 0 12px 12px;
+  flex: 1;
+  padding: 0;
+}
+.toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
 }
 .stack,
 .fill {
@@ -157,23 +178,31 @@ nav button[aria-pressed="true"] {
 .critical {
   background: var(--danger-soft);
 }
-.notices {
-  max-height: 120px;
-  overflow: auto;
-  flex: none;
-}
-.notices:empty {
-  display: none;
-}
-.banner,
 .panel {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 10px 12px;
-}
-.banner:not(.warn),
-.panel {
   background: var(--surface);
+}
+.raid-sync-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: none;
+}
+.raid-sync-item {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  background: var(--surface-muted);
+}
+.smart-tags {
+  flex-wrap: wrap;
+}
+.smart-status-text {
+  color: var(--text-muted);
+  font-size: 12px;
 }
 .split {
   display: grid;
@@ -343,11 +372,12 @@ button.disk[aria-pressed="true"],
   padding: 0 10px;
 }
 .connection {
-  padding-right: 16px;
+  padding-right: 12px;
   margin-right: 4px;
   border-right: 1px solid var(--border-strong);
+  font-size: 12px;
 }
-.top .missing-tool {
+.missing-tool {
   color: var(--warning);
   background: var(--warning-soft);
 }

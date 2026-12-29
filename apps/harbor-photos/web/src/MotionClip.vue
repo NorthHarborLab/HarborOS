@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, shallowRef, watch, computed, onBeforeUnmount } from "vue";
 import { Clapperboard, Image } from "lucide-vue-next";
-import { client, request, useLibrary, type Asset } from "./library";
+import { client, feedback, request, useLibrary, type Asset } from "./library";
 import { mediaAccess } from "./sources";
 import { embeddedClip, findCompanion, type MotionFile } from "./motion";
 
@@ -83,8 +83,19 @@ async function toggle() {
     if (!ticket.directUrl) throw Error();
     if (token === revision) path.value = ticket.directUrl;
   } catch {
-    if (token === revision) failed.value = true;
+    if (token === revision) {
+      failed.value = true;
+      void feedback.tip.error(
+        t("片段不可用，请检查格式或权限。", "Clip unavailable. Check codec or access."),
+      );
+    }
   }
+}
+function onVideoError() {
+  failed.value = true;
+  void feedback.tip.error(
+    t("片段不可用，请检查格式或权限。", "Clip unavailable. Check codec or access."),
+  );
 }
 </script>
 <template>
@@ -97,7 +108,7 @@ async function toggle() {
       muted
       controls
       playsinline
-      @error="failed = true"
+      @error="onVideoError"
       @keydown.stop
     />
     <div class="toggle-motion">
@@ -110,9 +121,6 @@ async function toggle() {
         <component :is="playing ? Image : Clapperboard" :size="16" />
         {{ playing ? t("返回照片", "Back to photo") : t("播放动态照片", "Play motion photo") }}
       </button>
-      <small v-if="failed" role="alert">{{
-        t("片段不可用，请检查格式或权限。", "Clip unavailable. Check codec or access.")
-      }}</small>
     </div>
   </template>
 </template>
@@ -120,7 +128,7 @@ async function toggle() {
 .clip {
   position: absolute;
   inset: 0;
-  background: #101010;
+  background: var(--canvas);
 }
 .toggle-motion {
   position: absolute;
@@ -129,8 +137,8 @@ async function toggle() {
   display: flex;
   gap: 8px;
   align-items: center;
-  background: rgb(0 0 0 / 55%);
-  border-radius: 5px;
+  background: var(--surface-glass);
+  border-radius: 4px;
   max-width: calc(100% - 24px);
 }
 </style>

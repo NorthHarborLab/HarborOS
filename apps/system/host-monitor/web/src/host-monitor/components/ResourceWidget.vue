@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import type { MonitorFrame, MonitorSummary } from "@harbor/desktop-sdk";
+import { Cpu, HardDrive, MemoryStick, Network } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
-import type { MonitorSummary, MonitorFrame } from "@harbor/desktop-sdk";
-import { Network, Cpu, MemoryStick, HardDrive } from "lucide-vue-next";
-import { filterNetworks, useVirtualNetworks } from "../networks";
+import { TELEMETRY_HISTORY_CAPACITY } from "../definitions/constants";
+import type { HostDesktopClient } from "../definitions/types";
 import {
   computeTotalNetworkRates,
   formatByteRate,
@@ -10,27 +11,38 @@ import {
   formatFrequencyMhz,
   formatPercent,
 } from "../helpers";
-import type { HostDesktopClient } from "../definitions/types";
+import { t } from "../i18n";
+import { filterNetworks, useVirtualNetworks } from "../networks";
 import SvgTrendChart from "./SvgTrendChart.vue";
-import { TELEMETRY_HISTORY_CAPACITY } from "../definitions/constants";
+
 const props = defineProps<{ client: HostDesktopClient; detail: boolean }>();
 const sample = shallowRef<MonitorSummary>();
 const showVirtual = useVirtualNetworks(props.client);
 const networks = computed(() => filterNetworks(sample.value?.networks ?? [], showVirtual.value));
 const rates = computed(() => computeTotalNetworkRates(networks.value));
-const state = ref("等待资源数据…");
+const stateKey = ref<
+  | "widgetWaiting"
+  | "widgetPaused"
+  | "widgetDisconnected"
+  | "widgetUnavailable"
+  | "widgetForbidden"
+  | "widgetSubscribeUnavailable"
+  | ""
+>("widgetWaiting");
+const state = computed(() => (stateKey.value ? t(stateKey.value) : ""));
 const times: number[] = [];
 const history = ref({ cpu: [] as number[], memory: [] as number[], disk: [] as number[] });
 let disposed = false;
 let stop: (() => void) | undefined;
+
 function receive(frame: MonitorFrame) {
   if (frame.kind === "status") {
-    state.value = {
-      paused: "已暂停",
-      disconnected: "连接中断，正在重连",
-      unavailable: "监控暂不可用",
-      forbidden: "无访问权限",
-    }[frame.state];
+    stateKey.value = {
+      paused: "widgetPaused",
+      disconnected: "widgetDisconnected",
+      unavailable: "widgetUnavailable",
+      forbidden: "widgetForbidden",
+    }[frame.state] as typeof stateKey.value;
     if (frame.state === "forbidden") {
       sample.value = undefined;
       times.length = 0;
@@ -38,7 +50,7 @@ function receive(frame: MonitorFrame) {
     }
     return;
   }
-  state.value = "";
+  stateKey.value = "";
   const value = frame.sample;
   if (value.sampledAtUtc === sample.value?.sampledAtUtc) return;
   sample.value = value;
@@ -59,6 +71,7 @@ function receive(frame: MonitorFrame) {
     for (const values of Object.values(history.value)) values.shift();
   }
 }
+
 const metrics = computed(() => {
   const value = sample.value;
   if (!value) return [];
@@ -70,46 +83,48 @@ const metrics = computed(() => {
       icon: Cpu,
       tone: "accent",
       value: formatPercent(cpu.utilizationPercent),
-      extra:
-        formatFrequencyMhz(cpu.currentMhz) +
-        " · " +
-        cpu.logicalProcessors +
-        " 线程 · 负载 " +
-        cpu.loadAvg1m,
+      extra: t("widgetCpuExtra", {
+        freq: formatFrequencyMhz(cpu.currentMhz),
+        cores: cpu.logicalProcessors,
+        load: cpu.loadAvg1m,
+      }),
       max: 100,
     },
     {
       key: "memory",
-      name: "内存",
+      name: t("memoryLabel"),
       icon: MemoryStick,
       tone: "success",
       value: formatPercent(memory.utilizationPercent),
-      extra: formatBytes(memory.usedBytes) + " / " + formatBytes(memory.totalBytes),
+      extra: `${formatBytes(memory.usedBytes)} / ${formatBytes(memory.totalBytes)}`,
       max: 100,
     },
     {
       key: "disk",
-      name: "磁盘",
+      name: t("diskLabel"),
       icon: HardDrive,
       tone: "warning",
       value: disks.length ? formatByteRate(history.value.disk.at(-1)) : "—",
       extra: disks.length
-        ? "读取 " +
-          formatByteRate(disks.reduce((n, d) => n + d.readBytesPerSec, 0)) +
-          " · 写入 " +
-          formatByteRate(disks.reduce((n, d) => n + d.writeBytesPerSec, 0))
-        : "未发现物理磁盘",
+        ? t("widgetDiskExtra", {
+            read: formatByteRate(disks.reduce((n, d) => n + d.readBytesPerSec, 0)),
+            write: formatByteRate(disks.reduce((n, d) => n + d.writeBytesPerSec, 0)),
+          })
+        : t("widgetNoPhysicalDisk"),
       max: Math.max(1, ...history.value.disk),
     },
   ] as const;
 });
+
 async function open(metric: string) {
   await props.client.widgets.openApp({ metric });
   await props.client.widgets.closePopover();
 }
+
 function key(event: KeyboardEvent) {
   if (event.key === "Escape") void props.client.widgets.closePopover();
 }
+
 onMounted(async () => {
   window.addEventListener("keydown", key);
   try {
@@ -117,9 +132,10 @@ onMounted(async () => {
     if (disposed) release();
     else stop = release;
   } catch {
-    state.value = "监控订阅不可用";
+    stateKey.value = "widgetSubscribeUnavailable";
   }
 });
+
 onBeforeUnmount(() => {
   disposed = true;
   stop?.();
@@ -133,7 +149,8 @@ onBeforeUnmount(() => {
       <button
         v-for="metric in metrics"
         :key="metric.key"
-        :aria-label="'查看' + metric.name + '性能'"
+        type="button"
+        :aria-label="t('widgetViewMetricAria', { name: metric.name })"
         @click="open(metric.key)"
       >
         <span class="reading"
@@ -152,38 +169,57 @@ onBeforeUnmount(() => {
           :tone="metric.tone"
           :width="160"
           :height="40"
-          :aria-label="metric.name + '趋势'"
+          :aria-label="t('widgetMetricTrendAria', { name: metric.name })"
         />
         <small>{{ metric.extra }}</small>
       </button>
-      <button class="network" aria-label="查看网络性能" @click="open('network')">
-        <span class="reading"><Network :size="16" />网络</span>
-        <span class="speeds" v-if="networks.length">
-          <strong aria-label="上传">↑ {{ formatByteRate(rates.txBytesPerSec) }}</strong>
-          <strong aria-label="下载">↓ {{ formatByteRate(rates.rxBytesPerSec) }}</strong>
+      <button
+        type="button"
+        class="network"
+        :aria-label="t('viewNetworkPerfAria')"
+        @click="open('network')"
+      >
+        <span class="reading"><Network :size="16" />{{ t("networkLabel") }}</span>
+        <span v-if="networks.length" class="speeds">
+          <strong :aria-label="t('uploadAria')">↑ {{ formatByteRate(rates.txBytesPerSec) }}</strong>
+          <strong :aria-label="t('downloadAria')"
+            >↓ {{ formatByteRate(rates.rxBytesPerSec) }}</strong
+          >
         </span>
-        <span v-else class="hm-muted">暂无网卡</span>
+        <span v-else class="hm-muted">{{ t("noNic") }}</span>
       </button>
     </section>
     <section v-if="detail && sample" class="breakdown">
       <p>
-        可用内存 {{ formatBytes(sample.memory.availableBytes) }} · 缓存
-        {{ formatBytes(sample.memory.cachedBytes) }}
+        {{
+          t("widgetMemBreakdown", {
+            avail: formatBytes(sample.memory.availableBytes),
+            cached: formatBytes(sample.memory.cachedBytes),
+          })
+        }}
       </p>
       <article v-for="net in networks" :key="net.name">
         <strong>{{ net.name }}</strong>
-        <span>{{ net.isUp ? "已启用" : "未激活" }}</span>
+        <span>{{ net.isUp ? t("enabledState") : t("inactiveState") }}</span>
         <p>
-          上传 {{ formatByteRate(net.txBytesPerSec) }} · 下载
-          {{ formatByteRate(net.rxBytesPerSec) }}
+          {{
+            t("widgetNetUpDown", {
+              tx: formatByteRate(net.txBytesPerSec),
+              rx: formatByteRate(net.rxBytesPerSec),
+            })
+          }}
         </p>
       </article>
       <article v-for="disk in sample.disks" :key="disk.name">
         <strong>{{ disk.name }} · {{ formatBytes(disk.sizeBytes) }}</strong>
-        <span>活动 {{ formatPercent(disk.activePercent) }}</span>
+        <span>{{ t("widgetDiskActive", { pct: formatPercent(disk.activePercent) }) }}</span>
         <p>
-          读 {{ formatByteRate(disk.readBytesPerSec) }} · 写
-          {{ formatByteRate(disk.writeBytesPerSec) }}
+          {{
+            t("widgetDiskRw", {
+              read: formatByteRate(disk.readBytesPerSec),
+              write: formatByteRate(disk.writeBytesPerSec),
+            })
+          }}
         </p>
         <p v-for="mount in disk.mounts" :key="mount.mountPoint">
           {{ mount.mountPoint }} · {{ formatBytes(mount.usedBytes) }} /

@@ -3,6 +3,7 @@ import type {
   DesktopSecretListItem,
   DesktopSecretMaterial,
 } from "@harbor/desktop-sdk";
+export type VaultSection = "personal" | "service" | "ssh" | "protection";
 export type SecretRow = DesktopSecretListItem;
 export type SecretData = Record<string, DesktopJsonValue>;
 export interface SecretDraft {

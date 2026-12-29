@@ -1,16 +1,14 @@
 <script setup lang="ts">
+import AppIcon from "@harbor/desktop-sdk/ui/AppIcon.vue";
 import { computed } from "vue";
 import {
-  Package,
-  Plus,
-  RefreshCw,
-  Upload,
-  ShieldPlus,
-  ShieldCheck,
-  RotateCw,
-} from "lucide-vue-next";
+  engineApplyLabel,
+  engineKeys,
+  engineLabel,
+  engineShortLabel,
+} from "../definitions/constants";
 import type { Dialog, Engine, Overview, Tab } from "../definitions/types";
-import { engines } from "../definitions/constants";
+import { t } from "../i18n";
 
 const props = defineProps<{
   overview: Overview;
@@ -26,27 +24,32 @@ const emit = defineEmits<{
   apply: [];
   refresh: [];
 }>();
+
 const status = computed(() =>
-  (Object.entries(engines) as [Engine, string][]).map(([key, label]) => {
+  engineKeys.map((key) => {
     const installed = props.overview[`${key}Installed`];
     const active = installed && props.overview[`${key}Active`];
     const version = props.overview[`${key}Version`];
     return {
       key,
-      label: key === "builtin" ? "内置 (.NET)" : label,
-      fullLabel: label,
+      label: engineShortLabel(key),
+      fullLabel: engineLabel(key),
       version,
       active,
       installed,
-      text: !installed ? "未安装" : active ? "运行中" : "就绪",
+      text: !installed ? t("engineNotInstalled") : active ? t("engineRunning") : t("engineReady"),
     };
   }),
 );
 const missing = computed(() => !props.overview.caddyInstalled || !props.overview.nginxInstalled);
+const applyButtonText = computed(() =>
+  t("applyEngineBtn", { engine: engineApplyLabel(props.engine) }),
+);
 </script>
+
 <template>
-  <header class="toolbar">
-    <div class="engine-badges" role="group" aria-label="切换目标引擎">
+  <div class="gateway-toolbar">
+    <div class="engine-badges" role="group" :aria-label="t('switchTargetEngine')">
       <button
         v-for="item in status"
         :key="item.key"
@@ -66,12 +69,12 @@ const missing = computed(() => !props.overview.caddyInstalled || !props.overview
     </div>
     <button
       v-if="missing"
-      aria-label="软件包管理"
+      :aria-label="t('packageManager')"
       class="button"
       type="button"
       @click="emit('packages')"
     >
-      <Package :size="16" /><span>软件包管理</span>
+      <AppIcon name="lucide:package" :size="16" /><span>{{ t("packageManager") }}</span>
     </button>
     <span class="spacer" />
     <template v-if="canManage">
@@ -82,49 +85,49 @@ const missing = computed(() => !props.overview.caddyInstalled || !props.overview
         :disabled="busy"
         @click="emit('open', { kind: 'site' })"
       >
-        <Plus :size="16" />新建反代站点
+        <AppIcon name="lucide:plus" :size="16" />{{ t("createProxySite") }}
       </button>
       <template v-else-if="activeTab === 'certificates'">
         <button
-          aria-label="申请 ACME 证书"
+          :aria-label="t('requestAcmeCert')"
           class="button primary"
           type="button"
           :disabled="busy"
           @click="emit('open', { kind: 'acme' })"
         >
-          <ShieldCheck :size="16" /><span>ACME 证书</span>
+          <AppIcon name="lucide:shield-check" :size="16" /><span>{{ t("acmeCertShort") }}</span>
         </button>
         <button
-          aria-label="生成自签名证书"
+          :aria-label="t('generateSelfSignedCert')"
           class="button"
           type="button"
           :disabled="busy"
           @click="emit('open', { kind: 'generate' })"
         >
-          <ShieldPlus :size="16" /><span>自签名</span>
+          <AppIcon name="lucide:shield-plus" :size="16" /><span>{{ t("selfSignedShort") }}</span>
         </button>
         <button
-          aria-label="导入 PEM 证书"
+          :aria-label="t('importPemCert')"
           class="button"
           type="button"
           :disabled="busy"
           @click="emit('open', { kind: 'import' })"
         >
-          <Upload :size="16" /><span>导入 PEM</span>
+          <AppIcon name="lucide:upload" :size="16" /><span>{{ t("importPemShort") }}</span>
         </button>
       </template>
     </template>
     <button v-if="canManage" class="button" type="button" :disabled="busy" @click="emit('apply')">
-      <RotateCw :size="16" />应用 {{ engine === "builtin" ? "内置引擎" : engines[engine] }}
+      <AppIcon name="lucide:rotate-cw" :size="16" />{{ applyButtonText }}
     </button>
     <button
-      aria-label="刷新"
+      :aria-label="t('refresh')"
       class="button"
       type="button"
       :disabled="busy"
       @click="emit('refresh')"
     >
-      <RefreshCw :size="16" /><span>刷新</span>
+      <AppIcon name="lucide:refresh-cw" :size="16" /><span>{{ t("refresh") }}</span>
     </button>
-  </header>
+  </div>
 </template>

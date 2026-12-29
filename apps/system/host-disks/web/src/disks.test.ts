@@ -210,3 +210,41 @@ it("写请求超时只发送一次，后续只查询记录，明确冲突返回�
     }),
   ).rejects.toThrow("conflict");
 });
+
+describe("SDK 1.2.0 布局与宿主反馈合规自检", () => {
+  it("全目录零页内 FeedbackToast / .banner、零重复 <h1>、零硬编码颜色与零裸调不兼容浏览器 API", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const srcRoot = path.resolve(import.meta.dirname);
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (/\.(vue|ts|css)$/.test(entry.name) && !entry.name.endsWith(".test.ts")) {
+          files.push(full);
+        }
+      }
+    };
+    walk(srcRoot);
+    expect(files.length).toBeGreaterThan(0);
+
+    const workspaceSource = fs.readFileSync(
+      path.join(srcRoot, "components/DiskWorkspace.vue"),
+      "utf8",
+    );
+    expect(workspaceSource).toContain("AppSidebarLayout");
+
+    for (const filePath of files) {
+      const content = fs.readFileSync(filePath, "utf8");
+      expect(content, filePath).not.toMatch(/FeedbackToast|useToastFeedback/);
+      expect(content, filePath).not.toMatch(/window\.(alert|confirm)\b/);
+      expect(content, filePath).not.toMatch(/crypto\.randomUUID|navigator\.clipboard/);
+      if (filePath.endsWith(".vue") || filePath.endsWith(".css")) {
+        expect(content, filePath).not.toMatch(/<h1[\s>]/i);
+        expect(content, filePath).not.toMatch(/class="[^"]*\b(banner|notices)\b/);
+        expect(content, filePath).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+      }
+    }
+  });
+});

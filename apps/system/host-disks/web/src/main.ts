@@ -15,7 +15,6 @@ async function start() {
       handlers,
     });
     preview.context.theme = params.get("theme") === "light" ? "light" : "dark";
-    preview.context.accentColor = "#0067C0";
     preview.context.locale = params.get("lang") === "en" ? "en-US" : "zh-CN";
     import.meta.hot?.dispose(() => preview.dispose());
   }

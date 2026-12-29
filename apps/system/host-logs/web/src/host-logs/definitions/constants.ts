@@ -1,20 +1,25 @@
+import { t } from "../i18n";
 import type { LogFilters } from "./types";
 
-export const priorities = {
-  all: "全部级别",
-  err: "错误",
-  warning: "警告",
-  info: "信息",
-  debug: "调试",
-} satisfies Record<LogFilters["priority"], string>;
+export function getPriorities(): Record<LogFilters["priority"], string> {
+  return {
+    all: t("priorityAll"),
+    err: t("priorityErr"),
+    warning: t("priorityWarning"),
+    info: t("priorityInfo"),
+    debug: t("priorityDebug"),
+  };
+}
 
-export const ranges = [
-  [15, "近 15 分钟"],
-  [60, "近 1 小时"],
-  [360, "近 6 小时"],
-  [1440, "近 24 小时"],
-  [10080, "近 7 天"],
-] as const;
+export function getRanges(): ReadonlyArray<readonly [LogFilters["sinceMinutes"], string]> {
+  return [
+    [15, t("range15m")],
+    [60, t("range1h")],
+    [360, t("range6h")],
+    [1440, t("range24h")],
+    [10080, t("range7d")],
+  ];
+}
 
 export const defaultFilters: LogFilters = {
   unit: "",

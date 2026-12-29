@@ -1,0 +1,296 @@
+#!/usr/bin/python3 -I
+"""Run Xray on the local mixed port using only Ladder's compiled schema."""
+import ipaddress
+import json
+import os
+import re
+import signal
+import socket
+import socketserver
+import stat
+import subprocess
+import sys
+import time
+import uuid
+from http.server import BaseHTTPRequestHandler
+
+XRAY = "/usr/local/bin/xray"
+CONTROL = "/run/harbor-ladder/control.sock"
+CACHE = "/var/cache/harbor-ladder"
+PROBE = "https://www.gstatic.com/generate_204"
+MAX_BYTES = 8 * 1024 * 1024
+
+
+def require(valid):
+    if not valid:
+        raise ValueError("unsupported Xray configuration")
+
+
+def upstream(node, tag):
+    """Only map verified VLESS transport fields. Never copy arbitrary Xray settings."""
+    require(node["type"] == "vless" and node.get("tls") is True)
+    require(node.get("network", "tcp") == "tcp" and node.get("flow", "") in ("", "xtls-rprx-vision"))
+    require(set(node) <= {"name", "type", "server", "port", "uuid", "flow", "network",
+                          "tls", "servername", "sni", "client-fingerprint", "reality-opts",
+                          "udp", "packet-encoding", "alpn"})
+    require(node.get("udp", True) and node.get("packet-encoding", "xudp") in ("", "xudp"))
+    require(isinstance(node["port"], int) and 1 <= node["port"] <= 65535)
+    require(isinstance(node["server"], str) and re.fullmatch(r"[a-zA-Z0-9_.:-]+", node["server"]))
+    server = node.get("servername") or node.get("sni") or node["server"]
+    security = {"serverName": server, "fingerprint": node.get("client-fingerprint", "chrome")}
+    reality = node.get("reality-opts")
+    if reality is not None:
+        require(set(reality) <= {"public-key", "short-id"} and not node.get("alpn"))
+        require(re.fullmatch(r"[A-Za-z0-9_-]{43}", reality["public-key"]))
+        require(re.fullmatch(r"(?:[0-9a-fA-F]{2}){0,8}", reality.get("short-id", "")))
+        security.update(password=reality["public-key"], shortId=reality.get("short-id", ""))
+        stream = {"network": "raw", "security": "reality", "realitySettings": security}
+    else:
+        if node.get("alpn"):
+            security["alpn"] = node["alpn"]
+        stream = {"network": "raw", "security": "tls", "tlsSettings": security}
+    return {
+        "tag": tag, "protocol": "vless", "streamSettings": stream,
+        "settings": {"address": node["server"], "port": node["port"], "id": str(uuid.UUID(node["uuid"])),
+                     "encryption": "none", "flow": node.get("flow", "")},
+    }
+
+
+def condition(parts):
+    if parts == ["MATCH"]:
+        return {}
+    kind, value = parts
+    require(value)
+    if kind in ("PROCESS-PATH", "PROCESS-NAME"):
+        require(not value.endswith("/") and (kind == "PROCESS-PATH") == value.startswith("/"))
+        require(kind != "PROCESS-NAME" or "/" not in value)
+        return {"process": [value]}
+    if kind in ("DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD"):
+        prefix = {"DOMAIN": "full:", "DOMAIN-SUFFIX": "domain:", "DOMAIN-KEYWORD": "keyword:"}[kind]
+        return {"domain": [prefix + value]}
+    if kind in ("IP-CIDR", "SRC-IP-CIDR"):
+        return {"ip" if kind == "IP-CIDR" else "sourceIP": [str(ipaddress.ip_network(value))]}
+    if kind == "DST-PORT":
+        require(re.fullmatch(r"[0-9/-]+", value))
+        return {"port": value.replace("/", ",")}
+    if kind == "NETWORK":
+        require(value.lower() in ("tcp", "udp"))
+        return {"network": value.lower()}
+    raise ValueError("unsupported rule")
+
+
+def compile_config(config):
+    """Build explicit ordered rules with REJECT as the core's implicit default."""
+    require(config["harbor-ladder-engine"] == "xray" and config["harbor-ladder-schema"] == 1)
+    require(config["mode"] == "rule" and config["allow-lan"] is False and config["tun"]["enable"] is False)
+    # A cached release alone makes no routing decision. Referenced GEOIP,
+    # GEOSITE, RULE-SET and DNS selectors still fail closed in the parsers.
+    require(config.get("external-controller-unix", CONTROL) == CONTROL)
+    port = config["mixed-port"]
+    require(isinstance(port, int) and 1024 <= port <= 65535)
+    dns = config.get("dns", {})
+    require(not any(dns.get(k) for k in ("nameserver-policy", "direct-nameserver", "fallback",
+                                          "fallback-filter", "fake-ip-filter")))
+    require(dns.get("proxy-server-nameserver") == dns.get("default-nameserver"))
+    result = {
+        "log": {"loglevel": "warning"},
+        "inbounds": [{"tag": "local", "listen": "127.0.0.1", "port": port,
+                      "protocol": "mixed", "settings": {"auth": "noauth", "udp": True}}],
+        "outbounds": [{"tag": "REJECT", "protocol": "blackhole"},
+                      {"tag": "DIRECT", "protocol": "freedom"}],
+        "routing": {"domainStrategy": "IPOnDemand", "rules": [], "balancers": []},
+    }
+    if dns.get("enable"):
+        servers = [str(ipaddress.ip_address(ip)) for ip in dns["nameserver"]]
+        require(servers)
+        result["dns"] = {"servers": servers, "queryStrategy": "UseIP" if dns.get("ipv6") else "UseIPv4"}
+    names = {}
+    for index, node in enumerate(config["proxies"]):
+        tag = f"proxy-{index}-"
+        require(node["name"] not in names and node["name"] not in ("DIRECT", "REJECT"))
+        names[node["name"]] = tag
+        result["outbounds"].append(upstream(node, tag))
+    groups = {}
+    for group in config["proxy-groups"]:
+        name = group["name"]
+        require(name not in groups and name not in names and name not in ("DIRECT", "REJECT"))
+        require(group["proxies"] and group["type"] in ("fallback", "select", "load-balance", "url-test"))
+        groups[name] = group
+
+    routing = result["routing"]
+    resolved = {"DIRECT": {"outboundTag": "DIRECT"}, "REJECT": {"outboundTag": "REJECT"}}
+    resolved.update({name: {"outboundTag": tag} for name, tag in names.items()})
+
+    def route(exit_name):
+        if exit_name in resolved:
+            return resolved[exit_name]
+        root = groups[exit_name]
+        terminal = "REJECT"
+        if root.get("use"):
+            provider_id, = root["use"]
+            provider = config["proxy-providers"][provider_id]
+            payload, = provider["payload"]
+            terminal = payload["name"]
+            require(provider["type"] == "inline" and terminal in ("DIRECT", "REJECT")
+                    and payload["type"] == terminal.lower())
+        # Generated fallback wrappers contain a preferred group, member IDs, then
+        # an optional Auto pool. An already probed member need not be retried.
+        stages = []
+        seen = set()
+
+        def add(members, strategy):
+            selected = [names[member] for member in members if member not in seen]
+            if selected:
+                stages.append((selected, strategy))
+                seen.update(members)
+
+        def pool(group):
+            require(not group.get("use"))
+            if group["type"] in ("select", "fallback"):
+                for member in group["proxies"]:
+                    add([member], "leastPing")
+            else:
+                add(group["proxies"], "leastPing" if group["type"] == "url-test" else "roundRobin")
+
+        if root["type"] == "fallback":
+            for member in root["proxies"]:
+                if member in names:
+                    add([member], "leastPing")
+                else:
+                    pool(groups[member])
+        else:
+            pool(root)
+        if terminal == "DIRECT":
+            # leastPing treats pending probes as unavailable. Xray's random
+            # strategy includes pending candidates, excluding only known failures.
+            # This final guard prevents direct traffic during the initial probe.
+            stages.append(([tag for selectors, _ in stages for tag in selectors], "random"))
+        require(0 < len(stages) <= 64 and len(routing["balancers"]) + len(stages) <= 2048)
+        if len(stages) == 1 and len(stages[0][0]) == 1 and terminal == "REJECT":
+            # A pinned node must not fall through to other peers on failure.
+            target = {"outboundTag": stages[0][0][0]}
+        else:
+            fallback = terminal
+            for stage_index in range(len(stages) - 1, -1, -1):
+                selectors, strategy = stages[stage_index]
+                name = f"pool-{len(routing['balancers'])}"
+                routing["balancers"].append({"tag": name, "selector": selectors,
+                                              "strategy": {"type": strategy}, "fallbackTag": fallback})
+                target = {"balancerTag": name}
+                if stage_index:
+                    # Xray fallbackTag must be an outbound, not another balancer.
+                    fallback = "next-" + name
+                    result["outbounds"].append({"tag": fallback, "protocol": "loopback",
+                                                "settings": {"inboundTag": fallback}})
+                    routing["rules"].append({"inboundTag": [fallback], **target})
+        resolved[exit_name] = target
+        return target
+
+    default = False
+    for line in config["rules"]:
+        *fields, target = line.split(",")
+        predicate = condition(fields)
+        default |= not predicate
+        routing["rules"].append({"inboundTag": ["local"], **predicate, **route(target)})
+    require(default)
+    if routing["balancers"]:
+        result["observatory"] = {"subjectSelector": ["proxy-"], "probeUrl": PROBE,
+                                 "probeInterval": "30s", "enableConcurrency": True}
+    return result
+
+
+class VersionHandler(BaseHTTPRequestHandler):
+    """Expose only actual readiness. Never fabricate Mihomo traffic or log fields."""
+    def setup(self):
+        self.request.settimeout(0.5)
+        super().setup()
+
+    def log_message(self, *_args):
+        pass
+
+    def do_GET(self):
+        if self.path != "/version":
+            self.send_error(501)
+            return
+        data = self.server.version
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def supervise(config, control):
+    version = subprocess.check_output([XRAY, "version"], stderr=subprocess.DEVNULL, timeout=2)
+    match = re.match(rb"Xray ([0-9.]+)", version)
+    require(match)
+    proc = subprocess.Popen([XRAY, "run", "-format", "json", "-config", "stdin:"],
+                            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    stopping = False
+
+    def stop(_signal, _frame):
+        nonlocal stopping
+        stopping = True
+        proc.terminate()
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    try:
+        with proc.stdin:
+            proc.stdin.write(json.dumps(config).encode())
+        deadline = time.monotonic() + 4
+        while proc.poll() is None and not stopping and time.monotonic() < deadline:
+            try:
+                with socket.create_connection(("127.0.0.1", config["inbounds"][0]["port"]), 0.4) as probe:
+                    probe.sendall(b"\x05\x01\x00")
+                    if probe.recv(2, socket.MSG_WAITALL) == b"\x05\x00":
+                        break
+            except OSError:
+                pass
+            time.sleep(0.05)
+        else:
+            return 0 if stopping else 1
+        if os.path.lexists(control):
+            require(stat.S_ISSOCK(os.lstat(control).st_mode))
+            os.unlink(control)
+        with socketserver.UnixStreamServer(control, VersionHandler) as server:
+            try:
+                # As with Mihomo, access is gated by the service runtime directory.
+                os.chmod(control, 0o666)
+                server.version = json.dumps({"version": "Xray " + match[1].decode()}).encode()
+                server.timeout = 0.2
+                while proc.poll() is None and not stopping:
+                    server.handle_request()
+            finally:
+                os.unlink(control)
+        return 0 if stopping else 1
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+        try:
+            proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+
+
+def main(args):
+    action, path, cache, control = args
+    require(cache == CACHE and control == CONTROL and action in ("check", "run"))
+    with open(path, "rb") as source:
+        data = source.read(MAX_BYTES + 1)
+    require(len(data) <= MAX_BYTES)
+    config = compile_config(json.loads(data))
+    if action == "check":
+        return subprocess.run([XRAY, "run", "-test", "-format", "json", "-config", "stdin:"],
+                              input=json.dumps(config).encode(), stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=8).returncode
+    return supervise(config, control)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (ValueError, KeyError, IndexError, TypeError, OSError, subprocess.SubprocessError):
+        # Never include upstream input, node names or credentials in service logs.
+        sys.exit("Ladder Xray: unsupported policy, invalid configuration or unavailable core")

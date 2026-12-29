@@ -1,81 +1,166 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { createDesktopClient } from "@harbor/desktop-sdk";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
+import {
+  AppSidebarLayout,
+  createTranslator,
+  useAppFeedback,
+  useAppLoading,
+  useHarborDesktop,
+  type AppNavItem,
+} from "@harbor/desktop-sdk";
 
-const client = createDesktopClient();
-const theme = bindModuleTheme(client);
-const messages = {
-  "zh-CN": { title: "后端状态", refresh: "刷新", loading: "正在连接", error: "连接失败", file: "文件路径" },
-  "en-US": { title: "Backend status", refresh: "Refresh", loading: "Connecting", error: "Connection failed", file: "File path" },
-};
-const locale = ref<keyof typeof messages>("zh-CN");
-const t = computed(() => messages[locale.value]);
-const widget = ref(false);
-const file = ref("");
-const status = ref("");
-const busy = ref(true);
+const { client, context, isWidget, isReady } = useHarborDesktop();
+const feedback = useAppFeedback(client);
+const loading = useAppLoading({ initialLoading: true });
 
-function opened(params: unknown) {
-  if (params && typeof params === "object" && "intent" in params && params.intent === "show-path"
-      && "filePath" in params && typeof params.filePath === "string") {
-    file.value = params.filePath;
-  }
-}
-
-async function refresh() {
-  busy.value = true;
-  try {
-    const res = await client.appBackend.request({ method: "GET", path: "/status" });
-    status.value = res.status === 200 ? res.bodyText : "";
-  } catch {
-    status.value = "";
-  } finally {
-    busy.value = false;
-  }
-}
-
-const unsubscribe = client.on("window-opened", opened);
-onMounted(async () => {
-  try {
-    const context = await client.ready();
-    theme.initialize(context);
-    locale.value = context.locale?.startsWith("en") ? "en-US" : "zh-CN";
-    document.documentElement.lang = locale.value;
-    widget.value = context.mode === "widget";
-    opened(context.params);
-    await refresh();
-  } catch {
-    busy.value = false;
-  }
+const t = createTranslator({
+  navOverview: { "zh-CN": "运行概览", "en-US": "Overview" },
+  navFiles: { "zh-CN": "打开路径", "en-US": "Opened File" },
+  refresh: { "zh-CN": "刷新状态", "en-US": "Refresh" },
+  loadingText: { "zh-CN": "正在同步后端状态", "en-US": "Syncing backend status" },
+  statusLabel: { "zh-CN": "后端运行摘要", "en-US": "Backend summary" },
+  waitingStatus: { "zh-CN": "等待状态响应", "en-US": "Waiting for status response" },
+  fileLabel: { "zh-CN": "最近关联文件路径", "en-US": "Last opened file path" },
+  noFile: { "zh-CN": "尚未接收文件关联打开请求", "en-US": "No file handler intent received yet" },
+  refreshedTip: { "zh-CN": "状态已刷新", "en-US": "Status refreshed" },
+  refreshFailed: { "zh-CN": "读取后端状态失败", "en-US": "Failed to fetch backend status" },
 });
 
+const activeTab = ref("overview");
+const sidebarCollapsed = ref(false);
+const statusSummary = ref("");
+const openedFilePath = ref("");
+
+const navItems = computed<readonly AppNavItem[]>(() => [
+  { id: "overview", label: t("navOverview"), icon: "lucide:activity" },
+  { id: "files", label: t("navFiles"), icon: "lucide:file-text" },
+]);
+
+function applyOpenedParams(params: unknown) {
+  if (
+    params &&
+    typeof params === "object" &&
+    "intent" in params &&
+    params.intent === "show-path" &&
+    "filePath" in params &&
+    typeof params.filePath === "string"
+  ) {
+    openedFilePath.value = params.filePath;
+    activeTab.value = "files";
+  }
+}
+
+async function refresh(notifyOnSuccess = false) {
+  await loading.withLoading(async () => {
+    try {
+      const res = await client.appBackend.request({ method: "GET", path: "/status" });
+      if (res.status === 200) {
+        statusSummary.value = res.bodyText;
+        if (notifyOnSuccess) {
+          await feedback.tip.success(t("refreshedTip"));
+        }
+      } else {
+        await feedback.tip.error(t("refreshFailed"));
+      }
+    } catch (error) {
+      await feedback.notifyError(error, t("refreshFailed"));
+    }
+  }, t("loadingText"));
+}
+
+const stopOpened = client.on("window-opened", applyOpenedParams);
+
+watch(
+  isReady,
+  (ready) => {
+    if (ready) {
+      applyOpenedParams(context.value?.params);
+      void refresh(false);
+    }
+  },
+  { immediate: true },
+);
+
 onBeforeUnmount(() => {
-  unsubscribe();
-  theme.stop();
-  client.destroy();
+  stopOpened();
 });
 </script>
 
 <template>
-  <main :class="{ widget }">
-    <header>
-      <h1>{{ t.title }}</h1>
-      <button v-if="!widget" :disabled="busy" @click="refresh">{{ t.refresh }}</button>
-    </header>
-    <output aria-live="polite">{{ busy ? t.loading : status || t.error }}</output>
-    <p v-if="file && !widget">{{ t.file }} · {{ file }}</p>
-  </main>
+  <section v-if="isWidget" class="widget-card">
+    <span class="field-label">{{ t("statusLabel") }}</span>
+    <output class="mono-value" aria-live="polite">{{ statusSummary || t("waitingStatus") }}</output>
+  </section>
+
+  <AppSidebarLayout
+    v-else
+    v-model="activeTab"
+    v-model:collapsed="sidebarCollapsed"
+    :items="navItems"
+    :loading="loading.visible.value"
+    :loading-text="loading.text.value"
+    persistence-key="__APP_ID__:sidebar"
+  >
+    <template #toolbar>
+      <div class="toolbar-actions">
+        <button
+          type="button"
+          class="button primary"
+          :disabled="loading.isLoading.value"
+          @click="refresh(true)"
+        >
+          {{ t("refresh") }}
+        </button>
+      </div>
+    </template>
+
+    <div v-if="activeTab === 'overview'" class="panel-card">
+      <span class="field-label">{{ t("statusLabel") }}</span>
+      <output class="mono-value" aria-live="polite">{{ statusSummary || t("waitingStatus") }}</output>
+    </div>
+
+    <div v-else class="panel-card">
+      <span class="field-label">{{ t("fileLabel") }}</span>
+      <output class="mono-value" aria-live="polite">{{ openedFilePath || t("noFile") }}</output>
+    </div>
+  </AppSidebarLayout>
 </template>
 
 <style scoped>
-main { padding: 24px; color: var(--text); overflow-wrap: anywhere; }
-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
-h1 { margin: 0; font-size: 20px; font-weight: 600; }
-button { border: 0; border-radius: 5px; padding: 7px 18px; background: var(--accent); color: var(--on-accent); }
-button:disabled { opacity: .6; }
-output { font-family: monospace; color: var(--text-muted); }
-.widget { padding: 8px; }
-.widget header { margin-bottom: 4px; }
-.widget h1 { font-size: 14px; }
+.toolbar-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 100%;
+}
+
+.panel-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.widget-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  color: var(--text);
+}
+
+.field-label {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.mono-value {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
 </style>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from "../i18n";
-import type { DesktopHostDockerOverview } from "@harbor/desktop-sdk";
-import { AlertTriangle, Box, ChevronRight, Cloud, Layers, Network } from "lucide-vue-next";
+import { EmptyState, type DesktopHostDockerOverview } from "@harbor/desktop-sdk";
+import { Box, ChevronRight, Cloud, Layers, Network } from "lucide-vue-next";
 import { computed } from "vue";
 import type { DockerWorkspaceTab } from "../definitions/types";
 import { formatBytes } from "../helpers";
@@ -114,21 +114,24 @@ const engine = computed(() => {
     </section>
   </section>
   <div v-else class="hd-empty-state" role="status">
-    <div v-if="error || overview" class="hd-alert warning">
-      <AlertTriangle :size="16" />
-      {{
+    <EmptyState
+      v-if="error || overview"
+      icon="lucide:container"
+      :title="t('Docker 未就绪')"
+      :description="
         error ||
         (overview?.hostAgentConnected
-          ? t("Docker 引擎未就绪，请检查宿主机 docker.service 状态。")
-          : t("HostAgent 未连接，请检查宿主机服务。"))
-      }}
-    </div>
+          ? t('Docker 引擎未就绪，请检查宿主机 docker.service 状态。')
+          : t('HostAgent 未连接，请检查宿主机服务。'))
+      "
+    />
     <span v-else>{{ t("正在读取 Docker 引擎信息…") }}</span>
   </div>
 </template>
 
 <style scoped>
 .hd-overview {
+  --hd-gutter: 16px;
   --hd-running: oklch(from var(--success) 67% 0.17 calc(h + 12));
   --hd-neutral: color-mix(in srgb, var(--text-subtle) 26%, var(--surface-subtle));
   --hd-paused: oklch(from var(--warning) 78% 0.17 73);

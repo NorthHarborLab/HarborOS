@@ -1,47 +1,63 @@
 <script setup lang="ts">
-import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
-import { computed, ref, watch } from "vue";
-import { useWindowSettings } from "@harbor/desktop-sdk/ui/useWindowSettings";
 import {
-  ArrowDown,
-  ArrowUp,
-  CalendarClock,
-  Pause,
-  Play,
-  Plus,
-  PanelLeft,
-  RefreshCw,
-  Search,
-} from "lucide-vue-next";
+  AppSidebarLayout,
+  createFallbackUuid,
+  createTranslator,
+  formatDesktopDateTime,
+  useWindowSettings,
+  type AppNavItem,
+  type LadderEvaluation,
+  type LadderPolicy,
+  type LadderProbe,
+  type LadderState,
+} from "@harbor/desktop-sdk";
+import { computed, defineAsyncComponent, ref, watch } from "vue";
+import { CalendarClock, Pause, Play, Plus, RefreshCw, Search } from "lucide-vue-next";
 import SubscriptionReport from "./components/SubscriptionReport.vue";
 import RefreshScheduleModal from "./components/RefreshScheduleModal.vue";
+import LadderLogView from "./components/LadderLogView.vue";
 import LadderDnsView from "./components/LadderDnsView.vue";
+import LadderPolicyTable, { type PolicyEntry } from "./components/LadderPolicyTable.vue";
 import LadderProbeView from "./components/LadderProbeView.vue";
 import { layer, layers, probe, references, ruleProbe } from "./policy";
-import type { LadderState, LadderPolicy, LadderProbe, LadderEvaluation } from "@harbor/desktop-sdk";
 import { navigation, modes } from "./definitions/constants";
 import type { Application, Client, Editor, Page } from "./definitions/types";
-import { useLadder } from "./api";
+import { engineName, networkText, type Engine, type EnginePolicy } from "./network";
+import { callJson, useLadder } from "./api";
+import { useLadderBatch } from "./batch";
+import LadderBatchBar from "./components/LadderBatchBar.vue";
+import { nodeText } from "./nodes";
+import LadderGeo from "./components/LadderGeo.vue";
+import LadderHealth from "./components/LadderHealth.vue";
+import { nodeStatus } from "./health";
+import { useNodeLocations, type NodeLocations } from "./locations";
+import { failureMode, fallbackText } from "./fallback";
 import { bytes } from "./telemetry";
-import Trend from "./components/TrafficTrend.vue";
+import { defaultMinutes, validMinutes } from "./rateWindow";
 import FlowView from "./components/FlowView.vue";
 import Applications from "./components/LadderApplications.vue";
 import LadderEditor from "./components/LadderEditor.vue";
+import LadderTunSwitch from "./components/LadderTunSwitch.vue";
 import DataGrid, { type Entry } from "./components/DataGrid.vue";
+
+const TrafficOverview = defineAsyncComponent(() => import("./components/TrafficOverview.vue"));
+
 const props = defineProps<{ client: Client }>();
 const {
   api,
+  feedback,
+  loading,
   state,
   page,
   access,
   busy,
-  info,
-  error,
   remaining,
   label,
   apps,
   choices,
   points,
+  rateNow,
+  routes,
   execute,
   control,
   accept,
@@ -51,6 +67,152 @@ const {
   connections,
   tick,
 } = useLadder(props.client);
+
+const uiText = createTranslator({
+  navOverview: { "zh-CN": "概览", "en-US": "Overview" },
+  navApps: { "zh-CN": "应用分流", "en-US": "App Routing" },
+  navPolicies: { "zh-CN": "分流策略", "en-US": "Routing Rules" },
+  navSets: { "zh-CN": "规则集", "en-US": "Rule Sets" },
+  navDns: { "zh-CN": "DNS 管理", "en-US": "DNS" },
+  navNodes: { "zh-CN": "代理节点", "en-US": "Proxies" },
+  navSubscriptions: { "zh-CN": "订阅", "en-US": "Subscriptions" },
+  navConnections: { "zh-CN": "实时连接", "en-US": "Connections" },
+  navProbe: { "zh-CN": "分流测试", "en-US": "Route Probe" },
+  navLogs: { "zh-CN": "日志", "en-US": "Logs" },
+  navSettings: { "zh-CN": "设置", "en-US": "Settings" },
+  groupTraffic: { "zh-CN": "流量管理", "en-US": "Traffic" },
+  groupProxy: { "zh-CN": "代理管理", "en-US": "Proxies" },
+  groupDiagnostics: { "zh-CN": "监控诊断", "en-US": "Diagnostics" },
+  groupSystem: { "zh-CN": "系统设置", "en-US": "System" },
+  statusRunning: { "zh-CN": "运行中", "en-US": "Running" },
+  statusStopped: { "zh-CN": "已停止", "en-US": "Stopped" },
+  statusNotReady: { "zh-CN": "未就绪", "en-US": "Not ready" },
+  defaultExit: { "zh-CN": "默认出口", "en-US": "Default exit" },
+  draftVersion: { "zh-CN": "草稿 v{version}", "en-US": "Draft v{version}" },
+  runningVersion: { "zh-CN": "运行 v{version}", "en-US": "Active v{version}" },
+  notRunning: { "zh-CN": "未运行", "en-US": "Inactive" },
+  refresh: { "zh-CN": "刷新", "en-US": "Refresh" },
+  publishConfig: { "zh-CN": "发布配置", "en-US": "Publish" },
+  startProxy: { "zh-CN": "启动代理", "en-US": "Start proxy" },
+  pauseProxy: { "zh-CN": "暂停代理", "en-US": "Pause proxy" },
+  pendingRollback: {
+    "zh-CN": "网络已变更，{seconds} 秒后自动回滚",
+    "en-US": "Network changed. Auto-rollback in {seconds}s",
+  },
+  confirmKeep: { "zh-CN": "确认保留", "en-US": "Keep changes" },
+  rollbackNow: { "zh-CN": "立即回滚", "en-US": "Roll back now" },
+  geoLibrary: { "zh-CN": "地理规则库", "en-US": "Geo data" },
+  customSets: { "zh-CN": "自定义规则集", "en-US": "Custom sets" },
+  geoSaved: {
+    "zh-CN": "规则库和分流已保存，发布后生效",
+    "en-US": "Saved. Publish to apply the data and rules.",
+  },
+  viewList: { "zh-CN": "列表", "en-US": "List" },
+  viewFlow: { "zh-CN": "流向图", "en-US": "Flow map" },
+  tabNodes: { "zh-CN": "节点", "en-US": "Proxies" },
+  tabGroups: { "zh-CN": "代理组", "en-US": "Proxy groups" },
+  searchAppsPlaceholder: {
+    "zh-CN": "搜索应用或可执行路径",
+    "en-US": "Search apps or executable paths",
+  },
+  searchPlaceholder: { "zh-CN": "搜索", "en-US": "Search" },
+  filterLabel: { "zh-CN": "筛选", "en-US": "Filter" },
+  filterAll: { "zh-CN": "全部状态", "en-US": "All states" },
+  filterRunning: { "zh-CN": "运行中", "en-US": "Running" },
+  filterStopped: { "zh-CN": "已停止", "en-US": "Stopped" },
+  filterConfigured: { "zh-CN": "已配置", "en-US": "Configured" },
+  filterUnconfigured: { "zh-CN": "未配置", "en-US": "Unconfigured" },
+  testRouting: { "zh-CN": "测试分流", "en-US": "Test route" },
+  offlineSimulation: {
+    "zh-CN": "离线模拟 · 不建立连接",
+    "en-US": "Offline simulation · No live traffic",
+  },
+  scheduleButton: { "zh-CN": "订阅自动刷新计划", "en-US": "Auto-refresh schedule" },
+  backButton: { "zh-CN": "返回", "en-US": "Back" },
+  choosePreset: { "zh-CN": "选择预设", "en-US": "Presets" },
+  actionAddApp: { "zh-CN": "添加应用", "en-US": "Add app" },
+  actionAddGroup: { "zh-CN": "添加代理组", "en-US": "Add group" },
+  actionImportNodes: { "zh-CN": "导入节点", "en-US": "Import nodes" },
+  actionNewRuleSet: { "zh-CN": "新建规则集", "en-US": "New rule set" },
+  actionAddPolicy: { "zh-CN": "添加策略", "en-US": "Add rule" },
+  actionAddSubscription: { "zh-CN": "添加订阅", "en-US": "Add subscription" },
+  actionNetworkSettings: { "zh-CN": "网络设置", "en-US": "Network settings" },
+  policyWarnings: {
+    "zh-CN": "{count} 项策略提醒",
+    "en-US": "{count} policy warnings",
+  },
+  publishedVersion: { "zh-CN": "已发布版本", "en-US": "Published version" },
+  configDraft: { "zh-CN": "配置草稿", "en-US": "Draft version" },
+  tunActualStatus: { "zh-CN": "TUN 实际状态", "en-US": "TUN status" },
+  tunActiveLadder: { "zh-CN": "运行中 · ladder0", "en-US": "Active · ladder0" },
+  closedState: { "zh-CN": "已关闭", "en-US": "Disabled" },
+  localMixedProxy: { "zh-CN": "本机混合代理", "en-US": "Local mixed proxy" },
+  lanSharing: { "zh-CN": "局域网共享", "en-US": "LAN sharing" },
+  dnsLabel: { "zh-CN": "DNS", "en-US": "DNS" },
+  systemDefault: { "zh-CN": "系统默认", "en-US": "System default" },
+  totalTraffic: { "zh-CN": "累计下载 / 上传", "en-US": "Total down / up" },
+  importedWithReport: {
+    "zh-CN": "已导入 {imported} 个节点，跳过 {skipped} 个，发布后生效",
+    "en-US": "Imported {imported} nodes, skipped {skipped}. Publish to apply.",
+  },
+  importedSaved: {
+    "zh-CN": "已导入，发布后生效",
+    "en-US": "Imported. Publish to apply.",
+  },
+  precheckFailed: { "zh-CN": "预检失败", "en-US": "Policy validation failed" },
+  inspectPermissionRequired: {
+    "zh-CN": "需要连接诊断权限",
+    "en-US": "Connection inspection permission is required",
+  },
+  draftSaved: {
+    "zh-CN": "草稿已保存，发布后生效",
+    "en-US": "Draft saved. Publish to apply.",
+  },
+  ruleSetRefreshed: {
+    "zh-CN": "已更新草稿，未发布",
+    "en-US": "Draft updated (unpublished)",
+  },
+  ruleSetSaved: {
+    "zh-CN": "规则集已保存到草稿",
+    "en-US": "Rule set saved to draft",
+  },
+  presetMissingProxy: {
+    "zh-CN": "请先添加可用代理并选择所需规则集",
+    "en-US": "Add an available proxy and select a rule set first",
+  },
+  importIncomplete: {
+    "zh-CN": "请填写完整的导入信息",
+    "en-US": "Complete all required import fields",
+  },
+  appBindingIncomplete: {
+    "zh-CN": "请选择应用并填写名称",
+    "en-US": "Select an application and enter its name",
+  },
+  ruleNameRequired: {
+    "zh-CN": "请填写策略名称",
+    "en-US": "Enter a policy rule name",
+  },
+});
+
+const engines = ref<Engine[]>([]);
+watch(
+  () => [
+    page.value,
+    state.value?.version,
+    state.value?.runtime.activeVersion,
+    state.value?.runtime.running,
+  ],
+  async () => {
+    if (page.value === "设置")
+      engines.value = await callJson<Engine[]>(props.client, "GET", "/engines").catch(() => []);
+  },
+);
+
+const batch = useLadderBatch(props.client, state, execute, reload, (text) => {
+  void feedback.tip.success(text);
+});
+const batchSelection = ref(new Set<string>());
+const customSets = ref(false);
 const collapsed = ref(false),
   flow = ref(false),
   groups = ref(false),
@@ -64,6 +226,58 @@ const collapsed = ref(false),
 const reportId = ref("");
 const scheduleOpen = ref(false);
 const lastNonSettingsPage = ref<Exclude<Page, "设置">>("概览");
+
+const activePage = computed<string>({
+  get: () => page.value,
+  set: (next) => {
+    page.value = next as Page;
+  },
+});
+
+const navItems = computed<readonly AppNavItem[]>(() => {
+  const groupFor = (name: Page): string | undefined => {
+    if (["应用分流", "分流策略", "规则集", "DNS 管理"].includes(name)) {
+      return uiText("groupTraffic");
+    }
+    if (["代理节点", "订阅"].includes(name)) {
+      return uiText("groupProxy");
+    }
+    if (["实时连接", "分流测试", "日志"].includes(name)) {
+      return uiText("groupDiagnostics");
+    }
+    return undefined;
+  };
+  const items: AppNavItem[] = navigation.map((item) => ({
+    id: item.name,
+    label: uiText(item.key),
+    icon: item.iconName,
+    group: groupFor(item.name),
+    hidden: (item.name === "实时连接" || item.name === "日志") && !access.value.inspect,
+  }));
+  items.push({
+    id: "设置",
+    label: uiText("navSettings"),
+    icon: "lucide:settings",
+    group: uiText("groupSystem"),
+    hidden: page.value !== "设置",
+  });
+  return items;
+});
+
+const pageTitle = computed(() => {
+  if (page.value === "设置") return uiText("navSettings");
+  const matched = navigation.find((item) => item.name === page.value);
+  return matched ? uiText(matched.key) : page.value;
+});
+
+const filterOptions = computed(() => [
+  { value: "全部状态", label: uiText("filterAll") },
+  { value: "运行中", label: uiText("filterRunning") },
+  { value: "已停止", label: uiText("filterStopped") },
+  { value: "已配置", label: uiText("filterConfigured") },
+  { value: "未配置", label: uiText("filterUnconfigured") },
+]);
+
 watch(
   page,
   (next) => {
@@ -74,25 +288,52 @@ watch(
 useWindowSettings(props.client, {
   enabled: () => Boolean(state.value && active.value),
   active: () => page.value === "设置",
-  label: "设置",
+  label: () => uiText("navSettings"),
   onTrigger: () => {
     page.value = page.value === "设置" ? lastNonSettingsPage.value : "设置";
   },
 });
+
 const reportSubscription = computed(() =>
   state.value?.subscriptions.find((x) => x.id === reportId.value),
 );
+
 function acceptImport(next: LadderState, previous: LadderState, id: string) {
   const source = next.subscriptions.find((x) =>
     id ? x.id === id : !previous.subscriptions.some((old) => old.id === x.id),
   );
   accept(next);
   const report = source?.report;
-  info.value = report
-    ? `已导入 ${report.imported} 个节点，跳过 ${report.skipped.length} 个，发布后生效`
-    : "已导入，发布后生效";
+  void feedback.tip.success(
+    report
+      ? uiText("importedWithReport", {
+          imported: report.imported,
+          skipped: report.skipped.length,
+        })
+      : uiText("importedSaved"),
+  );
   reportId.value = source && report?.skipped.length ? source.id : "";
 }
+
+const intervalKey = "harbor:ladder:rate-minutes";
+const rateMinutes = ref(defaultMinutes);
+let minutesChosen = false;
+void props.client.storage
+  .get<string>(intervalKey)
+  .then((entry) => {
+    const saved = Number(entry?.value);
+    if (!minutesChosen && validMinutes(saved)) rateMinutes.value = saved;
+  })
+  .catch(() => undefined);
+function setMinutes(minutes: number) {
+  if (!validMinutes(minutes)) return;
+  minutesChosen = true;
+  rateMinutes.value = minutes;
+  void props.client.storage
+    .set(intervalKey, String(minutes), { ttlMs: null })
+    .catch(() => undefined);
+}
+
 const key = "harbor:ladder:view";
 let flowHydrated = false;
 void props.client.storage
@@ -105,6 +346,7 @@ watch(flow, (v) => {
   flowHydrated = true;
   void props.client.storage.set(key, v ? "flow" : "list", { ttlMs: null }).catch(() => undefined);
 });
+
 const active = computed(() => state.value?.runtime);
 const visible = computed(() =>
   apps.value.filter((a) => {
@@ -119,32 +361,48 @@ const visible = computed(() =>
     );
   }),
 );
-const items = computed(() =>
-  page.value === "概览" ? apps.value.filter((a) => a.binding || a.count) : visible.value,
+const selected = computed(
+  () => visible.value.find((a) => a.path === path.value) ?? visible.value[0],
 );
-const selected = computed(() => items.value.find((a) => a.path === path.value) ?? items.value[0]);
 const graphApps = computed(() =>
   search.value || filter.value !== "全部状态"
-    ? items.value
-    : items.value.filter((a) => a.count || a.binding || a.path === selected.value?.path),
+    ? visible.value
+    : visible.value.filter((a) => a.count || a.binding || a.path === selected.value?.path),
 );
-const down = computed(() => points.value.map((p) => p.down)),
-  up = computed(() => points.value.map((p) => p.up));
+
+watch(
+  () => active.value?.message,
+  (message, previous) => {
+    if (message && message !== previous) {
+      void feedback.tip.error(message);
+    }
+  },
+);
+
 const changed = computed(
   () => active.value?.running && active.value.activeVersion !== state.value?.version,
 );
 const gridTitle = computed(() =>
   page.value === "代理节点" && groups.value ? "代理组" : page.value,
 );
+const batchOptions = computed(() =>
+  batch.options(gridTitle.value, busy.value, access.value.manage),
+);
+watch([gridTitle, search], () => batchSelection.value.clear());
+
+const nodeLocation = useNodeLocations(
+  () => (page.value === "代理节点" || page.value === "日志" ? state.value?.nodes : undefined),
+  () => callJson<NodeLocations>(props.client, "GET", "/nodes/locations"),
+);
+
 const primary = computed<Editor | undefined>(() => {
   switch (page.value) {
-    case "概览":
     case "应用分流":
       return "添加应用";
     case "代理节点":
       return groups.value ? "代理组" : "导入节点";
     case "规则集":
-      return "编辑规则集";
+      return customSets.value ? "编辑规则集" : undefined;
     case "分流策略":
       return "编辑策略";
     case "订阅":
@@ -155,6 +413,28 @@ const primary = computed<Editor | undefined>(() => {
       return undefined;
   }
 });
+
+const primaryLabel = computed(() => {
+  switch (primary.value) {
+    case "添加应用":
+      return uiText("actionAddApp");
+    case "代理组":
+      return uiText("actionAddGroup");
+    case "导入节点":
+      return uiText("actionImportNodes");
+    case "编辑规则集":
+      return uiText("actionNewRuleSet");
+    case "编辑策略":
+      return uiText("actionAddPolicy");
+    case "添加订阅":
+      return uiText("actionAddSubscription");
+    case "网络设置":
+      return uiText("actionNetworkSettings");
+    default:
+      return "";
+  }
+});
+
 const initial = ref(probe()),
   validation = ref<LadderEvaluation>();
 function simulate(input: LadderProbe) {
@@ -171,11 +451,12 @@ watch(
       const data = await api.validate({ version: s.version, policy: s.policy });
       if (s.version === state.value?.version) validation.value = data;
     } catch (e) {
-      error.value = e instanceof Error ? e.message : "预检失败";
+      void feedback.notifyError(e, uiText("precheckFailed"));
     }
   },
   { immediate: true },
 );
+
 function adjacent(policy: LadderPolicy, index: number, increment: number) {
   const rule = policy.rules[index];
   if (!rule) return -1;
@@ -184,17 +465,19 @@ function adjacent(policy: LadderPolicy, index: number, increment: number) {
   }
   return -1;
 }
-const entries = computed<Entry[]>(() => {
+
+const entries = computed<PolicyEntry[]>(() => {
   const s = state.value;
   if (!s) return [];
   const actions = (...names: string[]) => (access.value.manage ? names : []);
-  let rows: Entry[] = [];
+  let rows: PolicyEntry[] = [];
   switch (page.value) {
     case "分流策略":
       rows = s.policy.rules.map((r, index) => ({
         id: String(index),
         index,
         name: r.name,
+        priority: layer(r),
         detail: r.conditions
           .map(
             (c) =>
@@ -227,9 +510,9 @@ const entries = computed<Entry[]>(() => {
           return {
             id: "step" + i,
             index: row?.index ?? -1,
-            name: step.layer + " · " + step.name,
-            detail:
-              layers[step.layer] + " · " + (step.detail.split(" · 缺少数据 ")[0] || "其余连接"),
+            name: step.name,
+            priority: step.layer,
+            detail: step.detail.split(" · 缺少数据 ")[0] || "其余连接",
             status: step.status === "已停用" ? "已禁用" : label(step.outbound),
             actions: row?.actions ?? [],
           };
@@ -273,12 +556,9 @@ const entries = computed<Entry[]>(() => {
             index,
             name: n.name,
             detail: (n.reality ? "VLESS + REALITY" : n.protocol) + " · " + n.server + ":" + n.port,
-            status: !n.available
-              ? "已失效"
-              : s.runtime.delays[n.id]
-                ? s.runtime.delays[n.id] + " ms"
-                : "未测速",
-            actions: actions(...(s.runtime.running ? ["测速"] : []), "移除"),
+            location: nodeLocation(n.id),
+            status: batch.status("nodes", n.id, nodeStatus(n, s)),
+            actions: actions(...(s.runtime.running && n.available ? ["测速"] : []), "别名", "移除"),
           }));
       break;
     case "订阅":
@@ -291,7 +571,11 @@ const entries = computed<Entry[]>(() => {
           (x.interval ? " · 每 " + x.interval + " 小时" : " · 手动更新") +
           " " +
           x.traffic,
-        status: s.nodes.filter((n) => n.subscription === x.id && n.available).length + " 个节点",
+        status: batch.status(
+          "subscriptions",
+          x.id,
+          s.nodes.filter((n) => n.subscription === x.id && n.available).length + " 个节点",
+        ),
         actions: [
           ...(x.report?.skipped.length ? [`跳过 ${x.report.skipped.length} 个`] : []),
           ...actions("更新", "移除"),
@@ -319,11 +603,49 @@ const entries = computed<Entry[]>(() => {
       break;
   }
   return rows.filter((x) =>
-    (x.name + " " + x.detail + " " + x.status)
+    [
+      x.name,
+      x.priority && layers[x.priority],
+      x.detail,
+      x.status,
+      x.location?.country,
+      x.location?.code,
+      x.location?.ip,
+    ]
+      .join(" ")
       .toLowerCase()
       .includes(search.value.trim().toLowerCase()),
   );
 });
+
+const settingsRows = computed<readonly [string, string | number][]>(() => {
+  const s = state.value;
+  const rt = active.value;
+  if (!s || !rt) return [];
+  return [
+    [
+      networkText("engine"),
+      !rt.running
+        ? networkText("offline")
+        : engineName(engines.value.find((item) => item.active)?.id ?? "—"),
+    ],
+    [networkText("draft"), engineName((s.policy as EnginePolicy).engine ?? "mihomo")],
+    [uiText("publishedVersion"), rt.activeVersion || "—"],
+    [uiText("configDraft"), s.version],
+    [fallbackText("global"), fallbackText(failureMode(s.policy))],
+    [uiText("tunActualStatus"), rt.tun ? uiText("tunActiveLadder") : uiText("closedState")],
+    [uiText("localMixedProxy"), "127.0.0.1:" + s.policy.settings.mixedPort],
+    [uiText("lanSharing"), s.policy.settings.lanCidr || uiText("closedState")],
+    [
+      uiText("dnsLabel"),
+      s.policy.settings.dns
+        ? (s.policy.dnsPolicy?.servers.join(" / ") ?? s.policy.settings.resolver)
+        : uiText("systemDefault"),
+    ],
+    [uiText("totalTraffic"), bytes(rt.download) + " / " + bytes(rt.upload)],
+  ];
+});
+
 function delay(app: Application) {
   const n = app.actual.length === 1 && active.value?.delays[app.actual[0]!];
   return n ? n + " ms" : "—";
@@ -337,10 +659,14 @@ watch(
   },
   { flush: "sync" },
 );
+
+function refreshAll() {
+  void loading.withLoading(() => execute(reload));
+}
+
 function open(kind: Editor, index = -1, id = "") {
   editIndex.value = index;
   target.value = id;
-  error.value = "";
   editor.value = kind;
 }
 function edit(app: Application) {
@@ -351,12 +677,14 @@ function inspect(app: Application) {
   if (access.value.inspect) {
     page.value = "实时连接";
     search.value = app.path;
-  } else error.value = "需要连接诊断权限";
+  } else {
+    void feedback.tip.warning(uiText("inspectPermissionRequired"));
+  }
 }
 async function save(policy: LadderPolicy) {
   if (!state.value) return;
   accept(await api.save({ version: state.value.version, policy }));
-  info.value = "草稿已保存，发布后生效";
+  await feedback.tip.success(uiText("draftSaved"));
 }
 function setDefault(event: Event) {
   const s = state.value;
@@ -402,7 +730,7 @@ function action(name: string, row: Entry) {
   if (name === "刷新规则") {
     void execute(async () => {
       accept(await api.refreshSet({ id, version: s.version }));
-      info.value = "已更新草稿，未发布";
+      await feedback.tip.success(uiText("ruleSetRefreshed"));
     });
     return;
   }
@@ -417,27 +745,15 @@ function action(name: string, row: Entry) {
     );
     return;
   }
+  if (name === "别名") {
+    open("节点别名", index, id);
+    return;
+  }
+  if (name === "更新" || name === "测速") {
+    batch.run(name === "测速" ? "nodes" : "subscriptions", [id]);
+    return;
+  }
   void execute(async () => {
-    if (name === "更新") {
-      acceptImport(
-        await api.importNodes({
-          subscription: id,
-          name: "",
-          data: "",
-          interval: 0,
-          version: s.version,
-        }),
-        s,
-        id,
-      );
-      return;
-    }
-    if (name === "测速") {
-      const ms = await api.test(id);
-      info.value = row.name + " · " + ms + " ms";
-      await reload();
-      return;
-    }
     const policy = structuredClone(s.policy);
     const rule = policy.rules[index];
     if (!rule) return;
@@ -449,7 +765,7 @@ function action(name: string, row: Entry) {
     } else if (name === "复制")
       policy.rules.splice(index + 1, 0, {
         ...rule,
-        id: crypto.getRandomValues(new Uint32Array(4)).join("-"),
+        id: createFallbackUuid(),
         name: rule.name + " 副本",
         enabled: false,
       });
@@ -457,7 +773,10 @@ function action(name: string, row: Entry) {
     await save(policy);
   });
 }
-async function submit(draft: Parameters<InstanceType<typeof LadderEditor>["$emit"]>[1]) {
+
+async function submit(
+  draft: Parameters<NonNullable<InstanceType<typeof LadderEditor>["$props"]["onSubmit"]>>[0],
+) {
   const s = state.value;
   if (!s || !draft) return;
   const ok = await execute(async () => {
@@ -477,11 +796,11 @@ async function submit(draft: Parameters<InstanceType<typeof LadderEditor>["$emit
           !policy.settings.outbound ||
           (draft.mode === "仅指定代理" && (!draft.collection || !draft.proxy))
         )
-          throw new Error("请先添加可用代理并选择所需规则集");
+          throw new Error(uiText("presetMissingProxy"));
         break;
       case "编辑规则集":
         accept(await api.importSet({ ...draft.set, version: s.version }));
-        info.value = "规则集已保存到草稿";
+        await feedback.tip.success(uiText("ruleSetSaved"));
         return;
       case "移除":
         if (page.value === "规则集") policy.sets?.splice(editIndex.value, 1);
@@ -494,10 +813,14 @@ async function submit(draft: Parameters<InstanceType<typeof LadderEditor>["$emit
           return;
         }
         break;
+      case "节点别名":
+        accept(await callJson<LadderState>(props.client, "PUT", "/nodes/alias", draft.alias));
+        await feedback.tip.success(nodeText(draft.alias.alias ? "saved" : "restored"));
+        return;
       case "导入节点":
       case "添加订阅":
         if (!draft.data || (editor.value === "添加订阅" && !draft.name))
-          throw new Error("请填写完整的导入信息");
+          throw new Error(uiText("importIncomplete"));
         acceptImport(
           await api.importNodes({
             version: s.version,
@@ -512,7 +835,7 @@ async function submit(draft: Parameters<InstanceType<typeof LadderEditor>["$emit
         return;
       case "添加应用":
       case "更改出口":
-        if (!binding.path || !binding.name) throw new Error("请选择应用并填写名称");
+        if (!binding.path || !binding.name) throw new Error(uiText("appBindingIncomplete"));
         policy.bindings = policy.bindings.filter((x) => x.path !== binding.path);
         if (binding.outbound) policy.bindings.push(binding);
         path.value = binding.path;
@@ -521,8 +844,8 @@ async function submit(draft: Parameters<InstanceType<typeof LadderEditor>["$emit
         policy.groups[editIndex.value < 0 ? policy.groups.length : editIndex.value] = group;
         break;
       case "编辑策略":
-        rule.id ||= crypto.getRandomValues(new Uint32Array(4)).join("-");
-        if (!rule.name) throw new Error("请填写策略名称");
+        rule.id ||= createFallbackUuid();
+        if (!rule.name) throw new Error(uiText("ruleNameRequired"));
         policy.rules[editIndex.value < 0 ? policy.rules.length : editIndex.value] = rule;
         break;
       case "网络设置":
@@ -537,332 +860,399 @@ async function submit(draft: Parameters<InstanceType<typeof LadderEditor>["$emit
   if (ok) editor.value = undefined;
 }
 </script>
+
 <template>
-  <main class="ladder" :class="{ collapsed }">
-    <nav>
-      <button class="collapse" aria-label="切换导航" @click="collapsed = !collapsed">
-        <PanelLeft :size="17" />
-      </button>
-      <template v-for="n in navigation" :key="n.name">
-        <small
-          v-if="
-            !collapsed &&
-            ['应用分流', '代理节点', '实时连接'].includes(n.name) &&
-            (n.name !== '实时连接' || access.inspect)
-          "
-          class="nav-group"
-          >{{
-            n.name === "应用分流" ? "流量管理" : n.name === "代理节点" ? "代理管理" : "监控诊断"
-          }}</small
-        >
-        <button
-          v-if="!['实时连接', '日志'].includes(n.name) || access.inspect"
-          :aria-label="n.name"
-          :class="{
-            current: page === n.name,
-          }"
-          @click="page = n.name"
-        >
-          <component :is="n.icon" :size="19" /><span>{{ n.name }}</span>
-        </button>
-      </template>
-    </nav>
-    <section class="workspace">
-      <header class="bar row">
-        <strong
-          ><span class="dot" :class="{ online: active?.running }" />{{
-            active?.running ? "运行中" : active?.installed ? "已停止" : "未就绪"
-          }}</strong
-        >
-        <template v-if="state">
-          <label class="check"
-            ><input
-              type="checkbox"
-              :checked="state.policy.settings.tun"
+  <main class="ladder">
+    <AppSidebarLayout
+      v-model="activePage"
+      v-model:collapsed="collapsed"
+      :items="navItems"
+      :loading="loading.visible.value"
+      :sidebar-width="204"
+      :collapsed-width="52"
+      :content-padding="false"
+      persistence-key="harbor-ladder.sidebar"
+    >
+      <template #toolbar>
+        <div class="bar-cluster row">
+          <strong class="bar-status"
+            ><span class="dot" :class="{ online: active?.running }" />{{
+              active?.running
+                ? uiText("statusRunning")
+                : active?.installed
+                  ? uiText("statusStopped")
+                  : uiText("statusNotReady")
+            }}</strong
+          >
+          <template v-if="state">
+            <LadderTunSwitch
+              class="bar-tun"
+              :model-value="state.policy.settings.tun"
               :disabled="busy || !access.manage"
-              @click.prevent="
-                execute(() =>
-                  save({
-                    ...state!.policy,
-                    settings: { ...state!.policy.settings, tun: !state!.policy.settings.tun },
-                  }),
-                )
+              :pending="active?.running && state.policy.settings.tun !== active.tun"
+              @update:model-value="
+                (tun) =>
+                  execute(() =>
+                    save({
+                      ...state!.policy,
+                      settings: { ...state!.policy.settings, tun },
+                    }),
+                  )
               "
-            />TUN 模式{{
-              active?.running && state.policy.settings.tun !== active.tun ? "（待发布）" : ""
-            }}</label
-          >
-          <label class="row"
-            >默认出口<select
-              :value="state.policy.settings.outbound"
-              :disabled="busy || !access.manage"
-              @change="setDefault"
+            />
+            <label class="row bar-exit"
+              >{{ uiText("defaultExit")
+              }}<select
+                :value="state.policy.settings.outbound"
+                :disabled="busy || !access.manage"
+                @change="setDefault"
+              >
+                <option v-for="o in choices" :key="o.value" :value="o.value">{{ o.label }}</option>
+              </select></label
             >
-              <option v-for="o in choices" :key="o.value" :value="o.value">{{ o.label }}</option>
-            </select></label
+          </template>
+          <small v-if="state" class="draft-label"
+            >{{ uiText("draftVersion", { version: state.version }) }} ·
+            {{
+              active?.running
+                ? uiText("runningVersion", { version: active.activeVersion })
+                : uiText("notRunning")
+            }}</small
           >
-        </template>
-        <small v-if="state" class="draft-label"
-          >草稿 v{{ state.version }} ·
-          {{ active?.running ? "运行 v" + active.activeVersion : "未运行" }}</small
-        >
-        <button class="plain push" aria-label="刷新" @click="execute(reload)">
-          <RefreshCw :size="16" />
-        </button>
-        <button
-          v-if="access.network && active?.installed && (!active.running || changed)"
-          :disabled="busy || !!active.pending"
-          class="button primary"
-          @click="publish"
-        >
-          <Play :size="14" />{{ changed ? "发布配置" : "启动代理" }}
-        </button>
-        <button
-          v-if="active?.running && access.network"
-          class="button"
-          :disabled="busy || !!active.pending"
-          @click="open('暂停代理')"
-        >
-          <Pause :size="14" />暂停代理
-        </button>
-      </header>
-      <div v-if="active?.pending" class="banner warn row">
-        网络已变更，{{ remaining || 0 }} 秒后自动回滚
-        <template v-if="access.network"
-          ><button
-            class="button primary push"
+        </div>
+        <div class="bar-actions row push">
+          <button
+            type="button"
+            class="plain"
+            :aria-label="uiText('refresh')"
+            :title="uiText('refresh')"
             :disabled="busy"
-            @click="execute(() => control('confirm'))"
+            @click="refreshAll"
           >
-            确认保留</button
-          ><button class="button" :disabled="busy" @click="execute(() => control('rollback'))">
-            立即回滚
-          </button></template
-        >
-      </div>
-      <div
-        v-if="(error && !editor) || info || active?.message || changed"
-        class="banner row"
-        :class="{ warn: error || active?.message }"
-        role="status"
-      >
-        {{ error || info || active?.message || "有未发布的更改"
-        }}<button v-if="error || info" class="text-action push" @click="info = error = ''">
-          关闭
-        </button>
-      </div>
-      <template v-if="state && active">
-        <section v-if="page === '概览'" class="panel speed">
-          <div class="row">
-            <h2>网络速率</h2>
-            <span class="legend"><ArrowDown :size="16" />下载 {{ bytes(down.at(-1) ?? 0) }}/s</span
-            ><span class="legend upload"
-              ><ArrowUp :size="16" />上传 {{ bytes(up.at(-1) ?? 0) }}/s</span
-            ><small class="push">最近 60 秒</small>
-          </div>
-          <Trend :down="down" :up="up" />
-        </section>
-        <section class="panel main-pane">
-          <div class="row toolbar">
-            <h2>{{ page === "概览" ? "应用分流" : page }}</h2>
-            <div v-if="page === '应用分流' || page === '代理节点'" class="tabs">
-              <template v-if="page === '应用分流'"
-                ><button :class="{ chosen: !flow }" @click="flow = false">列表</button
-                ><button :class="{ chosen: flow }" @click="flow = true">流向图</button></template
-              >
-              <template v-else
-                ><button :class="{ chosen: !groups }" @click="groups = false">节点</button
-                ><button :class="{ chosen: groups }" @click="groups = true">
-                  代理组
-                </button></template
-              >
-            </div>
-            <div
-              v-if="!['概览', '设置', '日志', 'DNS 管理', '分流测试'].includes(page)"
-              class="search"
-            >
-              <Search :size="15" /><input
-                v-model="search"
-                :placeholder="page === '应用分流' ? '搜索应用或可执行路径' : '搜索'"
-                aria-label="搜索"
-              />
-            </div>
-            <select v-if="page === '应用分流'" v-model="filter" aria-label="筛选">
-              <option v-for="s in ['全部状态', '运行中', '已停止', '已配置', '未配置']" :key="s">
-                {{ s }}
-              </option>
-            </select>
+            <RefreshCw :size="16" />
+          </button>
+          <button
+            v-if="access.network && active?.installed && (!active.running || changed)"
+            type="button"
+            :disabled="busy || !!active.pending"
+            class="button primary"
+            @click="publish"
+          >
+            <Play :size="14" />{{ uiText(changed ? "publishConfig" : "startProxy") }}
+          </button>
+          <button
+            v-if="active?.running && access.network"
+            type="button"
+            class="button"
+            :disabled="busy || !!active.pending"
+            @click="open('暂停代理')"
+          >
+            <Pause :size="14" />{{ uiText("pauseProxy") }}
+          </button>
+        </div>
+      </template>
+
+      <div class="ladder-stage">
+        <section v-if="active?.pending" class="rollback-card row">
+          <span class="rollback-card__text">{{
+            uiText("pendingRollback", { seconds: remaining || 0 })
+          }}</span>
+          <div v-if="access.network" class="row push">
             <button
-              v-if="page === '应用分流' && selected"
-              class="text-action"
-              @click="simulate(probe(selected.path))"
-            >
-              测试分流
-            </button>
-            <small v-if="page === '分流测试'">离线模拟 · 不建立连接</small>
-            <button
-              v-if="page === '设置'"
               type="button"
-              class="button"
-              @click="scheduleOpen = true"
-            >
-              <CalendarClock :size="14" />订阅自动刷新计划
-            </button>
-            <button
-              v-if="page === '设置'"
-              type="button"
-              class="button"
-              @click="page = lastNonSettingsPage"
-            >
-              返回
-            </button>
-            <button
-              v-if="access.manage && primary"
-              class="button primary push"
+              class="button primary"
               :disabled="busy"
-              @click="open(primary)"
+              @click="execute(() => control('confirm'))"
             >
-              <Plus v-if="page !== '设置'" :size="16" />{{
-                primary === "编辑规则集"
-                  ? "新建规则集"
-                  : primary === "编辑策略"
-                    ? "添加策略"
-                    : primary === "代理组"
-                      ? "添加代理组"
-                      : primary
-              }}
+              {{ uiText("confirmKeep") }}
+            </button>
+            <button
+              type="button"
+              class="button"
+              :disabled="busy"
+              @click="execute(() => control('rollback'))"
+            >
+              {{ uiText("rollbackNow") }}
             </button>
           </div>
-          <template v-if="page === '分流策略'">
-            <div class="row subbar">
-              <strong>默认出口 · {{ label(state.policy.settings.outbound) }}</strong>
-              <small>目标优先</small>
-              <button class="text-action push" @click="simulate(probe())">测试分流</button>
-              <button v-if="access.manage" class="button" @click="open('选择预设')">
-                选择预设
+        </section>
+
+        <template v-if="state && active">
+          <TrafficOverview
+            v-if="page === '概览'"
+            :runtime="active"
+            :points="points"
+            :rate-now="rateNow"
+            :routes="routes"
+            :minutes="rateMinutes"
+            @minutes="setMinutes"
+            :nodes="state.nodes"
+            :label="label"
+          />
+          <section v-else class="panel main-pane">
+            <div class="row toolbar">
+              <h2>{{ pageTitle }}</h2>
+              <div v-if="page === '规则集'" class="tabs">
+                <button type="button" :class="{ chosen: !customSets }" @click="customSets = false">
+                  {{ uiText("geoLibrary") }}
+                </button>
+                <button type="button" :class="{ chosen: customSets }" @click="customSets = true">
+                  {{ uiText("customSets") }}
+                </button>
+              </div>
+              <div v-if="page === '应用分流' || page === '代理节点'" class="tabs">
+                <template v-if="page === '应用分流'">
+                  <button type="button" :class="{ chosen: !flow }" @click="flow = false">
+                    {{ uiText("viewList") }}
+                  </button>
+                  <button type="button" :class="{ chosen: flow }" @click="flow = true">
+                    {{ uiText("viewFlow") }}
+                  </button>
+                </template>
+                <template v-else>
+                  <button type="button" :class="{ chosen: !groups }" @click="groups = false">
+                    {{ uiText("tabNodes") }}
+                  </button>
+                  <button type="button" :class="{ chosen: groups }" @click="groups = true">
+                    {{ uiText("tabGroups") }}
+                  </button>
+                </template>
+              </div>
+              <div
+                v-if="
+                  (page !== '规则集' || customSets) &&
+                  !['设置', '日志', 'DNS 管理', '分流测试'].includes(page)
+                "
+                class="search"
+              >
+                <Search :size="16" /><input
+                  v-model="search"
+                  :placeholder="
+                    page === '应用分流'
+                      ? uiText('searchAppsPlaceholder')
+                      : uiText('searchPlaceholder')
+                  "
+                  :aria-label="uiText('searchPlaceholder')"
+                />
+              </div>
+              <select
+                v-if="page === '应用分流'"
+                v-model="filter"
+                :aria-label="uiText('filterLabel')"
+              >
+                <option v-for="s in filterOptions" :key="s.value" :value="s.value">
+                  {{ s.label }}
+                </option>
+              </select>
+              <button
+                v-if="page === '应用分流' && selected"
+                type="button"
+                class="text-action"
+                @click="simulate(probe(selected.path))"
+              >
+                {{ uiText("testRouting") }}
+              </button>
+              <small v-if="page === '分流测试'">{{ uiText("offlineSimulation") }}</small>
+              <button
+                v-if="page === '设置'"
+                type="button"
+                class="button"
+                @click="scheduleOpen = true"
+              >
+                <CalendarClock :size="14" />{{ uiText("scheduleButton") }}
+              </button>
+              <button
+                v-if="page === '设置'"
+                type="button"
+                class="button"
+                @click="page = lastNonSettingsPage"
+              >
+                {{ uiText("backButton") }}
+              </button>
+              <template v-if="page === '分流策略'">
+                <span class="policy-default" :title="label(state.policy.settings.outbound)"
+                  >{{ uiText("defaultExit") }} ·
+                  <strong>{{ label(state.policy.settings.outbound) }}</strong></span
+                >
+                <button type="button" class="text-action push" @click="simulate(probe())">
+                  {{ uiText("testRouting") }}
+                </button>
+                <button v-if="access.manage" type="button" class="button" @click="open('选择预设')">
+                  {{ uiText("choosePreset") }}
+                </button>
+              </template>
+              <LadderBatchBar
+                v-if="batchOptions"
+                :batch="batchOptions"
+                :selected="batchSelection"
+                @run="batch.run(batchOptions.kind, $event)"
+              />
+              <button
+                v-if="access.manage && primary"
+                type="button"
+                class="button primary"
+                :class="{ push: !batchOptions && page !== '分流策略' }"
+                :disabled="busy"
+                @click="open(primary)"
+              >
+                <Plus v-if="page !== '设置'" :size="16" />{{ primaryLabel }}
               </button>
             </div>
-            <details v-if="validation?.warnings.length" class="issues">
-              <summary>{{ validation.warnings.length }} 项策略提醒</summary>
-              <div v-for="(w, i) in validation.warnings" :key="i">{{ w }}</div>
-            </details>
-          </template>
-          <LadderProbeView
-            v-if="page === '分流测试'"
-            :initial="initial"
-            :state="state"
-            :api="api"
-            :label="label"
-            :busy="busy"
-            :execute="execute"
-          />
-          <LadderDnsView
-            v-else-if="page === 'DNS 管理'"
-            :state="state"
-            :api="api"
-            :choices="choices"
-            :busy="busy"
-            :execute="execute"
-            :elevated="elevated"
-            :manage="access.manage"
-            :network="access.network"
-            @edit="(i) => open(i === -1 ? '配置 DNS' : '解析规则', i)"
-            @remove="(i) => open('移除', i)"
-          />
-          <FlowView
-            v-else-if="page === '应用分流' && flow"
-            :items="graphApps"
-            :selected="selected"
-            :default-exit="state.policy.settings.outbound"
-            :label="label"
-            :delays="active.delays"
-            :manage="access.manage"
-            @select="path = $event.path"
-            @edit="edit"
-          />
-          <Applications
-            v-else-if="page === '概览' || page === '应用分流'"
-            :key="page"
-            :items="items"
-            :summary="page === '概览'"
-            :selected="selected"
-            :filter="search + filter"
-            :label="label"
-            :delay="delay"
-            :manage="access.manage"
-            @select="
-              page = '应用分流';
-              path = $event.path;
-            "
-            @edit="edit"
-            @inspect="inspect"
-          />
-          <div v-else-if="page === '设置'" class="settings">
-            <div
-              v-for="pair in [
-                ['代理内核', active.installed ? 'Mihomo' : '未安装'],
-                ['已发布版本', active.activeVersion || '—'],
-                ['配置草稿', state.version],
-                ['TUN 实际状态', active.tun ? '运行中 · ladder0' : '已关闭'],
-                ['本机混合代理', '127.0.0.1:' + state.policy.settings.mixedPort],
-                ['局域网共享', state.policy.settings.lanCidr || '已关闭'],
-                ['GNOME 同步', state.policy.settings.desktopProxy ? '已请求同步' : '已关闭'],
-                [
-                  'DNS',
-                  state.policy.settings.dns
-                    ? (state.policy.dnsPolicy?.servers.join(' / ') ??
-                      state.policy.settings.resolver)
-                    : '系统默认',
-                ],
-                ['累计下载 / 上传', bytes(active.download) + ' / ' + bytes(active.upload)],
-              ]"
-              :key="pair[0]"
-            >
-              <strong>{{ pair[0] }}</strong
-              ><span>{{ pair[1] }}</span>
+            <LadderHealth v-if="page === '代理节点'" :state="state" />
+            <template v-if="page === '分流策略'">
+              <details v-if="validation?.warnings.length" class="issues">
+                <summary>
+                  {{ uiText("policyWarnings", { count: validation.warnings.length }) }}
+                </summary>
+                <div v-for="(w, i) in validation.warnings" :key="i">{{ w }}</div>
+              </details>
+            </template>
+            <LadderGeo
+              v-if="page === '规则集' && !customSets"
+              :elevated="elevated"
+              :client="props.client"
+              :state="state"
+              :choices="choices"
+              :busy="busy"
+              :execute="execute"
+              :restart="() => control('apply')"
+              @settings="page = '设置'"
+              @error="feedback.tip.error($event)"
+              @saved="
+                accept($event);
+                void feedback.tip.success(uiText('geoSaved'));
+              "
+            />
+            <LadderProbeView
+              v-else-if="page === '分流测试'"
+              :initial="initial"
+              :apps="apps"
+              :state="state"
+              :api="api"
+              :label="label"
+              :busy="busy"
+              :execute="execute"
+            />
+            <LadderDnsView
+              v-else-if="page === 'DNS 管理'"
+              :client="props.client"
+              :state="state"
+              :api="api"
+              :choices="choices"
+              :busy="busy"
+              :execute="execute"
+              :elevated="elevated"
+              :manage="access.manage"
+              :network="access.network"
+              @edit="(i) => open(i === -1 ? '配置 DNS' : '解析规则', i)"
+              @remove="(i) => open('移除', i)"
+            />
+            <FlowView
+              v-else-if="page === '应用分流' && flow"
+              :items="graphApps"
+              :rates="routes"
+              :selected="selected"
+              :default-exit="state.policy.settings.outbound"
+              :label="label"
+              :delays="active.delays"
+              :manage="access.manage"
+              @select="path = $event.path"
+              @edit="edit"
+            />
+            <Applications
+              v-else-if="page === '应用分流'"
+              :items="visible"
+              :policy="state.policy"
+              :filter="search + filter"
+              :label="label"
+              :delay="delay"
+              :manage="access.manage"
+              @select="path = $event.path"
+              @edit="edit"
+              @inspect="inspect"
+            />
+            <div v-else-if="page === '设置'" class="settings">
+              <LadderGeo
+                manage
+                :client="props.client"
+                :state="state"
+                :choices="choices"
+                :busy="busy"
+                :execute="execute"
+                :elevated="elevated"
+                :restart="() => control('apply')"
+                @feedback="feedback.tip.success($event)"
+                @error="feedback.tip.error($event)"
+                @saved="
+                  accept($event);
+                  if (!active.running) void feedback.tip.success(uiText('geoSaved'));
+                "
+              />
+              <div v-for="pair in settingsRows" :key="pair[0]">
+                <strong>{{ pair[0] }}</strong
+                ><span>{{ pair[1] }}</span>
+              </div>
             </div>
-          </div>
-          <pre v-else-if="page === '日志'">{{ logs.join("\n") || "暂无运行记录" }}</pre>
-          <DataGrid
-            v-else
-            :key="gridTitle"
-            :title="gridTitle"
-            :filter="search"
-            :items="entries"
-            @action="action"
-          />
-        </section>
-        <SubscriptionReport
-          v-if="!editor && reportSubscription"
-          :subscription="reportSubscription"
-          @close="reportId = ''"
-        />
-        <RefreshScheduleModal
-          :open="scheduleOpen"
-          :api="api"
-          :can-manage="access.manage"
-          @close="scheduleOpen = false"
-          @saved="info = $event"
-        />
-        <LadderEditor
-          v-if="editor"
-          :kind="editor"
-          :path="editor === '更改出口' ? (selected?.path ?? '') : ''"
-          :app="editor === '更改出口' ? (selected?.name ?? '') : ''"
-          :choices="choices"
-          :state="state"
-          :index="editIndex"
-          :target="label(target)"
-          :lines="lines"
-          :busy="busy"
-          :error="error"
-          @close="
-            editor = undefined;
-            error = '';
-          "
-          @submit="submit"
-        />
-      </template>
-    </section>
+            <LadderLogView
+              v-else-if="page === '日志' && access.inspect"
+              :client="props.client"
+              :running="active.running"
+              :events="logs"
+              :label="label"
+              :node-location="nodeLocation"
+            />
+            <LadderPolicyTable
+              v-else-if="page === '分流策略'"
+              :items="entries"
+              :filter="search"
+              @action="action"
+            />
+            <DataGrid
+              v-else
+              :key="gridTitle"
+              :title="gridTitle"
+              :filter="search"
+              :items="entries"
+              v-model:selection="batchSelection"
+              :batch="batchOptions"
+              @action="action"
+            />
+          </section>
+        </template>
+      </div>
+    </AppSidebarLayout>
+
+    <template v-if="state && active">
+      <SubscriptionReport
+        v-if="!editor && reportSubscription"
+        :subscription="reportSubscription"
+        @close="reportId = ''"
+      />
+      <RefreshScheduleModal
+        :client="props.client"
+        :open="scheduleOpen"
+        :api="api"
+        :can-manage="access.manage"
+        @close="scheduleOpen = false"
+        @saved="feedback.tip.success($event)"
+      />
+      <LadderEditor
+        v-if="editor"
+        :client="props.client"
+        :engines="engines"
+        :node-location="nodeLocation"
+        :kind="editor"
+        :path="editor === '更改出口' ? (selected?.path ?? '') : ''"
+        :app="editor === '更改出口' ? (selected?.name ?? '') : ''"
+        :choices="choices"
+        :state="state"
+        :index="editIndex"
+        :target="label(target)"
+        :lines="lines"
+        :busy="busy"
+        @close="editor = undefined"
+        @submit="submit"
+      />
+    </template>
   </main>
 </template>

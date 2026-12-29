@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, onBeforeUnmount, watch } from "vue";
 import { ScanSearch, ImagePlus, Check } from "lucide-vue-next";
-import { useLibrary, identity, reference, video, request, type Asset } from "./library";
+import {
+  feedback,
+  uiMessages,
+  useLibrary,
+  identity,
+  reference,
+  video,
+  request,
+  type Asset,
+} from "./library";
 import { sampleImage } from "./examples";
 import MediaView from "./MediaView.vue";
 const emit = defineEmits<{ open: [item: Asset]; changed: [] }>();
@@ -16,9 +25,7 @@ const available = computed(() => new Map(ready.value.map((item) => [identity(ite
 const labels = computed(() => [...new Set(ready.value.flatMap((item) => item.tags || []))].sort());
 const file = ref<HTMLInputElement>();
 const search = ref(""),
-  tag = ref(""),
-  problem = ref(""),
-  message = ref("");
+  tag = ref("");
 const progress = ref(0),
   busy = ref(false),
   confirmClear = ref(false);
@@ -44,8 +51,6 @@ watch(
 );
 function begin() {
   busy.value = true;
-  problem.value = "";
-  message.value = "";
   tag.value = "";
   ranking.value = [];
   progress.value = 0;
@@ -76,14 +81,15 @@ async function index() {
       signal.throwIfAborted();
       if (items.length) await request("/examples", "POST", { action: "put", generation, items });
     }
-    message.value = t("计算完成，无法解码", "Finished. Could not decode") + " " + failed;
+    void feedback.tip.success(uiMessages("visualIndexDone", { failed }));
   } catch {
     if (signal.aborted)
-      message.value = t("已停止并保留已保存的批次。", "Stopped. Saved batches are retained.");
+      void feedback.tip.info(
+        t("已停止并保留已保存的批次。", "Stopped. Saved batches are retained."),
+      );
     else
-      problem.value = t(
-        "无法完成索引，请检查权限后继续。",
-        "Indexing stopped. Check access before resuming.",
+      void feedback.tip.error(
+        t("无法完成索引，请检查权限后继续。", "Indexing stopped. Check access before resuming."),
       );
   } finally {
     busy.value = false;
@@ -106,9 +112,8 @@ async function find(sample?: Asset, local?: File) {
         ? []
         : ready.value.filter((item) => !!label && item.tags?.includes(label)).slice(0, 24);
     if (!samples.length && !local) {
-      message.value = t(
-        "请先为示例照片添加此标签并生成索引。",
-        "Tag a sample photo and index it first.",
+      void feedback.tip.info(
+        t("请先为示例照片添加此标签并生成索引。", "Tag a sample photo and index it first."),
       );
       return;
     }
@@ -136,17 +141,16 @@ async function find(sample?: Asset, local?: File) {
     signal.throwIfAborted();
     ranking.value = hits.sort((a, b) => b.score - a.score).slice(0, 48);
     tag.value = sample || local ? "" : (label ?? "");
-    message.value = hits.length
-      ? t(
-          "按视觉相似度排序，分数不代表识别概率。",
-          "Sorted by visual similarity, not a probability.",
-        )
-      : t("未找到其他已索引照片。", "No other indexed photos.");
+    if (!hits.length) {
+      void feedback.tip.info(t("未找到其他已索引照片。", "No other indexed photos."));
+    }
   } catch {
     if (!signal.aborted)
-      problem.value = t(
-        "无法检索。请检查目录授权或使用 32 MiB 以内的常用图片。",
-        "Search failed. Check permissions or use a supported image up to 32 MiB.",
+      void feedback.tip.error(
+        t(
+          "无法检索。请检查目录授权或使用 32 MiB 以内的常用图片。",
+          "Search failed. Check permissions or use a supported image up to 32 MiB.",
+        ),
       );
   } finally {
     busy.value = false;
@@ -170,7 +174,7 @@ async function accept(item: Asset) {
     ranking.value = ranking.value.filter((r) => r.id !== identity(item));
     emit("changed");
   } catch {
-    problem.value = t("无法添加标签。", "Could not add tag.");
+    void feedback.tip.error(t("无法添加标签。", "Could not add tag."));
   } finally {
     busy.value = false;
   }
@@ -180,12 +184,11 @@ async function clear() {
   try {
     await request("/examples", "POST", { action: "clear" });
     emit("changed");
-    message.value = t(
-      "已清除示例特征，标签和原件保留。",
-      "Example features cleared. Tags and originals remain.",
+    void feedback.tip.success(
+      t("已清除示例特征，标签和原件保留。", "Example features cleared. Tags and originals remain."),
     );
   } catch {
-    problem.value = t("清除失败。", "Could not clear features.");
+    void feedback.tip.error(t("清除失败。", "Could not clear features."));
   } finally {
     busy.value = false;
   }
@@ -247,8 +250,9 @@ async function clear() {
         @change="chosen"
       />
     </form>
-    <p v-if="problem" role="alert" class="danger">{{ problem }}</p>
-    <p v-else-if="message" role="status">{{ message }}</p>
+    <small v-if="results.length">{{
+      t("按视觉相似度排序，分数不代表识别概率。", "Sorted by visual similarity, not a probability.")
+    }}</small>
     <div v-if="ready.length" class="examples-list" :class="{ scroll: !results.length }">
       <article
         v-for="{ item, score } in results.length

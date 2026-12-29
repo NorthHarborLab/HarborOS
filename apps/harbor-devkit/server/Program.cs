@@ -1,143 +1,141 @@
 using System.Diagnostics;
-using System.Text.Json;
 using Harbor.AppSdk;
 
 namespace Harbor.DevKit.Server;
 
 /// <summary>
-/// 启动工作箱并注册应用路由
+/// 启动开发者工作箱零反射 Native AOT 后端并挂载网关路由
 /// </summary>
 internal static class Program
 {
     /// <summary>
-    /// 在应用专属套接字上运行后端
+    /// 构建支持内核套接字托管与本地回环开发模式的应用宿主
     /// </summary>
-    /// <param name="args">启动参数</param>
+    /// <param name="args">命令行启动参数</param>
     public static void Main(string[] args)
     {
         var uptime = Stopwatch.StartNew();
-        var builder = HarborAppHost.CreateSlimSocketBuilder(args);
-        var dataDir = Environment.GetEnvironmentVariable(HarborAppHost.EnvAppDataDir);
-        ArgumentException.ThrowIfNullOrWhiteSpace(dataDir);
-        Directory.CreateDirectory(dataDir);
-        var store = new SnippetStore(dataDir);
-        using var sdk = HarborKernelSdkClient.CreateFromEnvironment();
-        var json = DevKitJson.Default;
-        var contracts = HarborAppSdkJsonContext.Default;
-        builder.Services.ConfigureHttpJsonOptions(options =>
-        {
-            options.SerializerOptions.TypeInfoResolverChain.Insert(0, json);
-            options.SerializerOptions.TypeInfoResolverChain.Insert(1, contracts);
-        });
+        var builder = HarborAppHost.CreateAppBuilder(args);
+        builder.AddHarborApp(DevKitJson.Default);
+        builder.Services.AddSingleton(sp => new SnippetStore(sp.GetRequiredService<HarborAppRuntime>().DataDir));
+
         var app = builder.Build();
+        app.UseHarborGateway();
+        app.MapHarborLifecycleHooks(onShutdown: (_, _) => Task.CompletedTask);
 
-        app.Use(async (ctx, next) =>
+        app.MapGet("/status", async (
+            HttpContext ctx,
+            HarborAppRuntime runtime,
+            IHarborKernelSdkClient sdk,
+            CancellationToken ct) =>
         {
-            try
-            {
-                ctx.Features.Set(HarborAppHost.RequireCaller(ctx));
-            }
-            catch (UnauthorizedAccessException)
-            {
-                await Failure(ctx, 401, "caller_required", "请从桌面打开应用", "Open the app from the desktop");
-                return;
-            }
-
-            try
-            {
-                await next(ctx);
-            }
-            catch (HarborSdkException ex)
-            {
-                await Failure(ctx, ex.StatusCode, ex.ErrorCode, "系统能力调用失败", "OS capability request failed");
-            }
-            catch (HttpRequestException)
-            {
-                await Failure(ctx, 502, "sdk_unavailable", "系统服务不可用", "OS service unavailable");
-            }
-            catch (OperationCanceledException) when (!ctx.RequestAborted.IsCancellationRequested)
-            {
-                await Failure(ctx, 504, "sdk_timeout", "系统请求超时", "OS request timed out");
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
-            {
-                await Failure(ctx, 500, "data_error", "数据读写失败", "Could not read or write data");
-            }
+            var caller = ctx.GetHarborCaller();
+            var context = await sdk.GetContextAsync(ct);
+            var status = new RuntimeStatus(
+                caller.Username,
+                caller.IsAdmin,
+                caller.SudoActive,
+                Environment.ProcessId,
+                (long)uptime.Elapsed.TotalSeconds,
+                runtime.DataDir,
+                runtime.IsKernelHosted,
+                context.GrantedCapabilities);
+            return Results.Json(status, DevKitJson.Default.RuntimeStatus);
         });
 
-        app.MapGet("/status", async (HttpContext ctx) =>
+        app.MapGet("/snippets", (SnippetStore store) =>
         {
-            var caller = ctx.Features.Get<HarborCallerIdentity>()!;
-            var context = await sdk.GetContextAsync(ctx.RequestAborted);
-            return new RuntimeStatus(caller.Username, caller.IsAdmin, caller.SudoActive, Environment.ProcessId,
-                (long)uptime.Elapsed.TotalSeconds, dataDir, context.GrantedCapabilities);
+            var items = store.Access() ?? [];
+            return Results.Json(items, DevKitJson.Default.ListSnippet);
         });
 
-        app.MapGet("/snippets", () => store.Access());
-        app.MapPost("/snippets", (HttpContext ctx, Draft draft) =>
+        app.MapPost("/snippets", (HttpContext ctx, SnippetStore store, Draft draft) =>
         {
             if (string.IsNullOrWhiteSpace(draft.Title) || draft.Title.Length > 120 ||
                 string.IsNullOrWhiteSpace(draft.Content) || draft.Content.Length > 65536 ||
                 draft.Kind is not ("code" or "api"))
             {
-                return Results.BadRequest(Error(ctx, "invalid_snippet", "片段格式无效", "Invalid snippet"));
+                return ErrorResult(ctx, StatusCodes.Status400BadRequest, "invalid_snippet", "片段格式无效", "Invalid snippet");
             }
 
-            var snippet = new Snippet(Guid.NewGuid(), draft.Title.Trim(), draft.Kind, draft.Content, DateTimeOffset.UtcNow);
+            var snippet = new Snippet(
+                Guid.NewGuid(),
+                draft.Title.Trim(),
+                draft.Kind,
+                draft.Content,
+                DateTimeOffset.UtcNow);
             store.Access(items =>
             {
                 items.Insert(0, snippet);
                 return true;
             });
-            return Results.Ok(snippet);
-        });
-        app.MapDelete("/snippets/{id:guid}", (HttpContext ctx, Guid id) =>
-        {
-            var items = store.Access(list => list.RemoveAll(item => item.Id == id) > 0);
-            return items is null
-                ? Results.NotFound(Error(ctx, "snippet_missing", "片段不存在", "Snippet not found"))
-                : Results.Ok(items);
+            return Results.Json(snippet, DevKitJson.Default.Snippet);
         });
 
-        app.MapPost("/notify", (HarborSdkNotificationRequest request, CancellationToken ct) =>
-            sdk.SendNotificationAsync(new(request.Title, request.Body), ct));
-        app.MapGet("/workspace", (CancellationToken ct) => sdk.ListWorkspaceAsync("", ct));
-        app.MapPost("/ask-ai", async (HttpContext ctx, HarborSdkAiChatRequest request) =>
+        app.MapDelete("/snippets/{id:guid}", (HttpContext ctx, SnippetStore store, Guid id) =>
+        {
+            var items = store.Access(list => list.RemoveAll(item => item.Id == id) > 0);
+            if (items is null)
+            {
+                return ErrorResult(ctx, StatusCodes.Status404NotFound, "snippet_missing", "片段不存在", "Snippet not found");
+            }
+
+            return Results.Json(items, DevKitJson.Default.ListSnippet);
+        });
+
+        app.MapPost("/notify", async (
+            IHarborKernelSdkClient sdk,
+            HarborSdkNotificationRequest request,
+            CancellationToken ct) =>
+        {
+            var response = await sdk.SendNotificationAsync(new HarborSdkNotificationRequest(request.Title, request.Body), ct);
+            return Results.Json(response, HarborAppSdkJsonContext.Default.HarborSdkNotificationResponse);
+        });
+
+        app.MapGet("/workspace", async (IHarborKernelSdkClient sdk, CancellationToken ct) =>
+        {
+            var response = await sdk.ListWorkspaceAsync("", ct);
+            return Results.Json(response, HarborAppSdkJsonContext.Default.HarborSdkWorkspaceListResponse);
+        });
+
+        app.MapPost("/ask-ai", async (
+            HttpContext ctx,
+            IHarborKernelSdkClient sdk,
+            HarborSdkAiChatRequest request,
+            CancellationToken ct) =>
         {
             if (string.IsNullOrWhiteSpace(request.Prompt) || request.Prompt.Length > 4096)
             {
-                return Results.BadRequest(Error(ctx, "invalid_prompt", "请输入有效问题", "Enter a valid prompt"));
+                return ErrorResult(ctx, StatusCodes.Status400BadRequest, "invalid_prompt", "请输入有效问题", "Enter a valid prompt");
             }
 
-            return Results.Ok(await sdk.ChatCompletionAsync(new(request.Prompt), ctx.RequestAborted));
+            var response = await sdk.ChatCompletionAsync(new HarborSdkAiChatRequest(request.Prompt), ct);
+            return Results.Json(response, HarborAppSdkJsonContext.Default.HarborSdkAiChatResponse);
         });
 
         app.Run();
     }
 
     /// <summary>
-    /// 根据请求语言构造错误信息
+    /// 按请求语言偏好构造零反射标准业务错误响应
     /// </summary>
-    /// <param name="ctx">请求上下文</param>
-    /// <param name="code">错误码</param>
-    /// <param name="zh">中文说明</param>
-    /// <param name="en">英文说明</param>
-    /// <returns>本地化错误契约</returns>
-    private static HarborSdkErrorResponse Error(HttpContext ctx, string code, string zh, string en) =>
-        new(code, ctx.Request.Headers.AcceptLanguage.ToString().StartsWith("en", StringComparison.OrdinalIgnoreCase) ? en : zh);
-
-    /// <summary>
-    /// 写入带状态码的错误响应
-    /// </summary>
-    /// <param name="ctx">请求上下文</param>
-    /// <param name="status">状态码</param>
-    /// <param name="code">错误码</param>
-    /// <param name="zh">中文说明</param>
-    /// <param name="en">英文说明</param>
-    /// <returns>异步写入任务</returns>
-    private static Task Failure(HttpContext ctx, int status, string code, string zh, string en)
+    /// <param name="ctx">当前 HTTP 请求上下文</param>
+    /// <param name="statusCode">HTTP 状态码</param>
+    /// <param name="code">稳定机器错误码</param>
+    /// <param name="zhMessage">简体中文默认错误说明</param>
+    /// <param name="enMessage">英文错误说明</param>
+    /// <returns>按源生成上下文序列化的 JSON 结果</returns>
+    private static IResult ErrorResult(
+        HttpContext ctx,
+        int statusCode,
+        string code,
+        string zhMessage,
+        string enMessage)
     {
-        ctx.Response.StatusCode = status;
-        return ctx.Response.WriteAsJsonAsync(Error(ctx, code, zh, en), HarborAppSdkJsonContext.Default.HarborSdkErrorResponse);
+        var prefersEnglish = ctx.Request.Headers.AcceptLanguage
+            .ToString()
+            .StartsWith("en", StringComparison.OrdinalIgnoreCase);
+        var payload = new HarborSdkErrorResponse(code, prefersEnglish ? enMessage : zhMessage);
+        return Results.Json(payload, HarborAppSdkJsonContext.Default.HarborSdkErrorResponse, statusCode: statusCode);
     }
 }

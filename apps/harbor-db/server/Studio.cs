@@ -8,8 +8,8 @@ namespace Harbor.DataStudio;
 /// 协调连接档案, 授权凭据和写操作审计
 /// </summary>
 /// <param name="store">私有连接库</param>
-/// <param name="sdk">系统能力客户端</param>
-internal sealed class Studio(ProfileStore store, HarborKernelSdkClient sdk)
+/// <param name="sdk">系统能力客户端接口</param>
+internal sealed class Studio(ProfileStore store, IHarborKernelSdkClient sdk)
 {
     /// <summary>
     /// 选择关系型驱动

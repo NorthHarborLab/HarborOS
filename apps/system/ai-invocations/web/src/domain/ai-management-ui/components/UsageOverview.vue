@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import type {
-  DesktopAiCliEngineCode,
-  DesktopAiCliQuotasResponse,
-  DesktopAiUsageOverview,
-  DesktopAiUsageSummary,
+import {
+  AppLoadingState,
+  EmptyState,
+  type DesktopAiCliEngineCode,
+  type DesktopAiCliQuotasResponse,
+  type DesktopAiUsageOverview,
+  type DesktopAiUsageSummary,
 } from "@harbor/desktop-sdk";
 import { Activity, Coins, Cpu, Layers, ShieldCheck, Sparkles } from "lucide-vue-next";
 import { computed, type Component } from "vue";
@@ -20,6 +22,7 @@ import {
   usageOverviewCards,
   type UsageOverviewCard,
 } from "../definitions/usageAnalytics";
+import { t } from "../i18n";
 import CliAndBillingStrip from "./CliAndBillingStrip.vue";
 import CostTrendChart from "./CostTrendChart.vue";
 import DailyTokenChart from "./DailyTokenChart.vue";
@@ -31,14 +34,14 @@ import UsageDistributionChart from "./UsageDistributionChart.vue";
 const props = defineProps<{
   canRead: boolean;
   cliQuotas?: DesktopAiCliQuotasResponse;
-  cliQuotasError: string;
+  cliQuotasDenied: boolean;
   dictionaries: ReturnType<typeof connectAi>["enumDictionaries"];
   filters: InvocationFilters;
   loading: boolean;
   loadingCliQuotas: boolean;
   loadingOverview: boolean;
   overview?: DesktopAiUsageOverview;
-  overviewError: string;
+  overviewDenied: boolean;
   usage?: DesktopAiUsageSummary;
   widgetAdded: boolean;
 }>();
@@ -120,19 +123,21 @@ function currencyTotalText(item: {
 
 <template>
   <div class="usage-overview" data-testid="usage-overview">
-    <div v-if="!canRead" class="empty-state">
-      <strong>无查看用量统计的权限</strong>
-      <span>您仍可在“调用记录”中查看获准访问的字段</span>
-    </div>
+    <EmptyState
+      v-if="!canRead"
+      icon="lucide:shield-off"
+      :title="t('usage.noPermissionTitle')"
+      :description="t('usage.noPermissionDesc')"
+    />
     <template v-else>
       <CliAndBillingStrip
         :cli-quotas="cliQuotas"
-        :cli-quotas-error="cliQuotasError"
+        :cli-quotas-denied="cliQuotasDenied"
         :loading-cli-quotas="loadingCliQuotas"
         :loading-overview="loadingOverview"
         mode="billing-only"
         :overview="overview"
-        :overview-error="overviewError"
+        :overview-denied="overviewDenied"
         :widget-added="widgetAdded"
         @open-cli-settings="emit('openCliSettings', $event)"
         @refresh-billing="emit('refreshBilling')"
@@ -140,11 +145,9 @@ function currencyTotalText(item: {
         @toggle-widget="emit('toggleWidget')"
       />
 
-      <div v-if="loading" class="usage-loading" aria-live="polite">
-        <span v-for="index in 6" :key="index" class="skeleton-block" />
-      </div>
+      <AppLoadingState v-if="loading && !usage" :min-height="220" :text="t('usage.loading')" />
       <template v-else-if="usage">
-        <section class="kpi-card-grid" aria-label="调用与用量核心指标">
+        <section class="kpi-card-grid" :aria-label="t('usage.kpiAria')">
           <article
             v-for="card in overviewCards"
             :key="card.key"
@@ -154,7 +157,7 @@ function currencyTotalText(item: {
           >
             <header class="kpi-card-header">
               <span class="kpi-card-title">
-                <component :is="iconMap[card.icon]" :size="15" aria-hidden="true" />
+                <component :is="iconMap[card.icon]" :size="16" aria-hidden="true" />
                 <span>{{ card.label }}</span>
               </span>
               <span v-if="card.badge" class="kpi-badge">{{ card.badge }}</span>
@@ -162,51 +165,71 @@ function currencyTotalText(item: {
             <strong class="kpi-value">{{ card.value }}</strong>
             <small v-if="card.caption" class="kpi-caption">{{ card.caption }}</small>
           </article>
-          <div v-if="overviewCards.length === 0" class="section-state kpi-empty-state">
-            无查看汇总指标的权限
+          <div v-if="overviewCards.length === 0" class="kpi-empty-state">
+            <EmptyState compact icon="lucide:shield-off" :title="t('usage.noKpiPermission')" />
           </div>
         </section>
 
         <section class="cost-overview" aria-labelledby="cost-overview-title">
           <header class="section-heading">
             <div>
-              <h2 id="cost-overview-title">成本估算</h2>
-              <p>包含工作流实际模型调用，复用不重复计费；各币种与费用类型严格隔离汇总</p>
+              <h2 id="cost-overview-title">{{ t("usage.costTitle") }}</h2>
+              <p>{{ t("usage.costSubtitle") }}</p>
             </div>
             <div v-if="unknownCount !== undefined" class="unknown-total">
               <strong>{{ formatGroupedDecimal(unknownCount) }}</strong
-              ><span>笔成本未知</span>
+              ><span>{{ t("usage.unknownCostSuffix") }}</span>
             </div>
           </header>
-          <div v-if="!canReadBreakdowns" class="section-state">无查看成本分类汇总的权限</div>
-          <div v-else-if="breakdowns.length === 0" class="section-state">
-            当前筛选范围暂无已知成本
-          </div>
+          <EmptyState
+            v-if="!canReadBreakdowns"
+            compact
+            icon="lucide:shield-off"
+            :title="t('usage.noCostBreakdownPerm')"
+          />
+          <EmptyState
+            v-else-if="breakdowns.length === 0"
+            compact
+            icon="lucide:coins"
+            :title="t('usage.noKnownCost')"
+          />
           <div v-else class="currency-cost-grid">
             <article v-for="item in breakdowns" :key="item.currency" class="currency-cost-group">
               <header>
                 <strong>{{ item.currency }}</strong>
                 <span class="currency-total-chip">
-                  已知合计 {{ currencyTotalText(item) }} {{ item.currency }}
+                  {{
+                    t("usage.currencyKnownTotal", {
+                      amount: currencyTotalText(item),
+                      currency: item.currency,
+                    })
+                  }}
                 </span>
               </header>
               <dl>
                 <div :class="{ 'zero-cost': item.aiCalculatedCount === '0' }">
-                  <dt>AI 估算</dt>
+                  <dt>{{ t("usage.aiEstimated") }}</dt>
                   <dd>
-                    {{ item.aiAmount }} <small>{{ item.aiCalculatedCount }} 笔</small>
+                    {{ item.aiAmount }}
+                    <small>{{ t("usage.countRecords", { count: item.aiCalculatedCount }) }}</small>
                   </dd>
                 </div>
                 <div :class="{ 'zero-cost': item.videoEstimatedCount === '0' }">
-                  <dt>视频预估</dt>
+                  <dt>{{ t("usage.videoEstimated") }}</dt>
                   <dd>
-                    {{ item.videoEstimatedAmount }} <small>{{ item.videoEstimatedCount }} 笔</small>
+                    {{ item.videoEstimatedAmount }}
+                    <small>
+                      {{ t("usage.countRecords", { count: item.videoEstimatedCount }) }}
+                    </small>
                   </dd>
                 </div>
                 <div :class="{ 'zero-cost': item.videoConfirmedCount === '0' }">
-                  <dt>视频确认</dt>
+                  <dt>{{ t("usage.videoConfirmed") }}</dt>
                   <dd>
-                    {{ item.videoConfirmedAmount }} <small>{{ item.videoConfirmedCount }} 笔</small>
+                    {{ item.videoConfirmedAmount }}
+                    <small>
+                      {{ t("usage.countRecords", { count: item.videoConfirmedCount }) }}
+                    </small>
                   </dd>
                 </div>
               </dl>
@@ -214,7 +237,7 @@ function currencyTotalText(item: {
           </div>
         </section>
 
-        <div class="charts-two-col" aria-label="每日运行与 Token 趋势">
+        <div class="charts-two-col" :aria-label="t('usage.dailyChartsAria')">
           <DailyTrafficChart
             :accessible="canReadDailyUsage && (canReadRequests || canReadStatus)"
             :can-read-requests="canReadRequests"
@@ -242,7 +265,7 @@ function currencyTotalText(item: {
           :end-date="filters.endDate"
         />
 
-        <div class="charts-two-col" aria-label="多维分布与排行图表">
+        <div class="charts-two-col" :aria-label="t('usage.multiChartsAria')">
           <UsageDistributionChart :usage="usage" />
           <DimensionRankingChart :usage="usage" @select-model="emit('selectModel', $event)" />
         </div>
@@ -254,10 +277,12 @@ function currencyTotalText(item: {
           @select="emit('selectModel', $event)"
         />
       </template>
-      <div v-else class="empty-state">
-        <strong>统计数据暂不可用</strong>
-        <span>请检查筛选条件后重新查询</span>
-      </div>
+      <EmptyState
+        v-else
+        icon="lucide:chart-column"
+        :title="t('usage.unavailableTitle')"
+        :description="t('usage.unavailableDesc')"
+      />
     </template>
   </div>
 </template>

@@ -1,3 +1,4 @@
+import { setDesktopLocale } from "@harbor/desktop-sdk";
 import { ref } from "vue";
 
 export const agentLocale = ref<string>(
@@ -7,11 +8,13 @@ export const agentLocale = ref<string>(
 );
 
 export const isAgentEnglish = ref<boolean>(/^en/i.test(agentLocale.value));
+setDesktopLocale(agentLocale.value);
 
 export function setAgentLocale(value?: string): void {
   const next = value && value.trim() ? value.trim() : "zh-CN";
   agentLocale.value = next;
   isAgentEnglish.value = /^en/i.test(next);
+  setDesktopLocale(next);
   if (typeof document !== "undefined") {
     document.documentElement.lang = next;
   }

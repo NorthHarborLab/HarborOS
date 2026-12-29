@@ -147,7 +147,9 @@ function onProjectSelectChange(event: Event): void {
         </p>
       </div>
       <div v-else class="dw-inline-empty">
-        <span>{{ tAgent("尚未登记宿主机 Git 仓库", "No host Git repositories registered yet") }}</span>
+        <span>{{
+          tAgent("尚未登记宿主机 Git 仓库", "No host Git repositories registered yet")
+        }}</span>
         <button
           v-if="canManageProject"
           type="button"

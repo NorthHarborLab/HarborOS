@@ -1,8 +1,8 @@
 <script setup lang="ts">
+import { desktopLocale } from "@harbor/desktop-sdk";
 import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
 import { UserCheck } from "lucide-vue-next";
-import { nextTick, onMounted, ref, watch } from "vue";
-
+import { ref, watch } from "vue";
 import { userColumns } from "../definitions/columns";
 import type { HostMonitorSnapshot, HostUserMetric } from "../definitions/types";
 import {
@@ -13,6 +13,7 @@ import {
   formatPercent,
   sortUserMetrics,
 } from "../helpers";
+import { t } from "../i18n";
 
 const props = defineProps<{
   snapshot?: HostMonitorSnapshot;
@@ -21,7 +22,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   notify: [message: string, kind?: "success" | "error"];
-
   "view-user-processes": [username: string];
 }>();
 
@@ -72,13 +72,19 @@ const [UsersGrid, gridApi] = useVbenVxeGrid<HostUserMetric>({
             activeProcessSum.value = sorted.reduce((acc, item) => acc + item.processCount, 0);
             return { result: sorted, page: { total: sorted.length } };
           } catch (error) {
-            emit("notify", errorMessage(error, "加载宿主机活跃用户资源统计失败"), "error");
+            emit("notify", errorMessage(error, t("loadUserMetricsFailed")), "error");
             return { result: [], page: { total: 0 } };
           }
         },
       },
     },
   },
+});
+
+watch(desktopLocale, () => {
+  if (gridApi.isMounted) {
+    gridApi.setGridOptions({ columns: userColumns() });
+  }
 });
 
 watch(
@@ -93,41 +99,37 @@ watch(
 
 watch(
   () => props.snapshot,
-  async () => {
-    if (gridApi.isMounted) await gridApi.query({}, { silent: true });
+  async (_, previous) => {
+    if (gridApi.isMounted) await gridApi.query({}, { silent: Boolean(previous) });
   },
   { flush: "post" },
 );
 
-onMounted(async () => {
-  await nextTick();
-  if (gridApi.isMounted) {
-    await gridApi.reload();
-  }
-});
+function loadMountedSnapshot() {
+  if (props.snapshot && gridApi.isMounted) return gridApi.reload();
+}
 </script>
 
 <template>
-  <section class="hm-workspace" aria-label="宿主机活跃用户资源聚合" data-testid="users-workspace">
+  <section class="hm-workspace" :aria-label="t('usersWorkspaceAria')" data-testid="users-workspace">
     <div class="hm-subtoolbar">
       <div class="hm-subtoolbar-title">
         <UserCheck :size="14" />
-        <span>按 Linux 系统用户聚合当前运行与睡眠进程资源占用</span>
+        <span>{{ t("usersSubtoolbarTitle") }}</span>
       </div>
       <div class="hm-subtoolbar-right hm-num">
         <span class="hm-summary-stat">
-          活跃用户 <strong>{{ userTotal }}</strong> 名 · 合计进程
-          <strong>{{ activeProcessSum }}</strong> 个
+          {{ t("usersSummaryStat", { users: userTotal, procs: activeProcessSum }) }}
         </span>
       </div>
     </div>
 
     <div class="hm-grid-container">
-      <UsersGrid>
+      <UsersGrid @vue:mounted="loadMountedSnapshot">
         <template #username="{ row }">
           <div class="hm-user-primary">
             <strong class="hm-mono">{{ row.username }}</strong>
-            <span v-if="row.uid === 0" class="hm-unit-badge">root 特权账户</span>
+            <span v-if="row.uid === 0" class="hm-unit-badge">{{ t("rootAccountBadge") }}</span>
           </div>
         </template>
 
@@ -167,7 +169,7 @@ onMounted(async () => {
               :data-testid="`view-user-processes-${row.username}`"
               @click="emit('view-user-processes', row.username)"
             >
-              查看进程
+              {{ t("viewProcesses") }}
             </button>
           </div>
         </template>

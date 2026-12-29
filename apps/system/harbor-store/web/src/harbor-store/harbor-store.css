@@ -1,3 +1,9 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
 html,
 body,
 #app {
@@ -5,70 +11,132 @@ body,
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: var(--bg);
+  background: var(--canvas);
   color: var(--text);
-  font-family:
-    "Segoe UI Variable",
-    "Segoe UI",
-    "PingFang SC",
-    "Microsoft YaHei",
-    system-ui,
-    sans-serif;
+  font-family: var(--font-sans);
 }
 
-.store-bootstrap-error {
-  margin: 24px;
-  padding: 12px 14px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--danger, #c42b1c) 14%, transparent);
-  color: var(--danger, #c42b1c);
+.store-boot-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
 }
 
 .button {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  height: 30px;
-  padding: 0 12px;
+  min-height: 32px;
+  padding: 0 14px;
   border: 1px solid var(--border-strong);
-  border-radius: 6px;
+  border-radius: 4px;
   background: var(--control);
   color: var(--text);
-  font-size: 12px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1;
+  text-align: center;
+  vertical-align: middle;
+  white-space: nowrap;
   cursor: pointer;
+  transition:
+    background-color var(--motion-fast, 120ms) var(--motion-ease-standard, ease),
+    border-color var(--motion-fast, 120ms) var(--motion-ease-standard, ease),
+    color var(--motion-fast, 120ms) var(--motion-ease-standard, ease);
 }
+
+.button > svg {
+  display: block;
+  flex: none;
+}
+
 .button:hover:not(:disabled) {
   background: var(--control-hover);
 }
+
+.button:active:not(:disabled) {
+  background: var(--control-active);
+}
+
+.button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .button:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
+
 .button.primary {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--on-accent);
 }
+
+.button.primary:hover:not(:disabled) {
+  border-color: var(--accent-hover);
+  background: var(--accent-hover);
+  color: var(--on-accent);
+}
+
+.button.primary:active:not(:disabled) {
+  border-color: var(--accent-pressed);
+  background: var(--accent-pressed);
+  color: var(--on-accent);
+}
+
+.button.primary:disabled {
+  color: var(--on-accent);
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .button.danger {
-  border-color: var(--danger, #c42b1c);
-  color: var(--danger, #c42b1c);
+  border-color: color-mix(in srgb, var(--danger) 32%, transparent);
+  background: var(--danger-soft);
+  color: var(--danger);
 }
+
+.button.danger:hover:not(:disabled) {
+  border-color: var(--danger);
+}
+
 .table-row-actions {
-  display: flex;
-  gap: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
 }
+
 .table-row-action {
-  padding: 3px 8px;
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
-  background: var(--control);
-  color: var(--text);
-  font-size: 12px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-text);
+  font-family: var(--font-sans);
+  font-size: 13px;
   cursor: pointer;
 }
+
 .table-row-action:hover:not(:disabled) {
-  background: var(--control-hover);
+  text-decoration: underline;
 }
+
+.table-row-action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.table-row-action:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .table-row-action.danger {
-  color: var(--danger, #c42b1c);
+  color: var(--danger);
 }

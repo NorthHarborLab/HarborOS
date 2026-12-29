@@ -7,6 +7,7 @@ import type {
   DesktopDevSession,
 } from "@harbor/desktop-sdk";
 import { computed, ref, shallowRef, watch } from "vue";
+import { agentFeedback, tFeedback } from "../agentFeedback";
 import { formatEngineLabel } from "../definitions/constants";
 import { formatErrorMessage } from "../helpers/validationAndState";
 import { coalesceSessionBlocks } from "../helpers/sessionEvents";
@@ -61,6 +62,21 @@ const preview = shallowRef<DesktopDevQuotePreview>();
 const loading = ref(false);
 const issue = ref("");
 const previewError = ref("");
+watch(issue, (val) => {
+  if (val) void agentFeedback.tip.error(val);
+});
+watch(previewError, (val) => {
+  if (val) void agentFeedback.tip.error(val);
+});
+watch(problem, (val) => {
+  if (val) void agentFeedback.tip.error(val);
+});
+watch(
+  () => receiver.issue.value,
+  (val) => {
+    if (val) void agentFeedback.tip.error(val);
+  },
+);
 const fetching = ref(false);
 const reload = ref(0);
 function reset() {
@@ -295,9 +311,10 @@ async function confirm() {
           </button>
         </div>
         <div v-if="receiver.loading.value" role="status">正在读取接收模型…</div>
-        <div v-if="receiver.issue.value" role="alert">
-          {{ receiver.issue.value }}
-          <button type="button" class="button" @click="receiver.refresh">重试</button>
+        <div v-if="receiver.issue.value">
+          <button type="button" class="button" @click="receiver.refresh">
+            {{ tFeedback("retryLabel") }}
+          </button>
         </div>
         <label v-if="catalog" class="dw-field"
           ><span class="dw-field-label">接收模型</span>
@@ -366,7 +383,6 @@ async function confirm() {
       <div v-if="loading || fetching" role="status">
         {{ loading ? "正在读取会话…" : "正在核验片段…" }}
       </div>
-      <div v-else-if="issue || previewError" role="alert">{{ issue || previewError }}</div>
       <template v-else-if="preview">
         <strong
           >{{ formatEngineLabel(preview.engine) }} ·
@@ -395,7 +411,6 @@ async function confirm() {
           placeholder="输入交给接收模型的指令"
         />
       </label>
-      <div v-if="problem" role="alert">{{ problem }}</div>
     </div>
   </FormModal>
 </template>

@@ -70,7 +70,8 @@ describe("GovernanceCenterModal & Companion Proposals", () => {
     expect(overlaySource).toContain("emit('decide-proposal', proposal.proposalId, 'ground')");
     expect(overlaySource).toContain("emit('arrange-proposal', proposal)");
     expect(desktopViewSource).toContain("<GovernanceCenterModal");
-    expect(desktopViewSource).toContain('data-testid="governance-taskbar-btn"');
+    expect(desktopViewSource).toMatch(/@contextmenu\.prevent="[^"]*governance\.openCenter\(\)"/);
+    expect(desktopViewSource).toContain('data-testid="governance-taskbar-badge"');
     expect(desktopViewSource).toContain('id: "desktop:governance"');
     expect(useDesktopSource).toContain("companionStateServerBacked");
     expect(useDesktopSource).toContain("reportDesktopPresence");

@@ -101,23 +101,32 @@ internal static class Program
     /// <param name="args">进程启动参数</param>
     public static void Main(string[] args)
     {
-        var builder = HarborAppHost.CreateSlimSocketBuilder(args);
-        var directory = Environment.GetEnvironmentVariable(HarborAppHost.EnvAppDataDir);
-        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
-        directory = Path.GetFullPath(directory);
+        var builder = HarborAppHost.CreateAppBuilder(args);
+        builder.AddHarborApp(StorageJson.Default);
+        builder.Services.Configure<RouteHandlerOptions>(o => o.ThrowOnBadRequest = true);
+        var app = builder.Build();
+        var runtime = app.Services.GetRequiredService<HarborAppRuntime>();
+        if (runtime.IsKernelHosted && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(HarborAppHost.EnvAppDataDir)))
+        {
+            throw new InvalidOperationException("缺少必需环境变量 HARBOR_APP_DATA_DIR");
+        }
+
+        var directory = runtime.DataDir;
         StorageStore.Initialize(directory);
         var cache = new BlobCache(directory);
-        builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.TypeInfoResolverChain.Insert(0, StorageJson.Default));
-        builder.Services.Configure<RouteHandlerOptions>(o => o.ThrowOnBadRequest = true);
-        using (var sdk = HarborKernelSdkClient.CreateFromEnvironment())
+        var sdk = app.Services.GetRequiredService<IHarborKernelSdkClient>();
+        app.UseHarborGateway(new HarborGatewayOptions
         {
-            var app = builder.Build();
-            var writes = new SemaphoreSlim(1);
+            RequireCallerByDefault = false,
+            EnableWebSockets = false
+        });
+        using (var writes = new SemaphoreSlim(1))
+        {
             app.Use(async (ctx, next) =>
             {
                 try
                 {
-                    var caller = HarborAppHost.RequireCaller(ctx);
+                    var caller = ctx.GetHarborCaller();
                     using (var store = new StorageStore(directory, caller))
                     {
                         ctx.Features.Set(store);
@@ -155,9 +164,9 @@ internal static class Program
     /// <param name="app">服务宿主</param>
     /// <param name="sdk">内核客户端</param>
     /// <param name="cache">远端缓存</param>
-    private static void MapAdmin(WebApplication app, HarborKernelSdkClient sdk, BlobCache cache)
+    private static void MapAdmin(WebApplication app, IHarborKernelSdkClient sdk, BlobCache cache)
     {
-        app.MapGet("/status", () => new RuntimeStatus("ok", "1.1.0"));
+        app.MapGet("/status", () => new RuntimeStatus("ok", "1.2.0"));
         app.MapGet("/providers", (HttpContext ctx) =>
         {
             var q = ctx.Request.Query;
@@ -223,7 +232,7 @@ internal static class Program
     /// <param name="app">应用宿主</param>
     /// <param name="sdk">内核客户端</param>
     /// <param name="cache">远端缓存</param>
-    private static void MapObjects(WebApplication app, HarborKernelSdkClient sdk, BlobCache cache)
+    private static void MapObjects(WebApplication app, IHarborKernelSdkClient sdk, BlobCache cache)
     {
         var group = app.MapGroup("/buckets/{bucketKey}");
         group.AddEndpointFilter(async (context, next) =>

@@ -2,7 +2,8 @@
 import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
 import type { DesktopDevEngineKind, DesktopDevSession } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { computed, onMounted } from "vue";
+import { computed, onMounted, watch } from "vue";
+import { agentFeedback } from "../agentFeedback";
 import { useNativeHistory, type NativeHistoryApi } from "../useNativeHistory";
 const props = defineProps<{
   api: NativeHistoryApi;
@@ -27,6 +28,9 @@ const {
   saving,
 } = model;
 const label = computed(() => (action.value === "fork" ? "创建分支" : "导入并打开"));
+watch(issue, (val) => {
+  if (val) void agentFeedback.tip.error(val);
+});
 const visibleMessages = computed(() => {
   const rows = preview.value?.messages ?? [];
   if (action.value !== "fork" || !through.value) return rows;
@@ -65,7 +69,6 @@ onMounted(() => model.load());
           刷新列表
         </button>
       </div>
-      <p v-if="issue" role="alert">{{ issue }}</p>
       <div class="history-panes">
         <section aria-label="当前工作区原生历史">
           <div class="history-scroll">
@@ -261,9 +264,6 @@ onMounted(() => model.load());
 }
 .history-message p {
   white-space: pre-wrap;
-}
-[role="alert"] {
-  color: var(--danger);
 }
 @container (max-width:540px) {
   .history-panes {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref, shallowRef } from "vue";
+import { computed, onMounted, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import { agentFeedback } from "../agentFeedback";
 import {
   captionExcerpt,
   captureFrame,
@@ -17,6 +18,9 @@ import { useLocalVoice } from "../useLocalVoice";
 const props = defineProps<{ initial?: File; draft: string; canStage: boolean; pending: number }>();
 const emit = defineEmits<{ cancel: []; stage: [file: File]; append: [text: string] }>();
 const issue = ref("");
+watch(issue, (val) => {
+  if (val) void agentFeedback.tip.error(val);
+});
 const staged = ref("");
 const note = ref("");
 const selected = shallowRef<File>();
@@ -421,7 +425,6 @@ onBeforeUnmount(() => {
       <p v-if="staged" class="dw-media-name" role="status">
         已加入 {{ staged }}，待上传 {{ pending }} 项。返回附件后可检查和上传。
       </p>
-      <div v-if="issue" role="alert" class="dw-catalog-note">{{ issue }}</div>
     </div>
   </FormModal>
 </template>

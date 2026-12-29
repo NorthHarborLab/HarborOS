@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from "../i18n";
+import { feedback } from "../desktop";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { AlertTriangle } from "lucide-vue-next";
 import { ref, watch } from "vue";
 import { validateImageReferenceInput } from "../helpers";
 
@@ -24,35 +24,30 @@ const PRESET_IMAGES = [
 ] as const;
 
 const reference = ref("");
-const errorText = ref<string | null>(null);
 
 watch(
   () => props.open,
   (open) => {
     if (open) {
       reference.value = props.initialReference;
-      errorText.value = null;
     }
   },
 );
 
 function handleReset(): void {
   reference.value = props.initialReference;
-  errorText.value = null;
 }
 
 function selectPreset(preset: string): void {
   reference.value = preset;
-  errorText.value = null;
 }
 
 function handleSubmit(): void {
   const err = validateImageReferenceInput(reference.value);
   if (err) {
-    errorText.value = err;
+    void feedback.tip.warning(err);
     return;
   }
-  errorText.value = null;
   emit("confirm", reference.value.trim());
 }
 </script>
@@ -71,11 +66,6 @@ function handleSubmit(): void {
     @confirm="handleSubmit"
   >
     <div class="hd-form-stack">
-      <div v-if="errorText" class="hd-alert danger" role="alert">
-        <AlertTriangle :size="16" />
-        <span>{{ errorText }}</span>
-      </div>
-
       <div class="field">
         <label for="hd-pull-image-ref">{{ t("镜像地址（含标签或摘要）") }}</label>
         <input

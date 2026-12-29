@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+    <AssemblyName>harbor-browser-server</AssemblyName>
+    <RootNamespace>Harbor.Browser.Server</RootNamespace>
+    <PublishAot>true</PublishAot>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableRequestDelegateGenerator>true</EnableRequestDelegateGenerator>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Harbor.Browser.Tests" />
+    <EmbeddedResource Include="Migrations/*.sql" LogicalName="Harbor.Browser.Server.Migrations.%(Filename)%(Extension)" WithCulture="false" />
+    <Content Remove="SandboxAssets/**" />
+    <Content Include="SandboxAssets/**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <PackageReference Include="Harbor.AppSdk" Version="0.3.0" />
+    <PackageReference Include="Harbor.Sqlite" Version="0.3.0" />
+  </ItemGroup>
+</Project>

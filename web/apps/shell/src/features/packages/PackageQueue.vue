@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { Pause, Play, X } from "lucide-vue-next";
+import { Pause, Play } from "lucide-vue-next";
 import FormModal from "@desktop/ui/FormModal.vue";
+import { useDesktopFeedbackStore } from "../feedback/store";
 import PackageChanges from "./PackageChanges.vue";
 import { packageStoreApi, type AppStoreOverviewDto, type SourcePackageIdentity } from "./api";
 import { indexStatus, packageChanges, type CatalogEntry } from "./catalog";
@@ -19,6 +20,8 @@ const props = defineProps<{
 }>();
 const busy = defineModel<boolean>("busy", { required: true });
 const reviewing = defineModel<boolean>("reviewing", { required: true });
+const feedback = useDesktopFeedbackStore();
+
 type Task = {
   pkg: CatalogEntry;
   grants: string[];
@@ -33,6 +36,11 @@ type Task = {
 };
 const drafts = ref<Task[]>([]);
 const tasks = ref<Task[]>([]);
+const activeTasks = computed(() =>
+  tasks.value.filter((task) =>
+    ["queued", "downloading", "pausing", "paused", "installing"].includes(task.state),
+  ),
+);
 const selected = computed(() => drafts.value.filter((task) => task.checked));
 const downgrade = computed(() => selected.value.some(({ pkg }) => pkg.action === "downgrade"));
 const autoInstall = ref(true);
@@ -192,29 +200,18 @@ function reconcile(task: Task) {
   }
 }
 
-async function execute(retry?: Task) {
-  if (
-    busy.value ||
-    !props.canManage ||
-    (retry ? retry.state !== "failed" || !retry.retryable : !selected.value.length)
-  )
-    return;
+async function execute() {
+  if (busy.value || !props.canManage || !selected.value.length) return;
   const { signal } = controller;
   busy.value = true;
   try {
-    if (retry) {
-      if (!(await props.refresh(false)) || signal.aborted) return;
-      reconcile(retry);
-      if (!retry.retryable || retry.state !== "failed") return;
-    }
     if (!(await props.authorize()) || signal.aborted) return;
-    if (!retry) {
-      approvedAutoInstall = autoInstall.value;
-      tasks.value = selected.value;
-      reviewing.value = false;
-      drafts.value = [];
-    }
-    for (const task of retry ? [retry] : tasks.value) {
+    approvedAutoInstall = autoInstall.value;
+    const batch = selected.value;
+    tasks.value = batch;
+    reviewing.value = false;
+    drafts.value = [];
+    for (const task of batch) {
       if (signal.aborted || !props.canManage) break;
       if (task.state === "succeeded") continue;
       task.error = "";
@@ -234,13 +231,32 @@ async function execute(retry?: Task) {
     }
     if (
       !signal.aborted &&
-      (await props.refresh(tasks.value.some((task) => task.attempted))) &&
+      (await props.refresh(batch.some((task) => task.attempted))) &&
       !signal.aborted
     ) {
-      tasks.value.forEach(reconcile);
+      batch.forEach(reconcile);
+    }
+    if (!signal.aborted) {
+      for (const task of batch) {
+        if (task.state === "succeeded") {
+          void feedback.tip({
+            type: "success",
+            content: `${task.pkg.name} v${task.pkg.version} · ${props.t("succeeded")}`,
+          });
+        } else if (task.state === "failed") {
+          void feedback.tip({
+            type: "error",
+            content: `${task.pkg.name} · ${task.error || props.t("failed")}`,
+          });
+        }
+      }
+      tasks.value = [];
     }
   } finally {
-    if (!signal.aborted) busy.value = false;
+    if (!signal.aborted) {
+      tasks.value = [];
+      busy.value = false;
+    }
   }
 }
 </script>
@@ -293,23 +309,8 @@ async function execute(retry?: Task) {
     </div>
   </FormModal>
 
-  <section v-if="tasks.length" class="queue" :aria-label="t('queue')">
-    <header>
-      <strong
-        >{{ t("queue") }} · {{ tasks.filter((task) => task.state === "succeeded").length }} /
-        {{ tasks.length }}</strong
-      >
-      <button
-        v-if="!busy"
-        class="button"
-        type="button"
-        :aria-label="t('dismiss')"
-        @click="tasks = []"
-      >
-        <X :size="14" />
-      </button>
-    </header>
-    <div v-for="task in tasks" :key="task.pkg.appId" class="queue-item">
+  <section v-if="activeTasks.length" class="queue" :aria-label="t('queue')">
+    <div v-for="task in activeTasks" :key="task.pkg.appId" class="queue-item">
       <span>{{ task.pkg.name }} · v{{ task.pkg.version }}</span>
       <span role="status">{{ t(task.state) }}</span>
       <template v-if="['downloading', 'pausing', 'paused'].includes(task.state)">
@@ -325,18 +326,6 @@ async function execute(retry?: Task) {
         </button>
         <button v-if="task.state === 'paused'" class="button" type="button" @click="resume?.()">
           <Play :size="14" />{{ t("resume") }}
-        </button>
-      </template>
-      <template v-if="task.state === 'failed'">
-        <span role="alert">{{ task.error }}</span>
-        <button
-          v-if="task.retryable"
-          class="button"
-          type="button"
-          :disabled="busy || !canManage"
-          @click="execute(task)"
-        >
-          {{ t("retry") }}
         </button>
       </template>
     </div>
@@ -358,7 +347,6 @@ async function execute(retry?: Task) {
   border-radius: 6px;
 }
 .approval label,
-.queue header,
 .queue-item {
   display: flex;
   gap: 8px;
@@ -382,15 +370,9 @@ async function execute(retry?: Task) {
   border-bottom: 1px solid var(--border);
   font-variant-numeric: tabular-nums;
 }
-.queue header {
-  justify-content: space-between;
-}
 .queue-item {
   padding-block: 4px;
   overflow-wrap: anywhere;
-}
-.queue-item [role="alert"] {
-  color: var(--danger);
 }
 .queue progress {
   width: 100px;

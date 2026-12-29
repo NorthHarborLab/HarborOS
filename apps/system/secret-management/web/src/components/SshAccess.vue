@@ -1,29 +1,35 @@
 <script setup lang="ts">
-import type {
-  DesktopSshApplication,
-  DesktopSshGrant,
-  DesktopSecretListItem,
-  DesktopSshCertificate,
+import {
+  CopyButton,
+  FormModal,
+  useAppFeedback,
+  type DesktopSecretListItem,
+  type DesktopSshApplication,
+  type DesktopSshCertificate,
+  type DesktopSshGrant,
 } from "@harbor/desktop-sdk";
 import { formatDesktopDateTime, formatDesktopTime } from "@harbor/desktop-sdk/ui/dateTime";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+import { useVbenVxeGrid, type VxeTableGridOptions } from "@harbor/desktop-sdk/ui/grid";
 import { ShieldCheck } from "lucide-vue-next";
-import { computed, ref, watch, onMounted, onBeforeUnmount } from "vue";
-import { secrets, readDirectory } from "../api";
-import { status } from "../definitions/columns";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { desktop, readDirectory, secrets } from "../api";
+import { secretStatusCode } from "../definitions/columns";
+import { desktopLocale, t } from "../i18n";
+
 const props = defineProps<{ canApply: boolean; canRevoke: boolean; mfa: boolean }>();
 const emit = defineEmits<{ error: [reason: unknown] }>();
+const feedback = useAppFeedback(desktop);
+
 const keys = ref<DesktopSecretListItem[]>([]);
-const open = ref(false),
-  pending = ref<DesktopSshGrant>(),
-  issued = ref(""),
-  busy = ref(false),
-  approval = ref(""),
-  count = ref(0),
-  revoking = ref<DesktopSshCertificate>();
+const open = ref(false);
+const pending = ref<DesktopSshGrant>();
+const issued = ref("");
+const busy = ref(false);
+const approval = ref("");
+const count = ref(0);
 const form = ref(empty());
 let disposed = false;
+
 function empty(): DesktopSshApplication {
   return {
     path: "",
@@ -35,31 +41,37 @@ function empty(): DesktopSshApplication {
     mfaCode: "",
   };
 }
+
 const selected = computed(() => keys.value.find((row) => row.path === form.value.path));
 const double = computed(
   () =>
     form.value.environment === "prod" ||
     ["root", "sshd", "daemon", "postgres", "harbor"].includes(form.value.principal),
 );
+
+function sshColumns(): NonNullable<VxeTableGridOptions<DesktopSshCertificate>["columns"]> {
+  return [
+    { field: "keyId", title: t("ssh.colKeyId"), minWidth: 200 },
+    { field: "environment", title: t("ssh.colEnv"), width: 112 },
+    {
+      field: "validBefore",
+      title: t("ssh.colValidBefore"),
+      minWidth: 180,
+      formatter: ({ row }) => formatDesktopDateTime(row.validBefore, { includeZoneLabel: false }),
+    },
+    { field: "isRevoked", title: t("ssh.colState"), width: 100, slots: { default: "state" } },
+    { title: t("col.operations"), width: 96, fixed: "right", slots: { default: "operations" } },
+  ];
+}
+
 const [Grid, api] = useVbenVxeGrid<DesktopSshCertificate>({
   tableFeatures: { export: false, filter: false, refresh: false, settings: false, views: false },
   gridOptions: {
     height: "100%",
     pagerConfig: { enabled: true, pageSize: 20 },
-    rowConfig: { keyField: "id" },
+    rowConfig: { keyField: "id", isHover: true },
     toolbarConfig: { enabled: false },
-    columns: [
-      { field: "keyId", title: "证书标识", minWidth: 200 },
-      { field: "environment", title: "环境", width: 100 },
-      {
-        field: "validBefore",
-        title: "到期时间",
-        minWidth: 180,
-        formatter: ({ row }) => formatDesktopDateTime(row.validBefore, { includeZoneLabel: false }),
-      },
-      { field: "isRevoked", title: "状态", width: 90, slots: { default: "state" } },
-      { title: "操作", width: 88, fixed: "right", slots: { default: "operations" } },
-    ],
+    columns: sshColumns(),
     proxyConfig: {
       ajax: {
         query: async ({ page }) => {
@@ -79,9 +91,23 @@ const [Grid, api] = useVbenVxeGrid<DesktopSshCertificate>({
     },
   },
 });
-function state(row: DesktopSshCertificate) {
-  return row.isRevoked ? "已吊销" : Date.parse(row.validBefore) <= Date.now() ? "已过期" : "有效";
+
+watch(desktopLocale, () => {
+  api.setGridOptions({ columns: sshColumns() });
+});
+
+function stateCode(row: DesktopSshCertificate): "revoked" | "expired" | "valid" {
+  if (row.isRevoked) return "revoked";
+  return Date.parse(row.validBefore) <= Date.now() ? "expired" : "valid";
 }
+
+function stateLabel(row: DesktopSshCertificate): string {
+  const code = stateCode(row);
+  if (code === "revoked") return t("ssh.stateRevoked");
+  if (code === "expired") return t("ssh.stateExpired");
+  return t("ssh.stateValid");
+}
+
 async function run(task: () => Promise<void>) {
   if (busy.value) return;
   busy.value = true;
@@ -93,9 +119,11 @@ async function run(task: () => Promise<void>) {
     busy.value = false;
   }
 }
+
 function reset() {
   form.value = empty();
 }
+
 function close() {
   if (busy.value) return;
   open.value = false;
@@ -105,6 +133,7 @@ function close() {
   count.value = 0;
   reset();
 }
+
 watch(
   () => props.canApply,
   (allowed) => {
@@ -117,25 +146,28 @@ watch(
     }
   },
 );
+
 function begin() {
   void run(async () => {
     keys.value = (await readDirectory("keys")).filter(
-      (row) => row.kind === "ssh" && !row.deleted && status(row) !== "已过期",
+      (row) => row.kind === "ssh" && !row.deleted && secretStatusCode(row) !== "expired",
     );
-    if (!keys.value.length) throw new Error("请先在密钥管理中新建有效的 SSH 密钥对");
+    if (!keys.value.length) throw new Error(t("ssh.noValidKey"));
     reset();
     open.value = true;
   });
 }
-const confirm = computed(() =>
+
+const confirmText = computed(() =>
   issued.value
-    ? "完成"
+    ? t("ssh.done")
     : !pending.value
-      ? "提交申请"
+      ? t("ssh.submitRequest")
       : approval.value === "Approved"
-        ? "签发证书"
-        : "检查审批",
+        ? t("ssh.issueCert")
+        : t("ssh.checkApproval"),
 );
+
 function submit() {
   if (issued.value) {
     close();
@@ -151,9 +183,9 @@ function submit() {
         form.value.ttlMinutes < 1 ||
         form.value.ttlMinutes > 1440
       )
-        throw new Error("请检查密钥对、登录账号、来源网段和有效期");
+        throw new Error(t("ssh.invalidForm"));
       if (props.mfa && !/^\d{6}$/.test(form.value.mfaCode ?? ""))
-        throw new Error("请输入六位动态码");
+        throw new Error(t("ssh.invalidMfa"));
       try {
         pending.value = await secrets.startSsh({
           ...form.value,
@@ -171,6 +203,7 @@ function submit() {
       const result = await secrets.issueSsh(pending.value.challengeId);
       if (disposed) return;
       issued.value = result.certificateLine;
+      await feedback.tip.success(t("ssh.issuedSuccess"));
       await api.query();
     } else {
       const result = await secrets.checkSsh(pending.value.challengeId);
@@ -179,21 +212,37 @@ function submit() {
     }
   });
 }
-function revoke() {
-  void run(async () => {
-    if (revoking.value && (await secrets.revokeSsh(revoking.value.id))) {
-      revoking.value = undefined;
+
+async function requestRevoke(row: DesktopSshCertificate) {
+  if (busy.value) return;
+  const result = await feedback.message.confirm({
+    type: "warning",
+    title: t("ssh.revokeTitle"),
+    content: t("ssh.revokeBody", { keyId: row.keyId }),
+    buttons: [
+      { id: "cancel", label: t("common.cancel"), variant: "secondary", autofocus: true },
+      { id: "confirm", label: t("ssh.revokeAction"), variant: "danger" },
+    ],
+  });
+  if (result.buttonId !== "confirm" || disposed) return;
+  await run(async () => {
+    if (await secrets.revokeSsh(row.id)) {
+      await feedback.tip.success(t("ssh.revokedSuccess"));
       await api.query();
     }
   });
 }
+
 async function reload() {
   if (api.isMounted) await api.query();
 }
+
 defineExpose({ begin, reload });
+
 onMounted(() => {
   if (api.isMounted) void api.reload();
 });
+
 onBeforeUnmount(() => {
   disposed = true;
   reset();
@@ -201,129 +250,142 @@ onBeforeUnmount(() => {
   issued.value = "";
 });
 </script>
+
 <template>
   <section class="grid-shell ca-grid">
     <Grid>
-      <template #state="{ row }">{{ state(row) }}</template>
-      <template #operations="{ row }"
-        ><div class="table-row-actions">
+      <template #state="{ row }">{{ stateLabel(row) }}</template>
+      <template #operations="{ row }">
+        <div role="group" :aria-label="t('row.actions')" class="table-row-actions">
           <button
-            v-if="canRevoke && state(row) === '有效'"
+            v-if="canRevoke && stateCode(row) === 'valid'"
             type="button"
             class="table-row-action"
             data-danger="true"
-            @click="revoking = row"
+            @click="requestRevoke(row)"
           >
-            吊销
+            {{ t("ssh.revokeAction") }}
           </button>
-        </div></template
-      >
+        </div>
+      </template>
     </Grid>
+
     <FormModal
-      title="申请 SSH 证书"
+      :title="t('ssh.applyTitle')"
       :open="open"
       :busy="busy"
-      :show-reset="!pending"
-      :confirm-text="confirm"
+      :show-reset="!pending && !issued"
+      :confirm-text="confirmText"
       :confirm-disabled="['Rejected', 'Expired', 'Consumed'].includes(approval)"
       @reset="reset"
       @cancel="close"
       @confirm="submit"
     >
       <div class="secret-form">
-        <template v-if="issued"
-          ><label>已签发的 OpenSSH 用户证书<textarea readonly rows="7" :value="issued" /></label>
+        <template v-if="issued">
+          <label>
+            {{ t("ssh.issuedLabel") }}
+            <textarea readonly rows="7" :value="issued" />
+          </label>
+          <div class="ssh-issued-actions">
+            <CopyButton
+              :value="issued"
+              :label="t('common.copy')"
+              :copied-label="t('common.copied')"
+            />
+          </div>
           <p class="form-help">
-            将此公有证书保存为对应私钥旁的 -cert.pub 文件。关闭后不再显示正文。
-          </p></template
-        >
+            {{ t("ssh.issuedHelp") }}
+          </p>
+        </template>
         <template v-else-if="pending">
-          <strong
-            >{{
+          <strong>
+            {{
               approval === "Approved"
-                ? "审批已通过"
+                ? t("ssh.approvalApproved")
                 : approval === "Pending"
-                  ? "等待终端审批"
-                  : "审批已结束"
+                  ? t("ssh.approvalPending")
+                  : t("ssh.approvalEnded")
             }}
-            · {{ count }} / {{ pending.requiredApprovals }}</strong
-          >
+            · {{ count }} / {{ pending.requiredApprovals }}
+          </strong>
           <p>
             {{ form.path }} · {{ form.environment }} · {{ form.principal }} ·
-            {{ form.ttlMinutes }} 分钟 · {{ form.sourceAddressCidr }}
+            {{ t("ssh.minutesUnit", { minutes: form.ttlMinutes }) }} · {{ form.sourceAddressCidr }}
           </p>
           <p>
-            请在已绑定的终端核对并批准请求。确认码 <strong>{{ pending.bindingCode }}</strong>
+            {{ t("ssh.bindingPrompt") }} <strong>{{ pending.bindingCode }}</strong>
           </p>
-          <code
-            >harbor-auth approve --challenge {{ pending.challengeId }} --code
-            {{ pending.bindingCode }}</code
-          >
+          <code>
+            harbor-auth approve --challenge {{ pending.challengeId }} --code
+            {{ pending.bindingCode }}
+          </code>
           <p class="form-help">
-            截止
-            {{ formatDesktopTime(pending.expiresAt) }}。关闭窗口将丢弃本次签发上下文。
+            {{ t("ssh.expiresHelp", { time: formatDesktopTime(pending.expiresAt) }) }}
           </p>
         </template>
         <template v-else>
-          <label
-            >SSH 密钥对<select v-model="form.path">
-              <option value="" disabled>请选择密钥对</option>
-              <option v-for="row in keys" :key="row.path" :value="row.path">{{ row.path }}</option>
-            </select></label
-          >
+          <label>
+            {{ t("ssh.keyPairLabel") }}
+            <select v-model="form.path">
+              <option value="" disabled>{{ t("ssh.selectKeyPair") }}</option>
+              <option v-for="row in keys" :key="row.path" :value="row.path">
+                {{ row.path }}
+              </option>
+            </select>
+          </label>
           <div class="material-options">
-            <label
-              >目标环境<select v-model="form.environment">
-                <option value="dev">开发环境</option>
-                <option value="test">测试环境</option>
-                <option value="prod">生产环境</option>
-              </select></label
-            >
-            <label
-              >登录账号<input v-model.trim="form.principal" placeholder="已授权的系统账号"
-            /></label>
-            <label
-              >有效期（分钟）<input
-                type="number"
-                min="1"
-                max="1440"
-                v-model.number="form.ttlMinutes"
-            /></label>
-            <label
-              >来源网段<input v-model.trim="form.sourceAddressCidr" placeholder="例如 192.0.2.1/32"
-            /></label>
-            <label v-if="selected?.protectionMode === 'password'"
-              >个人主密码<input
-                type="password"
+            <label>
+              {{ t("ssh.envLabel") }}
+              <select v-model="form.environment">
+                <option value="dev">{{ t("ssh.envDev") }}</option>
+                <option value="test">{{ t("ssh.envTest") }}</option>
+                <option value="prod">{{ t("ssh.envProd") }}</option>
+              </select>
+            </label>
+            <label>
+              {{ t("ssh.principalLabel") }}
+              <input v-model.trim="form.principal" :placeholder="t('ssh.principalPlaceholder')" />
+            </label>
+            <label>
+              {{ t("ssh.ttlLabel") }}
+              <input v-model.number="form.ttlMinutes" type="number" min="1" max="1440" />
+            </label>
+            <label>
+              {{ t("ssh.cidrLabel") }}
+              <input
+                v-model.trim="form.sourceAddressCidr"
+                :placeholder="t('ssh.cidrPlaceholder')"
+              />
+            </label>
+            <label v-if="selected?.protectionMode === 'password'">
+              {{ t("vaultModal.personalMasterLabel") }}
+              <input
                 v-model="form.masterPassword"
+                type="password"
                 autocomplete="current-password"
                 maxlength="256"
-            /></label>
-            <label v-if="mfa"
-              >动态码<input
+              />
+            </label>
+            <label v-if="mfa">
+              {{ t("ssh.mfaShortLabel") }}
+              <input
                 v-model="form.mfaCode"
                 maxlength="6"
                 autocomplete="one-time-code"
                 inputmode="numeric"
-            /></label>
+              />
+            </label>
           </div>
-          <strong><ShieldCheck :size="16" /> {{ double ? "双人审批" : "终端审批" }}</strong>
+          <strong class="ssh-approval-badge">
+            <ShieldCheck :size="16" />
+            {{ double ? t("ssh.dualApproval") : t("ssh.terminalApproval") }}
+          </strong>
           <p class="form-help">
-            证书适用于信任该环境 CA 且允许此账号的主机。签发时会验证密钥持有证明与审批参数。
+            {{ t("ssh.formHelp") }}
           </p>
         </template>
       </div>
     </FormModal>
-    <FormModal
-      title="吊销 SSH 证书"
-      :open="!!revoking"
-      :busy="busy"
-      :maximizable="false"
-      :show-reset="false"
-      confirm-text="吊销"
-      @cancel="revoking = undefined"
-      @confirm="revoke"
-      ><p>确认吊销 {{ revoking?.keyId }}？目标主机同步吊销列表后生效。</p></FormModal
-    >
   </section>
 </template>

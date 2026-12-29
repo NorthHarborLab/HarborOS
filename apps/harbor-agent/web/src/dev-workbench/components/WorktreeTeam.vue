@@ -4,6 +4,7 @@ import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import TeamMerge from "./TeamMerge.vue";
 import type { DesktopDevWorkbench, DesktopDevSession, DesktopDevTask } from "@harbor/desktop-sdk";
 import { formatEngineLabel } from "../definitions/constants";
+import { agentFeedback, tFeedback } from "../agentFeedback";
 import { formatErrorMessage } from "../helpers/validationAndState";
 import { goalLabels } from "../useSessionGoal";
 import {
@@ -47,8 +48,6 @@ const emit = defineEmits<{ close: []; merged: [workspaceId: string] }>();
 const members = shallowRef<TeamMember[]>([]);
 const selected = shallowRef<TeamMember>();
 const busy = ref(false);
-const issue = ref("");
-const receipt = ref("");
 const problems = computed(() => conflicts(members.value));
 const budget = computed(() =>
   members.value.reduce((sum, row) => sum + Math.max(0, row.goal.maxTurns - row.goal.usedTurns), 0),
@@ -68,14 +67,12 @@ async function load(refresh = false) {
 async function act(operation: () => Promise<void>) {
   if (busy.value) return;
   busy.value = true;
-  issue.value = "";
-  receipt.value = "";
   try {
     await operation();
   } catch (error) {
     selected.value = undefined;
     members.value = [];
-    issue.value = formatErrorMessage(error, "团队状态不可用，请回到原会话核对后再试");
+    void agentFeedback.tip.error(formatErrorMessage(error, tFeedback("teamUnavailableError")));
   } finally {
     busy.value = false;
   }
@@ -86,7 +83,7 @@ function reload() {
 onMounted(reload);
 function remove(id: string) {
   if (slots.value.some((row) => row.after === id)) {
-    issue.value = "请先解除其他成员对此会话的依赖";
+    void agentFeedback.tip.warning(tFeedback("teamDependencyError"));
     return;
   }
   slots.value = slots.value.filter((row) => row.sessionId !== id);
@@ -120,12 +117,13 @@ function apply(action: "save" | "pause" | "resume" | "clear" | "discard") {
     if (action === "discard") {
       if (targetProject.value) await props.book.load(targetProject.value, false);
     } else await props.book.change(action);
-    receipt.value =
+    void agentFeedback.tip.success(
       action === "clear"
-        ? "已删除团队，原会话和工作树仍保留"
+        ? tFeedback("teamCleared")
         : action === "discard"
-          ? "已恢复保存的名单"
-          : "团队已更新";
+          ? tFeedback("teamDiscarded")
+          : tFeedback("teamUpdated"),
+    );
     await load();
   });
 }
@@ -159,7 +157,7 @@ function confirm() {
       () => alive && !props.automatic && !props.book.stop.value,
       saved.value?.revision ?? 0,
     );
-    receipt.value = "已受理一轮。请刷新或打开会话核对进展。";
+    void agentFeedback.tip.success(tFeedback("teamTurnAccepted"));
     if (!alive) return;
     await props.onSent(sent);
     await load(true);
@@ -224,15 +222,13 @@ function stop(row: TeamMember) {
       将丢弃未保存的成员、依赖和预算修改，从服务端读取最新团队。
     </p>
     <div v-else data-testid="worktree-team" class="dw-single-form-stack team">
-      <p role="alert" v-if="issue">{{ issue }}</p>
-      <p role="status" v-if="receipt">{{ receipt }}</p>
       <template v-if="!selected">
         <p>
           在任务中心为同一项目选择不同工作树中已保存目标的会话，最多 4 个。可混用 Codex、Antigravity
           和自定义 AI。保存后可在此项目重新打开，团队轮次与会话目标分别计数。
         </p>
-        <p v-if="saved?.unavailable" role="alert">
-          存在不可用的成员。请检查访问权限、会话归档和目标，或删除已保存的团队。
+        <p v-if="saved?.unavailable" class="dw-muted">
+          {{ tFeedback("teamUnavailableHint") }}
         </p>
         <p v-if="!targetProject">请先打开项目或从任务列表加入成员。</p>
         <div class="actions" v-if="saved">
@@ -305,7 +301,7 @@ function stop(row: TeamMember) {
         <p v-if="slots.length">
           可手动推进一轮，或开启在线编排按名单顺序推进。暂停和预算仅约束团队入口，修改名单不重置已用轮次。请在原会话核对结果、确认达标或中断。
         </p>
-        <details v-if="problems.length" open role="alert">
+        <details v-if="problems.length" open>
           <summary>请先在 Git 中处理冲突，再刷新</summary>
           <p v-for="path in problems" :key="path">{{ path }}</p>
         </details>

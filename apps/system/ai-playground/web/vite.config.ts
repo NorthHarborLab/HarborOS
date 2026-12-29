@@ -12,5 +12,9 @@ export default defineConfig({
   base: "./",
   server: { host: "127.0.0.1", port: 5716, strictPort: true, headers: isolationHeaders },
   preview: { host: "127.0.0.1", port: 5716, headers: isolationHeaders },
-  build: { outDir: process.env.APP_OUT_DIR ?? "dist", emptyOutDir: true },
+  build: {
+    outDir: process.env.APP_OUT_DIR ?? "dist",
+    emptyOutDir: true,
+    chunkSizeWarningLimit: 700,
+  },
 });

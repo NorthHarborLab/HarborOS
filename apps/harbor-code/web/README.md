@@ -42,9 +42,9 @@
 
 ## 离线类型检查
 
-共享组件 1.17.4 为就地编辑选区、磁盘冲突和 Git HEAD 对比中的脚本创建[独立内存地址](src/editor/helpers/diffUri.ts)。TypeScript 与 JavaScript 按脚本类型保留扩展名，TSX 和 JSX 沿用相应后缀。重新加载磁盘时先解绑差异视图，再更新原编辑缓冲，避免重复启动和取消同词高亮。两个入口保留原有语法检查、冲突确认及只读限制。
+编辑器为就地编辑选区、磁盘冲突和 Git HEAD 对比中的脚本创建[独立内存地址](src/editor/helpers/diffUri.ts)。TypeScript 与 JavaScript 按脚本类型保留扩展名，TSX 和 JSX 沿用相应后缀。重新加载磁盘时先解绑差异视图，再更新原编辑缓冲，避免重复启动和取消同词高亮。两个入口保留原有语法检查、冲突确认及只读限制。
 
-独立编辑器 1.17.4 和工作台 1.84.3 固定使用共享组件 1.17.4。打开普通 TS、JS 或 Vue 文本文件后，点击状态栏「类型检查关」即可在当前窗口开启，再点一次关闭。默认保留已有语法检查。出现错误或警告时点击问题数跳到当前文件下一处，也可用 F8。可在只读文件上检查，写入仍走原有权限与版本校验。关闭窗口后不保留开关。
+打开普通 TS、JS 或 Vue 文本文件后，点击状态栏「类型检查关」即可在当前窗口开启，再点一次关闭。默认保留已有语法检查。出现错误或警告时点击问题数跳到当前文件下一处，也可用 F8。可在只读文件上检查，写入仍走原有权限与版本校验。关闭窗口后不保留开关。
 
 - [本地语言配置](src/editor/helpers/monacoSetup.ts)使用打包的 TypeScript Worker，对已打开的 TS、JS 缓冲启用语义诊断。未开启项目分析时不读取项目 tsconfig、磁盘依赖或别名，屏蔽缺失模块或声明的部分提示。结果可能与项目构建不同。
 - [Vue 解析](src/editor/helpers/vueScript.ts)使用随包的 Vue 编译器分析单文件组件结构。[脚本服务](src/editor/helpers/scriptService.ts)为当前 Vue 文件顶层内联 js、ts、jsx、tsx 脚本和支持的模板表达式建立独立内存模型。可用点号或 Ctrl+Space 请求补全，诊断映射回原文件。切换标签、停用检查或卸载后释放脚本模型。外链脚本不读取，普通脚本和 setup 的类型不会跨块合并，模板优先使用 setup。详见 [Vue 模板](#vue-模板)。
@@ -109,11 +109,9 @@
 
 ## 开发与验证命令
 
-[共享组件](package.json)直接打包 Vue 和 TypeScript 源文件。两个应用都从本地归档编译，只由各自的 Vite 生成 Worker。独立窗口创建自己的 SDK 客户端，内嵌时复用[工作台](../../harbor-agent/manifest.json)实例，只打开与当前工作区编号和路径均匹配的目录。不同窗口不共享内存或撤销栈，同时保存仍需核对文件版本。
+Harbor Code 在本工程编译 [编辑器源码](src/editor)，由 Vite 生成 Worker。[前端清单](package.json)锁定本地 [桌面 SDK 1.2.0](vendor/harbor-desktop-sdk-1.2.0.tgz)。[Harbor Agent](../../harbor-agent/web/package.json) 单独锁定其内嵌编辑器归档。更新依赖时，分别核对对应工程的清单、归档和锁文件。
 
-更新共享组件时，在 web/dev-editor 执行 `corepack pnpm install --frozen-lockfile`、`corepack pnpm lint`、`corepack pnpm format:check`、`corepack pnpm test` 和 `corepack pnpm build`（含类型检查与打包）。将 .artifacts 下带新版本号的 tgz 复制到两个应用的 vendor，分别更新依赖和锁文件，核对安装内容后独立构建。旧版制品对应的锁文件仍使用原归档。
-
-本工程锁定 `vendor/harbor-desktop-sdk-1.0.199.tgz` 和 `vendor/harbor-dev-editor-1.17.4.tgz`，支持复制到仓库外任意目录独立冻结安装、测试、构建与打包：
+在本应用的 `web/` 目录执行以下命令。
 
 ```bash
 corepack pnpm install --frozen-lockfile

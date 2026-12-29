@@ -1,6 +1,11 @@
 <script setup lang="ts">
-import { desktopLocale } from "@harbor/desktop-sdk";
-import { copyTextToClipboard, clipboardMessage } from "@harbor/desktop-sdk";
+import {
+  EmptyState,
+  clipboardMessage,
+  copyTextToClipboard,
+  desktopLocale,
+  useAppFeedback,
+} from "@harbor/desktop-sdk";
 import type {
   DesktopLocalFileContent,
   DesktopLocalFileEntry,
@@ -37,6 +42,7 @@ import {
   WrapText,
 } from "lucide-vue-next";
 import { computed, nextTick, ref, watch } from "vue";
+import { operationMessage } from "../operationMessages";
 import { resolveFileVisual } from "./fileIcons";
 import { errorMessage, formatBytes } from "./format";
 import { isSupportedArchiveEntry, resolveSudoBulkGuard } from "./bulkOperations";
@@ -89,13 +95,13 @@ const emit = defineEmits<{
   close: [];
   saved: [result: DesktopWriteLocalFileContentResult];
   elevated: [status: DesktopSudoStatus];
-  notify: [message: string, kind: "success" | "error"];
   "open-with": [handler: DesktopMatchedFileHandler];
   "browse-archive": [entry: DesktopLocalFileEntry];
   "extract-archive": [entry: DesktopLocalFileEntry];
   "download-entry": [entry: DesktopLocalFileEntry];
 }>();
 
+const feedback = useAppFeedback();
 const loading = ref(false);
 const saving = ref(false);
 const loadError = ref("");
@@ -307,7 +313,8 @@ async function loadFromDisk(forceSudo?: boolean): Promise<void> {
       emit("close");
       return;
     }
-    loadError.value = errorMessage(error, "读取文件内容失败");
+    loadError.value = errorMessage(error, operationMessage("readContentFailed"));
+    await feedback.notifyError(error, operationMessage("readContentFailed"));
   } finally {
     loading.value = false;
   }
@@ -358,12 +365,10 @@ function revertDraft(): void {
 function formatJsonDraft(minify = false): void {
   const res = formatAndValidateJson(draftText.value, isJsoncAllowed.value);
   if (!res.ok) {
-    emit(
-      "notify",
+    void feedback.tip.error(
       res.line
-        ? `JSON 第 ${res.line} 行 第 ${res.column ?? 1} 列语法错误：${res.error}`
-        : `JSON 语法错误：${res.error}`,
-      "error",
+        ? operationMessage("jsonSyntaxErrorAt", res.line, res.column ?? 1, res.error)
+        : operationMessage("jsonSyntaxError", res.error),
     );
     return;
   }
@@ -373,10 +378,10 @@ function formatJsonDraft(minify = false): void {
 function formatXmlDraft(): void {
   const res = formatAndValidateXml(draftText.value);
   if (!res.ok) {
-    emit(
-      "notify",
-      res.line ? `XML 第 ${res.line} 行语法错误：${res.error}` : `XML 语法错误：${res.error}`,
-      "error",
+    void feedback.tip.error(
+      res.line
+        ? operationMessage("xmlSyntaxErrorAt", res.line, res.error)
+        : operationMessage("xmlSyntaxError", res.error),
     );
     return;
   }
@@ -416,7 +421,7 @@ function onEditorKeydown(event: KeyboardEvent): void {
 async function copyContent(): Promise<void> {
   const text = activeText.value;
   const ok = await copyTextToClipboard(text);
-  if (!ok) window.alert(clipboardMessage("copyFailed"));
+  if (!ok) await feedback.tip.error(clipboardMessage("copyFailed"));
   copied.value = ok;
   if (copyTimer !== undefined) window.clearTimeout(copyTimer);
   if (ok) {
@@ -475,15 +480,15 @@ async function saveFile(withExplicitSudoElevation: boolean): Promise<void> {
       sha256: result.sha256,
     };
     emit("saved", result);
-    emit("notify", `已保存 ${content.name}`, "success");
+    await feedback.tip.success(operationMessage("fileSaved", content.name));
   } catch (error) {
     if (isUserCancelledError(error)) return;
     if (isLocalFileConflictError(error)) {
       conflictDetected.value = true;
-      emit("notify", "保存失败：磁盘文件已被并发修改，请重新加载最新内容", "error");
+      await feedback.tip.error(operationMessage("saveConflict409"));
       return;
     }
-    emit("notify", errorMessage(error, "保存文件失败"), "error");
+    await feedback.notifyError(error, operationMessage("saveFileFailed"));
   } finally {
     saving.value = false;
   }
@@ -499,14 +504,15 @@ async function retryWithExplicitSudo(): Promise<void> {
     await loadFromDisk(true);
   } catch (error) {
     if (!isUserCancelledError(error)) {
-      loadError.value = errorMessage(error, "Sudo 提权预览失败");
+      loadError.value = errorMessage(error, operationMessage("sudoPreviewFailed"));
+      await feedback.notifyError(error, operationMessage("sudoPreviewFailed"));
     }
   }
 }
 
 async function reloadAfterConflict(): Promise<void> {
   await loadFromDisk(props.sudoMode || elevatedForSave.value);
-  emit("notify", "已重新加载磁盘最新文件内容", "success");
+  await feedback.tip.success(operationMessage("reloadedLatestContent"));
 }
 
 function handleModalConfirm(): void {
@@ -623,23 +629,28 @@ function handleModalConfirm(): void {
       </div>
 
       <div v-else-if="loadError" class="lf-preview-empty">
-        <p style="margin: 0 0 10px; color: var(--danger)">{{ loadError }}</p>
-        <div class="lf-inline-row">
-          <button
-            v-if="allowSudo && !sudoMode && !elevatedForSave"
-            type="button"
-            class="lf-btn primary"
-            data-testid="local-file-preview-sudo-retry"
-            @click="retryWithExplicitSudo"
-          >
-            <Shield :size="14" />
-            以 Sudo 提权预览
-          </button>
-          <button type="button" class="lf-btn" @click="loadFromDisk()">
-            <RefreshCw :size="14" />
-            重试
-          </button>
-        </div>
+        <EmptyState
+          icon="lucide:file-x"
+          :title="operationMessage('previewUnavailableTitle')"
+          :description="loadError"
+        >
+          <template #action>
+            <button
+              v-if="allowSudo && !sudoMode && !elevatedForSave"
+              type="button"
+              class="lf-btn primary"
+              data-testid="local-file-preview-sudo-retry"
+              @click="retryWithExplicitSudo"
+            >
+              <Shield :size="14" />
+              以 Sudo 提权预览
+            </button>
+            <button type="button" class="lf-btn" @click="loadFromDisk()">
+              <RefreshCw :size="14" />
+              重试
+            </button>
+          </template>
+        </EmptyState>
       </div>
 
       <!-- Pure Image / Audio / Video Streaming Preview -->
@@ -729,23 +740,10 @@ function handleModalConfirm(): void {
           </div>
         </div>
 
-        <!-- 409 Concurrent Conflict Banner -->
-        <div v-if="conflictDetected" class="lf-banner danger" role="alert">
-          <AlertTriangle :size="14" />
-          <span>
-            保存冲突 (409)：该文件在磁盘上已被其他进程更新，系统已阻止覆盖以保护磁盘数据。
-          </span>
-          <button type="button" class="lf-btn" @click="reloadAfterConflict">
-            <RefreshCw :size="13" />
-            重新加载磁盘最新内容
-          </button>
-        </div>
-
-        <!-- Truncated Large File Protection Banner -->
-        <div v-if="fileData.truncated" class="lf-banner info" role="status">
-          <AlertTriangle :size="14" />
-          <span>文件较大，仅预览前 1 MB 内容，在线编辑已禁用以保护原文件完整性</span>
-        </div>
+        <!-- Truncated Large File Metadata Note -->
+        <p v-if="fileData.truncated" class="lf-meta-note">
+          {{ operationMessage("previewTruncatedNote") }}
+        </p>
 
         <!-- Binary File Summary Card -->
         <div v-if="fileData.isBinary" class="lf-binary-card">
@@ -798,7 +796,9 @@ function handleModalConfirm(): void {
             <dd>{{ entry?.contentType || visual.label }}</dd>
             <dt>文件大小</dt>
             <dd class="lf-num">
-              {{ formatBytes(fileData.sizeBytes) }}（{{ fileData.sizeBytes.toLocaleString(desktopLocale) }}
+              {{ formatBytes(fileData.sizeBytes) }}（{{
+                fileData.sizeBytes.toLocaleString(desktopLocale)
+              }}
               字节）
             </dd>
             <dt>POSIX 权限</dt>
@@ -952,6 +952,16 @@ function handleModalConfirm(): void {
 
             <!-- Formatters & Utility Controls -->
             <div class="lf-inline-row">
+              <button
+                v-if="conflictDetected"
+                type="button"
+                class="lf-btn"
+                @click="reloadAfterConflict"
+              >
+                <RefreshCw :size="13" />
+                {{ operationMessage("reloadLatestFromDisk") }}
+              </button>
+
               <template v-if="editing && isJsonFamily">
                 <button
                   type="button"

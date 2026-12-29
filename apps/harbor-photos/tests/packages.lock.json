@@ -37,26 +37,26 @@
       },
       "Harbor.AppSdk": {
         "type": "Transitive",
-        "resolved": "0.2.0-dev.5",
-        "contentHash": "BHF2szVUum4E7gjxp2iLdKMDyQnqvLi5szU6YST3cbBv2Rf9nCavXkj1bTrpMeC+hQRwuQncIFzNx0CMHZGJ3A=="
+        "resolved": "0.3.0",
+        "contentHash": "4iYtB0SN5ie/HflWzSOn9LL/cSQBRP4X1kq9UlHX9/3okrXZ8DpKyFtWtdmw5iAYfkj6ax0+mHpcvYq8eb7SZw=="
       },
       "Harbor.Inference": {
         "type": "Transitive",
-        "resolved": "0.1.0-dev.3",
-        "contentHash": "X5hy0pS6N9+Nv2M6PawyyQegXeENX/70cbplH5cHr1iTMVrdM/pLq8vYgP1aqIVkAN4k4b8VOtScZYdAxZAEXA=="
+        "resolved": "0.2.0",
+        "contentHash": "fyye0DXnCXQkZPdfwHPELregzymzOPjz7h1cTVtEO9DmCspVlW7I7rEFXi74w/Weaaa24PdigAfuTD7mwtDWOg=="
       },
       "Harbor.Sqlite": {
         "type": "Transitive",
-        "resolved": "0.2.0-dev.2",
-        "contentHash": "PNIZ5X0sBmaOD944O1o0mVlGi/DKqwFOsyiOZhwyOzVXZ4iXlgp9QoB6qdbvbz6B5l/N9jWK6sJACy8wOj6wsA==",
+        "resolved": "0.3.0",
+        "contentHash": "NKhmHrjjnlU3ou+0TtGNqEgpd1WVK4VLyxZqNqigPfCpH4bLJ2RcPI9OPLFfRJDUJLrx62Zx1ipttBXHvYTphQ==",
         "dependencies": {
           "Microsoft.Data.Sqlite": "11.0.1"
         }
       },
       "Harbor.Vector": {
         "type": "Transitive",
-        "resolved": "0.1.0-dev.2",
-        "contentHash": "6fna31UO9y10CEUjICsOMf4vmwQjlD3oFFFgPjlxZKAp+siuV4TFb2eLMADb81j3rxOXHLtgtQiDhy/XVuKm6g=="
+        "resolved": "0.2.0",
+        "contentHash": "cVKDR44vbSIu9OhmdCzsqzyk8EkqjLRtTwA5blQvn9QHdKsyrr8+s32znLpUsQo9dP9Qw4ZS9A6xRFC0ltaPkQ=="
       },
       "Microsoft.CodeCoverage": {
         "type": "Transitive",
@@ -172,10 +172,10 @@
       "harbor-photos-server": {
         "type": "Project",
         "dependencies": {
-          "Harbor.AppSdk": "[0.2.0-dev.5, )",
-          "Harbor.Inference": "[0.1.0-dev.3, )",
-          "Harbor.Sqlite": "[0.2.0-dev.2, )",
-          "Harbor.Vector": "[0.1.0-dev.2, )"
+          "Harbor.AppSdk": "[0.3.0, )",
+          "Harbor.Inference": "[0.2.0, )",
+          "Harbor.Sqlite": "[0.3.0, )",
+          "Harbor.Vector": "[0.2.0, )"
         }
       }
     },

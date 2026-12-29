@@ -609,7 +609,7 @@ input[type="radio"] {
 }
 
 /* Rule Editor Live Summary & Collapsible Raw Syntax */
-.hf-live-summary-banner {
+.hf-live-summary-card {
   display: flex;
   align-items: flex-start;
   gap: 10px;
@@ -620,7 +620,7 @@ input[type="radio"] {
   color: var(--accent-text);
 }
 
-.hf-live-summary-banner > svg {
+.hf-live-summary-card > svg {
   flex: none;
   margin-top: 3px;
 }
@@ -713,7 +713,7 @@ input[type="radio"] {
   font-size: 12px;
 }
 
-.hf-alert-banner {
+.hf-callout-card {
   display: flex;
   align-items: flex-start;
   gap: 10px;
@@ -724,30 +724,30 @@ input[type="radio"] {
   border: 1px solid var(--border);
 }
 
-.hf-alert-banner > svg {
+.hf-callout-card > svg {
   flex: none;
   margin-top: 2px;
 }
 
-.hf-alert-banner.danger {
+.hf-callout-card.danger {
   color: var(--danger);
   background: var(--danger-soft);
   border-color: color-mix(in srgb, var(--danger) 32%, var(--border));
 }
 
-.hf-alert-banner.warning {
+.hf-callout-card.warning {
   color: var(--warning);
   background: var(--warning-soft);
   border-color: color-mix(in srgb, var(--warning) 32%, var(--border));
 }
 
-.hf-alert-banner.success {
+.hf-callout-card.success {
   color: var(--success);
   background: var(--success-soft);
   border-color: color-mix(in srgb, var(--success) 30%, var(--border));
 }
 
-.hf-alert-banner.info {
+.hf-callout-card.info {
   color: var(--info);
   background: var(--info-soft);
   border-color: color-mix(in srgb, var(--info) 30%, var(--border));
@@ -1003,14 +1003,25 @@ input[type="radio"] {
   color: var(--accent-text);
 }
 .fw-protection {
-  padding-left: 16px;
-  flex: none;
-  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.fw-protection.is-collapsed {
+  justify-content: center;
+  padding: 0;
 }
 .fw-main {
   display: flex;
   flex: 1;
   min-width: 0;
+  min-height: 0;
   flex-direction: column;
 }
 .fw-line,

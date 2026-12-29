@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, watch, onBeforeUnmount, ref } from "vue";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import { agentFeedback, tFeedback } from "../agentFeedback";
 import {
   previewDebug,
   debugSource,
@@ -60,7 +61,8 @@ async function preview() {
     if (sources !== props.debugSources) throw Error("编辑器已变化，请重新预览");
     if (!closed && !props.dirty) emit("preview", launch);
   } catch (reason) {
-    error.value = reason instanceof Error ? reason.message : "无法预览，请检查入口和读取权限";
+    error.value = reason instanceof Error ? reason.message : tFeedback("debugPreviewFailed");
+    void agentFeedback.tip.error(error.value);
   } finally {
     busy.value = false;
   }
@@ -145,9 +147,7 @@ async function preview() {
       <p class="dw-modal-lead" v-else>
         支持 Python、JavaScript、可擦除类型的 TypeScript 及 C/C++ 源文件。
       </p>
-      <p v-if="dirty || error" role="alert" class="dw-field-error">
-        {{ dirty ? "请先保存编辑器中的修改" : error }}
-      </p>
+      <p v-if="dirty" class="dw-field-hint">{{ tFeedback("saveEditorFirst") }}</p>
     </div>
   </FormModal>
 </template>

@@ -1,7 +1,12 @@
-import type { StorageBatchOperation, StorageService, StorageStatus } from "@harbor/desktop-sdk";
-import { createClientId } from "./clientId";
+import type {
+  AppFeedbackController,
+  StorageBatchOperation,
+  StorageService,
+  StorageStatus,
+} from "@harbor/desktop-sdk";
 import { ref } from "vue";
 import { errorMessage } from "./api";
+import { createClientId } from "./clientId";
 import {
   CONVERSATION_META_PREFIX,
   historyChunkKey,
@@ -12,19 +17,29 @@ import {
   type StoredConversation,
 } from "./definitions/conversationHistory";
 import { AI_TEST_DEFINITIONS } from "./definitions/testTypes";
+import { t } from "./i18n";
 
-export function useConversationHistory(storage: StorageService) {
+export function useConversationHistory(storage: StorageService, feedback?: AppFeedbackController) {
   const items = ref<ConversationHistorySummary[]>([]);
   const loading = ref(false);
   const saving = ref(false);
   const error = ref("");
   const status = ref<StorageStatus>();
+  let ephemeralWarned = false;
 
   async function refresh(): Promise<void> {
     loading.value = true;
     error.value = "";
     try {
       status.value = await storage.status();
+      if (status.value?.persistent === false && !ephemeralWarned) {
+        ephemeralWarned = true;
+        void feedback?.tip.warning(
+          status.value.reason
+            ? t("history.ephemeralWithReason", { reason: status.value.reason })
+            : t("history.ephemeral"),
+        );
+      }
       const result: ConversationHistorySummary[] = [];
       let cursor: string | undefined;
       do {
@@ -40,6 +55,7 @@ export function useConversationHistory(storage: StorageService) {
     } catch (reason) {
       items.value = [];
       error.value = errorMessage(reason);
+      void feedback?.notifyError(reason, t("history.loadFailed"));
       throw reason;
     } finally {
       loading.value = false;
@@ -79,7 +95,9 @@ export function useConversationHistory(storage: StorageService) {
       ];
       return summary;
     } catch (reason) {
-      error.value = `历史保存失败，当前会话可继续：${errorMessage(reason)}`;
+      const message = t("history.saveFailedContinue", { message: errorMessage(reason) });
+      error.value = message;
+      void feedback?.tip.warning(message);
       throw reason;
     } finally {
       saving.value = false;
@@ -96,10 +114,11 @@ export function useConversationHistory(storage: StorageService) {
         ),
       );
       if (entries.some((entry) => !entry || typeof entry.value !== "string"))
-        throw new Error("本机历史记录不完整");
+        throw new Error(t("history.incompleteRecord"));
       return parseStoredConversation(entries.map((entry) => entry!.value));
     } catch (reason) {
       error.value = errorMessage(reason);
+      void feedback?.notifyError(reason, t("history.loadFailed"));
       throw reason;
     } finally {
       loading.value = false;
@@ -113,6 +132,7 @@ export function useConversationHistory(storage: StorageService) {
       items.value = items.value.filter((item) => item.storageId !== summary.storageId);
     } catch (reason) {
       error.value = errorMessage(reason);
+      void feedback?.notifyError(reason, t("history.removeFailed"));
       throw reason;
     }
   }

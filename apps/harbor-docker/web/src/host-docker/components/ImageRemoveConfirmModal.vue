@@ -2,7 +2,6 @@
 import { t } from "../i18n";
 import type { DesktopHostDockerImageItem } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { AlertTriangle } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { formatBytes } from "../helpers";
 
@@ -65,14 +64,11 @@ function handleConfirm(): void {
         <span class="hd-muted hd-num">（{{ formatBytes(image.sizeBytes) }}）</span>。
       </p>
 
-      <div v-if="image.containersCount > 0" class="hd-alert warning" role="alert">
-        <AlertTriangle :size="16" />
-        <span class="hd-num">
-          {{ t("当前仍有") }}
-          <strong>{{ image.containersCount }}</strong>
-          {{ t("个容器关联该镜像。若未勾选强制移除，Docker 守护进程可能会拒绝删除。") }}
-        </span>
-      </div>
+      <p v-if="image.containersCount > 0" class="hd-field-hint hd-num" style="margin: 0">
+        {{ t("当前仍有") }}
+        <strong>{{ image.containersCount }}</strong>
+        {{ t("个容器关联该镜像。若未勾选强制移除，Docker 守护进程可能会拒绝删除。") }}
+      </p>
 
       <label class="square-switch-row">
         <input v-model="forceRemove" type="checkbox" class="square-switch-input" />

@@ -10,10 +10,6 @@ import {
   UserRound,
 } from "lucide-vue-next";
 import { computed } from "vue";
-import type { GovernanceAccess, GovernanceKind } from "../definitions/governance";
-import type { PersonAction } from "../definitions/permissions";
-import type { LookupItem, PersonRow } from "../definitions/types";
-import { rowActions, type MoreAction } from "../definitions/rowActions";
 import {
   fieldText,
   formatUidGid,
@@ -25,6 +21,11 @@ import {
   userName,
   userStatus,
 } from "../definitions/format";
+import type { GovernanceAccess, GovernanceKind } from "../definitions/governance";
+import type { PersonAction } from "../definitions/permissions";
+import { rowActions, type MoreAction } from "../definitions/rowActions";
+import type { LookupItem, PersonRow } from "../definitions/types";
+import { t } from "../i18n";
 import RowMoreActionsMenu from "./RowMoreActionsMenu.vue";
 
 const props = defineProps<{
@@ -43,19 +44,22 @@ const identity = computed(() => formatUidGid(props.user));
 const rolesLabel = computed(() => roleSummary(props.user.roleIds, props.canReadRoles));
 const roleNames = computed(() => new Map(props.roles.map((role) => [role.id, role.name])));
 function privilege(value: boolean | undefined, enabled: string, disabled: string) {
-  if (value === undefined) return "无查看权限";
+  if (value === undefined) return t("noViewPermission");
   return value ? enabled : disabled;
 }
-const profile = [
-  { key: "username", label: "用户名", style: "mono" },
-  { key: "displayName", label: "显示名称", style: "" },
-  { key: "email", label: "邮箱", style: "" },
-  { key: "phoneNumber", label: "手机号", style: "tabular-value" },
-  { key: "birthday", label: "生日", style: "tabular-value" },
-] as const;
+const profile = computed(
+  () =>
+    [
+      { key: "username", label: t("fieldUsername"), style: "mono" },
+      { key: "displayName", label: t("fieldDisplayName"), style: "" },
+      { key: "email", label: t("fieldEmail"), style: "" },
+      { key: "phoneNumber", label: t("fieldPhone"), style: "tabular-value" },
+      { key: "birthday", label: t("fieldBirthday"), style: "tabular-value" },
+    ] as const,
+);
 </script>
 <template>
-  <section class="user-detail-pane" aria-label="用户档案">
+  <section class="user-detail-pane" :aria-label="t('userProfileAria')">
     <header class="user-hero-card">
       <div class="user-identity">
         <span
@@ -73,12 +77,14 @@ const profile = [
               :value="userStatus(user)"
             />
             <span v-if="root" class="linux-pill root">root</span>
-            <span v-if="user.isSuperAdmin" class="linux-pill super-admin">超级管理员</span>
+            <span v-if="user.isSuperAdmin" class="linux-pill super-admin">{{
+              t("superAdminFull")
+            }}</span>
             <span v-if="user.allowSudo" class="linux-pill sudo">Sudo</span>
           </div>
           <div class="hero-line hero-meta tabular-value">
             <code v-if="user.username !== undefined">@{{ user.username }}</code>
-            <span v-else>用户名无查看权限</span>
+            <span v-else>{{ t("usernameHidden") }}</span>
             <code
               v-if="
                 user.linuxUid !== undefined && user.linuxGid !== undefined && user.linuxUid >= 0
@@ -86,7 +92,8 @@ const profile = [
               >UID:GID {{ identity }}</code
             >
             <span v-if="user.lastLoginAt !== undefined"
-              >{{ user.lastLoginAt ? "上次登录 " : "" }}{{ loginTime(user.lastLoginAt) }}</span
+              >{{ user.lastLoginAt ? t("lastLoginPrefix") : ""
+              }}{{ loginTime(user.lastLoginAt) }}</span
             >
           </div>
         </div>
@@ -95,7 +102,7 @@ const profile = [
         v-if="available.edit || available.toggle || available.more.length"
         class="user-hero-actions"
         role="group"
-        aria-label="用户操作"
+        :aria-label="t('userActionsAria')"
       >
         <button
           v-if="available.edit"
@@ -104,7 +111,7 @@ const profile = [
           :disabled="busy"
           @click="$emit('edit')"
         >
-          编辑
+          {{ t("edit") }}
         </button>
         <button
           v-if="available.toggle"
@@ -113,7 +120,7 @@ const profile = [
           :disabled="busy"
           @click="$emit('toggle')"
         >
-          {{ user.isActive ? "停用" : "启用" }}
+          {{ user.isActive ? t("disable") : t("enable") }}
         </button>
         <RowMoreActionsMenu
           v-if="available.more.length"
@@ -126,7 +133,7 @@ const profile = [
     </header>
     <div class="user-bento-grid">
       <section>
-        <h3><UserRound :size="14" />基本资料与联系方式</h3>
+        <h3><UserRound :size="14" />{{ t("basicAndContactSection") }}</h3>
         <dl>
           <div v-for="item in profile" :key="item.key">
             <dt>{{ item.label }}</dt>
@@ -137,7 +144,7 @@ const profile = [
         </dl>
       </section>
       <section>
-        <h3><Terminal :size="14" />宿主机 Linux 账号</h3>
+        <h3><Terminal :size="14" />{{ t("hostLinuxSection") }}</h3>
         <dl>
           <div>
             <dt>UID : GID</dt>
@@ -149,20 +156,22 @@ const profile = [
             </dd>
           </div>
           <div>
-            <dt>主目录</dt>
+            <dt>{{ t("homeDirectoryLabel") }}</dt>
             <dd class="mono" :class="{ 'empty-value': user.homeDirectory === undefined }">
               {{ fieldText(user.homeDirectory) }}
             </dd>
           </div>
           <div>
-            <dt>登录 Shell</dt>
+            <dt>{{ t("loginShellLabel") }}</dt>
             <dd class="mono" :class="{ 'empty-value': user.loginShell === undefined }">
               {{ fieldText(user.loginShell) }}
             </dd>
           </div>
           <div>
-            <dt>宿主机用户组</dt>
-            <dd v-if="user.linuxGroups === undefined" class="empty-value">无查看权限</dd>
+            <dt>{{ t("linuxGroupsLabel") }}</dt>
+            <dd v-if="user.linuxGroups === undefined" class="empty-value">
+              {{ t("noViewPermission") }}
+            </dd>
             <dd v-else-if="!user.linuxGroups.length">—</dd>
             <dd v-else class="linux-pill-list">
               <span v-for="group in user.linuxGroups" :key="group" class="linux-pill neutral">{{
@@ -173,36 +182,36 @@ const profile = [
         </dl>
       </section>
       <section>
-        <h3><ShieldCheck :size="14" />可用软件与访问控制</h3>
+        <h3><ShieldCheck :size="14" />{{ t("appsAndAccessSection") }}</h3>
         <dl>
           <div>
-            <dt>已授权软件</dt>
+            <dt>{{ t("authorizedAppsLabel") }}</dt>
             <dd v-if="rolesLabel" class="empty-value">{{ rolesLabel }}</dd>
             <dd v-else class="linux-pill-list">
               <span v-for="id in user.roleIds" :key="id" class="linux-pill role">{{
-                roleNames.get(id) || "名称不可用"
+                roleNames.get(id) || t("nameUnavailable")
               }}</span>
             </dd>
           </div>
           <div>
-            <dt>工作台特权</dt>
+            <dt>{{ t("workbenchPrivilegesLabel") }}</dt>
             <dd class="privileges">
               <span
-                >超级管理员
+                >{{ t("superAdminFull") }}
                 <strong :class="{ 'empty-value': user.isSuperAdmin === undefined }">{{
-                  privilege(user.isSuperAdmin, "已开启", "未开启")
+                  privilege(user.isSuperAdmin, t("enabledStatus"), t("disabledStatus"))
                 }}</strong></span
               >
               <span
-                >Sudo 提权
+                >{{ t("sudoPrivilegeLabel") }}
                 <strong :class="{ 'empty-value': user.allowSudo === undefined }">{{
-                  privilege(user.allowSudo, "允许", "未授权")
+                  privilege(user.allowSudo, t("allowedStatus"), t("unauthorizedStatus"))
                 }}</strong></span
               >
             </dd>
           </div>
           <div>
-            <dt>并发会话策略</dt>
+            <dt>{{ t("concurrentSessionPolicyLabel") }}</dt>
             <dd
               class="tabular-value"
               :class="{ 'empty-value': user.allowMultipleSessions === undefined }"
@@ -213,16 +222,16 @@ const profile = [
         </dl>
       </section>
       <section>
-        <h3><KeyRound :size="14" />登录活动与安全治理</h3>
+        <h3><KeyRound :size="14" />{{ t("loginActivitySection") }}</h3>
         <dl>
           <div>
-            <dt>上次登录时间</dt>
+            <dt>{{ t("lastLoginTimeLabel") }}</dt>
             <dd class="tabular-value" :class="{ 'empty-value': user.lastLoginAt === undefined }">
               {{ loginTime(user.lastLoginAt) }}
             </dd>
           </div>
           <div>
-            <dt>上次登录 IP</dt>
+            <dt>{{ t("lastLoginIpLabel") }}</dt>
             <dd
               class="mono tabular-value"
               :class="{ 'empty-value': user.lastLoginIp === undefined }"
@@ -239,7 +248,7 @@ const profile = [
             :disabled="busy"
             @click="$emit('select', 'sessions')"
           >
-            <Monitor :size="14" />查看用户会话
+            <Monitor :size="14" />{{ t("viewUserSessions") }}
           </button>
           <button
             v-if="access.devices.read"
@@ -248,7 +257,7 @@ const profile = [
             :disabled="busy"
             @click="$emit('select', 'devices')"
           >
-            <LaptopMinimalCheck :size="14" />查看信任设备
+            <LaptopMinimalCheck :size="14" />{{ t("viewTrustedDevices") }}
           </button>
         </div>
       </section>
@@ -268,19 +277,6 @@ const profile = [
   font-size: 13px;
   line-height: 20px;
   overflow-wrap: anywhere;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .user-detail-pane {
-    animation: reveal 120ms ease-out;
-  }
-}
-@keyframes reveal {
-  from {
-    opacity: 0.55;
-  }
-  to {
-    opacity: 1;
-  }
 }
 .user-hero-card,
 .user-bento-grid > section {

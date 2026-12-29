@@ -1,11 +1,16 @@
 <script setup lang="ts">
-import { copyTextToClipboard, clipboardMessage } from "@harbor/desktop-sdk";
-import type {
-  DesktopHostServiceDetail,
-  DesktopHostServiceItem,
-  DesktopHostServiceLogs,
+import { operationMessage } from "../operationMessages";
+import {
+  AppLoadingState,
+  AppPageTransition,
+  clipboardMessage,
+  copyTextToClipboard,
+  FormModal,
+  type AppFeedbackController,
+  type DesktopHostServiceDetail,
+  type DesktopHostServiceItem,
+  type DesktopHostServiceLogs,
 } from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { Check, Copy, FileCode2, Info, RefreshCw, Search, Terminal } from "lucide-vue-next";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import {
@@ -33,6 +38,7 @@ const props = defineProps<{
   logsLoading: boolean;
   logLines: number;
   logSearch: string;
+  feedback: AppFeedbackController;
 }>();
 
 const emit = defineEmits<{
@@ -86,16 +92,18 @@ async function copyUnitFile(): Promise<void> {
   if (!content) return;
   try {
     if (!(await copyTextToClipboard(content))) {
-      window.alert(clipboardMessage("copyFailed"));
+      await props.feedback.tip.error(clipboardMessage("copyFailed"));
       return;
     }
     copied.value = true;
+    void props.feedback.tip.success(operationMessage("copiedUnitConfig"));
     if (copyTimer !== undefined) window.clearTimeout(copyTimer);
     copyTimer = window.setTimeout(() => {
       copied.value = false;
     }, 1800);
   } catch {
     copied.value = false;
+    await props.feedback.tip.error(clipboardMessage("copyFailed"));
   }
 }
 
@@ -177,178 +185,178 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
-      <section v-if="activeTab === 'overview'" class="hs-tab-panel">
-        <div v-if="detailLoading && !detail" class="hs-empty-panel">正在读取服务运行状态…</div>
-        <div v-else-if="effectiveService" class="hs-overview-grid">
-          <div class="hs-kv-card">
-            <span class="hs-kv-label">服务单元 (Unit)</span>
-            <strong class="hs-mono">{{ effectiveService.unitName }}</strong>
-          </div>
-          <div class="hs-kv-card">
-            <span class="hs-kv-label">运行状态 (Active / Sub)</span>
-            <div>
-              <span
-                class="hs-status-pill"
-                :data-tone="
-                  classifyServiceRuntimeTone(
-                    effectiveService.activeState,
-                    effectiveService.subState,
-                  )
-                "
-              >
+      <AppPageTransition :page-key="activeTab" direction="horizontal">
+        <section v-if="activeTab === 'overview'" class="hs-tab-panel">
+          <AppLoadingState v-if="detailLoading && !detail" />
+          <div v-else-if="effectiveService" class="hs-overview-grid">
+            <div class="hs-kv-card">
+              <span class="hs-kv-label">服务单元 (Unit)</span>
+              <strong class="hs-mono">{{ effectiveService.unitName }}</strong>
+            </div>
+            <div class="hs-kv-card">
+              <span class="hs-kv-label">运行状态 (Active / Sub)</span>
+              <div>
+                <span
+                  class="hs-status-pill"
+                  :data-tone="
+                    classifyServiceRuntimeTone(
+                      effectiveService.activeState,
+                      effectiveService.subState,
+                    )
+                  "
+                >
+                  {{
+                    formatServiceRuntimeLabel(
+                      effectiveService.activeState,
+                      effectiveService.subState,
+                    )
+                  }}
+                </span>
+              </div>
+            </div>
+            <div class="hs-kv-card">
+              <span class="hs-kv-label">开机自启 (UnitFileState)</span>
+              <div>
+                <span
+                  class="hs-status-pill"
+                  :data-tone="classifyUnitFileTone(effectiveService.unitFileState)"
+                >
+                  {{ formatUnitFileLabel(effectiveService.unitFileState) }}
+                </span>
+              </div>
+            </div>
+            <div class="hs-kv-card">
+              <span class="hs-kv-label">加载状态 (LoadState)</span>
+              <strong class="hs-mono">{{ effectiveService.loadState || "—" }}</strong>
+            </div>
+            <div class="hs-kv-card">
+              <span class="hs-kv-label">主进程 PID (MainPID)</span>
+              <strong class="hs-mono hs-num">
+                {{ effectiveService.mainPid > 0 ? effectiveService.mainPid : "—" }}
+              </strong>
+            </div>
+            <div class="hs-kv-card">
+              <span class="hs-kv-label">当前内存占用 (Memory)</span>
+              <strong class="hs-num">{{
+                formatBytes(resolveServiceMemoryBytes(effectiveService))
+              }}</strong>
+            </div>
+            <div class="hs-kv-card">
+              <span class="hs-kv-label">实时 CPU 使用率 / 累计时间</span>
+              <strong class="hs-num">
+                {{ formatCpuPercent(effectiveService.cpuUsagePercent) }} ·
+                {{ formatCpuTimeMs(detail?.cpuTimeMs) }}
+              </strong>
+            </div>
+            <div class="hs-kv-card">
+              <span class="hs-kv-label">最近退出码 (ExecMainStatus)</span>
+              <strong class="hs-mono hs-num">
                 {{
-                  formatServiceRuntimeLabel(effectiveService.activeState, effectiveService.subState)
+                  detail?.execMainStatus !== null && detail?.execMainStatus !== undefined
+                    ? detail.execMainStatus
+                    : "—"
                 }}
-              </span>
+              </strong>
+            </div>
+            <div class="hs-kv-card hs-span-2">
+              <span class="hs-kv-label">活跃起始时间 (ActiveEnterTimestamp)</span>
+              <strong class="hs-num">{{ formatDateTime(effectiveService.activeSince) }}</strong>
+            </div>
+            <div class="hs-kv-card hs-span-2">
+              <span class="hs-kv-label">Unit 文件路径 (FragmentPath)</span>
+              <strong class="hs-mono hs-break">{{ detail?.fragmentPath || "—" }}</strong>
+            </div>
+            <div class="hs-kv-card hs-span-2">
+              <span class="hs-kv-label">服务描述</span>
+              <strong>{{
+                effectiveService.description || effectiveService.displayName || "—"
+              }}</strong>
             </div>
           </div>
-          <div class="hs-kv-card">
-            <span class="hs-kv-label">开机自启 (UnitFileState)</span>
-            <div>
-              <span
-                class="hs-status-pill"
-                :data-tone="classifyUnitFileTone(effectiveService.unitFileState)"
-              >
-                {{ formatUnitFileLabel(effectiveService.unitFileState) }}
-              </span>
-            </div>
-          </div>
-          <div class="hs-kv-card">
-            <span class="hs-kv-label">加载状态 (LoadState)</span>
-            <strong class="hs-mono">{{ effectiveService.loadState || "—" }}</strong>
-          </div>
-          <div class="hs-kv-card">
-            <span class="hs-kv-label">主进程 PID (MainPID)</span>
-            <strong class="hs-mono hs-num">
-              {{ effectiveService.mainPid > 0 ? effectiveService.mainPid : "—" }}
-            </strong>
-          </div>
-          <div class="hs-kv-card">
-            <span class="hs-kv-label">当前内存占用 (Memory)</span>
-            <strong class="hs-num">{{
-              formatBytes(resolveServiceMemoryBytes(effectiveService))
-            }}</strong>
-          </div>
-          <div class="hs-kv-card">
-            <span class="hs-kv-label">实时 CPU 使用率 / 累计时间</span>
-            <strong class="hs-num">
-              {{ formatCpuPercent(effectiveService.cpuUsagePercent) }} ·
-              {{ formatCpuTimeMs(detail?.cpuTimeMs) }}
-            </strong>
-          </div>
-          <div class="hs-kv-card">
-            <span class="hs-kv-label">最近退出码 (ExecMainStatus)</span>
-            <strong class="hs-mono hs-num">
-              {{
-                detail?.execMainStatus !== null && detail?.execMainStatus !== undefined
-                  ? detail.execMainStatus
-                  : "—"
-              }}
-            </strong>
-          </div>
-          <div class="hs-kv-card hs-span-2">
-            <span class="hs-kv-label">活跃起始时间 (ActiveEnterTimestamp)</span>
-            <strong class="hs-num">{{ formatDateTime(effectiveService.activeSince) }}</strong>
-          </div>
-          <div class="hs-kv-card hs-span-2">
-            <span class="hs-kv-label">Unit 文件路径 (FragmentPath)</span>
-            <strong class="hs-mono hs-break">{{ detail?.fragmentPath || "—" }}</strong>
-          </div>
-          <div class="hs-kv-card hs-span-2">
-            <span class="hs-kv-label">服务描述</span>
-            <strong>{{
-              effectiveService.description || effectiveService.displayName || "—"
-            }}</strong>
-          </div>
-        </div>
-      </section>
+        </section>
 
-      <section v-else-if="activeTab === 'logs'" class="hs-tab-panel hs-log-panel">
-        <div class="hs-log-toolbar">
-          <div class="hs-seg-group" role="group" aria-label="日志行数">
-            <button
-              v-for="count in lineOptions"
-              :key="count"
-              type="button"
-              class="hs-seg-btn hs-num"
-              :class="{ active: localLines === count }"
-              @click="selectLineCount(count)"
-            >
-              最近 {{ count }} 行
+        <section v-else-if="activeTab === 'logs'" class="hs-tab-panel hs-log-panel">
+          <div class="hs-log-toolbar">
+            <div class="hs-seg-group" role="group" aria-label="日志行数">
+              <button
+                v-for="count in lineOptions"
+                :key="count"
+                type="button"
+                class="hs-seg-btn hs-num"
+                :class="{ active: localLines === count }"
+                @click="selectLineCount(count)"
+              >
+                最近 {{ count }} 行
+              </button>
+            </div>
+
+            <form class="hs-search-form" role="search" @submit.prevent="submitLogFilter">
+              <Search :size="14" aria-hidden="true" />
+              <input
+                v-model="localSearch"
+                type="search"
+                placeholder="按关键字筛选日志并回车…"
+                aria-label="筛选服务日志"
+              />
+            </form>
+
+            <button type="button" class="button" :disabled="logsLoading" @click="submitLogFilter">
+              <RefreshCw :size="14" :class="{ 'hs-spin': logsLoading }" />
+              刷新
             </button>
           </div>
 
-          <form class="hs-search-form" role="search" @submit.prevent="submitLogFilter">
-            <Search :size="14" aria-hidden="true" />
-            <input
-              v-model="localSearch"
-              type="search"
-              placeholder="按关键字筛选日志并回车…"
-              aria-label="筛选服务日志"
-            />
-          </form>
-
-          <button type="button" class="button" :disabled="logsLoading" @click="submitLogFilter">
-            <RefreshCw :size="14" :class="{ 'hs-spin': logsLoading }" />
-            刷新
-          </button>
-        </div>
-
-        <div v-if="logs?.notice" class="hs-alert-banner info">
-          <Info :size="14" />
-          <span>{{ logs.notice }}</span>
-        </div>
-
-        <div class="hs-log-viewport">
-          <div v-if="logsLoading && !logs?.items.length" class="hs-empty-panel">
-            正在读取 journalctl 日志…
-          </div>
-          <div v-else-if="!logs?.items.length" class="hs-empty-panel">
-            当前筛选条件下暂无 journalctl 日志记录
-          </div>
-          <div v-else class="hs-log-list">
-            <div v-for="(entry, idx) in logs.items" :key="idx" class="hs-log-row">
-              <span class="hs-log-time hs-num">{{ formatDateTime(entry.timestamp) }}</span>
-              <span class="hs-log-prio" :data-tone="classifyLogPriority(entry.priority).tone">
-                {{ classifyLogPriority(entry.priority).label }}
-              </span>
-              <span class="hs-log-pid hs-num">
-                {{ entry.pid !== null ? `[${entry.pid}]` : "" }}
-              </span>
-              <span class="hs-log-msg">{{ entry.message }}</span>
+          <div class="hs-log-viewport">
+            <AppLoadingState v-if="logsLoading && !logs?.items.length" />
+            <div v-else-if="!logs?.items.length" class="hs-empty-panel">
+              当前筛选条件下暂无 journalctl 日志记录
+            </div>
+            <div v-else class="hs-log-list">
+              <div v-for="(entry, idx) in logs.items" :key="idx" class="hs-log-row">
+                <span class="hs-log-time hs-num">{{ formatDateTime(entry.timestamp) }}</span>
+                <span class="hs-log-prio" :data-tone="classifyLogPriority(entry.priority).tone">
+                  {{ classifyLogPriority(entry.priority).label }}
+                </span>
+                <span class="hs-log-pid hs-num">
+                  {{ entry.pid !== null ? `[${entry.pid}]` : "" }}
+                </span>
+                <span class="hs-log-msg">{{ entry.message }}</span>
+              </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <section v-else class="hs-tab-panel hs-config-panel">
-        <div class="hs-config-toolbar">
-          <span class="hs-mono hs-muted hs-truncate">
-            {{ detail?.fragmentPath || effectiveService?.unitName || "Unit 配置" }}
-          </span>
-          <button
-            type="button"
-            class="button"
-            :disabled="!detail?.unitFileContent"
-            @click="copyUnitFile"
-          >
-            <Check v-if="copied" :size="14" />
-            <Copy v-else :size="14" />
-            {{ copied ? "已复制" : "复制配置" }}
-          </button>
-        </div>
+        <section v-else class="hs-tab-panel hs-config-panel">
+          <div class="hs-config-toolbar">
+            <span class="hs-mono hs-muted hs-truncate">
+              {{ detail?.fragmentPath || effectiveService?.unitName || "Unit 配置" }}
+            </span>
+            <button
+              type="button"
+              class="button"
+              :disabled="!detail?.unitFileContent"
+              @click="copyUnitFile"
+            >
+              <Check v-if="copied" :size="14" />
+              <Copy v-else :size="14" />
+              {{ copied ? "已复制" : "复制配置" }}
+            </button>
+          </div>
 
-        <div class="hs-code-viewport">
-          <div v-if="detailLoading && !detail" class="hs-empty-panel">正在读取 Unit 配置文件…</div>
-          <div v-else-if="!unitLines.length" class="hs-empty-panel">未读取到 Unit 配置文件内容</div>
-          <div v-else class="hs-code-table">
-            <div v-for="(line, index) in unitLines" :key="index" class="hs-code-line">
-              <span class="hs-code-gutter hs-num">{{ index + 1 }}</span>
-              <span class="hs-code-text">{{ line || " " }}</span>
+          <div class="hs-code-viewport">
+            <AppLoadingState v-if="detailLoading && !detail" />
+            <div v-else-if="!unitLines.length" class="hs-empty-panel">
+              未读取到 Unit 配置文件内容
+            </div>
+            <div v-else class="hs-code-table">
+              <div v-for="(line, index) in unitLines" :key="index" class="hs-code-line">
+                <span class="hs-code-gutter hs-num">{{ index + 1 }}</span>
+                <span class="hs-code-text">{{ line || " " }}</span>
+              </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
+      </AppPageTransition>
     </div>
   </FormModal>
 </template>

@@ -1,7 +1,61 @@
 import type { DesktopHostGateway } from "@harbor/desktop-sdk";
-import { engines } from "./definitions/constants";
-import type { Client, Confirmation, Engine, Site, SiteDraft } from "./definitions/types";
+import { engineLabel } from "./definitions/constants";
 import { siteDraft, siteInput } from "./definitions/fields";
+import type { Client, Confirmation, Engine, Site, SiteDraft } from "./definitions/types";
+import { t } from "./i18n";
+
+export interface ConfirmationPromptSpec {
+  title: string;
+  content: string;
+  confirmLabel: string;
+  cancelLabel: string;
+  destructive: boolean;
+}
+
+export function buildConfirmationPrompt(action: Confirmation): ConfirmationPromptSpec {
+  switch (action.kind) {
+    case "deleteSite":
+      return {
+        title: t("confirmDeleteSiteTitle"),
+        content: t("confirmDeleteContent", { name: action.target.name }),
+        confirmLabel: t("delete"),
+        cancelLabel: t("cancel"),
+        destructive: true,
+      };
+    case "deleteCertificate":
+      return {
+        title: t("confirmDeleteCertTitle"),
+        content: t("confirmDeleteContent", { name: action.target.name }),
+        confirmLabel: t("delete"),
+        cancelLabel: t("cancel"),
+        destructive: true,
+      };
+    case "toggleAutoRenew": {
+      const disabling = action.target.autoRenew;
+      return {
+        title: disabling ? t("confirmDisableAutoRenewTitle") : t("confirmEnableAutoRenewTitle"),
+        content: disabling
+          ? t("confirmDisableAutoRenewContent", { name: action.target.name })
+          : t("confirmEnableAutoRenewContent", { name: action.target.name }),
+        confirmLabel: disabling ? t("disableAutoRenew") : t("enableAutoRenew"),
+        cancelLabel: t("cancel"),
+        destructive: false,
+      };
+    }
+    case "toggle": {
+      const disabling = action.target.enabled;
+      return {
+        title: disabling ? t("confirmDisableSiteTitle") : t("confirmEnableSiteTitle"),
+        content: disabling
+          ? t("confirmDisableSiteContent", { name: action.target.name })
+          : t("confirmEnableSiteContent", { name: action.target.name }),
+        confirmLabel: disabling ? t("disable") : t("enable"),
+        cancelLabel: t("cancel"),
+        destructive: false,
+      };
+    }
+  }
+}
 
 export function saveSite(api: DesktopHostGateway, draft: SiteDraft, site?: Site) {
   const input = siteInput(draft);
@@ -15,7 +69,7 @@ export async function confirmChange(api: DesktopHostGateway, action: Confirmatio
   switch (action.kind) {
     case "deleteCertificate":
       await api.deleteCertificate(id, version);
-      return "证书已删除";
+      return t("certDeleted");
     case "toggleAutoRenew": {
       const next = !action.target.autoRenew;
       await api.updateCertificateRenewal(id, {
@@ -23,35 +77,50 @@ export async function confirmChange(api: DesktopHostGateway, action: Confirmatio
         renewBeforeDays: action.target.renewBeforeDays || 30,
         version,
       });
-      return `已${next ? "开启" : "关闭"}证书自动续期`;
+      return next ? t("autoRenewEnabledMsg") : t("autoRenewDisabledMsg");
     }
     case "deleteSite":
       await api.deleteSite(id, version);
-      return "站点已删除，请应用配置使更改生效";
+      return t("siteDeletedMsg");
     case "toggle": {
       const draft = siteDraft(action.target);
       draft.enabled = !draft.enabled;
       await saveSite(api, draft, action.target);
-      return `站点已${draft.enabled ? "启用" : "停用"}，请应用配置使更改生效`;
+      return draft.enabled ? t("siteEnabledMsg") : t("siteDisabledMsg");
     }
   }
 }
 
 export function gatewayError(error: unknown, importing = false) {
   if (error && typeof error === "object") {
-    if ("code" in error && error.code === "gateway_certificate_in_use")
-      return "证书仍被站点引用，请先解除关联再删除";
-    if ("code" in error && error.code === "gateway_site_exists")
-      return "域名或别名与监听端口已被其他站点占用";
-    if ("code" in error && error.code === "gateway_reserved_port")
-      return "不能使用 Harbor 宿主自身保留端口（8080/8081/8082）";
-    if ("code" in error && error.code === "gateway_port_protocol_conflict")
-      return "同一监听端口不能混用 HTTP 与 TLS 站点";
-    if ("status" in error && error.status === 409)
-      return "数据已更改或存在冲突，请关闭弹窗并刷新后重试";
+    if ("code" in error && error.code === "gateway_certificate_in_use") {
+      return t("errCertificateInUse");
+    }
+    if ("code" in error && error.code === "gateway_site_exists") {
+      return t("errSiteExists");
+    }
+    if ("code" in error && error.code === "gateway_reserved_port") {
+      return t("errReservedPort");
+    }
+    if ("code" in error && error.code === "gateway_port_protocol_conflict") {
+      return t("errPortProtocolConflict");
+    }
+    if ("status" in error && error.status === 409) {
+      return t("errConflict");
+    }
   }
-  if (importing) return "导入失败，请核对 PEM 证书与私钥是否匹配，并检查管理权限";
-  return error instanceof Error ? error.message : "网关请求失败，请稍后重试";
+  if (importing) return t("errImportFailed");
+  if (error instanceof Error && error.message.trim()) return error.message.trim();
+  if (
+    error &&
+    typeof error === "object" &&
+    "message" in error &&
+    typeof error.message === "string" &&
+    error.message.trim()
+  ) {
+    return error.message.trim();
+  }
+  return t("errGatewayRequestFailed");
 }
 
 export async function applyConfig(
@@ -61,9 +130,10 @@ export async function applyConfig(
 ) {
   if (engine === "builtin") {
     const result = await client.hostGateway.apply(engine);
-    if (!result.applied || !result.reloaded)
-      throw new Error(result.message || "内置网关应用失败，请检查端口占用与权限");
-    return result.message || "内置网关已热更新生效";
+    if (!result.applied || !result.reloaded) {
+      throw new Error(result.message || t("errBuiltinApplyFailed"));
+    }
+    return result.message || t("builtinApplied");
   }
   let result;
   try {
@@ -74,13 +144,17 @@ export async function applyConfig(
       typeof error !== "object" ||
       !("code" in error) ||
       error.code !== "sudo_elevation_required"
-    )
+    ) {
       throw error;
-    const status = await client.sudo.requestElevation(`应用并重载 ${engines[engine]} 网关配置`);
-    if (!status.elevated || !canManage()) throw new Error("未获得应用配置所需权限");
+    }
+    const status = await client.sudo.requestElevation(
+      t("sudoReasonApply", { engine: engineLabel(engine) }),
+    );
+    if (!status.elevated || !canManage()) throw new Error(t("errSudoDenied"));
     result = await client.hostGateway.apply(engine);
   }
-  if (!result.applied || !result.reloaded)
-    throw new Error(result.message || "未完成配置应用与重载，请检查引擎及宿主机权限");
-  return result.message || "配置已应用并重载";
+  if (!result.applied || !result.reloaded) {
+    throw new Error(result.message || t("errApplyFailed"));
+  }
+  return result.message || t("configApplied");
 }

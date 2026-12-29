@@ -150,7 +150,7 @@ internal sealed class Job(long owner, string target, string action)
 /// <param name="sdk">内核能力客户端</param>
 /// <param name="log">应用日志</param>
 /// <param name="stopping">宿主停止令牌</param>
-internal sealed class Jobs(HarborKernelSdkClient sdk, ILogger log, CancellationToken stopping)
+internal sealed class Jobs(IHarborKernelSdkClient sdk, ILogger log, CancellationToken stopping)
 {
     /// <summary>
     /// 控制并发数并限制已完成作业的驻留数量
@@ -187,11 +187,12 @@ internal sealed class Jobs(HarborKernelSdkClient sdk, ILogger log, CancellationT
     /// <param name="caller">网关注入的调用身份</param>
     /// <param name="target">操作对象</param>
     /// <param name="action">操作名称</param>
-    /// <param name="operation">后台执行函数</param>
+    /// <param name="operation">携带显式追踪作用域客户端的后台执行函数</param>
     /// <returns>初始作业快照</returns>
     private async Task<JsonObject> Start(HarborCallerIdentity caller, string target, string action,
-        Func<Job, CancellationToken, Task<int>> operation)
+        Func<IHarborKernelSdkClient, Job, CancellationToken, Task<int>> operation)
     {
+        var scopedSdk = sdk.WithCallerTrace(caller.TraceId);
         var job = new Job(caller.AccountId, target, action);
         lock (gate)
         {
@@ -205,7 +206,7 @@ internal sealed class Jobs(HarborKernelSdkClient sdk, ILogger log, CancellationT
             }
             jobs.Add(job.Id, job);
         }
-        _ = Run(caller, job, operation);
+        _ = Run(scopedSdk, caller, job, operation);
         await job.Started.Task;
         return job.Snapshot(0);
     }
@@ -213,18 +214,19 @@ internal sealed class Jobs(HarborKernelSdkClient sdk, ILogger log, CancellationT
     /// <summary>
     /// 同步进度到任务中心且不向任务摘要泄露控制台正文
     /// </summary>
+    /// <param name="scopedSdk">绑定调用链路的内核能力客户端</param>
     /// <param name="job">后台作业</param>
     /// <param name="status">状态码</param>
     /// <param name="progress">进度百分比</param>
     /// <param name="message">状态说明</param>
     /// <returns>上报任务</returns>
-    private async Task Report(Job job, string status, double? progress = null, string? message = null)
+    private async Task Report(IHarborKernelSdkClient scopedSdk, Job job, string status, double? progress = null, string? message = null)
     {
         try
         {
             using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
             {
-                await sdk.UpsertTaskAsync(new(job.Id, job.Title, status, progress, message), timeout.Token);
+                await scopedSdk.UpsertTaskAsync(new(job.Id, job.Title, status, progress, message), timeout.Token);
             }
         }
         catch (Exception error)
@@ -236,11 +238,13 @@ internal sealed class Jobs(HarborKernelSdkClient sdk, ILogger log, CancellationT
     /// <summary>
     /// 独立于轮询请求处理作业超时和结果审计
     /// </summary>
+    /// <param name="scopedSdk">绑定调用链路的内核能力客户端</param>
     /// <param name="caller">网关注入的调用身份</param>
     /// <param name="job">后台作业</param>
-    /// <param name="operation">后台执行函数</param>
+    /// <param name="operation">携带显式追踪作用域客户端的后台执行函数</param>
     /// <returns>后台运行任务</returns>
-    private async Task Run(HarborCallerIdentity caller, Job job, Func<Job, CancellationToken, Task<int>> operation)
+    private async Task Run(IHarborKernelSdkClient scopedSdk, HarborCallerIdentity caller, Job job,
+        Func<IHarborKernelSdkClient, Job, CancellationToken, Task<int>> operation)
     {
         var code = -1;
         string? message = null;
@@ -249,8 +253,8 @@ internal sealed class Jobs(HarborKernelSdkClient sdk, ILogger log, CancellationT
             using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(stopping))
             {
                 timeout.CancelAfter(TimeSpan.FromMinutes(30));
-                await Report(job, "running", 0);
-                code = await operation(job, timeout.Token);
+                await Report(scopedSdk, job, "running", 0);
+                code = await operation(scopedSdk, job, timeout.Token);
                 if (code != 0)
                 {
                     message = $"Docker exit {code}";
@@ -272,8 +276,8 @@ internal sealed class Jobs(HarborKernelSdkClient sdk, ILogger log, CancellationT
             job.Finish(code, message);
             job.Started.TrySetResult();
         }
-        await Report(job, code == 0 ? "completed" : "failed", code == 0 ? 100 : null, message);
-        await Program.Audit(sdk, log, caller, "job.finish", job.Title, code == 0 ? "success" : "failed");
+        await Report(scopedSdk, job, code == 0 ? "completed" : "failed", code == 0 ? 100 : null, message);
+        await Program.Audit(scopedSdk, log, caller, "job.finish", job.Title, code == 0 ? "success" : "failed");
     }
 
     /// <summary>
@@ -295,10 +299,11 @@ internal sealed class Jobs(HarborKernelSdkClient sdk, ILogger log, CancellationT
     /// <summary>
     /// 解码逐行镜像层进度和流内错误
     /// </summary>
+    /// <param name="scopedSdk">绑定调用链路的内核能力客户端</param>
     /// <param name="job">后台作业</param>
     /// <param name="ct">取消令牌</param>
     /// <returns>拉取结果码</returns>
-    private async Task<int> Download(Job job, CancellationToken ct)
+    private async Task<int> Download(IHarborKernelSdkClient scopedSdk, Job job, CancellationToken ct)
     {
         job.Started.TrySetResult();
         var reference = job.Target;
@@ -311,7 +316,7 @@ internal sealed class Jobs(HarborKernelSdkClient sdk, ILogger log, CancellationT
         var image = tagged ? reference[..split] : reference;
         var tag = tagged ? reference[(split + 1)..] : "latest";
         var path = $"/images/create?fromImage={Uri.EscapeDataString(image)}&tag={Uri.EscapeDataString(tag)}";
-        using (var response = await sdk.OpenDockerStreamAsync(new("POST", path), ct))
+        using (var response = await scopedSdk.OpenDockerStreamAsync(new("POST", path), ct))
         {
             using (var reader = new StreamReader(await response.Content.ReadAsStreamAsync(ct)))
             {
@@ -341,7 +346,7 @@ internal sealed class Jobs(HarborKernelSdkClient sdk, ILogger log, CancellationT
                     {
                         var detail = frame?["progressDetail"];
                         var total = detail.Number("total");
-                        await Report(job, "running", total > 0 ? Math.Clamp(100d * (detail.Number("current") ?? 0) / total.Value, 0, 99) : null, status);
+                        await Report(scopedSdk, job, "running", total > 0 ? Math.Clamp(100d * (detail.Number("current") ?? 0) / total.Value, 0, 99) : null, status);
                         next = DateTimeOffset.UtcNow.AddSeconds(1);
                     }
                 }
@@ -379,10 +384,10 @@ internal sealed class Jobs(HarborKernelSdkClient sdk, ILogger log, CancellationT
         {
             args.Add("--remove-orphans");
         }
-        return Start(caller, name, action, (job, ct) => store.Run(name, stack =>
+        return Start(caller, name, action, (scopedSdk, job, ct) => store.Run(name, stack =>
         {
             var request = new HarborSdkHostExecRequest("docker", args, stack.Text("directory"), 1800, false);
-            return KernelSocket.Compose(caller, request, job, ct);
+            return KernelSocket.Compose(scopedSdk, request, job, ct);
         }));
     }
 }

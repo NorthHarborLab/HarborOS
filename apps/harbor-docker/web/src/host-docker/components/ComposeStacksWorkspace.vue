@@ -276,6 +276,7 @@ function showLogs(item: DesktopHostDockerContainerItem) {
 </template>
 <style scoped>
 .projects {
+  flex: 1;
   display: flex;
   height: 100%;
   min-height: 0;

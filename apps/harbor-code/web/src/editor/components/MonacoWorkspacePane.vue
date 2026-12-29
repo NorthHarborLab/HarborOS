@@ -1819,17 +1819,12 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- 409 乐观并发冲突提示条 -->
     <div
       v-if="props.activeTab?.conflict"
-      class="cs-conflict-banner"
-      role="alert"
-      aria-live="assertive"
+      class="cs-conflict-bar"
+      role="group"
+      :aria-label="t('解决文件冲突', 'Resolve file conflict')"
     >
-      <div class="cs-conflict-text">
-        <AlertTriangle :size="16" class="cs-conflict-icon" />
-        <span>{{ props.activeTab.conflict.message }}</span>
-      </div>
       <div class="cs-conflict-actions">
         <button
           type="button"

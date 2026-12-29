@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, ref, shallowRef, watchEffect, onBeforeUnmount } from "vue";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import { useAppFeedback } from "@harbor/desktop-sdk";
 import {
   Blocks,
   Check,
@@ -31,7 +32,12 @@ const t = useEditorText();
 const editor = inject(editorPrefsKey, undefined);
 const list = ref<HTMLElement>();
 const center = useExtensions()!;
-const { library, active, workspace, available, busy, error, change } = center;
+const { library, active, workspace, available, busy, change } = center;
+const appFeedback = useAppFeedback();
+function pushExtTip(kind: "success" | "error", text: string): void {
+  const trimmed = text.trim();
+  if (trimmed) void appFeedback.tip[kind](trimmed);
+}
 const tools = inject(languageToolsKey, undefined);
 const servers = shallowRef<readonly LspServerItem[]>();
 const adapters = shallowRef<readonly DapAdapterItem[]>();
@@ -88,7 +94,7 @@ function searchPack(keyword: string) {
   find();
 }
 const query = ref(""),
-  message = ref(""),
+  searchedEmpty = ref(false),
   loading = ref(false);
 const picker = ref<HTMLInputElement>();
 const results = shallowRef<Listing[]>([]);
@@ -113,16 +119,21 @@ async function run(action: (signal: AbortSignal) => Promise<void>) {
   if (loading.value || busy.value) return;
   request = new AbortController();
   loading.value = true;
-  message.value = "";
+  searchedEmpty.value = false;
   try {
     await action(request.signal);
   } catch (e) {
-    message.value =
+    pushExtTip(
+      "error",
       e instanceof TypeError
-        ? "无法访问 Open VSX，请检查网络或从本地 VSIX 安装"
+        ? t(
+            "无法访问 Open VSX，请检查网络或从本地 VSIX 安装",
+            "Unable to reach Open VSX. Check network or install from local VSIX.",
+          )
         : e instanceof Error
           ? e.message
-          : "读取扩展失败";
+          : t("读取扩展失败", "Failed to load extension"),
+    );
   } finally {
     loading.value = false;
   }
@@ -130,12 +141,12 @@ async function run(action: (signal: AbortSignal) => Promise<void>) {
 function find() {
   if (!query.value.trim()) {
     results.value = [];
-    message.value = "";
+    searchedEmpty.value = false;
     return;
   }
   void run(async (signal) => {
     results.value = await search(query.value.trim(), signal);
-    if (!results.value.length) message.value = "没有匹配的扩展";
+    if (!results.value.length) searchedEmpty.value = true;
   });
 }
 async function inspect(file: File | Listing, signal: AbortSignal) {
@@ -195,9 +206,15 @@ async function confirm() {
   ) {
     if (!remove.value && item.themes.length) selectTheme(item.id + "/0");
     else if (selectedTheme.value.startsWith(item.id + "/")) selectTheme("");
-    message.value = remove.value ? "已卸载 " + item.title : "已安装 " + item.title;
+    pushExtTip(
+      "success",
+      remove.value
+        ? t("已卸载 ", "Uninstalled ") + item.title
+        : t("已安装 ", "Installed ") + item.title,
+    );
     pending.value = undefined;
     results.value = [];
+    searchedEmpty.value = false;
     query.value = "";
   }
 }
@@ -234,9 +251,8 @@ const replacing = computed(() => library.value.installed.some((x) => x.id === pe
       </button>
       <input ref="picker" type="file" hidden accept=".vsix" @change="selectFile" />
     </form>
-    <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="loading" role="status"><LoaderCircle :size="14" />正在读取扩展…</p>
-    <p v-else-if="message" role="status">{{ message }}</p>
+    <p v-else-if="searchedEmpty">{{ t("没有匹配的扩展", "No matching extensions") }}</p>
     <div ref="list" class="he-scroll">
       <template v-if="results.length">
         <h3>Open VSX · 前 {{ results.length }} 项</h3>
@@ -421,7 +437,6 @@ const replacing = computed(() => library.value.installed.some((x) => x.id === pe
             pending.scripted ? "部分兼容。" : ""
           }}仅加载声明式资源。扩展脚本、命令和第三方格式化服务不会运行。
         </p>
-        <p v-if="error" role="alert">{{ error }}</p>
       </div>
     </FormModal>
   </section>
@@ -531,9 +546,6 @@ p {
 .he-panel > p,
 .he-scroll > p {
   padding: 5px 9px;
-}
-p[role="alert"] {
-  color: var(--danger);
 }
 .he-panel button:disabled {
   opacity: 0.45;

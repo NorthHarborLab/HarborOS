@@ -16,6 +16,8 @@ import { useSessionSync } from "./useSessionSync";
 import { useTurnQueue } from "./useTurnQueue";
 import { useEngineCatalog } from "./useEngineCatalog";
 import {
+  useAppFeedback,
+  useAppLoading,
   type createDesktopClient,
   type DesktopDevBrowserPlan,
   type DesktopDevLiveResult,
@@ -25,7 +27,6 @@ import {
   type DesktopDevBrowserReport,
 } from "@harbor/desktop-sdk";
 import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
-import { useToastFeedback } from "@harbor/desktop-sdk/ui/useToastFeedback";
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import {
   createDefaultBranchDraft,
@@ -181,16 +182,15 @@ async function hydrateStorageCache(client: ReturnType<typeof createDesktopClient
 export function useDevWorkbench() {
   const client = agentClient;
   const theme = bindModuleTheme(client);
-  const toast = useToastFeedback();
-  const errorFeedback = toast.feedback("error");
-  const successFeedback = toast.feedback("success");
+  const feedback = useAppFeedback(client);
+  const loading = useAppLoading({ delayMs: 100 });
 
   function notifySuccess(msg: string): void {
-    successFeedback.value = msg;
+    void feedback.tip.success(msg);
   }
 
   function notifyError(msg: string): void {
-    errorFeedback.value = msg;
+    void feedback.tip.error(msg);
   }
 
   const ready = ref(false);
@@ -1170,7 +1170,7 @@ export function useDevWorkbench() {
     } else if (rightActiveTab.value === "branches") {
       tasks.push(refreshGitBranches(true), refreshGitRemotes(true));
     }
-    await Promise.all(tasks);
+    await loading.withLoading(() => Promise.all(tasks));
   }
 
   async function openTask(task: DesktopDevTask, guard?: () => void) {
@@ -1260,22 +1260,24 @@ export function useDevWorkbench() {
     applyComposerDefaultsFromProject(projects.value.find((item) => item.id === projectId) ?? null);
 
     try {
-      const wsList = await client.devWorkbench.workspaces(projectId);
-      workspacesByProjectCache.value = {
-        ...workspacesByProjectCache.value,
-        [projectId]: wsList,
-      };
-      if (activeProjectId.value !== projectId) return;
-      workspaces.value = wsList;
+      await loading.withLoading(async () => {
+        const wsList = await client.devWorkbench.workspaces(projectId);
+        workspacesByProjectCache.value = {
+          ...workspacesByProjectCache.value,
+          [projectId]: wsList,
+        };
+        if (activeProjectId.value !== projectId) return;
+        workspaces.value = wsList;
 
-      const wsMap = readStorageMap(STORAGE_KEYS.activeWorkspaceMap);
-      const savedWsId = preferredWorkspaceId ?? wsMap[projectId];
-      const chosen =
-        (savedWsId ? wsList.find((w) => w.id === savedWsId) : undefined) ??
-        wsList.find((w) => w.isPrimary) ??
-        wsList[0] ??
-        null;
-      await selectWorkspace(chosen?.id ?? null);
+        const wsMap = readStorageMap(STORAGE_KEYS.activeWorkspaceMap);
+        const savedWsId = preferredWorkspaceId ?? wsMap[projectId];
+        const chosen =
+          (savedWsId ? wsList.find((w) => w.id === savedWsId) : undefined) ??
+          wsList.find((w) => w.isPrimary) ??
+          wsList[0] ??
+          null;
+        await selectWorkspace(chosen?.id ?? null);
+      });
     } catch (error) {
       notifyError(formatErrorMessage(error, "加载项目 Git Worktree 工作区失败"));
     }
@@ -1329,7 +1331,8 @@ export function useDevWorkbench() {
     editingProject.value = null;
     const snap = createDefaultProjectDraft();
     const firstAvailableEngine =
-      engines.value.find((e) => e.available && ["codex", "agy", "custom"].includes(e.engine))?.engine ?? "agy";
+      engines.value.find((e) => e.available && ["codex", "agy", "custom"].includes(e.engine))
+        ?.engine ?? "agy";
     snap.defaultEngine = firstAvailableEngine;
     if (prefill?.name) snap.name = prefill.name;
     if (prefill?.rootPath) snap.rootPath = prefill.rootPath;
@@ -1377,7 +1380,10 @@ export function useDevWorkbench() {
     if (projectSaving.value) return false;
     const check = validateProjectDraft(projectDraft.value);
     projectErrors.value = check.errors;
-    if (!check.valid) return false;
+    if (!check.valid) {
+      void feedback.tip.warning(Object.values(check.errors).filter(Boolean).join("\n"));
+      return false;
+    }
 
     projectSaving.value = true;
     try {
@@ -1461,7 +1467,10 @@ export function useDevWorkbench() {
     if (!project || workspaceSaving.value) return;
     const check = validateWorkspaceDraft(workspaceDraft.value);
     workspaceErrors.value = check.errors;
-    if (!check.valid) return;
+    if (!check.valid) {
+      void feedback.tip.warning(Object.values(check.errors).filter(Boolean).join("\n"));
+      return;
+    }
 
     workspaceSaving.value = true;
     try {
@@ -1626,7 +1635,7 @@ export function useDevWorkbench() {
       sync.schedule();
   });
 
-  const compactTarget = ref<{ sessionId: string; title: string; sequence: number }>();
+  const compactTarget = ref<{ sessionId: string; title: string; sequence: number } | null>(null);
   function requestCompaction() {
     const session = activeSession.value;
     if (
@@ -1664,7 +1673,7 @@ export function useDevWorkbench() {
       sources.value.length ||
       composerParams.value.projectKey
     ) {
-      compactTarget.value = undefined;
+      compactTarget.value = null;
       notifyError("会话已变化，请核对最新上下文后再压缩");
       return;
     }
@@ -1685,7 +1694,7 @@ export function useDevWorkbench() {
       notifyError(formatErrorMessage(error, "未能确认压缩请求，请核对最新会话"));
     } finally {
       sendingTurn.value = false;
-      compactTarget.value = undefined;
+      compactTarget.value = null;
     }
   }
   const historyOpen = ref(false);
@@ -2684,10 +2693,13 @@ export function useDevWorkbench() {
     const rootPath = activeWorkspace.value?.worktreePath ?? activeProject.value?.rootPath;
     if (!rootPath) return;
     try {
-      await client.intents.send({ appId: "harbor-code", intent: "open-workspace", payload: {
-        rootPath,
-        ...(filePath ? { filePath } : {}),
-      },
+      await client.intents.send({
+        appId: "harbor-code",
+        intent: "open-workspace",
+        payload: {
+          rootPath,
+          ...(filePath ? { filePath } : {}),
+        },
       });
     } catch (error) {
       notifyError(formatErrorMessage(error, "唤起 Harbor Code (code-studio) 失败"));
@@ -2758,22 +2770,41 @@ export function useDevWorkbench() {
       pendingOpenParams = params;
       return;
     }
-    if (params.intent === "start-agent-session" || params.commandId === "new-session" || params.command === "new-session") {
+    if (
+      params.intent === "start-agent-session" ||
+      params.commandId === "new-session" ||
+      params.command === "new-session"
+    ) {
       if (params.rootPath || params.path)
-        await handleIncomingOpenParams({ ...params, commandId: null, command: null, intent: "open-workspace" });
+        await handleIncomingOpenParams({
+          ...params,
+          commandId: null,
+          command: null,
+          intent: "open-workspace",
+        });
       await startNewSessionDraft();
       if (typeof params.prompt === "string") promptDraft.value = params.prompt;
       return;
     }
-    if (typeof params.sessionId === "string" && typeof params.projectId === "string" && typeof params.workspaceId === "string") {
+    if (
+      typeof params.sessionId === "string" &&
+      typeof params.projectId === "string" &&
+      typeof params.workspaceId === "string"
+    ) {
       await selectProject(params.projectId, params.workspaceId);
       await selectSession(params.sessionId);
       return;
     }
     const path = params.rootPath || params.path || params.filePath;
-    const targetPath = typeof path === "string" && path.startsWith("/") &&
-      (params.intent === "open-workspace" || params.intent === "open-with" || params.intent === "open-in-agent" || params.handlerId === "open-in-agent")
-      ? path : extractOpenProjectPathIntent(params);
+    const targetPath =
+      typeof path === "string" &&
+      path.startsWith("/") &&
+      (params.intent === "open-workspace" ||
+        params.intent === "open-with" ||
+        params.intent === "open-in-agent" ||
+        params.handlerId === "open-in-agent")
+        ? path
+        : extractOpenProjectPathIntent(params);
     if (!targetPath) return;
 
     if (!canRead.value) return;
@@ -2827,7 +2858,8 @@ export function useDevWorkbench() {
     if (canManageProject.value) {
       const autoDraft = createDefaultProjectDraft();
       autoDraft.defaultEngine =
-        engines.value.find((e) => e.available && ["codex", "agy", "custom"].includes(e.engine))?.engine ?? "agy";
+        engines.value.find((e) => e.available && ["codex", "agy", "custom"].includes(e.engine))
+          ?.engine ?? "agy";
       autoDraft.name = prefill.name;
       autoDraft.rootPath = prefill.rootPath;
       try {
@@ -2856,12 +2888,13 @@ export function useDevWorkbench() {
     }
   }
 
-  const stopIntent = client.intents.onReceive(({intent, payload}) => {
-    const params = payload && typeof payload === "object" ? payload as DesktopOpenParams : {};
+  const stopIntent = client.intents.onReceive(({ intent, payload }) => {
+    const params = payload && typeof payload === "object" ? (payload as DesktopOpenParams) : {};
     void handleIncomingOpenParams({ ...params, intent });
   });
   const stopCommand = client.on("command-executed", (value) => {
-    if (value && typeof value === "object") void handleIncomingOpenParams({ commandId: (value as DesktopOpenParams).id ?? null });
+    if (value && typeof value === "object")
+      void handleIncomingOpenParams({ commandId: (value as DesktopOpenParams).id ?? null });
   });
 
   async function initialize(): Promise<void> {
@@ -2943,22 +2976,24 @@ export function useDevWorkbench() {
     stopStreamWatch = client.devWorkbench.onSessionStream(sync.event);
 
     try {
-      const context = await client.ready();
-      theme.initialize(context);
-      extensions.start(context);
-      await hydrateStorageCache(client);
-      pullRebase.value = readStorageBool(STORAGE_KEYS.pullRebase, false);
-      await refreshPermissions();
-      ready.value = true;
-      if (canRead.value) {
-        await Promise.all([refreshEngines(), refreshProjects(null), refreshSshKeys(true)]);
-      }
-      initialLoadCompleted = true;
-      const launchParams = pendingOpenParams ?? context.params ?? null;
-      pendingOpenParams = null;
-      if (launchParams) {
-        await handleIncomingOpenParams(launchParams);
-      }
+      await loading.withLoading(async () => {
+        const context = await client.ready();
+        theme.initialize(context);
+        extensions.start(context);
+        await hydrateStorageCache(client);
+        pullRebase.value = readStorageBool(STORAGE_KEYS.pullRebase, false);
+        await refreshPermissions();
+        ready.value = true;
+        if (canRead.value) {
+          await Promise.all([refreshEngines(), refreshProjects(null), refreshSshKeys(true)]);
+        }
+        initialLoadCompleted = true;
+        const launchParams = pendingOpenParams ?? context.params ?? null;
+        pendingOpenParams = null;
+        if (launchParams) {
+          await handleIncomingOpenParams(launchParams);
+        }
+      });
     } catch (error) {
       notifyError(formatErrorMessage(error, "连接 Harbor Agent 宿主失败"));
     }
@@ -2979,7 +3014,8 @@ export function useDevWorkbench() {
 
   return {
     client,
-    toast,
+    feedback,
+    loading,
     ready,
     canRead,
     editorRead,

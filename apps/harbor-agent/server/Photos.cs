@@ -1,6 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
-
 namespace Harbor.Agent.Server;
 
 /// <summary>
@@ -20,13 +17,8 @@ internal sealed partial class Agent
         {
             throw new ArgumentException();
         }
-        var canonical = new JsonObject(arguments.OrderBy(pair => pair.Key, StringComparer.Ordinal)
-            .Select(pair => KeyValuePair.Create(pair.Key, pair.Value?.DeepClone())));
-        return new JsonObject
-        {
-            ["purpose"] = name,
-            ["argumentDigest"] = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical.ToJsonString())))
-        }.ToJsonString();
+
+        return HarborMcpCanonicalizer.BuildSingleToolScopeJson(name, arguments);
     }
 
     /// <summary>

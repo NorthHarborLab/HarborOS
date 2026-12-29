@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import { FormModal } from "@harbor/desktop-sdk";
 import { ref, watch } from "vue";
+import { t } from "../backupMessages";
 
 const props = defineProps<{
   open: boolean;
@@ -8,7 +9,6 @@ const props = defineProps<{
   description: string;
   confirmText: string;
   busy: boolean;
-  error: string;
 }>();
 const emit = defineEmits<{
   cancel: [];
@@ -41,17 +41,16 @@ function submit() {
     @cancel="emit('cancel')"
     @confirm="submit"
   >
-    <p style="margin: 0; color: var(--text-muted)">{{ description }}</p>
+    <p class="modal-description">{{ description }}</p>
     <label class="field">
-      备份包加密口令
+      {{ t("secretPasswordLabel") }}
       <input
         v-model="password"
         type="password"
         autocomplete="current-password"
-        placeholder="输入创建时设置的加密密码"
+        :placeholder="t('secretPasswordPlaceholder')"
         :disabled="busy"
       />
     </label>
-    <div v-if="error" role="alert">{{ error }}</div>
   </FormModal>
 </template>

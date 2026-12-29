@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DesktopAiInvocation } from "@harbor/desktop-sdk";
+import { EmptyState, type DesktopAiInvocation } from "@harbor/desktop-sdk";
 import EnumTag from "@harbor/desktop-sdk/ui/EnumTag.vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { connectAi } from "../api";
@@ -17,6 +17,7 @@ import {
   invocationTokenSlices,
   type DistributionSlice,
 } from "../definitions/usageAnalytics";
+import { t } from "../i18n";
 import EChartCanvas, { type AnalyticsChartOption, type ChartThemeTokens } from "./EChartCanvas.vue";
 import TokenCostGrid from "./TokenCostGrid.vue";
 
@@ -38,32 +39,40 @@ let overlayMedia: MediaQueryList | undefined;
 const mainDetails = computed(() => {
   if (!props.row) return [];
   const definitions: Array<[string, string, (value: unknown) => string]> = [
-    ["调用方", "callerId", textValue],
-    ["创建时间", "createdAt", formatChinaTime],
-    ["完成时间", "completedAt", formatChinaTime],
+    [t("drawer.caller"), "callerId", textValue],
+    [t("drawer.createdAt"), "createdAt", formatChinaTime],
+    [t("drawer.completedAt"), "completedAt", formatChinaTime],
   ];
   const items = definitions.flatMap(([label, field, format]) => {
     if (!props.readableFields.has(field)) return [];
     return [{ label, value: format(props.row?.[field]) }];
   });
   const duration = invocationDurationText(props.row, props.readableFields);
-  if (duration) items.push({ label: "响应耗时", value: duration });
+  if (duration) items.push({ label: t("drawer.duration"), value: duration });
+  if (
+    props.row.costStatus === "unknown" &&
+    props.readableFields.has("costReason") &&
+    props.row.costReason
+  ) {
+    items.push({ label: t("drawer.costReason"), value: costReasonLabel(props.row.costReason) });
+  }
   return items;
 });
 
 const technicalDetails = computed(() => {
   if (!props.row) return [];
   const definitions: Array<[string, string]> = [
-    ["调用 ID", "id"],
-    ["策略版本", "policyVersion"],
-    ["尝试次数", "attemptCount"],
-    ["错误码", "errorCode"],
+    [t("drawer.invocationId"), "id"],
+    [t("drawer.policyVersion"), "policyVersion"],
+    [t("drawer.attemptCount"), "attemptCount"],
+    [t("drawer.errorCode"), "errorCode"],
   ];
   return definitions.flatMap(([label, field]) => {
     if (field !== "id" && !props.readableFields.has(field)) return [];
     return [{ label, value: textValue(props.row?.[field]) }];
   });
 });
+
 const tokenCostRows = computed(() =>
   props.row && props.row.source === "ai"
     ? invocationTokenCostRows(props.row, props.readableFields)
@@ -72,6 +81,9 @@ const tokenCostRows = computed(() =>
 const tokenSlices = computed(() => invocationTokenSlices(props.row, props.readableFields));
 const usageDetails = computed(() =>
   props.row ? invocationUsageDetails(props.row, props.readableFields) : [],
+);
+const pricingDetails = computed(() =>
+  props.row ? invocationPricingDetails(props.row, props.readableFields) : [],
 );
 
 function buildTokenChartOption(tokens: ChartThemeTokens): AnalyticsChartOption | undefined {
@@ -104,11 +116,12 @@ function buildTokenChartOption(tokens: ChartThemeTokens): AnalyticsChartOption |
         const item = Array.isArray(params) ? params[0] : params;
         const slice = tokenSlices.value[item?.dataIndex ?? 0];
         if (!slice) return "";
-        return `${slice.label}：${formatGroupedDecimal(slice.raw)} Tokens（${slice.percentText}）`;
+        return `${slice.label}: ${formatGroupedDecimal(slice.raw)} Tokens (${slice.percentText})`;
       },
     },
   };
 }
+
 const drawerCost = computed(() => {
   if (!props.row) return { amount: "—", currency: "" };
   const amount = props.readableFields.has("costAmount")
@@ -144,6 +157,7 @@ watch(
     }
   },
 );
+
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", onKeydown);
   overlayMedia?.removeEventListener("change", updateOverlayMode);
@@ -177,7 +191,7 @@ function updateOverlayMode(event: MediaQueryList | MediaQueryListEvent): void {
 }
 
 function readableText(value: unknown, field: string): string {
-  return props.readableFields.has(field) ? textValue(value) : "无查看权限";
+  return props.readableFields.has(field) ? textValue(value) : t("common.noViewPermission");
 }
 
 function textValue(value: unknown): string {
@@ -204,17 +218,17 @@ function textValue(value: unknown): string {
       >
         <header class="drawer-header">
           <div>
-            <h2 id="invocation-detail-title">调用详情</h2>
+            <h2 id="invocation-detail-title">{{ t("drawer.title") }}</h2>
             <span>{{ formatChinaTime(row.createdAt) }}</span>
           </div>
           <button
             ref="closeButton"
             class="drawer-close"
             type="button"
-            aria-label="关闭调用详情"
+            :aria-label="t('drawer.closeAria')"
             @click="emit('close')"
           >
-            关闭
+            {{ t("common.close") }}
           </button>
         </header>
         <div class="drawer-body">
@@ -232,26 +246,26 @@ function textValue(value: unknown): string {
               </div>
             </div>
             <div class="drawer-total">
-              <span>调用成本</span>
+              <span>{{ t("columns.invocationCost") }}</span>
               <div>
                 <strong>{{ drawerCost.amount }}</strong>
                 <b v-if="drawerCost.currency">{{ drawerCost.currency }}</b>
               </div>
-              <small>按调用时价格估算，实际账单以供应商为准</small>
+              <small>{{ t("drawer.costNote") }}</small>
             </div>
           </section>
 
           <section class="drawer-section">
-            <h3>调用信息</h3>
+            <h3>{{ t("drawer.sectionInfo") }}</h3>
             <dl class="detail-list">
               <div v-if="readableFields.has('scene')">
-                <dt>业务</dt>
+                <dt>{{ t("columns.business") }}</dt>
                 <dd>{{ textValue(row.scene) }}</dd>
               </div>
               <div v-if="readableFields.has('source')">
-                <dt>来源</dt>
+                <dt>{{ t("drawer.source") }}</dt>
                 <dd>
-                  <span v-if="row.source === 'speech'">配音</span>
+                  <span v-if="row.source === 'speech'">{{ t("common.speech") }}</span>
                   <EnumTag
                     v-else
                     :dictionaries="dictionaries"
@@ -269,15 +283,15 @@ function textValue(value: unknown): string {
 
           <section v-if="row.source === 'ai'" class="drawer-section">
             <header class="drawer-section-heading">
-              <h3>Token 与费用明细</h3>
+              <h3>{{ t("drawer.sectionTokenCost") }}</h3>
               <span v-if="readableFields.has('pricingCurrency') && row.pricingCurrency">
-                单位：{{ row.pricingCurrency }}
+                {{ t("drawer.currencyUnit", { currency: row.pricingCurrency }) }}
               </span>
             </header>
             <div v-if="tokenSlices.length > 1" class="drawer-token-visual">
               <div class="drawer-mini-donut">
                 <EChartCanvas
-                  aria-label="单次调用 Token 构成图"
+                  :aria-label="t('drawer.donutAria')"
                   :build-option="buildTokenChartOption"
                   :height="96"
                   :render-key="tokenSlices"
@@ -291,56 +305,41 @@ function textValue(value: unknown): string {
               </ul>
             </div>
             <TokenCostGrid v-if="tokenCostRows.length" :rows="tokenCostRows" />
-            <div v-else class="section-state">无查看 Token 费用明细的权限</div>
-            <div
-              v-if="invocationPricingDetails(row, readableFields).length"
-              class="pricing-snapshot"
-            >
-              <span v-for="item in invocationPricingDetails(row, readableFields)" :key="item">{{
-                item
-              }}</span>
+            <EmptyState
+              v-else
+              compact
+              icon="lucide:shield-off"
+              :title="t('drawer.noTokenCostPerm')"
+            />
+            <div v-if="pricingDetails.length" class="pricing-snapshot">
+              <span v-for="item in pricingDetails" :key="item">{{ item }}</span>
             </div>
-            <p
-              v-if="
-                row.costStatus === 'unknown' && readableFields.has('costReason') && row.costReason
-              "
-              class="notice warning"
-            >
-              {{ costReasonLabel(row.costReason) }}
-            </p>
           </section>
 
           <section v-if="row.source !== 'ai'" class="drawer-section">
-            <h3>用量与费用</h3>
+            <h3>{{ t("drawer.sectionUsageCost") }}</h3>
             <dl v-if="usageDetails.length" class="detail-list">
               <div v-for="item in usageDetails" :key="item.label">
                 <dt>{{ item.label }}</dt>
                 <dd>{{ item.value }}</dd>
               </div>
             </dl>
-            <p v-else class="section-state">
-              {{
-                row.source === "image"
-                  ? "图片按张计价，未返回的生成数量保留未知"
-                  : "上游未提供可展示的用量"
-              }}
-            </p>
-            <p
-              v-if="
-                row.costStatus === 'unknown' && readableFields.has('costReason') && row.costReason
+            <EmptyState
+              v-else
+              compact
+              icon="lucide:inbox"
+              :title="
+                row.source === 'image' ? t('records.imageCountNote') : t('drawer.noUpstreamUsage')
               "
-              class="notice warning"
-            >
-              {{ costReasonLabel(row.costReason) }}
-            </p>
+            />
           </section>
 
           <details v-if="technicalDetails.length" class="drawer-section technical-details">
-            <summary>技术信息</summary>
+            <summary>{{ t("drawer.sectionTechnical") }}</summary>
             <dl class="detail-list">
               <div v-for="item in technicalDetails" :key="item.label">
                 <dt>{{ item.label }}</dt>
-                <dd>{{ item.value }}</dd>
+                <dd class="technical-value">{{ item.value }}</dd>
               </div>
             </dl>
           </details>

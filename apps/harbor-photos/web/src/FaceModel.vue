@@ -1,16 +1,14 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import { request, useLibrary } from "./library";
+import { feedback, request, useLibrary } from "./library";
 type Profile = { detector: "tiny" | "ssd"; revision: number; enabled: boolean; paused: boolean };
 const emit = defineEmits<{ rebuilt: [] }>();
 const confirm = ref(false);
 const t = useLibrary().t;
 const model = ref<Profile>();
-const busy = ref(false),
-  failed = ref(false);
+const busy = ref(false);
 async function change(next?: string) {
   if (busy.value) return;
-  failed.value = false;
   busy.value = true;
   confirm.value = false;
   try {
@@ -26,7 +24,12 @@ async function change(next?: string) {
     );
     if (next === "rebuild") emit("rebuilt");
   } catch {
-    failed.value = true;
+    void feedback.tip.error(
+      t(
+        "设置已变化或暂不可用。关闭本面板后重新打开可刷新。",
+        "Settings unavailable or changed. Reopen this panel to refresh.",
+      ),
+    );
   } finally {
     busy.value = false;
   }
@@ -35,14 +38,6 @@ async function change(next?: string) {
 <template>
   <details @toggle="($event.target as HTMLDetailsElement).open && change()">
     <summary>{{ t("检测模型与后台状态", "Detector and background status") }}</summary>
-    <p v-if="failed" role="alert">
-      {{
-        t(
-          "设置已变化或暂不可用。关闭本面板后重新打开可刷新。",
-          "Settings unavailable or changed. Reopen this panel to refresh.",
-        )
-      }}
-    </p>
     <p v-if="busy">{{ t("正在核对配置…", "Checking settings…") }}</p>
     <template v-else-if="model">
       <p>
@@ -93,7 +88,7 @@ details {
   margin-block: 8px;
   padding: 10px;
   border-radius: 6px;
-  background: var(--fill-subtle);
+  background: var(--surface-subtle);
 }
 summary {
   cursor: pointer;

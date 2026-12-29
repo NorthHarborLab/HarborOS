@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { agentFeedback, tFeedback } from "../agentFeedback";
 import { isCompositionKey } from "../helpers/keyboard";
 import BrowserPlanModal from "./BrowserPlanModal.vue";
 import WorkspaceEditModal from "./WorkspaceEditModal.vue";
@@ -495,8 +496,13 @@ const composerPlaceholder = computed(() => {
     : tAgent("描述你想完成的任务", "Describe what you want to build");
   if (props.composerParams.projectKey) return hint + "…";
   if (props.catalog?.engine === "codex")
-    return hint + tAgent("，输入 @ 引用文件、技能或插件…", ", type @ to mention files, skills or plugins…");
-  return hint + (props.sourceApi ? tAgent("，输入 @ 引用文件…", ", type @ to mention files…") : "…");
+    return (
+      hint +
+      tAgent("，输入 @ 引用文件、技能或插件…", ", type @ to mention files, skills or plugins…")
+    );
+  return (
+    hint + (props.sourceApi ? tAgent("，输入 @ 引用文件…", ", type @ to mention files…") : "…")
+  );
 });
 function steer() {
   if (steerTarget.value && !props.sendingTurn && props.promptDraft.trim())
@@ -976,6 +982,13 @@ function handleApprove(
   );
   approvalReason.value = "";
 }
+watch(
+  () => props.catalogIssue,
+  (reason) => {
+    if (reason) void agentFeedback.tip.error(reason);
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
@@ -1212,11 +1225,10 @@ function handleApprove(
                 <span class="dw-seq-meta dw-mono dw-num">#{{ block.startSequence }}</span>
               </div>
 
-              <!-- 错误状态条 -->
+              <!-- 错误状态记录块 -->
               <div
                 v-else-if="block.kind === 'error'"
                 class="dw-status-strip danger"
-                role="alert"
                 data-testid="event-block-error"
               >
                 <AlertTriangle :size="14" />
@@ -1229,7 +1241,6 @@ function handleApprove(
                   block.payload?.turnStatus === 'Unknown' || block.payload?.turnStatus === 'NotSent'
                 "
                 class="dw-status-strip warning dw-turn-recovery"
-                role="alert"
                 data-testid="turn-recovery"
               >
                 <AlertTriangle :size="14" />
@@ -1327,7 +1338,7 @@ function handleApprove(
     <section
       v-if="pendingApproval"
       :key="pendingApproval.approvalId"
-      class="dw-approval-banner"
+      class="dw-approval-card"
       role="region"
       :aria-label="
         documentApproval
@@ -1375,7 +1386,9 @@ function handleApprove(
         </span>
       </div>
 
-      <p v-if="memberApproval && !memberAlias" role="alert">无法核对成员或操作，不能批准。</p>
+      <p v-if="memberApproval && !memberAlias" class="dw-muted-hint">
+        {{ tFeedback("memberAliasInvalid") }}
+      </p>
       <div class="dw-approval-actions">
         <input
           v-if="
@@ -1548,11 +1561,6 @@ function handleApprove(
       会话已归档。请在左侧「归档」中恢复后继续对话。
     </p>
     <footer v-else class="dw-composer-dock" aria-label="Agent 提示词与推理参数控制舱">
-      <div v-if="session?.lastError && session.status === 'failed'" class="dw-last-error-bar">
-        <AlertTriangle :size="14" />
-        <span class="dw-truncate">上次错误: {{ session.lastError }}</span>
-      </div>
-
       <AgentTurnQueue
         v-if="session && canExecuteSession"
         :key="session.id"
@@ -1568,7 +1576,6 @@ function handleApprove(
         <span v-if="composerParams.projectKey" role="status"
           >兼容模式 · 使用项目密钥，可能计费</span
         >
-        <span v-if="catalogIssue" role="status" class="dw-catalog-note">{{ catalogIssue }}</span>
         <span v-if="mcpTool">项目 MCP · {{ mcpTool.name }}</span>
         <span v-if="goal?.automatic.value">目标续发中</span>
         <span v-if="custom" role="status" class="dw-catalog-note">

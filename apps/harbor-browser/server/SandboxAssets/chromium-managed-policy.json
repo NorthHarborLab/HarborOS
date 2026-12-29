@@ -1,0 +1,30 @@
+{
+  "ExtensionInstallBlocklist": ["*"],
+  "BlockExternalExtensions": true,
+  "URLBlocklist": [
+    "file://*",
+    "javascript:*",
+    "chrome://extensions*",
+    "chrome://flags*",
+    "chrome://inspect*",
+    "devtools://*"
+  ],
+  "PasswordManagerEnabled": false,
+  "AutofillAddressEnabled": false,
+  "AutofillCreditCardEnabled": false,
+  "DefaultWebUsbGuardSetting": 2,
+  "DefaultWebHidGuardSetting": 2,
+  "DefaultWebBluetoothGuardSetting": 2,
+  "DefaultSerialGuardSetting": 2,
+  "DefaultSensorsSetting": 2,
+  "DefaultGeolocationSetting": 2,
+  "DefaultClipboardSetting": 2,
+  "ClipboardAllowedForUrls": [],
+  "ClipboardBlockedForUrls": ["*"],
+  "DefaultFileSystemWriteGuardSetting": 2,
+  "DownloadDirectory": "/sandbox/downloads",
+  "PromptForDownloadLocation": false,
+  "MultipleAutomaticDownloadsSetting": 2,
+  "BackgroundModeEnabled": false,
+  "DeveloperToolsAvailability": 2
+}

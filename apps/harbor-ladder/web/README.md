@@ -1,14 +1,34 @@
 # Harbor Ladder
 
-Ladder 管理运行 Harbor.HostAgent 的 Linux 宿主。概览显示最近一分钟的采样，应用分流页可以在列表和流向图之间切换。选择的对象来自系统桌面条目和进程可执行路径。脚本、浏览器子进程和共享解释器可能共用同一路径，建议在实时连接里核对。
+Ladder 管理运行 Harbor.HostAgent 的 Linux 宿主。概览用 ECharts 显示近期速率，并分别展示今日、本月、累计的上传和下载量。独立采集器从首次有效采样开始计数，应用分流页可以在列表和流向图之间切换。选择的对象来自系统桌面条目和进程可执行路径。脚本、浏览器子进程和共享解释器可能共用同一路径，建议在实时连接里核对。
+
+## 网络速率
+
+概览默认显示最近 5 分钟，可切换到 1 分钟或自定义 1–60 分钟。窗口会记住上次选择。[宿主机独立采集器](../../../deploy/systemd/harbor-ladder.md#独立规则数据和流量)每秒记录经过代理内核的总上传、下载速率。关闭应用窗口后仍会采集，重新打开时可查看最近一小时。首次升级只能回看采集器升级后的数据，采样中断时曲线留白。未升级采集器的主机仍可在窗口内实时查看。
 
 ## 使用
 
-1. 在代理节点页导入分享链接、Base64、二维码图片或 Clash YAML 的 `proxies`。支持 SS、VMess、VLESS（含 REALITY）、Trojan、Hysteria2、TUIC、HTTP 和 SOCKS5 的部分参数。添加或更新 HTTPS 订阅时，按条目跳过参数无效或使用不支持的插件和传输方式的节点。订阅列表中的跳过数量可打开最近一次导入结果，查看节点名称、位置和原因。没有可用节点时保留原草稿。手动粘贴仍按整批校验。HTTPS 订阅仅访问公网 IPv4，禁止重定向。间隔为 0 时只手动刷新，其他订阅每五分钟检查是否到期。更新只改草稿。
-2. 可创建手动、自动、故障切换和负载均衡代理组。应用可绑定单个节点、代理组、直连或拒绝。手动组选择首个有效成员。已失效的绑定或没有有效成员的组拒绝连接。
+1. 在代理节点页导入分享链接、Base64、二维码图片或 Clash YAML 的 `proxies`。支持 SS、VMess、VLESS（含 REALITY）、Trojan、Hysteria2、TUIC、HTTP 和 SOCKS5 的部分参数。添加或更新 HTTPS 订阅时，按条目跳过参数无效或使用不支持的插件和传输方式的节点。订阅列表中的跳过数量可打开最近一次导入结果，查看节点名称、位置和原因。没有可用节点时保留原草稿。手动粘贴仍按整批校验。HTTPS 订阅仅访问公网 IPv4，禁止重定向。可勾选多条订阅或更新全部，失败项保留旧数据，成功项仅更新草稿。自动刷新按每个订阅的间隔检查到期时间，0 表示仅手动刷新。批量测速对已发布节点进行 HTTPS 延迟测试，可停止后续批次。
+2. 可创建手动、自动、故障切换和负载均衡代理组。应用可绑定单个节点、代理组、直连或拒绝。手动组选择首个有效成员。应用可选择 Auto 回退、仅组内切换或锁定节点。锁定优先于普通应用规则，节点故障、移除或同名换址时拒绝连接。全失效默认拒绝，允许在全局或应用上明确选择直连，锁定应用不受此选项影响。
 3. 草稿依次匹配系统保护、拒绝、强制绑定、进程或 UID 条件、指定目标、普通绑定、通用规则、默认出口。同层按列表顺序执行。条件支持全部、任意和单项取反。所有调整仅更新草稿，发布后生效。
-4. 本机混合端口默认是 `127.0.0.1:17890`。未使用 TUN 时只处理主动使用代理的流量。共享端口仅允许指定的私有 IPv4 网段（/24 至 /32），无密码验证。TUN 排除本机、内网、管理来源地址及自定义网段。经反向代理访问时，请在额外排除网段里填写实际管理端及 VPN 地址。已有其他 TUN 时禁止接管。
-5. 启动或发布前检查配置和出口。发布会重启内核，现有连接会中断。验证管理通道后在 30 秒内确认，否则独立的 systemd 定时器恢复上一份配置和运行状态。回滚保留草稿。流向图的实际出口来自活动连接，配置关系显示应用绑定或默认值，条件例外以真实命中为准。实时连接最多显示 1024 条。日志只列出服务操作。
+4. 本机混合端口默认是 `127.0.0.1:17890`。未使用 TUN 时只处理主动使用代理的流量。共享端口仅允许指定的私有 IPv4 网段（/24 至 /32），无密码验证。TUN 排除本机、内网、管理来源地址及自定义网段。经反向代理访问时，请在额外排除网段里填写实际管理端及 VPN 地址。允许与 tailscaled 持有的 tailscale0 共存，需配套安装 deploy/systemd 下的预检脚本和服务覆盖配置。其他 TUN、Tailscale 出口节点及策略路由冲突仍会阻止启动。
+5. 启动或发布前检查配置和出口。发布会重启内核，现有连接会中断。验证管理通道后在 30 秒内确认，否则独立的 systemd 定时器恢复上一份配置和运行状态。回滚保留草稿。流向图的实际出口来自活动连接，配置关系显示应用绑定或默认值，条件例外以真实命中为准。实时连接最多显示 1024 条。日志可选择级别，Debug 展示内核报告的请求和分流细节。一个加密连接内的多条 HTTP 请求可能共用同一连接记录。
+
+## 定时刷新
+
+在窗口设置中打开“自动刷新计划”。固定间隔以秒设置，最小 60 秒。也可以按所选时区提供五段 Cron 或秒位固定为 0 的六段 Quartz 表达式。内核按分钟精度调度，实际执行受轮询与网络耗时影响。每个订阅和远程规则集的更新间隔单位为小时，未到期、手动更新和本地集合会跳过。检查频率和每个来源的更新频率分开计算。
+
+内核通过 `cron.schedule` 唤醒应用。关闭管理窗口不影响计划执行。HarborOS 内核停止期间无法触发任务，恢复后合并错过的检查。可在计划窗口查看同步状态、下次检查和最近结果。过期计划回调不会覆盖新设置，版本冲突时保留用户修改。下载失败保留上次可用数据，内容没有变化时只更新检查记录。定时刷新不重启代理，也不会自动发布草稿。GeoIP 与 GeoSite 配对更新在规则库页单独执行。
+
+## 节点地址
+
+节点列表用本地 GeoIP 版本显示入口 IP 的国家或地区名称与旗帜，支持按地址、名称或地区代码搜索。域名节点仅通过运行内核查询，无法解析、私有地址或虚拟地址不推测归属地。入口地址和实际出口位置可能不同。
+
+## 规则库和独立运行
+
+在规则集页从 GitHub 的 Loyalsoldier/v2ray-rules-dat 下载配对的 GeoIP 与 GeoSite。校验通过后可搜索全部分类与属性，并为每个分类选择出口。常用预设包括广告拒绝、GFWList 走 Auto、国内域名和 IP 直连。与线上一致的草稿支持“下载并重启”。有其他草稿时先下载，再用“更新并重启”发布整个草稿。停用中的服务不会自动启动。分类缺失时保留线上版本，旧版本可重新选择。
+
+默认使用 Mihomo。另可安装 sing-box、Xray 或自研适配器。当前两个备选适配器支持本机混合代理和部分策略，使用 TUN、地理分流或复杂解析时请保留 Mihomo。已确认配置由 systemd 独立运行，详情见[宿主服务与内核能力](../../../deploy/systemd/harbor-ladder.md)。
 
 ## VLESS + REALITY
 
@@ -20,9 +40,9 @@ Ladder 管理运行 Harbor.HostAgent 的 Linux 宿主。概览显示最近一分
 
 - 在分流策略页选择全部直连、全局代理、智能分流、仅指定代理或严格白名单。预设仅替换预设生成的规则和默认出口，用户例外与应用绑定保留。首次使用默认直连。智能分流使用 GeoSite 和 GeoIP 的 CN 分类，依赖对应的内核数据库。单个地址自动规范为 /32 或 /128，端口支持 `443/8000-8100`。
 - 在规则集新建域名或网段集合。纯文本每行一项，YAML 使用 `payload` 标量列表。域名 `example.org` 表示精确匹配，`+.example.org` 表示域名及子域。公网 HTTPS 订阅禁用重定向，单次上限 1 MiB，间隔为 0 时只手动刷新。快照编译为内联集合，订阅地址只保存在受保护的主机草稿中。移除前需解除 DNS 和策略引用。
-- DNS 管理配置默认上游、节点引导 IP 和域名例外。关闭内置解析时使用系统解析器。离线预览按完整域名、最长后缀和域名集估算选择结果，不查询上游。系统转发 DNS 时无法保证识别原始应用。仅打开页面或保存不会创建监听。
+- DNS 管理支持默认、引导、节点、直连和备用上游、备用域名、Fake-IP 例外及 LRU 或 ARC 缓存。解析规则可选择本机 GeoSite 分类。关闭内置解析时使用系统解析器。离线预览按完整域名、最长后缀和域名集估算选择结果，不查询上游。系统转发 DNS 时无法保证识别原始应用。仅打开页面或保存不会创建监听。
 - 分流测试使用已保存草稿，在 Host 中离线执行，不依赖宿主守护进程。提供实际联网的可执行路径可判断应用保护和绑定，域名与 IP 可以同时填写。未提供必要数据或依赖地理数据库时展示信息不足与候选出口。代理组只预测到组。未被接管的连接不适用这份结果。
-- 可选单次查询依赖新版 HostAgent、Mihomo 和独立测试工具。仅在手动操作时短暂监听回环 1053，使用真实 IP，禁用自动健康检查，代理组使用首个有效成员。查询期间上游可能收到测试域名。不会变更系统 DNS、桌面代理或路由。安装见[本机代理服务说明](../server/Program.cs)。
+- 可选单次查询依赖新版 HostAgent、Mihomo 和独立测试工具。仅在手动操作时短暂监听回环 1053，使用真实 IP，禁用自动健康检查，代理组使用首个有效成员。查询期间上游可能收到测试域名。不会变更系统 DNS、桌面代理或路由。安装见[本机代理服务说明](../../../deploy/systemd/harbor-ladder.md)。
 
 ## 权限与实现
 
@@ -33,14 +53,15 @@ Ladder 管理运行 Harbor.HostAgent 的 Linux 宿主。概览显示最近一分
 | `host.ladder/inspect` | 查看目标地址和运行记录                                                          |
 | `host.ladder/network` | 通过 Sudo 验证后执行单次 DNS 查询、发布、确认、回滚和停止。断开连接还需 inspect |
 
-[界面入口](src/host-ladder/HostLadderApp.vue)通过 SDK 的 `hostLadder` 访问 [Host API](../server/Program.cs)。网络设置与订阅自动刷新计划通过窗口标题栏设置入口打开（后者见 [RefreshScheduleModal.vue](src/host-ladder/components/RefreshScheduleModal.vue) 及 `GET/PUT /api/host/ladder/refresh-schedule`），托管于 `Harbor.Tasks` 的 `harbor-host.ladder-refresh` 任务（任务中心仅只读展示）。[LadderProfiles](../server/LadderStore.cs)用宿主 Data Protection 加密数据库草稿，升级需保留原密钥环。[策略编译器](../server/LadderPolicyCompiler.cs)只输出受支持的配置，控制接口使用本地 Unix 套接字。主机上已发布配置和回滚副本含节点凭据，仅由 root 管理，并通过 systemd 凭据交给内核。
+[界面入口](src/host-ladder/HostLadderApp.vue)通过 SDK 访问[独立应用后端](../server/Program.cs)。网络设置从窗口标题栏进入。[草稿数据库](../server/LadderStore.cs)包含敏感配置，备份必须限制访问。[策略编译器](../server/LadderPolicyCompiler.cs)输出规范化配置，控制接口使用本地 Unix 套接字。主机上已发布配置和回滚副本由 root 管理，并通过 systemd 凭据交给内核。
 
-## 部署入口
+## 部署与验证
 
-先按仓库发布流程更新 Workbench、HostAgent、数据库迁移和桌面包。另见 [Linux 代理服务安装说明](../server/Program.cs)。未安装服务时可编辑草稿，无法接管系统流量。
+按仓库流程构建并验证 `.hpkg`，通过软件中心更新。另见[宿主服务与适配器安装说明](../../../deploy/systemd/harbor-ladder.md)。
 
-## 开发与验证
+在本目录运行 `pnpm install --frozen-lockfile`、`pnpm lint`、`pnpm format:check`、`pnpm typecheck`、`pnpm test` 和 `pnpm build`。在仓库根目录执行以下测试。通过 `SING_BOX_TEST_BINARY` 和 `XRAY_TEST_BINARY` 指向已验证的内核时，Python 测试还会执行真实内核检查与回环代理测试。
 
-在本目录使用 `corepack pnpm install --frozen-lockfile`，再分别运行 `corepack pnpm lint`、`corepack pnpm format:check`、`corepack pnpm typecheck`、`corepack pnpm test`、`corepack pnpm build` 和 `corepack pnpm package`。输出位于本机忽略目录 `.artifacts/packages/`。独立 `corepack pnpm dev` 使用 5894 端口及临时模拟数据，生产包不提供预览接口。
-
-在仓库根运行 `dotnet test tests/Harbor.Host.Tests --filter FullyQualifiedName~LadderTests` 和 `dotnet test tests/Harbor.HostBridge.Tests --filter FullyQualifiedName~LadderPolicyTests`。预览运行时，在 web/desktop 执行 `HARBOR_TEST_BASE_URL=http://127.0.0.1:5894 corepack pnpm test:browser tests/host-ladder.spec.ts`。
+```bash
+dotnet test apps/harbor-ladder/tests -c Release -p:RestoreLockedMode=true
+python3 -B -m unittest discover -s apps/harbor-ladder/tests -p 'test_*.py'
+```

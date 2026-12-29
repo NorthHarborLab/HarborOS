@@ -3,7 +3,7 @@
   "id": "local-files",
   "name": "文件管理",
   "description": "管理宿主机文件、归档解压与已挂载对象存储桶",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "icon": "harbor:local-files",
   "webEntry": "index.html",
   "defaultSize": { "width": 1200, "height": 760 },

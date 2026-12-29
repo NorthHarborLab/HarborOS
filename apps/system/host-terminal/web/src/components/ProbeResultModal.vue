@@ -3,6 +3,7 @@ import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { CheckCircle2, ShieldAlert } from "lucide-vue-next";
 import { formatHostEndpoint } from "../definitions/hostHelpers";
 import type { ProbeSnapshotDialogState } from "../definitions/types";
+import { operationMessage } from "../operationMessages";
 
 const props = defineProps<{
   snapshot: ProbeSnapshotDialogState | null;
@@ -35,19 +36,27 @@ function onConfirm(): void {
     @confirm="onConfirm"
   >
     <div v-if="snapshot" class="ht-modal-stack" data-testid="probe-result-modal">
-      <div class="ht-alert-banner" :class="snapshot.result.authenticated ? 'success' : 'danger'">
-        <CheckCircle2 v-if="snapshot.result.authenticated" :size="16" />
+      <div
+        class="ht-probe-card"
+        :data-verified="
+          snapshot.result.authenticated || snapshot.result.trustedHostKey ? 'true' : 'false'
+        "
+      >
+        <CheckCircle2
+          v-if="snapshot.result.authenticated || snapshot.result.trustedHostKey"
+          :size="16"
+        />
         <ShieldAlert v-else :size="16" />
-        <div>
+        <div class="ht-probe-card-body">
           <strong>
             {{
-              snapshot.result.authenticated
-                ? `SSH 认证与指纹校验通过（耗时 ${snapshot.result.latencyMs ?? 0} ms）`
-                : snapshot.result.message || "SSH 连通性或认证探测未通过"
+              snapshot.result.authenticated || snapshot.result.trustedHostKey
+                ? operationMessage("probePassedSummary", snapshot.result.latencyMs ?? 0)
+                : snapshot.result.message || operationMessage("probeFailedSummary")
             }}
           </strong>
-          <p v-if="snapshot.result.errorCode" class="ht-banner-sub ht-mono">
-            状态码: {{ snapshot.result.errorCode }}
+          <p v-if="snapshot.result.errorCode" class="ht-probe-sub ht-mono">
+            {{ operationMessage("probeErrorCode", snapshot.result.errorCode) }}
           </p>
         </div>
       </div>

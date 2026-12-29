@@ -1,50 +1,82 @@
 <script setup lang="ts">
-import { createDesktopClient } from "@harbor/desktop-sdk";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
-import { onBeforeUnmount, onMounted, ref } from "vue";
-import { errorMessage, resource } from "./api";
-import { setBackupLocale } from "./backupMessages";
+import {
+  AppLoadingOverlay,
+  EmptyState,
+  createDesktopClient,
+  useAppFeedback,
+  useAppLoading,
+  useHarborDesktop,
+} from "@harbor/desktop-sdk";
+import { onBeforeUnmount, ref } from "vue";
+import { resource } from "./api";
+import { setBackupLocale, t } from "./backupMessages";
 import BackupWorkspace from "./components/BackupWorkspace.vue";
 
-const client = createDesktopClient();
-const theme = bindModuleTheme(client);
+type StatusMessageKey =
+  | "connectingWorkspace"
+  | "noReadPermission"
+  | "readPermissionFailed"
+  | "connectWorkspaceFailed";
+
+const rawClient = createDesktopClient();
+const feedback = useAppFeedback(rawClient);
+const loading = useAppLoading({ delayMs: 100, initialLoading: true });
 const canRead = ref(false);
-const status = ref("正在连接工作台…");
-let stopLocale: (() => void) | undefined;
+const accessChecked = ref(false);
+const statusKey = ref<StatusMessageKey>("connectingWorkspace");
 let stopPermissions: (() => void) | undefined;
 
 async function refreshAccess() {
   canRead.value = false;
   try {
-    canRead.value = await client.permissions.can(resource, "read");
-    status.value = "当前账号没有查看系统快照的权限";
+    const allowed = await loading.withLoading(
+      () => rawClient.permissions.can(resource, "read"),
+      t("connectingWorkspace"),
+    );
+    canRead.value = allowed;
+    if (!allowed) {
+      statusKey.value = "noReadPermission";
+    }
   } catch (error) {
-    status.value = errorMessage(error, "无法读取快照权限");
+    statusKey.value = "readPermissionFailed";
+    await feedback.notifyError(error, t("readPermissionFailed"));
+  } finally {
+    accessChecked.value = true;
   }
 }
 
-onMounted(async () => {
-  try {
-    const context = await client.ready();
-    theme.initialize(context);
+const { client, readyPromise } = useHarborDesktop({
+  client: rawClient,
+  destroyOnDispose: true,
+  onReady: async (context) => {
     setBackupLocale(context.locale);
-    stopLocale = client.locale.subscribe(setBackupLocale);
-    stopPermissions = client.permissions.subscribe(refreshAccess);
+    stopPermissions = rawClient.permissions.subscribe(() => {
+      void refreshAccess();
+    });
     await refreshAccess();
-  } catch (error) {
-    status.value = errorMessage(error, "无法连接桌面工作台");
-  }
+    loading.stop();
+  },
+});
+
+void readyPromise.catch(async (error: unknown) => {
+  statusKey.value = "connectWorkspaceFailed";
+  accessChecked.value = true;
+  loading.reset();
+  await feedback.notifyError(error, t("connectWorkspaceFailed"));
 });
 
 onBeforeUnmount(() => {
-  stopLocale?.();
   stopPermissions?.();
-  theme.stop();
-  client.destroy();
+  loading.reset();
 });
 </script>
 
 <template>
-  <BackupWorkspace v-if="canRead" :client="client" />
-  <p v-else role="status" class="access-state">{{ status }}</p>
+  <div class="app-root">
+    <BackupWorkspace v-if="canRead" :client="client" />
+    <div v-else-if="accessChecked" role="status" class="access-state">
+      <EmptyState icon="lucide:shield-alert" :title="t(statusKey)" />
+    </div>
+    <AppLoadingOverlay :visible="loading.visible.value" :text="t('connectingWorkspace')" />
+  </div>
 </template>

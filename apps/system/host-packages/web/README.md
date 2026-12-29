@@ -7,13 +7,13 @@
 | 项目        | 当前源码声明                                                                    |
 | ----------- | ------------------------------------------------------------------------------- |
 | 应用 ID     | `host-packages`                                                                 |
-| 包名 / 版本 | `@harbor/host-packages` / `1.1.3`                                               |
+| 包名 / 版本 | `@harbor/host-packages` / `1.2.2`                                               |
 | 菜单绑定    | `host.package`                                                                  |
 | 应用图标    | `harbor:host-packages`                                                          |
 | 启动权限    | `host.package/read`                                                             |
 | 可选动作    | `host.package/manage`、`host.package.source/read`、`host.package.source/manage` |
 | 能力声明    | `hostPackages: true`                                                            |
-| SDK 制品    | [harbor-desktop-sdk-1.1.0-dev.2.tgz](vendor/harbor-desktop-sdk-1.1.0-dev.2.tgz)         |
+| SDK 制品    | [harbor-desktop-sdk-1.2.0.tgz](vendor/harbor-desktop-sdk-1.2.0.tgz) |
 
 ## 源管理
 

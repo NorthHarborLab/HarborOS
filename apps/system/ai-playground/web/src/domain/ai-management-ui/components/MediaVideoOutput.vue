@@ -1,16 +1,21 @@
 <script setup lang="ts">
-import { CircleAlert, Download, LoaderCircle, RefreshCw } from "lucide-vue-next";
+import { AppLoadingState, EmptyState, type AppFeedbackController } from "@harbor/desktop-sdk";
+import { Download, RefreshCw } from "lucide-vue-next";
 import { onBeforeUnmount, watch } from "vue";
 import { errorMessage } from "../api";
 import { type MediaContentLoader, useMediaContent } from "../definitions/mediaContent";
+import { t } from "../i18n";
 
 const props = defineProps<{
+  feedback: AppFeedbackController;
   loadContent: MediaContentLoader;
   outputIndex: number;
   taskId: string;
 }>();
 
-const content = useMediaContent(props.loadContent, errorMessage);
+const content = useMediaContent(props.loadContent, errorMessage, (reason) => {
+  void props.feedback.notifyError(reason, t("media.loadVideoFailedTitle"));
+});
 
 watch(
   () => [props.taskId, props.outputIndex] as const,
@@ -18,44 +23,61 @@ watch(
   { immediate: true },
 );
 
+function handleVideoError(): void {
+  const message = t("media.videoPlaybackError");
+  content.reportDisplayError(message);
+  void props.feedback.tip.error(message);
+}
+
 onBeforeUnmount(content.dispose);
 </script>
 
 <template>
   <div class="media-video-output" data-testid="media-video-output">
-    <div v-if="content.loading.value" class="media-video-state" data-testid="media-video-loading">
-      <LoaderCircle :size="18" class="spinning" />
-      <span>正在安全加载视频…</span>
-    </div>
-    <div
+    <AppLoadingState
+      v-if="content.loading.value"
+      data-testid="media-video-loading"
+      size="sm"
+      :min-height="180"
+      :text="t('media.loadingVideo')"
+    />
+    <EmptyState
       v-else-if="content.error.value"
-      class="media-video-state error"
+      compact
       data-testid="media-output-error"
-      role="alert"
+      icon="lucide:video"
+      :title="t('media.loadVideoFailedTitle')"
+      :description="content.error.value"
     >
-      <CircleAlert :size="18" />
-      <span>{{ content.error.value }}</span>
-      <button
-        class="button secondary compact"
-        type="button"
-        data-testid="media-output-retry"
-        @click.stop="content.load(taskId, outputIndex)"
-      >
-        <RefreshCw :size="14" />重试加载
-      </button>
-    </div>
+      <template #action>
+        <button
+          class="button secondary compact"
+          type="button"
+          data-testid="media-output-retry"
+          @click.stop="content.load(taskId, outputIndex)"
+        >
+          <RefreshCw :size="14" />{{ t("media.retryLoad") }}
+        </button>
+      </template>
+    </EmptyState>
     <template v-else-if="content.objectUrl.value">
       <video
         data-testid="media-output-video"
         :src="content.objectUrl.value"
         controls
         preload="metadata"
-        @error="content.reportDisplayError('视频无法播放，可下载后查看或重试加载')"
+        @error="handleVideoError"
       ></video>
       <div class="media-video-actions">
-        <span v-if="content.displayError.value" role="alert">
-          {{ content.displayError.value }}
-        </span>
+        <button
+          v-if="content.displayError.value"
+          class="button secondary compact"
+          type="button"
+          data-testid="media-output-retry"
+          @click.stop="content.load(taskId, outputIndex)"
+        >
+          <RefreshCw :size="14" />{{ t("media.retryLoad") }}
+        </button>
         <a
           class="button secondary compact"
           data-testid="media-output-download"
@@ -63,7 +85,7 @@ onBeforeUnmount(content.dispose);
           :download="content.fileName.value || 'ai-video.mp4'"
           @click.stop
         >
-          <Download :size="14" />下载视频
+          <Download :size="14" />{{ t("media.downloadVideo") }}
         </a>
       </div>
     </template>

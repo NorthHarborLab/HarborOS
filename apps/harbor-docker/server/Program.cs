@@ -22,101 +22,83 @@ internal partial class DockerJson : JsonSerializerContext;
 internal static class Program
 {
     /// <summary>
-    /// 初始化受控网关客户端并注册路由
+    /// 初始化零反射受控应用宿主并注册容器管理路由
     /// </summary>
     /// <param name="args">启动参数</param>
     public static void Main(string[] args)
     {
-        var dataDir = Environment.GetEnvironmentVariable(HarborAppHost.EnvAppDataDir);
-        ArgumentException.ThrowIfNullOrWhiteSpace(dataDir);
-        var builder = HarborAppHost.CreateSlimSocketBuilder(args);
-        builder.Services.ConfigureHttpJsonOptions(options =>
-            options.SerializerOptions.TypeInfoResolverChain.Insert(0, DockerJson.Default));
+        var builder = HarborAppHost.CreateAppBuilder(args);
+        builder.AddHarborApp(DockerJson.Default);
         builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
-        using (var sdk = HarborKernelSdkClient.CreateFromEnvironment())
+
+        var app = builder.Build();
+        var runtime = app.Services.GetRequiredService<HarborAppRuntime>();
+        var sdk = app.Services.GetRequiredService<IHarborKernelSdkClient>();
+        var store = new StackStore(runtime.DataDir);
+        var engine = new Engine(sdk);
+        var jobs = new Jobs(sdk, app.Logger, app.Lifetime.ApplicationStopping);
+
+        app.UseHarborGateway();
+        app.Use((ctx, next) => Authorize(ctx, next, sdk, app.Logger));
+
+        app.MapGet("/overview", (HttpContext ctx, CancellationToken ct) => engine.Overview(ctx.GetHarborCaller(), ct));
+        app.MapGet("/containers", (HttpContext ctx, CancellationToken ct) => engine.Containers(ctx.Request.Query, ct));
+        app.MapGet("/images", (CancellationToken ct) => engine.Images(ct));
+        app.MapGet("/networks", (CancellationToken ct) => engine.Networks(ct));
+        app.MapGet("/volumes", (CancellationToken ct) => engine.Volumes(ct));
+
+        app.MapPost("/containers/{id}/action", (HttpContext ctx, string id, JsonObject input, CancellationToken ct) =>
         {
-            var app = builder.Build();
-            var store = new StackStore(Path.GetFullPath(dataDir));
-            var engine = new Engine(sdk);
-            var jobs = new Jobs(sdk, app.Logger, app.Lifetime.ApplicationStopping);
-            app.UseWebSockets();
-            app.Use((ctx, next) => Authorize(ctx, next, sdk, app.Logger));
+            ctx.Items["operation"] = "container." + input.Text("action");
+            return engine.Control(Engine.Id(id), input, ct);
+        });
+        app.MapGet("/containers/{id}/logs", (HttpContext ctx, string id) =>
+            Logs.Snapshot(sdk.WithCallerTrace(ctx.GetHarborCaller().TraceId), Engine.Id(id), ctx.Request.Query, ctx.RequestAborted));
+        app.MapGet("/containers/{id}/logs/stream", (HttpContext ctx, string id) =>
+            Logs.Follow(sdk.WithCallerTrace(ctx.GetHarborCaller().TraceId), Engine.Id(id), ctx));
+        app.MapGet("/containers/{id}/terminal", (HttpContext ctx, string id) =>
+            KernelSocket.Terminal(ctx, engine, Engine.Id(id), ctx.GetHarborCaller()));
 
-            app.MapGet("/overview", (HttpContext ctx, CancellationToken ct) => engine.Overview(Caller(ctx), ct));
-            app.MapGet("/containers", (HttpContext ctx, CancellationToken ct) => engine.Containers(ctx.Request.Query, ct));
-            app.MapGet("/images", (CancellationToken ct) => engine.Images(ct));
-            app.MapGet("/networks", (CancellationToken ct) => engine.Networks(ct));
-            app.MapGet("/volumes", (CancellationToken ct) => engine.Volumes(ct));
+        app.MapDelete("/images/{id}", (string id, bool? force, CancellationToken ct) =>
+            engine.RemoveImage(Engine.Id(id), force == true, ct));
+        app.MapPost("/prune/{target}", (string target, CancellationToken ct) => engine.Prune(target, ct));
+        app.MapPost("/images/pull", (HttpContext ctx, JsonObject input) =>
+            jobs.Pull(ctx.GetHarborCaller(), input.Text("reference")));
+        app.MapGet("/jobs/{id}", (HttpContext ctx, string id, int? afterSeq) =>
+            jobs.Snapshot(ctx.GetHarborCaller(), id, afterSeq ?? 0));
 
-            app.MapPost("/containers/{id}/action", (HttpContext ctx, string id, JsonObject input, CancellationToken ct) =>
-            {
-                ctx.Items["operation"] = "container." + input.Text("action");
-                return engine.Control(Engine.Id(id), input, ct);
-            });
-            app.MapGet("/containers/{id}/logs", (HttpContext ctx, string id) =>
-                Logs.Snapshot(sdk, Engine.Id(id), ctx.Request.Query, ctx.RequestAborted));
-            app.MapGet("/containers/{id}/logs/stream", (HttpContext ctx, string id) =>
-                Logs.Follow(sdk, Engine.Id(id), ctx));
-            app.MapGet("/containers/{id}/terminal", (HttpContext ctx, string id) =>
-                KernelSocket.Terminal(ctx, engine, Engine.Id(id), Caller(ctx)));
+        app.MapGet("/stacks", async (CancellationToken ct) => store.List(await engine.Inventory(ct)));
+        app.MapGet("/stacks/{name}", (string name) => store.Read(StackStore.Name(name)));
+        app.MapPut("/stacks/{name}", (string name, JsonObject input) => store.Save(StackStore.Name(name), input));
+        app.MapPost("/stacks/{name}/jobs", (HttpContext ctx, string name, JsonObject input) =>
+            jobs.Compose(ctx.GetHarborCaller(), store, StackStore.Name(name), input));
+        app.MapPost("/compose/import", async (HttpContext ctx, JsonObject input, CancellationToken ct) =>
+        {
+            var token = input.Text("token");
+            ArgumentException.ThrowIfNullOrWhiteSpace(token);
+            var scopedSdk = sdk.WithCallerTrace(ctx.GetHarborCaller().TraceId);
+            var content = await scopedSdk.ReadFileGrantTextAsync(token, cancellationToken: ct);
+            StackStore.Validate(content, "");
+            return new JsonObject { ["content"] = content };
+        });
 
-            app.MapDelete("/images/{id}", (string id, bool? force, CancellationToken ct) =>
-                engine.RemoveImage(Engine.Id(id), force == true, ct));
-            app.MapPost("/prune/{target}", (string target, CancellationToken ct) => engine.Prune(target, ct));
-            app.MapPost("/images/pull", (HttpContext ctx, JsonObject input) =>
-                jobs.Pull(Caller(ctx), input.Text("reference")));
-            app.MapGet("/jobs/{id}", (HttpContext ctx, string id, int? afterSeq) =>
-                jobs.Snapshot(Caller(ctx), id, afterSeq ?? 0));
-
-            app.MapGet("/stacks", async (CancellationToken ct) => store.List(await engine.Inventory(ct)));
-            app.MapGet("/stacks/{name}", (string name) => store.Read(StackStore.Name(name)));
-            app.MapPut("/stacks/{name}", (string name, JsonObject input) => store.Save(StackStore.Name(name), input));
-            app.MapPost("/stacks/{name}/jobs", (HttpContext ctx, string name, JsonObject input) =>
-                jobs.Compose(Caller(ctx), store, StackStore.Name(name), input));
-            app.MapPost("/compose/import", async (JsonObject input, CancellationToken ct) =>
-            {
-                var token = input.Text("token");
-                ArgumentException.ThrowIfNullOrWhiteSpace(token);
-                var content = await sdk.ReadFileGrantTextAsync(token, cancellationToken: ct);
-                StackStore.Validate(content, "");
-                return new JsonObject { ["content"] = content };
-            });
-
-            app.Run();
-        }
+        app.Run();
     }
 
     /// <summary>
-    /// 获取已验证的调用身份
-    /// </summary>
-    /// <param name="ctx">请求上下文</param>
-    /// <returns>当前调用方</returns>
-    private static HarborCallerIdentity Caller(HttpContext ctx) => ctx.Features.Get<HarborCallerIdentity>()!;
-
-    /// <summary>
-    /// 统一验证身份和提权状态并审计每次变更
+    /// 在网关身份提取后统一核验提权状态, 映射容器异常并记录变更审计
     /// </summary>
     /// <param name="ctx">请求上下文</param>
     /// <param name="next">下一段请求处理管道</param>
     /// <param name="sdk">内核能力客户端</param>
     /// <param name="log">应用日志</param>
     /// <returns>请求处理任务</returns>
-    private static async Task Authorize(HttpContext ctx, RequestDelegate next, HarborKernelSdkClient sdk, ILogger log)
+    private static async Task Authorize(HttpContext ctx, RequestDelegate next, IHarborKernelSdkClient sdk, ILogger log)
     {
         ctx.Response.Headers.CacheControl = "no-store";
-        try
-        {
-            ctx.Features.Set(HarborAppHost.RequireCaller(ctx));
-        }
-        catch (UnauthorizedAccessException)
-        {
-            await Error(ctx, 401, "caller_required", "请从桌面打开应用", "Open the app from the desktop");
-            return;
-        }
-
-        var caller = Caller(ctx);
+        var caller = ctx.GetHarborCaller();
         var privileged = (!HttpMethods.IsGet(ctx.Request.Method) && ctx.Request.Path != "/compose/import") ||
-            ctx.Request.Path.Value!.TrimEnd('/').EndsWith("/terminal", StringComparison.OrdinalIgnoreCase) ||
+            (ctx.Request.Path.Value ?? string.Empty).TrimEnd('/').EndsWith("/terminal", StringComparison.OrdinalIgnoreCase) ||
             ctx.WebSockets.IsWebSocketRequest;
         var outcome = "failed";
         try
@@ -179,14 +161,15 @@ internal static class Program
     /// <param name="target">操作对象</param>
     /// <param name="outcome">执行结果</param>
     /// <returns>审计提交任务</returns>
-    internal static async Task Audit(HarborKernelSdkClient sdk, ILogger log, HarborCallerIdentity caller,
+    internal static async Task Audit(IHarborKernelSdkClient sdk, ILogger log, HarborCallerIdentity caller,
         string action, string target, string outcome)
     {
         try
         {
+            var scopedSdk = sdk.WithCallerTrace(caller.TraceId);
             using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
             {
-                await sdk.WriteAuditAsync(new("host.docker", action, target, outcome,
+                await scopedSdk.WriteAuditAsync(new("host.docker", action, target, outcome,
                     $"account={caller.AccountId} trace={caller.TraceId}"), timeout.Token);
             }
         }

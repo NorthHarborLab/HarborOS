@@ -1,6 +1,6 @@
 # Harbor Backup
 
-[桌面应用](src/App.vue) 使用本地 [桌面 SDK 1.0.221](vendor/harbor-desktop-sdk-1.0.221.tgz)。[Vite 插件](vite.config.ts) 通过 [SDK 适配器](src/desktopSdkShim.ts) 将 `client.hostBackup` 转交给 [应用后端客户端](src/backupBackendClient.ts)。内核按应用授权控制访问，[后端](../server/Program.cs) 从专属 Unix 套接字请求中提取调用账号。
+[桌面应用](src/App.vue) 使用本地 [桌面 SDK 1.2.0](vendor/harbor-desktop-sdk-1.2.0.tgz)。[Vite 插件](vite.config.ts) 通过 [SDK 适配器](src/desktopSdkShim.ts) 将 `client.hostBackup` 转交给 [应用后端客户端](src/backupBackendClient.ts)。内核按应用授权控制访问，[后端](../server/Program.cs) 从专属 Unix 套接字请求中提取调用账号。
 
 ## 备份与验证
 
@@ -15,7 +15,7 @@
 
 请保留原文件名 `harbor-backup-{id}.hbk` 中的 32 位十六进制备份标识。派生密钥时使用该标识字符串的 UTF-8 字节作为盐。两种模式都以 HKDF-SHA256 派生 32 字节密钥，info 与附加认证数据相同。
 
-- `host-key` 模式使用私有目录下的 32 字节随机主密钥 `backup-master.key`，文件权限为 `0600`。请将主密钥另行安全保管，丢失后将无法解密已有主机密钥归档。SDK 1.0.221 的默认选项 `none` 在此应用中映射到该模式。
+- `host-key` 模式使用私有目录下的 32 字节随机主密钥 `backup-master.key`，文件权限为 `0600`。请将主密钥另行安全保管，丢失后将无法解密已有主机密钥归档。旧版 SDK 的默认选项 `none` 在此应用中映射到该模式。
 - `password` 模式以 UTF-8 口令和上述盐执行 600000 次 PBKDF2-SHA256，取 32 字节作为 HKDF 输入。手动口令不写入索引，方案仅保存密钥引用并在执行时读取。
 
 ## 方案与目标

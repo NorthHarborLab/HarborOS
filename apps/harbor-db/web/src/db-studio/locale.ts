@@ -299,6 +299,13 @@ const english: Record<string, string> = {
   "Redis 逻辑库编号必须为 0 至 63 之间的整数": "Enter a Redis database number from 0 to 63",
   永不过期: "No expiry",
   操作执行失败: "Operation failed",
+  "正在加载数据库连接…": "Loading database connections…",
+  "正在刷新连接与对象…": "Refreshing connections and objects…",
+  "正在读取 SQLite 文件…": "Opening SQLite file…",
+  数据库连接快捷栏: "Database connections rail",
+  已配置连接快捷切换: "Quick switch connections",
+  未能读取对象列表: "Objects unavailable",
+  "选择连接或新建 SQL 查询": "Select a connection or start a query",
   "检测到写入或结构变更操作，请确认写入风险后重新提交。":
     "Confirm this change to data or schema before proceeding.",
 };

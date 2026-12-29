@@ -7,7 +7,8 @@ import type {
   DesktopDevWorkbench,
 } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { computed, onBeforeUnmount, ref, shallowRef } from "vue";
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
+import { useValidationFeedback, agentFeedback, tFeedback } from "../agentFeedback";
 import {
   findKnowledge,
   knowledgeSize,
@@ -35,6 +36,9 @@ const snapshot = shallowRef<DesktopDevKnowledgeSnapshot>();
 const view = ref<"browse" | "edit" | "delete" | "review">("browse");
 const pending = ref(false);
 const error = ref("");
+watch(error, (val) => {
+  if (val) void agentFeedback.tip.error(val);
+});
 const query = ref("");
 const kind = ref("");
 const ids = ref<string[]>([]);
@@ -172,6 +176,7 @@ function submit() {
     });
 }
 void change({ action: "read" });
+useValidationFeedback(issue);
 </script>
 
 <template>
@@ -196,9 +201,10 @@ void change({ action: "read" });
     @cancel="emit('cancel')"
   >
     <div class="dw-single-form-stack knowledge" data-testid="knowledge-panel">
-      <div v-if="error" role="alert" class="actions">
-        {{ error
-        }}<button class="button" type="button" @click="change({ action: 'read' })">重新读取</button>
+      <div v-if="error" class="actions">
+        <button class="button" type="button" @click="change({ action: 'read' })">
+          {{ tFeedback("reloadLabel") }}
+        </button>
       </div>
       <template v-if="snapshot">
         <div v-if="view !== 'browse'" class="actions">
@@ -314,7 +320,6 @@ void change({ action: "read" });
               <p class="body">{{ item.text }}</p>
             </article>
           </template>
-          <p v-if="issue" role="alert">{{ issue }}</p>
         </template>
       </template>
       <p v-else-if="pending" role="status">读取项目知识…</p>

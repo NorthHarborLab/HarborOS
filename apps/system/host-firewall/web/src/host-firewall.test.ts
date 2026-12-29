@@ -632,10 +632,18 @@ describe("跨应用 prefill-firewall-port Intent 预填与 UI 设计规范守卫
     for (const filePath of uiFiles) {
       const content = readFileSync(filePath, "utf8");
       expect(content, `Hardcoded color found in ${filePath}`).not.toMatch(forbiddenColorPattern);
+      expect(content, `In-page toast found in ${filePath}`).not.toMatch(
+        /FeedbackToast|useToastFeedback/,
+      );
+      expect(content, `In-page alert/banner class found in ${filePath}`).not.toMatch(
+        /hf-alert-banner|class="[^"]*\bbanner\b/,
+      );
       if (filePath.endsWith(".vue")) {
         expect(content, `Redundant <h1> header found in ${filePath}`).not.toMatch(/<h1[\s>]/i);
       }
     }
+    const appVue = readFileSync(resolve(srcRoot, "host-firewall/HostFirewallApp.vue"), "utf8");
+    expect(appVue).toContain("AppSidebarLayout");
   });
 });
 

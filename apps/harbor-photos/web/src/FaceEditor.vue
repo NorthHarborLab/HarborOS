@@ -4,7 +4,7 @@ import { ScanFace, Undo2, X, CircleCheck, SquareDashed } from "lucide-vue-next";
 import FaceModel from "./FaceModel.vue";
 import FaceCanvas from "./FaceCanvas.vue";
 import MediaView from "./MediaView.vue";
-import { request, useLibrary, identity, reference, type Asset } from "./library";
+import { feedback, request, useLibrary, identity, reference, type Asset } from "./library";
 import { markMatches, type FaceBox, type FaceMark } from "./faces-data";
 
 const props = defineProps<{ item?: Asset }>();
@@ -21,9 +21,7 @@ const size = 48;
 const batchPage = ref(0);
 const filter = ref("all"),
   search = ref("");
-const busy = ref(false),
-  error = ref(""),
-  notice = ref("");
+const busy = ref(false);
 const chosen = ref(""),
   target = ref(""),
   name = ref(""),
@@ -107,8 +105,6 @@ let generation = 0;
 function clear() {
   generation++;
   albums.value = [];
-  error.value = "";
-  notice.value = "";
   search.value = "";
   page.value = 0;
   filter.value = "all";
@@ -140,9 +136,8 @@ async function load() {
   } catch {
     if (revision === generation) {
       albums.value = [];
-      error.value = t(
-        "无法加载人物，请检查目录权限。",
-        "Unable to load people. Check folder access.",
+      void feedback.tip.error(
+        t("无法加载人物，请检查目录权限。", "Unable to load people. Check folder access."),
       );
     }
   } finally {
@@ -170,8 +165,6 @@ async function redetect() {
   const item = photo.value;
   if (busy.value || !item) return;
   busy.value = true;
-  error.value = "";
-  notice.value = "";
   const revision = generation;
   const ac = new AbortController();
   const cancel = () => ac.abort();
@@ -194,17 +187,18 @@ async function redetect() {
     });
     emit("changed");
     if (revision === generation) {
-      notice.value = t(
-        "重检完成。已保留现有的人脸框和标注。",
-        "Scan complete. Existing boxes and labels were retained.",
+      void feedback.tip.success(
+        t(
+          "重检完成。已保留现有的人脸框和标注。",
+          "Scan complete. Existing boxes and labels were retained.",
+        ),
       );
       await load();
     }
   } catch {
     if (revision === generation)
-      error.value = t(
-        "无法在本机重检，请检查原件权限。",
-        "Local scan failed. Check photo permissions.",
+      void feedback.tip.error(
+        t("无法在本机重检，请检查原件权限。", "Local scan failed. Check photo permissions."),
       );
   } finally {
     dialog.value?.removeEventListener("close", cancel);
@@ -214,8 +208,6 @@ async function redetect() {
 async function save(action: string) {
   if (busy.value) return;
   busy.value = true;
-  error.value = "";
-  notice.value = "";
   const item = photo.value;
   const revision = generation;
   try {
@@ -234,18 +226,20 @@ async function save(action: string) {
     });
     emit("changed");
     if (revision !== generation) return;
-    notice.value =
-      action === "undo" ? t("已撤销上一次修改。", "Last edit undone.") : t("已保存。", "Saved.");
+    void feedback.tip.success(
+      action === "undo" ? t("已撤销上一次修改。", "Last edit undone.") : t("已保存。", "Saved."),
+    );
     await load();
   } catch {
     if (revision === generation)
-      error.value =
+      void feedback.tip.error(
         action === "undo"
           ? t("没有可撤销的修改。", "No edit available to undo.")
           : t(
               "无法保存。请核对授权和人物选择。曾拒绝合并的人物需要再次确认。",
               "Could not save. Check access and selection. Previously rejected merges need confirmation.",
-            );
+            ),
+      );
   } finally {
     if (revision === generation) busy.value = false;
   }
@@ -258,17 +252,13 @@ async function save(action: string) {
   <Teleport to="body">
     <dialog ref="dialog" class="people-review" :aria-label="title" @close="clear" @keydown.stop>
       <div class="review-tools">
-        <h1>{{ title }}</h1>
+        <h2 class="section-heading">{{ title }}</h2>
         <button :disabled="busy" @click="save('undo')">
           <Undo2 />{{ t("撤销上次纠错", "Undo last edit") }}
         </button>
         <button :aria-label="t('关闭', 'Close')" @click="dialog?.close()"><X /></button>
       </div>
-      <p v-if="error" role="alert" class="danger">{{ error }}</p>
-      <p v-else-if="busy" role="status">
-        {{ t("正在核对可见照片…", "Checking available photos…") }}
-      </p>
-      <p v-else-if="notice" role="status">{{ notice }}</p>
+      <small v-if="busy">{{ t("正在核对可见照片…", "Checking available photos…") }}</small>
       <template v-if="!photo">
         <FaceModel
           v-if="!item"

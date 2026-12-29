@@ -3,7 +3,7 @@
   "id": "host-backup",
   "name": "系统备份",
   "description": "创建、校验与下载系统在线备份归档",
-  "version": "2.3.0",
+  "version": "2.4.1",
   "icon": "harbor:host-backup",
   "webEntry": "index.html",
   "defaultSize": { "width": 1240, "height": 780 },

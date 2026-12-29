@@ -1,24 +1,20 @@
-# Harbor DB 1.0.0
+# Harbor DB 1.1.0
 
 HarborOS 独立软件包，包含 Vue 3、Monaco 和 Linux x64 Native AOT 服务端。应用通过桌面 SDK 访问自己的后端，后端通过 Harbor.AppSdk 调用内核能力。
 
 ## 构建与验证
 
-在 HarborOS 根目录执行以下命令。构建需要 .NET 11、Native AOT 编译工具链、Node.js、pnpm 和本地导出的 Harbor.AppSdk 0.1.0。桌面 SDK 1.0.221 已放入 web/vendor。
+在 HarborOS 根目录执行以下命令。构建需要 .NET 11、Native AOT 编译工具链、Node.js、pnpm 和本地导出的 `Harbor.AppSdk 0.3.0`。桌面 SDK `@harbor/desktop-sdk 1.2.0` 已放入 `web/vendor/`。
 
 ```sh
-bash scripts/verify/csharp-xml-comments.sh --roots apps/harbor-db/server
-bash scripts/verify/csharp-style.sh --roots apps/harbor-db/server
-bash scripts/verify/aot-boundary.sh --roots apps/harbor-db/server
+bash scripts/verify/csharp-xml-comments.sh --roots apps/harbor-db
+bash scripts/verify/csharp-style.sh --roots apps/harbor-db
+bash scripts/verify/aot-boundary.sh --roots apps/harbor-db
 bash apps/harbor-db/build-hpkg.sh
-(cd apps/harbor-db/web && pnpm lint && pnpm test)
+(cd apps/harbor-db/web && pnpm run typecheck && pnpm run lint && pnpm run test)
 ```
 
-无参数构建生成 stage/，其中 server/linux-x64/ 同时包含原生可执行文件与必需的 libe_sqlite3.so。使用发布方密钥构建签名包时，传入私钥、公钥和输出文件。构建脚本会调用 harbor-packager 验签。
-
-```sh
-bash apps/harbor-db/build-hpkg.sh "$PRIVATE_PEM" "$PUBLIC_PEM" apps/harbor-db/.local/harbor-db-1.0.0.hpkg
-```
+无参数构建生成 `stage/`，其中 `server/linux-x64/` 同时包含原生可执行文件与必需的 `libe_sqlite3.so`。
 
 ## 运行约定
 

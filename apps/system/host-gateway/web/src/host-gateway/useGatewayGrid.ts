@@ -1,11 +1,12 @@
-import { nextTick, onMounted, watch } from "vue";
+import { desktopLocale } from "@harbor/desktop-sdk";
 import { useVbenVxeGrid, type VxeTableGridOptions } from "@harbor/desktop-sdk/ui/grid";
+import { nextTick, onMounted, watch } from "vue";
 import { resource } from "./definitions/permissions";
 
 // overview 是完整快照，两张表共用同一次读取，不在客户端重新分页。
 export function useGatewayGrid<T extends object>(
   key: string,
-  columns: VxeTableGridOptions<T>["columns"],
+  columns: () => VxeTableGridOptions<T>["columns"],
   rows: () => T[],
 ) {
   const [Grid, gridApi] = useVbenVxeGrid<T>({
@@ -13,7 +14,7 @@ export function useGatewayGrid<T extends object>(
     permissionResource: resource,
     tableFeatures: { export: false, filter: false, settings: false, views: false, refresh: false },
     gridOptions: {
-      columns,
+      columns: columns(),
       height: "100%",
       rowConfig: { keyField: "id", isHover: true },
       showOverflow: "ellipsis",
@@ -34,6 +35,11 @@ export function useGatewayGrid<T extends object>(
   onMounted(async () => {
     await nextTick();
     if (gridApi.isMounted) await gridApi.reload();
+  });
+  watch(desktopLocale, () => {
+    if (gridApi.isMounted) {
+      gridApi.setGridOptions({ columns: columns() });
+    }
   });
   watch(
     rows,

@@ -4,6 +4,7 @@ import type {
   DesktopAiInvocation,
   DesktopAiUsageSummary,
 } from "@harbor/desktop-sdk";
+import { t } from "../i18n";
 import { usageFieldReadable } from "./costPresentation";
 
 export interface ChartPoint {
@@ -94,14 +95,6 @@ export interface RankingData {
 
 const DAY_MS = 86_400_000;
 const DECIMAL_SCALE = 18;
-const SOURCE_LABELS: Record<string, string> = {
-  "3d": "3D 生成",
-  ai: "对话推理",
-  embedding: "向量检索",
-  image: "图片生成",
-  speech: "配音合成",
-  video: "视频生成",
-};
 const SOURCE_COLORS: Record<string, DistributionSlice["colorKey"]> = {
   "3d": "purple",
   ai: "accent",
@@ -187,8 +180,23 @@ export function compareExactDecimals(left?: string | null, right?: string | null
 }
 
 export function sourceDisplayLabel(source?: string): string {
-  if (!source) return "未分类";
-  return SOURCE_LABELS[source] ?? source;
+  if (!source) return t("analytics.uncategorized");
+  switch (source) {
+    case "3d":
+      return t("analytics.source.3d");
+    case "ai":
+      return t("analytics.source.ai");
+    case "embedding":
+      return t("analytics.source.embedding");
+    case "image":
+      return t("analytics.source.image");
+    case "speech":
+      return t("analytics.source.speech");
+    case "video":
+      return t("analytics.source.video");
+    default:
+      return source;
+  }
 }
 
 export function usageOverviewCards(
@@ -214,18 +222,19 @@ export function usageOverviewCards(
         ).length
       : undefined;
     const details: string[] = [];
-    if (dailyAvg !== undefined) details.push(`日均 ${dailyAvg} 笔`);
-    if (activeDays !== undefined) details.push(`${activeDays}/${days} 天活跃`);
+    if (dailyAvg !== undefined) details.push(t("analytics.dailyAvg", { avg: dailyAvg }));
+    if (activeDays !== undefined)
+      details.push(t("analytics.activeDays", { active: activeDays, total: days }));
     cards.push({
       accent: "accent",
       badge:
         unknownCount && unknownCount !== "0"
-          ? `${formatGroupedDecimal(unknownCount)} 笔未知`
-          : `${days} 天区间`,
+          ? t("analytics.unknownBadge", { count: formatGroupedDecimal(unknownCount) })
+          : t("analytics.daysRangeBadge", { days }),
       caption: details.join(" · ") || undefined,
       icon: "activity",
       key: "requests",
-      label: "总调用请求",
+      label: t("analytics.totalRequestsLabel"),
       value: formatGroupedDecimal(requestCount),
     });
   }
@@ -236,21 +245,25 @@ export function usageOverviewCards(
         ? exactPercent(succeededCount, requestCount)
         : undefined;
     const parts: string[] = [];
-    if (succeededCount !== undefined) parts.push(`成功 ${formatGroupedDecimal(succeededCount)}`);
-    if (failedCount !== undefined) parts.push(`失败 ${formatGroupedDecimal(failedCount)}`);
+    if (succeededCount !== undefined)
+      parts.push(t("analytics.succeededPart", { count: formatGroupedDecimal(succeededCount) }));
+    if (failedCount !== undefined)
+      parts.push(t("analytics.failedPart", { count: formatGroupedDecimal(failedCount) }));
     if (unknownCount !== undefined && unknownCount !== "0")
-      parts.push(`未知 ${formatGroupedDecimal(unknownCount)}`);
+      parts.push(t("analytics.unknownPart", { count: formatGroupedDecimal(unknownCount) }));
     const hasFailures = failedCount !== undefined && failedCount !== "0";
     cards.push({
       accent: hasFailures ? "warning" : "success",
       badge:
         failedCount !== undefined && requestCount !== undefined && requestCount !== "0"
-          ? `失败率 ${exactPercent(failedCount, requestCount) ?? "0%"}`
+          ? t("analytics.failureRateBadge", {
+              rate: exactPercent(failedCount, requestCount) ?? "0%",
+            })
           : undefined,
       caption: parts.join(" · ") || undefined,
       icon: "shield",
       key: "reliability",
-      label: rate !== undefined ? "调用成功率" : "执行结果统计",
+      label: rate !== undefined ? t("analytics.successRateLabel") : t("analytics.resultStatsLabel"),
       value:
         rate ??
         (requestCount === "0"
@@ -272,15 +285,17 @@ export function usageOverviewCards(
     const avgTokens =
       totalTokens && measuredCount ? exactAverage(totalTokens, measuredCount, 0) : undefined;
     const parts: string[] = [];
-    if (inputTokens !== undefined) parts.push(`输入 ${formatGroupedDecimal(inputTokens)}`);
-    if (outputTokens !== undefined) parts.push(`输出 ${formatGroupedDecimal(outputTokens)}`);
+    if (inputTokens !== undefined)
+      parts.push(t("analytics.inputPart", { count: formatGroupedDecimal(inputTokens) }));
+    if (outputTokens !== undefined)
+      parts.push(t("analytics.outputPart", { count: formatGroupedDecimal(outputTokens) }));
     cards.push({
       accent: "accent",
-      badge: avgTokens ? `均 ${avgTokens} / 笔` : undefined,
-      caption: parts.join(" · ") || "当前筛选范围暂无 Token 计量",
+      badge: avgTokens ? t("analytics.avgPerReqBadge", { avg: avgTokens }) : undefined,
+      caption: parts.join(" · ") || t("analytics.noTokenMeasure"),
       icon: "cpu",
       key: "tokens",
-      label: "总 Token 消耗",
+      label: t("analytics.totalTokensLabel"),
       value: formatGroupedDecimal(totalTokens),
     });
   }
@@ -295,15 +310,17 @@ export function usageOverviewCards(
         ? exactPercent(hit, cacheTotal)
         : undefined;
     const parts: string[] = [];
-    if (hit !== undefined) parts.push(`命中 ${formatGroupedDecimal(hit)}`);
-    if (miss !== undefined) parts.push(`未命中 ${formatGroupedDecimal(miss)}`);
+    if (hit !== undefined)
+      parts.push(t("analytics.cacheHitPart", { count: formatGroupedDecimal(hit) }));
+    if (miss !== undefined)
+      parts.push(t("analytics.cacheMissPart", { count: formatGroupedDecimal(miss) }));
     cards.push({
       accent: hitRate ? "success" : "neutral",
-      badge: cacheTotal && cacheTotal !== "0" ? "Prompt Cache" : "无缓存拆分",
-      caption: parts.join(" · ") || "上游未返回输入缓存拆分",
+      badge: cacheTotal && cacheTotal !== "0" ? "Prompt Cache" : t("analytics.noCacheSplitBadge"),
+      caption: parts.join(" · ") || t("analytics.noCacheSplitCaption"),
       icon: "layers",
       key: "cache",
-      label: "输入缓存命中率",
+      label: t("analytics.cacheHitRateLabel"),
       value: hitRate ?? "—",
     });
   }
@@ -324,16 +341,22 @@ export function usageOverviewCards(
         : undefined;
     const unknownParts: string[] = [];
     if (costUnknown !== undefined)
-      unknownParts.push(`成本未知 ${formatGroupedDecimal(costUnknown)} 笔`);
+      unknownParts.push(
+        t("analytics.costUnknownPart", { count: formatGroupedDecimal(costUnknown) }),
+      );
     if (usageUnknown !== undefined)
-      unknownParts.push(`用量未知 ${formatGroupedDecimal(usageUnknown)} 笔`);
+      unknownParts.push(
+        t("analytics.usageUnknownPart", { count: formatGroupedDecimal(usageUnknown) }),
+      );
     cards.push({
       accent: costUnknown && costUnknown !== "0" ? "warning" : "success",
-      badge: coverageRate ? `计费覆盖 ${coverageRate}` : undefined,
+      badge: coverageRate ? t("analytics.billingCoverageBadge", { rate: coverageRate }) : undefined,
       caption: unknownParts.join(" · ") || undefined,
       icon: "coins",
       key: "billing",
-      label: canRead("costs") ? "已知总成本（分币种）" : "计费与计量完整度",
+      label: canRead("costs")
+        ? t("analytics.knownTotalCostLabel")
+        : t("analytics.billingCompletenessLabel"),
       value:
         costLines.length > 0
           ? costLines.join(" / ")
@@ -345,42 +368,48 @@ export function usageOverviewCards(
 
   const mediaParts: string[] = [];
   if (canRead("images") && str(summary.images))
-    mediaParts.push(`图片 ${formatGroupedDecimal(summary.images)} 张`);
+    mediaParts.push(t("analytics.mediaImages", { count: formatGroupedDecimal(summary.images) }));
   if (canRead("videoSeconds") && str(summary.videoSeconds))
-    mediaParts.push(`视频 ${formatGroupedDecimal(str(summary.videoSeconds))} 秒`);
+    mediaParts.push(
+      t("analytics.mediaVideo", { count: formatGroupedDecimal(str(summary.videoSeconds)) }),
+    );
   if (canRead("characters") && str(summary.characters))
-    mediaParts.push(`配音 ${formatGroupedDecimal(summary.characters)} 字符`);
+    mediaParts.push(
+      t("analytics.mediaSpeech", { count: formatGroupedDecimal(summary.characters) }),
+    );
 
   const coverageParts: string[] = [];
   if (canRead("providerSummaries") && summary.providerSummaries) {
     const count = summary.providerSummaries.filter((item) => item.provider).length;
-    coverageParts.push(`供应商 ${count}`);
+    coverageParts.push(t("analytics.covProviders", { count }));
   }
   if (canRead("modelSummaries") && summary.modelSummaries) {
     const count = new Set(
       summary.modelSummaries.map((item) => item.model).filter((item) => Boolean(item)),
     ).size;
-    coverageParts.push(`模型 ${count}`);
+    coverageParts.push(t("analytics.covModels", { count }));
   }
   if (canRead("sceneSummaries") && summary.sceneSummaries) {
     const count = summary.sceneSummaries.filter((item) => item.scene).length;
-    coverageParts.push(`业务 ${count}`);
+    coverageParts.push(t("analytics.covScenes", { count }));
   }
   if (canRead("sources") && summary.sources) {
-    coverageParts.push(`来源 ${summary.sources.length}`);
+    coverageParts.push(t("analytics.covSources", { count: summary.sources.length }));
   }
 
   if (mediaParts.length > 0 || coverageParts.length > 0) {
     cards.push({
       accent: "neutral",
-      badge: mediaParts.length > 0 ? "多模态计量" : "活跃维度",
+      badge:
+        mediaParts.length > 0 ? t("analytics.multimodalBadge") : t("analytics.activeDimsBadge"),
       caption:
         mediaParts.length > 0
-          ? coverageParts.join(" · ") || "按实际返回计量汇总"
-          : "当前筛选范围内实际命中的维度数",
+          ? coverageParts.join(" · ") || t("analytics.multimodalCaption")
+          : t("analytics.activeDimsCaption"),
       icon: "sparkles",
       key: "dimensions",
-      label: mediaParts.length > 0 ? "多模态与媒体产出" : "调用覆盖范围",
+      label:
+        mediaParts.length > 0 ? t("analytics.multimodalLabel") : t("analytics.coverageScopeLabel"),
       value: mediaParts.length > 0 ? mediaParts.join(" / ") : coverageParts.slice(0, 2).join(" · "),
     });
   }
@@ -518,9 +547,9 @@ export function usageDistributionViews(summary?: DesktopAiUsageSummary): Distrib
     views.push(
       buildDistributionView(
         "source-requests",
-        "来源请求占比",
-        "笔",
-        "当前筛选范围暂无按来源请求数据",
+        t("analytics.dist.sourceReqLabel"),
+        t("analytics.dist.unitReq"),
+        t("analytics.dist.sourceReqEmpty"),
         entries,
       ),
     );
@@ -538,9 +567,9 @@ export function usageDistributionViews(summary?: DesktopAiUsageSummary): Distrib
     views.push(
       buildDistributionView(
         "source-tokens",
-        "来源 Token 占比",
+        t("analytics.dist.sourceTokLabel"),
         "Tokens",
-        "当前筛选范围暂无按来源 Token 数据",
+        t("analytics.dist.sourceTokEmpty"),
         entries,
       ),
     );
@@ -557,29 +586,29 @@ export function usageDistributionViews(summary?: DesktopAiUsageSummary): Distrib
       entries.push({
         colorKey: "success",
         key: "succeeded",
-        label: "成功请求",
+        label: t("cost.metricSucceeded"),
         raw: str(summary.succeededCount)!,
       });
     if (canRead("failedCount") && str(summary.failedCount) && summary.failedCount !== "0")
       entries.push({
         colorKey: "danger",
         key: "failed",
-        label: "失败请求",
+        label: t("cost.metricFailed"),
         raw: str(summary.failedCount)!,
       });
     if (canRead("unknownCount") && str(summary.unknownCount) && summary.unknownCount !== "0")
       entries.push({
         colorKey: "warning",
         key: "unknown",
-        label: "结果未知",
+        label: t("analytics.dist.unknownResult"),
         raw: str(summary.unknownCount)!,
       });
     views.push(
       buildDistributionView(
         "status",
-        "执行状态分布",
-        "笔",
-        "当前筛选范围暂无执行状态记录",
+        t("analytics.dist.statusLabel"),
+        t("analytics.dist.unitReq"),
+        t("analytics.dist.statusEmpty"),
         entries,
       ),
     );
@@ -602,14 +631,14 @@ export function usageDistributionViews(summary?: DesktopAiUsageSummary): Distrib
         entries.push({
           colorKey: "success",
           key: "cache-hit",
-          label: "输入（缓存命中）",
+          label: t("cost.inputCacheHit"),
           raw: hit,
         });
       if (miss && miss !== "0")
         entries.push({
           colorKey: "accent",
           key: "cache-miss",
-          label: "输入（缓存未命中）",
+          label: t("cost.inputCacheMiss"),
           raw: miss,
         });
       const uncategorized = subtractDecimalsNonNegative(input, addExactDecimals([hit, miss]));
@@ -617,22 +646,27 @@ export function usageDistributionViews(summary?: DesktopAiUsageSummary): Distrib
         entries.push({
           colorKey: "cyan",
           key: "input-other",
-          label: "输入（未拆分缓存）",
+          label: t("analytics.dist.inputUncategorized"),
           raw: uncategorized,
         });
     } else if (input !== "0") {
-      entries.push({ colorKey: "accent", key: "input", label: "输入 Token", raw: input });
+      entries.push({ colorKey: "accent", key: "input", label: t("cost.inputTokens"), raw: input });
     }
 
     if (output !== "0")
-      entries.push({ colorKey: "purple", key: "output", label: "输出 Token", raw: output });
+      entries.push({
+        colorKey: "purple",
+        key: "output",
+        label: t("cost.outputTokens"),
+        raw: output,
+      });
 
     views.push(
       buildDistributionView(
         "token-structure",
-        "Token 结构构成",
+        t("analytics.dist.tokenStructLabel"),
         "Tokens",
-        "当前筛选范围暂无 Token 消耗",
+        t("analytics.dist.tokenStructEmpty"),
         entries,
       ),
     );
@@ -662,7 +696,7 @@ export function dimensionRankingData(
     return {
       currencies: [],
       dimension,
-      emptyMessage: "统计数据暂不可用",
+      emptyMessage: t("analytics.rank.unavailable"),
       entries: [],
       metric,
       readable: false,
@@ -684,12 +718,16 @@ export function dimensionRankingData(
     (metric !== "cost" || usageFieldReadable(summary, "costBreakdowns"));
 
   if (!readable) {
-    const dimLabel =
-      dimension === "model" ? "模型" : dimension === "provider" ? "供应商" : "业务场景";
+    const emptyMessage =
+      dimension === "model"
+        ? t("analytics.rank.noPermModel")
+        : dimension === "provider"
+          ? t("analytics.rank.noPermProvider")
+          : t("analytics.rank.noPermScene");
     return {
       currencies: [],
       dimension,
-      emptyMessage: `无查看按${dimLabel}排行的权限`,
+      emptyMessage,
       entries: [],
       metric,
       readable: false,
@@ -720,7 +758,7 @@ export function dimensionRankingData(
           filterKey: item.model || undefined,
           inputTokens: item.inputTokens,
           key: `${item.source}:${item.model}`,
-          label: item.model || "未选择模型",
+          label: item.model || t("analytics.rank.unselectedModel"),
           outputTokens: item.outputTokens,
           requestCount: item.requestCount,
           subtitle: sourceDisplayLabel(item.source),
@@ -734,7 +772,7 @@ export function dimensionRankingData(
             failedCount: item.failedCount,
             inputTokens: item.inputTokens,
             key: `provider:${item.provider}`,
-            label: item.provider || "未标记供应商",
+            label: item.provider || t("analytics.rank.unlabeledProvider"),
             outputTokens: item.outputTokens,
             requestCount: item.requestCount,
             succeededCount: item.succeededCount,
@@ -747,7 +785,7 @@ export function dimensionRankingData(
             filterKey: item.scene || undefined,
             inputTokens: item.inputTokens,
             key: `scene:${item.scene}`,
-            label: item.scene || "未标记业务",
+            label: item.scene || t("analytics.rank.unlabeledScene"),
             outputTokens: item.outputTokens,
             requestCount: item.requestCount,
             succeededCount: item.succeededCount,
@@ -767,7 +805,7 @@ export function dimensionRankingData(
     return {
       currencies,
       dimension,
-      emptyMessage: "当前筛选范围暂无已知成本排行",
+      emptyMessage: t("analytics.rank.noKnownCost"),
       entries: [],
       metric,
       readable: true,
@@ -835,14 +873,19 @@ export function dimensionRankingData(
     dimension,
     emptyMessage:
       metric === "tokens"
-        ? "当前筛选范围暂无已知 Token 排行"
+        ? t("analytics.rank.noKnownTokens")
         : metric === "cost"
-          ? "当前筛选范围暂无已知成本排行"
-          : "当前筛选范围暂无调用记录",
+          ? t("analytics.rank.noKnownCost")
+          : t("analytics.rank.noRecords"),
     entries,
     metric,
     readable: true,
-    unit: metric === "requests" ? "笔" : metric === "tokens" ? "Tokens" : activeCurrency,
+    unit:
+      metric === "requests"
+        ? t("analytics.dist.unitReq")
+        : metric === "tokens"
+          ? "Tokens"
+          : activeCurrency,
   };
 }
 
@@ -885,16 +928,37 @@ export function invocationTokenSlices(
   }> = [];
   if (hit !== undefined || miss !== undefined) {
     if (hit && hit !== "0")
-      rawItems.push({ colorKey: "success", key: "hit", label: "缓存命中输入", raw: hit });
+      rawItems.push({
+        colorKey: "success",
+        key: "hit",
+        label: t("analytics.slice.cacheHit"),
+        raw: hit,
+      });
     if (miss && miss !== "0")
-      rawItems.push({ colorKey: "accent", key: "miss", label: "缓存未命中输入", raw: miss });
+      rawItems.push({
+        colorKey: "accent",
+        key: "miss",
+        label: t("analytics.slice.cacheMiss"),
+        raw: miss,
+      });
   } else if (input && input !== "0") {
-    rawItems.push({ colorKey: "accent", key: "input", label: "输入 Token", raw: input });
+    rawItems.push({ colorKey: "accent", key: "input", label: t("cost.inputTokens"), raw: input });
   }
   if (output && output !== "0")
-    rawItems.push({ colorKey: "purple", key: "output", label: "输出 Token", raw: output });
+    rawItems.push({
+      colorKey: "purple",
+      key: "output",
+      label: t("cost.outputTokens"),
+      raw: output,
+    });
 
-  return buildDistributionView("token-structure", "Token 构成", "Tokens", "", rawItems).items;
+  return buildDistributionView(
+    "token-structure",
+    t("analytics.dist.tokenStructShort"),
+    "Tokens",
+    "",
+    rawItems,
+  ).items;
 }
 
 function buildDistributionView(

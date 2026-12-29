@@ -33,10 +33,18 @@ textarea {
   height: 100%;
   min-height: 0;
   display: flex;
-  flex-direction: row;
+  flex-direction: column;
   overflow: hidden;
   color: var(--text);
   background: var(--canvas);
+}
+
+.hp-layout-shell {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
 }
 
 .hp-nav-rail {
@@ -132,7 +140,7 @@ textarea {
 }
 
 .hp-sec-note {
-  margin: -2px 6px 2px 34px;
+  margin: 0 0 6px;
   padding: 2px 8px;
   border-radius: 999px;
   width: fit-content;
@@ -212,9 +220,7 @@ textarea {
   color: var(--text-strong);
 }
 
-.hp-nav-rail.collapsed .hp-nav-item,
-.hp-nav-rail.collapsed .hp-agent-status-row,
-.hp-nav-rail.collapsed .hp-rail-toggle {
+.hp-agent-status-row.is-collapsed {
   justify-content: center;
   padding: 0;
 }
@@ -479,21 +485,6 @@ textarea {
 
 .hp-sudo-revoke:hover:not(:disabled) {
   background: var(--control-hover);
-}
-
-.hp-notice-strip {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 14px;
-  font-size: 12px;
-  border-bottom: 1px solid var(--border);
-}
-
-.hp-notice-strip.warning {
-  background: var(--warning-soft);
-  color: var(--warning);
 }
 
 /* Workspace split: grid stage + collapsible streaming terminal */
@@ -911,7 +902,7 @@ textarea {
   font-size: 12px;
 }
 
-.hp-alert-banner {
+.hp-callout-card {
   display: flex;
   align-items: flex-start;
   gap: 8px;
@@ -922,24 +913,24 @@ textarea {
   border: 1px solid var(--border);
 }
 
-.hp-alert-banner > svg {
+.hp-callout-card > svg {
   flex: none;
   margin-top: 2px;
 }
 
-.hp-alert-banner.danger {
+.hp-callout-card.danger {
   color: var(--danger);
   background: var(--danger-soft);
   border-color: color-mix(in srgb, var(--danger) 30%, var(--border));
 }
 
-.hp-alert-banner.warning {
+.hp-callout-card.warning {
   color: var(--warning);
   background: var(--warning-soft);
   border-color: color-mix(in srgb, var(--warning) 30%, var(--border));
 }
 
-.hp-alert-banner.info {
+.hp-callout-card.info {
   color: var(--info);
   background: var(--info-soft);
   border-color: color-mix(in srgb, var(--info) 30%, var(--border));
@@ -1026,18 +1017,6 @@ textarea {
   min-height: 0;
   display: flex;
   flex-direction: column;
-}
-
-.hp-terminal-error {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
-  background: var(--danger-soft);
-  color: var(--danger);
-  border-bottom: 1px solid color-mix(in srgb, var(--danger) 28%, var(--border));
-  font-size: 12px;
 }
 
 .hp-terminal-viewport {

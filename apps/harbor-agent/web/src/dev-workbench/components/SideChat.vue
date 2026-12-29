@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { agentFeedback } from "../agentFeedback";
 import { handleEnter } from "../helpers/keyboard";
 import AttachmentPicker from "./AttachmentPicker.vue";
 import { attachmentSize, eventAttachments, type AttachmentApi } from "../helpers/attachments";
@@ -71,6 +72,13 @@ watch(
   () => {
     picking.value = undefined;
   },
+);
+watch(
+  () => issue.value || attachmentIssue.value || discovery.issue.value || session.value?.lastError,
+  (error) => {
+    if (error) void agentFeedback.tip.error(error);
+  },
+  { immediate: true },
 );
 watch(id, () => {
   shown.value = 40;
@@ -216,14 +224,6 @@ function submit(event: KeyboardEvent) {
         </div>
       </article>
       <p v-if="needsInput">侧聊等待确认，请在主区打开并处理审批或提问。</p>
-      <p v-if="session?.lastError" role="alert">{{ session.lastError }}</p>
-    </div>
-    <div
-      v-if="issue || attachmentIssue || discovery.issue.value"
-      role="status"
-      class="dw-catalog-note"
-    >
-      {{ issue || attachmentIssue || discovery.issue.value }}
     </div>
     <div class="dw-side-controls">
       <AttachmentPicker

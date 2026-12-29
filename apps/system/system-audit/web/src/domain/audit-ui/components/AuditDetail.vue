@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import type { DesktopAuditRecord } from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import { AppLoadingState, FormModal, type DesktopAuditRecord } from "@harbor/desktop-sdk";
 import { computed } from "vue";
 import { auditDetailEntries } from "../definitions/presentation";
+import { t } from "../i18n";
 
 const props = defineProps<{ loading: boolean; open: boolean; row?: DesktopAuditRecord }>();
 const emit = defineEmits<{ close: [] }>();
@@ -13,13 +13,13 @@ const entries = computed(() => auditDetailEntries(props.row));
   <FormModal
     :open="open"
     class="audit-detail-modal"
-    title="审计详情"
-    confirm-text="关闭"
+    :title="t('detail.title')"
+    :confirm-text="t('common.close')"
     :show-reset="false"
     @cancel="emit('close')"
     @confirm="emit('close')"
   >
-    <div v-if="loading" class="detail-loading" role="status">正在读取事件详情…</div>
+    <AppLoadingState v-if="loading" :text="t('detail.loading')" :min-height="200" />
     <dl v-else class="detail-list">
       <template v-for="entry in entries" :key="entry.key">
         <dt>{{ entry.label }}</dt>

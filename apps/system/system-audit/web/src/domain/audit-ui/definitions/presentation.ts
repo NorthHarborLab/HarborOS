@@ -1,5 +1,6 @@
 import type { DesktopAuditRecord } from "@harbor/desktop-sdk";
 import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
+import { desktopLocale, t } from "../i18n";
 import { auditFieldLabels, categoryLabels, outcomeLabels } from "./constants";
 import type { AuditDetailEntry } from "./types";
 
@@ -19,12 +20,15 @@ export function displayAuditValue(
   key: keyof DesktopAuditRecord,
 ): string {
   if (value === null || value === "") return "—";
-  if (value === undefined) return "不可查看";
+  if (value === undefined) return t("common.unavailable");
   if (key === "occurredAtUtc" || key === "receivedAtUtc") return dateTime(String(value));
   if (key === "category")
     return categoryLabels[value as keyof typeof categoryLabels] ?? String(value);
   if (key === "outcome") return outcomeLabels[value as keyof typeof outcomeLabels] ?? String(value);
-  if (key === "changedFields" && Array.isArray(value)) return value.join("、") || "—";
+  if (key === "changedFields" && Array.isArray(value)) {
+    const sep = desktopLocale.value === "en-US" ? ", " : "、";
+    return value.join(sep) || "—";
+  }
   return typeof value === "object" ? JSON.stringify(value, null, 2) : String(value);
 }
 

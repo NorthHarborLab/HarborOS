@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DesktopDevWorkbench } from "@harbor/desktop-sdk";
+import { useAppFeedback, type DesktopDevWorkbench } from "@harbor/desktop-sdk";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
@@ -13,6 +13,7 @@ import {
 
 import { purposes } from "../helpers/runProfiles";
 
+import { useEditorText } from "../workspace/layout";
 import DebugControls from "./DebugControls.vue";
 import {
   verifyDebug,
@@ -53,15 +54,15 @@ const heading = computed(() => {
 });
 const pending = ref(!!props.launch);
 const checking = ref(false);
-const blocked = ref("");
+const feedback = useAppFeedback();
+const t = useEditorText();
+const blocked = ref(false);
 const entry = computed(() =>
   props.launch?.purpose === "debug"
     ? debugSource(props.debugSources, props.target.root, props.launch.path)
     : undefined,
 );
 const sent = ref(new Set<number>());
-const markerError = ref("");
-const markerStatus = ref("");
 let attempt = 0;
 watch(
   () => [
@@ -75,7 +76,6 @@ watch(
   ],
   () => {
     attempt++;
-    markerError.value = "";
   },
   { flush: "sync" },
 );
@@ -99,8 +99,13 @@ async function approve() {
     try {
       await verifyDebug(props.reader, props.target.root, launch, props.debugSources);
     } catch (reason) {
-      if (current === attempt)
-        blocked.value = reason instanceof Error ? reason.message : "核对入口失败，请重新预览";
+      if (current === attempt) {
+        blocked.value = true;
+        void feedback.notifyError(
+          reason,
+          t("核对入口失败，请重新预览", "Could not verify the entry point. Preview it again."),
+        );
+      }
       return;
     } finally {
       checking.value = false;
@@ -143,8 +148,6 @@ async function sendChecked(request?: MarkerRequest) {
   )
     return;
   const current = ++attempt;
-  markerError.value = "";
-  markerStatus.value = "";
   checking.value = true;
   try {
     let command: string;
@@ -155,25 +158,47 @@ async function sendChecked(request?: MarkerRequest) {
       command = "start";
     }
     if (current !== attempt || phase.value !== "ready") {
-      markerError.value = "状态已变化，未发送调试命令";
+      void feedback.tip.warning(
+        t("状态已变化，未发送调试命令", "State changed. The debug command was not sent."),
+      );
       return;
     }
-    if (!port.input(command + "\r")) throw Error("未能发送调试命令，请检查终端连接");
+    if (!port.input(command + "\r"))
+      throw Error(
+        t(
+          "未能发送调试命令，请检查终端连接",
+          "Could not send the debug command. Check the terminal connection.",
+        ),
+      );
     if (request) {
       if (request.action === "apply") sent.value.add(request.line);
       else sent.value.delete(request.line);
-      markerStatus.value =
-        "第 " +
-        request.line +
-        " 行" +
-        (request.action === "apply" ? "已发送" : "已发清除") +
-        "，请核对断点列表";
-    } else markerStatus.value = "已发送启动命令，请核对终端输出";
+      void feedback.tip.info(
+        request.action === "apply"
+          ? t(
+              `已发送第 ${request.line} 行的断点命令，请核对断点列表`,
+              `Sent a breakpoint command for line ${request.line}. Check the breakpoint list.`,
+            )
+          : t(
+              `已请求清除第 ${request.line} 行断点，请核对断点列表`,
+              `Requested removal of the breakpoint on line ${request.line}. Check the list.`,
+            ),
+      );
+    } else {
+      void feedback.tip.info(
+        t("已发送启动命令，请核对终端输出", "Start command sent. Check terminal output."),
+      );
+    }
     term?.focus();
   } catch (reason) {
     if (current === attempt)
-      markerError.value =
-        reason instanceof Error ? reason.message : "无法核对文件，请检查入口和读取权限";
+      void feedback.notifyError(
+        reason,
+        t(
+          "无法核对文件，请检查入口和读取权限",
+          "Could not verify the file. Check the entry point and read access.",
+        ),
+      );
   } finally {
     checking.value = false;
   }
@@ -187,7 +212,7 @@ function revealDebug(line: number) {
 const host = ref<HTMLDivElement>();
 
 const phase = ref<TerminalPhase>("connecting");
-const notice = ref("正在连接…");
+const notice = ref(t("正在连接…", "Connecting…"));
 let port: ReturnType<typeof startTerminal> | undefined;
 let term: Terminal | undefined;
 let fit: FitAddon | undefined;
@@ -217,7 +242,7 @@ function connect() {
   port?.dispose();
   term.reset();
   phase.value = "connecting";
-  notice.value = "正在连接…";
+  notice.value = t("正在连接…", "Connecting…");
   const active = term;
   port = startTerminal(props.target, props.api, {
     output: (text) => active.write(text),
@@ -225,10 +250,15 @@ function connect() {
       cols: Math.max(10, Math.min(1000, active.cols)),
       rows: Math.max(2, Math.min(500, active.rows)),
     }),
+    error: (message) => {
+      notice.value = t("已断开", "Disconnected");
+      void feedback.tip.error(message);
+    },
     state: (value, message) => {
       phase.value = value;
       notice.value = message;
-      if (value === "ready" && props.visible && !pending.value && document.hasFocus()) active.focus();
+      if (value === "ready" && props.visible && !pending.value && document.hasFocus())
+        active.focus();
     },
   });
 }
@@ -334,12 +364,6 @@ onBeforeUnmount(() => {
     </header>
     <div v-if="launch && pending" class="dw-run-review">
       <pre class="dw-mono">{{ launch.line }}</pre>
-      <span
-        v-if="blocked || (launch.purpose === 'debug' && dirty)"
-        role="alert"
-        class="dw-field-error"
-        >{{ blocked || "请先保存编辑器中的修改" }}</span
-      >
       <div>
         <span
           >核对下方为兼容 POSIX 的 Shell
@@ -349,6 +373,11 @@ onBeforeUnmount(() => {
           type="button"
           class="button primary"
           data-testid="approve-run"
+          :title="
+            launch.purpose === 'debug' && dirty
+              ? t('请先保存编辑器中的修改', 'Save your changes first')
+              : undefined
+          "
           :disabled="
             phase !== 'ready' || checking || !!blocked || (launch.purpose === 'debug' && dirty)
           "
@@ -365,8 +394,6 @@ onBeforeUnmount(() => {
       :sent="sent"
       :checking="checking"
       :dirty="dirty"
-      :marker-error="markerError"
-      :marker-status="markerStatus"
       @marker="sendChecked"
       @start="sendChecked()"
       @reveal="revealDebug"

@@ -13,25 +13,27 @@ internal static class Program
     /// <param name="args">启动参数</param>
     public static void Main(string[] args)
     {
-        var builder = HarborAppHost.CreateSlimSocketBuilder(args);
-        builder.Services.ConfigureHttpJsonOptions(options =>
+        var builder = HarborAppHost.CreateAppBuilder(args);
+        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(HarborAppHost.EnvAppSocket)))
         {
-            options.SerializerOptions.TypeInfoResolverChain.Insert(0, AgentJson.Default);
-            options.SerializerOptions.TypeInfoResolverChain.Insert(1, HarborAppSdkJsonContext.Default);
-        });
-        var dir = Environment.GetEnvironmentVariable(HarborAppHost.EnvAppDataDir);
-        ArgumentException.ThrowIfNullOrWhiteSpace(dir);
-        using (var db = new Store(dir))
+            ArgumentException.ThrowIfNullOrWhiteSpace(Environment.GetEnvironmentVariable(HarborAppHost.EnvAppDataDir));
+            ArgumentException.ThrowIfNullOrWhiteSpace(Environment.GetEnvironmentVariable(HarborAppHost.EnvInstanceToken));
+        }
+
+        builder.AddHarborApp(AgentJson.Default);
+        using (var app = builder.Build())
         {
-            using (var sdk = HarborKernelSdkClient.CreateFromEnvironment())
+            var runtime = app.Services.GetRequiredService<HarborAppRuntime>();
+            var sdk = app.Services.GetRequiredService<IHarborKernelSdkClient>();
+            using (var db = new Store(runtime.DataDir))
             {
-                var app = builder.Build();
-                app.UseWebSockets();
+                // 由下层 GetHarborCaller 强制验证所有路由, 保留原有的双语 401 和业务错误映射
+                app.UseHarborGateway(new HarborGatewayOptions { RequireCallerByDefault = false });
                 app.Use(async (ctx, next) =>
                 {
                     try
                     {
-                        var caller = HarborAppHost.RequireCaller(ctx);
+                        var caller = ctx.GetHarborCaller();
                         ctx.Features.Set(new Agent(db, sdk, caller.AccountId.ToString(), ctx.RequestAborted));
                         await next(ctx);
                     }
@@ -73,7 +75,7 @@ internal static class Program
                 }));
                 app.MapGet("/status", (RequestDelegate)(async ctx =>
                 {
-                    await Reply(ctx, new JsonObject { ["id"] = "harbor-agent", ["version"] = "1.5.0", ["accountId"] = Service(ctx).Owner });
+                    await Reply(ctx, new JsonObject { ["id"] = "harbor-agent", ["version"] = "1.6.0", ["accountId"] = Service(ctx).Owner });
                 }));
                 app.MapPost("/dispatch/tasks", (RequestDelegate)(async ctx =>
                 {
@@ -329,7 +331,7 @@ internal static class Program
 /// <param name="sdk">内核能力客户端</param>
 /// <param name="owner">账号标识</param>
 /// <param name="ct">请求取消信号</param>
-internal sealed partial class Agent(Store db, HarborKernelSdkClient sdk, string owner, CancellationToken ct)
+internal sealed partial class Agent(Store db, IHarborKernelSdkClient sdk, string owner, CancellationToken ct)
 {
     /// <summary>
     /// 当前操作的账号标识

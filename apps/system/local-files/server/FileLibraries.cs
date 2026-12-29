@@ -20,7 +20,7 @@ internal sealed partial class FileApi
     /// <param name="provider">内核发现的应用库</param>
     /// <param name="ct">请求取消信号</param>
     /// <returns>有效来源列表, 不可用时返回空引用</returns>
-    private static async Task<LibraryRoot[]?> ReadRootsAsync(HarborKernelSdkClient sdk, HarborSdkAppServiceInfo provider, CancellationToken ct)
+    private static async Task<LibraryRoot[]?> ReadRootsAsync(IHarborKernelSdkClient sdk, HarborSdkAppServiceInfo provider, CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(8));
@@ -61,7 +61,7 @@ internal sealed partial class FileApi
     /// <param name="sdk">内核服务总线客户端</param>
     /// <param name="ct">请求取消信号</param>
     /// <returns>库目录或只读文件分页</returns>
-    internal async Task<IResult> LibrariesAsync(HarborKernelSdkClient sdk, CancellationToken ct)
+    internal async Task<IResult> LibrariesAsync(IHarborKernelSdkClient sdk, CancellationToken ct)
     {
         var libraries = GroupLibraries((await sdk.ListAppServicesAsync(ct)).Items);
         if (id.Length == 0)

@@ -270,12 +270,20 @@ html[data-desktop-dragging="move"] .desktop-window.is-dragging .window-titlebar 
   align-items: center;
   gap: 8px;
 }
+.taskbar-sudo.icon-button {
+  width: auto;
+  min-width: 32px;
+  gap: 4px;
+}
+.taskbar-sudo[aria-disabled="true"] {
+  cursor: progress;
+}
 .sudo-taskbar-pill {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 28px;
+  min-height: max(28px, 1.4em);
   padding: 0 10px;
   border: 1px solid color-mix(in srgb, var(--warning) 36%, var(--border));
   border-radius: 6px;
@@ -293,6 +301,9 @@ html[data-desktop-dragging="move"] .desktop-window.is-dragging .window-titlebar 
 }
 .sudo-taskbar-pill:hover:not(:disabled) {
   background: color-mix(in srgb, var(--warning-soft) 78%, var(--control-hover));
+}
+.sudo-taskbar-pill:active:not(:disabled) {
+  background: color-mix(in srgb, var(--warning-soft) 78%, var(--control-active));
 }
 .sudo-taskbar-pill:disabled {
   opacity: 0.55;

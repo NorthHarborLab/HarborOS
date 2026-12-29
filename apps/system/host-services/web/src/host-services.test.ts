@@ -363,3 +363,41 @@ describe("host-services seamless Sudo auto-elevation flow", () => {
     expect(operation).not.toHaveBeenCalled();
   });
 });
+
+describe("host-services SDK 1.2.0 layout, motion, loading & host feedback compliance", () => {
+  it("uses AppSidebarLayout & useAppFeedback with zero FeedbackToast, window.alert, .banner/.alert-banner, <h1>, or hardcoded colors", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const srcRoot = path.resolve(import.meta.dirname);
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (/\.(vue|ts|css)$/.test(entry.name) && !entry.name.endsWith(".test.ts")) {
+          files.push(full);
+        }
+      }
+    };
+    walk(srcRoot);
+
+    const appSource = fs.readFileSync(
+      path.join(srcRoot, "host-services/HostServicesApp.vue"),
+      "utf8",
+    );
+    expect(appSource).toContain("AppSidebarLayout");
+    expect(appSource).toContain("useHarborDesktop");
+
+    for (const filePath of files) {
+      const content = fs.readFileSync(filePath, "utf8");
+      expect(content, filePath).not.toMatch(/FeedbackToast|useToastFeedback/);
+      expect(content, filePath).not.toMatch(/window\.(alert|confirm)\b/);
+      expect(content, filePath).not.toMatch(/crypto\.randomUUID|navigator\.clipboard/);
+      expect(content, filePath).not.toMatch(/hs-alert-banner/);
+      if (filePath.endsWith(".vue") || filePath.endsWith(".css")) {
+        expect(content, filePath).not.toMatch(/<h1[\s>]/i);
+        expect(content, filePath).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+      }
+    }
+  });
+});

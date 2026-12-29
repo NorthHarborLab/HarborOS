@@ -38,10 +38,28 @@ function layout(data: ArtifactReport, ctx: CanvasRenderingContext2D) {
   return result;
 }
 
-function page(ctx: CanvasRenderingContext2D, lines: Row[], index: number, count: number) {
-  ctx.fillStyle = "#ffffff";
+function reportColors() {
+  const theme = getComputedStyle(document.documentElement);
+  const token = (name: string, fallback: string) => theme.getPropertyValue(name).trim() || fallback;
+  return {
+    paper: token("--surface", "Canvas"),
+    heading: token("--accent", "LinkText"),
+    highlight: token("--surface-subtle", "ButtonFace"),
+    muted: token("--text-muted", "GrayText"),
+    text: token("--text-strong", "CanvasText"),
+  };
+}
+
+function page(
+  ctx: CanvasRenderingContext2D,
+  lines: Row[],
+  index: number,
+  count: number,
+  colors: ReturnType<typeof reportColors>,
+) {
+  ctx.fillStyle = colors.paper;
   ctx.fillRect(0, 0, width, height);
-  ctx.fillStyle = "#164c7c";
+  ctx.fillStyle = colors.heading;
   ctx.font = "bold 27px sans-serif";
   ctx.fillText("Harbor    /    会话产物", 76, 86);
   ctx.font = "20px sans-serif";
@@ -50,17 +68,17 @@ function page(ctx: CanvasRenderingContext2D, lines: Row[], index: number, count:
   for (const [i, row] of lines.entries()) {
     const y = 155 + i * 30;
     if (row.heading) {
-      ctx.fillStyle = "#e8f1f9";
+      ctx.fillStyle = colors.highlight;
       ctx.fillRect(76, y - 22, 1088, 30);
     }
     ctx.font = "18px monospace";
-    ctx.fillStyle = "#526b82";
+    ctx.fillStyle = colors.muted;
     ctx.fillText(row.label, 76, y, 70);
-    ctx.fillStyle = row.heading ? "#164c7c" : "#142533";
+    ctx.fillStyle = row.heading ? colors.heading : colors.text;
     ctx.font = row.heading ? "bold 21px sans-serif" : "20px monospace";
     if (row.text) ctx.fillText(row.text, 158, y, 1000);
   }
-  ctx.fillStyle = "#526b82";
+  ctx.fillStyle = colors.muted;
   ctx.fillRect(76, 1660, 1088, 1);
   ctx.font = "18px sans-serif";
   ctx.fillText("行号对应会话快照，折行不重复编号", 76, 1696);
@@ -136,11 +154,12 @@ export async function reportPdf(data: ArtifactReport, signal: AbortSignal) {
     if (!ctx) throw new Error("当前浏览器无法绘制 PDF");
     ctx.font = "20px monospace";
     const lines = layout(data, ctx);
+    const colors = reportColors();
     const images: Uint8Array<ArrayBuffer>[] = [];
     const count = Math.ceil(lines.length / rows);
     for (let i = 0; i < count; i++) {
       signal.throwIfAborted();
-      page(ctx, lines.slice(i * rows, i * rows + rows), i, count);
+      page(ctx, lines.slice(i * rows, i * rows + rows), i, count, colors);
       const blob = await new Promise<Blob | null>((resolve) =>
         canvas.toBlob(resolve, "image/jpeg", 0.94),
       );

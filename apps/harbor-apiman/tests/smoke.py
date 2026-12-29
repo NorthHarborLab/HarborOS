@@ -124,7 +124,7 @@ def exercise(folder, base):
                 if sock.exists() or proc.poll() is not None:
                     break
                 time.sleep(0.025)
-            assert call("/status")["version"] == "1.0.0"
+            assert call("/status")["version"] == "1.1.0"
             if restart:
                 ws = call("/workspace")
                 assert len(ws["history"]) == 1 and ws["collections"]

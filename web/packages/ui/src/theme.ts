@@ -1,7 +1,19 @@
 import { setDesktopLocale } from "./locale";
-import type { DesktopContext, DesktopTheme } from "@desktop/contracts";
-import type { createDesktopClient } from "@desktop/sdk";
+import type { DesktopContext, DesktopEventName, DesktopTheme } from "@desktop/contracts";
 import { DEFAULT_DESKTOP_TIME_ZONE, setDesktopTimeZone } from "./dateTime";
+
+export interface ThemeBindableClient {
+  theme: {
+    subscribe(listener: (theme: DesktopTheme) => void): () => void;
+  };
+  locale?: {
+    subscribe(listener: (locale: string) => void): () => void;
+  };
+  timeZone?: {
+    subscribe(listener: (timeZone: string) => void): () => void;
+  };
+  on(event: DesktopEventName, listener: (value: unknown) => void): () => void;
+}
 
 export const defaultTheme: DesktopTheme = { mode: "light", accentColor: "#0067C0" };
 
@@ -45,7 +57,7 @@ export function applyTheme(theme: DesktopTheme) {
 }
 
 /** Subscribe before ready(), so a live update cannot be overwritten by an older handshake. */
-export function bindModuleTheme(client: ReturnType<typeof createDesktopClient>) {
+export function bindModuleTheme(client: ThemeBindableClient) {
   let changed = false;
   let timeZoneChanged = false;
   let localeChanged = false;

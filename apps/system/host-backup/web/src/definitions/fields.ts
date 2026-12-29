@@ -5,6 +5,7 @@ import {
   type DesktopHostBackupPlan,
   type DesktopSaveHostBackupPlanInput,
 } from "@harbor/desktop-sdk";
+import { t } from "../backupMessages";
 import type { BackupDraft, BackupPlanDraft } from "./types";
 
 export const initialDraft: BackupDraft = {
@@ -110,42 +111,42 @@ export function prepareBackup(
   const name = draft.name.trim();
   const extraPaths = parseLines(draft.paths);
   const excludePatterns = parseLines(draft.excludes);
-  if (name.length > 128) return { error: "备份名称最多 128 个字符" };
+  if (name.length > 128) return { error: t("errBackupNameLength") };
   const hasDatabases =
     draft.includeDatabases && (draft.selectedDatabases.length > 0 ? true : databaseCount > 0);
   if (!hasDatabases && !extraPaths.length) {
-    return { error: "请选择可用的 SQLite 数据库或填写自定义路径" };
+    return { error: t("errNoBackupSources") };
   }
-  if (extraPaths.length > 128) return { error: "自定义路径最多 128 个" };
+  if (extraPaths.length > 128) return { error: t("errTooManyPaths") };
   if (extraPaths.some((path) => !path.startsWith("/") || path.includes("\0"))) {
-    return { error: "请为每个源路径填写宿主机绝对路径" };
+    return { error: t("errAbsolutePaths") };
   }
   if (draft.destinationKind === "special-path") {
     if (!draft.targetDeviceId.trim() && !draft.targetPath.trim()) {
-      return { error: "特殊路径目标须选择在线设备或填写绝对目录路径" };
+      return { error: t("errSpecialTargetRequired") };
     }
     if (
       !draft.targetDeviceId.trim() &&
       (!draft.targetPath.trim().startsWith("/") || draft.targetPath.includes("\0"))
     ) {
-      return { error: "特殊目标目录必须为宿主机绝对路径" };
+      return { error: t("errSpecialTargetAbsolute") };
     }
   }
   if (draft.destinationKind === "oss" && !draft.ossBucketKey.trim()) {
-    return { error: "请选择对象存储逻辑桶" };
+    return { error: t("errOssBucketRequired") };
   }
   if (draft.destinationKind === "sftp") {
-    if (!draft.sftpRemoteHostId.trim()) return { error: "请选择 SFTP 远程主机" };
+    if (!draft.sftpRemoteHostId.trim()) return { error: t("errSftpHostRequired") };
     if (draft.targetPath.trim() && !draft.targetPath.trim().startsWith("/")) {
-      return { error: "SFTP 远端目录必须为绝对路径" };
+      return { error: t("errSftpPathAbsolute") };
     }
   }
   if (draft.encryptionMode === "password" && draft.password.length < 8) {
-    return { error: "手动加密密码长度至少为 8 个字符" };
+    return { error: t("errPasswordTooShort") };
   }
   const keep = draft.keep;
   if (keep !== "" && (!Number.isInteger(keep) || keep < 1 || keep > 2147483647)) {
-    return { error: "保留份数应为 1 至 2147483647 之间的整数" };
+    return { error: t("errRetentionRange") };
   }
   return {
     input: {
@@ -173,55 +174,55 @@ export function preparePlan(
   const name = draft.name.trim();
   const customPaths = parseLines(draft.paths);
   const excludePatterns = parseLines(draft.excludes);
-  if (!name) return { error: "请填写方案名称" };
-  if (name.length > 128) return { error: "方案名称最多 128 个字符" };
+  if (!name) return { error: t("errPlanNameRequired") };
+  if (name.length > 128) return { error: t("errPlanNameLength") };
   if (!draft.includeDatabases && !customPaths.length) {
-    return { error: "请至少启用 SQLite 数据库备份或填写一个自定义源路径" };
+    return { error: t("errPlanNoSources") };
   }
   if (customPaths.some((path) => !path.startsWith("/") || path.includes("\0"))) {
-    return { error: "自定义源路径必须为宿主机绝对路径" };
+    return { error: t("errPlanAbsolutePaths") };
   }
   if (
     draft.destinationKind === "special-path" &&
     !draft.targetDeviceId.trim() &&
     !draft.targetPath.trim()
   ) {
-    return { error: "特殊路径目标须指定设备选择器或绝对目录" };
+    return { error: t("errPlanSpecialTarget") };
   }
   if (draft.destinationKind === "oss" && !draft.ossBucketKey.trim()) {
-    return { error: "请选择目标对象存储逻辑桶" };
+    return { error: t("errPlanOssBucket") };
   }
   if (draft.destinationKind === "sftp" && !draft.sftpRemoteHostId.trim()) {
-    return { error: "请选择目标 SFTP 远程主机" };
+    return { error: t("errPlanSftpHost") };
   }
   if (draft.encryptionMode === "password" && !draft.passwordSecretReference.trim()) {
-    return { error: "自动方案使用口令加密时必须选择密钥引用" };
+    return { error: t("errPlanSecretRef") };
   }
   if (draft.scheduleEnabled && draft.scheduleKind === "cron") {
     const check = validateCronExpression(draft.cronExpression, { dialect: "unix-5-6" });
     if (!check.valid) {
-      return { error: check.error ?? "请填写 5 段或 6 段 Cron 表达式" };
+      return { error: check.error ?? t("errPlanCronInvalid") };
     }
   }
   if (draft.scheduleEnabled && draft.timeZoneId.trim() && !isValidIanaTimeZone(draft.timeZoneId)) {
-    return { error: "请选择或填写有效的 IANA 时区标识" };
+    return { error: t("errPlanTimeZoneInvalid") };
   }
   if (
     draft.scheduleEnabled &&
     draft.scheduleKind === "interval" &&
     (!Number.isInteger(draft.intervalMinutes) || draft.intervalMinutes < 1)
   ) {
-    return { error: "间隔分钟数须为大于等于 1 的整数" };
+    return { error: t("errPlanIntervalInvalid") };
   }
   if (draft.deviceTriggerEnabled && !draft.triggerDeviceId.trim()) {
-    return { error: "启用设备插入触发时须填写目标设备 ID 选择器" };
+    return { error: t("errPlanDeviceIdRequired") };
   }
   if (draft.pathChangeTriggerEnabled && !customPaths.length) {
-    return { error: "启用路径变更触发时须填写至少一个自定义源路径" };
+    return { error: t("errPlanPathChangePaths") };
   }
   const keep = draft.retentionKeepLatest;
   if (keep !== "" && (!Number.isInteger(keep) || keep < 1)) {
-    return { error: "保留份数须为正整数" };
+    return { error: t("errPlanRetentionPositive") };
   }
   return {
     input: {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { DesktopAuditFieldName } from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import { FormModal, type DesktopAuditFieldName } from "@harbor/desktop-sdk";
 import { ref, watch } from "vue";
+import { t } from "../i18n";
 
 const props = defineProps<{
   busy: boolean;
@@ -29,16 +29,17 @@ watch(
 <template>
   <FormModal
     :open="open"
+    :maximizable="false"
     class="audit-export-dialog"
-    title="选择导出字段"
-    confirm-text="生成导出"
+    :title="t('exportDialog.title')"
+    :confirm-text="t('exportDialog.confirm')"
     :busy="busy"
     :confirm-disabled="draft.length === 0"
     @cancel="emit('cancel')"
     @reset="draft = [...initial]"
     @confirm="emit('generate', [...draft])"
   >
-    <p class="modal-note">导出只包含当前授权范围。发布和下载时会再次核对权限。</p>
+    <p class="modal-note">{{ t("exportDialog.note") }}</p>
     <div class="export-fields" data-testid="audit-export-fields">
       <label v-for="field in fields" :key="field.name" class="export-field">
         <input v-model="draft" type="checkbox" :value="field.name" />

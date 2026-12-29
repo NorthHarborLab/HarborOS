@@ -35,7 +35,7 @@ internal static class WorkspaceFileService
     /// <param name="ct">取消令牌</param>
     /// <returns>已注销的工作区信息</returns>
     internal static async Task<CodeDeleteWorkspaceResultDto> DeleteWorkspaceAsync(
-        HarborKernelSdkClient sdk, string workspaceIdOrRootPath, CancellationToken ct)
+        IHarborKernelSdkClient sdk, string workspaceIdOrRootPath, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(workspaceIdOrRootPath);
         var root = Path.IsPathFullyQualified(workspaceIdOrRootPath)
@@ -58,7 +58,7 @@ internal static class WorkspaceFileService
     /// <param name="ct">取消令牌</param>
     /// <returns>上传文件的实际大小和更新时间</returns>
     internal static async Task<CodeUploadFileResultDto> UploadFileAsync(
-        HarborKernelSdkClient sdk, HarborSdkSharedWorkspace ws, CodeUploadFileRequest request, CancellationToken ct)
+        IHarborKernelSdkClient sdk, HarborSdkSharedWorkspace ws, CodeUploadFileRequest request, CancellationToken ct)
     {
         var name = request.FileName;
         if (string.IsNullOrWhiteSpace(name) || name == "." || name.Contains("..", StringComparison.Ordinal) ||
@@ -100,7 +100,7 @@ internal static class WorkspaceFileService
     /// <param name="ct">取消令牌</param>
     /// <returns>已写入的文件清单</returns>
     internal static async Task<CodeCopyFromHostResultDto> CopyFromHostAsync(
-        HarborKernelSdkClient sdk, HarborSdkSharedWorkspace ws, CodeCopyFromHostRequest request, CancellationToken ct)
+        IHarborKernelSdkClient sdk, HarborSdkSharedWorkspace ws, CodeCopyFromHostRequest request, CancellationToken ct)
     {
         if (!Path.IsPathFullyQualified(request.SourceRootPath) || request.SourceRelativePaths is not { Length: > 0 and <= MaxEntries })
         {

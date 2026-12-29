@@ -418,7 +418,7 @@ const aiDisabled = computed(
   padding: 14px;
   border: 1px solid var(--border-strong);
   border-radius: 9px;
-  box-shadow: 0 8px 28px rgb(0 0 0 / 18%);
+  box-shadow: var(--shadow-elevated);
   background: var(--surface-elevated, var(--surface));
   color: var(--text);
   font: 13px/1.5 var(--font-sans);

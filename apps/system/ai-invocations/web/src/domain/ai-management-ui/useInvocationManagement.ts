@@ -1,20 +1,24 @@
-import type {
-  DesktopAiCliEngineCode,
-  DesktopAiInvocation,
-  DesktopAiInvocationQuery,
-  DesktopAiUsageQuery,
+import {
+  useAppFeedback,
+  type DesktopAiCliEngineCode,
+  type DesktopAiInvocation,
+  type DesktopAiInvocationQuery,
+  type DesktopAiUsageQuery,
 } from "@harbor/desktop-sdk";
 import { computed, onBeforeUnmount, reactive } from "vue";
-import { connectAi, errorMessage, safeTotal } from "./api";
+import { connectAi, safeTotal } from "./api";
 import { presetDateRange, utcDateRange, type DatePreset } from "./definitions/dateRange";
 import type { InvocationFilters, InvocationManagementState } from "./definitions/types";
 import { createUsageLiveSync } from "./definitions/usageLiveSync";
+import { t } from "./i18n";
 
 export const AI_USAGE_WIDGET_ID = "ai-usage-monitor";
 
 export function useInvocationManagement(existingClient?: ReturnType<typeof connectAi>) {
   const ownsClient = !existingClient;
   const client = existingClient ?? connectAi();
+  const feedback = useAppFeedback(client);
+
   const filters = reactive<InvocationFilters>({
     ...presetDateRange("last-7-days"),
     model: "",
@@ -24,13 +28,12 @@ export function useInvocationManagement(existingClient?: ReturnType<typeof conne
   const appliedFilters = reactive<InvocationFilters>({ ...filters });
   const state = reactive<InvocationManagementState>({
     canReadUsage: false,
-    cliQuotasError: "",
-    error: "",
+    cliQuotasDenied: false,
     loadingCliQuotas: false,
     loadingOverview: false,
     loadingRecords: false,
     loadingUsage: false,
-    overviewError: "",
+    overviewDenied: false,
     ready: false,
     widgetAdded: false,
   });
@@ -50,13 +53,13 @@ export function useInvocationManagement(existingClient?: ReturnType<typeof conne
     onOverview: (nextOverview) => {
       if (state.canReadUsage) {
         state.overview = nextOverview;
-        state.overviewError = "";
+        state.overviewDenied = false;
       }
     },
     onQuotas: (nextQuotas) => {
       if (state.canReadUsage) {
         state.cliQuotas = nextQuotas;
-        state.cliQuotasError = "";
+        state.cliQuotasDenied = false;
       }
     },
   });
@@ -71,15 +74,24 @@ export function useInvocationManagement(existingClient?: ReturnType<typeof conne
   }
 
   async function toggleWidget(): Promise<void> {
+    const wasAdded = state.widgetAdded;
     try {
-      if (state.widgetAdded) {
+      if (wasAdded) {
         await client.widgets.remove(AI_USAGE_WIDGET_ID);
       } else {
         await client.widgets.add(AI_USAGE_WIDGET_ID);
       }
       await refreshWidgetState();
+      if (wasAdded && !state.widgetAdded) {
+        await feedback.tip.success(t("feedback.widgetRemoved"));
+      } else if (!wasAdded && state.widgetAdded) {
+        await feedback.tip.success(t("feedback.widgetAdded"));
+      }
     } catch (error) {
-      state.error = errorMessage(error);
+      await feedback.notifyError(
+        error,
+        wasAdded ? t("errors.removeWidgetFailed") : t("errors.addWidgetFailed"),
+      );
     }
   }
 
@@ -90,7 +102,7 @@ export function useInvocationManagement(existingClient?: ReturnType<typeof conne
         ...(engine ? { engine } : {}),
       });
     } catch (error) {
-      state.error = errorMessage(error);
+      await feedback.notifyError(error, t("errors.openSettingsFailed"));
     }
   }
 
@@ -100,12 +112,17 @@ export function useInvocationManagement(existingClient?: ReturnType<typeof conne
       return;
     }
     state.loadingOverview = true;
-    state.overviewError = "";
     try {
       state.overview = await client.aiAdmin.usageOverview();
+      state.overviewDenied = false;
       liveSync.publishOverview(state.overview);
     } catch (error) {
-      state.overviewError = errorMessage(error);
+      if (Reflect.get(Object(error), "status") === 403) {
+        state.overview = undefined;
+        state.overviewDenied = true;
+      } else {
+        await feedback.notifyError(error, t("errors.loadOverviewFailed"));
+      }
     } finally {
       state.loadingOverview = false;
     }
@@ -117,16 +134,19 @@ export function useInvocationManagement(existingClient?: ReturnType<typeof conne
       return;
     }
     state.loadingCliQuotas = true;
-    state.cliQuotasError = "";
     try {
       state.cliQuotas = await client.aiAdmin.cliQuotas({ refresh });
+      state.cliQuotasDenied = false;
       liveSync.publishQuotas(state.cliQuotas);
     } catch (error) {
       if (Reflect.get(Object(error), "status") === 403) {
         state.cliQuotas = undefined;
-        state.cliQuotasError = "当前账号无权查看用量指南中的 CLI 配额字段";
+        state.cliQuotasDenied = true;
+        if (refresh) {
+          await feedback.notifyError(error, t("cli.noPermission"));
+        }
       } else {
-        state.cliQuotasError = errorMessage(error);
+        await feedback.notifyError(error, t("errors.loadCliQuotasFailed"));
       }
     } finally {
       state.loadingCliQuotas = false;
@@ -145,7 +165,6 @@ export function useInvocationManagement(existingClient?: ReturnType<typeof conne
   async function queryInvocations(page: number, pageSize: number) {
     const requestSeq = ++recordsRequestSeq;
     state.loadingRecords = true;
-    state.error = "";
     try {
       const range = utcDateRange(appliedFilters);
       const query: DesktopAiInvocationQuery = {
@@ -165,7 +184,7 @@ export function useInvocationManagement(existingClient?: ReturnType<typeof conne
       return { result: result.items, page: { total: safeTotal(result.total) } };
     } catch (error) {
       if (requestSeq === recordsRequestSeq) {
-        state.error = errorMessage(error);
+        await feedback.notifyError(error, t("errors.loadRecordsFailed"));
       }
       return { result: [], page: { total: 0 } };
     } finally {
@@ -182,7 +201,6 @@ export function useInvocationManagement(existingClient?: ReturnType<typeof conne
     }
     const requestSeq = ++usageRequestSeq;
     state.loadingUsage = true;
-    state.error = "";
     try {
       const range = utcDateRange(appliedFilters);
       const query: DesktopAiUsageQuery = {
@@ -197,7 +215,7 @@ export function useInvocationManagement(existingClient?: ReturnType<typeof conne
       for (const row of nextUsage.sceneSummaries ?? []) if (row.scene) knownScenes.add(row.scene);
     } catch (error) {
       if (requestSeq === usageRequestSeq) {
-        state.error = errorMessage(error);
+        await feedback.notifyError(error, t("errors.loadUsageFailed"));
       }
     } finally {
       if (requestSeq === usageRequestSeq) {
@@ -259,6 +277,7 @@ export function useInvocationManagement(existingClient?: ReturnType<typeof conne
     applyPreset,
     client,
     commitFilters,
+    feedback,
     filters,
     filtersDirty,
     initialize,

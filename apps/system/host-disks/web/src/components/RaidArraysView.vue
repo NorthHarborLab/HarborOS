@@ -53,8 +53,8 @@ function members(a: Raid) {
         {{ tr("擦除离线阵列超级块") }}
       </button>
     </div>
-    <div v-if="active.length" class="notices">
-      <div v-for="a in active" :key="a.devicePath" class="banner warn">
+    <div v-if="active.length" class="raid-sync-list">
+      <div v-for="a in active" :key="a.devicePath" class="panel raid-sync-item">
         <strong
           >{{ a.devicePath }} {{ a.isDegraded ? tr("已降级") : "" }} · {{ a.syncAction }}</strong
         >

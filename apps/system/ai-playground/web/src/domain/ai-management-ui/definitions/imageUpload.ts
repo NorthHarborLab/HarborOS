@@ -1,10 +1,11 @@
+import { t } from "../i18n";
 import { imageFileIssue } from "./testRequest";
 import type { UploadedImage } from "./testTypes";
 
 export async function readUploadedImage(file: File): Promise<UploadedImage> {
   const metadataIssue = imageFileIssue(file);
   if (metadataIssue) throw new Error(metadataIssue);
-  if (!(await imageSignatureMatches(file))) throw new Error("图片内容与文件格式不一致");
+  if (!(await imageSignatureMatches(file))) throw new Error(t("upload.signatureMismatch"));
   const dataUrl = await readDataUrl(file);
   const dimensions = await imageDimensions(dataUrl);
   return {
@@ -32,11 +33,11 @@ async function imageSignatureMatches(file: File): Promise<boolean> {
 function readDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error("图片读取失败，请重新选择"));
+    reader.onerror = () => reject(new Error(t("upload.readFailed")));
     reader.onload = () =>
       typeof reader.result === "string"
         ? resolve(reader.result)
-        : reject(new Error("图片读取失败，请重新选择"));
+        : reject(new Error(t("upload.readFailed")));
     reader.readAsDataURL(file);
   });
 }
@@ -44,10 +45,10 @@ function readDataUrl(file: File): Promise<string> {
 function imageDimensions(dataUrl: string): Promise<{ height: number; width: number }> {
   return new Promise((resolve, reject) => {
     const image = new Image();
-    image.onerror = () => reject(new Error("图片无法解析，请检查文件是否完整"));
+    image.onerror = () => reject(new Error(t("upload.decodeFailed")));
     image.onload = () => {
       if (image.naturalWidth < 1 || image.naturalHeight < 1) {
-        reject(new Error("图片尺寸无效"));
+        reject(new Error(t("upload.invalidDimensions")));
         return;
       }
       resolve({ height: image.naturalHeight, width: image.naturalWidth });

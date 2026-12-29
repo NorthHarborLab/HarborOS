@@ -1,0 +1,263 @@
+import { createTranslator } from "@harbor/desktop-sdk";
+
+export const t = createTranslator({
+  appName: { "zh-CN": "系统日志", "en-US": "System Logs" },
+  connectingDesktop: { "zh-CN": "正在连接桌面…", "en-US": "Connecting to desktop…" },
+  connectDesktopFailed: { "zh-CN": "连接桌面失败", "en-US": "Failed to connect to desktop" },
+  sessionEnded: { "zh-CN": "桌面会话已结束", "en-US": "Desktop session ended" },
+  readDenied: {
+    "zh-CN": "缺少日志读取权限（host.logs/read）",
+    "en-US": "Missing log read permission (host.logs/read)",
+  },
+  permissionCheckFailed: {
+    "zh-CN": "无法确认读取权限",
+    "en-US": "Unable to verify log read permission",
+  },
+  scheduleSettingsLabel: {
+    "zh-CN": "定时清理与日分区维护",
+    "en-US": "Scheduled cleanup & partition maintenance",
+  },
+  navJournal: { "zh-CN": "日志流", "en-US": "Journal Stream" },
+  navTools: { "zh-CN": "工具链与包源", "en-US": "Toolchains & Registries" },
+  contextJournal: {
+    "zh-CN": "Journald 结构化日志流",
+    "en-US": "Journald structured log stream",
+  },
+  contextTools: {
+    "zh-CN": "宿主机开发工具链与包源巡检",
+    "en-US": "Host developer toolchains & package registries",
+  },
+  liveFollow: { "zh-CN": "实时跟踪", "en-US": "Live tail" },
+  exportText: { "zh-CN": "导出文本", "en-US": "Export text" },
+  journalAriaLabel: { "zh-CN": "系统日志流", "en-US": "System journal stream" },
+  unitAriaLabel: { "zh-CN": "服务单元", "en-US": "Systemd unit" },
+  allUnits: { "zh-CN": "全部服务单元", "en-US": "All systemd units" },
+  priorityAriaLabel: { "zh-CN": "日志级别", "en-US": "Log priority" },
+  rangeAriaLabel: { "zh-CN": "时间范围", "en-US": "Time range" },
+  keywordPlaceholder: { "zh-CN": "消息关键词", "en-US": "Message keyword" },
+  queryBtn: { "zh-CN": "查询", "en-US": "Query" },
+  refreshLogsAria: {
+    "zh-CN": "刷新日志和服务单元",
+    "en-US": "Refresh logs and systemd units",
+  },
+  queryingLogs: { "zh-CN": "正在查询日志…", "en-US": "Querying logs…" },
+  retryFilterHint: {
+    "zh-CN": "请检查筛选条件后重试",
+    "en-US": "Check your filter criteria and try again",
+  },
+  noMatchingLogs: { "zh-CN": "没有匹配的日志", "en-US": "No matching log entries" },
+  colTime: { "zh-CN": "时间", "en-US": "Time" },
+  colPriority: { "zh-CN": "级别", "en-US": "Level" },
+  colUnit: { "zh-CN": "服务单元", "en-US": "Unit" },
+  colProcess: { "zh-CN": "进程 / PID", "en-US": "Process / PID" },
+  colMessage: { "zh-CN": "消息", "en-US": "Message" },
+  agentConnected: { "zh-CN": "宿主代理已连接", "en-US": "HostAgent connected" },
+  agentOffline: { "zh-CN": "宿主代理未连接", "en-US": "HostAgent offline" },
+  returnedCount: { "zh-CN": "返回 {count} 条", "en-US": "{count} entries returned" },
+  searchApplied: { "zh-CN": "搜索「{search}」", "en-US": 'Filter "{search}"' },
+  liveTrackingActive: { "zh-CN": "实时跟踪中", "en-US": "Live tail active" },
+  manualRefreshMode: { "zh-CN": "手动刷新", "en-US": "Manual refresh" },
+  journaldUnavailable: {
+    "zh-CN": "宿主机未提供 Journald 日志",
+    "en-US": "Journald logs are unavailable on this host",
+  },
+  loadUnitsFailed: { "zh-CN": "无法加载服务单元", "en-US": "Failed to load systemd units" },
+  queryLogsFailed: { "zh-CN": "日志查询失败", "en-US": "Failed to query logs" },
+
+  // Priorities & Ranges
+  priorityAll: { "zh-CN": "全部级别", "en-US": "All levels" },
+  priorityErr: { "zh-CN": "错误", "en-US": "Error" },
+  priorityWarning: { "zh-CN": "警告", "en-US": "Warning" },
+  priorityInfo: { "zh-CN": "信息", "en-US": "Info" },
+  priorityDebug: { "zh-CN": "调试", "en-US": "Debug" },
+  range15m: { "zh-CN": "近 15 分钟", "en-US": "Last 15 min" },
+  range1h: { "zh-CN": "近 1 小时", "en-US": "Last 1 hour" },
+  range6h: { "zh-CN": "近 6 小时", "en-US": "Last 6 hours" },
+  range24h: { "zh-CN": "近 24 小时", "en-US": "Last 24 hours" },
+  range7d: { "zh-CN": "近 7 天", "en-US": "Last 7 days" },
+
+  // JournalEntry
+  fieldTimestamp: { "zh-CN": "写入时间", "en-US": "Timestamp" },
+  fieldUnit: { "zh-CN": "服务单元", "en-US": "Unit" },
+  fieldProcess: { "zh-CN": "进程", "en-US": "Process" },
+  fieldCursor: { "zh-CN": "游标", "en-US": "Cursor" },
+  rawLogTitle: { "zh-CN": "日志原文", "en-US": "Raw Entry" },
+  detailLogTitle: { "zh-CN": "日志详情", "en-US": "Entry Details" },
+  backToDetails: { "zh-CN": "返回详情", "en-US": "Structured view" },
+  viewRaw: { "zh-CN": "查看原文", "en-US": "View raw" },
+
+  // JournalMaintenance
+  backupBtn: { "zh-CN": "备份", "en-US": "Backup" },
+  cleanupBtn: { "zh-CN": "清理", "en-US": "Clean up" },
+  backupTitle: { "zh-CN": "备份系统日志", "en-US": "Back up system logs" },
+  cleanupTitle: { "zh-CN": "清理归档日志", "en-US": "Clean up archived logs" },
+  requiresAgent: { "zh-CN": "需要连接宿主代理", "en-US": "Requires HostAgent connection" },
+  confirmCleanupBtn: { "zh-CN": "确认清理", "en-US": "Confirm cleanup" },
+  startBackupBtn: { "zh-CN": "开始备份", "en-US": "Start backup" },
+  phaseElevate: { "zh-CN": "正在验证权限…", "en-US": "Verifying Sudo elevation…" },
+  phaseBackup: { "zh-CN": "正在备份…", "en-US": "Backing up logs…" },
+  phaseCleanup: { "zh-CN": "正在清理…", "en-US": "Cleaning up archived logs…" },
+  elevateCleanupReason: {
+    "zh-CN": "清理整机过期归档日志",
+    "en-US": "Clean up expired host journal archives",
+  },
+  elevateBackupReason: {
+    "zh-CN": "备份整机系统日志",
+    "en-US": "Back up host system journal logs",
+  },
+  backupSavedMsg: {
+    "zh-CN": "备份已保存至 {path}（{size} 字节）",
+    "en-US": "Backup saved to {path} ({size} bytes)",
+  },
+  cleanupDoneMsg: {
+    "zh-CN": "已执行清理，保留最近 {days} 天的日志。",
+    "en-US": "Cleanup finished, retaining logs from the last {days} days.",
+  },
+  agentDisconnected: {
+    "zh-CN": "宿主代理连接已断开",
+    "en-US": "HostAgent connection disconnected",
+  },
+  failElevate: { "zh-CN": "未完成 Sudo 提权", "en-US": "Sudo elevation not completed" },
+  failBackupBeforeCleanup: {
+    "zh-CN": "备份失败，未执行清理",
+    "en-US": "Backup failed; cleanup skipped",
+  },
+  failBackup: { "zh-CN": "备份失败", "en-US": "Backup failed" },
+  failCleanup: {
+    "zh-CN": "清理未确认完成，请核对宿主机状态",
+    "en-US": "Cleanup result uncertain; verify host state",
+  },
+  maintenanceScopeNote: {
+    "zh-CN": "操作范围为本机 Journald 的全部服务，忽略当前筛选条件。需要有效的 Sudo 提权。",
+    "en-US":
+      "Applies to all Journald units on this host regardless of current filters. Requires Sudo.",
+  },
+  retainRecentLabel: { "zh-CN": "保留最近", "en-US": "Retain recent" },
+  daysOption: { "zh-CN": "{days} 天", "en-US": "{days} days" },
+  cleanupDangerNote: {
+    "zh-CN": "仅删除超过保留期的归档文件。活动日志和已有备份会保留，删除后无法撤销。",
+    "en-US":
+      "Deletes only archived journal files older than retention. Active logs and backups are preserved.",
+  },
+  backupFirstCheck: {
+    "zh-CN": "清理前先备份，备份失败时停止清理",
+    "en-US": "Back up before cleanup and abort if backup fails",
+  },
+  confirmCleanupCheck: {
+    "zh-CN": "确认清理所有服务的过期归档日志",
+    "en-US": "Confirm deleting expired archived logs across all services",
+  },
+  backupPathPrefix: {
+    "zh-CN": "完整日志将压缩为 Journal Export 文件，保存在宿主机的",
+    "en-US": "Full logs are exported as a compressed archive under",
+  },
+  backupPathSuffix: {
+    "zh-CN": "目录，仅 root 可读。",
+    "en-US": "(readable by root only).",
+  },
+
+  // ToolsWorkspace & tools.ts
+  toolsAriaLabel: { "zh-CN": "开发工具链与包源", "en-US": "Developer toolchains & registries" },
+  capturedAt: { "zh-CN": "采集于 {time}", "en-US": "Captured {time}" },
+  inspecting: { "zh-CN": "巡检中…", "en-US": "Inspecting…" },
+  refreshInspect: { "zh-CN": "刷新巡检", "en-US": "Refresh inspection" },
+  probingEnv: { "zh-CN": "正在探测开发环境…", "en-US": "Probing developer environment…" },
+  toolchainEmptyTitle: {
+    "zh-CN": "尚未加载工具链巡检快照",
+    "en-US": "Toolchain snapshot unavailable",
+  },
+  toolchainInspectFailed: {
+    "zh-CN": "工具链巡检失败",
+    "en-US": "Toolchain inspection failed",
+  },
+  copiedExecutablePath: {
+    "zh-CN": "已复制可执行路径",
+    "en-US": "Executable path copied",
+  },
+  clipboardUnavailable: {
+    "zh-CN": "无法访问剪贴板，请选择路径手动复制",
+    "en-US": "Clipboard unavailable. Please copy the path manually.",
+  },
+  openAppFailed: { "zh-CN": "无法打开应用", "en-US": "Failed to open application" },
+  metricOs: { "zh-CN": "操作系统", "en-US": "Operating System" },
+  metricKernel: { "zh-CN": "内核版本", "en-US": "Kernel" },
+  metricArch: { "zh-CN": "架构", "en-US": "Architecture" },
+  metricReadyTools: { "zh-CN": "已就绪工具链", "en-US": "Ready Toolchains" },
+  installedBadge: { "zh-CN": "已安装", "en-US": "Installed" },
+  missingBadge: { "zh-CN": "未安装", "en-US": "Not installed" },
+  unknownVersion: { "zh-CN": "版本未知", "en-US": "Unknown version" },
+  noExecutablePath: { "zh-CN": "未返回可执行路径", "en-US": "No executable path" },
+  copyPathBtn: { "zh-CN": "复制路径", "en-US": "Copy path" },
+  openPackagesBtn: { "zh-CN": "前往软件包管理", "en-US": "Open Harbor Apt" },
+  openTerminalBtn: { "zh-CN": "打开终端", "en-US": "Open Terminal" },
+  registriesHeading: { "zh-CN": "包源配置", "en-US": "Package Registries" },
+  registriesSub: { "zh-CN": "只读 · npm / pip / NuGet", "en-US": "Read-only · npm / pip / NuGet" },
+  colEcosystem: { "zh-CN": "生态", "en-US": "Ecosystem" },
+  colRegistrySource: { "zh-CN": "包源地址", "en-US": "Registry URL / Path" },
+  colConfigPath: { "zh-CN": "配置路径", "en-US": "Config Path" },
+  catRuntime: { "zh-CN": "开发运行时", "en-US": "Runtimes" },
+  catLanguage: { "zh-CN": "编程语言", "en-US": "Languages" },
+  catCli: { "zh-CN": "命令行工具", "en-US": "CLI Tools" },
+  catVcs: { "zh-CN": "版本管理", "en-US": "Version Control" },
+  catPackage: { "zh-CN": "包管理", "en-US": "Package Managers" },
+  catTools: { "zh-CN": "开发工具", "en-US": "Build & Dev Tools" },
+  catAi: { "zh-CN": "AI 助手", "en-US": "AI Assistants" },
+  catContainer: { "zh-CN": "容器", "en-US": "Containers" },
+  catSecurity: { "zh-CN": "安全工具", "en-US": "Security Tools" },
+  catWeb: { "zh-CN": "Web 服务", "en-US": "Web Servers" },
+  catProxy: { "zh-CN": "反向代理", "en-US": "Reverse Proxies" },
+  catNetwork: { "zh-CN": "网络工具", "en-US": "Network Tools" },
+  catOther: { "zh-CN": "其他工具", "en-US": "Other Tools" },
+  invalidSourceUrl: { "zh-CN": "地址格式无效", "en-US": "Invalid URL" },
+
+  // LogScheduleModal
+  savePlanBtn: { "zh-CN": "保存计划", "en-US": "Save schedule" },
+  loadScheduleFailed: {
+    "zh-CN": "读取定时清理计划失败",
+    "en-US": "Failed to load maintenance schedule",
+  },
+  elevateScheduleReason: {
+    "zh-CN": "配置系统日志定时清理与日分区维护",
+    "en-US": "Configure scheduled log cleanup & partition maintenance",
+  },
+  scheduleSavedMsg: {
+    "zh-CN": "系统日志定时清理与日分区维护计划已保存",
+    "en-US": "Log cleanup & partition maintenance schedule saved",
+  },
+  saveScheduleFailed: { "zh-CN": "保存维护计划失败", "en-US": "Failed to save schedule" },
+  neverExecuted: { "zh-CN": "未执行", "en-US": "Never run" },
+  scheduleRuntimeInfo: {
+    "zh-CN": "日志下次清理：{nextLog}（{logStatus}） · 分区下次维护：{nextPart}（{partStatus}）",
+    "en-US":
+      "Next log cleanup: {nextLog} ({logStatus}) · Next partition run: {nextPart} ({partStatus})",
+  },
+  enableAutoCleanup: {
+    "zh-CN": "启用系统日志自动清理",
+    "en-US": "Enable automatic journal cleanup",
+  },
+  backupBeforeCleanupLabel: { "zh-CN": "清理前先备份", "en-US": "Back up before cleanup" },
+  retainDaysLabel: { "zh-CN": "日志保留天数", "en-US": "Log retention (days)" },
+  cleanupTriggerKind: { "zh-CN": "日志清理触发方式", "en-US": "Cleanup trigger" },
+  cronOption: { "zh-CN": "Cron 表达式", "en-US": "Cron expression" },
+  intervalOption: { "zh-CN": "固定间隔", "en-US": "Fixed interval" },
+  cleanupCronLabel: { "zh-CN": "日志清理 Cron", "en-US": "Log cleanup Cron" },
+  cleanupIntervalSecLabel: {
+    "zh-CN": "日志清理间隔（秒）",
+    "en-US": "Log cleanup interval (seconds)",
+  },
+  enablePartitionMaint: {
+    "zh-CN": "启用宿主机服务日分区与投递归档维护",
+    "en-US": "Enable daily partition & delivery archive maintenance",
+  },
+  deliveryRetainDaysLabel: {
+    "zh-CN": "投递历史保留天数",
+    "en-US": "Delivery history retention (days)",
+  },
+  partitionTriggerKind: { "zh-CN": "分区维护触发方式", "en-US": "Partition trigger" },
+  partitionCronLabel: { "zh-CN": "分区维护 Cron", "en-US": "Partition maintenance Cron" },
+  partitionIntervalSecLabel: {
+    "zh-CN": "分区维护间隔（秒）",
+    "en-US": "Partition maintenance interval (seconds)",
+  },
+  scheduleTimezoneLabel: { "zh-CN": "调度时区", "en-US": "Schedule time zone" },
+});

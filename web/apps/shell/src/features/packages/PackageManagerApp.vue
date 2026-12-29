@@ -74,8 +74,34 @@ const installedFilter = ref<InstalledFilter>("all");
 const loading = ref(false);
 const busy = ref(false);
 const error = ref("");
-const notice = ref("");
+const catalogError = ref("");
 const query = ref("");
+
+function notifyError(content: string) {
+  void feedback.tip({ type: "error", content });
+}
+
+function notifySuccess(content: string) {
+  void feedback.tip({ type: "success", content });
+}
+
+watch(catalogError, (message) => {
+  if (!message) return;
+  catalogError.value = "";
+  notifyError(message);
+});
+
+watch(
+  () => props.initialFilePath,
+  (filePath) => {
+    if (!filePath) return;
+    void feedback.tip({
+      type: "info",
+      content: `来自 Harbor File 的软件包：${filePath}（请在本地安装弹窗中选择上传）`,
+    });
+  },
+  { immediate: true },
+);
 
 const overview = shallowRef<AppStoreOverviewDto>({
   installed: [],
@@ -95,7 +121,7 @@ const {
   locked,
   toggleLock,
   status,
-} = useCatalog(overview, () => props.storage, error, t);
+} = useCatalog(overview, () => props.storage, catalogError, t);
 const queue = ref<InstanceType<typeof PackageQueue>>();
 const reviewing = ref(false);
 const selectedAppId = ref<string | null>(null);
@@ -314,7 +340,7 @@ async function load() {
     }
     return true;
   } catch (err) {
-    error.value = err instanceof Error ? err.message : "无法读取软件中心数据";
+    notifyError(err instanceof Error ? err.message : "无法读取软件中心数据");
     return false;
   } finally {
     loading.value = false;
@@ -330,7 +356,7 @@ async function ensureSudo(): Promise<boolean> {
     return next.elevated;
   } catch (err) {
     if ((err as { code?: string })?.code !== "USER_CANCELLED") {
-      error.value = err instanceof Error ? err.message : "Sudo 提权验证未通过";
+      notifyError(err instanceof Error ? err.message : "Sudo 提权验证未通过");
     }
     return false;
   }
@@ -344,14 +370,13 @@ async function runAction(
   if (busy.value) return;
   busy.value = true;
   error.value = "";
-  notice.value = "";
   try {
     await action();
-    notice.value = successMessage;
+    notifySuccess(successMessage);
     await load();
     if (refreshCatalog) emit("catalogChanged");
   } catch (err) {
-    error.value = err instanceof Error ? err.message : "操作失败";
+    notifyError(err instanceof Error ? err.message : "操作失败");
   } finally {
     busy.value = false;
   }
@@ -691,14 +716,6 @@ onMounted(() => {
           </button>
         </div>
       </header>
-
-      <p v-if="error && !sourceModalOpen && !uploadOpen" class="store-banner error" role="alert">
-        {{ error }}
-      </p>
-      <p v-else-if="notice" class="store-banner ok" role="status">{{ notice }}</p>
-      <p v-if="props.initialFilePath" class="store-banner info">
-        来自 Harbor File 的软件包：{{ props.initialFilePath }}（请在本地安装弹窗中选择上传）
-      </p>
 
       <PackageQueue
         ref="queue"
@@ -1644,24 +1661,6 @@ onMounted(() => {
     display: none;
   }
 }
-.store-banner {
-  margin: 10px 16px 0;
-  padding: 8px 12px;
-  border-radius: 6px;
-  font-size: 12px;
-}
-.store-banner.error {
-  background: color-mix(in srgb, var(--danger, #c42b1c) 14%, transparent);
-  color: var(--danger, #c42b1c);
-}
-.store-banner.ok {
-  background: var(--success-soft);
-  color: var(--success);
-}
-.store-banner.info {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  color: var(--accent);
-}
 .catalog-controls,
 .channel,
 .pager,
@@ -1816,16 +1815,16 @@ onMounted(() => {
   font-weight: 600;
 }
 .filter-pill.update[aria-pressed="true"] {
-  border-color: #0067c0;
-  color: #0067c0;
+  border-color: var(--accent);
+  color: var(--accent);
 }
 .pill.system {
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   color: var(--accent);
 }
 .pill.update {
-  background: color-mix(in srgb, #0078d4 16%, transparent);
-  color: #0067c0;
+  background: var(--accent-soft);
+  color: var(--accent-text);
   font-weight: 600;
 }
 .protected-tag {
@@ -2005,10 +2004,10 @@ onMounted(() => {
   gap: 12px;
 }
 .ok-text {
-  color: #107c10;
+  color: var(--success);
 }
 .warn-text {
-  color: #9d5d00;
+  color: var(--warning);
 }
 .muted {
   color: var(--text-muted);

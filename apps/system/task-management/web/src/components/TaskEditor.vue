@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import DatePicker from "@harbor/desktop-sdk/ui/DatePicker.vue";
 import {
+  SquareSwitch,
   isValidIanaTimeZone,
   parseDatetimeLocalToUtcIso,
   type ConfiguredTaskExecutorRecord,
@@ -13,12 +14,12 @@ import { computed, reactive, ref, watch } from "vue";
 import { permittedDraft, validDraft } from "../definitions/fields";
 import { executorKindLabel, toDatetimeLocalInput } from "../definitions/format";
 import type { TaskDraft } from "../definitions/types";
+import { t } from "../i18n";
 
 const props = defineProps<{
   open: boolean;
   creating: boolean;
   busy: boolean;
-  error: string;
   initial: TaskDraft;
   editableFields: string[];
   executors: ScheduledTaskExecutor[];
@@ -122,9 +123,10 @@ watch(
   <FormModal
     class="task-editor-modal"
     :open="open"
-    :title="creating ? '新建手动任务' : '编辑手动任务'"
+    :title="t(creating ? 'createTask' : 'editTaskTitle')"
     :busy="busy"
-    :draft-error="error"
+    :busy-text="t('workingText')"
+    :confirm-text="t('saveText')"
     :confirm-disabled="!valid"
     @cancel="emit('cancel')"
     @reset="reset"
@@ -132,30 +134,33 @@ watch(
   >
     <fieldset class="task-form" :disabled="busy">
       <section v-if="hasBasicFields" class="task-form-section">
-        <h3>基本信息</h3>
+        <h3>{{ t("sectionBasicInfo") }}</h3>
         <div class="form-grid">
           <label v-if="visible('name')">
-            <span>任务名称</span>
+            <span>{{ t("taskName") }}</span>
             <input
               v-model="draft.name"
               required
               maxlength="200"
-              placeholder="填写便于识别的任务名称"
+              :placeholder="t('taskNamePlaceholder')"
             />
           </label>
-          <label v-if="visible('enabled')" class="switch-field">
-            <span>自动执行</span>
-            <span class="switch-control">
-              <input v-model="draft.enabled" type="checkbox" role="switch" />
-              <span aria-hidden="true"></span>
-              <b>{{ draft.enabled ? "启用" : "暂停" }}</b>
-            </span>
-          </label>
+          <div v-if="visible('enabled')" class="field-block switch-field">
+            <span>{{ t("colAutoRun") }}</span>
+            <SquareSwitch
+              :model-value="Boolean(draft.enabled)"
+              :aria-label="t('colAutoRun')"
+              :on-label="t('actionEnable')"
+              :off-label="t('actionPause')"
+              show-status
+              @update:model-value="draft.enabled = $event"
+            />
+          </div>
           <label v-if="visible('targetService') && visible('executorKey')" class="wide">
-            <span>任务执行器</span>
-            <select v-model="executorChoice" aria-label="任务执行器" required>
-              <option disabled value="">请选择执行器</option>
-              <optgroup v-if="configuredExecutors.length" label="用户可配置执行器">
+            <span>{{ t("taskExecutor") }}</span>
+            <select v-model="executorChoice" :aria-label="t('taskExecutor')" required>
+              <option disabled value="">{{ t("selectExecutorPlaceholder") }}</option>
+              <optgroup v-if="configuredExecutors.length" :label="t('configuredExecutorsGroup')">
                 <option
                   v-for="item in configuredExecutors"
                   :key="`configured::${item.id}`"
@@ -164,7 +169,7 @@ watch(
                   {{ item.name }} · {{ executorKindLabel(item.kind) }}
                 </option>
               </optgroup>
-              <optgroup v-if="executors.length" label="允许手动调度的模块执行器">
+              <optgroup v-if="executors.length" :label="t('moduleExecutorsGroup')">
                 <option
                   v-for="item in executors"
                   :key="`${item.serviceId}::${item.key}`"
@@ -177,30 +182,30 @@ watch(
             <small v-if="executorDescription">{{ executorDescription }}</small>
           </label>
           <label v-if="visible('description')" class="wide">
-            <span>说明（可选）</span>
+            <span>{{ t("optionalDescription") }}</span>
             <textarea
               v-model="draft.description"
               maxlength="2000"
               rows="2"
-              placeholder="请输入任务的说明信息"
+              :placeholder="t('taskDescPlaceholder')"
             />
           </label>
         </div>
       </section>
 
       <section v-if="hasScheduleFields" class="task-form-section">
-        <h3>执行计划</h3>
+        <h3>{{ t("sectionSchedulePlan") }}</h3>
         <div class="form-grid">
           <label v-if="visible('scheduleKind')">
-            <span>执行周期</span>
-            <select v-model="draft.scheduleKind" aria-label="执行周期">
-              <option value="interval">固定间隔</option>
-              <option value="cron">Cron 表达式</option>
-              <option value="once">单次定点执行</option>
+            <span>{{ t("colSchedule") }}</span>
+            <select v-model="draft.scheduleKind" :aria-label="t('colSchedule')">
+              <option value="interval">{{ t("scheduleKindInterval") }}</option>
+              <option value="cron">{{ t("scheduleKindCron") }}</option>
+              <option value="once">{{ t("scheduleKindOnce") }}</option>
             </select>
           </label>
           <label v-if="draft.scheduleKind === 'interval' && visible('intervalSeconds')">
-            <span>间隔（秒）</span>
+            <span>{{ t("intervalSecondsLabel") }}</span>
             <input
               v-model.number="draft.intervalSeconds"
               type="number"
@@ -213,34 +218,34 @@ watch(
             v-if="draft.scheduleKind === 'cron' && visible('cronExpression')"
             class="wide field-block"
           >
-            <label for="task-cron-input">Cron 表达式</label>
+            <label for="task-cron-input">{{ t("scheduleKindCron") }}</label>
             <CronExpressionInput
               v-model="draft.cronExpression"
               input-id="task-cron-input"
               :time-zone="draft.timeZoneId"
-              aria-label="Cron 表达式"
+              :aria-label="t('scheduleKindCron')"
               required
             />
-            <small>支持 5、6、7 段格式；示例为每天 02:00</small>
+            <small>{{ t("cronHint") }}</small>
           </div>
           <div v-if="draft.scheduleKind === 'once'" class="field-block">
-            <span>触发时间（按所选执行时区）</span>
+            <span>{{ t("onceTriggerTimeLabel") }}</span>
             <DatePicker
               :model-value="runAtLocal"
               mode="datetime"
-              aria-label="触发时间"
+              :aria-label="t('onceTriggerTimeAria')"
               :disabled="busy"
               required
               @update:model-value="onRunAtInput"
             />
-            <small>执行成功后自动停用并保留历史记录</small>
+            <small>{{ t("onceHint") }}</small>
           </div>
           <div v-if="visible('timeZoneId')" class="wide field-block">
-            <label for="task-timezone-input">执行时区</label>
+            <label for="task-timezone-input">{{ t("executionTimeZone") }}</label>
             <TimeZoneSelect
               v-model="draft.timeZoneId"
               input-id="task-timezone-input"
-              aria-label="执行时区"
+              :aria-label="t('executionTimeZone')"
               required
             />
           </div>
@@ -248,19 +253,19 @@ watch(
       </section>
 
       <details v-if="hasAdvancedFields" class="task-form-section advanced-section" open>
-        <summary>高级设置</summary>
+        <summary>{{ t("sectionAdvanced") }}</summary>
         <div class="form-grid advanced-grid">
           <label v-if="visible('timeoutSeconds')">
-            <span>单次超时（秒）</span>
+            <span>{{ t("timeoutSecondsLabel") }}</span>
             <input v-model.number="draft.timeoutSeconds" type="number" min="1" max="300" required />
           </label>
           <label v-if="visible('maxAttempts')">
-            <span>最多尝试次数</span>
+            <span>{{ t("maxAttemptsLabel") }}</span>
             <input v-model.number="draft.maxAttempts" type="number" min="1" max="10" required />
-            <small>包含首次调用</small>
+            <small>{{ t("maxAttemptsHint") }}</small>
           </label>
           <label v-if="visible('retryDelaySeconds')">
-            <span>首次重试等待（秒）</span>
+            <span>{{ t("retryDelaySecondsLabel") }}</span>
             <input
               v-model.number="draft.retryDelaySeconds"
               type="number"
@@ -273,17 +278,17 @@ watch(
       </details>
 
       <section v-if="visible('parametersJson')" class="task-form-section parameter-section">
-        <h3>执行参数覆盖（JSON 对象）</h3>
+        <h3>{{ t("sectionParametersOverride") }}</h3>
         <label>
           <textarea
             v-model="draft.parametersJson"
-            aria-label="执行参数覆盖（JSON 对象）"
+            :aria-label="t('sectionParametersOverride')"
             rows="4"
             maxlength="16384"
             spellcheck="false"
             required
           />
-          <small>可覆盖执行器中的 url、method、title、body 或业务参数；默认填写 {}</small>
+          <small>{{ t("parametersHint") }}</small>
         </label>
       </section>
     </fieldset>

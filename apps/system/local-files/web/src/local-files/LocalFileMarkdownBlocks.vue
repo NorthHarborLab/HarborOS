@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { copyTextToClipboard, clipboardMessage } from "@harbor/desktop-sdk";
+import { copyTextToClipboard, clipboardMessage, useAppFeedback } from "@harbor/desktop-sdk";
 import { AlertCircle, AlertTriangle, Check, Copy, Flame, Info, Lightbulb } from "lucide-vue-next";
 import { ref } from "vue";
 import LocalFileMarkdownInlines from "./LocalFileMarkdownInlines.vue";
@@ -10,6 +10,7 @@ defineProps<{
   blocks: MarkdownBlock[];
 }>();
 
+const feedback = useAppFeedback();
 const copiedIdx = ref<number | null>(null);
 let copyTimer: number | undefined;
 
@@ -24,7 +25,7 @@ const ALERT_ICONS = {
 async function copyCode(code: string, idx: number): Promise<void> {
   try {
     if (!(await copyTextToClipboard(code))) {
-      window.alert(clipboardMessage("copyFailed"));
+      await feedback.tip.error(clipboardMessage("copyFailed"));
       return;
     }
     copiedIdx.value = idx;

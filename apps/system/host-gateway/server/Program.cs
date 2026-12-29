@@ -5,7 +5,7 @@ using Harbor.AppSdk;
 namespace Harbor.Gateway.Server;
 
 /// <summary>
-/// 在应用专属套接字上托管网关管理接口
+/// 在应用专属套接字或本地开发回环端口上托管网关管理接口
 /// </summary>
 internal static class Program
 {
@@ -15,79 +15,84 @@ internal static class Program
     /// <param name="args">进程参数</param>
     public static void Main(string[] args)
     {
-        var builder = HarborAppHost.CreateSlimSocketBuilder(args);
-        var directory = Environment.GetEnvironmentVariable(HarborAppHost.EnvAppDataDir);
-        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
-        directory = Path.GetFullPath(directory);
-        builder.Services.ConfigureHttpJsonOptions(options =>
-            options.SerializerOptions.TypeInfoResolverChain.Insert(0, GatewayJson.Default));
+        var builder = HarborAppHost.CreateAppBuilder(args);
+        builder.AddHarborApp(GatewayJson.Default);
         builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
         var app = builder.Build();
-        var store = new GatewayStore(directory);
-        using (var sdk = HarborKernelSdkClient.CreateFromEnvironment())
+        var runtime = app.Services.GetRequiredService<HarborAppRuntime>();
+        if (runtime.IsKernelHosted && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(HarborAppHost.EnvAppDataDir)))
         {
-            using (var http = new HttpClient(new SocketsHttpHandler
+            throw new InvalidOperationException($"托管模式下缺少必需环境变量 {HarborAppHost.EnvAppDataDir}");
+        }
+        var directory = runtime.DataDir;
+        var sdk = app.Services.GetRequiredService<IHarborKernelSdkClient>();
+        var store = new GatewayStore(directory);
+        using (var http = new HttpClient(new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false, UseCookies = false, UseProxy = false
+        }) { Timeout = TimeSpan.FromSeconds(5) })
+        {
+            var certificates = new Certificates(directory, store, sdk);
+            var gateway = new Gateway(store, sdk, http, directory, certificates.Folder);
+            app.UseHarborGateway(new HarborGatewayOptions
             {
-                AllowAutoRedirect = false, UseCookies = false, UseProxy = false
-            }) { Timeout = TimeSpan.FromSeconds(5) })
+                RequireCallerByDefault = false,
+                EnableWebSockets = false
+            });
+            app.Use(async (ctx, next) =>
             {
-                var certificates = new Certificates(directory, store, sdk);
-                var gateway = new Gateway(store, sdk, http, directory, certificates.Folder);
-                app.Use(async (ctx, next) =>
+                try
                 {
-                    try
-                    {
-                        ctx.Features.Set(HarborAppHost.RequireCaller(ctx));
-                        await next(ctx);
-                    }
-                    catch (Exception ex) when (!ctx.Response.HasStarted && !ctx.RequestAborted.IsCancellationRequested)
-                    {
-                        var error = ex switch
-                        {
-                            GatewayError e => e,
-                            UnauthorizedAccessException => new GatewayError(403, "access_denied", "无访问权限", "Access denied"),
-                            HarborSdkException e => new GatewayError(e.StatusCode, e.ErrorCode, "系统能力调用失败", "OS capability unavailable"),
-                            BadHttpRequestException or ArgumentException or CryptographicException or JsonException or FormatException
-                                => GatewayError.Invalid(),
-                            OperationCanceledException => new GatewayError(504, "timeout", "操作超时", "Request timed out"),
-                            _ => new GatewayError(500, "gateway_failed", "网关操作失败", "Gateway operation failed")
-                        };
-                        if (error.Status >= 500)
-                        {
-                            app.Logger.LogError("Gateway request failed: {Code}, {Trace}", error.Code, ctx.TraceIdentifier);
-                        }
-                        ctx.Response.StatusCode = error.Status;
-                        await ctx.Response.WriteAsJsonAsync(new HarborSdkErrorResponse(error.Code,
-                            English(ctx) ? error.English : error.Message), HarborAppSdkJsonContext.Default.HarborSdkErrorResponse);
-                    }
-                });
-                app.MapGet("/status", (CancellationToken ct) => gateway.OverviewAsync(ct));
-                app.MapGet("/overview", (CancellationToken ct) => gateway.OverviewAsync(ct));
-                app.MapGet("/sites", () => new SiteList(store.Sites()));
-                app.MapGet("/sites/{id}", (string id) => store.Sites(id).SingleOrDefault() ?? throw GatewayError.Missing());
-                app.MapPost("/sites", (Site input) => store.Save(null, input));
-                app.MapPut("/sites/{id}", (string id, Site input) => store.Save(id, input));
-                app.MapDelete("/sites/{id}", (string id, int version) => store.DeleteSite(id, version));
-                app.MapGet("/routes", () => new RouteList(store.Sites().Select(SiteRules.ToRoute).ToArray()));
-                app.MapGet("/routes/{id}", (string id) =>
-                    SiteRules.ToRoute(store.Sites(id).SingleOrDefault() ?? throw GatewayError.Missing()));
-                app.MapPost("/routes", (HttpContext ctx, GatewayRoute input) =>
+                    _ = ctx.GetHarborCaller();
+                    await next(ctx);
+                }
+                catch (Exception ex) when (!ctx.Response.HasStarted && !ctx.RequestAborted.IsCancellationRequested)
                 {
-                    var route = SiteRules.ToRoute(store.Save(null, null, input));
-                    ctx.Response.StatusCode = StatusCodes.Status201Created;
-                    return route;
-                });
-                app.MapPut("/routes/{id}", (string id, GatewayRoute input) => SiteRules.ToRoute(store.Save(id, null, input)));
-                app.MapDelete("/routes/{id}", (string id, int? version) => store.DeleteSite(id, version));
-                app.MapPost("/routes/{id}/probe", (string id, CancellationToken ct) =>
-                    gateway.ProbeAsync(store.Sites(id).SingleOrDefault() ?? throw GatewayError.Missing(), ct));
-                app.MapGet("/config-preview", (string? engine) => gateway.Render(engine ?? "caddy"));
-                app.MapPost("/render-config", (EngineInput input) => gateway.Render(input.Engine));
-                app.MapPost("/apply", (HttpContext ctx, EngineInput input) => gateway.ApplyAsync(
-                    input.Engine, ctx.Features.Get<HarborCallerIdentity>()!, English(ctx), ctx.RequestAborted));
-                MapCertificates(app, store, certificates);
-                app.Run();
-            }
+                    var error = ex switch
+                    {
+                        GatewayError e => e,
+                        UnauthorizedAccessException => new GatewayError(403, "access_denied", "无访问权限", "Access denied"),
+                        HarborSdkException e => new GatewayError(e.StatusCode, e.ErrorCode, "系统能力调用失败", "OS capability unavailable"),
+                        BadHttpRequestException or ArgumentException or CryptographicException or JsonException or FormatException
+                            => GatewayError.Invalid(),
+                        OperationCanceledException => new GatewayError(504, "timeout", "操作超时", "Request timed out"),
+                        _ => new GatewayError(500, "gateway_failed", "网关操作失败", "Gateway operation failed")
+                    };
+                    if (error.Status >= 500)
+                    {
+                        app.Logger.LogError("Gateway request failed: {Code}, {Trace}", error.Code, ctx.TraceIdentifier);
+                    }
+                    ctx.Response.StatusCode = error.Status;
+                    await ctx.Response.WriteAsJsonAsync(new HarborSdkErrorResponse(error.Code,
+                        English(ctx) ? error.English : error.Message), HarborAppSdkJsonContext.Default.HarborSdkErrorResponse);
+                }
+            });
+            app.MapGet("/status", (CancellationToken ct) => gateway.OverviewAsync(ct));
+            app.MapGet("/overview", (CancellationToken ct) => gateway.OverviewAsync(ct));
+            app.MapGet("/sites", () => new SiteList(store.Sites()));
+            app.MapGet("/sites/{id}", (string id) => store.Sites(id).SingleOrDefault() ?? throw GatewayError.Missing());
+            app.MapPost("/sites", (Site input) => store.Save(null, input));
+            app.MapPut("/sites/{id}", (string id, Site input) => store.Save(id, input));
+            app.MapDelete("/sites/{id}", (string id, int version) => store.DeleteSite(id, version));
+            app.MapGet("/routes", () => new RouteList(store.Sites().Select(SiteRules.ToRoute).ToArray()));
+            app.MapGet("/routes/{id}", (string id) =>
+                SiteRules.ToRoute(store.Sites(id).SingleOrDefault() ?? throw GatewayError.Missing()));
+            app.MapPost("/routes", (HttpContext ctx, GatewayRoute input) =>
+            {
+                var route = SiteRules.ToRoute(store.Save(null, null, input));
+                ctx.Response.StatusCode = StatusCodes.Status201Created;
+                return route;
+            });
+            app.MapPut("/routes/{id}", (string id, GatewayRoute input) => SiteRules.ToRoute(store.Save(id, null, input)));
+            app.MapDelete("/routes/{id}", (string id, int? version) => store.DeleteSite(id, version));
+            app.MapPost("/routes/{id}/probe", (string id, CancellationToken ct) =>
+                gateway.ProbeAsync(store.Sites(id).SingleOrDefault() ?? throw GatewayError.Missing(), ct));
+            app.MapGet("/config-preview", (string? engine) => gateway.Render(engine ?? "caddy"));
+            app.MapPost("/render-config", (EngineInput input) => gateway.Render(input.Engine));
+            app.MapPost("/apply", (HttpContext ctx, EngineInput input) => gateway.ApplyAsync(
+                input.Engine, ctx.GetHarborCaller(), English(ctx), ctx.RequestAborted));
+            MapCertificates(app, store, certificates);
+            app.Run();
         }
     }
 

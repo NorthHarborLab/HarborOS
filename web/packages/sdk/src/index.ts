@@ -1,6 +1,8 @@
 export * from "./bootstrap";
 export { parseAiSpeechSettings } from "./aiSpeechSettings";
+export * from "./appBackend";
 export * from "./client";
+export * from "./appClient";
 export * from "./audit";
 export * from "./configuration";
 export * from "./enumDictionaries";
@@ -42,6 +44,7 @@ export * from "./host";
 export * from "./operations";
 export * from "./resourceScope";
 export * from "./feedbackClient";
+export * from "./frameworkFeedback";
 export * from "./frameworkStorage";
 export * from "./frameworkDataLinks";
 export * from "./observeTaskUpdates";

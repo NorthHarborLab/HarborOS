@@ -1,0 +1,254 @@
+#!/usr/bin/python3 -I
+"""Sample host traffic independently of the desktop. No per-connection data is saved."""
+import http.client
+import json
+import os
+import signal
+import socket
+import struct
+import tempfile
+import threading
+import time
+from bisect import bisect_left, bisect_right
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+WINDOW_MS = 60 * 60 * 1000
+MAX_POINTS = 3601
+MAX_SAFE = (1 << 53) - 1
+
+
+def clash_counters(path="/run/harbor-ladder/control.sock"):
+    """Clash-compatible adapter. Each read follows the current socket after core swaps."""
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+        client.settimeout(2)
+        client.connect(path)
+        pid, _, _ = struct.unpack("3i", client.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+        boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        # PID start ticks avoid treating a reused PID as the previous process.
+        started = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
+        client.sendall(b"GET /connections HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        with http.client.HTTPResponse(client) as response:
+            response.begin()
+            if response.status != 200:
+                raise ValueError("counter endpoint unavailable")
+            limit = 16 * 1024 * 1024
+            data = response.read(limit + 1)
+            if len(data) > limit:
+                raise ValueError("counter response too large")
+            payload = json.loads(data)
+    down, up = payload["downloadTotal"], payload["uploadTotal"]
+    if not all(type(value) is int and 0 <= value < 2**63 for value in (down, up)):
+        raise ValueError("invalid counter")
+    return {"generation": f"{boot}:{pid}:{started}", "download": down, "upload": up}
+
+
+def accumulate(previous, reading, now, zone):
+    """Apply a cumulative counter sample. now is Unix milliseconds, reading may be absent."""
+    if not previous and not reading:
+        return None
+    local = datetime.fromtimestamp(now / 1000, zone)
+    midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
+    last = previous["reading"] if previous else reading
+    sampled = previous["updated"] if previous else now
+    same_core = reading and reading["generation"] == last["generation"]
+    summary = {
+        "since": previous["since"] if previous else now,
+        "updated": now if reading else sampled,
+        "reading": reading or last,
+        "zone": zone.key,
+        "date": local.date().isoformat(),
+    }
+    periods = {"day": midnight, "month": midnight.replace(day=1), "total": None}
+    for period, start in periods.items():
+        keep = previous and (not start or
+            (previous["zone"] == zone.key and
+             previous["date"][:10 if period == "day" else 7] == summary["date"][:10 if period == "day" else 7]))
+        summary[period] = {}
+        for direction in ("download", "upload"):
+            delta = 0
+            if reading:
+                current = reading[direction]
+                delta = current - last[direction] if same_core and current >= last[direction] else current
+                if same_core and start and now > sampled:
+                    # Allocate only the measured fraction after the local calendar boundary.
+                    duration = now - sampled
+                    elapsed = now - int(start.timestamp() * 1000)
+                    delta = delta * min(duration, max(0, elapsed)) // duration
+            summary[period][direction] = (previous[period][direction] if keep else 0) + delta
+    return summary
+
+
+def publish(path, summary, durable):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as output:
+        try:
+            output.write(json.dumps(summary, separators=(",", ":")).encode("ascii"))
+            output.flush()
+            if durable:
+                os.fsync(output.fileno())
+            os.replace(output.name, path)
+        finally:
+            Path(output.name).unlink(missing_ok=True)
+    if durable:
+        fd = os.open(path.parent, os.O_DIRECTORY | os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
+def read_json(path, limit):
+    with path.open("rb") as stream:
+        data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("oversized snapshot")
+    return json.loads(data)
+
+
+def restore_totals(live, checkpoint):
+    """An invalid live file cannot mask the last accounting checkpoint."""
+    for path in (live, checkpoint):
+        try:
+            state = read_json(path, 4096)
+            if not isinstance(state, dict):
+                continue
+            reading = state["reading"]
+            if not (isinstance(reading["generation"], str) and 0 < len(reading["generation"]) <= 128
+                    and isinstance(state["zone"], str) and 0 < len(state["zone"]) <= 64
+                    and isinstance(state["date"], str) and len(state["date"]) == 10
+                    and all(type(state[k]) is int and 0 < state[k] <= MAX_SAFE for k in ("since", "updated"))):
+                continue
+            if not all(type(state[k][d]) is int and 0 <= state[k][d] < 2**63
+                       for k in ("reading", "day", "month", "total") for d in ("download", "upload")):
+                continue
+            # The live tail is a read optimization only, never an accounting baseline.
+            state.pop("rates", None)
+            state["reading"] = {k: reading[k] for k in ("generation", "download", "upload")}
+            return state
+        except (OSError, ValueError, TypeError, KeyError, RecursionError):
+            continue
+    return None
+
+
+def restore_rates(live, checkpoint):
+    """Only accept complete, bounded, ordered arrays. Never trust the live totals tail."""
+    for path in (live, checkpoint):
+        try:
+            points = read_json(path, 224 * 1024)
+            if not isinstance(points, list) or len(points) > MAX_POINTS:
+                continue
+            previous = 0
+            for point in points:
+                if (not isinstance(point, list) or len(point) != 3 or
+                        not all(type(v) is int and 0 <= v <= MAX_SAFE for v in point) or point[0] <= previous):
+                    break
+                previous = point[0]
+            else:
+                return points
+        except (OSError, ValueError, RecursionError):
+            continue
+    return []
+
+
+class RateHistory:
+    """Keep the last hour in tmpfs. The process-local baseline never spans a restart."""
+
+    def __init__(self, live, checkpoint):
+        self.live = live
+        self.checkpoint = checkpoint
+        self.points = restore_rates(live, checkpoint)
+        self.previous = None
+        self.dirty = True
+        self.pending = False
+        self.deadline = None
+
+    def record(self, reading, now, monotonic_ms):
+        # Evict even during outages. A backward wall clock must not leave future points.
+        start = bisect_left(self.points, [now - WINDOW_MS])
+        end = bisect_right(self.points, [now, MAX_SAFE, MAX_SAFE])
+        if start or end < len(self.points):
+            self.points = self.points[start:end]
+            self.dirty = True
+
+        if not (0 < now <= MAX_SAFE):
+            self.previous = None
+        elif reading is not None:
+            previous = self.previous
+            self.previous = (reading, now, monotonic_ms)
+            if previous is not None:
+                last, at, stamp = previous
+                elapsed = monotonic_ms - stamp
+                wall = now - at
+                if (reading["generation"] == last["generation"] and
+                        500 <= elapsed <= 2500 and 500 <= wall <= 2500 and abs(wall - elapsed) <= 100 and
+                        (not self.points or now > self.points[-1][0])):
+                    rates = [(reading[k] - last[k]) * 1000 // elapsed for k in ("download", "upload")]
+                    if all(0 <= value <= MAX_SAFE for value in rates):
+                        self.points.append([now, *rates])
+                        if len(self.points) > MAX_POINTS:
+                            del self.points[:-MAX_POINTS]
+                        self.dirty = True
+
+        if self.dirty:
+            self.pending = True
+            try:
+                publish(self.live, self.points, False)
+                self.dirty = False
+            except OSError:
+                # A history write failure must not stop cumulative accounting.
+                pass
+        if self.deadline is None or monotonic_ms >= self.deadline:
+            self.save()
+            self.deadline = monotonic_ms + 60_000
+        return self.points[-8:]
+
+    def save(self):
+        if self.pending:
+            try:
+                publish(self.checkpoint, self.points, True)
+                self.pending = False
+            except OSError:
+                # Retry on the next checkpoint or clean shutdown.
+                pass
+
+
+def main():
+    zone = ZoneInfo(os.environ.get("LADDER_STATS_ZONE", "Asia/Shanghai"))
+    live = Path(os.environ["RUNTIME_DIRECTORY"]) / "totals.json"
+    checkpoint = Path(os.environ["STATE_DIRECTORY"]) / "totals.json"
+    # RuntimeDirectoryPreserve=restart leaves the latest sample available after a service crash.
+    state = restore_totals(live, checkpoint)
+    history = RateHistory(live.with_name("rates.json"), checkpoint.with_name("rates.json"))
+    last_tail = None
+    stop = threading.Event()
+    signal.signal(signal.SIGTERM, lambda *_: stop.set())
+    signal.signal(signal.SIGINT, lambda *_: stop.set())
+    deadline = 0
+    while True:
+        before = time.monotonic()
+        try:
+            reading = clash_counters()
+        except (OSError, ValueError, TypeError, KeyError, http.client.HTTPException):
+            # Keep the last good baseline until the core is back.
+            reading = None
+        now = time.time_ns() // 1_000_000
+        tail = history.record(reading, now, time.monotonic_ns() // 1_000_000)
+        current = accumulate(state, reading, now, zone)
+        if current and (current != state or tail != last_tail or not live.exists()):
+            publish(live, {**current, "rates": tail}, False)
+            last_tail = tail
+            if (not state or before >= deadline or current["date"] != state["date"]
+                    or current["reading"]["generation"] != state["reading"]["generation"]):
+                publish(checkpoint, current, True)
+                deadline = before + 30
+        state = current
+        if stop.wait(max(0.1, 1 - (time.monotonic() - before))):
+            history.save()
+            if state:
+                publish(checkpoint, state, True)
+            return
+
+
+if __name__ == "__main__":
+    main()

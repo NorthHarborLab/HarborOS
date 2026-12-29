@@ -1,28 +1,29 @@
 <script setup lang="ts">
-import type {
-  DesktopHostBackup,
-  DesktopHostBackupPlan,
-  DesktopHostBackupTargets,
-  DesktopSaveHostBackupPlanInput,
+import {
+  AppIcon,
+  CronExpressionInput,
+  FormModal,
+  TimeZoneSelect,
+  type AppFeedbackController,
+  type DesktopHostBackup,
+  type DesktopHostBackupPlan,
+  type DesktopHostBackupTargets,
+  type DesktopSaveHostBackupPlanInput,
 } from "@harbor/desktop-sdk";
-import CronExpressionInput from "@harbor/desktop-sdk/ui/CronExpressionInput.vue";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import TimeZoneSelect from "@harbor/desktop-sdk/ui/TimeZoneSelect.vue";
-import { FolderSearch } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
+import { t } from "../backupMessages";
 import { initialPlanDraft, planToDraft, preparePlan } from "../definitions/fields";
 import type { BackupPlanDraft } from "../definitions/types";
-import { t } from "../backupMessages";
 import PathBrowserModal from "./PathBrowserModal.vue";
 
 const props = defineProps<{
   open: boolean;
   busy: boolean;
   api: DesktopHostBackup;
+  feedback: AppFeedbackController;
   databases: string[];
   targets?: DesktopHostBackupTargets;
   editingPlan?: DesktopHostBackupPlan;
-  error: string;
 }>();
 const emit = defineEmits<{
   cancel: [];
@@ -40,10 +41,13 @@ watch(
   },
 );
 
-function submit() {
-  if (prepared.value.input && !props.busy) {
-    emit("submit", prepared.value.input, draft.value.id);
+async function submit() {
+  if (props.busy) return;
+  if (!prepared.value.input) {
+    await props.feedback.tip.error(prepared.value.error);
+    return;
   }
+  emit("submit", prepared.value.input, draft.value.id);
 }
 
 function onPathPicked(path: string) {
@@ -61,29 +65,28 @@ function reset() {
 <template>
   <FormModal
     :open="open"
-    :title="draft.id ? '编辑自动备份方案' : '新建自动与条件备份方案'"
-    confirm-text="保存方案"
-    busy-text="正在保存…"
+    :title="draft.id ? t('editPlanModalTitle') : t('newPlanModalTitle')"
+    :confirm-text="t('savePlanConfirm')"
+    :busy-text="t('savePlanBusy')"
     :busy="busy"
-    :confirm-disabled="!prepared.input"
     @reset="reset"
     @cancel="emit('cancel')"
     @confirm="submit"
   >
     <div class="form-grid-2">
       <label class="field">
-        方案名称
+        {{ t("colPlanName") }}
         <input
           v-model="draft.name"
           maxlength="128"
-          placeholder="例如：每日库与配置异地备份"
+          :placeholder="t('planNamePlaceholder')"
           :disabled="busy"
         />
       </label>
-      <div class="field" style="justify-content: end">
+      <div class="field field-align-end">
         <label class="database-option">
           <input v-model="draft.enabled" type="checkbox" :disabled="busy" />
-          启用该自动方案
+          {{ t("enablePlanOption") }}
         </label>
       </div>
 
@@ -91,16 +94,16 @@ function reset() {
         <div class="checkbox-row">
           <label class="database-option">
             <input v-model="draft.includeDatabases" type="checkbox" :disabled="busy" />
-            包含 SQLite 数据库在线快照（{{ databases.length }} 个）
+            {{ t("includePlanDatabases", { count: databases.length }) }}
           </label>
         </div>
       </div>
 
       <div class="field">
         <div class="field-inline">
-          <span>自定义源路径（每行一条）</span>
+          <span>{{ t("planCustomPathsLabel") }}</span>
           <button type="button" class="button" :disabled="busy" @click="browsing = true">
-            <FolderSearch :size="14" />浏览
+            <AppIcon name="lucide:folder-search" :size="14" />{{ t("browse") }}
           </button>
         </div>
         <textarea v-model="draft.paths" rows="3" placeholder="/srv/app/config" :disabled="busy" />
@@ -108,7 +111,7 @@ function reset() {
       </div>
 
       <label class="field">
-        排除规则（每行一条）
+        {{ t("planExcludeRulesLabel") }}
         <textarea
           v-model="draft.excludes"
           rows="3"
@@ -118,22 +121,22 @@ function reset() {
       </label>
 
       <label class="field">
-        存储目标
+        {{ t("storageTarget") }}
         <select v-model="draft.destinationKind" :disabled="busy">
-          <option value="local">本地受控备份仓库</option>
+          <option value="local">{{ t("localControlledRepo") }}</option>
         </select>
       </label>
 
       <label class="field">
-        加密模式
+        {{ t("encryptionMethod") }}
         <select v-model="draft.encryptionMode" :disabled="busy">
           <option value="none">{{ t("hostKey") }}</option>
-          <option value="password">口令加密（引用密钥库）</option>
+          <option value="password">{{ t("passwordSecretOption") }}</option>
         </select>
       </label>
 
       <label v-if="draft.encryptionMode === 'password'" class="field span-2">
-        加密口令密钥引用（密钥库，禁止填明文密码）
+        {{ t("passwordSecretRefLabel") }}
         <input
           v-model="draft.passwordSecretReference"
           list="backup-secret-list"
@@ -155,7 +158,7 @@ function reset() {
         <div class="checkbox-row">
           <label class="database-option">
             <input v-model="draft.scheduleEnabled" type="checkbox" :disabled="busy" />
-            启用定时触发
+            {{ t("enableScheduleOption") }}
           </label>
         </div>
       </div>
@@ -165,14 +168,14 @@ function reset() {
           <small>{{ t("schedule") }}</small>
         </div>
         <label class="field">
-          定时策略类型
+          {{ t("scheduleKindLabel") }}
           <select v-model="draft.scheduleKind" :disabled="busy">
-            <option value="cron">Cron 表达式（5/6 段）</option>
-            <option value="interval">固定间隔（分钟）</option>
+            <option value="cron">{{ t("scheduleKindCron") }}</option>
+            <option value="interval">{{ t("scheduleKindInterval") }}</option>
           </select>
         </label>
         <div v-if="draft.scheduleKind === 'cron'" class="field span-2">
-          <label for="backup-plan-cron">Cron 表达式</label>
+          <label for="backup-plan-cron">{{ t("cronExpressionLabel") }}</label>
           <CronExpressionInput
             v-model="draft.cronExpression"
             input-id="backup-plan-cron"
@@ -183,7 +186,7 @@ function reset() {
           />
         </div>
         <label v-else class="field">
-          间隔分钟数
+          {{ t("intervalMinutesLabel") }}
           <input
             v-model.number="draft.intervalMinutes"
             type="number"
@@ -193,18 +196,18 @@ function reset() {
           />
         </label>
         <div class="field span-2">
-          <label for="backup-plan-timezone">时区标识</label>
+          <label for="backup-plan-timezone">{{ t("timeZoneLabel") }}</label>
           <TimeZoneSelect
             v-model="draft.timeZoneId"
             input-id="backup-plan-timezone"
-            placeholder="UTC 或 Asia/Shanghai"
+            :placeholder="t('timeZonePlaceholder')"
             :disabled="busy"
           />
         </div>
       </template>
 
       <label class="field">
-        自动触发冷却期（秒）
+        {{ t("cooldownSecondsLabel") }}
         <input
           v-model.number="draft.cooldownSeconds"
           type="number"
@@ -215,38 +218,35 @@ function reset() {
       </label>
 
       <label class="field">
-        自动保留最新份数
+        {{ t("autoRetentionLabel") }}
         <input
           v-model.number="draft.retentionKeepLatest"
           type="number"
           min="1"
           max="2147483647"
-          placeholder="留空保留全部"
+          :placeholder="t('keepAllPlaceholder')"
           :disabled="busy"
         />
       </label>
 
       <label class="field">
-        最小可用空间守卫（可选，MiB）
+        {{ t("minFreeSpaceLabel") }}
         <input
           v-model.number="draft.guardMinFreeSpaceMiB"
           type="number"
           min="1"
-          placeholder="留空不限制"
+          :placeholder="t('noLimitPlaceholder')"
           :disabled="busy"
         />
       </label>
-
-      <div v-if="prepared.error || error" role="alert" class="span-2">
-        {{ prepared.error || error }}
-      </div>
     </div>
   </FormModal>
 
   <PathBrowserModal
     :open="browsing"
     :api="api"
-    title="选择备份源路径"
+    :feedback="feedback"
+    :title="t('selectSourcePathTitle')"
     @cancel="browsing = false"
     @select="onPathPicked"
   />

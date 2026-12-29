@@ -1,33 +1,75 @@
-export const engines = {
-  builtin: "Harbor 内置 (.NET)",
+import type {
+  DesktopHostAcmeChallengeType,
+  DesktopHostAcmeDnsProvider,
+  DesktopHostAcmeProvider,
+  DesktopHostGatewayEngine,
+  DesktopHostLoadBalancingPolicy,
+} from "@harbor/desktop-sdk";
+import { t } from "../i18n";
+
+export const engineKeys: readonly DesktopHostGatewayEngine[] = ["builtin", "caddy", "nginx"];
+
+export const engines: Record<DesktopHostGatewayEngine, string> = {
+  get builtin() {
+    return t("engineBuiltin");
+  },
   caddy: "Caddy",
   nginx: "Nginx",
-} as const;
+};
 
-export const loadBalancingPolicies = [
-  { id: "round_robin", label: "轮询 (round_robin)" },
-  { id: "least_conn", label: "最少连接 (least_conn)" },
-  { id: "ip_hash", label: "IP 哈希 (ip_hash)" },
-] as const;
+export function engineLabel(engine: DesktopHostGatewayEngine): string {
+  if (engine === "builtin") return t("engineBuiltin");
+  return engine === "caddy" ? "Caddy" : "Nginx";
+}
 
-export const acmeProviders = [
-  { id: "letsencrypt", label: "Let's Encrypt 正式环境" },
-  { id: "letsencrypt-staging", label: "Let's Encrypt 测试环境 (Staging)" },
-] as const;
+export function engineShortLabel(engine: DesktopHostGatewayEngine): string {
+  if (engine === "builtin") return t("engineBuiltinShort");
+  return engineLabel(engine);
+}
 
-export const acmeChallengeTypes = [
-  { id: "http-01", label: "HTTP-01 自动路径验证" },
-  { id: "dns-01", label: "DNS-01 域名解析验证（支持泛域名）" },
-] as const;
+export function engineApplyLabel(engine: DesktopHostGatewayEngine): string {
+  if (engine === "builtin") return t("engineBuiltinTarget");
+  return engineLabel(engine);
+}
 
-export const acmeDnsProviders = [
-  { id: "cloudflare", label: "Cloudflare DNS" },
-  { id: "aliyun", label: "阿里云云解析" },
-  { id: "dnspod", label: "腾讯云 DNSPod" },
-] as const;
+export function getLoadBalancingPolicies(): ReadonlyArray<{
+  id: DesktopHostLoadBalancingPolicy;
+  label: string;
+}> {
+  return [
+    { id: "round_robin", label: t("lbRoundRobin") },
+    { id: "least_conn", label: t("lbLeastConn") },
+    { id: "ip_hash", label: t("lbIpHash") },
+  ];
+}
 
-export const tabs = [
-  { id: "sites", label: "反向代理站点" },
-  { id: "certificates", label: "SSL 证书库" },
-  { id: "preview", label: "网关配置预览" },
-] as const;
+export function getAcmeProviders(): ReadonlyArray<{
+  id: DesktopHostAcmeProvider;
+  label: string;
+}> {
+  return [
+    { id: "letsencrypt", label: t("acmeLetsEncryptProd") },
+    { id: "letsencrypt-staging", label: t("acmeLetsEncryptStaging") },
+  ];
+}
+
+export function getAcmeChallengeTypes(): ReadonlyArray<{
+  id: DesktopHostAcmeChallengeType;
+  label: string;
+}> {
+  return [
+    { id: "http-01", label: t("challengeHttp01") },
+    { id: "dns-01", label: t("challengeDns01") },
+  ];
+}
+
+export function getAcmeDnsProviders(): ReadonlyArray<{
+  id: DesktopHostAcmeDnsProvider;
+  label: string;
+}> {
+  return [
+    { id: "cloudflare", label: t("dnsCloudflare") },
+    { id: "aliyun", label: t("dnsAliyun") },
+    { id: "dnspod", label: t("dnsDnspod") },
+  ];
+}

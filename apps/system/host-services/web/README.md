@@ -8,16 +8,16 @@
 
 ## 清单与权限
 
-| 项目        | 当前源码声明                                                            |
-| ----------- | ----------------------------------------------------------------------- |
-| 应用 ID     | `host-services`                                                         |
-| 包名 / 版本 | `@harbor/host-services` / `1.2.1`                                       |
-| 菜单绑定    | `host.service`                                                          |
-| 应用图标    | `harbor:host-services`                                                  |
-| 启动权限    | `host.service/read`                                                     |
-| 可选动作    | `host.service/control`                                                  |
-| 能力声明    | `hostServices: true`                                                    |
-| SDK 制品    | [harbor-desktop-sdk-1.1.0-dev.2.tgz](vendor/harbor-desktop-sdk-1.1.0-dev.2.tgz) |
+| 项目        | 当前源码声明                                                                    |
+| ----------- | ------------------------------------------------------------------------------- |
+| 应用 ID     | `host-services`                                                                 |
+| 包名 / 版本 | `@harbor/host-services` / `1.3.2`                                               |
+| 菜单绑定    | `host.service`                                                                  |
+| 应用图标    | `harbor:host-services`                                                          |
+| 启动权限    | `host.service/read`                                                             |
+| 可选动作    | `host.service/control`                                                          |
+| 能力声明    | `hostServices: true`                                                            |
+| SDK 制品    | [harbor-desktop-sdk-1.2.0.tgz](vendor/harbor-desktop-sdk-1.2.0.tgz) |
 
 ## 命令
 

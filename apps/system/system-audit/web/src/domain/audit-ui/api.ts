@@ -1,3 +1,5 @@
+import { t } from "./i18n";
+
 export function errorStatus(error: unknown): number | undefined {
   const status = error instanceof Error ? Reflect.get(error, "status") : undefined;
   return typeof status === "number" ? status : undefined;
@@ -8,9 +10,9 @@ export function errorCode(error: unknown): string | undefined {
   return typeof code === "string" ? code : undefined;
 }
 
-export function errorMessage(error: unknown, fallback = "操作未完成，请稍后重试"): string {
+export function errorMessage(error: unknown, fallback = t("api.fallbackError")): string {
   const message = error instanceof Error && error.message ? error.message : fallback;
-  if (errorStatus(error) === 409) return `${message}。授权或范围已变化，请按当前权限重新生成导出`;
-  if (errorStatus(error) === 410) return `${message}。导出已过期，请重新生成`;
+  if (errorStatus(error) === 409) return t("api.conflict409", { message });
+  if (errorStatus(error) === 410) return t("api.expired410", { message });
   return message;
 }

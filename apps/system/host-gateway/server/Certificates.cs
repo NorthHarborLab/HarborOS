@@ -11,7 +11,7 @@ namespace Harbor.Gateway.Server;
 /// <param name="directory">应用私有目录</param>
 /// <param name="store">网关数据库</param>
 /// <param name="sdk">系统能力客户端</param>
-internal sealed class Certificates(string directory, GatewayStore store, HarborKernelSdkClient sdk)
+internal sealed class Certificates(string directory, GatewayStore store, IHarborKernelSdkClient sdk)
 {
     /// <summary>
     /// 本地证书目录

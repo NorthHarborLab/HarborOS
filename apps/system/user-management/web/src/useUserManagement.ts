@@ -1,18 +1,22 @@
-import { accessFor, type GovernanceKind } from "./definitions/governance";
-import type { DesktopResourceSort, DesktopModulePermissionSnapshot } from "@harbor/desktop-sdk";
-import { selectedUserId } from "./definitions/directory";
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
-import { useToastFeedback } from "@harbor/desktop-sdk/ui/useToastFeedback";
-import type { DesktopResourceQuerySchema } from "@harbor/desktop-sdk";
 import {
-  resourceQuery,
-  type ResourceFilterDraft,
+  useAppFeedback,
+  useAppLoading,
+  type DesktopModulePermissionSnapshot,
+  type DesktopResourceQuerySchema,
+  type DesktopResourceSort,
+} from "@harbor/desktop-sdk";
+import {
   normalizeRemoteSort,
   remoteSortConfig,
+  resourceQuery,
+  type ResourceFilterDraft,
 } from "@harbor/desktop-sdk/ui/query/resourceQuery";
+import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { connectUserManagement, errorMessage, errorStatus } from "./api";
 import { DEFAULT_LOGIN_SHELL, LOOKUP_PAGE_SIZE, PAGE_SIZE } from "./definitions/constants";
+import { selectedUserId } from "./definitions/directory";
+import { accessFor, type GovernanceKind } from "./definitions/governance";
 import type { PersonAction } from "./definitions/permissions";
 import type {
   CreatePersonInput,
@@ -23,6 +27,7 @@ import type {
   SensitivePersonInput,
   UpdatePersonInput,
 } from "./definitions/types";
+import { t } from "./i18n";
 
 const emptyDraft = (): PersonDraft => ({
   username: "",
@@ -44,12 +49,9 @@ export function useUserManagement() {
   const editingUser = ref<PersonRow>();
   const client = connectUserManagement();
   const theme = bindModuleTheme(client);
-  const toast = useToastFeedback();
-  const toastError = toast.feedback("error");
-  const toastSuccess = toast.feedback("success");
+  const feedback = useAppFeedback(client);
+  const appLoading = useAppLoading({ delayMs: 100, initialLoading: true });
   const ready = ref(false);
-  const error = ref("");
-  const success = ref("");
   const search = ref("");
   const archived = ref(false);
   const currentUser = ref<{ isSuperAdmin: boolean }>({ isSuperAdmin: false });
@@ -59,13 +61,18 @@ export function useUserManagement() {
     sessions: accessFor(undefined, "sessions"),
     devices: accessFor(undefined, "devices"),
   });
+
   function denyGovernance(kind: GovernanceKind, action: "read" | "revoke", message: string) {
     if (action === "read") {
       access[kind] = accessFor(undefined, kind);
-      error.value = message;
+      void feedback.tip.error(message);
       governanceTarget.value = undefined;
-    } else access[kind].revoke = false;
+    } else {
+      access[kind].revoke = false;
+      void feedback.tip.error(message);
+    }
   }
+
   const rows = ref<PersonRow[]>([]);
   const total = ref(0);
   const page = ref(1);
@@ -78,6 +85,7 @@ export function useUserManagement() {
   let request = 0;
   let rolesLoaded = false;
   let previousPermissions = "";
+
   function personPermissions(snapshot?: DesktopModulePermissionSnapshot) {
     return JSON.stringify(
       snapshot?.entries.filter(
@@ -85,19 +93,22 @@ export function useUserManagement() {
       ),
     );
   }
+
   const stopPermissions = client.permissions.subscribe((snapshot) => {
     access.sessions = accessFor(snapshot, "sessions");
     access.devices = accessFor(snapshot, "devices");
-    if (governanceTarget.value && !access[governanceTarget.value.kind].read)
+    if (governanceTarget.value && !access[governanceTarget.value.kind].read) {
       governanceTarget.value = undefined;
+    }
     const next = personPermissions(snapshot);
     if (!ready.value || previousPermissions === next) return;
     previousPermissions = next;
-    clearProtectedState();
-    for (const action of Object.keys(actions) as PersonAction[])
+    clearProtectedState(false);
+    for (const action of Object.keys(actions) as PersonAction[]) {
       actions[action] = snapshot.entries.some(
         (entry) => entry.resource === "identity.person" && entry.action === action,
       );
+    }
     canReadRoles.value = snapshot.entries.some(
       (entry) => entry.resource === "identity.role" && entry.action === "read",
     );
@@ -107,9 +118,14 @@ export function useUserManagement() {
       )?.querySchema ?? null;
     queryDraft.value = {};
     sort.value = querySchema.value ? normalizeRemoteSort({}, querySchema.value) : [];
-    error.value = actions.read ? "用户权限已变更，请刷新用户目录" : "用户读取权限已收回";
+    if (actions.read) {
+      void feedback.tip.warning(t("permissionsChangedRefresh"));
+    } else {
+      void feedback.tip.error(t("readPermissionRevoked"));
+    }
   });
   onBeforeUnmount(stopPermissions);
+
   const queryDraft = ref<ResourceFilterDraft>({});
   const actions = reactive<Record<PersonAction, boolean>>({
     read: false,
@@ -130,11 +146,9 @@ export function useUserManagement() {
   const initialDraft = ref<PersonDraft>(emptyDraft());
   const roles = ref<LookupItem[]>([]);
   const saving = ref(false);
-  const editorError = ref("");
   const sensitiveOpen = ref(false);
   const sensitiveAction = ref<SensitivePersonAction>("unlock");
   const sensitiveTarget = ref<PersonRow>();
-  const sensitiveError = ref("");
   const temporaryPassword = ref("");
   const passwordOpen = ref(false);
   const canReadRoles = ref(false);
@@ -157,6 +171,7 @@ export function useUserManagement() {
     disposed = true;
     generation += 1;
     temporaryPassword.value = "";
+    appLoading.reset();
     theme.stop();
     void client.window.setDirty(false).catch(() => undefined);
     client.destroy();
@@ -188,19 +203,27 @@ export function useUserManagement() {
       currentUser.value = { isSuperAdmin: Boolean(sudoStatus?.isSuperAdmin) };
       sort.value = schema ? normalizeRemoteSort({}, schema) : [];
       ready.value = true;
-      await queryUsers(1);
+      if (actions.read) {
+        await queryUsers(1);
+      }
     } catch (caught) {
-      if (isCurrent(current)) error.value = errorMessage(caught);
+      if (isCurrent(current)) {
+        ready.value = true;
+        void feedback.tip.error(errorMessage(caught));
+      }
+    } finally {
+      appLoading.reset();
     }
   }
 
   async function queryUsers(targetPage = page.value): Promise<void> {
     if (!actions.read) {
-      error.value = "没有用户读取权限";
+      void feedback.tip.error(t("noReadPermission"));
       return;
     }
     const current = ++request;
     loading.value = true;
+    const releaseOverlay = appLoading.start(t("loadingDirectory"));
     try {
       const [result] = await Promise.all([
         client.users.list({
@@ -226,19 +249,19 @@ export function useUserManagement() {
       total.value = result.total;
       rows.value = result.items;
       selectedId.value = selectedUserId(result.items, selectedId.value);
-      error.value = "";
     } catch (caught) {
       if (disposed || current !== request) return;
       if (errorStatus(caught) === 403) {
-        clearProtectedState();
+        clearProtectedState(false);
         actions.read = false;
       } else {
         rows.value = [];
         selectedId.value = undefined;
         total.value = 0;
       }
-      error.value = errorMessage(caught);
+      void feedback.tip.error(errorMessage(caught));
     } finally {
+      releaseOverlay();
       if (current === request) loading.value = false;
     }
   }
@@ -246,34 +269,34 @@ export function useUserManagement() {
   async function beginCreate(): Promise<void> {
     if (!actions.create || saving.value) return;
     const current = ++generation;
-    error.value = "";
-    editorError.value = "";
+    const releaseOverlay = appLoading.start();
     try {
-      const [access] = await Promise.all([client.users.createAccess(), loadLookups(current)]);
+      const [createAcc] = await Promise.all([client.users.createAccess(), loadLookups(current)]);
       if (!isCurrent(current)) return;
       creating.value = true;
       editingId.value = "";
       draft.value = emptyDraft();
       editingUser.value = undefined;
-      editableFields.value = access.editableFields;
-      readableFields.value = [...new Set(["username", ...access.editableFields])];
+      editableFields.value = createAcc.editableFields;
+      readableFields.value = [...new Set(["username", ...createAcc.editableFields])];
       initialDraft.value = cloneDraft(draft.value);
       editorOpen.value = true;
     } catch (caught) {
       if (isCurrent(current)) {
-        if (errorStatus(caught) === 403) clearProtectedState();
-        error.value = errorMessage(caught);
+        if (errorStatus(caught) === 403) clearProtectedState(false);
+        void feedback.tip.error(errorMessage(caught));
       }
+    } finally {
+      releaseOverlay();
     }
   }
 
   async function beginEdit(row: PersonRow): Promise<void> {
     if (!actions.edit || saving.value) return;
     const current = ++generation;
-    error.value = "";
-    editorError.value = "";
+    const releaseOverlay = appLoading.start();
     try {
-      const [detail, access] = await Promise.all([
+      const [detail, editAcc] = await Promise.all([
         client.users.get(row.id),
         client.users.editAccess(row.id),
         loadLookups(current),
@@ -281,7 +304,7 @@ export function useUserManagement() {
       if (!isCurrent(current)) return;
       creating.value = false;
       editingId.value = row.id;
-      editableFields.value = access.editableFields;
+      editableFields.value = editAcc.editableFields;
       readableFields.value = Object.keys(detail);
       editingUser.value = detail;
       draft.value = draftFrom({ ...detail });
@@ -289,15 +312,17 @@ export function useUserManagement() {
       editorOpen.value = true;
     } catch (caught) {
       if (isCurrent(current)) {
-        if (errorStatus(caught) === 403) clearProtectedState();
-        error.value = errorMessage(caught);
+        if (errorStatus(caught) === 403) clearProtectedState(false);
+        void feedback.tip.error(errorMessage(caught));
       }
+    } finally {
+      releaseOverlay();
     }
   }
 
   async function loadLookups(expected: number): Promise<void> {
     const roleItems = canReadRoles.value
-      ? await loadAll((page) => client.users.roles({ page, pageSize: LOOKUP_PAGE_SIZE }))
+      ? await loadAll((p) => client.users.roles({ page: p, pageSize: LOOKUP_PAGE_SIZE }))
       : [];
     if (!isCurrent(expected)) return;
     roles.value = roleItems;
@@ -307,7 +332,6 @@ export function useUserManagement() {
   async function save(): Promise<boolean> {
     if (saving.value || !editorOpen.value) return false;
     saving.value = true;
-    editorError.value = "";
     const current = generation;
     try {
       if (creating.value) {
@@ -328,12 +352,12 @@ export function useUserManagement() {
         if (!isCurrent(current)) return false;
       }
       editorOpen.value = false;
-      success.value = creating.value ? "用户已创建" : "用户资料已更新";
+      void feedback.tip.success(creating.value ? t("userCreated") : t("userUpdated"));
       return true;
     } catch (caught) {
       if (isCurrent(current)) {
-        if (errorStatus(caught) === 403) clearProtectedState();
-        else editorError.value = errorMessage(caught);
+        if (errorStatus(caught) === 403) clearProtectedState(false);
+        void feedback.tip.error(errorMessage(caught));
       }
       return false;
     } finally {
@@ -345,7 +369,7 @@ export function useUserManagement() {
     if (!actions.edit || !row.editableFields.includes("isActive") || saving.value) return false;
     return mutate(
       async () => client.users.update(row.id, { isActive: active }),
-      active ? "用户已启用" : "用户已停用",
+      active ? t("userEnabled") : t("userDisabled"),
     );
   }
 
@@ -353,7 +377,6 @@ export function useUserManagement() {
     if (!actions[action] || saving.value) return;
     sensitiveAction.value = action;
     sensitiveTarget.value = row;
-    sensitiveError.value = "";
     sensitiveOpen.value = true;
   }
 
@@ -361,7 +384,6 @@ export function useUserManagement() {
     const target = sensitiveTarget.value;
     if (!target || saving.value) return false;
     saving.value = true;
-    sensitiveError.value = "";
     const current = generation;
     try {
       const result = await runSensitive(client.users, sensitiveAction.value, target.id, input);
@@ -371,12 +393,12 @@ export function useUserManagement() {
         passwordOpen.value = true;
       }
       sensitiveOpen.value = false;
-      success.value = "安全操作已完成";
+      void feedback.tip.success(t("sensitiveCompleted"));
       return true;
     } catch (caught) {
       if (isCurrent(current)) {
-        if (errorStatus(caught) === 403) clearProtectedState();
-        else sensitiveError.value = errorMessage(caught);
+        if (errorStatus(caught) === 403) clearProtectedState(false);
+        void feedback.tip.error(errorMessage(caught));
       }
       return false;
     } finally {
@@ -387,42 +409,42 @@ export function useUserManagement() {
   async function syncLinuxUsers(): Promise<boolean> {
     if ((!actions.create && !actions.edit) || saving.value || syncingLinux.value) return false;
     syncingLinux.value = true;
-    error.value = "";
-    toast.dismiss();
     const current = generation;
+    const releaseOverlay = appLoading.start(t("syncingLinux"));
     try {
       const result = await client.users.syncLinuxUsers();
       if (!isCurrent(current)) return false;
-      const msg = `已同步宿主机用户：共 ${result.syncedCount} 个，新增 ${result.createdCount} 个，更新 ${result.updatedCount} 个`;
-      success.value = msg;
-      toastSuccess.value = msg;
+      const msg = t("linuxUsersSynced", {
+        synced: result.syncedCount,
+        created: result.createdCount,
+        updated: result.updatedCount,
+      });
+      void feedback.tip.success(msg);
       return true;
     } catch (caught) {
       if (isCurrent(current)) {
-        if (errorStatus(caught) === 403) clearProtectedState();
-        const msg = errorMessage(caught);
-        error.value = msg;
-        toastError.value = msg;
+        if (errorStatus(caught) === 403) clearProtectedState(false);
+        void feedback.tip.error(errorMessage(caught));
       }
       return false;
     } finally {
+      releaseOverlay();
       if (isCurrent(current)) syncingLinux.value = false;
     }
   }
 
   async function mutate(operation: () => Promise<unknown>, message: string): Promise<boolean> {
     saving.value = true;
-    error.value = "";
     const current = generation;
     try {
       await operation();
       if (!isCurrent(current)) return false;
-      success.value = message;
+      void feedback.tip.success(message);
       return true;
     } catch (caught) {
       if (isCurrent(current)) {
-        if (errorStatus(caught) === 403) clearProtectedState();
-        error.value = errorMessage(caught);
+        if (errorStatus(caught) === 403) clearProtectedState(false);
+        void feedback.tip.error(errorMessage(caught));
       }
       return false;
     } finally {
@@ -447,7 +469,7 @@ export function useUserManagement() {
     return !disposed && expected === generation;
   }
 
-  function clearProtectedState(): void {
+  function clearProtectedState(notifyTip = true): void {
     generation++;
     request++;
     loading.value = false;
@@ -458,9 +480,9 @@ export function useUserManagement() {
     rows.value = [];
     selectedId.value = undefined;
     total.value = 0;
-    success.value = "";
-    error.value = "权限已变更，请刷新用户目录";
-    toast.dismiss();
+    if (notifyTip) {
+      void feedback.tip.warning(t("permissionsChangedRefresh"));
+    }
     editableFields.value = [];
     readableFields.value = [];
     roles.value = [];
@@ -477,12 +499,11 @@ export function useUserManagement() {
 
   return {
     client,
-    toast,
+    feedback,
+    appLoading,
     currentUser,
     syncingLinux,
     ready,
-    error,
-    success,
     search,
     archived,
     querySchema,
@@ -499,11 +520,9 @@ export function useUserManagement() {
     roles,
     canReadRoles,
     saving,
-    editorError,
     sensitiveOpen,
     sensitiveAction,
     sensitiveTarget,
-    sensitiveError,
     temporaryPassword,
     passwordOpen,
     queryUsers,
@@ -550,7 +569,7 @@ async function loadAll(
     const result = await read(page);
     items.push(...result.items);
     if (items.length >= result.total) return items;
-    if (result.items.length === 0) throw new Error("选择项分页提前结束，无法读取完整数据");
+    if (result.items.length === 0) throw new Error(t("paginationEndedEarly"));
   }
 }
 
@@ -606,19 +625,22 @@ export function buildChangedInput(
 ): UpdatePersonInput {
   const result: UpdatePersonInput = {};
   const assign = <K extends keyof UpdatePersonInput>(key: K, next: UpdatePersonInput[K]) => {
-    if (editableFields.includes(key) && JSON.stringify(next) !== JSON.stringify(initial[key]))
+    if (editableFields.includes(key) && JSON.stringify(next) !== JSON.stringify(initial[key])) {
       result[key] = next;
+    }
   };
   if (
     editableFields.includes("displayName") &&
     value.displayName.trim() !== initial.displayName.trim()
-  )
+  ) {
     result.displayName = value.displayName.trim();
+  }
   if (
     editableFields.includes("email") &&
     (value.email.trim() || null) !== (initial.email.trim() || null)
-  )
+  ) {
     result.email = value.email.trim() || null;
+  }
   for (const key of ["phoneNumber", "birthday"] as const) {
     const next = value[key].trim() || null;
     if (editableFields.includes(key) && next !== (initial[key].trim() || null)) result[key] = next;
@@ -631,13 +653,15 @@ export function buildChangedInput(
     editableFields.includes("loginShell") &&
     value.loginShell.trim() &&
     value.loginShell.trim() !== initial.loginShell.trim()
-  )
+  ) {
     result.loginShell = value.loginShell.trim();
+  }
   if (
     editableFields.includes("homeDirectory") &&
     value.homeDirectory.trim() !== initial.homeDirectory.trim()
-  )
+  ) {
     result.homeDirectory = value.homeDirectory.trim();
+  }
   if (actorIsSuperAdmin) {
     assign("isSuperAdmin", value.isSuperAdmin);
     assign("allowSudo", value.allowSudo);

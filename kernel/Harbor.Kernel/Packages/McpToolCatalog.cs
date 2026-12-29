@@ -76,7 +76,7 @@ internal sealed record McpField(string Name, string Kind = "string", long Min = 
                 number >= Min && number <= Max;
         }
         return value is JsonValue item && item.TryGetValue<string>(out var str) && str.Length >= Min && str.Length <= Max &&
-            (Name is "body" or "payloadJson" || !str.Any(char.IsControl) && !string.IsNullOrWhiteSpace(str)) &&
+            (Name is "body" or "payloadJson" || (Name == "text" ? !str.Contains('\0') && !string.IsNullOrWhiteSpace(str) : !str.Any(char.IsControl) && !string.IsNullOrWhiteSpace(str))) &&
             (!Hex || str.All(char.IsAsciiHexDigitLower));
     }
 
@@ -164,6 +164,7 @@ internal static class McpToolCatalog
         var photos = "service.harbor-photos.media-search";
         var files = "service.local-files.discovery";
         var agentTasks = "service.harbor-agent.tasks";
+        var browserMcp = "service.harbor-browser.browser-mcp";
         return
         [
             new("host.pulse", "读取宿主机资源与磁盘健康摘要", "host.pulse", [], true, AllowBackgroundRead: true),
@@ -199,7 +200,10 @@ internal static class McpToolCatalog
             new("agent.tasks.create", "向 Harbor Agent 派发受控分析或独立工作树任务", agentTasks, [new("workspaceId", Max: 128), new("mode", Max: 32), new("prompt", Max: 32768), new("engine", Max: 32, Optional: true), operation], Provider: "harbor-agent"),
             new("agent.tasks.status", "查询 Harbor Agent 受控派工任务状态", agentTasks, [task], Provider: "harbor-agent", AllowBackgroundRead: true),
             new("agent.tasks.cancel", "取消 Harbor Agent 受控派工任务", agentTasks, [task, operation], Provider: "harbor-agent"),
-            new("ai.quota", "读取当前账号和应用的 AI 预算与本机 CLI 配额只读摘要", "ai.invoke", [], true, AllowBackgroundRead: true)
+            new("ai.quota", "读取当前账号和应用的 AI 预算与本机 CLI 配额只读摘要", "ai.invoke", [], true, AllowBackgroundRead: true),
+            new("browser.observe", "在受控隔离沙箱会话仓中导航网页或采集脱敏语义快照与截图", browserMcp, [new("profileKind", Min: 1, Max: 32), new("profileId", Min: 1, Max: 64), new("action", Min: 1, Max: 32), new("url", Min: 1, Max: 2048, Optional: true), new("sessionId", Min: 1, Max: 64, Optional: true)], Reusable: false, Provider: "harbor-browser", AllowBackgroundRead: false),
+            new("browser.interact", "在前台受控浏览器会话中执行带快照指纹校验的页面交互或经人工批准的敏感提交", browserMcp, [operation, new("sessionId", Min: 1, Max: 64), new("action", Min: 1, Max: 32), new("refId", Min: 1, Max: 32, Optional: true), new("expectedNodeDigest", Min: 64, Max: 64, Optional: true, Hex: true), new("text", Min: 1, Max: 4096, Optional: true), new("sensitivity", Min: 1, Max: 16, Optional: true), new("consentId", Min: 1, Max: 64, Optional: true)], Reusable: false, Provider: "harbor-browser", AllowBackgroundRead: false),
+            new("browser.takeover", "请求将指定受控浏览器会话切换为人工同屏接管并启用隐私幕布", browserMcp, [new("sessionId", Min: 1, Max: 64), new("reason", Min: 1, Max: 240)], Reusable: false, Provider: "harbor-browser", AllowBackgroundRead: false)
         ];
     }
 }

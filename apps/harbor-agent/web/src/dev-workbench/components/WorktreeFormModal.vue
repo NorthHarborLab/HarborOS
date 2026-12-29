@@ -59,13 +59,11 @@ function updateField<K extends keyof WorkspaceFormDraft>(
           class="dw-mono"
           :disabled="busy"
           :value="draft.branchName"
+          :aria-invalid="Boolean(errors.branchName)"
           placeholder="例如：feat/parallel-refactor"
           data-testid="worktree-branch-input"
           @input="updateField('branchName', ($event.target as HTMLInputElement).value)"
         />
-        <small v-if="errors.branchName" class="dw-field-error" role="alert">
-          {{ errors.branchName }}
-        </small>
       </label>
 
       <label class="dw-field">
@@ -75,11 +73,11 @@ function updateField<K extends keyof WorkspaceFormDraft>(
           maxlength="120"
           :disabled="busy"
           :value="draft.name"
+          :aria-invalid="Boolean(errors.name)"
           placeholder="留空默认采用分支名称"
           data-testid="worktree-name-input"
           @input="updateField('name', ($event.target as HTMLInputElement).value)"
         />
-        <small v-if="errors.name" class="dw-field-error" role="alert">{{ errors.name }}</small>
       </label>
 
       <label class="dw-field">
@@ -90,13 +88,11 @@ function updateField<K extends keyof WorkspaceFormDraft>(
           class="dw-mono"
           :disabled="busy"
           :value="draft.baseRef"
+          :aria-invalid="Boolean(errors.baseRef)"
           placeholder="留空默认基于主仓库当前 HEAD"
           data-testid="worktree-baseref-input"
           @input="updateField('baseRef', ($event.target as HTMLInputElement).value)"
         />
-        <small v-if="errors.baseRef" class="dw-field-error" role="alert">
-          {{ errors.baseRef }}
-        </small>
       </label>
     </div>
   </FormModal>

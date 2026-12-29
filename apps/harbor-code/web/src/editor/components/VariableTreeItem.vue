@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { useAppFeedback } from "@harbor/desktop-sdk";
 import { ChevronDown, ChevronRight, Pencil, Plus } from "lucide-vue-next";
 import { computed, inject, nextTick, ref, watch } from "vue";
 import type { DapVariable } from "../helpers/dapClient";
 
+const feedback = useAppFeedback();
 const props = defineProps<{
   variable: DapVariable;
   parentReference: number;
@@ -38,7 +40,6 @@ const expanded = computed(
 const editing = ref(false);
 const saving = ref(false);
 const draft = ref("");
-const error = ref("");
 const input = ref<HTMLInputElement>();
 const expression = computed(() => props.variable.evaluateName || props.variable.name);
 const tone = computed(() => {
@@ -57,7 +58,6 @@ const tone = computed(() => {
 function beginEdit() {
   if (!props.editable || saving.value) return;
   draft.value = props.variable.value;
-  error.value = "";
   editing.value = true;
   void nextTick(() => {
     input.value?.focus();
@@ -75,7 +75,6 @@ watch(
 function submit() {
   if (saving.value || !props.editable) return;
   saving.value = true;
-  error.value = "";
   emit("set-value", {
     variablesReference: props.parentReference,
     name: props.variable.name,
@@ -84,7 +83,7 @@ function submit() {
       saving.value = false;
       if (ok) editing.value = false;
       else {
-        error.value = reason || t("修改失败", "Update failed");
+        void feedback.tip.error(reason || t("修改失败", "Update failed"));
         void nextTick(() => input.value?.focus());
       }
     },
@@ -115,7 +114,6 @@ function submit() {
         @keydown.enter.stop.prevent="submit"
         @keydown.esc.stop.prevent="editing = false"
       />
-      <span v-if="error" class="error" role="alert">{{ error }}</span>
     </template>
     <template v-else>
       <span class="value" :class="tone" :title="variable.value" @dblclick="beginEdit">{{
@@ -236,11 +234,5 @@ input {
   font: inherit;
   border: 1px solid var(--accent);
   border-radius: 3px;
-}
-.error {
-  color: var(--danger);
-  white-space: normal;
-  overflow-wrap: anywhere;
-  max-width: 48%;
 }
 </style>

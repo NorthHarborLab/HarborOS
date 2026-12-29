@@ -21,10 +21,10 @@ internal sealed record Launch(long Owner, LaunchInput Input, Profile? Host, stri
 /// 一次性票据和终端 WebSocket 转发
 /// </summary>
 /// <param name="store">档案库</param>
-/// <param name="sdk">内核客户端</param>
+/// <param name="sdk">内核 SDK 客户端抽象</param>
 /// <param name="ssh">远程认证服务</param>
 /// <param name="directory">私有目录</param>
-internal sealed class Sessions(ProfileStore store, HarborKernelSdkClient sdk, Ssh ssh, string directory)
+internal sealed class Sessions(ProfileStore store, IHarborKernelSdkClient sdk, Ssh ssh, string directory)
 {
     /// <summary>
     /// 等待消费的随机票据

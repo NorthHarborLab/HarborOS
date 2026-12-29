@@ -43,7 +43,7 @@ internal static class Program
     /// </summary>
     /// <param name="ctx">当前请求</param>
     /// <returns>登录账号</returns>
-    private static string Actor(HttpContext ctx) => ctx.Features.Get<HarborCallerIdentity>()!.Username;
+    private static string Actor(HttpContext ctx) => ctx.GetHarborCaller().Username;
 
     /// <summary>
     /// 依据请求语言选择响应文案
@@ -56,10 +56,10 @@ internal static class Program
     /// <summary>
     /// 探测本机 TPM 并尽力加载可用密钥引用
     /// </summary>
-    /// <param name="sdk">内核能力客户端</param>
+    /// <param name="sdk">内核能力客户端抽象</param>
     /// <param name="ct">取消信号</param>
     /// <returns>本地目标及加密能力</returns>
-    private static async Task<Targets> TargetsAsync(HarborKernelSdkClient sdk, CancellationToken ct)
+    internal static async Task<Targets> TargetsAsync(IHarborKernelSdkClient sdk, CancellationToken ct)
     {
         SecretOption[] options = [];
         try
@@ -74,8 +74,34 @@ internal static class Program
         {
             // 密钥库不可用时仍可使用本机密钥
         }
+
         var available = File.Exists(TpmDevice);
         return new Targets([], [], [], options, available, available ? TpmDevice : "");
+    }
+
+    /// <summary>
+    /// 核验并初始化应用私有数据目录, 拒绝根目录与符号链接并收敛为宿主用户专属权限
+    /// </summary>
+    /// <param name="runtime">应用运行时环境快照</param>
+    /// <returns>通过安全检查并设置 0700 权限的数据目录绝对路径</returns>
+    private static string EnsureDataDirectory(HarborAppRuntime runtime)
+    {
+        if (runtime.IsKernelHosted &&
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(HarborAppHost.EnvAppDataDir)))
+        {
+            throw new InvalidOperationException();
+        }
+
+        var directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(runtime.DataDir));
+        if (!OperatingSystem.IsLinux() || directory == "/" || new DirectoryInfo(directory).LinkTarget != null)
+        {
+            throw new InvalidOperationException();
+        }
+
+        var mode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        Directory.CreateDirectory(directory, mode);
+        File.SetUnixFileMode(directory, mode);
+        return directory;
     }
 
     /// <summary>
@@ -84,7 +110,7 @@ internal static class Program
     /// <param name="ctx">当前请求</param>
     /// <param name="ex">操作异常</param>
     /// <returns>错误响应写入任务</returns>
-    private static Task ErrorAsync(HttpContext ctx, Exception ex)
+    internal static Task ErrorAsync(HttpContext ctx, Exception ex)
     {
         var (status, code, zh, en) = ex switch
         {
@@ -117,47 +143,73 @@ internal static class Program
     /// <param name="args">启动参数</param>
     public static void Main(string[] args)
     {
-        var builder = HarborAppHost.CreateSlimSocketBuilder(args);
-        var directory = Environment.GetEnvironmentVariable(HarborAppHost.EnvAppDataDir);
-        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
-        directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
-        if (!OperatingSystem.IsLinux() || directory == "/" || new DirectoryInfo(directory).LinkTarget != null)
-        {
-            throw new InvalidOperationException();
-        }
-        var mode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
-        Directory.CreateDirectory(directory, mode);
-        File.SetUnixFileMode(directory, mode);
-        using var sdk = HarborKernelSdkClient.CreateFromEnvironment();
-        using var gate = new SemaphoreSlim(1, 1);
-        var store = new BackupStore(directory);
-        var sources = new Sources(directory);
-        var archives = new Archives(directory, sources, store, sdk);
-        if (Directory.CreateDirectory(archives.Root, mode).LinkTarget != null)
-        {
-            throw new UnauthorizedAccessException();
-        }
-        File.SetUnixFileMode(archives.Root, mode);
-        builder.Services.ConfigureHttpJsonOptions(options =>
-        {
-            options.SerializerOptions.TypeInfoResolverChain.Insert(0, BackupJson.Default);
-            options.SerializerOptions.TypeInfoResolverChain.Insert(1, RestoreJson.Default);
-        });
+        var builder = HarborAppHost.CreateAppBuilder(args);
+        builder.AddHarborApp(BackupJson.Default, RestoreJson.Default);
         builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
-        builder.Services.AddSingleton(sp => new Plans(store, archives, sdk, gate, sp.GetRequiredService<ILogger<Plans>>()));
+        builder.Services.AddSingleton(_ => new SemaphoreSlim(1, 1));
+        builder.Services.AddSingleton(sp =>
+        {
+            var directory = EnsureDataDirectory(sp.GetRequiredService<HarborAppRuntime>());
+            return new BackupStore(directory);
+        });
+        builder.Services.AddSingleton(sp =>
+        {
+            var directory = EnsureDataDirectory(sp.GetRequiredService<HarborAppRuntime>());
+            return new Sources(directory);
+        });
+        builder.Services.AddSingleton(sp =>
+        {
+            if (!OperatingSystem.IsLinux())
+            {
+                throw new InvalidOperationException();
+            }
+
+            var directory = EnsureDataDirectory(sp.GetRequiredService<HarborAppRuntime>());
+            var archivesInstance = new Archives(
+                directory,
+                sp.GetRequiredService<Sources>(),
+                sp.GetRequiredService<BackupStore>(),
+                sp.GetRequiredService<IHarborKernelSdkClient>());
+            var mode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+            if (Directory.CreateDirectory(archivesInstance.Root, mode).LinkTarget != null)
+            {
+                throw new UnauthorizedAccessException();
+            }
+
+            File.SetUnixFileMode(archivesInstance.Root, mode);
+            return archivesInstance;
+        });
+        builder.Services.AddSingleton(sp => new Plans(
+            sp.GetRequiredService<BackupStore>(),
+            sp.GetRequiredService<Archives>(),
+            sp.GetRequiredService<IHarborKernelSdkClient>(),
+            sp.GetRequiredService<SemaphoreSlim>(),
+            sp.GetRequiredService<ILogger<Plans>>()));
         builder.Services.AddHostedService(sp => sp.GetRequiredService<Plans>());
+
         var app = builder.Build();
+        var gate = app.Services.GetRequiredService<SemaphoreSlim>();
+        var store = app.Services.GetRequiredService<BackupStore>();
+        var sources = app.Services.GetRequiredService<Sources>();
+        var archives = app.Services.GetRequiredService<Archives>();
         var plans = app.Services.GetRequiredService<Plans>();
+
+        app.UseHarborGateway(new HarborGatewayOptions
+        {
+            RequireCallerByDefault = false,
+            EnableWebSockets = false,
+        });
         app.Use(async (ctx, next) =>
         {
             try
             {
-                ctx.Features.Set(HarborAppHost.RequireCaller(ctx));
+                _ = ctx.GetHarborCaller();
                 if (HttpMethods.IsGet(ctx.Request.Method))
                 {
                     await next(ctx);
                     return;
                 }
+
                 await gate.WaitAsync(ctx.RequestAborted);
                 try
                 {
@@ -173,7 +225,7 @@ internal static class Program
                 await ErrorAsync(ctx, ex);
             }
         });
-        app.MapGet("/status", () => new RuntimeStatus("ok", "2.1.0"));
+        app.MapGet("/status", () => new RuntimeStatus("ok", "2.4.0"));
         app.MapGet("/backups", () =>
         {
             var items = store.Items();
@@ -194,6 +246,7 @@ internal static class Program
             {
                 throw new ArgumentException();
             }
+
             return Results.Json(archives.VerifyRestore(input.Id, input.Password ?? input.Passphrase, English(ctx)),
                 RestoreJson.Default.RestoreDrillResult);
         });
@@ -204,7 +257,7 @@ internal static class Program
         });
         app.MapDelete("/backups/{id}", (string id) => archives.Delete(id));
         app.MapGet("/browse", (string? path) => sources.Browse(path));
-        app.MapGet("/targets", (CancellationToken ct) => TargetsAsync(sdk, ct));
+        app.MapGet("/targets", (IHarborKernelSdkClient sdkClient, CancellationToken ct) => TargetsAsync(sdkClient, ct));
         app.MapGet("/plans", () => store.Plans());
         app.MapPost("/plans", (HttpContext ctx, Plan input) => plans.Save(null, input, Actor(ctx)));
         app.MapPut("/plans/{id}", (HttpContext ctx, string id, Plan input) => plans.Save(id, input, Actor(ctx)));

@@ -1,21 +1,23 @@
 <script setup lang="ts">
 import { t } from "../i18n";
-import { client } from "../desktop";
+import { client, feedback } from "../desktop";
 import type { DesktopHostDockerContainerItem } from "@harbor/desktop-sdk";
 import { Copy, RefreshCw } from "lucide-vue-next";
 import { onBeforeUnmount, ref, watch } from "vue";
 import type { HostDockerModuleApi } from "../api";
 import { errorMessage } from "../helpers";
+
 const props = defineProps<{
   api: HostDockerModuleApi;
   items: DesktopHostDockerContainerItem[];
   aggregate?: boolean;
 }>();
-const emit = defineEmits<{ notify: [message: string, kind?: "success" | "error"] }>();
+defineEmits<{ notify: [message: string, kind?: "success" | "error"] }>();
+
 const text = ref("");
 const loading = ref(false);
-const errors = ref<string[]>([]);
 let request = 0;
+
 async function refresh() {
   const id = ++request;
   const entries: { timestamp: string; line: string }[] = [];
@@ -23,7 +25,6 @@ async function refresh() {
   const failures: string[] = [];
   loading.value = true;
   text.value = "";
-  errors.value = [];
   for (let offset = 0; offset < items.length; offset += 4) {
     await Promise.all(
       items.slice(offset, offset + 4).map(async (item) => {
@@ -51,22 +52,27 @@ async function refresh() {
   }
   if (props.aggregate) entries.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
   text.value = entries.map((entry) => entry.line).join("\n");
-  errors.value = failures;
   loading.value = false;
+  if (failures.length > 0) {
+    void feedback.tip.error(failures.join("；"));
+  }
 }
+
 async function copy() {
   try {
     await client.clipboard.writeText(text.value);
-    emit("notify", t("已复制日志"));
+    void feedback.tip.success(t("已复制日志"));
   } catch {
-    emit("notify", t("复制失败，可选中日志手动复制"), "error");
+    void feedback.tip.error(t("复制失败，可选中日志手动复制"));
   }
 }
+
 watch(() => props.items, refresh, { immediate: true });
 onBeforeUnmount(() => {
   request++;
 });
 </script>
+
 <template>
   <Teleport to="#hd-log-actions" :disabled="!!aggregate" defer>
     <div class="hd-inline actions">
@@ -80,13 +86,11 @@ onBeforeUnmount(() => {
     </div>
   </Teleport>
   <div class="log-panel">
-    <div v-for="message in errors" :key="message" role="alert">{{ message }}</div>
     <pre v-if="text" class="hd-mono">{{ text }}</pre>
-    <span v-else-if="!errors.length" class="hd-muted">{{
-      loading ? t("正在读取日志…") : t("暂无日志")
-    }}</span>
+    <span v-else class="hd-muted">{{ loading ? t("正在读取日志…") : t("暂无日志") }}</span>
   </div>
 </template>
+
 <style scoped>
 .actions {
   justify-content: flex-end;
@@ -101,9 +105,6 @@ onBeforeUnmount(() => {
   overflow: auto;
   padding: 12px 6px;
   overflow-wrap: anywhere;
-}
-[role="alert"] {
-  color: var(--danger);
 }
 pre {
   white-space: pre-wrap;

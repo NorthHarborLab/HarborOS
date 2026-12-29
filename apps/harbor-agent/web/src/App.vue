@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, shallowRef } from "vue";
-import type { DesktopDevSession } from "@harbor/desktop-sdk";
+import { useAppFeedback, type DesktopDevSession } from "@harbor/desktop-sdk";
 import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
 import { agentClient as client } from "./agentBackendClient";
-import { isAgentEnglish, setAgentLocale } from "./dev-workbench/agentLocale";
+import { isAgentEnglish, setAgentLocale, tAgent } from "./dev-workbench/agentLocale";
 import DevWorkbenchApp from "./dev-workbench/DevWorkbenchApp.vue";
 
 const mode = ref<"window" | "widget">();
 const sessions = shallowRef<DesktopDevSession[]>([]);
 const error = ref(false);
+const feedback = useAppFeedback(client);
 const english = isAgentEnglish;
 let timer: ReturnType<typeof setInterval> | undefined;
 let stopTheme: (() => void) | undefined;
@@ -23,7 +24,13 @@ async function refresh() {
   try {
     sessions.value = (await client.devWorkbench.sessions("")).slice(0, 6);
     error.value = false;
-  } catch {
+  } catch (reason) {
+    if (!error.value) {
+      void feedback.notifyError(
+        reason,
+        tAgent("无法读取最近会话", "Could not load recent sessions"),
+      );
+    }
     error.value = true;
   }
 }

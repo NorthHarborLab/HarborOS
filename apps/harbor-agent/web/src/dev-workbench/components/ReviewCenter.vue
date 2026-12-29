@@ -4,6 +4,7 @@ import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import type { DesktopDevWorkbench, DesktopDevShareDirection } from "@harbor/desktop-sdk";
 import { computed, ref, shallowRef, onMounted, onBeforeUnmount } from "vue";
 import type { ReviewNote } from "../helpers/artifactReview";
+import { agentFeedback, tFeedback } from "../agentFeedback";
 import { formatErrorMessage } from "../helpers/validationAndState";
 type Source = Parameters<DesktopDevWorkbench["createReview"]>[0]["source"];
 type Page = Awaited<ReturnType<DesktopDevWorkbench["listReviews"]>>;
@@ -56,7 +57,7 @@ function hide() {
 function visibility() {
   if (document.hidden) {
     hide();
-    issue.value = "内容已隐藏，请重新打开讨论";
+    void agentFeedback.tip.info(tFeedback("reviewHidden"));
   }
 }
 onMounted(() => {
@@ -96,7 +97,10 @@ async function list(next: string[]) {
     selected.value =
       data.items.find((i) => i.reviewId === prefer)?.reviewId ?? data.items[0]?.reviewId ?? "";
   } catch (e) {
-    if (id === epoch) issue.value = formatErrorMessage(e, "无法读取审阅列表");
+    if (id === epoch) {
+      issue.value = formatErrorMessage(e, tFeedback("reviewListFailed"));
+      void agentFeedback.tip.error(issue.value);
+    }
   } finally {
     if (id === epoch) busy.value = false;
   }
@@ -133,7 +137,7 @@ async function act(action: Action) {
         items: page.value.items.map((i) => (i.reviewId === row.reviewId ? metadata : i)),
       };
     if (action === "revoke") {
-      issue.value = "邀请已撤销";
+      void agentFeedback.tip.success(tFeedback("reviewRevoked"));
       return;
     }
     const remaining = sent.value ? 60000 : Date.parse(result.expiresAt ?? "") - Date.now();
@@ -149,12 +153,15 @@ async function act(action: Action) {
     expiry = setTimeout(
       () => {
         hide();
-        issue.value = "预览已隐藏，请重新打开讨论";
+        void agentFeedback.tip.info(tFeedback("reviewHidden"));
       },
       Math.min(remaining, 60000),
     );
   } catch (e) {
-    if (id === epoch) issue.value = formatErrorMessage(e, "操作未确认，请重新打开讨论核对后再试");
+    if (id === epoch) {
+      issue.value = formatErrorMessage(e, tFeedback("reviewActFailed"));
+      void agentFeedback.tip.error(issue.value);
+    }
   } finally {
     if (id === epoch) busy.value = false;
   }
@@ -303,7 +310,6 @@ function adoptComment(comment: string) {
           </button>
         </div>
       </template>
-      <p v-if="issue" role="status">{{ issue }}</p>
       <template v-if="thread">
         <pre class="dw-mono">{{ thread.excerpt }}</pre>
         <div class="discussion" tabindex="0" aria-label="讨论记录">

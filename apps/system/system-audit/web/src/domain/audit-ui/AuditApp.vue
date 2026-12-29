@@ -1,16 +1,22 @@
 <script setup lang="ts">
-import { createDesktopClient, type DesktopAuditKind } from "@harbor/desktop-sdk";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
-import { useToastFeedback } from "@harbor/desktop-sdk/ui/useToastFeedback";
-import { useWindowSettings } from "@harbor/desktop-sdk/ui/useWindowSettings";
-import { BarChart3, PanelLeftClose, PanelLeftOpen, ServerCog, UserSearch } from "lucide-vue-next";
+import {
+  AppPageTransition,
+  AppSidebarLayout,
+  AppSinglePageLayout,
+  EmptyState,
+  bindModuleTheme,
+  createDesktopClient,
+  useAppFeedback,
+  useAppLoading,
+  useWindowSettings,
+  type AppNavItem,
+  type DesktopAuditKind,
+} from "@harbor/desktop-sdk";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { errorMessage } from "./api";
 import AuditAnalyticsPane from "./components/AuditAnalyticsPane.vue";
-import type { AuditFilterDraft } from "./definitions/types";
 import AuditEventsPane from "./components/AuditEventsPane.vue";
 import AuditRetentionPane from "./components/AuditRetentionPane.vue";
-import AuditToast from "./components/AuditToast.vue";
 import {
   AUDIT_SETTINGS_STAGE,
   canAccessAuditSettings,
@@ -21,11 +27,14 @@ import {
   type AuditPermissionGrants,
   type AuditRailTabId,
 } from "./definitions/tabs";
+import type { AuditFilterDraft } from "./definitions/types";
+import { t } from "./i18n";
 
 const client = createDesktopClient();
 const theme = bindModuleTheme(client);
-const toast = useToastFeedback();
-const error = toast.feedback("error");
+const feedback = useAppFeedback(client);
+const appLoading = useAppLoading({ delayMs: 100 });
+
 const ready = ref(false);
 const grants = reactive<AuditPermissionGrants>(emptyAuditPermissionGrants());
 const activeTab = ref<AuditCenterTabId>();
@@ -34,33 +43,51 @@ const lastRailTab = ref<AuditRailTabId>("analytics");
 const initialFilters = ref<AuditFilterDraft>();
 const lastRevoked = ref<DesktopAuditKind | "settings">("person");
 const navCollapsed = ref(false);
-const tabIcons = {
-  person: UserSearch,
-  system: ServerCog,
-  analytics: BarChart3,
-};
-const navToggleLabel = computed(() => (navCollapsed.value ? "展开左侧导航栏" : "收起左侧导航栏"));
-const eventsPaneRef = ref<InstanceType<typeof AuditEventsPane> | null>(null);
+const activeSubview = ref<"exports" | "records">("records");
+const exportsCount = ref(0);
 let disposed = false;
 
 const visibleTabs = computed(() => resolveVisibleAuditTabs(grants));
+const navItems = computed<readonly AppNavItem[]>(() =>
+  visibleTabs.value.map((tab) => ({
+    id: tab.id,
+    label: tab.label,
+    icon: tab.icon,
+    title: tab.label,
+  })),
+);
+
 const currentTab = computed(() =>
   activeTab.value === "settings"
     ? AUDIT_SETTINGS_STAGE
     : visibleTabs.value.find((tab) => tab.id === activeTab.value),
 );
-const focusableTab = computed(() =>
-  activeTab.value === "settings" ? visibleTabs.value[0]?.id : activeTab.value,
-);
+
 const analyticsKind = computed<DesktopAuditKind>(() => {
   if (grants.personRead && grants.systemRead) return preferredKind.value;
   return grants.systemRead ? "system" : "person";
 });
 
+const isEventsTab = computed(() => activeTab.value === "person" || activeTab.value === "system");
+const currentCanRead = computed(() =>
+  activeTab.value === "person"
+    ? grants.personRead
+    : activeTab.value === "system"
+      ? grants.systemRead
+      : false,
+);
+const currentCanExport = computed(() =>
+  activeTab.value === "person"
+    ? grants.personExport
+    : activeTab.value === "system"
+      ? grants.systemExport
+      : false,
+);
+
 const { enabled: settingsAllowed } = useWindowSettings(client, {
   enabled: () => ready.value && canAccessAuditSettings(grants),
   active: () => activeTab.value === "settings",
-  label: AUDIT_SETTINGS_STAGE.label,
+  label: () => t("tabs.settingsLabel"),
   onTrigger: () => {
     if (activeTab.value !== "settings") {
       selectTab("settings");
@@ -76,13 +103,21 @@ watch(
   ([tabs, allowed]) => {
     const current = activeTab.value;
     const next = resolveActiveAuditTab(current, tabs, allowed, lastRailTab.value);
-    if (current !== next) initialFilters.value = undefined;
+    if (current !== next) {
+      initialFilters.value = undefined;
+      activeSubview.value = "records";
+      exportsCount.value = 0;
+    }
     activeTab.value = next;
   },
   { immediate: true },
 );
 
-watch(activeTab, (tab) => {
+watch(activeTab, (tab, prev) => {
+  if (tab !== prev) {
+    activeSubview.value = "records";
+    exportsCount.value = 0;
+  }
   if (tab && tab !== "settings") lastRailTab.value = tab;
   if (tab === "person" || tab === "system") preferredKind.value = tab;
 });
@@ -104,42 +139,44 @@ const stopPermissions = client.permissions.subscribe((snapshot) => {
 });
 
 onMounted(async () => {
-  try {
-    const context = await client.ready();
-    if (disposed) return;
-    theme.initialize(context);
-    const [
-      personRead,
-      personExport,
-      systemRead,
-      systemExport,
-      settingsRead,
-      settingsEdit,
-      settingsCleanup,
-    ] = await Promise.all([
-      client.permissions.can("audit.event", "read"),
-      client.permissions.can("audit.event", "export"),
-      client.permissions.can("audit.system", "read"),
-      client.permissions.can("audit.system", "export"),
-      client.permissions.can("audit.settings", "read"),
-      client.permissions.can("audit.settings", "edit"),
-      client.permissions.can("audit.settings", "cleanup"),
-    ]);
-    if (disposed) return;
-    grants.personRead = personRead;
-    grants.personExport = personRead && personExport;
-    grants.systemRead = systemRead;
-    grants.systemExport = systemRead && systemExport;
-    grants.settingsRead = settingsRead;
-    grants.settingsEdit = settingsEdit;
-    grants.settingsCleanup = settingsCleanup;
-    ready.value = true;
-  } catch (caught) {
-    if (!disposed) {
+  await appLoading.withLoading(async () => {
+    try {
+      const context = await client.ready();
+      if (disposed) return;
+      theme.initialize(context);
+      const [
+        personRead,
+        personExport,
+        systemRead,
+        systemExport,
+        settingsRead,
+        settingsEdit,
+        settingsCleanup,
+      ] = await Promise.all([
+        client.permissions.can("audit.event", "read"),
+        client.permissions.can("audit.event", "export"),
+        client.permissions.can("audit.system", "read"),
+        client.permissions.can("audit.system", "export"),
+        client.permissions.can("audit.settings", "read"),
+        client.permissions.can("audit.settings", "edit"),
+        client.permissions.can("audit.settings", "cleanup"),
+      ]);
+      if (disposed) return;
+      grants.personRead = personRead;
+      grants.personExport = personRead && personExport;
+      grants.systemRead = systemRead;
+      grants.systemExport = systemRead && systemExport;
+      grants.settingsRead = settingsRead;
+      grants.settingsEdit = settingsEdit;
+      grants.settingsCleanup = settingsCleanup;
       ready.value = true;
-      error.value = errorMessage(caught);
+    } catch (caught) {
+      if (!disposed) {
+        ready.value = true;
+        void feedback.tip.error(errorMessage(caught));
+      }
     }
-  }
+  }, t("loading.connecting"));
 });
 
 onBeforeUnmount(() => {
@@ -151,33 +188,15 @@ onBeforeUnmount(() => {
 });
 
 function selectTab(id: AuditCenterTabId): void {
-  toast.dismiss();
+  if (activeTab.value === id) return;
   initialFilters.value = undefined;
   activeTab.value = id;
 }
 
 function drillDown(kind: DesktopAuditKind, filters: AuditFilterDraft): void {
   if (!visibleTabs.value.some((tab) => tab.id === kind)) return;
-  selectTab(kind);
+  activeTab.value = kind;
   initialFilters.value = filters;
-}
-
-function navigateTabs(event: KeyboardEvent): void {
-  const tabs = visibleTabs.value;
-  const index = tabs.findIndex((tab) => tab.id === activeTab.value);
-  const targets: Record<string, number> = {
-    ArrowUp: index <= 0 ? tabs.length - 1 : index - 1,
-    ArrowDown: index < 0 || index === tabs.length - 1 ? 0 : index + 1,
-    Home: 0,
-    End: tabs.length - 1,
-  };
-  const target = targets[event.key];
-  if (target === undefined) return;
-  const tab = tabs[target];
-  if (!tab) return;
-  event.preventDefault();
-  selectTab(tab.id);
-  document.getElementById("audit-nav-" + tab.id)?.focus();
 }
 
 function handleRevokeRead(kind: DesktopAuditKind): void {
@@ -203,124 +222,85 @@ function handleRevokeSettings(): void {
   grants.settingsCleanup = false;
 }
 
-const deniedMessage = computed(() => {
-  if (!ready.value) return "正在连接桌面…";
-  if (lastRevoked.value === "settings") return "没有审计配置访问权限";
-  if (lastRevoked.value === "system") return "没有系统操作审计查看权限";
-  return "没有人员审计查看权限";
+const deniedTitle = computed(() => {
+  if (lastRevoked.value === "settings") return t("empty.settingsDenied");
+  if (lastRevoked.value === "system") return t("empty.systemDenied");
+  return t("empty.personDenied");
 });
 </script>
 
 <template>
   <main class="audit-management" data-testid="audit-management" :data-kind="activeTab">
-    <AuditToast :notice="toast.notice.value" @dismiss="toast.dismiss" />
-
-    <template v-if="ready && currentTab">
-      <aside
-        v-if="visibleTabs.length"
-        class="audit-nav-rail"
-        :class="{ collapsed: navCollapsed }"
-        aria-label="系统审计导航栏"
-      >
+    <AppSidebarLayout
+      v-if="ready && currentTab && visibleTabs.length > 0"
+      v-model:collapsed="navCollapsed"
+      :class="{ 'is-settings-view': activeTab === 'settings' }"
+      :model-value="activeTab === 'settings' ? lastRailTab : activeTab"
+      :items="navItems"
+      :animated="false"
+      :content-padding="false"
+      :loading="appLoading.visible.value"
+      :loading-text="appLoading.text.value"
+      :aria-label="t('nav.ariaLabel')"
+      persistence-key="system-audit.sidebar"
+      @select="(item) => selectTab(item.id as AuditCenterTabId)"
+    >
+      <template #toolbar>
+        <div class="audit-context-title">
+          <strong>{{ currentTab.label }}</strong>
+          <span>{{ currentTab.description }}</span>
+        </div>
         <nav
-          class="audit-nav-list"
-          role="tablist"
-          aria-orientation="vertical"
-          aria-label="系统审计功能页"
-          @keydown="navigateTabs"
+          v-if="isEventsTab && currentCanRead"
+          class="audit-subview-switch"
+          :aria-label="t('toolbar.subviewAria')"
         >
           <button
-            v-for="tab in visibleTabs"
-            :id="'audit-nav-' + tab.id"
-            :key="tab.id"
-            role="tab"
             type="button"
-            class="audit-nav-item"
-            :class="{ active: activeTab === tab.id }"
-            :aria-selected="activeTab === tab.id"
-            :tabindex="focusableTab === tab.id ? 0 : -1"
-            aria-controls="audit-stage"
-            :aria-label="tab.label"
-            :data-testid="'audit-center-tab-' + tab.id"
-            @click="selectTab(tab.id)"
+            class="audit-subview-button"
+            :class="{ active: activeSubview === 'records' }"
+            :aria-pressed="activeSubview === 'records'"
+            data-testid="audit-tab-records"
+            @click="activeSubview = 'records'"
           >
-            <component :is="tabIcons[tab.id]" :size="16" aria-hidden="true" />
-            <span v-if="!navCollapsed">{{ tab.label }}</span>
+            {{ t("toolbar.records") }}
+          </button>
+          <button
+            v-if="currentCanExport"
+            type="button"
+            class="audit-subview-button"
+            :class="{ active: activeSubview === 'exports' }"
+            :aria-pressed="activeSubview === 'exports'"
+            data-testid="audit-tab-exports"
+            @click="activeSubview = 'exports'"
+          >
+            {{ t("toolbar.exports", { count: exportsCount }) }}
           </button>
         </nav>
-        <button
-          type="button"
-          class="audit-nav-item audit-nav-toggle"
-          :aria-label="navToggleLabel"
-          :aria-expanded="!navCollapsed"
-          @click="navCollapsed = !navCollapsed"
-        >
-          <PanelLeftOpen v-if="navCollapsed" :size="16" aria-hidden="true" />
-          <PanelLeftClose v-else :size="16" aria-hidden="true" />
-          <span v-if="!navCollapsed">收起导航</span>
-        </button>
-      </aside>
-      <div
-        id="audit-stage"
-        :role="activeTab === 'settings' ? 'region' : 'tabpanel'"
-        :aria-label="activeTab === 'settings' ? currentTab.label : undefined"
-        :aria-labelledby="activeTab === 'settings' ? undefined : 'audit-nav-' + currentTab.id"
-        class="audit-main-stage"
-      >
-        <header class="audit-context-bar">
-          <div class="audit-context-title">
-            <strong>{{ currentTab.label }}</strong>
-            <span>{{ currentTab.description }}</span>
-          </div>
-          <nav
-            v-if="(activeTab === 'person' || activeTab === 'system') && eventsPaneRef?.canRead"
-            class="audit-subview-switch"
-            aria-label="审计数据视图"
-          >
-            <button
-              type="button"
-              class="audit-subview-button"
-              :class="{ active: eventsPaneRef?.activeTable === 'records' }"
-              :aria-pressed="eventsPaneRef?.activeTable === 'records'"
-              data-testid="audit-tab-records"
-              @click="eventsPaneRef?.setActiveTable('records')"
-            >
-              审计记录
-            </button>
-            <button
-              v-if="eventsPaneRef?.canExport"
-              type="button"
-              class="audit-subview-button"
-              :class="{ active: eventsPaneRef?.activeTable === 'exports' }"
-              :aria-pressed="eventsPaneRef?.activeTable === 'exports'"
-              data-testid="audit-tab-exports"
-              @click="eventsPaneRef?.setActiveTable('exports')"
-            >
-              本次导出 ({{ eventsPaneRef?.exportsCount ?? 0 }})
-            </button>
-          </nav>
-        </header>
+      </template>
 
+      <AppPageTransition :page-key="activeTab ?? 'empty'" direction="vertical">
         <AuditEventsPane
           v-if="activeTab === 'person' || activeTab === 'system'"
           :key="activeTab"
-          ref="eventsPaneRef"
+          v-model:active-table="activeSubview"
           :client="client"
           :kind="activeTab"
           :initial-filters="initialFilters"
           :ready="ready"
           :can-read="activeTab === 'person' ? grants.personRead : grants.systemRead"
           :can-export="activeTab === 'person' ? grants.personExport : grants.systemExport"
-          :toast="toast"
+          :feedback="feedback"
+          @update:exports-count="exportsCount = $event"
           @revoke-read="handleRevokeRead"
           @revoke-export="handleRevokeExport"
         />
-
         <AuditAnalyticsPane
           v-else-if="activeTab === 'analytics'"
           :client="client"
           :kind="analyticsKind"
           :can-switch="grants.personRead && grants.systemRead"
+          :feedback="feedback"
           @update:kind="preferredKind = $event"
           @drill-down="drillDown"
           @revoke-read="handleRevokeRead"
@@ -332,13 +312,49 @@ const deniedMessage = computed(() => {
           :can-read="grants.settingsRead"
           :can-edit="grants.settingsEdit"
           :can-cleanup="grants.settingsCleanup"
-          :toast="toast"
+          :feedback="feedback"
           @revoke-access="handleRevokeSettings"
         />
+      </AppPageTransition>
+    </AppSidebarLayout>
+
+    <AppSinglePageLayout
+      v-else-if="ready && currentTab"
+      :loading="appLoading.visible.value"
+      :loading-text="appLoading.text.value"
+      :padded="false"
+      :scrollable="false"
+    >
+      <template #left>
+        <div class="audit-context-title">
+          <strong>{{ currentTab.label }}</strong>
+          <span>{{ currentTab.description }}</span>
+        </div>
+      </template>
+      <AuditRetentionPane
+        :client="client"
+        :ready="ready"
+        :can-read="grants.settingsRead"
+        :can-edit="grants.settingsEdit"
+        :can-cleanup="grants.settingsCleanup"
+        :feedback="feedback"
+        @revoke-access="handleRevokeSettings"
+      />
+    </AppSinglePageLayout>
+
+    <AppSinglePageLayout
+      v-else
+      :loading="appLoading.visible.value"
+      :loading-text="appLoading.text.value"
+    >
+      <div class="audit-empty-shell">
+        <EmptyState
+          v-if="ready"
+          icon="lucide:shield-off"
+          :title="deniedTitle"
+          :description="t('empty.deniedDesc')"
+        />
       </div>
-    </template>
-    <section v-else class="empty-state">
-      {{ deniedMessage }}
-    </section>
+    </AppSinglePageLayout>
   </main>
 </template>

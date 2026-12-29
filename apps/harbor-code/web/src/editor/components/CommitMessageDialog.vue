@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useAppFeedback } from "@harbor/desktop-sdk";
+import { useEditorText } from "../workspace/layout";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { RefreshCw } from "lucide-vue-next";
 import type {
@@ -48,6 +50,7 @@ function normalizeSavedSelection(raw: unknown): SavedCommitModelSelection {
   return result;
 }
 
+const t = useEditorText();
 const props = defineProps<{
   client: ReturnType<typeof createDesktopClient>;
   workspaceId: string;
@@ -57,6 +60,7 @@ const props = defineProps<{
   disabled: boolean;
 }>();
 const emit = defineEmits<{ apply: [message: string]; close: [] }>();
+const feedback = useAppFeedback(props.client);
 const api = props.client.devWorkbench;
 const savedSelection = ref<SavedCommitModelSelection>(
   fallbackCommitSelection.get(COMMIT_SELECTION_STORAGE_KEY) ?? {},
@@ -73,7 +77,6 @@ const capturedLabel = computed(() => {
 });
 const loading = ref(true);
 const busy = ref(false);
-const error = ref("");
 const data = shallowRef<Awaited<ReturnType<typeof commitContext>>>();
 const input = computed(() =>
   data.value && model.value
@@ -125,7 +128,6 @@ async function hydrateSelection(): Promise<void> {
 async function read(forceRefresh = false, preferDefault = false) {
   const seq = ++token;
   loading.value = true;
-  error.value = "";
   data.value = undefined;
   suppressPersist = true;
   model.value = "";
@@ -169,7 +171,8 @@ async function read(forceRefresh = false, preferDefault = false) {
       (engine.value !== "custom" ? catalog.models[0]!.id : "");
     suppressPersist = false;
   } catch (e) {
-    if (seq === token) error.value = e instanceof Error ? e.message : "读取模型或变更失败";
+    if (seq === token)
+      void feedback.notifyError(e, t("读取模型或变更失败", "Could not load models or changes"));
   } finally {
     if (seq === token) loading.value = false;
   }
@@ -191,7 +194,6 @@ async function generate() {
   if (!payload || busy.value || props.disabled || loading.value) return;
   const seq = ++token;
   busy.value = true;
-  error.value = "";
   const workspace = props.workspaceId;
   try {
     const fresh = await commitContext(api, workspace, props.all);
@@ -214,7 +216,10 @@ async function generate() {
     emit("apply", result.message);
   } catch (e) {
     if (seq === token) {
-      error.value = e instanceof Error ? e.message : "生成提交消息失败，请稍后重试";
+      void feedback.notifyError(
+        e,
+        t("生成提交消息失败，请稍后重试", "Could not generate a commit message. Try again."),
+      );
     }
   } finally {
     if (seq === token) {
@@ -289,7 +294,6 @@ onBeforeUnmount(() => {
           draft ? "生成后会替换现有草稿。" : ""
         }}提交仍需手动确认。
       </p>
-      <p v-if="error" class="issue" role="alert">{{ error }}</p>
     </div>
   </FormModal>
 </template>
@@ -383,9 +387,6 @@ pre {
 p {
   margin: 0;
   color: var(--text-muted);
-}
-.issue {
-  color: var(--danger);
 }
 @media (max-width: 720px) {
   .hw-ai-body {

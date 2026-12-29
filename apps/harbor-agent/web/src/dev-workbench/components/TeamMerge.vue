@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { formatDesktopTime } from "@harbor/desktop-sdk/ui/dateTime";
-import { onMounted } from "vue";
+import { onMounted, watch } from "vue";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import { agentFeedback } from "../agentFeedback";
 import { useTeamMerge, type MergeOptions } from "../useTeamMerge";
 
 const props = defineProps<MergeOptions>();
@@ -22,6 +23,9 @@ const {
   submit,
   load,
 } = useTeamMerge(props, (id) => emit("merged", id));
+watch(error, (val) => {
+  if (val) void agentFeedback.tip.error(val);
+});
 const labels = {
   current: "目标分支已包含来源提交，无需合并。",
   conflict: "存在冲突。请在本机处理后重新预览，当前不会写入工作树。",
@@ -48,7 +52,6 @@ onMounted(load);
       <p v-if="!finished">
         仅更新本机目标分支，不推送远端。请先保存编辑器内容，提交或收起两端的修改，并暂停相关任务。
       </p>
-      <p v-if="error" role="alert">{{ error }}</p>
       <template v-if="!finished">
         <label class="dw-field"
           >来源工作树

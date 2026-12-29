@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type {
   DesktopHostBackup,
   DesktopHostBackupItem,
@@ -6,10 +9,13 @@ import type {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ref } from "vue";
 import { downloadBackup, loadBackups } from "./api";
-import { formatBytes } from "./definitions/columns";
+import { setBackupLocale, t } from "./backupMessages";
+import { formatBytes, getBackupColumns, getPlanColumns } from "./definitions/columns";
 import { initialDraft, initialPlanDraft, prepareBackup, preparePlan } from "./definitions/fields";
 
 describe("创建 Harbor Backup 备份包", () => {
+  afterEach(() => setBackupLocale("zh-CN"));
+
   it("默认备份全部数据库，不加密并存放在本地仓库", () => {
     expect(prepareBackup(initialDraft, 2).input).toEqual({
       name: null,
@@ -146,6 +152,19 @@ describe("创建 Harbor Backup 备份包", () => {
     expect(structuredClone(preparedBackup.input)).toEqual(preparedBackup.input);
     expect(preparedBackup.input!.selectedDatabases).not.toBe(backupDraft.value.selectedDatabases);
   });
+
+  it("支持中英双语文案插值、列标题与校验消息切换", () => {
+    setBackupLocale("zh-CN");
+    expect(t("verifyPassed", { count: 12 })).toBe("完整性校验通过（12 条目）");
+    expect(getBackupColumns()[0]?.title).toBe("备份名称");
+    expect(getPlanColumns()[0]?.title).toBe("方案名称");
+
+    setBackupLocale("en-US");
+    expect(t("verifyPassed", { count: 12 })).toBe("Integrity check passed (12 entries)");
+    expect(getBackupColumns()[0]?.title).toBe("Archive Name");
+    expect(getPlanColumns()[0]?.title).toBe("Plan Name");
+    expect(preparePlan({ ...initialPlanDraft, name: "" }).error).toContain("plan name");
+  });
 });
 
 const item: DesktopHostBackupItem = {
@@ -240,5 +259,38 @@ describe("快照列表与下载", () => {
     vi.mocked(api.createDownloadTicket).mockRejectedValue(new Error("未找到指定备份包"));
     await expect(downloadBackup(api, item.id)).rejects.toThrow("未找到指定备份包");
     expect(createElement).not.toHaveBeenCalled();
+  });
+});
+
+describe("UI 与宿主反馈边界守卫", () => {
+  const srcRoot = fileURLToPath(new URL(".", import.meta.url));
+
+  function collectFiles(dir: string): string[] {
+    const results: string[] = [];
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        results.push(...collectFiles(fullPath));
+      } else if (!entry.name.endsWith(".test.ts")) {
+        results.push(fullPath);
+      }
+    }
+    return results;
+  }
+
+  it("零页内 Toast/Alert 横幅、零硬编码颜色、零重复 h1 与零裸调非安全上下文 API", () => {
+    const files = collectFiles(srcRoot);
+    for (const file of files) {
+      const content = readFileSync(file, "utf8");
+      expect(content, file).not.toMatch(
+        /FeedbackToast|useToastFeedback|window\.alert|window\.confirm|role="alert"|banner/,
+      );
+      expect(content, file).not.toMatch(/crypto\.randomUUID|navigator\.clipboard/);
+      if (file.endsWith(".vue") || file.endsWith(".css")) {
+        expect(content, file).not.toMatch(/<h1\b/i);
+        expect(content, file).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+        expect(content, file).not.toMatch(/\brgba?\s*\(|\bhsla?\s*\(/i);
+      }
+    }
   });
 });

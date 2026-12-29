@@ -13,8 +13,6 @@ const props = defineProps<{
   sent: ReadonlySet<number>;
   checking: boolean;
   dirty?: boolean;
-  markerError: string;
-  markerStatus: string;
 }>();
 const emit = defineEmits<{
   start: [];
@@ -133,8 +131,6 @@ const inspect = computed(() => inspectName(props.engine, name.value));
     </div>
     <span v-if="dirty && (markers.length || engine === 'gdb')">请先保存修改</span>
     <span v-else-if="checking">正在核对入口…</span>
-    <span v-if="markerError" role="alert" class="dw-field-error">{{ markerError }}</span>
-    <span v-else-if="markerStatus" role="status">{{ markerStatus }}</span>
   </div>
 </template>
 <style scoped>
@@ -179,8 +175,5 @@ const inspect = computed(() => inspectName(props.engine, name.value));
 .debug-marker {
   border-inline-start: 1px solid var(--border-strong);
   padding-inline-start: 6px;
-}
-.debug-tools [role="alert"] {
-  overflow-wrap: anywhere;
 }
 </style>

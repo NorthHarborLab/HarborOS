@@ -1,9 +1,13 @@
 <script setup lang="ts">
+import { useAppFeedback } from "@harbor/desktop-sdk";
+import { useEditorText } from "../workspace/layout";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import type { DesktopDevWorkbench, DesktopDevGitSyncResult } from "@harbor/desktop-sdk";
 import { computed, ref, watch, onBeforeUnmount } from "vue";
 import { syncPlan, type SyncRequest } from "../helpers/gitMenu";
 
+const feedback = useAppFeedback();
+const t = useEditorText();
 const props = defineProps<{
   api: DesktopDevWorkbench;
   workspaceId?: string | null;
@@ -24,7 +28,7 @@ const emit = defineEmits<{
 const labels = { fetch: "抓取", pull: "拉取", push: "推送" };
 const action = computed(() => labels[props.request.operation]);
 const plan = ref<ReturnType<typeof syncPlan>>();
-const error = ref("");
+const checking = ref(true);
 const saving = ref(false);
 const rebase = ref(false);
 const bind = ref(false);
@@ -37,12 +41,19 @@ onBeforeUnmount(() => {
 });
 const reason = computed(() =>
   !props.writable
-    ? "当前账号无 Git 操作权限"
+    ? t("当前账号无 Git 操作权限", "Git operations are not allowed for this account")
     : props.busy && !saving.value
-      ? "另一个 Git 操作正在进行"
+      ? t("另一个 Git 操作正在进行", "Another Git operation is in progress")
       : props.request.operation === "pull"
         ? props.blocked
         : "",
+);
+watch(
+  reason,
+  (value) => {
+    if (value) void feedback.tip.warning(value);
+  },
+  { immediate: true },
 );
 function reset() {
   rebase.value = !!props.defaultRebase;
@@ -57,12 +68,16 @@ async function inspect() {
   return syncPlan(props.request, status, props.preferredRemote);
 }
 async function prepare() {
-  error.value = "";
   try {
     plan.value = await inspect();
     reset();
   } catch (e) {
-    error.value = e instanceof Error ? e.message : "无法读取分支状态";
+    if (!disposed) {
+      void feedback.notifyError(e, t("无法读取分支状态", "Could not read branch status"));
+      emit("close");
+    }
+  } finally {
+    checking.value = false;
   }
 }
 watch(
@@ -74,7 +89,6 @@ async function confirm() {
   const initial = plan.value;
   if (!id || !initial || saving.value || reason.value || props.busy) return;
   saving.value = true;
-  error.value = "";
   emit("syncing", true);
   try {
     const latest = await inspect();
@@ -87,7 +101,12 @@ async function confirm() {
     ) {
       plan.value = latest;
       reset();
-      error.value = "分支状态发生变化，请核对最新目标后再确认。";
+      void feedback.tip.warning(
+        t(
+          "分支状态发生变化，请核对最新目标后再确认。",
+          "Branch state changed. Review the target and confirm again.",
+        ),
+      );
       return;
     }
     const remoteName = latest.remote;
@@ -105,7 +124,11 @@ async function confirm() {
       emit("close");
     }
   } catch (e) {
-    error.value = e instanceof Error ? e.message : action.value + "失败，请检查远程配置。";
+    if (!disposed)
+      void feedback.notifyError(
+        e,
+        t(action.value + "失败，请检查远程配置。", "Git sync failed. Check the remote settings."),
+      );
   } finally {
     saving.value = false;
     if (!disposed) emit("syncing", false);
@@ -161,8 +184,7 @@ async function confirm() {
           />清理远端已删除的跟踪引用</label
         >
       </template>
-      <p v-else-if="!error">正在核对当前分支…</p>
-      <p v-if="error || reason" role="alert">{{ error || reason }}</p>
+      <p v-else-if="checking">{{ t("正在核对当前分支…", "Checking the current branch…") }}</p>
     </div>
   </FormModal>
 </template>
@@ -189,8 +211,5 @@ async function confirm() {
   height: 18px;
   width: 18px;
   accent-color: var(--accent);
-}
-.gm-sync [role="alert"] {
-  color: var(--danger);
 }
 </style>

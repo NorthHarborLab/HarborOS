@@ -58,4 +58,13 @@ describe("running package menu metadata refresh", () => {
     refreshWindowPresentation(window, { ...app, id: "other", name: "其他" });
     expect(window.app.name).toBe("新标题");
   });
+  it("updates the displayed software center version without replacing the Shell window", () => {
+    const manager = { ...app, id: "builtin-package-manager", entryUrl: "about:blank" };
+    const window = createWindow(manager, { width: 1280, height: 800 }, 0);
+    const identity = window.app;
+    refreshWindowPresentation(window, { ...manager, version: "1.1.0" });
+    expect(window.app).toBe(identity);
+    expect(window.app.version).toBe("1.1.0");
+    expect(window.app.entryUrl).toBe("about:blank");
+  });
 });

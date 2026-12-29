@@ -1,6 +1,11 @@
-import type { DesktopBadge, DesktopNotificationPage } from "@harbor/desktop-sdk";
+import {
+  setDesktopLocale,
+  type DesktopBadge,
+  type DesktopNotificationPage,
+} from "@harbor/desktop-sdk";
 import type * as VueModule from "vue";
 import { beforeEach, expect, it, vi } from "vitest";
+import { plainText } from "./definitions/presentation";
 import { useNotifications } from "./useNotifications";
 
 const harness = vi.hoisted(() => {
@@ -12,9 +17,29 @@ const harness = vi.hoisted(() => {
     permissions?: (value: { entries: Array<{ resource: string; action: string }> }) => void;
     refresh?: (value: { gridId: string }) => void;
   } = {};
+  const tip = {
+    show: vi.fn().mockResolvedValue(undefined),
+    info: vi.fn().mockResolvedValue(undefined),
+    success: vi.fn().mockResolvedValue(undefined),
+    warning: vi.fn().mockResolvedValue(undefined),
+    error: vi.fn().mockResolvedValue(undefined),
+    failed: vi.fn().mockResolvedValue(undefined),
+  };
+  const message = {
+    show: vi.fn(),
+    info: vi.fn(),
+    success: vi.fn(),
+    warning: vi.fn(),
+    error: vi.fn(),
+    failed: vi.fn(),
+    question: vi.fn(),
+    confirm: vi.fn(),
+  };
   const client = {
     ready: vi.fn().mockResolvedValue({}),
     destroy: vi.fn(),
+    tip,
+    message,
     resources: { interval: vi.fn() },
     storage: {
       get: vi.fn().mockResolvedValue(undefined),
@@ -105,6 +130,7 @@ async function mount() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  setDesktopLocale("zh-CN");
   harness.mounted.length = 0;
   harness.disposed.length = 0;
   harness.callbacks.badge = undefined;
@@ -148,7 +174,7 @@ it("a query's own badge acknowledgement clears pending, while newer push during 
   expect(manager.changed.value).toBe(true);
 });
 
-it("failed explicit reload preserves the current message and pending marker", async () => {
+it("failed explicit reload preserves the current message and notifies host toast via useAppFeedback", async () => {
   const manager = await mount();
   manager.selectedId.value = "message-1";
   harness.callbacks.notification?.();
@@ -157,7 +183,23 @@ it("failed explicit reload preserves the current message and pending marker", as
   expect(manager.items.value[0]?.id).toBe("message-1");
   expect(manager.selectedId.value).toBe("message-1");
   expect(manager.changed.value).toBe(true);
-  expect(manager.error.value).toBe("网络不可用");
+  expect(harness.client.tip.error).toHaveBeenCalledWith("网络不可用");
+});
+
+it("markRead and filter failures emit localized host feedback in both zh-CN and en-US", async () => {
+  const manager = await mount();
+  manager.selectedId.value = "message-1";
+  setDesktopLocale("en-US");
+  harness.client.notifications.markRead.mockRejectedValueOnce({});
+  await manager.markRead();
+  expect(harness.client.tip.error).toHaveBeenCalledWith("Failed to mark notification as read");
+
+  harness.client.storage.set.mockRejectedValueOnce(new Error("Quota exceeded"));
+  await manager.filter(true);
+  expect(harness.client.tip.error).toHaveBeenCalledWith(
+    "Filter preference not saved: Quota exceeded",
+  );
+  expect(plainText(null)).toBe("Content unavailable");
 });
 
 it("desktop refresh requests target one view and respect an active business operation", async () => {
@@ -168,17 +210,18 @@ it("desktop refresh requests target one view and respect an active business oper
   harness.client.dataLinks.isBlocked.mockReturnValue(true);
   harness.callbacks.refresh?.({ gridId: "notification-center" });
   expect(harness.client.notifications.list).toHaveBeenCalledTimes(1);
-  expect(manager.error.value).toBe("请先完成或取消当前操作");
+  expect(harness.client.tip.warning).toHaveBeenCalledWith("请先完成或取消当前操作");
   expect(manager.changed.value).toBe(true);
 });
 
-it("permission revocation drops protected messages immediately and disposal removes subscriptions", async () => {
+it("permission revocation drops protected messages immediately, notifies host toast, and disposal removes subscriptions", async () => {
   const manager = await mount();
   manager.selectedId.value = "message-1";
   harness.callbacks.permissions?.({ entries: [] });
   expect(manager.items.value).toEqual([]);
   expect(manager.selectedId.value).toBe("");
   expect(manager.canMarkRead.value).toBe(false);
+  expect(harness.client.tip.error).toHaveBeenCalledWith("当前通知查看权限已撤销");
   harness.disposed.forEach((callback) => callback());
   expect(harness.callbacks.notification).toBeUndefined();
   expect(harness.client.destroy).toHaveBeenCalledTimes(1);
@@ -195,10 +238,12 @@ it("a response started before permission revocation cannot restore protected mes
   );
   const query = manager.reload();
   expect(manager.loading.value).toBe(true);
+  expect(manager.appLoading.isLoading.value).toBe(true);
   harness.callbacks.permissions?.({ entries: [] });
   finish(page("2"));
   await query;
   expect(manager.items.value).toEqual([]);
   expect(manager.loading.value).toBe(false);
+  expect(manager.appLoading.isLoading.value).toBe(false);
   expect(manager.ready.value).toBe(false);
 });

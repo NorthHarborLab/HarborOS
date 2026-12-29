@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { siteColumns } from "../definitions/columns";
-import type { Site, Dialog } from "../definitions/types";
+import { getSiteColumns } from "../definitions/columns";
+import type { Dialog, Site } from "../definitions/types";
+import { t } from "../i18n";
 import { useGatewayGrid } from "../useGatewayGrid";
 
 const props = defineProps<{ sites: Site[]; canManage: boolean; busy: boolean }>();
 const emit = defineEmits<{ open: [dialog: Dialog]; preview: [site: Site] }>();
-const Grid = useGatewayGrid<Site>("sites", siteColumns, () => props.sites);
+const Grid = useGatewayGrid<Site>("sites", getSiteColumns, () => props.sites);
 </script>
 
 <template>
@@ -14,7 +15,7 @@ const Grid = useGatewayGrid<Site>("sites", siteColumns, () => props.sites);
       <div class="cell-stack">
         <code>{{ row.domain }}:{{ row.listenPort }}</code>
         <span v-if="row.domainAliases?.length" class="cell-sub">
-          +{{ row.domainAliases.length }} 个域名别名
+          {{ t("aliasCount", { count: row.domainAliases.length }) }}
         </span>
       </div>
     </template>
@@ -26,10 +27,17 @@ const Grid = useGatewayGrid<Site>("sites", siteColumns, () => props.sites);
           class="cell-sub"
         >
           <template v-if="row.extraUpstreams?.length">
-            {{ row.extraUpstreams.length + 1 }} 节点 · {{ row.loadBalancingPolicy }}
+            {{
+              t("upstreamNodes", {
+                count: row.extraUpstreams.length + 1,
+                policy: row.loadBalancingPolicy ?? "round_robin",
+              })
+            }}
           </template>
           <template v-if="row.extraUpstreams?.length && row.routes?.length"> · </template>
-          <template v-if="row.routes?.length">{{ row.routes.length }} 条子路由</template>
+          <template v-if="row.routes?.length">
+            {{ t("subRouteCount", { count: row.routes.length }) }}
+          </template>
         </span>
       </div>
     </template>
@@ -39,22 +47,22 @@ const Grid = useGatewayGrid<Site>("sites", siteColumns, () => props.sites);
           row.enableTls ? "TLS" : "HTTP"
         }}</span>
         <span v-if="row.enableHttp3 && row.enableTls" class="badge info">HTTP/3</span>
-        <span v-if="row.forceHttps" class="badge info">强制 HTTPS</span>
+        <span v-if="row.forceHttps" class="badge info">{{ t("badgeForceHttps") }}</span>
         <span v-if="row.enableWebSocket" class="badge info">WS</span>
-        <span v-if="row.disableBuffering" class="badge info">流式</span>
+        <span v-if="row.disableBuffering" class="badge info">{{ t("badgeStreaming") }}</span>
         <span v-if="row.enableHsts && row.enableTls" class="badge info">HSTS</span>
         <span v-if="row.cors?.enabled" class="badge info">CORS</span>
         <span
           v-if="(row.allowCidrs?.length ?? 0) > 0 || (row.denyCidrs?.length ?? 0) > 0"
           class="badge warning"
         >
-          IP 策略
+          {{ t("badgeIpPolicy") }}
         </span>
       </div>
     </template>
     <template #status="{ row }">
       <span class="badge" :class="{ success: row.enabled }">{{
-        row.enabled ? "已启用" : "已停用"
+        row.enabled ? t("statusEnabled") : t("statusDisabled")
       }}</span>
     </template>
     <template #actions="{ row }">
@@ -66,7 +74,7 @@ const Grid = useGatewayGrid<Site>("sites", siteColumns, () => props.sites);
           :disabled="busy"
           @click="emit('open', { kind: 'site', site: row })"
         >
-          编辑
+          {{ t("edit") }}
         </button>
         <button
           v-if="canManage"
@@ -75,7 +83,7 @@ const Grid = useGatewayGrid<Site>("sites", siteColumns, () => props.sites);
           :disabled="busy"
           @click="emit('open', { kind: 'toggle', target: row })"
         >
-          {{ row.enabled ? "停用" : "启用" }}
+          {{ row.enabled ? t("disable") : t("enable") }}
         </button>
         <button
           type="button"
@@ -83,7 +91,7 @@ const Grid = useGatewayGrid<Site>("sites", siteColumns, () => props.sites);
           :disabled="busy"
           @click="emit('preview', row)"
         >
-          预览配置
+          {{ t("previewSiteConfig") }}
         </button>
         <button
           v-if="canManage"
@@ -93,7 +101,7 @@ const Grid = useGatewayGrid<Site>("sites", siteColumns, () => props.sites);
           :disabled="busy"
           @click="emit('open', { kind: 'deleteSite', target: row })"
         >
-          删除
+          {{ t("delete") }}
         </button>
       </div>
     </template>

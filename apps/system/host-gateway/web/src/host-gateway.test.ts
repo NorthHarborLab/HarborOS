@@ -1,6 +1,17 @@
-import { describe, expect, it, vi } from "vitest";
-import type { DesktopHostGateway } from "@harbor/desktop-sdk";
-import { applyConfig, confirmChange, saveSite, gatewayError } from "./host-gateway/api";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { setDesktopLocale, type DesktopHostGateway } from "@harbor/desktop-sdk";
+import {
+  applyConfig,
+  buildConfirmationPrompt,
+  confirmChange,
+  gatewayError,
+  saveSite,
+} from "./host-gateway/api";
+import { getCertificateColumns, getSiteColumns } from "./host-gateway/definitions/columns";
+import { engineApplyLabel, engineLabel } from "./host-gateway/definitions/constants";
 import {
   acmeCertInput,
   siteDraft,
@@ -366,5 +377,76 @@ describe("三引擎配置应用", () => {
     });
     expect(apply).toHaveBeenCalledOnce();
     expect(client.sudo.requestElevation).not.toHaveBeenCalled();
+  });
+});
+
+describe("宿主级确认提示、双语切换与设计规范门禁", () => {
+  afterEach(() => {
+    setDesktopLocale("zh-CN");
+  });
+
+  it("为站点删除、停用、证书删除与自动续期生成匹配的宿主确认契约并支持双语", () => {
+    const deleteSpec = buildConfirmationPrompt({ kind: "deleteSite", target: site });
+    expect(deleteSpec.destructive).toBe(true);
+    expect(deleteSpec.title).toBe("删除站点");
+    expect(deleteSpec.content).toContain(site.name);
+
+    const toggleSpec = buildConfirmationPrompt({ kind: "toggle", target: site });
+    expect(toggleSpec.destructive).toBe(false);
+    expect(toggleSpec.confirmLabel).toBe("停用");
+
+    setDesktopLocale("en-US");
+    const enCertDelete = buildConfirmationPrompt({ kind: "deleteCertificate", target: cert });
+    expect(enCertDelete.destructive).toBe(true);
+    expect(enCertDelete.title).toBe("Delete Certificate");
+    expect(enCertDelete.confirmLabel).toBe("Delete");
+
+    const enAutoRenew = buildConfirmationPrompt({ kind: "toggleAutoRenew", target: cert });
+    expect(enAutoRenew.confirmLabel).toBe("Disable renewal");
+    expect(engineLabel("builtin")).toBe("Harbor Built-in (.NET)");
+    expect(engineApplyLabel("builtin")).toBe("Built-in");
+    expect(getSiteColumns()[0]?.title).toBe("Site Name");
+    expect(getCertificateColumns()[0]?.title).toBe("Certificate Name");
+    expect(gatewayError({ status: 409, code: "gateway_certificate_in_use" })).toContain("Unbind");
+  });
+
+  it("源码零手写提示条、零原生弹窗、零重复 h1、零硬编码颜色与零裸调受限 Web API", () => {
+    const srcRoot = fileURLToPath(new URL(".", import.meta.url));
+    function walk(dir: string): string[] {
+      const files: string[] = [];
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) files.push(...walk(full));
+        else if (!full.endsWith(".test.ts")) files.push(full);
+      }
+      return files;
+    }
+
+    const files = walk(srcRoot);
+    expect(files.length).toBeGreaterThan(10);
+
+    const bannedTokens = [
+      "FeedbackToast",
+      "useToastFeedback",
+      "window.alert",
+      "window.confirm",
+      'role="alert"',
+      "banner",
+      "<h1",
+      "crypto.randomUUID",
+      "navigator.clipboard",
+    ];
+
+    for (const file of files) {
+      const text = readFileSync(file, "utf8");
+      for (const token of bannedTokens) {
+        expect(text, `${file} contains banned token ${token}`).not.toContain(token);
+      }
+      if (file.endsWith(".vue") || file.endsWith(".css")) {
+        expect(text, `${file} contains hardcoded hex/rgb/hsl color`).not.toMatch(
+          /#[0-9a-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla)\s*\(/,
+        );
+      }
+    }
   });
 });

@@ -1,11 +1,13 @@
-import type {
-  DesktopAiCompletion,
-  DesktopAiMediaTestResult,
-  DesktopAiOption,
+import {
+  useAppFeedback,
+  useAppLoading,
+  type DesktopAiCompletion,
+  type DesktopAiMediaTestResult,
+  type DesktopAiOption,
 } from "@harbor/desktop-sdk";
-import { createClientId } from "./clientId";
-import { computed, onBeforeUnmount, reactive, ref } from "vue";
+import { computed, getCurrentInstance, onBeforeUnmount, reactive, ref } from "vue";
 import { connectAi, errorMessage } from "./api";
+import { createClientId } from "./clientId";
 import { contextTurns, currentMessageParts } from "./definitions/conversation";
 import {
   createStoredConversation,
@@ -13,12 +15,12 @@ import {
   type ConversationHistorySummary,
 } from "./definitions/conversationHistory";
 import { buildEmbeddingRequest } from "./definitions/embeddingRequest";
+import type { MediaContent } from "./definitions/mediaContent";
 import {
   buildMediaTestRequest,
   mediaTestKind,
   mediaTestTerminal,
 } from "./definitions/mediaRequest";
-import type { MediaContent } from "./definitions/mediaContent";
 import {
   embeddingCatalog,
   embeddingProtocol,
@@ -38,13 +40,16 @@ import {
   type AiTestConfiguration,
   type AiTestKind,
   type AiTestTurn,
+  type UploadedImage,
 } from "./definitions/testTypes";
-import type { UploadedImage } from "./definitions/testTypes";
+import { t } from "./i18n";
 import { useConversationHistory } from "./useConversationHistory";
 
 export function useAiTestRunner() {
   const client = connectAi();
-  const history = useConversationHistory(client.storage);
+  const feedback = useAppFeedback(client);
+  const catalogLoading = useAppLoading({ delayMs: 100 });
+  const history = useConversationHistory(client.storage, feedback);
   const ready = ref(false);
   const loadingCatalog = ref(false);
   const running = ref(false);
@@ -145,20 +150,29 @@ export function useAiTestRunner() {
   const contextTurnCount = computed(() => contextTurns(turns.value).length);
 
   async function initialize(): Promise<void> {
+    let catalogNotified = false;
     try {
-      await client.initialize();
-      [canInvokeChat.value, canCreateMedia.value, canReadMedia.value, canInvokeEmbedding.value] =
-        await Promise.all([
-          client.permissions.can("ai.invocation", "invoke"),
-          client.permissions.can("ai.media-test", "create"),
-          client.permissions.can("ai.media-test", "read"),
-          client.permissions.can("ai.embedding", "invoke"),
-        ]);
-      const catalogLoad = refreshCatalog();
-      await history.refresh().catch(() => undefined);
-      await catalogLoad;
+      await catalogLoading.withLoading(async () => {
+        await client.initialize();
+        [canInvokeChat.value, canCreateMedia.value, canReadMedia.value, canInvokeEmbedding.value] =
+          await Promise.all([
+            client.permissions.can("ai.invocation", "invoke"),
+            client.permissions.can("ai.media-test", "create"),
+            client.permissions.can("ai.media-test", "read"),
+            client.permissions.can("ai.embedding", "invoke"),
+          ]);
+        const catalogLoad = refreshCatalog().catch((reason) => {
+          catalogNotified = true;
+          throw reason;
+        });
+        await history.refresh().catch(() => undefined);
+        await catalogLoad;
+      }, t("app.loadingCatalog"));
     } catch (reason) {
       error.value = errorMessage(reason);
+      if (!catalogNotified) {
+        await feedback.notifyError(reason, t("app.initFailed"));
+      }
     } finally {
       ready.value = true;
     }
@@ -169,11 +183,15 @@ export function useAiTestRunner() {
     loadingCatalog.value = true;
     error.value = "";
     try {
-      const modelResult = await client.aiAdmin.models();
+      const modelResult = await catalogLoading.withLoading(
+        () => client.aiAdmin.models(),
+        t("app.loadingCatalog"),
+      );
       models.value = modelResult.items;
     } catch (reason) {
       models.value = [];
       error.value = errorMessage(reason);
+      await feedback.notifyError(reason, t("app.loadModelsFailed"));
       throw reason;
     } finally {
       loadingCatalog.value = false;
@@ -250,13 +268,15 @@ export function useAiTestRunner() {
 
   async function run(): Promise<void> {
     if (!canRun.value) {
-      error.value = !canInvoke.value
+      const message = !canInvoke.value
         ? mediaMode.value
-          ? "当前账号需要媒体测试的创建与查看权限"
+          ? t("permission.mediaRequired")
           : embeddingMode.value
-            ? "当前账号没有执行向量测试的权限"
-            : "当前账号没有执行 AI 测试的权限"
-        : (issues.value[0] ?? "测试配置不可用");
+            ? t("permission.embeddingRequired")
+            : t("permission.chatRequired")
+        : (issues.value[0] ?? t("config.unavailable"));
+      error.value = message;
+      await feedback.tip.warning(message);
       return;
     }
     clearTimeout(historySaveTimer);
@@ -264,7 +284,7 @@ export function useAiTestRunner() {
     const generation = ++runGeneration;
     const configurationSnapshot = cloneConfiguration(configuration.value);
     const definitionSnapshot = definition.value;
-    const history = [...turns.value];
+    const historySnapshot = [...turns.value];
     const prompt = composer.value.trim();
     const result = reactive(runningResult(configurationSnapshot.thinkingEnabled));
     const turn = reactive<AiTestTurn>({
@@ -330,7 +350,12 @@ export function useAiTestRunner() {
         result.status = "succeeded";
         return;
       }
-      const request = buildTestRequest(configurationSnapshot, definitionSnapshot, history, prompt);
+      const request = buildTestRequest(
+        configurationSnapshot,
+        definitionSnapshot,
+        historySnapshot,
+        prompt,
+      );
       if (configurationSnapshot.transport === "complete") {
         const completion = await client.aiAdmin.complete(request);
         if (generation !== runGeneration) return;
@@ -339,13 +364,21 @@ export function useAiTestRunner() {
       }
       await client.aiAdmin.stream(request, (event) => {
         if (generation !== runGeneration) return;
+        const wasFailed = result.status === "failed";
         try {
           applyStreamEvent(result, event, elapsed());
+          if (!wasFailed && result.status === "failed") {
+            void feedback.notifyError(
+              result.error || t("run.streamInterrupted"),
+              t("run.streamInterrupted"),
+            );
+          }
         } catch (reason) {
           result.error = errorMessage(reason);
           result.status = "failed";
           result.phase = "interrupted";
           result.durationMs = elapsed();
+          void feedback.notifyError(reason, t("run.streamFailed"));
           void client.aiAdmin.cancelStream();
         }
       });
@@ -370,6 +403,7 @@ export function useAiTestRunner() {
         result.status = "failed";
         result.phase = "interrupted";
         result.durationMs = elapsed();
+        await feedback.notifyError(reason, t("run.failed"));
       }
     } finally {
       if (generation === runGeneration) {
@@ -397,31 +431,43 @@ export function useAiTestRunner() {
   }
 
   async function restoreMediaTest(taskId: string): Promise<void> {
-    if (!canReadMedia.value) throw new Error("当前账号没有查看媒体测试任务的权限");
-    if (running.value) throw new Error("请等待当前测试结束后再恢复任务");
-    const envelope = await client.aiAdmin.mediaTest(taskId);
-    const kind = mediaTestKind(envelope.item);
-    const generation = ++runGeneration;
-    const result = reactive(runningResult(false));
-    const turn = reactive<AiTestTurn>({
-      id: `restored-${envelope.item.id}-${++turnSequence}`,
-      kind,
-      prompt: "恢复已有媒体任务",
-      requestParts: [],
-      result,
-    });
-    selectedKind.value = kind;
-    composer.value = "";
-    turns.value.push(turn);
-    applyMediaEnvelope(turn, envelope, 0);
-    queueHistorySave();
-    if (mediaTestTerminal(envelope.item)) return;
-    running.value = true;
-    void continueRestoredMediaTest(turn, envelope.item.id, generation);
+    try {
+      if (!canReadMedia.value) throw new Error(t("permission.mediaReadRequired"));
+      if (running.value) throw new Error(t("restore.waitFinish"));
+      const envelope = await client.aiAdmin.mediaTest(taskId);
+      const kind = mediaTestKind(envelope.item);
+      const generation = ++runGeneration;
+      const result = reactive(runningResult(false));
+      const turn = reactive<AiTestTurn>({
+        id: `restored-${envelope.item.id}-${++turnSequence}`,
+        kind,
+        prompt: t("restore.promptLabel"),
+        requestParts: [],
+        result,
+      });
+      selectedKind.value = kind;
+      composer.value = "";
+      turns.value.push(turn);
+      applyMediaEnvelope(turn, envelope, 0);
+      if (turn.result.status === "failed" || turn.result.status === "unknown") {
+        void feedback.notifyError(turn.result.error || t("run.mediaFailed"), t("run.mediaFailed"));
+      }
+      queueHistorySave();
+      if (mediaTestTerminal(envelope.item)) return;
+      running.value = true;
+      void continueRestoredMediaTest(turn, envelope.item.id, generation);
+    } catch (reason) {
+      await feedback.notifyError(reason, t("restore.failed"));
+      throw reason;
+    }
   }
 
   async function loadConversation(summary: ConversationHistorySummary): Promise<void> {
-    if (running.value) throw new Error("请等待当前测试结束后再切换会话");
+    if (running.value) {
+      const err = new Error(t("history.waitFinishBeforeSwitch"));
+      await feedback.tip.warning(err.message);
+      throw err;
+    }
     clearTimeout(historySaveTimer);
     historySaveTimer = undefined;
     await historyWrites;
@@ -447,12 +493,13 @@ export function useAiTestRunner() {
           if (!mediaTestTerminal(envelope.item)) {
             turn.result.status = "detached";
             turn.result.phase = "interrupted";
-            turn.result.error = "媒体任务仍在处理中，可使用“恢复已有任务”继续跟踪";
+            turn.result.error = t("history.mediaStillProcessing");
           }
         } catch (reason) {
           turn.result.status = "failed";
           turn.result.phase = "interrupted";
           turn.result.error = errorMessage(reason);
+          void feedback.notifyError(reason, t("restore.failed"));
         }
       }),
     );
@@ -460,19 +507,22 @@ export function useAiTestRunner() {
 
   async function removeConversation(summary: ConversationHistorySummary): Promise<void> {
     if (running.value) return;
-    if (!(await client.message.question(`删除本机会话“${summary.title}”？此操作无法撤销。`)))
+    if (!(await feedback.message.question(t("history.confirmDelete", { title: summary.title }))))
       return;
     await history.remove(summary);
     historyLocations.delete(summary.conversationId);
     if (currentHistory.value?.storageId === summary.storageId) currentHistory.value = undefined;
+    await feedback.tip.success(t("history.deleted"));
   }
 
-  onBeforeUnmount(() => {
-    clearTimeout(historySaveTimer);
-    runGeneration += 1;
-    if (running.value && !mediaMode.value) void client.aiAdmin.cancelStream();
-    client.destroy();
-  });
+  if (getCurrentInstance()) {
+    onBeforeUnmount(() => {
+      clearTimeout(historySaveTimer);
+      runGeneration += 1;
+      if (running.value && !mediaMode.value) void client.aiAdmin.cancelStream();
+      client.destroy();
+    });
+  }
 
   async function runMediaTest(
     turn: AiTestTurn,
@@ -491,7 +541,15 @@ export function useAiTestRunner() {
     let envelope = await client.aiAdmin.createMediaTest(request);
     while (generation === runGeneration) {
       applyMediaEnvelope(turn, envelope, elapsed());
-      if (mediaTestTerminal(envelope.item)) return;
+      if (mediaTestTerminal(envelope.item)) {
+        if (turn.result.status === "failed" || turn.result.status === "unknown") {
+          await feedback.notifyError(
+            turn.result.error || t("run.mediaFailed"),
+            t("run.mediaFailed"),
+          );
+        }
+        return;
+      }
       await pollDelay();
       if (generation !== runGeneration) return;
       envelope = await client.aiAdmin.mediaTest(envelope.item.id);
@@ -510,13 +568,22 @@ export function useAiTestRunner() {
         if (generation !== runGeneration) return;
         const envelope = await client.aiAdmin.mediaTest(taskId);
         applyMediaEnvelope(turn, envelope, Math.max(0, Math.round(performance.now() - startedAt)));
-        if (mediaTestTerminal(envelope.item)) return;
+        if (mediaTestTerminal(envelope.item)) {
+          if (turn.result.status === "failed" || turn.result.status === "unknown") {
+            await feedback.notifyError(
+              turn.result.error || t("run.mediaFailed"),
+              t("run.mediaFailed"),
+            );
+          }
+          return;
+        }
       }
     } catch (reason) {
       if (generation !== runGeneration) return;
       turn.result.status = "failed";
       turn.result.phase = "interrupted";
       turn.result.error = errorMessage(reason);
+      await feedback.notifyError(reason, t("run.mediaPollFailed"));
     } finally {
       if (generation === runGeneration) {
         running.value = false;
@@ -550,8 +617,8 @@ export function useAiTestRunner() {
     turn.result.phase = "interrupted";
     turn.result.error =
       status === "unknown"
-        ? "媒体任务状态未知，已停止跟踪且不会自动重放"
-        : envelope.item.errorCode || "媒体生成失败";
+        ? t("run.mediaUnknown")
+        : envelope.item.errorCode || t("run.mediaFailed");
   }
 
   function clearSubmittedVisionImage(snapshot: AiTestConfiguration): void {
@@ -600,50 +667,52 @@ export function useAiTestRunner() {
     if (active?.status === "running") {
       active.status = "detached";
       active.phase = "interrupted";
-      active.error = "已停止在当前页面跟踪，远端任务仍继续执行且不会自动重放";
+      active.error = t("run.mediaDetached");
     }
     running.value = false;
   }
 
   return {
-    baseCatalog,
-    candidateCounts,
     attachComposerImage,
+    baseCatalog,
     canInvoke,
     canRestoreMedia,
     canRun,
     canStop,
+    candidateCounts,
     catalog,
+    catalogLoading,
     composer,
     configuration,
     contextTurnCount,
     currentHistory,
     definition,
     error,
-    initialize,
+    feedback,
     history,
+    initialize,
     issues,
-    loadingCatalog,
-    loadMediaContent,
     loadConversation,
-    navigationLocked,
+    loadMediaContent,
+    loadingCatalog,
     models,
+    navigationLocked,
     newChat,
     ready,
     refreshCatalog,
-    resetConfiguration,
     removeConversation,
+    resetConfiguration,
     restoreMediaTest,
     run,
     running,
     selectKind,
-    selectedKind,
     selectedEmbeddingProtocol,
+    selectedKind,
     stop,
     thinkingAvailable,
     turns,
-    updateConfiguration,
     updateComposer,
+    updateConfiguration,
   };
 }
 

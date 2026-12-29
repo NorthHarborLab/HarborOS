@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from "vue";
+import { agentFeedback } from "../agentFeedback";
+import { tAgent } from "../agentLocale";
+import { computed, nextTick, ref, watch } from "vue";
 import {
   ArrowLeft,
   Check,
@@ -169,6 +171,15 @@ function onKey(e: KeyboardEvent, close: () => void) {
     (buttons[next] ?? searchBox.value)?.focus();
   }
 }
+watch(
+  () => props.catalog?.warnings.join("、"),
+  (warnings) => {
+    if (!warnings) return;
+    const label = custom.value ? tAgent("预算", "Budget") : tAgent("暂不可用", "Unavailable");
+    void agentFeedback.tip.warning(`${label} · ${warnings}`);
+  },
+  { immediate: true },
+);
 </script>
 <template>
   <ComposerPopover label="更多对话选项" test-id="conversation-options" @open="reset">
@@ -353,9 +364,6 @@ function onKey(e: KeyboardEvent, close: () => void) {
               </div>
             </div>
           </div>
-          <p v-if="catalog?.warnings.length" role="status">
-            {{ custom ? "预算" : "暂不可用" }} · {{ catalog.warnings.join("、") }}
-          </p>
         </template>
       </div>
     </template>

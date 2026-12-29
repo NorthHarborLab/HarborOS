@@ -73,8 +73,10 @@ function probe(mode?: DesktopHostSmartSelfTestInput["mode"]) {
     w.run(async () => {
       if (mode) {
         const result = await w.api.triggerSmartSelfTest({ devicePath, mode });
-        w.notice =
+        const summary =
           devicePath + " · " + (tr(result.accepted ? "已受理" : "未受理") + " · ") + result.message;
+        if (result.accepted) void w.feedback.tip.success(summary);
+        else void w.feedback.tip.warning(summary);
       } else {
         seq++;
         overview.value = await w.api.probeSmart({ devicePath, allowWake: wake.value });
@@ -125,11 +127,11 @@ function decoded(a: Attribute) {
           }}</strong>
         </div>
       </div>
-      <div v-if="asset?.statusMessage || overview?.activeAlerts.length" class="notices">
-        {{ asset?.statusMessage }}
-        <p v-for="a in overview?.activeAlerts" :key="a.id" class="banner warn">
+      <div v-if="asset?.statusMessage || overview?.activeAlerts.length" class="strip smart-tags">
+        <span v-if="asset?.statusMessage" class="smart-status-text">{{ asset.statusMessage }}</span>
+        <span v-for="a in overview?.activeAlerts" :key="a.id" class="pill warning">
           {{ a.targetKey }} · {{ a.summary }}
-        </p>
+        </span>
       </div>
     </template>
     <div v-show="tab === 0" class="fill">

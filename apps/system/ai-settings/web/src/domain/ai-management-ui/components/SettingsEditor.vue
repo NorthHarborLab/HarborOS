@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type {
+  AppFeedbackController,
   DesktopAiModel,
   DesktopAiPrice,
   DesktopAiProvider,
@@ -21,6 +22,7 @@ import {
   validateProvider,
 } from "../definitions/settingsRules";
 import type { SettingsRow, SettingsSection } from "../definitions/types";
+import { t } from "../i18n";
 import CapabilitiesInput from "./CapabilitiesInput.vue";
 import EmbeddingPricingEditor from "./EmbeddingPricingEditor.vue";
 import ModelPricingEditor from "./ModelPricingEditor.vue";
@@ -38,34 +40,29 @@ const props = defineProps<{
   editable: boolean;
   pricingReadable: boolean;
   pricingEditable: boolean;
-  conflict: boolean;
-  feedback: string;
+  feedback: AppFeedbackController;
   providerSecretRecords: string[];
-  providerSecretRecordsError: string;
   providerSecretRecordsLoading: boolean;
 }>();
 const emit = defineEmits<{
   cancel: [];
   save: [row: SettingsRow];
-  refreshConflict: [];
   refreshProviderSecretRecords: [];
 }>();
 
 const provider = reactive<DesktopAiProvider>(providerDefaults());
 const model = reactive<DesktopAiModel>(modelDefaults());
 const initial = ref("");
-const tokenPricingValid = ref(true);
-const mediaPricingValid = ref(true);
-const embeddingPricingValid = ref(true);
-const pricingValid = computed(
-  () => tokenPricingValid.value && mediaPricingValid.value && embeddingPricingValid.value,
-);
+const mediaPricingErrors = ref<string[]>([]);
 
 const editing = computed(() => props.row !== undefined);
 const title = computed(() => {
-  const action = !props.editable && editing.value ? "查看" : editing.value ? "编辑" : "新建";
-  if (props.section === "models") return `${action}模型`;
-  return `${action}供应商`;
+  if (props.section === "models") {
+    if (!props.editable && editing.value) return t("viewModelTitle");
+    return editing.value ? t("editModelTitle") : t("createModelTitle");
+  }
+  if (!props.editable && editing.value) return t("viewProvider");
+  return editing.value ? t("editProvider") : t("createProviderTitle");
 });
 const current = computed<SettingsRow>(() => {
   if (props.section === "models") return model;
@@ -105,8 +102,12 @@ const errors = computed(() => {
     props.section === "models"
       ? validateModel(model, props.providers)
       : validateProvider(provider, !editing.value);
-  if (!editing.value && props.existingIdentities.includes(identity(current.value)))
-    messages.push("该标识已存在");
+  if (!editing.value && props.existingIdentities.includes(identity(current.value))) {
+    messages.push(t("errDuplicateIdentity"));
+  }
+  if (props.section === "models" && mediaModel.value && props.pricingReadable) {
+    messages.push(...mediaPricingErrors.value);
+  }
   return messages;
 });
 
@@ -114,25 +115,19 @@ watch(
   () => props.open,
   (open) => {
     if (!open) return;
-    tokenPricingValid.value = true;
-    mediaPricingValid.value = true;
-    embeddingPricingValid.value = true;
+    mediaPricingErrors.value = [];
     if (props.section === "models") {
       copy(model, (props.row as DesktopAiModel) ?? modelDefaults());
       if (!props.row) changeModelProvider();
-    } else copy(provider, (props.row as DesktopAiProvider) ?? providerDefaults());
+    } else {
+      copy(provider, (props.row as DesktopAiProvider) ?? providerDefaults());
+    }
     initial.value = JSON.stringify(current.value);
   },
   { immediate: true },
 );
 watch(mediaModel, (enabled) => {
-  if (!enabled) mediaPricingValid.value = true;
-});
-watch(embeddingModel, (enabled) => {
-  if (!enabled) embeddingPricingValid.value = true;
-});
-watch(speechModel, (enabled) => {
-  if (enabled) tokenPricingValid.value = true;
+  if (!enabled) mediaPricingErrors.value = [];
 });
 
 function changeProviderProtocol(): void {
@@ -209,16 +204,18 @@ function copy<T extends object>(target: T, value: T): void {
 }
 
 function reset(): void {
-  tokenPricingValid.value = true;
-  mediaPricingValid.value = true;
-  embeddingPricingValid.value = true;
+  mediaPricingErrors.value = [];
   const value = JSON.parse(initial.value) as SettingsRow;
   if (props.section === "models") copy(model, value as DesktopAiModel);
   else copy(provider, value as DesktopAiProvider);
 }
 
-function submit(): void {
-  if (errors.value.length > 0 || !pricingValid.value) return;
+async function submit(): Promise<void> {
+  if (!props.editable) return;
+  if (errors.value.length > 0) {
+    await props.feedback.tip.error(errors.value[0]!);
+    return;
+  }
   const value = JSON.parse(JSON.stringify(current.value)) as SettingsRow;
   if ("code" in value) Reflect.deleteProperty(value, "apiKey");
   if ("id" in value && mediaPricingKinds(value.capabilities).length === 0) delete value.pricing;
@@ -302,30 +299,19 @@ function addPrice(): void {
   <FormModal
     :open="open"
     :busy="saving"
+    :busy-text="t('processingBusy')"
     :title="title"
+    :confirm-text="t('saveAction')"
     :show-reset="editable"
-    :confirm-disabled="!editable || errors.length > 0 || !pricingValid"
+    :confirm-disabled="!editable"
     @cancel="emit('cancel')"
     @reset="reset"
     @confirm="submit"
   >
-    <div v-if="conflict" class="conflict-banner" role="alert">
-      <div>
-        <strong>配置已被其他管理员更新</strong>
-        <span>当前草稿仍然保留。刷新最新版本并检查差异后，可以再次保存</span>
-      </div>
-      <button class="button" type="button" :disabled="saving" @click="emit('refreshConflict')">
-        刷新最新版本
-      </button>
-    </div>
-    <div v-else-if="feedback" class="save-feedback" role="alert">
-      {{ feedback }}
-    </div>
-
     <fieldset class="editor-fields" :disabled="!editable">
       <div v-if="section === 'providers'" class="form-grid desktop-form-grid">
         <label class="field">
-          <span>供应商代码</span>
+          <span>{{ t("fieldProviderCode") }}</span>
           <input
             v-model.trim="provider.code"
             name="code"
@@ -333,54 +319,48 @@ function addPrice(): void {
             autocomplete="off"
             required
           />
-          <small>创建后不可更改，用于模型归属与引用</small>
+          <small>{{ t("providerCodeHint") }}</small>
         </label>
         <label class="field">
-          <span>显示名称</span>
+          <span>{{ t("fieldDisplayName") }}</span>
           <input
             v-model.trim="provider.displayName"
             name="displayName"
             autocomplete="off"
-            placeholder="例如：OpenAI 主账号"
+            :placeholder="t('providerDisplayNamePlaceholder')"
           />
         </label>
         <label class="field wide desktop-form-field-full">
-          <span>基础地址</span>
+          <span>{{ t("fieldBaseUrl") }}</span>
           <input v-model.trim="provider.baseUrl" name="baseUrl" type="url" required />
-          <small v-if="provider.protocol === 'ark'"
-            >火山方舟使用 https://ark.cn-beijing.volces.com/</small
-          >
-          <small v-else-if="provider.protocol === 'dashscope'">
-            阿里云百炼使用 https://dashscope.aliyuncs.com/ 或国际站地址
-          </small>
-          <small v-else-if="speechProvider"
-            >火山语音使用 https://openspeech.bytedance.com/，密钥需已开通对应语音资源</small
-          >
-          <small v-else>
-            填写包含 API 基础路径的地址，例如 https://api.openai.com/v1；系统会追加调用路径
-          </small>
+          <small v-if="provider.protocol === 'ark'">{{ t("baseUrlHintArk") }}</small>
+          <small v-else-if="provider.protocol === 'dashscope'">{{
+            t("baseUrlHintDashscope")
+          }}</small>
+          <small v-else-if="speechProvider">{{ t("baseUrlHintSpeech") }}</small>
+          <small v-else>{{ t("baseUrlHintDefault") }}</small>
         </label>
         <label class="field">
-          <span>协议</span>
+          <span>{{ t("fieldProtocol") }}</span>
           <select v-model="provider.protocol" name="protocol" @change="changeProviderProtocol">
-            <option value="openai-compatible">OpenAI 兼容</option>
-            <option value="ark">火山方舟</option>
-            <option value="dashscope">阿里云百炼</option>
-            <option value="volcengine-speech">火山语音</option>
+            <option value="openai-compatible">{{ t("protocolOpenAi") }}</option>
+            <option value="ark">{{ t("protocolArk") }}</option>
+            <option value="dashscope">{{ t("protocolDashscope") }}</option>
+            <option value="volcengine-speech">{{ t("protocolSpeech") }}</option>
           </select>
         </label>
         <div class="field secret-record-field">
-          <span>API Key 密钥记录</span>
+          <span>{{ t("fieldSecretRecord") }}</span>
           <div class="secret-record-control">
             <select
               v-model="provider.secretReference"
               name="secretReference"
-              aria-label="API Key 密钥记录"
+              :aria-label="t('fieldSecretRecord')"
               :disabled="providerSecretRecordsLoading"
               required
             >
               <option v-if="!provider.secretReference" disabled :value="null">
-                请选择密钥记录
+                {{ t("selectSecretRecordPlaceholder") }}
               </option>
               <option v-for="path in selectableSecretRecords" :key="path" :value="path">
                 {{ path }}
@@ -390,27 +370,24 @@ function addPrice(): void {
               class="button secret-record-refresh"
               type="button"
               :disabled="providerSecretRecordsLoading || saving"
-              aria-label="刷新 API Key 密钥记录"
+              :aria-label="t('refreshSecretRecordAria')"
               @click="emit('refreshProviderSecretRecords')"
             >
               <RefreshCw :size="14" :class="{ spinning: providerSecretRecordsLoading }" />
-              {{ providerSecretRecordsLoading ? "加载中" : "刷新" }}
+              {{ providerSecretRecordsLoading ? t("loadingShort") : t("refresh") }}
             </button>
           </div>
-          <small>在“密钥管理 → 服务密钥”中创建记录并填写固定字段 apiKey，再返回此处刷新</small>
+          <small>{{ t("secretRecordHint") }}</small>
           <small
             v-if="
               provider.secretReference && !providerSecretRecords.includes(provider.secretReference)
             "
           >
-            当前引用不在最新目录中，本次不修改即可继续保留
-          </small>
-          <small v-if="providerSecretRecordsError" class="form-error" role="alert">
-            密钥记录加载失败：{{ providerSecretRecordsError }}，请稍后刷新重试
+            {{ t("secretRecordMissingNotice") }}
           </small>
         </div>
         <label class="field">
-          <span>请求超时（秒）</span>
+          <span>{{ t("fieldTimeoutSeconds") }}</span>
           <input
             v-model.number="provider.timeoutSeconds"
             name="timeoutSeconds"
@@ -419,10 +396,10 @@ function addPrice(): void {
             max="240"
             :disabled="speechProvider"
           />
-          <small v-if="speechProvider">语音合成当前使用固定 120 秒超时</small>
+          <small v-if="speechProvider">{{ t("speechFixedTimeoutHint") }}</small>
         </label>
         <label v-if="!speechProvider" class="field">
-          <span>Data Image 上限（字节）</span>
+          <span>{{ t("fieldMaxDataImageBytes") }}</span>
           <input
             v-model.number="provider.maxDataImageBytes"
             name="maxDataImageBytes"
@@ -432,33 +409,29 @@ function addPrice(): void {
           />
         </label>
         <div class="field switch-field">
-          <span>运行状态</span>
-          <label
-            ><input
-              v-model="provider.enabled"
-              name="enabled"
-              class="switch"
-              type="checkbox"
-            />启用供应商</label
-          >
+          <span>{{ t("fieldRuntimeStatus") }}</span>
+          <label>
+            <input v-model="provider.enabled" name="enabled" class="switch" type="checkbox" />
+            {{ t("enableProviderLabel") }}
+          </label>
         </div>
         <div v-if="!speechProvider" class="field switch-field">
-          <span>测试端点</span>
+          <span>{{ t("fieldTestEndpoint") }}</span>
           <label>
             <input
               v-model="provider.allowInsecureHttp"
               name="allowInsecureHttp"
               class="switch"
               type="checkbox"
-            />允许受控 HTTP
+            />{{ t("allowInsecureHttpLabel") }}
           </label>
-          <small>仍受服务端全局安全开关限制</small>
+          <small>{{ t("allowInsecureHttpHint") }}</small>
         </div>
       </div>
 
       <div v-else class="form-grid desktop-form-grid">
         <label class="field">
-          <span>逻辑模型 ID</span>
+          <span>{{ t("fieldModelId") }}</span>
           <input
             v-model.trim="model.id"
             name="id"
@@ -466,12 +439,12 @@ function addPrice(): void {
             autocomplete="off"
             required
           />
-          <small>调用方与测试台引用的稳定标识，创建后不可更改</small>
+          <small>{{ t("modelIdHint") }}</small>
         </label>
         <label class="field">
-          <span>所属供应商</span>
+          <span>{{ t("fieldModelProvider") }}</span>
           <select v-model="model.provider" name="provider" required @change="changeModelProvider">
-            <option disabled value="">选择已接入供应商</option>
+            <option disabled value="">{{ t("selectProviderOption") }}</option>
             <option v-if="missingSelectedProvider" :value="model.provider">
               {{ model.provider }}
             </option>
@@ -481,43 +454,43 @@ function addPrice(): void {
           </select>
         </label>
         <label class="field">
-          <span>上游模型 ID</span>
+          <span>{{ t("fieldUpstreamModel") }}</span>
           <input v-model.trim="model.upstreamModel" name="upstreamModel" maxlength="200" required />
-          <small v-if="speechModel">语音资源标识，当前支持 seed-tts-2.0</small>
-          <small v-else>发送给供应商接口的真实模型标识</small>
+          <small v-if="speechModel">{{ t("upstreamSpeechHint") }}</small>
+          <small v-else>{{ t("upstreamDefaultHint") }}</small>
         </label>
         <label v-if="!speechModel" class="field">
-          <span>输出上限参数</span>
+          <span>{{ t("fieldMaxOutputTokenParam") }}</span>
           <select v-model="maxOutputTokenParameter" name="maxOutputTokenParameter">
-            <option value="max_tokens">标准兼容（max_tokens）</option>
-            <option value="max_completion_tokens">新版 OpenAI（max_completion_tokens）</option>
+            <option value="max_tokens">{{ t("maxTokensStandardOption") }}</option>
+            <option value="max_completion_tokens">{{ t("maxCompletionTokensOption") }}</option>
           </select>
-          <small>用于兼容供应商 API 限制输出 Token；默认使用新版 OpenAI 参数</small>
+          <small>{{ t("maxOutputTokenParamHint") }}</small>
         </label>
         <div class="field wide desktop-form-field-full">
-          <span>模型能力</span>
+          <span>{{ t("fieldModelCapabilities") }}</span>
           <CapabilitiesInput v-model="model.capabilities" :disabled="speechModel" />
         </div>
         <label v-if="embeddingModel && selectedProviderProtocol === 'ark'" class="field">
-          <span>向量接口协议</span>
+          <span>{{ t("fieldEmbeddingProtocol") }}</span>
           <select
             v-model="embeddingProtocol"
             name="embeddingProtocol"
             data-testid="embedding-protocol"
           >
-            <option value="">兼容多模态（旧配置）</option>
-            <option value="ark-text">方舟文本向量（/api/v3/embeddings）</option>
-            <option value="ark-multimodal">方舟多模态向量</option>
+            <option value="">{{ t("embeddingProtocolCompat") }}</option>
+            <option value="ark-text">{{ t("embeddingProtocolArkText") }}</option>
+            <option value="ark-multimodal">{{ t("embeddingProtocolArkMultimodal") }}</option>
           </select>
-          <small>文本协议仅接受纯文本，不发送维度、指令、稀疏或多向量参数</small>
+          <small>{{ t("embeddingProtocolArkHint") }}</small>
         </label>
         <div v-else-if="embeddingModel" class="field">
-          <span>向量接口协议</span>
-          <input value="OpenAI 标准文本向量（/embeddings）" readonly />
-          <small>固定调用标准 OpenAI /embeddings 文本向量接口并按模型原生维度返回</small>
+          <span>{{ t("fieldEmbeddingProtocol") }}</span>
+          <input :value="t('embeddingProtocolOpenAiValue')" readonly />
+          <small>{{ t("embeddingProtocolOpenAiHint") }}</small>
         </div>
         <label class="field">
-          <span>每身份最大并发</span>
+          <span>{{ t("fieldMaxConcurrent") }}</span>
           <input
             v-model.number="model.maxConcurrent"
             name="maxConcurrent"
@@ -525,10 +498,10 @@ function addPrice(): void {
             min="1"
             max="1000"
           />
-          <small>每个调用身份单独计算并发分区</small>
+          <small>{{ t("maxConcurrentHint") }}</small>
         </label>
         <label class="field">
-          <span>每身份每分钟请求</span>
+          <span>{{ t("fieldRpm") }}</span>
           <input
             v-model.number="model.requestsPerMinute"
             name="requestsPerMinute"
@@ -536,18 +509,14 @@ function addPrice(): void {
             min="1"
             max="100000"
           />
-          <small>每个调用身份单独计算 RPM 分区</small>
+          <small>{{ t("rpmHint") }}</small>
         </label>
         <div class="field switch-field">
-          <span>运行状态</span>
-          <label
-            ><input
-              v-model="model.enabled"
-              name="modelEnabled"
-              class="switch"
-              type="checkbox"
-            />启用模型</label
-          >
+          <span>{{ t("fieldRuntimeStatus") }}</span>
+          <label>
+            <input v-model="model.enabled" name="modelEnabled" class="switch" type="checkbox" />
+            {{ t("enableModelLabel") }}
+          </label>
         </div>
         <TokenPricingEditor
           v-if="pricingReadable && !speechModel"
@@ -559,7 +528,6 @@ function addPrice(): void {
           @patch-schedule="patchTokenPricingSchedule"
           @patch-tiers="patchTokenPricingTiers"
           @mode="changeTokenPricingMode"
-          @valid="tokenPricingValid = $event"
         />
         <SpeechSettingsEditor
           v-if="speechModel"
@@ -575,7 +543,6 @@ function addPrice(): void {
           :disabled="!pricingEditable"
           @toggle="toggleEmbeddingPricing"
           @patch="patchEmbeddingPricing"
-          @valid="embeddingPricingValid = $event"
         />
         <ModelPricingEditor
           v-if="mediaModel && pricingReadable"
@@ -584,16 +551,13 @@ function addPrice(): void {
           :kinds="modelMediaPricingKinds"
           :protocol="selectedProviderProtocol"
           :disabled="!pricingEditable"
+          :feedback="feedback"
           @add="addPrice"
           @patch="patchPrice"
           @remove="model.pricing?.splice($event, 1)"
-          @valid="mediaPricingValid = $event"
+          @errors="mediaPricingErrors = $event"
         />
       </div>
-
-      <ul v-if="editable && errors.length" class="validation-summary" role="alert">
-        <li v-for="message in errors" :key="message">{{ message }}</li>
-      </ul>
     </fieldset>
   </FormModal>
 </template>

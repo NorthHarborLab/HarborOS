@@ -1,8 +1,12 @@
-import type {
-  DesktopHostDockerContainerItem,
-  DesktopHostDockerStreamJob,
-  DesktopSudoStatus,
+import {
+  useAppFeedback,
+  useAppLoading,
+  type DesktopHostDockerContainerItem,
+  type DesktopHostDockerStreamJob,
+  type DesktopSudoStatus,
 } from "@harbor/desktop-sdk";
+import { DOCKER_SECTIONS } from "./host-docker/definitions/constants";
+import { locale } from "./host-docker/i18n";
 import { containerUsage } from "./host-docker/overview";
 import { containerTree, projectContainers } from "./host-docker/stackProjects";
 import { describe, expect, it, vi } from "vitest";
@@ -538,5 +542,84 @@ describe("容器树与资源采样", () => {
     ).toBeNull();
     expect(containerUsage([]).cpu).toBe(0);
     expect(containerUsage().memory).toBeNull();
+  });
+});
+
+describe("AppSidebarLayout 导航配置与宿主级反馈加载集成", () => {
+  it("为全部 7 个侧边导航分区提供语义化 lucide:* 图标与中英双语文案", () => {
+    expect(DOCKER_SECTIONS.map((item) => [item.id, item.icon])).toEqual([
+      ["overview", "lucide:layout-dashboard"],
+      ["stacks", "lucide:layers"],
+      ["containers", "lucide:box"],
+      ["images", "lucide:hard-drive"],
+      ["registry", "lucide:globe"],
+      ["networks-volumes", "lucide:network"],
+      ["logs", "lucide:scroll-text"],
+    ]);
+
+    expect(DOCKER_SECTIONS.map((item) => item.label)).toEqual([
+      "总览",
+      "项目",
+      "容器",
+      "映像",
+      "镜像仓库",
+      "网络",
+      "日志",
+    ]);
+
+    try {
+      locale.value = "en-US";
+      expect(DOCKER_SECTIONS.map((item) => item.label)).toEqual([
+        "Overview",
+        "Projects",
+        "Containers",
+        "Image",
+        "Registry",
+        "Networks",
+        "Logs",
+      ]);
+    } finally {
+      locale.value = "zh-CN";
+    }
+  });
+
+  it("通过 useAppFeedback 与 useAppLoading 转发宿主级提示并执行防闪烁引用计数", async () => {
+    const tipError = vi.fn().mockResolvedValue(undefined);
+    const tipSuccess = vi.fn().mockResolvedValue(undefined);
+    const feedback = useAppFeedback({
+      tip: {
+        show: vi.fn(),
+        info: vi.fn(),
+        success: tipSuccess,
+        warning: vi.fn(),
+        error: tipError,
+        failed: vi.fn(),
+      },
+      message: {
+        show: vi.fn(),
+        info: vi.fn(),
+        success: vi.fn(),
+        warning: vi.fn(),
+        error: vi.fn(),
+        failed: vi.fn(),
+        question: vi.fn(),
+        confirm: vi.fn(),
+      },
+    });
+
+    await feedback.tip.success("已开启短时 Sudo 管理员提权");
+    await feedback.notifyError(new Error("Docker 引擎不可用"), "读取失败");
+    expect(tipSuccess).toHaveBeenCalledWith("已开启短时 Sudo 管理员提权");
+    expect(tipError).toHaveBeenCalledWith("Docker 引擎不可用");
+
+    const loading = useAppLoading({ delayMs: 100 });
+    expect(loading.isLoading.value).toBe(false);
+    const result = await loading.withLoading(async () => {
+      expect(loading.isLoading.value).toBe(true);
+      return 42;
+    });
+    expect(result).toBe(42);
+    expect(loading.isLoading.value).toBe(false);
+    expect(loading.visible.value).toBe(false);
   });
 });

@@ -31,7 +31,7 @@ pnpm --version
 | `sdk/Harbor.AppSdk` | 对外应用后端 SDK 与 `manifest.json` 契约 | **零内核实现引用**，打包导出至 `.artifacts/sdk/nuget/` |
 | `sdk/Harbor.Packager` | `.hpkg` 脚手架、开发会话与 ECDSA P-256 / SHA-256 签名打包工具 | Native AOT 独立 CLI |
 | `apps/system/` | 22 项受保护系统 `.hpkg` 软件包源码与 `build-system-hpkgs.sh` | **禁止**加入 `HarborOS.slnx` 与 `web/pnpm-workspace.yaml` |
-| `apps/harbor-*` | 8 项独立全栈 `.hpkg` 应用（`harbor-code`、`harbor-docker`、`harbor-db`、`harbor-apiman`、`harbor-devkit`、`harbor-ladder`、`harbor-agent`、`harbor-photos`） | **禁止** `<ProjectReference>` 引用 `kernel/*` 或 `sdk/*` |
+| `apps/harbor-*` | 9 款[独立应用](../README.md#内置套件与官方-hpkg-生态)，含 [Harbor Browser](../apps/harbor-browser/README.md) | **禁止** `<ProjectReference>` 引用 `kernel/*` 或 `sdk/*` |
 | `web/apps/shell` | Vue 3 桌面外壳、开始菜单、窗口管理与系统设置 | pnpm 工作区 |
 | `web/packages/` | `ui`、`sdk`、`module-sdk`、`contracts`、`core`、`storage` | pnpm 工作区 |
 | `tests/Harbor.Kernel.Tests` | 内核与基础库单元测试 | `IsTestProject=true` |
@@ -196,7 +196,7 @@ Forge 检查归档路径、链接、部分源码引用、能力差异和适用�
 | 浏览器能力 | 非安全上下文风险 | 强制替代方案 |
 | --- | --- | --- |
 | 剪贴板写入 | `navigator.clipboard.writeText` 为 `undefined` 或抛错 | 使用带 `document.execCommand("copy")` 兜底的封装 |
-| UUID 生成 | `crypto.randomUUID()` 不存在 | Shell 使用 `@desktop/core` 兼容生成器，独立应用通过 `@harbor/desktop-sdk` 公开封装接入，缺失时先补 SDK |
+| UUID 生成 | `crypto.randomUUID()` 不存在 | Shell 从 `@desktop/core`、独立应用从 `@harbor/desktop-sdk` 调用 `createFallbackUuid()`。避免把封装函数安装为同名全局方法，否则会递归调用自身 |
 | 客户端存储 | OPFS SQLite 不可用 | 自动平滑降级至 IndexedDB / 内存缓存并实时同步内核 |
 | 鉴权与 Cookie | `Secure` Cookie 不发送、WebAuthn 不可用 | 纯 HTTP 不附加 `Secure`，平滑回退密码 + TOTP |
 

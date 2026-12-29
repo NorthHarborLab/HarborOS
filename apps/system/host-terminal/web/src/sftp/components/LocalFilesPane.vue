@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+import { operationMessage } from "../../operationMessages";
 import {
   ArrowUp,
   ArrowUpRight,
@@ -53,7 +54,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  notify: [message: string, kind?: "success" | "error"];
+  notify: [message: string, kind?: "success" | "error" | "warning" | "info"];
   "update:currentPath": [nextPath: string];
   "upload-paths": [localPaths: string[]];
   "reveal-local": [path: string];
@@ -65,7 +66,6 @@ const pathInputDraft = ref(props.currentPath);
 const searchDraft = ref("");
 const appliedSearch = ref("");
 const showHidden = ref(false);
-const blockedReason = ref<string | null>(null);
 const selectedPaths = ref<string[]>([]);
 
 const manualSourceDraft = ref("");
@@ -148,7 +148,6 @@ const [LocalGrid, gridApi] = useVbenVxeGrid<LocalPaneRow>({
         query: async ({ sort, sorts }) => {
           selectedPaths.value = [];
           if (!props.canReadLocalFiles) {
-            blockedReason.value = null;
             const keyword = appliedSearch.value.toLowerCase();
             const filtered = keyword
               ? manualStagedRows.value.filter(
@@ -178,7 +177,13 @@ const [LocalGrid, gridApi] = useVbenVxeGrid<LocalPaneRow>({
             if (firstPage.currentPath && firstPage.currentPath !== props.currentPath) {
               emit("update:currentPath", firstPage.currentPath);
             }
-            blockedReason.value = firstPage.blockedReason;
+            if (firstPage.blockedReason) {
+              emit(
+                "notify",
+                operationMessage("localPathRestricted", firstPage.blockedReason),
+                "warning",
+              );
+            }
 
             const collected = [...firstPage.items];
             let nextPage = 2;
@@ -211,7 +216,7 @@ const [LocalGrid, gridApi] = useVbenVxeGrid<LocalPaneRow>({
                 page: { total: manualStagedRows.value.length },
               };
             }
-            emit("notify", errorMessage(error, "读取本机目录列表失败"), "error");
+            emit("notify", errorMessage(error, operationMessage("localListLoadFailed")), "error");
             return {
               result: [],
               page: { total: 0 },
@@ -300,10 +305,13 @@ function stageManualLocalPath(uploadImmediately: boolean): void {
   const check = validateAbsolutePosixPath(manualSourceDraft.value, "待上传本机绝对路径");
   if (!check.ok) {
     manualValidationError.value = check.reason;
+    emit("notify", check.reason, "warning");
     return;
   }
   if (check.path === "/") {
-    manualValidationError.value = "不支持直接将本机根目录 / 整体上传";
+    const message = operationMessage("localRootUploadBlocked");
+    manualValidationError.value = message;
+    emit("notify", message, "warning");
     return;
   }
   manualValidationError.value = "";
@@ -572,13 +580,9 @@ function handlePaneDrop(event: DragEvent): void {
           <span>上传 -&gt;</span>
         </button>
       </form>
-      <p v-if="manualValidationError" class="rf-field-error" role="alert">
+      <p v-if="manualValidationError" class="rf-field-error">
         {{ manualValidationError }}
       </p>
-    </div>
-
-    <div v-else-if="blockedReason" class="rf-pane-notice" data-tone="warning" role="status">
-      当前本机路径受安全策略限制：{{ blockedReason }}
     </div>
 
     <div class="rf-grid-wrap">

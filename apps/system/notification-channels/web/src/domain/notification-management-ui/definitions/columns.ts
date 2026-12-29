@@ -3,56 +3,87 @@ import type {
   DesktopNotificationLevelPolicy as Policy,
 } from "@harbor/desktop-sdk";
 import type { VxeTableGridOptions } from "@harbor/desktop-sdk/ui/grid";
+import { t } from "../i18n";
+
 type Columns<T extends object> = NonNullable<VxeTableGridOptions<T>["columns"]>;
-const actions = {
-  title: "操作",
-  fixed: "right",
-  width: 136,
-  slots: { default: "actions" },
-} as const;
-const enabled = {
-  field: "isEnabled",
-  title: "启用状态",
-  width: 108,
-  slots: { default: "enabled" },
-} as const;
-const updated = {
-  field: "updatedAt",
-  title: "更新时间",
-  minWidth: 170,
-  slots: { default: "updated" },
-} as const;
+
 export function channelColumns(fields: Set<keyof Channel>, canAct: boolean): Columns<Channel> {
   const columns: Columns<Channel> = [
     {
       field: fields.has("name") ? "name" : "id",
-      title: "渠道名称",
+      title: t("colChannelName"),
       minWidth: 160,
       slots: { default: "name" },
     },
   ];
-  if (fields.has("adapterCode"))
-    columns.push({ field: "adapterCode", title: "适配器", minWidth: 120 });
-  if (fields.has("isEnabled")) columns.push(enabled);
-  if (fields.has("hasSecret"))
+  if (fields.has("adapterCode")) {
+    columns.push({ field: "adapterCode", title: t("colAdapter"), minWidth: 120 });
+  }
+  if (fields.has("isEnabled")) {
+    columns.push({
+      field: "isEnabled",
+      title: t("colStatus"),
+      width: 108,
+      slots: { default: "enabled" },
+    });
+  }
+  if (fields.has("hasSecret")) {
     columns.push({
       field: "hasSecret",
-      title: "密钥绑定",
+      title: t("colSecretBinding"),
       width: 108,
       slots: { default: "secret" },
     });
-  if (fields.has("updatedAt")) columns.push(updated);
-  if (canAct) columns.push(actions);
+  }
+  if (fields.has("updatedAt")) {
+    columns.push({
+      field: "updatedAt",
+      title: t("colUpdatedAt"),
+      minWidth: 170,
+      slots: { default: "updated" },
+    });
+  }
+  if (canAct) {
+    columns.push({
+      title: t("colActions"),
+      fixed: "right",
+      width: 136,
+      slots: { default: "actions" },
+    });
+  }
   return columns;
 }
+
 export function policyColumns(canEdit: boolean): Columns<Policy> {
   const columns: Columns<Policy> = [
-    { field: "name", title: "通知级别", minWidth: 128 },
-    { field: "level", title: "级别标识", width: 108, slots: { default: "level" } },
-    enabled,
-    { field: "targetAccountIds", title: "目标用户", minWidth: 176, slots: { default: "targets" } },
-    updated,
+    { field: "name", title: t("colSeverityLevel"), minWidth: 128 },
+    { field: "level", title: t("colLevelKey"), width: 108, slots: { default: "level" } },
+    {
+      field: "isEnabled",
+      title: t("colStatus"),
+      width: 108,
+      slots: { default: "enabled" },
+    },
+    {
+      field: "targetAccountIds",
+      title: t("colTargetUsers"),
+      minWidth: 176,
+      slots: { default: "targets" },
+    },
+    {
+      field: "updatedAt",
+      title: t("colUpdatedAt"),
+      minWidth: 170,
+      slots: { default: "updated" },
+    },
   ];
-  if (canEdit) columns.push(actions);
+  if (canEdit) {
+    columns.push({
+      title: t("colActions"),
+      fixed: "right",
+      width: 136,
+      slots: { default: "actions" },
+    });
+  }
   return columns;
 }

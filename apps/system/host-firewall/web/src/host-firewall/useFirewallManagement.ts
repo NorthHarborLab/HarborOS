@@ -1,6 +1,7 @@
 import { operationMessage } from "../operationMessages";
 import {
-  createDesktopClient,
+  useAppLoading,
+  useHarborDesktop,
   type DesktopHostFirewallPolicy,
   type DesktopHostFirewallPreviewResult,
   type DesktopHostFirewallState,
@@ -8,7 +9,6 @@ import {
   type DesktopPrefillFirewallPortIntent,
   type DesktopSudoStatus,
 } from "@harbor/desktop-sdk";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
 import { computed, ref, watch } from "vue";
 import {
   clearCachedRollbackToken,
@@ -59,8 +59,10 @@ import type {
 } from "./definitions/types";
 
 export function useFirewallManagement() {
-  const client = createDesktopClient();
-  const theme = bindModuleTheme(client);
+  const { client, feedback, readyPromise } = useHarborDesktop({
+    onWindowOpened: (params) => handleIncomingWindowParams(params),
+  });
+  const appLoading = useAppLoading({ delayMs: 100 });
 
   const ready = ref(false);
   const loadingState = ref(false);
@@ -81,21 +83,12 @@ export function useFirewallManagement() {
   const sudoStatus = ref<DesktopSudoStatus>();
   const nowMs = ref(Date.now());
 
-  // Toast feedback
-  const toast = ref<{ id: number; type: "success" | "error"; message: string } | undefined>();
-  let toastSeq = 0;
-  let toastTimer: number | undefined;
-
   function notify(message: string, kind: "success" | "error" = "success"): void {
-    toast.value = { id: ++toastSeq, type: kind, message };
-    if (toastTimer !== undefined) window.clearTimeout(toastTimer);
-    toastTimer = window.setTimeout(() => {
-      toast.value = undefined;
-    }, 4_500);
-  }
-
-  function dismissToast(): void {
-    toast.value = undefined;
+    if (kind === "error") {
+      void feedback.tip.error(message);
+    } else {
+      void feedback.tip.success(message);
+    }
   }
 
   // Rule Editor Modal state
@@ -126,7 +119,6 @@ export function useFirewallManagement() {
   let countdownTicker: number | undefined;
   let expiryRefreshTimer: number | undefined;
   let stopPermissionWatch: (() => void) | undefined;
-  let stopWindowOpened: (() => void) | undefined;
   let pendingPrefillIntent: DesktopPrefillFirewallPortIntent | null = null;
 
   const sudoRemainingSeconds = computed(() =>
@@ -298,7 +290,7 @@ export function useFirewallManagement() {
       syncStateFromServer(state);
       return true;
     } catch (error) {
-      notify(errorMessage(error, "读取宿主机 iptables 防火墙状态失败"), "error");
+      void feedback.notifyError(error, operationMessage("loadStateFailed"));
       return false;
     } finally {
       loadingState.value = false;
@@ -477,8 +469,8 @@ export function useFirewallManagement() {
     editingRule.value = undefined;
     notify(
       editorCreating.value
-        ? `已在 ${targetChain} 链生成规则草稿：${built.humanSummary}`
-        : `已更新 ${targetChain} 链规则草稿：${built.humanSummary}`,
+        ? operationMessage("ruleDraftCreated", targetChain, built.humanSummary)
+        : operationMessage("ruleDraftUpdated", targetChain, built.humanSummary),
     );
     return { saved: true, targetChain };
   }
@@ -511,7 +503,8 @@ export function useFirewallManagement() {
       previewResult.value = await client.hostFirewall.preview(mutation);
     } catch (error) {
       previewResult.value = undefined;
-      previewError.value = errorMessage(error, "防火墙规则编译与防自锁死预检失败");
+      previewError.value = errorMessage(error, operationMessage("previewFailed"));
+      void feedback.notifyError(error, operationMessage("previewFailed"));
     } finally {
       previewLoading.value = false;
     }
@@ -537,9 +530,8 @@ export function useFirewallManagement() {
         isCurrentlyElevated: () => isSudoElevated.value,
         requestElevation: (reason) => client.sudo.requestElevation(reason),
         onElevated: applySudoStatus,
-        reason: "应用宿主机 iptables 防火墙规则并启动 30 秒防锁死保护",
+        reason: operationMessage("elevateApplyReason"),
         operation: async () => {
-          // A paused graph cannot detect concurrent rule changes during the Sudo prompt.
           const current = await client.hostFirewall.state();
           if (
             !serverState.value ||
@@ -550,7 +542,7 @@ export function useFirewallManagement() {
             current.pendingRollback.active ||
             !sameConfiguration(serverState.value.chains, current.chains)
           ) {
-            throw new Error("宿主机状态已变化，请刷新后重新核对规则");
+            throw new Error(operationMessage("hostStateChanged"));
           }
           return client.hostFirewall.apply(mutation);
         },
@@ -559,7 +551,6 @@ export function useFirewallManagement() {
       saveCachedRollbackToken(result.rollbackToken, result.expiresAt);
       previewModalOpen.value = false;
 
-      // Sync state from apply response without prematurely closing countdown
       serverState.value = result.state;
       const normalized = normalizeStateToDraftChains(result.state);
       baselineChains.value = cloneDraftChains(normalized);
@@ -570,7 +561,7 @@ export function useFirewallManagement() {
       return true;
     } catch (error) {
       if (!isUserCancelledError(error)) {
-        notify(errorMessage(error, "应用防火墙规则失败"), "error");
+        void feedback.notifyError(error, operationMessage("applyFailed"));
       }
       return false;
     } finally {
@@ -587,7 +578,7 @@ export function useFirewallManagement() {
         isCurrentlyElevated: () => isSudoElevated.value,
         requestElevation: (reason) => client.sudo.requestElevation(reason),
         onElevated: applySudoStatus,
-        reason: "确认保留新生效的宿主机 iptables 防火墙规则",
+        reason: operationMessage("elevateConfirmReason"),
         operation: () => client.hostFirewall.confirm(token),
       });
 
@@ -603,7 +594,7 @@ export function useFirewallManagement() {
       return true;
     } catch (error) {
       if (!isUserCancelledError(error)) {
-        notify(errorMessage(error, "确认保留新防火墙规则失败"), "error");
+        void feedback.notifyError(error, operationMessage("confirmFailed"));
       }
       return false;
     } finally {
@@ -620,7 +611,7 @@ export function useFirewallManagement() {
         isCurrentlyElevated: () => isSudoElevated.value,
         requestElevation: (reason) => client.sudo.requestElevation(reason),
         onElevated: applySudoStatus,
-        reason: "立即回滚宿主机 iptables 防火墙至上一份安全快照",
+        reason: operationMessage("elevateRollbackReason"),
         operation: () => client.hostFirewall.rollback(token),
       });
 
@@ -636,7 +627,7 @@ export function useFirewallManagement() {
       return true;
     } catch (error) {
       if (!isUserCancelledError(error)) {
-        notify(errorMessage(error, "立即回滚防火墙规则失败"), "error");
+        void feedback.notifyError(error, operationMessage("rollbackFailed"));
       }
       return false;
     } finally {
@@ -648,12 +639,12 @@ export function useFirewallManagement() {
     if (sudoBusy.value) return;
     sudoBusy.value = true;
     try {
-      const next = await client.sudo.requestElevation("管理宿主机 iptables 防火墙规则");
+      const next = await client.sudo.requestElevation(operationMessage("elevateManualReason"));
       applySudoStatus(next);
       notify(operationMessage("elevated"));
     } catch (error) {
       if (!isUserCancelledError(error)) {
-        notify(errorMessage(error, "Sudo 提权失败"), "error");
+        void feedback.notifyError(error, operationMessage("elevateFailed"));
       }
     } finally {
       sudoBusy.value = false;
@@ -668,13 +659,14 @@ export function useFirewallManagement() {
       applySudoStatus(next);
       notify(operationMessage("dropped"));
     } catch (error) {
-      notify(errorMessage(error, "退出 Sudo 提权失败"), "error");
+      void feedback.notifyError(error, operationMessage("revokeSudoFailed"));
     } finally {
       sudoBusy.value = false;
     }
   }
 
   async function initialize(): Promise<void> {
+    const release = appLoading.start(operationMessage("connecting"));
     stopPermissionWatch = client.on("permissions-changed", () => {
       void refreshPermissions().catch(() => {
         canRead.value = false;
@@ -685,12 +677,8 @@ export function useFirewallManagement() {
         notify(operationMessage("refreshFailed"), "error");
       });
     });
-    stopWindowOpened = client.onWindowOpened((params) => {
-      handleIncomingWindowParams(params);
-    });
     try {
-      const context = await client.ready();
-      theme.initialize(context);
+      const context = await readyPromise;
       await Promise.all([refreshPermissions(), refreshSudoStatus()]);
       if (canRead.value) {
         await refreshFromServer();
@@ -703,22 +691,24 @@ export function useFirewallManagement() {
         openPrefilledCreateRule(targetPrefill);
       }
     } catch (error) {
-      notify(errorMessage(error, "连接桌面工作台失败"), "error");
+      ready.value = true;
+      void feedback.notifyError(error, operationMessage("connectFailed"));
+    } finally {
+      release();
     }
   }
 
   function dispose(): void {
-    stopWindowOpened?.();
     stopPermissionWatch?.();
     if (sudoTicker !== undefined) window.clearInterval(sudoTicker);
     stopCountdownTicker();
     if (expiryRefreshTimer !== undefined) window.clearTimeout(expiryRefreshTimer);
-    if (toastTimer !== undefined) window.clearTimeout(toastTimer);
-    theme.stop();
   }
 
   return {
     client,
+    feedback,
+    appLoading,
     ready,
     loadingState,
     actionBusy,
@@ -741,9 +731,7 @@ export function useFirewallManagement() {
     searchDraft,
     appliedSearch,
     diffSummary,
-    toast,
     notify,
-    dismissToast,
     editorOpen,
     editorCreating,
     editingRule,
@@ -774,7 +762,6 @@ export function useFirewallManagement() {
     openEditRule,
     resetRuleEditor,
     saveRuleEditor,
-
     confirmPresetWizard,
     runPreviewPreflight,
     applyVerifiedChanges,

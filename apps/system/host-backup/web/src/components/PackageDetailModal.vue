@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { DesktopHostBackupItem } from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import { FormModal, type DesktopHostBackupItem } from "@harbor/desktop-sdk";
+import { t } from "../backupMessages";
 import {
   destinationLabel,
   encryptionLabel,
@@ -21,8 +21,8 @@ const emit = defineEmits<{
 <template>
   <FormModal
     :open="open"
-    title="备份包详情"
-    confirm-text="关闭"
+    :title="t('detailModalTitle')"
+    :confirm-text="t('closeAction')"
     :maximizable="false"
     :show-reset="false"
     @cancel="emit('cancel')"
@@ -30,15 +30,15 @@ const emit = defineEmits<{
   >
     <dl v-if="item" class="detail-dl">
       <div>
-        <dt>备份包标识</dt>
+        <dt>{{ t("detailId") }}</dt>
         <dd class="mono">{{ item.id }}</dd>
       </div>
       <div>
-        <dt>文件名</dt>
+        <dt>{{ t("detailFileName") }}</dt>
         <dd class="mono">{{ item.fileName }}</dd>
       </div>
       <div>
-        <dt>外层大小 / 内部归档</dt>
+        <dt>{{ t("detailSize") }}</dt>
         <dd>
           {{ formatBytes(item.sizeBytes) }}
           <template v-if="item.innerArchiveBytes">
@@ -47,46 +47,46 @@ const emit = defineEmits<{
         </dd>
       </div>
       <div>
-        <dt>目标介质</dt>
+        <dt>{{ t("detailDestinationKind") }}</dt>
         <dd>{{ destinationLabel(item.destinationKind) }}</dd>
       </div>
       <div class="span-2">
-        <dt>目标位置</dt>
+        <dt>{{ t("detailDestinationTarget") }}</dt>
         <dd class="mono">{{ item.destinationTarget || "—" }}</dd>
       </div>
       <div>
-        <dt>加密方式</dt>
+        <dt>{{ t("detailEncryption") }}</dt>
         <dd>{{ encryptionLabel(item.encryptionMode) }}</dd>
       </div>
       <div>
-        <dt>触发来源 / 方案 ID</dt>
+        <dt>{{ t("detailTriggerPlan") }}</dt>
         <dd>
           {{ triggerLabel(item.triggerKind)
           }}<template v-if="item.planId"> · {{ item.planId }}</template>
         </dd>
       </div>
       <div class="span-2">
-        <dt>SHA-256 摘要</dt>
+        <dt>{{ t("detailSha256") }}</dt>
         <dd class="mono">{{ item.sha256 }}</dd>
       </div>
       <div>
-        <dt>操作人</dt>
+        <dt>{{ t("detailCreatedBy") }}</dt>
         <dd>{{ item.createdBy }}</dd>
       </div>
       <div>
-        <dt>创建时间</dt>
+        <dt>{{ t("detailCreatedAt") }}</dt>
         <dd>{{ formatBackupDateTime(item.createdAt) }}</dd>
       </div>
       <div class="span-2">
-        <dt>包含数据库 ({{ item.includedDatabases.length }})</dt>
+        <dt>{{ t("detailDatabases", { count: item.includedDatabases.length }) }}</dt>
         <dd class="mono">{{ item.includedDatabases.join("\n") || "—" }}</dd>
       </div>
       <div class="span-2">
-        <dt>自定义源路径 ({{ item.includedPaths.length }})</dt>
+        <dt>{{ t("detailPaths", { count: item.includedPaths.length }) }}</dt>
         <dd class="mono">{{ item.includedPaths.join("\n") || "—" }}</dd>
       </div>
       <div class="span-2">
-        <dt>排除规则 ({{ item.excludePatterns?.length ?? 0 }})</dt>
+        <dt>{{ t("detailExcludes", { count: item.excludePatterns?.length ?? 0 }) }}</dt>
         <dd class="mono">{{ item.excludePatterns?.join("\n") || "—" }}</dd>
       </div>
     </dl>

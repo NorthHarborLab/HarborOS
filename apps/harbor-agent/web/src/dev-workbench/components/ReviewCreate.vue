@@ -2,6 +2,7 @@
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import type { DesktopDevWorkbench } from "@harbor/desktop-sdk";
 import { computed, ref } from "vue";
+import { useValidationFeedback, agentFeedback, tFeedback } from "../agentFeedback";
 import { validShareAccount } from "../helpers/shares";
 import { formatErrorMessage } from "../helpers/validationAndState";
 import { createRequestId } from "../helpers/turnSubmission";
@@ -58,11 +59,13 @@ async function save() {
     const result = await props.api.createReview(pending);
     emit("created", result.reviewId);
   } catch (e) {
-    issue.value = formatErrorMessage(e, "未能确认保存结果，请核对已保存的审阅");
+    issue.value = formatErrorMessage(e, tFeedback("reviewSaveFailed"));
+    void agentFeedback.tip.error(issue.value);
   } finally {
     busy.value = false;
   }
 }
+useValidationFeedback(warning);
 </script>
 <template>
   <FormModal
@@ -103,7 +106,6 @@ async function save() {
           对方可读取以上选区和讨论、参与回复。到期或撤销后无法再次打开，已查看或复制的内容无法收回。
         </p>
       </template>
-      <p role="alert" v-if="warning || issue">{{ warning || issue }}</p>
     </div>
   </FormModal>
 </template>

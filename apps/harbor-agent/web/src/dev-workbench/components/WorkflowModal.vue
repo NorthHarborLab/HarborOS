@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { DesktopDevSession } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { computed, onMounted, toRef } from "vue";
+import { computed, onMounted, toRef, watch } from "vue";
+import { agentFeedback } from "../agentFeedback";
 import { useWorkflow, type WorkflowApi } from "../useWorkflow";
 const props = defineProps<{ api: WorkflowApi; sessionId: string; locked: boolean }>();
 const emit = defineEmits<{ cancel: []; sent: [session: DesktopDevSession] }>();
@@ -11,6 +12,9 @@ const { names, selected, preview, restart, busy, loading, issue, step, load, sub
   toRef(props, "locked"),
   (s) => emit("sent", s),
 );
+watch(issue, (val) => {
+  if (val) void agentFeedback.tip.error(val);
+});
 const target = computed(() => {
   const row = preview.value;
   if (!row) return "";
@@ -53,10 +57,7 @@ onMounted(() => load());
         </select>
       </label>
       <p v-if="loading" role="status">正在读取工作区…</p>
-      <p v-else-if="issue" class="dw-field-error" role="alert">
-        {{ issue }} 请核实会话状态后重新预览。
-      </p>
-      <p v-else-if="!names.length" class="dw-muted">
+      <p v-else-if="!names.length && !issue" class="dw-muted">
         当前工作区没有可用的工作流。可在 .agents/workflows 下创建 Markdown 文件，用独占一行的
         <code>{{ divider }}</code> 分隔步骤。
       </p>

@@ -8,6 +8,7 @@ import ExplorerSidebar from "@harbor/dev-editor/explorer";
 import type { FlattenedTreeRow } from "@harbor/dev-editor/definitions/types";
 import type { ExplorerPreferences } from "@harbor/dev-editor/layout";
 import { ref, computed, watch } from "vue";
+import { agentFeedback, tFeedback } from "../agentFeedback";
 import { formatErrorMessage } from "../helpers/validationAndState";
 
 const props = defineProps<{
@@ -20,7 +21,6 @@ const emit = defineEmits<{ open: [path: string]; refresh: [] }>();
 const nodes = ref(new Map<string, DesktopDevEditorTreeEntry[]>());
 const expanded = ref(new Set<string>());
 const loading = ref(false);
-const error = ref("");
 const rows = computed(() => {
   const result: FlattenedTreeRow[] = [];
   function walk(dir: string, depth: number) {
@@ -38,7 +38,6 @@ let generation = 0;
 async function load(relativePath: string) {
   const token = ++generation;
   loading.value = true;
-  error.value = "";
   try {
     const tree = await props.reader.tree({
       rootPath: props.root,
@@ -54,7 +53,7 @@ async function load(relativePath: string) {
     if (relativePath) expanded.value.add(relativePath);
   } catch (reason) {
     if (generation === token)
-      error.value = formatErrorMessage(reason, "无法读取工作区目录，请重试");
+      void agentFeedback.tip.error(formatErrorMessage(reason, tFeedback("treeLoadFailed")));
   } finally {
     if (generation === token) loading.value = false;
   }
@@ -78,7 +77,6 @@ watch(
 );
 </script>
 <template>
-  <p v-if="error" role="alert" class="dw-field-error">{{ error }}</p>
   <ExplorerSidebar
     :current-root-path="root"
     :workspace-title="root.split('/').pop() || root"

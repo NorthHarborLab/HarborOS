@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import TextInput from "@harbor/desktop-sdk/ui/TextInput.vue";
-import type { DesktopDevEditor } from "@harbor/desktop-sdk";
+import { useAppFeedback, type DesktopDevEditor } from "@harbor/desktop-sdk";
+import { useEditorText } from "../workspace/layout";
 import { ArrowUp, Folder, ArrowRight, ChevronRight } from "lucide-vue-next";
 import { computed, ref, watch, onBeforeUnmount } from "vue";
 import type { WorkspaceOption } from "../definitions/types";
 import { normalizeRootPath, validateInspectRootInput } from "../helpers/pathAndIntent";
+const feedback = useAppFeedback();
+const t = useEditorText();
 const props = defineProps<{
   path: string;
   busy: boolean;
@@ -14,7 +17,7 @@ const props = defineProps<{
 const emit = defineEmits<{ change: [value: string] }>();
 const folders = ref<string[]>([]),
   reading = ref(false),
-  issue = ref("");
+  failed = ref(false);
 const current = computed(() => normalizeRootPath(props.path));
 const place = computed(() =>
   props.roots.some((r) => r.rootPath === current.value) ||
@@ -29,14 +32,14 @@ async function load() {
   const rootPath = current.value,
     token = ++generation;
   folders.value = [];
-  issue.value = "";
+  failed.value = false;
   reading.value = false;
   if (!rootPath || validateInspectRootInput(rootPath)) return;
   reading.value = true;
   try {
     const result = await props.reader.tree({ rootPath, relativePath: "", includeIgnored: false });
     if (token !== generation) return;
-    if (result.rootPath !== rootPath) throw new Error("目录已变化");
+    if (result.rootPath !== rootPath) throw new Error(t("目录已变化", "The directory has changed"));
     folders.value = result.items
       .filter(
         (e) =>
@@ -48,7 +51,10 @@ async function load() {
       .map((e) => e.name)
       .sort((a, b) => a.localeCompare(b, "zh-CN", { numeric: true }));
   } catch (error) {
-    if (token === generation) issue.value = error instanceof Error ? error.message : "读取目录失败";
+    if (token === generation) {
+      failed.value = true;
+      void feedback.notifyError(error, t("读取目录失败", "Could not read the directory"));
+    }
   } finally {
     if (token === generation) reading.value = false;
   }
@@ -58,7 +64,7 @@ watch(
   (_, __, cleanup) => {
     generation++;
     folders.value = [];
-    issue.value = "";
+    failed.value = false;
     reading.value = !!current.value;
     const timer = setTimeout(load, 180);
     cleanup(() => clearTimeout(timer));
@@ -114,10 +120,16 @@ onBeforeUnmount(() => generation++);
       </button>
     </div>
     <div class="folders" aria-label="子目录">
-      <p v-if="issue || reading || !folders.length" role="status">
+      <button v-if="failed" type="button" :disabled="busy" @click="load">
+        {{ t("重试", "Retry") }}
+      </button>
+      <p v-else-if="reading || !folders.length" role="status">
         {{
-          issue ||
-          (reading ? "正在读取目录…" : !current ? "请选择起始目录" : "此目录没有可浏览的子目录")
+          reading
+            ? t("正在读取目录…", "Reading directory…")
+            : !current
+              ? t("请选择起始目录", "Select a starting directory")
+              : t("此目录没有可浏览的子目录", "No subdirectories to browse")
         }}
       </p>
       <button

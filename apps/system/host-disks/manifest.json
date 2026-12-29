@@ -3,7 +3,7 @@
   "id": "host-disks",
   "name": "磁盘管理",
   "description": "物理磁盘分区、挂载、SMART 健康与阵列管理",
-  "version": "1.1.0",
+  "version": "1.2.1",
   "icon": "harbor:host-disks",
   "webEntry": "index.html",
   "defaultSize": {

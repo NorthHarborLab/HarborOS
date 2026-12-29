@@ -1,4 +1,5 @@
 import { formatDesktopDate, toDesktopZonedParts } from "@harbor/desktop-sdk/ui/dateTime";
+import { t } from "../i18n";
 
 export type DatePreset = "custom" | "last-30-days" | "last-7-days" | "today" | "yesterday";
 
@@ -37,9 +38,9 @@ export function utcDateRange(
 ): UtcDateRange {
   const start = localDateTimestamp(range.startDate);
   const end = localDateTimestamp(range.endDate);
-  if (start === undefined || end === undefined) throw new Error("请选择有效的开始日期和结束日期");
-  if (start > end) throw new Error("开始日期不能晚于结束日期");
-  if ((end - start) / DAY_MS >= 366) throw new Error("查询范围不能超过 366 天");
+  if (start === undefined || end === undefined) throw new Error(t("dateRange.invalidSelect"));
+  if (start > end) throw new Error(t("dateRange.startAfterEnd"));
+  if ((end - start) / DAY_MS >= 366) throw new Error(t("dateRange.exceedMaxDays"));
   return {
     from: zonedMidnightUtcIso(range.startDate, timeZone),
     to: zonedMidnightUtcIso(addDays(range.endDate, 1), timeZone),
@@ -49,12 +50,12 @@ export function utcDateRange(
 export function rangeLabel(range: Pick<LocalDateRange, "endDate" | "startDate">): string {
   return range.startDate === range.endDate
     ? range.startDate
-    : `${range.startDate} 至 ${range.endDate}`;
+    : t("dateRange.fromTo", { start: range.startDate, end: range.endDate });
 }
 
 function zonedMidnightUtcIso(dateString: string, timeZone?: string): string {
   const targetUtcMs = localDateTimestamp(dateString);
-  if (targetUtcMs === undefined) throw new Error("日期格式无效");
+  if (targetUtcMs === undefined) throw new Error(t("dateRange.invalidFormat"));
   let candidateMs = targetUtcMs;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const parts = toDesktopZonedParts(candidateMs, timeZone);
@@ -76,7 +77,7 @@ function zonedMidnightUtcIso(dateString: string, timeZone?: string): string {
 
 function addDays(value: string, days: number): string {
   const timestamp = localDateTimestamp(value);
-  if (timestamp === undefined) throw new Error("日期格式无效");
+  if (timestamp === undefined) throw new Error(t("dateRange.invalidFormat"));
   return new Date(timestamp + days * DAY_MS).toISOString().slice(0, 10);
 }
 

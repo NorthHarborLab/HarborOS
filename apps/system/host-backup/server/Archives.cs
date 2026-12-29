@@ -42,8 +42,8 @@ internal sealed record RestoreDrillResult(
 /// <param name="directory">应用私有目录</param>
 /// <param name="sources">备份数据源</param>
 /// <param name="store">元数据仓库</param>
-/// <param name="sdk">系统能力客户端</param>
-internal sealed class Archives(string directory, Sources sources, BackupStore store, HarborKernelSdkClient sdk)
+/// <param name="sdk">系统能力客户端抽象</param>
+internal sealed class Archives(string directory, Sources sources, BackupStore store, IHarborKernelSdkClient sdk)
 {
     /// <summary>
     /// 默认单次流式归档允许的源文件总大小 (64 GiB)

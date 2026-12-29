@@ -1,4 +1,5 @@
 import type { VxeTableGridOptions } from "@harbor/desktop-sdk/ui/grid";
+import { t } from "../i18n";
 import type { HostProcessItem, HostStartupItem, HostUserMetric } from "./types";
 
 type Columns<Row extends object> = NonNullable<VxeTableGridOptions<Row>["columns"]>;
@@ -7,7 +8,7 @@ export function processColumns(): Columns<HostProcessItem> {
   return [
     {
       field: "name",
-      title: "进程名称",
+      title: t("colProcessName"),
       minWidth: 174,
       sortable: true,
       slots: { default: "name" },
@@ -22,13 +23,13 @@ export function processColumns(): Columns<HostProcessItem> {
     },
     {
       field: "state",
-      title: "状态",
+      title: t("colState"),
       width: 82,
       slots: { default: "state" },
     },
     {
       field: "username",
-      title: "用户",
+      title: t("colUser"),
       width: 90,
       slots: { default: "username" },
     },
@@ -42,7 +43,7 @@ export function processColumns(): Columns<HostProcessItem> {
     },
     {
       field: "memoryRssBytes",
-      title: "内存 (RSS)",
+      title: t("colMemoryRss"),
       width: 106,
       align: "right",
       sortable: true,
@@ -50,7 +51,7 @@ export function processColumns(): Columns<HostProcessItem> {
     },
     {
       field: "diskReadBytesPerSec",
-      title: "磁盘读写",
+      title: t("colDiskRw"),
       width: 112,
       align: "right",
       sortable: true,
@@ -58,7 +59,7 @@ export function processColumns(): Columns<HostProcessItem> {
     },
     {
       field: "threads",
-      title: "线程",
+      title: t("colThreads"),
       width: 70,
       align: "right",
       sortable: true,
@@ -73,7 +74,7 @@ export function processColumns(): Columns<HostProcessItem> {
     },
     {
       field: "actions",
-      title: "操作",
+      title: t("colActions"),
       width: 164,
       align: "right",
       fixed: "right",
@@ -86,7 +87,7 @@ export function userColumns(): Columns<HostUserMetric> {
   return [
     {
       field: "username",
-      title: "宿主机用户",
+      title: t("colHostUser"),
       minWidth: 200,
       sortable: true,
       slots: { default: "username" },
@@ -101,7 +102,7 @@ export function userColumns(): Columns<HostUserMetric> {
     },
     {
       field: "processCount",
-      title: "活跃进程数",
+      title: t("colActiveProcesses"),
       width: 120,
       align: "right",
       sortable: true,
@@ -109,7 +110,7 @@ export function userColumns(): Columns<HostUserMetric> {
     },
     {
       field: "threadCount",
-      title: "总线程数",
+      title: t("colTotalThreads"),
       width: 116,
       align: "right",
       sortable: true,
@@ -117,7 +118,7 @@ export function userColumns(): Columns<HostUserMetric> {
     },
     {
       field: "cpuPercent",
-      title: "合计 CPU",
+      title: t("colTotalCpu"),
       width: 132,
       align: "right",
       sortable: true,
@@ -125,7 +126,7 @@ export function userColumns(): Columns<HostUserMetric> {
     },
     {
       field: "memoryBytes",
-      title: "合计内存占用",
+      title: t("colTotalMemory"),
       width: 176,
       align: "right",
       sortable: true,
@@ -133,7 +134,7 @@ export function userColumns(): Columns<HostUserMetric> {
     },
     {
       field: "actions",
-      title: "操作",
+      title: t("colActions"),
       width: 120,
       align: "right",
       fixed: "right",
@@ -146,28 +147,28 @@ export function startupColumns(): Columns<HostStartupItem> {
   return [
     {
       field: "unitName",
-      title: "systemd 服务单元",
+      title: t("colSystemdUnit"),
       minWidth: 260,
       sortable: true,
       slots: { default: "unit" },
     },
     {
       field: "unitFileState",
-      title: "开机自启状态",
+      title: t("colAutostartState"),
       width: 152,
       sortable: true,
       slots: { default: "autostart" },
     },
     {
       field: "activeState",
-      title: "当前运行态",
+      title: t("colRuntimeState"),
       width: 148,
       sortable: true,
       slots: { default: "runtime" },
     },
     {
       field: "mainPid",
-      title: "主 PID",
+      title: t("colMainPid"),
       width: 92,
       align: "right",
       slots: { default: "pid" },
@@ -182,7 +183,7 @@ export function startupColumns(): Columns<HostStartupItem> {
     },
     {
       field: "memoryCurrentBytes",
-      title: "内存占用",
+      title: t("colMemoryUsage"),
       width: 124,
       align: "right",
       sortable: true,
@@ -190,7 +191,7 @@ export function startupColumns(): Columns<HostStartupItem> {
     },
     {
       field: "actions",
-      title: "操作",
+      title: t("colActions"),
       width: 124,
       align: "right",
       fixed: "right",

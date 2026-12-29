@@ -1,12 +1,19 @@
-const labels: Record<string, string> = {
-  cancelled: "已取消",
-  failed: "失败",
-  pending: "排队中",
-  processing: "执行中",
-  succeeded: "已完成",
-};
+import { t } from "../i18n";
 
 export function executionStatus(value: unknown): string {
   if (typeof value !== "string" || !value) return "—";
-  return labels[value] ?? value;
+  switch (value) {
+    case "cancelled":
+      return t("status.cancelled");
+    case "failed":
+      return t("status.failed");
+    case "pending":
+      return t("status.pending");
+    case "processing":
+      return t("status.processing");
+    case "succeeded":
+      return t("status.succeeded");
+    default:
+      return value;
+  }
 }

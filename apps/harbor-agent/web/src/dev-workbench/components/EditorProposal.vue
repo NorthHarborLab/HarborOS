@@ -2,7 +2,8 @@
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import type { DesktopDevSession } from "@harbor/desktop-sdk";
 import SelectionDiff from "@harbor/dev-editor/preview";
-import { computed, ref, nextTick, onScopeDispose } from "vue";
+import { computed, ref, nextTick, onScopeDispose, watch } from "vue";
+import { agentFeedback } from "../agentFeedback";
 import { defaultNextInstruction } from "../helpers/nextEdit";
 import { useInlineEdit, type EditContext } from "../useInlineEdit";
 
@@ -28,6 +29,9 @@ const {
   () => emit("applied"),
 );
 const preview = computed(() => replacement.value !== undefined);
+watch(issue, (val) => {
+  if (val) void agentFeedback.tip.error(val);
+});
 const disabled = computed(
   () => running.value || (preview.value ? !ready.value : !instruction.value.trim()),
 );
@@ -197,7 +201,6 @@ function confirm() {
         </p>
       </template>
       <p v-if="charge" class="dw-modal-lead">最近调用 · {{ charge }}</p>
-      <p v-if="issue" role="alert">{{ issue }}</p>
     </div>
     <template #footer-actions>
       <button
@@ -280,10 +283,6 @@ function confirm() {
   max-height: 26vh;
   white-space: pre-wrap;
   overflow: auto;
-  margin: 0;
-}
-.dw-edit-form [role="alert"] {
-  color: var(--danger);
   margin: 0;
 }
 </style>

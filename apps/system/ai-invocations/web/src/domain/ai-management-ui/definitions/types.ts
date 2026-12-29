@@ -19,14 +19,13 @@ export interface InvocationFilters extends LocalDateRange {
 export interface InvocationManagementState {
   canReadUsage: boolean;
   cliQuotas?: DesktopAiCliQuotasResponse;
-  cliQuotasError: string;
-  error: string;
+  cliQuotasDenied: boolean;
   loadingCliQuotas: boolean;
   loadingOverview: boolean;
   loadingRecords: boolean;
   loadingUsage: boolean;
   overview?: DesktopAiUsageOverview;
-  overviewError: string;
+  overviewDenied: boolean;
   readableFields?: string[];
   ready: boolean;
   selected?: DesktopAiInvocation;

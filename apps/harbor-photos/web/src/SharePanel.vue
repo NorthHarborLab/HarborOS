@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, nextTick, onBeforeUnmount } from "vue";
 import { Download, MessageCircle, SlidersHorizontal, Trash2 } from "lucide-vue-next";
-import { useLibrary, request, type Share } from "./library";
+import { feedback, useLibrary, request, type Share } from "./library";
 import ShareOptions from "./ShareOptions.vue";
 import { originalLimit } from "./sources";
 import { shareDefaults, sharePermission, type Policy } from "./sharing";
@@ -20,7 +20,6 @@ const t = lib.t;
 const modal = ref<HTMLDialogElement>();
 const mode = ref<"edit" | "notes">("edit");
 const pending = ref(false);
-const problem = ref("");
 const draft = ref(shareDefaults());
 const body = ref("");
 const comments = ref<Note[]>([]);
@@ -31,28 +30,27 @@ const date = (ms: number) =>
   new Date(ms).toLocaleString(t("zh-CN", "en-US"), { timeZone: lib.zone });
 async function run(action: () => Promise<void>) {
   if (pending.value) return;
-  problem.value = "";
   pending.value = true;
   try {
     await action();
   } catch {
     comments.value = [];
-    problem.value = t(
-      "操作未完成，请刷新并检查共享权限和有效期。",
-      "Could not finish. Refresh and check permissions and expiry.",
+    void feedback.tip.error(
+      t(
+        "操作未完成，请刷新并检查共享权限和有效期。",
+        "Could not finish. Refresh and check permissions and expiry.",
+      ),
     );
   } finally {
     pending.value = false;
   }
 }
-const downloadProblem = ref("");
 const cancelDownload = new AbortController();
 onBeforeUnmount(() => cancelDownload.abort());
 async function downloadOriginal() {
   const item = props.item;
   if (pending.value || !("sent" in item) || !item.info || !item.download) return;
   pending.value = true;
-  downloadProblem.value = "";
   try {
     const original = await lib.blob(item, cancelDownload.signal);
     cancelDownload.signal.throwIfAborted();
@@ -62,9 +60,8 @@ async function downloadOriginal() {
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(link.href), 60000);
   } catch {
-    downloadProblem.value = t(
-      "无法下载原件，请刷新权限。",
-      "Download failed. Refresh sharing permissions.",
+    void feedback.tip.error(
+      t("无法下载原件，请刷新权限。", "Download failed. Refresh sharing permissions."),
     );
   } finally {
     pending.value = false;
@@ -79,7 +76,6 @@ function notes(input?: { text: string } | { delete: string }) {
   });
 }
 async function show(next: "edit" | "notes") {
-  problem.value = "";
   body.value = "";
   comments.value = [];
   mode.value = next;
@@ -127,7 +123,6 @@ function save() {
     >
       <Download />
     </button>
-    <small v-if="downloadProblem" role="alert" class="danger">{{ downloadProblem }}</small>
     <Teleport to="body">
       <dialog ref="modal" :aria-label="title">
         <form
@@ -145,7 +140,7 @@ function save() {
               }}
             </p>
             <div class="thread" aria-live="polite">
-              <p v-if="!comments.length && !pending && !problem">
+              <p v-if="!comments.length && !pending">
                 {{ t("暂无评论", "No comments yet") }}
               </p>
               <div v-for="note in comments" :key="note.id" class="note">
@@ -175,7 +170,6 @@ function save() {
               :aria-label="t('添加评论', 'Write a comment')"
             />
           </template>
-          <p class="danger" role="alert" v-if="problem">{{ problem }}</p>
           <footer>
             <button type="button" @click="modal?.close()">{{ t("关闭", "Close") }}</button>
             <button v-if="mode === 'edit'" class="primary" :disabled="pending">

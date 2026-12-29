@@ -174,10 +174,7 @@ const countBadgeText = computed(() => {
 
               <div class="lf-mount-tile-titles">
                 <strong class="lf-mount-tile-name" :title="bucket.name">{{ bucket.name }}</strong>
-                <span
-                  class="lf-mount-tile-path lf-mono"
-                  :title="formatBucketPath(bucket.key)"
-                >
+                <span class="lf-mount-tile-path lf-mono" :title="formatBucketPath(bucket.key)">
                   {{ formatBucketPath(bucket.key) }}
                 </span>
               </div>

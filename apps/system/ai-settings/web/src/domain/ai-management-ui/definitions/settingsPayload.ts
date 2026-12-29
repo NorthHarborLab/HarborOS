@@ -5,6 +5,7 @@ import type {
   DesktopAiProvider,
   DesktopAiSettingsUpdate,
 } from "@harbor/desktop-sdk";
+import { t } from "../i18n";
 import { plainDto } from "./plainDto";
 import type { SettingsRow, SettingsSection } from "./types";
 
@@ -41,17 +42,17 @@ export function normalizeCliEngineSettings(
 export function validateCliEngineSetting(setting: DesktopAiCliEngineSetting): string[] {
   const errors: string[] = [];
   if (setting.code !== "agy" && setting.code !== "codex") {
-    errors.push("CLI 引擎代码必须为 agy 或 codex");
+    errors.push(t("errCliCodeInvalid"));
   }
   if (setting.displayName && setting.displayName.trim().length > 80) {
-    errors.push("显示名称长度不能超过 80 个字符");
+    errors.push(t("errCliDisplayNameTooLong"));
   }
   const executablePath = setting.executablePath?.trim() ?? "";
   if (executablePath) {
     if (executablePath.length > 1024 || /[\0\r\n]/u.test(executablePath)) {
-      errors.push("可执行文件路径包含无效字符或超过长度限制");
+      errors.push(t("errCliPathInvalidChars"));
     } else if (!executablePath.startsWith("/")) {
-      errors.push("可执行文件路径覆盖值必须是以 / 开头的绝对路径");
+      errors.push(t("errCliPathMustBeAbsolute"));
     }
   }
   return errors;

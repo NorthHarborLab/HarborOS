@@ -5,6 +5,7 @@ import { RotateCcw } from "lucide-vue-next";
 import { computed } from "vue";
 import { presetDateRange, type DatePreset } from "../definitions/dateRange";
 import type { InvocationFilters } from "../definitions/types";
+import { t, useScopeStatusText } from "../i18n";
 
 const props = defineProps<{
   busy?: boolean;
@@ -19,21 +20,49 @@ const emit = defineEmits<{
   update: [key: "model" | "status", value: string];
 }>();
 
-const presetIds: Array<{ id: Exclude<DatePreset, "custom">; label: string }> = [
-  { id: "today", label: "今天" },
-  { id: "yesterday", label: "昨天" },
-  { id: "last-7-days", label: "近 7 天" },
-  { id: "last-30-days", label: "近 30 天" },
-];
+const { scopeText } = useScopeStatusText();
 
-const datePresets: DateRangePreset[] = presetIds.map((item) => ({
-  id: item.id,
-  label: item.label,
-  range: () => {
-    const next = presetDateRange(item.id);
-    return [next.startDate, next.endDate];
+const presetIds = [
+  "today",
+  "yesterday",
+  "last-7-days",
+  "last-30-days",
+] as const satisfies ReadonlyArray<Exclude<DatePreset, "custom">>;
+
+const datePresets = computed<DateRangePreset[]>(() => [
+  {
+    id: "today",
+    label: t("filters.today"),
+    range: () => {
+      const next = presetDateRange("today");
+      return [next.startDate, next.endDate];
+    },
   },
-}));
+  {
+    id: "yesterday",
+    label: t("filters.yesterday"),
+    range: () => {
+      const next = presetDateRange("yesterday");
+      return [next.startDate, next.endDate];
+    },
+  },
+  {
+    id: "last-7-days",
+    label: t("filters.last7Days"),
+    range: () => {
+      const next = presetDateRange("last-7-days");
+      return [next.startDate, next.endDate];
+    },
+  },
+  {
+    id: "last-30-days",
+    label: t("filters.last30Days"),
+    range: () => {
+      const next = presetDateRange("last-30-days");
+      return [next.startDate, next.endDate];
+    },
+  },
+]);
 
 const resolvedModelOptions = computed(() => {
   const unique = new Set(props.modelOptions);
@@ -44,7 +73,7 @@ const resolvedModelOptions = computed(() => {
 function onDateRangeChange(value: DateRange, presetId?: string): void {
   const [startDate, endDate] = value;
   if (!startDate || !endDate) return;
-  const matchedPreset = presetIds.some((item) => item.id === presetId)
+  const matchedPreset = presetIds.some((id) => id === presetId)
     ? (presetId as Exclude<DatePreset, "custom">)
     : "custom";
   emit("dateChange", {
@@ -56,11 +85,11 @@ function onDateRangeChange(value: DateRange, presetId?: string): void {
 </script>
 
 <template>
-  <section class="invocation-filter-bar" aria-label="调用筛选">
+  <section class="invocation-filter-bar" :aria-label="t('filters.ariaLabel')">
     <div class="filter-toolbar-row">
       <div class="date-inputs">
         <DateRangePicker
-          aria-label="调用日期范围"
+          :aria-label="t('filters.dateRangeAria')"
           :active-preset-id="filters.preset === 'custom' ? undefined : filters.preset"
           :clearable="false"
           :disabled="busy"
@@ -74,34 +103,34 @@ function onDateRangeChange(value: DateRange, presetId?: string): void {
       </div>
 
       <label class="filter-field filter-field--model">
-        <span>模型</span>
+        <span>{{ t("filters.model") }}</span>
         <select
-          aria-label="模型"
+          :aria-label="t('filters.model')"
           data-testid="filter-model-select"
           :disabled="busy"
           :value="filters.model"
           @change="emit('update', 'model', ($event.target as HTMLSelectElement).value)"
         >
-          <option value="">全部模型</option>
+          <option value="">{{ t("filters.allModels") }}</option>
           <option v-for="item in resolvedModelOptions" :key="item" :value="item">{{ item }}</option>
         </select>
       </label>
 
       <label v-if="showStatus" class="filter-field filter-field--status">
-        <span>状态</span>
+        <span>{{ t("filters.status") }}</span>
         <select
-          aria-label="状态"
+          :aria-label="t('filters.status')"
           data-testid="filter-status-select"
           :disabled="busy"
           :value="filters.status"
           @change="emit('update', 'status', ($event.target as HTMLSelectElement).value)"
         >
-          <option value="">全部状态</option>
-          <option value="pending">排队中</option>
-          <option value="processing">执行中</option>
-          <option value="succeeded">已完成</option>
-          <option value="failed">失败</option>
-          <option value="unknown">未知</option>
+          <option value="">{{ t("filters.allStatuses") }}</option>
+          <option value="pending">{{ t("status.pending") }}</option>
+          <option value="processing">{{ t("status.processing") }}</option>
+          <option value="succeeded">{{ t("status.succeeded") }}</option>
+          <option value="failed">{{ t("status.failed") }}</option>
+          <option value="unknown">{{ t("status.unknown") }}</option>
         </select>
       </label>
 
@@ -113,11 +142,11 @@ function onDateRangeChange(value: DateRange, presetId?: string): void {
         @click="emit('reset')"
       >
         <RotateCcw :size="14" aria-hidden="true" />
-        <span>重置</span>
+        <span>{{ t("common.reset") }}</span>
       </button>
 
       <span class="filter-scope" :class="{ busy }">
-        {{ busy ? "正在同步…" : "北京时间 · 当前账号" }}
+        {{ busy ? t("common.syncing") : scopeText }}
       </span>
     </div>
   </section>

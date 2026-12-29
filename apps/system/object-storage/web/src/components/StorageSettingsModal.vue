@@ -11,7 +11,7 @@ import CronExpressionInput from "@harbor/desktop-sdk/ui/CronExpressionInput.vue"
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import TimeZoneSelect from "@harbor/desktop-sdk/ui/TimeZoneSelect.vue";
 import { computed, reactive, ref, watch } from "vue";
-import { errorMessage } from "../format";
+import { operationMessage, type OperationMessageKey } from "../operationMessages";
 
 const props = defineProps<{
   open: boolean;
@@ -24,13 +24,13 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: [];
-  notify: [message: string, kind?: "success" | "error"];
+  notifySuccess: [message: string];
+  notifyError: [reason: unknown, fallbackKey: OperationMessageKey];
 }>();
 
 const loading = ref(false);
 const saving = ref(false);
 const clearing = ref(false);
-const error = ref("");
 const cache = ref<DesktopStorageCacheStatus | null>(null);
 const policyLoaded = ref(false);
 const form = reactive<DesktopStorageMaintenancePolicyUpdate>({
@@ -60,7 +60,6 @@ const policyValid = computed(() => {
 
 async function load() {
   loading.value = true;
-  error.value = "";
   try {
     const tasks: Promise<void>[] = [];
     if (props.canViewCache) {
@@ -95,7 +94,7 @@ async function load() {
     }
     await Promise.all(tasks);
   } catch (reason) {
-    error.value = errorMessage(reason, "加载对象存储设置失败");
+    emit("notifyError", reason, "settingsLoadFailed");
   } finally {
     loading.value = false;
   }
@@ -111,16 +110,19 @@ watch(
 async function clearCacheNow() {
   if (!props.canClearCache || clearing.value) return;
   clearing.value = true;
-  error.value = "";
   try {
     const result = await props.api.clearCache();
     cache.value = await props.api.cacheStatus().catch(() => cache.value);
     emit(
-      "notify",
-      `已清空 ${result.removedCount} 个缓存对象，释放 ${formatBytes(Number(result.freedBytes) || 0)}`,
+      "notifySuccess",
+      operationMessage(
+        "cacheCleared",
+        result.removedCount,
+        formatBytes(Number(result.freedBytes) || 0),
+      ),
     );
   } catch (reason) {
-    error.value = errorMessage(reason, "清空只读缓存失败");
+    emit("notifyError", reason, "cacheClearFailed");
   } finally {
     clearing.value = false;
   }
@@ -132,7 +134,6 @@ async function submit() {
     return;
   }
   saving.value = true;
-  error.value = "";
   try {
     const updated = await props.api.updateMaintenancePolicy({
       ...form,
@@ -140,10 +141,10 @@ async function submit() {
       timeZoneId: form.timeZoneId.trim(),
     });
     form.revision = updated.revision;
-    emit("notify", "对象存储后台清理策略已保存");
+    emit("notifySuccess", operationMessage("policySaved"));
     emit("close");
   } catch (reason) {
-    error.value = errorMessage(reason, "保存清理策略失败");
+    emit("notifyError", reason, "policySaveFailed");
   } finally {
     saving.value = false;
   }
@@ -159,7 +160,6 @@ async function submit() {
     :confirm-disabled="canEditPolicy && policyLoaded && !policyValid"
     :show-reset="false"
     :maximizable="false"
-    :draft-error="error"
     @cancel="emit('close')"
     @confirm="submit"
   >

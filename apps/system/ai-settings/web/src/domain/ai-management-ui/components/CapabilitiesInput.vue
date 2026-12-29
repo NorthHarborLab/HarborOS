@@ -1,8 +1,12 @@
 <script setup lang="ts">
-import { capabilityOptions, hasCapability, setCapability } from "../definitions/settingsRules";
+import { computed } from "vue";
+import { getCapabilityOptions, hasCapability, setCapability } from "../definitions/settingsRules";
+import { t } from "../i18n";
 
 const props = defineProps<{ modelValue: string; disabled?: boolean }>();
 const emit = defineEmits<{ "update:modelValue": [value: string] }>();
+
+const options = computed(() => getCapabilityOptions());
 
 function toggle(capability: string, event: Event): void {
   emit(
@@ -13,8 +17,8 @@ function toggle(capability: string, event: Event): void {
 </script>
 
 <template>
-  <div class="capability-picker" role="group" aria-label="支持能力">
-    <label v-for="[value, label] in capabilityOptions" :key="value" class="capability-option">
+  <div class="capability-picker" role="group" :aria-label="t('supportedCapabilitiesAria')">
+    <label v-for="[value, label] in options" :key="value" class="capability-option">
       <input
         type="checkbox"
         :checked="hasCapability(modelValue, value)"

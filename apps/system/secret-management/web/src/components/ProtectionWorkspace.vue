@@ -10,6 +10,7 @@ import {
   Usb,
 } from "lucide-vue-next";
 import { computed } from "vue";
+import { t } from "../i18n";
 
 const props = defineProps<{
   tpmReady: boolean;
@@ -39,8 +40,10 @@ const emit = defineEmits<{
 }>();
 
 const usbStatusText = computed(() => {
-  if (!props.hasUsbKey) return "未绑定";
-  return props.usbDriver?.unlocked ? "已解锁" : "已绑定 · 待解锁";
+  if (!props.hasUsbKey) return t("protectionPane.usbUnbound");
+  return props.usbDriver?.unlocked
+    ? t("protectionPane.usbUnlocked")
+    : t("protectionPane.usbBoundLocked");
 });
 
 const usbStatusTone = computed(() => {
@@ -49,14 +52,12 @@ const usbStatusTone = computed(() => {
 });
 
 const usbDescription = computed(() => {
-  const details: string[] = [
-    "随身 U 盘插入当前使用设备，通过浏览器扩展或文件系统 API 解锁，内存密钥锁定即清零。",
-  ];
+  const details: string[] = [t("protectionPane.usbDescBase")];
   if (props.hasUsbKey && props.usbKeyLabel) {
-    details.push(`当前设备：${props.usbKeyLabel}。`);
+    details.push(t("protectionPane.usbDescDevice", { label: props.usbKeyLabel }));
   }
   if (props.usbDriver?.provider) {
-    details.push(`驱动通道：${props.usbDriver.provider}。`);
+    details.push(t("protectionPane.usbDescProvider", { provider: props.usbDriver.provider }));
   }
   return details.join(" ");
 });
@@ -73,13 +74,13 @@ const activeTone = computed(() => {
 </script>
 
 <template>
-  <section class="protection-stage" aria-label="密钥保护与恢复设置">
+  <section class="protection-stage" :aria-label="t('protectionPane.aria')">
     <div class="protection-layout">
       <article class="secret-settings-card">
         <header class="secret-card-header">
           <div class="secret-card-heading">
             <ShieldCheck :size="16" aria-hidden="true" />
-            <h2>密钥加密保护层级</h2>
+            <h2>{{ t("protectionPane.tiersHeading") }}</h2>
           </div>
           <span class="secret-badge" :data-tone="activeTone">{{ protectionLabel }}</span>
         </header>
@@ -88,13 +89,13 @@ const activeTone = computed(() => {
           <div class="secret-tier-row">
             <div class="secret-tier-main">
               <div class="secret-tier-title">
-                <strong>优先级 1 · TPM 2.0 硬件保护</strong>
+                <strong>{{ t("protectionPane.tier1Title") }}</strong>
                 <span class="secret-badge" :data-tone="tpmReady ? 'success' : 'neutral'">
-                  {{ tpmReady ? "已就绪" : "不可用" }}
+                  {{ tpmReady ? t("protectionPane.tpmReady") : t("protectionPane.tpmUnavailable") }}
                 </span>
               </div>
               <p class="secret-tier-desc">
-                优先使用宿主机 TPM 2.0 硬件根密钥密封，无需手动解锁，防离线拖库。
+                {{ t("protectionPane.tier1Desc") }}
               </p>
             </div>
             <div class="secret-tier-actions">
@@ -105,7 +106,9 @@ const activeTone = computed(() => {
                 :disabled="saving"
                 @click="emit('openUsb', 'upgrade')"
               >
-                <ArrowUpCircle :size="14" aria-hidden="true" />升级至 TPM 2.0
+                <ArrowUpCircle :size="14" aria-hidden="true" />{{
+                  t("protectionPane.upgradeToTpm")
+                }}
               </button>
             </div>
           </div>
@@ -113,7 +116,7 @@ const activeTone = computed(() => {
           <div class="secret-tier-row">
             <div class="secret-tier-main">
               <div class="secret-tier-title">
-                <strong>优先级 2 · 随身 U 盘加密设备</strong>
+                <strong>{{ t("protectionPane.tier2Title") }}</strong>
                 <span class="secret-badge" :data-tone="usbStatusTone">
                   {{ usbStatusText }}
                 </span>
@@ -128,7 +131,7 @@ const activeTone = computed(() => {
                 :disabled="saving"
                 @click="emit('openUsb', 'unlock')"
               >
-                <Usb :size="14" aria-hidden="true" />解锁随身 U 盘
+                <Usb :size="14" aria-hidden="true" />{{ t("protectionPane.unlockUsb") }}
               </button>
               <button
                 v-if="hasUsbKey && usbDriver?.unlocked"
@@ -137,7 +140,7 @@ const activeTone = computed(() => {
                 :disabled="saving"
                 @click="emit('lockUsb')"
               >
-                <LockKeyhole :size="14" aria-hidden="true" />锁定 U 盘
+                <LockKeyhole :size="14" aria-hidden="true" />{{ t("toolbar.lockUsb") }}
               </button>
               <button
                 v-if="canManageDevice && canUseUsbKey && !hasUsbKey"
@@ -146,7 +149,7 @@ const activeTone = computed(() => {
                 :disabled="saving"
                 @click="emit('openUsb', 'bind')"
               >
-                <Usb :size="14" aria-hidden="true" />绑定随身 U 盘
+                <Usb :size="14" aria-hidden="true" />{{ t("protectionPane.bindUsb") }}
               </button>
               <button
                 v-if="canManageDevice && !tpmReady && hasUsbKey && hasMasterPassword"
@@ -155,7 +158,9 @@ const activeTone = computed(() => {
                 :disabled="saving"
                 @click="emit('openUsb', 'upgrade')"
               >
-                <ArrowUpCircle :size="14" aria-hidden="true" />升级至随身 U 盘
+                <ArrowUpCircle :size="14" aria-hidden="true" />{{
+                  t("protectionPane.upgradeToUsb")
+                }}
               </button>
               <button
                 v-if="canManageDevice && hasUsbKey"
@@ -164,7 +169,7 @@ const activeTone = computed(() => {
                 :disabled="saving"
                 @click="emit('openUsb', 'unbind')"
               >
-                解绑 U 盘
+                {{ t("protectionPane.unbindUsb") }}
               </button>
             </div>
           </div>
@@ -172,13 +177,17 @@ const activeTone = computed(() => {
           <div class="secret-tier-row">
             <div class="secret-tier-main">
               <div class="secret-tier-title">
-                <strong>优先级 3 · 兜底主密码</strong>
+                <strong>{{ t("protectionPane.tier3Title") }}</strong>
                 <span class="secret-badge" :data-tone="hasMasterPassword ? 'warning' : 'neutral'">
-                  {{ hasMasterPassword ? "已配置" : "未配置" }}
+                  {{
+                    hasMasterPassword
+                      ? t("protectionPane.configured")
+                      : t("protectionPane.unconfigured")
+                  }}
                 </span>
               </div>
               <p class="secret-tier-desc">
-                仅在无 TPM 2.0 且未绑定随身 U 盘时作为兜底加密方式；主密码遗忘无法重置或找回。
+                {{ t("protectionPane.tier3Desc") }}
               </p>
             </div>
             <div class="secret-tier-actions">
@@ -186,7 +195,7 @@ const activeTone = computed(() => {
                 v-if="!tpmReady && !hasUsbKey && canSetPassword && !hasMasterPassword"
                 class="secret-hint"
               >
-                首次创建密钥时设置
+                {{ t("protectionPane.setOnFirstCreate") }}
               </span>
             </div>
           </div>
@@ -197,7 +206,7 @@ const activeTone = computed(() => {
         <header class="secret-card-header">
           <div class="secret-card-heading">
             <Download :size="16" aria-hidden="true" />
-            <h2>加密恢复包备份与迁移</h2>
+            <h2>{{ t("protectionPane.recoveryHeading") }}</h2>
           </div>
         </header>
 
@@ -205,10 +214,10 @@ const activeTone = computed(() => {
           <div class="secret-tier-row">
             <div class="secret-tier-main">
               <div class="secret-tier-title">
-                <strong>导出加密恢复包</strong>
+                <strong>{{ t("protectionPane.exportTitle") }}</strong>
               </div>
               <p class="secret-tier-desc">
-                使用独立恢复密码导出个人文件夹与密钥快照（.harborvault），跨设备恢复不依赖原硬件。
+                {{ t("protectionPane.exportDesc") }}
               </p>
             </div>
             <div class="secret-tier-actions">
@@ -219,19 +228,19 @@ const activeTone = computed(() => {
                 :disabled="saving || (!tpmReady && !hasUsbKey && !hasMasterPassword)"
                 @click="emit('exportRecovery')"
               >
-                <Download :size="14" aria-hidden="true" />导出恢复包
+                <Download :size="14" aria-hidden="true" />{{ t("protectionPane.exportAction") }}
               </button>
-              <span v-else class="secret-hint">需导出与查看权限</span>
+              <span v-else class="secret-hint">{{ t("protectionPane.needExportPerm") }}</span>
             </div>
           </div>
 
           <div class="secret-tier-row">
             <div class="secret-tier-main">
               <div class="secret-tier-title">
-                <strong>导入加密恢复包</strong>
+                <strong>{{ t("protectionPane.restoreTitle") }}</strong>
               </div>
               <p class="secret-tier-desc">
-                在根目录下新建恢复文件夹并用当前保护方式重新加密写入，不会覆盖已有密钥。
+                {{ t("protectionPane.restoreDesc") }}
               </p>
             </div>
             <div class="secret-tier-actions">
@@ -242,9 +251,9 @@ const activeTone = computed(() => {
                 :disabled="saving || !writable"
                 @click="emit('restoreRecovery')"
               >
-                <Upload :size="14" aria-hidden="true" />导入恢复包
+                <Upload :size="14" aria-hidden="true" />{{ t("protectionPane.restoreAction") }}
               </button>
-              <span v-else class="secret-hint">需新建权限</span>
+              <span v-else class="secret-hint">{{ t("protectionPane.needCreatePerm") }}</span>
             </div>
           </div>
         </div>
@@ -254,7 +263,7 @@ const activeTone = computed(() => {
         <header class="secret-card-header">
           <div class="secret-card-heading">
             <Settings2 :size="16" aria-hidden="true" />
-            <h2>OpenSSH CA 全局策略</h2>
+            <h2>{{ t("protectionPane.sshHeading") }}</h2>
           </div>
         </header>
 
@@ -262,10 +271,10 @@ const activeTone = computed(() => {
           <div class="secret-tier-row">
             <div class="secret-tier-main">
               <div class="secret-tier-title">
-                <strong>签发有效期、来源网段与审批策略</strong>
+                <strong>{{ t("protectionPane.sshRowTitle") }}</strong>
               </div>
               <p class="secret-tier-desc">
-                管理分环境 OpenSSH 短期证书默认 TTL、最大 TTL、硬件 Step-Up 审批与来源 CIDR 约束。
+                {{ t("protectionPane.sshRowDesc") }}
               </p>
             </div>
             <div class="secret-tier-actions">
@@ -275,7 +284,7 @@ const activeTone = computed(() => {
                 :disabled="saving"
                 @click="emit('openSshSettings')"
               >
-                <Settings2 :size="14" aria-hidden="true" />CA 策略设置
+                <Settings2 :size="14" aria-hidden="true" />{{ t("toolbar.caPolicySettings") }}
               </button>
             </div>
           </div>

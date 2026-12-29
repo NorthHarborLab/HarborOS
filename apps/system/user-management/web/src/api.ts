@@ -1,4 +1,5 @@
 import { createDesktopClient, mapGridExportRows, type DesktopUsers } from "@harbor/desktop-sdk";
+import { PAGE_SIZE } from "./definitions/constants";
 import {
   governance,
   projectRecord,
@@ -6,7 +7,7 @@ import {
   type GovernanceKind,
   type GovernanceRecord,
 } from "./definitions/governance";
-import { PAGE_SIZE } from "./definitions/constants";
+import { t } from "./i18n";
 
 export function connectUserManagement() {
   return createDesktopClient();
@@ -16,10 +17,12 @@ export type UserManagementClient = ReturnType<typeof connectUserManagement>;
 
 export function errorMessage(error: unknown): string {
   if (error instanceof Error) {
-    if (Reflect.get(error, "status") === 409) return `数据已发生变化：${error.message}`;
+    if (Reflect.get(error, "status") === 409) {
+      return t("conflictPrefix", { msg: error.message });
+    }
     return error.message;
   }
-  return "操作未完成，请稍后重试";
+  return t("operationFailedFallback");
 }
 
 export function errorStatus(error: unknown): number | undefined {
@@ -42,8 +45,9 @@ export async function queryRecords(
   return {
     page: { total },
     result: mapGridExportRows(items, (row) => {
-      if (row.accountId !== undefined && row.accountId !== accountId)
-        throw new Error("记录与所选用户不匹配");
+      if (row.accountId !== undefined && row.accountId !== accountId) {
+        throw new Error(t("recordUserMismatch"));
+      }
       return projectRecord(row, fields);
     }),
   };
@@ -57,6 +61,6 @@ export async function revokeRecord(
 ) {
   if (!access.read || !access.revoke || record.revokedAt) return false;
   const result = await users[governance[kind].revoke](record.id);
-  if (result.id !== record.id) throw new Error("撤销结果与所选记录不一致");
+  if (result.id !== record.id) throw new Error(t("revokeResultMismatch"));
   return true;
 }

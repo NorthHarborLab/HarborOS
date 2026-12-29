@@ -7,55 +7,73 @@ import type {
   ScheduledTaskRecord,
   ScheduledTaskState,
 } from "@harbor/desktop-sdk";
-
-const stateLabels: Record<ScheduledTaskState, string> = {
-  queued: "排队中",
-  running: "执行中",
-  retrying: "等待重试",
-  succeeded: "成功",
-  failed: "失败",
-  cancelled: "已取消",
-};
-
-const appLabels: Record<string, string> = {
-  "host-backup": "Harbor Backup",
-  "host-gateway": "Harbor Gateway",
-  "host-logs": "系统日志",
-  "host-ladder": "Ladder 分流",
-  "local-files": "Harbor File",
-  "object-storage": "对象存储",
-  "system-audit": "系统审计",
-  "system-parameters": "系统参数",
-  "permission-catalog": "角色权限",
-  "permission-management": "角色权限",
-  "dev-workbench": "AI 研发工作台",
-  "builtin-memos": "桌面备忘录",
-};
-
-const executorKindLabels: Record<ConfiguredTaskExecutorKind, string> = {
-  "http-webhook": "HTTP / Webhook",
-  "host-command": "宿主机受控命令",
-  "notification-message": "消息通知",
-};
+import { t } from "../i18n";
 
 export function stateLabel(state?: ScheduledTaskState | null): string {
-  return state ? stateLabels[state] : "尚未执行";
+  switch (state) {
+    case "queued":
+      return t("stateQueued");
+    case "running":
+      return t("stateRunning");
+    case "retrying":
+      return t("stateRetrying");
+    case "succeeded":
+      return t("stateSucceeded");
+    case "failed":
+      return t("stateFailed");
+    case "cancelled":
+      return t("stateCancelled");
+    default:
+      return t("stateNever");
+  }
 }
 
 export function executorKindLabel(kind: ConfiguredTaskExecutorKind): string {
-  return executorKindLabels[kind];
+  switch (kind) {
+    case "http-webhook":
+      return t("kindWebhook");
+    case "host-command":
+      return t("kindHostCommand");
+    case "notification-message":
+      return t("kindNotification");
+  }
 }
 
 export function ownerAppLabel(row: ScheduledTaskRecord): string {
-  if (row.ownerAppId && appLabels[row.ownerAppId]) return appLabels[row.ownerAppId]!;
-  if (row.ownerAppId) return row.ownerAppId;
-  if (row.ownerService) return row.ownerService;
-  return "手动任务";
+  switch (row.ownerAppId) {
+    case "host-backup":
+      return "Harbor Backup";
+    case "host-gateway":
+      return "Harbor Gateway";
+    case "host-logs":
+      return t("appHostLogs");
+    case "host-ladder":
+      return t("appHostLadder");
+    case "local-files":
+      return "Harbor File";
+    case "object-storage":
+      return t("appObjectStorage");
+    case "system-audit":
+      return t("appSystemAudit");
+    case "system-parameters":
+      return t("appSystemParameters");
+    case "permission-catalog":
+    case "permission-management":
+      return t("appPermissions");
+    case "dev-workbench":
+      return t("appDevWorkbench");
+    case "builtin-memos":
+      return t("appBuiltinMemos");
+    default:
+      if (row.ownerAppId) return row.ownerAppId;
+      if (row.ownerService) return row.ownerService;
+      return t("sourceUser");
+  }
 }
 
 export function sourceLabel(row: ScheduledTaskRecord): string {
-  if (row.ownerAppId === "builtin-memos") return "备忘提醒";
-  return row.managementMode === "app" ? "应用托管" : "手动任务";
+  if (row.ownerAppId === "builtin-memos") return t("sourceMemo");
+  return row.managementMode === "app" ? t("sourceApp") : t("sourceUser");
 }
 
 export function time(value?: string | null): string {
@@ -67,15 +85,15 @@ export function toDatetimeLocalInput(value?: string | null, timeZone?: string | 
 }
 
 export function schedule(row: ScheduledTaskRecord): string {
-  if (row.scheduleKind === "once") return `单次 · ${time(row.runAt)}`;
+  if (row.scheduleKind === "once") return t("scheduleOnce", { time: time(row.runAt) });
   if (row.scheduleKind === "cron") return row.cronExpression ?? "—";
   if (row.intervalSeconds === undefined) return "—";
   const seconds = row.intervalSeconds;
   return seconds % 86400 === 0
-    ? `每 ${seconds / 86400} 天`
+    ? t("everyDays", { count: seconds / 86400 })
     : seconds % 3600 === 0
-      ? `每 ${seconds / 3600} 小时`
+      ? t("everyHours", { count: seconds / 3600 })
       : seconds % 60 === 0
-        ? `每 ${seconds / 60} 分钟`
-        : `每 ${seconds} 秒`;
+        ? t("everyMinutes", { count: seconds / 60 })
+        : t("everySeconds", { count: seconds });
 }

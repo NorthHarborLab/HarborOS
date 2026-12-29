@@ -11,16 +11,16 @@ import {
   ScrollText,
 } from "lucide-vue-next";
 export const navigation = [
-  { name: "概览", icon: House },
-  { name: "应用分流", icon: Layers },
-  { name: "分流策略", icon: Network },
-  { name: "规则集", icon: Library },
-  { name: "DNS 管理", icon: Globe },
-  { name: "代理节点", icon: Server },
-  { name: "订阅", icon: Rss },
-  { name: "实时连接", icon: Activity },
-  { name: "分流测试", icon: Route },
-  { name: "日志", icon: ScrollText },
+  { name: "概览", icon: House, iconName: "lucide:house", key: "navOverview" },
+  { name: "应用分流", icon: Layers, iconName: "lucide:layers", key: "navApps" },
+  { name: "分流策略", icon: Network, iconName: "lucide:network", key: "navPolicies" },
+  { name: "规则集", icon: Library, iconName: "lucide:library", key: "navSets" },
+  { name: "DNS 管理", icon: Globe, iconName: "lucide:globe", key: "navDns" },
+  { name: "代理节点", icon: Server, iconName: "lucide:server", key: "navNodes" },
+  { name: "订阅", icon: Rss, iconName: "lucide:rss", key: "navSubscriptions" },
+  { name: "实时连接", icon: Activity, iconName: "lucide:activity", key: "navConnections" },
+  { name: "分流测试", icon: Route, iconName: "lucide:route", key: "navProbe" },
+  { name: "日志", icon: ScrollText, iconName: "lucide:scroll-text", key: "navLogs" },
 ] as const;
 export const fields = {
   "PROCESS-PATH": "可执行路径",

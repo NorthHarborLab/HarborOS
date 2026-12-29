@@ -47,38 +47,33 @@ internal static class Program
     }
 
     /// <summary>
-    /// 启动 Unix 域套接字后端并注册编辑器全部路由
+    /// 启动 Unix 域套接字或本地回环开发后端并注册编辑器全部路由
     /// </summary>
     /// <param name="args">启动参数</param>
     public static void Main(string[] args)
     {
-        var builder = HarborAppHost.CreateSlimSocketBuilder(args);
-        var dataDir = Environment.GetEnvironmentVariable(HarborAppHost.EnvAppDataDir);
-        ArgumentException.ThrowIfNullOrWhiteSpace(dataDir);
-        Directory.CreateDirectory(dataDir);
-        using var sdk = HarborKernelSdkClient.CreateFromEnvironment();
-        var runTargets = new RunTargetService();
         var json = CodeJsonContext.Default;
-        var sdkJson = HarborAppSdkJsonContext.Default;
-
-        builder.Services.ConfigureHttpJsonOptions(options =>
+        var builder = HarborAppHost.CreateAppBuilder(args);
+        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(HarborAppHost.EnvAppSocket)))
         {
-            options.SerializerOptions.TypeInfoResolverChain.Insert(0, json);
-            options.SerializerOptions.TypeInfoResolverChain.Insert(1, sdkJson);
-        });
+            ArgumentException.ThrowIfNullOrWhiteSpace(Environment.GetEnvironmentVariable(HarborAppHost.EnvAppDataDir));
+            ArgumentException.ThrowIfNullOrWhiteSpace(Environment.GetEnvironmentVariable(HarborAppHost.EnvInstanceToken));
+        }
 
-        var app = builder.Build();
+        builder.AddHarborApp(json);
+        var runTargets = new RunTargetService();
+
+        using var app = builder.Build();
+        var sdk = app.Services.GetRequiredService<IHarborKernelSdkClient>();
         app.UseWebSockets(new WebSocketOptions
         {
             KeepAliveInterval = TimeSpan.FromSeconds(25),
         });
+        // 网关提取身份, 在进入任何路由前用原有的双语错误契约拒绝匿名请求
+        app.UseHarborGateway(new HarborGatewayOptions { EnableWebSockets = false, RequireCallerByDefault = false });
         app.Use(async (ctx, next) =>
         {
-            try
-            {
-                ctx.Features.Set(HarborAppHost.RequireCaller(ctx));
-            }
-            catch (UnauthorizedAccessException)
+            if (ctx.Features.Get<HarborCallerIdentity>() is null)
             {
                 await Results.Json(new CodeErrorDto("caller_required", Localize(ctx, "请从桌面打开 Harbor Code", "Open Harbor Code from the desktop")), json.CodeErrorDto, statusCode: 401).ExecuteAsync(ctx);
                 return;
@@ -186,29 +181,32 @@ internal static class Program
 
         app.MapGet("/status", (RequestDelegate)(async ctx =>
         {
-            var caller = ctx.Features.Get<HarborCallerIdentity>()!;
+            var caller = ctx.GetHarborCaller();
             var list = await sdk.ListSharedWorkspacesAsync(ctx.RequestAborted);
             await Results.Json(new CodeStatusResponse(caller.Username, Environment.ProcessId, list.Items.Count), json.CodeStatusResponse).ExecuteAsync(ctx);
         }));
 
         app.MapGet("/libraries/development/roots", (RequestDelegate)(async ctx =>
         {
-            var caller = ctx.Features.Get<HarborCallerIdentity>()!;
+            var caller = ctx.GetHarborCaller();
             if (caller.AccountId <= 0 || !ctx.Request.Headers.ContainsKey(HarborAppHost.HeaderTraceId))
             {
                 ctx.Response.StatusCode = 403;
                 return;
             }
+
             ctx.Response.Headers.CacheControl = "no-store";
             var owner = caller.AccountId.ToString(CultureInfo.InvariantCulture);
+            var list = await sdk.ListSharedWorkspacesAsync(ctx.RequestAborted).ConfigureAwait(false);
             var roots = new JsonArray();
-            foreach (var workspace in (await sdk.ListSharedWorkspacesAsync(ctx.RequestAborted)).Items)
+            foreach (var workspace in list.Items)
             {
                 if (workspace.OwnerAccountId == owner)
                 {
                     roots.Add((JsonNode)new JsonObject { ["id"] = workspace.Id, ["root"] = workspace.RootPath });
                 }
             }
+
             await Results.Json(roots, json.JsonArray).ExecuteAsync(ctx);
         }));
 
@@ -1397,12 +1395,12 @@ internal static class Program
     /// <summary>
     /// 尽力写入系统审计记录
     /// </summary>
-    /// <param name="sdk">内核 SDK 客户端</param>
+    /// <param name="sdk">内核 SDK 客户端抽象</param>
     /// <param name="action">操作名</param>
     /// <param name="target">目标描述</param>
     /// <param name="ct">取消信号</param>
     /// <returns>异步任务</returns>
-    private static async Task TryAuditAsync(HarborKernelSdkClient sdk, string action, string target, CancellationToken ct)
+    private static async Task TryAuditAsync(IHarborKernelSdkClient sdk, string action, string target, CancellationToken ct)
     {
         try
         {

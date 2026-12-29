@@ -25,7 +25,7 @@ import {
   X,
 } from "lucide-vue-next";
 import Backup from "./Backup.vue";
-import { request, useLibrary } from "./library";
+import { feedback, request, useLibrary } from "./library";
 import {
   concurrencyOptions,
   indexStages,
@@ -48,7 +48,6 @@ const body = ref<HTMLDivElement>();
 const isOpen = ref(false);
 const saving = ref(false);
 const ready = ref(false);
-const error = ref("");
 const page = ref<"progress" | "analysis" | "concurrency" | "cache">("progress");
 const { draft, dirty, validQuota, valid, receive, changes, lastRead } = useIndexDraft(state);
 const changedFlags = computed(() => state.value.flags & ~draft.flags);
@@ -192,12 +191,13 @@ async function sync() {
     if (id !== generation) return;
     receive(data, !ready.value);
     ready.value = true;
-    if (readFailed.value) error.value = "";
     readFailed.value = false;
   } catch {
-    if (id === generation && isOpen.value) {
+    if (id === generation && isOpen.value && !readFailed.value) {
       readFailed.value = true;
-      error.value = t("无法读取最新进度，正在重试。", "Unable to update progress. Retrying.");
+      void feedback.tip.error(
+        t("无法读取最新进度，正在重试。", "Unable to update progress. Retrying."),
+      );
     }
   } finally {
     if (id === generation) reading = false;
@@ -208,7 +208,6 @@ function open() {
   isOpen.value = true;
   page.value = "progress";
   ready.value = readFailed.value = false;
-  error.value = "";
   panel.value?.showModal();
   void sync();
 }
@@ -220,7 +219,6 @@ async function update(pauseOnly: boolean) {
   generation++;
   reading = readFailed.value = false;
   saving.value = true;
-  error.value = "";
   try {
     receive(parseIndexSettings(await request("/settings", "POST", changes(pauseOnly))));
     if (!pauseOnly) {
@@ -228,9 +226,8 @@ async function update(pauseOnly: boolean) {
       emit("changed");
     }
   } catch {
-    error.value = t(
-      "操作失败，请检查连接后重试。",
-      "Action failed. Check your connection and retry.",
+    void feedback.tip.error(
+      t("操作失败，请检查连接后重试。", "Action failed. Check your connection and retry."),
     );
   } finally {
     saving.value = false;
@@ -537,32 +534,33 @@ defineExpose({ open, sync, isOpen });
         </template>
       </div>
     </template>
-    <div v-else class="index-body" role="status">
+    <div v-else class="index-body">
       {{ t("正在读取后台设置…", "Loading settings…") }}
     </div>
-    <p v-if="error" class="feedback danger" role="alert">{{ error }}</p>
-    <p v-else-if="ready && !valid" class="feedback danger" role="alert">
-      {{
-        !validQuota
-          ? t(
-              "请在缓存与维护中输入 16 至 65,536 的整数。",
-              "Enter a whole number from 16 to 65,536 in Storage & tools.",
-            )
-          : t("请在并发设置中选择 1 至 4。", "Choose a limit from 1 to 4 in Concurrency.")
-      }}
-    </p>
-    <div v-else-if="ready && (changedFlags || draft.reset)" class="feedback" role="status">
-      <p v-if="changedFlags">
+    <div v-if="ready && (!valid || changedFlags || draft.reset)" class="meta-note">
+      <small v-if="!valid">
         {{
-          t(
-            "保存将删除已关闭分类的分组和特征。暂停分析可保留结果。",
-            "Saving removes disabled groups and features. Pause analysis to keep results.",
-          )
+          !validQuota
+            ? t(
+                "请在缓存与维护中输入 16 至 65,536 的整数。",
+                "Enter a whole number from 16 to 65,536 in Storage & tools.",
+              )
+            : t("请在并发设置中选择 1 至 4。", "Choose a limit from 1 to 4 in Concurrency.")
         }}
-      </p>
-      <p v-if="draft.reset">
-        {{ t("保存后将清空并重建缓存。", "Saving will clear and rebuild the cache.") }}
-      </p>
+      </small>
+      <template v-else>
+        <small v-if="changedFlags">
+          {{
+            t(
+              "保存将删除已关闭分类的分组和特征。暂停分析可保留结果。",
+              "Saving removes disabled groups and features. Pause analysis to keep results.",
+            )
+          }}
+        </small>
+        <small v-if="draft.reset">
+          {{ t("保存后将清空并重建缓存。", "Saving will clear and rebuild the cache.") }}
+        </small>
+      </template>
     </div>
     <footer>
       <small v-if="ready && dirty">{{ t("有未保存的更改", "Unsaved changes") }}</small>
@@ -843,18 +841,11 @@ input[type="checkbox"] {
 .limit input[aria-invalid="true"] {
   border-color: var(--danger);
 }
-.feedback {
+.meta-note {
   padding: 8px var(--edge);
-  background: var(--warning-soft);
-  font-size: 13px;
-  max-height: 20vh;
-  overflow: auto;
-}
-.feedback p {
-  color: var(--text);
-}
-.feedback.danger {
-  background: var(--danger-soft);
+  background: var(--surface-subtle);
+  border-top: 1px solid var(--border);
+  font-size: 12px;
 }
 footer {
   background: var(--surface-subtle);

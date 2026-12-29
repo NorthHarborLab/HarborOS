@@ -7,7 +7,7 @@
 | 项目        | 值                                                             |
 | ----------- | -------------------------------------------------------------- |
 | 应用 ID     | `object-storage`                                               |
-| 包名 / 版本 | `@harbor/object-storage` / `1.0.0`                             |
+| 包名 / 版本 | `@harbor/object-storage` / `1.2.1`                             |
 | 菜单键      | `storage.bucket`                                               |
 | 能力声明    | `storageManagement: "object-storage"`，`permissionMode: "any"` |
 | 入口权限    | `storage.bucket/read`、`storage.provider/read`                 |

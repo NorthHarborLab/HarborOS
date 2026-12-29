@@ -1,0 +1,32 @@
+# __APP_ID__
+
+This pure-frontend `.hpkg` project (`backend: null`) consumes the versioned `@harbor/desktop-sdk` tarball in `web/vendor/`. It requires Node 22.12+ and pnpm 10.26.0.
+
+## Initial Lockfile & Local Preview
+
+```bash
+(cd web && pnpm install)
+"${HARBOR_CLI:-harbor-packager}" check .
+(cd web && pnpm dev)
+```
+
+Opening `http://127.0.0.1:5173` directly runs `startDesktopPreview` with interactive theme, accent, locale, and widget/window switching.
+
+## Two-Step Staged Build & Signing
+
+Keep publisher private keys outside the build environment and out of source control.
+
+1. **Build unsigned candidate into `stage/`** (no private key accepted):
+
+```bash
+./build-hpkg.sh
+"${HARBOR_CLI:-harbor-packager}" check stage
+```
+
+2. **Sign and verify in a trusted signing environment**:
+
+```bash
+(umask 077 && "${HARBOR_CLI:-harbor-packager}" keygen private.pem public.pem)
+"${HARBOR_CLI:-harbor-packager}" pack stage __APP_ID__.hpkg private.pem public.pem
+"${HARBOR_CLI:-harbor-packager}" verify __APP_ID__.hpkg public.pem
+```

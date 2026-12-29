@@ -1,4 +1,5 @@
 import type { DesktopAiRequest } from "@harbor/desktop-sdk";
+import { t } from "../i18n";
 import type { AiTestConfiguration, AiTestDefinition } from "./testTypes";
 
 export const TRANSLATION_LANGUAGES = [
@@ -39,21 +40,21 @@ export function translationConfigurationIssues(
   prompt: string,
 ): string[] {
   const issues: string[] = [];
-  if (!prompt.trim()) issues.push("请输入要翻译的文本");
-  else if (prompt.trim().length > 4000) issues.push("待翻译文本不能超过 4000 个字符");
+  if (!prompt.trim()) issues.push(t("issue.enterTranslationText"));
+  else if (prompt.trim().length > 4000) issues.push(t("issue.translationTextTooLong"));
   if (!isTranslationLanguage(configuration.translationTargetLanguage))
-    issues.push("请选择目标语言");
+    issues.push(t("issue.chooseTargetLanguage"));
   if (
     configuration.translationSourceLanguage &&
     !isTranslationLanguage(configuration.translationSourceLanguage)
   )
-    issues.push("请选择有效的源语言或使用自动识别");
+    issues.push(t("issue.invalidSourceLanguage"));
   if (
     !Number.isSafeInteger(configuration.maxOutputTokens) ||
     configuration.maxOutputTokens < 1 ||
     configuration.maxOutputTokens > 3000
   )
-    issues.push("翻译最大输出 Tokens 须为 1 到 3000 的整数");
+    issues.push(t("issue.translationMaxTokensRange"));
   return issues;
 }
 

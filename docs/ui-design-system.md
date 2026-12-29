@@ -11,9 +11,9 @@
 | 适用层 | 仓库路径 | 视觉承接机制 |
 | --- | --- | --- |
 | 桌面外壳（Shell） | `web/apps/shell/` | 引用 `@desktop/ui/theme.css`、`web/shared.css`、`appAppearance.ts` 与桌面主题状态 |
-| 共享 UI 与主题包 | `web/packages/ui/src/` | 唯一 CSS Token、组件样式、Lucide / `harbor:*` 图标与动效原语源（`theme.css`、`theme.ts`、`AppIcon.vue`、`appIcons.ts`、`icons/`、`menuIcons.ts`、`FormModal.vue`、`WindowControls.vue`、`EnumTag.vue`、`grid/vxe-grid.css`、`useMotion.ts`、`MotionTransition.vue`、`interaction.ts`） |
-| 模块 SDK | `web/packages/sdk/`、`web/packages/module-sdk/` | 通过 `bindModuleTheme()` 接收宿主 `mode` 与 `accentColor`，注入 `data-theme` 与 `--accent` 变量 |
-| 系统应用（22 项）与官方全栈套件（7 项） | `apps/system/*`、`apps/harbor-*` | 通过锁定版本 `@harbor/desktop-sdk` 制品复用同一套 Token 与共享组件 |
+| 共享 UI 与主题包 | `web/packages/ui/src/` | 唯一 CSS Token、标准应用布局（`layout/*`）、组件样式、Lucide / `harbor:*` 图标、页面切换与加载态动效原语源（`theme.css`、`theme.ts`、`AppIcon.vue`、`appIcons.ts`、`icons/`、`menuIcons.ts`、`FormModal.vue`、`WindowControls.vue`、`EnumTag.vue`、`SquareSwitch.vue`、`SearchBox.vue`、`EmptyState.vue`、`grid/vxe-grid.css`、`useMotion.ts`、`MotionTransition.vue`、`AppPageTransition.vue`、`useAppLoading.ts`、`AppLoadingOverlay.vue`、`AppLoadingState.vue`、`interaction.ts`） |
+| 模块 SDK | `web/packages/sdk/`、`web/packages/module-sdk/` | 通过 `useHarborDesktop()` 或 `bindModuleTheme()` 接收宿主 `mode` 与 `accentColor`，注入 `data-theme` 与 `--accent` 变量，对外导出 `@harbor/desktop-sdk`（`1.2.0+`） |
+| 系统应用（22 项）与官方全栈套件（8 项） | `apps/system/*`、`apps/harbor-*` | 通过锁定版本 `@harbor/desktop-sdk` 制品复用同一套 Token、标准布局与共享组件 |
 
 **规则优先级**：
 1. 与既有工程约束（如 `FormModal` 布局、方形开关、`useVbenVxeGrid`、原生文字行操作 `.table-row-actions` / `.table-row-action`）同时适用、不得削弱。
@@ -288,7 +288,7 @@ button > svg,
 
 ---
 
-## 7. 圆角、间距与阴影海拔
+## 7. 圆角、间距、标准应用布局与阴影海拔
 
 ### 7.1 圆角阶梯（Corner Radii）
 
@@ -349,20 +349,51 @@ input[type="radio"] {
 - **只读状态卡片排版约束（强制）**：安全策略卡片（如 `.security-card`）等只读状态卡片必须防止短状态词（`已启用` / `未启用`）竖排换行（统一 `white-space: nowrap; flex: none;`），并严禁将标题与描述挤在同一窄列导致截断。推荐采用纵向 Flex 卡片结构（顶部一行 `标题 + nowrap 状态词` 两端对齐，描述 `<small>` 独占下方整行自然换行）。
 - **主数据表（`useVbenVxeGrid`）**：full-height 容器、表格内部滚动；工具栏左为筛选/主操作、右为导出/刷新/表格设置。
 
-### 7.3 核心系统界面布局约定
+### 7.3 标准应用布局体系（`@harbor/desktop-sdk/ui/layout`）
 
-- **系统设置**（由开始菜单进入，不单设桌面图标）：左右分栏结构，左侧为垂直 Tab 导航，右侧依次承载子系统状态、桌面个性化、应用数据、多语言与时区、关于系统等面板。个性化设置区应限制最大宽度并居中展示以防壁纸拉伸；应用数据表格应占满容器剩余高度。
+自 `@harbor/desktop-sdk 1.2.0` 起，SDK 在根入口、`@harbor/desktop-sdk/ui/layout` 与 `@harbor/desktop-sdk/ui/*.vue` 统一导出四类标准桌面应用布局组件与上下文工具栏，以及 `useAppLayout` 组合函数（架构决策见 [ADR 0036](adr/0036-sdk-layout-motion-and-ecosystem-v2.md)）。
+
+> **布局选型原则**：**推荐优先复用 SDK 标准布局组件**，以开箱获得合规双模配色、无重复 `<h1>` 双标题、窄窗响应式折叠、键盘无障碍导航、统一页面切换动画与整体加载态；对于多面板代码 IDE、伪终端画布、节点流图或相册时间轴等**特殊专业工作台，开发者可结合 `useAppLayout` 按同一套 CSS Token、字阶上限与动效约束自行搭建**。
+
+| 组件 | 适用场景 | 几何尺寸与核心结构 | 响应式折叠、无障碍与动效联动 |
+| --- | --- | --- | --- |
+| **`AppSidebarLayout`**<br>（主推左右垂直 Tab 布局，含可收缩仅图标侧栏） | 多分区设置、系统运维、分类中心、多模块管理应用 | 左侧导航栏默认展开宽 **`204px`**（`sidebarWidth`），**收缩仅图标模式宽 `52px`**（`collapsedWidth`）；导航项高 `36px–38px`，激活项左侧垂直居中渲染 **`3px × 16px` `--accent` 药丸指示条**；右侧为可选 `40px–44px` `#toolbar` 上下文栏（**严禁渲染重复窗口标题的 `<h1>`**）+ 全高自适应滚动 Tab Page | 支持 `v-model`、`v-model:collapsed`、`collapsible`（默认 `true`）、`persistenceKey` 状态记忆及 `autoCollapseWidth`（默认 `< 640px` 自动收缩）；内置折叠/展开双语切换按钮、键盘上下方向键与 `Home`/`End` 导航；默认联动 `AppPageTransition` 与 `:loading` 遮罩 |
+| **`AppTopTabsLayout`**<br>（顶部水平标签页布局） | 顶层导航较少（2–5 项）且需最大化水平表格或图表宽度的应用 | 顶部单行 **`40px–44px` 紧凑水平 Tab 栏** + 右侧 `#actions` 操作区插槽 + 下方 `flex: 1; min-height: 0;` 内容区；激活项配 `--accent` 底部指示条与 `600` 字重 | 支持 `ArrowLeft` / `ArrowRight`、`Home` / `End` 键盘切页，联动 `AppPageTransition`（推荐 `direction="horizontal"`）与 `:loading` 整体加载遮罩 |
+| **`AppSplitPaneLayout`**<br>（主从双栏列表-详情布局） | 目录-档案、会话-详情、连接-配置等主从式工作台 | 左侧实体列表栏 + `1px solid var(--border)` 分隔线 + 右侧详情/编辑主区 | 支持 `collapseBreakpoint`（默认 **`600px`**）：窄窗下自动折叠为单列列表/详情切换视图并提供返回入口，防止双栏挤压截断 |
+| **`AppSinglePageLayout`** + **`AppContextBar`**<br>（单页紧凑工作台布局） | 单视图工具、监控看板、无需多级路由的独立窗口 | 顶部可选嵌入 **`40px–44px` `AppContextBar`**（提供 `#left` 副标题/筛选、`#center` 分段器、`#right` 搜索与主次操作按钮插槽）+ 下方自适应主内容区 | 彻底替代重复窗口标题的顶部 `<h1>` 横幅，内置 `:loading` / `:loading-text` 联动 `AppLoadingOverlay` |
+
+#### `AppSidebarLayout` 细节强制约束
+
+1. **可收缩仅图标模式（Collapsible Icon-Only Rail）**：
+   - 展开态（`204px`）展示可选分组标题、图标、单行截断文案与数字/状态徽章（`badge`）；收缩态（`52px`）隐藏分组文字与项标签，仅水平垂直居中渲染 **`16px` 或 `18px` 偶数像素尺寸**图标（统一经 `AppIcon.vue` 渲染）。
+   - 收缩态下每个导航按钮实际点击命中区必须 **`≥ 36×36px`**（满足 WCAG 2.2 `24×24px` 最小目标尺寸要求），并强制附带已接入 `t(...)` 的 `aria-label` 与悬停无障碍提示（`title` / Tooltip）；侧栏顶部或底部提供带双语可读名称的折叠/展开切换按钮。
+2. **左侧激活指示条与零回流动效**：
+   - 激活项背景采用 `var(--accent-soft)`（或 `var(--surface-subtle)`），文字采用 `var(--text-strong)`（字重 `600`），左侧垂直居中显示 **`3px × 16px`** 圆角药丸条（`background: var(--accent)`）。
+   - 指示条状态过渡仅允许使用 `transform`（如 `scaleY`）与 `background-color`；侧栏展开/收缩切换禁止在高频动画帧中驱动复杂子布局回流，开启 `prefers-reduced-motion: reduce` 时立即完成切换。
+3. **键盘无障碍与右侧无双标题**：
+   - 侧栏容器及条目遵循 WAI-ARIA 标签导航语义，支持 `ArrowUp` / `ArrowDown` 循环或顺序移动、`Home` / `End` 跳至首尾项、`Enter` / `Space` 激活，并保持清晰的 `2px solid var(--accent)` `:focus-visible` 焦点环。
+   - 右侧主内容区顶部仅通过 `#toolbar`（或 `AppContextBar`）放置当前子视图筛选器、搜索框（推荐复用 SDK `SearchBox.vue`）、方形开关（`SquareSwitch.vue`）与操作按钮，**严禁在右侧再放置与窗口标题栏重复的应用名 `<h1>`**。
+
+### 7.4 核心系统界面布局约定
+
+- **系统设置**（由开始菜单进入，不单设桌面图标）：左右分栏结构（对齐 `AppSidebarLayout`），左侧为垂直 Tab 导航，右侧依次承载子系统状态、桌面个性化、应用数据、多语言与时区、关于系统等面板。个性化设置区应限制最大宽度并居中展示以防壁纸拉伸；应用数据表格应占满容器剩余高度。
 - **个人中心**：由开始菜单触发的独立弹出层，不再作为独立桌面应用窗口出现。
-- **软件中心（`harbor-store`）**：左右分栏结构，左侧为分类 Tab 导航，右侧承载软件包列表、升级状态、能力授权审批与包源管理。
-- **用户管理**：双栏布局，左侧为用户目录列表（对接宿主机 Linux 账号），右侧为概览头卡与档案卡片（含软件访问授权 `user_app_grants` 与 Sudo 提权开关）；详情区可用宽度不足 `600px` 时卡片切换为单列。
-- **系统审计**：左侧可收起垂直标签栏（默认选中“统计图表”，支持“人员审计”“系统操作审计”），右侧 `42px` 上下文栏展示标题与视图切换；“审计配置”仅由窗口标题栏设置按钮切换，数值与状态词保持单行，执行时间与状态独立换行。
+- **软件中心（`harbor-store`）**：左右分栏结构（`AppSidebarLayout`），左侧为分类 Tab 导航，右侧承载软件包列表、升级状态、能力授权审批与包源管理；下载进行中的实时进度条与暂停控制仅限活跃传输期展示，安装/更新完成或失败等终态必须走宿主统一 Toast 提示并自动收起已完成项，严禁在页面顶部驻留带 `[×]` 的完成提示横幅卡片。
+- **用户管理**：主从双栏布局（对齐 `AppSplitPaneLayout`），左侧为用户目录列表（对接宿主机 Linux 账号），右侧为概览头卡与档案卡片（含软件访问授权 `user_app_grants` 与 Sudo 提权开关）；详情区可用宽度不足 `600px` 时切换为单列。
+- **系统审计**：左侧可收起垂直标签栏（`AppSidebarLayout` 可收缩图标模式，默认选中“统计图表”，支持“人员审计”“系统操作审计”），右侧 `42px` 上下文栏展示视图切换与筛选；“审计配置”仅由窗口标题栏设置按钮切换，数值与状态词保持单行，执行时间与状态独立换行。
 
-### 7.4 海拔阴影（Elevation）
+### 7.5 海拔阴影（Elevation）
 
 | 层级 Token | 浅色模式 | 暗色模式（叠加 1px `--border` 亮边） | 适用组件 |
 | --- | --- | --- | --- |
 | `--shadow-soft` | `0 2px 8px rgb(0 0 0 / 6%), 0 0 1px rgb(0 0 0 / 8%)` | `0 4px 14px rgb(0 0 0 / 28%)` | 悬浮卡片、工具栏 Popover、Toast |
 | `--shadow-elevated` | `0 16px 48px rgb(0 0 0 / 16%), 0 2px 8px rgb(0 0 0 / 8%)` | `0 20px 60px rgb(0 0 0 / 48%)` | 活动窗口、`FormModal`、开始菜单、命令面板 |
+
+### 7.6 统一宿主级操作反馈与确认交互（强制，严禁页内手写提示条/弹窗）
+
+1. **严禁页内手写提示横幅与自建提示框**：所有系统应用与独立 `.hpkg` 应用**严禁**在页面（Page）内部手写成功/错误/警告提示条（如 `.banner`、`.alert`、顶部常驻结果 strip）、页内自行挂载 `FeedbackToast`、手写提示小弹窗或调用浏览器原生 `window.alert` / `window.confirm`。
+2. **统一走 SDK 宿主桥接提示能力**：所有操作结果提示、异常反馈与二次确认对话框必须统一调用 `@harbor/desktop-sdk` 导出的 **`useAppFeedback(client?)`**（封装 `tip.info/success/warning/error/failed`、`message.info/success/warning/error/failed/question/confirm` 及自动提取 `HarborBackendError` 本地化文案的 `notifyError(err, fallbackMessage)`）或底层 **`client.tip.*` / `client.message.*`**，由桌面外壳层统一弹出渲染。
+3. **活跃传输进度与终态收起边界**：对于包含长耗时下载/安装队列的界面（如软件中心），页面内仅允许在**活跃传输进行中**展示实时进度条与暂停/取消按钮；一旦任务到达终态（如“安装成功”或报错），必须立即通过宿主统一 Toast 弹出提示并自动收起已完成项，**不得在页面顶部驻留带 `[×]` 的常驻完成提示卡片**。
 
 ## 8. 动画效果规范（Windows 11 Fluent Motion）
 
@@ -379,8 +410,9 @@ input[type="radio"] {
 | --- | --- | --- | --- | --- |
 | 瞬时反馈 | `--motion-instant` | `80ms` | `0.08s` | 图标按下缩放还原、极短状态反馈 |
 | 快速过渡 | `--motion-fast` | `120ms` | `0.12s` | 工具栏按钮、输入框边框、行悬停颜色过渡 |
-| 常规微交互 | `--motion-normal` | `160ms` | `0.16s` + `power2.out` | 按钮色态、图标 hover/press（`vInteractive`）、任务栏指示条 |
+| 常规微交互 | `--motion-normal` | `160ms` | `0.16s` + `power2.out` | 按钮色态、图标 hover/press（`vInteractive`）、任务栏与侧栏激活指示条 |
 | 浮层离场 | `--motion-leave` | `160ms` | `0.16s` + `power2.in` | 窗口、面板、弹窗、Toast 关闭/退出 |
+| 页面/Tab 切换 | — | `≤ 220ms`（总预算） | 离场 `≤ 0.10s power2.in` + 入场 `≤ 0.18s power3.out` | 窗口内侧栏/顶部 Tab 页面切换（`AppPageTransition`） |
 | 浮层入场 | `--motion-enter` | `240ms` | `0.24s` + `power3.out` | 窗口、面板、弹窗、抽屉、Toast 打开/进入 |
 | 入场曲线 | `--motion-ease-enter` | `cubic-bezier(0.1, 0.9, 0.2, 1)` | `power3.out` | Win11 Fast Out, Slow In（轻盈落地） |
 | 离场曲线 | `--motion-ease-exit` | `cubic-bezier(0.7, 0, 1, 0.5)` | `power2.in` | 加速干脆退场 |
@@ -397,6 +429,8 @@ input[type="radio"] {
 | **`panel`**（开始菜单、通知中心、命令面板） | `opacity: 0 → 1`, `y: 14px → 0`, `scale: 0.98 → 1`（`240ms power3.out`） | `opacity: 1 → 0`, `y: 0 → 8.4px`（`0.6 × 14px`）, `scale: 1 → 0.98`（`160ms power2.in`） | 浮层由底部/锚点轻浮展开 |
 | **`dialog`**（`FormModal`、二次确认弹窗） | `opacity: 0 → 1`, `y: 12px → 0`, `scale: 0.97 → 1`（`240ms power3.out`） | `opacity: 1 → 0`, `y: 0 → 7.2px`（`0.6 × 12px`）, `scale: 1 → 0.97`（`160ms power2.in`） | 遮罩层仅同步淡入淡出 `180ms` |
 | **`toast`**（`FeedbackToast`） | `opacity: 0 → 1`, `y: 10px → 0`, `scale: 0.98 → 1`（`240ms power3.out`） | `opacity: 1 → 0`, `y: 0 → 6px`（`0.6 × 10px`）, `scale: 1 → 0.98`（`160ms power2.in`） | 多条通知不剧烈跳动挤位 |
+| **`page`**（统一页面 / Tab 切换动画 `AppPageTransition`） | 垂直（默认 `vertical`）：`opacity: 0 → 1`, `y: 8px → 0`；水平（`horizontal`）：`opacity: 0 → 1`, `x: 10px → 0`；纯淡入（`fade`）：`opacity: 0 → 1`（`power3.out`，单段 `≤ 180ms`） | `opacity: 1 → 0`（`power2.in`，单段 `≤ 100ms`，离场至入场总时长严格 **`≤ 220ms`**） | 仅动画合成层属性；离场置 `pointer-events: none`，结束执行 `clearProps: "transform,opacity,willChange"`；快速连续切页立即中断旧补间；`prefers-reduced-motion: reduce` 或 `:disabled="true"` 时跳过位移立即完成 |
+| **整体与区块加载动画**（`useAppLoading` + `AppLoadingOverlay` / `AppLoadingState`） | 引用计数 `> 0` 且持续超过防闪烁阈值（默认 `delayMs: 100ms`）后遮罩 `opacity: 0 → 1`（`120ms`），环形 Spinner 保持 `800ms linear infinite` 旋转 | 并发引用计数归零后立即 `opacity: 1 → 0`（`120ms`）并恢复指针交互 | 短于 `delayMs` 的快速请求零遮罩闪屏；强制携带 `role="status"`、`aria-busy="true"`、`aria-live="polite"` 与双语文案；严格使用双模 CSS Token |
 | **侧边抽屉**（只读详情 Drawer） | `opacity: 0 → 1`, `translateX(24px) → 0`（`240ms power3.out`） | `opacity: 1 → 0`, `translateX(0 → 24px)`（`180ms power2.in`） | 遮罩层同步淡入淡出 |
 | **按钮与表单控件** | 仅过渡 `background-color`、`border-color`、`color`（`100ms–150ms`） | 同左 | **禁止按钮整体位移或弹跳** |
 | **模块磁贴与图标微交互**（`vInteractive`） | Hover：`y: -3px`, `scale: 1.035`（`160ms power2.out`）；Pressed：`y: 0`, `scale: 0.95` | 失焦/离开：`y: 0`, `scale: 1`（`160ms power2.out`） | **仅作用于图标表面**（`.shortcut-icon` / `.small-app-icon` / `svg`），严禁改变外层按钮热区或拖拽坐标；`dragstart` 立即终止并 `clearProps: "transform"` |
@@ -410,7 +444,17 @@ input[type="radio"] {
    - 常规浮层、窗口、弹窗、Toast 与图标微交互统一复用 `MotionTransition.vue`、`useMotion()` 与 `vInteractive`。
    - 组件内确需自定义 GSAP 编排/时间线（Timeline）或插件动画时，必须在 `onMounted()`（DOM 挂载后）初始化，使用 `gsap.context(() => { ... }, rootRef.value)` 限定选择器作用域，并在 `onUnmounted()` / `onScopeDispose()` 调用 `ctx.revert()` 完整清理。
 3. **样式清理与 Teleport 安全**：动效结束必须清理 `will-change` 与内联变换（`clearProps: "transform,opacity,willChange"`）；离场动画开始立即设置 `pointer-events: none` 防止二次误点；组件作用域销毁时必须对活跃离场 tween 执行 `progress(1)`（而非直接 `kill()`），确保 Vue `Teleport` 离场节点不会滞留在 DOM 中。
-4. **强制支持 `prefers-reduced-motion: reduce`**：系统开启“减少动态效果”或用户在桌面设置启用“降低动画效果”时，自定义响应式/减动效分支使用 `gsap.matchMedia()`，`useMotion()` 立即跳过位移与缩放直接回调 `done()`，`vInteractive` 停止一切悬停/按压位移并清除变换；仅保留颜色变化与加载旋转等状态语义。
+4. **强制支持 `prefers-reduced-motion: reduce`**：系统开启“减少动态效果”或用户在桌面设置启用“降低动画效果”时，自定义响应式/减动效分支使用 `gsap.matchMedia()`，`useMotion()` 与 `AppPageTransition` 立即跳过位移与缩放直接回调完成，`vInteractive` 停止一切悬停/按压位移并清除变换；仅保留颜色变化与加载旋转等状态语义。
+
+### 8.5 页面切换（`AppPageTransition`）与统一加载态（`useAppLoading`）使用准则
+
+1. **`AppPageTransition` 使用边界**：
+   - 标准布局（`AppSidebarLayout`、`AppTopTabsLayout`）已默认集成 `:animated="true"` 页面切换过渡，使用标准布局的应用无需在子页外重复嵌套第二层 `AppPageTransition`。
+   - 自行搭建专业工作台时，在主视图容器外包裹 `<AppPageTransition :page-key="activeView" direction="vertical">`：左侧垂直导航切页选用 `"vertical"`，顶部水平标签切页选用 `"horizontal"`，高密度代码/终端/画布工作区切页选用 `"fade"` 或显式 `:disabled="true"`。
+   - **严禁**将 `AppPageTransition` 绑定在高频轮询时间戳、表格分页页码或实时日志行键上，避免数据刷新引发整页重挂载与闪烁。
+2. **`useAppLoading` + `AppLoadingOverlay` / `AppLoadingState` 使用准则**：
+   - **并发引用计数与防闪烁**：统一通过 `const loading = useAppLoading({ delayMs: 100 })` 管理异步状态，优先使用 `await loading.withLoading(() => fetchSnapshot(), t("common.loading"))`（或成对调用 `const stop = loading.start(label); try { ... } finally { stop(); }`）。当多个初始化请求并发执行时，仅在全部完成（计数归零）后才关闭加载态；耗时短于 `100ms` 的内存/本地响应不触发遮罩闪烁。
+   - **粒度分层（禁止双层 Spinner 叠加）**：窗口首次载入、跨账号/跨工作区切换或整页级阻塞提交使用布局内置 `:loading="loading.visible.value"`（底层渲染 `AppLoadingOverlay`）；局部详情卡片、次级面板或抽屉异步加载使用内嵌 `AppLoadingState`；`useVbenVxeGrid` 表格分页/筛选刷新仅使用表格自身 `loading` 属性，禁止同时叠加整窗 `AppLoadingOverlay`。
 
 ---
 
@@ -423,7 +467,8 @@ input[type="radio"] {
 | 主题 | [theme.css](../web/packages/ui/src/theme.css)、[theme.ts](../web/packages/ui/src/theme.ts)、[EnumTag](../web/packages/ui/src/EnumTag.vue) | 明暗切换、前景对比度、硬编码色值 |
 | 窗口与控件 | [shared.css](../web/shared.css)、[WindowControls](../web/packages/ui/src/WindowControls.vue)、[Shell 样式](../web/apps/shell/src/styles.css) | 标题、按钮悬停、焦点和任务栏层级 |
 | Shell 浮层与动效 | [MicaOverlayHost](../web/apps/shell/src/components/MicaOverlayHost.vue)、[CompanionCapsule](../web/apps/shell/src/components/CompanionCapsule.vue)、[useMotion](../web/packages/ui/src/useMotion.ts)、[MotionTransition](../web/packages/ui/src/MotionTransition.vue)、[interaction](../web/packages/ui/src/interaction.ts) | 减少动效、组件卸载清理、合成属性与零按键内容采集 |
-| 软件包范围 | [apps/system/](../apps/system/)（22 项系统包）、`apps/harbor-*`（8 款官方独立应用） | 逐包检查主题订阅、最小尺寸、多语言词条与纯 HTTP 兼容性 |
+| 标准布局与加载原语 | [共享 UI 包](../web/packages/ui/src/)（`layout/*`、`AppPageTransition.vue`、`useAppLoading.ts`、`AppLoadingOverlay.vue`、`AppLoadingState.vue`）、[桌面 SDK](../web/packages/module-sdk/package.json)（`1.2.0`） | 展开 `204px` / 收缩仅图标 `52px`、命中区 `≥ 36×36px`、`3px × 16px` 激活条、`≤ 220ms` 页面过渡与 `100ms` 防闪烁加载 |
+| 软件包范围 | [apps/system/](../apps/system/)（22 项系统包）、`apps/harbor-*`（8 款官方独立应用） | 逐包检查无双标题、标准布局接入、主题订阅、最小尺寸、多语言词条与纯 HTTP 兼容性 |
 
 ---
 
@@ -438,7 +483,9 @@ input[type="radio"] {
 - [ ] **复合搜索框与双行树节点**：复合搜索框（`form[role="search"]`、`.file-toolbar-search`、`.search-box`）由外层容器统一承担唯一边框与 `:focus-within` 聚焦环，内部 `<input>` 必须零边框、透明背景、无 `max-width` 截断且 `focus-visible` 不得产生嵌套双环；工具栏通用 `input` 样式须以 `:where(...)` 包裹避免覆写；紧凑双行树节点采用 `gap: 0`、`white-space: normal` 与 `15px / 13px` 紧致行高（行高 `38–40px`），避免上下两行疏离。
 - [ ] **模块与图标**：全部使用 `lucide-vue-next` 语义图标并遵循尺寸/描边规范；应用磁贴颜色匹配第 6.2 节领域色板。
 - [ ] **圆角与层次**：控件 `4px`、工具栏/菜单 `6px`、窗口/弹窗 `8px`、桌面磁贴 `12px`、开关保持方形；暗色浮层具有 `1px` 微亮边。
-- [ ] **动效与无障碍**：复用 `MotionTransition` / `useMotion` / `vInteractive`，仅动画合成层属性（禁止表格 stagger、禁止按钮整体位移、禁止动画布局属性）；常规过渡 `≤ 260ms`，支持 `prefers-reduced-motion: reduce` 并正确清理 `will-change` 与 `Teleport` 离场节点。
+- [ ] **标准布局与可收缩图标侧栏**：优先复用 `@harbor/desktop-sdk/ui/layout`（`AppSidebarLayout`、`AppTopTabsLayout`、`AppSplitPaneLayout`、`AppSinglePageLayout` + `AppContextBar`），特殊专业工作台按同一 Token 搭建；`AppSidebarLayout` 满足展开 `204px` / 收缩仅图标 `52px`、偶数图标（`16px`/`18px`）、命中区 `≥ 36×36px`、双语 `aria-label`/`title`、键盘上下方向键与 `Home`/`End` 导航及左侧 `3px × 16px` `var(--accent)` 激活指示条。
+- [ ] **统一宿主级反馈（严禁页内手写提示条/弹窗）**：严禁在应用页面内手写成功/错误提示横幅（`.banner`、`.alert`、安装完成常驻 strip）、页内自建 `FeedbackToast` 或调用 `window.alert` / `confirm`；所有操作反馈、错误提示与确认交互统一使用 `@harbor/desktop-sdk` 的 `useAppFeedback()` / `client.tip.*` / `client.message.*` 交由桌面宿主层弹出。
+- [ ] **动效、页面切换与防闪烁加载**：复用 `MotionTransition` / `AppPageTransition` / `useMotion` / `vInteractive` / `useAppLoading`，仅动画合成层属性（禁止表格 stagger、禁止按钮整体位移、禁止动画 `width`/`height`）；页面/Tab 切换 `AppPageTransition` 总时长 `≤ 220ms`，整体加载 `useAppLoading` 启用默认 `100ms` 防闪烁延迟并配齐 `AppLoadingOverlay` / `AppLoadingState` 无障碍属性；支持 `prefers-reduced-motion: reduce` 并正确清理 `will-change` 与 `Teleport` 离场节点。
 - [ ] **纯 HTTP 与全栈 i18n 兼容**：严禁在非安全上下文（`http://<IP>`，`!window.isSecureContext`）裸调 `crypto.randomUUID()`、`crypto.subtle`、`navigator.clipboard.writeText` 与未降级 OPFS；用户可见文案全部接入 `t(...)`（覆盖 `zh-CN` / `en-US`），日期/时间/数值按当前 `locale` 与 `timeZoneId` 使用 `Intl` 格式化。
 - [ ] **键盘与辅助技术**：核对键盘全流程、焦点进入及恢复、图标按钮名称、表单错误提示、200% 文本放大和触控目标。
-- [ ] **实机双模校验**：独立应用已通过 `bindModuleTheme()` 订阅主题变更，在浅色与暗色模式下均无白底闪烁、文字看不清或边框丢失问题。
+- [ ] **实机双模校验**：独立应用已通过 `useHarborDesktop()` 或 `bindModuleTheme()` 订阅主题变更，在浅色与暗色模式下均无白底闪烁、文字看不清或边框丢失问题。

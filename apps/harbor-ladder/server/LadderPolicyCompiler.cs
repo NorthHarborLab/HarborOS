@@ -89,7 +89,7 @@ public static class LadderPolicyCompiler
     }
 
     /// <summary>
-    /// 由可信管理来源和用户策略构造可预检的完整运行配置
+    /// 由可信管理来源和用户策略构造可预检的运行配置, 为代理出口添加周期探测和故障切换
     /// </summary>
     /// <param name="input">当前发布版本与目标节点</param>
     /// <returns>仅在受保护运行目录落盘的配置</returns>
@@ -139,31 +139,20 @@ public static class LadderPolicyCompiler
             ArgumentNullException.ThrowIfNull(group);
             if (group.Mode is not ("select" or "url-test" or "fallback" or "load-balance") ||
                 group.Members is not { Length: > 0 } ||
-                group.Members.Any(x => string.IsNullOrEmpty(x) || !nodes.ContainsKey(x)) ||
+                group.Members.Any(x => string.IsNullOrEmpty(x) || (!nodes.ContainsKey(x) && !Guid.TryParseExact(x, "N", out _))) ||
                 Atom(group.Name).ToUpperInvariant() is "GLOBAL" or "PASS" or "REJECT-DROP" or "COMPATIBLE")
             {
                 throw new ArgumentException("请检查代理组类型及成员");
             }
 
-            var members = group.Members.Where(x => nodes[x].Available).Distinct().ToArray();
+            var members = group.Members.Where(x => nodes.GetValueOrDefault(x)?.Available == true).Distinct().ToArray();
             targets.Add(group.Name, members.Length == 0 ? "REJECT" : group.Name);
             if (members.Length == 0)
             {
                 continue;
             }
 
-            var pool = new JsonObject
-            {
-                ["name"] = group.Name, ["type"] = group.Mode,
-                ["proxies"] = new JsonArray(members.Select(x => (JsonNode?)JsonValue.Create(x)).ToArray())
-            };
-            if (group.Mode != "select")
-            {
-                pool["url"] = "https://www.gstatic.com/generate_204";
-                pool["interval"] = 300;
-            }
-
-            groups.Add((JsonNode)pool);
+            groups.Add((JsonNode)LadderNodeHealth.Pool(group.Name, group.Mode, members));
         }
 
         var rules = new JsonArray();
@@ -185,7 +174,10 @@ public static class LadderPolicyCompiler
         }
 
         var providers = LadderDns.Providers(policy);
-        foreach (var step in LadderPolicyPlan.Build(policy))
+        var steps = LadderPolicyPlan.Build(policy);
+        var terminals = new JsonObject();
+        var bindings = LadderNodeHealth.AddFallbacks(policy, steps, nodes, groups, targets, terminals);
+        foreach (var step in steps)
         {
             var rule = step.Rule;
             var terms = rule.Conditions.Select(Condition).ToArray();
@@ -197,7 +189,8 @@ public static class LadderPolicyCompiler
             };
             var outbound = rule.Outbound;
             var enabled = rule.Enabled;
-            if (!targets.TryGetValue(Atom(outbound), out var target))
+            var exits = step.Binding == null ? targets : bindings;
+            if (!exits.TryGetValue(step.Binding?.Path ?? Atom(outbound), out var target))
             {
                 throw new ArgumentException("出口不存在或已删除, 请先更改引用它的策略");
             }
@@ -219,7 +212,9 @@ public static class LadderPolicyCompiler
             ["lan-allowed-ips"] = share
                 ? new JsonArray("127.0.0.0/8", "::1/128", settings.LanCidr)
                 : new JsonArray("127.0.0.0/8", "::1/128"),
-            ["harbor-ladder-desktop"] = settings.DesktopProxy,
+            ["harbor-ladder-desktop"] = false,
+            ["harbor-ladder-engine"] = LadderEngine.Identifier(policy.Engine),
+            ["harbor-ladder-schema"] = 1,
             ["external-controller-unix"] = "/run/harbor-ladder/control.sock",
             ["find-process-mode"] = "always", ["ipv6"] = settings.Ipv6, ["log-level"] = "warning",
             ["tun"] = new JsonObject
@@ -231,7 +226,7 @@ public static class LadderPolicyCompiler
                 ["dns-hijack"] = settings.Dns ? new JsonArray("any:53", "tcp://any:53") : new JsonArray()
             },
             ["rule-providers"] = providers, ["dns"] = LadderDns.Compile(policy, targets),
-            ["proxies"] = proxies, ["proxy-groups"] = groups, ["rules"] = rules
+            ["proxies"] = proxies, ["proxy-groups"] = groups, ["proxy-providers"] = terminals, ["rules"] = rules
         };
     }
 

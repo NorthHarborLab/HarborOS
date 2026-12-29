@@ -58,7 +58,11 @@ watch(
 );
 
 watch(
-  () => [props.status?.ignoreRules, props.status?.defaultIgnoreRules, props.status?.respectGitignore],
+  () => [
+    props.status?.ignoreRules,
+    props.status?.defaultIgnoreRules,
+    props.status?.respectGitignore,
+  ],
   () => {
     if (props.open && !ignoreDirty.value) {
       syncIgnoreFromStatus();
@@ -85,7 +89,13 @@ function resetIgnoreRules(): void {
 
 function submitIgnoreRules(rescan: boolean): void {
   const expanded = rescan ? expandHomeAlias(rootPath.value, props.homePath) : "";
-  if (rescan && expanded && !props.sudoMode && props.homePath && !isWithinHome(expanded, props.homePath)) {
+  if (
+    rescan &&
+    expanded &&
+    !props.sudoMode &&
+    props.homePath &&
+    !isWithinHome(expanded, props.homePath)
+  ) {
     scanError.value = OUTSIDE_HOME_SUDO_NOTICE;
     return;
   }
@@ -190,7 +200,11 @@ function submitIgnoreRules(rescan: boolean): void {
           />
           <span>同时遵循被扫描目录内的 .gitignore / .harborignore 文件</span>
         </label>
-        <div v-if="canManageIndex" class="lf-inline-row" style="justify-content: flex-end; gap: 8px">
+        <div
+          v-if="canManageIndex"
+          class="lf-inline-row"
+          style="justify-content: flex-end; gap: 8px"
+        >
           <button
             type="button"
             class="lf-btn"

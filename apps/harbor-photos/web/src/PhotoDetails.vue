@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { Info, SlidersHorizontal, X, FolderOpen, ImagePlus, Star, Search } from "lucide-vue-next";
-import { client, request, useLibrary, reference, type Asset, type Album } from "./library";
+import {
+  client,
+  feedback,
+  uiMessages,
+  request,
+  useLibrary,
+  reference,
+  type Asset,
+  type Album,
+} from "./library";
 import { mediaAccess } from "./sources";
 const props = defineProps<{ items: Asset[]; album?: Album; compact?: boolean }>();
 const emit = defineEmits<{ changed: []; similar: [item: Asset] }>();
@@ -43,7 +52,6 @@ const restoreReady = computed(
   () => recovery.value?.phase === "written" || recovery.value?.phase === "restoring",
 );
 
-const completed = ref("");
 const replaced = ref(false);
 const editAlbum = computed(() => props.album && !props.items.length);
 const title = computed(() =>
@@ -60,7 +68,6 @@ const rating = ref(0),
   adjust = ref(false);
 const order = ref<Album["order"]>("newest"),
   rule = ref(""),
-  error = ref(""),
   busy = ref(false);
 const sceneOptions = ref<NonNullable<Asset["scenes"]>>([]);
 const newLabel = ref("");
@@ -72,9 +79,8 @@ async function sceneAction(label: string, decision: number) {
     pane.value?.close();
     emit("changed");
   } catch {
-    error.value = t(
-      "更新场景失败，请刷新后重试。",
-      "Could not change scenes. Refresh and try again.",
+    void feedback.tip.error(
+      t("更新场景失败，请刷新后重试。", "Could not change scenes. Refresh and try again."),
     );
   } finally {
     busy.value = false;
@@ -88,7 +94,7 @@ function open() {
         sceneOptions.value = JSON.parse(raw);
       })
       .catch(() => {
-        error.value = t("场景选项加载失败。", "Could not load scene labels.");
+        void feedback.tip.error(t("场景选项加载失败。", "Could not load scene labels."));
       });
   const d = detail.value;
   rating.value = d?.rating ?? 0;
@@ -99,8 +105,6 @@ function open() {
   date.value = new Date(when + offset.value * 60000).toISOString().slice(0, 19);
   order.value = props.album?.order ?? "newest";
   rule.value = props.album?.rule ?? "";
-  error.value = "";
-  completed.value = "";
   confirmVersion.value = "";
   replaced.value = false;
   restoring.value = false;
@@ -117,7 +121,9 @@ function open() {
           recovery.value = JSON.parse(raw);
       })
       .catch(() => {
-        error.value = t("无法核实上次 JPEG 写回状态。", "Could not verify the last JPEG update.");
+        void feedback.tip.error(
+          t("无法核实上次 JPEG 写回状态。", "Could not verify the last JPEG update."),
+        );
       });
   }
   pane.value?.showModal();
@@ -136,7 +142,6 @@ async function writeback() {
   )
     return;
   busy.value = true;
-  error.value = "";
   try {
     const restore = restoring.value && recovery.value;
     let segment = "";
@@ -151,7 +156,9 @@ async function writeback() {
           restore.removed > 65537 ||
           restore.start + restore.removed > file.size
         ) {
-          error.value = t("请选择对应的 .bak 备份。", "Select the matching .bak backup.");
+          void feedback.tip.error(
+            t("请选择对应的 .bak 备份。", "Select the matching .bak backup."),
+          );
           return;
         }
         const bytes = new Uint8Array(
@@ -178,23 +185,22 @@ async function writeback() {
       }),
     ) as { unchanged?: boolean; backup?: string };
     replaced.value = !!response.backup;
-    completed.value = response.unchanged
-      ? t("没有需要写入的变更。原件未修改。", "No metadata changes. The original was left intact.")
-      : (restore
-          ? t(
-              "已恢复写回前的原件。当前版本另有备份。",
-              "Original restored. The displaced version was also backed up.",
-            )
-          : t(
-              "已写入 JPEG。原件备份位于同一文件夹。",
-              "JPEG updated. The original backup is in the same folder.",
-            )) +
-        " " +
-        response.backup;
+    if (response.unchanged) {
+      void feedback.tip.info(
+        t("没有需要写入的变更。原件未修改。", "No metadata changes. The original was left intact."),
+      );
+    } else if (restore) {
+      void feedback.tip.success(uiMessages("writebackRestored", { backup: response.backup ?? "" }));
+    } else {
+      void feedback.tip.success(uiMessages("writebackSaved", { backup: response.backup ?? "" }));
+    }
+    pane.value?.close();
   } catch {
-    error.value = t(
-      "无法确认写回结果。请先核对原件和同目录的 .bak 备份，确认文件版本与写权限。复杂的 XMP 请改存旁车。",
-      "Could not confirm the update. Check the original, any .bak copy, the version and write access. Export a sidecar for complex XMP.",
+    void feedback.tip.error(
+      t(
+        "无法确认写回结果。请先核对原件和同目录的 .bak 备份，确认文件版本与写权限。复杂的 XMP 请改存旁车。",
+        "Could not confirm the update. Check the original, any .bak copy, the version and write access. Export a sidecar for complex XMP.",
+      ),
     );
     confirmVersion.value = "";
   } finally {
@@ -202,7 +208,7 @@ async function writeback() {
   }
 }
 async function save(action = "edit") {
-  if (busy.value || confirmVersion.value || completed.value) return;
+  if (busy.value || confirmVersion.value) return;
   busy.value = true;
   try {
     if (action === "pick" && item.value) {
@@ -255,9 +261,8 @@ async function save(action = "edit") {
     pane.value?.close();
     if (action !== "reveal") emit("changed");
   } catch {
-    error.value = t(
-      "保存失败，请检查授权、时间及所选内容。",
-      "Check access, capture time and your selection.",
+    void feedback.tip.error(
+      t("保存失败，请检查授权、时间及所选内容。", "Check access, capture time and your selection."),
     );
   } finally {
     busy.value = false;
@@ -280,13 +285,7 @@ async function save(action = "edit") {
       @cancel="busy && $event.preventDefault()"
       @close="closed"
     >
-      <div v-if="completed" class="writeback">
-        <p class="path" role="status">{{ completed }}</p>
-        <button type="button" class="primary" @click="pane?.close()">
-          {{ t("完成", "Done") }}
-        </button>
-      </div>
-      <div v-else-if="confirmVersion" class="writeback">
+      <div v-if="confirmVersion" class="writeback">
         <h2>
           {{
             restoring
@@ -295,7 +294,6 @@ async function save(action = "edit") {
           }}
         </h2>
         <p class="path">{{ item?.path }}</p>
-        <p v-if="error" role="alert">{{ error }}</p>
         <template v-if="restoring && recovery">
           <p>
             {{
@@ -396,9 +394,9 @@ async function save(action = "edit") {
               <small v-if="detail?.camera || detail?.lens">{{
                 [detail.camera, detail.lens, detail.zone].filter(Boolean).join(" · ")
               }}</small>
-              <p v-if="detail?.failure" class="danger">
+              <small v-if="detail?.failure">
                 {{ t("索引异常", "Indexing failed") }} · {{ detail.failure }}
-              </p>
+              </small>
             </div>
             <label>{{ t("说明", "Caption") }}<input v-model="caption" maxlength="512" /></label>
             <label
@@ -559,11 +557,10 @@ async function save(action = "edit") {
               <Search />{{ t("找相似照片", "Find similar") }}
             </button>
           </div>
-          <small v-if="items.length > 500" class="danger">{{
+          <small v-if="items.length > 500">{{
             t("每批最多 500 项", "Select up to 500 items")
           }}</small>
         </template>
-        <p v-if="error" role="alert" class="danger">{{ error }}</p>
         <footer>
           <button type="button" :disabled="busy" @click="pane?.close()">
             {{ t("取消", "Cancel") }}</button

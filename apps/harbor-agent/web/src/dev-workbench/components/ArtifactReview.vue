@@ -16,6 +16,7 @@ import {
   type ReviewNote,
 } from "../helpers/artifactReview";
 import { reportPdf } from "../helpers/artifactPdf";
+import { useValidationFeedback, agentFeedback } from "../agentFeedback";
 
 const props = defineProps<{
   reviewApi?: DesktopDevWorkbench;
@@ -124,12 +125,15 @@ async function download(format: "md" | "json" | "pdf") {
     if (controller.signal.aborted) return;
     saveReport(data, format, blob);
     result.value = "已请求下载 " + format.toUpperCase();
+    void agentFeedback.tip.success(result.value);
   } catch (e) {
     result.value = e instanceof Error ? e.message : "导出失败";
+    void agentFeedback.tip.error(result.value);
   } finally {
     busy.value = false;
   }
 }
+useValidationFeedback(issue);
 </script>
 <template>
   <ReviewCreate
@@ -265,7 +269,7 @@ async function download(format: "md" | "json" | "pdf") {
             placeholder="描述建议或需修正的问题"
           />
         </label>
-        <p v-if="!note && comment.trim()" role="alert">
+        <p v-if="!note && comment.trim()" class="dw-field-hint">
           请核对起止行，范围为 1 至 {{ lines.length }}。
         </p>
         <div v-for="(entry, i) in notes" :key="i" class="actions">
@@ -278,7 +282,6 @@ async function download(format: "md" | "json" | "pdf") {
           <summary>追加到现有草稿的内容 · 不自动发送</summary>
           <pre>{{ feedback }}</pre>
         </details>
-        <p v-if="issue" role="status">{{ issue }}</p>
       </template>
       <p>
         导出含会话编号、当前快照全文和已添加的意见。对照版本不导出。关闭即清除未加入草稿的意见。图片版
@@ -295,7 +298,6 @@ async function download(format: "md" | "json" | "pdf") {
         >
           导出 {{ format === "md" ? "Markdown" : format.toUpperCase() }}
         </button>
-        <span role="status">{{ result }}</span>
       </div>
     </div>
   </FormModal>

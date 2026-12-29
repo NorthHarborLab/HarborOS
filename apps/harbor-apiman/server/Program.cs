@@ -51,42 +51,39 @@ internal sealed class ApiError(int status, string code, string zh, string en) : 
 internal static class Program
 {
     /// <summary>
-    /// 创建宿主并启动服务
+    /// 构建零反射应用宿主并启动调试服务
     /// </summary>
     /// <param name="args">启动参数</param>
     public static void Main(string[] args)
     {
-        var builder = HarborAppHost.CreateSlimSocketBuilder(args);
-        var directory = Environment.GetEnvironmentVariable(HarborAppHost.EnvAppDataDir);
-        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
-        var db = new Database(directory);
-        builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.TypeInfoResolverChain.Insert(0, ApiJson.Default));
+        var builder = HarborAppHost.CreateAppBuilder(args);
+        builder.AddHarborApp(ApiJson.Default);
         builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
-        using (var sdk = HarborKernelSdkClient.CreateFromEnvironment())
-        {
-            var app = builder.Build();
-            app.UseWebSockets();
-            app.Use((HttpContext ctx, RequestDelegate next) => Handle(ctx, next, sdk));
-            Register(app, db, sdk);
-            app.Run();
-        }
+        var app = builder.Build();
+        var runtime = app.Services.GetRequiredService<HarborAppRuntime>();
+        var sdk = app.Services.GetRequiredService<IHarborKernelSdkClient>();
+        var db = new Database(runtime.DataDir);
+        app.UseHarborGateway();
+        app.Use((HttpContext ctx, RequestDelegate next) => Handle(ctx, next, sdk));
+        Register(app, db, sdk);
+        app.Run();
     }
 
     /// <summary>
-    /// 验证网关注入的身份, 将关键操作结果写入审计
+    /// 映射业务与上游异常, 并将关键变更与流连接操作写入安全审计
     /// </summary>
     /// <param name="ctx">当前请求</param>
     /// <param name="next">后续处理器</param>
-    /// <param name="sdk">内核客户端</param>
+    /// <param name="sdk">内核系统能力客户端</param>
     /// <returns>中间件任务</returns>
-    private static async Task Handle(HttpContext ctx, RequestDelegate next, HarborKernelSdkClient sdk)
+    private static async Task Handle(HttpContext ctx, RequestDelegate next, IHarborKernelSdkClient sdk)
     {
+        var caller = ctx.GetHarborCaller();
         var route = (ctx.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText;
-        var audit = route != null && (ctx.Request.Method != "GET" || route.StartsWith("/streams/"));
+        var audit = route != null && (ctx.Request.Method != "GET" || route.StartsWith("/streams/", StringComparison.Ordinal));
         var success = false;
         try
         {
-            ctx.Features.Set(HarborAppHost.RequireCaller(ctx));
             await next(ctx);
             success = ctx.Response.StatusCode < 400;
         }
@@ -112,7 +109,7 @@ internal static class Program
         }
         finally
         {
-            if (audit && ctx.Features.Get<HarborCallerIdentity>() is { } caller)
+            if (audit)
             {
                 try
                 {
@@ -131,11 +128,11 @@ internal static class Program
     }
 
     /// <summary>
-    /// 读取已验证的账户标识
+    /// 从网关认证上下文读取当前调用方账户标识
     /// </summary>
     /// <param name="ctx">当前请求</param>
     /// <returns>账户标识</returns>
-    private static long Owner(HttpContext ctx) => ctx.Features.Get<HarborCallerIdentity>()!.AccountId;
+    private static long Owner(HttpContext ctx) => ctx.GetHarborCaller().AccountId;
 
     /// <summary>
     /// 创建仅供本次请求使用的模板上下文
@@ -145,7 +142,7 @@ internal static class Program
     /// <param name="sdk">系统能力客户端</param>
     /// <param name="input">请求模板</param>
     /// <returns>模板解析器</returns>
-    private static Templates Resolver(Database db, long owner, HarborKernelSdkClient sdk, RequestSpec input) =>
+    private static Templates Resolver(Database db, long owner, IHarborKernelSdkClient sdk, RequestSpec input) =>
         new(sdk, input.EnvironmentId == null ? [] :
             db.Access(owner, store => store.Read("environments", ApiJson.Default.ApiEnvironment, input.EnvironmentId)[0].Variables));
 
@@ -155,11 +152,11 @@ internal static class Program
     /// <param name="app">应用宿主</param>
     /// <param name="db">私有数据库</param>
     /// <param name="sdk">内核客户端</param>
-    private static void Register(WebApplication app, Database db, HarborKernelSdkClient sdk)
+    private static void Register(WebApplication app, Database db, IHarborKernelSdkClient sdk)
     {
         var streams = new Streams();
         var json = ApiJson.Default;
-        app.MapGet("/status", () => new Status("harbor-apiman", "1.0.0", Environment.ProcessId));
+        app.MapGet("/status", () => new Status("harbor-apiman", "1.1.0", Environment.ProcessId));
         app.MapGet("/workspace", (HttpContext ctx) => db.Access(Owner(ctx), s => s.Workspace()));
         app.MapGet("/collections", (HttpContext ctx) => db.Access(Owner(ctx), s => s.Workspace().Collections));
         app.MapGet("/collections/{id}", (HttpContext ctx, string id) => db.Access(Owner(ctx), s => s.GetCollection(id)));
@@ -228,7 +225,7 @@ internal static class Program
     /// <param name="write">是否写入</param>
     /// <param name="ct">取消令牌</param>
     /// <returns>授权文件名</returns>
-    private static async Task<string> CheckFile(HarborKernelSdkClient sdk, string token, bool write, CancellationToken ct)
+    private static async Task<string> CheckFile(IHarborKernelSdkClient sdk, string token, bool write, CancellationToken ct)
     {
         var info = await sdk.GetFileGrantInfoAsync(token, ct);
         if (info.IsDirectory || (write ? !info.CanWrite : info.SizeBytes > 2097152) ||
@@ -260,7 +257,7 @@ internal static class Program
     /// <param name="input">导入参数</param>
     /// <param name="ct">取消令牌</param>
     /// <returns>新建集合</returns>
-    private static async Task<Collection> Import(Database db, long owner, HarborKernelSdkClient sdk, Transfer input, CancellationToken ct)
+    private static async Task<Collection> Import(Database db, long owner, IHarborKernelSdkClient sdk, Transfer input, CancellationToken ct)
     {
         var text = input.Content ?? "";
         var name = input.CollectionName;

@@ -1,4 +1,6 @@
 import { createDesktopClient } from "@harbor/desktop-sdk";
+import { t } from "./i18n";
+
 export const client = createDesktopClient();
 export const errorMessage = (error: unknown): string =>
-  error instanceof Error ? error.message : "请求失败，请重试";
+  error instanceof Error ? error.message : t("requestFailed");

@@ -214,13 +214,16 @@ internal sealed partial class FileIndex : IDisposable
             _privacyExclusions = ReloadPrivacyExclusions();
             // 搜索总数与分页使用同一实时检查, 监听事件到达前也不能返回已隐藏的行
             db.CreateFunction<string, bool>("harbor_visible", path => !IsPrivacyExcluded(path));
-            var attached = Attach();
+            var attached = Attach(out var hasExtendedOriginalCols);
+            var originalExtraCols = hasExtendedOriginalCols
+                ? "o.ContentSha256,o.ModifiedAtMs,o.MetadataJson"
+                : "NULL,NULL,NULL";
             legacySettings = attached && Count("SELECT count(*) FROM original.sqlite_master WHERE type='table' AND name='local_file_index_settings'") > 0;
-            var fallback = attached ? """
+            var fallback = attached ? $"""
                 UNION ALL SELECT o.Id,o.Path,o.ParentPath,o.Name,o.NameLower,o.Extension,o.EntryKind,o.SizeBytes,
                     o.DirectChildCount,o.RecursiveFileCount,o.RecursiveDirectoryCount,o.UnixMode,o.ModeText,
                     o.OwnerName,o.GroupName,o.IsHidden,o.IsReadOnly,o.SymlinkTarget,o.ModifiedAtUtc,o.IndexedAtUtc,
-                    o.ScanGeneration,NULL,NULL,NULL
+                    o.ScanGeneration,{originalExtraCols}
                 FROM original.local_file_index_entries o
                 WHERE NOT EXISTS (SELECT 1 FROM main.local_file_index_roots r
                     WHERE substr(o.Path,1,length(rtrim(r.RootPath,'/'))+1)=rtrim(r.RootPath,'/')||'/')
@@ -289,9 +292,11 @@ internal sealed partial class FileIndex : IDisposable
     /// <summary>
     /// 仅以不可变只读方式附加原始文件, 禁止创建旁路日志
     /// </summary>
+    /// <param name="hasExtendedEntryColumns">输出附加库是否已包含扩展摘要与元数据列</param>
     /// <returns>历史表结构是否兼容</returns>
-    private bool Attach()
+    private bool Attach(out bool hasExtendedEntryColumns)
     {
+        hasExtendedEntryColumns = false;
         try
         {
             using var node = Existing(Path.Combine(home, ".harbor", "local-file-index.db"));
@@ -300,9 +305,16 @@ internal sealed partial class FileIndex : IDisposable
                 return false;
             }
             Execute("ATTACH DATABASE $p0 AS original", "file:" + node.Reference + "?mode=ro&immutable=1");
-            return Count("SELECT count(*) FROM original.sqlite_master WHERE type='table' AND name IN ('local_file_index_roots','local_file_index_entries')") == 2
-                && Count("SELECT count(*) FROM pragma_table_info('local_file_index_entries','original')") == 21
+            var entryCols = Count("SELECT count(*) FROM pragma_table_info('local_file_index_entries','original')");
+            var compatible = Count("SELECT count(*) FROM original.sqlite_master WHERE type='table' AND name IN ('local_file_index_roots','local_file_index_entries')") == 2
+                && entryCols is 21 or 24
                 && Count("SELECT count(*) FROM pragma_table_info('local_file_index_roots','original')") == 11;
+            if (!compatible)
+            {
+                return false;
+            }
+            hasExtendedEntryColumns = entryCols == 24;
+            return true;
         }
         catch (Exception ex) when (ex is FileFault or SqliteException or IOException)
         {

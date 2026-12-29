@@ -10,87 +10,106 @@ import {
 } from "@harbor/desktop-sdk";
 import type { VxeTableGridOptions } from "@harbor/desktop-sdk/ui/grid";
 
-export const backupColumns: VxeTableGridOptions<DesktopHostBackupItem>["columns"] = [
-  { field: "name", title: "备份名称", minWidth: 180 },
-  {
-    field: "destinationKind",
-    title: "目标介质",
-    width: 112,
-    slots: { default: "destination" },
-  },
-  {
-    field: "encryptionMode",
-    title: "加密",
-    width: 96,
-    slots: { default: "encryption" },
-  },
-  {
-    field: "triggerKind",
-    title: "来源",
-    width: 96,
-    slots: { default: "trigger" },
-  },
-  {
-    field: "includedDatabases",
-    title: "DB / 路径",
-    align: "right",
-    width: 96,
-    slots: { default: "sources" },
-  },
-  { field: "sizeBytes", title: "大小", align: "right", width: 108, slots: { default: "size" } },
-  { field: "sha256", title: "SHA-256", minWidth: 140, slots: { default: "hash" } },
-  { field: "createdAt", title: "创建时间", width: 168, slots: { default: "created" } },
-  {
-    field: "actions",
-    title: "操作",
-    fixed: "right",
-    align: "right",
-    width: 280,
-    slots: { default: "actions" },
-  },
-];
+export function getBackupColumns(): NonNullable<
+  VxeTableGridOptions<DesktopHostBackupItem>["columns"]
+> {
+  return [
+    { field: "name", title: t("colBackupName"), minWidth: 180 },
+    {
+      field: "destinationKind",
+      title: t("colDestination"),
+      width: 112,
+      slots: { default: "destination" },
+    },
+    {
+      field: "encryptionMode",
+      title: t("colEncryption"),
+      width: 96,
+      slots: { default: "encryption" },
+    },
+    {
+      field: "triggerKind",
+      title: t("colTrigger"),
+      width: 96,
+      slots: { default: "trigger" },
+    },
+    {
+      field: "includedDatabases",
+      title: t("colSources"),
+      align: "right",
+      width: 96,
+      slots: { default: "sources" },
+    },
+    {
+      field: "sizeBytes",
+      title: t("colSize"),
+      align: "right",
+      width: 108,
+      slots: { default: "size" },
+    },
+    { field: "sha256", title: t("colSha256"), minWidth: 140, slots: { default: "hash" } },
+    { field: "createdAt", title: t("colCreatedAt"), width: 168, slots: { default: "created" } },
+    {
+      field: "actions",
+      title: t("colActions"),
+      fixed: "right",
+      align: "right",
+      width: 280,
+      slots: { default: "actions" },
+    },
+  ];
+}
 
-export const planColumns: VxeTableGridOptions<DesktopHostBackupPlan>["columns"] = [
-  { field: "name", title: "方案名称", minWidth: 170 },
-  {
-    field: "enabled",
-    title: "状态",
-    width: 82,
-    slots: { default: "enabled" },
-  },
-  {
-    field: "destinationKind",
-    title: "目标与加密",
-    minWidth: 160,
-    slots: { default: "target" },
-  },
-  {
-    field: "scheduleEnabled",
-    title: "触发策略",
-    minWidth: 190,
-    slots: { default: "triggers" },
-  },
-  {
-    field: "lastStatus",
-    title: "最近结果",
-    width: 110,
-    slots: { default: "status" },
-  },
-  {
-    field: "nextRunAt",
-    title: "下次运行",
-    width: 168,
-    slots: { default: "nextRun" },
-  },
-  {
-    field: "actions",
-    title: "操作",
-    fixed: "right",
-    align: "right",
-    width: 220,
-    slots: { default: "planActions" },
-  },
-];
+export function getPlanColumns(): NonNullable<
+  VxeTableGridOptions<DesktopHostBackupPlan>["columns"]
+> {
+  return [
+    { field: "name", title: t("colPlanName"), minWidth: 170 },
+    {
+      field: "enabled",
+      title: t("colPlanStatus"),
+      width: 82,
+      slots: { default: "enabled" },
+    },
+    {
+      field: "destinationKind",
+      title: t("colTargetAndEncryption"),
+      minWidth: 160,
+      slots: { default: "target" },
+    },
+    {
+      field: "scheduleEnabled",
+      title: t("colTriggerStrategy"),
+      minWidth: 190,
+      slots: { default: "triggers" },
+    },
+    {
+      field: "lastStatus",
+      title: t("colLastResult"),
+      width: 110,
+      slots: { default: "status" },
+    },
+    {
+      field: "nextRunAt",
+      title: t("colNextRun"),
+      width: 168,
+      slots: { default: "nextRun" },
+    },
+    {
+      field: "actions",
+      title: t("colActions"),
+      fixed: "right",
+      align: "right",
+      width: 220,
+      slots: { default: "planActions" },
+    },
+  ];
+}
+
+export const backupColumns: VxeTableGridOptions<DesktopHostBackupItem>["columns"] =
+  getBackupColumns();
+
+export const planColumns: VxeTableGridOptions<DesktopHostBackupPlan>["columns"] = getPlanColumns();
 
 export function formatBytes(bytes: number): string {
   return formatSdkBytes(bytes, { decimals: 2, fallback: "0 B" });
@@ -99,22 +118,22 @@ export function formatBytes(bytes: number): string {
 export function destinationLabel(kind?: DesktopHostBackupDestinationKind): string {
   switch (kind) {
     case "special-path":
-      return "U盘/特殊路径";
+      return t("destSpecialPath");
     case "oss":
-      return "OSS 逻辑桶";
+      return t("destOss");
     case "sftp":
-      return "SFTP 远端";
+      return t("destSftp");
     default:
-      return "本地仓库";
+      return t("destLocal");
   }
 }
 
 export function encryptionLabel(mode?: DesktopHostBackupEncryptionMode): string {
   switch (mode) {
     case "password":
-      return "口令加密";
+      return t("encPassword");
     case "tpm2":
-      return "TPM 2.0";
+      return t("encTpm2");
     default:
       return t("hostKey");
   }
@@ -123,28 +142,28 @@ export function encryptionLabel(mode?: DesktopHostBackupEncryptionMode): string 
 export function triggerLabel(kind?: DesktopHostBackupTriggerKind): string {
   switch (kind) {
     case "scheduled":
-      return "定时触发";
+      return t("trigScheduled");
     case "device-attached":
-      return "设备插入";
+      return t("trigDeviceAttached");
     case "path-changed":
-      return "路径变更";
+      return t("trigPathChanged");
     default:
-      return "手动备份";
+      return t("trigManual");
   }
 }
 
 export function planStatusLabel(status: string): string {
   switch (status) {
     case "succeeded":
-      return "成功";
+      return t("statusSucceeded");
     case "failed":
-      return "失败";
+      return t("statusFailed");
     case "running":
-      return "执行中";
+      return t("statusRunning");
     case "skipped":
-      return "已跳过";
+      return t("statusSkipped");
     default:
-      return "待机";
+      return t("statusIdle");
   }
 }
 

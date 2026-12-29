@@ -8,6 +8,7 @@ import type {
 } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { computed, onBeforeUnmount, ref, shallowRef } from "vue";
+import { agentFeedback, tFeedback } from "../agentFeedback";
 import { confirmForge, emptyForgeDraft, forgeIntent, forgeKinds } from "../helpers/forge";
 import { formatErrorMessage } from "../helpers/validationAndState";
 const props = defineProps<{
@@ -57,8 +58,9 @@ async function submit() {
   } catch (reason) {
     review.value = undefined;
     error.value =
-      formatErrorMessage(reason, "无法完成操作") +
+      formatErrorMessage(reason, tFeedback("forgeWriteFailed")) +
       (approved ? "。请先在托管平台核对结果，再决定是否重新提交。" : "");
+    void agentFeedback.tip.error(error.value);
   } finally {
     busy.value = false;
   }
@@ -119,7 +121,6 @@ async function submit() {
           ><textarea v-model="fields.body" :disabled="busy" class="dw-textarea" rows="6" />
         </label>
       </template>
-      <span v-if="error" role="alert" class="dw-field-error">{{ error }}</span>
     </div>
     <template #footer-actions
       ><button

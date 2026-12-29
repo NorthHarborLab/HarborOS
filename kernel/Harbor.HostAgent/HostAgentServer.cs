@@ -59,17 +59,28 @@ public sealed class HostAgentServer : IAsyncDisposable
     private Task? _acceptTask;
 
     /// <summary>
+    /// 负责管理宿主机瞬态隔离服务单元生命周期的运行器实例
+    /// </summary>
+    private readonly HostIsolatedUnitRunner _isolatedUnits;
+
+    /// <summary>
     /// 初始化宿主机特权守护服务器
     /// </summary>
     /// <param name="socketPath">监听的 Unix 域套接字路径</param>
     /// <param name="allowedUids">允许发起特权调用的对端 UID 列表 (始终自动允许当前守护自身 UID 与 root UID 0)</param>
     /// <param name="authTokenFile">必需的共享认证令牌文件路径, 缺失配置时拒绝启动</param>
-    public HostAgentServer(string socketPath, IEnumerable<uint>? allowedUids = null, string? authTokenFile = null)
+    /// <param name="isolatedUnitRunner">可选自定义瞬态隔离服务单元运行器 (默认使用全局共享实例)</param>
+    public HostAgentServer(
+        string socketPath,
+        IEnumerable<uint>? allowedUids = null,
+        string? authTokenFile = null,
+        HostIsolatedUnitRunner? isolatedUnitRunner = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(socketPath);
         _socketPath = Path.GetFullPath(socketPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(authTokenFile);
         _authTokenFile = Path.GetFullPath(authTokenFile);
+        _isolatedUnits = isolatedUnitRunner ?? HostIsolatedUnitRunner.Shared;
         _startTimestamp = Stopwatch.GetTimestamp();
         _allowedUids = [0u, LinuxPeerCredentials.GetCurrentEffectiveUid()];
         if (allowedUids is not null)
@@ -420,6 +431,11 @@ public sealed class HostAgentServer : IAsyncDisposable
                 UptimeMs: uptime);
             var json = JsonSerializer.Serialize(status, HostBridgeJsonContext.Default.HostAgentStatus);
             return new HostRpcResponse(request.RequestId, Ok: true, StatusCode: 200, ResultJson: json);
+        }
+
+        if (HostIsolatedUnitRunner.CanHandle(request.Operation))
+        {
+            return await _isolatedUnits.DispatchAsync(request, cancellationToken).ConfigureAwait(false);
         }
 
         return await HostOpsDispatcher.DispatchAsync(request, cancellationToken).ConfigureAwait(false);

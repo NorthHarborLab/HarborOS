@@ -210,3 +210,119 @@ public sealed class UnixSocketHostClient : IHarborHostBridge
         return result;
     }
 }
+
+/// <summary>
+/// 为宿主机桥接客户端提供零反射的瞬态隔离服务单元强类型 RPC 调用扩展
+/// </summary>
+public static class HostIsolatedUnitBridgeExtensions
+{
+    /// <summary>
+    /// 请求宿主机守护进程准备指定应用与隔离单元的专属 IPC 桥接目录
+    /// </summary>
+    /// <param name="bridge">宿主机桥接客户端实例</param>
+    /// <param name="payload">桥接目录准备请求载荷</param>
+    /// <param name="cancellationToken">异步取消令牌</param>
+    /// <returns>已准备就绪的桥接目录映射结果</returns>
+    public static Task<HostIsolatedUnitBridgeResult> PrepareIsolatedUnitBridgeAsync(
+        this IHarborHostBridge bridge,
+        HostIsolatedUnitPrepareBridgePayload payload,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(bridge);
+        ArgumentNullException.ThrowIfNull(payload);
+        var json = HostBridgeJsonContext.Default;
+        return bridge.InvokeAsync(
+            "host.isolated-unit.prepare-bridge",
+            JsonSerializer.Serialize(payload, json.HostIsolatedUnitPrepareBridgePayload),
+            json.HostIsolatedUnitBridgeResult,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// 请求宿主机守护进程启动受命名空间与 cgroup v2 约束的瞬态隔离服务单元
+    /// </summary>
+    /// <param name="bridge">宿主机桥接客户端实例</param>
+    /// <param name="payload">隔离服务单元启动规格</param>
+    /// <param name="cancellationToken">异步取消令牌</param>
+    /// <returns>已启动的瞬态服务单元元数据</returns>
+    public static Task<HostIsolatedUnitStartResult> StartIsolatedUnitAsync(
+        this IHarborHostBridge bridge,
+        HostIsolatedUnitStartPayload payload,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(bridge);
+        ArgumentNullException.ThrowIfNull(payload);
+        var json = HostBridgeJsonContext.Default;
+        return bridge.InvokeAsync(
+            "host.isolated-unit.start",
+            JsonSerializer.Serialize(payload, json.HostIsolatedUnitStartPayload),
+            json.HostIsolatedUnitStartResult,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// 请求宿主机守护进程原子停止指定瞬态隔离服务单元并按需清理桥接目录
+    /// </summary>
+    /// <param name="bridge">宿主机桥接客户端实例</param>
+    /// <param name="payload">停止与清理参数</param>
+    /// <param name="cancellationToken">异步取消令牌</param>
+    /// <returns>停止后的隔离单元状态快照</returns>
+    public static Task<HostIsolatedUnitStatusResult> StopIsolatedUnitAsync(
+        this IHarborHostBridge bridge,
+        HostIsolatedUnitStopPayload payload,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(bridge);
+        ArgumentNullException.ThrowIfNull(payload);
+        var json = HostBridgeJsonContext.Default;
+        return bridge.InvokeAsync(
+            "host.isolated-unit.stop",
+            JsonSerializer.Serialize(payload, json.HostIsolatedUnitStopPayload),
+            json.HostIsolatedUnitStatusResult,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// 查询宿主机上指定瞬态隔离服务单元的实时运行状态
+    /// </summary>
+    /// <param name="bridge">宿主机桥接客户端实例</param>
+    /// <param name="query">状态查询参数</param>
+    /// <param name="cancellationToken">异步取消令牌</param>
+    /// <returns>隔离单元当前存活与状态快照</returns>
+    public static Task<HostIsolatedUnitStatusResult> GetIsolatedUnitStatusAsync(
+        this IHarborHostBridge bridge,
+        HostIsolatedUnitStatusQuery query,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(bridge);
+        ArgumentNullException.ThrowIfNull(query);
+        var json = HostBridgeJsonContext.Default;
+        return bridge.InvokeAsync(
+            "host.isolated-unit.status",
+            JsonSerializer.Serialize(query, json.HostIsolatedUnitStatusQuery),
+            json.HostIsolatedUnitStatusResult,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// 请求宿主机守护进程停止并清理指定应用名下的全部残留瞬态隔离服务单元
+    /// </summary>
+    /// <param name="bridge">宿主机桥接客户端实例</param>
+    /// <param name="payload">应用级批量清理载荷</param>
+    /// <param name="cancellationToken">异步取消令牌</param>
+    /// <returns>批量回收结果统计</returns>
+    public static Task<HostIsolatedUnitCleanupAppResult> CleanupAppIsolatedUnitsAsync(
+        this IHarborHostBridge bridge,
+        HostIsolatedUnitCleanupAppPayload payload,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(bridge);
+        ArgumentNullException.ThrowIfNull(payload);
+        var json = HostBridgeJsonContext.Default;
+        return bridge.InvokeAsync(
+            "host.isolated-unit.cleanup-app",
+            JsonSerializer.Serialize(payload, json.HostIsolatedUnitCleanupAppPayload),
+            json.HostIsolatedUnitCleanupAppResult,
+            cancellationToken);
+    }
+}

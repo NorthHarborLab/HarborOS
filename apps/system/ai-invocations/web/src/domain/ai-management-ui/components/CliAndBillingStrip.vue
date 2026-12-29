@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import type {
-  DesktopAiCliEngineCode,
-  DesktopAiCliEngineQuotaSummary,
-  DesktopAiCliQuotasResponse,
-  DesktopAiUsageOverview,
+import {
+  AppLoadingState,
+  EmptyState,
+  type DesktopAiCliEngineCode,
+  type DesktopAiCliEngineQuotaSummary,
+  type DesktopAiCliQuotasResponse,
+  type DesktopAiUsageOverview,
 } from "@harbor/desktop-sdk";
 import {
   CalendarClock,
@@ -24,17 +26,18 @@ import {
 } from "../definitions/costPresentation";
 import { formatChinaTimeCompact } from "../definitions/time";
 import { formatGroupedDecimal } from "../definitions/usageAnalytics";
+import { t } from "../i18n";
 import QuotaGaugeDial from "./QuotaGaugeDial.vue";
 
 const props = withDefaults(
   defineProps<{
     cliQuotas?: DesktopAiCliQuotasResponse;
-    cliQuotasError: string;
+    cliQuotasDenied: boolean;
     loadingCliQuotas: boolean;
     loadingOverview: boolean;
     mode?: "billing-only" | "full";
     overview?: DesktopAiUsageOverview;
-    overviewError: string;
+    overviewDenied: boolean;
     widgetAdded: boolean;
   }>(),
   {
@@ -84,10 +87,10 @@ const engineCards = computed(() =>
 );
 
 function emptyQuotaNote(item: DesktopAiCliEngineQuotaSummary): string {
-  if (!item.enabled) return "已在 AI 配置中停用该 CLI 引擎";
-  if (!item.available) return item.warnings[0] || "本机未检测到可用 CLI 可执行文件";
-  if (item.loginRequired) return "当前宿主机账号尚未完成 CLI 登录";
-  return item.warnings[0] || "该引擎当前未返回细分额度窗口";
+  if (!item.enabled) return t("cli.noteDisabled");
+  if (!item.available) return item.warnings[0] || t("cli.noteUnavailable");
+  if (item.loginRequired) return t("cli.noteLoginRequired");
+  return item.warnings[0] || t("cli.noteNoWindows");
 }
 </script>
 
@@ -95,14 +98,14 @@ function emptyQuotaNote(item: DesktopAiCliEngineQuotaSummary): string {
   <section
     class="cli-billing-strip"
     data-testid="cli-and-billing-strip"
-    :aria-label="mode === 'full' ? 'API 账单与 CLI 订阅用量指南' : 'API 账单'"
+    :aria-label="mode === 'full' ? t('cli.stripAriaFull') : t('cli.stripAriaBilling')"
   >
     <div class="billing-cards-row">
       <article class="billing-summary-card" data-testid="today-billing-card">
         <header class="billing-card-head">
           <span class="billing-card-label">
             <CalendarClock :size="16" />
-            <span>今日 API 账单</span>
+            <span>{{ t("billing.todayTitle") }}</span>
             <small v-if="overview?.todayDate" class="billing-date-tag tabular-nums">
               {{ overview.todayDate }}
             </small>
@@ -111,18 +114,23 @@ function emptyQuotaNote(item: DesktopAiCliEngineQuotaSummary): string {
             type="button"
             class="link-action-btn"
             :disabled="loadingOverview"
-            aria-label="刷新今日与累计账单"
+            :aria-label="t('billing.refreshAria')"
             @click="emit('refreshBilling')"
           >
             <RefreshCw :size="14" :class="{ spinning: loadingOverview }" />
           </button>
         </header>
 
-        <div v-if="overviewError" class="billing-inline-note danger">{{ overviewError }}</div>
-        <div v-else-if="loadingOverview && !overview" class="billing-inline-note">
-          正在汇总今日金额…
+        <AppLoadingState
+          v-if="loadingOverview && !overview"
+          inline
+          size="sm"
+          :text="t('billing.loadingToday')"
+        />
+        <div v-else-if="overviewDenied || (overview && !canReadCosts)" class="billing-inline-note">
+          {{ t("billing.noCostPermission") }}
         </div>
-        <div v-else-if="!canReadCosts" class="billing-inline-note">无查看成本字段权限</div>
+        <div v-else-if="!overview" class="billing-zero-value">—</div>
         <div v-else class="billing-currency-pills tabular-nums">
           <span
             v-for="item in todayCosts"
@@ -135,9 +143,19 @@ function emptyQuotaNote(item: DesktopAiCliEngineQuotaSummary): string {
         </div>
 
         <footer v-if="canReadRequests && overview?.today" class="billing-card-foot tabular-nums">
-          <span>今日调用 {{ formatGroupedDecimal(overview.today.requestCount ?? "0") }} 笔</span>
+          <span>
+            {{
+              t("billing.todayRequests", {
+                count: formatGroupedDecimal(overview.today.requestCount ?? "0"),
+              })
+            }}
+          </span>
           <span v-if="overview.today.costUnknownCount && overview.today.costUnknownCount !== '0'">
-            · {{ formatGroupedDecimal(overview.today.costUnknownCount) }} 笔待计价
+            {{
+              t("billing.pendingCostCount", {
+                count: formatGroupedDecimal(overview.today.costUnknownCount),
+              })
+            }}
           </span>
         </footer>
       </article>
@@ -146,16 +164,21 @@ function emptyQuotaNote(item: DesktopAiCliEngineQuotaSummary): string {
         <header class="billing-card-head">
           <span class="billing-card-label">
             <Wallet :size="16" />
-            <span>历史累计 API 总额</span>
+            <span>{{ t("billing.allTimeTitle") }}</span>
           </span>
           <Coins :size="16" class="billing-muted-icon" />
         </header>
 
-        <div v-if="overviewError" class="billing-inline-note danger">{{ overviewError }}</div>
-        <div v-else-if="loadingOverview && !overview" class="billing-inline-note">
-          正在汇总历史总额…
+        <AppLoadingState
+          v-if="loadingOverview && !overview"
+          inline
+          size="sm"
+          :text="t('billing.loadingAllTime')"
+        />
+        <div v-else-if="overviewDenied || (overview && !canReadCosts)" class="billing-inline-note">
+          {{ t("billing.noCostPermission") }}
         </div>
-        <div v-else-if="!canReadCosts" class="billing-inline-note">无查看成本字段权限</div>
+        <div v-else-if="!overview" class="billing-zero-value">—</div>
         <div v-else class="billing-currency-pills tabular-nums">
           <span
             v-for="item in allTimeCosts"
@@ -168,11 +191,21 @@ function emptyQuotaNote(item: DesktopAiCliEngineQuotaSummary): string {
         </div>
 
         <footer v-if="canReadRequests && overview?.allTime" class="billing-card-foot tabular-nums">
-          <span>累计调用 {{ formatGroupedDecimal(overview.allTime.requestCount ?? "0") }} 笔</span>
+          <span>
+            {{
+              t("billing.allTimeRequests", {
+                count: formatGroupedDecimal(overview.allTime.requestCount ?? "0"),
+              })
+            }}
+          </span>
           <span
             v-if="overview.allTime.costUnknownCount && overview.allTime.costUnknownCount !== '0'"
           >
-            · {{ formatGroupedDecimal(overview.allTime.costUnknownCount) }} 笔成本未知
+            {{
+              t("billing.unknownCostCount", {
+                count: formatGroupedDecimal(overview.allTime.costUnknownCount),
+              })
+            }}
           </span>
         </footer>
       </article>
@@ -183,8 +216,8 @@ function emptyQuotaNote(item: DesktopAiCliEngineQuotaSummary): string {
         <div class="cli-quotas-title">
           <Gauge :size="16" />
           <div>
-            <h2>CLI 订阅用量指南</h2>
-            <p>选择额度池，查看剩余配额与重置前的建议用量节奏。默认使用当日缓存，可手动刷新。</p>
+            <h2>{{ t("cli.guideTitle") }}</h2>
+            <p>{{ t("cli.guideSubtitle") }}</p>
           </div>
         </div>
         <div class="cli-quotas-actions">
@@ -195,7 +228,7 @@ function emptyQuotaNote(item: DesktopAiCliEngineQuotaSummary): string {
             @click="emit('toggleWidget')"
           >
             <LayoutGrid :size="14" />
-            <span>{{ widgetAdded ? "移出桌面小部件" : "添加到桌面小部件" }}</span>
+            <span>{{ widgetAdded ? t("cli.removeFromWidget") : t("cli.addToWidget") }}</span>
           </button>
           <button
             type="button"
@@ -204,7 +237,7 @@ function emptyQuotaNote(item: DesktopAiCliEngineQuotaSummary): string {
             @click="emit('openCliSettings')"
           >
             <Settings2 :size="14" />
-            <span>管理 CLI 配置</span>
+            <span>{{ t("cli.manageSettings") }}</span>
           </button>
           <button
             type="button"
@@ -214,18 +247,24 @@ function emptyQuotaNote(item: DesktopAiCliEngineQuotaSummary): string {
             @click="emit('refreshCliQuotas')"
           >
             <RefreshCw :size="14" :class="{ spinning: loadingCliQuotas }" />
-            <span>刷新余量</span>
+            <span>{{ t("cli.refreshQuotas") }}</span>
           </button>
         </div>
       </header>
 
-      <div v-if="!canReadCliQuotasField || cliQuotasError" class="section-state">
-        {{ cliQuotasError || "当前账号无权查看 CLI 订阅用量指南" }}
-      </div>
-      <div v-else-if="loadingCliQuotas && !cliQuotas" class="section-state">
-        正在读取本机 CLI 订阅配额…
-      </div>
-      <div v-else-if="engineCards" class="cli-engine-quota-grid">
+      <EmptyState
+        v-if="!canReadCliQuotasField || cliQuotasDenied"
+        compact
+        icon="lucide:shield-off"
+        :title="t('cli.noPermission')"
+      />
+      <AppLoadingState
+        v-else-if="loadingCliQuotas && !cliQuotas"
+        size="sm"
+        :min-height="120"
+        :text="t('cli.loadingQuotas')"
+      />
+      <div v-else-if="engineCards && engineCards.length > 0" class="cli-engine-quota-grid">
         <article
           v-for="{ item, gauge } in engineCards"
           :key="item.engine"
@@ -250,7 +289,7 @@ function emptyQuotaNote(item: DesktopAiCliEngineQuotaSummary): string {
 
             <div class="cli-engine-head-right">
               <small class="cli-engine-submeta tabular-nums">
-                {{ item.fromCache ? "当日缓存" : "实时刷新" }} ·
+                {{ item.fromCache ? t("cli.fromCache") : t("cli.liveRefresh") }} ·
                 {{ formatChinaTimeCompact(item.capturedAt) }}
               </small>
               <button
@@ -258,7 +297,7 @@ function emptyQuotaNote(item: DesktopAiCliEngineQuotaSummary): string {
                 class="table-row-action"
                 @click="emit('openCliSettings', item.engine)"
               >
-                配置
+                {{ t("common.configure") }}
               </button>
             </div>
           </header>
@@ -271,7 +310,7 @@ function emptyQuotaNote(item: DesktopAiCliEngineQuotaSummary): string {
                 :fill-percent="gauge.ringFillPercent"
                 :percent="gauge.percent"
                 size="detail"
-                sublabel="实际剩余"
+                :sublabel="t('cli.actualRemaining')"
                 :tone="gauge.tone"
                 :value-text="gauge.valueText"
               />
@@ -311,14 +350,16 @@ function emptyQuotaNote(item: DesktopAiCliEngineQuotaSummary): string {
                 </span>
                 <small v-if="quota.resetsAt" class="cli-window-meta tabular-nums">
                   <span class="cli-window-times">
-                    <span v-if="quota.countdownFull && quota.coverageText"
-                      >距重置 {{ quota.countdownFull }}</span
-                    >
-                    <span>重置 {{ formatChinaTimeCompact(quota.resetsAt) }}</span>
+                    <span v-if="quota.countdownFull && quota.coverageText">
+                      {{ t("cli.untilReset", { time: quota.countdownFull }) }}
+                    </span>
+                    <span>
+                      {{ t("cli.resetAtLabel", { time: formatChinaTimeCompact(quota.resetsAt) }) }}
+                    </span>
                   </span>
                   <span v-if="quota.coverageText" class="cli-window-budget">
-                    <span>应留 {{ quota.targetReserveText }}</span>
-                    <span>覆盖率 {{ quota.coverageText }}</span>
+                    <span>{{ t("cli.reserveShort", { value: quota.targetReserveText }) }}</span>
+                    <span>{{ t("cli.coverageShort", { value: quota.coverageText }) }}</span>
                   </span>
                 </small>
               </button>
@@ -333,6 +374,7 @@ function emptyQuotaNote(item: DesktopAiCliEngineQuotaSummary): string {
           </div>
         </article>
       </div>
+      <EmptyState v-else compact icon="lucide:gauge" :title="t('cli.noQuotaData')" />
     </div>
   </section>
 </template>

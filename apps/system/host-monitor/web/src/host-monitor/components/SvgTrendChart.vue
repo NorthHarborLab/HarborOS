@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { TELEMETRY_HISTORY_CAPACITY } from "../definitions/constants";
+import { t } from "../i18n";
 import { buildSvgChartPaths, buildSvgGridLines } from "../telemetry";
 
 export type ChartSemanticTone = "accent" | "success" | "warning" | "danger" | "info";
@@ -30,9 +31,11 @@ const props = withDefaults(
     secondaryTone: "warning",
     variant: "full",
     showTimeAxis: false,
-    ariaLabel: "实时性能趋势折线图",
+    ariaLabel: undefined,
   },
 );
+
+const resolvedAriaLabel = computed(() => props.ariaLabel || t("defaultChartAria"));
 
 const gridLines = computed(() =>
   props.variant === "sparkline"
@@ -83,7 +86,7 @@ const secondaryPaths = computed(() =>
         :viewBox="`0 0 ${width} ${height}`"
         preserveAspectRatio="none"
         role="img"
-        :aria-label="ariaLabel"
+        :aria-label="resolvedAriaLabel"
       >
         <g v-if="variant !== 'sparkline'" class="hm-chart-grid" aria-hidden="true">
           <line
@@ -125,7 +128,7 @@ const secondaryPaths = computed(() =>
     </div>
 
     <div v-if="showTimeAxis" class="hm-chart-axis hm-num">
-      <span>60 秒</span>
+      <span>{{ t("chartAxis60s") }}</span>
       <span>0</span>
     </div>
   </div>

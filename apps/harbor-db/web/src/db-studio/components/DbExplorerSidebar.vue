@@ -507,12 +507,8 @@ function formatConnectionEndpoint(conn: DesktopDbConnection): string {
             <div v-if="objectTrees[`conn:${conn.id}`]?.loading" class="db-tree-empty-hint">
               {{ t("正在读取 Schema 与对象树…") }}
             </div>
-            <div
-              v-else-if="objectTrees[`conn:${conn.id}`]?.error"
-              class="db-tree-error-box"
-              role="alert"
-            >
-              <span>{{ objectTrees[`conn:${conn.id}`]?.error }}</span>
+            <div v-else-if="objectTrees[`conn:${conn.id}`]?.failed" class="db-tree-retry-row">
+              <span>{{ t("未能读取对象列表") }}</span>
               <button
                 type="button"
                 class="table-row-action"

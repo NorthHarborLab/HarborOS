@@ -145,7 +145,7 @@ import {
 } from "@desktop/contracts";
 import type {
   DesktopWidgets,
-  DesktopAppBackend,
+  DesktopAppBackendHost,
   DesktopAppBackendStreamTicketRequest,
   DesktopAppIntentEnvelope,
   DesktopClipboard,
@@ -160,8 +160,7 @@ import type {
 } from "@desktop/contracts";
 export interface DesktopHostOptions {
   widgets?: DesktopWidgets;
-  appBackend?: Pick<DesktopAppBackend, "request"> &
-    Partial<Pick<DesktopAppBackend, "createStreamTicket">>;
+  appBackend?: DesktopAppBackendHost;
   dialogs?: DesktopDialogs;
   clipboard?: DesktopClipboard;
   intents?: DesktopIntents;
@@ -410,8 +409,34 @@ export function createDesktopHost(options: DesktopHostOptions) {
     const params = record(raw);
     switch (method) {
       case "appBackend.request": {
-        exactKeys(params, ["method", "path", "query", "headers", "body"]);
+        exactKeys(params, [
+          "method",
+          "path",
+          "query",
+          "headers",
+          "body",
+          "timeoutMs",
+          "responseType",
+        ]);
         const path = requireString(params.path, "path");
+        let timeoutMs: number | undefined;
+        if (params.timeoutMs !== undefined) {
+          if (
+            typeof params.timeoutMs !== "number" ||
+            !Number.isFinite(params.timeoutMs) ||
+            params.timeoutMs <= 0
+          ) {
+            throw invalid("timeoutMs must be a positive number");
+          }
+          timeoutMs = params.timeoutMs;
+        }
+        let responseType: "text" | "bytes" | undefined;
+        if (params.responseType !== undefined) {
+          if (params.responseType !== "text" && params.responseType !== "bytes") {
+            throw invalid("responseType must be text or bytes");
+          }
+          responseType = params.responseType;
+        }
         return requireCapability(options.appBackend).request({
           method: params.method as "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | undefined,
           path,
@@ -420,6 +445,8 @@ export function createDesktopHost(options: DesktopHostOptions) {
             | undefined,
           headers: params.headers as Record<string, string> | undefined,
           body: params.body,
+          ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+          ...(responseType !== undefined ? { responseType } : {}),
         });
       }
       case "appBackend.createStreamTicket": {

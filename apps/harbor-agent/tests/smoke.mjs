@@ -13,7 +13,7 @@ const tmp = mkdtempSync(root + "/.local/test-");
 const cwd = tmp + "/repo";
 const app = tmp + "/app.sock";
 const sdk = tmp + "/sdk.sock";
-const executable = process.argv[2] || root + "/stage/server/linux-x64/harbor-agent-server";
+const executable = resolve(process.argv[2] || root + "/stage/server/linux-x64/harbor-agent-server");
 const workspace = {
   id: "w",
   rootPath: cwd,
@@ -228,7 +228,10 @@ const server = createServer(async (req, res) => {
       assert.equal(body.executable, "git");
       assert.ok(workspaces.some((w) => w.rootPath === body.workingDirectory));
       assert.equal(body.runAsCallerUid, true);
-      const result = spawnSync("git", body.arguments, { cwd: body.workingDirectory, encoding: "utf8" });
+      const result = spawnSync("git", body.arguments, {
+        cwd: body.workingDirectory, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+      });
+      if (result.error) throw result.error;
       return json({ exitCode: result.status, stdout: result.stdout, stderr: result.stderr });
     }
     case "/host/pty":
@@ -321,14 +324,14 @@ async function start() {
     stdio: "inherit",
   });
   for (let i = 0; i < 100 && !existsSync(app); i++) await delay(25);
-  assert.equal((await call("/status")).version, "1.5.0");
+  assert.equal((await call("/status")).version, "1.6.0");
 }
 async function stop() {
   if (child?.exitCode === null && child.kill()) await once(child, "exit");
 }
 try {
   mkdirSync(cwd);
-  const git = (...args) => execFileSync("git", args, { cwd });
+  const git = (...args) => execFileSync("git", args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
   git("init", "-q", "-b", "main");
   git("config", "user.name", "test");
   git("config", "user.email", "test@example.invalid");
@@ -338,7 +341,9 @@ try {
   server.listen(sdk);
   await once(server, "listening");
   await start();
-  await call("/status", null, 401, "");
+  assert.deepEqual(await call("/status", null, 401, ""), {
+    code: "caller_required", message: "请从桌面打开",
+  });
   const search = "/photos/search";
   await call(search, { query: "旅行" }, 401, "");
   await call(search, { query: "旅行" }, 401, "1", false);

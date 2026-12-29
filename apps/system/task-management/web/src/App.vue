@@ -1,16 +1,25 @@
 <script setup lang="ts">
+import {
+  AppSidebarLayout,
+  EmptyState,
+  MotionTransition,
+  SearchBox,
+  desktopLocale,
+  type AppNavItem,
+  type ScheduledTaskState,
+} from "@harbor/desktop-sdk";
 import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
-import type { ScheduledTaskState } from "@harbor/desktop-sdk";
-import { Plus, Search, X } from "lucide-vue-next";
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { Plus } from "lucide-vue-next";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { client, errorMessage } from "./api";
 import ConfiguredExecutorsPane from "./components/ConfiguredExecutorsPane.vue";
 import TaskEditor from "./components/TaskEditor.vue";
 import TaskHistory from "./components/TaskHistory.vue";
-import { columns } from "./definitions/columns";
+import { buildTaskColumns } from "./definitions/columns";
 import { ownerAppLabel, schedule, sourceLabel, stateLabel, time } from "./definitions/format";
 import { resource } from "./definitions/permissions";
 import type { TaskDraft, TaskRow } from "./definitions/types";
+import { t } from "./i18n";
 import { useTaskManagement } from "./useTaskManagement";
 
 type SourceFilter = "all" | "user" | "app" | "memo";
@@ -18,22 +27,37 @@ type Tab = "schedules" | "executors";
 
 const manager = useTaskManagement();
 const activeTab = ref<Tab>("schedules");
-const search = ref(""),
-  status = ref<ScheduledTaskState | "">(""),
-  sourceFilter = ref<SourceFilter>("all"),
-  queryError = ref("");
+const sidebarCollapsed = ref(false);
+const search = ref("");
+const status = ref<ScheduledTaskState | "">("");
+const sourceFilter = ref<SourceFilter>("all");
+const queryFailed = ref(false);
 const loadedOnce = ref(false);
-const updatedAt = ref("");
 const appliedSearch = ref("");
 const appliedStatus = ref<ScheduledTaskState | "">("");
 const appliedSource = ref<SourceFilter>("all");
+let lastNotifiedError = "";
+
+const navItems = computed<readonly AppNavItem[]>(() => [
+  {
+    id: "schedules",
+    label: t("tabSchedules"),
+    icon: "lucide:calendar-clock",
+  },
+  {
+    id: "executors",
+    label: t("tabExecutors"),
+    icon: "lucide:cpu",
+    hidden: !manager.executorActions.read,
+  },
+]);
 
 const [TaskGrid, gridApi] = useVbenVxeGrid<TaskRow>({
   permissionResource: resource,
   dataRefreshBlocked: () => manager.busy.value || manager.editorOpen.value,
-  tableFeatures: { export: false, filter: false, refresh },
+  tableFeatures: { export: false, filter: false, refresh: () => refresh(false) },
   gridOptions: {
-    columns,
+    columns: buildTaskColumns(),
     cellConfig: { height: 56, padding: false },
     height: "100%",
     pagerConfig: { enabled: true, pageSize: 20 },
@@ -51,12 +75,17 @@ const [TaskGrid, gridApi] = useVbenVxeGrid<TaskRow>({
               ...(appliedStatus.value ? { status: appliedStatus.value } : {}),
               ...(appliedSource.value !== "all" ? { source: appliedSource.value } : {}),
             });
-            queryError.value = "";
+            queryFailed.value = false;
+            lastNotifiedError = "";
             loadedOnce.value = true;
-            updatedAt.value = time(new Date().toISOString());
             return { result: result.items, page: { total: result.total } };
           } catch (caught) {
-            queryError.value = errorMessage(caught);
+            queryFailed.value = true;
+            const msg = errorMessage(caught);
+            if (msg !== lastNotifiedError) {
+              lastNotifiedError = msg;
+              void manager.feedback.notifyError(caught, t("loadTasksFailed"));
+            }
             throw caught;
           }
         },
@@ -65,12 +94,17 @@ const [TaskGrid, gridApi] = useVbenVxeGrid<TaskRow>({
   },
 });
 
+watch(desktopLocale, () => {
+  gridApi.setGridOptions({ columns: buildTaskColumns() });
+});
+
 async function refresh(silent = false) {
   if (!gridApi.isMounted) return;
+  if (!silent) lastNotifiedError = "";
   try {
     await gridApi.query({}, { silent });
   } catch {
-    // The proxy query keeps a persistent, actionable error beside the table.
+    // Error notification is handled via host feedback in proxyConfig.ajax.query.
   }
 }
 
@@ -78,11 +112,12 @@ async function reload() {
   appliedSearch.value = search.value.trim();
   appliedStatus.value = status.value;
   appliedSource.value = sourceFilter.value;
+  lastNotifiedError = "";
   if (gridApi.isMounted) {
     try {
       await gridApi.reload();
     } catch {
-      // The proxy query displays the failure; do not emit a second notification.
+      // Error notification is handled via host feedback in proxyConfig.ajax.query.
     }
   }
 }
@@ -112,9 +147,9 @@ async function run(row: TaskRow) {
 
 async function remove(row: TaskRow) {
   if (
-    !(await client.message.question({
-      title: "删除任务",
-      content: `确定删除手动任务“${row.name ?? row.id}”吗？`,
+    !(await manager.feedback.message.question({
+      title: t("deleteTaskTitle"),
+      content: t("deleteTaskConfirm", { name: row.name ?? row.id }),
     }))
   ) {
     return;
@@ -125,7 +160,7 @@ async function remove(row: TaskRow) {
 function openOwnerApp(row: TaskRow) {
   if (!row.ownerAppId) return;
   void client.window.open(row.ownerAppId).catch((caught) => {
-    manager.error.value = errorMessage(caught);
+    void manager.feedback.notifyError(caught, t("openOwnerAppFailed"));
   });
 }
 
@@ -165,212 +200,207 @@ watch(
 
 <template>
   <main class="tasks-app" data-testid="task-management">
-    <nav class="context-tabs" aria-label="任务管理视图">
-      <button
-        type="button"
-        class="tab-button"
-        :aria-pressed="activeTab === 'schedules'"
-        @click="activeTab = 'schedules'"
-      >
-        任务调度
-      </button>
-      <button
-        v-if="manager.executorActions.read"
-        type="button"
-        class="tab-button"
-        :aria-pressed="activeTab === 'executors'"
-        @click="activeTab = 'executors'"
-      >
-        执行器配置
-      </button>
-    </nav>
-
-    <p v-if="manager.notice.value" class="notice" role="status">
-      {{ manager.notice.value }}
-      <button class="icon-button" aria-label="关闭提示" @click="manager.notice.value = ''">
-        <X :size="14" />
-      </button>
-    </p>
-    <p v-if="manager.error.value" class="notice error-text" role="alert">
-      {{ manager.error.value }}
-      <button class="icon-button" aria-label="关闭错误" @click="manager.error.value = ''">
-        <X :size="14" />
-      </button>
-    </p>
-
-    <section
-      v-if="manager.ready.value && manager.actions.read && activeTab === 'schedules'"
-      class="grid-shell"
-      :class="{ 'query-failed': queryError && !loadedOnce }"
+    <AppSidebarLayout
+      v-model="activeTab"
+      v-model:collapsed="sidebarCollapsed"
+      :items="navItems"
+      :loading="manager.loading.visible.value"
+      :loading-text="manager.loading.text.value"
+      :aria-label="t('navAriaLabel')"
+      :content-padding="false"
+      persistence-key="task-management.sidebar"
     >
-      <TaskGrid @vue:mounted="mounted">
-        <template #toolbar-actions>
-          <label v-if="manager.visible.name" class="search">
-            <Search :size="14" />
-            <input
-              v-model="search"
-              aria-label="任务名称"
-              placeholder="搜索任务名称"
-              @keyup.enter="reload"
-            />
-          </label>
-          <select v-model="sourceFilter" aria-label="任务来源" @change="reload">
-            <option value="all">全部来源</option>
-            <option value="user">手动任务</option>
-            <option value="app">应用托管</option>
-            <option value="memo">备忘提醒</option>
-          </select>
-          <select
-            v-if="manager.visible.lastStatus"
-            v-model="status"
-            aria-label="执行状态"
-            @change="reload"
-          >
-            <option value="">全部执行状态</option>
-            <option value="succeeded">成功</option>
-            <option value="failed">失败</option>
-            <option value="running">执行中</option>
-            <option value="retrying">等待重试</option>
-          </select>
-        </template>
-        <template #toolbar-tools>
-          <span v-if="loadedOnce" class="refresh-status"> 每 5 秒自动更新 </span>
-          <button
-            v-if="manager.actions.create"
-            class="button primary"
-            :disabled="manager.busy.value"
-            @click="manager.edit()"
-          >
-            <Plus :size="14" />新建手动任务
-          </button>
-        </template>
-        <template #task="{ row }">
-          <button
-            class="task-link"
-            type="button"
-            :data-testid="`task-${row.id}`"
-            @click="manager.selected.value = row"
-          >
-            <strong>{{ row.name ?? row.id }}</strong>
-            <small v-if="row.targetService !== undefined">{{ row.targetService }}</small>
-          </button>
-        </template>
-        <template #source="{ row }">
-          <div class="source-cell">
-            <span class="source-pill" :data-mode="row.managementMode ?? 'user'">
-              {{ sourceLabel(row) }}
-            </span>
-            <small v-if="row.managementMode === 'app'">{{ ownerAppLabel(row) }}</small>
-          </div>
-        </template>
-        <template #schedule="{ row }">
-          <span class="schedule-label">{{ schedule(row) }}</span>
-          <small v-if="row.scheduleKind === 'cron' && row.timeZoneId">{{ row.timeZoneId }}</small>
-        </template>
-        <template #enabled="{ row }">
-          <span v-if="row.enabled !== undefined" :class="row.enabled ? 'enabled' : 'muted'">
-            {{ row.enabled ? "已启用" : "已暂停" }}
-          </span>
-          <span v-else>—</span>
-        </template>
-        <template #status="{ row }">
-          <span class="status-pill" :data-state="row.lastStatus">
-            {{ stateLabel(row.lastStatus) }}
-          </span>
-        </template>
-        <template #nextRun="{ row }">{{ time(row.nextRunAt) }}</template>
-        <template #actions="{ row }">
-          <div class="table-row-actions" aria-label="任务操作">
-            <button type="button" class="table-row-action" @click="manager.selected.value = row">
-              执行历史
-            </button>
-            <template v-if="row.managementMode === 'app'">
-              <button
-                v-if="row.ownerAppId && row.ownerAppId !== 'builtin-memos'"
-                type="button"
-                class="table-row-action"
-                @click="openOwnerApp(row)"
-              >
-                前往应用
-              </button>
-            </template>
-            <template v-else>
-              <button
-                v-if="manager.actions.run"
-                type="button"
-                class="table-row-action"
-                :disabled="manager.busy.value"
-                @click="run(row)"
-              >
-                立即执行
-              </button>
-              <button
-                v-if="manager.actions.edit"
-                type="button"
-                class="table-row-action"
-                :disabled="manager.busy.value"
-                @click="manager.edit(row)"
-              >
-                编辑
-              </button>
-              <button
-                v-if="
-                  manager.actions.edit &&
-                  row.enabled !== undefined &&
-                  client.permissions.canEdit(resource, 'enabled')
-                "
-                type="button"
-                class="table-row-action"
-                :disabled="manager.busy.value"
-                @click="toggle(row)"
-              >
-                {{ row.enabled ? "暂停" : "启用" }}
-              </button>
-              <button
-                v-if="manager.actions.delete"
-                type="button"
-                class="table-row-action"
-                data-danger="true"
-                :disabled="manager.busy.value"
-                @click="remove(row)"
-              >
-                删除
-              </button>
-            </template>
-          </div>
-        </template>
-      </TaskGrid>
-      <div
-        v-if="queryError"
-        class="query-error"
-        :class="{ 'query-error--stale': loadedOnce }"
-        role="alert"
-        data-testid="task-query-failure"
+      <section
+        v-if="manager.ready.value && manager.actions.read && activeTab === 'schedules'"
+        class="grid-shell"
+        :class="{ 'query-failed': queryFailed && !loadedOnce }"
       >
-        <strong>{{ loadedOnce ? "更新失败，当前显示上次成功加载的数据" : "任务加载失败" }}</strong>
-        <p>{{ queryError }}</p>
-        <button class="button" @click="refresh()">重新加载</button>
+        <TaskGrid @vue:mounted="mounted">
+          <template #toolbar-actions>
+            <SearchBox
+              v-if="manager.visible.name"
+              v-model="search"
+              :aria-label="t('searchTaskAria')"
+              :placeholder="t('searchTaskPlaceholder')"
+              @search="reload"
+              @clear="reload"
+            />
+            <select v-model="sourceFilter" :aria-label="t('sourceFilterAria')" @change="reload">
+              <option value="all">{{ t("sourceAll") }}</option>
+              <option value="user">{{ t("sourceUser") }}</option>
+              <option value="app">{{ t("sourceApp") }}</option>
+              <option value="memo">{{ t("sourceMemo") }}</option>
+            </select>
+            <select
+              v-if="manager.visible.lastStatus"
+              v-model="status"
+              :aria-label="t('statusFilterAria')"
+              @change="reload"
+            >
+              <option value="">{{ t("statusAll") }}</option>
+              <option value="succeeded">{{ t("stateSucceeded") }}</option>
+              <option value="failed">{{ t("stateFailed") }}</option>
+              <option value="running">{{ t("stateRunning") }}</option>
+              <option value="retrying">{{ t("stateRetrying") }}</option>
+            </select>
+          </template>
+          <template #toolbar-tools>
+            <span v-if="loadedOnce" class="refresh-status">{{ t("autoRefresh5s") }}</span>
+            <button
+              v-if="manager.actions.create"
+              type="button"
+              class="button primary"
+              :disabled="manager.busy.value"
+              @click="manager.edit()"
+            >
+              <Plus :size="14" />{{ t("createTask") }}
+            </button>
+          </template>
+          <template #task="{ row }">
+            <button
+              class="task-link"
+              type="button"
+              :data-testid="`task-${row.id}`"
+              @click="manager.selected.value = row"
+            >
+              <strong>{{ row.name ?? row.id }}</strong>
+              <small v-if="row.targetService !== undefined">{{ row.targetService }}</small>
+            </button>
+          </template>
+          <template #source="{ row }">
+            <div class="source-cell">
+              <span class="source-pill" :data-mode="row.managementMode ?? 'user'">
+                {{ sourceLabel(row) }}
+              </span>
+              <small v-if="row.managementMode === 'app'">{{ ownerAppLabel(row) }}</small>
+            </div>
+          </template>
+          <template #schedule="{ row }">
+            <span class="schedule-label">{{ schedule(row) }}</span>
+            <small v-if="row.scheduleKind === 'cron' && row.timeZoneId">{{ row.timeZoneId }}</small>
+          </template>
+          <template #enabled="{ row }">
+            <span v-if="row.enabled !== undefined" :class="row.enabled ? 'enabled' : 'muted'">
+              {{ row.enabled ? t("enabledState") : t("pausedState") }}
+            </span>
+            <span v-else>—</span>
+          </template>
+          <template #status="{ row }">
+            <span class="status-pill" :data-state="row.lastStatus">
+              {{ stateLabel(row.lastStatus) }}
+            </span>
+          </template>
+          <template #nextRun="{ row }">{{ time(row.nextRunAt) }}</template>
+          <template #actions="{ row }">
+            <div class="table-row-actions" :aria-label="t('taskActionsAria')">
+              <button type="button" class="table-row-action" @click="manager.selected.value = row">
+                {{ t("actionHistory") }}
+              </button>
+              <template v-if="row.managementMode === 'app'">
+                <button
+                  v-if="row.ownerAppId && row.ownerAppId !== 'builtin-memos'"
+                  type="button"
+                  class="table-row-action"
+                  @click="openOwnerApp(row)"
+                >
+                  {{ t("actionOpenApp") }}
+                </button>
+              </template>
+              <template v-else>
+                <button
+                  v-if="manager.actions.run"
+                  type="button"
+                  class="table-row-action"
+                  :disabled="manager.busy.value"
+                  @click="run(row)"
+                >
+                  {{ t("actionRunNow") }}
+                </button>
+                <button
+                  v-if="manager.actions.edit"
+                  type="button"
+                  class="table-row-action"
+                  :disabled="manager.busy.value"
+                  @click="manager.edit(row)"
+                >
+                  {{ t("actionEdit") }}
+                </button>
+                <button
+                  v-if="
+                    manager.actions.edit &&
+                    row.enabled !== undefined &&
+                    client.permissions.canEdit(resource, 'enabled')
+                  "
+                  type="button"
+                  class="table-row-action"
+                  :disabled="manager.busy.value"
+                  @click="toggle(row)"
+                >
+                  {{ row.enabled ? t("actionPause") : t("actionEnable") }}
+                </button>
+                <button
+                  v-if="manager.actions.delete"
+                  type="button"
+                  class="table-row-action"
+                  data-danger="true"
+                  :disabled="manager.busy.value"
+                  @click="remove(row)"
+                >
+                  {{ t("actionDelete") }}
+                </button>
+              </template>
+            </div>
+          </template>
+        </TaskGrid>
+        <div
+          v-if="queryFailed && !loadedOnce"
+          class="grid-empty-overlay"
+          data-testid="task-query-failure"
+        >
+          <EmptyState
+            icon="lucide:cloud-off"
+            :title="t('loadTasksFailed')"
+            :description="t('loadTasksFailedDesc')"
+          >
+            <button type="button" class="button" @click="refresh(false)">
+              {{ t("reload") }}
+            </button>
+          </EmptyState>
+        </div>
+      </section>
+
+      <ConfiguredExecutorsPane
+        v-else-if="manager.ready.value && manager.executorActions.read && activeTab === 'executors'"
+        :can-create="manager.executorActions.create"
+        :can-edit="manager.executorActions.edit"
+        :can-delete="manager.executorActions.delete"
+      />
+
+      <div v-else-if="manager.initFailed.value" class="unavailable">
+        <EmptyState
+          icon="lucide:cloud-off"
+          :title="t('loadTasksFailed')"
+          :description="t('loadTasksFailedDesc')"
+        >
+          <button type="button" class="button" @click="manager.initialize()">
+            {{ t("reload") }}
+          </button>
+        </EmptyState>
       </div>
-    </section>
 
-    <ConfiguredExecutorsPane
-      v-else-if="manager.ready.value && manager.executorActions.read && activeTab === 'executors'"
-      :can-create="manager.executorActions.create"
-      :can-edit="manager.executorActions.edit"
-      :can-delete="manager.executorActions.delete"
-      @notice="manager.notice.value = $event"
-      @error="manager.error.value = $event"
-    />
-
-    <div v-else class="unavailable" role="status">
-      {{ manager.ready.value ? "没有任务查看权限" : manager.error.value || "正在加载任务管理…" }}
-    </div>
+      <div v-else-if="manager.ready.value" class="unavailable">
+        <EmptyState
+          icon="lucide:lock-keyhole"
+          :title="t('noReadPermissionTitle')"
+          :description="t('noReadPermissionDesc')"
+        />
+      </div>
+    </AppSidebarLayout>
 
     <TaskEditor
       :open="manager.editorOpen.value"
       :creating="!manager.editingId.value"
       :busy="manager.busy.value"
-      :error="manager.editorError.value"
       :editable-fields="manager.editableFields.value"
       :initial="manager.initial.value"
       :executors="manager.executors.value"
@@ -378,11 +408,13 @@ watch(
       @cancel="manager.editorOpen.value = false"
       @save="save"
     />
-    <TaskHistory
-      v-if="manager.selected.value"
-      :key="manager.selected.value.id"
-      :task="manager.selected.value"
-      @close="manager.selected.value = undefined"
-    />
+    <MotionTransition preset="panel">
+      <TaskHistory
+        v-if="manager.selected.value"
+        :key="manager.selected.value.id"
+        :task="manager.selected.value"
+        @close="manager.selected.value = undefined"
+      />
+    </MotionTransition>
   </main>
 </template>

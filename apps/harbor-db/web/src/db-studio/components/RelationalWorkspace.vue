@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { t } from "../locale";
+import AppPageTransition from "@harbor/desktop-sdk/ui/AppPageTransition.vue";
 import { Database, FileCode2, FileSpreadsheet, FolderOpen, Info, Plus, X } from "lucide-vue-next";
 import { computed } from "vue";
 import type { DbStudioApi } from "../api";
@@ -33,7 +34,7 @@ const emit = defineEmits<{
   "open-ddl-from-tab": [payload: { tab: RelationalWorkspaceTab; ddl: string }];
   "query-by-column-from-tab": [payload: { tab: RelationalWorkspaceTab; columnName: string }];
   "browse-from-structure-tab": [tab: RelationalWorkspaceTab];
-  notify: [message: string, kind?: "success" | "error"];
+  notify: [message: string, kind?: "success" | "error" | "warning" | "info"];
 }>();
 
 const activeTab = computed(
@@ -86,46 +87,50 @@ const activeTab = computed(
     </div>
 
     <div v-if="activeTab" class="db-tab-stage">
-      <SqlQueryTabPane
-        v-if="activeTab.kind === 'sql'"
-        :key="activeTab.id"
-        :tab="activeTab"
-        :can-query="canQuery"
-        :can-write="canWrite"
-        @update:sql="emit('update-sql', { tabId: activeTab.id, sql: $event })"
-        @update:max-rows="emit('update-max-rows', { tabId: activeTab.id, maxRows: $event })"
-        @update:timeout-seconds="
-          emit('update-timeout', { tabId: activeTab.id, timeoutSeconds: $event })
-        "
-        @update:active-result-set="
-          emit('update-result-set-index', { tabId: activeTab.id, index: $event })
-        "
-        @execute-sql="emit('execute-sql', { tabId: activeTab.id, selectedText: $event })"
-        @notify="(msg, kind) => emit('notify', msg, kind)"
-      />
+      <AppPageTransition :page-key="activeTab.id" direction="fade">
+        <SqlQueryTabPane
+          v-if="activeTab.kind === 'sql'"
+          :key="activeTab.id"
+          :tab="activeTab"
+          :can-query="canQuery"
+          :can-write="canWrite"
+          @update:sql="emit('update-sql', { tabId: activeTab.id, sql: $event })"
+          @update:max-rows="emit('update-max-rows', { tabId: activeTab.id, maxRows: $event })"
+          @update:timeout-seconds="
+            emit('update-timeout', { tabId: activeTab.id, timeoutSeconds: $event })
+          "
+          @update:active-result-set="
+            emit('update-result-set-index', { tabId: activeTab.id, index: $event })
+          "
+          @execute-sql="emit('execute-sql', { tabId: activeTab.id, selectedText: $event })"
+          @notify="(msg, kind) => emit('notify', msg, kind)"
+        />
 
-      <TableBrowseTabPane
-        v-else-if="activeTab.kind === 'browse'"
-        :key="activeTab.id"
-        :tab="activeTab"
-        :api="api"
-        :can-query="canQuery"
-        @open-select-sql="emit('open-select-from-tab', { tab: activeTab, columnNames: $event })"
-        @notify="(msg, kind) => emit('notify', msg, kind)"
-      />
+        <TableBrowseTabPane
+          v-else-if="activeTab.kind === 'browse'"
+          :key="activeTab.id"
+          :tab="activeTab"
+          :api="api"
+          :can-query="canQuery"
+          @open-select-sql="emit('open-select-from-tab', { tab: activeTab, columnNames: $event })"
+          @notify="(msg, kind) => emit('notify', msg, kind)"
+        />
 
-      <TableStructureTabPane
-        v-else
-        :key="activeTab.id"
-        :tab="activeTab"
-        :api="api"
-        :can-query="canQuery"
-        @browse-table="emit('browse-from-structure-tab', activeTab)"
-        @open-select-sql="emit('open-select-from-tab', { tab: activeTab, columnNames: $event })"
-        @open-ddl-in-sql="emit('open-ddl-from-tab', { tab: activeTab, ddl: $event })"
-        @query-by-column="emit('query-by-column-from-tab', { tab: activeTab, columnName: $event })"
-        @notify="(msg, kind) => emit('notify', msg, kind)"
-      />
+        <TableStructureTabPane
+          v-else
+          :key="activeTab.id"
+          :tab="activeTab"
+          :api="api"
+          :can-query="canQuery"
+          @browse-table="emit('browse-from-structure-tab', activeTab)"
+          @open-select-sql="emit('open-select-from-tab', { tab: activeTab, columnNames: $event })"
+          @open-ddl-in-sql="emit('open-ddl-from-tab', { tab: activeTab, ddl: $event })"
+          @query-by-column="
+            emit('query-by-column-from-tab', { tab: activeTab, columnName: $event })
+          "
+          @notify="(msg, kind) => emit('notify', msg, kind)"
+        />
+      </AppPageTransition>
     </div>
 
     <div v-else class="db-welcome-stage">
@@ -133,7 +138,7 @@ const activeTab = computed(
         <div class="db-welcome-badge">
           <Database :size="32" />
         </div>
-        <h2 class="db-welcome-title">Harbor DB</h2>
+        <h2 class="db-welcome-title">{{ t("选择连接或新建 SQL 查询") }}</h2>
         <p class="db-welcome-desc">
           {{
             t(

@@ -11,6 +11,7 @@ import {
   type StepDraft,
 } from "../helpers/browserPreview";
 import { copyPreview, exportSteps, importSteps } from "../helpers/browserSteps";
+import { useValidationFeedback, agentFeedback } from "../agentFeedback";
 import { saveDownload } from "../helpers/attachments";
 const previewHost = location.hostname;
 const props = defineProps<{
@@ -37,6 +38,13 @@ const initial = (): PreviewDraft =>
 const draft = ref<PreviewDraft>(initial());
 const plan = shallowRef<DesktopDevBrowserPlan>();
 const error = ref(props.failure ?? "");
+watch(
+  error,
+  (val) => {
+    if (val) void agentFeedback.tip.error(val);
+  },
+  { immediate: true },
+);
 const reading = ref(false);
 const live = ref(false);
 const locked = computed(() => props.busy || reading.value);
@@ -127,6 +135,7 @@ async function submit() {
     reading.value = false;
   }
 }
+useValidationFeedback(issue);
 </script>
 <template>
   <FormModal
@@ -324,8 +333,6 @@ async function submit() {
           >打开页面后等待指令。最长 3
           分钟，约每秒刷新一次。输入控件会被遮挡，页面其他区域仍可能包含敏感信息。</span
         >
-        <span v-if="issue" role="status">{{ issue }}</span>
-        <span v-if="error" role="alert">{{ error }}</span>
       </fieldset>
     </div>
   </FormModal>

@@ -1,7 +1,11 @@
 <script setup lang="ts">
+import { useAppFeedback } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { computed, ref, watch } from "vue";
+import { client } from "../../api";
 import { joinPosixPath, validateSingleEntryName } from "../helpers";
+
+const feedback = useAppFeedback(client);
 
 const props = defineProps<{
   open: boolean;
@@ -11,7 +15,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   cancel: [];
-  confirm: [targetPath: string];
+  submit: [targetPath: string];
 }>();
 
 const folderName = ref("");
@@ -41,10 +45,11 @@ function handleConfirm(): void {
   const check = validateSingleEntryName(folderName.value, "文件夹名称");
   if (!check.ok) {
     validationError.value = check.reason;
+    void feedback.tip.warning(check.reason);
     return;
   }
   validationError.value = "";
-  emit("confirm", joinPosixPath(props.parentPath, check.name));
+  emit("submit", joinPosixPath(props.parentPath, check.name));
 }
 </script>
 
@@ -77,7 +82,7 @@ function handleConfirm(): void {
         <small class="rf-field-hint">
           创建目标路径：<code class="rf-mono">{{ previewPath }}</code>
         </small>
-        <p v-if="validationError" class="rf-field-error" role="alert">{{ validationError }}</p>
+        <p v-if="validationError" class="rf-field-error">{{ validationError }}</p>
       </div>
     </form>
   </FormModal>

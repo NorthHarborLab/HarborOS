@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import type { DesktopAiDailyUsage } from "@harbor/desktop-sdk";
+import { EmptyState, type DesktopAiDailyUsage } from "@harbor/desktop-sdk";
 import type { BarSeriesOption, LineSeriesOption } from "echarts/charts";
 import { computed, ref, watch } from "vue";
 import { dailyTokenTrendData, formatGroupedDecimal } from "../definitions/usageAnalytics";
+import { t } from "../i18n";
 import EChartCanvas, { type AnalyticsChartOption, type ChartThemeTokens } from "./EChartCanvas.vue";
 
 const props = defineProps<{
@@ -41,13 +42,19 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption {
   const barMaxWidth = data.dates.length <= 14 ? 24 : 16;
   const series: Array<BarSeriesOption | LineSeriesOption> = [];
 
+  const hitName = t("analytics.slice.cacheHit");
+  const missName = t("analytics.slice.cacheMiss");
+  const inName = t("cost.inputTokens");
+  const outName = t("cost.outputTokens");
+  const totalName = t("cost.totalTokens");
+
   if (mode.value === "cache" && showCacheTab.value) {
     series.push(
       {
         barMaxWidth,
         data: data.cacheHit.map((item) => item.value),
         itemStyle: { color: tokens.success },
-        name: "缓存命中输入",
+        name: hitName,
         stack: "tokens",
         type: "bar",
       },
@@ -55,7 +62,7 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption {
         barMaxWidth,
         data: data.cacheMiss.map((item) => item.value),
         itemStyle: { color: tokens.cyan },
-        name: "缓存未命中输入",
+        name: missName,
         stack: "tokens",
         type: "bar",
       },
@@ -65,7 +72,7 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption {
         barMaxWidth,
         data: data.output.map((item) => item.value),
         itemStyle: { borderRadius: [3, 3, 0, 0], color: tokens.purple },
-        name: "输出 Token",
+        name: outName,
         stack: "tokens",
         type: "bar",
       });
@@ -76,7 +83,7 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption {
         barMaxWidth,
         data: data.input.map((item) => item.value),
         itemStyle: { color: tokens.cyan },
-        name: "输入 Token",
+        name: inName,
         stack: "tokens",
         type: "bar",
       },
@@ -84,7 +91,7 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption {
         barMaxWidth,
         data: data.output.map((item) => item.value),
         itemStyle: { borderRadius: [3, 3, 0, 0], color: tokens.purple },
-        name: "输出 Token",
+        name: outName,
         stack: "tokens",
         type: "bar",
       },
@@ -97,7 +104,7 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption {
       data: data.total.map((item) => item.value),
       itemStyle: { color: tokens.accent },
       lineStyle: { color: tokens.accent, width: 2 },
-      name: "总 Token",
+      name: totalName,
       showSymbol: data.dates.length <= 31,
       smooth: 0.2,
       symbolSize: 6,
@@ -127,18 +134,40 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption {
         const date = data.dates[index] ?? "";
         const lines: string[] = [`<strong>${date}</strong>`];
         if (props.canReadTotal)
-          lines.push(`总 Token：${formatGroupedDecimal(data.total[index]?.raw ?? "0")}`);
+          lines.push(
+            t("charts.tipKeyValue", {
+              label: totalName,
+              value: formatGroupedDecimal(data.total[index]?.raw ?? "0"),
+            }),
+          );
         if (mode.value === "cache" && showCacheTab.value) {
           lines.push(
-            `缓存命中输入：${formatGroupedDecimal(data.cacheHit[index]?.raw ?? "0")}`,
-            `缓存未命中输入：${formatGroupedDecimal(data.cacheMiss[index]?.raw ?? "0")}`,
+            t("charts.tipKeyValue", {
+              label: hitName,
+              value: formatGroupedDecimal(data.cacheHit[index]?.raw ?? "0"),
+            }),
+            t("charts.tipKeyValue", {
+              label: missName,
+              value: formatGroupedDecimal(data.cacheMiss[index]?.raw ?? "0"),
+            }),
           );
           if (props.canReadIo)
-            lines.push(`输出 Token：${formatGroupedDecimal(data.output[index]?.raw ?? "0")}`);
+            lines.push(
+              t("charts.tipKeyValue", {
+                label: outName,
+                value: formatGroupedDecimal(data.output[index]?.raw ?? "0"),
+              }),
+            );
         } else if (props.canReadIo) {
           lines.push(
-            `输入 Token：${formatGroupedDecimal(data.input[index]?.raw ?? "0")}`,
-            `输出 Token：${formatGroupedDecimal(data.output[index]?.raw ?? "0")}`,
+            t("charts.tipKeyValue", {
+              label: inName,
+              value: formatGroupedDecimal(data.input[index]?.raw ?? "0"),
+            }),
+            t("charts.tipKeyValue", {
+              label: outName,
+              value: formatGroupedDecimal(data.output[index]?.raw ?? "0"),
+            }),
           );
         }
         return lines.join("<br/>");
@@ -167,35 +196,40 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption {
   <section class="chart-card" aria-labelledby="daily-token-title" data-testid="daily-token-chart">
     <header class="section-heading">
       <div>
-        <h2 id="daily-token-title">每日 Token 消耗趋势</h2>
-        <p>对比每日输入、输出及缓存命中 Token 消耗节奏</p>
+        <h2 id="daily-token-title">{{ t("charts.tokenTitle") }}</h2>
+        <p>{{ t("charts.tokenSubtitle") }}</p>
       </div>
       <div class="chart-header-controls">
         <span
           v-if="accessible && hasData && trend.peakDate && trend.peakTokens !== '0'"
           class="chart-summary-pill"
         >
-          单日最高 {{ formatGroupedDecimal(trend.peakTokens) }}
+          {{ t("charts.tokenPeak", { count: formatGroupedDecimal(trend.peakTokens) }) }}
         </span>
         <div
           v-if="accessible && hasData && showCacheTab"
           class="segmented-tabs"
-          aria-label="Token 拆分维度"
+          :aria-label="t('charts.tokenSplitAria')"
         >
           <button type="button" :class="{ active: mode === 'io' }" @click="mode = 'io'">
-            读写拆分
+            {{ t("charts.tokenModeIo") }}
           </button>
           <button type="button" :class="{ active: mode === 'cache' }" @click="mode = 'cache'">
-            缓存拆分
+            {{ t("charts.tokenModeCache") }}
           </button>
         </div>
       </div>
     </header>
-    <div v-if="!accessible" class="section-state">无查看每日 Token 趋势的权限</div>
-    <div v-else-if="!hasData" class="section-state">当前筛选范围暂无 Token 计量趋势</div>
+    <EmptyState
+      v-if="!accessible"
+      compact
+      icon="lucide:shield-off"
+      :title="t('charts.tokenNoPerm')"
+    />
+    <EmptyState v-else-if="!hasData" compact icon="lucide:cpu" :title="t('charts.tokenEmpty')" />
     <EChartCanvas
       v-else
-      aria-label="每日 Token 消耗趋势图"
+      :aria-label="t('charts.tokenAria')"
       :build-option="buildOption"
       :height="216"
       :render-key="[dailyUsage, startDate, endDate, mode, showCacheTab, canReadIo, canReadTotal]"

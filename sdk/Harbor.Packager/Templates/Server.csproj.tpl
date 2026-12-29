@@ -5,6 +5,7 @@
     <RootNamespace>Harbor.Sample</RootNamespace>
     <PublishAot>true</PublishAot>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
@@ -13,6 +14,6 @@
     <RestoreAdditionalProjectSources>$(MSBuildProjectDirectory)/vendor</RestoreAdditionalProjectSources>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Harbor.AppSdk" Version="0.2.0-dev.2" />
+    <PackageReference Include="Harbor.AppSdk" Version="__APP_SDK_VERSION__" />__SQLITE_PROJECT_ITEMS__
   </ItemGroup>
 </Project>

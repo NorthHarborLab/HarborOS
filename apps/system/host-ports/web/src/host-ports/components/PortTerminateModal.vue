@@ -98,11 +98,7 @@ function handleConfirm(): void {
         </label>
       </fieldset>
 
-      <div
-        class="hp-alert-banner"
-        :data-tone="selectedSignal === 'SIGKILL' ? 'danger' : 'warning'"
-        role="alert"
-      >
+      <div class="hp-callout-card" :data-tone="selectedSignal === 'SIGKILL' ? 'danger' : 'warning'">
         <AlertTriangle :size="16" />
         <span v-if="selectedSignal === 'SIGKILL'">
           强制终止（SIGKILL）不会触发进程清理钩子，可能导致未刷盘数据丢失。若目标进程属于其他宿主机用户，系统将自动请求

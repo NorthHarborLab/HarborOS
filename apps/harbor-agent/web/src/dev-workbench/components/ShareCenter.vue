@@ -10,6 +10,7 @@ import type {
   DesktopDevWorkbench,
 } from "@harbor/desktop-sdk";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
+import { agentFeedback, tFeedback } from "../agentFeedback";
 import { formatErrorMessage } from "../helpers/validationAndState";
 import { checkShareView } from "../helpers/shares";
 import ReviewCenter from "./ReviewCenter.vue";
@@ -40,8 +41,6 @@ const choosing = ref(false);
 const revoking = ref(false);
 const loading = ref(false);
 const saving = ref(false);
-const status = ref("");
-const issue = ref("");
 const content = ref("");
 const canCreate = computed(
   () =>
@@ -58,8 +57,6 @@ function clearPreview() {
   epoch++;
   window.clearTimeout(timer);
   content.value = "";
-  status.value = "";
-  issue.value = "";
   loading.value = false;
   revoking.value = false;
 }
@@ -82,7 +79,7 @@ onBeforeUnmount(() => {
   document.removeEventListener("visibilitychange", hide);
   window.removeEventListener("pagehide", close);
 });
-async function reload(mode: "refresh" | "next" | "previous" = "refresh", notice = "") {
+async function reload(mode: "refresh" | "next" | "previous" = "refresh", toastMsg = "") {
   if (saving.value) return;
   const next = page.value?.beforeShareId;
   if (mode === "next" && !next) return;
@@ -99,9 +96,10 @@ async function reload(mode: "refresh" | "next" | "previous" = "refresh", notice 
     const result = await props.api.listShares(direction.value, cursorStack.at(-1));
     if (id !== epoch) return;
     page.value = result;
-    status.value = notice;
+    if (toastMsg) void agentFeedback.tip.success(toastMsg);
   } catch (error) {
-    if (id === epoch) issue.value = formatErrorMessage(error, "暂时无法读取分享，请刷新重试");
+    if (id === epoch)
+      void agentFeedback.tip.error(formatErrorMessage(error, tFeedback("shareListFailed")));
   } finally {
     if (id === epoch) loading.value = false;
   }
@@ -125,7 +123,10 @@ function created(entry: DesktopDevShare) {
   direction.value = "sent";
   void reload(
     "refresh",
-    "已分享给 " + entry.recipientAccountId + "，到期时间 " + formatExpiry(entry),
+    tFeedback("shareCreated", {
+      recipient: entry.recipientAccountId,
+      expiry: formatExpiry(entry),
+    }),
   );
 }
 function formatExpiry(entry: DesktopDevShare) {
@@ -145,10 +146,11 @@ async function open() {
     timer = window.setTimeout(() => {
       if (id !== epoch) return;
       clearPreview();
-      status.value = "已隐藏摘录，请重新打开以核对授权。";
+      void agentFeedback.tip.info(tFeedback("shareExcerptHidden"));
     }, delay);
   } catch (error) {
-    if (id === epoch) issue.value = formatErrorMessage(error, "摘录不可用，请刷新后重试");
+    if (id === epoch)
+      void agentFeedback.tip.error(formatErrorMessage(error, tFeedback("shareViewFailed")));
   } finally {
     if (id === epoch) loading.value = false;
   }
@@ -166,12 +168,12 @@ async function revoke() {
     await props.api.revokeShare(target.shareId);
     if (id !== epoch) return;
     saving.value = false;
-    await reload("refresh", "分享已撤销，对方无法再次打开。");
+    await reload("refresh", tFeedback("shareRevoked"));
   } catch (error) {
     if (id === epoch) {
       saving.value = false;
       revoking.value = false;
-      issue.value = formatErrorMessage(error, "未能确认撤销结果，请刷新核对");
+      void agentFeedback.tip.error(formatErrorMessage(error, tFeedback("shareRevokeFailed")));
     }
   }
 }
@@ -267,8 +269,6 @@ async function revoke() {
       <p v-if="manage && !canCreate" class="dw-modal-lead">
         新建分享需要选择包含会话的工作区，并具备会话读取和执行权限。
       </p>
-      <p v-if="status" role="status">{{ status }}</p>
-      <p v-if="issue" role="alert">{{ issue }}</p>
       <p v-if="loading" role="status">正在核对分享…</p>
       <template v-if="page">
         <label v-if="page.items.length" class="dw-field">

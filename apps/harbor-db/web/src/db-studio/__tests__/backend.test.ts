@@ -1,5 +1,7 @@
+import { useAppFeedback, useAppLoading } from "@harbor/desktop-sdk";
 import { it, expect, vi } from "vitest";
 import { createDbStudioApi, type HarborDesktopClient } from "../api";
+import { AUTO_COLLAPSE_WIDTH, COLLAPSED_SIDEBAR_WIDTH } from "../definitions/constants";
 import {
   createEmptyConnectionDraft,
   validateAndBuildConnectionPayload,
@@ -64,16 +66,83 @@ it("保留后端 428 与错误消息，在用户确认后仅重试一次", async
   expect(request.mock.calls[1]?.[0].body.confirmWrite).toBe(true);
 });
 
-it("语言切换同步到 API 请求", async () => {
+it("语言切换同步到 API 请求并覆盖 1.2.0 布局与加载词条", async () => {
   const request = vi.fn().mockResolvedValue({ status: 200, bodyText: '{"items":[],"total":0}' });
   try {
+    expect(COLLAPSED_SIDEBAR_WIDTH).toBe(52);
+    expect(AUTO_COLLAPSE_WIDTH).toBe(640);
     locale.value = "en-US";
     expect(t("新建连接")).toBe("New connection");
+    expect(t("数据库连接快捷栏")).toBe("Database connections rail");
+    expect(t("已配置连接快捷切换")).toBe("Quick switch connections");
+    expect(t("正在加载数据库连接…")).toBe("Loading database connections…");
+    expect(t("正在刷新连接与对象…")).toBe("Refreshing connections and objects…");
+    expect(t("未能读取对象列表")).toBe("Objects unavailable");
+    expect(t("选择连接或新建 SQL 查询")).toBe("Select a connection or start a query");
     await createDbStudioApi({
       appBackend: { request },
     } as unknown as HarborDesktopClient).listConnections();
     expect(request.mock.calls[0]?.[0].headers["Accept-Language"]).toBe("en-US");
   } finally {
     locale.value = "zh-CN";
+  }
+});
+
+it("通过宿主 useAppFeedback 转发错误与操作反馈，并使用 100ms 防闪烁 useAppLoading", async () => {
+  vi.useFakeTimers();
+  try {
+    const tipError = vi.fn().mockResolvedValue(undefined);
+    const tipSuccess = vi.fn().mockResolvedValue(undefined);
+    const tipWarning = vi.fn().mockResolvedValue(undefined);
+    const feedback = useAppFeedback({
+      tip: {
+        show: vi.fn(),
+        info: vi.fn(),
+        success: tipSuccess,
+        warning: tipWarning,
+        error: tipError,
+        failed: vi.fn(),
+      },
+      message: {
+        show: vi.fn(),
+        info: vi.fn(),
+        success: vi.fn(),
+        warning: vi.fn(),
+        error: vi.fn(),
+        failed: vi.fn(),
+        question: vi.fn(),
+        confirm: vi.fn(),
+      },
+    });
+
+    await feedback.notifyError(new Error("连接超时"), "加载失败");
+    expect(tipError).toHaveBeenCalledWith("连接超时");
+    await feedback.tip.success("已创建连接档案");
+    expect(tipSuccess).toHaveBeenCalledWith("已创建连接档案");
+    await feedback.tip.warning("请输入需要执行的 SQL 语句");
+    expect(tipWarning).toHaveBeenCalledWith("请输入需要执行的 SQL 语句");
+
+    const loading = useAppLoading({ delayMs: 100 });
+    let resolveWork!: () => void;
+    const pending = loading.withLoading(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveWork = resolve;
+        }),
+      "Loading…",
+    );
+    expect(loading.isLoading.value).toBe(true);
+    expect(loading.visible.value).toBe(false);
+
+    vi.advanceTimersByTime(100);
+    expect(loading.visible.value).toBe(true);
+    expect(loading.text.value).toBe("Loading…");
+
+    resolveWork();
+    await pending;
+    expect(loading.isLoading.value).toBe(false);
+    expect(loading.visible.value).toBe(false);
+  } finally {
+    vi.useRealTimers();
   }
 });

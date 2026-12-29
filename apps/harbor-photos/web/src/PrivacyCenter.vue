@@ -19,9 +19,10 @@ import {
 import PrivacyDetection, { type DetectionOptions } from "./PrivacyDetection.vue";
 import PrivacyPreview from "./PrivacyPreview.vue";
 import VaultPanel from "./VaultPanel.vue";
-import { request, useLibrary, video, type Asset } from "./library";
+import { feedback, request, useLibrary, video, type Asset } from "./library";
 import type { Original } from "./vault";
 
+defineProps<{ collapsed?: boolean }>();
 const emit = defineEmits<{ changed: []; settings: [] }>();
 const lib = useLibrary(),
   t = lib.t;
@@ -49,7 +50,7 @@ const dialog = ref<HTMLDialogElement>(),
   picked = ref<Row[]>([]);
 const options = ref<DetectionOptions>({ flags: 0, threshold: 55, words: [] });
 const busy = ref(false),
-  error = ref(""),
+  loadFailed = ref(false),
   offset = ref(0),
   preview = ref<InstanceType<typeof PrivacyPreview>>(),
   focused = ref("");
@@ -106,7 +107,8 @@ function close() {
   preview.value?.hide();
   active.value = false;
   rows.value = picked.value = [];
-  focused.value = error.value = "";
+  focused.value = "";
+  loadFailed.value = false;
   options.value.words = [];
   busy.value = false;
   dialog.value?.close();
@@ -114,13 +116,13 @@ function close() {
 function changeTab(next: typeof tab.value) {
   if (next === tab.value && !manual.value) return;
   tab.value = next;
-  error.value = "";
+  loadFailed.value = false;
   if (next === "review") page("review");
 }
 async function load(body: Record<string, unknown> = {}) {
   preview.value?.hide();
   const revision = ++generation;
-  error.value = "";
+  loadFailed.value = false;
   busy.value = true;
   const pos = body.items || body.options ? 0 : offset.value;
   try {
@@ -146,11 +148,15 @@ async function load(body: Record<string, unknown> = {}) {
       emit("changed");
     }
   } catch {
-    if (revision === generation)
-      error.value = t(
-        "无法复核，请刷新并检查目录授权。",
-        "Review unavailable. Refresh and check folder access.",
+    if (revision === generation) {
+      loadFailed.value = true;
+      void feedback.tip.error(
+        t(
+          "无法复核，请刷新并检查目录授权。",
+          "Review unavailable. Refresh and check folder access.",
+        ),
       );
+    }
   } finally {
     if (revision === generation) busy.value = false;
   }
@@ -223,8 +229,15 @@ onBeforeUnmount(() => {
 defineExpose({ open, check });
 </script>
 <template>
-  <button class="gate" :aria-label="title" :title="title" @click="open()">
-    <ShieldCheck /><span v-if="stats.review" role="status">{{
+  <button
+    type="button"
+    class="gate sidebar-tool-btn"
+    :aria-label="title"
+    :title="title"
+    @click="open()"
+  >
+    <ShieldCheck /><span v-if="!collapsed" class="sidebar-tool-label">{{ title }}</span
+    ><span v-if="stats.review" class="gate-badge" aria-hidden="true">{{
       stats.review > 99 ? "99+" : stats.review
     }}</span>
   </button>
@@ -253,10 +266,7 @@ defineExpose({ open, check });
           <button :aria-label="t('关闭', 'Close')" @click="close"><X /></button>
         </header>
         <div :key="tab" class="content">
-          <p v-if="error" class="message danger" role="alert">
-            {{ error }}<button @click="load()">{{ t("重试", "Retry") }}</button>
-          </p>
-          <div v-if="tab !== 'vault' && lib.settings.paused" class="message paused" role="status">
+          <div v-if="tab !== 'vault' && lib.settings.paused" class="context-row">
             <CirclePause />
             <span
               ><strong>{{ t("后台分析已暂停", "Background analysis paused") }}</strong>
@@ -302,7 +312,7 @@ defineExpose({ open, check });
                 <component :is="icons[c]" />{{ name }}<strong>{{ format.format(stats[c]) }}</strong>
               </button>
             </div>
-            <p v-if="stats.blocked && !manual" class="message paused">
+            <small v-if="stats.blocked && !manual">
               {{ format.format(stats.blocked) }}
               {{
                 t(
@@ -310,8 +320,8 @@ defineExpose({ open, check });
                   "blocked. Check media permissions and formats, then save detection settings to retry.",
                 )
               }}
-            </p>
-            <div v-if="!manual && !busy && !error && !(options.flags & 3)" class="message">
+            </small>
+            <div v-if="!manual && !busy && !loadFailed && !(options.flags & 3)" class="context-row">
               <span>{{
                 t(
                   "自动检测已关闭。也可以在照片中选择项目手动加密。",
@@ -413,12 +423,15 @@ defineExpose({ open, check });
                 :disabled="busy"
               />
             </div>
-            <div v-else-if="!error" class="no-items" role="status">
+            <div v-else class="no-items">
               <component :is="icons[category]" />
               <strong>{{
                 busy ? t("正在读取…", "Loading…") : t("此页暂无项目", "No items on this page")
               }}</strong>
-              <button v-if="offset && !busy" @click="page(category)">
+              <button v-if="loadFailed && !busy" @click="load()">
+                {{ t("重试", "Retry") }}
+              </button>
+              <button v-else-if="offset && !busy" @click="page(category)">
                 {{ t("返回首页", "First page") }}
               </button>
             </div>
@@ -456,15 +469,20 @@ defineExpose({ open, check });
 .gate {
   position: relative;
 }
-.gate span {
-  position: absolute;
-  right: 0;
-  top: 1px;
+.gate-badge {
   background: var(--accent);
   color: var(--on-accent);
-  padding: 1px 5px;
-  border-radius: 12px;
-  font-size: 12px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.sidebar-tools.is-collapsed .gate-badge {
+  position: absolute;
+  right: 2px;
+  top: 2px;
+  padding: 1px 4px;
 }
 .privacy {
   --inset: 20px;
@@ -484,7 +502,7 @@ defineExpose({ open, check });
 header,
 h2,
 nav,
-.message,
+.context-row,
 .queue-header,
 .pages,
 .entry,
@@ -582,36 +600,28 @@ nav button:focus-visible,
 .counts button[aria-pressed="true"] strong {
   color: inherit;
 }
-.message {
+.context-row {
   padding: 8px 12px;
   gap: 10px;
   border-radius: 6px;
   background: var(--surface-subtle);
+  border: 1px solid var(--border);
   font-size: 13px;
 }
-.message > span {
+.context-row > span {
   flex: 1;
 }
-.message small {
+.context-row small {
+  color: var(--text-muted);
+}
+.context-row button {
   color: var(--text);
 }
-.message button {
-  color: var(--text);
-}
-.message svg {
-  width: 20px;
-  height: 20px;
+.context-row svg {
+  width: 18px;
+  height: 18px;
   flex-shrink: 0;
-}
-.paused {
-  background: var(--warning-soft);
-}
-.paused svg {
-  color: var(--warning);
-}
-.message.danger {
-  color: var(--danger);
-  background: var(--danger-soft);
+  color: var(--text-muted);
 }
 .workspace {
   flex: 1 0 216px;
@@ -755,10 +765,10 @@ nav button:focus-visible,
   .entry button {
     padding-block: 5px;
   }
-  .message {
+  .context-row {
     padding: 4px 8px;
   }
-  .message small {
+  .context-row small {
     display: none;
   }
   .decisions > div {

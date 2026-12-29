@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { onMounted, ref, watch } from "vue";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import { agentFeedback } from "../agentFeedback";
 import {
   emptyProfiles,
   launchLine,
@@ -23,6 +24,9 @@ let revision: number | null = null;
 const busy = ref(false);
 const ready = ref(false);
 const error = ref("");
+watch(error, (val) => {
+  if (val) void agentFeedback.tip.error(val);
+});
 
 function reset() {
   if (busy.value || !ready.value) return;
@@ -140,7 +144,6 @@ async function save() {
         </p>
       </template>
       <p v-else-if="!error" role="status">正在读取配置…</p>
-      <p v-if="error" role="alert" class="dw-field-error">{{ error }}</p>
     </div>
     <template #footer-actions>
       <button

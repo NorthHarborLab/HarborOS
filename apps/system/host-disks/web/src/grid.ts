@@ -33,7 +33,7 @@ export function useDiskGrid<T extends object>(
               const data = await load(page?.currentPage ?? 1, page?.pageSize ?? 20);
               return Array.isArray(data) ? { result: data, page: { total: data.length } } : data;
             } catch (e) {
-              w.notice = message(e);
+              void w.feedback.notifyError(e, message(e));
               return { page: { total: 0 }, result: [] };
             }
           },

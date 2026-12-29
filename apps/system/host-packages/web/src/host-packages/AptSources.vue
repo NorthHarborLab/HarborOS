@@ -182,6 +182,7 @@ defineExpose({ refresh, add: () => begin("add") });
       :show-reset="editing"
       :confirm-text="editing ? '保存' : '确认' + labels[action]"
       :confirm-disabled="blocked"
+      :draft-error="errorText"
       :initial-focus="editing ? 'field' : 'cancel'"
       @reset="reset"
       @cancel="close"
@@ -259,7 +260,6 @@ defineExpose({ refresh, add: () => begin("add") });
               : "启用前请确认此源及其签名密钥可信。"
           }}</span>
         </template>
-        <div v-if="errorText" class="hp-alert-banner danger" role="alert">{{ errorText }}</div>
       </div>
     </FormModal>
   </div>

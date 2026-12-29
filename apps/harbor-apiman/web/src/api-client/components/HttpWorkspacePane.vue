@@ -62,7 +62,6 @@ const emit = defineEmits<{
 
 const urlInputRef = ref<HTMLInputElement>();
 const bodyTextareaRef = ref<HTMLTextAreaElement>();
-const jsonCheckMessage = ref<{ ok: boolean; text: string } | null>(null);
 const curlCopied = ref(false);
 
 const activeQueryCount = computed(
@@ -159,9 +158,8 @@ function handleFormatJson(): void {
   const result = formatAndValidateJson(props.tab.bodyText);
   if (result.ok) {
     markDirtyPatch({ bodyText: result.formatted });
-    jsonCheckMessage.value = { ok: true, text: t("JSON 格式校验通过并已完成缩进美化") };
+    emit("notify", t("JSON 格式校验通过并已完成缩进美化"), "success");
   } else {
-    jsonCheckMessage.value = { ok: false, text: result.error };
     emit("notify", result.error, "error");
   }
 }
@@ -360,10 +358,7 @@ async function chooseSecret(): Promise<void> {
                   type="button"
                   class="ac-seg-btn"
                   :class="{ active: tab.bodyMode === mode.value }"
-                  @click="
-                    jsonCheckMessage = null;
-                    markDirtyPatch({ bodyMode: mode.value });
-                  "
+                  @click="markDirtyPatch({ bodyMode: mode.value })"
                 >
                   {{ t(mode.label) }}
                 </button>
@@ -378,14 +373,6 @@ async function chooseSecret(): Promise<void> {
                 <Braces :size="14" />
                 <span>{{ t("一键美化与校验 JSON") }}</span>
               </button>
-            </div>
-
-            <div
-              v-if="tab.bodyMode === 'json' && jsonCheckMessage"
-              class="ac-inline-status"
-              :data-tone="jsonCheckMessage.ok ? 'success' : 'danger'"
-            >
-              {{ jsonCheckMessage.text }}
             </div>
 
             <div v-if="tab.bodyMode === 'none'" class="ac-kv-empty">
@@ -429,10 +416,7 @@ async function chooseSecret(): Promise<void> {
                       ? '<request>\n  <item>value</item>\n</request>'
                       : t('输入原始请求文本内容…')
                 "
-                @input="
-                  jsonCheckMessage = null;
-                  markDirtyPatch({ bodyText: ($event.target as HTMLTextAreaElement).value });
-                "
+                @input="markDirtyPatch({ bodyText: ($event.target as HTMLTextAreaElement).value })"
               />
             </div>
           </div>
@@ -839,9 +823,6 @@ async function chooseSecret(): Promise<void> {
         </template>
 
         <div v-else class="ac-response-placeholder">
-          <div v-if="tab.lastError" class="ac-alert-banner" data-tone="danger" role="alert">
-            <span>{{ tab.lastError }}</span>
-          </div>
           <div class="ac-empty-card">
             <Send :size="36" />
             <h2>{{ t("准备由宿主机后端代发请求") }}</h2>

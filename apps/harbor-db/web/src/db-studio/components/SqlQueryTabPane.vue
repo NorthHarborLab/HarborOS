@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from "../locale";
 import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
-import { AlertTriangle, Download, Play } from "lucide-vue-next";
+import { Download, Play } from "lucide-vue-next";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { buildDynamicResultColumns } from "../definitions/columns";
 import { ENGINE_META, SQL_MAX_ROWS_OPTIONS, SQL_TIMEOUT_OPTIONS } from "../definitions/constants";
@@ -27,7 +27,7 @@ const emit = defineEmits<{
   "update:timeout-seconds": [timeoutSeconds: number];
   "update:active-result-set": [index: number];
   "execute-sql": [selectedText: string];
-  notify: [message: string, kind?: "success" | "error"];
+  notify: [message: string, kind?: "success" | "error" | "warning" | "info"];
 }>();
 
 const editorRef = ref<{ getSelectedText: () => string; focus: () => void }>();
@@ -226,12 +226,7 @@ function classificationTone(cls: string): "info" | "warning" | "danger" {
     </div>
 
     <div class="db-sql-results-box">
-      <div v-if="tab.lastError" class="db-error-banner" role="alert">
-        <strong>{{ t("执行失败") }}</strong>
-        <span class="db-mono">{{ tab.lastError }}</span>
-      </div>
-
-      <template v-else-if="tab.result">
+      <template v-if="tab.result">
         <div class="db-resultset-bar">
           <div class="db-resultset-tabs" role="tablist" :aria-label="t('SQL 多结果集切换')">
             <button
@@ -255,46 +250,45 @@ function classificationTone(cls: string): "info" | "warning" | "danger" {
             </button>
           </div>
 
-          <div v-if="activeResultSet && hasTabularColumns" class="db-export-group">
-            <button
-              type="button"
-              class="button db-toolbar-btn"
-              :aria-description="t('将当前结果集导出为 UTF-8 CSV 文件')"
-              data-testid="btn-export-csv"
-              @click="handleExport('csv')"
+          <div class="db-export-group">
+            <span
+              v-if="activeResultSet?.truncated"
+              class="db-pill db-tabular"
+              data-tone="warning"
+              data-testid="truncation-note"
+              :title="
+                activeResultSet.message ||
+                t(
+                  `当前结果集已达到 ${tab.maxRows} 行上限并截断，请补充 WHERE 条件或调高行数上限。`,
+                  `Results truncated at ${tab.maxRows} rows. Add a WHERE clause or increase the limit.`,
+                )
+              "
             >
-              <Download :size="14" />
-              <span>{{ t("导出 CSV") }}</span>
-            </button>
-            <button
-              type="button"
-              class="button db-toolbar-btn"
-              :aria-description="t('将当前结果集导出为结构化 JSON 文件')"
-              data-testid="btn-export-json"
-              @click="handleExport('json')"
-            >
-              <Download :size="14" />
-              <span>{{ t("导出 JSON") }}</span>
-            </button>
+              {{ t(`已截断 · ${tab.maxRows} 行上限`, `Truncated · ${tab.maxRows} max`) }}
+            </span>
+            <template v-if="activeResultSet && hasTabularColumns">
+              <button
+                type="button"
+                class="button db-toolbar-btn"
+                :aria-description="t('将当前结果集导出为 UTF-8 CSV 文件')"
+                data-testid="btn-export-csv"
+                @click="handleExport('csv')"
+              >
+                <Download :size="14" />
+                <span>{{ t("导出 CSV") }}</span>
+              </button>
+              <button
+                type="button"
+                class="button db-toolbar-btn"
+                :aria-description="t('将当前结果集导出为结构化 JSON 文件')"
+                data-testid="btn-export-json"
+                @click="handleExport('json')"
+              >
+                <Download :size="14" />
+                <span>{{ t("导出 JSON") }}</span>
+              </button>
+            </template>
           </div>
-        </div>
-
-        <div
-          v-if="activeResultSet?.truncated"
-          class="db-truncation-banner db-tabular"
-          role="status"
-          data-testid="truncation-banner"
-        >
-          <AlertTriangle :size="14" />
-          <span>
-            {{
-              activeResultSet.message ||
-              t(
-                `当前结果集已达到 ${tab.maxRows} 行上限并截断，请补充 WHERE 条件或调高行数上限。`,
-                `Results truncated at ${tab.maxRows} rows. Add a WHERE clause or increase the limit.`,
-              )
-            }}
-          </span>
         </div>
 
         <div v-show="hasTabularColumns" class="db-result-grid-host">

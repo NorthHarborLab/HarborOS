@@ -12,15 +12,15 @@
 
 ## 清单与权限
 
-| 项目         | 当前源码声明                                                            |
-| ------------ | ----------------------------------------------------------------------- |
-| 应用 ID      | `ai-settings`                                                           |
-| 包名 / 版本  | `@harbor/ai-settings` / `1.0.50`                                        |
-| 菜单绑定     | `ai.settings`                                                           |
-| 启动权限模式 | `all`                                                                   |
-| 启动权限     | `ai.settings/read`                                                      |
-| 可选动作     | `ai.settings/edit`、`ai.model/read`                                     |
-| SDK 制品     | [harbor-desktop-sdk-1.1.0-dev.2.tgz](vendor/harbor-desktop-sdk-1.1.0-dev.2.tgz) |
+| 项目         | 当前源码声明                                                                    |
+| ------------ | ------------------------------------------------------------------------------- |
+| 应用 ID      | `ai-settings`                                                                   |
+| 包名 / 版本  | `@harbor/ai-settings` / `1.1.0`                                                |
+| 菜单绑定     | `ai.settings`                                                                   |
+| 启动权限模式 | `all`                                                                           |
+| 启动权限     | `ai.settings/read`                                                              |
+| 可选动作     | `ai.settings/edit`、`ai.model/read`                                             |
+| SDK 制品     | [harbor-desktop-sdk-1.2.0.tgz](vendor/harbor-desktop-sdk-1.2.0.tgz) |
 
 能力声明：`aiManagement`=`"settings"`。
 

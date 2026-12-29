@@ -13,6 +13,7 @@ import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
 import { computed, onMounted, ref, nextTick, watch } from "vue";
 import { taskColumns } from "../definitions/columns";
 import { formatEngineLabel, formatSessionStatusMeta } from "../definitions/constants";
+import { agentFeedback, tFeedback } from "../agentFeedback";
 import { formatErrorMessage } from "../helpers/validationAndState";
 import { goalLabels } from "../useSessionGoal";
 
@@ -45,7 +46,8 @@ async function invite(task: DesktopDevTask) {
   try {
     await props.book.invite({ projectId, workspaceId, sessionId, engine });
   } catch (error) {
-    issue.value = formatErrorMessage(error, "无法加入团队");
+    issue.value = formatErrorMessage(error, tFeedback("taskJoinFailed"));
+    void agentFeedback.tip.error(issue.value);
   } finally {
     opening.value = false;
   }
@@ -97,7 +99,8 @@ const [TaskGrid, grid] = useVbenVxeGrid<DesktopDevTask>({
             });
             return { result: result.items, page: { total: result.total } };
           } catch (error) {
-            issue.value = formatErrorMessage(error, "读取任务失败，请刷新重试");
+            issue.value = formatErrorMessage(error, tFeedback("taskListFailed"));
+            void agentFeedback.tip.error(issue.value);
             return { result: [], page: { total: 0 } };
           }
         },
@@ -118,7 +121,8 @@ async function open(task: DesktopDevTask) {
   try {
     await props.select(task);
   } catch (error) {
-    issue.value = formatErrorMessage(error, "打开任务失败，请刷新重试");
+    issue.value = formatErrorMessage(error, tFeedback("taskOpenFailed"));
+    void agentFeedback.tip.error(issue.value);
   } finally {
     opening.value = false;
   }
@@ -176,7 +180,6 @@ function time(task: DesktopDevTask) {
       :visit="visit"
       v-model:busy="opening"
     />
-    <p v-else-if="issue" role="alert">{{ issue }}</p>
     <div v-show="scope !== 'inbox'" class="dw-directory-grid-shell">
       <TaskGrid>
         <template #session="{ row }">

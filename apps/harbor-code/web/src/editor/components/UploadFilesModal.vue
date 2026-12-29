@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useAppFeedback } from "@harbor/desktop-sdk";
+import { useEditorText } from "../workspace/layout";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import TextInput from "@harbor/desktop-sdk/ui/TextInput.vue";
 import type { DesktopDevEditor, DesktopDevEditorTreeEntry } from "@harbor/desktop-sdk";
@@ -19,6 +21,8 @@ import { normalizeRootPath, validateInspectRootInput } from "../helpers/pathAndI
 
 const MAX_LOCAL_UPLOAD_BYTES = 5 * 1024 * 1024;
 
+const feedback = useAppFeedback();
+const t = useEditorText();
 const props = defineProps<{
   open: boolean;
   rootPath: string;
@@ -35,7 +39,6 @@ const emit = defineEmits<{
 const mode = ref<"local" | "server">("local");
 const overwrite = ref(false);
 const busy = ref(false);
-const error = ref("");
 const dragging = ref(false);
 
 // Local files state
@@ -45,7 +48,7 @@ const localFiles = ref<File[]>([]);
 // Server host file browser state
 const sourceRoot = ref("");
 const browsing = ref(false);
-const browseError = ref("");
+const browseFailed = ref(false);
 const entries = ref<DesktopDevEditorTreeEntry[]>([]);
 const selectedServerFiles = ref<string[]>([]);
 let browseToken = 0;
@@ -73,7 +76,6 @@ const confirmDisabled = computed(() => {
 });
 
 function resetState(): void {
-  error.value = "";
   overwrite.value = false;
   localFiles.value = [];
   selectedServerFiles.value = [];
@@ -100,7 +102,7 @@ async function loadServerDirectory(): Promise<void> {
   const seq = ++browseToken;
   entries.value = [];
   selectedServerFiles.value = [];
-  browseError.value = "";
+  browseFailed.value = false;
   browsing.value = false;
   if (!root || validateInspectRootInput(root)) return;
   browsing.value = true;
@@ -116,7 +118,8 @@ async function loadServerDirectory(): Promise<void> {
     );
   } catch (e) {
     if (seq === browseToken) {
-      browseError.value = e instanceof Error ? e.message : "读取服务器目录失败";
+      browseFailed.value = true;
+      void feedback.notifyError(e, t("读取服务器目录失败", "Could not read the server directory"));
     }
   } finally {
     if (seq === browseToken) browsing.value = false;
@@ -130,7 +133,7 @@ watch(
     browseToken++;
     entries.value = [];
     selectedServerFiles.value = [];
-    browseError.value = "";
+    browseFailed.value = false;
     browsing.value = Boolean(normalizedSourceRoot.value);
     const timer = setTimeout(() => void loadServerDirectory(), 160);
     cleanup(() => clearTimeout(timer));
@@ -144,12 +147,16 @@ onBeforeUnmount(() => {
 
 function appendLocalFiles(list: FileList | File[] | null): void {
   if (!list) return;
-  error.value = "";
   const next = localFiles.value.slice();
   const seen = new Set(next.map((f) => f.name));
   for (const file of Array.from(list)) {
     if (file.size > MAX_LOCAL_UPLOAD_BYTES) {
-      error.value = `文件「${file.name}」超过单文件 5 MiB 上传上限`;
+      void feedback.tip.warning(
+        t(
+          `文件「${file.name}」超过单文件 5 MiB 上传上限`,
+          `“${file.name}” exceeds the 5 MiB upload limit.`,
+        ),
+      );
       continue;
     }
     if (seen.has(file.name)) {
@@ -206,7 +213,6 @@ async function fileToBase64(file: File): Promise<string> {
 async function submit(): Promise<void> {
   if (confirmDisabled.value || busy.value) return;
   busy.value = true;
-  error.value = "";
   try {
     if (mode.value === "local") {
       let uploaded = 0;
@@ -221,7 +227,11 @@ async function submit(): Promise<void> {
         });
         uploaded++;
       }
-      emit("done", `已上传 ${uploaded} 个文件至目标目录`, props.targetDirectory);
+      emit(
+        "done",
+        t(`已上传 ${uploaded} 个文件至目标目录`, `Uploaded ${uploaded} file(s)`),
+        props.targetDirectory,
+      );
     } else {
       const sourcePath = normalizedSourceRoot.value;
       if (!sourcePath) return;
@@ -232,11 +242,22 @@ async function submit(): Promise<void> {
         sourceRelativePaths: selectedServerFiles.value,
         overwrite: overwrite.value,
       });
-      emit("done", `已从服务器目录复制 ${result.copiedCount} 个文件`, props.targetDirectory);
+      emit(
+        "done",
+        t(
+          `已从服务器目录复制 ${result.copiedCount} 个文件`,
+          `Copied ${result.copiedCount} file(s) from the server`,
+        ),
+        props.targetDirectory,
+      );
     }
   } catch (e) {
-    error.value =
-      e instanceof Error ? e.message : mode.value === "local" ? "上传文件失败" : "从服务器复制失败";
+    void feedback.notifyError(
+      e,
+      mode.value === "local"
+        ? t("上传文件失败", "Upload failed")
+        : t("从服务器复制失败", "Could not copy files from the server"),
+    );
   } finally {
     busy.value = false;
   }
@@ -271,10 +292,7 @@ async function submit(): Promise<void> {
           :aria-selected="mode === 'local'"
           :class="{ 'is-active': mode === 'local' }"
           :disabled="busy"
-          @click="
-            mode = 'local';
-            error = '';
-          "
+          @click="mode = 'local'"
         >
           <Upload :size="14" />
           <span>从本地上传</span>
@@ -286,10 +304,7 @@ async function submit(): Promise<void> {
           :aria-selected="mode === 'server'"
           :class="{ 'is-active': mode === 'server' }"
           :disabled="busy"
-          @click="
-            mode = 'server';
-            error = '';
-          "
+          @click="mode = 'server'"
         >
           <Server :size="14" />
           <span>从服务器目录复制</span>
@@ -388,8 +403,16 @@ async function submit(): Promise<void> {
         </div>
 
         <div class="uf-server-list" aria-label="服务器目录内容">
-          <p v-if="browseError || browsing || entries.length === 0" class="uf-empty" role="status">
-            {{ browseError || (browsing ? "正在读取服务器目录…" : "当前服务器目录为空") }}
+          <p
+            v-if="!browseFailed && (browsing || entries.length === 0)"
+            class="uf-empty"
+            role="status"
+          >
+            {{
+              browsing
+                ? t("正在读取服务器目录…", "Reading server directory…")
+                : t("当前服务器目录为空", "This directory is empty")
+            }}
           </p>
           <template v-for="entry in entries" :key="entry.relativePath">
             <button
@@ -434,8 +457,6 @@ async function submit(): Promise<void> {
         <input v-model="overwrite" type="checkbox" class="square-switch-input" :disabled="busy" />
         <strong>若目标目录存在同名文件则覆盖</strong>
       </label>
-
-      <p v-if="error" class="uf-error" role="alert">{{ error }}</p>
     </div>
   </FormModal>
 </template>
@@ -614,11 +635,6 @@ async function submit(): Promise<void> {
   text-decoration: underline;
 }
 .uf-overwrite {
-  font-size: 12px;
-}
-.uf-error {
-  margin: 0;
-  color: var(--danger);
   font-size: 12px;
 }
 </style>

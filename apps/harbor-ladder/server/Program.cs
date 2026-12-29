@@ -1,6 +1,4 @@
 using Harbor.AppSdk;
-using System.Diagnostics;
-using System.Net;
 using System.Text.Json;
 
 namespace Harbor.Ladder.Server;
@@ -45,41 +43,70 @@ internal static class Program
     }
 
     /// <summary>
-    /// 在应用专属 Unix 域套接字上注册分流策略管理与进程内引擎路由
+    /// 在应用专属 Unix 域套接字或本地回环开发端口上注册分流策略管理与进程内引擎路由
     /// </summary>
     /// <param name="args">命令行参数</param>
     /// <returns>完成私库初始化并持续运行至应用关闭的异步任务</returns>
     public static async Task Main(string[] args)
     {
-        var builder = HarborAppHost.CreateSlimSocketBuilder(args);
-        var dataDir = Environment.GetEnvironmentVariable(HarborAppHost.EnvAppDataDir);
-        ArgumentException.ThrowIfNullOrWhiteSpace(dataDir);
-        using var store = new LadderStore(dataDir);
-        await store.InitializeAsync(CancellationToken.None);
-        using var sdk = HarborKernelSdkClient.CreateFromEnvironment();
-        var json = LadderJsonContext.Default;
-        var sdkJson = HarborAppSdkJsonContext.Default;
-
-        builder.Services.ConfigureHttpJsonOptions(options =>
+        var rawDataDir = Environment.GetEnvironmentVariable(HarborAppHost.EnvAppDataDir);
+        if (args is ["--geo-prepare" or "--geo-commit", ..])
         {
-            options.SerializerOptions.TypeInfoResolverChain.Insert(0, json);
-            options.SerializerOptions.TypeInfoResolverChain.Insert(1, sdkJson);
-        });
+            ArgumentException.ThrowIfNullOrWhiteSpace(rawDataDir);
+            using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+            try
+            {
+                Console.WriteLine(await LadderGeoUpdate.RunAsync(rawDataDir, args, deadline.Token));
+            }
+            catch (Exception)
+            {
+                Console.WriteLine("failed");
+                Environment.ExitCode = 1;
+            }
+
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(rawDataDir) &&
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(HarborAppHost.EnvDevListenHttp)))
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(rawDataDir);
+        }
+
+        var builder = HarborAppHost.CreateAppBuilder(args);
+        var json = LadderJsonContext.Default;
+        builder.AddHarborApp(
+            json,
+            LadderLocationJson.Default,
+            LadderLogJson.Default,
+            LadderTrafficJson.Default,
+            LadderBatchJson.Default,
+            LadderDnsCacheJson.Default);
 
         var app = builder.Build();
+        var runtime = app.Services.GetRequiredService<HarborAppRuntime>();
+        var dataDir = runtime.DataDir;
+        var sdk = app.Services.GetRequiredService<IHarborKernelSdkClient>();
+        using var store = new LadderStore(dataDir);
+        await store.InitializeAsync(CancellationToken.None);
+        using var geo = new LadderGeoCatalog(dataDir, app.Lifetime.ApplicationStopping);
+        using var dnsCache = new LadderDnsCache(LadderAgent.ControlClient, LadderDnsCache.ActiveSession);
+        using var locations = new LadderNodeLocations(geo, LadderAgent.ControlClient, dnsCache);
+        using var refreshPlan = new LadderRefresh(store, sdk);
+        app.UseHarborGateway(new HarborGatewayOptions
+        {
+            RequireCallerByDefault = false,
+            EnableWebSockets = false,
+        });
         app.Use(async (ctx, next) =>
         {
             try
             {
                 // 内核通过专属套接字注入任务标识, 只有此回调允许无用户运行
-                if (ctx.Request.Path == "/internal/cron/refresh" &&
-                    ctx.Request.Headers[HarborAppHost.HeaderAccountId] == "0" &&
-                    Guid.TryParseExact(ctx.Request.Headers[HarborAppHost.HeaderDelegatedTaskToken], "N", out _))
+                if (ctx.Request.Path != LadderRefresh.Endpoint || !LadderRefresh.IsCron(ctx.Request))
                 {
-                    await next(ctx);
-                    return;
+                    _ = ctx.GetHarborCaller();
                 }
-                ctx.Features.Set(HarborAppHost.RequireCaller(ctx));
             }
             catch (UnauthorizedAccessException)
             {
@@ -93,7 +120,19 @@ internal static class Program
             }
             catch (LadderException ex)
             {
-                await Results.Json(new LadderErrorDto(ex.ErrorCode, Localize(ctx, "应用操作失败, 请检查授权和连接", "Application operation failed")), json.LadderErrorDto, statusCode: ex.StatusCode).ExecuteAsync(ctx);
+                var message = ex.ErrorCode switch
+                {
+                    "ladder_schedule_sync" => Localize(ctx, "内核调度任务未登记成功, 请检查定时任务授权后重试", "Scheduler registration failed. Check the cron permission and retry."),
+                    "dns_cache_query" => Localize(ctx, "运行中内核的 DNS 查询失败", "The running DNS resolver did not answer."),
+                    "dns_cache_flush" => Localize(ctx, "内核未确认清空 DNS 缓存", "The engine did not confirm the DNS cache flush."),
+                    "engine_missing" => Localize(ctx, "该内核或适配器尚未安装", "Engine or adapter missing"),
+                    "engine_unsupported" => Localize(ctx, "此适配器仅支持本机混合端口, 请检查 TUN、共享、规则集与 DNS 策略", "Local mixed proxy only. Check TUN, LAN, rule sets and DNS settings"),
+                    "ladder_control_failed" => Localize(ctx, "内核检查或切换失败, 请核对配置和服务状态", "Core validation or switch failed. Check settings and service status"),
+                    "geo_missing" => Localize(ctx, "请在设置选择包含所需分类的本地版本并保存", "Select and save a local release containing the required categories"),
+                    "geo_invalid" => Localize(ctx, "数据校验失败, 请选择其他版本", "Data verification failed. Select another release"),
+                    _ => Localize(ctx, "应用操作失败, 请检查授权和连接", "Application operation failed")
+                };
+                await Results.Json(new LadderErrorDto(ex.ErrorCode, message), json.LadderErrorDto, statusCode: ex.StatusCode).ExecuteAsync(ctx);
             }
             catch (HarborSdkException ex)
             {
@@ -111,20 +150,75 @@ internal static class Program
 
         async Task<LadderRuntimeDto> QueryRuntimeAsync(string action, CancellationToken ct)
         {
+            LadderRuntimeDto runtime;
             try
             {
                 var reply = await LadderAgent.ExecuteAsync(new LadderRequest(action, 0, "", "", null, []), sdk, ct).ConfigureAwait(false);
-                return LadderMappers.ToRuntimeDto(reply.Runtime);
+                runtime = LadderMappers.ToRuntimeDto(reply.Runtime);
             }
             catch (LadderException ex)
             {
-                return LadderLogic.UnavailableRuntime(0, ex.ErrorCode == "capability_denied" ? "未获 host.network 或 host.exec 能力授权" : ex.Message);
+                runtime = LadderLogic.UnavailableRuntime(0, ex.ErrorCode == "capability_denied" ? "未获 host.network 或 host.exec 能力授权" : ex.Message);
             }
+
+            // 内核暂时离线时仍可读取独立采集器已保存的统计
+            return action is "sample" or "state" ? runtime with { Traffic = LadderTraffic.Read() } : runtime;
         }
+
+        app.MapGet("/engines", (RequestDelegate)(async ctx =>
+            await Results.Json(LadderEngine.List(), json.LadderEngineArray).ExecuteAsync(ctx)));
+
+        app.MapGet("/geodata/auto", (RequestDelegate)(async ctx =>
+            await Results.Json(LadderGeoUpdate.Read(dataDir), json.LadderGeoSchedule).ExecuteAsync(ctx)));
+
+        app.MapPut("/geodata/auto", (RequestDelegate)(async ctx =>
+        {
+            if (!ctx.GetHarborCaller().SudoActive)
+            {
+                await Results.Json(new LadderErrorDto("sudo_elevation_required", Localize(ctx, "需要 Sudo 提权确认", "Sudo confirmation is required")), json.LadderErrorDto, statusCode: 403).ExecuteAsync(ctx);
+                return;
+            }
+
+            var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, json.LadderGeoSwitch, ctx.RequestAborted)
+                ?? throw new ArgumentException("缺少更新开关");
+            LadderGeoUpdate.Set(dataDir, input.Enabled);
+            await TryAuditAsync(sdk, "geodata.auto", input.Enabled ? "enabled" : "disabled", ctx.RequestAborted);
+            await Results.Json(LadderGeoUpdate.Read(dataDir), json.LadderGeoSchedule).ExecuteAsync(ctx);
+        }));
+
+        app.MapGet("/geodata", (RequestDelegate)(async ctx =>
+        {
+            var profile = await store.ReadProfileAsync(ctx.RequestAborted);
+            await Results.Json(geo.Status(profile.Geo), json.LadderGeoStatus).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/geodata/catalog", (RequestDelegate)(async ctx =>
+        {
+            var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, json.LadderGeoDownload, ctx.RequestAborted)
+                ?? throw new ArgumentException("缺少版本");
+            var index = geo.Index(geo.Resolve(input.Tag));
+            await Results.Json(index.Counts, json.GeoCounts).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/geodata/check", (RequestDelegate)(async ctx =>
+        {
+            var profile = await store.ReadProfileAsync(ctx.RequestAborted);
+            geo.Start(null);
+            await Results.Json(geo.Status(profile.Geo), json.LadderGeoStatus).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/geodata/download", (RequestDelegate)(async ctx =>
+        {
+            var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, json.LadderGeoDownload, ctx.RequestAborted)
+                ?? throw new ArgumentException("缺少版本");
+            var profile = await store.ReadProfileAsync(ctx.RequestAborted);
+            geo.Start(input.Tag ?? "");
+            await Results.Json(geo.Status(profile.Geo), json.LadderGeoStatus).ExecuteAsync(ctx);
+        }));
 
         app.MapGet("/status", (RequestDelegate)(async ctx =>
         {
-            var caller = ctx.Features.Get<HarborCallerIdentity>()!;
+            var caller = ctx.GetHarborCaller();
             var profile = await store.ReadProfileAsync(ctx.RequestAborted);
             await Results.Json(new LadderStatusResponse(caller.Username, caller.SudoActive, Environment.ProcessId, dataDir, profile.Version), json.LadderStatusResponse).ExecuteAsync(ctx);
         }));
@@ -139,10 +233,32 @@ internal static class Program
         app.MapGet("/snapshot", (RequestDelegate)(async ctx =>
             await Results.Json(await QueryRuntimeAsync("sample", ctx.RequestAborted), json.LadderRuntimeDto).ExecuteAsync(ctx)));
 
+        app.MapGet("/traffic/history", (RequestDelegate)(async ctx =>
+        {
+            ctx.Response.Headers.CacheControl = "no-store";
+            await Results.Json(LadderTrafficHistory.Read(), LadderTrafficJson.Default.LadderTrafficHistory).ExecuteAsync(ctx);
+        }));
+
         app.MapGet("/connections", (RequestDelegate)(async ctx =>
         {
             var runtime = await QueryRuntimeAsync("connections", ctx.RequestAborted);
             await Results.Json(runtime.Connections, json.LadderConnectionDtoArray).ExecuteAsync(ctx);
+        }));
+
+        using var logFeed = new LadderLogFeed(LadderAgent.ControlClient);
+        LadderDnsCacheApi.Map(app, dnsCache, logFeed, ct => TryAuditAsync(sdk, "dns.flush", "mihomo", ct));
+        app.MapGet("/logs/live", (RequestDelegate)(async ctx =>
+        {
+            var query = ctx.Request.Query;
+            var after = query["after"].ToString();
+            if (!long.TryParse(after.Length == 0 ? "0" : after, out var cursor))
+            {
+                throw new ArgumentException("无效日志游标");
+            }
+
+            var batch = logFeed.Read(query["stream"].ToString(), cursor, query["level"].FirstOrDefault() ?? "info");
+            ctx.Response.Headers.CacheControl = "no-store";
+            await Results.Json(batch, LadderLogJson.Default.LadderLogBatch).ExecuteAsync(ctx);
         }));
 
         app.MapGet("/logs", (RequestDelegate)(async ctx =>
@@ -159,24 +275,13 @@ internal static class Program
         }));
 
         app.MapGet("/refresh-schedule", (RequestDelegate)(async ctx =>
-            await Results.Json(await store.ReadScheduleAsync(ctx.RequestAborted), json.LadderRefreshScheduleDto).ExecuteAsync(ctx)));
+            await Results.Json(await refreshPlan.ReadAsync(ctx.RequestAborted), json.LadderRefreshScheduleDto).ExecuteAsync(ctx)));
 
         app.MapPut("/refresh-schedule", (RequestDelegate)(async ctx =>
         {
             var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, json.LadderRefreshScheduleUpdateRequest, ctx.RequestAborted)
                 ?? throw new ArgumentException("无效调度请求");
-            var saved = await store.SaveScheduleAsync(input, ctx.RequestAborted);
-            var cronExpr = input.ScheduleKind == "cron" && !string.IsNullOrWhiteSpace(input.CronExpression)
-                ? input.CronExpression.Trim()
-                : $"*/{Math.Clamp(input.IntervalSeconds / 60, 1, 59)} * * * *";
-            try
-            {
-                await sdk.UpsertCronJobAsync(new HarborSdkCronJobRequest("ladder-refresh", cronExpr, "/internal/cron/refresh", "{}", input.AutoRefreshEnabled, "Harbor Ladder 订阅刷新"), ctx.RequestAborted);
-            }
-            catch (HarborSdkException)
-            {
-            }
-
+            var saved = await refreshPlan.SaveAsync(input, ctx.RequestAborted);
             await Results.Json(saved, json.LadderRefreshScheduleDto).ExecuteAsync(ctx);
         }));
 
@@ -186,26 +291,96 @@ internal static class Program
                 ?? throw new ArgumentException("策略载荷为空");
             var current = await store.ReadProfileAsync(ctx.RequestAborted);
             var normalizedRules = input.Policy.Rules.Select(r => string.IsNullOrEmpty(r.Id) ? r with { Id = Guid.NewGuid().ToString("N") } : r).ToArray();
-            var next = current with { Policy = input.Policy with { Rules = normalizedRules } };
+            var release = input.GeoTag == null ? current.Geo : geo.Resolve(input.GeoTag);
+            var policy = input.Policy with
+            {
+                Rules = normalizedRules, Engine = LadderEngine.Identifier(input.Policy.Engine),
+                Settings = input.Policy.Settings with { DesktopProxy = false }
+            };
+            geo.Validate(policy, release);
+            var engine = LadderMappers.ToEnginePolicy(policy);
+            _ = LadderPolicyPlan.Build(engine);
+            if (engine.DnsPolicy != null)
+            {
+                var targets = engine.Groups.Select(x => x.Name).Concat(current.Nodes.Select(x => x.Id))
+                    .Append("DIRECT").Distinct().ToDictionary(x => x, StringComparer.Ordinal);
+                _ = LadderDns.Compile(engine, targets);
+            }
+
+            var next = current with { Policy = policy, Geo = release };
             var saved = await store.SaveProfileAsync(input.Version, next, ctx.RequestAborted);
             await TryAuditAsync(sdk, "policy.save", $"v{saved.Version}", ctx.RequestAborted);
             var runtime = await QueryRuntimeAsync("state", ctx.RequestAborted);
             await Results.Json(LadderLogic.ToView(saved, runtime), json.LadderStateDto).ExecuteAsync(ctx);
         }));
 
+        app.MapGet("/nodes/locations", (RequestDelegate)(async ctx =>
+        {
+            var profile = await store.ReadProfileAsync(ctx.RequestAborted);
+            var reply = await locations.ReadAsync(profile, ctx.RequestAborted);
+            ctx.Response.Headers.CacheControl = "no-store";
+            await Results.Json(reply, LadderLocationJson.Default.LadderLocationReply).ExecuteAsync(ctx);
+        }));
+
+        app.MapPut("/nodes/alias", (RequestDelegate)(async ctx =>
+        {
+            var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, json.LadderNodeAliasRequest, ctx.RequestAborted)
+                ?? throw new ArgumentException("节点别名为空");
+            var saved = await store.SetAliasAsync(input, ctx.RequestAborted);
+            await TryAuditAsync(sdk, "nodes.alias", $"v{saved.Version}", ctx.RequestAborted);
+            var runtime = await QueryRuntimeAsync("state", ctx.RequestAborted);
+            await Results.Json(LadderLogic.ToView(saved, runtime), json.LadderStateDto).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/nodes/test-many", (RequestDelegate)(async ctx =>
+        {
+            var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, LadderBatchJson.Default.LadderBatchRequest, ctx.RequestAborted)
+                ?? throw new ArgumentException("测速请求为空");
+            var profile = await store.ReadProfileAsync(ctx.RequestAborted);
+            var batch = await LadderBatch.TestAsync(input, profile, LadderAgent.ControlClient, ctx.RequestAborted);
+            await Results.Json(batch, LadderBatchJson.Default.LadderBatchReply).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/subscriptions/refresh", (RequestDelegate)(async ctx =>
+        {
+            var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, LadderBatchJson.Default.LadderBatchRequest, ctx.RequestAborted)
+                ?? throw new ArgumentException("更新请求为空");
+            var batch = await LadderBatch.RefreshAsync(input, store, LadderSubscriptionSource.DownloadAsync, ctx.RequestAborted);
+            if (batch.Items.Any(x => x.Error.Length == 0))
+            {
+                await TryAuditAsync(sdk, "subscriptions.refresh", $"v{batch.Version}", ctx.RequestAborted);
+            }
+
+            await Results.Json(batch, LadderBatchJson.Default.LadderBatchReply).ExecuteAsync(ctx);
+        }));
+
         app.MapPost("/import-nodes", (RequestDelegate)(async ctx =>
         {
             var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, json.LadderImportNodesRequest, ctx.RequestAborted)
                 ?? throw new ArgumentException("导入请求为空");
+            if (!string.IsNullOrWhiteSpace(input.Subscription))
+            {
+                var refresh = await LadderBatch.RefreshAsync(new LadderBatchRequest(input.Version, [input.Subscription]),
+                    store, LadderSubscriptionSource.DownloadAsync, ctx.RequestAborted);
+                if (refresh.Items[0].Error.Length != 0)
+                {
+                    throw new LadderException(502, "ladder_subscription_download", "订阅刷新失败");
+                }
+
+                await TryAuditAsync(sdk, "subscriptions.refresh", $"v{refresh.Version}", ctx.RequestAborted);
+                var view = LadderLogic.ToView(await store.ReadProfileAsync(ctx.RequestAborted), await QueryRuntimeAsync("state", ctx.RequestAborted));
+                await Results.Json(view, json.LadderStateDto).ExecuteAsync(ctx);
+                return;
+            }
+
             var current = await store.ReadProfileAsync(ctx.RequestAborted);
             var raw = input.Data.Trim();
-            var subId = input.Subscription;
+            var subId = "";
             var subs = current.Subscriptions.ToList();
-            if (!string.IsNullOrWhiteSpace(input.Name) && Uri.TryCreate(raw, UriKind.Absolute, out var subUri) && subUri.Scheme == "https")
+            if (!string.IsNullOrWhiteSpace(input.Name))
             {
-                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-                raw = await http.GetStringAsync(subUri, ctx.RequestAborted);
-                subId = string.IsNullOrWhiteSpace(subId) ? Guid.NewGuid().ToString("N") : subId;
+                raw = await LadderSubscriptionSource.DownloadAsync(raw, ctx.RequestAborted);
+                subId = Guid.NewGuid().ToString("N");
             }
 
             var (imported, skipped) = LadderLogic.ParseNodes(raw, subId);
@@ -216,11 +391,10 @@ internal static class Program
 
             if (!string.IsNullOrWhiteSpace(subId) && !string.IsNullOrWhiteSpace(input.Name))
             {
-                subs.RemoveAll(s => s.Id == subId);
                 subs.Add(new LadderSubscriptionDto(subId, input.Name.Trim(), input.Interval, DateTimeOffset.UtcNow.ToString("O"), "", new LadderImportReportDto(imported.Length, skipped), input.Data.Trim()));
             }
 
-            var mergedNodes = current.Nodes.Where(n => string.IsNullOrEmpty(subId) || n.Subscription != subId).Concat(imported).ToArray();
+            var mergedNodes = current.Nodes.Concat(imported).ToArray();
             var saved = await store.SaveProfileAsync(input.Version, current with { Nodes = mergedNodes, Subscriptions = subs.ToArray() }, ctx.RequestAborted);
             await TryAuditAsync(sdk, "nodes.import", $"{imported.Length} nodes", ctx.RequestAborted);
             var runtime = await QueryRuntimeAsync("state", ctx.RequestAborted);
@@ -249,7 +423,10 @@ internal static class Program
                 "",
                 LadderMappers.ToEnginePolicy(profile.Policy),
                 profile.Nodes.Select(LadderMappers.ToEngineNode).ToArray());
+            geo.Validate(profile.Policy, profile.Geo);
+            LadderEngine.Require(engineReq.Policy!);
             var compiled = LadderPolicyCompiler.Compile(engineReq);
+            LadderGeoCatalog.Attach(compiled, profile.Geo);
             var lines = compiled["rules"]!.AsArray().Select(x => x!.ToString()).ToArray();
             await Results.Json(lines, json.StringArray).ExecuteAsync(ctx);
         }));
@@ -262,7 +439,8 @@ internal static class Program
             var eval = LadderPolicyEvaluator.Evaluate(
                 LadderMappers.ToEnginePolicy(profile.Policy),
                 profile.Nodes.Select(LadderMappers.ToEngineNode).ToArray(),
-                LadderMappers.ToEngineProbe(input.Probe));
+                LadderMappers.ToEngineProbe(input.Probe),
+                profile.Geo == null ? null : geo.Index(profile.Geo).Match);
             await Results.Json(LadderMappers.ToEvaluationDto(eval), json.LadderEvaluationDto).ExecuteAsync(ctx);
         }));
 
@@ -294,8 +472,7 @@ internal static class Program
                     throw new ArgumentException("请输入有效的 HTTPS 规则集地址");
                 }
 
-                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-                text = await http.GetStringAsync(uri, ctx.RequestAborted);
+                text = await LadderSubscriptionSource.DownloadAsync(uri.AbsoluteUri, ctx.RequestAborted);
                 sources[id] = uri.AbsoluteUri;
             }
 
@@ -323,26 +500,8 @@ internal static class Program
         {
             var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, json.LadderRefreshSetRequest, ctx.RequestAborted)
                 ?? throw new ArgumentException("刷新请求为空");
-            var current = await store.ReadProfileAsync(ctx.RequestAborted);
-            var set = current.Policy.Sets?.FirstOrDefault(s => s.Id == input.Id && s.Remote)
-                ?? throw new ArgumentException("未找到指定远程规则集");
-            if (!current.Sources.TryGetValue(set.Id, out var urlText) || !Uri.TryCreate(urlText, UriKind.Absolute, out var uri))
-            {
-                throw new ArgumentException("规则集来源地址丢失");
-            }
-
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-            var entries = LadderLogic.ParseRuleSet(await http.GetStringAsync(uri, ctx.RequestAborted), set.Kind);
-            var nextSets = current.Policy.Sets!.Select(s => s.Id == set.Id
-                ? s with
-                {
-                    Entries = entries,
-                    Updated = DateTimeOffset.UtcNow.ToString("O"),
-                    Added = entries.Except(s.Entries, StringComparer.Ordinal).Count(),
-                    Removed = s.Entries.Except(entries, StringComparer.Ordinal).Count(),
-                }
-                : s).ToArray();
-            var saved = await store.SaveProfileAsync(input.Version, current with { Policy = current.Policy with { Sets = nextSets } }, ctx.RequestAborted);
+            await refreshPlan.RefreshSetAsync(input.Version, input.Id, ctx.RequestAborted);
+            var saved = await store.ReadProfileAsync(ctx.RequestAborted);
             var runtime = await QueryRuntimeAsync("state", ctx.RequestAborted);
             await Results.Json(LadderLogic.ToView(saved, runtime), json.LadderStateDto).ExecuteAsync(ctx);
         }));
@@ -354,50 +513,53 @@ internal static class Program
             var profile = await store.ReadProfileAsync(ctx.RequestAborted);
             var preview = LadderPolicyEvaluator.DnsPreview(
                 LadderMappers.ToEnginePolicy(profile.Policy),
-                LadderMappers.ToEngineProbe(input.Probe));
+                LadderMappers.ToEngineProbe(input.Probe), profile.Geo == null ? null : geo.Index(profile.Geo).Match);
             await Results.Json(new LadderDnsPreviewDto(preview), json.LadderDnsPreviewDto).ExecuteAsync(ctx);
         }));
 
         app.MapPost("/dns/test", (RequestDelegate)(async ctx =>
         {
+            if (!ctx.GetHarborCaller().SudoActive)
+            {
+                await Results.Json(new LadderErrorDto("sudo_elevation_required", Localize(ctx, "需要 Sudo 提权确认", "Sudo confirmation is required")), json.LadderErrorDto, statusCode: 403).ExecuteAsync(ctx);
+                return;
+            }
+
             var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, json.LadderSimulationRequest, ctx.RequestAborted)
                 ?? throw new ArgumentException("DNS 探测请求为空");
             var profile = await store.ReadProfileAsync(ctx.RequestAborted);
             var enginePolicy = LadderMappers.ToEnginePolicy(profile.Policy);
             var engineNodes = profile.Nodes.Select(LadderMappers.ToEngineNode).ToArray();
-            var desc = LadderPolicyEvaluator.DnsPreview(enginePolicy, LadderMappers.ToEngineProbe(input.Probe));
-
-            if (LadderDnsTest.IsInstalled && !string.IsNullOrWhiteSpace(input.Probe.Host))
+            var probe = LadderMappers.ToEngineProbe(input.Probe);
+            Func<LadderCondition, LadderProbe, bool?>? match = profile.Geo == null ? null : geo.Index(profile.Geo).Match;
+            var desc = LadderPolicyEvaluator.DnsPreview(enginePolicy, probe, match);
+            if (enginePolicy.DnsPolicy is { } dns)
             {
-                var dnsResult = await LadderDnsTest.RunAsync(
-                    new LadderRequest("dns-test", input.Version, input.Probe.Host.Trim(), "", enginePolicy, engineNodes),
-                    sdk,
-                    ctx.RequestAborted);
-                await Results.Json(new LadderDnsTestDto(desc, dnsResult.Delay, dnsResult.Lines), json.LadderDnsTestDto).ExecuteAsync(ctx);
-                return;
+                var rule = LadderPolicyEvaluator.ResolveDns(enginePolicy, probe, match);
+                enginePolicy = enginePolicy with
+                {
+                    DnsPolicy = dns with
+                    {
+                        Rules = rule == null ? [] : [rule with { Kind = "DOMAIN", Value = probe.Host.Trim() }]
+                    }
+                };
             }
 
-            var watch = Stopwatch.StartNew();
-            string[] addrs = [];
-            if (!string.IsNullOrWhiteSpace(input.Probe.Host))
+            if (!enginePolicy.Settings.Dns || string.IsNullOrWhiteSpace(input.Probe.Host))
             {
-                try
-                {
-                    var ips = await Dns.GetHostAddressesAsync(input.Probe.Host.Trim(), ctx.RequestAborted);
-                    addrs = ips.Select(ip => ip.ToString()).Take(16).ToArray();
-                }
-                catch (Exception ex) when (ex is System.Net.Sockets.SocketException or ArgumentException)
-                {
-                    desc = $"DNS 解析失败: {ex.Message}";
-                }
+                throw new ArgumentException("请启用内置解析并提供测试域名");
             }
 
-            await Results.Json(new LadderDnsTestDto(desc, (int)watch.ElapsedMilliseconds, addrs), json.LadderDnsTestDto).ExecuteAsync(ctx);
+            var dnsResult = await LadderDnsTest.RunAsync(
+                new LadderRequest("dns-test", input.Version, input.Probe.Host.Trim(), "", enginePolicy, engineNodes),
+                sdk,
+                ctx.RequestAborted);
+            await Results.Json(new LadderDnsTestDto(desc, dnsResult.Delay, dnsResult.Lines), json.LadderDnsTestDto).ExecuteAsync(ctx);
         }));
 
         app.MapPost("/control", (RequestDelegate)(async ctx =>
         {
-            var caller = ctx.Features.Get<HarborCallerIdentity>()!;
+            var caller = ctx.GetHarborCaller();
             if (!caller.SudoActive)
             {
                 await Results.Json(new LadderErrorDto("sudo_elevation_required", Localize(ctx, "需要 Sudo 提权确认", "Sudo confirmation is required")), json.LadderErrorDto, statusCode: 403).ExecuteAsync(ctx);
@@ -412,13 +574,24 @@ internal static class Program
             }
 
             var profile = await store.ReadProfileAsync(ctx.RequestAborted);
+            if (input.Action == "apply" && input.Version != profile.Version)
+            {
+                throw new InvalidOperationException("ladder_conflict");
+            }
+
+            if (input.Action == "apply")
+            {
+                geo.Validate(profile.Policy, profile.Geo);
+            }
+
             var engineReq = new LadderRequest(
                 input.Action,
                 input.Version,
                 input.Action == "confirm" ? input.Pending : "",
                 "",
                 input.Action == "apply" ? LadderMappers.ToEnginePolicy(profile.Policy) : null,
-                input.Action == "apply" ? profile.Nodes.Select(LadderMappers.ToEngineNode).ToArray() : []);
+                input.Action == "apply" ? profile.Nodes.Select(LadderMappers.ToEngineNode).ToArray() : [],
+                profile.Geo);
             var reply = await LadderAgent.ExecuteAsync(engineReq, sdk, ctx.RequestAborted);
             await TryAuditAsync(sdk, $"control.{input.Action}", $"v{input.Version}", ctx.RequestAborted);
             await Results.Json(LadderMappers.ToRuntimeDto(reply.Runtime), json.LadderRuntimeDto).ExecuteAsync(ctx);
@@ -426,7 +599,7 @@ internal static class Program
 
         app.MapPost("/connections/disconnect", (RequestDelegate)(async ctx =>
         {
-            var caller = ctx.Features.Get<HarborCallerIdentity>()!;
+            var caller = ctx.GetHarborCaller();
             if (!caller.SudoActive)
             {
                 await Results.Json(new LadderErrorDto("sudo_elevation_required", Localize(ctx, "需要 Sudo 提权确认", "Sudo confirmation is required")), json.LadderErrorDto, statusCode: 403).ExecuteAsync(ctx);
@@ -447,10 +620,23 @@ internal static class Program
             await Results.Json(reply.Delay, json.Int32).ExecuteAsync(ctx);
         }));
 
-        app.MapPost("/internal/cron/refresh", (RequestDelegate)(ctx =>
+        app.MapPost(LadderRefresh.Endpoint, (RequestDelegate)(async ctx =>
         {
-            ctx.Response.StatusCode = 200;
-            return Task.CompletedTask;
+            if (!LadderRefresh.IsCron(ctx.Request))
+            {
+                ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
+            }
+
+            using var payload = await JsonDocument.ParseAsync(ctx.Request.Body, cancellationToken: ctx.RequestAborted);
+            if (!payload.RootElement.TryGetProperty("revision", out var revision) || revision.ValueKind != JsonValueKind.String)
+            {
+                ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+                return;
+            }
+
+            var success = await refreshPlan.RunAsync(revision.GetString(), DateTimeOffset.UtcNow, ctx.RequestAborted);
+            ctx.Response.StatusCode = success ? StatusCodes.Status204NoContent : StatusCodes.Status502BadGateway;
         }));
         await app.RunAsync();
     }
@@ -463,7 +649,7 @@ internal static class Program
     /// <param name="target">目标描述</param>
     /// <param name="ct">取消令牌</param>
     /// <returns>异步任务</returns>
-    private static async Task TryAuditAsync(HarborKernelSdkClient sdk, string action, string target, CancellationToken ct)
+    private static async Task TryAuditAsync(IHarborKernelSdkClient sdk, string action, string target, CancellationToken ct)
     {
         try
         {

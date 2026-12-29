@@ -1,4 +1,5 @@
 import type { DesktopAuditKind } from "@harbor/desktop-sdk";
+import { t } from "../i18n";
 
 export type AuditRailTabId = DesktopAuditKind | "analytics";
 export type AuditCenterTabId = AuditRailTabId | "settings";
@@ -7,6 +8,7 @@ export interface AuditCenterTab {
   readonly id: AuditRailTabId;
   readonly label: string;
   readonly description: string;
+  readonly icon: string;
 }
 
 export interface AuditPermissionGrants {
@@ -19,32 +21,45 @@ export interface AuditPermissionGrants {
   settingsCleanup: boolean;
 }
 
-export const AUDIT_CENTER_TABS: readonly AuditCenterTab[] = [
-  {
-    id: "analytics",
-    label: "统计图表",
-    description: "按时间趋势、结果分类、来源服务与高频操作可视化分析审计态势",
-  },
-  { id: "person", label: "人员审计", description: "检索人员登录、授权与业务操作审计记录" },
-  {
-    id: "system",
-    label: "系统操作审计",
-    description: "检索服务间调用、后台任务与系统自动操作审计记录",
-  },
-];
+export function getAuditCenterTabs(): readonly AuditCenterTab[] {
+  return [
+    {
+      id: "analytics",
+      label: t("tabs.analyticsLabel"),
+      description: t("tabs.analyticsDesc"),
+      icon: "lucide:bar-chart-3",
+    },
+    {
+      id: "person",
+      label: t("tabs.personLabel"),
+      description: t("tabs.personDesc"),
+      icon: "lucide:user-round-search",
+    },
+    {
+      id: "system",
+      label: t("tabs.systemLabel"),
+      description: t("tabs.systemDesc"),
+      icon: "lucide:server-cog",
+    },
+  ];
+}
 
 export const AUDIT_SETTINGS_STAGE = {
-  id: "settings",
-  label: "审计配置",
-  description: "管理审计保留期限、导出行数上限、自动清理与日分区调度计划",
-} as const;
+  id: "settings" as const,
+  get label() {
+    return t("tabs.settingsLabel");
+  },
+  get description() {
+    return t("tabs.settingsDesc");
+  },
+};
 
 export function auditKindResource(kind: DesktopAuditKind): "audit.event" | "audit.system" {
   return kind === "person" ? "audit.event" : "audit.system";
 }
 
 export function auditKindTitle(kind: DesktopAuditKind): string {
-  return kind === "person" ? "人员审计" : "系统操作审计";
+  return kind === "person" ? t("tabs.personLabel") : t("tabs.systemLabel");
 }
 
 export function emptyAuditPermissionGrants(): AuditPermissionGrants {
@@ -64,7 +79,7 @@ export function canAccessAuditSettings(grants: AuditPermissionGrants): boolean {
 }
 
 export function resolveVisibleAuditTabs(grants: AuditPermissionGrants): AuditCenterTab[] {
-  return AUDIT_CENTER_TABS.filter((tab) => {
+  return getAuditCenterTabs().filter((tab) => {
     if (tab.id === "person") return grants.personRead;
     if (tab.id === "system") return grants.systemRead;
     return grants.personRead || grants.systemRead;
@@ -84,7 +99,7 @@ export function resolveActiveAuditTab(
 }
 
 export function validateRetentionDays(value: number): string | null {
-  if (!Number.isFinite(value) || !Number.isInteger(value)) return "保留天数必须为整数";
-  if (value < 1 || value > 3650) return "保留天数需在 1 到 3650 天之间";
+  if (!Number.isFinite(value) || !Number.isInteger(value)) return t("val.daysInteger");
+  if (value < 1 || value > 3650) return t("val.daysRange");
   return null;
 }

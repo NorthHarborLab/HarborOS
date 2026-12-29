@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { Cpu, HardDrive, MemoryStick, Network, Thermometer, Gpu } from "lucide-vue-next";
+import { AppLoadingState } from "@harbor/desktop-sdk";
+import { Cpu, Gpu, HardDrive, MemoryStick, Network, Thermometer } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import type {
   CpuChartMode,
@@ -21,6 +22,7 @@ import {
   formatTemperature,
   formatUptimeDhms,
 } from "../helpers";
+import { t } from "../i18n";
 import { computeNiceRateCeiling, type TelemetryHistoryState } from "../telemetry";
 import SensorPanel from "./SensorPanel.vue";
 import SvgTrendChart from "./SvgTrendChart.vue";
@@ -157,7 +159,7 @@ function networkSparklineCeiling(netName: string): number {
 <template>
   <section
     class="hm-perf-layout"
-    aria-label="宿主机硬件性能实时监控"
+    :aria-label="t('perfWorkspaceAria')"
     data-testid="performance-workspace"
   >
     <template v-if="snapshot">
@@ -165,7 +167,7 @@ function networkSparklineCeiling(netName: string): number {
         class="hm-perf-sidebar"
         role="tablist"
         aria-orientation="vertical"
-        aria-label="硬件性能分项"
+        :aria-label="t('perfSidebarAria')"
       >
         <button
           type="button"
@@ -184,7 +186,7 @@ function networkSparklineCeiling(netName: string): number {
               :height="36"
               variant="sparkline"
               tone="accent"
-              aria-label="CPU 缩略波形"
+              :aria-label="t('cpuSparklineAria')"
             />
           </div>
           <div class="hm-perf-nav-meta">
@@ -216,13 +218,13 @@ function networkSparklineCeiling(netName: string): number {
               :height="36"
               variant="sparkline"
               tone="info"
-              aria-label="内存缩略波形"
+              :aria-label="t('memorySparklineAria')"
             />
           </div>
           <div class="hm-perf-nav-meta">
             <div class="hm-perf-nav-title">
               <MemoryStick :size="14" />
-              <strong>内存</strong>
+              <strong>{{ t("memoryLabel") }}</strong>
             </div>
             <span class="hm-perf-nav-reading hm-num">
               {{ formatBytes(snapshot.memory.usedBytes) }} /
@@ -255,7 +257,7 @@ function networkSparklineCeiling(netName: string): number {
               tone="info"
               :width="84"
               :height="36"
-              aria-label="GPU 趋势"
+              :aria-label="t('gpuTrendAria')"
             />
           </div>
           <div class="hm-perf-nav-meta">
@@ -265,10 +267,11 @@ function networkSparklineCeiling(netName: string): number {
                 ? formatPercent(firstGpu.utilizationPercent) +
                   " · " +
                   formatTemperature(firstGpu.temperatureCelsius)
-                : "暂无数据"
+                : t("noData")
             }}</span>
           </div>
         </button>
+
         <button
           type="button"
           role="tab"
@@ -286,16 +289,19 @@ function networkSparklineCeiling(netName: string): number {
               tone="warning"
               :width="84"
               :height="36"
-              aria-label="温度趋势"
+              :aria-label="t('tempTrendAria')"
             />
           </div>
           <div class="hm-perf-nav-meta">
-            <div class="hm-perf-nav-title"><Thermometer :size="14" /><strong>温度</strong></div>
+            <div class="hm-perf-nav-title">
+              <Thermometer :size="14" /><strong>{{ t("temperature") }}</strong>
+            </div>
             <span class="hm-perf-nav-reading hm-num">{{
-              hottest ? "最高 " + formatTemperature(hottest.celsius) : "暂无数据"
+              hottest ? t("hottestTemp", { temp: formatTemperature(hottest.celsius) }) : t("noData")
             }}</span>
           </div>
         </button>
+
         <button
           v-for="(disk, idx) in snapshot.disks"
           :key="`disk-${disk.name}`"
@@ -315,13 +321,15 @@ function networkSparklineCeiling(netName: string): number {
               :height="36"
               variant="sparkline"
               tone="success"
-              :aria-label="`磁盘 ${disk.name} 活动时间缩略波形`"
+              :aria-label="t('diskSparklineAria', { name: disk.name })"
             />
           </div>
           <div class="hm-perf-nav-meta">
             <div class="hm-perf-nav-title">
               <HardDrive :size="14" />
-              <strong class="hm-truncate">磁盘 {{ idx }} ({{ disk.name }})</strong>
+              <strong class="hm-truncate">{{
+                t("diskIndexedTitle", { idx, name: disk.name })
+              }}</strong>
             </div>
             <span class="hm-perf-nav-reading hm-num">
               {{ disk.isRotational ? "HDD" : "SSD" }} · {{ formatPercent(disk.activePercent, 0) }}
@@ -330,9 +338,11 @@ function networkSparklineCeiling(netName: string): number {
         </button>
 
         <label class="hm-network-toggle"
-          ><input type="checkbox" v-model="showVirtual" />显示虚拟网卡</label
+          ><input v-model="showVirtual" type="checkbox" />{{ t("showVirtualNics") }}</label
         >
-        <span v-if="!orderedNetworks.length" class="hm-perf-nav-reading">未检测到可显示的网卡</span>
+        <span v-if="!orderedNetworks.length" class="hm-perf-nav-reading">{{
+          t("noVisibleNics")
+        }}</span>
         <button
           v-for="net in orderedNetworks"
           :key="`net-${net.name}`"
@@ -354,14 +364,14 @@ function networkSparklineCeiling(netName: string): number {
               variant="sparkline"
               tone="accent"
               secondary-tone="warning"
-              :aria-label="`网络 ${net.name} 吞吐缩略波形`"
+              :aria-label="t('netSparklineAria', { name: net.name })"
             />
           </div>
           <div class="hm-perf-nav-meta">
             <div class="hm-perf-nav-title">
               <Network :size="14" />
               <strong class="hm-truncate"
-                >{{ net.name }}{{ net.isPhysical ? "" : " · 虚拟" }}</strong
+                >{{ net.name }}{{ net.isPhysical ? "" : t("virtualSuffix") }}</strong
               >
             </div>
             <span class="hm-perf-nav-reading hm-num hm-net-reading">
@@ -373,7 +383,6 @@ function networkSparklineCeiling(netName: string): number {
       </aside>
 
       <div class="hm-perf-canvas">
-        <!-- CPU DETAIL PANEL -->
         <template v-if="selection.kind === 'cpu'">
           <header class="hm-perf-header">
             <div class="hm-perf-heading">
@@ -386,7 +395,7 @@ function networkSparklineCeiling(netName: string): number {
             <div
               class="hm-seg-toggle"
               role="group"
-              aria-label="CPU 视图模式切换"
+              :aria-label="t('cpuModeToggleAria')"
               data-testid="cpu-chart-mode-toggle"
             >
               <button
@@ -397,7 +406,7 @@ function networkSparklineCeiling(netName: string): number {
                 data-testid="cpu-mode-overall"
                 @click="cpuChartMode = 'overall'"
               >
-                总体利用率
+                {{ t("overallUtilization") }}
               </button>
               <button
                 type="button"
@@ -407,7 +416,11 @@ function networkSparklineCeiling(netName: string): number {
                 data-testid="cpu-mode-logical"
                 @click="cpuChartMode = 'logical'"
               >
-                逻辑处理器 ({{ snapshot.cpu.cores.length || snapshot.cpu.logicalProcessors }} 核)
+                {{
+                  t("logicalProcessorsCount", {
+                    count: snapshot.cpu.cores.length || snapshot.cpu.logicalProcessors,
+                  })
+                }}
               </button>
             </div>
           </header>
@@ -419,10 +432,10 @@ function networkSparklineCeiling(netName: string): number {
               :width="720"
               :height="210"
               tone="accent"
-              top-left-label="% 利用率"
+              :top-left-label="t('percentUtilization')"
               top-right-label="100%"
               :show-time-axis="true"
-              aria-label="CPU 60 秒总体利用率面积折线图"
+              :aria-label="t('cpuMainChartAria')"
             />
           </div>
 
@@ -430,7 +443,7 @@ function networkSparklineCeiling(netName: string): number {
             v-else
             class="hm-logical-cores-grid"
             data-testid="cpu-logical-cores-grid"
-            aria-label="逻辑处理器实时多核波形网格"
+            :aria-label="t('logicalCoresGridAria')"
           >
             <div
               v-for="core in snapshot.cpu.cores"
@@ -448,7 +461,7 @@ function networkSparklineCeiling(netName: string): number {
                 :height="68"
                 variant="mini"
                 tone="accent"
-                :aria-label="`逻辑核 CPU ${core.index} 利用率波形`"
+                :aria-label="t('logicalCoreChartAria', { idx: core.index })"
               />
               <div class="hm-core-card-foot hm-num hm-muted">
                 {{ formatFrequencyMhz(core.mhz) }}
@@ -458,71 +471,75 @@ function networkSparklineCeiling(netName: string): number {
 
           <div class="hm-metrics-grid">
             <div class="hm-stat-block">
-              <span class="hm-stat-label">利用率</span>
+              <span class="hm-stat-label">{{ t("utilization") }}</span>
               <strong class="hm-stat-primary hm-num">
                 {{ formatPercent(snapshot.cpu.utilizationPercent) }}
               </strong>
             </div>
             <div class="hm-stat-block">
-              <span class="hm-stat-label">当前速度</span>
+              <span class="hm-stat-label">{{ t("currentSpeed") }}</span>
               <strong class="hm-stat-primary hm-num">
                 {{ formatFrequencyMhz(snapshot.cpu.currentMhz) }}
               </strong>
             </div>
             <div class="hm-stat-block">
-              <span class="hm-stat-label">正常运行时间 (天:时:分:秒)</span>
+              <span class="hm-stat-label">{{ t("uptimeLabel") }}</span>
               <strong class="hm-stat-primary hm-mono hm-num">
                 {{ formatUptimeDhms(snapshot.cpu.uptimeSeconds) }}
               </strong>
             </div>
             <div class="hm-stat-block">
-              <span class="hm-stat-label">负载均衡 (1m / 5m / 15m)</span>
+              <span class="hm-stat-label">{{ t("loadAverageLabel") }}</span>
               <strong class="hm-stat-value hm-mono hm-num">
                 {{ snapshot.cpu.loadAvg1m.toFixed(2) }} / {{ snapshot.cpu.loadAvg5m.toFixed(2) }} /
                 {{ snapshot.cpu.loadAvg15m.toFixed(2) }}
               </strong>
             </div>
             <div class="hm-stat-block">
-              <span class="hm-stat-label">进程数 / 运行中</span>
+              <span class="hm-stat-label">{{ t("processesRunningLabel") }}</span>
               <strong class="hm-stat-value hm-num">
                 {{ formatInteger(snapshot.cpu.processCount) }} /
                 {{ formatInteger(snapshot.cpu.runningCount) }}
               </strong>
             </div>
             <div class="hm-stat-block">
-              <span class="hm-stat-label">总线程数</span>
+              <span class="hm-stat-label">{{ t("totalThreadsLabel") }}</span>
               <strong class="hm-stat-value hm-num">
                 {{ formatInteger(snapshot.cpu.threadCount) }}
               </strong>
             </div>
             <div class="hm-stat-block">
-              <span class="hm-stat-label">上下文切换 / 秒</span>
+              <span class="hm-stat-label">{{ t("ctxSwitchesPerSec") }}</span>
               <strong class="hm-stat-value hm-num">
                 {{ formatInteger(snapshot.cpu.contextSwitchesPerSec) }} /s
               </strong>
             </div>
             <div class="hm-stat-block">
-              <span class="hm-stat-label">硬件中断 / 秒</span>
+              <span class="hm-stat-label">{{ t("interruptsPerSec") }}</span>
               <strong class="hm-stat-value hm-num">
                 {{ formatInteger(snapshot.cpu.interruptsPerSec) }} /s
               </strong>
             </div>
             <div class="hm-stat-block">
-              <span class="hm-stat-label">物理内核 / 逻辑处理器</span>
+              <span class="hm-stat-label">{{ t("coresSummaryLabel") }}</span>
               <strong class="hm-stat-value hm-num">
-                {{ snapshot.cpu.physicalCores }} 核 / {{ snapshot.cpu.logicalProcessors }} 逻辑核
+                {{
+                  t("coresSummaryValue", {
+                    phys: snapshot.cpu.physicalCores,
+                    logical: snapshot.cpu.logicalProcessors,
+                  })
+                }}
               </strong>
             </div>
           </div>
         </template>
 
-        <!-- MEMORY DETAIL PANEL -->
         <template v-else-if="selection.kind === 'memory'">
           <header class="hm-perf-header">
             <div class="hm-perf-heading">
-              <h2>内存</h2>
+              <h2>{{ t("memoryLabel") }}</h2>
               <span class="hm-perf-subtitle hm-num">
-                总容量 {{ formatBytes(snapshot.memory.totalBytes) }}
+                {{ t("totalCapacity", { size: formatBytes(snapshot.memory.totalBytes) }) }}
               </span>
             </div>
             <span class="hm-perf-headline-val hm-num">
@@ -537,16 +554,16 @@ function networkSparklineCeiling(netName: string): number {
               :width="720"
               :height="196"
               tone="info"
-              top-left-label="内存使用量"
+              :top-left-label="t('memoryUsageChartTop')"
               :top-right-label="formatBytes(snapshot.memory.totalBytes)"
               :show-time-axis="true"
-              aria-label="内存 60 秒使用率面积折线图"
+              :aria-label="t('memoryMainChartAria')"
             />
           </div>
 
-          <section class="hm-composition-section" aria-label="内存组成比例条">
+          <section class="hm-composition-section" :aria-label="t('memoryCompositionAria')">
             <div class="hm-composition-head hm-num">
-              <span>内存组成（悬停各分段查看精确字节）</span>
+              <span>{{ t("memoryCompositionHead") }}</span>
               <span>{{ formatBytes(snapshot.memory.totalBytes) }}</span>
             </div>
             <div class="hm-composition-bar" data-testid="memory-composition-bar">
@@ -555,6 +572,7 @@ function networkSparklineCeiling(netName: string): number {
                 :key="seg.key"
                 class="hm-composition-seg"
                 :data-seg="seg.key"
+                :title="seg.tooltip"
                 :style="{ width: `${seg.percent}%` }"
               />
             </div>
@@ -569,53 +587,53 @@ function networkSparklineCeiling(netName: string): number {
 
           <div class="hm-metrics-grid">
             <div class="hm-stat-block">
-              <span class="hm-stat-label">使用中 (Total - Available)</span>
+              <span class="hm-stat-label">{{ t("memInUseLabel") }}</span>
               <strong class="hm-stat-primary hm-num">
                 {{ formatBytes(snapshot.memory.usedBytes) }}
               </strong>
             </div>
             <div class="hm-stat-block">
-              <span class="hm-stat-label">可用 (Available)</span>
+              <span class="hm-stat-label">{{ t("memAvailableLabel") }}</span>
               <strong class="hm-stat-primary hm-num">
                 {{ formatBytes(snapshot.memory.availableBytes) }}
               </strong>
             </div>
             <div class="hm-stat-block">
-              <span class="hm-stat-label">页缓存 (Cached + SReclaimable)</span>
+              <span class="hm-stat-label">{{ t("memCachedLabel") }}</span>
               <strong class="hm-stat-value hm-num">
                 {{ formatBytes(snapshot.memory.cachedBytes) }}
               </strong>
             </div>
             <div class="hm-stat-block">
-              <span class="hm-stat-label">缓冲区 (Buffers)</span>
+              <span class="hm-stat-label">{{ t("memBuffersLabel") }}</span>
               <strong class="hm-stat-value hm-num">
                 {{ formatBytes(snapshot.memory.buffersBytes) }}
               </strong>
             </div>
             <div class="hm-stat-block">
-              <span class="hm-stat-label">共享内存 (Shmem)</span>
+              <span class="hm-stat-label">{{ t("memSharedLabel") }}</span>
               <strong class="hm-stat-value hm-num">
                 {{ formatBytes(snapshot.memory.sharedBytes) }}
               </strong>
             </div>
             <div class="hm-stat-block">
-              <span class="hm-stat-label">物理完全空闲 (MemFree)</span>
+              <span class="hm-stat-label">{{ t("memFreeLabel") }}</span>
               <strong class="hm-stat-value hm-num">
                 {{ formatBytes(snapshot.memory.freeBytes) }}
               </strong>
             </div>
             <div class="hm-stat-block">
-              <span class="hm-stat-label">已提交交换区 (Swap)</span>
+              <span class="hm-stat-label">{{ t("memSwapLabel") }}</span>
               <strong class="hm-stat-value hm-num">
                 {{
                   snapshot.memory.swapTotalBytes > 0
                     ? `${formatBytes(snapshot.memory.swapUsedBytes)} / ${formatBytes(snapshot.memory.swapTotalBytes)}`
-                    : "未启用 (0 B)"
+                    : t("swapDisabled")
                 }}
               </strong>
             </div>
             <div class="hm-stat-block">
-              <span class="hm-stat-label">剩余 Swap</span>
+              <span class="hm-stat-label">{{ t("memSwapFreeLabel") }}</span>
               <strong class="hm-stat-value hm-num">
                 {{ formatBytes(snapshot.memory.swapFreeBytes) }}
               </strong>
@@ -623,24 +641,25 @@ function networkSparklineCeiling(netName: string): number {
           </div>
         </template>
 
-        <!-- DISK DETAIL PANEL -->
         <template v-else-if="selection.kind === 'disk' && selectedDisk">
           <header class="hm-perf-header">
             <div class="hm-perf-heading">
-              <h2>磁盘 {{ selectedDiskIndex }} ({{ selectedDisk.name }})</h2>
+              <h2>
+                {{ t("diskIndexedTitle", { idx: selectedDiskIndex, name: selectedDisk.name }) }}
+              </h2>
               <span class="hm-perf-subtitle">
                 {{
                   selectedDisk.model ||
-                  (selectedDisk.isRotational ? "HDD 机械存储设备" : "SSD / NVMe 固态存储设备")
+                  (selectedDisk.isRotational ? t("hddFallbackModel") : t("ssdFallbackModel"))
                 }}
               </span>
             </div>
             <div class="hm-dual-legend hm-num">
               <span class="hm-curve-key" data-tone="success">
-                读取 {{ formatByteRate(selectedDisk.readBytesPerSec) }}
+                {{ t("readRateLegend", { rate: formatByteRate(selectedDisk.readBytesPerSec) }) }}
               </span>
               <span class="hm-curve-key" data-tone="warning">
-                写入 {{ formatByteRate(selectedDisk.writeBytesPerSec) }}
+                {{ t("writeRateLegend", { rate: formatByteRate(selectedDisk.writeBytesPerSec) }) }}
               </span>
             </div>
           </header>
@@ -655,10 +674,10 @@ function networkSparklineCeiling(netName: string): number {
                 :height="176"
                 tone="success"
                 secondary-tone="warning"
-                top-left-label="磁盘传输速率 (读取 / 写入)"
+                :top-left-label="t('diskTransferChartTop')"
                 :top-right-label="formatByteRate(selectedDiskRateCeiling)"
                 :show-time-axis="true"
-                :aria-label="`磁盘 ${selectedDisk.name} 读写速率双曲线图`"
+                :aria-label="t('diskTransferChartAria', { name: selectedDisk.name })"
               />
             </div>
 
@@ -669,47 +688,47 @@ function networkSparklineCeiling(netName: string): number {
                 :width="320"
                 :height="176"
                 tone="accent"
-                top-left-label="活动时间"
+                :top-left-label="t('activeTime')"
                 top-right-label="100%"
                 :show-time-axis="true"
-                :aria-label="`磁盘 ${selectedDisk.name} 活动时间百分比曲线`"
+                :aria-label="t('diskActiveChartAria', { name: selectedDisk.name })"
               />
             </div>
           </div>
 
           <div class="hm-metrics-grid">
             <div class="hm-stat-block">
-              <span class="hm-stat-label">活动时间</span>
+              <span class="hm-stat-label">{{ t("activeTime") }}</span>
               <strong class="hm-stat-primary hm-num">
                 {{ formatPercent(selectedDisk.activePercent) }}
               </strong>
             </div>
             <div class="hm-stat-block">
-              <span class="hm-stat-label">读取速率</span>
+              <span class="hm-stat-label">{{ t("readRateLabel") }}</span>
               <strong class="hm-stat-primary hm-num">
                 {{ formatByteRate(selectedDisk.readBytesPerSec) }}
               </strong>
             </div>
             <div class="hm-stat-block">
-              <span class="hm-stat-label">写入速率</span>
+              <span class="hm-stat-label">{{ t("writeRateLabel") }}</span>
               <strong class="hm-stat-primary hm-num">
                 {{ formatByteRate(selectedDisk.writeBytesPerSec) }}
               </strong>
             </div>
             <div class="hm-stat-block">
-              <span class="hm-stat-label">读取 IOPS</span>
+              <span class="hm-stat-label">{{ t("readIopsLabel") }}</span>
               <strong class="hm-stat-value hm-num">
                 {{ formatIops(selectedDisk.readsPerSec) }}
               </strong>
             </div>
             <div class="hm-stat-block">
-              <span class="hm-stat-label">写入 IOPS</span>
+              <span class="hm-stat-label">{{ t("writeIopsLabel") }}</span>
               <strong class="hm-stat-value hm-num">
                 {{ formatIops(selectedDisk.writesPerSec) }}
               </strong>
             </div>
             <div class="hm-stat-block">
-              <span class="hm-stat-label">物理容量 / 介质</span>
+              <span class="hm-stat-label">{{ t("capacityMediaLabel") }}</span>
               <strong class="hm-stat-value hm-num">
                 {{ formatBytes(selectedDisk.sizeBytes) }} ·
                 {{ selectedDisk.isRotational ? "HDD" : "SSD / NVMe" }}
@@ -720,9 +739,9 @@ function networkSparklineCeiling(netName: string): number {
           <section
             v-if="selectedDisk.mounts.length > 0"
             class="hm-mounts-section"
-            aria-label="挂载分区使用率列表"
+            :aria-label="t('mountsSectionAria')"
           >
-            <h3>挂载分区容量与使用率</h3>
+            <h3>{{ t("mountsSectionTitle") }}</h3>
             <div class="hm-mounts-list">
               <div
                 v-for="mnt in selectedDisk.mounts"
@@ -761,10 +780,11 @@ function networkSparklineCeiling(netName: string): number {
           :temperatures="temperatures"
           :gpus="gpus"
         />
+
         <p v-else-if="selection.kind === 'network' && !selectedNetwork" class="hm-muted">
-          当前没有可显示的网卡，可在左侧开启“显示虚拟网卡”。
+          {{ t("noVisibleNetworkHint") }}
         </p>
-        <!-- NETWORK DETAIL PANEL -->
+
         <template v-else-if="selection.kind === 'network' && selectedNetwork">
           <header class="hm-perf-header">
             <div class="hm-perf-heading">
@@ -774,23 +794,27 @@ function networkSparklineCeiling(netName: string): number {
                   class="hm-status-pill"
                   :data-tone="selectedNetwork.isUp ? 'success' : 'neutral'"
                 >
-                  {{ selectedNetwork.isUp ? "已连接 (UP)" : "未激活 (DOWN)" }}
+                  {{ selectedNetwork.isUp ? t("netConnectedUp") : t("netDown") }}
                 </span>
                 <span v-if="selectedNetwork.isLoopback" class="hm-status-pill" data-tone="info">
-                  本地环回
+                  {{ t("loopbackPill") }}
                 </span>
               </div>
               <span class="hm-perf-subtitle hm-mono">
-                {{ selectedNetwork.ipv4Addresses[0] || selectedNetwork.macAddress || "网络接口" }}
+                {{
+                  selectedNetwork.ipv4Addresses[0] ||
+                  selectedNetwork.macAddress ||
+                  t("networkInterfaceFallback")
+                }}
               </span>
             </div>
 
             <div class="hm-dual-legend hm-num">
               <span class="hm-curve-key" data-tone="accent">
-                ↓ 接收 {{ formatByteRate(selectedNetwork.rxBytesPerSec) }}
+                {{ t("rxRateLegend", { rate: formatByteRate(selectedNetwork.rxBytesPerSec) }) }}
               </span>
               <span class="hm-curve-key" data-tone="warning">
-                ↑ 发送 {{ formatByteRate(selectedNetwork.txBytesPerSec) }}
+                {{ t("txRateLegend", { rate: formatByteRate(selectedNetwork.txBytesPerSec) }) }}
               </span>
             </div>
           </header>
@@ -804,66 +828,70 @@ function networkSparklineCeiling(netName: string): number {
               :height="200"
               tone="accent"
               secondary-tone="warning"
-              top-left-label="网络实时吞吐量 (接收 ↓ Rx / 发送 ↑ Tx)"
+              :top-left-label="t('netThroughputTop')"
               :top-right-label="formatByteRate(selectedNetworkRateCeiling)"
               :show-time-axis="true"
-              :aria-label="`网卡 ${selectedNetwork.name} 收发吞吐双曲线图`"
+              :aria-label="t('netThroughputAria', { name: selectedNetwork.name })"
             />
           </div>
 
           <div class="hm-metrics-grid">
             <div class="hm-stat-block">
-              <span class="hm-stat-label">发送速率 (↑ Tx)</span>
+              <span class="hm-stat-label">{{ t("txRateLabel") }}</span>
               <strong class="hm-stat-primary hm-num">
                 {{ formatByteRate(selectedNetwork.txBytesPerSec) }}
               </strong>
             </div>
             <div class="hm-stat-block">
-              <span class="hm-stat-label">接收速率 (↓ Rx)</span>
+              <span class="hm-stat-label">{{ t("rxRateLabel") }}</span>
               <strong class="hm-stat-primary hm-num">
                 {{ formatByteRate(selectedNetwork.rxBytesPerSec) }}
               </strong>
             </div>
             <div class="hm-stat-block">
-              <span class="hm-stat-label">链路速率 / MTU</span>
+              <span class="hm-stat-label">{{ t("linkSpeedMtuLabel") }}</span>
               <strong class="hm-stat-value hm-num">
                 {{ formatLinkSpeedMbps(selectedNetwork.speedMbps) }} · MTU {{ selectedNetwork.mtu }}
               </strong>
             </div>
             <div class="hm-stat-block">
-              <span class="hm-stat-label">IPv4 地址</span>
+              <span class="hm-stat-label">{{ t("ipv4Label") }}</span>
               <strong class="hm-stat-value hm-mono hm-break">
                 {{ selectedNetwork.ipv4Addresses.join(", ") || "—" }}
               </strong>
             </div>
             <div class="hm-stat-block">
-              <span class="hm-stat-label">IPv6 地址</span>
+              <span class="hm-stat-label">{{ t("ipv6Label") }}</span>
               <strong class="hm-stat-value hm-mono hm-break">
                 {{ selectedNetwork.ipv6Addresses.join(", ") || "—" }}
               </strong>
             </div>
             <div class="hm-stat-block">
-              <span class="hm-stat-label">MAC 地址</span>
+              <span class="hm-stat-label">{{ t("macLabel") }}</span>
               <strong class="hm-stat-value hm-mono">
                 {{ selectedNetwork.macAddress || "—" }}
               </strong>
             </div>
             <div class="hm-stat-block">
-              <span class="hm-stat-label">累计发送流量 / 包数</span>
+              <span class="hm-stat-label">{{ t("totalTxPacketsLabel") }}</span>
               <strong class="hm-stat-value hm-num">
-                {{ formatBytes(selectedNetwork.txTotalBytes) }} ({{
-                  formatInteger(selectedNetwork.txPackets)
+                {{
+                  t("packetsUnit", {
+                    bytes: formatBytes(selectedNetwork.txTotalBytes),
+                    packets: formatInteger(selectedNetwork.txPackets),
+                  })
                 }}
-                包)
               </strong>
             </div>
             <div class="hm-stat-block">
-              <span class="hm-stat-label">累计接收流量 / 包数</span>
+              <span class="hm-stat-label">{{ t("totalRxPacketsLabel") }}</span>
               <strong class="hm-stat-value hm-num">
-                {{ formatBytes(selectedNetwork.rxTotalBytes) }} ({{
-                  formatInteger(selectedNetwork.rxPackets)
+                {{
+                  t("packetsUnit", {
+                    bytes: formatBytes(selectedNetwork.rxTotalBytes),
+                    packets: formatInteger(selectedNetwork.rxPackets),
+                  })
                 }}
-                包)
               </strong>
             </div>
           </div>
@@ -871,6 +899,6 @@ function networkSparklineCeiling(netName: string): number {
       </div>
     </template>
 
-    <div v-else class="hm-empty-state" role="status">正在采样宿主机硬件性能指标…</div>
+    <AppLoadingState v-else :text="t('samplingPerfMetrics')" />
   </section>
 </template>

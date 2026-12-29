@@ -1,27 +1,23 @@
 <script setup lang="ts">
-import { createDesktopClient, type DesktopContext } from "@harbor/desktop-sdk";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
-import { shallowRef, ref, onBeforeUnmount } from "vue";
+import { EmptyState, createTranslator, useHarborDesktop } from "@harbor/desktop-sdk";
 import HostLadderApp from "./host-ladder/HostLadderApp.vue";
-const client = createDesktopClient();
-const context = shallowRef<DesktopContext>();
-const error = ref("");
-const theme = bindModuleTheme(client);
-void client
-  .ready()
-  .then((value) => {
-    theme.initialize(value);
-    context.value = value;
-  })
-  .catch(() => {
-    error.value = "连接桌面宿主失败";
-  });
-onBeforeUnmount(() => {
-  theme.stop();
-  client.destroy();
+
+const t = createTranslator({
+  connectFailed: {
+    "zh-CN": "连接桌面宿主失败",
+    "en-US": "Failed to connect to desktop host",
+  },
 });
+
+const { client, context, error } = useHarborDesktop();
 </script>
+
 <template>
   <HostLadderApp v-if="context" :client="client" />
-  <p v-else-if="error" role="alert">{{ error }}</p>
+  <EmptyState
+    v-else-if="error"
+    icon="lucide:network"
+    :title="t('connectFailed')"
+    :description="error.message"
+  />
 </template>

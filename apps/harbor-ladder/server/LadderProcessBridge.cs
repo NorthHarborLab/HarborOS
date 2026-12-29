@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace Harbor.Ladder.Server;
 
 /// <summary>
-/// 通过通用 HarborKernelSdkClient 宿主机执行能力调用管理员预装程序
+/// 通过通用 IHarborKernelSdkClient 宿主机执行能力调用管理员预装程序
 /// </summary>
 internal static class LadderProcessBridge
 {
@@ -21,35 +21,6 @@ internal static class LadderProcessBridge
     private const int MaxOutputBytes = 262144;
 
     /// <summary>
-    /// 调用无需标准输入的宿主机受控命令
-    /// </summary>
-    /// <param name="sdk">内核 SDK 客户端</param>
-    /// <param name="executable">程序绝对路径</param>
-    /// <param name="arguments">独立参数数组</param>
-    /// <param name="timeoutSeconds">执行超时秒数</param>
-    /// <param name="ct">取消令牌</param>
-    /// <returns>退出码与合并输出文本</returns>
-    public static async Task<(int ExitCode, string Stdout, string Stderr)> RunCommandAsync(
-        HarborKernelSdkClient sdk,
-        string executable,
-        string[] arguments,
-        int timeoutSeconds,
-        CancellationToken ct)
-    {
-        try
-        {
-            var result = await sdk.ExecHostCommandAsync(
-                new HarborSdkHostExecRequest(executable, arguments, "/", timeoutSeconds, RunAsCallerUid: false),
-                ct).ConfigureAwait(false);
-            return (result.ExitCode, result.Stdout, result.Stderr);
-        }
-        catch (HarborSdkException ex)
-        {
-            throw new LadderException(ex.StatusCode, ex.ErrorCode, ex.Message, ex);
-        }
-    }
-
-    /// <summary>
     /// 通过通用流式进程 WebSocket 通道传递标准输入并等待进程退出
     /// </summary>
     /// <param name="sdk">内核 SDK 客户端</param>
@@ -60,7 +31,7 @@ internal static class LadderProcessBridge
     /// <param name="ct">取消令牌</param>
     /// <returns>退出码, 标准输出与标准错误</returns>
     public static async Task<(int ExitCode, string Stdout, string Stderr)> RunWithStdinAsync(
-        HarborKernelSdkClient sdk,
+        IHarborKernelSdkClient sdk,
         string executable,
         string[] arguments,
         string stdinText,

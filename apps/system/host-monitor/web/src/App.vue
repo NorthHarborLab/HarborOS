@@ -1,33 +1,41 @@
 <script setup lang="ts">
-import { createDesktopClient, type DesktopContext } from "@harbor/desktop-sdk";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
-import { defineAsyncComponent, onBeforeUnmount, shallowRef, ref } from "vue";
+import {
+  AppLoadingOverlay,
+  AppSinglePageLayout,
+  EmptyState,
+  useAppLoading,
+  useHarborDesktop,
+} from "@harbor/desktop-sdk";
+import { defineAsyncComponent, watch } from "vue";
 import ResourceWidget from "./host-monitor/components/ResourceWidget.vue";
+import { t } from "./host-monitor/i18n";
+
 const HostMonitorApp = defineAsyncComponent(() => import("./host-monitor/HostMonitorApp.vue"));
-const client = createDesktopClient();
-const theme = bindModuleTheme(client);
-const context = shallowRef<DesktopContext>();
-const error = ref("");
-void client
-  .ready()
-  .then((value) => {
-    theme.initialize(value);
-    context.value = value;
-  })
-  .catch(() => {
-    error.value = "连接桌面宿主失败";
+
+const bootLoading = useAppLoading({ delayMs: 100, initialLoading: true });
+const { client, context, params, isWidget, isWidgetPopover, isReady, error, feedback } =
+  useHarborDesktop({
+    onReady: () => {
+      bootLoading.reset();
+    },
   });
-onBeforeUnmount(() => {
-  theme.stop();
-  client.destroy();
+
+watch(error, (err) => {
+  if (!err) return;
+  bootLoading.reset();
+  void feedback.notifyError(err, t("connectFailed"));
 });
 </script>
+
 <template>
   <ResourceWidget
-    v-if="context?.widget"
+    v-if="isWidget || context?.widget"
     :client="client"
-    :detail="context.widget.mode === 'widget-popover'"
+    :detail="isWidgetPopover || context?.widget?.mode === 'widget-popover'"
   />
-  <HostMonitorApp v-else-if="context" :client="client" :params="context.params" />
-  <p v-else-if="error" role="alert">{{ error }}</p>
+  <HostMonitorApp v-else-if="isReady && context" :client="client" :params="params" />
+  <AppSinglePageLayout v-else-if="error">
+    <EmptyState icon="lucide:triangle-alert" :title="t('connectFailed')" />
+  </AppSinglePageLayout>
+  <AppLoadingOverlay v-else :visible="bootLoading.visible.value" :text="t('connectingWorkbench')" />
 </template>

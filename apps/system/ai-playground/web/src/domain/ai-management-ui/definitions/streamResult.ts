@@ -3,6 +3,7 @@ import type {
   DesktopAiStreamPayload,
   DesktopAiUsage,
 } from "@harbor/desktop-sdk";
+import { t } from "../i18n";
 import type { AiTestRunStatus } from "./testTypes";
 
 export interface AiTestRunResult {
@@ -88,7 +89,7 @@ export function applyStreamEvent(
   }
   if (type === "completed" && result.status === "running") result.phase = "completed";
   if (type === "error") {
-    result.error = payload.message || payload.code || "流式生成中断";
+    result.error = payload.message || payload.code || t("run.streamInterrupted");
     result.status = "failed";
     result.phase = "interrupted";
     result.durationMs = elapsedMs;
@@ -101,10 +102,10 @@ export function parseStreamPayload(data: string): StreamPayload {
   try {
     value = JSON.parse(data);
   } catch {
-    throw new Error("流式响应包含无法解析的数据");
+    throw new Error(t("run.streamInvalidJson"));
   }
   if (!value || typeof value !== "object" || Array.isArray(value))
-    throw new Error("流式响应格式无效");
+    throw new Error(t("run.streamInvalidShape"));
   const source = value as Record<string, unknown>;
   return {
     code: text(source.code),
@@ -137,12 +138,11 @@ function usage(value: unknown): DesktopAiUsage | undefined {
 
 function tokenCount(value: unknown): string | undefined {
   if (typeof value === "string") {
-    if (!/^(?:0|[1-9]\d*)$/.test(value)) throw new Error("流式响应中的 Token 用量必须是非负整数");
+    if (!/^(?:0|[1-9]\d*)$/.test(value)) throw new Error(t("run.streamTokenNonNegative"));
     return value;
   }
   if (typeof value !== "number") return;
-  if (!Number.isSafeInteger(value) || value < 0)
-    throw new Error("流式响应中的 Token 用量超出浏览器安全整数范围");
+  if (!Number.isSafeInteger(value) || value < 0) throw new Error(t("run.streamTokenSafeRange"));
   return String(value);
 }
 

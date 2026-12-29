@@ -14,7 +14,8 @@ namespace Harbor.Ladder.Server;
 /// <param name="Resolver">默认上游解析地址</param>
 /// <param name="Exclusions">排除的目标网段数组</param>
 /// <param name="LanCidr">可选局域网允许范围</param>
-/// <param name="DesktopProxy">是否发布桌面代理端口</param>
+/// <param name="DesktopProxy">兼容旧版草稿的保留值, 发布时忽略</param>
+/// <param name="AllFailed">所有可用代理均无法连接时的处理方式, 默认拒绝且仅显式配置允许直连</param>
 public sealed record LadderSettingsDto(
     bool Tun,
     bool Ipv6,
@@ -25,7 +26,8 @@ public sealed record LadderSettingsDto(
     string Resolver,
     string[] Exclusions,
     string LanCidr = "",
-    bool DesktopProxy = false);
+    bool DesktopProxy = false,
+    string AllFailed = "reject");
 
 /// <summary>
 /// 描述单个程序与出站的持久绑定
@@ -34,11 +36,15 @@ public sealed record LadderSettingsDto(
 /// <param name="Path">可执行路径或进程名</param>
 /// <param name="Outbound">出口标识</param>
 /// <param name="Forced">是否优先于例外规则</param>
+/// <param name="Fallback">代理故障时的候选范围, 支持自动, 仅组内和锁定单节点</param>
+/// <param name="AllFailed">候选耗尽时继承全局, 拒绝或显式直连, 锁定时始终拒绝</param>
 public sealed record LadderAppBindingDto(
     string Name,
     string Path,
     string Outbound,
-    bool Forced = false);
+    bool Forced = false,
+    string Fallback = "auto",
+    string AllFailed = "inherit");
 
 /// <summary>
 /// 描述节点选择策略组
@@ -123,10 +129,12 @@ public sealed record LadderDnsRuleDto(
 /// <param name="Servers">默认上游列表</param>
 /// <param name="Bootstrap">引导解析地址</param>
 /// <param name="Rules">特定域名规则</param>
+/// <param name="Options">独立上游及缓存过滤策略</param>
 public sealed record LadderDnsPolicyDto(
     string[] Servers,
     string[] Bootstrap,
-    LadderDnsRuleDto[] Rules);
+    LadderDnsRuleDto[] Rules,
+    LadderDnsOptions? Options = null);
 
 /// <summary>
 /// 描述完整的分流策略草稿
@@ -138,6 +146,7 @@ public sealed record LadderDnsPolicyDto(
 /// <param name="Sets">规则集快照</param>
 /// <param name="DnsPolicy">DNS 策略</param>
 /// <param name="Schema">策略版本</param>
+/// <param name="Engine">运行内核标识</param>
 public sealed record LadderPolicyDto(
     LadderSettingsDto Settings,
     LadderAppBindingDto[] Bindings,
@@ -145,13 +154,14 @@ public sealed record LadderPolicyDto(
     LadderRuleDto[] Rules,
     LadderRuleSetDto[]? Sets = null,
     LadderDnsPolicyDto? DnsPolicy = null,
-    int? Schema = 2);
+    int? Schema = 2,
+    string Engine = "mihomo");
 
 /// <summary>
 /// 描述节点视图或持久记录
 /// </summary>
 /// <param name="Id">节点标识</param>
-/// <param name="Name">节点名称</param>
+/// <param name="Name">私库存储原名, 在展示视图中优先显示别名</param>
 /// <param name="Protocol">协议类型</param>
 /// <param name="Server">服务端主机</param>
 /// <param name="Port">端口</param>
@@ -159,6 +169,8 @@ public sealed record LadderPolicyDto(
 /// <param name="Available">当前是否可用</param>
 /// <param name="Reality">是否启用 REALITY</param>
 /// <param name="RawUri">仅服务端内部保存的原始链接</param>
+/// <param name="Alias">用户自定义显示名称, 不参与节点身份匹配或内核编译</param>
+/// <param name="OriginalName">只在展示视图中补充的订阅原名</param>
 public sealed record LadderNodeDto(
     string Id,
     string Name,
@@ -168,7 +180,18 @@ public sealed record LadderNodeDto(
     string Subscription,
     bool Available,
     bool Reality = false,
-    string? RawUri = null);
+    string? RawUri = null,
+    string? Alias = null,
+    string? OriginalName = null);
+
+/// <summary>
+/// 修改单个已保存节点的显示名称, 同时核对草稿和上一次读取的别名
+/// </summary>
+/// <param name="Version">当前草稿版本号</param>
+/// <param name="Id">节点稳定标识</param>
+/// <param name="Alias">最多八十个字符, 清空时恢复原名</param>
+/// <param name="PreviousAlias">界面打开时的别名, 未设置时为空</param>
+internal sealed record LadderNodeAliasRequest(int Version, string Id, string Alias, string? PreviousAlias = null);
 
 /// <summary>
 /// 描述被跳过的节点导入明细
@@ -260,6 +283,7 @@ public sealed record LadderConnectionDto(
 /// <param name="Apps">活动应用列表</param>
 /// <param name="Delays">节点延迟毫秒表</param>
 /// <param name="Message">状态说明</param>
+/// <param name="Traffic">可选的主机流量累计, 未部署采样服务时省略</param>
 public sealed record LadderRuntimeDto(
     bool Installed,
     bool Running,
@@ -272,7 +296,8 @@ public sealed record LadderRuntimeDto(
     LadderConnectionDto[] Connections,
     LadderAppDto[] Apps,
     Dictionary<string, int> Delays,
-    string Message);
+    string Message,
+    LadderTraffic? Traffic = null);
 
 /// <summary>
 /// 描述完整的脱敏配置与运行状态视图
@@ -297,12 +322,14 @@ public sealed record LadderStateDto(
 /// <param name="Subscriptions">订阅数组</param>
 /// <param name="Policy">分流策略</param>
 /// <param name="Sources">规则集私密来源字典</param>
+/// <param name="Geo">已校验且随策略发布的数据版本</param>
 public sealed record LadderProfileDocument(
     int Version,
     LadderNodeDto[] Nodes,
     LadderSubscriptionDto[] Subscriptions,
     LadderPolicyDto Policy,
-    Dictionary<string, string> Sources);
+    Dictionary<string, string> Sources,
+    LadderGeoRelease? Geo = null);
 
 /// <summary>
 /// 描述模拟匹配探针上下文
@@ -358,9 +385,11 @@ public sealed record LadderEvaluationDto(
 /// </summary>
 /// <param name="Version">期望版本</param>
 /// <param name="Policy">待保存策略</param>
+/// <param name="GeoTag">指定已下载版本, 省略时保留原版本</param>
 public sealed record LadderSavePolicyRequest(
     int Version,
-    LadderPolicyDto Policy);
+    LadderPolicyDto Policy,
+    string? GeoTag = null);
 
 /// <summary>
 /// 描述导入节点或订阅请求
@@ -459,6 +488,12 @@ public sealed record LadderIdRequest(
 /// <param name="Revision">修订号</param>
 /// <param name="UpdatedAtUtc">更新时间</param>
 /// <param name="Synced">是否已同步内核</param>
+/// <param name="NextRunAt">预计下次检查的世界时</param>
+/// <param name="LastRunAt">最近一次实际检查的世界时</param>
+/// <param name="LastStatus">最近一次实际检查结果</param>
+/// <param name="Succeeded">最近一次成功刷新的项目数</param>
+/// <param name="Failed">最近一次刷新失败的项目数</param>
+/// <param name="LastSucceededAt">最后一次有项目刷新成功的时刻</param>
 public sealed record LadderRefreshScheduleDto(
     bool AutoRefreshEnabled,
     string ScheduleKind,
@@ -467,7 +502,13 @@ public sealed record LadderRefreshScheduleDto(
     string TimeZoneId,
     string Revision,
     string UpdatedAtUtc,
-    bool Synced = true);
+    bool Synced = true,
+    string? NextRunAt = null,
+    string? LastRunAt = null,
+    string? LastStatus = null,
+    int Succeeded = 0,
+    int Failed = 0,
+    string? LastSucceededAt = null);
 
 /// <summary>
 /// 描述更新自动刷新调度请求
@@ -535,6 +576,13 @@ public sealed record LadderErrorDto(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     WriteIndented = false)]
+[JsonSerializable(typeof(Dictionary<string, int>), TypeInfoPropertyName = "GeoCounts")]
+[JsonSerializable(typeof(LadderGeoSchedule))]
+[JsonSerializable(typeof(LadderGeoSwitch))]
+[JsonSerializable(typeof(LadderGeoStatus))]
+[JsonSerializable(typeof(LadderGeoRelease))]
+[JsonSerializable(typeof(LadderGeoDownload))]
+[JsonSerializable(typeof(LadderEngine[]))]
 [JsonSerializable(typeof(LadderSettingsDto))]
 [JsonSerializable(typeof(LadderAppBindingDto))]
 [JsonSerializable(typeof(LadderGroupDto))]
@@ -545,6 +593,7 @@ public sealed record LadderErrorDto(
 [JsonSerializable(typeof(LadderDnsPolicyDto))]
 [JsonSerializable(typeof(LadderPolicyDto))]
 [JsonSerializable(typeof(LadderNodeDto))]
+[JsonSerializable(typeof(LadderNodeAliasRequest))]
 [JsonSerializable(typeof(LadderSkippedNodeDto))]
 [JsonSerializable(typeof(LadderImportReportDto))]
 [JsonSerializable(typeof(LadderSubscriptionDto))]

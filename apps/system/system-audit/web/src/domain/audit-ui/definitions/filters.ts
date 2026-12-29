@@ -1,4 +1,5 @@
 import { parseDatetimeLocalToUtcIso, type DesktopAuditFilters } from "@harbor/desktop-sdk";
+import { t } from "../i18n";
 import type { AuditFilterDraft } from "./types";
 
 export function emptyAuditFilters(): AuditFilterDraft {
@@ -21,11 +22,11 @@ export function cloneAuditFilters(filters: AuditFilterDraft): AuditFilterDraft {
 
 export function toAuditFilters(draft: AuditFilterDraft): DesktopAuditFilters {
   const result: DesktopAuditFilters = {};
-  const from = utc(draft.from, "开始时间");
-  const to = utc(draft.to, "结束时间");
+  const from = utc(draft.from, t("filter.startTime"));
+  const to = utc(draft.to, t("filter.endTime"));
   if (from) result.from = from;
   if (to) result.to = to;
-  if (from && to && from >= to) throw new Error("结束时间必须晚于开始时间");
+  if (from && to && from >= to) throw new Error(t("filter.endBeforeStart"));
   if (draft.category) result.category = draft.category;
   if (draft.outcome) result.outcome = draft.outcome;
   assignText(result, "sourceService", draft.sourceService);
@@ -41,11 +42,11 @@ function utc(value: string, label: string): string | undefined {
   const normalized = value.trim();
   if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(normalized)) {
     const converted = parseDatetimeLocalToUtcIso(normalized, "Asia/Shanghai");
-    if (!converted) throw new Error(`${label}格式无效`);
+    if (!converted) throw new Error(t("filter.invalidTimeFormat", { label }));
     return converted;
   }
   const date = new Date(normalized);
-  if (Number.isNaN(date.getTime())) throw new Error(`${label}格式无效`);
+  if (Number.isNaN(date.getTime())) throw new Error(t("filter.invalidTimeFormat", { label }));
   return date.toISOString();
 }
 

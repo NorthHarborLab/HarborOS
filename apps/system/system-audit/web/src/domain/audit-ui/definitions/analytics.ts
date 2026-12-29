@@ -6,6 +6,7 @@ import {
   type DesktopAuditStats,
   type DesktopAuditTrendPoint,
 } from "@harbor/desktop-sdk";
+import { desktopLocale, t } from "../i18n";
 import { auditFieldLabels, categoryLabels, outcomeLabels } from "./constants";
 import type { AuditFilterDraft } from "./types";
 
@@ -21,22 +22,28 @@ export type AuditChart =
   | { type: "pie"; dimension: AuditDimension; items: DesktopAuditDimensionCount[] }
   | { type: "bar"; dimension: AuditDimension; items: DesktopAuditDimensionCount[] };
 
-export const distributions = [
-  { field: "category", label: "事件分类" },
-  { field: "outcome", label: "执行结果" },
-] as const;
-export const rankings = [
-  { field: "operation", label: "高频操作 Top 10" },
-  { field: "targetResource", label: "目标资源 Top 8" },
-  { field: "actorId", label: "活跃主体 Top 8" },
-] as const;
+export function getDistributions(): ReadonlyArray<{ field: AuditDimension; label: string }> {
+  return [
+    { field: "category", label: t("analytics.distCategory") },
+    { field: "outcome", label: t("analytics.distOutcome") },
+  ];
+}
+
+export function getRankings(): ReadonlyArray<{ field: AuditDimension; label: string }> {
+  return [
+    { field: "operation", label: t("analytics.rankOperation") },
+    { field: "targetResource", label: t("analytics.rankResource") },
+    { field: "actorId", label: t("analytics.rankActor") },
+  ];
+}
 
 export function auditChart(
   stats: DesktopAuditStats,
   field: AuditDimension | "occurredAtUtc",
 ): AuditChart | string {
-  if (!stats.readableFields.includes(field)) return `无查看${auditFieldLabels[field]}统计的权限`;
-  const empty = "所选范围内暂无可见数据";
+  if (!stats.readableFields.includes(field))
+    return t("analytics.noFieldPerm", { field: auditFieldLabels[field] });
+  const empty = t("analytics.emptyRange");
   if (!stats.total) return empty;
   if (field === "occurredAtUtc") {
     const points = stats.dailyTrend ?? [];
@@ -124,36 +131,43 @@ export function auditKpis(stats: DesktopAuditStats, kind: DesktopAuditKind) {
       ? stats.topServices
       : undefined;
   const number = (value?: number) =>
-    value === undefined ? "无权查看" : value.toLocaleString("zh-CN");
+    value === undefined ? t("common.unauthorized") : value.toLocaleString(desktopLocale.value);
   return [
-    { id: "total", label: "事件总量", value: number(stats.total), caption: "可见记录" },
+    {
+      id: "total",
+      label: t("analytics.kpiTotal"),
+      value: number(stats.total),
+      caption: t("analytics.kpiVisibleRecords"),
+    },
     {
       id: "succeeded",
-      label: "成功事件",
+      label: t("analytics.kpiSucceeded"),
       value: number(outcomes?.succeeded),
       caption: outcomes
         ? visible
-          ? `成功率 ${((100 * outcomes.succeeded) / visible).toFixed(1)}%`
-          : "成功率 —"
+          ? t("analytics.kpiSuccessRate", {
+              rate: ((100 * outcomes.succeeded) / visible).toFixed(1),
+            })
+          : t("analytics.kpiSuccessRateEmpty")
         : "",
     },
     {
       id: "failed",
-      label: "异常与失败",
+      label: t("analytics.kpiFailed"),
       value: number(outcomes?.failed),
-      caption: outcomes ? "执行失败" : "",
+      caption: outcomes ? t("analytics.kpiFailedCaption") : "",
     },
     {
       id: "denied",
-      label: "授权拒绝",
+      label: t("analytics.kpiDenied"),
       value: number(outcomes?.denied),
-      caption: outcomes ? "未获授权" : "",
+      caption: outcomes ? t("analytics.kpiDeniedCaption") : "",
     },
     {
       id: "scope",
-      label: actors ? "活跃操作主体" : "活跃来源服务",
+      label: actors ? t("analytics.kpiActiveActors") : t("analytics.kpiActiveServices"),
       value: scope?.length === 8 ? "≥ 8" : number(scope?.length),
-      caption: scope ? "按可见标识去重" : "",
+      caption: scope ? t("analytics.kpiDeduplicated") : "",
     },
   ];
 }
@@ -162,7 +176,12 @@ export function auditFilterChips(filters: AuditFilterDraft) {
   return (Object.keys(filters) as (keyof AuditFilterDraft)[])
     .filter((key) => filters[key])
     .map((key) => {
-      const label = key === "from" ? "开始时间" : key === "to" ? "结束时间" : auditFieldLabels[key];
+      const label =
+        key === "from"
+          ? t("filter.startTime")
+          : key === "to"
+            ? t("filter.endTime")
+            : auditFieldLabels[key];
       const value =
         key === "category" && filters.category
           ? categoryLabels[filters.category]

@@ -264,8 +264,9 @@ h2 small {
   bottom: 6px;
   left: 6px;
   pointer-events: none;
-  color: white;
-  background: rgb(0 0 0/0.55);
+  color: var(--text-strong);
+  background: var(--surface-glass);
+  border: 1px solid var(--border);
   border-radius: 4px;
   padding: 0 5px;
 }
@@ -273,8 +274,9 @@ h2 small {
   position: absolute;
   bottom: 5px;
   right: 5px;
-  color: white;
-  background: rgb(0 0 0 / 65%);
+  color: var(--text-strong);
+  background: var(--surface-glass);
+  border: 1px solid var(--border);
   padding: 3px 6px;
   min-height: 24px;
   gap: 4px;
@@ -283,8 +285,8 @@ h2 small {
   position: absolute;
   right: 9px;
   top: 10px;
-  color: white;
-  filter: drop-shadow(0 1px 2px #333);
+  color: var(--on-danger);
+  filter: drop-shadow(0 1px 2px var(--backdrop));
   pointer-events: none;
 }
 </style>

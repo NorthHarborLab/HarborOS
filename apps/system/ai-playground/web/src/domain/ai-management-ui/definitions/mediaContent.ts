@@ -8,6 +8,7 @@ export type MediaContentLoader = (taskId: string, outputIndex: number) => Promis
 export function useMediaContent(
   loader: MediaContentLoader,
   describeError: (reason: unknown) => string,
+  onError?: (reason: unknown) => void,
 ) {
   const objectUrl = ref("");
   const fileName = ref("");
@@ -39,7 +40,10 @@ export function useMediaContent(
       objectUrl.value = nextUrl;
       fileName.value = content.fileName;
     } catch (reason) {
-      if (currentGeneration === generation) error.value = describeError(reason);
+      if (currentGeneration === generation) {
+        error.value = describeError(reason);
+        onError?.(reason);
+      }
     } finally {
       if (currentGeneration === generation) loading.value = false;
     }

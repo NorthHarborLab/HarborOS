@@ -32,9 +32,21 @@ internal static class LadderAgent
     private const string ControlSocket = "/run/harbor-ladder/control.sock";
 
     /// <summary>
-    /// 共享固定 Unix 套接字的连接池, 避免每秒采样重复创建处理器
+    /// 同一宿主的窗口共享最近一次测速结果, 避免每秒重复请求完整代理清单
     /// </summary>
-    private static readonly HttpClient ControlClient = new(new SocketsHttpHandler
+    /// <param name="ReadAt">读取时的单调时钟毫秒数</param>
+    /// <param name="Delays">只读使用的节点延迟表, 零表示故障</param>
+    private sealed record HealthSample(long ReadAt, Dictionary<string, int> Delays);
+
+    /// <summary>
+    /// 轮询最多复用五秒的非敏感状态, 完整刷新和手动测速后重新读取
+    /// </summary>
+    private static volatile HealthSample? _health;
+
+    /// <summary>
+    /// 状态采样与按需日志订阅共用固定 Unix 套接字, 禁止重定向和系统代理
+    /// </summary>
+    internal static readonly HttpClient ControlClient = new(new SocketsHttpHandler
     {
         UseProxy = false,
         UseCookies = false,
@@ -62,7 +74,7 @@ internal static class LadderAgent
     /// <param name="sdk">通用内核 SDK 客户端</param>
     /// <param name="ct">请求取消令牌</param>
     /// <returns>恢复状态及所需运行信息</returns>
-    public static async Task<LadderResult> ExecuteAsync(LadderRequest request, HarborKernelSdkClient sdk, CancellationToken ct)
+    public static async Task<LadderResult> ExecuteAsync(LadderRequest request, IHarborKernelSdkClient sdk, CancellationToken ct)
     {
         var installed = File.Exists(Helper) && File.Exists(CoreBinary);
         var conflict = "";
@@ -81,12 +93,13 @@ internal static class LadderAgent
         if (request.Action is "apply" or "preview" or "apply-v2" or "preview-v2")
         {
             var config = LadderPolicyCompiler.Compile(request);
+            LadderGeoCatalog.Attach(config, request.Geo);
             lines = config["rules"]!.AsArray().Select(x => x!.ToString()).ToArray();
             if (request.Policy!.Settings.Tun)
             {
                 var occupied = Directory.Exists("/sys/class/net")
                     ? Directory.EnumerateDirectories("/sys/class/net")
-                        .Where(x => File.Exists(Path.Combine(x, "tun_flags")) && Path.GetFileName(x) != "ladder0")
+                        .Where(x => File.Exists(Path.Combine(x, "tun_flags")) && Path.GetFileName(x) is not ("ladder0" or "tailscale0"))
                         .Select(Path.GetFileName).ToArray()
                     : [];
                 if (!File.Exists("/dev/net/tun") || occupied.Length != 0)
@@ -106,6 +119,7 @@ internal static class LadderAgent
 
             if (request.Action is "apply" or "apply-v2")
             {
+                LadderEngine.Require(request.Policy);
                 await RunAsync(request with { Action = "apply" }, config.ToJsonString(), sdk, ct).ConfigureAwait(false);
             }
         }
@@ -128,8 +142,8 @@ internal static class LadderAgent
         else if (request.Action == "test" && Guid.TryParseExact(request.Target, "N", out var node))
         {
             var result = await ApiAsync(HttpMethod.Get, "/proxies/" + node.ToString("N") +
-                                                        "/delay?timeout=5000&url=https%3A%2F%2Fwww.gstatic.com%2Fgenerate_204",
-                ct).ConfigureAwait(false);
+                "/delay?timeout=" + LadderNodeHealth.TimeoutMs + "&url=" + Uri.EscapeDataString(LadderNodeHealth.TestUrl) +
+                "&expected=204", ct).ConfigureAwait(false);
             delay = result?["delay"]?.GetValue<int>() ?? 0;
         }
         else if (request.Action is not ("state" or "connections" or "sample"))
@@ -168,16 +182,15 @@ internal static class LadderAgent
                     }
                 }
 
-                if (request.Action == "state" &&
+                if (request.Action == "sample" && _health is { } cached && Environment.TickCount64 - cached.ReadAt < 5000)
+                {
+                    delays = cached.Delays;
+                }
+                else if (request.Action is "state" or "sample" &&
                     (await ApiAsync(HttpMethod.Get, "/proxies", ct).ConfigureAwait(false))?["proxies"] is JsonObject proxies)
                 {
-                    foreach (var (key, proxy) in proxies)
-                    {
-                        if (proxy?["history"] is JsonArray { Count: > 0 } history)
-                        {
-                            delays[key] = history.Last()?["delay"]?.GetValue<int>() ?? 0;
-                        }
-                    }
+                    delays = LadderNodeHealth.Delays(proxies);
+                    _health = new HealthSample(Environment.TickCount64, delays);
                 }
             }
             catch (LadderException)
@@ -190,8 +203,22 @@ internal static class LadderAgent
         var version = File.Exists(Root + "version") && int.TryParse(File.ReadAllText(Root + "version"), out var v)
             ? v
             : 0;
-        var state = new LadderRuntime(installed, snapshot != null, Directory.Exists("/sys/class/net/ladder0"),
-            conflict, pending, snapshot != null ? version : 0, snapshot?["uploadTotal"]?.GetValue<long>() ?? 0,
+        var running = snapshot != null;
+        if (!running && installed && File.Exists(ControlSocket) && LadderEngine.Current() != "mihomo")
+        {
+            try
+            {
+                running = await ApiAsync(HttpMethod.Get, "/version", ct).ConfigureAwait(false) != null;
+                message = "当前内核不提供完整的连接诊断";
+            }
+            catch (LadderException)
+            {
+                running = false;
+            }
+        }
+
+        var state = new LadderRuntime(installed, running, Directory.Exists("/sys/class/net/ladder0"),
+            conflict, pending, running ? version : 0, snapshot?["uploadTotal"]?.GetValue<long>() ?? 0,
             snapshot?["downloadTotal"]?.GetValue<long>() ?? 0, connections.ToArray(),
             request.Action == "state" ? LadderApplications.Discover() : [], delays, message);
         return new LadderResult(state, lines, delay);
@@ -227,17 +254,16 @@ internal static class LadderAgent
     /// <param name="sdk">通用内核 SDK 客户端</param>
     /// <param name="ct">调用取消信号</param>
     /// <returns>控制工具完成任务</returns>
-    private static async Task RunAsync(LadderRequest request, string config, HarborKernelSdkClient sdk, CancellationToken ct)
+    private static async Task RunAsync(LadderRequest request, string config, IHarborKernelSdkClient sdk, CancellationToken ct)
     {
         if (!File.Exists(Helper))
         {
             throw new LadderException(503, "ladder_install", "尚未安装 Ladder 服务");
         }
 
-        string[] args = [request.Action, request.Version.ToString(CultureInfo.InvariantCulture), request.Target];
-        var (exitCode, _, _) = config.Length > 0
-            ? await LadderProcessBridge.RunWithStdinAsync(sdk, Helper, args, config, timeoutSeconds: 30, ct).ConfigureAwait(false)
-            : await LadderProcessBridge.RunCommandAsync(sdk, Helper, args, timeoutSeconds: 30, ct).ConfigureAwait(false);
+        string[] args = ["-n", "--", Helper, request.Action, request.Version.ToString(CultureInfo.InvariantCulture), request.Target];
+        var (exitCode, _, _) = await LadderProcessBridge.RunWithStdinAsync(
+            sdk, "/usr/bin/sudo", args, config, timeoutSeconds: 30, ct).ConfigureAwait(false);
 
         if (exitCode != 0)
         {

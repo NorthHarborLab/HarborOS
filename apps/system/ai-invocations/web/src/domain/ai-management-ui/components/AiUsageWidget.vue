@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import type {
-  DesktopAiCliEngineQuotaSummary,
-  DesktopAiCliQuotasResponse,
-  DesktopAiUsageOverview,
+import {
+  AppLoadingState,
+  EmptyState,
+  useAppFeedback,
+  type DesktopAiCliEngineQuotaSummary,
+  type DesktopAiCliQuotasResponse,
+  type DesktopAiUsageOverview,
 } from "@harbor/desktop-sdk";
 import {
   ChevronLeft,
@@ -15,7 +18,6 @@ import {
 } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import type { connectAi } from "../api";
-import { errorMessage } from "../api";
 import {
   type ActiveCliEngineGaugeState,
   formatNumericBillingFigures,
@@ -29,6 +31,7 @@ import {
   shouldAcceptIncomingQuotas,
   type UsageLiveSyncChannel,
 } from "../definitions/usageLiveSync";
+import { t } from "../i18n";
 import QuotaGaugeDial from "./QuotaGaugeDial.vue";
 
 const props = defineProps<{
@@ -36,10 +39,12 @@ const props = defineProps<{
   detail: boolean;
 }>();
 
+const feedback = useAppFeedback(props.client);
+
 const canReadUsage = ref(false);
 const loading = ref(true);
 const refreshing = ref(false);
-const statusText = ref("");
+const loadFailed = ref(false);
 const overview = ref<DesktopAiUsageOverview>();
 const quotas = ref<DesktopAiCliQuotasResponse>();
 const selectedQuotaByEngine = reactive<Record<string, string | undefined>>({});
@@ -98,14 +103,13 @@ async function fetchSnapshot(forceCliRefresh = false): Promise<void> {
   if (forceCliRefresh) {
     refreshing.value = true;
   }
-  statusText.value = "";
   try {
     const permitted = await props.client.permissions.can("ai.usage", "read");
     canReadUsage.value = permitted;
     if (!permitted) {
       overview.value = undefined;
       quotas.value = undefined;
-      statusText.value = "无用量查看权限";
+      loadFailed.value = false;
       return;
     }
     const [nextOverview, nextQuotas] = await Promise.all([
@@ -113,6 +117,7 @@ async function fetchSnapshot(forceCliRefresh = false): Promise<void> {
       props.client.aiAdmin.cliQuotas({ refresh: forceCliRefresh }).catch(() => undefined),
     ]);
     if (disposed) return;
+    loadFailed.value = false;
     overview.value = nextOverview;
     liveSync?.publishOverview(nextOverview);
     if (nextQuotas && shouldAcceptIncomingQuotas(quotas.value, nextQuotas)) {
@@ -121,7 +126,8 @@ async function fetchSnapshot(forceCliRefresh = false): Promise<void> {
     }
   } catch (err) {
     if (!disposed) {
-      statusText.value = errorMessage(err);
+      loadFailed.value = true;
+      await feedback.notifyError(err, t("errors.syncWidgetFailed"));
     }
   } finally {
     if (!disposed) {
@@ -132,9 +138,13 @@ async function fetchSnapshot(forceCliRefresh = false): Promise<void> {
 }
 
 async function openMainApp(view: "cli" | "usage" = "usage"): Promise<void> {
-  await props.client.widgets.openApp({ view });
-  if (props.detail) {
-    await props.client.widgets.closePopover();
+  try {
+    await props.client.widgets.openApp({ view });
+    if (props.detail) {
+      await props.client.widgets.closePopover();
+    }
+  } catch (err) {
+    await feedback.notifyError(err, t("errors.openAppFailed"));
   }
 }
 
@@ -144,7 +154,11 @@ async function handleCardActivate(view: "cli" | "usage" = "usage"): Promise<void
     return;
   }
   void fetchSnapshot(false);
-  await props.client.widgets.openPopover();
+  try {
+    await props.client.widgets.openPopover();
+  } catch (err) {
+    await feedback.notifyError(err, t("errors.openAppFailed"));
+  }
 }
 
 function handleKeydown(event: KeyboardEvent): void {
@@ -173,14 +187,14 @@ onMounted(async () => {
     onOverview: (nextOverview) => {
       if (!disposed && canReadUsage.value) {
         overview.value = nextOverview;
-        statusText.value = "";
+        loadFailed.value = false;
         loading.value = false;
       }
     },
     onQuotas: (nextQuotas) => {
       if (!disposed && canReadUsage.value && shouldAcceptIncomingQuotas(quotas.value, nextQuotas)) {
         quotas.value = nextQuotas;
-        statusText.value = "";
+        loadFailed.value = false;
         loading.value = false;
       }
     },
@@ -231,10 +245,17 @@ onBeforeUnmount(() => {
 
 <template>
   <main class="ai-usage-widget" :class="{ detail }" data-testid="ai-usage-widget">
-    <div v-if="loading" class="widget-status" role="status">正在同步余量与账单…</div>
-    <div v-else-if="statusText" class="widget-status" role="status">{{ statusText }}</div>
+    <div v-if="loading" class="widget-status">
+      <AppLoadingState size="sm" :text="t('widget.syncing')" />
+    </div>
+    <div v-else-if="!canReadUsage" class="widget-status">
+      <EmptyState compact icon="lucide:shield-off" :title="t('widget.noPermission')" />
+    </div>
+    <div v-else-if="loadFailed && !overview && !quotas" class="widget-status">
+      <EmptyState compact icon="lucide:cloud-off" :title="t('widget.unavailable')" />
+    </div>
 
-    <template v-else-if="canReadUsage">
+    <template v-else>
       <section v-if="canReadCliQuotas && engineCards.length > 0" class="widget-gauges-grid">
         <article
           v-for="{ engine, gauge } in engineCards"
@@ -253,7 +274,13 @@ onBeforeUnmount(() => {
               type="button"
               class="gauge-cycle-btn tabular-nums"
               :data-testid="`widget-cli-cycle-${engine.engine}`"
-              :aria-description="`切换 ${gauge.shortEngineName} 余量池（${gauge.activeIndex + 1}/${gauge.options.length}）`"
+              :aria-description="
+                t('widget.cyclePoolDesc', {
+                  engine: gauge.shortEngineName,
+                  current: gauge.activeIndex + 1,
+                  total: gauge.options.length,
+                })
+              "
               @click.stop="stepEngineQuota(engine, gauge, 1)"
             >
               <span>{{ gauge.activeIndex + 1 }}/{{ gauge.options.length }}</span>
@@ -267,7 +294,12 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="gauge-dial-trigger"
-            :aria-label="`查看 ${engine.displayName} ${gauge.caption} 余量`"
+            :aria-label="
+              t('widget.viewEngineQuotaAria', {
+                engine: engine.displayName,
+                caption: gauge.caption,
+              })
+            "
             :aria-description="gauge.resetTooltip"
             @click="handleCardActivate('cli')"
           >
@@ -278,7 +310,7 @@ onBeforeUnmount(() => {
               :inactive="gauge.inactive"
               :percent="gauge.percent"
               :size="detail ? 'detail' : 'compact'"
-              sublabel="实际剩余"
+              :sublabel="t('cli.actualRemaining')"
               :tone="gauge.tone"
               :value-text="gauge.valueText"
             />
@@ -297,14 +329,14 @@ onBeforeUnmount(() => {
             v-if="gauge.canSwitch"
             class="gauge-stepper"
             role="group"
-            :aria-label="`${gauge.shortEngineName} 余量切换`"
+            :aria-label="t('widget.poolSwitchGroupAria', { engine: gauge.shortEngineName })"
             :data-testid="`widget-quota-stepper-${engine.engine}`"
           >
             <button
               type="button"
               class="gauge-step-arrow"
               :data-testid="`widget-cli-prev-${engine.engine}`"
-              aria-label="上一个余量池"
+              :aria-label="t('widget.prevPoolAria')"
               @click.stop="stepEngineQuota(engine, gauge, -1)"
             >
               <ChevronLeft :size="12" />
@@ -314,7 +346,7 @@ onBeforeUnmount(() => {
               class="gauge-step-current"
               :data-tone="gauge.compassTone"
               :data-testid="`widget-cli-active-${engine.engine}`"
-              :aria-description="`${gauge.caption}（点击切换下一个）`"
+              :aria-description="t('widget.clickNextPoolDesc', { caption: gauge.caption })"
               @click.stop="stepEngineQuota(engine, gauge, 1)"
             >
               {{ gauge.options[gauge.activeIndex]?.shortLabel ?? gauge.caption }}
@@ -323,7 +355,7 @@ onBeforeUnmount(() => {
               type="button"
               class="gauge-step-arrow"
               :data-testid="`widget-cli-next-${engine.engine}`"
-              aria-label="下一个余量池"
+              :aria-label="t('widget.nextPoolAria')"
               @click.stop="stepEngineQuota(engine, gauge, 1)"
             >
               <ChevronRight :size="12" />
@@ -335,16 +367,18 @@ onBeforeUnmount(() => {
         </article>
       </section>
 
-      <section class="widget-numeric-bar" aria-label="API 账单金额">
+      <section class="widget-numeric-bar" :aria-label="t('widget.billingBarAria')">
         <button
           type="button"
           class="numeric-kpi-group"
-          aria-description="查看 API 调用与费用明细"
+          :aria-description="t('widget.viewBillingDesc')"
           @click="handleCardActivate('usage')"
         >
           <div class="numeric-kpi-cell" data-testid="widget-today-amount">
-            <span class="numeric-kpi-label">今日 API</span>
-            <span v-if="!canReadCosts" class="numeric-kpi-muted">无权限</span>
+            <span class="numeric-kpi-label">{{ t("widget.todayApi") }}</span>
+            <span v-if="!canReadCosts" class="numeric-kpi-muted">{{
+              t("common.noPermission")
+            }}</span>
             <div v-else class="numeric-kpi-figures tabular-nums">
               <span
                 v-for="item in todayFigures"
@@ -358,8 +392,10 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="numeric-kpi-cell split-left" data-testid="widget-total-amount">
-            <span class="numeric-kpi-label">累计 API</span>
-            <span v-if="!canReadCosts" class="numeric-kpi-muted">无权限</span>
+            <span class="numeric-kpi-label">{{ t("widget.totalApi") }}</span>
+            <span v-if="!canReadCosts" class="numeric-kpi-muted">{{
+              t("common.noPermission")
+            }}</span>
             <div v-else class="numeric-kpi-figures tabular-nums">
               <span
                 v-for="item in allTimeFigures"
@@ -379,19 +415,19 @@ onBeforeUnmount(() => {
             class="widget-icon-btn"
             data-testid="widget-refresh"
             :disabled="loading || refreshing"
-            aria-label="实时刷新 CLI 余量与 API 金额"
+            :aria-label="t('widget.refreshAria')"
             @click.stop="fetchSnapshot(true)"
           >
-            <RefreshCw :size="13" :class="{ spinning: refreshing }" />
+            <RefreshCw :size="14" :class="{ spinning: refreshing }" />
           </button>
           <button
             type="button"
             class="widget-icon-btn"
             data-testid="widget-open-app"
-            aria-label="打开调用与用量"
+            :aria-label="t('widget.openAppAria')"
             @click.stop="openMainApp('usage')"
           >
-            <ExternalLink :size="13" />
+            <ExternalLink :size="14" />
           </button>
         </div>
       </section>
@@ -408,7 +444,7 @@ onBeforeUnmount(() => {
               <template v-if="gauge.normalizedAccountType">
                 {{ gauge.normalizedAccountType }} ·
               </template>
-              {{ engine.version ?? "未就绪" }}
+              {{ engine.version ?? t("cli.status.notReady") }}
             </small>
           </header>
 
@@ -429,10 +465,12 @@ onBeforeUnmount(() => {
               </span>
               <span class="detail-quota-meta tabular-nums">
                 <strong :data-tone="opt.compassTone">{{ opt.percentText }}</strong>
-                <small v-if="opt.countdownFull">距重置 {{ opt.countdownFull }}</small>
-                <small v-else-if="opt.resetsAt"
-                  >{{ formatChinaTimeCompact(opt.resetsAt) }} 重置</small
-                >
+                <small v-if="opt.countdownFull">
+                  {{ t("cli.untilReset", { time: opt.countdownFull }) }}
+                </small>
+                <small v-else-if="opt.resetsAt">
+                  {{ t("widget.resetAtTime", { time: formatChinaTimeCompact(opt.resetsAt) }) }}
+                </small>
               </span>
             </button>
           </div>
@@ -441,9 +479,13 @@ onBeforeUnmount(() => {
 
         <footer v-if="overview" class="detail-footer tabular-nums">
           <span>
-            {{ overview.todayDate ? `${overview.todayDate} · ` : "" }}今日
-            {{ formatGroupedDecimal(overview.today?.requestCount ?? "0") }} 笔 · 累计
-            {{ formatGroupedDecimal(overview.allTime?.requestCount ?? "0") }} 笔
+            {{
+              t("widget.footerSummary", {
+                datePrefix: overview.todayDate ? `${overview.todayDate} · ` : "",
+                today: formatGroupedDecimal(overview.today?.requestCount ?? "0"),
+                total: formatGroupedDecimal(overview.allTime?.requestCount ?? "0"),
+              })
+            }}
           </span>
         </footer>
       </section>
@@ -472,7 +514,7 @@ onBeforeUnmount(() => {
   height: 100%;
   padding: 2px 8px 8px;
   color: var(--text);
-  font: 12px/1.3 var(--font-sans, system-ui, sans-serif);
+  font: 12px/1.3 var(--font-sans);
   font-variant-numeric: tabular-nums;
 }
 .ai-usage-widget.detail {
@@ -482,6 +524,7 @@ onBeforeUnmount(() => {
 }
 .widget-status {
   flex: 1;
+  min-height: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -549,7 +592,7 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   background: var(--surface-subtle, transparent);
   color: var(--text-muted);
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 500;
   line-height: 1;
 }
@@ -566,7 +609,7 @@ onBeforeUnmount(() => {
   background: var(--surface, transparent);
   color: var(--text-muted);
   font: inherit;
-  font-size: 9.5px;
+  font-size: 10px;
   line-height: 1;
   cursor: pointer;
 }
@@ -590,16 +633,13 @@ onBeforeUnmount(() => {
   justify-content: center;
   padding: 2px 0;
   border: 0;
-  border-radius: 5px;
+  border-radius: 4px;
   background: transparent;
   color: inherit;
   cursor: pointer;
 }
 .gauge-dial-trigger:hover {
   background: var(--control-hover);
-}
-.gauge-dial-trigger:focus {
-  outline: none;
 }
 .gauge-dial-trigger:focus-visible {
   outline: 2px solid var(--accent);
@@ -616,7 +656,7 @@ onBeforeUnmount(() => {
   gap: 4px;
   padding: 0 3px;
   color: var(--text-muted);
-  font-size: 9.5px;
+  font-size: 10px;
   line-height: 1;
 }
 .gauge-reset-line > span {
@@ -691,7 +731,7 @@ onBeforeUnmount(() => {
   justify-content: center;
   padding: 0;
   border: 0;
-  border-radius: 3px;
+  border-radius: 4px;
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
@@ -813,7 +853,7 @@ onBeforeUnmount(() => {
 }
 .numeric-figure small {
   color: var(--text-muted);
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 600;
 }
 .numeric-figure strong {
@@ -899,7 +939,7 @@ onBeforeUnmount(() => {
   gap: 8px;
   padding: 5px 8px;
   border: 1px solid transparent;
-  border-radius: 5px;
+  border-radius: 4px;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -929,7 +969,7 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   background: color-mix(in srgb, var(--tone-color) 14%, transparent);
   color: var(--tone-color);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
 }
 .detail-pace-pill > i {
@@ -983,7 +1023,7 @@ onBeforeUnmount(() => {
   }
 }
 .spinning {
-  animation: widget-spin 0.9s linear infinite;
+  animation: widget-spin 800ms linear infinite;
 }
 @media (prefers-reduced-motion: reduce) {
   .spinning {

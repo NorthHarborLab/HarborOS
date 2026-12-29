@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DesktopAiUsageSummary } from "@harbor/desktop-sdk";
+import { EmptyState, type DesktopAiUsageSummary } from "@harbor/desktop-sdk";
 import type { BarSeriesOption } from "echarts/charts";
 import { computed, ref, watch } from "vue";
 import { usageFieldReadable } from "../definitions/costPresentation";
@@ -10,6 +10,7 @@ import {
   type RankingDimension,
   type RankingMetric,
 } from "../definitions/usageAnalytics";
+import { t } from "../i18n";
 import EChartCanvas, { type AnalyticsChartOption, type ChartThemeTokens } from "./EChartCanvas.vue";
 
 const props = defineProps<{
@@ -28,9 +29,9 @@ const availableDimensions = computed<Array<{ key: RankingDimension; label: strin
   if (!props.usage) return [];
   const items: Array<{ key: RankingDimension; label: string }> = [];
   if (usageFieldReadable(props.usage, "modelSummaries"))
-    items.push({ key: "model", label: "按模型" });
+    items.push({ key: "model", label: t("charts.rankByModel") });
   if (usageFieldReadable(props.usage, "providerSummaries"))
-    items.push({ key: "provider", label: "按供应商" });
+    items.push({ key: "provider", label: t("charts.rankByProvider") });
   return items;
 });
 
@@ -70,11 +71,11 @@ watch(
   { immediate: true },
 );
 
-const metricLabels: Record<RankingMetric, string> = {
-  cost: "已知成本",
-  requests: "请求数",
-  tokens: "Token",
-};
+const metricLabels = computed<Record<RankingMetric, string>>(() => ({
+  cost: t("columns.knownCost"),
+  requests: t("cost.metricRequests"),
+  tokens: t("columns.tokens"),
+}));
 
 function onBarSelect(dataIndex: number): void {
   const ordered = [...ranking.value.entries].reverse();
@@ -99,7 +100,7 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption | undefined
         barWidth,
         data: ordered.map((item) => item.secondary?.value ?? 0),
         itemStyle: { color: tokens.success },
-        name: "成功",
+        name: t("charts.seriesSucceeded"),
         stack: "rank",
         type: "bar",
       },
@@ -107,7 +108,7 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption | undefined
         barWidth,
         data: ordered.map((item) => item.tertiary?.value ?? 0),
         itemStyle: { color: tokens.danger },
-        name: "失败",
+        name: t("charts.seriesFailed"),
         stack: "rank",
         type: "bar",
       },
@@ -117,7 +118,7 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption | undefined
         barWidth,
         data: ordered.map((item) => item.quaternary?.value ?? 0),
         itemStyle: { borderRadius: [0, 3, 3, 0], color: tokens.warning },
-        name: "结果未知",
+        name: t("charts.seriesUnknown"),
         stack: "rank",
         type: "bar",
       });
@@ -128,7 +129,7 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption | undefined
         barWidth,
         data: ordered.map((item) => item.secondary?.value ?? 0),
         itemStyle: { color: tokens.cyan },
-        name: "输入 Token",
+        name: t("cost.inputTokens"),
         stack: "rank",
         type: "bar",
       },
@@ -136,7 +137,7 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption | undefined
         barWidth,
         data: ordered.map((item) => item.tertiary?.value ?? 0),
         itemStyle: { borderRadius: [0, 3, 3, 0], color: tokens.purple },
-        name: "输出 Token",
+        name: t("cost.outputTokens"),
         stack: "rank",
         type: "bar",
       },
@@ -147,7 +148,7 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption | undefined
         barWidth,
         data: ordered.map((item) => item.secondary?.value ?? 0),
         itemStyle: { color: tokens.accent },
-        name: "AI 计费",
+        name: t("charts.rankAiBilling"),
         stack: "rank",
         type: "bar",
       },
@@ -155,7 +156,7 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption | undefined
         barWidth,
         data: ordered.map((item) => item.tertiary?.value ?? 0),
         itemStyle: { color: tokens.warning },
-        name: "视频预估",
+        name: t("usage.videoEstimated"),
         stack: "rank",
         type: "bar",
       },
@@ -163,7 +164,7 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption | undefined
         barWidth,
         data: ordered.map((item) => item.quaternary?.value ?? 0),
         itemStyle: { borderRadius: [0, 3, 3, 0], color: tokens.success },
-        name: "视频确认",
+        name: t("usage.videoConfirmed"),
         stack: "rank",
         type: "bar",
       },
@@ -173,7 +174,7 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption | undefined
       barWidth,
       data: ordered.map((item) => item.primary.value),
       itemStyle: { borderRadius: [0, 3, 3, 0], color: tokens.accent },
-      name: metricLabels[data.metric],
+      name: metricLabels.value[data.metric],
       type: "bar",
     });
   }
@@ -201,26 +202,52 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption | undefined
         const index = items[0]?.dataIndex ?? 0;
         const row = ordered[index];
         if (!row) return "";
-        const title = row.subtitle ? `${row.label}（${row.subtitle}）` : row.label;
+        const title = row.subtitle ? `${row.label} (${row.subtitle})` : row.label;
         const lines = [
           `<strong>${title}</strong>`,
-          `合计：${formatGroupedDecimal(row.primary.raw)} ${data.unit}`,
+          t("charts.rankTipTotal", {
+            amount: formatGroupedDecimal(row.primary.raw),
+            unit: data.unit,
+          }),
         ];
         if (data.metric === "requests" && row.secondary && row.tertiary) {
           lines.push(
-            `成功：${formatGroupedDecimal(row.secondary.raw)} 笔 · 失败：${formatGroupedDecimal(row.tertiary.raw)} 笔`,
+            t("charts.rankTipReqSplit", {
+              ok: formatGroupedDecimal(row.secondary.raw),
+              fail: formatGroupedDecimal(row.tertiary.raw),
+            }),
           );
         } else if (data.metric === "tokens" && row.secondary && row.tertiary) {
           lines.push(
-            `输入：${formatGroupedDecimal(row.secondary.raw)} · 输出：${formatGroupedDecimal(row.tertiary.raw)}`,
+            t("charts.rankTipTokSplit", {
+              input: formatGroupedDecimal(row.secondary.raw),
+              output: formatGroupedDecimal(row.tertiary.raw),
+            }),
           );
         } else if (data.metric === "cost" && row.secondary && row.tertiary && row.quaternary) {
-          if (row.secondary.raw !== "0") lines.push(`AI 计费：${row.secondary.raw} ${data.unit}`);
-          if (row.tertiary.raw !== "0") lines.push(`视频预估：${row.tertiary.raw} ${data.unit}`);
+          if (row.secondary.raw !== "0")
+            lines.push(
+              t("charts.tipKeyValue", {
+                label: t("charts.rankAiBilling"),
+                value: `${row.secondary.raw} ${data.unit}`,
+              }),
+            );
+          if (row.tertiary.raw !== "0")
+            lines.push(
+              t("charts.tipKeyValue", {
+                label: t("usage.videoEstimated"),
+                value: `${row.tertiary.raw} ${data.unit}`,
+              }),
+            );
           if (row.quaternary.raw !== "0")
-            lines.push(`视频确认：${row.quaternary.raw} ${data.unit}`);
+            lines.push(
+              t("charts.tipKeyValue", {
+                label: t("usage.videoConfirmed"),
+                value: `${row.quaternary.raw} ${data.unit}`,
+              }),
+            );
         }
-        if (row.filterKey && dimension.value !== "provider") lines.push("点击柱条查看对应调用记录");
+        if (row.filterKey && dimension.value !== "provider") lines.push(t("charts.rankTipClick"));
         return lines.join("<br/>");
       },
     },
@@ -253,15 +280,18 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption | undefined
   >
     <header class="section-heading section-heading--stacked">
       <div class="section-heading-copy">
-        <h2 id="dimension-ranking-title">多维 Top 排行对比</h2>
+        <h2 id="dimension-ranking-title">{{ t("charts.rankTitle") }}</h2>
         <p>
-          按模型与供应商对比核心消耗排行<span v-if="dimension === 'model'"
-            >，点击柱条可筛选调用记录</span
-          >
+          {{ t("charts.rankSubtitle")
+          }}<span v-if="dimension === 'model'">{{ t("charts.rankClickHint") }}</span>
         </p>
       </div>
       <div class="chart-toolbar-row">
-        <div v-if="availableDimensions.length > 1" class="segmented-tabs" aria-label="排行统计维度">
+        <div
+          v-if="availableDimensions.length > 1"
+          class="segmented-tabs"
+          :aria-label="t('charts.rankDimAria')"
+        >
           <button
             v-for="item in availableDimensions"
             :key="item.key"
@@ -273,7 +303,11 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption | undefined
           </button>
         </div>
         <div class="chart-toolbar-group">
-          <div v-if="availableMetrics.length > 1" class="segmented-tabs" aria-label="排行统计指标">
+          <div
+            v-if="availableMetrics.length > 1"
+            class="segmented-tabs"
+            :aria-label="t('charts.rankMetricAria')"
+          >
             <button
               v-for="item in availableMetrics"
               :key="item"
@@ -287,7 +321,7 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption | undefined
           <div
             v-if="metric === 'cost' && ranking.currencies.length > 1"
             class="currency-tabs"
-            aria-label="排行币种"
+            :aria-label="t('charts.rankCurrencyAria')"
           >
             <button
               v-for="currency in ranking.currencies"
@@ -303,18 +337,21 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption | undefined
       </div>
     </header>
 
-    <div
+    <EmptyState
       v-if="availableDimensions.length === 0 || availableMetrics.length === 0"
-      class="section-state"
-    >
-      无查看多维排行统计的权限
-    </div>
-    <div v-else-if="!ranking.readable || ranking.entries.length === 0" class="section-state">
-      {{ ranking.emptyMessage }}
-    </div>
+      compact
+      icon="lucide:shield-off"
+      :title="t('charts.rankNoPerm')"
+    />
+    <EmptyState
+      v-else-if="!ranking.readable || ranking.entries.length === 0"
+      compact
+      :icon="!ranking.readable ? 'lucide:shield-off' : 'lucide:bar-chart-3'"
+      :title="ranking.emptyMessage"
+    />
     <EChartCanvas
       v-else
-      :aria-label="`${dimension} ${metricLabels[metric]}排行图`"
+      :aria-label="t('charts.rankAria', { dimension, metric: metricLabels[metric] })"
       :build-option="buildOption"
       :height="Math.max(214, 58 + ranking.entries.length * 26)"
       :render-key="[dimension, metric, selectedCurrency, ranking.entries]"

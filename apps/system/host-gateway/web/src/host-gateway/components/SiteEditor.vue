@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import type { DesktopGatewaySecretOption } from "@harbor/desktop-sdk";
-import { Plus, Trash2 } from "lucide-vue-next";
-import { ref } from "vue";
+import AppIcon from "@harbor/desktop-sdk/ui/AppIcon.vue";
+import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import { computed, ref } from "vue";
 import {
-  acmeChallengeTypes,
-  acmeDnsProviders,
-  acmeProviders,
-  loadBalancingPolicies,
+  getAcmeChallengeTypes,
+  getAcmeDnsProviders,
+  getAcmeProviders,
+  getLoadBalancingPolicies,
 } from "../definitions/constants";
 import { acmeCertInput, siteDraft, siteInput, splitList } from "../definitions/fields";
 import type {
@@ -17,15 +17,19 @@ import type {
   SiteDraft,
   SiteEditorAutoAcme,
 } from "../definitions/types";
+import { t } from "../i18n";
 
 const props = defineProps<{
   dialog: Extract<Dialog, { kind: "site" }>;
   certificates: Certificate[];
   secretOptions: DesktopGatewaySecretOption[];
   busy: boolean;
-  error: string;
 }>();
-const emit = defineEmits<{ save: [payload: SaveSitePayload]; close: []; reset: [] }>();
+const emit = defineEmits<{
+  save: [payload: SaveSitePayload];
+  error: [message: string];
+  close: [];
+}>();
 type Section = "basic" | "upstream" | "tls" | "security";
 
 const initial = siteDraft(props.dialog.site, props.dialog.intent);
@@ -49,7 +53,11 @@ const autoAcme = ref<SiteEditorAutoAcme>({
   renewBeforeDays: 30,
 });
 const routeUpstreamsTexts = ref(initial.routes.map((r) => r.upstreams.join(", ")));
-const validation = ref("");
+
+const loadBalancingPolicies = computed(() => getLoadBalancingPolicies());
+const acmeProviders = computed(() => getAcmeProviders());
+const acmeChallengeTypes = computed(() => getAcmeChallengeTypes());
+const acmeDnsProviders = computed(() => getAcmeDnsProviders());
 
 function cloneDraft(source: SiteDraft): SiteDraft {
   return {
@@ -122,12 +130,9 @@ function reset() {
     autoRenew: true,
     renewBeforeDays: 30,
   };
-  validation.value = "";
-  emit("reset");
 }
 
 function submit() {
-  validation.value = "";
   try {
     const merged: SiteDraft = {
       ...draft.value,
@@ -153,7 +158,7 @@ function submit() {
     if (validatedSite.enableTls && autoAcme.value.enabled) {
       const domains = [validatedSite.domain, ...validatedSite.domainAliases];
       const acme = acmeCertInput({
-        name: `${validatedSite.name} 自动证书`,
+        name: t("siteAutoCertSuffix", { name: validatedSite.name }),
         domainsText: domains.join(", "),
         email: autoAcme.value.email,
         provider: autoAcme.value.provider,
@@ -167,8 +172,8 @@ function submit() {
       return;
     }
     emit("save", { draft: validatedSite });
-  } catch (error) {
-    validation.value = error instanceof Error ? error.message : "请检查输入配置";
+  } catch (cause) {
+    emit("error", cause instanceof Error && cause.message ? cause.message : t("checkInputConfig"));
   }
 }
 </script>
@@ -177,58 +182,66 @@ function submit() {
   <FormModal
     open
     class="site-editor"
-    :title="dialog.site ? '编辑反代站点' : '新建反代站点'"
+    :title="dialog.site ? t('siteTitleEdit') : t('siteTitleCreate')"
     :busy="busy"
     @cancel="emit('close')"
     @confirm="submit"
     @reset="reset"
   >
-    <nav class="modal-tabs" aria-label="站点配置分组">
+    <nav class="modal-tabs" :aria-label="t('siteSectionsAria')">
       <button
         type="button"
         :aria-current="section === 'basic' ? 'page' : undefined"
         @click="section = 'basic'"
       >
-        基础与多域名
+        {{ t("siteSectionBasic") }}
       </button>
       <button
         type="button"
         :aria-current="section === 'upstream' ? 'page' : undefined"
         @click="section = 'upstream'"
       >
-        上游与子路由
+        {{ t("siteSectionUpstream") }}
       </button>
       <button
         type="button"
         :aria-current="section === 'tls' ? 'page' : undefined"
         @click="section = 'tls'"
       >
-        TLS 与自动证书
+        {{ t("siteSectionTls") }}
       </button>
       <button
         type="button"
         :aria-current="section === 'security' ? 'page' : undefined"
         @click="section = 'security'"
       >
-        协议与安全策略
+        {{ t("siteSectionSecurity") }}
       </button>
     </nav>
 
     <fieldset class="desktop-form-grid" :disabled="busy">
       <template v-if="section === 'basic'">
-        <label class="field"
-          >站点名称<input v-model="draft.name" maxlength="128" required placeholder="内部工作台"
-        /></label>
-        <label class="field"
-          >主域名<input
+        <label class="field">
+          {{ t("colSiteName") }}
+          <input
+            v-model="draft.name"
+            maxlength="128"
+            required
+            :placeholder="t('placeholderSiteName')"
+          />
+        </label>
+        <label class="field">
+          {{ t("fieldPrimaryDomain") }}
+          <input
             v-model="draft.domain"
             maxlength="253"
             required
             placeholder="app.example.com"
             spellcheck="false"
-        /></label>
-        <label class="field span-all"
-          >附加域名别名（多个域名用逗号、空格或换行分隔，支持 *.example.com）
+          />
+        </label>
+        <label class="field span-all">
+          {{ t("fieldDomainAliases") }}
           <textarea
             v-model="aliasesText"
             rows="2"
@@ -236,34 +249,33 @@ function submit() {
             placeholder="www.example.com, api.example.com"
           />
         </label>
-        <label class="field"
-          >监听端口<input
-            v-model.number="draft.listenPort"
-            type="number"
-            min="1"
-            max="65535"
-            required
-        /></label>
-        <label class="check self-end"
-          ><input v-model="draft.enabled" type="checkbox" />启用站点</label
-        >
-        <label class="field span-all"
-          >说明（可选）<textarea v-model="draft.description" maxlength="1024" rows="2" />
+        <label class="field">
+          {{ t("fieldListenPort") }}
+          <input v-model.number="draft.listenPort" type="number" min="1" max="65535" required />
+        </label>
+        <label class="check self-end">
+          <input v-model="draft.enabled" type="checkbox" />{{ t("fieldEnableSite") }}
+        </label>
+        <label class="field span-all">
+          {{ t("fieldDescription") }}
+          <textarea v-model="draft.description" maxlength="1024" rows="2" />
         </label>
       </template>
 
       <template v-else-if="section === 'upstream'">
-        <label class="field"
-          >主上游地址<input
+        <label class="field">
+          {{ t("fieldPrimaryUpstream") }}
+          <input
             v-model="draft.upstreamUrl"
             maxlength="512"
             type="url"
             required
             placeholder="http://127.0.0.1:3000"
             spellcheck="false"
-        /></label>
+          />
+        </label>
         <label class="field">
-          负载均衡策略
+          {{ t("fieldLbPolicy") }}
           <select v-model="draft.loadBalancingPolicy">
             <option v-for="item in loadBalancingPolicies" :key="item.id" :value="item.id">
               {{ item.label }}
@@ -271,7 +283,7 @@ function submit() {
           </select>
         </label>
         <label class="field span-all">
-          扩展负载均衡上游节点（每行一个无凭据 HTTP/HTTPS 源站）
+          {{ t("fieldExtraUpstreams") }}
           <textarea
             v-model="extraUpstreamsText"
             rows="2"
@@ -280,7 +292,7 @@ function submit() {
           />
         </label>
         <label class="field">
-          连接超时（秒）
+          {{ t("fieldConnectTimeout") }}
           <input
             v-model.number="draft.connectTimeoutSeconds"
             type="number"
@@ -290,7 +302,7 @@ function submit() {
           />
         </label>
         <label class="field">
-          读写超时（秒）
+          {{ t("fieldReadWriteTimeout") }}
           <input
             v-model.number="draft.readWriteTimeoutSeconds"
             type="number"
@@ -300,19 +312,19 @@ function submit() {
           />
         </label>
         <label class="check">
-          <input v-model="draft.preserveHostHeader" type="checkbox" />保留原始 Host 请求头
+          <input v-model="draft.preserveHostHeader" type="checkbox" />{{ t("fieldPreserveHost") }}
         </label>
         <label class="check">
-          <input v-model="draft.tlsSkipVerify" type="checkbox" />跳过上游自签 TLS 校验
+          <input v-model="draft.tlsSkipVerify" type="checkbox" />{{ t("fieldTlsSkipVerify") }}
         </label>
         <div class="sub-section span-all">
           <div class="sub-section-header">
-            <span>路径分流子路由（最长前缀匹配）</span>
+            <span>{{ t("subRoutesTitle") }}</span>
             <button type="button" class="button compact" @click="addRoute">
-              <Plus :size="14" />添加子路由
+              <AppIcon name="lucide:plus" :size="14" />{{ t("addSubRoute") }}
             </button>
           </div>
-          <p v-if="!draft.routes.length" class="hint">未配置子路由时所有请求转发至主上游。</p>
+          <p v-if="!draft.routes.length" class="hint">{{ t("noSubRoutesHint") }}</p>
           <div v-for="(route, idx) in draft.routes" :key="idx" class="route-row">
             <input
               v-model="route.pathPrefix"
@@ -327,21 +339,21 @@ function submit() {
               spellcheck="false"
             />
             <label class="check compact-check">
-              <input v-model="route.stripPrefix" type="checkbox" />剥离前缀
+              <input v-model="route.stripPrefix" type="checkbox" />{{ t("fieldStripPrefix") }}
             </label>
             <label class="check compact-check">
               <input v-model="route.enableWebSocket" type="checkbox" />WS
             </label>
             <label class="check compact-check">
-              <input v-model="route.disableBuffering" type="checkbox" />零缓冲
+              <input v-model="route.disableBuffering" type="checkbox" />{{ t("fieldZeroBuffer") }}
             </label>
             <button
               type="button"
               class="button icon-only"
-              aria-label="移除子路由"
+              :aria-label="t('removeSubRoute')"
               @click="removeRoute(idx)"
             >
-              <Trash2 :size="14" />
+              <AppIcon name="lucide:trash-2" :size="14" />
             </button>
           </div>
         </div>
@@ -349,28 +361,33 @@ function submit() {
 
       <template v-else-if="section === 'tls'">
         <label class="check">
-          <input v-model="draft.enableTls" type="checkbox" @change="toggleTls" />启用 TLS
+          <input v-model="draft.enableTls" type="checkbox" @change="toggleTls" />{{
+            t("fieldEnableTls")
+          }}
         </label>
         <label class="check">
-          <input v-model="draft.forceHttps" :disabled="!draft.enableTls" type="checkbox" />强制跳转
-          HTTPS
+          <input v-model="draft.forceHttps" :disabled="!draft.enableTls" type="checkbox" />{{
+            t("fieldForceHttps")
+          }}
         </label>
         <label class="check">
-          <input v-model="draft.enableHttp3" :disabled="!draft.enableTls" type="checkbox" />启用
-          HTTP/3 (QUIC)
+          <input v-model="draft.enableHttp3" :disabled="!draft.enableTls" type="checkbox" />{{
+            t("fieldEnableHttp3")
+          }}
         </label>
         <label class="check">
-          <input v-model="draft.enableHsts" :disabled="!draft.enableTls" type="checkbox" />下发 HSTS
-          安全头
+          <input v-model="draft.enableHsts" :disabled="!draft.enableTls" type="checkbox" />{{
+            t("fieldEnableHsts")
+          }}
         </label>
         <template v-if="draft.enableTls">
           <label class="check span-all">
             <input v-model="autoAcme.enabled" type="checkbox" />
-            保存时自动申请 ACME 域名证书并交由系统「任务管理」到期自动续期
+            {{ t("fieldAutoAcmeOnSave") }}
           </label>
           <template v-if="autoAcme.enabled">
             <label class="field">
-              联系邮箱
+              {{ t("fieldContactEmail") }}
               <input
                 v-model="autoAcme.email"
                 type="email"
@@ -379,7 +396,7 @@ function submit() {
               />
             </label>
             <label class="field">
-              CA 环境
+              {{ t("fieldCaEnv") }}
               <select v-model="autoAcme.provider">
                 <option v-for="item in acmeProviders" :key="item.id" :value="item.id">
                   {{ item.label }}
@@ -387,7 +404,7 @@ function submit() {
               </select>
             </label>
             <label class="field">
-              验证方式
+              {{ t("fieldChallengeType") }}
               <select v-model="autoAcme.challengeType">
                 <option v-for="item in acmeChallengeTypes" :key="item.id" :value="item.id">
                   {{ item.label }}
@@ -395,12 +412,12 @@ function submit() {
               </select>
             </label>
             <label class="field">
-              提前续期天数
+              {{ t("fieldRenewBeforeDays") }}
               <input v-model.number="autoAcme.renewBeforeDays" type="number" min="1" max="89" />
             </label>
             <template v-if="autoAcme.challengeType === 'dns-01'">
               <label class="field">
-                DNS 服务商
+                {{ t("fieldDnsProvider") }}
                 <select v-model="autoAcme.dnsProvider">
                   <option v-for="item in acmeDnsProviders" :key="item.id" :value="item.id">
                     {{ item.label }}
@@ -408,7 +425,7 @@ function submit() {
                 </select>
               </label>
               <label class="field">
-                密钥库引用
+                {{ t("fieldSecretRef") }}
                 <input
                   v-model="autoAcme.dnsSecretReference"
                   list="site-acme-secrets"
@@ -428,12 +445,12 @@ function submit() {
             </template>
           </template>
           <label v-else class="field span-all">
-            绑定已有 SSL 证书
+            {{ t("fieldBindExistingCert") }}
             <select v-model="draft.certificateId">
-              <option :value="null">未绑定证书</option>
+              <option :value="null">{{ t("certUnbound") }}</option>
               <option v-for="cert in certificates" :key="cert.id" :value="cert.id">
-                {{ cert.name }}{{ cert.sourceKind === "acme" ? "（ACME 自动）" : ""
-                }}{{ cert.isExpired ? "（已过期）" : "" }}
+                {{ cert.name }}{{ cert.sourceKind === "acme" ? t("certSuffixAcme") : ""
+                }}{{ cert.isExpired ? t("certSuffixExpired") : "" }}
               </option>
             </select>
           </label>
@@ -442,22 +459,22 @@ function submit() {
 
       <template v-else>
         <label class="field">
-          请求体上限（MB）
+          {{ t("fieldMaxBodyMb") }}
           <input v-model.number="draft.maxBodySizeMb" max="65536" type="number" min="1" required />
         </label>
         <div class="check-group">
           <label class="check">
-            <input v-model="draft.enableWebSocket" type="checkbox" />支持 WebSocket
+            <input v-model="draft.enableWebSocket" type="checkbox" />{{ t("fieldEnableWs") }}
           </label>
           <label class="check">
-            <input v-model="draft.disableBuffering" type="checkbox" />SSE/AI 流式零缓冲
+            <input v-model="draft.disableBuffering" type="checkbox" />{{ t("fieldSseZeroBuffer") }}
           </label>
           <label class="check">
-            <input v-model="draft.enableCompression" type="checkbox" />响应压缩 (Zstd/Gzip)
+            <input v-model="draft.enableCompression" type="checkbox" />{{ t("fieldCompression") }}
           </label>
         </div>
         <label class="field">
-          IP 允许白名单（CIDR，每行一个，留空不限制）
+          {{ t("fieldAllowCidrs") }}
           <textarea
             v-model="allowCidrsText"
             rows="2"
@@ -466,7 +483,7 @@ function submit() {
           />
         </label>
         <label class="field">
-          IP 封禁黑名单（CIDR，每行一个）
+          {{ t("fieldDenyCidrs") }}
           <textarea
             v-model="denyCidrsText"
             rows="2"
@@ -475,19 +492,19 @@ function submit() {
           />
         </label>
         <label class="check span-all">
-          <input v-model="draft.cors.enabled" type="checkbox" />启用 CORS 跨域策略
+          <input v-model="draft.cors.enabled" type="checkbox" />{{ t("fieldEnableCors") }}
         </label>
         <template v-if="draft.cors.enabled">
           <label class="field">
-            允许源 (Allow-Origin)
+            {{ t("fieldCorsOrigins") }}
             <input
               v-model="corsOriginsText"
-              placeholder="* 或 https://app.example.com"
+              :placeholder="t('placeholderCorsOrigins')"
               spellcheck="false"
             />
           </label>
           <label class="field">
-            允许方法 (Allow-Methods)
+            {{ t("fieldCorsMethods") }}
             <input
               v-model="corsMethodsText"
               placeholder="GET, POST, PUT, DELETE, OPTIONS"
@@ -495,7 +512,7 @@ function submit() {
             />
           </label>
           <label class="field">
-            允许请求头 (Allow-Headers)
+            {{ t("fieldCorsHeaders") }}
             <input
               v-model="corsHeadersText"
               placeholder="Authorization, Content-Type"
@@ -503,15 +520,16 @@ function submit() {
             />
           </label>
           <label class="check self-end">
-            <input v-model="draft.cors.allowCredentials" type="checkbox" />允许携带凭据
-            (Credentials)
+            <input v-model="draft.cors.allowCredentials" type="checkbox" />{{
+              t("fieldCorsCredentials")
+            }}
           </label>
         </template>
         <div class="sub-section span-all">
           <div class="sub-section-header">
-            <span>自定义请求头</span>
+            <span>{{ t("customReqHeaders") }}</span>
             <button type="button" class="button compact" @click="addHeader('requestHeaders')">
-              <Plus :size="14" />添加
+              <AppIcon name="lucide:plus" :size="14" />{{ t("addBtn") }}
             </button>
           </div>
           <div v-for="(header, idx) in draft.requestHeaders" :key="'req-' + idx" class="header-row">
@@ -520,18 +538,18 @@ function submit() {
             <button
               type="button"
               class="button icon-only"
-              aria-label="移除请求头"
+              :aria-label="t('removeReqHeader')"
               @click="removeHeader('requestHeaders', idx)"
             >
-              <Trash2 :size="14" />
+              <AppIcon name="lucide:trash-2" :size="14" />
             </button>
           </div>
         </div>
         <div class="sub-section span-all">
           <div class="sub-section-header">
-            <span>自定义响应头</span>
+            <span>{{ t("customResHeaders") }}</span>
             <button type="button" class="button compact" @click="addHeader('responseHeaders')">
-              <Plus :size="14" />添加
+              <AppIcon name="lucide:plus" :size="14" />{{ t("addBtn") }}
             </button>
           </div>
           <div
@@ -544,19 +562,14 @@ function submit() {
             <button
               type="button"
               class="button icon-only"
-              aria-label="移除响应头"
+              :aria-label="t('removeResHeader')"
               @click="removeHeader('responseHeaders', idx)"
             >
-              <Trash2 :size="14" />
+              <AppIcon name="lucide:trash-2" :size="14" />
             </button>
           </div>
         </div>
       </template>
     </fieldset>
-    <template #footer-actions
-      ><p v-if="validation || error" class="error" role="alert">
-        {{ validation || error }}
-      </p></template
-    >
   </FormModal>
 </template>

@@ -1,14 +1,4 @@
 import { t } from "../i18n";
-import {
-  Box,
-  Cloud,
-  FolderSearch,
-  Layers,
-  List,
-  Network,
-  PanelsTopLeft,
-  type LucideIcon,
-} from "lucide-vue-next";
 import type {
   DesktopHostDockerContainerAction,
   DesktopHostDockerContainerSortField,
@@ -29,51 +19,51 @@ export const DOCKER_SECTIONS = [
     get label() {
       return t("总览");
     },
-    icon: PanelsTopLeft,
+    icon: "lucide:layout-dashboard",
   },
   {
     id: "stacks",
     get label() {
       return t("项目");
     },
-    icon: Layers,
+    icon: "lucide:layers",
   },
   {
     id: "containers",
     get label() {
       return t("容器");
     },
-    icon: Box,
+    icon: "lucide:box",
   },
   {
     id: "images",
     get label() {
       return t("映像");
     },
-    icon: Cloud,
+    icon: "lucide:hard-drive",
   },
   {
     id: "registry",
     get label() {
       return t("镜像仓库");
     },
-    icon: FolderSearch,
+    icon: "lucide:globe",
   },
   {
     id: "networks-volumes",
     get label() {
       return t("网络");
     },
-    icon: Network,
+    icon: "lucide:network",
   },
   {
     id: "logs",
     get label() {
       return t("日志");
     },
-    icon: List,
+    icon: "lucide:scroll-text",
   },
-] as const satisfies ReadonlyArray<{ id: DockerWorkspaceTab; label: string; icon: LucideIcon }>;
+] as const satisfies ReadonlyArray<{ id: DockerWorkspaceTab; label: string; icon: string }>;
 
 export const DOCKER_HOST_TARGETS: readonly DockerHostTargetOption[] = [
   {

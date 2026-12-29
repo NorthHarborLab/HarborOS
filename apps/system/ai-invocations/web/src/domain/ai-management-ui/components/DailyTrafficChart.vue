@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import type { DesktopAiDailyUsage } from "@harbor/desktop-sdk";
+import { EmptyState, type DesktopAiDailyUsage } from "@harbor/desktop-sdk";
 import type { BarSeriesOption, LineSeriesOption } from "echarts/charts";
 import { computed } from "vue";
 import { dailyTrafficTrendData, formatGroupedDecimal } from "../definitions/usageAnalytics";
+import { t, useScopeStatusText } from "../i18n";
 import EChartCanvas, { type AnalyticsChartOption, type ChartThemeTokens } from "./EChartCanvas.vue";
 
 const props = defineProps<{
@@ -14,6 +15,8 @@ const props = defineProps<{
   endDate: string;
   startDate: string;
 }>();
+
+const { zoneLabel } = useScopeStatusText();
 
 const trend = computed(() =>
   dailyTrafficTrendData(props.dailyUsage, props.startDate, props.endDate),
@@ -37,7 +40,7 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption {
         barMaxWidth,
         data: data.succeeded.map((item) => item.value),
         itemStyle: { borderRadius: [0, 0, 0, 0], color: tokens.success },
-        name: "成功",
+        name: t("charts.seriesSucceeded"),
         stack: "requests",
         type: "bar",
       },
@@ -45,7 +48,7 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption {
         barMaxWidth,
         data: data.failed.map((item) => item.value),
         itemStyle: { color: tokens.danger },
-        name: "失败",
+        name: t("charts.seriesFailed"),
         stack: "requests",
         type: "bar",
       },
@@ -55,7 +58,7 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption {
         barMaxWidth,
         data: data.unknown.map((item) => item.value),
         itemStyle: { borderRadius: [3, 3, 0, 0], color: tokens.warning },
-        name: "结果未知",
+        name: t("charts.seriesUnknown"),
         stack: "requests",
         type: "bar",
       });
@@ -66,7 +69,7 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption {
         data: data.successRate,
         itemStyle: { color: tokens.accent },
         lineStyle: { color: tokens.accent, width: 2 },
-        name: "成功率",
+        name: t("charts.seriesSuccessRate"),
         showSymbol: data.dates.length <= 31,
         smooth: 0.2,
         symbolSize: 6,
@@ -79,7 +82,7 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption {
       barMaxWidth,
       data: data.total.map((item) => item.value),
       itemStyle: { borderRadius: [3, 3, 0, 0], color: tokens.accent },
-      name: "总请求",
+      name: t("charts.seriesTotalRequests"),
       type: "bar",
     });
   }
@@ -112,15 +115,26 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption {
         const date = data.dates[index] ?? "";
         const lines: string[] = [`<strong>${date}</strong>`];
         if (props.canReadRequests)
-          lines.push(`总请求：${formatGroupedDecimal(data.total[index]?.raw ?? "0")} 笔`);
+          lines.push(
+            t("charts.tipTotalReq", { count: formatGroupedDecimal(data.total[index]?.raw ?? "0") }),
+          );
         if (props.canReadStatus) {
           lines.push(
-            `成功：${formatGroupedDecimal(data.succeeded[index]?.raw ?? "0")} 笔`,
-            `失败：${formatGroupedDecimal(data.failed[index]?.raw ?? "0")} 笔`,
+            t("charts.tipSucceededReq", {
+              count: formatGroupedDecimal(data.succeeded[index]?.raw ?? "0"),
+            }),
+            t("charts.tipFailedReq", {
+              count: formatGroupedDecimal(data.failed[index]?.raw ?? "0"),
+            }),
           );
           if (props.canReadUnknown && data.unknown[index]?.raw !== "0")
-            lines.push(`结果未知：${formatGroupedDecimal(data.unknown[index]?.raw ?? "0")} 笔`);
-          if (props.canReadRequests) lines.push(`成功率：${data.successRateText[index] ?? "—"}`);
+            lines.push(
+              t("charts.tipUnknownReq", {
+                count: formatGroupedDecimal(data.unknown[index]?.raw ?? "0"),
+              }),
+            );
+          if (props.canReadRequests)
+            lines.push(t("charts.tipSuccessRate", { rate: data.successRateText[index] ?? "—" }));
         }
         return lines.join("<br/>");
       },
@@ -167,18 +181,33 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption {
   >
     <header class="section-heading">
       <div>
-        <h2 id="daily-traffic-title">每日调用量与成功率趋势</h2>
-        <p>按北京时间自然日统计请求分布与单日调用成功率</p>
+        <h2 id="daily-traffic-title">{{ t("charts.trafficTitle") }}</h2>
+        <p>{{ t("charts.trafficSubtitle", { zone: zoneLabel }) }}</p>
       </div>
       <span v-if="accessible && hasData && trend.peakDate" class="chart-summary-pill">
-        峰值 {{ trend.peakDate }} · {{ formatGroupedDecimal(trend.peakRequests) }} 笔
+        {{
+          t("charts.trafficPeak", {
+            date: trend.peakDate,
+            count: formatGroupedDecimal(trend.peakRequests),
+          })
+        }}
       </span>
     </header>
-    <div v-if="!accessible" class="section-state">无查看每日请求趋势的权限</div>
-    <div v-else-if="!hasData" class="section-state">当前筛选范围暂无调用请求趋势</div>
+    <EmptyState
+      v-if="!accessible"
+      compact
+      icon="lucide:shield-off"
+      :title="t('charts.trafficNoPerm')"
+    />
+    <EmptyState
+      v-else-if="!hasData"
+      compact
+      icon="lucide:chart-column"
+      :title="t('charts.trafficEmpty')"
+    />
     <EChartCanvas
       v-else
-      aria-label="每日调用量与成功率趋势图"
+      :aria-label="t('charts.trafficAria')"
       :build-option="buildOption"
       :height="216"
       :render-key="[dailyUsage, startDate, endDate, canReadRequests, canReadStatus, canReadUnknown]"

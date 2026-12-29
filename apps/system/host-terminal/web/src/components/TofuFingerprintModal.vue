@@ -4,6 +4,7 @@ import { Fingerprint, ShieldAlert, ShieldCheck } from "lucide-vue-next";
 import { computed } from "vue";
 import { formatHostEndpoint } from "../definitions/hostHelpers";
 import type { TofuVerificationPrompt } from "../definitions/types";
+import { operationMessage } from "../operationMessages";
 
 const props = defineProps<{
   prompt: TofuVerificationPrompt | null;
@@ -58,18 +59,20 @@ function onConfirm(): void {
     @confirm="onConfirm"
   >
     <div v-if="prompt" class="ht-modal-stack" data-testid="tofu-fingerprint-modal">
-      <div class="ht-alert-banner" :class="prompt.mismatch ? 'danger' : 'warning'">
+      <div class="ht-tofu-summary" :data-mismatch="prompt.mismatch ? 'true' : 'false'">
         <ShieldAlert v-if="prompt.mismatch" :size="16" />
         <Fingerprint v-else :size="16" />
-        <div>
-          <strong v-if="prompt.mismatch">
-            检测到远端主机返回的公钥指纹与已钉扎记录不一致，可能存在主机重装或中间人攻击风险！
+        <div class="ht-tofu-summary-body">
+          <strong>
+            {{
+              prompt.mismatch
+                ? operationMessage("tofuMismatchLead")
+                : operationMessage("tofuFirstLead")
+            }}
           </strong>
-          <strong v-else> 首次连接该远程 Linux 主机，尚未绑定受信任的 SSH 主机公钥指纹。 </strong>
-          <p class="ht-banner-sub">
-            请在目标主机执行
+          <p class="ht-confirm-desc">
+            {{ operationMessage("tofuVerifyCmdPrefix") }}
             <code class="ht-inline-code">ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code>
-            核对以下 SHA-256 指纹一致后再确认信任。
           </p>
         </div>
       </div>
@@ -100,20 +103,14 @@ function onConfirm(): void {
         </div>
       </div>
 
-      <div v-if="prompt.mismatch && !canManageRemote" class="ht-alert-banner danger">
-        <ShieldAlert :size="16" />
-        <span>
-          已钉扎公钥指纹变更需要
-          <code class="ht-inline-code">host.remote/manage</code> 远程主机管理权限方可更新绑定。
-        </span>
-      </div>
-      <div v-else class="ht-alert-banner info">
-        <ShieldCheck :size="16" />
-        <span>
-          确认信任后，系统将钉扎该 SHA-256 指纹至主机档案并开启严格
-          <code class="ht-inline-code">StrictHostKeyChecking=yes</code> 校验。
-        </span>
-      </div>
+      <p v-if="prompt.mismatch && !canManageRemote" class="ht-security-note is-danger">
+        <ShieldAlert :size="14" />
+        <span>{{ operationMessage("tofuManageRequiredNote") }}</span>
+      </p>
+      <p v-else class="ht-security-note">
+        <ShieldCheck :size="14" />
+        <span>{{ operationMessage("tofuStrictCheckNote") }}</span>
+      </p>
     </div>
   </FormModal>
 </template>

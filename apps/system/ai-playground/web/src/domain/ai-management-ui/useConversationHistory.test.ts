@@ -1,4 +1,8 @@
-import type { StorageBatchOperation, StorageService } from "@harbor/desktop-sdk";
+import {
+  useAppFeedback,
+  type StorageBatchOperation,
+  type StorageService,
+} from "@harbor/desktop-sdk";
 import { expect, it, vi } from "vitest";
 import {
   createStoredConversation,
@@ -36,6 +40,31 @@ function storageMock(overrides: Partial<StorageService> = {}): StorageService {
       usedBytes: 0,
     }),
     ...overrides,
+  };
+}
+
+function feedbackMock() {
+  const tip = {
+    error: vi.fn().mockResolvedValue(undefined),
+    failed: vi.fn().mockResolvedValue(undefined),
+    info: vi.fn().mockResolvedValue(undefined),
+    show: vi.fn().mockResolvedValue(undefined),
+    success: vi.fn().mockResolvedValue(undefined),
+    warning: vi.fn().mockResolvedValue(undefined),
+  };
+  const message = {
+    confirm: vi.fn(),
+    error: vi.fn(),
+    failed: vi.fn(),
+    info: vi.fn(),
+    question: vi.fn(),
+    show: vi.fn(),
+    success: vi.fn(),
+    warning: vi.fn(),
+  };
+  return {
+    controller: useAppFeedback({ tip, message }),
+    tip,
   };
 }
 
@@ -99,4 +128,26 @@ it("replaces an existing conversation with one atomic permanent chunk batch", as
     key: historyChunkKey(previous.storageId, 1),
     type: "remove",
   });
+});
+
+it("reports ephemeral storage warning and storage errors through host feedback", async () => {
+  const { controller, tip } = feedbackMock();
+  const storage = storageMock({
+    status: vi.fn().mockResolvedValue({
+      backend: "memory",
+      persistent: false,
+      quotaBytes: 1024,
+      reason: "OPFS 不可用",
+      usedBytes: 0,
+    }),
+    get: vi.fn().mockResolvedValue(null),
+  });
+  const history = useConversationHistory(storage, controller);
+
+  await history.refresh();
+  await history.refresh();
+  expect(tip.warning).toHaveBeenCalledTimes(1);
+
+  await expect(history.load(summary("missing", "2026-10-18T01:00:00Z", 1))).rejects.toThrow();
+  expect(tip.error).toHaveBeenCalledOnce();
 });

@@ -133,6 +133,7 @@ async function save() {
           modelPattern: m.modelPattern || null,
         });
       } else return;
+      void w.feedback.tip.success(t("已保存"));
       emit("saved");
       emit("close");
     });
@@ -151,6 +152,7 @@ async function save() {
     :initial-focus="mode === 'delete' ? 'cancel' : 'field'"
     :confirm-disabled="!!problem || (mode === 'settings' && !settings) || w.locked"
     :confirm-text="t(mode === 'delete' ? '确认删除' : '保存')"
+    :draft-error="error || problem"
     @cancel="emit('close')"
     @reset="reset"
     @confirm="save"
@@ -316,6 +318,5 @@ async function save() {
         </label>
       </template>
     </div>
-    <p v-if="error || problem" class="danger" role="alert">{{ error || problem }}</p>
   </FormModal>
 </template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DesktopHostPackageDetail } from "@harbor/desktop-sdk";
+import { AppLoadingState, type DesktopHostPackageDetail } from "@harbor/desktop-sdk";
 import { PackageCheck, RefreshCw, ShieldAlert, X } from "lucide-vue-next";
 import { onBeforeUnmount, onMounted } from "vue";
 import type { PackageText } from "./catalog";
@@ -83,10 +83,10 @@ onBeforeUnmount(() => {
         </header>
 
         <div class="hp-drawer-body">
-          <div v-if="loading && !detail" class="hp-empty-panel">正在读取软件包元数据与依赖树…</div>
+          <AppLoadingState v-if="loading && !detail" />
 
           <div v-else-if="detail" class="hp-detail-content">
-            <div v-if="detail.protected" class="hp-alert-banner warning">
+            <div v-if="detail.protected" class="hp-callout-card warning">
               <ShieldAlert :size="16" />
               <span>
                 {{

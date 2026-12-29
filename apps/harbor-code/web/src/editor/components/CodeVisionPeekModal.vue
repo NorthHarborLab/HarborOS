@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useAppFeedback } from "@harbor/desktop-sdk";
 import { copyTextToClipboard } from "@harbor/desktop-sdk";
 import FileIcon from "../extensions/FileIcon.vue";
 import {
@@ -48,6 +49,7 @@ export interface CodeVisionNavigateTarget {
   column: number;
 }
 
+const feedback = useAppFeedback();
 const props = defineProps<{
   request: CodeVisionPeekRequest | null;
   rootPath?: string;
@@ -95,7 +97,6 @@ const selectedIndex = ref(0);
 const fileLinesCache = shallowReactive(new Map<string, readonly string[]>());
 const pendingReads = new Map<string, Promise<readonly string[] | null>>();
 const previewLoading = ref(false);
-const previewError = ref("");
 let previewGeneration = 0;
 
 function splitRelativePath(relPath: string): { fileName: string; directory: string } {
@@ -208,12 +209,11 @@ function snippetForLocation(loc: CodeVisionLocationItem): string {
 async function ensurePreviewFileLoaded(loc: CodeVisionLocationItem | null): Promise<void> {
   const token = ++previewGeneration;
   previewLoading.value = false;
-  previewError.value = "";
   const req = locationsRequest.value;
   if (!loc || !req || fileLinesCache.has(loc.relativePath)) return;
   const read = props.readFile;
   if (!read) {
-    previewError.value = tr("未配置源码读取接口", "File reader unavailable");
+    void feedback.tip.error(tr("未配置源码读取接口", "File reader unavailable"));
     return;
   }
 
@@ -237,12 +237,11 @@ async function ensurePreviewFileLoaded(loc: CodeVisionLocationItem | null): Prom
     }
     const lines = await pending;
     if (token === previewGeneration && !lines) {
-      previewError.value = tr("二进制文件不支持源码预览", "Binary file cannot be previewed");
+      void feedback.tip.info(tr("二进制文件不支持源码预览", "Binary file cannot be previewed"));
     }
   } catch (err) {
     if (token === previewGeneration) {
-      previewError.value =
-        err instanceof Error ? err.message : tr("读取文件源码失败", "Failed to read file preview");
+      void feedback.notifyError(err, tr("读取文件源码失败", "Failed to read file preview"));
     }
   } finally {
     if (token === previewGeneration) previewLoading.value = false;
@@ -298,7 +297,7 @@ const commitPaths = computed(() => {
   );
 });
 const commitLoading = ref(false);
-const commitError = ref("");
+const commitFailed = ref(false);
 const selectedCommitFile = ref<string>(ALL_FILES_KEY);
 const copiedSha = ref(false);
 let commitGeneration = 0;
@@ -310,7 +309,7 @@ async function fetchCommitDetailForActive(): Promise<void> {
   selectedCommitFile.value = ALL_FILES_KEY;
   clearTimeout(copiedTimer);
   commitDetail.value = null;
-  commitError.value = "";
+  commitFailed.value = false;
   copiedSha.value = false;
   if (!req?.sha || !props.loadCommitDetail) {
     commitLoading.value = false;
@@ -327,10 +326,8 @@ async function fetchCommitDetailForActive(): Promise<void> {
     selectedCommitFile.value = commitPaths.value?.selected ?? ALL_FILES_KEY;
   } catch (err) {
     if (token === commitGeneration) {
-      commitError.value =
-        err instanceof Error
-          ? err.message
-          : tr("加载 Git 提交详情失败", "Failed to load commit details");
+      commitFailed.value = true;
+      void feedback.notifyError(err, tr("加载 Git 提交详情失败", "Failed to load commit details"));
     }
   } finally {
     if (token === commitGeneration) {
@@ -532,7 +529,6 @@ function clearPreview() {
   pendingReads.clear();
   fileLinesCache.clear();
   previewLoading.value = false;
-  previewError.value = "";
 }
 
 watch(
@@ -771,9 +767,6 @@ onBeforeUnmount(() => {
                   <Loader2 :size="16" class="cv-spin" />
                   <span>{{ tr("正在加载源码片段…", "Loading source context…") }}</span>
                 </div>
-                <div v-else-if="previewError" class="cv-error-state">
-                  <span>{{ previewError }}</span>
-                </div>
                 <div v-else-if="previewCodeWindow.length === 0" class="cv-empty-state">
                   {{ tr("暂无可预览源码内容", "No source preview available") }}
                 </div>
@@ -986,8 +979,7 @@ onBeforeUnmount(() => {
                   <Loader2 :size="16" class="cv-spin" />
                   <span>{{ tr("正在加载提交补丁详情…", "Loading commit diff…") }}</span>
                 </div>
-                <div v-else-if="commitError" class="cv-error-state">
-                  <span>{{ commitError }}</span>
+                <div v-else-if="commitFailed" class="cv-empty-state">
                   <button
                     type="button"
                     class="cv-btn cv-btn-ghost"
@@ -1011,7 +1003,7 @@ onBeforeUnmount(() => {
                   }}
                 </div>
                 <div v-else class="cv-diff-container">
-                  <p v-if="commitDetail?.truncated" class="cv-truncated-banner">
+                  <p v-if="commitDetail?.truncated" class="cv-truncated-note">
                     {{
                       tr(
                         "提交补丁体积较大，服务端仅返回前段差异内容。",
@@ -1620,7 +1612,7 @@ onBeforeUnmount(() => {
   background: var(--surface-muted);
 }
 
-.cv-truncated-banner {
+.cv-truncated-note {
   margin: 0;
   padding: 6px 12px;
   font-size: 12px;
@@ -1630,7 +1622,6 @@ onBeforeUnmount(() => {
 }
 
 .cv-loading-state,
-.cv-error-state,
 .cv-empty-state {
   display: flex;
   align-items: center;
@@ -1639,10 +1630,6 @@ onBeforeUnmount(() => {
   padding: 28px 16px;
   font-size: 12.5px;
   color: var(--text-muted);
-}
-
-.cv-error-state {
-  color: var(--danger);
 }
 
 @keyframes cv-spin-keyframes {

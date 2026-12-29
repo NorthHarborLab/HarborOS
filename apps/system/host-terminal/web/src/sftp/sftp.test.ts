@@ -1,5 +1,9 @@
-import { encodeAppIntent } from "@harbor/desktop-sdk";
-import { describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { encodeAppIntent, setDesktopLocale } from "@harbor/desktop-sdk";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { operationMessage } from "../operationMessages";
 import { createTerminalSftpApi } from "./api";
 import { MAX_INLINE_TEXT_BYTES } from "./definitions/constants";
 import type {
@@ -365,6 +369,10 @@ describe("remote-files helpers and business rules", () => {
     expect(clampSftpDockHeight(320, 500)).toBe(320);
   });
 
+  afterEach(() => {
+    setDesktopLocale();
+  });
+
   it("dispatches outbound local-files reveal-path intent via integrated terminal SFTP API", async () => {
     const openSpy = vi.fn().mockResolvedValue(undefined);
     const mockClient = {
@@ -380,5 +388,29 @@ describe("remote-files helpers and business rules", () => {
       intent: "reveal-path",
       path: "/home/hope/downloads",
     });
+  });
+
+  it("uses SDK EmptyState and useAppFeedback across SFTP dock, panes, and modals with bilingual messages", () => {
+    const sftpRoot = fileURLToPath(new URL(".", import.meta.url));
+    const dockVue = readFileSync(resolve(sftpRoot, "TerminalSftpDock.vue"), "utf8");
+    const remotePaneVue = readFileSync(resolve(sftpRoot, "components/RemoteFilesPane.vue"), "utf8");
+    const editorModalVue = readFileSync(
+      resolve(sftpRoot, "components/RemoteTextEditorModal.vue"),
+      "utf8",
+    );
+    const sftpCss = readFileSync(resolve(sftpRoot, "sftp.css"), "utf8");
+
+    expect(dockVue).toContain("useAppFeedback(props.client)");
+    expect(dockVue).toContain("<AppLoadingState");
+    expect(dockVue).toContain("<EmptyState");
+    expect(remotePaneVue).toContain("<EmptyState");
+    expect(remotePaneVue).toContain("remote-sftp-unsupported-state");
+    expect(editorModalVue).toContain("<EmptyState");
+    expect(sftpCss).toContain(".rf-path-code");
+
+    setDesktopLocale("zh-CN");
+    expect(operationMessage("sftpUnsupportedTitle")).toBe("该远程 SSH 主机不支持 SFTP 子系统");
+    setDesktopLocale("en-US");
+    expect(operationMessage("sftpUnsupportedTitle")).toBe("SFTP Subsystem Not Supported");
   });
 });

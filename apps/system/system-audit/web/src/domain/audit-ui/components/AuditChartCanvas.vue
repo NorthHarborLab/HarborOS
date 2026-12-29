@@ -19,6 +19,7 @@ import { init, use, type ComposeOption, type ECharts, type ECElementEvent } from
 import { CanvasRenderer } from "echarts/renderers";
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { AuditChart } from "../definitions/analytics";
+import { desktopLocale, t } from "../i18n";
 
 type ChartOption = ComposeOption<
   | BarSeriesOption
@@ -46,8 +47,10 @@ let theme: MutationObserver | undefined;
 let motion: MediaQueryList | undefined;
 
 function options(element: HTMLElement, model: AuditChart): ChartOption {
-  const styles = getComputedStyle(element);
-  const token = (name: string) => styles.getPropertyValue(name).trim();
+  const rootStyles = getComputedStyle(document.documentElement);
+  const elementStyles = getComputedStyle(element);
+  const token = (name: string) =>
+    rootStyles.getPropertyValue(name).trim() || elementStyles.getPropertyValue(name).trim();
   const accent = token("--accent");
   const soft = token("--accent-soft");
   const surface = token("--surface");
@@ -55,12 +58,19 @@ function options(element: HTMLElement, model: AuditChart): ChartOption {
   const text = token("--text");
   const muted = token("--text-muted");
   const strong = token("--text-strong");
-  const outcomes = [token("--success"), token("--danger"), token("--warning")];
+  const success = token("--success");
+  const danger = token("--danger");
+  const warning = token("--warning");
+  const outcomes = [success, danger, warning];
   const base: ChartOption = {
     animation: !motion?.matches,
     animationDuration: 180,
     animationDurationUpdate: 160,
-    textStyle: { fontFamily: styles.fontFamily, color: text, fontSize: 12 },
+    textStyle: {
+      fontFamily: rootStyles.fontFamily || elementStyles.fontFamily,
+      color: text,
+      fontSize: 12,
+    },
     tooltip: {
       triggerOn: "click",
       trigger: model.type === "trend" ? "axis" : "item",
@@ -84,10 +94,7 @@ function options(element: HTMLElement, model: AuditChart): ChartOption {
     return {
       ...base,
       legend,
-      color:
-        model.dimension === "outcome"
-          ? outcomes
-          : [accent, outcomes[0]!, outcomes[2]!, outcomes[1]!],
+      color: model.dimension === "outcome" ? outcomes : [accent, success, warning, danger],
       series: [
         {
           type: "pie",
@@ -131,13 +138,14 @@ function options(element: HTMLElement, model: AuditChart): ChartOption {
       ],
     };
   const { points } = model;
+  const outcomeNames = [t("outcome.Succeeded"), t("outcome.Failed"), t("chart.deniedShort")];
   const bars: BarSeriesOption[] = model.outcomes
     ? (["succeeded", "failed", "denied"] as const).map((key, i) => ({
         type: "bar",
-        name: ["成功", "失败", "拒绝"][i],
+        name: outcomeNames[i] ?? key,
         stack: "outcome",
         barMaxWidth: 28,
-        itemStyle: { color: outcomes[i] },
+        itemStyle: { color: outcomes[i] ?? accent },
         data: points.map((p) => p[key] ?? 0),
       }))
     : [];
@@ -167,7 +175,7 @@ function options(element: HTMLElement, model: AuditChart): ChartOption {
       ...bars,
       {
         type: "line",
-        name: "总事件",
+        name: t("chart.totalEvents"),
         symbol: "circle",
         symbolSize: 6,
         itemStyle: { color: accent },
@@ -184,6 +192,7 @@ function select(event: ECElementEvent) {
   if (typeof event.dataIndex === "number") emit("selectIndex", event.dataIndex);
 }
 watch(() => props.model, render, { flush: "post" });
+watch(desktopLocale, render, { flush: "post" });
 onMounted(() => {
   if (!host.value) return;
   chart = init(host.value);

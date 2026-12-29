@@ -1,5 +1,6 @@
-import { parseSecretData } from "./secretData";
 import type { DesktopJsonValue } from "@harbor/desktop-sdk";
+import { t } from "../i18n";
+import { parseSecretData } from "./secretData";
 import type { SecretData } from "./types";
 
 export type SecretValueType = "string" | "number" | "boolean" | "null" | "object" | "array";
@@ -61,11 +62,12 @@ function encode(node: SecretValueNode, location: string): string {
   if (node.type === "string") return JSON.stringify(node.text);
   if (node.type === "number") {
     const value = node.text.trim();
-    if (!numberPattern.test(value)) throw new Error(`${location} 不是有效的 JSON 数字`);
+    if (!numberPattern.test(value)) throw new Error(t("form.invalidNumber", { location }));
     const native = Number(value);
-    if (!Number.isFinite(native)) throw new Error(`${location} 超出可保存的数字范围`);
+    if (!Number.isFinite(native)) throw new Error(t("form.numberOutOfRange", { location }));
     const coefficient = value.split(/[eE]/, 1)[0]!.replace(/[+\-.0]/g, "");
-    if (native === 0 && coefficient !== "") throw new Error(`${location} 太接近零，无法精确保留`);
+    if (native === 0 && coefficient !== "")
+      throw new Error(t("form.numberUnderflow", { location }));
     return value;
   }
   if (node.type === "boolean") return node.boolean ? "true" : "false";
@@ -75,19 +77,20 @@ function encode(node: SecretValueNode, location: string): string {
   const keys = new Set<string>();
   return `{${node.entries
     .map((entry, index) => {
-      if (!entry.key) throw new Error(`${location} 的第 ${index + 1} 个字段名不能为空`);
+      if (!entry.key) throw new Error(t("form.emptyKey", { location, index: index + 1 }));
       if (["__proto__", "constructor"].includes(entry.key))
-        throw new Error(`${location} 不支持字段名“${entry.key}”`);
-      if (keys.has(entry.key)) throw new Error(`${location} 存在重复字段“${entry.key}”`);
+        throw new Error(t("form.forbiddenKey", { location, key: entry.key }));
+      if (keys.has(entry.key))
+        throw new Error(t("form.duplicateKey", { location, key: entry.key }));
       keys.add(entry.key);
       return `${JSON.stringify(entry.key)}:${encode(entry.value, `${location}.${entry.key}`)}`;
     })
     .join(",")}}`;
 }
 export function serializeSecretForm(root: SecretValueNode): { json: string; data: SecretData } {
-  if (root.type !== "object") throw new Error("密钥数据根节点必须是对象");
-  if (root.entries.length === 0) throw new Error("密钥至少需要一个字段");
-  const compact = encode(root, "密钥数据");
+  if (root.type !== "object") throw new Error(t("form.rootMustBeObject"));
+  if (root.entries.length === 0) throw new Error(t("form.atLeastOneField"));
+  const compact = encode(root, t("form.rootLocation"));
   const data = parseSecretData(compact);
   return { json: JSON.stringify(data, null, 2), data };
 }

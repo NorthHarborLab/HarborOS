@@ -1,26 +1,43 @@
 import { copyTextToClipboard, clipboardMessage } from "@harbor/desktop-sdk";
 import type { DesktopHostToolchain, DesktopHostRegistry } from "@harbor/desktop-sdk";
+import { t } from "./i18n";
 
-const categories: Record<string, string> = {
-  runtime: "开发运行时",
-  language: "编程语言",
-  cli: "命令行工具",
-  vcs: "版本管理",
-  package: "包管理",
-  "package-manager": "包管理",
-  tools: "开发工具",
-  ai: "AI 助手",
-  container: "容器",
-  security: "安全工具",
-  web: "Web 服务",
-  proxy: "反向代理",
-  network: "网络工具",
-};
+function categoryLabel(rawCategory: string): string {
+  switch (rawCategory.toLowerCase()) {
+    case "runtime":
+      return t("catRuntime");
+    case "language":
+      return t("catLanguage");
+    case "cli":
+      return t("catCli");
+    case "vcs":
+      return t("catVcs");
+    case "package":
+    case "package-manager":
+      return t("catPackage");
+    case "tools":
+      return t("catTools");
+    case "ai":
+      return t("catAi");
+    case "container":
+      return t("catContainer");
+    case "security":
+      return t("catSecurity");
+    case "web":
+      return t("catWeb");
+    case "proxy":
+      return t("catProxy");
+    case "network":
+      return t("catNetwork");
+    default:
+      return rawCategory || t("catOther");
+  }
+}
 
 export function toolGroups(items: DesktopHostToolchain[]) {
   const groups = new Map<string, DesktopHostToolchain[]>();
   for (const item of items) {
-    const label = categories[item.category.toLowerCase()] ?? (item.category || "其他工具");
+    const label = categoryLabel(item.category);
     const tools = groups.get(label) ?? [];
     tools.push(item);
     groups.set(label, tools);
@@ -39,7 +56,7 @@ export function registrySummary(entry: DesktopHostRegistry) {
     url.hash = "";
     return { ...entry, source: url.href };
   } catch {
-    return { ...entry, source: "地址格式无效" };
+    return { ...entry, source: t("invalidSourceUrl") };
   }
 }
 

@@ -4,6 +4,7 @@ import type {
   DesktopWidgetDefinition,
   createDesktopClient,
 } from "@harbor/desktop-sdk";
+import { t } from "./i18n";
 
 export type StoreDesktopClient = ReturnType<typeof createDesktopClient>;
 
@@ -55,6 +56,8 @@ export interface StoreCatalogPackageDto {
   hasBackend: boolean;
   publisherKeyId: string;
   signatureTrusted: boolean;
+  signatureVerified?: boolean;
+  iconUrl?: string | null;
   capabilities: string[];
   aptDependencies: AptDependencyStatusDto[];
   installedVersion: string | null;
@@ -86,8 +89,22 @@ export interface PackageSourceDto {
   lastSyncedAtMs: number | null;
   lastError: string | null;
   packageCount: number;
+  indexKeyId?: string | null;
+  indexVerified?: boolean;
+  indexExpiresAtMs?: number | null;
   createdAtMs: number;
   updatedAtMs: number;
+}
+
+export type SourcePackageIdentity = Pick<
+  StoreCatalogPackageDto,
+  "sourceId" | "appId" | "version" | "publisherKeyId" | "sha256"
+>;
+
+export interface SourceDownloadDto {
+  downloadedBytes: number;
+  totalBytes: number;
+  complete: boolean;
 }
 
 export interface AppStoreOverviewDto {
@@ -117,16 +134,20 @@ export interface PackageStoreApi {
   installUpload(input: {
     fileName: string;
     contentBase64: string;
+    allowDowngrade?: boolean;
+    expectedUpdatedAtMs: number;
     grantedCapabilities: string[];
     autoInstallAptDependencies?: boolean;
   }): Promise<InstalledAppDto>;
-  installSource(input: {
-    sourceId: string;
-    appId: string;
-    version: string;
-    grantedCapabilities: string[];
-    autoInstallAptDependencies?: boolean;
-  }): Promise<InstalledAppDto>;
+  downloadSource(identity: SourcePackageIdentity, signal: AbortSignal): Promise<SourceDownloadDto>;
+  installSource(
+    input: SourcePackageIdentity & {
+      allowDowngrade?: boolean;
+      expectedUpdatedAtMs: number;
+      grantedCapabilities: string[];
+      autoInstallAptDependencies?: boolean;
+    },
+  ): Promise<InstalledAppDto>;
   updateApp(
     appId: string,
     input: { enabled: boolean; grantedCapabilities: string[] },
@@ -135,7 +156,13 @@ export interface PackageStoreApi {
   uninstall(appId: string): Promise<void>;
   rollbackFactory(appId: string): Promise<InstalledAppDto>;
   saveSource(
-    input: { name: string; kind: "local" | "http"; url: string; enabled: boolean },
+    input: {
+      name: string;
+      kind: "local" | "http";
+      url: string;
+      enabled: boolean;
+      indexKeyId?: string | null;
+    },
     sourceId?: string,
   ): Promise<PackageSourceDto>;
   deleteSource(sourceId: string): Promise<void>;
@@ -173,13 +200,13 @@ export function fileToBase64(file: File): Promise<string> {
       const idx = result.indexOf(",");
       resolve(idx >= 0 ? result.slice(idx + 1) : result);
     };
-    reader.onerror = () => reject(new Error("读取软件包文件失败"));
+    reader.onerror = () => reject(new Error(t("readFileFailed")));
     reader.readAsDataURL(file);
   });
 }
 
-function getOptionalHostStore(client: StoreDesktopClient): PackageStoreApi | undefined {
-  const candidate = (client as unknown as { packageStore?: PackageStoreApi }).packageStore;
+function getOptionalHostStore(client: StoreDesktopClient): Partial<PackageStoreApi> | undefined {
+  const candidate = (client as unknown as { packageStore?: Partial<PackageStoreApi> }).packageStore;
   return candidate && typeof candidate.overview === "function" ? candidate : undefined;
 }
 
@@ -188,7 +215,11 @@ export function createPackageStoreApi(client: StoreDesktopClient): PackageStoreA
 
   async function request<T>(
     path: string,
-    init?: { method?: "GET" | "POST" | "PUT" | "DELETE"; body?: unknown },
+    init?: {
+      method?: "GET" | "POST" | "PUT" | "DELETE";
+      body?: unknown;
+      signal?: AbortSignal;
+    },
   ): Promise<T> {
     const method = init?.method ?? "GET";
     const serialized =
@@ -203,6 +234,7 @@ export function createPackageStoreApi(client: StoreDesktopClient): PackageStoreA
       credentials: "include",
       headers: serialized !== undefined ? { "Content-Type": "application/json" } : undefined,
       body: serialized,
+      signal: init?.signal,
     });
     if (response.status === 204) {
       return undefined as T;
@@ -216,7 +248,11 @@ export function createPackageStoreApi(client: StoreDesktopClient): PackageStoreA
 
   async function callViaBridgeOrHttp<T>(
     path: string,
-    init?: { method?: "GET" | "POST" | "PUT" | "DELETE"; body?: unknown },
+    init?: {
+      method?: "GET" | "POST" | "PUT" | "DELETE";
+      body?: unknown;
+      signal?: AbortSignal;
+    },
   ): Promise<T> {
     if (window.parent !== window && appBackend) {
       try {
@@ -224,6 +260,7 @@ export function createPackageStoreApi(client: StoreDesktopClient): PackageStoreA
           method: init?.method ?? "GET",
           path,
           body: init?.body,
+          signal: init?.signal,
         });
         if (res.status >= 400) {
           throw parseBodyError(res.bodyText, res.status);
@@ -240,11 +277,7 @@ export function createPackageStoreApi(client: StoreDesktopClient): PackageStoreA
   }
 
   const hostStore = getOptionalHostStore(client);
-  if (hostStore) {
-    return hostStore;
-  }
-
-  return {
+  const httpApi: PackageStoreApi = {
     overview: () => callViaBridgeOrHttp<AppStoreOverviewDto>("/api/system/apps/overview"),
     preflight: (contentBase64) =>
       callViaBridgeOrHttp<HpkgPreflightDto>("/api/system/apps/preflight", {
@@ -257,9 +290,17 @@ export function createPackageStoreApi(client: StoreDesktopClient): PackageStoreA
         body: {
           fileName: input.fileName,
           contentBase64: input.contentBase64,
+          allowDowngrade: input.allowDowngrade || undefined,
+          expectedUpdatedAtMs: input.expectedUpdatedAtMs,
           grantedCapabilities: input.grantedCapabilities,
           autoInstallAptDependencies: input.autoInstallAptDependencies ?? true,
         },
+      }),
+    downloadSource: (identity, signal) =>
+      callViaBridgeOrHttp<SourceDownloadDto>("/api/system/apps/download-source", {
+        method: "POST",
+        body: { ...identity, grantedCapabilities: [] },
+        signal,
       }),
     installSource: (input) =>
       callViaBridgeOrHttp<InstalledAppDto>("/api/system/apps/install-source", {
@@ -268,6 +309,10 @@ export function createPackageStoreApi(client: StoreDesktopClient): PackageStoreA
           sourceId: input.sourceId,
           appId: input.appId,
           version: input.version,
+          publisherKeyId: input.publisherKeyId,
+          sha256: input.sha256 || undefined,
+          allowDowngrade: input.allowDowngrade || undefined,
+          expectedUpdatedAtMs: input.expectedUpdatedAtMs,
           grantedCapabilities: input.grantedCapabilities,
           autoInstallAptDependencies: input.autoInstallAptDependencies ?? true,
         },
@@ -278,10 +323,13 @@ export function createPackageStoreApi(client: StoreDesktopClient): PackageStoreA
         body: input,
       }),
     controlRuntime: (appId, action) =>
-      callViaBridgeOrHttp<InstalledAppDto>(`/api/system/apps/${encodeURIComponent(appId)}/runtime`, {
-        method: "POST",
-        body: { action },
-      }),
+      callViaBridgeOrHttp<InstalledAppDto>(
+        `/api/system/apps/${encodeURIComponent(appId)}/runtime`,
+        {
+          method: "POST",
+          body: { action },
+        },
+      ),
     uninstall: (appId) =>
       callViaBridgeOrHttp<void>(`/api/system/apps/${encodeURIComponent(appId)}`, {
         method: "DELETE",
@@ -323,4 +371,50 @@ export function createPackageStoreApi(client: StoreDesktopClient): PackageStoreA
         method: "DELETE",
       }),
   };
+
+  if (hostStore) {
+    return {
+      overview: () => (hostStore.overview ? hostStore.overview() : httpApi.overview()),
+      preflight: (b64) =>
+        hostStore.preflight ? hostStore.preflight(b64) : httpApi.preflight(b64),
+      installUpload: (input) =>
+        hostStore.installUpload ? hostStore.installUpload(input) : httpApi.installUpload(input),
+      downloadSource: (identity, signal) =>
+        hostStore.downloadSource
+          ? hostStore.downloadSource(identity, signal)
+          : httpApi.downloadSource(identity, signal),
+      installSource: (input) =>
+        hostStore.installSource ? hostStore.installSource(input) : httpApi.installSource(input),
+      updateApp: (appId, input) =>
+        hostStore.updateApp ? hostStore.updateApp(appId, input) : httpApi.updateApp(appId, input),
+      controlRuntime: (appId, action) =>
+        hostStore.controlRuntime
+          ? hostStore.controlRuntime(appId, action)
+          : httpApi.controlRuntime(appId, action),
+      uninstall: (appId) =>
+        hostStore.uninstall ? hostStore.uninstall(appId) : httpApi.uninstall(appId),
+      rollbackFactory: (appId) =>
+        hostStore.rollbackFactory
+          ? hostStore.rollbackFactory(appId)
+          : httpApi.rollbackFactory(appId),
+      saveSource: (input, sourceId) =>
+        hostStore.saveSource
+          ? hostStore.saveSource(input, sourceId)
+          : httpApi.saveSource(input, sourceId),
+      deleteSource: (sourceId) =>
+        hostStore.deleteSource ? hostStore.deleteSource(sourceId) : httpApi.deleteSource(sourceId),
+      refreshSource: (sourceId) =>
+        hostStore.refreshSource
+          ? hostStore.refreshSource(sourceId)
+          : httpApi.refreshSource(sourceId),
+      trustPublisher: (input) =>
+        hostStore.trustPublisher ? hostStore.trustPublisher(input) : httpApi.trustPublisher(input),
+      deletePublisher: (keyId) =>
+        hostStore.deletePublisher
+          ? hostStore.deletePublisher(keyId)
+          : httpApi.deletePublisher(keyId),
+    };
+  }
+
+  return httpApi;
 }

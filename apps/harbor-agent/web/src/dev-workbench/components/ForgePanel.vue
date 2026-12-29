@@ -8,6 +8,7 @@ import type {
 import { computed, ref, onMounted } from "vue";
 import ForgeWrite from "./ForgeWrite.vue";
 import ForgeRecords from "./ForgeRecords.vue";
+import { agentFeedback, tFeedback } from "../agentFeedback";
 import { formatErrorMessage } from "../helpers/validationAndState";
 import { forgeKinds } from "../helpers/forge";
 const props = defineProps<{
@@ -22,8 +23,6 @@ const target = ref("");
 const selected = computed(() => repos.value.find((repo) => repo.id === target.value));
 const allow = computed(() => props.writable && !!selected.value?.writable);
 const loading = ref(false);
-const message = ref("");
-const error = ref("");
 const kind = ref<DesktopDevForgeKind>("issue");
 const records = ref<InstanceType<typeof ForgeRecords>>();
 const editing = ref<{ runId?: string }>();
@@ -35,23 +34,23 @@ async function refresh() {
   }
   if (loading.value) return;
   loading.value = true;
-  error.value = "";
   try {
     repos.value = (await props.api.forge(props.workspaceId, { kind: "targets" })).targets;
   } catch (reason) {
-    error.value = formatErrorMessage(reason, "无法获取托管仓库");
+    void agentFeedback.tip.error(formatErrorMessage(reason, tFeedback("forgeTargetsFailed")));
   } finally {
     loading.value = false;
   }
 }
 function published(number: string) {
-  message.value = forgeKinds[kind.value] + " #" + number + " 已提交。平台状态更新可能延迟。";
+  void agentFeedback.tip.success(
+    tFeedback("forgePublished", { kind: forgeKinds[kind.value], number }),
+  );
   editing.value = undefined;
   revision.value++;
 }
 function change() {
   editing.value = undefined;
-  message.value = "";
 }
 onMounted(refresh);
 </script>
@@ -73,9 +72,7 @@ onMounted(refresh);
       </button>
       <span v-if="selected && !allow" class="dw-muted">只读</span>
     </div>
-    <p v-if="message" role="status">{{ message }}</p>
-    <p v-if="error" role="alert" class="dw-field-error">{{ error }}</p>
-    <p v-else-if="loading" role="status">正在读取项目绑定…</p>
+    <p v-if="loading" role="status">正在读取项目绑定…</p>
     <p v-else-if="!repos.length" class="dw-muted">
       项目未绑定托管仓库，请管理员在 DevAgent 中配置项目、所有者和专用仓库凭据。
     </p>

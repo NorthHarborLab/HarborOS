@@ -1,14 +1,19 @@
 <script setup lang="ts">
 import ExtensionPanel from "@harbor/dev-editor/extensions";
-import type { DesktopDevTask, DesktopDevSession } from "@harbor/desktop-sdk";
+import {
+  AppLoadingOverlay,
+  AppPageTransition,
+  type DesktopDevTask,
+  type DesktopDevSession,
+  type DesktopNotification,
+} from "@harbor/desktop-sdk";
 import { useProjectTeam } from "./useProjectTeam";
 import { findTaskNotification, openTaskNotification } from "./helpers/taskNotifications";
 import { formatErrorMessage } from "./helpers/validationAndState";
-import type { DesktopNotification } from "@harbor/desktop-sdk";
 import { knowledgeSize } from "./helpers/knowledge";
 import { attachmentSize } from "./helpers/attachments";
-import FeedbackToast from "@harbor/desktop-sdk/ui/FeedbackToast.vue";
 import { useWindowSettings } from "@harbor/desktop-sdk/ui/useWindowSettings";
+import { tFeedback } from "./agentFeedback";
 import DevMaintenanceModal from "./components/DevMaintenanceModal.vue";
 import {
   X,
@@ -58,7 +63,6 @@ import BrowserReportModal from "./components/BrowserReportModal.vue";
 import AgentConversationPane from "./components/AgentConversationPane.vue";
 import BranchCreateModal from "@harbor/dev-editor/git-branch";
 import CommitDetailModal from "./components/CommitDetailModal.vue";
-import ConfirmActionModal from "./components/ConfirmActionModal.vue";
 import DiffReviewModal from "./components/DiffReviewModal.vue";
 import SideChat from "./components/SideChat.vue";
 import { useSideChat } from "./useSideChat";
@@ -114,7 +118,12 @@ const dockViews = reactive([
     initial: true,
     testId: "toggle-left-pane",
   },
-  { id: "sessions", label: tAgent("会话", "Sessions"), icon: MessageSquareText, edge: "left" as const },
+  {
+    id: "sessions",
+    label: tAgent("会话", "Sessions"),
+    icon: MessageSquareText,
+    edge: "left" as const,
+  },
   { id: "files", label: tAgent("资源管理器", "Explorer"), icon: Files, edge: "left" as const },
   {
     id: "git",
@@ -124,7 +133,13 @@ const dockViews = reactive([
     initial: true,
     testId: "toggle-right-pane",
   },
-  { id: "extensions", label: tAgent("扩展", "Extensions"), icon: Blocks, edge: "left" as const, keep: true },
+  {
+    id: "extensions",
+    label: tAgent("扩展", "Extensions"),
+    icon: Blocks,
+    edge: "left" as const,
+    keep: true,
+  },
   { id: "gitLog", label: tAgent("Git 日志", "Git Log"), icon: GitBranch, edge: "bottom" as const },
   { id: "artifacts", label: tAgent("会话产物", "Artifacts"), icon: Boxes, edge: "right" as const },
   { id: "side", label: tAgent("侧聊", "Side Chat"), icon: MessagesSquare, edge: "right" as const },
@@ -161,7 +176,13 @@ const dockViews = reactive([
     testId: "share-center",
     transient: true,
   },
-  { id: "forge", label: tAgent("代码托管", "Forge"), icon: NotebookTabs, edge: "bottom" as const, transient: true },
+  {
+    id: "forge",
+    label: tAgent("代码托管", "Forge"),
+    icon: NotebookTabs,
+    edge: "bottom" as const,
+    transient: true,
+  },
 ]);
 const dockViewLabels: Record<string, [string, string]> = {
   projects: ["项目与工作区", "Projects & Workspaces"],
@@ -243,7 +264,7 @@ watch(terminalVisible, async (visible) => {
   } catch {
     if (load !== terminalLoad) return;
     closeTerminal();
-    wb.toast.feedback("error").value = "无法加载本地终端组件，请重试";
+    void wb.feedback.tip.error(tFeedback("terminalLoadFailed"));
   }
 });
 watch(
@@ -256,7 +277,7 @@ const editorReceiver = computed(() =>
   editingModel(wb.composerParams.value, wb.discovery.catalog.value, wb.canCustom.value),
 );
 function editApplied() {
-  wb.toast.feedback("success").value = "已应用编辑建议，尚未保存。Ctrl+Z 可撤销";
+  void wb.feedback.tip.success(tFeedback("editApplied"));
 }
 const dirtyEditor = ref(false);
 const CheckpointDialog = defineAsyncComponent(() => import("./components/CheckpointDialog.vue"));
@@ -374,7 +395,7 @@ async function openPending() {
         if (item) await visitNotification(item);
       } catch (error) {
         if (!stopped)
-          wb.toast.feedback("error").value = formatErrorMessage(error, "无法打开任务通知");
+          void wb.feedback.tip.error(formatErrorMessage(error, tFeedback("taskNoticeOpenFailed")));
       }
     }
   } finally {
@@ -401,13 +422,13 @@ async function checkoutBranch(name: string) {
   const id = wb.activeWorkspaceId.value;
   if (!id || gitBusy.value || !wb.canWriteGit.value) return;
   if (dirtyEditor.value) {
-    wb.toast.feedback("error").value = "请先保存编辑器中的修改";
+    void wb.feedback.tip.error(tFeedback("saveEditorFirst"));
     return;
   }
   try {
     if (
       !(await confirmGitAction(
-        wb.client.message,
+        wb.feedback.message,
         "切换本地分支",
         "确认检出分支「" + name + "」？",
         "检出",
@@ -417,48 +438,67 @@ async function checkoutBranch(name: string) {
     if (id !== wb.activeWorkspaceId.value || dirtyEditor.value || gitBusy.value) return;
     await wb.checkoutExistingBranch(name);
   } catch (e) {
-    wb.toast.feedback("error").value = formatErrorMessage(e, "无法确认分支切换");
+    void wb.feedback.tip.error(formatErrorMessage(e, tFeedback("branchSwitchConfirmFailed")));
   }
 }
-function gitWarning<T extends object>(
+function watchConfirmation<T extends object>(
   target: { value: T | null },
   describe: (item: T) => [string, string, string],
   execute: () => Promise<void>,
 ) {
   watch(
     () => target.value,
-    async (item) => {
+    async (item, _, onCleanup) => {
       if (!item) return;
+      let active = true;
+      onCleanup(() => {
+        active = false;
+      });
       const workspace = wb.activeWorkspaceId.value;
       const project = wb.activeProjectId.value;
       try {
-        const allowed = await confirmGitAction(wb.client.message, ...describe(item), true);
+        const [title, content, label] = describe(item);
+        const answer = await wb.feedback.message.confirm({
+          type: "warning",
+          title,
+          content,
+          buttons: [
+            {
+              id: "cancel",
+              label: tAgent("取消", "Cancel"),
+              variant: "secondary",
+              autofocus: true,
+            },
+            { id: "apply", label, variant: "danger" },
+          ],
+        });
         if (
-          allowed &&
+          active &&
+          answer.buttonId === "apply" &&
           target.value === item &&
           workspace === wb.activeWorkspaceId.value &&
           project === wb.activeProjectId.value
         )
           await execute();
       } catch (e) {
-        wb.toast.feedback("error").value = formatErrorMessage(e, "无法确认 Git 操作");
+        void wb.feedback.notifyError(e, tAgent("操作确认失败", "Could not confirm the action"));
       } finally {
         if (target.value === item) target.value = null;
       }
     },
   );
 }
-gitWarning(
+watchConfirmation(
   wb.discardTarget,
   (item) => [item.title, item.description, "确认放弃"],
   wb.confirmDiscard,
 );
-gitWarning(
+watchConfirmation(
   wb.droppingStash,
   (item) => ["丢弃暂存记录", "永久删除暂存记录「" + item.stashRef + "」？此操作无法撤销。", "丢弃"],
   wb.confirmDropStash,
 );
-gitWarning(
+watchConfirmation(
   wb.deletingRemote,
   (item) => [
     "删除远程仓库配置",
@@ -466,6 +506,42 @@ gitWarning(
     "删除配置",
   ],
   wb.confirmDeleteRemote,
+);
+watchConfirmation(
+  wb.compactTarget,
+  ({ title }) => [
+    tAgent("压缩会话上下文", "Compact session context"),
+    tAgent(
+      `确认压缩「${title}」？引擎可能消耗模型额度并用摘要替换上下文，细节可能丢失。工作台会保留已记录的对话和工作区文件。`,
+      `Compact “${title}”? This may use model credits and replace context with a summary that omits details. Recorded conversations and workspace files will be kept.`,
+    ),
+    tAgent("确认压缩", "Compact"),
+  ],
+  wb.confirmCompaction,
+);
+watchConfirmation(
+  wb.deletingProject,
+  ({ name }) => [
+    tAgent("移除研发项目登记", "Remove project registration"),
+    tAgent(
+      `确认移除研发项目「${name}」？共享目录将从 Harbor Code 和 Harbor Agent 的工作区列表中移除，主仓库文件会保留。请先停止活动会话并移除并行工作树。`,
+      `Remove “${name}” from the workspace lists in Harbor Code and Harbor Agent? Files in the main repository will be kept. Stop active sessions and remove parallel worktrees first.`,
+    ),
+    tAgent("确认移除", "Remove"),
+  ],
+  handleConfirmDeleteProject,
+);
+watchConfirmation(
+  wb.deletingWorkspace,
+  ({ name, branchName }) => [
+    tAgent("移除并行 Git Worktree", "Remove parallel Git worktree"),
+    tAgent(
+      `确认移除并行工作区「${name}」（分支 ${branchName}）并清理其隔离工作树目录？`,
+      `Remove workspace “${name}” on branch ${branchName} and delete its isolated worktree directory?`,
+    ),
+    tAgent("移除 Worktree", "Remove worktree"),
+  ],
+  wb.confirmDeleteWorkspace,
 );
 function refreshRepository() {
   gitRevision.value++;
@@ -479,7 +555,7 @@ function gitSynced(result: DesktopDevGitSyncResult) {
   wb.applyGitStatusSnapshot(result.status, id);
   if (result.operation === "pull" && !dirtyEditor.value) editorVersion.value++;
   if (result.operation === "push" && result.status.upstream) wb.pushSetUpstream.value = false;
-  wb.toast.feedback("success").value = result.summary || "同步完成";
+  void wb.feedback.tip.success(result.summary || tFeedback("gitSyncCompleted"));
   gitRevision.value++;
   if (wb.rightActiveTab.value === "branches") void wb.refreshGitBranches(true);
   if (wb.rightActiveTab.value === "history") void wb.refreshGitLog(true);
@@ -496,7 +572,7 @@ function gitBranchDone(result: DesktopDevGitBranchOperationResult) {
   ) {
     editorVersion.value++;
   }
-  wb.toast.feedback("success").value = result.summary || "分支操作已完成";
+  void wb.feedback.tip.success(result.summary || tFeedback("gitBranchCompleted"));
   gitRevision.value++;
   void wb.refreshGitBranches(true);
   if (wb.rightActiveTab.value === "history") void wb.refreshGitLog(true);
@@ -584,7 +660,7 @@ function revealDebug({ path, line }: Pick<DebugReveal, "path" | "line">) {
 }
 function updateDraft(text: string) {
   wb.promptDraft.value = text;
-  wb.toast.feedback("success").value = "选区已加入草稿，尚未发送";
+  void wb.feedback.tip.success(tFeedback("selectionAddedToDraft"));
 }
 
 const projectDirectoryRef = ref<{ reload(): Promise<void> }>();
@@ -693,9 +769,9 @@ onBeforeUnmount(() => {
       @done="gitSynced"
       @branch-done="gitBranchDone"
       @refresh="refreshRepository"
-      @error="wb.toast.feedback('error').value = $event"
+      @error="wb.feedback.tip.error($event)"
     />
-    <FeedbackToast :notice="wb.toast.notice.value" @dismiss="wb.toast.dismiss" />
+    <AppLoadingOverlay :visible="wb.loading.visible.value" :text="wb.loading.text.value" />
 
     <template v-if="wb.ready.value && wb.canRead.value">
       <!-- 紧凑 42px 顶部上下文栏（零重复大 h1 横幅 + 跨应用 Intent 双向联动） -->
@@ -865,37 +941,39 @@ onBeforeUnmount(() => {
             class="dw-session-link"
             @click="dock.show('sessions')"
           >
-            <MessageSquareText :size="16" />{{
-              tAgent("浏览会话", "Browse Sessions")
-            }} ({{ wb.sessions.value.length }})
+            <MessageSquareText :size="16" />{{ tAgent("浏览会话", "Browse Sessions") }} ({{
+              wb.sessions.value.length
+            }})
           </button>
         </template>
         <template #extensions><ExtensionPanel /></template>
         <template #files
-          ><FileNavigator
-            v-if="editorTarget"
-            :key="editorTarget.key"
-            :root="editorTarget.root"
-            :reader="wb.client.devEditor"
-            v-model:preferences="dock.layout.value.explorer"
-            :changes="wb.gitStatus.value?.files ?? []"
-            @refresh="wb.refreshGitStatus(true)"
-            @open="wb.openInCodeStudio($event)"
-        /></template>
+          ><AppPageTransition :page-key="editorTarget?.key ?? 'none'"
+            ><FileNavigator
+              v-if="editorTarget"
+              :key="editorTarget.key"
+              :root="editorTarget.root"
+              :reader="wb.client.devEditor"
+              v-model:preferences="dock.layout.value.explorer"
+              :changes="wb.gitStatus.value?.files ?? []"
+              @refresh="wb.refreshGitStatus(true)"
+              @open="wb.openInCodeStudio($event)" /></AppPageTransition
+        ></template>
         <template #sessions
-          ><SessionNavigator
-            :active-workspace-id="wb.activeWorkspaceId.value"
-            :can-execute-session="wb.canExecuteSession.value"
-            :sessions="wb.sessions.value"
-            :library-api="wb.client.devWorkbench"
-            @session-changed="wb.applyOrganization"
-            @reload-sessions="wb.refreshSessions(false)"
-            :active-session-id="wb.activeSessionId.value"
-            :session-read-denied="wb.sessionReadDenied.value"
-            @select-session="wb.selectSession"
-            @new-session="wb.startNewSessionDraft()"
-            @open-history="wb.historyOpen.value = true"
-          />
+          ><AppPageTransition :page-key="wb.activeWorkspaceId.value ?? 'none'"
+            ><SessionNavigator
+              :active-workspace-id="wb.activeWorkspaceId.value"
+              :can-execute-session="wb.canExecuteSession.value"
+              :sessions="wb.sessions.value"
+              :library-api="wb.client.devWorkbench"
+              @session-changed="wb.applyOrganization"
+              @reload-sessions="wb.refreshSessions(false)"
+              :active-session-id="wb.activeSessionId.value"
+              :session-read-denied="wb.sessionReadDenied.value"
+              @select-session="wb.selectSession"
+              @new-session="wb.startNewSessionDraft()"
+              @open-history="wb.historyOpen.value = true"
+          /></AppPageTransition>
         </template>
         <template #editor>
           <p v-if="!editorTarget" class="hw-note">
@@ -926,89 +1004,92 @@ onBeforeUnmount(() => {
             @draft="updateDraft"
           /> </template
         ><template #default
-          ><AgentConversationPane
-            @locate-native="locateArtifact"
-            :project="wb.activeProject.value"
-            :workspace="wb.activeWorkspace.value"
-            :session="wb.activeSession.value"
-            :blocks="wb.coalescedBlocks.value"
-            :message-target="wb.messageTarget.value"
-            :loading="wb.sessionLoading.value"
-            :running="wb.sessionRunning.value"
-            :waiting-approval="wb.waitingApproval.value"
-            :can-execute-session="wb.canExecuteSession.value"
-            :can-approve-current="wb.canApproveCurrent.value"
-            :sending-turn="wb.sendingTurn.value"
-            :interrupting="wb.interrupting.value"
-            :approving="wb.approving.value"
-            :prompt-draft="wb.promptDraft.value"
-            :attachments="wb.attachments.value"
-            :can-media="wb.canMedia.value"
-            :document-access-epoch="wb.documentAccessEpoch.value"
-            :document-api="
-              wb.canQuote.value && wb.windowVisible.value && wb.canWorkspaceTools.value
-                ? wb.client.devWorkbench
-                : undefined
-            "
-            :attachment-api="wb.canQuote.value ? wb.client.devWorkbench : undefined"
-            @update:attachments="wb.attachments.value = $event"
-            :quote-api="wb.canQuote.value ? wb.client.devWorkbench : undefined"
-            :handoff-api="wb.canQuote.value ? wb.cliWorkbenchApi : undefined"
-            :submit-segment="wb.submitSegment"
-            @handoff="wb.stageHandoff"
-            :sessions="wb.sessions.value"
-            :can-list-hooks="wb.canListHooks.value"
-            :can-list-agy-hooks="wb.canListAgyHooks.value"
-            :can-manage-extensions="wb.canManageExtensions.value"
-            :can-install-extensions="wb.canInstallExtensions.value"
-            :extension-api="
-              wb.canListExtensions.value && wb.windowVisible.value ? wb.cliWorkbenchApi : undefined
-            "
-            :knowledge-api="wb.canKnowledge.value ? wb.client.devWorkbench : undefined"
-            :knowledge="wb.knowledge.value"
-            @update:knowledge="wb.knowledge.value = $event"
-            :quotes="wb.quotes.value"
-            @update:quotes="wb.quotes.value = $event"
-            :sources="wb.sources.value"
-            :source-api="wb.canReference.value ? wb.client.devWorkbench : undefined"
-            @update:sources="wb.sources.value = $event"
-            :composer-params="wb.composerParams.value"
-            :mcp-api="wb.canMcp.value ? wb.client.devWorkbench : undefined"
-            v-model:mcp-tool="wb.mcpTool.value"
-            :can-use-browser="wb.canUseBrowser.value"
-            v-model:browser-enabled="wb.browserEnabled.value"
-            @approve-browser="wb.approveBrowser"
-            :can-workspace-tools="wb.canWorkspaceTools.value"
-            :task-api="wb.canWorkspaceTools.value ? wb.client.devWorkbench : undefined"
-            :edit-api="wb.canWorkspaceEdit.value ? wb.client.devWorkbench : undefined"
-            :can-custom="wb.canCustom.value"
-            :catalog="wb.discovery.catalog.value"
-            :catalog-issue="wb.discovery.issue.value"
-            :catalog-loading="wb.discovery.loading.value"
-            @refresh-catalog="wb.discovery.refresh"
-            @update:prompt-draft="wb.promptDraft.value = $event"
-            @update:composer-params="wb.composerParams.value = $event"
-            :answering="wb.answering.value"
-            @answer="wb.answerInput"
-            @steer="wb.steerTurn"
-            @compact="wb.requestCompaction"
-            :workflow-api="wb.canWorkflow.value ? wb.client.devWorkbench : undefined"
-            @workflow-sent="wb.onDispatched"
-            :goal="wb.canGoal.value ? wb.goal : undefined"
-            :queue="wb.queue.current.value"
-            :queue-automatic="wb.queue.automatic.value"
-            :queue-busy="wb.queue.busy.value"
-            :queue-issue="wb.queue.issue.value"
-            @queue-edit="wb.queue.edit"
-            @queue-refresh="wb.queue.reload"
-            @enqueue="wb.sendPrompt(true)"
-            @send="wb.sendPrompt()"
-            @interrupt="wb.interruptCurrentTurn"
-            @approve="wb.submitApproval"
-            @switch-engine-new-session="wb.startNewSessionDraft($event)"
-            @open-cli-settings="wb.openInAiSettingsCli($event)"
-            @copy-code="wb.copyText($event, '代码片段')"
-          /> </template
+          ><AppPageTransition :page-key="wb.activeWorkspaceId.value ?? 'none'" direction="fade"
+            ><AgentConversationPane
+              @locate-native="locateArtifact"
+              :project="wb.activeProject.value"
+              :workspace="wb.activeWorkspace.value"
+              :session="wb.activeSession.value"
+              :blocks="wb.coalescedBlocks.value"
+              :message-target="wb.messageTarget.value"
+              :loading="wb.sessionLoading.value"
+              :running="wb.sessionRunning.value"
+              :waiting-approval="wb.waitingApproval.value"
+              :can-execute-session="wb.canExecuteSession.value"
+              :can-approve-current="wb.canApproveCurrent.value"
+              :sending-turn="wb.sendingTurn.value"
+              :interrupting="wb.interrupting.value"
+              :approving="wb.approving.value"
+              :prompt-draft="wb.promptDraft.value"
+              :attachments="wb.attachments.value"
+              :can-media="wb.canMedia.value"
+              :document-access-epoch="wb.documentAccessEpoch.value"
+              :document-api="
+                wb.canQuote.value && wb.windowVisible.value && wb.canWorkspaceTools.value
+                  ? wb.client.devWorkbench
+                  : undefined
+              "
+              :attachment-api="wb.canQuote.value ? wb.client.devWorkbench : undefined"
+              @update:attachments="wb.attachments.value = $event"
+              :quote-api="wb.canQuote.value ? wb.client.devWorkbench : undefined"
+              :handoff-api="wb.canQuote.value ? wb.cliWorkbenchApi : undefined"
+              :submit-segment="wb.submitSegment"
+              @handoff="wb.stageHandoff"
+              :sessions="wb.sessions.value"
+              :can-list-hooks="wb.canListHooks.value"
+              :can-list-agy-hooks="wb.canListAgyHooks.value"
+              :can-manage-extensions="wb.canManageExtensions.value"
+              :can-install-extensions="wb.canInstallExtensions.value"
+              :extension-api="
+                wb.canListExtensions.value && wb.windowVisible.value
+                  ? wb.cliWorkbenchApi
+                  : undefined
+              "
+              :knowledge-api="wb.canKnowledge.value ? wb.client.devWorkbench : undefined"
+              :knowledge="wb.knowledge.value"
+              @update:knowledge="wb.knowledge.value = $event"
+              :quotes="wb.quotes.value"
+              @update:quotes="wb.quotes.value = $event"
+              :sources="wb.sources.value"
+              :source-api="wb.canReference.value ? wb.client.devWorkbench : undefined"
+              @update:sources="wb.sources.value = $event"
+              :composer-params="wb.composerParams.value"
+              :mcp-api="wb.canMcp.value ? wb.client.devWorkbench : undefined"
+              v-model:mcp-tool="wb.mcpTool.value"
+              :can-use-browser="wb.canUseBrowser.value"
+              v-model:browser-enabled="wb.browserEnabled.value"
+              @approve-browser="wb.approveBrowser"
+              :can-workspace-tools="wb.canWorkspaceTools.value"
+              :task-api="wb.canWorkspaceTools.value ? wb.client.devWorkbench : undefined"
+              :edit-api="wb.canWorkspaceEdit.value ? wb.client.devWorkbench : undefined"
+              :can-custom="wb.canCustom.value"
+              :catalog="wb.discovery.catalog.value"
+              :catalog-issue="wb.discovery.issue.value"
+              :catalog-loading="wb.discovery.loading.value"
+              @refresh-catalog="wb.discovery.refresh"
+              @update:prompt-draft="wb.promptDraft.value = $event"
+              @update:composer-params="wb.composerParams.value = $event"
+              :answering="wb.answering.value"
+              @answer="wb.answerInput"
+              @steer="wb.steerTurn"
+              @compact="wb.requestCompaction"
+              :workflow-api="wb.canWorkflow.value ? wb.client.devWorkbench : undefined"
+              @workflow-sent="wb.onDispatched"
+              :goal="wb.canGoal.value ? wb.goal : undefined"
+              :queue="wb.queue.current.value"
+              :queue-automatic="wb.queue.automatic.value"
+              :queue-busy="wb.queue.busy.value"
+              :queue-issue="wb.queue.issue.value"
+              @queue-edit="wb.queue.edit"
+              @queue-refresh="wb.queue.reload"
+              @enqueue="wb.sendPrompt(true)"
+              @send="wb.sendPrompt()"
+              @interrupt="wb.interruptCurrentTurn"
+              @approve="wb.submitApproval"
+              @switch-engine-new-session="wb.startNewSessionDraft($event)"
+              @open-cli-settings="wb.openInAiSettingsCli($event)"
+              @copy-code="wb.copyText($event, '代码片段')"
+          /></AppPageTransition> </template
         ><template #side>
           <SideChat
             v-if="wb.canQuote.value && wb.activeWorkspaceId.value"
@@ -1046,30 +1127,32 @@ onBeforeUnmount(() => {
           </div>
         </template>
         <template #artifacts>
-          <SessionArtifacts
-            :review-api="ownerReviewApi"
-            :session-id="wb.activeSessionId.value!"
-            :draft="wb.promptDraft.value"
-            :can-review="
-              wb.canQuote.value && !wb.activeSession.value?.archived && !wb.sendingTurn.value
-            "
-            :running="wb.sessionRunning.value || wb.sessionLoading.value"
-            @feedback="
-              wb.promptDraft.value = $event;
-              wb.toast.feedback('success').value = '审阅意见已追加到草稿，尚未发送';
-            "
-            v-if="!wb.sessionReadDenied.value && wb.activeSessionId.value"
-            :key="wb.activeSessionId.value"
-            :blocks="wb.coalescedBlocks.value"
-            :workspace-id="wb.activeWorkspaceId.value || undefined"
-            :api="wb.canQuote.value && wb.canReference.value ? wb.client.devWorkbench : undefined"
-            @editor="wb.openInCodeStudio($event)"
-            @locate="locateArtifact"
-            @copy="wb.copyText($event, '产物内容')"
-          />
-          <div v-else class="dw-pane-empty">
-            {{ tAgent("请选择有读取权限的会话", "Select a readable session") }}
-          </div>
+          <AppPageTransition :page-key="wb.activeSessionId.value ?? 'none'">
+            <SessionArtifacts
+              :review-api="ownerReviewApi"
+              :session-id="wb.activeSessionId.value!"
+              :draft="wb.promptDraft.value"
+              :can-review="
+                wb.canQuote.value && !wb.activeSession.value?.archived && !wb.sendingTurn.value
+              "
+              :running="wb.sessionRunning.value || wb.sessionLoading.value"
+              @feedback="
+                wb.promptDraft.value = $event;
+                void wb.feedback.tip.success(tFeedback('reviewAddedToDraft'));
+              "
+              v-if="!wb.sessionReadDenied.value && wb.activeSessionId.value"
+              :key="wb.activeSessionId.value"
+              :blocks="wb.coalescedBlocks.value"
+              :workspace-id="wb.activeWorkspaceId.value || undefined"
+              :api="wb.canQuote.value && wb.canReference.value ? wb.client.devWorkbench : undefined"
+              @editor="wb.openInCodeStudio($event)"
+              @locate="locateArtifact"
+              @copy="wb.copyText($event, '产物内容')"
+            />
+            <div v-else class="dw-pane-empty">
+              {{ tAgent("请选择有读取权限的会话", "Select a readable session") }}
+            </div>
+          </AppPageTransition>
         </template>
         <template v-if="review" #review>
           <template v-if="review === 'working'">
@@ -1354,16 +1437,6 @@ onBeforeUnmount(() => {
       @connected="wb.openLinkedSession"
       @cancel="wb.historyOpen.value = false"
     />
-    <ConfirmActionModal
-      v-if="wb.compactTarget.value"
-      :open="true"
-      title="压缩会话上下文"
-      :description="`确认压缩「${wb.compactTarget.value.title}」？引擎可能消耗模型额度并用摘要替换上下文，细节可能丢失。工作台会保留已记录的对话和工作区文件。`"
-      confirm-text="确认压缩"
-      :busy="wb.sendingTurn.value"
-      @cancel="wb.compactTarget.value = undefined"
-      @confirm="wb.confirmCompaction"
-    />
     <ProjectDirectoryModal
       ref="projectDirectoryRef"
       :open="wb.projectDirectoryOpen.value"
@@ -1442,28 +1515,6 @@ onBeforeUnmount(() => {
       @edit-file="handleEditFileFromCommitDetail"
     />
 
-    <!-- 删除研发项目二次确认 FormModal -->
-    <ConfirmActionModal
-      :open="Boolean(wb.deletingProject.value)"
-      title="移除研发项目登记"
-      :description="`确认移除研发项目「${wb.deletingProject.value?.name ?? ''}」？共享目录将从 Harbor Code 和 Harbor Agent 的工作区列表中移除，主仓库文件会保留。请先停止活动会话并移除并行工作树。`"
-      confirm-text="确认移除"
-      :busy="wb.projectSaving.value"
-      @cancel="wb.deletingProject.value = null"
-      @confirm="handleConfirmDeleteProject"
-    />
-
-    <!-- 移除非主 Worktree 二次确认 FormModal -->
-    <ConfirmActionModal
-      :open="Boolean(wb.deletingWorkspace.value)"
-      title="移除并行 Git Worktree"
-      :description="`确认移除并行工作区「${wb.deletingWorkspace.value?.name ?? ''}」（分支 ${wb.deletingWorkspace.value?.branchName ?? ''}）并清理其隔离工作树目录？`"
-      confirm-text="移除 Worktree"
-      :busy="wb.workspaceSaving.value"
-      @cancel="wb.deletingWorkspace.value = null"
-      @confirm="wb.confirmDeleteWorkspace"
-    />
-
     <!-- 放大 Unified Diff 审阅弹窗 FormModal -->
     <DiffReviewModal
       :open="wb.diffModalOpen.value"
@@ -1485,7 +1536,7 @@ onBeforeUnmount(() => {
       @restore-default="restoreDefaultDockLayout"
       @clear-workspace-settings="clearDockSettings"
       @close="maintenanceOpen = false"
-      @saved="wb.toast.feedback('success').value = $event"
+      @saved="wb.feedback.tip.success($event)"
     />
   </main>
 </template>

@@ -22,6 +22,7 @@ import { ref, computed, onMounted, onBeforeUnmount, shallowRef } from "vue";
 import { saveDownload } from "../helpers/attachments";
 import { browserLogEntry, browserPoint, verifyLiveStep } from "../helpers/browserLive";
 import { stepLabels } from "../helpers/browserPreview";
+import { agentFeedback, tFeedback } from "../agentFeedback";
 import { useBrowserRecording } from "../useBrowserRecording";
 const props = defineProps<{
   api: Pick<DesktopDevWorkbench, "liveBrowser">;
@@ -38,10 +39,9 @@ const hidden = ref(false),
   acting = ref(false),
   playing = ref(false),
   ready = ref(false);
-const text = ref(""),
-  hint = ref("");
+const text = ref("");
 const pins = ref<{ x: number; y: number }[]>([]);
-const { recording, available, notice, start, save, discard } = useBrowserRecording();
+const { recording, available, start, save, discard } = useBrowserRecording();
 const trace: ReturnType<typeof browserLogEntry>[] = [];
 const seconds = ref(180);
 const since = performance.now();
@@ -154,7 +154,9 @@ async function send(action: DesktopDevLiveAction) {
           result.frame.rejected,
         ),
       );
-      hint.value = result.frame.rejected ? "请先点击普通文本框。密码和验证码输入框不可填写。" : "";
+      if (result.frame.rejected) {
+        void agentFeedback.tip.warning(tFeedback("browserFillRejected"));
+      }
     }
     if (!next.value) playing.value = false;
     if (action.kind === "resume" && !document.hidden) hidden.value = false;
@@ -172,7 +174,6 @@ function hide() {
   hidden.value = true;
   playing.value = false;
   mode.value = "view";
-  hint.value = "";
   clear();
 }
 function pause() {
@@ -206,7 +207,6 @@ function changeMode(value: "view" | "control" | "pin") {
   mode.value = mode.value === value ? "view" : value;
   text.value = "";
   pins.value = [];
-  hint.value = "";
   draw();
   schedule();
 }
@@ -451,7 +451,6 @@ onBeforeUnmount(() => {
         <p class="dw-modal-lead">
           手动操作也会影响页面。输入控件已遮挡，其他内容可能含敏感信息。暂停或关闭会丢弃未保存的录像。
         </p>
-        <span v-if="hint || notice" role="status">{{ hint || notice }}</span>
       </template>
     </div>
     <template #footer-actions

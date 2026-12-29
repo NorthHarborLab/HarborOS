@@ -103,7 +103,6 @@ import {
   clampBounds,
   createWindow,
   maximizeWindow,
-  parseCatalog,
   parseConfig,
   TASKBAR_HEIGHT,
 } from "@desktop/core";
@@ -148,7 +147,7 @@ import { canUseModulePermission, notificationModuleId } from "./moduleAccess";
 import { canUseProfile, createProfileBridge } from "../profile/bridge";
 import { loadGridExportFields } from "./gridExportPolicy";
 import { useDesktopTheme } from "../preferences/useDesktopTheme";
-import { isBuiltin, withBuiltins } from "../builtins/registry";
+import { isBuiltin, parseDesktopApps, withBuiltins } from "../builtins/registry";
 import { createEnumDictionariesBridge } from "./enumDictionaries";
 
 interface Runtime {
@@ -366,7 +365,12 @@ export function useDesktop() {
       (preferredLocale === "zh-CN" || preferredLocale === "en-US") && !/[?&]locale=/.test(baseUrl)
         ? `${baseUrl}${baseUrl.includes("?") ? "&" : "?"}locale=${encodeURIComponent(preferredLocale)}`
         : baseUrl;
-    return parseCatalog(await request(catalogUrl, { signal }), config.value, location.origin);
+    return parseDesktopApps(
+      await request(catalogUrl, { signal }),
+      config.value,
+      location.origin,
+      auth.permissions,
+    );
   }
   // Ready sends initial visibility. Only subsequent minimization changes need an event.
   watch(
@@ -670,12 +674,12 @@ export function useDesktop() {
       const [catalog, prefs] = await Promise.all([
         readCatalog(refreshController.signal).catch((reason) => {
           if (current(expected)) message(reason);
-          return [];
+          return withBuiltins([]);
         }),
         getPreferences(),
       ]);
       if (!current(expected) || !auth.user) return;
-      apps.value = withBuiltins(catalog);
+      apps.value = catalog;
       preferences.value = prefs;
       setDesktopTimeZone(prefs.timeZone);
       taskStore.reset();
@@ -1339,26 +1343,83 @@ export function useDesktop() {
                 if (input.body !== undefined && method !== "GET") {
                   if (typeof input.body === "string") {
                     body = input.body;
+                  } else if (input.body instanceof ArrayBuffer) {
+                    if (!headers.has("Content-Type"))
+                      headers.set("Content-Type", "application/octet-stream");
+                    body = input.body;
+                  } else if (ArrayBuffer.isView(input.body)) {
+                    if (!headers.has("Content-Type"))
+                      headers.set("Content-Type", "application/octet-stream");
+                    const copy = new Uint8Array(input.body.byteLength);
+                    copy.set(
+                      new Uint8Array(input.body.buffer, input.body.byteOffset, input.body.byteLength),
+                    );
+                    body = copy;
+                  } else if (typeof Blob !== "undefined" && input.body instanceof Blob) {
+                    body = input.body;
                   } else {
                     if (!headers.has("Content-Type"))
                       headers.set("Content-Type", "application/json");
                     body = JSON.stringify(input.body);
                   }
                 }
-                const response = await fetch(url.pathname + url.search, {
-                  method,
-                  headers,
-                  body,
-                  credentials: "same-origin",
-                  cache: "no-store",
-                  signal: connection.signal,
-                });
-                const bodyText = await response.text();
-                const respHeaders: Record<string, string> = {};
-                response.headers.forEach((v, k) => {
-                  respHeaders[k] = v;
-                });
-                return { status: response.status, headers: respHeaders, bodyText };
+                const timeoutController =
+                  typeof input.timeoutMs === "number" &&
+                  Number.isFinite(input.timeoutMs) &&
+                  input.timeoutMs > 0
+                    ? new AbortController()
+                    : undefined;
+                const timeoutId = timeoutController
+                  ? setTimeout(
+                      () => timeoutController.abort(new Error("后端请求超时")),
+                      input.timeoutMs,
+                    )
+                  : undefined;
+                const onConnectionAbort = timeoutController
+                  ? () => timeoutController.abort(connection.signal.reason)
+                  : undefined;
+                if (timeoutController && onConnectionAbort) {
+                  if (connection.signal.aborted)
+                    timeoutController.abort(connection.signal.reason);
+                  else
+                    connection.signal.addEventListener("abort", onConnectionAbort, { once: true });
+                }
+                try {
+                  const response = await fetch(url.pathname + url.search, {
+                    method,
+                    headers,
+                    body,
+                    credentials: "same-origin",
+                    cache: "no-store",
+                    signal: timeoutController ? timeoutController.signal : connection.signal,
+                  });
+                  const respHeaders: Record<string, string> = {};
+                  response.headers.forEach((v, k) => {
+                    respHeaders[k] = v;
+                  });
+                  if (input.responseType === "bytes") {
+                    const bodyBytes = new Uint8Array(await response.arrayBuffer());
+                    const bodyText =
+                      response.status >= 200 && response.status < 300
+                        ? ""
+                        : new TextDecoder().decode(bodyBytes);
+                    return { status: response.status, headers: respHeaders, bodyText, bodyBytes };
+                  }
+                  const bodyText = await response.text();
+                  return { status: response.status, headers: respHeaders, bodyText };
+                } catch (error) {
+                  if (timeoutController?.signal.aborted && !connection.signal.aborted) {
+                    throw Object.assign(new Error("后端请求超时"), {
+                      code: "TIMEOUT",
+                      status: 504,
+                    });
+                  }
+                  throw error;
+                } finally {
+                  if (timeoutId !== undefined) clearTimeout(timeoutId);
+                  if (onConnectionAbort)
+                    connection.signal.removeEventListener("abort", onConnectionAbort);
+                }
               },
             }
           : undefined,
@@ -2173,7 +2234,7 @@ export function useDesktop() {
     try {
       const catalog = await readCatalog(controller.signal);
       if (!current(expected) || read !== catalogRead || controller.signal.aborted) return;
-      apps.value = withBuiltins(catalog);
+      apps.value = catalog;
       for (const item of [...windows]) {
         const latest = apps.value.find(
           (app) => app.id === item.app.id && canOpenApp(app, auth.permissions),

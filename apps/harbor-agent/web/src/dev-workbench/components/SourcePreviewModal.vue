@@ -2,6 +2,7 @@
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import type { DesktopDevSourceTarget, DesktopDevSourcePreview } from "@harbor/desktop-sdk";
 import { computed, ref, shallowRef, watch } from "vue";
+import { useValidationFeedback, tFeedback } from "../agentFeedback";
 import { checkSourceLimit, type DraftSource, type SourceApi } from "../helpers/composerSources";
 import { formatErrorMessage } from "../helpers/validationAndState";
 const props = defineProps<{
@@ -66,7 +67,9 @@ watch(
           size: data.content.length + (props.quoteSize ?? 0),
         });
       } catch (error) {
-        if (current) issue.value = formatErrorMessage(error, "读取失败，请缩小范围或重新选择");
+        if (current) {
+          issue.value = formatErrorMessage(error, tFeedback("sourcePreviewFailed"));
+        }
       } finally {
         if (current) busy.value = false;
       }
@@ -83,6 +86,7 @@ function confirm() {
   if (!data || busy.value || issue.value) return;
   emit("confirm", { reference: data.reference, size: data.content.length });
 }
+useValidationFeedback(issue);
 </script>
 <template>
   <FormModal
@@ -112,8 +116,8 @@ function confirm() {
         /></label>
       </div>
       <span v-if="busy" role="status">正在读取…</span>
-      <div v-if="issue" role="alert" class="dw-last-error-bar">
-        {{ issue }}<button type="button" class="button" @click="reload">重试</button>
+      <div v-if="issue" class="dw-field-hint">
+        <button type="button" class="button" @click="reload">{{ tFeedback("retryLabel") }}</button>
       </div>
       <template v-if="preview">
         <span class="dw-field-hint"

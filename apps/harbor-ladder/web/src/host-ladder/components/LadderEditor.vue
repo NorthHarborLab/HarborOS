@@ -1,12 +1,41 @@
 <script setup lang="ts">
 import { ref, computed, toRaw } from "vue";
+import {
+  createTranslator,
+  useAppFeedback,
+  type LadderState,
+  type LadderGroup,
+  type LadderRule,
+} from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import type { LadderState, LadderGroup, LadderRule, LadderAppBinding } from "@harbor/desktop-sdk";
-import type { Editor, Choice } from "../definitions/types";
+import {
+  allowsDirect,
+  failureMode,
+  fallbackText as t,
+  isProxy,
+  type RoutedBinding,
+  type RoutedPolicy,
+} from "../fallback";
+import type { Client, Editor, Choice } from "../definitions/types";
 import { fields, modes } from "../definitions/constants";
 import { preset, presets } from "../policy";
+import {
+  dnsFields,
+  dnsOptions,
+  engineName,
+  networkText as net,
+  optionKeys,
+  type DnsPolicy,
+  type Engine,
+  type EnginePolicy,
+} from "../network";
 import { parseQr } from "../qr";
+import LadderTunSwitch from "./LadderTunSwitch.vue";
+import { aliasDraft, nodeText, originalName } from "../nodes";
+import type { NodeLocation } from "../locations";
 const props = defineProps<{
+  client: Client;
+  engines: Engine[];
   kind: Editor;
   index: number;
   path: string;
@@ -14,14 +43,29 @@ const props = defineProps<{
   state: LadderState;
   choices: Choice[];
   lines: string[];
-  error: string;
   busy: boolean;
   target: string;
+  nodeLocation: (id: string) => NodeLocation;
 }>();
 const emit = defineEmits<{ close: []; submit: [draft: ReturnType<typeof start>] }>();
+const appFeedback = useAppFeedback(props.client);
+const editorText = createTranslator({
+  qrUnrecognized: {
+    "zh-CN": "未识别到分享二维码",
+    "en-US": "No valid sharing QR code detected",
+  },
+  fileTooLarge: {
+    "zh-CN": "文件不能超过 1 MiB",
+    "en-US": "File size cannot exceed 1 MiB",
+  },
+});
 function start() {
-  const policy = structuredClone(props.state.policy);
-  const binding: LadderAppBinding = {
+  const policy: RoutedPolicy = structuredClone(props.state.policy);
+  const engine = (policy as EnginePolicy).engine ?? "mihomo";
+  policy.settings.allFailed ??= "reject";
+  const binding: RoutedBinding = {
+    fallback: "auto",
+    allFailed: "inherit",
     ...(policy.bindings.find((b) => b.path === props.path) ?? {
       name: props.app,
       path: props.path,
@@ -41,7 +85,7 @@ function start() {
     outbound: "DIRECT",
   };
   const set = policy.sets?.[props.index];
-  const dns = policy.dnsPolicy ?? {
+  const dns: DnsPolicy = policy.dnsPolicy ?? {
     servers: [policy.settings.resolver],
     bootstrap: [policy.settings.resolver],
     rules: [],
@@ -53,6 +97,10 @@ function start() {
     servers: dns.servers,
   };
   return {
+    alias: aliasDraft(
+      props.kind === "节点别名" ? props.state.nodes[props.index] : undefined,
+      props.state.version,
+    ),
     set: {
       name: set?.name ?? "",
       id: set?.id ?? "",
@@ -61,6 +109,8 @@ function start() {
       interval: set?.interval ?? 0,
       data: set?.remote ? "" : (set?.entries.join("\n") ?? ""),
     },
+    engine,
+    advanced: dnsFields(dns),
     dns,
     selector,
     upstream: dns.servers.join("\n"),
@@ -81,10 +131,15 @@ function start() {
 }
 function submitDraft() {
   const data = structuredClone(toRaw(draft.value));
+  if (data.binding.fallback === "locked") {
+    data.binding.forced = true;
+    data.binding.allFailed = "reject";
+  }
   const split = (v: string) => v.split(/\s+/).filter(Boolean);
   if (props.kind === "选择预设")
     data.policy = preset(data.policy, data.mode, data.proxy, data.collection);
   if (props.kind === "配置 DNS") {
+    data.dns.options = dnsOptions(data.advanced);
     data.dns.servers = split(data.upstream);
     data.dns.bootstrap = split(data.bootstrap);
     data.policy.settings.resolver = data.dns.bootstrap[0] ?? "";
@@ -95,10 +150,31 @@ function submitDraft() {
     data.dns.rules[props.index] = data.selector;
     data.policy.dnsPolicy = data.dns;
   }
+  if (props.kind === "网络设置") {
+    Object.assign(data.policy, { engine: data.engine });
+    data.policy.settings.desktopProxy = false;
+  }
   emit("submit", data);
 }
-const draft = ref(start()),
-  qrError = ref("");
+const draft = ref(start());
+const members = computed(() =>
+  props.kind === "代理组"
+    ? props.state.nodes.map((node) => ({ node, region: props.nodeLocation(node.id) }))
+    : [],
+);
+const groupExit = computed(() =>
+  props.state.policy.groups.some((g) => g.name === draft.value.binding.outbound),
+);
+function selectExit() {
+  const binding = draft.value.binding;
+  if (!isProxy(binding.outbound)) {
+    binding.fallback = "auto";
+    binding.allFailed = "inherit";
+  } else if (binding.fallback !== "auto") {
+    binding.fallback = groupExit.value ? "group" : "locked";
+    binding.allFailed = "reject";
+  }
+}
 const confirm = computed(() => ["移除", "暂停代理", "断开连接", "发布配置"].includes(props.kind));
 const prompt = computed(() =>
   props.kind === "暂停代理"
@@ -112,20 +188,18 @@ async function scan(event: Event) {
   if (!file) return;
   try {
     draft.value.data = await parseQr(file);
-    qrError.value = "";
   } catch {
-    qrError.value = "未识别到分享二维码";
+    await appFeedback.tip.error(editorText("qrUnrecognized"));
   }
 }
 async function readSet(event: Event) {
   const file = (event.target as HTMLInputElement).files?.[0];
   if (!file) return;
   if (file.size > 1048576) {
-    qrError.value = "文件不能超过 1 MiB";
+    await appFeedback.tip.error(editorText("fileTooLarge"));
     return;
   }
   draft.value.set.data = await file.text();
-  qrError.value = "";
 }
 function chooseApp() {
   const app = props.state.runtime.apps.find((a) => a.path === draft.value.binding.path);
@@ -137,7 +211,7 @@ function chooseApp() {
     open
     :maximizable="false"
     :busy="busy"
-    :title="kind"
+    :title="kind === '节点别名' ? nodeText('alias') : kind"
     :confirm-text="confirm ? kind : '保存'"
     :show-reset="!confirm"
     @reset="draft = start()"
@@ -161,17 +235,68 @@ function chooseApp() {
         </datalist>
         <label>应用名称<input v-model.trim="draft.binding.name" maxlength="80" /></label>
         <label
-          >出站策略<select v-model="draft.binding.outbound">
+          >出站策略<select v-model="draft.binding.outbound" @change="selectExit">
             <option value="">跟随默认策略（移除绑定）</option>
+            <option
+              v-if="
+                draft.binding.outbound && !choices.some((o) => o.value === draft.binding.outbound)
+              "
+              :value="draft.binding.outbound"
+              disabled
+            >
+              {{ t("missing") }}
+            </option>
             <option v-for="opt in choices" :key="opt.value" :value="opt.value">
               {{ opt.label }}
             </option>
           </select></label
         >
-        <label class="check"
-          ><input type="checkbox" v-model="draft.binding.forced" />强制绑定，优先于目标规则</label
+        <template v-if="isProxy(draft.binding.outbound)">
+          <label
+            >{{ t("scope") }}
+            <select v-model="draft.binding.fallback">
+              <option value="auto">{{ t("auto") }}</option>
+              <option v-if="groupExit" value="group">{{ t("group") }}</option>
+              <option v-else value="locked">{{ t("locked") }}</option>
+            </select>
+          </label>
+          <small v-if="draft.binding.fallback === 'locked'">{{ t("lockHint") }}</small>
+          <template v-else>
+            <label
+              >{{ t("allFailed") }}
+              <select v-model="draft.binding.allFailed">
+                <option value="inherit">
+                  {{ t("inherit") }} · {{ t(failureMode(draft.policy)) }}
+                </option>
+                <option value="reject">{{ t("reject") }}</option>
+                <option value="direct">{{ t("direct") }}</option>
+              </select>
+            </label>
+            <small v-if="failureMode(draft.policy, draft.binding) === 'direct'">{{
+              t("warning")
+            }}</small>
+          </template>
+        </template>
+        <label v-if="draft.binding.fallback !== 'locked'" class="check"
+          ><input type="checkbox" v-model="draft.binding.forced" />{{ t("forced") }}</label
         >
         <small>请选择实际联网的可执行文件。启动脚本和共享运行时可能对应不同进程。</small>
+      </template>
+      <template v-else-if="kind === '节点别名'">
+        <label
+          >{{ nodeText("alias") }}
+          <input
+            v-model.trim="draft.alias.alias"
+            maxlength="80"
+            autocomplete="off"
+            :placeholder="nodeText('restore')"
+            @keydown.enter.prevent="!busy && submitDraft()"
+          />
+        </label>
+        <small class="node-original"
+          >{{ nodeText("original") }} · {{ originalName(state.nodes[index]) }}</small
+        >
+        <small>{{ nodeText("restore") }}</small>
       </template>
       <template v-else-if="kind === '导入节点' || kind === '添加订阅'">
         <label v-if="kind === '添加订阅'"
@@ -192,8 +317,8 @@ function chooseApp() {
             max="720"
         /></label>
         <label
-          >从二维码图片读取<input type="file" accept="image/png,image/jpeg" @change="scan" /></label
-        ><small>{{ qrError }}</small>
+          >从二维码图片读取<input type="file" accept="image/png,image/jpeg" @change="scan"
+        /></label>
       </template>
       <template v-else-if="kind === '代理组'">
         <label>代理组名称<input v-model.trim="draft.group.name" :disabled="index >= 0" /></label>
@@ -203,14 +328,28 @@ function chooseApp() {
           </select></label
         >
         <small>手动模式使用首个成员。取消选择再重新勾选可更改优先顺序。</small>
-        <label v-for="node in state.nodes" :key="node.id" class="check"
-          ><input v-model="draft.group.members" type="checkbox" :value="node.id" />{{ node.name }}
-          {{
-            draft.group.members.includes(node.id)
-              ? " · " + (draft.group.members.indexOf(node.id) + 1)
-              : ""
-          }}</label
-        >
+        <div class="members" role="group" :aria-label="nodeText('overview')">
+          <label v-for="{ node, region } in members" :key="node.id" class="check member">
+            <input v-model="draft.group.members" type="checkbox" :value="node.id" />
+            <span class="member-name">
+              <span :title="originalName(node)">{{ node.name }}</span>
+              <small
+                >{{ node.available ? node.protocol.toUpperCase() : nodeText("unavailable") }} ·
+                {{ node.server }}:{{ node.port }}</small
+              >
+            </span>
+            <span class="member-region">
+              <span
+                ><span class="flag" aria-hidden="true">{{ region.flag }}</span>
+                {{ region.country }}</span
+              >
+              <small>{{ region.ip }}</small>
+            </span>
+            <span class="order">{{
+              draft.group.members.includes(node.id) ? draft.group.members.indexOf(node.id) + 1 : ""
+            }}</span>
+          </label>
+        </div>
       </template>
       <template v-else-if="kind === '编辑规则集'">
         <div class="desktop-form-grid">
@@ -252,7 +391,6 @@ function chooseApp() {
             spellcheck="false"
           />
         </label>
-        <small v-if="qrError" role="alert">{{ qrError }}</small>
         <small>支持纯文本或 YAML payload。保存后仅更新草稿。</small>
       </template>
       <template v-else-if="kind === '配置 DNS'">
@@ -273,7 +411,30 @@ function chooseApp() {
           />
         </label>
         <small>支持 IP、udp://、tcp://、tls:// 和 https:// 地址。</small>
-        <label>引导及代理节点解析，仅 IP<textarea v-model="draft.bootstrap" rows="3" /></label>
+        <label>{{ net("bootstrap") }}<textarea v-model="draft.bootstrap" rows="2" /></label>
+        <details class="dns-advanced" :open="!!draft.dns.options">
+          <summary>{{ net("extra") }}</summary>
+          <small>{{ net("hint") }}</small>
+          <label
+            >{{ net("cache")
+            }}<select v-model="draft.advanced.cache">
+              <option value="lru">LRU</option>
+              <option value="arc">ARC</option>
+            </select></label
+          >
+          <label v-for="key in optionKeys" :key="key"
+            >{{ net(key)
+            }}<textarea
+              v-model="draft.advanced.fields[key]"
+              rows="2"
+              :placeholder="
+                key === 'bypass' || key === 'domains'
+                  ? '+.example.org'
+                  : 'https://dns.example.org/dns-query'
+              "
+            />
+          </label>
+        </details>
       </template>
       <template v-else-if="kind === '解析规则'">
         <label
@@ -281,6 +442,7 @@ function chooseApp() {
             <option value="DOMAIN">完整域名</option>
             <option value="DOMAIN-SUFFIX">域名后缀</option>
             <option value="RULE-SET">域名集合</option>
+            <option value="GEOSITE">GeoSite</option>
           </select></label
         >
         <label
@@ -292,8 +454,12 @@ function chooseApp() {
             >
               {{ set.name }}
             </option></select
-          ><input v-else v-model.trim="draft.selector.value" placeholder="example.org"
+          ><input
+            v-else
+            v-model.trim="draft.selector.value"
+            :placeholder="draft.selector.kind === 'GEOSITE' ? 'cn' : 'example.org'"
         /></label>
+        <small v-if="draft.selector.kind === 'GEOSITE'">{{ net("category") }}</small>
         <label>上游，每行一个<textarea v-model="draft.ruleServers" rows="3" /></label>
         <label
           >解析出口<select v-model="draft.selector.outbound">
@@ -407,6 +573,14 @@ function chooseApp() {
       <template v-else-if="kind === '网络设置'">
         <div class="desktop-form-grid">
           <label
+            >{{ t("global") }}
+            <select v-model="draft.policy.settings.allFailed">
+              <option value="reject">{{ t("reject") }}</option>
+              <option value="direct">{{ t("direct") }}</option>
+            </select>
+          </label>
+          <small v-if="draft.policy.settings.allFailed === 'direct'">{{ t("warning") }}</small>
+          <label
             >HTTP / SOCKS5 混合端口<input
               v-model.number="draft.policy.settings.mixedPort"
               type="number"
@@ -414,30 +588,38 @@ function chooseApp() {
               max="65535"
           /></label>
           <small>上游与解析模式请在 DNS 管理中调整</small>
-          <label class="check"
-            ><input v-model="draft.policy.settings.tun" type="checkbox" />启用 TUN 模式</label
-          >
+          <LadderTunSwitch v-model="draft.policy.settings.tun" :disabled="busy" />
           <label class="check"
             ><input v-model="draft.policy.settings.ipv6" type="checkbox" />IPv6</label
           >
-          <label class="check"
-            ><input type="checkbox" v-model="draft.policy.settings.desktopProxy" />同步 GNOME
-            系统代理</label
+          <label
+            >{{ net("engine")
+            }}<select v-model="draft.engine">
+              <option
+                v-for="item in engines"
+                :key="item.id"
+                :disabled="!item.installed"
+                :value="item.id"
+              >
+                {{ engineName(item.id) }}{{ item.installed ? "" : " · " + net("missing") }}
+              </option>
+            </select></label
           >
+          <small>{{
+            net(["sing-box", "xray"].includes(draft.engine) ? "adapter" : "independent")
+          }}</small>
           <label
             >共享给可信局域网（留空关闭）<input
               v-model.trim="draft.policy.settings.lanCidr"
               placeholder="192.168.1.0/24"
           /></label>
-          <small
-            >系统代理需登录用户启用 Ladder 桌面服务。局域网共享仅允许 /24 至 /32
-            私有网段，无密码验证。</small
-          >
+          <small>{{ net("lan") }}</small>
           <label
             >额外排除网段（每行一个 CIDR）<textarea v-model="draft.exclusions" rows="4" />
           </label></div
       ></template>
       <template v-else-if="kind === '发布配置'">
+        <p v-if="allowsDirect(state.policy)">{{ t("publishWarning") }} {{ t("warning") }}</p>
         <strong
           >{{ state.policy.settings.tun ? "启用 TUN 透明代理" : "使用代理端口" }} ·
           {{ state.policy.settings.mixedPort }}</strong
@@ -445,7 +627,7 @@ function chooseApp() {
         <p v-if="state.policy.settings.lanCidr">
           允许 {{ state.policy.settings.lanCidr }} 使用代理端口，无密码验证。
         </p>
-        <p v-if="state.policy.settings.desktopProxy">同步至已启用 Ladder 桌面服务的 GNOME 会话。</p>
+        <p>{{ net("engine") }} · {{ engineName(draft.engine) }}</p>
         <p>发布会重启内核并中断现有代理连接。30 秒内未确认将恢复上一次配置。</p>
         <pre>{{ lines.join("\n") }}</pre>
       </template>
@@ -453,7 +635,55 @@ function chooseApp() {
         ><strong>{{ target }}</strong>
         <p>{{ prompt }}</p></template
       >
-      <p v-if="error" role="alert">{{ error }}</p>
     </div>
   </FormModal>
 </template>
+<style scoped>
+.node-original {
+  overflow-wrap: anywhere;
+  max-width: min(420px, 70vw);
+}
+.members {
+  overflow-y: auto;
+  max-height: 42vh;
+  min-height: 0;
+}
+.editor label.member {
+  gap: 10px;
+  padding: 7px 4px;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+.member:hover {
+  background: var(--surface-subtle);
+}
+.member-name,
+.member-region {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+.member-name {
+  flex: 1 1 0;
+}
+.member-region {
+  flex: 0 1 38%;
+}
+.member-name > *,
+.member-region > * {
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.member-region small {
+  font-family: var(--font-mono);
+}
+.order {
+  width: 2.25em;
+  text-align: end;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.flag {
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+}
+</style>

@@ -111,9 +111,14 @@ public static class LadderPolicyPlan
     /// 按分层优先级排列保护, 拒绝, 强制绑定, 进程规则, 普通规则, 应用绑定, 基础规则和缺省策略
     /// </summary>
     /// <param name="policy">完整草稿</param>
-    /// <returns>同层保持输入顺序的决策</returns>
+    /// <returns>强制绑定层内锁定节点优先, 其余同层保持输入顺序</returns>
     public static LadderStep[] Build(LadderPolicy policy)
     {
+        if (policy.Settings.AllFailed is not ("reject" or "direct"))
+        {
+            throw new ArgumentException("未知的全局故障策略");
+        }
+
         var sets = (policy.Sets ?? []).Select(x => x.Id).ToHashSet(StringComparer.Ordinal);
         var steps = new List<LadderStep>();
         foreach (var process in new[] { "sshd", "sshd-session", "harbor-host-agent" })
@@ -154,12 +159,18 @@ public static class LadderPolicyPlan
                 kind += "-WILDCARD";
             }
 
-            var layer = binding.Outbound == "REJECT" ? 2 : binding.Forced ? 3 : 6;
+            if (binding.Fallback is not ("auto" or "group" or "locked") ||
+                binding.AllFailed is not ("inherit" or "reject" or "direct"))
+            {
+                throw new ArgumentException("未知的应用故障策略");
+            }
+
+            var layer = binding.Outbound == "REJECT" ? 2 : binding.Forced || binding.Fallback == "locked" ? 3 : 6;
             steps.Add(new LadderStep(layer, new LadderRule(binding.Name, true, true,
-                [new LadderCondition(kind, path, false)], binding.Outbound, "app:" + path)));
+                [new LadderCondition(kind, path, false)], binding.Outbound, "app:" + path), binding));
         }
 
         steps.Add(new LadderStep(8, new LadderRule("默认出口", true, true, [], policy.Settings.Outbound, "default")));
-        return steps.OrderBy(x => x.Layer).ToArray();
+        return steps.OrderBy(x => x.Layer).ThenByDescending(x => x.Binding?.Fallback == "locked").ToArray();
     }
 }

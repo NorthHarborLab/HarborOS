@@ -7,6 +7,7 @@ import {
   type DesktopDevWorkbench,
 } from "@harbor/desktop-sdk";
 import { computed, onScopeDispose, ref, shallowRef, watch } from "vue";
+import { agentFeedback, tFeedback } from "./agentFeedback";
 import { isConflictError, isForbiddenError } from "./helpers/validationAndState";
 
 export interface IsolatedAgentAccess {
@@ -84,12 +85,11 @@ function matchesResult(preview: DesktopDevIsolatedPreview, data: DesktopDevIsola
 }
 
 function issueFor(error: unknown, fallback: string) {
-  if (isForbiddenError(error)) return "当前账号没有执行此操作的权限，请重新核对授权。";
-  if (isConflictError(error)) return "文件或运行配置已变化，请重新预览。";
+  if (isForbiddenError(error)) return tFeedback("isolatedForbidden");
+  if (isConflictError(error)) return tFeedback("isolatedConflict");
   if (error && typeof error === "object" && "status" in error) {
-    if (error.status === 413) return "单个文件最大 64 KiB，合计最大 256 KiB。";
-    if (error.status === 503 || error.status === 404)
-      return "当前工作区没有可用的隔离环境，请联系管理员检查配置。";
+    if (error.status === 413) return tFeedback("isolatedTooLarge");
+    if (error.status === 503 || error.status === 404) return tFeedback("isolatedUnavailable");
   }
   return fallback;
 }
@@ -110,10 +110,13 @@ export function useIsolatedAgent(props: IsolatedAgentAccess, applied: () => void
   const confirmed = ref(false);
   const diffReady = ref(false);
   const issue = ref("");
-  const notice = ref("");
   const busy = ref<"" | "preview" | "run" | "cancel" | "write">("");
   let version = 0;
   let closed = false;
+  function reportIssue(msg: string) {
+    issue.value = msg;
+    void agentFeedback.tip.error(msg);
+  }
   const canWrite = computed(
     () =>
       !!change.value &&
@@ -126,7 +129,6 @@ export function useIsolatedAgent(props: IsolatedAgentAccess, applied: () => void
     confirmed.value = false;
     diffReady.value = false;
     issue.value = "";
-    notice.value = "";
     selected.value = "";
     saved.value.clear();
     result.value = undefined;
@@ -147,7 +149,6 @@ export function useIsolatedAgent(props: IsolatedAgentAccess, applied: () => void
   async function preview() {
     if (closed || busy.value || review.value) return;
     issue.value = "";
-    notice.value = "";
     const input = {
       runId: Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
         byte.toString(16).padStart(2, "0"),
@@ -157,8 +158,7 @@ export function useIsolatedAgent(props: IsolatedAgentAccess, applied: () => void
       paths: paths.value.split(/\r?\n/u).filter((path) => path !== ""),
     };
     if (!isDevIsolatedInput(input)) {
-      issue.value =
-        "请输入有效指令和 1 至 16 个不重复的相对路径。禁止隐藏文件、上级目录和凭据文件。";
+      reportIssue(tFeedback("isolatedInvalidInput"));
       return;
     }
     const token = ++version;
@@ -167,14 +167,13 @@ export function useIsolatedAgent(props: IsolatedAgentAccess, applied: () => void
       const response = await api.previewIsolatedAgent(workspaceId, input);
       if (token !== version) return;
       if (!matchesPreview(workspaceId, input, response)) {
-        issue.value = "返回的文件清单或工作区不匹配，请重新预览。";
+        reportIssue(tFeedback("isolatedPreviewMismatch"));
         return;
       }
       review.value = { input, preview: response };
       confirmed.value = false;
     } catch (error) {
-      if (token === version)
-        issue.value = issueFor(error, "预览失败，请检查工作区、文件编码和配置。");
+      if (token === version) reportIssue(issueFor(error, tFeedback("isolatedPreviewFailed")));
     } finally {
       if (token === version) busy.value = "";
     }
@@ -191,7 +190,7 @@ export function useIsolatedAgent(props: IsolatedAgentAccess, applied: () => void
       if (token !== version) return;
       if (!matchesResult(target.preview, data)) {
         resetReview();
-        issue.value = "结果与本次预览不匹配，已丢弃。";
+        reportIssue(tFeedback("isolatedResultMismatch"));
         return;
       }
       result.value = data;
@@ -199,7 +198,7 @@ export function useIsolatedAgent(props: IsolatedAgentAccess, applied: () => void
     } catch (error) {
       if (token !== version) return;
       resetReview();
-      issue.value = issueFor(error, "运行失败或超时，请核对隔离环境。请勿重复发送。");
+      reportIssue(issueFor(error, tFeedback("isolatedRunFailed")));
     } finally {
       if (token === version) busy.value = "";
     }
@@ -212,10 +211,9 @@ export function useIsolatedAgent(props: IsolatedAgentAccess, applied: () => void
     busy.value = "cancel";
     try {
       await api.cancelIsolatedAgent(workspaceId, id);
-      if (token === version) notice.value = "已请求停止本次运行，后续结果将被丢弃。";
+      if (token === version) void agentFeedback.tip.info(tFeedback("isolatedStoppedNotice"));
     } catch {
-      if (token === version)
-        issue.value = "未能确认隔离进程已停止。已丢弃后续结果，请联系管理员核对。";
+      if (token === version) reportIssue(tFeedback("isolatedCancelUnconfirmed"));
     } finally {
       if (token === version) busy.value = "";
     }
@@ -227,7 +225,6 @@ export function useIsolatedAgent(props: IsolatedAgentAccess, applied: () => void
     confirmed.value = false;
     busy.value = "write";
     issue.value = "";
-    notice.value = "";
     try {
       const current = await editor.readFile(root, item.path);
       if (token !== version) return;
@@ -243,7 +240,7 @@ export function useIsolatedAgent(props: IsolatedAgentAccess, applied: () => void
         current.isTooLarge ||
         current.readOnly
       ) {
-        issue.value = "磁盘原文或编辑状态已变化，未写回。请保存草稿并重新核对。";
+        reportIssue(tFeedback("isolatedDiskChanged"));
         return;
       }
       const written = await editor.writeFile({
@@ -254,14 +251,14 @@ export function useIsolatedAgent(props: IsolatedAgentAccess, applied: () => void
       });
       if (token !== version) return;
       if (written.relativePath !== item.path || !written.etag?.trim()) {
-        issue.value = "无法核实写回结果，请检查磁盘文件。";
+        reportIssue(tFeedback("isolatedWriteUnverified"));
         return;
       }
       saved.value.add(item.path);
-      notice.value = "已写回 " + item.path;
+      void agentFeedback.tip.success(tFeedback("isolatedWrittenNotice", { path: item.path }));
       applied();
     } catch (error) {
-      if (token === version) issue.value = issueFor(error, "无法确认写回结果，请检查磁盘版本。");
+      if (token === version) reportIssue(issueFor(error, tFeedback("isolatedWriteFailed")));
     } finally {
       if (token === version) busy.value = "";
     }
@@ -272,7 +269,6 @@ export function useIsolatedAgent(props: IsolatedAgentAccess, applied: () => void
       confirmed.value = false;
       diffReady.value = false;
       issue.value = "";
-      notice.value = "";
     },
     { flush: "sync" },
   );
@@ -316,7 +312,6 @@ export function useIsolatedAgent(props: IsolatedAgentAccess, applied: () => void
     confirmed,
     diffReady,
     issue,
-    notice,
     busy,
     canWrite,
     preview,

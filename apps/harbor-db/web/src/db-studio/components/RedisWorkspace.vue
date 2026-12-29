@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { t } from "../locale";
+import AppPageTransition from "@harbor/desktop-sdk/ui/AppPageTransition.vue";
 import { formatDesktopTime } from "@harbor/desktop-sdk/ui/dateTime";
 import type { DesktopRedisSaveKeyInput } from "@harbor/desktop-sdk";
 import { FolderTree, KeyRound, List, Plus, RefreshCw, Search, Server, X } from "lucide-vue-next";
@@ -36,7 +37,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   "update:tab-mode": [mode: RedisWorkspaceTabMode];
-  notify: [message: string, kind?: "success" | "error"];
+  notify: [message: string, kind?: "success" | "error" | "warning" | "info"];
 }>();
 
 const patternDraft = ref("*");
@@ -257,15 +258,16 @@ async function handleExecuteConsoleCommand(commandLine: string): Promise<void> {
       isError: true,
       executedAt: formatDesktopTime(new Date()),
     });
+    emit("notify", msg, "error");
   } finally {
     consoleBusy.value = false;
   }
 }
 
-function reloadWorkspace(): void {
-  void scanKeys(true);
+async function reloadWorkspace(): Promise<void> {
+  await scanKeys(true);
   if (selectedKey.value) {
-    void selectAndLoadKey(selectedKey.value);
+    await selectAndLoadKey(selectedKey.value);
   }
 }
 
@@ -305,176 +307,179 @@ onMounted(() => {
       </div>
     </div>
 
-    <!-- 键值浏览主视图 -->
-    <div v-if="tabMode === 'keys'" class="db-redis-split">
-      <!-- 左侧 SCAN 游标键列表 / 命名空间树 -->
-      <div class="db-redis-keys-pane">
-        <div class="db-redis-keys-toolbar">
-          <form role="search" class="db-composite-search" @submit.prevent="submitPatternSearch">
-            <Search :size="14" class="db-search-icon" />
-            <input
-              v-model="patternDraft"
-              type="search"
-              class="db-composite-input db-mono"
-              :placeholder="t('MATCH 模式（例如 user:*）')"
-              :aria-label="t('Redis SCAN MATCH 模式')"
-            />
+    <AppPageTransition :page-key="tabMode" direction="fade">
+      <!-- 键值浏览主视图 -->
+      <div v-if="tabMode === 'keys'" class="db-redis-split">
+        <!-- 左侧 SCAN 游标键列表 / 命名空间树 -->
+        <div class="db-redis-keys-pane">
+          <div class="db-redis-keys-toolbar">
+            <form role="search" class="db-composite-search" @submit.prevent="submitPatternSearch">
+              <Search :size="14" class="db-search-icon" />
+              <input
+                v-model="patternDraft"
+                type="search"
+                class="db-composite-input db-mono"
+                :placeholder="t('MATCH 模式（例如 user:*）')"
+                :aria-label="t('Redis SCAN MATCH 模式')"
+              />
+              <button
+                v-if="patternDraft !== '*'"
+                type="button"
+                class="db-mini-icon-btn"
+                :aria-label="t('重置为 *')"
+                @click="clearPatternSearch"
+              >
+                <X :size="14" />
+              </button>
+            </form>
+
+            <div class="db-redis-keys-controls">
+              <div class="db-segmented" role="group" :aria-label="t('键展示视图切换')">
+                <button
+                  type="button"
+                  class="db-segment-btn"
+                  :class="{ 'is-active': displayMode === 'tree' }"
+                  :aria-description="t('按 : 分隔聚合为命名空间树')"
+                  @click="displayMode = 'tree'"
+                >
+                  <FolderTree :size="14" />
+                  <span>{{ t("树形") }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="db-segment-btn"
+                  :class="{ 'is-active': displayMode === 'list' }"
+                  :aria-description="t('平铺键列表')"
+                  @click="displayMode = 'list'"
+                >
+                  <List :size="14" />
+                  <span>{{ t("列表") }}</span>
+                </button>
+              </div>
+
+              <div class="db-export-group">
+                <button
+                  type="button"
+                  class="button db-toolbar-btn primary"
+                  :disabled="connection.readOnly || !canWrite"
+                  :aria-description="
+                    connection.readOnly || !canWrite ? t('只读连接无法新建键') : t('新建 Redis 键')
+                  "
+                  data-testid="btn-redis-new-key"
+                  @click="createModalOpen = true"
+                >
+                  <Plus :size="14" />
+                  <span>{{ t("新建键") }}</span>
+                </button>
+
+                <button
+                  type="button"
+                  class="db-icon-btn"
+                  :disabled="scanBusy"
+                  :aria-label="t('从游标 0 重新扫描')"
+                  @click="scanKeys(true)"
+                >
+                  <RefreshCw :size="14" :class="{ 'db-spin': scanBusy }" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="db-redis-keys-scroll">
+            <div v-if="scanBusy && scannedKeys.length === 0" class="db-tree-empty-hint">
+              {{ t("正在执行 SCAN 游标扫描…") }}
+            </div>
+            <div v-else-if="scannedKeys.length === 0" class="db-tree-empty-hint">
+              {{ t("当前匹配模式") }} <code>{{ appliedPattern }}</code> {{ t("下未扫描到键。") }}
+              <template v-if="hasMoreCursor">{{ t("可点击下方“继续扫描”推进游标。") }}</template>
+            </div>
+
+            <template v-else-if="displayMode === 'tree'">
+              <RedisKeyTreeNode
+                v-for="node in keyTree"
+                :key="node.id"
+                :node="node"
+                :depth="0"
+                :selected-key="selectedKey"
+                :expanded-folders="expandedFolders"
+                @toggle-folder="toggleFolder"
+                @select-key="selectAndLoadKey"
+              />
+            </template>
+
+            <template v-else>
+              <div
+                v-for="item in scannedKeys"
+                :key="item.key"
+                class="db-redis-tree-row is-leaf"
+                :class="{ 'is-active': selectedKey === item.key }"
+                @click="selectAndLoadKey(item.key)"
+              >
+                <KeyRound :size="14" class="db-node-icon" />
+                <span class="db-redis-node-name db-mono">{{ item.key }}</span>
+                <span class="db-tag" data-tone="info">{{ item.keyType }}</span>
+                <small class="db-redis-ttl-tag db-tabular">
+                  {{ formatRedisTtl(item.ttlSeconds) }}
+                </small>
+              </div>
+            </template>
+          </div>
+
+          <footer class="db-redis-keys-footer db-tabular">
+            <span>
+              {{ t("已扫描") }} {{ scannedKeys.length }} {{ t("个键") }}
+              <template v-if="dbSize !== null"> / {{ dbSize }}</template>
+            </span>
             <button
-              v-if="patternDraft !== '*'"
+              v-if="hasMoreCursor"
               type="button"
-              class="db-mini-icon-btn"
-              :aria-label="t('重置为 *')"
-              @click="clearPatternSearch"
+              class="button db-toolbar-btn"
+              :disabled="scanBusy"
+              data-testid="btn-redis-load-more"
+              @click="scanKeys(false)"
             >
-              <X :size="14" />
+              <span>{{
+                scanBusy
+                  ? t("扫描中…")
+                  : t(`加载更多 (游标 ${cursor})`, `Load more (cursor ${cursor})`)
+              }}</span>
             </button>
-          </form>
-
-          <div class="db-redis-keys-controls">
-            <div class="db-segmented" role="group" :aria-label="t('键展示视图切换')">
-              <button
-                type="button"
-                class="db-segment-btn"
-                :class="{ 'is-active': displayMode === 'tree' }"
-                :aria-description="t('按 : 分隔聚合为命名空间树')"
-                @click="displayMode = 'tree'"
-              >
-                <FolderTree :size="14" />
-                <span>{{ t("树形") }}</span>
-              </button>
-              <button
-                type="button"
-                class="db-segment-btn"
-                :class="{ 'is-active': displayMode === 'list' }"
-                :aria-description="t('平铺键列表')"
-                @click="displayMode = 'list'"
-              >
-                <List :size="14" />
-                <span>{{ t("列表") }}</span>
-              </button>
-            </div>
-
-            <div class="db-export-group">
-              <button
-                type="button"
-                class="button db-toolbar-btn primary"
-                :disabled="connection.readOnly || !canWrite"
-                :aria-description="
-                  connection.readOnly || !canWrite ? t('只读连接无法新建键') : t('新建 Redis 键')
-                "
-                data-testid="btn-redis-new-key"
-                @click="createModalOpen = true"
-              >
-                <Plus :size="14" />
-                <span>{{ t("新建键") }}</span>
-              </button>
-
-              <button
-                type="button"
-                class="db-icon-btn"
-                :disabled="scanBusy"
-                :aria-label="t('从游标 0 重新扫描')"
-                @click="scanKeys(true)"
-              >
-                <RefreshCw :size="14" :class="{ 'db-spin': scanBusy }" />
-              </button>
-            </div>
-          </div>
+            <span v-else class="db-muted-text">{{ t("扫描完毕") }}</span>
+          </footer>
         </div>
 
-        <div class="db-redis-keys-scroll">
-          <div v-if="scanBusy && scannedKeys.length === 0" class="db-tree-empty-hint">
-            {{ t("正在执行 SCAN 游标扫描…") }}
-          </div>
-          <div v-else-if="scannedKeys.length === 0" class="db-tree-empty-hint">
-            {{ t("当前匹配模式") }} <code>{{ appliedPattern }}</code> {{ t("下未扫描到键。") }}
-            <template v-if="hasMoreCursor">{{ t("可点击下方“继续扫描”推进游标。") }}</template>
-          </div>
-
-          <template v-else-if="displayMode === 'tree'">
-            <RedisKeyTreeNode
-              v-for="node in keyTree"
-              :key="node.id"
-              :node="node"
-              :depth="0"
-              :selected-key="selectedKey"
-              :expanded-folders="expandedFolders"
-              @toggle-folder="toggleFolder"
-              @select-key="selectAndLoadKey"
-            />
-          </template>
-
-          <template v-else>
-            <div
-              v-for="item in scannedKeys"
-              :key="item.key"
-              class="db-redis-tree-row is-leaf"
-              :class="{ 'is-active': selectedKey === item.key }"
-              @click="selectAndLoadKey(item.key)"
-            >
-              <KeyRound :size="14" class="db-node-icon" />
-              <span class="db-redis-node-name db-mono">{{ item.key }}</span>
-              <span class="db-tag" data-tone="info">{{ item.keyType }}</span>
-              <small class="db-redis-ttl-tag db-tabular">
-                {{ formatRedisTtl(item.ttlSeconds) }}
-              </small>
-            </div>
-          </template>
-        </div>
-
-        <footer class="db-redis-keys-footer db-tabular">
-          <span>
-            {{ t("已扫描") }} {{ scannedKeys.length }} {{ t("个键") }}
-            <template v-if="dbSize !== null"> / {{ dbSize }}</template>
-          </span>
-          <button
-            v-if="hasMoreCursor"
-            type="button"
-            class="button db-toolbar-btn"
-            :disabled="scanBusy"
-            data-testid="btn-redis-load-more"
-            @click="scanKeys(false)"
-          >
-            <span>{{
-              scanBusy
-                ? t("扫描中…")
-                : t(`加载更多 (游标 ${cursor})`, `Load more (cursor ${cursor})`)
-            }}</span>
-          </button>
-          <span v-else class="db-muted-text">{{ t("扫描完毕") }}</span>
-        </footer>
+        <!-- 右侧单键详情与编辑器 -->
+        <RedisKeyEditorPane
+          :key-detail="keyDetail"
+          :loading="keyLoading"
+          :saving="keySaving"
+          :read-only-connection="connection.readOnly"
+          :can-write="canWrite"
+          @reload="selectedKey && selectAndLoadKey(selectedKey)"
+          @save="handleSaveKey($event, false)"
+          @delete-key="handleDeleteKey"
+          @notify="(msg, kind) => emit('notify', msg, kind)"
+        />
       </div>
 
-      <!-- 右侧单键详情与编辑器 -->
-      <RedisKeyEditorPane
-        :key-detail="keyDetail"
-        :loading="keyLoading"
-        :saving="keySaving"
-        :read-only-connection="connection.readOnly"
+      <!-- Redis 命令控制台标签页 -->
+      <RedisConsolePane
+        v-else
+        :history="consoleHistory"
+        :busy="consoleBusy"
+        :can-query="canQuery"
         :can-write="canWrite"
-        @reload="selectedKey && selectAndLoadKey(selectedKey)"
-        @save="handleSaveKey($event, false)"
-        @delete-key="handleDeleteKey"
-        @notify="(msg, kind) => emit('notify', msg, kind)"
+        :read-only-connection="connection.readOnly"
+        @execute="handleExecuteConsoleCommand"
+        @clear="consoleHistory = []"
       />
-    </div>
-
-    <!-- Redis 命令控制台标签页 -->
-    <RedisConsolePane
-      v-else
-      :history="consoleHistory"
-      :busy="consoleBusy"
-      :can-query="canQuery"
-      :can-write="canWrite"
-      :read-only-connection="connection.readOnly"
-      @execute="handleExecuteConsoleCommand"
-      @clear="consoleHistory = []"
-    />
+    </AppPageTransition>
 
     <RedisKeyCreateModal
       :open="createModalOpen"
       :busy="keySaving"
       @cancel="createModalOpen = false"
+      @error="emit('notify', $event, 'warning')"
       @submit="handleSaveKey($event, true)"
     />
   </section>

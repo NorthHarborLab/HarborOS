@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
 import { nextTick, onMounted, ref, watch } from "vue";
-import { tokenCostColumns } from "../definitions/columns";
+import { getTokenCostColumns } from "../definitions/columns";
 import type { InvocationTokenCostRow } from "../definitions/types";
+import { desktopLocale } from "../i18n";
 
 const props = defineProps<{ rows: InvocationTokenCostRow[] }>();
 const gridReady = ref(false);
@@ -11,7 +12,7 @@ const [Grid, gridApi] = useVbenVxeGrid<InvocationTokenCostRow>({
   dataResources: ["ai.invocation"],
   gridOptions: {
     cellConfig: { padding: false, verticalAlign: "center" },
-    columns: tokenCostColumns,
+    columns: getTokenCostColumns(),
     height: 220,
     maxHeight: 252,
     pagerConfig: { enabled: false },
@@ -36,8 +37,9 @@ const [Grid, gridApi] = useVbenVxeGrid<InvocationTokenCostRow>({
 onMounted(mountGrid);
 
 watch(
-  () => props.rows,
+  () => [props.rows, desktopLocale.value],
   () => {
+    gridApi.setGridOptions({ columns: getTokenCostColumns() });
     if (gridReady.value) void gridApi.reload();
   },
   { deep: true, flush: "post" },

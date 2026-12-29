@@ -9,6 +9,8 @@ const english = {
   "挂载点必须为 /mnt/harbor/ 下的单个合法名称": "Use a single valid name under /mnt/harbor/.",
   确认删除: "Confirm deletion",
   保存: "Save",
+  已保存: "Saved",
+  后台操作执行中: "Background operations running",
   启用巡检: "Enable inspections",
   "每月校验 RAID": "Check RAID monthly",
   调度方式: "Schedule",

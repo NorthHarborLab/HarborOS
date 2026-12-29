@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import type {
-  DesktopLocalTrashItem,
-  DesktopLocalTrashPolicy,
-  DesktopStorageAdmin,
+import {
+  useAppFeedback,
+  type DesktopLocalTrashItem,
+  type DesktopLocalTrashPolicy,
+  type DesktopStorageAdmin,
 } from "@harbor/desktop-sdk";
 import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
 import { File, Folder, RefreshCw, Undo2 } from "lucide-vue-next";
-import { computed, nextTick, ref, shallowRef, watch } from "vue";
-import { errorMessage } from "./format";
+import { computed, nextTick, ref, watch } from "vue";
+import { operationMessage } from "../operationMessages";
 
 const props = defineProps<{
   open: boolean;
@@ -22,11 +23,10 @@ const props = defineProps<{
 type Action = "还原" | "永久删除" | "清空回收站";
 type Selection = { ids: string[] } | { snapshot: string };
 const emit = defineEmits<{ close: []; submitted: [id: string, count: number, action: Action] }>();
+const feedback = useAppFeedback();
 const submitting = ref(false);
-const message = ref("");
 const selected = ref<string[]>([]);
 const snapshot = ref<string>();
-const pending = shallowRef<{ action: Action; selection: Selection; count: number }>();
 const total = ref(0);
 const policy = ref<DesktopLocalTrashPolicy>();
 const policySummary = computed(() => {
@@ -62,7 +62,6 @@ const [TrashGrid, grid] = useVbenVxeGrid<DesktopLocalTrashItem>({
     proxyConfig: {
       ajax: {
         query: async ({ page }) => {
-          pending.value = undefined;
           snapshot.value = undefined;
           try {
             const result = await props.api.localTrashList(
@@ -74,7 +73,7 @@ const [TrashGrid, grid] = useVbenVxeGrid<DesktopLocalTrashItem>({
             return { result: result.items, page: { total: result.total } };
           } catch (error) {
             total.value = 0;
-            message.value = errorMessage(error, "读取回收站失败");
+            await feedback.notifyError(error, operationMessage("trashLoadFailed"));
             return { result: [], page: { total: 0 } };
           }
         },
@@ -91,8 +90,6 @@ const [TrashGrid, grid] = useVbenVxeGrid<DesktopLocalTrashItem>({
 watch(
   () => props.open,
   async (open) => {
-    message.value = "";
-    pending.value = undefined;
     selected.value = [];
     snapshot.value = undefined;
     total.value = 0;
@@ -117,7 +114,6 @@ watch(
 );
 function syncSelection() {
   if (!grid.grid) return;
-  pending.value = undefined;
   selected.value = [
     ...new Set(
       [...grid.grid.getCheckboxReserveRecords(), ...grid.grid.getCheckboxRecords()].map(
@@ -128,28 +124,60 @@ function syncSelection() {
 }
 async function refresh() {
   if (!grid.grid) return;
-  message.value = "";
   selected.value = [];
-  pending.value = undefined;
   await grid.grid.clearCheckboxReserve();
   await grid.grid.clearCheckboxRow();
   await grid.refreshPending();
 }
-function confirmAll(action: "清空回收站" | "还原") {
-  if (!snapshot.value || !total.value) return;
-  pending.value = { action, selection: { snapshot: snapshot.value }, count: total.value };
+async function confirmAll(action: "清空回收站" | "还原") {
+  const currentSnapshot = snapshot.value;
+  if (!currentSnapshot || !total.value) return;
+  const result = await feedback.message.confirm({
+    type: action === "还原" ? "question" : "warning",
+    title: operationMessage("trashConfirmTitle"),
+    content:
+      action === "还原"
+        ? operationMessage("trashConfirmRestoreAll", total.value)
+        : operationMessage("trashConfirmEmptyAll", total.value),
+    buttons: [
+      { id: "cancel", label: operationMessage("cancelAction") },
+      {
+        id: "confirm",
+        label:
+          action === "还原"
+            ? operationMessage("confirmRestoreAllBtn")
+            : operationMessage("confirmEmptyTrashBtn"),
+        variant: action === "还原" ? "primary" : "danger",
+      },
+    ],
+  });
+  if (result.buttonId === "confirm") {
+    await submit(action, { snapshot: currentSnapshot });
+  }
 }
-function confirmSelected() {
-  pending.value = {
-    action: "永久删除",
-    selection: { ids: [...selected.value] },
-    count: selected.value.length,
-  };
+async function confirmSelected() {
+  const ids = [...selected.value];
+  if (!ids.length) return;
+  const result = await feedback.message.confirm({
+    type: "warning",
+    title: operationMessage("trashConfirmTitle"),
+    content: operationMessage("trashConfirmPurgeSelected", ids.length),
+    buttons: [
+      { id: "cancel", label: operationMessage("cancelAction") },
+      {
+        id: "confirm",
+        label: operationMessage("confirmPurgeBtn"),
+        variant: "danger",
+      },
+    ],
+  });
+  if (result.buttonId === "confirm") {
+    await submit("永久删除", { ids });
+  }
 }
 async function submit(action: Action, selection: Selection) {
   if (submitting.value || !(action === "还原" ? props.canRestore : props.canPurge)) return;
   submitting.value = true;
-  message.value = "";
   try {
     const payload =
       "ids" in selection ? { ids: [...selection.ids] } : { snapshot: selection.snapshot };
@@ -159,10 +187,9 @@ async function submit(action: Action, selection: Selection) {
         : await props.api.localStartPurge(payload);
     emit("submitted", job.id, job.total, action);
   } catch (error) {
-    message.value = errorMessage(error, "提交" + action + "任务失败");
+    await feedback.notifyError(error, operationMessage("trashSubmitFailed", action));
   } finally {
     submitting.value = false;
-    pending.value = undefined;
   }
 }
 </script>
@@ -179,78 +206,50 @@ async function submit(action: Action, selection: Selection) {
     <div class="lf-form-stack">
       <span>{{ policySummary }} 还原不会覆盖同名项目。还原和勾选删除每批最多 5,000 项。</span>
       <div class="lf-inline-row lf-trash-actions">
-        <template v-if="pending">
-          <span v-if="pending.action === '还原'">还原全部 {{ pending.count }} 项到原位置？</span>
-          <span v-else role="alert"
-            >{{ pending.action === "清空回收站" ? "清空回收站，永久删除全部" : "永久删除选中的" }}
-            {{ pending.count }} 项？删除后无法还原。</span
-          >
-          <button type="button" class="lf-btn" :disabled="submitting" @click="pending = undefined">
-            取消
-          </button>
-          <button
-            type="button"
-            class="lf-btn"
-            :class="pending.action === '还原' ? 'primary' : 'danger'"
-            :disabled="submitting"
-            @click="submit(pending.action, pending.selection)"
-          >
-            {{
-              pending.action === "还原"
-                ? "确认全部还原"
-                : pending.action === "永久删除"
-                  ? "确认永久删除"
-                  : "确认清空"
-            }}
-          </button>
-        </template>
-        <template v-else>
-          <button
-            type="button"
-            class="lf-btn primary"
-            :disabled="!canRestore || submitting || !selected.length || selected.length > 5000"
-            @click="submit('还原', { ids: selected })"
-          >
-            <Undo2 :size="14" />还原选中（{{ selected.length }}）
-          </button>
-          <button
-            type="button"
-            class="lf-btn"
-            :disabled="!canRestore || submitting || !snapshot || total > 5000"
-            @click="confirmAll('还原')"
-          >
-            还原全部（{{ total }}）
-          </button>
-          <button
-            type="button"
-            class="lf-btn danger"
-            :disabled="
-              !canPurge || submitting || !selected.length || selected.length > 5000 || !snapshot
-            "
-            @click="confirmSelected"
-          >
-            永久删除选中（{{ selected.length }}）
-          </button>
-          <button
-            type="button"
-            class="lf-btn danger"
-            :disabled="!canPurge || submitting || !snapshot"
-            @click="confirmAll('清空回收站')"
-          >
-            清空回收站（{{ total }}）
-          </button>
-          <button
-            type="button"
-            class="lf-btn"
-            aria-label="刷新回收站"
-            :disabled="submitting"
-            @click="refresh"
-          >
-            <RefreshCw :size="14" />
-          </button>
-        </template>
+        <button
+          type="button"
+          class="lf-btn primary"
+          :disabled="!canRestore || submitting || !selected.length || selected.length > 5000"
+          @click="submit('还原', { ids: selected })"
+        >
+          <Undo2 :size="14" />还原选中（{{ selected.length }}）
+        </button>
+        <button
+          type="button"
+          class="lf-btn"
+          :disabled="!canRestore || submitting || !snapshot || total > 5000"
+          @click="confirmAll('还原')"
+        >
+          还原全部（{{ total }}）
+        </button>
+        <button
+          type="button"
+          class="lf-btn danger"
+          :disabled="
+            !canPurge || submitting || !selected.length || selected.length > 5000 || !snapshot
+          "
+          @click="confirmSelected"
+        >
+          永久删除选中（{{ selected.length }}）
+        </button>
+        <button
+          type="button"
+          class="lf-btn danger"
+          :disabled="!canPurge || submitting || !snapshot"
+          @click="confirmAll('清空回收站')"
+        >
+          清空回收站（{{ total }}）
+        </button>
+        <button
+          type="button"
+          class="lf-btn"
+          aria-label="刷新回收站"
+          :disabled="submitting"
+          @click="refresh"
+        >
+          <RefreshCw :size="14" />
+        </button>
       </div>
-      <div v-if="message" role="status">{{ message }}</div>
       <TrashGrid v-if="open">
         <template #path="{ row }"
           ><Folder v-if="row.isDirectory" :size="14" /><File v-else :size="14" />

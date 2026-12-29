@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type {
+  AppFeedbackController,
   DesktopAiCliCatalog,
   DesktopAiCliEngineCode,
   DesktopAiCliEngineSetting,
@@ -9,11 +10,11 @@ import type {
   DesktopAiCliExtensionKind,
   DesktopAiClient,
 } from "@harbor/desktop-sdk";
+import AppLoadingState from "@harbor/desktop-sdk/ui/AppLoadingState.vue";
+import EmptyState from "@harbor/desktop-sdk/ui/EmptyState.vue";
 import EnumTag from "@harbor/desktop-sdk/ui/EnumTag.vue";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import type { connectAi } from "../api";
 import {
-  AlertTriangle,
   Cpu,
   FolderCode,
   Gauge,
@@ -26,52 +27,49 @@ import {
   Webhook,
 } from "lucide-vue-next";
 import { computed, reactive, ref, watch } from "vue";
-import { errorMessage } from "../api";
+import type { connectAi } from "../api";
 import { validateCliEngineSetting } from "../definitions/settingsPayload";
 import { formatChinaTime } from "../definitions/time";
+import { t } from "../i18n";
 
 const props = defineProps<{
   aiAdmin: DesktopAiClient;
   busy: boolean;
   catalog?: DesktopAiCliCatalog;
-  catalogError?: string;
   catalogLoading: boolean;
-  conflict: boolean;
   dictionaries: ReturnType<typeof connectAi>["enumDictionaries"];
   editable: boolean;
   engine: DesktopAiCliEngineCode;
-  feedback: string;
+  feedback: AppFeedbackController;
   probeCapturedAt?: string;
-  probeError?: string;
   probeFromCache?: boolean;
   probeLoading: boolean;
+  saveSetting: (next: DesktopAiCliEngineSetting) => Promise<boolean>;
   saving: boolean;
   setting: DesktopAiCliEngineSetting;
   status?: DesktopAiCliEngineStatus;
 }>();
 
 const emit = defineEmits<{
-  clearFeedback: [];
   refreshCatalog: [refresh: boolean];
-  refreshConflict: [];
-  refreshProbe: [refresh: boolean];
-  saveSetting: [next: DesktopAiCliEngineSetting];
+  refreshProbe: [refresh: boolean, notifySuccess?: boolean];
 }>();
 
-const extensionTabs: readonly {
-  icon: typeof Plug;
-  kind: DesktopAiCliExtensionKind;
-  label: string;
-}[] = [
-  { kind: "mcp", label: "MCP 服务", icon: Plug },
-  { kind: "plugin", label: "CLI 插件", icon: Puzzle },
-  { kind: "hook", label: "生命周期钩子", icon: Webhook },
-];
+const extensionTabs = computed<
+  readonly {
+    icon: typeof Plug;
+    kind: DesktopAiCliExtensionKind;
+    label: string;
+  }[]
+>(() => [
+  { kind: "mcp", label: t("cliExtTabMcp"), icon: Plug },
+  { kind: "plugin", label: t("cliExtTabPlugin"), icon: Puzzle },
+  { kind: "hook", label: t("cliExtTabHook"), icon: Webhook },
+]);
 
 const activeExtensionKind = ref<DesktopAiCliExtensionKind>("mcp");
 const extensionCatalog = ref<DesktopAiCliExtensionCatalog>();
 const extensionLoading = ref(false);
-const extensionError = ref("");
 
 const configOpen = ref(false);
 const configSnapshot = ref<DesktopAiCliEngineSetting>({
@@ -85,7 +83,6 @@ const configDraft = reactive({
   enabled: true,
   executablePath: "",
 });
-const configFormErrors = ref<string[]>([]);
 
 interface PendingExtensionAction {
   enabled?: boolean;
@@ -98,7 +95,6 @@ interface PendingExtensionAction {
 
 const pendingAction = ref<PendingExtensionAction>();
 const actionBusy = ref(false);
-const actionError = ref("");
 
 const engineIcon = computed(() => (props.engine === "agy" ? Terminal : Cpu));
 const displayTitle = computed(
@@ -109,27 +105,54 @@ const displayTitle = computed(
 );
 const availabilityBadge = computed(() => {
   if (!props.setting.enabled) {
-    return { label: "已停用", tone: "muted" };
+    return { label: t("cliDisabled"), tone: "muted" };
   }
   if (!props.status?.available) {
-    return { label: "未探测到二进制", tone: "warning" };
+    return { label: t("cliBinaryMissing"), tone: "warning" };
   }
   if (props.catalog?.loginRequired) {
-    return { label: "需宿主机登录", tone: "warning" };
+    return { label: t("cliLoginRequiredBadge"), tone: "warning" };
   }
-  return { label: "已就绪", tone: "positive" };
+  return { label: t("cliReady"), tone: "positive" };
 });
 const capturedLabel = computed(() => {
   const timestamp = props.catalog?.capturedAt ?? props.probeCapturedAt;
-  if (!timestamp) return "尚未采样";
-  const source = (props.catalog?.fromCache ?? props.probeFromCache) ? "当日缓存" : "实时采样";
+  if (!timestamp) return t("cliNotSampled");
+  const source =
+    (props.catalog?.fromCache ?? props.probeFromCache) ? t("cliDailyCache") : t("cliLiveSample");
   return `${source} · ${formatChinaTime(timestamp)}`;
 });
 const extensionItems = computed(() => extensionCatalog.value?.items ?? []);
 
+const pendingModalTitle = computed(() => {
+  if (pendingAction.value?.mode === "lifecycle") {
+    return pendingAction.value.operation === "install"
+      ? t("cliConfirmInstallTitle")
+      : t("cliConfirmRemoveTitle");
+  }
+  return pendingAction.value?.enabled ? t("cliConfirmEnableTitle") : t("cliConfirmDisableTitle");
+});
+
+const pendingActionSummary = computed(() => {
+  const current = pendingAction.value;
+  if (!current) return "";
+  const params = {
+    engine: displayTitle.value,
+    kind: current.kind.toUpperCase(),
+    name: current.name,
+  };
+  if (current.mode === "lifecycle") {
+    return current.operation === "install"
+      ? t("cliPendingInstallSummary", params)
+      : t("cliPendingRemoveSummary", params);
+  }
+  return current.enabled
+    ? t("cliPendingEnableSummary", params)
+    : t("cliPendingDisableSummary", params);
+});
+
 async function loadExtensions(): Promise<void> {
   extensionLoading.value = true;
-  extensionError.value = "";
   try {
     extensionCatalog.value = await props.aiAdmin.cliExtensions(
       props.engine,
@@ -137,7 +160,7 @@ async function loadExtensions(): Promise<void> {
     );
   } catch (err) {
     extensionCatalog.value = undefined;
-    extensionError.value = errorMessage(err);
+    await props.feedback.notifyError(err, t("loadCliExtensionsFailed"));
   } finally {
     extensionLoading.value = false;
   }
@@ -157,7 +180,6 @@ watch(activeExtensionKind, () => {
 });
 
 function openConfigModal(): void {
-  emit("clearFeedback");
   const snapshot: DesktopAiCliEngineSetting = {
     code: props.engine,
     displayName: displayTitle.value,
@@ -166,7 +188,6 @@ function openConfigModal(): void {
   };
   configSnapshot.value = snapshot;
   applyConfigSnapshot(snapshot);
-  configFormErrors.value = [];
   configOpen.value = true;
 }
 
@@ -174,7 +195,6 @@ function applyConfigSnapshot(snapshot: DesktopAiCliEngineSetting): void {
   configDraft.displayName = snapshot.displayName ?? "";
   configDraft.enabled = snapshot.enabled;
   configDraft.executablePath = snapshot.executablePath ?? "";
-  configFormErrors.value = [];
 }
 
 function resetConfigModal(): void {
@@ -184,11 +204,9 @@ function resetConfigModal(): void {
 function closeConfigModal(): void {
   if (props.saving) return;
   configOpen.value = false;
-  configFormErrors.value = [];
-  emit("clearFeedback");
 }
 
-function submitConfigModal(): void {
+async function submitConfigModal(): Promise<void> {
   if (!props.editable || props.saving) return;
   const candidate: DesktopAiCliEngineSetting = {
     code: props.engine,
@@ -197,22 +215,18 @@ function submitConfigModal(): void {
     executablePath: configDraft.executablePath.trim() || null,
   };
   const errors = validateCliEngineSetting(candidate);
-  configFormErrors.value = errors;
-  if (errors.length > 0) return;
-  emit("saveSetting", candidate);
+  if (errors.length > 0) {
+    await props.feedback.tip.error(errors[0]!);
+    return;
+  }
+  const saved = await props.saveSetting(candidate);
+  if (saved) {
+    configOpen.value = false;
+  }
 }
 
-watch(
-  () => props.saving,
-  (isSaving, wasSaving) => {
-    if (wasSaving && !isSaving && configOpen.value && !props.feedback && !props.conflict) {
-      configOpen.value = false;
-    }
-  },
-);
-
 async function forceReprobe(): Promise<void> {
-  emit("refreshProbe", true);
+  emit("refreshProbe", true, true);
   emit("refreshCatalog", true);
   await loadExtensions();
 }
@@ -231,7 +245,6 @@ function clampPercent(percent: number): number {
 async function beginToggleExtension(item: DesktopAiCliExtensionItem): Promise<void> {
   if (!props.editable || actionBusy.value) return;
   actionBusy.value = true;
-  actionError.value = "";
   try {
     const preview = await props.aiAdmin.changeCliExtension(
       props.engine,
@@ -243,7 +256,7 @@ async function beginToggleExtension(item: DesktopAiCliExtensionItem): Promise<vo
       },
     );
     if (!preview.reviewId) {
-      throw new Error("未收到一次性预览确认码，请刷新后重试");
+      throw new Error(t("missingExtensionReviewId"));
     }
     pendingAction.value = {
       mode: "change",
@@ -253,7 +266,7 @@ async function beginToggleExtension(item: DesktopAiCliExtensionItem): Promise<vo
       reviewId: preview.reviewId,
     };
   } catch (err) {
-    extensionError.value = errorMessage(err);
+    await props.feedback.notifyError(err, t("cliExtensionActionFailed"));
   } finally {
     actionBusy.value = false;
   }
@@ -269,7 +282,6 @@ async function beginLifecycleExtension(item: DesktopAiCliExtensionItem): Promise
     return;
   }
   actionBusy.value = true;
-  actionError.value = "";
   try {
     const preview = await props.aiAdmin.cliExtensionLifecycle(
       props.engine,
@@ -281,7 +293,7 @@ async function beginLifecycleExtension(item: DesktopAiCliExtensionItem): Promise
       },
     );
     if (!preview.reviewId) {
-      throw new Error("未收到生命周期预览确认码，请刷新后重试");
+      throw new Error(t("missingLifecycleReviewId"));
     }
     pendingAction.value = {
       mode: "lifecycle",
@@ -291,7 +303,7 @@ async function beginLifecycleExtension(item: DesktopAiCliExtensionItem): Promise
       reviewId: preview.reviewId,
     };
   } catch (err) {
-    extensionError.value = errorMessage(err);
+    await props.feedback.notifyError(err, t("cliExtensionActionFailed"));
   } finally {
     actionBusy.value = false;
   }
@@ -301,7 +313,6 @@ async function confirmExtensionAction(): Promise<void> {
   const current = pendingAction.value;
   if (!current || actionBusy.value) return;
   actionBusy.value = true;
-  actionError.value = "";
   try {
     if (current.mode === "change") {
       await props.aiAdmin.changeCliExtension(props.engine, current.kind, {
@@ -317,10 +328,11 @@ async function confirmExtensionAction(): Promise<void> {
       });
     }
     pendingAction.value = undefined;
+    await props.feedback.tip.success(t("cliExtensionActionSucceeded"));
     await loadExtensions();
     emit("refreshCatalog", true);
   } catch (err) {
-    actionError.value = errorMessage(err);
+    await props.feedback.notifyError(err, t("cliExtensionActionFailed"));
   } finally {
     actionBusy.value = false;
   }
@@ -329,7 +341,6 @@ async function confirmExtensionAction(): Promise<void> {
 function closeExtensionModal(): void {
   if (actionBusy.value) return;
   pendingAction.value = undefined;
-  actionError.value = "";
 }
 </script>
 
@@ -357,11 +368,11 @@ function closeExtensionModal(): void {
             <span class="summary-meta-item">
               <FolderCode :size="14" />
               <code>{{
-                status?.executablePath || setting.executablePath || "自动探测系统与用户路径"
+                status?.executablePath || setting.executablePath || t("cliAutoDetectPath")
               }}</code>
             </span>
             <span v-if="status?.version" class="summary-meta-item">
-              <span>版本 {{ status.version }}</span>
+              <span>{{ t("cliVersionLabel", { version: status.version }) }}</span>
             </span>
             <span class="summary-meta-item tabular-nums">
               <span>{{ capturedLabel }}</span>
@@ -378,7 +389,9 @@ function closeExtensionModal(): void {
           :disabled="busy || probeLoading || catalogLoading"
           @click="forceReprobe"
         >
-          <RefreshCw :size="14" :class="{ spinning: probeLoading || catalogLoading }" />重新探测
+          <RefreshCw :size="14" :class="{ spinning: probeLoading || catalogLoading }" />{{
+            t("cliReprobe")
+          }}
         </button>
         <button
           class="button primary"
@@ -387,127 +400,111 @@ function closeExtensionModal(): void {
           :disabled="busy"
           @click="openConfigModal"
         >
-          <Pencil :size="14" />{{ editable ? "配置引擎" : "查看配置" }}
+          <Pencil :size="14" />{{ editable ? t("cliConfigureEngine") : t("cliViewConfig") }}
         </button>
       </div>
     </header>
 
     <div class="cli-detail-scroll">
-      <div v-if="probeError || catalogError" class="cli-alert-banner" role="alert">
-        <AlertTriangle :size="16" />
-        <span>{{ catalogError || probeError }}</span>
-      </div>
-
       <section class="cli-card" aria-labelledby="cli-catalog-heading">
         <header class="cli-card-header">
           <div class="cli-card-title">
             <Gauge :size="16" />
-            <h3 id="cli-catalog-heading">账号状态、订阅余量与模型目录</h3>
+            <h3 id="cli-catalog-heading">{{ t("cliCatalogHeading") }}</h3>
           </div>
           <div class="cli-meta-badges">
-            <span v-if="catalog?.protocol" class="protocol-badge"
-              >协议 {{ catalog.protocol.toUpperCase() }}</span
-            >
-            <span v-if="catalog?.accountType" class="protocol-badge"
-              >订阅 {{ catalog.accountType }}</span
-            >
+            <span v-if="catalog?.protocol" class="protocol-badge">{{
+              t("cliProtocolBadge", { protocol: catalog.protocol.toUpperCase() })
+            }}</span>
+            <span v-if="catalog?.accountType" class="protocol-badge">{{
+              t("cliSubscriptionBadge", { accountType: catalog.accountType })
+            }}</span>
           </div>
         </header>
 
-        <div v-if="catalogLoading && !catalog" class="cli-card-empty" role="status">
-          正在读取本机 CLI 模型目录与配额快照…
-        </div>
+        <AppLoadingState
+          v-if="catalogLoading && !catalog"
+          size="sm"
+          :text="t('loadingCliCatalog')"
+        />
 
-        <template v-else-if="catalog">
-          <div
-            v-if="catalog.warnings.length > 0"
-            class="cli-warning-list"
-            role="status"
-            data-testid="cli-catalog-warnings"
-          >
-            <p v-for="(warning, idx) in catalog.warnings" :key="idx">{{ warning }}</p>
-          </div>
-
-          <div class="cli-subgrid">
-            <div class="cli-subpanel">
-              <div class="cli-subpanel-title">
-                <strong>订阅额度窗口</strong>
-                <span class="muted tabular-nums">{{ catalog.quotas.length }} 项</span>
-              </div>
-              <div v-if="catalog.quotas.length === 0" class="cli-muted-box">
-                {{
-                  catalog.loginRequired
-                    ? "当前宿主机账号尚未登录该 CLI，完成后点击“重新探测”即可同步额度"
-                    : "当前引擎或订阅层级未上报额度窗口"
-                }}
-              </div>
-              <div v-else class="cli-quota-list" data-testid="cli-quota-list">
-                <div v-for="quota in catalog.quotas" :key="quota.label" class="cli-quota-row">
-                  <div class="cli-quota-top">
-                    <span class="cli-quota-label">{{ quota.label }}</span>
-                    <strong class="tabular-nums"
-                      >{{ clampPercent(quota.remainingPercent).toFixed(1) }}%</strong
-                    >
-                  </div>
-                  <div class="cli-quota-track" role="progressbar">
-                    <div
-                      class="cli-quota-fill"
-                      :data-tone="quotaTone(quota.remainingPercent)"
-                      :style="{ width: `${clampPercent(quota.remainingPercent)}%` }"
-                    />
-                  </div>
-                  <small v-if="quota.resetsAt" class="muted tabular-nums"
-                    >重置：{{ formatChinaTime(quota.resetsAt) }}</small
+        <div v-else-if="catalog" class="cli-subgrid">
+          <div class="cli-subpanel">
+            <div class="cli-subpanel-title">
+              <strong>{{ t("cliQuotaHeading") }}</strong>
+              <span class="muted tabular-nums">{{
+                t("itemCount", { count: catalog.quotas.length })
+              }}</span>
+            </div>
+            <div v-if="catalog.quotas.length === 0" class="cli-muted-box">
+              {{ catalog.loginRequired ? t("cliLoginRequiredHint") : t("cliNoQuotaReported") }}
+            </div>
+            <div v-else class="cli-quota-list" data-testid="cli-quota-list">
+              <div v-for="quota in catalog.quotas" :key="quota.label" class="cli-quota-row">
+                <div class="cli-quota-top">
+                  <span class="cli-quota-label">{{ quota.label }}</span>
+                  <strong class="tabular-nums"
+                    >{{ clampPercent(quota.remainingPercent).toFixed(1) }}%</strong
                   >
                 </div>
-              </div>
-            </div>
-
-            <div class="cli-subpanel">
-              <div class="cli-subpanel-title">
-                <strong>已发现模型与执行模式</strong>
-                <span class="muted tabular-nums">{{ catalog.models.length }} 个模型</span>
-              </div>
-              <div v-if="catalog.modes.length > 0" class="cli-chip-row">
-                <span class="muted">执行模式：</span>
-                <code v-for="mode in catalog.modes" :key="mode" class="cli-chip">{{ mode }}</code>
-              </div>
-              <div v-if="catalog.models.length === 0" class="cli-muted-box">
-                暂未发现可选模型，请确认本机已安装且已完成账号登录
-              </div>
-              <div v-else class="cli-model-list" data-testid="cli-model-list">
-                <article v-for="model in catalog.models" :key="model.id" class="cli-model-item">
-                  <div class="cli-model-head">
-                    <strong>{{ model.displayName || model.id }}</strong>
-                    <code>{{ model.id }}</code>
-                    <span v-if="model.isDefault" class="protocol-badge">默认</span>
-                  </div>
-                  <div class="cli-chip-row">
-                    <span v-for="effort in model.efforts" :key="effort" class="cli-mini-tag">
-                      {{ effort }}
-                    </span>
-                    <span
-                      v-for="mod in model.inputModalities ?? []"
-                      :key="mod"
-                      class="cli-mini-tag"
-                    >
-                      {{ mod }}
-                    </span>
-                  </div>
-                </article>
+                <div class="cli-quota-track" role="progressbar">
+                  <div
+                    class="cli-quota-fill"
+                    :data-tone="quotaTone(quota.remainingPercent)"
+                    :style="{ width: `${clampPercent(quota.remainingPercent)}%` }"
+                  />
+                </div>
+                <small v-if="quota.resetsAt" class="muted tabular-nums">{{
+                  t("cliQuotaResetAt", { time: formatChinaTime(quota.resetsAt) })
+                }}</small>
               </div>
             </div>
           </div>
-        </template>
+
+          <div class="cli-subpanel">
+            <div class="cli-subpanel-title">
+              <strong>{{ t("cliDiscoveredModelsHeading") }}</strong>
+              <span class="muted tabular-nums">{{
+                t("cliModelCountLabel", { count: catalog.models.length })
+              }}</span>
+            </div>
+            <div v-if="catalog.modes.length > 0" class="cli-chip-row">
+              <span class="muted">{{ t("cliExecutionModesLabel") }}</span>
+              <code v-for="mode in catalog.modes" :key="mode" class="cli-chip">{{ mode }}</code>
+            </div>
+            <div v-if="catalog.models.length === 0" class="cli-muted-box">
+              {{ t("cliNoModelsDiscovered") }}
+            </div>
+            <div v-else class="cli-model-list" data-testid="cli-model-list">
+              <article v-for="model in catalog.models" :key="model.id" class="cli-model-item">
+                <div class="cli-model-head">
+                  <strong>{{ model.displayName || model.id }}</strong>
+                  <code>{{ model.id }}</code>
+                  <span v-if="model.isDefault" class="protocol-badge">{{
+                    t("cliDefaultBadge")
+                  }}</span>
+                </div>
+                <div class="cli-chip-row">
+                  <span v-for="effort in model.efforts" :key="effort" class="cli-mini-tag">
+                    {{ effort }}
+                  </span>
+                  <span v-for="mod in model.inputModalities ?? []" :key="mod" class="cli-mini-tag">
+                    {{ mod }}
+                  </span>
+                </div>
+              </article>
+            </div>
+          </div>
+        </div>
       </section>
 
       <section class="cli-card" aria-labelledby="cli-extensions-heading">
         <header class="cli-card-header">
           <div class="cli-card-title">
             <ShieldCheck :size="16" />
-            <h3 id="cli-extensions-heading">账号级 CLI 扩展管理</h3>
+            <h3 id="cli-extensions-heading">{{ t("cliExtensionsHeading") }}</h3>
           </div>
-          <div class="cli-ext-tabs" role="tablist" aria-label="CLI 扩展类别">
+          <div class="cli-ext-tabs" role="tablist" :aria-label="t('cliExtensionTabsAria')">
             <button
               v-for="tab in extensionTabs"
               :key="tab.kind"
@@ -525,28 +522,23 @@ function closeExtensionModal(): void {
           </div>
         </header>
 
-        <p class="cli-card-desc">
-          管理当前宿主机账号下的全局 CLI MCP 服务、插件与钩子；Harbor Agent 与 Harbor Code
-          通过内部协议共享此配置与当日缓存。
-        </p>
+        <p class="cli-card-desc">{{ t("cliExtensionsDesc") }}</p>
 
-        <div v-if="extensionError" class="cli-alert-banner" role="alert">
-          <AlertTriangle :size="16" />
-          <span>{{ extensionError }}</span>
-        </div>
-
-        <div v-if="extensionLoading" class="cli-card-empty" role="status">正在读取扩展目录…</div>
-        <div v-else-if="extensionItems.length === 0" class="cli-card-empty">
-          当前类别下暂无已登记的 CLI 扩展条目
-        </div>
+        <AppLoadingState v-if="extensionLoading" size="sm" :text="t('loadingCliExtensions')" />
+        <EmptyState
+          v-else-if="extensionItems.length === 0"
+          compact
+          icon="lucide:puzzle"
+          :title="t('noCliExtensionsTitle')"
+        />
         <div v-else class="cli-ext-table-wrap" data-testid="cli-extensions-list">
           <table class="cli-ext-table">
             <thead>
               <tr>
-                <th>扩展标识</th>
-                <th>类型 / 来源</th>
-                <th>状态</th>
-                <th>操作</th>
+                <th>{{ t("cliExtColName") }}</th>
+                <th>{{ t("cliExtColType") }}</th>
+                <th>{{ t("cliExtColStatus") }}</th>
+                <th>{{ t("cliExtColActions") }}</th>
               </tr>
             </thead>
             <tbody>
@@ -577,7 +569,7 @@ function closeExtensionModal(): void {
                       :disabled="actionBusy"
                       @click="beginToggleExtension(item)"
                     >
-                      {{ item.enabled ? "停用" : "启用" }}
+                      {{ item.enabled ? t("cliDisableAction") : t("cliEnableAction") }}
                     </button>
                     <button
                       v-if="editable && activeExtensionKind !== 'hook' && item.lifecycle"
@@ -587,12 +579,14 @@ function closeExtensionModal(): void {
                       :disabled="actionBusy"
                       @click="beginLifecycleExtension(item)"
                     >
-                      {{ item.lifecycle === "install" ? "安装" : "移除" }}
+                      {{
+                        item.lifecycle === "install" ? t("cliInstallAction") : t("cliRemoveAction")
+                      }}
                     </button>
                     <span
                       v-if="!editable || (item.manageable === false && !item.lifecycle)"
                       class="muted"
-                      >只读</span
+                      >{{ t("readOnlyLabel") }}</span
                     >
                   </div>
                 </td>
@@ -606,61 +600,48 @@ function closeExtensionModal(): void {
     <FormModal
       :open="configOpen"
       :busy="saving"
+      :busy-text="t('processingBusy')"
       :maximizable="false"
-      :title="`${editable ? '配置' : '查看'} ${displayTitle}`"
-      :confirm-text="editable ? '保存配置' : '关闭'"
+      :title="
+        editable
+          ? t('cliConfigModalEditTitle', { title: displayTitle })
+          : t('cliConfigModalViewTitle', { title: displayTitle })
+      "
+      :confirm-text="editable ? t('cliSaveConfig') : t('closeAction')"
       :show-reset="editable"
       @cancel="closeConfigModal"
       @reset="resetConfigModal"
       @confirm="editable ? submitConfigModal() : closeConfigModal()"
     >
       <div class="cli-config-form">
-        <div v-if="feedback" class="save-feedback" role="alert">
-          <span>{{ feedback }}</span>
-          <button
-            v-if="conflict"
-            class="button"
-            type="button"
-            :disabled="saving"
-            @click="emit('refreshConflict')"
-          >
-            刷新最新版本
-          </button>
-        </div>
-        <div v-if="configFormErrors.length > 0" class="save-feedback" role="alert">
-          <span>{{ configFormErrors[0] }}</span>
-        </div>
-
         <label class="field">
-          <span>引擎代码</span>
+          <span>{{ t("cliFieldCode") }}</span>
           <input :value="engine" name="code" type="text" disabled />
         </label>
 
         <label class="field">
-          <span>显示名称</span>
+          <span>{{ t("cliFieldDisplayName") }}</span>
           <input
             v-model="configDraft.displayName"
             name="displayName"
             type="text"
             maxlength="80"
             :disabled="!editable || saving"
-            placeholder="例如 Antigravity CLI"
+            :placeholder="t('cliDisplayNamePlaceholder')"
           />
         </label>
 
         <label class="field">
-          <span>可执行文件绝对路径覆盖（留空则自动探测）</span>
+          <span>{{ t("cliFieldExecutablePath") }}</span>
           <input
             v-model="configDraft.executablePath"
             name="executablePath"
             type="text"
             maxlength="1024"
             :disabled="!editable || saving"
-            placeholder="例如 /usr/local/bin/agy"
+            :placeholder="t('cliExecutablePathPlaceholder')"
           />
-          <small class="muted"
-            >留空时按宿主用户 PATH 与常见安装目录自动定位，并校验二进制归属权限</small
-          >
+          <small class="muted">{{ t("cliExecutablePathHint") }}</small>
         </label>
 
         <label class="cli-switch-row">
@@ -671,7 +652,7 @@ function closeExtensionModal(): void {
             type="checkbox"
             :disabled="!editable || saving"
           />
-          <span>启用该本机 CLI 引擎（停用后 Harbor Agent 与 Harbor Code 将禁止调用）</span>
+          <span>{{ t("cliEnableSwitchLabel") }}</span>
         </label>
       </div>
     </FormModal>
@@ -679,37 +660,19 @@ function closeExtensionModal(): void {
     <FormModal
       :open="Boolean(pendingAction)"
       :busy="actionBusy"
+      :busy-text="t('processingBusy')"
       :maximizable="false"
-      :title="
-        pendingAction?.mode === 'lifecycle'
-          ? `确认${pendingAction.operation === 'install' ? '安装' : '移除'} CLI 扩展`
-          : `确认${pendingAction?.enabled ? '启用' : '停用'} CLI 扩展`
-      "
-      confirm-text="确认执行"
+      :title="pendingModalTitle"
+      :confirm-text="t('cliConfirmExecute')"
       :show-reset="false"
       @cancel="closeExtensionModal"
       @confirm="confirmExtensionAction"
     >
       <div v-if="pendingAction" class="delete-confirmation">
-        <div v-if="actionError" class="save-feedback" role="alert">
-          <span>{{ actionError }}</span>
-        </div>
-        <strong>
-          即将对 {{ displayTitle }} 的 {{ pendingAction.kind.toUpperCase() }} 扩展“{{
-            pendingAction.name
-          }}”执行{{
-            pendingAction.mode === "lifecycle"
-              ? pendingAction.operation === "install"
-                ? "受控安装"
-                : "移除"
-              : pendingAction.enabled
-                ? "启用"
-                : "停用"
-          }}
-        </strong>
+        <strong>{{ pendingActionSummary }}</strong>
         <p class="muted">
-          一次性复核凭据：<code>{{ pendingAction.reviewId }}</code
-          >（5 分钟内有效，执行后自动写入审计并刷新当日 CLI 缓存）
+          {{ t("cliReviewTicketPrefix") }}<code>{{ pendingAction.reviewId }}</code
+          >{{ t("cliReviewTicketSuffix") }}
         </p>
       </div>
     </FormModal>

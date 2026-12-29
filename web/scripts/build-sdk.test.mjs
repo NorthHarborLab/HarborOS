@@ -13,6 +13,52 @@ test("SDK distribution contains only closed imports and declared public dependen
   const sdk = await import(pathToFileURL(resolve(sdkRoot, "dist/index.js")));
   assert.ok(sdk.DatePicker);
   assert.ok(sdk.DateRangePicker);
+  for (const componentName of [
+    "AppSidebarLayout",
+    "AppTopTabsLayout",
+    "AppSplitPaneLayout",
+    "AppSinglePageLayout",
+    "AppContextBar",
+    "AppPageTransition",
+    "AppLoadingOverlay",
+    "AppLoadingState",
+    "SquareSwitch",
+    "SearchBox",
+    "EmptyState",
+    "AppIcon",
+    "FormModal",
+    "EnumTag",
+    "CopyButton",
+    "FeedbackToast",
+    "MotionTransition",
+  ]) {
+    assert.ok(sdk[componentName], `Missing root SDK component export: ${componentName}`);
+  }
+  for (const fnName of [
+    "createAppClient",
+    "HarborBackendError",
+    "isHarborBackendError",
+    "useHarborDesktop",
+    "useWindowIntent",
+    "useDesktopStorage",
+    "useAppFeedback",
+    "useAppLayout",
+    "useAppLoading",
+    "useDesktopFormatters",
+    "prefersReducedMotion",
+    "bindModuleTheme",
+  ]) {
+    assert.equal(typeof sdk[fnName], "function", `Missing root SDK function export: ${fnName}`);
+  }
+  const layoutModule = await import(
+    pathToFileURL(resolve(sdkRoot, "dist/internal/ui/layout/index.js"))
+  );
+  assert.equal(typeof layoutModule.useAppLayout, "function");
+  assert.ok(layoutModule.AppSidebarLayout);
+  assert.ok(layoutModule.AppTopTabsLayout);
+  assert.ok(layoutModule.AppSplitPaneLayout);
+  assert.ok(layoutModule.AppSinglePageLayout);
+  assert.ok(layoutModule.AppContextBar);
   assert.equal(typeof sdk.createDesktopClient, "function");
   for (const name of ["Gateway", "Logs", "Backup"]) {
     assert.equal(typeof sdk["createHost" + name + "Client"], "function");
@@ -211,6 +257,22 @@ test("preview is explicit, permission-restricted, isolated and disposable", asyn
     });
     client = createDesktopClient({ timeoutMs: 100 });
     assert.equal((await client.ready()).environmentId, "local-preview");
+    assert.equal(host.context.accentColor, "#0067C0");
+    assert.equal((await client.theme.get()).accentColor, "#0067C0");
+    await client.clipboard.writeText("preview-copy");
+    assert.equal(await client.clipboard.readText(), "preview-copy");
+    assert.equal(await client.dialogs.openFile(), null);
+    assert.deepEqual(await client.dialogs.openFiles(), []);
+    assert.equal((await client.notifications.list()).items.length, 0);
+    await client.tip.success("Saved in preview");
+    assert.equal(await client.message.question("Confirm in preview?"), true);
+    assert.equal((await client.appBackend.request({ path: "/ping" })).status, 200);
+    host.setTheme({ mode: "dark", accentColor: "#7C3AED" });
+    assert.equal((await client.theme.get()).mode, "dark");
+    host.setLocale("en-US");
+    assert.equal(await client.locale.get(), "en-US");
+    host.setMode("widget");
+    assert.equal(host.context.mode, "widget");
     assert.equal(await client.permissions.can("identity.person/read"), true);
     assert.equal(await client.permissions.can("identity.person/delete"), false);
     assert.equal((await client.profile.get()).username, "preview");

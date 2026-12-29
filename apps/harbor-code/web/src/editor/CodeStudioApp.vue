@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import ExtensionPanel from "./extensions/ExtensionPanel.vue";
 import "./code-studio.css";
-import FeedbackToast from "@harbor/desktop-sdk/ui/FeedbackToast.vue";
+import { AppLoadingOverlay, AppPageTransition } from "@harbor/desktop-sdk";
 import { useWindowSettings } from "@harbor/desktop-sdk/ui/useWindowSettings";
 import BranchCreateModal from "./components/BranchCreateModal.vue";
 import type {
@@ -225,7 +225,7 @@ function gitSynced(result: DesktopDevGitSyncResult) {
     studio.requestCloseSavedTabs();
   }
   studio.currentBranch.value = result.status.branchName ?? null;
-  studio.toast.feedback("success").value = result.summary || "同步完成";
+  studio.pushNotice("success", result.summary || t("同步完成", "Sync completed"));
   revision.value++;
   void studio.refreshTree();
 }
@@ -244,7 +244,7 @@ function gitBranchDone(result: DesktopDevGitBranchOperationResult) {
     studio.requestCloseSavedTabs();
   }
   studio.currentBranch.value = result.status.branchName ?? null;
-  studio.toast.feedback("success").value = result.summary || "分支操作已完成";
+  studio.pushNotice("success", result.summary || t("分支操作已完成", "Branch operation completed"));
   revision.value++;
   void studio.refreshWorkspaces();
   void studio.refreshTree();
@@ -344,11 +344,7 @@ function showIdeNotice({
   kind: "success" | "error" | "info" | "warning";
   message: string;
 }) {
-  // SDK 1.0.226 的 toast 运行时可显示 info, 类型声明只列出了 success 和 error。
-  const feedback = studio.toast.feedback as (
-    type: "success" | "error" | "info",
-  ) => ReturnType<typeof studio.toast.feedback>;
-  feedback(kind === "warning" ? "info" : kind).value = message;
+  studio.pushNotice(kind, message);
 }
 
 let testRuns = new AbortController();
@@ -555,7 +551,10 @@ async function branchDialog(start?: string, target?: string) {
     if (blocked.value || !canManageGit.value) throw new Error(blocked.value || "无分支操作权限");
     await switchBranch(id, target, false);
   } catch (e) {
-    studio.toast.feedback("error").value = e instanceof Error ? e.message : "无法检出该分支";
+    studio.pushNotice(
+      "error",
+      e instanceof Error ? e.message : t("无法检出该分支", "Unable to checkout branch"),
+    );
   } finally {
     changing.value = false;
   }
@@ -684,11 +683,11 @@ function toggleProject() {
 }
 function nativeFailure(message: string) {
   nativeLanguage.value = undefined;
-  studio.toast.feedback("error").value = message;
+  studio.pushNotice("error", message);
 }
 function projectFailure(message: string) {
   projectEnabled.value = false;
-  studio.toast.feedback("error").value = "项目分析已停止，" + message;
+  studio.pushNotice("error", t("项目分析已停止，", "Project analysis stopped: ") + message);
 }
 function openDefinition(location: ProjectLocation) {
   if (location.valid()) void studio.openFileTab(location.path, location);
@@ -713,19 +712,37 @@ const problems = ref<editor.IMarker[]>([]);
 function checkError(kind: "syntax" | "script") {
   if (kind === "syntax") {
     syntaxChecking.value = false;
-    studio.toast.feedback("error").value =
-      "本地语法检查不可用，请确认 Worker 和语言包可加载，或稍后重试";
+    studio.pushNotice(
+      "error",
+      t(
+        "本地语法检查不可用，请确认 Worker 和语言包可加载，或稍后重试",
+        "Local syntax check unavailable. Verify worker and language pack can load.",
+      ),
+    );
     return;
   }
   checking.value = false;
-  studio.toast.feedback("error").value = "无法分析 Vue 脚本，已停用本地类型检查";
+  studio.pushNotice(
+    "error",
+    t(
+      "无法分析 Vue 脚本，已停用本地类型检查",
+      "Unable to analyze Vue script; local type checking disabled",
+    ),
+  );
 }
 const pane = ref<InstanceType<typeof MonacoWorkspacePane>>();
 function quoteSelection() {
   if (!props.host?.allowSelection || !props.host.visible || !props.host.active) return;
   const selected = pane.value?.captureSelection();
   if (selected) emit("quote", selected);
-  else studio.toast.feedback("error").value = "请选择当前文件中的代码，最多 120 行、8192 个字符";
+  else
+    studio.pushNotice(
+      "error",
+      t(
+        "请选择当前文件中的代码，最多 120 行、8192 个字符",
+        "Select code in the active file (up to 120 lines and 8192 characters)",
+      ),
+    );
 }
 function editSelection(next = false) {
   if (
@@ -738,19 +755,28 @@ function editSelection(next = false) {
   const selected = pane.value?.captureEdit(next);
   if (selected) emit("edit", selected);
   else
-    studio.toast.feedback("error").value = next
-      ? "请先处理文件冲突，并在可写代码中选择不超过 8192 个字符的光标行"
-      : "请在可写文件的代码视图中选择最多 120 行、8192 个字符，先处理保存冲突";
+    studio.pushNotice(
+      "error",
+      next
+        ? t(
+            "请先处理文件冲突，并在可写代码中选择不超过 8192 个字符的光标行",
+            "Resolve file conflicts first and select a cursor line under 8192 characters in a writable file",
+          )
+        : t(
+            "请在可写文件的代码视图中选择最多 120 行、8192 个字符，先处理保存冲突",
+            "Select up to 120 lines and 8192 characters in a writable code view after resolving conflicts",
+          ),
+    );
 }
-const discardDirtyCount = computed(
-  () =>
-    studio.tabs.value.filter((tab) => studio.discardCloseKeys.value.includes(tab.key) && tab.dirty)
-      .length,
-);
-
 async function focusGlobalSearch() {
   if (!workspace.enabled("search")) {
-    studio.toast.feedback("error").value = "请先在工作区设置中开启全局搜索与替换";
+    studio.pushNotice(
+      "error",
+      t(
+        "请先在工作区设置中开启全局搜索与替换",
+        "Enable global search & replace in workspace settings first",
+      ),
+    );
     return;
   }
   workspace.show("search");
@@ -870,14 +896,16 @@ onBeforeUnmount(() => {
         class="cs-permission-wall"
         role="status"
       >
-        {{ studio.bindingError.value || "正在连接当前工作区…" }}
+        <span v-if="!studio.bindingError.value">{{
+          t("正在连接当前工作区…", "Connecting to workspace…")
+        }}</span>
         <button
           v-if="studio.bindingError.value"
           type="button"
           class="button"
           @click="studio.connectWorkspace"
         >
-          重试
+          {{ t("重试", "Retry") }}
         </button>
       </div>
       <template v-else>
@@ -906,9 +934,12 @@ onBeforeUnmount(() => {
           @syncing="changing = $event"
           @done="gitSynced"
           @branch-done="gitBranchDone"
-          @error="studio.toast.feedback('error').value = $event"
+          @error="studio.pushNotice('error', $event)"
         />
-        <FeedbackToast :notice="studio.toast.notice.value" @dismiss="studio.toast.dismiss()" />
+        <AppLoadingOverlay
+          :visible="!host && studio.loading.visible.value"
+          :text="studio.loading.text.value"
+        />
 
         <!-- 42px 紧凑顶部上下文工具栏 -->
         <TopToolbar
@@ -938,307 +969,313 @@ onBeforeUnmount(() => {
           @update:editor-prefs="editorPrefs = $event"
         />
 
-        <!-- 无读取权限兜底状态卡片 -->
-        <div v-if="studio.ready.value && !studio.canRead.value" class="cs-permission-wall">
-          <div class="cs-status-card">
-            <div class="cs-status-card-header">
-              <div class="cs-status-card-heading">
-                <ShieldAlert :size="18" />
-                <h2 class="cs-status-card-title">无法访问 Harbor Code</h2>
-              </div>
-              <span class="cs-status-pill is-danger">权限受限</span>
-            </div>
-            <small class="cs-status-card-desc">
-              当前账号未获授
-              <code>dev.editor/read</code>
-              权限，请联系系统管理员在权限管理中分配 Harbor Code 读取权限。
-            </small>
-          </div>
-        </div>
-
-        <Workspace
-          v-else
-          :state="workspace"
-          :badges="{ problems: problems.length, tabs: studio.editableDirtyTabs.value.length }"
+        <AppPageTransition
+          :page-key="studio.ready.value && !studio.canRead.value ? 'denied' : 'workspace'"
+          direction="fade"
         >
-          <template #extensions>
-            <ExtensionPanel :lsp-servers="lspServers" :dap-adapters="dapAdapters" />
-          </template>
-          <template #debug>
-            <ServicesDebugDock
-              ref="debugDockRef"
-              :root-path="studio.currentRootPath.value"
-              :can-write="studio.canWrite.value"
-              :api="studio.client.devEditor"
-              :run-api="codeRunApi"
-              :active-file-path="studio.activeTab.value?.relativePath ?? null"
-              :breakpoints="breakpoints"
-              :lsp-servers="lspServers"
-              @toggle-breakpoint="toggleBreakpoint"
-              @update-breakpoint="updateBreakpoint"
-              @remove-breakpoint="removeBreakpoint"
-              @open-file="(path) => studio.openFileTab(path)"
-              @reveal-frame="
-                (loc) =>
-                  studio.openFileTab(loc.relativePath, { line: loc.line, column: loc.column })
-              "
-              @debug-context="debugContext = $event"
-              @stopped-location="stoppedLocation = $event"
-            />
-          </template>
-          <template #explorer>
-            <ProjectExplorerPane
-              :api="studio.client.devEditor"
-              :current-root-path="studio.currentRootPath.value"
-              :workspace-title="studio.currentWorkspace.value?.projectName ?? ''"
-              :can-write="studio.canWrite.value"
-              v-model:preferences="workspace.layout.value.explorer"
-              :changes="explorerChanges"
-              :loading-root="studio.treeLoadingRoot.value"
-              :rows="studio.flattenedTreeRows.value"
-              :selected-path="studio.selectedTreePath.value"
-              :active-file-path="studio.activeTab.value?.relativePath ?? null"
-              :revision="revision"
-              @refresh="refreshExplorer"
-              @refresh-explorer="refreshExplorer"
-              @create-file="studio.openCreateEntryModal('file', $event)"
-              @create-directory="studio.openCreateEntryModal('directory', $event)"
-              @upload-files="studio.openUploadFilesModal($event)"
-              @toggle-dir="studio.toggleDirectoryEntry"
-              @open-file="
-                (path, reveal) =>
-                  studio.openFileTab(
-                    path,
-                    reveal ? { line: reveal.line, column: reveal.column } : undefined,
-                  )
-              "
-              @rename="studio.openRenameEntryModal"
-              @delete="studio.openDeleteEntryModal"
-            /> </template
-          ><template #search>
-            <SearchSidebar
-              :current-root-path="studio.currentRootPath.value"
-              :can-write="studio.canWrite.value"
-              :form="studio.searchForm.value"
-              :loading="studio.searchLoading.value"
-              :replace-busy="studio.replaceBusy.value"
-              :result="studio.searchResult.value"
-              :collapsed-files="studio.collapsedSearchFiles.value"
-              @update:form="studio.searchForm.value = $event"
-              @search="studio.runGlobalSearch"
-              @toggle-file="studio.toggleSearchFileCollapse"
-              @open-match="
-                studio.openFileTab($event.relativePath, {
-                  line: $event.match.line,
-                  column: $event.match.column,
-                  matchLength: $event.match.matchLength,
-                })
-              "
-              @replace-file="studio.requestReplaceInFile"
-              @replace-all="studio.requestReplaceAll"
-            />
-          </template>
-          <template v-if="patch" #review
-            ><GitPatch :file="patch" @close="patch = undefined"
-          /></template>
-          <template #gitLog>
-            <GitLogDock
-              :api="studio.client.devWorkbench"
-              :workspace-id="studio.currentWorkspace.value?.workspaceId"
-              :revision="revision"
-              :writable="studio.branchPermission.value"
-              :action-busy="changing"
-              :blocked="blocked"
-              :compare-request="compareRequest"
-              @clear-compare="compareRequest = null"
-              @preview="patch = $event"
-              @create="branchDialog($event)"
-              @checkout="branchDialog(undefined, $event)"
-            />
-          </template>
-          <template #git>
-            <EditorRepository
-              v-if="menuWorkspace && studio.currentWorkspace.value?.projectId"
-              :key="menuWorkspace + studio.currentRootPath.value"
-              :id="menuWorkspace"
-              :project-id="studio.currentWorkspace.value.projectId"
-              :root="studio.currentRootPath.value"
-              :client="studio.client"
-              :preferences="workspace.layout.value.commit"
-              v-model:tab="workspace.layout.value.gitTab"
-              v-model:draft="commitDraft"
-              v-model:rebase="rebase"
-              v-model:upstream="upstream"
-              :busy="changing"
-              :blocked="blocked"
-              :writable="canManageGit"
-              :manage="studio.manageProject.value"
-              :revision="revision"
-              :log-enabled="workspace.enabled('gitLog')"
-              @log="workspace.show('gitLog')"
-              @busy="changing = $event"
-              @edit="editChange"
-              @compare="compareFile"
-              @patch="patch = $event"
-              @status="explorerChanges = $event?.files ?? []"
-              @refresh="repositoryChanged"
-              @error="studio.toast.feedback('error').value = $event"
-              @create="branchDialog($event)"
-              @checkout="branchDialog(undefined, $event)"
-              @agent="studio.launchAiWorkbench"
-            />
-            <DirectoryChanges
-              v-else
-              :root="studio.currentRootPath.value"
-              :reader="studio.client.devEditor"
-              :revision="revision"
-              :active-path="studio.activeTab.value?.relativePath"
-              @edit="editChange"
-              @compare="compareFile"
-            />
-          </template>
-          <template #tabs>
-            <p v-if="!studio.visibleTabs.value.length" class="hw-note">尚未打开文件。</p>
-            <button
-              v-for="tab in studio.visibleTabs.value"
-              :key="tab.key"
-              type="button"
-              class="cs-file-link"
-              :aria-pressed="tab.key === studio.activeTab.value?.key"
-              :title="tab.relativePath"
-              @click="studio.activateTab(tab.key)"
-            >
-              <Files :size="14" /><span>{{ tab.relativePath }}</span
-              ><b v-if="tab.dirty">未保存</b>
-            </button>
-          </template>
-          <template #terminal>
-            <WorkspaceTerminal
-              v-if="terminalTarget && connected"
-              :key="terminalTarget.id + terminalTarget.root"
-              :target="terminalTarget"
-              :visible="terminalVisible"
-              :api="studio.client.devWorkbench"
-              @hide="workspace.hide('terminal')"
-              @close="
-                connected = false;
-                workspace.hide('terminal');
-              "
-            />
-            <p v-else-if="!studio.currentRootPath.value" class="hw-note">请先打开工作区。</p>
-            <p v-else-if="!studio.terminalAllowed.value" class="hw-note">
-              需要终端读取和连接权限。
-            </p>
-            <div v-else class="hw-note">
-              此目录未登记为项目工作区。<button
-                class="button"
-                type="button"
-                @click="studio.launchTerminalInWorkspace"
-              >
-                在此打开宿主机终端
-              </button>
+          <!-- 无读取权限兜底状态卡片 -->
+          <div v-if="studio.ready.value && !studio.canRead.value" class="cs-permission-wall">
+            <div class="cs-status-card">
+              <div class="cs-status-card-header">
+                <div class="cs-status-card-heading">
+                  <ShieldAlert :size="18" />
+                  <h2 class="cs-status-card-title">无法访问 Harbor Code</h2>
+                </div>
+                <span class="cs-status-pill is-danger">权限受限</span>
+              </div>
+              <small class="cs-status-card-desc">
+                当前账号未获授
+                <code>dev.editor/read</code>
+                权限，请联系系统管理员在权限管理中分配 Harbor Code 读取权限。
+              </small>
             </div>
-          </template>
-          <template #problems>
-            <p v-if="!problems.length" class="hw-note">
-              {{
-                !studio.activeTab.value
-                  ? "请先打开文件。"
-                  : (usesSyntax ? syntaxChecking : checking)
-                    ? "当前文件没有诊断信息。"
-                    : "在状态栏开启当前文件的语法或类型检查。"
-              }}
-            </p>
-            <button
-              v-for="(problem, index) in problems"
-              :key="index"
-              type="button"
-              class="cs-file-link"
-              :title="problem.message"
-              @click="revealProblem(problem)"
-            >
-              <CircleAlert :size="14" /><span>{{ problem.message }}</span
-              ><b>{{ problem.startLineNumber }}:{{ problem.startColumn }}</b>
-            </button>
-          </template>
-          <template #default>
-            <MonacoWorkspacePane
-              :search-enabled="workspace.enabled('search')"
-              :debug-enabled="debugAllowed"
-              @debug-sources="emit('debugSources', $event)"
-              :native-enabled="nativeEnabled"
-              @native-state="nativeState = $event"
-              @native-error="nativeFailure"
-              :project-reader="studio.client.devEditor"
-              :project-enabled="projectEnabled"
-              :project-revision="projectRevision"
-              :git-revision="revision"
-              :invoke-ai="extendedClient.invokeIdeAi"
-              :read-workspace-file="
-                (rootPath, relativePath) => studio.client.devEditor.readFile(rootPath, relativePath)
-              "
-              :write-workspace-file="(input) => studio.client.devEditor.writeFile(input)"
-              :fetch-git-blame="fetchGitBlame"
-              :fetch-git-head-content="fetchGitHeadContent"
-              :load-commit-detail="loadCommitDetail"
-              :run-unit-test="runSingleUnitTest"
-              @ide-notice="showIdeNotice"
-              @disk-files-modified="
-                revision++;
-                void studio.refreshTree();
-              "
-              @project-state="projectState = $event"
-              @project-open="openDefinition"
-              @editor-error="studio.toast.feedback('error').value = $event"
-              @project-error="projectFailure"
-              ref="pane"
-              :checking="checking"
-              :syntax-checking="syntaxChecking"
-              @problems="problems = $event"
-              @check-error="checkError"
-              :embedded="!!host"
-              @quote="quoteSelection"
-              @edit="editSelection()"
-              @next-edit="editSelection(true)"
-              :current-root-path="studio.currentRootPath.value"
-              :can-read="studio.canRead.value"
-              :can-write="studio.canWrite.value"
-              :tabs="studio.visibleTabs.value"
-              :active-tab="studio.activeTab.value"
-              :active-tab-editable="studio.activeTabEditable.value"
-              :has-saved-tabs="studio.hasSavedTabs.value"
-              :disambiguated-dirs="studio.tabDisambiguatedDirs.value"
-              :pending-reveal="studio.pendingReveal.value"
-              :can-navigate-back="studio.canNavigateBack.value"
-              :can-navigate-forward="studio.canNavigateForward.value"
-              :breakpoints="breakpoints"
-              :stopped-location="stoppedLocation"
-              :lsp-api="host ? undefined : studio.client.devEditor"
-              :lsp-servers="lspServers"
-              :editor-prefs="editorPrefs"
-              :debug-context="debugContext"
-              @toggle-breakpoint="toggleBreakpoint"
-              @activate-tab="studio.activateTab"
-              @close-tab="studio.requestCloseTab"
-              @close-other-tabs="studio.requestCloseOtherTabs"
-              @close-saved-tabs="studio.requestCloseSavedTabs"
-              @content-change="studio.onEditorContentChange($event.tabKey, $event.content)"
-              @cursor-change="studio.onEditorCursorChange($event.tabKey, $event.position)"
-              @compare-conflict="studio.compareConflictWithDisk"
-              @reload-disk="studio.reloadTabFromDisk"
-              @force-overwrite="studio.forceOverwriteConflictTab"
-              @exit-diff="exitActiveDiffView"
-              @quick-open="studio.openQuickOpenModal"
-              @open-workspaces="studio.openWorkspaceManager(false)"
-              @open-directory="studio.openInspectDirectoryModal"
-              :editable-dirty-count="studio.editableDirtyTabs.value.length"
-              @save-all="studio.saveAllDirtyTabs"
-              @save="studio.saveActiveTab"
-              @global-search="focusGlobalSearch"
-              @navigate-back="studio.navigateHistory('back')"
-              @navigate-forward="studio.navigateHistory('forward')"
-            /> </template
-        ></Workspace>
+          </div>
+
+          <Workspace
+            v-else
+            :state="workspace"
+            :badges="{ problems: problems.length, tabs: studio.editableDirtyTabs.value.length }"
+          >
+            <template #extensions>
+              <ExtensionPanel :lsp-servers="lspServers" :dap-adapters="dapAdapters" />
+            </template>
+            <template #debug>
+              <ServicesDebugDock
+                ref="debugDockRef"
+                :root-path="studio.currentRootPath.value"
+                :can-write="studio.canWrite.value"
+                :api="studio.client.devEditor"
+                :run-api="codeRunApi"
+                :active-file-path="studio.activeTab.value?.relativePath ?? null"
+                :breakpoints="breakpoints"
+                :lsp-servers="lspServers"
+                @toggle-breakpoint="toggleBreakpoint"
+                @update-breakpoint="updateBreakpoint"
+                @remove-breakpoint="removeBreakpoint"
+                @open-file="(path) => studio.openFileTab(path)"
+                @reveal-frame="
+                  (loc) =>
+                    studio.openFileTab(loc.relativePath, { line: loc.line, column: loc.column })
+                "
+                @debug-context="debugContext = $event"
+                @stopped-location="stoppedLocation = $event"
+              />
+            </template>
+            <template #explorer>
+              <ProjectExplorerPane
+                :api="studio.client.devEditor"
+                :current-root-path="studio.currentRootPath.value"
+                :workspace-title="studio.currentWorkspace.value?.projectName ?? ''"
+                :can-write="studio.canWrite.value"
+                v-model:preferences="workspace.layout.value.explorer"
+                :changes="explorerChanges"
+                :loading-root="studio.treeLoadingRoot.value"
+                :rows="studio.flattenedTreeRows.value"
+                :selected-path="studio.selectedTreePath.value"
+                :active-file-path="studio.activeTab.value?.relativePath ?? null"
+                :revision="revision"
+                @refresh="refreshExplorer"
+                @refresh-explorer="refreshExplorer"
+                @create-file="studio.openCreateEntryModal('file', $event)"
+                @create-directory="studio.openCreateEntryModal('directory', $event)"
+                @upload-files="studio.openUploadFilesModal($event)"
+                @toggle-dir="studio.toggleDirectoryEntry"
+                @open-file="
+                  (path, reveal) =>
+                    studio.openFileTab(
+                      path,
+                      reveal ? { line: reveal.line, column: reveal.column } : undefined,
+                    )
+                "
+                @rename="studio.openRenameEntryModal"
+                @delete="studio.openDeleteEntryModal"
+              /> </template
+            ><template #search>
+              <SearchSidebar
+                :current-root-path="studio.currentRootPath.value"
+                :can-write="studio.canWrite.value"
+                :form="studio.searchForm.value"
+                :loading="studio.searchLoading.value"
+                :replace-busy="studio.replaceBusy.value"
+                :result="studio.searchResult.value"
+                :collapsed-files="studio.collapsedSearchFiles.value"
+                @update:form="studio.searchForm.value = $event"
+                @search="studio.runGlobalSearch"
+                @toggle-file="studio.toggleSearchFileCollapse"
+                @open-match="
+                  studio.openFileTab($event.relativePath, {
+                    line: $event.match.line,
+                    column: $event.match.column,
+                    matchLength: $event.match.matchLength,
+                  })
+                "
+                @replace-file="studio.requestReplaceInFile"
+                @replace-all="studio.requestReplaceAll"
+              />
+            </template>
+            <template v-if="patch" #review
+              ><GitPatch :file="patch" @close="patch = undefined"
+            /></template>
+            <template #gitLog>
+              <GitLogDock
+                :api="studio.client.devWorkbench"
+                :workspace-id="studio.currentWorkspace.value?.workspaceId"
+                :revision="revision"
+                :writable="studio.branchPermission.value"
+                :action-busy="changing"
+                :blocked="blocked"
+                :compare-request="compareRequest"
+                @clear-compare="compareRequest = null"
+                @preview="patch = $event"
+                @create="branchDialog($event)"
+                @checkout="branchDialog(undefined, $event)"
+              />
+            </template>
+            <template #git>
+              <EditorRepository
+                v-if="menuWorkspace && studio.currentWorkspace.value?.projectId"
+                :key="menuWorkspace + studio.currentRootPath.value"
+                :id="menuWorkspace"
+                :project-id="studio.currentWorkspace.value.projectId"
+                :root="studio.currentRootPath.value"
+                :client="studio.client"
+                :preferences="workspace.layout.value.commit"
+                v-model:tab="workspace.layout.value.gitTab"
+                v-model:draft="commitDraft"
+                v-model:rebase="rebase"
+                v-model:upstream="upstream"
+                :busy="changing"
+                :blocked="blocked"
+                :writable="canManageGit"
+                :manage="studio.manageProject.value"
+                :revision="revision"
+                :log-enabled="workspace.enabled('gitLog')"
+                @log="workspace.show('gitLog')"
+                @busy="changing = $event"
+                @edit="editChange"
+                @compare="compareFile"
+                @patch="patch = $event"
+                @status="explorerChanges = $event?.files ?? []"
+                @refresh="repositoryChanged"
+                @error="studio.pushNotice('error', $event)"
+                @create="branchDialog($event)"
+                @checkout="branchDialog(undefined, $event)"
+                @agent="studio.launchAiWorkbench"
+              />
+              <DirectoryChanges
+                v-else
+                :root="studio.currentRootPath.value"
+                :reader="studio.client.devEditor"
+                :revision="revision"
+                :active-path="studio.activeTab.value?.relativePath"
+                @edit="editChange"
+                @compare="compareFile"
+              />
+            </template>
+            <template #tabs>
+              <p v-if="!studio.visibleTabs.value.length" class="hw-note">尚未打开文件。</p>
+              <button
+                v-for="tab in studio.visibleTabs.value"
+                :key="tab.key"
+                type="button"
+                class="cs-file-link"
+                :aria-pressed="tab.key === studio.activeTab.value?.key"
+                :title="tab.relativePath"
+                @click="studio.activateTab(tab.key)"
+              >
+                <Files :size="14" /><span>{{ tab.relativePath }}</span
+                ><b v-if="tab.dirty">未保存</b>
+              </button>
+            </template>
+            <template #terminal>
+              <WorkspaceTerminal
+                v-if="terminalTarget && connected"
+                :key="terminalTarget.id + terminalTarget.root"
+                :target="terminalTarget"
+                :visible="terminalVisible"
+                :api="studio.client.devWorkbench"
+                @hide="workspace.hide('terminal')"
+                @close="
+                  connected = false;
+                  workspace.hide('terminal');
+                "
+              />
+              <p v-else-if="!studio.currentRootPath.value" class="hw-note">请先打开工作区。</p>
+              <p v-else-if="!studio.terminalAllowed.value" class="hw-note">
+                需要终端读取和连接权限。
+              </p>
+              <div v-else class="hw-note">
+                此目录未登记为项目工作区。<button
+                  class="button"
+                  type="button"
+                  @click="studio.launchTerminalInWorkspace"
+                >
+                  在此打开宿主机终端
+                </button>
+              </div>
+            </template>
+            <template #problems>
+              <p v-if="!problems.length" class="hw-note">
+                {{
+                  !studio.activeTab.value
+                    ? "请先打开文件。"
+                    : (usesSyntax ? syntaxChecking : checking)
+                      ? "当前文件没有诊断信息。"
+                      : "在状态栏开启当前文件的语法或类型检查。"
+                }}
+              </p>
+              <button
+                v-for="(problem, index) in problems"
+                :key="index"
+                type="button"
+                class="cs-file-link"
+                :title="problem.message"
+                @click="revealProblem(problem)"
+              >
+                <CircleAlert :size="14" /><span>{{ problem.message }}</span
+                ><b>{{ problem.startLineNumber }}:{{ problem.startColumn }}</b>
+              </button>
+            </template>
+            <template #default>
+              <MonacoWorkspacePane
+                :search-enabled="workspace.enabled('search')"
+                :debug-enabled="debugAllowed"
+                @debug-sources="emit('debugSources', $event)"
+                :native-enabled="nativeEnabled"
+                @native-state="nativeState = $event"
+                @native-error="nativeFailure"
+                :project-reader="studio.client.devEditor"
+                :project-enabled="projectEnabled"
+                :project-revision="projectRevision"
+                :git-revision="revision"
+                :invoke-ai="extendedClient.invokeIdeAi"
+                :read-workspace-file="
+                  (rootPath, relativePath) =>
+                    studio.client.devEditor.readFile(rootPath, relativePath)
+                "
+                :write-workspace-file="(input) => studio.client.devEditor.writeFile(input)"
+                :fetch-git-blame="fetchGitBlame"
+                :fetch-git-head-content="fetchGitHeadContent"
+                :load-commit-detail="loadCommitDetail"
+                :run-unit-test="runSingleUnitTest"
+                @ide-notice="showIdeNotice"
+                @disk-files-modified="
+                  revision++;
+                  void studio.refreshTree();
+                "
+                @project-state="projectState = $event"
+                @project-open="openDefinition"
+                @editor-error="studio.pushNotice('error', $event)"
+                @project-error="projectFailure"
+                ref="pane"
+                :checking="checking"
+                :syntax-checking="syntaxChecking"
+                @problems="problems = $event"
+                @check-error="checkError"
+                :embedded="!!host"
+                @quote="quoteSelection"
+                @edit="editSelection()"
+                @next-edit="editSelection(true)"
+                :current-root-path="studio.currentRootPath.value"
+                :can-read="studio.canRead.value"
+                :can-write="studio.canWrite.value"
+                :tabs="studio.visibleTabs.value"
+                :active-tab="studio.activeTab.value"
+                :active-tab-editable="studio.activeTabEditable.value"
+                :has-saved-tabs="studio.hasSavedTabs.value"
+                :disambiguated-dirs="studio.tabDisambiguatedDirs.value"
+                :pending-reveal="studio.pendingReveal.value"
+                :can-navigate-back="studio.canNavigateBack.value"
+                :can-navigate-forward="studio.canNavigateForward.value"
+                :breakpoints="breakpoints"
+                :stopped-location="stoppedLocation"
+                :lsp-api="host ? undefined : studio.client.devEditor"
+                :lsp-servers="lspServers"
+                :editor-prefs="editorPrefs"
+                :debug-context="debugContext"
+                @toggle-breakpoint="toggleBreakpoint"
+                @activate-tab="studio.activateTab"
+                @close-tab="studio.requestCloseTab"
+                @close-other-tabs="studio.requestCloseOtherTabs"
+                @close-saved-tabs="studio.requestCloseSavedTabs"
+                @content-change="studio.onEditorContentChange($event.tabKey, $event.content)"
+                @cursor-change="studio.onEditorCursorChange($event.tabKey, $event.position)"
+                @compare-conflict="studio.compareConflictWithDisk"
+                @reload-disk="studio.reloadTabFromDisk"
+                @force-overwrite="studio.forceOverwriteConflictTab"
+                @exit-diff="exitActiveDiffView"
+                @quick-open="studio.openQuickOpenModal"
+                @open-workspaces="studio.openWorkspaceManager(false)"
+                @open-directory="studio.openInspectDirectoryModal"
+                :editable-dirty-count="studio.editableDirtyTabs.value.length"
+                @save-all="studio.saveAllDirtyTabs"
+                @save="studio.saveActiveTab"
+                @global-search="focusGlobalSearch"
+                @navigate-back="studio.navigateHistory('back')"
+                @navigate-forward="studio.navigateHistory('forward')"
+              /> </template
+          ></Workspace>
+        </AppPageTransition>
         <BranchCreateModal
           :open="!!branchForm"
           :current-branch="studio.currentBranch.value"
@@ -1320,18 +1357,9 @@ onBeforeUnmount(() => {
           :open-dir-modal-open="studio.openDirModalOpen.value"
           :open-dir-busy="studio.openDirBusy.value"
           :open-dir-draft="studio.openDirDraft.value"
-          :open-dir-error="studio.openDirError.value"
           :entry-modal-open="studio.entryModalOpen.value"
           :entry-modal-busy="studio.entryModalBusy.value"
-          :entry-modal-error="studio.entryModalError.value"
           :entry-modal-draft="studio.entryModalDraft.value"
-          :delete-modal-target="studio.deleteModalTarget.value"
-          :delete-modal-busy="studio.deleteModalBusy.value"
-          :discard-close-count="discardDirtyCount"
-          :replace-confirm-target="studio.replaceConfirmTarget.value"
-          :replace-busy="studio.replaceBusy.value"
-          :search-query="studio.searchForm.value.query"
-          :search-replacement="studio.searchForm.value.replacement"
           @update:open-dir-draft="studio.openDirDraft.value = $event"
           @reset-open-dir="studio.resetInspectDirectoryModal"
           @close-open-dir="studio.closeInspectDirectoryModal"
@@ -1345,12 +1373,6 @@ onBeforeUnmount(() => {
           @reset-entry="studio.resetEntryModal"
           @close-entry="studio.closeEntryModal"
           @confirm-entry="studio.confirmEntryModal"
-          @close-delete="studio.closeDeleteEntryModal"
-          @confirm-delete="studio.confirmDeleteEntryModal"
-          @cancel-discard="studio.cancelDiscardClose"
-          @confirm-discard="studio.confirmDiscardClose"
-          @cancel-replace="studio.cancelReplaceConfirm"
-          @confirm-replace="studio.confirmReplace"
         />
       </template>
     </template>

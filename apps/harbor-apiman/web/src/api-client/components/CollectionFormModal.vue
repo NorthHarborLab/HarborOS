@@ -12,6 +12,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   cancel: [];
+  notifyError: [message: string];
   submit: [
     payload: {
       id: string | null;
@@ -41,8 +42,6 @@ const snapshot = ref<CollectionDraft>({
   description: "",
 });
 
-const validationError = ref<string | null>(null);
-
 function captureFromEditing(target: DesktopApiCollection | null): CollectionDraft {
   if (!target) {
     return { name: "", sortOrder: 0, description: "" };
@@ -58,7 +57,6 @@ function applyDraft(source: CollectionDraft): void {
   form.name = source.name;
   form.sortOrder = source.sortOrder;
   form.description = source.description;
-  validationError.value = null;
 }
 
 watch(
@@ -82,17 +80,16 @@ function handleReset(): void {
 function handleConfirm(): void {
   const cleanName = form.name.trim();
   if (!cleanName) {
-    validationError.value = t("集合名称不能为空");
+    emit("notifyError", t("集合名称不能为空"));
     return;
   }
   if (cleanName.length > 128) {
-    validationError.value = t("集合名称长度不能超过 128 个字符");
+    emit("notifyError", t("集合名称长度不能超过 128 个字符"));
     return;
   }
   const sortNum = Number.isFinite(form.sortOrder)
     ? Math.max(0, Math.min(1_000_000, Math.round(form.sortOrder)))
     : 0;
-  validationError.value = null;
   emit("submit", {
     id: props.editing?.id ?? null,
     version: props.editing?.version ?? null,
@@ -115,8 +112,6 @@ function handleConfirm(): void {
     @confirm="handleConfirm"
   >
     <div class="ac-modal-stack">
-      <p v-if="validationError" class="ac-form-error" role="alert">{{ validationError }}</p>
-
       <label class="field">
         <span class="ac-field-label">{{ t("集合名称 *") }}</span>
         <input

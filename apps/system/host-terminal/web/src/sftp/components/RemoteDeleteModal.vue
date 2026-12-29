@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { AlertTriangle } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
+import { operationMessage } from "../../operationMessages";
 import type { DesktopSftpEntry } from "../definitions/types";
 import { formatBytes } from "../helpers";
 
@@ -13,7 +13,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   cancel: [];
-  confirm: [payload: { path: string; recursive: boolean }];
+  submit: [payload: { path: string; recursive: boolean }];
 }>();
 
 const recursiveConfirmed = ref(false);
@@ -37,7 +37,7 @@ const confirmDisabled = computed(() => {
 
 function handleConfirm(): void {
   if (!props.entry || confirmDisabled.value) return;
-  emit("confirm", {
+  emit("submit", {
     path: props.entry.fullPath,
     recursive: isDirectory.value ? recursiveConfirmed.value : false,
   });
@@ -69,7 +69,7 @@ function handleConfirm(): void {
         ：
       </p>
 
-      <code class="rf-path-banner rf-mono">{{ entry.fullPath }}</code>
+      <code class="rf-path-code rf-mono">{{ entry.fullPath }}</code>
 
       <div v-if="isDirectory" class="rf-field">
         <label class="square-switch-row" for="rf-delete-recursive">
@@ -88,10 +88,9 @@ function handleConfirm(): void {
         </label>
       </div>
 
-      <div class="rf-alert-banner" data-tone="danger" role="alert">
-        <AlertTriangle :size="16" />
-        <span>远程 SFTP 删除操作不可逆且不会进入回收站，请核对目标路径无误后再确认执行。</span>
-      </div>
+      <p class="rf-confirm-note">
+        {{ operationMessage("sftpDeleteIrreversibleNote") }}
+      </p>
     </div>
   </FormModal>
 </template>

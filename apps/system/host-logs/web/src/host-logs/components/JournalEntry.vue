@@ -2,6 +2,7 @@
 import type { DesktopHostLogItem } from "@harbor/desktop-sdk";
 import { ChevronRight } from "lucide-vue-next";
 import { computed, ref } from "vue";
+import { t } from "../i18n";
 import { priorityTone, timestamp } from "../journal";
 import { describeMessage, highlight } from "../message";
 
@@ -13,15 +14,15 @@ const preview = computed(() => highlight(message.value.preview.slice(0, 512)));
 const body = computed(() => highlight(message.value.body));
 const localTime = computed(() => timestamp(props.item.timestamp));
 const fields = computed(() => [
-  { label: "写入时间", value: props.item.timestamp },
-  { label: "服务单元", value: props.item.unit || "—" },
-  { label: "进程", value: props.item.identifier || "—" },
+  { label: t("fieldTimestamp"), value: props.item.timestamp },
+  { label: t("fieldUnit"), value: props.item.unit || "—" },
+  { label: t("fieldProcess"), value: props.item.identifier || "—" },
   { label: "PID", value: props.item.pid?.toString() ?? "—" },
   ...message.value.fields.map((field) => ({
     ...field,
     segments: highlight(field.value, field.label),
   })),
-  { label: "游标", value: props.item.cursor || "—" },
+  { label: t("fieldCursor"), value: props.item.cursor || "—" },
 ]);
 function toggle(event: Event) {
   if (event.target instanceof HTMLDetailsElement) expanded.value = event.target.open;
@@ -50,9 +51,9 @@ function toggle(event: Event) {
     </summary>
     <div v-if="expanded" class="detail">
       <div class="detail-header">
-        <strong>{{ raw ? "日志原文" : "日志详情" }}</strong>
+        <strong>{{ raw ? t("rawLogTitle") : t("detailLogTitle") }}</strong>
         <button type="button" class="button" :aria-pressed="raw" @click="raw = !raw">
-          {{ raw ? "返回详情" : "查看原文" }}
+          {{ raw ? t("backToDetails") : t("viewRaw") }}
         </button>
       </div>
       <pre v-if="raw">{{ item.message }}</pre>

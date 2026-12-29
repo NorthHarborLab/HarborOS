@@ -22,12 +22,12 @@
 | 项目         | 当前源码声明                                                                                                                                                                              |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 应用 ID      | `secret-management`                                                                                                                                                                       |
-| 包名 / 版本  | `@harbor/secret-management` / `1.2.4`                                                                                                                                                     |
+| 包名 / 版本  | `@harbor/secret-management` / `1.3.0`                                                                                                                                                     |
 | 菜单绑定     | `secret.vault`                                                                                                                                                                            |
 | 启动权限模式 | `all`                                                                                                                                                                                     |
 | 启动权限     | `secret.vault/read`                                                                                                                                                                       |
 | 可选动作     | `secret.vault/reveal`、`secret.vault/create`、`secret.vault/edit`、`secret.vault/export`、`secret.vault/delete`、`secret.vault/manage-device`、`secret.ssh-ca/read`、`secret.ssh-ca/edit` |
-| SDK 制品     | [harbor-desktop-sdk-1.1.0-dev.2.tgz](vendor/harbor-desktop-sdk-1.1.0-dev.2.tgz)                                                                                                                   |
+| SDK 制品     | [harbor-desktop-sdk-1.2.0.tgz](vendor/harbor-desktop-sdk-1.2.0.tgz)                                                                                                           |
 
 能力声明：`secretManagement`=`true`。
 

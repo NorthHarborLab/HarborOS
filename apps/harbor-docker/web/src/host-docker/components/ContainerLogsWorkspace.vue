@@ -1,26 +1,26 @@
 <script setup lang="ts">
 import { t } from "../i18n";
-import { client } from "../desktop";
+import { client, feedback } from "../desktop";
 import type {
   DesktopHostDockerContainerItem,
   DesktopHostDockerContainerLogs,
 } from "@harbor/desktop-sdk";
-import { Check, Copy, Info, RefreshCw, Search, X } from "lucide-vue-next";
+import { Check, Copy, RefreshCw, Search, X } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref, nextTick } from "vue";
 import { LOG_TAIL_OPTIONS } from "../definitions/constants";
 import type { HostDockerModuleApi } from "../api";
-import { errorMessage, formatDateTime } from "../helpers";
+import { formatDateTime } from "../helpers";
 
 const props = defineProps<{ api: HostDockerModuleApi }>();
-const emit = defineEmits<{ notify: [message: string, kind: "error"] }>();
+defineEmits<{ notify: [message: string, kind: "error"] }>();
 const containerId = defineModel<string>({ required: true });
 const containers = ref<DesktopHostDockerContainerItem[]>([]);
 const logs = ref<DesktopHostDockerContainerLogs>();
 const loading = ref(false);
 const loadingOptions = ref(false);
-const errorText = ref("");
 let requestId = 0;
 let events: EventSource | undefined;
+
 function closeStream() {
   events?.close();
   events = undefined;
@@ -45,24 +45,27 @@ async function refresh(): Promise<void> {
   loadingOptions.value = true;
   loading.value = false;
   logs.value = undefined;
-  errorText.value = "";
+  let failed = false;
   try {
     const { items } = await props.api.containers({ all: true, sortBy: "name", sortOrder: "asc" });
     if (id !== requestId) return;
     containers.value = items;
-    if (!containerId.value) containerId.value = items[0]?.id ?? "";
-    else if (!items.some((item) => item.id === containerId.value)) {
+    if (!containerId.value) {
+      containerId.value = items[0]?.id ?? "";
+    } else if (!items.some((item) => item.id === containerId.value)) {
       containerId.value = "";
-      errorText.value = t("原容器已不存在，请重新选择容器。");
+      failed = true;
+      await feedback.tip.warning(t("原容器已不存在，请重新选择容器。"));
     }
   } catch (error) {
     if (id !== requestId) return;
     containers.value = [];
-    errorText.value = errorMessage(error, t("读取容器列表失败"));
+    failed = true;
+    await feedback.notifyError(error, t("读取容器列表失败"));
   } finally {
     if (id === requestId) loadingOptions.value = false;
   }
-  if (!errorText.value) await triggerQuery();
+  if (!failed) await triggerQuery();
 }
 
 async function triggerQuery(): Promise<void> {
@@ -73,7 +76,6 @@ async function triggerQuery(): Promise<void> {
   loading.value = true;
   copied.value = false;
   logs.value = undefined;
-  errorText.value = "";
   try {
     const selected = containerId.value;
     const query = {
@@ -100,11 +102,16 @@ async function triggerQuery(): Promise<void> {
     stream.onerror = () => {
       stream.close();
       if (id !== requestId) return;
-      if (logs.value?.items.length) emit("notify", t("日志流已中断，请刷新重连"), "error");
-      else errorText.value = t("无法连接容器日志流，请刷新重试");
+      void feedback.tip.error(
+        logs.value?.items.length
+          ? t("日志流已中断，请刷新重连")
+          : t("无法连接容器日志流，请刷新重试"),
+      );
     };
   } catch (error) {
-    if (id === requestId) errorText.value = errorMessage(error, t("读取容器日志失败"));
+    if (id === requestId) {
+      await feedback.notifyError(error, t("读取容器日志失败"));
+    }
   } finally {
     if (id === requestId) loading.value = false;
   }
@@ -139,12 +146,13 @@ async function copyAllLogs(): Promise<void> {
   try {
     await client.clipboard.writeText(text);
     copied.value = true;
+    void feedback.tip.success(t("已复制日志"));
     if (copyTimer !== undefined) window.clearTimeout(copyTimer);
     copyTimer = window.setTimeout(() => {
       copied.value = false;
     }, 1800);
   } catch {
-    emit("notify", t("无法复制日志，请检查剪贴板权限。"), "error");
+    void feedback.tip.error(t("无法复制日志，请检查剪贴板权限。"));
     copied.value = false;
   }
 }
@@ -156,8 +164,8 @@ async function copyAllLogs(): Promise<void> {
       <label for="logs-container" class="hd-log-label">{{ t("容器") }}</label>
       <select
         id="logs-container"
-        class="hd-select"
         v-model="containerId"
+        class="hd-select"
         :disabled="loadingOptions || !containers.length"
         @change="triggerQuery"
       >
@@ -237,24 +245,15 @@ async function copyAllLogs(): Promise<void> {
           <X :size="14" />
         </button>
       </form>
-    </div>
 
-    <div
-      v-if="logs?.truncated"
-      style="flex: none; padding: 6px 14px; border-bottom: 1px solid var(--border)"
-    >
-      <div class="hd-alert info">
-        <Info :size="14" />
-        <span class="hd-num">
-          {{ t("当前仅展示最近") }} {{ tailLines }}
-          {{ t("条日志记录，可切换更高行数或使用关键字过滤。") }}
-        </span>
-      </div>
+      <span v-if="logs?.truncated" class="hd-muted hd-num" style="margin-left: auto">
+        {{ t("当前仅展示最近") }} {{ tailLines }}
+        {{ t("条日志记录，可切换更高行数或使用关键字过滤。") }}
+      </span>
     </div>
 
     <div class="hd-log-viewport">
-      <div v-if="errorText" class="hd-empty-state" role="alert">{{ errorText }}</div>
-      <div v-else-if="loadingOptions" class="hd-empty-state">{{ t("正在读取容器列表…") }}</div>
+      <div v-if="loadingOptions" class="hd-empty-state">{{ t("正在读取容器列表…") }}</div>
       <div v-else-if="!containers.length" class="hd-empty-state">
         {{ t("暂无可查看日志的容器") }}
       </div>

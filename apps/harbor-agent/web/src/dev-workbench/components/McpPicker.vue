@@ -2,6 +2,7 @@
 import type { DesktopDevMcpTool, DesktopDevWorkbench } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { computed, onMounted, ref, shallowRef } from "vue";
+import { agentFeedback, tFeedback } from "../agentFeedback";
 
 const props = defineProps<{
   api: Pick<DesktopDevWorkbench, "mcpTools">;
@@ -20,8 +21,9 @@ async function refresh(): Promise<void> {
   failed.value = false;
   try {
     tools.value = await props.api.mcpTools(props.workspaceId);
-  } catch {
+  } catch (error) {
     failed.value = true;
+    void agentFeedback.notifyError(error, tFeedback("mcpLoadFailed"));
   } finally {
     loading.value = false;
   }
@@ -43,8 +45,8 @@ function select(): void {
     @cancel="emit('cancel')"
   >
     <p v-if="loading" role="status">正在读取项目工具…</p>
-    <div v-else-if="failed" role="alert">
-      无法读取项目工具。<button class="button" type="button" @click="refresh">重试</button>
+    <div v-else-if="failed">
+      <button class="button" type="button" @click="refresh">{{ tFeedback("retryLabel") }}</button>
     </div>
     <p v-else-if="!tools.length" role="status">当前项目未配置可用的 MCP 工具。</p>
     <template v-else>

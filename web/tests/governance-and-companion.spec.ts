@@ -48,19 +48,9 @@ test("governance center supports AI settlement, dissent, break-glass ceremony, a
       isAdmin: true,
       allowSudo: true,
       sudoActive: true,
+      sudoExpiresAtMs: Date.now() + 600_000,
       totpEnabled: false,
       allowedAppIds: [],
-    }),
-  );
-  await page.route("**/api/identity/auth/sudo/status", (route) =>
-    json(route, {
-      allowSudo: true,
-      isSuperAdmin: true,
-      elevated: true,
-      elevatedUntil: new Date(Date.now() + 600_000).toISOString(),
-      remainingSeconds: 600,
-      requireMfa: false,
-      hostAgentConnected: true,
     }),
   );
   await page.route("**/api/governance/overview", (route) =>
@@ -165,9 +155,11 @@ test("governance center supports AI settlement, dissent, break-glass ceremony, a
   });
 
   await page.goto("/");
-  await page.getByTestId("governance-taskbar-btn").click();
+  await page.getByTestId("sudo-taskbar-button").click({ button: "right" });
   await expect(page.getByTestId("governance-center-modal")).toBeVisible();
   await expect(page.getByTestId("gov-pending-c-100")).toBeVisible();
+  await expect(page.getByTestId("governance-taskbar-badge")).toHaveText("2");
+  await expect(page.getByTestId("sudo-taskbar-indicator")).toBeVisible();
 
   // Direct AI settlement
   await page.getByTestId("gov-nav-unresolved").click();

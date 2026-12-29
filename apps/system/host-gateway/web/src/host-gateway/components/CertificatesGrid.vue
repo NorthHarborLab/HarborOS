@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { certificateColumns } from "../definitions/columns";
+import { getCertificateColumns } from "../definitions/columns";
 import type { Certificate } from "../definitions/types";
+import { t } from "../i18n";
 import { useGatewayGrid } from "../useGatewayGrid";
 
 const props = defineProps<{
@@ -15,16 +16,17 @@ const emit = defineEmits<{
 }>();
 const Grid = useGatewayGrid<Certificate>(
   "certificates",
-  certificateColumns,
+  getCertificateColumns,
   () => props.certificates,
 );
 
 function sourceLabel(kind: Certificate["sourceKind"]) {
-  if (kind === "acme") return "ACME 自动";
-  if (kind === "self-signed") return "自签名";
-  return "导入";
+  if (kind === "acme") return t("sourceAcme");
+  if (kind === "self-signed") return t("sourceSelfSigned");
+  return t("sourceImported");
 }
 </script>
+
 <template>
   <div class="cert-panel">
     <div class="cert-grid-host">
@@ -49,10 +51,10 @@ function sourceLabel(kind: Certificate["sourceKind"]) {
               >
                 {{
                   row.lastRenewalError
-                    ? "续期异常"
+                    ? t("renewalErrorBadge")
                     : row.autoRenew
-                      ? `提前 ${row.renewBeforeDays} 天`
-                      : "已关闭"
+                      ? t("renewBeforeDaysBadge", { days: row.renewBeforeDays })
+                      : t("statusOff")
                 }}
               </span>
               <span v-if="row.lastRenewalError" class="cell-sub danger-text">
@@ -69,8 +71,13 @@ function sourceLabel(kind: Certificate["sourceKind"]) {
           <span
             class="badge"
             :class="{ danger: row.isExpired, warning: !row.isExpired && row.daysRemaining <= 30 }"
-            >{{ row.isExpired ? "已过期" : row.daysRemaining + " 天" }}</span
           >
+            {{
+              row.isExpired
+                ? t("statusExpired")
+                : t("daysRemainingBadge", { days: row.daysRemaining })
+            }}
+          </span>
         </template>
         <template #actions="{ row }">
           <div v-if="canManage" class="table-row-actions">
@@ -81,7 +88,7 @@ function sourceLabel(kind: Certificate["sourceKind"]) {
               :disabled="busy"
               @click="emit('renew', row)"
             >
-              立即续期
+              {{ t("renewNow") }}
             </button>
             <button
               v-if="row.sourceKind === 'acme'"
@@ -90,7 +97,7 @@ function sourceLabel(kind: Certificate["sourceKind"]) {
               :disabled="busy"
               @click="emit('toggleAutoRenew', row)"
             >
-              {{ row.autoRenew ? "关闭续期" : "开启续期" }}
+              {{ row.autoRenew ? t("disableAutoRenew") : t("enableAutoRenew") }}
             </button>
             <button
               type="button"
@@ -99,10 +106,10 @@ function sourceLabel(kind: Certificate["sourceKind"]) {
               :disabled="busy"
               @click="emit('remove', row)"
             >
-              删除
+              {{ t("delete") }}
             </button>
           </div>
-          <span v-else>只读</span>
+          <span v-else>{{ t("readOnly") }}</span>
         </template>
       </Grid>
     </div>

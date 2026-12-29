@@ -1,8 +1,14 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { encodeAppIntent } from "@harbor/desktop-sdk";
+import {
+  desktopLocale,
+  encodeAppIntent,
+  setDesktopLocale,
+  useAppFeedback,
+} from "@harbor/desktop-sdk";
 import { describe, expect, it, vi } from "vitest";
+import { t } from "./host-monitor/i18n";
 import { filterNetworks } from "./host-monitor/networks";
 import { createHostMonitorModuleApi } from "./host-monitor/api";
 import { processColumns, startupColumns, userColumns } from "./host-monitor/definitions/columns";
@@ -769,6 +775,61 @@ describe("host-monitor Windows 11 Fluent UI design system & zero hardcoded color
         forbiddenLayoutTransitionPattern.test(content),
         `Forbidden layout property transition found in ${filePath}`,
       ).toBe(false);
+    }
+
+    const srcFiles = collectFilesByExtension(
+      resolve(moduleRoot, "src"),
+      new Set([".vue", ".ts", ".css"]),
+    ).filter((filePath) => !filePath.endsWith(".test.ts"));
+    const forbiddenFeedbackPattern =
+      /\b(?:FeedbackToast|useToastFeedback|hm-alert-banner)\b|window\.(?:alert|confirm)\s*\(|crypto\.randomUUID|navigator\.clipboard/;
+    for (const filePath of srcFiles) {
+      const content = readFileSync(filePath, "utf8");
+      expect(
+        forbiddenFeedbackPattern.test(content),
+        `Forbidden legacy feedback or unsafe API found in ${filePath}`,
+      ).toBe(false);
+    }
+  });
+
+  it("integrates SDK 1.2.0 useAppFeedback host tips and bilingual zh-CN / en-US translations", async () => {
+    const tipSuccess = vi.fn().mockResolvedValue(undefined);
+    const tipError = vi.fn().mockResolvedValue(undefined);
+    const feedback = useAppFeedback({
+      tip: {
+        show: vi.fn(),
+        info: vi.fn(),
+        success: tipSuccess,
+        warning: vi.fn(),
+        error: tipError,
+        failed: vi.fn(),
+      },
+      message: {
+        show: vi.fn(),
+        info: vi.fn(),
+        success: vi.fn(),
+        warning: vi.fn(),
+        error: vi.fn(),
+        failed: vi.fn(),
+        question: vi.fn(),
+        confirm: vi.fn(),
+      },
+    });
+    await feedback.tip.success("ok");
+    await feedback.notifyError(new Error("boom"), "fallback");
+    expect(tipSuccess).toHaveBeenCalledWith("ok");
+    expect(tipError).toHaveBeenCalledWith("boom");
+
+    const previousLocale = desktopLocale.value;
+    try {
+      setDesktopLocale("en-US");
+      expect(t("navProcesses")).toBe("Processes");
+      expect(classifyProcessState("running").label).toBe("Running");
+      setDesktopLocale("zh-CN");
+      expect(t("navProcesses")).toBe("进程");
+      expect(classifyProcessState("running").label).toBe("运行中");
+    } finally {
+      setDesktopLocale(previousLocale);
     }
   });
 

@@ -11,6 +11,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   cancel: [];
+  notifyError: [message: string];
   submit: [input: DesktopApiImportHttpInput & { chooseFile?: boolean }];
 }>();
 
@@ -41,13 +42,11 @@ const form = reactive<ImportDraft>({
 });
 
 const snapshot = ref<ImportDraft>({ ...form });
-const validationError = ref<string | null>(null);
 
 function applyDraft(source: ImportDraft): void {
   form.sourceMode = source.sourceMode;
   form.collectionName = source.collectionName;
   form.content = source.content;
-  validationError.value = null;
 }
 
 watch(
@@ -90,13 +89,12 @@ function handleConfirm(): void {
     return;
   } else {
     if (!form.content.trim()) {
-      validationError.value = t("请粘贴有效的 .http 脚本内容");
+      emit("notifyError", t("请粘贴有效的 .http 脚本内容"));
       return;
     }
     input.content = form.content;
   }
 
-  validationError.value = null;
   emit("submit", input);
 }
 </script>
@@ -112,8 +110,6 @@ function handleConfirm(): void {
     @confirm="handleConfirm"
   >
     <div class="ac-modal-stack">
-      <p v-if="validationError" class="ac-form-error" role="alert">{{ validationError }}</p>
-
       <div class="ac-kv-header">
         <div class="ac-seg-group">
           <button

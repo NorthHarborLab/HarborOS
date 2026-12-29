@@ -3,14 +3,15 @@ import {
   createDesktopClient,
   encodeAppIntent,
   openAppIntent,
+  useAppFeedback,
+  useAppLoading,
   type DesktopOpenParams,
 } from "@harbor/desktop-sdk";
 import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
-import { useToastFeedback } from "@harbor/desktop-sdk/ui/useToastFeedback";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { useEditorText } from "./workspace/layout";
 import { QUICK_OPEN_SCAN_LIMITS, STORAGE_KEYS } from "./definitions/constants";
 import type {
-  DeleteModalTarget,
   DesktopDevEditorSearchFileMatch,
   DesktopDevEditorSearchResult,
   DesktopDevEditorTreeEntry,
@@ -172,16 +173,22 @@ export interface EditorHost {
 export function useCodeStudio(host: () => EditorHost | undefined, saved: () => void) {
   const client = host()?.client ?? createDesktopClient();
   const theme = host() ? null : bindModuleTheme(client);
-  const toast = useToastFeedback();
-  const errorFeedback = toast.feedback("error");
-  const successFeedback = toast.feedback("success");
+  const feedback = useAppFeedback(client);
+  const loading = useAppLoading({ delayMs: 100 });
+  const t = useEditorText();
+
+  function pushNotice(kind: "success" | "error" | "info" | "warning", message: string): void {
+    const trimmed = message.trim();
+    if (!trimmed) return;
+    void feedback.tip[kind](trimmed.slice(0, 500)).catch(() => undefined);
+  }
 
   function notifySuccess(message: string): void {
-    successFeedback.value = message;
+    pushNotice("success", message);
   }
 
   function notifyError(message: string): void {
-    errorFeedback.value = message;
+    pushNotice("error", message);
   }
 
   const ready = ref(false);
@@ -198,7 +205,7 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
       workspaceCanWrite.value &&
       (!host() || (host()?.active && host()?.writable) === true),
   );
-  const bindingError = ref("");
+  const bindingError = ref(false);
   let permissionGeneration = 0;
 
   const workspacesLoading = ref(false);
@@ -256,12 +263,10 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
   const openDirBusy = ref(false);
   const openDirDraft = ref("");
   const openDirInitial = ref("");
-  const openDirError = ref<string | null>(null);
 
   // Create / Rename entry FormModal
   const entryModalOpen = ref(false);
   const entryModalBusy = ref(false);
-  const entryModalError = ref<string | null>(null);
   const entryModalDraft = ref<EntryModalDraft>({
     mode: "create-file",
     targetPath: "",
@@ -273,12 +278,39 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
     fromRelativePath: "",
   });
 
-  // Delete entry FormModal
-  const deleteModalTarget = ref<DeleteModalTarget | null>(null);
-  const deleteModalBusy = ref(false);
-
-  // Discard dirty tabs confirmation FormModal
-  const discardCloseKeys = ref<string[]>([]);
+  // 桌面确认返回前，工作区、文件内容和替换条件仍可能变化。
+  const confirming = ref(false);
+  const deleteBusy = ref(false);
+  async function confirmAction(title: string, content: string, label: string) {
+    if (confirming.value) return false;
+    const root = currentRootPath.value;
+    const generation = permissionGeneration;
+    confirming.value = true;
+    try {
+      const answer = await feedback.message.confirm({
+        type: "warning",
+        title,
+        content,
+        buttons: [
+          { id: "cancel", label: t("取消", "Cancel"), variant: "secondary", autofocus: true },
+          { id: "apply", label, variant: "danger" },
+        ],
+      });
+      return (
+        answer.buttonId === "apply" &&
+        generation === permissionGeneration &&
+        root === currentRootPath.value
+      );
+    } catch (error) {
+      void feedback.notifyError(
+        error,
+        t("无法打开确认对话框", "Could not open the confirmation dialog"),
+      );
+      return false;
+    } finally {
+      confirming.value = false;
+    }
+  }
 
   // Global search & replace state
   const searchForm = ref<SearchFormState>({
@@ -295,7 +327,6 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
   const replaceBusy = ref(false);
   const searchResult = ref<DesktopDevEditorSearchResult | null>(null);
   const collapsedSearchFiles = ref<Record<string, boolean>>({});
-  const replaceConfirmTarget = ref<ReplaceConfirmTarget | null>(null);
 
   // Quick Open (Ctrl+P)
   const quickOpenVisible = ref(false);
@@ -710,87 +741,97 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
       notifyError("工作区目录路径无效");
       return false;
     }
-    if (currentRootPath.value && currentRootPath.value !== normalized) {
-      navHistory.clear();
-      syncNavigationFlags();
-    }
+    return loading.withLoading(
+      async () => {
+        if (currentRootPath.value && currentRootPath.value !== normalized) {
+          navHistory.clear();
+          syncNavigationFlags();
+        }
 
-    let matchedRegistered = registeredWorkspaces.value.find((item) => item.rootPath === normalized);
-    let matchedExternal = externalWorkspaces.value.find((item) => item.rootPath === normalized);
-
-    if (host() && (!matchedRegistered || matchedRegistered.workspaceId !== host()?.workspaceId))
-      return false;
-    if (!matchedRegistered && !matchedExternal) {
-      try {
-        const inspected = await client.devEditor.inspectPath(normalized);
-        const extRecord: ExternalWorkspaceRecord = {
-          rootPath: inspected.rootPath,
-          name: inspected.name,
-          branch: inspected.branch,
-          isGitRepository: inspected.isGitRepository,
-          canWrite: inspected.canWrite,
-          matchedProjectId: inspected.matchedProjectId,
-          matchedWorkspaceId: inspected.matchedWorkspaceId,
-        };
-        externalWorkspaces.value = [
-          extRecord,
-          ...externalWorkspaces.value.filter((item) => item.rootPath !== inspected.rootPath),
-        ];
-        matchedExternal = extRecord;
-        workspaceCanWrite.value = inspected.canWrite;
-        matchedRegistered = registeredWorkspaces.value.find(
-          (item) => item.rootPath === inspected.rootPath,
+        let matchedRegistered = registeredWorkspaces.value.find(
+          (item) => item.rootPath === normalized,
         );
-      } catch (error) {
-        notifyError(formatEditorError(error, `无法打开目录 ${normalized}`));
-        return false;
-      }
-    } else if (matchedExternal) {
-      workspaceCanWrite.value = matchedExternal.canWrite;
-    }
+        let matchedExternal = externalWorkspaces.value.find((item) => item.rootPath === normalized);
 
-    const effectiveRoot = matchedRegistered?.rootPath ?? matchedExternal?.rootPath ?? normalized;
-    const switchingRoot = currentRootPath.value !== effectiveRoot;
-    currentRootPath.value = effectiveRoot;
-    currentBranch.value = matchedRegistered?.branch ?? matchedExternal?.branch ?? null;
-    if (!host()) {
-      lastRootPath.value = effectiveRoot;
-      void writeStoredString(client, STORAGE_KEYS.lastRootPath, effectiveRoot);
-      const existingSaved = savedWorkspaces.value.find((item) => item.rootPath === effectiveRoot);
-      const displayName =
-        matchedRegistered?.projectName ??
-        matchedExternal?.name ??
-        existingSaved?.name ??
-        effectiveRoot.split("/").filter(Boolean).pop() ??
-        effectiveRoot;
-      const nextRecord: SavedWorkspaceRecord = {
-        rootPath: effectiveRoot,
-        name: displayName,
-        pinned: existingSaved?.pinned ?? false,
-        lastOpenedAt: new Date().toISOString(),
-        branch: currentBranch.value,
-        isGitRepository: matchedExternal?.isGitRepository ?? Boolean(currentBranch.value),
-      };
-      savedWorkspaces.value = [
-        nextRecord,
-        ...savedWorkspaces.value.filter((item) => item.rootPath !== effectiveRoot),
-      ].slice(0, 50);
-      void writeSavedWorkspaces(client, savedWorkspaces.value);
-    }
+        if (host() && (!matchedRegistered || matchedRegistered.workspaceId !== host()?.workspaceId))
+          return false;
+        if (!matchedRegistered && !matchedExternal) {
+          try {
+            const inspected = await client.devEditor.inspectPath(normalized);
+            const extRecord: ExternalWorkspaceRecord = {
+              rootPath: inspected.rootPath,
+              name: inspected.name,
+              branch: inspected.branch,
+              isGitRepository: inspected.isGitRepository,
+              canWrite: inspected.canWrite,
+              matchedProjectId: inspected.matchedProjectId,
+              matchedWorkspaceId: inspected.matchedWorkspaceId,
+            };
+            externalWorkspaces.value = [
+              extRecord,
+              ...externalWorkspaces.value.filter((item) => item.rootPath !== inspected.rootPath),
+            ];
+            matchedExternal = extRecord;
+            workspaceCanWrite.value = inspected.canWrite;
+            matchedRegistered = registeredWorkspaces.value.find(
+              (item) => item.rootPath === inspected.rootPath,
+            );
+          } catch (error) {
+            notifyError(formatEditorError(error, `无法打开目录 ${normalized}`));
+            return false;
+          }
+        } else if (matchedExternal) {
+          workspaceCanWrite.value = matchedExternal.canWrite;
+        }
 
-    if (switchingRoot) {
-      quickOpenScanToken += 1;
-      treeMap.value = {};
-      discoveredFiles.value = {};
-      selectedTreePath.value = "";
-      selectedTreeKind.value = "directory";
-      searchResult.value = null;
-      collapsedSearchFiles.value = {};
-      const existingTabsForRoot = tabs.value.filter((tab) => tab.rootPath === effectiveRoot);
-      activeTabKey.value = existingTabsForRoot[0]?.key ?? null;
-      await loadTreeDirectory("", { expand: true });
-    }
-    return true;
+        const effectiveRoot =
+          matchedRegistered?.rootPath ?? matchedExternal?.rootPath ?? normalized;
+        const switchingRoot = currentRootPath.value !== effectiveRoot;
+        currentRootPath.value = effectiveRoot;
+        currentBranch.value = matchedRegistered?.branch ?? matchedExternal?.branch ?? null;
+        if (!host()) {
+          lastRootPath.value = effectiveRoot;
+          void writeStoredString(client, STORAGE_KEYS.lastRootPath, effectiveRoot);
+          const existingSaved = savedWorkspaces.value.find(
+            (item) => item.rootPath === effectiveRoot,
+          );
+          const displayName =
+            matchedRegistered?.projectName ??
+            matchedExternal?.name ??
+            existingSaved?.name ??
+            effectiveRoot.split("/").filter(Boolean).pop() ??
+            effectiveRoot;
+          const nextRecord: SavedWorkspaceRecord = {
+            rootPath: effectiveRoot,
+            name: displayName,
+            pinned: existingSaved?.pinned ?? false,
+            lastOpenedAt: new Date().toISOString(),
+            branch: currentBranch.value,
+            isGitRepository: matchedExternal?.isGitRepository ?? Boolean(currentBranch.value),
+          };
+          savedWorkspaces.value = [
+            nextRecord,
+            ...savedWorkspaces.value.filter((item) => item.rootPath !== effectiveRoot),
+          ].slice(0, 50);
+          void writeSavedWorkspaces(client, savedWorkspaces.value);
+        }
+
+        if (switchingRoot) {
+          quickOpenScanToken += 1;
+          treeMap.value = {};
+          discoveredFiles.value = {};
+          selectedTreePath.value = "";
+          selectedTreeKind.value = "directory";
+          searchResult.value = null;
+          collapsedSearchFiles.value = {};
+          const existingTabsForRoot = tabs.value.filter((tab) => tab.rootPath === effectiveRoot);
+          activeTabKey.value = existingTabsForRoot[0]?.key ?? null;
+          await loadTreeDirectory("", { expand: true });
+        }
+        return true;
+      },
+      t("正在加载工作区…", "Loading workspace…"),
+    );
   }
 
   function openWorkspaceManager(startup = false): void {
@@ -917,13 +958,11 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
     const initial = currentRootPath.value || workspaceOptions.value[0]?.rootPath || "/home";
     openDirInitial.value = initial;
     openDirDraft.value = initial;
-    openDirError.value = null;
     openDirModalOpen.value = true;
   }
 
   function resetInspectDirectoryModal(): void {
     openDirDraft.value = openDirInitial.value;
-    openDirError.value = null;
   }
 
   function closeInspectDirectoryModal(): void {
@@ -936,12 +975,11 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
     if (openDirBusy.value) return;
     const validationError = validateInspectRootInput(openDirDraft.value);
     if (validationError) {
-      openDirError.value = validationError;
+      notifyError(validationError);
       return;
     }
 
     openDirBusy.value = true;
-    openDirError.value = null;
     try {
       const inspected = await client.devEditor.inspectPath(openDirDraft.value.trim());
       const extRecord: ExternalWorkspaceRecord = {
@@ -962,7 +1000,10 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
       await activateWorkspace(inspected.rootPath);
       notifySuccess(`已切换至工作区目录 ${inspected.rootPath}`);
     } catch (error) {
-      openDirError.value = formatEditorError(error, "校验并打开宿主机目录失败");
+      void feedback.notifyError(
+        error,
+        t("校验并打开宿主机目录失败", "Could not open the host directory"),
+      );
     } finally {
       openDirBusy.value = false;
     }
@@ -1114,10 +1155,8 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
       workspaceManagerOpen.value ||
       openDirModalOpen.value ||
       entryModalOpen.value ||
-      deleteModalTarget.value ||
-      replaceConfirmTarget.value ||
-      uploadModalOpen.value ||
-      discardCloseKeys.value.length > 0,
+      confirming.value ||
+      uploadModalOpen.value,
     );
   }
 
@@ -1363,39 +1402,42 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
     activeTabKey.value = nextActive;
   }
 
-  function requestCloseTabs(keysToClose: readonly string[]): void {
+  async function requestCloseTabs(keysToClose: readonly string[]): Promise<void> {
     const targetTabs = tabs.value.filter((tab) => keysToClose.includes(tab.key));
     if (targetTabs.length === 0) return;
-    const hasDirty = targetTabs.some((tab) => tab.dirty);
-    if (!hasDirty) {
+    const count = targetTabs.filter((tab) => tab.dirty).length;
+    if (!count) {
       removeTabsImmediately(keysToClose);
       return;
     }
-    discardCloseKeys.value = [...keysToClose];
+    const accepted = await confirmAction(
+      t("放弃未保存更改", "Discard unsaved changes"),
+      t(
+        `关闭这 ${count} 个未保存的文件将丢失修改，是否继续？`,
+        `Discard unsaved changes to ${count} file(s) and close them?`,
+      ),
+      t("放弃更改并关闭", "Discard and close"),
+    );
+    if (!accepted) return;
+    if (targetTabs.some((tab) => !tabs.value.includes(tab))) {
+      notifyError(t("文件已变化，请重新确认关闭", "Files changed. Review them before closing."));
+      return;
+    }
+    removeTabsImmediately(keysToClose);
   }
 
   function requestCloseTab(tabKey: string): void {
-    requestCloseTabs([tabKey]);
+    void requestCloseTabs([tabKey]);
   }
 
   function requestCloseOtherTabs(keepTabKey: string): void {
     const others = visibleTabs.value.filter((tab) => tab.key !== keepTabKey).map((tab) => tab.key);
-    requestCloseTabs(others);
+    void requestCloseTabs(others);
   }
 
   function requestCloseSavedTabs(): void {
     const savedKeys = visibleTabs.value.filter((tab) => !tab.dirty).map((tab) => tab.key);
     removeTabsImmediately(savedKeys);
-  }
-
-  function cancelDiscardClose(): void {
-    discardCloseKeys.value = [];
-  }
-
-  function confirmDiscardClose(): void {
-    const keys = discardCloseKeys.value.slice();
-    discardCloseKeys.value = [];
-    removeTabsImmediately(keys);
   }
 
   // Explorer Create / Rename / Delete Modals
@@ -1417,7 +1459,6 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
     };
     entryModalInitial.value = { ...initial };
     entryModalDraft.value = { ...initial };
-    entryModalError.value = null;
     entryModalOpen.value = true;
   }
 
@@ -1430,13 +1471,11 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
     };
     entryModalInitial.value = { ...initial };
     entryModalDraft.value = { ...initial };
-    entryModalError.value = null;
     entryModalOpen.value = true;
   }
 
   function resetEntryModal(): void {
     entryModalDraft.value = { ...entryModalInitial.value };
-    entryModalError.value = null;
   }
 
   function closeEntryModal(): void {
@@ -1448,19 +1487,21 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
     if (entryModalBusy.value || !currentRootPath.value || !canWrite.value) return;
     const parsedTarget = normalizeRelativeEntryPath(entryModalDraft.value.targetPath);
     if (!parsedTarget.ok) {
-      entryModalError.value = parsedTarget.error ?? "请输入合法的工作区相对路径";
+      notifyError(
+        parsedTarget.error ??
+          t("请输入合法的工作区相对路径", "Enter a valid workspace-relative path"),
+      );
       return;
     }
 
     const rootPath = currentRootPath.value;
     const mode = entryModalDraft.value.mode;
     if (mode === "rename" && parsedTarget.value === entryModalDraft.value.fromRelativePath) {
-      entryModalError.value = "新路径与原路径相同，无需修改";
+      pushNotice("info", t("新路径与原路径相同，无需修改", "The new path is unchanged"));
       return;
     }
 
     entryModalBusy.value = true;
-    entryModalError.value = null;
     try {
       if (mode === "create-file" || mode === "create-directory") {
         const kind = mode === "create-file" ? "file" : "directory";
@@ -1507,38 +1548,37 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
         notifySuccess(`已重命名为 ${renamed.relativePath}`);
       }
     } catch (error) {
-      entryModalError.value = formatEditorError(error, "执行文件条目变更失败");
+      void feedback.notifyError(
+        error,
+        t("执行文件条目变更失败", "Could not update the file or folder"),
+      );
     } finally {
       entryModalBusy.value = false;
     }
   }
 
-  function openDeleteEntryModal(entry: DesktopDevEditorTreeEntry): void {
-    if (!canWrite.value || !currentRootPath.value) return;
-    deleteModalTarget.value = {
-      relativePath: entry.relativePath,
-      name: entry.name,
-      kind: entry.kind,
-    };
-  }
-
-  function closeDeleteEntryModal(): void {
-    if (deleteModalBusy.value) return;
-    deleteModalTarget.value = null;
-  }
-
-  async function confirmDeleteEntryModal(): Promise<void> {
-    const target = deleteModalTarget.value;
-    if (!target || deleteModalBusy.value || !currentRootPath.value || !canWrite.value) return;
-
+  async function openDeleteEntryModal(target: DesktopDevEditorTreeEntry): Promise<void> {
     const rootPath = currentRootPath.value;
-    deleteModalBusy.value = true;
+    if (!canWrite.value || !rootPath || deleteBusy.value) return;
+    const kind =
+      target.kind === "directory"
+        ? t("文件夹及其全部内容", "folder and all its contents")
+        : t("文件", "file");
+    const confirmed = await confirmAction(
+      t("确认删除", "Confirm deletion"),
+      t(
+        `永久删除${kind}「${target.relativePath}」？此操作不可撤销。`,
+        `Permanently delete the ${kind} “${target.relativePath}”? This cannot be undone.`,
+      ),
+      t("确认删除", "Delete"),
+    );
+    if (!confirmed || !canWrite.value) return;
+    deleteBusy.value = true;
     try {
       await client.devEditor.deleteEntry({
         rootPath,
         relativePath: target.relativePath,
       });
-      deleteModalTarget.value = null;
 
       const folderPrefix = `${target.relativePath}/`;
       const affectedKeys = tabs.value
@@ -1565,7 +1605,7 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
     } catch (error) {
       notifyError(formatEditorError(error, `删除 ${target.relativePath} 失败`));
     } finally {
-      deleteModalBusy.value = false;
+      deleteBusy.value = false;
     }
   }
 
@@ -1612,36 +1652,47 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
 
   function requestReplaceAll(): void {
     if (!canWrite.value || !searchResult.value || searchResult.value.totalMatches === 0) return;
-    replaceConfirmTarget.value = {
+    void confirmReplace({
       scope: "all",
       relativePath: null,
       matchCount: searchResult.value.totalMatches,
       fileCount: searchResult.value.filesMatched,
-    };
+    });
   }
 
   function requestReplaceInFile(fileMatch: DesktopDevEditorSearchFileMatch): void {
     if (!canWrite.value || fileMatch.matches.length === 0) return;
-    replaceConfirmTarget.value = {
+    void confirmReplace({
       scope: "file",
       relativePath: fileMatch.relativePath,
       matchCount: fileMatch.matches.length,
       fileCount: 1,
-    };
+    });
   }
 
-  function cancelReplaceConfirm(): void {
-    if (replaceBusy.value) return;
-    replaceConfirmTarget.value = null;
-  }
-
-  async function confirmReplace(): Promise<void> {
-    const target = replaceConfirmTarget.value;
+  async function confirmReplace(target: ReplaceConfirmTarget): Promise<void> {
     const rootPath = currentRootPath.value;
-    if (!target || !rootPath || !canWrite.value || replaceBusy.value) return;
-    const query = searchForm.value.query;
+    if (!rootPath || !canWrite.value || replaceBusy.value) return;
+    const form = { ...searchForm.value };
+    const { query, replacement } = form;
     if (!query) return;
-
+    const scope =
+      target.relativePath ?? t(`${target.fileCount} 个文件`, `${target.fileCount} files`);
+    const accepted = await confirmAction(
+      t("确认执行批量替换", "Confirm replacement"),
+      t(
+        `在 ${scope} 中将「${query}」替换为「${replacement}」，预计 ${target.matchCount} 处。是否继续？`,
+        `Replace “${query}” with “${replacement}” in ${scope} (about ${target.matchCount} matches)?`,
+      ),
+      t("确认替换", "Replace"),
+    );
+    if (!accepted || !canWrite.value) return;
+    if (JSON.stringify(form) !== JSON.stringify(searchForm.value)) {
+      notifyError(
+        t("替换条件已变化，请重新确认", "Replacement options changed. Review and confirm again."),
+      );
+      return;
+    }
     replaceBusy.value = true;
     try {
       const includePattern = searchForm.value.includePattern.trim();
@@ -1658,7 +1709,6 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
         relativePaths:
           target.scope === "file" && target.relativePath ? [target.relativePath] : null,
       });
-      replaceConfirmTarget.value = null;
 
       for (const modifiedRelPath of res.modifiedPaths) {
         const openKey = makeTabKey(rootPath, modifiedRelPath);
@@ -1827,15 +1877,12 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
     if (!target) return;
     const generation = ++permissionGeneration;
     canRead.value = false;
-    bindingError.value = "";
+    bindingError.value = false;
     hasWritePermission.value = false;
     workspaceCanWrite.value = false;
     quickOpenScanToken++;
     quickOpenVisible.value = false;
     entryModalOpen.value = false;
-    replaceConfirmTarget.value = null;
-    discardCloseKeys.value = [];
-    deleteModalTarget.value = null;
     if (!target.active) return;
     ready.value = false;
     try {
@@ -1854,7 +1901,11 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
     } catch (error) {
       if (generation !== permissionGeneration) return;
       canRead.value = false;
-      bindingError.value = formatEditorError(error, "读取编辑器工作区失败");
+      bindingError.value = true;
+      void feedback.notifyError(
+        error,
+        t("读取编辑器工作区失败", "Could not load the editor workspace"),
+      );
     } finally {
       if (generation === permissionGeneration) ready.value = true;
     }
@@ -1888,25 +1939,30 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
     });
 
     try {
-      const context = await client.ready();
-      theme?.initialize(context);
-      extensions?.start(context);
-      await refreshPermissions();
-      ready.value = true;
+      await loading.withLoading(
+        async () => {
+          const context = await client.ready();
+          theme?.initialize(context);
+          extensions?.start(context);
+          await refreshPermissions();
+          ready.value = true;
 
-      if (!canRead.value) return;
-      const [storedRoot, storedWorkspaces] = await Promise.all([
-        readStoredString(client, STORAGE_KEYS.lastRootPath),
-        readSavedWorkspaces(client),
-        refreshWorkspaces(),
-      ]);
-      lastRootPath.value = storedRoot ?? "";
-      savedWorkspaces.value = storedWorkspaces;
+          if (!canRead.value) return;
+          const [storedRoot, storedWorkspaces] = await Promise.all([
+            readStoredString(client, STORAGE_KEYS.lastRootPath),
+            readSavedWorkspaces(client),
+            refreshWorkspaces(),
+          ]);
+          lastRootPath.value = storedRoot ?? "";
+          savedWorkspaces.value = storedWorkspaces;
 
-      const handledIntent = await handleIncomingParams(context.params);
-      if (!handledIntent) {
-        openWorkspaceManager(true);
-      }
+          const handledIntent = await handleIncomingParams(context.params);
+          if (!handledIntent) {
+            openWorkspaceManager(true);
+          }
+        },
+        t("正在初始化工作台…", "Initializing studio…"),
+      );
     } catch (error) {
       notifyError(formatEditorError(error, "初始化 Harbor Code 宿主连接失败"));
     }
@@ -1926,7 +1982,9 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
     client,
     bindingError,
     connectWorkspace,
-    toast,
+    feedback,
+    loading,
+    pushNotice,
     ready,
     canRead,
     canWrite,
@@ -1966,20 +2024,14 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
     openDirModalOpen,
     openDirBusy,
     openDirDraft,
-    openDirError,
     entryModalOpen,
     entryModalBusy,
-    entryModalError,
     entryModalDraft,
-    deleteModalTarget,
-    deleteModalBusy,
-    discardCloseKeys,
     searchForm,
     searchLoading,
     replaceBusy,
     searchResult,
     collapsedSearchFiles,
-    replaceConfirmTarget,
     quickOpenVisible,
     quickOpenQuery,
     quickOpenScanning,
@@ -2020,22 +2072,16 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
     requestCloseTab,
     requestCloseOtherTabs,
     requestCloseSavedTabs,
-    cancelDiscardClose,
-    confirmDiscardClose,
     openCreateEntryModal,
     openRenameEntryModal,
     resetEntryModal,
     closeEntryModal,
     confirmEntryModal,
     openDeleteEntryModal,
-    closeDeleteEntryModal,
-    confirmDeleteEntryModal,
     runGlobalSearch,
     toggleSearchFileCollapse,
     requestReplaceAll,
     requestReplaceInFile,
-    cancelReplaceConfirm,
-    confirmReplace,
     openQuickOpenModal,
     closeQuickOpenModal,
     selectQuickOpenPath,

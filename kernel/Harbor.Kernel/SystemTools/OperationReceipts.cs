@@ -32,7 +32,8 @@ internal sealed record OperationIntent(long Actor, string App, string Version, s
             Id.Length != 32 || !Id.All(char.IsAsciiHexDigitLower) || Input.Length != 64 || !Input.All(char.IsAsciiHexDigitLower) ||
             Target.Length is 0 or > 2048 || Target.Any(char.IsControl) || Ttl is < 30 or > 3600 || Cost is < 0 or > 1000000000 ||
             Kind is not ("proxy.write" or "package.install" or "package.upgrade" or "files.move" or "files.delete" or
-                "media.writeback" or "media.share" or "model.install" or "index.switch" or "service.configure" or "ai.paid") ||
+                "media.writeback" or "media.share" or "model.install" or "index.switch" or "service.configure" or "ai.paid" or
+                "browser.sensitive") ||
             (Kind != "ai.paid" && Cost != 0))
         {
             throw new ArgumentException();

@@ -1,30 +1,33 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onBeforeUnmount, ref, watch } from "vue";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import { desktopLocale, type AppFeedbackController } from "@harbor/desktop-sdk";
 import EnumTag from "@harbor/desktop-sdk/ui/EnumTag.vue";
+import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
 import { RefreshCw } from "lucide-vue-next";
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
-  revokeRecord,
-  queryRecords,
   errorMessage,
   errorStatus,
+  queryRecords,
+  revokeRecord,
   type UserManagementClient,
 } from "../api";
+import { PAGE_SIZE } from "../definitions/constants";
 import {
   governance,
   governanceColumns,
   recordTime,
-  type GovernanceKind,
   type GovernanceAccess,
+  type GovernanceKind,
   type GovernanceRecord,
 } from "../definitions/governance";
-import { PAGE_SIZE } from "../definitions/constants";
+import { t } from "../i18n";
 import GovernanceRecordDetailModal from "./GovernanceRecordDetailModal.vue";
 import GovernanceRevokeModal from "./GovernanceRevokeModal.vue";
 
 const props = defineProps<{
   client: UserManagementClient;
+  feedback: AppFeedbackController;
   kind: GovernanceKind;
   accountId: string;
   userName: string;
@@ -35,10 +38,9 @@ const config = governance[props.kind];
 const detail = ref<GovernanceRecord>();
 const target = ref<GovernanceRecord>();
 const busy = ref(false);
-const error = ref("");
-const revokeError = ref("");
 let generation = 0;
 let disposed = false;
+
 const [RecordGrid, gridApi] = useVbenVxeGrid<GovernanceRecord>({
   permissionResource: config.resource,
   dataResources: [config.resource],
@@ -65,15 +67,18 @@ const [RecordGrid, gridApi] = useVbenVxeGrid<GovernanceRecord>({
               page,
             );
             if (current !== generation) return empty;
-            error.value = "";
             gridApi.setGridOptions({
               columns: governanceColumns(props.kind, props.access.fields, result.result),
             });
             return result;
           } catch (caught) {
             if (current === generation) {
-              error.value = errorMessage(caught);
-              if (errorStatus(caught) === 403) emit("denied", "read", error.value);
+              const msg = errorMessage(caught);
+              if (errorStatus(caught) === 403) {
+                emit("denied", "read", msg);
+              } else {
+                void props.feedback.tip.error(msg);
+              }
             }
             return empty;
           }
@@ -81,6 +86,14 @@ const [RecordGrid, gridApi] = useVbenVxeGrid<GovernanceRecord>({
       },
     },
   },
+});
+
+watch(desktopLocale, () => {
+  if (gridApi.isMounted) {
+    gridApi.setGridOptions({
+      columns: governanceColumns(props.kind, props.access.fields),
+    });
+  }
 });
 
 onMounted(async () => {
@@ -103,7 +116,6 @@ async function refresh() {
 function confirmRevoke(row: GovernanceRecord) {
   if (!props.access.revoke || row.revokedAt || busy.value) return;
   target.value = row;
-  revokeError.value = "";
 }
 async function revoke() {
   if (!target.value || busy.value) return;
@@ -112,14 +124,16 @@ async function revoke() {
     const changed = await revokeRecord(props.client.users, props.kind, target.value, props.access);
     if (!changed || disposed) return;
     target.value = undefined;
+    void props.feedback.tip.success(t("recordRevoked"));
     await refresh();
   } catch (caught) {
     if (disposed) return;
-    revokeError.value = errorMessage(caught);
+    const msg = errorMessage(caught);
     if (errorStatus(caught) === 403) {
       target.value = undefined;
-      error.value = revokeError.value;
-      emit("denied", "revoke", error.value);
+      emit("denied", "revoke", msg);
+    } else {
+      void props.feedback.tip.error(msg);
     }
   } finally {
     busy.value = false;
@@ -132,16 +146,15 @@ async function revoke() {
     class="governance-modal"
     :title="config.title + ' · ' + userName"
     :show-reset="false"
-    confirm-text="关闭"
+    :confirm-text="t('close')"
     @cancel="emit('close')"
     @confirm="emit('close')"
   >
-    <p v-if="error" class="form-error" role="alert">{{ error }}</p>
     <section class="governance-grid" :aria-label="config.title">
       <RecordGrid>
         <template #toolbar-tools>
           <button class="button" type="button" data-grid-action="refresh" @click="refresh">
-            <RefreshCw :size="14" />刷新
+            <RefreshCw :size="14" />{{ t("refresh") }}
           </button>
         </template>
         <template #sourceIp="{ row }">{{ row.sourceIp || "—" }}</template>
@@ -159,7 +172,9 @@ async function revoke() {
         <template #revokedAt="{ row }">{{ recordTime(row.revokedAt) }}</template>
         <template #actions="{ row }">
           <div class="table-row-actions">
-            <button type="button" class="table-row-action" @click="detail = row">查看详情</button>
+            <button type="button" class="table-row-action" @click="detail = row">
+              {{ t("viewDetails") }}
+            </button>
             <button
               v-if="access.revoke"
               type="button"
@@ -168,7 +183,7 @@ async function revoke() {
               :disabled="!!row.revokedAt || busy"
               @click="confirmRevoke(row)"
             >
-              撤销
+              {{ t("revoke") }}
             </button>
           </div>
         </template>
@@ -187,7 +202,6 @@ async function revoke() {
     :kind="kind"
     :user-name="userName"
     :busy="busy"
-    :error="revokeError"
     @cancel="target = undefined"
     @confirm="revoke"
   />

@@ -3,7 +3,7 @@
   "id": "harbor-db",
   "name": "Harbor DB",
   "description": "管理 SQLite、PostgreSQL、MySQL 与 Redis 连接，浏览表结构和数据，执行 SQL 并编辑 Redis 键值。",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "icon": "harbor:db-studio",
   "webEntry": "index.html",
   "defaultSize": { "width": 1180, "height": 760 },

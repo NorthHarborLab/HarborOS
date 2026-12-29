@@ -7,6 +7,7 @@ import type {
   DesktopDevAttachmentTarget,
 } from "@harbor/desktop-sdk";
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
+import { agentFeedback } from "../agentFeedback";
 import {
   attachmentLabel,
   documentKind,
@@ -38,6 +39,9 @@ const first = ref(""),
 const picker = ref<HTMLInputElement>();
 const withhold = ref(false);
 const issue = ref("");
+watch(issue, (val) => {
+  if (val) void agentFeedback.tip.error(val);
+});
 const progress = ref("");
 const operation = shallowRef<AbortController>();
 const locked = computed(() => props.busy || !!operation.value);
@@ -241,12 +245,11 @@ function confirm() {
             >
               预览文本选区
             </button>
-            <span v-if="!target" role="alert">请核对起止行号</span>
+            <span v-if="!target" class="dw-field-hint">请核对起止行号</span>
           </div>
         </template>
       </template>
       <p v-if="progress" role="status">{{ progress }}</p>
-      <p v-if="issue" role="alert">{{ issue }}</p>
       <template v-if="data">
         <span
           >{{ attachmentLabel(data.relativePath, data.reference) }} ·

@@ -3,6 +3,7 @@ import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
 import { onMounted, onBeforeUnmount, ref, shallowRef } from "vue";
 import type { DesktopNotification, DesktopNotificationPage } from "@harbor/desktop-sdk";
 import type { TaskInboxApi } from "../helpers/taskNotifications";
+import { agentFeedback, tFeedback } from "../agentFeedback";
 import { formatErrorMessage } from "../helpers/validationAndState";
 const props = defineProps<{
   api: TaskInboxApi;
@@ -26,7 +27,8 @@ async function read(cursor?: string) {
   } catch (error) {
     if (request === version) {
       page.value = undefined;
-      issue.value = formatErrorMessage(error, "读取任务通知失败，请重试");
+      issue.value = formatErrorMessage(error, tFeedback("inboxLoadFailed"));
+      void agentFeedback.tip.error(issue.value);
     }
   } finally {
     if (request === version) loading.value = false;
@@ -43,7 +45,8 @@ async function act(item: DesktopNotification, visit: boolean) {
       await read();
     }
   } catch (error) {
-    issue.value = formatErrorMessage(error, "任务通知操作失败，请刷新重试");
+    issue.value = formatErrorMessage(error, tFeedback("inboxActFailed"));
+    void agentFeedback.tip.error(issue.value);
   } finally {
     busy.value = false;
   }
@@ -68,7 +71,6 @@ defineExpose({ refresh: () => read() });
         更早消息
       </button>
     </div>
-    <p v-if="issue" role="alert">{{ issue }}</p>
     <p v-if="loading" role="status">正在读取通知…</p>
     <ol v-else-if="page?.items.length" aria-label="会话消息">
       <li v-for="item in page.items" :key="item.id">

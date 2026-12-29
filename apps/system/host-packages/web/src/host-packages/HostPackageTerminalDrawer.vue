@@ -1,16 +1,13 @@
 <script setup lang="ts">
-import { copyTextToClipboard, clipboardMessage } from "@harbor/desktop-sdk";
-import type { DesktopHostPackageJob, DesktopHostPackageJobLogLine } from "@harbor/desktop-sdk";
+import { operationMessage } from "../operationMessages";
 import {
-  AlertTriangle,
-  Check,
-  ChevronDown,
-  ChevronUp,
-  Copy,
-  LoaderCircle,
-  Terminal,
-  X,
-} from "lucide-vue-next";
+  clipboardMessage,
+  copyTextToClipboard,
+  type AppFeedbackController,
+  type DesktopHostPackageJob,
+  type DesktopHostPackageJobLogLine,
+} from "@harbor/desktop-sdk";
+import { Check, ChevronDown, ChevronUp, Copy, LoaderCircle, Terminal, X } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import {
   classifyPackageJobStatus,
@@ -23,6 +20,7 @@ const props = defineProps<{
   job?: DesktopHostPackageJob;
   logs: readonly DesktopHostPackageJobLogLine[];
   expanded: boolean;
+  feedback: AppFeedbackController;
 }>();
 
 const emit = defineEmits<{
@@ -65,16 +63,18 @@ async function copyAllLogs(): Promise<void> {
   const text = props.logs.map((item) => item.line).join("\n");
   try {
     if (!(await copyTextToClipboard(text))) {
-      window.alert(clipboardMessage("copyFailed"));
+      await props.feedback.tip.error(clipboardMessage("copyFailed"));
       return;
     }
     copied.value = true;
+    void props.feedback.tip.success(operationMessage("copiedJobLogs"));
     if (copyTimer !== undefined) window.clearTimeout(copyTimer);
     copyTimer = window.setTimeout(() => {
       copied.value = false;
     }, 1800);
   } catch {
     copied.value = false;
+    await props.feedback.tip.error(clipboardMessage("copyFailed"));
   }
 }
 
@@ -148,11 +148,6 @@ onBeforeUnmount(() => {
     </header>
 
     <div v-show="expanded" class="hp-terminal-body">
-      <div v-if="job.errorMessage" class="hp-terminal-error" role="alert">
-        <AlertTriangle :size="14" />
-        <span>{{ job.errorMessage }}</span>
-      </div>
-
       <div ref="viewportRef" class="hp-terminal-viewport">
         <div v-if="logs.length === 0" class="hp-terminal-empty">
           {{ isRunning ? "正在等待后台包管理事务流式输出…" : "本次作业无终端文本输出" }}

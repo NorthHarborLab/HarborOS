@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { isEntityId } from "@harbor/desktop-sdk";
+import { isEntityId, type AppFeedbackController } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { nextTick, onMounted, ref, watch } from "vue";
-import { errorMessage } from "../api";
+import { t } from "../i18n";
 
 const props = defineProps<{
+  feedback: AppFeedbackController;
   open: boolean;
   restore: (taskId: string) => Promise<void>;
 }>();
@@ -13,14 +14,12 @@ const emit = defineEmits<{ close: [] }>();
 const root = ref<HTMLElement>();
 const taskId = ref("");
 const busy = ref(false);
-const feedback = ref("");
 
 watch(
   () => props.open,
   (open) => {
     if (!open) return;
     taskId.value = "";
-    feedback.value = "";
     void nextTick(markSubmitButton);
   },
 );
@@ -34,22 +33,22 @@ function markSubmitButton(): void {
 onMounted(markSubmitButton);
 
 function taskIdIssue(value: string): string {
-  return isEntityId(value.trim()) ? "" : "请输入有效的媒体任务 ID";
+  return isEntityId(value.trim()) ? "" : t("restore.invalidTaskId");
 }
 
 async function confirm(): Promise<void> {
   const issue = taskIdIssue(taskId.value);
   if (issue) {
-    feedback.value = issue;
+    await props.feedback.tip.warning(issue);
     return;
   }
   busy.value = true;
-  feedback.value = "";
   try {
     await props.restore(taskId.value.trim());
+    await props.feedback.tip.success(t("restore.succeeded"));
     emit("close");
-  } catch (reason) {
-    feedback.value = errorMessage(reason);
+  } catch {
+    // Error toast is emitted by restoreMediaTest via feedback.notifyError.
   } finally {
     busy.value = false;
   }
@@ -62,27 +61,24 @@ async function confirm(): Promise<void> {
       :open="open"
       :busy="busy"
       :maximizable="false"
-      title="恢复已有媒体任务"
-      confirm-text="加载任务"
+      :title="t('restore.title')"
+      :confirm-text="t('restore.confirmText')"
+      :busy-text="t('restore.busyText')"
       @cancel="emit('close')"
-      @reset="
-        taskId = '';
-        feedback = '';
-      "
+      @reset="taskId = ''"
       @confirm="confirm"
     >
-      <div v-if="feedback" class="restore-feedback" role="alert">{{ feedback }}</div>
       <label class="control-field">
-        <span>媒体任务 ID</span>
+        <span>{{ t("restore.fieldLabel") }}</span>
         <input
           v-model="taskId"
           name="taskId"
           data-testid="media-restore-id"
           autocomplete="off"
-          placeholder="请输入任务 ID（Snowflake ID）"
+          :placeholder="t('restore.placeholder')"
           @keydown.enter.prevent="confirm"
         />
-        <small>只能加载当前账号有权查看的图片、视频或 3D 测试任务</small>
+        <small>{{ t("restore.hint") }}</small>
       </label>
     </FormModal>
   </div>

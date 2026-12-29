@@ -1,6 +1,9 @@
 using System.IO.Compression;
 using System.Text.Json;
 using Harbor.AppSdk;
+using Harbor.AppSdk.Testing;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace Harbor.Backup.Server.Tests;
@@ -242,5 +245,56 @@ public sealed class HostBackupDataFixTests : IDisposable
 
         var drill = archives.VerifyRestore(created.Id, null, english: true);
         Assert.False(drill.Valid);
+    }
+
+    /// <summary>
+    /// 验证基于 IHarborKernelSdkClient 内存桩的密钥发现, 口令方案备份及无身份请求 403 错误映射
+    /// </summary>
+    /// <returns>异步测试任务</returns>
+    [Fact]
+    public async Task FakeSdkClient_SupportsSecretPlanBackupAndAccessDeniedMapping()
+    {
+        var dbPath = Path.Combine(_root, "system", "plan.db");
+        using (var db = BackupStore.Open(dbPath))
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "CREATE TABLE items(id INTEGER PRIMARY KEY); INSERT INTO items VALUES(1);";
+            cmd.ExecuteNonQuery();
+        }
+
+        var fakeSdk = new FakeHarborKernelSdkClient();
+        await fakeSdk.PutSecretAsync(
+            "secrets/backup/nightly",
+            new HarborSdkSecretPutRequest("Nightly Password", "strong-plan-secret-123"));
+
+        var targets = await Program.TargetsAsync(fakeSdk, CancellationToken.None);
+        Assert.Contains(targets.SecretOptions, s => s.Reference == "secrets/backup/nightly");
+
+        var store = new BackupStore(_appDir);
+        var sources = new Sources(_appDir);
+        var archives = new Archives(_appDir, sources, store, fakeSdk);
+        using var gate = new SemaphoreSlim(1, 1);
+        var plans = new Plans(store, archives, fakeSdk, gate, NullLogger<Plans>.Instance);
+
+        var saved = plans.Save(
+            null,
+            new Plan
+            {
+                Name = "nightly-encrypted",
+                EncryptionMode = "password",
+                PasswordSecretReference = "secrets/backup/nightly",
+                IncludeDatabases = true,
+            },
+            "admin");
+
+        var created = await plans.RunAsync(saved, "admin", scheduled: false, CancellationToken.None);
+        Assert.Equal("password", created.EncryptionMode);
+        Assert.True(archives.Verify(created.Id, "strong-plan-secret-123", english: true).Valid);
+
+        var unauthCtx = new DefaultHttpContext();
+        unauthCtx.Response.Body = new MemoryStream();
+        var ex = Assert.Throws<UnauthorizedAccessException>(() => unauthCtx.GetHarborCaller());
+        await Program.ErrorAsync(unauthCtx, ex);
+        Assert.Equal(403, unauthCtx.Response.StatusCode);
     }
 }

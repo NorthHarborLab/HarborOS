@@ -1,15 +1,18 @@
 <script setup lang="ts">
-import type {
-  ConfiguredTaskExecutorInput,
-  ConfiguredTaskExecutorRecord,
+import {
+  desktopLocale,
+  useAppFeedback,
+  type ConfiguredTaskExecutorInput,
+  type ConfiguredTaskExecutorRecord,
 } from "@harbor/desktop-sdk";
 import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
 import { Plus } from "lucide-vue-next";
-import { nextTick, onMounted, ref } from "vue";
-import { client, errorMessage } from "../api";
-import { executorColumns } from "../definitions/columns";
+import { nextTick, onMounted, ref, watch } from "vue";
+import { client } from "../api";
+import { buildExecutorColumns } from "../definitions/columns";
 import { executorKindLabel, time } from "../definitions/format";
 import { executorResource } from "../definitions/permissions";
+import { t } from "../i18n";
 import ConfiguredExecutorEditor from "./ConfiguredExecutorEditor.vue";
 
 const props = defineProps<{
@@ -17,11 +20,10 @@ const props = defineProps<{
   canEdit: boolean;
   canDelete: boolean;
 }>();
-const emit = defineEmits<{ notice: [text: string]; error: [text: string] }>();
 
+const feedback = useAppFeedback(client);
 const busy = ref(false);
 const editorOpen = ref(false);
-const editorError = ref("");
 const editing = ref<ConfiguredTaskExecutorRecord>();
 const secretOptions = ref<string[]>([]);
 
@@ -29,7 +31,7 @@ const [ExecutorGrid, gridApi] = useVbenVxeGrid<ConfiguredTaskExecutorRecord>({
   permissionResource: executorResource,
   tableFeatures: { export: false, filter: false, refresh },
   gridOptions: {
-    columns: executorColumns,
+    columns: buildExecutorColumns(),
     cellConfig: { height: 52, padding: false },
     height: "100%",
     pagerConfig: { enabled: false },
@@ -46,18 +48,21 @@ const [ExecutorGrid, gridApi] = useVbenVxeGrid<ConfiguredTaskExecutorRecord>({
   },
 });
 
+watch(desktopLocale, () => {
+  gridApi.setGridOptions({ columns: buildExecutorColumns() });
+});
+
 async function refresh() {
   if (!gridApi.isMounted) return;
   try {
     await gridApi.query();
   } catch (caught) {
-    emit("error", errorMessage(caught));
+    await feedback.notifyError(caught, t("loadExecutorsFailed"));
   }
 }
 
 async function openEditor(row?: ConfiguredTaskExecutorRecord) {
   editing.value = row;
-  editorError.value = "";
   try {
     secretOptions.value = await client.scheduledTasks.secretOptions();
   } catch {
@@ -69,22 +74,21 @@ async function openEditor(row?: ConfiguredTaskExecutorRecord) {
 async function save(input: ConfiguredTaskExecutorInput, id?: string) {
   if (busy.value) return;
   busy.value = true;
-  editorError.value = "";
   try {
     if (input.kind === "host-command") {
-      await client.sudo.requestElevation(id ? "修改宿主机命令执行器" : "创建宿主机命令执行器");
+      await client.sudo.requestElevation(t(id ? "sudoEditHostExecutor" : "sudoCreateHostExecutor"));
     }
     if (id) {
       await client.scheduledTasks.updateConfiguredExecutor(id, input);
-      emit("notice", "执行器配置已更新");
+      await feedback.tip.success(t("executorUpdated"));
     } else {
       await client.scheduledTasks.createConfiguredExecutor(input);
-      emit("notice", "执行器配置已创建");
+      await feedback.tip.success(t("executorCreated"));
     }
     editorOpen.value = false;
     await refresh();
   } catch (caught) {
-    editorError.value = errorMessage(caught);
+    await feedback.notifyError(caught, t("saveExecutorFailed"));
   } finally {
     busy.value = false;
   }
@@ -93,9 +97,9 @@ async function save(input: ConfiguredTaskExecutorInput, id?: string) {
 async function remove(row: ConfiguredTaskExecutorRecord) {
   if (busy.value) return;
   if (
-    !(await client.message.question({
-      title: "删除执行器",
-      content: `确定删除执行器“${row.name}”吗？`,
+    !(await feedback.message.question({
+      title: t("deleteExecutorTitle"),
+      content: t("deleteExecutorConfirm", { name: row.name }),
     }))
   ) {
     return;
@@ -103,10 +107,10 @@ async function remove(row: ConfiguredTaskExecutorRecord) {
   busy.value = true;
   try {
     await client.scheduledTasks.deleteConfiguredExecutor(row.id);
-    emit("notice", "执行器配置已删除");
+    await feedback.tip.success(t("executorDeleted"));
     await refresh();
   } catch (caught) {
-    emit("error", errorMessage(caught));
+    await feedback.notifyError(caught, t("deleteExecutorFailed"));
   } finally {
     busy.value = false;
   }
@@ -122,7 +126,7 @@ onMounted(async () => {
   <section class="grid-shell">
     <ExecutorGrid>
       <template #toolbar-actions>
-        <span class="toolbar-hint">管理可供手动任务绑定的 Webhook、宿主机命令与消息通知执行器</span>
+        <span class="toolbar-hint">{{ t("executorHint") }}</span>
       </template>
       <template #toolbar-tools>
         <button
@@ -132,7 +136,7 @@ onMounted(async () => {
           :disabled="busy"
           @click="openEditor()"
         >
-          <Plus :size="14" />新建执行器
+          <Plus :size="14" />{{ t("createExecutor") }}
         </button>
       </template>
       <template #name="{ row }">
@@ -143,7 +147,9 @@ onMounted(async () => {
       </template>
       <template #kind="{ row }">{{ executorKindLabel(row.kind) }}</template>
       <template #enabled="{ row }">
-        <span :class="row.enabled ? 'enabled' : 'muted'">{{ row.enabled ? "启用" : "停用" }}</span>
+        <span :class="row.enabled ? 'enabled' : 'muted'">{{
+          row.enabled ? t("activeShort") : t("inactiveShort")
+        }}</span>
       </template>
       <template #updatedAt="{ row }">{{ time(row.updatedAt) }}</template>
       <template #actions="{ row }">
@@ -155,7 +161,7 @@ onMounted(async () => {
             :disabled="busy"
             @click="openEditor(row)"
           >
-            编辑
+            {{ t("actionEdit") }}
           </button>
           <button
             v-if="props.canDelete"
@@ -165,7 +171,7 @@ onMounted(async () => {
             :disabled="busy"
             @click="remove(row)"
           >
-            删除
+            {{ t("actionDelete") }}
           </button>
         </div>
       </template>
@@ -173,7 +179,6 @@ onMounted(async () => {
     <ConfiguredExecutorEditor
       :open="editorOpen"
       :busy="busy"
-      :error="editorError"
       :editing="editing"
       :secret-options="secretOptions"
       @cancel="editorOpen = false"

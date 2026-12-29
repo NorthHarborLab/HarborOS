@@ -4,6 +4,7 @@ import { mediaType } from "../helpers/media";
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { Plus, X, Download, Trash2 } from "lucide-vue-next";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import { useValidationFeedback, agentFeedback } from "../agentFeedback";
 import type {
   DesktopDevAttachment,
   DesktopDevAttachmentIndex,
@@ -93,6 +94,9 @@ const zoom = ref(false);
 const progress = ref(""),
   issue = ref(""),
   confirmDelete = ref(false);
+watch(issue, (val) => {
+  if (val) void agentFeedback.tip.error(val);
+});
 const job = shallowRef<AbortController>();
 const busy = computed(() => !!job.value);
 const draft = computed<DraftAttachment | undefined>(() => {
@@ -329,6 +333,7 @@ function confirm() {
   emit("change", [...props.existing, draft.value]);
   close();
 }
+useValidationFeedback(warning);
 </script>
 <template>
   <button type="button" class="hw-icon" aria-label="附件" :disabled="locked" @click="show">
@@ -552,7 +557,6 @@ function confirm() {
           </template>
         </template>
       </template>
-      <div v-if="issue || warning" role="alert" class="dw-catalog-note">{{ issue || warning }}</div>
     </div>
   </FormModal>
   <MediaExcerpt

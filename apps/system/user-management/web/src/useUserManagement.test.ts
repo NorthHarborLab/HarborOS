@@ -1,7 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, extname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { desktopLocale, setDesktopLocale, useAppFeedback } from "@harbor/desktop-sdk";
+import { describe, expect, it, vi } from "vitest";
 import { POSIX_USERNAME_PATTERN } from "./definitions/constants";
 import { formatUidGid, isRootAccount } from "./definitions/format";
 import type { PersonDraft } from "./definitions/types";
+import { t } from "./i18n";
 import { buildChangedInput, buildCreateInput } from "./useUserManagement";
 
 const draft = (): PersonDraft => ({
@@ -128,5 +133,71 @@ describe("user mutation projection", () => {
     expect(POSIX_USERNAME_PATTERN.test("hope_01")).toBe(true);
     expect(POSIX_USERNAME_PATTERN.test("RootUser")).toBe(false);
     expect(POSIX_USERNAME_PATTERN.test("1bad")).toBe(false);
+  });
+
+  it("integrates SDK 1.2.0 useAppFeedback, bilingual translations, and zero in-page banners/toasts", async () => {
+    const tipSuccess = vi.fn().mockResolvedValue(undefined);
+    const tipError = vi.fn().mockResolvedValue(undefined);
+    const feedback = useAppFeedback({
+      tip: {
+        show: vi.fn(),
+        info: vi.fn(),
+        success: tipSuccess,
+        warning: vi.fn(),
+        error: tipError,
+        failed: vi.fn(),
+      },
+      message: {
+        show: vi.fn(),
+        info: vi.fn(),
+        success: vi.fn(),
+        warning: vi.fn(),
+        error: vi.fn(),
+        failed: vi.fn(),
+        question: vi.fn(),
+        confirm: vi.fn(),
+      },
+    });
+    await feedback.tip.success(t("userCreated"));
+    await feedback.notifyError(new Error("permission denied"), t("operationFailedFallback"));
+    expect(tipSuccess).toHaveBeenCalledWith("用户已创建");
+    expect(tipError).toHaveBeenCalledWith("permission denied");
+
+    const prevLocale = desktopLocale.value;
+    try {
+      setDesktopLocale("en-US");
+      expect(t("createUser")).toBe("New user");
+      expect(formatUidGid({})).toBe("No view permission");
+      setDesktopLocale("zh-CN");
+      expect(t("createUser")).toBe("新建用户");
+      expect(formatUidGid({})).toBe("无查看权限");
+    } finally {
+      setDesktopLocale(prevLocale);
+    }
+
+    const srcRoot = dirname(fileURLToPath(import.meta.url));
+    const collect = (dir: string): string[] => {
+      const acc: string[] = [];
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = resolve(dir, entry.name);
+        if (entry.isDirectory()) acc.push(...collect(full));
+        else if (
+          [".vue", ".ts", ".css"].includes(extname(entry.name)) &&
+          !full.endsWith(".test.ts")
+        ) {
+          acc.push(full);
+        }
+      }
+      return acc;
+    };
+    for (const file of collect(srcRoot)) {
+      const content = readFileSync(file, "utf8");
+      expect(
+        /\b(?:FeedbackToast|useToastFeedback)\b|window\.(?:alert|confirm)\s*\(|crypto\.randomUUID|navigator\.clipboard|<h1[\s>]|#[0-9a-fA-F]{3,8}\b/.test(
+          content,
+        ),
+        `Compliance violation in ${file}`,
+      ).toBe(false);
+    }
   });
 });

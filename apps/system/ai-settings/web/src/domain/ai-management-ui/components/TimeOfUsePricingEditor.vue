@@ -5,12 +5,13 @@ import type {
 } from "@harbor/desktop-sdk";
 import TimeZoneSelect from "@harbor/desktop-sdk/ui/TimeZoneSelect.vue";
 import { Plus, Trash2 } from "lucide-vue-next";
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import {
   createTokenPricingPeriod,
   normalizeTokenPrice,
   parseExcludedDates,
 } from "../definitions/settingsRules";
+import { t } from "../i18n";
 
 const props = defineProps<{
   item: DesktopAiTokenPricingTimeOfUse;
@@ -20,15 +21,18 @@ const emit = defineEmits<{
   update: [value: DesktopAiTokenPricingTimeOfUse];
 }>();
 
-const weekdayOptions = [
-  [1, "周一"],
-  [2, "周二"],
-  [3, "周三"],
-  [4, "周四"],
-  [5, "周五"],
-  [6, "周六"],
-  [7, "周日"],
-] as const;
+const weekdayOptions = computed(
+  () =>
+    [
+      [1, t("weekday1")],
+      [2, t("weekday2")],
+      [3, t("weekday3")],
+      [4, t("weekday4")],
+      [5, t("weekday5")],
+      [6, t("weekday6")],
+      [7, t("weekday7")],
+    ] as const,
+);
 const excludedDatesText = ref("");
 
 watch(
@@ -106,8 +110,8 @@ function updateExcludedDates(event: Event): void {
   <section class="schedule-pricing-editor" aria-labelledby="schedule-pricing-title">
     <div class="schedule-pricing-heading">
       <div>
-        <strong id="schedule-pricing-title">时段规则</strong>
-        <p>按请求发起时刻匹配时段；未命中规则时使用默认价格</p>
+        <strong id="schedule-pricing-title">{{ t("scheduleRulesTitle") }}</strong>
+        <p>{{ t("scheduleRulesDesc") }}</p>
       </div>
       <button
         class="button"
@@ -116,26 +120,26 @@ function updateExcludedDates(event: Event): void {
         :disabled="disabled || item.periods.length >= 32"
         @click="addPeriod"
       >
-        <Plus :size="15" />添加时段
+        <Plus :size="14" />{{ t("addPeriod") }}
       </button>
     </div>
 
     <div class="schedule-meta-grid">
       <div class="field">
-        <label for="token-pricing-time-zone-input">计价时区</label>
+        <label for="token-pricing-time-zone-input">{{ t("fieldBillingTimeZone") }}</label>
         <TimeZoneSelect
           :model-value="item.timeZone"
           input-id="token-pricing-time-zone-input"
           test-id="token-pricing-time-zone"
-          aria-label="计价时区"
+          :aria-label="t('fieldBillingTimeZone')"
           :disabled="disabled"
-          placeholder="例如 Asia/Shanghai"
+          :placeholder="t('timeZonePlaceholder')"
           @update:model-value="patchSchedule('timeZone', $event)"
         />
-        <small>填写 UTC 或 IANA 时区；星期与排除日期都按此时区解释</small>
+        <small>{{ t("billingTimeZoneHint") }}</small>
       </div>
       <label class="field">
-        <span>排除日期</span>
+        <span>{{ t("fieldExcludedDates") }}</span>
         <textarea
           :value="excludedDatesText"
           :disabled="disabled"
@@ -145,7 +149,7 @@ function updateExcludedDates(event: Event): void {
           placeholder="2026-10-01&#10;2026-10-02"
           @input="updateExcludedDates"
         ></textarea>
-        <small>每行或逗号分隔 YYYY-MM-DD。排除日全天使用默认价格，跨夜时段尾段也不例外</small>
+        <small>{{ t("excludedDatesHint") }}</small>
       </label>
     </div>
 
@@ -158,33 +162,35 @@ function updateExcludedDates(event: Event): void {
       >
         <header>
           <div>
-            <strong>时段 {{ index + 1 }}</strong>
-            <span>{{ period.name || "未命名" }}</span>
+            <strong>{{ t("periodHeading", { index: index + 1 }) }}</strong>
+            <span>{{ period.name || t("unnamedPeriod") }}</span>
           </div>
           <button
             class="icon-button danger-icon"
             type="button"
             data-testid="remove-token-pricing-period"
             :disabled="disabled"
-            :aria-label="`删除时段 ${index + 1} ${period.name || period.id}`"
+            :aria-label="
+              t('removePeriodAria', { index: index + 1, name: period.name || period.id })
+            "
             @click="removePeriod(index)"
           >
-            <Trash2 :size="15" />
+            <Trash2 :size="14" />
           </button>
         </header>
         <div class="schedule-period-grid">
           <label class="field schedule-period-name">
-            <span>规则名称</span>
+            <span>{{ t("fieldRuleName") }}</span>
             <input
               :value="period.name"
               :disabled="disabled"
               maxlength="80"
-              placeholder="例如 工作日晚高峰"
+              :placeholder="t('ruleNamePlaceholder')"
               @input="patchPeriod(index, 'name', ($event.target as HTMLInputElement).value)"
             />
           </label>
           <fieldset class="weekday-field">
-            <legend>适用星期</legend>
+            <legend>{{ t("fieldDaysOfWeek") }}</legend>
             <div class="weekday-options">
               <label v-for="[day, label] in weekdayOptions" :key="day">
                 <input
@@ -198,7 +204,7 @@ function updateExcludedDates(event: Event): void {
             </div>
           </fieldset>
           <label class="field">
-            <span>开始时间</span>
+            <span>{{ t("fieldStartTime") }}</span>
             <input
               :value="period.startTime"
               :disabled="disabled"
@@ -208,7 +214,7 @@ function updateExcludedDates(event: Event): void {
             />
           </label>
           <label class="field">
-            <span>结束时间</span>
+            <span>{{ t("fieldEndTime") }}</span>
             <input
               :value="period.endTime"
               :disabled="disabled"
@@ -218,7 +224,7 @@ function updateExcludedDates(event: Event): void {
             />
           </label>
           <label class="field">
-            <span>缓存命中输入价（每百万 Tokens）</span>
+            <span>{{ t("fieldCacheHitPrice") }}</span>
             <input
               :value="period.prices.inputCacheHitPerMillion"
               :disabled="disabled"
@@ -241,7 +247,7 @@ function updateExcludedDates(event: Event): void {
             />
           </label>
           <label class="field">
-            <span>缓存未命中输入价（每百万 Tokens）</span>
+            <span>{{ t("fieldCacheMissPrice") }}</span>
             <input
               :value="period.prices.inputCacheMissPerMillion"
               :disabled="disabled"
@@ -264,7 +270,7 @@ function updateExcludedDates(event: Event): void {
             />
           </label>
           <label class="field">
-            <span>输出价（每百万 Tokens）</span>
+            <span>{{ t("fieldOutputPrice") }}</span>
             <input
               :value="period.prices.outputPerMillion"
               :disabled="disabled"
@@ -287,14 +293,12 @@ function updateExcludedDates(event: Event): void {
             />
           </label>
         </div>
-        <p class="schedule-period-help">
-          开始时间包含、结束时间不包含；结束早于开始表示跨至次日，星期归属开始日
-        </p>
+        <p class="schedule-period-help">{{ t("periodBoundaryHelp") }}</p>
       </section>
     </div>
     <div v-else class="schedule-empty">
-      <strong>尚未配置时段</strong>
-      <span>至少添加一条规则后才能保存；未命中的时间使用上方默认价格</span>
+      <strong>{{ t("noSchedulePeriodsTitle") }}</strong>
+      <span>{{ t("noSchedulePeriodsDesc") }}</span>
     </div>
   </section>
 </template>

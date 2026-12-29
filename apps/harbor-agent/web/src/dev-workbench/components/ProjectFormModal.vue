@@ -124,11 +124,11 @@ function onGitAuthModeChange(event: Event): void {
           maxlength="120"
           :disabled="busy"
           :value="draft.name"
+          :aria-invalid="Boolean(errors.name)"
           placeholder="例如：Harbor 核心服务端"
           data-testid="project-name-input"
           @input="updateField('name', ($event.target as HTMLInputElement).value)"
         />
-        <small v-if="errors.name" class="dw-field-error" role="alert">{{ errors.name }}</small>
       </label>
 
       <label class="dw-field">
@@ -159,14 +159,12 @@ function onGitAuthModeChange(event: Event): void {
           class="dw-mono"
           :disabled="busy || Boolean(editing)"
           :value="draft.rootPath"
+          :aria-invalid="Boolean(errors.rootPath)"
           placeholder="/srv/repos/my-service"
           data-testid="project-rootpath-input"
           @input="updateField('rootPath', ($event.target as HTMLInputElement).value)"
         />
-        <small v-if="errors.rootPath" class="dw-field-error" role="alert">
-          {{ errors.rootPath }}
-        </small>
-        <small v-else-if="editing" class="dw-field-hint">
+        <small v-if="editing" class="dw-field-hint">
           项目路径由系统共享工作区管理。要使用其他目录，请新建项目。
         </small>
         <small v-else class="dw-field-hint">
@@ -183,6 +181,7 @@ function onGitAuthModeChange(event: Event): void {
           class="dw-mono"
           :disabled="busy"
           :value="draft.defaultModel"
+          :aria-invalid="Boolean(errors.defaultModel)"
           placeholder="留空则使用 CLI 默认配置模型"
           data-testid="project-model-input"
           @input="updateField('defaultModel', ($event.target as HTMLInputElement).value)"
@@ -190,9 +189,6 @@ function onGitAuthModeChange(event: Event): void {
         <datalist id="dw-project-model-list">
           <option v-for="m in modelSuggestions" :key="m" :value="m" />
         </datalist>
-        <small v-if="errors.defaultModel" class="dw-field-error" role="alert">
-          {{ errors.defaultModel }}
-        </small>
       </label>
 
       <label class="dw-field">
@@ -242,6 +238,7 @@ function onGitAuthModeChange(event: Event): void {
           class="dw-mono"
           :disabled="busy"
           :value="draft.apiKeySecretReference"
+          :aria-invalid="Boolean(errors.apiKeySecretReference)"
           placeholder="不绑定（复用宿主机 CLI 本地登录凭据）"
           data-testid="project-secret-input"
           @input="updateField('apiKeySecretReference', ($event.target as HTMLInputElement).value)"
@@ -249,9 +246,6 @@ function onGitAuthModeChange(event: Event): void {
         <datalist id="dw-secret-references-list">
           <option v-for="refItem in secretReferences" :key="refItem" :value="refItem" />
         </datalist>
-        <small v-if="errors.apiKeySecretReference" class="dw-field-error" role="alert">
-          {{ errors.apiKeySecretReference }}
-        </small>
       </label>
 
       <label class="dw-field">
@@ -293,6 +287,7 @@ function onGitAuthModeChange(event: Event): void {
           class="dw-mono"
           :disabled="busy"
           :value="draft.gitSshKeyName"
+          :aria-invalid="Boolean(errors.gitSshKeyName)"
           data-testid="project-ssh-key-select"
           @change="updateField('gitSshKeyName', ($event.target as HTMLSelectElement).value)"
         >
@@ -307,10 +302,7 @@ function onGitAuthModeChange(event: Event): void {
             {{ key.name }} ({{ key.algorithm }})
           </option>
         </select>
-        <small v-if="errors.gitSshKeyName" class="dw-field-error" role="alert">
-          {{ errors.gitSshKeyName }}
-        </small>
-        <small v-else-if="sshKeySelectOptions.items.length === 0" class="dw-field-hint">
+        <small v-if="sshKeySelectOptions.items.length === 0" class="dw-field-hint">
           本机 ~/.ssh 尚未发现可用密钥，请点击右上角「SSH 密钥中心」在线生成 ed25519 密钥对。
         </small>
       </div>
@@ -329,6 +321,7 @@ function onGitAuthModeChange(event: Event): void {
           class="dw-mono"
           :disabled="busy"
           :value="draft.gitSecretReference"
+          :aria-invalid="Boolean(errors.gitSecretReference)"
           data-testid="project-git-secret-select"
           @change="updateField('gitSecretReference', ($event.target as HTMLSelectElement).value)"
         >
@@ -343,10 +336,7 @@ function onGitAuthModeChange(event: Event): void {
             {{ refItem }}
           </option>
         </select>
-        <small v-if="errors.gitSecretReference" class="dw-field-error" role="alert">
-          {{ errors.gitSecretReference }}
-        </small>
-        <small v-else-if="secretReferences.length === 0" class="dw-field-hint">
+        <small v-if="secretReferences.length === 0" class="dw-field-hint">
           当前密钥库暂无可用凭据记录，请先在「密钥管理」模块创建对应秘密。
         </small>
       </label>

@@ -17,10 +17,24 @@ const offsets: Record<MotionPreset, MotionOffset> = {
   drawer: { x: 24, leaveMultiplier: 1, leaveDuration: 0.18 },
 };
 
+/** Check whether the OS or document currently requests reduced motion. */
+export function prefersReducedMotion(): boolean {
+  if (typeof document !== "undefined" && document.documentElement?.dataset?.reducedMotion === "true") {
+    return true;
+  }
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return false;
+  }
+  return Boolean(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+}
+
 /** Scope all tweens to their component and finish transitions when reduced motion is enabled. */
 export function useMotion() {
-  const media = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const reduced = ref(media.matches);
+  const media =
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-reduced-motion: reduce)")
+      : undefined;
+  const reduced = ref(prefersReducedMotion());
   const active = new Map<HTMLElement, gsap.core.Tween>();
   let disposed = false;
   function clear(element: HTMLElement) {
@@ -82,13 +96,13 @@ export function useMotion() {
     active.set(element, tween);
   }
   function change() {
-    reduced.value = media.matches;
+    reduced.value = prefersReducedMotion();
     if (reduced.value) for (const tween of [...active.values()]) tween.progress(1);
   }
-  media.addEventListener("change", change);
+  media?.addEventListener("change", change);
   onScopeDispose(() => {
     disposed = true;
-    media.removeEventListener("change", change);
+    media?.removeEventListener("change", change);
     // Vue removes leaving Teleport nodes in done(); killing their tween strands the nodes.
     for (const tween of [...active.values()]) tween.progress(1);
     active.clear();

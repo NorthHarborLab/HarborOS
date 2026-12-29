@@ -1,4 +1,5 @@
 import type { DesktopAiEmbeddingPart, DesktopAiEmbeddingRequest } from "@harbor/desktop-sdk";
+import { t } from "../i18n";
 import type { PlaygroundEmbeddingProtocol } from "./modelCatalog";
 import { testDefinition, type AiTestConfiguration, type AiTestDefinition } from "./testTypes";
 
@@ -11,16 +12,16 @@ export function embeddingConfigurationIssues(
 ): string[] {
   const issues: string[] = [];
   if (configuration.embeddingInputType === "text" && !prompt.trim())
-    issues.push("请输入要转换为向量的文本");
+    issues.push(t("issue.enterEmbeddingText"));
   if (configuration.embeddingInputType === "image" && !configuration.uploadedImage)
-    issues.push("请选择要转换为向量的 PNG、JPG 或 WebP 图片");
+    issues.push(t("issue.chooseEmbeddingImage"));
   const parts = embeddingParts(configuration, prompt);
   if (
     parts.length > 0 &&
     embeddingRequestByteLength(configuration, testDefinition("embedding"), prompt, protocol) >
       MAX_EMBEDDING_REQUEST_BYTES
   )
-    issues.push("向量请求超过 2 MiB 上限，请缩短文本、指令或更换较小图片");
+    issues.push(t("issue.embeddingOversized"));
   return issues;
 }
 

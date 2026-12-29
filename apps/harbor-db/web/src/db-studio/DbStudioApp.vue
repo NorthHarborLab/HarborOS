@@ -1,17 +1,20 @@
 <script setup lang="ts">
-import { t, locale as currentLocale } from "./locale";
 import {
   createDesktopClient,
+  useAppFeedback,
+  useAppLoading,
   type DesktopDbConnectionInput,
   type DesktopDbTarget,
   type DesktopOpenParams,
 } from "@harbor/desktop-sdk";
-import FeedbackToast from "@harbor/desktop-sdk/ui/FeedbackToast.vue";
+import AppLoadingOverlay from "@harbor/desktop-sdk/ui/AppLoadingOverlay.vue";
+import AppPageTransition from "@harbor/desktop-sdk/ui/AppPageTransition.vue";
 import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { createDbStudioApi } from "./api";
 import AdhocSqliteModal from "./components/AdhocSqliteModal.vue";
 import ConnectionFormModal from "./components/ConnectionFormModal.vue";
+import DbCollapsedRail from "./components/DbCollapsedRail.vue";
 import DbExplorerSidebar from "./components/DbExplorerSidebar.vue";
 import DbTopToolbar from "./components/DbTopToolbar.vue";
 import DeleteConnectionModal from "./components/DeleteConnectionModal.vue";
@@ -19,10 +22,12 @@ import RedisWorkspace from "./components/RedisWorkspace.vue";
 import RelationalWorkspace from "./components/RelationalWorkspace.vue";
 import WriteConfirmModal from "./components/WriteConfirmModal.vue";
 import {
+  AUTO_COLLAPSE_WIDTH,
   DEFAULT_SIDEBAR_WIDTH,
   ENGINE_META,
   MAX_SIDEBAR_WIDTH,
   MIN_SIDEBAR_WIDTH,
+  SIDEBAR_COLLAPSED_STORAGE_KEY,
   SIDEBAR_WIDTH_STORAGE_KEY,
 } from "./definitions/constants";
 import type {
@@ -46,16 +51,22 @@ import {
   quoteSqlIdentifier,
   resolveExecutableSqlText,
 } from "./helpers/sqlGenerator";
-import { executeWithWriteConfirmation, extractErrorMessage } from "./helpers/writeConfirmation";
+import { executeWithWriteConfirmation } from "./helpers/writeConfirmation";
+import { locale as currentLocale, t } from "./locale";
 
 const client = createDesktopClient();
 const theme = bindModuleTheme(client);
+const feedback = useAppFeedback(client);
+const loading = useAppLoading({ delayMs: 100 });
 const api = createDbStudioApi(client);
 
+const rootRef = ref<HTMLElement>();
 const ready = ref(false);
 let stopCommands: (() => void) | undefined;
 let stopIntents: (() => void) | undefined;
 let stopLocale: (() => void) | undefined;
+let stopWindowOpenedWatch: (() => void) | undefined;
+let rootResizeObserver: ResizeObserver | undefined;
 let pendingScript: string | undefined;
 
 const connections = ref<DesktopDbConnection[]>([]);
@@ -71,10 +82,11 @@ const activeTabId = ref<string | null>(null);
 let tabSeq = 0;
 
 const redisTabMode = ref<RedisWorkspaceTabMode>("keys");
-const redisWorkspaceRef = ref<{ reloadWorkspace: () => void }>();
+const redisWorkspaceRef = ref<{ reloadWorkspace: () => Promise<void> }>();
 const sidebarRef = ref<{ setTargetExpanded: (key: string, value: boolean) => void }>();
 
 const sidebarCollapsed = ref(false);
+let manualCollapseOverride: boolean | undefined;
 const sidebarWidth = ref(DEFAULT_SIDEBAR_WIDTH);
 let activeResizePointerId: number | undefined;
 let resizeStartX = 0;
@@ -99,18 +111,16 @@ const writeConfirmBusy = ref(false);
 const writeConfirmRequest = ref<WriteConfirmationRequest | null>(null);
 let pendingWriteResolver: ((approved: boolean) => void) | null = null;
 
-const toast = ref<{ id: number; type: "success" | "error"; message: string } | undefined>();
-let toastSeq = 0;
-let toastTimer: number | undefined;
-
-let stopWindowOpenedWatch: (() => void) | undefined;
-
-function notify(message: string, kind: "success" | "error" = "success"): void {
-  toast.value = { id: ++toastSeq, type: kind, message };
-  if (toastTimer !== undefined) window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => {
-    toast.value = undefined;
-  }, 4200);
+function notify(message: string, kind: "success" | "error" | "warning" | "info" = "success"): void {
+  if (kind === "error") {
+    void feedback.tip.error(message);
+  } else if (kind === "warning") {
+    void feedback.tip.warning(message);
+  } else if (kind === "info") {
+    void feedback.tip.info(message);
+  } else {
+    void feedback.tip.success(message);
+  }
 }
 
 const activeTarget = computed<ActiveDbTarget | null>(() => {
@@ -145,6 +155,13 @@ const activeTarget = computed<ActiveDbTarget | null>(() => {
   };
 });
 
+const workspaceViewKey = computed<string>(() => {
+  if (activeTarget.value?.kind === "connection" && activeTarget.value.engine === "redis") {
+    return `redis:${activeTarget.value.connectionId}`;
+  }
+  return tabs.value.length > 0 ? "relational-tabs" : "relational-empty";
+});
+
 function toDbTarget(target: ActiveDbTarget): DesktopDbTarget {
   return target.kind === "connection"
     ? { connectionId: target.connectionId }
@@ -155,16 +172,44 @@ function targetDisplayLabel(target: ActiveDbTarget): string {
   return target.kind === "connection" ? target.name : target.fileName;
 }
 
-async function hydrateSidebarWidth(): Promise<void> {
+function setSidebarCollapsed(next: boolean, manual = true): void {
+  sidebarCollapsed.value = next;
+  if (manual) {
+    manualCollapseOverride = next;
+    void client.storage
+      .set(SIDEBAR_COLLAPSED_STORAGE_KEY, next ? "1" : "0", { ttlMs: null })
+      .catch(() => undefined);
+  }
+}
+
+async function hydrateSidebarState(): Promise<void> {
   try {
-    const entry = await client.storage.get<string | number>(SIDEBAR_WIDTH_STORAGE_KEY);
-    const val = Number(entry?.value);
+    const [widthEntry, collapsedEntry] = await Promise.all([
+      client.storage.get<string | number>(SIDEBAR_WIDTH_STORAGE_KEY),
+      client.storage.get<string>(SIDEBAR_COLLAPSED_STORAGE_KEY),
+    ]);
+    const val = Number(widthEntry?.value);
     if (Number.isFinite(val) && val >= MIN_SIDEBAR_WIDTH && val <= MAX_SIDEBAR_WIDTH) {
       sidebarWidth.value = Math.round(val);
     }
+    if (collapsedEntry?.value === "1" || collapsedEntry?.value === "0") {
+      manualCollapseOverride = collapsedEntry.value === "1";
+      sidebarCollapsed.value = manualCollapseOverride;
+    }
   } catch {
-    // Keep default width when host storage cannot be read.
+    // Keep defaults when host storage is unavailable.
   }
+}
+
+function setupResponsiveCollapseObserver(): void {
+  if (typeof ResizeObserver === "undefined" || !rootRef.value) return;
+  rootResizeObserver = new ResizeObserver((entries) => {
+    const width = entries[0]?.contentRect.width;
+    if (typeof width === "number" && width > 0 && manualCollapseOverride === undefined) {
+      sidebarCollapsed.value = width < AUTO_COLLAPSE_WIDTH;
+    }
+  });
+  rootResizeObserver.observe(rootRef.value);
 }
 
 function beginSidebarResize(event: PointerEvent): void {
@@ -217,7 +262,7 @@ async function loadObjectTree(target: ActiveDbTarget, force = false): Promise<vo
   objectTrees[target.key] = {
     loading: true,
     loaded: existing?.loaded ?? false,
-    error: null,
+    failed: false,
     schemas: existing?.schemas ?? [],
     items: existing?.items ?? [],
   };
@@ -227,7 +272,7 @@ async function loadObjectTree(target: ActiveDbTarget, force = false): Promise<vo
     objectTrees[target.key] = {
       loading: false,
       loaded: true,
-      error: null,
+      failed: false,
       schemas: res.schemas,
       items: res.items,
     };
@@ -235,10 +280,11 @@ async function loadObjectTree(target: ActiveDbTarget, force = false): Promise<vo
     objectTrees[target.key] = {
       loading: false,
       loaded: false,
-      error: extractErrorMessage(error, t("加载数据库对象树失败")),
+      failed: true,
       schemas: [],
       items: [],
     };
+    await feedback.notifyError(error, t("加载数据库对象树失败"));
   }
 }
 
@@ -304,14 +350,14 @@ async function inspectAndMountSqliteFile(filePath: string): Promise<void> {
   }
 
   activeTargetKey.value = key;
-  sidebarCollapsed.value = false;
+  setSidebarCollapsed(false, false);
   sidebarRef.value?.setTargetExpanded(key, true);
   openPendingScript();
 
   objectTrees[key] = {
     loading: false,
     loaded: true,
-    error: null,
+    failed: false,
     schemas: ["main"],
     items: inspected.tables,
   };
@@ -322,10 +368,10 @@ async function handleAdhocModalSubmit(token: string): Promise<void> {
   if (adhocModalBusy.value) return;
   adhocModalBusy.value = true;
   try {
-    await inspectAndMountSqliteFile(token);
-    notify(t("已只读挂载 SQLite 文件"));
+    await loading.withLoading(() => inspectAndMountSqliteFile(token), t("正在读取 SQLite 文件…"));
+    await feedback.tip.success(t("已只读挂载 SQLite 文件"));
   } catch (error) {
-    notify(extractErrorMessage(error, t("打开 SQLite 文件失败")), "error");
+    await feedback.notifyError(error, t("打开 SQLite 文件失败"));
   } finally {
     adhocModalBusy.value = false;
   }
@@ -386,10 +432,14 @@ async function handleConnectionFormSubmit(payload: {
         ...payload.input,
         version: payload.version ?? 1,
       });
-      notify(t(`已更新连接档案 ${saved.name}`, `Updated connection ${saved.name}`));
+      await feedback.tip.success(
+        t(`已更新连接档案 ${saved.name}`, `Updated connection ${saved.name}`),
+      );
     } else {
       saved = await api.createConnection(payload.input);
-      notify(t(`已创建连接档案 ${saved.name}`, `Created connection ${saved.name}`));
+      await feedback.tip.success(
+        t(`已创建连接档案 ${saved.name}`, `Created connection ${saved.name}`),
+      );
     }
     connModalOpen.value = false;
     await loadConnections();
@@ -417,7 +467,7 @@ async function handleConnectionFormSubmit(payload: {
       );
     }
   } catch (error) {
-    notify(extractErrorMessage(error, t("保存数据库连接档案失败")), "error");
+    await feedback.notifyError(error, t("保存数据库连接档案失败"));
   } finally {
     connModalBusy.value = false;
   }
@@ -443,7 +493,9 @@ async function confirmDeleteConnection(): Promise<void> {
     }
     deleteModalOpen.value = false;
     deleteTarget.value = null;
-    notify(t(`已删除连接档案 ${target.name}`, `Deleted connection ${target.name}`));
+    await feedback.tip.success(
+      t(`已删除连接档案 ${target.name}`, `Deleted connection ${target.name}`),
+    );
     await loadConnections();
     if (activeTargetKey.value === key) {
       const next = connections.value[0];
@@ -451,7 +503,7 @@ async function confirmDeleteConnection(): Promise<void> {
       else activeTargetKey.value = null;
     }
   } catch (error) {
-    notify(extractErrorMessage(error, t("删除连接档案失败")), "error");
+    await feedback.notifyError(error, t("删除连接档案失败"));
   } finally {
     deleteModalBusy.value = false;
   }
@@ -464,28 +516,24 @@ async function handleTestConnection(conn: DesktopDbConnection): Promise<void> {
     const result = await api.testConnection(conn.id);
     testResults[conn.id] = result;
     if (result.reachable) {
-      notify(
+      await feedback.tip.success(
         t(
           `${conn.name} 连接成功 (${result.latencyMs ?? 1} ms${result.serverVersion ? ` · ${result.serverVersion}` : ""})`,
           `${conn.name} connected (${result.latencyMs ?? 1} ms${result.serverVersion ? ` · ${result.serverVersion}` : ""})`,
         ),
       );
     } else {
-      notify(
+      await feedback.tip.error(
         t(
           `${conn.name} 连接不可达 ${result.message || "未知错误"}`,
           `${conn.name} unreachable ${result.message || "Unknown error"}`,
         ),
-        "error",
       );
     }
   } catch (error) {
-    notify(
-      extractErrorMessage(
-        error,
-        t(`测试连接 ${conn.name} 失败`, `Could not test connection ${conn.name}`),
-      ),
-      "error",
+    await feedback.notifyError(
+      error,
+      t(`测试连接 ${conn.name} 失败`, `Could not test connection ${conn.name}`),
     );
   } finally {
     testingIds[conn.id] = false;
@@ -496,17 +544,19 @@ async function refreshAll(): Promise<void> {
   if (refreshBusy.value) return;
   refreshBusy.value = true;
   try {
-    await loadConnections();
-    const current = activeTarget.value;
-    if (current) {
-      if (current.engine === "redis") {
-        redisWorkspaceRef.value?.reloadWorkspace();
-      } else {
-        await loadObjectTree(current, true);
+    await loading.withLoading(async () => {
+      await loadConnections();
+      const current = activeTarget.value;
+      if (current) {
+        if (current.engine === "redis") {
+          await redisWorkspaceRef.value?.reloadWorkspace();
+        } else {
+          await loadObjectTree(current, true);
+        }
       }
-    }
+    }, t("正在刷新连接与对象…"));
   } catch (error) {
-    notify(extractErrorMessage(error, t("刷新 Harbor DB 状态失败")), "error");
+    await feedback.notifyError(error, t("刷新 Harbor DB 状态失败"));
   } finally {
     refreshBusy.value = false;
   }
@@ -532,7 +582,6 @@ function openSqlQueryTab(
     maxRows: 500,
     timeoutSeconds: 30,
     executing: false,
-    lastError: null,
     result: null,
     activeResultSetIndex: 0,
   };
@@ -675,12 +724,11 @@ async function handleExecuteSqlInTab(payload: {
 
   const resolved = resolveExecutableSqlText(tab.sql, payload.selectedText);
   if (!resolved.sql) {
-    notify(t("请输入需要执行的 SQL 语句"), "error");
+    await feedback.tip.warning(t("请输入需要执行的 SQL 语句"));
     return;
   }
 
   tab.executing = true;
-  tab.lastError = null;
   try {
     const outcome = await runConfirmedWriteForTarget({
       targetLabel: tab.targetLabel,
@@ -711,9 +759,7 @@ async function handleExecuteSqlInTab(payload: {
       }
     }
   } catch (error) {
-    const msg = extractErrorMessage(error, t("SQL 语句执行失败"));
-    tab.lastError = msg;
-    notify(msg, "error");
+    await feedback.notifyError(error, t("SQL 语句执行失败"));
   } finally {
     tab.executing = false;
   }
@@ -850,7 +896,7 @@ async function applyIncomingParams(params?: DesktopOpenParams | null): Promise<v
       if (!grant) return;
       pendingScript = (await api.readScript(grant)).text;
       openPendingScript();
-      if (pendingScript) notify(t("请选择关系型连接以打开脚本"));
+      if (pendingScript) await feedback.tip.info(t("请选择关系型连接以打开脚本"));
       return;
     }
     const grant =
@@ -863,7 +909,7 @@ async function applyIncomingParams(params?: DesktopOpenParams | null): Promise<v
       )?.grantToken;
     if (grant) await handleAdhocModalSubmit(grant);
   } catch (error) {
-    notify(extractErrorMessage(error, t("打开授权文件失败")), "error");
+    await feedback.notifyError(error, t("打开授权文件失败"));
   }
 }
 
@@ -873,6 +919,7 @@ function setLanguage(locale?: string): void {
 }
 
 onMounted(async () => {
+  setupResponsiveCollapseObserver();
   stopCommands = client.commands.onExecute(({ id }) => {
     if (id === "new-connection") openCreateConnectionModal();
   });
@@ -887,15 +934,17 @@ onMounted(async () => {
   });
 
   try {
-    const context = await client.ready();
-    theme.initialize(context);
-    void hydrateSidebarWidth();
-    setLanguage(context.locale);
-    ready.value = true;
-    await loadConnections();
-    await applyIncomingParams(context.params);
+    await loading.withLoading(async () => {
+      const context = await client.ready();
+      theme.initialize(context);
+      await hydrateSidebarState();
+      setLanguage(context.locale);
+      ready.value = true;
+      await loadConnections();
+      await applyIncomingParams(context.params);
+    }, t("正在加载数据库连接…"));
   } catch (error) {
-    notify(extractErrorMessage(error, t("连接桌面工作台宿主失败")), "error");
+    await feedback.notifyError(error, t("连接桌面工作台宿主失败"));
   }
 });
 
@@ -904,11 +953,12 @@ onBeforeUnmount(() => {
     pendingWriteResolver(false);
     pendingWriteResolver = null;
   }
+  rootResizeObserver?.disconnect();
+  rootResizeObserver = undefined;
   stopCommands?.();
   stopIntents?.();
   stopLocale?.();
   stopWindowOpenedWatch?.();
-  if (toastTimer !== undefined) window.clearTimeout(toastTimer);
   disposeSqlMonacoThemeObserver();
   theme.stop();
   client.destroy();
@@ -916,9 +966,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="db-studio-root" data-testid="db-studio-app">
-    <FeedbackToast :notice="toast" @dismiss="toast = undefined" />
-
+  <main ref="rootRef" class="db-studio-root" data-testid="db-studio-app">
     <template v-if="ready">
       <DbTopToolbar
         :sidebar-collapsed="sidebarCollapsed"
@@ -928,7 +976,7 @@ onBeforeUnmount(() => {
         :can-manage="true"
         :refresh-busy="refreshBusy"
         :redis-tab-mode="redisTabMode"
-        @toggle-sidebar="sidebarCollapsed = !sidebarCollapsed"
+        @toggle-sidebar="setSidebarCollapsed(!sidebarCollapsed)"
         @open-create-connection="openCreateConnectionModal"
         @open-adhoc-sqlite="adhocModalOpen = true"
         @save-adhoc-as-connection="
@@ -949,123 +997,137 @@ onBeforeUnmount(() => {
       />
 
       <div class="db-main-body">
-        <div
-          v-show="!sidebarCollapsed"
-          class="db-sidebar-host"
-          :style="{ width: `${sidebarWidth}px` }"
-        >
-          <DbExplorerSidebar
-            ref="sidebarRef"
-            :connections="connections"
-            :adhoc-files="adhocFiles"
-            :active-target-key="activeTargetKey"
-            :object-trees="objectTrees"
-            :test-results="testResults"
-            :testing-ids="testingIds"
-            :can-manage="true"
-            :can-query="true"
-            @select-connection="selectConnection"
-            @test-connection="handleTestConnection"
-            @edit-connection="openEditConnectionModal"
-            @delete-connection="openDeleteConnectionModal"
-            @select-adhoc="selectAdhoc"
-            @save-adhoc="openSaveAdhocModal"
-            @remove-adhoc="removeAdhocFile"
-            @reload-objects="loadObjectTree($event, true)"
-            @browse-table="openBrowseTableTab($event.target, $event.item.schema, $event.item.name)"
-            @describe-table="
-              openStructureTableTab($event.target, $event.item.schema, $event.item.name)
-            "
-            @generate-select="handleGenerateSelectFromTree"
-          />
-        </div>
-
-        <div
-          v-show="!sidebarCollapsed"
-          class="db-splitter"
-          role="separator"
-          aria-orientation="vertical"
-          :aria-label="t('调整连接树侧边栏宽度')"
-          @pointerdown="beginSidebarResize"
-          @pointermove="moveSidebarResize"
-          @pointerup="endSidebarResize"
-          @pointercancel="endSidebarResize"
+        <DbCollapsedRail
+          v-if="sidebarCollapsed"
+          :connections="connections"
+          :adhoc-files="adhocFiles"
+          :active-target-key="activeTargetKey"
+          :can-manage="true"
+          @expand-sidebar="setSidebarCollapsed(false)"
+          @open-create-connection="openCreateConnectionModal"
+          @open-adhoc-sqlite="adhocModalOpen = true"
+          @select-connection="selectConnection"
+          @select-adhoc="selectAdhoc"
         />
 
-        <div class="db-workspace-host">
-          <RedisWorkspace
-            v-if="activeTarget?.kind === 'connection' && activeTarget.engine === 'redis'"
-            ref="redisWorkspaceRef"
-            :connection="activeTarget.connection"
-            :api="api"
-            :tab-mode="redisTabMode"
-            :can-query="true"
-            :can-write="true"
-            :run-confirmed-write="
-              (opts) =>
-                runConfirmedWriteForTarget({
-                  targetLabel: activeTarget?.kind === 'connection' ? activeTarget.name : 'Redis',
-                  engineLabel: 'Redis',
-                  ...opts,
-                })
-            "
-            @update:tab-mode="redisTabMode = $event"
-            @notify="notify"
-          />
+        <template v-else>
+          <div class="db-sidebar-host" :style="{ width: `${sidebarWidth}px` }">
+            <DbExplorerSidebar
+              ref="sidebarRef"
+              :connections="connections"
+              :adhoc-files="adhocFiles"
+              :active-target-key="activeTargetKey"
+              :object-trees="objectTrees"
+              :test-results="testResults"
+              :testing-ids="testingIds"
+              :can-manage="true"
+              :can-query="true"
+              @select-connection="selectConnection"
+              @test-connection="handleTestConnection"
+              @edit-connection="openEditConnectionModal"
+              @delete-connection="openDeleteConnectionModal"
+              @select-adhoc="selectAdhoc"
+              @save-adhoc="openSaveAdhocModal"
+              @remove-adhoc="removeAdhocFile"
+              @reload-objects="loadObjectTree($event, true)"
+              @browse-table="
+                openBrowseTableTab($event.target, $event.item.schema, $event.item.name)
+              "
+              @describe-table="
+                openStructureTableTab($event.target, $event.item.schema, $event.item.name)
+              "
+              @generate-select="handleGenerateSelectFromTree"
+            />
+          </div>
 
-          <RelationalWorkspace
-            v-else
-            :tabs="tabs"
-            :active-tab-id="activeTabId"
-            :active-target="activeTarget"
-            :api="api"
-            :can-query="true"
-            :can-write="true"
-            :can-manage="true"
-            @select-tab="activeTabId = $event"
-            @close-tab="closeRelationalTab"
-            @new-sql-tab="activeTarget && openSqlQueryTab(activeTarget)"
-            @open-create-connection="openCreateConnectionModal"
-            @open-adhoc-sqlite="adhocModalOpen = true"
-            @update-sql="
-              ({ tabId, sql }) => {
-                const found = tabs.find(
-                  (t): t is SqlQueryTab => t.id === tabId && t.kind === 'sql',
-                );
-                if (found) found.sql = sql;
-              }
-            "
-            @update-max-rows="
-              ({ tabId, maxRows }) => {
-                const found = tabs.find(
-                  (t): t is SqlQueryTab => t.id === tabId && t.kind === 'sql',
-                );
-                if (found) found.maxRows = maxRows;
-              }
-            "
-            @update-timeout="
-              ({ tabId, timeoutSeconds }) => {
-                const found = tabs.find(
-                  (t): t is SqlQueryTab => t.id === tabId && t.kind === 'sql',
-                );
-                if (found) found.timeoutSeconds = timeoutSeconds;
-              }
-            "
-            @update-result-set-index="
-              ({ tabId, index }) => {
-                const found = tabs.find(
-                  (t): t is SqlQueryTab => t.id === tabId && t.kind === 'sql',
-                );
-                if (found) found.activeResultSetIndex = index;
-              }
-            "
-            @execute-sql="handleExecuteSqlInTab"
-            @open-select-from-tab="handleOpenSelectFromTab"
-            @open-ddl-from-tab="handleOpenDdlFromTab"
-            @query-by-column-from-tab="handleQueryByColumnFromTab"
-            @browse-from-structure-tab="handleBrowseFromStructureTab"
-            @notify="notify"
+          <div
+            class="db-splitter"
+            role="separator"
+            aria-orientation="vertical"
+            :aria-label="t('调整连接树侧边栏宽度')"
+            @pointerdown="beginSidebarResize"
+            @pointermove="moveSidebarResize"
+            @pointerup="endSidebarResize"
+            @pointercancel="endSidebarResize"
           />
+        </template>
+
+        <div class="db-workspace-host">
+          <AppPageTransition :page-key="workspaceViewKey" direction="fade">
+            <RedisWorkspace
+              v-if="activeTarget?.kind === 'connection' && activeTarget.engine === 'redis'"
+              ref="redisWorkspaceRef"
+              :connection="activeTarget.connection"
+              :api="api"
+              :tab-mode="redisTabMode"
+              :can-query="true"
+              :can-write="true"
+              :run-confirmed-write="
+                (opts) =>
+                  runConfirmedWriteForTarget({
+                    targetLabel: activeTarget?.kind === 'connection' ? activeTarget.name : 'Redis',
+                    engineLabel: 'Redis',
+                    ...opts,
+                  })
+              "
+              @update:tab-mode="redisTabMode = $event"
+              @notify="notify"
+            />
+
+            <RelationalWorkspace
+              v-else
+              :tabs="tabs"
+              :active-tab-id="activeTabId"
+              :active-target="activeTarget"
+              :api="api"
+              :can-query="true"
+              :can-write="true"
+              :can-manage="true"
+              @select-tab="activeTabId = $event"
+              @close-tab="closeRelationalTab"
+              @new-sql-tab="activeTarget && openSqlQueryTab(activeTarget)"
+              @open-create-connection="openCreateConnectionModal"
+              @open-adhoc-sqlite="adhocModalOpen = true"
+              @update-sql="
+                ({ tabId, sql }) => {
+                  const found = tabs.find(
+                    (t): t is SqlQueryTab => t.id === tabId && t.kind === 'sql',
+                  );
+                  if (found) found.sql = sql;
+                }
+              "
+              @update-max-rows="
+                ({ tabId, maxRows }) => {
+                  const found = tabs.find(
+                    (t): t is SqlQueryTab => t.id === tabId && t.kind === 'sql',
+                  );
+                  if (found) found.maxRows = maxRows;
+                }
+              "
+              @update-timeout="
+                ({ tabId, timeoutSeconds }) => {
+                  const found = tabs.find(
+                    (t): t is SqlQueryTab => t.id === tabId && t.kind === 'sql',
+                  );
+                  if (found) found.timeoutSeconds = timeoutSeconds;
+                }
+              "
+              @update-result-set-index="
+                ({ tabId, index }) => {
+                  const found = tabs.find(
+                    (t): t is SqlQueryTab => t.id === tabId && t.kind === 'sql',
+                  );
+                  if (found) found.activeResultSetIndex = index;
+                }
+              "
+              @execute-sql="handleExecuteSqlInTab"
+              @open-select-from-tab="handleOpenSelectFromTab"
+              @open-ddl-from-tab="handleOpenDdlFromTab"
+              @query-by-column-from-tab="handleQueryByColumnFromTab"
+              @browse-from-structure-tab="handleBrowseFromStructureTab"
+              @notify="notify"
+            />
+          </AppPageTransition>
         </div>
       </div>
     </template>
@@ -1074,6 +1136,8 @@ onBeforeUnmount(() => {
       {{ t("正在连接 Harbor 桌面工作台…") }}
     </section>
 
+    <AppLoadingOverlay :visible="loading.visible.value" :text="loading.text.value" />
+
     <ConnectionFormModal
       :api="api"
       :open="connModalOpen"
@@ -1081,6 +1145,7 @@ onBeforeUnmount(() => {
       :editing="connModalEditing"
       :initial="connModalInitial"
       @cancel="connModalOpen = false"
+      @error="notify($event, 'warning')"
       @submit="handleConnectionFormSubmit"
     />
 

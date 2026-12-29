@@ -280,10 +280,6 @@ function handleComposerKeydown(event: KeyboardEvent): void {
         </button>
       </header>
 
-      <div v-if="tab.lastError" class="ac-alert-banner ac-stream-alert" data-tone="danger">
-        <span>{{ tab.lastError }}</span>
-      </div>
-
       <div v-if="tab.frames.length === 0" class="ac-response-placeholder">
         <div class="ac-empty-card">
           <Radio :size="36" />

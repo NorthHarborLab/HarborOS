@@ -1,4 +1,5 @@
 import type { DesktopAuditSettings, DesktopAuditSettingsUpdate } from "@harbor/desktop-sdk";
+import { t } from "../i18n";
 import { validateRetentionDays } from "./tabs";
 
 export type AuditSettingsDraft = Required<DesktopAuditSettingsUpdate>;
@@ -6,7 +7,6 @@ export type AuditSettingsPatch =
   | DesktopAuditSettingsUpdate
   | { exportMaxRows: number; retentionDays?: never };
 
-// 1.0.200 的客户端原样转发对象，但旧类型只声明了包含保留天数的写入。
 export interface AuditSettingsWriter {
   updateAuditSettings(input: number | AuditSettingsPatch): Promise<void>;
 }
@@ -36,16 +36,16 @@ export function validateAuditSettings(
     const daysError = validateRetentionDays(draft.retentionDays);
     if (daysError) return daysError;
     const deliveryError = validateRetentionDays(draft.deliveryHistoryRetentionDays);
-    if (deliveryError) return "投递历史" + deliveryError;
+    if (deliveryError) return t("val.deliveryPrefix", { error: deliveryError });
     for (const key of ["cleanup", "partition"] as const) {
-      const label = key === "cleanup" ? "清理" : "分区";
+      const label = key === "cleanup" ? t("val.cleanupLabel") : t("val.partitionLabel");
       if (draft[`${key}ScheduleKind`] === "interval") {
         const seconds = draft[`${key}IntervalSeconds`];
         if (!Number.isInteger(seconds) || seconds < 60 || seconds > 31_536_000) {
-          return label + "间隔必须是 60 到 31536000 之间的整数秒";
+          return t("val.intervalRange", { label });
         }
       } else if (!draft[`${key}CronExpression`]?.trim()) {
-        return "请填写" + label + " Cron 表达式";
+        return t("val.cronRequired", { label });
       }
     }
   }
@@ -55,7 +55,7 @@ export function validateAuditSettings(
       draft.exportMaxRows < 1 ||
       draft.exportMaxRows > 10000)
   ) {
-    return "导出最大行数必须是 1 到 10000 之间的整数";
+    return t("val.exportMaxRange");
   }
   return null;
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { SearchBox } from "@harbor/desktop-sdk";
 import {
   ChevronDown,
   ChevronRight,
@@ -8,22 +9,20 @@ import {
   FolderPlus,
   Pencil,
   Trash2,
-  Search,
-  X,
 } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { buildFolderTreeNodes } from "../definitions/folderTree";
-const props = withDefaults(
-  defineProps<{
-    paths: string[];
-    current: string;
-    create: boolean;
-    edit: boolean;
-    remove: boolean;
-    rootLabel?: string;
-  }>(),
-  { rootLabel: "全部密钥" },
-);
+import { t } from "../i18n";
+
+const props = defineProps<{
+  paths: string[];
+  current: string;
+  create: boolean;
+  edit: boolean;
+  remove: boolean;
+  rootLabel?: string;
+}>();
+
 const emit = defineEmits<{
   select: [path: string];
   collapse: [];
@@ -31,14 +30,17 @@ const emit = defineEmits<{
   rename: [];
   remove: [];
 }>();
+
 const query = ref("");
 const rootFolded = ref(false);
 const folded = ref(new Set<string>());
+const resolvedRootLabel = computed(() => props.rootLabel || t("toolbar.allSecrets"));
 const hasFolders = computed(() => props.paths.length > 0);
 const rootExpanded = computed(() => Boolean(query.value.trim()) || !rootFolded.value);
 const nodes = computed(() =>
   buildFolderTreeNodes(props.paths, folded.value, query.value, rootFolded.value),
 );
+
 watch(
   () => props.current,
   (path) => {
@@ -51,24 +53,28 @@ watch(
     }
   },
 );
+
 function toggleRoot() {
   if (!hasFolders.value || query.value.trim()) return;
   rootFolded.value = !rootFolded.value;
 }
+
 function toggle(path: string) {
   if (query.value.trim()) return;
   if (!folded.value.delete(path)) folded.value.add(path);
 }
 </script>
+
 <template>
-  <aside class="folders" aria-label="文件夹">
+  <aside class="folders" :aria-label="t('folder.title')">
     <header>
-      <strong>文件夹</strong>
+      <strong>{{ t("folder.title") }}</strong>
       <button
         v-if="edit && current"
         class="icon"
         type="button"
-        aria-label="编辑文件夹"
+        :aria-label="t('folder.editFolder')"
+        :title="t('folder.editFolder')"
         @click="emit('rename')"
       >
         <Pencil :size="14" />
@@ -77,32 +83,40 @@ function toggle(path: string) {
         v-if="remove && current"
         class="icon"
         type="button"
-        aria-label="删除文件夹"
+        :aria-label="t('folder.deleteFolder')"
+        :title="t('folder.deleteFolder')"
         @click="emit('remove')"
       >
         <Trash2 :size="14" />
       </button>
-      <button v-if="create" class="icon" type="button" aria-label="新建文件夹" @click="emit('add')">
+      <button
+        v-if="create"
+        class="icon"
+        type="button"
+        :aria-label="t('folder.newFolder')"
+        :title="t('folder.newFolder')"
+        @click="emit('add')"
+      >
         <FolderPlus :size="16" />
       </button>
-      <button class="icon" type="button" aria-label="收起文件夹" @click="emit('collapse')">
+      <button
+        class="icon"
+        type="button"
+        :aria-label="t('folder.collapseFolders')"
+        :title="t('folder.collapseFolders')"
+        @click="emit('collapse')"
+      >
         <ChevronsLeft :size="16" />
       </button>
     </header>
-    <label class="secret-search-form folder-search">
-      <Search :size="14" aria-hidden="true" />
-      <input v-model="query" type="search" aria-label="搜索文件夹" placeholder="搜索文件夹" />
-      <button
-        v-if="query"
-        type="button"
-        class="secret-search-clear"
-        aria-label="清空搜索"
-        @click="query = ''"
-      >
-        <X :size="14" aria-hidden="true" />
-      </button>
-    </label>
-    <nav class="folder-tree-list" role="tree" aria-label="密钥文件夹">
+    <SearchBox
+      v-model="query"
+      class="folder-search"
+      compact
+      :placeholder="t('folder.searchPlaceholder')"
+      :aria-label="t('folder.searchPlaceholder')"
+    />
+    <nav class="folder-tree-list" role="tree" :aria-label="t('folder.treeAria')">
       <div
         class="tree-row tree-row-root"
         role="treeitem"
@@ -117,10 +131,15 @@ function toggle(path: string) {
           class="twist"
           :disabled="Boolean(query.trim())"
           :aria-expanded="rootExpanded"
-          :aria-label="(rootExpanded ? '折叠' : '展开') + rootLabel"
+          :aria-label="
+            rootExpanded
+              ? t('folder.foldItem', { name: resolvedRootLabel })
+              : t('folder.expandItem', { name: resolvedRootLabel })
+          "
           @click="toggleRoot"
         >
-          <ChevronDown v-if="rootExpanded" :size="14" /><ChevronRight v-else :size="14" />
+          <ChevronDown v-if="rootExpanded" :size="14" />
+          <ChevronRight v-else :size="14" />
         </button>
         <span v-else class="twist-spacer" aria-hidden="true" />
         <button
@@ -130,8 +149,9 @@ function toggle(path: string) {
           @click="emit('select', '')"
           @dblclick="toggleRoot"
         >
-          <FolderOpen v-if="hasFolders && rootExpanded" :size="16" /><Folder v-else :size="16" />
-          <span>{{ rootLabel }}</span>
+          <FolderOpen v-if="hasFolders && rootExpanded" :size="16" />
+          <Folder v-else :size="16" />
+          <span>{{ resolvedRootLabel }}</span>
         </button>
       </div>
       <div
@@ -162,10 +182,15 @@ function toggle(path: string) {
           class="twist"
           :disabled="Boolean(query.trim())"
           :aria-expanded="node.expanded"
-          :aria-label="(node.expanded ? '折叠' : '展开') + node.name"
+          :aria-label="
+            node.expanded
+              ? t('folder.foldItem', { name: node.name })
+              : t('folder.expandItem', { name: node.name })
+          "
           @click="toggle(node.path)"
         >
-          <ChevronDown v-if="node.expanded" :size="14" /><ChevronRight v-else :size="14" />
+          <ChevronDown v-if="node.expanded" :size="14" />
+          <ChevronRight v-else :size="14" />
         </button>
         <span v-else class="twist-spacer" aria-hidden="true" />
         <button
@@ -181,7 +206,7 @@ function toggle(path: string) {
           <span>{{ node.name }}</span>
         </button>
       </div>
-      <p v-if="query && !nodes.length" class="form-help">没有匹配的文件夹</p>
+      <p v-if="query && !nodes.length" class="form-help">{{ t("folder.noMatch") }}</p>
     </nav>
   </aside>
 </template>

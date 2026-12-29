@@ -13,12 +13,12 @@
 | 项目         | 当前源码声明                                                                                                                                                                          |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 应用 ID      | `task-management`                                                                                                                                                                     |
-| 包名 / 版本  | `@harbor/task-management` / `1.2.6`                                                                                                                                                   |
+| 包名 / 版本  | `@harbor/task-management` / `1.3.0`                                                                                                                                                   |
 | 菜单绑定     | `task.schedule`                                                                                                                                                                       |
 | 启动权限模式 | `all`                                                                                                                                                                                 |
 | 启动权限     | `task.schedule/read`                                                                                                                                                                  |
 | 可选动作     | `task.schedule/create`、`task.schedule/edit`、`task.schedule/delete`、`task.schedule/run`、`task.executor/read`、`task.executor/create`、`task.executor/edit`、`task.executor/delete` |
-| SDK 制品     | [harbor-desktop-sdk-1.1.0-dev.2.tgz](vendor/harbor-desktop-sdk-1.1.0-dev.2.tgz)                                                                                                               |
+| SDK 制品     | [harbor-desktop-sdk-1.2.0.tgz](vendor/harbor-desktop-sdk-1.2.0.tgz)                                                                                                       |
 
 能力声明：`scheduledTaskManagement`=`true`。
 

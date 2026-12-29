@@ -7,11 +7,18 @@ import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from "vue"
 import { errorMessage } from "./api";
 import { pollInterval } from "./definitions/constants";
 import type { LogFilters } from "./definitions/types";
+import { t } from "./i18n";
 import { buildQuery } from "./journal";
+
+export interface UseJournalOptions {
+  onError?: (error: unknown, fallbackMessage: string) => void;
+  onNotice?: (message: string) => void;
+}
 
 export function useJournal(
   logs: Pick<DesktopHostLogs, "sources" | "query">,
   filters: Ref<LogFilters>,
+  options: UseJournalOptions = {},
 ) {
   const sources = shallowRef<DesktopHostLogSources>();
   const result = shallowRef<DesktopHostLogQueryResult>();
@@ -27,6 +34,18 @@ export function useJournal(
 
   let request = 0;
   let sourceRequest = 0;
+  let lastNotifiedNotice = "";
+
+  function emitNoticeIfChanged(nextNotice: string) {
+    if (!nextNotice) {
+      lastNotifiedNotice = "";
+      return;
+    }
+    if (nextNotice === lastNotifiedNotice) return;
+    lastNotifiedNotice = nextNotice;
+    options.onNotice?.(nextNotice);
+  }
+
   async function loadSources() {
     const id = ++sourceRequest;
     try {
@@ -34,10 +53,15 @@ export function useJournal(
       if (id !== sourceRequest) return;
       sources.value = data;
       sourceError.value = "";
+      if (data.journaldAvailable === false) {
+        emitNoticeIfChanged(t("journaldUnavailable"));
+      }
     } catch (error) {
       if (id !== sourceRequest) return;
       sources.value = undefined;
-      sourceError.value = errorMessage(error, "无法加载服务单元");
+      const fallback = t("loadUnitsFailed");
+      sourceError.value = errorMessage(error, fallback);
+      options.onError?.(error, fallback);
     }
   }
 
@@ -54,11 +78,16 @@ export function useJournal(
       );
       result.value = { ...data, items };
       queryError.value = "";
+      const noticeText =
+        data.notice || (data.journaldAvailable === false ? t("journaldUnavailable") : "");
+      emitNoticeIfChanged(noticeText);
     } catch (error) {
       if (id !== request) return;
       result.value = undefined;
-      queryError.value = errorMessage(error, "日志查询失败");
+      const fallback = t("queryLogsFailed");
+      queryError.value = errorMessage(error, fallback);
       live.value = false;
+      options.onError?.(error, fallback);
     } finally {
       if (id === request) busy.value = false;
     }
@@ -86,9 +115,11 @@ export function useJournal(
     }, pollInterval);
     cleanup(() => clearInterval(timer));
   });
+
   onScopeDispose(() => {
     request++;
     sourceRequest++;
   });
-  return { sources, units, result, busy, live, queryError, sourceError, refresh, query };
+
+  return { sources, units, result, busy, live, sourceError, queryError, refresh, query };
 }

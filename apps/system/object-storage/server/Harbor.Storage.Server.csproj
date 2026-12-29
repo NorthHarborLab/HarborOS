@@ -4,9 +4,10 @@
     <AssemblyName>harbor-storage-server</AssemblyName>
     <RootNamespace>Harbor.Storage.Server</RootNamespace>
     <PublishAot>true</PublishAot>
+    <RuntimeIdentifiers>linux-x64</RuntimeIdentifiers>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Harbor.AppSdk" Version="0.2.0-dev.2" />
+    <PackageReference Include="Harbor.AppSdk" Version="0.3.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
   </ItemGroup>
 </Project>

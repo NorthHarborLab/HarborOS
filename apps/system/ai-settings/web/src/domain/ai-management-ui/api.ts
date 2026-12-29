@@ -1,5 +1,7 @@
 import { createDesktopClient } from "@harbor/desktop-sdk";
 import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
+import { t } from "./i18n";
+
 export function connectAi() {
   const client = createDesktopClient();
   const theme = bindModuleTheme(client);
@@ -16,12 +18,18 @@ export function connectAi() {
     },
   };
 }
-export function errorMessage(error: unknown): string {
-  const message = error instanceof Error ? error.message : "操作未完成，请稍后重试";
-  return Reflect.get(Object(error), "status") === 409 ? `${message}（当前草稿已保留）` : message;
+
+export function isConflictError(error: unknown): boolean {
+  return Reflect.get(Object(error), "status") === 409;
 }
+
+export function errorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : t("operationFailed");
+  return isConflictError(error) ? t("draftRetainedSuffix", { message }) : message;
+}
+
 export function safeTotal(value: unknown): number {
   const total = typeof value === "number" ? value : Number(value);
-  if (!Number.isSafeInteger(total) || total < 0) throw new Error("记录总数超出浏览器安全分页范围");
+  if (!Number.isSafeInteger(total) || total < 0) throw new Error(t("safeTotalOverflow"));
   return total;
 }

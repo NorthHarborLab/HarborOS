@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import type { HostMonitorSnapshotQuery } from "../definitions/types";
+import { desktopLocale } from "@harbor/desktop-sdk";
 import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
 import { ChevronDown, Shield, User, X } from "lucide-vue-next";
-import { computed, nextTick, onMounted, ref, watch } from "vue";
-
+import { computed, nextTick, ref, watch } from "vue";
 import { processColumns } from "../definitions/columns";
-import { DEFAULT_PROCESS_LIMIT, PROCESS_STATE_FILTERS } from "../definitions/constants";
+import { DEFAULT_PROCESS_LIMIT, getProcessStateFilters } from "../definitions/constants";
 import type {
   HostMonitorSnapshot,
+  HostMonitorSnapshotQuery,
   HostProcessItem,
   ProcessSortField,
   ProcessSortOrder,
@@ -26,6 +26,7 @@ import {
   resolveProcessDiskTotalRate,
   resolveProcessSortQuery,
 } from "../helpers";
+import { t } from "../i18n";
 
 const props = defineProps<{
   snapshot?: HostMonitorSnapshot;
@@ -88,8 +89,9 @@ const totalProcesses = ref(0);
 const displayedCount = ref(0);
 const knownUsers = ref<string[]>([]);
 
+const stateFilterPills = computed(() => getProcessStateFilters());
 const activeStateQueryValue = computed(
-  () => PROCESS_STATE_FILTERS.find((item) => item.key === stateFilter.value)?.backendQueryValue,
+  () => stateFilterPills.value.find((item) => item.key === stateFilter.value)?.backendQueryValue,
 );
 
 const [ProcessGrid, gridApi] = useVbenVxeGrid<HostProcessItem>({
@@ -140,7 +142,6 @@ const [ProcessGrid, gridApi] = useVbenVxeGrid<HostProcessItem>({
             totalProcesses.value = snapshot.totalProcesses;
             knownUsers.value = snapshot.users.map((u) => u.username);
 
-            // Secondary client guard in case backend passes raw state characters
             const items =
               stateFilter.value === "all"
                 ? snapshot.processes
@@ -151,13 +152,19 @@ const [ProcessGrid, gridApi] = useVbenVxeGrid<HostProcessItem>({
             displayedCount.value = items.length;
             return { result: items, page: { total: items.length } };
           } catch (error) {
-            emit("notify", errorMessage(error, "采样宿主机进程快照失败"), "error");
+            emit("notify", errorMessage(error, t("sampleProcessSnapshotFailed")), "error");
             return { result: [], page: { total: 0 } };
           }
         },
       },
     },
   },
+});
+
+watch(desktopLocale, () => {
+  if (gridApi.isMounted) {
+    gridApi.setGridOptions({ columns: processColumns() });
+  }
 });
 
 async function selectStateFilter(next: ProcessStateFilter): Promise<void> {
@@ -187,7 +194,7 @@ watch(
 
 watch(
   () => props.snapshot,
-  async () => {
+  async (_, previous) => {
     if (selected.value) {
       const current = props.snapshot?.processes.find((item) => item.pid === selected.value?.pid);
       if (
@@ -200,29 +207,26 @@ watch(
       }
       moreMenu.value?.hidePopover();
     }
-    if (gridApi.isMounted) await gridApi.query({}, { silent: true });
+    if (gridApi.isMounted) await gridApi.query({}, { silent: Boolean(previous) });
   },
   { flush: "post" },
 );
 
-onMounted(async () => {
-  await nextTick();
-  if (gridApi.isMounted) {
-    await gridApi.reload();
-  }
-});
+function loadMountedSnapshot() {
+  if (props.snapshot && gridApi.isMounted) return gridApi.reload();
+}
 </script>
 
 <template>
   <section
     class="hm-workspace hm-processes"
-    aria-label="宿主机实时进程列表"
+    :aria-label="t('processesAria')"
     data-testid="processes-workspace"
   >
     <div class="hm-subtoolbar">
-      <div class="hm-filter-pills" role="tablist" aria-label="进程运行态筛选">
+      <div class="hm-filter-pills" role="tablist" :aria-label="t('processStateFilterAria')">
         <button
-          v-for="pill in PROCESS_STATE_FILTERS"
+          v-for="pill in stateFilterPills"
           :key="pill.key"
           type="button"
           role="tab"
@@ -240,11 +244,11 @@ onMounted(async () => {
         <select
           :value="userFilter"
           class="hm-compact-select"
-          aria-label="按 Linux 用户筛选进程"
+          :aria-label="t('userFilterAria')"
           data-testid="processes-user-select"
           @change="onUserSelectChange"
         >
-          <option value="">全部用户</option>
+          <option value="">{{ t("allUsers") }}</option>
           <option v-for="uname in knownUsers" :key="uname" :value="uname">
             {{ uname }}
           </option>
@@ -253,7 +257,7 @@ onMounted(async () => {
           v-if="userFilter"
           type="button"
           class="hm-chip-clear"
-          :aria-description="`清除用户筛选: ${userFilter}`"
+          :aria-description="t('clearUserFilterDesc', { user: userFilter })"
           @click="clearUserFilter"
         >
           <span>{{ userFilter }}</span>
@@ -263,14 +267,13 @@ onMounted(async () => {
 
       <div class="hm-subtoolbar-right hm-num">
         <span class="hm-summary-stat">
-          显示 <strong>{{ displayedCount }}</strong> / 共
-          <strong>{{ totalProcesses }}</strong> 个进程
+          {{ t("showingProcessesStat", { shown: displayedCount, total: totalProcesses }) }}
         </span>
       </div>
     </div>
 
     <div class="hm-grid-container" @scroll.capture="moreMenu?.hidePopover()">
-      <ProcessGrid>
+      <ProcessGrid @vue:mounted="loadMountedSnapshot">
         <template #name="{ row }">
           <div class="hm-proc-title-row">
             <button
@@ -283,7 +286,10 @@ onMounted(async () => {
             >
               {{ processDisplayName(row) }}
             </button>
-            <span v-if="row.isProtected" class="hm-protected-tag" aria-label="系统保护进程"
+            <span
+              v-if="row.isProtected"
+              class="hm-protected-tag"
+              :aria-label="t('protectedProcessAria')"
               ><Shield :size="14"
             /></span>
           </div>
@@ -303,7 +309,7 @@ onMounted(async () => {
           <button
             type="button"
             class="hm-user-cell-btn hm-mono"
-            :aria-description="`点击仅查看用户 ${row.username} (UID ${row.uid}) 的进程`"
+            :aria-description="t('filterByUserCellDesc', { user: row.username, uid: row.uid })"
             @click="emit('update:userFilter', row.username)"
           >
             {{ row.username }}
@@ -342,7 +348,7 @@ onMounted(async () => {
         <template #actions="{ row }">
           <div class="table-row-actions">
             <button type="button" class="table-row-action" @click="emit('open-detail', row)">
-              详情
+              {{ t("details") }}
             </button>
             <button
               v-if="canManage"
@@ -350,11 +356,11 @@ onMounted(async () => {
               class="table-row-action"
               :disabled="actionBusy || row.isProtected"
               :aria-description="
-                row.isProtected ? '系统保护进程，禁止结束' : '发送 SIGTERM 结束进程'
+                row.isProtected ? t('protectedCannotTerminateDesc') : t('sendSigtermDesc')
               "
               @click="emit('terminate-graceful', row)"
             >
-              结束任务
+              {{ t("endTask") }}
             </button>
             <button
               type="button"
@@ -364,7 +370,7 @@ onMounted(async () => {
               :aria-expanded="selected?.pid === row.pid"
               @click.prevent.stop="showMore($event, row)"
             >
-              更多<ChevronDown :size="14" />
+              {{ t("more") }}<ChevronDown :size="14" />
             </button>
           </div>
         </template>
@@ -375,7 +381,7 @@ onMounted(async () => {
       ref="moreMenu"
       popover="auto"
       role="group"
-      aria-label="更多进程操作"
+      :aria-label="t('moreProcessActionsAria')"
       class="hm-process-menu"
       @toggle="menuToggled"
       @click="moreMenu?.hidePopover()"
@@ -383,14 +389,16 @@ onMounted(async () => {
     >
       <template v-if="selected">
         <button type="button" :disabled="selected.pid < 1" @click="emit('focus-ports', selected)">
-          查看监听端口
+          {{ t("viewListeningPorts") }}
         </button>
         <button
           type="button"
           :disabled="openingDirectoryPid != null"
           @click="emit('open-directory', selected)"
         >
-          {{ openingDirectoryPid === selected.pid ? "定位中…" : "打开所在目录" }}
+          {{
+            openingDirectoryPid === selected.pid ? t("locatingDirectory") : t("openContainingDir")
+          }}
         </button>
         <template v-if="canManage">
           <button
@@ -398,7 +406,7 @@ onMounted(async () => {
             :disabled="actionBusy || selected.isProtected"
             @click="emit('open-priority', selected)"
           >
-            优先级
+            {{ t("priority") }}
           </button>
           <button
             type="button"
@@ -406,7 +414,7 @@ onMounted(async () => {
             :disabled="actionBusy || selected.isProtected"
             @click="emit('terminate-force', selected)"
           >
-            强制结束
+            {{ t("forceKill") }}
           </button>
         </template>
       </template>

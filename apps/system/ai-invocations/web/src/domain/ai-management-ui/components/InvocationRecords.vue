@@ -2,7 +2,7 @@
 import type { DesktopAiInvocation } from "@harbor/desktop-sdk";
 import EnumTag from "@harbor/desktop-sdk/ui/EnumTag.vue";
 import { useVbenVxeGrid, type VxeGridQueryResult } from "@harbor/desktop-sdk/ui/grid";
-import { computed, nextTick, onMounted } from "vue";
+import { computed, nextTick, onMounted, watch } from "vue";
 import type { connectAi } from "../api";
 import { invocationColumns } from "../definitions/columns";
 import {
@@ -11,6 +11,7 @@ import {
   invocationUsageDetails,
 } from "../definitions/costPresentation";
 import { formatGroupedDecimal } from "../definitions/usageAnalytics";
+import { desktopLocale, t } from "../i18n";
 
 const props = defineProps<{
   dictionaries: ReturnType<typeof connectAi>["enumDictionaries"];
@@ -49,7 +50,11 @@ const [Grid, gridApi] = useVbenVxeGrid<DesktopAiInvocation>({
   },
   persistenceKey: "ai-invocations-records",
   tableFeatures: { export: false, refresh: false, settings: true, views: false },
-  tableTitle: "调用记录",
+  tableTitle: t("records.tableTitle"),
+});
+
+watch(desktopLocale, () => {
+  gridApi.setGridOptions({ columns: columns.value });
 });
 
 defineExpose({
@@ -74,9 +79,9 @@ function textValue(value: unknown): string {
 
 function formattedUsageHeadline(row: DesktopAiInvocation): string {
   const measures = [
-    ["images", "张图片"],
-    ["characters", "个计费字符"],
-    ["videoSeconds", "秒"],
+    ["images", t("cost.unitImages")],
+    ["characters", t("cost.unitCharacters")],
+    ["videoSeconds", t("cost.unitSeconds")],
     ["totalTokens", "Tokens"],
   ] as const;
   for (const [field, unit] of measures) {
@@ -84,17 +89,20 @@ function formattedUsageHeadline(row: DesktopAiInvocation): string {
     const value = row[field];
     if (typeof value === "string") return `${formatGroupedDecimal(value)} ${unit}`;
   }
-  return "用量未知";
+  return t("cost.usageUnknown");
 }
 
 function formatOptionalCount(value: unknown): string {
-  return typeof value === "string" && value ? formatGroupedDecimal(value) : "未知";
+  return typeof value === "string" && value ? formatGroupedDecimal(value) : t("common.unknown");
 }
 </script>
 
 <template>
   <div class="records-grid-shell" data-testid="invocation-records-grid">
     <Grid>
+      <template #table-title>
+        <span class="records-table-title">{{ t("records.tableTitle") }}</span>
+      </template>
       <template #business="{ row }">
         <div class="cell-stack">
           <strong>{{ textValue(row.scene) }}</strong>
@@ -124,35 +132,35 @@ function formatOptionalCount(value: unknown): string {
       <template #cost="{ row }">
         <div class="cell-stack compact-stack" data-testid="invocation-cost">
           <strong>{{ invocationCostHeadline(row, readableFields) }}</strong>
-          <span class="cell-secondary">按调用时价格估算</span>
+          <span class="cell-secondary">{{ t("records.estimatedAtCall") }}</span>
         </div>
       </template>
       <template #expanded="{ row }">
         <div class="expanded-summary" data-testid="invocation-row-summary">
           <div v-if="row.source === 'ai'" class="expanded-group">
-            <strong>Token 用量</strong>
-            <span v-if="readableFields.has('inputTokens')"
-              >输入 {{ formatOptionalCount(row.inputTokens) }}</span
-            >
-            <span v-if="readableFields.has('outputTokens')"
-              >输出 {{ formatOptionalCount(row.outputTokens) }}</span
-            >
+            <strong>{{ t("records.tokenUsage") }}</strong>
+            <span v-if="readableFields.has('inputTokens')">
+              {{ t("cost.detailInput", { value: formatOptionalCount(row.inputTokens) }) }}
+            </span>
+            <span v-if="readableFields.has('outputTokens')">
+              {{ t("cost.detailOutput", { value: formatOptionalCount(row.outputTokens) }) }}
+            </span>
             <span v-if="readableFields.has('cacheHitInputTokens')">
-              缓存命中 {{ formatOptionalCount(row.cacheHitInputTokens) }}
+              {{ t("records.cacheHit", { count: formatOptionalCount(row.cacheHitInputTokens) }) }}
             </span>
             <span v-if="readableFields.has('cacheMissInputTokens')">
-              缓存未命中 {{ formatOptionalCount(row.cacheMissInputTokens) }}
+              {{ t("records.cacheMiss", { count: formatOptionalCount(row.cacheMissInputTokens) }) }}
             </span>
           </div>
           <div v-if="row.source !== 'ai'" class="expanded-group">
-            <strong>用量</strong>
+            <strong>{{ t("columns.usage") }}</strong>
             <span v-for="item in invocationUsageDetails(row, readableFields)" :key="item.label">
               {{ item.label }} {{ item.value }}
             </span>
-            <span v-if="row.source === 'image'">图片按张计价，未返回的生成数量保留未知</span>
+            <span v-if="row.source === 'image'">{{ t("records.imageCountNote") }}</span>
           </div>
           <div v-if="invocationPricingDetails(row, readableFields).length" class="expanded-group">
-            <strong>计价摘要</strong>
+            <strong>{{ t("records.pricingSummary") }}</strong>
             <span v-for="part in invocationPricingDetails(row, readableFields)" :key="part">
               {{ part }}
             </span>
@@ -161,21 +169,22 @@ function formatOptionalCount(value: unknown): string {
             v-if="row.source === 'video' && readableFields.has('videoSeconds')"
             class="expanded-group"
           >
-            <strong>视频用量</strong><span>{{ row.videoSeconds ?? "未知" }} 秒</span>
+            <strong>{{ t("records.videoUsage") }}</strong>
+            <span>{{ row.videoSeconds ?? t("common.unknown") }} {{ t("cost.unitSeconds") }}</span>
           </div>
         </div>
       </template>
-      <template #actions="{ row }"
-        ><div class="table-row-actions">
+      <template #actions="{ row }">
+        <div class="table-row-actions">
           <button
             class="table-row-action link-button"
             type="button"
             @click.stop="emit('select', row)"
           >
-            查看详情
+            {{ t("records.viewDetail") }}
           </button>
-        </div></template
-      >
+        </div>
+      </template>
     </Grid>
   </div>
 </template>

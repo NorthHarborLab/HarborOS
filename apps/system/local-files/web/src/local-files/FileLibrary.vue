@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import {
+  AppLoadingState,
+  EmptyState,
   desktopLocale,
+  useAppFeedback,
   type DesktopAppBackend,
   type DesktopLocalFileEntry,
 } from "@harbor/desktop-sdk";
@@ -38,6 +41,7 @@ const emit = defineEmits<{
   locate: [path: string];
 }>();
 const t = (zh: string, en: string) => (desktopLocale.value === "en-US" ? en : zh);
+const feedback = useAppFeedback();
 const data = ref<LibraryPage>();
 const busy = ref(false);
 const error = ref(false);
@@ -66,10 +70,18 @@ async function load(target = page.value, silent = false) {
     page.value = target;
     data.value = result;
     error.value = false;
-  } catch {
+  } catch (err) {
     if (id !== revision) return;
+    const wasHealthy = !error.value;
     error.value = true;
     data.value = undefined;
+    if (!silent || wasHealthy) {
+      const errText = t(
+        "无法读取此库，请检查来源应用及访问权限。",
+        "Cannot open this library. Check the provider apps and permissions.",
+      );
+      await feedback.notifyError(err, errText);
+    }
   } finally {
     if (id === revision) busy.value = false;
   }
@@ -134,9 +146,9 @@ onBeforeUnmount(() => {
         <RefreshCw :size="16" />
       </button>
     </header>
-    <div v-if="data?.unavailable" class="lf-banner" role="status">
+    <p v-if="data?.unavailable" class="lf-meta-note lf-library-note">
       {{ t("部分来源已移除或无法访问", "Some sources are missing or inaccessible") }}
-    </div>
+    </p>
     <div v-if="data?.items.length" :key="page" class="library-list">
       <div class="library-row heading">
         <span>{{ t("名称", "Name") }}</span>
@@ -159,26 +171,39 @@ onBeforeUnmount(() => {
         <span>{{ entry.entryKind === "file" ? formatBytes(entry.sizeBytes) : "—" }}</span>
       </div>
     </div>
-    <div v-else class="library-message" role="status">
-      <LibraryBig :size="36" :stroke-width="1.5" />
-      <span v-if="busy">{{ t("正在读取目录…", "Loading folders…") }}</span>
-      <span v-else-if="error">{{
-        t(
-          "无法读取此库，请检查来源应用及访问权限。",
-          "Cannot open this library. Check the provider apps and permissions.",
-        )
-      }}</span>
-      <span v-else-if="!data?.sources">{{
-        t(
-          "此库还没有目录，请在来源应用中添加。",
-          "Add folders in the app that provides this library.",
-        )
-      }}</span>
-      <span v-else>{{
-        filter
-          ? t("没有匹配的项目", "No matching items")
-          : t("没有可显示的项目", "No visible items")
-      }}</span>
+    <div v-else class="library-message">
+      <AppLoadingState v-if="busy" :text="t('正在读取目录…', 'Loading folders…')" />
+      <EmptyState
+        v-else-if="error"
+        icon="lucide:library-big"
+        :title="library.name"
+        :description="
+          t(
+            '无法读取此库，请检查来源应用及访问权限。',
+            'Cannot open this library. Check the provider apps and permissions.',
+          )
+        "
+      />
+      <EmptyState
+        v-else-if="!data?.sources"
+        icon="lucide:library-big"
+        :title="library.name"
+        :description="
+          t(
+            '此库还没有目录，请在来源应用中添加。',
+            'Add folders in the app that provides this library.',
+          )
+        "
+      />
+      <EmptyState
+        v-else
+        icon="lucide:library-big"
+        :title="
+          filter
+            ? t('没有匹配的项目', 'No matching items')
+            : t('没有可显示的项目', 'No visible items')
+        "
+      />
     </div>
     <footer v-if="data" class="lf-statusbar">
       <span
@@ -282,6 +307,10 @@ button:focus-visible {
   gap: 12px;
   padding: 24px;
   color: var(--text-muted);
+}
+.lf-library-note {
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--border);
 }
 .lf-statusbar {
   min-height: 36px;

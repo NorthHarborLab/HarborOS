@@ -1,9 +1,11 @@
-import { formatChinaTimeCompact } from "./time";
 import type { DesktopAiInvocation } from "@harbor/desktop-sdk";
 import type { VxeTableGridOptions } from "@harbor/desktop-sdk/ui/grid";
+import { t } from "../i18n";
+import { formatChinaTimeCompact } from "./time";
 import type { InvocationTokenCostRow, ModelSummaryRow } from "./types";
 
 type InvocationColumns = NonNullable<VxeTableGridOptions<DesktopAiInvocation>["columns"]>;
+
 const timeColumn = (field: string, title: string) => ({
   field,
   title,
@@ -11,12 +13,20 @@ const timeColumn = (field: string, title: string) => ({
   formatter: ({ cellValue }: { cellValue: unknown }) => formatChinaTimeCompact(cellValue),
 });
 
-export const settingsColumns = [
-  { field: "identity", title: "标识", minWidth: 150, slots: { default: "identity" } },
-  { field: "summary", title: "配置", minWidth: 280, slots: { default: "summary" } },
-  { field: "enabled", title: "状态", width: 90, slots: { default: "enabled" } },
-  { title: "操作", width: 90, fixed: "right", slots: { default: "actions" } },
-] as const;
+export function getSettingsColumns() {
+  return [
+    {
+      field: "identity",
+      title: t("columns.identity"),
+      minWidth: 150,
+      slots: { default: "identity" },
+    },
+    { field: "summary", title: t("columns.config"), minWidth: 280, slots: { default: "summary" } },
+    { field: "enabled", title: t("columns.status"), width: 90, slots: { default: "enabled" } },
+    { title: t("columns.actions"), width: 90, fixed: "right", slots: { default: "actions" } },
+  ] as const;
+}
+
 const costFields = [
   "costAmount",
   "costStatus",
@@ -38,7 +48,7 @@ export function invocationColumns(readableFields: ReadonlySet<string>): Invocati
   const columns: InvocationColumns = [
     { type: "expand", width: 44, slots: { content: "expanded" } },
   ];
-  if (readableFields.has("createdAt")) columns.push(timeColumn("createdAt", "时间"));
+  if (readableFields.has("createdAt")) columns.push(timeColumn("createdAt", t("columns.time")));
   const businessField = readableFields.has("scene")
     ? "scene"
     : readableFields.has("callerId")
@@ -49,17 +59,22 @@ export function invocationColumns(readableFields: ReadonlySet<string>): Invocati
       field: businessField,
       minWidth: 118,
       slots: { default: "business" },
-      title: "业务",
+      title: t("columns.business"),
     });
   if (readableFields.has("model") || readableFields.has("provider"))
     columns.push({
       field: readableFields.has("model") ? "model" : "provider",
       minWidth: 132,
       slots: { default: "model" },
-      title: "模型",
+      title: t("columns.model"),
     });
   if (readableFields.has("status"))
-    columns.push({ field: "status", slots: { default: "status" }, title: "状态", width: 88 });
+    columns.push({
+      field: "status",
+      slots: { default: "status" },
+      title: t("columns.status"),
+      width: 88,
+    });
   if (
     readableFields.has("totalTokens") ||
     readableFields.has("inputTokens") ||
@@ -78,7 +93,7 @@ export function invocationColumns(readableFields: ReadonlySet<string>): Invocati
         "characters",
       ].find((field) => readableFields.has(field)),
       slots: { default: "usage" },
-      title: "用量",
+      title: t("columns.usage"),
       minWidth: 120,
     });
   const costField = costFields.find((field) => readableFields.has(field));
@@ -87,9 +102,14 @@ export function invocationColumns(readableFields: ReadonlySet<string>): Invocati
       field: costField,
       minWidth: 132,
       slots: { default: "cost" },
-      title: "调用成本",
+      title: t("columns.invocationCost"),
     });
-  columns.push({ fixed: "right", slots: { default: "actions" }, title: "操作", width: 100 });
+  columns.push({
+    fixed: "right",
+    slots: { default: "actions" },
+    title: t("columns.actions"),
+    width: 100,
+  });
   return columns;
 }
 
@@ -97,13 +117,13 @@ type ModelSummaryColumns = NonNullable<VxeTableGridOptions<ModelSummaryRow>["col
 
 export function modelSummaryColumns(readableFields: ReadonlySet<string>): ModelSummaryColumns {
   const columns: ModelSummaryColumns = [
-    { field: "model", minWidth: 220, slots: { default: "identity" }, title: "模型" },
+    { field: "model", minWidth: 220, slots: { default: "identity" }, title: t("columns.model") },
   ];
   if (readableFields.has("requestCount"))
     columns.push({
       field: "requestCount",
       slots: { default: "requests" },
-      title: "调用次数",
+      title: t("columns.requestCount"),
       width: 112,
     });
   const resultField = ["succeededCount", "failedCount"].find((field) => readableFields.has(field));
@@ -111,32 +131,49 @@ export function modelSummaryColumns(readableFields: ReadonlySet<string>): ModelS
     columns.push({
       field: resultField,
       slots: { default: "result" },
-      title: "成功 / 失败",
+      title: t("columns.resultSplit"),
       width: 148,
     });
   const usageField = ["totalTokens", "videoSeconds", "images", "characters"].find((field) =>
     readableFields.has(field),
   );
   if (usageField)
-    columns.push({ field: usageField, minWidth: 196, slots: { default: "usage" }, title: "用量" });
+    columns.push({
+      field: usageField,
+      minWidth: 196,
+      slots: { default: "usage" },
+      title: t("columns.usage"),
+    });
   if (readableFields.has("costs"))
-    columns.push({ field: "costs", minWidth: 196, slots: { default: "costs" }, title: "已知成本" });
+    columns.push({
+      field: "costs",
+      minWidth: 196,
+      slots: { default: "costs" },
+      title: t("columns.knownCost"),
+    });
   if (readableFields.has("costUnknownCount"))
     columns.push({
       field: "costUnknownCount",
       slots: { default: "unknown" },
-      title: "成本未知",
+      title: t("columns.unknownCost"),
       width: 108,
     });
-  columns.push({ fixed: "right", slots: { default: "actions" }, title: "操作", width: 120 });
+  columns.push({
+    fixed: "right",
+    slots: { default: "actions" },
+    title: t("columns.actions"),
+    width: 120,
+  });
   return columns;
 }
 
 type TokenCostColumns = NonNullable<VxeTableGridOptions<InvocationTokenCostRow>["columns"]>;
 
-export const tokenCostColumns: TokenCostColumns = [
-  { field: "label", minWidth: 128, title: "类型" },
-  { field: "tokens", minWidth: 64, title: "Tokens" },
-  { field: "rate", minWidth: 84, title: "单价 / 1M" },
-  { field: "cost", minWidth: 100, title: "成本" },
-];
+export function getTokenCostColumns(): TokenCostColumns {
+  return [
+    { field: "label", minWidth: 128, title: t("columns.tokenType") },
+    { field: "tokens", minWidth: 64, title: t("columns.tokens") },
+    { field: "rate", minWidth: 84, title: t("columns.unitRate") },
+    { field: "cost", minWidth: 100, title: t("columns.cost") },
+  ];
+}

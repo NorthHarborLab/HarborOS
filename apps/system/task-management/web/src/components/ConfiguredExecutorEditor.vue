@@ -1,16 +1,17 @@
 <script setup lang="ts">
-import type {
-  ConfiguredTaskExecutorInput,
-  ConfiguredTaskExecutorKind,
-  ConfiguredTaskExecutorRecord,
+import {
+  SquareSwitch,
+  type ConfiguredTaskExecutorInput,
+  type ConfiguredTaskExecutorKind,
+  type ConfiguredTaskExecutorRecord,
 } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { computed, reactive, ref, watch } from "vue";
+import { t } from "../i18n";
 
 const props = defineProps<{
   open: boolean;
   busy: boolean;
-  error: string;
   editing?: ConfiguredTaskExecutorRecord;
   secretOptions: string[];
 }>();
@@ -151,7 +152,7 @@ function buildConfigJson(): string {
   }
   return JSON.stringify({
     deliveryKind: "desktop",
-    title: form.title.trim() || "定时任务提醒",
+    title: form.title.trim() || t("defaultTitleFallback"),
     body: form.body.trim(),
     showToast: form.showToast,
     showInInbox: form.showInInbox,
@@ -181,9 +182,10 @@ function submit() {
   <FormModal
     class="task-editor-modal"
     :open="open"
-    :title="editing ? '编辑执行器配置' : '新建执行器配置'"
+    :title="t(editing ? 'editExecutorTitle' : 'createExecutorTitle')"
     :busy="busy"
-    :draft-error="error"
+    :busy-text="t('workingText')"
+    :confirm-text="t('saveText')"
     :confirm-disabled="!isValid"
     @cancel="emit('cancel')"
     @reset="reset"
@@ -191,61 +193,67 @@ function submit() {
   >
     <fieldset class="task-form" :disabled="busy">
       <section class="task-form-section">
-        <h3>基本信息</h3>
+        <h3>{{ t("sectionBasicInfo") }}</h3>
         <div class="form-grid">
           <label>
-            <span>执行器编码</span>
+            <span>{{ t("executorCode") }}</span>
             <input
               v-model="form.code"
               :disabled="Boolean(editing)"
               maxlength="100"
-              placeholder="例如：webhook.deploy-hook"
+              :placeholder="t('executorCodePlaceholder')"
               required
             />
           </label>
           <label>
-            <span>显示名称</span>
+            <span>{{ t("displayName") }}</span>
             <input
               v-model="form.name"
               maxlength="200"
-              placeholder="例如：发布通知 Webhook"
+              :placeholder="t('executorNamePlaceholder')"
               required
             />
           </label>
           <label>
-            <span>执行器类型</span>
-            <select v-model="form.kind" :disabled="Boolean(editing)" aria-label="执行器类型">
-              <option value="http-webhook">HTTP / Webhook</option>
-              <option value="host-command">宿主机受控命令（需 Sudo）</option>
-              <option value="notification-message">消息通知</option>
+            <span>{{ t("executorKind") }}</span>
+            <select
+              v-model="form.kind"
+              :disabled="Boolean(editing)"
+              :aria-label="t('executorKind')"
+            >
+              <option value="http-webhook">{{ t("kindWebhook") }}</option>
+              <option value="host-command">{{ t("kindHostCommandSudo") }}</option>
+              <option value="notification-message">{{ t("kindNotification") }}</option>
             </select>
           </label>
-          <label class="switch-field">
-            <span>启用状态</span>
-            <span class="switch-control">
-              <input v-model="form.enabled" type="checkbox" role="switch" />
-              <span aria-hidden="true"></span>
-              <b>{{ form.enabled ? "启用" : "停用" }}</b>
-            </span>
-          </label>
+          <div class="field-block switch-field">
+            <span>{{ t("enableStatus") }}</span>
+            <SquareSwitch
+              v-model="form.enabled"
+              :aria-label="t('enableStatus')"
+              :on-label="t('activeShort')"
+              :off-label="t('inactiveShort')"
+              show-status
+            />
+          </div>
           <label class="wide">
-            <span>说明（可选）</span>
+            <span>{{ t("optionalDescription") }}</span>
             <textarea v-model="form.description" rows="2" maxlength="2000" />
           </label>
         </div>
       </section>
 
       <section v-if="form.kind === 'http-webhook'" class="task-form-section">
-        <h3>Webhook 参数</h3>
+        <h3>{{ t("sectionWebhookParams") }}</h3>
         <div class="form-grid">
           <label class="wide">
-            <span>目标 URL</span>
+            <span>{{ t("targetUrl") }}</span>
             <input v-model="form.url" type="url" placeholder="https://example.com/hook" required />
-            <small>自动拦截内网元数据与链路本地地址，禁止内嵌口令</small>
+            <small>{{ t("webhookUrlHint") }}</small>
           </label>
           <label>
-            <span>HTTP 方法</span>
-            <select v-model="form.method" aria-label="HTTP 方法">
+            <span>{{ t("httpMethod") }}</span>
+            <select v-model="form.method" :aria-label="t('httpMethod')">
               <option value="POST">POST</option>
               <option value="GET">GET</option>
               <option value="PUT">PUT</option>
@@ -254,101 +262,113 @@ function submit() {
             </select>
           </label>
           <label>
-            <span>密钥引用（可选）</span>
+            <span>{{ t("secretRefOptional") }}</span>
             <input
               v-model="form.secretReference"
               list="task-secret-options"
-              placeholder="留空则不附带凭据"
+              :placeholder="t('secretRefPlaceholder')"
             />
             <datalist id="task-secret-options">
               <option v-for="refPath in secretOptions" :key="refPath" :value="refPath" />
             </datalist>
           </label>
           <label v-if="form.secretReference.trim()">
-            <span>请求头名称</span>
+            <span>{{ t("headerName") }}</span>
             <input v-model="form.secretHeaderName" placeholder="Authorization" />
           </label>
           <label v-if="form.secretReference.trim()">
-            <span>请求头前缀</span>
+            <span>{{ t("headerPrefix") }}</span>
             <input v-model="form.secretHeaderPrefix" placeholder="Bearer " />
           </label>
           <label v-if="form.secretReference.trim()">
-            <span>密钥字段名</span>
+            <span>{{ t("secretFieldName") }}</span>
             <input v-model="form.secretField" placeholder="token" />
           </label>
         </div>
       </section>
 
       <section v-else-if="form.kind === 'host-command'" class="task-form-section">
-        <h3>宿主机命令参数</h3>
+        <h3>{{ t("sectionHostCommandParams") }}</h3>
         <div class="form-grid">
           <label class="wide">
-            <span>可执行文件绝对路径</span>
+            <span>{{ t("executableAbsPath") }}</span>
             <input v-model="form.executablePath" placeholder="/usr/bin/echo" required />
-            <small>保存时需要完成 Sudo 提权验证，运行时清空敏感环境变量</small>
+            <small>{{ t("hostCommandHint") }}</small>
           </label>
           <label class="wide">
-            <span>工作目录（可选）</span>
+            <span>{{ t("workingDirOptional") }}</span>
             <input v-model="form.workingDirectory" placeholder="/var/lib/harbor" />
           </label>
           <label class="wide">
-            <span>命令行参数（每行一个）</span>
+            <span>{{ t("commandArgsPerLine") }}</span>
             <textarea v-model="form.argsText" rows="3" placeholder="--flag&#10;value" />
           </label>
         </div>
       </section>
 
       <section v-else class="task-form-section">
-        <h3>消息通知参数</h3>
+        <h3>{{ t("sectionNotificationParams") }}</h3>
         <div class="form-grid">
           <label>
-            <span>投递类型</span>
-            <select v-model="form.deliveryKind" aria-label="投递类型">
-              <option value="desktop">桌面通知中心</option>
-              <option value="business">业务通知模板</option>
+            <span>{{ t("deliveryKind") }}</span>
+            <select v-model="form.deliveryKind" :aria-label="t('deliveryKind')">
+              <option value="desktop">{{ t("deliveryDesktop") }}</option>
+              <option value="business">{{ t("deliveryBusiness") }}</option>
             </select>
           </label>
           <template v-if="form.deliveryKind === 'desktop'">
             <label>
-              <span>默认标题</span>
-              <input v-model="form.title" maxlength="200" placeholder="定时任务提醒" />
+              <span>{{ t("defaultTitle") }}</span>
+              <input
+                v-model="form.title"
+                maxlength="200"
+                :placeholder="t('defaultTitleFallback')"
+              />
             </label>
             <label class="wide">
-              <span>默认正文</span>
+              <span>{{ t("defaultBody") }}</span>
               <textarea v-model="form.body" rows="2" maxlength="2000" />
             </label>
-            <label class="switch-field">
-              <span>弹出提示</span>
-              <span class="switch-control">
-                <input v-model="form.showToast" type="checkbox" role="switch" />
-                <span aria-hidden="true"></span>
-                <b>{{ form.showToast ? "是" : "否" }}</b>
-              </span>
-            </label>
-            <label class="switch-field">
-              <span>写入收件箱</span>
-              <span class="switch-control">
-                <input v-model="form.showInInbox" type="checkbox" role="switch" />
-                <span aria-hidden="true"></span>
-                <b>{{ form.showInInbox ? "是" : "否" }}</b>
-              </span>
-            </label>
+            <div class="field-block switch-field">
+              <span>{{ t("showPopupToast") }}</span>
+              <SquareSwitch
+                v-model="form.showToast"
+                :aria-label="t('showPopupToast')"
+                :on-label="t('yesLabel')"
+                :off-label="t('noLabel')"
+                show-status
+              />
+            </div>
+            <div class="field-block switch-field">
+              <span>{{ t("writeToInbox") }}</span>
+              <SquareSwitch
+                v-model="form.showInInbox"
+                :aria-label="t('writeToInbox')"
+                :on-label="t('yesLabel')"
+                :off-label="t('noLabel')"
+                show-status
+              />
+            </div>
           </template>
           <template v-else>
             <label>
-              <span>业务编码</span>
-              <input v-model="form.businessCode" placeholder="例如：system.alert" required />
+              <span>{{ t("businessCode") }}</span>
+              <input
+                v-model="form.businessCode"
+                :placeholder="t('businessCodePlaceholder')"
+                required
+              />
             </label>
             <label>
-              <span>接收方类型</span>
-              <select v-model="form.recipientKind" aria-label="接收方类型">
-                <option value="admin">管理员</option>
-                <option value="customer">客户</option>
+              <span>{{ t("recipientKind") }}</span>
+              <select v-model="form.recipientKind" :aria-label="t('recipientKind')">
+                <option value="admin">{{ t("recipientAdmin") }}</option>
+                <option value="customer">{{ t("recipientCustomer") }}</option>
               </select>
             </label>
             <label class="wide">
-              <span>接收方标识</span>
-              <input v-model="form.recipientId" placeholder="账号 ID" />
+              <span>{{ t("recipientId") }}</span>
+              <input v-model="form.recipientId" :placeholder="t('recipientIdPlaceholder')" />
             </label>
           </template>
         </div>

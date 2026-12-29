@@ -113,9 +113,24 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
     private readonly CancellationTokenSource shutdown = new();
 
     /// <summary>
+    /// 应用实例停止后触发的外部资源级联回收钩子集合
+    /// </summary>
+    private readonly ConcurrentBag<Func<string, CancellationToken, Task>> stopHooks = [];
+
+    /// <summary>
     /// 周期回收任务
     /// </summary>
     private Task reaper = Task.CompletedTask;
+
+    /// <summary>
+    /// 注册在单个应用后端进程停止并摘除后执行的级联清理回调
+    /// </summary>
+    /// <param name="hook">接收应用标识与取消信号的异步清理委托</param>
+    internal void RegisterAppStoppedHook(Func<string, CancellationToken, Task> hook)
+    {
+        ArgumentNullException.ThrowIfNull(hook);
+        stopHooks.Add(hook);
+    }
 
     /// <summary>
     /// 进程回收任务是否正常运行
@@ -911,6 +926,18 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
                 }
             }
         }
+
+        foreach (var hook in stopHooks)
+        {
+            try
+            {
+                await hook(appId, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                logger.LogDebug(ex, "App stopped cleanup hook failed for {AppId}", appId);
+            }
+        }
     }
 
     /// <summary>
@@ -971,7 +998,7 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
     }
 
     /// <summary>
-    /// 转发应用请求并保留流式响应语义
+    /// 剥离客户端身份头后从内部特征重建受控转发标记, 保留流式响应语义
     /// </summary>
     /// <param name="context">HTTP 上下文</param>
     /// <param name="client">套接字客户端</param>
@@ -1013,6 +1040,10 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
                 }
             }
 
+            if (context.Features.Get<BrowserMcpDispatch>() is not null)
+            {
+                message.Headers.Add("X-Harbor-Browser-Mcp", "1");
+            }
             if (context.Features.Get<McpTaskDispatch>() is { } check)
             {
                 message.Headers.Add("X-Harbor-Workspace-Check", check.Id);

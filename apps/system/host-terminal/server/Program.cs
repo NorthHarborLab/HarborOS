@@ -73,27 +73,27 @@ internal sealed class Fault(int status, string code, string? detail = null) : Ex
 internal static class Program
 {
     /// <summary>
-    /// 读取已验证的账号
+    /// 从当前请求上下文获取已验证的调用方账号身份
     /// </summary>
-    /// <param name="ctx">当前请求</param>
-    /// <returns>账号身份</returns>
-    internal static HarborCallerIdentity Caller(HttpContext ctx) => ctx.Features.Get<HarborCallerIdentity>()!;
+    /// <param name="ctx">当前 HTTP 请求上下文</param>
+    /// <returns>已认证的调用方账号身份</returns>
+    internal static HarborCallerIdentity Caller(HttpContext ctx) => ctx.GetHarborCaller();
 
     /// <summary>
-    /// 判断桌面请求语言
+    /// 判断桌面请求语言偏好是否为英文
     /// </summary>
-    /// <param name="ctx">当前请求</param>
-    /// <returns>是否使用英文</returns>
+    /// <param name="ctx">当前 HTTP 请求上下文</param>
+    /// <returns>偏好英文时返回 true</returns>
     internal static bool English(HttpContext ctx) =>
         ctx.Request.Headers.AcceptLanguage.ToString().StartsWith("en", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// 查询允许借用的凭据元数据
+    /// 查询当前应用获准借用的密钥引用元数据列表
     /// </summary>
-    /// <param name="sdk">内核客户端</param>
+    /// <param name="sdk">内核 SDK 客户端抽象</param>
     /// <param name="ct">取消令牌</param>
-    /// <returns>引用列表</returns>
-    private static async Task<SecretOption[]> Secrets(HarborKernelSdkClient sdk, CancellationToken ct)
+    /// <returns>密钥引用选项数组</returns>
+    private static async Task<SecretOption[]> Secrets(IHarborKernelSdkClient sdk, CancellationToken ct)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(TimeSpan.FromSeconds(5));
@@ -110,9 +110,9 @@ internal static class Program
     }
 
     /// <summary>
-    /// 初始化本地套接字与终端服务
+    /// 初始化本地套接字或开发回环宿主并启动终端与 SFTP 服务
     /// </summary>
-    /// <param name="args">启动参数</param>
+    /// <param name="args">命令行启动参数</param>
     public static void Main(string[] args)
     {
         if (args is ["--pty", ..])
@@ -120,22 +120,34 @@ internal static class Program
             LinuxPty.Exec(args);
             return;
         }
-        var builder = HarborAppHost.CreateSlimSocketBuilder(args);
-        var directory = Environment.GetEnvironmentVariable(HarborAppHost.EnvAppDataDir);
-        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
-        using var sdk = HarborKernelSdkClient.CreateFromEnvironment();
+
+        var builder = HarborAppHost.CreateAppBuilder(args);
+        builder.AddHarborApp(TerminalJson.Default);
+        builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
+
+        var app = builder.Build();
+        var runtime = app.Services.GetRequiredService<HarborAppRuntime>();
+        if (runtime.IsKernelHosted && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(HarborAppHost.EnvAppDataDir)))
+        {
+            throw new InvalidOperationException($"缺少必需环境变量 {HarborAppHost.EnvAppDataDir}");
+        }
+
+        var directory = runtime.DataDir;
+        var sdk = app.Services.GetRequiredService<IHarborKernelSdkClient>();
         var store = new ProfileStore(directory);
         var ssh = new Ssh(store, sdk);
         var sessions = new Sessions(store, sdk, ssh, directory);
-        builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.TypeInfoResolverChain.Insert(0, TerminalJson.Default));
-        builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
-        var app = builder.Build();
-        app.UseWebSockets();
+
+        app.UseHarborGateway(new HarborGatewayOptions
+        {
+            RequireCallerByDefault = false,
+            EnableWebSockets = true,
+        });
         app.Use(async (ctx, next) =>
         {
             try
             {
-                ctx.Features.Set(HarborAppHost.RequireCaller(ctx));
+                _ = ctx.GetHarborCaller();
                 await next(ctx);
             }
             catch (Exception e) when (!ctx.Response.HasStarted && !ctx.RequestAborted.IsCancellationRequested)
@@ -145,7 +157,8 @@ internal static class Program
                 await ctx.Response.WriteAsJsonAsync(error.Body, HarborAppSdkJsonContext.Default.HarborSdkErrorResponse);
             }
         });
-        app.MapGet("/status", () => new Status("ok", "1.3.0"));
+
+        app.MapGet("/status", () => new Status("ok", "1.4.0"));
         app.MapGet("/hosts", (HttpContext ctx) =>
         {
             var caller = Caller(ctx);

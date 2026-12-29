@@ -1,7 +1,13 @@
 <script setup lang="ts">
-import type { DesktopOpenParams } from "@harbor/desktop-sdk";
-import { BarChart3, Gauge, ListOrdered } from "lucide-vue-next";
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, type Component } from "vue";
+import {
+  AppIcon,
+  AppSidebarLayout,
+  EmptyState,
+  useAppLoading,
+  type AppNavItem,
+  type DesktopOpenParams,
+} from "@harbor/desktop-sdk";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Directive } from "vue";
 import type { connectAi } from "./api";
 import CliAndBillingStrip from "./components/CliAndBillingStrip.vue";
 import InvocationDetailDrawer from "./components/InvocationDetailDrawer.vue";
@@ -10,6 +16,7 @@ import InvocationRecords from "./components/InvocationRecords.vue";
 import UsageOverview from "./components/UsageOverview.vue";
 import type { DatePreset } from "./definitions/dateRange";
 import type { InvocationView } from "./definitions/types";
+import { t, useScopeStatusText } from "./i18n";
 import { useInvocationManagement } from "./useInvocationManagement";
 import "./style.css";
 import "./invocations.css";
@@ -19,48 +26,48 @@ interface RecordsExpose {
   reload(): Promise<void>;
 }
 
-interface NavTabItem {
-  description: string;
-  icon: Component;
-  id: InvocationView;
-  label: string;
-  testId: string;
-}
-
 const props = defineProps<{
   client?: ReturnType<typeof connectAi>;
   initialParams?: DesktopOpenParams;
 }>();
 
-const navTabs: NavTabItem[] = [
+const vParentTestid: Directive<HTMLElement, string> = {
+  mounted(el, binding) {
+    el.closest("button[role='tab']")?.setAttribute("data-testid", binding.value);
+  },
+  updated(el, binding) {
+    el.closest("button[role='tab']")?.setAttribute("data-testid", binding.value);
+  },
+};
+
+const manager = useInvocationManagement(props.client);
+const loading = useAppLoading({ delayMs: 100 });
+const { scopeText } = useScopeStatusText();
+const view = ref<InvocationView>(resolveInitialView(props.initialParams));
+const collapsed = ref(false);
+const records = ref<RecordsExpose>();
+const busy = computed(() => manager.state.loadingRecords || manager.state.loadingUsage);
+
+const navItems = computed<readonly AppNavItem[]>(() => [
   {
     id: "usage",
-    label: "用量统计",
-    testId: "usage-tab",
-    icon: BarChart3,
-    description: "查看 API 调用量、分币种固化账单、时段分布与多维成本排行",
+    label: t("nav.usage"),
+    title: t("nav.usage"),
+    icon: "lucide:chart-column",
   },
   {
     id: "cli",
-    label: "用量指南",
-    testId: "cli-tab",
-    icon: Gauge,
-    description: "查看本机 Antigravity CLI 与 Codex CLI 的用量节奏和重置时间，管理桌面小部件",
+    label: t("nav.cli"),
+    title: t("nav.cli"),
+    icon: "lucide:gauge",
   },
   {
     id: "records",
-    label: "调用记录",
-    testId: "records-tab",
-    icon: ListOrdered,
-    description: "按时间区间、模型与状态检索逐笔调用流水与计价明细",
+    label: t("nav.records"),
+    title: t("nav.records"),
+    icon: "lucide:list-ordered",
   },
-];
-
-const manager = useInvocationManagement(props.client);
-const view = ref<InvocationView>(resolveInitialView(props.initialParams));
-const records = ref<RecordsExpose>();
-const busy = computed(() => manager.state.loadingRecords || manager.state.loadingUsage);
-const activeTab = computed(() => navTabs.find((tab) => tab.id === view.value) ?? navTabs[0]!);
+]);
 
 let stopWindowOpened: (() => void) | undefined;
 
@@ -72,16 +79,24 @@ function resolveInitialView(params?: DesktopOpenParams): InvocationView {
   return "usage";
 }
 
+watch(view, async (next, prev) => {
+  if (next === prev) return;
+  if (next !== "records") manager.selectInvocation();
+  await nextTick();
+  if (!manager.state.ready) return;
+  if (next === "usage" && !manager.state.usage) await manager.loadUsage();
+  if (next === "cli" && !manager.state.cliQuotas) await manager.loadCliQuotas(false);
+});
+
 onMounted(async () => {
   stopWindowOpened = manager.client.window.onOpened((params) => {
-    const target = resolveInitialView(params);
-    void changeView(target);
+    view.value = resolveInitialView(params);
   });
   try {
-    await manager.initialize();
+    await loading.withLoading(() => manager.initialize(), t("app.loadingData"));
     await Promise.all([manager.loadUsage(), manager.loadOverview(), manager.loadCliQuotas(false)]);
   } catch (error) {
-    manager.state.error = error instanceof Error ? error.message : "模块初始化失败";
+    await manager.feedback.notifyError(error, t("errors.initFailed"));
   }
 });
 
@@ -93,7 +108,7 @@ async function applyFilters(): Promise<void> {
   try {
     manager.commitFilters();
   } catch (error) {
-    manager.state.error = error instanceof Error ? error.message : "筛选条件无效";
+    await manager.feedback.notifyError(error, t("errors.invalidFilters"));
     return;
   }
   const tasks: Array<Promise<void> | undefined> = [manager.loadUsage()];
@@ -124,73 +139,62 @@ async function openModelRecords(model: string): Promise<void> {
   manager.updateFilter("model", model);
   manager.updateFilter("status", "");
   manager.commitFilters();
+  const alreadyRecords = view.value === "records";
   view.value = "records";
   await nextTick();
-  await manager.loadUsage();
-}
-
-async function changeView(next: InvocationView): Promise<void> {
-  if (view.value === next) return;
-  if (next !== "records") manager.selectInvocation();
-  view.value = next;
-  await nextTick();
-  if (next === "usage" && !manager.state.usage) await manager.loadUsage();
-  if (next === "cli" && !manager.state.cliQuotas) await manager.loadCliQuotas(false);
+  const tasks: Array<Promise<void> | undefined> = [manager.loadUsage()];
+  if (alreadyRecords) tasks.push(records.value?.reload());
+  await Promise.all(tasks);
 }
 </script>
 
 <template>
   <main
     class="invocations-page"
-    :class="{ 'detail-open': manager.state.selected && view === 'records' }"
+    :class="{ 'detail-open': Boolean(manager.state.selected && view === 'records') }"
     data-testid="ai-management-invocations"
   >
-    <aside class="invocations-nav-rail" aria-label="调用与用量导航">
-      <header class="invocations-nav-header">
-        <BarChart3 :size="16" aria-hidden="true" />
-        <strong>统计与流水</strong>
-      </header>
-
-      <div
-        class="invocations-nav-tabs"
-        role="tablist"
-        aria-orientation="vertical"
-        aria-label="调用与用量视图"
-      >
-        <button
-          v-for="tab in navTabs"
-          :key="tab.id"
-          type="button"
-          role="tab"
-          :data-testid="tab.testId"
-          :class="{ active: view === tab.id }"
-          :aria-selected="view === tab.id"
-          :aria-current="view === tab.id ? 'page' : undefined"
-          @click="changeView(tab.id)"
+    <AppSidebarLayout
+      v-model="view"
+      v-model:collapsed="collapsed"
+      collapsible
+      persistence-key="ai-invocations.sidebar"
+      :items="navItems"
+      :loading="loading.visible.value"
+      :loading-text="t('app.loadingData')"
+      :content-padding="false"
+      :aria-label="t('nav.ariaLabel')"
+    >
+      <template #item="{ item, collapsed: isRailCollapsed }">
+        <span
+          v-parent-testid="`${item.id}-tab`"
+          class="invocations-sidebar-icon"
+          aria-hidden="true"
         >
-          <component :is="tab.icon" :size="16" aria-hidden="true" />
-          <span class="nav-tab-label">{{ tab.label }}</span>
-        </button>
-      </div>
-
-      <footer class="invocations-nav-footer">
-        <span class="nav-scope-status" :class="{ pending: !manager.state.ready }">
-          <i aria-hidden="true" />
-          <span>北京时间 · 当前账号</span>
+          <AppIcon :name="item.icon || 'lucide:chart-column'" :size="isRailCollapsed ? 18 : 16" />
         </span>
-      </footer>
-    </aside>
+        <span v-if="!isRailCollapsed" class="invocations-sidebar-label">
+          {{ item.label }}
+        </span>
+      </template>
 
-    <section class="invocations-workspace" role="tabpanel" :aria-label="activeTab.label">
-      <header class="workspace-context-bar">
-        <div class="workspace-context-title">
-          <h2>{{ activeTab.label }}</h2>
-          <p>{{ activeTab.description }}</p>
+      <template #sidebar-footer="{ collapsed: isRailCollapsed }">
+        <div
+          class="sidebar-scope-footer"
+          :class="{ 'is-collapsed': isRailCollapsed }"
+          :title="isRailCollapsed ? scopeText : undefined"
+          :aria-label="isRailCollapsed ? scopeText : undefined"
+        >
+          <span class="nav-scope-status" :class="{ pending: !manager.state.ready }">
+            <i aria-hidden="true" />
+            <span v-if="!isRailCollapsed" class="nav-scope-text">{{ scopeText }}</span>
+          </span>
         </div>
-      </header>
+      </template>
 
-      <div v-if="view !== 'cli'" class="workspace-filter-wrap">
+      <template #toolbar>
         <InvocationFilters
+          v-if="view !== 'cli'"
           :busy="busy"
           :filters="manager.filters"
           :model-options="manager.modelOptions.value"
@@ -199,11 +203,11 @@ async function changeView(next: InvocationView): Promise<void> {
           @reset="resetFilters"
           @update="onFilterUpdate"
         />
-      </div>
-
-      <p v-if="manager.state.error" class="page-error workspace-error" role="alert">
-        {{ manager.state.error }}
-      </p>
+        <div v-else class="cli-toolbar-summary">
+          <span class="cli-toolbar-desc">{{ t("nav.cliDesc") }}</span>
+          <span class="filter-scope">{{ scopeText }}</span>
+        </div>
+      </template>
 
       <section
         v-if="manager.state.ready"
@@ -214,14 +218,14 @@ async function changeView(next: InvocationView): Promise<void> {
           v-if="view === 'usage'"
           :can-read="manager.state.canReadUsage"
           :cli-quotas="manager.state.cliQuotas"
-          :cli-quotas-error="manager.state.cliQuotasError"
+          :cli-quotas-denied="manager.state.cliQuotasDenied"
           :dictionaries="manager.client.enumDictionaries"
           :filters="manager.appliedFilters"
           :loading="manager.state.loadingUsage"
           :loading-cli-quotas="manager.state.loadingCliQuotas"
           :loading-overview="manager.state.loadingOverview"
           :overview="manager.state.overview"
-          :overview-error="manager.state.overviewError"
+          :overview-denied="manager.state.overviewDenied"
           :usage="manager.state.usage"
           :widget-added="manager.state.widgetAdded"
           @open-cli-settings="manager.openCliSettings"
@@ -232,19 +236,21 @@ async function changeView(next: InvocationView): Promise<void> {
         />
 
         <div v-else-if="view === 'cli'" class="cli-tab-page" data-testid="cli-tab-page">
-          <div v-if="!manager.state.canReadUsage" class="empty-state">
-            <strong>无查看用量指南与账单的权限</strong>
-            <span>请联系管理员授予 ai.usage 读取权限</span>
-          </div>
+          <EmptyState
+            v-if="!manager.state.canReadUsage"
+            icon="lucide:shield-off"
+            :title="t('cli.pageNoPermissionTitle')"
+            :description="t('cli.pageNoPermissionDesc')"
+          />
           <CliAndBillingStrip
             v-else
             :cli-quotas="manager.state.cliQuotas"
-            :cli-quotas-error="manager.state.cliQuotasError"
+            :cli-quotas-denied="manager.state.cliQuotasDenied"
             :loading-cli-quotas="manager.state.loadingCliQuotas"
             :loading-overview="manager.state.loadingOverview"
             mode="full"
             :overview="manager.state.overview"
-            :overview-error="manager.state.overviewError"
+            :overview-denied="manager.state.overviewDenied"
             :widget-added="manager.state.widgetAdded"
             @open-cli-settings="manager.openCliSettings"
             @refresh-billing="manager.loadOverview"
@@ -262,8 +268,7 @@ async function changeView(next: InvocationView): Promise<void> {
           @select="manager.selectInvocation"
         />
       </section>
-      <div v-else class="page-loading" aria-live="polite">正在加载调用数据…</div>
-    </section>
+    </AppSidebarLayout>
 
     <InvocationDetailDrawer
       :dictionaries="manager.client.enumDictionaries"

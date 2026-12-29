@@ -2,6 +2,7 @@
 import type { DesktopDevWorkbench } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { computed, ref, shallowRef, watch } from "vue";
+import { agentFeedback, tFeedback } from "../agentFeedback";
 import { formatErrorMessage } from "../helpers/validationAndState";
 
 const props = defineProps<{
@@ -34,7 +35,10 @@ watch(
       const result = await props.api.previewEdit(sessionId, id);
       if (active) preview.value = result;
     } catch (error) {
-      if (active) issue.value = formatErrorMessage(error, "无法加载差异，请核对文件与权限");
+      if (active) {
+        issue.value = formatErrorMessage(error, tFeedback("workspaceEditLoadFailed"));
+        void agentFeedback.tip.error(issue.value);
+      }
     }
   },
   { immediate: true, flush: "sync" },
@@ -56,8 +60,10 @@ function confirm() {
     @confirm="confirm"
   >
     <div class="dw-single-form-stack" data-testid="workspace-edit-preview">
-      <div v-if="issue" role="alert">
-        {{ issue }} <button class="button" type="button" @click="reload++">重新核对</button>
+      <div v-if="issue">
+        <button class="button" type="button" @click="reload++">
+          {{ tFeedback("recheckLabel") }}
+        </button>
       </div>
       <p v-else-if="!preview" role="status">正在核对文件版本…</p>
       <template v-else>

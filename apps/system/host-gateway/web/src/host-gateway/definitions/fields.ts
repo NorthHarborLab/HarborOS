@@ -7,6 +7,7 @@ import {
   type DesktopOpenParams,
   type DesktopOpenProxyPortIntent,
 } from "@harbor/desktop-sdk";
+import { t } from "../i18n";
 import type { Site, SiteDraft } from "./types";
 
 const domainLabelPattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
@@ -46,20 +47,20 @@ export function splitList(text: string) {
 function validateDomain(raw: string, allowWildcard: boolean): string {
   const value = raw.trim();
   if (!value || value.length > 253) {
-    throw new Error("请输入有效域名或 IPv4 地址，不含协议、端口或路径");
+    throw new Error(t("valInvalidDomain"));
   }
   if (value.startsWith("*.")) {
     if (!allowWildcard) {
-      throw new Error("当前验证方式不支持泛域名，请切换为 DNS-01 验证");
+      throw new Error(t("valWildcardNeedsDns01"));
     }
     const suffixParts = value.slice(2).split(".");
     if (suffixParts.length < 2 || suffixParts.some((part) => !domainLabelPattern.test(part))) {
-      throw new Error("泛域名必须为 *.example.com 形式");
+      throw new Error(t("valWildcardFormat"));
     }
     return value.toLowerCase();
   }
   if (value.includes("*") || value.split(".").some((part) => !domainLabelPattern.test(part))) {
-    throw new Error("请输入有效域名或 IPv4 地址，不含协议、端口或路径");
+    throw new Error(t("valInvalidDomain"));
   }
   return value.toLowerCase();
 }
@@ -71,7 +72,7 @@ function validateUpstream(raw: string): string {
     !URL.canParse(value) ||
     new URL(value).port === "0"
   ) {
-    throw new Error("上游地址应为 HTTP 或 HTTPS 源站，不含凭据、路径或参数");
+    throw new Error(t("valInvalidUpstream"));
   }
   return value;
 }
@@ -120,35 +121,35 @@ export function siteDraft(site?: Site, intent?: DesktopOpenProxyPortIntent): Sit
 
 export function siteInput(draft: SiteDraft): SiteDraft {
   const name = draft.name.trim();
-  if (!name) throw new Error("请输入站点名称");
+  if (!name) throw new Error(t("valEnterSiteName"));
   const domain = validateDomain(draft.domain, true);
   const upstreamUrl = validateUpstream(draft.upstreamUrl);
   if (!Number.isInteger(draft.listenPort) || draft.listenPort < 1 || draft.listenPort > 65535) {
-    throw new Error("监听端口必须为 1 至 65535 的整数");
+    throw new Error(t("valListenPortRange"));
   }
   if (draft.forceHttps && draft.enableTls && draft.listenPort === 80) {
-    throw new Error("强制 HTTPS 需要使用非 80 端口");
+    throw new Error(t("valForceHttpsPort"));
   }
   if (
     !Number.isInteger(draft.maxBodySizeMb) ||
     draft.maxBodySizeMb < 1 ||
     draft.maxBodySizeMb > 65536
   ) {
-    throw new Error("请求体上限必须为 1 至 65536 MB 的整数");
+    throw new Error(t("valMaxBodyRange"));
   }
   if (
     !Number.isInteger(draft.connectTimeoutSeconds) ||
     draft.connectTimeoutSeconds < 1 ||
     draft.connectTimeoutSeconds > 300
   ) {
-    throw new Error("连接超时必须为 1 至 300 秒的整数");
+    throw new Error(t("valConnectTimeoutRange"));
   }
   if (
     !Number.isInteger(draft.readWriteTimeoutSeconds) ||
     draft.readWriteTimeoutSeconds < 1 ||
     draft.readWriteTimeoutSeconds > 3600
   ) {
-    throw new Error("读写超时必须为 1 至 3600 秒的整数");
+    throw new Error(t("valReadWriteTimeoutRange"));
   }
   const domainAliases = [
     ...new Set(draft.domainAliases.map((d) => validateDomain(d, true))),
@@ -163,23 +164,23 @@ export function siteInput(draft: SiteDraft): SiteDraft {
         const key = item.name.trim();
         const value = item.value.trim();
         if (!headerNamePattern.test(key) || forbiddenHeaders.has(key.toLowerCase())) {
-          throw new Error(`${label}名称不合法或属于受保护头部：${key}`);
+          throw new Error(t("valInvalidHeaderName", { label, key }));
         }
         if (!value || /[\0\r\n"';{}$\\]/.test(value)) {
-          throw new Error(`${label} ${key} 的值包含非法控制字符或注入符号`);
+          throw new Error(t("valInvalidHeaderValue", { label, key }));
         }
         return { name: key, value };
       });
-  const requestHeaders = validateHeaders(draft.requestHeaders, "请求头");
-  const responseHeaders = validateHeaders(draft.responseHeaders, "响应头");
+  const requestHeaders = validateHeaders(draft.requestHeaders, t("valHeaderLabelReq"));
+  const responseHeaders = validateHeaders(draft.responseHeaders, t("valHeaderLabelRes"));
   const routes = draft.routes.map((route) => {
     const prefix = route.pathPrefix.trim();
     if (!prefix.startsWith("/") || prefix.includes("..") || /[\s;{}'"\\$?#]/.test(prefix)) {
-      throw new Error(`子路由前缀不合法：${prefix}`);
+      throw new Error(t("valInvalidRoutePrefix", { prefix }));
     }
     const upstreams = [...new Set(route.upstreams.map(validateUpstream))];
     if (!upstreams.length) {
-      throw new Error(`子路由 ${prefix} 至少需要一个上游地址`);
+      throw new Error(t("valRouteNeedsUpstream", { prefix }));
     }
     return {
       pathPrefix: prefix.length > 1 && prefix.endsWith("/") ? prefix.slice(0, -1) : prefix,
@@ -191,7 +192,7 @@ export function siteInput(draft: SiteDraft): SiteDraft {
   });
   const allowOrigins = (draft.cors.allowOrigins ?? []).map((item) => item.trim()).filter(Boolean);
   if (draft.cors.enabled && draft.cors.allowCredentials && allowOrigins.includes("*")) {
-    throw new Error("启用 CORS 凭据时不允许使用通配源 *");
+    throw new Error(t("valCorsWildcardCredentials"));
   }
   return {
     ...draft,
@@ -223,10 +224,11 @@ export function siteInput(draft: SiteDraft): SiteDraft {
 
 export function selfSignedInput(name: string, san: string, validityDays: number) {
   const domains = splitList(san);
-  if (!name.trim() || !domains.length) throw new Error("请填写证书名称及至少一个域名或 IP 地址");
-  if (domains.length > 100) throw new Error("SAN 最多允许 100 个域名或 IP 地址");
-  if (!Number.isInteger(validityDays) || validityDays < 1 || validityDays > 3650)
-    throw new Error("有效期必须为 1 至 3650 天的整数");
+  if (!name.trim() || !domains.length) throw new Error(t("valSelfSignedRequired"));
+  if (domains.length > 100) throw new Error(t("valSanLimit"));
+  if (!Number.isInteger(validityDays) || validityDays < 1 || validityDays > 3650) {
+    throw new Error(t("valValidityDaysRange"));
+  }
   return { name: name.trim(), domains, validityDays };
 }
 
@@ -243,19 +245,19 @@ export function acmeCertInput(params: {
 }): DesktopIssueAcmeCertInput {
   const name = params.name.trim();
   const email = params.email.trim();
-  if (!name) throw new Error("请输入证书名称");
-  if (!emailPattern.test(email)) throw new Error("请输入有效的 ACME 联系邮箱");
+  if (!name) throw new Error(t("valEnterCertName"));
+  if (!emailPattern.test(email)) throw new Error(t("valInvalidAcmeEmail"));
   const allowWildcard = params.challengeType === "dns-01";
   const rawDomains = splitList(params.domainsText);
-  if (!rawDomains.length) throw new Error("请填写至少一个需要签发证书的域名");
+  if (!rawDomains.length) throw new Error(t("valAcmeDomainRequired"));
   const domains = [...new Set(rawDomains.map((item) => validateDomain(item, allowWildcard)))];
-  if (domains.length > 100) throw new Error("单张 ACME 证书最多允许 100 个域名");
+  if (domains.length > 100) throw new Error(t("valAcmeDomainLimit"));
   if (
     !Number.isInteger(params.renewBeforeDays) ||
     params.renewBeforeDays < 1 ||
     params.renewBeforeDays > 89
   ) {
-    throw new Error("提前续期天数必须为 1 至 89 的整数");
+    throw new Error(t("valRenewBeforeRange"));
   }
   const secretRef = params.dnsSecretReference.trim();
   if (allowWildcard) {
@@ -265,7 +267,7 @@ export function acmeCertInput(params: {
       !secretRefPattern.test(secretRef) ||
       secretRef.split("/").some((segment) => segment === "." || segment === "..")
     ) {
-      throw new Error("DNS-01 验证必须选择或填写有效的密钥库引用路径");
+      throw new Error(t("valDns01SecretRef"));
     }
   }
   return {
@@ -282,12 +284,13 @@ export function acmeCertInput(params: {
 }
 
 export function pemInput(name: string, certificatePem: string, privateKeyPem: string) {
-  if (!name.trim()) throw new Error("请输入证书名称");
+  if (!name.trim()) throw new Error(t("valEnterCertName"));
   if (
     !/-----BEGIN CERTIFICATE-----[\s\S]+-----END CERTIFICATE-----/.test(certificatePem) ||
     !/-----BEGIN ((?:RSA |EC )?PRIVATE KEY)-----[\s\S]+-----END \1-----/.test(privateKeyPem)
-  )
-    throw new Error("请粘贴完整的 PEM 证书与对应的未加密私钥");
+  ) {
+    throw new Error(t("valPemRequired"));
+  }
   return {
     name: name.trim(),
     certificatePem: certificatePem.trim(),

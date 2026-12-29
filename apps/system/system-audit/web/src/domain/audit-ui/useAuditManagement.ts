@@ -1,18 +1,20 @@
-import type {
-  createDesktopClient,
-  DesktopAuditFieldName,
-  DesktopAuditFilters,
-  DesktopAuditKind,
-  DesktopAuditRecord,
+import {
+  observeTaskUpdates,
+  useAppFeedback,
+  type AppFeedbackController,
+  type createDesktopClient,
+  type DesktopAuditFieldName,
+  type DesktopAuditFilters,
+  type DesktopAuditKind,
+  type DesktopAuditRecord,
 } from "@harbor/desktop-sdk";
-import { observeTaskUpdates } from "@harbor/desktop-sdk";
-import type { useToastFeedback } from "@harbor/desktop-sdk/ui/useToastFeedback";
 import { onBeforeUnmount, reactive, ref, watch, type Ref } from "vue";
 import { errorMessage, errorStatus } from "./api";
 import { PAGE_SIZE } from "./definitions/constants";
 import { retainCurrentExports } from "./definitions/exports";
 import { cloneAuditFilters, emptyAuditFilters, toAuditFilters } from "./definitions/filters";
 import type { AuditActions, AuditExportRow, AuditFilterDraft, AuditRow } from "./definitions/types";
+import { t } from "./i18n";
 
 export type AuditDesktopClient = ReturnType<typeof createDesktopClient>;
 
@@ -22,15 +24,14 @@ export interface UseAuditKindOptions {
   ready: Ref<boolean>;
   canRead: Ref<boolean>;
   canExport: Ref<boolean>;
-  toast: ReturnType<typeof useToastFeedback>;
+  feedback?: AppFeedbackController;
   onRevokeRead: () => void;
   onRevokeExport: () => void;
 }
 
 export function useAuditManagement(options: UseAuditKindOptions) {
-  const { client, kind, toast } = options;
-  const error = toast.feedback("error");
-  const success = toast.feedback("success");
+  const { client, kind } = options;
+  const feedback = options.feedback ?? useAppFeedback(client);
   const actions = reactive<AuditActions>({
     export: options.canExport.value,
     read: options.canRead.value,
@@ -59,9 +60,9 @@ export function useAuditManagement(options: UseAuditKindOptions) {
     ([isReady, read, canExp]) => {
       if (!isReady || disposed) return;
       if (!read && actions.read) {
-        revokeRead(new Error("当前审计查看权限已撤销"), false);
+        revokeRead(new Error(t("mgmt.readRevoked")), false);
       } else if (!canExp && actions.export) {
-        revokeExport(new Error("当前审计导出权限已撤销"), false);
+        revokeExport(new Error(t("mgmt.exportRevoked")), false);
       }
       actions.read = read;
       actions.export = read && canExp;
@@ -99,7 +100,7 @@ export function useAuditManagement(options: UseAuditKindOptions) {
     actions.read = false;
     actions.export = false;
     clearProtectedState();
-    error.value = errorMessage(caught);
+    void feedback.tip.error(errorMessage(caught));
     if (notifyParent) options.onRevokeRead();
   }
 
@@ -114,7 +115,7 @@ export function useAuditManagement(options: UseAuditKindOptions) {
     selectedFields.value = [];
     exports.value = [];
     exporting.value = false;
-    error.value = errorMessage(caught);
+    void feedback.tip.error(errorMessage(caught));
     if (notifyParent) options.onRevokeExport();
   }
 
@@ -124,7 +125,7 @@ export function useAuditManagement(options: UseAuditKindOptions) {
       else revokeRead(caught);
       return;
     }
-    error.value = errorMessage(caught);
+    void feedback.tip.error(errorMessage(caught));
   }
 
   function activeFilters(): DesktopAuditFilters {
@@ -163,7 +164,6 @@ export function useAuditManagement(options: UseAuditKindOptions) {
     if (!actions.read || detailLoading.value) return;
     const expected = generation;
     detailLoading.value = true;
-    toast.dismiss();
     try {
       const result = await client.audit.detail(eventId, kind);
       if (current(expected)) detail.value = result;
@@ -209,13 +209,12 @@ export function useAuditManagement(options: UseAuditKindOptions) {
     const expected = generation;
     const expectedExport = exportGeneration;
     exporting.value = true;
-    toast.dismiss();
     try {
       const item = await client.audit.createExport({ filters: activeFilters(), fields }, kind);
       if (!currentExport(expected, expectedExport)) return false;
       selectedFields.value = [...fields];
       exports.value = retainCurrentExports([item, ...exports.value]);
-      success.value = "导出任务已提交，可在任务列表查看进度";
+      void feedback.tip.success(t("mgmt.exportCreated"));
       monitorExport(item.id, expected, expectedExport);
       return true;
     } catch (caught) {
@@ -296,12 +295,11 @@ export function useAuditManagement(options: UseAuditKindOptions) {
     const expected = generation;
     const expectedExport = exportGeneration;
     exporting.value = true;
-    toast.dismiss();
     try {
       const published = await client.audit.publishExport(item.id, kind);
       if (!currentExport(expected, expectedExport)) return;
       Object.assign(item, published);
-      success.value = "导出已发布，可在有效期内下载";
+      void feedback.tip.success(t("mgmt.exportPublished"));
     } catch (caught) {
       if (currentExport(expected, expectedExport)) fail(caught, "export");
     } finally {
@@ -314,10 +312,10 @@ export function useAuditManagement(options: UseAuditKindOptions) {
     const expected = generation;
     const expectedExport = exportGeneration;
     exporting.value = true;
-    toast.dismiss();
     try {
       await client.audit.downloadExport(item.id, kind);
-      if (currentExport(expected, expectedExport)) success.value = "下载已开始";
+      if (currentExport(expected, expectedExport))
+        void feedback.tip.success(t("mgmt.downloadStarted"));
     } catch (caught) {
       if (currentExport(expected, expectedExport)) fail(caught, "export");
     } finally {
@@ -331,7 +329,7 @@ export function useAuditManagement(options: UseAuditKindOptions) {
       filters.value = cloneAuditFilters(next);
       return true;
     } catch (caught) {
-      error.value = errorMessage(caught);
+      void feedback.tip.error(errorMessage(caught));
       return false;
     }
   }
@@ -348,6 +346,7 @@ export function useAuditManagement(options: UseAuditKindOptions) {
     exportFields,
     exports,
     exportRevision,
+    feedback,
     filters,
     publishExport,
     queryRecords,
@@ -356,6 +355,5 @@ export function useAuditManagement(options: UseAuditKindOptions) {
     refreshExportOptions,
     selectedFields,
     showDetail,
-    toast,
   };
 }

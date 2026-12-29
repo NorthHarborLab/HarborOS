@@ -54,7 +54,6 @@ const emit = defineEmits<{
 
 const customInstruction = ref("");
 const loading = ref(false);
-const errorMessage = ref("");
 const proposedText = ref("");
 const explanationMarkdown = ref("");
 const hasResult = ref(false);
@@ -185,7 +184,6 @@ function handleInstructionKey(event: KeyboardEvent) {
 
 watch(customInstruction, () => {
   hasResult.value = false;
-  errorMessage.value = "";
   copiedBadge.value = null;
 });
 
@@ -195,14 +193,17 @@ async function startAiGeneration(): Promise<void> {
     return;
   }
   if (!props.invokeAi) {
-    errorMessage.value = t(
-      "当前宿主未注入 Harbor AI 推理执行器",
-      "Harbor AI is unavailable in this editor",
-    );
+    emit("notify", {
+      kind: "error",
+      message: t("当前宿主未注入 Harbor AI 推理执行器", "Harbor AI is unavailable in this editor"),
+    });
     return;
   }
   if (action.requiresInstruction && !customInstruction.value.trim()) {
-    errorMessage.value = t("请输入重构指令后再开始生成", "Enter refactoring instructions first");
+    emit("notify", {
+      kind: "warning",
+      message: t("请输入重构指令后再开始生成", "Enter refactoring instructions first"),
+    });
     return;
   }
 
@@ -213,7 +214,6 @@ async function startAiGeneration(): Promise<void> {
   activeAbortController = controller;
 
   loading.value = true;
-  errorMessage.value = "";
   hasResult.value = false;
   proposedText.value = "";
   explanationMarkdown.value = "";
@@ -252,10 +252,13 @@ async function startAiGeneration(): Promise<void> {
     if (seq !== generationSeq || controller.signal.aborted) {
       return;
     }
-    errorMessage.value =
-      err instanceof Error
-        ? err.message
-        : t("Harbor AI 生成失败，请稍后重试", "Harbor AI generation failed. Try again.");
+    emit("notify", {
+      kind: "error",
+      message:
+        err instanceof Error
+          ? err.message
+          : t("Harbor AI 生成失败，请稍后重试", "Harbor AI generation failed. Try again."),
+    });
   } finally {
     if (seq === generationSeq) {
       loading.value = false;
@@ -268,7 +271,6 @@ watch(
   () => [props.open, props.session] as const,
   async ([isOpen, session]) => {
     cancelInFlight();
-    errorMessage.value = "";
     proposedText.value = "";
     explanationMarkdown.value = "";
     hasResult.value = false;
@@ -304,7 +306,6 @@ function applyProposedChanges(): void {
   const outcome = props.session.applyEdit(proposedText.value);
   if (!outcome.ok) {
     const msg = outcome.reason ?? t("无法应用更改", "Could not apply changes");
-    errorMessage.value = msg;
     emit("notify", { kind: "error", message: msg });
     return;
   }
@@ -639,12 +640,6 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
-      <!-- Error alert -->
-      <div v-if="errorMessage" class="cs-ai-error-box" role="alert">
-        <AlertCircle :size="15" />
-        <span>{{ errorMessage }}</span>
-      </div>
-
       <!-- (c) Unified Before/After Diff Preview -->
       <div v-if="hasResult && !loading && isPatchMode" class="cs-ai-diff-section">
         <div class="cs-ai-diff-header">
@@ -968,17 +963,6 @@ onBeforeUnmount(() => {
 .cs-ai-loading-text span {
   font-size: 12px;
   color: var(--text-muted);
-}
-
-.cs-ai-error-box {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  color: var(--danger);
-  background: var(--danger-soft);
-  border: 1px solid color-mix(in srgb, var(--danger) 36%, var(--border));
-  border-radius: 6px;
 }
 
 .cs-ai-diff-section {

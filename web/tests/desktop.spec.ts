@@ -17,6 +17,26 @@ async function openExample(page: Page) {
   return { window, frame };
 }
 
+test("HTTP desktop starts without overriding the browser's missing randomUUID", async ({
+  page,
+}) => {
+  await installSession(page);
+  await page.route("**/api/desktop/presence", (route) => route.fulfill({ status: 204 }));
+  await page.route("**/api/desktop/companion/snapshot", (route) =>
+    json(route, { state: null, proposals: [] }),
+  );
+  await page.addInitScript(() => {
+    Object.defineProperty(globalThis.crypto, "randomUUID", {
+      value: undefined,
+      configurable: true,
+      writable: true,
+    });
+  });
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "开始菜单", exact: true })).toBeEnabled();
+  expect(await page.evaluate(() => typeof globalThis.crypto.randomUUID)).toBe("undefined");
+});
+
 test("loads the authenticated desktop, projects inbox fields, and captures the first visual", async ({
   page,
 }) => {
@@ -761,51 +781,102 @@ test("clock layout provides a single inbox entry without a taskbar bell", async 
   await expect(clock).toBeFocused();
 });
 
-test("Sudo layout shows one taskbar countdown and revokes without moving desktop icons", async ({
-  page,
-}) => {
+test("Sudo uses one taskbar shield to authorize, count down and revoke", async ({ page }) => {
   const account = {
     ...primary,
+    isAdmin: false,
     allowSudo: true,
-    sudoElevated: true,
-    sudoElevatedUntil: new Date(Date.now() + 900_000).toISOString() as string | null,
+    allowedAppIds: ["desktop-example"],
+    sudoActive: false,
+    sudoExpiresAtMs: null as number | null,
   };
-  await installSession(page, account);
-  let revocations = 0;
-  await page.route("**/api/identity/auth/sudo/elevate", (route) => {
-    expect(route.request().method()).toBe("DELETE");
-    revocations++;
-    account.sudoElevated = false;
-    account.sudoElevatedUntil = null;
-    return json(route, {
-      allowSudo: true,
-      isSuperAdmin: false,
-      elevated: false,
-      elevatedUntil: null,
-      remainingSeconds: 0,
-      requireMfa: false,
-      hostAgentConnected: true,
-    });
+  const requests: string[] = [];
+  await installSession(page);
+  await page.route("**/api/auth/me", (route) => json(route, account));
+  await page.route("**/api/auth/sudo", (route) => {
+    const method = route.request().method();
+    requests.push(method);
+    account.sudoActive = method === "POST";
+    account.sudoExpiresAtMs = account.sudoActive ? Date.now() + 900_000 : null;
+    return account.sudoActive ? json(route, account) : route.fulfill({ status: 204 });
   });
   await page.goto("/");
-  const indicator = page.locator(".taskbar").getByTestId("sudo-taskbar-indicator");
-  await expect(indicator).toHaveText(/^Sudo \d{2}:\d{2}$/);
+  const taskbar = page.locator(".taskbar");
+  const shield = taskbar.getByTestId("sudo-taskbar-button");
+  const indicator = shield.getByTestId("sudo-taskbar-indicator");
+  const prompt = page.getByTestId("sudo-elevation-modal");
+  await expect(shield).toBeEnabled();
+  await expect(shield).toHaveAccessibleName("申请 Sudo 提权");
+  await expect(shield).toHaveText("");
+  await expect(taskbar.locator(".lucide-shield-check")).toHaveCount(1);
   const shortcut = page.locator(".desktop-shortcut").first();
   await expect(shortcut).toBeVisible();
   const top = (await shortcut.boundingBox())!.y;
+  await shield.press("Enter");
+  await expect(prompt).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(prompt).toBeHidden();
+  await expect(shield).toBeFocused();
+  await expect(indicator).toHaveCount(0);
+  expect(requests).toEqual([]);
+
+  await shield.click();
+  await prompt.locator('input[name="sudoPassword"]').fill("fixture");
+  await page.keyboard.press("Enter");
+  await expect(prompt).toBeHidden();
+  await expect(shield).toHaveAccessibleName("取消 Sudo 提权");
+  await expect(indicator).toHaveText(/^Sudo \d{2}:\d{2}$/);
+  await expect(taskbar.locator(".lucide-shield-check")).toHaveCount(1);
+  await expect(shield).toBeFocused();
+  expect(requests).toEqual(["POST"]);
   const start = page.getByRole("button", { name: "开始菜单", exact: true });
   await start.click();
   await expect(page.locator(".start-menu")).toBeVisible();
   await expect(page.getByRole("button").filter({ hasText: /Sudo/ })).toHaveCount(1);
   await expect(page.getByTestId("sudo-top-indicator")).toHaveCount(0);
   await start.click();
-  await indicator.click();
+  await page.route(
+    "**/api/auth/sudo",
+    (route) => json(route, { code: "revoke_failed", message: "撤销未完成" }, 503),
+    { times: 1 },
+  );
+  await shield.press("Enter");
+  await expect(page.getByRole("alert").filter({ hasText: "撤销未完成" })).toBeVisible();
+  await expect(indicator).toBeVisible();
+  await expect(shield).toBeFocused();
+  await shield.click();
   await expect(indicator).toHaveCount(0);
-  expect(revocations).toBe(1);
+  await expect(shield).toHaveAccessibleName("申请 Sudo 提权");
+  await expect(shield).toBeFocused();
+  await expect(prompt).toBeHidden();
+  expect(requests).toEqual(["POST", "DELETE"]);
   await expect.poll(async () => (await shortcut.boundingBox())!.y).toBe(top);
   await page.reload();
   await expect(start).toBeEnabled();
+  await expect(shield).toHaveText("");
   await expect(indicator).toHaveCount(0);
+});
+
+test("Sudo returns to a single shield when an existing session expires", async ({ page }) => {
+  await page.clock.install();
+  await installSession(page);
+  await page.route("**/api/auth/me", (route) =>
+    json(route, {
+      ...primary,
+      preferredLocale: "en-US",
+      allowSudo: true,
+      sudoActive: true,
+      sudoExpiresAtMs: Date.now() + 60_000,
+    }),
+  );
+  await page.goto("/");
+  const shield = page.getByTestId("sudo-taskbar-button");
+  await expect(shield).toHaveAccessibleName("Revoke Sudo elevation");
+  await expect(shield).toHaveText(/^Sudo \d{2}:\d{2}$/);
+  await page.clock.fastForward(61_000);
+  await expect(shield).toHaveAccessibleName("Request Sudo elevation");
+  await expect(shield).toHaveText("");
+  await expect(shield.locator("svg")).toHaveCount(1);
 });
 
 test("layout custom grid keeps folder previews and drop targets aligned at size limits", async ({

@@ -4,6 +4,7 @@ import type { DesktopDevSession } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { Star, Search } from "lucide-vue-next";
 import { computed, ref, shallowRef, watch } from "vue";
+import { agentFeedback } from "../agentFeedback";
 import { tAgent } from "../agentLocale";
 import { formatSessionStatusMeta } from "../definitions/constants";
 import { formatShortTime } from "../helpers/validationAndState";
@@ -31,11 +32,20 @@ const model = useSessionLibrary(
 );
 const { query, keyword, section, loading, saving, rows, issue, before, searchIssue, allowed } =
   model;
-const sections = computed(() => [
-  { id: "recent", name: tAgent("最近", "Recent") },
-  { id: "favorites", name: tAgent("收藏", "Favorites") },
-  { id: "archive", name: tAgent("归档", "Archive") },
-] as const);
+watch(issue, (val) => {
+  if (val) void agentFeedback.tip.error(val);
+});
+watch(searchIssue, (val) => {
+  if (val) void agentFeedback.tip.error(val);
+});
+const sections = computed(
+  () =>
+    [
+      { id: "recent", name: tAgent("最近", "Recent") },
+      { id: "favorites", name: tAgent("收藏", "Favorites") },
+      { id: "archive", name: tAgent("归档", "Archive") },
+    ] as const,
+);
 const editing = shallowRef<DesktopDevSession>();
 const title = ref("");
 const canSubmit = computed(
@@ -103,7 +113,6 @@ function toggle(row: DesktopDevSession, field: "favorite" | "archived") {
         {{ item.name }}
       </button>
     </div>
-    <p v-if="issue && !editing" class="dw-muted-hint" role="alert">{{ issue }}</p>
     <div class="dw-session-list" role="list" aria-label="工作区会话" :aria-busy="loading">
       <div v-for="{ session, match } in rows" :key="session.id" role="listitem" class="entry">
         <button
@@ -169,8 +178,7 @@ function toggle(row: DesktopDevSession, field: "favorite" | "archived") {
         </div>
       </div>
       <p v-if="loading" class="dw-muted-hint" role="status">正在查找消息…</p>
-      <p v-else-if="searchIssue" role="alert" class="dw-muted-hint">{{ searchIssue }}</p>
-      <p v-else-if="!rows.length" class="dw-muted-hint">
+      <p v-else-if="!rows.length && !searchIssue" class="dw-muted-hint">
         {{ keyword ? (before ? "本页未找到匹配" : "当前分组未找到匹配") : "当前分组暂无会话" }}
       </p>
       <button
@@ -198,7 +206,6 @@ function toggle(row: DesktopDevSession, field: "favorite" | "archived") {
         >会话标题
         <input v-model="title" maxlength="200" required :disabled="saving" />
       </label>
-      <p v-if="issue" role="alert">{{ issue }}</p>
     </FormModal>
   </div>
 </template>

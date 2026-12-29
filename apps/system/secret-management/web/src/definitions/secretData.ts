@@ -1,5 +1,6 @@
-import type { SecretData } from "./types";
 import JSONbig from "json-bigint";
+import { t } from "../i18n";
+import type { SecretData } from "./types";
 
 const losslessJson = JSONbig({ strict: true, storeAsString: true });
 
@@ -17,9 +18,8 @@ function hasUnsafeNumber(value: unknown, lossless: unknown): boolean {
 export function parseSecretData(value: string): SecretData {
   const result: unknown = JSON.parse(value);
   const lossless: unknown = losslessJson.parse(value);
-  if (hasUnsafeNumber(result, lossless))
-    throw new Error("JSON 包含无法精确保留的数字，请改用字符串表示");
+  if (hasUnsafeNumber(result, lossless)) throw new Error(t("data.unsafeNumber"));
   if (!result || typeof result !== "object" || Array.isArray(result))
-    throw new Error("密钥数据必须是 JSON 对象");
+    throw new Error(t("data.objectRootRequired"));
   return result as SecretData;
 }

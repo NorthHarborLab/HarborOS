@@ -1,8 +1,12 @@
 <script setup lang="ts">
-import type {
-  DesktopAuditFieldName,
-  DesktopAuditKind,
-  DesktopAuditStats,
+import {
+  AppLoadingState,
+  useAppFeedback,
+  useAppLoading,
+  type AppFeedbackController,
+  type DesktopAuditFieldName,
+  type DesktopAuditKind,
+  type DesktopAuditStats,
 } from "@harbor/desktop-sdk";
 import { Filter, RefreshCw } from "lucide-vue-next";
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef, watch } from "vue";
@@ -12,14 +16,15 @@ import {
   auditDrillFilters,
   auditFilterChips,
   auditKpis,
-  distributions,
-  rankings,
+  getDistributions,
+  getRankings,
   type AuditChart,
   type AuditDimension,
 } from "../definitions/analytics";
 import { emptyAuditFilters, toAuditFilters } from "../definitions/filters";
 import { auditKindTitle } from "../definitions/tabs";
 import type { AuditFilterDraft } from "../definitions/types";
+import { t } from "../i18n";
 import type { AuditDesktopClient } from "../useAuditManagement";
 import AuditFilterDialog from "./AuditFilterDialog.vue";
 
@@ -28,17 +33,21 @@ const props = defineProps<{
   client: AuditDesktopClient;
   kind: DesktopAuditKind;
   canSwitch: boolean;
+  feedback?: AppFeedbackController;
 }>();
 const emit = defineEmits<{
   "update:kind": [kind: DesktopAuditKind];
   drillDown: [kind: DesktopAuditKind, filters: AuditFilterDraft];
   revokeRead: [kind: DesktopAuditKind];
 }>();
+
+const feedback = props.feedback ?? useAppFeedback(props.client);
+const statsLoading = useAppLoading({ delayMs: 100 });
+
 const kinds = ["person", "system"] as const;
 const readableFields = shallowRef<DesktopAuditFieldName[]>([]);
 const stats = shallowRef<DesktopAuditStats>();
 const loading = ref(false);
-const error = ref("");
 const filterOpen = ref(false);
 const filters = ref(emptyAuditFilters());
 const days = ref(30);
@@ -50,37 +59,40 @@ const kpis = computed(() => (stats.value ? auditKpis(stats.value, props.kind) : 
 const cards = computed(() => {
   const data = stats.value;
   if (!data) return [];
+  const distributions = getDistributions();
+  const rankings = getRankings();
   return [
     {
       id: "trend",
-      title: "每日事件趋势",
+      title: t("analytics.trendTitle"),
       model: auditChart(data, "occurredAtUtc"),
-      choices: [],
+      choices: [] as ReadonlyArray<{ field: AuditDimension; label: string }>,
       active: undefined,
     },
     {
       id: "distribution",
-      title: "结果与分类占比",
+      title: t("analytics.distributionTitle"),
       model: auditChart(data, distribution.value),
       choices: distributions,
       active: distribution.value,
     },
     {
       id: "services",
-      title: "来源服务分布 Top 8",
+      title: t("analytics.servicesTitle"),
       model: auditChart(data, "sourceService"),
-      choices: [],
+      choices: [] as ReadonlyArray<{ field: AuditDimension; label: string }>,
       active: undefined,
     },
     {
       id: "ranking",
-      title: "高频操作与资源排行",
+      title: t("analytics.rankingTitle"),
       model: auditChart(data, ranking.value),
       choices: rankings.filter((choice) => choice.field !== "actorId" || props.kind === "person"),
       active: ranking.value,
     },
   ];
 });
+
 let requestId = 0;
 watch(
   () => props.kind,
@@ -103,7 +115,7 @@ async function refresh(): Promise<void> {
   const kind = props.kind;
   stats.value = undefined;
   loading.value = true;
-  error.value = "";
+  const release = statsLoading.start(t("analytics.loading"));
   try {
     const data = await props.client.audit.stats({
       ...toAuditFilters(filters.value),
@@ -127,8 +139,11 @@ async function refresh(): Promise<void> {
       readableFields.value = [];
       filters.value = emptyAuditFilters();
       emit("revokeRead", kind);
-    } else error.value = errorMessage(caught);
+    } else {
+      void feedback.tip.error(errorMessage(caught));
+    }
   } finally {
+    release();
     if (id === requestId) loading.value = false;
   }
 }
@@ -156,7 +171,12 @@ function select(model: AuditChart | string, index: number) {
 <template>
   <section class="audit-analytics" data-testid="audit-analytics-panel" :aria-busy="loading">
     <div class="stats-toolbar">
-      <div v-if="canSwitch" class="stats-options" role="group" aria-label="审计类型">
+      <div
+        v-if="canSwitch"
+        class="stats-options"
+        role="group"
+        :aria-label="t('analytics.kindGroupAria')"
+      >
         <button
           v-for="item in kinds"
           :key="item"
@@ -170,7 +190,7 @@ function select(model: AuditChart | string, index: number) {
         </button>
       </div>
       <strong v-else :data-testid="'audit-stats-kind-' + kind">{{ auditKindTitle(kind) }}</strong>
-      <div class="stats-options" role="group" aria-label="统计时间">
+      <div class="stats-options" role="group" :aria-label="t('analytics.timeGroupAria')">
         <button
           v-for="day in [7, 30, 90]"
           :key="day"
@@ -180,7 +200,7 @@ function select(model: AuditChart | string, index: number) {
           :data-testid="'audit-stats-window-' + day"
           @click="chooseDays(day)"
         >
-          近 {{ day }} 天
+          {{ t("analytics.recentDays", { days: day }) }}
         </button>
       </div>
       <div class="stats-actions">
@@ -192,7 +212,7 @@ function select(model: AuditChart | string, index: number) {
           :aria-pressed="chips.length > 0"
           @click="filterOpen = true"
         >
-          <Filter :size="14" />筛选
+          <Filter :size="14" />{{ t("common.filter") }}
         </button>
         <button
           type="button"
@@ -201,16 +221,21 @@ function select(model: AuditChart | string, index: number) {
           :disabled="loading"
           @click="refresh"
         >
-          <RefreshCw :size="14" />刷新
+          <RefreshCw :size="14" />{{ t("common.refresh") }}
         </button>
       </div>
     </div>
     <div v-if="chips.length" class="stats-chips">
       <span v-for="chip in chips" :key="chip.key">{{ chip.label }} · {{ chip.value }}</span>
-      <button type="button" class="button" @click="apply(emptyAuditFilters())">清空筛选</button>
+      <button type="button" class="button" @click="apply(emptyAuditFilters())">
+        {{ t("common.clearFilter") }}
+      </button>
     </div>
-    <p v-if="error" role="alert" class="field-error">{{ error }}</p>
-    <p v-else-if="loading" role="status">正在加载统计数据…</p>
+    <AppLoadingState
+      v-if="statsLoading.visible.value && !stats"
+      :text="t('analytics.loading')"
+      :min-height="240"
+    />
     <template v-else-if="stats">
       <div class="stats-kpis">
         <article
@@ -250,7 +275,7 @@ function select(model: AuditChart | string, index: number) {
                 {{ choice.label }}
               </button>
             </div>
-            <small v-else-if="card.id === 'trend'">北京时间</small>
+            <small v-else-if="card.id === 'trend'">{{ t("analytics.beijingTime") }}</small>
           </header>
           <div v-if="typeof card.model === 'string'" class="stats-placeholder">
             {{ card.model }}
@@ -277,7 +302,7 @@ function select(model: AuditChart | string, index: number) {
 
 <style scoped>
 .audit-analytics {
-  flex: 1;
+  flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
   padding: 12px;

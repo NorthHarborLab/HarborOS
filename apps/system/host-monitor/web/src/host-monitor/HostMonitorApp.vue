@@ -1,11 +1,18 @@
 <script setup lang="ts">
+import {
+  AppSidebarLayout,
+  AppSinglePageLayout,
+  EmptyState,
+  useAppFeedback,
+  useAppLoading,
+  type AppNavItem,
+  type DesktopOpenParams,
+  type MonitorFrame,
+} from "@harbor/desktop-sdk";
+import { ServerCog } from "lucide-vue-next";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { operationMessage } from "../operationMessages";
-import type { DesktopOpenParams, MonitorFrame } from "@harbor/desktop-sdk";
-import FeedbackToast from "@harbor/desktop-sdk/ui/FeedbackToast.vue";
-
-import { computed, onBeforeUnmount, onMounted, ref, watch, shallowRef, nextTick } from "vue";
 import { createHostMonitorModuleApi } from "./api";
-import MonitorNavigationRail from "./components/MonitorNavigationRail.vue";
 import MonitorTopToolbar from "./components/MonitorTopToolbar.vue";
 import PerformanceWorkspace from "./components/PerformanceWorkspace.vue";
 import ProcessDetailDrawer from "./components/ProcessDetailDrawer.vue";
@@ -14,10 +21,11 @@ import ProcessPriorityModal from "./components/ProcessPriorityModal.vue";
 import ProcessTerminateModal from "./components/ProcessTerminateModal.vue";
 import StartupWorkspace from "./components/StartupWorkspace.vue";
 import UsersWorkspace from "./components/UsersWorkspace.vue";
+import { getMonitorNavItems } from "./definitions/constants";
 import type {
   HostDesktopClient,
-  HostMonitorSnapshotQuery,
   HostMonitorSnapshot,
+  HostMonitorSnapshotQuery,
   HostProcessDetail,
   HostProcessItem,
   HostStartupItem,
@@ -36,12 +44,15 @@ import {
   isUserCancelledError,
   resolveProcessTargetDirectory,
 } from "./helpers";
+import { t } from "./i18n";
 import { filterNetworks, useVirtualNetworks } from "./networks";
 import { createTelemetryHistory, recordSnapshotTelemetry } from "./telemetry";
 
 const props = defineProps<{ client: HostDesktopClient; params?: DesktopOpenParams }>();
 const client = props.client;
 const api = createHostMonitorModuleApi(client);
+const feedback = useAppFeedback(client);
+const appLoading = useAppLoading({ delayMs: 100, initialLoading: true });
 
 const ready = ref(false);
 const canRead = ref(false);
@@ -68,38 +79,63 @@ const startupTotalCount = ref(0);
 const sudoStatus = ref<HostSudoStatus>();
 const nowMs = ref(Date.now());
 
-// Right-side process detail drawer state
 const detailOpen = ref(false);
 const detailSummary = ref<HostProcessItem>();
 const detailData = ref<HostProcessDetail>();
 const detailLoading = ref(false);
 const openingDirectoryPid = ref<number | null>(null);
 
-// Terminate confirmation FormModal state
 const terminateOpen = ref(false);
 const terminateTarget = ref<HostProcessItem>();
 const terminateForce = ref(false);
 
-// Priority adjustment FormModal state
 const priorityOpen = ref(false);
 const priorityTarget = ref<HostProcessItem>();
 
 const startupRef = ref<{ refresh: (silent?: boolean) => Promise<void> }>();
 
 let sudoTicker: number | undefined;
-let toastTimer: number | undefined;
 let stopPermissionWatch: (() => void) | undefined;
+let stopWindowOpened: (() => void) | undefined;
+let stopDataLinks: (() => void) | undefined;
 
-const toast = ref<{ id: number; type: "success" | "error"; message: string } | undefined>();
-let toastSeq = 0;
-
-function notify(message: string, kind: "success" | "error" = "success"): void {
-  toast.value = { id: ++toastSeq, type: kind, message };
-  if (toastTimer !== undefined) window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => {
-    toast.value = undefined;
-  }, 4000);
+function notify(message: string, kind: "success" | "error" | "warning" | "info" = "success"): void {
+  if (kind === "error") {
+    void feedback.tip.error(message);
+  } else if (kind === "warning") {
+    void feedback.tip.warning(message);
+  } else if (kind === "info") {
+    void feedback.tip.info(message);
+  } else {
+    void feedback.tip.success(message);
+  }
 }
+
+const sidebarItems = computed<readonly AppNavItem[]>(() => {
+  const processCount = latestSnapshot.value?.totalProcesses ?? 0;
+  const userCount = latestSnapshot.value?.users.length ?? 0;
+  const startupCount = startupTotalCount.value;
+
+  return getMonitorNavItems().map((item) => {
+    let badge: number | undefined;
+    if (item.key === "processes" && processCount > 0) badge = processCount;
+    else if (item.key === "users" && userCount > 0) badge = userCount;
+    else if (item.key === "startup" && startupCount > 0) badge = startupCount;
+
+    return {
+      id: item.key,
+      label: item.label,
+      icon: item.icon,
+      badge,
+      title: `${item.label} — ${item.description}`,
+    };
+  });
+});
+
+const agentConnected = computed(() => Boolean(latestSnapshot.value?.hostAgentConnected));
+const agentStatusLabel = computed(() =>
+  agentConnected.value ? t("hostAgentOnline") : t("localFallback"),
+);
 
 const holdPaused = computed(() => keyHoldPaused.value || paused.value);
 const showVirtual = useVirtualNetworks(props.client);
@@ -132,8 +168,10 @@ const effectiveCanManage = computed(() =>
 const totalNetRates = computed(() => computeTotalNetworkRates(visibleNetworks.value));
 
 function onSnapshotLoaded(snapshot: HostMonitorSnapshot): void {
-  if (latestSnapshot.value?.sampledAtUtc !== snapshot.sampledAtUtc)
+  if (streamStateKey.value === "connectingMonitor") streamStateKey.value = "";
+  if (latestSnapshot.value?.sampledAtUtc !== snapshot.sampledAtUtc) {
     telemetry.value = recordSnapshotTelemetry(telemetry.value, snapshot);
+  }
   latestSnapshot.value = snapshot;
 }
 
@@ -179,13 +217,24 @@ const processQuery = shallowRef<HostMonitorSnapshotQuery>({
 const selectedQuery = computed(() =>
   activeView.value === "processes" ? processQuery.value : { limit: 80 },
 );
-const streamState = ref("正在连接监控…");
+const streamStateKey = ref<
+  | "connectingMonitor"
+  | "streamPaused"
+  | "streamDisconnected"
+  | "streamUnavailable"
+  | "streamForbidden"
+  | "streamSubscribeFailed"
+  | ""
+>("connectingMonitor");
+const streamState = computed(() => (streamStateKey.value ? t(streamStateKey.value) : ""));
+
 let revision = 0;
 function changeQuery(value: HostMonitorSnapshotQuery) {
   if (JSON.stringify(processQuery.value) === JSON.stringify(value)) return;
   processQuery.value = value;
-  if (latestSnapshot.value)
+  if (latestSnapshot.value) {
     latestSnapshot.value = { ...latestSnapshot.value, processes: [], totalProcesses: 0 };
+  }
 }
 function clearMonitorData() {
   latestSnapshot.value = undefined;
@@ -196,17 +245,17 @@ function clearMonitorData() {
 }
 function acceptFrame(frame: MonitorFrame) {
   if (frame.kind === "status") {
-    streamState.value = {
-      paused: "采样已暂停",
-      disconnected: "监控连接中断，正在重连",
-      unavailable: "资源监控暂不可用",
-      forbidden: "没有监控访问权限",
-    }[frame.state];
+    streamStateKey.value = {
+      paused: "streamPaused",
+      disconnected: "streamDisconnected",
+      unavailable: "streamUnavailable",
+      forbidden: "streamForbidden",
+    }[frame.state] as typeof streamStateKey.value;
     if (frame.state === "forbidden") clearMonitorData();
     return;
   }
   if (frame.kind !== "snapshot" || actionBusy.value || modalBlocking.value) return;
-  streamState.value = "";
+  streamStateKey.value = "";
   onSnapshotLoaded(frame.sample);
 }
 watch(
@@ -214,6 +263,7 @@ watch(
   ([initialized, read, held, rate, query], _, cleanup) => {
     const expected = ++revision;
     if (!initialized || !read) {
+      streamStateKey.value = "connectingMonitor";
       clearMonitorData();
       return;
     }
@@ -232,19 +282,54 @@ watch(
         else stop = dispose;
       })
       .catch(() => {
-        if (active) streamState.value = "监控订阅失败，请重新打开应用";
+        if (active) streamStateKey.value = "streamSubscribeFailed";
       });
   },
   { flush: "post" },
 );
+
+// Subscribing starts future updates but does not guarantee an initial frame.
+const initialQuery = computed(() =>
+  ready.value && canRead.value && !latestSnapshot.value && streamStateKey.value !== "streamForbidden"
+    ? selectedQuery.value
+    : undefined,
+);
+watch(
+  initialQuery,
+  async (query, _, cleanup) => {
+    if (!query) return;
+    let active = true;
+    const finish = () => {
+      if (active) refreshBusy.value = false;
+      active = false;
+    };
+    cleanup(finish);
+    refreshBusy.value = true;
+    try {
+      const sample = await api.snapshot(query);
+      if (active && initialQuery.value === query) onSnapshotLoaded(sample);
+    } catch (error) {
+      if (active && initialQuery.value === query) {
+        if (streamStateKey.value === "connectingMonitor") streamStateKey.value = "streamUnavailable";
+        void feedback.notifyError(error, t("refreshFailed"));
+      }
+    } finally {
+      finish();
+    }
+  },
+  { flush: "post" },
+);
+
 function selectRefreshRate(next: RefreshRateTier) {
   refreshRate.value = next;
   paused.value = false;
 }
+
 async function refreshNow() {
   if (!ready.value || !canRead.value || refreshBusy.value) return;
   const expected = revision;
   refreshBusy.value = true;
+  const releaseLoading = !latestSnapshot.value ? appLoading.start() : undefined;
   try {
     const [sample] = await Promise.all([
       api.snapshot(selectedQuery.value),
@@ -253,18 +338,22 @@ async function refreshNow() {
     ]);
     if (expected === revision && canRead.value) onSnapshotLoaded(sample);
   } catch (error) {
-    notify(errorMessage(error, "手动刷新采样失败"), "error");
+    void feedback.notifyError(error, t("refreshFailed"));
   } finally {
+    releaseLoading?.();
     refreshBusy.value = false;
   }
 }
-function selectView(view: MonitorViewKey) {
-  activeView.value = view;
+
+function handleSidebarSelect(id: string) {
+  activeView.value = id as MonitorViewKey;
 }
+
 function quickJumpPerformance(kind: PerformanceTargetKind) {
   requestedPerformanceTarget.value = kind;
   activeView.value = "performance";
 }
+
 async function openMetric(params?: DesktopOpenParams) {
   const kind = params?.metric;
   if (kind === "cpu" || kind === "memory" || kind === "disk" || kind === "network") {
@@ -273,19 +362,23 @@ async function openMetric(params?: DesktopOpenParams) {
     quickJumpPerformance(kind);
   }
 }
+
 async function addWidget() {
   try {
     if (
       (await client.widgets.list()).some((item) => item.id === "resource-monitor" && item.added)
     ) {
-      notify(operationMessage("alreadyAdded"));
+      notify(operationMessage("alreadyAdded"), "info");
       return;
     }
-    if (await client.widgets.add("resource-monitor")) notify(operationMessage("added"), "success");
+    if (await client.widgets.add("resource-monitor")) {
+      notify(operationMessage("added"), "success");
+    }
   } catch (error) {
-    notify(errorMessage(error, "添加小组件失败"));
+    void feedback.notifyError(error, t("addWidgetFailed"));
   }
 }
+
 function submitSearch(): void {
   appliedSearch.value = searchDraft.value.trim();
   if (activeView.value === "performance" && appliedSearch.value) {
@@ -307,12 +400,12 @@ async function handleManualSudo(): Promise<void> {
   if (sudoBusy.value) return;
   sudoBusy.value = true;
   try {
-    const next = await api.requestElevation("Harbor Resources：管理宿主机进程与开机自启服务");
+    const next = await api.requestElevation(t("sudoReasonManage"));
     applySudoStatus(next);
-    notify(operationMessage("elevated"));
+    notify(operationMessage("elevated"), "success");
   } catch (error) {
     if (!isUserCancelledError(error)) {
-      notify(errorMessage(error, "Sudo 提权失败"), "error");
+      void feedback.notifyError(error, t("sudoFailed"));
     }
   } finally {
     sudoBusy.value = false;
@@ -325,9 +418,9 @@ async function handleRevokeSudo(): Promise<void> {
   try {
     const next = await api.revokeElevation();
     applySudoStatus(next);
-    notify(operationMessage("dropped"));
+    notify(operationMessage("dropped"), "info");
   } catch (error) {
-    notify(errorMessage(error, "退出 Sudo 提权失败"), "error");
+    void feedback.notifyError(error, t("sudoRevokeFailed"));
   } finally {
     sudoBusy.value = false;
   }
@@ -338,7 +431,7 @@ async function loadProcessDetail(pid: number): Promise<void> {
   try {
     detailData.value = await api.processDetail(pid);
   } catch (error) {
-    notify(errorMessage(error, `读取进程 PID ${pid} 详情失败`), "error");
+    void feedback.notifyError(error, t("processDetailFailed", { pid }));
   } finally {
     detailLoading.value = false;
   }
@@ -361,7 +454,7 @@ async function handleFocusProcessPorts(pid: number): Promise<void> {
   try {
     await api.openProcessPorts(pid);
   } catch (error) {
-    notify(errorMessage(error, `唤起端口占用应用失败 (PID ${pid})`), "error");
+    void feedback.notifyError(error, t("openPortsFailed", { pid }));
   }
 }
 
@@ -369,7 +462,7 @@ async function handleOpenTargetDirectory(targetDir: string): Promise<void> {
   try {
     await api.openProcessDirectory(targetDir);
   } catch (error) {
-    notify(errorMessage(error, `在「本机文件」打开目录 ${targetDir} 失败`), "error");
+    void feedback.notifyError(error, t("openDirFailed", { dir: targetDir }));
   }
 }
 
@@ -392,7 +485,7 @@ async function handleOpenRowProcessDirectory(proc: HostProcessItem): Promise<voi
     }
     await handleOpenTargetDirectory(targetDir);
   } catch (error) {
-    notify(errorMessage(error, `读取进程 PID ${proc.pid} 路径失败`), "error");
+    void feedback.notifyError(error, t("readProcessPathFailed", { pid: proc.pid }));
   } finally {
     openingDirectoryPid.value = null;
   }
@@ -414,7 +507,9 @@ async function executeTerminate(
       isCurrentlyElevated: () => isSudoElevated.value,
       requestElevation: (reason) => api.requestElevation(reason),
       onElevated: applySudoStatus,
-      reason: `${force ? "强制结束 (SIGKILL)" : "结束任务 (SIGTERM)"} 进程 ${proc.name} (PID ${proc.pid})`,
+      reason: force
+        ? t("sudoReasonForceKill", { name: proc.name, pid: proc.pid })
+        : t("sudoReasonTerminate", { name: proc.name, pid: proc.pid }),
       operation: (useSudo) =>
         api.terminateProcess(proc.pid, {
           force,
@@ -422,14 +517,14 @@ async function executeTerminate(
         }),
     });
     closeModal?.();
-    notify(operationMessage("signal", proc.name, res.pid, res.signal));
+    notify(operationMessage("signal", proc.name, res.pid, res.signal), "success");
     if (detailOpen.value && detailSummary.value?.pid === proc.pid) {
       detailOpen.value = false;
     }
     await refreshNow();
   } catch (error) {
     if (!isUserCancelledError(error)) {
-      notify(errorMessage(error, `终止进程 ${proc.name} 失败`), "error");
+      void feedback.notifyError(error, t("terminateFailed", { name: proc.name }));
     }
   } finally {
     actionBusy.value = false;
@@ -479,7 +574,7 @@ async function confirmPriorityModal(nice: number): Promise<void> {
       isCurrentlyElevated: () => isSudoElevated.value,
       requestElevation: (reason) => api.requestElevation(reason),
       onElevated: applySudoStatus,
-      reason: `调整进程 ${proc.name} (PID ${proc.pid}) Nice 优先级至 ${nice}`,
+      reason: t("sudoReasonPriority", { name: proc.name, pid: proc.pid, nice }),
       operation: (useSudo) =>
         api.setProcessPriority(proc.pid, {
           nice,
@@ -488,14 +583,14 @@ async function confirmPriorityModal(nice: number): Promise<void> {
     });
     priorityOpen.value = false;
     priorityTarget.value = undefined;
-    notify(operationMessage("priority", proc.name, res.pid, res.nice));
+    notify(operationMessage("priority", proc.name, res.pid, res.nice), "success");
     await refreshNow();
     if (detailOpen.value && detailSummary.value?.pid === proc.pid) {
       void loadProcessDetail(proc.pid);
     }
   } catch (error) {
     if (!isUserCancelledError(error)) {
-      notify(errorMessage(error, `调整进程 ${proc.name} 优先级失败`), "error");
+      void feedback.notifyError(error, t("priorityFailed", { name: proc.name }));
     }
   } finally {
     actionBusy.value = false;
@@ -511,14 +606,14 @@ async function handleToggleStartup(item: HostStartupItem, enabled: boolean): Pro
       isCurrentlyElevated: () => isSudoElevated.value,
       requestElevation: (reason) => api.requestElevation(reason),
       onElevated: applySudoStatus,
-      reason: `Harbor Resources：${verb} systemd 服务 ${item.unitName}`,
+      reason: t("sudoReasonStartup", { verb, unit: item.unitName }),
       operation: () => api.toggleStartup(item.unitName, { enabled }),
     });
-    notify(operationMessage("service", item.unitName, verb));
+    notify(operationMessage("service", item.unitName, verb), "success");
     await startupRef.value?.refresh(true);
   } catch (error) {
     if (!isUserCancelledError(error)) {
-      notify(errorMessage(error, `${verb} ${item.unitName} 失败`), "error");
+      void feedback.notifyError(error, t("startupToggleFailed", { verb, unit: item.unitName }));
     }
   } finally {
     actionBusy.value = false;
@@ -547,6 +642,13 @@ function handleWindowBlur(): void {
   keyHoldPaused.value = false;
 }
 
+watch(
+  () => props.params,
+  (nextParams) => {
+    if (nextParams) void openMetric(nextParams);
+  },
+);
+
 onMounted(async () => {
   window.addEventListener("keydown", handleWindowKeyDown);
   window.addEventListener("keyup", handleWindowKeyUp);
@@ -557,21 +659,26 @@ onMounted(async () => {
   });
 
   try {
-    client.window.onOpened(openMetric);
-    client.dataLinks.subscribe((event) => {
+    stopWindowOpened = client.window.onOpened((nextParams) => {
+      void openMetric(nextParams);
+    });
+    stopDataLinks = client.dataLinks.subscribe((event) => {
       if (
         event.resource === "host.monitor" &&
         activeView.value === "startup" &&
         canRead.value &&
         !actionBusy.value
-      )
+      ) {
         void startupRef.value?.refresh(true);
+      }
     });
     await openMetric(props.params);
     await Promise.all([refreshPermissions(), refreshSudoStatus()]);
     ready.value = true;
   } catch (error) {
-    notify(errorMessage(error, "连接桌面宿主失败"), "error");
+    notify(errorMessage(error, t("connectFailed")), "error");
+  } finally {
+    appLoading.reset();
   }
 });
 
@@ -580,120 +687,125 @@ onBeforeUnmount(() => {
   window.removeEventListener("keyup", handleWindowKeyUp);
   window.removeEventListener("blur", handleWindowBlur);
   stopPermissionWatch?.();
+  stopWindowOpened?.();
+  stopDataLinks?.();
 
   if (sudoTicker !== undefined) window.clearInterval(sudoTicker);
-  if (toastTimer !== undefined) window.clearTimeout(toastTimer);
 });
 </script>
 
 <template>
   <main class="host-monitor-app" data-testid="host-monitor-app">
-    <FeedbackToast :notice="toast" @dismiss="toast = undefined" />
-
-    <template v-if="ready && canRead">
-      <MonitorTopToolbar
-        :active-view="activeView"
-        :cpu-percent="latestSnapshot?.cpu.utilizationPercent ?? null"
-        :memory-percent="latestSnapshot?.memory.utilizationPercent ?? null"
-        :net-rx-bytes-per-sec="totalNetRates.rxBytesPerSec"
-        :net-tx-bytes-per-sec="totalNetRates.txBytesPerSec"
-        :search-query="searchDraft"
-        :refresh-rate="refreshRate"
-        :paused="paused"
-        :held="keyHoldPaused"
-        :refresh-busy="refreshBusy"
-        :sudo-busy="sudoBusy"
-        :allow-sudo="allowSudo"
-        :is-sudo-elevated="isSudoElevated"
-        :sudo-countdown-label="sudoCountdownLabel"
-        @update:search-query="searchDraft = $event"
-        @submit-search="submitSearch"
-        @clear-search="clearSearch"
-        @select-refresh-rate="selectRefreshRate"
-        @toggle-pause="paused = !paused"
-        @refresh-now="refreshNow"
-        @add-widget="addWidget"
-        @request-sudo="handleManualSudo"
-        @revoke-sudo="handleRevokeSudo"
-        @quick-jump-performance="quickJumpPerformance"
-      />
-
-      <div
-        v-if="streamState"
-        role="status"
-        style="padding: 4px 12px; font-size: 12px; color: var(--text-muted)"
-      >
-        {{ streamState }}
-      </div>
-      <div class="hm-shell-body">
-        <MonitorNavigationRail
+    <AppSidebarLayout
+      v-if="!ready || canRead"
+      :model-value="activeView"
+      v-model:collapsed="navCollapsed"
+      :items="sidebarItems"
+      :aria-label="t('navAriaLabel')"
+      :content-padding="false"
+      :loading="appLoading.visible.value"
+      :loading-text="t('connectingWorkbench')"
+      persistence-key="host-monitor.sidebar"
+      @update:model-value="handleSidebarSelect"
+    >
+      <template #toolbar>
+        <MonitorTopToolbar
           :active-view="activeView"
-          :collapsed="navCollapsed"
-          :host-agent-connected="Boolean(latestSnapshot?.hostAgentConnected)"
-          :process-count="latestSnapshot?.totalProcesses ?? 0"
-          :user-count="latestSnapshot?.users.length ?? 0"
-          :startup-count="startupTotalCount"
-          @select-view="selectView"
-          @toggle-collapse="navCollapsed = !navCollapsed"
+          :cpu-percent="latestSnapshot?.cpu.utilizationPercent ?? null"
+          :memory-percent="latestSnapshot?.memory.utilizationPercent ?? null"
+          :net-rx-bytes-per-sec="totalNetRates.rxBytesPerSec"
+          :net-tx-bytes-per-sec="totalNetRates.txBytesPerSec"
+          :search-query="searchDraft"
+          :refresh-rate="refreshRate"
+          :paused="paused"
+          :held="keyHoldPaused"
+          :refresh-busy="refreshBusy"
+          :sudo-busy="sudoBusy"
+          :allow-sudo="allowSudo"
+          :is-sudo-elevated="isSudoElevated"
+          :sudo-countdown-label="sudoCountdownLabel"
+          :stream-state="streamState"
+          @update:search-query="searchDraft = $event"
+          @submit-search="submitSearch"
+          @clear-search="clearSearch"
+          @select-refresh-rate="selectRefreshRate"
+          @toggle-pause="paused = !paused"
+          @refresh-now="refreshNow"
+          @add-widget="addWidget"
+          @request-sudo="handleManualSudo"
+          @revoke-sudo="handleRevokeSudo"
+          @quick-jump-performance="quickJumpPerformance"
+        />
+      </template>
+
+      <template #sidebar-footer="{ collapsed }">
+        <div
+          class="hm-agent-dot-row"
+          :class="{ 'is-collapsed': collapsed }"
+          :data-connected="agentConnected"
+          :title="agentStatusLabel"
+        >
+          <ServerCog :size="14" />
+          <span v-if="!collapsed" class="hm-truncate">{{ agentStatusLabel }}</span>
+        </div>
+      </template>
+
+      <div v-if="ready && canRead" class="hm-main-stage">
+        <ProcessesWorkspace
+          v-if="activeView === 'processes'"
+          :snapshot="latestSnapshot"
+          :search-query="appliedSearch"
+          :user-filter="userFilter"
+          :can-manage="effectiveCanManage"
+          :action-busy="actionBusy"
+          :modal-blocking="modalBlocking"
+          :opening-directory-pid="openingDirectoryPid"
+          @query="changeQuery"
+          @notify="notify"
+          @update:user-filter="userFilter = $event"
+          @open-detail="openProcessDetail"
+          @focus-ports="handleFocusProcessPorts($event.pid)"
+          @open-directory="handleOpenRowProcessDirectory"
+          @open-priority="openPriorityModal"
+          @terminate-graceful="handleGracefulTerminate"
+          @terminate-force="openForceTerminateModal"
         />
 
-        <div class="hm-main-stage">
-          <ProcessesWorkspace
-            v-if="activeView === 'processes'"
-            :snapshot="latestSnapshot"
-            @query="changeQuery"
-            :search-query="appliedSearch"
-            :user-filter="userFilter"
-            :can-manage="effectiveCanManage"
-            :action-busy="actionBusy"
-            :modal-blocking="modalBlocking"
-            :opening-directory-pid="openingDirectoryPid"
-            @notify="notify"
-            @update:user-filter="userFilter = $event"
-            @open-detail="openProcessDetail"
-            @focus-ports="handleFocusProcessPorts($event.pid)"
-            @open-directory="handleOpenRowProcessDirectory"
-            @open-priority="openPriorityModal"
-            @terminate-graceful="handleGracefulTerminate"
-            @terminate-force="openForceTerminateModal"
-          />
+        <PerformanceWorkspace
+          v-else-if="activeView === 'performance'"
+          v-model:show-virtual="showVirtual"
+          :snapshot="latestSnapshot"
+          :telemetry="telemetry"
+          :networks="visibleNetworks"
+          :requested-target="requestedPerformanceTarget"
+        />
 
-          <PerformanceWorkspace
-            v-else-if="activeView === 'performance'"
-            :snapshot="latestSnapshot"
-            :telemetry="telemetry"
-            :networks="visibleNetworks"
-            v-model:show-virtual="showVirtual"
-            :requested-target="requestedPerformanceTarget"
-          />
+        <UsersWorkspace
+          v-else-if="activeView === 'users'"
+          :snapshot="latestSnapshot"
+          :search-query="appliedSearch"
+          @notify="notify"
+          @view-user-processes="handleViewUserProcesses"
+        />
 
-          <UsersWorkspace
-            v-else-if="activeView === 'users'"
-            :snapshot="latestSnapshot"
-            :search-query="appliedSearch"
-            @notify="notify"
-            @view-user-processes="handleViewUserProcesses"
-          />
-
-          <StartupWorkspace
-            v-else
-            ref="startupRef"
-            :api="api"
-            :search-query="appliedSearch"
-            :can-manage="effectiveCanManage"
-            :allow-sudo="allowSudo"
-            :action-busy="actionBusy"
-            @notify="notify"
-            @startup-count-change="startupTotalCount = $event"
-            @toggle-startup="handleToggleStartup"
-          />
-        </div>
+        <StartupWorkspace
+          v-else
+          ref="startupRef"
+          :api="api"
+          :search-query="appliedSearch"
+          :can-manage="effectiveCanManage"
+          :allow-sudo="allowSudo"
+          :action-busy="actionBusy"
+          @notify="notify"
+          @startup-count-change="startupTotalCount = $event"
+          @toggle-startup="handleToggleStartup"
+        />
       </div>
-    </template>
+    </AppSidebarLayout>
 
-    <section v-else class="hm-empty-state" role="status">
-      {{ ready ? "当前账号没有 Harbor Resources 查看权限 (host.monitor/read)" : "正在连接工作台…" }}
-    </section>
+    <AppSinglePageLayout v-else>
+      <EmptyState icon="lucide:shield-off" :title="t('noReadPermission')" />
+    </AppSinglePageLayout>
 
     <ProcessDetailDrawer
       :open="detailOpen"
@@ -704,6 +816,7 @@ onBeforeUnmount(() => {
       @refresh="refreshProcessDetail"
       @focus-ports="handleFocusProcessPorts"
       @open-directory="handleOpenTargetDirectory"
+      @notify="notify"
     />
 
     <ProcessTerminateModal

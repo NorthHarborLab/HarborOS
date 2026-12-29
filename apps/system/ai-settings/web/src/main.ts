@@ -1,13 +1,15 @@
 import "@harbor/desktop-sdk/ui/theme.css";
 import { createApp } from "vue";
 import App from "./App.vue";
+import { t } from "./domain/ai-management-ui/i18n";
+
 async function mount(): Promise<void> {
   if (import.meta.env.DEV && window.parent === window) {
     const { startDesktopPreview } = await import("@harbor/desktop-sdk/devtools");
     const preview = startDesktopPreview({
       enabled: import.meta.env.DEV,
       appId: "ai-settings",
-      appName: "AI 配置",
+      appName: t("appName"),
     });
     import.meta.hot?.dispose(() => preview.dispose());
   }

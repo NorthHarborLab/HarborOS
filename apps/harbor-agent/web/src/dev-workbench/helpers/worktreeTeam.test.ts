@@ -8,6 +8,7 @@ import { runOnlineTeam } from "./teamAutomation";
 import { effectScope, h, nextTick, type SetupContext, type VNode } from "vue";
 import { renderToString } from "vue/server-renderer";
 import TeamAutomation from "../components/TeamAutomation.vue";
+import { agentFeedback } from "../agentFeedback";
 import { useProjectTeam } from "../useProjectTeam";
 import { it, expect, vi } from "vitest";
 import {
@@ -221,6 +222,7 @@ it("离线确认时提示并保留选择，恢复联网后仍需手动确认", a
   vi.stubGlobal("window", browser);
   vi.stubGlobal("navigator", network);
   vi.stubGlobal("document", { hidden: false });
+  const tipWarning = vi.spyOn(agentFeedback.tip, "warning").mockResolvedValue(undefined);
   try {
     interact.mockImplementationOnce(async ({ attrs, slots }) => {
       const confirm = attrs.onConfirm as () => Promise<void>;
@@ -234,8 +236,7 @@ it("离线确认时提示并保留选择，恢复联网后仍需手动确认", a
       fields.find((item) => item.props?.type === "number")!.props!["onUpdate:modelValue"](1);
       fields.find((item) => item.props?.value === "32")!.props!["onUpdate:modelValue"](["32"]);
       await confirm();
-      const notice = nodes(slots.default!()).find((item) => item.props?.role === "alert");
-      expect(notice?.children).toContain("恢复联网后重新确认");
+      expect(tipWarning).toHaveBeenCalledWith(expect.stringContaining("恢复联网后重新确认"));
       network.onLine = true;
       browser.dispatchEvent(new Event("online"));
       await nextTick();
@@ -254,6 +255,7 @@ it("离线确认时提示并保留选择，恢复联网后仍需手动确认", a
     );
     expect(advance).toHaveBeenCalledExactlyOnceWith("32", expect.any(String), 2, 7, true, 6);
   } finally {
+    tipWarning.mockRestore();
     scope.stop();
     vi.unstubAllGlobals();
   }

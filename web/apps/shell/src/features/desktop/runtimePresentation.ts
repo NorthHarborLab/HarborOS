@@ -13,4 +13,6 @@ export function refreshWindowPresentation(
   window.app.name = name;
   window.app.icon = icon;
   window.app.navigation = latest.navigation;
+  // 软件中心由 Shell 直接渲染, 版本仅表示内核当前激活的系统包。
+  if (latest.id === "builtin-package-manager") window.app.version = latest.version;
 }

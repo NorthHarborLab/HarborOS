@@ -1,16 +1,32 @@
-import type {
-  DesktopHostLadder,
-  LadderState,
-  LadderRuntime,
-  LadderConnection,
-  LadderEvaluation,
-  LadderRefreshSchedule,
+import {
+  createTranslator,
+  useAppFeedback,
+  useAppLoading,
+  type DesktopHostLadder,
+  type LadderState,
+  type LadderRuntime,
+  type LadderConnection,
+  type LadderEvaluation,
+  type LadderRefreshSchedule,
 } from "@harbor/desktop-sdk";
 import { computed, ref, shallowRef, onMounted, onBeforeUnmount } from "vue";
-import type { Client, Page, Point } from "./definitions/types";
+import type { Client, Page, RouteRate } from "./definitions/types";
+import { useRateHistory, type RateFeed } from "./rateHistory";
+import { sampleInterval } from "./rateWindow";
 import { applications, exits, sample } from "./telemetry";
 
-async function callJson<T>(
+const apiText = createTranslator({
+  operationFailed: {
+    "zh-CN": "操作失败，请刷新重试",
+    "en-US": "Operation failed. Refresh and try again.",
+  },
+  sudoReason: {
+    "zh-CN": "更改主机代理与网络配置",
+    "en-US": "Modify host proxy and network configuration",
+  },
+});
+
+export async function callJson<T>(
   client: Client,
   method: "GET" | "POST" | "PUT" | "DELETE",
   path: string,
@@ -63,17 +79,18 @@ function createLadderBackendApi(client: Client): DesktopHostLadder {
 
 export function useLadder(client: Client) {
   const api = createLadderBackendApi(client);
+  const feedback = useAppFeedback(client);
+  const loading = useAppLoading({ delayMs: 100 });
   const page = ref<Page>("概览"),
     state = shallowRef<LadderState>(),
     busy = ref(false),
-    error = ref(""),
-    info = ref(""),
     clock = ref(Date.now());
   const access = ref({ read: true, manage: true, network: true, inspect: true });
   const logs = ref<string[]>([]),
     connections = ref<LadderConnection[]>([]);
-  const history = new Map<string, number[]>(),
-    points = ref<Point[]>([]);
+  const history = new Map<string, number[]>();
+  const routes = shallowRef<RouteRate[]>([]);
+  const rates = useRateHistory(() => callJson<RateFeed>(client, "GET", "/traffic/history"));
   let last = performance.now(),
     timer: number,
     fetching = false,
@@ -85,44 +102,46 @@ export function useLadder(client: Client) {
   );
   const label = (id: string) => choices.value.find((x) => x.value === id)?.label ?? id;
   function failure(e: unknown) {
-    error.value = e instanceof Error ? e.message : "操作失败，请刷新重试";
+    void feedback.notifyError(e, apiText("operationFailed"));
   }
   function accept(next: LadderState) {
+    const old = state.value?.runtime;
+    const reset =
+      !old?.running || !next.runtime.running || old.activeVersion !== next.runtime.activeVersion;
+    if (reset) {
+      history.clear();
+      routes.value = [];
+    }
+    rates.receive(next.runtime, undefined, reset);
     state.value = next;
     last = performance.now();
   }
   async function reload() {
     const next = await api.state();
     accept(next);
-    error.value = "";
   }
   function update(runtime: LadderRuntime) {
     const old = state.value;
     if (!old) return;
     const now = performance.now();
-    if (
-      runtime.running &&
-      old.runtime.running &&
-      runtime.activeVersion === old.runtime.activeVersion
-    ) {
-      points.value = [
-        ...points.value,
-        sample(old.runtime, runtime, Math.max(0.1, (now - last) / 1000), history),
-      ].slice(-60);
-    } else {
-      history.clear();
-      points.value = [];
-    }
+    const live =
+      runtime.running && old.runtime.running && runtime.activeVersion === old.runtime.activeVersion
+        ? sample(old.runtime, runtime, Math.max(0.1, (now - last) / 1000), history)
+        : undefined;
+    if (!live) history.clear();
+    routes.value = live?.routes ?? [];
+    rates.receive(runtime, live, !live);
     last = now;
     state.value = {
       ...old,
       runtime: {
         ...runtime,
         apps: runtime.apps.length ? runtime.apps : old.runtime.apps,
-        delays: { ...old.runtime.delays, ...runtime.delays },
+        delays: runtime.running ? runtime.delays : {},
       },
     };
   }
+  let lastPollError = "";
   async function tick() {
     clock.value = Date.now();
     if (busy.value || fetching || disposed || !state.value) return;
@@ -135,8 +154,11 @@ export function useLadder(client: Client) {
       if (page.value === "实时连接" && access.value.inspect)
         connections.value = await api.connections();
       if (page.value === "日志" && access.value.inspect) logs.value = await api.logs();
+      lastPollError = "";
     } catch (e) {
-      failure(e);
+      const message = e instanceof Error ? e.message : String(e);
+      if (lastPollError !== message) failure(e);
+      lastPollError = message;
       connections.value = [];
       logs.value = [];
     } finally {
@@ -145,8 +167,6 @@ export function useLadder(client: Client) {
   }
   async function execute(action: () => Promise<void>) {
     if (busy.value) return false;
-    error.value = "";
-    info.value = "";
     busy.value = true;
     try {
       await action();
@@ -163,7 +183,7 @@ export function useLadder(client: Client) {
       return await action();
     } catch (e) {
       if (e && typeof e === "object" && "code" in e && e.code === "sudo_elevation_required") {
-        const result = await client.sudo.requestElevation("更改主机代理与网络配置");
+        const result = await client.sudo.requestElevation(apiText("sudoReason"));
         if (result.elevated) return action();
       }
       throw e;
@@ -179,22 +199,25 @@ export function useLadder(client: Client) {
     await reload();
   }
   onMounted(async () => {
-    await execute(async () => {
-      access.value = { read: true, manage: true, network: true, inspect: true };
-      await reload();
-    });
-    if (!disposed) timer = window.setInterval(() => void tick(), 1000);
+    await loading.withLoading(() =>
+      execute(async () => {
+        access.value = { read: true, manage: true, network: true, inspect: true };
+        await reload();
+      }),
+    );
+    if (!disposed) timer = window.setInterval(() => void tick(), sampleInterval);
   });
   onBeforeUnmount(() => {
     disposed = true;
+    rates.dispose();
     clearInterval(timer);
   });
   return {
     state,
+    feedback,
+    loading,
     page,
     busy,
-    error,
-    info,
     access,
     logs,
     connections,
@@ -202,7 +225,9 @@ export function useLadder(client: Client) {
     label,
     apps,
     remaining,
-    points,
+    points: rates.points,
+    rateNow: rates.serverNow,
+    routes,
     api,
     execute,
     control,

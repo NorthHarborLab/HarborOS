@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { nextTick, ref, useId, watch } from "vue";
-import { ChevronDown } from "lucide-vue-next";
 import MotionTransition from "@harbor/desktop-sdk/ui/MotionTransition.vue";
+import { ChevronDown } from "lucide-vue-next";
+import { nextTick, ref, useId, watch } from "vue";
 import type { MoreAction } from "../definitions/rowActions";
+import { t } from "../i18n";
 
 const props = defineProps<{
   disabled: boolean;
@@ -26,8 +27,9 @@ function select(action: MoreAction) {
 }
 function outside(event: Event) {
   const node = event.target;
-  if (node instanceof Node && !trigger.value?.contains(node) && !panel.value?.contains(node))
+  if (node instanceof Node && !trigger.value?.contains(node) && !panel.value?.contains(node)) {
     close();
+  }
 }
 function dismiss() {
   close();
@@ -78,10 +80,11 @@ async function open(last = false) {
     top: Math.max(8, Math.min(top, innerHeight - height - 8)) + "px",
   };
   await nextTick();
-  if (expanded.value)
+  if (expanded.value) {
     menu
       .querySelector<HTMLButtonElement>(last ? "button:last-child" : "button")
       ?.focus({ preventScroll: true });
+  }
 }
 watch(
   () => props.items.map((item) => item.key).join(),
@@ -120,7 +123,7 @@ watch(
     @keydown.down.prevent="open()"
     @keydown.up.prevent="open(true)"
   >
-    更多<ChevronDown :size="14" aria-hidden="true" />
+    {{ t("more") }}<ChevronDown :size="14" aria-hidden="true" />
   </button>
   <Teleport to="body">
     <MotionTransition preset="panel">
@@ -129,7 +132,7 @@ watch(
         :id="menuId"
         ref="panel"
         role="menu"
-        aria-label="更多操作"
+        :aria-label="t('moreActionsAria')"
         class="more-menu"
         :style="position"
       >
@@ -153,7 +156,7 @@ watch(
   position: fixed;
   z-index: 2000;
   display: grid;
-  width: min(148px, calc(100vw - 16px));
+  width: min(160px, calc(100vw - 16px));
   max-height: calc(100dvh - 16px);
   overflow: auto;
   padding: 4px;

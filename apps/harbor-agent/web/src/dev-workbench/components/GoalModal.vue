@@ -2,6 +2,7 @@
 import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { computed, ref, watch } from "vue";
+import { agentFeedback, tFeedback } from "../agentFeedback";
 import { goalLabels, type SessionGoal } from "../useSessionGoal";
 const props = defineProps<{
   goal: SessionGoal;
@@ -11,6 +12,13 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ cancel: [] }>();
 const { current: state, busy, automatic, issue } = props.goal;
+watch(
+  issue,
+  (val) => {
+    if (val) void agentFeedback.tip.error(val);
+  },
+  { immediate: true },
+);
 const continuous = ref(false);
 const scheduling = ref(false);
 const dispatch = ref<"remind" | "window" | "offline">("remind");
@@ -152,8 +160,10 @@ async function submit() {
     @cancel="clear ? (clear = false) : scheduling ? stopScheduling() : emit('cancel')"
   >
     <div class="dw-single-form-stack goal" data-testid="goal-panel">
-      <p v-if="issue" role="alert">
-        {{ issue }} <button class="button" type="button" @click="goal.refresh()">重新读取</button>
+      <p v-if="issue">
+        <button class="button" type="button" @click="goal.refresh()">
+          {{ tFeedback("reloadLabel") }}
+        </button>
       </p>
       <p v-else-if="!state" role="status">正在读取目标…</p>
       <template v-else>

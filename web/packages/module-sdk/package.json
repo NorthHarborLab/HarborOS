@@ -1,6 +1,6 @@
 {
   "name": "@harbor/desktop-sdk",
-  "version": "1.1.0-dev.3",
+  "version": "1.2.0",
   "description": "Harbor independent management module client, contracts and common UI",
   "bin": {
     "desktop-package": "./dist/packager.mjs"
@@ -35,6 +35,30 @@
     "./ui/query": {
       "types": "./dist/internal/ui/query/index.d.ts",
       "import": "./dist/internal/ui/query/index.js"
+    },
+    "./ui/layout": {
+      "types": "./dist/internal/ui/layout/index.d.ts",
+      "import": "./dist/internal/ui/layout/index.js"
+    },
+    "./ui/AppSidebarLayout.vue": {
+      "types": "./dist/internal/ui/layout/AppSidebarLayout.vue.d.ts",
+      "import": "./dist/internal/ui/layout/AppSidebarLayout.vue"
+    },
+    "./ui/AppTopTabsLayout.vue": {
+      "types": "./dist/internal/ui/layout/AppTopTabsLayout.vue.d.ts",
+      "import": "./dist/internal/ui/layout/AppTopTabsLayout.vue"
+    },
+    "./ui/AppSplitPaneLayout.vue": {
+      "types": "./dist/internal/ui/layout/AppSplitPaneLayout.vue.d.ts",
+      "import": "./dist/internal/ui/layout/AppSplitPaneLayout.vue"
+    },
+    "./ui/AppSinglePageLayout.vue": {
+      "types": "./dist/internal/ui/layout/AppSinglePageLayout.vue.d.ts",
+      "import": "./dist/internal/ui/layout/AppSinglePageLayout.vue"
+    },
+    "./ui/AppContextBar.vue": {
+      "types": "./dist/internal/ui/layout/AppContextBar.vue.d.ts",
+      "import": "./dist/internal/ui/layout/AppContextBar.vue"
     },
     "./ui/*.vue": {
       "types": "./dist/internal/ui/*.vue.d.ts",

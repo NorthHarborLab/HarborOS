@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useAppFeedback } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { PanelLeft, PanelRight, PanelBottom, RotateCcw } from "lucide-vue-next";
 import {
@@ -47,6 +48,14 @@ const props = defineProps<{
   settingsNote?: string;
   customSettingsModal?: boolean;
 }>();
+const feedback = useAppFeedback();
+watch(
+  props.state.persistenceError,
+  (message) => {
+    if (message) void feedback.tip.error(message);
+  },
+  { immediate: true },
+);
 const { views, layout, settings, rails, active, sizes, limits, width, height } = props.state;
 provide(
   commitHeightKey,
@@ -430,9 +439,6 @@ const rows = computed(() =>
             />
           </label>
         </div>
-        <p v-if="state.persistenceError.value" class="hw-note" role="alert">
-          {{ state.persistenceError.value }}
-        </p>
         <p v-if="settingsNote" class="hw-note">{{ settingsNote }}</p>
         <div class="hw-options">
           <div v-for="{ view, draft } in rows" :key="view.id" class="hw-setting">

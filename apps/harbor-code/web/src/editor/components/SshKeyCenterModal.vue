@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import { watch } from "vue";
+import { useAppFeedback } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { Check, Copy, KeyRound, Plus, RefreshCw, ShieldCheck } from "lucide-vue-next";
 import type { SshKeyGenerateDraft, SshKeyGenerateErrors } from "../helpers/sshKeys";
 import type { DesktopDevSshKeyItem } from "@harbor/desktop-sdk";
 import { formatShortTime } from "../helpers/gitReview";
 
+const feedback = useAppFeedback();
 const props = defineProps<{
   open: boolean;
   sshDirectory: string;
@@ -17,6 +20,14 @@ const props = defineProps<{
   draft: SshKeyGenerateDraft;
   errors: SshKeyGenerateErrors;
 }>();
+
+watch(
+  () => props.errors,
+  (errors) => {
+    const messages = Object.values(errors).filter(Boolean);
+    if (props.open && messages.length) void feedback.tip.error(messages.join("\n"));
+  },
+);
 
 const emit = defineEmits<{
   close: [];
@@ -51,8 +62,8 @@ function updateField<K extends keyof SshKeyGenerateDraft>(
   >
     <div class="dw-ssh-center-body">
       <!-- 顶部目录说明与刷新 -->
-      <div class="dw-ssh-banner">
-        <div class="dw-ssh-banner-text">
+      <div class="dw-ssh-summary">
+        <div class="dw-ssh-summary-text">
           <span class="dw-section-title">
             <ShieldCheck :size="16" />
             <span>本机 SSH 公钥清单</span>
@@ -93,14 +104,12 @@ function updateField<K extends keyof SshKeyGenerateDraft>(
               maxlength="40"
               class="dw-mono"
               :disabled="generating"
+              :aria-invalid="Boolean(errors.name)"
               :value="draft.name"
               placeholder="id_ed25519_harbor"
               data-testid="ssh-key-name-input"
               @input="updateField('name', ($event.target as HTMLInputElement).value)"
             />
-            <small v-if="errors.name" class="dw-field-error" role="alert">
-              {{ errors.name }}
-            </small>
           </label>
 
           <label class="dw-field">
@@ -109,14 +118,12 @@ function updateField<K extends keyof SshKeyGenerateDraft>(
               type="text"
               maxlength="256"
               :disabled="generating"
+              :aria-invalid="Boolean(errors.comment)"
               :value="draft.comment"
               placeholder="例如：harbor-workbench@dev-host"
               data-testid="ssh-key-comment-input"
               @input="updateField('comment', ($event.target as HTMLInputElement).value)"
             />
-            <small v-if="errors.comment" class="dw-field-error" role="alert">
-              {{ errors.comment }}
-            </small>
           </label>
 
           <div class="dw-ssh-generate-cta">

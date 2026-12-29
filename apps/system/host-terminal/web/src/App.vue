@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { operationMessage } from "./operationMessages";
-import type {
-  DesktopOpenParams,
-  DesktopRemoteHostItem,
-  DesktopRemoteHostSecretOption,
-  DesktopSudoStatus,
-  DesktopTerminalTicket,
+import {
+  AppLoadingOverlay,
+  AppPageTransition,
+  EmptyState,
+  useAppFeedback,
+  useAppLoading,
+  type DesktopOpenParams,
+  type DesktopRemoteHostItem,
+  type DesktopRemoteHostSecretOption,
+  type DesktopSudoStatus,
+  type DesktopTerminalTicket,
 } from "@harbor/desktop-sdk";
-import FeedbackToast from "@harbor/desktop-sdk/ui/FeedbackToast.vue";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
 import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
 import {
@@ -20,7 +22,6 @@ import {
   FolderOpen,
   LayoutGrid,
   Minus,
-  PanelLeftOpen,
   Plus,
   RefreshCw,
   RotateCw,
@@ -28,19 +29,15 @@ import {
   Server,
   Shield,
   ShieldCheck,
-  SquareTerminal,
   X,
 } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { useTerminalTabs } from "./useTerminalTabs";
 import { client } from "./api";
 import HostSidebar from "./components/HostSidebar.vue";
 import ProbeResultModal from "./components/ProbeResultModal.vue";
 import RemoteHostFormModal from "./components/RemoteHostFormModal.vue";
 import TerminalTabPane from "./components/TerminalTabPane.vue";
 import TofuFingerprintModal from "./components/TofuFingerprintModal.vue";
-import TerminalSftpDock from "./sftp/TerminalSftpDock.vue";
-import { SFTP_DOCK_OPEN_STORAGE_KEY } from "./sftp/definitions/constants";
 import { remoteHostOverviewColumns } from "./definitions/columns";
 import {
   ALL_HOST_GROUPS,
@@ -64,7 +61,6 @@ import {
   formatDateTime,
   formatHostEndpoint,
   formatProbeStatusLabel,
-  formatTerminalError,
   formatTerminalStatusLabel,
   isConcurrencyConflictError,
   isUserCancelledError,
@@ -87,6 +83,10 @@ import type {
   TerminalTabDescriptor,
   TofuVerificationPrompt,
 } from "./definitions/types";
+import { operationMessage } from "./operationMessages";
+import { SFTP_DOCK_OPEN_STORAGE_KEY } from "./sftp/definitions/constants";
+import TerminalSftpDock from "./sftp/TerminalSftpDock.vue";
+import { useTerminalTabs } from "./useTerminalTabs";
 
 interface TerminalPaneExposed {
   clearTerminal(): void;
@@ -94,7 +94,11 @@ interface TerminalPaneExposed {
   pasteText(text: string): boolean;
 }
 
+const SIDEBAR_COLLAPSED_STORAGE_KEY = "host-terminal.sidebar.collapsed.v1";
+
 const theme = bindModuleTheme(client);
+const feedback = useAppFeedback(client);
+const appLoading = useAppLoading({ delayMs: 100 });
 const resolvedThemeMode = ref<ResolvedThemeMode>(resolveDocumentThemeMode());
 
 const ready = ref(false);
@@ -133,14 +137,20 @@ const {
   openElevatedTab,
   closeTab,
 } = useTerminalTabs();
+
+const overviewPageKey = computed(() =>
+  activeTab.value ? "terminal-stage" : `overview:${selectedGroup.value}`,
+);
+
 const tabStrip = ref<HTMLElement>();
 watch(
   activeTabId,
   (id) => {
-    if (id)
+    if (id) {
       tabStrip.value
         ?.querySelector(".ht-tab.active")
         ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
   },
   { flush: "post" },
 );
@@ -161,17 +171,32 @@ let workspaceResizeObserver: ResizeObserver | undefined;
 
 const maxSftpDockHeight = computed(() => Math.max(220, Math.round(workspaceHeight.value * 0.62)));
 
-async function hydrateSftpDockOpen(): Promise<void> {
+async function hydratePreferences(): Promise<void> {
   try {
-    const saved = await client.storage.get<string | boolean>(SFTP_DOCK_OPEN_STORAGE_KEY);
-    if (saved?.value === false || saved?.value === "false") {
+    const [dockSaved, sidebarSaved] = await Promise.all([
+      client.storage.get<string | boolean>(SFTP_DOCK_OPEN_STORAGE_KEY),
+      client.storage.get<string | boolean>(SIDEBAR_COLLAPSED_STORAGE_KEY),
+    ]);
+    if (dockSaved?.value === false || dockSaved?.value === "false") {
       sftpDockOpen.value = false;
-    } else if (saved?.value === true || saved?.value === "true") {
+    } else if (dockSaved?.value === true || dockSaved?.value === "true") {
       sftpDockOpen.value = true;
+    }
+    if (sidebarSaved?.value === true || sidebarSaved?.value === "true") {
+      sidebarCollapsed.value = true;
+    } else if (sidebarSaved?.value === false || sidebarSaved?.value === "false") {
+      sidebarCollapsed.value = false;
     }
   } catch {
     // Keep default open state when host storage is unavailable.
   }
+}
+
+function setSidebarCollapsed(next: boolean): void {
+  sidebarCollapsed.value = next;
+  void client.storage
+    .set(SIDEBAR_COLLAPSED_STORAGE_KEY, String(next), { ttlMs: null })
+    .catch(() => undefined);
 }
 
 function setSftpDockOpen(next: boolean): void {
@@ -186,9 +211,7 @@ const hostEditorOpen = ref(false);
 const hostEditorEditing = ref(false);
 const hostEditorInitial = ref<RemoteHostFormDraft>(createEmptyRemoteHostDraft());
 const hostEditorBusy = ref(false);
-const hostEditorError = ref("");
 
-const deleteTarget = ref<DesktopRemoteHostItem | null>(null);
 const deleteBusy = ref(false);
 
 const probingHostId = ref<string | null>(null);
@@ -197,10 +220,6 @@ const probeSnapshot = ref<ProbeSnapshotDialogState | null>(null);
 const tofuPrompt = ref<TofuVerificationPrompt | null>(null);
 const tofuBusy = ref(false);
 
-// Toast notification
-const toast = ref<{ id: number; type: "success" | "error"; message: string } | undefined>();
-let toastSeq = 0;
-let toastTimer: number | undefined;
 let sudoTicker: number | undefined;
 let stopPermissions: (() => void) | undefined;
 let stopThemeWatch: (() => void) | undefined;
@@ -208,12 +227,16 @@ let stopWindowOpened: (() => void) | undefined;
 let rootThemeObserver: MutationObserver | undefined;
 const pendingIntents: HostTerminalInboundIntent[] = [];
 
-function notify(message: string, kind: "success" | "error" = "success"): void {
-  toast.value = { id: ++toastSeq, type: kind, message };
-  if (toastTimer !== undefined) window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => {
-    toast.value = undefined;
-  }, 4000);
+function notify(message: string, kind: "success" | "error" | "warning" | "info" = "success"): void {
+  if (kind === "error") {
+    void feedback.tip.error(message);
+  } else if (kind === "warning") {
+    void feedback.tip.warning(message);
+  } else if (kind === "info") {
+    void feedback.tip.info(message);
+  } else {
+    void feedback.tip.success(message);
+  }
 }
 
 const sudoRemainingSeconds = computed(() =>
@@ -299,12 +322,15 @@ const [OverviewGrid, gridApi] = useVbenVxeGrid<DesktopRemoteHostItem>({
       response: { list: "result" },
       ajax: {
         query: async () => {
+          if (!canRead.value) {
+            return { page: { total: 0 }, result: [] };
+          }
           try {
             if (!catalogLoaded) await fetchRemoteHostCatalog();
             const filtered = filteredHosts.value;
             return { page: { total: filtered.length }, result: filtered };
           } catch (error) {
-            notify(formatTerminalError(error, "加载远程 Linux 主机总览表失败"), "error");
+            await feedback.notifyError(error, operationMessage("loadOverviewFailed"));
             return { page: { total: 0 }, result: [] };
           }
         },
@@ -405,15 +431,17 @@ async function loadSecretOptionsQuietly(): Promise<void> {
 
 async function refreshAllCatalogs(): Promise<void> {
   try {
-    await refreshSudoStatus();
-    await refreshHostViews();
+    await appLoading.withLoading(async () => {
+      await refreshSudoStatus();
+      await refreshHostViews();
+    }, operationMessage("loadingHosts"));
   } catch (error) {
-    notify(formatTerminalError(error, "刷新主机资产目录失败"), "error");
+    await feedback.notifyError(error, operationMessage("refreshHostsFailed"));
   }
 }
 
 watch(
-  [selectedGroup, overviewSearch],
+  overviewSearch,
   () => {
     if (gridApi.isMounted && !loadingCatalog.value) void gridApi.reload();
   },
@@ -429,7 +457,7 @@ async function handleRevokeSudo(): Promise<void> {
     for (const tab of tabs.value.filter((item) => item.kind === "local-sudo")) closeTab(tab.id);
     notify(operationMessage("dropped"));
   } catch (error) {
-    notify(formatTerminalError(error, "退出 Sudo 提权失败"), "error");
+    await feedback.notifyError(error, operationMessage("revokeSudoFailed"));
   } finally {
     sudoBusy.value = false;
   }
@@ -444,8 +472,9 @@ async function elevateLocalSession(): Promise<void> {
     !canConnect.value ||
     !allowSudo.value ||
     !hostAgentConnected.value
-  )
+  ) {
     return;
+  }
   sudoBusy.value = true;
   try {
     if (!isSudoElevated.value) {
@@ -462,7 +491,9 @@ async function elevateLocalSession(): Promise<void> {
     }
     openElevatedTab(source.id);
   } catch (error) {
-    if (!isUserCancelledError(error)) notify(formatTerminalError(error, "本机提权失败"), "error");
+    if (!isUserCancelledError(error)) {
+      await feedback.notifyError(error, operationMessage("elevateFailed"));
+    }
   } finally {
     sudoBusy.value = false;
   }
@@ -493,7 +524,7 @@ async function applyInboundIntent(
       }
       if (canConnect.value) {
         const existingTab = tabs.value.find(
-          (item) => item.kind === "remote-ssh" && item.remoteHostId === matched!.id,
+          (item) => item.kind === "remote-ssh" && item.remoteHostId === matched.id,
         );
         if (existingTab) {
           activeTabId.value = existingTab.id;
@@ -520,7 +551,7 @@ async function applyInboundIntent(
       setSftpDockOpen(true);
     } else if (intent.localPath) {
       setSftpDockOpen(true);
-      notify(operationMessage("located", intent.localPath));
+      notify(operationMessage("located", intent.localPath), "info");
     }
     return;
   }
@@ -618,14 +649,14 @@ async function copyActiveSelection(): Promise<void> {
   if (!activeTabId.value) return;
   const selected = paneRefs.get(activeTabId.value)?.getSelectedText() ?? "";
   if (!selected) {
-    notify(operationMessage("selectFirst"), "error");
+    notify(operationMessage("selectFirst"), "warning");
     return;
   }
   try {
     await client.clipboard.writeText(selected);
     notify(operationMessage("copied"));
   } catch (error) {
-    notify(formatTerminalError(error, "无法写入系统剪贴板"), "error");
+    await feedback.notifyError(error, operationMessage("clipboardWriteFailed"));
   }
 }
 
@@ -636,15 +667,15 @@ async function pasteToActiveTerminal(): Promise<void> {
   try {
     const text = await client.clipboard.readText();
     if (!text) {
-      notify(operationMessage("emptyClipboard"), "error");
+      notify(operationMessage("emptyClipboard"), "warning");
       return;
     }
     const ok = pane.pasteText(text);
     if (!ok) {
-      notify(operationMessage("notReady"), "error");
+      notify(operationMessage("notReady"), "warning");
     }
   } catch (error) {
-    notify(formatTerminalError(error, "无法读取系统剪贴板，请使用 Ctrl+Shift+V"), "error");
+    await feedback.notifyError(error, operationMessage("clipboardReadFailed"));
   }
 }
 
@@ -653,7 +684,6 @@ async function openCreateRemoteHostModal(): Promise<void> {
   if (!canManageRemote.value) return;
   await loadSecretOptionsQuietly();
   hostEditorEditing.value = false;
-  hostEditorError.value = "";
   const firstRef = secretOptions.value[0]?.reference ?? "";
   hostEditorInitial.value = createEmptyRemoteHostDraft(firstRef);
   hostEditorOpen.value = true;
@@ -663,7 +693,6 @@ async function openEditRemoteHostModal(host: DesktopRemoteHostItem): Promise<voi
   if (!canManageRemote.value) return;
   await loadSecretOptionsQuietly();
   hostEditorEditing.value = true;
-  hostEditorError.value = "";
   hostEditorInitial.value = draftFromRemoteHost(host);
   hostEditorOpen.value = true;
 }
@@ -671,7 +700,6 @@ async function openEditRemoteHostModal(host: DesktopRemoteHostItem): Promise<voi
 async function handleSubmitRemoteHost(draft: RemoteHostFormDraft): Promise<void> {
   if (hostEditorBusy.value) return;
   hostEditorBusy.value = true;
-  hostEditorError.value = "";
   try {
     if (hostEditorEditing.value && draft.id) {
       const updated = await client.hostTerminal.updateRemoteHost(
@@ -686,8 +714,7 @@ async function handleSubmitRemoteHost(draft: RemoteHostFormDraft): Promise<void>
     hostEditorOpen.value = false;
     await refreshHostViews();
   } catch (error) {
-    const msg = formatTerminalError(error, "保存远程 Linux 主机档案失败");
-    hostEditorError.value = msg;
+    await feedback.notifyError(error, operationMessage("saveHostFailed"));
     if (isConcurrencyConflictError(error)) {
       await refreshHostViews();
     }
@@ -696,29 +723,46 @@ async function handleSubmitRemoteHost(draft: RemoteHostFormDraft): Promise<void>
   }
 }
 
-function requestDeleteRemoteHost(host: DesktopRemoteHostItem): void {
+async function requestDeleteRemoteHost(host: DesktopRemoteHostItem): Promise<void> {
   if (!canManageRemote.value || deleteBusy.value) return;
-  deleteTarget.value = host;
-}
+  const decision = await feedback.message.confirm({
+    type: "warning",
+    title: operationMessage("deleteHostTitle"),
+    content: operationMessage("deleteHostPrompt", host.name, formatHostEndpoint(host)),
+    buttons: [
+      {
+        id: "cancel",
+        label: operationMessage("cancelAction"),
+        variant: "secondary",
+        autofocus: true,
+      },
+      {
+        id: "confirm",
+        label: operationMessage("deleteHostAction"),
+        variant: "danger",
+      },
+    ],
+  });
+  if (decision.buttonId !== "confirm") return;
 
-async function confirmDeleteRemoteHost(): Promise<void> {
-  const target = deleteTarget.value;
-  if (!target || deleteBusy.value) return;
   deleteBusy.value = true;
   try {
-    await client.hostTerminal.deleteRemoteHost(target.id, target.version);
-    notify(operationMessage("deleted", target.name));
-    deleteTarget.value = null;
+    await client.hostTerminal.deleteRemoteHost(host.id, host.version);
+    notify(operationMessage("deleted", host.name));
     await refreshHostViews();
   } catch (error) {
-    notify(formatTerminalError(error, "删除远程主机档案失败"), "error");
+    await feedback.notifyError(error, operationMessage("deleteHostFailed"));
     if (isConcurrencyConflictError(error)) {
-      deleteTarget.value = null;
       await refreshHostViews();
     }
   } finally {
     deleteBusy.value = false;
   }
+}
+
+async function showCachedHosts(): Promise<void> {
+  // 首屏预取和分组切换共用主机目录，挂载时不重复请求或重试失败的预取。
+  if (catalogLoaded) await gridApi.query();
 }
 
 async function refreshHostViews(): Promise<void> {
@@ -727,6 +771,8 @@ async function refreshHostViews(): Promise<void> {
     await gridApi.query();
   } else {
     await fetchRemoteHostCatalog();
+    // 恢复读取权限时，表格可能在目录请求期间才挂载。
+    if (gridApi.isMounted) await showCachedHosts();
   }
 }
 
@@ -745,11 +791,11 @@ async function handleProbeRemoteHost(host: DesktopRemoteHostItem): Promise<void>
     }
 
     probeSnapshot.value = { host: latestHost, result: probe };
-    if (probe.authenticated) {
+    if (probe.authenticated || probe.trustedHostKey) {
       notify(operationMessage("verified", latestHost.name));
     }
   } catch (error) {
-    notify(formatTerminalError(error, `探测主机「${host.name}」失败`), "error");
+    await feedback.notifyError(error, operationMessage("probeHostFailed", host.name));
   } finally {
     probingHostId.value = null;
   }
@@ -780,7 +826,7 @@ async function handleTerminalUntrustedHostKey(payload: {
         mismatch ||
         Boolean(probe.pinnedFingerprint && probe.pinnedFingerprint !== probe.serverFingerprint);
     } catch {
-      // Keep error message shown inline in terminal tab if probe also cannot scan key.
+      // Keep session action card shown in terminal tab if probe also cannot scan key.
     }
   }
 
@@ -802,7 +848,6 @@ async function handleConfirmTofuTrust(prompt: TofuVerificationPrompt): Promise<v
   if (tofuBusy.value) return;
   tofuBusy.value = true;
   try {
-    // If replacing an existing mismatched fingerprint, update the host record first.
     if (prompt.mismatch && canManageRemote.value) {
       await client.hostTerminal.updateRemoteHost(prompt.host.id, {
         name: prompt.host.name,
@@ -828,7 +873,6 @@ async function handleConfirmTofuTrust(prompt: TofuVerificationPrompt): Promise<v
       return;
     }
 
-    // Probe source: re-probe with trustFingerprint to atomically verify & bind in DB
     const verifiedProbe = await client.hostTerminal.probeRemoteHost(prompt.host.id, {
       trustFingerprint: prompt.serverFingerprint,
     });
@@ -841,7 +885,7 @@ async function handleConfirmTofuTrust(prompt: TofuVerificationPrompt): Promise<v
       notify(operationMessage("trusted", updatedHost.name));
     }
   } catch (error) {
-    notify(formatTerminalError(error, "绑定并核验主机公钥指纹失败"), "error");
+    await feedback.notifyError(error, operationMessage("bindFingerprintFailed"));
   } finally {
     tofuBusy.value = false;
   }
@@ -924,41 +968,43 @@ onMounted(async () => {
   });
 
   try {
-    const context = await client.ready();
-    theme.initialize(context);
-    resolvedThemeMode.value = context.theme === "dark" ? "dark" : "light";
-    await Promise.all([refreshPermissions(), refreshSudoStatus(), hydrateSftpDockOpen()]);
+    await appLoading.withLoading(async () => {
+      const context = await client.ready();
+      theme.initialize(context);
+      resolvedThemeMode.value = context.theme === "dark" ? "dark" : "light";
+      await Promise.all([refreshPermissions(), refreshSudoStatus(), hydratePreferences()]);
 
-    if (canRead.value) {
-      ready.value = true;
-      await nextTick();
-      if (workspaceShellRef.value) {
-        workspaceHeight.value = workspaceShellRef.value.clientHeight || 640;
-        workspaceResizeObserver = new ResizeObserver((entries) => {
-          const height = entries[0]?.contentRect.height ?? 0;
-          if (height > 0) workspaceHeight.value = height;
+      if (canRead.value) {
+        await fetchRemoteHostCatalog().catch(async (err) => {
+          await feedback.notifyError(err, operationMessage("loadOverviewFailed"));
         });
-        workspaceResizeObserver.observe(workspaceShellRef.value);
-      }
-      if (gridApi.isMounted) {
-        await gridApi.reload();
-      }
+        ready.value = true;
+        await nextTick();
+        if (workspaceShellRef.value) {
+          workspaceHeight.value = workspaceShellRef.value.clientHeight || 640;
+          workspaceResizeObserver = new ResizeObserver((entries) => {
+            const height = entries[0]?.contentRect.height ?? 0;
+            if (height > 0) workspaceHeight.value = height;
+          });
+          workspaceResizeObserver.observe(workspaceShellRef.value);
+        }
 
-      const initialIntent = parseHostTerminalIntent(context.params);
-      const queuedIntents: HostTerminalInboundIntent[] = [];
-      if (initialIntent) queuedIntents.push(initialIntent);
-      queuedIntents.push(...pendingIntents.splice(0, pendingIntents.length));
+        const initialIntent = parseHostTerminalIntent(context.params);
+        const queuedIntents: HostTerminalInboundIntent[] = [];
+        if (initialIntent) queuedIntents.push(initialIntent);
+        queuedIntents.push(...pendingIntents.splice(0, pendingIntents.length));
 
-      for (const intent of queuedIntents) {
-        await applyInboundIntent(intent, false);
+        for (const intent of queuedIntents) {
+          await applyInboundIntent(intent, false);
+        }
+      } else {
+        pendingIntents.length = 0;
+        ready.value = true;
       }
-    } else {
-      pendingIntents.length = 0;
-      ready.value = true;
-    }
+    }, operationMessage("loadingWorkspace"));
   } catch (error) {
     ready.value = true;
-    notify(formatTerminalError(error, "连接 Harbor 桌面宿主失败"), "error");
+    await feedback.notifyError(error, operationMessage("desktopConnectFailed"));
   }
 });
 
@@ -969,7 +1015,7 @@ onBeforeUnmount(() => {
   workspaceResizeObserver?.disconnect();
   rootThemeObserver?.disconnect();
   if (sudoTicker !== undefined) window.clearInterval(sudoTicker);
-  if (toastTimer !== undefined) window.clearTimeout(toastTimer);
+  appLoading.reset();
   paneRefs.clear();
   theme.stop();
   client.destroy();
@@ -978,19 +1024,18 @@ onBeforeUnmount(() => {
 
 <template>
   <main class="ht-app" data-testid="host-terminal-app">
-    <FeedbackToast :notice="toast" @dismiss="toast = undefined" />
-
     <template v-if="ready && canRead">
       <div class="ht-body">
         <HostSidebar
-          v-show="!sidebarCollapsed"
+          :collapsed="sidebarCollapsed"
           :overview="!activeTab"
           :hosts="remoteHosts"
           :active-host-id="activeTab?.remoteHostId"
           :can-connect="canConnect"
           :can-manage-remote="canManageRemote"
           v-model:selected-group="selectedGroup"
-          @collapse="sidebarCollapsed = true"
+          @update:collapsed="setSidebarCollapsed"
+          @select-overview="activeTabId = null"
           @open-local-user="openLocalUserTab(localUsername, localHomePath)"
           @connect-remote="openRemoteHostTab"
           @open-remote-files="handleOpenRemoteFilesForHost"
@@ -999,25 +1044,6 @@ onBeforeUnmount(() => {
 
         <section ref="stage" class="ht-main-stage">
           <header class="ht-strip" aria-label="Harbor Terminal">
-            <template v-if="sidebarCollapsed">
-              <button
-                type="button"
-                class="ht-icon"
-                aria-label="展开侧栏"
-                @click="sidebarCollapsed = false"
-              >
-                <PanelLeftOpen :size="16" />
-              </button>
-              <button
-                type="button"
-                class="ht-icon"
-                aria-label="本机终端"
-                :disabled="!canConnect"
-                @click="openLocalUserTab(localUsername, localHomePath)"
-              >
-                <SquareTerminal :size="16" />
-              </button>
-            </template>
             <button
               type="button"
               class="ht-overview-tab"
@@ -1057,6 +1083,7 @@ onBeforeUnmount(() => {
               </div>
             </div>
           </header>
+
           <div
             ref="workspaceShellRef"
             :inert="!activeTab"
@@ -1182,7 +1209,6 @@ onBeforeUnmount(() => {
               :permission-nonce="sftpPermissionNonce"
               :max-dock-height="maxSftpDockHeight"
               @update:open="setSftpDockOpen"
-              @notify="notify"
               @probe-fingerprint="handleProbeFingerprintById"
             />
             <footer v-if="activeTab" class="ht-footer ht-num">
@@ -1215,140 +1241,145 @@ onBeforeUnmount(() => {
             </footer>
           </div>
 
-          <div
+          <AppPageTransition
             v-show="!activeTab"
-            class="ht-overview-shell"
-            data-testid="remote-hosts-overview-view"
+            class="ht-overview-transition"
+            :page-key="overviewPageKey"
+            direction="vertical"
           >
-            <div class="ht-toolbar">
-              <label class="ht-search-form">
-                <Search :size="16" />
-                <input
-                  v-model="overviewSearch"
-                  type="search"
-                  placeholder="搜索主机名、地址或用户名"
-                  aria-label="搜索远程主机"
-                  data-testid="overview-host-search"
-                />
-              </label>
-              <span class="ht-spacer" />
-              <button
-                type="button"
-                class="ht-icon"
-                aria-label="刷新主机"
-                :disabled="loadingCatalog"
-                @click="refreshAllCatalogs"
-              >
-                <RefreshCw :size="16" />
-              </button>
-              <button
-                v-if="canManageRemote"
-                type="button"
-                class="button primary"
-                data-testid="overview-add-remote-host"
-                @click="openCreateRemoteHostModal"
-              >
-                <Plus :size="16" />新增主机
-              </button>
-            </div>
-
-            <div class="ht-grid-wrap">
-              <OverviewGrid>
-                <template #host="{ row }">
-                  <button
-                    type="button"
-                    class="ht-host"
-                    :aria-description="hostTooltip(row)"
-                    :disabled="!canConnect"
-                    @click="openRemoteHostTab(row)"
-                  >
-                    <Server :size="16" /><span class="ht-ellipsis">{{ row.name }}</span>
-                  </button>
-                </template>
-                <template #endpoint="{ row }">
-                  <span class="ht-mono">
-                    {{ compactGrid ? formatHostEndpoint(row) : row.host + ":" + row.port }}
-                  </span>
-                </template>
-                <template #username="{ row }"
-                  ><span>{{ row.username }}</span></template
+            <div class="ht-overview-shell" data-testid="remote-hosts-overview-view">
+              <div class="ht-toolbar">
+                <label class="ht-search-form">
+                  <Search :size="16" />
+                  <input
+                    v-model="overviewSearch"
+                    type="search"
+                    placeholder="搜索主机名、地址或用户名"
+                    aria-label="搜索远程主机"
+                    data-testid="overview-host-search"
+                  />
+                </label>
+                <span class="ht-spacer" />
+                <button
+                  type="button"
+                  class="ht-icon"
+                  aria-label="刷新主机"
+                  :disabled="loadingCatalog"
+                  @click="refreshAllCatalogs"
                 >
-                <template #osSummary="{ row }">
-                  <span>{{ row.lastOsSummary?.split(" · ")[0] || "—" }}</span>
-                </template>
-                <template #fingerprint="{ row }">
-                  <span class="ht-fingerprint">
-                    <CircleCheck
-                      v-if="row.pinnedFingerprint"
-                      class="ht-trusted"
-                      :size="16"
-                    /><CircleHelp class="ht-unverified" v-else :size="16" />
-                    {{ row.pinnedFingerprint ? "已信任" : "待核验" }}
-                  </span>
-                </template>
-                <template #actions="{ row }">
-                  <div class="table-row-actions">
+                  <RefreshCw :size="16" />
+                </button>
+                <button
+                  v-if="canManageRemote"
+                  type="button"
+                  class="button primary"
+                  data-testid="overview-add-remote-host"
+                  @click="openCreateRemoteHostModal"
+                >
+                  <Plus :size="16" />新增主机
+                </button>
+              </div>
+
+              <div class="ht-grid-wrap">
+                <OverviewGrid @vue:mounted="showCachedHosts">
+                  <template #host="{ row }">
                     <button
                       type="button"
-                      class="table-row-action"
+                      class="ht-host"
+                      :aria-description="hostTooltip(row)"
                       :disabled="!canConnect"
                       @click="openRemoteHostTab(row)"
                     >
-                      连接
+                      <Server :size="16" /><span class="ht-ellipsis">{{ row.name }}</span>
                     </button>
-                    <button
-                      type="button"
-                      class="table-row-action"
-                      @click="handleOpenRemoteFilesForHost(row)"
-                    >
-                      文件传输
-                    </button>
-                    <button
-                      type="button"
-                      class="table-row-action"
-                      :disabled="!canConnect || probingHostId === row.id"
-                      @click="handleProbeRemoteHost(row)"
-                    >
-                      {{ probingHostId === row.id ? "探测中…" : "探测" }}
-                    </button>
-                    <button
-                      v-if="canManageRemote"
-                      type="button"
-                      class="table-row-action"
-                      @click="openEditRemoteHostModal(row)"
-                    >
-                      编辑
-                    </button>
-                    <button
-                      v-if="canManageRemote"
-                      type="button"
-                      class="table-row-action"
-                      data-danger="true"
-                      @click="requestDeleteRemoteHost(row)"
-                    >
-                      删除
-                    </button>
-                  </div>
-                </template>
-              </OverviewGrid>
+                  </template>
+                  <template #endpoint="{ row }">
+                    <span class="ht-mono">
+                      {{ compactGrid ? formatHostEndpoint(row) : row.host + ":" + row.port }}
+                    </span>
+                  </template>
+                  <template #username="{ row }"
+                    ><span>{{ row.username }}</span></template
+                  >
+                  <template #osSummary="{ row }">
+                    <span>{{ row.lastOsSummary?.split(" · ")[0] || "—" }}</span>
+                  </template>
+                  <template #fingerprint="{ row }">
+                    <span class="ht-fingerprint">
+                      <CircleCheck
+                        v-if="row.pinnedFingerprint"
+                        class="ht-trusted"
+                        :size="16"
+                      /><CircleHelp class="ht-unverified" v-else :size="16" />
+                      {{ row.pinnedFingerprint ? "已信任" : "待核验" }}
+                    </span>
+                  </template>
+                  <template #actions="{ row }">
+                    <div class="table-row-actions">
+                      <button
+                        type="button"
+                        class="table-row-action"
+                        :disabled="!canConnect"
+                        @click="openRemoteHostTab(row)"
+                      >
+                        连接
+                      </button>
+                      <button
+                        type="button"
+                        class="table-row-action"
+                        @click="handleOpenRemoteFilesForHost(row)"
+                      >
+                        文件传输
+                      </button>
+                      <button
+                        type="button"
+                        class="table-row-action"
+                        :disabled="!canConnect || probingHostId === row.id"
+                        @click="handleProbeRemoteHost(row)"
+                      >
+                        {{ probingHostId === row.id ? "探测中…" : "探测" }}
+                      </button>
+                      <button
+                        v-if="canManageRemote"
+                        type="button"
+                        class="table-row-action"
+                        @click="openEditRemoteHostModal(row)"
+                      >
+                        编辑
+                      </button>
+                      <button
+                        v-if="canManageRemote"
+                        type="button"
+                        class="table-row-action"
+                        data-danger="true"
+                        @click="requestDeleteRemoteHost(row)"
+                      >
+                        删除
+                      </button>
+                    </div>
+                  </template>
+                </OverviewGrid>
+              </div>
+              <footer class="ht-footer ht-num">
+                <span>共 {{ filteredHosts.length }} 台主机</span>
+                <span class="ht-spacer" />
+                <span>{{ tabs.length }} 个会话</span>
+              </footer>
             </div>
-            <footer class="ht-footer ht-num">
-              <span>共 {{ filteredHosts.length }} 台主机</span>
-              <span class="ht-spacer" />
-              <span>{{ tabs.length }} 个会话</span>
-            </footer>
-          </div>
+          </AppPageTransition>
         </section>
       </div>
     </template>
 
-    <section v-else class="ht-empty-screen" role="status">
-      {{
-        ready
-          ? "当前账号没有宿主机终端与远程主机查看权限 (host.terminal/read)"
-          : "正在连接 Harbor 桌面工作台…"
-      }}
+    <section v-else-if="ready && !canRead" class="ht-empty-screen">
+      <EmptyState
+        icon="lucide:shield-off"
+        :title="operationMessage('readDeniedTitle')"
+        :description="operationMessage('readDeniedDesc')"
+      />
     </section>
+
+    <AppLoadingOverlay :visible="appLoading.visible.value" :text="appLoading.text.value" />
 
     <RemoteHostFormModal
       :open="hostEditorOpen"
@@ -1357,7 +1388,6 @@ onBeforeUnmount(() => {
       :initial="hostEditorInitial"
       :secret-options="secretOptions"
       :existing-groups="existingGroups"
-      :server-error="hostEditorError"
       @cancel="hostEditorOpen = false"
       @refresh-secrets="loadSecretOptionsQuietly"
       @submit="handleSubmitRemoteHost"
@@ -1377,30 +1407,5 @@ onBeforeUnmount(() => {
       @close="probeSnapshot = null"
       @open-terminal="handleOpenTerminalFromProbe"
     />
-
-    <FormModal
-      class="ht-compact-modal"
-      :open="Boolean(deleteTarget)"
-      :busy="deleteBusy"
-      title="删除受控远程 Linux 主机"
-      confirm-text="确认删除"
-      :show-reset="false"
-      :maximizable="false"
-      busy-text="正在删除…"
-      @cancel="deleteTarget = null"
-      @confirm="confirmDeleteRemoteHost"
-    >
-      <div v-if="deleteTarget" class="ht-modal-stack">
-        <p class="ht-confirm-lead">
-          确定要删除远程主机档案 <strong>{{ deleteTarget.name }}</strong> （<code
-            class="ht-inline-code"
-            >{{ formatHostEndpoint(deleteTarget) }}</code
-          >）吗？
-        </p>
-        <p class="ht-confirm-desc">
-          删除主机连接档案不会删除密钥库中的底层凭据记录，但已关联的钉扎公钥指纹记录将被一并移除。
-        </p>
-      </div>
-    </FormModal>
   </main>
 </template>

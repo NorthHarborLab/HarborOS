@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
 import { Link2, Inbox } from "lucide-vue-next";
-import { client, request, useLibrary, type Asset } from "./library";
+import { client, feedback, request, useLibrary, type Asset } from "./library";
 
 type Link = { id: string; source: string; key: string | null; backup: boolean; expires: number };
 type Incoming = {
@@ -24,7 +24,6 @@ const code = ref(false);
 const backup = ref(false);
 const incoming = computed(() => data.value?.inbox.find((item) => item.id === previewing.value));
 const result = ref<{ url: string; code: string }>();
-const problem = ref("");
 const folders = computed(() => lib.sources.filter((s) => data.value?.folders.includes(s.id)));
 const allowed = computed(
   () =>
@@ -45,13 +44,14 @@ onBeforeUnmount(clear);
 async function run(action: () => Promise<void>) {
   if (busy.value) return;
   busy.value = true;
-  problem.value = "";
   try {
     await action();
   } catch {
-    problem.value = t(
-      "请求未完成，请检查目录授权、有效期或保存位置。",
-      "Request failed. Check folder access, expiry or destination.",
+    void feedback.tip.error(
+      t(
+        "请求未完成，请检查目录授权、有效期或保存位置。",
+        "Request failed. Check folder access, expiry or destination.",
+      ),
     );
   } finally {
     busy.value = false;
@@ -301,7 +301,6 @@ function handle(save: boolean) {
             </template>
           </template>
         </template>
-        <p role="alert" v-if="problem" class="danger">{{ problem }}</p>
         <footer>
           <button type="button" :disabled="busy" @click="dialog?.close()">
             {{ t("关闭", "Close") }}

@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import { t } from "../i18n";
+import { feedback } from "../desktop";
 import type {
   DesktopHostDockerSaveStackInput,
   DesktopHostDockerStackDetail,
 } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { AlertTriangle, FileCode2, RefreshCw } from "lucide-vue-next";
+import { FileCode2, RefreshCw } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { DEFAULT_COMPOSE_TEMPLATE } from "../definitions/constants";
 import {
   detectStackOptimisticConflict,
-  errorMessage,
   formatDateTime,
   validateStackNameInput,
   type StackVersionSnapshot,
@@ -36,7 +36,6 @@ const stackName = ref("");
 const composeContent = ref(DEFAULT_COMPOSE_TEMPLATE);
 const envContent = ref("");
 const deployAfterSave = ref(false);
-const validationError = ref<string | null>(null);
 
 // Optimistic concurrency snapshot & conflict state
 const baselineSnapshot = ref<StackVersionSnapshot | null>(null);
@@ -45,7 +44,6 @@ const checkingVersion = ref(false);
 
 function captureInitialState(): void {
   editorTab.value = "compose";
-  validationError.value = null;
   conflictRemote.value = null;
   deployAfterSave.value = props.mode === "create" && !props.initialDetail;
 
@@ -103,7 +101,6 @@ function adoptConflictRemote(): void {
     envContent: latest.envContent,
   };
   conflictRemote.value = null;
-  validationError.value = null;
 }
 
 function emitSaveNow(): void {
@@ -123,16 +120,15 @@ async function handleSubmit(): Promise<void> {
     emit("cancel");
     return;
   }
-  validationError.value = null;
 
   const nameErr = validateStackNameInput(stackName.value);
   if (nameErr) {
-    validationError.value = nameErr;
+    await feedback.tip.warning(nameErr);
     return;
   }
   if (!composeContent.value.trim()) {
-    validationError.value = t("compose.yaml 编排内容不能为空");
     editorTab.value = "compose";
+    await feedback.tip.warning(t("compose.yaml 编排内容不能为空"));
     return;
   }
 
@@ -148,10 +144,11 @@ async function handleSubmit(): Promise<void> {
       });
       if (hasConflict) {
         conflictRemote.value = latest;
+        await feedback.tip.warning(`${t("检测到并发版本变更：")} ${latest.composeFile}`);
         return;
       }
     } catch (error) {
-      validationError.value = errorMessage(error, t("校验远程 Compose 编排版本失败"));
+      await feedback.notifyError(error, t("校验远程 Compose 编排版本失败"));
       return;
     } finally {
       checkingVersion.value = false;
@@ -196,29 +193,19 @@ async function handleSubmit(): Promise<void> {
     <div v-if="loading" class="hd-empty-state">{{ t("正在读取受控 Compose 编排文件…") }}</div>
 
     <div v-else class="hd-editor-shell">
-      <div v-if="validationError" class="hd-alert danger" role="alert">
-        <AlertTriangle :size="16" />
-        <span>{{ validationError }}</span>
-      </div>
-
-      <div v-if="conflictRemote" class="hd-alert warning" role="alert">
-        <AlertTriangle :size="16" />
-        <div style="flex: 1; display: flex; flex-direction: column; gap: 6px">
-          <span>
-            <strong>{{ t("检测到并发版本变更：") }}</strong
-            >{{ t("磁盘上的") }}
-            <code class="hd-inline-code">{{ conflictRemote.composeFile }}</code>
-            {{ t("已在") }}
-            {{ formatDateTime(conflictRemote.updatedAt) }}
-            {{ t("被其他会话更新。您可以加载最新内容后再编辑，或点击底部「确认覆盖保存」。") }}
-          </span>
-          <div>
-            <button type="button" class="button" @click="adoptConflictRemote">
-              <RefreshCw :size="14" />
-              {{ t("加载最新远程内容") }}
-            </button>
-          </div>
-        </div>
+      <div v-if="conflictRemote" class="hd-conflict-card">
+        <span>
+          <strong>{{ t("检测到并发版本变更：") }}</strong>
+          {{ t("磁盘上的") }}
+          <code class="hd-inline-code">{{ conflictRemote.composeFile }}</code>
+          {{ t("已在") }}
+          {{ formatDateTime(conflictRemote.updatedAt) }}
+          {{ t("被其他会话更新。您可以加载最新内容后再编辑，或点击底部「确认覆盖保存」。") }}
+        </span>
+        <button type="button" class="button" @click="adoptConflictRemote">
+          <RefreshCw :size="14" />
+          {{ t("加载最新远程内容") }}
+        </button>
       </div>
 
       <div v-if="mode === 'create'" class="field">

@@ -3,8 +3,12 @@ import { operationMessage } from "../operationMessages";
 import { desktopLocale } from "@harbor/desktop-sdk";
 import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
 import {
+  AppLoadingOverlay,
+  AppPageTransition,
   copyTextToClipboard,
   createDesktopClient,
+  useAppFeedback,
+  useAppLoading,
   type DesktopBucketAccessSummary,
   type DesktopBucketEntry,
   type DesktopBucketSummary,
@@ -24,7 +28,6 @@ import {
   type DesktopSudoStatus,
   type DesktopWriteLocalFileContentInput,
 } from "@harbor/desktop-sdk";
-import FeedbackToast from "@harbor/desktop-sdk/ui/FeedbackToast.vue";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { useVbenVxeGrid, TableRowMore, TableRowMoreItem } from "@harbor/desktop-sdk/ui/grid";
 import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
@@ -135,6 +138,8 @@ import {
 
 const client = createDesktopClient();
 const theme = bindModuleTheme(client);
+const feedback = useAppFeedback(client);
+const workspaceLoading = useAppLoading({ delayMs: 100 });
 
 const ready = ref(false);
 const busy = ref(false);
@@ -146,6 +151,11 @@ const libraryView = ref<InstanceType<typeof FileLibrary>>();
 const libraries = ref<Library[]>([]);
 const selectedLibrary = ref<Library>();
 const inLibrary = computed(() => activePanel.value === "library" && !!selectedLibrary.value);
+const activePanelKey = computed(() =>
+  inLibrary.value && selectedLibrary.value
+    ? `library:${selectedLibrary.value.key}`
+    : activePanel.value,
+);
 let libraryRevision = 0;
 let libraryTimer: number | undefined;
 const viewMode = ref<"list" | "grid">("list");
@@ -232,8 +242,15 @@ const clipboard = ref<{
   entries: DesktopLocalFileEntry[];
 } | null>(null);
 const sidebarWidth = ref(248);
+const sidebarCollapsed = ref(false);
 let dragStartX = 0;
 let dragStartWidth = 248;
+
+function toggleSidebarCollapse(): void {
+  const next = !sidebarCollapsed.value;
+  sidebarCollapsed.value = next;
+  void client.storage.set("sidebar-collapsed:v1", next, { ttlMs: null }).catch(() => undefined);
+}
 
 const perms = reactive({
   read: false,
@@ -262,21 +279,22 @@ const mountedBuckets = computed(() => {
     .filter((item): item is DesktopBucketSummary => Boolean(item));
 });
 
-const toast = ref<{ id: number; type: "success" | "error"; message: string } | undefined>();
-let toastSeq = 0;
-let toastTimer: number | undefined;
 let stopWindowOpened: (() => void) | undefined;
 let stopVisibility: (() => void) | undefined;
 let stopNavigation: (() => void) | undefined;
 let prefetchedDirectoryList: DesktopLocalFileList | null = null;
 let pendingRevealPath: string | null = null;
 
-function notify(message: string, kind: "success" | "error" = "success"): void {
-  toast.value = { id: ++toastSeq, type: kind, message };
-  if (toastTimer !== undefined) window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => {
-    toast.value = undefined;
-  }, 4000);
+function notify(message: string, kind: "success" | "error" | "warning" | "info" = "success"): void {
+  if (kind === "error") {
+    void feedback.tip.error(message);
+  } else if (kind === "warning") {
+    void feedback.tip.warning(message);
+  } else if (kind === "info") {
+    void feedback.tip.info(message);
+  } else {
+    void feedback.tip.success(message);
+  }
 }
 
 // Modals
@@ -766,10 +784,12 @@ async function enableSudoMode(): Promise<void> {
       const status = await client.sudo.requestElevation("开启 Harbor File Sudo 管理员模式");
       applySudoStatus(status);
     }
-    sudoMode.value = true;
-    clearTreeCache();
-    await Promise.all([loadPlacesAndTree(), loadIndexStatus()]);
-    await reloadView(false);
+    await workspaceLoading.withLoading(async () => {
+      sudoMode.value = true;
+      clearTreeCache();
+      await Promise.all([loadPlacesAndTree(), loadIndexStatus()]);
+      await reloadView(false);
+    }, operationMessage("switchingSudoMode"));
     notify(operationMessage("elevated"));
   } catch (error) {
     if (!isUserCancelledError(error)) {
@@ -791,7 +811,10 @@ async function exitSudoMode(): Promise<void> {
     } catch {
       // Even if revoke fails, turn off local-files sudoMode flag immediately
     }
-    await applySudoExitTransition();
+    await workspaceLoading.withLoading(
+      () => applySudoExitTransition(),
+      operationMessage("switchingSudoMode"),
+    );
     notify(operationMessage("dropped"));
   } finally {
     sudoBusy.value = false;
@@ -862,7 +885,7 @@ async function toggleBucketMount(bucketKey: string): Promise<void> {
     : [...mountedBucketKeys.value, bucketKey];
   mountedBucketKeys.value = next;
   await client.storage.set("mounted-buckets:v1", next, { ttlMs: null }).catch(() => undefined);
-  notify(exists ? "已从侧栏取消挂载逻辑桶" : "已挂载逻辑桶到侧栏");
+  notify(operationMessage(exists ? "bucketUnmounted" : "bucketMounted"));
 }
 
 async function selectBucketMount(bucketKey: string): Promise<void> {
@@ -1239,7 +1262,10 @@ async function refreshActiveView(): Promise<void> {
   if (activePanel.value === "mounts") {
     mountsRefreshing.value = true;
     try {
-      await Promise.all([loadPlacesAndTree(), loadBuckets()]);
+      await workspaceLoading.withLoading(
+        () => Promise.all([loadPlacesAndTree(), loadBuckets()]),
+        operationMessage("loadingMounts"),
+      );
     } catch (error) {
       if (!isUserCancelledError(error)) {
         notify(errorMessage(error, "刷新磁盘与挂载信息失败"), "error");
@@ -2340,7 +2366,7 @@ async function observeCrossVolumeJob(jobId: string, label: string): Promise<void
       } else if (job.status === "cancelled") {
         notify(operationMessage("cancelled", label), "error");
       } else {
-        notify(job.errorMessage || `${label}失败`, "error");
+        notify(job.errorMessage || operationMessage("jobFailed", label), "error");
       }
       await reloadView(false);
       break;
@@ -2450,7 +2476,11 @@ async function pasteClipboard(): Promise<void> {
           });
           copied += 1;
         }
-        notify(copied > 0 ? `已复制 ${copied} 个文件` : "逻辑桶复制仅支持文件对象");
+        notify(
+          copied > 0
+            ? operationMessage("bucketCopiedFiles", copied)
+            : operationMessage("bucketCopyFilesOnly"),
+        );
       }
       await reloadView(false);
     } catch (error) {
@@ -2811,9 +2841,18 @@ onMounted(async () => {
     if (direction === "back") void goBack();
     else void goForward();
   });
+  const stopInitLoading = workspaceLoading.start(operationMessage("loadingWorkspace"));
   try {
     const context = await client.ready();
     theme.initialize(context);
+    void client.storage
+      .get<boolean>("sidebar-collapsed:v1")
+      .then((saved) => {
+        if (typeof saved?.value === "boolean") {
+          sidebarCollapsed.value = saved.value;
+        }
+      })
+      .catch(() => undefined);
     void refreshLibraries();
     libraryTimer = window.setInterval(() => {
       if (!document.hidden) void refreshLibraries();
@@ -2857,11 +2896,14 @@ onMounted(async () => {
     void loadIndexStatus();
   } catch (error) {
     notify(errorMessage(error, "连接工作台失败"), "error");
+  } finally {
+    stopInitLoading();
   }
 });
 
 onBeforeUnmount(() => {
   disposed = true;
+  workspaceLoading.reset();
   window.clearInterval(libraryTimer);
   directoryRevision++;
   stopCancellation();
@@ -2873,14 +2915,12 @@ onBeforeUnmount(() => {
   window.removeEventListener("keydown", onKeyDown);
   window.removeEventListener("click", closeContextMenu);
   if (sudoTicker !== undefined) window.clearInterval(sudoTicker);
-  if (toastTimer !== undefined) window.clearTimeout(toastTimer);
   theme.stop();
 });
 </script>
 
 <template>
   <main class="local-files-app">
-    <FeedbackToast :notice="toast" @dismiss="toast = undefined" />
     <input
       ref="fileUploadInputRef"
       type="file"
@@ -3279,6 +3319,8 @@ onBeforeUnmount(() => {
     <div class="lf-workspace">
       <LocalFileSidebar
         :width="sidebarWidth"
+        :collapsed="sidebarCollapsed"
+        :home-path="homePath"
         :libraries="libraries"
         :tree-roots="treeRoots"
         :tree-children="treeChildren"
@@ -3290,328 +3332,348 @@ onBeforeUnmount(() => {
         :index-status="indexStatus"
         :can-use-buckets="perms.bucketFileRead"
         :mounted-buckets="mountedBuckets"
+        :can-use-trash="!isBucketView && perms.delete"
         @navigate="navigate"
         @toggle-tree="toggleTreeNode"
         @open-index="openIndexModal"
         @manage-buckets="activePanel = 'mounts'"
+        @open-mounts="toggleMountsPanel"
+        @open-trash="trashOpen = true"
+        @toggle-collapse="toggleSidebarCollapse"
       />
-      <div class="lf-splitter" @pointerdown="beginResize" />
+      <div v-if="!sidebarCollapsed" class="lf-splitter" @pointerdown="beginResize" />
 
       <section class="lf-main">
         <div class="lf-content">
-          <FileLibrary
-            v-if="inLibrary && selectedLibrary"
-            :key="selectedLibrary.key"
-            ref="libraryView"
-            :library="selectedLibrary"
-            :backend="client.appBackend"
-            :back="historyBack.length > 0"
-            :forward="historyForward.length > 0"
-            @go-back="goBack"
-            @go-forward="goForward"
-            @open="openPreview"
-            @locate="navigate"
+          <AppLoadingOverlay
+            :visible="workspaceLoading.visible.value"
+            :text="workspaceLoading.text.value"
           />
-          <div
-            v-show="!inLibrary"
-            class="lf-drop-stage"
-            @pointerdown.capture="!isMountsPanel && startDrag($event)"
-            @click.capture="guardClick"
-            @contextmenu="openWorkspaceMenu"
-            :class="{ 'drop-active': isDropActive }"
-            @dragenter.prevent="onContentDragEnter"
-            @dragover.prevent="onContentDragOver"
-            @dragleave="onContentDragLeave"
-            @drop.prevent="onContentDrop"
-          >
-            <div v-if="marquee" class="lf-marquee" :style="marquee" aria-hidden="true" />
-            <div v-if="isDropActive" class="lf-drop-overlay" role="status">
-              <div class="lf-drop-overlay-card">
-                <Upload :size="24" />
-                <strong>
-                  {{
-                    sudoMode
-                      ? SUDO_BULK_UNSUPPORTED_TITLE
-                      : "释放鼠标以分片断点上传文件或文件夹到当前目录"
-                  }}
-                </strong>
-                <span v-if="!sudoMode" class="lf-mono lf-muted">{{ currentPath }}</span>
-              </div>
-            </div>
-            <LocalFileMountsView
-              v-if="isMountsPanel"
-              :mounts="mounts"
-              :buckets="availableBuckets"
-              :mounted-bucket-keys="mountedBucketKeys"
-              :can-use-buckets="perms.bucketFileRead"
-              :current-path="currentPath"
-              :home-path="homePath"
-              :host-name="hostName"
-              :operating-system="operatingSystem"
-              :sudo-mode="sudoMode"
-              :allow-sudo="allowSudo"
-              :sudo-busy="sudoBusy"
-              :refreshing="mountsRefreshing"
-              @select-mount="navigate"
-              @select-bucket="selectBucketMount"
-              @toggle-bucket-mount="toggleBucketMount"
-              @refresh="refreshActiveView"
-              @back-to-files="backToFilesPanel"
-              @enable-sudo="enableSudoMode"
+          <AppPageTransition :page-key="activePanelKey" direction="vertical">
+            <FileLibrary
+              v-if="inLibrary && selectedLibrary"
+              :key="selectedLibrary.key"
+              ref="libraryView"
+              :library="selectedLibrary"
+              :backend="client.appBackend"
+              :back="historyBack.length > 0"
+              :forward="historyForward.length > 0"
+              @go-back="goBack"
+              @go-forward="goForward"
+              @open="openPreview"
+              @locate="navigate"
             />
-
-            <FileGrid v-else-if="viewMode === 'list'">
-              <template #name="{ row }">
-                <div
-                  class="lf-entry-cell"
-                  :data-file-path="'progress' in row ? undefined : row.path"
-                  @contextmenu.stop="openContextMenu(row, $event)"
-                >
-                  <span
-                    class="lf-icon-badge"
-                    :style="{ '--lf-icon-accent': entryVisual(row).colorVar }"
-                  >
-                    <component :is="entryVisual(row).icon" :size="14" />
-                  </span>
-                  <span class="lf-entry-name">{{ row.name }}</span>
-                  <progress
-                    v-if="'progress' in row"
-                    class="lf-progress"
-                    max="100"
-                    :value="row.progress ?? undefined"
-                    :aria-label="row.operation + row.name"
-                  />
-                  <small v-else-if="!row.writable && !sudoMode" class="lf-muted">(受保护)</small>
+            <div
+              v-else
+              class="lf-drop-stage"
+              @pointerdown.capture="!isMountsPanel && startDrag($event)"
+              @click.capture="guardClick"
+              @contextmenu="openWorkspaceMenu"
+              :class="{ 'drop-active': isDropActive }"
+              @dragenter.prevent="onContentDragEnter"
+              @dragover.prevent="onContentDragOver"
+              @dragleave="onContentDragLeave"
+              @drop.prevent="onContentDrop"
+            >
+              <div v-if="marquee" class="lf-marquee" :style="marquee" aria-hidden="true" />
+              <div v-if="isDropActive" class="lf-drop-overlay" role="status">
+                <div class="lf-drop-overlay-card">
+                  <Upload :size="24" />
+                  <strong>
+                    {{
+                      sudoMode
+                        ? SUDO_BULK_UNSUPPORTED_TITLE
+                        : "释放鼠标以分片断点上传文件或文件夹到当前目录"
+                    }}
+                  </strong>
+                  <span v-if="!sudoMode" class="lf-mono lf-muted">{{ currentPath }}</span>
                 </div>
-              </template>
-              <template #type="{ row }">
-                <span class="lf-type-label">
-                  {{ entryVisual(row).label }}
-                </span>
-              </template>
-              <template #size="{ row }">
-                <span class="lf-num">
-                  <template v-if="row.entryKind === 'directory'">
-                    {{ "sizeIndexed" in row && row.sizeIndexed ? formatBytes(row.sizeBytes) : "—" }}
-                  </template>
-                  <template v-else>{{ formatBytes(row.sizeBytes) }}</template>
-                </span>
-              </template>
-              <template #mode="{ row }">
-                <span v-if="!('progress' in row)" class="lf-mono">
-                  {{ row.modeText }}
-                  <small v-if="row.modeOctal" class="lf-muted">{{ row.modeOctal }}</small>
-                </span>
-              </template>
-              <template #modified="{ row }">
-                <span v-if="!('progress' in row)" class="lf-num lf-muted">{{
-                  formatDesktopDateTime(row.modifiedAt, { includeZoneLabel: false })
-                }}</span>
-              </template>
-              <template #actions="{ row }">
-                <span v-if="'progress' in row" class="lf-num"
-                  >{{ row.operation }}中 {{ row.progress === null ? "" : row.progress + "%" }}</span
-                >
-                <div v-else class="table-row-actions">
-                  <button type="button" class="table-row-action" @click="openProperties(row.path)">
-                    属性
-                  </button>
-                  <button
-                    v-if="canEditInView && canMutateEntry(row)"
-                    type="button"
-                    class="table-row-action"
-                    @click="openRename(row)"
+              </div>
+              <LocalFileMountsView
+                v-if="isMountsPanel"
+                :mounts="mounts"
+                :buckets="availableBuckets"
+                :mounted-bucket-keys="mountedBucketKeys"
+                :can-use-buckets="perms.bucketFileRead"
+                :current-path="currentPath"
+                :home-path="homePath"
+                :host-name="hostName"
+                :operating-system="operatingSystem"
+                :sudo-mode="sudoMode"
+                :allow-sudo="allowSudo"
+                :sudo-busy="sudoBusy"
+                :refreshing="mountsRefreshing"
+                @select-mount="navigate"
+                @select-bucket="selectBucketMount"
+                @toggle-bucket-mount="toggleBucketMount"
+                @refresh="refreshActiveView"
+                @back-to-files="backToFilesPanel"
+                @enable-sudo="enableSudoMode"
+              />
+
+              <FileGrid v-else-if="viewMode === 'list'">
+                <template #name="{ row }">
+                  <div
+                    class="lf-entry-cell"
+                    :data-file-path="'progress' in row ? undefined : row.path"
+                    @contextmenu.stop="openContextMenu(row, $event)"
                   >
-                    重命名
-                  </button>
-                  <TableRowMore>
+                    <span
+                      class="lf-icon-badge"
+                      :style="{ '--lf-icon-accent': entryVisual(row).colorVar }"
+                    >
+                      <component :is="entryVisual(row).icon" :size="14" />
+                    </span>
+                    <span class="lf-entry-name">{{ row.name }}</span>
+                    <progress
+                      v-if="'progress' in row"
+                      class="lf-progress"
+                      max="100"
+                      :value="row.progress ?? undefined"
+                      :aria-label="row.operation + row.name"
+                    />
+                    <small v-else-if="!row.writable && !sudoMode" class="lf-muted">(受保护)</small>
+                  </div>
+                </template>
+                <template #type="{ row }">
+                  <span class="lf-type-label">
+                    {{ entryVisual(row).label }}
+                  </span>
+                </template>
+                <template #size="{ row }">
+                  <span class="lf-num">
                     <template v-if="row.entryKind === 'directory'">
-                      <TableRowMoreItem
-                        v-if="canDownloadInView"
-                        :disabled="downloadBusy"
-                        title="以流式 ZIP 下载该文件夹"
-                        @click="handleDownloadPaths([row.path])"
-                      >
-                        下载
-                      </TableRowMoreItem>
-                      <TableRowMoreItem
-                        v-if="!isBucketView && perms.create"
-                        :disabled="sudoCompressGuard.disabled || !canWriteCurrentDir"
-                        :title="sudoCompressGuard.title"
-                        @click="openCompressModal([row])"
-                      >
-                        压缩为…
-                      </TableRowMoreItem>
-                      <TableRowMoreItem
-                        v-for="handler in handlersForRow(row)"
-                        :key="`${handler.appId}:${handler.handlerId}`"
-                        @click="openWithHandler(handler, row.path, true)"
-                      >
-                        {{ handler.handlerName }}
-                      </TableRowMoreItem>
+                      {{
+                        "sizeIndexed" in row && row.sizeIndexed ? formatBytes(row.sizeBytes) : "—"
+                      }}
                     </template>
-                    <template v-else>
-                      <TableRowMoreItem v-if="canDownloadInView" @click="openPreview(row)">
-                        预览
-                      </TableRowMoreItem>
-                      <TableRowMoreItem
-                        v-if="isBucketView && canDownloadInView"
-                        @click="shareBucketFile(row)"
-                      >
-                        复制分享链接
-                      </TableRowMoreItem>
-                      <template v-if="!isBucketView && isSupportedArchiveEntry(row)">
-                        <TableRowMoreItem @click="openArchiveBrowser(row)">
-                          浏览归档
+                    <template v-else>{{ formatBytes(row.sizeBytes) }}</template>
+                  </span>
+                </template>
+                <template #mode="{ row }">
+                  <span v-if="!('progress' in row)" class="lf-mono">
+                    {{ row.modeText }}
+                    <small v-if="row.modeOctal" class="lf-muted">{{ row.modeOctal }}</small>
+                  </span>
+                </template>
+                <template #modified="{ row }">
+                  <span v-if="!('progress' in row)" class="lf-num lf-muted">{{
+                    formatDesktopDateTime(row.modifiedAt, { includeZoneLabel: false })
+                  }}</span>
+                </template>
+                <template #actions="{ row }">
+                  <span v-if="'progress' in row" class="lf-num"
+                    >{{ row.operation }}中
+                    {{ row.progress === null ? "" : row.progress + "%" }}</span
+                  >
+                  <div v-else class="table-row-actions">
+                    <button
+                      type="button"
+                      class="table-row-action"
+                      @click="openProperties(row.path)"
+                    >
+                      属性
+                    </button>
+                    <button
+                      v-if="canEditInView && canMutateEntry(row)"
+                      type="button"
+                      class="table-row-action"
+                      @click="openRename(row)"
+                    >
+                      重命名
+                    </button>
+                    <TableRowMore>
+                      <template v-if="row.entryKind === 'directory'">
+                        <TableRowMoreItem
+                          v-if="canDownloadInView"
+                          :disabled="downloadBusy"
+                          title="以流式 ZIP 下载该文件夹"
+                          @click="handleDownloadPaths([row.path])"
+                        >
+                          下载
                         </TableRowMoreItem>
                         <TableRowMoreItem
-                          v-if="perms.create"
-                          :disabled="sudoExtractGuard.disabled || !canWriteCurrentDir"
-                          :title="sudoExtractGuard.title"
-                          @click="openExtractModal(row)"
+                          v-if="!isBucketView && perms.create"
+                          :disabled="sudoCompressGuard.disabled || !canWriteCurrentDir"
+                          :title="sudoCompressGuard.title"
+                          @click="openCompressModal([row])"
                         >
-                          解压到…
+                          压缩为…
+                        </TableRowMoreItem>
+                        <TableRowMoreItem
+                          v-for="handler in handlersForRow(row)"
+                          :key="`${handler.appId}:${handler.handlerId}`"
+                          @click="openWithHandler(handler, row.path, true)"
+                        >
+                          {{ handler.handlerName }}
+                        </TableRowMoreItem>
+                      </template>
+                      <template v-else>
+                        <TableRowMoreItem v-if="canDownloadInView" @click="openPreview(row)">
+                          预览
+                        </TableRowMoreItem>
+                        <TableRowMoreItem
+                          v-if="isBucketView && canDownloadInView"
+                          @click="shareBucketFile(row)"
+                        >
+                          复制分享链接
+                        </TableRowMoreItem>
+                        <template v-if="!isBucketView && isSupportedArchiveEntry(row)">
+                          <TableRowMoreItem @click="openArchiveBrowser(row)">
+                            浏览归档
+                          </TableRowMoreItem>
+                          <TableRowMoreItem
+                            v-if="perms.create"
+                            :disabled="sudoExtractGuard.disabled || !canWriteCurrentDir"
+                            :title="sudoExtractGuard.title"
+                            @click="openExtractModal(row)"
+                          >
+                            解压到…
+                          </TableRowMoreItem>
+                        </template>
+                        <TableRowMoreItem
+                          v-for="handler in handlersForRow(row)"
+                          :key="`${handler.appId}:${handler.handlerId}`"
+                          @click="openWithHandler(handler, row.path, false)"
+                        >
+                          {{ handler.handlerName }}
+                        </TableRowMoreItem>
+                        <TableRowMoreItem
+                          v-if="canDownloadInView"
+                          :disabled="downloadBusy"
+                          @click="handleDownloadPaths([row.path])"
+                        >
+                          下载
+                        </TableRowMoreItem>
+                        <TableRowMoreItem
+                          v-if="!isBucketView && perms.create && !isSupportedArchiveEntry(row)"
+                          :disabled="sudoCompressGuard.disabled || !canWriteCurrentDir"
+                          :title="sudoCompressGuard.title"
+                          @click="openCompressModal([row])"
+                        >
+                          压缩为…
                         </TableRowMoreItem>
                       </template>
                       <TableRowMoreItem
-                        v-for="handler in handlersForRow(row)"
-                        :key="`${handler.appId}:${handler.handlerId}`"
-                        @click="openWithHandler(handler, row.path, false)"
+                        v-if="canCopyInView"
+                        @click="stageClipboard('copy', [row.path])"
+                        >复制</TableRowMoreItem
                       >
-                        {{ handler.handlerName }}
-                      </TableRowMoreItem>
                       <TableRowMoreItem
-                        v-if="canDownloadInView"
-                        :disabled="downloadBusy"
-                        @click="handleDownloadPaths([row.path])"
+                        v-if="isBucketView ? canEditInView : perms.move"
+                        @click="stageClipboard('move', [row.path])"
+                        >剪切</TableRowMoreItem
                       >
-                        下载
-                      </TableRowMoreItem>
                       <TableRowMoreItem
-                        v-if="!isBucketView && perms.create && !isSupportedArchiveEntry(row)"
-                        :disabled="sudoCompressGuard.disabled || !canWriteCurrentDir"
-                        :title="sudoCompressGuard.title"
-                        @click="openCompressModal([row])"
+                        v-if="!isBucketView && perms.copy"
+                        @click="openDestination('copy', [row.path])"
+                        >复制到…</TableRowMoreItem
                       >
-                        压缩为…
+                      <TableRowMoreItem
+                        v-if="!isBucketView && perms.move"
+                        @click="openDestination('move', [row.path])"
+                        >移动到…</TableRowMoreItem
+                      >
+                      <TableRowMoreItem
+                        v-if="canDeleteInView && canMutateEntry(row)"
+                        danger
+                        @click="openDelete([row.path])"
+                      >
+                        删除
                       </TableRowMoreItem>
-                    </template>
-                    <TableRowMoreItem
-                      v-if="canCopyInView"
-                      @click="stageClipboard('copy', [row.path])"
-                      >复制</TableRowMoreItem
-                    >
-                    <TableRowMoreItem
-                      v-if="isBucketView ? canEditInView : perms.move"
-                      @click="stageClipboard('move', [row.path])"
-                      >剪切</TableRowMoreItem
-                    >
-                    <TableRowMoreItem
-                      v-if="!isBucketView && perms.copy"
-                      @click="openDestination('copy', [row.path])"
-                      >复制到…</TableRowMoreItem
-                    >
-                    <TableRowMoreItem
-                      v-if="!isBucketView && perms.move"
-                      @click="openDestination('move', [row.path])"
-                      >移动到…</TableRowMoreItem
-                    >
-                    <TableRowMoreItem
-                      v-if="canDeleteInView && canMutateEntry(row)"
-                      danger
-                      @click="openDelete([row.path])"
-                    >
-                      删除
-                    </TableRowMoreItem>
-                  </TableRowMore>
-                </div>
-              </template>
-            </FileGrid>
+                    </TableRowMore>
+                  </div>
+                </template>
+              </FileGrid>
 
-            <div v-else style="display: flex; flex-direction: column; height: 100%; min-height: 0">
-              <div class="lf-grid-sort-bar" data-testid="local-file-grid-sort">
-                <span class="lf-muted">排序</span>
-                <select
-                  class="lf-grid-sort-select"
-                  :value="sortBy"
-                  aria-label="排序字段"
-                  data-testid="local-file-grid-sort-field"
-                  @change="
-                    applySortChange(
-                      ($event.target as HTMLSelectElement).value as FileSortField,
-                      sortOrder,
-                    )
-                  "
-                >
-                  <option value="name">名称</option>
-                  <option value="kind">类型</option>
-                  <option value="size">大小</option>
-                  <option value="modifiedAt">修改时间</option>
-                </select>
-                <button
-                  type="button"
-                  class="lf-btn"
-                  style="min-height: 26px; padding: 0 8px"
-                  data-testid="local-file-grid-sort-order"
-                  @click="toggleGridSortOrder"
-                >
-                  {{ sortOrder === "asc" ? "升序 ↑" : "降序 ↓" }}
-                </button>
-              </div>
-              <div class="lf-cards-wrap" style="flex: 1; min-height: 0">
-                <button
-                  v-for="entry in displayRows"
-                  :key="entry.path"
-                  type="button"
-                  class="lf-card"
-                  :data-file-path="'progress' in entry ? undefined : entry.path"
-                  :aria-pressed="selectedPaths.includes(entry.path)"
-                  :disabled="'progress' in entry"
-                  :class="{
-                    selected: selectedPaths.includes(entry.path),
-                    'lf-ghost': 'progress' in entry,
-                  }"
-                  :aria-description="
-                    'measurement' in entry && entry.measurement
-                      ? entry.measurement
-                      : entry.path + ' · ' + entryVisual(entry).label
-                  "
-                  @click="!('progress' in entry) && selectItem(entry.path, $event)"
-                  @dblclick="!('progress' in entry) && openPreview(entry)"
-                  @contextmenu.stop="openContextMenu(entry, $event)"
-                >
-                  <span
-                    class="lf-icon-badge grid"
-                    :style="{ '--lf-icon-accent': entryVisual(entry).colorVar }"
+              <div
+                v-else
+                style="display: flex; flex-direction: column; height: 100%; min-height: 0"
+              >
+                <div class="lf-grid-sort-bar" data-testid="local-file-grid-sort">
+                  <span class="lf-muted">排序</span>
+                  <select
+                    class="lf-grid-sort-select"
+                    :value="sortBy"
+                    aria-label="排序字段"
+                    data-testid="local-file-grid-sort-field"
+                    @change="
+                      applySortChange(
+                        ($event.target as HTMLSelectElement).value as FileSortField,
+                        sortOrder,
+                      )
+                    "
                   >
-                    <component :is="entryVisual(entry).icon" :size="20" />
-                  </span>
-                  <span class="lf-card-name">{{ entry.name }}</span>
-                  <template v-if="'progress' in entry">
-                    <span class="lf-card-meta"
-                      >{{ entry.operation }}中
-                      {{ entry.progress === null ? "" : entry.progress + "%" }}</span
+                    <option value="name">名称</option>
+                    <option value="kind">类型</option>
+                    <option value="size">大小</option>
+                    <option value="modifiedAt">修改时间</option>
+                  </select>
+                  <button
+                    type="button"
+                    class="lf-btn"
+                    style="min-height: 26px; padding: 0 8px"
+                    data-testid="local-file-grid-sort-order"
+                    @click="toggleGridSortOrder"
+                  >
+                    {{ sortOrder === "asc" ? "升序 ↑" : "降序 ↓" }}
+                  </button>
+                </div>
+                <div class="lf-cards-wrap" style="flex: 1; min-height: 0">
+                  <button
+                    v-for="entry in displayRows"
+                    :key="entry.path"
+                    type="button"
+                    class="lf-card"
+                    :data-file-path="'progress' in entry ? undefined : entry.path"
+                    :aria-pressed="selectedPaths.includes(entry.path)"
+                    :disabled="'progress' in entry"
+                    :class="{
+                      selected: selectedPaths.includes(entry.path),
+                      'lf-ghost': 'progress' in entry,
+                    }"
+                    :aria-description="
+                      'measurement' in entry && entry.measurement
+                        ? entry.measurement
+                        : entry.path + ' · ' + entryVisual(entry).label
+                    "
+                    @click="!('progress' in entry) && selectItem(entry.path, $event)"
+                    @dblclick="!('progress' in entry) && openPreview(entry)"
+                    @contextmenu.stop="openContextMenu(entry, $event)"
+                  >
+                    <span
+                      class="lf-icon-badge grid"
+                      :style="{ '--lf-icon-accent': entryVisual(entry).colorVar }"
                     >
-                    <progress
-                      class="lf-progress"
-                      max="100"
-                      :value="entry.progress ?? undefined"
-                      :aria-label="entry.operation + entry.name"
-                    />
-                  </template>
-                  <span v-else class="lf-card-meta">
-                    {{
-                      entry.entryKind === "directory"
-                        ? entry.sizeIndexed
-                          ? formatBytes(entry.sizeBytes)
-                          : entryVisual(entry).label
-                        : `${entryVisual(entry).label} · ${formatBytes(entry.sizeBytes)}`
-                    }}
-                  </span>
-                </button>
+                      <component :is="entryVisual(entry).icon" :size="20" />
+                    </span>
+                    <span class="lf-card-name">{{ entry.name }}</span>
+                    <template v-if="'progress' in entry">
+                      <span class="lf-card-meta"
+                        >{{ entry.operation }}中
+                        {{ entry.progress === null ? "" : entry.progress + "%" }}</span
+                      >
+                      <progress
+                        class="lf-progress"
+                        max="100"
+                        :value="entry.progress ?? undefined"
+                        :aria-label="entry.operation + entry.name"
+                      />
+                    </template>
+                    <span v-else class="lf-card-meta">
+                      {{
+                        entry.entryKind === "directory"
+                          ? entry.sizeIndexed
+                            ? formatBytes(entry.sizeBytes)
+                            : entryVisual(entry).label
+                          : `${entryVisual(entry).label} · ${formatBytes(entry.sizeBytes)}`
+                      }}
+                    </span>
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
+          </AppPageTransition>
         </div>
 
         <footer v-show="!inLibrary" class="lf-statusbar">
@@ -3968,7 +4030,6 @@ onBeforeUnmount(() => {
       @close="previewOpen = false"
       @saved="onPreviewSaved"
       @elevated="onElevatedFromOperation"
-      @notify="notify"
       @open-with="
         (handler) => previewEntry && void openWithHandler(handler, previewEntry.path, false)
       "

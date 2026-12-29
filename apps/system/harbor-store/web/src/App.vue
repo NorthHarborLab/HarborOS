@@ -1,31 +1,35 @@
 <script setup lang="ts">
-import { createDesktopClient, type DesktopContext } from "@harbor/desktop-sdk";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
-import { onBeforeUnmount, ref, shallowRef } from "vue";
+import {
+  AppLoadingOverlay,
+  EmptyState,
+  useAppLoading,
+  useHarborDesktop,
+} from "@harbor/desktop-sdk";
+import { watch } from "vue";
 import PackageManagerApp from "./harbor-store/PackageManagerApp.vue";
+import { t } from "./harbor-store/i18n";
 
-const client = createDesktopClient();
-const theme = bindModuleTheme(client);
-const context = shallowRef<DesktopContext>();
-const error = ref("");
+const { client, context, isReady, error, feedback } = useHarborDesktop();
+const bootLoading = useAppLoading({ delayMs: 100, initialLoading: true });
 
-void client
-  .ready()
-  .then((value) => {
-    theme.initialize(value);
-    context.value = value;
-  })
-  .catch(() => {
-    error.value = "连接桌面宿主失败";
-  });
-
-onBeforeUnmount(() => {
-  theme.stop();
-  client.destroy();
+watch([isReady, error], ([ready, err]) => {
+  if (ready || err) {
+    bootLoading.reset();
+  }
+  if (err) {
+    void feedback.notifyError(err, t("connectHostFailed"));
+  }
 });
 </script>
 
 <template>
   <PackageManagerApp v-if="context" :client="client" :context="context" />
-  <p v-else-if="error" class="store-bootstrap-error" role="alert">{{ error }}</p>
+  <div v-else-if="error" class="store-boot-fallback">
+    <EmptyState
+      icon="lucide:cloud-off"
+      :title="t('connectHostFailed')"
+      :description="t('connectHostFailedDesc')"
+    />
+  </div>
+  <AppLoadingOverlay v-else :visible="bootLoading.visible.value" :text="t('loadingStore')" />
 </template>

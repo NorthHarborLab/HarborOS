@@ -13,14 +13,23 @@ export interface Choice {
   value: string;
   label: string;
 }
-export interface Point {
+export interface Rates {
   down: number;
   up: number;
+}
+export interface RouteRate extends Rates {
+  path: string;
+  outbound: string;
+}
+export interface Point extends Rates {
+  at: number;
+  routes?: RouteRate[];
 }
 export type Editor =
   | "添加应用"
   | "更改出口"
   | "导入节点"
+  | "节点别名"
   | "添加订阅"
   | "编辑规则集"
   | "配置 DNS"

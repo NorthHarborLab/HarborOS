@@ -20,7 +20,7 @@ internal static class Logs
     /// <param name="query">查询条件</param>
     /// <param name="ct">取消令牌</param>
     /// <returns>最近的容器日志</returns>
-    internal static async Task<JsonObject> Snapshot(HarborKernelSdkClient sdk, string id, IQueryCollection query, CancellationToken ct)
+    internal static async Task<JsonObject> Snapshot(IHarborKernelSdkClient sdk, string id, IQueryCollection query, CancellationToken ct)
     {
         var items = new JsonArray();
         var size = 0;
@@ -45,7 +45,7 @@ internal static class Logs
     /// <param name="id">资源标识</param>
     /// <param name="ctx">请求上下文</param>
     /// <returns>跟踪任务</returns>
-    internal static async Task Follow(HarborKernelSdkClient sdk, string id, HttpContext ctx)
+    internal static async Task Follow(IHarborKernelSdkClient sdk, string id, HttpContext ctx)
     {
         var ct = ctx.RequestAborted;
         ctx.Response.ContentType = "text/event-stream";
@@ -70,7 +70,7 @@ internal static class Logs
     /// <param name="follow">是否持续跟踪</param>
     /// <param name="ct">取消令牌</param>
     /// <returns>日志条目流</returns>
-    private static async IAsyncEnumerable<JsonObject> Read(HarborKernelSdkClient sdk, string id, IQueryCollection query,
+    private static async IAsyncEnumerable<JsonObject> Read(IHarborKernelSdkClient sdk, string id, IQueryCollection query,
         bool follow, [EnumeratorCancellation] CancellationToken ct)
     {
         var tail = int.TryParse(query["tail"], out var n) ? Math.Clamp(n, 1, 1000) : 200;

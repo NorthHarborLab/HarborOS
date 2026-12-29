@@ -1,45 +1,34 @@
 <script setup lang="ts">
-import type {
-  createDesktopClient,
-  DesktopCreateHostBackupInput,
-  DesktopHostBackupItem,
-  DesktopHostBackupPlan,
-  DesktopHostBackupTargets,
-  DesktopSaveHostBackupPlanInput,
+import {
+  AppIcon,
+  AppSidebarLayout,
+  EmptyState,
+  SearchBox,
+  useAppFeedback,
+  useAppLoading,
+  type AppNavItem,
+  type createDesktopClient,
+  type DesktopCreateHostBackupInput,
+  type DesktopHostBackupItem,
+  type DesktopHostBackupPlan,
+  type DesktopHostBackupTargets,
+  type DesktopSaveHostBackupPlanInput,
 } from "@harbor/desktop-sdk";
-import FeedbackToast from "@harbor/desktop-sdk/ui/FeedbackToast.vue";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
-import { useToastFeedback } from "@harbor/desktop-sdk/ui/useToastFeedback";
-import {
-  ArchiveRestore,
-  CalendarClock,
-  Cloud,
-  Copy,
-  HardDrive,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Plus,
-  RefreshCw,
-  Search,
-  ShieldCheck,
-  Terminal,
-  X,
-} from "lucide-vue-next";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
-import { downloadBackup, errorMessage, loadBackups, resource } from "../api";
+import { downloadBackup, loadBackups, resource } from "../api";
+import { backupLocale, t } from "../backupMessages";
 import {
-  backupColumns,
   destinationLabel,
   encryptionLabel,
   formatBackupDateTime,
   formatBytes,
-  planColumns,
+  getBackupColumns,
+  getPlanColumns,
   planStatusLabel,
   triggerLabel,
 } from "../definitions/columns";
 import type { BackupSummary, WorkspaceTab } from "../definitions/types";
-import { t } from "../backupMessages";
 import BackupPlanModal from "./BackupPlanModal.vue";
 import CreateBackupModal from "./CreateBackupModal.vue";
 import PackageDetailModal from "./PackageDetailModal.vue";
@@ -47,6 +36,8 @@ import PackageSecretModal from "./PackageSecretModal.vue";
 
 const { client } = defineProps<{ client: ReturnType<typeof createDesktopClient> }>();
 const api = client.hostBackup;
+const feedback = useAppFeedback(client);
+const loading = useAppLoading({ delayMs: 100 });
 
 const activeTab = ref<WorkspaceTab>("packages");
 const navCollapsed = ref(false);
@@ -57,19 +48,13 @@ const plans = ref<DesktopHostBackupPlan[]>([]);
 const allItems = ref<DesktopHostBackupItem[]>([]);
 
 const creatingBackup = ref(false);
-const deletingItem = ref<DesktopHostBackupItem>();
 const detailItem = ref<DesktopHostBackupItem>();
 const planModalOpen = ref(false);
 const editingPlan = ref<DesktopHostBackupPlan>();
-const deletingPlan = ref<DesktopHostBackupPlan>();
 const secretPrompt = ref<DesktopHostBackupItem>();
 
-const dialogError = ref("");
 const busy = ref(false);
 const verifyingId = ref<string>();
-const { notice, dismiss, feedback } = useToastFeedback();
-const success = feedback("success");
-const failure = feedback();
 
 const databaseList = computed(() => summary.value?.detectedSqliteDatabases ?? []);
 const maxSourceBytes = computed(() => summary.value?.maxSourceBytes ?? 512 * 1024 * 1024);
@@ -84,46 +69,41 @@ const targetCount = computed(() =>
       targets.value.sftpHosts.length
     : undefined,
 );
-const navItems = computed(() => [
+const navItems = computed<readonly AppNavItem[]>(() => [
   {
-    id: "packages" as const,
-    label: "备份包仓库",
-    icon: ArchiveRestore,
-    count: summary.value?.total,
+    id: "packages",
+    label: t("navPackages"),
+    icon: "lucide:archive-restore",
+    badge: summary.value?.total,
   },
   {
-    id: "plans" as const,
-    label: "定时与条件方案",
-    icon: CalendarClock,
-    count: summary.value?.plansCount ?? (plans.value.length || undefined),
+    id: "plans",
+    label: t("navPlans"),
+    icon: "lucide:calendar-clock",
+    badge: summary.value?.plansCount ?? (plans.value.length || undefined),
   },
   {
-    id: "targets" as const,
-    label: "存储目标与设备",
-    icon: HardDrive,
-    count: targetCount.value,
+    id: "targets",
+    label: t("navTargets"),
+    icon: "lucide:hard-drive",
+    badge: targetCount.value,
   },
 ]);
-
-const deleteItemLabel = computed(() =>
-  deletingItem.value && client.permissions.canView(resource, "name")
-    ? `备份包“${deletingItem.value.name}”`
-    : "所选备份包",
-);
 
 const [BackupGrid, backupGrid] = useVbenVxeGrid<DesktopHostBackupItem>({
   permissionResource: resource,
   persistenceKey: "host-backup-grid-v2",
-  dataRefreshBlocked: () => busy.value || creatingBackup.value || !!deletingItem.value,
+  dataRefreshBlocked: () => busy.value || creatingBackup.value,
   tableFeatures: { export: false, filter: false, refresh: false, settings: false, views: false },
   gridOptions: {
-    columns: backupColumns,
+    columns: getBackupColumns(),
     height: "100%",
     rowConfig: { keyField: "id", isHover: true },
     showOverflow: "ellipsis",
     toolbarConfig: { enabled: false },
     pagerConfig: { enabled: false },
     proxyConfig: {
+      autoLoad: false,
       response: { list: "result" },
       ajax: {
         query: async () => {
@@ -135,7 +115,7 @@ const [BackupGrid, backupGrid] = useVbenVxeGrid<DesktopHostBackupItem>({
             return { result: filtered, page: { total: filtered.length } };
           } catch (error) {
             summary.value = undefined;
-            failure.value = errorMessage(error, "无法加载备份仓库");
+            await feedback.notifyError(error, t("loadBackupsFailed"));
             return { result: [], page: { total: 0 } };
           }
         },
@@ -147,16 +127,17 @@ const [BackupGrid, backupGrid] = useVbenVxeGrid<DesktopHostBackupItem>({
 const [PlanGrid, planGrid] = useVbenVxeGrid<DesktopHostBackupPlan>({
   permissionResource: resource,
   persistenceKey: "host-backup-plans-v2",
-  dataRefreshBlocked: () => busy.value || planModalOpen.value || !!deletingPlan.value,
+  dataRefreshBlocked: () => busy.value || planModalOpen.value,
   tableFeatures: { export: false, filter: false, refresh: false, settings: false, views: false },
   gridOptions: {
-    columns: planColumns,
+    columns: getPlanColumns(),
     height: "100%",
     rowConfig: { keyField: "id", isHover: true },
     showOverflow: "ellipsis",
     toolbarConfig: { enabled: false },
     pagerConfig: { enabled: false },
     proxyConfig: {
+      autoLoad: false,
       response: { list: "result" },
       ajax: {
         query: async () => {
@@ -166,7 +147,7 @@ const [PlanGrid, planGrid] = useVbenVxeGrid<DesktopHostBackupPlan>({
             const filtered = filterPlans(list, searchQuery.value);
             return { result: filtered, page: { total: filtered.length } };
           } catch (error) {
-            failure.value = errorMessage(error, "无法加载自动备份方案");
+            await feedback.notifyError(error, t("loadPlansFailed"));
             return { result: [], page: { total: 0 } };
           }
         },
@@ -174,6 +155,17 @@ const [PlanGrid, planGrid] = useVbenVxeGrid<DesktopHostBackupPlan>({
     },
   },
 });
+
+watch(backupLocale, () => {
+  backupGrid.setGridOptions({ columns: getBackupColumns() });
+  planGrid.setGridOptions({ columns: getPlanColumns() });
+});
+
+function onSelectTab(id: string) {
+  if (id === "packages" || id === "plans" || id === "targets") {
+    activeTab.value = id;
+  }
+}
 
 function filterItems(items: DesktopHostBackupItem[], keyword: string) {
   const q = keyword.trim().toLowerCase();
@@ -202,7 +194,7 @@ async function refreshTargets() {
   try {
     targets.value = await api.listTargets();
   } catch (error) {
-    failure.value = errorMessage(error, "无法读取存储目标与设备状态");
+    await feedback.notifyError(error, t("loadTargetsFailed"));
   }
 }
 
@@ -213,10 +205,9 @@ async function refreshAll() {
 }
 
 watch(activeTab, async (tab) => {
-  await nextTick();
-  if (tab === "packages" && backupGrid.isMounted) await backupGrid.query();
-  if (tab === "plans" && planGrid.isMounted) await planGrid.query();
-  if (tab === "targets") await refreshTargets();
+  if (tab === "targets") {
+    await loading.withLoading(() => refreshTargets(), t("loadingWorkspace"));
+  }
 });
 
 watch(searchQuery, () => {
@@ -225,59 +216,65 @@ watch(searchQuery, () => {
 });
 
 onMounted(async () => {
-  await nextTick();
-  await Promise.all([
-    backupGrid.isMounted ? backupGrid.reload() : Promise.resolve(),
-    refreshTargets(),
-  ]);
+  await loading.withLoading(async () => {
+    await nextTick();
+    await refreshTargets();
+  }, t("loadingWorkspace"));
 });
 
 async function openApp(appId: string) {
   try {
     await client.window.open(appId);
   } catch (error) {
-    failure.value = errorMessage(error, `无法打开应用 ${appId}`);
+    await feedback.notifyError(error, t("openAppFailed", { appId }));
   }
 }
 
 function closeDialogs() {
   creatingBackup.value = false;
-  deletingItem.value = undefined;
   detailItem.value = undefined;
   planModalOpen.value = false;
   editingPlan.value = undefined;
-  deletingPlan.value = undefined;
   secretPrompt.value = undefined;
-  dialogError.value = "";
 }
 
 async function createBackup(input: DesktopCreateHostBackupInput) {
   if (busy.value || !canManage.value) return;
   busy.value = true;
-  dialogError.value = "";
   try {
     await api.create(input);
-    success.value = "备份包已创建并通过完整性自检";
+    await feedback.tip.success(t("backupCreatedSuccess"));
     closeDialogs();
     if (backupGrid.isMounted) await backupGrid.query();
   } catch (error) {
-    dialogError.value = errorMessage(error, "创建备份包失败");
+    await feedback.notifyError(error, t("createBackupFailed"));
   } finally {
     busy.value = false;
   }
 }
 
-async function confirmDeleteItem() {
-  if (busy.value || !canManage.value || !deletingItem.value) return;
+async function promptDeleteItem(row: DesktopHostBackupItem) {
+  if (busy.value || !canManage.value) return;
+  const label = client.permissions.canView(resource, "name")
+    ? t("backupItemNamed", { name: row.name })
+    : t("backupItemSelected");
+  const decision = await feedback.message.confirm({
+    type: "warning",
+    title: t("deleteBackupTitle"),
+    content: t("deleteBackupConfirm", { label }),
+    buttons: [
+      { id: "cancel", label: t("cancel"), variant: "secondary", autofocus: true },
+      { id: "confirm", label: t("confirmDelete"), variant: "danger" },
+    ],
+  });
+  if (decision.buttonId !== "confirm" || busy.value || !canManage.value) return;
   busy.value = true;
-  dialogError.value = "";
   try {
-    await api.delete(deletingItem.value.id);
-    success.value = "已删除备份包";
-    closeDialogs();
+    await api.delete(row.id);
+    await feedback.tip.success(t("backupDeleted"));
     if (backupGrid.isMounted) await backupGrid.query();
   } catch (error) {
-    dialogError.value = errorMessage(error, "删除备份包失败");
+    await feedback.notifyError(error, t("deleteBackupFailed"));
   } finally {
     busy.value = false;
   }
@@ -287,16 +284,16 @@ async function verifyItem(row: DesktopHostBackupItem, password?: string) {
   if (busy.value) return;
   busy.value = true;
   verifyingId.value = row.id;
-  dialogError.value = "";
   try {
     const result = await api.verify(row.id, password ? { password } : undefined);
     closeDialogs();
-    if (result.valid) success.value = `完整性校验通过（${result.entryCount} 条目）`;
-    else failure.value = result.message || "备份包完整性校验未通过";
+    if (result.valid) {
+      await feedback.tip.success(t("verifyPassed", { count: result.entryCount }));
+    } else {
+      await feedback.tip.error(result.message || t("verifyFailedMsg"));
+    }
   } catch (error) {
-    const msg = errorMessage(error, "校验备份包失败");
-    if (secretPrompt.value) dialogError.value = msg;
-    else failure.value = msg;
+    await feedback.notifyError(error, t("verifyBackupFailed"));
   } finally {
     verifyingId.value = undefined;
     busy.value = false;
@@ -306,14 +303,11 @@ async function verifyItem(row: DesktopHostBackupItem, password?: string) {
 async function downloadItem(row: DesktopHostBackupItem) {
   if (busy.value) return;
   busy.value = true;
-  dialogError.value = "";
   try {
     await downloadBackup(api, row.id);
-    success.value = "已发起备份包下载";
+    await feedback.tip.success(t("downloadStarted"));
   } catch (error) {
-    const msg = errorMessage(error, "下载备份包失败");
-    if (secretPrompt.value) dialogError.value = msg;
-    else failure.value = msg;
+    await feedback.notifyError(error, t("downloadBackupFailed"));
   } finally {
     busy.value = false;
   }
@@ -321,7 +315,6 @@ async function downloadItem(row: DesktopHostBackupItem) {
 
 function requestVerify(row: DesktopHostBackupItem) {
   if (row.encryptionMode === "password") {
-    dialogError.value = "";
     secretPrompt.value = row;
     return;
   }
@@ -334,35 +327,37 @@ function onSecretConfirmed(password: string) {
 
 function openCreatePlan() {
   editingPlan.value = undefined;
-  dialogError.value = "";
   planModalOpen.value = true;
 }
 
 function openEditPlan(plan: DesktopHostBackupPlan) {
   editingPlan.value = plan;
-  dialogError.value = "";
   planModalOpen.value = true;
 }
 
 async function savePlan(input: DesktopSaveHostBackupPlanInput, planId: string | null) {
   if (busy.value || !canManage.value) return;
   busy.value = true;
-  dialogError.value = "";
   try {
     if (planId) {
       await api.updatePlan(planId, input);
-      success.value = "备份方案已更新";
+      await feedback.tip.success(t("planUpdated"));
     } else {
       await api.createPlan(input);
-      success.value = "已创建自动备份方案";
+      await feedback.tip.success(t("planCreated"));
     }
     closeDialogs();
-    activeTab.value = "plans";
-    await nextTick();
-    if (planGrid.isMounted) await planGrid.query();
-    if (backupGrid.isMounted) await backupGrid.query();
+    if (activeTab.value !== "plans") {
+      activeTab.value = "plans";
+      await nextTick();
+    } else if (planGrid.isMounted) {
+      await planGrid.query();
+    }
+    const latest = await loadBackups(api, client.permissions);
+    summary.value = latest.summary;
+    allItems.value = latest.page.result;
   } catch (error) {
-    dialogError.value = errorMessage(error, "保存备份方案失败");
+    await feedback.notifyError(error, t("savePlanFailed"));
   } finally {
     busy.value = false;
   }
@@ -403,11 +398,13 @@ async function togglePlan(plan: DesktopHostBackupPlan) {
       guardMinFreeSpaceMiB: plan.guardMinFreeSpaceMiB,
       version: plan.version,
     });
-    success.value = plan.enabled ? "已暂停该备份方案" : "已启用该备份方案";
+    await feedback.tip.success(plan.enabled ? t("planPaused") : t("planResumed"));
     if (planGrid.isMounted) await planGrid.query();
-    if (backupGrid.isMounted) await backupGrid.query();
+    const latest = await loadBackups(api, client.permissions);
+    summary.value = latest.summary;
+    allItems.value = latest.page.result;
   } catch (error) {
-    failure.value = errorMessage(error, "更新方案状态失败");
+    await feedback.notifyError(error, t("togglePlanFailed"));
   } finally {
     busy.value = false;
   }
@@ -418,28 +415,40 @@ async function runPlanNow(plan: DesktopHostBackupPlan) {
   busy.value = true;
   try {
     const created = await api.runPlan(plan.id);
-    success.value = `方案执行成功：${created.fileName}`;
+    await feedback.tip.success(t("planRunSucceeded", { fileName: created.fileName }));
     if (planGrid.isMounted) await planGrid.query();
-    if (backupGrid.isMounted) await backupGrid.query();
+    const latest = await loadBackups(api, client.permissions);
+    summary.value = latest.summary;
+    allItems.value = latest.page.result;
   } catch (error) {
-    failure.value = errorMessage(error, "立即执行备份方案失败");
+    await feedback.notifyError(error, t("runPlanFailed"));
   } finally {
     busy.value = false;
   }
 }
 
-async function confirmDeletePlan() {
-  if (busy.value || !canManage.value || !deletingPlan.value) return;
+async function promptDeletePlan(plan: DesktopHostBackupPlan) {
+  if (busy.value || !canManage.value) return;
+  const decision = await feedback.message.confirm({
+    type: "warning",
+    title: t("deletePlanTitle"),
+    content: t("deletePlanConfirm", { name: plan.name }),
+    buttons: [
+      { id: "cancel", label: t("cancel"), variant: "secondary", autofocus: true },
+      { id: "confirm", label: t("confirmDelete"), variant: "danger" },
+    ],
+  });
+  if (decision.buttonId !== "confirm" || busy.value || !canManage.value) return;
   busy.value = true;
-  dialogError.value = "";
   try {
-    await api.deletePlan(deletingPlan.value.id);
-    success.value = "已删除备份方案";
-    closeDialogs();
+    await api.deletePlan(plan.id);
+    await feedback.tip.success(t("planDeleted"));
     if (planGrid.isMounted) await planGrid.query();
-    if (backupGrid.isMounted) await backupGrid.query();
+    const latest = await loadBackups(api, client.permissions);
+    summary.value = latest.summary;
+    allItems.value = latest.page.result;
   } catch (error) {
-    dialogError.value = errorMessage(error, "删除备份方案失败");
+    await feedback.notifyError(error, t("deletePlanFailed"));
   } finally {
     busy.value = false;
   }
@@ -448,128 +457,88 @@ async function confirmDeletePlan() {
 async function copyText(text: string, label: string) {
   try {
     await client.clipboard.writeText(text);
-    success.value = `已复制${label}`;
+    await feedback.tip.success(t("copiedLabel", { label }));
   } catch {
-    failure.value = "浏览器未允许访问剪贴板";
+    await feedback.tip.error(t("clipboardDenied"));
   }
 }
 </script>
 
 <template>
-  <main class="backup-workspace">
-    <FeedbackToast :notice="notice" @dismiss="dismiss" />
-    <aside
-      class="backup-nav-rail"
-      :class="{ collapsed: navCollapsed }"
-      aria-label="Harbor Backup 功能导航"
-    >
-      <nav
-        class="backup-nav-list"
-        role="tablist"
-        aria-orientation="vertical"
-        aria-label="Harbor Backup 视图"
+  <AppSidebarLayout
+    v-model:collapsed="navCollapsed"
+    class="backup-workspace"
+    :model-value="activeTab"
+    :items="navItems"
+    :loading="loading.visible.value"
+    :loading-text="loading.text.value ?? t('loadingWorkspace')"
+    :content-padding="false"
+    :aria-label="t('sidebarAriaLabel')"
+    persistence-key="host-backup.sidebar"
+    @update:model-value="onSelectTab"
+  >
+    <template #sidebar-footer="{ collapsed }">
+      <div
+        class="backup-status-row"
+        :class="{ 'is-collapsed': collapsed }"
+        :data-ready="tpmReady"
+        :title="tpmReady ? t('tpmReady') : t('tpmUnavailable')"
+        :aria-label="collapsed ? (tpmReady ? t('tpmReady') : t('tpmUnavailable')) : undefined"
       >
-        <button
-          v-for="item in navItems"
-          :key="item.id"
-          type="button"
-          role="tab"
-          class="backup-nav-item"
-          :aria-selected="activeTab === item.id"
-          :aria-description="item.label"
-          @click="activeTab = item.id"
-        >
-          <span class="backup-nav-indicator" aria-hidden="true" />
-          <component :is="item.icon" :size="16" aria-hidden="true" />
-          <span v-if="!navCollapsed" class="backup-nav-label">{{ item.label }}</span>
-          <span v-if="!navCollapsed && item.count !== undefined" class="backup-nav-count">
-            {{ item.count }}
-          </span>
-        </button>
-      </nav>
-      <div class="backup-nav-footer">
-        <div class="backup-status-row" :data-ready="tpmReady">
-          <ShieldCheck :size="14" aria-hidden="true" />
-          <span v-if="!navCollapsed" class="backup-status-label">
-            {{ tpmReady ? "TPM 2.0 就绪" : "TPM 2.0 不可用" }}
-          </span>
-        </div>
-        <button
-          type="button"
-          class="backup-rail-toggle"
-          :aria-label="navCollapsed ? '展开左侧导航栏' : '收起左侧导航栏'"
-          :aria-expanded="!navCollapsed"
-          @click="navCollapsed = !navCollapsed"
-        >
-          <PanelLeftOpen v-if="navCollapsed" :size="16" aria-hidden="true" />
-          <PanelLeftClose v-else :size="16" aria-hidden="true" />
-          <span v-if="!navCollapsed">收起导航</span>
-        </button>
+        <AppIcon name="lucide:shield-check" :size="16" />
+        <span v-if="!collapsed" class="backup-status-label">
+          {{ tpmReady ? t("tpmReady") : t("tpmUnavailable") }}
+        </span>
       </div>
-    </aside>
-    <div class="backup-main-stage">
-      <header class="backup-toolbar">
-        <form
-          v-if="activeTab !== 'targets'"
-          class="backup-search-form"
-          role="search"
-          @submit.prevent
-        >
-          <Search :size="14" aria-hidden="true" />
-          <input
-            v-model="searchQuery"
-            type="search"
-            :placeholder="
-              activeTab === 'packages' ? '搜索名称 / 目标 / ID' : '搜索方案 / 设备 / 桶'
-            "
-            :aria-label="activeTab === 'packages' ? '搜索备份包' : '搜索自动备份方案'"
-          />
-          <button
-            v-if="searchQuery"
-            type="button"
-            class="backup-clear-btn"
-            aria-label="清空搜索"
-            @click="searchQuery = ''"
-          >
-            <X :size="14" aria-hidden="true" />
-          </button>
-        </form>
-        <span v-else class="toolbar-context">物理块设备、对象存储逻辑桶与 SFTP 远端目标</span>
-        <div class="toolbar-spacer" />
-        <button
-          v-if="canManage && activeTab === 'packages'"
-          type="button"
-          class="button primary"
-          :disabled="busy"
-          @click="creatingBackup = true"
-        >
-          <Plus :size="14" />立即备份
-        </button>
-        <button
-          v-if="canManage && activeTab === 'plans'"
-          type="button"
-          class="button primary"
-          :disabled="busy"
-          @click="openCreatePlan()"
-        >
-          <Plus :size="14" />新建方案
-        </button>
-        <button type="button" class="button" :disabled="busy" @click="refreshAll">
-          <RefreshCw :size="14" />刷新
-        </button>
-      </header>
+    </template>
 
+    <template #toolbar>
+      <SearchBox
+        v-if="activeTab !== 'targets'"
+        v-model="searchQuery"
+        class="backup-toolbar-search"
+        :placeholder="
+          activeTab === 'packages' ? t('searchPackagesPlaceholder') : t('searchPlansPlaceholder')
+        "
+        :aria-label="activeTab === 'packages' ? t('searchPackagesAria') : t('searchPlansAria')"
+      />
+      <span v-else class="toolbar-context">{{ t("targetsContext") }}</span>
+      <div class="toolbar-spacer" />
+      <button
+        v-if="canManage && activeTab === 'packages'"
+        type="button"
+        class="button primary"
+        :disabled="busy"
+        @click="creatingBackup = true"
+      >
+        <AppIcon name="lucide:plus" :size="14" />{{ t("backupNow") }}
+      </button>
+      <button
+        v-if="canManage && activeTab === 'plans'"
+        type="button"
+        class="button primary"
+        :disabled="busy"
+        @click="openCreatePlan()"
+      >
+        <AppIcon name="lucide:plus" :size="14" />{{ t("createPlan") }}
+      </button>
+      <button type="button" class="button" :disabled="busy" @click="refreshAll">
+        <AppIcon name="lucide:refresh-cw" :size="14" />{{ t("refresh") }}
+      </button>
+    </template>
+
+    <div class="backup-page">
       <dl class="backup-metrics">
         <div>
-          <dt>备份包总数</dt>
+          <dt>{{ t("metricTotalPackages") }}</dt>
           <dd>{{ summary?.total ?? "—" }}</dd>
         </div>
         <div>
-          <dt>总占用空间</dt>
+          <dt>{{ t("metricTotalSize") }}</dt>
           <dd>{{ summary ? formatBytes(summary.totalSizeBytes) : "—" }}</dd>
         </div>
         <div>
-          <dt>启用方案 / 总数</dt>
+          <dt>{{ t("metricPlansRatio") }}</dt>
           <dd>
             {{
               summary
@@ -579,27 +548,28 @@ async function copyText(text: string, label: string) {
           </dd>
         </div>
         <div>
-          <dt>TPM 2.0 硬件</dt>
+          <dt>{{ t("metricTpmHardware") }}</dt>
           <dd>
-            <span
-              class="pill"
-              :class="summary?.tpmAvailable || targets?.tpmAvailable ? 'ok' : 'warn'"
-            >
-              <ShieldCheck :size="12" />
-              {{ summary?.tpmAvailable || targets?.tpmAvailable ? "硬件就绪" : "不可用" }}
+            <span class="pill" :class="tpmReady ? 'ok' : 'warn'">
+              <AppIcon name="lucide:shield-check" :size="14" />
+              {{ tpmReady ? t("hardwareReady") : t("unavailable") }}
             </span>
           </dd>
         </div>
         <div>
-          <dt>本地仓库路径</dt>
+          <dt>{{ t("metricLocalRoot") }}</dt>
           <dd class="storage-path">
             {{ summary?.backupRootPath ?? "—" }}
           </dd>
         </div>
       </dl>
 
-      <section v-show="activeTab === 'packages'" class="snapshot-list" aria-label="备份包列表">
-        <BackupGrid>
+      <section
+        v-if="activeTab === 'packages'"
+        class="snapshot-list"
+        :aria-label="t('packagesListAria')"
+      >
+        <BackupGrid @vue:mounted="backupGrid.query()">
           <template #destination="{ row }">
             <span class="pill">
               {{ destinationLabel(row.destinationKind) }}
@@ -638,7 +608,7 @@ async function copyText(text: string, label: string) {
                 :disabled="busy"
                 @click="requestVerify(row)"
               >
-                {{ verifyingId === row.id ? "校验中…" : "核验" }}
+                {{ verifyingId === row.id ? t("verifying") : t("verifyAction") }}
               </button>
               <button
                 type="button"
@@ -654,7 +624,7 @@ async function copyText(text: string, label: string) {
                 :disabled="busy"
                 @click="detailItem = row"
               >
-                详情
+                {{ t("details") }}
               </button>
               <button
                 v-if="canManage"
@@ -662,40 +632,48 @@ async function copyText(text: string, label: string) {
                 class="table-row-action"
                 data-danger="true"
                 :disabled="busy"
-                @click="deletingItem = row"
+                @click="promptDeleteItem(row)"
               >
-                删除
+                {{ t("deleteAction") }}
               </button>
             </div>
           </template>
         </BackupGrid>
       </section>
 
-      <section v-show="activeTab === 'plans'" class="snapshot-list" aria-label="自动与条件备份方案">
-        <PlanGrid>
+      <section
+        v-else-if="activeTab === 'plans'"
+        class="snapshot-list"
+        :aria-label="t('plansListAria')"
+      >
+        <PlanGrid @vue:mounted="planGrid.query()">
           <template #enabled="{ row }">
             <span class="pill" :class="row.enabled ? 'ok' : ''">{{
-              row.enabled ? "启用" : "停用"
+              row.enabled ? t("enabled") : t("disabled")
             }}</span>
           </template>
           <template #target="{ row }">
-            <span class="pill">{{ destinationLabel(row.destinationKind) }}</span>
-            <span class="pill" style="margin-left: 4px">{{
-              encryptionLabel(row.encryptionMode)
-            }}</span>
+            <div class="pill-group">
+              <span class="pill">{{ destinationLabel(row.destinationKind) }}</span>
+              <span class="pill">{{ encryptionLabel(row.encryptionMode) }}</span>
+            </div>
           </template>
           <template #triggers="{ row }">
-            <span v-if="row.scheduleEnabled" class="pill accent" style="margin-right: 4px">
-              {{
-                row.scheduleKind === "cron" ? row.cronExpression : `每 ${row.intervalMinutes} 分钟`
-              }}
-            </span>
-            <span v-if="row.deviceTriggerEnabled" class="pill warn" style="margin-right: 4px">
-              设备插入
-            </span>
-            <span v-if="row.pathChangeTriggerEnabled" class="pill" style="margin-right: 4px">
-              路径变更
-            </span>
+            <div class="pill-group">
+              <span v-if="row.scheduleEnabled" class="pill accent">
+                {{
+                  row.scheduleKind === "cron"
+                    ? row.cronExpression
+                    : t("everyMinutes", { minutes: row.intervalMinutes })
+                }}
+              </span>
+              <span v-if="row.deviceTriggerEnabled" class="pill warn">
+                {{ t("trigDeviceAttached") }}
+              </span>
+              <span v-if="row.pathChangeTriggerEnabled" class="pill">
+                {{ t("trigPathChanged") }}
+              </span>
+            </div>
           </template>
           <template #status="{ row }">
             <span
@@ -725,7 +703,7 @@ async function copyText(text: string, label: string) {
                 :disabled="busy"
                 @click="runPlanNow(row)"
               >
-                立即执行
+                {{ t("runNow") }}
               </button>
               <button
                 v-if="canManage"
@@ -734,7 +712,7 @@ async function copyText(text: string, label: string) {
                 :disabled="busy"
                 @click="openEditPlan(row)"
               >
-                编辑
+                {{ t("editAction") }}
               </button>
               <button
                 v-if="canManage"
@@ -743,7 +721,7 @@ async function copyText(text: string, label: string) {
                 :disabled="busy"
                 @click="togglePlan(row)"
               >
-                {{ row.enabled ? "停用" : "启用" }}
+                {{ row.enabled ? t("disableAction") : t("enableAction") }}
               </button>
               <button
                 v-if="canManage"
@@ -751,41 +729,53 @@ async function copyText(text: string, label: string) {
                 class="table-row-action"
                 data-danger="true"
                 :disabled="busy"
-                @click="deletingPlan = row"
+                @click="promptDeletePlan(row)"
               >
-                删除
+                {{ t("deleteAction") }}
               </button>
             </div>
           </template>
         </PlanGrid>
       </section>
 
-      <section v-show="activeTab === 'targets'" class="targets-panel" aria-label="存储目标与设备">
+      <section v-else class="targets-panel" :aria-label="t('navTargets')">
         <div class="target-section">
           <div class="target-section-head">
-            <span>宿主机块设备与可移动 U 盘（{{ targets?.blockDevices.length ?? 0 }}）</span>
+            <span>{{ t("blockDevicesTitle", { count: targets?.blockDevices.length ?? 0 }) }}</span>
           </div>
-          <div v-if="!targets?.blockDevices.length" class="empty-note">
-            暂未检测到物理块设备或 U 盘
-          </div>
+          <EmptyState
+            v-if="!targets?.blockDevices.length"
+            compact
+            icon="lucide:hard-drive"
+            :title="t('noBlockDevices')"
+          />
           <div v-else class="target-grid">
             <div v-for="dev in targets.blockDevices" :key="dev.devicePath" class="target-card">
               <div class="target-card-title">
                 <span class="mono">{{ dev.label || dev.model || dev.devicePath }}</span>
                 <span class="pill" :class="dev.isRemovable ? 'warn' : ''">
-                  {{ dev.isRemovable ? "可移动 / USB" : dev.transport.toUpperCase() }}
+                  {{ dev.isRemovable ? t("removableUsb") : dev.transport.toUpperCase() }}
                 </span>
               </div>
               <div class="target-meta mono">
-                路径：{{ dev.devicePath }} · 容量：{{ formatBytes(dev.sizeBytes) }}
+                {{
+                  t("devicePathAndCapacity", {
+                    path: dev.devicePath,
+                    size: formatBytes(dev.sizeBytes),
+                  })
+                }}
               </div>
-              <div class="target-meta mono">挂载：{{ dev.mountPoint || "未挂载" }}</div>
-              <div v-if="dev.usbId" class="target-meta mono">USB ID：{{ dev.usbId }}</div>
+              <div class="target-meta mono">
+                {{ t("deviceMount", { mount: dev.mountPoint || t("unmounted") }) }}
+              </div>
+              <div v-if="dev.usbId" class="target-meta mono">
+                {{ t("usbIdLabel", { id: dev.usbId }) }}
+              </div>
               <div v-if="dev.filesystemUuid" class="target-meta mono">
-                UUID：{{ dev.filesystemUuid }}
+                {{ t("uuidLabel", { id: dev.filesystemUuid }) }}
               </div>
               <div v-if="dev.deviceIds[0]" class="target-meta mono">
-                by-id：{{ dev.deviceIds[0] }}
+                {{ t("byIdLabel", { id: dev.deviceIds[0] }) }}
               </div>
               <div class="target-actions">
                 <button
@@ -793,10 +783,13 @@ async function copyText(text: string, label: string) {
                   type="button"
                   class="button compact"
                   @click="
-                    copyText(dev.deviceIds[0] || dev.usbId || dev.filesystemUuid || '', '设备标识')
+                    copyText(
+                      dev.deviceIds[0] || dev.usbId || dev.filesystemUuid || '',
+                      t('deviceIdentifierLabel'),
+                    )
                   "
                 >
-                  <Copy :size="12" />复制 ID
+                  <AppIcon name="lucide:copy" :size="14" />{{ t("copyId") }}
                 </button>
               </div>
             </div>
@@ -805,126 +798,104 @@ async function copyText(text: string, label: string) {
 
         <div class="target-section">
           <div class="target-section-head">
-            <span>对象存储逻辑桶（{{ targets?.ossBuckets.length ?? 0 }}）</span>
+            <span>{{ t("ossBucketsTitle", { count: targets?.ossBuckets.length ?? 0 }) }}</span>
             <button type="button" class="button compact" @click="openApp('object-storage')">
-              <Cloud :size="12" />前往逻辑桶管理
+              <AppIcon name="lucide:cloud" :size="14" />{{ t("openObjectStorage") }}
             </button>
           </div>
-          <div v-if="!targets?.ossBuckets.length" class="empty-note">
-            当前未启用可用于备份的逻辑桶
-          </div>
+          <EmptyState
+            v-if="!targets?.ossBuckets.length"
+            compact
+            icon="lucide:cloud"
+            :title="t('noOssBuckets')"
+          />
           <div v-else class="target-grid">
             <div v-for="bucket in targets.ossBuckets" :key="bucket.bucketKey" class="target-card">
               <div class="target-card-title">
                 <span>{{ bucket.name }}</span>
                 <span class="pill accent">{{ bucket.providerKind }}</span>
               </div>
-              <div class="target-meta mono">代码：{{ bucket.bucketKey }}</div>
-              <div class="target-meta">供应商：{{ bucket.profileName }}</div>
-              <div class="target-meta">单包上限：{{ formatBytes(bucket.maxFileBytes) }}</div>
+              <div class="target-meta mono">
+                {{ t("bucketKeyMeta", { key: bucket.bucketKey }) }}
+              </div>
+              <div class="target-meta">
+                {{ t("bucketProviderMeta", { name: bucket.profileName }) }}
+              </div>
+              <div class="target-meta">
+                {{ t("bucketMaxSizeMeta", { size: formatBytes(bucket.maxFileBytes) }) }}
+              </div>
             </div>
           </div>
         </div>
 
         <div class="target-section">
           <div class="target-section-head">
-            <span>SFTP 远程主机（{{ targets?.sftpHosts.length ?? 0 }}）</span>
-            <div style="display: flex; gap: 6px">
+            <span>{{ t("sftpHostsTitle", { count: targets?.sftpHosts.length ?? 0 }) }}</span>
+            <div class="target-head-actions">
               <button type="button" class="button compact" @click="openApp('host-terminal')">
-                <Terminal :size="12" />打开 Harbor Terminal
+                <AppIcon name="lucide:terminal" :size="14" />{{ t("openTerminal") }}
               </button>
             </div>
           </div>
-          <div v-if="!targets?.sftpHosts.length" class="empty-note">
-            尚未配置远程 Linux 主机档案
-          </div>
+          <EmptyState
+            v-if="!targets?.sftpHosts.length"
+            compact
+            icon="lucide:terminal"
+            :title="t('noSftpHosts')"
+          />
           <div v-else class="target-grid">
             <div v-for="host in targets.sftpHosts" :key="host.id" class="target-card">
               <div class="target-card-title">
                 <span>{{ host.name }}</span>
                 <span class="pill" :class="host.fingerprintPinned ? 'ok' : 'danger'">
-                  {{ host.fingerprintPinned ? "指纹已钉扎" : "未钉扎指纹" }}
+                  {{ host.fingerprintPinned ? t("fingerprintPinned") : t("fingerprintUnpinned") }}
                 </span>
               </div>
               <div class="target-meta mono">
                 {{ host.username }}@{{ host.host }}:{{ host.port }}
               </div>
               <div class="target-meta mono">
-                默认目录：{{ host.defaultPath || "/var/backups/harbor" }}
+                {{ t("defaultRemoteDir", { path: host.defaultPath || "/var/backups/harbor" }) }}
               </div>
             </div>
           </div>
         </div>
       </section>
     </div>
+  </AppSidebarLayout>
 
-    <CreateBackupModal
-      :open="creatingBackup"
-      :busy="busy"
-      :api="api"
-      :databases="databaseList"
-      :max-source-bytes="maxSourceBytes"
-      :error="dialogError"
-      @cancel="closeDialogs"
-      @reset="dialogError = ''"
-      @submit="createBackup"
-    />
+  <CreateBackupModal
+    :open="creatingBackup"
+    :busy="busy"
+    :api="api"
+    :feedback="feedback"
+    :databases="databaseList"
+    :max-source-bytes="maxSourceBytes"
+    @cancel="closeDialogs"
+    @submit="createBackup"
+  />
 
-    <BackupPlanModal
-      :open="planModalOpen"
-      :busy="busy"
-      :api="api"
-      :databases="databaseList"
-      :targets="targets"
-      :editing-plan="editingPlan"
-      :error="dialogError"
-      @cancel="closeDialogs"
-      @submit="savePlan"
-    />
+  <BackupPlanModal
+    :open="planModalOpen"
+    :busy="busy"
+    :api="api"
+    :feedback="feedback"
+    :databases="databaseList"
+    :targets="targets"
+    :editing-plan="editingPlan"
+    @cancel="closeDialogs"
+    @submit="savePlan"
+  />
 
-    <PackageDetailModal :open="!!detailItem" :item="detailItem" @cancel="closeDialogs" />
+  <PackageDetailModal :open="!!detailItem" :item="detailItem" @cancel="closeDialogs" />
 
-    <PackageSecretModal
-      :open="!!secretPrompt"
-      :title="t('verifyTitle')"
-      :description="t('verifyDescription')"
-      :confirm-text="t('verify')"
-      :busy="busy"
-      :error="dialogError"
-      @cancel="closeDialogs"
-      @confirm="onSecretConfirmed"
-    />
-
-    <FormModal
-      :open="!!deletingItem"
-      title="删除备份包"
-      class="delete-modal narrow-modal"
-      confirm-text="确认删除"
-      initial-focus="cancel"
-      :maximizable="false"
-      :show-reset="false"
-      :busy="busy"
-      @cancel="closeDialogs"
-      @confirm="confirmDeleteItem"
-    >
-      <div>确定删除{{ deleteItemLabel }}及其底层对象吗？删除后无法恢复。</div>
-      <div v-if="dialogError" role="alert">{{ dialogError }}</div>
-    </FormModal>
-
-    <FormModal
-      :open="!!deletingPlan"
-      title="删除备份方案"
-      class="delete-modal narrow-modal"
-      confirm-text="确认删除"
-      initial-focus="cancel"
-      :maximizable="false"
-      :show-reset="false"
-      :busy="busy"
-      @cancel="closeDialogs"
-      @confirm="confirmDeletePlan"
-    >
-      <div>确定删除方案“{{ deletingPlan?.name }}”吗？已产出的备份包不会被删除。</div>
-      <div v-if="dialogError" role="alert">{{ dialogError }}</div>
-    </FormModal>
-  </main>
+  <PackageSecretModal
+    :open="!!secretPrompt"
+    :title="t('verifyTitle')"
+    :description="t('verifyDescription')"
+    :confirm-text="t('verify')"
+    :busy="busy"
+    @cancel="closeDialogs"
+    @confirm="onSecretConfirmed"
+  />
 </template>

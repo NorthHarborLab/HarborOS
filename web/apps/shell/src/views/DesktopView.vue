@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { DesktopNavigationDirection } from "@desktop/contracts";
 import { formatDesktopDate, formatDesktopDateTime, formatDesktopTime } from "@desktop/ui/dateTime";
+import { createTranslator, setDesktopLocale } from "@desktop/ui/locale";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ListTodo, LayoutGrid, ShieldCheck, X } from "lucide-vue-next";
 import DesktopWindows from "./DesktopWindows.vue";
@@ -116,6 +117,7 @@ onBeforeUnmount(() => {
 watch(
   () => auth.user?.preferredLocale,
   (locale) => {
+    setDesktopLocale(locale);
     document.documentElement.lang = locale === "en-US" ? "en-US" : "zh-CN";
   },
   { immediate: true },
@@ -383,12 +385,47 @@ function openFromMenu(app: AppManifest) {
   void desktop.open(app);
   menuOpen.value = false;
 }
-async function revokeSudoSession() {
+const t = createTranslator({
+  elevate: { "zh-CN": "申请 Sudo 提权", "en-US": "Request Sudo elevation" },
+  revoke: { "zh-CN": "取消 Sudo 提权", "en-US": "Revoke Sudo elevation" },
+  countdown: { "zh-CN": "Sudo {time}", "en-US": "Sudo {time}" },
+  taskbar: { "zh-CN": "桌面任务栏", "en-US": "Desktop taskbar" },
+  governance: { "zh-CN": "右键打开{center}", "en-US": "Right-click to open {center}" },
+  revoked: { "zh-CN": "已取消当前会话的 Sudo 提权", "en-US": "Sudo elevation revoked" },
+  denied: { "zh-CN": "当前账号没有 Sudo 提权权限", "en-US": "This account cannot use Sudo" },
+  elevateFailed: { "zh-CN": "申请 Sudo 提权失败", "en-US": "Could not request Sudo elevation" },
+  revokeFailed: { "zh-CN": "取消 Sudo 提权失败", "en-US": "Could not revoke Sudo elevation" },
+});
+const sudoAction = computed(() => t(sudo.isElevated ? "revoke" : "elevate"));
+const governanceHint = computed(() => t("governance", { center: govLabels.value.taskbarButton }));
+const sudoPending = ref(false);
+const sudoBusy = computed(() => sudoPending.value || sudo.revoking || sudo.promptOpen);
+const sudoController = new AbortController();
+onBeforeUnmount(() => sudoController.abort());
+
+async function toggleSudoSession() {
+  if (sudoBusy.value) return;
+  const elevated = sudo.isElevated;
+  const { signal } = sudoController;
+  sudoPending.value = true;
   try {
-    await sudo.revoke();
-    await feedback.tip({ type: "info", content: "已退出当前会话的 Sudo 提权模式" });
+    if (elevated) {
+      await sudo.revoke(signal);
+      await feedback.tip({ type: "info", content: t("revoked") });
+    } else {
+      await sudo.requestElevation({ appName: t("taskbar"), signal });
+    }
   } catch (caught) {
-    error.value = caught instanceof Error ? caught.message : "退出 Sudo 提权失败";
+    const code = caught instanceof Error && "code" in caught ? caught.code : undefined;
+    if (signal.aborted || code === "USER_CANCELLED") return;
+    const message =
+      caught instanceof Error ? caught.message : t(elevated ? "revokeFailed" : "elevateFailed");
+    await feedback.tip({
+      type: "error",
+      content: code === "sudo_not_permitted" ? t("denied") : message,
+    });
+  } finally {
+    sudoPending.value = false;
   }
 }
 const activeWindowId = computed(() => {
@@ -833,31 +870,32 @@ const commandEntries = computed<CommandEntry[]>(() => {
           @toggle="toggleOverlay"
         />
         <button
-          v-if="sudo.isElevated"
           type="button"
-          class="sudo-taskbar-pill"
-          data-testid="sudo-taskbar-indicator"
-          :disabled="sudo.revoking"
-          aria-label="退出 Sudo 提权"
-          aria-description="Sudo 管理员提权生效中，点击立即撤销"
-          @click="revokeSudoSession"
+          class="taskbar-sudo"
+          :class="sudo.isElevated ? 'sudo-taskbar-pill' : 'icon-button'"
+          data-testid="sudo-taskbar-button"
+          :disabled="status !== 'ready' && !sudo.isElevated"
+          :aria-disabled="sudoBusy || undefined"
+          :aria-busy="sudoBusy"
+          :aria-label="sudoAction"
+          :aria-description="
+            sudo.isElevated ? `${sudo.remainingLabel} · ${governanceHint}` : governanceHint
+          "
+          :aria-haspopup="sudo.isElevated ? undefined : 'dialog'"
+          :title="`${sudoAction} · ${governanceHint}`"
+          @click="toggleSudoSession"
+          @contextmenu.prevent="!sudoBusy && governance.openCenter()"
         >
-          <ShieldCheck :size="14" />
-          <span>Sudo {{ sudo.remainingLabel }}</span>
-        </button>
-        <button
-          class="icon-button"
-          :aria-label="govLabels.taskbarButton"
-          :disabled="status !== 'ready'"
-          data-testid="governance-taskbar-btn"
-          @click="governance.openCenter()"
-        >
-          <ShieldCheck :size="18" />
+          <ShieldCheck :size="sudo.isElevated ? 14 : 18" aria-hidden="true" />
+          <span v-if="sudo.isElevated" data-testid="sudo-taskbar-indicator">{{
+            t("countdown", { time: sudo.remainingLabel })
+          }}</span>
           <span
             v-if="governance.badgeCount > 0"
             class="app-badge"
             data-testid="governance-taskbar-badge"
-          >{{ governance.badgeCount }}</span>
+            >{{ badgeText(governance.badgeCount) }}</span
+          >
         </button>
         <button
           class="icon-button"

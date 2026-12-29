@@ -85,6 +85,7 @@ import {
   shallowRef,
   watch,
 } from "vue";
+import { AppPageTransition, useAppFeedback } from "@harbor/desktop-sdk";
 import { DapSessionClient } from "../helpers/dapClient";
 import type {
   DapApi,
@@ -157,7 +158,7 @@ const tabs = computed(
       { key: "watches", label: t("断点与监视", "Breakpoints & watches"), icon: CircleOff },
     ] as const,
 );
-const error = ref("");
+const dockFeedback = useAppFeedback();
 function message(reason: unknown) {
   return reason instanceof Error ? reason.message : String(reason);
 }
@@ -217,7 +218,6 @@ let refreshId = 0;
 async function refresh() {
   const id = ++refreshId;
   refreshing.value = true;
-  error.value = "";
   try {
     const reply = props.rootPath ? await props.runApi.listTargets(props.rootPath) : { items: [] };
     if (id !== refreshId) return;
@@ -229,7 +229,7 @@ async function refresh() {
         "";
     }
   } catch (reason) {
-    if (id === refreshId) error.value = message(reason);
+    if (id === refreshId) void dockFeedback.notifyError(reason);
   } finally {
     if (id === refreshId) refreshing.value = false;
   }
@@ -262,7 +262,6 @@ const draft = ref<{
   script: string;
   args: string;
   env: string;
-  error: string;
 }>();
 function edit(item?: CodeRunTarget) {
   const path = item?.relativePath || props.activeFilePath || "";
@@ -288,7 +287,6 @@ function edit(item?: CodeRunTarget) {
     env: Object.entries(item?.env ?? {})
       .map(([key, value]) => key + "=" + value)
       .join("\n"),
-    error: "",
   };
 }
 function saveConfig() {
@@ -300,7 +298,9 @@ function saveConfig() {
     const at = line.indexOf("=");
     const key = line.slice(0, at);
     if (at < 1 || !/^[A-Za-z_]\w*$/u.test(key) || env.has(key)) {
-      form.error = t("每行填写一个不重复的 NAME=value", "Use one unique NAME=value per line");
+      void dockFeedback.tip.error(
+        t("每行填写一个不重复的 NAME=value", "Use one unique NAME=value per line"),
+      );
       return;
     }
     env.set(key, line.slice(at + 1));
@@ -314,7 +314,7 @@ function saveConfig() {
       );
     }
   } catch {
-    form.error = t("请检查参数引号与转义", "Check argument quotes and escaping");
+    void dockFeedback.tip.error(t("请检查参数引号与转义", "Check argument quotes and escaping"));
     return;
   }
   const npm = form.kind === "npm-script";
@@ -447,7 +447,6 @@ async function runTargetById(id: string) {
   selected.value = consoleId.value = id;
   modes.set(id, "run");
   tab.value = "console";
-  error.value = "";
   failures.delete(id);
   const record = reactive<Run>({ target: item, active: true, lines: [] });
   runs.set(id, record);
@@ -484,7 +483,7 @@ async function stopRun(record: Run) {
     finishRun(record);
     return true;
   } catch (reason) {
-    if (record.active) error.value = message(reason);
+    if (record.active) void dockFeedback.notifyError(reason);
     return !record.active;
   }
 }
@@ -504,7 +503,6 @@ const history = ref<string[]>([]);
 let historyIndex = 0;
 const result = ref<DapVariable>();
 const evaluating = ref(false);
-const evaluationError = ref("");
 let revision = 0;
 let watchRevision = 0;
 const canEdit = computed(() => {
@@ -546,7 +544,6 @@ function resetFrame() {
   childrenMap.value = {};
   loadingMap.value = {};
   evaluating.value = false;
-  evaluationError.value = "";
   result.value = undefined;
   for (const watch of watches.value) {
     watch.value = "";
@@ -582,7 +579,7 @@ async function loadVariables(reference: number, parent?: string) {
   } catch (reason) {
     if (stamp === revision) {
       expandedMap.value[reference] = false;
-      error.value = message(reason);
+      void dockFeedback.notifyError(reason);
     }
   } finally {
     if (stamp === revision) loadingMap.value[reference] = false;
@@ -614,7 +611,7 @@ async function selectFrame(item: DapStackFrame) {
       if (index === 0 || /local|argument|closure|局部|参数|闭包/iu.test(scope.name)) toggle(scope);
     }
   } catch (reason) {
-    if (stamp === revision) error.value = message(reason);
+    if (stamp === revision) void dockFeedback.notifyError(reason);
   }
 }
 async function selectThread(id: number) {
@@ -630,7 +627,7 @@ async function selectThread(id: number) {
     frames.value = list;
     if (list[0]) await selectFrame(list[0]);
   } catch (reason) {
-    if (stamp === revision) error.value = message(reason);
+    if (stamp === revision) void dockFeedback.notifyError(reason);
   }
 }
 async function stopped(session: DapSessionClient, event: DapStoppedEvent) {
@@ -639,7 +636,7 @@ async function stopped(session: DapSessionClient, event: DapStoppedEvent) {
   const stamp = revision;
   if (event.description) append(output.value, event.description + "\n");
   const list = await session.getThreads().catch((reason) => {
-    if (stamp === revision) error.value = message(reason);
+    if (stamp === revision) void dockFeedback.notifyError(reason);
     return [];
   });
   if (stamp !== revision) return;
@@ -725,7 +722,6 @@ async function evaluate() {
     -100,
   );
   historyIndex = history.value.length;
-  evaluationError.value = "";
   result.value = undefined;
   append(output.value, "> " + expression + "\n", "input");
   try {
@@ -740,8 +736,8 @@ async function evaluate() {
     append(output.value, reply.result + "\n");
   } catch (reason) {
     if (stamp !== revision) return;
-    evaluationError.value = message(reason);
-    append(output.value, evaluationError.value + "\n", "stderr");
+    void dockFeedback.notifyError(reason);
+    append(output.value, message(reason) + "\n", "stderr");
   } finally {
     if (stamp === revision) evaluating.value = false;
   }
@@ -849,7 +845,7 @@ function syncPoints() {
         await session.syncAllBreakpoints(muted.value ? [] : props.breakpoints);
     })
     .catch((reason) => {
-      if (client.value === session) error.value = message(reason);
+      if (client.value === session) void dockFeedback.notifyError(reason);
     });
 }
 watch([() => props.breakpoints, muted], syncPoints, { deep: true });
@@ -866,7 +862,7 @@ async function debugTargetById(id: string) {
     return;
   const adapterId = adapterFor(item);
   if (!adapterId) {
-    error.value = t("未配置调试器", "No debugger configured");
+    void dockFeedback.tip.error(t("未配置调试器", "No debugger configured"));
     return;
   }
   const stamp = ++debugRevision;
@@ -879,7 +875,6 @@ async function debugTargetById(id: string) {
   tab.value = "output";
   output.value = [];
   state.value = "connecting";
-  error.value = "";
   try {
     const config = await launchConfig(item, output.value);
     if (!current()) return;
@@ -922,8 +917,9 @@ async function debugTargetById(id: string) {
   } catch (reason) {
     if (!current()) return;
     failures.add(id);
-    error.value = message(reason);
-    append(output.value, error.value + "\n", "stderr");
+    const errMsg = message(reason);
+    void dockFeedback.tip.error(errMsg);
+    append(output.value, errMsg + "\n", "stderr");
     clearDebug()?.dispose();
   }
 }
@@ -939,7 +935,7 @@ async function control(command: "continue" | "pause" | "next" | "stepIn" | "step
   try {
     await session[command](threadId.value);
   } catch (reason) {
-    if (session === client.value) error.value = message(reason);
+    if (session === client.value) void dockFeedback.notifyError(reason);
   } finally {
     if (session === client.value) pending.value = false;
   }
@@ -1369,224 +1365,235 @@ onBeforeUnmount(() => {
           <Trash2 />
         </button>
       </nav>
-      <div v-if="error" role="alert" class="alert">
-        {{ error
-        }}<button class="push" :title="t('关闭', 'Close')" @click="error = ''"><X /></button>
-      </div>
-      <template v-if="tab === 'variables'">
-        <div class="scroll">
-          <div v-if="!frame" class="hint">
-            {{
-              t("暂停后选择调用帧查看变量", "Pause and select a stack frame to inspect variables")
-            }}
-          </div>
-          <div v-for="scope in scopes" :key="scope.variablesReference">
-            <button
-              class="row group"
-              :aria-expanded="!!expandedMap[scope.variablesReference]"
-              @click="toggle(scope)"
-            >
-              <component :is="expandedMap[scope.variablesReference] ? ChevronDown : ChevronRight" />
-              {{ scopeName(scope.name) }}
-              <small>{{
-                loadingMap[scope.variablesReference]
-                  ? "…"
-                  : childrenMap[scope.variablesReference]?.length
-              }}</small>
-            </button>
-            <template v-if="expandedMap[scope.variablesReference]">
+      <AppPageTransition :page-key="tab" direction="fade">
+        <div class="dock-tab-stage">
+          <template v-if="tab === 'variables'">
+            <div class="scroll">
+              <div v-if="!frame" class="hint">
+                {{
+                  t(
+                    "暂停后选择调用帧查看变量",
+                    "Pause and select a stack frame to inspect variables",
+                  )
+                }}
+              </div>
+              <div v-for="scope in scopes" :key="scope.variablesReference">
+                <button
+                  class="row group"
+                  :aria-expanded="!!expandedMap[scope.variablesReference]"
+                  @click="toggle(scope)"
+                >
+                  <component
+                    :is="expandedMap[scope.variablesReference] ? ChevronDown : ChevronRight"
+                  />
+                  {{ scopeName(scope.name) }}
+                  <small>{{
+                    loadingMap[scope.variablesReference]
+                      ? "…"
+                      : childrenMap[scope.variablesReference]?.length
+                  }}</small>
+                </button>
+                <template v-if="expandedMap[scope.variablesReference]">
+                  <VariableTreeItem
+                    v-for="(variable, index) in childrenMap[scope.variablesReference]"
+                    :key="variable.name + index"
+                    v-bind="treeBindings"
+                    :variable="variable"
+                    :parent-reference="scope.variablesReference"
+                    @toggle="toggle"
+                    @set-value="setValue"
+                    @add-watch="addWatch"
+                  />
+                </template>
+              </div>
+            </div>
+            <div v-if="result" class="result">
               <VariableTreeItem
-                v-for="(variable, index) in childrenMap[scope.variablesReference]"
-                :key="variable.name + index"
                 v-bind="treeBindings"
-                :variable="variable"
-                :parent-reference="scope.variablesReference"
+                :editable="canEdit && !!client?.capabilities.supportsSetExpression"
+                :children-editable="canEdit"
+                :variable="result"
+                :parent-reference="0"
                 @toggle="toggle"
                 @set-value="setValue"
                 @add-watch="addWatch"
               />
-            </template>
+            </div>
+            <form class="bar evaluate" @submit.prevent="evaluate">
+              <Braces :size="15" class="accent" />
+              <input
+                v-model="input"
+                :disabled="!frame || !canWrite"
+                :placeholder="
+                  t(
+                    '在考虑断点的情况下对表达式求值',
+                    'Evaluate expression with breakpoints enabled',
+                  )
+                "
+                @keydown.up.prevent="recall(-1)"
+                @keydown.down.prevent="recall(1)"
+                @keydown.ctrl.shift.enter.prevent.stop="addWatch(input)"
+              />
+              <button
+                type="button"
+                :disabled="!input.trim()"
+                :title="t('加入监视 (Ctrl+Shift+Enter)', 'Watch (Ctrl+Shift+Enter)')"
+                @click="addWatch(input)"
+              >
+                <Plus />
+              </button>
+              <button
+                class="accent"
+                :disabled="!frame || evaluating || !input.trim() || !canWrite"
+                :title="t('求值 (Enter)', 'Evaluate (Enter)')"
+              >
+                <Send />
+              </button>
+            </form>
+          </template>
+          <template v-else-if="tab === 'console' || tab === 'output'">
+            <div v-if="tab === 'console' && runs.size" class="bar session">
+              <select
+                v-model="consoleId"
+                :aria-label="t('运行会话', 'Run session')"
+                @change="selected = consoleId"
+              >
+                <option v-for="[id, entry] in runs" :key="id" :value="id">
+                  {{ entry.target.name }}
+                </option>
+              </select>
+              <small v-if="run?.pid != null">PID {{ run.pid }}</small>
+              <small v-if="run?.exitCode != null" :class="run.exitCode ? 'danger' : 'go'"
+                >{{ t("退出码", "Exit") }} {{ run.exitCode }}</small
+              >
+              <button
+                class="push"
+                :disabled="!canWrite"
+                :title="t('重启', 'Restart')"
+                @click="restart(consoleId)"
+              >
+                <RotateCcw />
+              </button>
+              <button
+                class="danger"
+                :disabled="!run?.active"
+                :title="t('停止', 'Stop')"
+                @click="stop(consoleId)"
+              >
+                <Square />
+              </button>
+            </div>
+            <div v-if="!logLines.length" class="hint">
+              {{
+                tab === "output"
+                  ? t("暂无调试输出", "No debug output")
+                  : run?.active
+                    ? t("等待输出…", "Waiting for output…")
+                    : t("右键单击服务，选择运行或调试", "Right-click a service to run or debug")
+              }}
+            </div>
+            <pre
+              ref="log"
+              class="scroll log"
+            ><span v-for="line in logLines" :key="line.id" :class="{ danger: line.category === 'stderr', accent: line.category === 'input' }">{{ line.text }}</span></pre>
+          </template>
+          <div v-else class="scroll">
+            <div class="caption">
+              {{ t("断点", "Breakpoints") }} · {{ breakpoints.length }}
+              <button
+                v-if="stoppedLocation"
+                :title="t('切换当前帧断点', 'Toggle breakpoint at current frame')"
+                @click="
+                  emit('toggle-breakpoint', stoppedLocation.relativePath, stoppedLocation.line)
+                "
+              >
+                <CircleDot />
+              </button>
+              <button
+                class="push"
+                :aria-pressed="muted"
+                :title="t('屏蔽断点', 'Mute breakpoints')"
+                @click="muted = !muted"
+              >
+                <CircleOff />
+              </button>
+            </div>
+            <div
+              v-for="bp in breakpoints"
+              :key="bp.relativePath + ':' + bp.line"
+              class="row breakpoint"
+            >
+              <input
+                type="checkbox"
+                :checked="bp.enabled"
+                :aria-label="t('启用断点', 'Enable breakpoint')"
+                @change="
+                  emit('update-breakpoint', {
+                    relativePath: bp.relativePath,
+                    line: bp.line,
+                    enabled: !bp.enabled,
+                  })
+                "
+              />
+              <button
+                class="source"
+                :title="bp.relativePath"
+                @click="
+                  emit('reveal-frame', { relativePath: bp.relativePath, line: bp.line, column: 1 })
+                "
+              >
+                <span class="ellipsis">{{ bp.relativePath }}</span
+                >:{{ bp.line }}
+              </button>
+              <input
+                :value="bp.condition"
+                :placeholder="t('条件表达式', 'Condition')"
+                @keydown.enter="($event.target as HTMLInputElement).blur()"
+                @change="changeCondition(bp, $event)"
+              />
+              <button
+                :title="t('删除断点', 'Remove breakpoint')"
+                @click="emit('remove-breakpoint', bp.relativePath, bp.line)"
+              >
+                <Trash2 />
+              </button>
+            </div>
+            <div class="caption">
+              {{ t("监视", "Watches") }} · {{ watches.length }}
+              <button
+                class="push"
+                :disabled="!frame"
+                :title="t('刷新监视', 'Refresh watches')"
+                @click="refreshWatches"
+              >
+                <RefreshCw />
+              </button>
+            </div>
+            <form class="row" @submit.prevent="addWatch(watchInput)">
+              <input
+                v-model="watchInput"
+                :placeholder="t('添加监视表达式', 'Add watch expression')"
+              />
+              <button :disabled="!watchInput.trim()" :title="t('添加监视', 'Add watch')">
+                <Plus />
+              </button>
+            </form>
+            <div v-for="(watch, index) in watches" :key="watch.expression" class="row watch">
+              <span>{{ watch.expression }}</span> =
+              <span :class="watch.error ? 'danger' : 'accent'">{{
+                watch.error || watch.value || "—"
+              }}</span>
+              <button
+                class="push"
+                :title="t('删除监视', 'Remove watch')"
+                @click="watches.splice(index, 1)"
+              >
+                <Trash2 />
+              </button>
+            </div>
           </div>
         </div>
-        <div v-if="result || evaluationError" class="result">
-          <span v-if="evaluationError" class="danger">{{ evaluationError }}</span>
-          <VariableTreeItem
-            v-if="result"
-            v-bind="treeBindings"
-            :editable="canEdit && !!client?.capabilities.supportsSetExpression"
-            :children-editable="canEdit"
-            :variable="result"
-            :parent-reference="0"
-            @toggle="toggle"
-            @set-value="setValue"
-            @add-watch="addWatch"
-          />
-        </div>
-        <form class="bar evaluate" @submit.prevent="evaluate">
-          <Braces :size="15" class="accent" />
-          <input
-            v-model="input"
-            :disabled="!frame || !canWrite"
-            :placeholder="
-              t('在考虑断点的情况下对表达式求值', 'Evaluate expression with breakpoints enabled')
-            "
-            @keydown.up.prevent="recall(-1)"
-            @keydown.down.prevent="recall(1)"
-            @keydown.ctrl.shift.enter.prevent.stop="addWatch(input)"
-          />
-          <button
-            type="button"
-            :disabled="!input.trim()"
-            :title="t('加入监视 (Ctrl+Shift+Enter)', 'Watch (Ctrl+Shift+Enter)')"
-            @click="addWatch(input)"
-          >
-            <Plus />
-          </button>
-          <button
-            class="accent"
-            :disabled="!frame || evaluating || !input.trim() || !canWrite"
-            :title="t('求值 (Enter)', 'Evaluate (Enter)')"
-          >
-            <Send />
-          </button>
-        </form>
-      </template>
-      <template v-else-if="tab === 'console' || tab === 'output'">
-        <div v-if="tab === 'console' && runs.size" class="bar session">
-          <select
-            v-model="consoleId"
-            :aria-label="t('运行会话', 'Run session')"
-            @change="selected = consoleId"
-          >
-            <option v-for="[id, entry] in runs" :key="id" :value="id">
-              {{ entry.target.name }}
-            </option>
-          </select>
-          <small v-if="run?.pid != null">PID {{ run.pid }}</small>
-          <small v-if="run?.exitCode != null" :class="run.exitCode ? 'danger' : 'go'"
-            >{{ t("退出码", "Exit") }} {{ run.exitCode }}</small
-          >
-          <button
-            class="push"
-            :disabled="!canWrite"
-            :title="t('重启', 'Restart')"
-            @click="restart(consoleId)"
-          >
-            <RotateCcw />
-          </button>
-          <button
-            class="danger"
-            :disabled="!run?.active"
-            :title="t('停止', 'Stop')"
-            @click="stop(consoleId)"
-          >
-            <Square />
-          </button>
-        </div>
-        <div v-if="!logLines.length" class="hint">
-          {{
-            tab === "output"
-              ? t("暂无调试输出", "No debug output")
-              : run?.active
-                ? t("等待输出…", "Waiting for output…")
-                : t("右键单击服务，选择运行或调试", "Right-click a service to run or debug")
-          }}
-        </div>
-        <pre
-          ref="log"
-          class="scroll log"
-        ><span v-for="line in logLines" :key="line.id" :class="{ danger: line.category === 'stderr', accent: line.category === 'input' }">{{ line.text }}</span></pre>
-      </template>
-      <div v-else class="scroll">
-        <div class="caption">
-          {{ t("断点", "Breakpoints") }} · {{ breakpoints.length }}
-          <button
-            v-if="stoppedLocation"
-            :title="t('切换当前帧断点', 'Toggle breakpoint at current frame')"
-            @click="emit('toggle-breakpoint', stoppedLocation.relativePath, stoppedLocation.line)"
-          >
-            <CircleDot />
-          </button>
-          <button
-            class="push"
-            :aria-pressed="muted"
-            :title="t('屏蔽断点', 'Mute breakpoints')"
-            @click="muted = !muted"
-          >
-            <CircleOff />
-          </button>
-        </div>
-        <div
-          v-for="bp in breakpoints"
-          :key="bp.relativePath + ':' + bp.line"
-          class="row breakpoint"
-        >
-          <input
-            type="checkbox"
-            :checked="bp.enabled"
-            :aria-label="t('启用断点', 'Enable breakpoint')"
-            @change="
-              emit('update-breakpoint', {
-                relativePath: bp.relativePath,
-                line: bp.line,
-                enabled: !bp.enabled,
-              })
-            "
-          />
-          <button
-            class="source"
-            :title="bp.relativePath"
-            @click="
-              emit('reveal-frame', { relativePath: bp.relativePath, line: bp.line, column: 1 })
-            "
-          >
-            <span class="ellipsis">{{ bp.relativePath }}</span
-            >:{{ bp.line }}
-          </button>
-          <input
-            :value="bp.condition"
-            :placeholder="t('条件表达式', 'Condition')"
-            @keydown.enter="($event.target as HTMLInputElement).blur()"
-            @change="changeCondition(bp, $event)"
-          />
-          <button
-            :title="t('删除断点', 'Remove breakpoint')"
-            @click="emit('remove-breakpoint', bp.relativePath, bp.line)"
-          >
-            <Trash2 />
-          </button>
-        </div>
-        <div class="caption">
-          {{ t("监视", "Watches") }} · {{ watches.length }}
-          <button
-            class="push"
-            :disabled="!frame"
-            :title="t('刷新监视', 'Refresh watches')"
-            @click="refreshWatches"
-          >
-            <RefreshCw />
-          </button>
-        </div>
-        <form class="row" @submit.prevent="addWatch(watchInput)">
-          <input v-model="watchInput" :placeholder="t('添加监视表达式', 'Add watch expression')" />
-          <button :disabled="!watchInput.trim()" :title="t('添加监视', 'Add watch')">
-            <Plus />
-          </button>
-        </form>
-        <div v-for="(watch, index) in watches" :key="watch.expression" class="row watch">
-          <span>{{ watch.expression }}</span> =
-          <span :class="watch.error ? 'danger' : 'accent'">{{
-            watch.error || watch.value || "—"
-          }}</span>
-          <button
-            class="push"
-            :title="t('删除监视', 'Remove watch')"
-            @click="watches.splice(index, 1)"
-          >
-            <Trash2 />
-          </button>
-        </div>
-      </div>
+      </AppPageTransition>
     </main>
   </section>
 
@@ -1692,7 +1699,6 @@ onBeforeUnmount(() => {
           >{{ t("环境变量", "Environment")
           }}<textarea v-model="draft.env" rows="4" placeholder="NAME=value" />
         </label>
-        <span v-if="draft.error" role="alert" class="danger">{{ draft.error }}</span>
         <footer>
           <button type="button" class="push" @click="draft = undefined">
             {{ t("取消", "Cancel") }}
@@ -1749,10 +1755,16 @@ aside {
   flex: none;
   max-height: 35%;
 }
+.dock-tab-stage {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
 .bar,
 .row,
 .caption,
-.alert,
 footer {
   display: flex;
   align-items: center;
@@ -1907,15 +1919,8 @@ button:focus-visible {
 .accent {
   color: var(--accent-text);
 }
-.danger,
-.alert {
+.danger {
   color: var(--danger);
-}
-.alert {
-  padding-block: 4px;
-  max-height: 30%;
-  overflow: auto;
-  overflow-wrap: anywhere;
 }
 .tools,
 .tabs,
@@ -2080,9 +2085,6 @@ input::placeholder {
 }
 .config textarea {
   resize: vertical;
-}
-.config .danger {
-  padding-inline: 14px;
 }
 .config footer button {
   padding: 0 14px;

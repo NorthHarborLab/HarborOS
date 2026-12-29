@@ -1,8 +1,11 @@
 import type { DesktopHostRegistry } from "@harbor/desktop-sdk";
 import type { VxeTableGridOptions } from "@harbor/desktop-sdk/ui/grid";
+import { t } from "../i18n";
 
-export const registryColumns: VxeTableGridOptions<DesktopHostRegistry>["columns"] = [
-  { field: "ecosystem", title: "生态", width: 100 },
-  { field: "source", title: "包源地址", minWidth: 230, slots: { default: "source" } },
-  { field: "configPath", title: "配置路径", minWidth: 210, slots: { default: "path" } },
-];
+export function createRegistryColumns(): VxeTableGridOptions<DesktopHostRegistry>["columns"] {
+  return [
+    { field: "ecosystem", title: t("colEcosystem"), width: 100 },
+    { field: "source", title: t("colRegistrySource"), minWidth: 230, slots: { default: "source" } },
+    { field: "configPath", title: t("colConfigPath"), minWidth: 210, slots: { default: "path" } },
+  ];
+}

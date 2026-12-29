@@ -1,37 +1,63 @@
 <script setup lang="ts">
-import { createDesktopClient, type DesktopOpenParams } from "@harbor/desktop-sdk";
-import FeedbackToast from "@harbor/desktop-sdk/ui/FeedbackToast.vue";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
-import { useToastFeedback } from "@harbor/desktop-sdk/ui/useToastFeedback";
-import { useWindowSettings } from "@harbor/desktop-sdk/ui/useWindowSettings";
-import { Blocks, PanelLeftClose, PanelLeftOpen, ScrollText } from "lucide-vue-next";
-import { defineAsyncComponent, onBeforeUnmount, onMounted, ref } from "vue";
+import {
+  AppLoadingOverlay,
+  AppSidebarLayout,
+  EmptyState,
+  useAppLoading,
+  useHarborDesktop,
+  useWindowSettings,
+  type AppNavItem,
+  type DesktopOpenParams,
+} from "@harbor/desktop-sdk";
+import { Download, RefreshCw } from "lucide-vue-next";
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from "vue";
 import { createLogsApi, errorMessage } from "./api";
+import JournalMaintenance from "./components/JournalMaintenance.vue";
 import JournalWorkspace from "./components/JournalWorkspace.vue";
 import LogScheduleModal from "./components/LogScheduleModal.vue";
 import { defaultFilters } from "./definitions/constants";
 import type { View } from "./definitions/types";
-import { intentFilters } from "./journal";
+import { t } from "./i18n";
+import { intentFilters, timestamp } from "./journal";
 
 const ToolsWorkspace = defineAsyncComponent(() => import("./components/ToolsWorkspace.vue"));
-const client = createDesktopClient();
-const theme = bindModuleTheme(client);
+
+const { client, feedback, readyPromise } = useHarborDesktop({
+  onWindowOpened: receive,
+});
+const bootLoading = useAppLoading({ delayMs: 100 });
 const api = createLogsApi(client);
+
 const view = ref<View>("journal");
 const navCollapsed = ref(false);
 const filters = ref({ ...defaultFilters });
 const allowed = ref(false);
+const checked = ref(false);
 const canManage = ref(false);
 const scheduleOpen = ref(false);
-const toast = useToastFeedback();
-const status = ref("正在连接桌面…");
+const status = ref("");
+
+const journalRef = ref<InstanceType<typeof JournalWorkspace>>();
+const toolsRef = ref<{ refresh: () => Promise<void> }>();
+
+const journalLive = ref(false);
+const journalCanExport = ref(false);
+const journalConnected = ref(false);
+const toolsBusy = ref(false);
+const toolsCapturedAt = ref("");
+
 let revision = 0;
 let closed = false;
+
+const navItems = computed<readonly AppNavItem[]>(() => [
+  { id: "journal", label: t("navJournal"), icon: "lucide:scroll-text" },
+  { id: "tools", label: t("navTools"), icon: "lucide:blocks" },
+]);
 
 useWindowSettings(client, {
   enabled: () => allowed.value,
   open: scheduleOpen,
-  label: "定时清理与日分区维护",
+  label: () => t("scheduleSettingsLabel"),
 });
 
 function receive(params?: DesktopOpenParams) {
@@ -41,15 +67,16 @@ function receive(params?: DesktopOpenParams) {
   view.value = "journal";
 }
 
-async function checkPermission() {
+async function checkPermission(notifyOnFailure = false) {
   const current = ++revision;
   try {
     canManage.value = false;
     const [access, manage] = await Promise.all([api.canRead(), api.canManage().catch(() => false)]);
     if (current !== revision) return;
     allowed.value = access;
+    checked.value = true;
     canManage.value = access && manage;
-    status.value = access ? "" : "缺少日志读取权限（host.logs/read）";
+    status.value = access ? "" : t("readDenied");
     if (!access) {
       scheduleOpen.value = false;
       filters.value = { ...defaultFilters };
@@ -57,8 +84,12 @@ async function checkPermission() {
   } catch (error) {
     if (current !== revision) return;
     allowed.value = false;
+    checked.value = true;
     scheduleOpen.value = false;
-    status.value = errorMessage(error, "无法确认读取权限");
+    status.value = errorMessage(error, t("permissionCheckFailed"));
+    if (notifyOnFailure) {
+      void feedback.notifyError(error, t("permissionCheckFailed"));
+    }
   }
 }
 
@@ -66,105 +97,137 @@ function close() {
   closed = true;
   revision++;
   allowed.value = false;
+  checked.value = true;
   scheduleOpen.value = false;
-  status.value = "桌面会话已结束";
+  status.value = t("sessionEnded");
 }
 
+let stopSessionEnded: (() => void) | undefined;
+let stopPermChanged: (() => void) | undefined;
+
 onMounted(async () => {
-  client.on("session-ended", close);
+  stopSessionEnded = client.on("session-ended", close);
+  const release = bootLoading.start(t("connectingDesktop"));
   try {
-    const context = await client.ready();
+    const context = await readyPromise;
     if (closed) return;
-    theme.initialize(context);
     receive(context.params);
-    client.onWindowOpened(receive);
-    client.on("permissions-changed", checkPermission);
-    await checkPermission();
+    stopPermChanged = client.on("permissions-changed", () => {
+      void checkPermission(false);
+    });
+    await checkPermission(true);
   } catch (error) {
-    if (!closed) status.value = errorMessage(error, "连接桌面失败");
+    if (!closed) {
+      checked.value = true;
+      status.value = errorMessage(error, t("connectDesktopFailed"));
+      void feedback.notifyError(error, t("connectDesktopFailed"));
+    }
+  } finally {
+    release();
   }
 });
+
 onBeforeUnmount(() => {
+  stopSessionEnded?.();
+  stopPermChanged?.();
   close();
-  theme.stop();
-  client.destroy();
 });
 </script>
 
 <template>
   <main class="logs-app">
-    <FeedbackToast :notice="toast.notice.value" @dismiss="toast.dismiss" />
-    <p v-if="!allowed" class="empty" role="status">{{ status }}</p>
-    <template v-else>
-      <aside
-        class="logs-nav-rail"
-        :class="{ collapsed: navCollapsed }"
-        aria-label="系统日志功能导航"
+    <template v-if="allowed">
+      <AppSidebarLayout
+        v-model="view"
+        v-model:collapsed="navCollapsed"
+        :items="navItems"
+        :content-padding="false"
+        :loading="bootLoading.visible.value"
+        :loading-text="t('connectingDesktop')"
+        persistence-key="host-logs.sidebar"
       >
-        <nav class="logs-nav-list" role="tablist" aria-orientation="vertical" aria-label="主视图">
-          <button
-            type="button"
-            role="tab"
-            class="logs-nav-item"
-            :aria-selected="view === 'journal'"
-            aria-description="日志流"
-            @click="view = 'journal'"
-          >
-            <span class="logs-nav-indicator" aria-hidden="true" />
-            <ScrollText :size="16" aria-hidden="true" />
-            <span v-if="!navCollapsed" class="logs-nav-label">日志流</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            class="logs-nav-item"
-            :aria-selected="view === 'tools'"
-            aria-description="工具链与包源"
-            @click="view = 'tools'"
-          >
-            <span class="logs-nav-indicator" aria-hidden="true" />
-            <Blocks :size="16" aria-hidden="true" />
-            <span v-if="!navCollapsed" class="logs-nav-label">工具链与包源</span>
-          </button>
-        </nav>
-        <div class="logs-nav-footer">
-          <button
-            type="button"
-            class="logs-rail-toggle"
-            :aria-label="navCollapsed ? '展开左侧导航栏' : '收起左侧导航栏'"
-            :aria-expanded="!navCollapsed"
-            @click="navCollapsed = !navCollapsed"
-          >
-            <PanelLeftOpen v-if="navCollapsed" :size="16" aria-hidden="true" />
-            <PanelLeftClose v-else :size="16" aria-hidden="true" />
-            <span v-if="!navCollapsed">收起导航</span>
-          </button>
-        </div>
-      </aside>
-      <div class="logs-main">
-        <header aria-label="视图工具栏" class="view-bar">
+        <template #toolbar>
           <span class="view-context">{{
-            view === "journal" ? "Journald 结构化日志流" : "宿主机开发工具链与包源巡检"
+            view === "journal" ? t("contextJournal") : t("contextTools")
           }}</span>
-          <div id="view-actions"></div>
-        </header>
+          <div class="toolbar-actions">
+            <template v-if="view === 'journal'">
+              <label class="live">
+                <input v-model="journalLive" type="checkbox" />{{ t("liveFollow") }}
+              </label>
+              <button
+                type="button"
+                class="button"
+                :disabled="!journalCanExport"
+                @click="journalRef?.exportLogs()"
+              >
+                <Download :size="14" />{{ t("exportText") }}
+              </button>
+              <JournalMaintenance
+                v-if="canManage"
+                :logs="api.logs"
+                :elevate="api.elevate"
+                :connected="journalConnected"
+                :feedback="feedback"
+                @cleaned="journalRef?.refresh()"
+              />
+            </template>
+            <template v-else>
+              <span v-if="toolsCapturedAt" class="captured">{{
+                t("capturedAt", { time: timestamp(toolsCapturedAt) })
+              }}</span>
+              <button
+                type="button"
+                class="button"
+                :disabled="toolsBusy"
+                @click="toolsRef?.refresh()"
+              >
+                <RefreshCw :size="14" />{{ toolsBusy ? t("inspecting") : t("refreshInspect") }}
+              </button>
+            </template>
+          </div>
+        </template>
+
         <JournalWorkspace
           v-if="view === 'journal'"
+          ref="journalRef"
           v-model="filters"
+          v-model:live="journalLive"
           :logs="api.logs"
-          :elevate="api.elevate"
-          :can-manage="canManage"
+          :feedback="feedback"
+          @update:can-export="journalCanExport = $event"
+          @update:connected="journalConnected = $event"
         />
-        <ToolsWorkspace v-else :api="api" />
-      </div>
+        <ToolsWorkspace
+          v-else
+          ref="toolsRef"
+          :api="api"
+          :feedback="feedback"
+          @state-change="
+            toolsBusy = $event.loading;
+            toolsCapturedAt = $event.capturedAt;
+          "
+        />
+      </AppSidebarLayout>
     </template>
+
+    <div v-else-if="checked" class="empty">
+      <EmptyState icon="lucide:scroll-text" :title="status || t('readDenied')" />
+    </div>
+
+    <AppLoadingOverlay
+      v-if="!allowed"
+      :visible="bootLoading.visible.value"
+      :text="t('connectingDesktop')"
+    />
+
     <LogScheduleModal
       :open="scheduleOpen"
       :logs="api.logs"
       :elevate="api.elevate"
       :can-manage="canManage"
       @close="scheduleOpen = false"
-      @saved="toast.feedback('success').value = $event"
+      @saved="void feedback.tip.success($event)"
     />
   </main>
 </template>

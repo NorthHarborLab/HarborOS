@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { t, locale } from "./locale";
-import { createDesktopClient, type DesktopOpenParams } from "@harbor/desktop-sdk";
-import FeedbackToast from "@harbor/desktop-sdk/ui/FeedbackToast.vue";
+import {
+  createDesktopClient,
+  useAppFeedback,
+  useAppLayout,
+  useAppLoading,
+  type AppNavItem,
+  type DesktopOpenParams,
+} from "@harbor/desktop-sdk";
+import AppLoadingOverlay from "@harbor/desktop-sdk/ui/AppLoadingOverlay.vue";
+import AppPageTransition from "@harbor/desktop-sdk/ui/AppPageTransition.vue";
 import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
 import { Plus, Radio, X } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
@@ -49,6 +57,7 @@ import {
   createHttpTabFromSavedRequest,
   errorMessage,
   formatStreamServerFrame,
+  isConflictError,
   parseStreamServerFrame,
   resolveImageDataUri,
   resolveIncomingApiClientIntent,
@@ -58,13 +67,32 @@ const ACTIVE_ENV_STORAGE_KEY = "harbor:apiman:active-env:v1";
 
 const client = createDesktopClient();
 const theme = bindModuleTheme(client);
+const feedback = useAppFeedback(client);
+const loading = useAppLoading({ delayMs: 100 });
 const api = createApiClientModuleApi(client);
 
+const appRootRef = ref<HTMLElement>();
 const ready = ref(false);
 const widget = ref(false);
 const pickedKeys = ref<string[]>([]);
 const subscriptions: Array<() => void> = [];
 let widgetTimer: number | undefined;
+
+function notify(message: string, kind: "success" | "error" = "success"): void {
+  if (kind === "error") {
+    void feedback.tip.error(message);
+  } else {
+    void feedback.tip.success(message);
+  }
+}
+
+function notifyFailure(error: unknown, fallback: string): void {
+  if (isConflictError(error)) {
+    void feedback.tip.error(errorMessage(error, fallback));
+    return;
+  }
+  void feedback.notifyError(error, fallback);
+}
 
 async function pickSecret(): Promise<string | undefined> {
   try {
@@ -73,11 +101,10 @@ async function pickSecret(): Promise<string | undefined> {
     if (!pickedKeys.value.includes(picked.secretKey)) pickedKeys.value.push(picked.secretKey);
     return picked.secretKey;
   } catch (error) {
-    notify(errorMessage(error, t("选择密钥失败")), "error");
+    notifyFailure(error, t("选择密钥失败"));
   }
 }
 
-const sidebarCollapsed = ref(false);
 const sidebarTab = ref<SidebarTabKind>("collections");
 
 const collections = ref<DesktopApiCollection[]>([]);
@@ -87,6 +114,46 @@ const secretReferences = ref<string[]>([]);
 const activeEnvironmentId = ref<string | null>(null);
 const activeHistoryId = ref<string | null>(null);
 const historyLoadingId = ref<string | null>(null);
+
+const sidebarNavItems = computed<readonly AppNavItem[]>(() => [
+  {
+    id: "collections",
+    label: t("集合"),
+    icon: "lucide:folder-kanban",
+    badge: collections.value.length,
+    title: t("请求集合 ({0})", collections.value.length),
+  },
+  {
+    id: "history",
+    label: t("历史"),
+    icon: "lucide:history",
+    badge: history.value.length,
+    title: t("请求历史 ({0})", history.value.length),
+  },
+]);
+
+const sidebarLayout = useAppLayout({
+  items: sidebarNavItems,
+  activeId: sidebarTab,
+  persistenceKey: "harbor-apiman:sidebar",
+  autoCollapseWidth: 640,
+  onSelect: (id) => {
+    if (id === "collections" || id === "history") {
+      sidebarTab.value = id;
+    }
+  },
+});
+
+const sidebarCollapsed = sidebarLayout.isCollapsed;
+
+function toggleSidebar(): void {
+  sidebarLayout.toggleCollapsed();
+}
+
+function expandSidebarToTab(tab: SidebarTabKind): void {
+  sidebarTab.value = tab;
+  sidebarLayout.setCollapsed(false);
+}
 
 const tabs = ref<WorkspaceTab[]>([]);
 const activeTabId = ref<string>("");
@@ -124,9 +191,6 @@ const confirmModalOpen = ref(false);
 const confirmBusy = ref(false);
 const pendingConfirm = ref<PendingConfirmAction | null>(null);
 
-const toast = ref<{ id: number; type: "success" | "error"; message: string } | undefined>();
-let toastSeq = 0;
-let toastTimer: number | undefined;
 let tabSeq = 0;
 let frameSeq = 0;
 
@@ -157,14 +221,6 @@ function persistActiveEnvId(id: string | null): void {
       ? client.storage.set(ACTIVE_ENV_STORAGE_KEY, id, { ttlMs: null })
       : client.storage.remove(ACTIVE_ENV_STORAGE_KEY)
   ).catch(() => undefined);
-}
-
-function notify(message: string, kind: "success" | "error" = "success"): void {
-  toast.value = { id: ++toastSeq, type: kind, message };
-  if (toastTimer !== undefined) window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => {
-    toast.value = undefined;
-  }, 4200);
 }
 
 const availableKeys = computed(() => [
@@ -287,7 +343,7 @@ function closeTab(tabId: string): void {
 
 async function loadWorkspace(silent = false): Promise<void> {
   if (!silent) refreshBusy.value = true;
-  try {
+  const run = async () => {
     const ws = await api.workspace();
     secretReferences.value = ws.secretReferences;
     collections.value = ws.collections;
@@ -305,9 +361,16 @@ async function loadWorkspace(silent = false): Promise<void> {
         persistActiveEnvId(persisted);
       }
     }
+  };
+  try {
+    if (silent || widget.value) {
+      await run();
+    } else {
+      await loading.withLoading(run, t("正在加载工作区…"));
+    }
   } catch (error) {
     if (!silent) {
-      notify(errorMessage(error, t("加载 Harbor ApiMan 工作区失败")), "error");
+      notifyFailure(error, t("加载 Harbor ApiMan 工作区失败"));
     }
   } finally {
     if (!silent) refreshBusy.value = false;
@@ -342,7 +405,7 @@ async function handleOpenHistoryItem(item: DesktopApiHistorySummary): Promise<vo
     tabs.value = [...tabs.value, restored];
     activeTabId.value = restored.id;
   } catch (error) {
-    notify(errorMessage(error, t("读取历史请求与响应快照失败")), "error");
+    notifyFailure(error, t("读取历史请求与响应快照失败"));
   } finally {
     historyLoadingId.value = null;
   }
@@ -369,7 +432,7 @@ async function handleSendHttpTab(tab: HttpWorkspaceTab): Promise<void> {
   } catch (error) {
     const msg = errorMessage(error, t("服务端代发 HTTP 请求失败"));
     updateTabById(tab.id, { sending: false, lastError: msg });
-    notify(msg, "error");
+    notifyFailure(error, t("服务端代发 HTTP 请求失败"));
   }
 }
 
@@ -412,7 +475,7 @@ async function handleCollectionModalSubmit(payload: {
     collectionModalOpen.value = false;
     await loadWorkspace(true);
   } catch (error) {
-    notify(errorMessage(error, t("保存请求集合失败")), "error");
+    notifyFailure(error, t("保存请求集合失败"));
   } finally {
     collectionModalBusy.value = false;
   }
@@ -431,7 +494,7 @@ async function executePendingConfirm(): Promise<void> {
     confirmModalOpen.value = false;
     pendingConfirm.value = null;
   } catch (error) {
-    notify(errorMessage(error, t("执行确认操作失败")), "error");
+    notifyFailure(error, t("执行确认操作失败"));
   } finally {
     confirmBusy.value = false;
   }
@@ -526,7 +589,7 @@ async function handleQuickSaveHttpTab(tab: HttpWorkspaceTab): Promise<void> {
     notify(t("已保存请求“{0}”", updated.name));
     await loadWorkspace(true);
   } catch (error) {
-    notify(errorMessage(error, t("更新已保存请求失败")), "error");
+    notifyFailure(error, t("更新已保存请求失败"));
   } finally {
     saveRequestBusy.value = false;
   }
@@ -573,7 +636,7 @@ async function handleSaveRequestModalSubmit(payload: {
     notify(t("已保存请求“{0}”至集合", createdReq.name));
     await loadWorkspace(true);
   } catch (error) {
-    notify(errorMessage(error, t("保存请求至集合失败")), "error");
+    notifyFailure(error, t("保存请求至集合失败"));
   } finally {
     saveRequestBusy.value = false;
   }
@@ -607,7 +670,7 @@ async function handleEnvironmentSave(payload: {
     envModalOpen.value = false;
     await loadWorkspace(true);
   } catch (error) {
-    notify(errorMessage(error, t("保存环境变量配置失败")), "error");
+    notifyFailure(error, t("保存环境变量配置失败"));
   } finally {
     envModalBusy.value = false;
   }
@@ -661,7 +724,7 @@ async function handleImportHttpSubmit(
     }
     notify(t("已导入集合“{0}”（共 {1} 个请求）", imported.name, imported.requests.length));
   } catch (error) {
-    notify(errorMessage(error, t("导入 .http 脚本集合失败")), "error");
+    notifyFailure(error, t("导入 .http 脚本集合失败"));
   } finally {
     importModalBusy.value = false;
   }
@@ -702,7 +765,7 @@ async function handleExportHttpSubmit(payload: {
         : t("已生成标准 .http 脚本内容"),
     );
   } catch (error) {
-    notify(errorMessage(error, t("导出 .http 脚本失败")), "error");
+    notifyFailure(error, t("导出 .http 脚本失败"));
   } finally {
     exportModalBusy.value = false;
   }
@@ -744,10 +807,12 @@ async function connectStreamTab(tab: StreamWorkspaceTab): Promise<void> {
       if (frame.type === "connected") {
         updateTabById(tab.id, { connectionState: "connected", lastError: null });
       } else if (frame.type === "error") {
+        const msg = frame.data || t("流式中继返回错误");
         updateTabById(tab.id, {
           connectionState: "error",
-          lastError: frame.data || t("流式中继返回错误"),
+          lastError: msg,
         });
+        notify(msg, "error");
       } else if (frame.type === "closed") {
         updateTabById(tab.id, { connectionState: "disconnected" });
         closeStreamSocketForTab(tab.id, false);
@@ -757,10 +822,12 @@ async function connectStreamTab(tab: StreamWorkspaceTab): Promise<void> {
     ws.onerror = () => {
       if (streamSockets.get(tab.id) !== ws) return;
       closeStreamSocketForTab(tab.id, false);
+      const msg = t("宿主流式中继连接中断或握手失败");
       updateTabById(tab.id, {
         connectionState: "error",
-        lastError: t("宿主流式中继连接中断或握手失败"),
+        lastError: msg,
       });
+      notify(msg, "error");
     };
 
     if (ws instanceof EventSource) return;
@@ -780,7 +847,7 @@ async function connectStreamTab(tab: StreamWorkspaceTab): Promise<void> {
       connectionState: "error",
       lastError: msg,
     });
-    notify(msg, "error");
+    notifyFailure(error, t("连接流式调试服务失败"));
   }
 }
 
@@ -805,7 +872,7 @@ function handleSendWsMessage(tab: StreamWorkspaceTab): void {
     appendStreamFrame(tab.id, createClientStreamTimelineItem(built.displayData, nextFrameId()));
     updateTabById(tab.id, { messageDraft: "" });
   } catch (error) {
-    notify(errorMessage(error, t("发送 WebSocket 帧失败")), "error");
+    notifyFailure(error, t("发送 WebSocket 帧失败"));
   }
 }
 
@@ -853,6 +920,7 @@ onMounted(async () => {
   window.addEventListener("beforeunload", closeAllStreamSockets);
   window.addEventListener("pagehide", closeAllStreamSockets);
 
+  subscriptions.push(sidebarLayout.observeContainer(appRootRef.value));
   subscriptions.push(client.onWindowOpened(handleIncomingParams));
   subscriptions.push(
     client.intents.onReceive(({ intent, payload }) => {
@@ -871,27 +939,29 @@ onMounted(async () => {
     }),
   );
   try {
-    const context = await client.ready();
-    theme.initialize(context);
-    document.documentElement.lang = locale.value = context.locale ?? "zh-CN";
-    subscriptions.push(
-      client.locale.subscribe((language) => {
-        document.documentElement.lang = locale.value = language;
-      }),
-    );
-    widget.value = context.mode === "widget" || context.mode === "widget-popover";
-    if (widget.value) {
-      widgetTimer = window.setInterval(() => void loadWorkspace(true), 30000);
-    }
-    const openedFromStartupIntent = handleIncomingParams(context.params);
-    if (!openedFromStartupIntent && tabs.value.length === 0) {
-      openNewHttpTab();
-    }
+    await loading.withLoading(async () => {
+      const context = await client.ready();
+      theme.initialize(context);
+      document.documentElement.lang = locale.value = context.locale ?? "zh-CN";
+      subscriptions.push(
+        client.locale.subscribe((language) => {
+          document.documentElement.lang = locale.value = language;
+        }),
+      );
+      widget.value = context.mode === "widget" || context.mode === "widget-popover";
+      if (widget.value) {
+        widgetTimer = window.setInterval(() => void loadWorkspace(true), 30000);
+      }
+      const openedFromStartupIntent = handleIncomingParams(context.params);
+      if (!openedFromStartupIntent && tabs.value.length === 0) {
+        openNewHttpTab();
+      }
 
-    ready.value = true;
-    await loadWorkspace(false);
+      ready.value = true;
+      await loadWorkspace(false);
+    }, t("正在加载工作区…"));
   } catch (error) {
-    notify(errorMessage(error, t("连接桌面工作台宿主失败")), "error");
+    notifyFailure(error, t("连接桌面工作台宿主失败"));
   }
 });
 
@@ -901,16 +971,13 @@ onBeforeUnmount(() => {
   window.removeEventListener("pagehide", closeAllStreamSockets);
   subscriptions.forEach((stop) => stop());
   window.clearInterval(widgetTimer);
-  if (toastTimer !== undefined) window.clearTimeout(toastTimer);
   theme.stop();
   client.destroy();
 });
 </script>
 
 <template>
-  <main class="api-client-app" data-testid="api-client-app">
-    <FeedbackToast :notice="toast" @dismiss="toast = undefined" />
-
+  <main ref="appRootRef" class="api-client-app" data-testid="api-client-app">
     <section v-if="ready && widget" class="ac-recent">
       <strong>{{ t("最近请求") }}</strong>
       <p v-if="!history.length">{{ t("暂无请求记录") }}</p>
@@ -926,7 +993,7 @@ onBeforeUnmount(() => {
         :environments="environments"
         :active-environment-id="activeEnvironmentId"
         :refresh-busy="refreshBusy"
-        @toggle-sidebar="sidebarCollapsed = !sidebarCollapsed"
+        @toggle-sidebar="toggleSidebar"
         @new-http-tab="openNewHttpTab()"
         @new-stream-tab="openNewStreamTab('sse')"
         @update:active-environment-id="persistActiveEnvId"
@@ -938,7 +1005,7 @@ onBeforeUnmount(() => {
 
       <div class="ac-main-stage">
         <ApiSidebar
-          v-if="!sidebarCollapsed"
+          :collapsed="sidebarCollapsed"
           :active-tab="sidebarTab"
           :collections="collections"
           :history="history"
@@ -946,6 +1013,9 @@ onBeforeUnmount(() => {
           :active-history-id="activeHistoryId"
           :history-loading-id="historyLoadingId"
           @update:active-tab="sidebarTab = $event"
+          @toggle-collapse="toggleSidebar"
+          @expand-to-tab="expandSidebarToTab"
+          @open-env-modal="envModalOpen = true"
           @create-collection="openCreateCollectionModal"
           @edit-collection="openEditCollectionModal"
           @delete-collection="requestDeleteCollection"
@@ -1022,7 +1092,12 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <template v-if="activeTab">
+          <AppPageTransition
+            v-if="activeTab"
+            :page-key="activeTab.id"
+            direction="horizontal"
+            class="ac-page-transition"
+          >
             <HttpWorkspacePane
               v-if="activeTab.kind === 'http'"
               :tab="activeTab"
@@ -1050,12 +1125,15 @@ onBeforeUnmount(() => {
               @copy-text="copyTextToClipboard"
               @notify="notify"
             />
-          </template>
+          </AppPageTransition>
         </section>
       </div>
     </template>
 
-    <section v-else class="ac-root-empty" role="status">{{ t("正在连接工作台…") }}</section>
+    <AppLoadingOverlay
+      :visible="!widget && loading.visible.value"
+      :text="loading.text.value || t('正在加载工作区…')"
+    />
 
     <!-- Modals -->
     <CollectionFormModal
@@ -1063,6 +1141,7 @@ onBeforeUnmount(() => {
       :editing="editingCollection"
       :busy="collectionModalBusy"
       @cancel="collectionModalOpen = false"
+      @notify-error="notify($event, 'error')"
       @submit="handleCollectionModalSubmit"
     />
 
@@ -1075,6 +1154,7 @@ onBeforeUnmount(() => {
       :is-save-as="saveRequestAsNew"
       :busy="saveRequestBusy"
       @cancel="saveRequestModalOpen = false"
+      @notify-error="notify($event, 'error')"
       @submit="handleSaveRequestModalSubmit"
     />
 
@@ -1086,6 +1166,7 @@ onBeforeUnmount(() => {
       :active-environment-id="activeEnvironmentId"
       :busy="envModalBusy"
       @cancel="envModalOpen = false"
+      @notify-error="notify($event, 'error')"
       @save="handleEnvironmentSave"
       @request-delete="requestDeleteEnvironment"
     />
@@ -1094,6 +1175,7 @@ onBeforeUnmount(() => {
       :open="importModalOpen"
       :busy="importModalBusy"
       @cancel="importModalOpen = false"
+      @notify-error="notify($event, 'error')"
       @submit="handleImportHttpSubmit"
     />
 
@@ -1104,6 +1186,7 @@ onBeforeUnmount(() => {
       :last-result="lastExportResult"
       :busy="exportModalBusy"
       @cancel="exportModalOpen = false"
+      @notify-error="notify($event, 'error')"
       @submit="handleExportHttpSubmit"
       @copy="copyTextToClipboard($event, t('已复制导出的 .http 脚本内容'))"
     />

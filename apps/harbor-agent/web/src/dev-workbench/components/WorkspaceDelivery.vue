@@ -5,6 +5,7 @@ import { FileOutput, FileCode, Search } from "lucide-vue-next";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import type { DesktopDevWorkspaceFile, DesktopDevWorkbench } from "@harbor/desktop-sdk";
 import { downloadWorkspaceFile, saveDownload } from "../helpers/attachments";
+import { agentFeedback } from "../agentFeedback";
 import { formatErrorMessage } from "../helpers/validationAndState";
 
 const props = defineProps<{
@@ -61,6 +62,7 @@ async function run(action: (signal: AbortSignal) => Promise<void>) {
     if (active.signal.aborted) return;
     clear();
     error.value = formatErrorMessage(reason, "读取失败，请重新检查工作区文件");
+    void agentFeedback.tip.error(error.value);
   } finally {
     if (controller === active) stop();
   }
@@ -188,7 +190,6 @@ function deliver(editor: boolean) {
       <p v-if="busy || hint" role="status" class="dw-modal-lead">
         {{ hint || "正在读取文件信息…" }}
       </p>
-      <p v-if="error" role="alert" class="dw-modal-lead">{{ error }}</p>
     </div>
   </FormModal>
 </template>

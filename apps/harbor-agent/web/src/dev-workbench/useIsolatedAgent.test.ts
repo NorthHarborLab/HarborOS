@@ -1,9 +1,16 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { agentFeedback } from "./agentFeedback";
 import { effectScope, shallowReactive } from "vue";
 import { useIsolatedAgent, type IsolatedAgentAccess } from "./useIsolatedAgent";
 
 const stops: Array<() => void> = [];
+beforeEach(() => {
+  vi.spyOn(agentFeedback.tip, "error").mockResolvedValue(undefined);
+  vi.spyOn(agentFeedback.tip, "info").mockResolvedValue(undefined);
+  vi.spyOn(agentFeedback.tip, "success").mockResolvedValue(undefined);
+});
 afterEach(() => {
+  vi.restoreAllMocks();
   stops.splice(0).forEach((stop) => stop());
 });
 const version = "B".repeat(64);
@@ -102,6 +109,7 @@ describe("隔离 Agent 单轮审批", () => {
     await dialog.preview();
     expect(preview).not.toHaveBeenCalled();
     expect(dialog.issue.value).toContain("相对路径");
+    expect(agentFeedback.tip.error).toHaveBeenCalledWith(dialog.issue.value);
   });
   it("输入有界，重审时重新分配编号，执行只使用确认的预览快照", async () => {
     const { dialog, preview, run, write } = setup();
@@ -179,6 +187,7 @@ describe("隔离 Agent 单轮审批", () => {
     const pending = dialog.run();
     await Promise.all([dialog.cancel(), dialog.cancel(), pending]);
     expect(cancel.mock.calls).toEqual([["41", id]]);
+    expect(agentFeedback.tip.info).toHaveBeenCalledOnce();
     expect(dialog.result.value).toBeUndefined();
   });
   it.each(["卸载", "工作区", "权限"])("%s变化立即取消并清理未完成的任务", async (reason) => {
@@ -220,6 +229,7 @@ describe("隔离 Agent 单轮审批", () => {
       [{ rootPath: "/repo", relativePath: "src/a.ts", content: "乙", expectedEtag: file.etag }],
     ]);
     expect(applied).toHaveBeenCalledOnce();
+    expect(agentFeedback.tip.success).toHaveBeenCalledOnce();
     dialog.confirmed.value = true;
     await dialog.write();
     dialog.selected.value = "src/b.ts";

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
 import { FolderInput, Trash2 } from "lucide-vue-next";
-import { client, reference, useLibrary, type Asset } from "./library";
+import { client, feedback, reference, useLibrary, type Asset } from "./library";
 
 const props = defineProps<{ items: Asset[] }>();
 const emit = defineEmits<{ changed: [] }>();
@@ -9,13 +9,11 @@ const lib = useLibrary();
 const t = lib.t;
 const dialog = ref<HTMLDialogElement>();
 const busy = ref(false);
-const error = ref(false);
 const pending = ref<Asset[]>([]);
 const affected = computed(() => new Set(pending.value.flatMap((item) => item.albums)).size);
 
 function review() {
   pending.value = [...props.items];
-  error.value = false;
   dialog.value?.showModal();
 }
 
@@ -28,7 +26,6 @@ onBeforeUnmount(() => window.removeEventListener("focus", returned));
 async function send(action: "move" | "trash" | "restore") {
   if (busy.value) return;
   busy.value = true;
-  error.value = false;
   try {
     const intent = "review-files";
     if (!(await client.intents.list(intent)).some((handler) => handler.appId === "local-files"))
@@ -46,7 +43,12 @@ async function send(action: "move" | "trash" | "restore") {
     dialog.value?.close();
     window.addEventListener("focus", returned);
   } catch {
-    error.value = true;
+    void feedback.tip.error(
+      t(
+        "无法打开文件管理，请检查文件管理版本及权限。",
+        "Files is unavailable. Check its version and permissions.",
+      ),
+    );
   } finally {
     busy.value = false;
   }
@@ -76,23 +78,15 @@ async function send(action: "move" | "trash" | "restore") {
         <ul>
           <li v-for="item in pending" :key="item.source + item.key">{{ item.path }}</li>
         </ul>
-        <p v-if="pending.length > 100" role="alert">
+        <small v-if="pending.length > 100">
           {{ t("每次最多选择 100 个文件。", "Select up to 100 files at a time.") }}
-        </p>
+        </small>
       </template>
       <p v-else>
         {{
           t(
             "在文件管理的回收站中选择要还原的文件，恢复到原位置后等待目录重新扫描。",
             "In Files, select items to restore to their original location. Photos will discover them on the next scan.",
-          )
-        }}
-      </p>
-      <p v-if="error" role="alert" class="danger">
-        {{
-          t(
-            "无法打开文件管理，请检查文件管理版本及权限。",
-            "Files is unavailable. Check its version and permissions.",
           )
         }}
       </p>

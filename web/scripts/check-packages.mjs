@@ -39,6 +39,7 @@ for (const id of expected) if (!seen.has(id)) errors.push("缺失 " + id);
 const other = new Set([
   "harbor-agent",
   "harbor-apiman",
+  "harbor-browser",
   "harbor-code",
   "harbor-db",
   "harbor-devkit",

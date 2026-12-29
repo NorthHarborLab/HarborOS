@@ -92,7 +92,7 @@ function preventAccidentalDismiss(event: Event): void {
           />
         </div>
 
-        <div v-if="snapshot.recoveredFromServer" class="hf-alert-banner info" role="status">
+        <div v-if="snapshot.recoveredFromServer" class="hf-callout-card info" role="status">
           <AlertTriangle :size="16" />
           <span v-if="hasConfirmToken">
             检测到服务端存在尚未确认的防火墙变更，已自动恢复倒计时确认窗口。
@@ -102,7 +102,7 @@ function preventAccidentalDismiss(event: Event): void {
           </span>
         </div>
 
-        <div v-if="snapshot.expired" class="hf-alert-banner warning" role="alert">
+        <div v-if="snapshot.expired" class="hf-callout-card warning" role="status">
           <AlertTriangle :size="16" />
           <span>倒计时已结束，Harbor.HostAgent 正在自动恢复变更前的安全规则快照…</span>
         </div>

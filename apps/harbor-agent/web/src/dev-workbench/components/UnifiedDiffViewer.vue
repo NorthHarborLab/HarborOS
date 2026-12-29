@@ -72,7 +72,7 @@ const emit = defineEmits<{
       该文件暂无可展示的文本差异（可能为二进制文件或空文件）
     </div>
     <div v-else class="dw-diff-scroll">
-      <div v-if="diff?.truncated" class="dw-diff-truncated-banner">
+      <div v-if="diff?.truncated" class="dw-diff-truncated-note">
         差异内容较大，服务端已按安全阈值截断预览。
       </div>
       <table class="dw-diff-table dw-mono" aria-label="Unified Diff 代码行对比">

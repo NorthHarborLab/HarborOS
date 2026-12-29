@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AlertTriangle, Ban, CircleCheck, ListChecks } from "lucide-vue-next";
+import { Ban, CircleCheck, ListChecks } from "lucide-vue-next";
 import { computed } from "vue";
 import { SCENARIO_PRESETS } from "../definitions/constants";
 import type { BuiltPresetOutcome } from "../definitions/presets";
@@ -48,7 +48,7 @@ function patchParam<K extends keyof ScenarioPresetParams>(
       </button>
     </div>
     <p class="hf-section-hint">{{ activeMeta.description }}</p>
-    <div v-if="presetId === 'docker-user-restrict'" class="hf-alert-banner info">
+    <div v-if="presetId === 'docker-user-restrict'" class="hf-callout-card info">
       Docker 规则链由系统维护，仅可预览，无法加入草稿。
     </div>
     <section
@@ -177,12 +177,11 @@ function patchParam<K extends keyof ScenarioPresetParams>(
       </div>
     </section>
 
-    <div v-if="previewOutcome.validationError" class="hf-alert-banner danger" role="alert">
-      <AlertTriangle :size="16" />
-      <span>{{ previewOutcome.validationError }}</span>
-    </div>
-
-    <section v-else class="hf-preview-card" aria-label="模板效果预览">
+    <section
+      v-if="!previewOutcome.validationError"
+      class="hf-preview-card"
+      aria-label="模板效果预览"
+    >
       <div class="hf-preview-card-head">
         <ListChecks :size="14" />
         <strong

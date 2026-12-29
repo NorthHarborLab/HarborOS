@@ -1,25 +1,36 @@
 <script setup lang="ts">
-import type { DesktopContext } from "@harbor/desktop-sdk";
-import { defineAsyncComponent, onBeforeUnmount, ref, shallowRef } from "vue";
+import {
+  AppLoadingOverlay,
+  EmptyState,
+  useAppFeedback,
+  useAppLoading,
+  type DesktopContext,
+} from "@harbor/desktop-sdk";
+import { defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { connectAi } from "./domain/ai-management-ui/api";
 import AiUsageWidget from "./domain/ai-management-ui/components/AiUsageWidget.vue";
+import { t } from "./domain/ai-management-ui/i18n";
 
 const InvocationsApp = defineAsyncComponent(
   () => import("./domain/ai-management-ui/InvocationsApp.vue"),
 );
 
 const client = connectAi();
+const feedback = useAppFeedback(client);
+const bootLoading = useAppLoading({ delayMs: 100, initialLoading: true });
 const context = shallowRef<DesktopContext>();
-const error = ref("");
+const bootFailed = ref(false);
 
-void client
-  .initialize()
-  .then((value) => {
-    context.value = value;
-  })
-  .catch(() => {
-    error.value = "连接桌面宿主失败";
-  });
+onMounted(async () => {
+  try {
+    context.value = await client.initialize();
+  } catch (err) {
+    bootFailed.value = true;
+    await feedback.notifyError(err, t("app.connectHostFailed"));
+  } finally {
+    bootLoading.reset();
+  }
+});
 
 onBeforeUnmount(() => {
   client.destroy();
@@ -33,7 +44,16 @@ onBeforeUnmount(() => {
     :detail="context.widget.mode === 'widget-popover'"
   />
   <InvocationsApp v-else-if="context" :client="client" :initial-params="context.params" />
-  <p v-else-if="error" role="alert">{{ error }}</p>
+  <div v-else-if="bootFailed" class="app-boot-stage">
+    <EmptyState
+      icon="lucide:plug-zap"
+      :title="t('app.connectHostFailed')"
+      :description="t('app.connectHostFailedDesc')"
+    />
+  </div>
+  <div v-else class="app-boot-stage">
+    <AppLoadingOverlay :visible="bootLoading.visible.value" :text="t('app.connectingHost')" />
+  </div>
 </template>
 
 <style>
@@ -49,5 +69,15 @@ body,
   height: 100%;
   margin: 0;
   padding: 0;
+}
+.app-boot-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  background: var(--canvas);
+  color: var(--text);
 }
 </style>

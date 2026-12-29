@@ -384,11 +384,79 @@ it("keeps desktop and web package versions in sync", () => {
   const pkg = JSON.parse(readFileSync(path.join(appRoot, "package.json"), "utf8"));
   expect(manifest.id).toBe("harbor-apiman");
   expect(manifest.name).toBe("Harbor ApiMan");
-  expect(manifest.version).toBe("1.0.1");
+  expect(manifest.version).toBe("1.1.0");
   expect(pkg.version).toBe(manifest.version);
+  expect(pkg.dependencies["@harbor/desktop-sdk"]).toBe("file:vendor/harbor-desktop-sdk-1.2.0.tgz");
   expect(readFileSync(path.join(appRoot, "index.html"), "utf8")).toContain(
     "<title>Harbor ApiMan</title>",
   );
+});
+
+it("integrates SDK 1.2.0 feedback, loading, collapsible layout, and host notifications", async () => {
+  const { useAppFeedback, useAppLayout, useAppLoading } = await import("@harbor/desktop-sdk");
+  const tipError = vi.fn().mockResolvedValue(undefined);
+  const tipSuccess = vi.fn().mockResolvedValue(undefined);
+  const feedback = useAppFeedback({
+    tip: {
+      show: vi.fn().mockResolvedValue(undefined),
+      info: vi.fn().mockResolvedValue(undefined),
+      success: tipSuccess,
+      warning: vi.fn().mockResolvedValue(undefined),
+      error: tipError,
+      failed: vi.fn().mockResolvedValue(undefined),
+    },
+    message: {
+      show: vi.fn(),
+      info: vi.fn(),
+      success: vi.fn(),
+      warning: vi.fn(),
+      error: vi.fn(),
+      failed: vi.fn(),
+      question: vi.fn(),
+      confirm: vi.fn(),
+    },
+  });
+
+  await feedback.tip.success("Saved");
+  await feedback.notifyError(new Error("Invalid endpoint"), "Fallback");
+  expect(tipSuccess).toHaveBeenCalledWith("Saved");
+  expect(tipError).toHaveBeenCalledWith("Invalid endpoint");
+
+  const loading = useAppLoading({ delayMs: 100 });
+  const result = await loading.withLoading(async () => "workspace-ready");
+  expect(result).toBe("workspace-ready");
+  expect(loading.isLoading.value).toBe(false);
+
+  const layout = useAppLayout({
+    items: [
+      { id: "collections", label: "Collections", icon: "lucide:folder-kanban" },
+      { id: "history", label: "History", icon: "lucide:history" },
+    ],
+    defaultActiveId: "collections",
+    autoCollapseWidth: 640,
+    initialContainerWidth: 1180,
+  });
+  expect(layout.isCollapsed.value).toBe(false);
+  layout.updateContainerWidth(520);
+  expect(layout.isCollapsed.value).toBe(true);
+  layout.updateContainerWidth(1180);
+  expect(layout.isCollapsed.value).toBe(false);
+  layout.navigateByKey("ArrowDown", "vertical", "collections");
+  expect(layout.activeId.value).toBe("history");
+
+  const srcRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)));
+  const appVue = readFileSync(path.join(srcRoot, "api-client/ApiClientApp.vue"), "utf8");
+  const sidebarVue = readFileSync(
+    path.join(srcRoot, "api-client/components/ApiSidebar.vue"),
+    "utf8",
+  );
+  expect(appVue).toContain("useAppFeedback");
+  expect(appVue).toContain("useAppLoading");
+  expect(appVue).toContain("AppLoadingOverlay");
+  expect(appVue).toContain("AppPageTransition");
+  expect(sidebarVue).toContain("lucide:folder-kanban");
+  expect(sidebarVue).toContain("lucide:history");
+  expect(sidebarVue).toContain("lucide:sliders-horizontal");
 });
 
 it("switches the generated request title with the desktop locale", async () => {

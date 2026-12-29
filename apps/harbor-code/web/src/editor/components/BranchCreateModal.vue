@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { watch } from "vue";
+import { useAppFeedback } from "@harbor/desktop-sdk";
 import TextInput from "@harbor/desktop-sdk/ui/TextInput.vue";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import type { BranchCreateDraft, BranchCreateErrors } from "../helpers/gitReview";
 
+const feedback = useAppFeedback();
 const props = defineProps<{
   open: boolean;
   busy: boolean;
@@ -10,6 +13,14 @@ const props = defineProps<{
   draft: BranchCreateDraft;
   errors: BranchCreateErrors;
 }>();
+
+watch(
+  () => props.errors,
+  (errors) => {
+    const messages = Object.values(errors).filter(Boolean);
+    if (props.open && messages.length) void feedback.tip.error(messages.join("\n"));
+  },
+);
 
 const emit = defineEmits<{
   "update:draft": [value: BranchCreateDraft];
@@ -53,14 +64,12 @@ function updateField<K extends keyof BranchCreateDraft>(key: K, value: BranchCre
           maxlength="128"
           class="dw-mono"
           :disabled="busy"
+          :aria-invalid="Boolean(errors.branch)"
           :model-value="draft.branch"
           placeholder="例如：feat/git-graph-view"
           data-testid="create-branch-name-input"
           @update:model-value="updateField('branch', $event)"
         />
-        <small v-if="errors.branch" class="dw-field-error" role="alert">
-          {{ errors.branch }}
-        </small>
       </label>
 
       <label class="dw-field">
@@ -70,6 +79,7 @@ function updateField<K extends keyof BranchCreateDraft>(key: K, value: BranchCre
           maxlength="128"
           class="dw-mono"
           :disabled="busy"
+          :aria-invalid="Boolean(errors.startPoint)"
           :model-value="draft.startPoint"
           :placeholder="
             currentBranch ? `留空默认基于当前 ${currentBranch}` : '留空默认基于当前 HEAD'
@@ -77,9 +87,6 @@ function updateField<K extends keyof BranchCreateDraft>(key: K, value: BranchCre
           data-testid="create-branch-startpoint-input"
           @update:model-value="updateField('startPoint', $event)"
         />
-        <small v-if="errors.startPoint" class="dw-field-error" role="alert">
-          {{ errors.startPoint }}
-        </small>
       </label>
     </div>
   </FormModal>

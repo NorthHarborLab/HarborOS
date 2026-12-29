@@ -59,7 +59,7 @@ watch(
 </script>
 <template>
   <div class="face-stage">
-    <small v-if="problem" role="alert">{{
+    <small v-if="problem">{{
       t("无法读取预览，请复核目录权限。", "Preview unavailable. Check folder permissions.")
     }}</small>
     <div
@@ -136,8 +136,8 @@ button.face-frame {
   padding: 0;
   min-height: 0;
   background: transparent;
-  border: 2px solid white;
-  box-shadow: 0 0 0 1px #0009;
+  border: 2px solid var(--surface-elevated);
+  box-shadow: var(--shadow-soft);
   display: block;
   overflow: hidden;
 }
@@ -156,7 +156,7 @@ button.face-frame span {
   text-overflow: ellipsis;
   overflow: hidden;
   font-size: 12px;
-  color: white;
-  background: #000a;
+  color: var(--text-strong);
+  background: var(--surface-glass);
 }
 </style>

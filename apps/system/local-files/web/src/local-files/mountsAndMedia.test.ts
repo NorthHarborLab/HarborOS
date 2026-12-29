@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { DesktopLocalFileMount } from "@harbor/desktop-sdk";
 import { describe, expect, it } from "vitest";
@@ -270,5 +270,68 @@ describe("local-files image, audio, and video streaming preview helpers & Fluent
     const cssSource = readFileSync(resolve(import.meta.dirname, "local-files.css"), "utf8");
     expect(cssSource).toContain("prefers-reduced-motion: reduce");
     expect(cssSource).toMatch(/\.lf-mounts-heading\s*\{[\s\S]*?font-size:\s*16px;/);
+  });
+
+  it("enforces SDK 1.2.0 collapsible 52px icon rail, AppPageTransition, useAppLoading, and zero in-page banners/alerts", () => {
+    const sidebarSource = readFileSync(
+      resolve(import.meta.dirname, "LocalFileSidebar.vue"),
+      "utf8",
+    );
+    const appSource = readFileSync(resolve(import.meta.dirname, "LocalFilesApp.vue"), "utf8");
+    const cssSource = readFileSync(resolve(import.meta.dirname, "local-files.css"), "utf8");
+    const mdBlocksSource = readFileSync(
+      resolve(import.meta.dirname, "LocalFileMarkdownBlocks.vue"),
+      "utf8",
+    );
+
+    // Collapsible 52px icon-only rail with >= 36x36px hit target and 3x16px --accent indicator
+    expect(sidebarSource).toContain('data-testid="local-file-sidebar-rail"');
+    expect(sidebarSource).toContain('data-testid="local-file-sidebar-toggle"');
+    expect(cssSource).toMatch(/\.lf-sidebar\.is-collapsed\s*\{[\s\S]*?min-width:\s*52px;/);
+    expect(cssSource).toMatch(
+      /\.lf-rail-btn\s*\{[\s\S]*?min-width:\s*36px;[\s\S]*?min-height:\s*36px;/,
+    );
+    expect(cssSource).toMatch(
+      /\.lf-rail-btn::before\s*\{[\s\S]*?width:\s*3px;[\s\S]*?height:\s*16px;[\s\S]*?background-color:\s*var\(--accent\);/,
+    );
+
+    // AppPageTransition, AppLoadingOverlay, useAppLoading({ delayMs: 100 }), and useAppFeedback
+    expect(appSource).toContain("<AppPageTransition");
+    expect(appSource).toContain("<AppLoadingOverlay");
+    expect(appSource).toContain("useAppLoading({ delayMs: 100 })");
+    expect(appSource).toContain("useAppFeedback(client)");
+
+    // GFM Markdown renderer preserved while using host feedback for copy failures
+    expect(mdBlocksSource).toContain('class="lf-md-alert"');
+    expect(mdBlocksSource).toContain("useAppFeedback");
+
+    // Zero handwritten FeedbackToast, window.alert, window.confirm, lf-banner, or role="alert"
+    const srcRoot = resolve(import.meta.dirname, "..");
+    const nonTestFiles: string[] = [];
+    const walk = (dir: string): void => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = resolve(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(full);
+        } else if (
+          (entry.name.endsWith(".vue") ||
+            entry.name.endsWith(".ts") ||
+            entry.name.endsWith(".css")) &&
+          !entry.name.endsWith(".test.ts")
+        ) {
+          nonTestFiles.push(full);
+        }
+      }
+    };
+    walk(srcRoot);
+
+    const forbiddenUiFeedbackPattern =
+      /\bFeedbackToast\b|\buseToastFeedback\b|\bwindow\.alert\b|\bwindow\.confirm\b|\blf-banner\b|role="alert"/;
+    for (const filePath of nonTestFiles) {
+      const content = readFileSync(filePath, "utf8");
+      expect(content, `Forbidden in-page alert/toast/banner in ${filePath}`).not.toMatch(
+        forbiddenUiFeedbackPattern,
+      );
+    }
   });
 });

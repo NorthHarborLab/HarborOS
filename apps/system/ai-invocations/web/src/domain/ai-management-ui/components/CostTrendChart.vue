@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import type { DesktopAiDailyCost } from "@harbor/desktop-sdk";
+import { EmptyState, type DesktopAiDailyCost } from "@harbor/desktop-sdk";
 import type { BarSeriesOption, LineSeriesOption } from "echarts/charts";
 import { computed, ref, watch } from "vue";
 import { costTrendData, trendCurrencies } from "../definitions/trend";
 import { addExactDecimals, formatGroupedDecimal } from "../definitions/usageAnalytics";
+import { t } from "../i18n";
 import EChartCanvas, { type AnalyticsChartOption, type ChartThemeTokens } from "./EChartCanvas.vue";
 
 const props = defineProps<{
@@ -40,29 +41,34 @@ const periodTotalText = computed(() => {
 function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption | undefined {
   const trend = currentTrend.value;
   if (!trend || !selectedCurrency.value) return undefined;
+
+  const aiName = t("usage.aiEstimated");
+  const videoEstName = t("usage.videoEstimated");
+  const videoConfName = t("usage.videoConfirmed");
+
   const rawSeries: Record<string, string[]> = {
-    "AI 估算": trend.ai.map((item) => item.raw),
-    视频预估: trend.videoEstimated.map((item) => item.raw),
-    视频确认: trend.videoConfirmed.map((item) => item.raw),
+    [aiName]: trend.ai.map((item) => item.raw),
+    [videoEstName]: trend.videoEstimated.map((item) => item.raw),
+    [videoConfName]: trend.videoConfirmed.map((item) => item.raw),
   };
 
   const series: Array<BarSeriesOption | LineSeriesOption> =
     chartMode.value === "bar"
       ? [
           barSeries(
-            "AI 估算",
+            aiName,
             trend.ai.map((item) => item.value),
             tokens.accent,
             trend.dates.length,
           ),
           barSeries(
-            "视频预估",
+            videoEstName,
             trend.videoEstimated.map((item) => item.value),
             tokens.warning,
             trend.dates.length,
           ),
           barSeries(
-            "视频确认",
+            videoConfName,
             trend.videoConfirmed.map((item) => item.value),
             tokens.success,
             trend.dates.length,
@@ -71,18 +77,18 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption | undefined
         ]
       : [
           lineSeries(
-            "AI 估算",
+            aiName,
             trend.ai.map((item) => item.value),
             tokens.accent,
             true,
           ),
           lineSeries(
-            "视频预估",
+            videoEstName,
             trend.videoEstimated.map((item) => item.value),
             tokens.warning,
           ),
           lineSeries(
-            "视频确认",
+            videoConfName,
             trend.videoConfirmed.map((item) => item.value),
             tokens.success,
           ),
@@ -111,12 +117,17 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption | undefined
         const date = typeof items[0]?.name === "string" ? items[0].name : "";
         const lines = items.map((item) => {
           const name = String(item.seriesName ?? "");
-          return `${item.marker ?? ""}${name}：${rawSeries[name]?.[index] ?? "—"} ${selectedCurrency.value}`;
+          return `${item.marker ?? ""}${t("charts.tipKeyValue", {
+            label: name,
+            value: `${rawSeries[name]?.[index] ?? "—"} ${selectedCurrency.value}`,
+          })}`;
         });
         const dayTotal = trend.total[index]?.raw ?? "0";
         const unknown = trend.unknownCounts[index] ?? "0";
-        const footer = [`当日已知合计：${dayTotal} ${selectedCurrency.value}`];
-        if (unknown !== "0") footer.push(`当日成本未知：${unknown} 笔`);
+        const footer = [
+          t("charts.costDayTotal", { amount: dayTotal, currency: selectedCurrency.value }),
+        ];
+        if (unknown !== "0") footer.push(t("charts.costDayUnknown", { count: unknown }));
         return [`<strong>${date}</strong>`, ...lines, ...footer].join("<br/>");
       },
     },
@@ -184,26 +195,26 @@ function barSeries(
   >
     <header class="section-heading">
       <div>
-        <h2 id="cost-trend-title">每日成本趋势</h2>
-        <p>金额按币种和费用类型分别展示，日期空档仅在图表中补零</p>
+        <h2 id="cost-trend-title">{{ t("charts.costTitle") }}</h2>
+        <p>{{ t("charts.costSubtitle") }}</p>
       </div>
       <div v-if="currencies.length" class="chart-header-controls">
-        <span v-if="periodTotalText" class="chart-summary-pill"
-          >区间合计 {{ periodTotalText }}</span
-        >
-        <div class="segmented-tabs" aria-label="成本图表类型">
+        <span v-if="periodTotalText" class="chart-summary-pill">
+          {{ t("charts.costPeriodTotal", { total: periodTotalText }) }}
+        </span>
+        <div class="segmented-tabs" :aria-label="t('charts.costTypeAria')">
           <button
             type="button"
             :class="{ active: chartMode === 'line' }"
             @click="chartMode = 'line'"
           >
-            折线
+            {{ t("charts.costModeLine") }}
           </button>
           <button type="button" :class="{ active: chartMode === 'bar' }" @click="chartMode = 'bar'">
-            堆叠柱状
+            {{ t("charts.costModeBar") }}
           </button>
         </div>
-        <div class="currency-tabs" aria-label="趋势币种">
+        <div class="currency-tabs" :aria-label="t('charts.costCurrencyAria')">
           <button
             v-for="currency in currencies"
             :key="currency"
@@ -217,11 +228,21 @@ function barSeries(
         </div>
       </div>
     </header>
-    <div v-if="!accessible" class="section-state">无查看每日成本趋势的权限</div>
-    <div v-else-if="!currencies.length" class="section-state">当前筛选范围暂无已知成本趋势</div>
+    <EmptyState
+      v-if="!accessible"
+      compact
+      icon="lucide:shield-off"
+      :title="t('charts.costNoPerm')"
+    />
+    <EmptyState
+      v-else-if="!currencies.length"
+      compact
+      icon="lucide:coins"
+      :title="t('charts.costEmpty')"
+    />
     <EChartCanvas
       v-else
-      :aria-label="`${selectedCurrency} 每日成本趋势`"
+      :aria-label="t('charts.costAria', { currency: selectedCurrency })"
       :build-option="buildOption"
       :height="210"
       :render-key="[dailyCosts, startDate, endDate, selectedCurrency, chartMode]"

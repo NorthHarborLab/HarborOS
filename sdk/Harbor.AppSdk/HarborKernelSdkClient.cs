@@ -1,10 +1,12 @@
-using Microsoft.AspNetCore.Http;
 using System.Net.Http.Headers;
 using System.Net.Sockets;
+using System.Net.WebSockets;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
+using Microsoft.AspNetCore.Http;
 
 namespace Harbor.AppSdk;
 
@@ -40,8 +42,13 @@ public sealed class HarborSdkException : Exception
 /// <summary>
 /// 供 .hpkg 后端进程通过 HARBOR_KERNEL_SDK_SOCKET Unix 域套接字零反射调用 OS 集成能力的客户端
 /// </summary>
-public sealed class HarborKernelSdkClient : IDisposable
+public sealed class HarborKernelSdkClient : IHarborKernelSdkClient, IDisposable
 {
+    /// <summary>
+    /// 幂等 GET 请求在目标套接字首次唤醒瞬态连接阶段失败时的短退避等待毫秒序列
+    /// </summary>
+    private static readonly int[] IdempotentGetRetryDelaysMs = [20, 50];
+
     /// <summary>
     /// 绑定至内核 SDK Unix 域套接字的内部 HTTP 客户端
     /// </summary>
@@ -53,10 +60,20 @@ public sealed class HarborKernelSdkClient : IDisposable
     private static readonly HttpContextAccessor RequestContext = new();
 
     /// <summary>
+    /// 当前作用域视图显式绑定的委托任务令牌或在途追踪头
+    /// </summary>
+    private readonly (string Name, string Value)? _explicitIdentity;
+
+    /// <summary>
+    /// 标记当前实例是否拥有并负责释放底层套接字 HTTP 传输资源
+    /// </summary>
+    private readonly bool _ownsTransport;
+
+    /// <summary>
     /// 从内核注入的单值请求头选择任务或在途标识, 不传播账号与提权标记
     /// </summary>
     /// <returns>受内核二次核验的请求头, 后台应用自身调用返回空值</returns>
-    private static (string Name, string Value)? RequestIdentity()
+    private static (string Name, string Value)? AmbientRequestIdentity()
     {
         var headers = RequestContext.HttpContext?.Request.Headers;
         if (headers is null)
@@ -77,6 +94,34 @@ public sealed class HarborKernelSdkClient : IDisposable
     }
 
     /// <summary>
+    /// 优先返回显式身份作用域绑定的请求头, 未绑定时回退读取当前入站 HTTP 上下文
+    /// </summary>
+    /// <returns>生效的单值身份关联请求头, 无上下文时返回空值</returns>
+    private (string Name, string Value)? ResolveEffectiveIdentity() =>
+        _explicitIdentity ?? AmbientRequestIdentity();
+
+    /// <summary>
+    /// 校验显式绑定的请求头令牌不包含空白或换行控制字符
+    /// </summary>
+    /// <param name="token">待绑定的令牌文本</param>
+    /// <param name="paramName">调用方参数名称</param>
+    /// <returns>去除首尾空白后的安全令牌文本</returns>
+    private static string ValidateIdentityToken(string token, string paramName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(token, paramName);
+        var trimmed = token.Trim();
+        foreach (var ch in trimmed)
+        {
+            if (char.IsControl(ch))
+            {
+                throw new ArgumentException("身份关联令牌不得包含控制字符", paramName);
+            }
+        }
+
+        return trimmed;
+    }
+
+    /// <summary>
     /// 供流式 WebSocket 连接复用的无默认鉴权头套接字调用器
     /// </summary>
     private readonly HttpMessageInvoker _wsInvoker;
@@ -85,6 +130,26 @@ public sealed class HarborKernelSdkClient : IDisposable
     /// 当前软件实例认证令牌
     /// </summary>
     private readonly string _instanceToken;
+
+    /// <summary>
+    /// 初始化共享底层套接字连接并固定注入显式身份头的轻量级非拥有视图
+    /// </summary>
+    /// <param name="http">共享 HTTP 客户端</param>
+    /// <param name="wsInvoker">共享 WebSocket 消息调用器</param>
+    /// <param name="instanceToken">软件实例认证令牌</param>
+    /// <param name="explicitIdentity">显式绑定的请求头键值</param>
+    private HarborKernelSdkClient(
+        HttpClient http,
+        HttpMessageInvoker wsInvoker,
+        string instanceToken,
+        (string Name, string Value) explicitIdentity)
+    {
+        _http = http;
+        _wsInvoker = wsInvoker;
+        _instanceToken = instanceToken;
+        _explicitIdentity = explicitIdentity;
+        _ownsTransport = false;
+    }
 
     /// <summary>
     /// 使用指定套接字路径与实例令牌初始化内核能力客户端
@@ -97,6 +162,8 @@ public sealed class HarborKernelSdkClient : IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(instanceToken);
 
         _instanceToken = instanceToken;
+        _explicitIdentity = null;
+        _ownsTransport = true;
         var fullPath = Path.GetFullPath(kernelSdkSocketPath);
         SocketsHttpHandler CreateHandler() => new()
         {
@@ -137,6 +204,36 @@ public sealed class HarborKernelSdkClient : IDisposable
         var token = Environment.GetEnvironmentVariable(HarborAppHost.EnvInstanceToken)
                     ?? throw new InvalidOperationException($"缺少环境变量 {HarborAppHost.EnvInstanceToken}");
         return new HarborKernelSdkClient(sock, token);
+    }
+
+    /// <summary>
+    /// 创建显式绑定后台委托任务令牌的轻量级客户端视图, 使脱离请求上下文的异步队列持续携带指定委托身份
+    /// </summary>
+    /// <param name="delegatedTaskToken">经内核登记签发的后台委托任务令牌</param>
+    /// <returns>在所有出站 HTTP 与 WebSocket 请求上显式注入 X-Harbor-Task-Token 的客户端视图</returns>
+    public IHarborKernelSdkClient WithDelegatedTask(string delegatedTaskToken)
+    {
+        var validated = ValidateIdentityToken(delegatedTaskToken, nameof(delegatedTaskToken));
+        return new HarborKernelSdkClient(
+            _http,
+            _wsInvoker,
+            _instanceToken,
+            (HarborAppHost.HeaderDelegatedTaskToken, validated));
+    }
+
+    /// <summary>
+    /// 创建显式绑定前台在途链路追踪标识的轻量级客户端视图, 避免异步通道切换丢失请求追踪头
+    /// </summary>
+    /// <param name="traceId">内核网关注入的在途请求链路追踪标识</param>
+    /// <returns>在所有出站 HTTP 与 WebSocket 请求上显式注入 X-Harbor-Trace-Id 的客户端视图</returns>
+    public IHarborKernelSdkClient WithCallerTrace(string traceId)
+    {
+        var validated = ValidateIdentityToken(traceId, nameof(traceId));
+        return new HarborKernelSdkClient(
+            _http,
+            _wsInvoker,
+            _instanceToken,
+            (HarborAppHost.HeaderTraceId, validated));
     }
 
     /// <summary>
@@ -708,12 +805,14 @@ public sealed class HarborKernelSdkClient : IDisposable
         {
             var seconds = Math.Max(30L, executionSeconds.GetValueOrDefault() + 5L);
             timeout.CancelAfter(TimeSpan.FromMilliseconds(Math.Min(seconds * 1000, uint.MaxValue - 1)));
-            if (RequestIdentity() is { } identity)
+            if (!request.Headers.Contains(HarborAppHost.HeaderDelegatedTaskToken) &&
+                !request.Headers.Contains(HarborAppHost.HeaderTraceId) &&
+                ResolveEffectiveIdentity() is { } identity)
             {
-                request.Headers.Add(identity.Name, identity.Value);
+                request.Headers.TryAddWithoutValidation(identity.Name, identity.Value);
             }
 
-            response = await _http.SendAsync(request, completion, timeout.Token).ConfigureAwait(false);
+            response = await SendWithIdempotentGetRetryAsync(request, completion, timeout.Token).ConfigureAwait(false);
         }
 
         if (response.IsSuccessStatusCode)
@@ -739,6 +838,95 @@ public sealed class HarborKernelSdkClient : IDisposable
     }
 
     /// <summary>
+    /// 发送 HTTP 请求并为无请求体的幂等 GET 请求在套接字首次唤醒连接阶段瞬态失败时执行安全短退避重试
+    /// </summary>
+    /// <param name="request">原始 HTTP 请求消息</param>
+    /// <param name="completion">响应缓冲完成选项</param>
+    /// <param name="token">合并超时后的取消令牌</param>
+    /// <returns>底层传输层返回的 HTTP 响应消息</returns>
+    private async Task<HttpResponseMessage> SendWithIdempotentGetRetryAsync(
+        HttpRequestMessage request,
+        HttpCompletionOption completion,
+        CancellationToken token)
+    {
+        var canRetryConnect = request.Method == HttpMethod.Get && request.Content is null;
+        try
+        {
+            return await _http.SendAsync(request, completion, token).ConfigureAwait(false);
+        }
+        catch (HttpRequestException ex) when (canRetryConnect && IsTransientConnectException(ex) && !token.IsCancellationRequested)
+        {
+            for (var attempt = 0; attempt < IdempotentGetRetryDelaysMs.Length; attempt++)
+            {
+                await Task.Delay(IdempotentGetRetryDelaysMs[attempt], token).ConfigureAwait(false);
+                var cloned = CloneIdempotentGetRequest(request);
+                try
+                {
+                    return await _http.SendAsync(cloned, completion, token).ConfigureAwait(false);
+                }
+                catch (HttpRequestException retryEx) when (
+                    attempt + 1 < IdempotentGetRetryDelaysMs.Length &&
+                    IsTransientConnectException(retryEx) &&
+                    !token.IsCancellationRequested)
+                {
+                    cloned.Dispose();
+                }
+                catch
+                {
+                    cloned.Dispose();
+                    throw;
+                }
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// 判断 HTTP 传输异常是否属于尚未发出任何请求字节的连接建立阶段瞬态故障
+    /// </summary>
+    /// <param name="exception">捕获的 HTTP 请求异常</param>
+    /// <returns>确认为连接阶段瞬态异常时返回 true</returns>
+    private static bool IsTransientConnectException(HttpRequestException exception)
+    {
+        if (exception.HttpRequestError == HttpRequestError.ConnectionError)
+        {
+            return true;
+        }
+
+        if (exception.InnerException is SocketException socketEx)
+        {
+            return socketEx.SocketErrorCode is SocketError.ConnectionRefused
+                or SocketError.AddressNotAvailable
+                or SocketError.TryAgain
+                or SocketError.NetworkUnreachable
+                or SocketError.HostUnreachable;
+        }
+
+        return exception.InnerException is FileNotFoundException or DirectoryNotFoundException;
+    }
+
+    /// <summary>
+    /// 克隆无请求体的幂等 GET 请求头与目标地址以供瞬态重连重新发送
+    /// </summary>
+    /// <param name="source">原始 GET 请求</param>
+    /// <returns>复制了全部请求头的全新请求实例</returns>
+    private static HttpRequestMessage CloneIdempotentGetRequest(HttpRequestMessage source)
+    {
+        var clone = new HttpRequestMessage(source.Method, source.RequestUri)
+        {
+            Version = source.Version,
+            VersionPolicy = source.VersionPolicy,
+        };
+        foreach (var header in source.Headers)
+        {
+            clone.Headers.TryAddWithoutValidation(header.Key, header.Value);
+        }
+
+        return clone;
+    }
+
+    /// <summary>
     /// 列出当前应用获准访问的密钥脱敏元数据列表
     /// </summary>
     /// <param name="ct">取消令牌</param>
@@ -755,7 +943,7 @@ public sealed class HarborKernelSdkClient : IDisposable
     /// <returns>脱敏密钥元数据</returns>
     public Task<HarborSdkSecretMetadata> PutSecretAsync(string secretKey, HarborSdkSecretPutRequest request, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Put, $"/sdk/v1/secrets/{Uri.EscapeDataString(secretKey)}",
-            JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkSecretPutRequest),
+            JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkSecretPutRequest),
             HarborAppSdkJsonContext.Default.HarborSdkSecretMetadata, ct);
 
     /// <summary>
@@ -767,7 +955,7 @@ public sealed class HarborKernelSdkClient : IDisposable
     /// <returns>完成任务</returns>
     public Task FileGrantMkdirAsync(string token, string relativePath, CancellationToken ct = default) =>
         SendCommandAsync(HttpMethod.Post, $"/sdk/v1/file-grants/{Uri.EscapeDataString(token)}/mkdir",
-            JsonContent.Create(new HarborSdkFileGrantMkdirRequest(relativePath), HarborAppSdkJsonContext.Default.HarborSdkFileGrantMkdirRequest), ct);
+            JsonBody(new HarborSdkFileGrantMkdirRequest(relativePath), HarborAppSdkJsonContext.Default.HarborSdkFileGrantMkdirRequest), ct);
 
     /// <summary>
     /// 在授权目录内重命名条目
@@ -779,7 +967,7 @@ public sealed class HarborKernelSdkClient : IDisposable
     /// <returns>完成任务</returns>
     public Task FileGrantRenameAsync(string token, string relativePath, string newName, CancellationToken ct = default) =>
         SendCommandAsync(HttpMethod.Post, $"/sdk/v1/file-grants/{Uri.EscapeDataString(token)}/rename",
-            JsonContent.Create(new HarborSdkFileGrantRenameRequest(relativePath, newName), HarborAppSdkJsonContext.Default.HarborSdkFileGrantRenameRequest), ct);
+            JsonBody(new HarborSdkFileGrantRenameRequest(relativePath, newName), HarborAppSdkJsonContext.Default.HarborSdkFileGrantRenameRequest), ct);
 
     /// <summary>
     /// 删除授权目录内的条目
@@ -809,7 +997,7 @@ public sealed class HarborKernelSdkClient : IDisposable
     /// <returns>完成任务</returns>
     public Task WriteAuditAsync(HarborSdkAuditWriteRequest request, CancellationToken ct = default) =>
         SendCommandAsync(HttpMethod.Post, "/sdk/v1/audit",
-            JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkAuditWriteRequest), ct);
+            JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkAuditWriteRequest), ct);
 
     /// <summary>
     /// 查询当前应用上报的全部后台任务
@@ -827,7 +1015,7 @@ public sealed class HarborKernelSdkClient : IDisposable
     /// <returns>保存后的任务条目</returns>
     public Task<HarborSdkTaskItem> UpsertTaskAsync(HarborSdkTaskUpsertRequest request, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post, "/sdk/v1/tasks",
-            JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkTaskUpsertRequest),
+            JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkTaskUpsertRequest),
             HarborAppSdkJsonContext.Default.HarborSdkTaskItem, ct);
 
     /// <summary>
@@ -847,7 +1035,7 @@ public sealed class HarborKernelSdkClient : IDisposable
     /// <returns>预览票据响应</returns>
     public Task<HarborSdkPreviewTicketResponse> IssuePreviewTicketAsync(HarborSdkPreviewTicketRequest request, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post, "/sdk/v1/preview/tickets",
-            JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkPreviewTicketRequest),
+            JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkPreviewTicketRequest),
             HarborAppSdkJsonContext.Default.HarborSdkPreviewTicketResponse, ct);
 
     /// <summary>
@@ -892,7 +1080,7 @@ public sealed class HarborKernelSdkClient : IDisposable
         SendAsync(
             HttpMethod.Post,
             "/sdk/v1/ai/cli/discover",
-            JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkAiCliDiscoverRequest),
+            JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkAiCliDiscoverRequest),
             HarborAppSdkJsonContext.Default.HarborSdkAiCliCatalogResponse,
             ct,
             executionSeconds: 60);
@@ -909,7 +1097,7 @@ public sealed class HarborKernelSdkClient : IDisposable
         SendAsync(
             HttpMethod.Post,
             "/sdk/v1/ai/cli/complete",
-            JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkAiCliCompleteRequest),
+            JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkAiCliCompleteRequest),
             HarborAppSdkJsonContext.Default.HarborSdkAiCliCompleteResponse,
             ct,
             executionSeconds: 100);
@@ -974,7 +1162,7 @@ public sealed class HarborKernelSdkClient : IDisposable
         SendAsync(
             HttpMethod.Post,
             "/sdk/v1/ai/cli/extensions/list",
-            JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkAiCliExtensionsRequest),
+            JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkAiCliExtensionsRequest),
             HarborAppSdkJsonContext.Default.HarborSdkAiCliExtensionsResponse,
             ct,
             executionSeconds: 40);
@@ -991,7 +1179,7 @@ public sealed class HarborKernelSdkClient : IDisposable
         SendAsync(
             HttpMethod.Post,
             "/sdk/v1/ai/cli/extensions/change",
-            JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkAiCliExtensionChangeRequest),
+            JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkAiCliExtensionChangeRequest),
             HarborAppSdkJsonContext.Default.HarborSdkAiCliExtensionChangeResponse,
             ct,
             executionSeconds: 45);
@@ -1008,7 +1196,7 @@ public sealed class HarborKernelSdkClient : IDisposable
         SendCommandAsync(
             HttpMethod.Post,
             "/sdk/v1/ai/cli/invocations",
-            JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkAiCliInvocationRecordRequest),
+            JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkAiCliInvocationRecordRequest),
             ct);
 
     /// <summary>
@@ -1017,12 +1205,12 @@ public sealed class HarborKernelSdkClient : IDisposable
     /// <param name="startRequest">启动参数</param>
     /// <param name="ct">取消令牌</param>
     /// <returns>已完成启动握手的 ClientWebSocket 连接</returns>
-    public async Task<System.Net.WebSockets.ClientWebSocket> OpenProcessStreamWebSocketAsync(
+    public async Task<ClientWebSocket> OpenProcessStreamWebSocketAsync(
         HarborSdkHostExecRequest startRequest,
         CancellationToken ct = default)
     {
-        var ws = new System.Net.WebSockets.ClientWebSocket();
-        if (RequestIdentity() is { } identity)
+        var ws = new ClientWebSocket();
+        if (ResolveEffectiveIdentity() is { } identity)
         {
             ws.Options.SetRequestHeader(identity.Name, identity.Value);
         }
@@ -1032,7 +1220,7 @@ public sealed class HarborKernelSdkClient : IDisposable
         {
             await ws.ConnectAsync(new Uri("ws://harbor-kernel-sdk.local/sdk/v1/host/process/ws"), _wsInvoker, ct).ConfigureAwait(false);
             var startBytes = JsonSerializer.SerializeToUtf8Bytes(startRequest, HarborAppSdkJsonContext.Default.HarborSdkHostExecRequest);
-            await ws.SendAsync(startBytes, System.Net.WebSockets.WebSocketMessageType.Text, true, ct).ConfigureAwait(false);
+            await ws.SendAsync(startBytes, WebSocketMessageType.Text, true, ct).ConfigureAwait(false);
             return ws;
         }
         catch
@@ -1052,7 +1240,7 @@ public sealed class HarborKernelSdkClient : IDisposable
     {
         var msg = new HttpRequestMessage(HttpMethod.Post, "/sdk/v1/host/docker/stream")
         {
-            Content = JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkDockerStreamRequest),
+            Content = JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkDockerStreamRequest),
         };
         return SendCheckedAsync(msg, ct, HttpCompletionOption.ResponseHeadersRead, request.TimeoutSeconds ?? 3600);
     }
@@ -1066,7 +1254,7 @@ public sealed class HarborKernelSdkClient : IDisposable
     /// <returns>完成任务</returns>
     public Task SignalPtyAsync(string sessionId, string signal, CancellationToken ct = default) =>
         SendCommandAsync(HttpMethod.Post, $"/sdk/v1/host/pty/{Uri.EscapeDataString(sessionId)}/signal",
-            JsonContent.Create(new HarborSdkHostPtySignalRequest(signal), HarborAppSdkJsonContext.Default.HarborSdkHostPtySignalRequest), ct);
+            JsonBody(new HarborSdkHostPtySignalRequest(signal), HarborAppSdkJsonContext.Default.HarborSdkHostPtySignalRequest), ct);
 
     /// <summary>
     /// 查询宿主机网卡与活动监听端口快照 (需 host.network 能力)
@@ -1184,7 +1372,7 @@ public sealed class HarborKernelSdkClient : IDisposable
     /// <returns>注册后的工作区元数据</returns>
     public Task<HarborSdkSharedWorkspace> RegisterSharedWorkspaceAsync(HarborSdkSharedWorkspaceRegisterRequest request, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post, "/sdk/v1/workspaces",
-            JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkSharedWorkspaceRegisterRequest),
+            JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkSharedWorkspaceRegisterRequest),
             HarborAppSdkJsonContext.Default.HarborSdkSharedWorkspace, ct);
 
     /// <summary>
@@ -1241,7 +1429,7 @@ public sealed class HarborKernelSdkClient : IDisposable
         CancellationToken ct = default) =>
         SendAsync(HttpMethod.Put,
             $"/sdk/v1/workspaces/{Uri.EscapeDataString(workspaceId)}/file",
-            JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkSharedWorkspaceWriteRequest),
+            JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkSharedWorkspaceWriteRequest),
             HarborAppSdkJsonContext.Default.HarborSdkSharedWorkspaceWriteResponse, ct);
 
     /// <summary>
@@ -1257,7 +1445,7 @@ public sealed class HarborKernelSdkClient : IDisposable
         CancellationToken ct = default) =>
         SendCommandAsync(HttpMethod.Post,
             $"/sdk/v1/workspaces/{Uri.EscapeDataString(workspaceId)}/entries",
-            JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkSharedWorkspaceEntryRequest), ct);
+            JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkSharedWorkspaceEntryRequest), ct);
 
     /// <summary>
     /// 在共享工作区内执行全文或正则搜索
@@ -1272,7 +1460,7 @@ public sealed class HarborKernelSdkClient : IDisposable
         CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post,
             $"/sdk/v1/workspaces/{Uri.EscapeDataString(workspaceId)}/search",
-            JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkSharedWorkspaceSearchRequest),
+            JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkSharedWorkspaceSearchRequest),
             HarborAppSdkJsonContext.Default.HarborSdkSharedWorkspaceSearchResponse, ct);
 
     /// <summary>
@@ -1288,7 +1476,7 @@ public sealed class HarborKernelSdkClient : IDisposable
         CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post,
             $"/sdk/v1/workspaces/{Uri.EscapeDataString(workspaceId)}/locks",
-            JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkWorkspaceLockRequest),
+            JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkWorkspaceLockRequest),
             HarborAppSdkJsonContext.Default.HarborSdkWorkspaceFileLockInfo, ct);
 
     /// <summary>
@@ -1306,7 +1494,7 @@ public sealed class HarborKernelSdkClient : IDisposable
         CancellationToken ct = default) =>
         SendCommandAsync(HttpMethod.Post,
             $"/sdk/v1/workspaces/{Uri.EscapeDataString(workspaceId)}/locks",
-            JsonContent.Create(new HarborSdkWorkspaceLockRequest("release", relativePath, LockToken: lockToken),
+            JsonBody(new HarborSdkWorkspaceLockRequest("release", relativePath, LockToken: lockToken),
                 HarborAppSdkJsonContext.Default.HarborSdkWorkspaceLockRequest), ct);
 
     /// <summary>
@@ -1545,13 +1733,13 @@ public sealed class HarborKernelSdkClient : IDisposable
     public async Task<HarborSdkMcpToolCallResult> CallMcpToolAsync(
         string ticketToken,
         string toolName,
-        System.Text.Json.Nodes.JsonObject? arguments = null,
+        JsonObject? arguments = null,
         CancellationToken cancellationToken = default)
     {
-        var paramNode = new System.Text.Json.Nodes.JsonObject
+        var paramNode = new JsonObject
         {
             ["name"] = toolName,
-            ["arguments"] = arguments ?? new System.Text.Json.Nodes.JsonObject(),
+            ["arguments"] = arguments?.DeepClone() ?? new JsonObject(),
         };
         var rpc = await InvokeMcpRpcAsync(
             new HarborSdkMcpRpcRequest("2.0", Guid.NewGuid().ToString("N"), "tools/call", paramNode),
@@ -1564,6 +1752,36 @@ public sealed class HarborKernelSdkClient : IDisposable
 
         return rpc.Result?.Deserialize(HarborAppSdkJsonContext.Default.HarborSdkMcpToolCallResult)
                ?? new HarborSdkMcpToolCallResult([], IsError: true);
+    }
+
+    /// <summary>
+    /// 自动计算规范参数摘要, 签发绑定单工具的一次性 MCP 票据并立即执行工具调用 (需 mcp.tickets 与 mcp.invoke 能力)
+    /// </summary>
+    /// <param name="batchId">任务批次标识</param>
+    /// <param name="toolName">目标静态 MCP 工具全名</param>
+    /// <param name="arguments">工具输入参数 JSON 对象, 为空时按空对象计算</param>
+    /// <param name="ttlSeconds">单次票据有效秒数 (5 到 120 秒)</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>工具执行结果</returns>
+    public async Task<HarborSdkMcpToolCallResult> CallSingleTicketMcpToolAsync(
+        string batchId,
+        string toolName,
+        JsonObject? arguments = null,
+        int ttlSeconds = 60,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(batchId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(toolName);
+        if (ttlSeconds is < 5 or > 120)
+        {
+            throw new ArgumentOutOfRangeException(nameof(ttlSeconds), "单次 MCP 票据有效秒数必须介于 5 到 120 之间");
+        }
+
+        var scopeJson = HarborMcpCanonicalizer.BuildSingleToolScopeJson(toolName, arguments);
+        var ticket = await IssueMcpTicketAsync(
+            new HarborSdkMcpTicketIssueRequest(batchId, [toolName], scopeJson, MaxCalls: 1, TtlSeconds: ttlSeconds),
+            ct).ConfigureAwait(false);
+        return await CallMcpToolAsync(ticket.SignedToken, toolName, arguments, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1584,12 +1802,15 @@ public sealed class HarborKernelSdkClient : IDisposable
             request.TimeoutSeconds);
 
     /// <summary>
-    /// 释放内部套接字 HTTP 客户端资源
+    /// 释放当前客户端实例直接拥有的底层套接字传输资源, 非拥有身份作用域视图调用时不做释放
     /// </summary>
     public void Dispose()
     {
-        _http.Dispose();
-        _wsInvoker.Dispose();
+        if (_ownsTransport)
+        {
+            _http.Dispose();
+            _wsInvoker.Dispose();
+        }
     }
 
     /// <summary>
@@ -1604,7 +1825,7 @@ public sealed class HarborKernelSdkClient : IDisposable
         SendAsync(
             HttpMethod.Post,
             "/sdk/v1/delegations/lease",
-            JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkBackgroundDelegationLeaseRequest),
+            JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkBackgroundDelegationLeaseRequest),
             HarborAppSdkJsonContext.Default.HarborSdkBackgroundDelegationLeaseResponse,
             ct);
 
@@ -1620,18 +1841,22 @@ public sealed class HarborKernelSdkClient : IDisposable
         string? delegatedTaskToken = null,
         CancellationToken ct = default)
     {
-        using var message = new HttpRequestMessage(HttpMethod.Post, "/sdk/v1/tickets/subdelegate")
+        using (var message = new HttpRequestMessage(HttpMethod.Post, "/sdk/v1/tickets/subdelegate")
         {
-            Content = JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkMcpSubdelegateRequest)
-        };
-        if (!string.IsNullOrWhiteSpace(delegatedTaskToken))
+            Content = JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkMcpSubdelegateRequest),
+        })
         {
-            message.Headers.TryAddWithoutValidation(HarborAppHost.HeaderDelegatedTaskToken, delegatedTaskToken.Trim());
-        }
+            if (!string.IsNullOrWhiteSpace(delegatedTaskToken))
+            {
+                message.Headers.TryAddWithoutValidation(HarborAppHost.HeaderDelegatedTaskToken, delegatedTaskToken.Trim());
+            }
 
-        using var response = await SendCheckedAsync(message, ct).ConfigureAwait(false);
-        return await response.Content.ReadFromJsonAsync(HarborAppSdkJsonContext.Default.HarborSdkMcpTicketIssueResponse, ct).ConfigureAwait(false)
-               ?? throw new HarborSdkException(502, "sdk_empty_response", "Kernel SDK returned null subdelegated ticket");
+            using (var response = await SendCheckedAsync(message, ct).ConfigureAwait(false))
+            {
+                return await response.Content.ReadFromJsonAsync(HarborAppSdkJsonContext.Default.HarborSdkMcpTicketIssueResponse, ct).ConfigureAwait(false)
+                       ?? throw new HarborSdkException(502, "sdk_empty_response", "Kernel SDK returned null subdelegated ticket");
+            }
+        }
     }
 
     /// <summary>
@@ -1646,18 +1871,22 @@ public sealed class HarborKernelSdkClient : IDisposable
         string? delegatedTaskToken = null,
         CancellationToken ct = default)
     {
-        using var message = new HttpRequestMessage(HttpMethod.Put, "/sdk/v1/companion/state")
+        using (var message = new HttpRequestMessage(HttpMethod.Put, "/sdk/v1/companion/state")
         {
-            Content = JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkCompanionStateRequest)
-        };
-        if (!string.IsNullOrWhiteSpace(delegatedTaskToken))
+            Content = JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkCompanionStateRequest),
+        })
         {
-            message.Headers.TryAddWithoutValidation(HarborAppHost.HeaderDelegatedTaskToken, delegatedTaskToken.Trim());
-        }
+            if (!string.IsNullOrWhiteSpace(delegatedTaskToken))
+            {
+                message.Headers.TryAddWithoutValidation(HarborAppHost.HeaderDelegatedTaskToken, delegatedTaskToken.Trim());
+            }
 
-        using var response = await SendCheckedAsync(message, ct).ConfigureAwait(false);
-        return await response.Content.ReadFromJsonAsync(HarborAppSdkJsonContext.Default.HarborSdkCompanionStateResponse, ct).ConfigureAwait(false)
-               ?? throw new HarborSdkException(502, "sdk_empty_response", "Kernel SDK returned null companion state");
+            using (var response = await SendCheckedAsync(message, ct).ConfigureAwait(false))
+            {
+                return await response.Content.ReadFromJsonAsync(HarborAppSdkJsonContext.Default.HarborSdkCompanionStateResponse, ct).ConfigureAwait(false)
+                       ?? throw new HarborSdkException(502, "sdk_empty_response", "Kernel SDK returned null companion state");
+            }
+        }
     }
 
     /// <summary>
@@ -1672,18 +1901,22 @@ public sealed class HarborKernelSdkClient : IDisposable
         string? delegatedTaskToken = null,
         CancellationToken ct = default)
     {
-        using var message = new HttpRequestMessage(HttpMethod.Post, "/sdk/v1/companion/proposals")
+        using (var message = new HttpRequestMessage(HttpMethod.Post, "/sdk/v1/companion/proposals")
         {
-            Content = JsonContent.Create(request, HarborAppSdkJsonContext.Default.HarborSdkCompanionProposalRequest)
-        };
-        if (!string.IsNullOrWhiteSpace(delegatedTaskToken))
+            Content = JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkCompanionProposalRequest),
+        })
         {
-            message.Headers.TryAddWithoutValidation(HarborAppHost.HeaderDelegatedTaskToken, delegatedTaskToken.Trim());
-        }
+            if (!string.IsNullOrWhiteSpace(delegatedTaskToken))
+            {
+                message.Headers.TryAddWithoutValidation(HarborAppHost.HeaderDelegatedTaskToken, delegatedTaskToken.Trim());
+            }
 
-        using var response = await SendCheckedAsync(message, ct).ConfigureAwait(false);
-        return await response.Content.ReadFromJsonAsync(HarborAppSdkJsonContext.Default.HarborSdkCompanionProposalDto, ct).ConfigureAwait(false)
-               ?? throw new HarborSdkException(502, "sdk_empty_response", "Kernel SDK returned null companion proposal");
+            using (var response = await SendCheckedAsync(message, ct).ConfigureAwait(false))
+            {
+                return await response.Content.ReadFromJsonAsync(HarborAppSdkJsonContext.Default.HarborSdkCompanionProposalDto, ct).ConfigureAwait(false)
+                       ?? throw new HarborSdkException(502, "sdk_empty_response", "Kernel SDK returned null companion proposal");
+            }
+        }
     }
 
     /// <summary>

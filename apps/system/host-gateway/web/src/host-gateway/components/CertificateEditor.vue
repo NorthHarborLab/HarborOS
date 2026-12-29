@@ -1,8 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
 import type { DesktopGatewaySecretOption } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { acmeChallengeTypes, acmeDnsProviders, acmeProviders } from "../definitions/constants";
+import { computed, ref } from "vue";
+import {
+  getAcmeChallengeTypes,
+  getAcmeDnsProviders,
+  getAcmeProviders,
+} from "../definitions/constants";
 import { acmeCertInput, pemInput, selfSignedInput } from "../definitions/fields";
 import type {
   AcmeChallengeType,
@@ -11,20 +15,21 @@ import type {
   AcmeProvider,
   CertificateDialogKind,
 } from "../definitions/types";
+import { t } from "../i18n";
 
 const props = defineProps<{
   mode: CertificateDialogKind;
   secretOptions: DesktopGatewaySecretOption[];
   busy: boolean;
-  error: string;
 }>();
 const emit = defineEmits<{
   acme: [input: AcmeIssueInput];
   generate: [input: ReturnType<typeof selfSignedInput>];
   importPem: [input: ReturnType<typeof pemInput>];
+  error: [message: string];
   close: [];
-  reset: [];
 }>();
+
 const initial = {
   name: "",
   san: "",
@@ -40,21 +45,23 @@ const initial = {
   renewBeforeDays: 30,
 };
 const draft = ref({ ...initial });
-const validation = ref("");
+const acmeProviders = computed(() => getAcmeProviders());
+const acmeChallengeTypes = computed(() => getAcmeChallengeTypes());
+const acmeDnsProviders = computed(() => getAcmeDnsProviders());
+
 const title = computed(() => {
-  if (props.mode === "acme") return "自动申请 ACME 域名证书";
-  if (props.mode === "import") return "导入 PEM 证书";
-  return "生成 SAN 自签名证书";
+  if (props.mode === "acme") return t("certTitleAcme");
+  if (props.mode === "import") return t("certTitleImport");
+  return t("certTitleSelfSigned");
 });
 const confirmText = computed(() => {
-  if (props.mode === "acme") return "立即申请";
-  if (props.mode === "import") return "导入";
-  return "生成证书";
+  if (props.mode === "acme") return t("certConfirmAcme");
+  if (props.mode === "import") return t("certConfirmImport");
+  return t("certConfirmGenerate");
 });
 
 function submit() {
   const d = draft.value;
-  validation.value = "";
   try {
     if (props.mode === "acme") {
       emit(
@@ -76,14 +83,13 @@ function submit() {
     } else {
       emit("generate", selfSignedInput(d.name, d.san, d.validityDays));
     }
-  } catch (error) {
-    validation.value = error instanceof Error ? error.message : "请检查输入";
+  } catch (cause) {
+    emit("error", cause instanceof Error && cause.message ? cause.message : t("checkInput"));
   }
 }
+
 function reset() {
   draft.value = { ...initial };
-  validation.value = "";
-  emit("reset");
 }
 </script>
 
@@ -99,12 +105,18 @@ function reset() {
     @reset="reset"
   >
     <fieldset :class="mode === 'acme' ? 'desktop-form-grid' : 'fields'" :disabled="busy">
-      <label class="field"
-        >证书名称<input v-model="draft.name" maxlength="128" required placeholder="主站泛域名证书"
-      /></label>
+      <label class="field">
+        {{ t("fieldCertName") }}
+        <input
+          v-model="draft.name"
+          maxlength="128"
+          required
+          :placeholder="t('placeholderCertName')"
+        />
+      </label>
       <template v-if="mode === 'acme'">
         <label class="field">
-          联系邮箱
+          {{ t("fieldContactEmail") }}
           <input
             v-model="draft.email"
             type="email"
@@ -114,7 +126,7 @@ function reset() {
           />
         </label>
         <label class="field span-all">
-          域名列表（多个域名用逗号、空格或换行分隔）
+          {{ t("fieldDomainsList") }}
           <textarea
             v-model="draft.san"
             rows="2"
@@ -128,7 +140,7 @@ function reset() {
           />
         </label>
         <label class="field">
-          CA 环境
+          {{ t("fieldCaEnv") }}
           <select v-model="draft.provider">
             <option v-for="item in acmeProviders" :key="item.id" :value="item.id">
               {{ item.label }}
@@ -136,7 +148,7 @@ function reset() {
           </select>
         </label>
         <label class="field">
-          验证方式
+          {{ t("fieldChallengeType") }}
           <select v-model="draft.challengeType">
             <option v-for="item in acmeChallengeTypes" :key="item.id" :value="item.id">
               {{ item.label }}
@@ -145,7 +157,7 @@ function reset() {
         </label>
         <template v-if="draft.challengeType === 'dns-01'">
           <label class="field">
-            DNS 服务商
+            {{ t("fieldDnsProvider") }}
             <select v-model="draft.dnsProvider">
               <option v-for="item in acmeDnsProviders" :key="item.id" :value="item.id">
                 {{ item.label }}
@@ -153,7 +165,7 @@ function reset() {
             </select>
           </label>
           <label class="field">
-            密钥库引用
+            {{ t("fieldSecretRef") }}
             <input
               v-model="draft.dnsSecretReference"
               list="harbor-gateway-secrets"
@@ -171,10 +183,10 @@ function reset() {
         </template>
         <label class="check">
           <input v-model="draft.autoRenew" type="checkbox" />
-          由系统任务管理自动续期
+          {{ t("fieldAutoRenewByTasks") }}
         </label>
         <label class="field">
-          提前续期天数
+          {{ t("fieldRenewBeforeDays") }}
           <input
             v-model.number="draft.renewBeforeDays"
             type="number"
@@ -185,16 +197,13 @@ function reset() {
           />
         </label>
         <small class="span-all">
-          {{
-            draft.challengeType === "dns-01"
-              ? "DNS-01 凭据仅在验证期间从密钥库按需内存读取，严禁明文保存。"
-              : "HTTP-01 需要公网 80 端口可达 Harbor Gateway 并正确响应 /.well-known/acme-challenge/。"
-          }}
+          {{ draft.challengeType === "dns-01" ? t("hintDns01") : t("hintHttp01") }}
         </small>
       </template>
       <template v-else-if="mode === 'import'">
-        <label class="field"
-          >证书 PEM<textarea
+        <label class="field">
+          {{ t("fieldCertPem") }}
+          <textarea
             v-model="draft.certificatePem"
             class="pem"
             rows="5"
@@ -204,8 +213,9 @@ function reset() {
             placeholder="-----BEGIN CERTIFICATE-----"
           />
         </label>
-        <label class="field"
-          >私钥 PEM<textarea
+        <label class="field">
+          {{ t("fieldPrivateKeyPem") }}
+          <textarea
             v-model="draft.privateKeyPem"
             class="pem"
             rows="5"
@@ -215,11 +225,12 @@ function reset() {
             placeholder="-----BEGIN PRIVATE KEY-----"
           />
         </label>
-        <small>请粘贴匹配的未加密私钥。导入后无法从证书库查看私钥。</small>
+        <small>{{ t("hintImportPem") }}</small>
       </template>
       <template v-else>
-        <label class="field"
-          >SAN 域名或 IP 地址<textarea
+        <label class="field">
+          {{ t("fieldSanDomainsOrIp") }}
+          <textarea
             v-model="draft.san"
             rows="3"
             required
@@ -227,21 +238,12 @@ function reset() {
             placeholder="app.example.com, localhost, 127.0.0.1"
           />
         </label>
-        <small>多个地址用逗号、空格或换行分隔。自签名证书适用于开发或内网环境。</small>
-        <label class="field"
-          >有效期（天）<input
-            v-model.number="draft.validityDays"
-            type="number"
-            min="1"
-            max="3650"
-            required
-        /></label>
+        <small>{{ t("hintSelfSigned") }}</small>
+        <label class="field">
+          {{ t("fieldValidityDays") }}
+          <input v-model.number="draft.validityDays" type="number" min="1" max="3650" required />
+        </label>
       </template>
     </fieldset>
-    <template #footer-actions
-      ><p v-if="validation || error" class="error" role="alert">
-        {{ validation || error }}
-      </p></template
-    >
   </FormModal>
 </template>

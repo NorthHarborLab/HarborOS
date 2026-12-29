@@ -47,7 +47,7 @@ const modalTitle = computed(() => {
         >操作。
       </p>
       <p v-if="service.description" class="hs-confirm-desc">服务描述：{{ service.description }}</p>
-      <div v-if="isCritical" class="hs-alert-banner danger" role="alert">
+      <div v-if="isCritical" class="hs-callout-card danger">
         <AlertTriangle :size="16" />
         <span>
           检测到关键系统或远程连接服务（{{
@@ -57,7 +57,7 @@ const modalTitle = computed(() => {
       </div>
       <div
         v-else-if="meta.action === 'stop' || meta.action === 'disable'"
-        class="hs-alert-banner warning"
+        class="hs-callout-card warning"
       >
         <AlertTriangle :size="16" />
         <span>此操作会立即变更宿主机服务运行或开机自启状态，并将记录到审计日志。</span>

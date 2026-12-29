@@ -1,0 +1,157 @@
+#!/usr/bin/python3 -I
+"""Daily GeoIP/GeoSite activation. Only an unprivileged worker handles app data."""
+import datetime
+import fcntl
+import json
+import os
+from pathlib import Path
+import pwd
+import re
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path("/var/lib/harbor-ladder")
+WORKER = "/usr/local/libexec/harbor-ladder-worker/harbor-ladder-server"
+DATA = "/var/lib/harbor-os/app-data/harbor-ladder"
+UNIT = "harbor-ladder.service"
+CONFIG = ROOT / "config.json"
+VERSION = ROOT / "version"
+JOURNAL = ROOT / "geo-previous.json"
+KEY = "harbor-ladder-geo"
+PAIR = r"[0-9]{12} [0-9a-f]{64} [0-9a-f]{64}"
+
+
+def write(path, value, public=False):
+    with tempfile.NamedTemporaryFile(mode="w", dir=ROOT, delete=False) as f:
+        json.dump(value, f, ensure_ascii=False)
+        if public:
+            os.fchmod(f.fileno(), 0o644)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(f.name, path)
+
+
+def worker(action, version, old, new=()):
+    # The worker never inherits root permissions, open config files or secrets.
+    account = pwd.getpwnam(os.environ["LADDER_ACCOUNT"])
+    if not account.pw_uid or not account.pw_gid:
+        raise ValueError("invalid worker account")
+    result = subprocess.run(
+        [WORKER, action, str(version), *old, *new], user=account.pw_uid, group=account.pw_gid,
+        extra_groups=[], cwd="/", env={"HARBOR_APP_DATA_DIR": DATA, "HOME": "/nonexistent",
+                                        "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"},
+        timeout=320 if action == "--geo-prepare" else 30, stdout=subprocess.PIPE,
+        stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True, check=True)
+    return result.stdout.strip()
+
+
+def lock():
+    stream = (ROOT / "control.lock").open("a")
+    fcntl.flock(stream, fcntl.LOCK_EX)
+    return stream
+
+
+def active():
+    return subprocess.run(["systemctl", "is-active", "--quiet", UNIT]).returncode == 0
+
+
+def restart():
+    subprocess.run(["systemctl", "restart", UNIT], check=True, timeout=60)
+    if not active():
+        raise RuntimeError("core not active")
+    subprocess.run(["curl", "--noproxy", "*", "--unix-socket", "/run/harbor-ladder/control.sock",
+                    "--max-time", "4", "-fs", "http://localhost/version"],
+                   stdout=subprocess.DEVNULL, check=True)
+
+
+def ready():
+    if (ROOT / "pending").exists() or not CONFIG.exists() or not active():
+        return None
+    config = json.loads(CONFIG.read_bytes())
+    if config.get("harbor-ladder-engine", "mihomo") != "mihomo" or not config.get(KEY):
+        return None
+    version = int(VERSION.read_text())
+    old = tuple(config[KEY][k] for k in ("tag", "ip", "site"))
+    if not re.fullmatch(PAIR, " ".join(old)) or not 0 < version < 2147483647:
+        raise ValueError("invalid release")
+    return config, version, old
+
+
+def restore():
+    saved = json.loads(JOURNAL.read_bytes())
+    current = json.loads(CONFIG.read_bytes())
+    # Never undo a later interactive publish, stop or pending confirmation.
+    if (ROOT / "pending").exists() or current != saved["candidate"]:
+        raise RuntimeError("configuration changed during recovery")
+    write(CONFIG, saved["previous"])
+    VERSION.write_text(str(saved["version"]) + "\n")
+    restart()
+    JOURNAL.unlink()
+
+
+def update():
+    with lock():
+        if JOURNAL.exists():
+            restore()
+            return "failed"
+        before = ready()
+    if not before:
+        return "deferred"
+    config, version, old = before
+    line = worker("--geo-prepare", version, old)
+    if line in ("current", "disabled", "deferred"):
+        return line
+    draft, _, pair = line.partition(" ")
+    if not re.fullmatch(r"[1-9][0-9]{0,9}", draft) or not version <= int(draft) < 2147483647:
+        raise ValueError("invalid draft version")
+    if not re.fullmatch(PAIR, pair) or pair[:12] <= old[0]:
+        raise ValueError("invalid update")
+    new = pair.split()
+    with lock():
+        if before != ready():
+            return "deferred"
+        candidate = {**config, KEY: dict(zip(("tag", "ip", "site"), new))}
+        write(JOURNAL, {"previous": config, "candidate": candidate, "version": version})
+        try:
+            write(CONFIG, candidate)
+            restart()
+            # Keep the existing ACL on the version file for the app account.
+            # Never promote a draft with unrelated edits to the active policy.
+            if int(draft) == version:
+                VERSION.write_text(str(version + 1) + "\n")
+            if worker("--geo-commit", int(draft), old, new) != "updated":
+                raise RuntimeError("draft changed")
+        except Exception:
+            if json.loads(CONFIG.read_bytes()) == config:
+                JOURNAL.unlink()
+            else:
+                restore()
+            return "failed"
+        JOURNAL.unlink()
+        return "updated"
+
+
+def main():
+    os.umask(0o077)
+    try:
+        if sys.argv[1:] == ["recover"]:
+            with lock():
+                if not JOURNAL.exists():
+                    return
+                restore()
+                result = "failed"
+        else:
+            result = update()
+    except Exception:
+        result = "rollbackFailed" if JOURNAL.exists() else "failed"
+    write(ROOT / "geo-update.json", {
+        "last": datetime.datetime.now(datetime.timezone.utc).isoformat(), "result": result,
+    }, public=True)
+    print("Geo update:", result)
+    if result in ("failed", "rollbackFailed"):
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

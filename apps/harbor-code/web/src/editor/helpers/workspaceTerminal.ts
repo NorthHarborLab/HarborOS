@@ -39,6 +39,7 @@ interface Screen {
   size(): { cols: number; rows: number };
   output(text: string): void;
   state(phase: TerminalPhase, notice: string): void;
+  error?(message: string): void;
 }
 type Port = Pick<
   WebSocket,
@@ -55,7 +56,7 @@ export function startTerminal(
   let phase: TerminalPhase = "connecting";
   let ping: ReturnType<typeof setInterval> | undefined;
   let lastReply = 0;
-  function shutdown(reason: string) {
+  function shutdown(reason: string, failed = true) {
     if (phase === "closed") return;
     phase = "closed";
     clearTimeout(timeout);
@@ -68,6 +69,7 @@ export function startTerminal(
       socket = undefined;
     }
     screen.state(phase, reason);
+    if (failed) screen.error?.(reason);
   }
   const timeout = setTimeout(() => shutdown("连接超时"), 45000);
   function send(frame: DesktopTerminalClientFrame): boolean {
@@ -102,7 +104,7 @@ export function startTerminal(
     if (value.type === "exit") {
       const code =
         "exitCode" in value && typeof value.exitCode === "number" ? value.exitCode : null;
-      return shutdown(code === null ? "终端已退出" : "已退出 · " + code);
+      return shutdown(code === null ? "终端已退出" : "已退出 · " + code, false);
     }
     if (value.type === "ready" && phase === "connecting") {
       clearTimeout(timeout);
@@ -133,7 +135,8 @@ export function startTerminal(
     try {
       const container = target.container ? { ...target.container } : undefined;
       if (container && !matchesContainer(target, container)) return shutdown("容器工作区已变化");
-      const ticket = container
+      // Agent 已经通过宿主打开单次票据对应的连接，Code 仅返回待连接的地址。
+      const ticket: { wsUrl: string; socket?: Port } = container
         ? await api.containerTerminal(
             target.projectId,
             target.id,
@@ -143,10 +146,11 @@ export function startTerminal(
             rows,
           )
         : await api.workspaceTerminal(target.projectId, target.id, target.root, cols, rows);
-      if (phase === "closed") return;
-      if (container && !sameContainer(target, container))
+      if (phase === "closed" || (container && !sameContainer(target, container))) {
+        ticket.socket?.close();
         return shutdown("容器目标已变化，请关闭后重新预览");
-      socket = open(ticket.wsUrl);
+      }
+      socket = ticket.socket ?? open(ticket.wsUrl);
       socket.onmessage = (e) => receive(e.data);
       socket.onclose = () => shutdown("连接已断开");
       socket.onerror = () => shutdown("终端连接失败");
@@ -167,7 +171,7 @@ export function startTerminal(
   }
   void connect();
   return {
-    dispose: () => shutdown("已断开"),
+    dispose: () => shutdown("已断开", false),
     resize,
     // 仅说明所有帧交给了当前连接, 不代表调试器接受命令。
     input(data: string): boolean {

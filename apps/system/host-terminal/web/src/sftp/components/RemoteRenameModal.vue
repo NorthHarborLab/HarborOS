@@ -1,8 +1,13 @@
 <script setup lang="ts">
+import { useAppFeedback } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { computed, ref, watch } from "vue";
+import { client } from "../../api";
+import { operationMessage } from "../../operationMessages";
 import type { DesktopSftpEntry } from "../definitions/types";
 import { getParentPosixPath, joinPosixPath, validateSingleEntryName } from "../helpers";
+
+const feedback = useAppFeedback(client);
 
 const props = defineProps<{
   open: boolean;
@@ -12,7 +17,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   cancel: [];
-  confirm: [payload: { fromPath: string; toPath: string; overwrite: boolean }];
+  submit: [payload: { fromPath: string; toPath: string; overwrite: boolean }];
 }>();
 
 const nextName = ref("");
@@ -48,14 +53,17 @@ function handleConfirm(): void {
   const check = validateSingleEntryName(nextName.value, "新名称");
   if (!check.ok) {
     validationError.value = check.reason;
+    void feedback.tip.warning(check.reason);
     return;
   }
   if (check.name === props.entry.name) {
-    validationError.value = "新名称与当前名称相同，请修改后再提交";
+    const message = operationMessage("renameSameNameError");
+    validationError.value = message;
+    void feedback.tip.warning(message);
     return;
   }
   validationError.value = "";
-  emit("confirm", {
+  emit("submit", {
     fromPath: props.entry.fullPath,
     toPath: joinPosixPath(parentDir.value, check.name),
     overwrite: overwrite.value,
@@ -92,7 +100,7 @@ function handleConfirm(): void {
           原路径 <code class="rf-mono">{{ entry.fullPath }}</code> → 新路径
           <code class="rf-mono">{{ targetPreview }}</code>
         </small>
-        <p v-if="validationError" class="rf-field-error" role="alert">{{ validationError }}</p>
+        <p v-if="validationError" class="rf-field-error">{{ validationError }}</p>
       </div>
 
       <div v-if="entry.kind !== 'directory'" class="rf-field">

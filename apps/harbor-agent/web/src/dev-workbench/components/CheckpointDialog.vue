@@ -15,6 +15,7 @@ import {
   reviewLayers,
   versionLabel,
 } from "../helpers/checkpoints";
+import { agentFeedback, tFeedback } from "../agentFeedback";
 import { formatErrorMessage, isConflictError } from "../helpers/validationAndState";
 
 const props = defineProps<{
@@ -47,8 +48,6 @@ const scope = ref<DesktopDevRestoreScope>("disk");
 const layers = computed(() => (preview.value ? reviewLayers(preview.value, scope.value) : []));
 const title = ref(""),
   paths = ref("");
-const error = ref(""),
-  notice = ref("");
 const busy = ref(false),
   confirmed = ref(false);
 let alive = true;
@@ -75,8 +74,6 @@ const confirmText = computed(() =>
         : "核对差异",
 );
 function clear() {
-  error.value = "";
-  notice.value = "";
   preview.value = undefined;
   confirmed.value = false;
   scope.value = "disk";
@@ -97,19 +94,18 @@ function reset() {
   mode.value = group.value ? "review" : props.execute ? "save" : "review";
 }
 function includeChanges() {
-  error.value = "";
   try {
     const current = paths.value.split(/\r?\n/u).filter(Boolean);
     const merged = [...new Set([...current, ...changedPaths(props.files).split("\n")])];
     paths.value = checkpointPaths(merged.join("\n")).join("\n");
   } catch (reason) {
-    error.value = formatErrorMessage(reason, "无法获取变更文件");
+    void agentFeedback.tip.error(
+      formatErrorMessage(reason, tFeedback("checkpointChangedFilesFailed")),
+    );
   }
 }
 async function action(op: "refresh" | "preview" | "save" | "restore" | "delete") {
   if (busy.value || !alive) return;
-  error.value = "";
-  notice.value = "";
   busy.value = true;
   try {
     let rows: DesktopDevCheckpoint[];
@@ -119,7 +115,7 @@ async function action(op: "refresh" | "preview" | "save" | "restore" | "delete")
       const detail = await props.api.previewCheckpoint(props.workspaceId, selected.id);
       if (!alive) return;
       if (detail.id !== selected.id || detail.path !== selected.path)
-        throw Error("检查点已变化，请刷新");
+        throw Error(tFeedback("checkpointChangedError"));
       preview.value = detail;
       confirmed.value = false;
       return;
@@ -148,19 +144,17 @@ async function action(op: "refresh" | "preview" | "save" | "restore" | "delete")
     if (!alive) return;
     items.value = rows;
     reset();
-    notice.value = {
-      save: "已保存，工作树内容保持原样",
-      restore: "恢复成功。已选中恢复前副本，可核对后还原",
-      delete: "已删除整组检查点",
-      refresh: "",
-    }[op];
+    if (op === "save") void agentFeedback.tip.success(tFeedback("checkpointSaved"));
+    else if (op === "restore") void agentFeedback.tip.success(tFeedback("checkpointRestored"));
+    else if (op === "delete") void agentFeedback.tip.success(tFeedback("checkpointDeleted"));
   } catch (reason) {
     if (!alive) return;
     preview.value = undefined;
     confirmed.value = false;
-    error.value = formatErrorMessage(reason, "操作失败，请刷新并核对工作树");
-    if (isConflictError(reason)) error.value += "。请重新核对基线、文件状态和可用配额。";
-    if (op === "restore") error.value += " 请刷新确认实际结果及恢复前副本。";
+    let msg = formatErrorMessage(reason, tFeedback("checkpointOperationFailed"));
+    if (isConflictError(reason)) msg = tFeedback("checkpointConflictSuffix", { base: msg });
+    if (op === "restore") msg = tFeedback("checkpointRestoreSuffix", { base: msg });
+    void agentFeedback.tip.error(msg);
   } finally {
     busy.value = false;
   }
@@ -314,8 +308,8 @@ onMounted(() => void action("refresh"));
                 二进制或较大文件仅展示摘要与大小，恢复会写入完整内容。
               </p>
             </div>
-            <p v-if="dirtyBlocked" role="alert" class="dw-field-error">
-              请先保存内嵌编辑器中未保存的修改，再重新核对磁盘版本。
+            <p v-if="dirtyBlocked" class="dw-field-hint">
+              {{ tFeedback("checkpointDirtyBlocked") }}
             </p>
             <p v-else-if="!execute || !writable" role="status">当前权限仅允许核对。</p>
             <label v-else-if="changes" class="cp-check">
@@ -334,8 +328,6 @@ onMounted(() => void action("refresh"));
         </template>
       </template>
       <p v-else-if="!busy" class="dw-modal-lead">当前工作区还没有检查点。</p>
-      <p v-if="notice" role="status">{{ notice }}</p>
-      <p v-if="error" role="alert" class="dw-field-error">{{ error }}</p>
     </div>
     <template #footer-actions>
       <button

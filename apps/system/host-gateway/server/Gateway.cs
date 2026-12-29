@@ -12,7 +12,7 @@ namespace Harbor.Gateway.Server;
 /// <param name="http">专用探测客户端</param>
 /// <param name="directory">配置目录</param>
 /// <param name="tlsFolder">证书目录</param>
-internal sealed class Gateway(GatewayStore store, HarborKernelSdkClient sdk, HttpClient http, string directory, string tlsFolder)
+internal sealed class Gateway(GatewayStore store, IHarborKernelSdkClient sdk, HttpClient http, string directory, string tlsFolder)
 {
     /// <summary>
     /// 防止并行发布覆盖已验证的配置

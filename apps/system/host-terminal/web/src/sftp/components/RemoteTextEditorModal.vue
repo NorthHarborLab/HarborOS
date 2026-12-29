@@ -1,9 +1,14 @@
 <script setup lang="ts">
+import { EmptyState, useAppFeedback } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { AlertTriangle, RefreshCw } from "lucide-vue-next";
+import { RefreshCw } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
+import { client } from "../../api";
+import { operationMessage } from "../../operationMessages";
 import { MAX_INLINE_TEXT_BYTES } from "../definitions/constants";
 import { formatBytes } from "../helpers";
+
+const feedback = useAppFeedback(client);
 
 const props = defineProps<{
   open: boolean;
@@ -42,6 +47,12 @@ const utf8ByteLength = computed(() => new TextEncoder().encode(draftContent.valu
 
 const exceedsSizeLimit = computed(() => utf8ByteLength.value > MAX_INLINE_TEXT_BYTES);
 
+watch(exceedsSizeLimit, (exceeded, previous) => {
+  if (exceeded && !previous && props.open) {
+    void feedback.tip.warning(operationMessage("editorExceedsLimit"));
+  }
+});
+
 const readOnlyBlocked = computed(
   () =>
     !props.canWrite ||
@@ -58,7 +69,11 @@ function resetDraft(): void {
 }
 
 function handleSave(): void {
-  if (readOnlyBlocked.value || exceedsSizeLimit.value || props.saving) return;
+  if (exceedsSizeLimit.value) {
+    void feedback.tip.warning(operationMessage("editorExceedsLimit"));
+    return;
+  }
+  if (readOnlyBlocked.value || props.saving) return;
   emit("save", {
     content: draftContent.value,
     expectedEtag: props.etag,
@@ -66,7 +81,11 @@ function handleSave(): void {
 }
 
 function handleForceOverwrite(): void {
-  if (readOnlyBlocked.value || exceedsSizeLimit.value || props.saving) return;
+  if (exceedsSizeLimit.value) {
+    void feedback.tip.warning(operationMessage("editorExceedsLimit"));
+    return;
+  }
+  if (readOnlyBlocked.value || props.saving) return;
   emit("save", {
     content: draftContent.value,
     expectedEtag: null,
@@ -111,13 +130,9 @@ function handleForceOverwrite(): void {
         </div>
       </div>
 
-      <div v-if="conflictDetected" class="rf-alert-banner" data-tone="danger" role="alert">
-        <AlertTriangle :size="16" />
+      <div v-if="conflictDetected" class="rf-conflict-card">
         <div class="rf-conflict-body">
-          <span>
-            检测到并发修改冲突（409 ETag
-            不匹配）：远程文件已被其他会话更新。您可以重新读取远端最新内容，或强制覆盖远端文件。
-          </span>
+          <span>{{ operationMessage("editorConflictDesc") }}</span>
           <div class="rf-conflict-actions">
             <button
               type="button"
@@ -125,7 +140,7 @@ function handleForceOverwrite(): void {
               :disabled="loading || saving"
               @click="emit('reload')"
             >
-              重新读取远端版本
+              {{ operationMessage("editorReloadRemoteAction") }}
             </button>
             <button
               type="button"
@@ -133,37 +148,48 @@ function handleForceOverwrite(): void {
               :disabled="loading || saving || exceedsSizeLimit"
               @click="handleForceOverwrite"
             >
-              忽略 ETag 强制覆盖
+              {{ operationMessage("editorForceOverwriteAction") }}
             </button>
           </div>
         </div>
       </div>
 
-      <div v-if="loadError" class="rf-alert-banner" data-tone="danger" role="alert">
-        <AlertTriangle :size="16" />
-        <span>{{ loadError }}</span>
-      </div>
-      <div v-else-if="isBinary" class="rf-alert-banner" data-tone="warning" role="alert">
-        <AlertTriangle :size="16" />
-        <span>检测到二进制文件内容，为防止编码损坏已禁止在线文本编辑，请下载至本机处理。</span>
-      </div>
-      <div v-else-if="isTooLarge" class="rf-alert-banner" data-tone="warning" role="alert">
-        <AlertTriangle :size="16" />
-        <span>
-          远程文件大小（{{ formatBytes(sizeBytes) }}）超过 2 MiB
-          在线编辑限制，请使用“传回本机”断点续传后在本地编辑器打开。
-        </span>
-      </div>
-      <div v-else-if="exceedsSizeLimit" class="rf-alert-banner" data-tone="danger" role="alert">
-        <AlertTriangle :size="16" />
-        <span>当前编辑内容已超过 2 MiB 在线写入上限，请精简内容后再保存。</span>
-      </div>
-
       <div v-if="loading" class="rf-editor-loading" role="status">
         正在通过 SSH.NET SFTP 读取远程文件内容…
       </div>
+      <div v-else-if="loadError" class="rf-editor-state">
+        <EmptyState
+          compact
+          icon="lucide:file-warning"
+          :title="operationMessage('editorLoadErrorTitle')"
+          :description="loadError"
+        >
+          <template #action>
+            <button type="button" class="button rf-compact-btn" @click="emit('reload')">
+              <RefreshCw :size="14" />
+              <span>{{ operationMessage("sftpRetryAction") }}</span>
+            </button>
+          </template>
+        </EmptyState>
+      </div>
+      <div v-else-if="isBinary" class="rf-editor-state">
+        <EmptyState
+          compact
+          icon="lucide:file-code"
+          :title="operationMessage('editorBinaryTitle')"
+          :description="operationMessage('editorBinaryDesc')"
+        />
+      </div>
+      <div v-else-if="isTooLarge" class="rf-editor-state">
+        <EmptyState
+          compact
+          icon="lucide:file-archive"
+          :title="operationMessage('editorTooLargeTitle')"
+          :description="operationMessage('editorTooLargeDesc', formatBytes(sizeBytes))"
+        />
+      </div>
       <textarea
-        v-else-if="!loadError && !isBinary && !isTooLarge"
+        v-else
         v-model="draftContent"
         class="rf-editor-textarea rf-mono"
         spellcheck="false"

@@ -83,7 +83,7 @@ export interface AdhocSqliteEntry {
 export interface TargetObjectTreeState {
   loading: boolean;
   loaded: boolean;
-  error: string | null;
+  failed: boolean;
   schemas: string[];
   items: DesktopDbObjectItem[];
 }
@@ -101,7 +101,6 @@ export interface SqlQueryTab {
   maxRows: number;
   timeoutSeconds: number;
   executing: boolean;
-  lastError: string | null;
   result: DesktopDbExecuteResult | null;
   activeResultSetIndex: number;
 }

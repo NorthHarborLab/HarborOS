@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import { EmptyState } from "@harbor/desktop-sdk";
 import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
 import {
-  AlertTriangle,
   ArrowUp,
   CloudUpload,
   File,
@@ -11,11 +11,11 @@ import {
   RefreshCw,
   Search,
   Server,
-  ShieldAlert,
   Terminal,
   X,
 } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { operationMessage } from "../../operationMessages";
 import type { TerminalSftpApi } from "../api";
 import { remoteFilesColumns } from "../definitions/columns";
 import { SEARCH_DEBOUNCE_MS, SFTP_DRAG_MIME } from "../definitions/constants";
@@ -60,7 +60,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  notify: [message: string, kind?: "success" | "error"];
+  notify: [message: string, kind?: "success" | "error" | "warning" | "info"];
   "update:currentPath": [nextPath: string];
   "fingerprint-issue": [issue: UntrustedFingerprintIssue | null];
   "unsupported-issue": [issue: SftpUnsupportedIssue | null];
@@ -248,7 +248,7 @@ const [RemoteGrid, gridApi] = useVbenVxeGrid<DesktopSftpEntry>({
               });
               return { result: [], page: { total: 0 } };
             }
-            const message = errorMessage(error, "读取远程 SFTP 目录失败");
+            const message = errorMessage(error, operationMessage("sftpLoadFailedTitle"));
             genericLoadError.value = message;
             emit("notify", message, "error");
             return {
@@ -503,77 +503,86 @@ function handlePaneDrop(event: DragEvent): void {
 
     <div
       v-if="host && activeUnsupportedAlert"
-      class="rf-unsupported-state"
-      role="alert"
-      data-testid="remote-sftp-unsupported-banner"
+      class="rf-state-box"
+      data-testid="remote-sftp-unsupported-state"
     >
-      <div class="rf-fingerprint-copy">
-        <div class="rf-fingerprint-title">
-          <AlertTriangle :size="16" />
-          <strong>该远程 SSH 主机不支持 SFTP 子系统</strong>
-        </div>
-        <p>{{ activeUnsupportedAlert.message }}</p>
-        <p class="rf-muted">SSH 终端会话仍可正常使用。若远端已启用 Subsystem sftp，请重新检测。</p>
-      </div>
-      <div class="rf-fingerprint-actions">
-        <button
-          type="button"
-          class="button rf-compact-btn"
-          data-testid="remote-sftp-retry-btn"
-          @click="emit('retry-after-trust')"
-        >
-          <RefreshCw :size="14" />
-          <span>重新检测</span>
-        </button>
-      </div>
+      <EmptyState
+        compact
+        icon="lucide:server-off"
+        :title="operationMessage('sftpUnsupportedTitle')"
+        :description="activeUnsupportedAlert.message || operationMessage('sftpUnsupportedHint')"
+      >
+        <template #action>
+          <button
+            type="button"
+            class="button rf-compact-btn"
+            data-testid="remote-sftp-retry-btn"
+            @click="emit('retry-after-trust')"
+          >
+            <RefreshCw :size="14" />
+            <span>{{ operationMessage("sftpRetryDetectAction") }}</span>
+          </button>
+        </template>
+      </EmptyState>
     </div>
 
     <div
       v-else-if="host && activeFingerprintAlert"
-      class="rf-fingerprint-guard"
-      :data-tone="activeFingerprintAlert.kind === 'mismatch' ? 'danger' : 'warning'"
-      role="alert"
+      class="rf-state-box"
       data-testid="remote-fingerprint-guard"
     >
-      <div class="rf-fingerprint-copy">
-        <div class="rf-fingerprint-title">
-          <ShieldAlert :size="16" />
-          <strong>
-            {{
-              activeFingerprintAlert.kind === "mismatch"
-                ? "远程主机公钥指纹校验失败 (409)"
-                : "远程主机尚未信任并钉扎公钥指纹 (428)"
-            }}
-          </strong>
-        </div>
-        <p>{{ activeFingerprintAlert.message }}</p>
-      </div>
-      <div class="rf-fingerprint-actions">
-        <button
-          type="button"
-          class="button primary rf-compact-btn"
-          data-testid="remote-trust-fingerprint-btn"
-          @click="emit('probe-fingerprint', host.id)"
-        >
-          <Terminal :size="14" />
-          <span>探测并信任指纹</span>
-        </button>
-        <button type="button" class="button rf-compact-btn" @click="emit('retry-after-trust')">
-          <RefreshCw :size="14" />
-          <span>重新连接</span>
-        </button>
-      </div>
+      <EmptyState
+        compact
+        icon="lucide:fingerprint"
+        :title="
+          operationMessage(
+            activeFingerprintAlert.kind === 'mismatch'
+              ? 'sftpFingerprintMismatchTitle'
+              : 'sftpFingerprintUntrustedTitle',
+          )
+        "
+        :description="activeFingerprintAlert.message"
+      >
+        <template #action>
+          <button
+            type="button"
+            class="button primary rf-compact-btn"
+            data-testid="remote-trust-fingerprint-btn"
+            @click="emit('probe-fingerprint', host.id)"
+          >
+            <Terminal :size="14" />
+            <span>{{ operationMessage("sftpProbeAndTrustAction") }}</span>
+          </button>
+          <button type="button" class="button rf-compact-btn" @click="emit('retry-after-trust')">
+            <RefreshCw :size="14" />
+            <span>{{ operationMessage("reconnectAction") }}</span>
+          </button>
+        </template>
+      </EmptyState>
     </div>
 
-    <div v-else-if="genericLoadError" class="rf-pane-error" role="alert">
-      <span>{{ genericLoadError }}</span>
-      <button type="button" class="button rf-compact-btn" @click="reload">
-        <RefreshCw :size="14" />
-        <span>重试</span>
-      </button>
+    <div v-else-if="genericLoadError" class="rf-state-box">
+      <EmptyState
+        compact
+        icon="lucide:wifi-off"
+        :title="operationMessage('sftpLoadFailedTitle')"
+        :description="genericLoadError"
+      >
+        <template #action>
+          <button type="button" class="button rf-compact-btn" @click="reload">
+            <RefreshCw :size="14" />
+            <span>{{ operationMessage("sftpRetryAction") }}</span>
+          </button>
+        </template>
+      </EmptyState>
     </div>
 
-    <div class="rf-grid-wrap">
+    <div
+      v-show="
+        !(host && activeUnsupportedAlert) && !(host && activeFingerprintAlert) && !genericLoadError
+      "
+      class="rf-grid-wrap"
+    >
       <div v-if="dragOverActive" class="rf-drop-overlay" aria-live="polite">
         <CloudUpload :size="16" />
         <span

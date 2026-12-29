@@ -17,16 +17,16 @@ Harbor FW 是 Harbor.Host 的独立防火墙管理模块。应用 ID 仍为 `hos
 
 ## 权限与能力清单
 
-| 清单字段              | 值                                                                                                  |
-| --------------------- | --------------------------------------------------------------------------------------------------- |
-| `id`                  | `host-firewall`                                                                                     |
-| `version`             | `1.1.0`                                                                                             |
-| `menuId`              | `host.firewall`                                                                                     |
-| `icon`                | `harbor:host-firewall`                                                                              |
-| `hostFirewall`        | `true`                                                                                              |
-| `permissions`         | `["host.firewall/read"]`                                                                            |
-| `optionalPermissions` | `["host.firewall/manage"]`                                                                          |
-| SDK 依赖              | [harbor-desktop-sdk-1.1.0-dev.2.tgz](vendor/harbor-desktop-sdk-1.1.0-dev.2.tgz)（零 `@desktop/*` 源码引用） |
+| 清单字段              | 值                                                                                                          |
+| --------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `id`                  | `host-firewall`                                                                                             |
+| `version`             | `1.2.2`                                                                                                     |
+| `menuId`              | `host.firewall`                                                                                             |
+| `icon`                | `harbor:host-firewall`                                                                                      |
+| `hostFirewall`        | `true`                                                                                                      |
+| `permissions`         | `["host.firewall/read"]`                                                                                    |
+| `optionalPermissions` | `["host.firewall/manage"]`                                                                                  |
+| SDK 依赖              | [harbor-desktop-sdk-1.2.0.tgz](vendor/harbor-desktop-sdk-1.2.0.tgz)（零 `@desktop/*` 源码引用） |
 
 ## 代码结构
 

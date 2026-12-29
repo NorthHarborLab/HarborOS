@@ -214,6 +214,7 @@ function toggleConnectionState(stateValue: string, checked: boolean): void {
     :busy="busy"
     :confirm-disabled="blocked"
     :confirm-text="creating ? '加入草稿' : '更新草稿'"
+    :draft-error="templateMode ? outcome.validationError : undefined"
     @reset="reset"
     @cancel="emit('cancel')"
     @confirm="confirm"
@@ -238,7 +239,7 @@ function toggleConnectionState(stateValue: string, checked: boolean): void {
       v-model:params="params"
     />
     <div v-else class="hf-rule-form-stack">
-      <div class="hf-live-summary-banner" role="status">
+      <div class="hf-live-summary-card" role="status">
         <ShieldCheck v-if="modelValue.target === 'ACCEPT'" :size="16" /><Ban
           v-else
           data-kind="block"

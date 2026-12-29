@@ -1,38 +1,71 @@
 <script setup lang="ts">
+import {
+  EmptyState,
+  EnumTag,
+  type AppFeedbackController,
+  type DesktopAuditKind,
+  type DesktopAuditRecord,
+} from "@harbor/desktop-sdk";
 import { activeFilterItems, useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
-import EnumTag from "@harbor/desktop-sdk/ui/EnumTag.vue";
 import { Filter, RefreshCw, ShieldCheck, X } from "lucide-vue-next";
-import type { DesktopAuditKind, DesktopAuditRecord } from "@harbor/desktop-sdk";
-import type { useToastFeedback } from "@harbor/desktop-sdk/ui/useToastFeedback";
 import { computed, nextTick, onMounted, ref, toRef, watch } from "vue";
-import AuditDetail from "./AuditDetail.vue";
-import AuditExportDialog from "./AuditExportDialog.vue";
-import AuditFilterDialog from "./AuditFilterDialog.vue";
-import { auditColumns, exportColumns } from "../definitions/columns";
-import { categoryLabels, outcomeLabels, PAGE_SIZE } from "../definitions/constants";
+import { auditColumns, getExportColumns } from "../definitions/columns";
+import {
+  auditFieldLabels,
+  categoryLabels,
+  outcomeLabels,
+  PAGE_SIZE,
+} from "../definitions/constants";
 import { actorText, dateTime, operationText, targetText } from "../definitions/presentation";
 import { auditKindResource, auditKindTitle } from "../definitions/tabs";
 import type { AuditExportRow, AuditFilterDraft, AuditRow } from "../definitions/types";
+import { desktopLocale, t } from "../i18n";
 import { useAuditManagement, type AuditDesktopClient } from "../useAuditManagement";
+import AuditDetail from "./AuditDetail.vue";
+import AuditExportDialog from "./AuditExportDialog.vue";
+import AuditFilterDialog from "./AuditFilterDialog.vue";
 
-const props = defineProps<{
-  client: AuditDesktopClient;
-  kind: DesktopAuditKind;
-  initialFilters?: AuditFilterDraft;
-  ready: boolean;
-  canRead: boolean;
-  canExport: boolean;
-  toast: ReturnType<typeof useToastFeedback>;
-}>();
+const props = withDefaults(
+  defineProps<{
+    client: AuditDesktopClient;
+    kind: DesktopAuditKind;
+    initialFilters?: AuditFilterDraft;
+    ready: boolean;
+    canRead: boolean;
+    canExport: boolean;
+    activeTable?: "exports" | "records";
+    feedback?: AppFeedbackController;
+  }>(),
+  {
+    initialFilters: undefined,
+    activeTable: "records",
+    feedback: undefined,
+  },
+);
 
 const emit = defineEmits<{
   revokeRead: [kind: DesktopAuditKind];
   revokeExport: [kind: DesktopAuditKind];
+  "update:activeTable": [value: "exports" | "records"];
+  "update:exportsCount": [count: number];
 }>();
 
 const resource = auditKindResource(props.kind);
-const title = auditKindTitle(props.kind);
-const activeTable = ref<"exports" | "records">("records");
+const title = computed(() => auditKindTitle(props.kind));
+const internalTable = ref<"exports" | "records">(props.activeTable);
+let lastVisibleFields = new Set<keyof DesktopAuditRecord>();
+
+watch(
+  () => props.activeTable,
+  (val) => {
+    internalTable.value = val;
+  },
+);
+
+function setActiveTable(value: "exports" | "records"): void {
+  internalTable.value = value;
+  emit("update:activeTable", value);
+}
 
 const manager = useAuditManagement({
   client: props.client,
@@ -40,12 +73,19 @@ const manager = useAuditManagement({
   ready: toRef(props, "ready"),
   canRead: toRef(props, "canRead"),
   canExport: toRef(props, "canExport"),
-  toast: props.toast,
+  feedback: props.feedback,
   onRevokeRead: () => emit("revokeRead", props.kind),
   onRevokeExport: () => emit("revokeExport", props.kind),
 });
 
-// 表格挂载后会异步恢复已保存的视图, 用户操作前优先保留图表筛选。
+watch(
+  () => manager.exports.value.length,
+  (count) => {
+    emit("update:exportsCount", count);
+  },
+  { immediate: true },
+);
+
 let preserveDrillDown = !!props.initialFilters;
 if (props.initialFilters) manager.applyFilters(props.initialFilters);
 
@@ -77,7 +117,7 @@ const [AuditGrid, auditGridApi] = useVbenVxeGrid<AuditRow>({
     activeFilterItems([
       {
         key: "from",
-        label: "开始时间（北京时间）",
+        label: t("events.fromLabel"),
         value: manager.filters.value.from,
         clear: () => {
           manager.filters.value.from = "";
@@ -85,7 +125,7 @@ const [AuditGrid, auditGridApi] = useVbenVxeGrid<AuditRow>({
       },
       {
         key: "to",
-        label: "结束时间（北京时间）",
+        label: t("events.toLabel"),
         value: manager.filters.value.to,
         clear: () => {
           manager.filters.value.to = "";
@@ -93,7 +133,7 @@ const [AuditGrid, auditGridApi] = useVbenVxeGrid<AuditRow>({
       },
       {
         key: "actorId",
-        label: "操作人 ID",
+        label: auditFieldLabels.actorId,
         value: manager.filters.value.actorId,
         clear: () => {
           manager.filters.value.actorId = "";
@@ -101,7 +141,7 @@ const [AuditGrid, auditGridApi] = useVbenVxeGrid<AuditRow>({
       },
       {
         key: "category",
-        label: "类别",
+        label: auditFieldLabels.category,
         value: manager.filters.value.category,
         clear: () => {
           manager.filters.value.category = "";
@@ -112,7 +152,7 @@ const [AuditGrid, auditGridApi] = useVbenVxeGrid<AuditRow>({
       },
       {
         key: "operation",
-        label: "操作",
+        label: auditFieldLabels.operation,
         value: manager.filters.value.operation,
         clear: () => {
           manager.filters.value.operation = "";
@@ -120,7 +160,7 @@ const [AuditGrid, auditGridApi] = useVbenVxeGrid<AuditRow>({
       },
       {
         key: "outcome",
-        label: "结果",
+        label: auditFieldLabels.outcome,
         value: manager.filters.value.outcome,
         clear: () => {
           manager.filters.value.outcome = "";
@@ -131,7 +171,7 @@ const [AuditGrid, auditGridApi] = useVbenVxeGrid<AuditRow>({
       },
       {
         key: "sourceService",
-        label: "来源服务",
+        label: auditFieldLabels.sourceService,
         value: manager.filters.value.sourceService,
         clear: () => {
           manager.filters.value.sourceService = "";
@@ -139,7 +179,7 @@ const [AuditGrid, auditGridApi] = useVbenVxeGrid<AuditRow>({
       },
       {
         key: "targetId",
-        label: "目标 ID",
+        label: auditFieldLabels.targetId,
         value: manager.filters.value.targetId,
         clear: () => {
           manager.filters.value.targetId = "";
@@ -147,7 +187,7 @@ const [AuditGrid, auditGridApi] = useVbenVxeGrid<AuditRow>({
       },
       {
         key: "targetResource",
-        label: "目标资源",
+        label: auditFieldLabels.targetResource,
         value: manager.filters.value.targetResource,
         clear: () => {
           manager.filters.value.targetResource = "";
@@ -162,7 +202,7 @@ const [AuditGrid, auditGridApi] = useVbenVxeGrid<AuditRow>({
       ajax: {
         query: async (input) => {
           const result = await manager.queryRecords(input);
-          const fields = new Set<keyof DesktopAuditRecord>(
+          lastVisibleFields = new Set<keyof DesktopAuditRecord>(
             result.result.flatMap(
               (row) =>
                 Object.keys(row).filter((field) => field !== "__rowKey") as Array<
@@ -170,7 +210,7 @@ const [AuditGrid, auditGridApi] = useVbenVxeGrid<AuditRow>({
                 >,
             ),
           );
-          auditGridApi.setGridOptions({ columns: auditColumns(fields) });
+          auditGridApi.setGridOptions({ columns: auditColumns(lastVisibleFields) });
           return result;
         },
       },
@@ -184,11 +224,11 @@ const [AuditGrid, auditGridApi] = useVbenVxeGrid<AuditRow>({
 
 const [ExportGrid, exportGridApi] = useVbenVxeGrid<AuditExportRow>({
   dataResources: ["audit.export"],
-  tableTitle: `${title}导出任务`,
+  tableTitle: t("events.exportTableTitle", { title: title.value }),
   dataRefreshBlocked: () => manager.exporting.value || exportOpen.value,
   tableFeatures: { export: false },
   gridOptions: {
-    columns: exportColumns,
+    columns: getExportColumns(),
     proxyConfig: { response: { list: "result" }, ajax: { query: () => manager.queryExports() } },
     height: "100%",
     pagerConfig: { enabled: false },
@@ -197,6 +237,11 @@ const [ExportGrid, exportGridApi] = useVbenVxeGrid<AuditExportRow>({
     showOverflow: "ellipsis",
     toolbarConfig: { custom: true },
   },
+});
+
+watch(desktopLocale, () => {
+  auditGridApi.setGridOptions({ columns: auditColumns(lastVisibleFields) });
+  exportGridApi.setGridOptions({ columns: getExportColumns() });
 });
 
 let exportsLoaded = false;
@@ -215,7 +260,7 @@ watch(
   { flush: "post" },
 );
 watch(
-  activeTable,
+  internalTable,
   async (value) => {
     if (value !== "exports" || !manager.actions.export) return;
     await nextTick();
@@ -237,7 +282,7 @@ watch(
     exportsLoaded = false;
     exportGridApi.clearProtected();
     exportOpen.value = false;
-    if (activeTable.value === "exports") activeTable.value = "records";
+    if (internalTable.value === "exports") setActiveTable("records");
   },
 );
 
@@ -248,21 +293,20 @@ async function loadWhenReady(): Promise<void> {
 }
 
 async function refresh(): Promise<void> {
-  manager.toast.dismiss();
-  if (activeTable.value === "records" && auditGridApi.isMounted) await auditGridApi.query();
-  else if (activeTable.value === "exports" && exportGridApi.isMounted) await exportGridApi.query();
+  if (internalTable.value === "records" && auditGridApi.isMounted) await auditGridApi.query();
+  else if (internalTable.value === "exports" && exportGridApi.isMounted)
+    await exportGridApi.query();
 }
 
 async function applyFilters(filters: AuditFilterDraft): Promise<void> {
   if (!manager.applyFilters(filters)) return;
   filterOpen.value = false;
-  activeTable.value = "records";
+  setActiveTable("records");
   await nextTick();
   if (auditGridApi.isMounted) await auditGridApi.reload();
 }
 
 async function openExport(): Promise<void> {
-  manager.toast.dismiss();
   if (await manager.refreshExportOptions()) exportOpen.value = true;
 }
 
@@ -271,7 +315,7 @@ async function generateExport(fields: Parameters<typeof manager.createExport>[0]
   if (await manager.createExport(fields)) {
     exportOpen.value = false;
     exportsLoaded = true;
-    activeTable.value = "exports";
+    setActiveTable("exports");
     await nextTick();
     if (exportGridApi.isMounted) {
       try {
@@ -306,12 +350,8 @@ function expired(item: AuditExportRow): boolean {
   return new Date(item.expiresAt).getTime() <= Date.now();
 }
 
-function setActiveTable(value: "exports" | "records"): void {
-  activeTable.value = value;
-}
-
 defineExpose({
-  activeTable,
+  activeTable: internalTable,
   canRead: computed(() => manager.actions.read),
   canExport: computed(() => manager.actions.export),
   exportsCount: computed(() => manager.exports.value.length),
@@ -328,10 +368,10 @@ defineExpose({
   >
     <div v-if="taskProgress.length" class="audit-task-progress" role="status">
       <span v-for="task in taskProgress" :key="task.id">
-        导出进度：{{ task.progress }}%（任务 {{ task.id }}）
+        {{ t("events.taskProgress", { progress: task.progress, id: task.id }) }}
       </span>
     </div>
-    <section v-show="activeTable === 'records'" class="audit-grid-shell" :aria-label="title">
+    <section v-show="internalTable === 'records'" class="audit-grid-shell" :aria-label="title">
       <AuditGrid>
         <template #toolbar-actions>
           <button
@@ -340,18 +380,16 @@ defineExpose({
             :class="{ active: hasFilters() }"
             type="button"
             data-testid="open-audit-filter"
-            @click="
-              manager.toast.dismiss();
-              filterOpen = true;
-            "
+            @click="filterOpen = true"
           >
-            <Filter :size="14" />筛选
+            <Filter :size="14" />{{ t("common.filter") }}
           </button>
           <button
             v-if="hasFilters()"
             class="icon-button"
             type="button"
-            aria-label="清空筛选"
+            :aria-label="t('common.clearFilter')"
+            :title="t('common.clearFilter')"
             @click="clearFilters"
           >
             <X :size="14" />
@@ -365,7 +403,7 @@ defineExpose({
             data-testid="refresh-audit"
             @click="refresh"
           >
-            <RefreshCw :size="14" />刷新
+            <RefreshCw :size="14" />{{ t("common.refresh") }}
           </button>
           <button
             v-if="manager.actions.export"
@@ -376,13 +414,13 @@ defineExpose({
             :disabled="manager.exporting.value"
             @click="openExport"
           >
-            <ShieldCheck :size="14" />选择字段并导出
+            <ShieldCheck :size="14" />{{ t("events.selectAndExport") }}
           </button>
         </template>
         <template #occurredAtUtc="{ row }">{{ dateTime(row.occurredAtUtc) }}</template>
-        <template #eventId="{ row }"
-          ><span class="mono-cell">{{ row.eventId }}</span></template
-        >
+        <template #eventId="{ row }">
+          <span class="mono-cell">{{ row.eventId }}</span>
+        </template>
         <template #actor="{ row }">{{ actorText(row) }}</template>
         <template #operation="{ row }">{{ operationText(row) }}</template>
         <template #target="{ row }">{{ targetText(row) }}</template>
@@ -394,7 +432,12 @@ defineExpose({
           />
         </template>
         <template #actions="{ row }">
-          <div v-if="row.eventId" role="group" aria-label="行操作" class="table-row-actions">
+          <div
+            v-if="row.eventId"
+            role="group"
+            :aria-label="t('common.rowActions')"
+            class="table-row-actions"
+          >
             <button
               type="button"
               class="table-row-action"
@@ -402,13 +445,17 @@ defineExpose({
               :disabled="manager.detailLoading.value"
               @click="manager.showDetail(row.eventId)"
             >
-              查看详情
+              {{ t("events.viewDetail") }}
             </button>
           </div>
         </template>
       </AuditGrid>
     </section>
-    <section v-show="activeTable === 'exports'" class="audit-grid-shell" aria-label="本次导出">
+    <section
+      v-show="internalTable === 'exports'"
+      class="audit-grid-shell"
+      :aria-label="t('toolbar.exportsAria')"
+    >
       <ExportGrid>
         <template #toolbar-tools>
           <button
@@ -418,7 +465,7 @@ defineExpose({
             data-testid="create-audit-export"
             @click="openExport"
           >
-            <ShieldCheck :size="14" />新建导出
+            <ShieldCheck :size="14" />{{ t("events.newExport") }}
           </button>
         </template>
         <template #status="{ row }">
@@ -427,13 +474,13 @@ defineExpose({
             dictionary="enum.audit-export-status"
             :value="row.status"
           />
-          <span v-if="['queued', 'retrying', 'running'].includes(row.status)"
-            >{{ row.progress }}%</span
-          >
+          <span v-if="['queued', 'retrying', 'running'].includes(row.status)">
+            {{ row.progress }}%
+          </span>
         </template>
         <template #expiresAt="{ row }">{{ dateTime(row.expiresAt) }}</template>
         <template #actions="{ row }">
-          <div role="group" aria-label="行操作" class="table-row-actions">
+          <div role="group" :aria-label="t('common.rowActions')" class="table-row-actions">
             <button
               v-if="row.status === 'succeeded'"
               type="button"
@@ -442,7 +489,7 @@ defineExpose({
               :disabled="manager.exporting.value"
               @click="manager.publishExport(row)"
             >
-              发布
+              {{ t("events.publish") }}
             </button>
             <button
               v-else
@@ -452,7 +499,7 @@ defineExpose({
               :disabled="manager.exporting.value || expired(row)"
               @click="manager.downloadExport(row)"
             >
-              下载
+              {{ t("events.download") }}
             </button>
           </div>
         </template>
@@ -480,7 +527,12 @@ defineExpose({
       @close="manager.detail.value = undefined"
     />
   </section>
-  <section v-else class="empty-state">
-    {{ ready ? `没有${title}查看权限` : "正在连接桌面…" }}
+  <section v-else class="audit-empty-shell">
+    <EmptyState
+      v-if="ready"
+      icon="lucide:shield-off"
+      :title="t('empty.noKindRead', { title })"
+      :description="t('empty.deniedDesc')"
+    />
   </section>
 </template>

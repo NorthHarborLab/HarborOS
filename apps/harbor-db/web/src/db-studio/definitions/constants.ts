@@ -4,7 +4,10 @@ import type { DesktopDbEngine } from "@harbor/desktop-sdk";
 export const DEFAULT_SIDEBAR_WIDTH = 296;
 export const MIN_SIDEBAR_WIDTH = 230;
 export const MAX_SIDEBAR_WIDTH = 520;
+export const COLLAPSED_SIDEBAR_WIDTH = 52;
+export const AUTO_COLLAPSE_WIDTH = 640;
 export const SIDEBAR_WIDTH_STORAGE_KEY = "harbor:db-studio:sidebar-width:v1";
+export const SIDEBAR_COLLAPSED_STORAGE_KEY = "harbor:db-studio:sidebar-collapsed:v1";
 
 export const SQL_MAX_ROWS_OPTIONS = [100, 200, 500, 1000, 5000] as const;
 export const SQL_TIMEOUT_OPTIONS = [15, 30, 60, 120] as const;

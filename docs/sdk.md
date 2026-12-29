@@ -4,10 +4,12 @@
 
 | 契约 | 定义位置 | 消费方 | 发布依据 |
 | --- | --- | --- | --- |
-| `Harbor.Vector` | [向量计算](../sdk/Harbor.Vector/) | 相册等本机计算后端 | `0.1.0-dev.2`，只提供计算，持久化归应用 |
-| `Harbor.AppSdk` | [SDK 工程](../sdk/Harbor.AppSdk/) | 独立后端 | `.artifacts/sdk/nuget/` 中的版本化 NuGet 包及 `packages.lock.json` |
-| `@harbor/desktop-sdk` | [公开导出](../web/packages/module-sdk/package.json) | 独立前端 | `.artifacts/sdk/npm/` 中带版本的 tgz，复制到应用 `web/vendor/` 后由 `pnpm-lock.yaml` 锁定 |
-| 应用清单 | [HarborPackageManifest](../sdk/Harbor.AppSdk/HarborPackageManifest.cs) | Packager、内核、应用 | `manifest.json` 的 `schemaVersion` 与应用 `version` |
+| `@harbor/desktop-sdk` | [公开导出](../web/packages/module-sdk/package.json) | 独立前端 | 当前基线 `1.2.0`（`.artifacts/sdk/npm/harbor-desktop-sdk-1.2.0.tgz`），复制到应用 `web/vendor/` 后由 `pnpm-lock.yaml` 锁定 |
+| `Harbor.AppSdk` | [SDK 工程](../sdk/Harbor.AppSdk/) | 独立后端 | 当前基线 `0.3.0`（`.artifacts/sdk/nuget/Harbor.AppSdk.0.3.0.nupkg`）及 `packages.lock.json` |
+| `Harbor.Sqlite` | [SQLite 访问层](../kernel/Harbor.Sqlite/) | 内核与带私库的独立后端 | 当前基线 `0.3.0`，唯一允许实例化 `SqliteConnection` / `SqliteCommand` 的写门控制品 |
+| `Harbor.Vector` | [向量计算](../sdk/Harbor.Vector/) | 相册等本机计算后端 | 当前基线 `0.2.0`，只提供定长小端 Float32 计算，持久化归应用 |
+| `Harbor.Inference` | [推理进程池](../sdk/Harbor.Inference/) | 相册与本机 CPU 推理后端 | 当前基线 `0.2.0`，按账号与用途隔离进程树并强制物理内存硬上限 |
+| 应用清单 | [HarborPackageManifest](../sdk/Harbor.AppSdk/HarborPackageManifest.cs) | Packager、内核、应用 | `manifest.json`（`schemaVersion: 1`，Schema 见 `docs/schemas/manifest.schema.json`）与应用 `version` |
 | UDS、HTTP、事件与工具 | [后端客户端](../sdk/Harbor.AppSdk/HarborKernelSdkClient.cs)、[桌面协议](../web/packages/contracts/) | 内核、Shell、应用 | 对外路径、字段、权限、错误码和行为的兼容性测试 |
 
 应用版本、清单格式、SDK 版本与内核版本独立演进。禁止把 `@desktop/*`、工作区链接或 SDK 源代码路径泄露到交付包中。
@@ -158,9 +160,9 @@ Agent 1.3.0 的前台 `POST /checks/files.search`、`/checks/files.stat`、`/che
 
 ### 工具与身份范围
 
-网关静态注册 30 个工具。调用方需同时声明并获得 `mcp.tickets` 和 `mcp.invoke`。可通过 `ListMcpToolsAsync` 读取本次授权的参数契约，调用时禁止额外字段。SDK 请求体最多 96 KiB，工具参数最多 64 KiB，结果最多 256 KiB，每次调用限时 30 秒。
+[内核目录](../kernel/Harbor.Kernel/Packages/McpToolCatalog.cs)静态注册 37 个工具。具体可见范围取决于当前调用方的授权。调用方需同时声明并获得 `mcp.tickets` 和 `mcp.invoke`。可通过 `ListMcpToolsAsync` 读取本次授权的参数契约，调用时禁止额外字段。SDK 请求体最多 96 KiB，工具参数最多 64 KiB，结果最多 256 KiB，每次调用限时 30 秒。
 
-只有 `host.pulse`、`events.poll`、`tasks.list`、`workspace.list`、`workspace.read` 可复用同一任务的票据。其余工具只能由前台申请点名的单次票，期限 5 至 120 秒。`scopeJson` 必填 `purpose`（工具名）和 `argumentDigest`（按键递归排序后对紧凑 JSON 取 SHA-256 小写十六进制摘要），见[静态工具契约](adr/0026-mcp-tools.md)。升级时旧票作废。票据绑定实际账号、应用版本和请求身份。调用中撤权会阻止结果交付。取消或超时后不退还已扣次数。
+只有 `host.pulse`、`events.poll`、`tasks.list`、`workspace.list`、`workspace.read`、`ai.quota` 可复用同一任务的票据。其余工具需要点名的单次票，期限 5 至 120 秒。`scopeJson` 必填 `purpose`（工具名）和 `argumentDigest`（按键递归排序后对紧凑 JSON 取 SHA-256 小写十六进制摘要），见[静态工具契约](adr/0026-mcp-tools.md)。升级时旧票作废。票据绑定实际账号、应用版本和请求身份。调用中撤权会阻止结果交付。取消或超时后不退还已扣次数。
 
 | MCP 工具 | 附加能力及返回范围 |
 | --- | --- |
@@ -173,6 +175,9 @@ Agent 1.3.0 的前台 `POST /checks/files.search`、`/checks/files.stat`、`/che
 | `files.*`、`media.*`、`models.*` | 各自的应用服务权限和提供方授权，字段与结果见上文 |
 | `secrets.proxy` | 同名能力，限一个 `allowedHosts` 目标和一个 `allowedMethods` 方法，显式列出 `allowedSecrets`。直接 SDK 代理限 GET 和 HEAD。外发写还需 `mcp.write`、操作号和人工批准 |
 | `approvals.request`、`approvals.status`、`audit.query`、`operations.receipt` | 只限当前账号和应用的 `operationId`。申请另传 `operationKind`、`targetVersion`、`inputDigest`、`costMicros`、`ttlSeconds`。工具不能替人批准 |
+| `agent.tasks.create`、`agent.tasks.status`、`agent.tasks.cancel` | `service.harbor-agent.tasks`，由 Harbor Agent 执行受控派工、状态查询和取消 |
+| `ai.quota` | `ai.invoke`，只读当前账号与应用的预算及本机 CLI 配额摘要 |
+| `browser.observe`、`browser.interact`、`browser.takeover` | `service.harbor-browser.browser-mcp`，均使用单次票。后台委托仅允许在有效授权下观察匿名仓。人工接管期间拒绝观察与交互，敏感提交另需审批。见 [ADR 0038](adr/0038-harbor-browser-sandbox-and-mind-governance.md) |
 
 `operationId` 用 32 位小写十六进制数表示。外发写申请使用 `proxy.write`，费用为零，目标为大写方法、空格与不含查询串的 HTTPS 地址，输入摘要按去掉 `operationId` 后的完整工具参数计算。实际取票仍须绑定含操作号的参数。丢失回执先查状态，禁止自动重发外部写。
 
@@ -236,3 +241,197 @@ AI 库迁移 0005 持久记录向外部派发的边界。启动后仅释放确�
 - **Harbor Agent `1.5.0` `/dispatch/tasks` 闭环**：
   - `POST /dispatch/tasks` 后台真实执行 `read-only-analysis`（`plan` 模式）或 `isolated-worktree`（创建 `harbor-dispatch/{taskId}` 分支工作树并登记为共享工作区，绝不写入主分支），采集 `baseCommit`、`worktreeBranch`、`changedFilesCount`、`insertions`、`deletions`、`diffStat` 与 `diffSummary`。
   - 新增 `GET /dispatch/tasks/{id}/rework` 对比基准提交与当前隔离工作树状态；`SdkMcpAgentDispatch.cs` 白名单投影同步返回上述遥测字段。
+
+## 中间版本升级（`@harbor/desktop-sdk 1.2.0` 与 `Harbor.AppSdk 0.3.0`）
+
+22 个系统包与原有 8 款独立应用升级到下列 SDK 基线，分别递增应用版本。新增的 [Harbor Browser](../apps/harbor-browser/README.md) 也使用同一基线。目前 31 个应用的前端都锁定同一份 `@harbor/desktop-sdk 1.2.0` 归档。后端按实际引用锁定 NuGet 依赖。保留旧版签名包及其构建所需的原始 SDK 制品，升级时核对归档摘要。设计决策见 [ADR 0036](adr/0036-sdk-layout-motion-and-ecosystem-v2.md)。
+
+| 制品名称 | 升级版本 | 导出产物路径 | 核心增量摘要 |
+| --- | --- | --- | --- |
+| `@harbor/desktop-sdk` | `1.2.0` | `.artifacts/sdk/npm/harbor-desktop-sdk-1.2.0.tgz` | 标准布局体系（`AppSidebarLayout` 可收缩图标侧栏等）、`AppPageTransition`、`useAppLoading`、`useHarborDesktop`、`useAppFeedback`、`createAppClient`、`appBackend` JSON/二进制/SSE/`HarborBackendError`、`createTranslator` 插值、`startDesktopPreview` 浮动调试栏 |
+| `Harbor.AppSdk` | `0.3.0` | `.artifacts/sdk/nuget/Harbor.AppSdk.0.3.0.nupkg` | `IHarborKernelSdkClient`、`WithDelegatedTask` / `WithCallerTrace` 显式作用域、`HarborAppHost` 零反射宿主套件（`AddHarborApp`、`UseHarborGateway`、`HARBOR_DEV_LISTEN_HTTP`）、`HarborMcpCanonicalizer`、`FakeHarborKernelSdkClient` |
+| `Harbor.Sqlite` | `0.3.0` | `.artifacts/sdk/nuget/Harbor.Sqlite.0.3.0.nupkg` | 与 `0.3.0` SDK 对齐的嵌入式 SQLite（WAL）写门控与迁移运行时 |
+| `Harbor.Vector` | `0.2.0` | `.artifacts/sdk/nuget/Harbor.Vector.0.2.0.nupkg` | 定长小端 Float32 向量计算语义化中间版本基线 |
+| `Harbor.Inference` | `0.2.0` | `.artifacts/sdk/nuget/Harbor.Inference.0.2.0.nupkg` | CPU 推理进程池、进程树 RSS 监控与端侧本地文本向量引擎中间版本基线 |
+
+### 前端 SDK `1.2.0` 公开 API 与示例
+
+- **客户端门面与组合函数**：
+  - `createAppClient(options?)`：面向第三方应用的精简公开客户端门面，仅暴露通用应用能力（窗口、对话框、剪贴板、存储、通知、意图、`tip`、`message`、`appBackend` 等），隐藏 20+ 系统私有管理接口；`createDesktopClient()` 保持 100% 向后兼容供 22 项系统包使用。
+  - `useHarborDesktop(options?)`：自动封装客户端初始化、`bindModuleTheme` 主题绑定、`client.ready()` 握手、`window-opened` 监听与卸载自动回收，暴露响应式 `context`、`mode`、`isWidget`、`locale`、`timeZone`、`isReady`、`error`；配套提供 `useWindowIntent` 与 `useDesktopStorage`。
+  - `useAppFeedback(client?)`：封装宿主级 `tip`（`info` / `success` / `warning` / `error` / `failed`）、`message`（`info` / `success` / `warning` / `error` / `failed` / `question` / `confirm`）与 `notifyError(err, fallbackMessage)`（自动识别 `HarborBackendError` / `Error` 提取本地化消息并调用 `client.tip.error`）。**所有应用严禁在页面内手写提示横幅（`.banner` / `.alert`）、页内自建 Toast 或调用 `window.alert` / `confirm`，统一通过 `useAppFeedback()` / `client.tip.*` / `client.message.*` 交由桌面外壳弹出。**
+- **标准布局、页面过渡与防闪烁加载（详见 [UI 设计规范](ui-design-system.md)）**：
+  - `@harbor/desktop-sdk/ui/layout`（及根入口）：`AppSidebarLayout`（展开 `204px` / 收缩仅图标 `52px`、窄窗自动折叠、键盘方向键导航、右侧无重复 `<h1>` 双标题）、`AppTopTabsLayout`、`AppSplitPaneLayout`、`AppSinglePageLayout`、`AppContextBar` 与 `useAppLayout`。
+  - `AppPageTransition`：基于 GSAP 的合成层页面/Tab 切换过渡（`<= 220ms`，自动尊重 `prefers-reduced-motion`）。
+  - `useAppLoading(options?)` + `AppLoadingOverlay` / `AppLoadingState`：并发引用计数与默认 `100ms` 防闪烁延迟控制器（`isLoading`、`visible`、`text`、`start`、`stop`、`withLoading`）。
+  - 合规原子组件：`SquareSwitch`、`SearchBox`、`EmptyState`、`AppIcon`、`FormModal`、`EnumTag`、`CopyButton`、`MotionTransition`（`FeedbackToast` 仅供宿主外壳与本地预览层渲染，业务应用严禁页内自建挂载，统一走 `useAppFeedback()` / `client.tip.*` / `client.message.*`）。
+- **强类型 `appBackend`、国际化插值与本地预览**：
+  - `client.appBackend` 支持 `getJson<T>`、`postJson<T>`、`putJson<T>`、`deleteJson<T>`、`requestBytes`（支持 `Uint8Array` / `ArrayBuffer` 请求体、`timeoutMs` 与 `AbortSignal`）以及基于 `createStreamTicket` + `fetch` 流逐帧解析的 `streamSse`（支持 `GET`/`POST`）；非 2xx 响应统一抛出 `HarborBackendError`（含 `status`、`code`、`message`）。
+  - `createTranslator` 支持类型安全占位符插值 `t("summary.count", { count: 5 })`，配套导出 `useDesktopFormatters()`。
+  - `@harbor/desktop-sdk/devtools` 的 `startDesktopPreview` 默认强调色对齐 `#0067C0`，内置可折叠浮动调试栏（一键热切换 Light/Dark、6 组预设强调色、`zh-CN`/`en-US`、`window`/`widget`）、完整宿主级浮动 `feedback.tip` 与 `feedback.message` 预览渲染（不抛 `PREVIEW_NOT_CONFIGURED`）及宿主能力默认模拟回退。
+
+```vue
+<script setup lang="ts">
+import { computed, onMounted, ref } from "vue";
+import {
+  AppSidebarLayout,
+  SearchBox,
+  createTranslator,
+  useAppFeedback,
+  useAppLoading,
+  useHarborDesktop,
+  type AppNavItem,
+} from "@harbor/desktop-sdk";
+
+const t = createTranslator({
+  overview: { "zh-CN": "概览", "en-US": "Overview" },
+  logs: { "zh-CN": "运行日志", "en-US": "Runtime Logs" },
+  searchPlaceholder: { "zh-CN": "筛选条目", "en-US": "Filter items" },
+  loadedSummary: { "zh-CN": "已加载 {count} 条记录", "en-US": "Loaded {count} items" },
+  loadFailed: { "zh-CN": "加载记录失败", "en-US": "Failed to load items" },
+});
+
+const { client } = useHarborDesktop();
+const feedback = useAppFeedback(client);
+const loading = useAppLoading({ delayMs: 100 });
+
+const activeTab = ref("overview");
+const collapsed = ref(false);
+const keyword = ref("");
+const total = ref(0);
+
+const navItems = computed<readonly AppNavItem[]>(() => [
+  { id: "overview", label: t("overview"), icon: "lucide:layout-dashboard" },
+  { id: "logs", label: t("logs"), icon: "lucide:scroll-text" },
+]);
+
+async function reload(): Promise<void> {
+  try {
+    const data = await loading.withLoading(() =>
+      client.appBackend.getJson<{ total: number }>("/items", { timeoutMs: 8000 }),
+    );
+    total.value = data.total;
+  } catch (err) {
+    await feedback.notifyError(err, t("loadFailed"));
+  }
+}
+
+onMounted(() => {
+  void reload();
+});
+</script>
+
+<template>
+  <AppSidebarLayout
+    v-model="activeTab"
+    v-model:collapsed="collapsed"
+    :items="navItems"
+    :loading="loading.visible.value"
+    persistence-key="demo.sidebar"
+  >
+    <template #toolbar>
+      <span>{{ t("loadedSummary", { count: total }) }}</span>
+      <SearchBox v-model="keyword" :placeholder="t('searchPlaceholder')" />
+    </template>
+    <section v-if="activeTab === 'overview'">
+      <!-- 当前 Tab 内容（无重复窗口标题 h1，零页内手写错误/成功提示条） -->
+    </section>
+  </AppSidebarLayout>
+</template>
+```
+
+### 后端 SDK `0.3.0` 公开 API 与示例
+
+- **`IHarborKernelSdkClient` 与显式身份作用域**：
+  - `HarborKernelSdkClient` 实现 `IHarborKernelSdkClient`，便于依赖注入与纯内存测试替换。
+  - `client.WithDelegatedTask(string delegatedTaskToken)` 与 `client.WithCallerTrace(string traceId)` 返回轻量级不可变 `IHarborKernelSdkClient` 视图，在该视图发出的全部 HTTP 与 WebSocket 请求上显式注入 `X-Harbor-Task-Token` 或 `X-Harbor-Trace-Id`。当应用在后台 `Channel<T>` 或异步工作器中脱离当前 `HttpContext` 时，必须持有显式绑定了委托任务令牌的作用域客户端，严禁依赖 `AsyncLocal` 或隐式身份回退。
+  - 客户端内部统一采用定长源生成 `JsonBody` 序列化，并对幂等 `GET` 在目标 UDS 首次唤醒瞬态连接失败（尚未写入请求字节）时执行 1–2 次安全短退避重试。
+- **`HarborAppHost` 零反射宿主套件**：
+  - `HarborAppHost.CreateAppBuilder(args)`：存在 `HARBOR_APP_SOCKET` 时监听标准 Unix 域套接字；仅当未设置 `HARBOR_APP_SOCKET` 且未设置 `HARBOR_APP_INSTANCE_TOKEN`、并显式配置 `HARBOR_DEV_LISTEN_HTTP`（仅接受 `127.0.0.1` 或 `localhost` 回环地址）时，绑定本地回环 HTTP 端口用于独立开发调试；同时保留 `CreateSlimSocketBuilder` 向后兼容。
+  - `builder.AddHarborApp(params JsonSerializerContext[] jsonContexts)`：自动串联业务 `JsonSerializerContext` 与 `HarborAppSdkJsonContext.Default`，注册 `HarborAppRuntime`（`DataDir`、`IsKernelHosted`、`MaxMemoryMb`、`ResourceQuotaMode`）及 `IHarborKernelSdkClient`（独立回环开发模式下可回退默认 `FakeHarborKernelSdkClient`）。
+  - `app.UseHarborGateway(HarborGatewayOptions? options = null)`：解析网关转发的 `HarborCallerIdentity` 存入 `HttpContext.Features`，统一将 `UnauthorizedAccessException`（`401 caller_required`）、`HarborSdkException`（透传 `StatusCode` 与 `ErrorCode`）、`HttpRequestException`（`502 sdk_unavailable`）及超时 `OperationCanceledException`（`504 sdk_timeout`）按 `Accept-Language` 转换为中英双语 `HarborSdkErrorResponse`。
+  - 端点辅助：`httpContext.GetHarborCaller()`、`RequireHarborAdmin()`、`RequireHarborSudo()`、`app.MapHarborLifecycleHooks(...)` 与 `app.MapHarborFileLibrary(pathPrefix, handler)`（强类型 `HarborFileLibraryRoot`）。
+- **`HarborMcpCanonicalizer` 与 `FakeHarborKernelSdkClient`**：
+  - `HarborMcpCanonicalizer.ComputeArgumentDigest(JsonObject? arguments)` 与 `BuildSingleToolScopeJson(string toolName, JsonObject? arguments)` 零反射完成 `JsonObject` 递归字典序紧凑 JSON 序列化与 SHA-256 小写十六进制摘要计算；`client.CallSingleTicketMcpToolAsync(batchId, toolName, arguments, ttlSeconds, ct)` 一站式完成摘要计算、单次票据申请与 `CallMcpToolAsync`。
+  - `Harbor.AppSdk.Testing.FakeHarborKernelSdkClient` 提供零反射内存测试桩及请求头构造辅助，可按测试场景模拟上下文、密钥、通知、工作区、事件、任务与 MCP 响应。
+- **`Harbor.Packager` 配套升级**：`harbor-packager new` 动态发现 `.artifacts/sdk/` 最新 SDK 版本并支持 `--frontend-only`、`--with-sqlite`；新增 `harbor-packager schema <output-file>`（导出 `docs/schemas/manifest.schema.json`）与 `harbor-packager check <project-dir>`，详见[软件包生命周期](packaging.md)。
+
+```csharp
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using Harbor.AppSdk;
+
+namespace Demo.Server;
+
+/// <summary>
+/// 示例应用状态响应契约
+/// </summary>
+/// <param name="AccountName">当前在途账号名称</param>
+/// <param name="DataDir">应用私有数据目录</param>
+public sealed record DemoStatusResponse(string AccountName, string DataDir);
+
+/// <summary>
+/// 示例应用编译期 JSON 序列化上下文
+/// </summary>
+[JsonSerializable(typeof(DemoStatusResponse))]
+internal sealed partial class DemoJsonContext : JsonSerializerContext
+{
+}
+
+/// <summary>
+/// 示例应用零反射宿主入口
+/// </summary>
+public static class Program
+{
+    /// <summary>
+    /// 构建并启动 Harbor 托管或本地回环开发应用宿主
+    /// </summary>
+    /// <param name="args">命令行参数</param>
+    public static void Main(string[] args)
+    {
+        var builder = HarborAppHost.CreateAppBuilder(args);
+        builder.AddHarborApp(DemoJsonContext.Default);
+
+        var app = builder.Build();
+        app.UseHarborGateway();
+        app.MapHarborLifecycleHooks(onShutdown: (_, _) => Task.CompletedTask);
+
+        app.MapGet("/status", (HttpContext http, HarborAppRuntime runtime) =>
+        {
+            var caller = http.GetHarborCaller();
+            return Results.Json(
+                new DemoStatusResponse(caller.Username, runtime.DataDir),
+                DemoJsonContext.Default.DemoStatusResponse);
+        });
+
+        app.MapPost("/pulse", async (IHarborKernelSdkClient sdk, CancellationToken ct) =>
+        {
+            var result = await sdk.CallSingleTicketMcpToolAsync(
+                batchId: "pulse-check",
+                toolName: "host.pulse",
+                arguments: new JsonObject(),
+                ttlSeconds: 30,
+                ct: ct);
+            return Results.Json(result, HarborAppSdkJsonContext.Default.HarborSdkMcpToolCallResult);
+        }).RequireHarborAdmin();
+
+        app.Run();
+    }
+
+    /// <summary>
+    /// 在脱离请求 HttpContext 的后台工作器中以显式委托任务身份执行通知发送
+    /// </summary>
+    /// <param name="sdk">注入的内核 SDK 客户端抽象</param>
+    /// <param name="delegatedTaskToken">内核签发的剥离 Sudo 委托任务令牌</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>异步任务</returns>
+    public static async Task RunBackgroundWorkerAsync(
+        IHarborKernelSdkClient sdk,
+        string delegatedTaskToken,
+        CancellationToken ct)
+    {
+        var scopedSdk = sdk.WithDelegatedTask(delegatedTaskToken);
+        await scopedSdk.GetContextAsync(ct);
+    }
+}
+```

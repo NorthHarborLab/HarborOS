@@ -1,33 +1,65 @@
 <script setup lang="ts">
-import type { LogsApi } from "../api";
-import { Download, RefreshCw, Search, ScrollText } from "lucide-vue-next";
+import { AppLoadingState, EmptyState, type AppFeedbackController } from "@harbor/desktop-sdk";
+import { RefreshCw, Search } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
-import { priorities, ranges } from "../definitions/constants";
+import type { LogsApi } from "../api";
+import { getPriorities, getRanges } from "../definitions/constants";
 import type { LogFilters } from "../definitions/types";
+import { t } from "../i18n";
 import { downloadLogs } from "../journal";
-import JournalEntry from "./JournalEntry.vue";
-import JournalMaintenance from "./JournalMaintenance.vue";
 import { useJournal } from "../useJournal";
+import JournalEntry from "./JournalEntry.vue";
 
 const props = defineProps<{
   logs: LogsApi["logs"];
-  elevate: LogsApi["elevate"];
-  canManage: boolean;
+  feedback: AppFeedbackController;
 }>();
+const emit = defineEmits<{
+  "update:canExport": [canExport: boolean];
+  "update:connected": [connected: boolean];
+}>();
+
 const filters = defineModel<LogFilters>({ required: true });
+const liveModel = defineModel<boolean>("live", { default: false });
+
 const draft = ref(filters.value.search);
 const stream = ref<HTMLElement>();
-const { sources, units, result, busy, live, queryError, sourceError, refresh, query } = useJournal(
+const { sources, units, result, busy, live, queryError, refresh, query } = useJournal(
   props.logs,
   filters,
+  {
+    onError: (error, fallback) => {
+      void props.feedback.notifyError(error, fallback);
+    },
+    onNotice: (msg) => {
+      void props.feedback.tip.warning(msg);
+    },
+  },
 );
 
-const notice = computed(() => {
-  if (result.value?.notice) return result.value.notice;
-  if ((result.value?.journaldAvailable ?? sources.value?.journaldAvailable) === false)
-    return "宿主机未提供 Journald 日志";
-  return "";
+const priorities = computed(() => getPriorities());
+const ranges = computed(() => getRanges());
+
+watch(
+  liveModel,
+  (next) => {
+    if (live.value !== next) live.value = next;
+  },
+  { immediate: true },
+);
+watch(live, (next) => {
+  if (liveModel.value !== next) liveModel.value = next;
 });
+watch(
+  () => Boolean(result.value?.items.length),
+  (canExport) => emit("update:canExport", canExport),
+  { immediate: true },
+);
+watch(
+  () => sources.value?.hostAgentConnected === true,
+  (connected) => emit("update:connected", connected),
+  { immediate: true },
+);
 
 function search() {
   const value = draft.value.trim();
@@ -35,43 +67,38 @@ function search() {
   else filters.value = { ...filters.value, search: value };
 }
 
+function exportLogs() {
+  if (result.value?.items.length) {
+    downloadLogs(result.value.items);
+  }
+}
+
 watch(filters, () => {
   draft.value = filters.value.search;
   if (stream.value) stream.value.scrollTop = 0;
 });
+
 onMounted(refresh);
+
+defineExpose({
+  refresh,
+  exportLogs,
+});
 </script>
 
 <template>
-  <section class="journal" aria-label="系统日志流">
-    <Teleport defer to="#view-actions">
-      <label class="live"> <input v-model="live" type="checkbox" />实时跟踪 </label>
-      <button
-        class="button"
-        :disabled="!result?.items.length"
-        @click="result && downloadLogs(result.items)"
-      >
-        <Download :size="14" />导出文本
-      </button>
-    </Teleport>
-    <JournalMaintenance
-      v-if="canManage"
-      :logs="logs"
-      :elevate="elevate"
-      :connected="sources?.hostAgentConnected === true"
-      @cleaned="refresh"
-    />
+  <section class="journal" :aria-label="t('journalAriaLabel')">
     <form class="filters" @submit.prevent="search">
-      <select v-model="filters.unit" aria-label="服务单元">
-        <option value="">全部服务单元</option>
+      <select v-model="filters.unit" :aria-label="t('unitAriaLabel')">
+        <option value="">{{ t("allUnits") }}</option>
         <option v-for="unit in units" :key="unit" :value="unit">{{ unit }}</option>
       </select>
-      <select v-model="filters.priority" aria-label="日志级别">
+      <select v-model="filters.priority" :aria-label="t('priorityAriaLabel')">
         <option v-for="(label, value) in priorities" :key="value" :value="value">
           {{ label }}
         </option>
       </select>
-      <select v-model="filters.sinceMinutes" aria-label="时间范围">
+      <select v-model="filters.sinceMinutes" :aria-label="t('rangeAriaLabel')">
         <option v-for="[minutes, label] in ranges" :key="minutes" :value="minutes">
           {{ label }}
         </option>
@@ -79,49 +106,57 @@ onMounted(refresh);
       <input
         v-model="draft"
         type="search"
-        aria-label="消息关键词"
-        placeholder="消息关键词"
+        :aria-label="t('keywordPlaceholder')"
+        :placeholder="t('keywordPlaceholder')"
         @search="!draft && filters.search && search()"
       />
-      <button class="button primary" type="submit"><Search :size="14" />查询</button>
+      <button class="button primary" type="submit"><Search :size="14" />{{ t("queryBtn") }}</button>
       <button
         class="button"
         type="button"
         :disabled="busy"
-        aria-label="刷新日志和服务单元"
+        :aria-label="t('refreshLogsAria')"
         @click="refresh"
       >
         <RefreshCw :size="14" />
       </button>
     </form>
-    <p v-if="sourceError" class="error" role="alert">{{ sourceError }}</p>
-    <p v-if="queryError" class="error" role="alert">{{ queryError }}</p>
-    <p v-if="notice" class="notice" role="status">{{ notice }}</p>
+
     <div ref="stream" class="stream" :aria-busy="busy">
-      <div v-if="!result?.items.length" class="empty">
-        <ScrollText :size="32" />
-        {{ busy ? "正在查询日志…" : queryError ? "请检查筛选条件后重试" : "没有匹配的日志" }}
+      <AppLoadingState v-if="busy && !result?.items.length" :text="t('queryingLogs')" />
+      <div v-else-if="!result?.items.length" class="empty">
+        <EmptyState
+          icon="lucide:scroll-text"
+          :title="queryError ? t('retryFilterHint') : t('noMatchingLogs')"
+        />
       </div>
-      <div v-if="result?.items.length" class="log-line log-head">
-        <span></span>
-        <span>时间</span>
-        <span class="level-title">级别</span>
-        <span>服务单元</span>
-        <span>进程 / PID</span>
-        <span>消息</span>
-      </div>
-      <JournalEntry
-        v-for="(item, index) in result?.items"
-        :key="item.cursor || index"
-        :item="item"
-      />
+      <template v-else>
+        <div class="log-line log-head">
+          <span></span>
+          <span>{{ t("colTime") }}</span>
+          <span class="level-title">{{ t("colPriority") }}</span>
+          <span>{{ t("colUnit") }}</span>
+          <span>{{ t("colProcess") }}</span>
+          <span>{{ t("colMessage") }}</span>
+        </div>
+        <JournalEntry
+          v-for="(item, index) in result.items"
+          :key="item.cursor || index"
+          :item="item"
+        />
+      </template>
     </div>
+
     <footer class="status">
-      <span v-if="sources">宿主代理{{ sources.hostAgentConnected ? "已连接" : "未连接" }}</span>
-      <span v-if="result">返回 {{ result.totalReturned }} 条</span>
-      <span v-if="filters.search" class="applied">搜索「{{ filters.search }}」</span>
+      <span v-if="sources">{{
+        sources.hostAgentConnected ? t("agentConnected") : t("agentOffline")
+      }}</span>
+      <span v-if="result">{{ t("returnedCount", { count: result.totalReturned }) }}</span>
+      <span v-if="filters.search" class="applied">{{
+        t("searchApplied", { search: filters.search })
+      }}</span>
       <span class="tracking" :class="{ running: live }">{{
-        live ? "实时跟踪中" : "手动刷新"
+        live ? t("liveTrackingActive") : t("manualRefreshMode")
       }}</span>
     </footer>
   </section>

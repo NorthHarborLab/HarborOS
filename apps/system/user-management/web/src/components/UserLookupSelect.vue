@@ -2,6 +2,7 @@
 import { ChevronDown, Search } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
 import type { LookupItem } from "../definitions/types";
+import { t } from "../i18n";
 
 const props = defineProps<{
   label: string;
@@ -16,7 +17,7 @@ const details = ref<HTMLDetailsElement>();
 const search = ref("");
 const names = computed(() => new Map(props.items.map((item) => [item.id, item.name ?? item.id])));
 const selectedNames = computed(() =>
-  props.modelValue.map((id) => ({ id, name: names.value.get(id) ?? "名称不可用" })),
+  props.modelValue.map((id) => ({ id, name: names.value.get(id) ?? t("nameUnavailable") })),
 );
 const filtered = computed(() => {
   const keyword = search.value.trim().toLocaleLowerCase();
@@ -31,8 +32,9 @@ function toggle(id: string, checked: boolean): void {
   );
 }
 function closeOutside(event: PointerEvent): void {
-  if (event.target instanceof Node && !root.value?.contains(event.target) && details.value)
+  if (event.target instanceof Node && !root.value?.contains(event.target) && details.value) {
     details.value.open = false;
+  }
 }
 function close(): void {
   if (details.value) details.value.open = false;
@@ -67,7 +69,9 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", closeOutside))
           <span v-for="item in selectedNames" :key="item.id" class="lookup-chip">{{
             item.name
           }}</span>
-          <span v-if="!selectedNames.length" class="empty-value">请选择{{ label }}</span>
+          <span v-if="!selectedNames.length" class="empty-value">{{
+            t("selectPlaceholder", { label })
+          }}</span>
         </span>
         <ChevronDown :size="14" />
       </summary>
@@ -76,8 +80,8 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", closeOutside))
           <Search :size="14" /><input
             v-model="search"
             type="search"
-            :aria-label="`搜索${label}`"
-            :placeholder="`搜索${label}`"
+            :aria-label="t('searchLookupPlaceholder', { label })"
+            :placeholder="t('searchLookupPlaceholder', { label })"
             autocomplete="off"
           />
         </div>
@@ -92,7 +96,7 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", closeOutside))
             <span>{{ item.name ?? item.id }}</span>
           </label>
           <p v-if="!filtered.length" class="lookup-empty">
-            {{ search ? "没有匹配项" : "暂无可选项" }}
+            {{ search ? t("noMatchingOptions") : t("noAvailableOptions") }}
           </p>
         </div>
       </div>

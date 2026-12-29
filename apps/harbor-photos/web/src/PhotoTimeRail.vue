@@ -2,7 +2,7 @@
 import { CalendarDays } from "lucide-vue-next";
 import { computed, nextTick, ref, useId, watch } from "vue";
 import { dayKey } from "./discover";
-import { useLibrary } from "./library";
+import { feedback, useLibrary } from "./library";
 import {
   dateTarget,
   type keyLength,
@@ -112,17 +112,14 @@ const heading = useId();
 const title = computed(() => lib.t("按日期定位", "Jump to date"));
 const input = ref("");
 const looking = ref(false);
-const message = ref("");
 const requested = new Set<string>();
 function openPicker() {
   input.value = current.value.key;
-  message.value = "";
   picker.value?.showModal();
 }
 function findDate() {
   requested.clear();
   looking.value = true;
-  message.value = "";
 }
 function stop() {
   looking.value = false;
@@ -134,7 +131,9 @@ watch(
   () => {
     if (!looking.value) return;
     looking.value = false;
-    message.value = lib.t("照片库已更新，请重新定位。", "The library changed. Search again.");
+    void feedback.tip.info(
+      lib.t("照片库已更新，请重新定位。", "The library changed. Search again."),
+    );
   },
 );
 watch(
@@ -169,9 +168,11 @@ watch(
     if (target === "stalled") return failed();
     if (target === "missing") {
       looking.value = false;
-      message.value = lib.t(
-        "当前结果中没有这个日期的照片或视频。",
-        "No photos or videos for this date in the current results.",
+      void feedback.tip.info(
+        lib.t(
+          "当前结果中没有这个日期的照片或视频。",
+          "No photos or videos for this date in the current results.",
+        ),
       );
       return;
     }
@@ -182,9 +183,8 @@ watch(
 );
 function failed() {
   looking.value = false;
-  message.value = lib.t(
-    "无法继续加载，请刷新后重试。",
-    "Could not load more. Refresh and try again.",
+  void feedback.tip.error(
+    lib.t("无法继续加载，请刷新后重试。", "Could not load more. Refresh and try again."),
   );
 }
 </script>
@@ -270,10 +270,9 @@ function failed() {
             required
             autofocus
             :disabled="looking"
-            @input="message = ''"
           />
         </label>
-        <small role="status" aria-live="polite">
+        <small aria-live="polite">
           <template v-if="looking">
             {{
               lib.t("正在查找，已加载 ", "Searching, loaded ") +
@@ -282,7 +281,6 @@ function failed() {
             }}
           </template>
           <template v-else>{{
-            message ||
             lib.t(
               "在当前结果中查找，较早的日期将按需加载。",
               "Search current results. Earlier dates load on demand.",

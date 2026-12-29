@@ -1,59 +1,62 @@
 using System.Net.WebSockets;
+using System.Text.Json.Serialization;
 using Harbor.AppSdk;
 
 namespace Harbor.Sample;
 
 /// <summary>
-/// 独立软件的 Unix 域套接字后端入口
+/// 描述示例应用后端返回给前端桌面的运行状态快照
+/// </summary>
+/// <param name="AppId">应用标识</param>
+/// <param name="Version">应用版本</param>
+/// <param name="Caller">当前已认证调用方用户名</param>
+/// <param name="IsKernelHosted">是否处于内核托管模式</param>
+internal sealed record SampleStatusDto(
+    string AppId,
+    string Version,
+    string Caller,
+    bool IsKernelHosted);
+
+/// <summary>
+/// 为示例应用后端提供零反射 Native AOT JSON 源生成上下文
+/// </summary>
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSerializable(typeof(SampleStatusDto))]
+internal sealed partial class SampleJsonContext : JsonSerializerContext
+{
+}
+
+/// <summary>
+/// 独立全栈软件的零反射 Native AOT 后端宿主入口
 /// </summary>
 internal static class Program
 {
     /// <summary>
-    /// 启动状态查询, SSE 计数与 WebSocket 回显示例
+    /// 启动网关认证管线及状态查询, SSE 计数与 WebSocket 回显示例
     /// </summary>
-    /// <param name="args">启动参数</param>
-    /// <returns>服务运行任务</returns>
+    /// <param name="args">命令行参数</param>
+    /// <returns>异步宿主运行任务</returns>
     public static async Task Main(string[] args)
     {
-        var builder = HarborAppHost.CreateSlimSocketBuilder(args);
-        var hosted = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(HarborAppHost.EnvInstanceToken));
-        if (hosted)
-        {
-            builder.Services.AddSingleton(_ => HarborKernelSdkClient.CreateFromEnvironment());
-        }
+        var builder = HarborAppHost.CreateAppBuilder(args);
+        builder.AddHarborApp(SampleJsonContext.Default);
 
         var app = builder.Build();
-        if (hosted)
+        app.UseHarborGateway();
+
+        app.MapGet("/status", (RequestDelegate)(async context =>
         {
-            app.Use(async (context, next) =>
-            {
-                try
-                {
-                    context.Features.Set(HarborAppHost.RequireCaller(context));
-                }
-                catch (UnauthorizedAccessException)
-                {
-                    context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-                    return;
-                }
-
-                await next(context);
-            });
-        }
-
-        app.UseWebSockets();
-        app.MapGet("/status", async (HttpContext context) =>
-        {
-            var sdk = context.RequestServices.GetService<HarborKernelSdkClient>();
-            var status = "__APP_ID__ (dev)";
-            if (sdk is not null)
-            {
-                var runtime = await sdk.GetContextAsync(context.RequestAborted);
-                status = $"{runtime.AppId} v{runtime.Version}";
-            }
-
-            await context.Response.WriteAsync(status, context.RequestAborted);
-        });
+            var caller = context.GetHarborCaller();
+            var sdk = context.RequestServices.GetRequiredService<IHarborKernelSdkClient>();
+            var runtime = context.RequestServices.GetRequiredService<HarborAppRuntime>();
+            var sdkContext = await sdk.GetContextAsync(context.RequestAborted);
+            var status = new SampleStatusDto(
+                sdkContext.AppId,
+                sdkContext.Version,
+                caller.Username,
+                runtime.IsKernelHosted);
+            await Results.Json(status, SampleJsonContext.Default.SampleStatusDto).ExecuteAsync(context);
+        }));
 
         app.MapGet("/events", async (HttpContext context) =>
         {

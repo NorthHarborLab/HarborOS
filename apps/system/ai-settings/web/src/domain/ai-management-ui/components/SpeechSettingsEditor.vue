@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { DesktopAiSpeechSettings } from "@harbor/desktop-sdk";
 import { computed } from "vue";
+import { t } from "../i18n";
 
 const props = defineProps<{
   modelValue?: DesktopAiSpeechSettings | null;
@@ -9,12 +10,14 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ "update:modelValue": [value: DesktopAiSpeechSettings] }>();
 const value = computed(() => props.modelValue ?? { voices: [] });
+
 function addVoice(): void {
   emit("update:modelValue", {
     ...value.value,
     voices: [...value.value.voices, { id: "", name: "" }],
   });
 }
+
 function patchVoice(index: number, key: "id" | "name", text: string): void {
   emit("update:modelValue", {
     ...value.value,
@@ -23,12 +26,14 @@ function patchVoice(index: number, key: "id" | "name", text: string): void {
     ),
   });
 }
+
 function removeVoice(index: number): void {
   emit("update:modelValue", {
     ...value.value,
     voices: value.value.voices.filter((_, position) => position !== index),
   });
 }
+
 function togglePricing(enabled: boolean): void {
   emit("update:modelValue", {
     ...value.value,
@@ -36,6 +41,7 @@ function togglePricing(enabled: boolean): void {
     pricing: enabled ? { currency: "CNY", perThousandCharacters: "" } : null,
   });
 }
+
 function changePrice(event: Event): void {
   if (!value.value.pricing) return;
   emit("update:modelValue", {
@@ -47,6 +53,7 @@ function changePrice(event: Event): void {
     },
   });
 }
+
 function changeCurrency(event: Event): void {
   const currency = (event.target as HTMLSelectElement).value;
   if (!value.value.pricing || (currency !== "CNY" && currency !== "USD")) return;
@@ -59,14 +66,14 @@ function changeCurrency(event: Event): void {
 </script>
 
 <template>
-  <section class="pricing-editor desktop-form-field-full" aria-label="语音音色与报价">
+  <section class="pricing-editor desktop-form-field-full" :aria-label="t('speechSectionAria')">
     <div class="pricing-heading">
       <div>
-        <strong>可用音色</strong>
-        <p>填写该语音资源已授权的音色，运营人员按显示名称选择</p>
+        <strong>{{ t("speechVoicesTitle") }}</strong>
+        <p>{{ t("speechVoicesDesc") }}</p>
       </div>
       <button class="button" type="button" :disabled="value.voices.length >= 64" @click="addVoice">
-        添加音色
+        {{ t("addVoice") }}
       </button>
     </div>
     <div
@@ -74,8 +81,8 @@ function changeCurrency(event: Event): void {
       :key="index"
       class="form-grid desktop-form-grid voice-row"
     >
-      <label class="field"
-        ><span>音色名称 {{ index + 1 }}</span>
+      <label class="field">
+        <span>{{ t("fieldVoiceName", { index: index + 1 }) }}</span>
         <input
           :value="voice.name"
           maxlength="100"
@@ -83,8 +90,8 @@ function changeCurrency(event: Event): void {
           @input="patchVoice(index, 'name', ($event.target as HTMLInputElement).value)"
         />
       </label>
-      <label class="field"
-        ><span>音色标识 {{ index + 1 }}</span>
+      <label class="field">
+        <span>{{ t("fieldVoiceId", { index: index + 1 }) }}</span>
         <input
           :value="voice.id"
           maxlength="120"
@@ -95,26 +102,26 @@ function changeCurrency(event: Event): void {
       <button
         class="button"
         type="button"
-        :aria-label="`移除音色 ${index + 1}`"
+        :aria-label="t('removeVoiceAria', { index: index + 1 })"
         @click="removeVoice(index)"
       >
-        移除音色
+        {{ t("removeVoice") }}
       </button>
     </div>
-    <p v-if="value.voices.length === 0" class="hint">至少添加一个已授权音色</p>
+    <p v-if="value.voices.length === 0" class="hint">{{ t("speechEmptyVoicesHint") }}</p>
     <template v-if="pricingReadable">
-      <label class="token-pricing-toggle"
-        ><input
+      <label class="token-pricing-toggle">
+        <input
           class="switch"
           type="checkbox"
           :checked="!!value.pricing"
           :disabled="!pricingEditable"
           @change="togglePricing(($event.target as HTMLInputElement).checked)"
-        />启用配音成本估算</label
-      >
+        />{{ t("enableSpeechPricing") }}
+      </label>
       <div v-if="value.pricing" class="form-grid desktop-form-grid">
-        <label class="field"
-          ><span>配音报价币种</span>
+        <label class="field">
+          <span>{{ t("fieldSpeechCurrency") }}</span>
           <select
             :value="value.pricing.currency"
             :disabled="!pricingEditable"
@@ -124,8 +131,8 @@ function changeCurrency(event: Event): void {
             <option value="USD">USD</option>
           </select>
         </label>
-        <label class="field"
-          ><span>每千计费字符价格</span>
+        <label class="field">
+          <span>{{ t("fieldSpeechPerThousandChars") }}</span>
           <input
             :value="value.pricing.perThousandCharacters"
             :disabled="!pricingEditable"
@@ -136,7 +143,7 @@ function changeCurrency(event: Event): void {
           />
         </label>
       </div>
-      <p class="hint">未配置报价时费用为未知；报价用于预算估算，不等同于供应商结算账单</p>
+      <p class="hint">{{ t("speechPricingHint") }}</p>
     </template>
   </section>
 </template>

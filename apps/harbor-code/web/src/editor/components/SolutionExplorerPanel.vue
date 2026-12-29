@@ -6,6 +6,8 @@ import type {
   DesktopDevGitFileStatus,
 } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import { useEditorText } from "../workspace/layout";
+import { useAppFeedback } from "@harbor/desktop-sdk";
 import TextInput from "@harbor/desktop-sdk/ui/TextInput.vue";
 import {
   AlertCircle,
@@ -317,8 +319,13 @@ const loading = ref(false);
 const buildingTarget = ref<string | null>(null);
 const testingTarget = ref<string | null>(null);
 const mutating = ref(false);
-const errorMessage = ref("");
-const statusMessage = ref("");
+const appFeedback = useAppFeedback();
+const t = useEditorText();
+function pushSolutionTip(kind: "success" | "error" | "warning", text: string): void {
+  const trimmed = text.trim();
+  if (!trimmed) return;
+  void appFeedback.tip[kind](trimmed);
+}
 
 const inspection = ref<SolutionInspectResult | null>(null);
 const buildResult = ref<SolutionBuildResult | null>(null);
@@ -350,13 +357,11 @@ const pkgModalOpen = ref(false);
 const pkgTargetProject = ref<SolutionProject | null>(null);
 const pkgIdDraft = ref("");
 const pkgVersionDraft = ref("");
-const pkgError = ref("");
 
 // Add Project Reference modal state
 const refModalOpen = ref(false);
 const refTargetProject = ref<SolutionProject | null>(null);
 const refSelectedTarget = ref("");
-const refError = ref("");
 
 const isBusy = computed(
   () =>
@@ -490,7 +495,13 @@ async function loadDirectory(relativePath: string, force = false): Promise<void>
       [relativePath]: result.items,
     };
   } catch (err) {
-    errorMessage.value = `读取目录 ${relativePath || "/"} 失败：${formatError(err)}`;
+    pushSolutionTip(
+      "error",
+      t(
+        `读取目录 ${relativePath || "/"} 失败：${formatError(err)}`,
+        `Could not read ${relativePath || "/"}: ${formatError(err)}`,
+      ),
+    );
   } finally {
     const next = { ...loadingDirs.value };
     delete next[relativePath];
@@ -1141,7 +1152,6 @@ async function refreshSolution(): Promise<void> {
     return;
   }
   loading.value = true;
-  errorMessage.value = "";
   try {
     const [inspectResult] = await Promise.all([
       props.api.inspectSolution(props.rootPath),
@@ -1164,7 +1174,13 @@ async function refreshSolution(): Promise<void> {
     dirEntries.value = {};
     await Promise.all([...toReload].map((dir) => loadDirectory(dir, true)));
   } catch (err) {
-    errorMessage.value = `加载解决方案失败：${formatError(err)}`;
+    pushSolutionTip(
+      "error",
+      t(
+        `加载解决方案失败：${formatError(err)}`,
+        `Could not load the solution: ${formatError(err)}`,
+      ),
+    );
   } finally {
     loading.value = false;
   }
@@ -1176,8 +1192,6 @@ async function runBuild(targetRelativePath?: string | null): Promise<void> {
   }
   const target = targetRelativePath ?? primarySolutionPath.value;
   buildingTarget.value = target ?? "__workspace__";
-  errorMessage.value = "";
-  statusMessage.value = "";
   activeTab.value = "build";
   try {
     const result = await props.api.buildSolution({
@@ -1185,11 +1199,20 @@ async function runBuild(targetRelativePath?: string | null): Promise<void> {
       targetRelativePath: target,
     });
     buildResult.value = result;
-    statusMessage.value = result.succeeded
-      ? `构建成功（${result.durationMs} ms）`
-      : `构建失败：${result.errorCount} 个错误，${result.warningCount} 个警告`;
+    pushSolutionTip(
+      result.succeeded ? "success" : "warning",
+      result.succeeded
+        ? t(`构建成功（${result.durationMs} ms）`, `Build succeeded (${result.durationMs} ms)`)
+        : t(
+            `构建失败：${result.errorCount} 个错误，${result.warningCount} 个警告`,
+            `Build failed with ${result.errorCount} errors and ${result.warningCount} warnings`,
+          ),
+    );
   } catch (err) {
-    errorMessage.value = `构建执行失败：${formatError(err)}`;
+    pushSolutionTip(
+      "error",
+      t(`构建执行失败：${formatError(err)}`, `Build failed: ${formatError(err)}`),
+    );
   } finally {
     buildingTarget.value = null;
   }
@@ -1201,8 +1224,6 @@ async function runTests(targetRelativePath?: string | null): Promise<void> {
   }
   const target = targetRelativePath ?? primarySolutionPath.value;
   testingTarget.value = target ?? "__workspace__";
-  errorMessage.value = "";
-  statusMessage.value = "";
   activeTab.value = "test";
   expandedTestCase.value = null;
   try {
@@ -1211,11 +1232,23 @@ async function runTests(targetRelativePath?: string | null): Promise<void> {
       targetRelativePath: target,
     });
     testResult.value = result;
-    statusMessage.value = result.succeeded
-      ? `测试通过：${result.passed}/${result.total}（${result.durationMs} ms）`
-      : `测试存在失败：通过 ${result.passed}，失败 ${result.failed}，跳过 ${result.skipped}`;
+    pushSolutionTip(
+      result.succeeded ? "success" : "warning",
+      result.succeeded
+        ? t(
+            `测试通过：${result.passed}/${result.total}（${result.durationMs} ms）`,
+            `Tests passed: ${result.passed}/${result.total} (${result.durationMs} ms)`,
+          )
+        : t(
+            `测试存在失败：通过 ${result.passed}，失败 ${result.failed}，跳过 ${result.skipped}`,
+            `Tests: ${result.passed} passed, ${result.failed} failed, ${result.skipped} skipped`,
+          ),
+    );
   } catch (err) {
-    errorMessage.value = `测试执行失败：${formatError(err)}`;
+    pushSolutionTip(
+      "error",
+      t(`测试执行失败：${formatError(err)}`, `Tests failed: ${formatError(err)}`),
+    );
   } finally {
     testingTarget.value = null;
   }
@@ -1228,14 +1261,12 @@ function openAddPackageModal(project: SolutionProject): void {
   pkgTargetProject.value = project;
   pkgIdDraft.value = "";
   pkgVersionDraft.value = "";
-  pkgError.value = "";
   pkgModalOpen.value = true;
 }
 
 function resetPackageModal(): void {
   pkgIdDraft.value = "";
   pkgVersionDraft.value = "";
-  pkgError.value = "";
 }
 
 async function submitAddPackage(): Promise<void> {
@@ -1246,12 +1277,10 @@ async function submitAddPackage(): Promise<void> {
     return;
   }
   if (!packageId) {
-    pkgError.value = "请输入 NuGet 包 ID";
+    pushSolutionTip("warning", t("请输入 NuGet 包 ID", "Enter the NuGet package ID"));
     return;
   }
   mutating.value = true;
-  pkgError.value = "";
-  errorMessage.value = "";
   try {
     const res = await props.api.manageSolutionPackage({
       rootPath: props.rootPath,
@@ -1260,12 +1289,15 @@ async function submitAddPackage(): Promise<void> {
       packageId,
       version: version || null,
     });
-    statusMessage.value = res.summary || `已添加包 ${packageId}`;
+    pushSolutionTip(
+      "success",
+      res.summary || t(`已添加包 ${packageId}`, `Added package ${packageId}`),
+    );
     pkgModalOpen.value = false;
     await refreshSolution();
     emit("refresh-explorer");
   } catch (err) {
-    pkgError.value = `添加包失败：${formatError(err)}`;
+    void appFeedback.notifyError(err, t("添加包失败", "Could not add the package"));
   } finally {
     mutating.value = false;
   }
@@ -1276,7 +1308,6 @@ async function removePackage(project: SolutionProject, pkg: SolutionPackage): Pr
     return;
   }
   mutating.value = true;
-  errorMessage.value = "";
   try {
     const res = await props.api.manageSolutionPackage({
       rootPath: props.rootPath,
@@ -1284,11 +1315,14 @@ async function removePackage(project: SolutionProject, pkg: SolutionPackage): Pr
       action: "remove",
       packageId: pkg.id,
     });
-    statusMessage.value = res.summary || `已移除包 ${pkg.id}`;
+    pushSolutionTip("success", res.summary || t(`已移除包 ${pkg.id}`, `Removed package ${pkg.id}`));
     await refreshSolution();
     emit("refresh-explorer");
   } catch (err) {
-    errorMessage.value = `移除包失败：${formatError(err)}`;
+    pushSolutionTip(
+      "error",
+      t(`移除包失败：${formatError(err)}`, `Could not remove the package: ${formatError(err)}`),
+    );
   } finally {
     mutating.value = false;
   }
@@ -1300,7 +1334,6 @@ function openAddReferenceModal(project: SolutionProject): void {
   }
   refTargetProject.value = project;
   refSelectedTarget.value = "";
-  refError.value = "";
   const candidates = (inspection.value?.projects ?? []).filter(
     (p) =>
       p.relativePath !== project.relativePath &&
@@ -1315,7 +1348,6 @@ function openAddReferenceModal(project: SolutionProject): void {
 
 function resetReferenceModal(): void {
   refSelectedTarget.value = "";
-  refError.value = "";
 }
 
 async function submitAddReference(): Promise<void> {
@@ -1325,12 +1357,10 @@ async function submitAddReference(): Promise<void> {
     return;
   }
   if (!target) {
-    refError.value = "请选择目标项目";
+    pushSolutionTip("warning", t("请选择目标项目", "Select a target project"));
     return;
   }
   mutating.value = true;
-  refError.value = "";
-  errorMessage.value = "";
   try {
     const res = await props.api.manageSolutionReference({
       rootPath: props.rootPath,
@@ -1338,12 +1368,12 @@ async function submitAddReference(): Promise<void> {
       targetProjectRelativePath: target,
       action: "add",
     });
-    statusMessage.value = res.summary || "已添加项目引用";
+    pushSolutionTip("success", res.summary || t("已添加项目引用", "Project reference added"));
     refModalOpen.value = false;
     await refreshSolution();
     emit("refresh-explorer");
   } catch (err) {
-    refError.value = `添加引用失败：${formatError(err)}`;
+    void appFeedback.notifyError(err, t("添加引用失败", "Could not add the project reference"));
   } finally {
     mutating.value = false;
   }
@@ -1354,7 +1384,6 @@ async function removeReference(project: SolutionProject, targetPath: string): Pr
     return;
   }
   mutating.value = true;
-  errorMessage.value = "";
   try {
     const res = await props.api.manageSolutionReference({
       rootPath: props.rootPath,
@@ -1362,11 +1391,17 @@ async function removeReference(project: SolutionProject, targetPath: string): Pr
       targetProjectRelativePath: targetPath,
       action: "remove",
     });
-    statusMessage.value = res.summary || "已移除项目引用";
+    pushSolutionTip("success", res.summary || t("已移除项目引用", "Project reference removed"));
     await refreshSolution();
     emit("refresh-explorer");
   } catch (err) {
-    errorMessage.value = `移除引用失败：${formatError(err)}`;
+    pushSolutionTip(
+      "error",
+      t(
+        `移除引用失败：${formatError(err)}`,
+        `Could not remove the project reference: ${formatError(err)}`,
+      ),
+    );
   } finally {
     mutating.value = false;
   }
@@ -1391,8 +1426,6 @@ watch(
   () => {
     buildResult.value = null;
     testResult.value = null;
-    statusMessage.value = "";
-    errorMessage.value = "";
     expandedSolutions.value = {};
     expandedSolutionItems.value = {};
     expandedSolutionFolders.value = {};
@@ -1563,15 +1596,6 @@ watch(
       >
         <X :size="12" />
       </button>
-    </div>
-
-    <!-- Feedback Banners -->
-    <div v-if="errorMessage" class="cs-sln-banner is-err" role="alert">
-      <AlertCircle :size="14" />
-      <span>{{ errorMessage }}</span>
-    </div>
-    <div v-else-if="statusMessage" class="cs-sln-banner is-info" role="status">
-      <span>{{ statusMessage }}</span>
     </div>
 
     <!-- Empty Workspace -->
@@ -2080,7 +2104,6 @@ watch(
           <span>版本（可选，留空默认最新稳定版）</span>
           <TextInput v-model="pkgVersionDraft" placeholder="例如 13.0.3" />
         </label>
-        <p v-if="pkgError" class="cs-sln-field-err">{{ pkgError }}</p>
       </div>
     </FormModal>
 
@@ -2111,7 +2134,6 @@ watch(
         <p v-if="availableReferenceTargets.length === 0" class="cs-sln-modal-desc">
           当前解决方案中没有可新增引用的其他项目。
         </p>
-        <p v-if="refError" class="cs-sln-field-err">{{ refError }}</p>
       </div>
     </FormModal>
   </div>
@@ -2157,7 +2179,7 @@ watch(
 }
 
 .cs-sln-sdk-pill.is-warn {
-  background: var(--warning-soft, rgba(245, 158, 11, 0.18));
+  background: var(--warning-soft);
   color: var(--warning);
 }
 
@@ -2243,12 +2265,12 @@ watch(
 }
 
 .cs-sln-badge.is-warn {
-  background: var(--warning-soft, rgba(245, 158, 11, 0.18));
+  background: var(--warning-soft);
   color: var(--warning);
 }
 
 .cs-sln-badge.is-ok {
-  background: var(--success-soft, rgba(16, 185, 129, 0.18));
+  background: var(--success-soft);
   color: var(--success);
 }
 
@@ -2292,25 +2314,6 @@ watch(
 
 .cs-sln-filter-clear:hover {
   color: var(--text-strong);
-}
-
-.cs-sln-banner {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
-  font-size: 12px;
-  border-bottom: 1px solid var(--border);
-}
-
-.cs-sln-banner.is-err {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-
-.cs-sln-banner.is-info {
-  background: var(--accent-soft);
-  color: var(--text);
 }
 
 .cs-sln-body {
@@ -2498,121 +2501,52 @@ watch(
   background: var(--danger-soft);
 }
 
-/* Rider-inspired Semantic Icon Palette */
-.cs-ico-solution {
+/* Icons use the same semantic colors as the build and test panels. */
+.cs-ico-solution,
+.cs-ico-proj-console,
+.cs-ico-proj-lib,
+.cs-ico-dir-model,
+.cs-ico-dir-svc {
   flex: none;
-  color: #7c3aed;
+  color: var(--accent);
 }
 
-.cs-ico-sln-folder {
+.cs-ico-sln-folder,
+.cs-ico-proj-web,
+.cs-ico-ref,
+.cs-ico-dir-ctrl,
+.cs-ico-dir-common {
   flex: none;
-  color: #6366f1;
+  color: var(--info);
 }
 
 .cs-ico-sln-items {
   flex: none;
-  color: #64748b;
+  color: var(--text-muted);
 }
 
-.cs-ico-proj-web {
-  flex: none;
-  color: #0284c7;
-}
-
-.cs-ico-proj-test {
-  flex: none;
-  color: #059669;
-}
-
-.cs-ico-proj-worker {
-  flex: none;
-  color: #d97706;
-}
-
-.cs-ico-proj-razor {
-  flex: none;
-  color: #9333ea;
-}
-
-.cs-ico-proj-console {
-  flex: none;
-  color: #2563eb;
-}
-
-.cs-ico-proj-lib {
-  flex: none;
-  color: #7c3aed;
-}
-
-.cs-ico-deps {
-  flex: none;
-  color: #0d9488;
-}
-
-.cs-ico-ref {
-  flex: none;
-  color: #3b82f6;
-}
-
-.cs-ico-pkg {
-  flex: none;
-  color: #ea580c;
-}
-
-/* Special Folder Icons */
-.cs-ico-dir-props {
-  flex: none;
-  color: #d97706;
-}
-
-.cs-ico-dir-ctrl {
-  flex: none;
-  color: #0284c7;
-}
-
-.cs-ico-dir-model {
-  flex: none;
-  color: #4f46e5;
-}
-
-.cs-ico-dir-svc {
-  flex: none;
-  color: #7c3aed;
-}
-
-.cs-ico-dir-infra {
-  flex: none;
-  color: #0d9488;
-}
-
-.cs-ico-dir-web {
-  flex: none;
-  color: #059669;
-}
-
-.cs-ico-dir-view {
-  flex: none;
-  color: #db2777;
-}
-
-.cs-ico-dir-common {
-  flex: none;
-  color: #6366f1;
-}
-
-.cs-ico-dir-mod {
-  flex: none;
-  color: #ea580c;
-}
-
-.cs-ico-dir-cfg {
-  flex: none;
-  color: #b45309;
-}
-
+.cs-ico-proj-test,
+.cs-ico-deps,
+.cs-ico-dir-infra,
+.cs-ico-dir-web,
 .cs-ico-dir-test {
   flex: none;
-  color: #10b981;
+  color: var(--success);
+}
+
+.cs-ico-proj-worker,
+.cs-ico-pkg,
+.cs-ico-dir-props,
+.cs-ico-dir-mod,
+.cs-ico-dir-cfg {
+  flex: none;
+  color: var(--warning);
+}
+
+.cs-ico-proj-razor,
+.cs-ico-dir-view {
+  flex: none;
+  color: var(--accent-text);
 }
 
 .cs-ico-dir-default,
@@ -2639,7 +2573,7 @@ watch(
 }
 
 .cs-sln-summary.is-ok {
-  background: var(--success-soft, rgba(16, 185, 129, 0.15));
+  background: var(--success-soft);
   color: var(--success);
 }
 
@@ -2822,12 +2756,6 @@ watch(
   background: var(--surface);
   color: var(--text);
   font-size: 12.5px;
-}
-
-.cs-sln-field-err {
-  margin: 0;
-  color: var(--danger);
-  font-size: 12px;
 }
 
 .cs-sln-spin {

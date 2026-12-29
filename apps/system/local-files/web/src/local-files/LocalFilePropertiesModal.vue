@@ -222,9 +222,9 @@ const roles = [
         </dd>
       </dl>
 
-      <div v-if="properties.blockedWriteReason" class="lf-banner">
+      <p v-if="properties.blockedWriteReason" class="lf-meta-note">
         {{ properties.blockedWriteReason }}
-      </div>
+      </p>
 
       <div class="lf-form-stack">
         <div class="lf-inline-row" style="justify-content: space-between">

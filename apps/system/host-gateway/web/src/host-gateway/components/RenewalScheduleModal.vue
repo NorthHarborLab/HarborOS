@@ -11,17 +11,22 @@ import CronExpressionInput from "@harbor/desktop-sdk/ui/CronExpressionInput.vue"
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import TimeZoneSelect from "@harbor/desktop-sdk/ui/TimeZoneSelect.vue";
 import { computed, reactive, ref, watch } from "vue";
+import { gatewayError } from "../api";
+import { t } from "../i18n";
 
 const props = defineProps<{
   open: boolean;
   api: DesktopHostGateway;
   canManage: boolean;
 }>();
-const emit = defineEmits<{ close: []; saved: [message: string] }>();
+const emit = defineEmits<{
+  close: [];
+  saved: [message: string];
+  error: [message: string];
+}>();
 
 const loading = ref(false);
 const saving = ref(false);
-const error = ref("");
 const runtime = ref<DesktopHostGatewayRenewalSchedule>();
 const form = reactive<DesktopUpdateHostGatewayRenewalScheduleInput>({
   enabled: true,
@@ -36,7 +41,6 @@ const snapshot = ref("");
 
 async function load() {
   loading.value = true;
-  error.value = "";
   try {
     const data = await props.api.renewalSchedule();
     runtime.value = data;
@@ -49,7 +53,10 @@ async function load() {
     form.revision = data.revision;
     snapshot.value = JSON.stringify(form);
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : "读取自动续期配置失败";
+    emit(
+      "error",
+      cause instanceof Error && cause.message ? gatewayError(cause) : t("scheduleLoadFailed"),
+    );
   } finally {
     loading.value = false;
   }
@@ -64,7 +71,6 @@ watch(
 
 function reset() {
   if (snapshot.value) Object.assign(form, JSON.parse(snapshot.value));
-  error.value = "";
 }
 
 const valid = computed(() => {
@@ -79,17 +85,19 @@ const valid = computed(() => {
 async function submit() {
   if (!props.canManage || !valid.value || saving.value) return;
   saving.value = true;
-  error.value = "";
   try {
     await props.api.updateRenewalSchedule({
       ...form,
       cronExpression: form.scheduleKind === "cron" ? form.cronExpression?.trim() || null : null,
       timeZoneId: form.timeZoneId.trim(),
     });
-    emit("saved", "证书自动续期巡检计划已更新");
+    emit("saved", t("scheduleUpdated"));
     emit("close");
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : "保存自动续期配置失败";
+    emit(
+      "error",
+      cause instanceof Error && cause.message ? gatewayError(cause) : t("scheduleSaveFailed"),
+    );
   } finally {
     saving.value = false;
   }
@@ -103,12 +111,11 @@ function formatTime(value?: string | null) {
 <template>
   <FormModal
     :open="open"
-    title="ACME 证书自动续期配置"
-    confirm-text="保存配置"
+    :title="t('scheduleModalTitle')"
+    :confirm-text="t('scheduleSaveBtn')"
     :maximizable="false"
     :busy="loading || saving"
     :confirm-disabled="!canManage || !valid || loading"
-    :draft-error="error"
     @cancel="emit('close')"
     @reset="reset"
     @confirm="submit"
@@ -116,17 +123,17 @@ function formatTime(value?: string | null) {
     <div class="schedule-form-grid">
       <label class="switch-row span-2">
         <input v-model="form.enabled" type="checkbox" :disabled="!canManage || saving" />
-        <span>启用自动续期巡检</span>
+        <span>{{ t("scheduleEnableCheck") }}</span>
       </label>
       <label class="field">
-        <span>触发方式</span>
+        <span>{{ t("scheduleTriggerKind") }}</span>
         <select v-model="form.scheduleKind" :disabled="!canManage || saving">
-          <option value="interval">固定间隔</option>
-          <option value="cron">Cron 表达式</option>
+          <option value="interval">{{ t("scheduleKindInterval") }}</option>
+          <option value="cron">{{ t("scheduleKindCron") }}</option>
         </select>
       </label>
       <label class="field">
-        <span>默认提前续期天数</span>
+        <span>{{ t("scheduleDefaultRenewDays") }}</span>
         <input
           v-model.number="form.defaultRenewBeforeDays"
           type="number"
@@ -136,7 +143,7 @@ function formatTime(value?: string | null) {
         />
       </label>
       <label v-if="form.scheduleKind === 'interval'" class="field">
-        <span>巡检间隔（秒）</span>
+        <span>{{ t("scheduleIntervalSeconds") }}</span>
         <input
           v-model.number="form.intervalSeconds"
           type="number"
@@ -146,7 +153,7 @@ function formatTime(value?: string | null) {
         />
       </label>
       <div v-else class="field span-2">
-        <label for="gateway-renewal-cron">Cron 表达式</label>
+        <label for="gateway-renewal-cron">{{ t("scheduleKindCron") }}</label>
         <CronExpressionInput
           v-model="form.cronExpression"
           input-id="gateway-renewal-cron"
@@ -156,7 +163,7 @@ function formatTime(value?: string | null) {
         />
       </div>
       <div class="field span-2">
-        <label for="gateway-renewal-timezone">时区标识</label>
+        <label for="gateway-renewal-timezone">{{ t("scheduleTimeZone") }}</label>
         <TimeZoneSelect
           v-model="form.timeZoneId"
           input-id="gateway-renewal-timezone"
@@ -165,10 +172,13 @@ function formatTime(value?: string | null) {
         />
       </div>
       <p v-if="runtime" class="runtime-hint span-2">
-        下次巡检：{{ formatTime(runtime.nextRunAt) }} · 上次状态：{{
-          runtime.lastStatus ?? "尚未执行"
+        {{
+          t("scheduleRuntimeSummary", {
+            nextRun: formatTime(runtime.nextRunAt),
+            lastStatus: runtime.lastStatus ?? t("scheduleNeverRun"),
+            lastSuccess: formatTime(runtime.lastSucceededAt),
+          })
         }}
-        · 上次成功：{{ formatTime(runtime.lastSucceededAt) }}
       </p>
     </div>
   </FormModal>
@@ -208,6 +218,7 @@ function formatTime(value?: string | null) {
 .switch-row input {
   width: 18px;
   height: 18px;
+  flex: none;
   margin: 0;
   accent-color: var(--accent);
 }

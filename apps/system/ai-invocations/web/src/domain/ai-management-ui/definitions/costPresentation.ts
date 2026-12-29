@@ -8,8 +8,9 @@ import type {
   DesktopAiUsageOverview,
   DesktopAiUsageSummary,
 } from "@harbor/desktop-sdk";
-import type { InvocationTokenCostRow } from "./types";
+import { desktopLocale, t } from "../i18n";
 import { formatChinaTime, formatChinaTimeCompact } from "./time";
+import type { InvocationTokenCostRow } from "./types";
 import { formatGroupedDecimal } from "./usageAnalytics";
 
 export interface UsageMetricItem {
@@ -18,13 +19,6 @@ export interface UsageMetricItem {
   label: string;
   value: string;
 }
-
-const usageMetricDefinitions = [
-  ["requestCount", "请求数"],
-  ["succeededCount", "成功请求"],
-  ["failedCount", "失败请求"],
-  ["totalTokens", "总 Token"],
-] as const;
 
 export interface CurrencyCostSummary {
   aiAmount: string;
@@ -36,24 +30,15 @@ export interface CurrencyCostSummary {
   videoEstimatedCount: string;
 }
 
-const reasonLabels: Record<string, string> = {
-  "attempt-incomplete": "调用尚未完成",
-  "cache-breakdown-missing": "未提供缓存拆分，且命中价与未命中价不同",
-  "cost-overflow": "成本数值超出计算范围",
-  "speech-cost-unknown": "配音服务未返回可计算的费用",
-  "embedding-cost-unknown": "未提供可计算的向量费用",
-  "pricing-calendar-unavailable": "计价日历不可用，无法判定高峰或空闲时段",
-  "pricing-missing": "未配置适用的价格",
-  "pricing-tier-unmatched": "实际输入 Token 超出已配置的价格档位",
-  "usage-breakdown-missing": "上游未拆分文字与图片 Token，无法分别计价",
-  "usage-breakdown-invalid": "上游文字与图片 Token 拆分不一致",
-  "usage-invalid": "上游返回的用量无效",
-  "usage-missing": "上游未返回用量",
-};
-
 export function usageMetrics(summary?: DesktopAiUsageSummary): UsageMetricItem[] {
   if (!summary) return [];
-  return usageMetricDefinitions.flatMap(([key, label]) => {
+  const definitions = [
+    ["requestCount", t("cost.metricRequests")],
+    ["succeededCount", t("cost.metricSucceeded")],
+    ["failedCount", t("cost.metricFailed")],
+    ["totalTokens", t("cost.metricTotalTokens")],
+  ] as const;
+  return definitions.flatMap(([key, label]) => {
     if (!usageFieldReadable(summary, key)) return [];
     const value = stringValue(summary[key]) ?? "—";
     const unknownCount = stringValue(summary.unknownCount);
@@ -62,7 +47,7 @@ export function usageMetrics(summary?: DesktopAiUsageSummary): UsageMetricItem[]
       usageFieldReadable(summary, "unknownCount") &&
       unknownCount !== undefined &&
       unknownCount !== "0"
-        ? `${unknownCount} 笔结果未知`
+        ? t("cost.unknownResultCount", { count: unknownCount })
         : undefined;
     return caption ? [{ caption, key, label, value }] : [{ key, label, value }];
   });
@@ -88,9 +73,19 @@ export function costBreakdownLines(item: DesktopAiCostBreakdown): string[] {
   const lines: string[] = [];
   if (item.aiCalculatedCount !== "0") lines.push(`AI ${item.aiAmount} ${item.currency}`);
   if (item.videoEstimatedCount !== "0")
-    lines.push(`视频预估 ${item.videoEstimatedAmount} ${item.currency}`);
+    lines.push(
+      t("cost.videoEstimatedLine", {
+        amount: item.videoEstimatedAmount,
+        currency: item.currency,
+      }),
+    );
   if (item.videoConfirmedCount !== "0")
-    lines.push(`视频确认 ${item.videoConfirmedAmount} ${item.currency}`);
+    lines.push(
+      t("cost.videoConfirmedLine", {
+        amount: item.videoConfirmedAmount,
+        currency: item.currency,
+      }),
+    );
   return lines;
 }
 
@@ -102,21 +97,21 @@ export function invocationTokenCostRows(
     {
       costField: "cacheMissInputCost",
       key: "cache-miss",
-      label: "输入（缓存未命中）",
+      label: t("cost.inputCacheMiss"),
       rateField: "pricingInputCacheMissPerMillion",
       tokenField: "cacheMissInputTokens",
     },
     {
       costField: "cacheHitInputCost",
       key: "cache-hit",
-      label: "输入（缓存命中）",
+      label: t("cost.inputCacheHit"),
       rateField: "pricingInputCacheHitPerMillion",
       tokenField: "cacheHitInputTokens",
     },
     {
       costField: "outputCost",
       key: "output",
-      label: "输出",
+      label: t("cost.output"),
       rateField: "pricingOutputPerMillion",
       tokenField: "outputTokens",
     },
@@ -141,7 +136,7 @@ export function invocationTokenCostRows(
     rows.push({
       cost: tableValue(row.costAmount, "costAmount", readableFields),
       key: "total",
-      label: "总计",
+      label: t("cost.total"),
       rate: "—",
       tokens: tableValue(row.totalTokens, "totalTokens", readableFields),
       total: true,
@@ -154,9 +149,9 @@ export function modelUsageHeadline(
   readableFields?: ReadonlySet<string>,
 ): string {
   const measures = [
-    ["images", "张图片"],
-    ["characters", "个计费字符"],
-    ["videoSeconds", "秒"],
+    ["images", t("cost.unitImages")],
+    ["characters", t("cost.unitCharacters")],
+    ["videoSeconds", t("cost.unitSeconds")],
     ["totalTokens", "Tokens"],
   ] as const;
   for (const [field, unit] of measures) {
@@ -164,7 +159,7 @@ export function modelUsageHeadline(
     const value = row[field];
     if (typeof value === "string") return `${value} ${unit}`;
   }
-  return "用量未知";
+  return t("cost.usageUnknown");
 }
 
 export function invocationUsageDetails(
@@ -172,12 +167,12 @@ export function invocationUsageDetails(
   readableFields: ReadonlySet<string>,
 ): Array<{ label: string; value: string }> {
   const definitions: Array<[string, string]> = [
-    ["输入 Token", "inputTokens"],
-    ["输出 Token", "outputTokens"],
-    ["总 Token", "totalTokens"],
-    ["视频时长（秒）", "videoSeconds"],
-    ["生成图片（张）", "images"],
-    ["配音计费字符", "characters"],
+    [t("cost.inputTokens"), "inputTokens"],
+    [t("cost.outputTokens"), "outputTokens"],
+    [t("cost.totalTokens"), "totalTokens"],
+    [t("cost.videoDurationSec"), "videoSeconds"],
+    [t("cost.generatedImages"), "images"],
+    [t("cost.speechCharacters"), "characters"],
   ];
   return definitions.flatMap(([label, field]) => {
     const value = readableValue(row[field], field, readableFields);
@@ -192,7 +187,9 @@ export function invocationCostHeadline(
   const amount = readableValue(row.costAmount, "costAmount", readableFields);
   const currency = readableValue(row.costCurrency, "costCurrency", readableFields);
   if (amount !== undefined) return currency ? `${amount} ${currency}` : amount;
-  return readableFields.has("costStatus") && row.costStatus === "unknown" ? "成本未知" : "—";
+  return readableFields.has("costStatus") && row.costStatus === "unknown"
+    ? t("cost.costUnknown")
+    : "—";
 }
 
 export function invocationCostDetails(
@@ -200,10 +197,14 @@ export function invocationCostDetails(
   readableFields: ReadonlySet<string>,
 ): string[][] {
   const lines: string[][] = [];
+  const unknownText = t("common.unknown");
   const inputCost = readableValue(row.inputCost, "inputCost", readableFields);
   const outputCost = readableValue(row.outputCost, "outputCost", readableFields);
   if (inputCost !== undefined || outputCost !== undefined)
-    lines.push([`输入 ${inputCost ?? "未知"}`, `输出 ${outputCost ?? "未知"}`]);
+    lines.push([
+      t("cost.detailInput", { value: inputCost ?? unknownText }),
+      t("cost.detailOutput", { value: outputCost ?? unknownText }),
+    ]);
 
   const hitTokens = readableValue(row.cacheHitInputTokens, "cacheHitInputTokens", readableFields);
   const missTokens = readableValue(
@@ -212,7 +213,10 @@ export function invocationCostDetails(
     readableFields,
   );
   if (hitTokens !== undefined || missTokens !== undefined)
-    lines.push([`缓存命中 ${hitTokens ?? "未知"} Tokens`, `未命中 ${missTokens ?? "未知"} Tokens`]);
+    lines.push([
+      t("cost.detailCacheHitTokens", { value: hitTokens ?? unknownText }),
+      t("cost.detailCacheMissTokens", { value: missTokens ?? unknownText }),
+    ]);
   else if (
     readableFields.has("source") &&
     row.source === "ai" &&
@@ -221,12 +225,15 @@ export function invocationCostDetails(
     row.cacheHitInputTokens === null &&
     row.cacheMissInputTokens === null
   )
-    lines.push(["未提供缓存拆分"]);
+    lines.push([t("cost.detailNoCacheSplit")]);
 
   const hitCost = readableValue(row.cacheHitInputCost, "cacheHitInputCost", readableFields);
   const missCost = readableValue(row.cacheMissInputCost, "cacheMissInputCost", readableFields);
   if (hitCost !== undefined || missCost !== undefined)
-    lines.push([`缓存命中成本 ${hitCost ?? "未知"}`, `未命中成本 ${missCost ?? "未知"}`]);
+    lines.push([
+      t("cost.detailCacheHitCost", { value: hitCost ?? unknownText }),
+      t("cost.detailCacheMissCost", { value: missCost ?? unknownText }),
+    ]);
 
   const reason = readableValue(row.costReason, "costReason", readableFields);
   if (readableFields.has("costStatus") && row.costStatus === "unknown" && reason)
@@ -248,24 +255,53 @@ export function invocationPricingDetails(
     "pricingCalendarVersion",
     readableFields,
   );
-  if (period) details.push(`计价时段 ${pricingPeriodLabel(period, periodName)}`);
-  if (evaluatedAt) details.push(`计价时刻 ${formatChinaTime(evaluatedAt)}`);
-  if (calendarVersion) details.push(`日历版本 ${calendarVersion}`);
+  if (period)
+    details.push(t("cost.pricingPeriodItem", { value: pricingPeriodLabel(period, periodName) }));
+  if (evaluatedAt)
+    details.push(t("cost.pricingEvaluatedItem", { value: formatChinaTime(evaluatedAt) }));
+  if (calendarVersion) details.push(t("cost.pricingCalendarItem", { value: calendarVersion }));
   return details;
 }
 
 export function pricingPeriodLabel(value: string, name?: string): string {
-  if (value === "scheduled") return name?.trim() || "已匹配时段";
-  if (value === "default") return "默认价格";
-  if (value === "standard") return "固定价格";
-  if (value === "peak") return "高峰";
-  if (value === "off-peak") return "空闲";
-  if (value === "unknown") return "无法判定";
+  if (value === "scheduled") return name?.trim() || t("cost.period.scheduled");
+  if (value === "default") return t("cost.period.default");
+  if (value === "standard") return t("cost.period.standard");
+  if (value === "peak") return t("cost.period.peak");
+  if (value === "off-peak") return t("cost.period.offPeak");
+  if (value === "unknown") return t("cost.period.unknown");
   return value;
 }
 
 export function costReasonLabel(reason: string): string {
-  return reasonLabels[reason] ?? `成本未知：${reason}`;
+  switch (reason) {
+    case "attempt-incomplete":
+      return t("cost.reason.attemptIncomplete");
+    case "cache-breakdown-missing":
+      return t("cost.reason.cacheBreakdownMissing");
+    case "cost-overflow":
+      return t("cost.reason.costOverflow");
+    case "speech-cost-unknown":
+      return t("cost.reason.speechCostUnknown");
+    case "embedding-cost-unknown":
+      return t("cost.reason.embeddingCostUnknown");
+    case "pricing-calendar-unavailable":
+      return t("cost.reason.pricingCalendarUnavailable");
+    case "pricing-missing":
+      return t("cost.reason.pricingMissing");
+    case "pricing-tier-unmatched":
+      return t("cost.reason.pricingTierUnmatched");
+    case "usage-breakdown-missing":
+      return t("cost.reason.usageBreakdownMissing");
+    case "usage-breakdown-invalid":
+      return t("cost.reason.usageBreakdownInvalid");
+    case "usage-invalid":
+      return t("cost.reason.usageInvalid");
+    case "usage-missing":
+      return t("cost.reason.usageMissing");
+    default:
+      return t("cost.reason.fallback", { reason });
+  }
 }
 
 export function usageUnknownCostCount(summary?: DesktopAiUsageSummary): string | undefined {
@@ -281,7 +317,7 @@ function readableValue(
 }
 
 function tableValue(value: unknown, field: string, readableFields: ReadonlySet<string>): string {
-  if (!readableFields.has(field)) return "无查看权限";
+  if (!readableFields.has(field)) return t("common.noViewPermission");
   return stringValue(value) ?? "—";
 }
 
@@ -421,38 +457,40 @@ export function formatCompassCountdown(timeLeftMs: number, compact = false): str
   const minutes = Math.floor(totalSeconds / 60) % 60;
   const seconds = totalSeconds % 60;
   if (compact) {
-    if (days > 0) return `${days}天 ${hours}小时`;
-    if (hours > 0) return `${hours}小时 ${minutes}分`;
-    return `${minutes}分 ${seconds}秒`;
+    if (days > 0) return t("cli.countdownCompactDays", { days, hours });
+    if (hours > 0) return t("cli.countdownCompactHours", { hours, minutes });
+    return t("cli.countdownCompactMinutes", { minutes, seconds });
   }
+  const dayUnit = t("cli.unitDay");
   const parts: Array<[number, string]> = [
-    [days, "天"],
-    [hours, "小时"],
-    [minutes, "分"],
-    [seconds, "秒"],
+    [days, dayUnit],
+    [hours, t("cli.unitHour")],
+    [minutes, t("cli.unitMinute")],
+    [seconds, t("cli.unitSecond")],
   ];
+  const isEn = desktopLocale.value === "en-US";
   return parts
-    .filter(([val, unit]) => unit !== "天" || val > 0)
-    .map(([val, unit]) => `${val} ${unit}`)
+    .filter(([val, unit]) => unit !== dayUnit || val > 0)
+    .map(([val, unit]) => (isEn ? `${val}${unit}` : `${val} ${unit}`))
     .join(" ");
 }
 
 function compassToneLabel(tone: CompassQuotaTone): string {
   switch (tone) {
     case "cyan":
-      return "可以多探索";
+      return t("cli.pace.cyan");
     case "green":
-      return "节奏合适";
+      return t("cli.pace.green");
     case "blue":
-      return "接近预算";
+      return t("cli.pace.blue");
     case "yellow":
-      return "精打细算";
+      return t("cli.pace.yellow");
     case "orange":
-      return "放慢节奏";
+      return t("cli.pace.orange");
     case "red":
-      return "留给重要任务";
+      return t("cli.pace.red");
     default:
-      return "等待额度重置";
+      return t("cli.pace.neutral");
   }
 }
 
@@ -484,8 +522,10 @@ export function computeCompassQuotaMetrics(
     const live = timeLeftMs > 0;
     return {
       compassTone,
-      countdownCompact: live ? `距重置 ${formatCompassCountdown(timeLeftMs, true)}` : "等待重置",
-      countdownFull: live ? formatCompassCountdown(timeLeftMs, false) : "等待额度重置",
+      countdownCompact: live
+        ? t("cli.untilReset", { time: formatCompassCountdown(timeLeftMs, true) })
+        : t("cli.waitingReset"),
+      countdownFull: live ? formatCompassCountdown(timeLeftMs, false) : t("cli.pace.neutral"),
       coveragePercent,
       coverageText: coveragePercent !== null ? `${coveragePercent.toFixed(1)}%` : null,
       paceLabel: compassToneLabel(compassTone),
@@ -554,16 +594,20 @@ export function summarizeCliEngineQuota(
   nowMs = Date.now(),
 ): CliEngineDisplayStatus {
   if (!engine.enabled) {
-    return { badgeLabel: "已停用", compassTone: "neutral", paceLabel: "已停用", tone: "muted" };
+    const label = t("cli.status.disabled");
+    return { badgeLabel: label, compassTone: "neutral", paceLabel: label, tone: "muted" };
   }
   if (!engine.available) {
-    return { badgeLabel: "未就绪", compassTone: "orange", paceLabel: "未就绪", tone: "warning" };
+    const label = t("cli.status.notReady");
+    return { badgeLabel: label, compassTone: "orange", paceLabel: label, tone: "warning" };
   }
   if (engine.loginRequired) {
-    return { badgeLabel: "需登录", compassTone: "orange", paceLabel: "需登录", tone: "warning" };
+    const label = t("cli.status.loginRequired");
+    return { badgeLabel: label, compassTone: "orange", paceLabel: label, tone: "warning" };
   }
   if (engine.quotas.length === 0) {
-    return { badgeLabel: "已就绪", compassTone: "green", paceLabel: "已就绪", tone: "positive" };
+    const label = t("cli.status.ready");
+    return { badgeLabel: label, compassTone: "green", paceLabel: label, tone: "positive" };
   }
   const preferred = selectPreferredPrimaryQuota(engine.engine, engine.quotas);
   const clamped = clampQuotaPercent(preferred.remainingPercent);
@@ -592,23 +636,28 @@ export function normalizeAccountPlanLabel(rawPlan?: string | null): string | nul
 
 export function normalizeQuotaDisplayLabel(rawLabel: string): string {
   const trimmed = rawLabel.trim();
-  if (!trimmed) return "默认窗口";
-  if (/^(?:codex\s+)?7d$/iu.test(trimmed)) return "周额度";
-  if (/^(?:codex\s+)?1d$/iu.test(trimmed)) return "日额度";
-  if (/^(?:codex\s+)?5h$/iu.test(trimmed)) return "5h 额度";
+  if (!trimmed) return t("cli.defaultWindow");
+  if (/^(?:codex\s+)?7d$/iu.test(trimmed)) return t("cli.weeklyQuota");
+  if (/^(?:codex\s+)?1d$/iu.test(trimmed)) return t("cli.dailyQuota");
+  if (/^(?:codex\s+)?5h$/iu.test(trimmed)) return t("cli.fiveHourQuota");
   return trimmed;
 }
 
 export function compactQuotaSwitchLabel(rawLabel: string): string {
   const normalized = normalizeQuotaDisplayLabel(rawLabel);
-  if (!normalized) return "默认";
+  if (!normalized) return t("cli.defaultShort");
+  const weeklyShort = desktopLocale.value === "en-US" ? "7d" : "周";
   const compact = normalized
     .replace(/\s*·\s*/gu, " ")
     .replace(/额度$/u, "")
     .replace(/限额$/u, "")
     .replace(/窗口$/u, "")
+    .replace(/\s*quota$/iu, "")
+    .replace(/\s*window$/iu, "")
     .replace(/Five Hour Limit Remaining/giu, "5h")
-    .replace(/Weekly Limit Remaining/giu, "周")
+    .replace(/Weekly Limit Remaining/giu, weeklyShort)
+    .replace(/\bWeekly\b/giu, weeklyShort)
+    .replace(/\bDaily\b/giu, "1d")
     .replace(/Gemini Models/giu, "Gemini")
     .replace(/Claude and GPT models/giu, "Claude/GPT")
     .replace(/\s+/gu, " ")
@@ -630,10 +679,12 @@ export function resolveActiveCliEngineGauge(
   const normalizedAccountType = normalizeAccountPlanLabel(engine.accountType);
 
   if (!engine.enabled) {
+    const caption = t("cli.disabledInSettings");
+    const disabledLabel = t("cli.status.disabled");
     return {
       activeIndex: 0,
       canSwitch: false,
-      caption: "已在配置中停用",
+      caption,
       compassTone: "neutral",
       countdownCompact: null,
       countdownFull: null,
@@ -641,19 +692,20 @@ export function resolveActiveCliEngineGauge(
       inactive: true,
       normalizedAccountType,
       options: [],
-      paceLabel: "已停用",
+      paceLabel: disabledLabel,
       percent: 0,
-      resetSummaryLine: "已停用",
-      resetTooltip: "已在配置中停用",
+      resetSummaryLine: disabledLabel,
+      resetTooltip: caption,
       ringFillPercent: 0,
       shortEngineName,
       targetReserveText: null,
       tone: "muted",
-      valueText: "停用",
+      valueText: t("cli.status.disabledShort"),
     };
   }
   if (!engine.available) {
-    const caption = engine.warnings[0] ?? "本机未安装";
+    const caption = engine.warnings[0] ?? t("cli.notInstalled");
+    const notReadyLabel = t("cli.status.notReady");
     return {
       activeIndex: 0,
       canSwitch: false,
@@ -665,22 +717,24 @@ export function resolveActiveCliEngineGauge(
       inactive: true,
       normalizedAccountType,
       options: [],
-      paceLabel: "未就绪",
+      paceLabel: notReadyLabel,
       percent: 0,
-      resetSummaryLine: "未检测到 CLI",
+      resetSummaryLine: t("cli.notDetected"),
       resetTooltip: caption,
       ringFillPercent: 0,
       shortEngineName,
       targetReserveText: null,
       tone: "warning",
-      valueText: "未就绪",
+      valueText: notReadyLabel,
     };
   }
   if (engine.loginRequired) {
+    const caption = t("cli.pleaseLogin");
+    const loginLabel = t("cli.status.loginRequired");
     return {
       activeIndex: 0,
       canSwitch: false,
-      caption: "请登录 CLI 账号",
+      caption,
       compassTone: "orange",
       countdownCompact: null,
       countdownFull: null,
@@ -688,19 +742,21 @@ export function resolveActiveCliEngineGauge(
       inactive: true,
       normalizedAccountType,
       options: [],
-      paceLabel: "需登录",
+      paceLabel: loginLabel,
       percent: 0,
-      resetSummaryLine: "请先登录账号",
-      resetTooltip: "请登录 CLI 账号",
+      resetSummaryLine: t("cli.pleaseLoginFirst"),
+      resetTooltip: caption,
       ringFillPercent: 0,
       shortEngineName,
       targetReserveText: null,
       tone: "warning",
-      valueText: "需登录",
+      valueText: loginLabel,
     };
   }
   if (engine.quotas.length === 0) {
-    const caption = normalizedAccountType ? `${normalizedAccountType} 已连接` : "未上报限额窗口";
+    const caption = normalizedAccountType
+      ? t("cli.planConnected", { plan: normalizedAccountType })
+      : t("cli.noWindowReported");
     return {
       activeIndex: 0,
       canSwitch: false,
@@ -712,7 +768,7 @@ export function resolveActiveCliEngineGauge(
       inactive: true,
       normalizedAccountType,
       options: [],
-      paceLabel: "已就绪",
+      paceLabel: t("cli.status.ready"),
       percent: 100,
       resetSummaryLine: caption,
       resetTooltip: caption,
@@ -720,7 +776,7 @@ export function resolveActiveCliEngineGauge(
       shortEngineName,
       targetReserveText: null,
       tone: "positive",
-      valueText: "就绪",
+      valueText: t("cli.status.readyShort"),
     };
   }
 
@@ -764,10 +820,16 @@ export function resolveActiveCliEngineGauge(
     : activeOption.paceLabel;
   const tooltipParts = [
     `${activeOption.fullLabel} · ${activeOption.paceLabel}`,
-    activeOption.countdownFull ? `距重置 ${activeOption.countdownFull}` : null,
-    activeOption.targetReserveText ? `按时间应留 ${activeOption.targetReserveText}` : null,
-    activeOption.coverageText ? `预算覆盖率 ${activeOption.coverageText}` : null,
-    activeOption.resetsAt ? `重置时刻 ${formatChinaTimeCompact(activeOption.resetsAt)}` : null,
+    activeOption.countdownFull ? t("cli.untilReset", { time: activeOption.countdownFull }) : null,
+    activeOption.targetReserveText
+      ? t("cli.tooltipReserve", { value: activeOption.targetReserveText })
+      : null,
+    activeOption.coverageText
+      ? t("cli.tooltipCoverage", { value: activeOption.coverageText })
+      : null,
+    activeOption.resetsAt
+      ? t("cli.tooltipResetAt", { value: formatChinaTimeCompact(activeOption.resetsAt) })
+      : null,
   ].filter(Boolean);
 
   return {

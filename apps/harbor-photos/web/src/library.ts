@@ -2,10 +2,11 @@ import type { FaceMark } from "./faces-data";
 import type { Policy, ShareOptions } from "./sharing";
 import { markRaw } from "vue";
 import { defineStore } from "pinia";
-import { createDesktopClient } from "@harbor/desktop-sdk";
+import { createDesktopClient, useAppFeedback } from "@harbor/desktop-sdk";
 import { load, mediaAccess, originalLimit, type Source } from "./sources";
 import { initialSettings } from "./index-settings";
 import { emptyFilter, type DisplayFilter } from "./display-filter";
+export { syncPhotoLocale, uiMessages } from "./messages";
 
 export interface Album {
   id: string;
@@ -67,6 +68,7 @@ export interface Share extends Partial<ShareOptions> {
 }
 export type Media = Asset | Share;
 export const client = createDesktopClient();
+export const feedback = useAppFeedback(client);
 export const label = (item: Media) => ("key" in item ? item.path : (item.info?.name ?? ""));
 export const video = (item: Media) =>
   !("id" in item && item.download === false) && /\.(mp4|m4v|mov|webm|mkv|avi)$/i.test(label(item));

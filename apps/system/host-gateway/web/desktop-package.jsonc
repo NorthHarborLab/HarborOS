@@ -5,7 +5,7 @@
   "name": "Harbor Gateway",
   "description": "统一管理内置 .NET、Caddy 与 Nginx 三引擎反向代理、ACME 自动证书续期及高级路由安全策略",
   "icon": "harbor:host-gateway",
-  "version": "1.1.6",
+  "version": "1.3.0",
   "entry": "index.html",
   "protocolVersion": 1,
   "permissions": ["host.gateway/read"],

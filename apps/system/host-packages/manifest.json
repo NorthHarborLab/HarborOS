@@ -3,7 +3,7 @@
   "id": "host-packages",
   "name": "软件包管理",
   "description": "浏览与管理宿主机 APT 软件包及软件源",
-  "version": "1.1.6",
+  "version": "1.2.2",
   "icon": "harbor:host-packages",
   "webEntry": "index.html",
   "defaultSize": {

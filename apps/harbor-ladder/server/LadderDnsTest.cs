@@ -31,7 +31,7 @@ internal static class LadderDnsTest
     /// <param name="sdk">内核 SDK 客户端</param>
     /// <param name="ct">用户取消信号</param>
     /// <returns>有限的地址列表及耗时</returns>
-    internal static async Task<LadderResult> RunAsync(LadderRequest request, HarborKernelSdkClient sdk, CancellationToken ct)
+    internal static async Task<LadderResult> RunAsync(LadderRequest request, IHarborKernelSdkClient sdk, CancellationToken ct)
     {
         if (!IsInstalled)
         {
@@ -61,8 +61,8 @@ internal static class LadderDnsTest
         var timer = Stopwatch.StartNew();
         var (exitCode, stdout, _) = await LadderProcessBridge.RunWithStdinAsync(
             sdk,
-            HelperPath,
-            [],
+            "/usr/bin/sudo",
+            ["-n", "--", HelperPath],
             host + "\n" + config.ToJsonString(),
             timeoutSeconds: 15,
             ct).ConfigureAwait(false);

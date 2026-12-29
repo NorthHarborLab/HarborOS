@@ -49,7 +49,7 @@ const confirmLabel = computed(() => (props.mode === "remove" ? "确认卸载" : 
         >）。
       </p>
       <p v-if="target.summary" class="hp-confirm-desc">功能简介：{{ target.summary }}</p>
-      <div class="hp-alert-banner danger" role="alert">
+      <div class="hp-callout-card danger">
         <AlertTriangle :size="16" />
         <span>
           此操作将在后台执行非交互
@@ -65,13 +65,13 @@ const confirmLabel = computed(() => (props.mode === "remove" ? "确认卸载" : 
         <strong class="hp-num">{{ upgradableCount ?? 0 }}</strong>
         个可更新软件包执行一键非交互升级。
       </p>
-      <div v-if="(securityCount ?? 0) > 0" class="hp-alert-banner info">
+      <div v-if="(securityCount ?? 0) > 0" class="hp-callout-card info">
         <ShieldAlert :size="16" />
         <span>
           本次批量升级包含 <strong class="hp-num">{{ securityCount }}</strong> 个安全更新补丁。
         </span>
       </div>
-      <div class="hp-alert-banner warning">
+      <div class="hp-callout-card warning">
         <AlertTriangle :size="16" />
         <span>
           升级期间系统软件源锁（dpkg/apt）将被占用，部分守护进程或共享库更新后可能自动平滑重启。

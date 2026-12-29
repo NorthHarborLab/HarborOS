@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DesktopAiUsageSummary } from "@harbor/desktop-sdk";
+import { EmptyState, type DesktopAiUsageSummary } from "@harbor/desktop-sdk";
 import { computed, ref, watch } from "vue";
 import {
   formatGroupedDecimal,
@@ -7,6 +7,7 @@ import {
   type DistributionMode,
   type DistributionSlice,
 } from "../definitions/usageAnalytics";
+import { t } from "../i18n";
 import EChartCanvas, { type AnalyticsChartOption, type ChartThemeTokens } from "./EChartCanvas.vue";
 
 const props = defineProps<{
@@ -105,7 +106,7 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption | undefined
         if (!slice) return "";
         return [
           `<strong>${slice.label}</strong>`,
-          `${formatGroupedDecimal(slice.raw)} ${slice.unit}（${slice.percentText}）`,
+          `${formatGroupedDecimal(slice.raw)} ${slice.unit} (${slice.percentText})`,
         ].join("<br/>");
       },
     },
@@ -121,11 +122,11 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption | undefined
   >
     <header class="section-heading section-heading--stacked">
       <div class="section-heading-copy">
-        <h2 id="usage-distribution-title">多维构成与状态占比</h2>
-        <p>切换查看能力来源分布、调用状态健康度与 Token 读写缓存构成</p>
+        <h2 id="usage-distribution-title">{{ t("charts.distTitle") }}</h2>
+        <p>{{ t("charts.distSubtitle") }}</p>
       </div>
       <div v-if="views.length > 1" class="chart-toolbar-row">
-        <div class="segmented-tabs" aria-label="占比分析维度">
+        <div class="segmented-tabs" :aria-label="t('charts.distModeAria')">
           <button
             v-for="view in views"
             :key="view.mode"
@@ -139,14 +140,22 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption | undefined
       </div>
     </header>
 
-    <div v-if="views.length === 0" class="section-state">无查看占比分布的权限</div>
-    <div v-else-if="!activeView || activeView.items.length === 0" class="section-state">
-      {{ activeView?.emptyMessage ?? "当前筛选范围暂无分布数据" }}
-    </div>
+    <EmptyState
+      v-if="views.length === 0"
+      compact
+      icon="lucide:shield-off"
+      :title="t('charts.distNoPerm')"
+    />
+    <EmptyState
+      v-else-if="!activeView || activeView.items.length === 0"
+      compact
+      icon="lucide:pie-chart"
+      :title="activeView?.emptyMessage ?? t('charts.distEmpty')"
+    />
     <div v-else class="distribution-body">
       <div class="distribution-donut-wrap">
         <EChartCanvas
-          :aria-label="`${activeView.label}环形图`"
+          :aria-label="t('charts.distDonutAria', { label: activeView.label })"
           :build-option="buildOption"
           :height="214"
           :render-key="[activeView.mode, activeView.items]"
@@ -157,7 +166,10 @@ function buildOption(tokens: ChartThemeTokens): AnalyticsChartOption | undefined
         </div>
       </div>
 
-      <ul class="distribution-legend-list" :aria-label="`${activeView.label}明细`">
+      <ul
+        class="distribution-legend-list"
+        :aria-label="t('charts.distLegendAria', { label: activeView.label })"
+      >
         <li v-for="slice in activeView.items" :key="slice.key" class="distribution-legend-row">
           <span class="legend-dot" :style="swatchStyle(slice.colorKey)" aria-hidden="true" />
           <span class="legend-label">{{ slice.label }}</span>

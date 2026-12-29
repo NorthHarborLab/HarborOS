@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { desktopLocale } from "@harbor/desktop-sdk";
+import { EmptyState, desktopLocale, useAppFeedback } from "@harbor/desktop-sdk";
 import type {
   DesktopLocalArchiveEntries,
   DesktopLocalArchiveEntry,
@@ -8,17 +8,9 @@ import type {
 import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
-import {
-  AlertTriangle,
-  File,
-  FileArchive,
-  Folder,
-  FolderOutput,
-  RefreshCw,
-  Search,
-  X,
-} from "lucide-vue-next";
+import { File, FileArchive, Folder, FolderOutput, RefreshCw, Search, X } from "lucide-vue-next";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { operationMessage } from "../operationMessages";
 import { resolveSudoBulkGuard } from "./bulkOperations";
 import { errorMessage, formatBytes } from "./format";
 
@@ -35,6 +27,7 @@ const emit = defineEmits<{
   "request-extract": [entry: DesktopLocalFileEntry];
 }>();
 
+const feedback = useAppFeedback();
 const loading = ref(false);
 const loadError = ref("");
 const archiveData = ref<DesktopLocalArchiveEntries>();
@@ -116,7 +109,8 @@ async function fetchArchive(): Promise<void> {
     archiveData.value = await props.loadArchiveEntries(props.entry.path);
   } catch (error) {
     archiveData.value = undefined;
-    loadError.value = errorMessage(error, "读取归档文件目录失败");
+    loadError.value = errorMessage(error, operationMessage("readArchiveFailed"));
+    await feedback.notifyError(error, operationMessage("readArchiveFailed"));
   } finally {
     loading.value = false;
   }
@@ -184,11 +178,18 @@ onMounted(async () => {
       <div v-if="loading" class="lf-preview-empty">正在读取归档内部条目列表…</div>
 
       <div v-else-if="loadError" class="lf-preview-empty">
-        <p class="lf-field-error">{{ loadError }}</p>
-        <button type="button" class="lf-btn" @click="fetchArchive">
-          <RefreshCw :size="14" />
-          重试
-        </button>
+        <EmptyState
+          icon="lucide:file-archive"
+          :title="operationMessage('readArchiveFailed')"
+          :description="loadError"
+        >
+          <template #action>
+            <button type="button" class="lf-btn" @click="fetchArchive">
+              <RefreshCw :size="14" />
+              {{ operationMessage("retryLoad") }}
+            </button>
+          </template>
+        </EmptyState>
       </div>
 
       <template v-else-if="archiveData">
@@ -227,13 +228,14 @@ onMounted(async () => {
           </form>
         </div>
 
-        <div v-if="archiveData.truncated" class="lf-banner info" role="status">
-          <AlertTriangle :size="14" />
-          <span class="lf-num">
-            归档条目较多，当前仅展示前
-            {{ archiveData.items.length.toLocaleString(desktopLocale) }} 项预览（解压操作仍会完整处理全部条目）。
-          </span>
-        </div>
+        <p v-if="archiveData.truncated" class="lf-meta-note lf-num">
+          {{
+            operationMessage(
+              "archiveTruncatedNote",
+              archiveData.items.length.toLocaleString(desktopLocale),
+            )
+          }}
+        </p>
 
         <div class="lf-archive-grid-box" data-testid="archive-browser-grid">
           <ArchiveEntriesGrid>

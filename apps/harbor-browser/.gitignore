@@ -1,0 +1,13 @@
+web/node_modules/
+web/dist/
+netbridge/bin/
+netbridge/obj/
+server/bin/
+server/obj/
+tests/bin/
+tests/obj/
+stage/
+*.pem
+*.key
+*.hpkg
+.stage-*/

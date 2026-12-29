@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import EnumTag from "@harbor/desktop-sdk/ui/EnumTag.vue";
+import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import { computed } from "vue";
 import { detailFields, type GovernanceRecord } from "../definitions/governance";
+import { t } from "../i18n";
+
 const props = defineProps<{ title: string; record: GovernanceRecord; fields: readonly string[] }>();
 defineEmits<{ close: [] }>();
 const details = computed(() => detailFields(props.record, props.fields));
@@ -10,9 +12,9 @@ const details = computed(() => detailFields(props.record, props.fields));
 <template>
   <FormModal
     open
-    :title="title + '详情'"
+    :title="t('govDetailTitle', { title })"
     :show-reset="false"
-    confirm-text="关闭"
+    :confirm-text="t('close')"
     @cancel="$emit('close')"
     @confirm="$emit('close')"
   >
@@ -29,7 +31,7 @@ const details = computed(() => detailFields(props.record, props.fields));
         </dd>
       </div>
     </dl>
-    <p v-else>暂无可查看的字段</p>
+    <p v-else>{{ t("noVisibleFields") }}</p>
   </FormModal>
 </template>
 <style scoped>

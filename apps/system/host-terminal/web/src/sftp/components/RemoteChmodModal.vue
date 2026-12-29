@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import { useAppFeedback } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { computed, reactive, ref, watch } from "vue";
+import { client } from "../../api";
+import { operationMessage } from "../../operationMessages";
 import type { ChmodMatrixState, DesktopSftpEntry } from "../definitions/types";
 import {
   chmodMatrixToOctal,
@@ -8,6 +11,8 @@ import {
   normalizeOctalPermissions,
   octalToChmodMatrix,
 } from "../helpers";
+
+const feedback = useAppFeedback(client);
 
 const props = defineProps<{
   open: boolean;
@@ -17,7 +22,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   cancel: [];
-  confirm: [payload: { path: string; permissionsOctal: string }];
+  submit: [payload: { path: string; permissionsOctal: string }];
 }>();
 
 const octalDraft = ref("0644");
@@ -75,11 +80,13 @@ function handleConfirm(): void {
   if (!props.entry) return;
   const normalized = normalizeOctalPermissions(octalDraft.value);
   if (!normalized) {
-    validationError.value = "请输入合法的 3 位或 4 位八进制权限码（例如 0644、0755、1777）";
+    const message = operationMessage("chmodValidationInvalid");
+    validationError.value = message;
+    void feedback.tip.warning(message);
     return;
   }
   validationError.value = "";
-  emit("confirm", {
+  emit("submit", {
     path: props.entry.fullPath,
     permissionsOctal: normalized,
   });
@@ -101,7 +108,7 @@ function handleConfirm(): void {
     <form v-if="entry" class="rf-modal-form" @submit.prevent="handleConfirm">
       <div class="rf-field">
         <span class="rf-field-label">目标远程路径</span>
-        <code class="rf-path-banner rf-mono">{{ entry.fullPath }}</code>
+        <code class="rf-path-code rf-mono">{{ entry.fullPath }}</code>
       </div>
 
       <div class="rf-chmod-grid">
@@ -225,7 +232,7 @@ function handleConfirm(): void {
         </div>
       </div>
 
-      <p v-if="validationError" class="rf-field-error" role="alert">{{ validationError }}</p>
+      <p v-if="validationError" class="rf-field-error">{{ validationError }}</p>
     </form>
   </FormModal>
 </template>

@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import {
+  CronExpressionInput,
+  FormModal,
+  TimeZoneSelect,
   formatUtcToDesktopDateTime,
   isValidIanaTimeZone,
   validateCronExpression,
   type DesktopUpdateHostLogMaintenanceScheduleInput,
 } from "@harbor/desktop-sdk";
-import CronExpressionInput from "@harbor/desktop-sdk/ui/CronExpressionInput.vue";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import TimeZoneSelect from "@harbor/desktop-sdk/ui/TimeZoneSelect.vue";
 import { computed, reactive, ref, watch } from "vue";
 import { errorMessage, type LogsApi } from "../api";
+import { t } from "../i18n";
 
 const props = defineProps<{
   open: boolean;
@@ -61,9 +62,14 @@ async function load() {
     snapshot.value = JSON.stringify(form);
     const nextLog = formatUtcToDesktopDateTime(data.logNextRunAt);
     const nextPart = formatUtcToDesktopDateTime(data.partitionNextRunAt);
-    runtimeInfo.value = `日志下次清理：${nextLog}（${data.logLastStatus ?? "未执行"}） · 分区下次维护：${nextPart}（${data.partitionLastStatus ?? "未执行"}）`;
+    runtimeInfo.value = t("scheduleRuntimeInfo", {
+      nextLog,
+      logStatus: data.logLastStatus ?? t("neverExecuted"),
+      nextPart,
+      partStatus: data.partitionLastStatus ?? t("neverExecuted"),
+    });
   } catch (cause) {
-    error.value = errorMessage(cause, "读取定时清理计划失败");
+    error.value = errorMessage(cause, t("loadScheduleFailed"));
   } finally {
     loading.value = false;
   }
@@ -98,7 +104,7 @@ async function submit() {
   saving.value = true;
   error.value = "";
   try {
-    await props.elevate("配置系统日志定时清理与日分区维护");
+    await props.elevate(t("elevateScheduleReason"));
     await props.logs.updateSchedule({
       ...form,
       logCronExpression:
@@ -107,10 +113,10 @@ async function submit() {
         form.partitionScheduleKind === "cron" ? form.partitionCronExpression?.trim() || null : null,
       timeZoneId: form.timeZoneId.trim(),
     });
-    emit("saved", "系统日志定时清理与日分区维护计划已保存");
+    emit("saved", t("scheduleSavedMsg"));
     emit("close");
   } catch (cause) {
-    error.value = errorMessage(cause, "保存维护计划失败");
+    error.value = errorMessage(cause, t("saveScheduleFailed"));
   } finally {
     saving.value = false;
   }
@@ -120,8 +126,8 @@ async function submit() {
 <template>
   <FormModal
     :open="open"
-    title="定时清理与日分区维护"
-    confirm-text="保存计划"
+    :title="t('scheduleSettingsLabel')"
+    :confirm-text="t('savePlanBtn')"
     :maximizable="false"
     :busy="loading || saving"
     :confirm-disabled="!canManage || !valid || loading"
@@ -133,7 +139,7 @@ async function submit() {
     <div class="log-schedule-grid">
       <label class="switch-row">
         <input v-model="form.logCleanupEnabled" type="checkbox" :disabled="!canManage || saving" />
-        <span>启用系统日志自动清理</span>
+        <span>{{ t("enableAutoCleanup") }}</span>
       </label>
       <label class="switch-row">
         <input
@@ -141,10 +147,10 @@ async function submit() {
           type="checkbox"
           :disabled="!canManage || saving"
         />
-        <span>清理前先备份</span>
+        <span>{{ t("backupBeforeCleanupLabel") }}</span>
       </label>
       <label class="field">
-        <span>日志保留天数</span>
+        <span>{{ t("retainDaysLabel") }}</span>
         <input
           v-model.number="form.retainDays"
           type="number"
@@ -154,14 +160,14 @@ async function submit() {
         />
       </label>
       <label class="field">
-        <span>日志清理触发方式</span>
+        <span>{{ t("cleanupTriggerKind") }}</span>
         <select v-model="form.logScheduleKind" :disabled="!canManage || saving">
-          <option value="cron">Cron 表达式</option>
-          <option value="interval">固定间隔</option>
+          <option value="cron">{{ t("cronOption") }}</option>
+          <option value="interval">{{ t("intervalOption") }}</option>
         </select>
       </label>
       <div v-if="form.logScheduleKind === 'cron'" class="field span-2">
-        <label for="host-logs-cleanup-cron">日志清理 Cron</label>
+        <label for="host-logs-cleanup-cron">{{ t("cleanupCronLabel") }}</label>
         <CronExpressionInput
           v-model="form.logCronExpression"
           input-id="host-logs-cleanup-cron"
@@ -171,7 +177,7 @@ async function submit() {
         />
       </div>
       <label v-else class="field span-2">
-        <span>日志清理间隔（秒）</span>
+        <span>{{ t("cleanupIntervalSecLabel") }}</span>
         <input
           v-model.number="form.logIntervalSeconds"
           type="number"
@@ -182,10 +188,10 @@ async function submit() {
 
       <label class="switch-row span-2">
         <input v-model="form.partitionsEnabled" type="checkbox" :disabled="!canManage || saving" />
-        <span>启用宿主机服务日分区与投递归档维护</span>
+        <span>{{ t("enablePartitionMaint") }}</span>
       </label>
       <label class="field">
-        <span>投递历史保留天数</span>
+        <span>{{ t("deliveryRetainDaysLabel") }}</span>
         <input
           v-model.number="form.deliveryHistoryRetentionDays"
           type="number"
@@ -195,14 +201,14 @@ async function submit() {
         />
       </label>
       <label class="field">
-        <span>分区维护触发方式</span>
+        <span>{{ t("partitionTriggerKind") }}</span>
         <select v-model="form.partitionScheduleKind" :disabled="!canManage || saving">
-          <option value="cron">Cron 表达式</option>
-          <option value="interval">固定间隔</option>
+          <option value="cron">{{ t("cronOption") }}</option>
+          <option value="interval">{{ t("intervalOption") }}</option>
         </select>
       </label>
       <div v-if="form.partitionScheduleKind === 'cron'" class="field span-2">
-        <label for="host-logs-partition-cron">分区维护 Cron</label>
+        <label for="host-logs-partition-cron">{{ t("partitionCronLabel") }}</label>
         <CronExpressionInput
           v-model="form.partitionCronExpression"
           input-id="host-logs-partition-cron"
@@ -212,7 +218,7 @@ async function submit() {
         />
       </div>
       <label v-else class="field">
-        <span>分区维护间隔（秒）</span>
+        <span>{{ t("partitionIntervalSecLabel") }}</span>
         <input
           v-model.number="form.partitionIntervalSeconds"
           type="number"
@@ -221,7 +227,7 @@ async function submit() {
         />
       </label>
       <div class="field span-2">
-        <label for="host-logs-timezone">调度时区</label>
+        <label for="host-logs-timezone">{{ t("scheduleTimezoneLabel") }}</label>
         <TimeZoneSelect
           v-model="form.timeZoneId"
           input-id="host-logs-timezone"

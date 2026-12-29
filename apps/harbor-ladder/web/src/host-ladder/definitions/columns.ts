@@ -1,19 +1,25 @@
 import type { VxeTableGridOptions } from "@harbor/desktop-sdk/ui/grid";
+import { createTranslator } from "@harbor/desktop-sdk/ui/locale";
 import type { Application } from "./types";
-export function appColumns(
-  summary: boolean,
-): NonNullable<VxeTableGridOptions<Application>["columns"]> {
+
+export const appText = createTranslator({
+  name: { "zh-CN": "系统应用", "en-US": "Application" },
+  status: { "zh-CN": "状态", "en-US": "Status" },
+  binding: { "zh-CN": "出站策略", "en-US": "Policy" },
+  actual: { "zh-CN": "实际出口", "en-US": "Active exit" },
+  count: { "zh-CN": "连接数", "en-US": "Conns." },
+  delay: { "zh-CN": "延迟", "en-US": "Latency" },
+  rate: { "zh-CN": "下载速率", "en-US": "Download speed" },
+});
+
+export function appColumns(): NonNullable<VxeTableGridOptions<Application>["columns"]> {
   return [
-    { field: "name", title: "系统应用", minWidth: 200, slots: { default: "name" } },
-    summary
-      ? { field: "binding", title: "出站策略", minWidth: 135, slots: { default: "binding" } }
-      : { field: "processes", title: "状态", width: 100, slots: { default: "status" } },
-    { field: "actual", title: "实际出口", minWidth: 120, slots: { default: "actual" } },
-    summary
-      ? { title: "延迟", width: 95, slots: { default: "delay" } }
-      : { field: "count", title: "连接数", width: 85, align: "right" },
-    ...(summary
-      ? [{ field: "rate" as const, title: "下载速率", minWidth: 155, slots: { default: "rate" } }]
-      : []),
+    { field: "name", title: appText("name"), minWidth: 190, slots: { default: "name" } },
+    { field: "processes", title: appText("status"), width: 94, slots: { default: "status" } },
+    { field: "binding", title: appText("binding"), minWidth: 104, slots: { default: "binding" } },
+    { field: "actual", title: appText("actual"), minWidth: 132, slots: { default: "actual" } },
+    { field: "count", title: appText("count"), width: 74, align: "right" },
+    { title: appText("delay"), width: 84, align: "right", slots: { default: "delay" } },
+    { field: "rate", title: appText("rate"), minWidth: 168, slots: { default: "rate" } },
   ];
 }

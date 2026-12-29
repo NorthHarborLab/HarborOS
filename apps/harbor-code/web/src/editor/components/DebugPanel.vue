@@ -17,6 +17,7 @@ import {
   Trash2,
 } from "lucide-vue-next";
 import { computed, onUnmounted, ref, watch } from "vue";
+import { useAppFeedback } from "@harbor/desktop-sdk";
 import {
   DapSessionClient,
   type DapAdapterItem,
@@ -63,8 +64,12 @@ const argsText = ref("");
 const stopOnEntry = ref(false);
 
 const sessionState = ref<DapSessionState>("idle");
-const statusText = ref("");
-const errorText = ref("");
+const appFeedback = useAppFeedback();
+function reportDebugError(text: string): void {
+  const trimmed = text.trim();
+  if (!trimmed) return;
+  void appFeedback.tip.error(trimmed);
+}
 
 const stackFrames = ref<DapStackFrame[]>([]);
 const activeFrameId = ref<number | null>(null);
@@ -175,7 +180,6 @@ async function loadAdapters(): Promise<void> {
     return;
   }
   loadingAdapters.value = true;
-  errorText.value = "";
   try {
     const result = await props.api.listDapAdapters(props.rootPath);
     adapters.value = result.items;
@@ -185,7 +189,7 @@ async function loadAdapters(): Promise<void> {
     }
     maybePrefillProgram();
   } catch (err) {
-    errorText.value = `加载调试适配器失败：${formatError(err)}`;
+    reportDebugError(`加载调试适配器失败：${formatError(err)}`);
   } finally {
     loadingAdapters.value = false;
   }
@@ -234,7 +238,10 @@ async function handleStopped(event: DapStoppedEvent): Promise<void> {
   if (!client) {
     return;
   }
-  statusText.value = event.description || `已在线程 #${event.threadId} 暂停（${event.reason}）`;
+  appendConsole(
+    "console",
+    (event.description || `已在线程 #${event.threadId} 暂停（${event.reason}）`) + "\n",
+  );
   try {
     const frames = await client.getStackTrace(event.threadId);
     stackFrames.value = frames;
@@ -267,8 +274,6 @@ async function startSession(): Promise<void> {
     await stopSession();
   }
 
-  errorText.value = "";
-  statusText.value = `正在连接 ${selectedAdapter.value.displayName}…`;
   clearRuntimeState();
   consoleEntries.value = [];
 
@@ -285,10 +290,9 @@ async function startSession(): Promise<void> {
       onStateChange: (next, detail) => {
         sessionState.value = next;
         if (next === "running") {
-          statusText.value = "调试运行中";
           emit("stopped-location", null);
         } else if (next === "error" && detail) {
-          errorText.value = detail;
+          reportDebugError(detail);
         }
       },
       onStopped: (event) => {
@@ -299,7 +303,7 @@ async function startSession(): Promise<void> {
       },
       onTerminated: (detail) => {
         sessionState.value = "terminated";
-        statusText.value = detail || "调试会话已结束";
+        if (detail) appendConsole("console", detail + "\n");
         clearRuntimeState();
         client = null;
       },
@@ -318,7 +322,7 @@ async function startSession(): Promise<void> {
     );
     appendConsole("console", `已启动调试：${programPath.value.trim()}\n`);
   } catch (err) {
-    errorText.value = `启动调试失败：${formatError(err)}`;
+    reportDebugError(`启动调试失败：${formatError(err)}`);
     sessionState.value = "error";
     if (client) {
       client.dispose();
@@ -339,7 +343,6 @@ async function stopSession(): Promise<void> {
     await active.disconnect(true);
   }
   sessionState.value = "idle";
-  statusText.value = "已停止";
   clearRuntimeState();
 }
 
@@ -349,7 +352,6 @@ async function stepAction(
   if (!client) {
     return;
   }
-  errorText.value = "";
   try {
     switch (action) {
       case "continue":
@@ -369,7 +371,7 @@ async function stepAction(
         break;
     }
   } catch (err) {
-    errorText.value = `调试控制失败：${formatError(err)}`;
+    reportDebugError(`调试控制失败：${formatError(err)}`);
   }
 }
 
@@ -638,9 +640,6 @@ onUnmounted(() => {
         <Square :size="13" />
       </button>
     </div>
-
-    <p v-if="errorText" class="dbg-banner is-error" role="alert">{{ errorText }}</p>
-    <p v-else-if="statusText" class="dbg-banner" role="status">{{ statusText }}</p>
 
     <div class="dbg-scroll">
       <!-- Adapter & Launch Config -->
@@ -1059,19 +1058,6 @@ onUnmounted(() => {
 }
 
 .dbg-stop-btn:not(:disabled) {
-  color: var(--danger);
-}
-
-.dbg-banner {
-  margin: 0;
-  padding: 6px 10px;
-  font-size: 12px;
-  background: var(--surface-subtle);
-  border-bottom: 1px solid var(--border);
-  color: var(--text-muted);
-}
-
-.dbg-banner.is-error {
   color: var(--danger);
 }
 

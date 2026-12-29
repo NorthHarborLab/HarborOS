@@ -21,8 +21,8 @@ internal sealed record HostKey(string Algorithm, string Blob, string Fingerprint
 /// 主机密钥复核与凭据借用
 /// </summary>
 /// <param name="store">档案库</param>
-/// <param name="sdk">内核客户端</param>
-internal sealed class Ssh(ProfileStore store, HarborKernelSdkClient sdk)
+/// <param name="sdk">内核 SDK 客户端抽象</param>
+internal sealed class Ssh(ProfileStore store, IHarborKernelSdkClient sdk)
 {
     /// <summary>
     /// 缓存公钥供严格校验使用, 避免每次文件操作都触发匿名握手

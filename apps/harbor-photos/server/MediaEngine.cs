@@ -133,6 +133,43 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
     private static Harbor.Inference.CpuInferencePool? SharedPool;
 
     /// <summary>
+    /// 将受控工具名解析为可执行文件绝对路径, 兼容低优先级包装后收窄的子进程 PATH
+    /// </summary>
+    /// <param name="tool">固定的外部程序名称</param>
+    /// <returns>已存在的可执行路径或原始程序名称</returns>
+    internal static string ResolveExecutable(string tool)
+    {
+        if (Path.IsPathRooted(tool))
+        {
+            return tool;
+        }
+        foreach (var fixedDir in new[] { "/usr/bin", "/bin" })
+        {
+            var fixedCandidate = Path.Combine(fixedDir, tool);
+            if (File.Exists(fixedCandidate))
+            {
+                return fixedCandidate;
+            }
+        }
+        var pathEnv = Environment.GetEnvironmentVariable("PATH");
+        if (!string.IsNullOrWhiteSpace(pathEnv))
+        {
+            foreach (var dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (Path.IsPathRooted(dir))
+                {
+                    var candidate = Path.Combine(dir, tool);
+                    if (File.Exists(candidate))
+                    {
+                        return candidate;
+                    }
+                }
+            }
+        }
+        return tool;
+    }
+
+    /// <summary>
     /// 以固定程序和参数执行有界的管道任务, 纳入应用级进程树预算且不传递凭据
     /// </summary>
     /// <param name="tool">程序名称</param>
@@ -143,10 +180,11 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
     private static async Task<byte[]> RunAsync(string tool, IEnumerable<string> args, ReadOnlyMemory<byte> input, CancellationToken ct)
     {
         using var timing = tool is "node" or "tesseract" ? MediaMetrics.Time("inferenceMs") : null;
+        var executable = ResolveExecutable(tool);
         var argList = args.ToArray();
         ProcessStartInfo BuildStart()
         {
-            var start = new ProcessStartInfo(tool)
+            var start = new ProcessStartInfo(executable)
             {
                 RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
                 UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory
@@ -176,13 +214,12 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
             try
             {
                 await process.StandardInput.BaseStream.WriteAsync(input, token);
+                process.StandardInput.Close();
             }
             catch (IOException)
             {
-                // 解码器取得视频首帧后可以提前关闭输入
+                // 解码器取得视频首帧或提前拒绝非法头后可提前关闭输入管道
             }
-
-            process.StandardInput.Close();
             await Task.WhenAll(process.WaitForExitAsync(token), read, errors);
             if (process.ExitCode != 0 || output.Length > 16777216 || output.Length == 0 && tool != "tesseract")
             {

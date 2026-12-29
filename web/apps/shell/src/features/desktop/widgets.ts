@@ -258,6 +258,12 @@ export function createWidgets(options: {
                     });
                   }
                   const relPath = input.path.startsWith("/") ? input.path : `/${input.path}`;
+                  if (relPath.includes("..") || relPath.includes("\\")) {
+                    throw Object.assign(new Error("无效的请求路径"), {
+                      code: "INVALID_ARGUMENT",
+                      status: 400,
+                    });
+                  }
                   const url = new URL(
                     `/api/apps/${encodeURIComponent(app.id)}${relPath}`,
                     location.origin,
@@ -270,19 +276,88 @@ export function createWidgets(options: {
                   const method = input.method ?? "GET";
                   const headers = new Headers(input.headers);
                   headers.set("X-Harbor-Shell", "1");
-                  const response = await fetch(url.pathname + url.search, {
-                    method,
-                    headers,
-                    credentials: "same-origin",
-                    cache: "no-store",
-                    signal,
-                  });
-                  const bodyText = await response.text();
-                  const respHeaders: Record<string, string> = {};
-                  response.headers.forEach((v, k) => {
-                    respHeaders[k] = v;
-                  });
-                  return { status: response.status, headers: respHeaders, bodyText };
+                  let body: BodyInit | undefined;
+                  if (input.body !== undefined && method !== "GET") {
+                    if (typeof input.body === "string") {
+                      body = input.body;
+                    } else if (input.body instanceof ArrayBuffer) {
+                      if (!headers.has("Content-Type"))
+                        headers.set("Content-Type", "application/octet-stream");
+                      body = input.body;
+                    } else if (ArrayBuffer.isView(input.body)) {
+                      if (!headers.has("Content-Type"))
+                        headers.set("Content-Type", "application/octet-stream");
+                      const copy = new Uint8Array(input.body.byteLength);
+                      copy.set(
+                        new Uint8Array(
+                          input.body.buffer,
+                          input.body.byteOffset,
+                          input.body.byteLength,
+                        ),
+                      );
+                      body = copy;
+                    } else if (typeof Blob !== "undefined" && input.body instanceof Blob) {
+                      body = input.body;
+                    } else {
+                      if (!headers.has("Content-Type"))
+                        headers.set("Content-Type", "application/json");
+                      body = JSON.stringify(input.body);
+                    }
+                  }
+                  const timeoutController =
+                    typeof input.timeoutMs === "number" &&
+                    Number.isFinite(input.timeoutMs) &&
+                    input.timeoutMs > 0
+                      ? new AbortController()
+                      : undefined;
+                  const timeoutId = timeoutController
+                    ? setTimeout(
+                        () => timeoutController.abort(new Error("后端请求超时")),
+                        input.timeoutMs,
+                      )
+                    : undefined;
+                  const onSignalAbort = timeoutController
+                    ? () => timeoutController.abort(signal.reason)
+                    : undefined;
+                  if (timeoutController && onSignalAbort) {
+                    if (signal.aborted) timeoutController.abort(signal.reason);
+                    else signal.addEventListener("abort", onSignalAbort, { once: true });
+                  }
+                  try {
+                    const response = await fetch(url.pathname + url.search, {
+                      method,
+                      headers,
+                      body,
+                      credentials: "same-origin",
+                      cache: "no-store",
+                      signal: timeoutController ? timeoutController.signal : signal,
+                    });
+                    const respHeaders: Record<string, string> = {};
+                    response.headers.forEach((v, k) => {
+                      respHeaders[k] = v;
+                    });
+                    if (input.responseType === "bytes") {
+                      const bodyBytes = new Uint8Array(await response.arrayBuffer());
+                      const bodyText =
+                        response.status >= 200 && response.status < 300
+                          ? ""
+                          : new TextDecoder().decode(bodyBytes);
+                      return { status: response.status, headers: respHeaders, bodyText, bodyBytes };
+                    }
+                    const bodyText = await response.text();
+                    return { status: response.status, headers: respHeaders, bodyText };
+                  } catch (error) {
+                    if (timeoutController?.signal.aborted && !signal.aborted) {
+                      throw Object.assign(new Error("后端请求超时"), {
+                        code: "TIMEOUT",
+                        status: 504,
+                      });
+                    }
+                    throw error;
+                  } finally {
+                    if (timeoutId !== undefined) clearTimeout(timeoutId);
+                    if (onSignalAbort) signal.removeEventListener("abort", onSignalAbort);
+                  }
                 },
               }
             : undefined,

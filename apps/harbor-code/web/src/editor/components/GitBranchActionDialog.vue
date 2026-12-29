@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useAppFeedback } from "@harbor/desktop-sdk";
+import { useEditorText } from "../workspace/layout";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import TextInput from "@harbor/desktop-sdk/ui/TextInput.vue";
 import type {
@@ -11,6 +13,8 @@ import type {
 import { computed, ref, watch } from "vue";
 import type { BranchActionRequest } from "../helpers/gitMenu";
 
+const feedback = useAppFeedback();
+const t = useEditorText();
 const props = defineProps<{
   api: DesktopDevWorkbench;
   workspaceId?: string | null;
@@ -28,7 +32,6 @@ const emit = defineEmits<{
 }>();
 
 const submitting = ref(false);
-const error = ref("");
 
 // Delete state
 const forceDelete = ref(false);
@@ -49,7 +52,6 @@ const rebaseAction = ref<DesktopDevGitRebaseAction>("start");
 const cherryPickAction = ref<DesktopDevGitCherryPickAction>("apply");
 
 function initFromRequest(req: BranchActionRequest): void {
-  error.value = "";
   if (req.kind === "delete") {
     forceDelete.value = false;
     deleteRemote.value = false;
@@ -98,9 +100,20 @@ const confirmText = computed(() => {
   return "执行拣选";
 });
 
+const blockedReason = computed(() =>
+  props.request.kind !== "delete" && props.request.kind !== "rename" ? props.blocked : undefined,
+);
+watch(
+  blockedReason,
+  (reason) => {
+    if (reason) void feedback.tip.warning(reason);
+  },
+  { immediate: true },
+);
+
 const confirmDisabled = computed(() => {
   if (submitting.value || props.busy || !props.workspaceId) return true;
-  if (props.blocked && props.request.kind !== "delete" && props.request.kind !== "rename") {
+  if (blockedReason.value) {
     return true;
   }
   if (props.request.kind === "rename") {
@@ -117,7 +130,6 @@ async function submit(): Promise<void> {
   const id = props.workspaceId;
   if (!id || confirmDisabled.value) return;
   submitting.value = true;
-  error.value = "";
   emit("busy", true);
   try {
     const req = props.request;
@@ -155,7 +167,7 @@ async function submit(): Promise<void> {
     emit("done", result);
     emit("close");
   } catch (e) {
-    error.value = e instanceof Error ? e.message : "执行 Git 分支操作失败";
+    void feedback.notifyError(e, t("执行 Git 分支操作失败", "Git branch operation failed"));
   } finally {
     submitting.value = false;
     emit("busy", false);
@@ -293,11 +305,6 @@ async function submit(): Promise<void> {
           </select>
         </label>
       </template>
-
-      <p v-if="blocked && request.kind !== 'delete' && request.kind !== 'rename'" class="gba-error">
-        {{ blocked }}
-      </p>
-      <p v-if="error" class="gba-error" role="alert">{{ error }}</p>
     </div>
   </FormModal>
 </template>
@@ -341,10 +348,5 @@ async function submit(): Promise<void> {
   display: grid;
   grid-template-columns: 1fr 1.4fr;
   gap: 8px;
-}
-.gba-error {
-  margin: 0;
-  color: var(--danger);
-  font-size: 12px;
 }
 </style>

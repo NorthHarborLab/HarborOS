@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { Download, Pause, ScanText, Search, Upload, RefreshCw } from "lucide-vue-next";
-import { identity, request, useLibrary, type Asset } from "./library";
+import { feedback, identity, request, useLibrary, type Asset } from "./library";
 import {
   downloadModel,
   modelSize,
@@ -21,37 +21,46 @@ const input = ref<HTMLInputElement>();
 const state = ref<ReturnType<typeof modelStatus>>();
 const downloading = ref(false);
 const pausing = ref(false);
-const failure = ref<DownloadError>();
-const downloadError = computed(() => {
-  switch (failure.value) {
+const statusLoadFailed = ref(false);
+function notifyDownloadError(reason?: DownloadError) {
+  switch (reason) {
     case "storage":
-      return t(
-        "无法保存模型，请检查主机可用空间和写入权限。",
-        "Check free space and write access on the host.",
+      void feedback.tip.error(
+        t(
+          "无法保存模型，请检查主机可用空间和写入权限。",
+          "Check free space and write access on the host.",
+        ),
       );
+      break;
     case "invalid":
-      return t(
-        "模型校验失败，请重新下载或导入本地模型。",
-        "Model verification failed. Download again or import a local model.",
+      void feedback.tip.error(
+        t(
+          "模型校验失败，请重新下载或导入本地模型。",
+          "Model verification failed. Download again or import a local model.",
+        ),
       );
+      break;
     case "conflict":
-      return t("下载进度已变更，请确认后继续。", "Progress changed. Review it before continuing.");
-    case "network":
-      return t(
-        "下载中断，请检查主机网络后重试，或导入本地模型。",
-        "Download interrupted. Check the host connection and retry, or import a local model.",
+      void feedback.tip.error(
+        t("下载进度已变更，请确认后继续。", "Progress changed. Review it before continuing."),
       );
-    default:
-      return "";
+      break;
+    case "network":
+      void feedback.tip.error(
+        t(
+          "下载中断，请检查主机网络后重试，或导入本地模型。",
+          "Download interrupted. Check the host connection and retry, or import a local model.",
+        ),
+      );
+      break;
   }
-});
+}
 const percent = computed(() => new Intl.NumberFormat(t("zh-CN", "en-US"), { style: "percent" }));
 function progressLabel(offset: number) {
   return percent.value.format(Math.floor((offset * 100) / modelSize) / 100);
 }
 const busy = ref(false),
   progress = ref(""),
-  error = ref(""),
   query = ref("");
 const changes = computed(() => ({
   rebuild: {
@@ -154,8 +163,7 @@ async function update(name = "status") {
   if (busy.value) return;
   busy.value = true;
   confirm.value = undefined;
-  error.value = "";
-  failure.value = undefined;
+  statusLoadFailed.value = false;
   try {
     state.value = modelStatus(
       await action(name, name in changes.value ? { ticket: state.value?.index?.ticket } : {}),
@@ -163,7 +171,8 @@ async function update(name = "status") {
     if (!state.value.enabled || name !== "status") reset();
     if (name !== "status") emit("changed");
   } catch {
-    error.value =
+    if (!state.value) statusLoadFailed.value = true;
+    void feedback.tip.error(
       name in changes.value
         ? t(
             "索引尚未就绪或状态已变更，请刷新进度后重试。",
@@ -172,7 +181,8 @@ async function update(name = "status") {
         : t(
             "无法读取或启用本地模型，请检查导入文件、可用内存和目录权限。",
             "Check the model file, available memory and folder access.",
-          );
+          ),
+    );
   } finally {
     busy.value = false;
   }
@@ -180,16 +190,14 @@ async function update(name = "status") {
 async function download() {
   if (busy.value || state.value?.installed) return;
   busy.value = downloading.value = true;
-  error.value = "";
-  failure.value = undefined;
   confirm.value = undefined;
   transfer = new AbortController();
   try {
-    failure.value = await downloadModel(transfer.signal, action, (next) => (state.value = next));
+    const err = await downloadModel(transfer.signal, action, (next) => (state.value = next));
+    notifyDownloadError(err);
   } catch {
-    error.value = t(
-      "无法读取下载进度，请稍后重试。",
-      "Could not check download progress. Try again later.",
+    void feedback.tip.error(
+      t("无法读取下载进度，请稍后重试。", "Could not check download progress. Try again later."),
     );
   } finally {
     transfer = undefined;
@@ -205,9 +213,7 @@ async function install() {
   if (!file || busy.value) return;
   input.value!.value = "";
   busy.value = true;
-  error.value = "";
   confirm.value = undefined;
-  failure.value = undefined;
   transfer = new AbortController();
   const signal = transfer.signal;
   try {
@@ -224,9 +230,11 @@ async function install() {
     state.value = modelStatus(await action("status"));
   } catch {
     if (!signal.aborted)
-      error.value = t(
-        "导入失败。请选择指定版本的 .hmodel 文件，检查可用空间后重试。",
-        "Select the pinned .hmodel file and check free space before retrying.",
+      void feedback.tip.error(
+        t(
+          "导入失败。请选择指定版本的 .hmodel 文件，检查可用空间后重试。",
+          "Select the pinned .hmodel file and check free space before retrying.",
+        ),
       );
     try {
       state.value = modelStatus(await action("status"));
@@ -244,14 +252,15 @@ async function search() {
   if (!text || busy.value) return;
   reset();
   busy.value = true;
-  error.value = "";
   try {
     ranked.value = await action("search", { query: text, blend: blend.value });
     emit("changed");
   } catch {
-    error.value = t(
-      "中文搜图不可用，请检查模型和目录授权。仍可使用相册顶部搜索框查找名称和文字。",
-      "Check the model and folder access. You can still search names and text from the main search box.",
+    void feedback.tip.error(
+      t(
+        "中文搜图不可用，请检查模型和目录授权。仍可使用相册顶部搜索框查找名称和文字。",
+        "Check the model and folder access. You can still search names and text from the main search box.",
+      ),
     );
   } finally {
     busy.value = false;
@@ -503,8 +512,7 @@ async function search() {
         </button>
       </div>
     </template>
-    <p role="alert" v-if="error || downloadError" class="danger">{{ error || downloadError }}</p>
-    <button v-if="!state && error" class="link" :disabled="busy" @click="update()">
+    <button v-if="!state && statusLoadFailed" class="link" :disabled="busy" @click="update()">
       {{ t("重试", "Retry") }}
     </button>
   </details>

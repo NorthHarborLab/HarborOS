@@ -5,8 +5,6 @@ import { createCommandsClient } from "./commands";
 import { captureGridExport } from "./gridExport";
 import type {
   DesktopAppBackend,
-  DesktopAppBackendRequest,
-  DesktopAppBackendResponse,
   DesktopClipboard,
   DesktopDialogs,
   DesktopPickedSecret,
@@ -20,6 +18,7 @@ import type {
   DesktopResourceQuerySchema,
   DesktopResourceQueryOptionProvider,
 } from "@desktop/contracts";
+import { createAppBackendClient } from "./appBackend";
 import { createSelfServiceClient } from "./selfServiceClient";
 import { createSudoClient } from "./sudoClient";
 import { createHostServicesClient } from "./hostServicesClient";
@@ -55,6 +54,7 @@ import { createUsersClient } from "./usersClient";
 import { createResourceScope } from "./resourceScope";
 import { createDesktopOperationClient, type DesktopOperationDeclaration } from "./operations";
 import { createFeedbackClient } from "./feedbackClient";
+import { bindDesktopFrameworkFeedback } from "./frameworkFeedback";
 import { bindDesktopFrameworkStorage } from "./frameworkStorage";
 import { bindDesktopFrameworkDataLinks } from "./frameworkDataLinks";
 import { bindDesktopFrameworkPermissions } from "./frameworkPermissions";
@@ -448,8 +448,7 @@ export function createDesktopClient(options: DesktopClientOptions = {}) {
       listeners.get("navigation")?.forEach((listener) => listener({ direction }));
     }
   });
-  const createStreamTicket: DesktopAppBackend["createStreamTicket"] = (input) =>
-    call("appBackend.createStreamTicket", input, 60_000);
+  const appBackend: DesktopAppBackend = createAppBackendClient(call, 60_000);
   const dialogTimeoutMs = 300_000;
   const dialogs: DesktopDialogs = {
     openFile: (options) => call("dialogs.openFile", options, dialogTimeoutMs),
@@ -468,6 +467,8 @@ export function createDesktopClient(options: DesktopClientOptions = {}) {
     send: (envelope) => call("intents.send", envelope),
     onReceive: (listener) => subscribe("intent-received", listener),
   };
+  const feedback = createFeedbackClient(call);
+  resources.onDispose(bindDesktopFrameworkFeedback(feedback));
   const enumDictionaries = createEnumDictionariesClient(call);
   bindDesktopEnumDictionaries(enumDictionaries);
   return {
@@ -680,29 +681,7 @@ export function createDesktopClient(options: DesktopClientOptions = {}) {
     notificationsAdmin: createNotificationsAdminClient(call),
     notificationAdmin: createNotificationsAdminClient(call),
     buckets: createBucketsClient(call),
-    appBackend: {
-      async request(input: DesktopAppBackendRequest) {
-        const res = await call<DesktopAppBackendResponse>("appBackend.request", input, 60_000);
-        return {
-          ...res,
-          json<T = unknown>(): T {
-            return JSON.parse(res.bodyText) as T;
-          },
-        };
-      },
-      createStreamTicket,
-      async resolveDirectUrl(input) {
-        return (await createStreamTicket(input)).directUrl;
-      },
-      async openWebSocket(path, options = {}) {
-        const { wsUrl } = await createStreamTicket({ path, query: options.query });
-        return new WebSocket(wsUrl, options.protocols);
-      },
-      async openEventStream(path, options = {}) {
-        const { directUrl } = await createStreamTicket({ path, query: options.query });
-        return new EventSource(directUrl);
-      },
-    } satisfies DesktopAppBackend,
+    appBackend,
     dialogs,
     clipboard,
     intents,
@@ -716,7 +695,7 @@ export function createDesktopClient(options: DesktopClientOptions = {}) {
     scheduledTasks: createScheduledTasksClient(call),
     users: createUsersClient(call),
     roles: createRolesClient(call),
-    ...createFeedbackClient(call),
+    ...feedback,
     profile: {
       get: () => call<DesktopProfile>("profile.get"),
       canEdit: () => call<boolean>("profile.canEdit"),

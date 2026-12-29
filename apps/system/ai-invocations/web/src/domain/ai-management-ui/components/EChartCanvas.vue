@@ -18,6 +18,7 @@ import {
 import { init, use, type ComposeOption, type ECharts, type ECElementEvent } from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { desktopLocale } from "../i18n";
 
 export type AnalyticsChartOption = ComposeOption<
   | BarSeriesOption
@@ -74,7 +75,7 @@ let themeObserver: MutationObserver | undefined;
 let motionQuery: MediaQueryList | undefined;
 
 watch(
-  () => [props.renderKey, props.buildOption],
+  () => [props.renderKey, props.buildOption, desktopLocale.value],
   () => void renderChart(),
   { deep: true },
 );
@@ -114,27 +115,30 @@ function onMotionChange(): void {
 
 function readThemeTokens(element: HTMLElement): ChartThemeTokens {
   const styles = getComputedStyle(element);
+  const rootStyles = getComputedStyle(document.documentElement);
   const rootTheme = document.documentElement.getAttribute("data-theme");
   const isDark = rootTheme === "dark" || document.documentElement.classList.contains("dark");
-  const token = (name: string, fallback: string) =>
-    styles.getPropertyValue(name).trim() || fallback;
+  const token = (name: string, fallback = "currentColor") =>
+    styles.getPropertyValue(name).trim() || rootStyles.getPropertyValue(name).trim() || fallback;
+  const accent = token("--accent");
+  const success = token("--success");
   return {
-    accent: token("--accent", isDark ? "#4cc2ff" : "#0067c0"),
-    accentSoft: token("--accent-soft", isDark ? "rgb(76 194 255 / 16%)" : "rgb(0 103 192 / 12%)"),
+    accent,
+    accentSoft: token("--accent-soft", "transparent"),
     border: token("--border", "transparent"),
-    cyan: token("--chart-cyan", token("--accent", "currentColor")),
-    danger: token("--danger", "currentColor"),
+    cyan: token("--chart-cyan", accent),
+    danger: token("--danger"),
     isDark,
-    purple: token("--chart-purple", token("--accent", "currentColor")),
+    purple: token("--chart-purple", accent),
     reducedMotion: motionQuery?.matches ?? false,
-    success: token("--success", "currentColor"),
+    success,
     surface: token("--surface", "transparent"),
     surfaceElevated: token("--surface-elevated", "transparent"),
-    teal: token("--chart-teal", token("--success", "currentColor")),
-    text: token("--text", "currentColor"),
-    textMuted: token("--text-muted", "currentColor"),
-    textStrong: token("--text-strong", "currentColor"),
-    warning: token("--warning", "currentColor"),
+    teal: token("--chart-teal", success),
+    text: token("--text"),
+    textMuted: token("--text-muted"),
+    textStrong: token("--text-strong"),
+    warning: token("--warning"),
   };
 }
 

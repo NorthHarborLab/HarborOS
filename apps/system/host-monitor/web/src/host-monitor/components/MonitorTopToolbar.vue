@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import {
-  LayoutGrid,
   ArrowDown,
   ArrowUp,
   Cpu,
   HardDrive,
+  LayoutGrid,
   Pause,
   Play,
   RefreshCw,
@@ -23,6 +23,7 @@ import {
   formatByteRate,
   formatPercent,
 } from "../helpers";
+import { t } from "../i18n";
 
 const props = defineProps<{
   activeView: MonitorViewKey;
@@ -39,6 +40,7 @@ const props = defineProps<{
   allowSudo: boolean;
   isSudoElevated: boolean;
   sudoCountdownLabel: string;
+  streamState?: string;
 }>();
 
 const emit = defineEmits<{
@@ -55,9 +57,9 @@ const emit = defineEmits<{
 }>();
 
 const searchPlaceholder = computed(() => {
-  if (props.activeView === "users") return "按宿主机用户名筛选…";
-  if (props.activeView === "startup") return "搜索 systemd 自启单元或描述…";
-  return "搜索进程名、PID、用户或命令行…";
+  if (props.activeView === "users") return t("searchUsersPlaceholder");
+  if (props.activeView === "startup") return t("searchStartupPlaceholder");
+  return t("searchProcessesPlaceholder");
 });
 
 const cpuHeat = computed(() => classifyCpuHeatTier(props.cpuPercent));
@@ -70,13 +72,13 @@ function onInputSearch(event: Event): void {
 </script>
 
 <template>
-  <header class="hm-top-toolbar" data-testid="host-monitor-top-toolbar">
-    <div class="hm-telemetry-badges" role="group" aria-label="整机实时资源摘要">
+  <div class="hm-toolbar-inner" data-testid="host-monitor-top-toolbar">
+    <div class="hm-telemetry-badges" role="group" :aria-label="t('telemetrySummaryAria')">
       <button
         type="button"
         class="hm-live-badge hm-num"
         :data-heat="cpuHeat"
-        aria-description="点击查看 CPU 性能趋势与多核逻辑处理器波形"
+        :aria-description="t('cpuBadgeDesc')"
         data-testid="toolbar-badge-cpu"
         @click="emit('quick-jump-performance', 'cpu')"
       >
@@ -89,19 +91,19 @@ function onInputSearch(event: Event): void {
         type="button"
         class="hm-live-badge hm-num"
         :data-heat="memHeat"
-        aria-description="点击查看内存趋势与组成比例条"
+        :aria-description="t('memoryBadgeDesc')"
         data-testid="toolbar-badge-memory"
         @click="emit('quick-jump-performance', 'memory')"
       >
         <HardDrive :size="14" />
-        <span class="hm-badge-key">内存</span>
+        <span class="hm-badge-key">{{ t("memoryLabel") }}</span>
         <strong>{{ formatPercent(memoryPercent) }}</strong>
       </button>
 
       <button
         type="button"
         class="hm-live-badge hm-net-badge hm-num"
-        aria-description="整机活跃网卡实时上下行总速率（点击查看网络性能）"
+        :aria-description="t('netBadgeDesc')"
         data-testid="toolbar-badge-network"
         @click="emit('quick-jump-performance', 'network')"
       >
@@ -117,13 +119,15 @@ function onInputSearch(event: Event): void {
       </button>
     </div>
 
+    <span v-if="streamState" class="hm-stream-pill" role="status">{{ streamState }}</span>
+
     <form class="hm-search-form" role="search" @submit.prevent="emit('submit-search')">
       <Search :size="14" aria-hidden="true" />
       <input
         :value="searchQuery"
         type="search"
         :placeholder="searchPlaceholder"
-        aria-label="全局关键字搜索"
+        :aria-label="t('globalSearchAria')"
         data-testid="host-monitor-search"
         @input="onInputSearch"
       />
@@ -131,7 +135,7 @@ function onInputSearch(event: Event): void {
         v-if="searchQuery"
         type="button"
         class="hm-search-clear"
-        aria-label="清空关键字"
+        :aria-label="t('clearSearchAria')"
         @click="emit('clear-search')"
       >
         <X :size="14" />
@@ -139,7 +143,13 @@ function onInputSearch(event: Event): void {
     </form>
 
     <div class="hm-toolbar-actions">
-      <button class="button" aria-label="添加到桌面" @click="emit('add-widget')">
+      <button
+        type="button"
+        class="button"
+        :aria-label="t('addToDesktopAria')"
+        :title="t('addToDesktopAria')"
+        @click="emit('add-widget')"
+      >
         <LayoutGrid :size="16" />
       </button>
       <div v-if="isSudoElevated" class="hm-sudo-elevated">
@@ -153,7 +163,7 @@ function onInputSearch(event: Event): void {
           :disabled="sudoBusy"
           @click="emit('revoke-sudo')"
         >
-          退出
+          {{ t("exitSudo") }}
         </button>
       </div>
       <button
@@ -161,22 +171,22 @@ function onInputSearch(event: Event): void {
         type="button"
         class="button"
         :disabled="sudoBusy"
-        aria-description="开启短时 Sudo 提权以管理跨用户进程或自启服务"
+        :aria-description="t('elevateSudoDesc')"
         data-testid="host-monitor-sudo-btn"
         @click="emit('request-sudo')"
       >
         <Shield :size="14" />
-        Sudo 提权
+        {{ t("elevateSudo") }}
       </button>
       <span v-else class="hm-readonly-pill">
         <ShieldAlert :size="14" />
-        普通权限
+        {{ t("normalPermission") }}
       </span>
 
       <div
         class="hm-rate-switcher"
         role="group"
-        aria-label="刷新频率切换器"
+        :aria-label="t('rateSwitcherAria')"
         data-testid="host-monitor-rate-switcher"
       >
         <button
@@ -186,23 +196,21 @@ function onInputSearch(event: Event): void {
           class="hm-rate-btn hm-num"
           :class="{ active: refreshRate === rate }"
           :aria-pressed="refreshRate === rate"
-          :aria-description="`每 ${rate / 1000} 秒自动刷新`"
+          :aria-description="t('rateAutoRefreshDesc', { sec: rate / 1000 })"
           @click="emit('select-refresh-rate', rate)"
         >
-          {{ rate / 1000 }}秒
+          {{ t("rateSeconds", { sec: rate / 1000 }) }}
         </button>
         <button
           type="button"
           class="hm-rate-btn hm-pause-btn"
           :class="{ active: paused || held }"
           :aria-pressed="paused || held"
-          :aria-description="
-            paused ? '恢复上次刷新频率' : '暂停自动刷新，按住 Ctrl 或 Pause 可临时冻结'
-          "
+          :aria-description="paused ? t('resumeRefreshDesc') : t('pauseRefreshDesc')"
           @click="emit('toggle-pause')"
         >
           <Play v-if="paused" :size="14" /><Pause v-else :size="14" />
-          {{ paused ? "继续" : held ? "冻结" : "暂停" }}
+          {{ paused ? t("resume") : held ? t("frozen") : t("pause") }}
         </button>
       </div>
 
@@ -210,13 +218,13 @@ function onInputSearch(event: Event): void {
         type="button"
         class="button"
         :disabled="refreshBusy"
-        aria-description="立即采样并刷新当前视图"
+        :aria-description="t('refreshNowDesc')"
         data-testid="host-monitor-refresh-now"
         @click="emit('refresh-now')"
       >
         <RefreshCw :size="14" :class="{ 'hm-spin': refreshBusy }" />
-        刷新
+        {{ t("refresh") }}
       </button>
     </div>
-  </header>
+  </div>
 </template>

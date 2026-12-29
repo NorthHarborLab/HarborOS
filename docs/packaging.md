@@ -4,33 +4,54 @@
 
 ## 发布输入
 
-正式应用的根清单位于 `apps/system/<id>/manifest.json` 或 `apps/harbor-*/manifest.json`。参照[纯前端包](../apps/system/notification-center/manifest.json)、[常驻后端包](../apps/system/host-backup/manifest.json)和[跨应用服务](../apps/system/local-files/manifest.json)。旧前端工具的 `desktop-package.jsonc` 只描述前端构建，不能代替内核安装清单。
+正式应用的根清单位于 `apps/system/<id>/manifest.json` 或 `apps/harbor-*/manifest.json`，完整字段约束以 Draft 2020-12 JSON Schema 文件 `docs/schemas/manifest.schema.json`（由 `harbor-packager schema` 导出）为准。参照[纯前端包](../apps/system/notification-center/manifest.json)、[常驻后端包](../apps/system/host-backup/manifest.json)和[跨应用服务](../apps/system/local-files/manifest.json)。旧前端工具的 `desktop-package.jsonc` 只描述历史前端构建，不能代替内核安装清单。
 
 | 项目 | 审阅要求 |
 | --- | --- |
-| 身份与版本 | 当前 `schemaVersion` 为 1。目录、清单、归档、安装记录的 ID 与版本相符。应用代码或清单变更须递增应用版本，同 ID 同版本制品不可覆盖 |
+| 身份与版本 | 当前 `schemaVersion` 为 1。目录、清单、归档、安装记录的 ID 与版本相符。应用代码、锁定的 SDK 制品或清单变更须递增应用版本（例如全量生态随 `@harbor/desktop-sdk 1.2.0` / `Harbor.AppSdk 0.3.0` 升级时统一按中间版本递增 `X.Y.Z` -> `X.(Y+1).0`，见 [ADR 0036](adr/0036-sdk-layout-motion-and-ecosystem-v2.md)），同 ID 同版本制品不可覆盖 |
 | 桌面入口 | 有界面应用核验 `webEntry`、图标、双语 `locales`、尺寸和可选 `widgets`、`fileHandlers`、`intents`、`commands`。无界面服务显式声明 `backend.headless: true` |
 | 进程 | 纯前端使用 `backend: null`。后端按需启动或常驻，内部周期任务必须使用 `lifecycle: "daemon"` 或迁移到内核 Cron。检查 `idleTimeoutSeconds`、`maxMemoryMb` 和 `cpuQuotaPercent` |
 | 权限与协作 | `capabilities` 逐项说明用途，`services` 声明服务边界。新增能力核对旧清单差异与审批结果，禁止将 UI 可见性当作授权 |
 | 宿主机依赖 | 运行功能依赖的命令必须在 `aptDependencies` 声明提供它的 Debian/Ubuntu 包，按需指定 `minVersion`。核实目标发行版、实际可执行文件和版本。仅探测可选工具时记录缺失行为，不得把必需能力伪装成可选能力 |
 
-## 后台与相册包
+## 脚手架、清单校验与后台包
 
-- 用 `harbor-packager new photo-probe --headless --daemon` 生成无窗口常驻样例。首次运行 `dotnet restore server -r linux-x64` 创建依赖锁，核对后运行 `./build-hpkg.sh`。无窗口包可以省略 Web 目录与尺寸，必须提供非空的 `server/linux-x64/<entrypoint>`。
+[Harbor.Packager](../sdk/Harbor.Packager/)（可执行文件名 `harbor-packager`）从 `.artifacts/sdk/nuget/` 与 `.artifacts/sdk/npm/` 动态发现最新已导出的 SDK 制品版本（当前基线为 `@harbor/desktop-sdk 1.2.0`、`Harbor.AppSdk 0.3.0`、`Harbor.Sqlite 0.3.0`），不硬编码历史预发布版本号。生成的前后端工程默认采用 `AppSidebarLayout` 可收缩图标侧栏（无重复 `<h1>` 双标题）、`useHarborDesktop`、`useAppFeedback`（宿主级提示，零页内手写错误/成功提示条）、`useAppLoading`、`HarborAppHost`（`AddHarborApp` + `UseHarborGateway`）、全量三行中文 XML 注释、显式花括号以及无私钥 `build-hpkg.sh`。
+
+```bash
+# 1. 默认全栈有界面应用（Vue 3 前端 + Native AOT Minimal API 后端）
+harbor-packager new my-app --name "我的应用"
+
+# 2. 纯前端软件包（manifest.json 中 backend: null，不含 server/ 目录）
+harbor-packager new my-tool --frontend-only
+
+# 3. 含嵌入式 SQLite 私库的全栈软件包（自动引入 Harbor.Sqlite 0.3.0 与版本化迁移示例）
+harbor-packager new my-store --with-sqlite
+
+# 4. 无窗口常驻后台服务（backend.headless: true, backend.lifecycle: "daemon"）
+harbor-packager new photo-probe --headless --daemon
+
+# 5. 导出最新 Draft 2020-12 清单 JSON Schema 与对工程目录执行静态预检
+harbor-packager schema docs/schemas/manifest.schema.json
+harbor-packager check ./my-app
+```
+
+- **首次锁文件初始化与开发联调**：新建含后端的包后，首次运行 `dotnet restore server -r linux-x64` 与 `(cd web && pnpm install)` 生成 `packages.lock.json` 和 `pnpm-lock.yaml`，审阅并运行 `harbor-packager check <project-dir>` 核验清单、前后端入口、锁文件存在性及常见越界配置后，再执行 `./build-hpkg.sh` 产出未签名 `stage/`。无窗口包可以省略 Web 目录与尺寸，但必须提供非空的 `server/linux-x64/<entrypoint>`。日常联调可使用 `harbor-packager dev <project-dir>` 接入内核 `:83` 单次票据预览代理；若需脱离内核单独调试后端，可在未设置 `HARBOR_APP_SOCKET` 与 `HARBOR_APP_INSTANCE_TOKEN` 的前提下显式指定 `HARBOR_DEV_LISTEN_HTTP=http://127.0.0.1:5080`（仅允许 `127.0.0.1` / `localhost` 回环地址）。
 - [相册](../apps/harbor-photos/manifest.json) 有桌面窗口，独立安装，后端常驻。文件服务提供只读元数据和另行授权的在途预览，相册维护私库。系统包集合保持 22 项，独立应用共 8 项。
 - [系统备份](../apps/system/host-backup/manifest.json) 只收录本地 SQLite 和所选文件。外部数据库目标或不支持的归档条目会明确失败，默认安装无需外部数据库客户端。
 
 ## 构建与信任边界
 
-1. 在独立工作目录从固定提交、锁文件和 SDK 构建。禁止将发布私钥交给应用构建脚本、依赖安装脚本、候选应用或无网验证沙箱。各应用的 `build-hpkg.sh` 仅支持无参数构建，锁定还原后生成 `stage/`。请先保存需保留的旧暂存内容。
-2. 运行 [Forge 静态检查](../scripts/verify/forge-sandbox-verify.sh)，检查候选内容和能力增量。首次发布可省略 `--baseline`。默认按清单选择模式，也可显式指定 `restricted-frontend` 或 `fullstack`。
-3. 经审核的暂存内容交给独立受信任签名步骤。当前 [Harbor.Packager](../sdk/Harbor.Packager/HpkgArchiveBuilder.cs) 的签名算法标识为 `ecdsa-p256-sha256`。保留 `manifest.json`、`signature.json`、文件清单、制品摘要、发布者标识与来源提交。核验使用独立受信任的公钥。
-4. 最终归档再执行静态检查和签名验证。记录测试结果和无法验证项。禁止把通过静态扫描解释为已完成签名验证、离线编译或运行测试。
+1. **阶段一（无私钥构建与静态预检）**：在独立工作目录从固定提交、锁文件和 `.artifacts/sdk/` 制品构建。**严禁将发布私钥交给应用构建脚本、依赖安装脚本、候选应用或无网验证沙箱**。各应用的 `./build-hpkg.sh` 仅支持无参数确定性构建（前端 `--frozen-lockfile`，后端 `--locked-mode` Native AOT 发布），仅产出干净的未签名 `stage/` 目录（不得包含 `signature.json`）。构建前后可调用 `harbor-packager check <project-dir>` 核对工程清单与锁文件。请先保存需保留的旧暂存内容。
+2. **阶段二（离线洁净室与能力基线核查）**：运行 [Forge 静态与无网检查](../scripts/verify/forge-sandbox-verify.sh)，核验候选内容、能力增量与无网构建可复现性（源码级断网构建可附加 `--build-source`）。首次发布可省略 `--baseline`。默认按清单选择模式，也可显式指定 `restricted-frontend` 或 `fullstack`。
+3. **阶段三（受信任环境隔离签名）**：经审核的未签名 `stage/` 暂存目录交给独立受信任签名环境，由 `harbor-packager pack` 注入发布者公钥与 `ecdsa-p256-sha256` 签名（[HpkgArchiveBuilder](../sdk/Harbor.Packager/HpkgArchiveBuilder.cs)）。保留 `manifest.json`、`signature.json`、文件清单、制品摘要、发布者标识与来源提交。
+4. **阶段四（独立公钥验签与归档复核）**：最终 `.hpkg` 归档在仅持有受信任公钥的验证环境中依次执行 `harbor-packager verify` 签名验证与归档级 `forge-sandbox-verify.sh` 静态复查。记录测试结果和无法验证项。禁止把通过静态扫描解释为已完成签名验证、离线编译或运行测试。
 
-以下命令在仓库根目录分阶段执行。`STAGE`、`CANDIDATE`、`REPORT_DIR`、`PACKAGER` 和密钥变量由受控环境提供路径。报告目录置于候选目录之外。仅签名步骤能访问私钥。
+以下命令在仓库根目录分阶段执行。`PROJECT_DIR`、`STAGE`、`CANDIDATE`、`REPORT_DIR`、`PACKAGER` 和密钥变量由受控环境提供路径。报告目录置于候选目录之外。仅签名步骤能访问私钥。
 
 ```bash
-# 构建后检查，使用不含私钥的环境
+# 构建前工程预检与构建后暂存目录检查，均在不含私钥的环境中运行
+"$PACKAGER" check "$PROJECT_DIR"
 bash scripts/verify/forge-sandbox-verify.sh "$STAGE" --report "$REPORT_DIR/stage.json"
 ```
 
@@ -50,6 +71,14 @@ bash scripts/verify/forge-sandbox-verify.sh "$CANDIDATE" --report "$REPORT_DIR/a
 受保护系统包在暂存和归档检查命令后都要追加 `--system-id "$EXPECTED_ID"`，由发行清单提供预期标识，且[审核基线](../scripts/verify/system-package-policy.json)中的能力、后端配置、APT 声明必须完全一致。基线记录当前声明，任何授权仍须经独立审批和内核运行时检查。普通应用不得使用该选项。
 
 ## 安装与回退
+
+### 软件中心显示的版本
+
+桌面从 `builtin-package-manager` 打开内置软件中心。窗口标题采用已激活的 `harbor-store` 系统包版本。软件仓库中的最新候选、出厂包和当前运行版本可能不同。核对时以“已安装”页为准。
+
+[桌面注册逻辑](../web/apps/shell/src/features/builtins/registry.ts)只接受同源内核目录中已授权的系统条目，检查启用状态、隐藏导航、正式包源和入口路径。未取得可信条目时保留内置版本。版本同步不会替换组件、切换到预览入口或授予权限。
+
+### 安装与回退检查
 
 - 安装必须先核验归档、摘要、发布者与签名，再检查 APT 版本。按 `dpkg --compare-versions` 的 `ge` 语义处理最低版本。缺失时由受控 HostAgent 补装并复验，未达标拒绝激活，保留原可用版本。单列记录对宿主机产生的变更。
 - `web/` 进入公开只读目录，`server/linux-x64/` 只进入私有目录。验证路径、链接、大小和入口文件，禁止静态源分发后端二进制、令牌或私钥。

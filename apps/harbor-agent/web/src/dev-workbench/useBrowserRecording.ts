@@ -1,4 +1,5 @@
 import { onBeforeUnmount, ref } from "vue";
+import { agentFeedback, tFeedback } from "./agentFeedback";
 import { saveDownload } from "./helpers/attachments";
 
 export function useBrowserRecording() {
@@ -7,7 +8,6 @@ export function useBrowserRecording() {
     typeof HTMLCanvasElement.prototype.captureStream === "function" &&
     MediaRecorder.isTypeSupported("video/webm");
   const recording = ref(false);
-  const notice = ref("");
   let stream: MediaStream | undefined, recorder: MediaRecorder | undefined;
   let chunks: Blob[] = [];
   let bytes = 0;
@@ -39,7 +39,7 @@ export function useBrowserRecording() {
         bytes += event.data.size;
         if (bytes > 24 * 1024 * 1024) {
           discard();
-          notice.value = "录像超过 24 MiB，已丢弃。";
+          void agentFeedback.tip.warning(tFeedback("recordingTooLarge"));
           return;
         }
         chunks.push(event.data);
@@ -47,7 +47,7 @@ export function useBrowserRecording() {
       current.onerror = () => {
         if (id !== generation) return;
         discard();
-        notice.value = "本机录像失败。";
+        void agentFeedback.tip.error(tFeedback("recordingFailed"));
       };
       current.onstop = async () => {
         if (id !== generation || disposed) return;
@@ -55,15 +55,18 @@ export function useBrowserRecording() {
         const data = new Uint8Array(await blob.arrayBuffer());
         if (id !== generation || disposed) return;
         discard();
-        if (data.length) saveDownload("browser-recording.webm", data);
-        notice.value = data.length ? "录像已导出到本机。" : "没有可保存的画面。";
+        if (data.length) {
+          saveDownload("browser-recording.webm", data);
+          void agentFeedback.tip.success(tFeedback("recordingSaved"));
+        } else {
+          void agentFeedback.tip.info(tFeedback("recordingEmpty"));
+        }
       };
       current.start(1000);
-      notice.value = "";
       recording.value = true;
     } catch {
       discard();
-      notice.value = "当前环境无法录制画面。";
+      void agentFeedback.tip.error(tFeedback("recordingUnavailable"));
     }
   }
   function save() {
@@ -73,5 +76,5 @@ export function useBrowserRecording() {
     disposed = true;
     discard();
   });
-  return { available, recording, notice, start, save, discard };
+  return { available, recording, start, save, discard };
 }

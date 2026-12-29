@@ -65,3 +65,16 @@ describe("系统应用分流", () => {
     ]);
   });
 });
+
+it("多连接按应用和出口分别累计上下行，连接顺序变化和计数归零不会串线", () => {
+  const prev = runtime(100);
+  const next = runtime(500);
+  prev.connections[1]!.upload = 90;
+  next.connections[1]!.upload = 50;
+  next.connections.push({ ...next.connections[0]!, id: "3", download: 100, upload: 80 });
+  expect(sample(prev, next, 2, new Map()).routes).toEqual([
+    { path: "/bin/browser", outbound: "a", down: 150, up: 40 },
+    { path: "/bin/browser", outbound: "b", down: 100, up: 0 },
+  ]);
+  expect(sample(next, next, 1, new Map()).routes).toEqual([]);
+});

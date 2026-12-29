@@ -158,10 +158,12 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
     /// <param name="logger">服务日志</param>
     /// <param name="ticketSigningKey">可选票据签名密钥</param>
     /// <param name="executionGate">内核共享门控, 直接构造时使用相同的默认配置</param>
+    /// <param name="hostBridge">可选宿主机特权守护桥接客户端, 供非容器直接构造单测注入</param>
     internal KernelSdkSocketHost(KernelOptions options, AppProcessSupervisor supervisor, SqliteDatabase coreDb,
         [FromKeyedServices("Ops")] SqliteDatabase opsDb, [FromKeyedServices("Ai")] SqliteDatabase aiDb,
         SecretVaultService secretVault, HttpClient externalHttp, RollingAuditStore auditStore,
-        ILogger<KernelSdkSocketHost> logger, byte[]? ticketSigningKey = null, Harbor.HostBridge.ITidalExecutionGate? executionGate = null)
+        ILogger<KernelSdkSocketHost> logger, byte[]? ticketSigningKey = null, Harbor.HostBridge.ITidalExecutionGate? executionGate = null,
+        Harbor.HostBridge.IHarborHostBridge? hostBridge = null)
     {
         this.options = options;
         this.supervisor = supervisor;
@@ -172,6 +174,7 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
         this.externalHttp = externalHttp;
         this.auditStore = auditStore;
         this.logger = logger;
+        agent = hostBridge;
         tidalGate = executionGate ?? CreateBatchGate();
         var keyBytes = ticketSigningKey is { Length: >= 16 } ? ticketSigningKey : RandomNumberGenerator.GetBytes(32);
         ticketStore = new OneTimeTicketStore(keyBytes);
@@ -179,6 +182,7 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
         mcpTickets = new McpTicketManager(opsDb, keyBytes);
         secretProxy = new SentinelSecretProxy(secretVault, externalHttp);
         mcpGateway = new McpStaticGateway(mcpTickets, bus, secretProxy, opsDb, auditStore);
+        supervisor.RegisterAppStoppedHook(CleanupIsolatedUnitsForAppAsync);
     }
 
     /// <summary>
@@ -221,6 +225,7 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
             var routes = app.MapGroup("/sdk/v1");
             MapExtended(routes);
             MapV2Endpoints(routes);
+            MapIsolatedUnits(routes);
             routes.MapGet("/context", Handle(null, ContextAsync));
             routes.MapGet("/secrets/{**secretKey}", Handle("secrets.read", SecretAsync));
             routes.MapPost("/notifications/send", Handle("notifications.send", NotifyAsync));
@@ -255,6 +260,7 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
                 await terminal.Session.DisposeAsync();
             }
         }
+        await CleanupAllIsolatedUnitsAsync(cancellationToken).ConfigureAwait(false);
         var app = Interlocked.Exchange(ref host, null);
         if (app != null)
         {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from "../i18n";
-import { client } from "../desktop";
-import { AlertTriangle, Check, Copy, LoaderCircle, X } from "lucide-vue-next";
+import { client, feedback } from "../desktop";
+import { Check, Copy, LoaderCircle, X } from "lucide-vue-next";
 import { computed, nextTick, ref, watch } from "vue";
 import type { StreamJobTrackerState } from "../definitions/types";
 import {
@@ -45,12 +45,14 @@ async function copyJobLogs(): Promise<void> {
   try {
     await client.clipboard.writeText(text);
     copied.value = true;
+    void feedback.tip.success(t("已复制日志"));
     if (copyTimer !== undefined) window.clearTimeout(copyTimer);
     copyTimer = window.setTimeout(() => {
       copied.value = false;
     }, 1800);
   } catch {
     copied.value = false;
+    void feedback.tip.error(t("无法复制日志，请检查剪贴板权限。"));
   }
 }
 </script>
@@ -90,9 +92,9 @@ async function copyJobLogs(): Promise<void> {
         <div class="hd-drawer-toolbar">
           <span class="hd-muted hd-mono">{{ t("作业 ID:") }} {{ job.jobId }}</span>
           <span class="hd-muted">·</span>
-          <span class="hd-muted hd-num"
-            >{{ t("开始于:") }} {{ formatDateTime(job.startedAt) }}</span
-          >
+          <span class="hd-muted hd-num">
+            {{ t("开始于:") }} {{ formatDateTime(job.startedAt) }}
+          </span>
           <template v-if="job.exitCode !== null">
             <span class="hd-muted">·</span>
             <span class="hd-mono hd-num">{{ t("退出码:") }} {{ job.exitCode }}</span>
@@ -102,16 +104,6 @@ async function copyJobLogs(): Promise<void> {
             <input v-model="autoFollow" type="checkbox" class="square-switch-input" />
             <strong>{{ t("自动滚动底部") }}</strong>
           </label>
-        </div>
-
-        <div
-          v-if="job.errorMessage"
-          style="flex: none; padding: 8px 14px; border-bottom: 1px solid var(--border)"
-        >
-          <div class="hd-alert danger" role="alert">
-            <AlertTriangle :size="14" />
-            <span>{{ job.errorMessage }}</span>
-          </div>
         </div>
 
         <div ref="viewportRef" class="hd-log-viewport">

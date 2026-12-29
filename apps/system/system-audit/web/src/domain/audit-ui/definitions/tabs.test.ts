@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { auditSettingsPatch, settingsDraft, validateAuditSettings } from "./settings";
+import { setDesktopLocale } from "@harbor/desktop-sdk";
+import { afterEach, describe, expect, it } from "vitest";
 import { emptyAuditFilters, toAuditFilters } from "./filters";
+import { auditSettingsPatch, settingsDraft, validateAuditSettings } from "./settings";
 import {
+  AUDIT_SETTINGS_STAGE,
   auditKindResource,
   auditKindTitle,
   canAccessAuditSettings,
@@ -11,8 +13,12 @@ import {
   validateRetentionDays,
 } from "./tabs";
 
+afterEach(() => {
+  setDesktopLocale("zh-CN");
+});
+
 describe("system audit navigation and settings", () => {
-  it("puts analytics first and keeps settings outside the rail", () => {
+  it("puts analytics first and keeps settings outside the rail with semantic lucide icons", () => {
     const grants = emptyAuditPermissionGrants();
     const actions = { ...grants, personExport: true, systemExport: true, settingsCleanup: true };
     expect(resolveVisibleAuditTabs(actions)).toEqual([]);
@@ -34,7 +40,25 @@ describe("system audit navigation and settings", () => {
       settingsRead: true,
     });
     expect(visible.map((tab) => tab.label)).toEqual(["统计图表", "人员审计", "系统操作审计"]);
+    expect(visible.map((tab) => tab.icon)).toEqual([
+      "lucide:bar-chart-3",
+      "lucide:user-round-search",
+      "lucide:server-cog",
+    ]);
     expect(resolveActiveAuditTab(undefined, visible, true)).toBe("analytics");
+  });
+
+  it("switches rail tab and settings labels reactively between zh-CN and en-US", () => {
+    setDesktopLocale("en-US");
+    const visible = resolveVisibleAuditTabs({
+      ...emptyAuditPermissionGrants(),
+      personRead: true,
+      systemRead: true,
+    });
+    expect(visible.map((tab) => tab.label)).toEqual(["Analytics", "User Audit", "System Audit"]);
+    expect(AUDIT_SETTINGS_STAGE.label).toBe("Audit Settings");
+    expect(auditKindTitle("person")).toBe("User Audit");
+    expect(auditKindTitle("system")).toBe("System Audit");
   });
 
   it.each(["settingsRead", "settingsEdit"] as const)(

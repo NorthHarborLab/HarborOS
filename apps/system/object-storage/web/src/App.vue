@@ -1,9 +1,16 @@
 <script setup lang="ts">
-import { operationMessage } from "./operationMessages";
+import { operationMessage, type OperationMessageKey } from "./operationMessages";
 import {
+  AppSidebarLayout,
+  AppSinglePageLayout,
+  EmptyState,
   createDesktopClient,
   formatBytes,
+  useAppFeedback,
+  useAppLoading,
+  useHarborDesktop,
   useNavigationHistory,
+  type AppNavItem,
   type DesktopStorageBucket,
   type DesktopStorageBucketCreate,
   type DesktopStorageBucketUpdate,
@@ -14,40 +21,51 @@ import {
 } from "@harbor/desktop-sdk";
 import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
 import EnumTag from "@harbor/desktop-sdk/ui/EnumTag.vue";
-import FeedbackToast from "@harbor/desktop-sdk/ui/FeedbackToast.vue";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
 import { useWindowSettings } from "@harbor/desktop-sdk/ui/useWindowSettings";
-import {
-  CloudCog,
-  Database,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Plus,
-  RefreshCw,
-  Search,
-  ShieldCheck,
-  TestTube2,
-  X,
-} from "lucide-vue-next";
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { Plus, RefreshCw, Search, X } from "lucide-vue-next";
+import { computed, onMounted, reactive, ref } from "vue";
 import BucketEditorModal from "./components/BucketEditorModal.vue";
 import BucketPermissionsModal from "./components/BucketPermissionsModal.vue";
 import ProviderEditorModal from "./components/ProviderEditorModal.vue";
 import StorageSettingsModal from "./components/StorageSettingsModal.vue";
-import { defaultAccessLabel, errorMessage, providerLocationSummary } from "./format";
+import { defaultAccessLabel, providerLocationSummary } from "./format";
+
+type StorageTab = "buckets" | "providers";
 
 const client = createDesktopClient();
-const theme = bindModuleTheme(client);
+const desktop = useHarborDesktop({ client, destroyOnDispose: true });
+const feedback = useAppFeedback(client);
+const loading = useAppLoading({ delayMs: 100 });
 
 const ready = ref(false);
-const activeTab = ref<"buckets" | "providers">("buckets");
+const activeTab = ref<StorageTab>("buckets");
 const navCollapsed = ref(false);
 const bucketSearch = ref("");
 const providerSearch = ref("");
 
-const tabHistory = useNavigationHistory<"buckets" | "providers">({
+// Settings modal (cache status + cleanup policy)
+const settingsOpen = ref(false);
+
+// Bucket modals
+const profiles = ref<DesktopStorageProfile[]>([]);
+const bucketEditorOpen = ref(false);
+const editingBucket = ref<DesktopStorageBucket | null>(null);
+const bucketEditorBusy = ref(false);
+
+const aclModalOpen = ref(false);
+const aclBucket = ref<DesktopStorageBucket | null>(null);
+
+const deleteBusy = ref(false);
+
+// Provider modals
+const secretRecords = ref<string[]>([]);
+const providerEditorOpen = ref(false);
+const editingProvider = ref<DesktopStorageProvider | null>(null);
+const providerEditorBusy = ref(false);
+const testingProviderId = ref<string | null>(null);
+
+const tabHistory = useNavigationHistory<StorageTab>({
   source: () => activeTab.value,
   client,
   enabled: () =>
@@ -56,7 +74,7 @@ const tabHistory = useNavigationHistory<"buckets" | "providers">({
     !bucketEditorOpen.value &&
     !aclModalOpen.value &&
     !providerEditorOpen.value &&
-    deleteTarget.value === null,
+    !deleteBusy.value,
   apply: (next) => {
     activeTab.value = next;
   },
@@ -77,50 +95,11 @@ const perms = reactive({
   fileEdit: false,
 });
 
-const toast = ref<{ id: number; type: "success" | "error"; message: string } | undefined>();
-let toastSeq = 0;
-let toastTimer: number | undefined;
-function notify(message: string, type: "success" | "error" = "success") {
-  toast.value = { id: ++toastSeq, type, message };
-  if (toastTimer !== undefined) window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => {
-    toast.value = undefined;
-  }, 4000);
-}
-
-// Settings modal (cache status + cleanup policy)
-const settingsOpen = ref(false);
 useWindowSettings(client, {
   enabled: () => ready.value && (perms.bucketRead || perms.fileRead),
   open: settingsOpen,
-  label: "缓存与清理设置",
+  label: operationMessage("settingsLabel"),
 });
-
-// Bucket modals
-const profiles = ref<DesktopStorageProfile[]>([]);
-const bucketEditorOpen = ref(false);
-const editingBucket = ref<DesktopStorageBucket | null>(null);
-const bucketEditorBusy = ref(false);
-const bucketEditorError = ref("");
-
-const aclModalOpen = ref(false);
-const aclBucket = ref<DesktopStorageBucket | null>(null);
-
-const deleteTarget = ref<{
-  kind: "bucket" | "provider";
-  id: string;
-  name: string;
-  version: string;
-} | null>(null);
-const deleteBusy = ref(false);
-
-// Provider modals
-const secretRecords = ref<string[]>([]);
-const providerEditorOpen = ref(false);
-const editingProvider = ref<DesktopStorageProvider | null>(null);
-const providerEditorBusy = ref(false);
-const providerEditorError = ref("");
-const testingProviderId = ref<string | null>(null);
 
 const [BucketGrid, bucketGridApi] = useVbenVxeGrid<DesktopStorageBucket>({
   dataResources: ["storage.bucket"],
@@ -143,12 +122,17 @@ const [BucketGrid, bucketGridApi] = useVbenVxeGrid<DesktopStorageBucket>({
       autoLoad: false,
       ajax: {
         query: async ({ page }) => {
-          const res = await client.storageAdmin.buckets({
-            page: page?.currentPage ?? 1,
-            pageSize: page?.pageSize ?? 20,
-            search: bucketSearch.value.trim() || undefined,
-          });
-          return { result: res.items, page: { total: res.total } };
+          try {
+            const res = await client.storageAdmin.buckets({
+              page: page?.currentPage ?? 1,
+              pageSize: page?.pageSize ?? 20,
+              search: bucketSearch.value.trim() || undefined,
+            });
+            return { result: res.items, page: { total: res.total } };
+          } catch (reason) {
+            await feedback.notifyError(reason, operationMessage("loadFailed"));
+            return { result: [], page: { total: 0 } };
+          }
         },
       },
     },
@@ -217,12 +201,17 @@ const [ProviderGrid, providerGridApi] = useVbenVxeGrid<DesktopStorageProvider>({
       autoLoad: false,
       ajax: {
         query: async ({ page }) => {
-          const res = await client.storageAdmin.providers({
-            page: page?.currentPage ?? 1,
-            pageSize: page?.pageSize ?? 20,
-            search: providerSearch.value.trim() || undefined,
-          });
-          return { result: res.items, page: { total: res.total } };
+          try {
+            const res = await client.storageAdmin.providers({
+              page: page?.currentPage ?? 1,
+              pageSize: page?.pageSize ?? 20,
+              search: providerSearch.value.trim() || undefined,
+            });
+            return { result: res.items, page: { total: res.total } };
+          } catch (reason) {
+            await feedback.notifyError(reason, operationMessage("loadFailed"));
+            return { result: [], page: { total: 0 } };
+          }
         },
       },
     },
@@ -248,49 +237,27 @@ const [ProviderGrid, providerGridApi] = useVbenVxeGrid<DesktopStorageProvider>({
 
 const hasAnyTab = computed(() => perms.bucketRead || perms.providerRead);
 
-const visibleTabs = computed(() => {
-  const items: Array<{
-    id: "buckets" | "providers";
-    labelKey: "tabBuckets" | "tabProviders";
-    icon: typeof Database;
-    testId: string;
-  }> = [];
+const navItems = computed<readonly AppNavItem[]>(() => {
+  const items: AppNavItem[] = [];
   if (perms.bucketRead) {
     items.push({
       id: "buckets",
-      labelKey: "tabBuckets",
-      icon: Database,
-      testId: "tab-buckets",
+      label: operationMessage("tabBuckets"),
+      icon: "lucide:database",
     });
   }
   if (perms.providerRead) {
     items.push({
       id: "providers",
-      labelKey: "tabProviders",
-      icon: CloudCog,
-      testId: "tab-providers",
+      label: operationMessage("tabProviders"),
+      icon: "lucide:cloud-cog",
     });
   }
   return items;
 });
 
-function navigateTabs(event: KeyboardEvent) {
-  const tabs = visibleTabs.value;
-  if (tabs.length <= 1) return;
-  const index = tabs.findIndex((tab) => tab.id === activeTab.value);
-  const targets: Record<string, number> = {
-    ArrowUp: index <= 0 ? tabs.length - 1 : index - 1,
-    ArrowDown: index < 0 || index === tabs.length - 1 ? 0 : index + 1,
-    Home: 0,
-    End: tabs.length - 1,
-  };
-  const targetIndex = targets[event.key];
-  if (targetIndex === undefined) return;
-  const target = tabs[targetIndex];
-  if (!target) return;
-  event.preventDefault();
-  activeTab.value = target.id;
-  document.getElementById(`os-nav-${target.id}`)?.focus();
+function onSelectTab(nextId: string) {
+  activeTab.value = nextId === "providers" ? "providers" : "buckets";
 }
 
 async function refreshPermissions() {
@@ -343,29 +310,24 @@ async function refreshPermissions() {
 }
 
 async function reloadCurrentTab(reset = false) {
-  await nextTick();
-  if (activeTab.value === "buckets" && perms.bucketRead && bucketGridApi.isMounted) {
-    if (reset) await bucketGridApi.reload();
-    else await bucketGridApi.query();
-  } else if (activeTab.value === "providers" && perms.providerRead && providerGridApi.isMounted) {
-    if (reset) await providerGridApi.reload();
-    else await providerGridApi.query();
-  }
+  await loading.withLoading(async () => {
+    if (activeTab.value === "buckets" && perms.bucketRead && bucketGridApi.isMounted) {
+      if (reset) await bucketGridApi.reload();
+      else await bucketGridApi.query();
+    } else if (activeTab.value === "providers" && perms.providerRead && providerGridApi.isMounted) {
+      if (reset) await providerGridApi.reload();
+      else await providerGridApi.query();
+    }
+  });
 }
 
-watch(activeTab, () => {
-  if (ready.value) void reloadCurrentTab(true);
-});
-
 async function openCreateBucket() {
-  bucketEditorError.value = "";
   editingBucket.value = null;
   profiles.value = await client.storageAdmin.profiles().catch(() => []);
   bucketEditorOpen.value = true;
 }
 
 async function openEditBucket(row: DesktopStorageBucket) {
-  bucketEditorError.value = "";
   editingBucket.value = row;
   profiles.value = await client.storageAdmin.profiles().catch(() => []);
   bucketEditorOpen.value = true;
@@ -373,14 +335,13 @@ async function openEditBucket(row: DesktopStorageBucket) {
 
 async function handleCreateBucket(input: DesktopStorageBucketCreate) {
   bucketEditorBusy.value = true;
-  bucketEditorError.value = "";
   try {
     await client.storageAdmin.createBucket(input);
     bucketEditorOpen.value = false;
-    notify(operationMessage("bucketCreated"));
+    await feedback.tip.success(operationMessage("bucketCreated"));
     await reloadCurrentTab(true);
   } catch (reason) {
-    bucketEditorError.value = errorMessage(reason, "创建逻辑桶失败");
+    await feedback.notifyError(reason, operationMessage("bucketCreateFailed"));
   } finally {
     bucketEditorBusy.value = false;
   }
@@ -388,14 +349,13 @@ async function handleCreateBucket(input: DesktopStorageBucketCreate) {
 
 async function handleUpdateBucket(id: string, input: DesktopStorageBucketUpdate) {
   bucketEditorBusy.value = true;
-  bucketEditorError.value = "";
   try {
     await client.storageAdmin.updateBucket(id, input);
     bucketEditorOpen.value = false;
-    notify(operationMessage("bucketUpdated"));
+    await feedback.tip.success(operationMessage("bucketUpdated"));
     await reloadCurrentTab(false);
   } catch (reason) {
-    bucketEditorError.value = errorMessage(reason, "更新逻辑桶失败");
+    await feedback.notifyError(reason, operationMessage("bucketUpdateFailed"));
   } finally {
     bucketEditorBusy.value = false;
   }
@@ -408,12 +368,19 @@ function openBucketAcl(row: DesktopStorageBucket) {
 
 async function onBucketAclSaved() {
   aclModalOpen.value = false;
-  notify(operationMessage("bucketGrants"));
+  await feedback.tip.success(operationMessage("bucketGrants"));
   await reloadCurrentTab(false);
 }
 
+async function onModalError(reason: unknown, fallbackKey: OperationMessageKey) {
+  await feedback.notifyError(reason, operationMessage(fallbackKey));
+}
+
+async function onSettingsSuccess(message: string) {
+  await feedback.tip.success(message);
+}
+
 async function openCreateProvider() {
-  providerEditorError.value = "";
   editingProvider.value = null;
   if (perms.secretRead) {
     secretRecords.value = await client.storageAdmin.providerSecretRecords().catch(() => []);
@@ -422,7 +389,6 @@ async function openCreateProvider() {
 }
 
 async function openEditProvider(row: DesktopStorageProvider) {
-  providerEditorError.value = "";
   editingProvider.value = row;
   if (perms.secretRead) {
     secretRecords.value = await client.storageAdmin.providerSecretRecords().catch(() => []);
@@ -432,14 +398,13 @@ async function openEditProvider(row: DesktopStorageProvider) {
 
 async function handleCreateProvider(input: DesktopStorageProviderCreate) {
   providerEditorBusy.value = true;
-  providerEditorError.value = "";
   try {
     await client.storageAdmin.createProvider(input);
     providerEditorOpen.value = false;
-    notify(operationMessage("providerCreated"));
+    await feedback.tip.success(operationMessage("providerCreated"));
     await reloadCurrentTab(true);
   } catch (reason) {
-    providerEditorError.value = errorMessage(reason, "创建存储供应商失败");
+    await feedback.notifyError(reason, operationMessage("providerCreateFailed"));
   } finally {
     providerEditorBusy.value = false;
   }
@@ -447,14 +412,13 @@ async function handleCreateProvider(input: DesktopStorageProviderCreate) {
 
 async function handleUpdateProvider(id: string, input: DesktopStorageProviderUpdate) {
   providerEditorBusy.value = true;
-  providerEditorError.value = "";
   try {
     await client.storageAdmin.updateProvider(id, input);
     providerEditorOpen.value = false;
-    notify(operationMessage("providerUpdated"));
+    await feedback.tip.success(operationMessage("providerUpdated"));
     await reloadCurrentTab(false);
   } catch (reason) {
-    providerEditorError.value = errorMessage(reason, "更新存储供应商失败");
+    await feedback.notifyError(reason, operationMessage("providerUpdateFailed"));
   } finally {
     providerEditorBusy.value = false;
   }
@@ -464,30 +428,52 @@ async function handleTestProvider(row: DesktopStorageProvider) {
   testingProviderId.value = row.id;
   try {
     await client.storageAdmin.testProvider(row.id);
-    notify(operationMessage("connected", row.name));
+    await feedback.tip.success(operationMessage("connected", row.name));
   } catch (reason) {
-    notify(errorMessage(reason, "连接测试失败"), "error");
+    await feedback.notifyError(reason, operationMessage("providerTestFailed"));
   } finally {
     testingProviderId.value = null;
   }
 }
 
-async function confirmDelete() {
-  const target = deleteTarget.value;
-  if (!target || deleteBusy.value) return;
+async function promptDelete(target: {
+  kind: "bucket" | "provider";
+  id: string;
+  name: string;
+  version: string;
+}) {
+  if (deleteBusy.value) return;
+  const result = await feedback.message.confirm({
+    type: "warning",
+    title: operationMessage(target.kind === "bucket" ? "deleteBucketTitle" : "deleteProviderTitle"),
+    content: operationMessage("deleteConfirmContent", target.name),
+    buttons: [
+      {
+        id: "cancel",
+        label: operationMessage("cancelBtn"),
+        variant: "secondary",
+        autofocus: true,
+      },
+      {
+        id: "delete",
+        label: operationMessage("confirmDeleteBtn"),
+        variant: "danger",
+      },
+    ],
+  });
+  if (result.buttonId !== "delete") return;
   deleteBusy.value = true;
   try {
     if (target.kind === "bucket") {
       await client.storageAdmin.deleteBucket(target.id, target.version);
-      notify(operationMessage("bucketDeleted", target.name));
+      await feedback.tip.success(operationMessage("bucketDeleted", target.name));
     } else {
       await client.storageAdmin.deleteProvider(target.id, target.version);
-      notify(operationMessage("providerDeleted", target.name));
+      await feedback.tip.success(operationMessage("providerDeleted", target.name));
     }
-    deleteTarget.value = null;
     await reloadCurrentTab(false);
   } catch (reason) {
-    notify(errorMessage(reason, "删除失败"), "error");
+    await feedback.notifyError(reason, operationMessage("deleteFailed"));
   } finally {
     deleteBusy.value = false;
   }
@@ -500,334 +486,275 @@ function formatDate(value?: string): string {
 
 onMounted(async () => {
   try {
-    const context = await client.ready();
-    theme.initialize(context);
-    await refreshPermissions();
-    ready.value = true;
-    await reloadCurrentTab(true);
+    await loading.withLoading(async () => {
+      await desktop.readyPromise;
+      await refreshPermissions();
+      ready.value = true;
+    });
   } catch (reason) {
-    notify(errorMessage(reason, "初始化对象存储应用失败"), "error");
+    await feedback.notifyError(reason, operationMessage("initFailed"));
   }
-});
-
-onBeforeUnmount(() => {
-  if (toastTimer !== undefined) window.clearTimeout(toastTimer);
-  theme.stop();
 });
 </script>
 
 <template>
-  <main class="os-app" data-testid="object-storage-app">
-    <FeedbackToast :notice="toast" @dismiss="toast = undefined" />
-
-    <aside
-      v-if="hasAnyTab"
-      class="os-nav-rail"
-      :class="{ collapsed: navCollapsed }"
-      :aria-label="operationMessage('navRailLabel')"
-    >
-      <nav
-        class="os-nav-list"
-        role="tablist"
-        aria-orientation="vertical"
-        :aria-label="operationMessage('tabListLabel')"
-        @keydown="navigateTabs"
-      >
-        <button
-          v-for="tab in visibleTabs"
-          :id="`os-nav-${tab.id}`"
-          :key="tab.id"
-          type="button"
-          role="tab"
-          class="os-nav-item"
-          :class="{ active: activeTab === tab.id }"
-          :aria-selected="activeTab === tab.id"
-          :aria-label="operationMessage(tab.labelKey)"
-          :title="navCollapsed ? operationMessage(tab.labelKey) : undefined"
-          :tabindex="activeTab === tab.id ? 0 : -1"
-          aria-controls="os-tabpanel"
-          :data-testid="tab.testId"
-          @click="activeTab = tab.id"
-        >
-          <span class="os-nav-indicator" aria-hidden="true" />
-          <component :is="tab.icon" :size="16" aria-hidden="true" />
-          <span v-if="!navCollapsed" class="os-nav-label">{{
-            operationMessage(tab.labelKey)
-          }}</span>
-        </button>
-      </nav>
-
-      <div class="os-nav-footer">
-        <button
-          type="button"
-          class="os-rail-toggle"
-          :aria-label="
-            navCollapsed ? operationMessage('expandNavLabel') : operationMessage('collapseNavLabel')
-          "
-          :title="
-            navCollapsed ? operationMessage('expandNavLabel') : operationMessage('collapseNavLabel')
-          "
-          :aria-expanded="!navCollapsed"
-          @click="navCollapsed = !navCollapsed"
-        >
-          <PanelLeftOpen v-if="navCollapsed" :size="16" aria-hidden="true" />
-          <PanelLeftClose v-else :size="16" aria-hidden="true" />
-          <span v-if="!navCollapsed">{{ operationMessage("collapseNav") }}</span>
-        </button>
+  <AppSidebarLayout
+    v-if="ready && hasAnyTab"
+    :model-value="activeTab"
+    v-model:collapsed="navCollapsed"
+    :items="navItems"
+    :loading="loading.visible.value"
+    :content-padding="false"
+    persistence-key="object-storage.sidebar"
+    :aria-label="operationMessage('navRailLabel')"
+    data-testid="object-storage-app"
+    @update:model-value="onSelectTab"
+  >
+    <template #toolbar>
+      <div class="os-stage-heading">
+        <strong class="os-stage-title">{{
+          operationMessage(activeTab === "providers" ? "tabProviders" : "tabBuckets")
+        }}</strong>
+        <span class="os-stage-meta">{{ operationMessage("mountHint") }}</span>
       </div>
-    </aside>
+    </template>
 
-    <section
-      id="os-tabpanel"
-      class="os-stage"
-      :role="hasAnyTab ? 'tabpanel' : undefined"
-      :aria-labelledby="hasAnyTab ? `os-nav-${activeTab}` : undefined"
-    >
-      <header v-if="hasAnyTab" class="os-stage-header">
-        <div class="os-stage-heading">
-          <strong class="os-stage-title">{{
-            operationMessage(activeTab === "providers" ? "tabProviders" : "tabBuckets")
-          }}</strong>
-          <span class="os-stage-meta">{{ operationMessage("mountHint") }}</span>
-        </div>
-      </header>
-
-      <div class="os-body">
-        <div v-if="!hasAnyTab && ready" class="os-empty">
-          当前账号没有查看对象存储逻辑桶或存储供应商的权限。
-        </div>
-
-        <div v-else-if="activeTab === 'buckets' && perms.bucketRead" class="os-grid-shell">
-          <BucketGrid>
-            <template #toolbar-actions>
+    <div class="os-body">
+      <div v-if="activeTab === 'buckets' && perms.bucketRead" class="os-grid-shell">
+        <BucketGrid @vue:mounted="reloadCurrentTab(true)">
+          <template #toolbar-actions>
+            <button
+              v-if="perms.bucketCreate"
+              type="button"
+              class="button primary"
+              data-testid="bucket-create"
+              @click="openCreateBucket"
+            >
+              <Plus :size="16" />{{ operationMessage("createBucketBtn") }}
+            </button>
+          </template>
+          <template #toolbar-tools>
+            <form class="os-inline-search" role="search" @submit.prevent="reloadCurrentTab(true)">
+              <Search :size="14" aria-hidden="true" />
+              <input
+                v-model="bucketSearch"
+                type="search"
+                :placeholder="operationMessage('searchBucketsPlaceholder')"
+                :aria-label="operationMessage('searchBucketsAria')"
+                data-testid="bucket-search"
+              />
               <button
-                v-if="perms.bucketCreate"
+                v-if="bucketSearch"
                 type="button"
-                class="button primary"
-                data-testid="bucket-create"
-                @click="openCreateBucket"
+                class="table-row-action"
+                :aria-label="operationMessage('clearSearchAria')"
+                @click="
+                  bucketSearch = '';
+                  reloadCurrentTab(true);
+                "
               >
-                <Plus :size="16" />新建逻辑桶
+                <X :size="14" />
               </button>
-            </template>
-            <template #toolbar-tools>
-              <form class="os-inline-search" role="search" @submit.prevent="reloadCurrentTab(true)">
-                <Search :size="14" aria-hidden="true" />
-                <input
-                  v-model="bucketSearch"
-                  type="search"
-                  placeholder="搜索桶名称、代码或用途…"
-                  aria-label="搜索逻辑桶"
-                  data-testid="bucket-search"
-                />
-                <button
-                  v-if="bucketSearch"
-                  type="button"
-                  class="table-row-action"
-                  aria-label="清空搜索"
-                  @click="
-                    bucketSearch = '';
-                    reloadCurrentTab(true);
-                  "
-                >
-                  <X :size="13" />
-                </button>
-              </form>
-              <button type="button" class="button" @click="reloadCurrentTab(false)">
-                <RefreshCw :size="14" />刷新
-              </button>
-            </template>
-            <template #name="{ row }">
-              <div class="os-cell-primary">
-                <strong>{{ row.name }}</strong>
-                <span class="os-cell-sub">{{ row.key }}</span>
-              </div>
-            </template>
-            <template #description="{ row }">
-              <span class="os-hint">{{ row.description || "—" }}</span>
-            </template>
-            <template #profile="{ row }">
-              <div class="os-cell-primary">
-                <span class="os-mono">{{ row.profileName }}</span>
-                <span v-if="row.provider" class="os-cell-sub">{{ row.provider }}</span>
-              </div>
-            </template>
-            <template #maxFile="{ row }">
-              <span class="os-num">{{ formatBytes(Number(row.maxFileBytes) || 0) }}</span>
-            </template>
-            <template #defaultAccess="{ row }">
-              <span class="os-pill" :class="{ accent: row.defaultAccess === 'all-users-read' }">
-                {{ defaultAccessLabel(row.defaultAccess) }}
-              </span>
-            </template>
-            <template #permissions="{ row }">
-              <span class="os-num">{{ row.permissionCount }} 人</span>
-            </template>
-            <template #backup="{ row }">
-              <span
-                class="os-pill"
-                :class="{ accent: row.allowBackupTarget, muted: !row.allowBackupTarget }"
-              >
-                {{ row.allowBackupTarget ? "允许" : "关闭" }}
-              </span>
-            </template>
-            <template #enabled="{ row }">
-              <EnumTag dictionary="enum.activation-state" :value="row.enabled" />
-            </template>
-            <template #updatedAt="{ row }">
-              <span class="os-num">{{ formatDate(row.updatedAt) }}</span>
-            </template>
-            <template #actions="{ row }">
-              <div class="table-row-actions">
-                <button
-                  type="button"
-                  class="table-row-action"
-                  :data-testid="`bucket-acl-${row.key}`"
-                  @click="openBucketAcl(row)"
-                >
-                  <ShieldCheck :size="13" />权限
-                </button>
-                <button
-                  v-if="perms.bucketEdit"
-                  type="button"
-                  class="table-row-action"
-                  @click="openEditBucket(row)"
-                >
-                  编辑
-                </button>
-                <button
-                  v-if="perms.bucketDelete"
-                  type="button"
-                  class="table-row-action danger"
-                  @click="
-                    deleteTarget = {
-                      kind: 'bucket',
-                      id: row.id,
-                      name: row.name,
-                      version: row.version,
-                    }
-                  "
-                >
-                  删除
-                </button>
-              </div>
-            </template>
-          </BucketGrid>
-        </div>
-
-        <div v-else-if="activeTab === 'providers' && perms.providerRead" class="os-grid-shell">
-          <ProviderGrid>
-            <template #toolbar-actions>
+            </form>
+            <button type="button" class="button" @click="reloadCurrentTab(false)">
+              <RefreshCw :size="14" />{{ operationMessage("refreshBtn") }}
+            </button>
+          </template>
+          <template #name="{ row }">
+            <div class="os-cell-primary">
+              <strong>{{ row.name }}</strong>
+              <span class="os-cell-sub">{{ row.key }}</span>
+            </div>
+          </template>
+          <template #description="{ row }">
+            <span class="os-hint">{{ row.description || "—" }}</span>
+          </template>
+          <template #profile="{ row }">
+            <div class="os-cell-primary">
+              <span class="os-mono">{{ row.profileName }}</span>
+              <span v-if="row.provider" class="os-cell-sub">{{ row.provider }}</span>
+            </div>
+          </template>
+          <template #maxFile="{ row }">
+            <span class="os-num">{{ formatBytes(Number(row.maxFileBytes) || 0) }}</span>
+          </template>
+          <template #defaultAccess="{ row }">
+            <span class="os-pill" :class="{ accent: row.defaultAccess === 'all-users-read' }">
+              {{ defaultAccessLabel(row.defaultAccess) }}
+            </span>
+          </template>
+          <template #permissions="{ row }">
+            <span class="os-num">{{ operationMessage("peopleCount", row.permissionCount) }}</span>
+          </template>
+          <template #backup="{ row }">
+            <span
+              class="os-pill"
+              :class="{ accent: row.allowBackupTarget, muted: !row.allowBackupTarget }"
+            >
+              {{ operationMessage(row.allowBackupTarget ? "backupAllowed" : "backupDisabled") }}
+            </span>
+          </template>
+          <template #enabled="{ row }">
+            <EnumTag dictionary="enum.activation-state" :value="row.enabled" />
+          </template>
+          <template #updatedAt="{ row }">
+            <span class="os-num">{{ formatDate(row.updatedAt) }}</span>
+          </template>
+          <template #actions="{ row }">
+            <div class="table-row-actions">
               <button
-                v-if="perms.providerCreate"
                 type="button"
-                class="button primary"
-                data-testid="provider-create"
-                @click="openCreateProvider"
+                class="table-row-action"
+                :data-testid="`bucket-acl-${row.key}`"
+                @click="openBucketAcl(row)"
               >
-                <Plus :size="16" />新增供应商
+                {{ operationMessage("actionPermissions") }}
               </button>
-            </template>
-            <template #toolbar-tools>
-              <form class="os-inline-search" role="search" @submit.prevent="reloadCurrentTab(true)">
-                <Search :size="14" aria-hidden="true" />
-                <input
-                  v-model="providerSearch"
-                  type="search"
-                  placeholder="搜索供应商名称、代码或物理桶…"
-                  aria-label="搜索存储供应商"
-                  data-testid="provider-search"
-                />
-                <button
-                  v-if="providerSearch"
-                  type="button"
-                  class="table-row-action"
-                  aria-label="清空搜索"
-                  @click="
-                    providerSearch = '';
-                    reloadCurrentTab(true);
-                  "
-                >
-                  <X :size="13" />
-                </button>
-              </form>
-              <button type="button" class="button" @click="reloadCurrentTab(false)">
-                <RefreshCw :size="14" />刷新
+              <button
+                v-if="perms.bucketEdit"
+                type="button"
+                class="table-row-action"
+                @click="openEditBucket(row)"
+              >
+                {{ operationMessage("actionEdit") }}
               </button>
-            </template>
-            <template #name="{ row }">
-              <div class="os-cell-primary">
-                <strong>{{ row.name }}</strong>
-                <span class="os-cell-sub">{{ row.key }}</span>
-              </div>
-            </template>
-            <template #kind="{ row }">
-              <EnumTag dictionary="enum.storage-provider-kind" :value="row.kind" />
-            </template>
-            <template #location="{ row }">
-              <span class="os-mono">{{ providerLocationSummary(row) }}</span>
-            </template>
-            <template #secret="{ row }">
-              <span v-if="row.kind === 'local'" class="os-pill muted">本地免凭据</span>
-              <span v-else-if="row.secretReference" class="os-mono">{{ row.secretReference }}</span>
-              <span v-else class="os-pill muted">未绑定密钥</span>
-            </template>
-            <template #accessMode="{ row }">
-              <EnumTag dictionary="enum.storage-access-mode" :value="row.accessMode" />
-            </template>
-            <template #enabled="{ row }">
-              <EnumTag dictionary="enum.activation-state" :value="row.enabled" />
-            </template>
-            <template #updatedAt="{ row }">
-              <span class="os-num">{{ formatDate(row.updatedAt) }}</span>
-            </template>
-            <template #actions="{ row }">
-              <div class="table-row-actions">
-                <button
-                  v-if="perms.providerTest"
-                  type="button"
-                  class="table-row-action"
-                  :disabled="testingProviderId === row.id || !row.enabled"
-                  @click="handleTestProvider(row)"
-                >
-                  <TestTube2 :size="13" />{{ testingProviderId === row.id ? "测试中" : "测试" }}
-                </button>
-                <button
-                  v-if="perms.providerEdit"
-                  type="button"
-                  class="table-row-action"
-                  @click="openEditProvider(row)"
-                >
-                  编辑
-                </button>
-                <button
-                  v-if="perms.providerDelete"
-                  type="button"
-                  class="table-row-action danger"
-                  @click="
-                    deleteTarget = {
-                      kind: 'provider',
-                      id: row.id,
-                      name: row.name,
-                      version: row.version,
-                    }
-                  "
-                >
-                  删除
-                </button>
-              </div>
-            </template>
-          </ProviderGrid>
-        </div>
+              <button
+                v-if="perms.bucketDelete"
+                type="button"
+                class="table-row-action danger"
+                :disabled="deleteBusy"
+                @click="
+                  promptDelete({
+                    kind: 'bucket',
+                    id: row.id,
+                    name: row.name,
+                    version: row.version,
+                  })
+                "
+              >
+                {{ operationMessage("actionDelete") }}
+              </button>
+            </div>
+          </template>
+        </BucketGrid>
       </div>
-    </section>
+
+      <div v-else-if="activeTab === 'providers' && perms.providerRead" class="os-grid-shell">
+        <ProviderGrid @vue:mounted="reloadCurrentTab(true)">
+          <template #toolbar-actions>
+            <button
+              v-if="perms.providerCreate"
+              type="button"
+              class="button primary"
+              data-testid="provider-create"
+              @click="openCreateProvider"
+            >
+              <Plus :size="16" />{{ operationMessage("createProviderBtn") }}
+            </button>
+          </template>
+          <template #toolbar-tools>
+            <form class="os-inline-search" role="search" @submit.prevent="reloadCurrentTab(true)">
+              <Search :size="14" aria-hidden="true" />
+              <input
+                v-model="providerSearch"
+                type="search"
+                :placeholder="operationMessage('searchProvidersPlaceholder')"
+                :aria-label="operationMessage('searchProvidersAria')"
+                data-testid="provider-search"
+              />
+              <button
+                v-if="providerSearch"
+                type="button"
+                class="table-row-action"
+                :aria-label="operationMessage('clearSearchAria')"
+                @click="
+                  providerSearch = '';
+                  reloadCurrentTab(true);
+                "
+              >
+                <X :size="14" />
+              </button>
+            </form>
+            <button type="button" class="button" @click="reloadCurrentTab(false)">
+              <RefreshCw :size="14" />{{ operationMessage("refreshBtn") }}
+            </button>
+          </template>
+          <template #name="{ row }">
+            <div class="os-cell-primary">
+              <strong>{{ row.name }}</strong>
+              <span class="os-cell-sub">{{ row.key }}</span>
+            </div>
+          </template>
+          <template #kind="{ row }">
+            <EnumTag dictionary="enum.storage-provider-kind" :value="row.kind" />
+          </template>
+          <template #location="{ row }">
+            <span class="os-mono">{{ providerLocationSummary(row) }}</span>
+          </template>
+          <template #secret="{ row }">
+            <span v-if="row.kind === 'local'" class="os-pill muted">{{
+              operationMessage("localNoCredentials")
+            }}</span>
+            <span v-else-if="row.secretReference" class="os-mono">{{ row.secretReference }}</span>
+            <span v-else class="os-pill muted">{{ operationMessage("unboundSecret") }}</span>
+          </template>
+          <template #accessMode="{ row }">
+            <EnumTag dictionary="enum.storage-access-mode" :value="row.accessMode" />
+          </template>
+          <template #enabled="{ row }">
+            <EnumTag dictionary="enum.activation-state" :value="row.enabled" />
+          </template>
+          <template #updatedAt="{ row }">
+            <span class="os-num">{{ formatDate(row.updatedAt) }}</span>
+          </template>
+          <template #actions="{ row }">
+            <div class="table-row-actions">
+              <button
+                v-if="perms.providerTest"
+                type="button"
+                class="table-row-action"
+                :disabled="testingProviderId === row.id || !row.enabled"
+                @click="handleTestProvider(row)"
+              >
+                {{
+                  operationMessage(testingProviderId === row.id ? "actionTesting" : "actionTest")
+                }}
+              </button>
+              <button
+                v-if="perms.providerEdit"
+                type="button"
+                class="table-row-action"
+                @click="openEditProvider(row)"
+              >
+                {{ operationMessage("actionEdit") }}
+              </button>
+              <button
+                v-if="perms.providerDelete"
+                type="button"
+                class="table-row-action danger"
+                :disabled="deleteBusy"
+                @click="
+                  promptDelete({
+                    kind: 'provider',
+                    id: row.id,
+                    name: row.name,
+                    version: row.version,
+                  })
+                "
+              >
+                {{ operationMessage("actionDelete") }}
+              </button>
+            </div>
+          </template>
+        </ProviderGrid>
+      </div>
+    </div>
 
     <BucketEditorModal
       :open="bucketEditorOpen"
       :editing="editingBucket"
       :profiles="profiles"
       :busy="bucketEditorBusy"
-      :error="bucketEditorError"
       @cancel="bucketEditorOpen = false"
       @save-create="handleCreateBucket"
       @save-update="handleUpdateBucket"
@@ -840,6 +767,7 @@ onBeforeUnmount(() => {
       :can-edit="perms.bucketEdit"
       @cancel="aclModalOpen = false"
       @saved="onBucketAclSaved"
+      @error="onModalError"
     />
 
     <ProviderEditorModal
@@ -848,7 +776,6 @@ onBeforeUnmount(() => {
       :secret-records="secretRecords"
       :can-read-secrets="perms.secretRead"
       :busy="providerEditorBusy"
-      :error="providerEditorError"
       @cancel="providerEditorOpen = false"
       @save-create="handleCreateProvider"
       @save-update="handleUpdateProvider"
@@ -862,25 +789,17 @@ onBeforeUnmount(() => {
       :can-read-policy="perms.fileRead"
       :can-edit-policy="perms.fileEdit"
       @close="settingsOpen = false"
-      @notify="notify"
+      @notify-success="onSettingsSuccess"
+      @notify-error="onModalError"
     />
+  </AppSidebarLayout>
 
-    <FormModal
-      class="narrow-modal delete-modal"
-      :open="deleteTarget !== null"
-      :title="deleteTarget?.kind === 'bucket' ? '删除逻辑桶' : '删除存储供应商'"
-      :busy="deleteBusy"
-      :show-reset="false"
-      :maximizable="false"
-      initial-focus="cancel"
-      confirm-text="确认删除"
-      @cancel="deleteTarget = null"
-      @confirm="confirmDelete"
-    >
-      <p style="margin: 0; font-size: 13px">
-        确认删除「<strong>{{ deleteTarget?.name }}</strong
-        >」？该操作不可恢复。
-      </p>
-    </FormModal>
-  </main>
+  <AppSinglePageLayout v-else :loading="loading.visible.value" data-testid="object-storage-app">
+    <EmptyState
+      v-if="ready"
+      icon="lucide:database"
+      :title="operationMessage('noAccessTitle')"
+      :description="operationMessage('noAccessDescription')"
+    />
+  </AppSinglePageLayout>
 </template>

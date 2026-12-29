@@ -1,37 +1,86 @@
 import type { DesktopAuditFilters } from "@harbor/desktop-sdk";
+import { t } from "../i18n";
 
 export const PAGE_SIZE = 20;
 export const MAX_EXPORT_HISTORY = 100;
 
 export const categoryLabels: Record<NonNullable<DesktopAuditFilters["category"]>, string> = {
-  authorization: "授权",
-  login: "登录",
-  operation: "操作",
-  sensitive: "敏感操作",
+  get authorization() {
+    return t("category.authorization");
+  },
+  get login() {
+    return t("category.login");
+  },
+  get operation() {
+    return t("category.operation");
+  },
+  get sensitive() {
+    return t("category.sensitive");
+  },
 };
 
 export const outcomeLabels: Record<NonNullable<DesktopAuditFilters["outcome"]>, string> = {
-  Denied: "已拒绝",
-  Failed: "失败",
-  Succeeded: "成功",
+  get Denied() {
+    return t("outcome.Denied");
+  },
+  get Failed() {
+    return t("outcome.Failed");
+  },
+  get Succeeded() {
+    return t("outcome.Succeeded");
+  },
 };
 
 export const auditFieldLabels = {
-  actorId: "操作人 ID",
-  actorName: "操作人",
-  authorizationDecisionId: "授权决策 ID",
-  category: "类别",
-  changedFields: "变更字段",
-  correlationId: "关联 ID",
-  errorCode: "错误代码",
-  eventId: "事件 ID",
-  initiator: "发起方",
-  occurredAtUtc: "发生时间",
-  operation: "操作",
-  outcome: "结果",
-  reason: "原因",
-  receivedAtUtc: "接收时间",
-  sourceService: "来源服务",
-  targetId: "目标 ID",
-  targetResource: "目标资源",
-} as const;
+  get actorId() {
+    return t("field.actorId");
+  },
+  get actorName() {
+    return t("field.actorName");
+  },
+  get authorizationDecisionId() {
+    return t("field.authorizationDecisionId");
+  },
+  get category() {
+    return t("field.category");
+  },
+  get changedFields() {
+    return t("field.changedFields");
+  },
+  get correlationId() {
+    return t("field.correlationId");
+  },
+  get errorCode() {
+    return t("field.errorCode");
+  },
+  get eventId() {
+    return t("field.eventId");
+  },
+  get initiator() {
+    return t("field.initiator");
+  },
+  get occurredAtUtc() {
+    return t("field.occurredAtUtc");
+  },
+  get operation() {
+    return t("field.operation");
+  },
+  get outcome() {
+    return t("field.outcome");
+  },
+  get reason() {
+    return t("field.reason");
+  },
+  get receivedAtUtc() {
+    return t("field.receivedAtUtc");
+  },
+  get sourceService() {
+    return t("field.sourceService");
+  },
+  get targetId() {
+    return t("field.targetId");
+  },
+  get targetResource() {
+    return t("field.targetResource");
+  },
+};

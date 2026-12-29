@@ -71,6 +71,7 @@ function diffBadgeMeta(kind: "added" | "modified" | "removed"): {
     :show-reset="false"
     :confirm-disabled="!canConfirmApply"
     confirm-text="应用变更"
+    :draft-error="errorMessage"
     @cancel="emit('cancel')"
     @confirm="emit('confirm')"
   >
@@ -79,16 +80,10 @@ function diffBadgeMeta(kind: "added" | "modified" | "removed"): {
         正在对宿主机连接路径执行防自锁死包路径模拟预检…
       </div>
 
-      <div v-else-if="errorMessage" class="hf-alert-banner danger" role="alert">
-        <AlertTriangle :size="16" />
-        <span>{{ errorMessage }}</span>
-      </div>
-
       <template v-else-if="preview">
         <div
           v-if="lockoutBlocked"
-          class="hf-alert-banner danger"
-          role="alert"
+          class="hf-callout-card danger"
           data-testid="lockout-blocked-banner"
         >
           <ShieldAlert :size="18" />
@@ -115,7 +110,7 @@ function diffBadgeMeta(kind: "added" | "modified" | "removed"): {
 
         <div
           v-else-if="preview.valid"
-          class="hf-alert-banner success"
+          class="hf-callout-card success"
           role="status"
           data-testid="preflight-passed-banner"
         >
@@ -129,8 +124,8 @@ function diffBadgeMeta(kind: "added" | "modified" | "removed"): {
           </div>
         </div>
 
-        <div v-else class="hf-alert-banner danger" role="alert">预检未通过，请检查规则条件。</div>
-        <div v-if="preview.warnings.length > 0" class="hf-alert-banner warning" role="status">
+        <div v-else class="hf-callout-card danger">预检未通过，请检查规则条件。</div>
+        <div v-if="preview.warnings.length > 0" class="hf-callout-card warning" role="status">
           <AlertTriangle :size="16" />
           <ul class="hf-bullet-list">
             <li v-for="(warn, idx) in preview.warnings" :key="idx">{{ warn }}</li>

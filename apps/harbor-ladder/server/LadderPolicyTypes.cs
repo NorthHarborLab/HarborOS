@@ -29,10 +29,24 @@ public sealed record LadderRuleSet(
 /// <param name="Servers">默认上游</param>
 /// <param name="Bootstrap">引导与节点解析地址</param>
 /// <param name="Rules">域名选择器</param>
+/// <param name="Options">独立解析和缓存设置</param>
 public sealed record LadderDnsPolicy(
     string[] Servers,
     string[] Bootstrap,
-    LadderDnsRule[] Rules);
+    LadderDnsRule[] Rules,
+    LadderDnsOptions? Options = null);
+
+/// <summary>
+/// 可选的解析策略, 空列表沿用默认解析行为
+/// </summary>
+/// <param name="Direct">直连出站解析服务器</param>
+/// <param name="Nodes">代理节点解析服务器</param>
+/// <param name="Fallback">备用服务器</param>
+/// <param name="Domains">优先使用备用服务器的域名</param>
+/// <param name="Bypass">使用真实地址的域名</param>
+/// <param name="Cache">缓存淘汰算法</param>
+public sealed record LadderDnsOptions(
+    string[] Direct, string[] Nodes, string[] Fallback, string[] Domains, string[] Bypass, string Cache);
 
 /// <summary>
 /// 指定域名与上游的关系
@@ -71,9 +85,11 @@ public sealed record LadderProbe(
 /// </summary>
 /// <param name="Layer">执行层级</param>
 /// <param name="Rule">条件与策略</param>
+/// <param name="Binding">仅应用规则具有独立的回退选项, 其他规则继承全局策略</param>
 public sealed record LadderStep(
     int Layer,
-    LadderRule Rule);
+    LadderRule Rule,
+    LadderAppBinding? Binding = null);
 
 /// <summary>
 /// 单条决策的匹配结果

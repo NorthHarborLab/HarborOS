@@ -146,69 +146,28 @@ export function readHostSemanticPalette(): HostSemanticPalette {
     typeof document !== "undefined" && document.documentElement.dataset.theme === "dark";
   const mode: "light" | "dark" = isDark ? "dark" : "light";
 
-  const surfaceFallback: RgbaTuple = isDark
-    ? { r: 39, g: 39, b: 39, a: 1 }
-    : { r: 255, g: 255, b: 255, a: 1 };
-  const mutedFallback: RgbaTuple = isDark
-    ? { r: 28, g: 28, b: 28, a: 1 }
-    : { r: 249, g: 249, b: 249, a: 1 };
-  const elevatedFallback: RgbaTuple = isDark
-    ? { r: 44, g: 44, b: 44, a: 1 }
-    : { r: 255, g: 255, b: 255, a: 1 };
-  const subtleFallback: RgbaTuple = isDark
-    ? { r: 50, g: 50, b: 50, a: 1 }
-    : { r: 240, g: 240, b: 240, a: 1 };
-  const textFallback: RgbaTuple = isDark
-    ? { r: 230, g: 230, b: 230, a: 1 }
-    : { r: 50, g: 50, b: 50, a: 1 };
-  const textStrongFallback: RgbaTuple = isDark
-    ? { r: 255, g: 255, b: 255, a: 1 }
-    : { r: 27, g: 27, b: 27, a: 1 };
-  const textMutedFallback: RgbaTuple = isDark
-    ? { r: 197, g: 197, b: 197, a: 1 }
-    : { r: 96, g: 96, b: 96, a: 1 };
-  const textSubtleFallback: RgbaTuple = isDark
-    ? { r: 141, g: 141, b: 141, a: 1 }
-    : { r: 138, g: 138, b: 138, a: 1 };
-  const borderFallback: RgbaTuple = isDark
-    ? { r: 255, g: 255, b: 255, a: 0.08 }
-    : { r: 229, g: 229, b: 229, a: 1 };
-  const borderStrongFallback: RgbaTuple = isDark
-    ? { r: 255, g: 255, b: 255, a: 0.14 }
-    : { r: 204, g: 204, b: 204, a: 1 };
-  const accentFallback: RgbaTuple = isDark
-    ? { r: 96, g: 205, b: 255, a: 1 }
-    : { r: 0, g: 103, b: 192, a: 1 };
-  const onAccentFallback: RgbaTuple = isDark
-    ? { r: 0, g: 0, b: 0, a: 1 }
-    : { r: 255, g: 255, b: 255, a: 1 };
-  const dangerFallback: RgbaTuple = isDark
-    ? { r: 255, g: 153, b: 164, a: 1 }
-    : { r: 196, g: 43, b: 28, a: 1 };
-  const successFallback: RgbaTuple = isDark
-    ? { r: 108, g: 203, b: 95, a: 1 }
-    : { r: 15, g: 123, b: 15, a: 1 };
-  const warningFallback: RgbaTuple = isDark
-    ? { r: 252, g: 225, b: 0, a: 1 }
-    : { r: 157, g: 93, b: 0, a: 1 };
-
+  // 离线预览可能没有 DOM, 此时仅提供对比鲜明的默认前景与背景。
+  const ink = isDark ? 255 : 0;
+  const paper = 255 - ink;
+  const surfaceFallback = { r: paper, g: paper, b: paper, a: 1 };
+  const textFallback = { r: ink, g: ink, b: ink, a: 1 };
   return {
     mode,
     surface: resolveTokenViaDom("--surface", surfaceFallback),
-    surfaceMuted: resolveTokenViaDom("--surface-muted", mutedFallback),
-    surfaceElevated: resolveTokenViaDom("--surface-elevated", elevatedFallback),
-    surfaceSubtle: resolveTokenViaDom("--surface-subtle", subtleFallback),
+    surfaceMuted: resolveTokenViaDom("--surface-muted", surfaceFallback),
+    surfaceElevated: resolveTokenViaDom("--surface-elevated", surfaceFallback),
+    surfaceSubtle: resolveTokenViaDom("--surface-subtle", surfaceFallback),
     text: resolveTokenViaDom("--text", textFallback),
-    textStrong: resolveTokenViaDom("--text-strong", textStrongFallback),
-    textMuted: resolveTokenViaDom("--text-muted", textMutedFallback),
-    textSubtle: resolveTokenViaDom("--text-subtle", textSubtleFallback),
-    border: resolveTokenViaDom("--border", borderFallback),
-    borderStrong: resolveTokenViaDom("--border-strong", borderStrongFallback),
-    accent: resolveTokenViaDom("--accent", accentFallback),
-    onAccent: resolveTokenViaDom("--on-accent", onAccentFallback),
-    danger: resolveTokenViaDom("--danger", dangerFallback),
-    success: resolveTokenViaDom("--success", successFallback),
-    warning: resolveTokenViaDom("--warning", warningFallback),
+    textStrong: resolveTokenViaDom("--text-strong", textFallback),
+    textMuted: resolveTokenViaDom("--text-muted", textFallback),
+    textSubtle: resolveTokenViaDom("--text-subtle", textFallback),
+    border: resolveTokenViaDom("--border", textFallback),
+    borderStrong: resolveTokenViaDom("--border-strong", textFallback),
+    accent: resolveTokenViaDom("--accent", textFallback),
+    onAccent: resolveTokenViaDom("--on-accent", surfaceFallback),
+    danger: resolveTokenViaDom("--danger", textFallback),
+    success: resolveTokenViaDom("--success", textFallback),
+    warning: resolveTokenViaDom("--warning", textFallback),
   };
 }
 
@@ -284,75 +243,49 @@ export function buildMonacoThemeData(
   };
 }
 
-// 每行分别对应 Rider Dark、Rider Light 和 VS Code Dark+。
-// 同时覆盖 Monaco 的 Monarch 标记、语义标记及常见 TextMate 作用域。
-const tokenColors = [
-  ["BCBEC4", "080808", "D4D4D4", "identifier variable variable.other local"],
-  ["7A8A82", "758375", "6A9955", "comment"],
+// 以语义色区分 Rider 和 VS Code 语法角色, 同时覆盖 Monarch 和 TextMate 标记。
+const syntaxRoles = [
+  ["text", "text", "identifier variable variable.other local"],
+  ["textMuted", "success", "comment"],
+  ["success", "success", "comment.doc comment.block.documentation comment.line.documentation"],
+  ["success", "warning", "string string.value attribute.value meta.embedded.string"],
+  ["warning", "accent", "keyword storage modifier storage.modifier constant.language"],
+  ["danger", "danger", "keyword.control keyword.flow keyword.control.flow"],
+  ["accent", "success", "number number.hex number.float constant.numeric"],
+  ["accent", "accent", "string.escape constant.character.escape"],
+  ["warning", "warning", "regexp string.regexp regexp.escape"],
   [
-    "6AAB73",
-    "5F826B",
-    "608B4E",
-    "comment.doc comment.block.documentation comment.line.documentation",
-  ],
-  ["6AAB73", "067D17", "CE9178", "string string.value attribute.value meta.embedded.string"],
-  ["CF8E6D", "0033B3", "569CD6", "keyword storage modifier storage.modifier constant.language"],
-  ["C77DBB", "871094", "C586C0", "keyword.control keyword.flow keyword.control.flow"],
-  ["2AACB8", "1750EB", "B5CEA8", "number number.hex number.float constant.numeric"],
-  ["56A8F5", "00627A", "D7BA7D", "string.escape constant.character.escape"],
-  ["B3AE60", "067D17", "D16969", "regexp string.regexp regexp.escape"],
-  [
-    "56B6C2",
-    "00627A",
-    "4EC9B0",
+    "accent",
+    "accent",
     "type type.identifier typeParameter entity.name.type support.type storage.type struct namespace",
   ],
-  ["6FC2B0", "007E76", "4EC9B0", "class entity.name.class entity.name.type.class support.class"],
-  ["69C3C6", "007487", "B8D7A3", "interface entity.name.type.interface entity.name.interface"],
-  ["75BFC4", "00627A", "4EC9B0", "enum entity.name.type.enum entity.name.enum"],
+  ["success", "accent", "class entity.name.class entity.name.type.class support.class"],
+  ["accent", "success", "interface entity.name.type.interface entity.name.interface"],
+  ["accent", "accent", "enum entity.name.type.enum entity.name.enum"],
+  ["accent", "warning", "function entity.name.function support.function variable.function"],
+  ["warning", "warning", "method entity.name.function.method entity.name.method support.method"],
   [
-    "56A8F5",
-    "0066BB",
-    "DCDCAA",
-    "function entity.name.function support.function variable.function",
-  ],
-  [
-    "FFC66D",
-    "0066BB",
-    "DCDCAA",
-    "method entity.name.function.method entity.name.method support.method",
-  ],
-  [
-    "C77DBB",
-    "871094",
-    "9CDCFE",
+    "danger",
+    "accent",
     "property field variable.other.property variable.other.field entity.name.property string.key key",
   ],
-  ["D4D4D4", "30343B", "9CDCFE", "parameter variable.parameter entity.name.parameter"],
+  ["text", "accent", "parameter variable.parameter entity.name.parameter"],
   [
-    "C77DBB",
-    "871094",
-    "4FC1FF",
+    "accent",
+    "accent",
     "constant enumMember variable.other.constant variable.readonly entity.name.constant",
   ],
   [
-    "B3AE60",
-    "9E6500",
-    "DCDCAA",
+    "warning",
+    "warning",
     "decorator annotation entity.name.function.decorator storage.type.annotation",
   ],
-  ["E8BF6A", "0033B3", "569CD6", "tag entity.name.tag delimiter.html"],
+  ["warning", "accent", "tag entity.name.tag delimiter.html"],
+  ["accent", "accent", "attribute.name entity.other.attribute-name support.type.property-name"],
+  ["text", "text", "operator keyword.operator"],
   [
-    "BABABA",
-    "174AD4",
-    "9CDCFE",
-    "attribute.name entity.other.attribute-name support.type.property-name",
-  ],
-  ["BCBEC4", "303030", "D4D4D4", "operator keyword.operator"],
-  [
-    "A1A7B3",
-    "45494A",
-    "D4D4D4",
+    "textMuted",
+    "textMuted",
     "delimiter punctuation delimiter.bracket delimiter.parenthesis delimiter.square delimiter.curly",
   ],
 ] as const;
@@ -362,30 +295,19 @@ function syntaxTheme(
   palette: HostSemanticPalette,
   vscode: boolean,
 ) {
-  const dark = mode === "dark";
+  // 用户可以单独设置编辑器明暗模式。与宿主相反时继承 Monaco 对应模式的前景与背景。
   const data = buildMonacoThemeData(palette);
-  data.base = dark ? "vs-dark" : "vs";
-  const index = vscode ? 2 : dark ? 0 : 1;
-  data.rules = tokenColors.flatMap((row) =>
-    row[3].split(" ").map((token) => ({ token, foreground: row[index] })),
-  );
-  const background = vscode ? "#1E1E1E" : dark ? "#1E1F22" : "#FFFFFF";
-  const foreground = vscode ? "#D4D4D4" : dark ? "#BCBEC4" : "#080808";
-  Object.assign(data.colors, {
-    "editor.background": background,
-    "editor.foreground": foreground,
-    "editorGutter.background": background,
-    "editorCursor.foreground": foreground,
-    "editorLineNumber.foreground": dark ? "#858995" : "#767980",
-    "editorLineNumber.activeForeground": foreground,
-    "editor.selectionBackground": vscode ? "#264F78" : dark ? "#214283" : "#A6D2FF",
-    "editor.inactiveSelectionBackground": dark ? "#3D4655" : "#DCE3EB",
-    "editor.lineHighlightBackground": dark ? "#FFFFFF08" : "#00000008",
-    "editorIndentGuide.background1": dark ? "#393B40" : "#E0E0E0",
-    "editorIndentGuide.activeBackground1": dark ? "#60636A" : "#B0B0B0",
-    "editorBracketMatch.background": dark ? "#45627370" : "#D4E7FF",
-    "editorBracketMatch.border": dark ? "#747A80" : "#9BBADD",
+  data.base = mode === "dark" ? "vs-dark" : "vs";
+  if (mode !== palette.mode) {
+    data.colors = {};
+    return data;
+  }
+  data.rules = syntaxRoles.flatMap(([rider, vs, selectors]) => {
+    const foreground = formatMonacoHex(palette[vscode ? vs : rider], false).slice(1);
+    return selectors.split(" ").map((token) => ({ token, foreground }));
   });
+  data.colors["editorBracketMatch.background"] = formatMonacoHex(withAlpha(palette.accent, 0.2));
+  data.colors["editorBracketMatch.border"] = formatMonacoHex(palette.borderStrong);
   return data;
 }
 

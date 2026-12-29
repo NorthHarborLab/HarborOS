@@ -1,25 +1,41 @@
 <script setup lang="ts">
-import { useNavigationHistory, type DesktopContext } from "@harbor/desktop-sdk";
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import {
+  AppIcon,
+  AppSidebarLayout,
+  EmptyState,
+  FormModal,
+  SearchBox,
+  SquareSwitch,
+  desktopLocale,
+  formatDesktopDateTime,
+  useAppFeedback,
+  useAppLoading,
+  useNavigationHistory,
+  type AppNavItem,
+  type DesktopContext,
+} from "@harbor/desktop-sdk";
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Download,
   Globe,
   HardDrive,
   KeyRound,
-  Package,
-  PackageOpen,
+  LockKeyhole,
+  LockKeyholeOpen,
   Play,
   Plus,
   RefreshCw,
   RotateCcw,
-  Search,
-  ShieldCheck,
   Square,
   Trash2,
   Upload,
 } from "lucide-vue-next";
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import {
   createPackageStoreApi,
   fileToBase64,
@@ -27,12 +43,16 @@ import {
   type HpkgPreflightDto,
   type InstalledAppDto,
   type PackageSourceDto,
-  type StoreCatalogPackageDto,
   type StoreDesktopClient,
 } from "./api";
-import StoreAppIcon from "./components/StoreAppIcon.vue";
-import StoreModal from "./components/StoreModal.vue";
+import { packageChanges, releaseAction, type CatalogEntry } from "./catalog";
+import CatalogIcon from "./components/CatalogIcon.vue";
+import PackageChanges from "./components/PackageChanges.vue";
+import PackageHistory from "./components/PackageHistory.vue";
+import PackageQueue from "./components/PackageQueue.vue";
 import { validatePackageFile } from "./fileValidation";
+import { t } from "./i18n";
+import { useCatalog } from "./useCatalog";
 
 const props = defineProps<{
   client: StoreDesktopClient;
@@ -40,106 +60,86 @@ const props = defineProps<{
 }>();
 
 const api = createPackageStoreApi(props.client);
-
-const locale = ref<string>(props.context.locale ?? "zh-CN");
-const isEn = computed(() => locale.value === "en-US");
-const t = (zh: string, en: string): string => (isEn.value ? en : zh);
+const feedback = useAppFeedback(props.client);
+const loading = useAppLoading({ delayMs: 100, initialLoading: true });
 
 type Tab = "installed" | "catalog" | "sources" | "publishers";
 type InstalledFilter = "all" | "system" | "extension" | "updatable";
 const activeTab = ref<Tab>("installed");
+const sidebarCollapsed = ref(false);
 const installedFilter = ref<InstalledFilter>("all");
-const loading = ref(false);
 const busy = ref(false);
-const error = ref("");
-const notice = ref("");
 const query = ref("");
-const initialFilePath = ref<string>(
-  typeof props.context.params?.filePath === "string" ? props.context.params.filePath : "",
-);
 
-const overview = ref<AppStoreOverviewDto>({
+const overview = shallowRef<AppStoreOverviewDto>({
   installed: [],
   catalog: [],
   publishers: [],
   sources: [],
 });
-const selectedAppId = ref<string | null>(null);
-const tabRefs = new Map<Tab, HTMLButtonElement>();
-function setTabRef(id: Tab, el: unknown): void {
-  if (el instanceof HTMLButtonElement) tabRefs.set(id, el);
-}
 
-const navItems = computed<Array<{ id: Tab; label: string; count: number; icon: typeof Package }>>(
-  () => [
-    {
-      id: "installed",
-      label: t("已安装", "Installed"),
-      count: overview.value.installed.length,
-      icon: Package,
-    },
-    {
-      id: "catalog",
-      label: t("软件仓库", "Catalog"),
-      count: overview.value.catalog.length,
-      icon: Download,
-    },
-    {
-      id: "sources",
-      label: t("包源管理", "Sources"),
-      count: overview.value.sources.length,
-      icon: Globe,
-    },
-    {
-      id: "publishers",
-      label: t("受信任发布者", "Publishers"),
-      count: overview.value.publishers.length,
-      icon: ShieldCheck,
-    },
-  ],
+const {
+  catalog,
+  preferences,
+  preferencesReady,
+  saving,
+  savePreferences,
+  orderedSources,
+  sourcePosition,
+  moveSource,
+  locked,
+  toggleLock,
+  status,
+} = useCatalog(
+  overview,
+  () => props.client.storage,
+  (message) => {
+    void feedback.tip.error(message);
+  },
 );
 
+const queue = ref<InstanceType<typeof PackageQueue>>();
+const reviewing = ref(false);
+const selectedAppId = ref<string | null>(null);
+
+const navItems = computed<readonly AppNavItem[]>(() => [
+  {
+    id: "installed",
+    label: t("installed"),
+    icon: "lucide:package",
+    badge: overview.value.installed.length,
+  },
+  {
+    id: "catalog",
+    label: t("catalog"),
+    icon: "lucide:download",
+    badge: catalog.value.entries.length,
+  },
+  {
+    id: "sources",
+    label: t("sources"),
+    icon: "lucide:globe",
+    badge: overview.value.sources.length,
+  },
+  {
+    id: "publishers",
+    label: t("publishers"),
+    icon: "lucide:shield-check",
+    badge: overview.value.publishers.length,
+  },
+]);
+
 const searchPlaceholder = computed(() => {
-  if (activeTab.value === "sources") {
-    return t("搜索包源名称或地址…", "Search source name or URL…");
-  }
-  if (activeTab.value === "publishers") {
-    return t("搜索发布者名称或公钥指纹…", "Search publisher name or key ID…");
-  }
-  return t("搜索软件名称、ID 或描述…", "Search package name, ID or description…");
+  if (activeTab.value === "sources") return t("searchSources");
+  if (activeTab.value === "publishers") return t("searchPublishers");
+  return t("search");
 });
 
-function selectTab(next: Tab): void {
-  activeTab.value = next;
-  if (selectedAppId.value !== null) selectedAppId.value = null;
-}
-
-function handleTabKeydown(event: KeyboardEvent): void {
-  const order = navItems.value.map((item) => item.id);
-  const currentIdx = order.indexOf(activeTab.value);
-  let targetIdx = currentIdx;
-  switch (event.key) {
-    case "ArrowDown":
-      targetIdx = (currentIdx + 1) % order.length;
-      break;
-    case "ArrowUp":
-      targetIdx = (currentIdx - 1 + order.length) % order.length;
-      break;
-    case "Home":
-      targetIdx = 0;
-      break;
-    case "End":
-      targetIdx = order.length - 1;
-      break;
-    default:
-      return;
+watch(activeTab, () => {
+  if (selectedAppId.value !== null) {
+    selectedAppId.value = null;
   }
-  event.preventDefault();
-  const next = order[targetIdx];
-  if (!next) return;
-  selectTab(next);
-  tabRefs.get(next)?.focus();
-}
+});
 
 const selectedInstalled = computed(() =>
   overview.value.installed.find((a) => a.appId === selectedAppId.value),
@@ -148,58 +148,62 @@ const capabilityDraft = ref<string[]>([]);
 
 // Upload preflight modal
 const uploadOpen = ref(false);
-const uploadFile = ref<File | null>(null);
-const uploadBase64 = ref("");
-const preflight = ref<HpkgPreflightDto | null>(null);
+const fileInput = ref<HTMLInputElement>();
+let uploadSequence = 0;
+let pendingFile: File | undefined;
+const upload = shallowRef<{
+  file: File;
+  base64: string;
+  result: HpkgPreflightDto;
+  expectedUpdatedAtMs: number;
+}>();
+const preflight = computed(() => upload.value?.result);
 const preflightGrants = ref<string[]>([]);
 const autoInstallApt = ref(true);
+const preflightApp = computed(() =>
+  overview.value.installed.find((a) => a.appId === preflight.value?.appId),
+);
+const uploadDecision = computed(() => {
+  const pkg = preflight.value;
+  if (!pkg) return null;
+  return releaseAction(
+    { ...pkg, installedVersion: pkg.installedVersion ?? null },
+    preflightApp.value,
+    locked(pkg.appId),
+    false,
+  );
+});
 
 // Source modal
 const sourceModalOpen = ref(false);
 const editingSourceId = ref<string | undefined>();
-const sourceDraft = ref({ name: "", kind: "http" as "local" | "http", url: "", enabled: true });
+const sourceDraft = ref({
+  name: "",
+  kind: "http" as "local" | "http",
+  url: "",
+  enabled: true,
+  indexKeyId: "",
+});
+const existingPin = computed(
+  () => overview.value.sources.find((src) => src.id === editingSourceId.value)?.indexKeyId,
+);
 
 // Publisher modal
 const publisherModalOpen = ref(false);
 const publisherDraft = ref({ name: "", publicKeyPem: "" });
 
 const canManage = computed(() => true);
+const disabled = computed(
+  () =>
+    busy.value ||
+    loading.isLoading.value ||
+    saving.value ||
+    !canManage.value ||
+    !preferencesReady.value,
+);
 
-function compareVersions(a: string, b: string): number {
-  const split = (v: string) =>
-    v
-      .trim()
-      .replace(/^v/i, "")
-      .split(/[.\-+~]/)
-      .map((part) => (/^\d+$/.test(part) ? Number(part) : part));
-  const pa = split(a);
-  const pb = split(b);
-  const len = Math.max(pa.length, pb.length);
-  for (let i = 0; i < len; i += 1) {
-    const x = pa[i];
-    const y = pb[i];
-    if (x === undefined && y === undefined) return 0;
-    if (x === undefined) return -1;
-    if (y === undefined) return 1;
-    if (typeof x === "number" && typeof y === "number") {
-      if (x !== y) return x - y;
-    } else {
-      const cmp = String(x).localeCompare(String(y));
-      if (cmp !== 0) return cmp;
-    }
-  }
-  return 0;
-}
-
-function availableUpdateFor(item: InstalledAppDto): StoreCatalogPackageDto | undefined {
-  return overview.value.catalog
-    .filter(
-      (pkg) =>
-        pkg.appId === item.appId &&
-        pkg.signatureTrusted &&
-        compareVersions(pkg.version, item.activeVersion) > 0,
-    )
-    .sort((a, b) => compareVersions(b.version, a.version))[0];
+function availableUpdateFor(item: InstalledAppDto): CatalogEntry | undefined {
+  return catalog.value.updates.get(item.appId);
 }
 
 const systemCount = computed(
@@ -229,16 +233,33 @@ const selectedUpdate = computed(() =>
 
 const filteredCatalog = computed(() => {
   const term = query.value.trim().toLowerCase();
-  if (!term) return overview.value.catalog;
-  return overview.value.catalog.filter((p) =>
+  if (!term) return catalog.value.entries;
+  return catalog.value.entries.filter((p) =>
     `${p.name} ${p.appId} ${p.description} ${p.sourceName}`.toLowerCase().includes(term),
   );
 });
 
+const page = ref(1);
+const pageSize = 24;
+const indexBySource = computed(
+  () => new Map(overview.value.sources.map((source) => [source.id, t(status(source))])),
+);
+const pageCount = computed(() => Math.max(1, Math.ceil(filteredCatalog.value.length / pageSize)));
+const visibleCatalog = computed(() =>
+  filteredCatalog.value.slice((page.value - 1) * pageSize, page.value * pageSize),
+);
+
+watch([query, preferences], () => {
+  page.value = 1;
+});
+watch(pageCount, (count) => {
+  page.value = Math.min(page.value, count);
+});
+
 const filteredSources = computed(() => {
   const term = query.value.trim().toLowerCase();
-  if (!term) return overview.value.sources;
-  return overview.value.sources.filter((s) =>
+  if (!term) return orderedSources.value;
+  return orderedSources.value.filter((s) =>
     `${s.name} ${s.kind} ${s.url}`.toLowerCase().includes(term),
   );
 });
@@ -251,7 +272,7 @@ const filteredPublishers = computed(() => {
   );
 });
 
-watch([uploadOpen, sourceModalOpen, publisherModalOpen, busy], (vals) => {
+watch([uploadOpen, sourceModalOpen, publisherModalOpen, busy, reviewing, saving], (vals) => {
   void props.client.window.setDirty(vals.some(Boolean));
 });
 
@@ -260,44 +281,32 @@ function selectInstalled(item: InstalledAppDto) {
   capabilityDraft.value = [...item.grantedCapabilities];
 }
 
-async function confirmAction(title: string, content: string): Promise<boolean> {
+async function load(): Promise<boolean> {
   try {
-    return await props.client.message.question({ title, content });
-  } catch {
-    return window.confirm(content);
-  }
-}
-
-async function load() {
-  loading.value = true;
-  error.value = "";
-  try {
-    overview.value = await api.overview();
-    if (selectedAppId.value) {
-      const updated = overview.value.installed.find((a) => a.appId === selectedAppId.value);
-      if (updated) capabilityDraft.value = [...updated.grantedCapabilities];
-      else selectedAppId.value = null;
-    }
+    await loading.withLoading(async () => {
+      overview.value = await api.overview();
+      if (selectedAppId.value) {
+        const updated = overview.value.installed.find((a) => a.appId === selectedAppId.value);
+        if (updated) capabilityDraft.value = [...updated.grantedCapabilities];
+        else selectedAppId.value = null;
+      }
+    }, t("loadingStore"));
+    return true;
   } catch (err) {
-    error.value =
-      err instanceof Error ? err.message : t("无法读取软件中心数据", "Failed to load store data");
+    await feedback.notifyError(err, t("loadOverviewFailed"));
+    return false;
   } finally {
-    loading.value = false;
+    loading.reset();
   }
 }
 
 async function ensureSudo(): Promise<boolean> {
   try {
-    const next = await props.client.sudo.requestElevation(
-      t("软件中心安装与系统依赖管理", "Software Center package & APT dependency management"),
-    );
+    const next = await props.client.sudo.requestElevation(t("sudoReason"));
     return next.elevated;
   } catch (err) {
     if ((err as { code?: string })?.code !== "USER_CANCELLED") {
-      error.value =
-        err instanceof Error
-          ? err.message
-          : t("Sudo 提权验证未通过", "Sudo elevation verification failed");
+      await feedback.notifyError(err, t("sudoFailed"));
     }
     return false;
   }
@@ -310,42 +319,60 @@ async function runAction(
 ) {
   if (busy.value) return;
   busy.value = true;
-  error.value = "";
-  notice.value = "";
   try {
     await action();
-    notice.value = successMessage;
+    await feedback.tip.success(successMessage);
     await load();
     if (refreshCatalog) {
       void props.client.dataLinks.publish("desktop.packages").catch(() => undefined);
     }
   } catch (err) {
-    error.value = err instanceof Error ? err.message : t("操作失败", "Operation failed");
+    await feedback.notifyError(err, t("operationFailed"));
   } finally {
     busy.value = false;
   }
 }
 
+function resetUpload(clearInput = true) {
+  if (clearInput && fileInput.value) fileInput.value.value = "";
+  uploadSequence++;
+  pendingFile = undefined;
+  upload.value = undefined;
+  preflightGrants.value = [];
+  autoInstallApt.value = true;
+}
+
+function closeUpload() {
+  resetUpload();
+  uploadOpen.value = false;
+}
+
 async function onFileSelected(event: Event) {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
+  resetUpload(false);
   if (!file) return;
-  const invalid = validatePackageFile(file, locale.value);
+  const invalid = validatePackageFile(file, desktopLocale.value);
   if (invalid) {
-    error.value = invalid;
+    await feedback.tip.error(invalid);
     return;
   }
-  error.value = "";
-  uploadFile.value = file;
-  preflight.value = null;
+  const sequence = uploadSequence;
+  pendingFile = file;
+  const current = () => uploadOpen.value && sequence === uploadSequence && pendingFile === file;
   try {
-    const b64 = await fileToBase64(file);
-    uploadBase64.value = b64;
-    const result = await api.preflight(b64);
-    preflight.value = result;
-    preflightGrants.value = [...result.capabilities];
+    const base64 = await fileToBase64(file);
+    if (!current()) return;
+    const result = await api.preflight(base64);
+    if (!current()) return;
+    const app = overview.value.installed.find((item) => item.appId === result.appId);
+    preflightGrants.value = packageChanges(result, app).grants;
+    upload.value = { file, base64, result, expectedUpdatedAtMs: app?.updatedAtMs ?? 0 };
+    pendingFile = undefined;
   } catch (err) {
-    error.value = err instanceof Error ? err.message : t("软件包预检失败", "Preflight failed");
+    if (!current()) return;
+    resetUpload();
+    await feedback.notifyError(err, t("preflightFailed"));
   }
 }
 
@@ -354,43 +381,46 @@ function toggleGrant(list: string[], cap: string): string[] {
 }
 
 async function confirmUploadInstall() {
-  if (!uploadFile.value || !preflight.value || !uploadBase64.value) return;
-  if (!(await ensureSudo())) return;
+  const candidate = upload.value;
+  const action = uploadDecision.value?.action;
+  if (disabled.value || !candidate?.result.signatureTrusted || !action) return;
+  const input = {
+    fileName: candidate.file.name,
+    contentBase64: candidate.base64,
+    grantedCapabilities: [...preflightGrants.value],
+    autoInstallAptDependencies: autoInstallApt.value,
+    allowDowngrade: action === "downgrade",
+    expectedUpdatedAtMs: candidate.expectedUpdatedAtMs,
+  };
+  if (
+    !(await ensureSudo()) ||
+    disabled.value ||
+    upload.value !== candidate ||
+    uploadDecision.value?.action !== action
+  ) {
+    return;
+  }
   await runAction(
     async () => {
-      await api.installUpload({
-        fileName: uploadFile.value!.name,
-        contentBase64: uploadBase64.value,
-        grantedCapabilities: preflightGrants.value,
-        autoInstallAptDependencies: autoInstallApt.value,
-      });
-      uploadOpen.value = false;
-      uploadFile.value = null;
-      uploadBase64.value = "";
-      preflight.value = null;
+      await api.installUpload(input);
+      closeUpload();
       activeTab.value = "installed";
     },
-    t("软件包已验签安装并同步到桌面", "Package verified, installed and synced to desktop"),
+    t("uploadInstalledToast"),
     true,
   );
 }
 
-async function installFromCatalog(pkg: StoreCatalogPackageDto) {
-  if (!(await ensureSudo())) return;
-  await runAction(
-    async () => {
-      await api.installSource({
-        sourceId: pkg.sourceId,
-        appId: pkg.appId,
-        version: pkg.version,
-        grantedCapabilities: [...pkg.capabilities],
-        autoInstallAptDependencies: true,
-      });
-      activeTab.value = "installed";
-    },
-    t(`已安装 ${pkg.name} (${pkg.version})`, `Installed ${pkg.name} (${pkg.version})`),
-    true,
-  );
+function installFromCatalog(pkg: CatalogEntry) {
+  if (!disabled.value) queue.value?.review([pkg]);
+}
+
+async function refreshAfterInstall(changed: boolean) {
+  const loaded = await load();
+  if (changed) {
+    void props.client.dataLinks.publish("desktop.packages").catch(() => undefined);
+  }
+  return loaded;
 }
 
 async function toggleEnabled(item: InstalledAppDto) {
@@ -403,7 +433,7 @@ async function toggleEnabled(item: InstalledAppDto) {
         grantedCapabilities: item.grantedCapabilities,
       });
     },
-    `${item.name} ${next ? t("已启用", "enabled") : t("已停用", "disabled")}`,
+    t(next ? "appEnabledToast" : "appDisabledToast", { name: item.name }),
     true,
   );
 }
@@ -417,114 +447,120 @@ async function saveCapabilities(item: InstalledAppDto) {
         grantedCapabilities: capabilityDraft.value,
       });
     },
-    t(`已更新 ${item.name} 的系统能力授权`, `Updated capabilities for ${item.name}`),
+    t("capabilitiesUpdatedToast", { name: item.name }),
     false,
   );
 }
 
 async function controlRuntime(item: InstalledAppDto, action: "wake" | "stop" | "restart") {
-  const label =
+  const toastKey =
     action === "wake"
-      ? t("唤醒", "started")
+      ? "runtimeStartedToast"
       : action === "stop"
-        ? t("停止", "stopped")
-        : t("重启", "restarted");
+        ? "runtimeStoppedToast"
+        : "runtimeRestartedToast";
   await runAction(
     async () => {
       await api.controlRuntime(item.appId, action);
     },
-    t(`${item.name} 后端进程已${label}`, `${item.name} backend ${label}`),
+    t(toastKey, { name: item.name }),
     false,
   );
 }
 
 async function uninstall(item: InstalledAppDto) {
   if (!item.canUninstall) return;
-  const ok = await confirmAction(
-    t("卸载软件包", "Uninstall Package"),
-    t(
-      `确定卸载「${item.name}」吗？其小组件、文件关联与个人桌面缓存将被一并清理。`,
-      `Uninstall "${item.name}"? Its widgets, file handlers and personal desktop cache will be removed.`,
-    ),
-  );
+  const ok = await feedback.message.question({
+    title: t("uninstallTitle"),
+    content: t("uninstallConfirm", { name: item.name }),
+  });
   if (!ok || !(await ensureSudo())) return;
   await runAction(
     async () => {
       await api.uninstall(item.appId);
       selectedAppId.value = null;
     },
-    t(`${item.name} 已卸载`, `${item.name} uninstalled`),
+    t("uninstalledToast", { name: item.name }),
     true,
   );
 }
 
 async function rollbackFactory(item: InstalledAppDto) {
-  const ok = await confirmAction(
-    t("回退系统基线版本", "Rollback to Factory Version"),
-    t(
-      `确定将「${item.name}」回退至系统出厂基线 v${item.factoryVersion} 吗？桌面存储与用户授权将保留。`,
-      `Roll back "${item.name}" to factory baseline v${item.factoryVersion}? Desktop storage and user grants are preserved.`,
-    ),
-  );
+  const version = item.factoryVersion ?? item.activeVersion;
+  const ok = await feedback.message.question({
+    title: t("rollbackTitle"),
+    content: t("rollbackConfirm", { name: item.name, version }),
+  });
   if (!ok || !(await ensureSudo())) return;
   await runAction(
     async () => {
       await api.rollbackFactory(item.appId);
     },
-    t(
-      `${item.name} 已回退至出厂基线 v${item.factoryVersion}`,
-      `${item.name} rolled back to v${item.factoryVersion}`,
-    ),
+    t("rolledBackToast", { name: item.name, version }),
     true,
   );
 }
 
 function openNewSource() {
   editingSourceId.value = undefined;
-  sourceDraft.value = { name: "", kind: "http", url: "https://", enabled: true };
+  sourceDraft.value = { name: "", kind: "http", url: "", enabled: true, indexKeyId: "" };
   sourceModalOpen.value = true;
 }
 
 function openEditSource(src: PackageSourceDto) {
   editingSourceId.value = src.id;
-  sourceDraft.value = { name: src.name, kind: src.kind, url: src.url, enabled: src.enabled };
+  sourceDraft.value = {
+    name: src.name,
+    kind: src.kind,
+    url: src.url,
+    enabled: src.enabled,
+    indexKeyId: src.indexKeyId ?? "",
+  };
   sourceModalOpen.value = true;
 }
 
+async function syncSource(id: string, justSaved = false) {
+  try {
+    await api.refreshSource(id);
+  } catch {
+    await load();
+    throw new Error(t(justSaved ? "savedSyncFailed" : "syncFailed"));
+  }
+}
+
 async function submitSource() {
-  if (!(await ensureSudo())) return;
+  if (!canManage.value || !(await ensureSudo())) return;
+  const draft = {
+    ...sourceDraft.value,
+    indexKeyId: sourceDraft.value.indexKeyId || undefined,
+  };
   await runAction(
     async () => {
-      await api.saveSource(sourceDraft.value, editingSourceId.value);
+      const saved = await api.saveSource(draft, editingSourceId.value);
       sourceModalOpen.value = false;
+      query.value = "";
+      if (saved.enabled) await syncSource(saved.id, true);
     },
-    t("软件源已保存", "Package source saved"),
-    false,
+    t(draft.enabled ? "synced" : "saved"),
   );
 }
 
 async function refreshSource(src: PackageSourceDto) {
-  if (!(await ensureSudo())) return;
-  await runAction(
-    async () => {
-      await api.refreshSource(src.id);
-    },
-    t(`已刷新包源「${src.name}」`, `Refreshed source "${src.name}"`),
-    false,
-  );
+  if (!canManage.value || !(await ensureSudo())) return;
+  await runAction(() => syncSource(src.id), t("synced"));
 }
 
 async function deleteSource(src: PackageSourceDto) {
-  const ok = await confirmAction(
-    t("删除软件源", "Delete Source"),
-    t(`确定删除包源「${src.name}」吗？`, `Delete package source "${src.name}"?`),
-  );
+  const ok = await feedback.message.question({
+    title: t("deleteSourceTitle"),
+    content: t("deleteSourceConfirm", { name: src.name }),
+  });
   if (!ok || !(await ensureSudo())) return;
   await runAction(
     async () => {
       await api.deleteSource(src.id);
     },
-    t("软件源已删除", "Package source deleted"),
+    t("sourceDeletedToast"),
     false,
   );
 }
@@ -537,22 +573,22 @@ async function submitPublisher() {
       publisherModalOpen.value = false;
       publisherDraft.value = { name: "", publicKeyPem: "" };
     },
-    t("已信任发布者公钥", "Publisher key trusted"),
+    t("publisherTrustedToast"),
     false,
   );
 }
 
 async function removePublisher(keyId: string, name: string) {
-  const ok = await confirmAction(
-    t("移除发布者", "Remove Publisher"),
-    t(`确定移除发布者「${name}」的信任吗？`, `Remove trust for publisher "${name}"?`),
-  );
+  const ok = await feedback.message.question({
+    title: t("removePublisherTitle"),
+    content: t("removePublisherConfirm", { name }),
+  });
   if (!ok || !(await ensureSudo())) return;
   await runAction(
     async () => {
       await api.deletePublisher(keyId);
     },
-    t("已移除发布者公钥", "Publisher key removed"),
+    t("publisherRemovedToast"),
     false,
   );
 }
@@ -563,21 +599,26 @@ function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
 }
 
-const stopLocale = props.client.locale.subscribe((next) => {
-  locale.value = next;
-});
+function notifySideloadFile(filePath: unknown) {
+  if (typeof filePath === "string" && filePath.trim()) {
+    void feedback.tip.info(t("fromHarborFileToast", { path: filePath }));
+  }
+}
+
 const stopIntent = props.client.intents.onReceive((envelope) => {
   if (envelope.intent === "sideload-hpkg") {
     uploadOpen.value = true;
-    if (
-      envelope.payload &&
-      typeof envelope.payload === "object" &&
-      "filePath" in envelope.payload &&
-      typeof (envelope.payload as { filePath?: unknown }).filePath === "string"
-    ) {
-      initialFilePath.value = (envelope.payload as { filePath: string }).filePath;
+    if (envelope.payload && typeof envelope.payload === "object" && "filePath" in envelope.payload) {
+      notifySideloadFile((envelope.payload as { filePath?: unknown }).filePath);
     }
   }
+});
+
+const stopWindowOpened = props.client.onWindowOpened((params) => {
+  if (params?.intent === "sideload-hpkg") {
+    uploadOpen.value = true;
+  }
+  notifySideloadFile(params?.filePath);
 });
 
 const navHistory = useNavigationHistory<{ tab: Tab; selectedAppId: string | null }>({
@@ -592,7 +633,7 @@ const navHistory = useNavigationHistory<{ tab: Tab; selectedAppId: string | null
 const stopNavigation = props.client.navigation.onNavigate((event) => {
   if (event.direction === "back") {
     if (uploadOpen.value) {
-      uploadOpen.value = false;
+      closeUpload();
       return;
     }
     if (sourceModalOpen.value) {
@@ -612,110 +653,102 @@ onMounted(() => {
   if (props.context.params?.intent === "sideload-hpkg") {
     uploadOpen.value = true;
   }
+  notifySideloadFile(props.context.params?.filePath);
   void load();
 });
 
 onBeforeUnmount(() => {
-  stopLocale();
   stopIntent();
+  stopWindowOpened();
   stopNavigation();
 });
 </script>
 
 <template>
   <main class="store-shell" data-testid="package-manager">
-    <aside class="store-sidebar">
-      <nav
-        class="store-nav-list"
-        role="tablist"
-        aria-orientation="vertical"
-        :aria-label="t('软件中心导航', 'Software Center navigation')"
-        @keydown="handleTabKeydown"
-      >
-        <button
-          v-for="item in navItems"
-          :key="item.id"
-          :ref="(el) => setTabRef(item.id, el)"
-          :id="`store-tab-${item.id}`"
-          :data-testid="`store-tab-${item.id}`"
-          type="button"
-          role="tab"
-          class="store-nav-item"
-          :class="{ active: activeTab === item.id }"
-          :aria-selected="activeTab === item.id"
-          :aria-controls="`store-panel-${item.id}`"
-          :tabindex="activeTab === item.id ? 0 : -1"
-          @click="selectTab(item.id)"
-        >
-          <span class="store-nav-indicator" aria-hidden="true" />
-          <component :is="item.icon" :size="16" :stroke-width="1.8" aria-hidden="true" />
-          <span class="store-nav-label">{{ item.label }}</span>
-          <strong class="store-nav-count">{{ item.count }}</strong>
-        </button>
-      </nav>
-    </aside>
-
-    <div class="store-stage">
-      <header class="store-toolbar">
-        <div class="store-search">
-          <Search :size="14" />
-          <input
-            v-model="query"
-            :placeholder="searchPlaceholder"
-            :aria-label="t('搜索软件', 'Search packages')"
-          />
-        </div>
+    <AppSidebarLayout
+      v-model="activeTab"
+      v-model:collapsed="sidebarCollapsed"
+      :items="navItems"
+      :loading="loading.visible.value"
+      :loading-text="loading.text.value"
+      :aria-label="t('navigation')"
+      :content-padding="false"
+      persistence-key="harbor-store.sidebar"
+    >
+      <template #toolbar>
+        <SearchBox
+          v-model="query"
+          class="store-search-box"
+          :placeholder="searchPlaceholder"
+          :aria-label="searchPlaceholder"
+        />
         <div class="store-toolbar-actions">
-          <button type="button" class="button" :disabled="loading" @click="load">
-            <RefreshCw :size="14" />{{ t("刷新", "Refresh") }}
+          <button
+            type="button"
+            class="button"
+            :disabled="loading.isLoading.value || busy"
+            @click="load"
+          >
+            <RefreshCw :size="14" />{{ t("refresh") }}
           </button>
           <button
             v-if="canManage && activeTab === 'sources'"
             type="button"
             class="button primary"
+            :disabled="busy"
             @click="openNewSource"
           >
-            <Plus :size="14" />{{ t("添加包源", "Add source") }}
+            <Plus :size="14" />{{ t("add") }}
           </button>
           <button
             v-if="canManage && activeTab === 'publishers'"
             type="button"
             class="button primary"
+            :disabled="busy"
             @click="publisherModalOpen = true"
           >
-            <KeyRound :size="14" />{{ t("信任公钥", "Trust key") }}
+            <KeyRound :size="14" />{{ t("trustKeyBtn") }}
           </button>
-          <button v-if="canManage" type="button" class="button primary" @click="uploadOpen = true">
-            <Upload :size="14" />{{ t("本地安装 .hpkg", "Install .hpkg") }}
+          <button
+            v-if="canManage"
+            type="button"
+            class="button primary"
+            :disabled="disabled"
+            @click="uploadOpen = true"
+          >
+            <Upload :size="14" />{{ t("upload") }}
           </button>
         </div>
-      </header>
+      </template>
 
-      <p v-if="error" class="store-banner error" role="alert">{{ error }}</p>
-      <p v-else-if="notice" class="store-banner ok" role="status">{{ notice }}</p>
-      <p v-if="initialFilePath" class="store-banner info">
-        {{
-          t(
-            `来自 Harbor File 的软件包：${initialFilePath}（请在本地安装弹窗中选择上传）`,
-            `Package from Harbor File: ${initialFilePath} (choose it in the installer dialog)`,
-          )
-        }}
-      </p>
+      <PackageQueue
+        ref="queue"
+        v-model:busy="busy"
+        v-model:reviewing="reviewing"
+        :api="api"
+        :client="client"
+        :overview="overview"
+        :can-manage="canManage && preferencesReady"
+        :account-id="context.accountId"
+        :authorize="ensureSudo"
+        :refresh="refreshAfterInstall"
+        :format-size="formatSize"
+        :history="catalog.history"
+      />
 
-      <section
-        v-if="activeTab === 'installed'"
-        id="store-panel-installed"
-        role="tabpanel"
-        aria-labelledby="store-tab-installed"
-        class="store-body"
-      >
+      <section v-if="activeTab === 'installed'" id="store-panel-installed" class="store-body">
         <div v-if="selectedInstalled" class="store-detail">
           <div class="detail-head">
             <button type="button" class="button" @click="selectedAppId = null">
-              ← {{ t("返回列表", "Back") }}
+              {{ t("backToList") }}
             </button>
             <div class="detail-title">
-              <StoreAppIcon :name="selectedInstalled.icon" :size="30" />
+              <AppIcon
+                :app-id="selectedInstalled.appId"
+                :name="selectedInstalled.icon"
+                :size="28"
+              />
               <div>
                 <strong>{{ selectedInstalled.name }}</strong>
                 <small>{{ selectedInstalled.appId }} · v{{ selectedInstalled.activeVersion }}</small>
@@ -726,11 +759,11 @@ onBeforeUnmount(() => {
                 v-if="selectedUpdate && canManage"
                 type="button"
                 class="button primary"
-                :disabled="busy"
+                :disabled="disabled"
                 @click="installFromCatalog(selectedUpdate)"
               >
                 <Download :size="14" />{{
-                  t(`更新至 v${selectedUpdate.version}`, `Update to v${selectedUpdate.version}`)
+                  t("updateToVersion", { version: selectedUpdate.version })
                 }}
               </button>
               <button
@@ -742,14 +775,11 @@ onBeforeUnmount(() => {
                 "
                 type="button"
                 class="button"
-                :disabled="busy"
+                :disabled="disabled || locked(selectedInstalled.appId)"
                 @click="rollbackFactory(selectedInstalled)"
               >
                 <RotateCcw :size="14" />{{
-                  t(
-                    `回退基线 (v${selectedInstalled.factoryVersion})`,
-                    `Rollback (v${selectedInstalled.factoryVersion})`,
-                  )
+                  t("rollbackBaselineBtn", { version: selectedInstalled.factoryVersion })
                 }}
               </button>
               <button
@@ -758,7 +788,7 @@ onBeforeUnmount(() => {
                 :disabled="busy"
                 @click="toggleEnabled(selectedInstalled)"
               >
-                {{ selectedInstalled.enabled ? t("停用", "Disable") : t("启用", "Enable") }}
+                {{ t(selectedInstalled.enabled ? "disableAction" : "enableAction") }}
               </button>
               <button
                 v-if="selectedInstalled.canUninstall"
@@ -767,32 +797,65 @@ onBeforeUnmount(() => {
                 :disabled="busy"
                 @click="uninstall(selectedInstalled)"
               >
-                <Trash2 :size="14" />{{ t("卸载", "Uninstall") }}
+                <Trash2 :size="14" />{{ t("uninstallAction") }}
               </button>
               <span v-else class="pill system protected-tag">
-                {{ t("系统基础软件（不可卸载）", "System package (protected)") }}
+                {{ t("protectedSystemTag") }}
               </span>
             </div>
           </div>
+
           <p class="detail-desc">{{ selectedInstalled.description }}</p>
+
+          <div class="release-actions">
+            <button
+              v-if="canManage"
+              type="button"
+              class="button"
+              :title="t('lockHelp')"
+              :disabled="disabled"
+              @click="toggleLock(selectedInstalled.appId)"
+            >
+              <LockKeyholeOpen v-if="locked(selectedInstalled.appId)" :size="14" />
+              <LockKeyhole v-else :size="14" />
+              {{ t(locked(selectedInstalled.appId) ? "unlock" : "lock") }}
+            </button>
+            <span v-if="selectedUpdate">
+              {{ t("recommended") }} · {{ selectedUpdate.sourceName }} ·
+              {{
+                selectedUpdate.priority
+                  ? t("priority") + " " + selectedUpdate.priority
+                  : t("highest")
+              }}
+              · {{ t(preferences.includeTesting ? "testing" : "stable") }}
+            </span>
+          </div>
+
+          <PackageHistory
+            :releases="catalog.history(selectedInstalled.appId)"
+            :disabled="disabled"
+            @review="installFromCatalog"
+          />
 
           <div class="detail-grid">
             <section class="panel">
-              <h3>{{ t("运行状态", "Runtime") }}</h3>
+              <h3>{{ t("runtimeSectionTitle") }}</h3>
               <dl class="kv">
-                <dt>{{ t("类型", "Type") }}</dt>
+                <dt>{{ t("kind") }}</dt>
                 <dd>
                   {{
-                    selectedInstalled.isSystemPackage
-                      ? selectedInstalled.hasBackend
-                        ? t("系统基础软件 (含后端)", "System (full-stack)")
-                        : t("系统基础软件 (T0)", "System (T0)")
-                      : selectedInstalled.hasBackend
-                        ? t("扩展全栈软件 (前后端)", "Extension (full-stack)")
-                        : t("扩展纯前端沙箱", "Extension (web only)")
+                    t(
+                      selectedInstalled.isSystemPackage
+                        ? selectedInstalled.hasBackend
+                          ? "typeSystemFullstack"
+                          : "typeSystemT0"
+                        : selectedInstalled.hasBackend
+                          ? "typeExtFullstack"
+                          : "typeExtWebOnly",
+                    )
                   }}
                 </dd>
-                <dt>{{ t("状态", "State") }}</dt>
+                <dt>{{ t("status") }}</dt>
                 <dd>
                   {{ selectedInstalled.runtimeState
                   }}<template v-if="selectedInstalled.pid">
@@ -800,16 +863,22 @@ onBeforeUnmount(() => {
                   >
                 </dd>
                 <template v-if="selectedInstalled.factoryVersion">
-                  <dt>{{ t("出厂基线", "Factory") }}</dt>
+                  <dt>{{ t("factoryBaselineLabel") }}</dt>
                   <dd>v{{ selectedInstalled.factoryVersion }}</dd>
                 </template>
-                <dt>{{ t("发布者", "Publisher") }}</dt>
+                <dt>{{ t("publisher") }}</dt>
                 <dd>
                   {{ selectedInstalled.publisherName }} ({{ selectedInstalled.publisherKeyId }})
                 </dd>
                 <template v-if="selectedInstalled.hasBackend">
-                  <dt>{{ t("休眠超时", "Idle timeout") }}</dt>
-                  <dd>{{ selectedInstalled.idleTimeoutSeconds }} s</dd>
+                  <dt>{{ t("idleTimeoutLabel") }}</dt>
+                  <dd>
+                    {{
+                      t("idleTimeoutSecondsValue", {
+                        seconds: selectedInstalled.idleTimeoutSeconds,
+                      })
+                    }}
+                  </dd>
                 </template>
               </dl>
               <div v-if="selectedInstalled.hasBackend" class="runtime-buttons">
@@ -819,7 +888,7 @@ onBeforeUnmount(() => {
                   :disabled="busy"
                   @click="controlRuntime(selectedInstalled, 'wake')"
                 >
-                  <Play :size="14" />{{ t("唤醒", "Wake") }}
+                  <Play :size="14" />{{ t("wakeAction") }}
                 </button>
                 <button
                   type="button"
@@ -827,7 +896,7 @@ onBeforeUnmount(() => {
                   :disabled="busy"
                   @click="controlRuntime(selectedInstalled, 'restart')"
                 >
-                  <RotateCcw :size="14" />{{ t("重启", "Restart") }}
+                  <RotateCcw :size="14" />{{ t("restartAction") }}
                 </button>
                 <button
                   type="button"
@@ -835,15 +904,15 @@ onBeforeUnmount(() => {
                   :disabled="busy"
                   @click="controlRuntime(selectedInstalled, 'stop')"
                 >
-                  <Square :size="14" />{{ t("停止", "Stop") }}
+                  <Square :size="14" />{{ t("stopAction") }}
                 </button>
               </div>
             </section>
 
             <section class="panel">
-              <h3>{{ t("系统 SDK 能力授权", "System SDK Capabilities") }}</h3>
+              <h3>{{ t("capabilitiesSectionTitle") }}</h3>
               <div v-if="!selectedInstalled.requestedCapabilities.length" class="muted">
-                {{ t("未申请系统敏感能力", "No sensitive capabilities requested") }}
+                {{ t("noSensitiveCapabilities") }}
               </div>
               <label
                 v-for="cap in selectedInstalled.requestedCapabilities"
@@ -864,31 +933,31 @@ onBeforeUnmount(() => {
                 :disabled="busy"
                 @click="saveCapabilities(selectedInstalled)"
               >
-                {{ t("保存能力开关", "Save grants") }}
+                {{ t("saveCapabilityGrants") }}
               </button>
             </section>
 
             <section class="panel panel-wide">
-              <h3>{{ t("宿主机 APT 依赖", "Host APT Dependencies") }}</h3>
+              <h3>{{ t("aptDependenciesSectionTitle") }}</h3>
               <div v-if="!selectedInstalled.aptDependencies.length" class="muted">
-                {{ t("无外部 APT 系统包依赖", "No external APT dependencies") }}
+                {{ t("noExternalAptDeps") }}
               </div>
               <table v-else class="mini-table">
                 <thead>
                   <tr>
-                    <th>{{ t("软件包", "Package") }}</th>
-                    <th>{{ t("最低版本", "Min version") }}</th>
-                    <th>{{ t("当前版本", "Installed") }}</th>
-                    <th>{{ t("状态", "Status") }}</th>
+                    <th>{{ t("colPackage") }}</th>
+                    <th>{{ t("colMinVersion") }}</th>
+                    <th>{{ t("colInstalledVersion") }}</th>
+                    <th>{{ t("status") }}</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr v-for="dep in selectedInstalled.aptDependencies" :key="dep.package">
                     <td>{{ dep.package }}</td>
-                    <td>{{ dep.minVersion || t("任意", "Any") }}</td>
-                    <td>{{ dep.installedVersion || t("未安装", "Missing") }}</td>
+                    <td>{{ dep.minVersion || t("anyShort") }}</td>
+                    <td>{{ dep.installedVersion || t("notInstalled") }}</td>
                     <td :class="dep.satisfied ? 'ok-text' : 'warn-text'">
-                      {{ dep.satisfied ? t("已满足", "Satisfied") : t("缺失/过旧", "Missing/Old") }}
+                      {{ t(dep.satisfied ? "depSatisfied" : "depMissingOrOld") }}
                     </td>
                   </tr>
                 </tbody>
@@ -899,28 +968,34 @@ onBeforeUnmount(() => {
               v-if="selectedInstalled.widgets.length || selectedInstalled.fileHandlers.length"
               class="panel panel-wide"
             >
-              <h3>{{ t("桌面扩展注册", "Desktop Extensions") }}</h3>
+              <h3>{{ t("desktopExtensionsSectionTitle") }}</h3>
               <p v-if="selectedInstalled.widgets.length" class="muted">
-                {{ t("小组件：", "Widgets: ")
-                }}{{ selectedInstalled.widgets.map((w) => w.name).join("、") }}
+                {{
+                  t("widgetsList", {
+                    items: selectedInstalled.widgets.map((w) => w.name).join(", "),
+                  })
+                }}
               </p>
               <p v-if="selectedInstalled.fileHandlers.length" class="muted">
-                {{ t("文件关联：", "File handlers: ")
-                }}{{ selectedInstalled.fileHandlers.map((h) => h.name).join("、") }}
+                {{
+                  t("fileHandlersList", {
+                    items: selectedInstalled.fileHandlers.map((h) => h.name).join(", "),
+                  })
+                }}
               </p>
             </section>
           </div>
         </div>
 
         <template v-else>
-          <div class="filter-pills" role="group" :aria-label="t('筛选已安装软件', 'Filter installed')">
+          <div class="filter-pills" role="group" :aria-label="t('filterInstalledAria')">
             <button
               type="button"
               class="filter-pill"
               :aria-pressed="installedFilter === 'all'"
               @click="installedFilter = 'all'"
             >
-              {{ t("全部", "All") }} ({{ overview.installed.length }})
+              {{ t("filterAll", { count: overview.installed.length }) }}
             </button>
             <button
               type="button"
@@ -928,7 +1003,7 @@ onBeforeUnmount(() => {
               :aria-pressed="installedFilter === 'system'"
               @click="installedFilter = 'system'"
             >
-              {{ t("基础软件", "System") }} ({{ systemCount }})
+              {{ t("filterSystem", { count: systemCount }) }}
             </button>
             <button
               type="button"
@@ -936,7 +1011,7 @@ onBeforeUnmount(() => {
               :aria-pressed="installedFilter === 'extension'"
               @click="installedFilter = 'extension'"
             >
-              {{ t("扩展软件", "Extensions") }} ({{ extensionCount }})
+              {{ t("filterExtension", { count: extensionCount }) }}
             </button>
             <button
               v-if="updatableCount > 0"
@@ -945,43 +1020,53 @@ onBeforeUnmount(() => {
               :aria-pressed="installedFilter === 'updatable'"
               @click="installedFilter = 'updatable'"
             >
-              {{ t("可更新", "Updates") }} ({{ updatableCount }})
+              {{ t("filterUpdatable", { count: updatableCount }) }}
+            </button>
+            <button
+              v-if="canManage && updatableCount"
+              type="button"
+              class="button primary"
+              :disabled="disabled"
+              @click="queue?.review(Array.from(catalog.updates.values()))"
+            >
+              <Download :size="14" />{{ t("updateAll") }} ({{ updatableCount }})
             </button>
           </div>
 
-          <div v-if="!filteredInstalled.length" class="store-empty">
-            <PackageOpen :size="38" />
-            <strong>{{ t("当前筛选下暂无软件包", "No matching packages") }}</strong>
-            <span>{{
-              t(
-                "可切换筛选条件，或前往「软件仓库」安装与更新 .hpkg 软件包。",
-                "Change the filter or visit Catalog to install and update .hpkg packages.",
-              )
-            }}</span>
-          </div>
+          <EmptyState
+            v-if="!filteredInstalled.length"
+            icon="lucide:package-open"
+            :title="t('emptyInstalledTitle')"
+            :description="t('emptyInstalledDesc')"
+          />
 
           <div v-else class="card-grid">
             <article
               v-for="item in filteredInstalled"
               :key="item.appId"
               class="pkg-card"
+              tabindex="0"
+              role="button"
+              @keydown.enter="selectInstalled(item)"
+              @keydown.space.prevent="selectInstalled(item)"
               @click="selectInstalled(item)"
             >
               <div class="pkg-card-head">
-                <StoreAppIcon :name="item.icon" :size="32" />
+                <AppIcon :app-id="item.appId" :name="item.icon" :size="30" />
                 <div class="pkg-card-title">
                   <strong>{{ item.name }}</strong>
                   <small>{{ item.appId }} · v{{ item.activeVersion }}</small>
                 </div>
                 <div class="head-pills">
                   <span v-if="item.isSystemPackage" class="pill system">{{
-                    t("基础", "System")
+                    t("systemShort")
                   }}</span>
+                  <span v-if="locked(item.appId)" class="pill muted">{{ t("locked") }}</span>
                   <span v-if="availableUpdateFor(item)" class="pill update">
-                    {{ t("可更新", "Update") }} v{{ availableUpdateFor(item)!.version }}
+                    {{ t("updatableBadge", { version: availableUpdateFor(item)!.version }) }}
                   </span>
                   <span class="pill" :class="item.enabled ? 'ok' : 'muted'">{{
-                    item.enabled ? t("已启用", "Enabled") : t("已停用", "Disabled")
+                    t(item.enabled ? "enabled" : "disabled")
                   }}</span>
                 </div>
               </div>
@@ -989,172 +1074,257 @@ onBeforeUnmount(() => {
               <footer>
                 <span>{{
                   item.hasBackend
-                    ? `${t("后端", "Backend")}: ${item.runtimeState}`
-                    : item.isSystemPackage
-                      ? t("系统基础包 · 不可卸载", "System package · protected")
-                      : t("纯前端", "Web only")
+                    ? t("backendStateFooter", { state: item.runtimeState })
+                    : t(item.isSystemPackage ? "protectedSystemFooter" : "webOnlyFooter")
                 }}</span>
-                <span
-                  >{{ item.widgets.length }} {{ t("小组件", "widgets") }} ·
-                  {{ item.fileHandlers.length }} {{ t("关联", "handlers") }}</span
-                >
+                <span>{{
+                  t("extensionsSummaryFooter", {
+                    widgets: item.widgets.length,
+                    handlers: item.fileHandlers.length,
+                  })
+                }}</span>
               </footer>
             </article>
           </div>
         </template>
       </section>
 
-      <section
-        v-else-if="activeTab === 'catalog'"
-        id="store-panel-catalog"
-        role="tabpanel"
-        aria-labelledby="store-tab-catalog"
-        class="store-body"
-      >
-        <div v-if="!filteredCatalog.length" class="store-empty">
-          <PackageOpen :size="38" />
-          <strong>{{ t("软件仓库暂无可用包", "No packages in catalog") }}</strong>
-          <span>{{
-            t(
-              "请确认包源已启用并同步，或向本地包源目录放入 .hpkg 文件。",
-              "Ensure a source is enabled and synced, or add .hpkg files to a local source.",
-            )
-          }}</span>
+      <section v-else-if="activeTab === 'catalog'" id="store-panel-catalog" class="store-body">
+        <div class="catalog-controls">
+          <div role="group" class="channel" :aria-label="t('channel')">
+            <button
+              v-for="test in [false, true]"
+              :key="String(test)"
+              type="button"
+              class="filter-pill"
+              :disabled="disabled"
+              :aria-pressed="preferences.includeTesting === test"
+              @click="savePreferences({ includeTesting: test })"
+            >
+              {{ t(test ? "testing" : "stable") }}
+            </button>
+          </div>
+          <nav v-if="pageCount > 1" class="pager" :aria-label="t('page')">
+            <button
+              class="button"
+              type="button"
+              :aria-label="t('prev')"
+              :disabled="page <= 1"
+              @click="page--"
+            >
+              <ChevronLeft :size="14" />
+            </button>
+            <span aria-live="polite">{{ page }} / {{ pageCount }}</span>
+            <button
+              class="button"
+              type="button"
+              :aria-label="t('next')"
+              :disabled="page >= pageCount"
+              @click="page++"
+            >
+              <ChevronRight :size="14" />
+            </button>
+          </nav>
         </div>
+
+        <EmptyState
+          v-if="!filteredCatalog.length"
+          icon="lucide:package-open"
+          :title="query.trim() ? t('noMatch') : t('empty')"
+          :description="query.trim() ? undefined : t('emptyHelp')"
+        />
+
         <div v-else class="card-grid">
           <article
-            v-for="pkg in filteredCatalog"
-            :key="`${pkg.sourceId}:${pkg.appId}:${pkg.version}`"
+            v-for="pkg in visibleCatalog"
+            :key="`${pkg.sourceId}:${pkg.appId}:${pkg.publisherKeyId}`"
             class="pkg-card"
           >
             <div class="pkg-card-head">
-              <StoreAppIcon :name="pkg.icon" :size="32" />
+              <CatalogIcon :pkg="pkg" />
               <div class="pkg-card-title">
                 <strong>{{ pkg.name }}</strong>
                 <small>{{ pkg.appId }} · v{{ pkg.version }} · {{ pkg.sourceName }}</small>
               </div>
               <div class="head-pills">
-                <span v-if="pkg.isSystemPackage" class="pill system">{{
-                  t("基础软件", "System")
-                }}</span>
-                <span class="pill" :class="pkg.signatureTrusted ? 'ok' : 'warn'">
-                  {{ pkg.signatureTrusted ? t("已验签", "Verified") : t("未信任", "Untrusted") }}
-                </span>
+                <span v-if="pkg.isSystemPackage" class="pill system">{{ t("system") }}</span>
+                <span v-if="!pkg.signatureTrusted" class="pill warn">{{ t("untrusted") }}</span>
+                <span v-else-if="pkg.signatureVerified" class="pill ok">{{ t("verified") }}</span>
+                <span v-else class="pill muted" :title="t('trustedHint')">{{ t("trusted") }}</span>
               </div>
             </div>
             <p>{{ pkg.description }}</p>
+            <details class="package-location">
+              <summary>{{ t("download") }}</summary>
+              <code dir="ltr">{{ pkg.downloadUrl || pkg.packageFileName }}</code>
+              <span>{{ t("publisher") }} · {{ pkg.publisherKeyId }}</span>
+              <div v-if="indexBySource.has(pkg.sourceId)">
+                {{ indexBySource.get(pkg.sourceId) }}
+              </div>
+              <div v-if="catalog.updates.get(pkg.appId) === pkg">
+                {{ t("recommended") }} ·
+                {{ pkg.priority ? t("priority") + " " + pkg.priority : t("highest") }}
+              </div>
+            </details>
             <footer>
               <span>
                 {{ formatSize(pkg.sizeBytes) }}
-                <template v-if="pkg.installedVersion && pkg.installedVersion !== pkg.version">
+                <template v-if="pkg.action === 'update'">
                   · v{{ pkg.installedVersion }} → v{{ pkg.version }}
                 </template>
               </span>
+              <span v-if="pkg.blocked" class="pill warn">{{ t(pkg.blocked) }}</span>
+              <span v-else-if="!pkg.action" class="pill muted">
+                {{ t("installed") }} v{{ pkg.installedVersion }}
+              </span>
               <button
+                v-else
                 type="button"
                 class="button primary"
-                :disabled="busy || !canManage || !pkg.signatureTrusted"
+                :disabled="disabled || !pkg.signatureTrusted"
                 @click="installFromCatalog(pkg)"
               >
-                <Download :size="14" />{{
-                  pkg.installedVersion === pkg.version
-                    ? t("重装", "Reinstall")
-                    : pkg.installedVersion
-                      ? t("更新", "Update")
-                      : t("安装", "Install")
-                }}
+                <Download :size="14" />{{ t(pkg.action) }}
               </button>
             </footer>
           </article>
         </div>
       </section>
 
-      <section
-        v-else-if="activeTab === 'sources'"
-        id="store-panel-sources"
-        role="tabpanel"
-        aria-labelledby="store-tab-sources"
-        class="store-body"
-      >
-        <table class="mini-table">
+      <section v-else-if="activeTab === 'sources'" id="store-panel-sources" class="store-body">
+        <div class="catalog-controls">
+          <span class="source-hint">{{ t("orderHint") }}</span>
+          <button
+            v-if="preferences.sourceOrder.length"
+            type="button"
+            class="button"
+            :disabled="disabled"
+            @click="savePreferences({ sourceOrder: [] })"
+          >
+            {{ t("resetOrder") }}
+          </button>
+        </div>
+
+        <EmptyState
+          v-if="!filteredSources.length"
+          icon="lucide:globe"
+          :title="t('emptySourcesTitle')"
+        />
+
+        <table v-else class="mini-table source-table">
           <thead>
             <tr>
-              <th>{{ t("名称", "Name") }}</th>
-              <th>{{ t("类型", "Kind") }}</th>
-              <th>{{ t("地址", "URL") }}</th>
-              <th>{{ t("包数量", "Packages") }}</th>
-              <th>{{ t("状态", "Status") }}</th>
-              <th>{{ t("操作", "Actions") }}</th>
+              <th>{{ t("priority") }}</th>
+              <th>{{ t("name") }}</th>
+              <th>{{ t("kind") }}</th>
+              <th>{{ t("address") }}</th>
+              <th>{{ t("count") }}</th>
+              <th>{{ t("status") }}</th>
+              <th>{{ t("actions") }}</th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="src in filteredSources" :key="src.id">
               <td>
+                <div class="order">
+                  <span>{{ preferences.sourceOrder.indexOf(src.id) + 1 || "—" }}</span>
+                  <button
+                    type="button"
+                    class="button"
+                    :disabled="disabled || sourcePosition(src.id) <= 0"
+                    :aria-label="t('higher') + ' ' + src.name"
+                    @click="moveSource(src.id, -1)"
+                  >
+                    <ArrowUp :size="14" />
+                  </button>
+                  <button
+                    type="button"
+                    class="button"
+                    :disabled="disabled || sourcePosition(src.id) >= orderedSources.length - 1"
+                    :aria-label="t('lower') + ' ' + src.name"
+                    @click="moveSource(src.id, 1)"
+                  >
+                    <ArrowDown :size="14" />
+                  </button>
+                </div>
+              </td>
+              <td>
                 <strong>{{ src.name }}</strong>
-                <span v-if="src.isBuiltin" class="pill muted">{{ t("内置", "Built-in") }}</span>
+                <span v-if="src.isBuiltin" class="pill muted">{{ t("builtin") }}</span>
               </td>
               <td>
                 <HardDrive v-if="src.kind === 'local'" :size="14" /><Globe v-else :size="14" />
-                {{ src.kind }}
+                {{ t(src.kind === "http" ? "remote" : "local") }}
               </td>
               <td class="mono">{{ src.url }}</td>
               <td>{{ src.packageCount }}</td>
               <td>
-                {{
-                  src.lastError
-                    ? `${t("异常", "Error")}: ${src.lastError}`
-                    : src.enabled
-                      ? t("已启用", "Enabled")
-                      : t("已停用", "Disabled")
-                }}
+                <span v-if="!src.enabled">{{ t("disabled") }}</span>
+                <span v-else-if="src.lastError" class="sync-warning">
+                  {{ t(src.lastSyncedAtMs ? "stale" : "syncError") }}
+                </span>
+                <span v-else>{{ t("enabled") }}</span>
+                <div
+                  v-if="!src.isBuiltin"
+                  class="index-status"
+                  :class="status(src) === 'signedIndex' ? 'ok-text' : 'sync-warning'"
+                >
+                  {{ t(status(src)) }}
+                  <small v-if="src.indexExpiresAtMs">
+                    {{ t("expires") }} {{ formatDesktopDateTime(src.indexExpiresAtMs) }}
+                  </small>
+                </div>
               </td>
-              <td class="table-row-actions">
-                <button
-                  type="button"
-                  class="table-row-action"
-                  :disabled="busy"
-                  @click="refreshSource(src)"
-                >
-                  {{ t("刷新", "Refresh") }}
-                </button>
-                <button
-                  v-if="!src.isBuiltin && canManage"
-                  type="button"
-                  class="table-row-action"
-                  :disabled="busy"
-                  @click="openEditSource(src)"
-                >
-                  {{ t("编辑", "Edit") }}
-                </button>
-                <button
-                  v-if="!src.isBuiltin && canManage"
-                  type="button"
-                  class="table-row-action danger"
-                  :disabled="busy"
-                  @click="deleteSource(src)"
-                >
-                  {{ t("删除", "Delete") }}
-                </button>
+              <td>
+                <div class="table-row-actions">
+                  <button
+                    v-if="canManage && src.enabled"
+                    type="button"
+                    class="table-row-action"
+                    :disabled="busy"
+                    @click="refreshSource(src)"
+                  >
+                    {{ t(src.lastError ? "retry" : "sync") }}
+                  </button>
+                  <button
+                    v-if="!src.isBuiltin && canManage"
+                    type="button"
+                    class="table-row-action"
+                    :disabled="busy"
+                    @click="openEditSource(src)"
+                  >
+                    {{ t("edit") }}
+                  </button>
+                  <button
+                    v-if="!src.isBuiltin && canManage"
+                    type="button"
+                    class="table-row-action danger"
+                    :disabled="busy"
+                    @click="deleteSource(src)"
+                  >
+                    {{ t("remove") }}
+                  </button>
+                </div>
               </td>
             </tr>
           </tbody>
         </table>
       </section>
 
-      <section
-        v-else
-        id="store-panel-publishers"
-        role="tabpanel"
-        aria-labelledby="store-tab-publishers"
-        class="store-body"
-      >
-        <table class="mini-table">
+      <section v-else id="store-panel-publishers" class="store-body">
+        <EmptyState
+          v-if="!filteredPublishers.length"
+          icon="lucide:shield-check"
+          :title="t('emptyPublishersTitle')"
+        />
+
+        <table v-else class="mini-table">
           <thead>
             <tr>
-              <th>{{ t("发布者", "Publisher") }}</th>
-              <th>{{ t("公钥指纹", "Key ID") }}</th>
-              <th>{{ t("类型", "Type") }}</th>
-              <th>{{ t("操作", "Actions") }}</th>
+              <th>{{ t("publisher") }}</th>
+              <th>{{ t("keyFingerprintCol") }}</th>
+              <th>{{ t("kind") }}</th>
+              <th>{{ t("actions") }}</th>
             </tr>
           </thead>
           <tbody>
@@ -1163,44 +1333,47 @@ onBeforeUnmount(() => {
                 <strong>{{ pub.name }}</strong>
               </td>
               <td class="mono">{{ pub.keyId }}</td>
-              <td>{{ pub.isBuiltin ? t("内置", "Built-in") : t("自定义", "Custom") }}</td>
-              <td class="table-row-actions">
-                <button
-                  v-if="!pub.isBuiltin && canManage"
-                  type="button"
-                  class="table-row-action danger"
-                  :disabled="busy"
-                  @click="removePublisher(pub.keyId, pub.name)"
-                >
-                  {{ t("移除", "Remove") }}
-                </button>
+              <td>{{ t(pub.isBuiltin ? "builtin" : "customType") }}</td>
+              <td>
+                <div class="table-row-actions">
+                  <button
+                    v-if="!pub.isBuiltin && canManage"
+                    type="button"
+                    class="table-row-action danger"
+                    :disabled="busy"
+                    @click="removePublisher(pub.keyId, pub.name)"
+                  >
+                    {{ t("removeShort") }}
+                  </button>
+                </div>
               </td>
             </tr>
           </tbody>
         </table>
       </section>
-    </div>
+    </AppSidebarLayout>
 
-    <StoreModal
+    <FormModal
       :open="uploadOpen"
-      :title="t('安装本地 .hpkg 软件包', 'Install local .hpkg package')"
+      :title="t('uploadModalTitle')"
       :busy="busy"
-      :confirm-disabled="!preflight || !preflight.signatureTrusted"
-      :confirm-text="t('确认并安装', 'Verify & Install')"
-      :cancel-text="t('取消', 'Cancel')"
-      :reset-text="t('重置', 'Reset')"
-      :busy-text="t('处理中…', 'Working…')"
-      @cancel="uploadOpen = false"
-      @reset="
-        preflight = null;
-        uploadFile = null;
-      "
+      :busy-text="t('working')"
+      :confirm-disabled="disabled || !preflight?.signatureTrusted || !uploadDecision?.action"
+      :confirm-text="t(uploadDecision?.action === 'downgrade' ? 'approveDowngrade' : 'approve')"
+      @cancel="closeUpload"
+      @reset="resetUpload"
       @confirm="confirmUploadInstall"
     >
       <div class="modal-stack">
         <label class="file-picker">
-          <span>{{ t("选择已签名的 .hpkg 文件", "Choose a signed .hpkg file") }}</span>
-          <input type="file" accept=".hpkg" @change="onFileSelected" />
+          <span>{{ t("chooseSignedHpkg") }}</span>
+          <input
+            ref="fileInput"
+            type="file"
+            accept=".hpkg"
+            :disabled="busy"
+            @change="onFileSelected"
+          />
         </label>
         <div v-if="preflight" class="preflight-box">
           <div class="preflight-head">
@@ -1218,48 +1391,30 @@ onBeforeUnmount(() => {
               <template v-else>v{{ preflight.version }}</template
               >)
             </strong>
-            <span v-if="preflight.isSystemPackage" class="pill system">{{
-              t("基础软件", "System")
-            }}</span>
+            <span v-if="preflight.isSystemPackage" class="pill system">{{ t("system") }}</span>
             <span class="pill" :class="preflight.signatureTrusted ? 'ok' : 'warn'">
-              {{
-                preflight.signatureTrusted
-                  ? t("签名可信", "Trusted signature")
-                  : t("未知发布者", "Unknown publisher")
-              }}
+              {{ t(preflight.signatureTrusted ? "trustedSignatureTag" : "unknownPublisherTag") }}
             </span>
           </div>
           <p class="muted">{{ preflight.description }}</p>
-          <div v-if="preflight.capabilities.length">
-            <strong>{{ t("申请的系统能力", "Requested capabilities") }}</strong>
-            <label v-for="cap in preflight.capabilities" :key="cap" class="cap-row">
-              <input
-                type="checkbox"
-                :checked="preflightGrants.includes(cap)"
-                @change="preflightGrants = toggleGrant(preflightGrants, cap)"
-              />
-              <span>{{ cap }}</span>
-            </label>
-          </div>
-          <div v-if="preflight.aptDependencies.length">
-            <strong>{{ t("APT 系统依赖检查", "APT dependencies") }}</strong>
-            <label class="cap-row">
-              <input v-model="autoInstallApt" type="checkbox" />
-              <span>{{
-                t(
-                  "缺失或版本偏低时自动执行 apt-get 安装升级",
-                  "Automatically run apt-get when missing or outdated",
-                )
-              }}</span>
-            </label>
+          <span v-if="uploadDecision?.blocked" class="sync-warning">{{
+            t(uploadDecision.blocked)
+          }}</span>
+          <span v-if="uploadDecision?.action === 'downgrade'" class="sync-warning">{{
+            t("downgradeWarning")
+          }}</span>
+          <PackageChanges v-model="preflightGrants" :pkg="preflight" :app="preflightApp" />
+          <div v-if="preflight.aptDependencies.length" class="apt-section">
+            <strong>{{ t("aptCheckTitle") }}</strong>
+            <SquareSwitch v-model="autoInstallApt" :label="t('autoInstallAptLabel')" />
             <ul class="apt-list">
               <li v-for="dep in preflight.aptDependencies" :key="dep.package">
                 <span>{{ dep.package }} {{ dep.minVersion ? `>= ${dep.minVersion}` : "" }}</span>
                 <span :class="dep.satisfied ? 'ok-text' : 'warn-text'">
                   {{
                     dep.satisfied
-                      ? `${t("已满足", "Satisfied")} (${dep.installedVersion})`
-                      : t("待安装", "Pending")
+                      ? t("depSatisfiedWithVer", { version: dep.installedVersion ?? "" })
+                      : t("depPending")
                   }}
                 </span>
               </li>
@@ -1267,63 +1422,91 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </div>
-    </StoreModal>
+    </FormModal>
 
-    <StoreModal
+    <FormModal
       :open="sourceModalOpen"
-      :title="editingSourceId ? t('编辑包源', 'Edit source') : t('添加包源', 'Add source')"
+      :title="t(editingSourceId ? 'editSource' : 'add')"
       :busy="busy"
-      :confirm-text="t('保存', 'Save')"
-      :cancel-text="t('取消', 'Cancel')"
-      :reset-text="t('重置', 'Reset')"
-      :busy-text="t('处理中…', 'Working…')"
+      :busy-text="t('working')"
+      :show-reset="false"
+      :maximizable="false"
+      :confirm-disabled="!sourceDraft.name || !sourceDraft.url"
+      :confirm-text="t(sourceDraft.enabled ? 'saveSync' : 'save')"
       @cancel="sourceModalOpen = false"
-      @reset="sourceModalOpen = false"
       @confirm="submitSource"
     >
       <div class="modal-stack">
-        <label class="field"
-          ><span>{{ t("名称", "Name") }}</span
-          ><input v-model="sourceDraft.name" required
-        /></label>
         <label class="field">
-          <span>{{ t("类型", "Kind") }}</span>
-          <select v-model="sourceDraft.kind">
-            <option value="http">{{ t("HTTP/HTTPS JSON 索引", "HTTP/HTTPS JSON index") }}</option>
-            <option value="local">{{ t("本地目录", "Local directory") }}</option>
+          <span>{{ t("name") }}</span>
+          <input v-model.trim="sourceDraft.name" maxlength="128" required />
+        </label>
+        <label class="field">
+          <span>{{ t("kind") }}</span>
+          <select v-model="sourceDraft.kind" @change="sourceDraft.url = ''">
+            <option value="http">{{ t("remote") }}</option>
+            <option value="local">{{ t("local") }}</option>
           </select>
         </label>
-        <label class="field"
-          ><span>{{ t("地址", "URL") }}</span
-          ><input v-model="sourceDraft.url" required
-        /></label>
-        <label class="cap-row"
-          ><input v-model="sourceDraft.enabled" type="checkbox" /><span>{{
-            t("启用此包源", "Enable this source")
-          }}</span></label
-        >
+        <label class="field">
+          <span>{{ t("address") }}</span>
+          <input
+            v-model.trim="sourceDraft.url"
+            :type="sourceDraft.kind === 'http' ? 'url' : 'text'"
+            :placeholder="
+              sourceDraft.kind === 'http'
+                ? 'https://repo.example.org/index.json'
+                : '/srv/harbor/packages'
+            "
+            maxlength="2048"
+            spellcheck="false"
+            required
+          />
+          <small class="source-hint">{{
+            t(sourceDraft.kind === "http" ? "remoteHint" : "localHint")
+          }}</small>
+        </label>
+        <label class="field">
+          <span>{{ t("indexKey") }}</span>
+          <select v-model="sourceDraft.indexKeyId" :aria-label="t('indexKey')">
+            <option v-if="!existingPin" value="">{{ t("optionalKey") }}</option>
+            <option
+              v-if="existingPin && !overview.publishers.some((pub) => pub.keyId === existingPin)"
+              :value="existingPin"
+              disabled
+            >
+              {{ t("missingKey") }} · {{ existingPin }}
+            </option>
+            <option v-for="pub in overview.publishers" :key="pub.keyId" :value="pub.keyId">
+              {{ pub.name }} · {{ pub.keyId }}
+            </option>
+          </select>
+          <small class="source-hint">
+            {{ t("keyHint") }} {{ existingPin ? t("removePin") : "" }}
+          </small>
+        </label>
+        <SquareSwitch v-model="sourceDraft.enabled" :label="t('enable')" />
       </div>
-    </StoreModal>
+    </FormModal>
 
-    <StoreModal
+    <FormModal
       :open="publisherModalOpen"
-      :title="t('添加受信任发布者公钥', 'Trust publisher public key')"
+      :title="t('trustPublisherModalTitle')"
       :busy="busy"
-      :confirm-text="t('信任公钥', 'Trust key')"
-      :cancel-text="t('取消', 'Cancel')"
-      :reset-text="t('重置', 'Reset')"
-      :busy-text="t('处理中…', 'Working…')"
+      :busy-text="t('working')"
+      :maximizable="false"
+      :confirm-text="t('trustKeyBtn')"
       @cancel="publisherModalOpen = false"
       @reset="publisherDraft = { name: '', publicKeyPem: '' }"
       @confirm="submitPublisher"
     >
       <div class="modal-stack">
-        <label class="field"
-          ><span>{{ t("发布者名称", "Publisher name") }}</span
-          ><input v-model="publisherDraft.name" required
-        /></label>
         <label class="field">
-          <span>{{ t("ECDSA P-256 公钥 PEM", "ECDSA P-256 Public Key PEM") }}</span>
+          <span>{{ t("publisherNameLabel") }}</span>
+          <input v-model.trim="publisherDraft.name" required />
+        </label>
+        <label class="field">
+          <span>{{ t("ecdsaPublicKeyPemLabel") }}</span>
           <textarea
             v-model="publisherDraft.publicKeyPem"
             rows="6"
@@ -1332,206 +1515,106 @@ onBeforeUnmount(() => {
           />
         </label>
       </div>
-    </StoreModal>
+    </FormModal>
   </main>
 </template>
 
 <style scoped>
 .store-shell {
-  display: grid;
-  grid-template-columns: 196px minmax(0, 1fr);
+  width: 100%;
   height: 100%;
   min-height: 0;
-  background: var(--bg);
+  background: var(--canvas);
   color: var(--text);
   font-size: 13px;
 }
-.store-sidebar {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  padding: 10px 8px;
-  border-right: 1px solid var(--border);
-  background: var(--surface-muted);
-  overflow-y: auto;
-}
-.store-nav-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.store-nav-item {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 38px;
-  padding: 0 10px 0 12px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-  transition:
-    background-color 120ms ease,
-    border-color 120ms ease,
-    color 120ms ease;
-}
-.store-nav-item > svg {
-  flex: none;
-}
-.store-nav-item:hover {
-  background: var(--control-hover);
-  color: var(--text-strong);
-}
-.store-nav-item.active {
-  background: var(--accent-soft);
-  border-color: var(--accent-border);
-  color: var(--accent-text);
-  font-weight: 600;
-}
-.store-nav-item:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px var(--focus-ring);
-}
-.store-nav-indicator {
-  position: absolute;
-  left: 2px;
-  top: 9px;
-  width: 3px;
-  height: 18px;
-  border-radius: 999px;
-  background: var(--accent);
-  transform: scaleY(0);
-  transition: transform 160ms ease;
-}
-.store-nav-item.active .store-nav-indicator {
-  transform: scaleY(1);
-}
-.store-nav-label {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.store-nav-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 20px;
-  height: 18px;
-  padding: 0 6px;
-  border-radius: 999px;
-  background: var(--surface-subtle);
-  color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.store-nav-item.active .store-nav-count {
-  background: color-mix(in srgb, var(--accent) 20%, var(--surface));
-  color: var(--accent-text);
-}
-.store-stage {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-  background: var(--surface);
-}
-.store-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px 12px;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface-muted);
-}
-.store-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+
+.store-search-box {
   flex: 1 1 220px;
-  min-width: 180px;
   max-width: 340px;
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  background: var(--control);
 }
-.store-search:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--focus-ring);
-}
-.store-search input {
-  width: 100%;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: inherit;
-}
+
 .store-toolbar-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.catalog-controls,
+.channel,
+.pager,
+.order,
+.release-actions {
+  display: flex;
+  align-items: center;
   gap: 8px;
 }
-@media (max-width: 680px) {
-  .store-shell {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-  .store-sidebar {
-    border-right: 0;
-    border-bottom: 1px solid var(--border);
-    overflow-x: auto;
-  }
-  .store-nav-list {
-    flex-direction: row;
-  }
-  .store-nav-item {
-    width: auto;
-    flex: none;
-  }
-  .store-nav-indicator {
-    display: none;
-  }
-}
-.store-banner {
-  margin: 10px 16px 0;
-  padding: 8px 12px;
-  border-radius: 6px;
+
+.catalog-controls,
+.release-actions {
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  color: var(--text-muted);
   font-size: 12px;
 }
-.store-banner.error {
-  background: color-mix(in srgb, var(--danger, #c42b1c) 14%, transparent);
-  color: var(--danger, #c42b1c);
+
+.catalog-controls {
+  justify-content: space-between;
 }
-.store-banner.ok {
-  background: var(--success-soft);
+
+.catalog-controls .source-hint {
+  flex: 1 1 320px;
+}
+
+.pager,
+.order {
+  font-variant-numeric: tabular-nums;
+}
+
+.pager .button,
+.order .button {
+  min-width: 28px;
+  padding: 4px 8px;
+}
+
+.order {
+  gap: 4px;
+}
+
+.index-status {
+  display: grid;
+  gap: 4px;
+  min-width: 86px;
+  font-size: 12px;
+}
+
+.index-status.ok-text {
   color: var(--success);
 }
-.store-banner.info {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  color: var(--accent);
+
+.index-status small {
+  color: var(--text-muted);
 }
+
+.store-detail .versions {
+  margin-bottom: 14px;
+}
+
 .store-body {
-  flex: 1;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: auto;
   padding: 16px;
 }
+
 .card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(276px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(276px, 100%), 1fr));
   gap: 12px;
 }
+
 .pkg-card {
   display: flex;
   flex-direction: column;
@@ -1541,35 +1624,95 @@ onBeforeUnmount(() => {
   border-radius: 8px;
   background: var(--surface);
   cursor: pointer;
+  transition: border-color var(--motion-fast, 120ms) var(--motion-ease-standard, ease);
 }
+
+.pkg-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+#store-panel-catalog .pkg-card {
+  cursor: default;
+  overflow-wrap: anywhere;
+}
+
+.package-location {
+  font-size: 12px;
+}
+
+.package-location summary {
+  width: fit-content;
+  color: var(--accent-text);
+  cursor: pointer;
+}
+
+.package-location summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.package-location code {
+  display: block;
+  padding: 6px 8px;
+  margin-top: 6px;
+  background: var(--surface-muted);
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  user-select: text;
+}
+
+.source-hint {
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.source-table .mono {
+  overflow-wrap: anywhere;
+  min-width: 120px;
+  user-select: text;
+}
+
+.sync-warning {
+  color: var(--warning);
+}
+
 .pkg-card:hover {
   border-color: var(--accent);
 }
+
 .pkg-card-head {
   display: flex;
   align-items: center;
   gap: 10px;
 }
+
 .pkg-card-head small {
   display: block;
   color: var(--text-muted);
 }
+
 .pkg-card-title {
   min-width: 0;
   flex: 1;
 }
+
 .head-pills {
   display: inline-flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 4px;
 }
+
 .filter-pills {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   margin-bottom: 12px;
 }
+
 .filter-pill {
   padding: 5px 12px;
   border: 1px solid var(--border);
@@ -1578,136 +1721,185 @@ onBeforeUnmount(() => {
   color: var(--text-muted);
   font-size: 12px;
   cursor: pointer;
+  transition:
+    background-color var(--motion-fast, 120ms) var(--motion-ease-standard, ease),
+    border-color var(--motion-fast, 120ms) var(--motion-ease-standard, ease),
+    color var(--motion-fast, 120ms) var(--motion-ease-standard, ease);
 }
+
+.filter-pill:hover:not(:disabled) {
+  background: var(--control-hover);
+  color: var(--text);
+}
+
+.filter-pill:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .filter-pill[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  color: var(--accent);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-text);
   font-weight: 600;
 }
-.filter-pill.update[aria-pressed="true"] {
-  border-color: #0067c0;
-  color: #0067c0;
-}
+
 .pill.system {
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
 }
+
 .pill.update {
-  background: color-mix(in srgb, #0078d4 16%, transparent);
-  color: #0067c0;
+  background: var(--accent-soft);
+  color: var(--accent-text);
   font-weight: 600;
 }
+
 .protected-tag {
   display: inline-flex;
   align-items: center;
   padding: 0 10px;
 }
+
 .pkg-card p {
   margin: 0;
   color: var(--text-muted);
   line-height: 1.45;
   flex: 1;
 }
+
 .pkg-card footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
   font-size: 12px;
   color: var(--text-muted);
 }
+
 .pill {
   padding: 2px 8px;
   border-radius: 999px;
   font-size: 11px;
   white-space: nowrap;
 }
+
 .pill.ok {
-  background: color-mix(in srgb, #107c10 16%, transparent);
+  background: var(--success-soft);
   color: var(--success);
 }
+
 .pill.warn {
-  background: color-mix(in srgb, #c19c00 18%, transparent);
-  color: #9d5d00;
+  background: var(--warning-soft);
+  color: var(--warning);
 }
+
 .pill.muted {
-  background: var(--control-hover);
+  background: var(--surface-subtle);
   color: var(--text-muted);
 }
+
 .detail-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   margin-bottom: 12px;
-  flex-wrap: wrap;
 }
+
 .detail-title {
   display: flex;
   align-items: center;
   gap: 10px;
 }
+
 .detail-title small {
   display: block;
   color: var(--text-muted);
 }
+
 .detail-actions {
   margin-left: auto;
+  flex-wrap: wrap;
   display: flex;
   gap: 8px;
-  flex-wrap: wrap;
 }
+
 .detail-desc {
   margin: 0 0 14px;
   color: var(--text-muted);
 }
+
 .detail-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
+
+@media (max-width: 720px) {
+  .detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .panel {
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface);
   padding: 14px;
 }
+
 .panel-wide {
   grid-column: 1 / -1;
 }
+
 .panel h3 {
   margin: 0 0 10px;
   font-size: 14px;
+  font-weight: 600;
 }
+
 .kv {
   display: grid;
-  grid-template-columns: 90px 1fr;
+  grid-template-columns: 90px minmax(0, 1fr);
+  overflow-wrap: anywhere;
   gap: 6px 10px;
   margin: 0 0 12px;
 }
+
 .kv dt {
   color: var(--text-muted);
 }
+
 .kv dd {
   margin: 0;
   font-variant-numeric: tabular-nums;
 }
+
 .runtime-buttons {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
+
 .cap-row {
   display: flex;
   align-items: center;
   gap: 8px;
   margin-bottom: 8px;
 }
+
 .cap-row input {
   width: auto;
+  flex: none;
 }
+
 .mini-table {
   width: 100%;
   border-collapse: collapse;
 }
+
 .mini-table th,
 .mini-table td {
   padding: 8px 10px;
@@ -1715,69 +1907,96 @@ onBeforeUnmount(() => {
   text-align: left;
   font-variant-numeric: tabular-nums;
 }
+
+.mini-table th {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
 .mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
 }
-.store-empty {
-  height: 100%;
-  min-height: 240px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  color: var(--text-muted);
-}
+
 .modal-stack {
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
+
+.file-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 .field {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
+
 .field input,
 .field select,
 .field textarea {
   padding: 7px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--control);
   color: var(--text);
+  font: inherit;
 }
+
+.field input:focus-visible,
+.field select:focus-visible,
+.field textarea:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
 .preflight-box {
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--bg);
+  background: var(--surface-muted);
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
+
 .preflight-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
 }
+
+.apt-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 .apt-list {
   margin: 4px 0 0;
   padding-left: 16px;
 }
+
 .apt-list li {
   display: flex;
   justify-content: space-between;
   gap: 12px;
 }
+
 .ok-text {
   color: var(--success);
 }
+
 .warn-text {
-  color: #9d5d00;
+  color: var(--warning);
 }
+
 .muted {
   color: var(--text-muted);
 }

@@ -1,9 +1,9 @@
 import type { DesktopAiMessagePart } from "@harbor/desktop-sdk";
+import { kindShortLabel, t } from "../i18n";
 import type { AiTestRunResult } from "./streamResult";
 import {
   AI_TEST_DEFINITIONS,
   cloneConfiguration,
-  testDefinition,
   type AiTestConfiguration,
   type AiTestKind,
   type AiTestTurn,
@@ -94,7 +94,7 @@ export function splitHistoryPayload(value: StoredConversation): string[] {
   while (offset < bytes.byteLength) {
     let end = Math.min(offset + HISTORY_CHUNK_BYTES, bytes.byteLength);
     while (end < bytes.byteLength && (bytes[end]! & 0xc0) === 0x80) end -= 1;
-    if (end === offset) throw new Error("本机历史记录包含无法分块的字符");
+    if (end === offset) throw new Error(t("history.unchunkableChar"));
     chunks.push(decoder.decode(bytes.subarray(offset, end)));
     offset = end;
   }
@@ -103,7 +103,7 @@ export function splitHistoryPayload(value: StoredConversation): string[] {
 
 export function parseStoredConversation(chunks: readonly string[]): StoredConversation {
   const value: unknown = JSON.parse(chunks.join(""));
-  if (!isStoredConversation(value)) throw new Error("本机历史记录格式无效");
+  if (!isStoredConversation(value)) throw new Error(t("history.invalidFormat"));
   return value;
 }
 
@@ -120,9 +120,9 @@ function storedTurn(turn: AiTestTurn): StoredConversationTurn {
   const result = {
     ...turn.result,
     error: embeddingOmitted
-      ? "向量坐标未写入本机会话历史，需要时请重新执行"
+      ? t("history.embeddingOmitted")
       : turn.result.status === "running"
-        ? "历史已保存，重新打开时会刷新媒体任务状态"
+        ? t("history.runningMediaSaved")
         : turn.result.error,
     status:
       embeddingOmitted || turn.result.status === "running"
@@ -148,7 +148,7 @@ function conversationTitle(
   composer: string,
 ): string {
   const source = turns.find((turn) => turn.prompt.trim())?.prompt.trim() || composer.trim();
-  if (!source) return testDefinition(kind).label.replace(" AI 测试", "");
+  if (!source) return kindShortLabel(kind);
   return source.length > 36 ? `${source.slice(0, 36)}…` : source;
 }
 

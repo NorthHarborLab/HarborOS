@@ -1,33 +1,48 @@
 # __APP_ID__
 
-This project includes the exported Harbor.AppSdk NuGet package and desktop SDK tarball under the two vendor directories. It needs .NET 11 with Linux x64 Native AOT prerequisites, Node 22.12+ and pnpm 10.26.0. Use the installed harbor-cli or set HARBOR_CLI to the absolute path of scripts/dev/harbor-cli.sh.
+This fullstack `.hpkg` project consumes the versioned `Harbor.AppSdk` NuGet package in `server/vendor/` and `@harbor/desktop-sdk` tarball in `web/vendor/`. It requires .NET 11 with Linux x64 Native AOT prerequisites, Node 22.12+, and pnpm 10.26.0.
 
-## Local development
+## Initial Lockfiles
 
-Run each command from the project root in its own terminal.
+Generate and commit deterministic lockfiles once before running locked builds:
 
 ```bash
+dotnet restore server/Server.csproj -r linux-x64
+(cd web && pnpm install)
+"${HARBOR_CLI:-harbor-packager}" check .
+```
+
+## Local Development
+
+Run the backend either on a Unix domain socket (for `harbor-packager dev .` with a running HarborOS kernel) or on a strict loopback HTTP port for standalone debugging:
+
+```bash
+# Option A: Kernel-bridged UDS development
 HARBOR_APP_SOCKET=/tmp/harbor-dev.sock dotnet run --project server
-(cd web && pnpm install && pnpm dev)
-"${HARBOR_CLI:-harbor-cli}" dev .
+(cd web && pnpm dev)
+"${HARBOR_CLI:-harbor-packager}" dev .
+
+# Option B: Standalone loopback HTTP debugging (127.0.0.1 / localhost only)
+HARBOR_DEV_LISTEN_HTTP=http://127.0.0.1:5080 dotnet run --project server
 ```
 
-Opening http://127.0.0.1:5173 directly uses the SDK preview with a simulated status. In a desktop window the app calls /status through client.appBackend.request. Without HARBOR_DEV_COOKIE the CLI prints the request and exits. Set that variable to the authenticated Cookie header value for a kernel with dev sessions enabled. Ctrl+C unregisters the session. Match any custom --frontend-port and --backend-socket to the running processes.
+Opening `http://127.0.0.1:5173` directly activates `startDesktopPreview` with floating theme/locale/mode controls.
 
-The status widget shares the Vue entry point. Harbor File can send a show-path intent for .txt and .md files. The backend uses the kernel SDK for the installed version and a local status when launched without an instance token. To try the five SSE events or WebSocket echo locally, use a Unix socket client.
+## Two-Step Staged Build & Signing
+
+Keep publisher private keys outside the build environment and out of source control.
+
+1. **Build unsigned candidate into `stage/`** (no private key accepted):
 
 ```bash
-curl -N --unix-socket /tmp/harbor-dev.sock http://localhost/events
-# WebSocket endpoint on the same Unix socket: /ws
+./build-hpkg.sh
+"${HARBOR_CLI:-harbor-packager}" check stage
 ```
 
-## Signed package
-
-Generate a key pair once in a private directory. Keep the private key outside source control.
+2. **Sign and verify in a trusted signing environment**:
 
 ```bash
-(umask 077 && "${HARBOR_CLI:-harbor-cli}" keygen private.pem public.pem)
-./build-hpkg.sh private.pem public.pem __APP_ID__.hpkg
+(umask 077 && "${HARBOR_CLI:-harbor-packager}" keygen private.pem public.pem)
+"${HARBOR_CLI:-harbor-packager}" pack stage __APP_ID__.hpkg private.pem public.pem
+"${HARBOR_CLI:-harbor-packager}" verify __APP_ID__.hpkg public.pem
 ```
-
-The build checks TypeScript, bundles Vue, publishes the native server, signs the package and verifies it against the public key. Commit the generated dependency lock files for reproducible restores.

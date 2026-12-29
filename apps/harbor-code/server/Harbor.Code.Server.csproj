@@ -1,13 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
+    <RuntimeIdentifiers>linux-x64</RuntimeIdentifiers>
     <AssemblyName>harbor-code-server</AssemblyName>
     <RootNamespace>Harbor.Code.Server</RootNamespace>
     <PublishAot>true</PublishAot>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Harbor.Code.Server.Tests" />
-    <PackageReference Include="Harbor.AppSdk" Version="0.2.0-dev.2" />
+    <PackageReference Include="Harbor.AppSdk" Version="0.3.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
   </ItemGroup>
 </Project>

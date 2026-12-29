@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { copyTextToClipboard, clipboardMessage } from "@harbor/desktop-sdk";
+import { EmptyState, copyTextToClipboard, type AppFeedbackController } from "@harbor/desktop-sdk";
 import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
 import {
-  AlertTriangle,
   ArchiveRestore,
   Bot,
   Box,
   BrainCircuit,
   Clock3,
+  Copy,
   Image as ImageIcon,
   Images,
   MessageSquarePlus,
@@ -19,31 +19,34 @@ import {
   Upload,
   UserRound,
   Video,
-  Copy,
   X,
 } from "lucide-vue-next";
-import { nextTick, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { readUploadedImage } from "../definitions/imageUpload";
-import { safeMediaOutputsWithIndex } from "../definitions/mediaRequest";
 import type { MediaContentLoader } from "../definitions/mediaContent";
-import { isEmbeddingKind, isMediaKind, isTranslationKind } from "../definitions/testTypes";
-import type {
-  AiTestConfiguration,
-  AiTestDefinition,
-  AiTestTurn,
-  UploadedImage,
+import { safeMediaOutputsWithIndex } from "../definitions/mediaRequest";
+import {
+  isEmbeddingKind,
+  isMediaKind,
+  isTranslationKind,
+  type AiTestConfiguration,
+  type AiTestDefinition,
+  type AiTestTurn,
+  type UploadedImage,
 } from "../definitions/testTypes";
+import { kindDescription, kindShortLabel, t } from "../i18n";
 import MediaImageOutput from "./MediaImageOutput.vue";
 import MediaVideoOutput from "./MediaVideoOutput.vue";
 
 const props = defineProps<{
   activeModelLabel?: string;
-  canRun: boolean;
   canRestoreMedia: boolean;
+  canRun: boolean;
   canStop: boolean;
   composer: string;
   definition: AiTestDefinition;
   embeddingInputType: AiTestConfiguration["embeddingInputType"];
+  feedback: AppFeedbackController;
   inspectorOpen?: boolean;
   issues: string[];
   loadMediaContent: MediaContentLoader;
@@ -65,8 +68,50 @@ const emit = defineEmits<{
 const transcript = ref<HTMLElement>();
 const composing = ref(false);
 const copiedTaskId = ref("");
-const composerUploadError = ref("");
 const composerUploading = ref(false);
+
+const emptyDescription = computed(() => {
+  if (isMediaKind(props.definition.id)) return t("chat.emptyMediaDesc");
+  if (isEmbeddingKind(props.definition.id)) return t("chat.emptyEmbeddingDesc");
+  if (isTranslationKind(props.definition.id)) return t("chat.emptyTranslationDesc");
+  return t("chat.emptyChatDesc");
+});
+
+const composerPlaceholder = computed(() => {
+  if (isMediaKind(props.definition.id)) {
+    return props.definition.id === "3d-generation"
+      ? t("chat.placeholder3d")
+      : t("chat.placeholderMedia");
+  }
+  if (isEmbeddingKind(props.definition.id)) {
+    return props.embeddingInputType === "image"
+      ? t("chat.placeholderEmbeddingImage")
+      : t("chat.placeholderEmbeddingText");
+  }
+  if (isTranslationKind(props.definition.id)) return t("chat.placeholderTranslation");
+  if (props.definition.id === "vision") return t("chat.placeholderVision");
+  return t("chat.placeholderChat");
+});
+
+const submitLabel = computed(() => {
+  if (props.running) {
+    if (isMediaKind(props.definition.id)) return t("chat.btnRunningMedia");
+    if (isEmbeddingKind(props.definition.id)) return t("chat.btnRunningEmbedding");
+    if (isTranslationKind(props.definition.id)) return t("chat.btnRunningTranslation");
+    return t("chat.btnRunningChat");
+  }
+  if (isMediaKind(props.definition.id)) return t("chat.btnSubmitMedia");
+  if (isEmbeddingKind(props.definition.id)) return t("chat.btnSubmitEmbedding");
+  if (isTranslationKind(props.definition.id)) return t("chat.btnSubmitTranslation");
+  return t("chat.btnSubmitChat");
+});
+
+const shortcutHint = computed(() => {
+  if (isMediaKind(props.definition.id) || isEmbeddingKind(props.definition.id))
+    return t("chat.shortcutGenerate");
+  if (isTranslationKind(props.definition.id)) return t("chat.shortcutTranslate");
+  return t("chat.shortcutSend");
+});
 
 watch(
   () =>
@@ -83,26 +128,28 @@ watch(
 function onKeydown(event: KeyboardEvent): void {
   if (event.key !== "Enter" || event.shiftKey || event.isComposing || composing.value) return;
   event.preventDefault();
-  if (props.canRun) emit("run");
+  if (!props.running) emit("run");
 }
 
 function phaseLabel(turn: AiTestTurn): string {
   if (isMediaKind(turn.kind)) {
-    if (turn.result.status === "detached") return "已停止跟踪";
-    if (turn.result.status === "unknown") return "状态未知";
-    if (turn.media?.status === "pending") return "已提交";
-    if (turn.media?.status === "processing") return "生成中";
+    if (turn.result.status === "detached") return t("chat.phaseDetached");
+    if (turn.result.status === "unknown") return t("chat.phaseUnknown");
+    if (turn.media?.status === "pending") return t("chat.phaseSubmitted");
+    if (turn.media?.status === "processing") return t("chat.phaseGenerating");
   }
-  if (turn.result.status === "running")
-    return turn.result.phase === "thinking" ? "正在思考" : "正在回答";
+  if (turn.result.status === "running") {
+    return turn.result.phase === "thinking" ? t("chat.phaseThinking") : t("chat.phaseResponding");
+  }
   if (
     turn.result.status === "failed" ||
     turn.result.status === "cancelled" ||
     turn.result.status === "detached" ||
     turn.result.status === "unknown"
-  )
-    return "中断";
-  return "完成";
+  ) {
+    return t("chat.phaseInterrupted");
+  }
+  return t("chat.phaseCompleted");
 }
 
 function phaseClass(turn: AiTestTurn): string {
@@ -115,6 +162,13 @@ function phaseClass(turn: AiTestTurn): string {
     return "interrupted";
   if (turn.result.status === "running") return "running";
   return "completed";
+}
+
+function turnPromptText(turn: AiTestTurn): string {
+  if (turn.prompt) return turn.prompt;
+  if (turn.kind === "3d-generation") return t("chat.default3dPrompt");
+  if (turn.kind === "embedding") return t("chat.defaultEmbeddingImagePrompt");
+  return "";
 }
 
 function formatDuration(value?: number): string {
@@ -136,9 +190,9 @@ function mediaFieldReadable(turn: AiTestTurn, field: string): boolean {
 
 function mediaCostText(turn: AiTestTurn): string {
   const cost = turn.media?.cost;
-  if (!mediaFieldReadable(turn, "cost")) return "无费用查看权限";
+  if (!mediaFieldReadable(turn, "cost")) return t("chat.costNoPermission");
   if (!cost || cost.status !== "calculated" || cost.amount == null || !cost.currency)
-    return "费用未知";
+    return t("chat.costUnknown");
   return `${cost.currency} ${cost.amount}`;
 }
 
@@ -146,11 +200,21 @@ function mediaUsageItems(turn: AiTestTurn): Array<{ label: string; value: string
   if (!mediaFieldReadable(turn, "usage") || !turn.media?.usage) return [];
   const usage = turn.media.usage;
   return [
-    usage.images == null ? undefined : { label: "图片", value: `${usage.images} 张` },
-    usage.videoSeconds == null ? undefined : { label: "视频", value: `${usage.videoSeconds} 秒` },
+    usage.images == null
+      ? undefined
+      : { label: t("chat.metaImage"), value: t("chat.imagesValue", { count: usage.images }) },
+    usage.videoSeconds == null
+      ? undefined
+      : {
+          label: t("chat.metaVideo"),
+          value: t("chat.videoSecondsValue", { count: usage.videoSeconds }),
+        },
     usage.outputTokens == null
       ? undefined
-      : { label: "输出", value: `${usage.outputTokens} Tokens` },
+      : {
+          label: t("chat.metaOutput"),
+          value: t("chat.tokensValue", { count: usage.outputTokens }),
+        },
   ].filter((item): item is { label: string; value: string } => Boolean(item));
 }
 
@@ -161,23 +225,24 @@ function embeddingPreview(values: readonly number[]): string {
 function embeddingCostText(turn: AiTestTurn): string {
   const cost = turn.embedding?.cost;
   if (!cost || cost.status !== "calculated" || cost.amount == null || !cost.currency)
-    return "费用未知";
+    return t("chat.costUnknown");
   return `${cost.currency} ${cost.amount}`;
 }
 
 function mediaUnitLabel(value: string): string {
-  if (value === "requests") return "按次";
-  if (value === "output_tokens") return "输出 Tokens";
+  if (value === "requests") return t("chat.unitRequests");
+  if (value === "output_tokens") return t("chat.unitOutputTokens");
   return value;
 }
 
 async function copyTaskId(taskId: string): Promise<void> {
   if (!(await copyTextToClipboard(taskId))) {
     copiedTaskId.value = "";
-    window.alert(clipboardMessage("copyFailed"));
+    await props.feedback.tip.error(t("chat.copyTaskIdFailed"));
     return;
   }
   copiedTaskId.value = taskId;
+  await props.feedback.tip.success(t("chat.taskIdCopied"));
 }
 
 function composerUploadAvailable(): boolean {
@@ -189,13 +254,11 @@ async function chooseComposerImage(event: Event): Promise<void> {
   const file = input.files?.[0];
   input.value = "";
   if (!file) return;
-  composerUploadError.value = "";
   composerUploading.value = true;
   try {
     emit("attachImage", await readUploadedImage(file));
   } catch (reason) {
-    composerUploadError.value =
-      reason instanceof Error ? reason.message : "图片读取失败，请重新选择";
+    await props.feedback.notifyError(reason, t("upload.readFailed"));
   } finally {
     composerUploading.value = false;
   }
@@ -203,14 +266,14 @@ async function chooseComposerImage(event: Event): Promise<void> {
 </script>
 
 <template>
-  <section class="chat-pane" aria-label="聊天测试">
+  <section class="chat-pane" :aria-label="t('chat.ariaLabel')">
     <header class="chat-heading">
       <div class="chat-heading-title">
-        <h2>{{ definition.label.replace(" AI 测试", "") }}</h2>
+        <h2>{{ kindShortLabel(definition.id) }}</h2>
         <span v-if="activeModelLabel" class="active-model-pill tabular-nums">
           {{ activeModelLabel }}
         </span>
-        <p>{{ definition.description }}</p>
+        <p>{{ kindDescription(definition.id) }}</p>
       </div>
       <div class="chat-heading-actions">
         <button
@@ -221,7 +284,7 @@ async function chooseComposerImage(event: Event): Promise<void> {
           :disabled="!canRestoreMedia"
           @click="emit('restoreMedia')"
         >
-          <ArchiveRestore :size="14" />恢复已有任务
+          <ArchiveRestore :size="14" />{{ t("chat.restoreMedia") }}
         </button>
         <button
           class="button secondary compact-toolbar-btn"
@@ -230,7 +293,7 @@ async function chooseComposerImage(event: Event): Promise<void> {
           :disabled="running"
           @click="emit('newChat')"
         >
-          <MessageSquarePlus :size="14" />新会话
+          <MessageSquarePlus :size="14" />{{ t("chat.newChat") }}
         </button>
         <button
           class="icon-button inspector-toggle-btn"
@@ -238,50 +301,43 @@ async function chooseComposerImage(event: Event): Promise<void> {
           type="button"
           data-testid="toggle-inspector"
           :aria-expanded="inspectorOpen !== false"
-          :aria-label="inspectorOpen !== false ? '收起参数与历史栏' : '展开参数与历史栏'"
+          :aria-label="
+            inspectorOpen !== false ? t('chat.collapseInspector') : t('chat.expandInspector')
+          "
+          :title="inspectorOpen !== false ? t('chat.collapseInspector') : t('chat.expandInspector')"
           @click="emit('toggleInspector')"
         >
-          <PanelRightClose v-if="inspectorOpen !== false" :size="15" />
-          <PanelRightOpen v-else :size="15" />
+          <PanelRightClose v-if="inspectorOpen !== false" :size="16" />
+          <PanelRightOpen v-else :size="16" />
         </button>
       </div>
     </header>
 
     <div ref="transcript" class="conversation" aria-live="polite">
-      <div v-if="turns.length === 0" class="conversation-empty">
-        <span class="empty-mark"><Bot :size="20" /></span>
-        <h3>选择模型发起真实能力测试</h3>
-        <p v-if="isMediaKind(definition.id)">
-          选择支持当前生成能力的模型并填写参数。页面会跟踪异步任务，展示安全的媒体结果与服务端费用。
-        </p>
-        <p v-else-if="isEmbeddingKind(definition.id)">
-          选择文本或图片输入并生成真实向量。页面只预览少量坐标，同时显示实际维度、用量与服务端费用。
-        </p>
-        <p v-else-if="isTranslationKind(definition.id)">
-          选择源语言与目标语言翻译当前文本。每次请求独立处理，不携带对话历史。
-        </p>
-        <p v-else>选择可用模型并输入内容。结果会显示实际供应商、上游模型、Token 与响应耗时。</p>
+      <div v-if="turns.length === 0" class="conversation-empty-wrap">
+        <EmptyState
+          icon="lucide:bot"
+          :title="t('chat.emptyTitle')"
+          :description="emptyDescription"
+        />
       </div>
 
       <article v-for="turn in turns" :key="turn.id" class="conversation-turn">
         <div class="message-row user-message">
-          <span class="message-avatar user-avatar" aria-hidden="true"
-            ><UserRound :size="16"
-          /></span>
+          <span class="message-avatar user-avatar" aria-hidden="true">
+            <UserRound :size="16" />
+          </span>
           <div class="message-content">
-            <div class="message-byline"><strong>你</strong></div>
-            <p>
-              {{
-                turn.prompt ||
-                (turn.kind === "3d-generation"
-                  ? "根据输入图片生成 3D 模型"
-                  : turn.kind === "embedding"
-                    ? "将所选图片转换为向量"
-                    : "")
-              }}
-            </p>
+            <div class="message-byline">
+              <strong>{{ t("chat.you") }}</strong>
+            </div>
+            <p>{{ turnPromptText(turn) }}</p>
             <div v-if="turn.imageLabel" class="message-attachment">
-              <img v-if="turn.imagePreview" :src="turn.imagePreview" alt="本轮识别图片" />
+              <img
+                v-if="turn.imagePreview"
+                :src="turn.imagePreview"
+                :alt="t('chat.turnImageAlt')"
+              />
               <ImageIcon v-else :size="16" />
               <span>{{ turn.imageLabel }}</span>
             </div>
@@ -289,11 +345,13 @@ async function chooseComposerImage(event: Event): Promise<void> {
         </div>
 
         <div class="message-row assistant-message">
-          <span class="message-avatar ai-avatar" aria-hidden="true"><Bot :size="16" /></span>
+          <span class="message-avatar ai-avatar" aria-hidden="true">
+            <Bot :size="16" />
+          </span>
           <div class="message-content">
             <div class="message-byline assistant-byline">
               <span>
-                <strong>{{ turn.result.model || "自动模型" }}</strong>
+                <strong>{{ turn.result.model || t("chat.autoModel") }}</strong>
                 <small v-if="turn.result.provider">{{ turn.result.provider }}</small>
               </span>
               <span class="run-state" :class="phaseClass(turn)">
@@ -307,36 +365,58 @@ async function chooseComposerImage(event: Event): Promise<void> {
               data-testid="embedding-result"
             >
               <div v-if="turn.result.status === 'running'" class="media-awaiting">
-                正在生成向量，请稍候
+                {{ t("chat.embeddingGenerating") }}
               </div>
               <template v-else-if="turn.embedding">
                 <div class="embedding-heading">
                   <Network :size="16" />
-                  <strong>{{ turn.embedding.dimensions }} 维向量</strong>
-                  <small>{{ turn.embedding.data.length }} 组结果</small>
+                  <strong>
+                    {{ t("chat.embeddingDimensions", { dimensions: turn.embedding.dimensions }) }}
+                  </strong>
+                  <small>
+                    {{ t("chat.embeddingGroupCount", { count: turn.embedding.data.length }) }}
+                  </small>
                 </div>
                 <div v-for="item in turn.embedding.data" :key="item.index" class="embedding-vector">
-                  <span>结果 {{ item.index + 1 }}</span>
+                  <span>{{ t("chat.embeddingResultIndex", { index: item.index + 1 }) }}</span>
                   <code>{{ embeddingPreview(item.dense) }}</code>
-                  <small>仅预览前 12 维，共 {{ item.dense.length }} 维</small>
+                  <small>
+                    {{ t("chat.embeddingPreviewHint", { total: item.dense.length }) }}
+                  </small>
                   <div class="embedding-vector-meta">
-                    <span v-if="item.sparse">稀疏项 {{ item.sparse.length }}</span>
-                    <span v-if="item.multiVector">多向量 {{ item.multiVector.length }} 组</span>
+                    <span v-if="item.sparse">
+                      {{ t("chat.embeddingSparseCount", { count: item.sparse.length }) }}
+                    </span>
+                    <span v-if="item.multiVector">
+                      {{ t("chat.embeddingMultiVectorCount", { count: item.multiVector.length }) }}
+                    </span>
                   </div>
                 </div>
                 <div class="media-summary">
-                  <span><small>输入</small>{{ turn.embedding.usage.inputTokens }} Tokens</span>
-                  <span><small>总计</small>{{ turn.embedding.usage.totalTokens }} Tokens</span>
+                  <span>
+                    <small>{{ t("chat.metaInput") }}</small>
+                    {{ t("chat.tokensValue", { count: turn.embedding.usage.inputTokens }) }}
+                  </span>
+                  <span>
+                    <small>{{ t("chat.metaTotal") }}</small>
+                    {{ t("chat.tokensValue", { count: turn.embedding.usage.totalTokens }) }}
+                  </span>
                   <span v-if="turn.embedding.usage.textTokens != null">
-                    <small>文本</small>{{ turn.embedding.usage.textTokens }} Tokens
+                    <small>{{ t("chat.metaText") }}</small>
+                    {{ t("chat.tokensValue", { count: turn.embedding.usage.textTokens }) }}
                   </span>
                   <span v-if="turn.embedding.usage.imageTokens != null">
-                    <small>图片</small>{{ turn.embedding.usage.imageTokens }} Tokens
+                    <small>{{ t("chat.metaImage") }}</small>
+                    {{ t("chat.tokensValue", { count: turn.embedding.usage.imageTokens }) }}
                   </span>
                   <span data-testid="embedding-cost">
-                    <small>服务端费用</small>{{ embeddingCostText(turn) }}
+                    <small>{{ t("chat.metaServerCost") }}</small>
+                    {{ embeddingCostText(turn) }}
                   </span>
-                  <span><small>耗时</small>{{ formatDuration(turn.result.durationMs) }}</span>
+                  <span>
+                    <small>{{ t("chat.metaDuration") }}</small>
+                    {{ formatDuration(turn.result.durationMs) }}
+                  </span>
                 </div>
               </template>
             </div>
@@ -360,12 +440,14 @@ async function chooseComposerImage(event: Event): Promise<void> {
                     v-if="entry.output.type === 'image' && turn.media"
                     :task-id="turn.media.id"
                     :output-index="entry.index"
+                    :feedback="feedback"
                     :load-content="loadMediaContent"
                   />
                   <MediaVideoOutput
                     v-else-if="entry.output.type === 'video' && turn.media"
                     :task-id="turn.media.id"
                     :output-index="entry.index"
+                    :feedback="feedback"
                     :load-content="loadMediaContent"
                   />
                   <a
@@ -376,12 +458,12 @@ async function chooseComposerImage(event: Event): Promise<void> {
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    <Box :size="20" />在新窗口查看 3D 结果
+                    <Box :size="20" />{{ t("chat.open3dResult") }}
                   </a>
                 </template>
               </div>
               <div v-else-if="turn.result.status === 'running'" class="media-awaiting">
-                媒体正在生成，页面会自动更新任务状态
+                {{ t("chat.mediaAwaiting") }}
               </div>
               <div
                 v-else-if="
@@ -389,7 +471,7 @@ async function chooseComposerImage(event: Event): Promise<void> {
                 "
                 class="turn-note"
               >
-                任务已完成，当前账号没有查看生成结果的权限
+                {{ t("chat.mediaNoOutputPermission") }}
               </div>
               <div
                 v-else-if="
@@ -397,23 +479,30 @@ async function chooseComposerImage(event: Event): Promise<void> {
                 "
                 class="turn-note"
               >
-                服务端返回的媒体地址不可安全展示
+                {{ t("chat.mediaUnsafeUrl") }}
               </div>
               <div class="media-summary">
-                <span data-testid="media-cost"
-                  ><small>服务端费用</small>{{ mediaCostText(turn) }}</span
-                >
+                <span data-testid="media-cost">
+                  <small>{{ t("chat.metaServerCost") }}</small>
+                  {{ mediaCostText(turn) }}
+                </span>
                 <span v-for="item in mediaUsageItems(turn)" :key="item.label">
-                  <small>{{ item.label }}</small
-                  >{{ item.value }}
+                  <small>{{ item.label }}</small>
+                  {{ item.value }}
                 </span>
               </div>
               <div v-if="turn.media?.id" class="media-task-reference">
-                <span>任务 ID</span><code>{{ turn.media.id }}</code>
+                <span>{{ t("chat.taskIdLabel") }}</span>
+                <code>{{ turn.media.id }}</code>
                 <button
                   class="icon-button"
                   type="button"
-                  :aria-label="copiedTaskId === turn.media.id ? '任务 ID 已复制' : '复制任务 ID'"
+                  :aria-label="
+                    copiedTaskId === turn.media.id ? t('chat.taskIdCopied') : t('chat.copyTaskId')
+                  "
+                  :title="
+                    copiedTaskId === turn.media.id ? t('chat.taskIdCopied') : t('chat.copyTaskId')
+                  "
                   @click="copyTaskId(turn.media.id)"
                 >
                   <Copy :size="14" />
@@ -423,16 +512,19 @@ async function chooseComposerImage(event: Event): Promise<void> {
                 v-if="mediaFieldReadable(turn, 'cost') && turn.media?.cost"
                 class="call-details media-call-details"
               >
-                <summary>计费详情</summary>
+                <summary>{{ t("chat.billingDetails") }}</summary>
                 <div>
                   <span v-if="turn.media.cost.unitPrice != null">
-                    <small>历史单价</small>{{ turn.media.cost.unitPrice }}
+                    <small>{{ t("chat.unitPrice") }}</small>
+                    {{ turn.media.cost.unitPrice }}
                   </span>
                   <span v-if="turn.media.cost.unitQuantity != null">
-                    <small>计价数量</small>{{ turn.media.cost.unitQuantity }}
+                    <small>{{ t("chat.unitQuantity") }}</small>
+                    {{ turn.media.cost.unitQuantity }}
                   </span>
                   <span v-if="turn.media.cost.unit">
-                    <small>计价单位</small>{{ mediaUnitLabel(turn.media.cost.unit) }}
+                    <small>{{ t("chat.billingUnit") }}</small>
+                    {{ mediaUnitLabel(turn.media.cost.unit) }}
                   </span>
                 </div>
               </details>
@@ -444,7 +536,7 @@ async function chooseComposerImage(event: Event): Promise<void> {
                 :open="turn.result.status === 'running'"
                 data-testid="test-reasoning"
               >
-                <summary><BrainCircuit :size="16" />思考过程</summary>
+                <summary><BrainCircuit :size="16" />{{ t("chat.reasoningTitle") }}</summary>
                 <div>{{ turn.result.reasoning }}</div>
               </details>
 
@@ -452,27 +544,28 @@ async function chooseComposerImage(event: Event): Promise<void> {
                 {{ turn.result.output }}
               </div>
               <div v-else-if="turn.result.status === 'running'" class="answer-placeholder">
-                {{ turn.result.phase === "thinking" ? "正在整理思路…" : "正在等待模型返回文本…" }}
+                {{
+                  turn.result.phase === "thinking"
+                    ? t("chat.waitingThinking")
+                    : t("chat.waitingText")
+                }}
               </div>
-              <div v-else-if="turn.result.status === 'empty'" class="empty-answer" role="status">
-                <AlertTriangle :size="16" />
-                <span>
-                  请求已完成，但没有返回文本
-                  <small v-if="turn.result.finishReason === 'length'">
-                    输出可能达到上限，可适当增大最大输出 Tokens 后重新发送
-                  </small>
-                </span>
-              </div>
+              <p v-else-if="turn.result.status === 'empty'" class="turn-note">
+                <span>{{ t("chat.emptyAnswer") }}</span>
+                <template v-if="turn.result.finishReason === 'length'">
+                  · {{ t("chat.emptyAnswerLengthHint") }}
+                </template>
+              </p>
             </template>
-            <div v-if="turn.result.error" class="turn-error" role="alert">
+            <p v-if="turn.result.error" class="turn-status-meta">
               <span v-if="isMediaKind(turn.kind)" data-testid="media-error">{{
                 turn.result.error
               }}</span>
               <template v-else>{{ turn.result.error }}</template>
-            </div>
-            <div v-else-if="turn.result.status === 'cancelled'" class="turn-note">
-              生成已停止，本轮不会加入后续上下文
-            </div>
+            </p>
+            <p v-else-if="turn.result.status === 'cancelled'" class="turn-note">
+              {{ t("chat.cancelledNote") }}
+            </p>
 
             <div
               v-if="
@@ -484,14 +577,20 @@ async function chooseComposerImage(event: Event): Promise<void> {
               data-testid="test-result-metadata"
             >
               <span v-if="turn.result.usage">
-                <small>输入</small>{{ turn.result.usage.inputTokens }} Tokens
+                <small>{{ t("chat.metaInput") }}</small>
+                {{ t("chat.tokensValue", { count: turn.result.usage.inputTokens }) }}
               </span>
               <span v-if="turn.result.usage">
-                <small>输出</small>{{ turn.result.usage.outputTokens }} Tokens
+                <small>{{ t("chat.metaOutput") }}</small>
+                {{ t("chat.tokensValue", { count: turn.result.usage.outputTokens }) }}
               </span>
-              <span> <small>耗时</small>{{ formatDuration(turn.result.durationMs) }} </span>
+              <span>
+                <small>{{ t("chat.metaDuration") }}</small>
+                {{ formatDuration(turn.result.durationMs) }}
+              </span>
               <span v-if="turn.result.firstTokenMs !== undefined">
-                <small>首 Token</small>{{ formatDuration(turn.result.firstTokenMs) }}
+                <small>{{ t("chat.metaFirstToken") }}</small>
+                {{ formatDuration(turn.result.firstTokenMs) }}
               </span>
               <details
                 v-if="
@@ -502,25 +601,31 @@ async function chooseComposerImage(event: Event): Promise<void> {
                 "
                 class="call-details"
               >
-                <summary>调用详情</summary>
+                <summary>{{ t("chat.metaCallDetails") }}</summary>
                 <div>
                   <span v-if="turn.result.usage">
-                    <small>总计</small>{{ turn.result.usage.totalTokens }} Tokens
+                    <small>{{ t("chat.metaTotal") }}</small>
+                    {{ t("chat.tokensValue", { count: turn.result.usage.totalTokens }) }}
                   </span>
                   <span v-if="turn.result.usage?.cacheHitInputTokens != null">
-                    <small>缓存命中</small>{{ turn.result.usage.cacheHitInputTokens }} Tokens
+                    <small>{{ t("chat.metaCacheHit") }}</small>
+                    {{ t("chat.tokensValue", { count: turn.result.usage.cacheHitInputTokens }) }}
                   </span>
                   <span v-if="turn.result.usage?.cacheMissInputTokens != null">
-                    <small>缓存未命中</small>{{ turn.result.usage.cacheMissInputTokens }} Tokens
+                    <small>{{ t("chat.metaCacheMiss") }}</small>
+                    {{ t("chat.tokensValue", { count: turn.result.usage.cacheMissInputTokens }) }}
                   </span>
                   <span v-if="turn.result.eventCount">
-                    <small>事件</small>{{ turn.result.eventCount }}
+                    <small>{{ t("chat.metaEvents") }}</small>
+                    {{ turn.result.eventCount }}
                   </span>
                   <span v-if="turn.result.finishReason">
-                    <small>结束原因</small>{{ turn.result.finishReason }}
+                    <small>{{ t("chat.metaFinishReason") }}</small>
+                    {{ turn.result.finishReason }}
                   </span>
                   <span v-if="turn.result.providerRequestId" class="request-id">
-                    <small>请求 ID</small>{{ turn.result.providerRequestId }}
+                    <small>{{ t("chat.metaRequestId") }}</small>
+                    {{ turn.result.providerRequestId }}
                   </span>
                 </div>
               </details>
@@ -533,7 +638,7 @@ async function chooseComposerImage(event: Event): Promise<void> {
     <footer class="composer-shell">
       <div class="composer-inner">
         <div v-if="uploadedImage" class="composer-attachment" data-testid="chat-image-preview">
-          <img :src="uploadedImage.dataUrl" alt="待识别图片预览" />
+          <img :src="uploadedImage.dataUrl" :alt="t('chat.pendingImageAlt')" />
           <span>
             <strong>{{ uploadedImage.name }}</strong>
             <small>{{ Math.ceil(uploadedImage.size / 1024) }} KB</small>
@@ -542,15 +647,13 @@ async function chooseComposerImage(event: Event): Promise<void> {
             class="icon-button"
             type="button"
             data-testid="chat-image-remove"
-            aria-label="移除待识别图片"
+            :aria-label="t('chat.removePendingImage')"
+            :title="t('chat.removePendingImage')"
             :disabled="running"
             @click="emit('attachImage', undefined)"
           >
             <X :size="16" />
           </button>
-        </div>
-        <div v-if="composerUploadError" class="composer-upload-error" role="alert">
-          {{ composerUploadError }}
         </div>
         <div class="composer-box" :class="{ busy: running }">
           <textarea
@@ -563,22 +666,12 @@ async function chooseComposerImage(event: Event): Promise<void> {
             :maxlength="
               isMediaKind(definition.id) ? 8000 : isTranslationKind(definition.id) ? 4000 : 1000000
             "
-            :placeholder="
-              isMediaKind(definition.id)
-                ? definition.id === '3d-generation'
-                  ? '可选，补充希望生成的 3D 效果…'
-                  : '描述希望生成的画面、主体、风格与镜头…'
-                : isEmbeddingKind(definition.id)
-                  ? embeddingInputType === 'image'
-                    ? '图片已在右侧选择，可直接生成向量'
-                    : '输入要转换为向量的文本…'
-                  : isTranslationKind(definition.id)
-                    ? '输入要翻译的文本…'
-                    : definition.id === 'vision'
-                      ? '输入关于当前图片的问题…'
-                      : '输入要测试的内容…'
+            :placeholder="composerPlaceholder"
+            :aria-label="
+              isTranslationKind(definition.id)
+                ? t('chat.inputAriaTranslation')
+                : t('chat.inputAriaDefault')
             "
-            :aria-label="isTranslationKind(definition.id) ? '待翻译文本' : '测试内容'"
             @input="emit('updateComposer', inputValue($event))"
             @keydown="onKeydown"
             @compositionstart="composing = true"
@@ -600,9 +693,10 @@ async function chooseComposerImage(event: Event): Promise<void> {
                   class="icon-button composer-upload"
                   for="chat-image-input"
                   :aria-disabled="running || composerUploading"
-                  aria-label="上传图片进行识别"
+                  :aria-label="t('chat.uploadImageAria')"
+                  :title="t('chat.uploadImageAria')"
                 >
-                  <Upload :size="15" />
+                  <Upload :size="16" />
                 </label>
               </template>
             </div>
@@ -611,10 +705,10 @@ async function chooseComposerImage(event: Event): Promise<void> {
               class="button stop-button"
               type="button"
               data-testid="stop-test"
-              aria-label="停止生成"
+              :aria-label="t('chat.stopGeneration')"
               @click="emit('stop')"
             >
-              <Square :size="14" fill="currentColor" />停止生成
+              <Square :size="14" fill="currentColor" />{{ t("chat.stopGeneration") }}
             </button>
             <button
               v-else
@@ -633,41 +727,15 @@ async function chooseComposerImage(event: Event): Promise<void> {
               :aria-description="issues[0]"
               @click="emit('run')"
             >
-              <Clock3 v-if="running" :size="15" class="spinning" />
-              <Send v-else :size="15" />
-              {{
-                running
-                  ? isMediaKind(definition.id)
-                    ? "生成中"
-                    : isEmbeddingKind(definition.id)
-                      ? "生成向量中"
-                      : isTranslationKind(definition.id)
-                        ? "翻译中"
-                        : "等待响应"
-                  : isMediaKind(definition.id)
-                    ? "开始生成"
-                    : isEmbeddingKind(definition.id)
-                      ? "生成向量"
-                      : isTranslationKind(definition.id)
-                        ? "开始翻译"
-                        : "发送"
-              }}
+              <Clock3 v-if="running" :size="14" class="spinning" />
+              <Send v-else :size="14" />
+              {{ submitLabel }}
             </button>
           </div>
         </div>
         <div class="composer-help">
-          <span>
-            Enter
-            {{
-              isMediaKind(definition.id) || isEmbeddingKind(definition.id)
-                ? "生成"
-                : isTranslationKind(definition.id)
-                  ? "翻译"
-                  : "发送"
-            }}
-            · Shift + Enter 换行
-          </span>
-          <span v-if="definition.id === 'vision'">图片随本轮消息进入上下文</span>
+          <span>{{ shortcutHint }}</span>
+          <span v-if="definition.id === 'vision'">{{ t("chat.visionContextHint") }}</span>
         </div>
       </div>
     </footer>

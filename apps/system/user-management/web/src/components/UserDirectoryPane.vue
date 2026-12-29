@@ -7,10 +7,11 @@ import type {
 import EnumTag from "@harbor/desktop-sdk/ui/EnumTag.vue";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
-import type { PersonRow } from "../definitions/types";
 import { PAGE_SIZE } from "../definitions/constants";
 import { directoryIndex, directorySort } from "../definitions/directory";
 import { isRootAccount, userInitial, userName, userStatus } from "../definitions/format";
+import type { PersonRow } from "../definitions/types";
+import { t } from "../i18n";
 
 const props = defineProps<{
   rows: PersonRow[];
@@ -40,8 +41,9 @@ const options = computed(() => {
 const firstSort = computed(() => props.sort[0]);
 function toggleDirection() {
   const current = firstSort.value;
-  if (current)
+  if (current) {
     emit("sort", directorySort(current.field, current.direction === "asc" ? "desc" : "asc"));
+  }
 }
 function navigate(event: KeyboardEvent, index: number) {
   const next = directoryIndex(event.key, index, props.rows.length);
@@ -64,18 +66,18 @@ watch(
 </script>
 
 <template>
-  <aside class="user-directory" aria-label="用户目录">
+  <div class="user-directory" :aria-label="t('userDirectoryTitle')">
     <header class="directory-header">
-      <strong>用户目录</strong>
+      <strong>{{ t("userDirectoryTitle") }}</strong>
       <span class="count-pill tabular-value">{{ total }}</span>
       <template v-if="options.length">
         <select
-          aria-label="排序字段"
+          :aria-label="t('sortFieldAria')"
           :value="firstSort?.field ?? ''"
           :disabled="busy"
           @change="emit('sort', directorySort(($event.target as HTMLSelectElement).value))"
         >
-          <option value="">清空排序</option>
+          <option value="">{{ t("clearSort") }}</option>
           <option v-for="field in options" :key="field.name" :value="field.name">
             {{ field.label }}
           </option>
@@ -84,7 +86,7 @@ watch(
           class="icon-button"
           type="button"
           :disabled="busy || !firstSort"
-          :aria-label="firstSort?.direction === 'asc' ? '切换为降序' : '切换为升序'"
+          :aria-label="firstSort?.direction === 'asc' ? t('switchToDesc') : t('switchToAsc')"
           @click="toggleDirection"
         >
           <ArrowDown v-if="firstSort?.direction === 'desc'" :size="14" /><ArrowUp
@@ -94,7 +96,7 @@ watch(
         </button>
       </template>
     </header>
-    <div ref="list" class="directory-list" role="listbox" aria-label="用户列表">
+    <div ref="list" class="directory-list" role="listbox" :aria-label="t('userListAria')">
       <button
         v-for="(row, index) in rows"
         :key="row.id"
@@ -125,19 +127,21 @@ watch(
           <span class="directory-line">
             <code v-if="row.username !== undefined">@{{ row.username }}</code>
             <span v-if="isRootAccount(row)" class="linux-pill root">root</span>
-            <span v-if="row.isSuperAdmin" class="linux-pill super-admin">超管</span>
+            <span v-if="row.isSuperAdmin" class="linux-pill super-admin">{{
+              t("superAdminShort")
+            }}</span>
             <span v-if="row.allowSudo" class="linux-pill sudo">Sudo</span>
           </span>
         </span>
       </button>
     </div>
     <footer class="directory-pager tabular-value">
-      <span>共 {{ total }} 人</span>
+      <span>{{ t("totalPeople", { total }) }}</span>
       <button
         v-if="pages > 1 || page > 1"
         type="button"
         class="icon-button directory-pager-prev"
-        aria-label="上一页"
+        :aria-label="t('prevPage')"
         :disabled="busy || page <= 1"
         @click="emit('page', page - 1)"
       >
@@ -148,24 +152,24 @@ watch(
         v-if="pages > 1 || page > 1"
         type="button"
         class="icon-button directory-pager-next"
-        aria-label="下一页"
+        :aria-label="t('nextPage')"
         :disabled="busy || page >= pages"
         @click="emit('page', page + 1)"
       >
         <ChevronRight :size="14" />
       </button>
     </footer>
-  </aside>
+  </div>
 </template>
 
 <style scoped>
 .user-directory {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
   min-height: 0;
   min-width: 0;
   background: var(--surface-muted);
-  border-right: 1px solid var(--border);
 }
 .directory-header,
 .directory-pager {

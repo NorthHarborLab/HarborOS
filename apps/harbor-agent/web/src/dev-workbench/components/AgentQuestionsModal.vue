@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { computed, ref } from "vue";
+import { agentFeedback, tFeedback } from "../agentFeedback";
 import { buildAnswers, type InputGroup } from "../helpers/turnInteractions";
 
 const props = defineProps<{ group: InputGroup; busy: boolean }>();
@@ -21,7 +22,8 @@ function submit(skip: boolean) {
     emit("answer", props.group.id, answers);
     if (!props.group.custom) reset();
   } catch (ex) {
-    error.value = ex instanceof Error ? ex.message : "请核对回答";
+    error.value = ex instanceof Error ? ex.message : tFeedback("questionsInvalid");
+    void agentFeedback.tip.warning(error.value);
   }
 }
 function choose(index: number, label: string) {
@@ -105,7 +107,6 @@ function edit(index: number, event: Event) {
           </label>
         </fieldset>
       </div>
-      <span v-if="error" role="alert" class="dw-field-error">{{ error }}</span>
       <button type="button" class="button dw-skip-input" :disabled="busy" @click="submit(true)">
         {{ group.custom ? "跳过并停止本轮" : "跳过本组问题" }}
       </button>

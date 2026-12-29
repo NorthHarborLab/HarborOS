@@ -1,15 +1,21 @@
 <script setup lang="ts">
-import type {
-  DesktopSecretProtectionMode,
-  DesktopSecretScope,
-  DesktopSshCaSettings,
-  DesktopUsbKeyStatus,
+import {
+  AppIcon,
+  AppSidebarLayout,
+  AppSinglePageLayout,
+  EmptyState,
+  FormModal,
+  SearchBox,
+  SquareSwitch,
+  bindModuleTheme,
+  useAppFeedback,
+  useAppLoading,
+  type AppNavItem,
+  type DesktopSecretProtectionMode,
+  type DesktopSecretScope,
+  type DesktopSshCaSettings,
+  type DesktopUsbKeyStatus,
 } from "@harbor/desktop-sdk";
-import { useToastFeedback } from "@harbor/desktop-sdk/ui/useToastFeedback";
-import FeedbackToast from "@harbor/desktop-sdk/ui/FeedbackToast.vue";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
 import {
   ChevronRight,
   LockKeyhole,
@@ -17,28 +23,27 @@ import {
   PanelLeftOpen,
   Plus,
   RefreshCw,
-  Search,
   Settings2,
   Usb,
-  X,
 } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from "vue";
-import { desktop, secrets, readDirectory } from "./api";
-import VaultModal from "./components/VaultModal.vue";
-import VaultNavRail, { type VaultSection } from "./components/VaultNavRail.vue";
-import ProtectionWorkspace from "./components/ProtectionWorkspace.vue";
+import { desktop, readDirectory, secrets } from "./api";
 import MfaModal from "./components/MfaModal.vue";
-import SecretDetail from "./components/SecretDetail.vue";
+import ProtectionWorkspace from "./components/ProtectionWorkspace.vue";
 import SecretEditorModal from "./components/SecretEditorModal.vue";
-import FolderTree from "./components/FolderTree.vue";
+import SecretsWorkspace from "./components/SecretsWorkspace.vue";
 import SshAccess from "./components/SshAccess.vue";
-import { secretColumns, materialIcon, kindLabel, status } from "./definitions/columns";
-import { EMPTY_JSON, PAGE_SIZE, RESOURCE } from "./definitions/constants";
+import VaultModal from "./components/VaultModal.vue";
+import { EMPTY_JSON, RESOURCE } from "./definitions/constants";
 import { secretErrorView } from "./definitions/errors";
 import { parseSecretData } from "./definitions/secretData";
-import type { SecretData, SecretDraft, SecretRow } from "./definitions/types";
+import type { SecretData, SecretDraft, SecretRow, VaultSection } from "./definitions/types";
+import { t } from "./i18n";
 
 const theme = bindModuleTheme(desktop);
+const feedback = useAppFeedback(desktop);
+const appLoading = useAppLoading({ delayMs: 100 });
+
 const ready = ref(false);
 const scope = ref<DesktopSecretScope>("personal");
 const tpmReady = ref(false);
@@ -53,9 +58,6 @@ const mfaRequired = ref(false);
 const usbDriver = ref<DesktopUsbKeyStatus | null>(null);
 const prefix = ref("");
 
-const { feedback, notice, dismiss } = useToastFeedback();
-const error = feedback("error");
-const success = feedback("success");
 const saving = ref(false);
 const editorOpen = ref(false);
 const editorDirty = ref(false);
@@ -75,7 +77,7 @@ const actions = reactive({
 
 const mode = ref<"master" | "export" | "restore" | "rename" | "delete">();
 const usbModalMode = ref<"bind" | "unlock" | "unbind" | "upgrade">();
-const usbLabel = ref("我的随身加密U盘");
+const usbLabel = ref("");
 const usbPin = ref("");
 const usbMfa = ref("");
 const usbPassword = ref("");
@@ -90,6 +92,13 @@ const sshSettings = reactive<DesktopSshCaSettings>({
   sshAllowRootPrincipal: false,
 });
 
+const navItems = computed<readonly AppNavItem[]>(() => [
+  { id: "personal", label: t("nav.personal"), icon: "lucide:key-round" },
+  { id: "service", label: t("nav.service"), icon: "lucide:server-cog" },
+  { id: "ssh", label: t("nav.ssh"), icon: "lucide:terminal" },
+  { id: "protection", label: t("nav.protection"), icon: "lucide:shield-check" },
+]);
+
 const isServiceScope = computed(() => scope.value === "service");
 const writable = computed(
   () =>
@@ -102,28 +111,33 @@ const writable = computed(
 
 const protectionLabel = computed(() => {
   if (isServiceScope.value) {
-    return tpmReady.value ? "服务分区 · TPM 2.0" : "服务分区 · 宿主主密钥";
+    return tpmReady.value ? t("protection.serviceTpm") : t("protection.serviceHost");
   }
-  if (activeProtectionMode.value === "tpm2") return "TPM 2.0 硬件保护";
+  if (activeProtectionMode.value === "tpm2") return t("protection.tpm2");
   if (activeProtectionMode.value === "usb-key") {
-    return usbDriver.value?.unlocked
-      ? `随身 U 盘已解锁${usbKeyLabel.value ? ` · ${usbKeyLabel.value}` : ""}`
-      : `随身 U 盘保护（待解锁）${usbKeyLabel.value ? ` · ${usbKeyLabel.value}` : ""}`;
+    if (usbDriver.value?.unlocked) {
+      return usbKeyLabel.value
+        ? t("protection.usbUnlockedNamed", { label: usbKeyLabel.value })
+        : t("protection.usbUnlocked");
+    }
+    return usbKeyLabel.value
+      ? t("protection.usbLockedNamed", { label: usbKeyLabel.value })
+      : t("protection.usbLocked");
   }
-  if (activeProtectionMode.value === "password") return "兜底主密码保护";
-  return canSetPassword.value ? "待配置保护（推荐绑定随身 U 盘）" : "保护设备不可用";
+  if (activeProtectionMode.value === "password") return t("protection.password");
+  return canSetPassword.value ? t("protection.pending") : t("protection.unavailable");
 });
 
 const railProtectionLabel = computed(() => {
   if (isServiceScope.value) {
-    return tpmReady.value ? "服务 · TPM 2.0" : "服务 · 宿主密钥";
+    return tpmReady.value ? t("rail.serviceTpm") : t("rail.serviceHost");
   }
-  if (activeProtectionMode.value === "tpm2") return "TPM 2.0 就绪";
+  if (activeProtectionMode.value === "tpm2") return t("rail.tpmReady");
   if (activeProtectionMode.value === "usb-key") {
-    return usbDriver.value?.unlocked ? "U 盘已解锁" : "U 盘待解锁";
+    return usbDriver.value?.unlocked ? t("rail.usbUnlocked") : t("rail.usbLocked");
   }
-  if (activeProtectionMode.value === "password") return "主密码保护";
-  return canSetPassword.value ? "待配置保护" : "保护不可用";
+  if (activeProtectionMode.value === "password") return t("rail.password");
+  return canSetPassword.value ? t("rail.pending") : t("rail.unavailable");
 });
 
 const protectionTone = computed<"success" | "warning" | "danger">(() => {
@@ -136,11 +150,18 @@ const protectionTone = computed<"success" | "warning" | "danger">(() => {
   return "danger";
 });
 
-const protectionIcon = computed<"tpm" | "usb" | "password" | "alert">(() => {
-  if (tpmReady.value) return "tpm";
-  if (hasUsbKey.value && !isServiceScope.value) return "usb";
-  if (hasMasterPassword.value || isServiceScope.value) return "password";
-  return "alert";
+const protectionIconName = computed(() => {
+  if (tpmReady.value) return "lucide:shield-check";
+  if (hasUsbKey.value && !isServiceScope.value) return "lucide:usb";
+  if (hasMasterPassword.value || isServiceScope.value) return "lucide:lock-keyhole";
+  return "lucide:shield-alert";
+});
+
+const usbModalTitle = computed(() => {
+  if (usbModalMode.value === "bind") return t("usbModal.bindTitle");
+  if (usbModalMode.value === "unlock") return t("usbModal.unlockTitle");
+  if (usbModalMode.value === "unbind") return t("usbModal.unbindTitle");
+  return t("usbModal.upgradeTitle");
 });
 
 const editProtectionMode = ref<DesktopSecretProtectionMode>("tpm2");
@@ -158,28 +179,30 @@ function requestMaster() {
     mode.value = "master";
   });
 }
+
 function closeVault(password?: string) {
   mode.value = undefined;
   unlock?.(password);
   unlock = undefined;
 }
+
 async function vaultDone(path: string, message: string) {
   closeVault();
-  success.value = message;
+  void feedback.tip.success(message);
   await navigate(path);
   await refresh();
 }
 
 const draft = ref<SecretDraft>({ path: "", json: EMPTY_JSON });
 const detail = ref<{ path: string; version: number; data: SecretData }>();
-const deleteTarget = ref<SecretRow>();
 type PendingTask =
   | { action: "reveal"; row: SecretRow; editAfterReveal: boolean }
   | { action: "update"; draft: SecretDraft };
 const pending = ref<PendingTask>();
 const activeSection = ref<VaultSection>("personal");
 const navCollapsed = ref(false);
-const sshAccessRef = ref<{ begin: () => void; reload: () => Promise<void> }>();
+const keysWorkspaceRef = ref<InstanceType<typeof SecretsWorkspace>>();
+const sshAccessRef = ref<InstanceType<typeof SshAccess>>();
 const isKeysSection = computed(
   () => activeSection.value === "personal" || activeSection.value === "service",
 );
@@ -196,14 +219,11 @@ const crumbs = computed(() =>
     .map((name, index, all) => ({ name, path: all.slice(0, index + 1).join("/") })),
 );
 
-function modeBadge(rowMode?: DesktopSecretProtectionMode) {
-  if (rowMode === "usb-key") return "随身U盘";
-  if (rowMode === "password") return "主密码";
-  if (rowMode === "host-key") return "宿主密钥";
-  return "";
-}
+let disposed = false;
+let securityRevision = 0;
 
 async function selectSection(next: VaultSection) {
+  if (activeSection.value === next) return;
   closeDetail();
   if (next === "personal" || next === "service") {
     const scopeChanged = scope.value !== next;
@@ -215,18 +235,29 @@ async function selectSection(next: VaultSection) {
       search.value = "";
       await nextTick();
       await refresh();
-    } else if (gridApi.isMounted) {
+    } else {
       await nextTick();
-      await gridApi.query();
+      await keysWorkspaceRef.value?.query();
     }
     return;
   }
   activeSection.value = next;
 }
 
+function applySearch() {
+  keyword.value = search.value.trim();
+}
+
+function handleSearchUpdate(value: string) {
+  search.value = value;
+  if (!value) {
+    keyword.value = "";
+  }
+}
+
 function clearSearch() {
   search.value = "";
-  applySearch();
+  keyword.value = "";
 }
 
 async function refreshFolders() {
@@ -240,7 +271,7 @@ async function addFolder() {
   if (saving.value || !actions.create) return;
   const name = folderName.value.trim();
   if (!name || name.includes("/") || name === "." || name === "..") {
-    error.value = "请输入单个文件夹名称";
+    await feedback.tip.error(t("folder.invalidName"));
     return;
   }
   const path = prefix.value ? `${prefix.value}/${name}` : name;
@@ -250,52 +281,13 @@ async function addFolder() {
     await secrets.create(path, {}, { kind: "folder" }, undefined, scope.value);
     if (disposed || securityRevision !== revision) return;
     folderOpen.value = false;
+    void feedback.tip.success(t("folder.created"));
     await refreshFolders();
     await navigate(path);
   } catch (e) {
     showError(e);
   } finally {
     saving.value = false;
-  }
-}
-
-function applySearch() {
-  keyword.value = search.value.trim();
-  if (gridApi.isMounted) void gridApi.reload();
-}
-
-let disposed = false;
-let securityRevision = 0;
-
-const [Grid, gridApi] = useVbenVxeGrid<SecretRow>({
-  permissionResource: RESOURCE,
-  dataRefreshBlocked: () => saving.value || editorOpen.value || mfaOpen.value,
-  tableFeatures: { export: false, filter: false, refresh: false, settings: false, views: false },
-  gridOptions: {
-    columns: secretColumns(),
-    height: "100%",
-    pagerConfig: { enabled: true, pageSize: PAGE_SIZE },
-    proxyConfig: { ajax: { query: loadPage } },
-    cellConfig: { height: 52 },
-    rowConfig: { keyField: "path", isHover: true },
-    toolbarConfig: { enabled: false },
-  },
-});
-
-async function loadPage({ page }: { page: { currentPage: number; pageSize: number } }) {
-  try {
-    const response = await secrets.list({
-      prefix: prefix.value || undefined,
-      view: "keys",
-      scope: scope.value,
-      search: keyword.value || undefined,
-      offset: (page.currentPage - 1) * page.pageSize,
-      limit: page.pageSize,
-    });
-    return { page: { total: response.total }, result: response.items };
-  } catch (caught) {
-    showError(caught);
-    return { page: { total: 0 }, result: [] };
   }
 }
 
@@ -312,16 +304,18 @@ function applyAccessState(access: Awaited<ReturnType<typeof secrets.access>>) {
 }
 
 async function refresh(): Promise<void> {
-  try {
-    const access = await secrets.access(scope.value);
-    applyAccessState(access);
-    usbDriver.value = await secrets.detectUsbKey();
-    await refreshFolders();
-    if (gridApi.isMounted) await gridApi.query();
-  } catch (e) {
-    tpmReady.value = false;
-    showError(e);
-  }
+  await appLoading.withLoading(async () => {
+    try {
+      const access = await secrets.access(scope.value);
+      applyAccessState(access);
+      usbDriver.value = await secrets.detectUsbKey();
+      await refreshFolders();
+      await keysWorkspaceRef.value?.query();
+    } catch (e) {
+      tpmReady.value = false;
+      showError(e);
+    }
+  }, t("loading.connecting"));
 }
 
 async function navigate(path: string): Promise<void> {
@@ -330,7 +324,7 @@ async function navigate(path: string): Promise<void> {
   search.value = "";
   prefix.value = path;
   await nextTick();
-  if (gridApi.isMounted) await gridApi.reload();
+  await keysWorkspaceRef.value?.reload();
 }
 
 function openCreate(): void {
@@ -433,7 +427,9 @@ async function save(value: SecretDraft, data: SecretData, code?: string): Promis
       await secrets.update(value.path, value.version, data, code, master, scope.value);
     }
     if (disposed || revision !== securityRevision) return;
-    success.value = value.version === undefined ? "密钥已创建" : "密钥已更新";
+    void feedback.tip.success(
+      value.version === undefined ? t("secret.created") : t("secret.updated"),
+    );
     editorOpen.value = false;
     draft.value = { path: "", json: "" };
     closeDetail();
@@ -476,10 +472,23 @@ async function submitMfa(code: string): Promise<void> {
   }
 }
 
-async function remove(): Promise<void> {
-  if (saving.value) return;
-  const row = deleteTarget.value;
-  if (!row?.version) return;
+async function requestDelete(row: SecretRow): Promise<void> {
+  if (saving.value || !row.version) return;
+  const result = await feedback.message.confirm({
+    type: "warning",
+    title: t("deleteModal.title"),
+    content: t("deleteModal.body", { path: row.path, version: row.version }),
+    buttons: [
+      { id: "cancel", label: t("common.cancel"), variant: "secondary", autofocus: true },
+      { id: "confirm", label: t("deleteModal.confirm"), variant: "danger" },
+    ],
+  });
+  if (result.buttonId !== "confirm" || disposed) return;
+  await remove(row);
+}
+
+async function remove(row: SecretRow): Promise<void> {
+  if (saving.value || !row.version) return;
   if (!(await ensureUsbUnlockedIfNeeded(row.protectionMode))) return;
   const revision = securityRevision;
   saving.value = true;
@@ -489,8 +498,7 @@ async function remove(): Promise<void> {
     if (needPassword && !master) return;
     await secrets.remove(row.path, row.version, master, scope.value);
     if (disposed || revision !== securityRevision || !actions.delete) return;
-    success.value = "指定版本已软删除";
-    deleteTarget.value = undefined;
+    void feedback.tip.success(t("deleteModal.deleted"));
     closeDetail();
     await refresh();
   } catch (caught) {
@@ -502,6 +510,9 @@ async function remove(): Promise<void> {
 }
 
 function openUsbModal(nextMode: "bind" | "unlock" | "unbind" | "upgrade") {
+  if (nextMode === "bind" && !usbLabel.value.trim()) {
+    usbLabel.value = t("usbModal.defaultLabel");
+  }
   usbPin.value = "";
   usbMfa.value = "";
   usbPassword.value = "";
@@ -514,20 +525,20 @@ async function submitUsbModal() {
   try {
     if (usbModalMode.value === "bind") {
       const updated = await secrets.initAndBindUsbKey({
-        label: usbLabel.value.trim() || "我的随身加密U盘",
+        label: usbLabel.value.trim() || t("usbModal.defaultLabel"),
         ...(usbPin.value ? { pin: usbPin.value } : {}),
         ...(usbMfa.value ? { mfaCode: usbMfa.value } : {}),
         ...(usbPassword.value ? { currentMasterPassword: usbPassword.value } : {}),
       });
       applyAccessState(updated);
       usbDriver.value = await secrets.detectUsbKey();
-      success.value = "随身 U 盘加密设备已初始化并绑定";
+      void feedback.tip.success(t("usbModal.boundSuccess"));
     } else if (usbModalMode.value === "unlock") {
       usbDriver.value = await secrets.unlockUsbKey({
         expectedKeyDiskId: usbKeyId.value,
         ...(usbPin.value ? { pin: usbPin.value } : {}),
       });
-      success.value = "随身 U 盘加密设备已解锁";
+      void feedback.tip.success(t("usbModal.unlockedSuccess"));
     } else if (usbModalMode.value === "unbind") {
       const updated = await secrets.unbindUsbKey({
         ...(usbMfa.value ? { mfaCode: usbMfa.value } : {}),
@@ -536,7 +547,7 @@ async function submitUsbModal() {
       applyAccessState(updated);
       await secrets.lockUsbKey();
       usbDriver.value = await secrets.detectUsbKey();
-      success.value = "已解绑随身 U 盘加密设备";
+      void feedback.tip.success(t("usbModal.unboundSuccess"));
     } else if (usbModalMode.value === "upgrade") {
       const targetMode = tpmReady.value ? "tpm2" : "usb-key";
       const result = await secrets.upgradeProtection({
@@ -545,7 +556,11 @@ async function submitUsbModal() {
         ...(usbPassword.value ? { currentMasterPassword: usbPassword.value } : {}),
       });
       applyAccessState(result.access);
-      success.value = `已将 ${result.migratedCount} 条密钥升级至 ${targetMode === "tpm2" ? "TPM 2.0" : "随身 U 盘"} 保护`;
+      void feedback.tip.success(
+        targetMode === "tpm2"
+          ? t("usbModal.upgradedTpm", { count: result.migratedCount })
+          : t("usbModal.upgradedUsb", { count: result.migratedCount }),
+      );
     }
     usbModalMode.value = undefined;
     await refresh();
@@ -563,7 +578,7 @@ async function lockUsb() {
   await secrets.lockUsbKey();
   usbDriver.value = await secrets.detectUsbKey();
   clearSensitive();
-  success.value = "已锁定并清零内存中的随身 U 盘密钥";
+  void feedback.tip.success(t("usbModal.lockedSuccess"));
 }
 
 async function openSshSettings() {
@@ -582,7 +597,7 @@ async function saveSshSettings() {
   try {
     Object.assign(sshSettings, await secrets.updateSshSettings({ ...sshSettings }));
     sshSettingsOpen.value = false;
-    success.value = "SSH CA 策略已保存";
+    void feedback.tip.success(t("sshPolicy.savedSuccess"));
   } catch (caught) {
     showError(caught);
   } finally {
@@ -593,21 +608,21 @@ async function saveSshSettings() {
 function closeDetail(): void {
   detail.value = undefined;
 }
+
 function closeEditor(): void {
   if (!saving.value) {
     editorOpen.value = false;
     draft.value = { path: "", json: "" };
   }
 }
+
 function cancelMfa(): void {
   if (!saving.value) {
     mfaOpen.value = false;
     pending.value = undefined;
   }
 }
-function cancelDelete(): void {
-  if (!saving.value) deleteTarget.value = undefined;
-}
+
 function clearSensitive(): void {
   securityRevision += 1;
   closeVault();
@@ -618,13 +633,13 @@ function clearSensitive(): void {
   editorOpen.value = false;
   editorDirty.value = false;
   mfaOpen.value = false;
-  deleteTarget.value = undefined;
 }
+
 function showError(caught: unknown): void {
   const view = secretErrorView(caught);
   if ((caught as { code?: string })?.code === "vault_tpm_unavailable") tpmReady.value = false;
   if (view.clearSensitive) clearSensitive();
-  error.value = view.message;
+  void feedback.tip.error(view.message);
 }
 
 async function loadPermissions() {
@@ -656,23 +671,24 @@ const stopPermissions = desktop.permissions.subscribe(async () => {
 });
 
 onMounted(async () => {
-  try {
-    theme.initialize(await desktop.ready());
-    await loadPermissions();
-    if (actions.read) {
-      applyAccessState(await secrets.access(scope.value));
-      usbDriver.value = await secrets.detectUsbKey();
+  await appLoading.withLoading(async () => {
+    try {
+      theme.initialize(await desktop.ready());
+      await loadPermissions();
+      if (actions.read) {
+        applyAccessState(await secrets.access(scope.value));
+        usbDriver.value = await secrets.detectUsbKey();
+      }
+      ready.value = true;
+      await nextTick();
+      if (actions.read) {
+        await refreshFolders();
+      }
+    } catch (caught) {
+      showError(caught);
+      ready.value = true;
     }
-    ready.value = true;
-    await nextTick();
-    if (actions.read) {
-      if (gridApi.isMounted) await gridApi.reload();
-      await refreshFolders();
-    }
-  } catch (caught) {
-    showError(caught);
-    ready.value = true;
-  }
+  }, t("loading.connecting"));
 });
 
 onBeforeUnmount(() => {
@@ -686,316 +702,268 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="secret-page" :class="{ 'secret-shell': ready && actions.read }">
-    <template v-if="ready && actions.read">
-      <VaultNavRail
-        :active-section="activeSection"
-        :collapsed="navCollapsed"
-        :protection-label="railProtectionLabel"
-        :protection-title="protectionLabel"
-        :protection-tone="protectionTone"
-        :protection-icon="protectionIcon"
-        @select="selectSection"
-        @toggle-collapse="navCollapsed = !navCollapsed"
-      />
+  <main class="secret-page">
+    <AppSidebarLayout
+      v-if="ready && actions.read"
+      v-model:collapsed="navCollapsed"
+      :model-value="activeSection"
+      :items="navItems"
+      :loading="appLoading.visible.value"
+      :loading-text="appLoading.text.value"
+      :content-padding="false"
+      :aria-label="t('nav.ariaLabel')"
+      persistence-key="secret-management.sidebar"
+      @select="(item) => selectSection(item.id as VaultSection)"
+    >
+      <template #sidebar-footer="{ collapsed }">
+        <button
+          type="button"
+          class="secret-status-row"
+          :class="{ 'is-collapsed': collapsed }"
+          :data-tone="protectionTone"
+          :aria-label="protectionLabel"
+          :title="protectionLabel"
+          @click="selectSection('protection')"
+        >
+          <AppIcon :name="protectionIconName" :size="16" />
+          <span v-if="!collapsed" class="secret-status-label">{{ railProtectionLabel }}</span>
+        </button>
+      </template>
 
-      <div class="secret-main-stage">
-        <header class="secret-toolbar">
-          <template v-if="isKeysSection">
+      <template #toolbar>
+        <template v-if="isKeysSection">
+          <button
+            type="button"
+            class="icon-button toolbar-folder-toggle"
+            :aria-label="hidden ? t('toolbar.showFolders') : t('toolbar.hideFolders')"
+            :title="hidden ? t('toolbar.showFolders') : t('toolbar.hideFolders')"
+            :aria-expanded="!hidden"
+            @click="hidden = !hidden"
+          >
+            <PanelLeftOpen v-if="hidden" :size="16" aria-hidden="true" />
+            <PanelLeftClose v-else :size="16" aria-hidden="true" />
+          </button>
+          <nav class="path" :aria-label="t('toolbar.currentFolder')">
             <button
               type="button"
-              class="icon-button toolbar-folder-toggle"
-              :aria-label="hidden ? '显示文件夹' : '收起文件夹'"
-              :aria-expanded="!hidden"
-              @click="hidden = !hidden"
+              class="path-root"
+              :aria-current="!prefix ? 'location' : undefined"
+              @click="navigate('')"
             >
-              <PanelLeftOpen v-if="hidden" :size="16" aria-hidden="true" />
-              <PanelLeftClose v-else :size="16" aria-hidden="true" />
+              {{
+                isServiceScope ? t("toolbar.allServiceSecrets") : t("toolbar.allPersonalSecrets")
+              }}
             </button>
-            <nav class="path" aria-label="当前文件夹">
+            <template v-for="crumb in crumbs" :key="crumb.path">
+              <ChevronRight :size="14" class="path-sep" aria-hidden="true" />
               <button
                 type="button"
-                class="path-root"
-                :aria-current="!prefix ? 'location' : undefined"
-                @click="navigate('')"
+                :aria-current="crumb.path === prefix ? 'location' : undefined"
+                @click="navigate(crumb.path)"
               >
-                {{ isServiceScope ? "全部服务密钥" : "全部个人密钥" }}
+                {{ crumb.name }}
               </button>
-              <template v-for="crumb in crumbs" :key="crumb.path">
-                <ChevronRight :size="14" class="path-sep" aria-hidden="true" />
-                <button
-                  type="button"
-                  :aria-current="crumb.path === prefix ? 'location' : undefined"
-                  @click="navigate(crumb.path)"
-                >
-                  {{ crumb.name }}
-                </button>
-              </template>
-            </nav>
-            <div class="secret-toolbar-actions">
-              <button
-                v-if="!isServiceScope && hasUsbKey && !usbDriver?.unlocked"
-                type="button"
-                class="button"
-                :disabled="saving"
-                @click="openUsbModal('unlock')"
-              >
-                <Usb :size="14" aria-hidden="true" />解锁 U 盘
-              </button>
-              <button
-                v-if="!isServiceScope && hasUsbKey && usbDriver?.unlocked"
-                type="button"
-                class="button"
-                :disabled="saving"
-                @click="lockUsb"
-              >
-                <LockKeyhole :size="14" aria-hidden="true" />锁定 U 盘
-              </button>
-              <form class="secret-search-form" role="search" @submit.prevent="applySearch">
-                <Search :size="14" aria-hidden="true" />
-                <input
-                  v-model="search"
-                  type="search"
-                  placeholder="搜索密钥"
-                  maxlength="128"
-                  aria-label="搜索密钥"
-                  @input="!search && applySearch()"
-                  @search="applySearch"
-                />
-                <button
-                  v-if="search"
-                  type="button"
-                  class="secret-search-clear"
-                  aria-label="清空搜索"
-                  @click="clearSearch"
-                >
-                  <X :size="14" aria-hidden="true" />
-                </button>
-              </form>
-              <button type="button" class="button" :disabled="saving" @click="refresh">
-                <RefreshCw :size="14" aria-hidden="true" />刷新
-              </button>
-              <button
-                v-if="actions.create"
-                class="button primary"
-                type="button"
-                :disabled="saving || !writable"
-                @click="openCreate"
-              >
-                <Plus :size="14" aria-hidden="true" />新建密钥
-              </button>
-            </div>
-          </template>
-
-          <template v-else-if="activeSection === 'ssh'">
-            <span class="toolbar-context">OpenSSH 短期证书签发与吊销 · 最近 100 条</span>
-            <div class="secret-toolbar-actions">
-              <button
-                v-if="actions.sshSettingsRead"
-                type="button"
-                class="button"
-                :disabled="saving"
-                @click="openSshSettings"
-              >
-                <Settings2 :size="14" aria-hidden="true" />CA 策略设置
-              </button>
-              <button
-                type="button"
-                class="button"
-                :disabled="saving"
-                @click="sshAccessRef?.reload()"
-              >
-                <RefreshCw :size="14" aria-hidden="true" />刷新
-              </button>
-              <button
-                v-if="(tpmReady || hasUsbKey || hasMasterPassword) && actions.reveal"
-                type="button"
-                class="button primary"
-                :disabled="saving"
-                @click="sshAccessRef?.begin()"
-              >
-                <Plus :size="14" aria-hidden="true" />申请 SSH 证书
-              </button>
-            </div>
-          </template>
-
-          <template v-else>
-            <span class="toolbar-context"
-              >三层密钥保护优先级：TPM 2.0 ＞ 随身 U 盘 ＞ 兜底主密码</span
+            </template>
+          </nav>
+          <div class="secret-toolbar-actions">
+            <button
+              v-if="!isServiceScope && hasUsbKey && !usbDriver?.unlocked"
+              type="button"
+              class="button"
+              :disabled="saving"
+              @click="openUsbModal('unlock')"
             >
-            <div class="secret-toolbar-actions">
-              <button type="button" class="button" :disabled="saving" @click="refresh">
-                <RefreshCw :size="14" aria-hidden="true" />刷新状态
-              </button>
-            </div>
-          </template>
-        </header>
-
-        <div class="secret-stage-body">
-          <section v-show="isKeysSection" class="workspace">
-            <FolderTree
-              v-if="!hidden"
-              :paths="folders"
-              :current="prefix"
-              :root-label="isServiceScope ? '全部服务密钥' : '全部个人密钥'"
-              :create="actions.create && !saving"
-              :edit="actions.edit && !saving"
-              :remove="actions.delete && !saving"
-              @rename="
-                closeDetail();
-                mode = 'rename';
-              "
-              @remove="
-                closeDetail();
-                mode = 'delete';
-              "
-              @select="navigate"
-              @collapse="hidden = true"
-              @add="
-                folderName = '';
-                folderOpen = true;
-              "
+              <Usb :size="14" aria-hidden="true" />{{ t("toolbar.unlockUsb") }}
+            </button>
+            <button
+              v-if="!isServiceScope && hasUsbKey && usbDriver?.unlocked"
+              type="button"
+              class="button"
+              :disabled="saving"
+              @click="lockUsb"
+            >
+              <LockKeyhole :size="14" aria-hidden="true" />{{ t("toolbar.lockUsb") }}
+            </button>
+            <SearchBox
+              :model-value="search"
+              class="secret-toolbar-search"
+              :placeholder="t('toolbar.searchSecrets')"
+              :aria-label="t('toolbar.searchSecrets')"
+              @update:model-value="handleSearchUpdate"
+              @search="applySearch"
+              @clear="clearSearch"
             />
-            <div class="grid-shell">
-              <Grid>
-                <template #name="{ row }">
-                  <button
-                    class="row-link"
-                    type="button"
-                    :aria-description="row.path"
-                    :disabled="!actions.reveal || row.deleted || saving"
-                    @click="requestReveal(row)"
-                  >
-                    <component :is="materialIcon(row.kind)" :size="16" /><span>{{ row.name }}</span>
-                  </button>
-                </template>
-                <template #kind="{ row }">
-                  {{ kindLabel(row.kind) }}
-                  <span class="password-tag" v-if="modeBadge(row.protectionMode)">
-                    <Usb v-if="row.protectionMode === 'usb-key'" :size="14" />
-                    <LockKeyhole v-else :size="14" />
-                    {{ modeBadge(row.protectionMode) }}
-                  </span>
-                </template>
-                <template #status="{ row }">
-                  <span class="key-status" :data-status="status(row)">{{ status(row) }}</span>
-                </template>
-                <template #operations="{ row }">
-                  <div
-                    role="group"
-                    aria-label="行操作"
-                    class="table-row-actions"
-                    v-if="!row.isDirectory"
-                  >
-                    <button
-                      type="button"
-                      class="table-row-action"
-                      v-if="actions.reveal && !row.deleted"
-                      @click="requestReveal(row)"
-                    >
-                      查看
-                    </button>
-                    <button
-                      type="button"
-                      class="table-row-action"
-                      v-if="actions.reveal && actions.edit && !row.deleted"
-                      @click="requestReveal(row, true)"
-                    >
-                      编辑
-                    </button>
-                    <button
-                      data-danger="true"
-                      type="button"
-                      class="table-row-action"
-                      v-if="actions.delete && row.version && !row.deleted"
-                      @click="deleteTarget = row"
-                    >
-                      删除版本
-                    </button>
-                  </div>
-                </template>
-              </Grid>
-            </div>
-            <SecretDetail
-              v-if="detail"
-              :path="detail.path"
-              :version="detail.version"
-              :data="detail.data"
-              :can-edit="actions.edit"
-              @close="closeDetail"
-              @edit="openEdit"
-            />
-          </section>
+            <button type="button" class="button" :disabled="saving" @click="refresh">
+              <RefreshCw :size="14" aria-hidden="true" />{{ t("toolbar.refresh") }}
+            </button>
+            <button
+              v-if="actions.create"
+              class="button primary"
+              type="button"
+              :disabled="saving || !writable"
+              @click="openCreate"
+            >
+              <Plus :size="14" aria-hidden="true" />{{ t("toolbar.createSecret") }}
+            </button>
+          </div>
+        </template>
 
-          <SshAccess
-            v-if="activeSection === 'ssh'"
-            ref="sshAccessRef"
-            :can-apply="(tpmReady || hasUsbKey || hasMasterPassword) && actions.reveal"
-            :can-revoke="actions.delete"
-            :mfa="mfaRequired"
-            @error="showError"
-          />
+        <template v-else-if="activeSection === 'ssh'">
+          <span class="toolbar-context">{{ t("toolbar.sshContext") }}</span>
+          <div class="secret-toolbar-actions">
+            <button
+              v-if="actions.sshSettingsRead"
+              type="button"
+              class="button"
+              :disabled="saving"
+              @click="openSshSettings"
+            >
+              <Settings2 :size="14" aria-hidden="true" />{{ t("toolbar.caPolicySettings") }}
+            </button>
+            <button type="button" class="button" :disabled="saving" @click="sshAccessRef?.reload()">
+              <RefreshCw :size="14" aria-hidden="true" />{{ t("toolbar.refresh") }}
+            </button>
+            <button
+              v-if="(tpmReady || hasUsbKey || hasMasterPassword) && actions.reveal"
+              type="button"
+              class="button primary"
+              :disabled="saving"
+              @click="sshAccessRef?.begin()"
+            >
+              <Plus :size="14" aria-hidden="true" />{{ t("toolbar.applySshCert") }}
+            </button>
+          </div>
+        </template>
 
-          <ProtectionWorkspace
-            v-if="activeSection === 'protection'"
-            :tpm-ready="tpmReady"
-            :active-protection-mode="activeProtectionMode"
-            :has-usb-key="hasUsbKey"
-            :usb-key-label="usbKeyLabel"
-            :usb-driver="usbDriver"
-            :has-master-password="hasMasterPassword"
-            :can-use-usb-key="canUseUsbKey"
-            :can-set-password="canSetPassword"
-            :writable="writable"
-            :saving="saving"
-            :protection-label="protectionLabel"
-            :can-manage-device="actions.manageDevice"
-            :can-export="actions.export"
-            :can-reveal="actions.reveal"
-            :can-create="actions.create"
-            :can-read-ssh-settings="actions.sshSettingsRead"
-            @open-usb="openUsbModal"
-            @lock-usb="lockUsb"
-            @export-recovery="
-              closeDetail();
-              mode = 'export';
-            "
-            @restore-recovery="
-              closeDetail();
-              mode = 'restore';
-            "
-            @open-ssh-settings="openSshSettings"
-          />
-        </div>
+        <template v-else>
+          <span class="toolbar-context">{{ t("toolbar.protectionContext") }}</span>
+          <div class="secret-toolbar-actions">
+            <button type="button" class="button" :disabled="saving" @click="refresh">
+              <RefreshCw :size="14" aria-hidden="true" />{{ t("toolbar.refreshStatus") }}
+            </button>
+          </div>
+        </template>
+      </template>
+
+      <SecretsWorkspace
+        v-if="activeSection === 'personal' || activeSection === 'service'"
+        ref="keysWorkspaceRef"
+        :scope="scope"
+        :prefix="prefix"
+        :keyword="keyword"
+        :folders="folders"
+        :hidden="hidden"
+        :saving="saving"
+        :blocked="saving || editorOpen || mfaOpen"
+        :can-reveal="actions.reveal"
+        :can-create="actions.create"
+        :can-edit="actions.edit"
+        :can-delete="actions.delete"
+        :detail="detail"
+        @navigate="navigate"
+        @collapse-folders="hidden = true"
+        @add-folder="
+          folderName = '';
+          folderOpen = true;
+        "
+        @rename-folder="
+          closeDetail();
+          mode = 'rename';
+        "
+        @remove-folder="
+          closeDetail();
+          mode = 'delete';
+        "
+        @request-reveal="(row, editAfter) => requestReveal(row, Boolean(editAfter))"
+        @request-delete="requestDelete"
+        @close-detail="closeDetail"
+        @edit-detail="openEdit"
+        @error="showError"
+      />
+
+      <SshAccess
+        v-else-if="activeSection === 'ssh'"
+        ref="sshAccessRef"
+        :can-apply="(tpmReady || hasUsbKey || hasMasterPassword) && actions.reveal"
+        :can-revoke="actions.delete"
+        :mfa="mfaRequired"
+        @error="showError"
+      />
+
+      <ProtectionWorkspace
+        v-else
+        :tpm-ready="tpmReady"
+        :active-protection-mode="activeProtectionMode"
+        :has-usb-key="hasUsbKey"
+        :usb-key-label="usbKeyLabel"
+        :usb-driver="usbDriver"
+        :has-master-password="hasMasterPassword"
+        :can-use-usb-key="canUseUsbKey"
+        :can-set-password="canSetPassword"
+        :writable="writable"
+        :saving="saving"
+        :protection-label="protectionLabel"
+        :can-manage-device="actions.manageDevice"
+        :can-export="actions.export"
+        :can-reveal="actions.reveal"
+        :can-create="actions.create"
+        :can-read-ssh-settings="actions.sshSettingsRead"
+        @open-usb="openUsbModal"
+        @lock-usb="lockUsb"
+        @export-recovery="
+          closeDetail();
+          mode = 'export';
+        "
+        @restore-recovery="
+          closeDetail();
+          mode = 'restore';
+        "
+        @open-ssh-settings="openSshSettings"
+      />
+    </AppSidebarLayout>
+
+    <AppSinglePageLayout
+      v-else
+      :loading="appLoading.visible.value"
+      :loading-text="appLoading.text.value"
+    >
+      <div class="secret-empty-shell">
+        <EmptyState
+          v-if="ready"
+          icon="lucide:shield-off"
+          :title="t('empty.noPermissionTitle')"
+          :description="t('empty.noPermissionDesc')"
+        />
       </div>
-    </template>
-    <section v-else class="empty-state">
-      {{ ready ? "没有密钥管理查看权限" : "正在连接桌面…" }}
-    </section>
+    </AppSinglePageLayout>
+
     <FormModal
       :open="folderOpen"
       :busy="saving"
       :maximizable="false"
-      title="新建文件夹"
-      confirm-text="创建"
+      :title="t('folder.newFolder')"
+      :confirm-text="t('common.create')"
       @cancel="folderOpen = false"
       @reset="folderName = ''"
       @confirm="addFolder"
     >
       <div class="secret-form">
         <label>
-          文件夹名称
+          {{ t("folder.nameLabel") }}
           <input
             v-model="folderName"
             :disabled="saving"
             maxlength="128"
-            placeholder="例如 生产环境"
+            :placeholder="t('folder.namePlaceholder')"
             @keydown.enter.prevent="addFolder"
           />
         </label>
-        <small>所在位置 {{ prefix || "根目录" }}</small>
+        <small class="form-help">
+          {{ t("folder.location", { path: prefix || t("folder.rootDir") }) }}
+        </small>
       </div>
     </FormModal>
+
     <SecretEditorModal
       :open="editorOpen"
       :busy="saving"
@@ -1005,58 +973,40 @@ onBeforeUnmount(() => {
       @dirty-change="editorDirty = $event"
       @submit="submitEditor"
     />
+
     <MfaModal :open="mfaOpen" :busy="saving" @cancel="cancelMfa" @submit="submitMfa" />
-    <FormModal
-      :open="Boolean(deleteTarget)"
-      :busy="saving"
-      :maximizable="false"
-      title="删除密钥版本"
-      confirm-text="删除版本"
-      :show-reset="false"
-      @cancel="cancelDelete"
-      @confirm="remove"
-    >
-      <p>
-        将软删除 <code>{{ deleteTarget?.path }}</code> 的版本
-        {{ deleteTarget?.version }}。并发产生的新版本不会受影响。
-      </p>
-    </FormModal>
+
     <FormModal
       :open="Boolean(usbModalMode)"
       :busy="saving"
       :maximizable="false"
-      :title="
-        usbModalMode === 'bind'
-          ? '初始化并绑定随身 U 盘加密设备'
-          : usbModalMode === 'unlock'
-            ? '解锁随身 U 盘加密设备'
-            : usbModalMode === 'unbind'
-              ? '解绑随身 U 盘加密设备'
-              : '升级密钥保护层级'
-      "
-      confirm-text="确认"
+      :title="usbModalTitle"
+      :confirm-text="t('common.confirm')"
       :show-reset="false"
       @cancel="usbModalMode = undefined"
       @confirm="submitUsbModal"
     >
       <div class="secret-form">
-        <p class="form-help" v-if="usbModalMode === 'bind'">
-          随身 U 盘插入您当前使用的电脑（非宿主机），通过浏览器扩展钩子、File System Access API
-          或密钥文件读取。服务端绝不持久化 U 盘根密钥明文。
+        <p v-if="usbModalMode === 'bind'" class="form-help">
+          {{ t("usbModal.bindHelp") }}
         </p>
-        <p class="form-help" v-else-if="usbModalMode === 'unlock'">
-          请选择已绑定的随身 U 盘目录或密钥文件以在当前会话内存中解锁（关闭/锁定后立即清零）。
+        <p v-else-if="usbModalMode === 'unlock'" class="form-help">
+          {{ t("usbModal.unlockHelp") }}
         </p>
         <label v-if="usbModalMode === 'bind'">
-          设备标签
-          <input v-model="usbLabel" maxlength="128" placeholder="例如 办公随身加密U盘" />
+          {{ t("usbModal.deviceLabel") }}
+          <input
+            v-model="usbLabel"
+            maxlength="128"
+            :placeholder="t('usbModal.devicePlaceholder')"
+          />
         </label>
         <label v-if="usbModalMode === 'bind' || usbModalMode === 'unlock'">
-          设备 PIN（可选）
+          {{ t("usbModal.pinLabel") }}
           <input v-model="usbPin" type="password" maxlength="128" autocomplete="off" />
         </label>
         <label v-if="(usbModalMode === 'bind' || usbModalMode === 'upgrade') && hasMasterPassword">
-          当前主密码（用于迁移已有密码保护密钥）
+          {{ t("usbModal.currentMasterLabel") }}
           <input
             v-model="usbPassword"
             type="password"
@@ -1065,7 +1015,7 @@ onBeforeUnmount(() => {
           />
         </label>
         <label v-if="usbModalMode === 'unbind' && !tpmReady">
-          新兜底主密码（12-256 位）
+          {{ t("usbModal.newMasterLabel") }}
           <input
             v-model="usbPassword"
             type="password"
@@ -1074,72 +1024,66 @@ onBeforeUnmount(() => {
           />
         </label>
         <label v-if="usbModalMode !== 'unlock' && mfaRequired">
-          动态验证码
+          {{ t("usbModal.mfaLabel") }}
           <input v-model="usbMfa" inputmode="numeric" maxlength="6" autocomplete="one-time-code" />
         </label>
       </div>
     </FormModal>
+
     <FormModal
       :open="sshSettingsOpen"
       :busy="saving"
       :maximizable="false"
-      title="OpenSSH CA 全局签发策略"
-      confirm-text="保存"
+      :title="t('sshPolicy.title')"
+      :confirm-text="t('common.save')"
       :show-reset="false"
       @cancel="sshSettingsOpen = false"
       @confirm="saveSshSettings"
     >
       <div class="secret-form">
-        <label class="secret-checkbox-row"
-          ><input
-            type="checkbox"
-            v-model="sshSettings.sshCaEnabled"
-            :disabled="!actions.sshSettingsEdit"
-          /><span>启用分环境 OpenSSH CA</span></label
-        >
+        <SquareSwitch
+          v-model="sshSettings.sshCaEnabled"
+          :disabled="!actions.sshSettingsEdit"
+          :label="t('sshPolicy.enableCa')"
+        />
         <label>
-          研发默认有效期（分钟）
+          {{ t("sshPolicy.devTtl") }}
           <input
+            v-model.number="sshSettings.sshDevDefaultTtlMinutes"
             type="number"
             min="5"
             max="1440"
-            v-model.number="sshSettings.sshDevDefaultTtlMinutes"
             :disabled="!actions.sshSettingsEdit"
           />
         </label>
         <label>
-          生产最大有效期（分钟）
+          {{ t("sshPolicy.prodTtl") }}
           <input
+            v-model.number="sshSettings.sshProdMaxTtlMinutes"
             type="number"
             min="5"
             max="120"
-            v-model.number="sshSettings.sshProdMaxTtlMinutes"
             :disabled="!actions.sshSettingsEdit"
           />
         </label>
-        <label class="secret-checkbox-row"
-          ><input
-            type="checkbox"
-            v-model="sshSettings.sshRequireApprovalAllEnvs"
-            :disabled="!actions.sshSettingsEdit"
-          /><span>全环境强制硬件 Step-Up 审批</span></label
-        >
-        <label class="secret-checkbox-row"
-          ><input
-            type="checkbox"
-            v-model="sshSettings.sshEnforceSourceAddress"
-            :disabled="!actions.sshSettingsEdit"
-          /><span>强制写入来源 CIDR 约束</span></label
-        >
-        <label class="secret-checkbox-row"
-          ><input
-            type="checkbox"
-            v-model="sshSettings.sshAllowRootPrincipal"
-            :disabled="!actions.sshSettingsEdit"
-          /><span>允许经 L3 审批申请高危系统主体</span></label
-        >
+        <SquareSwitch
+          v-model="sshSettings.sshRequireApprovalAllEnvs"
+          :disabled="!actions.sshSettingsEdit"
+          :label="t('sshPolicy.requireApproval')"
+        />
+        <SquareSwitch
+          v-model="sshSettings.sshEnforceSourceAddress"
+          :disabled="!actions.sshSettingsEdit"
+          :label="t('sshPolicy.enforceCidr')"
+        />
+        <SquareSwitch
+          v-model="sshSettings.sshAllowRootPrincipal"
+          :disabled="!actions.sshSettingsEdit"
+          :label="t('sshPolicy.allowRoot')"
+        />
       </div>
     </FormModal>
+
     <VaultModal
       v-if="mode"
       :mode="mode"
@@ -1151,6 +1095,5 @@ onBeforeUnmount(() => {
       @unlock="closeVault"
       @done="vaultDone"
     />
-    <FeedbackToast :notice="notice" @dismiss="dismiss" />
   </main>
 </template>

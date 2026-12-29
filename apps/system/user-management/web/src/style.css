@@ -115,37 +115,23 @@ button:disabled {
 .icon-button:hover {
   background: var(--control-hover);
 }
-.banner {
-  flex: 0 0 auto;
-  margin: 6px 8px 0;
-  padding: 9px 11px;
-  border-radius: 5px;
-  font-size: 12px;
-}
-.banner.error,
-.form-error {
-  color: var(--danger);
-  background: var(--danger-soft);
-  border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border));
-}
-
-.user-toolbar {
+.user-toolbar-inner {
   display: flex;
   align-items: center;
-  flex: 0 0 44px;
+  flex-wrap: wrap;
   gap: 8px;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--border);
+  width: 100%;
+  min-width: 0;
 }
-.user-toolbar .check-field {
+.user-toolbar-inner .check-field {
   white-space: nowrap;
   flex: none;
 }
-.user-toolbar .button {
+.user-toolbar-inner .button {
   flex: none;
 }
-.user-toolbar .search-box {
-  width: clamp(240px, 25vw, 320px);
+.user-toolbar-inner .search-box {
+  width: clamp(220px, 25vw, 320px);
   color: var(--text-muted);
   height: 32px;
   border-radius: 4px;
@@ -233,11 +219,10 @@ button > svg {
   background: var(--accent-pressed);
 }
 @media (max-width: 860px) {
-  .user-toolbar {
+  .user-toolbar-inner {
     gap: 6px;
-    padding: 0 8px;
   }
-  .user-toolbar .button:not(.primary) svg {
+  .user-toolbar-inner .button:not(.primary) svg {
     display: none;
   }
 }
@@ -309,12 +294,6 @@ button > svg {
 }
 .full {
   grid-column: 1 / -1;
-}
-.form-error {
-  margin: 0;
-  padding: 8px 10px;
-  border-radius: 5px;
-  font-size: 12px;
 }
 .sensitive-form,
 .temporary-password {
@@ -529,19 +508,6 @@ button > svg {
 .tabular-value {
   font-variant-numeric: tabular-nums;
 }
-.user-toast-portal {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  overflow: visible;
-  pointer-events: none;
-}
-.user-toast-portal .feedback-toast {
-  pointer-events: auto;
-}
 .mono-input {
   font-family: var(--font-mono);
 }
@@ -585,12 +551,9 @@ button > svg {
   font-family: var(--font-mono);
   font-weight: 500;
 }
-.linux-account-notice {
-  padding: 10px 12px;
-  color: var(--text);
-  background: var(--accent-subtle);
-  border: 1px solid var(--accent-border);
-  border-radius: 6px;
+.form-section-desc {
+  margin: 0;
+  color: var(--text-muted);
   font-size: 12px;
   line-height: 1.5;
 }

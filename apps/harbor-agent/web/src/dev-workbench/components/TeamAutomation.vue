@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from "vue";
+import { computed, onMounted, onScopeDispose, ref, watch } from "vue";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import type { DesktopDevSession, DesktopDevTeam } from "@harbor/desktop-sdk";
+import { agentFeedback, tFeedback } from "../agentFeedback";
 import { automaticStop, runOnlineTeam } from "../helpers/teamAutomation";
 import type { TeamApi, TeamMember } from "../helpers/worktreeTeam";
 import { formatEngineLabel } from "../definitions/constants";
@@ -27,8 +28,6 @@ const running = ref(false);
 const finished = ref(false);
 const count = ref(0);
 const message = ref("");
-const error = ref("");
-const errorNotice = ref<HTMLElement>();
 const stage = ref<Record<string, string>>({});
 const controller = new AbortController();
 let alive = true;
@@ -56,7 +55,6 @@ const label = computed(() =>
 function reset() {
   selected.value = [];
   limit.value = Math.min(2, available);
-  error.value = "";
 }
 function stop() {
   if (!running.value) return;
@@ -95,12 +93,9 @@ async function confirm() {
   if (finished.value || running.value) return cancel();
   if (invalid.value || document.hidden) return;
   if (!navigator.onLine) {
-    error.value = "网络已断开，编排尚未开始。请在恢复联网后重新确认。";
-    await nextTick();
-    errorNotice.value?.focus();
+    void agentFeedback.tip.warning(tFeedback("teamOfflineCannotStart"));
     return;
   }
-  error.value = "";
   running.value = true;
   message.value = "正在核对团队、目标和工作树";
   try {
@@ -130,9 +125,10 @@ async function confirm() {
         ? "已停止续发 · " + goalLabels[result] + "，请在原会话核对。"
         : "已达到本次轮次上限，最后一轮可能仍在执行。";
   } catch (reason) {
-    if (!controller.signal.aborted)
-      error.value =
-        formatErrorMessage(reason, "无法确认推进状态") + "。已停止续发，请核对会话与团队用量。";
+    if (!controller.signal.aborted) {
+      const detail = formatErrorMessage(reason, tFeedback("teamAdvanceFallback"));
+      void agentFeedback.tip.error(tFeedback("teamAdvanceFailed", { reason: detail }));
+    }
   } finally {
     finished.value = true;
     running.value = false;
@@ -173,14 +169,15 @@ async function confirm() {
         <p>
           团队剩余 {{ available }} 轮 · 已选 {{ order.length }} 位 · 本次最多可用 {{ maximum }} 轮
         </p>
-        <p role="alert" v-if="automatic">请先暂停当前窗口的自动推进</p>
-        <p role="alert" v-else-if="order.length && invalid">请按剩余额度输入有效的整数轮次</p>
+        <p v-if="automatic" class="dw-field-hint">{{ tFeedback("teamPauseWindowHint") }}</p>
+        <p v-else-if="order.length && invalid" class="dw-field-hint">
+          {{ tFeedback("teamInvalidTurnsHint") }}
+        </p>
       </template>
       <template v-else>
         <strong>本次已受理 {{ count }} / {{ limit }} 轮</strong>
         <p role="status">{{ message }}</p>
       </template>
-      <p v-if="error" ref="errorNotice" role="alert" tabindex="-1">{{ error }}</p>
       <article
         v-for="{ row, reason } in running || finished ? order : rows"
         :key="row.slot.sessionId"

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { Shield } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
-import { NICE_PRIORITY_PRESETS } from "../definitions/constants";
+import { getNicePriorityPresets } from "../definitions/constants";
 import type { HostProcessItem } from "../definitions/types";
 import { clampNiceValue, formatNiceLabel } from "../helpers";
+import { t } from "../i18n";
 
 const props = defineProps<{
   open: boolean;
@@ -19,6 +19,7 @@ const emit = defineEmits<{
 
 const initialNice = ref(0);
 const draftNice = ref(0);
+const presets = computed(() => getNicePriorityPresets());
 
 watch(
   () => [props.open, props.process?.pid, props.process?.nice] as const,
@@ -57,12 +58,16 @@ function submitPriority(): void {
 <template>
   <FormModal
     :open="open"
-    :title="process ? `调整进程优先级 — ${process.name} (PID ${process.pid})` : '调整进程优先级'"
+    :title="
+      process
+        ? t('adjustPriorityTitleWithProc', { name: process.name, pid: process.pid })
+        : t('adjustPriorityTitle')
+    "
     :busy="busy"
     :maximizable="false"
     :show-reset="true"
     :confirm-disabled="!process || draftNice === process.nice"
-    confirm-text="应用优先级"
+    :confirm-text="t('applyPriority')"
     @cancel="emit('cancel')"
     @reset="resetSnapshot"
     @confirm="submitPriority"
@@ -70,20 +75,20 @@ function submitPriority(): void {
     <div v-if="process" class="hm-modal-stack">
       <div class="hm-priority-summary">
         <div>
-          <span class="hm-field-caption">当前 Nice 值</span>
+          <span class="hm-field-caption">{{ t("currentNiceLabel") }}</span>
           <strong class="hm-mono hm-num">{{ formatNiceLabel(process.nice) }}</strong>
         </div>
         <div>
-          <span class="hm-field-caption">目标 Nice 值</span>
+          <span class="hm-field-caption">{{ t("targetNiceLabel") }}</span>
           <strong class="hm-mono hm-num hm-accent-strong">{{ formatNiceLabel(draftNice) }}</strong>
         </div>
       </div>
 
       <div class="field">
-        <label>预设调度档位</label>
-        <div class="hm-nice-presets" role="group" aria-label="Linux Nice 预设档位">
+        <label>{{ t("presetTiersLabel") }}</label>
+        <div class="hm-nice-presets" role="group" :aria-label="t('presetTiersAria')">
           <button
-            v-for="preset in NICE_PRIORITY_PRESETS"
+            v-for="preset in presets"
             :key="preset.key"
             type="button"
             class="hm-nice-preset-btn hm-num"
@@ -97,7 +102,7 @@ function submitPriority(): void {
       </div>
 
       <div class="field">
-        <label for="hm-nice-range">精确 Nice 值滑块（-20 最高优先级 .. +19 最低优先级）</label>
+        <label for="hm-nice-range">{{ t("exactNiceSliderLabel") }}</label>
         <div class="hm-slider-row">
           <span class="hm-mono hm-num hm-muted">-20</span>
           <input
@@ -119,19 +124,15 @@ function submitPriority(): void {
             step="1"
             :value="draftNice"
             class="hm-nice-number hm-mono hm-num"
-            aria-label="精确 Nice 数值"
+            :aria-label="t('exactNiceNumberAria')"
             @input="onSliderInput"
           />
         </div>
       </div>
 
-      <div v-if="requiresRootHint" class="hm-alert-banner info">
-        <Shield :size="16" />
-        <span>
-          调高 Linux 进程调度权重（降低 Nice
-          值）或修改其他用户进程需要管理员权限；若当前未提权，提交时将自动唤起 Sudo 验证。
-        </span>
-      </div>
+      <small v-if="requiresRootHint" class="hm-form-hint">
+        {{ t("prioritySudoHint") }}
+      </small>
     </div>
   </FormModal>
 </template>

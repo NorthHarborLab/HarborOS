@@ -6,6 +6,7 @@ import type {
 } from "@harbor/desktop-sdk";
 import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
 import { nextTick, onMounted, ref } from "vue";
+import { agentFeedback, tFeedback } from "../agentFeedback";
 import { forgeColumns } from "../definitions/columns";
 import { formatErrorMessage } from "../helpers/validationAndState";
 
@@ -19,7 +20,6 @@ const props = defineProps<{
 const emit = defineEmits<{ retry: [runId: string] }>();
 const page = ref(1);
 const more = ref(false);
-const error = ref("");
 const [Grid, grid] = useVbenVxeGrid<DesktopDevForgeItem>({
   tableFeatures: { export: false, filter: false, refresh: false, settings: false, views: false },
   gridOptions: {
@@ -35,7 +35,6 @@ const [Grid, grid] = useVbenVxeGrid<DesktopDevForgeItem>({
       ajax: {
         query: async () => {
           const current = page.value;
-          error.value = "";
           more.value = false;
           try {
             const result = await props.api.forge(props.workspaceId, {
@@ -49,7 +48,9 @@ const [Grid, grid] = useVbenVxeGrid<DesktopDevForgeItem>({
             return { result: result.items, page: { total: result.items.length } };
           } catch (reason) {
             if (current === page.value)
-              error.value = formatErrorMessage(reason, "读取托管记录失败，请检查授权");
+              void agentFeedback.tip.error(
+                formatErrorMessage(reason, tFeedback("forgeRecordsFailed")),
+              );
             return { result: [], page: { total: 0 } };
           }
         },
@@ -65,7 +66,7 @@ async function load(next: number) {
   try {
     await grid.reload();
   } catch (reason) {
-    error.value = formatErrorMessage(reason, "无法刷新托管记录");
+    void agentFeedback.tip.error(formatErrorMessage(reason, tFeedback("forgeRefreshFailed")));
   }
 }
 onMounted(() => load(1));
@@ -82,7 +83,6 @@ defineExpose({ refresh: () => load(page.value) });
     </button>
     <span class="dw-muted">每页最多 20 条，Issue 已滤除合并请求</span>
   </div>
-  <p v-if="error" role="alert" class="dw-field-error">{{ error }}</p>
   <div class="dw-directory-grid-shell">
     <Grid>
       <template #number="{ row }"

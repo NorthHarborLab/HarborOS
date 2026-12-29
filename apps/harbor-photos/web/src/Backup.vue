@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ArchiveRestore, Download, FileUp, X } from "lucide-vue-next";
 import { computed, onBeforeUnmount, ref, shallowRef } from "vue";
-import { client, request, useLibrary, type Asset } from "./library";
+import { client, feedback, request, useLibrary, type Asset } from "./library";
 import { load } from "./sources";
 import { linkArchive, type Archive } from "./portable";
 
@@ -25,7 +25,6 @@ const fileInput = ref<HTMLInputElement>();
 const archive = shallowRef<Archive>();
 const report = ref<Report>();
 const busy = ref(false);
-const message = ref("");
 const portable = ref(false);
 const targets = ref<string[]>([]);
 const checking = ref(false);
@@ -52,7 +51,6 @@ function reset() {
   control = undefined;
   archive.value = undefined;
   report.value = undefined;
-  message.value = "";
   targets.value = [];
   if (fileInput.value) fileInput.value.value = "";
 }
@@ -102,7 +100,6 @@ async function verify(data: Archive, restore: boolean) {
 async function rebind() {
   if (!archive.value || busy.value || !canRebind.value) return;
   busy.value = true;
-  message.value = "";
   try {
     const data = structuredClone(archive.value);
     const { roots, result } = await verify(data, true);
@@ -110,12 +107,16 @@ async function rebind() {
     report.value = result;
     targets.value = roots;
   } catch {
-    message.value = control?.signal.aborted
-      ? t("已停止。", "Stopped.")
-      : t(
+    if (control?.signal.aborted) {
+      void feedback.tip.info(t("已停止。", "Stopped."));
+    } else {
+      void feedback.tip.error(
+        t(
           "核验失败。请检查原件权限、目录结构和内容。每个文件只能有一个匹配项。未写入任何整理数据。",
           "Check original access, folder structure and content. Each file must have one match. No changes were made.",
-        );
+        ),
+      );
+    }
   } finally {
     busy.value = false;
   }
@@ -138,17 +139,20 @@ async function download() {
     link.download = "harbor-photos-" + new Date().toISOString().slice(0, 10) + ".json";
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 60000);
-    message.value = t(
-      "备份已生成，请确认文件已保存。",
-      "Backup created. Check that your download was saved.",
+    void feedback.tip.success(
+      t("备份已生成，请确认文件已保存。", "Backup created. Check that your download was saved."),
     );
   } catch {
-    message.value = control?.signal.aborted
-      ? t("已停止。", "Stopped.")
-      : t(
+    if (control?.signal.aborted) {
+      void feedback.tip.info(t("已停止。", "Stopped."));
+    } else {
+      void feedback.tip.error(
+        t(
           "导出失败。请等待目录同步完成，检查原件读取权限和备份大小（上限 16 MiB）。",
           "Wait for folder sync, then check original access and backup size (16 MiB maximum).",
-        );
+        ),
+      );
+    }
   } finally {
     busy.value = false;
   }
@@ -165,9 +169,11 @@ async function check() {
     report.value = JSON.parse(await request("/backup/preview", "POST", archive.value));
   } catch {
     reset();
-    message.value = t(
-      "预检失败。请确认是当前账号的有效备份，大小不超过 16 MiB，并检查来源状态。",
-      "Check that the backup belongs to this account, is at most 16 MiB, and all sources are available.",
+    void feedback.tip.error(
+      t(
+        "预检失败。请确认是当前账号的有效备份，大小不超过 16 MiB，并检查来源状态。",
+        "Check that the backup belongs to this account, is at most 16 MiB, and all sources are available.",
+      ),
     );
   } finally {
     busy.value = false;
@@ -185,16 +191,20 @@ async function restore() {
     if (result.restored) {
       archive.value = undefined;
       emit("changed");
-      message.value = t(
-        "整理数据已恢复，缩略图和索引由后台重建。",
-        "Library restored. Thumbnails and indexes rebuild in the background.",
+      void feedback.tip.success(
+        t(
+          "整理数据已恢复，缩略图和索引由后台重建。",
+          "Library restored. Thumbnails and indexes rebuild in the background.",
+        ),
       );
     }
   } catch {
     reset();
-    message.value = t(
-      "恢复请求未完成，请检查来源和现有整理后重新预检。",
-      "Restore could not be confirmed. Check sources and existing data, then run the preview again.",
+    void feedback.tip.error(
+      t(
+        "恢复请求未完成，请检查来源和现有整理后重新预检。",
+        "Restore could not be confirmed. Check sources and existing data, then run the preview again.",
+      ),
     );
   } finally {
     busy.value = false;
@@ -264,10 +274,10 @@ async function restore() {
             {{ report.items }} {{ t("个原件", "files") }} · {{ report.albums }}
             {{ t("本相册", "albums") }} · {{ report.people }} {{ t("个人物", "people") }}
           </p>
-          <p v-if="!canRestore && !report.restored" role="alert" class="danger">
+          <small v-if="!canRestore && !report.restored">
             {{ t("未索引", "Unindexed") }} {{ report.missing }} · {{ t("无法核验", "Unavailable") }}
             {{ report.unavailable }} · {{ t("整理冲突", "Conflicts") }} {{ report.conflicts }}
-          </p>
+          </small>
           <button v-if="canRebind" type="button" :disabled="busy" @click="rebind">
             {{
               t(
@@ -284,7 +294,7 @@ async function restore() {
             {{ t("确认恢复整理数据", "Confirm restore") }}
           </button>
         </template>
-        <p role="status">{{ busy ? t("正在核验，请稍候…", "Checking…") + progress : message }}</p>
+        <small v-if="busy">{{ t("正在核验，请稍候…", "Checking…") }} {{ progress }}</small>
         <button v-if="checking" type="button" @click="control?.abort()">
           {{ t("停止核验", "Stop verification") }}
         </button>

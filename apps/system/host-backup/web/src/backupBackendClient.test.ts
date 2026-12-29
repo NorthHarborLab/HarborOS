@@ -1,17 +1,23 @@
+import type * as DesktopSdkModule from "@harbor/desktop-sdk";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createBackupClient } from "./backupBackendClient";
+import { setBackupLocale } from "./backupMessages";
 
 const { request, createStreamTicket } = vi.hoisted(() => ({
   request: vi.fn(),
   createStreamTicket: vi.fn(),
 }));
 
-vi.mock("@harbor/desktop-sdk", () => ({
-  createDesktopClient: () => ({
-    appBackend: { request, createStreamTicket },
-    permissions: { can: () => Promise.resolve(false) },
-  }),
-}));
+vi.mock("@harbor/desktop-sdk", async (importOriginal) => {
+  const actual = await importOriginal<typeof DesktopSdkModule>();
+  return {
+    ...actual,
+    createDesktopClient: () => ({
+      appBackend: { request, createStreamTicket },
+      permissions: { can: () => Promise.resolve(false) },
+    }),
+  };
+});
 
 const record = {
   id: "x/y",
@@ -25,7 +31,10 @@ function respond(value: unknown, status = 200) {
 }
 
 describe("backup UDS bridge", () => {
-  beforeEach(() => vi.resetAllMocks());
+  beforeEach(() => {
+    vi.resetAllMocks();
+    setBackupLocale("zh-CN");
+  });
 
   it("maps the SDK default to host encryption and issues a direct ciphertext ticket", async () => {
     const { hostBackup, permissions } = createBackupClient();
@@ -55,7 +64,8 @@ describe("backup UDS bridge", () => {
     expect(request).toHaveBeenCalledTimes(1);
   });
 
-  it("passes the password only in the verification body and preserves errors", async () => {
+  it("passes the password only in the verification body, forwards locale header, and preserves errors", async () => {
+    setBackupLocale("en-US");
     const { hostBackup } = createBackupClient();
     respond({ code: "not_found", message: "Missing archive" }, 404);
     await expect(hostBackup.verify("x/y", { password: "example" })).rejects.toMatchObject({
@@ -64,7 +74,7 @@ describe("backup UDS bridge", () => {
       message: "Missing archive",
     });
     expect(request).toHaveBeenCalledWith({
-      headers: { "Accept-Language": "zh-CN" },
+      headers: { "Accept-Language": "en-US" },
       method: "POST",
       path: "/backups/x%2Fy/verify",
       body: { password: "example" },

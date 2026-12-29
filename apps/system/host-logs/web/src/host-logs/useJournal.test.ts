@@ -125,13 +125,24 @@ describe("实时跟踪", () => {
   });
 
   it("拒绝访问后清空可导出结果，暂停自动查询并反馈错误", async () => {
-    const { logs, journal } = setup();
+    const onError = vi.fn();
+    const filters = ref({ ...defaultFilters });
+    const logs = {
+      sources: vi.fn<DesktopHostLogs["sources"]>().mockResolvedValue({
+        units: ["ssh.service"],
+        journaldAvailable: true,
+        hostAgentConnected: false,
+      }),
+      query: vi.fn<DesktopHostLogs["query"]>().mockResolvedValue(response),
+    };
+    const journal = scope.run(() => useJournal(logs, filters, { onError }))!;
     await journal.query();
     journal.live.value = true;
     logs.query.mockRejectedValueOnce(new Error("拒绝访问"));
     await journal.query();
     await nextTick();
     expect(journal.queryError.value).toContain("拒绝访问");
+    expect(onError).toHaveBeenCalledTimes(1);
     expect(journal.result.value).toBeUndefined();
     expect(journal.live.value).toBe(false);
     expect(vi.getTimerCount()).toBe(0);

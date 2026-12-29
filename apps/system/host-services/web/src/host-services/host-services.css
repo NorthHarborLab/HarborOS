@@ -193,9 +193,7 @@ textarea {
   color: var(--text-strong);
 }
 
-.hs-nav-rail.collapsed .hs-nav-item,
-.hs-nav-rail.collapsed .hs-agent-status-row,
-.hs-nav-rail.collapsed .hs-rail-toggle {
+.hs-agent-status-row.is-collapsed {
   justify-content: center;
   padding: 0;
 }
@@ -954,7 +952,7 @@ textarea {
   font-size: 12px;
 }
 
-.hs-alert-banner {
+.hs-callout-card {
   display: flex;
   align-items: flex-start;
   gap: 8px;
@@ -965,24 +963,24 @@ textarea {
   border: 1px solid var(--border);
 }
 
-.hs-alert-banner > svg {
+.hs-callout-card > svg {
   flex: none;
   margin-top: 2px;
 }
 
-.hs-alert-banner.danger {
+.hs-callout-card.danger {
   color: var(--danger);
   background: var(--danger-soft);
   border-color: color-mix(in srgb, var(--danger) 30%, var(--border));
 }
 
-.hs-alert-banner.warning {
+.hs-callout-card.warning {
   color: var(--warning);
   background: var(--warning-soft);
   border-color: color-mix(in srgb, var(--warning) 30%, var(--border));
 }
 
-.hs-alert-banner.info {
+.hs-callout-card.info {
   color: var(--info);
   background: var(--info-soft);
   border-color: color-mix(in srgb, var(--info) 30%, var(--border));

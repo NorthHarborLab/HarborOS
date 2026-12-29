@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useAppFeedback } from "@harbor/desktop-sdk";
+import { useEditorText } from "../workspace/layout";
 import { copyTextToClipboard, clipboardMessage } from "@harbor/desktop-sdk";
 import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
 import type {
@@ -44,6 +46,8 @@ import {
   type GitPatchFile,
 } from "../helpers/gitLog";
 
+const feedback = useAppFeedback();
+const t = useEditorText();
 const props = defineProps<{
   api: Pick<DesktopDevWorkbench, "gitLog" | "gitBranches" | "gitCommitDetail" | "gitCompare">;
   workspaceId?: string | null;
@@ -85,13 +89,10 @@ const pane = ref("branches");
 const collapsed = ref(new Set<string>());
 const busy = ref(false);
 const loading = ref(false);
-const error = ref("");
-const detailError = ref("");
 const copied = ref("");
 const active = ref("");
 const compareState = shallowRef<CompareResult | null>(null);
 const compareLoading = ref(false);
-const compareError = ref("");
 const compareSide = ref<"target" | "base">("target");
 const compareDetailTab = ref<"files" | "commit">("files");
 const comparePath = ref("");
@@ -102,7 +103,6 @@ async function runCompare(baseRef: string, targetRef: string) {
   const id = props.workspaceId;
   const token = ++compareGeneration;
   compareLoading.value = true;
-  compareError.value = "";
   compareState.value = null;
   comparePath.value = "";
   compareSide.value = "target";
@@ -126,7 +126,7 @@ async function runCompare(baseRef: string, targetRef: string) {
     }
   } catch (e) {
     if (token === compareGeneration) {
-      compareError.value = e instanceof Error ? e.message : "分支对比失败";
+      void feedback.notifyError(e, t("分支对比失败", "Could not compare branches"));
     }
   } finally {
     if (token === compareGeneration) compareLoading.value = false;
@@ -136,7 +136,6 @@ async function runCompare(baseRef: string, targetRef: string) {
 function exitCompare() {
   compareGeneration++;
   compareState.value = null;
-  compareError.value = "";
   comparePath.value = "";
   emit("clear-compare");
 }
@@ -263,7 +262,6 @@ async function choose(hash: string) {
   selected.value = hash;
   path.value = "";
   detail.value = undefined;
-  detailError.value = "";
   loading.value = !!hash;
   if (!id || !hash) return;
   try {
@@ -271,7 +269,7 @@ async function choose(hash: string) {
     if (token === selection) detail.value = value;
   } catch (e) {
     if (token === selection)
-      detailError.value = e instanceof Error ? e.message : "读取提交详情失败";
+      void feedback.notifyError(e, t("读取提交详情失败", "Could not read commit details"));
   } finally {
     if (token === selection) loading.value = false;
   }
@@ -295,7 +293,6 @@ async function load(key: string, refresh = false, more = false) {
     void choose("");
   }
   busy.value = true;
-  error.value = "";
   try {
     if (refresh) {
       branches.value = [];
@@ -355,7 +352,8 @@ async function load(key: string, refresh = false, more = false) {
           "",
       );
   } catch (e) {
-    if (token === generation) error.value = e instanceof Error ? e.message : "读取 Git 日志失败";
+    if (token === generation)
+      void feedback.notifyError(e, t("读取 Git 日志失败", "Could not read the Git log"));
   } finally {
     if (token === generation) busy.value = false;
   }
@@ -371,7 +369,7 @@ async function copyHash(hash: string) {
   if (ok) {
     copied.value = hash;
   } else {
-    detailError.value = clipboardMessage("copyFailed");
+    void feedback.tip.error(clipboardMessage("copyFailed"));
   }
 }
 watch(query, () => {
@@ -394,7 +392,6 @@ watch(
     if (!req) {
       compareGeneration++;
       compareState.value = null;
-      compareError.value = "";
       return;
     }
     pane.value = "log";
@@ -651,10 +648,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
       <div class="gl-scroll">
-        <p v-if="isComparing ? compareError : error" role="alert" class="hw-note">
-          {{ isComparing ? compareError : error }}
-        </p>
-        <p v-else-if="!rows.length" class="hw-note">
+        <p v-if="!rows.length" class="hw-note">
           {{
             isComparing
               ? compareLoading
@@ -764,9 +758,8 @@ onBeforeUnmount(() => {
         </button>
       </div>
       <template v-if="isComparing && compareDetailTab === 'files'">
-        <p v-if="compareError" class="hw-note" role="alert">{{ compareError }}</p>
         <GitChangeTree
-          v-else-if="compareState"
+          v-if="compareState"
           :key="`${compareState.baseRef}..${compareState.targetRef}`"
           :groups="compareFiles"
           :selected="comparePath"
@@ -779,7 +772,6 @@ onBeforeUnmount(() => {
         </p>
       </template>
       <template v-else>
-        <p v-if="detailError" class="hw-note" role="alert">{{ detailError }}</p>
         <template v-if="detail">
           <GitChangeTree
             :key="detail.hash"
@@ -813,7 +805,7 @@ onBeforeUnmount(() => {
             </footer>
           </article>
         </template>
-        <p v-else-if="!detailError" class="hw-note">
+        <p v-else class="hw-note">
           {{ loading ? "正在读取提交…" : "选择要查看的提交" }}
         </p>
       </template>

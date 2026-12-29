@@ -47,7 +47,7 @@ internal static class Fields
 /// 将固定的容器引擎操作映射到内核代理
 /// </summary>
 /// <param name="sdk">内核能力客户端</param>
-internal sealed class Engine(HarborKernelSdkClient sdk)
+internal sealed class Engine(IHarborKernelSdkClient sdk)
 {
     /// <summary>
     /// 限制容器和镜像标识为单个安全路径段

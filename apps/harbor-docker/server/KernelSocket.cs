@@ -182,21 +182,18 @@ internal static class KernelSocket
     }
 
     /// <summary>
-    /// 在保留原调用链路的连接上执行固定的 Compose 命令
+    /// 在显式绑定原调用链路的流式进程连接上执行固定的 Compose 命令
     /// </summary>
-    /// <param name="caller">网关注入的调用身份</param>
+    /// <param name="sdk">绑定了调用链路的内核能力客户端</param>
     /// <param name="request">请求参数</param>
     /// <param name="job">后台作业</param>
     /// <param name="ct">取消令牌</param>
     /// <returns>进程退出码</returns>
-    internal static async Task<int> Compose(HarborCallerIdentity caller, HarborSdkHostExecRequest request,
+    internal static async Task<int> Compose(IHarborKernelSdkClient sdk, HarborSdkHostExecRequest request,
         Job job, CancellationToken ct)
     {
-        using (var ws = new ClientWebSocket())
+        using (var ws = await sdk.OpenProcessStreamWebSocketAsync(request, ct))
         {
-            await Connect(ws, "process/ws", caller, ct);
-            var bytes = JsonSerializer.SerializeToUtf8Bytes(request, HarborAppSdkJsonContext.Default.HarborSdkHostExecRequest);
-            await ws.SendAsync(bytes, WebSocketMessageType.Text, true, ct);
             // 保留网关调用身份直到内核处理启动帧, 静默命令最多等待两秒
             var first = Receive(ws, ct);
             await Task.WhenAny(first, Task.Delay(TimeSpan.FromSeconds(2), ct));

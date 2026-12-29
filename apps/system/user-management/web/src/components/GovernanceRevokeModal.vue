@@ -1,29 +1,26 @@
 <script setup lang="ts">
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { governance, type GovernanceKind } from "../definitions/governance";
-defineProps<{ kind: GovernanceKind; userName: string; busy: boolean; error: string }>();
+import { t } from "../i18n";
+
+defineProps<{ kind: GovernanceKind; userName: string; busy: boolean }>();
 defineEmits<{ cancel: []; confirm: [] }>();
 </script>
 <template>
   <FormModal
     open
-    :title="'撤销' + governance[kind].title"
+    :title="t('revokeModalTitle', { title: governance[kind].title })"
     :show-reset="false"
     :maximizable="false"
     :busy="busy"
     initial-focus="cancel"
-    confirm-text="确认撤销"
+    :confirm-text="t('confirmRevokeBtn')"
     @cancel="$emit('cancel')"
     @confirm="$emit('confirm')"
   >
-    <p>确认撤销 {{ userName }} 的这条{{ governance[kind].noun }}记录吗？</p>
+    <p>{{ t("confirmRevokePrompt", { user: userName, noun: governance[kind].noun }) }}</p>
     <p>
-      {{
-        kind === "sessions"
-          ? "该会话将失效，用户需要重新登录。"
-          : "下次登录时，该设备需要重新验证身份。"
-      }}
+      {{ kind === "sessions" ? t("revokeSessionHint") : t("revokeDeviceHint") }}
     </p>
-    <p v-if="error" class="form-error" role="alert">{{ error }}</p>
   </FormModal>
 </template>

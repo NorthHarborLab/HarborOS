@@ -9,16 +9,19 @@ import {
   shallowRef,
   type InjectionKey,
 } from "vue";
-import type {
-  DesktopHostDiskTopology,
-  DesktopHostDiskOperationRecord as RecordItem,
-  DesktopHostDiskSubmitInput,
-  DesktopHostDisks,
-  DesktopHostSmartDictionaryQuery,
+import {
+  useAppFeedback,
+  useAppLoading,
+  type DesktopHostDiskTopology,
+  type DesktopHostDiskOperationRecord as RecordItem,
+  type DesktopHostDiskSubmitInput,
+  type DesktopHostDisks,
+  type DesktopHostSmartDictionaryQuery,
 } from "@harbor/desktop-sdk";
 import { labels, pending, reconcile, message, uncertain } from "./rules";
 import { operations } from "./definitions/constants";
 import type { Client, Action } from "./definitions/types";
+
 export async function dictionaryPage(
   api: Pick<DesktopHostDisks, "listSmartDictionary">,
   query: DesktopHostSmartDictionaryQuery,
@@ -26,9 +29,11 @@ export async function dictionaryPage(
   const { items, total } = await api.listSmartDictionary(query);
   return { page: { total }, result: items };
 }
+
 export function submitDisk(api: DesktopHostDisks, input: DesktopHostDiskSubmitInput) {
   return api[operations[input.kind][1]](input);
 }
+
 export async function locateOperation(
   api: Pick<DesktopHostDisks, "listOperations">,
   key: string,
@@ -36,6 +41,7 @@ export async function locateOperation(
 ) {
   return reconcile(key, active) ?? reconcile(key, await api.listOperations());
 }
+
 export async function sendOnce(send: () => Promise<RecordItem>) {
   try {
     return await send();
@@ -44,18 +50,24 @@ export async function sendOnce(send: () => Promise<RecordItem>) {
     return null;
   }
 }
+
 export function createWorkspace(client: Client) {
-  const api = client.hostDisks,
-    topology = shallowRef<DesktopHostDiskTopology>(),
-    action = shallowRef<Action>();
-  const busy = ref(false),
-    loading = ref(false),
-    offline = ref(""),
-    notice = ref(""),
-    missing = ref(""),
-    unlocking = ref(""),
-    revision = ref(0);
+  const api = client.hostDisks;
+  const feedback = useAppFeedback(
+    client.tip && client.message ? { tip: client.tip, message: client.message } : undefined,
+  );
+  const initialLoading = useAppLoading({ delayMs: 100 });
+  const topology = shallowRef<DesktopHostDiskTopology>();
+  const action = shallowRef<Action>();
+  const busy = ref(false);
+  const loading = ref(false);
+  const offline = ref("");
+  const missing = ref("");
+  const unlocking = ref("");
+  const revision = ref(0);
   const records = reactive(new Map<string, RecordItem>());
+  let lastIncompleteReason = "";
+
   const locked = computed(
     () =>
       !!offline.value ||
@@ -65,11 +77,13 @@ export function createWorkspace(client: Client) {
       !!unlocking.value ||
       records.size > 0,
   );
+
   function track(record: RecordItem) {
-    if (pending(record.status)) records.set(record.id, record);
-    else {
+    if (pending(record.status)) {
+      records.set(record.id, record);
+    } else {
       records.delete(record.id);
-      notice.value = [
+      const summary = [
         tr(labels[record.status]),
         record.errorMessage,
         record.recoveryGuidance,
@@ -77,11 +91,18 @@ export function createWorkspace(client: Client) {
       ]
         .filter(Boolean)
         .join(" · ");
+      if (record.status === "Succeeded") {
+        void feedback.tip.success(summary);
+      } else {
+        void feedback.tip.error(summary);
+      }
     }
   }
-  let generation = 0,
-    disposed = false;
-  async function refresh(manual = true) {
+
+  let generation = 0;
+  let disposed = false;
+
+  async function doRefresh(manual = true) {
     const current = ++generation;
     loading.value = true;
     try {
@@ -89,14 +110,24 @@ export function createWorkspace(client: Client) {
       if (current !== generation) return;
       topology.value = t;
       offline.value = "";
+      if (!t.topologyComplete && t.incompleteReason) {
+        if (lastIncompleteReason !== t.incompleteReason) {
+          lastIncompleteReason = t.incompleteReason;
+          void feedback.tip.warning(`${t.incompleteReason} · ${tr("写操作已暂停，正在自动核对")}`);
+        }
+      } else {
+        lastIncompleteReason = "";
+      }
       if (manual) revision.value++;
-      for (const op of t.activeOperations) if (pending(op.status)) records.set(op.id, op);
+      for (const op of t.activeOperations) {
+        if (pending(op.status)) records.set(op.id, op);
+      }
       if (
         unlocking.value &&
         t.luksVolumes.some((v) => v.luksUuid === unlocking.value && v.isUnlocked)
       ) {
         unlocking.value = "";
-        notice.value = tr("已核实加密卷处于解锁状态");
+        void feedback.tip.success(tr("已核实加密卷处于解锁状态"));
         revision.value++;
       }
       if (missing.value) {
@@ -117,21 +148,36 @@ export function createWorkspace(client: Client) {
         }),
       );
     } catch (e) {
-      if (current === generation) offline.value = message(e);
+      if (current === generation) {
+        const msg = message(e);
+        const changed = offline.value !== msg;
+        offline.value = msg;
+        if (manual || changed) {
+          void feedback.notifyError(e, msg);
+        }
+      }
     } finally {
       if (current === generation) loading.value = false;
     }
   }
+
+  async function refresh(manual = true) {
+    if (!topology.value) {
+      return initialLoading.withLoading(() => doRefresh(manual), tr("正在连接工作台…"));
+    }
+    return doRefresh(manual);
+  }
+
   async function elevate() {
     let s = await client.sudo.status();
     if (!s.elevated) s = await client.sudo.requestElevation(tr("管理主机磁盘与存储设备"));
     if (!s.elevated) throw new Error(tr("请先完成 Sudo 提权"));
     if (topology.value) topology.value = { ...topology.value, sudoElevated: true };
   }
+
   async function run(work: () => Promise<void>, sudo = true) {
     if (busy.value) throw new Error(tr("有请求正在处理"));
     busy.value = true;
-    notice.value = "";
     try {
       if (sudo) {
         if (locked.value) throw new Error(tr("请先核对连接、拓扑和后台操作"));
@@ -143,6 +189,7 @@ export function createWorkspace(client: Client) {
       busy.value = false;
     }
   }
+
   async function execute(
     identity: { key: string } | { luksUuid: string },
     send: () => Promise<RecordItem>,
@@ -153,14 +200,16 @@ export function createWorkspace(client: Client) {
     else unlocking.value = identity.luksUuid;
     if (!disposed) void refresh();
   }
+
   async function report(work: () => Promise<void>) {
     try {
       await work();
     } catch (e) {
-      notice.value = message(e);
+      void feedback.notifyError(e, message(e));
     }
   }
-  let timer: number;
+
+  let timer: number | undefined;
   onMounted(() => {
     void refresh();
     timer = window.setInterval(() => {
@@ -169,17 +218,22 @@ export function createWorkspace(client: Client) {
         !busy.value &&
         (locked.value ||
           topology.value?.raidArrays.some((a) => a.syncAction !== "idle" || a.isDegraded))
-      )
+      ) {
         void refresh(false);
+      }
     }, 5000);
   });
+
   onBeforeUnmount(() => {
     disposed = true;
     generation++;
-    clearInterval(timer);
+    if (timer !== undefined) clearInterval(timer);
   });
+
   return reactive({
     api,
+    feedback,
+    initialLoading,
     topology,
     action,
     busy,
@@ -188,7 +242,6 @@ export function createWorkspace(client: Client) {
     records,
     missing,
     unlocking,
-    notice,
     offline,
     revision,
     refresh,
@@ -198,10 +251,12 @@ export function createWorkspace(client: Client) {
     elevate,
   });
 }
+
 // 热更新只重载子组件时，沿用父组件提供的注入键。
 export const workspaceKey: InjectionKey<ReturnType<typeof createWorkspace>> = Symbol.for(
   "harbor.host-disks.workspace",
 );
+
 export function useWorkspace() {
   const w = inject(workspaceKey);
   if (!w) throw new Error(tr("缺少磁盘工作区"));

@@ -9,13 +9,16 @@ import {
 } from "vue";
 import { createStore, get, update } from "idb-keyval";
 import type { DesktopContext } from "@harbor/desktop-sdk";
+import { useAppFeedback } from "@harbor/desktop-sdk";
+import { useEditorText } from "../workspace/layout";
 import { unpack } from "../helpers/packedResources";
 import { emptyLibrary, builtinIcons, type Library, type Icons } from "./types";
 
 function createCenter(root: () => string) {
   const library = shallowRef<Library>(emptyLibrary());
   const material = shallowRef<Icons>();
-  const error = ref("");
+  const appFeedback = useAppFeedback();
+  const t = useEditorText();
   const busy = ref(false);
   const available = ref(false);
   const workspace = computed(root);
@@ -47,7 +50,12 @@ function createCenter(root: () => string) {
       library.value = data ?? emptyLibrary();
       available.value = true;
     } catch {
-      error.value = "浏览器无法读取扩展存储，请检查站点存储权限";
+      void appFeedback.tip.error(
+        t(
+          "浏览器无法读取扩展存储，请检查站点存储权限",
+          "Cannot read extensions. Check site storage permissions.",
+        ),
+      );
     }
   }
   function start(context: DesktopContext) {
@@ -58,7 +66,9 @@ function createCenter(root: () => string) {
         material.value = unpack<Icons>(data);
       })
       .catch(() => {
-        error.value = "内置图标主题加载失败";
+        void appFeedback.tip.error(
+          t("内置图标主题加载失败", "Could not load the built-in icon theme"),
+        );
       });
     try {
       store = createStore("harbor.editor.extensions.v1", "library");
@@ -68,13 +78,14 @@ function createCenter(root: () => string) {
       }
       void refresh();
     } catch {
-      error.value = "浏览器未启用扩展存储";
+      void appFeedback.tip.error(
+        t("浏览器未启用扩展存储", "Extension storage is unavailable in this browser"),
+      );
     }
   }
   async function change(edit: (value: Library) => void) {
     if (busy.value || !available.value) return false;
     busy.value = true;
-    error.value = "";
     try {
       await update<Library>(
         key,
@@ -89,7 +100,12 @@ function createCenter(root: () => string) {
       channel?.postMessage("changed");
       return true;
     } catch {
-      error.value = "无法保存扩展，请检查浏览器可用空间";
+      void appFeedback.tip.error(
+        t(
+          "无法保存扩展，请检查浏览器可用空间",
+          "Cannot save extensions. Check browser storage space.",
+        ),
+      );
       return false;
     } finally {
       busy.value = false;
@@ -99,7 +115,7 @@ function createCenter(root: () => string) {
     version++;
     channel?.close();
   });
-  return { library, icons, active, workspace, theme, error, busy, available, change, start };
+  return { library, icons, active, workspace, theme, busy, available, change, start };
 }
 export type ExtensionCenter = ReturnType<typeof createCenter>;
 const key: InjectionKey<ExtensionCenter> = Symbol("extensions");

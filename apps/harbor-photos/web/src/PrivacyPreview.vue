@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from "vue";
 import { Eye, EyeOff } from "lucide-vue-next";
-import { client, useLibrary } from "./library";
+import { client, feedback, useLibrary } from "./library";
 import type { Original } from "./vault";
 
 const props = defineProps<{
@@ -25,6 +25,7 @@ function hide() {
 function fail() {
   hide();
   failed.value = true;
+  void feedback.tip.error(t("预览不可用", "Preview unavailable"));
 }
 async function reveal() {
   const { item } = props;
@@ -69,7 +70,7 @@ defineExpose({ active, hide });
         />
         <img v-else :src="preview" :alt="label" @load="ready = true" @error="fail" />
       </template>
-      <div v-else class="privacy-mask" role="status">
+      <div v-else class="privacy-mask">
         <EyeOff aria-hidden="true" />
         <strong>{{
           failed

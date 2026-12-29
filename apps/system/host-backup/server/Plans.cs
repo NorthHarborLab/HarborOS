@@ -8,11 +8,15 @@ namespace Harbor.Backup.Server;
 /// </summary>
 /// <param name="store">私有仓库</param>
 /// <param name="archives">归档服务</param>
-/// <param name="sdk">系统能力客户端</param>
+/// <param name="sdk">系统能力客户端抽象</param>
 /// <param name="gate">归档写入互斥量</param>
 /// <param name="logger">诊断日志</param>
-internal sealed class Plans(BackupStore store, Archives archives, HarborKernelSdkClient sdk,
-    SemaphoreSlim gate, ILogger<Plans> logger) : BackgroundService
+internal sealed class Plans(
+    BackupStore store,
+    Archives archives,
+    IHarborKernelSdkClient sdk,
+    SemaphoreSlim gate,
+    ILogger<Plans> logger) : BackgroundService
 {
     /// <summary>
     /// 计算下次调度时刻, 支持五段和六段表达式

@@ -1,21 +1,76 @@
-/** 描述已安装全栈 .hpkg 软件访问自身按需唤醒后端进程的请求参数。 */
-export interface DesktopAppBackendRequest {
+/** 描述已安装全栈 .hpkg 软件访问自身按需唤醒后端进程的查询参数字典。 */
+export type DesktopAppBackendQuery = Record<string, string | number | boolean | null | undefined>;
+
+/** 描述跨窗口桥接传输的后端请求参数（不含不可克隆的 AbortSignal）。 */
+export interface DesktopAppBackendWireRequest {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   path: string;
-  query?: Record<string, string | number | boolean | null | undefined>;
+  query?: DesktopAppBackendQuery;
   headers?: Record<string, string>;
   body?: unknown;
+  timeoutMs?: number;
+  responseType?: "text" | "bytes";
 }
 
-/** 描述已安装全栈 .hpkg 软件后端响应信封。 */
+/** 描述已安装全栈 .hpkg 软件访问自身按需唤醒后端进程的客户端请求参数。 */
+export interface DesktopAppBackendRequest extends DesktopAppBackendWireRequest {
+  signal?: AbortSignal;
+}
+
+/** 描述宿主侧返回的已安装全栈 .hpkg 软件后端响应信封。 */
 export interface DesktopAppBackendResponse {
   status: number;
   headers: Record<string, string>;
   bodyText: string;
+  bodyBytes?: Uint8Array;
+}
+
+/** 描述客户端侧包装后的后端响应对象，支持 JSON 与字节读取。 */
+export interface DesktopAppBackendClientResponse extends DesktopAppBackendResponse {
+  json<T = unknown>(): T;
+  bytes(): Uint8Array;
+}
+
+/** 描述 JSON 快捷请求的可选参数。 */
+export interface DesktopAppBackendJsonOptions {
+  query?: DesktopAppBackendQuery;
+  headers?: Record<string, string>;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}
+
+/** 描述字节流快捷请求的可选参数。 */
+export interface DesktopAppBackendBytesOptions extends DesktopAppBackendJsonOptions {
+  method?: DesktopAppBackendWireRequest["method"];
+  body?: unknown;
+}
+
+/** 描述单帧标准 SSE 消息。 */
+export interface DesktopSseMessage<T = string> {
+  event: string;
+  data: T;
+  rawData: string;
+  id?: string;
+  retry?: number;
+}
+
+/** 描述基于短期直连票据与 fetch 逐帧解析的 SSE 流请求参数（支持 GET 与 POST）。 */
+export interface DesktopAppBackendSseOptions<T = string> {
+  method?: "GET" | "POST";
+  query?: DesktopAppBackendQuery;
+  headers?: Record<string, string>;
+  body?: unknown;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  parseJson?: boolean;
+  parse?: (rawData: string, event: string) => T;
 }
 
 /** 由桌面为当前软件的后端路径签发短期直连票据。 */
-export type DesktopAppBackendStreamTicketRequest = Pick<DesktopAppBackendRequest, "path" | "query">;
+export type DesktopAppBackendStreamTicketRequest = Pick<
+  DesktopAppBackendWireRequest,
+  "path" | "query"
+>;
 
 export interface DesktopAppBackendStreamTicketResponse {
   ticket: string;
@@ -24,20 +79,51 @@ export interface DesktopAppBackendStreamTicketResponse {
   expiresAtMs: number;
 }
 
+/** 宿主侧 appBackend 桥接实现契约。 */
+export interface DesktopAppBackendHost {
+  request(input: DesktopAppBackendWireRequest): Promise<DesktopAppBackendResponse>;
+  createStreamTicket?(
+    input: DesktopAppBackendStreamTicketRequest,
+  ): Promise<DesktopAppBackendStreamTicketResponse>;
+}
+
 /** 面向全栈 .hpkg 前端的受控后端调用桥。 */
 export interface DesktopAppBackend {
-  request(input: DesktopAppBackendRequest): Promise<DesktopAppBackendResponse>;
+  request(input: DesktopAppBackendRequest): Promise<DesktopAppBackendClientResponse>;
+  requestBytes(
+    pathOrInput: string | DesktopAppBackendRequest,
+    options?: DesktopAppBackendBytesOptions,
+  ): Promise<Uint8Array>;
+  getJson<T = unknown>(path: string, options?: DesktopAppBackendJsonOptions): Promise<T>;
+  postJson<T = unknown>(
+    path: string,
+    body?: unknown,
+    options?: DesktopAppBackendJsonOptions,
+  ): Promise<T>;
+  putJson<T = unknown>(
+    path: string,
+    body?: unknown,
+    options?: DesktopAppBackendJsonOptions,
+  ): Promise<T>;
+  deleteJson<T = unknown>(
+    path: string,
+    options?: DesktopAppBackendJsonOptions & { body?: unknown },
+  ): Promise<T>;
+  streamSse<T = string>(
+    path: string,
+    options?: DesktopAppBackendSseOptions<T>,
+  ): AsyncGenerator<DesktopSseMessage<T>, void, void>;
   createStreamTicket(
     input: DesktopAppBackendStreamTicketRequest,
   ): Promise<DesktopAppBackendStreamTicketResponse>;
   resolveDirectUrl(input: DesktopAppBackendStreamTicketRequest): Promise<string>;
   openWebSocket(
     path: string,
-    options?: { query?: DesktopAppBackendRequest["query"]; protocols?: string | string[] },
+    options?: { query?: DesktopAppBackendQuery; protocols?: string | string[] },
   ): Promise<WebSocket>;
   openEventStream(
     path: string,
-    options?: { query?: DesktopAppBackendRequest["query"] },
+    options?: { query?: DesktopAppBackendQuery },
   ): Promise<EventSource>;
 }
 

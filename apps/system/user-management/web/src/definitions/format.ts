@@ -1,9 +1,10 @@
 import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
+import { t } from "../i18n";
 import type { PersonRow } from "./types";
 
 export function loginTime(value: string | null | undefined): string {
-  if (value === undefined) return "无查看权限";
-  if (value === null) return "尚未登录";
+  if (value === undefined) return t("noViewPermission");
+  if (value === null) return t("neverLoggedIn");
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? "—"
@@ -15,17 +16,17 @@ export function isRootAccount(row: Pick<PersonRow, "isRoot" | "linuxUid"> | unde
 }
 
 export function formatUidGid(row: Pick<PersonRow, "linuxUid" | "linuxGid"> | undefined): string {
-  if (row?.linuxUid === undefined || row.linuxGid === undefined) return "无查看权限";
+  if (row?.linuxUid === undefined || row.linuxGid === undefined) return t("noViewPermission");
   if (row.linuxUid < 0 || row.linuxGid < 0) return "—";
   return `${row.linuxUid}:${row.linuxGid}`;
 }
 
 export function fieldText(value: string | null | undefined) {
-  return value === undefined ? "无查看权限" : value || "—";
+  return value === undefined ? t("noViewPermission") : value || "—";
 }
 
 export function userName(row?: PersonRow) {
-  return row?.displayName || row?.username || row?.id || "用户";
+  return row?.displayName || row?.username || row?.id || t("userFallback");
 }
 
 export function userInitial(row: PersonRow) {
@@ -39,16 +40,16 @@ export function userStatus(row: PersonRow) {
 }
 
 export function sessionPolicy(row: PersonRow) {
-  if (row.allowMultipleSessions === undefined) return "无查看权限";
-  if (!row.allowMultipleSessions) return "单会话限制（仅保留 1 个活动会话）";
+  if (row.allowMultipleSessions === undefined) return t("noViewPermission");
+  if (!row.allowMultipleSessions) return t("singleSessionPolicy");
   return row.maxSessions === undefined
-    ? "允许多个会话 · 并发上限无查看权限"
-    : `允许多个会话 · 最大并发 ${row.maxSessions} 个`;
+    ? t("multiSessionLimitHidden")
+    : t("multiSessionMax", { max: row.maxSessions });
 }
 
 export function roleSummary(ids: string[] | undefined, readable: boolean) {
-  if (ids === undefined) return "无查看权限";
-  if (!ids.length) return "未分配";
-  if (!readable) return `已分配 ${ids.length} 个（名称无查看权限）`;
+  if (ids === undefined) return t("noViewPermission");
+  if (!ids.length) return t("unassigned");
+  if (!readable) return t("assignedHiddenNames", { count: ids.length });
   return "";
 }

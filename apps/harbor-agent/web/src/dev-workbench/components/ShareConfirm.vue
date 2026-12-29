@@ -7,6 +7,7 @@ import type {
 } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { computed, ref, watch } from "vue";
+import { agentFeedback, tFeedback } from "../agentFeedback";
 import { formatErrorMessage } from "../helpers/validationAndState";
 import { createShareSubmission, validShareAccount } from "../helpers/shares";
 const props = defineProps<{
@@ -49,10 +50,8 @@ async function submit() {
     const item = await props.api.createShare(prepare(recipient.value, minutes.value));
     emit("created", item);
   } catch (error) {
-    issue.value = formatErrorMessage(
-      error,
-      "未能确认分享结果。重试将使用同一请求，也可以返回发件列表核对。",
-    );
+    issue.value = formatErrorMessage(error, tFeedback("shareCreateFailed"));
+    void agentFeedback.tip.error(issue.value);
   } finally {
     saving.value = false;
   }
@@ -85,7 +84,7 @@ async function submit() {
           placeholder="请与接收人核对完整数字编号"
         />
       </label>
-      <span v-if="recipient && !validShareAccount(recipient)" role="alert"
+      <span v-if="recipient && !validShareAccount(recipient)" class="dw-field-hint"
         >请填写有效的数字账号编号</span
       >
       <label class="dw-field">
@@ -108,7 +107,6 @@ async function submit() {
           {{ duration }}</span
         >
       </label>
-      <p v-if="issue" role="alert">{{ issue }}</p>
     </div>
   </FormModal>
 </template>

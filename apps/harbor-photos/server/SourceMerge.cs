@@ -107,7 +107,7 @@ internal sealed partial class PhotoStore
     /// <param name="sdk">后台运行时必须逐批获得调度许可, 测试可使用隔离时钟</param>
     /// <returns>全部变更是否已落盘</returns>
     internal async Task<bool> CommitScansAsync(IReadOnlyList<ScanResult> scans, long now, CancellationToken ct,
-        HarborKernelSdkClient? sdk = null)
+        IHarborKernelSdkClient? sdk = null)
     {
         if (scans.Count == 0 || scans.Any(x => x.Lease.Account != scans[0].Lease.Account))
         {

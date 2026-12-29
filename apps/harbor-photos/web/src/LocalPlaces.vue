@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from "vue";
 import { MapPin, Map as MapIcon, Plus, Minus, LocateFixed, FolderOpen } from "lucide-vue-next";
-import { request, useLibrary } from "./library";
+import { feedback, request, uiMessages, useLibrary } from "./library";
 import { namePins, pinLocations, readMap, type Pin } from "./places";
 const emit = defineEmits<{ open: [place: string]; changed: [] }>();
 const lib = useLibrary(),
@@ -15,9 +15,7 @@ const importing = shallowRef<ReturnType<typeof readMap>>();
 const file = ref<HTMLInputElement>();
 const zoom = ref(1),
   radius = ref(25);
-const problem = ref(""),
-  success = ref(""),
-  busy = ref(false);
+const busy = ref(false);
 const matches = computed(() => namePins(pins.value, importing.value?.names ?? [], radius.value));
 const filtered = computed(() =>
   pins.value.filter((p) =>
@@ -63,23 +61,21 @@ async function read(e: Event) {
   const input = field.files?.[0];
   if (!input) return;
   field.value = "";
-  problem.value = "";
-  success.value = "";
   try {
     if (input.size > 4194304) throw Error();
     importing.value = readMap(await input.text());
   } catch {
     importing.value = undefined;
-    problem.value = t(
-      "请使用小于 4 MiB 的地名 CSV 或 GeoJSON 地图。",
-      "Choose a CSV gazetteer or GeoJSON map up to 4 MiB.",
+    void feedback.tip.error(
+      t(
+        "请使用小于 4 MiB 的地名 CSV 或 GeoJSON 地图。",
+        "Choose a CSV gazetteer or GeoJSON map up to 4 MiB.",
+      ),
     );
   }
 }
 async function apply(rows: [string, string][]) {
   busy.value = true;
-  problem.value = "";
-  success.value = "";
   let saved = 0;
   try {
     for (let start = 0; start < rows.length; start += 256) {
@@ -89,15 +85,9 @@ async function apply(rows: [string, string][]) {
       });
       saved += batch.length;
     }
-    success.value = t("已更新地点", "Places updated") + " · " + saved;
+    void feedback.tip.success(uiMessages("placesUpdated", { saved }));
   } catch {
-    problem.value =
-      t(
-        "部分地点不可用，请刷新并重试。已保存",
-        "Some places are unavailable. Refresh and retry. Saved",
-      ) +
-      " " +
-      saved;
+    void feedback.tip.error(uiMessages("placesPartialError", { saved }));
   } finally {
     busy.value = false;
     if (saved) emit("changed");
@@ -154,8 +144,6 @@ async function apply(rows: [string, string][]) {
         </template>
         <button @click="importing = undefined">{{ t("卸载数据", "Unload data") }}</button>
       </div>
-      <p v-if="problem" role="alert" class="danger">{{ problem }}</p>
-      <p v-else-if="success" role="status">{{ success }}</p>
       <div class="place-content">
         <div class="plot">
           <svg

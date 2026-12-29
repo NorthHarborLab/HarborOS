@@ -459,23 +459,34 @@ describe("Windows 11 Fluent Design CSS & Vue token hygiene", () => {
     for (const filePath of collected) {
       const text = readFileSync(filePath, "utf8");
       expect(text, `Hardcoded color found in ${filePath}`).not.toMatch(forbiddenColorPattern);
+      expect(text, `In-page toast found in ${filePath}`).not.toMatch(
+        /FeedbackToast|useToastFeedback/,
+      );
+      expect(text, `In-page alert-banner found in ${filePath}`).not.toMatch(
+        /hp-alert-banner|window\.(alert|confirm)\b/,
+      );
       if (filePath.endsWith(".vue")) {
         expect(text, `Redundant <h1> header found in ${filePath}`).not.toMatch(/<h1[\s>]/i);
       }
     }
+    const appVue = readFileSync(resolve(srcRoot, "host-ports/HostPortsApp.vue"), "utf8");
+    expect(appVue).toContain("AppSidebarLayout");
+    expect(appVue).toContain("useHarborDesktop");
   });
 });
 
 describe("Harbor Net package metadata & compact action column layout", () => {
-  it("declares Harbor Net package metadata and synchronized version 1.1.1", () => {
+  it("declares Harbor Net package metadata and synchronized version 1.2.1", () => {
     const appRoot = fileURLToPath(new URL("..", import.meta.url));
     const manifest = JSON.parse(readFileSync(resolve(appRoot, "desktop-package.jsonc"), "utf8"));
+    const hpkgManifest = JSON.parse(readFileSync(resolve(appRoot, "../manifest.json"), "utf8"));
     const pkg = JSON.parse(readFileSync(resolve(appRoot, "package.json"), "utf8"));
     const indexHtml = readFileSync(resolve(appRoot, "index.html"), "utf8");
 
     expect(manifest.id).toBe("host-ports");
     expect(manifest.name).toBe("Harbor Net");
-    expect(manifest.version).toBe("1.1.1");
+    expect(manifest.version).toBe("1.2.1");
+    expect(hpkgManifest.version).toBe("1.2.1");
     expect(pkg.version).toBe(manifest.version);
     expect(indexHtml).toContain("<title>Harbor Net</title>");
   });

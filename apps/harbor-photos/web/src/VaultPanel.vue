@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref, shallowRef } from "vue";
 import { LockKeyhole, ShieldCheck, X } from "lucide-vue-next";
-import { client, request, useLibrary } from "./library";
+import { client, feedback, request, useLibrary } from "./library";
 import {
   base64,
   binary,
@@ -32,8 +32,7 @@ const header = ref(""),
   account = ref(""),
   busy = ref(false),
   recovering = ref(false);
-const notice = ref(""),
-  error = ref(""),
+const progress = ref(""),
   confirmed = ref(false),
   backupSecret = ref(""),
   useCode = ref(false);
@@ -60,8 +59,7 @@ function lock() {
     code.value =
     secret.value =
     backupSecret.value =
-    notice.value =
-    error.value =
+    progress.value =
       "";
   confirmed.value = busy.value = rotate.value = recovering.value = false;
   offset.value = 0;
@@ -93,16 +91,19 @@ async function run(task: (signal: AbortSignal) => Promise<void>) {
   const signal = controller.signal;
   busy.value = true;
   touch();
-  notice.value = error.value = "";
+  progress.value = "";
   try {
     await task(signal);
   } catch {
     if (!signal.aborted)
-      error.value = t(
-        "操作未完成。请检查口令、备份完整性、文件权限或空间。原件不会被自动删除。",
-        "Could not finish. Check credentials, backup, permissions or space. Originals are never deleted automatically.",
+      void feedback.tip.error(
+        t(
+          "操作未完成。请检查口令、备份完整性、文件权限或空间。原件不会被自动删除。",
+          "Could not finish. Check credentials, backup, permissions or space. Originals are never deleted automatically.",
+        ),
       );
   } finally {
+    progress.value = "";
     if (!signal.aborted) busy.value = false;
   }
 }
@@ -164,7 +165,7 @@ async function protect(signal: AbortSignal) {
   confirmed.value = false;
   for (const [index, { source, key: version }] of items.entries()) {
     signal.throwIfAborted();
-    notice.value =
+    progress.value =
       t("正在校验并加密", "Checking and encrypting") + " " + (index + 1) + " / " + items.length;
     const root = "/media/" + source + "/" + version + "/";
     const info = JSON.parse(await request(root + "info")) as Info;
@@ -198,7 +199,7 @@ async function protect(signal: AbortSignal) {
           cache.fill(0);
           cache = binary(await request(root + Math.floor(part / 8)));
           signal.throwIfAborted();
-          notice.value =
+          progress.value =
             t("正在校验并加密", "Checking and encrypting") +
             " " +
             (index + 1) +
@@ -219,9 +220,11 @@ async function protect(signal: AbortSignal) {
     emit("changed");
   }
   await list(signal);
-  notice.value = t(
-    "加密副本已校验。请在 Files 确认处理明文原件。",
-    "Encrypted copies verified. Review plaintext originals in Files.",
+  void feedback.tip.success(
+    t(
+      "加密副本已校验。请在 Files 确认处理明文原件。",
+      "Encrypted copies verified. Review plaintext originals in Files.",
+    ),
   );
 }
 async function read(
@@ -258,7 +261,7 @@ async function recoverFile(signal: AbortSignal) {
   backupSecret.value = "";
   if (backup.value) backup.value.value = "";
   await list(signal);
-  notice.value = t("已恢复为新的加密副本", "Restored a new encrypted copy");
+  void feedback.tip.success(t("已恢复为新的加密副本", "Restored a new encrypted copy"));
 }
 async function trash(origin: Original) {
   await client.intents.send({
@@ -286,8 +289,7 @@ async function trash(origin: Original) {
         )
       }}
     </p>
-    <p v-if="error" class="danger" role="alert">{{ error }}</p>
-    <p v-if="notice" role="status">{{ notice }}</p>
+    <small v-if="busy && progress">{{ progress }}</small>
     <form v-if="!key || rotate" @submit.prevent="run(login)">
       <p v-if="!header || recovering || rotate">
         {{

@@ -11,7 +11,7 @@ namespace Harbor.ApiMan.Server;
 /// </summary>
 /// <param name="sdk">内核客户端</param>
 /// <param name="variables">当前环境变量</param>
-internal sealed class Templates(HarborKernelSdkClient sdk, Variable[] variables)
+internal sealed class Templates(IHarborKernelSdkClient sdk, Variable[] variables)
 {
     /// <summary>
     /// 环境变量占位符

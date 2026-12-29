@@ -11,7 +11,7 @@ namespace Harbor.Ladder.Server;
 internal static class LadderLogic
 {
     /// <summary>
-    /// 从分享文本或 Base64 订阅内容中提取支持的代理节点列表
+    /// 从有界分享文本或 Base64 订阅中提取节点, 错误报告不回显可能包含凭据的原始行
     /// </summary>
     /// <param name="rawText">原始文本</param>
     /// <param name="subscriptionId">归属订阅标识</param>
@@ -38,13 +38,23 @@ internal static class LadderLogic
 
         var imported = new List<LadderNodeDto>();
         var skipped = new List<LadderSkippedNodeDto>();
+        if (text.AsSpan().Count('\n') > 4096)
+        {
+            throw new ArgumentException("订阅行数超过限制");
+        }
+
         var lines = text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        for (var i = 0; i < lines.Length && imported.Count < 1024; i++)
+        for (var i = 0; i < lines.Length; i++)
         {
             var line = lines[i];
             if (line.StartsWith('#'))
             {
                 continue;
+            }
+
+            if (imported.Count == 1024)
+            {
+                throw new ArgumentException("订阅节点数超过限制");
             }
 
             if (line.StartsWith("vless://", StringComparison.OrdinalIgnoreCase)
@@ -62,7 +72,7 @@ internal static class LadderLogic
                 }
                 else
                 {
-                    skipped.Add(new LadderSkippedNodeDto($"L{i + 1}", line[..Math.Min(24, line.Length)], "链接地址或端口无效"));
+                    skipped.Add(new LadderSkippedNodeDto($"L{i + 1}", "", "链接地址或端口无效"));
                 }
             }
             else if (line.StartsWith("vmess://", StringComparison.OrdinalIgnoreCase))
@@ -101,14 +111,14 @@ internal static class LadderLogic
                         skipped.Add(new LadderSkippedNodeDto($"L{i + 1}", name, "VMess 地址或端口无效"));
                     }
                 }
-                catch (Exception ex) when (ex is FormatException or JsonException)
+                catch (Exception ex) when (ex is FormatException or JsonException or InvalidOperationException)
                 {
                     skipped.Add(new LadderSkippedNodeDto($"L{i + 1}", "vmess", "VMess 编码解析失败"));
                 }
             }
             else
             {
-                skipped.Add(new LadderSkippedNodeDto($"L{i + 1}", line[..Math.Min(24, line.Length)], "不支持的协议前缀"));
+                skipped.Add(new LadderSkippedNodeDto($"L{i + 1}", "", "不支持的协议前缀"));
             }
         }
 
@@ -344,7 +354,7 @@ internal static class LadderLogic
     public static LadderStateDto ToView(LadderProfileDocument doc, LadderRuntimeDto runtime) =>
         new(
             doc.Version,
-            doc.Nodes.Select(n => n with { RawUri = null }).ToArray(),
+            doc.Nodes.Select(n => n with { Name = n.Alias ?? n.Name, OriginalName = n.Name, RawUri = null }).ToArray(),
             doc.Subscriptions.Select(s => s with { Url = null }).ToArray(),
             doc.Policy,
             runtime);

@@ -7,6 +7,7 @@ import type { InlineEdit } from "@harbor/dev-editor/helpers/inlineEdit";
 import type { DebugSources, DebugReveal } from "../helpers/debugSources";
 import type { EditingModel } from "../helpers/inlineEdit";
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef, watch } from "vue";
+import { agentFeedback, tFeedback } from "../agentFeedback";
 import { appendEditorQuote, type EditorTarget } from "../helpers/editorQuote";
 import { formatErrorMessage } from "../helpers/validationAndState";
 
@@ -32,7 +33,6 @@ const emit = defineEmits<{
 }>();
 const EditorProposal = defineAsyncComponent(() => import("./EditorProposal.vue"));
 const proposal = shallowRef<InlineEdit>();
-const hint = ref("");
 function beginEdit(item: EditorTarget, file: InlineEdit) {
   if (proposal.value) return;
   if (
@@ -44,10 +44,9 @@ function beginEdit(item: EditorTarget, file: InlineEdit) {
   )
     return;
   if (!props.receiver) {
-    hint.value = "请先在对话栏选择可用的本机模型或自定义 AI。需要支持 Plan 且额度可用。";
+    void agentFeedback.tip.info(tFeedback("selectReceiverFirst"));
     return;
   }
-  hint.value = "";
   proposal.value = file;
 }
 function applied() {
@@ -72,7 +71,8 @@ async function load() {
   try {
     editor.value = (await import("@harbor/dev-editor")).default;
   } catch (error) {
-    issue.value = formatErrorMessage(error, "无法加载本地编辑器");
+    issue.value = formatErrorMessage(error, tFeedback("editorLoadFailed"));
+    void agentFeedback.tip.error(issue.value);
   }
 }
 watch(
@@ -98,7 +98,6 @@ watch(
   () => {
     selection.value = undefined;
     proposal.value = undefined;
-    hint.value = "";
   },
   { flush: "sync" },
 );
@@ -133,8 +132,8 @@ function addToDraft() {
 </script>
 <template>
   <section v-show="visible" class="dw-ide" aria-label="内嵌代码编辑器">
-    <div v-if="issue" role="alert">
-      {{ issue }} <button class="button" type="button" @click="load">重新加载</button>
+    <div v-if="issue">
+      <button class="button" type="button" @click="load">{{ tFeedback("reloadLabel") }}</button>
     </div>
     <div v-else-if="!editor" role="status">正在加载 Harbor Code…</div>
     <template v-else>
@@ -161,18 +160,6 @@ function addToDraft() {
         @saved="item.key === target?.key && emit('saved')"
       />
     </template>
-    <FormModal
-      v-if="hint"
-      :open="true"
-      title="选择接收模型"
-      confirm-text="知道了"
-      :show-reset="false"
-      :maximizable="false"
-      @confirm="hint = ''"
-      @cancel="hint = ''"
-    >
-      <p class="dw-modal-lead">{{ hint }}</p>
-    </FormModal>
     <EditorProposal
       v-if="proposal && receiver && target && visible && writable && canQuote"
       :workspace="target"
@@ -202,7 +189,7 @@ function addToDraft() {
           }}加入草稿后会作为普通文字保留，发送时交给当前模型。请核对敏感信息。
         </p>
         <pre class="dw-mono">{{ selection.text }}</pre>
-        <p v-if="!preview" role="alert">加入后超过 64000 个字符，请缩短草稿或选区。</p>
+        <p v-if="!preview" class="dw-field-hint">加入后超过 64000 个字符，请缩短草稿或选区。</p>
       </div>
     </FormModal>
   </section>

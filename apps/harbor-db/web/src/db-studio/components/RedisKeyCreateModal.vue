@@ -13,6 +13,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   cancel: [];
   submit: [input: DesktopRedisSaveKeyInput];
+  error: [message: string];
 }>();
 
 const keyName = ref("");
@@ -22,7 +23,6 @@ const stringValue = ref("");
 const entryField = ref("");
 const entryValue = ref("");
 const entryScore = ref("0");
-const errorText = ref("");
 
 function resetFields(): void {
   keyName.value = "";
@@ -32,24 +32,21 @@ function resetFields(): void {
   entryField.value = "";
   entryValue.value = "";
   entryScore.value = "0";
-  errorText.value = "";
 }
 
 watch(
   () => props.open,
   (isOpen) => {
     if (isOpen) resetFields();
-    else errorText.value = "";
   },
   { immediate: true },
 );
 
 function handleSubmit(): void {
   if (props.busy) return;
-  errorText.value = "";
   const cleanKey = keyName.value.trim();
   if (!cleanKey) {
-    errorText.value = t("Redis 键名不能为空");
+    emit("error", t("Redis 键名不能为空"));
     return;
   }
 
@@ -58,7 +55,7 @@ function handleSubmit(): void {
   if (rawTtl !== "") {
     const parsedTtl = Number(rawTtl);
     if (!Number.isSafeInteger(parsedTtl) || parsedTtl < -1 || parsedTtl === 0) {
-      errorText.value = t("TTL 秒数必须为正整数，或填 -1 / 留空表示永不过期");
+      emit("error", t("TTL 秒数必须为正整数，或填 -1 / 留空表示永不过期"));
       return;
     }
     ttlSeconds = parsedTtl;
@@ -75,15 +72,18 @@ function handleSubmit(): void {
   }
 
   if (!entryValue.value.length && keyType.value !== "hash") {
-    errorText.value = t(
-      `${keyType.value} 类型新建时需至少填写一个初始成员值`,
-      `Add at least one member to the ${keyType.value}`,
+    emit(
+      "error",
+      t(
+        `${keyType.value} 类型新建时需至少填写一个初始成员值`,
+        `Add at least one member to the ${keyType.value}`,
+      ),
     );
     return;
   }
 
   if (keyType.value === "hash" && !entryField.value.trim()) {
-    errorText.value = t("hash 类型新建时需填写初始字段名 (Field)");
+    emit("error", t("hash 类型新建时需填写初始字段名 (Field)"));
     return;
   }
 
@@ -91,7 +91,7 @@ function handleSubmit(): void {
   if (keyType.value === "zset") {
     const numScore = Number(String(entryScore.value).trim() || "0");
     if (!Number.isFinite(numScore)) {
-      errorText.value = t("zset 分值 (Score) 必须为有效数值");
+      emit("error", t("zset 分值 (Score) 必须为有效数值"));
       return;
     }
     score = numScore;
@@ -207,8 +207,6 @@ function handleSubmit(): void {
           />
         </label>
       </template>
-
-      <p v-if="errorText" class="db-form-error" role="alert">{{ errorText }}</p>
     </div>
   </FormModal>
 </template>

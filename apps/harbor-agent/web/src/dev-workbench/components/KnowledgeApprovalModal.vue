@@ -2,6 +2,7 @@
 import { computed, ref, shallowRef, watch } from "vue";
 import type { DesktopDevWorkbench, DesktopDevKnowledgeSnapshot } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import { agentFeedback, tFeedback } from "../agentFeedback";
 import { formatErrorMessage } from "../helpers/validationAndState";
 import {
   findRequestedKnowledge,
@@ -23,6 +24,9 @@ const props = defineProps<{
 const emit = defineEmits<{ cancel: []; confirm: [decision: KnowledgeDecision] }>();
 const snapshot = shallowRef<DesktopDevKnowledgeSnapshot>();
 const issue = ref("");
+watch(issue, (val) => {
+  if (val) void agentFeedback.tip.error(val);
+});
 const ids = ref<string[]>([]);
 const reload = ref(0);
 watch(
@@ -82,8 +86,10 @@ function confirm() {
     <div class="dw-single-form-stack dw-knowledge-review" data-testid="knowledge-review">
       <p class="dw-modal-lead">{{ description }}</p>
       <strong>检索词「{{ query }}」</strong>
-      <div v-if="issue" role="alert">
-        {{ issue }} <button type="button" class="button" @click="reload++">重新加载</button>
+      <div v-if="issue">
+        <button type="button" class="button" @click="reload++">
+          {{ tFeedback("reloadLabel") }}
+        </button>
       </div>
       <p v-else-if="!snapshot" role="status">正在读取当前项目的知识…</p>
       <template v-else>
@@ -111,7 +117,7 @@ function confirm() {
           <span class="dw-num" role="status"
             >已选 {{ ids.length }} / 4 条 · {{ characters }} / 8000 字符</span
           >
-          <span v-if="characters > 8000" role="alert">超出回传上限，请减少所选内容。</span>
+          <span v-if="characters > 8000" class="dw-field-hint">超出回传上限，请减少所选内容。</span>
         </template>
       </template>
     </div>

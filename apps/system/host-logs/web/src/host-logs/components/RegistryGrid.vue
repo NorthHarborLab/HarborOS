@@ -1,17 +1,18 @@
 <script setup lang="ts">
 import type { DesktopHostRegistry } from "@harbor/desktop-sdk";
 import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
-import { nextTick, onMounted, watch } from "vue";
-import { registryColumns } from "../definitions/columns";
+import { computed, nextTick, onMounted, watch } from "vue";
+import { createRegistryColumns } from "../definitions/columns";
 
 const props = defineProps<{ registries: DesktopHostRegistry[] }>();
+const columns = computed(() => createRegistryColumns());
 
 const [Grid, grid] = useVbenVxeGrid<DesktopHostRegistry>({
   persistenceKey: "host-logs-registries",
   tableFeatures: { export: false, filter: false, refresh: false, settings: false, views: false },
   gridOptions: {
     height: "100%",
-    columns: registryColumns,
+    columns: columns.value,
     toolbarConfig: { enabled: false },
     pagerConfig: { enabled: false },
     rowConfig: { isHover: true },
@@ -23,6 +24,10 @@ const [Grid, grid] = useVbenVxeGrid<DesktopHostRegistry>({
       },
     },
   },
+});
+
+watch(columns, (next) => {
+  grid.setGridOptions({ columns: next });
 });
 
 async function reload() {

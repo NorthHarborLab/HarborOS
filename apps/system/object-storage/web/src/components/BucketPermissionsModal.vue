@@ -9,7 +9,7 @@ import type {
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { Plus, Trash2 } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
-import { errorMessage } from "../format";
+import type { OperationMessageKey } from "../operationMessages";
 
 interface EditableRule {
   accountId: string;
@@ -29,11 +29,11 @@ const props = defineProps<{
 const emit = defineEmits<{
   cancel: [];
   saved: [];
+  error: [reason: unknown, fallbackKey: OperationMessageKey];
 }>();
 
 const loading = ref(false);
 const saving = ref(false);
-const error = ref("");
 const version = ref("1");
 const defaultAccess = ref<DesktopStorageBucketDefaultAccess>("private");
 const rules = ref<EditableRule[]>([]);
@@ -48,7 +48,6 @@ const availableAccounts = computed(() => {
 async function load() {
   if (!props.bucket) return;
   loading.value = true;
-  error.value = "";
   try {
     const [acl, accountList] = await Promise.all([
       props.api.bucketPermissions(props.bucket.id),
@@ -66,7 +65,7 @@ async function load() {
     accounts.value = accountList;
     pendingAccountId.value = availableAccounts.value[0]?.accountId ?? "";
   } catch (reason) {
-    error.value = errorMessage(reason, "加载逻辑桶权限失败");
+    emit("error", reason, "aclLoadFailed");
   } finally {
     loading.value = false;
   }
@@ -111,7 +110,6 @@ function onLevelChange(rule: EditableRule) {
 async function submit() {
   if (!props.bucket || !props.canEdit || saving.value) return;
   saving.value = true;
-  error.value = "";
   try {
     await props.api.updateBucketPermissions(props.bucket.id, {
       defaultAccess: defaultAccess.value,
@@ -124,7 +122,7 @@ async function submit() {
     });
     emit("saved");
   } catch (reason) {
-    error.value = errorMessage(reason, "保存逻辑桶权限失败");
+    emit("error", reason, "aclSaveFailed");
   } finally {
     saving.value = false;
   }
@@ -139,7 +137,6 @@ async function submit() {
     :confirm-disabled="!canEdit || loading"
     confirm-text="保存权限"
     :show-reset="false"
-    :draft-error="error"
     @cancel="emit('cancel')"
     @confirm="submit"
   >

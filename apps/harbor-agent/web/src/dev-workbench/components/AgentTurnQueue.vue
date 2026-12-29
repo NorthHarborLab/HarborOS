@@ -5,6 +5,8 @@ import { sourceLabel } from "../helpers/composerSources";
 import type { DesktopDevTurnQueue } from "@harbor/desktop-sdk";
 import { ChevronDown, ChevronRight, ListOrdered } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
+import { tAgent } from "../agentLocale";
+import { agentFeedback, tFeedback } from "../agentFeedback";
 import type { QueueEdit } from "../useTurnQueue";
 import { formatModeLabel } from "../definitions/constants";
 
@@ -25,10 +27,30 @@ const failure = computed(
     (props.state.status === "failed" || props.state.status === "interrupted"),
 );
 watch(
+  failure,
+  (failed) => {
+    if (failed)
+      void agentFeedback.tip.warning(
+        tAgent(
+          "上一轮未正常完成，请先核对结果再继续。",
+          "The previous turn did not finish. Check its result before continuing.",
+        ),
+      );
+  },
+  { immediate: true },
+);
+watch(
   () => props.state?.revision,
   () => {
     removing.value = "";
   },
+);
+watch(
+  () => props.issue,
+  (val) => {
+    if (val) void agentFeedback.tip.error(val);
+  },
+  { immediate: true },
 );
 function cancel(id: string) {
   if (removing.value === id) {
@@ -38,9 +60,10 @@ function cancel(id: string) {
 }
 </script>
 <template>
-  <div v-if="issue" class="dw-queue-summary" role="alert">
-    <span class="dw-truncate">{{ issue }}</span>
-    <button type="button" class="button" :disabled="busy" @click="emit('refresh')">重试</button>
+  <div v-if="issue" class="dw-queue-summary">
+    <button type="button" class="button" :disabled="busy" @click="emit('refresh')">
+      {{ tFeedback("retryLabel") }}
+    </button>
   </div>
   <section v-else-if="state?.items.length" class="dw-queue" aria-label="待发指令">
     <div class="dw-queue-summary">
@@ -61,7 +84,6 @@ function cancel(id: string) {
         {{ stopped ? "继续发送" : "暂停续发" }}
       </button>
     </div>
-    <p v-if="failure" role="status">上一轮未正常完成，请先核对结果再继续。</p>
     <div v-if="expanded" class="dw-queue-items">
       <p>切换会话后继续发送，关窗后保留待发指令。</p>
       <button

@@ -5,7 +5,8 @@ import type {
   DesktopAiTokenPricingTimeOfUse,
 } from "@harbor/desktop-sdk";
 import { computed, ref, watch } from "vue";
-import { normalizeTokenPrice, validateTokenPricing } from "../definitions/settingsRules";
+import { normalizeTokenPrice } from "../definitions/settingsRules";
+import { t } from "../i18n";
 import InputTierPricingEditor from "./InputTierPricingEditor.vue";
 import TimeOfUsePricingEditor from "./TimeOfUsePricingEditor.vue";
 
@@ -19,7 +20,6 @@ const emit = defineEmits<{
   patchSchedule: [value: DesktopAiTokenPricingTimeOfUse];
   patchTiers: [value: DesktopAiTokenInputTier[]];
   mode: [value: "fixed" | "scheduled" | "tiered"];
-  valid: [value: boolean];
 }>();
 
 const commonCurrencies = ["CNY", "USD", "EUR", "HKD", "JPY", "GBP"] as const;
@@ -34,10 +34,6 @@ const currencySelection = computed(() => {
   const currency = props.item?.currency ?? "";
   return isCommonCurrency(currency) ? currency : "custom";
 });
-const error = computed(() => {
-  if (!props.item) return "";
-  return validateTokenPricing(props.item)[0] ?? "";
-});
 
 watch(
   () => props.item?.currency,
@@ -47,7 +43,6 @@ watch(
   },
   { immediate: true },
 );
-watch(error, (message) => emit("valid", !message), { immediate: true });
 
 function isCommonCurrency(value: string): value is (typeof commonCurrencies)[number] {
   return commonCurrencies.some((currency) => currency === value);
@@ -73,8 +68,8 @@ function changeCustomCurrency(event: Event): void {
   <section class="pricing-editor token-pricing-editor" aria-labelledby="token-pricing-title">
     <div class="pricing-heading">
       <div>
-        <strong id="token-pricing-title">Token 成本估算</strong>
-        <p>按每百万 Tokens 配置上游成本，仅用于后端估算，不代表客户售价</p>
+        <strong id="token-pricing-title">{{ t("tokenPricingTitle") }}</strong>
+        <p>{{ t("tokenPricingDesc") }}</p>
       </div>
       <label class="token-pricing-toggle">
         <input
@@ -84,13 +79,13 @@ function changeCustomCurrency(event: Event): void {
           type="checkbox"
           @change="emit('toggle', ($event.target as HTMLInputElement).checked)"
         />
-        启用 Token 成本估算
+        {{ t("enableTokenPricing") }}
       </label>
     </div>
 
     <template v-if="item">
       <label class="field pricing-mode-field">
-        <span>Token 计价方式</span>
+        <span>{{ t("fieldTokenPricingMode") }}</span>
         <select
           :value="pricingMode"
           :disabled="disabled"
@@ -102,9 +97,9 @@ function changeCustomCurrency(event: Event): void {
             )
           "
         >
-          <option value="fixed">固定价格</option>
-          <option value="scheduled">按时段计价</option>
-          <option value="tiered">按输入 Token 阶梯计价</option>
+          <option value="fixed">{{ t("pricingModeFixedOption") }}</option>
+          <option value="scheduled">{{ t("pricingModeScheduledOption") }}</option>
+          <option value="tiered">{{ t("pricingModeTieredOption") }}</option>
         </select>
       </label>
 
@@ -116,48 +111,46 @@ function changeCustomCurrency(event: Event): void {
           <strong>
             {{
               pricingMode === "scheduled"
-                ? "默认价格"
+                ? t("defaultPriceHeading")
                 : pricingMode === "tiered"
-                  ? "计价币种"
-                  : "固定价格"
+                  ? t("pricingCurrencyHeading")
+                  : t("fixedPriceHeading")
             }}
           </strong>
-          <span v-if="pricingMode === 'scheduled'">未命中时段或遇到排除日期时使用</span>
-          <span v-else-if="pricingMode === 'tiered'"
-            >实际价格只按下方阶梯匹配，超最后上界时标记未知</span
-          >
+          <span v-if="pricingMode === 'scheduled'">{{ t("scheduledFallbackHint") }}</span>
+          <span v-else-if="pricingMode === 'tiered'">{{ t("tieredFallbackHint") }}</span>
         </header>
         <div class="token-pricing-fields">
           <label class="field">
-            <span>币种</span>
+            <span>{{ t("fieldCurrency") }}</span>
             <select :value="currencySelection" :disabled="disabled" @change="changeCurrency">
               <option v-for="currency in commonCurrencies" :key="currency" :value="currency">
                 {{ currency }}
               </option>
-              <option value="custom">其他三位币种</option>
+              <option value="custom">{{ t("customCurrencyOption") }}</option>
             </select>
           </label>
           <label v-if="customCurrency" class="field">
-            <span>自定义币种代码</span>
+            <span>{{ t("fieldCustomCurrency") }}</span>
             <input
               :value="item.currency"
               :disabled="disabled"
-              aria-label="自定义币种代码"
+              :aria-label="t('fieldCustomCurrency')"
               autocomplete="off"
               maxlength="3"
-              placeholder="例如 AUD"
+              :placeholder="t('customCurrencyPlaceholder')"
               @input="changeCustomCurrency"
             />
           </label>
           <label v-if="pricingMode !== 'tiered'" class="field">
-            <span>缓存命中输入价（每百万 Tokens）</span>
+            <span>{{ t("fieldCacheHitPrice") }}</span>
             <input
               :value="item.inputCacheHitPerMillion"
               :disabled="disabled"
-              aria-label="缓存命中输入价（每百万 Tokens）"
+              :aria-label="t('fieldCacheHitPrice')"
               inputmode="decimal"
               maxlength="26"
-              placeholder="例如 0.125"
+              :placeholder="t('pricePlaceholderHit')"
               @input="
                 emit('patch', 'inputCacheHitPerMillion', ($event.target as HTMLInputElement).value)
               "
@@ -165,14 +158,14 @@ function changeCustomCurrency(event: Event): void {
             />
           </label>
           <label v-if="pricingMode !== 'tiered'" class="field">
-            <span>缓存未命中输入价（每百万 Tokens）</span>
+            <span>{{ t("fieldCacheMissPrice") }}</span>
             <input
               :value="item.inputCacheMissPerMillion"
               :disabled="disabled"
-              aria-label="缓存未命中输入价（每百万 Tokens）"
+              :aria-label="t('fieldCacheMissPrice')"
               inputmode="decimal"
               maxlength="26"
-              placeholder="例如 1.25"
+              :placeholder="t('pricePlaceholderMiss')"
               @input="
                 emit('patch', 'inputCacheMissPerMillion', ($event.target as HTMLInputElement).value)
               "
@@ -180,14 +173,14 @@ function changeCustomCurrency(event: Event): void {
             />
           </label>
           <label v-if="pricingMode !== 'tiered'" class="field">
-            <span>输出价（每百万 Tokens）</span>
+            <span>{{ t("fieldOutputPrice") }}</span>
             <input
               :value="item.outputPerMillion"
               :disabled="disabled"
-              aria-label="输出价（每百万 Tokens）"
+              :aria-label="t('fieldOutputPrice')"
               inputmode="decimal"
               maxlength="26"
-              placeholder="例如 10.50"
+              :placeholder="t('pricePlaceholderOut')"
               @input="emit('patch', 'outputPerMillion', ($event.target as HTMLInputElement).value)"
               @blur="normalizePrice('outputPerMillion', $event)"
             />
@@ -208,7 +201,6 @@ function changeCustomCurrency(event: Event): void {
         @update="emit('patchTiers', $event)"
       />
     </template>
-    <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <p v-else-if="!item" class="pricing-empty">未配置时，调用记录的 Token 成本会标记为未知</p>
+    <p v-else class="pricing-empty">{{ t("tokenPricingEmpty") }}</p>
   </section>
 </template>

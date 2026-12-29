@@ -12,7 +12,8 @@ namespace Harbor.Ladder.Server;
 /// <param name="Resolver">上游解析地址</param>
 /// <param name="Exclusions">排除的目标网段</param>
 /// <param name="LanCidr">允许使用代理端口的可信内网范围, 默认仅本机</param>
-/// <param name="DesktopProxy">向自愿启用同步的桌面会话发布代理端口</param>
+/// <param name="DesktopProxy">兼容旧版草稿的保留值, 发布时忽略</param>
+/// <param name="AllFailed">所有可用代理均无法连接时的处理方式, 默认拒绝且仅显式配置允许直连</param>
 public sealed record LadderSettings(
     bool Tun,
     bool Ipv6,
@@ -23,7 +24,8 @@ public sealed record LadderSettings(
     string Resolver,
     string[] Exclusions,
     string LanCidr = "",
-    bool DesktopProxy = false);
+    bool DesktopProxy = false,
+    string AllFailed = "reject");
 
 /// <summary>
 /// 系统程序与出口的持久绑定
@@ -32,11 +34,15 @@ public sealed record LadderSettings(
 /// <param name="Path">绝对路径或进程名称</param>
 /// <param name="Outbound">节点或组标识</param>
 /// <param name="Forced">优先于目标例外</param>
+/// <param name="Fallback">代理故障时的候选范围, 支持自动, 仅组内和锁定单节点</param>
+/// <param name="AllFailed">候选耗尽时继承全局, 拒绝或显式直连, 锁定时始终拒绝</param>
 public sealed record LadderAppBinding(
     string Name,
     string Path,
     string Outbound,
-    bool Forced = false);
+    bool Forced = false,
+    string Fallback = "auto",
+    string AllFailed = "inherit");
 
 /// <summary>
 /// 节点选择策略
@@ -88,13 +94,15 @@ public sealed record LadderRule(
 /// <param name="Rules">有序的条件规则</param>
 /// <param name="Sets">只含规范化快照的集合</param>
 /// <param name="DnsPolicy">独立域名解析配置</param>
+/// <param name="Engine">运行内核标识</param>
 public sealed record LadderPolicy(
     LadderSettings Settings,
     LadderAppBinding[] Bindings,
     LadderGroup[] Groups,
     LadderRule[] Rules,
     LadderRuleSet[]? Sets = null,
-    LadderDnsPolicy? DnsPolicy = null);
+    LadderDnsPolicy? DnsPolicy = null,
+    string Engine = "mihomo");
 
 /// <summary>
 /// 允许传入受控内核的代理协议参数
@@ -193,13 +201,15 @@ public sealed record LadderRuntime(
 /// <param name="Client">受保护的管理来源地址</param>
 /// <param name="Policy">仅发布和预检时携带的策略</param>
 /// <param name="Nodes">编译所需节点</param>
+/// <param name="Geo">本次发布指定的离线数据版本</param>
 public sealed record LadderRequest(
     string Action,
     int Version,
     string Target,
     string Client,
     LadderPolicy? Policy,
-    LadderNode[] Nodes);
+    LadderNode[] Nodes,
+    LadderGeoRelease? Geo = null);
 
 /// <summary>
 /// 代理执行结果

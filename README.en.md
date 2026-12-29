@@ -80,9 +80,9 @@ Use `http://<server-ip>:81` for local development or controlled test networks. P
 
 ## Built-In Suites & Official `.hpkg` Ecosystem
 
-### 1. Eight Official Full-Stack Productivity Apps (Standalone `.hpkg`)
+### 1. Nine Official Standalone Apps (`.hpkg`)
 
-Each suite installs independently. Its manifest defines the backend lifecycle.
+Install individual apps from Software Center. Each manifest lists the required permissions, system dependencies, and backend lifecycle.
 
 | App | Highlights |
 | --- | --- |
@@ -91,6 +91,7 @@ Each suite installs independently. Its manifest defines the backend lifecycle.
 | **Harbor Docker** | Container & Compose manager: containers, images, networks, volumes, live log streaming & interactive exec |
 | **Harbor DB** | Multi-engine database studio: SQLite, PostgreSQL, MySQL & Redis explorer, SQL runner & key-value editor |
 | **Harbor ApiMan** | API workbench: collections, environments, HTTP / SSE / WebSocket debugging & `.http` import/export |
+| **[Harbor Browser](apps/harbor-browser/README.md)** | Run Chromium or Chrome in an isolated environment on the server. View the live browser, switch tabs, or take control from the desktop. During manual control, automation tools cannot observe or interact with the page. |
 | **Harbor Ladder** | Host traffic routing: rule sets, node subscriptions, DNS probing & controlled TUN proxy orchestration |
 | **[Harbor Photos](docs/harbor-photos.md)** | Browse multiple folders by day, month or year. Set separate concurrency limits for media analysis and folder scans. Generate thumbnails and group people, scenes and places locally in the background. Create manual or rule-based albums and share live updates to manual albums with selected accounts. Files combines sources in the Photos library. Photos supports local privacy checks, a separate password for private albums, optional Chinese image search, JPEG metadata updates and scheduled uploads from Android. Download the search model on demand or import it offline. |
 | **Harbor DevKit** | Official full-stack SDK reference package demonstrating private storage, widgets, file handlers & OS bridges |
@@ -182,7 +183,7 @@ sudo bash deploy/kiosk-optional/install-debian-kiosk.sh wayland
 | `sdk/` | `Harbor.AppSdk` for full-stack `.hpkg` apps and `Harbor.Packager` (ECDSA P-256 / SHA-256 signing CLI) |
 | `web/` | Vue 3 Desktop Shell (`apps/shell`), shared UI/contracts/SDK/storage packages (`packages/*`) & Playwright tests |
 | `apps/system/` | 22 built-in system `.hpkg` packages and build scripts |
-| `apps/harbor-*/` | 8 physically isolated official full-stack `.hpkg` apps (`harbor-code`, `harbor-agent`, `harbor-docker`, `harbor-db`, `harbor-apiman`, `harbor-ladder`, `harbor-devkit`, `harbor-photos`) |
+| `apps/harbor-*/` | Source, manifests, dependency lockfiles, and build scripts for nine standalone apps |
 | `deploy/` | `systemd` service units and optional `kiosk-optional/` Debian desktop installer |
 | `tests/` | Kernel, SQLite migration, cryptography, 3-origin gateway & `.hpkg` runtime tests |
 | `docs/` | [Documentation Index](docs/README.md), [Engineering Handbook](docs/engineering.md) & [UI Design System](docs/ui-design-system.md) |

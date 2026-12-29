@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { t } from "../i18n";
+import { feedback } from "../desktop";
 import type { DesktopHostDockerStackSummary } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { ref } from "vue";
@@ -16,13 +17,11 @@ const fileInput = ref<HTMLInputElement>();
 const filenames = ref({ compose: "", env: "" });
 const reading = ref(false);
 const saving = ref(false);
-const error = ref("");
 const confirmed = ref(false);
 
 function edit() {
   preview.value = undefined;
   confirmed.value = false;
-  error.value = "";
 }
 
 function reset() {
@@ -39,12 +38,13 @@ async function chooseFile(event: Event) {
   input.value = "";
   const kind = active.value;
   reading.value = true;
-  error.value = "";
   try {
     content.value[kind] = await readComposeFile(file, kind);
     filenames.value[kind] = file.name;
   } catch (e) {
-    error.value = errorMessage(e, t("读取文件失败，请重新选择。")) + t(" 编辑区内容未变。");
+    await feedback.tip.error(
+      errorMessage(e, t("读取文件失败，请重新选择。")) + t(" 编辑区内容未变。"),
+    );
   } finally {
     reading.value = false;
   }
@@ -52,11 +52,15 @@ async function chooseFile(event: Event) {
 
 async function submit() {
   if (saving.value || reading.value) return;
-  error.value = "";
   try {
     if (!preview.value) {
       preview.value = previewCompose(content.value.compose, content.value.env);
       active.value = "compose";
+      if (preview.value.declared && preview.value.declared !== props.stack.name) {
+        await feedback.tip.warning(
+          `${t("文件声明的项目名为")} ${preview.value.declared}${t("，部署将使用")} ${props.stack.name}${t("。请确认文件归属。")}`,
+        );
+      }
       return;
     }
     if (!confirmed.value) return;
@@ -64,8 +68,9 @@ async function submit() {
     await props.api.importStack(props.stack, preview.value.input);
     emit("imported", props.stack.name);
   } catch (e) {
-    if (!isUserCancelledError(e))
-      error.value = errorMessage(e, t("导入未完成，请刷新并核对项目状态。"));
+    if (!isUserCancelledError(e)) {
+      await feedback.notifyError(e, t("导入未完成，请刷新并核对项目状态。"));
+    }
   } finally {
     saving.value = false;
   }
@@ -87,29 +92,26 @@ async function submit() {
     @cancel="emit('cancel')"
   >
     <div class="hd-import">
-      <div v-if="error" class="hd-alert danger" role="alert">{{ error }}</div>
       <div class="hd-import-target">
-        <span
-          >{{ t("保存到") }} <code>{{ stack.directory }}/compose.yaml</code></span
-        >
-        <span v-if="preview"
-          >{{ preview.count }} {{ t("个服务 ·") }}
-          {{ preview.input.envContent ? t("同时保存 .env") : t("不写入 .env") }}</span
-        >
-      </div>
-      <div class="hd-alert warning">
         <span>
-          <template v-if="preview?.declared && preview.declared !== stack.name"
-            >{{ t("文件声明的项目名为") }} {{ preview.declared }}{{ t("，部署将使用") }}
-            {{ stack.name }}{{ t("。请确认文件归属。") }}<br
-          /></template>
-          {{
-            t(
-              "仅保存副本，不会部署或重启容器。相对路径将从新目录解析，请核对挂载、构建目录和引用文件。具有查看权限的用户可读取已保存的内容。",
-            )
-          }}
+          {{ t("保存到") }} <code class="hd-inline-code">{{ stack.directory }}/compose.yaml</code>
+        </span>
+        <span v-if="preview">
+          {{ preview.count }} {{ t("个服务 ·") }}
+          {{ preview.input.envContent ? t("同时保存 .env") : t("不写入 .env") }}
         </span>
       </div>
+      <p class="hd-field-hint" style="margin: 0">
+        <template v-if="preview?.declared && preview.declared !== stack.name">
+          {{ t("文件声明的项目名为") }} {{ preview.declared }}{{ t("，部署将使用") }} {{ stack.name
+          }}{{ t("。请确认文件归属。") }}
+        </template>
+        {{
+          t(
+            "仅保存副本，不会部署或重启容器。相对路径将从新目录解析，请核对挂载、构建目录和引用文件。具有查看权限的用户可读取已保存的内容。",
+          )
+        }}
+      </p>
       <div class="hd-editor-toolbar">
         <button
           v-for="kind in ['compose', 'env'] as const"
@@ -128,8 +130,8 @@ async function submit() {
             {{ active === "compose" ? t("选择 Compose 文件") : t("选择 .env 文件") }}
           </button>
           <input
-            hidden
             ref="fileInput"
+            hidden
             type="file"
             :accept="active === 'compose' ? '.yaml,.yml' : undefined"
             :disabled="reading"
@@ -143,10 +145,6 @@ async function submit() {
       </div>
       <textarea
         v-model="content[active]"
-        @input="
-          filenames[active] = '';
-          error = '';
-        "
         class="hd-code-textarea"
         :readonly="Boolean(preview) || reading || saving"
         spellcheck="false"
@@ -157,10 +155,11 @@ async function submit() {
             ? t('选择本地 YAML 文件，或粘贴原 Compose 内容…')
             : t('如有需要，可单独选择或粘贴 .env 内容。')
         "
+        @input="filenames[active] = ''"
       />
       <label v-if="preview" class="square-switch-row">
         <input v-model="confirmed" type="checkbox" class="square-switch-input" :disabled="saving" />
-        {{ t("我已核对文件和保存目录，确认仅纳管项目") }} {{ stack.name }}
+        <strong>{{ t("我已核对文件和保存目录，确认仅纳管项目") }} {{ stack.name }}</strong>
       </label>
     </div>
   </FormModal>

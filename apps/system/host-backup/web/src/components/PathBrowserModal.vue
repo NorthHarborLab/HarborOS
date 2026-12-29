@@ -1,14 +1,21 @@
 <script setup lang="ts">
-import type { DesktopHostBackup, DesktopHostBackupFsListing } from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { ArrowUp, File, Folder } from "lucide-vue-next";
+import {
+  AppIcon,
+  AppLoadingState,
+  EmptyState,
+  FormModal,
+  type AppFeedbackController,
+  type DesktopHostBackup,
+  type DesktopHostBackupFsListing,
+} from "@harbor/desktop-sdk";
 import { ref, watch } from "vue";
-import { errorMessage } from "../api";
+import { t } from "../backupMessages";
 import { formatBytes } from "../definitions/columns";
 
 const props = defineProps<{
   open: boolean;
   api: DesktopHostBackup;
+  feedback: AppFeedbackController;
   initialPath?: string;
   title?: string;
 }>();
@@ -20,17 +27,15 @@ const emit = defineEmits<{
 const currentPath = ref("/");
 const listing = ref<DesktopHostBackupFsListing>();
 const loading = ref(false);
-const error = ref("");
 
 async function navigate(path?: string | null) {
   loading.value = true;
-  error.value = "";
   try {
     const result = await props.api.browseFs(path ?? "/");
     listing.value = result;
     currentPath.value = result.currentPath;
   } catch (err) {
-    error.value = errorMessage(err, "无法浏览指定目录");
+    await props.feedback.notifyError(err, t("browseDirFailed"));
   } finally {
     loading.value = false;
   }
@@ -51,8 +56,8 @@ function selectCurrent() {
 <template>
   <FormModal
     :open="open"
-    :title="title || '选择宿主机路径'"
-    confirm-text="选用当前目录"
+    :title="title || t('browserDefaultTitle')"
+    :confirm-text="t('browserConfirmCurrent')"
     :maximizable="false"
     :show-reset="false"
     :busy="loading"
@@ -66,57 +71,52 @@ function selectCurrent() {
         :disabled="loading || !listing?.parentPath"
         @click="navigate(listing?.parentPath)"
       >
-        <ArrowUp :size="14" />上级目录
+        <AppIcon name="lucide:arrow-up" :size="14" />{{ t("browserParentDir") }}
       </button>
       <input
         v-model="currentPath"
         type="text"
-        class="mono"
-        style="
-          flex: 1;
-          height: 28px;
-          padding: 0 8px;
-          border: 1px solid var(--border-strong);
-          border-radius: 4px;
-          background: var(--control);
-          color: var(--text);
-        "
+        class="mono fs-path-input"
+        :aria-label="t('browserPathAria')"
         @keydown.enter.prevent="navigate(currentPath)"
       />
       <button type="button" class="button" :disabled="loading" @click="navigate(currentPath)">
-        跳转
+        {{ t("browserGo") }}
       </button>
     </div>
-    <div v-if="error" role="alert">{{ error }}</div>
     <div class="fs-list" role="list">
-      <div v-if="loading && !listing" class="empty-note">正在读取目录…</div>
-      <div v-else-if="!listing?.entries.length" class="empty-note">当前目录为空</div>
+      <AppLoadingState v-if="loading && !listing" compact :text="t('browserLoading')" />
+      <EmptyState
+        v-else-if="!listing?.entries.length"
+        compact
+        icon="lucide:folder-open"
+        :title="t('browserEmpty')"
+      />
       <div
         v-for="entry in listing?.entries ?? []"
         :key="entry.fullPath"
         class="fs-row"
         role="listitem"
       >
-        <Folder v-if="entry.isDirectory" :size="14" />
-        <File v-else :size="14" />
+        <AppIcon :name="entry.isDirectory ? 'lucide:folder' : 'lucide:file'" :size="14" />
         <span class="fs-row-name mono">{{ entry.name }}</span>
-        <span v-if="entry.isSymlink" class="pill warn">软链接</span>
+        <span v-if="entry.isSymlink" class="pill warn">{{ t("browserSymlink") }}</span>
         <small v-if="!entry.isDirectory">{{ formatBytes(entry.sizeBytes) }}</small>
         <button
           v-if="entry.isDirectory && !entry.isSymlink"
           type="button"
-          class="button"
+          class="button compact"
           @click="navigate(entry.fullPath)"
         >
-          进入
+          {{ t("browserEnter") }}
         </button>
         <button
           v-if="!entry.isSymlink"
           type="button"
-          class="button"
+          class="button compact"
           @click="emit('select', entry.fullPath)"
         >
-          选择
+          {{ t("browserSelect") }}
         </button>
       </div>
     </div>

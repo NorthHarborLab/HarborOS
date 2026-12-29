@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import type { DesktopRemoteHostSecretOption } from "@harbor/desktop-sdk";
+import { useAppFeedback, type DesktopRemoteHostSecretOption } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { KeyRound, RefreshCw } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
+import { client } from "../api";
 import {
   createEmptyRemoteHostDraft,
   isRemoteHostDraftEqual,
@@ -10,7 +11,7 @@ import {
 } from "../definitions/hostHelpers";
 import type { RemoteHostFormDraft } from "../definitions/types";
 
-import { client } from "../api";
+const feedback = useAppFeedback(client);
 
 const messages = {
   "zh-CN": {
@@ -42,7 +43,6 @@ const props = defineProps<{
   initial: RemoteHostFormDraft;
   secretOptions: DesktopRemoteHostSecretOption[];
   existingGroups: string[];
-  serverError?: string;
 }>();
 
 const emit = defineEmits<{
@@ -108,7 +108,9 @@ function handleConfirm(): void {
   if (props.busy) return;
   const errors = validateRemoteHostDraft(draft.value);
   fieldErrors.value = errors;
-  if (Object.keys(errors).length > 0) {
+  const firstError = Object.values(errors)[0];
+  if (firstError) {
+    void feedback.tip.warning(firstError);
     return;
   }
   emit("submit", { ...draft.value });
@@ -123,7 +125,6 @@ function handleConfirm(): void {
     :title="editing ? '编辑远程 Linux 主机' : '新增远程 Linux 主机'"
     :confirm-text="editing ? '保存修改' : '创建主机'"
     :draft-dirty="isDirty"
-    :draft-error="serverError"
     @cancel="emit('cancel')"
     @reset="resetToSnapshot"
     @confirm="handleConfirm"
@@ -141,7 +142,7 @@ function handleConfirm(): void {
           data-testid="remote-host-name-input"
           @input="clearFieldError('name')"
         />
-        <small v-if="fieldErrors.name" class="ht-field-error" role="alert">
+        <small v-if="fieldErrors.name" class="ht-field-error">
           {{ fieldErrors.name }}
         </small>
       </label>
@@ -162,7 +163,7 @@ function handleConfirm(): void {
         <datalist :id="groupDatalistId">
           <option v-for="grp in existingGroups" :key="grp" :value="grp" />
         </datalist>
-        <small v-if="fieldErrors.group" class="ht-field-error" role="alert">
+        <small v-if="fieldErrors.group" class="ht-field-error">
           {{ fieldErrors.group }}
         </small>
       </label>
@@ -180,7 +181,7 @@ function handleConfirm(): void {
           data-testid="remote-host-address-input"
           @input="clearFieldError('host')"
         />
-        <small v-if="fieldErrors.host" class="ht-field-error" role="alert">
+        <small v-if="fieldErrors.host" class="ht-field-error">
           {{ fieldErrors.host }}
         </small>
       </label>
@@ -199,7 +200,7 @@ function handleConfirm(): void {
           data-testid="remote-host-port-input"
           @input="clearFieldError('port')"
         />
-        <small v-if="fieldErrors.port" class="ht-field-error" role="alert">
+        <small v-if="fieldErrors.port" class="ht-field-error">
           {{ fieldErrors.port }}
         </small>
       </label>
@@ -217,7 +218,7 @@ function handleConfirm(): void {
           data-testid="remote-host-username-input"
           @input="clearFieldError('username')"
         />
-        <small v-if="fieldErrors.username" class="ht-field-error" role="alert">
+        <small v-if="fieldErrors.username" class="ht-field-error">
           {{ fieldErrors.username }}
         </small>
       </label>
@@ -233,7 +234,7 @@ function handleConfirm(): void {
           <option value="private-key">SSH 私钥密钥库引用 (memfd 零磁盘残留)</option>
           <option value="password">密码密钥库引用</option>
         </select>
-        <small v-if="fieldErrors.authType" class="ht-field-error" role="alert">
+        <small v-if="fieldErrors.authType" class="ht-field-error">
           {{ fieldErrors.authType }}
         </small>
       </label>
@@ -267,7 +268,7 @@ function handleConfirm(): void {
             {{ opt.label }} ({{ opt.reference }})
           </option>
         </select>
-        <small v-if="fieldErrors.secretReference" class="ht-field-error" role="alert">
+        <small v-if="fieldErrors.secretReference" class="ht-field-error">
           {{ fieldErrors.secretReference }}
         </small>
         <small v-else-if="mergedSecretOptions.length === 0" class="ht-field-hint">
@@ -289,7 +290,7 @@ function handleConfirm(): void {
             {{ opt.label }} ({{ opt.reference }})
           </option>
         </select>
-        <small v-if="fieldErrors.passphraseSecretReference" class="ht-field-error" role="alert">
+        <small v-if="fieldErrors.passphraseSecretReference" class="ht-field-error">
           {{ fieldErrors.passphraseSecretReference }}
         </small>
       </label>
@@ -307,7 +308,7 @@ function handleConfirm(): void {
           data-testid="remote-host-cwd-input"
           @input="clearFieldError('defaultCwd')"
         />
-        <small v-if="fieldErrors.defaultCwd" class="ht-field-error" role="alert">
+        <small v-if="fieldErrors.defaultCwd" class="ht-field-error">
           {{ fieldErrors.defaultCwd }}
         </small>
       </label>
@@ -325,7 +326,7 @@ function handleConfirm(): void {
           data-testid="remote-host-shell-input"
           @input="clearFieldError('defaultShell')"
         />
-        <small v-if="fieldErrors.defaultShell" class="ht-field-error" role="alert">
+        <small v-if="fieldErrors.defaultShell" class="ht-field-error">
           {{ fieldErrors.defaultShell }}
         </small>
       </label>
@@ -354,15 +355,15 @@ function handleConfirm(): void {
           data-testid="remote-host-description-input"
           @input="clearFieldError('description')"
         />
-        <small v-if="fieldErrors.description" class="ht-field-error" role="alert">
+        <small v-if="fieldErrors.description" class="ht-field-error">
           {{ fieldErrors.description }}
         </small>
       </label>
 
-      <div class="ht-alert-banner info desktop-form-field-full">
-        <KeyRound :size="16" />
+      <p class="ht-security-note desktop-form-field-full">
+        <KeyRound :size="14" />
         <span>{{ labels.hint }}</span>
-      </div>
+      </p>
     </div>
   </FormModal>
 </template>

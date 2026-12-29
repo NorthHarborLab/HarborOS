@@ -17,6 +17,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   cancel: [];
+  notifyError: [message: string];
   save: [
     payload: {
       id: string | null;
@@ -56,7 +57,6 @@ const snapshot = ref<EnvEditorSnapshot>({
   name: "",
   rows: [],
 });
-const validationError = ref<string | null>(null);
 
 function toEditableRows(variables: readonly DesktopApiEnvironmentVariable[]): EditableEnvVarRow[] {
   if (variables.length === 0) {
@@ -108,7 +108,6 @@ function loadEnvironmentIntoEditor(target: DesktopApiEnvironment | null): void {
     name: envName.value,
     rows: rows.value,
   });
-  validationError.value = null;
 }
 
 watch(
@@ -162,13 +161,12 @@ function handleReset(): void {
   currentVersion.value = restored.version;
   envName.value = restored.name;
   rows.value = restored.rows;
-  validationError.value = null;
 }
 
 function handleConfirm(): void {
   const cleanName = envName.value.trim();
   if (!cleanName) {
-    validationError.value = t("环境名称不能为空");
+    emit("notifyError", t("环境名称不能为空"));
     return;
   }
   const rawVars: DesktopApiEnvironmentVariable[] = rows.value.map((row) => ({
@@ -180,18 +178,17 @@ function handleConfirm(): void {
 
   for (const row of rows.value) {
     if (row.key.trim() && row.sourceKind === "secret" && !row.secretReference.trim()) {
-      validationError.value = t('变量 "{0}" 选择了密钥库引用，请指定密钥记录路径', row.key.trim());
+      emit("notifyError", t('变量 "{0}" 选择了密钥库引用，请指定密钥记录路径', row.key.trim()));
       return;
     }
   }
 
   const check = validateAndSanitizeEnvironmentVariables(rawVars);
   if (!check.ok) {
-    validationError.value = check.error;
+    emit("notifyError", check.error);
     return;
   }
 
-  validationError.value = null;
   emit("save", {
     id: selectedId.value,
     version: currentVersion.value,
@@ -247,8 +244,6 @@ async function chooseSecret(row: { secretReference: string }): Promise<void> {
           {{ t("删除当前环境") }}
         </button>
       </div>
-
-      <p v-if="validationError" class="ac-form-error" role="alert">{{ validationError }}</p>
 
       <div class="desktop-form-grid">
         <label class="field">

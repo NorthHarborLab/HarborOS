@@ -1,5 +1,6 @@
 import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
 import type { DesktopFocusPortIntent, DesktopRevealPathIntent } from "@harbor/desktop-sdk";
+import { t } from "./i18n";
 import type {
   HeatTier,
   HostMemoryMetrics,
@@ -44,7 +45,7 @@ export function processDisplayName(process: Pick<HostProcessItem, "name" | "comm
   }
   // Linux comm can truncate a long executable. Keep explicit process titles intact.
   if (name.length >= 15 && binary.startsWith(name)) return binary;
-  return name || binary || "未命名进程";
+  return name || binary || t("unnamedProcess");
 }
 
 export function formatBytes(bytes: number | null | undefined): string {
@@ -126,7 +127,7 @@ export function formatCpuDurationSeconds(cpuTimeSeconds: number | null | undefin
     return "—";
   }
   if (cpuTimeSeconds < 60) {
-    return `${cpuTimeSeconds.toFixed(2)} 秒`;
+    return t("secondsShort", { sec: cpuTimeSeconds.toFixed(2) });
   }
   const totalSeconds = Math.floor(cpuTimeSeconds);
   const hours = Math.floor(totalSeconds / 3_600);
@@ -245,32 +246,32 @@ export function classifyProcessState(rawState: string | null | undefined): {
   const lower = normalized.toLowerCase();
 
   if (upper === "R" || lower === "running" || lower.startsWith("r ")) {
-    return { label: "运行中", tone: "success", group: "running" };
+    return { label: t("stateRunning"), tone: "success", group: "running" };
   }
   if (upper === "Z" || lower === "zombie" || lower.startsWith("z ")) {
-    return { label: "僵尸", tone: "danger", group: "zombie" };
+    return { label: t("stateZombie"), tone: "danger", group: "zombie" };
   }
   if (upper === "D" || lower === "disk-sleep" || lower === "uninterruptible") {
-    return { label: "I/O 等待", tone: "warning", group: "sleeping" };
+    return { label: t("stateIoWait"), tone: "warning", group: "sleeping" };
   }
   if (upper === "T" || lower === "stopped" || lower === "traced") {
-    return { label: "已暂停", tone: "warning", group: "sleeping" };
+    return { label: t("stateStopped"), tone: "warning", group: "sleeping" };
   }
   if (upper === "I" || lower === "idle") {
-    return { label: "空闲内核", tone: "neutral", group: "sleeping" };
+    return { label: t("stateIdleKernel"), tone: "neutral", group: "sleeping" };
   }
   if (upper === "S" || lower === "sleeping" || lower.startsWith("s ")) {
-    return { label: "睡眠", tone: "neutral", group: "sleeping" };
+    return { label: t("stateSleeping"), tone: "neutral", group: "sleeping" };
   }
-  return { label: normalized || "未知", tone: "neutral", group: "sleeping" };
+  return { label: normalized || t("stateUnknown"), tone: "neutral", group: "sleeping" };
 }
 
 export function formatNiceLabel(nice: number): string {
-  if (nice <= -10) return `高 (${nice})`;
-  if (nice < 0) return `偏高 (${nice})`;
-  if (nice === 0) return "标准 (0)";
-  if (nice <= 9) return `偏低 (+${nice})`;
-  return `低 (+${nice})`;
+  if (nice <= -10) return t("niceHigh", { nice });
+  if (nice < 0) return t("niceAboveNormal", { nice });
+  if (nice === 0) return t("niceNormal");
+  if (nice <= 9) return t("niceBelowNormal", { nice });
+  return t("niceLow", { nice });
 }
 
 export function clampNiceValue(value: number): number {
@@ -308,10 +309,10 @@ export function buildMemoryCompositionSegments(
   };
 
   return [
-    mkSegment("used", "使用中", activeUsed),
-    mkSegment("buffers", "缓冲区 (Buffers)", clampedBuffers),
-    mkSegment("cached", "页缓存 (Cached)", clampedCached),
-    mkSegment("free", "空闲 (Free)", free),
+    mkSegment("used", t("segUsed"), activeUsed),
+    mkSegment("buffers", t("segBuffers"), clampedBuffers),
+    mkSegment("cached", t("segCached"), clampedCached),
+    mkSegment("free", t("segFree"), free),
   ];
 }
 
@@ -419,29 +420,39 @@ export function classifyStartupAutostart(unitFileState: string): {
 } {
   const normalized = unitFileState.trim().toLowerCase();
   if (normalized === "enabled") {
-    return { label: "已启用", tone: "success", isEnabled: true, canToggle: true };
+    return { label: t("startupFilterEnabled"), tone: "success", isEnabled: true, canToggle: true };
   }
   if (normalized === "enabled-runtime") {
-    return { label: "临时启用", tone: "success", isEnabled: true, canToggle: true };
+    return { label: t("unitEnabledRuntime"), tone: "success", isEnabled: true, canToggle: true };
   }
   if (normalized === "disabled") {
-    return { label: "已禁用", tone: "neutral", isEnabled: false, canToggle: true };
+    return {
+      label: t("startupFilterDisabled"),
+      tone: "neutral",
+      isEnabled: false,
+      canToggle: true,
+    };
   }
   if (normalized === "static") {
-    return { label: "静态依赖", tone: "info", isEnabled: false, canToggle: false };
+    return { label: t("unitStatic"), tone: "info", isEnabled: false, canToggle: false };
   }
   if (normalized === "masked" || normalized === "masked-runtime") {
-    return { label: "已屏蔽", tone: "danger", isEnabled: false, canToggle: false };
+    return { label: t("unitMasked"), tone: "danger", isEnabled: false, canToggle: false };
   }
   if (normalized === "indirect" || normalized === "generated") {
     return {
-      label: normalized === "indirect" ? "间接关联" : "自动生成",
+      label: normalized === "indirect" ? t("unitIndirect") : t("unitGenerated"),
       tone: "info",
       isEnabled: false,
       canToggle: false,
     };
   }
-  return { label: unitFileState || "未知", tone: "neutral", isEnabled: false, canToggle: false };
+  return {
+    label: unitFileState || t("stateUnknown"),
+    tone: "neutral",
+    isEnabled: false,
+    canToggle: false,
+  };
 }
 
 export function classifyStartupRuntime(
@@ -455,17 +466,20 @@ export function classifyStartupRuntime(
   const sub = (subState ?? "").trim();
   if (active === "active") {
     if (sub.toLowerCase() === "exited") {
-      return { label: "活跃 (已退出)", tone: "info" };
+      return { label: t("runtimeActiveExited"), tone: "info" };
     }
-    return { label: sub ? `运行中 (${sub})` : "运行中", tone: "success" };
+    return {
+      label: sub ? t("runtimeRunningSub", { sub }) : t("stateRunning"),
+      tone: "success",
+    };
   }
   if (active === "failed") {
-    return { label: "失败", tone: "danger" };
+    return { label: t("runtimeFailed"), tone: "danger" };
   }
   if (active === "activating" || active === "reloading" || active === "deactivating") {
-    return { label: sub ? `${active} (${sub})` : "变更中", tone: "warning" };
+    return { label: sub ? `${active} (${sub})` : t("runtimeChanging"), tone: "warning" };
   }
-  return { label: "未运行", tone: "neutral" };
+  return { label: t("runtimeInactive"), tone: "neutral" };
 }
 
 export function filterAndSortStartupItems(

@@ -26,8 +26,10 @@ internal static class LadderMappers
             dto.Settings.Resolver,
             dto.Settings.Exclusions,
             dto.Settings.LanCidr,
-            dto.Settings.DesktopProxy);
-        var bindings = dto.Bindings.Select(b => new LadderAppBinding(b.Name, b.Path, b.Outbound, b.Forced)).ToArray();
+            dto.Settings.DesktopProxy,
+            dto.Settings.AllFailed);
+        var bindings = dto.Bindings.Select(b => new LadderAppBinding(
+            b.Name, b.Path, b.Outbound, b.Forced, b.Fallback, b.AllFailed)).ToArray();
         var groups = dto.Groups.Select(g => new LadderGroup(g.Name, g.Mode, g.Members)).ToArray();
         var rules = dto.Rules.Select(r => new LadderRule(
             r.Name,
@@ -52,8 +54,8 @@ internal static class LadderMappers
             : new LadderDnsPolicy(
                 dto.DnsPolicy.Servers,
                 dto.DnsPolicy.Bootstrap,
-                dto.DnsPolicy.Rules.Select(r => new LadderDnsRule(r.Kind, r.Value, r.Servers, r.Outbound)).ToArray());
-        return new LadderPolicy(settings, bindings, groups, rules, sets, dnsPolicy);
+                dto.DnsPolicy.Rules.Select(r => new LadderDnsRule(r.Kind, r.Value, r.Servers, r.Outbound)).ToArray(), dto.DnsPolicy.Options);
+        return new LadderPolicy(settings, bindings, groups, rules, sets, dnsPolicy, dto.Engine);
     }
 
     /// <summary>

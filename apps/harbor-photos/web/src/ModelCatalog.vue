@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from "vue";
 import { Boxes, RefreshCw } from "lucide-vue-next";
-import { request, useLibrary } from "./library";
+import { feedback, request, useLibrary } from "./library";
 import { readCatalog } from "./model-catalog";
 
 const props = defineProps<{ revision: string }>();
@@ -9,7 +9,6 @@ const t = useLibrary().t;
 const catalog = shallowRef<ReturnType<typeof readCatalog>>();
 const open = ref(false);
 const checking = ref(false);
-const failed = ref(false);
 const purpose = computed(() => ({
   tiny: t("轻量人脸检测", "Lightweight face detection"),
   ssd: t("人脸检测", "Face detection"),
@@ -34,12 +33,13 @@ async function refresh() {
     return;
   }
   checking.value = true;
-  failed.value = false;
   try {
     catalog.value = readCatalog(await request("/models"));
   } catch {
     catalog.value = undefined;
-    failed.value = true;
+    void feedback.tip.error(
+      t("无法读取模型目录，请重试。", "Could not load local models. Try again."),
+    );
   } finally {
     checking.value = false;
     if (again) {
@@ -66,9 +66,6 @@ watch([open, () => props.revision], refresh);
         }}
       </button>
     </div>
-    <p v-if="failed" role="alert">
-      {{ t("无法读取模型目录，请重试。", "Could not load local models. Try again.") }}
-    </p>
     <template v-if="catalog">
       <p v-if="catalog.paused">
         {{

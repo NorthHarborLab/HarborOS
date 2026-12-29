@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { AppLoadingState, EmptyState, useAppFeedback } from "@harbor/desktop-sdk";
 import { operationMessage } from "../operationMessages";
 import {
   AlertTriangle,
@@ -74,10 +75,10 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   "update:open": [value: boolean];
-  notify: [message: string, kind?: "success" | "error"];
   "probe-fingerprint": [hostId: string];
 }>();
 
+const feedback = useAppFeedback(props.client);
 const api = createTerminalSftpApi(props.client);
 
 const dockHeight = ref(DEFAULT_SFTP_DOCK_HEIGHT);
@@ -199,8 +200,16 @@ const panelStyle = computed(() => ({
   height: `${effectiveDockHeight.value}px`,
 }));
 
-function notify(message: string, kind: "success" | "error" = "success"): void {
-  emit("notify", message, kind);
+function notify(message: string, kind: "success" | "error" | "warning" | "info" = "success"): void {
+  if (kind === "error") {
+    void feedback.tip.error(message);
+  } else if (kind === "warning") {
+    void feedback.tip.warning(message);
+  } else if (kind === "info") {
+    void feedback.tip.info(message);
+  } else {
+    void feedback.tip.success(message);
+  }
 }
 
 function handleTabButtonClick(tab: SftpDockTab): void {
@@ -376,7 +385,7 @@ async function fetchTransfers(silent = true): Promise<void> {
     applyTransferListSnapshot(response.items);
   } catch (error) {
     if (!silent) {
-      notify(errorMessage(error, "读取 SFTP 传输队列失败"), "error");
+      await feedback.notifyError(error, operationMessage("sftpTransfersLoadFailed"));
     }
   } finally {
     pollInFlight = false;
@@ -524,7 +533,7 @@ async function initializeSftpState(): Promise<void> {
     syncRemotePathForCurrentHost(props.preferredRemotePath);
     await fetchTransfers(true);
   } catch (error) {
-    notify(errorMessage(error, "初始化底部 SFTP 面板失败"), "error");
+    await feedback.notifyError(error, operationMessage("sftpInitFailed"));
   } finally {
     initialized.value = true;
   }
@@ -550,7 +559,7 @@ async function refreshAll(): Promise<void> {
       fetchTransfers(false),
     ]);
   } catch (error) {
-    notify(errorMessage(error, "刷新 SFTP 面板失败"), "error");
+    await feedback.notifyError(error, operationMessage("sftpRefreshFailed"));
   } finally {
     refreshBusy.value = false;
   }
@@ -569,7 +578,7 @@ async function handleRetryAfterTrust(): Promise<void> {
     }
     await remotePaneRef.value?.reload();
   } catch (error) {
-    notify(errorMessage(error, "重新连接远程 SFTP 失败"), "error");
+    await feedback.notifyError(error, operationMessage("sftpReconnectFailed"));
   } finally {
     refreshBusy.value = false;
   }
@@ -579,7 +588,7 @@ async function handleRevealLocalPath(targetPath: string): Promise<void> {
   try {
     await api.revealLocalPath(normalizePosixPath(targetPath, "/"));
   } catch (error) {
-    notify(errorMessage(error, "唤起本机文件应用失败"), "error");
+    await feedback.notifyError(error, operationMessage("sftpRevealFailed"));
   }
 }
 
@@ -620,13 +629,13 @@ async function enqueueTransfer(options: {
     if (captureRemoteError(options.hostId, error)) {
       notify(
         isSftpUnsupportedError(error)
-          ? "当前远程 SSH 服务器不支持 SFTP 子系统"
-          : "远程主机尚未信任公钥指纹，请先探测并信任指纹",
+          ? operationMessage("unsupported")
+          : operationMessage("sftpUntrustedTip"),
         "error",
       );
       return false;
     }
-    notify(errorMessage(error, "发起 SFTP 传输任务失败"), "error");
+    await feedback.notifyError(error, operationMessage("sftpTransferStartFailed"));
     return false;
   }
 }
@@ -730,7 +739,7 @@ async function handleCancelTransferJob(jobId: string): Promise<void> {
     syncTransferPolling();
     notify(operationMessage("cancelled"));
   } catch (error) {
-    notify(errorMessage(error, "取消传输任务失败"), "error");
+    await feedback.notifyError(error, operationMessage("sftpTransferCancelFailed"));
   } finally {
     busyJobId.value = null;
   }
@@ -797,13 +806,13 @@ async function handleBrowserDownload(entry: DesktopSftpEntry): Promise<void> {
     if (captureRemoteError(props.hostId, error)) {
       notify(
         isSftpUnsupportedError(error)
-          ? "当前远程 SSH 服务器不支持 SFTP 子系统"
-          : "远程主机公钥指纹未信任，请先探测并信任指纹",
+          ? operationMessage("unsupported")
+          : operationMessage("sftpUntrustedTip"),
         "error",
       );
       return;
     }
-    notify(errorMessage(error, "签发远程文件下载票据失败"), "error");
+    await feedback.notifyError(error, operationMessage("sftpDownloadTicketFailed"));
   }
 }
 
@@ -817,7 +826,7 @@ async function confirmCreateDirectory(targetPath: string): Promise<void> {
     await remotePaneRef.value?.refresh(true);
   } catch (error) {
     if (!captureRemoteError(props.hostId, error)) {
-      notify(errorMessage(error, "新建远程目录失败"), "error");
+      await feedback.notifyError(error, operationMessage("sftpMkdirFailed"));
     }
   } finally {
     mutationBusy.value = false;
@@ -844,7 +853,7 @@ async function confirmRenameEntry(payload: {
     await remotePaneRef.value?.refresh(true);
   } catch (error) {
     if (!captureRemoteError(props.hostId, error)) {
-      notify(errorMessage(error, "重命名远程条目失败"), "error");
+      await feedback.notifyError(error, operationMessage("sftpRenameFailed"));
     }
   } finally {
     mutationBusy.value = false;
@@ -870,7 +879,7 @@ async function confirmChmodEntry(payload: {
     await remotePaneRef.value?.refresh(true);
   } catch (error) {
     if (!captureRemoteError(props.hostId, error)) {
-      notify(errorMessage(error, "修改远程文件权限失败"), "error");
+      await feedback.notifyError(error, operationMessage("sftpChmodFailed"));
     }
   } finally {
     mutationBusy.value = false;
@@ -893,7 +902,7 @@ async function confirmDeleteEntry(payload: { path: string; recursive: boolean })
     await remotePaneRef.value?.refresh(true);
   } catch (error) {
     if (!captureRemoteError(props.hostId, error)) {
-      notify(errorMessage(error, "删除远程条目失败"), "error");
+      await feedback.notifyError(error, operationMessage("sftpDeleteFailed"));
     }
   } finally {
     mutationBusy.value = false;
@@ -912,13 +921,20 @@ async function loadRemoteTextIntoEditor(filePath: string): Promise<void> {
     editorState.sizeBytes = file.sizeBytes;
     editorState.isBinary = file.isBinary;
     editorState.isTooLarge = file.isTooLarge;
+    if (file.isBinary) {
+      notify(operationMessage("editorBinaryDesc"), "warning");
+    } else if (file.isTooLarge) {
+      notify(operationMessage("editorTooLargeDesc", file.sizeBytes), "warning");
+    }
   } catch (error) {
     if (captureRemoteError(props.hostId, error)) {
       editorState.loadError = isSftpUnsupportedError(error)
-        ? "当前远程 SSH 服务器不支持 SFTP 子系统。"
-        : "远程主机公钥指纹未信任，请先探测并信任指纹。";
+        ? operationMessage("unsupported")
+        : operationMessage("sftpUntrustedTip");
+      notify(editorState.loadError, "error");
     } else {
-      editorState.loadError = errorMessage(error, "读取远程文本文件失败");
+      editorState.loadError = errorMessage(error, operationMessage("sftpReadTextFailed"));
+      await feedback.notifyError(error, operationMessage("sftpReadTextFailed"));
     }
   } finally {
     editorState.loading = false;
@@ -961,7 +977,7 @@ async function handleSaveRemoteText(payload: {
       editorState.conflictDetected = true;
       notify(operationMessage("conflict"), "error");
     } else if (!captureRemoteError(props.hostId, error)) {
-      notify(errorMessage(error, "写入远程文本文件失败"), "error");
+      await feedback.notifyError(error, operationMessage("sftpWriteTextFailed"));
     }
   } finally {
     editorState.saving = false;
@@ -1121,10 +1137,17 @@ onBeforeUnmount(() => {
     </div>
 
     <div v-if="open" class="ht-sftp-body" :style="panelStyle" data-testid="terminal-sftp-body">
-      <div v-if="!initialized" class="rf-empty-state" role="status">正在加载 SFTP 文件面板…</div>
+      <div v-if="!initialized" class="rf-state-box">
+        <AppLoadingState :text="operationMessage('sftpLoading')" />
+      </div>
 
-      <div v-else-if="!canReadSftp" class="rf-empty-state" role="alert">
-        当前账号缺少远程文件 SFTP 读取权限 (host.sftp/read)，SSH 终端仍可正常使用。
+      <div v-else-if="!canReadSftp" class="rf-state-box">
+        <EmptyState
+          compact
+          icon="lucide:lock"
+          :title="operationMessage('sftpReadDeniedTitle')"
+          :description="operationMessage('sftpReadDeniedDesc')"
+        />
       </div>
 
       <template v-else>

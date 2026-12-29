@@ -8,7 +8,7 @@
     "build": "vue-tsc --noEmit && vite build"
   },
   "dependencies": {
-    "@harbor/desktop-sdk": "file:vendor/harbor-desktop-sdk-1.1.0-dev.3.tgz",
+    "@harbor/desktop-sdk": "file:vendor/__DESKTOP_SDK_ARCHIVE__",
     "vue": "^3.5.34"
   },
   "devDependencies": {

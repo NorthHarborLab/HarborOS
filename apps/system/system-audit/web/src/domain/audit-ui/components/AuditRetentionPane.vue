@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import type { DesktopAuditSettings } from "@harbor/desktop-sdk";
-import AuditScheduleCard from "./AuditScheduleCard.vue";
-import CronExpressionInput from "@harbor/desktop-sdk/ui/CronExpressionInput.vue";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import TimeZoneSelect from "@harbor/desktop-sdk/ui/TimeZoneSelect.vue";
+import {
+  CronExpressionInput,
+  FormModal,
+  SquareSwitch,
+  TimeZoneSelect,
+  useAppFeedback,
+  type AppFeedbackController,
+  type DesktopAuditSettings,
+} from "@harbor/desktop-sdk";
 import { RefreshCw, Settings2, Trash2 } from "lucide-vue-next";
-import type { useToastFeedback } from "@harbor/desktop-sdk/ui/useToastFeedback";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { errorMessage, errorStatus } from "../api";
 import {
@@ -14,7 +17,9 @@ import {
   validateAuditSettings,
   type AuditSettingsWriter,
 } from "../definitions/settings";
+import { t } from "../i18n";
 import type { AuditDesktopClient } from "../useAuditManagement";
+import AuditScheduleCard from "./AuditScheduleCard.vue";
 
 const props = defineProps<{
   client: AuditDesktopClient;
@@ -22,24 +27,23 @@ const props = defineProps<{
   canRead: boolean;
   canEdit: boolean;
   canCleanup: boolean;
-  toast: ReturnType<typeof useToastFeedback>;
+  feedback?: AppFeedbackController;
 }>();
 
 const emit = defineEmits<{
   revokeAccess: [];
 }>();
 
-const error = props.toast.feedback("error");
+const feedback = props.feedback ?? useAppFeedback(props.client);
 const loading = ref(false);
 const saving = ref(false);
 const editorOpen = ref(false);
-const cleanupConfirm = ref(false);
-const lastStatusSummary = ref("");
 const settings = ref<DesktopAuditSettings>({ editableFields: [], canCleanup: false });
 const writer: AuditSettingsWriter = props.client.foundationAdmin;
 const draft = reactive(settingsDraft({}));
 let snapshot = settingsDraft({});
 let revision = 0;
+let disposed = false;
 
 const editableFields = computed(() => (props.canEdit ? settings.value.editableFields : []));
 const validationError = computed(() => validateAuditSettings(draft, editableFields.value));
@@ -49,7 +53,6 @@ const canRunCleanup = computed(() => settings.value.canCleanup && props.canClean
 const retentionVisible = computed(() => settings.value.retentionDays !== undefined);
 
 function openEditor(): void {
-  props.toast.dismiss();
   snapshot = settingsDraft(settings.value);
   Object.assign(draft, snapshot);
   editorOpen.value = true;
@@ -67,7 +70,7 @@ async function loadSettings(): Promise<void> {
   } catch (caught) {
     if (request !== revision) return;
     settings.value = { editableFields: [], canCleanup: false };
-    error.value = errorMessage(caught);
+    void feedback.tip.error(errorMessage(caught));
     if (errorStatus(caught) === 403) {
       emit("revokeAccess");
     }
@@ -79,18 +82,23 @@ async function loadSettings(): Promise<void> {
 }
 
 async function submitRetention(): Promise<void> {
-  if (saving.value || loading.value || validationError.value) return;
+  if (saving.value || loading.value) return;
+  if (validationError.value) {
+    void feedback.tip.error(validationError.value);
+    return;
+  }
   const patch = auditSettingsPatch(draft, editableFields.value);
   if (!patch) return;
   saving.value = true;
   try {
     await writer.updateAuditSettings(patch);
-    lastStatusSummary.value = "审计配置已保存";
     editorOpen.value = false;
+    void feedback.tip.success(t("retention.savedSuccess"));
     await loadSettings();
   } catch (caught) {
-    error.value =
-      errorStatus(caught) === 409 ? "审计配置已变化，请刷新后重试" : errorMessage(caught);
+    void feedback.tip.error(
+      errorStatus(caught) === 409 ? t("retention.conflictError") : errorMessage(caught),
+    );
     if (errorStatus(caught) === 403) {
       editorOpen.value = false;
       await loadSettings();
@@ -100,18 +108,37 @@ async function submitRetention(): Promise<void> {
   }
 }
 
+async function requestCleanup(): Promise<void> {
+  if (saving.value || !canRunCleanup.value) return;
+  const confirmed = await feedback.message.confirm({
+    type: "warning",
+    title: t("retention.cleanupConfirmTitle"),
+    content: t("retention.cleanupConfirmBody"),
+    buttons: [
+      { id: "cancel", label: t("common.cancel"), variant: "secondary", autofocus: true },
+      { id: "confirm", label: t("retention.cleanupConfirmAction"), variant: "danger" },
+    ],
+  });
+  if (confirmed.buttonId !== "confirm" || disposed) return;
+  await runCleanup();
+}
+
 async function runCleanup(): Promise<void> {
   if (saving.value || !canRunCleanup.value) return;
   saving.value = true;
   try {
     const result = await props.client.foundationAdmin.cleanupAudit();
-    lastStatusSummary.value = `已清理 ${result.eventsRemoved} 条事件和 ${result.exportsRemoved} 份导出`;
-    cleanupConfirm.value = false;
+    void feedback.tip.success(
+      t("retention.cleanupSuccess", {
+        events: result.eventsRemoved,
+        exports: result.exportsRemoved,
+      }),
+    );
   } catch (caught) {
-    error.value =
-      errorStatus(caught) === 409 ? "清理任务正在执行，请稍后重试" : errorMessage(caught);
+    void feedback.tip.error(
+      errorStatus(caught) === 409 ? t("retention.cleanupBusyError") : errorMessage(caught),
+    );
     if (errorStatus(caught) === 403) {
-      cleanupConfirm.value = false;
       await loadSettings();
     }
   } finally {
@@ -121,15 +148,14 @@ async function runCleanup(): Promise<void> {
 
 onMounted(loadSettings);
 onBeforeUnmount(() => {
+  disposed = true;
   revision++;
 });
 watch(
   () => [props.ready, props.canRead, props.canEdit, props.canCleanup],
   () => {
     editorOpen.value = false;
-    cleanupConfirm.value = false;
     settings.value = { editableFields: [], canCleanup: false };
-    lastStatusSummary.value = "";
     void loadSettings();
   },
 );
@@ -138,10 +164,10 @@ watch(
 <template>
   <section class="audit-retention-panel" data-testid="audit-retention-panel">
     <div class="retention-toolbar">
-      <span class="retention-note">清理仅回收超过保留期限的审计记录和过期导出。</span>
+      <span class="retention-note">{{ t("retention.note") }}</span>
       <div class="retention-actions">
         <button type="button" class="button" :disabled="loading || saving" @click="loadSettings">
-          <RefreshCw :size="14" />刷新
+          <RefreshCw :size="14" />{{ t("common.refresh") }}
         </button>
         <button
           v-if="canEdit && settings.editableFields.length > 0"
@@ -151,7 +177,7 @@ watch(
           :disabled="loading || saving"
           @click="openEditor"
         >
-          <Settings2 :size="14" />编辑配置
+          <Settings2 :size="14" />{{ t("retention.editConfig") }}
         </button>
         <button
           v-if="canRunCleanup"
@@ -159,45 +185,49 @@ watch(
           class="button danger"
           data-testid="cleanup-audit-settings"
           :disabled="loading || saving"
-          @click="cleanupConfirm = true"
+          @click="requestCleanup"
         >
-          <Trash2 :size="14" />立即清理
+          <Trash2 :size="14" />{{ t("retention.cleanupNow") }}
         </button>
       </div>
     </div>
-    <div v-if="lastStatusSummary" class="retention-status-banner" role="status">
-      {{ lastStatusSummary }}
-    </div>
+
     <div class="retention-cards" :aria-busy="loading">
       <article class="retention-card">
         <header>
-          <h2>审计记录保留期限</h2>
-          <strong>{{ retentionVisible ? `${settings.retentionDays} 天` : "无权查看" }}</strong>
+          <h2>{{ t("retention.cardRetentionTitle") }}</h2>
+          <strong>{{
+            retentionVisible
+              ? t("retention.daysUnit", { days: settings.retentionDays })
+              : t("common.unauthorized")
+          }}</strong>
         </header>
-        <small>超过保留期限的审计事件和过期导出文件将分批回收。</small>
+        <small>{{ t("retention.cardRetentionDesc") }}</small>
       </article>
       <article class="retention-card">
         <header>
-          <h2>投递历史保留期限</h2>
+          <h2>{{ t("retention.cardDeliveryTitle") }}</h2>
           <strong>{{
             retentionVisible && settings.deliveryHistoryRetentionDays !== undefined
-              ? `${settings.deliveryHistoryRetentionDays} 天`
-              : "无权查看"
+              ? t("retention.daysUnit", { days: settings.deliveryHistoryRetentionDays })
+              : t("common.unauthorized")
           }}</strong>
         </header>
-        <small>日分区维护时清理到期的投递历史，保留仍需投递或确认的记录。</small>
+        <small>{{ t("retention.cardDeliveryDesc") }}</small>
       </article>
       <article class="retention-card">
         <header>
-          <h2>单次导出最大行数</h2>
+          <h2>{{ t("retention.cardExportMaxTitle") }}</h2>
           <strong>{{
-            settings.exportMaxRows === undefined ? "无权查看" : `${settings.exportMaxRows} 行`
+            settings.exportMaxRows === undefined
+              ? t("common.unauthorized")
+              : t("retention.rowsUnit", { rows: settings.exportMaxRows })
           }}</strong>
         </header>
-        <small>导出结果超过上限时，请缩小时间范围或增加筛选条件。</small>
+        <small>{{ t("retention.cardExportMaxDesc") }}</small>
       </article>
       <AuditScheduleCard
-        title="自动保留清理调度"
+        :title="t('retention.scheduleCleanupTitle')"
         task="harbor-audit.retention"
         :readable="retentionVisible"
         :enabled="settings.autoCleanupEnabled"
@@ -209,7 +239,7 @@ watch(
         :status="settings.cleanupLastStatus"
       />
       <AuditScheduleCard
-        title="日分区与投递归档维护"
+        :title="t('retention.schedulePartitionTitle')"
         task="harbor-audit.partitions"
         :readable="retentionVisible"
         :enabled="settings.partitionsEnabled"
@@ -226,9 +256,10 @@ watch(
       class="audit-settings-dialog"
       :open="editorOpen"
       :busy="saving"
+      :maximizable="false"
       :confirm-disabled="Boolean(validationError)"
-      title="编辑审计配置"
-      confirm-text="保存"
+      :title="t('retention.modalTitle')"
+      :confirm-text="t('common.save')"
       @cancel="editorOpen = false"
       @reset="Object.assign(draft, snapshot)"
       @confirm="submitRetention"
@@ -236,7 +267,7 @@ watch(
       <div class="retention-form-grid desktop-form-grid">
         <template v-if="canEditRetention">
           <label class="field">
-            <span>审计保留天数</span>
+            <span>{{ t("retention.retentionDaysLabel") }}</span>
             <input
               v-model.number="draft.retentionDays"
               name="retentionDays"
@@ -245,12 +276,12 @@ watch(
               min="1"
               max="3650"
               step="1"
-              aria-label="保留天数"
+              :aria-label="t('retention.retentionDaysAria')"
             />
-            <small class="field-hint">范围：1 至 3650 天</small>
+            <small class="field-hint">{{ t("retention.retentionRangeHint") }}</small>
           </label>
           <label class="field">
-            <span>投递历史保留天数</span>
+            <span>{{ t("retention.deliveryDaysLabel") }}</span>
             <input
               v-model.number="draft.deliveryHistoryRetentionDays"
               name="deliveryHistoryRetentionDays"
@@ -258,12 +289,12 @@ watch(
               required
               min="1"
               max="3650"
-              aria-label="投递历史保留天数"
+              :aria-label="t('retention.deliveryDaysLabel')"
             />
           </label>
         </template>
         <label v-if="canEditExport" class="field">
-          <span>导出最大行数</span>
+          <span>{{ t("retention.exportMaxRowsLabel") }}</span>
           <input
             v-model.number="draft.exportMaxRows"
             name="exportMaxRows"
@@ -272,28 +303,30 @@ watch(
             min="1"
             max="10000"
             step="1"
-            aria-label="导出最大行数"
+            :aria-label="t('retention.exportMaxRowsLabel')"
           />
-          <small class="field-hint">范围：1 至 10000 行</small>
+          <small class="field-hint">{{ t("retention.exportRangeHint") }}</small>
         </label>
         <template v-if="canEditRetention">
-          <label class="switch-row">
-            <input v-model="draft.autoCleanupEnabled" name="autoCleanupEnabled" type="checkbox" />
-            <span>启用自动保留清理</span>
-          </label>
-          <label class="switch-row">
-            <input v-model="draft.partitionsEnabled" name="partitionsEnabled" type="checkbox" />
-            <span>启用日分区自动维护</span>
-          </label>
+          <SquareSwitch
+            v-model="draft.autoCleanupEnabled"
+            name="autoCleanupEnabled"
+            :label="t('retention.autoCleanupSwitch')"
+          />
+          <SquareSwitch
+            v-model="draft.partitionsEnabled"
+            name="partitionsEnabled"
+            :label="t('retention.partitionsSwitch')"
+          />
           <label class="field">
-            <span>清理触发方式</span>
+            <span>{{ t("retention.cleanupTriggerLabel") }}</span>
             <select v-model="draft.cleanupScheduleKind" name="cleanupScheduleKind">
-              <option value="cron">Cron 表达式</option>
-              <option value="interval">固定间隔</option>
+              <option value="cron">{{ t("retention.modeCron") }}</option>
+              <option value="interval">{{ t("retention.modeInterval") }}</option>
             </select>
           </label>
           <div v-if="draft.cleanupScheduleKind === 'cron'" class="field span-2">
-            <label for="audit-cleanup-cron">清理 Cron 表达式</label>
+            <label for="audit-cleanup-cron">{{ t("retention.cleanupCronLabel") }}</label>
             <CronExpressionInput
               v-model="draft.cleanupCronExpression"
               name="cleanupCronExpression"
@@ -303,7 +336,7 @@ watch(
             />
           </div>
           <label v-else class="field">
-            <span>清理间隔（秒）</span>
+            <span>{{ t("retention.cleanupIntervalLabel") }}</span>
             <input
               v-model.number="draft.cleanupIntervalSeconds"
               name="cleanupIntervalSeconds"
@@ -315,14 +348,14 @@ watch(
             />
           </label>
           <label class="field">
-            <span>分区触发方式</span>
+            <span>{{ t("retention.partitionTriggerLabel") }}</span>
             <select v-model="draft.partitionScheduleKind" name="partitionScheduleKind">
-              <option value="cron">Cron 表达式</option>
-              <option value="interval">固定间隔</option>
+              <option value="cron">{{ t("retention.modeCron") }}</option>
+              <option value="interval">{{ t("retention.modeInterval") }}</option>
             </select>
           </label>
           <div v-if="draft.partitionScheduleKind === 'cron'" class="field span-2">
-            <label for="audit-partition-cron">分区 Cron 表达式</label>
+            <label for="audit-partition-cron">{{ t("retention.partitionCronLabel") }}</label>
             <CronExpressionInput
               v-model="draft.partitionCronExpression"
               name="partitionCronExpression"
@@ -332,7 +365,7 @@ watch(
             />
           </div>
           <label v-else class="field">
-            <span>分区间隔（秒）</span>
+            <span>{{ t("retention.partitionIntervalLabel") }}</span>
             <input
               v-model.number="draft.partitionIntervalSeconds"
               name="partitionIntervalSeconds"
@@ -344,7 +377,7 @@ watch(
             />
           </label>
           <div class="field span-2">
-            <label for="audit-timezone">调度时区</label>
+            <label for="audit-timezone">{{ t("retention.timezoneLabel") }}</label>
             <TimeZoneSelect
               v-model="draft.timeZoneId"
               name="timeZoneId"
@@ -353,25 +386,10 @@ watch(
             />
           </div>
         </template>
-        <small v-if="validationError" role="alert" class="field-error span-2">{{
-          validationError
-        }}</small>
+        <small v-if="validationError" class="field-validation-hint span-2">
+          {{ validationError }}
+        </small>
       </div>
-    </FormModal>
-
-    <FormModal
-      class="audit-cleanup-dialog"
-      :open="cleanupConfirm"
-      :busy="saving"
-      :maximizable="false"
-      :show-reset="false"
-      title="确认清理过期数据"
-      confirm-text="确认清理"
-      initial-focus="cancel"
-      @cancel="cleanupConfirm = false"
-      @confirm="runCleanup"
-    >
-      <p class="confirm-copy">将按服务端单次批次上限立即清理已超过保留期限的审计事件与导出记录。</p>
     </FormModal>
   </section>
 </template>
@@ -398,20 +416,8 @@ watch(
   border: 1px solid var(--border-strong);
   border-radius: 4px;
 }
-.retention-form-grid .switch-row {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  justify-content: flex-start;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.retention-form-grid .switch-row input {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  accent-color: var(--accent);
+.field-validation-hint {
+  color: var(--danger);
+  font-size: 12px;
 }
 </style>

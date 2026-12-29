@@ -1,0 +1,808 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harboros.local/schemas/manifest.schema.json",
+  "title": "HarborOS Package Manifest",
+  "description": "Authoritative installation manifest contract (manifest.json) for HarborOS .hpkg packages",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "id",
+    "name",
+    "description",
+    "version",
+    "icon",
+    "capabilities"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1,
+      "description": "Manifest contract schema version (fixed at 1)"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,47}$",
+      "description": "Globally unique lowercase application identifier"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Default display name in desktop shell and store"
+    },
+    "description": {
+      "type": "string",
+      "description": "Default concise summary of application purpose"
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[0-9]\u002B\\.[0-9]\u002B\\.[0-9]\u002B(-[0-9A-Za-z.-]\u002B)?(\\\u002B[0-9A-Za-z.-]\u002B)?$",
+      "description": "Semantic version string (SemVer 2.0.0)"
+    },
+    "icon": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Icon identifier (lucide:\u003Cname\u003E, harbor:\u003Cid\u003E, or relative path under web/)"
+    },
+    "webEntry": {
+      "description": "Frontend HTML entry relative to web/ (typically index.html)",
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?!/)(?!.*\\.\\.)[^\\\\]\u002B$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "defaultSize": {
+      "description": "Default desktop window size in pixels",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/defaultWindowSize"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "minSize": {
+      "description": "Minimum resizable window size in pixels",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/minWindowSize"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "capabilities": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true,
+      "description": "Requested OS SDK capabilities subject to administrator approval"
+    },
+    "backend": {
+      "description": "Optional Native AOT backend process specification (null for pure frontend packages)",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/backendSpec"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "locales": {
+      "description": "Localized name and description dictionary keyed by BCP-47 locale tag",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/localesMap"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "aptDependencies": {
+      "description": "Optional Debian/Ubuntu APT system package dependencies",
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/aptDependency"
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "widgets": {
+      "description": "Optional desktop grid widget registrations",
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/widgetDefinition"
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "fileHandlers": {
+      "description": "Optional file extension or folder context-menu open handlers",
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fileHandlerDefinition"
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "intents": {
+      "description": "Optional cross-app desktop intent receivers",
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intentDefinition"
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "commands": {
+      "description": "Optional command palette action declarations",
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/commandDefinition"
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "backup": {
+      "description": "Optional Harbor Backup data paths and consistency hook endpoints",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/backupSpec"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "services": {
+      "description": "Optional kernel-mediated cross-app service endpoints",
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/serviceDefinition"
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "headless": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether the package runs purely as a headless background service without a desktop window"
+    }
+  },
+  "if": {
+    "anyOf": [
+      {
+        "properties": {
+          "headless": {
+            "const": true
+          }
+        },
+        "required": [
+          "headless"
+        ]
+      },
+      {
+        "properties": {
+          "backend": {
+            "type": "object",
+            "properties": {
+              "headless": {
+                "const": true
+              }
+            },
+            "required": [
+              "headless"
+            ]
+          }
+        },
+        "required": [
+          "backend"
+        ]
+      }
+    ]
+  },
+  "then": {
+    "properties": {
+      "backend": {
+        "$ref": "#/$defs/backendSpec"
+      }
+    },
+    "required": [
+      "backend"
+    ]
+  },
+  "else": {
+    "properties": {
+      "webEntry": {
+        "type": "string",
+        "minLength": 1
+      },
+      "defaultSize": {
+        "$ref": "#/$defs/defaultWindowSize"
+      },
+      "minSize": {
+        "$ref": "#/$defs/minWindowSize"
+      }
+    },
+    "required": [
+      "webEntry",
+      "defaultSize",
+      "minSize"
+    ]
+  },
+  "$defs": {
+    "defaultWindowSize": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "width",
+        "height"
+      ],
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 240
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 180
+        }
+      }
+    },
+    "minWindowSize": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "width",
+        "height"
+      ],
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 200
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 150
+        }
+      }
+    },
+    "localizedText": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "description"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string"
+        }
+      }
+    },
+    "localesMap": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "minLength": 2
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/localizedText"
+      }
+    },
+    "lifecycleHooks": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "onInstallPath": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "onUpgradePath": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "onUninstallPath": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "onShutdownPath": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        }
+      }
+    },
+    "backendSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "entrypoint"
+      ],
+      "properties": {
+        "entrypoint": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?!.*\\.\\.)[^/\\\\]\u002B$"
+        },
+        "idleTimeoutSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 300
+        },
+        "lifecycle": {
+          "type": "string",
+          "enum": [
+            "on-demand",
+            "daemon"
+          ],
+          "default": "on-demand"
+        },
+        "maxMemoryMb": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "cpuQuotaPercent": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "hooks": {
+          "description": "Optional lifecycle HTTP POST callback paths",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/lifecycleHooks"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "headless": {
+          "type": "boolean",
+          "default": false
+        },
+        "maxTasks": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "lowPriorityCpuWeight": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 10000
+        }
+      }
+    },
+    "aptDependency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "package"
+      ],
+      "properties": {
+        "package": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9\u002B.-]{1,63}$"
+        },
+        "minVersion": {
+          "description": "Optional minimum Debian version checked with dpkg --compare-versions ge",
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9][0-9A-Za-z.\u002B:~-]{0,63}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "widgetSize": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "columns",
+        "rows"
+      ],
+      "properties": {
+        "columns": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        }
+      }
+    },
+    "widgetPopoverSize": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "width",
+        "height"
+      ],
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 120
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 100
+        }
+      }
+    },
+    "widgetDefinition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "icon",
+        "defaultSize"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{1,47}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "icon": {
+          "type": "string",
+          "minLength": 1
+        },
+        "defaultSize": {
+          "$ref": "#/$defs/widgetSize"
+        },
+        "minSize": {
+          "description": "Minimum grid size",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/widgetSize"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "maxSize": {
+          "description": "Maximum grid size",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/widgetSize"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "contentOnly": {
+          "type": "boolean",
+          "default": false
+        },
+        "snapToGrid": {
+          "type": "boolean",
+          "default": true
+        },
+        "popover": {
+          "description": "Optional popover dimensions in pixels",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/widgetPopoverSize"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "entry": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "locales": {
+          "description": "Optional widget localized labels",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/localesMap"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "fileHandlerDefinition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{1,47}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "icon": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "extensions": {
+          "description": "Supported file extensions (e.g. .md, .json, or *)",
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "supportsDirectories": {
+          "type": "boolean",
+          "default": false
+        },
+        "locales": {
+          "description": "Optional localized action titles",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/localesMap"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "intentDefinition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "description"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string"
+        },
+        "locales": {
+          "description": "Optional localized intent descriptions",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/localesMap"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "commandDefinition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "keywords": {
+          "description": "Optional command palette search keywords",
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "locales": {
+          "description": "Optional localized command titles",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/localesMap"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "backupSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "includePaths": {
+          "description": "Relative data paths included in Harbor Backup",
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "preBackupEndpoint": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "postRestoreEndpoint": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        }
+      }
+    },
+    "serviceDefinition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "pathPrefix"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pathPrefix": {
+          "type": "string",
+          "minLength": 1
+        },
+        "requiredCapability": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "locales": {
+          "description": "Optional localized service metadata",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/localesMap"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

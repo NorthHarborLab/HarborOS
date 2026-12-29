@@ -2,6 +2,7 @@
 import type { DesktopDevWorkbench, DesktopDevContainer, DesktopSudo } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
+import { agentFeedback, tFeedback } from "../agentFeedback";
 import { matchesContainer, type TerminalTarget } from "../helpers/workspaceTerminal";
 
 const props = defineProps<{
@@ -31,10 +32,11 @@ async function inspect() {
     const status = error && typeof error === "object" && "status" in error ? error.status : 0;
     issue.value =
       status === 403
-        ? "没有查看容器的权限。"
+        ? tFeedback("containerForbidden")
         : status === 409
-          ? "未找到匹配的运行实例。请检查工作树绑定、启动状态和用户。"
-          : "无法核对开发容器，请检查宿主连接后重试。";
+          ? tFeedback("containerConflict")
+          : tFeedback("containerInspectFailed");
+    void agentFeedback.tip.error(issue.value);
   } finally {
     if (token === request) busy.value = false;
   }
@@ -67,7 +69,10 @@ async function submit() {
     if (!status.elevated) throw Error();
     emit("start", target);
   } catch {
-    if (token === request) issue.value = "未获得短时提权，未连接容器。";
+    if (token === request) {
+      issue.value = tFeedback("containerSudoDenied");
+      void agentFeedback.tip.warning(issue.value);
+    }
   } finally {
     if (token === request) busy.value = false;
   }
@@ -107,7 +112,6 @@ onBeforeUnmount(() => {
   >
     <div class="dw-single-form-stack" data-testid="container-preview">
       <p v-if="busy" role="status">{{ current ? "正在核对授权…" : "正在检查工作树挂载…" }}</p>
-      <p v-if="issue" role="alert" class="dw-field-error">{{ issue }}</p>
       <template v-if="current">
         <p class="container-identity">
           <strong>{{ current.transport === "ssh" ? "远程 SSH" : "本机" }}</strong>

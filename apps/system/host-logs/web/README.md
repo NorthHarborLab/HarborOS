@@ -1,6 +1,6 @@
 # 系统日志
 
-[`@harbor/host-logs@1.1.3`](package.json) 是 Harbor.Host 的独立桌面应用。菜单 `host.logs` 通过 [清单](desktop-package.jsonc) 声明 `hostLogs` 能力和 `host.logs/read` 权限。应用通过 [harbor-desktop-sdk-1.1.0-dev.2.tgz](vendor/harbor-desktop-sdk-1.1.0-dev.2.tgz) 访问宿主，在握手前订阅主题。未获授权时不加载日志或工具链，权限撤销时关闭当前视图并停止轮询。
+[`@harbor/host-logs@1.2.1`](package.json) 是 Harbor.Host 的独立桌面应用。菜单 `host.logs` 通过 [清单](desktop-package.jsonc) 声明 `hostLogs` 能力和 `host.logs/read` 权限。应用通过 [harbor-desktop-sdk-1.2.0.tgz](vendor/harbor-desktop-sdk-1.2.0.tgz) 访问宿主，在握手前订阅主题。未获授权时不加载日志或工具链，权限撤销时关闭当前视图并停止轮询。
 
 ## 使用
 
@@ -38,4 +38,4 @@ corepack pnpm build
 corepack pnpm package
 ```
 
-打包生成 `host-logs-1.1.3.zip`，构建产物不随源码提交。开发服务器通过 `corepack pnpm dev` 启动，默认端口 5758，可用 `HARBOR_MODULE_PORT` 覆盖。直接打开仅启动 SDK 本地预览，默认没有宿主权限。真实数据与跨应用联动需要在提供对应能力的 Harbor 桌面中打开。
+打包生成 `host-logs-1.2.1.zip`，构建产物不随源码提交。开发服务器通过 `corepack pnpm dev` 启动，默认端口 5758，可用 `HARBOR_MODULE_PORT` 覆盖。直接打开仅启动 SDK 本地预览，默认没有宿主权限。真实数据与跨应用联动需要在提供对应能力的 Harbor 桌面中打开。

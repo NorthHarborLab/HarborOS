@@ -17,8 +17,7 @@ internal static class Program
     /// <summary>
     /// 应用私有数据路径
     /// </summary>
-    internal static readonly string DataDirectory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(
-        Environment.GetEnvironmentVariable(HarborAppHost.EnvAppDataDir) ?? throw new InvalidOperationException()));
+    internal static readonly string DataDirectory = ResolveDataDirectory();
 
     /// <summary>
     /// 挂载桶根目录
@@ -28,20 +27,46 @@ internal static class Program
     /// <summary>
     /// 可供监听任务发布事件总线消息的内核 SDK 客户端
     /// </summary>
-    internal static HarborKernelSdkClient? SdkClient { get; private set; }
+    internal static IHarborKernelSdkClient? SdkClient { get; private set; }
 
     /// <summary>
-    /// 注册原生文件接口
+    /// 解析应用私有数据目录, 仅在无内核实例令牌的本地独立开发模式下允许回退临时目录
+    /// </summary>
+    /// <returns>规范化后的应用私有数据目录绝对路径</returns>
+    private static string ResolveDataDirectory()
+    {
+        var rawDataDir = Environment.GetEnvironmentVariable(HarborAppHost.EnvAppDataDir);
+        if (!string.IsNullOrWhiteSpace(rawDataDir))
+        {
+            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(rawDataDir));
+        }
+
+        var instanceToken = Environment.GetEnvironmentVariable(HarborAppHost.EnvInstanceToken);
+        if (!string.IsNullOrWhiteSpace(instanceToken))
+        {
+            throw new InvalidOperationException("托管模式下缺少环境变量 HARBOR_APP_DATA_DIR");
+        }
+
+        var fallbackDir = Path.Combine(Path.GetTempPath(), "harbor-local-files-dev-data");
+        return Path.TrimEndingDirectorySeparator(Path.GetFullPath(fallbackDir));
+    }
+
+    /// <summary>
+    /// 注册原生文件接口并启动零反射应用宿主
     /// </summary>
     /// <param name="args">进程参数</param>
     public static void Main(string[] args)
     {
-        var builder = HarborAppHost.CreateSlimSocketBuilder(args);
-        using var sdk = HarborKernelSdkClient.CreateFromEnvironment();
-        SdkClient = sdk;
+        var builder = HarborAppHost.CreateAppBuilder(args);
+        builder.AddHarborApp(FilesJson.Default);
         Directory.CreateDirectory(DataDirectory);
-        builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.TypeInfoResolverChain.Insert(0, FilesJson.Default));
         var app = builder.Build();
+        SdkClient = app.Services.GetRequiredService<IHarborKernelSdkClient>();
+        app.UseHarborGateway(new HarborGatewayOptions
+        {
+            RequireCallerByDefault = false,
+            EnableWebSockets = false
+        });
         foreach (var route in new[]
         {
             "POST discovery/query", "POST discovery/reveal",
@@ -129,7 +154,7 @@ internal static class Program
         var english = ctx.Request.Headers.AcceptLanguage.ToString().StartsWith("en", StringComparison.OrdinalIgnoreCase);
         try
         {
-            var caller = HarborAppHost.RequireCaller(ctx);
+            var caller = ctx.GetHarborCaller();
             var req = ctx.Request;
             var part = action.Contains("/parts/");
             var raw = part && !req.HasJsonContentType();

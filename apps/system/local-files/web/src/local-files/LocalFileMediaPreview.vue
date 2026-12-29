@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { EmptyState, useAppFeedback } from "@harbor/desktop-sdk";
 import {
-  AlertTriangle,
   FileAudio,
   FileVideo2,
   Grid2x2,
@@ -11,6 +11,7 @@ import {
   ZoomOut,
 } from "lucide-vue-next";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { operationMessage } from "../operationMessages";
 import { formatBytes } from "./format";
 import {
   clampImageZoom,
@@ -37,6 +38,7 @@ const emit = defineEmits<{
   reload: [];
 }>();
 
+const feedback = useAppFeedback();
 const fitMode = ref<"contain" | "manual">("contain");
 const zoomPercent = ref(100);
 const checkerboard = ref(true);
@@ -128,6 +130,7 @@ function onImageLoad(event: Event): void {
 
 function onImageError(): void {
   mediaError.value = describeMediaPlaybackError("image");
+  void feedback.tip.error(mediaError.value);
 }
 
 function onAudioMetadata(event: Event): void {
@@ -150,6 +153,7 @@ function onHtmlMediaError(event: Event): void {
   const el = event.target as HTMLMediaElement | null;
   const code = el?.error?.code;
   mediaError.value = describeMediaPlaybackError(props.mediaKind, code);
+  void feedback.tip.error(mediaError.value);
 }
 </script>
 
@@ -243,14 +247,19 @@ function onHtmlMediaError(event: Event): void {
         :class="{ checkerboard, 'manual-zoom': fitMode === 'manual' }"
         data-testid="local-file-image-viewport"
       >
-        <div v-if="mediaError" class="lf-media-error-card" role="alert">
-          <AlertTriangle :size="28" class="lf-media-error-icon" />
-          <p class="lf-media-error-text">{{ mediaError }}</p>
-          <button type="button" class="lf-btn primary" @click="emit('reload')">
-            <RefreshCw :size="14" />
-            <span>重新加载图片</span>
-          </button>
-        </div>
+        <EmptyState
+          v-if="mediaError"
+          icon="lucide:image-off"
+          :title="operationMessage('mediaPreviewFailedTitle')"
+          :description="mediaError"
+        >
+          <template #action>
+            <button type="button" class="lf-btn primary" @click="emit('reload')">
+              <RefreshCw :size="14" />
+              <span>{{ operationMessage("reloadImage") }}</span>
+            </button>
+          </template>
+        </EmptyState>
 
         <img
           v-else-if="src"
@@ -309,14 +318,20 @@ function onHtmlMediaError(event: Event): void {
             @error="onHtmlMediaError"
           />
 
-          <div v-if="mediaError" class="lf-media-error-inline" role="alert">
-            <AlertTriangle :size="16" />
-            <span>{{ mediaError }}</span>
-            <button type="button" class="lf-btn" @click="emit('reload')">
-              <RefreshCw :size="14" />
-              <span>重试</span>
-            </button>
-          </div>
+          <EmptyState
+            v-if="mediaError"
+            compact
+            icon="lucide:file-audio"
+            :title="operationMessage('mediaPreviewFailedTitle')"
+            :description="mediaError"
+          >
+            <template #action>
+              <button type="button" class="lf-btn" @click="emit('reload')">
+                <RefreshCw :size="14" />
+                <span>{{ operationMessage("retryMedia") }}</span>
+              </button>
+            </template>
+          </EmptyState>
         </div>
       </div>
     </template>
@@ -339,14 +354,19 @@ function onHtmlMediaError(event: Event): void {
       </div>
 
       <div class="lf-video-stage">
-        <div v-if="mediaError" class="lf-media-error-card" role="alert">
-          <AlertTriangle :size="28" class="lf-media-error-icon" />
-          <p class="lf-media-error-text">{{ mediaError }}</p>
-          <button type="button" class="lf-btn primary" @click="emit('reload')">
-            <RefreshCw :size="14" />
-            <span>重新连接视频流</span>
-          </button>
-        </div>
+        <EmptyState
+          v-if="mediaError"
+          icon="lucide:video-off"
+          :title="operationMessage('mediaPreviewFailedTitle')"
+          :description="mediaError"
+        >
+          <template #action>
+            <button type="button" class="lf-btn primary" @click="emit('reload')">
+              <RefreshCw :size="14" />
+              <span>{{ operationMessage("reconnectVideo") }}</span>
+            </button>
+          </template>
+        </EmptyState>
 
         <video
           v-else-if="active && src"

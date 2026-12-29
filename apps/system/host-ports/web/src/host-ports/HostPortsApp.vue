@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import { operationMessage } from "../operationMessages";
 import {
-  createDesktopClient,
+  AppLoadingOverlay,
+  AppSidebarLayout,
+  EmptyState,
+  useAppLoading,
+  useHarborDesktop,
+  type AppNavItem,
   type DesktopMatchedIntentHandler,
   type DesktopOpenParams,
 } from "@harbor/desktop-sdk";
-import FeedbackToast from "@harbor/desktop-sdk/ui/FeedbackToast.vue";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
+import { ServerCog } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { createHostPortsModuleApi } from "./api";
 import PortPreviewWorkspace from "./components/PortPreviewWorkspace.vue";
@@ -39,14 +43,19 @@ import {
   validateAndNormalizePreviewPath,
 } from "./helpers";
 
-const client = createDesktopClient();
-const theme = bindModuleTheme(client);
+const { client, feedback, readyPromise } = useHarborDesktop({
+  onWindowOpened: (params) => {
+    void applyIncomingParams(params);
+  },
+});
+const bootLoading = useAppLoading({ delayMs: 100 });
 const api = createHostPortsModuleApi(client);
 
 const ready = ref(false);
 const canRead = ref(false);
 const canPreviewPermission = ref(false);
 const canManagePermission = ref(false);
+const navCollapsed = ref(false);
 
 const previewDrawerOpen = ref(false);
 const viewportPreset = ref<PreviewViewportPreset>("responsive");
@@ -92,6 +101,7 @@ async function refreshRegisteredIntents(): Promise<void> {
     canPrefillFirewall.value = false;
   }
 }
+
 const summary = ref<DesktopHostPortsSummary>({
   total: 0,
   tcpCount: 0,
@@ -119,38 +129,89 @@ const gridRef = ref<{
   reload: () => Promise<void>;
 }>();
 
-const toast = ref<{ id: number; type: "success" | "error"; message: string } | undefined>();
-let toastSeq = 0;
-let toastTimer: number | undefined;
 let autoRefreshTimer: number | undefined;
 let sudoTicker: number | undefined;
 let stopPermissionWatch: (() => void) | undefined;
-let stopWindowOpenedWatch: (() => void) | undefined;
 
 function notify(message: string, kind: "success" | "error" = "success"): void {
-  toast.value = { id: ++toastSeq, type: kind, message };
-  if (toastTimer !== undefined) window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => {
-    toast.value = undefined;
-  }, 4200);
+  if (kind === "error") {
+    void feedback.tip.error(message);
+  } else {
+    void feedback.tip.success(message);
+  }
+}
+
+const navItems = computed<readonly AppNavItem[]>(() => [
+  {
+    id: "all",
+    label: operationMessage("navAllPorts"),
+    icon: "lucide:network",
+    badge: summary.value.total,
+  },
+  {
+    id: "public",
+    label: operationMessage("navPublicPorts"),
+    icon: "lucide:globe",
+    badge: summary.value.publicCount,
+  },
+  {
+    id: "loopback",
+    label: operationMessage("navLoopbackPorts"),
+    icon: "lucide:lock",
+    badge: summary.value.loopbackCount,
+  },
+  {
+    id: "tcp",
+    label: operationMessage("navTcpPorts"),
+    icon: "lucide:cable",
+    badge: summary.value.tcpCount,
+  },
+  {
+    id: "udp",
+    label: operationMessage("navUdpPorts"),
+    icon: "lucide:radio",
+    badge: summary.value.udpCount,
+  },
+]);
+
+const activeNavView = computed(() => {
+  if (filter.exposure === "public" && filter.protocol === "all") return "public";
+  if (filter.exposure === "loopback" && filter.protocol === "all") return "loopback";
+  if (filter.exposure === "all" && filter.protocol === "tcp") return "tcp";
+  if (filter.exposure === "all" && filter.protocol === "udp") return "udp";
+  return "all";
+});
+
+function selectNavView(viewId: string): void {
+  if (viewId === "public") {
+    filter.exposure = "public";
+    filter.protocol = "all";
+  } else if (viewId === "loopback") {
+    filter.exposure = "loopback";
+    filter.protocol = "all";
+  } else if (viewId === "tcp") {
+    filter.exposure = "all";
+    filter.protocol = "tcp";
+  } else if (viewId === "udp") {
+    filter.exposure = "all";
+    filter.protocol = "udp";
+  } else {
+    filter.exposure = "all";
+    filter.protocol = "all";
+  }
 }
 
 const effectiveCanPreview = computed(() => canPreviewPermission.value && serverCanPreview.value);
-
 const effectiveCanManage = computed(() => canManagePermission.value && serverCanManage.value);
-
 const allowSudo = computed(() => Boolean(sudoStatus.value?.allowSudo || serverAllowSudo.value));
 
 const sudoRemainingSeconds = computed(() =>
   computeSudoRemainingSeconds(sudoStatus.value, nowMs.value),
 );
-
 const isSudoElevated = computed(() =>
   Boolean(sudoStatus.value?.elevated && sudoRemainingSeconds.value > 0),
 );
-
 const sudoCountdownLabel = computed(() => formatCountdownMmSs(sudoRemainingSeconds.value));
-
 const hasFilters = computed(() => hasActivePortFilters(filter));
 
 const previewablePorts = computed(() =>
@@ -253,7 +314,7 @@ async function refreshNow(): Promise<void> {
     await refreshSudoStatus();
     await gridRef.value?.refresh(false);
   } catch (error) {
-    notify(errorMessage(error, "刷新监听端口列表失败"), "error");
+    notify(errorMessage(error, operationMessage("refreshFailed")), "error");
   } finally {
     refreshBusy.value = false;
   }
@@ -324,7 +385,7 @@ async function issueAndLoadPreview(port: number, rawPath = "/"): Promise<void> {
     focusedPort.value = ticket.port;
     previewDrawerOpen.value = true;
   } catch (error) {
-    notify(errorMessage(error, `签发端口 :${port} 的 :8082 预览票据失败`), "error");
+    notify(errorMessage(error, operationMessage("issueTicketFailed", port)), "error");
   } finally {
     previewBusy.value = false;
   }
@@ -350,7 +411,7 @@ async function issueAndOpenExternalTab(port: number, rawPath = "/"): Promise<voi
     }
     window.open(ticket.bootstrapUrl, "_blank", "noopener,noreferrer");
   } catch (error) {
-    notify(errorMessage(error, `在新标签打开端口 :${port} 预览失败`), "error");
+    notify(errorMessage(error, operationMessage("openTabFailed", port)), "error");
   } finally {
     previewBusy.value = false;
   }
@@ -374,7 +435,7 @@ async function handleRevealWorkingDirectory(workingDirectory: string): Promise<v
   try {
     await api.revealWorkingDirectory(workingDirectory);
   } catch (error) {
-    notify(errorMessage(error, "唤起本地文件应用失败"), "error");
+    notify(errorMessage(error, operationMessage("revealDirFailed")), "error");
   }
 }
 
@@ -385,7 +446,7 @@ async function handlePrefillFirewall(
   try {
     await api.openFirewallRulePrefill(port, protocol);
   } catch (error) {
-    notify(errorMessage(error, "唤起宿主机防火墙规则预填失败"), "error");
+    notify(errorMessage(error, operationMessage("prefillFwFailed")), "error");
   }
 }
 
@@ -393,7 +454,7 @@ async function handleProxyPort(port: number): Promise<void> {
   try {
     await api.openProxyPort(port);
   } catch (error) {
-    notify(errorMessage(error, "无法打开反向代理网关"), "error");
+    notify(errorMessage(error, operationMessage("openGatewayFailed")), "error");
   }
 }
 
@@ -408,7 +469,10 @@ async function handleDebugHttpEndpoint(
       payload: { baseUrl: `http://127.0.0.1:${port}` },
     });
   } catch (error) {
-    notify(errorMessage(error, `唤起「${handler.intentName}」失败 (:${port})`), "error");
+    notify(
+      errorMessage(error, operationMessage("debugIntentFailed", handler.intentName, port)),
+      "error",
+    );
   }
 }
 
@@ -431,7 +495,9 @@ async function confirmTerminateProcess(payload: {
     const result = await executeTerminateWithAutoSudo({
       requestElevation: (reason) => api.requestElevation(reason),
       onElevated: applySudoStatus,
-      reason: `${force ? "强制终止 (SIGKILL)" : "优雅终止 (SIGTERM)"} 端口 :${item.port} 归属进程 ${label}`,
+      reason: force
+        ? operationMessage("terminateForceReason", item.port, label)
+        : operationMessage("terminateGraceReason", item.port, label),
       operation: () => api.terminateProcess(item.pid!, { force }),
     });
     terminateModalOpen.value = false;
@@ -440,7 +506,7 @@ async function confirmTerminateProcess(payload: {
     await gridRef.value?.refresh(true);
   } catch (error) {
     if (!isUserCancelledError(error)) {
-      notify(errorMessage(error, `终止端口 :${item.port} 归属进程失败`), "error");
+      notify(errorMessage(error, operationMessage("terminateFailed", item.port)), "error");
     }
   } finally {
     terminateBusy.value = false;
@@ -451,12 +517,12 @@ async function handleManualRequestSudo(): Promise<void> {
   if (sudoBusy.value) return;
   sudoBusy.value = true;
   try {
-    const next = await api.requestElevation("Harbor Net：管理跨用户监听端口归属进程");
+    const next = await api.requestElevation(operationMessage("elevateManualReason"));
     applySudoStatus(next);
     notify(operationMessage("elevated"));
   } catch (error) {
     if (!isUserCancelledError(error)) {
-      notify(errorMessage(error, "Sudo 提权失败"), "error");
+      notify(errorMessage(error, operationMessage("elevateFailed")), "error");
     }
   } finally {
     sudoBusy.value = false;
@@ -471,7 +537,7 @@ async function handleRevokeSudo(): Promise<void> {
     applySudoStatus(next);
     notify(operationMessage("dropped"));
   } catch (error) {
-    notify(errorMessage(error, "退出 Sudo 提权失败"), "error");
+    notify(errorMessage(error, operationMessage("revokeFailed")), "error");
   } finally {
     sudoBusy.value = false;
   }
@@ -512,16 +578,13 @@ async function applyIncomingParams(params?: DesktopOpenParams | null): Promise<v
 }
 
 onMounted(async () => {
+  const release = bootLoading.start(operationMessage("connecting"));
   stopPermissionWatch = client.on("permissions-changed", () => {
     void refreshPermissions();
   });
-  stopWindowOpenedWatch = client.onWindowOpened((params) => {
-    void applyIncomingParams(params);
-  });
 
   try {
-    const context = await client.ready();
-    theme.initialize(context);
+    const context = await readyPromise;
     await Promise.all([refreshPermissions(), refreshSudoStatus(), refreshRegisteredIntents()]);
 
     const startupIntent = resolveIncomingHostPortsIntent(context.params);
@@ -546,93 +609,125 @@ onMounted(async () => {
       void issueAndLoadPreview(startupIntent.port, startupIntent.path);
     }
   } catch (error) {
-    notify(errorMessage(error, "连接桌面工作台宿主失败"), "error");
+    ready.value = true;
+    notify(errorMessage(error, operationMessage("connectFailed")), "error");
+  } finally {
+    release();
   }
 });
 
 onBeforeUnmount(() => {
   stopPermissionWatch?.();
-  stopWindowOpenedWatch?.();
   clearAutoRefreshTimer();
   if (sudoTicker !== undefined) window.clearInterval(sudoTicker);
-  if (toastTimer !== undefined) window.clearTimeout(toastTimer);
-  theme.stop();
-  client.destroy();
 });
 </script>
 
 <template>
   <main class="host-ports-app" data-testid="host-ports-app">
-    <FeedbackToast :notice="toast" @dismiss="toast = undefined" />
-
     <template v-if="ready && canRead">
-      <PortsTopToolbar
-        :search-query="searchDraft"
-        :protocol-filter="filter.protocol"
-        :exposure-filter="filter.exposure"
-        :pid-filter="filter.pid"
-        :quick-port-draft="quickPortDraft"
-        :auto-refresh-sec="autoRefreshSec"
-        :can-preview="effectiveCanPreview"
-        :can-manage="effectiveCanManage"
-        :allow-sudo="allowSudo"
-        :is-sudo-elevated="isSudoElevated"
-        :sudo-countdown-label="sudoCountdownLabel"
-        :refresh-busy="refreshBusy"
-        :preview-busy="previewBusy"
-        :sudo-busy="sudoBusy"
-        @update:search-query="searchDraft = $event"
-        @submit-search="submitSearch"
-        @clear-search="clearSearch"
-        @update:protocol-filter="setProtocolFilter"
-        @update:exposure-filter="setExposureFilter"
-        @clear-pid="clearPidFilter"
-        @update:quick-port-draft="quickPortDraft = $event"
-        @submit-quick-preview="handleQuickPreviewSubmit"
-        @update:auto-refresh-sec="setAutoRefreshInterval"
-        @refresh-now="refreshNow"
-        @request-sudo="handleManualRequestSudo"
-        @revoke-sudo="handleRevokeSudo"
-      />
+      <AppSidebarLayout
+        :model-value="activeNavView"
+        v-model:collapsed="navCollapsed"
+        :items="navItems"
+        :content-padding="false"
+        :loading="bootLoading.visible.value"
+        :loading-text="operationMessage('connecting')"
+        persistence-key="host-ports.sidebar"
+        @select="selectNavView($event.id)"
+      >
+        <template #sidebar-footer="{ collapsed }">
+          <div
+            class="hp-sidebar-agent"
+            :class="{ 'is-collapsed': collapsed }"
+            :data-connected="hostAgentConnected"
+            :title="
+              hostAgentConnected
+                ? operationMessage('agentConnected')
+                : operationMessage('agentOffline')
+            "
+          >
+            <ServerCog :size="14" aria-hidden="true" />
+            <span v-if="!collapsed" class="hp-sidebar-agent-text">
+              {{
+                hostAgentConnected
+                  ? operationMessage("agentConnected")
+                  : operationMessage("agentOffline")
+              }}
+            </span>
+          </div>
+        </template>
 
-      <PortsMetricsStrip
-        :summary="summary"
-        :displayed-count="currentItems.length"
-        :has-active-filters="hasFilters"
-        :host-agent-connected="hostAgentConnected"
-        :can-preview="effectiveCanPreview"
-        :preview-origin="previewOrigin"
-        @reset-filters="resetAllFilters"
-      />
+        <div class="hp-stage-column">
+          <PortsTopToolbar
+            :search-query="searchDraft"
+            :protocol-filter="filter.protocol"
+            :exposure-filter="filter.exposure"
+            :pid-filter="filter.pid"
+            :quick-port-draft="quickPortDraft"
+            :auto-refresh-sec="autoRefreshSec"
+            :can-preview="effectiveCanPreview"
+            :can-manage="effectiveCanManage"
+            :allow-sudo="allowSudo"
+            :is-sudo-elevated="isSudoElevated"
+            :sudo-countdown-label="sudoCountdownLabel"
+            :refresh-busy="refreshBusy"
+            :preview-busy="previewBusy"
+            :sudo-busy="sudoBusy"
+            @update:search-query="searchDraft = $event"
+            @submit-search="submitSearch"
+            @clear-search="clearSearch"
+            @update:protocol-filter="setProtocolFilter"
+            @update:exposure-filter="setExposureFilter"
+            @clear-pid="clearPidFilter"
+            @update:quick-port-draft="quickPortDraft = $event"
+            @submit-quick-preview="handleQuickPreviewSubmit"
+            @update:auto-refresh-sec="setAutoRefreshInterval"
+            @refresh-now="refreshNow"
+            @request-sudo="handleManualRequestSudo"
+            @revoke-sudo="handleRevokeSudo"
+          />
 
-      <div class="hp-main-stage">
-        <PortsGridWorkspace
-          ref="gridRef"
-          :api="api"
-          :filter="filter"
-          :can-preview="effectiveCanPreview"
-          :can-manage="effectiveCanManage"
-          :active-preview-port="previewDrawerOpen ? (previewSession?.port ?? null) : null"
-          :focused-port="focusedPort"
-          :preview-busy="previewBusy"
-          :terminate-busy="terminateBusy"
-          :modal-blocking="terminateModalOpen || previewDrawerOpen"
-          :debug-http-handlers="debugHttpHandlers"
-          :can-reveal-dir="canRevealDir"
-          :can-proxy-port="canProxyPort"
-          :can-prefill-firewall="canPrefillFirewall"
-          @notify="notify"
-          @list-loaded="handleListLoaded"
-          @filter-pid="filterByPid"
-          @preview-port="issueAndLoadPreview($event, '/')"
-          @open-new-tab="issueAndOpenExternalTab($event, '/')"
-          @reveal-dir="handleRevealWorkingDirectory"
-          @prefill-firewall="handlePrefillFirewall"
-          @proxy-port="handleProxyPort"
-          @debug-http="handleDebugHttpEndpoint"
-          @request-terminate="openTerminateModal"
-        />
-      </div>
+          <PortsMetricsStrip
+            :summary="summary"
+            :displayed-count="currentItems.length"
+            :has-active-filters="hasFilters"
+            :host-agent-connected="hostAgentConnected"
+            :can-preview="effectiveCanPreview"
+            :preview-origin="previewOrigin"
+            @reset-filters="resetAllFilters"
+          />
+
+          <div class="hp-main-stage">
+            <PortsGridWorkspace
+              ref="gridRef"
+              :api="api"
+              :filter="filter"
+              :can-preview="effectiveCanPreview"
+              :can-manage="effectiveCanManage"
+              :active-preview-port="previewDrawerOpen ? (previewSession?.port ?? null) : null"
+              :focused-port="focusedPort"
+              :preview-busy="previewBusy"
+              :terminate-busy="terminateBusy"
+              :modal-blocking="terminateModalOpen || previewDrawerOpen"
+              :debug-http-handlers="debugHttpHandlers"
+              :can-reveal-dir="canRevealDir"
+              :can-proxy-port="canProxyPort"
+              :can-prefill-firewall="canPrefillFirewall"
+              @notify="notify"
+              @list-loaded="handleListLoaded"
+              @filter-pid="filterByPid"
+              @preview-port="issueAndLoadPreview($event, '/')"
+              @open-new-tab="issueAndOpenExternalTab($event, '/')"
+              @reveal-dir="handleRevealWorkingDirectory"
+              @prefill-firewall="handlePrefillFirewall"
+              @proxy-port="handleProxyPort"
+              @debug-http="handleDebugHttpEndpoint"
+              @request-terminate="openTerminateModal"
+            />
+          </div>
+        </div>
+      </AppSidebarLayout>
 
       <PortPreviewWorkspace
         :open="previewDrawerOpen"
@@ -651,9 +746,15 @@ onBeforeUnmount(() => {
       />
     </template>
 
-    <section v-else class="hp-empty-state" role="status">
-      {{ ready ? "当前账号没有 Harbor Net 查看权限 (host.ports/read)" : "正在连接工作台…" }}
+    <section v-else-if="ready" class="hp-empty-state" role="status">
+      <EmptyState icon="lucide:network" :title="operationMessage('readDenied')" />
     </section>
+
+    <AppLoadingOverlay
+      v-if="!ready || !canRead"
+      :visible="bootLoading.visible.value"
+      :text="operationMessage('connecting')"
+    />
 
     <PortTerminateModal
       :open="terminateModalOpen"

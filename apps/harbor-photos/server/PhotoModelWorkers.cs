@@ -144,8 +144,9 @@ internal sealed class PhotoModelWorkers(string? directory = null, CpuInferencePo
         var queued = MediaMetrics.Time("modelQueueMs");
         try
         {
+            var nodePath = MediaEngine.ResolveExecutable("node");
             return await pool.ExecuteAsync(account, script, flags == 0 ? PrivacyMiB : AnalysisMiB, 2,
-                () => new ProcessStartInfo("node")
+                () => new ProcessStartInfo(nodePath)
                 {
                     WorkingDirectory = root, ArgumentList = { "--max-old-space-size=384", script, "--serve" }
                 }, async (worker, reused, pending) =>

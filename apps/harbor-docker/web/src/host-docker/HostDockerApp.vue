@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { t, setLocale, timeZone, locale } from "./i18n";
 import {
+  AppLoadingState,
+  AppSidebarLayout,
+  bindModuleTheme,
+  useAppLoading,
+  type AppNavItem,
   type DesktopOpenParams,
   type DesktopHostDockerContainerAction,
   type DesktopHostDockerContainerActionInput,
@@ -8,7 +13,6 @@ import {
   type DesktopHostDockerExecTicketInput,
   type DesktopHostDockerImageItem,
   type DesktopHostDockerOverview,
-  type DesktopHostDockerPruneResult,
   type DesktopHostDockerPruneTarget,
   type DesktopHostDockerSaveStackInput,
   type DesktopHostDockerStackAction,
@@ -17,15 +21,13 @@ import {
   type DesktopHostDockerStreamJob,
   type DesktopSudoStatus,
 } from "@harbor/desktop-sdk";
-import FeedbackToast from "@harbor/desktop-sdk/ui/FeedbackToast.vue";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
 import { BrushCleaning, RefreshCw, Shield, ShieldAlert, ShieldCheck } from "lucide-vue-next";
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { createHostDockerModuleApi } from "./api";
 import ComposeEditorModal from "./components/ComposeEditorModal.vue";
 import ComposeStacksWorkspace from "./components/ComposeStacksWorkspace.vue";
 import ContainerConfirmModal from "./components/ContainerConfirmModal.vue";
-import { client } from "./desktop";
+import { client, feedback } from "./desktop";
 import ContainerLogsWorkspace from "./components/ContainerLogsWorkspace.vue";
 import DockerContainersWorkspace from "./components/DockerContainersWorkspace.vue";
 import DockerImagesWorkspace from "./components/DockerImagesWorkspace.vue";
@@ -57,8 +59,8 @@ import {
   isUserCancelledError,
   pollDockerStreamJob,
 } from "./helpers";
-
 import { containerUsage, summarizeStorage } from "./overview";
+
 const ComposeImportModal = defineAsyncComponent(
   () => import("./components/ComposeImportModal.vue"),
 );
@@ -70,6 +72,7 @@ const widget = ref(false);
 let widgetTicker: number | undefined;
 const theme = bindModuleTheme(client);
 const themeMode = ref<"light" | "dark">("light");
+const loading = useAppLoading({ delayMs: 100 });
 
 const ready = ref(false);
 const actionBusy = ref(false);
@@ -77,6 +80,7 @@ const sudoBusy = ref(false);
 
 const selectedHostId = ref(DOCKER_HOST_TARGETS[0]!.id);
 const activeTab = ref<DockerWorkspaceTab>("containers");
+const sidebarCollapsed = ref(false);
 
 const overview = ref<DesktopHostDockerOverview>();
 const projects = shallowRef<DesktopHostDockerStackSummary[]>();
@@ -87,15 +91,46 @@ const projectName = ref("");
 const importTarget = ref<DesktopHostDockerStackSummary>();
 const inventoryPending = ref(true);
 let inventoryRequest = 0;
+
+function notify(message: string, kind: "success" | "error" | "warning" | "info" = "success"): void {
+  void feedback.tip[kind](message);
+}
+
+const navItems = computed<readonly AppNavItem[]>(() => {
+  void locale.value;
+  return DOCKER_SECTIONS.map((section) => ({
+    id: section.id,
+    label: section.label,
+    title: section.label,
+    icon: section.icon,
+    badge:
+      section.id === "stacks"
+        ? projects.value?.length
+        : section.id === "containers"
+          ? (overview.value?.containersTotal ?? inventory.value?.length)
+          : section.id === "images"
+            ? overview.value?.imagesCount
+            : section.id === "networks-volumes"
+              ? overview.value?.networksCount
+              : undefined,
+  }));
+});
+
+function setActiveTab(next: string): void {
+  activeTab.value = next as DockerWorkspaceTab;
+}
+
 function openProject(name: string) {
   projectName.value = name;
   activeTab.value = "stacks";
 }
+
 async function afterImport(name: string) {
   importTarget.value = undefined;
-  notify(t("已纳管 {0}，未执行部署。", name));
+  void feedback.tip.success(t("已纳管 {0}，未执行部署。", name));
   await refreshInventory();
 }
+
 const overviewError = ref("");
 const sudoStatus = ref<DesktopSudoStatus>();
 const nowMs = ref(Date.now());
@@ -105,18 +140,6 @@ const workspaceRef = ref<{ refresh: () => Promise<void> }>();
 let sudoTicker: number | undefined;
 let stopThemeWatch: (() => void) | undefined;
 let jobAbortController: AbortController | undefined;
-
-const toast = ref<{ id: number; type: "success" | "error"; message: string } | undefined>();
-let toastSeq = 0;
-let toastTimer: number | undefined;
-
-function notify(message: string, kind: "success" | "error" = "success"): void {
-  toast.value = { id: ++toastSeq, type: kind, message };
-  if (toastTimer !== undefined) window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => {
-    toast.value = undefined;
-  }, 4000);
-}
 
 const sudoRemainingSeconds = computed(() =>
   computeSudoRemainingSeconds(sudoStatus.value, nowMs.value),
@@ -187,7 +210,6 @@ const removeImageTarget = ref<DesktopHostDockerImageItem>();
 // Prune modal state
 const pruneModalOpen = ref(false);
 const pruneInitialTarget = ref<DesktopHostDockerPruneTarget>("containers");
-const lastPruneResult = ref<DesktopHostDockerPruneResult>();
 
 // Streaming job drawer state (Compose & Image Pull)
 const jobDrawerOpen = ref(false);
@@ -209,7 +231,9 @@ async function refreshOverview(silent = false): Promise<void> {
   } catch (error) {
     overview.value = undefined;
     overviewError.value = errorMessage(error, t("读取 Docker 引擎信息失败"));
-    if (!silent && activeTab.value !== "overview") notify(overviewError.value, "error");
+    if (!silent) {
+      await feedback.notifyError(error, t("读取 Docker 引擎信息失败"));
+    }
   }
 }
 
@@ -224,10 +248,12 @@ async function refreshInventory(): Promise<void> {
   inventoryPending.value = false;
   inventory.value = containers.status === "fulfilled" ? containers.value.items : undefined;
   projects.value = stacks.status === "fulfilled" ? stacks.value : undefined;
-  if (containers.status === "rejected")
-    notify(errorMessage(containers.reason, t("加载容器列表失败")), "error");
-  if (stacks.status === "rejected")
-    notify(errorMessage(stacks.reason, t("加载项目列表失败")), "error");
+  if (containers.status === "rejected") {
+    await feedback.notifyError(containers.reason, t("加载容器列表失败"));
+  }
+  if (stacks.status === "rejected") {
+    await feedback.notifyError(stacks.reason, t("加载项目列表失败"));
+  }
 }
 
 async function refreshActiveWorkspace(): Promise<void> {
@@ -235,7 +261,9 @@ async function refreshActiveWorkspace(): Promise<void> {
 }
 
 async function refreshAll(): Promise<void> {
-  await Promise.all([refreshSudoStatus(), refreshOverview(), refreshActiveWorkspace()]);
+  await loading.withLoading(() =>
+    Promise.all([refreshSudoStatus(), refreshOverview(), refreshActiveWorkspace()]),
+  );
 }
 
 async function handleManualElevate(): Promise<void> {
@@ -244,10 +272,10 @@ async function handleManualElevate(): Promise<void> {
   try {
     const next = await client.sudo.requestElevation(t("使用 Harbor Docker 管理宿主机 Docker"));
     applySudoStatus(next);
-    notify(t("已开启短时 Sudo 管理员提权"));
+    await feedback.tip.success(t("已开启短时 Sudo 管理员提权"));
   } catch (error) {
     if (!isUserCancelledError(error)) {
-      notify(errorMessage(error, t("Sudo 提权失败")), "error");
+      await feedback.notifyError(error, t("Sudo 提权失败"));
     }
   } finally {
     sudoBusy.value = false;
@@ -260,9 +288,9 @@ async function handleRevokeSudo(): Promise<void> {
   try {
     const next = await client.sudo.revoke();
     applySudoStatus(next);
-    notify(t("已退出 Sudo 提权状态"));
+    await feedback.tip.success(t("已退出 Sudo 提权状态"));
   } catch (error) {
-    notify(errorMessage(error, t("退出 Sudo 提权失败")), "error");
+    await feedback.notifyError(error, t("退出 Sudo 提权失败"));
   } finally {
     sudoBusy.value = false;
   }
@@ -305,11 +333,11 @@ async function executeContainerAction(
   try {
     await api.containerAction(row.id, `${meta.label} ${row.name}`, input);
     onDone?.();
-    notify(t("容器 {0} 已执行「{1}」", row.name, meta.label));
+    await feedback.tip.success(t("容器 {0} 已执行「{1}」", row.name, meta.label));
     await Promise.all([refreshOverview(true), refreshActiveWorkspace()]);
   } catch (error) {
     if (!isUserCancelledError(error)) {
-      notify(errorMessage(error, t("容器「{0}」操作失败", meta.label)), "error");
+      await feedback.notifyError(error, t("容器「{0}」操作失败", meta.label));
     }
   } finally {
     actionBusy.value = false;
@@ -363,15 +391,15 @@ function launchStreamJobPolling(
     .then(async (finalState) => {
       if (controller.signal.aborted) return;
       if (finalState.status === "succeeded") {
-        notify(t("{0} 执行完成", title));
+        await feedback.tip.success(t("{0} 执行完成", title));
       } else if (finalState.status === "failed") {
-        notify(finalState.errorMessage || t("{0} 执行失败", title), "error");
+        await feedback.tip.error(finalState.errorMessage || t("{0} 执行失败", title));
       }
       await Promise.all([refreshOverview(true), refreshActiveWorkspace()]);
     })
     .catch((error) => {
       if (!controller.signal.aborted) {
-        notify(errorMessage(error, t("轮询后台流式作业状态失败")), "error");
+        void feedback.notifyError(error, t("轮询后台流式作业状态失败"));
       }
     });
 }
@@ -392,7 +420,7 @@ async function handleOpenEditStack(stack: DesktopHostDockerStackSummary): Promis
   try {
     composeDetail.value = await api.readStack(stack.name);
   } catch (error) {
-    notify(errorMessage(error, t("读取 Compose 项目栈 {0} 失败", stack.name)), "error");
+    await feedback.notifyError(error, t("读取 Compose 项目栈 {0} 失败", stack.name));
     composeEditorOpen.value = false;
   } finally {
     composeDetailLoading.value = false;
@@ -409,7 +437,7 @@ async function handleSaveComposeStack(payload: {
   try {
     await api.saveStack(payload.name, payload.input);
     composeEditorOpen.value = false;
-    notify(t("Compose 项目栈 {0} 编排文件已保存", payload.name));
+    await feedback.tip.success(t("Compose 项目栈 {0} 编排文件已保存", payload.name));
     await refreshActiveWorkspace();
 
     if (payload.deployUp) {
@@ -421,7 +449,7 @@ async function handleSaveComposeStack(payload: {
     }
   } catch (error) {
     if (!isUserCancelledError(error)) {
-      notify(errorMessage(error, t("保存 Compose 项目栈 {0} 失败", payload.name)), "error");
+      await feedback.notifyError(error, t("保存 Compose 项目栈 {0} 失败", payload.name));
     }
   } finally {
     composeSaving.value = false;
@@ -447,7 +475,7 @@ async function handleTriggerStackAction(
     );
   } catch (error) {
     if (!isUserCancelledError(error)) {
-      notify(errorMessage(error, t("启动 Compose 作业 ({0}) 失败", meta.commandHint)), "error");
+      await feedback.notifyError(error, t("启动 Compose 作业 ({0}) 失败", meta.commandHint));
     }
   } finally {
     actionBusy.value = false;
@@ -468,7 +496,7 @@ async function handleConfirmPullImage(reference: string): Promise<void> {
     launchStreamJobPolling("image", t("拉取镜像 ({0})", reference), job);
   } catch (error) {
     if (!isUserCancelledError(error)) {
-      notify(errorMessage(error, t("启动镜像拉取 ({0}) 失败", reference)), "error");
+      await feedback.notifyError(error, t("启动镜像拉取 ({0}) 失败", reference));
     }
   } finally {
     actionBusy.value = false;
@@ -491,11 +519,11 @@ async function handleConfirmRemoveImage(payload: {
     await api.removeImage(payload.id, payload.label, payload.force);
     removeImageModalOpen.value = false;
     removeImageTarget.value = undefined;
-    notify(t("镜像 {0} 已移除", payload.label));
+    await feedback.tip.success(t("镜像 {0} 已移除", payload.label));
     await Promise.all([refreshOverview(true), refreshActiveWorkspace()]);
   } catch (error) {
     if (!isUserCancelledError(error)) {
-      notify(errorMessage(error, t("删除镜像 {0} 失败", payload.label)), "error");
+      await feedback.notifyError(error, t("删除镜像 {0} 失败", payload.label));
     }
   } finally {
     actionBusy.value = false;
@@ -514,14 +542,14 @@ async function handleConfirmPrune(target: DesktopHostDockerPruneTarget): Promise
   actionBusy.value = true;
   try {
     const res = await api.prune(target, meta.label);
-    lastPruneResult.value = res;
-    notify(
+    pruneModalOpen.value = false;
+    await feedback.tip.success(
       t("清理完成：移除 {0} 项，回收空间 {1}", res.deletedCount, formatBytes(res.reclaimedBytes)),
     );
     await Promise.all([refreshOverview(true), refreshActiveWorkspace()]);
   } catch (error) {
     if (!isUserCancelledError(error)) {
-      notify(errorMessage(error, t("执行 Docker 资源清理失败")), "error");
+      await feedback.notifyError(error, t("执行 Docker 资源清理失败"));
     }
   } finally {
     actionBusy.value = false;
@@ -558,7 +586,7 @@ async function openFile(params?: DesktopOpenParams) {
       updatedAt: null,
     };
   } catch (error) {
-    notify(errorMessage(error, t("导入 Compose 文件失败")), "error");
+    await feedback.notifyError(error, t("导入 Compose 文件失败"));
   }
 }
 
@@ -593,11 +621,13 @@ onMounted(async () => {
       await refreshOverview(true);
       widgetTicker = window.setInterval(() => void refreshOverview(true), 30000);
     } else {
-      await Promise.all([refreshSudoStatus(), refreshOverview(), refreshInventory()]);
+      await loading.withLoading(() =>
+        Promise.all([refreshSudoStatus(), refreshOverview(), refreshInventory()]),
+      );
       await openFile(context.params);
     }
   } catch (error) {
-    notify(errorMessage(error, t("连接桌面工作台宿主失败")), "error");
+    await feedback.notifyError(error, t("连接桌面工作台宿主失败"));
   }
 });
 
@@ -610,7 +640,6 @@ onBeforeUnmount(() => {
   window.clearInterval(widgetTicker);
   stopThemeWatch?.();
   if (sudoTicker !== undefined) window.clearInterval(sudoTicker);
-  if (toastTimer !== undefined) window.clearTimeout(toastTimer);
   theme.stop();
   client.destroy();
 });
@@ -618,8 +647,6 @@ onBeforeUnmount(() => {
 
 <template>
   <main class="hd-app" data-testid="host-docker-app">
-    <FeedbackToast :notice="toast" @dismiss="toast = undefined" />
-
     <section v-if="widget" class="hd-widget">
       <strong>Harbor Docker</strong>
       <span>{{ engineLabel }}</span>
@@ -630,206 +657,221 @@ onBeforeUnmount(() => {
         {{ t("打开") }}
       </button>
     </section>
+
     <template v-else-if="ready">
-      <nav class="hd-nav" :aria-label="t('Harbor Docker 功能导航')">
-        <button
-          v-for="section in DOCKER_SECTIONS"
-          :key="section.id"
-          type="button"
-          :aria-current="activeTab === section.id ? 'page' : undefined"
-          :data-testid="`docker-tab-${section.id}`"
-          @click="activeTab = section.id"
+      <div class="hd-layout-host">
+        <AppSidebarLayout
+          :model-value="activeTab"
+          v-model:collapsed="sidebarCollapsed"
+          :items="navItems"
+          :aria-label="t('Harbor Docker 功能导航')"
+          :loading="loading.visible.value"
+          :loading-text="loading.text.value"
+          :content-padding="false"
+          persistence-key="harbor-docker:sidebar"
+          @update:model-value="setActiveTab"
         >
-          <component :is="section.icon" :size="16" aria-hidden="true" />
-          {{ section.label }}
-        </button>
-      </nav>
-      <div :key="locale" class="hd-content" :class="{ 'hd-home': activeTab === 'overview' }">
-        <div v-if="activeTab === 'overview'" class="hd-topbar">
-          <h2>{{ t("资源总览") }}</h2>
-          <button
-            v-if="effectiveCanManage"
-            type="button"
-            class="button primary"
-            :disabled="actionBusy"
-            data-testid="docker-open-prune"
-            @click="openPruneDialog('containers')"
-          >
-            <BrushCleaning :size="14" />
-            {{ t("清理资源") }}
-          </button>
-        </div>
-        <DockerOverviewWorkspace
-          v-if="activeTab === 'overview'"
-          :overview="overview"
-          :error="overviewError"
-          :stacks-count="projects?.length"
-          @navigate="activeTab = $event"
-        />
+          <template #toolbar="{ activeItem }">
+            <div class="hd-toolbar-meta">
+              <strong class="hd-toolbar-title">
+                {{ activeTab === "overview" ? t("资源总览") : activeItem?.label }}
+              </strong>
+            </div>
 
-        <div
-          v-else-if="
-            inventoryPending && !inventory && (activeTab === 'containers' || activeTab === 'stacks')
-          "
-          role="status"
-          class="hd-empty-state"
-        >
-          {{ t("正在读取容器和项目…") }}
-        </div>
-        <DockerContainersWorkspace
-          v-else-if="activeTab === 'containers'"
-          :items="inventory ?? []"
-          :projects="projects ?? []"
-          :usage="usage"
-          @open-project="openProject"
-          @import-stack="importTarget = $event"
-          :overview="overview"
-          :can-manage="effectiveCanManage"
-          :busy="actionBusy"
-          @notify="notify"
-          @request-action="handleRequestContainerAction"
-          @open-logs="handleOpenContainerLogs"
-          @open-exec="handleOpenContainerExec"
-        />
+            <div class="hd-toolbar-actions">
+              <button
+                v-if="activeTab === 'overview' && effectiveCanManage"
+                type="button"
+                class="button primary"
+                :disabled="actionBusy"
+                data-testid="docker-open-prune"
+                @click="openPruneDialog('containers')"
+              >
+                <BrushCleaning :size="14" />
+                {{ t("清理资源") }}
+              </button>
 
-        <ComposeStacksWorkspace
-          v-else-if="activeTab === 'stacks'"
-          v-model:project-name="projectName"
-          :api="api"
-          :items="inventory ?? []"
-          :projects="projects ?? []"
-          :can-manage="effectiveCanManage"
-          :busy="actionBusy"
-          :has-recent-job="activeStreamJob?.sourceKind === 'stack'"
-          @notify="notify"
-          @import-stack="importTarget = $event"
-          @request-action="handleRequestContainerAction"
-          @open-exec="handleOpenContainerExec"
-          @create-stack="handleOpenCreateStack"
-          @edit-stack="handleOpenEditStack"
-          @stack-action="handleTriggerStackAction"
-          @open-job-drawer="jobDrawerOpen = true"
-        />
+              <div class="hd-host-selector">
+                <select
+                  v-model="selectedHostId"
+                  :aria-label="t('选择目标 Docker 主机')"
+                  data-testid="docker-host-selector"
+                >
+                  <option
+                    v-for="host in DOCKER_HOST_TARGETS"
+                    :key="host.id"
+                    :value="host.id"
+                    :disabled="host.disabled"
+                  >
+                    {{ host.kind === "local" ? t("本机") : host.label }}
+                  </option>
+                </select>
+              </div>
 
-        <DockerImagesWorkspace
-          v-else-if="activeTab === 'images'"
-          ref="workspaceRef"
-          :api="api"
-          :can-manage="effectiveCanManage"
-          :busy="actionBusy"
-          :has-recent-job="Boolean(activeStreamJob && activeStreamJob.sourceKind === 'image')"
-          @notify="notify"
-          @open-pull="openPullDialog"
-          :overview="overview"
-          @refresh-storage="refreshOverview()"
-          @open-registry="activeTab = 'registry'"
-          @remove-image="handleRequestRemoveImage"
-          @open-prune="openPruneDialog"
-          @open-job-drawer="jobDrawerOpen = true"
-        />
+              <div v-if="isSudoElevated" class="hd-sudo-group">
+                <span class="hd-sudo-badge elevated hd-num">
+                  <ShieldCheck :size="14" />
+                  {{ t("Sudo 已提权 (") }}{{ sudoCountdownLabel }})
+                </span>
+                <button
+                  type="button"
+                  class="hd-sudo-revoke"
+                  :disabled="sudoBusy"
+                  @click="handleRevokeSudo"
+                >
+                  {{ t("退出提权") }}
+                </button>
+              </div>
+              <button
+                v-else-if="allowSudo"
+                type="button"
+                class="button"
+                :disabled="sudoBusy"
+                data-testid="docker-sudo-elevate"
+                @click="handleManualElevate"
+              >
+                <Shield :size="14" />
+                {{ t("Sudo 提权") }}
+              </button>
+              <span v-else class="hd-sudo-badge readonly">
+                <ShieldAlert :size="14" />
+                {{ t("只读模式") }}
+              </span>
 
-        <DockerRegistryWorkspace
-          v-else-if="activeTab === 'registry'"
-          ref="workspaceRef"
-          :api="api"
-          :can-manage="effectiveCanManage"
-          :busy="actionBusy"
-          :has-recent-job="activeStreamJob?.sourceKind === 'image'"
-          @notify="notify"
-          @open-pull="openPullDialog"
-          @open-job-drawer="jobDrawerOpen = true"
-        />
+              <button
+                type="button"
+                class="button"
+                :disabled="actionBusy || loading.isLoading.value"
+                data-testid="docker-refresh-all"
+                @click="refreshAll"
+              >
+                <RefreshCw :size="14" :class="{ 'hd-spin': loading.isLoading.value }" />
+                {{ t("刷新") }}
+              </button>
+            </div>
+          </template>
 
-        <ContainerLogsWorkspace
-          v-else-if="activeTab === 'logs'"
-          ref="workspaceRef"
-          v-model="logContainerId"
-          :api="api"
-          @notify="notify"
-        />
+          <div :key="locale" class="hd-content" :class="{ 'hd-home': activeTab === 'overview' }">
+            <DockerOverviewWorkspace
+              v-if="activeTab === 'overview'"
+              :overview="overview"
+              :error="overviewError"
+              :stacks-count="projects?.length"
+              @navigate="activeTab = $event"
+            />
 
-        <DockerNetworksVolumesWorkspace
-          v-else
-          ref="workspaceRef"
-          :api="api"
-          :can-manage="effectiveCanManage"
-          :busy="actionBusy"
-          @notify="notify"
-          @open-prune="openPruneDialog"
-        />
+            <div
+              v-else-if="
+                inventoryPending &&
+                !inventory &&
+                (activeTab === 'containers' || activeTab === 'stacks')
+              "
+              class="hd-empty-state"
+            >
+              <AppLoadingState :text="t('正在读取容器和项目…')" />
+            </div>
+
+            <DockerContainersWorkspace
+              v-else-if="activeTab === 'containers'"
+              :items="inventory ?? []"
+              :projects="projects ?? []"
+              :usage="usage"
+              :overview="overview"
+              :can-manage="effectiveCanManage"
+              :busy="actionBusy"
+              @open-project="openProject"
+              @import-stack="importTarget = $event"
+              @notify="notify"
+              @request-action="handleRequestContainerAction"
+              @open-logs="handleOpenContainerLogs"
+              @open-exec="handleOpenContainerExec"
+            />
+
+            <ComposeStacksWorkspace
+              v-else-if="activeTab === 'stacks'"
+              v-model:project-name="projectName"
+              :api="api"
+              :items="inventory ?? []"
+              :projects="projects ?? []"
+              :can-manage="effectiveCanManage"
+              :busy="actionBusy"
+              :has-recent-job="activeStreamJob?.sourceKind === 'stack'"
+              @notify="notify"
+              @import-stack="importTarget = $event"
+              @request-action="handleRequestContainerAction"
+              @open-exec="handleOpenContainerExec"
+              @create-stack="handleOpenCreateStack"
+              @edit-stack="handleOpenEditStack"
+              @stack-action="handleTriggerStackAction"
+              @open-job-drawer="jobDrawerOpen = true"
+            />
+
+            <DockerImagesWorkspace
+              v-else-if="activeTab === 'images'"
+              ref="workspaceRef"
+              :api="api"
+              :can-manage="effectiveCanManage"
+              :busy="actionBusy"
+              :has-recent-job="Boolean(activeStreamJob && activeStreamJob.sourceKind === 'image')"
+              :overview="overview"
+              @notify="notify"
+              @open-pull="openPullDialog"
+              @refresh-storage="refreshOverview()"
+              @open-registry="activeTab = 'registry'"
+              @remove-image="handleRequestRemoveImage"
+              @open-prune="openPruneDialog"
+              @open-job-drawer="jobDrawerOpen = true"
+            />
+
+            <DockerRegistryWorkspace
+              v-else-if="activeTab === 'registry'"
+              ref="workspaceRef"
+              :api="api"
+              :can-manage="effectiveCanManage"
+              :busy="actionBusy"
+              :has-recent-job="activeStreamJob?.sourceKind === 'image'"
+              @notify="notify"
+              @open-pull="openPullDialog"
+              @open-job-drawer="jobDrawerOpen = true"
+            />
+
+            <ContainerLogsWorkspace
+              v-else-if="activeTab === 'logs'"
+              ref="workspaceRef"
+              v-model="logContainerId"
+              :api="api"
+              @notify="notify"
+            />
+
+            <DockerNetworksVolumesWorkspace
+              v-else
+              ref="workspaceRef"
+              :api="api"
+              :can-manage="effectiveCanManage"
+              :busy="actionBusy"
+              @notify="notify"
+              @open-prune="openPruneDialog"
+            />
+          </div>
+        </AppSidebarLayout>
       </div>
+
       <footer class="hd-footer">
         <span
           class="hd-engine-badge"
           :data-ready="!!overview?.available"
           :data-tone="overviewError || (overview && !overview.available) ? 'danger' : undefined"
         >
-          {{ overview?.available ? t("引擎运行中") : engineLabel }}</span
-        >
+          {{ overview?.available ? t("引擎运行中") : engineLabel }}
+        </span>
         <span v-if="overview?.serverVersion" class="hd-version hd-mono">{{ engineLabel }}</span>
         <span>CPU {{ formatCpuPercent(usage.cpu) }}</span>
         <span>{{ t("内存") }} {{ formatBytes(usage.memory) }}</span>
-        <span class="hd-storage"
-          >{{ t("存储") }} {{ storage.partial ? "≥ " : "" }}{{ formatBytes(storage.bytes) }}</span
-        >
-        <div class="hd-host-selector">
-          <select
-            v-model="selectedHostId"
-            :aria-label="t('选择目标 Docker 主机')"
-            data-testid="docker-host-selector"
-          >
-            <option
-              v-for="host in DOCKER_HOST_TARGETS"
-              :key="host.id"
-              :value="host.id"
-              :disabled="host.disabled"
-            >
-              {{ host.kind === "local" ? t("本机") : host.label }}
-            </option>
-          </select>
-        </div>
-
-        <div v-if="isSudoElevated" class="hd-sudo-group">
-          <span class="hd-sudo-badge elevated hd-num">
-            <ShieldCheck :size="14" />
-            {{ t("Sudo 已提权 (") }}{{ sudoCountdownLabel }})
-          </span>
-          <button
-            type="button"
-            class="hd-sudo-revoke"
-            :disabled="sudoBusy"
-            @click="handleRevokeSudo"
-          >
-            {{ t("退出提权") }}
-          </button>
-        </div>
-        <button
-          v-else-if="allowSudo"
-          type="button"
-          class="button"
-          :disabled="sudoBusy"
-          data-testid="docker-sudo-elevate"
-          @click="handleManualElevate"
-        >
-          <Shield :size="14" />
-          {{ t("Sudo 提权") }}
-        </button>
-        <span v-else class="hd-sudo-badge readonly">
-          <ShieldAlert :size="14" />
-          {{ t("只读模式") }}
+        <span class="hd-storage">
+          {{ t("存储") }} {{ storage.partial ? "≥ " : "" }}{{ formatBytes(storage.bytes) }}
         </span>
-
-        <button
-          type="button"
-          class="button"
-          :disabled="actionBusy"
-          data-testid="docker-refresh-all"
-          @click="refreshAll"
-        >
-          <RefreshCw :size="14" />
-          {{ t("刷新") }}
-        </button>
       </footer>
+
       <ComposeImportModal
         v-if="effectiveCanManage && importTarget"
         :stack="importTarget"
@@ -839,8 +881,8 @@ onBeforeUnmount(() => {
       />
     </template>
 
-    <section v-else class="hd-empty-state" role="status">
-      {{ t("正在连接工作台…") }}
+    <section v-else class="hd-empty-state">
+      <AppLoadingState :text="t('正在连接工作台…')" />
     </section>
 
     <ContainerConfirmModal
@@ -894,7 +936,6 @@ onBeforeUnmount(() => {
       :initial-target="pruneInitialTarget"
       :overview="overview"
       :busy="actionBusy"
-      :last-result="lastPruneResult"
       @cancel="pruneModalOpen = false"
       @confirm="handleConfirmPrune"
     />

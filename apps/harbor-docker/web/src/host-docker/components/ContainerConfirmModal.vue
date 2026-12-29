@@ -6,7 +6,6 @@ import type {
   DesktopHostDockerContainerItem,
 } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { AlertTriangle } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { getContainerActionMeta, isContainerRunning } from "../helpers";
 
@@ -74,23 +73,17 @@ function handleConfirm(): void {
         >{{ t("操作。") }}
       </p>
 
-      <div v-if="container.protected" class="hd-alert danger" role="alert">
-        <AlertTriangle :size="16" />
-        <span>
-          {{ t("检测到受保护的平台关联容器（") }}{{ container.name
-          }}{{ t("）。停止或删除该容器可能导致当前工作台网关、认证或边车服务中断！") }}
-        </span>
-      </div>
-      <div v-else-if="meta.danger" class="hd-alert warning">
-        <AlertTriangle :size="16" />
-        <span>
-          {{
-            meta.action === "remove"
-              ? t("删除容器后其内部未挂载至宿主机或数据卷的可写层数据将永久丢失。")
-              : t("停止容器将立即中断该容器对外提供的网络与进程服务。")
-          }}
-        </span>
-      </div>
+      <p v-if="container.protected" class="hd-field-hint" style="margin: 0">
+        {{ t("检测到受保护的平台关联容器（") }}{{ container.name
+        }}{{ t("）。停止或删除该容器可能导致当前工作台网关、认证或边车服务中断！") }}
+      </p>
+      <p v-else-if="meta.danger" class="hd-field-hint" style="margin: 0">
+        {{
+          meta.action === "remove"
+            ? t("删除容器后其内部未挂载至宿主机或数据卷的可写层数据将永久丢失。")
+            : t("停止容器将立即中断该容器对外提供的网络与进程服务。")
+        }}
+      </p>
 
       <template v-if="meta.action === 'remove'">
         <label class="square-switch-row">

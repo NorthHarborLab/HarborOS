@@ -28,10 +28,10 @@ const props = defineProps<{
 const emit = defineEmits<{
   cancel: [];
   submit: [payload: { id?: string; version?: number; input: DesktopDbConnectionInput }];
+  error: [message: string];
 }>();
 
 const draft = ref<ConnectionFormDraft>(createEmptyConnectionDraft());
-const formError = ref("");
 const pickerOpen = ref(false);
 let snapshot: ConnectionFormDraft = createEmptyConnectionDraft();
 
@@ -40,7 +40,6 @@ function selectFile(token: string, name: string): void {
   draft.value.sqliteFilePath = token;
   selectedFile.value = name;
   pickerOpen.value = false;
-  formError.value = "";
 }
 
 async function pickSecret(): Promise<void> {
@@ -48,7 +47,7 @@ async function pickSecret(): Promise<void> {
     const selected = await props.api.pickSecret();
     if (selected) draft.value.passwordSecretReference = selected.secretKey;
   } catch {
-    formError.value = t("无法打开系统密钥库");
+    emit("error", t("无法打开系统密钥库"));
   }
 }
 
@@ -59,7 +58,6 @@ function loadSnapshot(source: ConnectionFormDraft): void {
   selectedFile.value = source.sqliteFilePath ? t("已授权文件") : "";
   snapshot = { ...source };
   draft.value = { ...source };
-  formError.value = "";
 }
 
 watch(
@@ -67,8 +65,6 @@ watch(
   (isOpen) => {
     if (isOpen) {
       loadSnapshot(props.initial);
-    } else {
-      formError.value = "";
     }
   },
   { immediate: true },
@@ -77,7 +73,6 @@ watch(
 function handleEngineChange(nextEngine: DesktopDbEngine): void {
   draft.value.engine = nextEngine;
   draft.value.sslMode = nextEngine === "redis" ? "disable" : "prefer";
-  formError.value = "";
   const defaultPort = ENGINE_META[nextEngine].defaultPort;
   if (defaultPort !== null) {
     draft.value.port = String(defaultPort);
@@ -93,10 +88,9 @@ function handleReset(): void {
 
 function handleSubmit(): void {
   if (props.busy) return;
-  formError.value = "";
   const check = validateAndBuildConnectionPayload(draft.value);
   if (!check.ok) {
-    formError.value = check.error;
+    emit("error", check.error);
     return;
   }
   emit("submit", {
@@ -295,7 +289,6 @@ function handleSubmit(): void {
       </div>
     </div>
 
-    <p v-if="formError" class="db-form-error" role="alert">{{ formError }}</p>
     <p v-if="draft.engine !== 'sqlite'" class="db-form-help">
       {{ t("密码由系统密钥库保管，连接档案只保存密钥引用。") }}
     </p>
@@ -303,7 +296,7 @@ function handleSubmit(): void {
   <AdhocSqliteModal
     :api="api"
     :open="open && pickerOpen"
-    @error="formError = $event"
+    @error="emit('error', $event)"
     @cancel="pickerOpen = false"
     @submit="selectFile"
   />

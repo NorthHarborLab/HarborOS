@@ -25,19 +25,22 @@ internal static class Program
     /// <returns>服务运行任务</returns>
     public static async Task Main(string[] args)
     {
-        var builder = HarborAppHost.CreateSlimSocketBuilder(args);
+        var builder = HarborAppHost.CreateAppBuilder(args);
         var data = Environment.GetEnvironmentVariable(HarborAppHost.EnvAppDataDir) ?? throw new InvalidOperationException();
         using var db = new SqliteDatabase(Path.Combine(data, "photos.db"));
         var store = new PhotoStore(db);
         await store.InitializeAsync();
         using var sdk = HarborKernelSdkClient.CreateFromEnvironment();
-        var sources = new SourceClient(sdk);
+        IHarborKernelSdkClient sdkClient = sdk;
+        var sources = new SourceClient(sdkClient);
         builder.Services.AddSingleton(store);
         builder.Services.AddSingleton(_ => PhotoModelWorkers.CreatePool());
         builder.Services.AddSingleton(sp => new ClipModel(data, sp.GetRequiredService<Harbor.Inference.CpuInferencePool>()));
         builder.Services.AddSingleton(sp => new PhotoModelWorkers(shared: sp.GetRequiredService<Harbor.Inference.CpuInferencePool>()));
         builder.Services.AddSingleton(sdk);
+        builder.Services.AddSingleton<IHarborKernelSdkClient>(sdkClient);
         builder.Services.AddSingleton(sources);
+        builder.AddHarborApp(PhotoJson.Default);
         builder.Services.AddHostedService<PhotoWorker>();
         builder.Services.AddSingleton<LiveCollections>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<LiveCollections>());
@@ -106,7 +109,7 @@ internal static class Program
         });
         app.MapGet("/libraries/photos/roots", async (HttpContext ctx, CancellationToken ct) =>
         {
-            var account = ctx.Features.Get<HarborCallerIdentity>()!.AccountId;
+            var account = ctx.GetHarborCaller().AccountId;
             if (account <= 0)
             {
                 return Results.StatusCode(403);
@@ -128,7 +131,7 @@ internal static class Program
         });
         app.MapGet("/sources", async (HttpContext ctx, CancellationToken ct) =>
         {
-            var account = ctx.Features.Get<HarborCallerIdentity>()!.AccountId;
+            var account = ctx.GetHarborCaller().AccountId;
             var grants = await sources.ListAsync(ct);
             var result = await store.StatusAsync(account, grants, ct);
             return Results.Json(result, PhotoJson.Default.JsonArray);
@@ -139,7 +142,7 @@ internal static class Program
             {
                 return Results.BadRequest();
             }
-            var account = ctx.Features.Get<HarborCallerIdentity>()!.AccountId;
+            var account = ctx.GetHarborCaller().AccountId;
             var visible = await sources.SnapshotAsync(id, ctx.RequestAborted);
             var results = await store.FindAsync(account, id, q.Trim(), visible.Files, ctx.RequestAborted);
             var grants = await sources.ListAsync(ctx.RequestAborted);
@@ -151,13 +154,13 @@ internal static class Program
         });
         app.MapGet("/sources/{id}/preview", async (HttpContext ctx, string id, string path) =>
         {
-            var account = ctx.Features.Get<HarborCallerIdentity>()!.AccountId;
+            var account = ctx.GetHarborCaller().AccountId;
             var key = await store.PreviewKeyAsync(id, account, path, ctx.RequestAborted);
             if (key is null || !Guid.TryParseExact(id, "N", out _))
             {
                 return Results.StatusCode(403);
             }
-            using var response = await sdk.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Get,
+            using var response = await sdkClient.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Get,
                 $"preview/{id}/{key}", ct: ctx.RequestAborted);
             var bytes = await response.Content.ReadAsByteArrayAsync(ctx.RequestAborted);
             return Results.Text(Convert.ToBase64String(bytes));
@@ -168,11 +171,11 @@ internal static class Program
             {
                 return Results.BadRequest();
             }
-            var account = ctx.Features.Get<HarborCallerIdentity>()!.AccountId;
+            var account = ctx.GetHarborCaller().AccountId;
             var remove = HttpMethods.IsDelete(ctx.Request.Method);
             if (remove)
             {
-                using var response = await sdk.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Delete,
+                using var response = await sdkClient.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Delete,
                     $"grants/{id}", ct: ctx.RequestAborted);
             }
             await store.ChangeAsync(id, account, remove, ctx.RequestAborted);
@@ -186,8 +189,8 @@ internal static class Program
 /// <summary>
 /// 使用受控应用服务取得权威清单
 /// </summary>
-/// <param name="sdk">内核套接字客户端</param>
-internal sealed class SourceClient(HarborKernelSdkClient sdk)
+/// <param name="sdk">内核系统能力网关客户端抽象</param>
+internal sealed class SourceClient(IHarborKernelSdkClient sdk)
 {
     /// <summary>
     /// 获取当前调用范围的全部有效许可
@@ -277,8 +280,8 @@ internal sealed class SourceClient(HarborKernelSdkClient sdk)
 /// <param name="store">相册私库</param>
 /// <param name="sources">委托来源服务</param>
 /// <param name="logger">脱敏日志</param>
-/// <param name="sdk">内核算力和任务接口</param>
-internal sealed class PhotoWorker(PhotoStore store, SourceClient sources, ILogger<PhotoWorker> logger, HarborKernelSdkClient sdk) : BackgroundService
+/// <param name="sdk">内核算力和任务接口客户端抽象</param>
+internal sealed class PhotoWorker(PhotoStore store, SourceClient sources, ILogger<PhotoWorker> logger, IHarborKernelSdkClient sdk) : BackgroundService
 {
     /// <summary>
     /// 获取统一的毫秒时钟

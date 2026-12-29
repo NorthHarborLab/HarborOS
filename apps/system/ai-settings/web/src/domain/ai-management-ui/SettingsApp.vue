@@ -1,25 +1,29 @@
 <script setup lang="ts">
 import type {
+  AppNavItem,
   DesktopAiCliEngineCode,
   DesktopAiCliEngineSetting,
   DesktopAiModel,
   DesktopAiProvider,
+  DesktopOpenParams,
 } from "@harbor/desktop-sdk";
+import AppLoadingState from "@harbor/desktop-sdk/ui/AppLoadingState.vue";
+import AppPageTransition from "@harbor/desktop-sdk/ui/AppPageTransition.vue";
+import EmptyState from "@harbor/desktop-sdk/ui/EmptyState.vue";
 import EnumTag from "@harbor/desktop-sdk/ui/EnumTag.vue";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import { AppSidebarLayout, AppSplitPaneLayout } from "@harbor/desktop-sdk/ui/layout";
+import SearchBox from "@harbor/desktop-sdk/ui/SearchBox.vue";
 import {
   AudioLines,
-  Bot,
   Clock3,
   Cpu,
   KeyRound,
   Layers,
   Link2,
-  LockKeyhole,
   Pencil,
   Plus,
   RefreshCw,
-  Search,
   ServerCog,
   Sparkles,
   Terminal,
@@ -37,6 +41,7 @@ import {
   withoutSettingsRow,
 } from "./definitions/settingsRules";
 import type { DeletingState, EditorState, SettingsRow } from "./definitions/types";
+import { t } from "./i18n";
 import { useAiSettingsManagement } from "./useAiSettingsManagement";
 import "./style.css";
 
@@ -50,7 +55,8 @@ interface ProviderDirectoryEntry {
 }
 
 const manager = useAiSettingsManagement();
-const selectionKind = ref<"provider" | "cli">("provider");
+const activeSection = ref<"providers" | "cli">("providers");
+const sidebarCollapsed = ref(false);
 const selectedProviderCode = ref("");
 const selectedCliCode = ref<DesktopAiCliEngineCode>("agy");
 const providerQuery = ref("");
@@ -69,6 +75,7 @@ const cliEnginesEditable = computed(() => manager.editable("cliEngines"));
 const hasAnyReadAccess = computed(
   () => providersReadable.value || modelsReadable.value || cliEnginesReadable.value,
 );
+
 const cliStatusMap = computed(() => {
   const map = new Map<
     DesktopAiCliEngineCode,
@@ -79,6 +86,7 @@ const cliStatusMap = computed(() => {
   }
   return map;
 });
+
 const selectedCliSetting = computed(
   () =>
     manager.cliEngineSettings.value.find((item) => item.code === selectedCliCode.value) ?? {
@@ -88,6 +96,7 @@ const selectedCliSetting = computed(
       executablePath: null,
     },
 );
+
 const busy = computed(() => manager.loading.value || manager.saving.value);
 const pricingReadable = computed(
   () => manager.snapshot.value?.readableFields.includes("pricing") === true,
@@ -146,6 +155,27 @@ const filteredProviders = computed(() => {
   });
 });
 
+const sidebarItems = computed<readonly AppNavItem[]>(() => {
+  const items: AppNavItem[] = [];
+  if (providersReadable.value || modelsReadable.value) {
+    items.push({
+      id: "providers",
+      label: t("navProviders"),
+      icon: "lucide:server-cog",
+      badge: directoryEntries.value.length,
+    });
+  }
+  if (cliEnginesReadable.value) {
+    items.push({
+      id: "cli",
+      label: t("navCli"),
+      icon: "lucide:terminal",
+      badge: manager.cliEngineSettings.value.length,
+    });
+  }
+  return items;
+});
+
 const selectedEntry = computed(() =>
   directoryEntries.value.find((entry) => entry.code === selectedProviderCode.value),
 );
@@ -178,6 +208,15 @@ watch(
   { immediate: true },
 );
 
+watch(sidebarItems, (items) => {
+  if (items.length > 0 && !items.some((item) => item.id === activeSection.value)) {
+    const first = items[0]?.id;
+    if (first === "providers" || first === "cli") {
+      activeSection.value = first;
+    }
+  }
+});
+
 function protocolIcon(protocol?: DesktopAiProvider["protocol"]): Component {
   if (protocol === "ark") return Sparkles;
   if (protocol === "dashscope") return Layers;
@@ -185,48 +224,59 @@ function protocolIcon(protocol?: DesktopAiProvider["protocol"]): Component {
   return Cpu;
 }
 
-function selectProvider(code: string): void {
-  selectionKind.value = "provider";
+function selectProvider(code: string, openDetail?: () => void): void {
+  activeSection.value = "providers";
   selectedProviderCode.value = code;
+  openDetail?.();
 }
 
-function selectCliEngine(code: DesktopAiCliEngineCode): void {
-  selectionKind.value = "cli";
+function selectCliEngine(code: DesktopAiCliEngineCode, openDetail?: () => void): void {
+  activeSection.value = "cli";
   selectedCliCode.value = code;
+  openDetail?.();
+}
+
+function applyOpenParams(params?: DesktopOpenParams): void {
+  const requestedEngine = params?.engine;
+  if (
+    cliEnginesReadable.value &&
+    (params?.section === "cli" ||
+      requestedEngine === "agy" ||
+      requestedEngine === "codex" ||
+      (!providersReadable.value && !modelsReadable.value))
+  ) {
+    activeSection.value = "cli";
+    if (requestedEngine === "agy" || requestedEngine === "codex") {
+      selectedCliCode.value = requestedEngine;
+    }
+    return;
+  }
+  if (providersReadable.value || modelsReadable.value) {
+    activeSection.value = "providers";
+  }
 }
 
 watch(
   () => manager.openParams.value,
   (params) => {
-    if (!params) return;
-    const requestedEngine = params.engine;
-    if (
-      (params.section === "cli" || requestedEngine === "agy" || requestedEngine === "codex") &&
-      cliEnginesReadable.value
-    ) {
-      selectionKind.value = "cli";
-      if (requestedEngine === "agy" || requestedEngine === "codex") {
-        selectedCliCode.value = requestedEngine;
-      }
-    }
+    if (!params || !manager.ready.value) return;
+    applyOpenParams(params);
   },
 );
 
-async function saveCliEngineSetting(next: DesktopAiCliEngineSetting): Promise<void> {
+async function saveCliEngineSetting(next: DesktopAiCliEngineSetting): Promise<boolean> {
   const rows = manager.cliEngineSettings.value.map((item) =>
     item.code === next.code ? next : item,
   );
-  await manager.persistCliEngines(rows, next.code);
+  return manager.persistCliEngines(rows, next.code);
 }
 
 function beginCreateProvider(): void {
-  clearOverlayFeedback();
   editor.value = { section: "providers" };
   void manager.loadProviderSecretRecords();
 }
 
 function beginEditProvider(row: DesktopAiProvider): void {
-  clearOverlayFeedback();
   editor.value = {
     originalIdentity: row.code,
     row,
@@ -236,7 +286,6 @@ function beginEditProvider(row: DesktopAiProvider): void {
 }
 
 function beginCreateModel(): void {
-  clearOverlayFeedback();
   editor.value = {
     defaultProviderCode: selectedProvider.value?.code ?? providers.value[0]?.code,
     section: "models",
@@ -244,7 +293,6 @@ function beginCreateModel(): void {
 }
 
 function beginEditModel(row: DesktopAiModel): void {
-  clearOverlayFeedback();
   editor.value = {
     originalIdentity: row.id,
     row,
@@ -253,12 +301,10 @@ function beginEditModel(row: DesktopAiModel): void {
 }
 
 function beginDeleteProvider(row: DesktopAiProvider): void {
-  clearOverlayFeedback();
   deleting.value = { row, section: "providers" };
 }
 
 function beginDeleteModel(row: DesktopAiModel): void {
-  clearOverlayFeedback();
   deleting.value = { row, section: "models" };
 }
 
@@ -269,11 +315,10 @@ async function save(row: SettingsRow): Promise<void> {
   try {
     rows = replaceSettingsRow(manager.rows(currentSection), row, editor.value.originalIdentity);
   } catch (saveError) {
-    manager.conflict.value = false;
-    manager.error.value = `${saveError instanceof Error ? saveError.message : "配置已变化，请刷新后重试"}，当前草稿已保留`;
+    await manager.feedback.notifyError(saveError, t("configChangedRetry"));
     return;
   }
-  const saved = await manager.persist(currentSection, rows);
+  const saved = await manager.persist(currentSection, rows, "save");
   if (!saved) return;
   if (currentSection === "providers") {
     selectedProviderCode.value = (row as DesktopAiProvider).code;
@@ -285,7 +330,13 @@ async function save(row: SettingsRow): Promise<void> {
 }
 
 async function remove(): Promise<void> {
-  if (!deleting.value || deleteBlockedByModelPermission.value) return;
+  if (!deleting.value) return;
+  if (deleteBlockedByModelPermission.value) {
+    await manager.feedback.tip.error(
+      t("deleteBlockedByModelPermission", { count: deletingDependentModels.value.length }),
+    );
+    return;
+  }
   const target = deleting.value;
   let saved = false;
   if (target.section === "providers") {
@@ -301,7 +352,11 @@ async function remove(): Promise<void> {
         : undefined;
     saved = await manager.persistProviderRemoval(nextProviders, nextModels);
   } else {
-    saved = await manager.persist("models", withoutSettingsRow(manager.rows("models"), target.row));
+    saved = await manager.persist(
+      "models",
+      withoutSettingsRow(manager.rows("models"), target.row),
+      "delete",
+    );
   }
   if (!saved) return;
   deleting.value = undefined;
@@ -322,194 +377,366 @@ async function refresh(): Promise<void> {
   }
 }
 
-async function refreshConflict(): Promise<void> {
-  if (await manager.refreshConflictVersion()) reloadCurrentView();
-}
-
 function reloadCurrentView(): void {
   settingsTable.value?.reload();
 }
 
 function closeEditor(): void {
   editor.value = undefined;
-  clearOverlayFeedback();
 }
 
 function closeDelete(): void {
   deleting.value = undefined;
-  clearOverlayFeedback();
 }
 
-function clearOverlayFeedback(): void {
-  manager.error.value = "";
-  manager.conflict.value = false;
+function cliEngineStatusText(cli: DesktopAiCliEngineSetting): string {
+  if (!cli.enabled) return t("cliDisabled");
+  const status = cliStatusMap.value.get(cli.code);
+  if (status?.available) return status.version || t("cliReady");
+  if (manager.cliProbeLoading.value) return t("cliProbing");
+  return t("cliNotReady");
 }
 
-onMounted(async () => {
+async function initializeWorkspace(): Promise<void> {
   await manager.initialize();
   selectedProviderCode.value = selectedProviderAfterFilter(
     filteredProviders.value,
     selectedProviderCode.value,
   );
-  const params = manager.openParams.value;
-  if (
-    cliEnginesReadable.value &&
-    (params?.section === "cli" ||
-      params?.engine === "agy" ||
-      params?.engine === "codex" ||
-      (!providersReadable.value && !modelsReadable.value))
-  ) {
-    selectionKind.value = "cli";
-    if (params?.engine === "agy" || params?.engine === "codex") {
-      selectedCliCode.value = params.engine;
-    }
-  }
+  applyOpenParams(manager.openParams.value);
+}
+
+onMounted(() => {
+  void initializeWorkspace();
 });
 onBeforeUnmount(manager.destroy);
 </script>
 
 <template>
   <main class="ai-settings" data-testid="ai-management-settings">
-    <div v-if="manager.error.value && !editor && !deleting" class="page-error" role="alert">
-      <span>{{ manager.error.value }}</span>
-      <button v-if="manager.conflict.value" type="button" @click="refreshConflict">
-        刷新最新版本
+    <AppLoadingState
+      v-if="!manager.ready.value && !manager.initFailed.value"
+      class="workspace-center-state"
+      :text="t('connectingSettings')"
+    />
+
+    <EmptyState
+      v-else-if="!manager.ready.value"
+      class="workspace-center-state"
+      icon="lucide:alert-circle"
+      :title="t('loadFailedTitle')"
+      :description="t('loadFailedDesc')"
+    >
+      <button class="button primary" type="button" :disabled="busy" @click="initializeWorkspace">
+        <RefreshCw :size="14" />{{ t("retry") }}
       </button>
-      <button v-else type="button" @click="manager.error.value = ''">关闭</button>
-    </div>
+    </EmptyState>
 
-    <section v-if="!manager.ready.value" class="loading-state" role="status">
-      <span class="loading-dot"></span>
-      {{ manager.error.value ? "AI 配置加载失败" : "正在连接 AI 配置…" }}
-      <button v-if="manager.error.value" class="button" type="button" @click="manager.initialize">
-        重试
-      </button>
-    </section>
+    <EmptyState
+      v-else-if="!hasAnyReadAccess"
+      class="workspace-center-state"
+      icon="lucide:lock-keyhole"
+      :title="t('noReadAccessTitle')"
+      :description="t('noReadAccessDesc')"
+    />
 
-    <section v-else-if="!hasAnyReadAccess" class="empty-workspace" role="status">
-      <LockKeyhole :size="32" />
-      <h2>没有 AI 配置查看权限</h2>
-      <p>请联系管理员为当前账号授权供应商或模型配置字段的读取权限</p>
-    </section>
-
-    <div v-else class="settings-split-workspace">
-      <aside class="provider-sidebar" aria-label="AI 供应商列表">
-        <header class="provider-sidebar-header">
-          <div class="provider-sidebar-title">
-            <ServerCog :size="16" />
-            <strong>供应商</strong>
-            <span class="count-pill tabular-nums">{{ directoryEntries.length }}</span>
-          </div>
-          <div class="provider-sidebar-actions">
-            <button
-              v-if="!selectedEntry || !modelsReadable"
-              class="button compact-button"
-              type="button"
-              :disabled="busy"
-              @click="refresh"
-            >
-              <RefreshCw :size="14" />刷新
-            </button>
-            <button
-              v-if="providersReadable"
-              class="button primary compact-button"
-              type="button"
-              data-testid="create-provider"
-              :disabled="!providersEditable || busy"
-              @click="beginCreateProvider"
-            >
-              <Plus :size="14" />接入供应商
-            </button>
-          </div>
-        </header>
-
-        <label v-if="directoryEntries.length > 0" class="provider-search">
-          <Search :size="14" />
-          <input
-            v-model.trim="providerQuery"
-            type="search"
-            name="providerQuery"
-            placeholder="搜索供应商名称或代码…"
-            aria-label="搜索供应商"
-          />
-        </label>
-
-        <div v-if="directoryEntries.length === 0" class="provider-list-empty">
-          <ServerCog :size="28" />
-          <strong>尚未接入供应商</strong>
-          <p>配置 API 协议、服务地址与受管密钥记录</p>
-        </div>
-
-        <div v-else-if="filteredProviders.length === 0" class="provider-list-empty">
-          <Search :size="24" />
-          <strong>未找到匹配供应商</strong>
-          <p>尝试更换关键词或清空搜索条件</p>
-        </div>
-
-        <div v-else class="provider-list" role="listbox" aria-label="已接入供应商">
-          <button
-            v-for="entry in filteredProviders"
-            :key="entry.code"
-            type="button"
-            role="option"
-            class="provider-card"
-            :class="{ active: selectionKind === 'provider' && entry.code === selectedProviderCode }"
-            :aria-selected="selectionKind === 'provider' && entry.code === selectedProviderCode"
-            :data-testid="`provider-item-${entry.code}`"
-            @click="selectProvider(entry.code)"
-          >
-            <span class="provider-card-icon" aria-hidden="true">
-              <component :is="protocolIcon(entry.protocol)" :size="16" />
-            </span>
-            <div class="provider-card-body">
-              <div class="provider-card-title-row">
-                <strong>{{ entry.displayName }}</strong>
-                <EnumTag
-                  v-if="entry.enabled !== undefined"
-                  :dictionaries="dictionaries"
-                  dictionary="enum.activation-state"
-                  :value="entry.enabled"
-                />
-              </div>
-              <div class="provider-card-meta-row">
-                <code>{{ entry.code }}</code>
-                <span v-if="entry.protocol" class="protocol-badge">{{
-                  protocolLabel(entry.protocol)
-                }}</span>
-                <span v-if="modelsReadable" class="model-count-tag tabular-nums"
-                  >{{ entry.modelCount }} 模型</span
-                >
-              </div>
-            </div>
-          </button>
-        </div>
-
-        <section
-          v-if="cliEnginesReadable"
-          class="cli-sidebar-section"
-          data-testid="cli-engine-list"
-          aria-label="本机 CLI 引擎"
-        >
-          <header class="cli-sidebar-header">
+    <AppSidebarLayout
+      v-else
+      v-model="activeSection"
+      v-model:collapsed="sidebarCollapsed"
+      :items="sidebarItems"
+      :collapsed-width="52"
+      :content-padding="false"
+      :loading="manager.appLoading.visible.value"
+      :loading-text="manager.appLoading.text.value"
+      :aria-label="t('sidebarNavAria')"
+      persistence-key="ai-settings.sidebar"
+    >
+      <AppSplitPaneLayout
+        v-if="activeSection === 'providers' && (providersReadable || modelsReadable)"
+        :list-width="300"
+        :min-list-width="240"
+        :max-list-width="380"
+        :collapse-breakpoint="640"
+        :has-selection="Boolean(selectedEntry)"
+        :back-label="t('backToProviders')"
+      >
+        <template #list-header>
+          <div class="split-list-header">
             <div class="provider-sidebar-title">
-              <Terminal :size="15" />
-              <strong>本机 CLI 引擎</strong>
+              <ServerCog :size="16" />
+              <strong>{{ t("providersHeader") }}</strong>
+              <span class="count-pill tabular-nums">{{ directoryEntries.length }}</span>
+            </div>
+            <div class="provider-sidebar-actions">
+              <button
+                v-if="!selectedEntry || !modelsReadable"
+                class="button compact-button"
+                type="button"
+                :disabled="busy"
+                @click="refresh"
+              >
+                <RefreshCw :size="14" />{{ t("refresh") }}
+              </button>
+              <button
+                v-if="providersReadable"
+                class="button primary compact-button"
+                type="button"
+                data-testid="create-provider"
+                :disabled="!providersEditable || busy"
+                @click="beginCreateProvider"
+              >
+                <Plus :size="14" />{{ t("createProvider") }}
+              </button>
+            </div>
+          </div>
+        </template>
+
+        <template #list="{ openDetail }">
+          <div v-if="directoryEntries.length > 0" class="provider-search-wrap">
+            <SearchBox
+              v-model="providerQuery"
+              compact
+              :placeholder="t('searchProviderPlaceholder')"
+              :aria-label="t('searchProviderAria')"
+            />
+          </div>
+
+          <EmptyState
+            v-if="directoryEntries.length === 0"
+            compact
+            class="list-empty-state"
+            icon="lucide:server-cog"
+            :title="t('noProvidersTitle')"
+            :description="t('noProvidersDesc')"
+          />
+
+          <EmptyState
+            v-else-if="filteredProviders.length === 0"
+            compact
+            class="list-empty-state"
+            icon="lucide:search"
+            :title="t('noMatchingProvidersTitle')"
+            :description="t('noMatchingProvidersDesc')"
+          />
+
+          <div
+            v-else
+            class="provider-list"
+            role="listbox"
+            :aria-label="t('connectedProvidersAria')"
+          >
+            <button
+              v-for="entry in filteredProviders"
+              :key="entry.code"
+              type="button"
+              role="option"
+              class="provider-card"
+              :class="{ active: entry.code === selectedProviderCode }"
+              :aria-selected="entry.code === selectedProviderCode"
+              :data-testid="`provider-item-${entry.code}`"
+              @click="selectProvider(entry.code, openDetail)"
+            >
+              <span class="provider-card-icon" aria-hidden="true">
+                <component :is="protocolIcon(entry.protocol)" :size="16" />
+              </span>
+              <div class="provider-card-body">
+                <div class="provider-card-title-row">
+                  <strong>{{ entry.displayName }}</strong>
+                  <EnumTag
+                    v-if="entry.enabled !== undefined"
+                    :dictionaries="dictionaries"
+                    dictionary="enum.activation-state"
+                    :value="entry.enabled"
+                  />
+                </div>
+                <div class="provider-card-meta-row">
+                  <code>{{ entry.code }}</code>
+                  <span v-if="entry.protocol" class="protocol-badge">{{
+                    protocolLabel(entry.protocol)
+                  }}</span>
+                  <span v-if="modelsReadable" class="model-count-tag tabular-nums">{{
+                    t("modelCountBadge", { count: entry.modelCount })
+                  }}</span>
+                </div>
+              </div>
+            </button>
+          </div>
+        </template>
+
+        <template #detail>
+          <AppPageTransition :page-key="selectedEntry?.code || '__empty__'">
+            <EmptyState
+              v-if="!selectedEntry"
+              class="workspace-center-state"
+              icon="lucide:bot"
+              :title="
+                directoryEntries.length === 0
+                  ? t('emptyWorkspaceNoProviderTitle')
+                  : t('emptyWorkspaceSelectProviderTitle')
+              "
+              :description="
+                directoryEntries.length === 0
+                  ? t('emptyWorkspaceNoProviderDesc')
+                  : t('emptyWorkspaceSelectProviderDesc')
+              "
+            >
+              <button class="button" type="button" :disabled="busy" @click="refresh">
+                <RefreshCw :size="14" />{{ t("refresh") }}
+              </button>
+              <button
+                v-if="providersReadable && directoryEntries.length === 0"
+                class="button primary"
+                type="button"
+                :disabled="!providersEditable || busy"
+                @click="beginCreateProvider"
+              >
+                <Plus :size="14" />{{ t("createProvider") }}
+              </button>
+            </EmptyState>
+
+            <section v-else class="provider-detail-pane" :aria-label="t('providerDetailAria')">
+              <header class="provider-summary-bar" data-testid="selected-provider-header">
+                <div class="provider-summary-main">
+                  <span class="provider-summary-icon" aria-hidden="true">
+                    <component :is="protocolIcon(selectedEntry.protocol)" :size="16" />
+                  </span>
+                  <div class="provider-summary-copy">
+                    <div class="provider-summary-title-line">
+                      <h2>{{ selectedEntry.displayName }}</h2>
+                      <code>{{ selectedEntry.code }}</code>
+                      <EnumTag
+                        v-if="selectedEntry.enabled !== undefined"
+                        :dictionaries="dictionaries"
+                        dictionary="enum.activation-state"
+                        :value="selectedEntry.enabled"
+                      />
+                    </div>
+                    <div v-if="selectedProvider" class="provider-summary-meta">
+                      <span class="protocol-badge">{{
+                        protocolLabel(selectedProvider.protocol)
+                      }}</span>
+                      <span class="summary-meta-item">
+                        <Link2 :size="14" />
+                        <span class="summary-url">{{ selectedProvider.baseUrl }}</span>
+                      </span>
+                      <span
+                        class="summary-meta-item"
+                        :class="
+                          selectedProvider.secretReference ? 'status-positive' : 'status-muted'
+                        "
+                      >
+                        <KeyRound :size="14" />
+                        <span>{{
+                          selectedProvider.secretReference
+                            ? t("credentialConfigured", { ref: selectedProvider.secretReference })
+                            : t("credentialMissing")
+                        }}</span>
+                      </span>
+                      <span class="summary-meta-item tabular-nums">
+                        <Clock3 :size="14" />
+                        <span>{{
+                          t("timeoutSecondsMeta", { seconds: selectedProvider.timeoutSeconds })
+                        }}</span>
+                      </span>
+                    </div>
+                    <div v-else class="provider-summary-meta">
+                      <span class="status-muted">{{ t("providerFieldRestricted") }}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div v-if="selectedProvider" class="provider-summary-actions">
+                  <button
+                    class="button"
+                    type="button"
+                    data-testid="edit-selected-provider"
+                    :disabled="busy"
+                    @click="beginEditProvider(selectedProvider)"
+                  >
+                    <Pencil :size="14" />{{
+                      providersEditable ? t("editProvider") : t("viewProvider")
+                    }}
+                  </button>
+                  <button
+                    class="button danger-outline"
+                    type="button"
+                    data-testid="delete-selected-provider"
+                    :disabled="!providersEditable || busy"
+                    @click="beginDeleteProvider(selectedProvider)"
+                  >
+                    <Trash2 :size="14" />{{ t("deleteProvider") }}
+                  </button>
+                </div>
+              </header>
+
+              <SettingsTable
+                v-if="modelsReadable"
+                ref="settingsTable"
+                :key="selectedEntry.code"
+                :rows="selectedProviderModels"
+                :provider-label="selectedEntry.displayName"
+                :editable="modelsEditable"
+                :creatable="modelCreatable"
+                :pricing-readable="pricingReadable"
+                :busy="busy"
+                :dictionaries="dictionaries"
+                @create="beginCreateModel"
+                @edit="beginEditModel"
+                @remove="beginDeleteModel"
+                @refresh="refresh"
+              />
+
+              <EmptyState
+                v-else
+                class="workspace-center-state"
+                icon="lucide:lock-keyhole"
+                :title="t('noModelReadAccessTitle')"
+                :description="t('noModelReadAccessDesc')"
+              />
+            </section>
+          </AppPageTransition>
+        </template>
+      </AppSplitPaneLayout>
+
+      <AppSplitPaneLayout
+        v-else-if="activeSection === 'cli' && cliEnginesReadable"
+        :list-width="268"
+        :min-list-width="220"
+        :max-list-width="340"
+        :collapse-breakpoint="640"
+        :has-selection="true"
+        :back-label="t('backToCliEngines')"
+      >
+        <template #list-header>
+          <div class="split-list-header">
+            <div class="provider-sidebar-title">
+              <Terminal :size="16" />
+              <strong>{{ t("navCli") }}</strong>
               <span class="count-pill tabular-nums">{{
                 manager.cliEngineSettings.value.length
               }}</span>
             </div>
-          </header>
-          <div class="cli-sidebar-items" role="listbox" aria-label="本机 CLI 引擎列表">
+          </div>
+        </template>
+
+        <template #list="{ openDetail }">
+          <div
+            class="provider-list"
+            data-testid="cli-engine-list"
+            role="listbox"
+            :aria-label="t('cliEngineListAria')"
+          >
             <button
               v-for="cli in manager.cliEngineSettings.value"
               :key="cli.code"
               type="button"
               role="option"
               class="provider-card"
-              :class="{ active: selectionKind === 'cli' && selectedCliCode === cli.code }"
-              :aria-selected="selectionKind === 'cli' && selectedCliCode === cli.code"
+              :class="{ active: selectedCliCode === cli.code }"
+              :aria-selected="selectedCliCode === cli.code"
               :data-testid="`cli-engine-item-${cli.code}`"
-              @click="selectCliEngine(cli.code)"
+              @click="selectCliEngine(cli.code, openDetail)"
             >
               <span class="provider-card-icon" aria-hidden="true">
                 <Terminal v-if="cli.code === 'agy'" :size="16" />
@@ -528,169 +755,40 @@ onBeforeUnmount(manager.destroy);
                 </div>
                 <div class="provider-card-meta-row">
                   <code>{{ cli.code }}</code>
-                  <span class="protocol-badge">
-                    {{
-                      !cli.enabled
-                        ? "已停用"
-                        : cliStatusMap.get(cli.code)?.available
-                          ? cliStatusMap.get(cli.code)?.version || "已就绪"
-                          : manager.cliProbeLoading.value
-                            ? "探测中…"
-                            : "未就绪"
-                    }}
-                  </span>
+                  <span class="protocol-badge">{{ cliEngineStatusText(cli) }}</span>
                 </div>
               </div>
             </button>
           </div>
-        </section>
-      </aside>
-
-      <section class="provider-detail-pane" aria-label="配置详情与模型">
-        <CliEngineDetailPane
-          v-if="selectionKind === 'cli' && cliEnginesReadable"
-          :ai-admin="manager.client.aiAdmin"
-          :busy="busy"
-          :catalog="manager.cliCatalogs.value[selectedCliCode]"
-          :catalog-error="manager.cliCatalogErrors.value[selectedCliCode]"
-          :catalog-loading="Boolean(manager.cliCatalogLoading.value[selectedCliCode])"
-          :conflict="manager.conflict.value"
-          :dictionaries="dictionaries"
-          :editable="cliEnginesEditable"
-          :engine="selectedCliCode"
-          :feedback="manager.error.value"
-          :probe-captured-at="manager.cliProbe.value?.capturedAt"
-          :probe-error="manager.cliProbeError.value"
-          :probe-from-cache="manager.cliProbe.value?.fromCache"
-          :probe-loading="manager.cliProbeLoading.value"
-          :saving="manager.saving.value"
-          :setting="selectedCliSetting"
-          :status="cliStatusMap.get(selectedCliCode)"
-          @clear-feedback="clearOverlayFeedback"
-          @refresh-catalog="(force) => manager.loadCliCatalog(selectedCliCode, force)"
-          @refresh-conflict="refreshConflict"
-          @refresh-probe="(force) => manager.loadCliEngines(force)"
-          @save-setting="saveCliEngineSetting"
-        />
-
-        <div v-else-if="!selectedEntry" class="empty-workspace" role="status">
-          <Bot :size="32" />
-          <h2>{{ directoryEntries.length === 0 ? "先接入一个 AI 供应商" : "选择左侧供应商" }}</h2>
-          <p>
-            {{
-              directoryEntries.length === 0
-                ? "接入供应商后，即可在此处集中管理该供应商下的逻辑模型、能力标签与计费规则"
-                : "在左侧列表中点选供应商，查看并维护该供应商关联的模型"
-            }}
-          </p>
-          <div class="empty-workspace-actions">
-            <button class="button" type="button" :disabled="busy" @click="refresh">
-              <RefreshCw :size="14" />刷新
-            </button>
-            <button
-              v-if="providersReadable && directoryEntries.length === 0"
-              class="button primary"
-              type="button"
-              :disabled="!providersEditable || busy"
-              @click="beginCreateProvider"
-            >
-              <Plus :size="14" />接入供应商
-            </button>
-          </div>
-        </div>
-
-        <template v-else>
-          <header class="provider-summary-bar" data-testid="selected-provider-header">
-            <div class="provider-summary-main">
-              <span class="provider-summary-icon" aria-hidden="true">
-                <component :is="protocolIcon(selectedEntry.protocol)" :size="16" />
-              </span>
-              <div class="provider-summary-copy">
-                <div class="provider-summary-title-line">
-                  <h2>{{ selectedEntry.displayName }}</h2>
-                  <code>{{ selectedEntry.code }}</code>
-                  <EnumTag
-                    v-if="selectedEntry.enabled !== undefined"
-                    :dictionaries="dictionaries"
-                    dictionary="enum.activation-state"
-                    :value="selectedEntry.enabled"
-                  />
-                </div>
-                <div v-if="selectedProvider" class="provider-summary-meta">
-                  <span class="protocol-badge">{{ protocolLabel(selectedProvider.protocol) }}</span>
-                  <span class="summary-meta-item">
-                    <Link2 :size="14" />
-                    <span class="summary-url">{{ selectedProvider.baseUrl }}</span>
-                  </span>
-                  <span
-                    class="summary-meta-item"
-                    :class="selectedProvider.secretReference ? 'status-positive' : 'status-muted'"
-                  >
-                    <KeyRound :size="14" />
-                    <span>{{
-                      selectedProvider.secretReference
-                        ? `凭据：${selectedProvider.secretReference}`
-                        : "未配置凭据"
-                    }}</span>
-                  </span>
-                  <span class="summary-meta-item tabular-nums">
-                    <Clock3 :size="14" />
-                    <span>超时 {{ selectedProvider.timeoutSeconds }}s</span>
-                  </span>
-                </div>
-                <div v-else class="provider-summary-meta">
-                  <span class="status-muted">当前账号未授权查看供应商详情字段，仅展示归属模型</span>
-                </div>
-              </div>
-            </div>
-
-            <div v-if="selectedProvider" class="provider-summary-actions">
-              <button
-                class="button"
-                type="button"
-                data-testid="edit-selected-provider"
-                :disabled="busy"
-                @click="beginEditProvider(selectedProvider)"
-              >
-                <Pencil :size="14" />{{ providersEditable ? "编辑供应商" : "查看供应商" }}
-              </button>
-              <button
-                class="button danger-outline"
-                type="button"
-                data-testid="delete-selected-provider"
-                :disabled="!providersEditable || busy"
-                @click="beginDeleteProvider(selectedProvider)"
-              >
-                <Trash2 :size="14" />删除供应商
-              </button>
-            </div>
-          </header>
-
-          <SettingsTable
-            v-if="modelsReadable"
-            ref="settingsTable"
-            :key="selectedEntry.code"
-            :rows="selectedProviderModels"
-            :provider-label="selectedEntry.displayName"
-            :editable="modelsEditable"
-            :creatable="modelCreatable"
-            :pricing-readable="pricingReadable"
-            :busy="busy"
-            :dictionaries="dictionaries"
-            @create="beginCreateModel"
-            @edit="beginEditModel"
-            @remove="beginDeleteModel"
-            @refresh="refresh"
-          />
-
-          <section v-else class="empty-workspace" role="status">
-            <LockKeyhole :size="28" />
-            <h2>没有模型目录查看权限</h2>
-            <p>当前账号仅具备供应商查看权限，如需管理模型请联系管理员授权 models 字段</p>
-          </section>
         </template>
-      </section>
-    </div>
+
+        <template #detail>
+          <AppPageTransition :page-key="selectedCliCode">
+            <CliEngineDetailPane
+              :ai-admin="manager.client.aiAdmin"
+              :busy="busy"
+              :catalog="manager.cliCatalogs.value[selectedCliCode]"
+              :catalog-loading="Boolean(manager.cliCatalogLoading.value[selectedCliCode])"
+              :dictionaries="dictionaries"
+              :editable="cliEnginesEditable"
+              :engine="selectedCliCode"
+              :feedback="manager.feedback"
+              :probe-captured-at="manager.cliProbe.value?.capturedAt"
+              :probe-from-cache="manager.cliProbe.value?.fromCache"
+              :probe-loading="manager.cliProbeLoading.value"
+              :save-setting="saveCliEngineSetting"
+              :saving="manager.saving.value"
+              :setting="selectedCliSetting"
+              :status="cliStatusMap.get(selectedCliCode)"
+              @refresh-catalog="(force) => manager.loadCliCatalog(selectedCliCode, force)"
+              @refresh-probe="
+                (force, notify) => manager.loadCliEngines(force, { notifySuccess: notify })
+              "
+            />
+          </AppPageTransition>
+        </template>
+      </AppSplitPaneLayout>
+    </AppSidebarLayout>
 
     <SettingsEditor
       v-if="editor"
@@ -704,53 +802,37 @@ onBeforeUnmount(manager.destroy);
       :editable="manager.editable(editor.section)"
       :pricing-readable="pricingReadable"
       :pricing-editable="pricingEditable"
-      :conflict="manager.conflict.value"
-      :feedback="manager.error.value"
+      :feedback="manager.feedback"
       :provider-secret-records="manager.providerSecretRecords.value"
-      :provider-secret-records-error="manager.providerSecretRecordsError.value"
       :provider-secret-records-loading="manager.providerSecretRecordsLoading.value"
       @cancel="closeEditor"
       @save="save"
-      @refresh-conflict="refreshConflict"
-      @refresh-provider-secret-records="manager.loadProviderSecretRecords"
+      @refresh-provider-secret-records="manager.loadProviderSecretRecords({ notifySuccess: true })"
     />
 
     <FormModal
       :open="Boolean(deleting)"
       :busy="manager.saving.value"
+      :busy-text="t('processingBusy')"
       :maximizable="false"
-      :title="`删除${deleting?.section === 'models' ? '模型' : '供应商'}`"
-      confirm-text="删除"
+      :title="deleting?.section === 'models' ? t('deleteModelTitle') : t('deleteProviderTitle')"
+      :confirm-text="t('deleteAction')"
       :confirm-disabled="deleteBlockedByModelPermission"
       :show-reset="false"
       @cancel="closeDelete"
       @confirm="remove"
     >
       <div class="delete-confirmation">
-        <div v-if="manager.error.value" class="save-feedback" role="alert">
-          <span>{{ manager.error.value }}</span>
-          <button
-            v-if="manager.conflict.value"
-            class="button"
-            type="button"
-            :disabled="manager.saving.value"
-            @click="refreshConflict"
-          >
-            刷新最新版本
-          </button>
-        </div>
-        <strong>确认删除“{{ deleting ? identity(deleting.row) : "" }}”吗？</strong>
-        <p v-if="deleteBlockedByModelPermission" class="form-error">
-          该供应商下仍登记有
-          {{ deletingDependentModels.length }}
-          个模型，且当前账号没有模型编辑权限，请先移除关联模型或申请权限。
+        <strong>{{
+          t("confirmDeleteHeading", { id: deleting ? identity(deleting.row) : "" })
+        }}</strong>
+        <p v-if="deleteBlockedByModelPermission">
+          {{ t("deleteBlockedByModelPermission", { count: deletingDependentModels.length }) }}
         </p>
         <p v-else-if="deletingDependentModels.length > 0">
-          该供应商下已登记
-          {{ deletingDependentModels.length }}
-          个模型，确认删除将一并移除这些模型并立即更新运行时配置。
+          {{ t("deleteCascadeWarning", { count: deletingDependentModels.length }) }}
         </p>
-        <p v-else>保存后立即影响运行时配置，请先确认没有仍在使用的调用方引用。</p>
+        <p v-else>{{ t("deleteImmediateNotice") }}</p>
       </div>
     </FormModal>
   </main>

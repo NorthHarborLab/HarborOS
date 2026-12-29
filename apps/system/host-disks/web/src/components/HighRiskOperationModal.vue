@@ -142,7 +142,7 @@ async function submit() {
         a.referrerPolicy = "no-referrer";
         a.href = url.href;
         a.click();
-        w.notice = tr("download");
+        void w.feedback.tip.success(tr("download"));
       } else {
         const input = payload(model.value, p, mustType.value ? code.value : p.confirmationCode);
         await w.execute({ key }, () => submitDisk(w.api, input));
@@ -184,6 +184,7 @@ onBeforeUnmount(() => {
     initial-focus="cancel"
     :confirm-text="plan ? tr('execute') : tr('preview')"
     :confirm-disabled="w.locked || (plan ? !!expired || !ready() : !!problem)"
+    :draft-error="error || (w.locked ? tr('pending') : '')"
     @cancel="close"
     @reset="reset"
     @confirm="submit"
@@ -384,11 +385,11 @@ onBeforeUnmount(() => {
         {{ tr("spare") }} {{ model.raidSpareDevices.join(tr("separator")) }} ·
         {{ tr("spareWarning") }}
       </p>
-      <p v-if="action.header" class="banner warn">
+      <p v-if="action.header" class="warning">
         {{ tr("sensitive") }}
       </p>
       <p v-if="risk || plan.isDestructive" class="warning">{{ tr("irreversible") }}</p>
-      <p v-for="warning in plan.warnings" :key="warning" class="banner warn">{{ warning }}</p>
+      <p v-for="warning in plan.warnings" :key="warning" class="warning">{{ warning }}</p>
       <p v-for="reason in plan.blockingReasons" :key="reason" class="danger">{{ reason }}</p>
       <p v-if="!plan.canExecute" class="danger">{{ tr("blocked") }}</p>
       <p>
@@ -406,8 +407,5 @@ onBeforeUnmount(() => {
           @drop.prevent
       /></label>
     </div>
-    <p v-if="error || w.locked" class="danger" role="alert">
-      {{ error || tr("pending") }}
-    </p>
   </FormModal>
 </template>

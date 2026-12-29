@@ -15,6 +15,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   cancel: [];
+  notifyError: [message: string];
   submit: [payload: { collectionId: string; writeToFile: boolean }];
   copy: [text: string];
 }>();
@@ -30,7 +31,6 @@ const form = reactive<ExportDraft>({
 });
 
 const snapshot = ref<ExportDraft>({ ...form });
-const validationError = ref<string | null>(null);
 const copied = ref(false);
 
 function buildInitialDraft(): ExportDraft {
@@ -48,8 +48,6 @@ function buildInitialDraft(): ExportDraft {
 function applyDraft(source: ExportDraft): void {
   form.collectionId = source.collectionId;
   form.writeToFile = source.writeToFile;
-
-  validationError.value = null;
   copied.value = false;
 }
 
@@ -71,11 +69,10 @@ function handleReset(): void {
 
 function handleConfirm(): void {
   if (!form.collectionId) {
-    validationError.value = t("请先选择要导出的请求集合");
+    emit("notifyError", t("请先选择要导出的请求集合"));
     return;
   }
 
-  validationError.value = null;
   emit("submit", {
     collectionId: form.collectionId,
     writeToFile: form.writeToFile,
@@ -104,8 +101,6 @@ function handleCopyContent(): void {
       <p v-if="collections.length === 0" class="ac-muted-note">
         {{ t("当前工作区暂无已保存的请求集合，请先保存请求或导入集合后再导出。") }}
       </p>
-
-      <p v-if="validationError" class="ac-form-error" role="alert">{{ validationError }}</p>
 
       <label class="field">
         <span class="ac-field-label">{{ t("选择导出集合 *") }}</span>

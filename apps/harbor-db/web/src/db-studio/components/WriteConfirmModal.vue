@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { t } from "../locale";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { AlertTriangle } from "lucide-vue-next";
 import type { WriteConfirmationRequest } from "../definitions/types";
+import { t } from "../locale";
 
 defineProps<{
   open: boolean;
@@ -30,14 +29,13 @@ const emit = defineEmits<{
     @confirm="emit('confirm')"
   >
     <div v-if="request" class="db-compact-modal-stack" data-testid="write-confirm-modal">
-      <div class="db-warning-banner" role="alert">
-        <AlertTriangle :size="16" class="db-banner-icon" />
-        <div class="db-banner-body">
+      <div class="db-confirm-note">
+        <p class="db-confirm-text">
           <strong>{{ request.serverMessage }}</strong>
-          <span>
-            {{ t("确认后，系统会记录本次写入授权，再执行以下操作。") }}
-          </span>
-        </div>
+        </p>
+        <p class="db-confirm-subtext">
+          {{ t("确认后，系统会记录本次写入授权，再执行以下操作。") }}
+        </p>
       </div>
 
       <div class="db-confirm-meta-grid">

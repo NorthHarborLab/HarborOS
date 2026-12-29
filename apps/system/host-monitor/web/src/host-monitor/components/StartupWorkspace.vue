@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { desktopLocale } from "@harbor/desktop-sdk";
 import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import type { HostMonitorModuleApi } from "../api";
 import { startupColumns } from "../definitions/columns";
-import { STARTUP_STATE_FILTERS } from "../definitions/constants";
+import { getStartupStateFilters } from "../definitions/constants";
 import type { HostStartupItem, StartupStateFilter } from "../definitions/types";
 import {
   classifyStartupAutostart,
@@ -13,6 +14,7 @@ import {
   formatBytes,
   formatPercent,
 } from "../helpers";
+import { t } from "../i18n";
 
 const props = defineProps<{
   api: HostMonitorModuleApi;
@@ -30,6 +32,7 @@ const emit = defineEmits<{
 
 const stateFilter = ref<StartupStateFilter>("all");
 const allItems = ref<HostStartupItem[]>([]);
+const startupFilterPills = computed(() => getStartupStateFilters());
 
 const enabledCount = computed(
   () =>
@@ -83,13 +86,19 @@ const [StartupGrid, gridApi] = useVbenVxeGrid<HostStartupItem>({
             );
             return { result: filtered, page: { total: filtered.length } };
           } catch (error) {
-            emit("notify", errorMessage(error, "加载宿主机 systemd 自启服务失败"), "error");
+            emit("notify", errorMessage(error, t("loadStartupFailed")), "error");
             return { result: [], page: { total: 0 } };
           }
         },
       },
     },
   },
+});
+
+watch(desktopLocale, () => {
+  if (gridApi.isMounted) {
+    gridApi.setGridOptions({ columns: startupColumns() });
+  }
 });
 
 async function selectFilter(next: StartupStateFilter): Promise<void> {
@@ -127,13 +136,13 @@ onMounted(async () => {
 <template>
   <section
     class="hm-workspace"
-    aria-label="宿主机 systemd 开机自启应用"
+    :aria-label="t('startupWorkspaceAria')"
     data-testid="startup-workspace"
   >
     <div class="hm-subtoolbar">
-      <div class="hm-filter-pills" role="tablist" aria-label="自启服务筛选">
+      <div class="hm-filter-pills" role="tablist" :aria-label="t('startupFilterAria')">
         <button
-          v-for="pill in STARTUP_STATE_FILTERS"
+          v-for="pill in startupFilterPills"
           :key="pill.key"
           type="button"
           role="tab"
@@ -148,8 +157,13 @@ onMounted(async () => {
 
       <div class="hm-subtoolbar-right hm-num">
         <span class="hm-summary-stat">
-          已启用 <strong>{{ enabledCount }}</strong> · 已禁用 <strong>{{ disabledCount }}</strong> ·
-          共 <strong>{{ allItems.length }}</strong> 项
+          {{
+            t("startupSummaryStat", {
+              enabled: enabledCount,
+              disabled: disabledCount,
+              total: allItems.length,
+            })
+          }}
         </span>
       </div>
     </div>
@@ -212,10 +226,10 @@ onMounted(async () => {
                 :disabled="actionBusy || !allowSudo"
                 :aria-description="
                   !allowSudo
-                    ? '切换 systemd 开机自启需要 AllowSudo 权限'
+                    ? t('startupNeedAllowSudoDesc')
                     : classifyStartupAutostart(row.unitFileState).isEnabled
-                      ? `禁用 ${row.unitName} 开机自启`
-                      : `启用 ${row.unitName} 开机自启`
+                      ? t('disableUnitAutostartDesc', { unit: row.unitName })
+                      : t('enableUnitAutostartDesc', { unit: row.unitName })
                 "
                 @click="
                   emit(
@@ -226,12 +240,14 @@ onMounted(async () => {
                 "
               >
                 {{
-                  classifyStartupAutostart(row.unitFileState).isEnabled ? "禁用自启" : "启用自启"
+                  classifyStartupAutostart(row.unitFileState).isEnabled
+                    ? t("disableAutostartBtn")
+                    : t("enableAutostartBtn")
                 }}
               </button>
-              <span v-else class="hm-muted"> 系统托管 </span>
+              <span v-else class="hm-muted">{{ t("systemManaged") }}</span>
             </template>
-            <span v-else class="hm-muted">只读</span>
+            <span v-else class="hm-muted">{{ t("readOnly") }}</span>
           </div>
         </template>
       </StartupGrid>

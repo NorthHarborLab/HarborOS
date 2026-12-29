@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { type createDesktopClient, desktopLocale } from "@harbor/desktop-sdk";
+import { type createDesktopClient, desktopLocale, useAppFeedback } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { computed, ref, onMounted } from "vue";
 import type { Review } from "./reviewFiles";
@@ -9,6 +9,7 @@ const props = defineProps<{
   allowed: boolean;
 }>();
 const emit = defineEmits<{ cancel: []; changed: [] }>();
+const feedback = useAppFeedback(props.client);
 const t = (zh: string, en: string) => (desktopLocale.value.startsWith("en") ? en : zh);
 const moving = props.review.action === "move";
 const title = moving
@@ -17,7 +18,7 @@ const title = moving
 const working = ref(false);
 const recovery = props.review.recovery;
 const destination = ref(recovery?.destination ?? "");
-const message = ref("");
+const prepareFailed = ref(false);
 const paths = ref<string[]>(recovery?.paths ?? []);
 const operationId = ref(recovery?.operationId ?? "");
 const state = ref(recovery ? "running" : "pending");
@@ -68,7 +69,7 @@ type Step = "approve" | "prepare" | "reject" | "status" | "undo";
 async function request(step: Step) {
   if (working.value || ((step === "approve" || step === "undo") && !props.allowed)) return;
   working.value = true;
-  message.value = "";
+  prepareFailed.value = false;
   try {
     const { library, provider, files, action } = props.review;
     const reply = await props.client.appBackend.request({
@@ -102,12 +103,15 @@ async function request(step: Step) {
       paths.value = [];
       operationId.value = "";
       state.value = "pending";
-      message.value = t(
+      prepareFailed.value = true;
+      const errText = t(
         "无法核对文件或目标目录，请检查权限、文件版本和同名冲突。",
         "Check versions, permissions and filename conflicts.",
       );
+      await feedback.tip.error(errText);
     } else {
       state.value = "unknown";
+      await feedback.tip.warning(receiptText.value);
     }
   } finally {
     working.value = false;
@@ -137,7 +141,6 @@ onMounted(() => request(recovery ? "status" : "prepare"));
     @confirm="receipt ? dismiss() : request('approve')"
   >
     <div class="lf-form-stack">
-      <p v-if="message" role="alert">{{ message }}</p>
       <p v-if="receipt" role="status">{{ receiptText }}</p>
       <button
         v-if="state === 'unknown'"
@@ -190,7 +193,7 @@ onMounted(() => request(recovery ? "status" : "prepare"));
           }}
         </p>
       </template>
-      <button v-if="message && moving" type="button" :disabled="working" @click="choose">
+      <button v-if="prepareFailed && moving" type="button" :disabled="working" @click="choose">
         {{ t("重新选择目标目录", "Choose another destination") }}
       </button>
     </div>

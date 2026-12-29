@@ -16,6 +16,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   cancel: [];
+  notifyError: [message: string];
   submit: [
     payload: {
       mode: "existing" | "new-collection";
@@ -44,7 +45,6 @@ const form = reactive<SaveRequestDraft>({
 });
 
 const snapshot = ref<SaveRequestDraft>({ ...form });
-const validationError = ref<string | null>(null);
 
 function buildInitialDraft(): SaveRequestDraft {
   const hasCollections = props.collections.length > 0;
@@ -68,7 +68,6 @@ function applyDraft(source: SaveRequestDraft): void {
   form.newCollectionName = source.newCollectionName;
   form.requestName = source.requestName;
   form.sortOrder = source.sortOrder;
-  validationError.value = null;
 }
 
 watch(
@@ -90,22 +89,21 @@ function handleReset(): void {
 function handleConfirm(): void {
   const cleanReqName = form.requestName.trim();
   if (!cleanReqName) {
-    validationError.value = t("请求名称不能为空");
+    emit("notifyError", t("请求名称不能为空"));
     return;
   }
   if (form.mode === "existing") {
     if (!form.collectionId) {
-      validationError.value = t("请选择目标请求集合，或切换为同时新建集合");
+      emit("notifyError", t("请选择目标请求集合，或切换为同时新建集合"));
       return;
     }
   } else if (!form.newCollectionName.trim()) {
-    validationError.value = t("新建集合名称不能为空");
+    emit("notifyError", t("新建集合名称不能为空"));
     return;
   }
   const sortOrder = Number.isFinite(form.sortOrder)
     ? Math.max(0, Math.min(1_000_000, Math.round(form.sortOrder)))
     : 0;
-  validationError.value = null;
   emit("submit", {
     mode: form.mode,
     collectionId: form.collectionId,
@@ -128,8 +126,6 @@ function handleConfirm(): void {
     @confirm="handleConfirm"
   >
     <div class="ac-modal-stack">
-      <p v-if="validationError" class="ac-form-error" role="alert">{{ validationError }}</p>
-
       <label class="field">
         <span class="ac-field-label">{{ t("请求显示名称 *") }}</span>
         <input

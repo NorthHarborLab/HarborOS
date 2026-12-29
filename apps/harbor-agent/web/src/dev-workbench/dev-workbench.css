@@ -1376,7 +1376,7 @@ input[type="radio"] {
 }
 
 /* 高危操作内联审批卡 (WaitingApproval) */
-.dw-approval-banner {
+.dw-approval-card {
   flex: none;
   max-height: 48%;
   overflow: auto;
@@ -1491,22 +1491,6 @@ input[type="radio"] {
 
 .dw-composer-dock > * {
   flex-shrink: 0;
-}
-
-.dw-last-error-bar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 8px;
-  border-radius: 4px;
-  background: var(--danger-soft);
-  color: var(--danger);
-  font-size: 12px;
-}
-
-.dw-last-error-bar > svg {
-  display: block;
-  flex: none;
 }
 
 .dw-prompt-textarea {
@@ -1786,10 +1770,10 @@ input[type="radio"] {
   overflow: auto;
 }
 
-.dw-diff-truncated-banner {
-  padding: 5px 10px;
-  background: var(--warning-soft);
-  color: var(--warning);
+.dw-diff-truncated-note {
+  padding: 4px 10px;
+  background: var(--surface-muted);
+  color: var(--text-muted);
   border-bottom: 1px solid var(--border);
   font-size: 11px;
 }
@@ -2000,44 +1984,6 @@ input[type="radio"] {
   color: var(--text-muted);
   font-size: 12px;
   line-height: 16px;
-}
-
-.dw-field-error {
-  color: var(--danger);
-  font-size: 12px;
-  line-height: 16px;
-}
-
-.dw-confirm-body {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.dw-alert-box {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 12px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-}
-
-.dw-alert-box > svg {
-  flex: none;
-  margin-top: 2px;
-}
-
-.dw-alert-box p {
-  margin: 0;
-  font-size: 13px;
-  line-height: 19px;
-}
-
-.dw-alert-box.danger {
-  color: var(--danger);
-  background: var(--danger-soft);
-  border-color: color-mix(in srgb, var(--danger) 30%, var(--border));
 }
 
 .dw-directory-grid-shell {

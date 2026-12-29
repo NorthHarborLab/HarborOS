@@ -80,9 +80,9 @@
 
 ## 内置套件与官方 `.hpkg` 生态
 
-### 1. 八款官方全栈生产力套件（独立 `.hpkg`）
+### 1. 九款官方独立应用（`.hpkg`）
 
-八款套件独立安装，后端生命周期由各自的清单决定。
+可从软件中心按需安装。每个应用的清单列出所需权限、系统依赖和后端生命周期。
 
 | 应用 | 核心功能 |
 | --- | --- |
@@ -91,6 +91,7 @@
 | **Harbor Docker** | 容器与 Compose 管理：容器/镜像/网络/数据卷全生命周期控制、实时日志流与交互式 Exec 终端 |
 | **Harbor DB** | 多引擎数据库客户端：管理 SQLite、PostgreSQL、MySQL 与 Redis，表结构浏览、SQL 查询与键值编辑 |
 | **Harbor ApiMan** | 接口调试工作台：集合与环境变量管理，支持 HTTP、SSE 与 WebSocket 调试及 `.http` 导入导出 |
+| **[Harbor Browser](apps/harbor-browser/README.md)** | 在服务器隔离环境中运行 Chromium 或 Chrome，通过桌面查看实时画面、切换标签或接管会话。人工接管期间，自动化工具无法观察或操作页面。 |
 | **Harbor Ladder** | 宿主机应用分流编排：策略规则集、节点订阅、DNS 探测与受控 TUN 代理编排 |
 | **[Harbor Photos](docs/harbor-photos.md)** | 按日、月、年浏览多个授权目录的照片和视频。媒体分析和目录扫描可分别设置并发数。支持后台缩略图与本机人物、场景、地点分类，手动和条件相册，可向指定账号动态共享手动相册。文件管理的“相册”库聚合各来源。支持离线隐私检查、独立口令加密、中文搜图、单张 JPEG 元数据写回和 Android 定时投递。搜图模型可按需下载或离线导入。 |
 | **Harbor DevKit** | 官方全栈 SDK 示例包：演示私有数据持久化、桌面小组件、文件关联与系统能力桥接 |
@@ -182,7 +183,7 @@ sudo bash deploy/kiosk-optional/install-debian-kiosk.sh wayland
 | `sdk/` | 面向 `.hpkg` 全栈软件的 `Harbor.AppSdk` 与 ECDSA P-256 / SHA-256 签名打包工具 `Harbor.Packager` |
 | `web/` | Vue 3 桌面 Shell（`apps/shell`）、共享 UI/协议/存储包（`packages/*`）及前端自动化测试 |
 | `apps/system/` | 22 项内置系统 `.hpkg` 软件包源码与打包脚本 |
-| `apps/harbor-*/` | 物理隔离的 8 款官方全栈 `.hpkg` 软件包（`harbor-code`、`harbor-agent`、`harbor-docker`、`harbor-db`、`harbor-apiman`、`harbor-ladder`、`harbor-devkit`、`harbor-photos`） |
+| `apps/harbor-*/` | 九款独立应用的源码、清单、依赖锁文件与构建脚本 |
 | `deploy/` | `systemd` 后台服务单元与可选 `kiosk-optional/` 开机桌面安装脚本 |
 | `tests/` | 内核、SQLite 迁移、密码学、三源网关与 `.hpkg` 运行时自动化测试 |
 | `docs/` | [文档索引](docs/README.md)、[工程手册](docs/engineering.md) 与 [前端 UI 设计规范](docs/ui-design-system.md) |

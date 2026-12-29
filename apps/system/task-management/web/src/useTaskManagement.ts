@@ -1,7 +1,12 @@
-import type { ConfiguredTaskExecutorRecord, ScheduledTaskExecutor } from "@harbor/desktop-sdk";
+import {
+  useAppFeedback,
+  useAppLoading,
+  type ConfiguredTaskExecutorRecord,
+  type ScheduledTaskExecutor,
+} from "@harbor/desktop-sdk";
 import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
 import { onBeforeUnmount, reactive, ref } from "vue";
-import { client, errorMessage } from "./api";
+import { client } from "./api";
 import { emptyDraft } from "./definitions/fields";
 import {
   actions as actionNames,
@@ -11,13 +16,12 @@ import {
   resource,
 } from "./definitions/permissions";
 import type { TaskDraft, TaskRow } from "./definitions/types";
+import { t } from "./i18n";
 
 export function useTaskManagement() {
   const ready = ref(false),
     busy = ref(false),
-    error = ref(""),
-    notice = ref(""),
-    editorError = ref(""),
+    initFailed = ref(false),
     editorOpen = ref(false);
   const editingId = ref<string>();
   const editableFields = ref<string[]>([]),
@@ -29,6 +33,9 @@ export function useTaskManagement() {
   const executorActions = reactive({ read: false, create: false, edit: false, delete: false });
   const visible = reactive({ name: false, lastStatus: false });
   const permissionRevision = ref(0);
+  const loading = useAppLoading({ delayMs: 100, initialLoading: true });
+  const feedback = useAppFeedback(client);
+
   let readFieldKey = "";
   let disposed = false;
   const theme = bindModuleTheme(client);
@@ -76,36 +83,44 @@ export function useTaskManagement() {
     stop();
     theme.stop();
   });
+
   async function initialize() {
+    initFailed.value = false;
     try {
-      const context = await client.ready();
-      if (disposed) return;
-      theme.initialize(context);
-      for (const action of actionNames) {
-        actions[action] = await client.permissions.can(resource, action);
-      }
-      for (const action of executorActionNames) {
-        executorActions[action] = await client.permissions.can(executorResource, action);
-      }
-      visible.name = client.permissions.canView(resource, "name");
-      visible.lastStatus = client.permissions.canView(resource, "lastStatus");
-      ready.value = true;
+      await loading.withLoading(async () => {
+        const context = await client.ready();
+        if (disposed) return;
+        theme.initialize(context);
+        for (const action of actionNames) {
+          actions[action] = await client.permissions.can(resource, action);
+        }
+        for (const action of executorActionNames) {
+          executorActions[action] = await client.permissions.can(executorResource, action);
+        }
+        visible.name = client.permissions.canView(resource, "name");
+        visible.lastStatus = client.permissions.canView(resource, "lastStatus");
+        ready.value = true;
+      }, t("loadingApp"));
     } catch (caught) {
-      error.value = errorMessage(caught);
+      initFailed.value = true;
+      await feedback.notifyError(caught, t("loadTasksFailed"));
+    } finally {
+      loading.reset();
     }
   }
+
   async function loadConfiguredExecutors() {
     if (!executorActions.read) return [];
     return await client.scheduledTasks.listConfiguredExecutors(true);
   }
+
   async function edit(row?: TaskRow) {
     if (busy.value) return;
     if (row?.managementMode === "app") {
-      error.value = "应用托管的定时任务请前往所属应用配置管理";
+      await feedback.tip.warning(t("appManagedEditWarn"));
       return;
     }
     busy.value = true;
-    editorError.value = "";
     try {
       const access = row
         ? await client.scheduledTasks.editAccess(row.id)
@@ -125,111 +140,112 @@ export function useTaskManagement() {
           const result = await client.scheduledTasks.executors({ page, pageSize: 100 });
           executors.value.push(...result.items);
           if (executors.value.length >= result.total) break;
-          if (!result.items.length) throw new Error("执行器目录分页不完整，请重试");
+          if (!result.items.length) throw new Error(t("executorCatalogIncomplete"));
           page++;
         }
       }
       editorOpen.value = true;
     } catch (caught) {
-      error.value = errorMessage(caught);
+      await feedback.notifyError(caught, t("openEditorFailed"));
     } finally {
       busy.value = false;
     }
   }
+
   async function save(draft: TaskDraft): Promise<boolean> {
     if (busy.value) return false;
     busy.value = true;
-    editorError.value = "";
     try {
       if (editingId.value) {
-        if (!draft.revision) throw new Error("缺少任务版本，请重新打开编辑窗口");
+        if (!draft.revision) throw new Error(t("missingTaskRevisionEdit"));
         await client.scheduledTasks.update(editingId.value, { ...draft, revision: draft.revision });
       } else {
         await client.scheduledTasks.create(draft);
       }
       editorOpen.value = false;
       selected.value = undefined;
-      notice.value = "任务已保存，调度配置即将生效";
+      await feedback.tip.success(t("taskSavedSuccess"));
       return true;
     } catch (caught) {
-      editorError.value = errorMessage(caught);
+      await feedback.notifyError(caught, t("saveTaskFailed"));
       return false;
     } finally {
       busy.value = false;
     }
   }
+
   async function run(row: TaskRow): Promise<boolean> {
     if (busy.value) return false;
     if (row.managementMode === "app") {
-      error.value = "应用托管的定时任务请前往所属应用执行";
+      await feedback.tip.warning(t("appManagedRunWarn"));
       return false;
     }
     busy.value = true;
-    error.value = "";
     try {
-      if (!row.revision) throw new Error("缺少任务版本，请刷新后重试");
+      if (!row.revision) throw new Error(t("missingTaskRevisionRefresh"));
       await client.scheduledTasks.run(row.id, row.revision);
-      notice.value = "已排队执行，可在执行历史中查看结果";
+      await feedback.tip.success(t("taskQueuedSuccess"));
       selected.value = row;
       return true;
     } catch (caught) {
-      error.value = errorMessage(caught);
+      await feedback.notifyError(caught, t("runTaskFailed"));
       return false;
     } finally {
       busy.value = false;
     }
   }
+
   async function toggle(row: TaskRow): Promise<boolean> {
     if (busy.value) return false;
     if (row.managementMode === "app") {
-      error.value = "应用托管的定时任务请前往所属应用启停";
+      await feedback.tip.warning(t("appManagedToggleWarn"));
       return false;
     }
     busy.value = true;
-    error.value = "";
     try {
       const access = await client.scheduledTasks.editAccess(row.id);
-      if (!access.editableFields.includes("enabled")) throw new Error("没有启停任务的字段权限");
+      if (!access.editableFields.includes("enabled")) throw new Error(t("missingTogglePermission"));
       if (!row.revision || row.enabled === undefined) {
-        throw new Error("缺少任务状态或版本，请刷新后重试");
+        throw new Error(t("missingTaskStateRevision"));
       }
       await client.scheduledTasks.update(row.id, { revision: row.revision, enabled: !row.enabled });
-      notice.value = row.enabled ? "已暂停自动执行" : "已启用自动执行";
+      await feedback.tip.success(t(row.enabled ? "taskPausedSuccess" : "taskEnabledSuccess"));
       return true;
     } catch (caught) {
-      error.value = errorMessage(caught);
+      await feedback.notifyError(caught, t("toggleTaskFailed"));
       return false;
     } finally {
       busy.value = false;
     }
   }
+
   async function remove(row: TaskRow): Promise<boolean> {
     if (busy.value) return false;
     if (row.managementMode === "app") {
-      error.value = "应用托管的定时任务请前往所属应用删除";
+      await feedback.tip.warning(t("appManagedRemoveWarn"));
       return false;
     }
     busy.value = true;
-    error.value = "";
     try {
-      if (!row.revision) throw new Error("缺少任务版本，请刷新后重试");
+      if (!row.revision) throw new Error(t("missingTaskRevisionRefresh"));
       await client.scheduledTasks.remove(row.id, row.revision);
       if (selected.value?.id === row.id) selected.value = undefined;
-      notice.value = "已删除手动任务";
+      await feedback.tip.success(t("taskDeletedSuccess"));
       return true;
     } catch (caught) {
-      error.value = errorMessage(caught);
+      await feedback.notifyError(caught, t("deleteTaskFailed"));
       return false;
     } finally {
       busy.value = false;
     }
   }
+
   return {
     ready,
     busy,
-    error,
-    notice,
-    editorError,
+    initFailed,
+    loading,
+    feedback,
     editorOpen,
     editingId,
     editableFields,

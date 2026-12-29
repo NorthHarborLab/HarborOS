@@ -86,6 +86,28 @@ public static class LadderDns
     }
 
     /// <summary>
+    /// 限制备用上游和真实地址过滤器的匹配模式
+    /// </summary>
+    /// <param name="items">完整域名或带加号后缀</param>
+    /// <returns>去重后的匹配模式</returns>
+    private static JsonArray Patterns(string[] items)
+    {
+        if (items is not { Length: <= 256 })
+        {
+            throw new ArgumentException("域名过滤器数量无效");
+        }
+
+        var patterns = new JsonArray();
+        foreach (var item in items.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            ArgumentNullException.ThrowIfNull(item);
+            patterns.Add((JsonNode?)LadderPolicyPlan.Domain(item));
+        }
+
+        return patterns;
+    }
+
+    /// <summary>
     /// 仅编译明确指定的上游, 不打开系统监听
     /// </summary>
     /// <param name="policy">完整草稿</param>
@@ -108,6 +130,43 @@ public static class LadderDns
         dns["nameserver"] = Servers(config.Servers, "DIRECT");
         dns["default-nameserver"] = Servers(config.Bootstrap, "DIRECT", true);
         dns["proxy-server-nameserver"] = Servers(config.Bootstrap, "DIRECT", true);
+        if (config.Options is { } options)
+        {
+            if (options.Cache is not ("lru" or "arc") || options.Direct == null || options.Nodes == null ||
+                options.Fallback == null || options.Domains == null || options.Bypass == null ||
+                options.Domains.Length != 0 && options.Fallback.Length == 0)
+            {
+                throw new ArgumentException("请检查缓存算法和备用上游");
+            }
+
+            dns["cache-algorithm"] = options.Cache;
+            if (options.Direct.Length != 0)
+            {
+                dns["direct-nameserver"] = Servers(options.Direct, "DIRECT");
+            }
+
+            if (options.Nodes.Length != 0)
+            {
+                dns["proxy-server-nameserver"] = Servers(options.Nodes, "DIRECT");
+            }
+
+            if (options.Fallback.Length != 0)
+            {
+                dns["fallback"] = Servers(options.Fallback, "DIRECT");
+                dns["fallback-filter"] = new JsonObject
+                {
+                    ["geoip"] = false, ["domain"] = Patterns(options.Domains),
+                    ["ipcidr"] = new JsonArray("240.0.0.0/4", "0.0.0.0/32")
+                };
+            }
+
+            if (options.Bypass.Length != 0)
+            {
+                dns["fake-ip-filter-mode"] = "blacklist";
+                dns["fake-ip-filter"] = Patterns(options.Bypass);
+            }
+        }
+
         var selectors = new JsonObject();
         if (config.Rules is not { Length: <= 256 })
         {
@@ -127,6 +186,8 @@ public static class LadderDns
             {
                 "RULE-SET" when (policy.Sets ?? []).Any(x => x.Id == value && x.Kind == "domain") =>
                     "rule-set:" + value,
+                "GEOSITE" when value.Length <= 128 && value.All(c => char.IsAsciiLetterOrDigit(c) ||
+                    c is '-' or '_' or '@' or '.' or '!') => "geosite:" + value.ToLowerInvariant(),
                 "DOMAIN" when !value.StartsWith('+') => LadderPolicyPlan.Domain(value),
                 "DOMAIN-SUFFIX" => LadderPolicyPlan.Domain("+." + value),
                 _ => throw new ArgumentException("无效的 DNS 选择器")

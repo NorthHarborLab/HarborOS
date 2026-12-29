@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { ListFilter } from "lucide-vue-next";
-import { request, useLibrary, type Asset } from "./library";
+import { feedback, request, useLibrary, type Asset } from "./library";
 import {
   emptyFilter,
   hasLimits,
@@ -18,7 +18,6 @@ const draft = ref("");
 const title = computed(() => t("筛选与搜索", "Filter and search"));
 const options = ref<Record<string, string>>({});
 const busy = ref(false);
-const failed = ref(false);
 const editing = ref(false);
 const range = ref<Record<keyof DisplayFilter, number | "">>(emptyFilter());
 const normalized = computed<DisplayFilter>(() => ({
@@ -39,7 +38,6 @@ function open() {
     minKiB: lib.displayFilter.minKiB || "",
     maxKiB: lib.displayFilter.maxKiB || "",
   };
-  failed.value = false;
   editing.value = true;
   form.value?.showModal();
 }
@@ -56,7 +54,6 @@ async function apply(clear = false) {
       ]
         .filter(Boolean)
         .join(" ");
-  failed.value = false;
   busy.value = true;
   try {
     if (JSON.stringify(next) !== JSON.stringify(lib.displayFilter)) {
@@ -65,7 +62,9 @@ async function apply(clear = false) {
     query.value = search;
     form.value?.close();
   } catch {
-    failed.value = true;
+    void feedback.tip.error(
+      t("无法保存显示规则，请重试。", "Could not save display filters. Try again."),
+    );
   } finally {
     busy.value = false;
   }
@@ -124,7 +123,7 @@ async function apply(clear = false) {
             "Saved for your account. Pixels are width × height per image or video frame. Blank or 0 means unlimited. Unknown dimensions use file size only.",
           )
         }}</small>
-        <small v-if="!validLimits(normalized)" class="danger" role="alert">{{
+        <small v-if="!validLimits(normalized)">{{
           t(
             "请填非负整数，上限不能低于下限。",
             "Use whole numbers from 0, with maximum at least minimum.",
@@ -171,9 +170,6 @@ async function apply(clear = false) {
           :min="key === 'rating' ? 0 : undefined"
           :max="key === 'rating' ? 5 : undefined"
       /></label>
-      <p v-if="failed" class="danger" role="alert">
-        {{ t("无法保存显示规则，请重试。", "Could not save display filters. Try again.") }}
-      </p>
       <footer>
         <button type="button" :disabled="busy" @click="apply(true)">
           {{ t("清除筛选", "Clear filters") }}</button

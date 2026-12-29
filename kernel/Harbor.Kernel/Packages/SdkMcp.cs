@@ -76,13 +76,15 @@ public sealed partial class KernelSdkSocketHost
         ct.ThrowIfCancellationRequested();
         var app = identity.AppId;
         var isDelegated = ctx.Request.Headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken);
+        // browser.observe 在目录中固定 AllowBackgroundRead=false 以防搭便车读取已登录仓, 仅允许有效委托在执行层核验 anonymous 公开仓
+        var allowsDelegatedEntry = tool.AllowBackgroundRead || string.Equals(tool.Name, "browser.observe", StringComparison.Ordinal);
         if (supervisor.DevSessions.ContainsKey(app) || tool.Provider is { } provider && supervisor.DevSessions.ContainsKey(provider) ||
-            !tool.Reusable && (account <= 0 || isDelegated && !tool.AllowBackgroundRead) ||
+            !tool.Reusable && (account <= 0 || isDelegated && !allowsDelegatedEntry) ||
             !await CanUseScopedSdkAsync(ctx, app, account, "mcp.invoke"))
         {
             return false;
         }
-        if (isDelegated && tool.AllowBackgroundRead && account > 0 &&
+        if (isDelegated && allowsDelegatedEntry && account > 0 &&
             await FindActiveBackgroundDelegationAsync(app, account, ct).ConfigureAwait(false) is null)
         {
             return false;
@@ -132,6 +134,8 @@ public sealed partial class KernelSdkSocketHost
                 McpGovernanceAsync(ctx, identity, call, ct),
             "agent.tasks.create" or "agent.tasks.status" or "agent.tasks.cancel" =>
                 McpAgentDispatchAsync(ctx, identity, call, ct),
+            "browser.observe" or "browser.interact" or "browser.takeover" =>
+                McpBrowserAsync(ctx, identity, call, ct),
             "ai.quota" => McpAiQuotaAsync(identity, call, ct),
             _ => throw new UnauthorizedAccessException()
         };

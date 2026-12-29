@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { operationMessage } from "../operationMessages";
 import {
-  createDesktopClient,
+  AppLoadingOverlay,
+  AppSidebarLayout,
+  EmptyState,
+  useAppLoading,
+  useHarborDesktop,
+  type AppNavItem,
   type DesktopAptSourceChange,
   type DesktopHostInstalledPackageItem,
   type DesktopHostPackageDetail,
@@ -9,23 +14,12 @@ import {
   type DesktopHostPackageJobLogLine,
   type DesktopHostPackageJobStartInput,
   type DesktopHostPackageOverview,
-  type DesktopHostRepositoryPackageItem,
-  type DesktopHostUpgradablePackageItem,
   type DesktopSudoStatus,
 } from "@harbor/desktop-sdk";
-import FeedbackToast from "@harbor/desktop-sdk/ui/FeedbackToast.vue";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
 import {
   AlertTriangle,
   ArrowUpCircle,
-  Database,
-  FileCog,
   HardDrive,
-  PackageCheck,
-  PackageSearch,
-  PanelLeftClose,
-  PanelLeftOpen,
   Plus,
   RefreshCw,
   RotateCw,
@@ -38,13 +32,9 @@ import {
   X,
 } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
+import AptSources from "./AptSources.vue";
+import { loadCatalog, type PackageCatalog } from "./catalog";
 import {
-  installedPackageColumns,
-  repositoryPackageColumns,
-  upgradablePackageColumns,
-} from "./columns";
-import {
-  classifyInstalledStatus,
   classifyPackageJobStatus,
   computeSudoRemainingSeconds,
   executePackageMutationWithSudo,
@@ -56,28 +46,29 @@ import {
   isTerminalPackageJobStatus,
   isUserCancelledError,
   mergeStreamingJobLogs,
-  resolveInstalledSortQuery,
-  sortUpgradablePackages,
   type PackageViewTab,
 } from "./helpers";
 import HostPackageConfirmModal, { type PackageConfirmMode } from "./HostPackageConfirmModal.vue";
 import HostPackageDetailDrawer from "./HostPackageDetailDrawer.vue";
-import { loadCatalog, orderRepositoryItems, repositoryQuery, type PackageCatalog } from "./catalog";
-import AptSources from "./AptSources.vue";
-import PackageName from "./PackageName.vue";
-import PackageSummary from "./PackageSummary.vue";
 import HostPackageTerminalDrawer from "./HostPackageTerminalDrawer.vue";
+import InstalledPackagesPane from "./InstalledPackagesPane.vue";
+import RepositoryPackagesPane from "./RepositoryPackagesPane.vue";
+import UpgradablePackagesPane from "./UpgradablePackagesPane.vue";
 
-const PAGE_SIZE = 50;
 const JOB_POLL_INTERVAL_MS = 750;
 
-const client = createDesktopClient();
-const theme = bindModuleTheme(client);
+const { client, feedback, readyPromise } = useHarborDesktop();
+const bootLoading = useAppLoading({ delayMs: 100 });
 
 const ready = ref(false);
 const canRead = ref(false);
 const canManagePermission = ref(false);
+
+const installedRef = ref<InstanceType<typeof InstalledPackagesPane>>();
+const upgradableRef = ref<InstanceType<typeof UpgradablePackagesPane>>();
+const repositoryRef = ref<InstanceType<typeof RepositoryPackagesPane>>();
 const sources = ref<InstanceType<typeof AptSources>>();
+
 const canReadSources = ref(false);
 const canManageSources = ref(false);
 const showSources = computed(() => canReadSources.value && overview.value?.backend === "apt");
@@ -100,10 +91,15 @@ const appliedRepoSearch = ref("");
 const catalog = shallowRef<PackageCatalog>(new Map());
 let initialOverview: Promise<void> | undefined;
 let catalogLoading: Promise<void> | undefined;
-const limitedSearch = ref(false);
+let lastUnavailableBackend = "";
 
 function packageText(name: string) {
   return catalog.value.get(name.replace(/:[a-z0-9-]+$/, ""));
+}
+
+async function awaitCatalog(): Promise<void> {
+  await initialOverview;
+  await catalogLoading;
 }
 
 const overview = ref<DesktopHostPackageOverview>();
@@ -136,16 +132,12 @@ let disposed = false;
 let sudoTicker: number | undefined;
 let stopPermissionWatch: (() => void) | undefined;
 
-const toast = ref<{ id: number; type: "success" | "error"; message: string } | undefined>();
-let toastSeq = 0;
-let toastTimer: number | undefined;
-
 function notify(message: string, kind: "success" | "error" = "success"): void {
-  toast.value = { id: ++toastSeq, type: kind, message };
-  if (toastTimer !== undefined) window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => {
-    toast.value = undefined;
-  }, 4200);
+  if (kind === "error") {
+    void feedback.tip.error(message);
+  } else {
+    void feedback.tip.success(message);
+  }
 }
 
 const hostAgentConnected = computed(() =>
@@ -174,10 +166,49 @@ const effectiveSecurityCount = computed(
   () => overview.value?.securityUpgradableCount ?? upgradableSecurityCount.value,
 );
 
+const navItems = computed<readonly AppNavItem[]>(() => [
+  {
+    id: "installed",
+    label: operationMessage("tabInstalled"),
+    icon: "lucide:package-check",
+    badge: overview.value?.installedCount ?? 0,
+  },
+  {
+    id: "upgradable",
+    label: operationMessage("tabUpgradable"),
+    icon: "lucide:arrow-up-circle",
+    badge: effectiveUpgradableCount.value,
+    title:
+      effectiveSecurityCount.value > 0
+        ? operationMessage("tabUpgradableSecTitle", effectiveSecurityCount.value)
+        : operationMessage("tabUpgradable"),
+  },
+  {
+    id: "repository",
+    label: operationMessage("tabRepository"),
+    icon: "lucide:package-search",
+  },
+  {
+    id: "sources",
+    label: operationMessage("tabSources"),
+    icon: "lucide:file-cog",
+    hidden: !showSources.value,
+  },
+]);
+
+const activeTabModel = computed({
+  get: () => activeTab.value,
+  set: (next: string) => {
+    void selectTab(next as PackageViewTab);
+  },
+});
+
 const searchPlaceholder = computed(() => {
-  if (activeTab.value === "installed") return "搜索已安装软件包名或简介…";
-  if (activeTab.value === "upgradable") return "筛选可更新软件包…";
-  return catalog.value.size ? "搜索包名或中文功能，按回车…" : "搜索软件源，按回车…";
+  if (activeTab.value === "installed") return operationMessage("searchInstalledPlaceholder");
+  if (activeTab.value === "upgradable") return operationMessage("searchUpgradablePlaceholder");
+  return catalog.value.size
+    ? operationMessage("searchRepoCatalogPlaceholder")
+    : operationMessage("searchRepoPlaceholder");
 });
 
 const hasActiveSearch = computed(() => {
@@ -185,140 +216,6 @@ const hasActiveSearch = computed(() => {
   if (activeTab.value === "installed") return Boolean(appliedInstalledSearch.value);
   if (activeTab.value === "upgradable") return Boolean(appliedUpgradableSearch.value);
   return Boolean(appliedRepoSearch.value);
-});
-
-const [InstalledGrid, installedGridApi] = useVbenVxeGrid<DesktopHostInstalledPackageItem>({
-  persistenceKey: "host-packages-installed-grid",
-  permissionResource: "host.package",
-  dataRefreshBlocked: () => jobBusy.value || confirmOpen.value,
-  tableFeatures: {
-    export: false,
-    filter: false,
-    refresh: false,
-    settings: false,
-    views: false,
-  },
-  gridOptions: {
-    columns: installedPackageColumns(),
-    height: "100%",
-    rowConfig: { keyField: "name", isHover: true },
-    showOverflow: "ellipsis",
-    showHeaderOverflow: "ellipsis",
-    toolbarConfig: { enabled: false },
-    pagerConfig: { enabled: true, pageSize: PAGE_SIZE },
-    sortConfig: {
-      remote: true,
-      trigger: "cell",
-      defaultSort: { field: "name", order: "asc" },
-      orders: ["desc", "asc", null],
-    },
-    proxyConfig: {
-      sort: true,
-      ajax: {
-        query: async ({ page, sort, sorts }) => {
-          try {
-            const { sortBy, sortOrder } = resolveInstalledSortQuery({ sort, sorts });
-            const res = await client.hostPackages.installed({
-              search: appliedInstalledSearch.value || undefined,
-              sortBy,
-              sortOrder,
-              page: page?.currentPage ?? 1,
-              pageSize: page?.pageSize ?? PAGE_SIZE,
-            });
-            return { result: res.items, page: { total: res.total } };
-          } catch (error) {
-            notify(formatPackageErrorMessage(error, "加载已安装软件包列表失败"), "error");
-            return { result: [], page: { total: 0 } };
-          }
-        },
-      },
-    },
-  },
-});
-
-const [UpgradableGrid, upgradableGridApi] = useVbenVxeGrid<DesktopHostUpgradablePackageItem>({
-  persistenceKey: "host-packages-upgradable-grid",
-  dataRefreshBlocked: () => jobBusy.value || confirmOpen.value,
-  tableFeatures: {
-    export: false,
-    filter: false,
-    refresh: false,
-    settings: false,
-    views: false,
-  },
-  gridOptions: {
-    columns: upgradablePackageColumns(),
-    height: "100%",
-    rowConfig: { keyField: "name", isHover: true },
-    showOverflow: "ellipsis",
-    showHeaderOverflow: "ellipsis",
-    toolbarConfig: { enabled: false },
-    pagerConfig: { enabled: false },
-    proxyConfig: {
-      response: { list: "result" },
-      ajax: {
-        query: async () => {
-          try {
-            const res = await client.hostPackages.upgradable(
-              appliedUpgradableSearch.value || undefined,
-            );
-            upgradableTotal.value = res.total;
-            upgradableSecurityCount.value = res.securityCount;
-            const ordered = sortUpgradablePackages(res.items);
-            return { result: ordered, page: { total: res.total } };
-          } catch (error) {
-            notify(formatPackageErrorMessage(error, "读取可更新软件包列表失败"), "error");
-            return { result: [], page: { total: 0 } };
-          }
-        },
-      },
-    },
-  },
-});
-
-const [RepositoryGrid, repositoryGridApi] = useVbenVxeGrid<DesktopHostRepositoryPackageItem>({
-  persistenceKey: "host-packages-repository-grid",
-  dataRefreshBlocked: () => jobBusy.value || confirmOpen.value,
-  tableFeatures: {
-    export: false,
-    filter: false,
-    refresh: false,
-    settings: false,
-    views: false,
-  },
-  gridOptions: {
-    columns: repositoryPackageColumns(),
-    height: "100%",
-    rowConfig: { keyField: "name", isHover: true },
-    showOverflow: "ellipsis",
-    showHeaderOverflow: "ellipsis",
-    toolbarConfig: { enabled: false },
-    pagerConfig: { enabled: false },
-    proxyConfig: {
-      response: { list: "result" },
-      ajax: {
-        query: async () => {
-          const query = appliedRepoSearch.value.trim();
-          if (!query) {
-            return { result: [], page: { total: 0 } };
-          }
-          try {
-            if (/\p{Script=Han}/u.test(query)) {
-              await initialOverview;
-              await catalogLoading;
-            }
-            const request = repositoryQuery(query, catalog.value);
-            limitedSearch.value = request.limited;
-            const res = await client.hostPackages.search(request.query, 100);
-            return { result: orderRepositoryItems(res.items, query), page: { total: res.total } };
-          } catch (error) {
-            notify(formatPackageErrorMessage(error, "搜索软件源仓库失败"), "error");
-            return { result: [], page: { total: 0 } };
-          }
-        },
-      },
-    },
-  },
 });
 
 function syncSudoTicker(): void {
@@ -368,7 +265,7 @@ async function changeSource(input: DesktopAptSourceChange) {
   await executePackageMutationWithSudo({
     requestElevation: (reason) => client.sudo.requestElevation(reason),
     onElevated: applySudoStatus,
-    reason: "修改 APT 软件源配置",
+    reason: operationMessage("elevateSourceReason"),
     operation: () => client.hostPackages.changeSource(input),
   });
 }
@@ -379,6 +276,15 @@ async function refreshOverview(): Promise<void> {
     const data = await client.hostPackages.overview();
     if (disposed) return;
     overview.value = data;
+    if (!data.available) {
+      const backendKey = data.backend || "unknown";
+      if (lastUnavailableBackend !== backendKey) {
+        lastUnavailableBackend = backendKey;
+        void feedback.tip.warning(operationMessage("backendUnavailable", backendKey));
+      }
+    } else {
+      lastUnavailableBackend = "";
+    }
     if (data.backend === "apt" && !catalogLoading) {
       catalogLoading = loadCatalog()
         .then((entries) => {
@@ -386,15 +292,14 @@ async function refreshOverview(): Promise<void> {
         })
         .catch(() => {
           catalogLoading = undefined;
-          if (!disposed)
-            notify(operationMessage("dictionaryFailed"), "error");
+          if (!disposed) notify(operationMessage("dictionaryFailed"), "error");
         });
     }
     upgradableTotal.value = data.upgradableCount;
     upgradableSecurityCount.value = data.securityUpgradableCount;
   } catch (error) {
     if (!disposed) {
-      notify(formatPackageErrorMessage(error, "读取软件包管理器概览失败"), "error");
+      notify(formatPackageErrorMessage(error, operationMessage("overviewFailed")), "error");
     }
   } finally {
     overviewBusy.value = false;
@@ -403,15 +308,12 @@ async function refreshOverview(): Promise<void> {
 
 async function reloadActiveGrid(preservePage = false): Promise<void> {
   await nextTick();
-  if (activeTab.value === "installed" && installedGridApi.isMounted) {
-    if (preservePage) await installedGridApi.query();
-    else await installedGridApi.reload();
-  } else if (activeTab.value === "upgradable" && upgradableGridApi.isMounted) {
-    if (preservePage) await upgradableGridApi.query();
-    else await upgradableGridApi.reload();
-  } else if (activeTab.value === "repository" && repositoryGridApi.isMounted) {
-    if (preservePage) await repositoryGridApi.query();
-    else await repositoryGridApi.reload();
+  if (activeTab.value === "installed") {
+    await installedRef.value?.reload(preservePage);
+  } else if (activeTab.value === "upgradable") {
+    await upgradableRef.value?.reload(preservePage);
+  } else if (activeTab.value === "repository") {
+    await repositoryRef.value?.reload(preservePage);
   } else if (activeTab.value === "sources") {
     await sources.value?.refresh();
   }
@@ -424,8 +326,6 @@ async function selectTab(next: PackageViewTab): Promise<void> {
   if (next === "installed") searchDraft.value = appliedInstalledSearch.value;
   else if (next === "upgradable") searchDraft.value = appliedUpgradableSearch.value;
   else searchDraft.value = appliedRepoSearch.value;
-
-  await reloadActiveGrid(false);
 }
 
 async function submitSearch(): Promise<void> {
@@ -435,7 +335,10 @@ async function submitSearch(): Promise<void> {
   } else if (activeTab.value === "upgradable") {
     appliedUpgradableSearch.value = trimmed;
   } else {
+    // A non-empty search mounts the repository grid, which requests its own first page.
+    const alreadyMounted = Boolean(appliedRepoSearch.value);
     appliedRepoSearch.value = trimmed;
+    if (!alreadyMounted || !trimmed) return;
   }
   await reloadActiveGrid(false);
 }
@@ -463,12 +366,12 @@ async function handleManualElevate(): Promise<void> {
   if (sudoBusy.value) return;
   sudoBusy.value = true;
   try {
-    const next = await client.sudo.requestElevation("管理宿主机 Linux 软件包");
+    const next = await client.sudo.requestElevation(operationMessage("elevateManualReason"));
     applySudoStatus(next);
     notify(operationMessage("elevated"));
   } catch (error) {
     if (!isUserCancelledError(error)) {
-      notify(formatPackageErrorMessage(error, "Sudo 提权失败"), "error");
+      notify(formatPackageErrorMessage(error, operationMessage("elevateFailed")), "error");
     }
   } finally {
     sudoBusy.value = false;
@@ -483,7 +386,7 @@ async function handleRevokeSudo(): Promise<void> {
     applySudoStatus(next);
     notify(operationMessage("dropped"));
   } catch (error) {
-    notify(formatPackageErrorMessage(error, "退出 Sudo 提权失败"), "error");
+    notify(formatPackageErrorMessage(error, operationMessage("revokeFailed")), "error");
   } finally {
     sudoBusy.value = false;
   }
@@ -499,7 +402,7 @@ async function fetchPackageDetail(name: string): Promise<void> {
     }
   } catch (error) {
     if (!disposed) {
-      notify(formatPackageErrorMessage(error, `读取软件包 ${name} 详情失败`), "error");
+      notify(formatPackageErrorMessage(error, operationMessage("detailFailed", name)), "error");
     }
   } finally {
     detailLoading.value = false;
@@ -559,16 +462,12 @@ function clearJobPollTimer(): void {
 async function onJobFinished(finalJob: DesktopHostPackageJob): Promise<void> {
   clearJobPollTimer();
   const meta = getPackageJobActionMeta(finalJob.action);
+  const codeSuffix =
+    finalJob.exitCode !== null ? operationMessage("exitCodeSuffix", finalJob.exitCode) : "";
   if (finalJob.status === "succeeded") {
-    notify(
-      `${meta.label}已完成${finalJob.exitCode !== null ? ` (退出码 ${finalJob.exitCode})` : ""}`,
-    );
+    notify(operationMessage("jobSucceeded", meta.label, codeSuffix));
   } else {
-    notify(
-      finalJob.errorMessage ||
-        `${meta.label}执行失败${finalJob.exitCode !== null ? ` (退出码 ${finalJob.exitCode})` : ""}`,
-      "error",
-    );
+    notify(finalJob.errorMessage || operationMessage("jobFailed", meta.label, codeSuffix), "error");
   }
   await Promise.all([refreshOverview(), reloadActiveGrid(true)]);
   if (detailOpen.value && detailPackageName.value) {
@@ -608,7 +507,7 @@ async function pollPackageJob(jobId: string): Promise<void> {
       scheduleNextJobPoll(jobId);
     } else {
       clearJobPollTimer();
-      notify(formatPackageErrorMessage(error, "轮询软件包作业流式输出中断"), "error");
+      notify(formatPackageErrorMessage(error, operationMessage("jobPollFailed")), "error");
     }
   }
 }
@@ -625,7 +524,7 @@ async function startPackageJob(
     const started = await executePackageMutationWithSudo({
       requestElevation: (reason) => client.sudo.requestElevation(reason),
       onElevated: applySudoStatus,
-      reason: `执行软件包事务：${meta.label}${pkgSuffix}`,
+      reason: operationMessage("startJobReason", meta.label, pkgSuffix),
       operation: () => client.hostPackages.startJob(input),
     });
     if (disposed) return;
@@ -648,7 +547,10 @@ async function startPackageJob(
     }
   } catch (error) {
     if (!isUserCancelledError(error)) {
-      notify(formatPackageErrorMessage(error, `启动「${meta.label}」失败`), "error");
+      notify(
+        formatPackageErrorMessage(error, operationMessage("startJobFailed", meta.label)),
+        "error",
+      );
     }
   } finally {
     jobStarting.value = false;
@@ -676,24 +578,27 @@ function closeTerminalDrawer(): void {
 }
 
 onMounted(async () => {
+  const release = bootLoading.start(operationMessage("connecting"));
   stopPermissionWatch = client.on("permissions-changed", () => {
     void refreshPermissions();
   });
   try {
-    const context = await client.ready();
+    await readyPromise;
     if (disposed) return;
-    theme.initialize(context);
     await Promise.all([refreshPermissions(), refreshSudoStatus()]);
     if (disposed) return;
     ready.value = true;
     if (canRead.value) {
       initialOverview = refreshOverview();
-      await Promise.all([initialOverview, reloadActiveGrid(false)]);
+      await initialOverview;
     }
   } catch (error) {
     if (!disposed) {
-      notify(formatPackageErrorMessage(error, "连接桌面宿主失败"), "error");
+      ready.value = true;
+      notify(formatPackageErrorMessage(error, operationMessage("connectFailed")), "error");
     }
+  } finally {
+    release();
   }
 });
 
@@ -702,406 +607,232 @@ onBeforeUnmount(() => {
   stopPermissionWatch?.();
   clearJobPollTimer();
   if (sudoTicker !== undefined) window.clearInterval(sudoTicker);
-  if (toastTimer !== undefined) window.clearTimeout(toastTimer);
-  theme.stop();
-  client.destroy();
 });
 </script>
 
 <template>
   <main class="host-packages-app" data-testid="host-packages-app">
-    <FeedbackToast :notice="toast" @dismiss="toast = undefined" />
-
     <template v-if="ready && canRead">
-      <aside
-        class="hp-nav-rail"
-        :class="{ collapsed: navCollapsed }"
-        aria-label="Harbor Apt 功能导航"
-        data-testid="host-packages-nav-rail"
-      >
-        <nav
-          class="hp-nav-list"
-          role="tablist"
-          aria-orientation="vertical"
-          aria-label="Harbor Apt 视图切换"
+      <div class="hp-layout-shell">
+        <AppSidebarLayout
+          v-model="activeTabModel"
+          v-model:collapsed="navCollapsed"
+          :items="navItems"
+          :content-padding="false"
+          :loading="bootLoading.visible.value"
+          :loading-text="operationMessage('connecting')"
+          persistence-key="host-packages.sidebar"
         >
-          <button
-            type="button"
-            role="tab"
-            class="hp-nav-item"
-            :class="{ active: activeTab === 'installed' }"
-            :aria-selected="activeTab === 'installed'"
-            aria-description="已安装"
-            data-testid="host-packages-tab-installed"
-            @click="selectTab('installed')"
-          >
-            <span class="hp-nav-indicator" aria-hidden="true" />
-            <PackageCheck :size="16" aria-hidden="true" />
-            <span v-if="!navCollapsed" class="hp-nav-label">已安装</span>
-            <strong v-if="!navCollapsed" class="hp-pill-count hp-num">
-              {{ overview?.installedCount ?? 0 }}
-            </strong>
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            class="hp-nav-item"
-            :class="{ active: activeTab === 'upgradable' }"
-            :data-tone="
-              effectiveSecurityCount > 0
-                ? 'danger'
-                : effectiveUpgradableCount > 0
-                  ? 'warning'
-                  : undefined
-            "
-            :aria-selected="activeTab === 'upgradable'"
-            :aria-description="
-              effectiveSecurityCount > 0 ? `可更新（含安全 ${effectiveSecurityCount}）` : '可更新'
-            "
-            data-testid="host-packages-tab-upgradable"
-            @click="selectTab('upgradable')"
-          >
-            <span class="hp-nav-indicator" aria-hidden="true" />
-            <ArrowUpCircle :size="16" aria-hidden="true" />
-            <span v-if="!navCollapsed" class="hp-nav-label">可更新</span>
-            <strong v-if="!navCollapsed" class="hp-pill-count hp-num">
-              {{ effectiveUpgradableCount }}
-            </strong>
-          </button>
-          <div v-if="!navCollapsed && effectiveSecurityCount > 0" class="hp-sec-note hp-num">
-            含安全更新 {{ effectiveSecurityCount }} 项
-          </div>
-
-          <button
-            type="button"
-            role="tab"
-            class="hp-nav-item"
-            :class="{ active: activeTab === 'repository' }"
-            :aria-selected="activeTab === 'repository'"
-            aria-description="软件源搜索"
-            data-testid="host-packages-tab-repository"
-            @click="selectTab('repository')"
-          >
-            <span class="hp-nav-indicator" aria-hidden="true" />
-            <PackageSearch :size="16" aria-hidden="true" />
-            <span v-if="!navCollapsed" class="hp-nav-label">软件源搜索</span>
-          </button>
-
-          <button
-            v-if="showSources"
-            type="button"
-            role="tab"
-            class="hp-nav-item"
-            :class="{ active: activeTab === 'sources' }"
-            :aria-selected="activeTab === 'sources'"
-            aria-description="源管理"
-            data-testid="host-packages-tab-sources"
-            @click="selectTab('sources')"
-          >
-            <span class="hp-nav-indicator" aria-hidden="true" />
-            <FileCog :size="16" aria-hidden="true" />
-            <span v-if="!navCollapsed" class="hp-nav-label">源管理</span>
-          </button>
-        </nav>
-
-        <div class="hp-nav-footer">
-          <div class="hp-agent-status-row" :data-connected="hostAgentConnected">
-            <ServerCog :size="14" aria-hidden="true" />
-            <span v-if="!navCollapsed" class="hp-truncate">
-              {{ hostAgentConnected ? "HostAgent 已连接" : "开发降级只读" }}
-            </span>
-          </div>
-          <button
-            type="button"
-            class="hp-rail-toggle"
-            :aria-label="navCollapsed ? '展开左侧导航栏' : '收起左侧导航栏'"
-            :aria-expanded="!navCollapsed"
-            @click="navCollapsed = !navCollapsed"
-          >
-            <PanelLeftOpen v-if="navCollapsed" :size="16" aria-hidden="true" />
-            <PanelLeftClose v-else :size="16" aria-hidden="true" />
-            <span v-if="!navCollapsed">收起导航</span>
-          </button>
-        </div>
-      </aside>
-
-      <div class="hp-main-stage">
-        <header class="hp-command-bar">
-          <button
-            v-if="activeTab === 'sources' && sourceManagementAllowed"
-            type="button"
-            class="button primary"
-            :disabled="sourceWriteBlocked"
-            @click="sources?.add()"
-          >
-            <Plus :size="14" />
-            添加软件源
-          </button>
-          <form
-            v-if="activeTab !== 'sources'"
-            class="hp-search-form"
-            role="search"
-            @submit.prevent="submitSearch"
-          >
-            <button type="submit" class="hp-clear-btn" aria-label="提交搜索">
-              <Search :size="14" aria-hidden="true" />
-            </button>
-            <input
-              v-model="searchDraft"
-              type="search"
-              :placeholder="searchPlaceholder"
-              aria-label="搜索 Linux 软件包"
-              data-testid="host-packages-search"
-            />
-            <button
-              v-if="hasActiveSearch"
-              type="button"
-              class="hp-clear-btn"
-              aria-label="清空搜索"
-              @click="clearSearch"
-            >
-              <X :size="14" />
-            </button>
-          </form>
-
-          <div class="hp-command-right">
-            <span v-if="overview" class="hp-overview-chip hp-num">
-              <HardDrive :size="14" />
-              <span>
-                {{ formatBackendLabel(overview.backend) }} ·
-                {{ formatBytes(overview.installedSizeBytes) }}
-              </span>
-            </span>
-
-            <span v-if="overview?.rebootRequired" class="hp-reboot-badge">
-              <AlertTriangle :size="14" />
-              <span>待重启生效</span>
-            </span>
-
-            <div v-if="isSudoElevated" class="hp-sudo-group elevated">
-              <span class="hp-sudo-badge elevated hp-num">
-                <ShieldCheck :size="14" />
-                Sudo 已提权 ({{ sudoCountdownLabel }})
-              </span>
-              <button
-                type="button"
-                class="hp-sudo-revoke"
-                :disabled="sudoBusy"
-                @click="handleRevokeSudo"
-              >
-                退出提权
-              </button>
+          <template #sidebar-footer="{ collapsed }">
+            <div v-if="!collapsed && effectiveSecurityCount > 0" class="hp-sec-note hp-num">
+              {{ operationMessage("secUpdatesNote", effectiveSecurityCount) }}
             </div>
-            <button
-              v-else-if="allowSudo"
-              type="button"
-              class="button"
-              :disabled="sudoBusy"
-              data-testid="host-packages-sudo-elevate"
-              @click="handleManualElevate"
+            <div
+              class="hp-agent-status-row"
+              :class="{ 'is-collapsed': collapsed }"
+              :data-connected="hostAgentConnected"
+              :title="
+                hostAgentConnected
+                  ? operationMessage('agentConnected')
+                  : operationMessage('agentReadonly')
+              "
             >
-              <Shield :size="14" />
-              Sudo 提权
-            </button>
-            <span v-else class="hp-sudo-badge readonly">
-              <ShieldAlert :size="14" />
-              只读模式
-            </span>
+              <ServerCog :size="14" aria-hidden="true" />
+              <span v-if="!collapsed" class="hp-truncate">
+                {{
+                  hostAgentConnected
+                    ? operationMessage("agentConnected")
+                    : operationMessage("agentReadonly")
+                }}
+              </span>
+            </div>
+          </template>
 
+          <template #toolbar>
             <button
-              v-if="canManagePermission"
-              type="button"
-              class="button"
-              :disabled="jobBusy || !allowSudo || overview?.available === false"
-              aria-description="执行 apt-get update 刷新宿主机本地软件源索引缓存"
-              data-testid="host-packages-apt-update"
-              @click="handleAptUpdate"
-            >
-              <RotateCw
-                :size="14"
-                :class="{ 'hp-spin': jobBusy && activeJob?.action === 'update' }"
-              />
-              刷新软件源
-            </button>
-
-            <button
-              v-if="activeTab === 'upgradable' && canManagePermission"
+              v-if="activeTab === 'sources' && sourceManagementAllowed"
               type="button"
               class="button primary"
-              :disabled="
-                jobBusy ||
-                !allowSudo ||
-                effectiveUpgradableCount <= 0 ||
-                overview?.available === false
-              "
-              data-testid="host-packages-upgrade-all"
-              @click="promptUpgradeAll"
+              :disabled="sourceWriteBlocked"
+              @click="sources?.add()"
             >
-              <ArrowUpCircle :size="14" />
-              一键升级全部 ({{ effectiveUpgradableCount }})
+              <Plus :size="14" />
+              {{ operationMessage("addSourceBtn") }}
             </button>
-
-            <button
-              v-if="activeJob"
-              type="button"
-              class="button"
-              :class="{ 'hp-active-tool': terminalExpanded }"
-              aria-description="切换底部流式任务终端面板"
-              @click="terminalExpanded = !terminalExpanded"
+            <form
+              v-if="activeTab !== 'sources'"
+              class="hp-search-form"
+              role="search"
+              @submit.prevent="submitSearch"
             >
-              <Terminal :size="14" />
-              <span>{{ classifyPackageJobStatus(activeJob.status).label }}</span>
-            </button>
+              <button
+                type="submit"
+                class="hp-clear-btn"
+                :aria-label="operationMessage('submitSearchAria')"
+              >
+                <Search :size="14" aria-hidden="true" />
+              </button>
+              <input
+                v-model="searchDraft"
+                type="search"
+                :placeholder="searchPlaceholder"
+                :aria-label="operationMessage('searchAria')"
+                data-testid="host-packages-search"
+              />
+              <button
+                v-if="hasActiveSearch"
+                type="button"
+                class="hp-clear-btn"
+                :aria-label="operationMessage('clearSearchAria')"
+                @click="clearSearch"
+              >
+                <X :size="14" />
+              </button>
+            </form>
 
-            <button
-              type="button"
-              class="button"
-              :disabled="overviewBusy"
-              data-testid="host-packages-refresh"
-              @click="refreshAll"
-            >
-              <RefreshCw :size="14" :class="{ 'hp-spin': overviewBusy }" />
-              刷新
-            </button>
-          </div>
-        </header>
+            <div class="hp-command-right">
+              <span v-if="overview" class="hp-overview-chip hp-num">
+                <HardDrive :size="14" />
+                <span>
+                  {{ formatBackendLabel(overview.backend) }} ·
+                  {{ formatBytes(overview.installedSizeBytes) }}
+                </span>
+              </span>
 
-        <div v-if="overview && !overview.available" class="hp-notice-strip warning" role="status">
-          <AlertTriangle :size="14" />
-          <span>
-            当前宿主机未检测到受支持的包管理器后端（{{
-              overview.backend || "unknown"
-            }}），仅展示只读状态。
-          </span>
-        </div>
+              <span v-if="overview?.rebootRequired" class="hp-reboot-badge">
+                <AlertTriangle :size="14" />
+                <span>{{ operationMessage("rebootRequiredBadge") }}</span>
+              </span>
 
-        <section class="hp-workspace">
-          <div v-if="activeTab === 'installed'" class="hp-grid-wrap" aria-label="已安装软件包列表">
-            <InstalledGrid>
-              <template #name="{ row }">
-                <PackageName
-                  :name="row.name"
-                  :text="packageText(row.name)"
-                  @open="openDetailDrawer"
+              <div v-if="isSudoElevated" class="hp-sudo-group elevated">
+                <span class="hp-sudo-badge elevated hp-num">
+                  <ShieldCheck :size="14" />
+                  {{ operationMessage("sudoElevatedBadge", sudoCountdownLabel) }}
+                </span>
+                <button
+                  type="button"
+                  class="hp-sudo-revoke"
+                  :disabled="sudoBusy"
+                  @click="handleRevokeSudo"
                 >
-                  <span v-if="row.protected" class="hp-mini-tag warning"> 核心保护 </span>
-                </PackageName>
-              </template>
+                  {{ operationMessage("revokeSudoBtn") }}
+                </button>
+              </div>
+              <button
+                v-else-if="allowSudo"
+                type="button"
+                class="button"
+                :disabled="sudoBusy"
+                data-testid="host-packages-sudo-elevate"
+                @click="handleManualElevate"
+              >
+                <Shield :size="14" />
+                {{ operationMessage("elevateSudoBtn") }}
+              </button>
+              <span v-else class="hp-sudo-badge readonly">
+                <ShieldAlert :size="14" />
+                {{ operationMessage("readonlyBadge") }}
+              </span>
 
-              <template #version="{ row }">
-                <span class="hp-mono hp-num">{{ row.version || "—" }}</span>
-              </template>
-
-              <template #size="{ row }">
-                <span class="hp-num">{{ formatBytes(row.installedSizeBytes) }}</span>
-              </template>
-
-              <template #arch="{ row }">
-                <span class="hp-mono hp-muted">{{ row.architecture || "—" }}</span>
-              </template>
-
-              <template #status="{ row }">
-                <span class="hp-status-pill" :data-tone="classifyInstalledStatus(row.status).tone">
-                  {{ classifyInstalledStatus(row.status).label }}
-                </span>
-              </template>
-
-              <template #summary="{ row }">
-                <PackageSummary :text="packageText(row.name)" :summary="row.summary" />
-              </template>
-
-              <template #actions="{ row }">
-                <div class="table-row-actions">
-                  <button
-                    type="button"
-                    class="table-row-action"
-                    @click="openDetailDrawer(row.name)"
-                  >
-                    详情
-                  </button>
-                  <button
-                    v-if="canManagePermission"
-                    type="button"
-                    class="table-row-action"
-                    data-danger="true"
-                    :disabled="row.protected || !allowSudo || jobBusy"
-                    :aria-description="
-                      row.protected
-                        ? '核心系统生存保护包禁止卸载'
-                        : !allowSudo
-                          ? '当前账号无 Sudo 权限'
-                          : '卸载此软件包'
-                    "
-                    @click="promptRemovePackage(row)"
-                  >
-                    {{ row.protected ? "受保护" : "卸载" }}
-                  </button>
-                </div>
-              </template>
-            </InstalledGrid>
-          </div>
-
-          <div
-            v-else-if="activeTab === 'upgradable'"
-            class="hp-grid-wrap"
-            aria-label="可更新软件包列表"
-          >
-            <UpgradableGrid>
-              <template #name="{ row }">
-                <PackageName
-                  :name="row.name"
-                  :text="packageText(row.name)"
-                  @open="openDetailDrawer"
+              <button
+                v-if="canManagePermission"
+                type="button"
+                class="button"
+                :disabled="jobBusy || !allowSudo || overview?.available === false"
+                data-testid="host-packages-apt-update"
+                @click="handleAptUpdate"
+              >
+                <RotateCw
+                  :size="14"
+                  :class="{ 'hp-spin': jobBusy && activeJob?.action === 'update' }"
                 />
-              </template>
+                {{ operationMessage("aptUpdateBtn") }}
+              </button>
 
-              <template #security="{ row }">
-                <span class="hp-status-pill" :data-tone="row.isSecurity ? 'danger' : 'info'">
-                  {{ row.isSecurity ? "安全更新" : "常规更新" }}
-                </span>
-              </template>
+              <button
+                v-if="activeTab === 'upgradable' && canManagePermission"
+                type="button"
+                class="button primary"
+                :disabled="
+                  jobBusy ||
+                  !allowSudo ||
+                  effectiveUpgradableCount <= 0 ||
+                  overview?.available === false
+                "
+                data-testid="host-packages-upgrade-all"
+                @click="promptUpgradeAll"
+              >
+                <ArrowUpCircle :size="14" />
+                {{ operationMessage("upgradeAllBtn", effectiveUpgradableCount) }}
+              </button>
 
-              <template #currentVersion="{ row }">
-                <span class="hp-mono hp-num hp-muted">{{ row.currentVersion || "—" }}</span>
-              </template>
+              <button
+                v-if="activeJob"
+                type="button"
+                class="button"
+                :class="{ 'hp-active-tool': terminalExpanded }"
+                @click="terminalExpanded = !terminalExpanded"
+              >
+                <Terminal :size="14" />
+                <span>{{ classifyPackageJobStatus(activeJob.status).label }}</span>
+              </button>
 
-              <template #candidateVersion="{ row }">
-                <span class="hp-mono hp-num hp-candidate-ver">{{
-                  row.candidateVersion || "—"
-                }}</span>
-              </template>
+              <button
+                type="button"
+                class="button"
+                :disabled="overviewBusy"
+                data-testid="host-packages-refresh"
+                @click="refreshAll"
+              >
+                <RefreshCw :size="14" :class="{ 'hp-spin': overviewBusy }" />
+                {{ operationMessage("refreshBtn") }}
+              </button>
+            </div>
+          </template>
 
-              <template #arch="{ row }">
-                <span class="hp-mono hp-muted">{{ row.architecture || "—" }}</span>
-              </template>
+          <InstalledPackagesPane
+            v-if="activeTab === 'installed'"
+            ref="installedRef"
+            :host-packages="client.hostPackages"
+            :search="appliedInstalledSearch"
+            :job-busy="jobBusy"
+            :confirm-open="confirmOpen"
+            :can-manage="canManagePermission"
+            :allow-sudo="allowSudo"
+            :package-text="packageText"
+            @open-detail="openDetailDrawer"
+            @remove-package="promptRemovePackage"
+            @load-error="
+              notify(
+                formatPackageErrorMessage($event, operationMessage('installedLoadFailed')),
+                'error',
+              )
+            "
+          />
 
-              <template #repository="{ row }">
-                <span class="hp-mono hp-muted">{{ row.repository || "—" }}</span>
-              </template>
-
-              <template #actions="{ row }">
-                <div class="table-row-actions">
-                  <button
-                    v-if="canManagePermission"
-                    type="button"
-                    class="table-row-action"
-                    :disabled="!allowSudo || jobBusy"
-                    @click="handleUpgradeSinglePackage(row.name)"
-                  >
-                    升级
-                  </button>
-                  <button
-                    type="button"
-                    class="table-row-action"
-                    @click="openDetailDrawer(row.name)"
-                  >
-                    详情
-                  </button>
-                </div>
-              </template>
-            </UpgradableGrid>
-          </div>
+          <UpgradablePackagesPane
+            v-else-if="activeTab === 'upgradable'"
+            ref="upgradableRef"
+            :host-packages="client.hostPackages"
+            :search="appliedUpgradableSearch"
+            :job-busy="jobBusy"
+            :confirm-open="confirmOpen"
+            :can-manage="canManagePermission"
+            :allow-sudo="allowSudo"
+            :package-text="packageText"
+            @counts="
+              upgradableTotal = $event.total;
+              upgradableSecurityCount = $event.securityCount;
+            "
+            @open-detail="openDetailDrawer"
+            @upgrade-package="handleUpgradeSinglePackage"
+            @load-error="
+              notify(
+                formatPackageErrorMessage($event, operationMessage('upgradableLoadFailed')),
+                'error',
+              )
+            "
+          />
 
           <AptSources
             v-else-if="activeTab === 'sources' && showSources"
@@ -1113,102 +844,52 @@ onBeforeUnmount(() => {
             @notify="notify"
           />
 
-          <div v-else class="hp-grid-wrap" aria-label="软件源仓库检索结果">
-            <div v-if="!appliedRepoSearch" class="hp-repo-guide">
-              <div class="hp-guide-icon">
-                <Database :size="24" />
-              </div>
-              <h2>检索宿主机软件源索引缓存</h2>
-              <p>
-                输入包名（例如 <code class="hp-inline-code">nginx</code>）或功能关键词，按回车搜索。
-                <span v-if="catalog.size">也可以试试“反向代理”或“文本编辑器”。</span>
-                搜索结果来自宿主机的软件源。
-              </p>
-              <div class="hp-guide-actions">
-                <button
-                  v-if="canManagePermission"
-                  type="button"
-                  class="button primary"
-                  :disabled="jobBusy || !allowSudo || overview?.available === false"
-                  @click="handleAptUpdate"
-                >
-                  <RotateCw :size="14" />
-                  刷新软件源索引 (apt update)
-                </button>
-              </div>
-            </div>
-
-            <div v-if="appliedRepoSearch && limitedSearch" class="hp-notice-strip" role="status">
-              中文匹配较多，仅查询最相关的候选包。可输入更具体的关键词或完整包名。
-            </div>
-            <RepositoryGrid v-if="appliedRepoSearch">
-              <template #name="{ row }">
-                <PackageName
-                  :name="row.name"
-                  :text="packageText(row.name)"
-                  @open="openDetailDrawer"
-                />
-              </template>
-
-              <template #installed="{ row }">
-                <span class="hp-status-pill" :data-tone="row.installed ? 'success' : 'neutral'">
-                  {{ row.installed ? "已安装" : "未安装" }}
-                </span>
-              </template>
-
-              <template #version="{ row }">
-                <span class="hp-mono hp-num">
-                  {{ row.installedVersion || row.version || "—" }}
-                </span>
-              </template>
-
-              <template #summary="{ row }">
-                <PackageSummary :text="packageText(row.name)" :summary="row.summary" />
-              </template>
-
-              <template #actions="{ row }">
-                <div class="table-row-actions">
-                  <template v-if="canManagePermission">
-                    <button
-                      v-if="!row.installed"
-                      type="button"
-                      class="table-row-action"
-                      :disabled="!allowSudo || jobBusy"
-                      @click="handleInstallPackage(row.name)"
-                    >
-                      安装
-                    </button>
-                    <button v-else type="button" class="table-row-action" disabled>已安装</button>
-                  </template>
-                  <button
-                    type="button"
-                    class="table-row-action"
-                    @click="openDetailDrawer(row.name)"
-                  >
-                    详情
-                  </button>
-                </div>
-              </template>
-            </RepositoryGrid>
-          </div>
-
-          <HostPackageTerminalDrawer
-            :job="activeJob"
-            :logs="jobLogs"
-            :expanded="terminalExpanded"
-            @update:expanded="terminalExpanded = $event"
-            @close="closeTerminalDrawer"
+          <RepositoryPackagesPane
+            v-else
+            ref="repositoryRef"
+            :host-packages="client.hostPackages"
+            :search="appliedRepoSearch"
+            :catalog="catalog"
+            :await-catalog="awaitCatalog"
+            :job-busy="jobBusy"
+            :confirm-open="confirmOpen"
+            :can-manage="canManagePermission"
+            :allow-sudo="allowSudo"
+            :backend-available="overview?.available !== false"
+            :package-text="packageText"
+            @open-detail="openDetailDrawer"
+            @install-package="handleInstallPackage"
+            @apt-update="handleAptUpdate"
+            @limited-search="void feedback.tip.info(operationMessage('limitedRepoSearch'))"
+            @load-error="
+              notify(
+                formatPackageErrorMessage($event, operationMessage('repoSearchFailed')),
+                'error',
+              )
+            "
           />
-        </section>
+        </AppSidebarLayout>
       </div>
+
+      <HostPackageTerminalDrawer
+        :job="activeJob"
+        :logs="jobLogs"
+        :expanded="terminalExpanded"
+        :feedback="feedback"
+        @update:expanded="terminalExpanded = $event"
+        @close="closeTerminalDrawer"
+      />
     </template>
 
-    <section v-else class="hp-empty-state" role="status">
-      <PackageCheck :size="24" />
-      <span>
-        {{ ready ? "当前账号没有宿主机软件包查看权限 (host.package/read)" : "正在连接工作台…" }}
-      </span>
+    <section v-else-if="ready" class="hp-empty-state" role="status">
+      <EmptyState icon="lucide:package-check" :title="operationMessage('readDenied')" />
     </section>
+
+    <AppLoadingOverlay
+      v-if="!ready || !canRead"
+      :visible="bootLoading.visible.value"
+      :text="operationMessage('connecting')"
+    />
 
     <HostPackageConfirmModal
       :open="confirmOpen"

@@ -1,6 +1,4 @@
 using System.Collections.Concurrent;
-using System.Security.Cryptography;
-using System.Text;
 
 namespace Harbor.Agent.Server;
 
@@ -183,9 +181,7 @@ internal sealed partial class Agent
     {
         var id = RequestId(input.Need("requestId"));
         input["requestId"] = id;
-        var digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Encode(
-            new JsonObject(input.OrderBy(k => k.Key, StringComparer.Ordinal)
-                .Select(k => KeyValuePair.Create(k.Key, k.Value?.DeepClone())))))));
+        var digest = HarborMcpCanonicalizer.ComputeArgumentDigest(input);
         var existing = db.Atomic(() =>
         {
             if (db.Find(owner, "operation", id) is { } row)

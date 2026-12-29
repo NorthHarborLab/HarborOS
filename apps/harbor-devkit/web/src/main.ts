@@ -1,4 +1,4 @@
-import "@harbor/desktop-sdk/ui/theme.css";
+import "@harbor/desktop-sdk/theme.css";
 import { createApp } from "vue";
 import App from "./App.vue";
 

@@ -3,7 +3,7 @@ import { ref, onBeforeUnmount } from "vue";
 import { Upload } from "lucide-vue-next";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
-import { request, client, useLibrary } from "./library";
+import { feedback, request, client, useLibrary } from "./library";
 import { originalLimit } from "./sources";
 
 const emit = defineEmits<{ changed: [] }>();
@@ -33,6 +33,12 @@ async function inspect(purge = false) {
     if (purge) position.value = 0;
   } catch {
     error.value = true;
+    void feedback.tip.error(
+      t(
+        "未完成。请核对格式和大小，选择尚不存在的目标，或检查可用空间及授权。",
+        "Check file type, size, free space and permissions. Choose a new destination.",
+      ),
+    );
   }
 }
 async function skip() {
@@ -129,6 +135,12 @@ async function run() {
     }
   } catch {
     error.value = true;
+    void feedback.tip.error(
+      t(
+        "未完成。请核对格式和大小，选择尚不存在的目标，或检查可用空间及授权。",
+        "Check file type, size, free space and permissions. Choose a new destination.",
+      ),
+    );
   } finally {
     busy.value = false;
     if (alive) void inspect();
@@ -210,18 +222,10 @@ async function run() {
           <b>{{ pending[0].name }}</b>
           <progress :value="position" :max="pending[0].size"></progress>
         </template>
-        <span role="status"
+        <small
           >{{ t("已校验", "Verified") }} {{ done }} · {{ t("跳过", "Skipped") }} {{ skipped }} ·
-          {{ t("待处理", "Remaining") }} {{ pending.length }}</span
+          {{ t("待处理", "Remaining") }} {{ pending.length }}</small
         >
-        <p role="alert" class="danger" v-if="error">
-          {{
-            t(
-              "未完成。请核对格式和大小，选择尚不存在的目标，或检查可用空间及授权。",
-              "Check file type, size, free space and permissions. Choose a new destination.",
-            )
-          }}
-        </p>
         <footer>
           <button
             type="button"

@@ -2,6 +2,7 @@
 import type { DesktopAiTokenInputTier } from "@harbor/desktop-sdk";
 import { Plus, Trash2 } from "lucide-vue-next";
 import { normalizePositiveInteger, normalizeTokenPrice } from "../definitions/settingsRules";
+import { t } from "../i18n";
 
 const props = defineProps<{
   disabled?: boolean;
@@ -54,8 +55,8 @@ function removeTier(index: number): void {
   <section class="tier-pricing-editor" aria-labelledby="tier-pricing-title">
     <div class="schedule-pricing-heading">
       <div>
-        <strong id="tier-pricing-title">输入长度阶梯</strong>
-        <p>按实际输入 Tokens 命中包含上界的首个阶梯；超过最后上界时费用标记为未知</p>
+        <strong id="tier-pricing-title">{{ t("inputTierTitle") }}</strong>
+        <p>{{ t("inputTierDesc") }}</p>
       </div>
       <button
         class="button"
@@ -64,7 +65,7 @@ function removeTier(index: number): void {
         :disabled="disabled || items.length >= 32"
         @click="addTier"
       >
-        <Plus :size="15" />添加阶梯
+        <Plus :size="14" />{{ t("addTier") }}
       </button>
     </div>
 
@@ -76,28 +77,28 @@ function removeTier(index: number): void {
         data-testid="token-input-tier"
       >
         <header>
-          <strong>阶梯 {{ index + 1 }}</strong>
+          <strong>{{ t("tierHeading", { index: index + 1 }) }}</strong>
           <button
             class="icon-button danger-icon"
             type="button"
             data-testid="remove-token-input-tier"
             :disabled="disabled"
-            :aria-label="`删除输入长度阶梯 ${index + 1}`"
+            :aria-label="t('removeTierAria', { index: index + 1 })"
             @click="removeTier(index)"
           >
-            <Trash2 :size="15" />
+            <Trash2 :size="14" />
           </button>
         </header>
         <div class="tier-pricing-grid">
           <label class="field tier-upper-bound">
-            <span>输入 Token 上界（包含）</span>
+            <span>{{ t("fieldTierMaxInputTokens") }}</span>
             <input
               :value="tier.maxInputTokens"
               :disabled="disabled"
               data-testid="token-input-tier-max"
               inputmode="numeric"
               maxlength="19"
-              placeholder="例如 32000"
+              :placeholder="t('tierMaxPlaceholder')"
               @input="patchTier(index, 'maxInputTokens', ($event.target as HTMLInputElement).value)"
               @blur="
                 patchTier(
@@ -109,7 +110,7 @@ function removeTier(index: number): void {
             />
           </label>
           <label class="field">
-            <span>缓存命中输入价（每百万 Tokens）</span>
+            <span>{{ t("fieldCacheHitPrice") }}</span>
             <input
               :value="tier.prices.inputCacheHitPerMillion"
               :disabled="disabled"
@@ -133,7 +134,7 @@ function removeTier(index: number): void {
             />
           </label>
           <label class="field">
-            <span>缓存未命中输入价（每百万 Tokens）</span>
+            <span>{{ t("fieldCacheMissPrice") }}</span>
             <input
               :value="tier.prices.inputCacheMissPerMillion"
               :disabled="disabled"
@@ -157,7 +158,7 @@ function removeTier(index: number): void {
             />
           </label>
           <label class="field">
-            <span>输出价（每百万 Tokens）</span>
+            <span>{{ t("fieldOutputPrice") }}</span>
             <input
               :value="tier.prices.outputPerMillion"
               :disabled="disabled"
@@ -180,8 +181,8 @@ function removeTier(index: number): void {
       </section>
     </div>
     <div v-else class="schedule-empty">
-      <strong>尚未配置输入长度阶梯</strong>
-      <span>至少添加一条阶梯后才能保存</span>
+      <strong>{{ t("noInputTiersTitle") }}</strong>
+      <span>{{ t("noInputTiersDesc") }}</span>
     </div>
   </section>
 </template>

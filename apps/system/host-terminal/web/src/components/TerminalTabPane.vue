@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import type { DesktopTerminalTicket } from "@harbor/desktop-sdk";
+import { useAppFeedback, type DesktopTerminalTicket } from "@harbor/desktop-sdk";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { Fingerprint, RotateCw, ShieldAlert, Unplug, X } from "lucide-vue-next";
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { client } from "../api";
 import {
   DEFAULT_TERMINAL_COLS,
   DEFAULT_TERMINAL_ROWS,
@@ -21,6 +22,7 @@ import {
 } from "../definitions/terminalProtocol";
 import { getTerminalTheme, TERMINAL_FONT_FAMILY } from "../definitions/terminalTheme";
 import type { ResolvedThemeMode, TerminalTabDescriptor } from "../definitions/types";
+import { operationMessage } from "../operationMessages";
 
 const props = defineProps<{
   tab: TerminalTabDescriptor;
@@ -46,6 +48,8 @@ const emit = defineEmits<{
   ];
   "fingerprint-verified": [remoteHostId: string];
 }>();
+
+const feedback = useAppFeedback(client);
 
 const viewportRef = ref<HTMLElement>();
 const machineState = ref<TerminalSessionMachineState>(
@@ -160,15 +164,19 @@ async function connectSession(): Promise<void> {
   } catch (error) {
     if (expectedGeneration !== connectGeneration) return;
     const cancelled = isUserCancelledError(error);
+    const message = cancelled
+      ? operationMessage("sudoCancelledError")
+      : formatTerminalError(error, operationMessage("ticketIssueFailed"));
     machineState.value = {
       ...machineState.value,
       status: "error",
       errorCode: cancelled ? "USER_CANCELLED" : "ticket_issue_failed",
-      errorMessage: cancelled
-        ? "已取消短时 Sudo 提权确认，特权终端未开启"
-        : formatTerminalError(error, "签发一次性终端 WebSocket 票据失败"),
+      errorMessage: message,
     };
     syncStateToParent();
+    if (!cancelled) {
+      void feedback.notifyError(error, operationMessage("ticketIssueFailed"));
+    }
     return;
   }
 
@@ -178,13 +186,15 @@ async function connectSession(): Promise<void> {
   try {
     socket = new WebSocket(ticket.wsUrl);
   } catch (error) {
+    const message = formatTerminalError(error, operationMessage("wsInitFailed"));
     machineState.value = {
       ...machineState.value,
       status: "error",
       errorCode: "websocket_init_failed",
-      errorMessage: formatTerminalError(error, "初始化终端 WebSocket 连接失败"),
+      errorMessage: message,
     };
     syncStateToParent();
+    void feedback.notifyError(error, operationMessage("wsInitFailed"));
     return;
   }
 
@@ -229,8 +239,10 @@ async function connectSession(): Promise<void> {
       stopPingTimer();
       const exitLabel =
         frame.exitCode !== null && frame.exitCode !== undefined ? String(frame.exitCode) : "0";
-      const signalSuffix = frame.signal ? ` · 信号 ${frame.signal}` : "";
-      terminal?.writeln(`\r\n[会话已退出 · 退出码 ${exitLabel}${signalSuffix}]`);
+      const signalSuffix = frame.signal ? ` · ${frame.signal}` : "";
+      terminal?.writeln(
+        `\r\n[${operationMessage("sessionExitedTitle", exitLabel)}${signalSuffix}]`,
+      );
       return;
     }
 
@@ -245,6 +257,8 @@ async function connectSession(): Promise<void> {
           mismatch: machineState.value.keyMismatch,
           message: frame.message,
         });
+      } else {
+        void feedback.tip.error(frame.message || operationMessage("sessionErrorTitle"));
       }
     }
   };
@@ -262,12 +276,14 @@ async function connectSession(): Promise<void> {
           exitCode: machineState.value.exitCode ?? 0,
         };
       } else {
+        const message = event.reason || operationMessage("wsClosedError");
         machineState.value = {
           ...machineState.value,
           status: "error",
           errorCode: `ws_closed_${event.code}`,
-          errorMessage: event.reason || "终端 WebSocket 连接已中断",
+          errorMessage: message,
         };
+        void feedback.tip.error(message);
       }
       syncStateToParent();
     }
@@ -281,7 +297,7 @@ function triggerTofuModal(): void {
     fingerprint: machineState.value.untrustedFingerprint,
     algorithm: machineState.value.untrustedKeyAlgorithm,
     mismatch: machineState.value.keyMismatch,
-    message: machineState.value.errorMessage || "远程主机公钥指纹待核验",
+    message: machineState.value.errorMessage || operationMessage("tofuPendingError"),
   });
 }
 
@@ -417,77 +433,79 @@ onBeforeUnmount(() => {
   >
     <div
       v-if="machineState.status === 'untrusted-key'"
-      class="ht-inline-notice warning"
-      role="alert"
-      data-testid="terminal-inline-tofu-banner"
+      class="ht-session-card"
+      data-testid="terminal-session-tofu-card"
     >
       <Fingerprint :size="16" />
-      <div class="ht-inline-notice-text">
+      <div class="ht-session-card-text">
         <strong>
           {{
             machineState.keyMismatch
-              ? "远程主机 SSH 公钥指纹与已钉扎记录不匹配，连接已安全阻断"
-              : "首次连接该远程主机，需核验并信任 SSH 主机公钥指纹 (TOFU)"
+              ? operationMessage("tofuMismatchTitle")
+              : operationMessage("tofuFirstTimeTitle")
           }}
         </strong>
-        <span class="ht-mono">
+        <span class="ht-mono ht-muted">
           {{ machineState.untrustedFingerprint || machineState.errorMessage }}
           <template v-if="machineState.untrustedKeyAlgorithm">
             ({{ machineState.untrustedKeyAlgorithm }})
           </template>
         </span>
       </div>
-      <div class="ht-inline-notice-actions">
+      <div class="ht-session-card-actions">
         <button type="button" class="button primary" @click="triggerTofuModal">
-          核验并信任指纹
+          {{ operationMessage("verifyAndTrustAction") }}
         </button>
         <button type="button" class="button" @click="emit('request-close', tab.id)">
           <X :size="14" />
-          关闭标签
+          <span>{{ operationMessage("closeTabAction") }}</span>
         </button>
       </div>
     </div>
 
     <div
       v-else-if="machineState.status === 'error'"
-      class="ht-inline-notice danger"
-      role="alert"
-      data-testid="terminal-inline-error-banner"
+      class="ht-session-card"
+      data-testid="terminal-session-error-card"
     >
       <ShieldAlert :size="16" />
-      <div class="ht-inline-notice-text">
-        <strong>终端连接中断或未能建立</strong>
-        <span>{{ machineState.errorMessage || "请检查网络、SSH 凭据或守护进程状态" }}</span>
+      <div class="ht-session-card-text">
+        <strong>{{ operationMessage("sessionErrorTitle") }}</strong>
+        <span class="ht-muted">
+          {{ machineState.errorMessage || operationMessage("sessionErrorFallback") }}
+        </span>
       </div>
-      <div class="ht-inline-notice-actions">
+      <div class="ht-session-card-actions">
         <button type="button" class="button primary" @click="emit('request-reconnect', tab.id)">
           <RotateCw :size="14" />
-          重新连接
+          <span>{{ operationMessage("reconnectAction") }}</span>
         </button>
         <button type="button" class="button" @click="emit('request-close', tab.id)">
-          关闭标签
+          <span>{{ operationMessage("closeTabAction") }}</span>
         </button>
       </div>
     </div>
 
     <div
       v-else-if="machineState.status === 'exited'"
-      class="ht-inline-notice neutral"
+      class="ht-session-card"
       role="status"
-      data-testid="terminal-inline-exit-banner"
+      data-testid="terminal-session-exit-card"
     >
       <Unplug :size="16" />
-      <div class="ht-inline-notice-text">
-        <strong class="ht-num"> 终端会话已结束（退出码 {{ machineState.exitCode ?? 0 }}） </strong>
-        <span>可点击重连以重新拉起新的交互式伪终端会话。</span>
+      <div class="ht-session-card-text">
+        <strong class="ht-num">
+          {{ operationMessage("sessionExitedTitle", machineState.exitCode ?? 0) }}
+        </strong>
+        <span class="ht-muted">{{ operationMessage("sessionExitedHint") }}</span>
       </div>
-      <div class="ht-inline-notice-actions">
+      <div class="ht-session-card-actions">
         <button type="button" class="button primary" @click="emit('request-reconnect', tab.id)">
           <RotateCw :size="14" />
-          重新打开会话
+          <span>{{ operationMessage("reopenSessionAction") }}</span>
         </button>
         <button type="button" class="button" @click="emit('request-close', tab.id)">
-          关闭标签
+          <span>{{ operationMessage("closeTabAction") }}</span>
         </button>
       </div>
     </div>

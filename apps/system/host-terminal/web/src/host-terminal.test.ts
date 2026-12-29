@@ -4,11 +4,13 @@ import { fileURLToPath } from "node:url";
 import {
   encodeAppIntent,
   parseAppIntent,
+  setDesktopLocale,
   type DesktopRemoteHostItem,
   type DesktopRemoteHostProbeResult,
   type DesktopSudoStatus,
 } from "@harbor/desktop-sdk";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { operationMessage } from "./operationMessages";
 import {
   buildLocalUserTabPresentation,
   buildOpenRemoteFilesIntent,
@@ -605,6 +607,10 @@ describe("Cross-app Intent handling & custom local terminal cwd presentation", (
   });
 });
 
+afterEach(() => {
+  setDesktopLocale();
+});
+
 describe("Windows 11 Fluent Design CSS & Vue token hygiene", () => {
   it("contains zero hardcoded hex, rgb(), or hsl() colors and zero redundant <h1> headers in .vue and .css files", () => {
     const srcRoot = fileURLToPath(new URL(".", import.meta.url));
@@ -631,6 +637,63 @@ describe("Windows 11 Fluent Design CSS & Vue token hygiene", () => {
         expect(text, `Redundant <h1> header found in ${filePath}`).not.toMatch(/<h1[\s>]/i);
       }
     }
+  });
+
+  it("enforces zero in-page FeedbackToast, banners, inline notices, or window.alert/confirm across all production source files", () => {
+    const srcRoot = fileURLToPath(new URL(".", import.meta.url));
+    const prodFiles: string[] = [];
+
+    const walk = (dir: string): void => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = resolve(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(full);
+        } else if (
+          (entry.name.endsWith(".vue") ||
+            entry.name.endsWith(".css") ||
+            entry.name.endsWith(".ts")) &&
+          !entry.name.endsWith(".test.ts")
+        ) {
+          prodFiles.push(full);
+        }
+      }
+    };
+    walk(srcRoot);
+
+    const forbiddenFeedbackPattern =
+      /FeedbackToast|useToastFeedback|window\.alert|window\.confirm|banner|inline-notice|pane-notice|role="alert"/i;
+    for (const filePath of prodFiles) {
+      const text = readFileSync(filePath, "utf8");
+      expect(text, `Forbidden in-page alert/banner token in ${filePath}`).not.toMatch(
+        forbiddenFeedbackPattern,
+      );
+    }
+  });
+
+  it("wires SDK 1.2.0 collapsible 52px icon rail, AppPageTransition, useAppLoading, and bilingual operationMessages", () => {
+    const srcRoot = fileURLToPath(new URL(".", import.meta.url));
+    const appVue = readFileSync(resolve(srcRoot, "App.vue"), "utf8");
+    const sidebarVue = readFileSync(resolve(srcRoot, "components/HostSidebar.vue"), "utf8");
+    const styleCss = readFileSync(resolve(srcRoot, "style.css"), "utf8");
+
+    expect(appVue).toContain("useAppFeedback(client)");
+    expect(appVue).toContain("useAppLoading({ delayMs: 100 })");
+    expect(appVue).toContain("<AppLoadingOverlay");
+    expect(appVue).toContain("<AppPageTransition");
+    expect(appVue).toContain("feedback.message.confirm");
+
+    expect(sidebarVue).toContain("sidebar-toggle-btn");
+    expect(sidebarVue).toContain("ht-rail-indicator");
+    expect(styleCss).toContain("width: 52px;");
+    expect(styleCss).toContain("min-width: 36px;");
+    expect(styleCss).toContain("min-height: 36px;");
+
+    setDesktopLocale("zh-CN");
+    expect(operationMessage("sidebarOverview")).toBe("主机总览");
+    expect(operationMessage("sidebarCollapse")).toBe("收起侧栏");
+    setDesktopLocale("en-US");
+    expect(operationMessage("sidebarOverview")).toBe("Host Overview");
+    expect(operationMessage("sidebarCollapse")).toBe("Collapse Sidebar");
   });
 });
 

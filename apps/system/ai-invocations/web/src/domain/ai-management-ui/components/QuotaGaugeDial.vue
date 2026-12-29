@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { CliQuotaTone, CompassQuotaTone } from "../definitions/costPresentation";
+import { t } from "../i18n";
 
 const props = withDefaults(
   defineProps<{
@@ -15,12 +16,12 @@ const props = withDefaults(
     valueText: string;
   }>(),
   {
-    ariaLabel: "CLI 余量圆环",
+    ariaLabel: undefined,
     compassTone: undefined,
     fillPercent: undefined,
     inactive: false,
     size: "compact",
-    sublabel: "实际剩余",
+    sublabel: undefined,
     tone: "positive",
   },
 );
@@ -29,6 +30,9 @@ const CX = 60;
 const CY = 60;
 const RADIUS = 50;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
+
+const resolvedAriaLabel = computed(() => props.ariaLabel ?? t("cli.dialAriaLabel"));
+const resolvedSublabel = computed(() => props.sublabel ?? t("cli.actualRemaining"));
 
 const resolvedTone = computed<CompassQuotaTone | CliQuotaTone>(
   () => props.compassTone ?? props.tone ?? "green",
@@ -67,7 +71,7 @@ const splitValue = computed(() => {
     :class="[`size-${size}`, { inactive }]"
     :data-tone="resolvedTone"
     role="meter"
-    :aria-label="ariaLabel"
+    :aria-label="resolvedAriaLabel"
     :aria-valuemin="0"
     :aria-valuemax="100"
     :aria-valuenow="inactive ? undefined : Math.round(clampedRemaining * 10) / 10"
@@ -91,28 +95,19 @@ const splitValue = computed(() => {
         <span class="gauge-main-num">{{ splitValue.main }}</span
         ><span v-if="splitValue.unit" class="gauge-unit">{{ splitValue.unit }}</span>
       </div>
-      <div v-if="sublabel" class="gauge-sublabel">{{ sublabel }}</div>
+      <div v-if="resolvedSublabel" class="gauge-sublabel">{{ resolvedSublabel }}</div>
     </div>
   </div>
 </template>
 
 <style scoped>
 :global(:root) {
-  --compass-cyan: rgb(0 120 136);
-  --compass-green: rgb(67 131 46);
-  --compass-blue: rgb(54 100 201);
-  --compass-yellow: rgb(155 112 0);
-  --compass-orange: rgb(182 76 28);
-  --compass-red: rgb(186 53 76);
-  --compass-neutral: var(--text-muted);
-}
-:global(:root[data-theme="dark"]) {
-  --compass-cyan: rgb(87 202 214);
-  --compass-green: rgb(138 201 95);
-  --compass-blue: rgb(131 169 255);
-  --compass-yellow: rgb(232 190 86);
-  --compass-orange: rgb(246 153 97);
-  --compass-red: rgb(255 130 146);
+  --compass-cyan: color-mix(in srgb, var(--info) 58%, var(--success));
+  --compass-green: var(--success);
+  --compass-blue: var(--info);
+  --compass-yellow: var(--warning);
+  --compass-orange: color-mix(in srgb, var(--warning) 56%, var(--danger));
+  --compass-red: var(--danger);
   --compass-neutral: var(--text-muted);
 }
 
@@ -186,8 +181,8 @@ const splitValue = computed(() => {
   stroke-width: 10.5;
   stroke-linecap: butt;
   transition:
-    stroke-dashoffset 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    stroke 180ms ease;
+    stroke-dashoffset var(--motion-enter, 240ms) var(--motion-ease-enter, ease-out),
+    stroke var(--motion-normal, 160ms) var(--motion-ease-standard, ease-out);
 }
 
 .gauge-center-copy {
