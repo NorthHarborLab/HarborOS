@@ -33,6 +33,38 @@ const messages = {
     "zh-CN": "已删除供应商「{0}」",
     "en-US": "Deleted provider {0}",
   },
+  navRailLabel: {
+    "zh-CN": "对象存储导航栏",
+    "en-US": "Object storage navigation",
+  },
+  tabListLabel: {
+    "zh-CN": "对象存储视图切换",
+    "en-US": "Object storage views",
+  },
+  tabBuckets: {
+    "zh-CN": "逻辑桶与权限",
+    "en-US": "Buckets & ACL",
+  },
+  tabProviders: {
+    "zh-CN": "存储供应商",
+    "en-US": "Storage Providers",
+  },
+  mountHint: {
+    "zh-CN": "在 Harbor File 中挂载逻辑桶即可浏览文件",
+    "en-US": "Mount buckets in Harbor File to browse files",
+  },
+  collapseNav: {
+    "zh-CN": "收起导航",
+    "en-US": "Collapse",
+  },
+  collapseNavLabel: {
+    "zh-CN": "收起左侧导航栏",
+    "en-US": "Collapse navigation rail",
+  },
+  expandNavLabel: {
+    "zh-CN": "展开左侧导航栏",
+    "en-US": "Expand navigation rail",
+  },
 };
 const translate = createTranslator(messages);
 

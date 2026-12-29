@@ -21,6 +21,8 @@ import { useWindowSettings } from "@harbor/desktop-sdk/ui/useWindowSettings";
 import {
   CloudCog,
   Database,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   RefreshCw,
   Search,
@@ -40,6 +42,7 @@ const theme = bindModuleTheme(client);
 
 const ready = ref(false);
 const activeTab = ref<"buckets" | "providers">("buckets");
+const navCollapsed = ref(false);
 const bucketSearch = ref("");
 const providerSearch = ref("");
 
@@ -149,13 +152,13 @@ const [BucketGrid, bucketGridApi] = useVbenVxeGrid<DesktopStorageBucket>({
       },
     },
     columns: [
-      { field: "name", title: "逻辑桶", minWidth: 136, slots: { default: "name" } },
-      { field: "description", title: "用途说明", minWidth: 120, slots: { default: "description" } },
-      { field: "profileName", title: "存储供应商", width: 112, slots: { default: "profile" } },
+      { field: "name", title: "逻辑桶", minWidth: 106, slots: { default: "name" } },
+      { field: "description", title: "用途说明", minWidth: 92, slots: { default: "description" } },
+      { field: "profileName", title: "存储供应商", width: 96, slots: { default: "profile" } },
       {
         field: "maxFileBytes",
         title: "单文件上限",
-        width: 92,
+        width: 80,
         align: "right",
         slots: { default: "maxFile" },
       },
@@ -168,22 +171,22 @@ const [BucketGrid, bucketGridApi] = useVbenVxeGrid<DesktopStorageBucket>({
       {
         field: "permissionCount",
         title: "授权用户",
-        width: 76,
+        width: 68,
         align: "right",
         slots: { default: "permissions" },
       },
       {
         field: "allowBackupTarget",
         title: "备份目标",
-        width: 76,
+        width: 68,
         slots: { default: "backup" },
       },
-      { field: "enabled", title: "状态", width: 68, slots: { default: "enabled" } },
-      { field: "updatedAt", title: "更新时间", width: 144, slots: { default: "updatedAt" } },
+      { field: "enabled", title: "状态", width: 62, slots: { default: "enabled" } },
+      { field: "updatedAt", title: "更新时间", width: 132, slots: { default: "updatedAt" } },
       {
         field: "id",
         title: "操作",
-        width: 156,
+        width: 132,
         align: "right",
         fixed: "right",
         slots: { default: "actions" },
@@ -223,17 +226,17 @@ const [ProviderGrid, providerGridApi] = useVbenVxeGrid<DesktopStorageProvider>({
       },
     },
     columns: [
-      { field: "name", title: "供应商", minWidth: 148, slots: { default: "name" } },
-      { field: "kind", title: "类型", width: 110, slots: { default: "kind" } },
-      { field: "bucket", title: "存储位置", minWidth: 170, slots: { default: "location" } },
-      { field: "secretReference", title: "凭据引用", minWidth: 128, slots: { default: "secret" } },
-      { field: "accessMode", title: "访问模式", width: 100, slots: { default: "accessMode" } },
-      { field: "enabled", title: "状态", width: 72, slots: { default: "enabled" } },
-      { field: "updatedAt", title: "更新时间", width: 144, slots: { default: "updatedAt" } },
+      { field: "name", title: "供应商", minWidth: 124, slots: { default: "name" } },
+      { field: "kind", title: "类型", width: 96, slots: { default: "kind" } },
+      { field: "bucket", title: "存储位置", minWidth: 140, slots: { default: "location" } },
+      { field: "secretReference", title: "凭据引用", minWidth: 112, slots: { default: "secret" } },
+      { field: "accessMode", title: "访问模式", width: 88, slots: { default: "accessMode" } },
+      { field: "enabled", title: "状态", width: 64, slots: { default: "enabled" } },
+      { field: "updatedAt", title: "更新时间", width: 132, slots: { default: "updatedAt" } },
       {
         field: "id",
         title: "操作",
-        width: 158,
+        width: 140,
         align: "right",
         fixed: "right",
         slots: { default: "actions" },
@@ -243,6 +246,51 @@ const [ProviderGrid, providerGridApi] = useVbenVxeGrid<DesktopStorageProvider>({
 });
 
 const hasAnyTab = computed(() => perms.bucketRead || perms.providerRead);
+
+const visibleTabs = computed(() => {
+  const items: Array<{
+    id: "buckets" | "providers";
+    label: string;
+    icon: typeof Database;
+    testId: string;
+  }> = [];
+  if (perms.bucketRead) {
+    items.push({
+      id: "buckets",
+      label: "逻辑桶与权限",
+      icon: Database,
+      testId: "tab-buckets",
+    });
+  }
+  if (perms.providerRead) {
+    items.push({
+      id: "providers",
+      label: "存储供应商",
+      icon: CloudCog,
+      testId: "tab-providers",
+    });
+  }
+  return items;
+});
+
+function navigateTabs(event: KeyboardEvent) {
+  const tabs = visibleTabs.value;
+  if (tabs.length <= 1) return;
+  const index = tabs.findIndex((tab) => tab.id === activeTab.value);
+  const targets: Record<string, number> = {
+    ArrowUp: index <= 0 ? tabs.length - 1 : index - 1,
+    ArrowDown: index < 0 || index === tabs.length - 1 ? 0 : index + 1,
+    Home: 0,
+    End: tabs.length - 1,
+  };
+  const targetIndex = targets[event.key];
+  if (targetIndex === undefined) return;
+  const target = tabs[targetIndex];
+  if (!target) return;
+  event.preventDefault();
+  activeTab.value = target.id;
+  document.getElementById(`os-nav-${target.id}`)?.focus();
+}
 
 async function refreshPermissions() {
   const [
@@ -471,267 +519,299 @@ onBeforeUnmount(() => {
   <main class="os-app" data-testid="object-storage-app">
     <FeedbackToast :notice="toast" @dismiss="toast = undefined" />
 
-    <header class="os-topbar">
-      <nav class="os-tabs" role="tablist" aria-label="对象存储视图切换">
+    <aside
+      v-if="hasAnyTab"
+      class="os-nav-rail"
+      :class="{ collapsed: navCollapsed }"
+      aria-label="对象存储导航栏"
+    >
+      <nav
+        class="os-nav-list"
+        role="tablist"
+        aria-orientation="vertical"
+        aria-label="对象存储视图切换"
+        @keydown="navigateTabs"
+      >
         <button
-          v-if="perms.bucketRead"
+          v-for="tab in visibleTabs"
+          :id="`os-nav-${tab.id}`"
+          :key="tab.id"
           type="button"
           role="tab"
-          class="os-tab"
-          :class="{ active: activeTab === 'buckets' }"
-          :aria-selected="activeTab === 'buckets'"
-          data-testid="tab-buckets"
-          @click="activeTab = 'buckets'"
+          class="os-nav-item"
+          :class="{ active: activeTab === tab.id }"
+          :aria-selected="activeTab === tab.id"
+          :aria-label="tab.label"
+          :title="navCollapsed ? tab.label : undefined"
+          :tabindex="activeTab === tab.id ? 0 : -1"
+          aria-controls="os-tabpanel"
+          :data-testid="tab.testId"
+          @click="activeTab = tab.id"
         >
-          <Database :size="15" />
-          <span>逻辑桶与权限</span>
-        </button>
-        <button
-          v-if="perms.providerRead"
-          type="button"
-          role="tab"
-          class="os-tab"
-          :class="{ active: activeTab === 'providers' }"
-          :aria-selected="activeTab === 'providers'"
-          data-testid="tab-providers"
-          @click="activeTab = 'providers'"
-        >
-          <CloudCog :size="15" />
-          <span>存储供应商</span>
+          <span class="os-nav-indicator" aria-hidden="true" />
+          <component :is="tab.icon" :size="16" aria-hidden="true" />
+          <span v-if="!navCollapsed" class="os-nav-label">{{ tab.label }}</span>
         </button>
       </nav>
 
-      <div class="os-topbar-meta">
-        <span>在 Harbor File 中挂载逻辑桶即可浏览文件</span>
+      <div class="os-nav-footer">
+        <button
+          type="button"
+          class="os-rail-toggle"
+          :aria-label="navCollapsed ? '展开左侧导航栏' : '收起左侧导航栏'"
+          :title="navCollapsed ? '展开左侧导航栏' : '收起左侧导航栏'"
+          :aria-expanded="!navCollapsed"
+          @click="navCollapsed = !navCollapsed"
+        >
+          <PanelLeftOpen v-if="navCollapsed" :size="16" aria-hidden="true" />
+          <PanelLeftClose v-else :size="16" aria-hidden="true" />
+          <span v-if="!navCollapsed">收起导航</span>
+        </button>
       </div>
-    </header>
+    </aside>
 
-    <section class="os-body">
-      <div v-if="!hasAnyTab && ready" class="os-empty">
-        当前账号没有查看对象存储逻辑桶或存储供应商的权限。
-      </div>
+    <section
+      id="os-tabpanel"
+      class="os-stage"
+      :role="hasAnyTab ? 'tabpanel' : undefined"
+      :aria-labelledby="hasAnyTab ? `os-nav-${activeTab}` : undefined"
+    >
+      <header v-if="hasAnyTab" class="os-stage-header">
+        <div class="os-stage-heading">
+          <strong class="os-stage-title">{{
+            activeTab === "providers" ? "存储供应商" : "逻辑桶与权限"
+          }}</strong>
+          <span class="os-stage-meta">在 Harbor File 中挂载逻辑桶即可浏览文件</span>
+        </div>
+      </header>
 
-      <div v-else-if="activeTab === 'buckets' && perms.bucketRead" class="os-grid-shell">
-        <BucketGrid>
-          <template #toolbar-actions>
-            <button
-              v-if="perms.bucketCreate"
-              type="button"
-              class="button primary"
-              data-testid="bucket-create"
-              @click="openCreateBucket"
-            >
-              <Plus :size="15" />新建逻辑桶
-            </button>
-          </template>
-          <template #toolbar-tools>
-            <form class="os-inline-search" role="search" @submit.prevent="reloadCurrentTab(true)">
-              <Search :size="14" aria-hidden="true" />
-              <input
-                v-model="bucketSearch"
-                type="search"
-                placeholder="搜索桶名称、代码或用途…"
-                aria-label="搜索逻辑桶"
-                data-testid="bucket-search"
-              />
-              <button
-                v-if="bucketSearch"
-                type="button"
-                class="table-row-action"
-                aria-label="清空搜索"
-                @click="
-                  bucketSearch = '';
-                  reloadCurrentTab(true);
-                "
-              >
-                <X :size="13" />
-              </button>
-            </form>
-            <button type="button" class="button" @click="reloadCurrentTab(false)">
-              <RefreshCw :size="14" />刷新
-            </button>
-          </template>
-          <template #name="{ row }">
-            <div class="os-cell-primary">
-              <strong>{{ row.name }}</strong>
-              <span class="os-cell-sub">{{ row.key }}</span>
-            </div>
-          </template>
-          <template #description="{ row }">
-            <span class="os-hint">{{ row.description || "—" }}</span>
-          </template>
-          <template #profile="{ row }">
-            <div class="os-cell-primary">
-              <span class="os-mono">{{ row.profileName }}</span>
-              <span v-if="row.provider" class="os-cell-sub">{{ row.provider }}</span>
-            </div>
-          </template>
-          <template #maxFile="{ row }">
-            <span class="os-num">{{ formatBytes(Number(row.maxFileBytes) || 0) }}</span>
-          </template>
-          <template #defaultAccess="{ row }">
-            <span class="os-pill" :class="{ accent: row.defaultAccess === 'all-users-read' }">
-              {{ defaultAccessLabel(row.defaultAccess) }}
-            </span>
-          </template>
-          <template #permissions="{ row }">
-            <span class="os-num">{{ row.permissionCount }} 人</span>
-          </template>
-          <template #backup="{ row }">
-            <span
-              class="os-pill"
-              :class="{ accent: row.allowBackupTarget, muted: !row.allowBackupTarget }"
-            >
-              {{ row.allowBackupTarget ? "允许" : "关闭" }}
-            </span>
-          </template>
-          <template #enabled="{ row }">
-            <EnumTag dictionary="enum.activation-state" :value="row.enabled" />
-          </template>
-          <template #updatedAt="{ row }">
-            <span class="os-num">{{ formatDate(row.updatedAt) }}</span>
-          </template>
-          <template #actions="{ row }">
-            <div class="table-row-actions">
-              <button
-                type="button"
-                class="table-row-action"
-                :data-testid="`bucket-acl-${row.key}`"
-                @click="openBucketAcl(row)"
-              >
-                <ShieldCheck :size="13" />权限
-              </button>
-              <button
-                v-if="perms.bucketEdit"
-                type="button"
-                class="table-row-action"
-                @click="openEditBucket(row)"
-              >
-                编辑
-              </button>
-              <button
-                v-if="perms.bucketDelete"
-                type="button"
-                class="table-row-action danger"
-                @click="
-                  deleteTarget = {
-                    kind: 'bucket',
-                    id: row.id,
-                    name: row.name,
-                    version: row.version,
-                  }
-                "
-              >
-                删除
-              </button>
-            </div>
-          </template>
-        </BucketGrid>
-      </div>
+      <div class="os-body">
+        <div v-if="!hasAnyTab && ready" class="os-empty">
+          当前账号没有查看对象存储逻辑桶或存储供应商的权限。
+        </div>
 
-      <div v-else-if="activeTab === 'providers' && perms.providerRead" class="os-grid-shell">
-        <ProviderGrid>
-          <template #toolbar-actions>
-            <button
-              v-if="perms.providerCreate"
-              type="button"
-              class="button primary"
-              data-testid="provider-create"
-              @click="openCreateProvider"
-            >
-              <Plus :size="15" />新增供应商
-            </button>
-          </template>
-          <template #toolbar-tools>
-            <form class="os-inline-search" role="search" @submit.prevent="reloadCurrentTab(true)">
-              <Search :size="14" aria-hidden="true" />
-              <input
-                v-model="providerSearch"
-                type="search"
-                placeholder="搜索供应商名称、代码或物理桶…"
-                aria-label="搜索存储供应商"
-                data-testid="provider-search"
-              />
+        <div v-else-if="activeTab === 'buckets' && perms.bucketRead" class="os-grid-shell">
+          <BucketGrid>
+            <template #toolbar-actions>
               <button
-                v-if="providerSearch"
+                v-if="perms.bucketCreate"
                 type="button"
-                class="table-row-action"
-                aria-label="清空搜索"
-                @click="
-                  providerSearch = '';
-                  reloadCurrentTab(true);
-                "
+                class="button primary"
+                data-testid="bucket-create"
+                @click="openCreateBucket"
               >
-                <X :size="13" />
+                <Plus :size="16" />新建逻辑桶
               </button>
-            </form>
-            <button type="button" class="button" @click="reloadCurrentTab(false)">
-              <RefreshCw :size="14" />刷新
-            </button>
-          </template>
-          <template #name="{ row }">
-            <div class="os-cell-primary">
-              <strong>{{ row.name }}</strong>
-              <span class="os-cell-sub">{{ row.key }}</span>
-            </div>
-          </template>
-          <template #kind="{ row }">
-            <EnumTag dictionary="enum.storage-provider-kind" :value="row.kind" />
-          </template>
-          <template #location="{ row }">
-            <span class="os-mono">{{ providerLocationSummary(row) }}</span>
-          </template>
-          <template #secret="{ row }">
-            <span v-if="row.kind === 'local'" class="os-pill muted">本地免凭据</span>
-            <span v-else-if="row.secretReference" class="os-mono">{{ row.secretReference }}</span>
-            <span v-else class="os-pill muted">未绑定密钥</span>
-          </template>
-          <template #accessMode="{ row }">
-            <EnumTag dictionary="enum.storage-access-mode" :value="row.accessMode" />
-          </template>
-          <template #enabled="{ row }">
-            <EnumTag dictionary="enum.activation-state" :value="row.enabled" />
-          </template>
-          <template #updatedAt="{ row }">
-            <span class="os-num">{{ formatDate(row.updatedAt) }}</span>
-          </template>
-          <template #actions="{ row }">
-            <div class="table-row-actions">
+            </template>
+            <template #toolbar-tools>
+              <form class="os-inline-search" role="search" @submit.prevent="reloadCurrentTab(true)">
+                <Search :size="14" aria-hidden="true" />
+                <input
+                  v-model="bucketSearch"
+                  type="search"
+                  placeholder="搜索桶名称、代码或用途…"
+                  aria-label="搜索逻辑桶"
+                  data-testid="bucket-search"
+                />
+                <button
+                  v-if="bucketSearch"
+                  type="button"
+                  class="table-row-action"
+                  aria-label="清空搜索"
+                  @click="
+                    bucketSearch = '';
+                    reloadCurrentTab(true);
+                  "
+                >
+                  <X :size="13" />
+                </button>
+              </form>
+              <button type="button" class="button" @click="reloadCurrentTab(false)">
+                <RefreshCw :size="14" />刷新
+              </button>
+            </template>
+            <template #name="{ row }">
+              <div class="os-cell-primary">
+                <strong>{{ row.name }}</strong>
+                <span class="os-cell-sub">{{ row.key }}</span>
+              </div>
+            </template>
+            <template #description="{ row }">
+              <span class="os-hint">{{ row.description || "—" }}</span>
+            </template>
+            <template #profile="{ row }">
+              <div class="os-cell-primary">
+                <span class="os-mono">{{ row.profileName }}</span>
+                <span v-if="row.provider" class="os-cell-sub">{{ row.provider }}</span>
+              </div>
+            </template>
+            <template #maxFile="{ row }">
+              <span class="os-num">{{ formatBytes(Number(row.maxFileBytes) || 0) }}</span>
+            </template>
+            <template #defaultAccess="{ row }">
+              <span class="os-pill" :class="{ accent: row.defaultAccess === 'all-users-read' }">
+                {{ defaultAccessLabel(row.defaultAccess) }}
+              </span>
+            </template>
+            <template #permissions="{ row }">
+              <span class="os-num">{{ row.permissionCount }} 人</span>
+            </template>
+            <template #backup="{ row }">
+              <span
+                class="os-pill"
+                :class="{ accent: row.allowBackupTarget, muted: !row.allowBackupTarget }"
+              >
+                {{ row.allowBackupTarget ? "允许" : "关闭" }}
+              </span>
+            </template>
+            <template #enabled="{ row }">
+              <EnumTag dictionary="enum.activation-state" :value="row.enabled" />
+            </template>
+            <template #updatedAt="{ row }">
+              <span class="os-num">{{ formatDate(row.updatedAt) }}</span>
+            </template>
+            <template #actions="{ row }">
+              <div class="table-row-actions">
+                <button
+                  type="button"
+                  class="table-row-action"
+                  :data-testid="`bucket-acl-${row.key}`"
+                  @click="openBucketAcl(row)"
+                >
+                  <ShieldCheck :size="13" />权限
+                </button>
+                <button
+                  v-if="perms.bucketEdit"
+                  type="button"
+                  class="table-row-action"
+                  @click="openEditBucket(row)"
+                >
+                  编辑
+                </button>
+                <button
+                  v-if="perms.bucketDelete"
+                  type="button"
+                  class="table-row-action danger"
+                  @click="
+                    deleteTarget = {
+                      kind: 'bucket',
+                      id: row.id,
+                      name: row.name,
+                      version: row.version,
+                    }
+                  "
+                >
+                  删除
+                </button>
+              </div>
+            </template>
+          </BucketGrid>
+        </div>
+
+        <div v-else-if="activeTab === 'providers' && perms.providerRead" class="os-grid-shell">
+          <ProviderGrid>
+            <template #toolbar-actions>
               <button
-                v-if="perms.providerTest"
+                v-if="perms.providerCreate"
                 type="button"
-                class="table-row-action"
-                :disabled="testingProviderId === row.id || !row.enabled"
-                @click="handleTestProvider(row)"
+                class="button primary"
+                data-testid="provider-create"
+                @click="openCreateProvider"
               >
-                <TestTube2 :size="13" />{{ testingProviderId === row.id ? "测试中" : "测试" }}
+                <Plus :size="16" />新增供应商
               </button>
-              <button
-                v-if="perms.providerEdit"
-                type="button"
-                class="table-row-action"
-                @click="openEditProvider(row)"
-              >
-                编辑
+            </template>
+            <template #toolbar-tools>
+              <form class="os-inline-search" role="search" @submit.prevent="reloadCurrentTab(true)">
+                <Search :size="14" aria-hidden="true" />
+                <input
+                  v-model="providerSearch"
+                  type="search"
+                  placeholder="搜索供应商名称、代码或物理桶…"
+                  aria-label="搜索存储供应商"
+                  data-testid="provider-search"
+                />
+                <button
+                  v-if="providerSearch"
+                  type="button"
+                  class="table-row-action"
+                  aria-label="清空搜索"
+                  @click="
+                    providerSearch = '';
+                    reloadCurrentTab(true);
+                  "
+                >
+                  <X :size="13" />
+                </button>
+              </form>
+              <button type="button" class="button" @click="reloadCurrentTab(false)">
+                <RefreshCw :size="14" />刷新
               </button>
-              <button
-                v-if="perms.providerDelete"
-                type="button"
-                class="table-row-action danger"
-                @click="
-                  deleteTarget = {
-                    kind: 'provider',
-                    id: row.id,
-                    name: row.name,
-                    version: row.version,
-                  }
-                "
-              >
-                删除
-              </button>
-            </div>
-          </template>
-        </ProviderGrid>
+            </template>
+            <template #name="{ row }">
+              <div class="os-cell-primary">
+                <strong>{{ row.name }}</strong>
+                <span class="os-cell-sub">{{ row.key }}</span>
+              </div>
+            </template>
+            <template #kind="{ row }">
+              <EnumTag dictionary="enum.storage-provider-kind" :value="row.kind" />
+            </template>
+            <template #location="{ row }">
+              <span class="os-mono">{{ providerLocationSummary(row) }}</span>
+            </template>
+            <template #secret="{ row }">
+              <span v-if="row.kind === 'local'" class="os-pill muted">本地免凭据</span>
+              <span v-else-if="row.secretReference" class="os-mono">{{ row.secretReference }}</span>
+              <span v-else class="os-pill muted">未绑定密钥</span>
+            </template>
+            <template #accessMode="{ row }">
+              <EnumTag dictionary="enum.storage-access-mode" :value="row.accessMode" />
+            </template>
+            <template #enabled="{ row }">
+              <EnumTag dictionary="enum.activation-state" :value="row.enabled" />
+            </template>
+            <template #updatedAt="{ row }">
+              <span class="os-num">{{ formatDate(row.updatedAt) }}</span>
+            </template>
+            <template #actions="{ row }">
+              <div class="table-row-actions">
+                <button
+                  v-if="perms.providerTest"
+                  type="button"
+                  class="table-row-action"
+                  :disabled="testingProviderId === row.id || !row.enabled"
+                  @click="handleTestProvider(row)"
+                >
+                  <TestTube2 :size="13" />{{ testingProviderId === row.id ? "测试中" : "测试" }}
+                </button>
+                <button
+                  v-if="perms.providerEdit"
+                  type="button"
+                  class="table-row-action"
+                  @click="openEditProvider(row)"
+                >
+                  编辑
+                </button>
+                <button
+                  v-if="perms.providerDelete"
+                  type="button"
+                  class="table-row-action danger"
+                  @click="
+                    deleteTarget = {
+                      kind: 'provider',
+                      id: row.id,
+                      name: row.name,
+                      version: row.version,
+                    }
+                  "
+                >
+                  删除
+                </button>
+              </div>
+            </template>
+          </ProviderGrid>
+        </div>
       </div>
     </section>
 
