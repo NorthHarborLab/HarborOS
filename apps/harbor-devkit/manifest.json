@@ -3,7 +3,7 @@
   "id": "harbor-devkit",
   "name": "开发者工作箱",
   "description": "集成本地代码片段笔记、API 调试草稿、桌面小组件与 HarborOS 文件关联打开的全栈独立软件包",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "icon": "harbor:harbor-devkit",
   "webEntry": "index.html",
   "defaultSize": { "width": 980, "height": 640 },

@@ -16,12 +16,12 @@
 | 项目        | 当前源码声明                                                                                                                        |
 | ----------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | 应用 ID     | `host-terminal`                                                                                                                     |
-| 包名 / 版本 | `@harbor/host-terminal` / `1.4.2`                                                                                                   |
+| 包名 / 版本 | `@harbor/host-terminal` / `1.4.4`                                                                                                   |
 | 菜单绑定    | `host.terminal`                                                                                                                     |
 | 启动权限    | `host.terminal/read`                                                                                                                |
 | 可选动作    | `host.terminal/connect`、`host.remote/manage`、`host.sftp/read`、`host.sftp/write`、`host.sftp/transfer`、`storage.local-file/read` |
 | 能力声明    | `hostTerminal: true`、`hostSftp: true`                                                                                              |
-| SDK 制品    | [harbor-desktop-sdk-1.2.0.tgz](vendor/harbor-desktop-sdk-1.2.0.tgz)                                                     |
+| SDK 制品    | [harbor-desktop-sdk-1.2.3.tgz](vendor/harbor-desktop-sdk-1.2.3.tgz)                                                     |
 
 ## 跨应用 Intent 联动
 

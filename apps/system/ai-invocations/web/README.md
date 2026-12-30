@@ -16,12 +16,12 @@
 | 项目         | 当前源码声明                                                                    |
 | ------------ | ------------------------------------------------------------------------------- |
 | 应用 ID      | `ai-invocations`                                                                |
-| 包名 / 版本  | `@harbor/ai-invocations` / `1.1.1`                                             |
+| 包名 / 版本  | `@harbor/ai-invocations` / `1.1.5`                                             |
 | 菜单绑定     | `ai.invocation`                                                                 |
 | 启动权限模式 | `all`                                                                           |
 | 启动权限     | `ai.invocation/read`                                                            |
 | 可选动作     | `ai.usage/read`                                                                 |
-| SDK 制品     | [harbor-desktop-sdk-1.2.0.tgz](vendor/harbor-desktop-sdk-1.2.0.tgz) |
+| SDK 制品     | [harbor-desktop-sdk-1.2.3.tgz](vendor/harbor-desktop-sdk-1.2.3.tgz) |
 
 能力声明：`aiManagement`=`"invocations"`。
 

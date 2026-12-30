@@ -13,13 +13,13 @@
 | 项目            | 当前源码声明                                                                    |
 | --------------- | ------------------------------------------------------------------------------- |
 | 应用 ID         | `notification-center`                                                           |
-| 工程包名 / 版本 | `@harbor/notification-center` / `1.1.0`                                       |
+| 工程包名 / 版本 | `@harbor/notification-center` / `1.1.3`                                       |
 | 安装清单包名    | `@harbor/notification-center`                                                   |
 | 菜单绑定        | `system`                                                                        |
 | 启动权限模式    | `all`                                                                           |
 | 启动权限        | `notification.inbox/read`                                                       |
 | 可选动作        | `notification.inbox/mark-read`                                                  |
-| SDK 制品        | [harbor-desktop-sdk-1.2.0.tgz](vendor/harbor-desktop-sdk-1.2.0.tgz) |
+| SDK 制品        | [harbor-desktop-sdk-1.2.3.tgz](vendor/harbor-desktop-sdk-1.2.3.tgz) |
 
 能力声明：`notificationScope`=`"inbox"`。
 

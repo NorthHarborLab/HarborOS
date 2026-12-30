@@ -15,12 +15,12 @@
 | 项目         | 当前源码声明                                                                                |
 | ------------ | ------------------------------------------------------------------------------------------- |
 | 应用 ID      | `ai-playground`                                                                             |
-| 包名 / 版本  | `@harbor/ai-playground` / `1.1.0`                                                          |
+| 包名 / 版本  | `@harbor/ai-playground` / `1.1.2`                                                          |
 | 菜单绑定     | `ai.model`                                                                                  |
 | 启动权限模式 | `all`                                                                                       |
 | 启动权限     | `ai.model/read`                                                                             |
 | 可选动作     | `ai.embedding/invoke`、`ai.invocation/invoke`、`ai.media-test/create`、`ai.media-test/read` |
-| SDK 制品     | [harbor-desktop-sdk-1.2.0.tgz](vendor/harbor-desktop-sdk-1.2.0.tgz)             |
+| SDK 制品     | [harbor-desktop-sdk-1.2.3.tgz](vendor/harbor-desktop-sdk-1.2.3.tgz)             |
 
 能力声明：`aiManagement`=`"playground"`。
 

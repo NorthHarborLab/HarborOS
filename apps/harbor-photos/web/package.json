@@ -1,6 +1,6 @@
 {
   "name": "harbor-photos-web",
-  "version": "0.1.1",
+  "version": "0.9.2",
   "private": true,
   "type": "module",
   "scripts": {
@@ -14,7 +14,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@harbor/desktop-sdk": "file:vendor/harbor-desktop-sdk-1.2.2.tgz",
+    "@harbor/desktop-sdk": "file:vendor/harbor-desktop-sdk-1.2.3.tgz",
     "@noble/ciphers": "2.0.1",
     "@noble/hashes": "2.0.1",
     "@vladmandic/face-api": "1.7.15",

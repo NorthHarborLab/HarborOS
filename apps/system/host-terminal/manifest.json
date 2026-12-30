@@ -3,7 +3,7 @@
   "id": "host-terminal",
   "name": "终端",
   "description": "本机与远程 SSH 终端及 SFTP 文件传输",
-  "version": "1.4.3",
+  "version": "1.4.4",
   "icon": "harbor:host-terminal",
   "webEntry": "index.html",
   "defaultSize": { "width": 1180, "height": 740 },

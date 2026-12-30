@@ -109,7 +109,7 @@
 
 ## 开发与验证命令
 
-Harbor Code 在本工程编译 [编辑器源码](src/editor)，由 Vite 生成 Worker。[前端清单](package.json)锁定本地 [桌面 SDK 1.2.0](vendor/harbor-desktop-sdk-1.2.0.tgz)。[Harbor Agent](../../harbor-agent/web/package.json) 单独锁定其内嵌编辑器归档。更新依赖时，分别核对对应工程的清单、归档和锁文件。
+Harbor Code 在本工程编译 [编辑器源码](src/editor)，由 Vite 生成 Worker。[前端清单](package.json)锁定本地 [桌面 SDK 1.2.3](vendor/harbor-desktop-sdk-1.2.3.tgz)。[Harbor Agent](../../harbor-agent/web/package.json) 单独锁定其内嵌编辑器归档。更新依赖时，分别核对对应工程的清单、归档和锁文件。
 
 在本应用的 `web/` 目录执行以下命令。
 

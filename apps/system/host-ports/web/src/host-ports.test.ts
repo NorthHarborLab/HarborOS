@@ -476,7 +476,7 @@ describe("Windows 11 Fluent Design CSS & Vue token hygiene", () => {
 });
 
 describe("Harbor Net package metadata & compact action column layout", () => {
-  it("declares Harbor Net package metadata and synchronized version 1.2.1", () => {
+  it("keeps Harbor Net desktop and web versions in sync with the hpkg manifest", () => {
     const appRoot = fileURLToPath(new URL("..", import.meta.url));
     const manifest = JSON.parse(readFileSync(resolve(appRoot, "desktop-package.jsonc"), "utf8"));
     const hpkgManifest = JSON.parse(readFileSync(resolve(appRoot, "../manifest.json"), "utf8"));
@@ -485,9 +485,9 @@ describe("Harbor Net package metadata & compact action column layout", () => {
 
     expect(manifest.id).toBe("host-ports");
     expect(manifest.name).toBe("Harbor Net");
-    expect(manifest.version).toBe("1.2.1");
-    expect(hpkgManifest.version).toBe("1.2.1");
-    expect(pkg.version).toBe(manifest.version);
+    expect(hpkgManifest.version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(manifest.version).toBe(hpkgManifest.version);
+    expect(pkg.version).toBe(hpkgManifest.version);
     expect(indexHtml).toContain("<title>Harbor Net</title>");
   });
 

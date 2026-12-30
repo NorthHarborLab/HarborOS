@@ -1,6 +1,6 @@
 # Harbor Net（`host-ports`）
 
-宿主机监听端口与进程归属巡检及 跨源本地 Web 开发服务预览桌面应用（`@harbor/host-ports@1.2.1`），隶属 `Harbor.Host` 服务，基于锁定版本 `@harbor/host-ports@1.2.1` 制品独立构建，零 `@desktop/*` 宿主私有源码依赖。
+宿主机监听端口与进程归属巡检及 跨源本地 Web 开发服务预览桌面应用（`@harbor/host-ports@1.2.3`），隶属 `Harbor.Host` 服务，基于锁定版本 `@harbor/host-ports@1.2.3` 制品独立构建，零 `@desktop/*` 宿主私有源码依赖。
 
 ## 核心功能
 

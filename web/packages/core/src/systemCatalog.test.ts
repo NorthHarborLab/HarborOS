@@ -179,6 +179,10 @@ function toKernelCatalogItem(manifest: RawPackageManifest, isSystem: boolean) {
       navigation: nav("host", "主机与系统", "Server", 40, 80),
       hostPorts: true,
     },
+    "host-network": {
+      category: "host",
+      navigation: nav("host", "主机与系统", "Server", 40, 85),
+    },
     "host-gateway": {
       category: "host",
       navigation: nav("host", "主机与系统", "Server", 40, 90),
@@ -192,8 +196,8 @@ function toKernelCatalogItem(manifest: RawPackageManifest, isSystem: boolean) {
   return { ...base, ...(presentation[manifest.id] ?? {}) };
 }
 
-describe("all 22 seeded system .hpkg manifests pass Desktop parseCatalog validator", () => {
-  it("parses all 22 real apps/system manifests plus harbor-ladder without validation errors", () => {
+describe("seeded system .hpkg manifests", () => {
+  it("parses every system package in the policy plus harbor-ladder", () => {
     const repoRoot = resolve(__dirname, "../../../..");
     const systemRoot = resolve(repoRoot, "apps/system");
     const systemEntries = readdirSync(systemRoot)
@@ -202,7 +206,11 @@ describe("all 22 seeded system .hpkg manifests pass Desktop parseCatalog validat
       .filter((file) => existsSync(file))
       .map((file) => JSON.parse(readFileSync(file, "utf8")) as RawPackageManifest);
 
-    expect(systemEntries).toHaveLength(22);
+    const policy = JSON.parse(
+      readFileSync(resolve(repoRoot, "scripts/verify/system-package-policy.json"), "utf8"),
+    );
+    const systemIds = Object.keys(policy).sort();
+    expect(systemEntries.map((entry) => entry.id).sort()).toEqual(systemIds);
 
     const ladderManifest = JSON.parse(
       readFileSync(resolve(repoRoot, "apps/harbor-ladder/manifest.json"), "utf8"),
@@ -216,7 +224,7 @@ describe("all 22 seeded system .hpkg manifests pass Desktop parseCatalog validat
     };
 
     const parsed = parseCatalog(payload, config, "http://10.99.0.5:81");
-    expect(parsed).toHaveLength(23);
+    expect(parsed.map((app) => app.id).sort()).toEqual([...systemIds, "harbor-ladder"].sort());
 
     const synthesizedPermissions = new Set<string>();
     for (const app of parsed) {
@@ -234,6 +242,7 @@ describe("all 22 seeded system .hpkg manifests pass Desktop parseCatalog validat
       "local-files",
       "object-storage",
       "host-terminal",
+      "host-network",
       "host-gateway",
       "host-backup",
     ]) {

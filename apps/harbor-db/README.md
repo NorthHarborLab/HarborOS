@@ -1,8 +1,8 @@
-# Harbor DB 2.1.1
+# Harbor DB 2.1.2
 
-HarborOS 独立数据库管理与开发工作台软件包（版本 `2.1.1`），包含 Vue 3、Monaco Editor、`vxe-table` 虚拟网格和 `.NET 11` Linux x64 Native AOT 服务端。应用通过桌面 SDK（`@harbor/desktop-sdk 1.2.2`）访问自身后端，后端通过 `Harbor.AppSdk 0.3.0` 受控调用内核密钥库、单文件授权、通知与脱敏审计能力。
+HarborOS 独立数据库管理与开发工作台软件包（版本 `2.1.2`），包含 Vue 3、Monaco Editor、`vxe-table` 虚拟网格和 `.NET 11` Linux x64 Native AOT 服务端。应用通过桌面 SDK（`@harbor/desktop-sdk 1.2.3`）访问自身后端，后端通过 `Harbor.AppSdk 0.3.0` 受控调用内核密钥库、单文件授权、通知与脱敏审计能力。
 
-## 核心能力（2.1.1）
+## 核心能力（2.1.2）
 
 - **Win11 中性顶部上下文栏、连接快速切换器与按需折叠活动栏**：对标 Harbor Code 与 Windows 11 Fluent Design 采用纯净克制的 40px 中性顶栏（`--surface-muted`，无整栏环境染色或霓虹顶线），左侧提供 28px 连接快速切换下拉面板（`6px` 语义环境圆点、连接名与静音引擎短标 `PG` / `MySQL` / `SQLite` / `Redis`，支持键盘方向键与 `Esc` 切换已保存连接及临时 SQLite 文件）、极简等宽路径面包屑（`/ db / schema`）与低饱和细框 `只读` / `生产` / `预发` 微标签，右侧提供 28px 轻量操作组（已有连接时取消常驻实心蓝按钮，刷新收敛为 `28×28` 纯图标按钮）；配合左侧 44px 垂直图标活动栏（`资源管理器`、`查询与历史`、`同步与工具箱`、`已打开标签`）与按需展开的工作台抽屉保持高信噪比留白。
 - **连接分组、环境警示色与双模式密码/个人密钥支持**：支持 SQLite、PostgreSQL、MySQL/MariaDB 与 Redis 连接档案，提供目录分组（`groupName`）、环境语义警示色（开发绿 / 预发橙 / 生产红）与连接级只读安全锁；连接密码支持**直接输入自动加密托管至系统密钥库**与**引用已有密钥库条目**（含 `personal:` 个人密钥与服务密钥，配合桌面系统密钥选择器 `?scope=all` 授权即用）。
@@ -15,7 +15,7 @@ HarborOS 独立数据库管理与开发工作台软件包（版本 `2.1.1`），
 
 ## 构建与验证
 
-在 HarborOS 仓库根目录执行以下命令。构建需要 `.NET 11 SDK`、Native AOT 编译链接工具链、`Node.js 24 LTS`、`pnpm` 以及本地导出的 `Harbor.AppSdk 0.3.0`；桌面 SDK `@harbor/desktop-sdk 1.2.2` 已锁定在 `apps/harbor-db/web/vendor/`。
+在 HarborOS 仓库根目录执行以下命令。构建需要 `.NET 11 SDK`、Native AOT 编译链接工具链、`Node.js 24 LTS`、`pnpm` 以及本地导出的 `Harbor.AppSdk 0.3.0`；桌面 SDK `@harbor/desktop-sdk 1.2.3` 已锁定在 `apps/harbor-db/web/vendor/`。
 
 ```sh
 sdk/Harbor.Packager/bin/Release/net11.0/linux-x64/publish/harbor-packager check apps/harbor-db

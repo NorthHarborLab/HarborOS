@@ -25,12 +25,12 @@
 | 项目         | 当前源码声明                                                                                 |
 | ------------ | -------------------------------------------------------------------------------------------- |
 | 应用 ID      | `system-audit`                                                                               |
-| 包名 / 版本  | `@harbor/system-audit` / `1.2.0`                                                             |
+| 包名 / 版本  | `@harbor/system-audit` / `1.2.2`                                                             |
 | 菜单绑定     | `audit.system`                                                                               |
 | 启动权限模式 | `any`                                                                                        |
 | 启动权限     | `audit.event/read`, `audit.system/read`, `audit.settings/read`                               |
 | 可选动作     | `audit.event/export`, `audit.system/export`, `audit.settings/edit`, `audit.settings/cleanup` |
-| SDK 制品     | [harbor-desktop-sdk-1.2.0.tgz](vendor/harbor-desktop-sdk-1.2.0.tgz)              |
+| SDK 制品     | [harbor-desktop-sdk-1.2.3.tgz](vendor/harbor-desktop-sdk-1.2.3.tgz)              |
 
 桌面启动需要上表中的任一读取权限。若应用运行期间只剩 `audit.settings/edit`，仍可编辑获准字段，配置值保持隐藏。
 

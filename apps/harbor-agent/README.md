@@ -1,6 +1,6 @@
 # Harbor Agent 1.6.0
 
-Harbor Agent 是独立的 HarborOS 软件包。前端使用 Vue 3 和[桌面 SDK 1.2.0](web/vendor/harbor-desktop-sdk-1.2.0.tgz)。后端使用 .NET 11 Native AOT、Harbor.AppSdk 0.3.0 和 Microsoft.Data.Sqlite 11.0.1。
+Harbor Agent 是独立的 HarborOS 软件包。前端使用 Vue 3 和[桌面 SDK 1.2.3](web/vendor/harbor-desktop-sdk-1.2.3.tgz)。后端使用 .NET 11 Native AOT、Harbor.AppSdk 0.3.0 和 Microsoft.Data.Sqlite 11.0.1。
 
 ## 构建和验收
 

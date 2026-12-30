@@ -3,7 +3,7 @@
   "id": "ai-playground",
   "name": "AI 测试",
   "description": "在线演练对话模型与多模态能力",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "icon": "harbor:ai-playground",
   "webEntry": "index.html",
   "defaultSize": {

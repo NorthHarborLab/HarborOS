@@ -3,4 +3,4 @@ packages:
 allowBuilds:
   esbuild: true
 patchedDependencies:
-  "@harbor/desktop-sdk@1.2.2": patches/grid-toolbar.patch
+  "@harbor/desktop-sdk@1.2.3": patches/grid-toolbar.patch

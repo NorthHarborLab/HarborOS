@@ -5,7 +5,7 @@
   "name": "Harbor File",
   "description": "统一浏览与管理宿主机本地文件及已授权对象存储逻辑桶，支持逻辑桶挂载、Range 206 流式媒体预览、在线文本编辑、分片断点上传、单文件与目录流式 ZIP 下载、本地与逻辑桶服务端直传、Sudo 提权模式、POSIX 权限及 SQLite 本地索引",
   "icon": "harbor:local-files",
-  "version": "1.12.2",
+  "version": "1.12.3",
   "entry": "index.html",
   "protocolVersion": 1,
   "permissions": ["storage.local-file/read"],

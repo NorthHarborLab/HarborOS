@@ -3,7 +3,7 @@
   "id": "object-storage",
   "name": "对象存储",
   "description": "配置对象存储供应商与逻辑挂载桶",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "icon": "harbor:object-storage",
   "webEntry": "index.html",
   "defaultSize": { "width": 1120, "height": 720 },

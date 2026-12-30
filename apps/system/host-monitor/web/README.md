@@ -1,6 +1,6 @@
 # Harbor Resources（`host-monitor`）
 
-宿主机实时资源监控、进程调度与开机自启管理独立桌面应用（`@harbor/host-monitor` / `1.3.2`），隶属 `Harbor.Host` 服务管理模块，基于 `@harbor/host-monitor@1.3.2` 固定版本制品构建，不引用桌面宿主私有源码。
+宿主机实时资源监控、进程调度与开机自启管理独立桌面应用（`@harbor/host-monitor` / `1.3.8`），隶属 `Harbor.Host` 服务管理模块，基于 `@harbor/host-monitor@1.3.8` 固定版本制品构建，不引用桌面宿主私有源码。
 
 ## 桌面资源监控
 
@@ -38,8 +38,8 @@
 
 ## 权限与清单边界
 
-- 清单文件：[desktop-package.jsonc](desktop-package.jsonc)（`id: "host-monitor"`，版本 `1.3.2`，`menuId: "host.monitor"`，`hostMonitor: true`，默认窗口 `1220 x 780`，最小 `920 x 600`）
-- SDK 制品：[harbor-desktop-sdk-1.2.0.tgz](vendor/harbor-desktop-sdk-1.2.0.tgz)
+- 清单文件：[desktop-package.jsonc](desktop-package.jsonc)（`id: "host-monitor"`，版本 `1.3.8`，`menuId: "host.monitor"`，`hostMonitor: true`，默认窗口 `1220 x 780`，最小 `920 x 600`）
+- SDK 制品：[harbor-desktop-sdk-1.2.3.tgz](vendor/harbor-desktop-sdk-1.2.3.tgz)
 - 格式化配置：[.oxfmtrc.json](.oxfmtrc.json)
 - 必选权限：`host.monitor/read`
 - 可选权限：`host.monitor/manage`（配合 `client.sudo` 短时提权控制跨用户进程与 `systemd` 自启单元）

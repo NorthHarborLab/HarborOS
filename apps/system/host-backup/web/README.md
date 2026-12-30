@@ -1,6 +1,6 @@
 # Harbor Backup
 
-[桌面应用](src/App.vue) 使用本地 [桌面 SDK 1.2.0](vendor/harbor-desktop-sdk-1.2.0.tgz)。[Vite 插件](vite.config.ts) 通过 [SDK 适配器](src/desktopSdkShim.ts) 将 `client.hostBackup` 转交给 [应用后端客户端](src/backupBackendClient.ts)。内核按应用授权控制访问，[后端](../server/Program.cs) 从专属 Unix 套接字请求中提取调用账号。
+[桌面应用](src/App.vue) 使用本地 [桌面 SDK 1.2.3](vendor/harbor-desktop-sdk-1.2.3.tgz)。[Vite 插件](vite.config.ts) 通过 [SDK 适配器](src/desktopSdkShim.ts) 将 `client.hostBackup` 转交给 [应用后端客户端](src/backupBackendClient.ts)。内核按应用授权控制访问，[后端](../server/Program.cs) 从专属 Unix 套接字请求中提取调用账号。
 
 ## 备份与验证
 

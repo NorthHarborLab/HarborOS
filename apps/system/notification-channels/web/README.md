@@ -15,11 +15,11 @@
 | 项目        | 当前源码声明                                                                    |
 | ----------- | ------------------------------------------------------------------------------- |
 | 应用 ID     | `notification-channels`                                                         |
-| 包名 / 版本 | `@harbor/notification-channels` / `1.1.0`                                      |
+| 包名 / 版本 | `@harbor/notification-channels` / `1.1.2`                                      |
 | 菜单绑定    | `notification.channel`                                                          |
 | 启动权限    | `notification.channel/read`                                                     |
 | 可选动作    | `notification.channel/edit`、`notification.channel/test`、`secret.vault/read`   |
-| SDK 制品    | [harbor-desktop-sdk-1.2.0.tgz](vendor/harbor-desktop-sdk-1.2.0.tgz) |
+| SDK 制品    | [harbor-desktop-sdk-1.2.3.tgz](vendor/harbor-desktop-sdk-1.2.3.tgz) |
 
 能力声明：`notificationManagement`=`"channels"`。
 
