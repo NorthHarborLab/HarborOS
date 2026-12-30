@@ -2061,6 +2061,8 @@ onBeforeUnmount(() => {
     <template v-if="ready">
       <DbTopToolbar
         :active-target="activeTarget"
+        :connections="connections"
+        :adhoc-files="adhocFiles"
         :active-database="toolbarActiveDatabase"
         :active-schema="toolbarActiveSchema"
         :can-query="true"
@@ -2068,6 +2070,8 @@ onBeforeUnmount(() => {
         :can-manage="true"
         :refresh-busy="refreshBusy"
         :redis-tab-mode="redisTabMode"
+        @select-connection="selectConnection"
+        @select-adhoc="selectAdhoc"
         @open-create-connection="openCreateConnectionModal"
         @open-adhoc-sqlite="adhocModalOpen = true"
         @new-sql-tab="activeTarget && openSqlQueryTab(activeTarget)"

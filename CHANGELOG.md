@@ -2,6 +2,14 @@
 
 按[维护变更日志](https://keepachangelog.com/zh-CN/1.1.0/)的方式记录用户和维护者关心的变更。发版时将已交付内容移到对应版本和日期下，注明影响组件、兼容性及迁移要求。历史提交不在此追溯推定为正式版本。
 
+## 2026-12-29 Harbor DB 2.1.1
+
+- **[Harbor DB 2.1.1](apps/harbor-db/README.md) 顶部上下文工具栏视觉重构与连接快速切换器**：
+  - **纯净 Win11 Fluent 中性顶栏**：移除 `.db-toolbar[data-env=...]` 的整栏紫红/褐黄环境染色与顶部 `inset 0 2px 0` 亮色横线，统一保持 40px `var(--surface-muted)` 中性底色与 100% 双模 CSS Token 体系。
+  - **Harbor Code 风格连接快速切换器与克制微标签**：左侧重构为 28px 连接快速切换下拉器（含 `6px` 语义环境圆点、连接名与静音引擎短标 `PG` / `MySQL` / `SQLite` / `Redis`，支持一键秒切已保存连接与临时 SQLite 文件及 `Esc` / 点击外部关闭），紧随 `/ database / schema` 等宽路径面包屑与低饱和细框 `只读` / `生产` / `预发` 微标签，消除高饱和三色糖果胶囊堆砌。
+  - **轻量 IDE 工具组**：已有连接或临时文件时取消顶栏右侧常驻 `.primary` 实心高亮按钮（仅初始零连接空状态保留主色引导），统一收敛为 28px 次级 `新建查询`、细分隔线、轻量幽灵 `新建连接` / `打开 SQLite` 以及 `28×28` 纯图标 `刷新` 按钮。
+- **向后兼容与本地软件源上架**：权限清单与私有库零变更；签名归档 `harbor-db-2.1.1.hpkg`（`publisherKeyId: 3338d56a435b36c3`）上架 `/var/lib/harbor-os/package-repo/` 并刷新 `index.json`（保留 `2.1.0` 及既有版本与图标，未自动安装）。
+
 ## 2026-12-29 Harbor DB 2.1.0
 
 - **[Harbor DB 2.1.0](apps/harbor-db/README.md) 体验、连接池性能与个人密钥借用升级**：

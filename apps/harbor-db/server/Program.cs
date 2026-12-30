@@ -52,7 +52,7 @@ internal static class Program
             }
         });
 
-        app.MapGet("/status", () => new RuntimeStatus("ok", "2.1.0"));
+        app.MapGet("/status", () => new RuntimeStatus("ok", "2.1.1"));
         app.MapDataEndpoints(studio, store, sdk, txManager);
         app.MapSchemaEndpoints(studio, sdk);
         app.MapGet("/connections", (HttpContext ctx) =>

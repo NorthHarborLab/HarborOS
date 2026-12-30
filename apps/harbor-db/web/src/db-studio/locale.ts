@@ -97,6 +97,7 @@ const baseEnglish: Record<string, string> = {
   无法管理连接档案: "Connection settings unavailable",
   新建连接: "New connection",
   "使用系统文件选择器授权并只读打开 SQLite 文件": "Choose a SQLite file to open in read-only mode",
+  "打开 SQLite": "Open SQLite",
   "打开 SQLite 文件": "Open SQLite",
   "将当前临时打开的 SQLite 文件一键保存为连接档案": "Save this temporary file as a connection",
   保存为档案: "Save profile",
@@ -361,6 +362,13 @@ const baseEnglish: Record<string, string> = {
   新建用户: "New user",
   "逆向 ER 图": "ER diagram",
   当前没有可用的关系型数据库连接: "Add or open a relational database connection first",
+  切换数据库连接: "Switch database connection",
+  暂无已保存连接: "No saved connections yet",
+  当前数据库路径: "Current database path",
+  "临时打开的 SQLite 文件（只读）": "Temporary SQLite file (read-only)",
+  当前连接处于只读保护模式: "Current connection is in read-only mode",
+  生产: "Prod",
+  预发: "Staging",
 };
 
 let mergedEnglishMessages: Record<string, string> | null = null;
