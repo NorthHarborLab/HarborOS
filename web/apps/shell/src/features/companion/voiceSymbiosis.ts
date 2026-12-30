@@ -71,7 +71,7 @@ export interface ShellVoiceSymbiosisController {
     onLevel: (level: number) => void;
     onError: (code: string) => void;
   }): Promise<boolean>;
-  stopVoiceCapture(): void;
+  stopVoiceCapture(discard?: boolean): void;
   dispose(): void;
 }
 
@@ -84,6 +84,7 @@ export function createShellVoiceSymbiosis(): ShellVoiceSymbiosisController {
   let mediaStream: MediaStream | null = null;
   let rafId = 0;
   let playbackToken = 0;
+  let captureToken = 0;
 
   function ensureAudioContext(): AudioContext | null {
     if (typeof window === "undefined") return null;
@@ -251,16 +252,24 @@ export function createShellVoiceSymbiosis(): ShellVoiceSymbiosisController {
     }
   }
 
-  function stopVoiceCapture(): void {
+  function stopVoiceCapture(discard = false): void {
+    captureToken += 1;
     if (recognition) {
       const rec = recognition;
       recognition = null;
+      if (discard) {
+        rec.onresult = null;
+        rec.onend = null;
+        rec.onerror = null;
+      }
       try {
-        rec.stop();
+        if (discard) rec.abort();
+        else rec.stop();
       } catch {
         // Ignore already stopped recognition.
       }
     }
+    if (mediaRecorder && discard) mediaRecorder.onstop = null;
     if (mediaRecorder && mediaRecorder.state !== "inactive") {
       try {
         mediaRecorder.stop();
@@ -281,7 +290,8 @@ export function createShellVoiceSymbiosis(): ShellVoiceSymbiosisController {
     onError: (code: string) => void;
   }): Promise<boolean> {
     interruptPlayback();
-    stopVoiceCapture();
+    stopVoiceCapture(true);
+    const token = captureToken;
 
     const SpeechCtor = resolveSpeechRecognitionCtor();
     if (SpeechCtor) {
@@ -348,6 +358,10 @@ export function createShellVoiceSymbiosis(): ShellVoiceSymbiosisController {
     ) {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (token !== captureToken) {
+          for (const track of stream.getTracks()) track.stop();
+          return false;
+        }
         mediaStream = stream;
         const ctx = ensureAudioContext();
         if (ctx) {
@@ -388,6 +402,7 @@ export function createShellVoiceSymbiosis(): ShellVoiceSymbiosisController {
         recorder.start();
         return true;
       } catch (err) {
+        if (token !== captureToken) return false;
         stopStreamMeter();
         options.onError(err instanceof Error ? err.message : "microphone_unavailable");
         return false;
@@ -400,7 +415,7 @@ export function createShellVoiceSymbiosis(): ShellVoiceSymbiosisController {
 
   function dispose(): void {
     interruptPlayback();
-    stopVoiceCapture();
+    stopVoiceCapture(true);
     if (audioCtx) {
       audioCtx.close().catch(() => {});
       audioCtx = null;

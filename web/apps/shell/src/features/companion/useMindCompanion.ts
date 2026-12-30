@@ -77,7 +77,7 @@ export function useMindCompanion(options: {
       } else if (!active) {
         loadedOnce = false;
         voice.interruptPlayback();
-        voice.stopVoiceCapture();
+        voice.stopVoiceCapture(true);
         voiceState.value = "idle";
         isListening.value = false;
       }
@@ -165,7 +165,7 @@ export function useMindCompanion(options: {
 
     isListening.value = true;
     voiceState.value = "listening";
-    const ok = await voice.startVoiceCapture({
+    await voice.startVoiceCapture({
       locale: options.locale(),
       onInterimText: (txt) => {
         draftText.value = txt;
@@ -208,17 +208,12 @@ export function useMindCompanion(options: {
         options.onVoiceFallbackWarning?.();
       },
     });
-    if (!ok) {
-      isListening.value = false;
-      audioLevel.value = 0;
-      voiceState.value = "idle";
-    }
   }
 
   function interruptVoice(): void {
     voice.interruptPlayback();
     if (isListening.value) {
-      voice.stopVoiceCapture();
+      voice.stopVoiceCapture(true);
       isListening.value = false;
     }
     audioLevel.value = 0;

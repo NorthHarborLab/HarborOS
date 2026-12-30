@@ -135,6 +135,20 @@ pnpm test:browser tests/desktop.spec.ts --grep 'HTTP desktop starts' --workers=1
 - 在隔离构建环境执行 `bash scripts/verify/verify-harbor-os.sh`。该脚本会替换构建输出、导出 SDK 并调用应用构建脚本。它没有涵盖上述全部检查，按独立包名和进程退出码核验结果。
 - 依据[打包规范](packaging.md)分别核验无网静态报告、签名、生命周期与实际运行，按[部署手册](deployment.md)记录回退点。涉及外部系统或硬件的步骤若无法执行，明确标为未验证并说明上线前置条件。
 
+## 桌面主脑工作条验收
+
+在 `web/` 目录执行以下命令。浏览器用例使用模拟账号、应用目录和主脑窗口，不连接真实麦克风或模型。
+
+```bash
+pnpm exec vitest run apps/shell/src/features/companion apps/shell/src/components/CompanionCapsule.test.ts
+HARBOR_TEST_WEB_SERVER_COMMAND="corepack pnpm run dev" pnpm run test:browser governance-and-companion.spec.ts --workers=1
+```
+
+1. 在底部工作条输入草稿，从工作条打开主脑。确认整条工作条隐藏，最小化主脑后草稿仍在。
+2. 折叠工作条，从任务栏恢复主脑。关闭主脑后应先看到折叠状态，展开后检查原草稿。再从开始菜单打开主脑，确认同样隐藏。
+3. 手动复查切换焦点和多个窗口的情况。只要还有主脑窗口未最小化，工作条就保持隐藏。
+4. 语音单测分别模拟收音中断和授权迟到，检查中止识别时不发送临时文本、迟到的音轨被释放。实机另查工作条与伴生侧栏共用麦克风的行为。
+
 ## 主脑对话工作台验收
 
 分别在 `web/` 和 `apps/harbor-mind/web/` 安装锁定依赖。回到仓库根目录，执行以下检查。浏览器测试启动独立的本地 Vite 预览，默认使用 `/opt/google/chrome/chrome`，其他路径可设置 `HARBOR_TEST_CHROME`。

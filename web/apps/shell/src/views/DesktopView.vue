@@ -89,6 +89,9 @@ const {
 } = desktop;
 const mindApp = computed(() => availableApps.value.find((app) => app.id === "harbor-mind"));
 const mindEnabled = computed(() => status.value === "ready" && Boolean(mindApp.value));
+const mindHudVisible = computed(
+  () => mindEnabled.value && !windows.some((item) => item.app.id === "harbor-mind" && !item.minimized),
+);
 const mindCompanion = useMindCompanion({
   enabled: mindEnabled,
   locale: () => auth.user?.preferredLocale,
@@ -99,6 +102,10 @@ const mindCompanion = useMindCompanion({
     const content = reason instanceof Error ? reason.message : govLabels.value.actionError;
     void feedback.tip({ type: "error", content });
   },
+});
+watch([mindHudVisible, overlayOpen], ([hudVisible, panelOpen]) => {
+  // 工作条和侧栏共享麦克风，两个入口都隐藏后不再收音。
+  if (!hudVisible && !panelOpen && mindCompanion.isListening.value) mindCompanion.interruptVoice();
 });
 async function openMindStudio() {
   if (mindApp.value) {
@@ -1032,7 +1039,7 @@ const commandEntries = computed<CommandEntry[]>(() => {
     />
     <MemoDetail :memo="selectedMemo" @close="selectedMemoId = undefined" />
     <CompanionVoiceHud
-      :visible="mindEnabled"
+      :visible="mindHudVisible"
       v-model:collapsed="mindCompanion.hudCollapsed.value"
       v-model:draft="mindCompanion.draftText.value"
       :voice-state="mindCompanion.voiceState.value"

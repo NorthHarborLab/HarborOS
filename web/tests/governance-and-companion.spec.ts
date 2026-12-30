@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { installSession, json, primary } from "./helpers/session";
+import { fixtureCatalog, installSession, installSessionRoutes, json, primary } from "./helpers/session";
 
 test("governance center supports AI settlement, dissent, break-glass ceremony, and forge builds", async ({
   page,
@@ -288,4 +288,55 @@ test("mica overlay host renders photo and diff rich cards and handles drag-drop 
   await page.getByTestId("proposal-accept-p-diff").click();
   await expect.poll(() => decisions.length).toBe(1);
   expect(decisions[0]).toEqual({ id: "p-diff", decision: "accept" });
+});
+
+test("主脑窗口隐藏底部工作条，最小化和关闭时保留草稿与折叠状态", async ({ page }) => {
+  await page.addInitScript(() => {
+    if (window === window.top) sessionStorage.setItem("harbor-desktop-session", "browser-fixture");
+  });
+  await installSessionRoutes(page);
+  const app = { ...fixtureCatalog.apps[0]!, id: "harbor-mind", name: "主脑" };
+  await page.route(/\/api\/desktop\/(?:presence|companion\/snapshot)/, (route) =>
+    json(route, { items: [] }),
+  );
+  await page.route(/\/api\/(?:desktop\/catalog|identity\/auth\/desktop-catalog)/, (route) =>
+    json(route, { apps: [app] }),
+  );
+  await page.route("**/api/auth/me", (route) =>
+    json(route, { ...primary, isAdmin: false, allowSudo: false, allowedAppIds: [app.id] }),
+  );
+  await page.route("**/api/apps/harbor-mind/overview**", (route) =>
+    json(route, { persona: { brainCoreMode: "offline", voiceEnabled: false }, modulators: [], turns: [] }),
+  );
+  await page.route(app.entryUrl, (route) =>
+    route.fulfill({ contentType: "text/html", body: "<title>Harbor Mind</title>" }),
+  );
+  await page.goto("/");
+  const hud = page.getByTestId("companion-voice-hud");
+  const input = page.getByTestId("companion-hud-input");
+  const task = page.locator('.task-app[aria-label="主脑"]');
+  const win = page.locator('.desktop-window[aria-label="主脑"]');
+  await input.fill("保留未发送草稿");
+  await page.getByTestId("companion-hud-open-studio").click();
+  await expect(win).toBeVisible();
+  await expect(hud).toBeHidden();
+  await task.click();
+  await expect(input).toHaveValue("保留未发送草稿");
+  await page.getByTestId("companion-hud-collapse").click();
+  await expect(page.getByTestId("companion-hud-expand")).toBeVisible();
+  await task.click();
+  await expect(win).toBeVisible();
+  await expect(hud).toBeHidden();
+  await win.getByRole("button", { name: "关闭窗口", exact: true }).click();
+  await expect(page.getByTestId("companion-hud-expand")).toBeVisible();
+  await page.getByTestId("companion-hud-expand").click();
+  await expect(input).toHaveValue("保留未发送草稿");
+  await expect(task).toHaveCount(0);
+  await page.getByRole("button", { name: "开始菜单", exact: true }).click();
+  await page.locator(".start-app").filter({ hasText: app.name }).click();
+  await expect(win).toBeVisible();
+  await expect(hud).toBeHidden();
+  await win.getByRole("button", { name: "关闭窗口", exact: true }).click();
+  await expect(input).toHaveValue("保留未发送草稿");
+  expect((await page.pageErrors()).map((error) => error.message)).toEqual([]);
 });

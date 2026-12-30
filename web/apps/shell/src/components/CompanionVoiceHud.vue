@@ -142,6 +142,7 @@ watch(
   () => {
     syncWaveLoop();
   },
+  { flush: "post" },
 );
 
 function onInputKeydown(event: KeyboardEvent): void {
