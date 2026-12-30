@@ -2,6 +2,8 @@ import type { DesktopCompanionStatus, DesktopPresenceActivity } from "@desktop/c
 import { normalizeLocale, type SettingsTab, type SupportedLocale } from "./types";
 
 export interface ShellLabels {
+  aiLimits: string;
+  aiLimitsDetail: string;
   frameError: string;
   frameProtocol: string;
   frameCredentials: string;
@@ -45,6 +47,8 @@ export interface ShellLabels {
 }
 
 const ZH: ShellLabels = {
+  aiLimits: "设置限额",
+  aiLimitsDetail: "设置每日预算、单次输出 Token 和最大并发数",
   frameError: "应用来源未通过安全校验",
   frameProtocol: "仅允许 HTTP/HTTPS 应用来源",
   frameCredentials: "应用地址不得包含凭据信息",
@@ -102,6 +106,8 @@ const ZH: ShellLabels = {
 };
 
 const EN: ShellLabels = {
+  aiLimits: "Set limits",
+  aiLimitsDetail: "Daily budget, output tokens and concurrent calls",
   frameError: "App origin check failed",
   frameProtocol: "Only HTTP and HTTPS are allowed.",
   frameCredentials: "The app URL cannot contain credentials.",

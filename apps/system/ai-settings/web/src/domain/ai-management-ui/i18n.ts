@@ -1,6 +1,11 @@
 import { createTranslator } from "@harbor/desktop-sdk";
 
 export const t = createTranslator({
+  navLimits: { "zh-CN": "设置限额", "en-US": "Set limits" },
+  limitsUnavailable: {
+    "zh-CN": "无法打开限额设置，请检查管理员权限。",
+    "en-US": "Cannot open limits. Check administrator access.",
+  },
   appName: { "zh-CN": "AI 配置", "en-US": "AI Settings" },
   sidebarNavAria: { "zh-CN": "AI 配置分类导航", "en-US": "AI settings navigation" },
   navProviders: { "zh-CN": "AI 供应商与模型", "en-US": "AI Providers & Models" },

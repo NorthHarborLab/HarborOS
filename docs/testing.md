@@ -58,6 +58,8 @@ dotnet publish sdk/Harbor.Packager/Harbor.Packager.csproj -c Release -r linux-x6
 
 在 `web/` 运行[工程手册](engineering.md)列出的工作区命令。`pnpm test` 仅覆盖 [Vitest 配置](../web/vitest.config.ts)中的路径，浏览器测试使用 `pnpm test:browser` 并按 [Playwright 配置](../web/playwright.config.ts)准备环境。独立应用在各自 `web/` 下执行冻结安装和该包定义的 lint、typecheck、test、build。无测试文件时单列缺口。
 
+AI 限额变更需在仓库根目录运行 `dotnet test tests/Harbor.Kernel.Tests -c Release --filter FullyQualifiedName~Budget`，在 `apps/system/ai-invocations/web/` 和 `apps/system/ai-settings/web/` 分别运行 `pnpm run build`，然后在 `web/` 运行 `HARBOR_TEST_WEB_SERVER_COMMAND="corepack pnpm run dev" corepack pnpm run test:browser ai-budgets.spec.ts --workers=1`。浏览器加载两个应用的构建产物，使用模拟会话和预算接口，覆盖展开与收起的侧栏入口、提权、保存、回读、版本冲突、确认删除和普通用户隔离。内核用例验证实际路由、数据库和预算执行。
+
 `modules:check` 仍用于历史目录。完成 SDK 导出后，在根目录运行 `node web/scripts/check-packages.mjs`。它将正式系统包与内核白名单逐一核对，检查独立应用集合、源码边界和全部应用的桌面 SDK 归档字节。新增应用同步更新清单和[能力基线](../scripts/verify/system-package-policy.json)，变更必须经过独立评审。
 
 `bash scripts/verify/verify-harbor-os.sh` 串联根门禁、独立工程、候选构建与无网检查。默认串行，资源充足时设置 `HARBOR_VERIFY_JOBS` 为正整数。默认只收集浏览器用例，设置 `HARBOR_VERIFY_BROWSER=1` 后在隔离的 Shell 夹具下实跑字典、动画、按钮对比度及临时密码键盘回退。该组使用本地模拟接口，不能代替真实三源和完整的端到端测试。默认清除临时候选目录，设置 `HARBOR_CANDIDATE_DIR` 为尚不存在的绝对路径可保留本批候选，供签名前核对。

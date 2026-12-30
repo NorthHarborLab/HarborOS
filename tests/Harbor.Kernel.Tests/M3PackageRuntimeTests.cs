@@ -155,6 +155,51 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// 验证管理员读取各范围限额, 提权写入, 旧版本冲突和删除后不会恢复旧策略
+    /// </summary>
+    /// <returns>隔离内核的限额管理往返验证任务</returns>
+    [Fact]
+    public async Task AiBudgetPoliciesRoundTripWithVersionChecks()
+    {
+        await StartKernelAsync();
+        const string path = "system/ai/budgets";
+        Assert.Empty((await SendJsonAsync(path)).EnumerateArray());
+        await SendRawAsync(path + "?scopeKey=global&updatedAtMs=1", null, 403, "DELETE");
+        await SendJsonAsync("auth/sudo", """{"password":"password123"}""");
+        const string policy = """{"scopeKey":"global","dailyLimitUsd":"0.012345","maxOutputTokens":450,"maxConcurrency":1,"updatedAtMs":0}""";
+        foreach (var scope in new[] { "app:", "account:0", "account:01", "task:writer:", "task:writer", "task:writer:a b" })
+        {
+            await SendRawAsync(path, policy.Replace("global", scope, StringComparison.Ordinal), 400, "PUT");
+        }
+        foreach (var scope in new[] { "global", "app:harbor-mind", "account:123", "task:writer:export-1" })
+        {
+            await SendRawAsync(path, policy.Replace("global", scope, StringComparison.Ordinal), 204, "PUT");
+        }
+        var list = await SendJsonAsync(path);
+        Assert.Equal(4, list.GetArrayLength());
+        var row = Assert.Single(list.EnumerateArray(), item => item.GetProperty("scopeKey").GetString() == "global");
+        Assert.Equal("0.012345", row.GetProperty("dailyLimitUsd").GetString());
+        Assert.Equal(450, row.GetProperty("maxOutputTokens").GetInt32());
+        Assert.Equal(1, row.GetProperty("maxConcurrency").GetInt32());
+        var stamp = row.GetProperty("updatedAtMs").GetInt64();
+        Assert.True(stamp > 0);
+        _client!.DefaultRequestHeaders.Add("If-None-Match", "*");
+        await SendRawAsync(path, policy, 409, "PUT");
+        _client.DefaultRequestHeaders.Remove("If-None-Match");
+        var update = row.GetRawText().Replace("0.012345", "0", StringComparison.Ordinal);
+        await SendRawAsync(path, update, 204, "PUT");
+        await SendRawAsync(path, update, 409, "PUT");
+        await SendRawAsync($"{path}?scopeKey=global&updatedAtMs={stamp}", null, 409, "DELETE");
+        var fresh = Assert.Single((await SendJsonAsync(path)).EnumerateArray(),
+            item => item.GetProperty("scopeKey").GetString() == "global");
+        Assert.Equal("0", fresh.GetProperty("dailyLimitUsd").GetString());
+        var next = fresh.GetProperty("updatedAtMs").GetInt64();
+        await SendRawAsync($"{path}?scopeKey=global&updatedAtMs={next}", null, 204, "DELETE");
+        await SendRawAsync(path, update, 409, "PUT");
+        Assert.Equal(3, (await SendJsonAsync(path)).GetArrayLength());
+    }
+
+    /// <summary>
     /// 核验预算管理需要在场提权, 未知账单只能核销一次且取消的审批不能执行
     /// </summary>
     /// <returns>异步接口测试任务</returns>

@@ -5,6 +5,8 @@ import { formatDesktopDate, formatDesktopDateTime, formatDesktopTime } from "@de
 import { createTranslator, setDesktopLocale } from "@desktop/ui/locale";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ListTodo, LayoutGrid, ShieldCheck, X } from "lucide-vue-next";
+import AiBudgetDialog from "../features/aiAdmin/AiBudgetDialog.vue";
+import { getShellLabels } from "../features/settings/i18n";
 import DesktopWindows from "./DesktopWindows.vue";
 import CompanionCapsule from "../components/CompanionCapsule.vue";
 import CompanionVoiceHud from "../components/CompanionVoiceHud.vue";
@@ -57,13 +59,17 @@ const governance = useGovernanceStore();
 const govLabels = computed(() => getGovernanceLabels(auth.user?.preferredLocale));
 const taskStore = useDesktopTaskStore();
 const taskCenterOpen = ref(false);
+const budgetOpen = ref(false);
 const commandOpen = ref(false);
 const commandQuery = ref("");
 const overlayOpen = ref(false);
 const overlayPinned = ref(false);
 const auth = useAuthStore();
 const sudo = useSudoStore();
-const desktop = useDesktop();
+function openAiLimits() {
+  budgetOpen.value = true;
+}
+const desktop = useDesktop(openAiLimits);
 const notifications = useNotificationStore();
 const feedback = useDesktopFeedbackStore();
 const {
@@ -356,6 +362,7 @@ async function requestLock() {
     return;
   menuOpen.value = false;
   settingsOpen.value = false;
+  budgetOpen.value = false;
   personalCenterOpen.value = false;
   clockOpen.value = false;
   taskCenterOpen.value = false;
@@ -750,6 +757,16 @@ const commandEntries = computed<CommandEntry[]>(() => {
       run: () => void governance.openCenter(),
     },
   ];
+  if (auth.isHighestAdministrator) {
+    const labels = getShellLabels(auth.user?.preferredLocale);
+    common.push({
+      id: "desktop:ai-limits",
+      title: "AI " + labels.aiLimits,
+      detail: labels.aiLimitsDetail,
+      keywords: ["AI", "budget", "limits", "限额", "用量", "预算"],
+      run: openAiLimits,
+    });
+  }
   const registered = desktop.commandRegistry.commands.value.flatMap((command): CommandEntry[] => {
     const app = availableApps.value.find((entry) => entry.id === command.appId);
     return app
@@ -829,6 +846,12 @@ const commandEntries = computed<CommandEntry[]>(() => {
         <X :size="16" />
       </button>
     </div>
+    <AiBudgetDialog
+      v-if="budgetOpen && auth.isHighestAdministrator"
+      :apps="availableApps"
+      :locale="auth.user?.preferredLocale"
+      @close="budgetOpen = false"
+    />
     <DesktopWindows
       :desktop="desktop"
       :memos="memoReminders.items.value"

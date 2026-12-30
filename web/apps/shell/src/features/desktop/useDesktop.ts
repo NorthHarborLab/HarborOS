@@ -52,6 +52,7 @@ import { canUseDevEditor, createDevEditorBridge } from "../devEditor/bridge";
 import { canUseDevDatabase, createDevDatabaseBridge } from "../devDatabase/bridge";
 import { canUseDevApiClient, createDevApiClientBridge } from "../devApiClient/bridge";
 import { canUseHostSftp, createHostSftpBridge } from "../hostSftp/bridge";
+import { getShellLabels } from "../settings/i18n";
 import { createAiManagementBridge, canUseAiManagement } from "../aiAdmin/bridge";
 import { canUseSecretManagement, createSecretManagementBridge } from "../secretManagement/bridge";
 import {
@@ -168,7 +169,10 @@ interface Runtime {
   refreshPermissions?: () => Promise<void>;
 }
 const errorText = (error: unknown) => (error instanceof Error ? error.message : "操作失败，请重试");
-export function useDesktop() {
+const limitsIntent = "ai.budgets.open";
+const limitsHost = "builtin-ai-limits";
+
+export function useDesktop(openAiLimits?: () => void) {
   let taskService: DesktopTaskService | undefined;
   const taskStore = useDesktopTaskStore();
   const commandRegistry = createCommandRegistry();
@@ -868,6 +872,17 @@ export function useDesktop() {
     companionStateServerBacked = false;
     companionState.value = undefined;
   }
+  async function sendDesktopIntent(envelope: DesktopAppIntentEnvelope) {
+    const target = availableApps.value.find((app) => app.id === envelope.appId);
+    if (!target) throw new Error("target_app_unavailable");
+    const opened = await open(target, intentParams(envelope));
+    if (!opened) throw new Error("target_app_unavailable");
+    const destination = runtimes.get(opened.id);
+    if (!destination || isBuiltin(target.id)) return;
+    if (opened.status === "ready" && destination.receiveIntent)
+      destination.receiveIntent(envelope);
+    else (destination.pendingIntents ??= []).push(envelope);
+  }
   let choreographing = false;
   async function choreograph(plan: DesktopChoreographyPlan, checkAccess?: () => void) {
     if (choreographing) throw Object.assign(new Error("desktop_busy"), { code: "BUSY" });
@@ -1253,6 +1268,19 @@ export function useDesktop() {
       )
         throw Object.assign(new Error("app_access_denied"), { code: "FORBIDDEN", status: 403 });
     }
+    // Only the two signed AI windows can discover this Shell-owned action.
+    // Recheck the live session and catalog when invoking it, ignoring app-supplied state.
+    function canOpenLimits() {
+      const app = currentApp();
+      return (
+        !!openAiLimits &&
+        auth.isHighestAdministrator &&
+        !!app &&
+        app.id === item.app.id &&
+        ((app.id === "ai-invocations" && app.aiManagement === "invocations") ||
+          (app.id === "ai-settings" && app.aiManagement === "settings"))
+      );
+    }
     runtime.host = createDesktopHost({
       dialogs: {
         ...fileDialogs.bind(item.app.id, item.app.name, connection.signal, checkPortal),
@@ -1263,6 +1291,20 @@ export function useDesktop() {
         async list(intentId) {
           checkPortal();
           const targetId = intentId?.trim() ?? "";
+          if (targetId === limitsIntent) {
+            if (!canOpenLimits()) return [];
+            const labels = getShellLabels(auth.user?.preferredLocale);
+            return [
+              {
+                appId: limitsHost,
+                appName: labels.aiLimits,
+                appIcon: "lucide:sliders-horizontal",
+                intentId: limitsIntent,
+                intentName: labels.aiLimits,
+                isPackage: false,
+              },
+            ];
+          }
           const matches: Array<{
             appId: string;
             appName: string;
@@ -1293,15 +1335,22 @@ export function useDesktop() {
         },
         async send(envelope) {
           checkPortal();
-          const target = availableApps.value.find((app) => app.id === envelope.appId);
-          if (!target) throw new Error("target_app_unavailable");
-          const opened = await open(target, intentParams(envelope));
-          if (!opened) throw new Error("target_app_unavailable");
-          const destination = runtimes.get(opened.id);
-          if (!destination || isBuiltin(target.id)) return;
-          if (opened.status === "ready" && destination.receiveIntent)
-            destination.receiveIntent(envelope);
-          else (destination.pendingIntents ??= []).push(envelope);
+          if (envelope.appId === limitsHost || envelope.intent === limitsIntent) {
+            if (
+              envelope.appId !== limitsHost ||
+              envelope.intent !== limitsIntent ||
+              envelope.payload !== undefined ||
+              !canOpenLimits()
+            ) {
+              throw Object.assign(new Error("app_access_denied"), {
+                code: "FORBIDDEN",
+                status: 403,
+              });
+            }
+            openAiLimits?.();
+            return;
+          }
+          await sendDesktopIntent(envelope);
         },
         onReceive(listener) {
           runtime.receiveIntent = listener;
@@ -2647,6 +2696,7 @@ export function useDesktop() {
     snap,
     getTopology,
     choreograph,
+    sendDesktopIntent,
     companionState,
     companionProposals,
     refreshCompanionSnapshot,

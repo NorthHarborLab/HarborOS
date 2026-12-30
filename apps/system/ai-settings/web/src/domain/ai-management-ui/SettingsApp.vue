@@ -155,6 +155,36 @@ const filteredProviders = computed(() => {
   });
 });
 
+const limitsAvailable = ref(false);
+const limitsIntent = "ai.budgets.open";
+const limitsHost = "builtin-ai-limits";
+
+async function discoverLimits() {
+  try {
+    const handlers = await manager.client.intents.list(limitsIntent);
+    limitsAvailable.value = handlers.some(
+      (entry) => entry.appId === limitsHost && entry.intentId === limitsIntent && !entry.isPackage,
+    );
+  } catch {
+    // Older desktop versions may not offer this action.
+    limitsAvailable.value = false;
+  }
+}
+
+async function selectSection(id: string) {
+  if (id === "providers" || id === "cli") {
+    activeSection.value = id;
+    return;
+  }
+  if (id !== "limits" || !limitsAvailable.value) return;
+  try {
+    await manager.client.intents.send({ appId: limitsHost, intent: limitsIntent });
+  } catch (error) {
+    await manager.feedback.notifyError(error, t("limitsUnavailable"));
+    await discoverLimits();
+  }
+}
+
 const sidebarItems = computed<readonly AppNavItem[]>(() => {
   const items: AppNavItem[] = [];
   if (providersReadable.value || modelsReadable.value) {
@@ -173,6 +203,8 @@ const sidebarItems = computed<readonly AppNavItem[]>(() => {
       badge: manager.cliEngineSettings.value.length,
     });
   }
+  if (limitsAvailable.value)
+    items.push({ id: "limits", label: t("navLimits"), icon: "lucide:sliders-horizontal" });
   return items;
 });
 
@@ -399,6 +431,7 @@ function cliEngineStatusText(cli: DesktopAiCliEngineSetting): string {
 
 async function initializeWorkspace(): Promise<void> {
   await manager.initialize();
+  if (manager.ready.value) void discoverLimits();
   selectedProviderCode.value = selectedProviderAfterFilter(
     filteredProviders.value,
     selectedProviderCode.value,
@@ -442,7 +475,8 @@ onBeforeUnmount(manager.destroy);
 
     <AppSidebarLayout
       v-else
-      v-model="activeSection"
+      :model-value="activeSection"
+      @update:model-value="selectSection"
       v-model:collapsed="sidebarCollapsed"
       :items="sidebarItems"
       :collapsed-width="52"

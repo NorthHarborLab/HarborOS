@@ -48,6 +48,36 @@ const collapsed = ref(false);
 const records = ref<RecordsExpose>();
 const busy = computed(() => manager.state.loadingRecords || manager.state.loadingUsage);
 
+const limitsAvailable = ref(false);
+const limitsIntent = "ai.budgets.open";
+const limitsHost = "builtin-ai-limits";
+
+async function discoverLimits() {
+  try {
+    const handlers = await manager.client.intents.list(limitsIntent);
+    limitsAvailable.value = handlers.some(
+      (entry) => entry.appId === limitsHost && entry.intentId === limitsIntent && !entry.isPackage,
+    );
+  } catch {
+    // Older desktop versions may not offer this action.
+    limitsAvailable.value = false;
+  }
+}
+
+async function selectSection(id: string) {
+  if (id === "usage" || id === "cli" || id === "records") {
+    view.value = id;
+    return;
+  }
+  if (id !== "limits" || !limitsAvailable.value) return;
+  try {
+    await manager.client.intents.send({ appId: limitsHost, intent: limitsIntent });
+  } catch (error) {
+    await manager.feedback.notifyError(error, t("limitsUnavailable"));
+    await discoverLimits();
+  }
+}
+
 const navItems = computed<readonly AppNavItem[]>(() => [
   {
     id: "usage",
@@ -67,6 +97,9 @@ const navItems = computed<readonly AppNavItem[]>(() => [
     title: t("nav.records"),
     icon: "lucide:list-ordered",
   },
+  ...(limitsAvailable.value
+    ? [{ id: "limits", label: t("navLimits"), icon: "lucide:sliders-horizontal" }]
+    : []),
 ]);
 
 let stopWindowOpened: (() => void) | undefined;
@@ -94,6 +127,7 @@ onMounted(async () => {
   });
   try {
     await loading.withLoading(() => manager.initialize(), t("app.loadingData"));
+    void discoverLimits();
     await Promise.all([manager.loadUsage(), manager.loadOverview(), manager.loadCliQuotas(false)]);
   } catch (error) {
     await manager.feedback.notifyError(error, t("errors.initFailed"));
@@ -155,7 +189,8 @@ async function openModelRecords(model: string): Promise<void> {
     data-testid="ai-management-invocations"
   >
     <AppSidebarLayout
-      v-model="view"
+      :model-value="view"
+      @update:model-value="selectSection"
       v-model:collapsed="collapsed"
       collapsible
       persistence-key="ai-invocations.sidebar"

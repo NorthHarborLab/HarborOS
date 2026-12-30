@@ -1,4 +1,5 @@
 using Harbor.Kernel.Contracts;
+using Harbor.Kernel.Packages;
 using Harbor.Kernel.SystemTools;
 using Harbor.Sqlite;
 using System.Globalization;
@@ -14,9 +15,50 @@ namespace Harbor.Kernel.Core;
 internal sealed partial class CoreApi
 {
     /// <summary>
-    /// 按管理员确认的作用域设置每日限额和并发边界
+    /// 仅向管理员返回各作用域的已保存限额, 金额保留十进制文本
     /// </summary>
-    /// <returns>更新响应</returns>
+    /// <returns>按作用域排序的策略列表或访问拒绝响应</returns>
+    private async Task<IResult> ListBudgetsAsync()
+    {
+        if (!User.Profile.IsAdmin)
+        {
+            return Error(403, "forbidden");
+        }
+        var policies = await Ops.QueryListAsync("""
+            SELECT scope_key,daily_limit_usd,max_output_tokens,max_concurrency,updated_at_ms
+            FROM ai_budget_policies ORDER BY scope_key
+            """, row => new AiBudgetPolicyRecord(row.GetString(0), row.GetString(1), row.GetInt32(2),
+                row.GetInt32(3), row.GetInt64(4)), cancellationToken: Ct);
+        return Results.Json(policies.ToArray(), KernelJsonContext.Default.AiBudgetPolicyRecordArray);
+    }
+
+    /// <summary>
+    /// 按计费端生成的键格式验证作用域, 避免保存无法命中的策略
+    /// </summary>
+    /// <param name="scope">全局, 应用, 账号或应用任务键</param>
+    /// <returns>键结构和标识满足计费约束时返回真</returns>
+    private static bool ValidBudgetScope(string? scope)
+    {
+        if (scope is not { Length: > 0 and <= 120 })
+        {
+            return false;
+        }
+        return scope.Split(':', 3) switch
+        {
+            ["global"] => true,
+            ["app", var app] => HpkgPackageInstaller.ValidCatalogId(app),
+            ["account", var id] => !id.StartsWith('0') &&
+                long.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var account) && account > 0,
+            ["task", var app, var task] => HpkgPackageInstaller.ValidCatalogId(app) &&
+                task.Length is > 0 and <= 100 && task.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_' or '.' or ':'),
+            _ => false
+        };
+    }
+
+    /// <summary>
+    /// 按提权管理员确认的作用域和版本写入限额, 旧客户端未提供版本时保留覆盖语义
+    /// </summary>
+    /// <returns>写入成功时返回空响应, 并发修改时返回冲突</returns>
     private async Task<IResult> SaveBudgetAsync()
     {
         if (!User.Profile.IsAdmin || (User.Until ?? 0) <= Now)
@@ -24,28 +66,67 @@ internal sealed partial class CoreApi
             return Error(403, "sudo_elevation_required");
         }
         var input = await Read(KernelJsonContext.Default.AiBudgetPolicyRecord);
-        if (string.IsNullOrWhiteSpace(input.ScopeKey) || input.ScopeKey.Length > 120 ||
-            input.ScopeKey != "global" && !input.ScopeKey.StartsWith("app:", StringComparison.Ordinal) &&
-            !input.ScopeKey.StartsWith("account:", StringComparison.Ordinal) && !input.ScopeKey.StartsWith("task:", StringComparison.Ordinal) ||
+        if (!ValidBudgetScope(input.ScopeKey) || input.UpdatedAtMs < 0 ||
             !decimal.TryParse(input.DailyLimitUsd, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount) ||
             amount < 0 || input.MaxConcurrency is < 1 or > 128 || input.MaxOutputTokens is < 1 or > 1000000)
         {
             return Error();
         }
         AuditTarget = input.ScopeKey;
-        await Ops.ExecuteWriteAsync("""
+        var createOnly = context.Request.Headers.IfNoneMatch == "*";
+        var changed = await Ops.ExecuteWriteAsync("""
             INSERT INTO ai_budget_policies(scope_key,daily_limit_usd,max_output_tokens,max_concurrency,updated_at_ms)
-            VALUES($scope,$limit,$tokens,$concurrent,$now)
+            SELECT $scope,$limit,$tokens,$concurrent,$now
+            WHERE $version=0 OR EXISTS(SELECT 1 FROM ai_budget_policies WHERE scope_key=$scope AND updated_at_ms=$version)
             ON CONFLICT(scope_key) DO UPDATE SET daily_limit_usd=$limit,max_output_tokens=$tokens,
-              max_concurrency=$concurrent,updated_at_ms=$now
+              max_concurrency=$concurrent,updated_at_ms=max($now,updated_at_ms+1)
+            WHERE $create=0 AND ($version=0 OR updated_at_ms=$version)
             """, p =>
         {
             p.AddWithValue("$scope", input.ScopeKey);
             p.AddWithValue("$limit", amount.ToString(CultureInfo.InvariantCulture));
             p.AddWithValue("$tokens", input.MaxOutputTokens);
             p.AddWithValue("$concurrent", input.MaxConcurrency);
+            p.AddWithValue("$version", input.UpdatedAtMs);
+            p.AddWithValue("$create", createOnly ? 1 : 0);
             p.AddWithValue("$now", Now);
         }, Ct);
+        if (changed != 1)
+        {
+            return Error(409, "ai_budget_changed");
+        }
+        ResolveRealtimeHub()?.PublishTransientInvalidation("ai.usage", null, TimeSpan.FromSeconds(2));
+        return Results.NoContent();
+    }
+
+    /// <summary>
+    /// 经在场提权后仅删除管理员看到的策略版本, 不影响历史账单或其他范围的约束
+    /// </summary>
+    /// <returns>删除成功时返回空响应, 记录不存在或已更新时返回冲突</returns>
+    private async Task<IResult> DeleteBudgetAsync()
+    {
+        if (!User.Profile.IsAdmin || (User.Until ?? 0) <= Now)
+        {
+            return Error(403, "sudo_elevation_required");
+        }
+        var key = context.Request.Query["scopeKey"].ToString();
+        if (string.IsNullOrWhiteSpace(key) || key.Length > 120 ||
+            !long.TryParse(context.Request.Query["updatedAtMs"], out var version) || version <= 0)
+        {
+            return Error();
+        }
+        AuditTarget = key;
+        var count = await Ops.ExecuteWriteAsync(
+            "DELETE FROM ai_budget_policies WHERE scope_key=$scope AND updated_at_ms=$version",
+            p =>
+            {
+                p.AddWithValue("$scope", key);
+                p.AddWithValue("$version", version);
+            }, Ct);
+        if (count != 1)
+        {
+            return Error(409, "ai_budget_changed");
+        }
         ResolveRealtimeHub()?.PublishTransientInvalidation("ai.usage", null, TimeSpan.FromSeconds(2));
         return Results.NoContent();
     }
@@ -125,6 +206,10 @@ internal sealed partial class CoreApi
             api.WithAccess("ai-settings", () => api.SaveCliCeilingAsync(), "ai.cli.budget.updated")));
         routes.MapPut("/system/ai/budgets/{id}/settlement", invoke(api =>
             api.WithAccess("ai-settings", () => api.SettleBudgetAsync(), "ai.budget.settled")));
+        routes.MapGet("/system/ai/budgets", invoke(api =>
+            api.WithAccess("ai-settings", () => api.ListBudgetsAsync())));
+        routes.MapDelete("/system/ai/budgets", invoke(api =>
+            api.WithAccess("ai-settings", () => api.DeleteBudgetAsync(), "ai.budget.deleted")));
         routes.MapPut("/system/ai/budgets", invoke(api =>
             api.WithAccess("ai-settings", () => api.SaveBudgetAsync(), "ai.budget.updated")));
         routes.MapGet("/ai/jobs", invoke(api => api.WithAccess(null, () => Task.FromResult(Json(new()

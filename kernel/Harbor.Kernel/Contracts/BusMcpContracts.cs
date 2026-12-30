@@ -83,6 +83,7 @@ public sealed record DesktopPushVersionsResponse(
 /// </summary>
 [JsonSerializable(typeof(McpTicketScopeConfig))]
 [JsonSerializable(typeof(AiBudgetPolicyRecord))]
+[JsonSerializable(typeof(AiBudgetPolicyRecord[]))]
 [JsonSerializable(typeof(DesktopSseEventFrame))]
 [JsonSerializable(typeof(DesktopPushVersionDto))]
 [JsonSerializable(typeof(DesktopPushVersionDto[]))]

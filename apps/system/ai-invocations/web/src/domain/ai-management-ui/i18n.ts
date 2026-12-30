@@ -8,6 +8,11 @@ import {
 import { computed } from "vue";
 
 export const t = createTranslator({
+  navLimits: { "zh-CN": "设置限额", "en-US": "Set limits" },
+  limitsUnavailable: {
+    "zh-CN": "无法打开限额设置，请检查管理员权限。",
+    "en-US": "Cannot open limits. Check administrator access.",
+  },
   // App & lifecycle
   "app.name": { "zh-CN": "调用与用量", "en-US": "AI Usage" },
   "app.connectingHost": { "zh-CN": "正在连接工作台…", "en-US": "Connecting to desktop host…" },
