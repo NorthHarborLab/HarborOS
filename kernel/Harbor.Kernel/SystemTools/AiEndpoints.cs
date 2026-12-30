@@ -611,7 +611,7 @@ internal sealed partial class CoreApi
         catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException or
             InvalidDataException or JsonException or CryptographicException or FormatException or OverflowException or InvalidOperationException)
         {
-            await LogInvocation(model, new(model.LogicalName, "", 0, 0, "0", watch.ElapsedMilliseconds), "ai_upstream_failed");
+            await LogInvocation(model, new(model.LogicalName, "", 0, 0, "0", watch.ElapsedMilliseconds), KernelSdkSocketHost.AiFailureCode(ex, Ct.IsCancellationRequested));
             return Error(502, "ai_upstream_failed");
         }
 

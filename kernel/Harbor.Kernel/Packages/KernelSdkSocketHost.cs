@@ -555,9 +555,10 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
         }
 
         HarborSdkAiChatResponse? result = null;
+        string? failureCode = null;
+        var watch = Stopwatch.StartNew();
         try
         {
-            var watch = Stopwatch.StartNew();
             try
             {
                 string reply;
@@ -592,7 +593,9 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
             catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException or
                 InvalidDataException or JsonException or CryptographicException or FormatException or OverflowException or InvalidOperationException)
             {
-                logger.LogWarning("Model invocation failed for {AppId} and {Model}", identity.AppId, route.Name);
+                failureCode = AiFailureCode(ex, ct.IsCancellationRequested);
+                logger.LogWarning("AI chat failed for {AppId}: {FailureCode} after {DurationMs} ms",
+                    identity.AppId, failureCode, watch.ElapsedMilliseconds);
             }
 
             await aiDb.ExecuteWriteAsync("""
@@ -614,7 +617,7 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
                 p.AddWithValue("$cost", result?.CostDecimal ?? "0");
                 p.AddWithValue("$duration", watch.ElapsedMilliseconds);
                 p.AddWithValue("$status", result == null ? "failed" : "success");
-                p.AddWithValue("$error", result == null ? "ai_upstream_failed" : DBNull.Value);
+                p.AddWithValue("$error", (object?)failureCode ?? DBNull.Value);
                 p.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
             });
             RealtimeHub?.PublishTransientInvalidation(
@@ -624,7 +627,7 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
         }
         finally
         {
-            await FinishAiBudgetAsync(gate);
+            await FinishAiBudgetAsync(gate, failureCode, watch.ElapsedMilliseconds);
         }
 
         if (streaming && (result != null || context.Response.HasStarted))

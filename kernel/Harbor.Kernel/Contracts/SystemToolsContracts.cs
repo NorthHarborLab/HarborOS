@@ -745,7 +745,16 @@ public sealed record AiInvocationDto(
     long DurationMs,
     string Status,
     string? ErrorMessage,
-    long CreatedAtMs);
+    long CreatedAtMs)
+{
+    /// <summary>
+    /// 调用详情仅展示内核分类码, 排除历史账本中的自由文本
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public string? ErrorCode => ErrorMessage is { Length: > 0 and <= 64 } code &&
+        (code.StartsWith("ai_", StringComparison.Ordinal) || code is "cli_failed" or "timeout" or "cancelled") &&
+        code.All(ch => char.IsAsciiLetterLower(ch) || char.IsAsciiDigit(ch) || ch == '_') ? code : null;
+}
 
 /// <summary>
 /// 用于核算模型调用成本的使用记录

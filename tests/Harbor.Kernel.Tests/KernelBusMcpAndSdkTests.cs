@@ -26,6 +26,42 @@ namespace Harbor.Kernel.Tests;
 public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
 {
     /// <summary>
+    /// 校验供应商返回的正文不得进入诊断类别, 超长响应和非 JSON 响应只保留状态码
+    /// </summary>
+    /// <returns>异步错误信封读取任务</returns>
+    [Fact]
+    public async Task AiRejectionReasonUsesOnlyKnownValues()
+    {
+        using var unsupported = new StringContent("""{"error":{"param":"temperature","message":"private detail"}}""");
+        using var unknown = new StringContent("""{"error":{"param":"private","code":"private","message":"private detail"}}""");
+        using var denied = new StringContent("""{"error":{"code":"invalid_api_key","message":"private detail"}}""");
+        using var invalid = new StringContent("not-json");
+        using var large = new StringContent(new string('x', 9000));
+        Assert.Equal("param_temperature", await KernelSdkSocketHost.AiRejectionReasonAsync(unsupported, default));
+        Assert.Equal("invalid_api_key", await KernelSdkSocketHost.AiRejectionReasonAsync(denied, default));
+        Assert.Equal("unknown", await KernelSdkSocketHost.AiRejectionReasonAsync(unknown, default));
+        Assert.Equal("unknown", await KernelSdkSocketHost.AiRejectionReasonAsync(invalid, default));
+        Assert.Equal("unknown", await KernelSdkSocketHost.AiRejectionReasonAsync(large, default));
+    }
+
+    /// <summary>
+    /// 同样的敏感异常消息按传输阶段分类, 只返回允许的错误码
+    /// </summary>
+    [Fact]
+    public void AiFailureCodesDoNotExposeUpstreamText()
+    {
+        const string secret = "private-account-test";
+        Assert.Equal("ai_http_403", KernelSdkSocketHost.AiFailureCode(new HttpRequestException(secret, null, HttpStatusCode.Forbidden), false));
+        Assert.Equal("ai_dns_failed", KernelSdkSocketHost.AiFailureCode(new HttpRequestException(HttpRequestError.NameResolutionError, secret), false));
+        Assert.Equal("ai_tls_failed", KernelSdkSocketHost.AiFailureCode(new HttpRequestException(HttpRequestError.SecureConnectionError, secret), false));
+        Assert.Equal("ai_connection_failed", KernelSdkSocketHost.AiFailureCode(new HttpRequestException(HttpRequestError.ConnectionError, secret), false));
+        Assert.Equal("ai_timeout", KernelSdkSocketHost.AiFailureCode(new OperationCanceledException(secret), false));
+        Assert.Equal("ai_cancelled", KernelSdkSocketHost.AiFailureCode(new OperationCanceledException(secret), true));
+        Assert.Equal("ai_invalid_json", KernelSdkSocketHost.AiFailureCode(new JsonException(secret), false));
+        Assert.Equal("ai_upstream_failed", KernelSdkSocketHost.AiFailureCode(new Exception(secret), false));
+    }
+
+    /// <summary>
     /// 隔离测试根目录
     /// </summary>
     private readonly string _tempDir = Directory.CreateTempSubdirectory("harbor-bus-mcp-").FullName;
@@ -556,7 +592,10 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
         Assert.Equal(1, await aiDb.QueryScalarInt64Async("SELECT count(*) FROM ai_invocations WHERE status='reserved'"));
         await sdkHost.MarkDispatchedAsync(winner, default);
         await Assert.ThrowsAsync<InvalidOperationException>(() => sdkHost.MarkDispatchedAsync(winner, default));
-        await sdkHost.FinishAiBudgetAsync(winner);
+        await sdkHost.FinishAiBudgetAsync(winner, "ai_http_403", 345);
+        await sdkHost.FinishAiBudgetAsync(winner, "ai_timeout", 890);
+        Assert.Equal("ai_http_403", await aiDb.QueryScalarStringAsync(
+            "SELECT error_message FROM ai_invocations WHERE status='unconfirmed' AND duration_ms=345 AND cost_decimal <> '0'"));
         Assert.Equal(1, await aiDb.QueryScalarInt64Async("SELECT count(*) FROM ai_invocations WHERE status='unconfirmed'"));
         Assert.False((await sdkHost.EvaluateAndEnterAiBudgetAsync("ai-app", 88, default, charge)).Allowed);
 

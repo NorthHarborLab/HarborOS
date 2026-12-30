@@ -1233,8 +1233,10 @@ public sealed partial class KernelSdkSocketHost
         catch (Exception ex)
         {
             recordStatus = "failed";
-            recordError = ex is TimeoutException ? "timeout" : "cli_failed";
-            terminal = new HarborSdkAiCliTurnEvent("error", Content: recordError, Done: true);
+            recordError = AiFailureCode(ex, ct.IsCancellationRequested);
+            logger.LogWarning("AI CLI failed for {AppId} with {Engine}: {FailureCode} after {DurationMs} ms",
+                identity.AppId, prepared.Engine, recordError, sw.ElapsedMilliseconds);
+            terminal = new HarborSdkAiCliTurnEvent("error", Content: ex is TimeoutException ? "timeout" : "cli_failed", Done: true);
             return Results.Empty;
         }
         finally
@@ -1261,7 +1263,7 @@ public sealed partial class KernelSdkSocketHost
                 }
             }
 
-            await FinishAiBudgetAsync(gate).ConfigureAwait(false);
+            await FinishAiBudgetAsync(gate, recordError, sw.ElapsedMilliseconds).ConfigureAwait(false);
             if (terminal is not null && !ct.IsCancellationRequested)
             {
                 try

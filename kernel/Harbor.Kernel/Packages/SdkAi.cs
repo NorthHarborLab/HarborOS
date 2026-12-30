@@ -370,11 +370,83 @@ public sealed partial class KernelSdkSocketHost
         """, cancellationToken: ct);
 
     /// <summary>
+    /// 从受限的上游错误信封提取已知分类, 永远不返回任意字段值或错误正文
+    /// </summary>
+    /// <param name="content">非成功响应的内容</param>
+    /// <param name="ct">调用方取消信号</param>
+    /// <returns>固定原因标签, 未识别或无法安全读取时返回 unknown</returns>
+    internal static async Task<string> AiRejectionReasonAsync(HttpContent content, CancellationToken ct)
+    {
+        if (content.Headers.ContentLength is > 8192)
+        {
+            return "unknown";
+        }
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(1));
+        try
+        {
+            await content.LoadIntoBufferAsync(8192, deadline.Token);
+            using var doc = JsonDocument.Parse(await content.ReadAsByteArrayAsync(deadline.Token));
+            if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("error", out var error) ||
+                error.ValueKind != JsonValueKind.Object)
+            {
+                return "unknown";
+            }
+            if (error.TryGetProperty("param", out var param) && param.ValueKind == JsonValueKind.String &&
+                param.GetString() is "temperature" or "max_tokens" or "max_completion_tokens" or "stream_options" or "messages" or "tools")
+            {
+                return "param_" + param.GetString();
+            }
+            if (error.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.String &&
+                code.GetString() is "invalid_api_key" or "insufficient_quota" or "model_not_found" or "unsupported_country_region_territory" or
+                    "rate_limit_exceeded" or "unsupported_parameter" or "unsupported_value" or "context_length_exceeded" or "billing_not_active")
+            {
+                return code.GetString()!;
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException or JsonException or InvalidOperationException)
+        {
+            return "unknown";
+        }
+        return "unknown";
+    }
+
+    /// <summary>
+    /// 只根据异常种类和 HTTP 状态生成诊断码, 不读取上游消息, 密钥, 命令行或正文
+    /// </summary>
+    /// <param name="failure">本次调用的异常</param>
+    /// <param name="cancelled">发起方是否已取消请求</param>
+    /// <returns>可写入账本和服务日志的固定分类</returns>
+    internal static string AiFailureCode(Exception failure, bool cancelled) => failure switch
+    {
+        HttpRequestException { StatusCode: { } status } => "ai_http_" + ((int)status).ToString(CultureInfo.InvariantCulture),
+        HttpRequestException { HttpRequestError: HttpRequestError.NameResolutionError } => "ai_dns_failed",
+        HttpRequestException { HttpRequestError: HttpRequestError.SecureConnectionError } => "ai_tls_failed",
+        HttpRequestException { HttpRequestError: HttpRequestError.ProxyTunnelError } => "ai_proxy_failed",
+        HttpRequestException { HttpRequestError: HttpRequestError.ConnectionError } => "ai_connection_failed",
+        HttpRequestException => "ai_transport_failed",
+        OperationCanceledException when cancelled => "ai_cancelled",
+        TimeoutException or OperationCanceledException => "ai_timeout",
+        JsonException => "ai_invalid_json",
+        InvalidDataException => "ai_invalid_data",
+        System.Security.Cryptography.CryptographicException => "ai_credential_failed",
+        FormatException or OverflowException => "ai_invalid_format",
+        UnauthorizedAccessException => "ai_access_denied",
+        System.ComponentModel.Win32Exception => "ai_process_failed",
+        EndOfStreamException => "ai_stream_closed",
+        IOException => "ai_io_failed",
+        InvalidOperationException => "ai_invalid_operation",
+        _ => "ai_upstream_failed"
+    };
+
+    /// <summary>
     /// 未取得可信回执时保持预占并等待核对, 已结算的调用不再变更
     /// </summary>
     /// <param name="gate">预算凭据</param>
+    /// <param name="failureCode">失败时保留的脱敏错误分类</param>
+    /// <param name="durationMs">实测调用耗时, 未提供时沿用原值</param>
     /// <returns>状态更新任务</returns>
-    internal async Task FinishAiBudgetAsync(AiBudgetGateResult gate)
+    internal async Task FinishAiBudgetAsync(AiBudgetGateResult gate, string? failureCode = null, long? durationMs = null)
     {
         try
         {
@@ -382,11 +454,15 @@ public sealed partial class KernelSdkSocketHost
             {
                 await aiDb.ExecuteWriteAsync("""
                     UPDATE ai_invocations SET status=CASE WHEN $sent THEN 'unconfirmed' ELSE 'cancelled' END,
-                      cost_decimal=CASE WHEN $sent THEN cost_decimal ELSE '0' END WHERE id=$id AND status='reserved'
+                      cost_decimal=CASE WHEN $sent THEN cost_decimal ELSE '0' END,
+                      error_message=COALESCE($failure,error_message),duration_ms=COALESCE($duration,duration_ms)
+                    WHERE id=$id AND status='reserved'
                     """, p =>
                 {
                     p.AddWithValue("$id", id);
                     p.AddWithValue("$sent", gate.Dispatched);
+                    p.AddWithValue("$failure", (object?)failureCode ?? DBNull.Value);
+                    p.AddWithValue("$duration", (object?)durationMs ?? DBNull.Value);
                 });
             }
         }
@@ -505,7 +581,12 @@ public sealed partial class KernelSdkSocketHost
             ChatBody(model, input, streaming, gate.MaxOutputTokens, maxOutputTokenParam),
             gate,
             ct);
-        response.EnsureSuccessStatusCode();
+        if (!response.IsSuccessStatusCode)
+        {
+            var reasonCode = await AiRejectionReasonAsync(response.Content, ct);
+            logger.LogWarning("AI chat HTTP {StatusCode}, category {Category}", (int)response.StatusCode, reasonCode);
+            response.EnsureSuccessStatusCode();
+        }
         var events = response.Content.Headers.ContentType?.MediaType == "text/event-stream";
         var stream = await response.Content.ReadAsStreamAsync(ct);
         using var reader = new StreamReader(stream);

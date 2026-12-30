@@ -326,6 +326,7 @@ public sealed class M2SystemToolsTests : IAsyncDisposable
         await Send("system/ai/chat", Prompt, 502);
         var ledger = await Send("system/ai/invocations");
         Assert.Equal("failed", ledger.GetProperty("items")[0].GetProperty("status").GetString());
+        Assert.Equal("ai_http_401", ledger.GetProperty("items")[0].GetProperty("errorCode").GetString());
     }
 
     /// <summary>
@@ -399,7 +400,7 @@ public sealed class M2SystemToolsTests : IAsyncDisposable
         {
             if (request.RequestUri!.AbsolutePath != "/v1/chat/completions")
             {
-                throw new HttpRequestException();
+                throw new HttpRequestException("do-not-log", null, HttpStatusCode.Unauthorized);
             }
 
             Assert.Equal("Bearer private-value", request.Headers.Authorization?.ToString());
