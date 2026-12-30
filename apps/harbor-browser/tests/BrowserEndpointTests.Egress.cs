@@ -117,4 +117,34 @@ public sealed partial class BrowserEndpointTests
             Assert.Equal("denied", Assert.Single(_sdk.AuditEntries).Outcome);
         }
     }
+
+    /// <summary>
+    /// 显式启用联网冒烟时通过真实代理隧道校验公网域名解析, TLS 证书和 HTTP 响应
+    /// </summary>
+    /// <returns>限定二十秒的公网访问验证任务</returns>
+    [Fact]
+    public async Task PublicTunnelSmokeAsync()
+    {
+        if (Environment.GetEnvironmentVariable("HARBOR_BROWSER_NETWORK_TEST") != "1")
+        {
+            return;
+        }
+
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = deadline.Token;
+        var path = Path.Combine(_root, "public.sock");
+        var store = _app.Services.GetRequiredService<BrowserStore>();
+        await using var proxy = new EgressProxyServer(path, Caller.AccountId, await ProfileAsync(), null, store, _sdk);
+        proxy.Start();
+        await using var relay = new NetBridgeRelay(new NetBridgeOptions(0, path));
+        relay.Start(ct);
+        using var client = new HttpClient(new SocketsHttpHandler
+        {
+            Proxy = new WebProxy(IPAddress.Loopback.ToString(), relay.BoundPort),
+            AllowAutoRedirect = false,
+        });
+        using var response = await client.GetAsync("https://example.com/", ct);
+        response.EnsureSuccessStatusCode();
+        Assert.Contains("Example Domain", await response.Content.ReadAsStringAsync(ct));
+    }
 }

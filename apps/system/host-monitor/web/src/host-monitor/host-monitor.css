@@ -69,6 +69,10 @@ input[type="radio"] {
   white-space: nowrap;
 }
 
+.hm-nowrap {
+  white-space: nowrap;
+}
+
 .hm-break {
   overflow-wrap: anywhere;
 }
@@ -262,6 +266,15 @@ button.primary:disabled {
 .hm-live-badge .hm-badge-key {
   color: var(--text-muted);
   font-weight: 500;
+}
+
+.hm-live-badge .hm-badge-sep {
+  color: var(--text-subtle);
+}
+
+.hm-live-badge .hm-badge-temp {
+  color: var(--text-muted);
+  font-weight: 600;
 }
 
 .hm-live-badge strong {
@@ -1043,6 +1056,20 @@ button.primary:disabled {
 .hm-sensor .hm-chart-shell {
   height: 142px;
 }
+.hm-sensor-title {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.hm-stat-sub {
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--text-muted);
+}
+
 .hm-temperature-grid .hm-chart-shell {
   height: 70px;
 }
@@ -1242,16 +1269,81 @@ button.primary:disabled {
   overflow: hidden;
 }
 
+.hm-chart-shell[data-variant="mini"] .hm-chart-frame {
+  min-height: 56px;
+}
+
 .hm-chart-shell[data-variant="sparkline"] .hm-chart-frame {
   border-radius: 4px;
   border-color: var(--border);
   background: var(--surface);
 }
 
+.hm-chart-plot,
 .hm-chart-svg {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
+}
+
+.hm-chart-tooltip {
+  position: absolute;
+  top: 8px;
+  z-index: 2;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-elevated);
+  color: var(--text);
+  box-shadow: var(--shadow-elevated);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.hm-chart-tooltip-time {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.hm-chart-tooltip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hm-chart-tooltip-name {
+  color: var(--text-muted);
+}
+
+.hm-chart-tooltip-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex: none;
+  background: var(--accent);
+}
+
+.hm-chart-tooltip-dot[data-tone="success"] {
+  background: var(--success);
+}
+
+.hm-chart-tooltip-dot[data-tone="warning"] {
+  background: var(--warning);
+}
+
+.hm-chart-tooltip-dot[data-tone="danger"] {
+  background: var(--danger);
+}
+
+.hm-chart-tooltip-dot[data-tone="info"] {
+  background: var(--info);
 }
 
 .hm-chart-grid line {
@@ -1336,8 +1428,14 @@ button.primary:disabled {
   color: var(--text-strong);
 }
 
+.hm-core-card .hm-chart-shell {
+  height: 64px;
+  flex: none;
+}
+
 .hm-core-card .hm-chart-frame {
   height: 64px;
+  min-height: 64px;
   background: var(--surface);
 }
 
@@ -1993,6 +2091,10 @@ button.primary:disabled {
   }
   .hm-live-badge {
     padding-inline: 5px;
+  }
+  .hm-live-badge .hm-badge-sep,
+  .hm-live-badge .hm-badge-temp {
+    display: none;
   }
   .hm-top-toolbar .button,
   .hm-toolbar-inner .button {

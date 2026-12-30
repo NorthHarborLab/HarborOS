@@ -123,6 +123,11 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
     private Task reaper = Task.CompletedTask;
 
     /// <summary>
+    /// 可选桌面内存实时广播中心, 用于在写代理成功后推送按应用隔离的瞬态失效事件
+    /// </summary>
+    internal SystemTools.DesktopRealtimeHub? RealtimeHub { get; set; }
+
+    /// <summary>
     /// 注册在单个应用后端进程停止并摘除后执行的级联清理回调
     /// </summary>
     /// <param name="hook">接收应用标识与取消信号的异步清理委托</param>
@@ -989,6 +994,19 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
         try
         {
             await WithCallerAsync(appId, caller, scoped => ForwardAsync(context, entry.Client, subPath, scoped));
+            if (RealtimeHub is not null &&
+                !context.WebSockets.IsWebSocketRequest &&
+                context.Response.StatusCode is >= 200 and < 300 &&
+                (HttpMethods.IsPost(context.Request.Method) ||
+                 HttpMethods.IsPut(context.Request.Method) ||
+                 HttpMethods.IsPatch(context.Request.Method) ||
+                 HttpMethods.IsDelete(context.Request.Method)))
+            {
+                RealtimeHub.PublishTransientInvalidation(
+                    $"app.{appId}.changed",
+                    caller.AccountId > 0 ? caller.AccountId : null,
+                    TimeSpan.FromMilliseconds(300));
+            }
         }
         finally
         {

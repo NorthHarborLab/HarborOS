@@ -63,14 +63,14 @@ const api = createPackageStoreApi(props.client);
 const feedback = useAppFeedback(props.client);
 const loading = useAppLoading({ delayMs: 100, initialLoading: true });
 
-type Tab = "installed" | "catalog" | "sources" | "publishers";
-type InstalledFilter = "all" | "system" | "extension" | "updatable";
+type Tab = "installed" | "updates" | "catalog" | "sources" | "publishers";
+type InstalledFilter = "all" | "system" | "extension";
 const activeTab = ref<Tab>("installed");
-const sidebarCollapsed = ref(false);
 const installedFilter = ref<InstalledFilter>("all");
 const busy = ref(false);
 const query = ref("");
 
+const overviewReady = ref(false);
 const overview = shallowRef<AppStoreOverviewDto>({
   installed: [],
   catalog: [],
@@ -110,6 +110,12 @@ const navItems = computed<readonly AppNavItem[]>(() => [
     badge: overview.value.installed.length,
   },
   {
+    id: "updates",
+    label: t("updates"),
+    icon: "lucide:circle-arrow-up",
+    badge: updatableApps.value.length || undefined,
+  },
+  {
     id: "catalog",
     label: t("catalog"),
     icon: "lucide:download",
@@ -135,7 +141,8 @@ const searchPlaceholder = computed(() => {
   return t("search");
 });
 
-watch(activeTab, () => {
+watch(activeTab, (tab, previous) => {
+  if (tab === "updates" || previous === "updates") query.value = "";
   if (selectedAppId.value !== null) {
     selectedAppId.value = null;
   }
@@ -212,20 +219,29 @@ const systemCount = computed(
 const extensionCount = computed(
   () => overview.value.installed.filter((a) => !a.isSystemPackage).length,
 );
-const updatableCount = computed(
-  () => overview.value.installed.filter((a) => Boolean(availableUpdateFor(a))).length,
+const installedApps = computed(() =>
+  overview.value.installed.map((item) => ({ item, update: availableUpdateFor(item) })),
 );
+const updatableApps = computed(() => installedApps.value.filter(({ update }) => update));
 
 const filteredInstalled = computed(() => {
   const term = query.value.trim().toLowerCase();
-  return overview.value.installed.filter((a) => {
-    if (installedFilter.value === "system" && !a.isSystemPackage) return false;
-    if (installedFilter.value === "extension" && a.isSystemPackage) return false;
-    if (installedFilter.value === "updatable" && !availableUpdateFor(a)) return false;
+  const updatesOnly = activeTab.value === "updates";
+  const apps = updatesOnly ? updatableApps.value : installedApps.value;
+  return apps.filter(({ item: a }) => {
+    if (!updatesOnly && installedFilter.value === "system" && !a.isSystemPackage) return false;
+    if (!updatesOnly && installedFilter.value === "extension" && a.isSystemPackage) return false;
     if (!term) return true;
     return `${a.name} ${a.appId} ${a.description}`.toLowerCase().includes(term);
   });
 });
+
+const visibleUpdates = computed(() =>
+  filteredInstalled.value.flatMap(({ update }) => update ?? []),
+);
+const updateSize = computed(() =>
+  formatSize(visibleUpdates.value.reduce((total, pkg) => total + pkg.sizeBytes, 0)),
+);
 
 const selectedUpdate = computed(() =>
   selectedInstalled.value ? availableUpdateFor(selectedInstalled.value) : undefined,
@@ -285,6 +301,7 @@ async function load(): Promise<boolean> {
   try {
     await loading.withLoading(async () => {
       overview.value = await api.overview();
+      overviewReady.value = true;
       if (selectedAppId.value) {
         const updated = overview.value.installed.find((a) => a.appId === selectedAppId.value);
         if (updated) capabilityDraft.value = [...updated.grantedCapabilities];
@@ -608,7 +625,11 @@ function notifySideloadFile(filePath: unknown) {
 const stopIntent = props.client.intents.onReceive((envelope) => {
   if (envelope.intent === "sideload-hpkg") {
     uploadOpen.value = true;
-    if (envelope.payload && typeof envelope.payload === "object" && "filePath" in envelope.payload) {
+    if (
+      envelope.payload &&
+      typeof envelope.payload === "object" &&
+      "filePath" in envelope.payload
+    ) {
       notifySideloadFile((envelope.payload as { filePath?: unknown }).filePath);
     }
   }
@@ -668,7 +689,6 @@ onBeforeUnmount(() => {
   <main class="store-shell" data-testid="package-manager">
     <AppSidebarLayout
       v-model="activeTab"
-      v-model:collapsed="sidebarCollapsed"
       :items="navItems"
       :loading="loading.visible.value"
       :loading-text="loading.text.value"
@@ -677,68 +697,79 @@ onBeforeUnmount(() => {
       persistence-key="harbor-store.sidebar"
     >
       <template #toolbar>
-        <SearchBox
-          v-model="query"
-          class="store-search-box"
-          :placeholder="searchPlaceholder"
-          :aria-label="searchPlaceholder"
-        />
-        <div class="store-toolbar-actions">
-          <button
-            type="button"
-            class="button"
-            :disabled="loading.isLoading.value || busy"
-            @click="load"
-          >
-            <RefreshCw :size="14" />{{ t("refresh") }}
-          </button>
-          <button
-            v-if="canManage && activeTab === 'sources'"
-            type="button"
-            class="button primary"
-            :disabled="busy"
-            @click="openNewSource"
-          >
-            <Plus :size="14" />{{ t("add") }}
-          </button>
-          <button
-            v-if="canManage && activeTab === 'publishers'"
-            type="button"
-            class="button primary"
-            :disabled="busy"
-            @click="publisherModalOpen = true"
-          >
-            <KeyRound :size="14" />{{ t("trustKeyBtn") }}
-          </button>
-          <button
-            v-if="canManage"
-            type="button"
-            class="button primary"
-            :disabled="disabled"
-            @click="uploadOpen = true"
-          >
-            <Upload :size="14" />{{ t("upload") }}
-          </button>
+        <div class="store-stage">
+          <div class="store-toolbar">
+            <SearchBox
+              v-model="query"
+              class="store-search-box"
+              :placeholder="searchPlaceholder"
+              :aria-label="searchPlaceholder"
+            />
+            <div class="store-toolbar-actions">
+              <button
+                type="button"
+                class="button"
+                :disabled="loading.isLoading.value || busy"
+                @click="load"
+              >
+                <RefreshCw :size="14" />{{ t("refresh") }}
+              </button>
+              <button
+                v-if="canManage && activeTab === 'sources'"
+                type="button"
+                class="button primary"
+                :disabled="busy"
+                @click="openNewSource"
+              >
+                <Plus :size="14" />{{ t("add") }}
+              </button>
+              <button
+                v-if="canManage && activeTab === 'publishers'"
+                type="button"
+                class="button primary"
+                :disabled="busy"
+                @click="publisherModalOpen = true"
+              >
+                <KeyRound :size="14" />{{ t("trustKeyBtn") }}
+              </button>
+              <button
+                v-if="canManage"
+                type="button"
+                class="button"
+                :class="{ primary: activeTab !== 'updates' }"
+                :disabled="disabled"
+                @click="uploadOpen = true"
+              >
+                <Upload :size="14" />{{ t("upload") }}
+              </button>
+            </div>
+          </div>
+          <PackageQueue
+            ref="queue"
+            v-model:busy="busy"
+            v-model:reviewing="reviewing"
+            :api="api"
+            :client="client"
+            :overview="overview"
+            :can-manage="canManage && preferencesReady"
+            :account-id="context.accountId"
+            :authorize="ensureSudo"
+            :refresh="refreshAfterInstall"
+            :format-size="formatSize"
+            :history="catalog.history"
+          />
         </div>
       </template>
 
-      <PackageQueue
-        ref="queue"
-        v-model:busy="busy"
-        v-model:reviewing="reviewing"
-        :api="api"
-        :client="client"
-        :overview="overview"
-        :can-manage="canManage && preferencesReady"
-        :account-id="context.accountId"
-        :authorize="ensureSudo"
-        :refresh="refreshAfterInstall"
-        :format-size="formatSize"
-        :history="catalog.history"
-      />
-
-      <section v-if="activeTab === 'installed'" id="store-panel-installed" class="store-body">
-        <div v-if="selectedInstalled" class="store-detail">
+      <section
+        v-if="activeTab === 'installed' || activeTab === 'updates'"
+        :id="`store-panel-${activeTab}`"
+        class="store-body"
+      >
+        <div
+          v-if="selectedInstalled && (activeTab === 'installed' || selectedUpdate)"
+          class="store-detail"
+        >
           <div class="detail-head">
             <button type="button" class="button" @click="selectedAppId = null">
               {{ t("backToList") }}
@@ -751,7 +782,9 @@ onBeforeUnmount(() => {
               />
               <div>
                 <strong>{{ selectedInstalled.name }}</strong>
-                <small>{{ selectedInstalled.appId }} · v{{ selectedInstalled.activeVersion }}</small>
+                <small
+                  >{{ selectedInstalled.appId }} · v{{ selectedInstalled.activeVersion }}</small
+                >
               </div>
             </div>
             <div class="detail-actions">
@@ -988,53 +1021,59 @@ onBeforeUnmount(() => {
         </div>
 
         <template v-else>
-          <div class="filter-pills" role="group" :aria-label="t('filterInstalledAria')">
-            <button
-              type="button"
-              class="filter-pill"
-              :aria-pressed="installedFilter === 'all'"
-              @click="installedFilter = 'all'"
+          <div v-if="activeTab === 'installed' || visibleUpdates.length" class="filter-pills">
+            <div
+              v-if="activeTab === 'installed'"
+              class="installed-filters"
+              role="group"
+              :aria-label="t('filterInstalledAria')"
             >
-              {{ t("filterAll", { count: overview.installed.length }) }}
-            </button>
+              <button
+                type="button"
+                class="filter-pill"
+                :aria-pressed="installedFilter === 'all'"
+                @click="installedFilter = 'all'"
+              >
+                {{ t("filterAll", { count: overview.installed.length }) }}
+              </button>
+              <button
+                type="button"
+                class="filter-pill"
+                :aria-pressed="installedFilter === 'system'"
+                @click="installedFilter = 'system'"
+              >
+                {{ t("filterSystem", { count: systemCount }) }}
+              </button>
+              <button
+                type="button"
+                class="filter-pill"
+                :aria-pressed="installedFilter === 'extension'"
+                @click="installedFilter = 'extension'"
+              >
+                {{ t("filterExtension", { count: extensionCount }) }}
+              </button>
+            </div>
+            <span v-else class="update-size">{{ t("updateSize") }} · {{ updateSize }}</span>
             <button
+              v-if="canManage && visibleUpdates.length"
               type="button"
-              class="filter-pill"
-              :aria-pressed="installedFilter === 'system'"
-              @click="installedFilter = 'system'"
-            >
-              {{ t("filterSystem", { count: systemCount }) }}
-            </button>
-            <button
-              type="button"
-              class="filter-pill"
-              :aria-pressed="installedFilter === 'extension'"
-              @click="installedFilter = 'extension'"
-            >
-              {{ t("filterExtension", { count: extensionCount }) }}
-            </button>
-            <button
-              v-if="updatableCount > 0"
-              type="button"
-              class="filter-pill update"
-              :aria-pressed="installedFilter === 'updatable'"
-              @click="installedFilter = 'updatable'"
-            >
-              {{ t("filterUpdatable", { count: updatableCount }) }}
-            </button>
-            <button
-              v-if="canManage && updatableCount"
-              type="button"
-              class="button primary"
+              class="button primary upgrade-all"
               :disabled="disabled"
-              @click="queue?.review(Array.from(catalog.updates.values()))"
+              @click="queue?.review(visibleUpdates)"
             >
-              <Download :size="14" />{{ t("updateAll") }} ({{ updatableCount }})
+              <Download :size="14" /> {{ t("updateAll") }} ({{ visibleUpdates.length }})
             </button>
           </div>
 
           <EmptyState
-            v-if="!filteredInstalled.length"
+            v-if="activeTab === 'updates' && !filteredInstalled.length"
+            v-show="overviewReady"
+            :icon="updatableApps.length ? 'lucide:search' : 'lucide:package-check'"
+            :title="t(updatableApps.length ? 'noMatch' : 'updatesEmpty')"
+          />
+
+          <EmptyState
+            v-else-if="!filteredInstalled.length"
             icon="lucide:package-open"
             :title="t('emptyInstalledTitle')"
             :description="t('emptyInstalledDesc')"
@@ -1042,7 +1081,7 @@ onBeforeUnmount(() => {
 
           <div v-else class="card-grid">
             <article
-              v-for="item in filteredInstalled"
+              v-for="{ item, update } in filteredInstalled"
               :key="item.appId"
               class="pkg-card"
               tabindex="0"
@@ -1052,18 +1091,20 @@ onBeforeUnmount(() => {
               @click="selectInstalled(item)"
             >
               <div class="pkg-card-head">
-                <AppIcon :app-id="item.appId" :name="item.icon" :size="30" />
-                <div class="pkg-card-title">
-                  <strong>{{ item.name }}</strong>
-                  <small>{{ item.appId }} · v{{ item.activeVersion }}</small>
+                <div class="pkg-card-identity">
+                  <AppIcon :app-id="item.appId" :name="item.icon" :size="30" />
+                  <div class="pkg-card-title">
+                    <strong>{{ item.name }}</strong>
+                    <small>{{ item.appId }} · v{{ item.activeVersion }}</small>
+                  </div>
                 </div>
                 <div class="head-pills">
                   <span v-if="item.isSystemPackage" class="pill system">{{
                     t("systemShort")
                   }}</span>
                   <span v-if="locked(item.appId)" class="pill muted">{{ t("locked") }}</span>
-                  <span v-if="availableUpdateFor(item)" class="pill update">
-                    {{ t("updatableBadge", { version: availableUpdateFor(item)!.version }) }}
+                  <span v-if="update" class="pill update">
+                    {{ t("updatableBadge", { version: update.version }) }}
                   </span>
                   <span class="pill" :class="item.enabled ? 'ok' : 'muted'">{{
                     t(item.enabled ? "enabled" : "disabled")
@@ -1071,7 +1112,11 @@ onBeforeUnmount(() => {
                 </div>
               </div>
               <p>{{ item.description }}</p>
-              <footer>
+              <footer v-if="activeTab === 'updates' && update" class="update-source">
+                <span>{{ update.sourceName }}</span>
+                <span>{{ formatSize(update.sizeBytes) }}</span>
+              </footer>
+              <footer v-else>
                 <span>{{
                   item.hasBackend
                     ? t("backendStateFooter", { state: item.runtimeState })
@@ -1141,10 +1186,12 @@ onBeforeUnmount(() => {
             class="pkg-card"
           >
             <div class="pkg-card-head">
-              <CatalogIcon :pkg="pkg" />
-              <div class="pkg-card-title">
-                <strong>{{ pkg.name }}</strong>
-                <small>{{ pkg.appId }} · v{{ pkg.version }} · {{ pkg.sourceName }}</small>
+              <div class="pkg-card-identity">
+                <CatalogIcon :pkg="pkg" />
+                <div class="pkg-card-title">
+                  <strong>{{ pkg.name }}</strong>
+                  <small>{{ pkg.appId }} · v{{ pkg.version }} · {{ pkg.sourceName }}</small>
+                </div>
               </div>
               <div class="head-pills">
                 <span v-if="pkg.isSystemPackage" class="pill system">{{ t("system") }}</span>
@@ -1529,6 +1576,18 @@ onBeforeUnmount(() => {
   font-size: 13px;
 }
 
+.store-stage {
+  width: 100%;
+  min-width: 0;
+}
+
+.store-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .store-search-box {
   flex: 1 1 220px;
   max-width: 340px;
@@ -1682,10 +1741,20 @@ onBeforeUnmount(() => {
   border-color: var(--accent);
 }
 
-.pkg-card-head {
+.pkg-card-head,
+.pkg-card-identity {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px 10px;
+}
+
+.pkg-card-head {
+  flex-wrap: wrap;
+}
+
+.pkg-card-identity {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .pkg-card-head small {
@@ -1695,21 +1764,43 @@ onBeforeUnmount(() => {
 
 .pkg-card-title {
   min-width: 0;
-  flex: 1;
+  overflow-wrap: anywhere;
 }
 
 .head-pills {
-  display: inline-flex;
+  display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
+  min-width: 0;
   gap: 4px;
 }
 
+.head-pills .pill {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.update-size {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.upgrade-all {
+  margin-left: auto;
+}
+
+.update-source {
+  overflow-wrap: anywhere;
+}
+
+.installed-filters,
 .filter-pills {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+.filter-pills {
   margin-bottom: 12px;
 }
 

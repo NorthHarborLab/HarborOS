@@ -80,6 +80,7 @@ import { createPresenceSampler } from "./presenceSampler";
 import {
   decideCompanionProposal,
   getCompanionSnapshot,
+  harborMindMediaPolicy,
   reportDesktopPresence,
 } from "../companion/api";
 import type { CompanionProposalDecision, CompanionProposalDto } from "../companion/types";
@@ -605,6 +606,16 @@ export function useDesktop() {
       }
     },
     event: pushedEvent,
+    invalidate(event) {
+      invalidate({
+        resource: event.resource,
+        eventId: event.eventId,
+        cursor: "",
+        sourceAppId: "",
+        occurredAt: event.occurredAt,
+        reason: "changed",
+      });
+    },
     notificationCursor: notifications.streamCursor,
     notification(event) {
       notifications.useUnifiedStream(true);
@@ -943,10 +954,10 @@ export function useDesktop() {
     );
   }
   function mediaPolicy(item: DesktopWindow) {
-    return devWorkbenchMediaPolicy(
-      item.app,
-      apps.value.find((app) => app.id === item.app.id),
-      auth.permissions,
+    const installed = apps.value.find((app) => app.id === item.app.id);
+    return (
+      devWorkbenchMediaPolicy(item.app, installed, auth.permissions) ??
+      harborMindMediaPolicy(item.app, installed, auth.permissions)
     );
   }
   function source(item: DesktopWindow) {

@@ -9,7 +9,7 @@ import {
   type ImageBitmapCloseable,
   type WebSocketLike,
 } from "../viewportController";
-import { computeViewportContainRect, mapRemotePointToCanvasOverlay } from "../viewportProtocol";
+import { mapRemotePointToCanvasOverlay } from "../viewportProtocol";
 
 const props = defineProps<{
   session: BrowserSession;
@@ -24,16 +24,22 @@ const emit = defineEmits<{
 }>();
 
 const stageRef = ref<HTMLElement>();
+const videoRef = ref<HTMLVideoElement>();
 const canvasRef = ref<HTMLCanvasElement>();
 const imeInputRef = ref<HTMLTextAreaElement>();
 
 const streamLoading = useAppLoading({ delayMs: 100 });
 const connectionState = ref<"connecting" | "connected" | "disconnected">("connecting");
 const hasRenderedFrame = ref(false);
-const containerSize = ref({ width: 1280, height: 720 });
+const containerSize = ref({
+  width: props.session.viewportWidth,
+  height: props.session.viewportHeight,
+});
 const imeAnchor = ref({ x: 24, y: 24 });
 const mindCursor = shallowRef<MindCursorOverlayState | null>(null);
 
+let capturedPointer: { id: number; button: number } | null = null;
+let pendingDraw: number | null = null;
 let activeDrawableSource: ImageBitmap | HTMLImageElement | null = null;
 let resizeObserver: ResizeObserver | null = null;
 
@@ -78,47 +84,29 @@ function clearCanvasSurface(): void {
   }
 }
 
-function drawCurrentFrame(): void {
-  const canvas = canvasRef.value;
-  if (!canvas || !activeDrawableSource) {
+function scheduleDraw(): void {
+  if (pendingDraw !== null) {
     return;
   }
-  const cssW = Math.max(1, containerSize.value.width);
-  const cssH = Math.max(1, containerSize.value.height);
-  const dpr =
-    typeof window !== "undefined" ? Math.min(2, Math.max(1, window.devicePixelRatio || 1)) : 1;
-  const targetPixelW = Math.round(cssW * dpr);
-  const targetPixelH = Math.round(cssH * dpr);
-  if (canvas.width !== targetPixelW || canvas.height !== targetPixelH) {
-    canvas.width = targetPixelW;
-    canvas.height = targetPixelH;
-  }
-  const ctx = canvas.getContext("2d");
-  if (!ctx) {
-    return;
-  }
-  ctx.save();
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, cssW, cssH);
-  const contain = computeViewportContainRect(
-    cssW,
-    cssH,
-    props.session.viewportWidth,
-    props.session.viewportHeight,
-  );
-  ctx.drawImage(
-    activeDrawableSource,
-    contain.offsetX,
-    contain.offsetY,
-    contain.drawWidth,
-    contain.drawHeight,
-  );
-  ctx.restore();
+  pendingDraw = requestAnimationFrame(() => {
+    pendingDraw = null;
+    const canvas = canvasRef.value;
+    if (!canvas || !activeDrawableSource) {
+      return;
+    }
+    // Let CSS contain the remote viewport. Window size and DPR never increase the backing store.
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      ctx.drawImage(activeDrawableSource, 0, 0, canvas.width, canvas.height);
+      hasRenderedFrame.value = true;
+    }
+  });
 }
 
 const controller = createViewportSessionController({
   createStreamTicket: (sid) => props.createStreamTicket(sid),
   getSession: () => props.session,
+  getVideoElement: () => videoRef.value,
   getStageBounds: () => stageRef.value?.getBoundingClientRect() ?? null,
   webSocketFactory: props.webSocketFactory,
   callbacks: {
@@ -135,10 +123,13 @@ const controller = createViewportSessionController({
     onAutoTakeover: () => emit("auto-takeover"),
     onFrameReady: (source: ImageBitmapCloseable | FallbackImageLike) => {
       activeDrawableSource = source as unknown as ImageBitmap | HTMLImageElement;
-      hasRenderedFrame.value = true;
-      drawCurrentFrame();
+      scheduleDraw();
     },
     onFrameCleared: () => {
+      if (pendingDraw !== null) {
+        cancelAnimationFrame(pendingDraw);
+        pendingDraw = null;
+      }
       activeDrawableSource = null;
       hasRenderedFrame.value = false;
       clearCanvasSurface();
@@ -157,18 +148,32 @@ function focusImeTextarea(localX?: number, localY?: number): void {
 }
 
 function handlePointerDown(event: PointerEvent): void {
+  if (!event.isPrimary || capturedPointer) {
+    return;
+  }
   const local = controller.handlePointerDown(event);
   if (local) {
+    // Prevent the subsequent native mousedown from blurring the IME target.
+    event.preventDefault();
+    capturedPointer = { id: event.pointerId, button: event.button };
+    stageRef.value?.setPointerCapture(event.pointerId);
     focusImeTextarea(local.localX, local.localY);
   }
 }
 
 function handlePointerUp(event: PointerEvent): void {
-  controller.handlePointerUp(event);
+  if (capturedPointer?.id !== event.pointerId) {
+    return;
+  }
+  const button = capturedPointer.button;
+  capturedPointer = null;
+  controller.handlePointerUp(event, button);
 }
 
 function handlePointerMove(event: PointerEvent): void {
-  controller.handlePointerMove(event);
+  if (event.isPrimary) {
+    controller.handlePointerMove(event);
+  }
 }
 
 function handleWheel(event: WheelEvent): void {
@@ -214,17 +219,14 @@ function reconnect(): void {
 watch(
   () => props.session.id,
   (nextId) => {
+    capturedPointer = null;
+    imeInputRef.value?.blur();
     void controller.connect(nextId);
   },
   { immediate: true },
 );
 
-watch(
-  () => [props.session.viewportWidth, props.session.viewportHeight] as const,
-  () => {
-    drawCurrentFrame();
-  },
-);
+watch([() => props.session.viewportWidth, () => props.session.viewportHeight], scheduleDraw);
 
 onMounted(() => {
   const stage = stageRef.value;
@@ -241,9 +243,9 @@ onMounted(() => {
         }
         const width = Math.round(entry.contentRect.width);
         const height = Math.round(entry.contentRect.height);
+        controller.resizeViewport(width, height);
         if (width > 0 && height > 0) {
           containerSize.value = { width, height };
-          drawCurrentFrame();
         }
       });
       resizeObserver.observe(stage);
@@ -270,6 +272,8 @@ defineExpose({
     :class="{ 'is-privacy-curtain': session.takeoverActive }"
     @pointerdown="handlePointerDown"
     @pointerup="handlePointerUp"
+    @pointercancel="handlePointerUp"
+    @lostpointercapture="handlePointerUp"
     @pointermove="handlePointerMove"
     @wheel="handleWheel"
     @contextmenu.prevent
@@ -277,8 +281,19 @@ defineExpose({
     <canvas
       ref="canvasRef"
       class="viewport-canvas"
+      :width="session.viewportWidth"
+      :height="session.viewportHeight"
       role="img"
       :aria-label="t('viewportCanvasAria')"
+    />
+
+    <video
+      ref="videoRef"
+      class="viewport-video"
+      muted
+      playsinline
+      disablepictureinpicture
+      aria-hidden="true"
     />
 
     <textarea
@@ -322,7 +337,9 @@ defineExpose({
     </div>
 
     <div
-      v-if="!hasRenderedFrame && !streamLoading.visible.value"
+      v-if="
+        (!hasRenderedFrame || connectionState === 'disconnected') && !streamLoading.visible.value
+      "
       class="viewport-placeholder"
       role="status"
       aria-live="polite"

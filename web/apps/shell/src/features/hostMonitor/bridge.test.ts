@@ -89,6 +89,13 @@ describe("hostMonitor shell bridge and catalog boundary", () => {
     expect((await bridge.processDetail(23)).cwd).toBe("/home/dev");
     reply("host/monitor/processes/23/priority", { ok: true }, "POST", { nice: 5, sudo: true });
     expect((await bridge.setProcessPriority(23, { nice: 5, sudo: true })).ok).toBe(true);
+    reply("host/monitor/history?seconds=70", {
+      nowMs: 1_700_000_070_000,
+      intervalMs: 1000,
+      capacitySeconds: 300,
+      points: [{ atMs: 1_700_000_069_000, cpuPercent: 12.5 }],
+    });
+    expect((await bridge.history?.(70))?.points[0]?.cpuPercent).toBe(12.5);
   });
   it("requests only a summary for a widget", async () => {
     reply("host/monitor/snapshot?summaryOnly=true", {

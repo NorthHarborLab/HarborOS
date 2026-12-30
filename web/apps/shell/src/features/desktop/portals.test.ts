@@ -23,7 +23,31 @@ it("resolves ticket URLs on the current origin and builds missing URLs for token
   await expect(
     createStreamTicket("editor", { path: "/%2e%2e/test" }, signal, "https://desk.test"),
   ).rejects.toThrow();
+  await expect(
+    createStreamTicket("editor", { path: "/events#frag" }, signal, "https://desk.test"),
+  ).rejects.toThrow();
   expect(http).toHaveBeenCalledTimes(2);
+});
+
+it("extracts inline query parameters from stream ticket paths and strips forged __harbor_ticket", async () => {
+  reply({ ticket: "tok1", expiresAtMs: 4000 });
+  const { signal } = options();
+  const ticket = await createStreamTicket(
+    "harbor-board",
+    {
+      path: "/events/stream?workspaceId=ws_inbox&__harbor_ticket=forged",
+      query: { live: true },
+    },
+    signal,
+    "http://10.99.0.5:81",
+  );
+  check(0, "POST", "/api/apps/harbor-board/_stream-ticket", {
+    path: "/events/stream",
+    query: { workspaceId: "ws_inbox", live: true },
+  });
+  expect(ticket.directUrl).toBe(
+    "http://10.99.0.5:81/api/apps/harbor-board/events/stream?workspaceId=ws_inbox&live=true&__harbor_ticket=tok1",
+  );
 });
 
 it("shares the session clipboard on HTTP, handles denials and clears it on logout", async () => {

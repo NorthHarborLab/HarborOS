@@ -11,8 +11,8 @@
 | 适用层 | 仓库路径 | 视觉承接机制 |
 | --- | --- | --- |
 | 桌面外壳（Shell） | `web/apps/shell/` | 引用 `@desktop/ui/theme.css`、`web/shared.css`、`appAppearance.ts` 与桌面主题状态 |
-| 共享 UI 与主题包 | `web/packages/ui/src/` | 唯一 CSS Token、标准应用布局（`layout/*`）、组件样式、Lucide / `harbor:*` 图标、页面切换与加载态动效原语源（`theme.css`、`theme.ts`、`AppIcon.vue`、`appIcons.ts`、`icons/`、`menuIcons.ts`、`FormModal.vue`、`WindowControls.vue`、`EnumTag.vue`、`SquareSwitch.vue`、`SearchBox.vue`、`EmptyState.vue`、`grid/vxe-grid.css`、`useMotion.ts`、`MotionTransition.vue`、`AppPageTransition.vue`、`useAppLoading.ts`、`AppLoadingOverlay.vue`、`AppLoadingState.vue`、`interaction.ts`） |
-| 模块 SDK | `web/packages/sdk/`、`web/packages/module-sdk/` | 通过 `useHarborDesktop()` 或 `bindModuleTheme()` 接收宿主 `mode` 与 `accentColor`，注入 `data-theme` 与 `--accent` 变量，对外导出 `@harbor/desktop-sdk`（`1.2.0+`） |
+| 共享 UI 与主题包 | `web/packages/ui/src/` | 唯一 CSS Token、标准应用布局（`layout/*`）、组件样式、Lucide / `harbor:*` 图标、内置零依赖合成层动效引擎、页面切换与加载态原语源（`theme.css`、`theme.ts`、`AppIcon.vue`、`appIcons.ts`、`icons/`、`menuIcons.ts`、`FormModal.vue`、`WindowControls.vue`、`EnumTag.vue`、`SquareSwitch.vue`、`SearchBox.vue`、`EmptyState.vue`、`grid/vxe-grid.css`、`motionEngine.ts`、`useMotion.ts`、`MotionTransition.vue`、`AppPageTransition.vue`、`useAppLoading.ts`、`AppLoadingOverlay.vue`、`AppLoadingState.vue`、`interaction.ts`） |
+| 模块 SDK | `web/packages/sdk/`、`web/packages/module-sdk/` | 通过 `useHarborDesktop()` 或 `bindModuleTheme()` 接收宿主 `mode` 与 `accentColor`，注入 `data-theme` 与 `--accent` 变量，对外导出 `@harbor/desktop-sdk`（`1.2.0+`，当前基线 `1.2.1`） |
 | 系统应用（22 项）与官方全栈套件（8 项） | `apps/system/*`、`apps/harbor-*` | 通过锁定版本 `@harbor/desktop-sdk` 制品复用同一套 Token、标准布局与共享组件 |
 
 **规则优先级**：
@@ -404,9 +404,9 @@ input[type="radio"] {
 3. **仅允许合成层属性**：动画属性限定为 `transform`、`opacity` 以及颜色类（`color`、`background-color`、`border-color`）。**严禁对 `width`、`height`、`top`、`left`、`margin`、`padding`、`box-shadow` 做连续帧动画**（任务栏指示条优先通过 `transform: scaleX()` 变形实现），避免触发布局回流。
 4. **拒绝花哨动效**：禁止弹簧过冲（bounce / elastic）、夸张 3D 翻转与装饰性无限呼吸闪烁（仅加载 `spinner` 允许循环旋转）。
 
-### 8.2 时长与缓动曲线 Token（CSS 与 GSAP 双向对齐）
+### 8.2 时长与缓动曲线 Token（CSS 与内置动效引擎双向对齐）
 
-| 语义 | CSS Token | 标准值 | 对应 GSAP 缓动/时长 | 适用场景 |
+| 语义 | CSS Token | 标准值 | 对应引擎缓动/时长（`@desktop/ui/motionEngine`） | 适用场景 |
 | --- | --- | --- | --- | --- |
 | 瞬时反馈 | `--motion-instant` | `80ms` | `0.08s` | 图标按下缩放还原、极短状态反馈 |
 | 快速过渡 | `--motion-fast` | `120ms` | `0.12s` | 工具栏按钮、输入框边框、行悬停颜色过渡 |
@@ -421,7 +421,7 @@ input[type="radio"] {
 
 ### 8.3 全场景动效参数矩阵
 
-直接对齐 `web/packages/ui/src/useMotion.ts`、`MotionTransition.vue` 与 `interaction.ts` 现有原语：
+直接对齐 `web/packages/ui/src/motionEngine.ts`、`useMotion.ts`、`MotionTransition.vue`、`AppPageTransition.vue` 与 `interaction.ts` 现有原语：
 
 | 场景 / 预设 | 入场动画（Enter） | 离场动画（Leave） | 特殊约束 |
 | --- | --- | --- | --- |
@@ -437,14 +437,14 @@ input[type="radio"] {
 | **任务栏运行指示条** | 非活动 `6px × 3px` ↔ 活动 `16px × 3px`（`160ms --motion-ease-standard`） | — | 优先以 `transform: scaleX()` + `background-color` 实现，避免动画 `width` |
 | **数据表格与列表**（`useVbenVxeGrid`） | 行悬停仅过渡背景色（`100ms`）；刷新态使用 `spinner`（`800ms linear infinite`） | — | **严禁对表格行做逐行交错入场（stagger）**，避免大数据量翻页拖慢视觉响应 |
 
-### 8.4 GSAP 工程标准、生命周期与无障碍铁律
+### 8.4 内置零依赖动效引擎工程标准、生命周期与无障碍铁律
 
-1. **唯一 JS 动画引擎（GSAP）**：桌面外壳（`web/package.json`）与独立模块 SDK（`web/packages/module-sdk/package.json`）均已内置 **`gsap`（`^3.15.0`）** 作为唯一 JavaScript 动画引擎。**禁止引入第二套 JS 动画库**（如 Framer/Motion One、Anime.js、Velocity 等），也禁止手写不可中断的 `setTimeout` 过渡队列。
+1. **唯一内置 JS 动效引擎（`@desktop/ui/motionEngine`）**：桌面外壳与 `@harbor/desktop-sdk`（`1.2.1+`）统一内置零外部依赖的合成层 `requestAnimationFrame` 动效引擎（`web/packages/ui/src/motionEngine.ts`，详见 [ADR 0039](adr/0039-zero-dependency-motion-engine.md)），仅驱动 `transform`（`translate3d` / `scale`）与 `opacity`，并精确实现 `power2.in` / `power2.out` / `power3.out` 等多项式缓动。**禁止引入 `gsap` 或任何第三方 JS 动画库**（如 Framer/Motion One、Anime.js、Velocity 等），也禁止手写不可中断的 `setTimeout` 过渡队列。
 2. **优先复用共享原语 & Vue 3 生命周期规范**：
-   - 常规浮层、窗口、弹窗、Toast 与图标微交互统一复用 `MotionTransition.vue`、`useMotion()` 与 `vInteractive`。
-   - 组件内确需自定义 GSAP 编排/时间线（Timeline）或插件动画时，必须在 `onMounted()`（DOM 挂载后）初始化，使用 `gsap.context(() => { ... }, rootRef.value)` 限定选择器作用域，并在 `onUnmounted()` / `onScopeDispose()` 调用 `ctx.revert()` 完整清理。
-3. **样式清理与 Teleport 安全**：动效结束必须清理 `will-change` 与内联变换（`clearProps: "transform,opacity,willChange"`）；离场动画开始立即设置 `pointer-events: none` 防止二次误点；组件作用域销毁时必须对活跃离场 tween 执行 `progress(1)`（而非直接 `kill()`），确保 Vue `Teleport` 离场节点不会滞留在 DOM 中。
-4. **强制支持 `prefers-reduced-motion: reduce`**：系统开启“减少动态效果”或用户在桌面设置启用“降低动画效果”时，自定义响应式/减动效分支使用 `gsap.matchMedia()`，`useMotion()` 与 `AppPageTransition` 立即跳过位移与缩放直接回调完成，`vInteractive` 停止一切悬停/按压位移并清除变换；仅保留颜色变化与加载旋转等状态语义。
+   - 常规浮层、窗口、弹窗、Toast、页面切换与图标微交互统一复用 `MotionTransition.vue`、`AppPageTransition.vue`、`useMotion()` 与 `vInteractive`。
+   - 组件内确需自定义编排（如窗口最大化/还原 FLIP 过渡或侧栏浮层滑入）时，通过 `@desktop/ui/motionEngine` 的 `animateElement` / `animateElementFromTo` 驱动，在 `onMounted()`（DOM 挂载后）或交互回调中启动，持有返回的 `MotionHandle` 并在 `onBeforeUnmount()` / `onScopeDispose()` 正确清理（非离场过渡调用 `handle.kill()` + `clearMotionStyles(...)`；离场过渡调用 `handle.finish()`）。
+3. **样式清理与 Teleport 安全**：动效结束必须通过 `clearProps`（`["transform", "opacity", "willChange"]`）或 `clearMotionStyles()` 清理 `will-change` 与内联变换；离场动画开始立即设置 `pointer-events: none` 防止二次误点；组件作用域销毁时必须对活跃离场动画执行 `handle.finish()`（或 `finishElementMotion(el)`，而非直接 `kill()`），确保完成回调与 Vue `Teleport` 离场节点不会滞留在 DOM 中。
+4. **强制支持 `prefers-reduced-motion: reduce`**：系统开启“减少动态效果”或用户在桌面设置启用“降低动画效果”时，自定义动效分支须显式检测 `prefersReducedMotion()`，`useMotion()` 与 `AppPageTransition` 立即跳过位移与缩放直接回调完成，`vInteractive` 停止一切悬停/按压位移并清除变换；仅保留颜色变化与加载旋转等状态语义。
 
 ### 8.5 页面切换（`AppPageTransition`）与统一加载态（`useAppLoading`）使用准则
 
@@ -466,8 +466,8 @@ input[type="radio"] {
 | --- | --- | --- |
 | 主题 | [theme.css](../web/packages/ui/src/theme.css)、[theme.ts](../web/packages/ui/src/theme.ts)、[EnumTag](../web/packages/ui/src/EnumTag.vue) | 明暗切换、前景对比度、硬编码色值 |
 | 窗口与控件 | [shared.css](../web/shared.css)、[WindowControls](../web/packages/ui/src/WindowControls.vue)、[Shell 样式](../web/apps/shell/src/styles.css) | 标题、按钮悬停、焦点和任务栏层级 |
-| Shell 浮层与动效 | [MicaOverlayHost](../web/apps/shell/src/components/MicaOverlayHost.vue)、[CompanionCapsule](../web/apps/shell/src/components/CompanionCapsule.vue)、[useMotion](../web/packages/ui/src/useMotion.ts)、[MotionTransition](../web/packages/ui/src/MotionTransition.vue)、[interaction](../web/packages/ui/src/interaction.ts) | 减少动效、组件卸载清理、合成属性与零按键内容采集 |
-| 标准布局与加载原语 | [共享 UI 包](../web/packages/ui/src/)（`layout/*`、`AppPageTransition.vue`、`useAppLoading.ts`、`AppLoadingOverlay.vue`、`AppLoadingState.vue`）、[桌面 SDK](../web/packages/module-sdk/package.json)（`1.2.0`） | 展开 `204px` / 收缩仅图标 `52px`、命中区 `≥ 36×36px`、`3px × 16px` 激活条、`≤ 220ms` 页面过渡与 `100ms` 防闪烁加载 |
+| Shell 浮层与动效 | [MicaOverlayHost](../web/apps/shell/src/components/MicaOverlayHost.vue)、[CompanionCapsule](../web/apps/shell/src/components/CompanionCapsule.vue)、[motionEngine](../web/packages/ui/src/motionEngine.ts)、[useMotion](../web/packages/ui/src/useMotion.ts)、[MotionTransition](../web/packages/ui/src/MotionTransition.vue)、[interaction](../web/packages/ui/src/interaction.ts) | 减少动效、组件卸载清理、合成属性与零按键内容采集 |
+| 标准布局与加载原语 | [共享 UI 包](../web/packages/ui/src/)（`layout/*`、`AppPageTransition.vue`、`useAppLoading.ts`、`AppLoadingOverlay.vue`、`AppLoadingState.vue`）、[桌面 SDK](../web/packages/module-sdk/package.json)（`1.2.1`） | 展开 `204px` / 收缩仅图标 `52px`、命中区 `≥ 36×36px`、`3px × 16px` 激活条、`≤ 220ms` 页面过渡与 `100ms` 防闪烁加载 |
 | 软件包范围 | [apps/system/](../apps/system/)（22 项系统包）、`apps/harbor-*`（8 款官方独立应用） | 逐包检查无双标题、标准布局接入、主题订阅、最小尺寸、多语言词条与纯 HTTP 兼容性 |
 
 ---

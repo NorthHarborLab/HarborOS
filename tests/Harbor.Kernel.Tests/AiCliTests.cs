@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Harbor.Kernel.Contracts;
 using Harbor.Kernel.SystemTools;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
@@ -233,5 +234,66 @@ public sealed class AiCliTests : IAsyncDisposable
 
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         return doc.RootElement.Clone();
+    }
+
+    /// <summary>
+    /// 空采样仅可沿用同一引擎未过期的旧窗口, 不延长时间或掩盖登录状态变化
+    /// </summary>
+    [Fact]
+    public void EmptyQuotaDoesNotEraseRecentWindowsOrMaskLogout()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var previous = new AiCliEngineQuotaStatusDto("codex", "Codex", true, true, null, "plus", false,
+            [new("5h", 44, now.AddMinutes(2).ToString("O")), new("7d", 30, now.ToString("O"))],
+            now.AddMinutes(-1).ToString("O"), false, []);
+        var empty = previous with { Quotas = [], CapturedAt = now.ToString("O") };
+        var cached = AiCliService.SelectQuotaSnapshot(empty, previous, now);
+        Assert.True(cached.FromCache);
+        Assert.Equal(previous.CapturedAt, cached.CapturedAt);
+        Assert.Equal(44, Assert.Single(cached.Quotas).RemainingPercent);
+        Assert.Same(empty, AiCliService.SelectQuotaSnapshot(empty, cached, now.AddMinutes(2)));
+        foreach (var changed in new[] { empty with { LoginRequired = true }, empty with { Enabled = false },
+            empty with { AccountType = "team" }, empty with { Engine = "agy" }, previous })
+        {
+            Assert.Same(changed, AiCliService.SelectQuotaSnapshot(changed, cached, now));
+        }
+
+        var longWindowPrevious = previous with
+        {
+            Quotas = [new("codex · 7d", 88, now.AddDays(5).ToString("O"))],
+            CapturedAt = now.AddMinutes(-10).ToString("O"),
+        };
+        var preserved = AiCliService.SelectQuotaSnapshot(empty with { Warnings = ["瞬时超时"] }, longWindowPrevious, now);
+        Assert.True(preserved.FromCache);
+        Assert.Equal(88, Assert.Single(preserved.Quotas).RemainingPercent);
+        Assert.Equal(["瞬时超时"], preserved.Warnings);
+        Assert.Same(empty, AiCliService.SelectQuotaSnapshot(empty, longWindowPrevious, now.AddMinutes(25)));
+    }
+
+    /// <summary>
+    /// 验证 agy 输出前缀含花括号日志时仍能提取末尾完整配额 JSON 且告警摘要自动净化
+    /// </summary>
+    [Fact]
+    public void ParseAgyUsageIgnoresPrefixBracesAndSummarizesWarnings()
+    {
+        const string noisy = """
+            WARN {"ignored": true} transient notice
+            {"status":"SUCCESS","command":{"name":"usage","data":{"groups":[
+              {"name":"Gemini Models","buckets":[
+                {"id":"gemini-5h","name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":0.62,"reset_time":"2026-12-30T06:00:00Z"}
+              ]}
+            ]}}}
+            """;
+
+        var quotas = AiCliParsers.ParseAgyUsage(noisy);
+        Assert.Single(quotas);
+        Assert.Equal(62, quotas[0].RemainingPercent);
+
+        var warning = AiCliService.SummarizeCliWarning(
+            "debug line\nError: Eligibility check failed:\tnot available in your location.\n",
+            null,
+            "fallback");
+        Assert.Equal("Error: Eligibility check failed: not available in your location.", warning);
+        Assert.Equal("fallback", AiCliService.SummarizeCliWarning("{\"status\":\"ERROR\"}", "", "fallback"));
     }
 }

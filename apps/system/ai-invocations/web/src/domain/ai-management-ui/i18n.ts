@@ -326,6 +326,7 @@ export const t = createTranslator({
   "cli.status.disabled": { "zh-CN": "已停用", "en-US": "Disabled" },
   "cli.status.disabledShort": { "zh-CN": "停用", "en-US": "Off" },
   "cli.status.notReady": { "zh-CN": "未就绪", "en-US": "Not ready" },
+  "cli.status.fetchFailed": { "zh-CN": "获取失败", "en-US": "Fetch failed" },
   "cli.status.loginRequired": { "zh-CN": "需登录", "en-US": "Sign-in needed" },
   "cli.status.ready": { "zh-CN": "已就绪", "en-US": "Ready" },
   "cli.status.readyShort": { "zh-CN": "就绪", "en-US": "Ready" },
@@ -855,6 +856,12 @@ export const t = createTranslator({
   "drawer.errorCode": { "zh-CN": "错误码", "en-US": "Error Code" },
 
   // Widget
+  "widget.cached": { "zh-CN": "缓存", "en-US": "Cached" },
+  "widget.loadingEngine": { "zh-CN": "正在读取 {engine}…", "en-US": "Loading {engine}…" },
+  "widget.missingEngine": {
+    "zh-CN": "{engine} 余量暂不可用",
+    "en-US": "{engine} quota unavailable",
+  },
   "widget.syncing": { "zh-CN": "正在同步余量与账单…", "en-US": "Syncing quotas & billing…" },
   "widget.noPermission": { "zh-CN": "无用量查看权限", "en-US": "No usage view permission" },
   "widget.unavailable": { "zh-CN": "余量与账单暂不可用", "en-US": "Usage snapshot unavailable" },

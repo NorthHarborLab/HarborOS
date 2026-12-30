@@ -136,6 +136,9 @@ public sealed partial class KernelSdkSocketHost
                 McpAgentDispatchAsync(ctx, identity, call, ct),
             "browser.observe" or "browser.interact" or "browser.takeover" =>
                 McpBrowserAsync(ctx, identity, call, ct),
+            "board.workspaces.match" or "board.workspaces.inspect" or "board.tasks.search" or
+            "board.workspaces.create" or "board.tasks.create" or "board.tasks.update" or "board.tasks.link" =>
+                McpBoardAsync(ctx, identity, call, ct),
             "ai.quota" => McpAiQuotaAsync(identity, call, ct),
             _ => throw new UnauthorizedAccessException()
         };

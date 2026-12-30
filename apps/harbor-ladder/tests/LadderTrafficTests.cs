@@ -102,4 +102,59 @@ public sealed class LadderTrafficTests
             root.Delete(true);
         }
     }
+
+    /// <summary>
+    /// 校验节点与应用累计流量快照的实时优先读取, 检查点回退及损坏过滤
+    /// </summary>
+    [Fact]
+    public void UsageReadsNodeAndAppCountersWithCheckpointFallback()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var live = root.CreateSubdirectory("live").FullName;
+            string[] paths = [live, root.FullName];
+            Assert.Null(LadderTrafficUsage.Read(paths));
+            Assert.Empty(LadderTrafficUsage.MeteredNodeIds(paths));
+
+            var diskFile = Path.Combine(root.FullName, "usage.json");
+            File.WriteAllText(diskFile, """
+                {
+                  "updated": 1700000001000,
+                  "nodes": {
+                    "d4b7a0cd8a0848a3a6d013d2bd5b55ac": { "download": 4096, "upload": 1024 },
+                    "idle-node": { "download": 0, "upload": 0 }
+                  },
+                  "apps": {
+                    "/usr/bin/codex": { "download": 2048, "upload": 512 },
+                    "": { "download": 2048, "upload": 512 }
+                  }
+                }
+                """);
+            var liveFile = Path.Combine(live, "usage.json");
+            foreach (var invalid in new[]
+                     {
+                         "{",
+                         """{"updated":0,"nodes":{},"apps":{}}""",
+                         """{"updated":1,"nodes":{"":{"download":1,"upload":0}},"apps":{}}""",
+                         """{"updated":1,"nodes":{"a":{"download":-1,"upload":0}},"apps":{}}"""
+                     })
+            {
+                File.WriteAllText(liveFile, invalid);
+                var fallback = LadderTrafficUsage.Read(paths);
+                Assert.NotNull(fallback);
+                Assert.Equal(4096, fallback.Nodes["d4b7a0cd8a0848a3a6d013d2bd5b55ac"].Download);
+                Assert.Equal(512, fallback.Apps["/usr/bin/codex"].Upload);
+                Assert.Equal(2048, fallback.Apps[""].Download);
+            }
+
+            var metered = LadderTrafficUsage.MeteredNodeIds(paths);
+            Assert.Contains("d4b7a0cd8a0848a3a6d013d2bd5b55ac", metered);
+            Assert.DoesNotContain("idle-node", metered);
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
 }

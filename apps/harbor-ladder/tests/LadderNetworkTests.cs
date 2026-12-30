@@ -8,6 +8,58 @@ namespace Harbor.Ladder.Server.Tests;
 public sealed class LadderNetworkTests
 {
     /// <summary>
+    /// 验证旧版分享链接和显式 UDP 开关从导入到运行配置的完整转换, 保留手动指定的封包格式
+    /// </summary>
+    /// <param name="query">不带问号的分享链接查询参数</param>
+    /// <param name="udp">预期的 UDP 开关</param>
+    /// <param name="encoding">预期的封包格式, 空引用表示不应写入该字段</param>
+    [Theory]
+    [InlineData("flow=xtls-rprx-vision&type=tcp", true, "xudp")]
+    [InlineData("type=ws", true, null)]
+    [InlineData("flow=xtls-rprx-vision&udp=false", false, null)]
+    [InlineData("udp=0&flow=xtls-rprx-vision", false, null)]
+    [InlineData("udp=1&packetEncoding=packetaddr", true, "packetaddr")]
+    [InlineData("UDP=True&packet-encoding=xudp", true, "xudp")]
+    [InlineData("flow=xtls-rprx-vision&packetEncoding=", true, "")]
+    public void VlessUdpOptionsSurviveImport(string query, bool udp, string? encoding)
+    {
+        var link = $"vless://00000000-0000-4000-8000-000000000001@proxy.example:443?{query}#test";
+        var (nodes, skipped) = LadderLogic.ParseNodes(link, "test");
+        Assert.Empty(skipped);
+        var node = LadderMappers.ToEngineNode(Assert.Single(nodes));
+        var compiled = LadderPolicyCompiler.Compile(new LadderRequest("preview", 1, "", "", Policy(), [node]));
+        var proxy = Assert.Single(compiled["proxies"]!.AsArray())!;
+        Assert.Equal(udp, proxy["udp"]!.GetValue<bool>());
+        Assert.Equal(encoding, proxy["packet-encoding"]?.GetValue<string>());
+    }
+
+    /// <summary>
+    /// 无法识别或重复的开关不得回退到启用 UDP, 错误信息不得回显链接凭据
+    /// </summary>
+    /// <param name="query">包含非法或冲突开关的查询参数</param>
+    [Theory]
+    [InlineData("udp=invalid")]
+    [InlineData("udp=false&UDP=true")]
+    public void InvalidVlessUdpFailsClosed(string query)
+    {
+        var (nodes, _) = LadderLogic.ParseNodes($"vless://example-secret@proxy.example:443?{query}", "test");
+        var error = Assert.Throws<ArgumentException>(() => LadderMappers.ToEngineNode(Assert.Single(nodes)));
+        Assert.DoesNotContain("example-secret", error.Message);
+    }
+
+    /// <summary>
+    /// 确保 VLESS 的隐式 UDP 默认值不会扩展至其他协议
+    /// </summary>
+    [Fact]
+    public void TrojanKeepsExistingTransportDefaults()
+    {
+        var (nodes, _) = LadderLogic.ParseNodes("trojan://example@proxy.example:443", "test");
+        var proxy = LadderPolicyCompiler.CompileNode(LadderMappers.ToEngineNode(Assert.Single(nodes)));
+        Assert.False(proxy.ContainsKey("udp"));
+        Assert.False(proxy.ContainsKey("packet-encoding"));
+    }
+
+    /// <summary>
     /// 创建包含分类和精确域名的测试草稿
     /// </summary>
     /// <returns>只用文档域名且不发起请求的策略</returns>

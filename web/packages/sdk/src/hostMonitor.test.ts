@@ -6,6 +6,7 @@ import { createHostMonitorClient } from "./hostMonitorClient";
 function service(): DesktopHostMonitor {
   return {
     snapshot: vi.fn(),
+    history: vi.fn(),
     processDetail: vi.fn(),
     terminateProcess: vi.fn(),
     setProcessPriority: vi.fn(),
@@ -23,6 +24,11 @@ describe("hostMonitor iframe protocol", () => {
 
     await client.snapshot();
     expect(capability.snapshot).toHaveBeenLastCalledWith();
+
+    await client.history?.();
+    expect(capability.history).toHaveBeenLastCalledWith();
+    await client.history?.(70);
+    expect(capability.history).toHaveBeenLastCalledWith(70);
 
     await client.snapshot({
       search: "dotnet",
@@ -77,6 +83,9 @@ describe("hostMonitor iframe protocol", () => {
       ["hostMonitor.snapshot", { query: { limit: 5001 } }],
       ["hostMonitor.snapshot", { query: { user: "../root" } }],
       ["hostMonitor.snapshot", { extra: true }],
+      ["hostMonitor.history", { seconds: 5 }],
+      ["hostMonitor.history", { seconds: 301 }],
+      ["hostMonitor.history", { extra: true }],
       ["hostMonitor.processDetail", { pid: 0 }],
       ["hostMonitor.processDetail", { pid: -1 }],
       ["hostMonitor.processDetail", { pid: 1.5 }],

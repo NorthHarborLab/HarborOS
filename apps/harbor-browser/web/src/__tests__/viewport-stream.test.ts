@@ -7,6 +7,7 @@ import {
 } from "../viewportController";
 import {
   buildImeStreamMessage,
+  buildViewportStreamMessage,
   buildKeyStreamMessage,
   computeViewportContainRect,
   detectImageMimeType,
@@ -208,8 +209,8 @@ describe("Viewport coordinate mapping, binary frames, Chinese IME, and determini
     // Initial viewport handshake sent on open
     expect(JSON.parse(ws1.sent[0]!)).toEqual({
       type: "viewport",
-      width: 1280,
-      height: 720,
+      width: 640,
+      height: 360,
     });
 
     // Incoming mind_cursor frame updates overlay
@@ -350,4 +351,170 @@ describe("Viewport coordinate mapping, binary frames, Chinese IME, and determini
     controller.dispose();
     expect(revokedUrls).toEqual(["blob:preview/1"]);
   });
+});
+
+it("never sends stale hover after a press and flushes the final drag before release", async () => {
+  const socket = new FakeWebSocket("ws://test");
+  const callbacks = new Map<number, () => void>();
+  const controller = createViewportSessionController({
+    createStreamTicket: async () => ({ wsUrl: socket.url, directUrl: "" }),
+    getSession: makeSession,
+    getStageBounds: () => ({ left: 0, top: 0, width: 1280, height: 820 }),
+    webSocketFactory: () => socket,
+    requestAnimationFrameFn: (cb) => {
+      callbacks.set(1, cb);
+      return 1;
+    },
+    cancelAnimationFrameFn: (id) => {
+      callbacks.delete(id);
+    },
+  });
+  await controller.connect("sess-1");
+  socket.open();
+  const point = { clientX: 24, clientY: 100, button: 0, buttons: 1, detail: 1 };
+  expect(controller.handlePointerDown({ ...point, clientY: 20 })).toBeNull();
+  controller.handlePointerMove({ ...point, clientX: 5, buttons: 0 });
+  controller.handlePointerDown(point);
+  controller.handlePointerMove({ ...point, clientX: 50 });
+  controller.handlePointerUp({ ...point, clientX: 60, button: -1, buttons: 0 }, 0);
+  expect(callbacks.size).toBe(0);
+  expect(socket.sent.slice(1).map((raw) => JSON.parse(raw))).toMatchObject([
+    { eventType: "mousePressed", x: 24 },
+    { eventType: "mouseMoved", x: 50, button: "left" },
+    { eventType: "mouseReleased", x: 60, button: "left" },
+  ]);
+  controller.dispose();
+});
+
+it("discards a delayed older bitmap after a more recent frame has been drawn", async () => {
+  const socket = new FakeWebSocket("ws://test");
+  const decoders: Array<(image: ImageBitmapCloseable) => void> = [];
+  const draw = vi.fn();
+  const controller = createViewportSessionController({
+    createStreamTicket: async () => ({ wsUrl: socket.url, directUrl: "" }),
+    getSession: makeSession,
+    getStageBounds: () => null,
+    webSocketFactory: () => socket,
+    createImageBitmapFn: () => new Promise((resolve) => decoders.push(resolve)),
+    callbacks: { onFrameReady: draw },
+  });
+  await controller.connect("sess-1");
+  socket.open();
+  socket.receiveBinary(new Uint8Array([1]));
+  socket.receiveBinary(new Uint8Array([2]));
+  const old = { width: 1280, height: 720, close: vi.fn() };
+  const fresh = { ...old, close: vi.fn() };
+  decoders[1]!(fresh);
+  await Promise.resolve();
+  decoders[0]!(old);
+  await Promise.resolve();
+  expect(draw).toHaveBeenCalledExactlyOnceWith(fresh);
+  expect(old.close).toHaveBeenCalledOnce();
+  expect(fresh.close).not.toHaveBeenCalled();
+  controller.dispose();
+});
+
+it("bounds concurrent decoding and keeps the final frame of a burst", async () => {
+  const socket = new FakeWebSocket("ws://test");
+  const decoders: Array<(image: ImageBitmapCloseable) => void> = [];
+  const decoded: Blob[] = [];
+  const draw = vi.fn();
+  const controller = createViewportSessionController({
+    createStreamTicket: async () => ({ wsUrl: socket.url, directUrl: "" }),
+    getSession: makeSession,
+    getStageBounds: () => null,
+    webSocketFactory: () => socket,
+    createImageBitmapFn: (blob) => {
+      decoded.push(blob);
+      return new Promise((resolve) => decoders.push(resolve));
+    },
+    callbacks: { onFrameReady: draw },
+  });
+  await controller.connect("sess-1");
+  socket.open();
+  for (let i = 1; i <= 100; i++) {
+    socket.receiveBinary(new Uint8Array([i]));
+  }
+  expect(decoded).toHaveLength(2);
+  const first = { width: 1280, height: 720, close: vi.fn() };
+  const second = { ...first, close: vi.fn() };
+  const last = { ...first, close: vi.fn() };
+  decoders[0]!(first);
+  await vi.waitFor(() => expect(decoded).toHaveLength(3));
+  expect(new Uint8Array(await decoded[2]!.arrayBuffer())).toEqual(new Uint8Array([100]));
+  decoders[2]!(last);
+  decoders[1]!(second);
+  await Promise.resolve();
+  expect(draw).toHaveBeenCalledTimes(2);
+  expect(draw).toHaveBeenLastCalledWith(last);
+  expect(second.close).toHaveBeenCalledOnce();
+  controller.dispose();
+  expect(last.close).toHaveBeenCalledOnce();
+});
+
+it("preserves fractional trackpad motion and normalizes wheel line and page units", async () => {
+  const socket = new FakeWebSocket("ws://test");
+  const controller = createViewportSessionController({
+    createStreamTicket: async () => ({ wsUrl: socket.url, directUrl: "" }),
+    getSession: makeSession,
+    getStageBounds: () => ({ left: 0, top: 0, width: 1280, height: 720 }),
+    webSocketFactory: () => socket,
+  });
+  await controller.connect("sess-1");
+  socket.open();
+  for (const deltaMode of [0, 1, 2]) {
+    controller.handleWheel({ clientX: 100, clientY: 100, deltaX: 0.25, deltaY: -0.5, deltaMode });
+  }
+  expect(socket.sent.slice(1).map((msg) => JSON.parse(msg))).toMatchObject([
+    { deltaX: 0.25, deltaY: -0.5 },
+    { deltaX: 4, deltaY: -8 },
+    { deltaX: 320, deltaY: -360 },
+  ]);
+  controller.dispose();
+});
+
+it("preserves viewport proportions when a remote size limit applies", () => {
+  expect(buildViewportStreamMessage(1680, 876)).toMatchObject({ width: 1680, height: 876 });
+  expect(buildViewportStreamMessage(5120, 1600)).toMatchObject({ width: 3840, height: 1200 });
+  expect(buildViewportStreamMessage(480, 180)).toMatchObject({ width: 640, height: 240 });
+});
+
+it("sends the latest settled size once and cancels a resize on session switch", async () => {
+  vi.useFakeTimers();
+  try {
+    const sockets: FakeWebSocket[] = [];
+    const controller = createViewportSessionController({
+      createStreamTicket: async () => ({ wsUrl: "ws://test", directUrl: "" }),
+      getSession: makeSession,
+      getStageBounds: () => ({ left: 0, top: 0, width: 1440, height: 810 }),
+      webSocketFactory: (url) => {
+        const socket = new FakeWebSocket(url);
+        sockets.push(socket);
+        return socket;
+      },
+    });
+    await controller.connect("first");
+    const first = sockets[0]!;
+    first.open();
+    controller.resizeViewport(1440, 810);
+    vi.advanceTimersByTime(200);
+    controller.resizeViewport(1200, 780);
+    controller.resizeViewport(966, 694);
+    vi.advanceTimersByTime(200);
+    expect(first.sent.map((m) => JSON.parse(m))).toEqual([
+      { type: "viewport", width: 1440, height: 810 },
+      { type: "viewport", width: 966, height: 694 },
+    ]);
+    controller.resizeViewport(0, 0);
+    vi.advanceTimersByTime(200);
+    expect(first.sent).toHaveLength(2);
+    controller.resizeViewport(824, 520);
+    await controller.connect("second");
+    sockets[1]!.open();
+    vi.advanceTimersByTime(200);
+    expect(sockets[1]!.sent).toHaveLength(1);
+    controller.dispose();
+  } finally {
+    vi.useRealTimers();
+  }
 });

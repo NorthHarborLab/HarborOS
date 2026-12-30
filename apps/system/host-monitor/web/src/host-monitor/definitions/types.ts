@@ -1,5 +1,7 @@
 import type {
   createDesktopClient,
+  DesktopHostMonitorHistory,
+  DesktopHostMonitorHistoryPoint,
   DesktopHostMonitorSnapshot,
   DesktopHostProcessDetail,
   DesktopHostStartupItem,
@@ -7,6 +9,8 @@ import type {
 } from "@harbor/desktop-sdk";
 
 export type HostDesktopClient = ReturnType<typeof createDesktopClient>;
+export type HostMonitorHistory = DesktopHostMonitorHistory;
+export type HostMonitorHistoryPoint = DesktopHostMonitorHistoryPoint;
 export type HostMonitorSnapshot = DesktopHostMonitorSnapshot;
 export type HostMonitorSnapshotQuery = NonNullable<
   Parameters<HostDesktopClient["hostMonitor"]["snapshot"]>[0]

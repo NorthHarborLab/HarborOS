@@ -12,7 +12,7 @@ namespace Harbor.Browser.Tests;
 public sealed class CdpViewportTests
 {
     /// <summary>
-    /// 首次连接和重连均重复发送当前尺寸, 缩放和切换标签时必须先结束旧流
+    /// 检查同尺寸重连, 拖动按键掩码和缩放及切换标签时的画面流切换顺序
     /// </summary>
     /// <returns>客户端操作与命令序列断言任务</returns>
     [Fact]
@@ -32,6 +32,9 @@ public sealed class CdpViewportTests
             {
                 await client.InitializeAsync(1280, 720, "about:blank", _ => { }, () => { }, ct);
                 await client.SetViewportAsync(1280, 720, ct);
+                await client.DispatchMouseAsync("mousePressed", 5, 10, "left", 1, 0, 0, 0, ct);
+                await client.DispatchMouseAsync("mouseMoved", 8, 10, "left", 0, 0, 0, 0, ct);
+                await client.DispatchMouseAsync("mouseReleased", 8, 10, "left", 1, 0, 0, 0, ct);
                 await client.SetViewportAsync(960, 540, ct);
                 await client.SetViewportAsync(960, 540, ct);
                 await client.CreateTabAsync("about:blank", ct);
@@ -40,7 +43,8 @@ public sealed class CdpViewportTests
 
             Assert.Equal(new[]
             {
-                "Page.startScreencast:first:1280", "Page.stopScreencast:first:",
+                "Page.startScreencast:first:1280", "mousePressed:1", "mouseMoved:1", "mouseReleased:0",
+                "Page.stopScreencast:first:",
                 "Page.startScreencast:first:960", "Page.stopScreencast:first:",
                 "Page.startScreencast:second:960", "Page.stopScreencast:second:",
                 "Page.startScreencast:first:960",
@@ -53,7 +57,7 @@ public sealed class CdpViewportTests
     }
 
     /// <summary>
-    /// 响应以空字节分隔的串行测试命令, 记录各标签页的启停顺序和推流宽度
+    /// 响应以空字节分隔的串行测试命令, 记录鼠标按键掩码和各标签页的启停顺序及推流宽度
     /// </summary>
     /// <param name="listener">仅供本次测试使用的本地监听器</param>
     /// <param name="ct">限制连接和读写时长的测试令牌</param>
@@ -87,6 +91,10 @@ public sealed class CdpViewportTests
                 "Target.attachToTarget" => new JsonObject { ["sessionId"] = parameters["targetId"]!.GetValue<string>() },
                 _ => new JsonObject(),
             };
+            if (method == "Input.dispatchMouseEvent")
+            {
+                commands.Add($"{parameters["type"]}:{parameters["buttons"]}");
+            }
             if (method is "Page.startScreencast" or "Page.stopScreencast")
             {
                 commands.Add($"{method}:{command["sessionId"]}:{parameters["maxWidth"]}");

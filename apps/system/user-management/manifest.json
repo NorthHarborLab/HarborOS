@@ -3,7 +3,7 @@
   "id": "user-management",
   "name": "用户管理",
   "description": "管理系统账号、Sudo 提权与可用软件授权开关",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "icon": "harbor:user-management",
   "webEntry": "index.html",
   "defaultSize": {

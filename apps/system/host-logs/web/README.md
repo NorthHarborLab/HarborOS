@@ -1,11 +1,11 @@
 # 系统日志
 
-[`@harbor/host-logs@1.2.1`](package.json) 是 Harbor.Host 的独立桌面应用。菜单 `host.logs` 通过 [清单](desktop-package.jsonc) 声明 `hostLogs` 能力和 `host.logs/read` 权限。应用通过 [harbor-desktop-sdk-1.2.0.tgz](vendor/harbor-desktop-sdk-1.2.0.tgz) 访问宿主，在握手前订阅主题。未获授权时不加载日志或工具链，权限撤销时关闭当前视图并停止轮询。
+[`@harbor/host-logs@1.2.2`](package.json) 是 Harbor.Host 的独立桌面应用。菜单 `host.logs` 通过 [清单](desktop-package.jsonc) 声明 `hostLogs` 能力和 `host.logs/read` 权限。应用通过 [harbor-desktop-sdk-1.2.0.tgz](vendor/harbor-desktop-sdk-1.2.0.tgz) 访问宿主，在握手前订阅主题。未获授权时不加载日志或工具链，权限撤销时关闭当前视图并停止轮询。
 
 ## 使用
 
 - **日志流** 默认查询近 1 小时的全部级别，按时间从新到旧展示本次返回的最多 200 条。服务单元来自 `hostLogs.sources()`。级别为包含更严重日志的阈值，时间范围可选 15 分钟、1 小时、6 小时、24 小时和 7 天。输入消息关键词后按回车或点击「查询」，按不区分大小写的字面子串匹配。刷新按钮重新读取服务单元和日志。
-- 行内显示本地时间，点击或用键盘展开可查看原始时间、服务、进程、完整消息与游标。勾选「实时跟踪」后每 3 秒请求一次最新结果，跳过在途轮询，查询失败、关闭跟踪、切换视图或卸载时停止。导出文本仅包含当前返回的日志，未加载的历史记录不在文件中。
+- 行内显示本地时间，点击或用键盘展开可查看原始时间、服务、进程、完整消息与游标。勾选「实时跟踪」后每 3 秒请求一次最新结果，跳过在途轮询，临时网络故障或服务不可用时保留上次结果并自动重试。访问被拒绝时清空结果并停止跟踪。关闭跟踪、切换视图或卸载会停止轮询。导出文本仅包含当前返回的日志，未加载的历史记录不在文件中。
 - **工具链与包源** 使用 `hostLogs.toolchains()` 返回的采集时间、系统信息、就绪计数和分类。探测范围涵盖 .NET、Node.js、pnpm / Corepack、Python、uv、Git、Docker、OpenSSH、OpenSSL、agy、codex、Caddy、Nginx、Go 和 Rust。已安装项可复制可执行路径，缺失项可打开 `host-packages` 或 `host-terminal`，由桌面校验目标应用权限。模块不执行安装命令。npm、pip、NuGet 的源摘要和配置路径只读展示。
 - 冷启动参数或已打开窗口收到 `{ intent: "open-service-logs", unitName?: string, search?: string }` 后，切回日志流，重置为近 1 小时、全部级别，按给定条件查询。未出现在活跃清单中的指定单元也会保留在下拉选项中。
 
@@ -38,4 +38,4 @@ corepack pnpm build
 corepack pnpm package
 ```
 
-打包生成 `host-logs-1.2.1.zip`，构建产物不随源码提交。开发服务器通过 `corepack pnpm dev` 启动，默认端口 5758，可用 `HARBOR_MODULE_PORT` 覆盖。直接打开仅启动 SDK 本地预览，默认没有宿主权限。真实数据与跨应用联动需要在提供对应能力的 Harbor 桌面中打开。
+打包生成 `host-logs-1.2.2.zip`，构建产物不随源码提交。开发服务器通过 `corepack pnpm dev` 启动，默认端口 5758，可用 `HARBOR_MODULE_PORT` 覆盖。直接打开仅启动 SDK 本地预览，默认没有宿主权限。真实数据与跨应用联动需要在提供对应能力的 Harbor 桌面中打开。

@@ -116,9 +116,26 @@ export function useLadder(client: Client) {
     state.value = next;
     last = performance.now();
   }
+  const retryAt = ref(0);
+  let retryDelay = sampleInterval;
   async function reload() {
-    const next = await api.state();
-    accept(next);
+    try {
+      const next = await api.state();
+      if (disposed) return;
+      accept(next);
+      retryAt.value = 0;
+      retryDelay = sampleInterval;
+    } catch (error) {
+      // 首次读取失败时还没有可用于增量采样的版本。只重试读取，不重放操作。
+      const status = (error as { status?: number } | null)?.status;
+      if (!state.value && (!status || status === 408 || status === 429 || status >= 500)) {
+        retryAt.value = Date.now() + retryDelay;
+        retryDelay = Math.min(retryDelay * 2, 30000);
+      } else {
+        retryAt.value = 0;
+      }
+      throw error;
+    }
   }
   function update(runtime: LadderRuntime) {
     const old = state.value;
@@ -144,7 +161,20 @@ export function useLadder(client: Client) {
   let lastPollError = "";
   async function tick() {
     clock.value = Date.now();
-    if (busy.value || fetching || disposed || !state.value) return;
+    if (busy.value || fetching || disposed) return;
+    if (!state.value) {
+      if (retryAt.value && clock.value >= retryAt.value) {
+        busy.value = true;
+        try {
+          await reload();
+        } catch {
+          // 首次失败已通过宿主提示，连续失败时仅更新重试状态。
+        } finally {
+          busy.value = false;
+        }
+      }
+      return;
+    }
     fetching = true;
     try {
       const version = state.value.version;
@@ -214,6 +244,7 @@ export function useLadder(client: Client) {
   });
   return {
     state,
+    retrying: computed(() => !!retryAt.value && !state.value),
     feedback,
     loading,
     page,

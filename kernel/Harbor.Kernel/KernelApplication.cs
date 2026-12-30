@@ -107,6 +107,13 @@ public static class KernelApplication
             sp.GetRequiredService<AppProcessSupervisor>(), sp.GetRequiredService<TelegramNotificationService>()));
         builder.Services.AddHostedService(sp => sp.GetRequiredService<CronSchedulerService>());
         builder.Services.AddSingleton<HostResourceMonitor>();
+        builder.Services.AddSingleton(sp => new HostMonitorHistoryRing(
+            sp.GetRequiredService<ILogger<HostMonitorHistoryRing>>()));
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<HostMonitorHistoryRing>());
+        builder.Services.AddSingleton(sp => new DesktopRealtimeHub(
+            sp.GetRequiredService<IHarborHostBridge>(),
+            sp.GetRequiredService<HostResourceMonitor>(),
+            sp.GetRequiredService<ILogger<DesktopRealtimeHub>>()));
         builder.Services.AddSingleton<FileOperations>();
         builder.Services.AddSingleton(ticketStore);
         builder.Services.TryAddSingleton(hostBridge);
@@ -181,6 +188,14 @@ public static class KernelApplication
             });
             var audit = app.Services.GetRequiredService<RollingAuditStore>();
             app.Lifetime.ApplicationStopped.Register(audit.Dispose);
+            var realtimeHub = app.Services.GetRequiredService<DesktopRealtimeHub>();
+            app.Lifetime.ApplicationStopped.Register(realtimeHub.Dispose);
+            var monitorHistory = app.Services.GetRequiredService<HostMonitorHistoryRing>();
+            app.Lifetime.ApplicationStopped.Register(monitorHistory.Dispose);
+            app.Services.GetRequiredService<AppProcessSupervisor>().RealtimeHub = realtimeHub;
+            app.Services.GetRequiredService<CronSchedulerService>().RealtimeHub = realtimeHub;
+            app.Services.GetRequiredService<AiCliService>().RealtimeHub = realtimeHub;
+            app.Services.GetRequiredService<KernelSdkSocketHost>().RealtimeHub = realtimeHub;
             await app.Services.GetRequiredService<LocalPublisherKeyStore>().EnsureSeededAsync(coreDb);
             await SystemPackageSeeder.EnsureSchemaAsync(coreDb);
             await app.Services.GetRequiredService<SystemPackageSeeder>().SeedAsync();

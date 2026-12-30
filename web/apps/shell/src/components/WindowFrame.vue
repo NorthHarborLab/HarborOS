@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onBeforeUnmount, reactive, ref, watch } from "vue";
-import { gsap } from "gsap";
+import {
+  animateElementFromTo,
+  clearMotionStyles,
+  finishElementMotion,
+  type MotionHandle,
+} from "@desktop/ui/motionEngine";
 import MotionTransition from "@desktop/ui/MotionTransition.vue";
 import WindowControls from "@desktop/ui/WindowControls.vue";
 import { useMotion } from "@desktop/ui/useMotion";
@@ -143,14 +148,13 @@ watch(
   },
 );
 const visualBounds = reactive({ ...props.item.bounds });
-let boundsMotion: gsap.Context | undefined;
-onMounted(() => {
-  boundsMotion = gsap.context(() => {}, windowElement.value);
-});
+let boundsAnimation: MotionHandle | undefined;
 function clearBoundsTween() {
-  boundsMotion?.revert();
-  if (windowElement.value)
-    gsap.set(windowElement.value, { clearProps: "transform,transformOrigin,willChange" });
+  boundsAnimation?.kill();
+  boundsAnimation = undefined;
+  if (windowElement.value) {
+    clearMotionStyles(windowElement.value, ["transform", "transformOrigin", "willChange"]);
+  }
 }
 watch(
   () => ({ ...props.item.bounds, maximized: props.item.maximized, snapped: props.item.snapped }),
@@ -170,34 +174,35 @@ watch(
       height > 0
     ) {
       // Animate maximize/restore/snap on the compositor layer instead of tweening layout bounds.
+      const element = windowElement.value;
+      // Finish an interrupted enter before taking ownership of transform.
+      if (element.dataset.motion === "enter") {
+        finishElementMotion(element);
+      }
+      if (!element.isConnected || windowElement.value !== element) return;
       const dx = from.x - x;
       const dy = from.y - y;
       const scaleX = Math.max(0.2, from.width / width);
       const scaleY = Math.max(0.2, from.height / height);
-      windowElement.value.style.transformOrigin = "0 0";
-      windowElement.value.style.willChange = "transform";
-      const element = windowElement.value;
-      boundsMotion?.add(() => {
-        gsap.fromTo(
-          element,
-          { x: dx, y: dy, scaleX, scaleY },
-          {
-            x: 0,
-            y: 0,
-            scaleX: 1,
-            scaleY: 1,
-            duration: 0.24,
-            ease: "power3.out",
-            overwrite: "auto",
-            onComplete: () => {
-              if (windowElement.value)
-                gsap.set(windowElement.value, {
-                  clearProps: "transform,transformOrigin,willChange",
-                });
-            },
+      element.style.transformOrigin = "0 0";
+      element.style.willChange = "transform";
+      boundsAnimation = animateElementFromTo(
+        element,
+        { x: dx, y: dy, scaleX, scaleY },
+        {
+          x: 0,
+          y: 0,
+          scaleX: 1,
+          scaleY: 1,
+          duration: 0.24,
+          ease: "power3.out",
+          overwrite: "auto",
+          clearProps: ["transform", "transformOrigin", "willChange"],
+          onComplete: () => {
+            boundsAnimation = undefined;
           },
-        );
-      });
+        },
+      );
     }
   },
 );
@@ -236,8 +241,9 @@ function start(event: PointerEvent, edge?: ResizeEdge) {
     threshold: restore ? 6 : 0,
     start(point) {
       // Finish an interrupted enter before taking ownership of transform.
-      if (element.dataset.motion === "enter")
-        for (const tween of gsap.getTweensOf(element)) tween.progress(1);
+      if (element.dataset.motion === "enter") {
+        finishElementMotion(element);
+      }
       clearBoundsTween();
       dragging.value = true;
       if (restore) {

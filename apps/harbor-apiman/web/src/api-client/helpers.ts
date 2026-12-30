@@ -41,6 +41,26 @@ const SUBPROTOCOL_TOKEN_PATTERN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$/;
 const PLACEHOLDER_SPLIT_PATTERN = /(\{\{[^{}]*\}\})/g;
 const IMAGE_MIME_PATTERN =
   /^image\/(png|jpeg|jpg|gif|webp|svg\+xml|bmp|avif|x-icon|vnd\.microsoft\.icon)$/i;
+const HTML_MIME_PATTERN = /^(text\/html|application\/xhtml\+xml)$/i;
+const HTML_SNIFF_PATTERN = /^\s*(?:<!doctype\s+html\b|<html\b|<head\b|<body\b)/i;
+const JSON_HIGHLIGHT_MAX_LENGTH = 200_000;
+const JSON_TOKEN_PATTERN =
+  /(\{\{[^{}]*\}\})|("(?:\\u[a-fA-F0-9]{4}|\\[^u]|[^\\"])*")(\s*:)?|\b(true|false)\b|\b(null)\b|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|([{}[\],:])/g;
+
+export type JsonHighlightKind =
+  | "plain"
+  | "key"
+  | "string"
+  | "number"
+  | "boolean"
+  | "null"
+  | "punctuation"
+  | "placeholder";
+
+export interface JsonHighlightToken {
+  kind: JsonHighlightKind;
+  text: string;
+}
 
 export function stripSingleLineControlChars(value: string): string {
   return value.replace(/[\0\r\n]+/g, " ");
@@ -541,6 +561,98 @@ export function formatAndValidateJson(
   }
 }
 
+export function minifyAndValidateJson(
+  raw: string,
+): { ok: true; minified: string } | { ok: false; error: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: false, error: t("JSON 内容为空") };
+  }
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    return {
+      ok: true,
+      minified: JSON.stringify(parsed),
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? t("JSON 语法无效: {0}", error.message) : t("JSON 语法无效"),
+    };
+  }
+}
+
+export function tokenizeJsonForHighlight(text: string): JsonHighlightToken[] {
+  if (!text) return [];
+  if (text.length > JSON_HIGHLIGHT_MAX_LENGTH) {
+    return [{ kind: "plain", text }];
+  }
+
+  const tokens: JsonHighlightToken[] = [];
+  const pushToken = (kind: JsonHighlightKind, value: string): void => {
+    if (!value) return;
+    const prev = tokens[tokens.length - 1];
+    if (prev && prev.kind === kind) {
+      prev.text += value;
+    } else {
+      tokens.push({ kind, text: value });
+    }
+  };
+
+  JSON_TOKEN_PATTERN.lastIndex = 0;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null = JSON_TOKEN_PATTERN.exec(text);
+
+  while (match !== null) {
+    if (match.index > lastIndex) {
+      pushToken("plain", text.slice(lastIndex, match.index));
+    }
+
+    const [
+      fullMatch,
+      placeholderMatch,
+      stringMatch,
+      colonSuffix,
+      booleanMatch,
+      nullMatch,
+      numberMatch,
+      punctMatch,
+    ] = match;
+
+    if (placeholderMatch) {
+      pushToken("placeholder", placeholderMatch);
+    } else if (stringMatch) {
+      if (colonSuffix) {
+        pushToken("key", stringMatch);
+        const ws = colonSuffix.slice(0, -1);
+        if (ws) pushToken("plain", ws);
+        pushToken("punctuation", ":");
+      } else {
+        pushToken("string", stringMatch);
+      }
+    } else if (booleanMatch) {
+      pushToken("boolean", booleanMatch);
+    } else if (nullMatch) {
+      pushToken("null", nullMatch);
+    } else if (numberMatch) {
+      pushToken("number", numberMatch);
+    } else if (punctMatch) {
+      pushToken("punctuation", punctMatch);
+    } else {
+      pushToken("plain", fullMatch);
+    }
+
+    lastIndex = JSON_TOKEN_PATTERN.lastIndex;
+    match = JSON_TOKEN_PATTERN.exec(text);
+  }
+
+  if (lastIndex < text.length) {
+    pushToken("plain", text.slice(lastIndex));
+  }
+
+  return tokens;
+}
+
 export function classifyHttpMethodTone(method: string): SemanticTone {
   switch (method.trim().toUpperCase()) {
     case "GET":
@@ -612,24 +724,97 @@ export function extractBaseMimeType(contentType: string | null | undefined): str
   return (contentType.split(";", 1)[0] ?? "").trim().toLowerCase();
 }
 
+function sniffImageMimeFromBase64(cleanBase64: string): string | null {
+  if (cleanBase64.startsWith("iVBORw0KGgo")) return "image/png";
+  if (cleanBase64.startsWith("/9j/")) return "image/jpeg";
+  if (cleanBase64.startsWith("R0lGOD")) return "image/gif";
+  if (cleanBase64.startsWith("UklGR")) return "image/webp";
+  if (cleanBase64.startsWith("Qk")) return "image/bmp";
+  if (cleanBase64.startsWith("AAABAA")) return "image/x-icon";
+  return null;
+}
+
 export function resolveImageDataUri(
   response:
-    | Pick<DesktopApiSendResult, "isBinary" | "contentType" | "bodyBase64">
+    | (Pick<DesktopApiSendResult, "isBinary" | "contentType" | "bodyBase64"> & {
+        bodyText?: string | null;
+      })
     | null
     | undefined,
 ): string | null {
-  if (!response || !response.bodyBase64) {
+  if (!response) {
     return null;
   }
   const mime = extractBaseMimeType(response.contentType);
-  if (!IMAGE_MIME_PATTERN.test(mime)) {
+
+  if (response.bodyBase64) {
+    const cleanBase64 = response.bodyBase64.trim();
+    if (!cleanBase64) {
+      return null;
+    }
+    if (IMAGE_MIME_PATTERN.test(mime)) {
+      return `data:${mime};base64,${cleanBase64}`;
+    }
+    if (!mime || mime === "application/octet-stream") {
+      const sniffed = sniffImageMimeFromBase64(cleanBase64);
+      if (sniffed) {
+        return `data:${sniffed};base64,${cleanBase64}`;
+      }
+    }
+  }
+
+  if (
+    mime === "image/svg+xml" &&
+    typeof response.bodyText === "string" &&
+    response.bodyText.trim() !== "" &&
+    response.bodyText.trim() !== "••••"
+  ) {
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(response.bodyText)}`;
+  }
+
+  return null;
+}
+
+export function resolveHtmlPreviewDocument(
+  response: Pick<DesktopApiSendResult, "isBinary" | "contentType" | "bodyText"> | null | undefined,
+): string | null {
+  if (!response || response.isBinary || typeof response.bodyText !== "string") {
     return null;
   }
-  const cleanBase64 = response.bodyBase64.trim();
-  if (!cleanBase64) {
+  const trimmed = response.bodyText.trim();
+  if (!trimmed || trimmed === "••••") {
     return null;
   }
-  return `data:${mime};base64,${cleanBase64}`;
+  const mime = extractBaseMimeType(response.contentType);
+  if (HTML_MIME_PATTERN.test(mime) || HTML_SNIFF_PATTERN.test(trimmed)) {
+    return response.bodyText;
+  }
+  return null;
+}
+
+export function isJsonResponse(
+  response: Pick<DesktopApiSendResult, "bodyText" | "contentType"> | null | undefined,
+): boolean {
+  if (!response || typeof response.bodyText !== "string") {
+    return false;
+  }
+  const trimmed = response.bodyText.trim();
+  if (!trimmed || trimmed === "••••") {
+    return false;
+  }
+  const mime = extractBaseMimeType(response.contentType);
+  if (mime.includes("json")) {
+    return true;
+  }
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    try {
+      JSON.parse(trimmed);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }
 
 export function formatResponseBody(

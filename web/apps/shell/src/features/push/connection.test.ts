@@ -260,6 +260,91 @@ describe("desktop push connection", () => {
     test.receive({ ...event("5", "orders"), eventId: "already-reconciled" });
     expect(test.changed).toHaveBeenCalledTimes(1);
   });
+  it("updates monitor subscriptions in place without reconnecting SSE and forwards transient invalidations", async () => {
+    let streamOpened:
+      | ((meta: { streamId?: string; capabilities: ReadonlySet<string> }) => void)
+      | undefined;
+    let invalidateCb:
+      | ((value: { version: 1; eventId: string; resource: string; occurredAt: string }) => void)
+      | undefined;
+    let receive: (value: DesktopPushEvent) => void = () => undefined;
+    const updateMonitorSubscription = vi.fn(async () => true);
+    const api = {
+      versions: vi.fn(async (): Promise<DesktopPushVersions> => ({
+        version: 1,
+        cursor: "0",
+        versions: [],
+        resources: [],
+      })),
+      updateMonitorSubscription,
+      events: vi.fn(
+        (
+          _cursor: string,
+          signal: AbortSignal,
+          callback: typeof receive,
+          callbacks?: {
+            streamOpened?: typeof streamOpened;
+            invalidate?: typeof invalidateCb;
+          },
+        ) => {
+          receive = callback;
+          streamOpened = callbacks?.streamOpened;
+          invalidateCb = callbacks?.invalidate;
+          return new Promise<void>((resolve) => {
+            signal.addEventListener("abort", () => resolve());
+          });
+        },
+      ),
+    };
+    const invalidated = vi.fn();
+    let header = btoa(JSON.stringify({ interval: 2000 }));
+    const connection = createDesktopPushConnection({
+      active: () => true,
+      api,
+      event: vi.fn(),
+      invalidate: invalidated,
+      state: vi.fn(),
+      reconcile: vi.fn(),
+      error: vi.fn(),
+      monitorHeader: () => header,
+    });
+    stop = () => connection.stop(true);
+    connection.start();
+    await vi.advanceTimersByTimeAsync(0);
+    streamOpened?.({
+      streamId: "stream-live-1",
+      capabilities: new Set(["monitor", "notification", "invalidation"]),
+    });
+    receive({ ...event("1"), type: "heartbeat", resource: undefined });
+    header = btoa(JSON.stringify({ interval: 1000, query: { limit: 100 } }));
+    connection.resubscribe();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(updateMonitorSubscription).toHaveBeenCalledWith(
+      "stream-live-1",
+      header,
+      expect.any(AbortSignal),
+    );
+    expect(api.events).toHaveBeenCalledTimes(1);
+    invalidateCb?.({
+      version: 1,
+      eventId: "live-1",
+      resource: "ai.usage",
+      occurredAt: "2026-12-29T00:00:00Z",
+    });
+    invalidateCb?.({
+      version: 1,
+      eventId: "live-1",
+      resource: "ai.usage",
+      occurredAt: "2026-12-29T00:00:00Z",
+    });
+    invalidateCb?.({
+      version: 1,
+      eventId: "live-2",
+      resource: "ai.usage",
+      occurredAt: "2026-12-29T00:00:02Z",
+    });
+    expect(invalidated).toHaveBeenCalledTimes(2);
+  });
 });
 describe("desktop push wire validation", () => {
   it("accepts nullable optional fields and preserves operation identity", () => {

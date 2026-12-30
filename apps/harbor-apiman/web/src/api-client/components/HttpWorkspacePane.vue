@@ -4,8 +4,10 @@ import {
   Braces,
   Check,
   Copy,
+  Globe,
   Image as ImageIcon,
   KeyRound,
+  Minimize2,
   Save,
   Send,
   Terminal,
@@ -38,8 +40,12 @@ import {
   formatResponseBody,
   formatSecretPlaceholder,
   insertPlaceholderAtCursor,
+  isJsonResponse,
+  minifyAndValidateJson,
   parseQueryParamsFromUrl,
+  resolveHtmlPreviewDocument,
   resolveImageDataUri,
+  tokenizeJsonForHighlight,
 } from "../helpers";
 import KeyValueTableEditor from "./KeyValueTableEditor.vue";
 
@@ -62,6 +68,7 @@ const emit = defineEmits<{
 
 const urlInputRef = ref<HTMLInputElement>();
 const bodyTextareaRef = ref<HTMLTextAreaElement>();
+const bodyHighlightRef = ref<HTMLPreElement>();
 const curlCopied = ref(false);
 
 const activeQueryCount = computed(
@@ -76,9 +83,29 @@ const statusMeta = computed(() => classifyHttpStatus(props.tab.response?.statusC
 
 const imageDataUri = computed(() => resolveImageDataUri(props.tab.response));
 
+const htmlPreviewDoc = computed(() => resolveHtmlPreviewDocument(props.tab.response));
+
 const prettyResponseBody = computed(() => formatResponseBody(props.tab.response, true));
 
 const rawResponseBody = computed(() => formatResponseBody(props.tab.response, false));
+
+const isJsonResp = computed(() => isJsonResponse(props.tab.response));
+
+const responseJsonTokens = computed(() =>
+  isJsonResp.value ? tokenizeJsonForHighlight(prettyResponseBody.value) : [],
+);
+
+const requestJsonTokens = computed(() =>
+  props.tab.bodyMode === "json" ? tokenizeJsonForHighlight(props.tab.bodyText) : [],
+);
+
+function syncBodyHighlightScroll(): void {
+  const textarea = bodyTextareaRef.value;
+  const highlight = bodyHighlightRef.value;
+  if (!textarea || !highlight) return;
+  highlight.scrollTop = textarea.scrollTop;
+  highlight.scrollLeft = textarea.scrollLeft;
+}
 
 function markDirtyPatch(patch: Partial<HttpWorkspaceTab>): void {
   const nextTitle =
@@ -159,6 +186,16 @@ function handleFormatJson(): void {
   if (result.ok) {
     markDirtyPatch({ bodyText: result.formatted });
     emit("notify", t("JSON 格式校验通过并已完成缩进美化"), "success");
+  } else {
+    emit("notify", result.error, "error");
+  }
+}
+
+function handleMinifyJson(): void {
+  const result = minifyAndValidateJson(props.tab.bodyText);
+  if (result.ok) {
+    markDirtyPatch({ bodyText: result.minified });
+    emit("notify", t("JSON 已压缩"), "success");
   } else {
     emit("notify", result.error, "error");
   }
@@ -364,15 +401,16 @@ async function chooseSecret(): Promise<void> {
                 </button>
               </div>
 
-              <button
-                v-if="tab.bodyMode === 'json'"
-                type="button"
-                class="button"
-                @click="handleFormatJson"
-              >
-                <Braces :size="14" />
-                <span>{{ t("一键美化与校验 JSON") }}</span>
-              </button>
+              <div v-if="tab.bodyMode === 'json'" class="ac-json-toolbar-actions">
+                <button type="button" class="button" @click="handleFormatJson">
+                  <Braces :size="14" />
+                  <span>{{ t("一键美化与校验 JSON") }}</span>
+                </button>
+                <button type="button" class="button" @click="handleMinifyJson">
+                  <Minimize2 :size="14" />
+                  <span>{{ t("压缩") }}</span>
+                </button>
+              </div>
             </div>
 
             <div v-if="tab.bodyMode === 'none'" class="ac-kv-empty">
@@ -405,16 +443,33 @@ async function chooseSecret(): Promise<void> {
                   {{ opt.label }}
                 </button>
               </div>
+              <div v-if="tab.bodyMode === 'json'" class="ac-json-editor-stack">
+                <pre
+                  ref="bodyHighlightRef"
+                  class="ac-json-highlight-layer ac-mono"
+                  aria-hidden="true"
+                ><template v-for="(tok, idx) in requestJsonTokens" :key="idx"><span :class="tok.kind === 'plain' ? undefined : `ac-json-${tok.kind}`">{{ tok.text }}</span></template>{{ tab.bodyText.endsWith("\n") ? " " : "" }}</pre>
+                <textarea
+                  ref="bodyTextareaRef"
+                  class="ac-code-textarea ac-body-textarea ac-json-editor-textarea ac-mono"
+                  spellcheck="false"
+                  :value="tab.bodyText"
+                  :placeholder="'{\n  &quot;key&quot;: &quot;value&quot;\n}'"
+                  @input="
+                    markDirtyPatch({ bodyText: ($event.target as HTMLTextAreaElement).value })
+                  "
+                  @scroll="syncBodyHighlightScroll"
+                />
+              </div>
               <textarea
+                v-else
                 ref="bodyTextareaRef"
                 class="ac-code-textarea ac-body-textarea ac-mono"
                 :value="tab.bodyText"
                 :placeholder="
-                  tab.bodyMode === 'json'
-                    ? '{\n  &quot;key&quot;: &quot;value&quot;\n}'
-                    : tab.bodyMode === 'xml'
-                      ? '<request>\n  <item>value</item>\n</request>'
-                      : t('输入原始请求文本内容…')
+                  tab.bodyMode === 'xml'
+                    ? '<request>\n  <item>value</item>\n</request>'
+                    : t('输入原始请求文本内容…')
                 "
                 @input="markDirtyPatch({ bodyText: ($event.target as HTMLTextAreaElement).value })"
               />
@@ -715,6 +770,11 @@ async function chooseSecret(): Promise<void> {
               <span v-else-if="view.value === 'preview' && imageDataUri" class="ac-count-pill">{{
                 t("图片")
               }}</span>
+              <span
+                v-else-if="view.value === 'preview' && htmlPreviewDoc"
+                class="ac-count-pill ac-mono"
+                >HTML</span
+              >
             </button>
           </nav>
 
@@ -734,7 +794,13 @@ async function chooseSecret(): Promise<void> {
                   {{ t("复制响应内容") }}
                 </button>
               </div>
-              <pre class="ac-code-pre ac-mono">{{ prettyResponseBody || t("（空响应体）") }}</pre>
+              <pre
+                v-if="isJsonResp && responseJsonTokens.length > 0"
+                class="ac-code-pre ac-mono ac-json-code"
+              ><template v-for="(tok, idx) in responseJsonTokens" :key="idx"><span :class="tok.kind === 'plain' ? undefined : `ac-json-${tok.kind}`">{{ tok.text }}</span></template></pre>
+              <pre v-else class="ac-code-pre ac-mono">{{
+                prettyResponseBody || t("（空响应体）")
+              }}</pre>
             </div>
 
             <!-- Raw View -->
@@ -771,12 +837,12 @@ async function chooseSecret(): Promise<void> {
               </table>
             </div>
 
-            <!-- Binary / Image Base64 Preview -->
+            <!-- Image / HTML / Binary Preview -->
             <div v-else-if="tab.responseViewTab === 'preview'" class="ac-binary-preview">
               <template v-if="imageDataUri">
                 <div class="ac-viewer-bar">
                   <span class="ac-muted-caption ac-mono"
-                    >{{ t("图片预览 ·") }}{{ tab.response.contentType }} ·
+                    >{{ t("图片预览 ·") }} {{ tab.response.contentType || "image" }} ·
                     {{ formatBytes(tab.response.sizeBytes) }}
                   </span>
                 </div>
@@ -784,7 +850,25 @@ async function chooseSecret(): Promise<void> {
                   <img :src="imageDataUri" :alt="t('响应二进制图片预览')" class="ac-preview-img" />
                 </div>
               </template>
-              <div v-else-if="tab.response.isBinary" class="ac-empty-card">
+              <template v-else-if="htmlPreviewDoc">
+                <div class="ac-viewer-bar">
+                  <span class="ac-muted-caption ac-mono"
+                    >{{ t("HTML 预览") }} · {{ tab.response.contentType || "text/html" }} ·
+                    {{ formatBytes(tab.response.sizeBytes) }}
+                  </span>
+                  <span class="ac-muted-caption">{{ t("安全沙箱渲染，已禁用脚本") }}</span>
+                </div>
+                <div class="ac-html-preview-stage">
+                  <iframe
+                    class="ac-html-preview-frame"
+                    sandbox=""
+                    referrerpolicy="no-referrer"
+                    :title="t('响应 HTML 页面预览')"
+                    :srcdoc="htmlPreviewDoc"
+                  />
+                </div>
+              </template>
+              <div v-else-if="tab.response.isBinary" class="ac-empty-card ac-preview-empty">
                 <ImageIcon :size="36" />
                 <strong
                   >{{ t("二进制响应负载（") }}{{ formatBytes(tab.response.sizeBytes) }}）</strong
@@ -800,10 +884,16 @@ async function chooseSecret(): Promise<void> {
                   <span>{{ t("复制 Base64 编码") }}</span>
                 </button>
               </div>
-              <div v-else class="ac-empty-card">
-                <ImageIcon :size="36" />
-                <strong>{{ t("当前响应为文本类型") }}</strong>
-                <p>{{ t("可在“格式化”或“原文”标签页查看文本内容。") }}</p>
+              <div v-else class="ac-empty-card ac-preview-empty">
+                <Globe :size="36" />
+                <strong>{{ t("当前响应不支持可视化预览") }}</strong>
+                <p>
+                  {{
+                    t(
+                      "仅支持图片（PNG/JPEG/GIF/WebP/SVG 等）与 HTML 响应预览，当前内容请在“格式化”或“原文”标签页查看。",
+                    )
+                  }}
+                </p>
               </div>
             </div>
 

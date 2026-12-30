@@ -152,6 +152,14 @@ export async function dispatchHostMonitor(
       const query = snapshotQuery(params.query);
       return query === undefined ? capability.snapshot() : capability.snapshot(query);
     }
+    case "hostMonitor.history": {
+      exact(params, ["seconds"]);
+      if (typeof capability.history !== "function") {
+        return { nowMs: Date.now(), intervalMs: 1000, capacitySeconds: 300, points: [] };
+      }
+      if (params.seconds === undefined) return capability.history();
+      return capability.history(integer(params.seconds, 10, 300));
+    }
     case "hostMonitor.processDetail":
       exact(params, ["pid"]);
       return capability.processDetail(processId(params.pid));

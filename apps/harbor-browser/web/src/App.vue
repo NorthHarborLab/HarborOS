@@ -20,6 +20,7 @@ import {
 } from "@harbor/desktop-sdk";
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { createBrowserApi } from "./api";
+import { buildViewportStreamMessage } from "./viewportProtocol";
 import BrowserViewportCanvas from "./components/BrowserViewportCanvas.vue";
 import { createBrowserEnumDictionaries, t } from "./i18n";
 import {
@@ -68,7 +69,12 @@ const runtimeAvailable = ref(true);
 const browserBinary = ref<string | null>(null);
 const xvfbAvailable = ref(true);
 
+const workspace = ref<HTMLElement>();
+const tabStrip = ref<HTMLElement>();
 const activeSessionId = ref("");
+const personalProfiles = computed(() =>
+  profiles.value.filter((profile) => profile.kind === "authenticated"),
+);
 const omniboxInput = ref("");
 const downloadsSessionId = ref("");
 const downloadsSnapshot = ref<BrowserDownloadsSnapshot>({
@@ -85,6 +91,7 @@ const pasteText = ref("");
 
 const createProfileModalOpen = ref(false);
 const createProfileBusy = ref(false);
+let initialProfileKind: BrowserProfileKind = "anonymous";
 const profileDraft = reactive<{
   name: string;
   kind: BrowserProfileKind;
@@ -175,6 +182,40 @@ const activeUrlSecurity = computed(() =>
   ),
 );
 
+const securitySummary = computed(() => {
+  const labels = {
+    https: t("secHttps"),
+    http: t("secHttp"),
+    "lan-authorized": t("secLanAuthorized"),
+    "anonymous-vault": t("secAnonymousVault"),
+    "authenticated-vault": t("secAuthenticatedVault"),
+  };
+  const { badge, vaultBadge } = activeUrlSecurity.value;
+  return [...new Set([labels[badge], labels[vaultBadge]])].join(" · ");
+});
+
+const takeoverLabel = computed(() =>
+  activeSession.value?.takeoverActive ? t("takeoverReleaseBtn") : t("takeoverEnableBtn"),
+);
+
+watch(
+  [() => activeSession.value?.activeTabId, tabStrip],
+  () => {
+    tabStrip.value
+      ?.querySelector(".is-active")
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  },
+  { flush: "post" },
+);
+
+function scrollTabs(event: WheelEvent): void {
+  const strip = tabStrip.value;
+  if (strip && !event.ctrlKey && !event.deltaX && strip.scrollWidth > strip.clientWidth) {
+    event.preventDefault();
+    strip.scrollLeft += event.deltaY;
+  }
+}
+
 const activeBookmarkMatch = computed<BrowserBookmark | null>(() => {
   const currentUrl = activeSession.value?.currentUrl;
   if (!currentUrl || currentUrl === "about:blank") {
@@ -182,6 +223,21 @@ const activeBookmarkMatch = computed<BrowserBookmark | null>(() => {
   }
   return bookmarks.value.find((item) => item.url === currentUrl) ?? null;
 });
+
+const compactActions = computed(() => [
+  {
+    icon: "lucide:copy",
+    label: t("copyUrl"),
+    run: () => activeSession.value && copyUrlToHostClipboard(activeSession.value.currentUrl),
+  },
+  {
+    icon: "lucide:star",
+    label: activeBookmarkMatch.value ? t("toggleBookmarkRemove") : t("toggleBookmarkAdd"),
+    run: toggleCurrentPageBookmark,
+  },
+  { icon: "lucide:clipboard-paste", label: t("explicitPasteBtn"), run: openExplicitPasteModal },
+  { icon: "lucide:upload", label: t("uploadFileBtn"), run: triggerGrantedFileUpload },
+]);
 
 const filteredBookmarks = computed<BrowserBookmark[]>(() => {
   const needle = bookmarkQuery.value.trim().toLowerCase();
@@ -220,7 +276,6 @@ function upsertSession(updated: BrowserSession): void {
   }
   if (!activeSessionId.value || activeSessionId.value === enriched.id) {
     activeSessionId.value = enriched.id;
-    omniboxInput.value = enriched.currentUrl === "about:blank" ? "" : enriched.currentUrl;
   }
   if (!downloadsSessionId.value) {
     downloadsSessionId.value = enriched.id;
@@ -309,6 +364,15 @@ async function ensureAnonymousProfile(): Promise<BrowserProfile> {
   return created;
 }
 
+function initialViewport() {
+  const area = workspace.value;
+  if (!area?.clientWidth || !area.clientHeight) {
+    return {};
+  }
+  const { width, height } = buildViewportStreamMessage(area.clientWidth, area.clientHeight);
+  return { viewportWidth: width, viewportHeight: height };
+}
+
 async function quickLaunchAnonymousSession(initialUrl?: string): Promise<void> {
   await appLoading.withLoading(async () => {
     try {
@@ -316,8 +380,7 @@ async function quickLaunchAnonymousSession(initialUrl?: string): Promise<void> {
       const created = await api.launchSession({
         profileId: anonProfile.id,
         ...(initialUrl ? { initialUrl } : {}),
-        viewportWidth: 1280,
-        viewportHeight: 720,
+        ...initialViewport(),
       });
       upsertSession(created);
       activeSessionId.value = created.id;
@@ -342,8 +405,7 @@ async function launchProfileSession(profile: BrowserProfile, initialUrl?: string
       const created = await api.launchSession({
         profileId: profile.id,
         ...(initialUrl ? { initialUrl } : {}),
-        viewportWidth: 1280,
-        viewportHeight: 720,
+        ...initialViewport(),
       });
       upsertSession(created);
       activeSessionId.value = created.id;
@@ -588,13 +650,14 @@ async function toggleCurrentPageBookmark(): Promise<void> {
 // Profiles CRUD
 function resetProfileDraft(): void {
   profileDraft.name = "";
-  profileDraft.kind = "anonymous";
+  profileDraft.kind = initialProfileKind;
   profileDraft.useProxy = false;
   profileDraft.upstreamProxyUrl = "";
   profileDraft.autoLaunch = true;
 }
 
-function openCreateProfileModal(): void {
+function openCreateProfileModal(kind: BrowserProfileKind = "anonymous"): void {
+  initialProfileKind = kind;
   resetProfileDraft();
   createProfileModalOpen.value = true;
 }
@@ -856,14 +919,20 @@ const stopCommandListener = client.on("command-executed", (payload: unknown) => 
   }
 });
 
-watch(activeSession, (session) => {
-  if (session) {
-    omniboxInput.value = session.currentUrl === "about:blank" ? "" : session.currentUrl;
-    if (!downloadsSessionId.value) {
-      downloadsSessionId.value = session.id;
+// Title, activity and takeover updates must not overwrite an address being edited.
+watch(
+  [
+    () => activeSession.value?.id,
+    () => activeSession.value?.activeTabId,
+    () => activeSession.value?.currentUrl,
+  ],
+  ([id, , url]) => {
+    omniboxInput.value = !url || url === "about:blank" ? "" : url;
+    if (id && !downloadsSessionId.value) {
+      downloadsSessionId.value = id;
     }
-  }
-});
+  },
+);
 
 watch([activeSection, downloadsSessionId], ([section, sid]) => {
   if (section === "downloads" && sid) {
@@ -924,13 +993,14 @@ onBeforeUnmount(() => {
     persistence-key="harbor-browser:sidebar"
   >
     <template #toolbar>
-      <!-- 1. Live Browser Context Toolbar (40-44px Edge Tab Strip & Privacy Curtain Pill) -->
-      <div v-if="activeSection === 'live'" class="context-row">
+      <!-- The live view uses the SDK toolbar for both tabs and navigation. -->
+      <div v-if="activeSection === 'live'" class="context-row live-toolbar">
         <div class="context-row__grow">
           <select
             v-if="sessions.length > 0"
             v-model="activeSessionId"
             class="session-picker"
+            :title="activeSession?.profileName"
             :aria-label="t('toolbarSessionLabel')"
           >
             <option v-for="sess in sessions" :key="sess.id" :value="sess.id">
@@ -938,7 +1008,14 @@ onBeforeUnmount(() => {
             </option>
           </select>
 
-          <div v-if="activeSession" class="tab-strip" role="tablist" :aria-label="t('tabListAria')">
+          <div
+            v-if="activeSession"
+            ref="tabStrip"
+            class="tab-strip"
+            @wheel="scrollTabs"
+            role="tablist"
+            :aria-label="t('tabListAria')"
+          >
             <div
               v-for="tab in activeSession.tabs"
               :key="tab.id"
@@ -968,21 +1045,181 @@ onBeforeUnmount(() => {
                 <AppIcon name="lucide:x" :size="14" />
               </button>
             </div>
+          </div>
+          <button
+            v-if="activeSession"
+            type="button"
+            class="icon-btn"
+            :aria-label="t('newTab')"
+            :title="t('newTab')"
+            @click="runToolbarAction('new-tab')"
+          >
+            <AppIcon name="lucide:plus" :size="16" />
+          </button>
+        </div>
+
+        <template v-if="activeSession">
+          <div class="omnibox-nav-group">
             <button
               type="button"
               class="icon-btn"
-              :aria-label="t('newTab')"
-              :title="t('newTab')"
-              @click="runToolbarAction('new-tab')"
+              :disabled="!activeSession.canGoBack"
+              :aria-label="t('navBack')"
+              :title="t('navBack')"
+              @click="runToolbarAction('back')"
             >
-              <AppIcon name="lucide:plus" :size="16" />
+              <AppIcon name="lucide:arrow-left" :size="16" />
+            </button>
+            <button
+              type="button"
+              class="icon-btn"
+              :disabled="!activeSession.canGoForward"
+              :aria-label="t('navForward')"
+              :title="t('navForward')"
+              @click="runToolbarAction('forward')"
+            >
+              <AppIcon name="lucide:arrow-right" :size="16" />
+            </button>
+            <button
+              type="button"
+              class="icon-btn"
+              :aria-label="t('navReload')"
+              :title="t('navReload')"
+              @click="runToolbarAction('reload')"
+            >
+              <AppIcon name="lucide:rotate-cw" :size="16" />
             </button>
           </div>
-        </div>
+
+          <form class="omnibox-form" @submit.prevent="submitOmnibox">
+            <span
+              class="compact-security"
+              role="img"
+              :title="securitySummary"
+              :aria-label="securitySummary"
+              :data-security="activeUrlSecurity.badge"
+            >
+              <AppIcon
+                :name="
+                  activeUrlSecurity.badge === 'https'
+                    ? 'lucide:lock'
+                    : activeUrlSecurity.badge === 'http'
+                      ? 'lucide:triangle-alert'
+                      : 'lucide:shield'
+                "
+                :size="14"
+              />
+            </span>
+            <div class="omnibox-badges">
+              <EnumTag
+                :dictionaries="enumDictionaries"
+                dictionary="browser.security"
+                :value="activeUrlSecurity.badge"
+                :unavailable-label="t('enumUnavailable')"
+              />
+              <EnumTag
+                v-if="activeUrlSecurity.badge !== activeUrlSecurity.vaultBadge"
+                :dictionaries="enumDictionaries"
+                dictionary="browser.security"
+                :value="activeUrlSecurity.vaultBadge"
+                :unavailable-label="t('enumUnavailable')"
+              />
+            </div>
+
+            <input
+              v-model="omniboxInput"
+              type="text"
+              class="omnibox-input"
+              :placeholder="t('urlPlaceholder')"
+              :aria-label="t('urlInputAria')"
+              autocomplete="off"
+              spellcheck="false"
+            />
+
+            <div class="omnibox-inline-actions">
+              <button
+                type="button"
+                class="omnibox-inline-btn"
+                :aria-label="t('copyUrl')"
+                :title="t('copyUrl')"
+                @click="copyUrlToHostClipboard(activeSession.currentUrl)"
+              >
+                <AppIcon name="lucide:copy" :size="14" />
+              </button>
+              <button
+                type="button"
+                class="omnibox-inline-btn"
+                :class="{ 'is-bookmarked': Boolean(activeBookmarkMatch) }"
+                :aria-label="
+                  activeBookmarkMatch ? t('toggleBookmarkRemove') : t('toggleBookmarkAdd')
+                "
+                :title="activeBookmarkMatch ? t('toggleBookmarkRemove') : t('toggleBookmarkAdd')"
+                @click="toggleCurrentPageBookmark"
+              >
+                <AppIcon name="lucide:star" :size="14" />
+              </button>
+            </div>
+          </form>
+
+          <button
+            type="button"
+            class="icon-btn more-tools"
+            popovertarget="browser-tools"
+            :aria-label="t('moreTools')"
+            :title="t('moreTools')"
+          >
+            <AppIcon name="lucide:ellipsis" :size="16" />
+          </button>
+          <div
+            id="browser-tools"
+            class="toolbar-popover"
+            popover="auto"
+            role="group"
+            :aria-label="t('moreTools')"
+          >
+            <button
+              v-for="action in compactActions"
+              :key="action.icon"
+              class="button"
+              type="button"
+              popovertarget="browser-tools"
+              popovertargetaction="hide"
+              @click="action.run()"
+            >
+              <AppIcon :name="action.icon" :size="15" />
+              {{ action.label }}
+            </button>
+          </div>
+
+          <div class="omnibox-tools">
+            <button
+              type="button"
+              class="button compact"
+              :title="t('explicitPasteBtn')"
+              :aria-label="t('explicitPasteBtn')"
+              @click="openExplicitPasteModal"
+            >
+              <AppIcon name="lucide:clipboard-paste" :size="14" />
+              <span>{{ t("explicitPasteBtn") }}</span>
+            </button>
+            <button
+              type="button"
+              class="button compact"
+              :title="t('uploadFileBtn')"
+              :aria-label="t('uploadFileBtn')"
+              @click="triggerGrantedFileUpload"
+            >
+              <AppIcon name="lucide:upload" :size="14" />
+              <span>{{ t("uploadFileBtn") }}</span>
+            </button>
+          </div>
+        </template>
 
         <div class="context-row__right">
-          <div v-if="activeSession" class="cobrowse-cluster">
+          <div v-if="activeSession" class="cobrowse-cluster" :data-mode="activeCoBrowseMode">
             <EnumTag
+              v-if="!activeSession.takeoverActive"
+              class="cobrowse-status"
               :dictionaries="enumDictionaries"
               dictionary="browser.cobrowse"
               :value="activeCoBrowseMode"
@@ -990,7 +1227,10 @@ onBeforeUnmount(() => {
             />
             <button
               type="button"
-              class="button compact"
+              class="button compact takeover-button"
+              :title="takeoverLabel"
+              :aria-label="takeoverLabel"
+              :aria-pressed="activeSession.takeoverActive"
               :class="activeSession.takeoverActive ? 'warning-soft' : 'primary'"
               @click="toggleHumanTakeover(false)"
             >
@@ -998,11 +1238,9 @@ onBeforeUnmount(() => {
                 :name="activeSession.takeoverActive ? 'lucide:bot' : 'lucide:shield-alert'"
                 :size="14"
               />
-              <span>
-                {{
-                  activeSession.takeoverActive ? t("takeoverReleaseBtn") : t("takeoverEnableBtn")
-                }}
-              </span>
+              <span>{{
+                activeSession.takeoverActive ? t("handBackShort") : t("takeOverShort")
+              }}</span>
             </button>
             <button
               type="button"
@@ -1029,7 +1267,7 @@ onBeforeUnmount(() => {
       <!-- 2. Profiles & Proxy Context Toolbar -->
       <div v-else-if="activeSection === 'profiles'" class="context-row">
         <div class="context-row__grow">
-          <button type="button" class="button primary" @click="openCreateProfileModal">
+          <button type="button" class="button primary" @click="openCreateProfileModal()">
             <AppIcon name="lucide:plus" :size="14" />
             <span>{{ t("createProfileBtn") }}</span>
           </button>
@@ -1139,105 +1377,8 @@ onBeforeUnmount(() => {
 
     <AppPageTransition :page-key="activeSection" direction="vertical">
       <!-- SECTION 1: Live Browser -->
-      <div v-if="activeSection === 'live'" class="live-workspace">
+      <div v-if="activeSection === 'live'" ref="workspace" class="live-workspace">
         <template v-if="activeSession">
-          <div class="browser-omnibox-bar">
-            <div class="omnibox-nav-group">
-              <button
-                type="button"
-                class="icon-btn"
-                :disabled="!activeSession.canGoBack"
-                :aria-label="t('navBack')"
-                :title="t('navBack')"
-                @click="runToolbarAction('back')"
-              >
-                <AppIcon name="lucide:arrow-left" :size="16" />
-              </button>
-              <button
-                type="button"
-                class="icon-btn"
-                :disabled="!activeSession.canGoForward"
-                :aria-label="t('navForward')"
-                :title="t('navForward')"
-                @click="runToolbarAction('forward')"
-              >
-                <AppIcon name="lucide:arrow-right" :size="16" />
-              </button>
-              <button
-                type="button"
-                class="icon-btn"
-                :aria-label="t('navReload')"
-                :title="t('navReload')"
-                @click="runToolbarAction('reload')"
-              >
-                <AppIcon name="lucide:rotate-cw" :size="16" />
-              </button>
-            </div>
-
-            <form class="omnibox-form" @submit.prevent="submitOmnibox">
-              <div class="omnibox-badges">
-                <EnumTag
-                  :dictionaries="enumDictionaries"
-                  dictionary="browser.security"
-                  :value="activeUrlSecurity.badge"
-                  :unavailable-label="t('enumUnavailable')"
-                />
-                <EnumTag
-                  v-if="activeUrlSecurity.badge !== activeUrlSecurity.vaultBadge"
-                  :dictionaries="enumDictionaries"
-                  dictionary="browser.security"
-                  :value="activeUrlSecurity.vaultBadge"
-                  :unavailable-label="t('enumUnavailable')"
-                />
-              </div>
-
-              <input
-                v-model="omniboxInput"
-                type="text"
-                class="omnibox-input"
-                :placeholder="t('urlPlaceholder')"
-                :aria-label="t('urlInputAria')"
-                autocomplete="off"
-                spellcheck="false"
-              />
-
-              <div class="omnibox-inline-actions">
-                <button
-                  type="button"
-                  class="omnibox-inline-btn"
-                  :aria-label="t('copyUrl')"
-                  :title="t('copyUrl')"
-                  @click="copyUrlToHostClipboard(activeSession.currentUrl)"
-                >
-                  <AppIcon name="lucide:copy" :size="14" />
-                </button>
-                <button
-                  type="button"
-                  class="omnibox-inline-btn"
-                  :class="{ 'is-bookmarked': Boolean(activeBookmarkMatch) }"
-                  :aria-label="
-                    activeBookmarkMatch ? t('toggleBookmarkRemove') : t('toggleBookmarkAdd')
-                  "
-                  :title="activeBookmarkMatch ? t('toggleBookmarkRemove') : t('toggleBookmarkAdd')"
-                  @click="toggleCurrentPageBookmark"
-                >
-                  <AppIcon name="lucide:star" :size="14" />
-                </button>
-              </div>
-            </form>
-
-            <div class="omnibox-tools">
-              <button type="button" class="button compact" @click="openExplicitPasteModal">
-                <AppIcon name="lucide:clipboard-paste" :size="14" />
-                <span>{{ t("explicitPasteBtn") }}</span>
-              </button>
-              <button type="button" class="button compact" @click="triggerGrantedFileUpload">
-                <AppIcon name="lucide:upload" :size="14" />
-                <span>{{ t("uploadFileBtn") }}</span>
-              </button>
-            </div>
-          </div>
-
           <BrowserViewportCanvas
             :session="activeSession"
             :create-stream-ticket="api.createSessionStreamTicket"
@@ -1253,7 +1394,25 @@ onBeforeUnmount(() => {
           :title="t('noSessionEmptyTitle')"
           :description="t('noSessionEmptyDesc')"
         >
-          <button type="button" class="button primary" @click="quickLaunchAnonymousSession()">
+          <button
+            v-if="personalProfiles.length === 0"
+            type="button"
+            class="button primary"
+            @click="openCreateProfileModal('authenticated')"
+          >
+            <AppIcon name="lucide:lock-keyhole" :size="14" />
+            <span>{{ t("createPersonal") }}</span>
+          </button>
+          <button
+            v-else-if="personalProfiles.length === 1"
+            type="button"
+            class="button primary"
+            @click="launchProfileSession(personalProfiles[0]!)"
+          >
+            <AppIcon name="lucide:lock-keyhole" :size="14" />
+            <span>{{ t("resumePersonal", { name: personalProfiles[0]!.name }) }}</span>
+          </button>
+          <button type="button" class="button" @click="quickLaunchAnonymousSession()">
             <AppIcon name="lucide:zap" :size="14" />
             <span>{{ t("quickLaunchAnonymous") }}</span>
           </button>
@@ -1265,7 +1424,7 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- SECTION 2: Profiles & Proxy -->
-      <div v-else-if="activeSection === 'profiles'" class="section-page">
+      <div v-else-if="activeSection === 'profiles'" ref="workspace" class="section-page">
         <div class="security-cards-grid">
           <article class="security-card">
             <div class="security-card__top">
@@ -1309,7 +1468,9 @@ onBeforeUnmount(() => {
               </thead>
               <tbody>
                 <tr v-for="profile in profiles" :key="profile.id">
-                  <td class="cell-strong">{{ profile.name }}</td>
+                  <td class="cell-strong">
+                    {{ profile.name }}<br /><code>{{ profile.id }}</code>
+                  </td>
                   <td>
                     <EnumTag
                       :dictionaries="enumDictionaries"
@@ -1367,7 +1528,7 @@ onBeforeUnmount(() => {
           :title="t('profilesEmptyTitle')"
           :description="t('profilesEmptyDesc')"
         >
-          <button type="button" class="button primary" @click="openCreateProfileModal">
+          <button type="button" class="button primary" @click="openCreateProfileModal()">
             <AppIcon name="lucide:plus" :size="14" />
             <span>{{ t("createProfileBtn") }}</span>
           </button>
@@ -1375,7 +1536,7 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- SECTION 3: Quarantined Downloads -->
-      <div v-else-if="activeSection === 'downloads'" class="section-page">
+      <div v-else-if="activeSection === 'downloads'" ref="workspace" class="section-page">
         <article class="security-card">
           <div class="security-card__top">
             <h2 class="security-card__title">{{ t("navDownloads") }}</h2>
@@ -1456,7 +1617,7 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- SECTION 4: Intranet Access Grants -->
-      <div v-else-if="activeSection === 'intranet'" class="section-page">
+      <div v-else-if="activeSection === 'intranet'" ref="workspace" class="section-page">
         <article class="security-card">
           <div class="security-card__top">
             <h2 class="security-card__title">{{ t("intranetBaselineTitle") }}</h2>
@@ -1534,7 +1695,7 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- SECTION 5: Bookmarks -->
-      <div v-else class="section-page">
+      <div v-else ref="workspace" class="section-page">
         <div v-if="filteredBookmarks.length > 0" class="data-card">
           <div class="table-scroll">
             <table class="fluent-table">

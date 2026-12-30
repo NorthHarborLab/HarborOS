@@ -1,6 +1,5 @@
 using System.Net.WebSockets;
 using System.Text.Json;
-using System.Threading.Channels;
 using Harbor.AppSdk;
 
 namespace Harbor.Browser.Server;
@@ -23,13 +22,17 @@ internal sealed partial class BrowserSessionManager
         /// <summary>
         /// 有界消息队列, 慢速接收端不会无限积压截图
         /// </summary>
-        private readonly Channel<(WebSocketMessageType Type, byte[] Data)> _output =
-            Channel.CreateBounded<(WebSocketMessageType, byte[])>(new BoundedChannelOptions(16) { SingleReader = true });
+        private readonly ViewportOutput _output = new();
 
         /// <summary>
         /// 发送循环完成后可安全释放网络连接
         /// </summary>
         public Task Completion { get; }
+
+        /// <summary>
+        /// 当前观看者的可选视频通道, 仅通过本连接协商
+        /// </summary>
+        public VideoRelay Video { get; }
 
         /// <summary>
         /// 创建观看者并启动唯一写入循环
@@ -39,21 +42,18 @@ internal sealed partial class BrowserSessionManager
         public Viewer(WebSocket socket, CancellationToken ct)
         {
             _socket = socket;
+            Video = new VideoRelay(Post);
             Completion = SendAsync(ct);
         }
 
         /// <summary>
-        /// 将状态或图像按顺序写入队列, 控制帧无法入队时断开失速连接
+        /// 按顺序写入状态并替换队尾旧画面, 无法入队时断开失速连接
         /// </summary>
         /// <param name="type">文本或二进制消息类型</param>
         /// <param name="data">不再变更的消息内容</param>
         public void Post(WebSocketMessageType type, byte[] data)
         {
-            if (type == WebSocketMessageType.Binary && _output.Reader.Count >= 2)
-            {
-                return;
-            }
-            if (!_output.Writer.TryWrite((type, data)))
+            if (!_output.TryPost(type, data))
             {
                 _socket.Abort();
             }
@@ -65,8 +65,8 @@ internal sealed partial class BrowserSessionManager
         /// <returns>发送循环终止任务</returns>
         public Task FinishAsync()
         {
-            _output.Writer.TryComplete();
-            return Completion;
+            _output.Complete();
+            return Task.WhenAll(Completion, Video.CloseAsync());
         }
 
         /// <summary>
@@ -78,7 +78,7 @@ internal sealed partial class BrowserSessionManager
         {
             try
             {
-                await foreach (var message in _output.Reader.ReadAllAsync(ct))
+                await foreach (var message in _output.ReadAllAsync(ct))
                 {
                     if (_socket.State != WebSocketState.Open)
                     {
@@ -244,7 +244,10 @@ internal sealed partial class BrowserSessionManager
                 _frame = frame;
                 foreach (var viewer in _viewers)
                 {
-                    viewer.Post(WebSocketMessageType.Binary, frame);
+                    if (!viewer.Video.Push(frame, Cdp is CdpPipeClient { IsMotion: true }))
+                    {
+                        viewer.Post(WebSocketMessageType.Binary, frame);
+                    }
                 }
             }
         }
@@ -426,6 +429,27 @@ internal sealed partial class BrowserSessionManager
     /// <returns>输入循环结束任务</returns>
     private static async Task ReceiveAsync(Session session, WebSocket socket, Viewer viewer, CancellationToken ct)
     {
+        var input = new ViewportInput(msg => RunAsync(session, s => HandleInputAsync(s, msg, ct), ct));
+        try
+        {
+            await ReadMessagesAsync(input, socket, viewer, ct);
+        }
+        finally
+        {
+            await input.Completion;
+        }
+    }
+
+    /// <summary>
+    /// 保留分片边界和消息大小限制, 按连接顺序接收并提交输入
+    /// </summary>
+    /// <param name="input">本连接专属输入调度器</param>
+    /// <param name="socket">同屏连接</param>
+    /// <param name="viewer">错误消息接收端</param>
+    /// <param name="ct">连接断开信号</param>
+    /// <returns>消息读取循环结束任务</returns>
+    private static async Task ReadMessagesAsync(ViewportInput input, WebSocket socket, Viewer viewer, CancellationToken ct)
+    {
         var buffer = new byte[64 * 1024];
         while (socket.State == WebSocketState.Open)
         {
@@ -450,7 +474,16 @@ internal sealed partial class BrowserSessionManager
             {
                 var msg = JsonSerializer.Deserialize(buffer.AsSpan(0, size), BrowserJsonContext.Default.BrowserWsClientMessageDto)
                     ?? throw new JsonException();
-                await RunAsync(session, s => HandleInputAsync(s, msg, ct), ct);
+                if (msg.Type is "rtc-start" or "rtc-answer" or "rtc-ready" or "rtc-stop")
+                {
+                    viewer.Video.Signal(msg);
+                    continue;
+                }
+                if (msg.Type == "viewport")
+                {
+                    viewer.Video.Signal(msg);
+                }
+                await input.SubmitAsync(msg);
             }
             catch (JsonException)
             {

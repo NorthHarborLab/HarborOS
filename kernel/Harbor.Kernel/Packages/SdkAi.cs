@@ -45,14 +45,20 @@ public sealed partial class KernelSdkSocketHost
     }
 
     /// <summary>
-    /// 构造上游消息数组, 保留工具调用标识并按策略夹紧 max_tokens
+    /// 构造上游消息数组, 保留工具调用标识并按策略夹紧最大输出令牌字段
     /// </summary>
     /// <param name="model">调用模型</param>
     /// <param name="input">请求内容</param>
     /// <param name="streaming">是否启用流式输出</param>
     /// <param name="policyMaxOutputTokens">可选预算策略允许的最大输出 Token 上限</param>
+    /// <param name="maxOutputTokenParam">上游模型接受的最大输出参数字段名 (默认 max_tokens, 兼容 max_completion_tokens)</param>
     /// <returns>上游模型请求 JSON 对象</returns>
-    internal static JsonObject ChatBody(string model, HarborSdkAiChatRequest input, bool streaming, int? policyMaxOutputTokens = null)
+    internal static JsonObject ChatBody(
+        string model,
+        HarborSdkAiChatRequest input,
+        bool streaming,
+        int? policyMaxOutputTokens = null,
+        string maxOutputTokenParam = "max_tokens")
     {
         var messages = new JsonArray();
         if (!string.IsNullOrWhiteSpace(input.SystemPrompt))
@@ -93,7 +99,10 @@ public sealed partial class KernelSdkSocketHost
         var clampedMaxTokens = ClampMaxTokens(input.MaxTokens, policyMaxOutputTokens);
         if (clampedMaxTokens.HasValue)
         {
-            body["max_tokens"] = clampedMaxTokens.Value;
+            var tokenKey = string.Equals(maxOutputTokenParam, "max_completion_tokens", StringComparison.Ordinal)
+                ? "max_completion_tokens"
+                : "max_tokens";
+            body[tokenKey] = clampedMaxTokens.Value;
         }
         if (input.Tools is { Count: > 0 })
         {
@@ -106,6 +115,36 @@ public sealed partial class KernelSdkSocketHost
             }).ToArray());
         }
         return body;
+    }
+
+    /// <summary>
+    /// 从模型元数据 JSON 中解析上游最大输出令牌参数名
+    /// </summary>
+    /// <param name="metadataJson">模型扩展元数据 JSON 文本</param>
+    /// <returns>max_completion_tokens 或默认 max_tokens</returns>
+    internal static string ResolveMaxOutputTokenParam(string? metadataJson)
+    {
+        if (string.IsNullOrWhiteSpace(metadataJson))
+        {
+            return "max_tokens";
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(metadataJson);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                doc.RootElement.TryGetProperty("maxOutputTokenParameter", out var prop) &&
+                prop.ValueKind == JsonValueKind.String &&
+                string.Equals(prop.GetString(), "max_completion_tokens", StringComparison.Ordinal))
+            {
+                return "max_completion_tokens";
+            }
+        }
+        catch (JsonException)
+        {
+        }
+
+        return "max_tokens";
     }
 
     /// <summary>
@@ -445,9 +484,10 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="model">调用模型</param>
     /// <param name="input">请求内容</param>
     /// <param name="streaming">是否启用流式输出</param>
-    /// <param name="ct">取消令牌</param>
-    /// <returns>处理结果</returns>
     /// <param name="gate">本次预占</param>
+    /// <param name="ct">取消令牌</param>
+    /// <param name="maxOutputTokenParam">上游输出令牌上限字段名</param>
+    /// <returns>处理结果</returns>
     private async Task<(string, UpstreamUsage, IReadOnlyList<HarborSdkAiToolCall>?, string?, bool)> CompleteAsync(
         HttpContext ctx,
         string url,
@@ -456,9 +496,15 @@ public sealed partial class KernelSdkSocketHost
         HarborSdkAiChatRequest input,
         bool streaming,
         AiBudgetGateResult gate,
-        CancellationToken ct)
+        CancellationToken ct,
+        string maxOutputTokenParam = "max_tokens")
     {
-        using var response = await ModelRequest(url.TrimEnd('/') + "/chat/completions", keyRef, ChatBody(model, input, streaming, gate.MaxOutputTokens), gate, ct);
+        using var response = await ModelRequest(
+            url.TrimEnd('/') + "/chat/completions",
+            keyRef,
+            ChatBody(model, input, streaming, gate.MaxOutputTokens, maxOutputTokenParam),
+            gate,
+            ct);
         response.EnsureSuccessStatusCode();
         var events = response.Content.Headers.ContentType?.MediaType == "text/event-stream";
         var stream = await response.Content.ReadAsStreamAsync(ct);

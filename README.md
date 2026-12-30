@@ -37,7 +37,7 @@
 | 维度 | 核心能力 |
 | --- | --- |
 | **极轻 Native AOT 微内核** | `harbor-kernel` + `harbor-host-agent` 由 `.NET 11` Native AOT 编译为 Linux 原生程序。内核使用 5 类本地 SQLite（WAL）库，部署时随附 `libe_sqlite3.so`。 |
-| **真操作系统级桌面体验** | Vue 3 + Pinia + GSAP 合成层动效；支持深浅双模、自定义强调色与壁纸、多窗口吸附/置顶/最小化、`Ctrl+K` 全局命令面板、桌面小组件、鼠标前进/后退侧键导航（桌面防退出）与中英双语免刷新热切换。 |
+| **真操作系统级桌面体验** | Vue 3 + Pinia + 内置零依赖合成层动效引擎；支持深浅双模、自定义强调色与壁纸、多窗口吸附/置顶/最小化、`Ctrl+K` 全局命令面板、桌面小组件、鼠标前进/后退侧键导航（桌面防退出）与中英双语免刷新热切换。 |
 | **`.hpkg` 全栈软件生态** | 所有系统工具与第三方应用均以 ECDSA P-256 / SHA-256 签名 `.hpkg` 形式分发；支持 APT 系统依赖自动预检补齐、能力声明审批、桌面小组件与文件关联注册；后端经 Unix 域套接字通信，由清单指定按需唤醒或常驻。 |
 | **三源物理隔离 · IP 直连友好** | `:81`（Shell 与受控 API）、`:82`（跨源只读应用沙箱，自动剥离 Cookie/Authorization）、`:83`（60 秒单次加密票据本地开发预览代理）；三源按请求 `Host` 动态派生，非安全上下文需要兼容降级。 |
 | **宿主机原生身份与安全** | 直接对接 Linux PAM 账号体系，支持 TOTP 双因素认证、可选硬件 **TPM 2.0** 密钥保护、Sudo 短时提权、30 秒防失联防火墙回滚、按月滚动审计库与分级外部通知（Webhook / SMTP / Telegram）。 |
@@ -80,14 +80,16 @@
 
 ## 内置套件与官方 `.hpkg` 生态
 
-### 1. 九款官方独立应用（`.hpkg`）
+### 1. 十一款官方独立应用（`.hpkg`）
 
 可从软件中心按需安装。每个应用的清单列出所需权限、系统依赖和后端生命周期。
 
 | 应用 | 核心功能 |
 | --- | --- |
+| **[Harbor Mind](apps/harbor-mind/README.md)** | 硅基共生主脑中枢（一期）：集成硅基星冕多模态工作台与桌面空间悬浮语音文字舱，支持文字与全双工语音对话、Soma 四层硅基神经物理门控、API/CLI 洁净室/离线三档脑核、透明记忆水晶墙与桌面窗口空间编排 |
 | **Harbor Code** | 独立全栈代码工作台：Monaco 多标签编辑、共享工作区文件锁、全文检索、LSP/语言支持与 Git 集成 |
 | **Harbor Agent** | AI 编程工作台：对接系统 AI 路由与 CLI 工具，在共享工作区审阅 Diff 变更、管理 Git 与交互终端 |
+| **Harbor Board** | 个人白板与任务画布：多工作空间、双向状态绑定泳道（拖拽自动流转状态）、任务图片附件、开始/截止/提醒时间管理、依赖连线、桌面小组件与受控 MCP 任务服务 |
 | **Harbor Docker** | 容器与 Compose 管理：容器/镜像/网络/数据卷全生命周期控制、实时日志流与交互式 Exec 终端 |
 | **[Harbor DB](apps/harbor-db/README.md)** | 多引擎数据库开发工作台（2.1.0）：管理 SQLite、PostgreSQL、MySQL 与 Redis，采用分区活动栏与文件夹树形资源管理器、后端连接池与大表秒开、可视化设计器、单元格原地直编 SQL 提交、词条式 22 类组合筛选与表头直接排序、PG 大小写敏感智能补全与 EXPLAIN、结构/数据同步、7 格式流式导入导出、个人密钥双模录入及键值编辑 |
 | **Harbor ApiMan** | 接口调试工作台：集合与环境变量管理，支持 HTTP、SSE 与 WebSocket 调试及 `.http` 导入导出 |
@@ -183,7 +185,7 @@ sudo bash deploy/kiosk-optional/install-debian-kiosk.sh wayland
 | `sdk/` | 面向 `.hpkg` 全栈软件的 `Harbor.AppSdk` 与 ECDSA P-256 / SHA-256 签名打包工具 `Harbor.Packager` |
 | `web/` | Vue 3 桌面 Shell（`apps/shell`）、共享 UI/协议/存储包（`packages/*`）及前端自动化测试 |
 | `apps/system/` | 22 项内置系统 `.hpkg` 软件包源码与打包脚本 |
-| `apps/harbor-*/` | 九款独立应用的源码、清单、依赖锁文件与构建脚本 |
+| `apps/harbor-*/` | 十款独立应用的源码、清单、依赖锁文件与构建脚本 |
 | `deploy/` | `systemd` 后台服务单元与可选 `kiosk-optional/` 开机桌面安装脚本 |
 | `tests/` | 内核、SQLite 迁移、密码学、三源网关与 `.hpkg` 运行时自动化测试 |
 | `docs/` | [文档索引](docs/README.md)、[工程手册](docs/engineering.md) 与 [前端 UI 设计规范](docs/ui-design-system.md) |
@@ -200,7 +202,7 @@ sudo bash deploy/kiosk-optional/install-debian-kiosk.sh wayland
 - **[AGENTS.md](AGENTS.md)** — AI 代理阅读顺序与协作规范
 - **[docs/engineering.md](docs/engineering.md)** — 工程开发、`.hpkg`/SDK 锁文件、安全防线与生产部署手册
 - **[软件中心 JSON 包源](docs/software-repositories.md)** — 发布带图标与安装包地址的签名索引，支持按账号选版、分片续传、更新审批及离线镜像
-- **[docs/ui-design-system.md](docs/ui-design-system.md)** — 前端 UI 视觉与交互设计规范（Windows 11 Fluent Design / 双模 Token / GSAP 动效）
+- **[docs/ui-design-system.md](docs/ui-design-system.md)** — 前端 UI 视觉与交互设计规范（Windows 11 Fluent Design / 双模 Token / 零依赖合成层动效）
 
 ---
 

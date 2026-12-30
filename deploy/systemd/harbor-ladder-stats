@@ -17,9 +17,10 @@ from zoneinfo import ZoneInfo
 WINDOW_MS = 60 * 60 * 1000
 MAX_POINTS = 3601
 MAX_SAFE = (1 << 53) - 1
+USAGE_LIMIT = 4 * 1024 * 1024
 
 
-def clash_counters(path="/run/harbor-ladder/control.sock"):
+def clash_snapshot(path="/run/harbor-ladder/control.sock"):
     """Clash-compatible adapter. Each read follows the current socket after core swaps."""
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
         client.settimeout(2)
@@ -41,7 +42,33 @@ def clash_counters(path="/run/harbor-ladder/control.sock"):
     down, up = payload["downloadTotal"], payload["uploadTotal"]
     if not all(type(value) is int and 0 <= value < 2**63 for value in (down, up)):
         raise ValueError("invalid counter")
-    return {"generation": f"{boot}:{pid}:{started}", "download": down, "upload": up}
+    connections = []
+    raw_connections = payload.get("connections")
+    if isinstance(raw_connections, list):
+        for item in raw_connections[:16384]:
+            if not isinstance(item, dict):
+                continue
+            cid = item.get("id")
+            c_down, c_up = item.get("download"), item.get("upload")
+            if not (isinstance(cid, str) and 0 < len(cid) <= 128
+                    and type(c_down) is int and 0 <= c_down <= MAX_SAFE
+                    and type(c_up) is int and 0 <= c_up <= MAX_SAFE):
+                continue
+            chains = item.get("chains")
+            first = chains[0] if isinstance(chains, list) and chains else ""
+            outbound = first if (isinstance(first, str) and 0 < len(first) <= 128
+                                 and all(ord(ch) >= 32 for ch in first)) else ""
+            meta = item.get("metadata")
+            raw_app = (meta.get("processPath") or meta.get("process") or "") if isinstance(meta, dict) else ""
+            app_key = raw_app if (isinstance(raw_app, str) and len(raw_app) <= 512
+                                  and all(ord(ch) >= 32 for ch in raw_app)) else ""
+            connections.append((cid, outbound, app_key, c_down, c_up))
+    return {"generation": f"{boot}:{pid}:{started}", "download": down, "upload": up}, connections
+
+
+def clash_counters(path="/run/harbor-ladder/control.sock"):
+    """Return host cumulative counters without retaining connection records."""
+    return clash_snapshot(path)[0]
 
 
 def accumulate(previous, reading, now, zone):
@@ -213,6 +240,194 @@ class RateHistory:
                 pass
 
 
+def _valid_counter_map(entries, allow_empty_key):
+    if not isinstance(entries, dict):
+        return None
+    cleaned = {}
+    for key, pair in entries.items():
+        if not (isinstance(key, str) and (allow_empty_key or len(key) > 0)
+                and len(key) <= 512 and all(ord(ch) >= 32 for ch in key)
+                and isinstance(pair, dict)):
+            return None
+        down, up = pair.get("download"), pair.get("upload")
+        if not (type(down) is int and 0 <= down <= MAX_SAFE
+                and type(up) is int and 0 <= up <= MAX_SAFE):
+            return None
+        cleaned[key] = {"download": down, "upload": up}
+    return cleaned
+
+
+def restore_usage(live, checkpoint):
+    """Restore monotonic per-node and per-application cumulative counters without pruning."""
+    for path in (live, checkpoint):
+        try:
+            state = read_json(path, USAGE_LIMIT)
+            if not isinstance(state, dict):
+                continue
+            updated = state.get("updated")
+            if not (type(updated) is int and 0 < updated <= MAX_SAFE):
+                continue
+            nodes = _valid_counter_map(state.get("nodes"), allow_empty_key=False)
+            apps = _valid_counter_map(state.get("apps"), allow_empty_key=True)
+            if nodes is None or apps is None:
+                continue
+            return {"updated": updated, "nodes": nodes, "apps": apps}
+        except (OSError, ValueError, TypeError, KeyError, RecursionError):
+            continue
+    return None
+
+
+def restore_active(live, checkpoint):
+    """Restore per-connection offsets so collector restarts never double-count active sockets."""
+    for path in (live, checkpoint):
+        try:
+            state = read_json(path, USAGE_LIMIT)
+            if not isinstance(state, dict):
+                continue
+            gen = state.get("generation")
+            raw_seen = state.get("seen")
+            if not (isinstance(gen, str) and 0 < len(gen) <= 128 and isinstance(raw_seen, dict)):
+                continue
+            seen = {}
+            for cid, pair in raw_seen.items():
+                if not (isinstance(cid, str) and 0 < len(cid) <= 128
+                        and isinstance(pair, list) and len(pair) == 2
+                        and all(type(v) is int and 0 <= v <= MAX_SAFE for v in pair)):
+                    break
+                seen[cid] = (pair[0], pair[1])
+            else:
+                return gen, seen
+        except (OSError, ValueError, TypeError, KeyError, RecursionError):
+            continue
+    return None, None
+
+
+class UsageLedger:
+    """Persist cumulative per-node and per-application bytes forever without auto-clearing."""
+
+    def __init__(self, live, checkpoint, last_generation=None):
+        self.live = live
+        self.checkpoint = checkpoint
+        self.live_active = live.with_name("active.json")
+        self.disk_active = checkpoint.with_name("active.json")
+        restored = restore_usage(live, checkpoint)
+        self.has_prior_usage = restored is not None
+        self.updated = restored["updated"] if restored else 0
+        self.nodes = restored["nodes"] if restored else {}
+        self.apps = restored["apps"] if restored else {}
+        active_gen, active_seen = restore_active(self.live_active, self.disk_active)
+        self.generation = active_gen or last_generation
+        self.seen = active_seen if active_seen is not None else {}
+        self.has_baseline = active_seen is not None
+        self.dirty = restored is not None and not live.exists()
+        self.pending = False
+        self.deadline = None
+
+    def _add(self, table, key, down, up):
+        entry = table.get(key)
+        if entry is None:
+            table[key] = {"download": min(MAX_SAFE, down), "upload": min(MAX_SAFE, up)}
+        elif down or up:
+            entry["download"] = min(MAX_SAFE, entry["download"] + down)
+            entry["upload"] = min(MAX_SAFE, entry["upload"] + up)
+
+    def record(self, reading, connections, now, monotonic_ms):
+        if reading is not None and connections is not None and 0 < now <= MAX_SAFE:
+            gen = reading["generation"]
+            next_seen = {}
+            changed = False
+            if not self.has_prior_usage and self.generation is None:
+                # Initial install: seed cumulative counters from existing active connections once.
+                for cid, outbound, app_key, down, up in connections:
+                    next_seen[cid] = (down, up)
+                    if outbound:
+                        self._add(self.nodes, outbound, down, up)
+                    self._add(self.apps, app_key, down, up)
+                changed = True
+            elif gen != self.generation:
+                # New proxy core process: all connection byte counters started from zero.
+                for cid, outbound, app_key, down, up in connections:
+                    next_seen[cid] = (down, up)
+                    if outbound:
+                        self._add(self.nodes, outbound, down, up)
+                    self._add(self.apps, app_key, down, up)
+                changed = True
+            elif not self.has_baseline:
+                # Unclean collector crash within the same core process: baseline existing sockets first.
+                for cid, _, _, down, up in connections:
+                    next_seen[cid] = (down, up)
+                changed = self.updated == 0
+            else:
+                for cid, outbound, app_key, down, up in connections:
+                    prev = self.seen.get(cid)
+                    if prev is None:
+                        d_down, d_up = down, up
+                    else:
+                        d_down = down - prev[0] if down >= prev[0] else down
+                        d_up = up - prev[1] if up >= prev[1] else up
+                    next_seen[cid] = (down, up)
+                    if outbound and (d_down or d_up or outbound not in self.nodes):
+                        self._add(self.nodes, outbound, d_down, d_up)
+                        changed = True
+                    if d_down or d_up or app_key not in self.apps:
+                        self._add(self.apps, app_key, d_down, d_up)
+                        changed = True
+
+            gen_changed = gen != self.generation
+            seen_changed = next_seen != self.seen or not self.has_baseline
+            self.generation = gen
+            self.seen = next_seen
+            self.has_baseline = True
+            self.has_prior_usage = True
+            if changed or self.updated == 0:
+                self.updated = now
+                self.dirty = True
+                self.pending = True
+            if seen_changed or gen_changed:
+                try:
+                    publish(self.live_active, {
+                        "generation": self.generation,
+                        "seen": {k: [v[0], v[1]] for k, v in self.seen.items()},
+                    }, False)
+                except OSError:
+                    pass
+            if gen_changed:
+                self.pending = True
+                self.deadline = monotonic_ms
+
+        if self.dirty and self.updated > 0:
+            try:
+                publish(self.live, {
+                    "updated": self.updated,
+                    "nodes": self.nodes,
+                    "apps": self.apps,
+                }, False)
+                self.dirty = False
+            except OSError:
+                pass
+        if self.deadline is None or monotonic_ms >= self.deadline:
+            self.save()
+            self.deadline = monotonic_ms + 30_000
+
+    def save(self):
+        if not self.pending or self.updated <= 0:
+            return
+        try:
+            publish(self.checkpoint, {
+                "updated": self.updated,
+                "nodes": self.nodes,
+                "apps": self.apps,
+            }, True)
+            if self.generation:
+                publish(self.disk_active, {
+                    "generation": self.generation,
+                    "seen": {k: [v[0], v[1]] for k, v in self.seen.items()},
+                }, True)
+            self.pending = False
+        except OSError:
+            pass
+
+
 def main():
     zone = ZoneInfo(os.environ.get("LADDER_STATS_ZONE", "Asia/Shanghai"))
     live = Path(os.environ["RUNTIME_DIRECTORY"]) / "totals.json"
@@ -220,6 +435,11 @@ def main():
     # RuntimeDirectoryPreserve=restart leaves the latest sample available after a service crash.
     state = restore_totals(live, checkpoint)
     history = RateHistory(live.with_name("rates.json"), checkpoint.with_name("rates.json"))
+    usage = UsageLedger(
+        live.with_name("usage.json"),
+        checkpoint.with_name("usage.json"),
+        state["reading"]["generation"] if state else None,
+    )
     last_tail = None
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
@@ -227,13 +447,19 @@ def main():
     deadline = 0
     while True:
         before = time.monotonic()
+        connections = None
         try:
-            reading = clash_counters()
+            if clash_counters is _DEFAULT_CLASH_COUNTERS:
+                reading, connections = clash_snapshot()
+            else:
+                reading = clash_counters()
         except (OSError, ValueError, TypeError, KeyError, http.client.HTTPException):
             # Keep the last good baseline until the core is back.
             reading = None
         now = time.time_ns() // 1_000_000
-        tail = history.record(reading, now, time.monotonic_ns() // 1_000_000)
+        monotonic_ms = time.monotonic_ns() // 1_000_000
+        tail = history.record(reading, now, monotonic_ms)
+        usage.record(reading, connections, now, monotonic_ms)
         current = accumulate(state, reading, now, zone)
         if current and (current != state or tail != last_tail or not live.exists()):
             publish(live, {**current, "rates": tail}, False)
@@ -245,9 +471,13 @@ def main():
         state = current
         if stop.wait(max(0.1, 1 - (time.monotonic() - before))):
             history.save()
+            usage.save()
             if state:
                 publish(checkpoint, state, True)
             return
+
+
+_DEFAULT_CLASH_COUNTERS = clash_counters
 
 
 if __name__ == "__main__":

@@ -1,12 +1,12 @@
 # HarborOS 桌面模块 SDK（`@harbor/desktop-sdk`）
 
-当前基线版本为 **`1.2.0`**。现行架构契约、版本兼容矩阵与决策见 [SDK 契约](../../../docs/sdk.md)、[软件包生命周期（`.hpkg` + `manifest.json`）](../../../docs/packaging.md)、[前端规范](../../../docs/frontend.md)、[UI 视觉设计规范](../../../docs/ui-design-system.md) 与 [ADR 0036](../../../docs/adr/0036-sdk-layout-motion-and-ecosystem-v2.md)。
+当前基线版本为 **`1.2.1`**。现行架构契约、版本兼容矩阵与决策见 [SDK 契约](../../../docs/sdk.md)、[软件包生命周期（`.hpkg` + `manifest.json`）](../../../docs/packaging.md)、[前端规范](../../../docs/frontend.md)、[UI 视觉设计规范](../../../docs/ui-design-system.md)、[ADR 0036](../../../docs/adr/0036-sdk-layout-motion-and-ecosystem-v2.md) 与 [ADR 0039](../../../docs/adr/0039-zero-dependency-motion-engine.md)。
 
-`@harbor/desktop-sdk` 是 `HarborOS Desktop` 宿主外壳（`:81`）与所有 `.hpkg` 软件包前端（`:82` 只读静态沙箱 / `:83` 本地预览代理）之间的唯一版本化契约边界。正式应用在各自 `web/vendor/harbor-desktop-sdk-1.2.0.tgz` 固定归档，通过 `pnpm-lock.yaml` 锁定依赖，并配合项目根目录 `manifest.json` 与 `harbor-packager` 构建签名生成 `.hpkg` 安装包（历史 `desktop-package` CLI 与 `manifest.mjs` 仅保留作独立前端工具链向后兼容，新软件包统一使用 `.hpkg` + `manifest.json` 规范）。
+`@harbor/desktop-sdk` 是 `HarborOS Desktop` 宿主外壳（`:81`）与所有 `.hpkg` 软件包前端（`:82` 只读静态沙箱 / `:83` 本地预览代理）之间的唯一版本化契约边界。正式应用在各自 `web/vendor/harbor-desktop-sdk-1.2.1.tgz` 固定归档（既有 `1.2.0` 历史归档严格保持字节不可变），通过 `pnpm-lock.yaml` 锁定依赖，并配合项目根目录 `manifest.json` 与 `harbor-packager` 构建签名生成 `.hpkg` 安装包（历史 `desktop-package` CLI 与 `manifest.mjs` 仅保留作独立前端工具链向后兼容，新软件包统一使用 `.hpkg` + `manifest.json` 规范）。
 
 ---
 
-## 1. 快速开始与生命周期门面（`1.2.0`）
+## 1. 快速开始与生命周期门面（`1.2.1`）
 
 推荐独立应用优先使用 `useHarborDesktop` + `createAppClient` + `useAppFeedback`：
 
@@ -88,7 +88,7 @@ async function refresh() {
 - **`AppSplitPaneLayout`**：主从双栏列表-详情布局（`collapseBreakpoint` 默认 `600px` 窄窗自动折叠为单列切换视图）。
 - **`AppSinglePageLayout` + `AppContextBar`**：单页紧凑工作台与 `#left` / `#center` / `#right` 上下文工具栏。
 - **`useAppLayout`**：无头布局控制器，支持专业工作台按同一套 CSS Token 自由搭建。
-- **`AppPageTransition`**：基于唯一动画引擎 `gsap` 与 `prefersReducedMotion()` 的合成层页面切换过渡（`direction?: "vertical" | "horizontal" | "fade"`，离场 `100ms power2.in`、入场 `180ms power3.out`，总时长 `<= 220ms`，快速切换可立即中断并自动 `clearProps`）。
+- **`AppPageTransition`**：基于内置零依赖合成层动效引擎（`@desktop/ui/motionEngine`，`1.2.1` 起移除 `gsap` 依赖）与 `prefersReducedMotion()` 的页面切换过渡（`direction?: "vertical" | "horizontal" | "fade"`，离场 `100ms power2.in`、入场 `180ms power3.out`，总时长 `<= 220ms`，快速切换可立即中断并自动 `clearProps`）。
 - **`useAppLoading` + `AppLoadingOverlay` + `AppLoadingState`**：支持并发引用计数与默认 `100ms` 防闪烁延迟的加载控制器与双模无障碍加载组件。
 - **合规原子组件**：`SquareSwitch`（`18×18px` 方形开关同行左对齐）、`SearchBox`（外层唯一边框与 `:focus-within` 复合搜索框）、`EmptyState`、`AppIcon`、`FormModal`、`EnumTag`、`CopyButton`、`MotionTransition`、`DatePicker`、`DateRangePicker`、`TimeZoneSelect`、`CronExpressionInput`、`BucketPickerModal` 与 `@harbor/desktop-sdk/ui/grid`（`useVbenVxeGrid`）。
 
@@ -126,4 +126,4 @@ node scripts/build-sdk.mjs
 pnpm test:sdk
 ```
 
-构建产物位于 `web/.artifacts/sdk/harbor-desktop-sdk-1.2.0.tgz`（正式跨层导出统一执行仓库根目录 `bash scripts/sdk/export-sdk-artifacts.sh` 写入 `.artifacts/sdk/npm/`，同名同版本归档严格不可变）。
+构建产物位于 `web/.artifacts/sdk/harbor-desktop-sdk-1.2.1.tgz`（正式跨层导出统一执行仓库根目录 `bash scripts/sdk/export-sdk-artifacts.sh` 写入 `.artifacts/sdk/npm/`，同名同版本归档严格不可变，保留既有 `1.2.0` 归档）。

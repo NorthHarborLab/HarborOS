@@ -1,5 +1,11 @@
-import { gsap } from "gsap";
 import { onScopeDispose, ref } from "vue";
+import {
+  animateElementFromTo,
+  clearMotionStyles,
+  type MotionHandle,
+  type MotionToOptions,
+  type MotionValues,
+} from "./motionEngine";
 
 export type MotionPreset = "panel" | "window" | "dialog" | "toast" | "drawer";
 interface MotionOffset {
@@ -28,22 +34,22 @@ export function prefersReducedMotion(): boolean {
   return Boolean(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 }
 
-/** Scope all tweens to their component and finish transitions when reduced motion is enabled. */
+/** Scope all motions to their component and finish transitions when reduced motion is enabled. */
 export function useMotion() {
   const media =
     typeof window !== "undefined" && typeof window.matchMedia === "function"
       ? window.matchMedia("(prefers-reduced-motion: reduce)")
       : undefined;
   const reduced = ref(prefersReducedMotion());
-  const active = new Map<HTMLElement, gsap.core.Tween>();
+  const active = new Map<HTMLElement, MotionHandle>();
   let disposed = false;
   function clear(element: HTMLElement) {
-    gsap.set(element, { clearProps: "transform,opacity,willChange" });
+    clearMotionStyles(element, ["transform", "opacity", "willChange"]);
     element.style.pointerEvents = "";
     delete element.dataset.motion;
   }
   function stop(element: Element) {
-    if (!(element instanceof HTMLElement)) return;
+    if (typeof HTMLElement === "undefined" || !(element instanceof HTMLElement)) return;
     active.get(element)?.kill();
     active.delete(element);
     clear(element);
@@ -54,7 +60,7 @@ export function useMotion() {
     done: () => void,
     preset: MotionPreset = "panel",
   ) {
-    if (disposed || !(element instanceof HTMLElement)) {
+    if (disposed || typeof HTMLElement === "undefined" || !(element instanceof HTMLElement)) {
       done();
       return;
     }
@@ -65,8 +71,8 @@ export function useMotion() {
     }
     const offset = offsets[preset];
     const leaveMultiplier = offset.leaveMultiplier ?? 0.6;
-    const fromVars: gsap.TweenVars = { opacity: showing ? 0 : 1 };
-    const toVars: gsap.TweenVars = {
+    const fromVars: MotionValues = { opacity: showing ? 0 : 1 };
+    const toVars: MotionToOptions = {
       opacity: showing ? 1 : 0,
       duration: showing ? 0.24 : (offset.leaveDuration ?? 0.16),
       ease: showing ? "power3.out" : "power2.in",
@@ -92,19 +98,21 @@ export function useMotion() {
     element.dataset.motion = showing ? "enter" : "leave";
     element.style.willChange = "transform, opacity";
     if (!showing) element.style.pointerEvents = "none";
-    const tween = gsap.fromTo(element, fromVars, toVars);
-    active.set(element, tween);
+    const handle = animateElementFromTo(element, fromVars, toVars);
+    if (handle.active) {
+      active.set(element, handle);
+    }
   }
   function change() {
     reduced.value = prefersReducedMotion();
-    if (reduced.value) for (const tween of [...active.values()]) tween.progress(1);
+    if (reduced.value) for (const handle of [...active.values()]) handle.finish();
   }
   media?.addEventListener("change", change);
   onScopeDispose(() => {
     disposed = true;
     media?.removeEventListener("change", change);
-    // Vue removes leaving Teleport nodes in done(); killing their tween strands the nodes.
-    for (const tween of [...active.values()]) tween.progress(1);
+    // Vue removes leaving Teleport nodes in done(); killing their motion strands the nodes.
+    for (const handle of [...active.values()]) handle.finish();
     active.clear();
   });
   return {

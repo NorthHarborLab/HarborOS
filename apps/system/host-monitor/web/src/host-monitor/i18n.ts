@@ -748,6 +748,10 @@ export const hostMonitorMessages = {
     "zh-CN": "当前速度",
     "en-US": "Current speed",
   },
+  cpuTemperature: {
+    "zh-CN": "CPU 温度",
+    "en-US": "CPU temperature",
+  },
   uptimeLabel: {
     "zh-CN": "正常运行时间 (天:时:分:秒)",
     "en-US": "Uptime (D:HH:MM:SS)",
@@ -1024,6 +1028,30 @@ export const hostMonitorMessages = {
   chartAxis60s: {
     "zh-CN": "60 秒",
     "en-US": "60s",
+  },
+  chartTimeNow: {
+    "zh-CN": "现在",
+    "en-US": "Now",
+  },
+  chartTimeSecondsAgo: {
+    "zh-CN": "{sec} 秒前",
+    "en-US": "{sec}s ago",
+  },
+  diskReadSeries: {
+    "zh-CN": "读取",
+    "en-US": "Read",
+  },
+  diskWriteSeries: {
+    "zh-CN": "写入",
+    "en-US": "Write",
+  },
+  netRxSeries: {
+    "zh-CN": "接收",
+    "en-US": "Rx",
+  },
+  netTxSeries: {
+    "zh-CN": "发送",
+    "en-US": "Tx",
   },
   // Widget
   widgetWaiting: {

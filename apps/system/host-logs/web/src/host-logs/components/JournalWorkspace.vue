@@ -155,8 +155,12 @@ defineExpose({
       <span v-if="filters.search" class="applied">{{
         t("searchApplied", { search: filters.search })
       }}</span>
-      <span class="tracking" :class="{ running: live }">{{
-        live ? t("liveTrackingActive") : t("manualRefreshMode")
+      <span class="tracking" :class="{ running: live && !queryError }">{{
+        live && queryError
+          ? t("trackingRetry")
+          : live
+            ? t("liveTrackingActive")
+            : t("manualRefreshMode")
       }}</span>
     </footer>
   </section>

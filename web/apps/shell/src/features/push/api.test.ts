@@ -193,4 +193,126 @@ describe("desktopPushApi (HarborOS)", () => {
     await promise;
     expect(vi.getTimerCount()).toBe(0);
   });
+  it.each([1000, 2000, 5000])(
+    "falls back to sampling every %i ms when event headers stay pending past the handshake grace window",
+    async (interval) => {
+      vi.useFakeTimers();
+      const monitor = vi.fn();
+      const controller = new AbortController();
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL) => {
+          if (String(input).includes("/events/stream")) {
+            return new Promise<Response>((_, reject) => {
+              controller.signal.addEventListener("abort", () => reject(new Error("aborted")));
+            });
+          }
+          return Response.json({ cpu: { loadAvg1: 1 }, sampledAtUtc: new Date().toISOString() });
+        }),
+      );
+      const events = desktopPushApi.events("123", controller.signal, vi.fn(), {
+        notificationCursor: "",
+        notification: vi.fn(),
+        monitor,
+        monitorHeader: btoa(JSON.stringify({ interval, query: { limit: 80 } })),
+      });
+      await vi.advanceTimersByTimeAsync(750);
+      expect(monitor).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ kind: "snapshot" }),
+      );
+      await vi.advanceTimersByTimeAsync(interval * 2);
+      expect(monitor).toHaveBeenCalledTimes(3);
+      controller.abort();
+      await events;
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
+  it("skips HTTP monitor polling when SSE advertises native monitor capability and dispatches monitor + invalidate frames", async () => {
+    const sample = {
+      sampledAtUtc: "2026-12-29T00:00:00Z",
+      hostAgentConnected: true,
+      cpu: {
+        modelName: "Test CPU",
+        architecture: "x86_64",
+        physicalCores: 4,
+        logicalProcessors: 8,
+        utilizationPercent: 12.5,
+        currentMhz: 3200,
+        loadAvg1: 0.4,
+        loadAvg5: 0.3,
+        loadAvg15: 0.2,
+        uptimeSeconds: 1000,
+        processCount: 120,
+        runningCount: 2,
+        threadCount: 300,
+        contextSwitchesPerSec: 100,
+        interruptsPerSec: 50,
+        cores: [{ index: 0, utilizationPercent: 12.5, mhz: 3200 }],
+      },
+      memory: {
+        totalBytes: 1024,
+        usedBytes: 512,
+        availableBytes: 512,
+        freeBytes: 256,
+        buffersBytes: 64,
+        cachedBytes: 192,
+        sharedBytes: 0,
+        utilizationPercent: 50,
+        swapTotalBytes: 0,
+        swapUsedBytes: 0,
+        swapFreeBytes: 0,
+      },
+      disks: [],
+      networks: [],
+    };
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        calls.push(url);
+        return new Response(
+          createSseStream([
+            `event: monitor\ndata: ${JSON.stringify({ kind: "summary", sample })}\n\n`,
+            `event: invalidate\ndata: ${JSON.stringify({ version: 1, eventId: "live-1", resource: "ai.usage", occurredAt: "2026-12-29T00:00:01Z" })}\n\n`,
+          ]),
+          {
+            status: 200,
+            headers: {
+              "Content-Type": "text/event-stream; charset=utf-8",
+              "X-Harbor-Stream-Id": "stream-abc",
+              "X-Harbor-Stream-Capabilities": "monitor,notification,invalidation",
+            },
+          },
+        );
+      }),
+    );
+    const monitor = vi.fn();
+    const invalidate = vi.fn();
+    const streamOpened = vi.fn();
+    await desktopPushApi.events("0", new AbortController().signal, vi.fn(), {
+      notificationCursor: "",
+      notification: vi.fn(),
+      monitor,
+      invalidate,
+      streamOpened,
+      monitorHeader: btoa(JSON.stringify({ interval: 2000 })),
+    });
+    expect(calls.some((url) => url.includes("/monitor/snapshot"))).toBe(false);
+    expect(streamOpened).toHaveBeenCalledWith({
+      streamId: "stream-abc",
+      capabilities: new Set(["monitor", "notification", "invalidation"]),
+    });
+    expect(monitor).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "summary",
+        sample: expect.objectContaining({
+          cpu: expect.objectContaining({ loadAvg1m: 0.4 }),
+        }),
+      }),
+    );
+    expect(invalidate).toHaveBeenCalledWith(
+      expect.objectContaining({ eventId: "live-1", resource: "ai.usage" }),
+    );
+  });
 });

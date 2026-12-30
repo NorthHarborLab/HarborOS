@@ -528,3 +528,42 @@ it("computes codex-usage-compass time-budget coverage, 6-band tones, and reset c
     coverageText: "20.0%",
   });
 });
+
+it("surfaces backend warning text when CLI quota windows are empty due to fetch failure", () => {
+  const withWarning = resolveActiveCliEngineGauge({
+    engine: "agy",
+    displayName: "Antigravity CLI",
+    enabled: true,
+    available: true,
+    version: "1.6.5",
+    accountType: "antigravity",
+    loginRequired: false,
+    quotas: [],
+    capturedAt: "2026-12-29T22:41:00Z",
+    fromCache: false,
+    warnings: ["Error: Eligibility check failed: not available in your location"],
+  });
+  expect(withWarning.resetSummaryLine).toBe("获取失败");
+  expect(withWarning.caption).toBe(
+    "Error: Eligibility check failed: not available in your location",
+  );
+  expect(withWarning.compassTone).toBe("orange");
+  expect(withWarning.tone).toBe("warning");
+
+  const withoutWarning = resolveActiveCliEngineGauge({
+    engine: "codex",
+    displayName: "Codex App Server",
+    enabled: true,
+    available: true,
+    version: "0.180.0",
+    accountType: "pro",
+    loginRequired: false,
+    quotas: [],
+    capturedAt: "2026-12-29T22:41:00Z",
+    fromCache: false,
+    warnings: [],
+  });
+  expect(withoutWarning.resetSummaryLine).toBe("未就绪");
+  expect(withoutWarning.caption).toBe("未上报限额窗口");
+  expect(withoutWarning.compassTone).toBe("neutral");
+});

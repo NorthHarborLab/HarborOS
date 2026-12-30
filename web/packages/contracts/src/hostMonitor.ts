@@ -208,8 +208,44 @@ export interface DesktopHostToggleStartupResult {
   ok: boolean;
 }
 
+export interface DesktopHostMonitorHistoryPoint {
+  atMs: number;
+  cpuPercent: number;
+  cpuCores: number[];
+  memoryPercent: number;
+  memoryUsedBytes: number;
+  disks: {
+    name: string;
+    readBytesPerSec: number;
+    writeBytesPerSec: number;
+    activePercent: number;
+  }[];
+  networks: {
+    name: string;
+    rxBytesPerSec: number;
+    txBytesPerSec: number;
+  }[];
+  temperatures: {
+    id: string;
+    celsius: number;
+  }[];
+  gpus: {
+    id: string;
+    utilizationPercent: number | null;
+    temperatureCelsius: number | null;
+  }[];
+}
+
+export interface DesktopHostMonitorHistory {
+  nowMs: number;
+  intervalMs: number;
+  capacitySeconds: number;
+  points: DesktopHostMonitorHistoryPoint[];
+}
+
 export interface DesktopHostMonitor {
   snapshot(query?: DesktopHostMonitorSnapshotQuery): Promise<DesktopHostMonitorSnapshot>;
+  history?(seconds?: number): Promise<DesktopHostMonitorHistory>;
   processDetail(pid: number): Promise<DesktopHostProcessDetail>;
   terminateProcess(
     pid: number,

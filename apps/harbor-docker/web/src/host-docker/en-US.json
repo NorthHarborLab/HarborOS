@@ -1,5 +1,7 @@
 {
   "已纳管 {0}，未执行部署。": "Imported {0} without deploying it.",
+  "更新失败，显示上次结果": "Update failed, showing last reading",
+  "重试": "Retry",
   "无法连接": "Connection failed",
   "连接中…": "Connecting…",
   "Docker 未就绪": "Docker unavailable",

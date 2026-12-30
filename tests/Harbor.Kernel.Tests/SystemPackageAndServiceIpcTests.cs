@@ -93,8 +93,9 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncDisposable
             Path.Combine(sysPkgDir, "host-monitor-1.2.1.hpkg"),
             BuildFrontendHpkg("host-monitor", "资源监控", "1.2.1", """["host.monitor/read"]""", untrustedPriv, untrustedPub, "Untrusted"));
 
-        Assert.Equal(22, SystemPackageWhitelist.AllowedIds.Count);
+        Assert.Equal(23, SystemPackageWhitelist.AllowedIds.Count);
         Assert.True(SystemPackageWhitelist.IsSystemPackage("harbor-store"));
+        Assert.True(SystemPackageWhitelist.IsSystemPackage("host-network"));
         Assert.False(SystemPackageWhitelist.IsSystemPackage("evil-app"));
 
         await StartKernelAsync(dataDir, sysPkgDir);
@@ -174,7 +175,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncDisposable
     }
 
     /// <summary>
-    /// 验证全部 22 项真实 apps/system 清单播种后 /api/desktop/catalog 返回项完全符合桌面目录校验契约
+    /// 验证全部 23 项真实 apps/system 清单播种后 /api/desktop/catalog 返回项完全符合桌面目录校验契约
     /// </summary>
     /// <returns>异步测试任务</returns>
     [Fact]
@@ -198,6 +199,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncDisposable
             "local-files",
             "object-storage",
             "host-terminal",
+            "host-network",
             "host-gateway",
             "host-backup",
         };
@@ -206,7 +208,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncDisposable
             .Where(d => File.Exists(Path.Combine(d, "manifest.json")))
             .OrderBy(static d => d, StringComparer.Ordinal)
             .ToArray();
-        Assert.Equal(22, manifestDirs.Length);
+        Assert.Equal(23, manifestDirs.Length);
 
         foreach (var dir in manifestDirs)
         {
@@ -236,7 +238,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncDisposable
         await StartKernelAsync(dataDir, sysPkgDir);
         var catalog = await SendJsonAsync("desktop/catalog?locale=zh-CN");
         var items = catalog.GetProperty("items").EnumerateArray().ToArray();
-        Assert.Equal(22, items.Length);
+        Assert.Equal(23, items.Length);
 
         foreach (var item in items)
         {

@@ -27,10 +27,14 @@ import {
   formatSecretPlaceholder,
   formatStreamServerFrame,
   insertPlaceholderAtCursor,
+  isJsonResponse,
+  minifyAndValidateJson,
   parseQueryParamsFromUrl,
   parseStreamServerFrame,
+  resolveHtmlPreviewDocument,
   resolveImageDataUri,
   resolveIncomingApiClientIntent,
+  tokenizeJsonForHighlight,
   validateAndSanitizeEnvironmentVariables,
 } from "./api-client/helpers";
 
@@ -384,12 +388,105 @@ it("keeps desktop and web package versions in sync", () => {
   const pkg = JSON.parse(readFileSync(path.join(appRoot, "package.json"), "utf8"));
   expect(manifest.id).toBe("harbor-apiman");
   expect(manifest.name).toBe("Harbor ApiMan");
-  expect(manifest.version).toBe("1.1.0");
+  expect(manifest.version).toBe("1.1.4");
   expect(pkg.version).toBe(manifest.version);
-  expect(pkg.dependencies["@harbor/desktop-sdk"]).toBe("file:vendor/harbor-desktop-sdk-1.2.0.tgz");
+  expect(pkg.dependencies["@harbor/desktop-sdk"]).toBe("file:vendor/harbor-desktop-sdk-1.2.2.tgz");
   expect(readFileSync(path.join(appRoot, "index.html"), "utf8")).toContain(
     "<title>Harbor ApiMan</title>",
   );
+});
+
+it("tokenizes JSON for syntax highlighting and supports minifying JSON", () => {
+  const sample = '{\n  "ok": true,\n  "count": 42,\n  "empty": null,\n  "token": "{{apiToken}}"\n}';
+  const tokens = tokenizeJsonForHighlight(sample);
+  expect(tokens.some((tok) => tok.kind === "key" && tok.text === '"ok"')).toBe(true);
+  expect(tokens.some((tok) => tok.kind === "boolean" && tok.text === "true")).toBe(true);
+  expect(tokens.some((tok) => tok.kind === "number" && tok.text === "42")).toBe(true);
+  expect(tokens.some((tok) => tok.kind === "null" && tok.text === "null")).toBe(true);
+  expect(tokens.some((tok) => tok.kind === "string" && tok.text === '"{{apiToken}}"')).toBe(true);
+  expect(tokens.map((tok) => tok.text).join("")).toBe(sample);
+
+  const minified = minifyAndValidateJson(sample);
+  expect(minified).toEqual({
+    ok: true,
+    minified: '{"ok":true,"count":42,"empty":null,"token":"{{apiToken}}"}',
+  });
+
+  expect(
+    isJsonResponse({
+      contentType: "application/json; charset=utf-8",
+      bodyText: '{"a":1}',
+    }),
+  ).toBe(true);
+  expect(
+    isJsonResponse({
+      contentType: "text/plain",
+      bodyText: "hello world",
+    }),
+  ).toBe(false);
+});
+
+it("resolves HTML, SVG text, and magic-byte image previews safely", () => {
+  expect(
+    resolveHtmlPreviewDocument({
+      isBinary: false,
+      contentType: "text/html; charset=utf-8",
+      bodyText: "<!DOCTYPE html><html><body><h1>Hello</h1></body></html>",
+    }),
+  ).toContain("<h1>Hello</h1>");
+
+  expect(
+    resolveHtmlPreviewDocument({
+      isBinary: false,
+      contentType: "text/plain",
+      bodyText: "<html><body>Sniffed</body></html>",
+    }),
+  ).toContain("Sniffed");
+
+  expect(
+    resolveHtmlPreviewDocument({
+      isBinary: false,
+      contentType: "application/json",
+      bodyText: '{"html":true}',
+    }),
+  ).toBeNull();
+
+  const svgUri = resolveImageDataUri({
+    isBinary: false,
+    contentType: "image/svg+xml; charset=utf-8",
+    bodyBase64: null,
+    bodyText: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"></svg>',
+  });
+  expect(svgUri).toMatch(/^data:image\/svg\+xml;charset=utf-8,/);
+
+  const sniffedPngUri = resolveImageDataUri({
+    isBinary: true,
+    contentType: "application/octet-stream",
+    bodyBase64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB",
+    bodyText: null,
+  });
+  expect(sniffedPngUri).toBe("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB");
+});
+
+it("defines complete FormModal geometry and layout styles for all dialogs", () => {
+  const srcRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)));
+  const css = readFileSync(path.join(srcRoot, "api-client/api-client.css"), "utf8");
+  for (const selector of [
+    ".form-modal {",
+    ".form-modal[open] {",
+    ".form-modal.expanded {",
+    ".form-modal-form {",
+    ".modal-title {",
+    ".form-modal .modal-title-content h2 {",
+    ".modal-body {",
+    ".modal-footer {",
+    ".modal-footer .spacer {",
+    ".form-modal.ac-env-modal {",
+    ".form-modal.ac-script-modal {",
+    ".form-modal.ac-compact-modal {",
+  ]) {
+    expect(css).toContain(selector);
+  }
 });
 
 it("integrates SDK 1.2.0 feedback, loading, collapsible layout, and host notifications", async () => {

@@ -21,7 +21,13 @@ import LadderPolicyTable, { type PolicyEntry } from "./components/LadderPolicyTa
 import LadderProbeView from "./components/LadderProbeView.vue";
 import { layer, layers, probe, references, ruleProbe } from "./policy";
 import { navigation, modes } from "./definitions/constants";
-import type { Application, Client, Editor, Page } from "./definitions/types";
+import type {
+  Application,
+  Client,
+  Editor,
+  Page,
+  TrafficUsage,
+} from "./definitions/types";
 import { engineName, networkText, type Engine, type EnginePolicy } from "./network";
 import { callJson, useLadder } from "./api";
 import { useLadderBatch } from "./batch";
@@ -32,7 +38,7 @@ import LadderHealth from "./components/LadderHealth.vue";
 import { nodeStatus } from "./health";
 import { useNodeLocations, type NodeLocations } from "./locations";
 import { failureMode, fallbackText } from "./fallback";
-import { bytes } from "./telemetry";
+import { bytes, nodeTraffic } from "./telemetry";
 import { defaultMinutes, validMinutes } from "./rateWindow";
 import FlowView from "./components/FlowView.vue";
 import Applications from "./components/LadderApplications.vue";
@@ -66,6 +72,7 @@ const {
   logs,
   connections,
   tick,
+  retrying,
 } = useLadder(props.client);
 
 const uiText = createTranslator({
@@ -86,6 +93,7 @@ const uiText = createTranslator({
   groupSystem: { "zh-CN": "系统设置", "en-US": "System" },
   statusRunning: { "zh-CN": "运行中", "en-US": "Running" },
   statusStopped: { "zh-CN": "已停止", "en-US": "Stopped" },
+  statusRetry: { "zh-CN": "正在重试连接…", "en-US": "Reconnecting…" },
   statusNotReady: { "zh-CN": "未就绪", "en-US": "Not ready" },
   defaultExit: { "zh-CN": "默认出口", "en-US": "Default exit" },
   draftVersion: { "zh-CN": "草稿 v{version}", "en-US": "Draft v{version}" },
@@ -541,26 +549,51 @@ const entries = computed<PolicyEntry[]>(() => {
         };
       });
       break;
-    case "代理节点":
+    case "代理节点": {
+      const meteredRuntime = s.runtime as typeof s.runtime & { usage?: TrafficUsage };
       rows = groups.value
-        ? s.policy.groups.map((g, index) => ({
-            id: g.name,
-            index,
-            name: g.name,
-            detail: g.members.map(label).join("、"),
-            status: modes[g.mode],
-            actions: actions("编辑", "移除"),
-          }))
-        : s.nodes.map((n, index) => ({
-            id: n.id,
-            index,
-            name: n.name,
-            detail: (n.reality ? "VLESS + REALITY" : n.protocol) + " · " + n.server + ":" + n.port,
-            location: nodeLocation(n.id),
-            status: batch.status("nodes", n.id, nodeStatus(n, s)),
-            actions: actions(...(s.runtime.running && n.available ? ["测速"] : []), "别名", "移除"),
-          }));
+        ? s.policy.groups.map((g, index) => {
+            const traffic = g.members.reduce(
+              (acc, id) => {
+                const item = nodeTraffic(meteredRuntime, id);
+                acc.download += item.download;
+                acc.upload += item.upload;
+                acc.total += item.total;
+                return acc;
+              },
+              { download: 0, upload: 0, total: 0 },
+            );
+            return {
+              id: g.name,
+              index,
+              name: g.name,
+              detail: g.members.map(label).join("、"),
+              traffic,
+              trafficTotal: traffic.total,
+              status: modes[g.mode],
+              actions: actions("编辑", "移除"),
+            };
+          })
+        : s.nodes.map((n, index) => {
+            const traffic = nodeTraffic(meteredRuntime, n.id);
+            return {
+              id: n.id,
+              index,
+              name: n.name,
+              detail: (n.reality ? "VLESS + REALITY" : n.protocol) + " · " + n.server + ":" + n.port,
+              location: nodeLocation(n.id),
+              traffic,
+              trafficTotal: traffic.total,
+              status: batch.status("nodes", n.id, nodeStatus(n, s)),
+              actions: actions(
+                ...(s.runtime.running && n.available ? ["测速"] : []),
+                "别名",
+                "移除",
+              ),
+            };
+          });
       break;
+    }
     case "订阅":
       rows = s.subscriptions.map((x, index) => ({
         id: x.id,
@@ -881,7 +914,9 @@ async function submit(
                 ? uiText("statusRunning")
                 : active?.installed
                   ? uiText("statusStopped")
-                  : uiText("statusNotReady")
+                  : retrying
+                    ? uiText("statusRetry")
+                    : uiText("statusNotReady")
             }}</strong
           >
           <template v-if="state">
@@ -984,6 +1019,7 @@ async function submit(
             :points="points"
             :rate-now="rateNow"
             :routes="routes"
+            :apps="apps"
             :minutes="rateMinutes"
             @minutes="setMinutes"
             :nodes="state.nodes"

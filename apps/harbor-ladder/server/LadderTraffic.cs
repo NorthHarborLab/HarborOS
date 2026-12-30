@@ -48,6 +48,111 @@ public sealed record LadderTraffic(string Zone, long Since, long Updated, Ladder
 }
 
 /// <summary>
+/// 描述按节点标识与应用可执行路径持久化的双向累计流量快照
+/// </summary>
+/// <param name="Updated">最后一次流量累计更新时间戳, UTC 毫秒</param>
+/// <param name="Nodes">以节点或出站标识为键的累计双向字节表</param>
+/// <param name="Apps">以可执行路径或进程名为键的累计双向字节表</param>
+public sealed record LadderTrafficUsage(
+    long Updated,
+    Dictionary<string, LadderTrafficBytes> Nodes,
+    Dictionary<string, LadderTrafficBytes> Apps)
+{
+    /// <summary>
+    /// 浏览器能无损接收的最大整数, 与采集器上限保持一致
+    /// </summary>
+    private const long MaxSafe = 9_007_199_254_740_991;
+
+    /// <summary>
+    /// 持久化节点与应用流量账本单文件最大允许字节数
+    /// </summary>
+    private const int MaxFileBytes = 4 * 1024 * 1024;
+
+    /// <summary>
+    /// 读取并校验节点与应用累计流量快照, 运行文件缺失或损坏时回退到持久化检查点
+    /// </summary>
+    /// <param name="directories">按优先级排列的采集器目录, 默认使用固定宿主路径</param>
+    /// <returns>通过边界校验的累计流量快照, 未部署采集器或无有效记录时返回空值</returns>
+    internal static LadderTrafficUsage? Read(string[]? directories = null)
+    {
+        foreach (var usage in LadderTrafficFiles.Read(directories, "usage.json", MaxFileBytes, LadderTrafficJson.Default.LadderTrafficUsage))
+        {
+            if (usage is not { Updated: > 0 and <= MaxSafe, Nodes: not null, Apps: not null })
+            {
+                continue;
+            }
+
+            if (ValidateEntries(usage.Nodes, allowEmptyKey: false, maxKeyLength: 128) is not { } nodes ||
+                ValidateEntries(usage.Apps, allowEmptyKey: true, maxKeyLength: 512) is not { } apps)
+            {
+                continue;
+            }
+
+            return new LadderTrafficUsage(usage.Updated, nodes, apps);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// 提取已有非零流量记录的节点标识集合, 供订阅刷新保留历史节点元数据
+    /// </summary>
+    /// <param name="directories">按优先级排列的采集器目录, 默认使用固定宿主路径</param>
+    /// <returns>存在累计上下行字节的节点标识只读集合</returns>
+    internal static HashSet<string> MeteredNodeIds(string[]? directories = null)
+    {
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        if (Read(directories) is { } usage)
+        {
+            foreach (var (id, counter) in usage.Nodes)
+            {
+                if (counter.Download > 0 || counter.Upload > 0)
+                {
+                    ids.Add(id);
+                }
+            }
+        }
+
+        return ids;
+    }
+
+    /// <summary>
+    /// 校验键值边界并拷贝有效双向流量表, 遇到非法键或越界字节值时整表拒绝
+    /// </summary>
+    /// <param name="entries">反序列化得到的原始流量字典</param>
+    /// <param name="allowEmptyKey">是否允许空字符串键表示未识别进程</param>
+    /// <param name="maxKeyLength">键名允许的最大字符长度</param>
+    /// <returns>校验通过的新字典副本, 存在非法条目时返回空值</returns>
+    private static Dictionary<string, LadderTrafficBytes>? ValidateEntries(
+        Dictionary<string, LadderTrafficBytes> entries,
+        bool allowEmptyKey,
+        int maxKeyLength)
+    {
+        var cleaned = new Dictionary<string, LadderTrafficBytes>(entries.Count, StringComparer.Ordinal);
+        foreach (var (key, pair) in entries)
+        {
+            if (key is null || (!allowEmptyKey && key.Length == 0) || key.Length > maxKeyLength ||
+                pair is not { Download: >= 0 and <= MaxSafe, Upload: >= 0 and <= MaxSafe })
+            {
+                return null;
+            }
+
+            foreach (var ch in key)
+            {
+                if (ch < ' ')
+                {
+                    return null;
+                }
+            }
+
+            cleaned[key] = pair;
+        }
+
+        return cleaned;
+    }
+}
+
+/// <summary>
 /// 只向已授权窗口提供主机级网络速率, 不包含应用或连接信息
 /// </summary>
 /// <param name="Now">读取完成时的服务端 UTC 毫秒</param>
@@ -164,6 +269,8 @@ internal static class LadderTrafficFiles
 /// </summary>
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(LadderTraffic))]
+[JsonSerializable(typeof(LadderTrafficUsage))]
+[JsonSerializable(typeof(Dictionary<string, LadderTrafficBytes>))]
 [JsonSerializable(typeof(LadderTrafficHistory))]
 [JsonSerializable(typeof(long[][]), TypeInfoPropertyName = "RateSamples")]
 internal sealed partial class LadderTrafficJson : JsonSerializerContext

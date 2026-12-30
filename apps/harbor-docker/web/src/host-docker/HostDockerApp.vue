@@ -69,7 +69,11 @@ const ContainerExecModal = defineAsyncComponent(
 );
 
 const widget = ref(false);
-let widgetTicker: number | undefined;
+let stopWidgetInvalidation: (() => void) | undefined;
+let stopWidgetVisibility: (() => void) | undefined;
+let onWidgetDocVisibility: (() => void) | undefined;
+const widgetRefreshing = ref(false);
+let disposed = false;
 const theme = bindModuleTheme(client);
 const themeMode = ref<"light" | "dark">("light");
 const loading = useAppLoading({ delayMs: 100 });
@@ -153,6 +157,7 @@ const effectiveCanManage = computed(() => allowSudo.value || isSudoElevated.valu
 
 const engineLabel = computed(() => {
   const engine = overview.value;
+  if (widget.value && engine && overviewError.value) return t("更新失败，显示上次结果");
   if (!engine) return overviewError.value ? t("无法连接") : t("连接中…");
   if (!engine.available) return t("Docker 未就绪");
   return engine.serverVersion ? `Engine v${engine.serverVersion}` : t("Engine 已就绪");
@@ -225,15 +230,20 @@ async function refreshSudoStatus(): Promise<void> {
 }
 
 async function refreshOverview(silent = false): Promise<void> {
+  if (widget.value && (disposed || widgetRefreshing.value)) return;
+  if (widget.value) widgetRefreshing.value = true;
   try {
     overview.value = await api.overview();
     overviewError.value = "";
   } catch (error) {
-    overview.value = undefined;
+    const status = (error as { status?: number } | null)?.status;
+    if (!widget.value || status === 401 || status === 403) overview.value = undefined;
     overviewError.value = errorMessage(error, t("读取 Docker 引擎信息失败"));
     if (!silent) {
       await feedback.notifyError(error, t("读取 Docker 引擎信息失败"));
     }
+  } finally {
+    widgetRefreshing.value = false;
   }
 }
 
@@ -611,6 +621,7 @@ onMounted(async () => {
   });
   try {
     const context = await client.ready();
+    if (disposed) return;
     theme.initialize(context);
     setLocale(context.locale);
     timeZone.value = context.timeZone;
@@ -618,8 +629,24 @@ onMounted(async () => {
     widget.value = context.mode === "widget" || context.mode === "widget-popover";
     ready.value = true;
     if (widget.value) {
-      await refreshOverview(true);
-      widgetTicker = window.setInterval(() => void refreshOverview(true), 30000);
+      stopWidgetInvalidation = client.on("data-invalidated", (rawEvent) => {
+        const resource = Reflect.get(Object(rawEvent), "resource");
+        if (typeof resource === "string" && resource.startsWith("app.harbor-docker") && !document.hidden) {
+          void refreshOverview(true);
+        }
+      });
+      stopWidgetVisibility = client.widgets.onVisibilityChange((visible) => {
+        if (visible && !document.hidden) {
+          void refreshOverview(true);
+        }
+      });
+      onWidgetDocVisibility = () => {
+        if (!document.hidden) {
+          void refreshOverview(true);
+        }
+      };
+      document.addEventListener("visibilitychange", onWidgetDocVisibility);
+      void refreshOverview(true);
     } else {
       await loading.withLoading(() =>
         Promise.all([refreshSudoStatus(), refreshOverview(), refreshInventory()]),
@@ -632,12 +659,18 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  disposed = true;
   jobAbortController?.abort();
   stopOpened();
   stopCommand();
   offLocale();
   offTimeZone();
-  window.clearInterval(widgetTicker);
+  stopWidgetInvalidation?.();
+  stopWidgetVisibility?.();
+  if (onWidgetDocVisibility) {
+    document.removeEventListener("visibilitychange", onWidgetDocVisibility);
+    onWidgetDocVisibility = undefined;
+  }
   stopThemeWatch?.();
   if (sudoTicker !== undefined) window.clearInterval(sudoTicker);
   theme.stop();
@@ -653,6 +686,15 @@ onBeforeUnmount(() => {
       <span v-if="overview?.available" class="hd-num">
         {{ overview.containersRunning }} / {{ overview.containersTotal }} {{ t("容器运行中") }}
       </span>
+      <button
+        v-if="overviewError"
+        type="button"
+        class="button"
+        :disabled="widgetRefreshing"
+        @click="refreshOverview(true)"
+      >
+        {{ t("重试") }}
+      </button>
       <button type="button" class="button" @click="client.widgets.openApp()">
         {{ t("打开") }}
       </button>

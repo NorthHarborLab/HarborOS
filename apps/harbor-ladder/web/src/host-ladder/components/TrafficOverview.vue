@@ -11,11 +11,19 @@ import { GridComponent, TooltipComponent } from "echarts/components";
 import { init, use, type ECharts } from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
 import { ArrowDown, ArrowUp } from "lucide-vue-next";
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import type { Point, RouteRate } from "../definitions/types";
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
+import type { Application, Point, RouteRate } from "../definitions/types";
 import { nodeSummary, healthText } from "../health";
-import { appSpeeds, activeOutbounds, compactExitLabel } from "../overview";
+import {
+  activeOutbounds,
+  BANDWIDTH_SLOT_COUNT,
+  compactExitLabel,
+  createAppBandwidthTracker,
+  type BandwidthBoardView,
+  type BandwidthSlot,
+} from "../overview";
 import { rateGap, rateLine, rateWindow, sampleInterval } from "../rateWindow";
+import AppIcon from "./AppIcon.vue";
 import RateInterval from "./RateInterval.vue";
 
 use([BarChart, LineChart, PieChart, GridComponent, TooltipComponent, CanvasRenderer]);
@@ -34,6 +42,7 @@ const props = defineProps<{
   points: Point[];
   rateNow?: number;
   routes: RouteRate[];
+  apps?: Application[];
   minutes: number;
   nodes: LadderNode[];
   label: (id: string) => string;
@@ -42,10 +51,11 @@ const emit = defineEmits<{ minutes: [value: number] }>();
 const t = createTranslator({
   applications: { "zh-CN": "应用带宽排行", "en-US": "Top apps by bandwidth" },
   applicationHint: {
-    "zh-CN": "按活动连接的上下行速率之和排序，最多显示五个应用",
-    "en-US": "Top five apps by combined upload and download speed on active connections",
+    "zh-CN": "固定显示七个应用，按平滑上下行带宽排序；无实时流量时保留在榜并显示 0 B/s",
+    "en-US": "Always shows seven apps by smoothed bandwidth; idle apps stay listed at 0 B/s",
   },
   idle: { "zh-CN": "暂无应用流量", "en-US": "No application traffic" },
+  cumulative: { "zh-CN": "累计流量", "en-US": "Total traffic" },
   unnamed: { "zh-CN": "未识别进程", "en-US": "Unknown process" },
   health: { "zh-CN": "节点健康", "en-US": "Proxy health" },
   noNodes: { "zh-CN": "暂无节点", "en-US": "No proxies" },
@@ -103,13 +113,47 @@ const rows = computed(() =>
     value,
   })),
 );
-const speeds = computed(() => {
-  const names = new Map(props.runtime.apps.map((app) => [app.path, app.name]));
-  return appSpeeds(props.routes).map((row) => ({
-    ...row,
-    name: names.get(row.path) || row.path.split("/").pop() || t("unnamed"),
-  }));
-});
+const tracker = createAppBandwidthTracker(BANDWIDTH_SLOT_COUNT);
+const fallbackCandidates = computed(() =>
+  props.runtime.apps.map((app) => ({
+    ...app,
+    binding: "",
+    count: 0,
+    total: 0,
+  })),
+);
+const bandwidthView = shallowRef<BandwidthBoardView>(
+  tracker.update(
+    props.routes,
+    props.apps ?? fallbackCandidates.value,
+    props.runtime.running,
+    t("unnamed"),
+  ),
+);
+function refreshBandwidthBoard(advance = true) {
+  bandwidthView.value = tracker.update(
+    props.routes,
+    props.apps ?? fallbackCandidates.value,
+    props.runtime.running,
+    t("unnamed"),
+    advance,
+  );
+}
+const speeds = computed(() => bandwidthView.value.rows);
+const bandwidthCeiling = computed(() => Math.max(1, bandwidthView.value.ceiling));
+function barScale(value: number) {
+  if (value <= 0) return "scaleX(0)";
+  return `scaleX(${Math.min(1, value / bandwidthCeiling.value).toFixed(4)})`;
+}
+function bandwidthTitle(row: BandwidthSlot) {
+  if (row.placeholder) return "";
+  const lines = [
+    row.path ? `${row.name} (${row.path})` : row.name,
+    `${t("down")}: ${rate(row.down)} · ${t("up")}: ${rate(row.up)}`,
+    `${t("cumulative")}: ${bytes(row.totalBytes)}`,
+  ];
+  return lines.join("\n");
+}
 const healthRows = computed(() => {
   const { available, offline, pending } = nodeSummary({
     nodes: props.nodes,
@@ -165,9 +209,7 @@ function currentRate(direction: "down" | "up") {
 const directions = ["down", "up"] as const;
 const speedHost = ref<HTMLElement>();
 const exitHost = ref<HTMLElement>();
-const bandwidthHost = ref<HTMLElement>();
 const healthHost = ref<HTMLElement>();
-let bandwidth: ECharts | undefined;
 let health: ECharts | undefined;
 let speed: ECharts | undefined;
 let exits: ECharts | undefined;
@@ -288,7 +330,6 @@ function render() {
   if (!speed || !exits || !speedHost.value || document.hidden) return;
   drawSpeed(true);
   renderExits();
-  renderBandwidth();
   renderHealth();
 }
 
@@ -350,57 +391,6 @@ function renderExits() {
   });
 }
 
-function renderBandwidth() {
-  if (!bandwidth || !bandwidthHost.value || document.hidden) return;
-  const { token, textStyle, tooltip } = chartTheme(bandwidthHost.value);
-  const names = speeds.value.map((row) => row.name);
-  bandwidth.setOption({
-    animation: !motion?.matches,
-    animationDuration: 0,
-    animationDurationUpdate: 230,
-    animationEasingUpdate: "cubicOut",
-    textStyle,
-    color: [token("--accent"), token("--upload")],
-    tooltip: {
-      ...tooltip,
-      trigger: "axis",
-      axisPointer: { type: "shadow" },
-      valueFormatter: rate,
-    },
-    grid: { left: 0, right: 88, top: 4, bottom: 0, outerBoundsMode: "same" },
-    xAxis: { type: "value", show: false },
-    yAxis: {
-      type: "category",
-      inverse: true,
-      data: names,
-      axisTick: { show: false },
-      axisLine: { show: false },
-      axisLabel: {
-        color: token("--text"),
-        width: Math.floor(bandwidth.getWidth() * 0.26),
-        overflow: "truncate",
-        interval: 0,
-      },
-    },
-    series: directions.map((direction) => ({
-      type: "bar",
-      id: direction,
-      stack: "rate",
-      name: t(direction),
-      data: speeds.value.map((row) => row[direction]),
-      barMaxWidth: 14,
-      label: {
-        show: direction === "up",
-        position: "right",
-        color: token("--text-strong"),
-        formatter: ({ dataIndex }: { dataIndex: number }) => {
-          const row = speeds.value[dataIndex];
-          return row ? rate(row.down + row.up) : "";
-        },
-      },
-    })),
-  });
-}
 function renderHealth() {
   if (!health || !healthHost.value || document.hidden) return;
   const { token, textStyle, tooltip } = chartTheme(healthHost.value);
@@ -426,7 +416,16 @@ function renderHealth() {
 }
 
 watch([() => props.points, () => props.rateNow], () => drawSpeed(), { flush: "post" });
-watch(() => props.routes, renderBandwidth, { flush: "post" });
+watch(
+  [() => props.routes, () => props.runtime.running],
+  () => refreshBandwidthBoard(true),
+  { flush: "post" },
+);
+watch(
+  () => props.apps,
+  () => refreshBandwidthBoard(false),
+  { flush: "post" },
+);
 watch(
   healthRows,
   (next, previous) => {
@@ -453,9 +452,16 @@ watch(
   () => drawSpeed(true),
   { flush: "post" },
 );
-watch(desktopLocale, render, { flush: "post" });
+watch(
+  desktopLocale,
+  () => {
+    refreshBandwidthBoard(false);
+    render();
+  },
+  { flush: "post" },
+);
 onMounted(() => {
-  if (!speedHost.value || !exitHost.value || !bandwidthHost.value || !healthHost.value) return;
+  if (!speedHost.value || !exitHost.value || !healthHost.value) return;
   motion = window.matchMedia("(prefers-reduced-motion: reduce)");
   motion.addEventListener("change", render);
   document.addEventListener("visibilitychange", render);
@@ -463,13 +469,10 @@ onMounted(() => {
     if (
       !speedHost.value?.clientWidth ||
       !exitHost.value?.clientWidth ||
-      !bandwidthHost.value?.clientWidth ||
       !healthHost.value?.clientWidth
     )
       return;
-    bandwidth ??= init(bandwidthHost.value);
     health ??= init(healthHost.value);
-    bandwidth.resize();
     health.resize();
     speed ??= init(speedHost.value);
     exits ??= init(exitHost.value);
@@ -479,7 +482,6 @@ onMounted(() => {
   });
   resize.observe(speedHost.value);
   resize.observe(exitHost.value);
-  resize.observe(bandwidthHost.value);
   resize.observe(healthHost.value);
   theme = new MutationObserver(render);
   theme.observe(document.documentElement, { attributeFilter: ["data-theme", "style", "class"] });
@@ -491,7 +493,6 @@ onBeforeUnmount(() => {
   theme?.disconnect();
   speed?.dispose();
   exits?.dispose();
-  bandwidth?.dispose();
   health?.dispose();
 });
 </script>
@@ -566,14 +567,39 @@ onBeforeUnmount(() => {
         </div>
       </header>
       <div
-        ref="bandwidthHost"
-        class="plot"
-        role="img"
+        class="bandwidth-board"
+        role="list"
         :aria-label="
-          speeds.map((row) => row.name + ' ' + rate(row.up + row.down)).join(', ') || t('idle')
+          speeds
+            .filter((row) => !row.placeholder)
+            .map((row) => row.name + ' ' + rate(row.up + row.down))
+            .join(', ') || t('idle')
         "
-      />
-      <small v-if="!speeds.length" class="empty">{{ t("idle") }}</small>
+      >
+        <div
+          v-for="row in speeds"
+          :key="row.slot"
+          class="bandwidth-row"
+          :class="{ placeholder: row.placeholder, idle: row.down + row.up === 0 }"
+          role="listitem"
+          :title="bandwidthTitle(row)"
+        >
+          <div class="bandwidth-app">
+            <AppIcon v-if="!row.placeholder" :size="16" :name="row.icon || row.name" />
+            <span class="bandwidth-name">{{ row.name }}</span>
+          </div>
+          <div class="bandwidth-track" aria-hidden="true">
+            <i
+              class="bar bandwidth-fill up-fill"
+              :style="{ transform: barScale(row.down + row.up) }"
+            />
+            <i class="bar bandwidth-fill down-fill" :style="{ transform: barScale(row.down) }" />
+          </div>
+          <strong class="bandwidth-rate">{{
+            row.placeholder ? "0 B/s" : rate(row.down + row.up)
+          }}</strong>
+        </div>
+      </div>
     </section>
     <section class="panel">
       <header>
@@ -726,6 +752,76 @@ header {
 .plot {
   min-height: 0;
   flex: 1;
+}
+.bandwidth-board {
+  display: grid;
+  grid-template-rows: repeat(7, minmax(22px, 1fr));
+  align-items: center;
+  gap: 4px;
+  min-height: 0;
+  flex: 1;
+  padding-top: 2px;
+}
+.bandwidth-row {
+  display: grid;
+  grid-template-columns: minmax(100px, 28%) minmax(0, 1fr) 82px;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.bandwidth-app {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text);
+}
+.bandwidth-row.placeholder .bandwidth-app {
+  color: var(--text-subtle);
+}
+.bandwidth-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bandwidth-track {
+  position: relative;
+  height: 12px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--surface-subtle);
+}
+.bandwidth-fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  transition: transform 220ms var(--motion-ease-standard, cubic-bezier(0.2, 0, 0, 1));
+  will-change: transform;
+}
+.up-fill {
+  background: var(--upload);
+}
+.down-fill {
+  background: var(--accent);
+}
+.bandwidth-rate {
+  text-align: right;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-strong);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.bandwidth-row.idle .bandwidth-rate {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+@media (prefers-reduced-motion: reduce) {
+  .bandwidth-fill {
+    transition: none;
+  }
 }
 .empty {
   position: absolute;

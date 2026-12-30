@@ -54,4 +54,24 @@ describe("server resource changes stay within each module's declarations", () =>
       }),
     ).toBe(false);
   });
+  it("isolates app.<appId>.* transient invalidations strictly to the owning app", () => {
+    const agent: AppManifest = { ...app([]), id: "harbor-agent" };
+    const docker: AppManifest = { ...app([]), id: "harbor-docker" };
+    expect(
+      canReceiveResourceChange({
+        running: agent,
+        installed: agent,
+        permissions: [],
+        resource: "app.harbor-agent.changed",
+      }),
+    ).toBe(true);
+    expect(
+      canReceiveResourceChange({
+        running: docker,
+        installed: docker,
+        permissions: [],
+        resource: "app.harbor-agent.changed",
+      }),
+    ).toBe(false);
+  });
 });

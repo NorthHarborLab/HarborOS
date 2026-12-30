@@ -34,3 +34,7 @@
 ## 影响与验证
 
 `Harbor.HostBridge`, `Harbor.HostAgent` 与 `Harbor.Kernel` 新增通用瞬态隔离单元契约及 `/sdk/v1/host/isolated-units/*` 端点; 静态 MCP 工具目录扩展至 37 项 (`browser.observe`, `browser.interact`, `browser.takeover`), `OperationIntent` 支持 `browser.sensitive` 审批类别; 新增独立全栈软件包 `apps/harbor-browser`。通过三项 Roslyn/AOT 静态门禁, `Harbor.Kernel` 与 `Harbor.HostAgent` Linux x64 Native AOT 发布, 内核沙箱参数/路径越界/能力门禁/跨域漂移/后台已登录仓拒绝/敏感审批拦截单测, 以及 `apps/harbor-browser` SSRF/Privacy Curtain/AXTree 清洗与 `forge-sandbox-verify.sh` 洁净室验证。
+
+## 0.1.2 虚拟 DNS 兼容补充
+
+启用代理的 Fake-IP 模式时, 系统可能只返回 198.18.0.0/15 内的映射地址。直接放行该段无法确认实际目标。浏览器后端只对完全由该段组成的域名结果, 排除单标签与本地域名后, 用固定的 Cloudflare HTTPS DNS 地址 1.1.1.1 查询 A 和 AAAA。该服务会看到查询域名。禁止重定向、系统代理、Cookie 和明文降级。合并结果必须全部通过原有出站检查, 只按验证后的 IP 拨号。解析失败拒绝连接。字面量与混合结果不走补查。无新增能力和存储迁移。要求 DNS 不出本地网络的部署应使用真实地址解析模式。

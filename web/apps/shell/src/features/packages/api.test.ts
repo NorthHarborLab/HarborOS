@@ -34,15 +34,9 @@ describe("packageStoreApi", () => {
     fetchSpy.mockRestore();
   });
 
-  it("renders PackageManagerApp with vertical left-right tablist and tabpanels", () => {
+  it("uses the shared sidebar and delayed loading overlay", () => {
     const source = readFileSync(new URL("./PackageManagerApp.vue", import.meta.url), "utf8");
-    expect(source).toContain('role="tablist"');
-    expect(source).toContain('aria-orientation="vertical"');
-    expect(source).toContain('role="tab"');
-    for (const tab of ["installed", "catalog", "sources", "publishers"]) {
-      expect(source).toContain(`id="store-panel-${tab}"`);
-      expect(source).toContain(`aria-labelledby="store-tab-${tab}"`);
-    }
-    expect(source).toContain("grid-template-columns: 196px minmax(0, 1fr)");
+    expect(source).toContain("<AppSidebarLayout");
+    expect(source).toContain(':loading="storeLoading.visible.value"');
   });
 });

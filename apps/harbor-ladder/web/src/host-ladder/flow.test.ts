@@ -15,6 +15,9 @@ function app(path: string, actual: string[]): Application {
     trend: [],
     rate: 0,
     binding: "",
+    download: 0,
+    upload: 0,
+    total: 0,
   };
 }
 const rates = [
@@ -23,7 +26,7 @@ const rates = [
   { path: "/cli", outbound: "JP", down: 10, up: 100 },
 ];
 
-it("合并应用分流状态、策略、出口、连接、延迟与实时下载列", () => {
+it("合并应用分流状态、策略、出口、连接、延迟、累计流量与实时下载列", () => {
   expect(appColumns().map(({ title }) => title)).toEqual([
     "系统应用",
     "状态",
@@ -31,6 +34,7 @@ it("合并应用分流状态、策略、出口、连接、延迟与实时下载�
     "实际出口",
     "连接数",
     "延迟",
+    "累计流量",
     "下载速率",
   ]);
 });

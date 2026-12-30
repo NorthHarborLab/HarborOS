@@ -28,7 +28,7 @@ import { formatChinaTimeCompact } from "../definitions/time";
 import { formatGroupedDecimal } from "../definitions/usageAnalytics";
 import {
   createUsageLiveSync,
-  shouldAcceptIncomingQuotas,
+  mergeQuotaSnapshots,
   type UsageLiveSyncChannel,
 } from "../definitions/usageLiveSync";
 import { t } from "../i18n";
@@ -51,11 +51,24 @@ const selectedQuotaByEngine = reactive<Record<string, string | undefined>>({});
 const nowMs = ref(Date.now());
 
 let disposed = false;
+const engines = ["agy", "codex"] as const;
+type CliEngineCode = (typeof engines)[number];
+const RETRY_DELAYS_MS = [8_000, 15_000, 30_000, 60_000] as const;
+
+const pendingOverview = ref(false);
+const pendingEngines = ref<CliEngineCode[]>([]);
+const fetching = computed(() => pendingOverview.value || pendingEngines.value.length > 0);
+const failedSince = reactive<Record<string, number>>({});
+const inFlightByEngine = new Set<CliEngineCode>();
+const retryCountByEngine: Record<CliEngineCode, number> = { agy: 0, codex: 0 };
+const retryTimerByEngine: Partial<Record<CliEngineCode, ReturnType<typeof setTimeout>>> = {};
+const retryOnVisibleByEngine: Record<CliEngineCode, boolean> = { agy: false, codex: false };
+let permissionChecked = false;
 let countdownTimer: ReturnType<typeof setInterval> | undefined;
-let autoRefreshTimer: ReturnType<typeof setInterval> | undefined;
 let liveSync: UsageLiveSyncChannel | undefined;
 let stopVisibility: (() => void) | undefined;
 let stopInvalidation: (() => void) | undefined;
+let onDocumentVisibility: (() => void) | undefined;
 
 const canReadCosts = computed(() => overviewFieldReadable(overview.value, "costs"));
 const canReadCliQuotas = computed(
@@ -98,6 +111,79 @@ function stepEngineQuota(
   liveSync?.publishPoolSelect(engine.engine, nextLabel);
 }
 
+function clearEngineRetry(engine: CliEngineCode): void {
+  if (retryTimerByEngine[engine] !== undefined) {
+    clearTimeout(retryTimerByEngine[engine]);
+    delete retryTimerByEngine[engine];
+  }
+  retryOnVisibleByEngine[engine] = false;
+}
+
+function scheduleEngineRetry(engine: CliEngineCode): void {
+  if (disposed) return;
+  const attempt = retryCountByEngine[engine];
+  if (attempt >= RETRY_DELAYS_MS.length) return;
+  clearEngineRetry(engine);
+  const delay = RETRY_DELAYS_MS[attempt]!;
+  retryCountByEngine[engine] = attempt + 1;
+  retryTimerByEngine[engine] = setTimeout(() => {
+    delete retryTimerByEngine[engine];
+    if (disposed || !canReadUsage.value) return;
+    if (document.hidden) {
+      retryOnVisibleByEngine[engine] = true;
+      return;
+    }
+    void fetchEngineQuota(engine, false, true);
+  }, delay);
+}
+
+async function fetchEngineQuota(
+  engine: CliEngineCode,
+  forceCliRefresh: boolean,
+  isRetry = false,
+): Promise<void> {
+  if (disposed || inFlightByEngine.has(engine)) return;
+  if (!isRetry) {
+    retryCountByEngine[engine] = 0;
+  }
+  clearEngineRetry(engine);
+  inFlightByEngine.add(engine);
+  if (!pendingEngines.value.includes(engine)) {
+    pendingEngines.value = [...pendingEngines.value, engine];
+  }
+  try {
+    const next = await props.client.aiAdmin.cliQuotas({ engine, refresh: forceCliRefresh });
+    if (disposed) return;
+    const sample = next.engines.find((item) => item.engine === engine);
+    if (!sample) {
+      failedSince[engine] ??= Date.now();
+      scheduleEngineRetry(engine);
+      return;
+    }
+    delete failedSince[engine];
+    quotas.value = mergeQuotaSnapshots(quotas.value, next);
+    loading.value = false;
+    loadFailed.value = false;
+    liveSync?.publishQuotas(next);
+    if (sample.enabled && sample.available && !sample.loginRequired && !sample.quotas.length) {
+      scheduleEngineRetry(engine);
+    } else {
+      retryCountByEngine[engine] = 0;
+    }
+  } catch (error) {
+    if (!disposed) {
+      failedSince[engine] ??= Date.now();
+      scheduleEngineRetry(engine);
+    }
+    throw error;
+  } finally {
+    inFlightByEngine.delete(engine);
+    if (!disposed) {
+      pendingEngines.value = pendingEngines.value.filter((code) => code !== engine);
+    }
+  }
+}
+
 async function fetchSnapshot(forceCliRefresh = false): Promise<void> {
   if (disposed) return;
   if (forceCliRefresh) {
@@ -105,34 +191,64 @@ async function fetchSnapshot(forceCliRefresh = false): Promise<void> {
   }
   try {
     const permitted = await props.client.permissions.can("ai.usage", "read");
+    if (disposed) return;
+    const firstGrant = !permissionChecked && permitted;
+    permissionChecked = true;
     canReadUsage.value = permitted;
     if (!permitted) {
+      for (const engine of engines) clearEngineRetry(engine);
       overview.value = undefined;
       quotas.value = undefined;
       loadFailed.value = false;
       return;
     }
-    const [nextOverview, nextQuotas] = await Promise.all([
-      props.client.aiAdmin.usageOverview(),
-      props.client.aiAdmin.cliQuotas({ refresh: forceCliRefresh }).catch(() => undefined),
-    ]);
-    if (disposed) return;
-    loadFailed.value = false;
-    overview.value = nextOverview;
-    liveSync?.publishOverview(nextOverview);
-    if (nextQuotas && shouldAcceptIncomingQuotas(quotas.value, nextQuotas)) {
-      quotas.value = nextQuotas;
-      liveSync?.publishQuotas(nextQuotas);
+    if (firstGrant) {
+      liveSync?.announceHello();
     }
+
+    const tasks: Array<Promise<unknown>> = [];
+    if (!pendingOverview.value) {
+      pendingOverview.value = true;
+      tasks.push(
+        props.client.aiAdmin
+          .usageOverview()
+          .then((next) => {
+            if (disposed) return;
+            overview.value = next;
+            loading.value = false;
+            loadFailed.value = false;
+            liveSync?.publishOverview(next);
+          })
+          .finally(() => {
+            pendingOverview.value = false;
+          }),
+      );
+    }
+
+    for (const engine of engines) {
+      tasks.push(fetchEngineQuota(engine, forceCliRefresh, false));
+    }
+
+    const results = await Promise.allSettled(tasks);
+    if (disposed) return;
+    const failure = results.find((result) => result.status === "rejected");
+    const allRejected =
+      results.length > 0 && results.every((result) => result.status === "rejected");
+    loadFailed.value = allRejected && !overview.value && !quotas.value;
+    if (failure && (forceCliRefresh || loadFailed.value)) throw failure.reason;
   } catch (err) {
     if (!disposed) {
-      loadFailed.value = true;
+      if (!overview.value && !quotas.value) {
+        loadFailed.value = true;
+      }
       await feedback.notifyError(err, t("errors.syncWidgetFailed"));
     }
   } finally {
     if (!disposed) {
       loading.value = false;
-      refreshing.value = false;
+      if (forceCliRefresh) {
+        refreshing.value = false;
+      }
     }
   }
 }
@@ -192,8 +308,8 @@ onMounted(async () => {
       }
     },
     onQuotas: (nextQuotas) => {
-      if (!disposed && canReadUsage.value && shouldAcceptIncomingQuotas(quotas.value, nextQuotas)) {
-        quotas.value = nextQuotas;
+      if (!disposed && canReadUsage.value) {
+        quotas.value = mergeQuotaSnapshots(quotas.value, nextQuotas);
         loadFailed.value = false;
         loading.value = false;
       }
@@ -204,23 +320,31 @@ onMounted(async () => {
       }
     },
   });
-  liveSync.announceHello();
   countdownTimer = setInterval(() => {
-    nowMs.value = Date.now();
+    if (!document.hidden) {
+      nowMs.value = Date.now();
+    }
   }, 1_000);
-  autoRefreshTimer = setInterval(() => {
+  onDocumentVisibility = () => {
     if (!document.hidden && !refreshing.value) {
+      nowMs.value = Date.now();
+      for (const engine of engines) {
+        if (retryOnVisibleByEngine[engine]) {
+          retryOnVisibleByEngine[engine] = false;
+        }
+      }
       void fetchSnapshot(false);
     }
-  }, 60_000);
+  };
+  document.addEventListener("visibilitychange", onDocumentVisibility);
   stopVisibility = props.client.widgets.onVisibilityChange((visible) => {
-    if (visible) {
+    if (visible && !document.hidden) {
       void fetchSnapshot(false);
     }
   });
   stopInvalidation = props.client.on("data-invalidated", (rawEvent) => {
     const resource = Reflect.get(Object(rawEvent), "resource");
-    if (typeof resource === "string" && resource.startsWith("ai.")) {
+    if (typeof resource === "string" && resource.startsWith("ai.") && !document.hidden) {
       void fetchSnapshot(false);
     }
   });
@@ -229,11 +353,13 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   disposed = true;
+  for (const engine of engines) clearEngineRetry(engine);
   if (countdownTimer !== undefined) {
     clearInterval(countdownTimer);
   }
-  if (autoRefreshTimer !== undefined) {
-    clearInterval(autoRefreshTimer);
+  if (onDocumentVisibility) {
+    document.removeEventListener("visibilitychange", onDocumentVisibility);
+    onDocumentVisibility = undefined;
   }
   liveSync?.close();
   liveSync = undefined;
@@ -256,10 +382,11 @@ onBeforeUnmount(() => {
     </div>
 
     <template v-else>
-      <section v-if="canReadCliQuotas && engineCards.length > 0" class="widget-gauges-grid">
+      <section v-if="canReadCliQuotas" class="widget-gauges-grid">
         <article
           v-for="{ engine, gauge } in engineCards"
           :key="engine.engine"
+          :data-engine="engine.engine"
           class="widget-gauge-card"
           :data-testid="`widget-cli-${engine.engine}`"
         >
@@ -269,6 +396,11 @@ onBeforeUnmount(() => {
               <Cpu v-else :size="12" />
               <strong>{{ gauge.shortEngineName }}</strong>
             </span>
+            <small
+              v-if="engine.quotas.length && (engine.fromCache || failedSince[engine.engine])"
+              :title="formatChinaTimeCompact(engine.capturedAt)"
+              >{{ t("widget.cached") }}</small
+            >
             <button
               v-if="gauge.canSwitch"
               type="button"
@@ -286,7 +418,12 @@ onBeforeUnmount(() => {
               <span>{{ gauge.activeIndex + 1 }}/{{ gauge.options.length }}</span>
               <Repeat :size="10" />
             </button>
-            <small v-else-if="gauge.normalizedAccountType" class="gauge-plan-tag">
+            <small
+              v-else-if="
+                !engine.fromCache && !failedSince[engine.engine] && gauge.normalizedAccountType
+              "
+              class="gauge-plan-tag"
+            >
               {{ gauge.normalizedAccountType }}
             </small>
           </header>
@@ -361,10 +498,24 @@ onBeforeUnmount(() => {
               <ChevronRight :size="12" />
             </button>
           </div>
-          <div v-else class="gauge-single-caption">
+          <div v-else class="gauge-single-caption" :title="gauge.caption">
             {{ gauge.caption }}
           </div>
         </article>
+        <template v-for="code in engines" :key="code">
+          <div
+            v-if="!engineCards.some(({ engine }) => engine.engine === code)"
+            :data-engine="code"
+            class="widget-gauge-card widget-status"
+          >
+            <AppLoadingState
+              v-if="pendingEngines.includes(code)"
+              size="sm"
+              :text="t('widget.loadingEngine', { engine: code })"
+            />
+            <span v-else>{{ t("widget.missingEngine", { engine: code }) }}</span>
+          </div>
+        </template>
       </section>
 
       <section class="widget-numeric-bar" :aria-label="t('widget.billingBarAria')">
@@ -414,7 +565,7 @@ onBeforeUnmount(() => {
             type="button"
             class="widget-icon-btn"
             data-testid="widget-refresh"
-            :disabled="loading || refreshing"
+            :disabled="loading || fetching"
             :aria-label="t('widget.refreshAria')"
             @click.stop="fetchSnapshot(true)"
           >
@@ -541,6 +692,16 @@ onBeforeUnmount(() => {
 .ai-usage-widget.detail .widget-gauges-grid {
   flex: none;
   min-height: 176px;
+}
+.widget-gauge-card[data-engine="agy"] {
+  grid-area: 1 / 1;
+}
+.widget-gauge-card[data-engine="codex"] {
+  grid-area: 1 / 2;
+}
+.widget-gauge-card.widget-status {
+  display: flex;
+  grid-template-rows: none;
 }
 .widget-gauge-card {
   min-width: 0;

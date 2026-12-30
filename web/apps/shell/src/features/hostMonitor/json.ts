@@ -85,9 +85,9 @@ function parseCpuSnapshot(value: unknown): DesktopHostCpuSnapshot {
     logicalProcessors: asNumber(r.logicalProcessors),
     utilizationPercent: asNumber(r.utilizationPercent),
     currentMhz: asNumberOrZero(r.currentMhz),
-    loadAvg1m: asNumber(r.loadAvg1m),
-    loadAvg5m: asNumber(r.loadAvg5m),
-    loadAvg15m: asNumber(r.loadAvg15m),
+    loadAvg1m: asNumber(r.loadAvg1m ?? r.loadAvg1),
+    loadAvg5m: asNumber(r.loadAvg5m ?? r.loadAvg5),
+    loadAvg15m: asNumber(r.loadAvg15m ?? r.loadAvg15),
     uptimeSeconds: asNumber(r.uptimeSeconds),
     processCount: asNumber(r.processCount),
     runningCount: asNumber(r.runningCount),
@@ -174,7 +174,7 @@ function parseUserSummary(value: unknown): DesktopHostMonitorUserSummary {
     processCount: asNumber(r.processCount),
     threadCount: asNumber(r.threadCount),
     cpuPercent: asNumber(r.cpuPercent),
-    memoryBytes: asNumber(r.memoryBytes),
+    memoryBytes: asNumber(r.memoryBytes ?? r.memoryRssBytes),
     memoryPercent: asNumber(r.memoryPercent),
   };
 }

@@ -67,6 +67,7 @@ public sealed partial class KernelSdkSocketHost
         routes.MapPost("/ai/chat/stream", Handle("ai.invoke", ChatAsync));
         routes.MapPost("/ai/embeddings", Handle("ai.invoke", Embeddings));
         routes.MapGet("/ai/budget-summary", Handle("ai.invoke", GetAiBudgetSummaryAsync));
+        MapAiSpeechEndpoints(routes);
         MapCompanionAndDelegation(routes);
     }
 

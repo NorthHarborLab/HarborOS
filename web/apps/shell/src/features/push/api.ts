@@ -1,3 +1,4 @@
+import { ApiError } from "../auth/api";
 import type { MonitorSubscription, MonitorFrame } from "@desktop/contracts";
 import { parseHostMonitorSnapshot, parseMonitorSummary } from "../hostMonitor/json";
 import { monitorDecoder } from "../hostMonitor/stream";
@@ -37,10 +38,22 @@ export interface DesktopPushVersions {
   versions: DesktopPushVersion[];
   resources: string[];
 }
+export interface DesktopTransientInvalidation {
+  version: 1;
+  eventId: string;
+  resource: string;
+  occurredAt: string;
+}
+export interface DesktopStreamMetadata {
+  streamId?: string;
+  capabilities: ReadonlySet<string>;
+}
 export interface DesktopPushCallbacks {
   versions?(snapshot: DesktopPushVersions): void;
   monitorHeader?: string;
   monitor?(event: MonitorFrame): void;
+  invalidate?(event: DesktopTransientInvalidation): void;
+  streamOpened?(meta: DesktopStreamMetadata): void;
   notificationCursor: string;
   notification(event: DesktopNotificationEvent): void;
 }
@@ -50,9 +63,14 @@ export const SSE_STREAM_ENDPOINTS = [
   "/api/desktop/events/stream",
 ] as const;
 
+export const SUBSCRIPTION_ENDPOINTS = [
+  "/api/desktop/events/subscription",
+  "/api/system/events/subscription",
+] as const;
+
 export const VERSIONS_ENDPOINT = "/api/desktop/events/versions";
 const FALLBACK_POLL_INTERVAL_MS = 15_000;
-const MONITOR_POLL_INTERVAL_MS = 2_500;
+const MONITOR_SSE_HANDSHAKE_GRACE_MS = 750;
 
 export function parsePushEvent(value: unknown): DesktopPushEvent {
   const data = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
@@ -187,6 +205,24 @@ function dispatchSseFrame(
         callbacks?.notification(event);
       return;
     }
+    if (frame.event === "invalidate") {
+      const event = payload as Partial<DesktopTransientInvalidation>;
+      if (
+        event.version === 1 &&
+        typeof event.eventId === "string" &&
+        event.eventId &&
+        typeof event.resource === "string" &&
+        event.resource
+      ) {
+        callbacks?.invalidate?.({
+          version: 1,
+          eventId: event.eventId,
+          resource: event.resource,
+          occurredAt: typeof event.occurredAt === "string" ? event.occurredAt : new Date().toISOString(),
+        });
+      }
+      return;
+    }
     if (frame.event === "monitor") {
       if (!callbacks?.monitor) return;
       if ("monitor" in payload) return decodeMonitor(payload);
@@ -283,25 +319,99 @@ async function openEventStream(
   return null;
 }
 
-async function pollMonitorSample(
-  signal: AbortSignal,
-  callbacks?: DesktopPushCallbacks,
-): Promise<void> {
-  if (signal.aborted || !callbacks?.monitorHeader || !callbacks.monitor) return;
-  try {
-    // The hub omits the query for widget-only subscriptions.
-    const header = Uint8Array.from(atob(callbacks.monitorHeader), (c) => c.charCodeAt(0));
-    const { query }: MonitorSubscription = JSON.parse(new TextDecoder().decode(header));
-    const sample = await monitorSnapshot(signal, query ?? { summaryOnly: true });
-    if (!signal.aborted) callbacks.monitor({ kind: query ? "snapshot" : "summary", sample });
-  } catch {
-    if (!signal.aborted) {
-      callbacks.monitor({ kind: "status", state: "unavailable" });
+function parseMonitorHeaderPayload(monitorHeader?: string): MonitorSubscription | null {
+  if (!monitorHeader) return null;
+  const header = Uint8Array.from(atob(monitorHeader), (c) => c.charCodeAt(0));
+  return JSON.parse(new TextDecoder().decode(header)) as MonitorSubscription;
+}
+
+function parseStreamCapabilities(response: Response): DesktopStreamMetadata {
+  const streamId = response.headers.get("X-Harbor-Stream-Id")?.trim() || undefined;
+  const raw = response.headers.get("X-Harbor-Stream-Capabilities") ?? "";
+  const capabilities = new Set(
+    raw
+      .split(",")
+      .map((item) => item.trim().toLowerCase())
+      .filter(Boolean),
+  );
+  return { streamId, capabilities };
+}
+
+// Legacy fallback when the SSE server does not advertise native monitor streaming.
+function startMonitorPolling(signal: AbortSignal, callbacks?: DesktopPushCallbacks) {
+  const receive = callbacks?.monitor;
+  if (signal.aborted || !callbacks?.monitorHeader || !receive) return;
+  const parsed = parseMonitorHeaderPayload(callbacks.monitorHeader);
+  if (!parsed) return;
+  const { query, interval } = parsed;
+  if (interval !== 1000 && interval !== 2000 && interval !== 5000) return;
+  let pending: AbortController | undefined;
+  async function tick() {
+    if (pending || signal.aborted) return;
+    const controller = new AbortController();
+    pending = controller;
+    const timeout = setTimeout(() => controller.abort(), 10_000);
+    try {
+      const sample = await monitorSnapshot(controller.signal, query ?? { summaryOnly: true });
+      if (!signal.aborted && !controller.signal.aborted)
+        receive?.({ kind: query ? "snapshot" : "summary", sample });
+    } catch (error) {
+      if (!signal.aborted && pending === controller)
+        receive?.({
+          kind: "status",
+          state: error instanceof ApiError && error.status === 403 ? "forbidden" : "unavailable",
+        });
+    } finally {
+      clearTimeout(timeout);
+      pending = undefined;
     }
   }
+  const timer = setInterval(() => void tick(), interval);
+  function stop() {
+    clearInterval(timer);
+    pending?.abort();
+    pending = undefined;
+    signal.removeEventListener("abort", stop);
+  }
+  signal.addEventListener("abort", stop, { once: true });
+  void tick();
+  return stop;
 }
 
 export const desktopPushApi = {
+  async updateMonitorSubscription(
+    streamId: string,
+    monitorHeader: string | undefined,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
+    if (!streamId || signal?.aborted) return false;
+    let monitor: MonitorSubscription | null = null;
+    try {
+      monitor = parseMonitorHeaderPayload(monitorHeader);
+    } catch {
+      return false;
+    }
+    const body = JSON.stringify({ streamId, monitor });
+    for (const endpoint of SUBSCRIPTION_ENDPOINTS) {
+      if (signal?.aborted) return false;
+      try {
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body,
+          mode: "same-origin",
+          credentials: "same-origin",
+          cache: "no-store",
+          signal,
+        });
+        if (response.ok) return true;
+        if ([400, 401, 403, 404].includes(response.status)) return false;
+      } catch {
+        if (signal?.aborted) return false;
+      }
+    }
+    return false;
+  },
   async versions(signal: AbortSignal): Promise<DesktopPushVersions> {
     signal.throwIfAborted();
     try {
@@ -328,94 +438,100 @@ export const desktopPushApi = {
     receive: (event: DesktopPushEvent) => void,
     callbacks?: DesktopPushCallbacks,
   ): Promise<void> {
-    const stream = await openEventStream(cursor, signal, callbacks);
-    if (stream && !signal.aborted) {
-      let monitorTimer: ReturnType<typeof setInterval> | undefined;
-      if (callbacks?.monitorHeader && callbacks.monitor) {
-        let pending = false;
-        const tick = async () => {
-          if (pending || signal.aborted) return;
-          pending = true;
-          try {
-            await pollMonitorSample(signal, callbacks);
-          } finally {
-            pending = false;
-          }
-        };
-        monitorTimer = setInterval(() => void tick(), MONITOR_POLL_INTERVAL_MS);
-        void tick();
-      }
-      try {
-        await consumeSseResponse(stream, signal, receive, callbacks);
-      } finally {
-        if (monitorTimer !== undefined) clearInterval(monitorTimer);
-      }
-      return;
-    }
-    if (signal.aborted) {
-      void stream?.body?.cancel().catch(() => undefined);
-      return;
-    }
-
-    // Graceful polling fallback when backend SSE streams are unavailable.
-    let lastPolledCursor = cursor;
-    const pollVersions = async () => {
-      if (signal.aborted) return;
-      try {
-        const response = await fetch(VERSIONS_ENDPOINT, {
-          method: "GET",
-          headers: { Accept: "application/json" },
-          credentials: "same-origin",
-          cache: "no-store",
-          signal,
-        });
-        if (!response.ok) return;
-        const snapshot = parsePushVersions((await response.json()) as unknown);
-        if (signal.aborted) return;
-        callbacks?.versions?.(snapshot);
-        if (!signal.aborted && snapshot.cursor !== lastPolledCursor) {
-          lastPolledCursor = snapshot.cursor;
-          receive({
-            version: 1,
-            eventId: `poll-${snapshot.cursor}`,
-            cursor: snapshot.cursor,
-            type: "heartbeat",
-            occurredAt: new Date().toISOString(),
-            resources: snapshot.resources,
-          });
-        }
-      } catch {
-        // Stay quiet during transient polling failures; caller handles reconnects.
+    let stopMonitor: (() => void) | undefined;
+    let streamNegotiated = false;
+    const ensureFallbackMonitorPolling = () => {
+      if (!stopMonitor && !signal.aborted) {
+        stopMonitor = startMonitorPolling(signal, callbacks);
       }
     };
+    const clearFallbackMonitorPolling = () => {
+      stopMonitor?.();
+      stopMonitor = undefined;
+    };
+    // Give native SSE handshake a brief grace window so healthy servers never trigger HTTP monitor polling.
+    const handshakeGraceTimer =
+      callbacks?.monitorHeader && callbacks.monitor
+        ? setTimeout(() => {
+            if (!streamNegotiated) ensureFallbackMonitorPolling();
+          }, MONITOR_SSE_HANDSHAKE_GRACE_MS)
+        : undefined;
+    try {
+      const stream = await openEventStream(cursor, signal, callbacks);
+      streamNegotiated = true;
+      if (handshakeGraceTimer !== undefined) clearTimeout(handshakeGraceTimer);
+      if (stream && !signal.aborted) {
+        const meta = parseStreamCapabilities(stream);
+        callbacks?.streamOpened?.(meta);
+        if (meta.capabilities.has("monitor")) {
+          clearFallbackMonitorPolling();
+        } else {
+          ensureFallbackMonitorPolling();
+        }
+        await consumeSseResponse(stream, signal, receive, callbacks);
+        return;
+      }
+      if (signal.aborted) {
+        void stream?.body?.cancel().catch(() => undefined);
+        return;
+      }
+      ensureFallbackMonitorPolling();
 
-    const timers: ReturnType<typeof setInterval>[] = [];
-    function poll(sample: () => Promise<void>, interval: number) {
-      let pending = false;
-      const tick = async () => {
-        if (pending || signal.aborted) return;
-        pending = true;
+      // Graceful polling fallback when backend SSE streams are unavailable.
+      let lastPolledCursor = cursor;
+      const pollVersions = async () => {
+        if (signal.aborted) return;
         try {
-          await sample();
-        } finally {
-          pending = false;
+          const response = await fetch(VERSIONS_ENDPOINT, {
+            method: "GET",
+            headers: { Accept: "application/json" },
+            credentials: "same-origin",
+            cache: "no-store",
+            signal,
+          });
+          if (!response.ok) return;
+          const snapshot = parsePushVersions((await response.json()) as unknown);
+          if (signal.aborted) return;
+          callbacks?.versions?.(snapshot);
+          if (!signal.aborted && snapshot.cursor !== lastPolledCursor) {
+            lastPolledCursor = snapshot.cursor;
+            receive({
+              version: 1,
+              eventId: `poll-${snapshot.cursor}`,
+              cursor: snapshot.cursor,
+              type: "heartbeat",
+              occurredAt: new Date().toISOString(),
+              resources: snapshot.resources,
+            });
+          }
+        } catch {
+          // Stay quiet during transient polling failures; caller handles reconnects.
         }
       };
-      timers.push(setInterval(() => void tick(), interval));
-      void tick();
-    }
-    poll(pollVersions, FALLBACK_POLL_INTERVAL_MS);
-    if (callbacks?.monitorHeader && callbacks.monitor) {
-      poll(() => pollMonitorSample(signal, callbacks), MONITOR_POLL_INTERVAL_MS);
-    }
 
-    await new Promise<void>((resolve) => {
-      const done = () => {
-        for (const timer of timers) clearInterval(timer);
-        resolve();
-      };
-      if (signal.aborted) done();
-      else signal.addEventListener("abort", done, { once: true });
-    });
+      let polling = false;
+      async function tick() {
+        if (polling || signal.aborted) return;
+        polling = true;
+        try {
+          await pollVersions();
+        } finally {
+          polling = false;
+        }
+      }
+      const timer = setInterval(() => void tick(), FALLBACK_POLL_INTERVAL_MS);
+      void tick();
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          clearInterval(timer);
+          resolve();
+        };
+        if (signal.aborted) done();
+        else signal.addEventListener("abort", done, { once: true });
+      });
+    } finally {
+      if (handshakeGraceTimer !== undefined) clearTimeout(handshakeGraceTimer);
+      clearFallbackMonitorPolling();
+    }
   },
 };

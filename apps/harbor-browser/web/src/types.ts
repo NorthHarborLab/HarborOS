@@ -175,6 +175,8 @@ export interface MindCursorOverlayState {
 }
 
 export type BrowserStreamServerMessage =
+  | { type: "rtc-offer"; sdp: string }
+  | { type: "rtc-end" }
   | {
       type: "session";
       session: BrowserSession;

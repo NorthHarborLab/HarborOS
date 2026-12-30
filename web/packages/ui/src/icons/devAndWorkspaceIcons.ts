@@ -439,4 +439,80 @@ export const devAndWorkspaceIconDefinitions: readonly HarborIconDefinition[] = [
       h("polygon", { points: "42,35.5 32,41 32,52 42,46.5", fill: "#BAE6FD" }),
     ],
   },
+
+  // 33. Harbor Browser (harbor-browser)
+  {
+    id: "harbor:harbor-browser",
+    appId: "harbor-browser",
+    label: "Harbor Browser",
+    palette: ["#0E7490", "#0E7490"],
+    renderArtwork: () => [
+      // Outer compass dial ring
+      h("circle", {
+        cx: "32",
+        cy: "32",
+        r: "18.5",
+        stroke: "#FFFFFF",
+        "stroke-width": "4.2",
+        fill: "none",
+      }),
+      // Cardinal dial tick accents
+      h("rect", { x: "30.7", y: "18", width: "2.6", height: "4", rx: "1.3", fill: "#CFFAFE" }),
+      h("rect", { x: "30.7", y: "42", width: "2.6", height: "4", rx: "1.3", fill: "#CFFAFE" }),
+      h("rect", { x: "18", y: "30.7", width: "4", height: "2.6", rx: "1.3", fill: "#CFFAFE" }),
+      h("rect", { x: "42", y: "30.7", width: "4", height: "2.6", rx: "1.3", fill: "#CFFAFE" }),
+      // Bold diagonal two-tone compass needle
+      h("polygon", { points: "42.5,21.5 35.8,35.8 28.2,28.2", fill: "#FDE68A" }),
+      h("polygon", { points: "21.5,42.5 28.2,28.2 35.8,35.8", fill: "#67E8F9" }),
+      // Center pin collar and core
+      h("circle", { cx: "32", cy: "32", r: "3.4", fill: "#FFFFFF" }),
+      h("circle", { cx: "32", cy: "32", r: "2", fill: "#0E7490" }),
+    ],
+  },
+
+  // 34. 通知中心 (notification-center)
+  {
+    id: "harbor:notification-center",
+    appId: "notification-center",
+    label: "通知中心",
+    menuKey: "notification.inbox",
+    palette: ["#1D4ED8", "#1D4ED8"],
+    renderArtwork: () => [
+      // Bell top crown nub
+      h("circle", { cx: "32", cy: "14.2", r: "3", fill: "#BFDBFE" }),
+      // Smooth white bell body and flared rounded rim
+      h("path", {
+        d: "M32 15.5c-6.9 0-12.5 5.6-12.5 12.5v6.8c0 2.1-.9 4.1-2.5 5.5l-1.2 1c-1.4 1.2-.5 3.5 1.3 3.5h29.8c1.8 0 2.7-2.3 1.3-3.5l-1.2-1c-1.6-1.4-2.5-3.4-2.5-5.5V28c0-6.9-5.6-12.5-12.5-12.5Z",
+        fill: "#FFFFFF",
+      }),
+      // Bottom clapper
+      h("path", {
+        d: "M26.5 46.8a5.5 5.5 0 0 0 11 0Z",
+        fill: "#BFDBFE",
+      }),
+      // Tile-color cutout separating vivid unread badge dot
+      h("circle", { cx: "43.5", cy: "19.5", r: "8.2", fill: "#1D4ED8" }),
+      h("circle", { cx: "43.5", cy: "19.5", r: "5.5", fill: "#FB7185" }),
+    ],
+  },
+
+  // 35. Harbor DevKit (harbor-devkit)
+  {
+    id: "harbor:harbor-devkit",
+    appId: "harbor-devkit",
+    label: "Harbor DevKit",
+    palette: ["#4338CA", "#4338CA"],
+    renderArtwork: () => [
+      // Base SDK foundation block
+      h("rect", { x: "13.5", y: "35", width: "35", height: "15.5", rx: "4.5", fill: "#FFFFFF" }),
+      h("circle", { cx: "21", cy: "42.75", r: "2.3", fill: "#4338CA" }),
+      h("rect", { x: "26.5", y: "41.25", width: "15.5", height: "3", rx: "1.5", fill: "#A5B4FC" }),
+      // Top-left SDK module block
+      h("rect", { x: "13.5", y: "15.5", width: "16", height: "16", rx: "4.5", fill: "#C7D2FE" }),
+      // Slightly offset top-right plugin block
+      h("rect", { x: "34.5", y: "13", width: "16", height: "16", rx: "4.5", fill: "#FDE68A" }),
+      h("rect", { x: "38.5", y: "19.6", width: "8", height: "2.8", rx: "1.4", fill: "#4338CA" }),
+      h("rect", { x: "41.1", y: "17", width: "2.8", height: "8", rx: "1.4", fill: "#4338CA" }),
+    ],
+  },
 ];

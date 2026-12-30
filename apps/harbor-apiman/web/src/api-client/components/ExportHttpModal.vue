@@ -88,6 +88,7 @@ function handleCopyContent(): void {
 
 <template>
   <FormModal
+    class="ac-script-modal"
     :open="open"
     :title="t('导出请求集合为 .http 脚本')"
     :busy="busy"

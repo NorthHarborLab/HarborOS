@@ -26,7 +26,7 @@ export default defineConfig({
           if (/vxe-pc-ui\/es\/(ui|language|dynamics|input|date-panel|number-input)\//.test(id))
             return "vxe-input";
           if (id.includes("/node_modules/vxe-pc-ui/")) return "vxe-controls";
-          if (/\/node_modules\/(@vue|vue|xe-utils|@vxe-ui|gsap)\//.test(id)) return "runtime";
+          if (/\/node_modules\/(@vue|vue|xe-utils|@vxe-ui)\//.test(id)) return "runtime";
         },
       },
     },

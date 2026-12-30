@@ -123,11 +123,12 @@ internal static class LadderMappers
             evaluation.Warnings);
 
     /// <summary>
-    /// 从原始节点分享链接提取受白名单支持的协议与传输参数
+    /// 从分享链接提取白名单参数, 旧 VLESS 链接默认启用 UDP 并为 Vision 补齐缺省封包格式
     /// </summary>
     /// <param name="rawUri">原始节点链接</param>
     /// <param name="protocol">归一化协议名</param>
     /// <returns>受支持的选项字典</returns>
+    /// <exception cref="ArgumentException">VLESS 链接包含重复或非法的 UDP 开关</exception>
     private static Dictionary<string, string> ParseNodeOptions(string? rawUri, string protocol)
     {
         var options = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -208,12 +209,35 @@ internal static class LadderMappers
                 case "obfs-password":
                     options["obfs-password"] = val;
                     break;
+                case "udp" when protocol == "vless":
+                    var enabled = val.ToLowerInvariant() switch
+                    {
+                        "true" or "1" => "true",
+                        "false" or "0" => "false",
+                        _ => throw new ArgumentException("VLESS 的 UDP 开关无效")
+                    };
+                    if (!options.TryAdd("udp", enabled))
+                    {
+                        throw new ArgumentException("VLESS 的 UDP 开关重复");
+                    }
+
+                    break;
+                case "packet-encoding" when protocol == "vless":
                 case "packetencoding":
                     options["packet-encoding"] = val;
                     break;
                 case "support-x25519mlkem768":
                     options["reality-support-x25519mlkem768"] = val;
                     break;
+            }
+        }
+
+        if (protocol == "vless" && options.ContainsKey("uuid"))
+        {
+            options.TryAdd("udp", "true");
+            if (options["udp"] == "true" && options.GetValueOrDefault("flow") == "xtls-rprx-vision")
+            {
+                options.TryAdd("packet-encoding", "xudp");
             }
         }
 

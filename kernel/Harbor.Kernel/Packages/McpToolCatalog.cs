@@ -76,7 +76,7 @@ internal sealed record McpField(string Name, string Kind = "string", long Min = 
                 number >= Min && number <= Max;
         }
         return value is JsonValue item && item.TryGetValue<string>(out var str) && str.Length >= Min && str.Length <= Max &&
-            (Name is "body" or "payloadJson" || (Name == "text" ? !str.Contains('\0') && !string.IsNullOrWhiteSpace(str) : !str.Any(char.IsControl) && !string.IsNullOrWhiteSpace(str))) &&
+            (Name is "body" or "payloadJson" || (Name is "text" or "description" or "checklistLines" ? !str.Contains('\0') && !string.IsNullOrWhiteSpace(str) : !str.Any(char.IsControl) && !string.IsNullOrWhiteSpace(str))) &&
             (!Hex || str.All(char.IsAsciiHexDigitLower));
     }
 
@@ -88,7 +88,7 @@ internal sealed record McpField(string Name, string Kind = "string", long Min = 
     {
         "object" => new() { ["type"] = Kind, ["maxProperties"] = 32, ["additionalProperties"] = new JsonObject { ["type"] = "string", ["maxLength"] = 4096 } },
         "integer" => new() { ["type"] = Kind, ["minimum"] = Min, ["maximum"] = Max },
-        _ => new() { ["type"] = Kind, ["minLength"] = Min, ["maxLength"] = Max, ["pattern"] = Hex ? "^[0-9a-f]+$" : Name is "body" or "payloadJson" ? "^[\\s\\S]*$" : "\\S" }
+        _ => new() { ["type"] = Kind, ["minLength"] = Min, ["maxLength"] = Max, ["pattern"] = Hex ? "^[0-9a-f]+$" : Name is "body" or "payloadJson" or "text" or "description" or "checklistLines" ? "^[\\s\\S]*$" : "\\S" }
     };
 }
 
@@ -165,6 +165,7 @@ internal static class McpToolCatalog
         var files = "service.local-files.discovery";
         var agentTasks = "service.harbor-agent.tasks";
         var browserMcp = "service.harbor-browser.browser-mcp";
+        var boardMcp = "service.harbor-board.board-mcp";
         return
         [
             new("host.pulse", "读取宿主机资源与磁盘健康摘要", "host.pulse", [], true, AllowBackgroundRead: true),
@@ -203,7 +204,14 @@ internal static class McpToolCatalog
             new("ai.quota", "读取当前账号和应用的 AI 预算与本机 CLI 配额只读摘要", "ai.invoke", [], true, AllowBackgroundRead: true),
             new("browser.observe", "在受控隔离沙箱会话仓中导航网页或采集脱敏语义快照与截图", browserMcp, [new("profileKind", Min: 1, Max: 32), new("profileId", Min: 1, Max: 64), new("action", Min: 1, Max: 32), new("url", Min: 1, Max: 2048, Optional: true), new("sessionId", Min: 1, Max: 64, Optional: true)], Reusable: false, Provider: "harbor-browser", AllowBackgroundRead: false),
             new("browser.interact", "在前台受控浏览器会话中执行带快照指纹校验的页面交互或经人工批准的敏感提交", browserMcp, [operation, new("sessionId", Min: 1, Max: 64), new("action", Min: 1, Max: 32), new("refId", Min: 1, Max: 32, Optional: true), new("expectedNodeDigest", Min: 64, Max: 64, Optional: true, Hex: true), new("text", Min: 1, Max: 4096, Optional: true), new("sensitivity", Min: 1, Max: 16, Optional: true), new("consentId", Min: 1, Max: 64, Optional: true)], Reusable: false, Provider: "harbor-browser", AllowBackgroundRead: false),
-            new("browser.takeover", "请求将指定受控浏览器会话切换为人工同屏接管并启用隐私幕布", browserMcp, [new("sessionId", Min: 1, Max: 64), new("reason", Min: 1, Max: 240)], Reusable: false, Provider: "harbor-browser", AllowBackgroundRead: false)
+            new("browser.takeover", "请求将指定受控浏览器会话切换为人工同屏接管并启用隐私幕布", browserMcp, [new("sessionId", Min: 1, Max: 64), new("reason", Min: 1, Max: 240)], Reusable: false, Provider: "harbor-browser", AllowBackgroundRead: false),
+            new("board.workspaces.match", "按任务关键词与语义元数据匹配候选个人白板工作空间及状态泳道", boardMcp, [new("query", Min: 1, Max: 200, Optional: true), new("includeArchived", "integer", 0, 1, Optional: true), new("limit", "integer", 1, 20, Optional: true)], Reusable: false, Provider: "harbor-board", AllowBackgroundRead: true),
+            new("board.workspaces.inspect", "读取指定个人白板工作空间的状态泳道, 统计计数, 便签与近期任务快照", boardMcp, [new("workspaceId", Min: 1, Max: 64)], Reusable: false, Provider: "harbor-board", AllowBackgroundRead: true),
+            new("board.tasks.search", "在个人白板中按工作空间, 关键词, 状态或优先级检索任务项及图片时间摘要", boardMcp, [new("workspaceId", Min: 1, Max: 64, Optional: true), new("query", Min: 1, Max: 200, Optional: true), new("status", Min: 1, Max: 24, Optional: true), new("priority", Min: 1, Max: 16, Optional: true), new("limit", "integer", 1, 50, Optional: true)], Reusable: false, Provider: "harbor-board", AllowBackgroundRead: true),
+            new("board.workspaces.create", "按幂等操作号创建带默认状态泳道的个人白板工作空间", boardMcp, [operation, new("name", Min: 1, Max: 80), new("description", Min: 1, Max: 1000, Optional: true), new("tagsCsv", Min: 1, Max: 240, Optional: true), new("linkedPath", Min: 1, Max: 512, Optional: true), new("linkedUrl", Min: 1, Max: 1024, Optional: true)], Reusable: false, Provider: "harbor-board", AllowBackgroundRead: false),
+            new("board.tasks.create", "在目标白板工作空间或状态泳道内幂等创建任务卡片并自动排布坐标", boardMcp, [operation, new("workspaceId", Min: 1, Max: 64), new("title", Min: 1, Max: 200), new("description", Min: 1, Max: 6000, Optional: true), new("sectionId", Min: 1, Max: 64, Optional: true), new("status", Min: 1, Max: 24, Optional: true), new("priority", Min: 1, Max: 16, Optional: true), new("tagsCsv", Min: 1, Max: 240, Optional: true), new("checklistLines", Min: 1, Max: 4000, Optional: true), new("startAtMs", "integer", 0, long.MaxValue, Optional: true), new("dueAtMs", "integer", 0, long.MaxValue, Optional: true), new("remindAtMs", "integer", 0, long.MaxValue, Optional: true), new("estimatedMinutes", "integer", 1, 100000, Optional: true), new("dependsOnTaskId", Min: 1, Max: 64, Optional: true), new("linkedPath", Min: 1, Max: 512, Optional: true), new("linkedUrl", Min: 1, Max: 1024, Optional: true)], Reusable: false, Provider: "harbor-board", AllowBackgroundRead: false),
+            new("board.tasks.update", "基于乐观锁版本号幂等更新白板任务内容, 时间或状态泳道归属", boardMcp, [operation, new("taskId", Min: 1, Max: 64), new("expectedRevision", "integer", 1, long.MaxValue), new("title", Min: 1, Max: 200, Optional: true), new("description", Min: 1, Max: 6000, Optional: true), new("sectionId", Min: 1, Max: 64, Optional: true), new("status", Min: 1, Max: 24, Optional: true), new("priority", Min: 1, Max: 16, Optional: true), new("tagsCsv", Min: 1, Max: 240, Optional: true), new("checklistLines", Min: 1, Max: 4000, Optional: true), new("startAtMs", "integer", 0, long.MaxValue, Optional: true), new("dueAtMs", "integer", 0, long.MaxValue, Optional: true), new("remindAtMs", "integer", 0, long.MaxValue, Optional: true), new("estimatedMinutes", "integer", 0, 100000, Optional: true)], Reusable: false, Provider: "harbor-board", AllowBackgroundRead: false),
+            new("board.tasks.link", "在同一白板工作空间的任务卡片间建立或解除依赖与关联连线", boardMcp, [operation, new("workspaceId", Min: 1, Max: 64), new("fromTaskId", Min: 1, Max: 64), new("toTaskId", Min: 1, Max: 64), new("kind", Min: 1, Max: 24), new("action", Min: 1, Max: 16, Optional: true)], Reusable: false, Provider: "harbor-board", AllowBackgroundRead: false)
         ];
     }
 }

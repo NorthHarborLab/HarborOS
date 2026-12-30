@@ -210,6 +210,89 @@ class TrafficSamplerTests(unittest.TestCase):
                     self.assertNotIn("connections", reading)
                 Path(path).unlink()
 
+    def test_usage_ledger_persists_node_and_app_totals_without_pruning_or_double_counting(self):
+        with tempfile.TemporaryDirectory() as directory:
+            live = Path(directory) / "run" / "usage.json"
+            disk = Path(directory) / "state" / "usage.json"
+            live.parent.mkdir()
+            disk.parent.mkdir()
+            ledger = sampler["UsageLedger"](live, disk)
+            # Initial install captures active connection counters and sets baseline.
+            ledger.record(
+                sample(500, 200, "core-1"),
+                [
+                    ("c1", "node-a", "/usr/bin/codex", 300, 120),
+                    ("c2", "node-b", "/usr/bin/firefox", 200, 80),
+                ],
+                1000,
+                0,
+            )
+            self.assertEqual(ledger.nodes["node-a"], {"download": 300, "upload": 120})
+            self.assertEqual(ledger.nodes["node-b"], {"download": 200, "upload": 80})
+            self.assertEqual(ledger.apps["/usr/bin/codex"], {"download": 300, "upload": 120})
+            # Next tick: c1 grows, c2 closes, c3 opens. Closed c2 / node-b / firefox are never pruned.
+            ledger.record(
+                sample(900, 350, "core-1"),
+                [
+                    ("c1", "node-a", "/usr/bin/codex", 550, 200),
+                    ("c3", "DIRECT", "", 150, 70),
+                ],
+                2000,
+                1000,
+            )
+            self.assertEqual(ledger.nodes["node-a"], {"download": 550, "upload": 200})
+            self.assertEqual(ledger.nodes["node-b"], {"download": 200, "upload": 80})
+            self.assertEqual(ledger.nodes["DIRECT"], {"download": 150, "upload": 70})
+            self.assertEqual(ledger.apps["/usr/bin/firefox"], {"download": 200, "upload": 80})
+            self.assertEqual(ledger.apps[""], {"download": 150, "upload": 70})
+            ledger.save()
+
+            # Collector restart within same core-1 restores active offsets and avoids double-counting c1.
+            restarted = sampler["UsageLedger"](live, disk, "core-1")
+            restarted.record(
+                sample(1000, 380, "core-1"),
+                [("c1", "node-a", "/usr/bin/codex", 650, 230)],
+                3000,
+                2000,
+            )
+            self.assertEqual(restarted.nodes["node-a"], {"download": 650, "upload": 230})
+            self.assertEqual(restarted.nodes["node-b"], {"download": 200, "upload": 80})
+
+            # Proxy core restart (core-2) resets connection counters to zero; historical records continue adding.
+            restarted.record(
+                sample(40, 10, "core-2"),
+                [("c9", "node-b", "/usr/bin/firefox", 40, 10)],
+                4000,
+                3000,
+            )
+            self.assertEqual(restarted.nodes["node-b"], {"download": 240, "upload": 90})
+            self.assertEqual(restarted.apps["/usr/bin/firefox"], {"download": 240, "upload": 90})
+            restarted.save()
+            saved = json.loads(disk.read_bytes())
+            self.assertEqual(saved["nodes"]["node-a"], {"download": 650, "upload": 230})
+            self.assertEqual(saved["nodes"]["node-b"], {"download": 240, "upload": 90})
+            self.assertEqual(saved["apps"]["/usr/bin/codex"], {"download": 650, "upload": 230})
+            self.assertEqual(saved["apps"]["/usr/bin/firefox"], {"download": 240, "upload": 90})
+
+            # Unclean crash where active.json was lost while core-2 stayed alive does not double-count c9.
+            live.with_name("active.json").unlink()
+            disk.with_name("active.json").unlink()
+            recovered = sampler["UsageLedger"](live, disk, "core-2")
+            recovered.record(
+                sample(40, 10, "core-2"),
+                [("c9", "node-b", "/usr/bin/firefox", 40, 10)],
+                5000,
+                4000,
+            )
+            self.assertEqual(recovered.nodes["node-b"], {"download": 240, "upload": 90})
+            recovered.record(
+                sample(90, 25, "core-2"),
+                [("c9", "node-b", "/usr/bin/firefox", 90, 25)],
+                6000,
+                5000,
+            )
+            self.assertEqual(recovered.nodes["node-b"], {"download": 290, "upload": 105})
+
 
 if __name__ == "__main__":
     unittest.main()

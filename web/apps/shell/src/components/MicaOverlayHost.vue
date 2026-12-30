@@ -1,7 +1,27 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { gsap } from "gsap";
-import { Pin, PinOff, ShieldAlert, X } from "lucide-vue-next";
+import {
+  animateElement,
+  animateElementFromTo,
+  clearMotionStyles,
+  type MotionHandle,
+  type MotionToOptions,
+  type MotionValues,
+} from "@desktop/ui/motionEngine";
+import {
+  ExternalLink,
+  LayoutPanelLeft,
+  Mic,
+  MicOff,
+  Pin,
+  PinOff,
+  Send,
+  ShieldAlert,
+  Square,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-vue-next";
 import { getShellLabels } from "../features/settings/i18n";
 import { getGovernanceLabels } from "../features/governance/i18n";
 import { useMotion } from "@desktop/ui/useMotion";
@@ -9,6 +29,9 @@ import type { DesktopCompanionState, DesktopPresenceSnapshot } from "@desktop/co
 import type {
   CompanionProposalDecision,
   CompanionProposalDto,
+  CompanionVoiceVisualState,
+  MindCompanionScreenCardDto,
+  MindCompanionTurnDto,
 } from "../features/companion/types";
 
 interface PhotoPreviewItem {
@@ -51,6 +74,14 @@ const props = defineProps<{
   presence?: DesktopPresenceSnapshot;
   proposals?: CompanionProposalDto[];
   pendingGovernanceCount?: number;
+  mindEnabled?: boolean;
+  mindDraft?: string;
+  mindTurns?: MindCompanionTurnDto[];
+  mindVoiceState?: CompanionVoiceVisualState;
+  mindListening?: boolean;
+  mindBusy?: boolean;
+  mindVoiceEnabled?: boolean;
+  mindBrainCore?: string;
 }>();
 
 const emit = defineEmits<{
@@ -61,6 +92,14 @@ const emit = defineEmits<{
   "decide-proposal": [proposalId: string, decision: CompanionProposalDecision];
   "arrange-proposal": [proposal: CompanionProposalDto];
   "attach-references": [references: OverlayReferenceChip[]];
+  "update:mindDraft": [value: string];
+  "send-mind-text": [];
+  "toggle-mind-voice": [];
+  "interrupt-mind-voice": [];
+  "toggle-mind-voice-reply": [];
+  "replay-mind-brief": [turn: MindCompanionTurnDto];
+  "run-mind-card": [card: MindCompanionScreenCardDto];
+  "open-mind-studio": [];
 }>();
 
 const isDragOver = ref(false);
@@ -188,14 +227,14 @@ function removeRefChip(id: string) {
 
 const panelRef = ref<HTMLElement>();
 const motion = useMotion();
-let activeTween: gsap.core.Tween | undefined;
+let activeMotion: MotionHandle | undefined;
 
 const labels = computed(() => getShellLabels(props.locale));
 const govLabels = computed(() => getGovernanceLabels(props.locale));
 const presenceLabel = computed(() => props.presence && labels.value.presence[props.presence.state]);
 
 watch(motion.reduced, (reduced) => {
-  if (reduced) activeTween?.progress(1);
+  if (reduced) activeMotion?.finish();
 });
 
 function close() {
@@ -211,8 +250,23 @@ function onPointerDown(event: PointerEvent) {
   if (!props.open || props.pinned) return;
   const target = event.target;
   if (!(target instanceof Element)) return;
-  if (target.closest(".mica-overlay-host, .companion-capsule")) return;
+  if (target.closest(".mica-overlay-host, .companion-capsule, .companion-voice-hud")) return;
   close();
+}
+
+function onMindComposerKeydown(event: KeyboardEvent) {
+  if (event.isComposing) return;
+  if (event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault();
+    submitOverlayMindTurn();
+  }
+}
+
+function submitOverlayMindTurn() {
+  emit("send-mind-text");
+  if (attachedRefs.value.length > 0) {
+    attachedRefs.value = [];
+  }
 }
 
 function onKeyDown(event: KeyboardEvent) {
@@ -224,16 +278,17 @@ function onKeyDown(event: KeyboardEvent) {
 }
 
 function runEnter(element: Element, done: () => void) {
-  activeTween?.kill();
+  activeMotion?.kill();
+  activeMotion = undefined;
   if (!(element instanceof HTMLElement) || motion.reduced.value) {
     done();
     return;
   }
   element.style.willChange = "transform, opacity";
-  const fromVars: gsap.TweenVars = props.pinned
+  const fromVars: MotionValues = props.pinned
     ? { opacity: 0, x: 24 }
     : { opacity: 0, y: 12, scale: 0.98 };
-  const toVars: gsap.TweenVars = {
+  const toVars: MotionToOptions = {
     opacity: 1,
     x: 0,
     y: 0,
@@ -241,53 +296,54 @@ function runEnter(element: Element, done: () => void) {
     duration: 0.22,
     ease: "power3.out",
     overwrite: true,
+    clearProps: ["transform", "opacity", "willChange"],
     onComplete: () => {
-      activeTween = undefined;
-      gsap.set(element, { clearProps: "transform,opacity,willChange" });
+      activeMotion = undefined;
       done();
     },
   };
-  activeTween = gsap.fromTo(element, fromVars, toVars);
+  activeMotion = animateElementFromTo(element, fromVars, toVars);
 }
 
 function runLeave(element: Element, done: () => void) {
-  activeTween?.kill();
+  activeMotion?.kill();
+  activeMotion = undefined;
   if (!(element instanceof HTMLElement) || motion.reduced.value) {
     done();
     return;
   }
   element.style.willChange = "transform, opacity";
   element.style.pointerEvents = "none";
-  const toVars: gsap.TweenVars = props.pinned
+  const toVars: MotionToOptions = props.pinned
     ? { opacity: 0, x: 24, duration: 0.16, ease: "power2.in" }
     : { opacity: 0, y: 8, scale: 0.98, duration: 0.16, ease: "power2.in" };
-  activeTween = gsap.to(element, {
+  activeMotion = animateElement(element, {
     ...toVars,
     overwrite: true,
+    clearProps: ["transform", "opacity", "willChange"],
     onComplete: () => {
-      activeTween = undefined;
+      activeMotion = undefined;
       element.style.pointerEvents = "";
-      gsap.set(element, { clearProps: "transform,opacity,willChange" });
       done();
     },
   });
 }
 
 function stopTransition(element: Element) {
-  activeTween?.kill();
-  activeTween = undefined;
+  activeMotion?.kill();
+  activeMotion = undefined;
   if (element instanceof HTMLElement) {
     element.style.pointerEvents = "";
-    gsap.set(element, { clearProps: "transform,opacity,willChange" });
+    clearMotionStyles(element, ["transform", "opacity", "willChange"]);
   }
 }
 
 watch(
   () => props.pinned,
   () => {
-    activeTween?.progress(1);
+    activeMotion?.finish();
     if (panelRef.value) {
-      gsap.set(panelRef.value, { clearProps: "transform,opacity,willChange" });
+      clearMotionStyles(panelRef.value, ["transform", "opacity", "willChange"]);
     }
   },
 );
@@ -300,8 +356,8 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
-  activeTween?.progress(1);
-  activeTween = undefined;
+  activeMotion?.finish();
+  activeMotion = undefined;
   if (typeof window !== "undefined") {
     window.removeEventListener("pointerdown", onPointerDown, true);
     window.removeEventListener("keydown", onKeyDown);
@@ -518,6 +574,139 @@ onBeforeUnmount(() => {
                   <X :size="10" />
                 </button>
               </span>
+            </div>
+          </section>
+
+          <section
+            v-if="mindEnabled"
+            class="overlay-mind-chat"
+            data-testid="overlay-mind-chat"
+          >
+            <div class="mind-chat-head">
+              <div class="mind-chat-title-row">
+                <strong>{{ govLabels.mindOverlaySectionTitle }}</strong>
+                <span v-if="mindBrainCore" class="proposal-kind">{{ mindBrainCore }}</span>
+              </div>
+              <div class="mind-chat-tools">
+                <button
+                  type="button"
+                  class="overlay-icon-btn"
+                  :class="{ active: mindVoiceEnabled }"
+                  data-testid="overlay-mind-voice-reply-toggle"
+                  :aria-label="mindVoiceEnabled ? govLabels.mindHudVoiceOn : govLabels.mindHudVoiceMuted"
+                  :title="mindVoiceEnabled ? govLabels.mindHudVoiceOn : govLabels.mindHudVoiceMuted"
+                  @click="emit('toggle-mind-voice-reply')"
+                >
+                  <Volume2 v-if="mindVoiceEnabled" :size="13" />
+                  <VolumeX v-else :size="13" />
+                </button>
+                <button
+                  type="button"
+                  class="overlay-icon-btn"
+                  data-testid="overlay-open-mind-studio"
+                  :aria-label="govLabels.mindHudOpenStudio"
+                  :title="govLabels.mindHudOpenStudio"
+                  @click="emit('open-mind-studio')"
+                >
+                  <ExternalLink :size="13" />
+                </button>
+              </div>
+            </div>
+
+            <div class="mind-turn-list" data-testid="overlay-mind-turns">
+              <p
+                v-if="!mindTurns || mindTurns.length === 0"
+                class="mind-empty-hint"
+              >
+                {{ govLabels.mindOverlayEmptyHint }}
+              </p>
+              <article
+                v-for="turn in (mindTurns ?? []).slice(-6)"
+                :key="turn.turnId"
+                class="mind-turn-bubble"
+                :class="turn.role === 'user' ? 'is-user' : 'is-assistant'"
+              >
+                <div class="mind-turn-head">
+                  <span>{{
+                    turn.role === "user" ? govLabels.mindRoleUser : govLabels.mindRoleAssistant
+                  }}</span>
+                  <button
+                    v-if="turn.role === 'assistant'"
+                    type="button"
+                    class="mind-mini-btn"
+                    :aria-label="govLabels.mindHudReplay"
+                    :title="govLabels.mindHudReplay"
+                    @click="emit('replay-mind-brief', turn)"
+                  >
+                    <Volume2 :size="11" />
+                  </button>
+                </div>
+                <p class="mind-turn-content">{{ turn.content }}</p>
+                <div
+                  v-if="turn.screenCards && turn.screenCards.length > 0"
+                  class="proposal-actions"
+                >
+                  <button
+                    v-for="card in turn.screenCards"
+                    :key="card.cardId"
+                    type="button"
+                    class="proposal-btn is-primary"
+                    @click="emit('run-mind-card', card)"
+                  >
+                    <LayoutPanelLeft :size="11" />
+                    <span>{{ card.title }}</span>
+                  </button>
+                </div>
+              </article>
+            </div>
+
+            <div class="mind-composer-box">
+              <textarea
+                class="mind-composer-textarea"
+                rows="2"
+                data-testid="overlay-mind-input"
+                :value="mindDraft ?? ''"
+                :placeholder="govLabels.mindOverlayInputPlaceholder"
+                :aria-label="govLabels.mindOverlayInputPlaceholder"
+                @input="emit('update:mindDraft', ($event.target as HTMLTextAreaElement).value)"
+                @keydown="onMindComposerKeydown"
+              />
+              <div class="mind-composer-footer">
+                <button
+                  v-if="mindVoiceState === 'speaking' || mindVoiceState === 'prelude'"
+                  type="button"
+                  class="proposal-btn"
+                  data-testid="overlay-mind-interrupt"
+                  @click="emit('interrupt-mind-voice')"
+                >
+                  <Square :size="11" />
+                  <span>{{ govLabels.mindHudInterrupt }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="proposal-btn"
+                  :class="{ 'is-primary': mindListening }"
+                  data-testid="overlay-mind-mic"
+                  :aria-pressed="Boolean(mindListening)"
+                  @click="emit('toggle-mind-voice')"
+                >
+                  <MicOff v-if="mindListening" :size="12" />
+                  <Mic v-else :size="12" />
+                  <span>{{
+                    mindListening ? govLabels.mindHudStopTalk : govLabels.mindHudTalk
+                  }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="proposal-btn is-primary"
+                  data-testid="overlay-mind-send"
+                  :disabled="!(mindDraft ?? '').trim() || Boolean(mindBusy)"
+                  @click="submitOverlayMindTurn"
+                >
+                  <Send :size="12" />
+                  <span>{{ govLabels.mindHudSend }}</span>
+                </button>
+              </div>
             </div>
           </section>
         </slot>
@@ -907,6 +1096,135 @@ onBeforeUnmount(() => {
 .ref-chip-remove:hover {
   background: var(--control-hover);
   color: var(--text-strong);
+}
+.overlay-mind-chat {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.mind-chat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.mind-chat-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.mind-chat-title-row strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mind-chat-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.mind-turn-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 220px;
+  overflow: auto;
+}
+.mind-empty-hint {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+.mind-turn-bubble {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-muted);
+}
+.mind-turn-bubble.is-user {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+.mind-turn-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.mind-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.mind-mini-btn:hover {
+  background: var(--control-hover);
+  color: var(--text-strong);
+}
+.mind-turn-content {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.mind-composer-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mind-composer-textarea {
+  width: 100%;
+  min-height: 52px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-muted);
+  color: var(--text-strong);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.4;
+  resize: vertical;
+  outline: none;
+}
+.mind-composer-textarea:focus {
+  border-color: var(--accent);
+}
+.mind-composer-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.proposal-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 @media (prefers-reduced-motion: reduce) {
   .overlay-icon-btn {

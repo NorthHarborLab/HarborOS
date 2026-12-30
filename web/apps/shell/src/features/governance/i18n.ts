@@ -89,6 +89,29 @@ export interface GovernanceLabels {
   dropZoneLabel: string;
   dropZoneActive: string;
   dropZoneRemove: string;
+  mindHudTitle: string;
+  mindHudPlaceholder: string;
+  mindHudSend: string;
+  mindHudTalk: string;
+  mindHudStopTalk: string;
+  mindHudInterrupt: string;
+  mindHudReplay: string;
+  mindHudOpenStudio: string;
+  mindHudOpenDock: string;
+  mindHudCollapse: string;
+  mindHudExpand: string;
+  mindHudArrange: string;
+  mindHudVoiceOn: string;
+  mindHudVoiceMuted: string;
+  mindHudListening: string;
+  mindHudThinking: string;
+  mindHudSpeaking: string;
+  mindHudVoiceFallback: string;
+  mindOverlaySectionTitle: string;
+  mindOverlayEmptyHint: string;
+  mindOverlayInputPlaceholder: string;
+  mindRoleUser: string;
+  mindRoleAssistant: string;
   statusMap: Record<string, string>;
   actionDone: string;
   actionError: string;
@@ -185,6 +208,29 @@ const zhCN: GovernanceLabels = {
   dropZoneLabel: "拖拽桌面文件或窗口至此作为引用",
   dropZoneActive: "松开以添加引用",
   dropZoneRemove: "移除引用",
+  mindHudTitle: "Harbor Mind",
+  mindHudPlaceholder: "输入文字与主脑交流（Enter 发送），或点击麦克风语音对话…",
+  mindHudSend: "发送",
+  mindHudTalk: "语音对话",
+  mindHudStopTalk: "完成说完了",
+  mindHudInterrupt: "打断播报",
+  mindHudReplay: "播报结论",
+  mindHudOpenStudio: "打开星冕工作台",
+  mindHudOpenDock: "展开伴随栏",
+  mindHudCollapse: "收起为微胶囊",
+  mindHudExpand: "展开语音文字舱",
+  mindHudArrange: "铺开空间布局",
+  mindHudVoiceOn: "语音回复开",
+  mindHudVoiceMuted: "静音纯文字",
+  mindHudListening: "正在倾听语音…",
+  mindHudThinking: "硅基脑核研判中…",
+  mindHudSpeaking: "播报结论中…",
+  mindHudVoiceFallback: "当前浏览器环境未启用实时拾音，请直接输入文字或打开星冕工作台导入音频",
+  mindOverlaySectionTitle: "硅基主脑双向对话（文字 + 语音）",
+  mindOverlayEmptyHint: "在此直接输入文字或点击语音键与 Harbor Mind 交流，亦可拖拽上方文件/窗口引用。",
+  mindOverlayInputPlaceholder: "输入文字（Enter 发送，Shift+Enter 换行）或按麦克风说话…",
+  mindRoleUser: "伙伴",
+  mindRoleAssistant: "主脑",
   statusMap: {
     pending: "待审批",
     approved: "已批准",
@@ -300,6 +346,29 @@ const enUS: GovernanceLabels = {
   dropZoneLabel: "Drop desktop files or windows here to reference",
   dropZoneActive: "Release to attach reference",
   dropZoneRemove: "Remove reference",
+  mindHudTitle: "Harbor Mind",
+  mindHudPlaceholder: "Type a message to Harbor Mind (Enter to send), or click Mic to talk…",
+  mindHudSend: "Send",
+  mindHudTalk: "Voice Talk",
+  mindHudStopTalk: "Done Speaking",
+  mindHudInterrupt: "Interrupt",
+  mindHudReplay: "Speak Brief",
+  mindHudOpenStudio: "Open Corona Studio",
+  mindHudOpenDock: "Open Dock Panel",
+  mindHudCollapse: "Collapse to Pill",
+  mindHudExpand: "Expand Voice & Text HUD",
+  mindHudArrange: "Arrange Desktop",
+  mindHudVoiceOn: "Voice On",
+  mindHudVoiceMuted: "Muted",
+  mindHudListening: "Listening…",
+  mindHudThinking: "Synthesizing…",
+  mindHudSpeaking: "Speaking brief…",
+  mindHudVoiceFallback: "Live voice capture unavailable in this context; type text or open Corona Studio to upload audio",
+  mindOverlaySectionTitle: "Harbor Mind Symbiosis (Text + Voice)",
+  mindOverlayEmptyHint: "Type text or click the microphone to converse with Harbor Mind, or attach dropped references.",
+  mindOverlayInputPlaceholder: "Type a message (Enter to send, Shift+Enter for newline) or click Mic…",
+  mindRoleUser: "Partner",
+  mindRoleAssistant: "Mind",
   statusMap: {
     pending: "Pending",
     approved: "Approved",

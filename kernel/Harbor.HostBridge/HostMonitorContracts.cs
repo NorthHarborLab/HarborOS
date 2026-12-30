@@ -12,6 +12,7 @@ namespace Harbor.HostBridge;
 /// <param name="CallerPid">发起调用的内核进程 PID, 用于跨进程合并防自杀保护名单</param>
 /// <param name="SummaryOnly">仅采集硬件指标, 跳过进程扫描</param>
 /// <param name="Streaming">同一推送采样周期中允许复用整机计数器</param>
+/// <param name="IncludeSensors">仅摘要模式下是否同时读取温度与显卡传感器</param>
 public sealed record HostMonitorSnapshotQuery(
     string? Search = null,
     string? User = null,
@@ -21,7 +22,8 @@ public sealed record HostMonitorSnapshotQuery(
     int Limit = 300,
     int? CallerPid = null,
     bool SummaryOnly = false,
-    bool Streaming = false);
+    bool Streaming = false,
+    bool IncludeSensors = false);
 
 /// <summary>
 /// 表示从宿主机 Linux /proc 与 /sys 原生采样得到的全景硬件指标, 用户汇总与进程任务快照

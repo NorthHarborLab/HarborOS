@@ -10,6 +10,7 @@
 | --- | --- |
 | 身份与版本 | 当前 `schemaVersion` 为 1。目录、清单、归档、安装记录的 ID 与版本相符。应用代码、锁定的 SDK 制品或清单变更须递增应用版本（例如全量生态随 `@harbor/desktop-sdk 1.2.0` / `Harbor.AppSdk 0.3.0` 升级时统一按中间版本递增 `X.Y.Z` -> `X.(Y+1).0`，见 [ADR 0036](adr/0036-sdk-layout-motion-and-ecosystem-v2.md)），同 ID 同版本制品不可覆盖 |
 | 桌面入口 | 有界面应用核验 `webEntry`、图标、双语 `locales`、尺寸和可选 `widgets`、`fileHandlers`、`intents`、`commands`。无界面服务显式声明 `backend.headless: true` |
+| 实时刷新 | 含 `widgets` 或实时状态展示的应用，除主动点击刷新、首屏加载与恢复可见同步外，必须通过 Shell 统一 SSE 桥接（`data-invalidated` / `hostMonitor.subscribe`）更新数据；**严禁**后台 `setInterval` 轮询业务接口或由小组件自建常驻 SSE 连接，详见[前端规范](frontend.md#实时数据刷新与统一-sse-推送约束) |
 | 进程 | 纯前端使用 `backend: null`。后端按需启动或常驻，内部周期任务必须使用 `lifecycle: "daemon"` 或迁移到内核 Cron。检查 `idleTimeoutSeconds`、`maxMemoryMb` 和 `cpuQuotaPercent` |
 | 权限与协作 | `capabilities` 逐项说明用途，`services` 声明服务边界。新增能力核对旧清单差异与审批结果，禁止将 UI 可见性当作授权 |
 | 宿主机依赖 | 运行功能依赖的命令必须在 `aptDependencies` 声明提供它的 Debian/Ubuntu 包，按需指定 `minVersion`。核实目标发行版、实际可执行文件和版本。仅探测可选工具时记录缺失行为，不得把必需能力伪装成可选能力 |

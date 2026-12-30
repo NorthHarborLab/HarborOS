@@ -1,0 +1,13 @@
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RestorePackagesPath>$(MSBuildThisFileDirectory)obj/packages</RestorePackagesPath>
+    <RestoreFallbackFolders Condition="Exists('$(NUGET_PACKAGES)')">$(NUGET_PACKAGES)</RestoreFallbackFolders>
+    <RestoreFallbackFolders Condition="'$(RestoreFallbackFolders)' == '' and Exists('$(HOME)/.nuget/packages')">$(HOME)/.nuget/packages</RestoreFallbackFolders>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+</Project>

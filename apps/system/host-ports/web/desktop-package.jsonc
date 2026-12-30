@@ -5,7 +5,7 @@
   "name": "Harbor Net",
   "description": "宿主机监听端口与进程归属巡检，支持一键发送到接口调试台及通过 :8082 独立跨源网关安全预览本地 Web 开发服务",
   "icon": "harbor:host-ports",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "entry": "index.html",
   "protocolVersion": 1,
   "permissions": ["host.ports/read"],

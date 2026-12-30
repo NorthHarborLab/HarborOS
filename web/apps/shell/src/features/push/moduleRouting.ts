@@ -22,6 +22,10 @@ export function canReceiveResourceChange(options: {
   )
     return false;
   const { installed } = options;
+  const appScoped = /^app\.([^.]+)(?:\..+)?$/u.exec(options.resource);
+  if (appScoped) {
+    return options.running.id === appScoped[1] && installed.id === appScoped[1];
+  }
   const resource = options.permissionResource ?? options.resource;
   let actions = options.permissionAction ? [options.permissionAction] : ["read", "list"];
   if (options.resource === "audit.export") {

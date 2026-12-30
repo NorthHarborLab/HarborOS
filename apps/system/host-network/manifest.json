@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "id": "host-network",
+  "name": "网卡管理",
+  "description": "宿主机物理网卡持久化配置、路由诊断与内置 WireGuard 虚拟组网",
+  "version": "1.0.0",
+  "icon": "harbor:host-network",
+  "webEntry": "index.html",
+  "defaultSize": { "width": 1280, "height": 800 },
+  "minSize": { "width": 860, "height": 540 },
+  "backend": { "entrypoint": "harbor-network-server", "lifecycle": "daemon" },
+  "capabilities": [
+    "host.network",
+    "secrets.read",
+    "secrets.write",
+    "audit.write",
+    "notifications.send"
+  ],
+  "aptDependencies": [
+    { "package": "iproute2" },
+    { "package": "wireguard-tools" }
+  ],
+  "commands": [
+    {
+      "id": "open-interfaces",
+      "title": "打开网卡管理",
+      "keywords": ["network", "nic", "ip", "ethernet", "网卡", "网络", "IP"],
+      "locales": {
+        "zh-CN": {
+          "name": "打开网卡管理",
+          "description": "查看与配置宿主机物理网卡、IP 与持久化网络后端"
+        },
+        "en-US": {
+          "name": "Open Network Interfaces",
+          "description": "Inspect and configure physical NICs, IP addresses and persistence backends"
+        }
+      }
+    },
+    {
+      "id": "open-wireguard",
+      "title": "打开 WireGuard 虚拟组网",
+      "keywords": ["wireguard", "wg", "vpn", "tunnel", "组网", "隧道"],
+      "locales": {
+        "zh-CN": {
+          "name": "打开 WireGuard 虚拟组网",
+          "description": "管理内置 WireGuard 虚拟网卡、异地组网与客户端扫码接入"
+        },
+        "en-US": {
+          "name": "Open WireGuard Networking",
+          "description": "Manage built-in WireGuard virtual interfaces, site-to-site and client peers"
+        }
+      }
+    }
+  ],
+  "locales": {
+    "zh-CN": {
+      "name": "网卡管理",
+      "description": "宿主机物理网卡持久化配置、路由诊断与内置 WireGuard 虚拟组网"
+    },
+    "en-US": {
+      "name": "Harbor NIC",
+      "description": "Physical NIC configuration, routing diagnostics and built-in WireGuard virtual networking"
+    }
+  }
+}

@@ -43,6 +43,11 @@
 - [0036 前后端 SDK 中间版本升级、标准布局与动效体系及全量应用重构](0036-sdk-layout-motion-and-ecosystem-v2.md)
 - [0037 Harbor Ladder 宿主机网络速率历史](0037-ladder-rate-history.md)
 - [0038 Harbor Browser 瞬态沙箱隔离与主脑受控治理](0038-harbor-browser-sandbox-and-mind-governance.md)
+- [0039 内置零依赖合成层动效引擎替代 GSAP](0039-zero-dependency-motion-engine.md)
+- [0040 宿主机物理网卡持久化管理、30 秒防失联回滚与内置 WireGuard 虚拟组网](0040-host-network-and-wireguard.md)
+- [0041 Harbor Browser 自适应画面与单向视频](0041-browser-video.md)
+- [0042 Harbor Board 个人白板状态泳道与受控静态 MCP 服务](0042-harbor-board-whiteboard-and-mcp.md)
+- [0043 Harbor Mind 主脑一期: Soma 四层神经门控, 多模态文字语音共生与桌面双态栖息](0043-harbor-mind-phase1-and-voice-symbiosis.md)
 
 ## 新建记录
 

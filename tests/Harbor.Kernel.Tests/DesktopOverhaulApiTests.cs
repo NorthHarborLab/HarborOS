@@ -200,7 +200,7 @@ public sealed partial class DesktopOverhaulApiTests : IAsyncDisposable
 
         var overview = await SendJsonAsync("system/apps/overview");
         var installed = overview.GetProperty("installed").EnumerateArray().ToArray();
-        Assert.Equal(21, installed.Length);
+        Assert.Equal(22, installed.Length);
         Assert.All(installed, item =>
         {
             Assert.True(item.GetProperty("isSystemPackage").GetBoolean());

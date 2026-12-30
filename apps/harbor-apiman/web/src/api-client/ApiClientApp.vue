@@ -59,6 +59,7 @@ import {
   formatStreamServerFrame,
   isConflictError,
   parseStreamServerFrame,
+  resolveHtmlPreviewDocument,
   resolveImageDataUri,
   resolveIncomingApiClientIntent,
 } from "./helpers";
@@ -76,7 +77,8 @@ const ready = ref(false);
 const widget = ref(false);
 const pickedKeys = ref<string[]>([]);
 const subscriptions: Array<() => void> = [];
-let widgetTimer: number | undefined;
+const widgetState = ref<"loading" | "ready" | "error">("loading");
+let disposed = false;
 
 function notify(message: string, kind: "success" | "error" = "success"): void {
   if (kind === "error") {
@@ -342,9 +344,15 @@ function closeTab(tabId: string): void {
 }
 
 async function loadWorkspace(silent = false): Promise<void> {
-  if (!silent) refreshBusy.value = true;
+  if (widget.value && (refreshBusy.value || disposed)) return;
+  if (!silent || widget.value) refreshBusy.value = true;
   const run = async () => {
     const ws = await api.workspace();
+    if (widget.value) {
+      history.value = ws.history;
+      widgetState.value = "ready";
+      return;
+    }
     secretReferences.value = ws.secretReferences;
     collections.value = ws.collections;
     environments.value = ws.environments;
@@ -369,11 +377,15 @@ async function loadWorkspace(silent = false): Promise<void> {
       await loading.withLoading(run, t("正在加载工作区…"));
     }
   } catch (error) {
-    if (!silent) {
+    if (widget.value) {
+      const status = (error as { status?: number } | null)?.status;
+      if (status === 401 || status === 403) history.value = [];
+      widgetState.value = "error";
+    } else if (!silent) {
       notifyFailure(error, t("加载 Harbor ApiMan 工作区失败"));
     }
   } finally {
-    if (!silent) refreshBusy.value = false;
+    if (!silent || widget.value) refreshBusy.value = false;
   }
 }
 
@@ -418,12 +430,18 @@ async function handleSendHttpTab(tab: HttpWorkspaceTab): Promise<void> {
   try {
     const input = buildSendInputFromTab(tab, activeEnvironmentId.value);
     const response = await api.send(input);
-    const autoPreview = resolveImageDataUri(response) !== null;
+    const hasImagePreview = resolveImageDataUri(response) !== null;
+    const hasHtmlPreview = resolveHtmlPreviewDocument(response) !== null;
+    const nextResponseViewTab = hasImagePreview
+      ? "preview"
+      : tab.responseViewTab === "preview" && !hasHtmlPreview
+        ? "pretty"
+        : tab.responseViewTab;
     updateTabById(tab.id, {
       sending: false,
       response,
       lastError: null,
-      responseViewTab: autoPreview ? "preview" : tab.responseViewTab,
+      responseViewTab: nextResponseViewTab,
     });
     if (response.historyId) {
       activeHistoryId.value = response.historyId;
@@ -941,6 +959,7 @@ onMounted(async () => {
   try {
     await loading.withLoading(async () => {
       const context = await client.ready();
+      if (disposed) return;
       theme.initialize(context);
       document.documentElement.lang = locale.value = context.locale ?? "zh-CN";
       subscriptions.push(
@@ -950,7 +969,29 @@ onMounted(async () => {
       );
       widget.value = context.mode === "widget" || context.mode === "widget-popover";
       if (widget.value) {
-        widgetTimer = window.setInterval(() => void loadWorkspace(true), 30000);
+        ready.value = true;
+        subscriptions.push(
+          client.on("data-invalidated", (rawEvent) => {
+            const resource = Reflect.get(Object(rawEvent), "resource");
+            if (typeof resource === "string" && resource.startsWith("app.harbor-apiman") && !document.hidden) {
+              void loadWorkspace(true);
+            }
+          }),
+          client.widgets.onVisibilityChange((visible) => {
+            if (visible && !document.hidden) {
+              void loadWorkspace(true);
+            }
+          }),
+        );
+        const onDocVisibility = () => {
+          if (!document.hidden) {
+            void loadWorkspace(true);
+          }
+        };
+        document.addEventListener("visibilitychange", onDocVisibility);
+        subscriptions.push(() => document.removeEventListener("visibilitychange", onDocVisibility));
+        await loadWorkspace(true);
+        return;
       }
       const openedFromStartupIntent = handleIncomingParams(context.params);
       if (!openedFromStartupIntent && tabs.value.length === 0) {
@@ -966,11 +1007,11 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  disposed = true;
   closeAllStreamSockets();
   window.removeEventListener("beforeunload", closeAllStreamSockets);
   window.removeEventListener("pagehide", closeAllStreamSockets);
   subscriptions.forEach((stop) => stop());
-  window.clearInterval(widgetTimer);
   theme.stop();
   client.destroy();
 });
@@ -980,7 +1021,17 @@ onBeforeUnmount(() => {
   <main ref="appRootRef" class="api-client-app" data-testid="api-client-app">
     <section v-if="ready && widget" class="ac-recent">
       <strong>{{ t("最近请求") }}</strong>
-      <p v-if="!history.length">{{ t("暂无请求记录") }}</p>
+      <p v-if="widgetState === 'loading'" role="status">{{ t("正在读取请求记录…") }}</p>
+      <button
+        v-else-if="widgetState === 'error'"
+        type="button"
+        class="button"
+        :disabled="refreshBusy"
+        @click="loadWorkspace(true)"
+      >
+        {{ history.length ? t("更新失败，显示上次结果 · 重试") : t("读取失败 · 重试") }}
+      </button>
+      <p v-else-if="!history.length">{{ t("暂无请求记录") }}</p>
       <div v-for="item in history.slice(0, 6)" :key="item.id">
         <b>{{ item.statusCode }}</b
         ><span>{{ item.method }} {{ item.resolvedUrl }}</span

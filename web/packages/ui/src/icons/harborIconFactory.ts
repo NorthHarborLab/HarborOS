@@ -18,6 +18,7 @@ export type HarborIconId =
   | "harbor:harbor-chat"
   | "harbor:host-firewall"
   | "harbor:host-ports"
+  | "harbor:host-network"
   | "harbor:api-client"
   | "harbor:host-gateway"
   | "harbor:host-ladder"
@@ -34,7 +35,10 @@ export type HarborIconId =
   | "harbor:user-management"
   | "harbor:permission-management"
   | "harbor:notification-channels"
-  | "harbor:object-storage";
+  | "harbor:object-storage"
+  | "harbor:harbor-browser"
+  | "harbor:notification-center"
+  | "harbor:harbor-devkit";
 
 export type HarborIconUid = (suffix: string) => string;
 

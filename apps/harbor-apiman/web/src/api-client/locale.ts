@@ -50,6 +50,9 @@ const english: Record<string, string> = {
     "Could not copy to the clipboard. Select and copy the text manually.",
   连接桌面工作台宿主失败: "Could not connect to the desktop",
   最近请求: "Recent requests",
+  "正在读取请求记录…": "Loading recent requests…",
+  "更新失败，显示上次结果 · 重试": "Showing previous requests · Retry",
+  "读取失败 · 重试": "Load failed · Retry",
   暂无请求记录: "No recent requests",
   多请求调试标签工作区: "Request tabs",
   打开的请求与流式调试标签页: "Open requests and streams",
@@ -365,8 +368,17 @@ const english: Record<string, string> = {
   格式化: "Pretty",
   原文: "Raw",
   "响应 Headers": "Headers",
+  预览: "Preview",
   "二进制 / 图片预览": "Binary / image",
   "cURL 预览": "cURL",
+  压缩: "Minify",
+  "JSON 已压缩": "JSON minified",
+  "HTML 预览": "HTML preview",
+  "安全沙箱渲染，已禁用脚本": "Sandboxed preview (scripts disabled)",
+  "响应 HTML 页面预览": "HTML response preview",
+  当前响应不支持可视化预览: "No visual preview available",
+  "仅支持图片（PNG/JPEG/GIF/WebP/SVG 等）与 HTML 响应预览，当前内容请在“格式化”或“原文”标签页查看。":
+    "Visual preview supports images (PNG, JPEG, GIF, WebP, SVG) and HTML responses. Use Pretty or Raw to inspect this payload.",
 };
 
 export function t(key: string, ...values: unknown[]): string {

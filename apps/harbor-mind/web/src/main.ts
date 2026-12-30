@@ -1,0 +1,33 @@
+import "@harbor/desktop-sdk/theme.css";
+import { createApp } from "vue";
+import App from "./App.vue";
+import "./mind.css";
+
+async function bootstrap(): Promise<void> {
+  if (import.meta.env.DEV && window.parent === window) {
+    const [{ startDesktopPreview }, { createMindPreviewBackend }] = await Promise.all([
+      import("@harbor/desktop-sdk/devtools"),
+      import("./previewMock"),
+    ]);
+    const paramsUrl = new URLSearchParams(window.location.search);
+    const initialTheme = paramsUrl.get("theme") === "dark" ? "dark" : "light";
+    const initialLocale = paramsUrl.get("locale") === "en-US" ? "en-US" : "zh-CN";
+    const initialMode = paramsUrl.get("mode") === "widget" ? "widget" : "window";
+    const mock = createMindPreviewBackend();
+    const preview = startDesktopPreview({
+      enabled: import.meta.env.DEV,
+      appId: "harbor-mind",
+      appName: "Harbor Mind",
+      theme: initialTheme,
+      locale: initialLocale,
+      mode: initialMode,
+      handlers: mock.handlers,
+    });
+    import.meta.hot?.dispose(() => {
+      preview.dispose();
+    });
+  }
+  createApp(App).mount("#app");
+}
+
+void bootstrap();

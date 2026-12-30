@@ -140,3 +140,63 @@ body,
 .table-row-action.danger {
   color: var(--danger);
 }
+
+/* Keep approval controls accessible when the batch spans several screens. */
+.form-modal {
+  width: min(620px, 100vw - 32px);
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  overflow: hidden;
+}
+
+.form-modal.expanded {
+  width: calc(100vw - 32px);
+}
+
+.form-modal-form {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 34px);
+}
+
+.expanded .form-modal-form {
+  height: calc(100dvh - 34px);
+}
+
+.modal-title,
+.modal-footer {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+}
+
+.modal-title {
+  padding: 8px 8px 8px 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.form-modal .modal-title .modal-title-content h2 {
+  flex: 0 1 auto;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 20px;
+  overflow: auto;
+  font-size: 13px;
+}
+
+.modal-footer {
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+}
+
+.modal-footer .spacer {
+  flex: 1;
+}

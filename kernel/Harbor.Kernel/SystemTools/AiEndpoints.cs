@@ -46,6 +46,7 @@ internal sealed partial class CoreApi
             p.AddWithValue("$concurrent", input.MaxConcurrency);
             p.AddWithValue("$now", Now);
         }, Ct);
+        ResolveRealtimeHub()?.PublishTransientInvalidation("ai.usage", null, TimeSpan.FromSeconds(2));
         return Results.NoContent();
     }
 
@@ -77,6 +78,7 @@ internal sealed partial class CoreApi
             p.AddWithValue("$model", model);
             p.AddWithValue("$cost", amount.ToString(CultureInfo.InvariantCulture));
         }, Ct);
+        ResolveRealtimeHub()?.PublishTransientInvalidation("ai.usage", null, TimeSpan.FromSeconds(2));
         return Results.NoContent();
     }
 
@@ -104,7 +106,12 @@ internal sealed partial class CoreApi
             p.AddWithValue("$cost", cost.ToString(CultureInfo.InvariantCulture));
             p.AddWithValue("$id", id);
         }, Ct);
-        return count == 1 ? Results.NoContent() : Error(409, "invalid_request");
+        if (count == 1)
+        {
+            ResolveRealtimeHub()?.PublishTransientInvalidation("ai.usage", null, TimeSpan.FromSeconds(2));
+            return Results.NoContent();
+        }
+        return Error(409, "invalid_request");
     }
 
     /// <summary>
@@ -574,22 +581,26 @@ internal sealed partial class CoreApi
     /// <param name="result">计费结果</param>
     /// <param name="error">失败代码</param>
     /// <returns>写入任务</returns>
-    private Task LogInvocation(AiModelDto model, AiChatCompletionDto result, string? error) => Ai.ExecuteWriteAsync("""
-        INSERT INTO ai_invocations(id,account_id,caller_source,model_logical_name,upstream_model,prompt_tokens,
-            completion_tokens,cost_decimal,duration_ms,status,error_message,created_at_ms)
-        VALUES($id,$account,'ai-playground',$name,$upstream,$prompt,$completion,$cost,$duration,$status,$error,$now)
-        """, p =>
+    private async Task LogInvocation(AiModelDto model, AiChatCompletionDto result, string? error)
     {
-        p.AddWithValue("$id", SnowflakeId.NewId());
-        p.AddWithValue("$account", User.Profile.Id);
-        p.AddWithValue("$name", model.LogicalName);
-        p.AddWithValue("$upstream", model.UpstreamModel);
-        p.AddWithValue("$prompt", result.PromptTokens);
-        p.AddWithValue("$completion", result.CompletionTokens);
-        p.AddWithValue("$cost", result.CostDecimal);
-        p.AddWithValue("$duration", result.DurationMs);
-        p.AddWithValue("$status", error == null ? "success" : "failed");
-        p.AddWithValue("$error", (object?)error ?? DBNull.Value);
-        p.AddWithValue("$now", Now);
-    });
+        await Ai.ExecuteWriteAsync("""
+            INSERT INTO ai_invocations(id,account_id,caller_source,model_logical_name,upstream_model,prompt_tokens,
+                completion_tokens,cost_decimal,duration_ms,status,error_message,created_at_ms)
+            VALUES($id,$account,'ai-playground',$name,$upstream,$prompt,$completion,$cost,$duration,$status,$error,$now)
+            """, p =>
+        {
+            p.AddWithValue("$id", SnowflakeId.NewId());
+            p.AddWithValue("$account", User.Profile.Id);
+            p.AddWithValue("$name", model.LogicalName);
+            p.AddWithValue("$upstream", model.UpstreamModel);
+            p.AddWithValue("$prompt", result.PromptTokens);
+            p.AddWithValue("$completion", result.CompletionTokens);
+            p.AddWithValue("$cost", result.CostDecimal);
+            p.AddWithValue("$duration", result.DurationMs);
+            p.AddWithValue("$status", error == null ? "success" : "failed");
+            p.AddWithValue("$error", (object?)error ?? DBNull.Value);
+            p.AddWithValue("$now", Now);
+        });
+        ResolveRealtimeHub()?.PublishTransientInvalidation("ai.usage", CurrentAccountId > 0 ? CurrentAccountId : null, TimeSpan.FromSeconds(2));
+    }
 }

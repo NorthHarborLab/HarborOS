@@ -9,10 +9,15 @@ import DevWorkbenchApp from "./dev-workbench/DevWorkbenchApp.vue";
 const mode = ref<"window" | "widget">();
 const sessions = shallowRef<DesktopDevSession[]>([]);
 const error = ref(false);
+const initialized = ref(false);
+const refreshing = ref(false);
+let disposed = false;
 const feedback = useAppFeedback(client);
 const english = isAgentEnglish;
-let timer: ReturnType<typeof setInterval> | undefined;
 let stopTheme: (() => void) | undefined;
+let stopInvalidation: (() => void) | undefined;
+let stopVisibility: (() => void) | undefined;
+let onDocumentVisibility: (() => void) | undefined;
 
 function locale(value?: string) {
   setAgentLocale(value);
@@ -21,10 +26,16 @@ const stopLocale = client.on("locale-changed", (value) => {
   if (value && typeof value === "object" && "locale" in value) locale(String(value.locale));
 });
 async function refresh() {
+  if (refreshing.value || disposed) return;
+  refreshing.value = true;
   try {
     sessions.value = (await client.devWorkbench.sessions("")).slice(0, 6);
+    initialized.value = true;
     error.value = false;
   } catch (reason) {
+    if (disposed) return;
+    const status = (reason as { status?: number } | null)?.status;
+    if (status === 401 || status === 403) sessions.value = [];
     if (!error.value) {
       void feedback.notifyError(
         reason,
@@ -32,19 +43,38 @@ async function refresh() {
       );
     }
     error.value = true;
+  } finally {
+    refreshing.value = false;
   }
 }
 void client
   .ready()
   .then((context) => {
+    if (disposed) return;
     locale(context.locale);
     if (context.widget || context.mode === "widget" || context.mode === "widget-popover") {
       mode.value = "widget";
       const theme = bindModuleTheme(client);
       theme.initialize(context);
       stopTheme = theme.stop;
+      stopInvalidation = client.on("data-invalidated", (rawEvent) => {
+        const resource = Reflect.get(Object(rawEvent), "resource");
+        if (typeof resource === "string" && resource.startsWith("app.harbor-agent") && !document.hidden) {
+          void refresh();
+        }
+      });
+      stopVisibility = client.widgets.onVisibilityChange((visible) => {
+        if (visible && !document.hidden) {
+          void refresh();
+        }
+      });
+      onDocumentVisibility = () => {
+        if (!document.hidden) {
+          void refresh();
+        }
+      };
+      document.addEventListener("visibilitychange", onDocumentVisibility);
       void refresh();
-      timer = setInterval(refresh, 10000);
     } else {
       mode.value = "window";
     }
@@ -53,7 +83,13 @@ void client
     mode.value = "window";
   });
 onBeforeUnmount(() => {
-  clearInterval(timer);
+  disposed = true;
+  stopInvalidation?.();
+  stopVisibility?.();
+  if (onDocumentVisibility) {
+    document.removeEventListener("visibilitychange", onDocumentVisibility);
+    onDocumentVisibility = undefined;
+  }
   stopTheme?.();
   stopLocale();
 });
@@ -68,7 +104,16 @@ onBeforeUnmount(() => {
         {{ english ? "+ New session" : "+ 新建会话" }}
       </button>
     </header>
-    <button v-if="error" @click="refresh">{{ english ? "Retry" : "重试" }}</button>
+    <button v-if="error" :disabled="refreshing" @click="refresh">
+      {{
+        sessions.length
+          ? tAgent("更新失败，显示上次结果 · 重试", "Showing previous sessions · Retry")
+          : tAgent("读取失败 · 重试", "Load failed · Retry")
+      }}
+    </button>
+    <p v-else-if="!initialized" role="status">
+      {{ tAgent("正在读取最近会话…", "Loading recent sessions…") }}
+    </p>
     <p v-else-if="!sessions.length">{{ english ? "No recent sessions" : "暂无最近会话" }}</p>
     <button
       v-for="item in sessions"

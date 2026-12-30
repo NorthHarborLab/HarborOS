@@ -170,7 +170,7 @@ public sealed class AuthAndDesktopApiTests : IAsyncDisposable
         Assert.Equal("请先登录", (await Send("auth/me", status: 401)).GetProperty("message").GetString());
         await Send("auth/bootstrap", Admin);
         var zh = (await Send("desktop/catalog")).GetProperty("items");
-        Assert.Equal(21, zh.GetArrayLength());
+        Assert.Equal(22, zh.GetArrayLength());
         Assert.Equal("通知中心", zh[0].GetProperty("name").GetString());
         Assert.Equal("http://192.168.1.50:82/system-packages/notification-center/1.0.28/index.html", zh[0].GetProperty("entryUrl").GetString());
         Assert.False(zh[0].TryGetProperty("permissionMode", out _));
@@ -185,8 +185,8 @@ public sealed class AuthAndDesktopApiTests : IAsyncDisposable
         client.DefaultRequestHeaders.Add("Accept-Language", "en-US");
         var en = (await Send("desktop/catalog")).GetProperty("items");
         Assert.Equal("Notifications", en[0].GetProperty("name").GetString());
-        Assert.Equal("Demo", en[21].GetProperty("name").GetString());
-        Assert.Equal("http://192.168.1.50:82/packages/demo/1.0/index.html", en[21].GetProperty("entryUrl").GetString());
+        Assert.Equal("Demo", en[22].GetProperty("name").GetString());
+        Assert.Equal("http://192.168.1.50:82/packages/demo/1.0/index.html", en[22].GetProperty("entryUrl").GetString());
         Assert.Equal("通知中心", (await Send("desktop/catalog?locale=zh-CN")).GetProperty("items")[0].GetProperty("name").GetString());
     }
 
@@ -201,7 +201,7 @@ public sealed class AuthAndDesktopApiTests : IAsyncDisposable
         var root = (await Send("auth/me")).GetProperty("id").GetString();
         await Send("system/users", Member, 201);
         await Send("system/users", Member, 409);
-        Assert.Equal(20, (await Send("system/users")).GetProperty("assignableApps").GetArrayLength());
+        Assert.Equal(21, (await Send("system/users")).GetProperty("assignableApps").GetArrayLength());
         foreach (var change in new[] { "\"isAdmin\":false,\"status\":\"active\"", "\"isAdmin\":true,\"status\":\"disabled\"" })
         {
             var body = "{\"displayName\":\"Root\",\"allowSudo\":true,\"grantedAppIds\":[]," + change + "}";

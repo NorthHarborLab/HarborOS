@@ -4,6 +4,7 @@ using System.Text.Json.Serialization.Metadata;
 using Harbor.HostBridge;
 using Harbor.HostBridge.Disks;
 using Harbor.HostBridge.Firewall;
+using Harbor.HostBridge.Network;
 using Harbor.HostBridge.Tpm2;
 
 namespace Harbor.HostAgent;
@@ -232,6 +233,36 @@ internal sealed class HostOpsDispatcher(HostRpcRequest request)
                     var chPayload = Read(json.HostLinuxPasswordPayload);
                     return Reply(LinuxPamInterop.ChangePassword(chPayload.Username, chPayload.Password, chPayload.NewPassword ?? string.Empty),
                         json.HostOperationResult);
+                case "host.net.snapshot":
+                    var netQuery = string.IsNullOrWhiteSpace(request.PayloadJson)
+                        ? new HostNetSnapshotQuery()
+                        : Read(json.HostNetSnapshotQuery);
+                    return Reply(await HostNetwork.GetSnapshotAsync(netQuery, ct), json.HostNetSnapshot);
+                case "host.net.nic.apply":
+                    return Reply(await HostNetwork.ApplyNicAsync(Read(json.HostNetNicApplyRequest), ct),
+                        json.HostNetApplyResult);
+                case "host.net.rollback.confirm":
+                    return Reply(await HostNetwork.ConfirmRollbackAsync(Read(json.HostNetRollbackTokenPayload), ct),
+                        json.HostNetApplyResult);
+                case "host.net.rollback.revert":
+                    var revertPayload = string.IsNullOrWhiteSpace(request.PayloadJson)
+                        ? new HostNetRollbackTokenPayload()
+                        : Read(json.HostNetRollbackTokenPayload);
+                    return Reply(await HostNetwork.RevertRollbackAsync(revertPayload, ct), json.HostNetApplyResult);
+                case "host.net.wg.keygen":
+                    var keygenReq = string.IsNullOrWhiteSpace(request.PayloadJson)
+                        ? new HostWireGuardKeygenRequest()
+                        : Read(json.HostWireGuardKeygenRequest);
+                    return Reply(HostNetwork.GenerateWireGuardKeyPair(keygenReq), json.HostWireGuardKeyPair);
+                case "host.net.wg.apply":
+                    return Reply(await HostNetwork.ApplyWireGuardAsync(Read(json.HostWireGuardApplyRequest), ct),
+                        json.HostNetApplyResult);
+                case "host.net.wg.down":
+                    return Reply(await HostNetwork.BringDownWireGuardAsync(Read(json.HostWireGuardDownRequest), ct),
+                        json.HostNetApplyResult);
+                case "host.net.diagnose":
+                    return Reply(await HostNetwork.DiagnoseAsync(Read(json.HostNetDiagnoseRequest), ct),
+                        json.HostNetDiagnoseResult);
                 default:
                     return new(request.RequestId, false, 404, "host_operation_unknown");
             }
@@ -268,6 +299,11 @@ internal sealed class HostOpsDispatcher(HostRpcRequest request)
     /// 共享宿主机真实 iptables 多表无损引擎与自动回滚协调器
     /// </summary>
     private static FirewallRollbackCoordinator LiveFirewall { get; } = new();
+
+    /// <summary>
+    /// 共享宿主机物理网卡持久化适配, WireGuard 受控原语与 30 秒防失联回滚协调器
+    /// </summary>
+    private static HostNetworkRollbackCoordinator HostNetwork { get; } = new();
 
     /// <summary>
     /// 解码操作参数

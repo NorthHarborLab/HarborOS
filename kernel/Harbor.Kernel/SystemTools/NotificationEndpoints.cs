@@ -468,6 +468,7 @@ internal sealed partial class CoreApi
             message.Title,
             message.Body,
             Ct);
+        ResolveRealtimeHub()?.NotifyInboxChanged(SnowflakeId.Parse(User.Profile.Id), "notification.created", message);
         return Results.Json(message, KernelJsonContext.Default.InboxMessageDto);
     }
 
@@ -512,6 +513,7 @@ internal sealed partial class CoreApi
             p.AddWithValue("$all", all);
             p.AddWithValue("$id", TargetId);
         }, Ct);
+        ResolveRealtimeHub()?.NotifyInboxChanged(SnowflakeId.Parse(User.Profile.Id), "notifications.read");
         return Results.NoContent();
     }
 
@@ -537,6 +539,7 @@ internal sealed partial class CoreApi
             p.AddWithValue("$account", User.Profile.Id);
             p.AddWithValue("$all", all);
         }, Ct);
+        ResolveRealtimeHub()?.NotifyInboxChanged(SnowflakeId.Parse(User.Profile.Id), "notifications.read");
         return await Inbox();
     }
 }

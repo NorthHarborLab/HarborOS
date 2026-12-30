@@ -4,6 +4,7 @@ import { t } from "./i18n";
 import type {
   HeatTier,
   HostMemoryMetrics,
+  HostMonitorSnapshot,
   HostProcessItem,
   HostStartupItem,
   HostSudoStatus,
@@ -74,6 +75,76 @@ export function formatByteRate(bytesPerSec: number | null | undefined): string {
   }
   if (bytesPerSec < 1) return "0 B/s";
   return `${formatBytes(bytesPerSec)}/s`;
+}
+
+export type HostTemperatureSensor = NonNullable<
+  HostMonitorSnapshot["sensors"]
+>["temperatures"][number];
+
+const NON_CPU_SENSOR_PATTERN =
+  /\b(?:nvme|nouveau|amdgpu|nvidia|radeon|i915|xe|iwlwifi|r8169|igc|e1000|mt79\w*|ath1\w*|spd5118|jc42|drivetemp|battery|bat\d*|ucsi|gpu|wifi|wlan|nic|eth\d*)\b/i;
+
+const AMD_CPU_CHIP_PATTERN = /\b(?:k10temp|zenpower\d*|k8temp|fam15h_power)\b/i;
+const INTEL_CPU_CHIP_PATTERN = /\bcoretemp\b/i;
+const PRIMARY_CPU_THERMAL_PATTERN =
+  /\b(?:x86_pkg_temp|cpu[_-]?thermal|cpu[_-]?pkg|cpu\s+package|tcpu|cputin)\b/i;
+const SECONDARY_CPU_THERMAL_PATTERN = /\b(?:soc[_-]?thermal|peci|cpu)\b/i;
+const ACPI_THERMAL_PATTERN = /\bacpitz\b/i;
+
+function classifyCpuTemperaturePriority(sensor: HostTemperatureSensor): number {
+  const combined = `${sensor.label} ${sensor.id}`.trim();
+  if (!combined || NON_CPU_SENSOR_PATTERN.test(combined)) {
+    return 0;
+  }
+  if (AMD_CPU_CHIP_PATTERN.test(combined)) {
+    return /\b(?:tctl|tdie)\b/i.test(combined) ? 1 : 2;
+  }
+  if (INTEL_CPU_CHIP_PATTERN.test(combined)) {
+    return /\bpackage\b/i.test(combined) ? 1 : 2;
+  }
+  if (PRIMARY_CPU_THERMAL_PATTERN.test(combined)) {
+    return 1;
+  }
+  if (SECONDARY_CPU_THERMAL_PATTERN.test(combined)) {
+    return 2;
+  }
+  if (ACPI_THERMAL_PATTERN.test(combined)) {
+    return 3;
+  }
+  return 0;
+}
+
+export function isCpuTemperatureSensor(sensor: HostTemperatureSensor): boolean {
+  const priority = classifyCpuTemperaturePriority(sensor);
+  return priority === 1 || priority === 2;
+}
+
+export function resolveCpuTemperatureSensor(
+  temperatures: readonly HostTemperatureSensor[] | undefined,
+): HostTemperatureSensor | undefined {
+  if (!temperatures || temperatures.length === 0) return undefined;
+  let best: HostTemperatureSensor | undefined;
+  let bestPriority = Number.POSITIVE_INFINITY;
+  for (const sensor of temperatures) {
+    if (!Number.isFinite(sensor.celsius)) continue;
+    const priority = classifyCpuTemperaturePriority(sensor);
+    if (priority > 0 && priority < bestPriority) {
+      best = sensor;
+      bestPriority = priority;
+      if (bestPriority === 1) break;
+    }
+  }
+  return best;
+}
+
+export function sortTemperatureSensors(
+  temperatures: readonly HostTemperatureSensor[],
+): HostTemperatureSensor[] {
+  return [...temperatures].sort((left, right) => {
+    const leftCpu = isCpuTemperatureSensor(left) ? 0 : 1;
+    const rightCpu = isCpuTemperatureSensor(right) ? 0 : 1;
+    return leftCpu - rightCpu;
+  });
 }
 
 export function formatTemperature(value?: number | null) {

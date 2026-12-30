@@ -271,13 +271,14 @@ internal sealed class LadderRefresh(LadderStore store, IHarborKernelSdkClient sd
                         || now - last >= TimeSpan.FromHours(Math.Min(720, x.Interval)))
                     .OrderBy(x => x.Updated, StringComparer.Ordinal).ToArray();
                 var version = profile.Version;
+                var meteredNodes = LadderTrafficUsage.MeteredNodeIds();
                 foreach (var batch in sources.Chunk(3))
                 {
                     var ids = batch.Where(x => !x.IsSet).Select(x => x.Id).ToArray();
                     if (ids.Length > 0)
                     {
                         var result = await LadderBatch.RefreshAsync(new LadderBatchRequest(version, ids), store,
-                            download ?? LadderSubscriptionSource.DownloadAsync, deadline.Token);
+                            download ?? LadderSubscriptionSource.DownloadAsync, deadline.Token, meteredNodes);
                         version = result.Version;
                         ok += result.Items.Count(x => x.Error.Length == 0);
                         failed += result.Items.Count(x => x.Error.Length != 0);

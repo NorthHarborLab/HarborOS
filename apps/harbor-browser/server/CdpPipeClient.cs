@@ -200,7 +200,7 @@ internal interface ICdpSessionController : IAsyncDisposable
 /// <summary>
 /// 经沙箱桥接目录 Unix 域套接字连接 Chromium --remote-debugging-pipe (空字节分隔帧) 的零污染控制器
 /// </summary>
-internal sealed class CdpPipeClient : ICdpSessionController
+internal sealed partial class CdpPipeClient : ICdpSessionController
 {
     /// <summary>
     /// 单条 CDP 消息允许缓冲的最大字节上限 (16 MiB, 容纳高分辨率截图帧)
@@ -386,6 +386,7 @@ internal sealed class CdpPipeClient : ICdpSessionController
         }
 
         await AttachAndActivateTargetAsync(pageTargetId, initialUrl, cancellationToken).ConfigureAwait(false);
+        _sampling = AdaptCaptureAsync(_shutdown.Token);
     }
 
     /// <summary>
@@ -724,7 +725,7 @@ internal sealed class CdpPipeClient : ICdpSessionController
     }
 
     /// <summary>
-    /// 通过 Input.dispatchMouseEvent 派发远程视口鼠标事件
+    /// 通过 Input.dispatchMouseEvent 派发鼠标事件, 保持拖动期间按键掩码并在释放时清零
     /// </summary>
     /// <param name="eventType">事件名</param>
     /// <param name="x">横坐标</param>
@@ -754,6 +755,9 @@ internal sealed class CdpPipeClient : ICdpSessionController
             ["x"] = x,
             ["y"] = y,
             ["button"] = string.IsNullOrWhiteSpace(button) ? "none" : button,
+            ["buttons"] = eventType is "mousePressed" or "mouseMoved"
+                ? button switch { "left" => 1, "right" => 2, "middle" => 4, _ => 0 }
+                : 0,
             ["clickCount"] = clickCount,
             ["modifiers"] = modifiers,
         };
@@ -831,28 +835,36 @@ internal sealed class CdpPipeClient : ICdpSessionController
     /// <returns>设置完成任务</returns>
     public async Task SetViewportAsync(int width, int height, CancellationToken cancellationToken = default)
     {
-        var sessionId = GetActiveCdpSessionId();
-        if (_viewportWidth == width && _viewportHeight == height)
+        await _captureGate.WaitAsync(cancellationToken);
+        try
         {
-            return;
-        }
+            var sessionId = GetActiveCdpSessionId();
+            if (_viewportWidth == width && _viewportHeight == height)
+            {
+                return;
+            }
 
-        await SendCommandAsync(
-                "Emulation.setDeviceMetricsOverride",
-                new JsonObject
-                {
-                    ["width"] = width,
-                    ["height"] = height,
-                    ["deviceScaleFactor"] = 1,
-                    ["mobile"] = false,
-                },
-                sessionId,
-                cancellationToken)
-            .ConfigureAwait(false);
-        await SendCommandAsync("Page.stopScreencast", new JsonObject(), sessionId, cancellationToken).ConfigureAwait(false);
-        _viewportWidth = width;
-        _viewportHeight = height;
-        await StartScreencastOnSessionAsync(sessionId, cancellationToken).ConfigureAwait(false);
+            await SendCommandAsync(
+                    "Emulation.setDeviceMetricsOverride",
+                    new JsonObject
+                    {
+                        ["width"] = width,
+                        ["height"] = height,
+                        ["deviceScaleFactor"] = 1,
+                        ["mobile"] = false,
+                    },
+                    sessionId,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            await SendCommandAsync("Page.stopScreencast", new JsonObject(), sessionId, cancellationToken).ConfigureAwait(false);
+            _viewportWidth = width;
+            _viewportHeight = height;
+            await StartScreencastOnSessionAsync(sessionId, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _captureGate.Release();
+        }
     }
 
     /// <summary>
@@ -889,94 +901,102 @@ internal sealed class CdpPipeClient : ICdpSessionController
         string? optionalNavigateUrl,
         CancellationToken cancellationToken)
     {
-        string cdpSessionId;
-        string? previousSession;
-        var alreadyAttached = false;
-        lock (_stateLock)
+        await _captureGate.WaitAsync(cancellationToken);
+        try
         {
-            previousSession = _activeCdpSessionId;
-            if (_tabs.TryGetValue(targetId, out var existing) && !string.IsNullOrEmpty(existing.CdpSessionId))
+            string cdpSessionId;
+            string? previousSession;
+            var alreadyAttached = false;
+            lock (_stateLock)
             {
-                cdpSessionId = existing.CdpSessionId;
-                alreadyAttached = true;
+                previousSession = _activeCdpSessionId;
+                if (_tabs.TryGetValue(targetId, out var existing) && !string.IsNullOrEmpty(existing.CdpSessionId))
+                {
+                    cdpSessionId = existing.CdpSessionId;
+                    alreadyAttached = true;
+                }
+                else
+                {
+                    cdpSessionId = string.Empty;
+                }
             }
-            else
-            {
-                cdpSessionId = string.Empty;
-            }
-        }
 
-        if (!alreadyAttached)
-        {
-            var attached = await SendCommandAsync(
-                    "Target.attachToTarget",
+            if (!alreadyAttached)
+            {
+                var attached = await SendCommandAsync(
+                        "Target.attachToTarget",
+                        new JsonObject
+                        {
+                            ["targetId"] = targetId,
+                            ["flatten"] = true,
+                        },
+                        null,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+                cdpSessionId = attached["sessionId"]?.GetValue<string>()
+                               ?? throw new InvalidOperationException("Target.attachToTarget 未返回 sessionId");
+
+                await SendCommandAsync("Page.enable", new JsonObject(), cdpSessionId, cancellationToken).ConfigureAwait(false);
+                await SendCommandAsync("DOM.enable", new JsonObject(), cdpSessionId, cancellationToken).ConfigureAwait(false);
+                await SendCommandAsync("Accessibility.enable", new JsonObject(), cdpSessionId, cancellationToken).ConfigureAwait(false);
+            }
+
+            // 新建和切换标签页都要结束原有画面流, 避免再次激活时重复启动。
+            if (!string.IsNullOrEmpty(previousSession))
+            {
+                try
+                {
+                    await SendCommandAsync("Page.stopScreencast", new JsonObject(), previousSession, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                catch (InvalidOperationException) when (previousSession != cdpSessionId)
+                {
+                    // 关闭活动标签页时旧目标可能已由浏览器销毁。
+                }
+            }
+
+            lock (_stateLock)
+            {
+                _activeTargetId = targetId;
+                _activeCdpSessionId = cdpSessionId;
+                if (!_tabs.ContainsKey(targetId))
+                {
+                    _tabs[targetId] = ("New Tab", optionalNavigateUrl ?? "about:blank", cdpSessionId);
+                }
+            }
+
+            await SendCommandAsync(
+                    "Emulation.setDeviceMetricsOverride",
                     new JsonObject
                     {
-                        ["targetId"] = targetId,
-                        ["flatten"] = true,
+                        ["width"] = _viewportWidth,
+                        ["height"] = _viewportHeight,
+                        ["deviceScaleFactor"] = 1,
+                        ["mobile"] = false,
                     },
-                    null,
-                    cancellationToken)
-                .ConfigureAwait(false);
-            cdpSessionId = attached["sessionId"]?.GetValue<string>()
-                           ?? throw new InvalidOperationException("Target.attachToTarget 未返回 sessionId");
-
-            await SendCommandAsync("Page.enable", new JsonObject(), cdpSessionId, cancellationToken).ConfigureAwait(false);
-            await SendCommandAsync("DOM.enable", new JsonObject(), cdpSessionId, cancellationToken).ConfigureAwait(false);
-            await SendCommandAsync("Accessibility.enable", new JsonObject(), cdpSessionId, cancellationToken).ConfigureAwait(false);
-        }
-
-        // 新建和切换标签页都要结束原有画面流, 避免再次激活时重复启动。
-        if (!string.IsNullOrEmpty(previousSession))
-        {
-            try
-            {
-                await SendCommandAsync("Page.stopScreencast", new JsonObject(), previousSession, cancellationToken)
-                    .ConfigureAwait(false);
-            }
-            catch (InvalidOperationException) when (previousSession != cdpSessionId)
-            {
-                // 关闭活动标签页时旧目标可能已由浏览器销毁。
-            }
-        }
-
-        lock (_stateLock)
-        {
-            _activeTargetId = targetId;
-            _activeCdpSessionId = cdpSessionId;
-            if (!_tabs.ContainsKey(targetId))
-            {
-                _tabs[targetId] = ("New Tab", optionalNavigateUrl ?? "about:blank", cdpSessionId);
-            }
-        }
-
-        await SendCommandAsync(
-                "Emulation.setDeviceMetricsOverride",
-                new JsonObject
-                {
-                    ["width"] = _viewportWidth,
-                    ["height"] = _viewportHeight,
-                    ["deviceScaleFactor"] = 1,
-                    ["mobile"] = false,
-                },
-                cdpSessionId,
-                cancellationToken)
-            .ConfigureAwait(false);
-
-        if (!string.IsNullOrWhiteSpace(optionalNavigateUrl) &&
-            !string.Equals(optionalNavigateUrl, "about:blank", StringComparison.OrdinalIgnoreCase))
-        {
-            await SendCommandAsync(
-                    "Page.navigate",
-                    new JsonObject { ["url"] = optionalNavigateUrl },
                     cdpSessionId,
                     cancellationToken)
                 .ConfigureAwait(false);
-        }
 
-        await RefreshNavigationHistoryAsync(cdpSessionId, cancellationToken).ConfigureAwait(false);
-        await StartScreencastOnSessionAsync(cdpSessionId, cancellationToken).ConfigureAwait(false);
-        _onStateChanged?.Invoke();
+            if (!string.IsNullOrWhiteSpace(optionalNavigateUrl) &&
+                !string.Equals(optionalNavigateUrl, "about:blank", StringComparison.OrdinalIgnoreCase))
+            {
+                await SendCommandAsync(
+                        "Page.navigate",
+                        new JsonObject { ["url"] = optionalNavigateUrl },
+                        cdpSessionId,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
+            await RefreshNavigationHistoryAsync(cdpSessionId, cancellationToken).ConfigureAwait(false);
+            await StartScreencastOnSessionAsync(cdpSessionId, cancellationToken).ConfigureAwait(false);
+            _onStateChanged?.Invoke();
+        }
+        finally
+        {
+            _captureGate.Release();
+        }
     }
 
     /// <summary>
@@ -985,19 +1005,22 @@ internal sealed class CdpPipeClient : ICdpSessionController
     /// <param name="cdpSessionId">页面 CDP 会话标识</param>
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>启动完成任务</returns>
-    private Task StartScreencastOnSessionAsync(string cdpSessionId, CancellationToken cancellationToken) =>
-        SendCommandAsync(
+    private Task StartScreencastOnSessionAsync(string cdpSessionId, CancellationToken cancellationToken)
+    {
+        var settings = _capture.Settings(_viewportWidth, _viewportHeight);
+        return SendCommandAsync(
             "Page.startScreencast",
             new JsonObject
             {
                 ["format"] = "jpeg",
-                ["quality"] = 72,
-                ["maxWidth"] = _viewportWidth,
-                ["maxHeight"] = _viewportHeight,
+                ["quality"] = settings.Quality,
+                ["maxWidth"] = settings.Width,
+                ["maxHeight"] = settings.Height,
                 ["everyNthFrame"] = 1,
             },
             cdpSessionId,
             cancellationToken);
+    }
 
     /// <summary>
     /// 查询当前活动页面的导航历史栈并更新 URL, 标题及前后退可用状态
@@ -1286,7 +1309,7 @@ internal sealed class CdpPipeClient : ICdpSessionController
 
                     if (frameAccumulator.Length > 0)
                     {
-                        DispatchIncomingFrame(frameAccumulator.ToArray());
+                        DispatchIncomingFrame(frameAccumulator.GetBuffer().AsSpan(0, (int)frameAccumulator.Length));
                         frameAccumulator.SetLength(0);
                     }
 
@@ -1323,8 +1346,8 @@ internal sealed class CdpPipeClient : ICdpSessionController
     /// <summary>
     /// 解析单条完整的 CDP UTF-8 JSON 帧并投递响应或异步事件
     /// </summary>
-    /// <param name="utf8Frame">不含末尾 \0 的 UTF-8 字节数组</param>
-    private void DispatchIncomingFrame(byte[] utf8Frame)
+    /// <param name="utf8Frame">不含末尾 \0 的临时 UTF-8 片段, 仅在本次解析内有效</param>
+    private void DispatchIncomingFrame(ReadOnlySpan<byte> utf8Frame)
     {
         JsonObject? msg;
         try
@@ -1369,19 +1392,13 @@ internal sealed class CdpPipeClient : ICdpSessionController
 
         if (string.Equals(method, "Page.screencastFrame", StringComparison.Ordinal))
         {
-            var dataB64 = evtParams["data"]?.GetValue<string>();
             var ackId = evtParams["sessionId"]?.GetValue<int>();
-            if (!string.IsNullOrEmpty(dataB64))
+            // 直接解码 UTF-8 数据, 避免每帧分配大段 UTF-16 字符串。损坏的图像也要确认。
+            if (evtParams["data"] is JsonValue value && value.TryGetValue<JsonElement>(out var data) &&
+                data.ValueKind == JsonValueKind.String && data.TryGetBytesFromBase64(out var image) && image.Length > 0)
             {
-                try
-                {
-                    var rawImage = Convert.FromBase64String(dataB64);
-                    _onScreencastFrame?.Invoke(rawImage);
-                }
-                catch (FormatException)
-                {
-                    // 忽略损坏帧
-                }
+                Interlocked.Increment(ref _frameCount);
+                _onScreencastFrame?.Invoke(image);
             }
 
             if (ackId is { } frameSessionId && !string.IsNullOrEmpty(evtSessionId))
@@ -1490,6 +1507,8 @@ internal sealed class CdpPipeClient : ICdpSessionController
             }
         }
 
+        await _sampling;
+        _captureGate.Dispose();
         _writeLock.Dispose();
         _shutdown.Dispose();
     }

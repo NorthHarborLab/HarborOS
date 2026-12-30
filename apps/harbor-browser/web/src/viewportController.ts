@@ -1,3 +1,4 @@
+import { VideoReceiver, type VideoCommand } from "./videoReceiver";
 import type {
   BrowserMouseButton,
   BrowserSession,
@@ -60,6 +61,7 @@ export interface WheelEventLike extends ModifierKeysLike {
   clientY: number;
   deltaX: number;
   deltaY: number;
+  deltaMode?: number;
   preventDefault?: () => void;
 }
 
@@ -78,6 +80,7 @@ export interface ViewportControllerCallbacks {
 export interface ViewportControllerDependencies {
   createStreamTicket: (sessionId: string) => Promise<{ wsUrl: string; directUrl: string }>;
   getSession: () => BrowserSession;
+  getVideoElement?: () => HTMLVideoElement | undefined;
   getStageBounds: () => BoundingBoxLike | null;
   callbacks?: ViewportControllerCallbacks;
   webSocketFactory?: (url: string) => WebSocketLike;
@@ -94,11 +97,12 @@ export interface ViewportControllerDependencies {
 
 export interface ViewportSessionController {
   connect(sessionId: string): Promise<void>;
+  resizeViewport(width: number, height: number): void;
   cleanupStream(): void;
   dispose(): void;
   send(message: BrowserStreamClientMessage): void;
   handlePointerDown(event: PointerEventLike): { localX: number; localY: number } | null;
-  handlePointerUp(event: PointerEventLike): void;
+  handlePointerUp(event: PointerEventLike, button?: number): void;
   handlePointerMove(event: PointerEventLike): void;
   handleWheel(event: WheelEventLike): void;
   handleCompositionStart(): void;
@@ -155,6 +159,11 @@ export function createViewportSessionController(
   let connectGeneration = 0;
   let activeSocket: WebSocketLike | null = null;
   let connectionState: "connecting" | "connected" | "disconnected" = "disconnected";
+  type FrameSource = Uint8Array<ArrayBuffer> | Blob;
+  let decoding = 0;
+  let waitingFrame: FrameSource | null = null;
+  let nextFrameId = 0;
+  let renderedFrameId = 0;
   let currentBitmap: ImageBitmapCloseable | null = null;
   let pendingMoveFrame: number | null = null;
   let queuedMoveMessage: BrowserStreamClientMessage | null = null;
@@ -192,7 +201,9 @@ export function createViewportSessionController(
     callbacks.onFrameCleared?.();
   }
 
-  function send(payload: BrowserStreamClientMessage): void {
+  const video = deps.getVideoElement ? new VideoReceiver(deps.getVideoElement, send) : null;
+
+  function send(payload: BrowserStreamClientMessage | VideoCommand): void {
     if (!activeSocket || activeSocket.readyState !== 1) {
       return;
     }
@@ -216,29 +227,45 @@ export function createViewportSessionController(
     }, cursorTtlMs);
   }
 
-  async function renderBinaryFrame(rawBytes: Uint8Array, expectedGen: number): Promise<void> {
-    if (disposed || expectedGen !== connectGeneration || rawBytes.byteLength === 0) {
+  // Allow two independent decodes. A burst may replace the waiting frame, never the last one.
+  function enqueueFrame(source: FrameSource): void {
+    video?.sample(source instanceof Blob ? source.size : source.byteLength);
+    if (decoding >= 2) {
+      waitingFrame = source;
       return;
     }
-    const mime = detectImageMimeType(rawBytes);
-    const copy = new Uint8Array(rawBytes.byteLength);
-    copy.set(rawBytes);
-    const blob = new Blob([copy], { type: mime });
+    decoding++;
+    const generation = connectGeneration;
+    void renderBinaryFrame(source, generation, ++nextFrameId).finally(() => {
+      if (generation !== connectGeneration) {
+        return;
+      }
+      decoding--;
+      if (waitingFrame) {
+        const next = waitingFrame;
+        waitingFrame = null;
+        enqueueFrame(next);
+      }
+    });
+  }
 
+  async function renderBinaryFrame(
+    source: FrameSource,
+    expectedGen: number,
+    frameId: number,
+  ): Promise<void> {
+    const stale = () => disposed || expectedGen !== connectGeneration || frameId <= renderedFrameId;
+    const blob =
+      source instanceof Blob ? source : new Blob([source], { type: detectImageMimeType(source) });
     if (bitmapFn) {
       try {
         const nextBitmap = await bitmapFn(blob);
-        if (disposed || expectedGen !== connectGeneration) {
+        if (stale()) {
           nextBitmap.close();
           return;
         }
-        if (currentBitmap) {
-          try {
-            currentBitmap.close();
-          } catch {
-            // Ignore close errors on replaced frame.
-          }
-        }
+        currentBitmap?.close();
+        renderedFrameId = frameId;
         currentBitmap = nextBitmap;
         callbacks.onFrameReady?.(nextBitmap);
         return;
@@ -247,43 +274,62 @@ export function createViewportSessionController(
       }
     }
 
-    if (urlApi && imageFactory) {
+    if (urlApi && imageFactory && !stale()) {
       const objectUrl = urlApi.createObjectURL(blob);
       activeObjectUrls.add(objectUrl);
-      const img = imageFactory();
-      img.onload = () => {
-        urlApi.revokeObjectURL(objectUrl);
-        activeObjectUrls.delete(objectUrl);
-        if (disposed || expectedGen !== connectGeneration) {
-          return;
-        }
-        if (currentBitmap) {
-          currentBitmap.close();
+      try {
+        const img = imageFactory();
+        const loaded = await new Promise<boolean>((resolve) => {
+          img.onload = () => resolve(true);
+          img.onerror = () => resolve(false);
+          img.src = objectUrl;
+        });
+        if (loaded && !stale()) {
+          renderedFrameId = frameId;
+          currentBitmap?.close();
           currentBitmap = null;
+          callbacks.onFrameReady?.(img);
         }
-        callbacks.onFrameReady?.(img);
-      };
-      img.onerror = () => {
-        urlApi.revokeObjectURL(objectUrl);
-        activeObjectUrls.delete(objectUrl);
-      };
-      img.src = objectUrl;
+      } finally {
+        if (activeObjectUrls.delete(objectUrl)) {
+          urlApi.revokeObjectURL(objectUrl);
+        }
+      }
     }
   }
 
+  let sentViewport: ReturnType<typeof buildViewportStreamMessage> | undefined;
+  let resizeTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function syncViewport(width: number, height: number): void {
+    if (!activeSocket || activeSocket.readyState !== 1 || width <= 0 || height <= 0) return;
+    const viewport = buildViewportStreamMessage(width, height);
+    if (sentViewport?.width === viewport.width && sentViewport.height === viewport.height) return;
+    send(viewport);
+    sentViewport = viewport;
+  }
+
+  function resizeViewport(width: number, height: number): void {
+    clearTimeout(resizeTimer);
+    if (connectionState !== "connected" || width <= 0 || height <= 0) return;
+    // A resize restarts the remote screencast. Settle the layout before asking for a new one.
+    resizeTimer = setTimeout(() => syncViewport(width, height), 140);
+  }
+
   function cleanupStream(): void {
+    video?.stop();
+    clearTimeout(resizeTimer);
+    sentViewport = undefined;
     connectGeneration += 1;
+    decoding = 0;
+    waitingFrame = null;
     callbacks.onLoadingReset?.();
     imeComposing = false;
     handledPrintableInKeydown = false;
     currentCursor = null;
     callbacks.onMindCursorChange?.(null);
 
-    if (pendingMoveFrame !== null && caf) {
-      caf(pendingMoveFrame);
-      pendingMoveFrame = null;
-    }
-    queuedMoveMessage = null;
+    finishMove(false);
 
     if (mindCursorExpiryTimer !== null) {
       clearTimeout(mindCursorExpiryTimer);
@@ -335,8 +381,8 @@ export function createViewportSessionController(
         }
         releaseLoading();
         setConnectionState("connected");
-        const session = deps.getSession();
-        send(buildViewportStreamMessage(session.viewportWidth, session.viewportHeight));
+        const bounds = deps.getStageBounds();
+        if (bounds) syncViewport(bounds.width, bounds.height);
       };
 
       socket.onmessage = (event: MessageEvent) => {
@@ -348,7 +394,11 @@ export function createViewportSessionController(
           if (!parsed) {
             return;
           }
-          if (parsed.type === "session") {
+          if (parsed.type === "rtc-offer") {
+            void video?.offer(parsed.sdp);
+          } else if (parsed.type === "rtc-end") {
+            video?.stop();
+          } else if (parsed.type === "session") {
             callbacks.onSessionUpdated?.(parsed.session);
           } else if (parsed.type === "mind_cursor") {
             currentCursor = {
@@ -367,22 +417,17 @@ export function createViewportSessionController(
           }
           return;
         }
-        if (event.data instanceof ArrayBuffer) {
-          void renderBinaryFrame(new Uint8Array(event.data), expectedGen);
-          return;
-        }
-        if (ArrayBuffer.isView(event.data)) {
-          const view = event.data as ArrayBufferView;
-          void renderBinaryFrame(
-            new Uint8Array(view.buffer, view.byteOffset, view.byteLength),
-            expectedGen,
-          );
-          return;
-        }
-        if (typeof Blob !== "undefined" && event.data instanceof Blob) {
-          void event.data.arrayBuffer().then((buf) => {
-            void renderBinaryFrame(new Uint8Array(buf), expectedGen);
-          });
+        const data: unknown = event.data;
+        if (data instanceof ArrayBuffer && data.byteLength) {
+          enqueueFrame(new Uint8Array(data));
+        } else if (
+          ArrayBuffer.isView(data) &&
+          data.byteLength &&
+          data.buffer instanceof ArrayBuffer
+        ) {
+          enqueueFrame(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
+        } else if (data instanceof Blob && data.size) {
+          enqueueFrame(data);
         }
       };
 
@@ -397,6 +442,7 @@ export function createViewportSessionController(
           return;
         }
         releaseLoading();
+        video?.stop();
         activeSocket = null;
         setConnectionState("disconnected");
       };
@@ -428,11 +474,23 @@ export function createViewportSessionController(
     };
   }
 
+  function finishMove(flush: boolean): void {
+    if (pendingMoveFrame !== null) {
+      caf?.(pendingMoveFrame);
+      pendingMoveFrame = null;
+    }
+    if (flush && queuedMoveMessage) {
+      send(queuedMoveMessage);
+    }
+    queuedMoveMessage = null;
+  }
+
   function handlePointerDown(event: PointerEventLike): { localX: number; localY: number } | null {
     const mapped = resolvePointer(event);
-    if (!mapped) {
+    if (!mapped?.remote.inside || connectionState !== "connected") {
       return null;
     }
+    finishMove(false);
     const session = deps.getSession();
     if (session.mindActive && !session.takeoverActive) {
       callbacks.onAutoTakeover?.();
@@ -447,14 +505,15 @@ export function createViewportSessionController(
     return { localX: mapped.localX, localY: mapped.localY };
   }
 
-  function handlePointerUp(event: PointerEventLike): void {
+  function handlePointerUp(event: PointerEventLike, button = event.button): void {
+    finishMove(true);
     const mapped = resolvePointer(event);
     if (!mapped) {
       return;
     }
     send(
       buildMouseStreamMessage("mouseReleased", mapped.remote, {
-        button: mapMouseButton(event.button),
+        button: mapMouseButton(button),
         clickCount: event.detail >= 2 ? 2 : 1,
         modifiers: encodeCdpModifiers(event),
       }),
@@ -466,7 +525,7 @@ export function createViewportSessionController(
       return;
     }
     const mapped = resolvePointer(event);
-    if (!mapped) {
+    if (!mapped || (!mapped.remote.inside && !event.buttons)) {
       return;
     }
     const button: BrowserMouseButton =
@@ -504,16 +563,20 @@ export function createViewportSessionController(
       return;
     }
     const mapped = resolvePointer(event);
-    if (!mapped) {
+    if (!mapped?.remote.inside) {
       return;
     }
+    finishMove(true);
     event.preventDefault?.();
+    const mode = event.deltaMode;
+    const session = deps.getSession();
+    const line = mode === 1 ? 16 : 1;
     send(
       buildMouseStreamMessage("mouseWheel", mapped.remote, {
         button: "none",
         clickCount: 0,
-        deltaX: event.deltaX,
-        deltaY: event.deltaY,
+        deltaX: event.deltaX * (mode === 2 ? session.viewportWidth : line),
+        deltaY: event.deltaY * (mode === 2 ? session.viewportHeight : line),
         modifiers: encodeCdpModifiers(event),
       }),
     );
@@ -538,6 +601,7 @@ export function createViewportSessionController(
       return false;
     }
     if (
+      event.key === "Enter" ||
       event.key === "Tab" ||
       event.key === "Backspace" ||
       event.key.startsWith("Arrow") ||
@@ -547,14 +611,13 @@ export function createViewportSessionController(
     ) {
       event.preventDefault?.();
     }
-    if (msg.text) {
-      handledPrintableInKeydown = true;
-    }
+    handledPrintableInKeydown = Boolean(msg.text && event.key !== "Enter" && event.key !== " ");
     send(msg);
     return true;
   }
 
   function handleKeyUp(event: KeyEventLike): void {
+    handledPrintableInKeydown = false;
     const msg = buildKeyStreamMessage("keyUp", event, imeComposing);
     if (msg) {
       send(msg);
@@ -584,6 +647,7 @@ export function createViewportSessionController(
 
   return {
     connect,
+    resizeViewport,
     cleanupStream,
     dispose,
     send,

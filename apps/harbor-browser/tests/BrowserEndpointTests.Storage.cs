@@ -115,7 +115,7 @@ public sealed partial class BrowserEndpointTests
     }
 
     /// <summary>
-    /// 个人仓独占运行, 空闲回收时加密并清理明文, 重开可恢复且删除时同时移除密文
+    /// 个人仓独占运行, 空闲回收时加密并清理明文, 主脑按仓恢复后删除时同时移除密文
     /// </summary>
     /// <returns>受控时钟下的封存与恢复验证任务</returns>
     [Fact]
@@ -147,7 +147,12 @@ public sealed partial class BrowserEndpointTests
         Assert.Equal("vault_key_invalid", invalid["code"]!.ToString());
         Assert.Equal("invalid", (await _sdk.GetSecretAsync(secret.SecretKey)).Plaintext);
         _sdk.SetSecret(secret.SecretKey, secret.Plaintext);
-        await StartAsync(profileId);
+        var observation = await RequestAsync("/mcp-service/observe", new JsonObject
+        {
+            ["profileId"] = profileId, ["profileKind"] = "authenticated", ["action"] = "snapshot",
+        }, dispatch: true);
+        Assert.Equal(profileId, observation["profileId"]!.ToString());
+        Assert.NotEqual(id, observation["sessionId"]!.ToString());
         var reopened = Sandbox.GetBridgePath(Sandbox.RecordedStartRequests.Last().UnitId);
         Assert.Equal("test-cookie", await File.ReadAllTextAsync(Path.Combine(reopened, "profile", "Cookies")));
         await RequestAsync("/profiles/" + profileId, delete: true);

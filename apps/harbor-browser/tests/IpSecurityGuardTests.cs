@@ -135,4 +135,20 @@ public sealed class IpSecurityGuardTests
     {
         Assert.False(IpSecurityGuard.TryValidateIntranetGrantTarget(target, [port], out _, out _));
     }
+
+    /// <summary>
+    /// 仅纯虚拟地址域名允许补查, 不替换字面量或包含内网记录的混合结果
+    /// </summary>
+    [Fact]
+    public void VirtualDnsOnlyReplacesSyntheticNames()
+    {
+        var fake = IPAddress.Parse("198.18.0.120");
+        Assert.True(VirtualDns.RequiresLookup("example.com", [fake, IPAddress.Parse("198.19.1.2")]));
+        Assert.False(VirtualDns.RequiresLookup("example.com", [fake, IPAddress.Loopback]));
+        Assert.False(VirtualDns.RequiresLookup("example.com", [IPAddress.Parse("8.8.8.8")]));
+        Assert.False(VirtualDns.RequiresLookup("198.18.0.120", [fake]));
+        Assert.False(VirtualDns.RequiresLookup("printer.LOCAL.", [fake]));
+        Assert.False(VirtualDns.RequiresLookup("router", [fake]));
+        Assert.False(IpSecurityGuard.EvaluateEndpoint(fake, 443).Allowed);
+    }
 }

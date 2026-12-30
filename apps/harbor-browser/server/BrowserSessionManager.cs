@@ -264,7 +264,7 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
                     ["XDG_RUNTIME_DIR"] = "/tmp/xdg-runtime",
                 },
                 PrivateNetwork: true, AllowInnerUserNamespaceSandbox: true, PrivateShmSizeMb: 256,
-                MemoryHighMb: 640, MemoryMaxMb: 896, CpuQuotaPercent: 150, TasksMax: 256), ct);
+                MemoryHighMb: 640, MemoryMaxMb: 896, CpuQuotaPercent: 250, TasksMax: 256), ct);
 
             cdp = _cdpFactory?.Invoke(bridge) ?? (_sandboxClient.IsRealKernelSandbox
                 ? new CdpPipeClient(Path.Combine(bridge, "cdp.sock"))

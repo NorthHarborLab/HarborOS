@@ -1,6 +1,6 @@
 import type { LadderRuntime, LadderState } from "@harbor/desktop-sdk";
 import { describe, expect, it } from "vitest";
-import { applications, sample } from "./telemetry";
+import { applications, nodeTraffic, sample } from "./telemetry";
 function runtime(download: number): LadderRuntime {
   return {
     installed: true,
@@ -77,4 +77,59 @@ it("多连接按应用和出口分别累计上下行，连接顺序变化和计�
     { path: "/bin/browser", outbound: "b", down: 100, up: 0 },
   ]);
   expect(sample(next, next, 1, new Map()).routes).toEqual([]);
+});
+
+it("汇总持久化的节点与应用累计流量，已退出应用的历史流量记录不会丢失", () => {
+  const base = runtime(50);
+  const meteredRuntime = {
+    ...base,
+    usage: {
+      updated: 1700000005000,
+      nodes: {
+        a: { download: 8192, upload: 2048 },
+      },
+      apps: {
+        "/bin/browser": { download: 4096, upload: 1024 },
+        "/usr/bin/curl": { download: 2048, upload: 512 },
+      },
+    },
+  };
+  expect(nodeTraffic(meteredRuntime, "a")).toEqual({
+    download: 8192,
+    upload: 2048,
+    total: 10240,
+  });
+  expect(nodeTraffic(meteredRuntime, "unused")).toEqual({
+    download: 0,
+    upload: 0,
+    total: 0,
+  });
+  const apps = applications(
+    {
+      version: 2,
+      nodes: [],
+      subscriptions: [],
+      runtime: meteredRuntime,
+      policy: {
+        groups: [],
+        rules: [],
+        settings: {
+          mixedPort: 17890,
+          tun: true,
+          dns: true,
+          fakeIp: true,
+          ipv6: true,
+          resolver: "1.1.1.1",
+          outbound: "DIRECT",
+          exclusions: [],
+        },
+        bindings: [{ path: "/bin/browser", name: "浏览器", outbound: "a" }],
+      },
+    },
+    new Map(),
+  );
+  expect(apps).toMatchObject([
+    { name: "浏览器", download: 4096, upload: 1024, total: 5120 },
+    { name: "curl", path: "/usr/bin/curl", download: 2048, upload: 512, total: 2560 },
+  ]);
 });

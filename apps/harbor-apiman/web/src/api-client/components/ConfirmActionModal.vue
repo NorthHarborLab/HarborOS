@@ -19,6 +19,7 @@ const emit = defineEmits<{
 
 <template>
   <FormModal
+    class="ac-compact-modal"
     :open="open"
     :title="title"
     :busy="busy"

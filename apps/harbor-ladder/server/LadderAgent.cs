@@ -165,7 +165,12 @@ internal static class LadderAgent
                     foreach (var item in active.Take(1024))
                     {
                         var meta = item?["metadata"];
-                        var path = meta?["processPath"]?.ToString() ?? "";
+                        var path = meta?["processPath"]?.ToString();
+                        if (string.IsNullOrEmpty(path))
+                        {
+                            path = meta?["process"]?.ToString() ?? "";
+                        }
+
                         var host = meta?["host"]?.ToString();
                         var target = string.IsNullOrEmpty(host) ? meta?["destinationIP"]?.ToString() : host;
                         connections.Add(new LadderConnection(item?["id"]?.ToString() ?? "", path,

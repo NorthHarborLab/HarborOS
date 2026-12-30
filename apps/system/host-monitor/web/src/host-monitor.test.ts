@@ -10,6 +10,14 @@ import {
 import { describe, expect, it, vi } from "vitest";
 import { t } from "./host-monitor/i18n";
 import { filterNetworks } from "./host-monitor/networks";
+import {
+  advancePlayhead,
+  buildChartWindow,
+  CHART_WINDOW_MS,
+  computeMonotoneCubicSegments,
+  createPlayheadState,
+  ingestPlayheadSample,
+} from "./host-monitor/chartWindow";
 import { createHostMonitorModuleApi } from "./host-monitor/api";
 import { processColumns, startupColumns, userColumns } from "./host-monitor/definitions/columns";
 import {
@@ -51,13 +59,16 @@ import {
   formatNiceLabel,
   formatPercent,
   formatUptimeDhms,
+  isCpuTemperatureSensor,
   isSudoElevationRequiredError,
   isUserCancelledError,
   normalizeProcessDirectory,
   processDisplayName,
+  resolveCpuTemperatureSensor,
   resolveProcessDiskTotalRate,
   resolveProcessSortQuery,
   resolveProcessTargetDirectory,
+  sortTemperatureSensors,
   sortUserMetrics,
 } from "./host-monitor/helpers";
 import {
@@ -66,6 +77,8 @@ import {
   buildSvgGridLines,
   computeNiceRateCeiling,
   createTelemetryHistory,
+  mergeHistoryIntoTelemetry,
+  mergeHistoryIntoWidgetSeries,
   padTelemetrySeries,
   recordSnapshotTelemetry,
 } from "./host-monitor/telemetry";
@@ -288,6 +301,16 @@ describe("host-monitor 60-point ring telemetry & SVG coordinate engine", () => {
     expect(state.networks.enp42s0?.txBytesPerSec).toHaveLength(60);
   });
 
+  it("plots actual elapsed seconds across rate changes without padding missing history with zero", () => {
+    const chart = buildSvgChartPaths([80, 20, 50, 90], {
+      width: 600,
+      height: 104,
+      times: [1000, 65000, 70000, 71000],
+    });
+    expect(chart.points.map((point) => point.x)).toEqual([540, 590, 600]);
+    expect(chart.linePath).toContain("C 548 82, 582 56.8, 590 52");
+  });
+
   it("computes monotone SVG line & closed area paths within viewport bounds", () => {
     const geometry = buildSvgChartPaths([0, 25, 50, 100, 140], {
       width: 590,
@@ -462,6 +485,200 @@ describe("Harbor Resources", () => {
     expect(history.gpuTemperature.card0).toBeUndefined();
     expect(history.temperatures.cpu).toEqual([55, 55]);
     expect(recordSnapshotTelemetry(history, createSampleSnapshot(1)).gpuUsage).toEqual({});
+  });
+
+  it("builds Ladder-style smooth rolling chart windows with clip retention, continuous curves and ceiling decay", () => {
+    const times = [10_000, 12_000, 68_000, 70_000];
+    const primary = [800_000, 200_000, 100_000, 120_000];
+    const first = buildChartWindow({
+      times,
+      primary,
+      intervalMs: 2_000,
+      dynamicCeiling: true,
+      minCeiling: 64 * 1024,
+    });
+    expect(first.end).toBe(70_000);
+    expect(first.start).toBe(70_000 - CHART_WINDOW_MS);
+    expect(first.animate).toBe(false);
+    expect(first.durationMs).toBe(2_000);
+    // Keep curves continuous across browser tab visibility pauses instead of breaking into stubs
+    expect(first.primaryData.some((d) => d.value[1] === null)).toBe(false);
+
+    // Adaptive interval matches shared 1s / 2s / 5s SSE stream cadence for widgets
+    expect(
+      buildChartWindow({
+        times: [10_000, 15_000],
+        primary: [10, 20],
+        intervalMs: 2_000,
+        adaptiveInterval: true,
+      }).durationMs,
+    ).toBe(5_000);
+    expect(
+      buildChartWindow({
+        times: [10_000, 11_000],
+        primary: [10, 20],
+        intervalMs: 2_000,
+        adaptiveInterval: true,
+      }).durationMs,
+    ).toBe(1_000);
+
+    const next = buildChartWindow({
+      times: [...times, 72_000],
+      primary: [...primary, 90_000],
+      intervalMs: 2_000,
+      dynamicCeiling: true,
+      minCeiling: 64 * 1024,
+      prior: { end: first.end, ceiling: first.ceiling },
+    });
+    expect(next.animate).toBe(true);
+    expect(next.primaryData.map((d) => d.id)).toContain("10000");
+    expect(next.ceiling).toBe(first.ceiling);
+
+    // After the 10_000 spike scrolls out, ceiling decays smoothly instead of jumping
+    const decayed = buildChartWindow({
+      times: [...times, 72_000, 74_000],
+      primary: [...primary, 90_000, 90_000],
+      intervalMs: 2_000,
+      dynamicCeiling: true,
+      minCeiling: 64 * 1024,
+      prior: { end: next.end, ceiling: next.ceiling },
+    });
+    expect(decayed.animate).toBe(true);
+    expect(decayed.ceiling).toBeCloseTo(next.ceiling * 0.75, 2);
+
+    // Large timestamp jump disables animation
+    const jumped = buildChartWindow({
+      times: [...times, 200_000],
+      primary: [...primary, 10_000],
+      intervalMs: 2_000,
+      fixedMax: 100,
+      prior: { end: first.end, ceiling: 100 },
+    });
+    expect(jumped.animate).toBe(false);
+
+    // Smooth playhead glides continuously across slight SSE jitter and snaps cleanly on tab return
+    const playhead = createPlayheadState(2_000, 100);
+    ingestPlayheadSample(playhead, 10_000, 0, 2_000, true);
+    expect(playhead.displayEnd).toBe(10_000);
+    ingestPlayheadSample(playhead, 12_200, 2_200, 2_000, false);
+    expect(playhead.displayEnd).toBe(10_000);
+    expect(playhead.latestSampleAt).toBe(12_200);
+    let stillMoving = true;
+    for (let f = 0; f < 60; f += 1) {
+      stillMoving = advancePlayhead(playhead, 16.67, 100, false, false);
+    }
+    expect(stillMoving).toBe(true);
+    expect(playhead.displayEnd).toBeGreaterThan(10_800);
+    expect(playhead.displayEnd).toBeLessThan(12_200);
+    // Long tab-switch pause snaps cleanly instead of replaying stale time
+    ingestPlayheadSample(playhead, 35_000, 25_000, 2_000, false);
+    expect(playhead.displayEnd).toBe(35_000);
+
+    // Monotone cubic Bezier control points stay bounded between neighboring Y coordinates
+    const segments = computeMonotoneCubicSegments([
+      { x: 0, y: 80 },
+      { x: 100, y: 20 },
+      { x: 200, y: 60 },
+    ]);
+    expect(segments).toHaveLength(2);
+    expect(segments[0]!.cp1y).toBeGreaterThanOrEqual(20);
+    expect(segments[0]!.cp1y).toBeLessThanOrEqual(80);
+    expect(segments[0]!.cp2y).toBeGreaterThanOrEqual(20);
+    expect(segments[0]!.cp2y).toBeLessThanOrEqual(80);
+  });
+
+  it("identifies and prioritizes Linux CPU temperature sensors while ignoring NVMe, GPU and NIC chips", () => {
+    const amdSensors = [
+      { id: "hwmon0/temp1", label: "r8169_0_2a00:00 · temp1", celsius: 35.5 },
+      { id: "hwmon1/temp1", label: "nvme · Composite", celsius: 44.0 },
+      { id: "hwmon2/temp3", label: "k10temp · Tccd1", celsius: 41.2 },
+      { id: "hwmon2/temp1", label: "k10temp · Tctl", celsius: 42.5 },
+      { id: "hwmon4/temp1", label: "nouveau · temp1", celsius: 37.0 },
+    ];
+    expect(resolveCpuTemperatureSensor(amdSensors)?.id).toBe("hwmon2/temp1");
+    expect(isCpuTemperatureSensor(amdSensors[2]!)).toBe(true);
+    expect(isCpuTemperatureSensor(amdSensors[3]!)).toBe(true);
+    expect(isCpuTemperatureSensor(amdSensors[0]!)).toBe(false);
+    expect(isCpuTemperatureSensor(amdSensors[1]!)).toBe(false);
+    expect(isCpuTemperatureSensor(amdSensors[4]!)).toBe(false);
+    expect(
+      sortTemperatureSensors(amdSensors)
+        .slice(0, 2)
+        .map((s) => s.id),
+    ).toEqual(["hwmon2/temp3", "hwmon2/temp1"]);
+
+    const intelSensors = [
+      { id: "hwmon1/temp2", label: "coretemp · Core 0", celsius: 48.0 },
+      { id: "hwmon1/temp1", label: "coretemp · Package id 0", celsius: 50.0 },
+    ];
+    expect(resolveCpuTemperatureSensor(intelSensors)?.id).toBe("hwmon1/temp1");
+
+    const armSensors = [{ id: "thermal_zone0", label: "cpu-thermal", celsius: 46.3 }];
+    expect(resolveCpuTemperatureSensor(armSensors)?.id).toBe("thermal_zone0");
+
+    const nonCpuOnly = [
+      { id: "hwmon1/temp1", label: "nvme · Composite", celsius: 39.0 },
+      { id: "hwmon4/temp1", label: "amdgpu · edge", celsius: 45.0 },
+    ];
+    expect(resolveCpuTemperatureSensor(nonCpuOnly)).toBeUndefined();
+  });
+
+  it("merges server 1Hz hardware history with newer live SSE samples without dropping in-flight ticks", () => {
+    let state = createTelemetryHistory();
+    const liveSnap = createSampleSnapshot(10);
+    liveSnap.sampledAtUtc = new Date(1_700_000_012_000).toISOString();
+    liveSnap.cpu.utilizationPercent = 42.5;
+    state = recordSnapshotTelemetry(state, liveSnap, 72);
+
+    const history = {
+      nowMs: 1_700_000_011_000,
+      intervalMs: 1000,
+      capacitySeconds: 300,
+      points: [
+        {
+          atMs: 1_700_000_009_000,
+          cpuPercent: 10,
+          cpuCores: [12, 8],
+          memoryPercent: 30,
+          memoryUsedBytes: 1024,
+          disks: [
+            { name: "nvme0n1", readBytesPerSec: 100, writeBytesPerSec: 50, activePercent: 5 },
+          ],
+          networks: [{ name: "enp42s0", rxBytesPerSec: 500, txBytesPerSec: 200 }],
+          temperatures: [{ id: "hwmon2/temp1", celsius: 41.5 }],
+          gpus: [{ id: "card0", utilizationPercent: null, temperatureCelsius: 36 }],
+        },
+        {
+          atMs: 1_700_000_010_000,
+          cpuPercent: 15,
+          cpuCores: [18, 12],
+          memoryPercent: 31,
+          memoryUsedBytes: 2048,
+          disks: [
+            { name: "nvme0n1", readBytesPerSec: 200, writeBytesPerSec: 100, activePercent: 8 },
+          ],
+          networks: [{ name: "enp42s0", rxBytesPerSec: 800, txBytesPerSec: 300 }],
+          temperatures: [{ id: "hwmon2/temp1", celsius: 42.0 }],
+          gpus: [{ id: "card0", utilizationPercent: null, temperatureCelsius: 36.5 }],
+        },
+      ],
+    };
+
+    const merged = mergeHistoryIntoTelemetry(state, history, 72);
+    expect(merged.times).toEqual([1_700_000_009_000, 1_700_000_010_000, 1_700_000_012_000]);
+    expect(merged.cpuTotal).toEqual([10, 15, 42.5]);
+    expect(merged.temperatures["hwmon2/temp1"]).toEqual([41.5, 42.0]);
+    expect(merged.gpuTemperature.card0).toEqual([36, 36.5]);
+
+    const widgetMerged = mergeHistoryIntoWidgetSeries(
+      [1_700_000_012_000],
+      { cpu: [42.5], memory: [37.5], disk: [999] },
+      history,
+      72,
+    );
+    expect(widgetMerged.times).toEqual([1_700_000_009_000, 1_700_000_010_000, 1_700_000_012_000]);
+    expect(widgetMerged.history.cpu).toEqual([10, 15, 42.5]);
+    expect(widgetMerged.history.disk).toEqual([150, 300, 999]);
   });
 });
 
@@ -856,5 +1073,6 @@ describe("host-monitor Windows 11 Fluent UI design system & zero hardcoded color
     expect(css).toContain("padding: 0 14px;");
     expect(css).toContain("font-variant-numeric: tabular-nums;");
     expect(css).toContain("prefers-reduced-motion: reduce");
+    expect(css).toContain(".hm-core-card .hm-chart-shell");
   });
 });

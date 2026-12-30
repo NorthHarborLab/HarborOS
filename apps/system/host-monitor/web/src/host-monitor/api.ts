@@ -2,6 +2,7 @@ import { openAppIntent } from "@harbor/desktop-sdk";
 import { HOST_MONITOR_ACTIONS, HOST_MONITOR_RESOURCE } from "./definitions/permissions";
 import type {
   HostDesktopClient,
+  HostMonitorHistory,
   HostMonitorSnapshot,
   HostMonitorSnapshotQuery,
   HostProcessDetail,
@@ -17,6 +18,7 @@ export interface HostMonitorModuleApi {
   requestElevation(reason: string): Promise<HostSudoStatus>;
   revokeElevation(): Promise<HostSudoStatus>;
   snapshot(query?: HostMonitorSnapshotQuery): Promise<HostMonitorSnapshot>;
+  history(seconds?: number): Promise<HostMonitorHistory>;
   processDetail(pid: number): Promise<HostProcessDetail>;
   terminateProcess(
     pid: number,
@@ -43,6 +45,12 @@ export function createHostMonitorModuleApi(client: HostDesktopClient): HostMonit
     requestElevation: (reason) => client.sudo.requestElevation(reason),
     revokeElevation: () => client.sudo.revoke(),
     snapshot: (query) => client.hostMonitor.snapshot(query),
+    history: async (seconds) => {
+      if (typeof client.hostMonitor.history !== "function") {
+        return { nowMs: Date.now(), intervalMs: 1000, capacitySeconds: 300, points: [] };
+      }
+      return client.hostMonitor.history(seconds);
+    },
     processDetail: (pid) => client.hostMonitor.processDetail(pid),
     terminateProcess: (pid, input) => client.hostMonitor.terminateProcess(pid, input),
     setProcessPriority: (pid, input) => client.hostMonitor.setProcessPriority(pid, input),

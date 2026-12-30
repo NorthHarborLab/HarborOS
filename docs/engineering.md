@@ -31,7 +31,7 @@ pnpm --version
 | `sdk/Harbor.AppSdk` | 对外应用后端 SDK 与 `manifest.json` 契约 | **零内核实现引用**，打包导出至 `.artifacts/sdk/nuget/` |
 | `sdk/Harbor.Packager` | `.hpkg` 脚手架、开发会话与 ECDSA P-256 / SHA-256 签名打包工具 | Native AOT 独立 CLI |
 | `apps/system/` | 22 项受保护系统 `.hpkg` 软件包源码与 `build-system-hpkgs.sh` | **禁止**加入 `HarborOS.slnx` 与 `web/pnpm-workspace.yaml` |
-| `apps/harbor-*` | 9 款[独立应用](../README.md#内置套件与官方-hpkg-生态)，含 [Harbor Browser](../apps/harbor-browser/README.md) | **禁止** `<ProjectReference>` 引用 `kernel/*` 或 `sdk/*` |
+| `apps/harbor-*` | 10 款[独立应用](../README.md#内置套件与官方-hpkg-生态)，含 [Harbor Browser](../apps/harbor-browser/README.md) 与 Harbor Board | **禁止** `<ProjectReference>` 引用 `kernel/*` 或 `sdk/*` |
 | `web/apps/shell` | Vue 3 桌面外壳、开始菜单、窗口管理与系统设置 | pnpm 工作区 |
 | `web/packages/` | `ui`、`sdk`、`module-sdk`、`contracts`、`core`、`storage` | pnpm 工作区 |
 | `tests/Harbor.Kernel.Tests` | 内核与基础库单元测试 | `IsTestProject=true` |
@@ -174,8 +174,9 @@ Forge 检查归档路径、链接、部分源码引用、能力差异和适用�
 6. **防篡改审计与治理门控**
    - `RollingAuditStore` 采用按月 SQLite 分库与 SHA-256 哈希链保存审计事件，禁止提供静默修改或删除历史记录的接口。
    - 高危/持久化变更通过 `GovernanceService` 时间锁与持久化同意票据（`/api/governance/*`）控制执行时机与授权凭据。
-7. **事件总线与静态 MCP**
-   - `KernelEventBus` 以 SQLite `os_event_log` 持久化；`os.*` 前缀主题仅允许内核发布，外部按授权只读。SSE 推送流（`/api/system/events/stream`、`/api/desktop/events/stream`）必须按订阅账号权限过滤并在事件下发前复核管理员权限状态。
+7. **事件总线、统一 SSE 推送与静态 MCP**
+   - `KernelEventBus` 以 SQLite `os_event_log` 持久化低频业务事件；`os.*` 前缀主题仅允许内核发布，外部按授权只读。高频宿主机监控遥测与瞬态失效通知（如 `ai.usage`、`app.<appId>.changed`）走纯内存广播中心 `DesktopRealtimeHub`，禁止写入 `os_event_log`。
+   - 统一 SSE 推送流（`/api/system/events/stream`、`/api/desktop/events/stream`）及原位动态订阅端点（`POST /api/desktop/events/subscription`）必须按订阅账号与软件授权过滤，并在下发前定期复核会话、管理员降权与应用撤权状态。应用与桌面小组件除主动点击刷新、首屏初始化和恢复可见同步外，实时数据统一通过该 SSE 通道获取，禁止定时轮询或自建常驻 SSE 连接（见[前端规范](frontend.md#实时数据刷新与统一-sse-推送约束)）。
    - `McpTicketAndGateway.cs` 采用静态零反射 JSON-RPC 路由与任务级 `McpCapabilityTicket`，严禁引入反射扫描。
 8. **文件隐私边界（`local-files`）**
    - 目录树中的 `.harborignore` / `.nomedia` 标记文件（**包括 0 字节空文件**）必须无条件短路忽略其所在子树。
@@ -189,7 +190,7 @@ Forge 检查归档路径、链接、部分源码引用、能力差异和适用�
 ## 5. Vue 3 前端、纯 HTTP 兼容与设计规范
 
 - **适用范围**见[前端工程规范](frontend.md)。HTTP 用于本机与受控开发环境，生产入口使用 HTTPS/WSS。
-- **视觉与动效权威文档**：[ui-design-system.md](ui-design-system.md)（Windows 11 Fluent Design 双模 CSS Token、`vxe-table` `useVbenVxeGrid`、`FormModal`、GSAP `useMotion` / `MotionTransition`）。动效必须尊重 `prefers-reduced-motion` 与桌面设置中的“降低动画效果”。
+- **视觉与动效权威文档**：[ui-design-system.md](ui-design-system.md)（Windows 11 Fluent Design 双模 CSS Token、`vxe-table` `useVbenVxeGrid`、`FormModal`、内置零依赖合成层动效引擎 `@desktop/ui/motionEngine` 与 `useMotion` / `MotionTransition` / `AppPageTransition` / `vInteractive`）。动效必须尊重 `prefers-reduced-motion` 与桌面设置中的“降低动画效果”。
 - **输入隐私红线**：`PresenceSampler` 等桌面活跃度采样器仅记录状态与空闲时长等低敏信号，**严禁采集任何键盘具体按键内容**。
 - **纯 HTTP（`http://<IP>`，`!window.isSecureContext`）强制兼容清单**：
 

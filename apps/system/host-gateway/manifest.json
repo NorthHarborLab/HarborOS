@@ -3,7 +3,7 @@
   "id": "host-gateway",
   "name": "网关管理",
   "description": "管理反向代理路由与配置预览",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "icon": "harbor:host-gateway",
   "webEntry": "index.html",
   "defaultSize": { "width": 1260, "height": 800 },

@@ -20,6 +20,8 @@ internal sealed partial class CoreApi
     {
         routes.MapGet("/system/host/monitor/snapshot", invoke(api =>
             api.WithAccess("harbor-resources", () => api.HostResult(api.MonitorSnapshot))));
+        routes.MapGet("/system/host/monitor/history", invoke(api =>
+            api.WithAccess("harbor-resources", () => Task.FromResult(api.MonitorHistory()))));
         routes.MapGet("/system/host/monitor/processes/{pid:int}", invoke(api =>
             api.WithAccess("harbor-resources", () => api.HostResult(api.MonitorDetail))));
         routes.MapPost("/system/host/monitor/processes/{pid:int}/priority", invoke(api =>
@@ -107,6 +109,25 @@ internal sealed partial class CoreApi
     /// 在所有请求之间共享进程采样基线
     /// </summary>
     private HostResourceMonitor MonitorService => context.RequestServices.GetRequiredService<HostResourceMonitor>();
+
+    /// <summary>
+    /// 获取宿主机轻量硬件历史环形缓冲区服务
+    /// </summary>
+    private HostMonitorHistoryRing MonitorHistoryRing => context.RequestServices.GetRequiredService<HostMonitorHistoryRing>();
+
+    /// <summary>
+    /// 返回指定时间窗内的宿主机硬件历史采样序列
+    /// </summary>
+    /// <returns>包含 1 秒级历史曲线点的 JSON 响应</returns>
+    private IResult MonitorHistory()
+    {
+        int? seconds = int.TryParse(Query("seconds"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
+            ? parsed
+            : null;
+        return Results.Json(
+            MonitorHistoryRing.GetHistory(seconds),
+            KernelJsonContext.Default.HostMonitorHistoryResponseDto);
+    }
 
     /// <summary>
     /// 返回筛选后的主机资源快照

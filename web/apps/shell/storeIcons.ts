@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { Blocks, Mail, Package } from "lucide-vue-next";
+import { Package } from "lucide-vue-next";
 import type { Plugin } from "vite";
 import { h } from "vue";
 import { renderToString } from "vue/server-renderer";
@@ -34,12 +34,18 @@ export async function renderStoreIcons() {
     icons.set(`${appId}.svg`, await renderToString(h(harborIconComponents[id], { size: 64 })));
   }
   icons.set(
+    "harbor-board.svg",
+    await readFile(new URL("./src/features/packages/harbor-board.svg", import.meta.url), "utf8"),
+  );
+  icons.set(
+    "harbor-mind.svg",
+    await readFile(new URL("./src/features/packages/harbor-mind.svg", import.meta.url), "utf8"),
+  );
+  icons.set(
     "harbor-photos.svg",
     await readFile(new URL("./src/features/packages/harbor-photos.svg", import.meta.url), "utf8"),
   );
   for (const [appId, component] of Object.entries({
-    "harbor-devkit": Blocks,
-    "notification-center": Mail,
     fallback: Package,
   })) {
     icons.set(

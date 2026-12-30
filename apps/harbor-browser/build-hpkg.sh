@@ -34,6 +34,24 @@ if [[ "$stage" == "$root/stage" ]]; then
 fi
 
 mkdir -p "$stage/server/linux-x64/sandbox-ro"
+(
+  cd "$root/media"
+  if ! command -v go >/dev/null; then
+    export PATH="$root/../../.artifacts/toolchains/go/bin:$PATH"
+  fi
+  export GOTOOLCHAIN=local
+  go mod verify
+  CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" -o "$stage/server/linux-x64/harbor-browser-media" .
+  chmod 755 "$stage/server/linux-x64/harbor-browser-media"
+  {
+    cat "$(go env GOROOT)/LICENSE"
+    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go list -mod=readonly -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' . |
+      LC_ALL=C sort -u | while read -r module version dir; do
+        printf '\n%s %s\n' "$module" "$version"
+        cat "$dir/LICENSE"
+      done
+  } > "$stage/server/linux-x64/media-licenses.txt"
+)
 install -m 755 "$root/server/bin/Release/net11.0/linux-x64/publish/harbor-browser-server" "$stage/server/linux-x64/harbor-browser-server"
 install -m 644 "$root/server/bin/Release/net11.0/linux-x64/publish/libe_sqlite3.so" "$stage/server/linux-x64/libe_sqlite3.so"
 install -m 755 "$root/netbridge/bin/Release/net11.0/linux-x64/publish/harbor-browser-netbridge" "$stage/server/linux-x64/harbor-browser-netbridge"

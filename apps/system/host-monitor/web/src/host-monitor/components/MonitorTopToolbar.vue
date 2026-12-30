@@ -22,12 +22,14 @@ import {
   classifyMemoryHeatTier,
   formatByteRate,
   formatPercent,
+  formatTemperature,
 } from "../helpers";
 import { t } from "../i18n";
 
 const props = defineProps<{
   activeView: MonitorViewKey;
   cpuPercent: number | null;
+  cpuTemperatureCelsius?: number | null;
   memoryPercent: number | null;
   netRxBytesPerSec: number;
   netTxBytesPerSec: number;
@@ -85,6 +87,10 @@ function onInputSearch(event: Event): void {
         <Cpu :size="14" />
         <span class="hm-badge-key">CPU</span>
         <strong>{{ formatPercent(cpuPercent) }}</strong>
+        <span v-if="cpuTemperatureCelsius != null" class="hm-badge-sep" aria-hidden="true">·</span>
+        <span v-if="cpuTemperatureCelsius != null" class="hm-badge-temp">{{
+          formatTemperature(cpuTemperatureCelsius)
+        }}</span>
       </button>
 
       <button

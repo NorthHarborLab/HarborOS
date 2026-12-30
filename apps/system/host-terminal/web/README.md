@@ -2,6 +2,8 @@
 
 提供支持自定义初始工作目录 `cwd` 的本机 Linux `openpty` 交互式伪终端、短时 Sudo `root` 特权伪终端、受控远程 Linux 主机资产纳管、非交互 SSH 连通性与 TOFU（Trust On First Use）公钥指纹核验、跨应用目录/主机唤醒联动以及多标签 `@xterm/xterm` SSH 终端工作台。归属 `Harbor.Host` 服务，以独立前端工程构建，通过固定版本 SDK 与桌面 Shell 通信。
 
+后端以常驻模式运行，关闭窗口后仍可继续已提交的SFTP 传输任务。任务状态保存在进程内，服务重启后无法续跑。
+
 ## 主机总览与会话
 
 - 常规启动停留在「主机总览」，不创建本机连接。左侧按分组浏览，右侧搜索主机名、地址、用户名等。窄窗口将用户和地址合并为 SSH 地址，系统信息可悬停查看。
@@ -14,7 +16,7 @@
 | 项目        | 当前源码声明                                                                                                                        |
 | ----------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | 应用 ID     | `host-terminal`                                                                                                                     |
-| 包名 / 版本 | `@harbor/host-terminal` / `1.4.1`                                                                                                   |
+| 包名 / 版本 | `@harbor/host-terminal` / `1.4.2`                                                                                                   |
 | 菜单绑定    | `host.terminal`                                                                                                                     |
 | 启动权限    | `host.terminal/read`                                                                                                                |
 | 可选动作    | `host.terminal/connect`、`host.remote/manage`、`host.sftp/read`、`host.sftp/write`、`host.sftp/transfer`、`storage.local-file/read` |

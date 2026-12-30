@@ -10,10 +10,10 @@ import {
 } from "./appIcons";
 
 describe("dedicated Harbor flat app icons", () => {
-  it("defines 34 unique flat geometric vector icons with zero gradients", async () => {
-    expect(harborIconDefinitions).toHaveLength(34);
-    expect(new Set(harborIconDefinitions.map((item) => item.id)).size).toBe(34);
-    expect(new Set(harborIconDefinitions.map((item) => item.appId)).size).toBe(34);
+  it("defines 38 unique flat geometric vector icons with zero gradients", async () => {
+    expect(harborIconDefinitions).toHaveLength(38);
+    expect(new Set(harborIconDefinitions.map((item) => item.id)).size).toBe(38);
+    expect(new Set(harborIconDefinitions.map((item) => item.appId)).size).toBe(38);
 
     const renderedMarkups = new Set<string>();
     for (const def of harborIconDefinitions) {
@@ -37,10 +37,13 @@ describe("dedicated Harbor flat app icons", () => {
       );
       expect(framelessHtml).not.toContain('width="64" height="64" rx="14"');
     }
-    expect(renderedMarkups.size).toBe(34);
+    expect(renderedMarkups.size).toBe(38);
   });
 
   it("resolves dedicated Harbor icons and package assets while preserving custom overrides", () => {
+    expect(resolveHarborIconId("harbor:host-network", "host-network")).toBe("harbor:host-network");
+    expect(resolveHarborIconId(undefined, "host-network")).toBe("harbor:host-network");
+    expect(resolveHarborIconId(undefined, "host.network")).toBe("harbor:host-network");
     expect(resolveHarborIconId("harbor:object-storage", "object-storage")).toBe(
       "harbor:object-storage",
     );
@@ -88,9 +91,33 @@ describe("dedicated Harbor flat app icons", () => {
     expect(resolveHarborIconId("harbor:db-studio", "harbor-db")).toBe("harbor:db-studio");
     expect(resolveHarborIconId("harbor:host-docker", "harbor-docker")).toBe("harbor:host-docker");
     expect(resolveHarborIconId(undefined, "harbor-agent")).toBe("harbor:dev-workbench");
+    expect(resolveHarborIconId("harbor:app-store", "harbor-store")).toBe(
+      "harbor:builtin-package-manager",
+    );
+    expect(resolveHarborIconId("harbor:app-store")).toBe("harbor:builtin-package-manager");
+    expect(resolveHarborIconId(undefined, "harbor-store")).toBe("harbor:builtin-package-manager");
+    expect(resolveHarborIconId("harbor:harbor-browser", "harbor-browser")).toBe(
+      "harbor:harbor-browser",
+    );
+    expect(resolveHarborIconId("lucide:Globe", "harbor-browser")).toBe("harbor:harbor-browser");
+    expect(resolveHarborIconId(undefined, "harbor-browser")).toBe("harbor:harbor-browser");
+    expect(resolveHarborIconId("harbor:notification-center", "notification-center")).toBe(
+      "harbor:notification-center",
+    );
+    expect(resolveHarborIconId("Mail", "notification-center")).toBe("harbor:notification-center");
+    expect(resolveHarborIconId(undefined, "notification.inbox")).toBe("harbor:notification-center");
+    expect(resolveHarborIconId("harbor:harbor-devkit", "harbor-devkit")).toBe(
+      "harbor:harbor-devkit",
+    );
+    expect(resolveHarborIconId("lucide:Blocks", "harbor-devkit")).toBe("harbor:harbor-devkit");
+    expect(resolveHarborIconId(undefined, "harbor-devkit")).toBe("harbor:harbor-devkit");
     expect(resolveHarborIconId("assets/icon.svg", "code-studio")).toBe("harbor:code-studio");
     expect(resolveHarborIconId("lucide:rocket", "code-studio")).toBeUndefined();
     expect(resolveHarborIconId("lucide:network", "host-gateway")).toBeUndefined();
+    expect(resolveHarborIconId("lucide:rocket", "harbor-browser")).toBeUndefined();
+    expect(resolveHarborIconId("lucide:Globe", "code-studio")).toBeUndefined();
+    expect(resolveHarborIconId("Mail", "harbor-chat")).toBeUndefined();
+    expect(resolveHarborIconId("lucide:Blocks", "code-studio")).toBeUndefined();
     expect(isGraphicAppIcon({ name: "harbor:host-gateway", appId: "host-gateway" })).toBe(true);
     expect(isGraphicAppIcon({ name: "lucide:rocket", appId: "host-gateway" })).toBe(false);
     expect(

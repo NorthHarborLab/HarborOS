@@ -851,20 +851,82 @@ internal static class AiCliParsers
     }
 
     /// <summary>
-    /// 从可能含有非 JSON 前缀日志的文本中截取最后一个 JSON 对象文本
+    /// 从可能含有非 JSON 前缀日志的文本中截取最后一个完整 JSON 对象文本
     /// </summary>
     /// <param name="raw">原始输出文本</param>
     /// <returns>JSON 对象字符串或 null</returns>
-    private static string? ExtractLastJsonObject(string raw)
+    internal static string? ExtractLastJsonObject(string raw)
     {
-        var start = raw.IndexOf('{');
-        var end = raw.LastIndexOf('}');
-        if (start < 0 || end <= start)
+        if (string.IsNullOrWhiteSpace(raw))
         {
             return null;
         }
 
-        return raw[start..(end + 1)];
+        var end = raw.LastIndexOf('}');
+        while (end >= 0)
+        {
+            var depth = 0;
+            var inString = false;
+            var start = -1;
+            for (var i = end; i >= 0; i--)
+            {
+                var ch = raw[i];
+                if (ch == '"')
+                {
+                    var backslashes = 0;
+                    for (var j = i - 1; j >= 0 && raw[j] == '\\'; j--)
+                    {
+                        backslashes++;
+                    }
+
+                    if ((backslashes & 1) == 0)
+                    {
+                        inString = !inString;
+                    }
+
+                    continue;
+                }
+
+                if (inString)
+                {
+                    continue;
+                }
+
+                if (ch == '}')
+                {
+                    depth++;
+                }
+                else if (ch == '{')
+                {
+                    depth--;
+                    if (depth == 0)
+                    {
+                        start = i;
+                        break;
+                    }
+                }
+            }
+
+            if (start >= 0)
+            {
+                var candidate = raw[start..(end + 1)];
+                try
+                {
+                    using var doc = JsonDocument.Parse(candidate);
+                    if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                    {
+                        return candidate;
+                    }
+                }
+                catch (JsonException)
+                {
+                }
+            }
+
+            end = end > 0 ? raw.LastIndexOf('}', end - 1) : -1;
+        }
+
+        return null;
     }
 
     /// <summary>

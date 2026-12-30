@@ -79,6 +79,12 @@ const eighteenApps = [
     icon: "lucide:globe-lock",
     expected: "harbor:host-ports",
   },
+  {
+    id: "host-network",
+    name: "网卡管理",
+    icon: "harbor:host-network",
+    expected: "harbor:host-network",
+  },
   { id: "api-client", name: "Harbor ApiMan", icon: "lucide:send", expected: "harbor:api-client" },
   {
     id: "host-gateway",
@@ -140,6 +146,24 @@ const eighteenApps = [
     icon: "harbor:object-storage",
     expected: "harbor:object-storage",
   },
+  {
+    id: "harbor-browser",
+    name: "Harbor Browser",
+    icon: "harbor:harbor-browser",
+    expected: "harbor:harbor-browser",
+  },
+  {
+    id: "notification-center",
+    name: "通知中心",
+    icon: "harbor:notification-center",
+    expected: "harbor:notification-center",
+  },
+  {
+    id: "harbor-devkit",
+    name: "Harbor DevKit",
+    icon: "harbor:harbor-devkit",
+    expected: "harbor:harbor-devkit",
+  },
 ] as const;
 
 const customIconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse"><stop stop-color="#f97316"/><stop offset="1" stop-color="#ec4899"/></linearGradient></defs><rect width="64" height="64" rx="14" fill="url(#g)"/><polygon points="32,12 49,46 15,46" fill="#fff"/></svg>`;
@@ -148,28 +172,47 @@ test("renders 18 unique graphic app icons and custom package iconUrl across desk
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  const shortcutIds = [...eighteenApps.map((app) => app.id), "custom-svg-app"];
+  const shortcutIds = [
+    "builtin-package-manager",
+    ...eighteenApps.map((app) => app.id),
+    "custom-svg-app",
+  ];
   await installSession(page);
-  await page.unroute("**/api/identity/admin/access**");
-  await page.route("**/api/identity/admin/access**", (route) =>
+  await page.unroute("**/api/auth/me");
+  await page.route("**/api/auth/me", (route) =>
     json(route, {
-      isHighestAdministrator: false,
-      permissions: [
-        { resource: "notification.inbox", actions: ["read", "mark-read"] },
-        { resource: "desktop.package", actions: ["read"] },
+      displayName: "桌面测试员",
+      id: "10000000-0000-0000-0000-000000000001",
+      username: "desktop-tester",
+      isAdmin: true,
+      allowSudo: false,
+      sudoActive: false,
+      totpEnabled: false,
+      allowedAppIds: shortcutIds,
+    }),
+  );
+  await page.unroute(/\/api\/desktop\/storage(?:\?|$)/);
+  await page.route(/\/api\/desktop\/storage(?:\?|$)/, (route) =>
+    json(route, {
+      entries: [
+        {
+          appId: "__desktop__",
+          key: "desktop-preferences:v1",
+          valueJson: JSON.stringify({
+            themeMode: "dark",
+            accentColor: "#0067c0",
+            wallpaperId: "aurora",
+            backgroundColor: "#12243b",
+            timeZoneId: "Asia/Shanghai",
+            shortcutAppIds: shortcutIds,
+            version: 1,
+          }),
+          revision: 1,
+          expiresAt: null,
+        },
       ],
     }),
   );
-  await page.unroute("**/api/identity/auth/desktop-preferences");
-  await page.route("**/api/identity/auth/desktop-preferences", async (route) => {
-    if (route.request().method() === "PUT") return json(route, route.request().postDataJSON());
-    return json(route, {
-      wallpaperId: "aurora",
-      backgroundColor: "#12243b",
-      shortcutAppIds: shortcutIds,
-      version: 1,
-    });
-  });
 
   await page.route(`${packageOrigin}/packages/custom-svg-app/1.0.0/icon.svg`, (route) =>
     route.fulfill({ status: 200, contentType: "image/svg+xml", body: customIconSvg }),
@@ -182,61 +225,69 @@ test("renders 18 unique graphic app icons and custom package iconUrl across desk
     }),
   );
 
-  await page.unroute("**/api/identity/auth/desktop-catalog");
-  await page.route("**/api/identity/auth/desktop-catalog", (route) =>
-    json(route, {
-      apps: [
-        ...eighteenApps.map((app, index) => ({
-          id: app.id,
+  const mockCatalog = {
+    apps: [
+      ...eighteenApps.map((app, index) => ({
+        id: app.id,
+        name: app.name,
+        description: `${app.name} 桌面应用`,
+        icon: app.expected,
+        version: "1.0.0",
+        entryUrl: `${packageOrigin}/packages/${app.id}/1.0.0/index.html`,
+        protocolVersion: 1,
+        permissions: [],
+        defaultSize: { width: 800, height: 540 },
+        minSize: { width: 420, height: 320 },
+        navigation: {
+          visible: true,
+          menuKey: `menu.${app.id}`,
           name: app.name,
-          description: `${app.name} 桌面应用`,
           icon: app.expected,
-          version: "1.0.0",
-          entryUrl: `${packageOrigin}/packages/${app.id}/1.0.0/index.html`,
-          protocolVersion: 1,
-          permissions: [],
-          defaultSize: { width: 800, height: 540 },
-          minSize: { width: 420, height: 320 },
-          navigation: {
-            visible: true,
-            menuKey: `menu.${app.id}`,
-            name: app.name,
-            icon: app.expected,
-            sort: (index + 1) * 10,
-            categories: [
-              { key: "catalog.apps", name: "全部应用", icon: "lucide:layout-grid", sort: 10 },
-            ],
-          },
-        })),
-        {
-          id: "custom-svg-app",
-          name: "Custom SVG",
-          description: "包内自定义 SVG 图标应用",
-          icon: "icon.svg",
-          iconUrl: `${packageOrigin}/packages/custom-svg-app/1.0.0/icon.svg`,
-          version: "1.0.0",
-          entryUrl: `${packageOrigin}/packages/custom-svg-app/1.0.0/index.html`,
-          protocolVersion: 1,
-          permissions: [],
-          defaultSize: { width: 800, height: 540 },
-          minSize: { width: 420, height: 320 },
-          navigation: {
-            visible: true,
-            menuKey: "menu.custom-svg-app",
-            name: "Custom SVG",
-            icon: "icon.svg",
-            sort: 200,
-            categories: [
-              { key: "catalog.apps", name: "全部应用", icon: "lucide:layout-grid", sort: 10 },
-            ],
-          },
+          sort: (index + 1) * 10,
+          categories: [
+            { key: "catalog.apps", name: "全部应用", icon: "lucide:layout-grid", sort: 10 },
+          ],
         },
-      ],
-    }),
-  );
+      })),
+      {
+        id: "custom-svg-app",
+        name: "Custom SVG",
+        description: "包内自定义 SVG 图标应用",
+        icon: "icon.svg",
+        iconUrl: `${packageOrigin}/packages/custom-svg-app/1.0.0/icon.svg`,
+        version: "1.0.0",
+        entryUrl: `${packageOrigin}/packages/custom-svg-app/1.0.0/index.html`,
+        protocolVersion: 1,
+        permissions: [],
+        defaultSize: { width: 800, height: 540 },
+        minSize: { width: 420, height: 320 },
+        navigation: {
+          visible: true,
+          menuKey: "menu.custom-svg-app",
+          name: "Custom SVG",
+          icon: "icon.svg",
+          sort: 200,
+          categories: [
+            { key: "catalog.apps", name: "全部应用", icon: "lucide:layout-grid", sort: 10 },
+          ],
+        },
+      },
+    ],
+  };
+
+  await page.unroute("**/api/desktop/catalog**");
+  await page.route("**/api/desktop/catalog**", (route) => json(route, mockCatalog));
+  await page.unroute("**/api/identity/auth/desktop-catalog");
+  await page.route("**/api/identity/auth/desktop-catalog", (route) => json(route, mockCatalog));
 
   await page.goto("/");
   await expect(page.getByRole("button", { name: "开始菜单", exact: true })).toBeEnabled();
+
+  await expect(
+    page.locator(
+      '.shortcut-group[data-entry-id="app:builtin-package-manager"] svg[data-harbor-icon="harbor:builtin-package-manager"]',
+    ),
+  ).toBeVisible();
 
   const renderedIcons: string[] = [];
   for (const app of eighteenApps) {
@@ -245,7 +296,7 @@ test("renders 18 unique graphic app icons and custom package iconUrl across desk
     await expect(iconSvg).toBeVisible();
     renderedIcons.push(app.expected);
   }
-  expect(new Set(renderedIcons).size).toBe(26);
+  expect(new Set(renderedIcons).size).toBe(30);
 
   const customShortcut = page.locator(
     '.shortcut-group[data-entry-id="app:custom-svg-app"] img.harbor-app-icon--img',

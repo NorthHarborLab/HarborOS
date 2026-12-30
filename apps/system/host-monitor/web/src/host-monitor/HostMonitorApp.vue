@@ -21,6 +21,7 @@ import ProcessPriorityModal from "./components/ProcessPriorityModal.vue";
 import ProcessTerminateModal from "./components/ProcessTerminateModal.vue";
 import StartupWorkspace from "./components/StartupWorkspace.vue";
 import UsersWorkspace from "./components/UsersWorkspace.vue";
+import { TELEMETRY_LIVE_BUFFER_CAPACITY } from "./chartWindow";
 import { getMonitorNavItems } from "./definitions/constants";
 import type {
   HostDesktopClient,
@@ -42,11 +43,16 @@ import {
   executeStartupToggleWithAutoSudo,
   formatCountdownMmSs,
   isUserCancelledError,
+  resolveCpuTemperatureSensor,
   resolveProcessTargetDirectory,
 } from "./helpers";
 import { t } from "./i18n";
 import { filterNetworks, useVirtualNetworks } from "./networks";
-import { createTelemetryHistory, recordSnapshotTelemetry } from "./telemetry";
+import {
+  createTelemetryHistory,
+  mergeHistoryIntoTelemetry,
+  recordSnapshotTelemetry,
+} from "./telemetry";
 
 const props = defineProps<{ client: HostDesktopClient; params?: DesktopOpenParams }>();
 const client = props.client;
@@ -166,11 +172,49 @@ const effectiveCanManage = computed(() =>
 );
 
 const totalNetRates = computed(() => computeTotalNetworkRates(visibleNetworks.value));
+const cpuTemperatureCelsius = computed(
+  () => resolveCpuTemperatureSensor(latestSnapshot.value?.sensors?.temperatures)?.celsius ?? null,
+);
+
+let historyGeneration = 0;
+let historyInFlight = false;
+let historyBackfillNeeded = false;
+
+async function loadHistory(seconds = 70): Promise<void> {
+  if (!ready.value || !canRead.value || historyInFlight) return;
+  historyInFlight = true;
+  historyBackfillNeeded = false;
+  const gen = historyGeneration;
+  try {
+    const data = await api.history(seconds);
+    if (gen !== historyGeneration || !canRead.value || !data.points.length) return;
+    telemetry.value = mergeHistoryIntoTelemetry(
+      telemetry.value,
+      data,
+      TELEMETRY_LIVE_BUFFER_CAPACITY,
+    );
+  } catch {
+    // Gracefully keep live SSE curve when running against an older Shell/Kernel.
+  } finally {
+    historyInFlight = false;
+  }
+}
 
 function onSnapshotLoaded(snapshot: HostMonitorSnapshot): void {
   if (streamStateKey.value === "connectingMonitor") streamStateKey.value = "";
+  const nextAt = Date.parse(snapshot.sampledAtUtc);
+  const prevAt = latestSnapshot.value ? Date.parse(latestSnapshot.value.sampledAtUtc) : 0;
+  if (prevAt > 0 && nextAt < prevAt) return;
   if (latestSnapshot.value?.sampledAtUtc !== snapshot.sampledAtUtc) {
-    telemetry.value = recordSnapshotTelemetry(telemetry.value, snapshot);
+    telemetry.value = recordSnapshotTelemetry(
+      telemetry.value,
+      snapshot,
+      TELEMETRY_LIVE_BUFFER_CAPACITY,
+    );
+    const gapLimit = Math.max(refreshRate.value * 2.5, 4_500);
+    if (historyBackfillNeeded || (prevAt > 0 && nextAt - prevAt > gapLimit)) {
+      void loadHistory(70);
+    }
   }
   latestSnapshot.value = snapshot;
 }
@@ -214,9 +258,7 @@ const processQuery = shallowRef<HostMonitorSnapshotQuery>({
   sortOrder: "desc",
   limit: 300,
 });
-const selectedQuery = computed(() =>
-  activeView.value === "processes" ? processQuery.value : { limit: 80 },
-);
+const selectedQuery = computed(() => processQuery.value);
 const streamStateKey = ref<
   | "connectingMonitor"
   | "streamPaused"
@@ -237,6 +279,8 @@ function changeQuery(value: HostMonitorSnapshotQuery) {
   }
 }
 function clearMonitorData() {
+  historyGeneration += 1;
+  historyBackfillNeeded = false;
   latestSnapshot.value = undefined;
   telemetry.value = createTelemetryHistory();
   detailOpen.value = terminateOpen.value = priorityOpen.value = false;
@@ -251,6 +295,7 @@ function acceptFrame(frame: MonitorFrame) {
       unavailable: "streamUnavailable",
       forbidden: "streamForbidden",
     }[frame.state] as typeof streamStateKey.value;
+    if (frame.state === "disconnected") historyBackfillNeeded = true;
     if (frame.state === "forbidden") clearMonitorData();
     return;
   }
@@ -258,6 +303,16 @@ function acceptFrame(frame: MonitorFrame) {
   streamStateKey.value = "";
   onSnapshotLoaded(frame.sample);
 }
+
+watch(
+  [ready, canRead],
+  ([initialized, read]) => {
+    if (initialized && read) {
+      void loadHistory(70);
+    }
+  },
+  { flush: "post" },
+);
 watch(
   [ready, canRead, holdPaused, refreshRate, selectedQuery],
   ([initialized, read, held, rate, query], _, cleanup) => {
@@ -290,7 +345,10 @@ watch(
 
 // Subscribing starts future updates but does not guarantee an initial frame.
 const initialQuery = computed(() =>
-  ready.value && canRead.value && !latestSnapshot.value && streamStateKey.value !== "streamForbidden"
+  ready.value &&
+  canRead.value &&
+  !latestSnapshot.value &&
+  streamStateKey.value !== "streamForbidden"
     ? selectedQuery.value
     : undefined,
 );
@@ -310,7 +368,8 @@ watch(
       if (active && initialQuery.value === query) onSnapshotLoaded(sample);
     } catch (error) {
       if (active && initialQuery.value === query) {
-        if (streamStateKey.value === "connectingMonitor") streamStateKey.value = "streamUnavailable";
+        if (streamStateKey.value === "connectingMonitor")
+          streamStateKey.value = "streamUnavailable";
         void feedback.notifyError(error, t("refreshFailed"));
       }
     } finally {
@@ -642,6 +701,12 @@ function handleWindowBlur(): void {
   keyHoldPaused.value = false;
 }
 
+function handleVisibilityChange(): void {
+  if (typeof document !== "undefined" && !document.hidden && ready.value && canRead.value) {
+    void loadHistory(70);
+  }
+}
+
 watch(
   () => props.params,
   (nextParams) => {
@@ -653,6 +718,9 @@ onMounted(async () => {
   window.addEventListener("keydown", handleWindowKeyDown);
   window.addEventListener("keyup", handleWindowKeyUp);
   window.addEventListener("blur", handleWindowBlur);
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+  }
 
   stopPermissionWatch = client.on("permissions-changed", () => {
     void refreshPermissions();
@@ -673,7 +741,8 @@ onMounted(async () => {
       }
     });
     await openMetric(props.params);
-    await Promise.all([refreshPermissions(), refreshSudoStatus()]);
+    void refreshSudoStatus();
+    await refreshPermissions();
     ready.value = true;
   } catch (error) {
     notify(errorMessage(error, t("connectFailed")), "error");
@@ -683,9 +752,13 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  historyGeneration += 1;
   window.removeEventListener("keydown", handleWindowKeyDown);
   window.removeEventListener("keyup", handleWindowKeyUp);
   window.removeEventListener("blur", handleWindowBlur);
+  if (typeof document !== "undefined") {
+    document.removeEventListener("visibilitychange", handleVisibilityChange);
+  }
   stopPermissionWatch?.();
   stopWindowOpened?.();
   stopDataLinks?.();
@@ -712,6 +785,7 @@ onBeforeUnmount(() => {
         <MonitorTopToolbar
           :active-view="activeView"
           :cpu-percent="latestSnapshot?.cpu.utilizationPercent ?? null"
+          :cpu-temperature-celsius="cpuTemperatureCelsius"
           :memory-percent="latestSnapshot?.memory.utilizationPercent ?? null"
           :net-rx-bytes-per-sec="totalNetRates.rxBytesPerSec"
           :net-tx-bytes-per-sec="totalNetRates.txBytesPerSec"
@@ -777,6 +851,7 @@ onBeforeUnmount(() => {
           :snapshot="latestSnapshot"
           :telemetry="telemetry"
           :networks="visibleNetworks"
+          :refresh-rate="refreshRate"
           :requested-target="requestedPerformanceTarget"
         />
 

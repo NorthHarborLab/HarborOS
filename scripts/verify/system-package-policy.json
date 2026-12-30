@@ -113,6 +113,28 @@
     "aptDependencies": null,
     "headless": false
   },
+  "host-network": {
+    "capabilities": [
+      "host.network",
+      "secrets.read",
+      "secrets.write",
+      "audit.write",
+      "notifications.send"
+    ],
+    "backend": {
+      "entrypoint": "harbor-network-server",
+      "lifecycle": "daemon"
+    },
+    "aptDependencies": [
+      {
+        "package": "iproute2"
+      },
+      {
+        "package": "wireguard-tools"
+      }
+    ],
+    "headless": false
+  },
   "host-packages": {
     "capabilities": [
       "host.package/read",
@@ -152,7 +174,7 @@
     ],
     "backend": {
       "entrypoint": "harbor-terminal-server",
-      "idleTimeoutSeconds": 600
+      "lifecycle": "daemon"
     },
     "aptDependencies": [
       {
@@ -173,7 +195,7 @@
     ],
     "backend": {
       "entrypoint": "harbor-files-server",
-      "idleTimeoutSeconds": 300
+      "lifecycle": "daemon"
     },
     "aptDependencies": null,
     "headless": false

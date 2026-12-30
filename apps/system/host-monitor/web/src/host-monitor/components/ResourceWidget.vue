@@ -2,7 +2,11 @@
 import type { MonitorFrame, MonitorSummary } from "@harbor/desktop-sdk";
 import { Cpu, HardDrive, MemoryStick, Network } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
-import { TELEMETRY_HISTORY_CAPACITY } from "../definitions/constants";
+import {
+  CHART_WINDOW_MS,
+  DEFAULT_SAMPLE_INTERVAL_MS,
+  TELEMETRY_LIVE_BUFFER_CAPACITY,
+} from "../chartWindow";
 import type { HostDesktopClient } from "../definitions/types";
 import {
   computeTotalNetworkRates,
@@ -13,6 +17,7 @@ import {
 } from "../helpers";
 import { t } from "../i18n";
 import { filterNetworks, useVirtualNetworks } from "../networks";
+import { mergeHistoryIntoWidgetSeries } from "../telemetry";
 import SvgTrendChart from "./SvgTrendChart.vue";
 
 const props = defineProps<{ client: HostDesktopClient; detail: boolean }>();
@@ -30,10 +35,36 @@ const stateKey = ref<
   | ""
 >("widgetWaiting");
 const state = computed(() => (stateKey.value ? t(stateKey.value) : ""));
-const times: number[] = [];
-const history = ref({ cpu: [] as number[], memory: [] as number[], disk: [] as number[] });
+const times = shallowRef<number[]>([]);
+const history = shallowRef({ cpu: [] as number[], memory: [] as number[], disk: [] as number[] });
 let disposed = false;
 let stop: (() => void) | undefined;
+let historyInFlight = false;
+let historyBackfillNeeded = false;
+
+async function loadHistory(seconds = 70): Promise<void> {
+  if (disposed || historyInFlight || typeof props.client.hostMonitor.history !== "function") {
+    return;
+  }
+  historyInFlight = true;
+  historyBackfillNeeded = false;
+  try {
+    const data = await props.client.hostMonitor.history(seconds);
+    if (disposed || !data.points.length) return;
+    const merged = mergeHistoryIntoWidgetSeries(
+      times.value,
+      history.value,
+      data,
+      TELEMETRY_LIVE_BUFFER_CAPACITY,
+    );
+    times.value = merged.times;
+    history.value = merged.history;
+  } catch {
+    // Keep live summary sparklines when connected to an older Shell/Kernel.
+  } finally {
+    historyInFlight = false;
+  }
+}
 
 function receive(frame: MonitorFrame) {
   if (frame.kind === "status") {
@@ -43,9 +74,10 @@ function receive(frame: MonitorFrame) {
       unavailable: "widgetUnavailable",
       forbidden: "widgetForbidden",
     }[frame.state] as typeof stateKey.value;
+    if (frame.state === "disconnected") historyBackfillNeeded = true;
     if (frame.state === "forbidden") {
       sample.value = undefined;
-      times.length = 0;
+      times.value = [];
       history.value = { cpu: [], memory: [], disk: [] };
     }
     return;
@@ -53,22 +85,32 @@ function receive(frame: MonitorFrame) {
   stateKey.value = "";
   const value = frame.sample;
   if (value.sampledAtUtc === sample.value?.sampledAtUtc) return;
+  const prevAt = times.value.at(-1) ?? 0;
   sample.value = value;
   const io = value.disks.reduce(
     (total, disk) => total + disk.readBytesPerSec + disk.writeBytesPerSec,
     0,
   );
-  history.value.cpu.push(value.cpu.utilizationPercent);
-  history.value.memory.push(value.memory.utilizationPercent);
-  history.value.disk.push(io);
   const sampledAt = Date.parse(value.sampledAtUtc);
-  times.push(sampledAt);
+  const nextTimes = [...times.value, sampledAt];
+  const nextCpu = [...history.value.cpu, value.cpu.utilizationPercent];
+  const nextMemory = [...history.value.memory, value.memory.utilizationPercent];
+  const nextDisk = [...history.value.disk, io];
+  let trim = 0;
   while (
-    times.length > TELEMETRY_HISTORY_CAPACITY ||
-    (times.length > 1 && sampledAt - times[0]! > 60_000)
+    nextTimes.length - trim > TELEMETRY_LIVE_BUFFER_CAPACITY ||
+    (nextTimes.length - trim > 2 && sampledAt - nextTimes[trim + 1]! > CHART_WINDOW_MS)
   ) {
-    times.shift();
-    for (const values of Object.values(history.value)) values.shift();
+    trim += 1;
+  }
+  times.value = trim > 0 ? nextTimes.slice(trim) : nextTimes;
+  history.value = {
+    cpu: trim > 0 ? nextCpu.slice(trim) : nextCpu,
+    memory: trim > 0 ? nextMemory.slice(trim) : nextMemory,
+    disk: trim > 0 ? nextDisk.slice(trim) : nextDisk,
+  };
+  if (historyBackfillNeeded || (prevAt > 0 && sampledAt - prevAt > 4_500)) {
+    void loadHistory(70);
   }
 }
 
@@ -125,8 +167,18 @@ function key(event: KeyboardEvent) {
   if (event.key === "Escape") void props.client.widgets.closePopover();
 }
 
+function onVisibilityChange() {
+  if (typeof document !== "undefined" && !document.hidden) {
+    void loadHistory(70);
+  }
+}
+
 onMounted(async () => {
   window.addEventListener("keydown", key);
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", onVisibilityChange);
+  }
+  void loadHistory(70);
   try {
     const release = await props.client.hostMonitor.subscribe({ interval: 2000 }, receive);
     if (disposed) release();
@@ -140,6 +192,9 @@ onBeforeUnmount(() => {
   disposed = true;
   stop?.();
   window.removeEventListener("keydown", key);
+  if (typeof document !== "undefined") {
+    document.removeEventListener("visibilitychange", onVisibilityChange);
+  }
 });
 </script>
 <template>
@@ -159,13 +214,13 @@ onBeforeUnmount(() => {
         >
         <SvgTrendChart
           variant="sparkline"
-          :series="
-            history[metric.key].length === 1
-              ? [history[metric.key][0]!, history[metric.key][0]!]
-              : history[metric.key]
-          "
-          :capacity="Math.max(2, history[metric.key].length)"
-          :max-value="metric.max"
+          :series="history[metric.key]"
+          :times="times"
+          :sample-interval-ms="DEFAULT_SAMPLE_INTERVAL_MS"
+          :adaptive-interval="true"
+          :max-value="metric.key === 'disk' ? undefined : metric.max"
+          :dynamic-ceiling="metric.key === 'disk'"
+          :min-ceiling="metric.key === 'disk' ? 64 * 1024 : undefined"
           :tone="metric.tone"
           :width="160"
           :height="40"
@@ -301,7 +356,9 @@ small {
   display: none;
 }
 :deep(.hm-chart-shell) {
-  min-height: 0;
+  align-self: stretch;
+  height: 100%;
+  min-height: 28px;
   min-width: 0;
 }
 :deep(.hm-chart-shell[data-variant="sparkline"] .hm-chart-frame) {

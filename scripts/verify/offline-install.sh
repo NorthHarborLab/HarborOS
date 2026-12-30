@@ -52,7 +52,7 @@ bwrap --unshare-all --die-with-parent --clearenv --new-session \
       cat "/records/$target.log"
     done
   '
-grep -q 'boot=2 verified=22 skipped=22' "$evidence/kernel.log"
+grep -q 'boot=2 verified=23 skipped=23' "$evidence/kernel.log"
 grep -q 'Passed .*StreamingArchive_RoundTripsAndPassesRestoreDrill' "$evidence/backup.log"
 if grep -Ei 'htons\((5432|6379)\)|docker\.sock|containerd\.sock|podman\.sock|execve\("[^"]*/(psql|pg_dump|pg_restore)"' "$evidence"/*.trace; then
   exit 1

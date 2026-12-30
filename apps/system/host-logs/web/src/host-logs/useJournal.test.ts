@@ -49,6 +49,38 @@ describe("实时跟踪", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("临时故障保留最近结果并在下一轮自动恢复", async () => {
+    const { logs, journal } = setup();
+    await journal.query();
+    journal.live.value = true;
+    await nextTick();
+    logs.query
+      .mockRejectedValueOnce(Object.assign(new Error("offline"), { status: 503 }))
+      .mockRejectedValueOnce(Object.assign(new Error("network"), { code: "DESKTOP_ERROR" }))
+      .mockResolvedValueOnce({ ...response, notice: "recovered" });
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(journal.live.value).toBe(true);
+    expect(journal.result.value).toEqual(response);
+    expect(journal.queryError.value).toContain("network");
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(journal.queryError.value).toBe("");
+    expect(journal.result.value?.notice).toBe("recovered");
+  });
+
+  it("重试遇到权限撤销立即清空日志并停止", async () => {
+    const { logs, journal } = setup();
+    await journal.query();
+    journal.live.value = true;
+    await nextTick();
+    logs.query
+      .mockRejectedValueOnce(Object.assign(new Error("timeout"), { status: 504 }))
+      .mockRejectedValueOnce(Object.assign(new Error("forbidden"), { status: 403 }));
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(journal.live.value).toBe(false);
+    expect(journal.result.value).toBeUndefined();
+    expect(logs.query).toHaveBeenCalledTimes(3);
+  });
+
   it("卸载时停止跟踪，忽略在途响应", async () => {
     const { journal } = setup();
     journal.live.value = true;

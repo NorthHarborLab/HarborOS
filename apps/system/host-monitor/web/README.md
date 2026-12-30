@@ -1,12 +1,12 @@
 # Harbor Resources（`host-monitor`）
 
-宿主机实时资源监控、进程调度与开机自启管理独立桌面应用（`@harbor/host-monitor` / `1.3.1`），隶属 `Harbor.Host` 服务管理模块，基于 `@harbor/host-monitor@1.3.1` 固定版本制品构建，不引用桌面宿主私有源码。
+宿主机实时资源监控、进程调度与开机自启管理独立桌面应用（`@harbor/host-monitor` / `1.3.2`），隶属 `Harbor.Host` 服务管理模块，基于 `@harbor/host-monitor@1.3.2` 固定版本制品构建，不引用桌面宿主私有源码。
 
 ## 桌面资源监控
 
 在桌面空白处右键选择「添加小组件 → 资源监控」，或用 Harbor Resources 顶栏的小组件按钮确认添加。每个布局只保留一张。拖动标题栏移动，拖动左下角或右下角缩放。两角不显示图标，鼠标移到角落时会变成斜向缩放指针。默认占 3 × 2 格，最小 2 × 2，最大 6 × 4。点击标题栏或展开按钮查看趋势、内存、磁盘与各网卡速率，再次点击即可收起。鼠标移入或移出不会改变详情的显示状态。点击 CPU、内存、磁盘或网络可以进入相应性能视图。按 Esc 或点击外部关闭详情，从卡片菜单移除小组件。
 
-[资源卡片](src/host-monitor/components/ResourceWidget.vue) 和详情使用 SDK 的只读硬件摘要。仅显示卡片时服务端每 2 秒采样，Harbor Resources 打开后使用主窗口的频率和暂停状态。主窗口的进程、性能和用户视图消费同一条推送流，筛选或排序会更新订阅。断线时显示连接状态，由系统恢复推送。主窗口打开后若尚未收到首帧，会主动请求一次快照。实时数据先到时丢弃迟到的初始响应。手动刷新可再读取一次快照。启动项按需读取，收到相关变更时更新。详见[小组件接口](../../../../web/packages/module-sdk/README.md)。
+[资源卡片](src/host-monitor/components/ResourceWidget.vue) 和详情使用 SDK 的只读硬件摘要。Shell 在订阅时立即开始采样，无需等待事件流首帧。仅显示卡片时每 2 秒采样，Harbor Resources 打开后使用主窗口的频率和暂停状态。主窗口的进程、性能和用户视图消费同一条推送流，筛选或排序会更新订阅。断线时显示连接状态，由系统恢复推送。主窗口打开后若尚未收到首帧，会主动请求一次快照。实时数据先到时丢弃迟到的初始响应。手动刷新可再读取一次快照。启动项按需读取，收到相关变更时更新。详见[小组件接口](../../../../web/packages/module-sdk/README.md)。
 
 ## 功能与四大核心视图
 
@@ -24,7 +24,7 @@
      - `优先级`：紧凑 `FormModal`（`:maximizable="false"`）调整 Linux `nice` 调度值（5 档预设或 `-20..19` 精确滑块）。
      - `结束任务`（`SIGTERM`）与 `强制结束`（`SIGKILL` 二次确认弹窗）：自动识别 `isProtected: true` 核心系统与 Harbor 守护进程并禁用防自杀操作；遇到跨用户进程返回 `403 sudo_elevation_required` 时自动唤起 `client.sudo.requestElevation` 提权后无缝重试。
 3. **性能（Performance）**：
-   - 前端维护 60 点环形采样序列，使用纯语义 CSS Token 与 `currentColor` SVG 绘制平滑 60 秒实时滚动面积图。
+   - 前端保留最近 60 秒内最多 60 个真实采样点，按时间戳定位并限制曲线不超出相邻采样值范围，使用纯语义 CSS Token 与 `currentColor` SVG 绘制平滑 60 秒实时滚动面积图。
    - 左侧硬件分项子列表（每项带实时微型 SVG 缩略波形）：**CPU**、**内存**、**GPU**、**温度**、每块物理**磁盘**和可见的**网卡**。
    - **温度与 GPU**：HostAgent 从 Linux hwmon 读取温度，缺失时尝试 thermal zone。DRM 显卡显示设备、驱动、温度及可用的忙碌百分比和显存。未公开的读数显示为「—」。连接旧版代理且允许本地降级时，Linux 工作台用自身权限从本机 sysfs 补齐温度、显卡和网卡硬件标记。小组件只补网卡，不读取传感器。工作台与宿主机设备视图不一致时应同步升级 HostAgent。
    - **CPU 面板**：支持右上角一键切换 **“总体利用率大图”** 与 **“逻辑处理器多核并行波形网格（`CPU 0` .. `CPU N-1`）”**，下方展示频率、负载均衡（`1m / 5m / 15m`）、进程/线程数、每秒上下文切换与中断数、正常运行时间（`天:时:分:秒`）及核心拓扑。
@@ -38,7 +38,7 @@
 
 ## 权限与清单边界
 
-- 清单文件：[desktop-package.jsonc](desktop-package.jsonc)（`id: "host-monitor"`，版本 `1.3.1`，`menuId: "host.monitor"`，`hostMonitor: true`，默认窗口 `1220 x 780`，最小 `920 x 600`）
+- 清单文件：[desktop-package.jsonc](desktop-package.jsonc)（`id: "host-monitor"`，版本 `1.3.2`，`menuId: "host.monitor"`，`hostMonitor: true`，默认窗口 `1220 x 780`，最小 `920 x 600`）
 - SDK 制品：[harbor-desktop-sdk-1.2.0.tgz](vendor/harbor-desktop-sdk-1.2.0.tgz)
 - 格式化配置：[.oxfmtrc.json](.oxfmtrc.json)
 - 必选权限：`host.monitor/read`

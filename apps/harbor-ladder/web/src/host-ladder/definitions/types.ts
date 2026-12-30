@@ -2,12 +2,25 @@ import type { createDesktopClient, LadderApp } from "@harbor/desktop-sdk";
 import type { navigation } from "./constants";
 export type Client = ReturnType<typeof createDesktopClient>;
 export type Page = (typeof navigation)[number]["name"] | "设置";
+export interface TrafficCounter {
+  download: number;
+  upload: number;
+}
+export interface TrafficUsage {
+  updated: number;
+  nodes: Record<string, TrafficCounter>;
+  apps: Record<string, TrafficCounter>;
+}
 export interface Application extends LadderApp {
+  rowKey?: string;
   binding: string;
   actual: string[];
   count: number;
   rate: number;
   trend: number[];
+  download: number;
+  upload: number;
+  total: number;
 }
 export interface Choice {
   value: string;

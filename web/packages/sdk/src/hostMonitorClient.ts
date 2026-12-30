@@ -9,6 +9,8 @@ export function createHostMonitorClient(
   return {
     snapshot: (query) =>
       call("hostMonitor.snapshot", query === undefined ? {} : { query: defined({ ...query }) }),
+    history: (seconds) =>
+      call("hostMonitor.history", seconds === undefined ? {} : { seconds }),
     processDetail: (pid) => call("hostMonitor.processDetail", { pid }),
     terminateProcess: (pid, input) =>
       call(

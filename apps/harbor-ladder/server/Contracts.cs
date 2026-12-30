@@ -284,6 +284,7 @@ public sealed record LadderConnectionDto(
 /// <param name="Delays">节点延迟毫秒表</param>
 /// <param name="Message">状态说明</param>
 /// <param name="Traffic">可选的主机流量累计, 未部署采样服务时省略</param>
+/// <param name="Usage">可选的节点与应用持久化累计流量, 未部署新版采样服务时省略</param>
 public sealed record LadderRuntimeDto(
     bool Installed,
     bool Running,
@@ -297,7 +298,8 @@ public sealed record LadderRuntimeDto(
     LadderAppDto[] Apps,
     Dictionary<string, int> Delays,
     string Message,
-    LadderTraffic? Traffic = null);
+    LadderTraffic? Traffic = null,
+    LadderTrafficUsage? Usage = null);
 
 /// <summary>
 /// 描述完整的脱敏配置与运行状态视图
@@ -600,6 +602,8 @@ public sealed record LadderErrorDto(
 [JsonSerializable(typeof(LadderAppDto))]
 [JsonSerializable(typeof(LadderConnectionDto))]
 [JsonSerializable(typeof(LadderConnectionDto[]))]
+[JsonSerializable(typeof(LadderTrafficUsage))]
+[JsonSerializable(typeof(Dictionary<string, LadderTrafficBytes>))]
 [JsonSerializable(typeof(LadderRuntimeDto))]
 [JsonSerializable(typeof(LadderStateDto))]
 [JsonSerializable(typeof(LadderProfileDocument))]

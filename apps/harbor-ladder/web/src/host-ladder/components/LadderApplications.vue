@@ -77,7 +77,7 @@ const [Grid, api] = useVbenVxeGrid<Application>({
     stripe: false,
     cellConfig: { height: 60 },
     showOverflow: "ellipsis",
-    rowConfig: { keyField: "path", isHover: true },
+    rowConfig: { keyField: "rowKey", isHover: true },
     rowClassName: ({ row }) => (row.path === path.value ? "active-row" : ""),
     toolbarConfig: { enabled: false },
     pagerConfig: { enabled: false },
@@ -141,6 +141,15 @@ watch(
           }}</span>
         </template>
         <template #delay="{ row }">{{ delay(row) }}</template>
+        <template #traffic="{ row }">
+          <div
+            class="app-traffic"
+            :title="`${appText('down')} ${bytes(row.download)} · ${appText('up')} ${bytes(row.upload)}`"
+          >
+            <span>{{ bytes(row.total) }}</span>
+            <small>↓ {{ bytes(row.download) }} · ↑ {{ bytes(row.upload) }}</small>
+          </div>
+        </template>
         <template #rate="{ row }">
           <div class="row">
             <span>{{ bytes(row.rate) }}/s</span><Trend :down="row.trend" />
@@ -205,6 +214,16 @@ watch(
         <button v-if="selected.count" class="text-action" @click="act('inspect', selected)">
           {{ t("inspect") }} ({{ selected.count }})
         </button>
+        <div class="traffic-summary">
+          <div class="row">
+            <strong>{{ appText("traffic") }}</strong>
+            <span class="push">{{ bytes(selected.total) }}</span>
+          </div>
+          <small class="traffic-breakdown"
+            >↓ {{ appText("down") }} {{ bytes(selected.download) }} · ↑ {{ appText("up") }}
+            {{ bytes(selected.upload) }}</small
+          >
+        </div>
         <div class="row">
           <strong>{{ appText("rate") }}</strong
           ><span class="push">{{ bytes(selected.rate) }}/s</span>
@@ -220,6 +239,35 @@ watch(
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.app-traffic {
+  display: grid;
+  justify-items: end;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.app-traffic > * {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-traffic small {
+  font-size: 12px;
+  line-height: 16px;
+}
+.traffic-summary {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-subtle);
+  font-variant-numeric: tabular-nums;
+}
+.traffic-breakdown {
+  display: flex;
+  justify-content: space-between;
 }
 .app-drawer {
   position: fixed;

@@ -71,7 +71,8 @@ export const t = createTranslator({
   },
   uninstallConfirm: {
     "zh-CN": "确定卸载「{name}」吗？其小组件、文件关联与个人桌面缓存将被一并清理。",
-    "en-US": "Uninstall \"{name}\"? Its widgets, file handlers, and personal desktop cache will be removed.",
+    "en-US":
+      'Uninstall "{name}"? Its widgets, file handlers, and personal desktop cache will be removed.',
   },
   uninstalledToast: {
     "zh-CN": "{name} 已卸载",
@@ -83,7 +84,8 @@ export const t = createTranslator({
   },
   rollbackConfirm: {
     "zh-CN": "确定将「{name}」回退至系统出厂基线 v{version} 吗？桌面存储与用户授权将保留。",
-    "en-US": "Roll back \"{name}\" to factory baseline v{version}? Desktop storage and user grants will be preserved.",
+    "en-US":
+      'Roll back "{name}" to factory baseline v{version}? Desktop storage and user grants will be preserved.',
   },
   rolledBackToast: {
     "zh-CN": "{name} 已回退至出厂基线 v{version}",
@@ -95,7 +97,7 @@ export const t = createTranslator({
   },
   deleteSourceConfirm: {
     "zh-CN": "确定删除包源「{name}」吗？",
-    "en-US": "Delete package source \"{name}\"?",
+    "en-US": 'Delete package source "{name}"?',
   },
   sourceDeletedToast: {
     "zh-CN": "软件源已删除",
@@ -111,7 +113,7 @@ export const t = createTranslator({
   },
   removePublisherConfirm: {
     "zh-CN": "确定移除发布者「{name}」的信任吗？",
-    "en-US": "Remove trust for publisher \"{name}\"?",
+    "en-US": 'Remove trust for publisher "{name}"?',
   },
   publisherRemovedToast: {
     "zh-CN": "已移除发布者公钥",
@@ -131,7 +133,8 @@ export const t = createTranslator({
   lower: { "zh-CN": "降低优先级", "en-US": "Lower priority" },
   orderHint: {
     "zh-CN": "批量更新优先使用靠前的包源，未排序时选择最高版本。仅影响当前账号。",
-    "en-US": "Bulk updates prefer sources higher in the list. Until reordered, the latest version wins. For your account only.",
+    "en-US":
+      "Bulk updates prefer sources higher in the list. Until reordered, the latest version wins. For your account only.",
   },
   highest: { "zh-CN": "优先选择最高版本", "en-US": "Prefer latest version" },
   priority: { "zh-CN": "优先级", "en-US": "Priority" },
@@ -150,7 +153,8 @@ export const t = createTranslator({
   },
   keyHint: {
     "zh-CN": "绑定后只接受此发布者签署的有效索引。未绑定时索引不验签，安装仍需校验软件包签名。",
-    "en-US": "Pin a key to require a valid signed index. Unpinned indexes are unverified. All packages must pass signature checks.",
+    "en-US":
+      "Pin a key to require a valid signed index. Unpinned indexes are unverified. All packages must pass signature checks.",
   },
   stable: { "zh-CN": "仅稳定版", "en-US": "Stable only" },
   testing: { "zh-CN": "包含测试版", "en-US": "Include prereleases" },
@@ -174,7 +178,10 @@ export const t = createTranslator({
   },
   history: { "zh-CN": "可用版本", "en-US": "Available versions" },
   recommended: { "zh-CN": "推荐更新", "en-US": "Recommended update" },
-  updateAll: { "zh-CN": "全部更新", "en-US": "Update all" },
+  updates: { "zh-CN": "待升级", "en-US": "Updates" },
+  updatesEmpty: { "zh-CN": "暂无待升级的软件包", "en-US": "No updates available" },
+  updateSize: { "zh-CN": "软件包总大小", "en-US": "Total package size" },
+  updateAll: { "zh-CN": "一键升级", "en-US": "Update all" },
   page: { "zh-CN": "仓库分页", "en-US": "Repository pages" },
   prev: { "zh-CN": "上一页", "en-US": "Previous page" },
   next: { "zh-CN": "下一页", "en-US": "Next page" },
@@ -197,6 +204,23 @@ export const t = createTranslator({
     "en-US": "Allow installing or upgrading required dependencies",
   },
   queue: { "zh-CN": "安装任务", "en-US": "Installations" },
+  queueBatchTitle: { "zh-CN": "批量升级进度", "en-US": "Batch Upgrade Progress" },
+  queueRunning: {
+    "zh-CN": "正在执行，请勿关闭窗口",
+    "en-US": "Running, please keep this window open",
+  },
+  queueCompleted: { "zh-CN": "全部完成", "en-US": "All completed" },
+  queueCompletedWithErrors: {
+    "zh-CN": "执行完成（含失败项）",
+    "en-US": "Completed with errors",
+  },
+  queueProgress: { "zh-CN": "总体进度", "en-US": "Overall progress" },
+  queueStatDone: { "zh-CN": "已完成", "en-US": "Done" },
+  queueStatRunning: { "zh-CN": "进行中", "en-US": "Running" },
+  queueStatQueued: { "zh-CN": "等待中", "en-US": "Queued" },
+  queueStatFailed: { "zh-CN": "失败", "en-US": "Failed" },
+  close: { "zh-CN": "完成", "en-US": "Done" },
+  closeDialog: { "zh-CN": "关闭", "en-US": "Close" },
   queued: { "zh-CN": "等待处理", "en-US": "Queued" },
   downloading: { "zh-CN": "正在下载", "en-US": "Downloading" },
   pause: { "zh-CN": "暂停下载", "en-US": "Pause download" },
@@ -273,8 +297,10 @@ export const t = createTranslator({
     "en-US": "Enter the full HTTP or HTTPS index URL. Enabled sources sync when saved.",
   },
   localHint: {
-    "zh-CN": "填写主机上 JSON 文件或目录的绝对路径。目录中优先读取 index.json，缺少索引时扫描 .hpkg。",
-    "en-US": "Enter the full path of a JSON file or directory on the host. Directories without index.json are scanned for .hpkg files.",
+    "zh-CN":
+      "填写主机上 JSON 文件或目录的绝对路径。目录中优先读取 index.json，缺少索引时扫描 .hpkg。",
+    "en-US":
+      "Enter the full path of a JSON file or directory on the host. Directories without index.json are scanned for .hpkg files.",
   },
   enable: { "zh-CN": "启用此包源", "en-US": "Enable this source" },
   enabled: { "zh-CN": "已启用", "en-US": "Enabled" },
@@ -376,7 +402,6 @@ export const t = createTranslator({
   filterAll: { "zh-CN": "全部 ({count})", "en-US": "All ({count})" },
   filterSystem: { "zh-CN": "基础软件 ({count})", "en-US": "System ({count})" },
   filterExtension: { "zh-CN": "扩展软件 ({count})", "en-US": "Extensions ({count})" },
-  filterUpdatable: { "zh-CN": "可更新 ({count})", "en-US": "Updates ({count})" },
   emptyInstalledTitle: {
     "zh-CN": "当前筛选下暂无软件包",
     "en-US": "No matching installed packages",

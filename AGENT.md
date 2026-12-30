@@ -16,9 +16,10 @@
    - **严禁**在 `kernel/` 与 `sdk/` 引入 `Microsoft.EntityFrameworkCore*`、`ControllerBase` MVC 反射路由、`Quartz.NET` 或未标注 AOT 安全的动态反射序列化/程序集加载（如 `Assembly.Load*`、`Activator.CreateInstance`）。
    - **微内核与应用业务彻底解耦**：`kernel/Harbor.HostBridge` 与 `kernel/Harbor.HostAgent` 仅承载通用宿主机受控原语（进程执行、PTY、磁盘、防火墙、网络快照、APT 等），严禁耦合任何第三方或系统应用业务代码。应用间协作统一通过 `manifest.json` 的 `services` 声明与内核跨应用服务总线经能力授权透明代理。
 
-2. **静态零反射 MCP 与持久事件总线**
+2. **静态零反射 MCP、持久事件总线与统一 SSE 实时推送**
    - 内核提供基于任务级 `McpCapabilityTicket` 的静态零反射 JSON-RPC MCP 网关（`/sdk/v1/mcp/rpc`），**严禁**引入反射式工具发现（如 `WithToolsFromAssembly()`）。
-   - `KernelEventBus` 将事件持久化至 SQLite `os_event_log`；`os.*` 为内核保留只读主题，禁止外部伪造发布。所有事件查询与 SSE 实时推送必须按账号权限过滤，并在推送前复核管理员降权等实时状态变化。
+   - `KernelEventBus` 将低频持久化事件写入 SQLite `os_event_log`；`os.*` 为内核保留只读主题，禁止外部伪造发布。高频瞬态遥测（宿主机监控）与瞬态失效通知（如 `ai.usage`、`app.<appId>.changed`）必须走纯内存广播中心（`DesktopRealtimeHub`），**严禁**写入 `os_event_log` 造成写放大。所有事件查询与 SSE 实时推送必须按账号权限过滤，并在推送前复核会话吊销、管理员降权与应用授权撤销。
+   - **应用与小组件实时数据强制走统一 SSE**：桌面 Shell 维护唯一 1 条多路复用 SSE 连接（`/api/system/events/stream` / `/api/desktop/events/stream`，通过 `POST /api/desktop/events/subscription` 原位更新监控订阅），经 `postMessage` 向窗口与 `:82` 小组件分发 `monitor`、`notification`、`data.changed` 与 `invalidate` 事件。**除用户主动点击刷新、首屏初始化及切回可见态同步外，严禁小组件或应用使用 `setInterval` / 固定周期 `setTimeout` 后台轮询业务数据，也严禁单个小组件各自建立常驻 SSE 连接**（详见[前端规范](docs/frontend.md#实时数据刷新与统一-sse-推送约束)）。
 
 3. **Vue 3 原生桌面、系统 `.hpkg` 生态与三源隔离**
    - `web/` 桌面外壳（`web/apps/shell`）、共享组件库（`web/packages/ui`）以及 `apps/system/` 下的 22 项系统 `.hpkg` 软件包（17 项纯前端包含 `harbor-store` + 5 项全栈 Native AOT 后端包：`local-files`、`object-storage`、`host-terminal`、`host-gateway`、`host-backup`）统一采用 **Vue 3 + TypeScript**，标准状态管理和路由技术栈为 **Pinia + Vue Router**。Shell 必须同时使用两者。独立应用存在跨视图共享状态或多视图路由时分别使用对应库，单视图工具和无状态共享组件无需注册未使用的插件。详见[前端规范](docs/frontend.md)。
@@ -48,7 +49,7 @@
 7. **双模访问、纯 HTTP 兼容与全栈国际化（i18n）**
    - 默认以无头 `systemd` 服务运行，同时兼容 `http://<IP>:81` 直连与 `deploy/kiosk-optional/` 开机直进桌面。HTTP 仅用于本机或受控开发网络。生产和公网访问必须使用 HTTPS/WSS，保留三源隔离，详见[安全开发规范](docs/security.md)。
    - **非安全上下文（`!window.isSecureContext`）强制兼容**：前端严禁裸调 `crypto.randomUUID()`、`crypto.subtle`、`navigator.clipboard.writeText` 与未降级 OPFS，Shell 经 `@desktop/core`、`@desktop/sdk`、`@desktop/ui` 等内部包使用兼容封装，独立应用仅消费 `@harbor/desktop-sdk` 公开制品；纯 HTTP 会话 Cookie 不附加 `Secure`，WebAuthn 不可用时平滑回退密码 + TOTP。
-   - **UI 与隐私采样**：遵循 [docs/ui-design-system.md](docs/ui-design-system.md)（Fluent 双模 Token 与 GSAP `useMotion`，尊重 `prefers-reduced-motion`）；`PresenceSampler` 严禁采集任何键盘具体按键内容。
+   - **UI 与隐私采样**：遵循 [docs/ui-design-system.md](docs/ui-design-system.md)（Fluent 双模 Token 与内置零依赖合成层动效引擎 `@desktop/ui/motionEngine` / `useMotion`，尊重 `prefers-reduced-motion`）；`PresenceSampler` 严禁采集任何键盘具体按键内容。
    - **全栈 i18n**：内置 `zh-CN`（默认）与 `en-US` 双语字典；**严禁在 Vue 3 组件模板**、交互提示或系统工具目录中硬编码未接入 `t(...)` 的用户可见文案。日期、时间与数值结合当前 `locale` 与 `timeZoneId` 使用 `Intl` 格式化；后端统一返回稳定错误码 `code` 与按 `Accept-Language` / `preferred_locale` 本地化的 `message`。
 
 ## 二、C# 编码规范、锁文件与强制门禁

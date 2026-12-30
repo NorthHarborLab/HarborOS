@@ -39,12 +39,14 @@ for (const id of expected) if (!seen.has(id)) errors.push("缺失 " + id);
 const other = new Set([
   "harbor-agent",
   "harbor-apiman",
+  "harbor-board",
   "harbor-browser",
   "harbor-code",
   "harbor-db",
   "harbor-devkit",
   "harbor-docker",
   "harbor-ladder",
+  "harbor-mind",
   "harbor-photos",
 ]);
 for (const path of globSync("apps/*/manifest.json")) {

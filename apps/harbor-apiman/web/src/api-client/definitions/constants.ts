@@ -36,7 +36,7 @@ export const RESPONSE_VIEW_TABS = [
   { value: "pretty", label: "格式化" },
   { value: "raw", label: "原文" },
   { value: "headers", label: "响应 Headers" },
-  { value: "preview", label: "二进制 / 图片预览" },
+  { value: "preview", label: "预览" },
   { value: "curl", label: "cURL 预览" },
 ] as const;
 

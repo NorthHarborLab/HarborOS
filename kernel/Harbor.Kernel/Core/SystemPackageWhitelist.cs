@@ -32,6 +32,7 @@ public static class SystemPackageWhitelist
         "host-terminal",
         "host-firewall",
         "host-ports",
+        "host-network",
         "host-gateway",
         "host-backup",
         "harbor-store",
@@ -266,6 +267,12 @@ public static class SystemPackageWhitelist
                 Navigation = Nav("host", catHost, "Server", 40, 80),
                 HostPorts = true,
             },
+            "host-network" => item with
+            {
+                Kind = "system",
+                Category = "host",
+                Navigation = Nav("host", catHost, "Server", 40, 85),
+            },
             "host-gateway" => hasHpkgBackend
                 ? item with
                 {
@@ -459,6 +466,12 @@ public static class SystemPackageWhitelist
                 Navigation: Nav("host", catHost, "Server", 40, 80),
                 HostPorts: true,
                 Intents: [new("focus-process-ports", en ? "Inspect Ports" : "查看进程端口", en ? "Filter listening ports by PID" : "按进程 PID 筛选监听端口")]),
+
+            new("host-network", en ? "Harbor NIC" : "网卡管理", "system", "host", "harbor:host-network",
+                new(1280, 800), new(860, 540), false, null,
+                en ? "Physical NIC configuration, routing diagnostics and built-in WireGuard virtual networking" : "宿主机物理网卡持久化配置、路由诊断与内置 WireGuard 虚拟组网",
+                [], [], true, Version: "1.0.0",
+                Navigation: Nav("host", catHost, "Server", 40, 85)),
 
             new("host-gateway", en ? "Harbor Gateway" : "网关管理", "system", "host", "harbor:host-gateway",
                 new(1260, 800), new(820, 520), false, null,

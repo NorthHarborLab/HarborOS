@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import type { DesktopNavigationDirection } from "@desktop/contracts";
+import { isDesktopChoreographyPlan } from "@desktop/contracts";
 import { formatDesktopDate, formatDesktopDateTime, formatDesktopTime } from "@desktop/ui/dateTime";
 import { createTranslator, setDesktopLocale } from "@desktop/ui/locale";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ListTodo, LayoutGrid, ShieldCheck, X } from "lucide-vue-next";
 import DesktopWindows from "./DesktopWindows.vue";
 import CompanionCapsule from "../components/CompanionCapsule.vue";
+import CompanionVoiceHud from "../components/CompanionVoiceHud.vue";
 import MicaOverlayHost from "../components/MicaOverlayHost.vue";
+import { useMindCompanion } from "../features/companion/useMindCompanion";
+import type { MindCompanionScreenCardDto } from "../features/companion/types";
 import AppIcon from "@desktop/ui/AppIcon.vue";
 import MotionTransition from "@desktop/ui/MotionTransition.vue";
 import { vInteractive } from "@desktop/ui/interaction";
@@ -77,6 +81,46 @@ const {
   storageStatus,
   storageRows,
 } = desktop;
+const mindApp = computed(() => availableApps.value.find((app) => app.id === "harbor-mind"));
+const mindEnabled = computed(() => status.value === "ready" && Boolean(mindApp.value));
+const mindCompanion = useMindCompanion({
+  enabled: mindEnabled,
+  locale: () => auth.user?.preferredLocale,
+  onVoiceFallbackWarning: () => {
+    void feedback.tip({ type: "warning", content: govLabels.value.mindHudVoiceFallback });
+  },
+  onError: (reason) => {
+    const content = reason instanceof Error ? reason.message : govLabels.value.actionError;
+    void feedback.tip({ type: "error", content });
+  },
+});
+async function openMindStudio() {
+  if (mindApp.value) {
+    await desktop.open(mindApp.value, { intent: "open-voice-console" });
+  }
+}
+async function runMindCard(card: MindCompanionScreenCardDto) {
+  if (card.choreographyJson) {
+    try {
+      const parsed: unknown = JSON.parse(card.choreographyJson);
+      if (isDesktopChoreographyPlan(parsed)) {
+        await desktop.choreograph(parsed);
+        return;
+      }
+    } catch {
+      // Fall through to targetAppId open when choreography JSON is malformed.
+    }
+  }
+  if (card.targetAppId) {
+    const target = availableApps.value.find((app) => app.id === card.targetAppId);
+    if (target) {
+      await desktop.open(
+        target,
+        card.targetIntent ? { intent: card.targetIntent } : undefined,
+      );
+    }
+  }
+}
 const menuOpen = ref(false),
   settingsOpen = ref(false),
   personalCenterOpen = ref(false),
@@ -961,18 +1005,55 @@ const commandEntries = computed<CommandEntry[]>(() => {
       @dismiss="memoReminders.dismiss"
     />
     <MemoDetail :memo="selectedMemo" @close="selectedMemoId = undefined" />
+    <CompanionVoiceHud
+      :visible="mindEnabled"
+      v-model:collapsed="mindCompanion.hudCollapsed.value"
+      v-model:draft="mindCompanion.draftText.value"
+      :voice-state="mindCompanion.voiceState.value"
+      :is-listening="mindCompanion.isListening.value"
+      :is-busy="mindCompanion.isBusy.value"
+      :audio-level="mindCompanion.audioLevel.value"
+      :vital-flux-percent="mindCompanion.vitalFluxPercent.value"
+      :brain-core-mode="mindCompanion.brainCoreMode.value"
+      :brief-turn="mindCompanion.visibleHudBriefTurn.value"
+      :primary-card="mindCompanion.primaryCardOf(mindCompanion.visibleHudBriefTurn.value)"
+      :locale="auth.user?.preferredLocale"
+      @send-text="() => void mindCompanion.submitTurn(undefined, 'text')"
+      @toggle-voice="() => void mindCompanion.toggleVoiceTalk()"
+      @interrupt-voice="mindCompanion.interruptVoice()"
+      @replay-brief="(turn) => mindCompanion.replayBrief(turn)"
+      @dismiss-brief="mindCompanion.dismissHudBrief()"
+      @run-card="(card) => void runMindCard(card)"
+      @open-dock="overlayOpen = true"
+      @open-studio="() => void openMindStudio()"
+    />
     <MicaOverlayHost
       v-model:open="overlayOpen"
       v-model:pinned="overlayPinned"
+      v-model:mind-draft="mindCompanion.draftText.value"
       :locale="auth.user?.preferredLocale"
       :companion-state="desktop.companionState.value"
       :presence="desktop.presenceSnapshot.value"
       :proposals="desktop.companionProposals.value"
       :pending-governance-count="governance.badgeCount"
+      :mind-enabled="mindEnabled"
+      :mind-turns="mindCompanion.turns.value"
+      :mind-voice-state="mindCompanion.voiceState.value"
+      :mind-listening="mindCompanion.isListening.value"
+      :mind-busy="mindCompanion.isBusy.value"
+      :mind-voice-enabled="mindCompanion.voiceEnabled.value"
+      :mind-brain-core="mindCompanion.brainCoreMode.value"
       @open-governance="governance.openCenter()"
       @decide-proposal="(id, decision) => void desktop.decideProposal(id, decision)"
       @arrange-proposal="(proposal) => void desktop.arrangeProposal(proposal)"
-      @attach-references="() => undefined"
+      @attach-references="(refs) => mindCompanion.setAttachedReferences(refs)"
+      @send-mind-text="() => void mindCompanion.submitTurn(undefined, 'text')"
+      @toggle-mind-voice="() => void mindCompanion.toggleVoiceTalk()"
+      @interrupt-mind-voice="mindCompanion.interruptVoice()"
+      @toggle-mind-voice-reply="() => void mindCompanion.toggleVoiceReplyEnabled()"
+      @replay-mind-brief="(turn) => mindCompanion.replayBrief(turn)"
+      @run-mind-card="(card) => void runMindCard(card)"
+      @open-mind-studio="() => void openMindStudio()"
     />
     <GovernanceCenterModal :locale="auth.user?.preferredLocale" />
     <CommandPalette

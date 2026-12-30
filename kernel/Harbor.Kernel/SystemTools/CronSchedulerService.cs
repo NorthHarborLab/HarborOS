@@ -21,6 +21,11 @@ internal sealed class CronSchedulerService(SqliteDatabase core, SqliteDatabase o
     TelegramNotificationService? telegram = null) : BackgroundService
 {
     /// <summary>
+    /// 可选桌面内存实时广播中心, 用于在巡检心跳写入站内信后实时唤醒在线桌面
+    /// </summary>
+    internal DesktopRealtimeHub? RealtimeHub { get; set; }
+
+    /// <summary>
     /// 固定调度记录读取顺序以匹配行映射逻辑
     /// </summary>
     internal const string SelectJobs = """
@@ -184,15 +189,30 @@ internal sealed class CronSchedulerService(SqliteDatabase core, SqliteDatabase o
                 }, ct);
                 return $"清理会话 / Sessions removed: {count}";
             case "system://inbox.heartbeat":
+            {
+                var heartbeatId = SnowflakeId.NewId();
+                var heartbeatAt = now.ToUnixTimeMilliseconds();
                 await ops.ExecuteWriteAsync("""
                     INSERT INTO inbox_messages(id,severity,source,title,body,created_at_ms)
                     VALUES($id,'info','task-scheduler','系统巡检 / Heartbeat','系统运行正常 / System healthy',$now)
                     """, p =>
                 {
-                    p.AddWithValue("$id", SnowflakeId.NewId());
-                    p.AddWithValue("$now", now.ToUnixTimeMilliseconds());
+                    p.AddWithValue("$id", heartbeatId);
+                    p.AddWithValue("$now", heartbeatAt);
                 }, ct);
+                RealtimeHub?.NotifyInboxChanged(
+                    null,
+                    "notification.created",
+                    new InboxMessageDto(
+                        heartbeatId.ToString(CultureInfo.InvariantCulture),
+                        "info",
+                        "task-scheduler",
+                        "系统巡检 / Heartbeat",
+                        "系统运行正常 / System healthy",
+                        false,
+                        heartbeatAt));
                 return "OK";
+            }
             default:
             {
                 using var request = new HttpRequestMessage(job.PayloadJson == null ? HttpMethod.Get : HttpMethod.Post, job.TargetEndpoint);

@@ -137,6 +137,52 @@ describe("AppSidebarLayout navigation and zero-inline-feedback compliance", () =
     }
   });
 
+  it("retries the initial state with backoff and resumes snapshots after recovery", async () => {
+    vi.useFakeTimers();
+    const scope = effectScope();
+    try {
+      const response = { status: 503 };
+      const { client } = createFakeClient(response);
+      const ladder = scope.run(() => useLadder(client))!;
+      await expect(ladder.reload()).rejects.toMatchObject({ status: 503 });
+      expect(ladder.retrying.value).toBe(true);
+      await ladder.tick();
+      expect(client.appBackend.request).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(1000);
+      await ladder.tick();
+      expect(client.appBackend.request).toHaveBeenCalledTimes(2);
+      response.status = 200;
+      vi.advanceTimersByTime(1000);
+      await ladder.tick();
+      expect(ladder.state.value).toBeUndefined();
+      vi.advanceTimersByTime(1000);
+      await ladder.tick();
+      expect(ladder.state.value?.version).toBe(3);
+      expect(ladder.retrying.value).toBe(false);
+      await ladder.tick();
+      expect(client.appBackend.request).toHaveBeenCalledWith(
+        expect.objectContaining({ path: "/snapshot" }),
+      );
+    } finally {
+      scope.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not automatically repeat denied state requests", async () => {
+    const scope = effectScope();
+    try {
+      const { client } = createFakeClient({ status: 403 });
+      const ladder = scope.run(() => useLadder(client))!;
+      await expect(ladder.reload()).rejects.toMatchObject({ status: 403 });
+      expect(ladder.retrying.value).toBe(false);
+      await ladder.tick();
+      expect(client.appBackend.request).toHaveBeenCalledTimes(1);
+    } finally {
+      scope.stop();
+    }
+  });
+
   it("routes action errors to host client.tip.error and retries after sudo elevation", async () => {
     const { client, tipErrors, sudoReasons } = createFakeClient();
     const scope = effectScope();

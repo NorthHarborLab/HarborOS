@@ -162,7 +162,9 @@ internal static class Program
             }
 
             // 内核暂时离线时仍可读取独立采集器已保存的统计
-            return action is "sample" or "state" ? runtime with { Traffic = LadderTraffic.Read() } : runtime;
+            return action is "sample" or "state"
+                ? runtime with { Traffic = LadderTraffic.Read(), Usage = LadderTrafficUsage.Read() }
+                : runtime;
         }
 
         app.MapGet("/engines", (RequestDelegate)(async ctx =>
@@ -345,7 +347,8 @@ internal static class Program
         {
             var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, LadderBatchJson.Default.LadderBatchRequest, ctx.RequestAborted)
                 ?? throw new ArgumentException("更新请求为空");
-            var batch = await LadderBatch.RefreshAsync(input, store, LadderSubscriptionSource.DownloadAsync, ctx.RequestAborted);
+            var batch = await LadderBatch.RefreshAsync(input, store, LadderSubscriptionSource.DownloadAsync,
+                ctx.RequestAborted, LadderTrafficUsage.MeteredNodeIds());
             if (batch.Items.Any(x => x.Error.Length == 0))
             {
                 await TryAuditAsync(sdk, "subscriptions.refresh", $"v{batch.Version}", ctx.RequestAborted);
@@ -361,7 +364,7 @@ internal static class Program
             if (!string.IsNullOrWhiteSpace(input.Subscription))
             {
                 var refresh = await LadderBatch.RefreshAsync(new LadderBatchRequest(input.Version, [input.Subscription]),
-                    store, LadderSubscriptionSource.DownloadAsync, ctx.RequestAborted);
+                    store, LadderSubscriptionSource.DownloadAsync, ctx.RequestAborted, LadderTrafficUsage.MeteredNodeIds());
                 if (refresh.Items[0].Error.Length != 0)
                 {
                     throw new LadderException(502, "ladder_subscription_download", "订阅刷新失败");

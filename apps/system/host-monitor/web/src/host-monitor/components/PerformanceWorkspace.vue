@@ -9,6 +9,7 @@ import type {
   HostNetworkMetrics,
   PerformanceSelection,
   PerformanceTargetKind,
+  RefreshRateTier,
 } from "../definitions/types";
 import {
   buildMemoryCompositionSegments,
@@ -21,9 +22,10 @@ import {
   formatPercent,
   formatTemperature,
   formatUptimeDhms,
+  resolveCpuTemperatureSensor,
 } from "../helpers";
 import { t } from "../i18n";
-import { computeNiceRateCeiling, type TelemetryHistoryState } from "../telemetry";
+import type { TelemetryHistoryState } from "../telemetry";
 import SensorPanel from "./SensorPanel.vue";
 import SvgTrendChart from "./SvgTrendChart.vue";
 
@@ -31,12 +33,14 @@ const props = defineProps<{
   snapshot?: HostMonitorSnapshot;
   telemetry: TelemetryHistoryState;
   networks: HostNetworkMetrics[];
+  refreshRate?: RefreshRateTier;
   requestedTarget?: PerformanceTargetKind;
 }>();
 
 const showVirtual = defineModel<boolean>("showVirtual", { required: true });
 const temperatures = computed(() => props.snapshot?.sensors?.temperatures ?? []);
 const gpus = computed(() => props.snapshot?.sensors?.gpus ?? []);
+const cpuTemperature = computed(() => resolveCpuTemperatureSensor(temperatures.value));
 const hottest = computed(() =>
   temperatures.value.reduce<(typeof temperatures.value)[number] | undefined>(
     (max, sensor) => (!max || sensor.celsius > max.celsius ? sensor : max),
@@ -122,22 +126,8 @@ const selectedDiskHistory = computed(() =>
   selectedDisk.value ? props.telemetry.disks[selectedDisk.value.name] : undefined,
 );
 
-const selectedDiskRateCeiling = computed(() =>
-  computeNiceRateCeiling(
-    selectedDiskHistory.value?.readBytesPerSec,
-    selectedDiskHistory.value?.writeBytesPerSec,
-  ),
-);
-
 const selectedNetworkHistory = computed(() =>
   selectedNetwork.value ? props.telemetry.networks[selectedNetwork.value.name] : undefined,
-);
-
-const selectedNetworkRateCeiling = computed(() =>
-  computeNiceRateCeiling(
-    selectedNetworkHistory.value?.rxBytesPerSec,
-    selectedNetworkHistory.value?.txBytesPerSec,
-  ),
 );
 
 function selectTarget(next: PerformanceSelection): void {
@@ -148,11 +138,6 @@ function isTargetSelected(kind: PerformanceTargetKind, deviceId?: string): boole
   if (selection.value.kind !== kind) return false;
   if (kind === "cpu" || kind === "memory") return true;
   return selection.value.deviceId === deviceId;
-}
-
-function networkSparklineCeiling(netName: string): number {
-  const hist = props.telemetry.networks[netName];
-  return computeNiceRateCeiling(hist?.rxBytesPerSec, hist?.txBytesPerSec);
 }
 </script>
 
@@ -180,7 +165,10 @@ function networkSparklineCeiling(netName: string): number {
         >
           <div class="hm-perf-thumb">
             <SvgTrendChart
+              :times="telemetry.times"
+              :sample-interval-ms="refreshRate"
               :series="telemetry.cpuTotal"
+              series-key="spark-cpu"
               :max-value="100"
               :width="84"
               :height="36"
@@ -196,7 +184,13 @@ function networkSparklineCeiling(netName: string): number {
             </div>
             <span class="hm-perf-nav-reading hm-num">
               {{ formatPercent(snapshot.cpu.utilizationPercent) }} ·
-              {{ formatFrequencyMhz(snapshot.cpu.currentMhz) }}
+              {{ formatFrequencyMhz(snapshot.cpu.currentMhz)
+              }}<template v-if="cpuTemperature">
+                ·
+                <span class="hm-nowrap">{{
+                  formatTemperature(cpuTemperature.celsius)
+                }}</span></template
+              >
             </span>
           </div>
         </button>
@@ -212,7 +206,10 @@ function networkSparklineCeiling(netName: string): number {
         >
           <div class="hm-perf-thumb">
             <SvgTrendChart
+              :times="telemetry.times"
+              :sample-interval-ms="refreshRate"
               :series="telemetry.memoryPercent"
+              series-key="spark-memory"
               :max-value="100"
               :width="84"
               :height="36"
@@ -250,9 +247,12 @@ function networkSparklineCeiling(netName: string): number {
                 firstGpu &&
                 (firstGpu.utilizationPercent != null || firstGpu.temperatureCelsius != null)
               "
+              :times="telemetry.times"
+              :sample-interval-ms="refreshRate"
               :series="
                 telemetry.gpuUsage[firstGpu.id] ?? telemetry.gpuTemperature[firstGpu.id] ?? []
               "
+              :series-key="`spark-gpu-${firstGpu.id}`"
               variant="sparkline"
               tone="info"
               :width="84"
@@ -284,7 +284,11 @@ function networkSparklineCeiling(netName: string): number {
           <div class="hm-perf-thumb">
             <SvgTrendChart
               v-if="hottest"
+              :times="telemetry.times"
+              :sample-interval-ms="refreshRate"
               :series="telemetry.temperatures[hottest.id] ?? []"
+              :series-key="`spark-temp-${hottest.id}`"
+              :max-value="Math.max(100, hottest.celsius)"
               variant="sparkline"
               tone="warning"
               :width="84"
@@ -315,7 +319,10 @@ function networkSparklineCeiling(netName: string): number {
         >
           <div class="hm-perf-thumb">
             <SvgTrendChart
+              :times="telemetry.times"
+              :sample-interval-ms="refreshRate"
               :series="telemetry.disks[disk.name]?.activePercent ?? []"
+              :series-key="`spark-disk-${disk.name}`"
               :max-value="100"
               :width="84"
               :height="36"
@@ -356,9 +363,13 @@ function networkSparklineCeiling(netName: string): number {
         >
           <div class="hm-perf-thumb">
             <SvgTrendChart
+              :times="telemetry.times"
+              :sample-interval-ms="refreshRate"
               :series="telemetry.networks[net.name]?.rxBytesPerSec ?? []"
               :secondary-series="telemetry.networks[net.name]?.txBytesPerSec ?? []"
-              :max-value="networkSparklineCeiling(net.name)"
+              :series-key="`spark-net-${net.name}`"
+              :dynamic-ceiling="true"
+              :min-ceiling="64 * 1024"
               :width="84"
               :height="36"
               variant="sparkline"
@@ -427,11 +438,16 @@ function networkSparklineCeiling(netName: string): number {
 
           <div v-if="cpuChartMode === 'overall'" class="hm-perf-main-chart">
             <SvgTrendChart
+              :times="telemetry.times"
+              :sample-interval-ms="refreshRate"
               :series="telemetry.cpuTotal"
+              series-key="main-cpu"
               :max-value="100"
               :width="720"
               :height="210"
               tone="accent"
+              value-kind="percent"
+              :primary-name="t('utilization')"
               :top-left-label="t('percentUtilization')"
               top-right-label="100%"
               :show-time-axis="true"
@@ -455,12 +471,17 @@ function networkSparklineCeiling(netName: string): number {
                 <span>{{ formatPercent(core.utilizationPercent) }}</span>
               </div>
               <SvgTrendChart
+                :times="telemetry.times"
+                :sample-interval-ms="refreshRate"
                 :series="telemetry.cpuCores[core.index] ?? []"
+                :series-key="`core-${core.index}`"
                 :max-value="100"
                 :width="220"
                 :height="68"
                 variant="mini"
                 tone="accent"
+                value-kind="percent"
+                :primary-name="`CPU ${core.index}`"
                 :aria-label="t('logicalCoreChartAria', { idx: core.index })"
               />
               <div class="hm-core-card-foot hm-num hm-muted">
@@ -481,6 +502,15 @@ function networkSparklineCeiling(netName: string): number {
               <strong class="hm-stat-primary hm-num">
                 {{ formatFrequencyMhz(snapshot.cpu.currentMhz) }}
               </strong>
+            </div>
+            <div class="hm-stat-block" data-testid="cpu-temperature-stat">
+              <span class="hm-stat-label">{{ t("cpuTemperature") }}</span>
+              <strong class="hm-stat-primary hm-num" :title="cpuTemperature?.label">
+                {{ formatTemperature(cpuTemperature?.celsius) }}
+              </strong>
+              <span v-if="cpuTemperature" class="hm-stat-sub hm-truncate">
+                {{ cpuTemperature.label }}
+              </span>
             </div>
             <div class="hm-stat-block">
               <span class="hm-stat-label">{{ t("uptimeLabel") }}</span>
@@ -549,11 +579,16 @@ function networkSparklineCeiling(netName: string): number {
 
           <div class="hm-perf-main-chart">
             <SvgTrendChart
+              :times="telemetry.times"
+              :sample-interval-ms="refreshRate"
               :series="telemetry.memoryPercent"
+              series-key="main-memory"
               :max-value="100"
               :width="720"
               :height="196"
               tone="info"
+              value-kind="percent"
+              :primary-name="t('memoryLabel')"
               :top-left-label="t('memoryUsageChartTop')"
               :top-right-label="formatBytes(snapshot.memory.totalBytes)"
               :show-time-axis="true"
@@ -667,15 +702,22 @@ function networkSparklineCeiling(netName: string): number {
           <div class="hm-disk-charts-grid">
             <div class="hm-perf-main-chart">
               <SvgTrendChart
+                :times="telemetry.times"
+                :sample-interval-ms="refreshRate"
                 :series="selectedDiskHistory?.readBytesPerSec ?? []"
                 :secondary-series="selectedDiskHistory?.writeBytesPerSec ?? []"
-                :max-value="selectedDiskRateCeiling"
+                :series-key="`disk-rw-${selectedDisk.name}`"
+                :dynamic-ceiling="true"
+                :min-ceiling="64 * 1024"
+                :show-ceiling-label="true"
                 :width="560"
                 :height="176"
                 tone="success"
                 secondary-tone="warning"
+                value-kind="bytesPerSec"
+                :primary-name="t('diskReadSeries')"
+                :secondary-name="t('diskWriteSeries')"
                 :top-left-label="t('diskTransferChartTop')"
-                :top-right-label="formatByteRate(selectedDiskRateCeiling)"
                 :show-time-axis="true"
                 :aria-label="t('diskTransferChartAria', { name: selectedDisk.name })"
               />
@@ -683,11 +725,16 @@ function networkSparklineCeiling(netName: string): number {
 
             <div class="hm-perf-main-chart">
               <SvgTrendChart
+                :times="telemetry.times"
+                :sample-interval-ms="refreshRate"
                 :series="selectedDiskHistory?.activePercent ?? []"
+                :series-key="`disk-active-${selectedDisk.name}`"
                 :max-value="100"
                 :width="320"
                 :height="176"
                 tone="accent"
+                value-kind="percent"
+                :primary-name="t('activeTime')"
                 :top-left-label="t('activeTime')"
                 top-right-label="100%"
                 :show-time-axis="true"
@@ -779,6 +826,7 @@ function networkSparklineCeiling(netName: string): number {
           :telemetry="telemetry"
           :temperatures="temperatures"
           :gpus="gpus"
+          :refresh-rate="refreshRate"
         />
 
         <p v-else-if="selection.kind === 'network' && !selectedNetwork" class="hm-muted">
@@ -821,15 +869,22 @@ function networkSparklineCeiling(netName: string): number {
 
           <div class="hm-perf-main-chart">
             <SvgTrendChart
+              :times="telemetry.times"
+              :sample-interval-ms="refreshRate"
               :series="selectedNetworkHistory?.rxBytesPerSec ?? []"
               :secondary-series="selectedNetworkHistory?.txBytesPerSec ?? []"
-              :max-value="selectedNetworkRateCeiling"
+              :series-key="`net-rate-${selectedNetwork.name}`"
+              :dynamic-ceiling="true"
+              :min-ceiling="64 * 1024"
+              :show-ceiling-label="true"
               :width="720"
               :height="200"
               tone="accent"
               secondary-tone="warning"
+              value-kind="bytesPerSec"
+              :primary-name="t('netRxSeries')"
+              :secondary-name="t('netTxSeries')"
               :top-left-label="t('netThroughputTop')"
-              :top-right-label="formatByteRate(selectedNetworkRateCeiling)"
               :show-time-axis="true"
               :aria-label="t('netThroughputAria', { name: selectedNetwork.name })"
             />

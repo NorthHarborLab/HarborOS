@@ -1,5 +1,11 @@
-import { gsap } from "gsap";
 import { getCurrentScope, onScopeDispose } from "vue";
+import {
+  animateElementFromTo,
+  clearMotionStyles,
+  type MotionHandle,
+  type MotionToOptions,
+  type MotionValues,
+} from "./motionEngine";
 import { prefersReducedMotion } from "./useMotion";
 
 export type PageTransitionDirection = "vertical" | "horizontal" | "fade";
@@ -20,28 +26,28 @@ export interface PageTransitionControllerOptions {
 }
 
 /**
- * 基于 GSAP 合成层属性的统一页面切换控制器。
+ * 基于轻量合成层动效引擎的统一页面切换控制器。
  * 入场 180ms power3.out（vertical y: 8->0 / horizontal x: 10->0 / fade），离场 100ms power2.in，
  * 并发重叠总时长 180ms <= 220ms，快速连续切换可立即中断不阻塞，严格尊重 prefers-reduced-motion。
  */
 export function createPageTransitionController(options: PageTransitionControllerOptions = {}) {
-  const active = new Map<HTMLElement, gsap.core.Tween>();
+  const active = new Map<HTMLElement, MotionHandle>();
   let disposed = false;
 
   const isDisabled = () => Boolean(options.disabled?.()) || prefersReducedMotion();
   const resolveDirection = (): PageTransitionDirection => options.direction?.() ?? "vertical";
 
   function clear(element: HTMLElement) {
-    gsap.set(element, { clearProps: "transform,opacity,willChange" });
+    clearMotionStyles(element, ["transform", "opacity", "willChange"]);
     element.style.pointerEvents = "";
     delete element.dataset.pageMotion;
   }
 
   function stop(element: Element) {
     if (typeof HTMLElement === "undefined" || !(element instanceof HTMLElement)) return;
-    const tween = active.get(element);
-    if (tween) {
-      tween.kill();
+    const handle = active.get(element);
+    if (handle) {
+      handle.kill();
       active.delete(element);
     }
     clear(element);
@@ -58,8 +64,8 @@ export function createPageTransitionController(options: PageTransitionController
       return;
     }
     const direction = resolveDirection();
-    const fromVars: gsap.TweenVars = { opacity: 0 };
-    const toVars: gsap.TweenVars = {
+    const fromVars: MotionValues = { opacity: 0 };
+    const toVars: MotionToOptions = {
       opacity: 1,
       duration: PAGE_TRANSITION_ENTER_DURATION,
       ease: "power3.out",
@@ -79,8 +85,10 @@ export function createPageTransitionController(options: PageTransitionController
     }
     element.dataset.pageMotion = "enter";
     element.style.willChange = "transform, opacity";
-    const tween = gsap.fromTo(element, fromVars, toVars);
-    active.set(element, tween);
+    const handle = animateElementFromTo(element, fromVars, toVars);
+    if (handle.active) {
+      active.set(element, handle);
+    }
   }
 
   function leave(element: Element, done: () => void = () => {}) {
@@ -96,8 +104,8 @@ export function createPageTransitionController(options: PageTransitionController
     element.dataset.pageMotion = "leave";
     element.style.pointerEvents = "none";
     element.style.willChange = "transform, opacity";
-    const fromVars: gsap.TweenVars = { opacity: 1 };
-    const toVars: gsap.TweenVars = {
+    const fromVars: MotionValues = { opacity: 1 };
+    const toVars: MotionToOptions = {
       opacity: 0,
       duration: PAGE_TRANSITION_LEAVE_DURATION,
       ease: "power2.in",
@@ -108,15 +116,17 @@ export function createPageTransitionController(options: PageTransitionController
         done();
       },
     };
-    const tween = gsap.fromTo(element, fromVars, toVars);
-    active.set(element, tween);
+    const handle = animateElementFromTo(element, fromVars, toVars);
+    if (handle.active) {
+      active.set(element, handle);
+    }
   }
 
   function dispose() {
     if (disposed) return;
     disposed = true;
-    for (const tween of [...active.values()]) {
-      tween.progress(1);
+    for (const handle of [...active.values()]) {
+      handle.finish();
     }
     active.clear();
   }

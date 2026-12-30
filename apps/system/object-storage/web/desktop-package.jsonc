@@ -5,7 +5,7 @@
   "name": "对象存储",
   "description": "统一配置对象存储供应商、逻辑桶、逐用户访问权限（只读、仅上传投递箱、读写与删除）、只读对象缓存状态及后台清理策略",
   "icon": "harbor:object-storage",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "entry": "index.html",
   "protocolVersion": 1,
   "permissionMode": "any",

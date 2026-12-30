@@ -15,6 +15,22 @@ export interface UseJournalOptions {
   onNotice?: (message: string) => void;
 }
 
+function canRetryQuery(error: unknown) {
+  const { status, code, message } = (error ?? {}) as {
+    status?: number;
+    code?: string;
+    message?: string;
+  };
+  if (status) return status === 408 || status === 429 || status >= 500;
+  // 网络中断由桌面桥转为 DESKTOP_ERROR，超时由 SDK 在本地抛出。
+  return (
+    code === "DESKTOP_ERROR" ||
+    code === "BUSY" ||
+    error instanceof TypeError ||
+    message?.startsWith("Desktop request timed out:") === true
+  );
+}
+
 export function useJournal(
   logs: Pick<DesktopHostLogs, "sources" | "query">,
   filters: Ref<LogFilters>,
@@ -83,11 +99,15 @@ export function useJournal(
       emitNoticeIfChanged(noticeText);
     } catch (error) {
       if (id !== request) return;
-      result.value = undefined;
+      const retry = live.value && canRetryQuery(error);
+      const notify = !retry || !queryError.value;
       const fallback = t("queryLogsFailed");
       queryError.value = errorMessage(error, fallback);
-      live.value = false;
-      options.onError?.(error, fallback);
+      if (!retry) {
+        result.value = undefined;
+        live.value = false;
+      }
+      if (notify) options.onError?.(error, fallback);
     } finally {
       if (id === request) busy.value = false;
     }

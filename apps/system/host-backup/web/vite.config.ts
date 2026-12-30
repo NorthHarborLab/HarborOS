@@ -49,7 +49,6 @@ export default defineConfig({
             return "vxe-core";
           if (id.includes("/node_modules/@harbor/desktop-sdk/dist/internal/sdk/")) return "desktop";
           if (id.includes("/node_modules/@vue/") || id.includes("/node_modules/vue/")) return "vue";
-          if (id.includes("/node_modules/gsap/")) return "motion";
         },
       },
     },

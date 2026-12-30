@@ -86,24 +86,41 @@ export const builtinUtilityIconDefinitions: readonly HarborIconDefinition[] = [
     ],
   },
 
-  // 22. 模块管理 (builtin-package-manager)
+  // 22. 软件中心 (builtin-package-manager)
   {
     id: "harbor:builtin-package-manager",
     appId: "builtin-package-manager",
-    label: "模块管理",
+    label: "软件中心",
     palette: ["#2563EB", "#2563EB"],
     renderArtwork: () => [
-      h("rect", { x: "14", y: "14", width: "16", height: "16", rx: "4", fill: "#BFDBFE" }),
-      h("rect", { x: "14", y: "34", width: "16", height: "16", rx: "4", fill: "#FFFFFF" }),
-      h("rect", { x: "34", y: "34", width: "16", height: "16", rx: "4", fill: "#BFDBFE" }),
-      h("rect", {
-        x: "35",
-        y: "12",
-        width: "15.5",
-        height: "15.5",
-        rx: "4",
+      // Shopping bag handle arch
+      h("path", {
+        d: "M24.5 24v-4.5a7.5 7.5 0 0 1 15 0V24",
+        stroke: "#BFDBFE",
+        "stroke-width": "4.2",
+        "stroke-linecap": "round",
+        fill: "none",
+      }),
+      // White rounded shopping bag body
+      h("path", {
+        d: "M20 21.5H44Q48 21.5 48.4 25.5L50.1 47Q50.5 51.5 46 51.5H18Q13.5 51.5 13.9 47L15.6 25.5Q16 21.5 20 21.5Z",
         fill: "#FFFFFF",
-        transform: "rotate(12 42.75 19.75)",
+      }),
+      // Subtle top handle rivet dots
+      h("circle", { cx: "24.5", cy: "25.8", r: "1.6", fill: "#60A5FA" }),
+      h("circle", { cx: "39.5", cy: "25.8", r: "1.6", fill: "#60A5FA" }),
+      // 2x2 mini app-tile emblem inside bag
+      h("rect", { x: "23.4", y: "30.2", width: "7.4", height: "7.4", rx: "2", fill: "#60A5FA" }),
+      h("rect", { x: "23.4", y: "39.8", width: "7.4", height: "7.4", rx: "2", fill: "#2563EB" }),
+      h("rect", { x: "33.2", y: "39.8", width: "7.4", height: "7.4", rx: "2", fill: "#60A5FA" }),
+      h("rect", {
+        x: "33.7",
+        y: "29.5",
+        width: "7.2",
+        height: "7.2",
+        rx: "2",
+        fill: "#2563EB",
+        transform: "rotate(12 37.3 33.1)",
       }),
     ],
   },

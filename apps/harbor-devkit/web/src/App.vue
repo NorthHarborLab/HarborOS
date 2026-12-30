@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, ref } from "vue";
 import {
   AppIcon,
   AppSidebarLayout,
@@ -44,6 +44,12 @@ const t = createTranslator({
   tabAi: { "zh-CN": "AI 联调", "en-US": "AI Playground" },
   widgetTitle: { "zh-CN": "DevKit 代码片段", "en-US": "DevKit Snippets" },
   openApp: { "zh-CN": "打开", "en-US": "Open" },
+  loadingSnippets: { "zh-CN": "正在读取代码片段…", "en-US": "Loading snippets…" },
+  retrySnippets: { "zh-CN": "读取失败 · 重试", "en-US": "Load failed · Retry" },
+  staleSnippets: {
+    "zh-CN": "更新失败，显示上次结果 · 重试",
+    "en-US": "Showing previous snippets · Retry",
+  },
   emptySnippets: { "zh-CN": "暂无保存的代码片段", "en-US": "No saved snippets yet" },
   emptySnippetsDesc: {
     "zh-CN": "在左侧表单创建代码或接口片段，自动持久化至应用私有目录",
@@ -75,7 +81,7 @@ const t = createTranslator({
   confirmDeleteTitle: { "zh-CN": "删除代码片段", "en-US": "Delete Snippet" },
   confirmDeleteContent: {
     "zh-CN": "确认从应用私有存储删除片段「{title}」吗？该操作不可恢复。",
-    "en-US": "Delete snippet \"{title}\" from private app storage? This cannot be undone.",
+    "en-US": 'Delete snippet "{title}" from private app storage? This cannot be undone.',
   },
   invalidDraftTip: {
     "zh-CN": "请填写有效的片段标题和正文内容",
@@ -113,7 +119,10 @@ const t = createTranslator({
     "zh-CN": "发送 SDK 系统通知测试",
     "en-US": "Send SDK System Notification",
   },
-  notificationPayloadTitle: { "zh-CN": "Harbor DevKit 通知", "en-US": "Harbor DevKit Notification" },
+  notificationPayloadTitle: {
+    "zh-CN": "Harbor DevKit 通知",
+    "en-US": "Harbor DevKit Notification",
+  },
   notificationPayloadBody: {
     "zh-CN": "来自独立全栈 .hpkg 后端的 SDK 通知测试",
     "en-US": "Test notification delivered from the Native AOT .hpkg backend via kernel-sdk.sock",
@@ -157,6 +166,25 @@ const sidebarCollapsed = ref(false);
 const searchKeyword = ref("");
 
 const snippets = ref<SnippetItem[]>([]);
+const widgetState = ref<"loading" | "ready" | "error">("loading");
+const widgetBusy = ref(false);
+let widgetTimer: number | undefined;
+let retryDelay = 5000;
+let disposed = false;
+let stopWidgetInvalidation: (() => void) | undefined;
+let stopWidgetVisibility: (() => void) | undefined;
+let onWidgetDocVisibility: (() => void) | undefined;
+
+onBeforeUnmount(() => {
+  disposed = true;
+  window.clearTimeout(widgetTimer);
+  stopWidgetInvalidation?.();
+  stopWidgetVisibility?.();
+  if (onWidgetDocVisibility) {
+    document.removeEventListener("visibilitychange", onWidgetDocVisibility);
+    onWidgetDocVisibility = undefined;
+  }
+});
 const status = ref<RuntimeStatus | null>(null);
 const workspaceText = ref("");
 const aiPrompt = ref("");
@@ -212,12 +240,31 @@ const { client, isWidget } = useHarborDesktop({
   },
   onReady: async (ctx) => {
     try {
+      if (isWidget.value) {
+        stopWidgetInvalidation = client.on("data-invalidated", (rawEvent) => {
+          const resource = Reflect.get(Object(rawEvent), "resource");
+          if (typeof resource === "string" && resource.startsWith("app.harbor-devkit") && !document.hidden) {
+            void refreshWidget();
+          }
+        });
+        stopWidgetVisibility = client.widgets.onVisibilityChange((visible) => {
+          if (visible && !document.hidden) {
+            void refreshWidget();
+          }
+        });
+        onWidgetDocVisibility = () => {
+          if (!document.hidden) {
+            void refreshWidget();
+          }
+        };
+        document.addEventListener("visibilitychange", onWidgetDocVisibility);
+        await refreshWidget();
+        return;
+      }
       handleOpenParams(ctx.params);
       await loading.withLoading(async () => {
         await loadSnippets(true);
-        if (ctx.mode !== "widget" && ctx.mode !== "widget-popover") {
-          await loadStatus(true);
-        }
+        await loadStatus(true);
       }, t("loadingText"));
     } catch (err) {
       await feedback.notifyError(err, t("initFailed"));
@@ -226,6 +273,31 @@ const { client, isWidget } = useHarborDesktop({
     }
   },
 });
+
+async function refreshWidget() {
+  if (disposed || widgetBusy.value) return;
+  window.clearTimeout(widgetTimer);
+  widgetBusy.value = true;
+  try {
+    await loadSnippets(true);
+    widgetState.value = "ready";
+    retryDelay = 5000;
+  } catch (error) {
+    widgetState.value = "error";
+    const status = (error as { status?: number } | null)?.status;
+    if (status === 401 || status === 403) {
+      snippets.value = [];
+      return;
+    }
+    const delay = retryDelay;
+    retryDelay = Math.min(30000, retryDelay * 2);
+    if (!disposed && !document.hidden) {
+      widgetTimer = window.setTimeout(refreshWidget, delay);
+    }
+  } finally {
+    widgetBusy.value = false;
+  }
+}
 
 async function loadSnippets(rethrow = false): Promise<void> {
   try {
@@ -370,6 +442,16 @@ async function askAi(): Promise<void> {
         {{ t("openApp") }}
       </button>
     </header>
+    <p v-if="widgetState === 'loading'" class="muted" role="status">{{ t("loadingSnippets") }}</p>
+    <button
+      v-else-if="widgetState === 'error'"
+      type="button"
+      class="button"
+      :disabled="widgetBusy"
+      @click="refreshWidget"
+    >
+      {{ t(snippets.length ? "staleSnippets" : "retrySnippets") }}
+    </button>
     <ul v-if="snippets.length" class="widget-list">
       <li v-for="item in snippets.slice(0, 4)" :key="item.id" class="widget-item">
         <strong class="widget-item-title">{{ item.title }}</strong>
@@ -378,7 +460,7 @@ async function askAi(): Promise<void> {
         </span>
       </li>
     </ul>
-    <p v-else class="muted">{{ t("emptySnippets") }}</p>
+    <p v-else-if="widgetState === 'ready'" class="muted">{{ t("emptySnippets") }}</p>
   </main>
 
   <AppSidebarLayout
@@ -569,11 +651,7 @@ async function askAi(): Promise<void> {
       <div class="card">
         <h2 class="section-title">{{ t("aiCardTitle") }}</h2>
         <label class="field">
-          <textarea
-            v-model="aiPrompt"
-            rows="4"
-            :placeholder="t('aiPromptPlaceholder')"
-          />
+          <textarea v-model="aiPrompt" rows="4" :placeholder="t('aiPromptPlaceholder')" />
         </label>
         <div class="form-actions">
           <button type="button" class="button primary" :disabled="busy" @click="askAi">

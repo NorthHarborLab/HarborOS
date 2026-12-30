@@ -217,10 +217,13 @@ public sealed class HostResourceMonitor
         {
             var nowTicks = Stopwatch.GetTimestamp();
             var hardware = effectiveQuery.SummaryOnly;
+            var includeSensors = !hardware || effectiveQuery.IncludeSensors;
             var previous = hardware ? _previousHardware : _previousRawSample;
             var cached = hardware ? _lastHardware : _lastComputedSample;
             var window = effectiveQuery.Streaming ? 750 : BurstCoalesceWindowMilliseconds;
-            if (cached is not null && ElapsedMilliseconds(cached.StopwatchTimestamp, nowTicks) < window)
+            if (cached is not null
+                && (!includeSensors || cached.Sensors is not null)
+                && ElapsedMilliseconds(cached.StopwatchTimestamp, nowTicks) < window)
             {
                 computed = cached;
             }
@@ -234,7 +237,7 @@ public sealed class HostResourceMonitor
                     raw = CaptureRawSample(hardware);
                 }
 
-                computed = ComputeSample(previous, raw, hardware);
+                computed = ComputeSample(previous, raw, hardware, includeSensors);
                 if (hardware)
                 {
                     _previousHardware = raw;
@@ -579,9 +582,14 @@ public sealed class HostResourceMonitor
     /// </summary>
     /// <param name="previous">前一次原始快照</param>
     /// <param name="current">当前最新原始快照</param>
+    /// <param name="summaryOnly">摘要模式跳过进程差分</param>
+    /// <param name="includeSensors">是否采集温度与显卡传感器</param>
     /// <returns>已完成差分计算的整机快照</returns>
-    /// <param name="summaryOnly">摘要不需要轮询温度与显卡驱动</param>
-    private ComputedSystemSample ComputeSample(RawSystemSample previous, RawSystemSample current, bool summaryOnly)
+    private ComputedSystemSample ComputeSample(
+        RawSystemSample previous,
+        RawSystemSample current,
+        bool summaryOnly,
+        bool includeSensors)
     {
         var elapsedSeconds = Math.Max(0.001, ElapsedSeconds(previous.StopwatchTimestamp, current.StopwatchTimestamp));
         var elapsedMs = elapsedSeconds * 1000.0;
@@ -774,7 +782,7 @@ public sealed class HostResourceMonitor
             Memory: current.Memory,
             Disks: disks,
             Networks: networks,
-            Sensors: summaryOnly ? null : LinuxSensorReader.Read(_sysRoot),
+            Sensors: includeSensors ? LinuxSensorReader.Read(_sysRoot) : null,
             Users: users,
             AllProcesses: allProcesses,
             ProcessRates: processRates);

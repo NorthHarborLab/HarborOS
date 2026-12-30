@@ -65,6 +65,21 @@ public sealed partial class AiCliService
     private static readonly TimeSpan QuotaCacheTtl = TimeSpan.FromSeconds(45);
 
     /// <summary>
+    /// 瞬时失败时沿用最近有效未重置配额窗口的最长宽限期
+    /// </summary>
+    internal static readonly TimeSpan QuotaStaleFallbackTtl = TimeSpan.FromMinutes(30);
+
+    /// <summary>
+    /// 配额采样复用二进制探测版本信息的有效期
+    /// </summary>
+    private static readonly TimeSpan QuotaProbeCacheTtl = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// 配额采样瞬时失败后的短间隔重试等待
+    /// </summary>
+    private static readonly TimeSpan QuotaTransientRetryDelay = TimeSpan.FromMilliseconds(600);
+
+    /// <summary>
     /// 扩展变更二次确认码有效期
     /// </summary>
     private static readonly TimeSpan ReviewTtl = TimeSpan.FromMinutes(5);
@@ -100,14 +115,39 @@ public sealed partial class AiCliService
     private readonly ConcurrentDictionary<string, AiCliCatalogDto> _catalogCache = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// 按 UID 与引擎索引的短时余量缓存
+    /// 按账号, UID 与引擎索引的短时余量缓存
     /// </summary>
     private readonly ConcurrentDictionary<string, CachedQuotaEntry> _quotaCache = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// 按账号, UID 与引擎保留最近一次非空有效配额快照, 避免瞬时失败擦除未过期窗口
+    /// </summary>
+    private readonly ConcurrentDictionary<string, AiCliEngineQuotaStatusDto> _lastGoodQuotas = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// 按 UID, 引擎与路径索引的短时版本探测缓存, 避免每次余量查询重复启动 --version 子进程
+    /// </summary>
+    private readonly ConcurrentDictionary<string, CachedProbeEntry> _quotaProbeCache = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// 按余量缓存键记录在途单飞采样任务, 防止单个请求断开取消同引擎其他调用方的采集
+    /// </summary>
+    private readonly ConcurrentDictionary<string, Lazy<Task<AiCliEngineQuotaStatusDto>>> _inFlightQuotas = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// 按余量缓存键串行采样, 防止小组件与主窗口同时启动同一引擎
+    /// </summary>
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _quotaLocks = new(StringComparer.Ordinal);
 
     /// <summary>
     /// 扩展变更二次确认票据表
     /// </summary>
     private readonly ConcurrentDictionary<string, ReviewTicket> _reviews = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// 可选桌面内存实时广播中心, 用于在 CLI 调用落账后按 2 秒窗口合并推送 ai.usage 失效
+    /// </summary>
+    internal DesktopRealtimeHub? RealtimeHub { get; set; }
 
     /// <summary>
     /// 初始化本机 CLI 托管服务
@@ -343,7 +383,7 @@ public sealed partial class AiCliService
     }
 
     /// <summary>
-    /// 查询或刷新本机 CLI 引擎的订阅配额与速率限制窗口 (45 秒缓存)
+    /// 并行查询本机 CLI 余量, 成功缓存 45 秒, 短暂失败时返回带原始采样时间的最近有效窗口
     /// </summary>
     /// <param name="accountId">调用者 HarborOS 账号标识</param>
     /// <param name="linuxUid">可选调用者 Linux UID</param>
@@ -366,62 +406,210 @@ public sealed partial class AiCliService
             ? configs
             : configs.Where(item => string.Equals(item.Code, engineFilter.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
 
-        var results = new List<AiCliEngineQuotaStatusDto>(targets.Length);
+        var results = await Task.WhenAll(targets.Select(cfg =>
+            ReadQuotaAsync($"{accountId}|{actor.LinuxUid}|{cfg.Code}", actor, cfg, refresh, ct))).ConfigureAwait(false);
+        return new AiCliQuotasResultDto(results, DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>
+    /// 仅在同一账户与引擎内复用余量快照, 单飞采样独立于单个请求断开以避免取消污染缓存
+    /// </summary>
+    /// <param name="cacheKey">绑定账号, UID 与引擎的键</param>
+    /// <param name="actor">当前请求的宿主机身份</param>
+    /// <param name="cfg">当前引擎设置</param>
+    /// <param name="refresh">是否跳过调用前已有的缓存</param>
+    /// <param name="ct">仅取消当前调用方等待, 不中断已启动的共享采样</param>
+    /// <returns>当前引擎的余量状态</returns>
+    private async Task<AiCliEngineQuotaStatusDto> ReadQuotaAsync(
+        string cacheKey, AiCliActor actor, AiCliEngineConfigItem cfg, bool refresh, CancellationToken ct)
+    {
         var now = DateTimeOffset.UtcNow;
-        foreach (var cfg in targets)
+        if (!refresh && _quotaCache.TryGetValue(cacheKey, out var fastCached) && fastCached.ExpiresAt > now)
         {
-            var cacheKey = $"{actor.LinuxUid}|{cfg.Code}";
-            if (!refresh && _quotaCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresAt > now)
-            {
-                results.Add(cached.Status with { FromCache = true });
-                continue;
-            }
-
-            var probe = await ProbeSingleAsync(actor, cfg, ct).ConfigureAwait(false);
-            var nowIso = now.ToString("O", CultureInfo.InvariantCulture);
-            AiCliEngineQuotaStatusDto status;
-            if (!cfg.Enabled)
-            {
-                status = new AiCliEngineQuotaStatusDto(
-                    cfg.Code,
-                    probe.DisplayName,
-                    false,
-                    probe.Available,
-                    probe.Version,
-                    null,
-                    false,
-                    [],
-                    nowIso,
-                    false,
-                    ["引擎已停用"]);
-            }
-            else if (!probe.Available || string.IsNullOrWhiteSpace(probe.ExecutablePath))
-            {
-                status = new AiCliEngineQuotaStatusDto(
-                    cfg.Code,
-                    probe.DisplayName,
-                    true,
-                    false,
-                    null,
-                    null,
-                    false,
-                    [],
-                    nowIso,
-                    false,
-                    [$"宿主机未找到 {cfg.Code} 可执行文件"]);
-            }
-            else
-            {
-                status = cfg.Code == EngineAgy
-                    ? await QueryAgyQuotasAsync(actor, probe, nowIso, ct).ConfigureAwait(false)
-                    : await QueryCodexQuotasAsync(actor, probe, nowIso, ct).ConfigureAwait(false);
-            }
-
-            _quotaCache[cacheKey] = new CachedQuotaEntry(status, now.Add(QuotaCacheTtl));
-            results.Add(status);
+            return fastCached.Status with { FromCache = true };
         }
 
-        return new AiCliQuotasResultDto(results.ToArray(), now.ToString("O", CultureInfo.InvariantCulture));
+        if (_inFlightQuotas.TryGetValue(cacheKey, out var existingEntry))
+        {
+            return await existingEntry.Value.WaitAsync(ct).ConfigureAwait(false);
+        }
+
+        _quotaCache.TryGetValue(cacheKey, out var before);
+        Lazy<Task<AiCliEngineQuotaStatusDto>>? created = null;
+        created = new Lazy<Task<AiCliEngineQuotaStatusDto>>(
+            () => SampleQuotaSingleFlightAsync(cacheKey, actor, cfg, refresh, before, created!),
+            LazyThreadSafetyMode.ExecutionAndPublication);
+        var entry = _inFlightQuotas.GetOrAdd(cacheKey, created);
+        return await entry.Value.WaitAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 在单飞门控内执行带超时上限的余量采样并更新缓存与最近有效快照
+    /// </summary>
+    /// <param name="cacheKey">绑定账号, UID 与引擎的键</param>
+    /// <param name="actor">当前请求的宿主机身份</param>
+    /// <param name="cfg">当前引擎设置</param>
+    /// <param name="refresh">是否跳过调用前已有的缓存</param>
+    /// <param name="before">发起单飞前已存在的缓存项</param>
+    /// <param name="owner">当前单飞登记项引用</param>
+    /// <returns>当前引擎的余量状态</returns>
+    private async Task<AiCliEngineQuotaStatusDto> SampleQuotaSingleFlightAsync(
+        string cacheKey,
+        AiCliActor actor,
+        AiCliEngineConfigItem cfg,
+        bool refresh,
+        CachedQuotaEntry? before,
+        Lazy<Task<AiCliEngineQuotaStatusDto>> owner)
+    {
+        var gate = _quotaLocks.GetOrAdd(cacheKey, static _ => new SemaphoreSlim(1, 1));
+        using var sampleTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var sampleCt = sampleTimeout.Token;
+        try
+        {
+            await gate.WaitAsync(sampleCt).ConfigureAwait(false);
+            try
+            {
+                var now = DateTimeOffset.UtcNow;
+                if (_quotaCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresAt > now &&
+                    (!refresh || !ReferenceEquals(before, cached)))
+                {
+                    return cached.Status with { FromCache = true };
+                }
+
+                var probe = await ProbeForQuotaAsync(actor, cfg, sampleCt).ConfigureAwait(false);
+                var nowIso = now.ToString("O", CultureInfo.InvariantCulture);
+                AiCliEngineQuotaStatusDto status;
+                if (!cfg.Enabled)
+                {
+                    status = new AiCliEngineQuotaStatusDto(
+                        cfg.Code,
+                        probe.DisplayName,
+                        false,
+                        probe.Available,
+                        probe.Version,
+                        null,
+                        false,
+                        [],
+                        nowIso,
+                        false,
+                        ["引擎已停用"]);
+                }
+                else if (!probe.Available || string.IsNullOrWhiteSpace(probe.ExecutablePath))
+                {
+                    status = new AiCliEngineQuotaStatusDto(
+                        cfg.Code,
+                        probe.DisplayName,
+                        true,
+                        false,
+                        null,
+                        null,
+                        false,
+                        [],
+                        nowIso,
+                        false,
+                        [$"宿主机未找到 {cfg.Code} 可执行文件"]);
+                }
+                else
+                {
+                    status = cfg.Code == EngineAgy
+                        ? await QueryAgyQuotasAsync(actor, probe, nowIso, sampleCt).ConfigureAwait(false)
+                        : await QueryCodexQuotasAsync(actor, probe, nowIso, sampleCt).ConfigureAwait(false);
+                }
+
+                var completed = DateTimeOffset.UtcNow;
+                if (status.Quotas.Length > 0)
+                {
+                    _lastGoodQuotas[cacheKey] = status;
+                }
+                else if (!status.Enabled || !status.Available || status.LoginRequired)
+                {
+                    _lastGoodQuotas.TryRemove(cacheKey, out _);
+                }
+
+                var previous = _lastGoodQuotas.TryGetValue(cacheKey, out var lastGood)
+                    ? lastGood
+                    : cached?.Status;
+                var selected = SelectQuotaSnapshot(status, previous, completed);
+                var retry = status.Enabled && status.Available && !status.LoginRequired && status.Quotas.Length == 0;
+                _quotaCache[cacheKey] = new CachedQuotaEntry(selected, completed.Add(retry ? TimeSpan.FromSeconds(5) : QuotaCacheTtl));
+                return selected;
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }
+        finally
+        {
+            _inFlightQuotas.TryRemove(new KeyValuePair<string, Lazy<Task<AiCliEngineQuotaStatusDto>>>(cacheKey, owner));
+        }
+    }
+
+    /// <summary>
+    /// 复用短时版本探测缓存解析配额采集所需的 CLI 二进制与版本, 避免每次轮询重复执行 --version
+    /// </summary>
+    /// <param name="actor">目标 Linux 用户</param>
+    /// <param name="cfg">引擎配置</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>探测结果 DTO</returns>
+    private async Task<AiCliEngineProbeItemDto> ProbeForQuotaAsync(
+        AiCliActor actor, AiCliEngineConfigItem cfg, CancellationToken ct)
+    {
+        var modes = cfg.Code == EngineAgy ? AgyModes : CodexModes;
+        var efforts = cfg.Code == EngineAgy ? AgyEfforts : CodexEfforts;
+        var display = string.IsNullOrWhiteSpace(cfg.DisplayName)
+            ? (cfg.Code == EngineAgy ? "Antigravity CLI" : "Codex App Server")
+            : cfg.DisplayName.Trim();
+
+        var resolved = ResolveBinary(cfg.Code, cfg.ExecutablePath, actor.HomeDirectory);
+        if (resolved is null)
+        {
+            return new AiCliEngineProbeItemDto(cfg.Code, display, cfg.Enabled, false, null, cfg.ExecutablePath, null, modes, efforts);
+        }
+
+        var probeKey = $"{actor.LinuxUid}|{cfg.Code}|{resolved}";
+        var now = DateTimeOffset.UtcNow;
+        if (_quotaProbeCache.TryGetValue(probeKey, out var cachedProbe) && cachedProbe.ExpiresAt > now)
+        {
+            return cachedProbe.Probe with
+            {
+                DisplayName = display,
+                Enabled = cfg.Enabled,
+                ConfiguredExecutablePath = cfg.ExecutablePath,
+            };
+        }
+
+        var probe = await ProbeSingleAsync(actor, cfg, ct).ConfigureAwait(false);
+        if (probe.Available && !string.IsNullOrWhiteSpace(probe.ExecutablePath))
+        {
+            _quotaProbeCache[probeKey] = new CachedProbeEntry(probe, now.Add(QuotaProbeCacheTtl));
+        }
+
+        return probe;
+    }
+
+    /// <summary>
+    /// 短暂空响应最多沿用宽限期内同一引擎未重置的窗口, 不覆盖注销, 停用或套餐变化
+    /// </summary>
+    /// <param name="current">最新一次采样</param>
+    /// <param name="previous">当前账号同一引擎的旧快照, 首次为空</param>
+    /// <param name="now">计算窗口有效性的当前时间</param>
+    /// <returns>最新快照或带缓存标记和原始时间的有效窗口</returns>
+    internal static AiCliEngineQuotaStatusDto SelectQuotaSnapshot(
+        AiCliEngineQuotaStatusDto current, AiCliEngineQuotaStatusDto? previous, DateTimeOffset now)
+    {
+        if (previous is null || current.Engine != previous.Engine || !current.Enabled || !current.Available ||
+            current.LoginRequired || current.Quotas.Length != 0 || previous.Quotas.Length == 0 ||
+            (current.AccountType is not null && current.AccountType != previous.AccountType) ||
+            !DateTimeOffset.TryParse(previous.CapturedAt, CultureInfo.InvariantCulture, DateTimeStyles.None, out var captured) ||
+            now - captured >= QuotaStaleFallbackTtl)
+        {
+            return current;
+        }
+
+        var valid = previous.Quotas.Where(window => window.ResetsAt is null ||
+            (DateTimeOffset.TryParse(window.ResetsAt, CultureInfo.InvariantCulture, DateTimeStyles.None, out var reset) && reset > now)).ToArray();
+        return valid.Length == 0 ? current : previous with { FromCache = true, Quotas = valid, Warnings = current.Warnings };
     }
 
     /// <summary>
@@ -1076,7 +1264,7 @@ public sealed partial class AiCliService
     /// <param name="errorMessage">可选错误摘要</param>
     /// <param name="ct">取消令牌</param>
     /// <returns>异步写入任务</returns>
-    public Task RecordInvocationAsync(
+    public async Task RecordInvocationAsync(
         long accountId,
         string callerSource,
         string engine,
@@ -1093,7 +1281,7 @@ public sealed partial class AiCliService
         var logical = $"{safeEngine}:{safeModel}";
         var safeStatus = status is "success" or "succeeded" ? "success" : "failed";
         var safeSource = string.IsNullOrWhiteSpace(callerSource) ? "harbor-cli" : callerSource.Trim();
-        return _aiDb.ExecuteWriteAsync("""
+        await _aiDb.ExecuteWriteAsync("""
             INSERT INTO ai_invocations(id,account_id,caller_source,model_logical_name,upstream_model,prompt_tokens,
                 completion_tokens,cost_decimal,duration_ms,status,error_message,created_at_ms,meter)
             VALUES($id,$account,$source,$logical,$upstream,$prompt,$completion,'0',$duration,$status,$error,$now,'cli')
@@ -1110,7 +1298,11 @@ public sealed partial class AiCliService
             p.AddWithValue("$status", safeStatus);
             p.AddWithValue("$error", (object?)errorMessage ?? DBNull.Value);
             p.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-        }, ct);
+        }, ct).ConfigureAwait(false);
+        RealtimeHub?.PublishTransientInvalidation(
+            "ai.usage",
+            accountId > 0 ? accountId : null,
+            TimeSpan.FromSeconds(2));
     }
 
     /// <summary>
@@ -1121,6 +1313,8 @@ public sealed partial class AiCliService
         _probeCache.Clear();
         _catalogCache.Clear();
         _quotaCache.Clear();
+        _lastGoodQuotas.Clear();
+        _quotaProbeCache.Clear();
     }
 
     /// <summary>
@@ -1447,7 +1641,7 @@ public sealed partial class AiCliService
     }
 
     /// <summary>
-    /// 采集 Antigravity 实时配额状态
+    /// 采集 Antigravity 实时配额状态, 遇到瞬时错误或空窗口时自动重试一次并保留可读错误摘要
     /// </summary>
     /// <param name="actor">目标 Linux 用户</param>
     /// <param name="probe">探测信息</param>
@@ -1461,37 +1655,71 @@ public sealed partial class AiCliService
         CancellationToken ct)
     {
         var cwd = SafeWorkingDirectory(actor.HomeDirectory);
-        var warnings = new List<string>();
         AiCliQuotaWindowDto[] quotas = [];
         var loginRequired = false;
-        try
+        string? lastWarning = null;
+
+        for (var attempt = 0; attempt < 2; attempt++)
         {
-            var (exit, stdout, stderr) = await AiCliRpcClient.RunOnceAsync(
-                _options.HostAgentSocketPath,
-                actor,
-                probe.ExecutablePath!,
-                ["usage", "--json"],
-                cwd,
-                TimeSpan.FromSeconds(15),
-                ct).ConfigureAwait(false);
-            if (exit == 0)
+            if (attempt > 0)
             {
-                quotas = AiCliParsers.ParseAgyUsage(stdout);
+                try
+                {
+                    await Task.Delay(QuotaTransientRetryDelay, ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
             }
-            else if (stderr.Contains("login", StringComparison.OrdinalIgnoreCase) ||
-                     stdout.Contains("login", StringComparison.OrdinalIgnoreCase))
+
+            lastWarning = null;
+            try
             {
-                loginRequired = true;
+                var (exit, stdout, stderr) = await AiCliRpcClient.RunOnceAsync(
+                    _options.HostAgentSocketPath,
+                    actor,
+                    probe.ExecutablePath!,
+                    ["usage", "--json"],
+                    cwd,
+                    TimeSpan.FromSeconds(15),
+                    ct).ConfigureAwait(false);
+                if (exit == 0)
+                {
+                    quotas = AiCliParsers.ParseAgyUsage(stdout);
+                    if (quotas.Length > 0)
+                    {
+                        break;
+                    }
+
+                    lastWarning = SummarizeCliWarning(stderr, stdout, "Antigravity 未返回有效配额窗口");
+                }
+                else if (stderr.Contains("login", StringComparison.OrdinalIgnoreCase) ||
+                         stdout.Contains("login", StringComparison.OrdinalIgnoreCase))
+                {
+                    loginRequired = true;
+                    break;
+                }
+                else
+                {
+                    lastWarning = SummarizeCliWarning(stderr, stdout, "Antigravity 配额查询返回非零状态");
+                }
             }
-            else
+            catch (Exception ex) when (ex is IOException or OperationCanceledException or InvalidOperationException or HostBridgeException)
             {
-                warnings.Add("Antigravity 配额查询返回非零状态");
+                if (ct.IsCancellationRequested)
+                {
+                    lastWarning = "Antigravity 配额读取超时";
+                    break;
+                }
+
+                lastWarning = $"Antigravity 配额读取失败: {ex.Message}";
             }
         }
-        catch (Exception ex) when (ex is IOException or OperationCanceledException or InvalidOperationException or HostBridgeException)
-        {
-            warnings.Add($"Antigravity 配额读取失败: {ex.Message}");
-        }
+
+        var warnings = lastWarning is null || quotas.Length > 0 || loginRequired
+            ? Array.Empty<string>()
+            : [lastWarning];
 
         return new AiCliEngineQuotaStatusDto(
             EngineAgy,
@@ -1504,11 +1732,11 @@ public sealed partial class AiCliService
             quotas,
             nowIso,
             false,
-            warnings.ToArray());
+            warnings);
     }
 
     /// <summary>
-    /// 采集 Codex 实时订阅额度与账号状态
+    /// 采集 Codex 实时订阅额度与账号状态, 支持令牌过期自动刷新与瞬时故障重试
     /// </summary>
     /// <param name="actor">目标 Linux 用户</param>
     /// <param name="probe">探测信息</param>
@@ -1522,19 +1750,78 @@ public sealed partial class AiCliService
         CancellationToken ct)
     {
         var cwd = SafeWorkingDirectory(actor.HomeDirectory);
-        var warnings = new List<string>();
         AiCliQuotaWindowDto[] quotas = [];
         string? accountType = null;
         var loginRequired = false;
+        string? lastWarning = null;
+
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            if (attempt > 0)
+            {
+                try
+                {
+                    await Task.Delay(QuotaTransientRetryDelay, ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+            }
+
+            (quotas, accountType, loginRequired, lastWarning) =
+                await TryQueryCodexQuotasOnceAsync(actor, probe.ExecutablePath!, cwd, ct).ConfigureAwait(false);
+            if (quotas.Length > 0 || loginRequired || ct.IsCancellationRequested)
+            {
+                break;
+            }
+        }
+
+        var warnings = lastWarning is null || quotas.Length > 0 || loginRequired
+            ? Array.Empty<string>()
+            : [lastWarning];
+
+        return new AiCliEngineQuotaStatusDto(
+            EngineCodex,
+            probe.DisplayName,
+            probe.Enabled,
+            probe.Available,
+            probe.Version,
+            accountType,
+            loginRequired,
+            quotas,
+            nowIso,
+            false,
+            warnings);
+    }
+
+    /// <summary>
+    /// 执行单次 Codex app-server 配额查询, 若初次额度为空或失败则尝试刷新访问令牌后再读一次
+    /// </summary>
+    /// <param name="actor">目标 Linux 用户</param>
+    /// <param name="executable">codex 可执行文件绝对路径</param>
+    /// <param name="cwd">工作目录</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>配额窗口, 账号类型, 是否需登录与可选告警</returns>
+    private async Task<(AiCliQuotaWindowDto[] Quotas, string? AccountType, bool LoginRequired, string? Warning)> TryQueryCodexQuotasOnceAsync(
+        AiCliActor actor,
+        string executable,
+        string cwd,
+        CancellationToken ct)
+    {
+        AiCliQuotaWindowDto[] quotas = [];
+        string? accountType = null;
+        var loginRequired = false;
+        string? warning = null;
 
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(20));
+            timeout.CancelAfter(TimeSpan.FromSeconds(18));
             await using var rpc = await AiCliRpcClient.StartAsync(
                 _options.HostAgentSocketPath,
                 actor,
-                probe.ExecutablePath!,
+                executable,
                 ["app-server", "--stdio"],
                 cwd,
                 onFrame: null,
@@ -1551,27 +1838,118 @@ public sealed partial class AiCliService
 
             if (!loginRequired)
             {
-                var limitsResp = await rpc.RequestAsync("account/rateLimits/read", w => w.WriteNullValue(), timeout.Token).ConfigureAwait(false);
-                quotas = AiCliParsers.ParseCodexRateLimits(limitsResp);
+                try
+                {
+                    var limitsResp = await rpc.RequestAsync("account/rateLimits/read", w => w.WriteNullValue(), timeout.Token).ConfigureAwait(false);
+                    quotas = AiCliParsers.ParseCodexRateLimits(limitsResp);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    warning = $"Codex 配额读取失败: {ex.Message}";
+                }
+
+                if (quotas.Length == 0)
+                {
+                    var refreshedAccount = await rpc.RequestAsync("account/read", w =>
+                    {
+                        w.WriteStartObject();
+                        w.WriteBoolean("refreshToken", true);
+                        w.WriteEndObject();
+                    }, timeout.Token).ConfigureAwait(false);
+                    (loginRequired, accountType) = AiCliParsers.ParseCodexAccount(refreshedAccount);
+                    if (!loginRequired)
+                    {
+                        var retryLimits = await rpc.RequestAsync("account/rateLimits/read", w => w.WriteNullValue(), timeout.Token).ConfigureAwait(false);
+                        quotas = AiCliParsers.ParseCodexRateLimits(retryLimits);
+                        if (quotas.Length > 0)
+                        {
+                            warning = null;
+                        }
+                    }
+                }
             }
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or InvalidOperationException or HostBridgeException)
         {
-            warnings.Add($"Codex 配额读取失败: {ex.Message}");
+            warning = ct.IsCancellationRequested
+                ? "Codex 配额读取超时"
+                : $"Codex 配额读取失败: {ex.Message}";
         }
 
-        return new AiCliEngineQuotaStatusDto(
-            EngineCodex,
-            probe.DisplayName,
-            probe.Enabled,
-            probe.Available,
-            probe.Version,
-            accountType,
-            loginRequired,
-            quotas,
-            nowIso,
-            false,
-            warnings.ToArray());
+        return (quotas, accountType, loginRequired, warning);
+    }
+
+    /// <summary>
+    /// 提取并净化 CLI 标准错误或标准输出中的首条可读诊断摘要, 限制长度并去除控制字符
+    /// </summary>
+    /// <param name="stderr">命令标准错误</param>
+    /// <param name="stdout">命令标准输出</param>
+    /// <param name="fallback">缺少可读文本时的兜底说明</param>
+    /// <returns>单行脱敏告警文本</returns>
+    internal static string SummarizeCliWarning(string? stderr, string? stdout, string fallback)
+    {
+        var source = !string.IsNullOrWhiteSpace(stderr) ? stderr : stdout;
+        if (string.IsNullOrWhiteSpace(source))
+        {
+            return fallback;
+        }
+
+        string? picked = null;
+        foreach (var rawLine in source.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var trimmed = rawLine.Trim();
+            if (trimmed.Length == 0 || trimmed.StartsWith('{') || trimmed.StartsWith('['))
+            {
+                continue;
+            }
+
+            if (picked is null)
+            {
+                picked = trimmed;
+            }
+
+            if (trimmed.StartsWith("Error:", StringComparison.OrdinalIgnoreCase))
+            {
+                picked = trimmed;
+                break;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(picked))
+        {
+            return fallback;
+        }
+
+        var sb = new StringBuilder(Math.Min(picked.Length, 160));
+        var lastSpace = false;
+        foreach (var ch in picked)
+        {
+            if (char.IsWhiteSpace(ch))
+            {
+                if (!lastSpace && sb.Length > 0)
+                {
+                    sb.Append(' ');
+                    lastSpace = true;
+                }
+
+                continue;
+            }
+
+            if (char.IsControl(ch))
+            {
+                continue;
+            }
+
+            sb.Append(ch);
+            lastSpace = false;
+            if (sb.Length >= 160)
+            {
+                break;
+            }
+        }
+
+        var clean = sb.ToString().Trim();
+        return clean.Length > 0 ? clean : fallback;
     }
 
     /// <summary>
@@ -2307,6 +2685,13 @@ public sealed partial class AiCliService
     /// <param name="Status">配额状态快照</param>
     /// <param name="ExpiresAt">缓存过期时刻</param>
     private sealed record CachedQuotaEntry(AiCliEngineQuotaStatusDto Status, DateTimeOffset ExpiresAt);
+
+    /// <summary>
+    /// 表示一条短时 CLI 二进制探测缓存记录
+    /// </summary>
+    /// <param name="Probe">探测结果快照</param>
+    /// <param name="ExpiresAt">缓存过期时刻</param>
+    private sealed record CachedProbeEntry(AiCliEngineProbeItemDto Probe, DateTimeOffset ExpiresAt);
 
     /// <summary>
     /// 表示一条扩展变更确认票据

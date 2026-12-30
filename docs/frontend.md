@@ -3,7 +3,7 @@
 ## 技术栈与边界
 
 - 新增前端使用 Vue 3、TypeScript，优先使用 Composition API 和 `<script setup lang="ts">`。Shell 必须使用 Pinia 与 Vue Router。跨视图共享状态由 Pinia 管理，多视图导航使用 Vue Router。单视图组件优先维护局部状态，无需注册未使用的插件。参考 [Vue 状态管理](https://vuejs.org/guide/scaling-up/state-management.html)与[路由指南](https://vuejs.org/guide/scaling-up/routing.html)。
-- Shell 在 `web/apps/shell`，内部别名以 [工作区配置](../web/tsconfig.json) 为准。独立应用仅从锁定的 `@harbor/desktop-sdk`（当前基线 **`1.2.0`**，通过应用 `web/vendor/harbor-desktop-sdk-1.2.0.tgz` 与 `pnpm-lock.yaml` 锁定）公开出口消费共享能力与 UI，禁止导入 `@desktop/*` 或跨目录读取宿主源码。确认当前制品确实导出所需符号。
+- Shell 在 `web/apps/shell`，内部别名以 [工作区配置](../web/tsconfig.json) 为准。独立应用仅从锁定的 `@harbor/desktop-sdk`（当前基线 **`1.2.1`**，通过应用 `web/vendor/harbor-desktop-sdk-1.2.1.tgz` 与 `pnpm-lock.yaml` 锁定；既有 `1.2.0` 归档保持字节不可变）公开出口消费共享能力与 UI，禁止导入 `@desktop/*` 或跨目录读取宿主源码。确认当前制品确实导出所需符号。
 - **客户端门面与生命周期封装**：
   - 独立应用优先调用 `useHarborDesktop(options?)`，一站式完成客户端创建、`bindModuleTheme()` 主题变量同步、`client.ready()` 握手、`window-opened` 意图监听、响应式 `context` / `mode` / `isWidget` / `locale` / `timeZone` / `isReady` / `error` 暴露以及组件卸载时的自动清理；配套提供 `useWindowIntent` 与 `useDesktopStorage`。
   - 需直接创建底层客户端实例时，第三方与通用独立应用应优先使用精简公开门面 `createAppClient(options?)`（仅暴露通用应用接口，隐藏 20+ 系统私有管理接口）；22 项受保护系统包可继续使用完整 `createDesktopClient()`。
@@ -14,9 +14,23 @@
 
 - **标准应用布局与原子控件**：推荐优先复用 `@harbor/desktop-sdk`（根入口、`@harbor/desktop-sdk/ui/layout` 或 `@harbor/desktop-sdk/ui/*.vue`）提供的 `AppSidebarLayout`（默认展开 `204px` / 收缩仅图标 `52px`，内置窄窗自动收缩、无障碍 Tooltip 与键盘方向键导航）、`AppTopTabsLayout`、`AppSplitPaneLayout`、`AppSinglePageLayout` 与 `AppContextBar`，**严禁在窗口内部重复渲染 `WindowFrame` 标题栏的应用名 `<h1>`**。特殊专业工作台（如多栏 IDE、伪终端或节点画布）可配合 `useAppLayout` 按同一套 CSS Token 自行搭建。方形开关、复合搜索框、空状态与业务表单弹窗优先复用 `SquareSwitch`、`SearchBox`、`EmptyState`、`FormModal`、`EnumTag`、`CopyButton` 与 `AppIcon`，详见 [UI 设计规范](ui-design-system.md)。
 - **统一宿主级反馈与确认（严禁页内手写提示条/提示弹窗）**：**禁止**在应用页面内手写成功/错误提示横幅（Banner / Alert Strip，如 `.banner`、`.alert` 或任务完成后驻留顶部的 `[×]` 提示条）、页内自建 `FeedbackToast` 或调用 `window.alert` / `confirm`。所有操作结果提示、错误反馈与确认弹窗必须统一使用 `@harbor/desktop-sdk` 的 **`useAppFeedback(client?)`**（提供 `tip.*`、`message.*` 及自动解析 `HarborBackendError` 的 `notifyError(err, fallbackMessage)`）或 `client.tip.*` / `client.message.*` 交由桌面宿主层弹出。活跃下载/传输队列仅在传输进行中显示进度条与暂停控制，终态一律触发宿主 Toast 并自动收起已完成项。
-- **统一页面切换与防闪烁加载**：窗口内视图/Tab 切换统一使用 `AppPageTransition`（GSAP 合成层过渡，总时长 `<= 220ms`，自动适配 `prefers-reduced-motion: reduce`）；异步加载状态统一通过 `useAppLoading({ delayMs: 100 })` 引用计数控制器驱动 `AppLoadingOverlay`（整窗/容器级）或 `AppLoadingState`（区块级），避免短请求闪屏或并发子请求提前撤掉加载态。
+- **统一页面切换与防闪烁加载**：窗口内视图/Tab 切换统一使用 `AppPageTransition`（基于内置零依赖合成层动效引擎 `@desktop/ui/motionEngine`，总时长 `<= 220ms`，自动适配 `prefers-reduced-motion: reduce`，详见 [ADR 0039](adr/0039-zero-dependency-motion-engine.md)）；异步加载状态统一通过 `useAppLoading({ delayMs: 100 })` 引用计数控制器驱动 `AppLoadingOverlay`（整窗/容器级）或 `AppLoadingState`（区块级），避免短请求闪屏或并发子请求提前撤掉加载态。
 - **强类型 `client.appBackend` 与错误处理**：调用本应用后端优先使用 `client.appBackend` 的 `getJson<T>`、`postJson<T>`、`putJson<T>`、`deleteJson<T>`、`requestBytes`（支持 `Uint8Array` / `ArrayBuffer` 请求体、`timeoutMs` 与 `AbortSignal`）以及支持 `GET` / `POST` 的 `streamSse` 流式生成器（基于 `createStreamTicket` 与 `fetch` 逐帧解析）。非 2xx 响应统一捕获 `HarborBackendError`（或交由 `feedback.notifyError(err, fallback)` 处理），业务逻辑仅按稳定的 `error.code` 分支判断。
 - **脱离内核的本地预览调试**：开发态入口可接入 `@harbor/desktop-sdk/devtools` 的 `startDesktopPreview()`，利用可折叠浮动调试工具条一键热切换 Light/Dark、6 组预设强调色（默认 `#0067C0`）、`zh-CN` / `en-US` 及 `window` / `widget` 预览模式，并直接预览宿主级浮动的 `feedback.tip` / `feedback.message`、剪贴板、对话框、通知与 `appBackend.request` 模拟回退。
+
+## 实时数据刷新与统一 SSE 推送约束
+
+面向桌面小组件（`widgets`）与全部应用窗口，**除用户主动点击刷新按钮、首次挂载初始化加载以及切回可见态同步外，一切实时数据与状态更新必须通过服务端 SSE 推送获取，严禁后台定时轮询**：
+
+- **严禁后台盲目轮询**：禁止在小组件或应用业务页面中通过 `setInterval` 或成功后递归 `setTimeout` 周期性拉取列表、摘要、监控快照或状态接口。纯本地 UI 倒计时/时钟不得触发网络请求，且须在 `document.hidden` 时暂停刷新；仅允许在初始化请求失败且页面可见时进行有上限的指数退避重试，恢复正常后必须立即停止重试定时器。
+- **坚持 Shell 单连接多路复用，禁止小组件自建常驻 SSE**：因系统支持纯 HTTP/1.1 直连（浏览器对同源存在 6 个并发连接上限），由桌面 Shell 维护全局唯一 1 条统一 SSE 连接（`/api/system/events/stream` / `/api/desktop/events/stream`，服务端声明 `X-Harbor-Stream-Capabilities: monitor,notification,invalidation`），经 `postMessage` 桥接分发至各窗口与 `:82` 沙箱小组件。独立小组件**严禁**自行建立常驻 `EventSource` 或长连接 SSE；仅在交互式一次性任务流（如 AI 对话输出、构建/容器实时日志）期间使用 `client.appBackend.streamSse`，任务结束或组件卸载时必须立即中止释放。
+- **按数据类型接入对应 SSE 通道**：
+  1. **高频宿主机监控遥测**：统一调用 `client.hostMonitor.subscribe(...)` 消费 Shell 转发的 `event: monitor` 帧；切换频率或开关窗口时由 Shell 调用 `POST /api/desktop/events/subscription` 原位更新，不重连 SSE，亦不发起周期性 HTTP 快照轮询（仅在兼容旧内核缺少 `monitor` 能力头时自动降级）。
+  2. **站内信与角标**：由 Shell 统一接收 `event: notification` 帧并更新收件箱与未读数，应用通过 SDK 通知订阅接口监听。
+  3. **业务数据与小组件状态刷新**：订阅 `client.on("data-invalidated", ...)`（消费内核推送的 `data.changed` 与纯内存节流 `event: invalidate` 帧）：
+     - 独立 `.hpkg` 后端通过 `/api/apps/<appId>/...` 完成 2xx 写请求（`POST`/`PUT`/`PATCH`/`DELETE`）后，内核写代理自动按账号隔离并节流推送 `app.<appId>.changed`；小组件监听 `resource.startsWith("app.<appId>")` 即可按需同步，无需额外声明 `events.bus` 能力；
+     - AI 调用与配额变动由内核按 2 秒合并窗口推送 `ai.usage`；其他跨应用持久化事件按 `KernelEventBus` 授权主题推送。
+- **可见性感知与卸载清理**：小组件与实时视图必须同时监听 `client.widgets.onVisibilityChange`（小组件场景）与 `document.visibilitychange`，在隐藏期间抑制自动刷新，恢复可见时按需同步一次；在 `onBeforeUnmount` 中释放全部事件监听与异步请求。
 
 ## 运行环境与国际化
 
@@ -32,7 +46,7 @@
 
 ## 表格首屏加载
 
-桌面 SDK 1.2.0 的 [Grid 代理](../web/packages/ui/src/grid/api.ts)将 `proxyConfig.autoLoad` 设为 `false`。使用 `useVbenVxeGrid` 时，应用负责首次查询。仅设置 `autoLoad: true` 或在父组件中等待一次 `nextTick()`，可能在侧栏布局、权限或条件分支就绪前错过首次渲染。
+桌面 SDK `1.2.0+` 的 [Grid 代理](../web/packages/ui/src/grid/api.ts)将 `proxyConfig.autoLoad` 设为 `false`。使用 `useVbenVxeGrid` 时，应用负责首次查询。仅设置 `autoLoad: true` 或在父组件中等待一次 `nextTick()`，可能在侧栏布局、权限或条件分支就绪前错过首次渲染。
 
 - **从接口读取列表**。在授权就绪后渲染表格，通过表格组件的 `@vue:mounted` 调用 `query()` 或 `reload()`。条件渲染的每个标签页分别处理。参考[备份包与方案](../apps/system/host-backup/web/src/components/BackupWorkspace.vue)。
 - **先加载目录，再显示表格**。请求完成和表格挂载两条路径都检查另一方是否已就绪。复用已加载的目录，避免重复请求。参考[终端主机列表](../apps/system/host-terminal/web/src/App.vue)。

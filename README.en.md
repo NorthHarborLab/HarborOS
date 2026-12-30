@@ -37,7 +37,7 @@ Use `http://<server-ip>:81` for local development or controlled test networks. P
 | Area | Capabilities |
 | --- | --- |
 | **Zero-Reflection Native AOT Microkernel** | Both `harbor-kernel` and `harbor-host-agent` compile to native Linux binaries with `.NET 11` Native AOT. The kernel uses five SQLite WAL database families and ships with `libe_sqlite3.so`. |
-| **True OS-Grade Desktop Shell** | Vue 3 + Pinia + GSAP compositor animations; light/dark themes, custom accent colors & wallpapers, window snapping/pinning/minimizing, `Ctrl+K` command palette, desktop widgets, mouse Back/Forward navigation guard, and live `zh-CN` / `en-US` switching without reload. |
+| **True OS-Grade Desktop Shell** | Vue 3 + Pinia + built-in zero-dependency compositor motion engine; light/dark themes, custom accent colors & wallpapers, window snapping/pinning/minimizing, `Ctrl+K` command palette, desktop widgets, mouse Back/Forward navigation guard, and live `zh-CN` / `en-US` switching without reload. |
 | **`.hpkg` Full-Stack Package Ecosystem** | System and third-party apps ship as `.hpkg` bundles signed with ECDSA P-256 / SHA-256. The kernel manages APT checks and installation, capability grants, widgets and file handlers. App backends use Unix domain sockets and run on demand or as daemons according to their manifests. |
 | **3-Origin Physical Isolation & Raw-IP Friendly** | `:81` (Shell & controlled gateway), `:82` (cross-origin read-only package sandbox stripping cookies/auth headers), and `:83` (60-second single-use encrypted ticket dev preview proxy). Origins derive dynamically from request `Host` with feature fallbacks required on plain HTTP. |
 | **Native Linux Identity & Hardware Security** | Authenticates directly against Linux PAM accounts with TOTP MFA, optional hardware **TPM 2.0** key protection, short-lived Sudo elevation, 30-second anti-lockout firewall rollback, monthly rolling audit databases, and tiered notifications (Webhook / SMTP / Telegram). |
@@ -80,14 +80,16 @@ Use `http://<server-ip>:81` for local development or controlled test networks. P
 
 ## Built-In Suites & Official `.hpkg` Ecosystem
 
-### 1. Nine Official Standalone Apps (`.hpkg`)
+### 1. Eleven Official Standalone Apps (`.hpkg`)
 
 Install individual apps from Software Center. Each manifest lists the required permissions, system dependencies, and backend lifecycle.
 
 | App | Highlights |
 | --- | --- |
+| **[Harbor Mind](apps/harbor-mind/README.md)** | Silicon Symbiosis Mastermind (Phase 1): Silicon Corona multimodal studio & desktop spatial voice-text HUD supporting text and full-duplex voice conversation, Soma 4-layer physical neural gating, API / CLI cleanroom / offline brain cores, transparent Memory Crystal Wall & spatial window choreography |
 | **Harbor Code** | Full-stack code studio: Monaco multi-tab editor, shared workspace write locks, full-text search & Git |
 | **Harbor Agent** | AI coding workbench: integrates with OS AI routing & CLI agents, reviews diffs, manages Git & terminals |
+| **Harbor Board** | Personal whiteboard & task canvas: multi-workspace infinite board, status-bound swimlanes with drag-to-status sync, image attachments, start/due/reminder scheduling, dependency edges, desktop widget & controlled MCP service |
 | **Harbor Docker** | Container & Compose manager: containers, images, networks, volumes, live log streaming & interactive exec |
 | **[Harbor DB](apps/harbor-db/README.md)** | Multi-engine database studio (2.1.0): SQLite, PostgreSQL, MySQL & Redis with activity-rail workspace & folder explorer tree, pooled relational connections & instant table open, visual designers, inline cell-to-SQL editing, token-pill 22-operator filter bar & header sorting, PG case-sensitive IntelliSense & EXPLAIN, structure/data sync, 7-format streaming import/export, personal secret support & key-value editor |
 | **Harbor ApiMan** | API workbench: collections, environments, HTTP / SSE / WebSocket debugging & `.http` import/export |
@@ -183,7 +185,7 @@ sudo bash deploy/kiosk-optional/install-debian-kiosk.sh wayland
 | `sdk/` | `Harbor.AppSdk` for full-stack `.hpkg` apps and `Harbor.Packager` (ECDSA P-256 / SHA-256 signing CLI) |
 | `web/` | Vue 3 Desktop Shell (`apps/shell`), shared UI/contracts/SDK/storage packages (`packages/*`) & Playwright tests |
 | `apps/system/` | 22 built-in system `.hpkg` packages and build scripts |
-| `apps/harbor-*/` | Source, manifests, dependency lockfiles, and build scripts for nine standalone apps |
+| `apps/harbor-*/` | Source, manifests, dependency lockfiles, and build scripts for ten standalone apps |
 | `deploy/` | `systemd` service units and optional `kiosk-optional/` Debian desktop installer |
 | `tests/` | Kernel, SQLite migration, cryptography, 3-origin gateway & `.hpkg` runtime tests |
 | `docs/` | [Documentation Index](docs/README.md), [Engineering Handbook](docs/engineering.md) & [UI Design System](docs/ui-design-system.md) |

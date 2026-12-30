@@ -5,7 +5,7 @@
   "name": "AI 测试",
   "description": "按模型能力直接测试文字、视觉、翻译、向量与媒体生成能力",
   "icon": "harbor:ai-playground",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "entry": "index.html",
   "protocolVersion": 1,
   "permissions": ["ai.model/read"],

@@ -9,6 +9,9 @@ export const appText = createTranslator({
   actual: { "zh-CN": "实际出口", "en-US": "Active exit" },
   count: { "zh-CN": "连接数", "en-US": "Conns." },
   delay: { "zh-CN": "延迟", "en-US": "Latency" },
+  traffic: { "zh-CN": "累计流量", "en-US": "Total traffic" },
+  down: { "zh-CN": "下载", "en-US": "Download" },
+  up: { "zh-CN": "上传", "en-US": "Upload" },
   rate: { "zh-CN": "下载速率", "en-US": "Download speed" },
 });
 
@@ -20,6 +23,14 @@ export function appColumns(): NonNullable<VxeTableGridOptions<Application>["colu
     { field: "actual", title: appText("actual"), minWidth: 132, slots: { default: "actual" } },
     { field: "count", title: appText("count"), width: 74, align: "right" },
     { title: appText("delay"), width: 84, align: "right", slots: { default: "delay" } },
+    {
+      field: "total",
+      title: appText("traffic"),
+      minWidth: 148,
+      align: "right",
+      sortable: true,
+      slots: { default: "traffic" },
+    },
     { field: "rate", title: appText("rate"), minWidth: 168, slots: { default: "rate" } },
   ];
 }

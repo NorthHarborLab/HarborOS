@@ -6,6 +6,7 @@ import {
   type HarborIconDefinition,
   type HarborIconId,
 } from "./icons/harborIconFactory";
+import { hostNetworkIconDefinition } from "./icons/hostNetworkIcon";
 import { hostSystemIconDefinitions } from "./icons/hostSystemIcons";
 
 export type { HarborIconDefinition, HarborIconId } from "./icons/harborIconFactory";
@@ -15,6 +16,7 @@ const iconIdentifierPattern = /^(?:(?:lucide|harbor):)?[A-Za-z0-9]+(?:-[A-Za-z0-
 export const harborIconDefinitions: readonly HarborIconDefinition[] = [
   ...devAndWorkspaceIconDefinitions,
   ...hostSystemIconDefinitions,
+  hostNetworkIconDefinition,
   ...builtinUtilityIconDefinitions,
 ];
 
@@ -28,6 +30,10 @@ for (const definition of harborIconDefinitions) {
   if (definition.menuKey) definitionByAppOrMenu.set(definition.menuKey, definition);
 }
 
+const iconIdAliases: Readonly<Record<string, HarborIconId>> = {
+  "harbor:app-store": "harbor:builtin-package-manager",
+};
+
 const packageAppIdAliases: Readonly<Record<string, HarborIconId>> = {
   "harbor-code": "harbor:code-studio",
   "harbor-agent": "harbor:dev-workbench",
@@ -35,6 +41,13 @@ const packageAppIdAliases: Readonly<Record<string, HarborIconId>> = {
   "harbor-db": "harbor:db-studio",
   "harbor-docker": "harbor:host-docker",
   "harbor-ladder": "harbor:host-ladder",
+  "harbor-store": "harbor:builtin-package-manager",
+};
+
+const legacyDefaultManifestIcons: Readonly<Record<string, ReadonlySet<string>>> = {
+  "harbor-browser": new Set(["lucide:Globe"]),
+  "notification-center": new Set(["Mail"]),
+  "harbor-devkit": new Set(["lucide:Blocks"]),
 };
 for (const [aliasAppId, iconId] of Object.entries(packageAppIdAliases)) {
   const target = definitionById.get(iconId);
@@ -73,11 +86,17 @@ export function resolveHarborIconId(
   name?: string | null,
   appId?: string | null,
 ): HarborIconId | undefined {
-  if (name && definitionById.has(name)) return name as HarborIconId;
+  if (name) {
+    const aliased = iconIdAliases[name];
+    if (aliased) return aliased;
+    if (definitionById.has(name)) return name as HarborIconId;
+  }
   if (!appId) return undefined;
   const definition = definitionByAppOrMenu.get(appId);
   if (!definition) return undefined;
-  if (!name || isPackageIconAssetPath(name)) return definition.id;
+  if (!name || isPackageIconAssetPath(name) || legacyDefaultManifestIcons[appId]?.has(name)) {
+    return definition.id;
+  }
   return undefined;
 }
 

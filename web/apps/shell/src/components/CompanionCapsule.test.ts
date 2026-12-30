@@ -62,7 +62,7 @@ describe("CompanionCapsule & MicaOverlayHost", () => {
     expect(overlayStyle).toContain("var(--shadow-elevated)");
   });
 
-  it("supports flyout dismiss-on-blur and pinned right-sidebar dock mode with <=260ms GSAP motion", () => {
+  it("supports flyout dismiss-on-blur and pinned right-sidebar dock mode with <=260ms built-in motion", () => {
     expect(overlaySource).toContain(`:data-mode="pinned ? 'dock' : 'flyout'"`);
     expect(overlaySource).toContain("is-pinned");
     expect(overlaySource).toContain("is-flyout");

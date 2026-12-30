@@ -9,7 +9,7 @@ import { computed, onBeforeUnmount, reactive } from "vue";
 import { connectAi, safeTotal } from "./api";
 import { presetDateRange, utcDateRange, type DatePreset } from "./definitions/dateRange";
 import type { InvocationFilters, InvocationManagementState } from "./definitions/types";
-import { createUsageLiveSync } from "./definitions/usageLiveSync";
+import { createUsageLiveSync, mergeQuotaSnapshots } from "./definitions/usageLiveSync";
 import { t } from "./i18n";
 
 export const AI_USAGE_WIDGET_ID = "ai-usage-monitor";
@@ -58,7 +58,7 @@ export function useInvocationManagement(existingClient?: ReturnType<typeof conne
     },
     onQuotas: (nextQuotas) => {
       if (state.canReadUsage) {
-        state.cliQuotas = nextQuotas;
+        state.cliQuotas = mergeQuotaSnapshots(state.cliQuotas, nextQuotas);
         state.cliQuotasDenied = false;
       }
     },
@@ -134,19 +134,35 @@ export function useInvocationManagement(existingClient?: ReturnType<typeof conne
       return;
     }
     state.loadingCliQuotas = true;
+    const engineCodes: readonly DesktopAiCliEngineCode[] = ["agy", "codex"];
     try {
-      state.cliQuotas = await client.aiAdmin.cliQuotas({ refresh });
-      state.cliQuotasDenied = false;
-      liveSync.publishQuotas(state.cliQuotas);
-    } catch (error) {
-      if (Reflect.get(Object(error), "status") === 403) {
+      const results = await Promise.allSettled(
+        engineCodes.map(async (engine) => {
+          const next = await client.aiAdmin.cliQuotas({ engine, refresh });
+          state.cliQuotas = mergeQuotaSnapshots(state.cliQuotas, next);
+          state.cliQuotasDenied = false;
+          liveSync.publishQuotas(next);
+        }),
+      );
+      const rejected = results.filter(
+        (result): result is PromiseRejectedResult => result.status === "rejected",
+      );
+      if (rejected.length === 0) {
+        return;
+      }
+      const forbidden = rejected.find(
+        (result) => Reflect.get(Object(result.reason), "status") === 403,
+      );
+      if (forbidden) {
         state.cliQuotas = undefined;
         state.cliQuotasDenied = true;
         if (refresh) {
-          await feedback.notifyError(error, t("cli.noPermission"));
+          await feedback.notifyError(forbidden.reason, t("cli.noPermission"));
         }
-      } else {
-        await feedback.notifyError(error, t("errors.loadCliQuotasFailed"));
+        return;
+      }
+      if (refresh || rejected.length === results.length) {
+        await feedback.notifyError(rejected[0]!.reason, t("errors.loadCliQuotasFailed"));
       }
     } finally {
       state.loadingCliQuotas = false;

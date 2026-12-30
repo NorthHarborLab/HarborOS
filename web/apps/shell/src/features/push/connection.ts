@@ -4,12 +4,14 @@ import {
   type DesktopPushEvent,
   type DesktopPushVersion,
   type DesktopPushVersions,
+  type DesktopTransientInvalidation,
 } from "./api";
 import type { DesktopNotificationEvent } from "../notifications/types";
 
 export function createDesktopPushConnection(options: {
   active(): boolean;
   event(value: DesktopPushEvent): void;
+  invalidate?(value: DesktopTransientInvalidation): void;
   state(value: { connected: boolean; resources: string[] }): void;
   reconcile(value: DesktopPushVersions, changed: DesktopPushVersion[]): void;
   error(error: unknown): void;
@@ -18,7 +20,8 @@ export function createDesktopPushConnection(options: {
   monitorDisconnected?(): void;
   notificationCursor?(): string;
   notification?(event: DesktopNotificationEvent): void;
-  api?: typeof desktopPushApi;
+  api?: Pick<typeof desktopPushApi, "versions" | "events"> &
+    Partial<Pick<typeof desktopPushApi, "updateMonitorSubscription">>;
 }) {
   const api = options.api ?? desktopPushApi;
   let generation = 0;
@@ -28,6 +31,8 @@ export function createDesktopPushConnection(options: {
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let checkTimer: ReturnType<typeof setTimeout> | undefined;
   let connected = false;
+  let activeStreamId: string | undefined;
+  let streamCapabilities: ReadonlySet<string> = new Set();
   let resources: string[] = [];
   let cursor = "";
   let attempts = 0;
@@ -145,9 +150,21 @@ export function createDesktopPushConnection(options: {
           versions(snapshot) {
             if (current(expected) && !connection.signal.aborted) void reconcile(expected, snapshot);
           },
+          streamOpened(meta) {
+            if (!current(expected) || connection.signal.aborted) return;
+            activeStreamId = meta.streamId;
+            streamCapabilities = meta.capabilities;
+          },
           monitorHeader: options.monitorHeader?.(),
           monitor(event) {
             if (current(expected) && !connection.signal.aborted) options.monitor?.(event);
+          },
+          invalidate(event) {
+            if (!current(expected) || connection.signal.aborted) return;
+            if (seen.has(event.eventId)) return;
+            seen.add(event.eventId);
+            if (seen.size > 1_000) seen.delete(seen.values().next().value ?? "");
+            options.invalidate?.(event);
           },
           notificationCursor: options.notificationCursor?.() ?? "",
           notification(event) {
@@ -168,6 +185,8 @@ export function createDesktopPushConnection(options: {
         const wasConnected = connected;
         options.monitorDisconnected?.();
         connected = false;
+        activeStreamId = undefined;
+        streamCapabilities = new Set();
         publishState();
         scheduleCheck(expected, wasConnected);
         const maximum = Math.min(30_000, 1_000 * 2 ** Math.min(attempts++, 5));
@@ -189,6 +208,8 @@ export function createDesktopPushConnection(options: {
     clearTimeout(checkTimer);
     checkTimer = undefined;
     connected = false;
+    activeStreamId = undefined;
+    streamCapabilities = new Set();
     if (reset) {
       cursor = "";
       resources = [];
@@ -209,8 +230,33 @@ export function createDesktopPushConnection(options: {
   }
   function resubscribe() {
     if (!current(generation) || !reconciliationController) return;
+    const expected = generation;
+    const streamId = activeStreamId;
+    if (
+      connected &&
+      streamId &&
+      streamCapabilities.has("monitor") &&
+      typeof api.updateMonitorSubscription === "function"
+    ) {
+      const signal = controller?.signal;
+      void api
+        .updateMonitorSubscription(streamId, options.monitorHeader?.(), signal)
+        .then((ok) => {
+          if (!ok && current(expected) && activeStreamId === streamId) {
+            clearTimeout(retryTimer);
+            void connect(expected);
+          }
+        })
+        .catch(() => {
+          if (current(expected) && activeStreamId === streamId) {
+            clearTimeout(retryTimer);
+            void connect(expected);
+          }
+        });
+      return;
+    }
     clearTimeout(retryTimer);
-    void connect(generation);
+    void connect(expected);
   }
   return { start, stop, resubscribe, reconcile: () => reconcile() };
 }

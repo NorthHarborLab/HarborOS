@@ -8,6 +8,7 @@ import {
 } from "../hostServices/native";
 import type {
   DesktopHostMonitor,
+  DesktopHostMonitorHistory,
   DesktopHostMonitorSnapshot,
   DesktopHostProcessDetail,
   DesktopHostSetProcessPriorityResult,
@@ -100,6 +101,8 @@ export function createHostMonitorBridge(options: {
   }
   return {
     snapshot,
+    history: (seconds) =>
+      api.get<DesktopHostMonitorHistory>(requestUrl(monitor + "/history", { seconds })),
     processDetail: (pid) => api.get<DesktopHostProcessDetail>(monitor + "/processes/" + pid),
     terminateProcess: (pid, input) => api.signal(pid, input?.force),
     setProcessPriority: (pid, input) =>

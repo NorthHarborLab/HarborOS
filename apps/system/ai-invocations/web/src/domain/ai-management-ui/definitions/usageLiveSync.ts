@@ -50,15 +50,70 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-export function shouldAcceptIncomingQuotas(
+const QUOTA_STALE_FALLBACK_MS = 30 * 60_000;
+
+function preserveUnexpiredQuotasOnTransientEmpty(
+  previous: DesktopAiCliQuotasResponse["engines"][number] | undefined,
+  next: DesktopAiCliQuotasResponse["engines"][number],
+  nowMs: number,
+): DesktopAiCliQuotasResponse["engines"][number] {
+  if (
+    !previous ||
+    previous.engine !== next.engine ||
+    !next.enabled ||
+    !next.available ||
+    next.loginRequired ||
+    next.quotas.length > 0 ||
+    previous.quotas.length === 0 ||
+    (next.accountType !== null &&
+      previous.accountType !== null &&
+      next.accountType !== previous.accountType)
+  ) {
+    return next;
+  }
+  const previousCapturedMs = Date.parse(previous.capturedAt);
+  if (
+    !Number.isFinite(previousCapturedMs) ||
+    nowMs - previousCapturedMs >= QUOTA_STALE_FALLBACK_MS
+  ) {
+    return next;
+  }
+  const validQuotas = previous.quotas.filter((window) => {
+    if (!window.resetsAt) return true;
+    const resetMs = Date.parse(window.resetsAt);
+    return Number.isFinite(resetMs) && resetMs > nowMs;
+  });
+  if (validQuotas.length === 0) {
+    return next;
+  }
+  return {
+    ...previous,
+    fromCache: true,
+    quotas: validQuotas,
+    warnings: next.warnings,
+  };
+}
+
+// A single-engine refresh must not replace the other engine, roll back a newer reading,
+// or let a transient empty reading erase unexpired quota windows.
+export function mergeQuotaSnapshots(
   current: DesktopAiCliQuotasResponse | undefined,
   incoming: DesktopAiCliQuotasResponse,
-): boolean {
-  if (!current?.capturedAt || !incoming.capturedAt) return true;
-  const currentMs = Date.parse(current.capturedAt);
-  const incomingMs = Date.parse(incoming.capturedAt);
-  if (!Number.isFinite(currentMs) || !Number.isFinite(incomingMs)) return true;
-  return incomingMs >= currentMs;
+  nowMs = Date.now(),
+): DesktopAiCliQuotasResponse {
+  const engines = new Map(current?.engines.map((engine) => [engine.engine, engine]));
+  for (const next of incoming.engines) {
+    const previous = engines.get(next.engine);
+    if (previous && Date.parse(previous.capturedAt) > Date.parse(next.capturedAt)) continue;
+    engines.set(next.engine, preserveUnexpiredQuotasOnTransientEmpty(previous, next, nowMs));
+  }
+  return {
+    capturedAt:
+      current && Date.parse(current.capturedAt) > Date.parse(incoming.capturedAt)
+        ? current.capturedAt
+        : incoming.capturedAt,
+    engines: [...engines.values()].sort((a, b) => a.engine.localeCompare(b.engine)),
+  };
 }
 
 export function createUsageLiveSync(handlers: UsageLiveSyncHandlers): UsageLiveSyncChannel {
@@ -74,7 +129,15 @@ export function createUsageLiveSync(handlers: UsageLiveSyncHandlers): UsageLiveS
       handlers.onHello?.();
     } else if (raw.type === "overview" && isRecord(raw.overview)) {
       handlers.onOverview?.(raw.overview as unknown as DesktopAiUsageOverview);
-    } else if (raw.type === "quotas" && isRecord(raw.quotas)) {
+    } else if (
+      raw.type === "quotas" &&
+      isRecord(raw.quotas) &&
+      Array.isArray(raw.quotas.engines) &&
+      raw.quotas.engines.every(
+        (entry) =>
+          isRecord(entry) && typeof entry.engine === "string" && Array.isArray(entry.quotas),
+      )
+    ) {
       handlers.onQuotas?.(raw.quotas as unknown as DesktopAiCliQuotasResponse);
     } else if (
       raw.type === "pool-select" &&

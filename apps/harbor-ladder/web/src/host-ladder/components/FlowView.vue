@@ -160,7 +160,9 @@ function speed(down: number, up: number) {
             >
               <AppIcon :name="app.icon || app.name" />
               <span
-                >{{ app.name }}<small v-if="!configured">{{ speed(down, up) }}</small></span
+                >{{ app.name
+                }}<small v-if="!configured">{{ speed(down, up) }}</small
+                ><small v-else>{{ appText("traffic") }} · {{ bytes(app.total) }}</small></span
               >
             </button>
           </div>
@@ -211,6 +213,10 @@ function speed(down: number, up: number) {
       <AppIcon :name="selected.name" :size="22" />
       <strong>{{ selected.name }}</strong
       ><small>{{ selected.path }}</small>
+      <small class="flow-usage"
+        >{{ appText("traffic") }} · {{ bytes(selected.total) }} (↓ {{ bytes(selected.download) }} / ↑
+        {{ bytes(selected.upload) }})</small
+      >
       <button
         v-if="manage"
         :disabled="!selected.path"
@@ -279,5 +285,9 @@ function speed(down: number, up: number) {
   text-overflow: ellipsis;
   flex-shrink: 0;
   max-width: 40%;
+}
+.flow-usage {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
 }
 </style>

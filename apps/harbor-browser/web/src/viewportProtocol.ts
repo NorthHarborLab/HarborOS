@@ -173,8 +173,8 @@ export function buildMouseStreamMessage(
     button: options.button ?? "none",
     clickCount:
       options.clickCount ?? (eventType === "mousePressed" || eventType === "mouseReleased" ? 1 : 0),
-    deltaX: Math.round(options.deltaX ?? 0),
-    deltaY: Math.round(options.deltaY ?? 0),
+    deltaX: options.deltaX ?? 0,
+    deltaY: options.deltaY ?? 0,
     modifiers: options.modifiers ?? 0,
   };
 }
@@ -232,7 +232,13 @@ export function buildKeyStreamMessage(
   const vk = resolveVirtualKeyCode(event);
   const hasCommandMod = Boolean(event.ctrlKey || event.metaKey || event.altKey);
   const printableText =
-    eventType === "keyDown" && !hasCommandMod && event.key.length === 1 ? event.key : undefined;
+    eventType === "keyDown" && !hasCommandMod
+      ? event.key === "Enter"
+        ? "\r"
+        : event.key.length === 1
+          ? event.key
+          : undefined
+      : undefined;
 
   return {
     type: "key",
@@ -259,8 +265,12 @@ export function buildViewportStreamMessage(
   width: number,
   height: number,
 ): BrowserViewportStreamMessage {
-  const clampedW = Math.min(3840, Math.max(360, Math.round(width)));
-  const clampedH = Math.min(2160, Math.max(240, Math.round(height)));
+  width = Number.isFinite(width) && width > 0 ? width : 320;
+  height = Number.isFinite(height) && height > 0 ? height : 240;
+  // Keep the visible area's aspect ratio when a limit requires scaling both axes.
+  const scale = Math.min(3840 / width, 2160 / height, Math.max(1, 320 / width, 240 / height));
+  const clampedW = Math.max(320, Math.round(width * scale));
+  const clampedH = Math.max(240, Math.round(height * scale));
   return {
     type: "viewport",
     width: clampedW,
@@ -278,6 +288,14 @@ export function parseStreamTextFrame(raw: string): BrowserStreamServerMessage | 
       return null;
     }
     const record = parsed as Record<string, unknown>;
+    if (
+      record.type === "rtc-offer" &&
+      typeof record.sdp === "string" &&
+      record.sdp.length <= 16384
+    ) {
+      return { type: "rtc-offer", sdp: record.sdp };
+    }
+    if (record.type === "rtc-end") return { type: "rtc-end" };
     if (record.type === "session" && record.session && typeof record.session === "object") {
       const normalized = normalizeSession(record.session);
       return normalized ? { type: "session", session: normalized } : null;

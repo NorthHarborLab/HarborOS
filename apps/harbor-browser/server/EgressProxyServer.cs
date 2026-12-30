@@ -41,7 +41,7 @@ internal interface IEgressUpstreamConnector
 internal sealed class SocketEgressUpstreamConnector : IEgressUpstreamConnector
 {
     /// <summary>
-    /// 单次调用系统解析器获取主机名对应的全部 IP, 字面量 IP 直接原地解析
+    /// 一次确定全部候选地址, 仅对纯虚拟映射补查实际地址, 字面量 IP 原样返回
     /// </summary>
     /// <param name="host">主机名或字面量 IP</param>
     /// <param name="cancellationToken">取消令牌</param>
@@ -55,7 +55,9 @@ internal sealed class SocketEgressUpstreamConnector : IEgressUpstreamConnector
         }
 
         var addresses = await Dns.GetHostAddressesAsync(clean, cancellationToken).ConfigureAwait(false);
-        return addresses;
+        return VirtualDns.RequiresLookup(clean, addresses)
+            ? await VirtualDns.ResolveAsync(clean, cancellationToken).ConfigureAwait(false)
+            : addresses;
     }
 
     /// <summary>

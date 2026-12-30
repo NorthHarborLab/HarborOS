@@ -121,9 +121,11 @@ internal static class LadderBatch
     /// <param name="store">当前应用的私有草稿存储</param>
     /// <param name="download">受限的订阅下载函数</param>
     /// <param name="ct">中断时不提交未完成的批次</param>
+    /// <param name="meteredNodes">已有累计流量记录的节点标识集合, 刷新时保留其历史元数据</param>
     /// <returns>保存版本及每份订阅的独立结果</returns>
     internal static async Task<LadderBatchReply> RefreshAsync(LadderBatchRequest input, LadderStore store,
-        Func<string?, CancellationToken, Task<string>> download, CancellationToken ct)
+        Func<string?, CancellationToken, Task<string>> download, CancellationToken ct,
+        IReadOnlySet<string>? meteredNodes = null)
     {
         var profile = await store.ReadProfileAsync(ct);
         Validate(input, profile, 3);
@@ -177,7 +179,7 @@ internal static class LadderBatch
             {
                 next = next with
                 {
-                    Nodes = MergeNodes(next, source.Id, update.Nodes),
+                    Nodes = MergeNodes(next, source.Id, update.Nodes, meteredNodes),
                     Subscriptions = next.Subscriptions.Select(s => s.Id == source.Id ? source : s).ToArray()
                 };
             }
@@ -203,8 +205,10 @@ internal static class LadderBatch
     /// <param name="profile">包含原节点和当前引用的草稿</param>
     /// <param name="source">本次成功刷新的订阅标识</param>
     /// <param name="incoming">本次解析出的新节点</param>
-    /// <returns>保留绑定, 规则与组成员引用的合并结果</returns>
-    private static LadderNodeDto[] MergeNodes(LadderProfileDocument profile, string source, LadderNodeDto[] incoming)
+    /// <param name="meteredNodes">已有累计流量的节点标识集合, 不随订阅下线被自动清理</param>
+    /// <returns>保留绑定, 规则, 流量记录与组成员引用的合并结果</returns>
+    private static LadderNodeDto[] MergeNodes(LadderProfileDocument profile, string source, LadderNodeDto[] incoming,
+        IReadOnlySet<string>? meteredNodes = null)
     {
         var previous = profile.Nodes.Where(x => x.Subscription == source).ToArray();
         var old = previous.ToDictionary(x => x.Id);
@@ -236,8 +240,9 @@ internal static class LadderBatch
         var used = policy.Groups.SelectMany(g => g.Members).Concat(policy.Bindings.Select(b => b.Outbound))
             .Concat(policy.Rules.Select(r => r.Outbound)).Concat((policy.DnsPolicy?.Rules ?? []).Select(r => r.Outbound))
             .Append(policy.Settings.Outbound).ToHashSet();
-        return profile.Nodes.Where(n => !old.ContainsKey(n.Id) || used.Contains(n.Id) || n.Alias != null).Select(n =>
-            old.ContainsKey(n.Id) ? n with { Available = false, RawUri = null } : replacements.GetValueOrDefault(n.Id, n))
+        return profile.Nodes.Where(n => !old.ContainsKey(n.Id) || used.Contains(n.Id) || n.Alias != null ||
+                meteredNodes?.Contains(n.Id) == true)
+            .Select(n => old.ContainsKey(n.Id) ? n with { Available = false, RawUri = null } : replacements.GetValueOrDefault(n.Id, n))
             .Concat(pending.Values).ToArray();
     }
 }

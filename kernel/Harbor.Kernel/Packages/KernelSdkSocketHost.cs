@@ -111,6 +111,11 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
     internal KernelEventBus EventBus => bus;
 
     /// <summary>
+    /// 可选桌面内存实时广播中心, 用于站内信与 AI 用量即时推送
+    /// </summary>
+    internal DesktopRealtimeHub? RealtimeHub { get; set; }
+
+    /// <summary>
     /// 获取任务级 MCP 能力票据管理器
     /// </summary>
     internal McpTicketManager TicketManager => mcpTickets;
@@ -226,6 +231,7 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
             MapExtended(routes);
             MapV2Endpoints(routes);
             MapIsolatedUnits(routes);
+            MapHostNetworkSdk(routes);
             routes.MapGet("/context", Handle(null, ContextAsync));
             routes.MapGet("/secrets/{**secretKey}", Handle("secrets.read", SecretAsync));
             routes.MapPost("/notifications/send", Handle("notifications.send", NotifyAsync));
@@ -466,6 +472,7 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
         }
 
         var id = SnowflakeId.NewId();
+        var createdAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         await opsDb.ExecuteWriteAsync("""
             INSERT INTO inbox_messages(id,account_id,severity,source,title,body,is_read,created_at_ms)
             VALUES($id,NULL,$severity,$source,$title,$body,0,$now)
@@ -476,12 +483,23 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
             p.AddWithValue("$source", identity.AppId);
             p.AddWithValue("$title", input.Title);
             p.AddWithValue("$body", input.Body);
-            p.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            p.AddWithValue("$now", createdAtMs);
         }, ct);
         if (telegram is not null)
         {
             await telegram.DispatchExternalAsync(null, input.Severity, identity.AppId, input.Title, input.Body, ct);
         }
+        RealtimeHub?.NotifyInboxChanged(
+            null,
+            "notification.created",
+            new Contracts.InboxMessageDto(
+                id.ToString(CultureInfo.InvariantCulture),
+                input.Severity,
+                identity.AppId,
+                input.Title,
+                input.Body,
+                false,
+                createdAtMs));
         return Results.Json(new HarborSdkNotificationResponse(id.ToString(CultureInfo.InvariantCulture)),
             HarborAppSdkJsonContext.Default.HarborSdkNotificationResponse);
     }
@@ -507,14 +525,14 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
         var sent = false;
         var route = await aiDb.QuerySingleOrDefaultAsync("""
             SELECT m.logical_name,m.upstream_model,m.input_price_per_1m,m.output_price_per_1m,
-                p.protocol,p.base_url,p.secret_key_ref
+                p.protocol,p.base_url,p.secret_key_ref,m.metadata_json
             FROM ai_models m JOIN ai_providers p ON p.id=m.provider_id
             WHERE m.enabled=1 AND p.enabled=1 AND (($name IS NULL AND m.is_default=1) OR m.logical_name=$name)
             ORDER BY m.id DESC LIMIT 1
             """, r => new
             {
                 Name = r.GetString(0), Model = r.GetString(1), Input = r.GetString(2), Output = r.GetString(3),
-                Protocol = r.GetString(4), Url = r.GetString(5), Key = r.GetNullableString(6)
+                Protocol = r.GetString(4), Url = r.GetString(5), Key = r.GetNullableString(6), Metadata = r.GetNullableString(7)
             }, p => p.AddWithValue("$name", string.IsNullOrWhiteSpace(input.ModelLogicalName) ? DBNull.Value : input.ModelLogicalName), ct);
         if (route == null)
         {
@@ -559,7 +577,8 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
                         input,
                         streaming,
                         gate,
-                        ct);
+                        ct,
+                        ResolveMaxOutputTokenParam(route.Metadata));
                 }
 
                 if (!mock && (usage.PromptTokens <= 0 || usage.CompletionTokens < 0))
@@ -598,6 +617,10 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
                 p.AddWithValue("$error", result == null ? "ai_upstream_failed" : DBNull.Value);
                 p.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
             });
+            RealtimeHub?.PublishTransientInvalidation(
+                "ai.usage",
+                accountId > 0 ? accountId : null,
+                TimeSpan.FromSeconds(2));
         }
         finally
         {

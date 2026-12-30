@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "harbor-photos",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "name": "相册",
   "description": "浏览照片与视频，整理相册并与指定用户共享",
   "icon": "harbor:harbor-photos",

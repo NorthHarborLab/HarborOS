@@ -17,7 +17,7 @@ async function prepare(page: Page) {
   await expect(page.getByRole("button", { name: "开始菜单", exact: true })).toBeEnabled();
 }
 
-test("GSAP interactions settle after rapid toggles and window minimize restore close", async ({
+test("built-in motion interactions settle after rapid toggles and window minimize restore close", async ({
   page,
 }) => {
   const errors: string[] = [];

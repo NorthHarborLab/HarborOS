@@ -224,7 +224,7 @@ internal sealed partial class BrowserSessionManager
         session.Broadcast(JsonSerializer.SerializeToUtf8Bytes(
             new BrowserWsMindCursorEnvelopeDto("mind_cursor", x, y, request.Action),
             BrowserJsonContext.Default.BrowserWsMindCursorEnvelopeDto));
-        await cdp.DispatchMouseAsync("mouseMoved", x, y, "left", 0, 0, 0, 0, ct);
+        await cdp.DispatchMouseAsync("mouseMoved", x, y, "none", 0, 0, 0, 0, ct);
         if (!await cdp.VerifyHitTargetAsync(x, y, node.BackendNodeId, ct) || cdp.GetTabState().CurrentUrl != url)
         {
             throw TargetChanged();

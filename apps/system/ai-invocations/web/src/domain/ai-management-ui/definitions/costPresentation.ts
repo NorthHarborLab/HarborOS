@@ -754,29 +754,28 @@ export function resolveActiveCliEngineGauge(
     };
   }
   if (engine.quotas.length === 0) {
-    const caption = normalizedAccountType
-      ? t("cli.planConnected", { plan: normalizedAccountType })
-      : t("cli.noWindowReported");
+    const warning = engine.warnings.find((item) => item.trim().length > 0)?.trim();
+    const caption = warning ?? t("cli.noWindowReported");
     return {
       activeIndex: 0,
       canSwitch: false,
       caption,
-      compassTone: "green",
+      compassTone: warning ? "orange" : "neutral",
       countdownCompact: null,
       countdownFull: null,
       coverageText: null,
       inactive: true,
       normalizedAccountType,
       options: [],
-      paceLabel: t("cli.status.ready"),
-      percent: 100,
-      resetSummaryLine: caption,
+      paceLabel: warning ? t("cli.status.fetchFailed") : caption,
+      percent: 0,
+      resetSummaryLine: warning ? t("cli.status.fetchFailed") : t("cli.status.notReady"),
       resetTooltip: caption,
-      ringFillPercent: 100,
+      ringFillPercent: 0,
       shortEngineName,
       targetReserveText: null,
-      tone: "positive",
-      valueText: t("cli.status.readyShort"),
+      tone: warning ? "warning" : "muted",
+      valueText: "—",
     };
   }
 

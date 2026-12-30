@@ -101,6 +101,7 @@ function handleConfirm(): void {
 
 <template>
   <FormModal
+    class="ac-script-modal"
     :open="open"
     :title="t('导入 .http 请求脚本集合')"
     :busy="busy"

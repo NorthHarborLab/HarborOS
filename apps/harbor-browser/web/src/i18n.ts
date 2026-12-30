@@ -280,6 +280,18 @@ export const BROWSER_MESSAGES = {
     "zh-CN": "授权文件上传失败",
     "en-US": "Failed to upload granted file",
   },
+  moreTools: {
+    "zh-CN": "更多工具",
+    "en-US": "More tools",
+  },
+  takeOverShort: {
+    "zh-CN": "人工接管",
+    "en-US": "Take over",
+  },
+  handBackShort: {
+    "zh-CN": "交还主脑",
+    "en-US": "Hand back",
+  },
   takeoverEnableBtn: {
     "zh-CN": "人工接管（开启隐私幕布）",
     "en-US": "Take Over (Privacy Curtain)",
@@ -311,9 +323,17 @@ export const BROWSER_MESSAGES = {
     "en-US": "No Isolated Browser Session Running",
   },
   noSessionEmptyDesc: {
-    "zh-CN": "浏览器闲时保持零内存占用。请选择已有会话仓启动，或一键开启退出即焚的匿名公开仓。",
+    "zh-CN": "需要保留登录状态时，请在个人仓中登录，下次打开同一个仓。匿名会话关闭后会清除数据。",
     "en-US":
-      "Harbor Browser consumes 0 MB while idle. Launch an existing profile vault or start a zero-cookie anonymous session.",
+      "Sign in using a personal vault and reopen the same vault next time. Anonymous sessions clear data on close.",
+  },
+  createPersonal: {
+    "zh-CN": "新建加密个人仓",
+    "en-US": "Create personal vault",
+  },
+  resumePersonal: {
+    "zh-CN": "打开个人仓「{name}」",
+    "en-US": "Open personal vault “{name}”",
   },
   quickLaunchAnonymous: {
     "zh-CN": "一键启动匿名无状态会话",

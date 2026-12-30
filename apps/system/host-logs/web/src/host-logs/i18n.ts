@@ -55,6 +55,7 @@ export const t = createTranslator({
   agentOffline: { "zh-CN": "宿主代理未连接", "en-US": "HostAgent offline" },
   returnedCount: { "zh-CN": "返回 {count} 条", "en-US": "{count} entries returned" },
   searchApplied: { "zh-CN": "搜索「{search}」", "en-US": 'Filter "{search}"' },
+  trackingRetry: { "zh-CN": "更新失败，正在重试…", "en-US": "Update failed, retrying…" },
   liveTrackingActive: { "zh-CN": "实时跟踪中", "en-US": "Live tail active" },
   manualRefreshMode: { "zh-CN": "手动刷新", "en-US": "Manual refresh" },
   journaldUnavailable: {

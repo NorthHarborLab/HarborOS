@@ -229,4 +229,40 @@ public sealed class LadderBatchTests
             await Assert.ThrowsAsync<ArgumentException>(() => LadderSubscriptionSource.DownloadAsync(url, default));
         }
     }
+
+    /// <summary>
+    /// 订阅刷新下线未引用的节点时, 仍保留已有累计流量记录的节点脱敏元数据且不清理其标识
+    /// </summary>
+    /// <returns>使用隔离数据库验证历史流量节点保留的任务</returns>
+    [Fact]
+    public async Task RefreshRetainsUnreferencedNodesWithRecordedTraffic()
+    {
+        var root = Directory.CreateTempSubdirectory("ladder-metered-");
+        try
+        {
+            using var store = new LadderStore(root.FullName);
+            await store.InitializeAsync(default);
+            var source = Guid.NewGuid().ToString("N");
+            var nodes = LadderLogic.ParseNodes("trojan://one@one.test:443#A\ntrojan://two@two.test:443#B", source).Imported;
+            var profile = LadderStore.DefaultProfile();
+            await store.SaveProfileAsync(0, profile with
+            {
+                Nodes = nodes,
+                Subscriptions = [new(source, "demo", 1, "", "", Url: "https://demo.test/")]
+            }, default);
+
+            var metered = new HashSet<string>(StringComparer.Ordinal) { nodes[1].Id };
+            await LadderBatch.RefreshAsync(new(1, [source]), store,
+                (_, _) => Task.FromResult("trojan://one@one.test:443#A"), default, metered);
+            var saved = await store.ReadProfileAsync(default);
+            Assert.True(saved.Nodes.Single(n => n.Id == nodes[0].Id).Available);
+            var retained = saved.Nodes.Single(n => n.Id == nodes[1].Id);
+            Assert.False(retained.Available);
+            Assert.Null(retained.RawUri);
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
 }

@@ -15,7 +15,7 @@ import { createDesktopHost, encodeDesktopBootstrap } from "@desktop/sdk";
 import { createStorageService } from "@desktop/storage";
 import { createSnowflakeId } from "@desktop/core";
 import { canUseAiManagement, createAiManagementBridge } from "../aiAdmin/bridge";
-import { canUseHostMonitor } from "../hostMonitor/bridge";
+import { canUseHostMonitor, createHostMonitorBridge } from "../hostMonitor/bridge";
 import type { createMonitorHub } from "../hostMonitor/stream";
 import type { DesktopLayout, WidgetPlacement } from "./layout";
 import { gridColumns } from "./gridSettings";
@@ -370,6 +370,17 @@ export function createWidgets(options: {
           (id, frame) => host?.emitMonitor(id, frame),
           signal,
         ),
+        hostMonitor:
+          app.hostMonitor === true
+            ? createHostMonitorBridge({
+                signal,
+                active: allowed,
+                can: (permission) =>
+                  allowed() &&
+                  permission === "host.monitor/read" &&
+                  canUseHostMonitor(app, current(app), options.permissions(), "host.monitor/read"),
+              })
+            : undefined,
         aiAdmin:
           app.aiManagement === "invocations"
             ? createAiManagementBridge({

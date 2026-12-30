@@ -1,5 +1,5 @@
-import { gsap } from "gsap";
 import type { Directive } from "vue";
+import { animateElement, clearMotionStyles, killElementMotion } from "./motionEngine";
 
 const cleanup = new WeakMap<HTMLElement, () => void>();
 /** Use only on icon surfaces, so dragging coordinates and button hit areas remain stable. */
@@ -12,21 +12,21 @@ export const vInteractive: Directive<HTMLElement> = {
       ) ?? element;
     const animate = (y: number, scale: number, clearOnComplete = false) => {
       if (media.matches) return;
-      gsap.to(target, {
+      animateElement(target, {
         y,
         scale,
         duration: 0.16,
         ease: "power2.out",
         overwrite: true,
-        ...(clearOnComplete ? { clearProps: "transform" } : {}),
+        ...(clearOnComplete ? { clearProps: ["transform"] as const } : {}),
       });
     };
     const enter = () => animate(-3, 1.035);
     const leave = () => animate(0, 1, true);
     const down = () => animate(0, 0.95);
     const stop = () => {
-      gsap.killTweensOf(target);
-      gsap.set(target, { clearProps: "transform" });
+      killElementMotion(target);
+      clearMotionStyles(target, ["transform"]);
     };
     const events = {
       pointerenter: enter,

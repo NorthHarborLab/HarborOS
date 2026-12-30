@@ -61,7 +61,7 @@ public sealed class OfflineInstall(ITestOutputHelper log)
                     Assert.Equal(SystemPackageWhitelist.AllowedIds.Order(StringComparer.Ordinal), ids);
                     var verify = await app.Services.GetRequiredService<SystemPackageSeeder>().SeedAsync();
                     Assert.Empty(verify.RejectedFiles);
-                    Assert.Equal(22, verify.SkippedCount);
+                    Assert.Equal(23, verify.SkippedCount);
                     Assert.False(File.Exists(Path.Combine(data, "app-data", "harbor-photos", "photos.db")));
                     log.WriteLine($"boot={boot} verified={ids.Count} skipped={verify.SkippedCount}");
                 }
