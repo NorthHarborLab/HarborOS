@@ -3,6 +3,8 @@ import type { AiTestKind } from "./definitions/testTypes";
 import type { TranslationLanguage } from "./definitions/translation";
 
 export const t = createTranslator({
+  navRouting: { "zh-CN": "路由试验", "en-US": "Test routing" },
+  routingUnavailable: { "zh-CN": "当前桌面无法打开路由功能。", "en-US": "Routing is unavailable on this desktop." },
   "app.name": {
     "zh-CN": "AI 测试",
     "en-US": "AI Playground",

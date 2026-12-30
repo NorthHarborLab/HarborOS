@@ -4,8 +4,8 @@
 
 | 契约 | 定义位置 | 消费方 | 发布依据 |
 | --- | --- | --- | --- |
-| `@harbor/desktop-sdk` | [公开导出](../web/packages/module-sdk/package.json) | 独立前端 | 当前基线 `1.2.1`（`.artifacts/sdk/npm/harbor-desktop-sdk-1.2.1.tgz`，保留不可变历史归档 `1.2.0`），复制到应用 `web/vendor/` 后由 `pnpm-lock.yaml` 锁定 |
-| `Harbor.AppSdk` | [SDK 工程](../sdk/Harbor.AppSdk/) | 独立后端 | 当前基线 `0.3.0`（`.artifacts/sdk/nuget/Harbor.AppSdk.0.3.0.nupkg`）及 `packages.lock.json` |
+| `@harbor/desktop-sdk` | [公开导出](../web/packages/module-sdk/package.json) | 独立前端 | 当前基线 `1.2.3`（`.artifacts/sdk/npm/harbor-desktop-sdk-1.2.3.tgz`，保留历史归档），复制到应用 `web/vendor/` 后由 `pnpm-lock.yaml` 锁定 |
+| `Harbor.AppSdk` | [SDK 工程](../sdk/Harbor.AppSdk/) | 独立后端 | 当前基线 `0.4.0`（`.artifacts/sdk/nuget/Harbor.AppSdk.0.4.0.nupkg`）及 `packages.lock.json` |
 | `Harbor.Sqlite` | [SQLite 访问层](../kernel/Harbor.Sqlite/) | 内核与带私库的独立后端 | 当前基线 `0.3.0`，唯一允许实例化 `SqliteConnection` / `SqliteCommand` 的写门控制品 |
 | `Harbor.Vector` | [向量计算](../sdk/Harbor.Vector/) | 相册等本机计算后端 | 当前基线 `0.2.0`，只提供定长小端 Float32 计算，持久化归应用 |
 | `Harbor.Inference` | [推理进程池](../sdk/Harbor.Inference/) | 相册与本机 CPU 推理后端 | 当前基线 `0.2.0`，按账号与用途隔离进程树并强制物理内存硬上限 |
@@ -39,6 +39,40 @@ Harbor Agent 1.1.0 使用 `Harbor.AppSdk 0.2.0-dev.4`。旧 `dev.3` 的 Agent �
 | 回退版本 | 升级后的数据与旧包 | 验证可读性，若不可逆则执行[恢复方案](deployment.md) |
 
 前端在 `web/` 运行 `pnpm test:sdk`、`pnpm test:engineering`，另用实际锁定的归档独立类型检查和构建。后端执行锁定还原、受影响测试及 Native AOT 发布。静态类型检查不能替代真实 SDK 通信。
+
+## 候选路由
+
+[ADR 0046](adr/0046-ai-capability-routing.md) 与 [Harbor.AppSdk 0.4.0 契约](../sdk/Harbor.AppSdk/AiCandidates.cs)适用于应用后端。使用 `WithCallerTrace` 或有效委托绑定身份，再调用 `RouteCandidatesAsync`。UDS 端点为 `POST /sdk/v1/ai/candidates`，要求已批准的 `ai.invoke`。旧版 SDK 仍走原接口。新版客户端遇到旧内核的 404 返回 `unsupported`。主脑单独更新锁文件，其他应用保留原归档与哈希，构建前应保留对应的历史 NuGet 包。
+
+请求示例使用临时编号。同一业务请求保留同一 UUID。每次独立试验生成新 UUID。
+
+`timeoutMs` 允许 50 至 30,000 毫秒，默认 2,000 毫秒。示例将时限缩短为 500 毫秒。策略查询、预算预占、派发和结果交付共用这一时限。若已结算但交付前发现请求过期，调用方收到 `expired`，账本保留已确认的费用并标记 `ai_expired`。此时应沿用原顺序，不能根据超时推断没有扣费。
+
+```json
+{
+  "requestId": "58908213-b572-4c95-8152-b3e52f5f36e2",
+  "capability": "decision",
+  "purpose": "card-order",
+  "query": "diff",
+  "candidates": [{"id":"a","label":"board"},{"id":"b","label":"diff"}],
+  "limit": 1,
+  "localOnly": true,
+  "maximumUsd": 0,
+  "timeoutMs": 500
+}
+```
+
+| 场景 | 调用方处理 |
+| --- | --- |
+| 匹配 `decision/local/local.exact/1` | `success` 返回 `["b"]`，仅可调整已核权候选的顺序。采用前复查来源，不能将选择当作操作许可 |
+| 无候选、无策略、非唯一匹配 | 分别为 `empty`、`no_route`、`abstained`。不借用默认对话模型 |
+| `rerank` | `success` 可返回空数组。返回 ID 必须属于原集合且不重复。最多 32 个候选，Decision 的上限为 1 |
+| `invalid_response`、`revoked`、`expired` | 丢弃结果。授权变化或过期不抹去已产生的费用 |
+| `duplicate`、`unconfirmed`、断连 | 不更换请求号重发。按账号、应用和请求号核对原账。已派发且费用未知的预占继续计入限额 |
+
+策略按应用、账号、能力和用途匹配，固定最多三个渠道版本。显式委托还需要任务授权和任务预算。按顺序、成本、速度或质量选择，缺少可比较测量时保留配置顺序。仅本地、费用上限、预算与权限一起生效。不会在首选失效时自动切到收费备用渠道。派发前可跳过不可用项，一次请求至多实际派发一次。内置规则无渠道费，按次计量。真实 CPU 和线上模型需另外接入。
+
+新版 Shell 通过 `ai.routing.open` 让受支持的管理应用打开各自的侧栏操作。旧 Shell 不提供该入口。管理员可读取 `/api/system/ai/routing` 和 `/usage` 子路径。保存策略需提权，首次修订号为 0，冲突返回 409。试验场的 `POST /api/system/ai/routing/test?preview=1` 只解释策略和预计上限，不占额度或保证实际派发成功。实际运行去掉预览参数，仅能用当前管理员的 `ai-playground` 和 `playground` 用途。线上或非零费用上限另需提权。
 
 ## 显式身份与版本迁移
 
@@ -247,7 +281,7 @@ AI 库迁移 0005 持久记录向外部派发的边界。启动后仅释放确�
 
 22 个系统包与原有 8 款独立应用及新增的 [Harbor Browser](../apps/harbor-browser/README.md) 于 `1.2.0` / `0.3.0` 周期完成标准布局与 SDK 升级（设计决策见 [ADR 0036](adr/0036-sdk-layout-motion-and-ecosystem-v2.md)）。随后 `@harbor/desktop-sdk` 发布补丁版本 **`1.2.1`**，以内置零依赖合成层 rAF 动效引擎（`@desktop/ui/motionEngine`）替换专有许可依赖 `gsap`（见 [ADR 0039](adr/0039-zero-dependency-motion-engine.md)），100% 保持既有公开 API、过渡时长与缓动语义兼容，同时严格保留已发布的 `1.2.0` 归档字节不变。前端应用按锁定版本消费 `@harbor/desktop-sdk` 归档，后端按实际引用锁定 NuGet 依赖；升级时核对归档摘要。
 
-| 制品名称 | 当前基线版本 | 导出产物路径 | 核心增量摘要 |
+| 制品名称 | 该次升级版本 | 导出产物路径 | 核心增量摘要 |
 | --- | --- | --- | --- |
 | `@harbor/desktop-sdk` | `1.2.1` | `.artifacts/sdk/npm/harbor-desktop-sdk-1.2.1.tgz` | 标准布局体系（`AppSidebarLayout` 可收缩图标侧栏等）、内置零依赖合成层动效引擎（`1.2.1` 移除 `gsap`）、`AppPageTransition`、`useAppLoading`、`useHarborDesktop`、`useAppFeedback`、`createAppClient`、`appBackend` JSON/二进制/SSE/`HarborBackendError`、`createTranslator` 插值、`startDesktopPreview` 浮动调试栏 |
 | `Harbor.AppSdk` | `0.3.0` | `.artifacts/sdk/nuget/Harbor.AppSdk.0.3.0.nupkg` | `IHarborKernelSdkClient`、`WithDelegatedTask` / `WithCallerTrace` 显式作用域、`HarborAppHost` 零反射宿主套件（`AddHarborApp`、`UseHarborGateway`、`HARBOR_DEV_LISTEN_HTTP`）、`HarborMcpCanonicalizer`、`FakeHarborKernelSdkClient` |
@@ -255,7 +289,7 @@ AI 库迁移 0005 持久记录向外部派发的边界。启动后仅释放确�
 | `Harbor.Vector` | `0.2.0` | `.artifacts/sdk/nuget/Harbor.Vector.0.2.0.nupkg` | 定长小端 Float32 向量计算语义化中间版本基线 |
 | `Harbor.Inference` | `0.2.0` | `.artifacts/sdk/nuget/Harbor.Inference.0.2.0.nupkg` | CPU 推理进程池、进程树 RSS 监控与端侧本地文本向量引擎中间版本基线 |
 
-### 前端 SDK `1.2.x` 公开 API 与示例（当前基线 `1.2.1`）
+### 前端 SDK `1.2.x` 公开 API 与示例（当前基线 `1.2.3`）
 
 - **客户端门面与组合函数**：
   - `createAppClient(options?)`：面向第三方应用的精简公开客户端门面，仅暴露通用应用能力（窗口、对话框、剪贴板、存储、通知、意图、`tip`、`message`、`appBackend` 等），隐藏 20+ 系统私有管理接口；`createDesktopClient()` 保持 100% 向后兼容供 22 项系统包使用。

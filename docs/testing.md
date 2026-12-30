@@ -132,8 +132,46 @@ pnpm test:browser tests/desktop.spec.ts --grep 'HTTP desktop starts' --workers=1
 
 - 覆盖管理员与普通用户、访问开关与能力开关分别撤销、Sudo 失效、无用户后台任务、SSE 订阅后降权、保留主题拒绝、MCP 票据过期和预算耗尽。
 - 覆盖 HTTPS、受控 HTTP、Kiosk、动态 Host、三源凭据隔离、预览票据重复兑换、双语言、时区、键盘、深浅主题及降级存储。UI 附操作和预期，可用脱敏截图佐证。
+- 从干净检出开始时，确认浏览器媒体组件可通过 `PATH` 或仓库的 `.artifacts/toolchains/go/bin` 找到符合 [go.mod](../apps/harbor-browser/media/go.mod) 的 Go。白板、浏览器和主脑在临时目录构建前端，后续类型检查从各自的源码目录运行。先分别在 `apps/harbor-board/web`、`apps/harbor-browser/web` 和 `apps/harbor-mind/web` 运行 `pnpm install --frozen-lockfile --prefer-offline --ignore-scripts`。
 - 在隔离构建环境执行 `bash scripts/verify/verify-harbor-os.sh`。该脚本会替换构建输出、导出 SDK 并调用应用构建脚本。它没有涵盖上述全部检查，按独立包名和进程退出码核验结果。
 - 依据[打包规范](packaging.md)分别核验无网静态报告、签名、生命周期与实际运行，按[部署手册](deployment.md)记录回退点。涉及外部系统或硬件的步骤若无法执行，明确标为未验证并说明上线前置条件。
+
+## 候选路由验收
+
+先按本页准备锁定依赖、桌面工作区、Chromium 和应用 SDK。在仓库根目录构建三个独立应用，再运行隔离内核和浏览器。示例使用空闲本地端口。
+
+```bash
+for app in ai-settings ai-playground ai-invocations; do
+  (cd "apps/system/$app/web" && pnpm install --frozen-lockfile --ignore-scripts && pnpm run build)
+done
+dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore --filter 'FullyQualifiedName~CandidateRouting|FullyQualifiedName~AiBudget|FullyQualifiedName~AiSpeechSdkTests'
+export HARBOR_DESKTOP_PORT=25785 HARBOR_TEST_BASE_URL=http://127.0.0.1:25785
+export HARBOR_TEST_WEB_SERVER_COMMAND="corepack pnpm run dev"
+(cd web && pnpm run test:browser ai-budgets.spec.ts --workers=1)
+HARBOR_ROUTING_BROWSER=1 dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore --filter FullyQualifiedName~CandidateRoutingBrowser
+unset HARBOR_DESKTOP_PORT HARBOR_TEST_BASE_URL HARBOR_TEST_WEB_SERVER_COMMAND
+```
+
+- [浏览器用例](../web/tests/ai-budgets.spec.ts)分别验证普通用户、键盘入口、长账号和版本冲突。开启[内核联调](../scripts/verify/AiRoutingBrowser.cs)后，认证和目录使用测试夹具，三款应用加载实际构建产物，路由请求经临时套接字到真实测试内核。保存策略后预览不记账，运行「这次用英文」得到拒判，记录页的调用 ID 与试验场一致。停用后再次运行返回无渠道，仍只有一笔零费记录。
+- [内核样例](../tests/Harbor.Kernel.Tests/AiRoutingTests.cs)覆盖规则、模拟 CPU、模拟线上与混合渠道。同一请求并发重放、派发前取消、断连、在途撤权、重启恢复分别核对调用次数和账目。分环境采样用 `--filter 'DisplayName~CandidateRoutingSamples&DisplayName~mixed' --logger 'console;verbosity=detailed'`，另替换为 `rules`、`cpu`、`online` 独立启动。峰值内存包含测试宿主，模拟时延不能用来推断实际模型表现。
+- [主脑原生跨应用验收](#主脑原生跨应用验收)包含 `NativeMindRoundTripCandidatePolicy`，核对签名主脑经真实 SDK 调用、停用后恢复原顺序及历史费用保留。
+
+### 本地零费用复测
+
+使用管理员测试账号。先核对已有策略，保留其设置。若已有同作用域策略，请使用独立测试账号，避免覆盖正在使用的配置。
+
+1. 在「AI 配置 → 能力路由」选择 `ai-playground`、当前账号、`decision`、用途 `playground`，首选 `decision/local/local.exact/1`。保持单次上限为 0、关闭线上渠道和委托任务，启用后保存。若已有预算明确禁止调用，应先核对限额。
+2. 在「AI 测试 → 路由试验」选择「这次用英文」。预览应显示本地规则和费用上限，不新增账目。运行该样例时没有完全匹配的标签，结果为拒判。再选「仅本轮」运行，结果应为 `once`。
+3. 在「调用与用量 → 路由记录」筛选 Decision。按调用 ID 确认两次运行各有一笔零费记录。拒判对应 `ai_abstained`，不计作已采纳的选择。
+4. 停用刚才新增的测试策略，重跑应返回 `no_route`，历史记录仍可查到。主脑排序使用另一条[本地策略](../apps/harbor-mind/README.md#017-只读卡片顺序)，不会继承试验场授权。
+
+### 2026-12-30 配套升级复核
+
+- 提交前在隔离副本分段运行里程碑检查。C# 三项门禁、内核、宿主代理及打包器的 Native AOT 发布、桌面工作区 1,016 项测试、工程脚本 39 项、SDK 4 项、打包工具 20 项及 Shell 构建通过。32 个应用首次通过，补齐 Go 和前端依赖后浏览器及白板复测通过，34 个候选包均通过禁网校验。完整浏览器矩阵仅枚举 316 项。
+- 内核 `dotnet test HarborOS.slnx -c Release --no-build` 分批覆盖 255 项，未取得单次全绿。首轮 254 项通过，事件推送超过 150 毫秒，单独复跑通过。与应用并发编译时出现一次路由 `expired`，该轮进程中止。默认目录复跑时该路由通过，另见事件延迟、实例令牌和后端退出问题。内存临时目录下 250 项通过，含 8 项候选路由测试，其余 5 项因 Unix 套接字路径过长失败，均在默认目录通过。短路径软链接会影响文件授权和升级检查，不适合作为整套测试的临时目录。
+- 本轮开发验收通过 7 项 Chromium 交互回归、1 项真实内核浏览器联调和 4 项签名主脑禁网联调。分环境验证采用本地规则与可计数的模拟适配器，未请求真实线上模型或加载 CPU 权重。
+- 本机内核和 Shell 切换前，21 个 SQLite 库完成备份恢复校验，AI 库副本验证迁移前后原账目一致。切换后 AI 库为 0006，内核与 HostAgent 均运行正常，三源配置与未登录拒绝路径通过。内核切换没有更改应用版本或授权。
+- 四个归档分别通过签名和无网校验。本地源从 154 个包增至 158 个，保留历史版本。软件中心升级后复核四个[目标版本](deployment.md#候选路由配套升级)均已激活，入口页面与已验证候选一致，应用能力授权集合未变。未在生产账号上创建试验策略。
 
 ## 桌面主脑工作条验收
 

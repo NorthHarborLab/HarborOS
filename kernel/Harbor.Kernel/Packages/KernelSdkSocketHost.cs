@@ -142,6 +142,7 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
             services.GetRequiredService<ILogger<KernelSdkSocketHost>>(),
             services.GetService<MasterKeyProvider>()?.Tickets, services.GetRequiredService<Harbor.HostBridge.ITidalExecutionGate>())
     {
+        candidateAdapters = CreateAdapters(services.GetServices<IAiCandidateAdapter>());
         fileGrants = services.GetRequiredService<FileGrantStore>();
         agent = services.GetRequiredService<Harbor.HostBridge.IHarborHostBridge>();
         ticketStore = services.GetRequiredService<OneTimeTicketStore>();
@@ -235,6 +236,7 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
             routes.MapGet("/context", Handle(null, ContextAsync));
             routes.MapGet("/secrets/{**secretKey}", Handle("secrets.read", SecretAsync));
             routes.MapPost("/notifications/send", Handle("notifications.send", NotifyAsync));
+            routes.MapPost("/ai/candidates", Handle("ai.invoke", CandidatesAsync));
             routes.MapPost("/ai/chat", Handle("ai.invoke", ChatAsync));
             routes.MapGet("/workspace/list", Handle("workspace.read", (context, _) => WorkspaceAsync(context, list: true)));
             routes.MapGet("/workspace/text", Handle("workspace.read", (context, _) => WorkspaceAsync(context, list: false)));

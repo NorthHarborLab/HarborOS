@@ -50,6 +50,7 @@
 - [0043 Harbor Mind 主脑一期: Soma 四层神经门控, 多模态文字语音共生与桌面双态栖息](0043-harbor-mind-phase1-and-voice-symbiosis.md)
 - [0044 打包预检与系统包权限基线](0044-packager-system-policy.md)
 - [0045 主脑事件恢复与只读交付](0045-mind-reliable-delivery.md)
+- [0046 按能力选择 AI 渠道与核算调用](0046-ai-capability-routing.md)
 
 ## 新建记录
 

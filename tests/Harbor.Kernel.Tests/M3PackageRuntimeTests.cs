@@ -671,8 +671,9 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
     /// <param name="customHostBridge">可选注入的模拟宿主机守护桥接</param>
     /// <param name="restart">是否关闭前一实例并复用原始数据目录</param>
     /// <param name="tidalGate">测试专用的可控资源状态采样</param>
+    /// <param name="candidateAdapters">仅用于隔离用例的候选渠道替身</param>
     /// <returns>异步启动任务</returns>
-    private async Task StartKernelAsync(IHarborHostBridge? customHostBridge = null, bool restart = false, ITidalExecutionGate? tidalGate = null)
+    private async Task StartKernelAsync(IHarborHostBridge? customHostBridge = null, bool restart = false, ITidalExecutionGate? tidalGate = null, IAiCandidateAdapter[]? candidateAdapters = null)
     {
         if (restart)
         {
@@ -692,6 +693,10 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
             configureBuilder: b =>
             {
                 b.WebHost.UseTestServer();
+                foreach (var adapter in candidateAdapters ?? [])
+                {
+                    b.Services.AddSingleton(adapter);
+                }
                 if (tidalGate is not null)
                 {
                     b.Services.AddSingleton(tidalGate);

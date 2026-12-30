@@ -1,3 +1,4 @@
+import { request as httpRequest } from "node:http";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import { fixtureCatalog, installSessionRoutes, json, primary } from "./helpers/session";
@@ -7,22 +8,56 @@ test.afterEach(async ({ page }) => {
   expect((await page.pageErrors()).map((error) => error.message)).toEqual([]);
 });
 
-async function openAiWindow(page: Page, admin: boolean, elevated = admin, settings = false) {
-  const name = settings ? "AI 配置" : "调用与用量";
+async function openAiWindow(
+  page: Page,
+  admin: boolean,
+  elevated = admin,
+  settings = false,
+  playground = false,
+  englishDark = false,
+) {
+  const name = playground ? "AI 测试" : settings ? "AI 配置" : "调用与用量";
   await page.addInitScript(() => {
     if (window === window.top) sessionStorage.setItem("harbor-desktop-session", "browser-fixture");
   });
   await installSessionRoutes(page);
+  if (englishDark) {
+    const valueJson = JSON.stringify({
+      themeMode: "dark",
+      timeZoneId: "Asia/Shanghai",
+      accentColor: "#7c3aed",
+      wallpaperId: "aurora",
+      backgroundColor: "#12243b",
+      shortcutAppIds: ["ai-settings"],
+      version: 1,
+    });
+    await page.route("**/api/desktop/storage", (route) =>
+      json(route, {
+        entries: [{ appId: "__desktop__", key: "desktop-preferences:v1", valueJson }],
+      }),
+    );
+  }
   await page.route("**/api/desktop/storage/mutate", (route) => json(route, { items: [] }));
-  const id = settings ? "ai-settings" : "ai-invocations";
+  const id = playground ? "ai-playground" : settings ? "ai-settings" : "ai-invocations";
   const apps = [
     {
       ...fixtureCatalog.apps[0]!,
       id,
       name,
-      aiManagement: settings ? "settings" : "invocations",
-      permissions: [settings ? "ai.settings/read" : "ai.invocation/read"],
-      optionalPermissions: settings ? ["ai.model/read", "ai.settings/edit"] : ["ai.usage/read"],
+      aiManagement: playground ? "playground" : settings ? "settings" : "invocations",
+      permissions: [
+        playground ? "ai.model/read" : settings ? "ai.settings/read" : "ai.invocation/read",
+      ],
+      optionalPermissions: playground
+        ? [
+            "ai.embedding/invoke",
+            "ai.invocation/invoke",
+            "ai.media-test/create",
+            "ai.media-test/read",
+          ]
+        : settings
+          ? ["ai.model/read", "ai.settings/edit"]
+          : ["ai.usage/read"],
       defaultSize: { width: 1120, height: 640 },
     },
     {
@@ -42,6 +77,7 @@ async function openAiWindow(page: Page, admin: boolean, elevated = admin, settin
     json(route, {
       ...primary,
       isAdmin: admin,
+      preferredLocale: englishDark ? "en-US" : "zh-CN",
       allowSudo: admin,
       sudoActive: elevated,
       sudoExpiresAtMs: elevated ? Date.now() + 300000 : null,
@@ -191,6 +227,7 @@ test("管理员从收起的用量侧栏保存限额，命令面板回读，处�
 test("普通用户没有侧栏或命令面板限额入口", async ({ page }) => {
   const frame = await openAiWindow(page, false);
   await expect(frame.getByRole("tab", { name: "设置限额" })).toHaveCount(0);
+  await expect(frame.getByRole("tab", { name: "路由记录" })).toHaveCount(0);
   await page.keyboard.press("Control+k");
   await page.getByRole("combobox", { name: "搜索应用与命令" }).fill("限额");
   await expect(page.getByText("AI 设置限额", { exact: true })).toHaveCount(0);
@@ -231,4 +268,210 @@ test("AI 配置侧栏回读长账号和带分隔符的任务，读取失败时�
   await expect(page.getByLabel("任务 ID")).toHaveValue("export:1");
   await expect(page.getByPlaceholder("0.00")).toHaveValue("0.001");
   await expect(save).toBeEnabled();
+});
+
+test("能力路由保存、回读及版本冲突不覆盖变更", async ({ page }) => {
+  let saved: Record<string, unknown> | undefined;
+  const key = "decision/local/local.exact/1";
+  await page.route("**/api/system/ai/routing", (route) => {
+    if (route.request().method() === "GET")
+      return json(route, {
+        accountId: "9007199254740993",
+        channels: [{ key, capability: "decision", priceUsd: 0, unit: "call" }],
+        policies: saved ? [saved] : [],
+      });
+    const p = route.request().postDataJSON();
+    if (saved) return route.fulfill({ status: 409, json: { error: "ai_policy_changed" } });
+    saved = { ...p, revision: 1 };
+    return json(route, saved);
+  });
+  const frame = await openAiWindow(page, true, true, true);
+  const tab = frame.getByRole("tab", { name: "能力路由" });
+  await tab.click();
+  await page.getByRole("combobox", { name: "应用", exact: true }).selectOption("harbor-mind");
+  await expect(page.getByLabel("用途", { exact: true })).toHaveValue("card-order");
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await expect
+    .poll(() => saved)
+    .toMatchObject({
+      appId: "harbor-mind",
+      accountId: "9007199254740993",
+      purpose: "card-order",
+      revision: 1,
+      channels: [key],
+      allowTasks: false,
+      allowRemote: false,
+      maximumUsd: 0,
+    });
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await tab.press("Enter");
+  await page.getByRole("combobox", { name: "策略", exact: true }).selectOption("0");
+  await page.getByLabel("启用策略").uncheck();
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.getByText(/策略已更改/)).toBeVisible();
+  await page.getByRole("button", { name: "重新加载" }).click();
+  await page.getByRole("combobox", { name: "策略", exact: true }).selectOption("0");
+  await expect(page.getByLabel("启用策略")).toBeChecked();
+});
+test("试验场预览不执行，合成样例只发送一次", async ({ page }) => {
+  let calls = 0;
+  await page.route("**/api/system/ai/routing/test**", (route) => {
+    const preview = route.request().url().endsWith("?preview=1");
+    if (!preview) calls++;
+    expect(route.request().postDataJSON()).toMatchObject({
+      purpose: "playground",
+      localOnly: true,
+      maximumUsd: 0,
+      query: "这次用英文",
+    });
+    return json(route, {
+      status: preview ? "preview" : "abstained",
+      ids: [],
+      model: "local.exact",
+      version: "1",
+      durationMs: 3,
+      policyVersion: 2,
+      costUsd: 0,
+    });
+  });
+  const frame = await openAiWindow(page, true, true, false, true);
+  await frame.getByRole("tab", { name: "路由试验" }).click();
+  await page.getByRole("button", { name: "预览选路" }).click();
+  await expect(page.locator("output").filter({ hasText: "preview" })).toBeVisible();
+  expect(calls).toBe(0);
+  await page.getByRole("button", { name: "运行样例" }).click();
+  await expect(page.locator("output").filter({ hasText: "abstained" })).toContainText(
+    "local.exact",
+  );
+  expect(calls).toBe(1);
+});
+test("用量侧栏按能力过滤未确认费用", async ({ page }) => {
+  await page.route("**/api/system/ai/routing/usage**", (route) =>
+    json(
+      route,
+      route.request().url().endsWith("=rerank")
+        ? [
+            {
+              id: "301",
+              app: "app:ai-playground",
+              account: "21",
+              purpose: "playground",
+              capability: "rerank",
+              model: "demo",
+              version: "1",
+              revision: 4,
+              location: "online",
+              attempt: 1,
+              status: "unconfirmed",
+              error: "ai_timeout",
+              cost: "0.02",
+              durationMs: 500,
+              units: 2,
+              unit: "candidate",
+              createdAtMs: 1000,
+            },
+          ]
+        : [],
+    ),
+  );
+  const frame = await openAiWindow(page, true);
+  await frame.getByRole("tab", { name: "路由记录" }).click();
+  await expect(page.getByText("暂无路由记录")).toBeVisible();
+  await page.getByRole("combobox", { name: "能力", exact: true }).selectOption("rerank");
+  await expect(page.locator("article").filter({ hasText: "ai_timeout" })).toContainText(
+    "预占 0.02 USD",
+  );
+});
+
+if (process.env.HARBOR_ROUTING_SOCKET) {
+  test("CandidateRoutingBrowser 三个系统应用共享真实内核的同一条零费回执", async ({ context }) => {
+    await context.route("**/api/system/ai/routing**", async (route) => {
+      const r = route.request();
+      const url = new URL(r.url());
+      const result = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+        const req = httpRequest(
+          {
+            socketPath: process.env.HARBOR_ROUTING_SOCKET,
+            path: url.pathname + url.search,
+            method: r.method(),
+          },
+          (resp) => {
+            let body = "";
+            resp.setEncoding("utf8");
+            resp.on("data", (part) => {
+              body += part;
+            });
+            resp.on("end", () => resolve({ status: resp.statusCode ?? 500, body }));
+            resp.on("error", reject);
+          },
+        );
+        req.on("error", reject);
+        req.end(r.postData() ?? undefined);
+      });
+      await route.fulfill({ ...result, contentType: "application/json" });
+    });
+    const settings = await context.newPage();
+    async function savePolicy(enabled: boolean) {
+      const saved = settings.waitForResponse(
+        (r) => r.url().endsWith("/api/system/ai/routing") && r.request().method() === "PUT",
+      );
+      await settings.getByRole("button", { name: "保存", exact: true }).click();
+      const response = await saved;
+      expect(response.status()).toBe(200);
+      expect(await response.json()).toMatchObject({ appId: "ai-playground", enabled });
+      await expect(settings.getByRole("dialog")).toHaveCount(0);
+    }
+    const config = await openAiWindow(settings, true, true, true);
+    const tab = config.getByRole("tab", { name: "能力路由" });
+    await tab.click();
+    await expect(settings.getByRole("combobox", { name: "首选渠道" })).toHaveValue(
+      "decision/local/local.exact/1",
+    );
+    await savePolicy(true);
+    const playground = await context.newPage();
+    const sample = await openAiWindow(playground, true, true, false, true);
+    await sample.getByRole("tab", { name: "路由试验" }).click();
+    await playground.getByRole("button", { name: "预览选路" }).click();
+    const output = playground.getByRole("dialog").locator("output");
+    await expect(output).toContainText("preview");
+    await playground.getByRole("button", { name: "运行样例" }).click();
+    await expect(output).toContainText("abstained");
+    const id = (await output.innerText()).match(/\d{10,}/)?.[0];
+    expect(id).toBeTruthy();
+    const inv = await context.newPage();
+    const ledger = await openAiWindow(inv, true);
+    await ledger.getByRole("tab", { name: "路由记录" }).click();
+    const record = inv.getByRole("dialog").locator("article");
+    await expect(record).toHaveCount(1);
+    await expect(record).toContainText(id!);
+    await expect(record).toContainText("ai_abstained");
+    await tab.click();
+    await settings.getByRole("combobox", { name: "策略", exact: true }).selectOption("0");
+    await settings.getByLabel("启用策略").uncheck();
+    await savePolicy(false);
+    await playground.getByRole("button", { name: "运行样例" }).click();
+    await expect(output).toContainText("no_route");
+  });
+}
+
+test("英文深色模式下可用键盘打开策略并安全取消", async ({ page }) => {
+  await page.route("**/api/system/ai/routing", (route) =>
+    json(route, {
+      accountId: "123",
+      policies: [],
+      channels: [
+        { key: "decision/local/local.exact/1", capability: "decision", priceUsd: 0, unit: "call" },
+      ],
+    }),
+  );
+  const frame = await openAiWindow(page, true, true, true, false, true);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await frame.getByRole("tab", { name: "Capability routing" }).press("Enter");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("combobox", { name: "Primary channel" })).toHaveValue(
+    "decision/local/local.exact/1",
+  );
+  await expect(dialog.getByRole("checkbox", { name: "Allow online" })).not.toBeChecked();
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).press("Enter");
+  await expect(dialog).toHaveCount(0);
 });

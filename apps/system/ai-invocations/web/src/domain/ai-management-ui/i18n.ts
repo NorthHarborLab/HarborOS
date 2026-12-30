@@ -8,6 +8,8 @@ import {
 import { computed } from "vue";
 
 export const t = createTranslator({
+  navRouting: { "zh-CN": "路由记录", "en-US": "Routing records" },
+  routingUnavailable: { "zh-CN": "当前桌面无法打开路由功能。", "en-US": "Routing is unavailable on this desktop." },
   navLimits: { "zh-CN": "设置限额", "en-US": "Set limits" },
   limitsUnavailable: {
     "zh-CN": "无法打开限额设置，请检查管理员权限。",

@@ -5,6 +5,8 @@ import { formatDesktopDate, formatDesktopDateTime, formatDesktopTime } from "@de
 import { createTranslator, setDesktopLocale } from "@desktop/ui/locale";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ListTodo, LayoutGrid, ShieldCheck, X } from "lucide-vue-next";
+import AiRoutingDialog from "../features/aiAdmin/AiRoutingDialog.vue";
+import type { RoutingView } from "../features/desktop/useDesktop";
 import AiBudgetDialog from "../features/aiAdmin/AiBudgetDialog.vue";
 import { getShellLabels } from "../features/settings/i18n";
 import DesktopWindows from "./DesktopWindows.vue";
@@ -69,7 +71,10 @@ const sudo = useSudoStore();
 function openAiLimits() {
   budgetOpen.value = true;
 }
-const desktop = useDesktop(openAiLimits);
+const routingView = ref<RoutingView>();
+const desktop = useDesktop(openAiLimits, (view) => {
+  routingView.value = view;
+});
 const notifications = useNotificationStore();
 const feedback = useDesktopFeedbackStore();
 const {
@@ -90,7 +95,8 @@ const {
 const mindApp = computed(() => availableApps.value.find((app) => app.id === "harbor-mind"));
 const mindEnabled = computed(() => status.value === "ready" && Boolean(mindApp.value));
 const mindHudVisible = computed(
-  () => mindEnabled.value && !windows.some((item) => item.app.id === "harbor-mind" && !item.minimized),
+  () =>
+    mindEnabled.value && !windows.some((item) => item.app.id === "harbor-mind" && !item.minimized),
 );
 const mindCompanion = useMindCompanion({
   enabled: mindEnabled,
@@ -125,9 +131,10 @@ async function runMindCard(card: MindCompanionScreenCardDto) {
       await desktop.sendDesktopIntent({
         appId: card.targetAppId,
         intent: card.targetIntent,
-        payload: card.targetAppId === "harbor-board"
-          ? { workspaceId: card.targetReference }
-          : { reference: card.targetReference },
+        payload:
+          card.targetAppId === "harbor-board"
+            ? { workspaceId: card.targetReference }
+            : { reference: card.targetReference },
       });
     } else {
       const target = availableApps.value.find((app) => app.id === card.targetAppId);
@@ -373,6 +380,7 @@ async function requestLock() {
   menuOpen.value = false;
   settingsOpen.value = false;
   budgetOpen.value = false;
+  routingView.value = undefined;
   personalCenterOpen.value = false;
   clockOpen.value = false;
   taskCenterOpen.value = false;
@@ -856,6 +864,14 @@ const commandEntries = computed<CommandEntry[]>(() => {
         <X :size="16" />
       </button>
     </div>
+    <AiRoutingDialog
+      v-if="routingView && auth.isHighestAdministrator"
+      :key="routingView"
+      :view="routingView"
+      :apps="availableApps"
+      :locale="auth.user?.preferredLocale"
+      @close="routingView = undefined"
+    />
     <AiBudgetDialog
       v-if="budgetOpen && auth.isHighestAdministrator"
       :apps="availableApps"
@@ -992,10 +1008,7 @@ const commandEntries = computed<CommandEntry[]>(() => {
           >通知离线</span
         >
         <QuickSettings
-          v-if="
-            status === 'ready' &&
-            (auth.can('host.audio/read') || auth.can('host.wifi/read'))
-          "
+          v-if="status === 'ready' && (auth.can('host.audio/read') || auth.can('host.wifi/read'))"
           :key="auth.user?.sessionId + devicePermissions"
           v-model="quickOpen"
         />

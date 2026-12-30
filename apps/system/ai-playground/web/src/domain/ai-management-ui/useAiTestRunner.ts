@@ -680,6 +680,7 @@ export function useAiTestRunner() {
     canRun,
     canStop,
     candidateCounts,
+    client,
     catalog,
     catalogLoading,
     composer,

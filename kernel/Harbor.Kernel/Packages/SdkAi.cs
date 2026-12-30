@@ -34,6 +34,11 @@ public sealed partial class KernelSdkSocketHost
         IReadOnlyList<string> AcquiredScopes, long? InvocationId = null)
     {
         /// <summary>
+        /// 候选派发前复查全部适用预算和委托状态
+        /// </summary>
+        internal Func<CancellationToken, Task<bool>>? Revalidate { get; init; }
+
+        /// <summary>
         /// 进入可能产生费用的上游请求或命令执行阶段后不再自动退款
         /// </summary>
         internal bool Dispatched { get; private set; }
@@ -176,14 +181,14 @@ public sealed partial class KernelSdkSocketHost
     }
 
     /// <summary>
-    /// 在调用上游模型前核验每日消费预算, 最大并发度并汇总输出 Token 上限策略
+    /// 获取当前全部适用预算并核验任务状态
     /// </summary>
-    /// <param name="appId">调用软件标识</param>
-    /// <param name="accountId">归属账号标识</param>
-    /// <param name="ct">取消令牌</param>
-    /// <param name="charge">非模拟调用的计价信息</param>
-    /// <returns>预算评估与并发槽位占用结果</returns>
-    internal async Task<AiBudgetGateResult> EvaluateAndEnterAiBudgetAsync(string appId, long accountId, CancellationToken ct, AiCharge? charge = null)
+    /// <param name="appId">调用应用</param>
+    /// <param name="accountId">账号标识</param>
+    /// <param name="taskScope">可选任务范围</param>
+    /// <param name="ct">取消信号</param>
+    /// <returns>当前预算或失效委托的空引用</returns>
+    private async Task<List<AiBudgetPolicyRecord>?> ApplicablePoliciesAsync(string appId, long accountId, string? taskScope, CancellationToken ct)
     {
         var candidateScopes = new List<string> { "global", $"app:{appId}" };
         if (accountId > 0)
@@ -191,7 +196,7 @@ public sealed partial class KernelSdkSocketHost
             candidateScopes.Add($"account:{accountId.ToString(CultureInfo.InvariantCulture)}");
         }
 
-        if (charge?.TaskScope is { } task)
+        if (taskScope is { } task)
         {
             if (await opsDb.QueryScalarInt64Async("""
                 SELECT count(*) FROM sdk_app_tasks WHERE task_id=$task AND account_id=$account AND app_id=$app
@@ -203,7 +208,7 @@ public sealed partial class KernelSdkSocketHost
                 p.AddWithValue("$app", appId);
             }, ct) != 1)
             {
-                return new(false, "ai_budget_required", null, []);
+                return null;
             }
             candidateScopes.Add(task);
         }
@@ -229,11 +234,29 @@ public sealed partial class KernelSdkSocketHost
             }
         }
 
+        return policies;
+    }
+
+    /// <summary>
+    /// 在调用上游模型前核验每日消费预算, 最大并发度并汇总输出 Token 上限策略
+    /// </summary>
+    /// <param name="appId">调用软件标识</param>
+    /// <param name="accountId">归属账号标识</param>
+    /// <param name="ct">取消令牌</param>
+    /// <param name="charge">非模拟调用的计价信息</param>
+    /// <returns>预算评估与并发槽位占用结果</returns>
+    internal async Task<AiBudgetGateResult> EvaluateAndEnterAiBudgetAsync(string appId, long accountId, CancellationToken ct, AiCharge? charge = null)
+    {
+        var policies = await ApplicablePoliciesAsync(appId, accountId, charge?.TaskScope, ct);
+        if (policies is null)
+        {
+            return new(false, "ai_budget_required", null, []);
+        }
         if (charge?.TaskScope is { } required && policies.All(policy => policy.ScopeKey != required))
         {
             return new(false, "ai_budget_required", null, []);
         }
-        if (policies.Count == 0)
+        if (policies.Count == 0 && charge?.Routing?.FreeLocal != true)
         {
             return charge is null ? new(true, null, null, []) : new(false, "ai_budget_required", null, []);
         }
@@ -270,13 +293,15 @@ public sealed partial class KernelSdkSocketHost
 
         try
         {
-            if (charge is not null && (accountId <= 0 || maxOutputTokens is null ||
-                !await HasCapabilityAsync(appId, "ai.invoke", ct)))
+            if (charge is not null && (accountId <= 0 ||
+                charge.Routing is null && maxOutputTokens is null ||
+                charge.Routing?.Playground != true && !await HasCapabilityAsync(appId, "ai.invoke", ct)))
             {
                 ReleaseAiConcurrency(acquired);
                 return new(false, "ai_budget_required", null, []);
             }
             var id = Harbor.Sqlite.SnowflakeId.NewId();
+            var duplicate = false;
             var reserved = await aiDb.ExecuteInWriteTransactionAsync(async (tx, token) =>
             {
                 var amount = charge?.Maximum(maxOutputTokens ?? 0) ?? 0m;
@@ -304,10 +329,14 @@ public sealed partial class KernelSdkSocketHost
                 }
                 if (charge is not null)
                 {
-                    await tx.ExecuteAsync("""
+                    var route = charge.Routing;
+                    var inserted = await tx.ExecuteAsync("""
                         INSERT INTO ai_invocations(id,account_id,caller_source,model_logical_name,upstream_model,
-                            prompt_tokens,completion_tokens,cost_decimal,duration_ms,status,meter,created_at_ms,task_scope,dispatched)
-                        VALUES($id,$account,$source,$model,$upstream,0,0,$cost,0,'reserved',$kind,$now,$task,0)
+                            prompt_tokens,completion_tokens,cost_decimal,duration_ms,status,meter,created_at_ms,task_scope,dispatched,
+                            route_request,route_revision,route_location,route_reason,route_purpose,route_attempt,route_unit,route_units)
+                        VALUES($id,$account,$source,$model,$upstream,0,0,$cost,0,'reserved',$kind,$now,$task,0,
+                            $request,$revision,$location,$reason,$purpose,$attempt,$unit,$units)
+                        ON CONFLICT(account_id,caller_source,route_request) WHERE route_request IS NOT NULL DO NOTHING
                         """, p =>
                     {
                         p.AddWithValue("$id", id);
@@ -317,18 +346,33 @@ public sealed partial class KernelSdkSocketHost
                         p.AddWithValue("$upstream", charge.Upstream);
                         p.AddWithValue("$cost", amount.ToString(CultureInfo.InvariantCulture));
                         p.AddWithValue("$kind", charge.Kind);
+                        p.AddWithValue("$request", (object?)route?.Request ?? DBNull.Value);
+                        p.AddWithValue("$revision", (object?)route?.Revision ?? DBNull.Value);
+                        p.AddWithValue("$location", (object?)route?.Location ?? DBNull.Value);
+                        p.AddWithValue("$reason", (object?)route?.Reason ?? DBNull.Value);
+                        p.AddWithValue("$purpose", (object?)route?.Purpose ?? DBNull.Value);
+                        p.AddWithValue("$attempt", (object?)route?.Attempt ?? DBNull.Value);
+                        p.AddWithValue("$unit", (object?)route?.Unit ?? DBNull.Value);
+                        p.AddWithValue("$units", (object?)route?.Units ?? DBNull.Value);
                         p.AddWithValue("$task", (object?)charge.TaskScope ?? DBNull.Value);
                         p.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
                     }, token);
+                    duplicate = inserted != 1;
+                    return !duplicate;
                 }
                 return true;
             }, ct);
             if (!reserved)
             {
                 ReleaseAiConcurrency(acquired);
-                return new(false, "ai_budget_exceeded", maxOutputTokens, []);
+                return new(false, duplicate ? "duplicate" : "ai_budget_exceeded", maxOutputTokens, []);
             }
-            return new(true, null, maxOutputTokens, acquired, charge is null ? null : id);
+            return new(true, null, maxOutputTokens, acquired, charge is null ? null : id)
+            {
+                Revalidate = charge?.Routing is null ? null : async token =>
+                    await ApplicablePoliciesAsync(appId, accountId, charge.TaskScope, token) is { } latest &&
+                    policies.SequenceEqual(latest)
+            };
         }
         catch
         {
@@ -342,8 +386,10 @@ public sealed partial class KernelSdkSocketHost
     /// </summary>
     /// <param name="gate">本次预算预占凭证</param>
     /// <param name="ct">取消信号</param>
+    /// <param name="scope">候选策略范围</param>
+    /// <param name="revision">预占时的路由版本</param>
     /// <returns>已成功持久化的派发许可</returns>
-    internal async Task MarkDispatchedAsync(AiBudgetGateResult gate, CancellationToken ct)
+    internal async Task MarkDispatchedAsync(AiBudgetGateResult gate, CancellationToken ct, string? scope = null, long revision = 0)
     {
         ct.ThrowIfCancellationRequested();
         if (!gate.Allowed || gate.Dispatched)
@@ -352,9 +398,20 @@ public sealed partial class KernelSdkSocketHost
         }
         if (gate.InvocationId is { } id && await aiDb.ExecuteWriteAsync("""
             UPDATE ai_invocations SET dispatched=1 WHERE id=$id AND status='reserved' AND dispatched=0
-            """, p => p.AddWithValue("$id", id), ct) != 1)
+              AND ($scope IS NULL OR EXISTS(SELECT 1 FROM ai_candidate_policies WHERE scope=$scope AND revision=$revision))
+            """, p =>
+        {
+            p.AddWithValue("$id", id);
+            p.AddWithValue("$scope", (object?)scope ?? DBNull.Value);
+            p.AddWithValue("$revision", revision);
+        }, ct) != 1)
         {
             throw new InvalidOperationException();
+        }
+        if (scope is not null)
+        {
+            // 提交期间可能到期, 尚未交给候选适配器时由 finally 释放预占。
+            ct.ThrowIfCancellationRequested();
         }
         gate.MarkDispatched();
     }
@@ -495,8 +552,9 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="OutputPrice">百万输出单价</param>
     /// <param name="TaskScope">内核核准的任务维度</param>
     /// <param name="FixedMaximum">已配置的单次固定费用上界</param>
+    /// <param name="Routing">仅限内核构造的候选路由计量信息</param>
     internal sealed record AiCharge(string Model, string Upstream, string Kind, int InputBytes, string InputPrice, string OutputPrice,
-        string? TaskScope = null, decimal? FixedMaximum = null)
+        string? TaskScope = null, decimal? FixedMaximum = null, CandidateReservation? Routing = null)
     {
         /// <summary>
         /// 结合模型价格计算预占金额, 非法报价拒绝调用

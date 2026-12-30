@@ -57,15 +57,38 @@ const navIcons: Record<AiTestKind, string> = {
   vision: "lucide:image",
 };
 
+const routingAvailable = ref(false);
+const routingTarget = { appId: "builtin-ai-routing", intent: "ai.routing.open" };
+async function discoverRouting() {
+  try {
+    const entries = await runner.client.intents.list(routingTarget.intent);
+    routingAvailable.value = entries.some((entry) =>
+      !entry.isPackage && entry.appId === routingTarget.appId && entry.intentId === routingTarget.intent,
+    );
+  } catch {
+    routingAvailable.value = false;
+  }
+}
+async function openRouting() {
+  if (!routingAvailable.value) return;
+  try {
+    await runner.client.intents.send(routingTarget);
+  } catch (error) {
+    await runner.feedback.notifyError(error, t("routingUnavailable"));
+    await discoverRouting();
+  }
+}
+
 const activeKind = computed<string>({
   get: () => selectedKind.value,
   set: (value) => {
+    if (value === "routing") return void openRouting();
     runner.selectKind(value as AiTestKind);
   },
 });
 
 const navItems = computed<readonly AppNavItem[]>(() =>
-  AI_TEST_DEFINITIONS.map((item) => ({
+  [...AI_TEST_DEFINITIONS.map((item) => ({
     id: item.id,
     label: kindShortLabel(item.id),
     title: kindDescription(item.id),
@@ -77,6 +100,7 @@ const navItems = computed<readonly AppNavItem[]>(() =>
         : undefined,
     disabled: navigationLocked.value || !item.enabled,
   })),
+  ...(routingAvailable.value ? [{ id: "routing", label: t("navRouting"), icon: "lucide:route" }] : [])],
 );
 
 const activeModelLabel = computed(() => {
@@ -139,7 +163,7 @@ function removeHistory(item: ConversationHistorySummary): void {
 
 onMounted(() => {
   syncSidebarDomAttributes();
-  void runner.initialize();
+  void runner.initialize().then(discoverRouting);
 });
 </script>
 

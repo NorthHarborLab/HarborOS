@@ -86,7 +86,7 @@ Install individual apps from Software Center. Each manifest lists the required p
 
 | App | Highlights |
 | --- | --- |
-| **[Harbor Mind](apps/harbor-mind/README.md)** | Harbor Mind 0.1.6 supports text and voice chat in light and dark themes. The sidebar shows MCP activity for Photos and Board. The conversation follows streamed replies over a fixed waveform background. Supports API, isolated CLI and offline modes. |
+| **[Harbor Mind](apps/harbor-mind/README.md)** | Harbor Mind 0.1.7 supports text and voice chat in light and dark themes. An optional [local routing policy](docs/sdk.md#候选路由) can reorder existing read-only cards. The sidebar shows MCP activity for Photos and Board. The conversation follows streamed replies over a fixed waveform background. Supports API, isolated CLI and offline modes. |
 | **Harbor Code** | Full-stack code studio: Monaco multi-tab editor, shared workspace write locks, full-text search & Git |
 | **Harbor Agent** | AI coding workbench: integrates with OS AI routing & CLI agents, reviews diffs, manages Git & terminals |
 | **Harbor Board** | Personal whiteboard & task canvas: multi-workspace infinite board, status-bound swimlanes with drag-to-status sync, image attachments, start/due/reminder scheduling, dependency edges, desktop widget & controlled MCP service |
@@ -102,7 +102,7 @@ Install individual apps from Software Center. Each manifest lists the required p
 
 - **Files & Storage**: `Harbor File` (app-registered libraries, local directories, archives and mounted cloud buckets), `Object Storage` (S3 / R2 / MinIO / OSS providers & buckets), `Harbor Disks` (partitions, mounts, SMART, LUKS2 & RAID), `Harbor Backup` (encrypted online 5-DB archives & verification)
 - **Host Ops & Networking**: `Harbor Terminal` (local & SSH PTY + SFTP), `Harbor Resources`, `Harbor Services` (systemd units & journald), `Harbor Apt` (APT package manager), `Harbor FW` (iptables with 30s auto-rollback), `Harbor Gateway` (reverse proxy), `Harbor Net` (listening ports & `:83` dev preview), `System Logs`
-- **AI & Automation**: `AI Settings` (multi-provider routing & pricing), `AI Playground`, `AI Usage` (ledger & quota widget), `Task Scheduler` (Cron jobs)
+- **AI & Automation**: `AI Settings` (capability routing and pricing), `AI Playground` (route previews and sample calls), `AI Usage` (routing records and usage limits), `Task Scheduler` (Cron jobs)
 - **Governance & Security**: `Software Center`, `User Management` (accounts, Sudo & per-app grants), `Secret Vault` (encrypted secrets & app allowlists), `System Audit` (monthly rolling audit store), `Notifications`, `Notification Channels` (Webhook / SMTP / Telegram)
 - **Desktop Built-Ins**: `Calculator`, `Calendar`, `Memos (with scheduled reminders)`
 

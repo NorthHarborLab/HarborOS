@@ -172,7 +172,11 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 const limitsIntent = "ai.budgets.open";
 const limitsHost = "builtin-ai-limits";
 
-export function useDesktop(openAiLimits?: () => void) {
+const routeHost = "builtin-ai-routing";
+const routeIntent = "ai.routing.open";
+export type RoutingView = "settings" | "playground" | "invocations";
+
+export function useDesktop(openAiLimits?: () => void, openRouting?: (view: RoutingView) => void) {
   let taskService: DesktopTaskService | undefined;
   const taskStore = useDesktopTaskStore();
   const commandRegistry = createCommandRegistry();
@@ -246,10 +250,7 @@ export function useDesktop(openAiLimits?: () => void) {
       presenceSnapshot.value = snapshot;
       if (!auth.authenticated || status.value !== "ready") return;
       const nowMs = Date.now();
-      if (
-        snapshot.state !== lastPresenceSentState ||
-        nowMs - lastPresenceSentAt >= 15_000
-      ) {
+      if (snapshot.state !== lastPresenceSentState || nowMs - lastPresenceSentAt >= 15_000) {
         lastPresenceSentState = snapshot.state;
         lastPresenceSentAt = nowMs;
         void reportDesktopPresence({
@@ -879,8 +880,7 @@ export function useDesktop(openAiLimits?: () => void) {
     if (!opened) throw new Error("target_app_unavailable");
     const destination = runtimes.get(opened.id);
     if (!destination || isBuiltin(target.id)) return;
-    if (opened.status === "ready" && destination.receiveIntent)
-      destination.receiveIntent(envelope);
+    if (opened.status === "ready" && destination.receiveIntent) destination.receiveIntent(envelope);
     else (destination.pendingIntents ??= []).push(envelope);
   }
   let choreographing = false;
@@ -1281,6 +1281,13 @@ export function useDesktop(openAiLimits?: () => void) {
           (app.id === "ai-settings" && app.aiManagement === "settings"))
       );
     }
+    function routingView(): RoutingView | undefined {
+      const app = currentApp();
+      if (!openRouting || !auth.isHighestAdministrator || !app || app.id !== item.app.id)
+        return undefined;
+      const view = app.aiManagement;
+      return view && view !== "jobs" && app.id === "ai-" + view ? view : undefined;
+    }
     runtime.host = createDesktopHost({
       dialogs: {
         ...fileDialogs.bind(item.app.id, item.app.name, connection.signal, checkPortal),
@@ -1291,6 +1298,19 @@ export function useDesktop(openAiLimits?: () => void) {
         async list(intentId) {
           checkPortal();
           const targetId = intentId?.trim() ?? "";
+          if (targetId === routeIntent) {
+            if (!routingView()) return [];
+            return [
+              {
+                appId: routeHost,
+                appName: "AI",
+                appIcon: "lucide:route",
+                intentId: routeIntent,
+                intentName: "AI",
+                isPackage: false,
+              },
+            ];
+          }
           if (targetId === limitsIntent) {
             if (!canOpenLimits()) return [];
             const labels = getShellLabels(auth.user?.preferredLocale);
@@ -1335,6 +1355,22 @@ export function useDesktop(openAiLimits?: () => void) {
         },
         async send(envelope) {
           checkPortal();
+          if (envelope.appId === routeHost || envelope.intent === routeIntent) {
+            const view = routingView();
+            if (
+              !view ||
+              envelope.appId !== routeHost ||
+              envelope.intent !== routeIntent ||
+              envelope.payload !== undefined
+            ) {
+              throw Object.assign(new Error("app_access_denied"), {
+                code: "FORBIDDEN",
+                status: 403,
+              });
+            }
+            openRouting?.(view);
+            return;
+          }
           if (envelope.appId === limitsHost || envelope.intent === limitsIntent) {
             if (
               envelope.appId !== limitsHost ||
@@ -1412,7 +1448,11 @@ export function useDesktop(openAiLimits?: () => void) {
                       headers.set("Content-Type", "application/octet-stream");
                     const copy = new Uint8Array(input.body.byteLength);
                     copy.set(
-                      new Uint8Array(input.body.buffer, input.body.byteOffset, input.body.byteLength),
+                      new Uint8Array(
+                        input.body.buffer,
+                        input.body.byteOffset,
+                        input.body.byteLength,
+                      ),
                     );
                     body = copy;
                   } else if (typeof Blob !== "undefined" && input.body instanceof Blob) {
@@ -1439,8 +1479,7 @@ export function useDesktop(openAiLimits?: () => void) {
                   ? () => timeoutController.abort(connection.signal.reason)
                   : undefined;
                 if (timeoutController && onConnectionAbort) {
-                  if (connection.signal.aborted)
-                    timeoutController.abort(connection.signal.reason);
+                  if (connection.signal.aborted) timeoutController.abort(connection.signal.reason);
                   else
                     connection.signal.addEventListener("abort", onConnectionAbort, { once: true });
                 }

@@ -5,7 +5,7 @@
   "name": "调用与用量",
   "description": "查询 AI 调用记录、今日与累计账单、本机 CLI 订阅用量指南及桌面监控小部件",
   "icon": "harbor:ai-invocations",
-  "version": "1.1.6",
+  "version": "1.1.7",
   "entry": "index.html",
   "protocolVersion": 1,
   "permissions": ["ai.invocation/read"],

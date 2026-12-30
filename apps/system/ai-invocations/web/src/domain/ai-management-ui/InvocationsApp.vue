@@ -48,11 +48,34 @@ const collapsed = ref(false);
 const records = ref<RecordsExpose>();
 const busy = computed(() => manager.state.loadingRecords || manager.state.loadingUsage);
 
+const routingAvailable = ref(false);
+const routingTarget = { appId: "builtin-ai-routing", intent: "ai.routing.open" };
+async function discoverRouting() {
+  try {
+    const entries = await manager.client.intents.list(routingTarget.intent);
+    routingAvailable.value = entries.some((entry) =>
+      !entry.isPackage && entry.appId === routingTarget.appId && entry.intentId === routingTarget.intent,
+    );
+  } catch {
+    routingAvailable.value = false;
+  }
+}
+async function openRouting() {
+  if (!routingAvailable.value) return;
+  try {
+    await manager.client.intents.send(routingTarget);
+  } catch (error) {
+    await manager.feedback.notifyError(error, t("routingUnavailable"));
+    await discoverRouting();
+  }
+}
+
 const limitsAvailable = ref(false);
 const limitsIntent = "ai.budgets.open";
 const limitsHost = "builtin-ai-limits";
 
 async function discoverLimits() {
+  void discoverRouting();
   try {
     const handlers = await manager.client.intents.list(limitsIntent);
     limitsAvailable.value = handlers.some(
@@ -65,6 +88,7 @@ async function discoverLimits() {
 }
 
 async function selectSection(id: string) {
+  if (id === "routing") return openRouting();
   if (id === "usage" || id === "cli" || id === "records") {
     view.value = id;
     return;
@@ -97,6 +121,7 @@ const navItems = computed<readonly AppNavItem[]>(() => [
     title: t("nav.records"),
     icon: "lucide:list-ordered",
   },
+  ...(routingAvailable.value ? [{ id: "routing", label: t("navRouting"), icon: "lucide:route" }] : []),
   ...(limitsAvailable.value
     ? [{ id: "limits", label: t("navLimits"), icon: "lucide:sliders-horizontal" }]
     : []),

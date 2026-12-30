@@ -11,7 +11,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Harbor.Mind.Tests" />
     <EmbeddedResource Include="Migrations/*.sql" LogicalName="Harbor.Mind.Server.Migrations.%(Filename)%(Extension)" WithCulture="false" />
-    <PackageReference Include="Harbor.AppSdk" Version="0.3.0" />
+    <PackageReference Include="Harbor.AppSdk" Version="0.4.0" />
     <PackageReference Include="Harbor.Sqlite" Version="0.3.0" />
     <PackageReference Include="Harbor.Vector" Version="0.2.0" />
   </ItemGroup>

@@ -16,6 +16,32 @@ namespace Harbor.Kernel.Tests;
 public sealed partial class M3PackageRuntimeTests
 {
     /// <summary>
+    /// 验证签名主脑通过在途身份对已生成的只读卡片排序, 停用策略后保持原顺序
+    /// </summary>
+    /// <returns>跨进程路由和计费核验任务</returns>
+    [Fact]
+    public async Task NativeMindRoundTripCandidatePolicy()
+    {
+        await InstallMindPairAsync("harbor-board");
+        var snapshot = await SendJsonAsync("system/ai/routing");
+        var policy = new AiCandidatePolicy("harbor-mind", snapshot.GetProperty("accountId").GetString()!,
+            "decision", "card-order", ["decision/local/local.exact/1"], "order", false, 0, true, 0);
+        const string body = """{"text":"代码和白板","inputModality":"text","brainCoreOverride":"offline","speakReply":false}""";
+        var saved = await PutRouteAsync(policy);
+        var sorted = await SendJsonAsync("apps/harbor-mind/turns", body);
+        var cards = sorted.GetProperty("assistantTurn").GetProperty("screenCards");
+        Assert.Equal("diff", cards[0].GetProperty("cardType").GetString());
+        Assert.Equal("board", cards[1].GetProperty("cardType").GetString());
+        await PutRouteAsync(saved with { Enabled = false });
+        var original = await SendJsonAsync("apps/harbor-mind/turns", body);
+        Assert.Equal("board", original.GetProperty("assistantTurn").GetProperty("screenCards")[0].GetProperty("cardType").GetString());
+        var row = Assert.Single((await SendJsonAsync("system/ai/routing/usage")).EnumerateArray());
+        Assert.Equal("app:harbor-mind", row.GetProperty("app").GetString());
+        Assert.Equal("0", row.GetProperty("cost").GetString());
+        Assert.Equal("success", row.GetProperty("status").GetString());
+    }
+
+    /// <summary>
     /// 覆盖零模型对话, 真实白板工具, 关窗后台提议, 重启, 拒绝与撤权保留用户记忆
     /// </summary>
     /// <param name="accept">接受分支同时模拟内核保留窗口滚动</param>

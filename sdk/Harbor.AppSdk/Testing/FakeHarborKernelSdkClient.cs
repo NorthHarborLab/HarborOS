@@ -288,7 +288,12 @@ public sealed class FakeHarborKernelSdkClient : IHarborKernelSdkClient
         /// </summary>
         public Func<CancellationToken, Task<HarborSdkContextResponse>>? OnGetContextAsync;
 
-        /// <summary>
+            /// <summary>
+        /// 在绑定不同身份的测试客户端之间共享候选回执替身
+        /// </summary>
+        public Func<HarborAiCandidateRequest, CancellationToken, Task<HarborAiCandidateResult>>? OnRouteCandidates;
+
+    /// <summary>
         /// 可选自定义 ChatCompletionAsync 处理委托
         /// </summary>
         public Func<HarborSdkAiChatRequest, CancellationToken, Task<HarborSdkAiChatResponse>>? OnChatCompletionAsync;
@@ -792,6 +797,29 @@ public sealed class FakeHarborKernelSdkClient : IHarborKernelSdkClient
         }
 
         return Task.FromResult(new HarborSdkNotificationResponse($"fake-msg-{id}"));
+    }
+
+    /// <summary>
+    /// 可选的候选路由测试回调, 默认模拟无渠道
+    /// </summary>
+    public Func<HarborAiCandidateRequest, CancellationToken, Task<HarborAiCandidateResult>>? OnRouteCandidates
+    {
+        get => _state.OnRouteCandidates;
+        set => _state.OnRouteCandidates = value;
+    }
+
+    /// <summary>
+    /// 在获准候选中决策或重排, 不支持时保留调用方的本地规则
+    /// </summary>
+    /// <param name="request">用途与有界候选</param>
+    /// <param name="cancellationToken">取消本次调用的令牌</param>
+    /// <returns>候选编号或失败原因</returns>
+    public Task<HarborAiCandidateResult> RouteCandidatesAsync(HarborAiCandidateRequest request, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        RecordCall(nameof(RouteCandidatesAsync), request.Capability);
+        return _state.OnRouteCandidates?.Invoke(request, cancellationToken) ??
+            Task.FromResult(new HarborAiCandidateResult("no_route", []));
     }
 
     /// <summary>

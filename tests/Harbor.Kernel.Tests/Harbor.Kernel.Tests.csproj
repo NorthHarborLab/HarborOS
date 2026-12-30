@@ -9,6 +9,9 @@
   <ItemGroup Condition="'$(HARBOR_OFFLINE_STAGE)' != ''">
     <Compile Include="../../scripts/verify/OfflineInstall.cs" Link="OfflineInstall.cs" />
   </ItemGroup>
+  <ItemGroup Condition="'$(HARBOR_ROUTING_BROWSER)' == '1'">
+    <Compile Include="../../scripts/verify/AiRoutingBrowser.cs" Link="AiRoutingBrowser.cs" />
+  </ItemGroup>
   <ItemGroup Condition="'$(HARBOR_MIND_TEST_STAGE)' != ''">
     <Compile Include="../../scripts/verify/MindIntegration.cs" Link="MindIntegration.cs" />
   </ItemGroup>

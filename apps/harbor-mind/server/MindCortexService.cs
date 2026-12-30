@@ -1021,6 +1021,33 @@ internal sealed partial class MindCortexService
                 ]));
         }
 
+        // 只提交本轮已生成的卡片类型, 不传用户问题、工具结果、引用或任何布局命令。
+        if (cards.Count > 1 && !string.IsNullOrWhiteSpace(traceId))
+        {
+            var hint = lower.StartsWith("代码", StringComparison.Ordinal) || lower.StartsWith("code", StringComparison.Ordinal)
+                ? "diff" : lower.StartsWith("白板", StringComparison.Ordinal) || lower.StartsWith("board", StringComparison.Ordinal)
+                    ? "board" : lower.StartsWith("相册", StringComparison.Ordinal) || lower.StartsWith("photo", StringComparison.Ordinal)
+                        ? "photos" : "unspecified";
+            try
+            {
+                var request = new HarborAiCandidateRequest(Guid.NewGuid(), "decision", "card-order", hint,
+                    cards.Select(c => new HarborAiCandidate(c.CardType, c.CardType)).ToArray(),
+                    LocalOnly: true, MaximumUsd: 0, TimeoutMs: 500);
+                var choice = await _sdk.WithCallerTrace(traceId).RouteCandidatesAsync(request, ct).ConfigureAwait(false);
+                if (choice.Status == "success" && choice.Ids is [var id] && choice.Location == "local" &&
+                    cards.FindIndex(c => c.CardType == id) is > 0 and var index)
+                {
+                    var preferred = cards[index];
+                    cards.RemoveAt(index);
+                    cards.Insert(0, preferred);
+                }
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is HarborSdkException or HttpRequestException or
+                OperationCanceledException or IOException or System.Text.Json.JsonException)
+            {
+                // 旧内核或路由不可用时沿用本地顺序, 不重试或改投云端。
+            }
+        }
         return cards.ToArray();
     }
 

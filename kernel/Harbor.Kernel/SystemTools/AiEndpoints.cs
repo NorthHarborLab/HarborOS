@@ -206,6 +206,14 @@ internal sealed partial class CoreApi
             api.WithAccess("ai-settings", () => api.SaveCliCeilingAsync(), "ai.cli.budget.updated")));
         routes.MapPut("/system/ai/budgets/{id}/settlement", invoke(api =>
             api.WithAccess("ai-settings", () => api.SettleBudgetAsync(), "ai.budget.settled")));
+        routes.MapGet("/system/ai/routing", invoke(api =>
+            api.WithAccess("ai-settings", () => api.RoutingSnapshotAsync())));
+        routes.MapPut("/system/ai/routing", invoke(api =>
+            api.WithAccess("ai-settings", () => api.SaveRoutingPolicyAsync(), "ai.routing.updated")));
+        routes.MapPost("/system/ai/routing/test", invoke(api =>
+            api.WithAccess("ai-playground", () => api.TestRoutingAsync(), "ai.routing.tested")));
+        routes.MapGet("/system/ai/routing/usage", invoke(api =>
+            api.WithAccess("ai-invocations", () => api.RoutingUsageAsync())));
         routes.MapGet("/system/ai/budgets", invoke(api =>
             api.WithAccess("ai-settings", () => api.ListBudgetsAsync())));
         routes.MapDelete("/system/ai/budgets", invoke(api =>

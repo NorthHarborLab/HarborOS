@@ -280,6 +280,26 @@ public sealed class HarborKernelSdkClient : IHarborKernelSdkClient, IDisposable
             cancellationToken);
 
     /// <summary>
+    /// 在获准候选中决策或重排, 不支持时保留调用方的本地规则
+    /// </summary>
+    /// <param name="request">用途与有界候选</param>
+    /// <param name="cancellationToken">取消本次调用的令牌</param>
+    /// <returns>候选编号或失败原因</returns>
+    public async Task<HarborAiCandidateResult> RouteCandidatesAsync(HarborAiCandidateRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await SendAsync(HttpMethod.Post, "/sdk/v1/ai/candidates",
+                JsonBody(request, HarborAppSdkJsonContext.Default.HarborAiCandidateRequest),
+                HarborAppSdkJsonContext.Default.HarborAiCandidateResult, cancellationToken).ConfigureAwait(false);
+        }
+        catch (HarborSdkException ex) when (ex.StatusCode == 404)
+        {
+            return new("unsupported", []);
+        }
+    }
+
+    /// <summary>
     /// 调用 OS AI 底座进行模型推理并自动计入软件归属成本账本 (需 ai.invoke 能力)
     /// </summary>
     /// <param name="request">对话提示词请求</param>
