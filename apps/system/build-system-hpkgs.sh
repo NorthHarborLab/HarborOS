@@ -75,6 +75,7 @@ for pkg_dir in "$script_dir"/*/; do
   [[ "$app_id" == "$(basename "$pkg_dir")" && "$app_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
   [[ ! -e "$out_file" ]] || { echo "拒绝覆盖已有版本 $out_file" >&2; exit 1; }
   cmp "$manifest" "$stage/manifest.json"
+  "$packager" check "$stage" --system-id "$(basename "$pkg_dir")"
   bash "$forge" "$stage" --system-id "$app_id"
   archive="$temp_dir/$app_id.hpkg"
   "$packager" pack "$stage" "$archive" "$priv_key" "$pub_key"

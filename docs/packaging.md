@@ -69,7 +69,9 @@ bash scripts/verify/forge-sandbox-verify.sh "$CANDIDATE" --report "$REPORT_DIR/a
 
 [系统包批量脚本](../apps/system/build-system-hpkgs.sh)只签署已有暂存内容。受信任发行机可设置 `HARBOR_CANDIDATE_DIR` 读取同批候选，默认读取各应用的 `stage/`。调用格式为 `bash apps/system/build-system-hpkgs.sh "$PRIVATE_PEM" "$PUBLIC_PEM" "$OUTPUT_DIR"`。可通过 `--only host-disks` 选择单包。使用全新输出目录，操作前复核来源与内容摘要。脚本不执行应用构建，核对原清单后执行静态检查、打包、验签和归档复查，拒绝覆盖已发布的同版本文件。
 
-受保护系统包在暂存和归档检查命令后都要追加 `--system-id "$EXPECTED_ID"`，由发行清单提供预期标识，且[审核基线](../scripts/verify/system-package-policy.json)中的能力、后端配置、APT 声明必须完全一致。基线记录当前声明，任何授权仍须经独立审批和内核运行时检查。普通应用不得使用该选项。
+系统包的工程与暂存检查使用 `"$PACKAGER" check "$PROJECT_DIR" --system-id "$EXPECTED_ID"` 和 `"$PACKAGER" check "$STAGE" --system-id "$EXPECTED_ID"`。预期 ID 来自受信任的发行列表，禁止从候选清单读取后原样传回。仓库内构建的工具可直接识别同仓 `apps/system/<id>` 及其 `stage/`，普通目录不会因清单同名而取得例外。独立工具与外部暂存目录须显式指定系统身份。打包器嵌入审核基线，修改基线后须重新构建。详见 [ADR 0044](adr/0044-packager-system-policy.md)。
+
+受保护系统包在 Forge 暂存和归档检查命令后都要追加 `--system-id "$EXPECTED_ID"`，由发行清单提供预期标识，且[审核基线](../scripts/verify/system-package-policy.json)中的能力、后端配置、APT 声明必须完全一致。基线记录当前声明，任何授权仍须经独立审批和内核运行时检查。普通应用不得使用该选项。
 
 ## 安装与回退
 

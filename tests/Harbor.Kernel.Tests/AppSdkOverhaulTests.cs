@@ -730,6 +730,80 @@ public sealed class AppSdkOverhaulTests : IDisposable
     }
 
     /// <summary>
+    /// 验证仓库真实系统前端受审核基线保护, 且显式指定冲突身份时拒绝
+    /// </summary>
+    /// <param name="id">发行清单指定的系统工具标识</param>
+    [Theory]
+    [InlineData("host-disks")]
+    [InlineData("host-firewall")]
+    [InlineData("host-logs")]
+    [InlineData("host-monitor")]
+    [InlineData("host-packages")]
+    [InlineData("host-ports")]
+    [InlineData("host-services")]
+    public void SystemFrontendUsesReviewedCapabilities(string id)
+    {
+        var root = FindRepoFile($"apps/system/{id}");
+        Assert.True(PackageProjectChecker.Check(root).Passed);
+        Assert.True(PackageProjectChecker.Check(root, id).Passed);
+        Assert.False(PackageProjectChecker.Check(root, "host-network").Passed);
+    }
+
+    /// <summary>
+    /// 验证伪造仓库目录和自带策略不能获得授权, 外部暂存必须显式绑定身份并通过文件检查
+    /// </summary>
+    [Fact]
+    public void ExternalSystemStageRequiresIndependentIdentity()
+    {
+        var root = Path.Combine(_tempRoot, "apps", "system", "host-ports");
+        Directory.CreateDirectory(Path.Combine(root, "web"));
+        File.WriteAllText(Path.Combine(root, "web", "index.html"), "<html></html>");
+        File.Copy(FindRepoFile("apps/system/host-ports/manifest.json"), Path.Combine(root, "manifest.json"));
+        File.WriteAllText(Path.Combine(_tempRoot, "HarborOS.slnx"), "<Solution />");
+        File.WriteAllText(Path.Combine(root, "system-package-policy.json"), "{}");
+        Assert.False(PackageProjectChecker.Check(root).Passed);
+        Assert.Equal(0, Harbor.Packager.Program.Main(["check", root, "--system-id", "host-ports"]));
+        Assert.Equal(1, Harbor.Packager.Program.Main(["check", root, "--system-id", "host-disks"]));
+        Assert.Equal(1, Harbor.Packager.Program.Main(["check", root, "--system-id"]));
+        Assert.Equal(1, Harbor.Packager.Program.Main(["check", root, "--system-id", "host-ports", "--system-id", "host-ports"]));
+
+        var link = Path.Combine(_tempRoot, "alias");
+        Directory.CreateSymbolicLink(link, root);
+        Assert.False(PackageProjectChecker.Check(link, "host-ports").Passed);
+        File.WriteAllText(Path.Combine(root, "example.pem"), "fixture");
+        Assert.Contains(PackageProjectChecker.Check(root, "host-ports").Errors,
+            error => error.Contains("example.pem", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// 验证系统候选无法增删或重复权限, 偷换身份, 添加后端或改变系统依赖和界面模式
+    /// </summary>
+    /// <param name="field">待篡改的清单字段名称</param>
+    /// <param name="value">模拟违规声明的 JSON 片段</param>
+    [Theory]
+    [InlineData("id", "\"other-app\"")]
+    [InlineData("capabilities", "[]")]
+    [InlineData("capabilities", "[\"host.logs/read\"]")]
+    [InlineData("capabilities", "[\"host.logs/read\",\"host.logs/manage\",\"host.exec\"]")]
+    [InlineData("capabilities", "[\"host.logs/read\",\"host.logs/manage\",\"host.logs/manage\"]")]
+    [InlineData("capabilities", "[\"host.logs/manage\",\"host.logs/read\"]")]
+    [InlineData("aptDependencies", "[{\"package\":\"curl\"}]")]
+    [InlineData("backend", "{\"entrypoint\":\"service\"}")]
+    [InlineData("headless", "true")]
+    public void SystemStageRejectsPolicyDrift(string field, string value)
+    {
+        var manifest = JsonNode.Parse(File.ReadAllText(FindRepoFile("apps/system/host-logs/manifest.json")))!.AsObject();
+        manifest[field] = JsonNode.Parse(value);
+        Directory.CreateDirectory(Path.Combine(_tempRoot, "web"));
+        File.WriteAllText(Path.Combine(_tempRoot, "web", "index.html"), "<html></html>");
+        File.WriteAllText(Path.Combine(_tempRoot, "manifest.json"), manifest.ToJsonString());
+        var report = PackageProjectChecker.Check(_tempRoot, "host-logs");
+        Assert.False(report.Passed);
+        Assert.Contains(report.Errors, error => error.Contains("policy mismatch", StringComparison.Ordinal) ||
+                                              error.Contains("Invalid manifest", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// 在串行门控内临时覆写环境变量并在委托结束后精确还原原始值
     /// </summary>
     /// <param name="overrides">待覆写的环境变量键值映射</param>

@@ -47,7 +47,15 @@ public static partial class PackageProjectChecker
     /// </summary>
     /// <param name="projectDirectory">待检查的应用工程根目录或 stage 目录</param>
     /// <returns>包含通过状态与全部违规详情的检查报告</returns>
-    public static PackageCheckReport Check(string projectDirectory)
+    public static PackageCheckReport Check(string projectDirectory) => Check(projectDirectory, null);
+
+    /// <summary>
+    /// 校验候选工程与可选系统包基线, 预期身份必须由受信调用方提供
+    /// </summary>
+    /// <param name="projectDirectory">待检查的工程或暂存目录</param>
+    /// <param name="expectedSystemId">发布流程指定的系统包标识, 为空时仅识别工具所在仓库的系统包目录</param>
+    /// <returns>包含全部检查错误和警告的报告, 不授予运行时权限</returns>
+    public static PackageCheckReport Check(string projectDirectory, string? expectedSystemId)
     {
         var errors = new List<string>();
         var warnings = new List<string>();
@@ -58,7 +66,7 @@ public static partial class PackageProjectChecker
             return new PackageCheckReport(false, errors, warnings);
         }
 
-        var root = Path.GetFullPath(projectDirectory);
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(projectDirectory));
         if (!Directory.Exists(root))
         {
             errors.Add($"Project directory does not exist: {root}");
@@ -72,29 +80,39 @@ public static partial class PackageProjectChecker
             return new PackageCheckReport(false, errors, warnings);
         }
 
-        HarborPackageManifest? manifest = null;
+        if (new DirectoryInfo(root).LinkTarget is not null || new FileInfo(manifestPath).LinkTarget is not null)
+        {
+            errors.Add("Project root and manifest cannot be symbolic links");
+            return new PackageCheckReport(false, errors, warnings);
+        }
+
         try
         {
-            var manifestBytes = File.ReadAllBytes(manifestPath);
-            manifest = JsonSerializer.Deserialize(manifestBytes, HarborAppSdkJsonContext.Default.HarborPackageManifest);
-            if (manifest is null)
+            using var document = JsonDocument.Parse(File.ReadAllBytes(manifestPath),
+                new JsonDocumentOptions { AllowDuplicateProperties = false });
+            var manifest = document.RootElement.Deserialize(HarborAppSdkJsonContext.Default.HarborPackageManifest)
+                ?? throw new InvalidOperationException("manifest.json deserialized to null");
+            HpkgArchiveBuilder.ValidateManifest(manifest);
+            if (manifest.Capabilities is null || manifest.Capabilities.Any(string.IsNullOrWhiteSpace))
             {
-                errors.Add("manifest.json deserialized to null");
+                throw new InvalidOperationException("Invalid capability list");
             }
-            else
+
+            var repositoryId = RepositorySystemId(root);
+            var systemId = expectedSystemId ?? repositoryId;
+            var approved = systemId is not null && (repositoryId is null || repositoryId == systemId) &&
+                           MatchesSystemPolicy(document.RootElement, systemId);
+            if (systemId is not null && !approved)
             {
-                HpkgArchiveBuilder.ValidateManifest(manifest);
+                errors.Add($"System package identity or policy mismatch: {systemId}");
             }
+
+            CheckManifestBoundaries(manifest, approved, errors, warnings);
+            CheckEntrypoints(root, manifest, errors);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
             errors.Add($"Invalid manifest.json: {ex.Message}");
-        }
-
-        if (manifest is not null)
-        {
-            CheckManifestBoundaries(manifest, errors, warnings);
-            CheckEntrypoints(root, manifest, errors);
         }
 
         CheckProjectFilesAndLocks(root, errors);
@@ -105,10 +123,12 @@ public static partial class PackageProjectChecker
     /// 检查清单中的纯前端权限隔离边界与本地化字典完整性
     /// </summary>
     /// <param name="manifest">已通过基础语法校验的清单</param>
+    /// <param name="approvedSystemPackage">是否已按预期系统标识核对全部权限基线</param>
     /// <param name="errors">错误收集列表</param>
     /// <param name="warnings">警告收集列表</param>
     private static void CheckManifestBoundaries(
         HarborPackageManifest manifest,
+        bool approvedSystemPackage,
         List<string> errors,
         List<string> warnings)
     {
@@ -117,7 +137,8 @@ public static partial class PackageProjectChecker
             foreach (var cap in manifest.Capabilities)
             {
                 if (PrivilegedCapabilities.Contains(cap) ||
-                    cap.StartsWith("host.", StringComparison.Ordinal) ||
+                    (cap.StartsWith("host.", StringComparison.Ordinal) &&
+                     !(approvedSystemPackage && cap.Contains('/'))) ||
                     cap.StartsWith("sudo.", StringComparison.Ordinal))
                 {
                     errors.Add($"Frontend-only package cannot request privileged capability '{cap}'");

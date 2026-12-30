@@ -48,6 +48,7 @@
 - [0041 Harbor Browser 自适应画面与单向视频](0041-browser-video.md)
 - [0042 Harbor Board 个人白板状态泳道与受控静态 MCP 服务](0042-harbor-board-whiteboard-and-mcp.md)
 - [0043 Harbor Mind 主脑一期: Soma 四层神经门控, 多模态文字语音共生与桌面双态栖息](0043-harbor-mind-phase1-and-voice-symbiosis.md)
+- [0044 打包预检与系统包权限基线](0044-packager-system-policy.md)
 
 ## 新建记录
 

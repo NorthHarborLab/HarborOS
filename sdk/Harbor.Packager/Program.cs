@@ -61,9 +61,10 @@ public static class Program
                 return 0;
             }
 
-            if (command == "check" && args.Length == 2 && !args[1].StartsWith("--", StringComparison.Ordinal))
+            if (command == "check" && args.Length >= 2 && !args[1].StartsWith("--", StringComparison.Ordinal))
             {
-                var report = PackageProjectChecker.Check(args[1]);
+                var options = ParseOptions(args, "--system-id");
+                var report = PackageProjectChecker.Check(args[1], options.GetValueOrDefault("--system-id"));
                 foreach (var warning in report.Warnings)
                 {
                     Console.WriteLine($"[warn] {warning}");
@@ -235,7 +236,7 @@ public static class Program
         Console.Error.WriteLine("  harbor-cli new <app-id> [--dir <output-dir>] [--name <display-name>] [--daemon] [--headless] [--frontend-only] [--with-sqlite]");
         Console.Error.WriteLine("  harbor-cli dev <project-dir> [--kernel http://127.0.0.1:81] [--frontend-port 5173] [--backend-socket /tmp/harbor-dev.sock] [--cookie <cookie>]");
         Console.Error.WriteLine("  harbor-packager schema <output-file>");
-        Console.Error.WriteLine("  harbor-packager check <project-dir>");
+        Console.Error.WriteLine("  harbor-packager check <project-dir> [--system-id <expected-id>]");
         Console.Error.WriteLine("  harbor-packager verify-index <index.json> <public.pem>");
         Console.Error.WriteLine("  harbor-packager sign-index <index.json> <private.pem>");
         Console.Error.WriteLine("  harbor-packager keygen <private.pem> <public.pem>");
