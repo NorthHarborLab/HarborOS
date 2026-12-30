@@ -1,4 +1,5 @@
 import type * as Monaco from "monaco-editor/esm/vs/editor/editor.api";
+import { quoteSqlIdentifierIfNeeded } from "../../helpers/sqlGenerator";
 import type { DesktopDbEngine, RichTableColumnMeta } from "./dataTypes";
 
 export interface SqlCatalogTableItem {
@@ -103,12 +104,19 @@ const RESERVED_ALIAS_STOPWORDS = new Set([
 ]);
 
 function stripIdentifierQuotes(raw: string): string {
-  return raw.replace(/^[`"]+|[`"]+$/g, "");
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) {
+    return trimmed.slice(1, -1).replace(/""/g, '"');
+  }
+  if (trimmed.startsWith("`") && trimmed.endsWith("`") && trimmed.length >= 2) {
+    return trimmed.slice(1, -1).replace(/``/g, "`");
+  }
+  return trimmed.replace(/^[`"]+|[`"]+$/g, "");
 }
 
 /**
  * Extracts table/view alias bindings from `FROM` and `JOIN` clauses in a SQL query
- * (e.g. `FROM public.users u JOIN orders AS o` -> `{ u: "users", o: "orders", users: "users", orders: "orders" }`).
+ * (e.g. `FROM public."BasePermissions" bp JOIN orders AS o` -> `{ bp: "BasePermissions", o: "orders", ... }`).
  */
 export function extractSqlTableAliases(
   sql: string,
@@ -116,8 +124,11 @@ export function extractSqlTableAliases(
   const aliases = new Map<string, { schema: string | null; table: string }>();
   const cleanSql = sql.replace(/--[^\n]*/g, " ").replace(/\/\*[\s\S]*?\*\//g, " ");
 
-  const pattern =
-    /\b(?:FROM|JOIN|UPDATE|INTO)\s+(?:([`"]?[A-Za-z_][\w$]*[`"]?)\s*\.\s*)?([`"]?[A-Za-z_][\w$]*[`"]?)(?:\s+(?:AS\s+)?([`"]?[A-Za-z_][\w$]*[`"]?))?/gi;
+  const ident = '(?:"(?:""|[^"])+"|`(?:``|[^`])+`|[A-Za-z_][\\w$]*)';
+  const pattern = new RegExp(
+    `\\b(?:FROM|JOIN|UPDATE|INTO)\\s+(?:(${ident})\\s*\\.\\s*)?(${ident})(?:\\s+(?:AS\\s+)?(${ident}))?`,
+    "gi",
+  );
 
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(cleanSql)) !== null) {
@@ -188,7 +199,8 @@ function formatColumnDocumentation(tableName: string, col: RichTableColumnMeta):
 
 /**
  * Pure IntelliSense candidate builder used both by Monaco CompletionItemProvider and Vitest unit tests.
- * Includes column dataType + Chinese/English comments in `detail` and `documentation`.
+ * Automatically quotes mixed-case / reserved / special identifiers via `quoteSqlIdentifierIfNeeded`
+ * (e.g. `ParentId` -> `"ParentId"` in PostgreSQL so `bp.` completes to `bp."ParentId"`).
  */
 export function buildSqlCompletionCandidates(
   textBeforeCursor: string,
@@ -198,8 +210,11 @@ export function buildSqlCompletionCandidates(
   const candidates: SqlCompletionCandidate[] = [];
   const aliases = extractSqlTableAliases(fullSql);
 
-  // Check if user just typed `<qualifier>.<partial>` (e.g. `u.` or `public.` or `users.id`)
-  const dotMatch = /([`"]?[A-Za-z_][\w$]*[`"]?)\s*\.\s*([A-Za-z0-9_]*)$/.exec(textBeforeCursor);
+  // Check if user just typed `<qualifier>.<partial>` (e.g. `bp.`, `bp."Par`, `public.`, `"BasePermissions".`)
+  const dotMatch =
+    /((?:"(?:""|[^"])+"|`(?:``|[^`])+`|[A-Za-z_][\w$]*))\s*\.\s*[`"]?([A-Za-z0-9_]*)$/.exec(
+      textBeforeCursor,
+    );
   if (dotMatch?.[1]) {
     const qualifier = stripIdentifierQuotes(dotMatch[1]);
     const qualifierLower = qualifier.toLowerCase();
@@ -215,7 +230,7 @@ export function buildSqlCompletionCandidates(
         const commentSuffix = col.comment?.trim() ? ` — ${col.comment.trim()}` : "";
         candidates.push({
           label: col.name,
-          insertText: col.name,
+          insertText: quoteSqlIdentifierIfNeeded(col.name, context.engine),
           kind: "column",
           detail: `${col.dataType}${commentSuffix}`,
           documentation: formatColumnDocumentation(targetTable, col),
@@ -232,7 +247,7 @@ export function buildSqlCompletionCandidates(
           const commentSuffix = tbl.comment?.trim() ? ` — ${tbl.comment.trim()}` : "";
           candidates.push({
             label: tbl.name,
-            insertText: tbl.name,
+            insertText: quoteSqlIdentifierIfNeeded(tbl.name, context.engine),
             kind: tbl.kind === "table" ? "table" : "view",
             detail: `${tbl.kind}${commentSuffix}`,
             documentation:
@@ -260,7 +275,7 @@ export function buildSqlCompletionCandidates(
       const commentSuffix = col.comment?.trim() ? ` — ${col.comment.trim()}` : "";
       candidates.push({
         label: col.name,
-        insertText: col.name,
+        insertText: quoteSqlIdentifierIfNeeded(col.name, context.engine),
         kind: "column",
         detail: `${col.dataType} (${table})${commentSuffix}`,
         documentation: formatColumnDocumentation(table, col),
@@ -280,7 +295,7 @@ export function buildSqlCompletionCandidates(
         const commentSuffix = col.comment?.trim() ? ` — ${col.comment.trim()}` : "";
         candidates.push({
           label: col.name,
-          insertText: col.name,
+          insertText: quoteSqlIdentifierIfNeeded(col.name, context.engine),
           kind: "column",
           detail: `${col.dataType} (${tbl.name})${commentSuffix}`,
           documentation: formatColumnDocumentation(tbl.name, col),
@@ -293,7 +308,7 @@ export function buildSqlCompletionCandidates(
   for (const schemaName of context.schemas) {
     candidates.push({
       label: schemaName,
-      insertText: schemaName,
+      insertText: quoteSqlIdentifierIfNeeded(schemaName, context.engine),
       kind: "schema",
       detail: "Schema",
       documentation: `Schema ${schemaName}`,
@@ -305,11 +320,11 @@ export function buildSqlCompletionCandidates(
     const commentSuffix = tbl.comment?.trim() ? ` — ${tbl.comment.trim()}` : "";
     const schemaPrefix =
       tbl.schema && tbl.schema !== "main" && tbl.schema !== context.activeSchema
-        ? `${tbl.schema}.`
+        ? `${quoteSqlIdentifierIfNeeded(tbl.schema, context.engine)}.`
         : "";
     candidates.push({
       label: tbl.name,
-      insertText: `${schemaPrefix}${tbl.name}`,
+      insertText: `${schemaPrefix}${quoteSqlIdentifierIfNeeded(tbl.name, context.engine)}`,
       kind: tbl.kind === "table" ? "table" : "view",
       detail: `${tbl.schema ? `${tbl.schema} · ` : ""}${tbl.kind}${commentSuffix}`,
       documentation:
@@ -322,7 +337,7 @@ export function buildSqlCompletionCandidates(
   for (const fn of context.functions ?? []) {
     candidates.push({
       label: fn.name,
-      insertText: `${fn.name}()`,
+      insertText: `${quoteSqlIdentifierIfNeeded(fn.name, context.engine)}()`,
       kind: "function",
       detail: fn.returnType ? `-> ${fn.returnType}` : "Function",
       documentation: fn.comment?.trim() || fn.signature || fn.name,
@@ -377,14 +392,19 @@ export function registerSqlIntelliSense(options: {
   const { monacoApi, language, modelUri, getContext } = options;
 
   return monacoApi.languages.registerCompletionItemProvider(language, {
-    triggerCharacters: [".", " "],
+    triggerCharacters: [".", " ", '"', "`"],
     provideCompletionItems(model, position) {
       if (modelUri && model.uri.toString() !== modelUri) {
         return { suggestions: [] };
       }
 
       const word = model.getWordUntilPosition(position);
-      const range: Monaco.IRange = {
+      const lineContent = model.getLineContent(position.lineNumber);
+      const charBeforeWord = word.startColumn > 1 ? lineContent[word.startColumn - 2] : "";
+      const charAfterWord =
+        word.endColumn <= lineContent.length ? lineContent[word.endColumn - 1] : "";
+
+      const baseRange: Monaco.IRange = {
         startLineNumber: position.lineNumber,
         endLineNumber: position.lineNumber,
         startColumn: word.startColumn,
@@ -404,15 +424,35 @@ export function registerSqlIntelliSense(options: {
         getContext(),
       );
 
-      const suggestions: Monaco.languages.CompletionItem[] = candidates.map((item) => ({
-        label: item.label,
-        kind: mapCandidateKind(monacoApi, item.kind),
-        detail: item.detail,
-        documentation: { value: item.documentation },
-        insertText: item.insertText,
-        sortText: item.sortText,
-        range,
-      }));
+      const suggestions: Monaco.languages.CompletionItem[] = candidates.map((item) => {
+        const startsWithQuote = item.insertText.startsWith('"') || item.insertText.startsWith("`");
+        const quoteChar = startsWithQuote ? item.insertText[0] : "";
+        const absorbLeadingQuote = Boolean(quoteChar && charBeforeWord === quoteChar);
+        const absorbTrailingQuote = Boolean(
+          quoteChar && absorbLeadingQuote && charAfterWord === quoteChar,
+        );
+
+        const range: Monaco.IRange =
+          absorbLeadingQuote || absorbTrailingQuote
+            ? {
+                startLineNumber: position.lineNumber,
+                endLineNumber: position.lineNumber,
+                startColumn: absorbLeadingQuote ? word.startColumn - 1 : word.startColumn,
+                endColumn: absorbTrailingQuote ? word.endColumn + 1 : word.endColumn,
+              }
+            : baseRange;
+
+        return {
+          label: item.label,
+          filterText: absorbLeadingQuote ? `${quoteChar}${item.label}` : item.label,
+          kind: mapCandidateKind(monacoApi, item.kind),
+          detail: item.detail,
+          documentation: { value: item.documentation },
+          insertText: item.insertText,
+          sortText: item.sortText,
+          range,
+        };
+      });
 
       return { suggestions };
     },

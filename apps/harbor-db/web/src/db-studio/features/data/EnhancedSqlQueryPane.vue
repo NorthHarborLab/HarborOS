@@ -2,12 +2,14 @@
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
 import {
+  AlertCircle,
   Bookmark,
   Check,
   Download,
   FolderCode,
   GitBranch,
   History,
+  Loader2,
   Play,
   RefreshCw,
   RotateCcw,
@@ -21,8 +23,13 @@ import {
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { buildDynamicResultColumns } from "../../definitions/columns";
 import { ENGINE_META, SQL_TIMEOUT_OPTIONS } from "../../definitions/constants";
-import type { DesktopDbResultSet, GridFlatRow } from "../../definitions/types";
+import type {
+  DesktopDbResultColumn,
+  DesktopDbResultSet,
+  GridFlatRow,
+} from "../../definitions/types";
 import {
+  columnFieldKey,
   mapPositionalRowsToFlatRecords,
   sanitizeExportFileName,
   serializeRowsToCsv,
@@ -90,6 +97,7 @@ const emit = defineEmits<{
   "update:context": [payload: { database: string | null; schema: string | null }];
   "saved-queries-changed": [];
   "ddl-executed": [];
+  "loading-change": [busy: boolean];
   notify: [message: string, kind?: "success" | "error" | "warning" | "info"];
 }>();
 
@@ -128,8 +136,43 @@ const cursorState = reactive({
   hasSelection: false,
 });
 
+// SQL Execution State, Live Elapsed Timer & Request Seq / AbortController
 const executing = ref(false);
+const executingMode = ref<"sql" | "explain">("sql");
+const execElapsedTenths = ref(0);
+const lastExecutionError = ref<string | null>(null);
+let lastAttemptedSql = "";
+let lastAttemptedMode: "sql" | "explain" = "sql";
+let execRequestSeq = 0;
 let activeAbortController: AbortController | null = null;
+let execTimerHandle: number | undefined;
+
+watch(
+  executing,
+  (busy) => {
+    emit("loading-change", busy);
+  },
+  { immediate: true },
+);
+
+const execElapsedFormatted = computed(
+  () => `${(execElapsedTenths.value / 10).toFixed(1)} ${dt("秒")}`,
+);
+
+function startExecTimer(): void {
+  stopExecTimer();
+  execElapsedTenths.value = 0;
+  execTimerHandle = window.setInterval(() => {
+    execElapsedTenths.value += 1;
+  }, 100);
+}
+
+function stopExecTimer(): void {
+  if (execTimerHandle !== undefined) {
+    window.clearInterval(execTimerHandle);
+    execTimerHandle = undefined;
+  }
+}
 
 // Interactive Transaction State
 const activeTx = ref<TransactionSessionInfo | null>(null);
@@ -220,6 +263,16 @@ const activeResultSet = computed<DesktopDbResultSet | null>(() => {
   return executeResult.value?.resultSets[idx] ?? null;
 });
 
+const activeResultColumnByFieldKey = computed<Map<string, DesktopDbResultColumn>>(() => {
+  const m = new Map<string, DesktopDbResultColumn>();
+  const rs = activeResultSet.value;
+  if (!rs) return m;
+  rs.columns.forEach((col, idx) => {
+    m.set(columnFieldKey(idx), col);
+  });
+  return m;
+});
+
 const filteredHistory = computed(() => {
   const kw = historySearch.value.trim().toLowerCase();
   if (!kw) return historyItems.value;
@@ -247,7 +300,7 @@ const [ResultGrid, gridApi] = useVbenVxeGrid<GridFlatRow>({
     virtualYConfig: { enabled: true, gt: 80 },
     rowConfig: { keyField: "__rowKey", isHover: true },
     showOverflow: "ellipsis",
-    showHeaderOverflow: "ellipsis",
+    showHeaderOverflow: false,
     toolbarConfig: { enabled: false },
     pagerConfig: { enabled: false },
     proxyConfig: {
@@ -415,11 +468,18 @@ async function runSqlText(sqlToExecute: string): Promise<void> {
     emit("notify", dt("当前光标处没有可执行的SQL语句"), "warning");
     return;
   }
-  if (executing.value) return;
 
-  executing.value = true;
+  const seq = ++execRequestSeq;
+  activeAbortController?.abort();
   const controller = new AbortController();
   activeAbortController = controller;
+
+  lastAttemptedSql = trimmed;
+  lastAttemptedMode = "sql";
+  executingMode.value = "sql";
+  executing.value = true;
+  lastExecutionError.value = null;
+  startExecTimer();
 
   try {
     const outcome = await executeWithWriteConfirmation({
@@ -447,6 +507,7 @@ async function runSqlText(sqlToExecute: string): Promise<void> {
         }),
     });
 
+    if (seq !== execRequestSeq || controller.signal.aborted) return;
     if (!outcome.confirmed) return;
 
     executeResult.value = outcome.value;
@@ -461,16 +522,22 @@ async function runSqlText(sqlToExecute: string): Promise<void> {
       emit("ddl-executed");
     }
   } catch (err) {
-    if (err instanceof Error && err.name === "AbortError") {
+    if (seq !== execRequestSeq) return;
+    if ((err instanceof Error && err.name === "AbortError") || controller.signal.aborted) {
       emit("notify", dt("已取消SQL执行"), "info");
     } else {
-      emit("notify", extractErrorMessage(err, dt("SQL 语句执行失败")), "error");
+      const errMsg = extractErrorMessage(err, dt("SQL 语句执行失败"));
+      lastExecutionError.value = errMsg;
+      emit("notify", errMsg, "error");
     }
   } finally {
-    if (activeAbortController === controller) {
-      activeAbortController = null;
+    if (seq === execRequestSeq) {
+      if (activeAbortController === controller) {
+        activeAbortController = null;
+      }
+      stopExecTimer();
+      executing.value = false;
     }
-    executing.value = false;
   }
 }
 
@@ -508,19 +575,27 @@ function handleShortcutRun(selectedText: string, offset: number): void {
   }
 }
 
-async function handleRunExplain(): Promise<void> {
-  if (executing.value) return;
+async function handleRunExplain(explicitSql?: string): Promise<void> {
   const selected = editorRef.value?.getSelectedText().trim() ?? "";
-  const targetSql = selected || currentStatementAtCursor.value?.sql || localSql.value.trim();
+  const targetSql =
+    explicitSql?.trim() || selected || currentStatementAtCursor.value?.sql || localSql.value.trim();
 
   if (!targetSql) {
     emit("notify", dt("当前光标处没有可执行的SQL语句"), "warning");
     return;
   }
 
-  executing.value = true;
+  const seq = ++execRequestSeq;
+  activeAbortController?.abort();
   const controller = new AbortController();
   activeAbortController = controller;
+
+  lastAttemptedSql = targetSql;
+  lastAttemptedMode = "explain";
+  executingMode.value = "explain";
+  executing.value = true;
+  lastExecutionError.value = null;
+  startExecTimer();
 
   try {
     const outcome = await executeWithWriteConfirmation({
@@ -547,20 +622,36 @@ async function handleRunExplain(): Promise<void> {
         }),
     });
 
+    if (seq !== execRequestSeq || controller.signal.aborted) return;
     if (!outcome.confirmed) return;
     explainResult.value = outcome.value;
     activeOutputTab.value = "explain";
   } catch (err) {
-    if (err instanceof Error && err.name === "AbortError") {
+    if (seq !== execRequestSeq) return;
+    if ((err instanceof Error && err.name === "AbortError") || controller.signal.aborted) {
       emit("notify", dt("已取消SQL执行"), "info");
     } else {
-      emit("notify", extractErrorMessage(err, dt("获取执行计划失败")), "error");
+      const errMsg = extractErrorMessage(err, dt("获取执行计划失败"));
+      lastExecutionError.value = errMsg;
+      emit("notify", errMsg, "error");
     }
   } finally {
-    if (activeAbortController === controller) {
-      activeAbortController = null;
+    if (seq === execRequestSeq) {
+      if (activeAbortController === controller) {
+        activeAbortController = null;
+      }
+      stopExecTimer();
+      executing.value = false;
     }
-    executing.value = false;
+  }
+}
+
+function retryLastSqlAction(): void {
+  if (!lastAttemptedSql) return;
+  if (lastAttemptedMode === "explain") {
+    void handleRunExplain(lastAttemptedSql);
+  } else {
+    void runSqlText(lastAttemptedSql);
   }
 }
 
@@ -751,7 +842,11 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   activeAbortController?.abort();
+  stopExecTimer();
   stopTxTimer();
+  if (executing.value) {
+    emit("loading-change", false);
+  }
   if (activeTx.value) {
     void props.dataApi
       .rollbackTransaction({ transactionId: activeTx.value.transactionId })
@@ -761,7 +856,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="dw-root" :aria-label="dt('智能SQL查询工作台')" data-testid="enhanced-sql-pane">
+  <section
+    class="dw-root"
+    :aria-label="dt('智能SQL查询工作台')"
+    data-testid="enhanced-sql-pane"
+    @click="savedPopoverOpen = false"
+  >
     <!-- Top Execution, Context, Transaction, Save & History Toolbar -->
     <div class="dw-toolbar">
       <div class="dw-toolbar-group">
@@ -769,11 +869,12 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="button db-toolbar-btn primary"
-          :disabled="executing || (!props.canQuery && !props.canWrite)"
+          :disabled="!props.canQuery && !props.canWrite"
           data-testid="btn-sql-run-all"
           @click="handleRunAll"
         >
-          <Play :size="14" />
+          <Loader2 v-if="executing && executingMode === 'sql'" :size="14" class="db-spin" />
+          <Play v-else :size="14" />
           <span>{{ dt("运行全文") }}</span>
         </button>
 
@@ -782,7 +883,6 @@ onBeforeUnmount(() => {
           v-if="cursorState.hasSelection"
           type="button"
           class="button db-toolbar-btn"
-          :disabled="executing"
           data-testid="btn-sql-run-selection"
           @click="handleRunSelection"
         >
@@ -794,7 +894,7 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="button db-toolbar-btn"
-          :disabled="executing || !currentStatementAtCursor"
+          :disabled="!currentStatementAtCursor"
           :title="dt('运行光标所在当前语句 (Ctrl+Enter)')"
           data-testid="btn-sql-run-cursor"
           @click="handleRunCurrentStatement"
@@ -819,11 +919,11 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="button db-toolbar-btn"
-          :disabled="executing"
           data-testid="btn-sql-explain"
-          @click="handleRunExplain"
+          @click="handleRunExplain()"
         >
-          <GitBranch :size="14" />
+          <Loader2 v-if="executing && executingMode === 'explain'" :size="14" class="db-spin" />
+          <GitBranch v-else :size="14" />
           <span>{{ dt("解释 (EXPLAIN)") }}</span>
         </button>
 
@@ -908,7 +1008,7 @@ onBeforeUnmount(() => {
         <div v-else class="dw-tx-strip dw-tabular" data-testid="sql-tx-active-strip">
           <span class="dw-tx-badge">
             <span class="dw-tx-dot" />
-            <span>{{ dt("事务进行中") }} · {{ txTimerFormatted }}</span>
+            <span>{{ dt("事务中") }} {{ txTimerFormatted }}</span>
           </span>
           <button
             type="button"
@@ -983,7 +1083,7 @@ onBeforeUnmount(() => {
             type="button"
             class="button db-toolbar-btn dw-toggle-btn"
             :class="{ 'is-active': savedPopoverOpen }"
-            @click="
+            @click.stop="
               savedPopoverOpen = !savedPopoverOpen;
               if (savedPopoverOpen) loadSavedQueriesList();
             "
@@ -995,7 +1095,7 @@ onBeforeUnmount(() => {
             </span>
           </button>
 
-          <div v-if="savedPopoverOpen" class="dw-popover is-right">
+          <div v-if="savedPopoverOpen" class="dw-popover is-right" @click.stop>
             <div class="dw-popover-head">
               <span class="dw-popover-title">{{ dt("已保存查询") }}</span>
               <button
@@ -1071,7 +1171,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- Monaco SQL Editor with Schema/Column-Comment/Alias IntelliSense -->
+    <!-- Monaco SQL Editor with PostgreSQL Case-Aware Schema/Column-Comment/Alias IntelliSense -->
     <div :style="{ height: `${editorHeightPx}px`, flex: 'none' }">
       <DataWorkbenchSqlEditor
         ref="editorRef"
@@ -1097,7 +1197,36 @@ onBeforeUnmount(() => {
     />
 
     <!-- Navicat Multi-Dimensional Output Tabs: Messages | Summary | Result 1..N | Explain -->
-    <div class="db-sql-results-box">
+    <div class="db-sql-results-box dw-results-host">
+      <!-- Prominent Fluent Loading Overlay with Live Elapsed Timer & Stop Button -->
+      <div
+        v-if="executing"
+        class="dw-loading-overlay"
+        role="status"
+        aria-busy="true"
+        aria-live="polite"
+        data-testid="sql-executing-overlay"
+      >
+        <div class="dw-loading-card dw-tabular">
+          <Loader2 :size="20" class="db-spin dw-loading-spinner" />
+          <div class="dw-loading-meta">
+            <strong>
+              {{ executingMode === "explain" ? dt("正在生成执行计划…") : dt("正在执行 SQL 查询…") }}
+            </strong>
+            <span class="db-muted-text">{{ dt("耗时") }} {{ execElapsedFormatted }}</span>
+          </div>
+          <button
+            type="button"
+            class="button db-toolbar-btn db-danger-btn"
+            data-testid="btn-overlay-stop-sql"
+            @click="handleStopExecution"
+          >
+            <Square :size="14" />
+            <span>{{ dt("停止执行") }}</span>
+          </button>
+        </div>
+      </div>
+
       <div class="db-resultset-bar">
         <div class="db-resultset-tabs" role="tablist" :aria-label="dt('智能SQL查询工作台')">
           <button
@@ -1174,8 +1303,25 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <!-- Pane A: Messages -->
+      <!-- Pane A: Messages (or Prominent Error Card if Execution Failed) -->
       <div v-if="activeOutputTab === 'messages'" class="dw-messages-list dw-tabular">
+        <div
+          v-if="lastExecutionError && !executing"
+          class="dw-error-card is-inline"
+          role="alert"
+          data-testid="sql-exec-error-card"
+        >
+          <AlertCircle :size="20" class="dw-error-icon" />
+          <div class="dw-error-inline-body">
+            <strong class="dw-error-title">{{ dt("SQL 语句执行失败") }}</strong>
+            <p class="dw-error-desc">{{ lastExecutionError }}</p>
+          </div>
+          <button type="button" class="button db-toolbar-btn primary" @click="retryLastSqlAction">
+            <RefreshCw :size="14" />
+            <span>{{ dt("重新执行") }}</span>
+          </button>
+        </div>
+
         <template v-if="executeResult && executeResult.messages.length > 0">
           <div
             v-for="msg in executeResult.messages"
@@ -1217,7 +1363,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </template>
-        <div v-else class="db-pane-placeholder">
+        <div v-else-if="!lastExecutionError" class="db-pane-placeholder">
           {{ dt("暂无执行输出。支持运行全文、运行选中片段或运行光标所在语句。") }}
         </div>
       </div>
@@ -1280,13 +1426,37 @@ onBeforeUnmount(() => {
       <!-- Pane C: Explain Plan -->
       <ExplainPlanView v-else-if="activeOutputTab === 'explain'" :plan="explainResult" />
 
-      <!-- Pane D: Tabular Result Set 1..N -->
+      <!-- Pane D: Tabular Result Set 1..N with Verbatim Column Case Header Slot -->
       <div v-else class="db-result-grid-host">
         <div
           v-show="activeResultSet && activeResultSet.columns.length > 0"
           style="width: 100%; height: 100%"
         >
           <ResultGrid>
+            <!-- Verbatim Backend Column Case (`col.name`) + Type Badge (Zero text-transform!) -->
+            <template #colHeader="{ column }">
+              <div
+                v-if="activeResultColumnByFieldKey.get(column.field)"
+                class="dw-result-col-header"
+                data-testid="sql-result-col-header"
+              >
+                <span
+                  class="dw-result-col-name"
+                  :title="activeResultColumnByFieldKey.get(column.field)!.name"
+                >
+                  {{ activeResultColumnByFieldKey.get(column.field)!.name }}
+                </span>
+                <span
+                  v-if="activeResultColumnByFieldKey.get(column.field)!.dataType"
+                  class="dw-type-symbol"
+                  :title="activeResultColumnByFieldKey.get(column.field)!.dataType ?? ''"
+                >
+                  {{ activeResultColumnByFieldKey.get(column.field)!.dataType }}
+                </span>
+              </div>
+              <span v-else class="dw-result-col-name">{{ column.title }}</span>
+            </template>
+
             <template #cell="{ row, column }">
               <span v-if="row[column.field] === null" class="db-null-badge dw-mono">NULL</span>
               <span

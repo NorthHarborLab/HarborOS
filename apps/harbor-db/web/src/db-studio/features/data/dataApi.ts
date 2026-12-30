@@ -193,7 +193,7 @@ function normalizeTableViewConfig(raw: unknown): TableViewConfig {
     rowLimit,
     pageSize,
     includeTotalCount:
-      rec.includeTotalCount === undefined ? true : asBoolean(rec.includeTotalCount, true),
+      rec.includeTotalCount === undefined ? false : asBoolean(rec.includeTotalCount, false),
     activeProfileId: asNullableString(rec.activeProfileId),
     profiles,
   };
@@ -357,8 +357,8 @@ export function createDataWorkbenchApi(client: HarborDesktopClient) {
     },
 
     // 2. Table Browse, Count, Raw Cell, Inline CRUD Mutate & Data Analysis
-    async browseRowsV2(input: TableRowsV2Input): Promise<TableRowsV2Result> {
-      const raw = await request<unknown>("/v2/tables/rows", input, "POST");
+    async browseRowsV2(input: TableRowsV2Input, signal?: AbortSignal): Promise<TableRowsV2Result> {
+      const raw = await request<unknown>("/v2/tables/rows", input, "POST", undefined, signal);
       const rec = asRecord(raw);
       const rawCols = Array.isArray(rec.columns) ? rec.columns : [];
       const rawRows = Array.isArray(rec.rows) ? (rec.rows as DesktopDbCellValue[][]) : [];
@@ -394,8 +394,8 @@ export function createDataWorkbenchApi(client: HarborDesktopClient) {
       };
     },
 
-    async countTableRows(input: TableCountInput): Promise<TableCountResult> {
-      const raw = await request<unknown>("/v2/tables/count", input, "POST");
+    async countTableRows(input: TableCountInput, signal?: AbortSignal): Promise<TableCountResult> {
+      const raw = await request<unknown>("/v2/tables/count", input, "POST", undefined, signal);
       const rec = asRecord(raw);
       return {
         total: asNumber(rec.total ?? rec.count),
@@ -422,8 +422,11 @@ export function createDataWorkbenchApi(client: HarborDesktopClient) {
       };
     },
 
-    async mutateTableRows(input: TableMutateInput): Promise<TableMutateResult> {
-      const raw = await request<unknown>("/v2/tables/mutate", input, "POST");
+    async mutateTableRows(
+      input: TableMutateInput,
+      signal?: AbortSignal,
+    ): Promise<TableMutateResult> {
+      const raw = await request<unknown>("/v2/tables/mutate", input, "POST", undefined, signal);
       const rec = asRecord(raw);
       const rawPreview = rec.previewStatements ?? rec.previewSql ?? rec.statements;
       const previewStatements = Array.isArray(rawPreview)
@@ -521,8 +524,11 @@ export function createDataWorkbenchApi(client: HarborDesktopClient) {
     },
 
     // 3. Table View Configs & MySQL Physical Column Reorder
-    async getTableConfig(input: TableConfigGetInput): Promise<TableViewConfig | null> {
-      const raw = await request<unknown>("/v2/table-configs/get", input, "POST");
+    async getTableConfig(
+      input: TableConfigGetInput,
+      signal?: AbortSignal,
+    ): Promise<TableViewConfig | null> {
+      const raw = await request<unknown>("/v2/table-configs/get", input, "POST", undefined, signal);
       if (!raw || typeof raw !== "object" || Object.keys(asRecord(raw)).length === 0) {
         return null;
       }

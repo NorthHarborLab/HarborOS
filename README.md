@@ -89,7 +89,7 @@
 | **Harbor Code** | 独立全栈代码工作台：Monaco 多标签编辑、共享工作区文件锁、全文检索、LSP/语言支持与 Git 集成 |
 | **Harbor Agent** | AI 编程工作台：对接系统 AI 路由与 CLI 工具，在共享工作区审阅 Diff 变更、管理 Git 与交互终端 |
 | **Harbor Docker** | 容器与 Compose 管理：容器/镜像/网络/数据卷全生命周期控制、实时日志流与交互式 Exec 终端 |
-| **[Harbor DB](apps/harbor-db/README.md)** | 多引擎数据库开发工作台（2.0.0）：管理 SQLite、PostgreSQL、MySQL 与 Redis，提供表/视图/函数/权限可视化设计器、交互式事务数据网格、22 类组合筛选、智能补全 SQL 与 EXPLAIN、结构/数据同步、7 格式流式导入导出、逆向 ER 图、会话监控与键值编辑 |
+| **[Harbor DB](apps/harbor-db/README.md)** | 多引擎数据库开发工作台（2.1.0）：管理 SQLite、PostgreSQL、MySQL 与 Redis，采用分区活动栏与文件夹树形资源管理器、后端连接池与大表秒开、可视化设计器、单元格原地直编 SQL 提交、词条式 22 类组合筛选与表头直接排序、PG 大小写敏感智能补全与 EXPLAIN、结构/数据同步、7 格式流式导入导出、个人密钥双模录入及键值编辑 |
 | **Harbor ApiMan** | 接口调试工作台：集合与环境变量管理，支持 HTTP、SSE 与 WebSocket 调试及 `.http` 导入导出 |
 | **[Harbor Browser](apps/harbor-browser/README.md)** | 在服务器隔离环境中运行 Chromium 或 Chrome，通过桌面查看实时画面、切换标签或接管会话。人工接管期间，自动化工具无法观察或操作页面。 |
 | **Harbor Ladder** | 宿主机应用分流编排：策略规则集、节点订阅、DNS 探测与受控 TUN 代理编排 |

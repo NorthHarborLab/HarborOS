@@ -2,10 +2,7 @@ using System.Collections.Concurrent;
 using System.Data;
 using System.Data.Common;
 using Harbor.AppSdk;
-using Microsoft.Data.Sqlite;
-using MySqlConnector;
-using Npgsql;
-using SQLitePCL;
+using Harbor.DataStudio.Drivers;
 
 namespace Harbor.DataStudio;
 
@@ -172,154 +169,19 @@ internal sealed class TransactionSessionManager : IAsyncDisposable, IDisposable
     }
 
     /// <summary>
-    /// 按连接参数打开支持引擎级安全限制的关系型数据库连接
+    /// 按连接参数通过全局连接池或单文件沙箱保护打开关系型数据库连接
     /// </summary>
     /// <param name="settings">已解析连接参数</param>
     /// <param name="timeoutSeconds">命令超时秒数</param>
     /// <param name="forceReadOnly">是否强制以只读模式打开 SQLite 连接</param>
     /// <param name="ct">取消令牌</param>
     /// <returns>受管连接句柄</returns>
-    internal static async Task<ManagedRelationalConnection> OpenRelationalConnectionAsync(
+    internal static Task<ManagedRelationalConnection> OpenRelationalConnectionAsync(
         DataStudioConnectionSettings settings,
         int timeoutSeconds,
         bool forceReadOnly,
-        CancellationToken ct)
-    {
-        var clampedTimeout = DataStudioLimits.ClampTimeout(timeoutSeconds);
-        switch (settings.Engine)
-        {
-            case DataStudioEngines.Postgres:
-            {
-                if (string.IsNullOrWhiteSpace(settings.Host))
-                {
-                    throw new DataStudioException(400, "db_host_required", "PostgreSQL 连接必须指定主机地址");
-                }
-
-                var sslMode = settings.SslMode?.Trim().ToLowerInvariant() switch
-                {
-                    "disable" or "none" => SslMode.Disable,
-                    "require" => SslMode.Require,
-                    "verify-ca" => SslMode.VerifyCA,
-                    "verify-full" => SslMode.VerifyFull,
-                    _ => SslMode.Prefer,
-                };
-                var builder = new NpgsqlConnectionStringBuilder
-                {
-                    Host = settings.Host.Trim(),
-                    Port = settings.Port is > 0 ? settings.Port.Value : 5432,
-                    Database = string.IsNullOrWhiteSpace(settings.Database) ? "postgres" : settings.Database.Trim(),
-                    Username = string.IsNullOrWhiteSpace(settings.Username) ? "postgres" : settings.Username.Trim(),
-                    Password = settings.Password,
-                    SslMode = sslMode,
-                    Pooling = false,
-                    Timeout = Math.Min(15, clampedTimeout),
-                    CommandTimeout = clampedTimeout,
-                    ApplicationName = "Harbor.DataStudio",
-                };
-                var source = new NpgsqlSlimDataSourceBuilder(builder.ConnectionString)
-                    .EnableTransportSecurity()
-                    .EnableArrays()
-                    .Build();
-                try
-                {
-                    var connection = source.CreateConnection();
-                    await connection.OpenAsync(ct);
-                    return new ManagedRelationalConnection(connection, source);
-                }
-                catch
-                {
-                    await source.DisposeAsync();
-                    throw;
-                }
-            }
-            case DataStudioEngines.MySql:
-            {
-                if (string.IsNullOrWhiteSpace(settings.Host))
-                {
-                    throw new DataStudioException(400, "db_host_required", "MySQL 连接必须指定主机地址");
-                }
-
-                var sslMode = settings.SslMode?.Trim().ToLowerInvariant() switch
-                {
-                    "disable" or "none" => MySqlSslMode.None,
-                    "require" => MySqlSslMode.Required,
-                    "verify-ca" => MySqlSslMode.VerifyCA,
-                    "verify-full" => MySqlSslMode.VerifyFull,
-                    _ => MySqlSslMode.Preferred,
-                };
-                var builder = new MySqlConnectionStringBuilder
-                {
-                    Server = settings.Host.Trim(),
-                    Port = settings.Port is > 0 ? (uint)settings.Port.Value : 3306u,
-                    Database = string.IsNullOrWhiteSpace(settings.Database) ? string.Empty : settings.Database.Trim(),
-                    UserID = string.IsNullOrWhiteSpace(settings.Username) ? "root" : settings.Username.Trim(),
-                    Password = settings.Password ?? string.Empty,
-                    SslMode = sslMode,
-                    Pooling = false,
-                    AllowLoadLocalInfile = false,
-                    AllowUserVariables = true,
-                    ConnectionTimeout = (uint)Math.Min(15, clampedTimeout),
-                    DefaultCommandTimeout = (uint)clampedTimeout,
-                    ApplicationName = "Harbor.DataStudio",
-                };
-                var connection = new MySqlConnection(builder.ConnectionString);
-                try
-                {
-                    await connection.OpenAsync(ct);
-                    return new ManagedRelationalConnection(connection, null);
-                }
-                catch
-                {
-                    await connection.DisposeAsync();
-                    throw;
-                }
-            }
-            case DataStudioEngines.Sqlite:
-            {
-                var fileInfo = SqliteFileProbe.Inspect(settings.SqliteFilePath);
-                var openReadOnly = forceReadOnly || settings.ReadOnly || !fileInfo.WritableByProcess;
-                if (!forceReadOnly && !settings.ReadOnly && !fileInfo.WritableByProcess)
-                {
-                    throw new DataStudioException(403, "sqlite_file_readonly", "系统未授权写入该 SQLite 文件");
-                }
-
-                var builder = new SqliteConnectionStringBuilder
-                {
-                    DataSource = fileInfo.FilePath,
-                    Mode = openReadOnly ? SqliteOpenMode.ReadOnly : SqliteOpenMode.ReadWrite,
-                    Pooling = false,
-                    DefaultTimeout = clampedTimeout,
-                };
-                var connection = ProfileStore.CreateConnection(builder);
-                try
-                {
-                    await connection.OpenAsync(ct);
-                    var authCode = raw.sqlite3_set_authorizer(
-                        connection.Handle,
-                        static (_, action, arg, _, _, _) =>
-                            action is raw.SQLITE_ATTACH or raw.SQLITE_DETACH ||
-                            (action == raw.SQLITE_PRAGMA && arg?.ToLowerInvariant() is
-                                "writable_schema" or "temp_store_directory" or "data_store_directory")
-                                ? raw.SQLITE_DENY
-                                : raw.SQLITE_OK,
-                        null);
-                    if (authCode != raw.SQLITE_OK)
-                    {
-                        throw new DataStudioException(403, "sqlite_authorizer", "无法启用 SQLite 文件沙箱保护");
-                    }
-
-                    return new ManagedRelationalConnection(connection, null);
-                }
-                catch
-                {
-                    await connection.DisposeAsync();
-                    throw;
-                }
-            }
-            default:
-                throw new DataStudioException(400, "db_not_relational", "仅关系型数据库连接支持该操作");
-        }
-    }
+        CancellationToken ct) =>
+        RelationalConnectionPool.OpenRelationalConnectionAsync(settings, timeoutSeconds, forceReadOnly, ct);
 
     /// <summary>
     /// 开启一个新的有状态交互式写事务会话, 拒绝只读连接与临时 SQLite 文件

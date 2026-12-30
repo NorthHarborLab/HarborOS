@@ -288,22 +288,51 @@ public sealed partial class KernelSdkSocketHost
             return Results.Json(new HarborSdkSecretListResponse(rows), Sdk.HarborSdkSecretListResponse);
         }
 
-        var all = await secretVault.Database.QueryListAsync("""
-            SELECT secret_key,name,category,description,allowed_apps_csv,updated_at_ms
-            FROM secret_records WHERE owner_scope='service' ORDER BY updated_at_ms DESC,secret_key ASC
-            """, r => new
+        var activeCaller = supervisor.ResolveCaller(identity.AppId, ctx.Request.Headers);
+        var activePersonalScope = activeCaller is { AccountId: > 0 }
+            ? "account:" + activeCaller.AccountId.ToString(CultureInfo.InvariantCulture)
+            : null;
+        var enLocale = string.Equals(Core.KernelLocalizer.Locale(ctx), "en-US", StringComparison.Ordinal);
+
+        var all = await secretVault.Database.QueryListAsync(
+            activePersonalScope is not null
+                ? """
+                  SELECT owner_scope,secret_key,name,category,description,allowed_apps_csv,updated_at_ms
+                  FROM secret_records
+                  WHERE owner_scope='service' OR owner_scope=$personal
+                  ORDER BY updated_at_ms DESC,secret_key ASC
+                  """
+                : """
+                  SELECT owner_scope,secret_key,name,category,description,allowed_apps_csv,updated_at_ms
+                  FROM secret_records
+                  WHERE owner_scope='service'
+                  ORDER BY updated_at_ms DESC,secret_key ASC
+                  """,
+            r => new
             {
-                Key = r.GetString(0),
-                Name = r.GetString(1),
-                Category = r.GetString(2),
-                Desc = r.GetString(3),
-                Apps = r.GetString(4).Split(',', StringSplitOptions.RemoveEmptyEntries),
-                Updated = r.GetInt64(5),
-            }, cancellationToken: ctx.RequestAborted).ConfigureAwait(false);
+                Scope = r.GetString(0),
+                Key = r.GetString(1),
+                Name = r.GetString(2),
+                Category = r.GetString(3),
+                Desc = r.GetString(4),
+                Apps = r.GetString(5).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+                Updated = r.GetInt64(6),
+            },
+            activePersonalScope is not null ? p => p.AddWithValue("$personal", activePersonalScope) : null,
+            ctx.RequestAborted).ConfigureAwait(false);
 
         var visible = all
             .Where(row => row.Apps.Contains(identity.AppId, StringComparer.Ordinal) || row.Apps.Contains("*", StringComparer.Ordinal))
-            .Select(row => new HarborSdkSecretMetadata(row.Key, row.Name, row.Category, row.Desc, row.Updated))
+            .Select(row =>
+            {
+                var isPersonal = !string.Equals(row.Scope, "service", StringComparison.OrdinalIgnoreCase);
+                var secretRef = isPersonal ? $"personal:{row.Key}" : row.Key;
+                var baseName = string.IsNullOrWhiteSpace(row.Name) ? row.Key : row.Name;
+                var displayName = isPersonal
+                    ? (enLocale ? $"Personal · {baseName}" : $"个人 · {baseName}")
+                    : row.Name;
+                return new HarborSdkSecretMetadata(secretRef, displayName, row.Category, row.Desc, row.Updated);
+            })
             .ToArray();
         return Results.Json(new HarborSdkSecretListResponse(visible), Sdk.HarborSdkSecretListResponse);
     }

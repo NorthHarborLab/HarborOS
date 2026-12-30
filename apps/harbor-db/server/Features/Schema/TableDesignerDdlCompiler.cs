@@ -1058,6 +1058,11 @@ internal sealed class TableDesignerDdlCompiler(Studio studio, IHarborKernelSdkCl
                     _ => throw new DataStudioException(400, "db_partition_invalid", "PostgreSQL 分区策略仅支持 RANGE, LIST 或 HASH"),
                 };
                 var keyExpr = SchemaConnectionHelper.ValidateInlineExpression(pgPartKey, "分区键");
+                if (ast.Columns.Any(c => string.Equals(c.Name, keyExpr, StringComparison.Ordinal)))
+                {
+                    keyExpr = DataStudioDriverHelpers.QuoteDoubleQuote(keyExpr);
+                }
+
                 sb.Append(" PARTITION BY ").Append(strat).Append(" (").Append(keyExpr).Append(')');
             }
 
@@ -2221,9 +2226,8 @@ internal sealed class TableDesignerDdlCompiler(Studio studio, IHarborKernelSdkCl
         CancellationToken ct)
     {
         var currentDefs = new List<(string Name, string FullDefinition)>();
-        await using (var conn = SchemaConnectionHelper.CreateMySqlConnection(settings))
+        await using (var conn = await SchemaConnectionHelper.OpenMySqlConnectionAsync(settings, 30, ct))
         {
-            await conn.OpenAsync(ct);
             await using (var cmd = conn.CreateCommand())
             {
                 cmd.CommandText = """
@@ -2644,27 +2648,23 @@ internal sealed class TableDesignerDdlCompiler(Studio studio, IHarborKernelSdkCl
     {
         try
         {
-            await using (var source = SchemaConnectionHelper.CreatePostgresSource(settings))
+            await using (var conn = await SchemaConnectionHelper.OpenPostgresConnectionAsync(settings, 30, ct))
             {
-                await using (var conn = source.CreateConnection())
+                await using (var cmd = conn.CreateCommand())
                 {
-                    await conn.OpenAsync(ct);
-                    await using (var cmd = conn.CreateCommand())
-                    {
-                        cmd.CommandText = """
-                                          SELECT con.conname
-                                          FROM pg_catalog.pg_constraint con
-                                          JOIN pg_catalog.pg_class c ON c.oid = con.conrelid
-                                          JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-                                          WHERE n.nspname = @schema
-                                            AND c.relname = @table
-                                            AND con.contype = 'p'
-                                          LIMIT 1;
-                                          """;
-                        DataStudioDriverHelpers.AddParameter(cmd, "@schema", schema);
-                        DataStudioDriverHelpers.AddParameter(cmd, "@table", table);
-                        return await cmd.ExecuteScalarAsync(ct) as string;
-                    }
+                    cmd.CommandText = """
+                                      SELECT con.conname
+                                      FROM pg_catalog.pg_constraint con
+                                      JOIN pg_catalog.pg_class c ON c.oid = con.conrelid
+                                      JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+                                      WHERE n.nspname = @schema
+                                        AND c.relname = @table
+                                        AND con.contype = 'p'
+                                      LIMIT 1;
+                                      """;
+                    DataStudioDriverHelpers.AddParameter(cmd, "@schema", schema);
+                    DataStudioDriverHelpers.AddParameter(cmd, "@table", table);
+                    return await cmd.ExecuteScalarAsync(ct) as string;
                 }
             }
         }

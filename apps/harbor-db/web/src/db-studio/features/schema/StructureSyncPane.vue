@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ArrowLeftRight, Copy, Download, GitCompareArrows, Play } from "lucide-vue-next";
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import SqlMonacoEditor from "../../components/SqlMonacoEditor.vue";
 import { ENGINE_META } from "../../definitions/constants";
 import type { AdhocSqliteEntry } from "../../definitions/types";
@@ -41,6 +41,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   deployed: [];
+  "loading-change": [busy: boolean];
   notify: [message: string, kind?: "success" | "error" | "warning" | "info"];
 }>();
 
@@ -108,6 +109,16 @@ const options = reactive({
 
 const comparing = ref(false);
 const deploying = ref(false);
+
+watch(
+  () => comparing.value || deploying.value,
+  (busy) => emit("loading-change", busy),
+  { immediate: true },
+);
+
+onBeforeUnmount(() => {
+  emit("loading-change", false);
+});
 const compareResult = ref<StructureSyncCompareResult | null>(null);
 const selectedIds = reactive<Record<string, boolean>>({});
 const activeItemId = ref<string | null>(null);

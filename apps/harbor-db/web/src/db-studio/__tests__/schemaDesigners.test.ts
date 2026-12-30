@@ -1,6 +1,20 @@
+import { createSSRApp, h } from "vue";
+import { renderToString } from "vue/server-renderer";
 import { describe, expect, it, vi } from "vitest";
-import type { HarborDesktopClient } from "../api";
-import { locale } from "../locale";
+import { createDbStudioApi, type HarborDesktopClient } from "../api";
+import DbActivityRail from "../components/DbActivityRail.vue";
+import DbOpenTabsSidebarPane from "../components/DbOpenTabsSidebarPane.vue";
+import DbToolsSidebarPane from "../components/DbToolsSidebarPane.vue";
+import DbTopToolbar from "../components/DbTopToolbar.vue";
+import { ACTIVITY_RAIL_WIDTH } from "../definitions/constants";
+import type { ActiveDbTarget, RelationalWorkspaceTab } from "../definitions/types";
+import {
+  createEmptyConnectionDraft,
+  draftFromConnection,
+  isAutoManagedDbSecretKey,
+  validateAndBuildConnectionPayload,
+} from "../helpers/connectionForm";
+import { locale, t } from "../locale";
 import { createSchemaApi } from "../features/schema/schemaApi";
 import {
   buildExportFileName,
@@ -460,5 +474,332 @@ describe("schemaApi /v2 接口契约适配与 HTTP 428 透传", () => {
       status: 428,
       code: "db_write_confirmation_required",
     });
+  });
+
+  it("轻量级 /v2/catalog/autocomplete-columns 与 /v2/secrets 正确规范化列注释与个人/服务密钥", async () => {
+    const requestMock = vi.fn(async (req: { path: string; method?: string }) => {
+      if (req.path === "/v2/catalog/autocomplete-columns") {
+        return {
+          status: 200,
+          bodyText: JSON.stringify({
+            database: "harbor",
+            schema: "public",
+            columns: [
+              {
+                table: "Users",
+                column: "ParentId",
+                dataType: "bigint",
+                comment: "上级用户主键",
+                isPrimaryKey: false,
+              },
+              {
+                table: "Users",
+                column: "Id",
+                dataType: "bigint",
+                comment: "主键",
+                isPrimaryKey: true,
+              },
+            ],
+          }),
+        };
+      }
+      if (req.path === "/v2/secrets") {
+        return {
+          status: 200,
+          bodyText: JSON.stringify({
+            items: [
+              {
+                secretKey: "personal:pg-prod-pwd",
+                name: "个人 · 生产 PG 密码",
+                category: "database",
+                description: "",
+                updatedAtMs: 1700000000000,
+              },
+              {
+                secretKey: "svc-mysql-pwd",
+                name: "订单库服务密钥",
+                category: "database",
+                description: "",
+                updatedAtMs: 1700000000100,
+              },
+            ],
+          }),
+        };
+      }
+      return { status: 200, bodyText: "{}" };
+    });
+
+    const fakeClient = {
+      appBackend: { request: requestMock },
+      clipboard: { writeText: vi.fn() },
+      dialogs: { openFile: vi.fn(), pickSecret: vi.fn() },
+    } as unknown as HarborDesktopClient;
+
+    const schemaApi = createSchemaApi(fakeClient);
+    const dbApi = createDbStudioApi(fakeClient);
+
+    const ac = await schemaApi.fetchAutocompleteColumns({
+      connectionId: "c1",
+      database: "harbor",
+      schema: "public",
+    });
+    expect(ac.database).toBe("harbor");
+    expect(ac.schema).toBe("public");
+    expect(ac.columns).toHaveLength(2);
+    expect(ac.columns[0]).toEqual({
+      table: "Users",
+      column: "ParentId",
+      dataType: "bigint",
+      comment: "上级用户主键",
+      isPrimaryKey: false,
+    });
+    expect(ac.columns[1]?.isPrimaryKey).toBe(true);
+
+    const secrets = await dbApi.listSecrets();
+    expect(secrets).toHaveLength(2);
+    expect(secrets[0]?.scope).toBe("personal");
+    expect(secrets[0]?.secretKey).toBe("personal:pg-prod-pwd");
+    expect(secrets[1]?.scope).toBe("service");
+    expect(secrets[1]?.secretKey).toBe("svc-mysql-pwd");
+  });
+});
+
+describe("Harbor DB 2.1.0 双模式密码录入与 Harbor Code 分区工作台组件", () => {
+  it("支持直接输入密码托管入库、编辑留空保持原绑定密钥、以及引用 personal: 个人密钥", () => {
+    expect(ACTIVITY_RAIL_WIDTH).toBe(44);
+    expect(isAutoManagedDbSecretKey("harbor-db-0123456789abcdef0123456789abcdef")).toBe(true);
+    expect(isAutoManagedDbSecretKey("personal:my-pg")).toBe(false);
+
+    // 1. 新建连接直接输入密码 -> payload 携带 password
+    const directNew = {
+      ...createEmptyConnectionDraft("postgres"),
+      name: "直连密码库",
+      host: "10.0.0.12",
+      port: "5432",
+      database: "app",
+      username: "postgres",
+      passwordMode: "direct" as const,
+      password: "S3cret!Password",
+    };
+    const resDirect = validateAndBuildConnectionPayload(directNew);
+    expect(resDirect.ok).toBe(true);
+    if (resDirect.ok) {
+      expect(resDirect.payload.password).toBe("S3cret!Password");
+      expect(resDirect.payload.passwordSecretReference).toBeNull();
+    }
+
+    // 2. 编辑自动托管密钥的连接时，默认 direct 模式，留空保持原 passwordSecretReference 不变
+    const autoManagedConn = draftFromConnection({
+      id: "conn-1",
+      name: "托管连接",
+      engine: "postgres",
+      host: "127.0.0.1",
+      port: 5432,
+      database: "harbor",
+      username: "harbor",
+      passwordSecretReference: "harbor-db-0123456789abcdef0123456789abcdef",
+      sqliteFilePath: null,
+      redisDatabase: null,
+      sslMode: "prefer",
+      readOnly: false,
+      version: 1,
+      createdAt: "2026-12-29T00:00:00Z",
+      updatedAt: "2026-12-29T00:00:00Z",
+    });
+    expect(autoManagedConn.passwordMode).toBe("direct");
+    expect(autoManagedConn.password).toBe("");
+    const resKeep = validateAndBuildConnectionPayload(autoManagedConn);
+    expect(resKeep.ok).toBe(true);
+    if (resKeep.ok) {
+      expect(resKeep.payload.password).toBeUndefined();
+      expect(resKeep.payload.passwordSecretReference).toBe(
+        "harbor-db-0123456789abcdef0123456789abcdef",
+      );
+    }
+
+    // 3. 编辑引用个人密钥的连接时，自动识别为 secret 模式并保留 personal:xxx 引用
+    const personalSecretConn = draftFromConnection({
+      id: "conn-2",
+      name: "个人密钥连接",
+      engine: "mysql",
+      host: "127.0.0.1",
+      port: 3306,
+      database: "orders",
+      username: "root",
+      passwordSecretReference: "personal:mysql-root",
+      sqliteFilePath: null,
+      redisDatabase: null,
+      sslMode: "prefer",
+      readOnly: true,
+      version: 3,
+      createdAt: "2026-12-29T00:00:00Z",
+      updatedAt: "2026-12-29T00:00:00Z",
+    });
+    expect(personalSecretConn.passwordMode).toBe("secret");
+    const resPersonal = validateAndBuildConnectionPayload({
+      ...personalSecretConn,
+      password: "ignored-in-secret-mode",
+    });
+    expect(resPersonal.ok).toBe(true);
+    if (resPersonal.ok) {
+      expect(resPersonal.payload.password).toBeUndefined();
+      expect(resPersonal.payload.passwordSecretReference).toBe("personal:mysql-root");
+    }
+
+    // 4. 非法控制字符密钥引用拦截
+    expect(
+      validateAndBuildConnectionPayload({
+        ...personalSecretConn,
+        passwordSecretReference: "personal:bad\nkey",
+      }).ok,
+    ).toBe(false);
+  });
+
+  it("极简顶栏仅保留 4 项高频操作与面包屑，44px 活动栏与工具箱/已打开标签侧栏职责清晰", async () => {
+    const pgTarget: ActiveDbTarget = {
+      kind: "connection",
+      key: "conn:c1",
+      connectionId: "c1",
+      name: "核心生产 PG",
+      engine: "postgres",
+      readOnly: true,
+      connection: {
+        id: "c1",
+        name: "核心生产 PG",
+        engine: "postgres",
+        host: "10.0.0.1",
+        port: 5432,
+        database: "harbor_prod",
+        username: "readonly",
+        passwordSecretReference: "personal:pg-prod",
+        sqliteFilePath: null,
+        redisDatabase: null,
+        sslMode: "require",
+        readOnly: true,
+        version: 1,
+        createdAt: "2026-12-29T00:00:00Z",
+        updatedAt: "2026-12-29T00:00:00Z",
+        envColor: "prod",
+      },
+    };
+
+    const toolbarHtml = await renderToString(
+      createSSRApp({
+        render: () =>
+          h(DbTopToolbar, {
+            activeTarget: pgTarget,
+            activeDatabase: "harbor_prod",
+            activeSchema: "billing",
+            canQuery: true,
+            canWrite: true,
+            canManage: true,
+            refreshBusy: false,
+            redisTabMode: "keys",
+          }),
+      }),
+    );
+
+    // 顶栏包含连接/库/模式面包屑与环境胶囊，且仅保留 4 个高频动作按钮
+    expect(toolbarHtml).toContain("核心生产 PG");
+    expect(toolbarHtml).toContain("harbor_prod");
+    expect(toolbarHtml).toContain("billing");
+    expect(toolbarHtml).toContain("btn-new-connection");
+    expect(toolbarHtml).toContain("btn-open-sqlite");
+    expect(toolbarHtml).toContain("btn-new-sql-tab");
+    expect(toolbarHtml).toContain("btn-refresh-all");
+    // 原先堆砌在顶栏的低频按钮已彻底迁出
+    expect(toolbarHtml).not.toContain("btn-open-import-export");
+    expect(toolbarHtml).not.toContain("btn-open-structure-sync");
+    expect(toolbarHtml).not.toContain("btn-open-data-sync");
+    expect(toolbarHtml).not.toContain("btn-open-user-manager");
+    expect(toolbarHtml).not.toContain("btn-open-server-monitor");
+    expect(toolbarHtml).not.toContain("btn-new-table-tab");
+
+    // 44px 活动栏渲染 4 个标准分区并反映激活与角标状态
+    const railHtml = await renderToString(
+      createSSRApp({
+        render: () =>
+          h(DbActivityRail, {
+            activeActivity: "tools",
+            sidebarCollapsed: false,
+            openTabsCount: 3,
+            dirtyTabsCount: 1,
+          }),
+      }),
+    );
+    expect(railHtml).toContain("rail-activity-explorer");
+    expect(railHtml).toContain("rail-activity-queries");
+    expect(railHtml).toContain("rail-activity-tools");
+    expect(railHtml).toContain("rail-activity-tabs");
+    expect(railHtml).toContain('data-dirty="true"');
+
+    // 工具箱侧栏分组收纳全部 9 项高阶功能
+    const toolsHtml = await renderToString(
+      createSSRApp({
+        render: () =>
+          h(DbToolsSidebarPane, {
+            activeTarget: pgTarget,
+            hasRelationalTarget: true,
+            canWrite: true,
+          }),
+      }),
+    );
+    for (const toolTestId of [
+      "tool-structure-sync",
+      "tool-data-sync",
+      "tool-import-wizard",
+      "tool-export-wizard",
+      "tool-run-sql-file",
+      "tool-new-table",
+      "tool-er-diagram",
+      "tool-user-manager",
+      "tool-server-monitor",
+    ]) {
+      expect(toolsHtml).toContain(toolTestId);
+    }
+
+    // 已打开标签侧栏展示加载旋转态与脏数据标记
+    const sampleTabs: RelationalWorkspaceTab[] = [
+      {
+        id: "tab_1",
+        kind: "browse",
+        title: "orders",
+        targetKey: "conn:c1",
+        targetLabel: "核心生产 PG",
+        engine: "postgres",
+        target: { connectionId: "c1" },
+        readOnlyTarget: false,
+        database: "harbor_prod",
+        schema: "billing",
+        table: "orders",
+      },
+    ];
+    const openTabsHtml = await renderToString(
+      createSSRApp({
+        render: () =>
+          h(DbOpenTabsSidebarPane, {
+            tabs: sampleTabs,
+            activeTabId: "tab_1",
+            busyTabIds: { tab_1: true },
+            dirtyTabIds: { tab_1: true },
+          }),
+      }),
+    );
+    expect(openTabsHtml).toContain("db-spin");
+    expect(openTabsHtml).toContain("未保存");
+    expect(openTabsHtml).toContain("btn-close-clean-tabs");
+
+    // 2.1.0 新增英文词条通过全局 t() 完整可达
+    const prev = locale.value;
+    try {
+      locale.value = "en-US";
+      expect(t("查询与历史")).toBe("Queries & History");
+      expect(t("同步与工具箱")).toBe("Tools & Sync");
+      expect(t("已打开标签")).toBe("Open Tabs");
+      expect(t("密码认证方式")).toBe("Password authentication");
+      expect(t("正在加载表结构…")).toBe("Loading table structure…");
+    } finally {
+      locale.value = prev;
+    }
   });
 });

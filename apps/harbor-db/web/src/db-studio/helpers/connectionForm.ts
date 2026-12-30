@@ -2,6 +2,7 @@ import { t } from "../locale";
 import { ENGINE_META } from "../definitions/constants";
 import type {
   ConnectionFormDraft,
+  ConnectionPasswordMode,
   DbEnvColor,
   DesktopDbConnection,
   DesktopDbConnectionInput,
@@ -14,6 +15,11 @@ export function normalizeConnectionEnvColor(raw?: string | null): DbEnvColor {
     return clean;
   }
   return "none";
+}
+
+export function isAutoManagedDbSecretKey(secretKey?: string | null): boolean {
+  const clean = (secretKey ?? "").trim();
+  return /^harbor-db-[0-9a-f]{32}$/i.test(clean);
 }
 
 export function createEmptyConnectionDraft(
@@ -29,6 +35,8 @@ export function createEmptyConnectionDraft(
     port: meta.defaultPort !== null ? String(meta.defaultPort) : "",
     database: "",
     username: "",
+    passwordMode: "direct",
+    password: "",
     passwordSecretReference: "",
     sqliteFilePath: "",
     redisDatabase: "0",
@@ -38,6 +46,9 @@ export function createEmptyConnectionDraft(
 }
 
 export function draftFromConnection(conn: DesktopDbConnection): ConnectionFormDraft {
+  const existingRef = conn.passwordSecretReference ?? "";
+  const isExplicitVaultRef =
+    existingRef.trim().length > 0 && !isAutoManagedDbSecretKey(existingRef);
   return {
     id: conn.id,
     version: conn.version,
@@ -49,7 +60,9 @@ export function draftFromConnection(conn: DesktopDbConnection): ConnectionFormDr
     port: conn.port !== null ? String(conn.port) : "",
     database: conn.database ?? "",
     username: conn.username ?? "",
-    passwordSecretReference: conn.passwordSecretReference ?? "",
+    passwordMode: isExplicitVaultRef ? "secret" : "direct",
+    password: "",
+    passwordSecretReference: existingRef,
     sqliteFilePath: conn.sqliteFilePath ?? "",
     redisDatabase: conn.redisDatabase !== null ? String(conn.redisDatabase) : "0",
     sslMode: conn.sslMode ?? "prefer",
@@ -61,8 +74,8 @@ export function draftFromConnection(conn: DesktopDbConnection): ConnectionFormDr
  * Counts visible form fields for a selected engine so `FormModal` switches to
  * a 2-column grid whenever visible items > 6 on desktop (> 720px).
  * - sqlite: name, engine, groupName, envColor, sqliteFilePath, readOnly = 6 fields (1 column)
- * - postgres / mysql: name, engine, groupName, envColor, host, port, database, username, passwordSecretReference, sslMode, readOnly = 11 fields (> 6 -> 2 columns)
- * - redis: name, engine, groupName, envColor, host, port, redisDatabase, username, passwordSecretReference, sslMode, readOnly = 11 fields (> 6 -> 2 columns)
+ * - postgres / mysql: name, engine, groupName, envColor, host, port, database, username, password/secret, sslMode, readOnly = 11 fields (> 6 -> 2 columns)
+ * - redis: name, engine, groupName, envColor, host, port, redisDatabase, username, password/secret, sslMode, readOnly = 11 fields (> 6 -> 2 columns)
  */
 export function countVisibleConnectionFormFields(engine: DesktopDbEngine): number {
   if (engine === "sqlite") {
@@ -151,25 +164,45 @@ export function validateAndBuildConnectionPayload(draft: ConnectionFormDraft):
 
   const database = draft.engine === "redis" ? null : draft.database.trim() || null;
   const username = draft.username.trim() || null;
-  const passwordSecretReference = draft.passwordSecretReference.trim() || null;
   const sslMode = draft.sslMode.trim() || "prefer";
+
+  const passwordMode: ConnectionPasswordMode = draft.passwordMode ?? "direct";
+  const directPassword = draft.password ?? "";
+  const cleanSecretRef = draft.passwordSecretReference.trim();
+
+  if (
+    cleanSecretRef &&
+    (cleanSecretRef.length > 512 ||
+      cleanSecretRef === "." ||
+      cleanSecretRef === ".." ||
+      /[\0\r\n]/.test(cleanSecretRef))
+  ) {
+    return { ok: false, error: t("密钥引用格式无效") };
+  }
+
+  const passwordSecretReference = cleanSecretRef || null;
+  const payload: DesktopDbConnectionInput = {
+    name,
+    engine: draft.engine,
+    host,
+    port,
+    database,
+    username,
+    passwordSecretReference,
+    sqliteFilePath: null,
+    redisDatabase,
+    sslMode,
+    readOnly: draft.readOnly,
+    groupName,
+    envColor,
+  };
+
+  if (passwordMode === "direct" && directPassword.length > 0) {
+    payload.password = directPassword;
+  }
 
   return {
     ok: true,
-    payload: {
-      name,
-      engine: draft.engine,
-      host,
-      port,
-      database,
-      username,
-      passwordSecretReference,
-      sqliteFilePath: null,
-      redisDatabase,
-      sslMode,
-      readOnly: draft.readOnly,
-      groupName,
-      envColor,
-    },
+    payload,
   };
 }

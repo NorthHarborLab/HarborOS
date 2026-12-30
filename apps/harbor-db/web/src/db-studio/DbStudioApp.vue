@@ -13,7 +13,10 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from "v
 import { createDbStudioApi } from "./api";
 import AdhocSqliteModal from "./components/AdhocSqliteModal.vue";
 import ConnectionFormModal from "./components/ConnectionFormModal.vue";
-import DbCollapsedRail from "./components/DbCollapsedRail.vue";
+import DbActivityRail from "./components/DbActivityRail.vue";
+import DbOpenTabsSidebarPane from "./components/DbOpenTabsSidebarPane.vue";
+import DbQueriesSidebarPane from "./components/DbQueriesSidebarPane.vue";
+import DbToolsSidebarPane from "./components/DbToolsSidebarPane.vue";
 import DbTopToolbar from "./components/DbTopToolbar.vue";
 import DeleteConnectionModal from "./components/DeleteConnectionModal.vue";
 import RedisWorkspace from "./components/RedisWorkspace.vue";
@@ -26,6 +29,7 @@ import {
   ENV_COLOR_OPTIONS,
   MAX_SIDEBAR_WIDTH,
   MIN_SIDEBAR_WIDTH,
+  SIDEBAR_ACTIVITY_STORAGE_KEY,
   SIDEBAR_COLLAPSED_STORAGE_KEY,
   SIDEBAR_WIDTH_STORAGE_KEY,
 } from "./definitions/constants";
@@ -33,6 +37,7 @@ import type {
   ActiveDbTarget,
   AdhocSqliteEntry,
   ConnectionFormDraft,
+  DbSidebarActivityId,
   DesktopDbCellValue,
   DesktopDbConnection,
   DesktopDbConnectionInput,
@@ -44,14 +49,15 @@ import type {
   SqlQueryTab,
   TableBrowseTab,
   TableDesignerTab,
-  TargetObjectTreeState,
   UserPrivilegeDesignerTab,
   WriteConfirmationRequest,
 } from "./definitions/types";
 import {
   createDataWorkbenchApi,
   type ForeignKeyDrilldownEvent,
+  type QueryHistoryItem,
   type RichTableColumnMeta,
+  type SavedQueryItem,
   type SqlCatalogSchemaContext,
   type SqlCatalogTableItem,
 } from "./features/data";
@@ -60,6 +66,7 @@ import {
   ImportExportWizardModal,
   NavicatObjectTree,
   toRelationalEngine,
+  type CatalogHydratedEvent,
   type ExportFormat,
   type NavicatTreeActionEvent,
   type RelationalDbEngine,
@@ -102,15 +109,19 @@ const connections = ref<DesktopDbConnection[]>([]);
 const adhocFiles = ref<AdhocSqliteEntry[]>([]);
 const activeTargetKey = ref<string | null>(null);
 
-const objectTrees = reactive<Record<string, TargetObjectTreeState>>({});
 const testResults = reactive<Record<string, DesktopDbConnectionTestResult>>({});
 const testingIds = reactive<Record<string, boolean>>({});
 const availableDatabasesByTarget = reactive<Record<string, string[]>>({});
 const availableSchemasByTarget = reactive<Record<string, string[]>>({});
 const schemaContextByTarget = reactive<Record<string, SqlCatalogSchemaContext>>({});
 
+const autocompleteColumnsCache = new Map<string, Record<string, RichTableColumnMeta[]>>();
+const autocompleteInFlight = new Map<string, Promise<void>>();
+
 const tabs = ref<RelationalWorkspaceTab[]>([]);
 const activeTabId = ref<string | null>(null);
+const busyTabIds = reactive<Record<string, boolean>>({});
+const dirtyTabIds = reactive<Record<string, boolean>>({});
 let tabSeq = 0;
 
 const redisTabMode = ref<RedisWorkspaceTabMode>("keys");
@@ -122,7 +133,11 @@ const sidebarRef = ref<{
   setTargetExpanded: (key: string, value: boolean) => void;
   reloadHierarchy: (targetKey?: string) => Promise<void>;
 }>();
+const queriesSidebarRef = ref<{
+  reload: () => Promise<void>;
+}>();
 
+const activeSidebarActivity = ref<DbSidebarActivityId>("explorer");
 const sidebarCollapsed = ref(false);
 let manualCollapseOverride: boolean | undefined;
 const sidebarWidth = ref(DEFAULT_SIDEBAR_WIDTH);
@@ -191,6 +206,59 @@ const activeTarget = computed<ActiveDbTarget | null>(() => {
   const key = activeTargetKey.value;
   if (!key) return null;
   return resolveTargetByKey(key);
+});
+
+const activeTab = computed<RelationalWorkspaceTab | null>(
+  () => tabs.value.find((tab) => tab.id === activeTabId.value) ?? tabs.value[0] ?? null,
+);
+
+const dirtyTabsCount = computed<number>(
+  () => Object.keys(dirtyTabIds).filter((id) => dirtyTabIds[id]).length,
+);
+
+const toolbarActiveDatabase = computed<string | null>(() => {
+  const target = activeTarget.value;
+  if (!target || target.engine === "redis") return null;
+  const tab = activeTab.value;
+  if (tab && tab.targetKey === target.key) {
+    if (tab.kind === "sql" || tab.kind === "browse") {
+      if (tab.database) return tab.database;
+    } else if (
+      tab.kind === "table-designer" ||
+      tab.kind === "view-designer" ||
+      tab.kind === "routine-designer" ||
+      tab.kind === "user-designer" ||
+      tab.kind === "er-diagram" ||
+      tab.kind === "server-monitor"
+    ) {
+      if (tab.target.database) return tab.target.database;
+    }
+  }
+  return (
+    schemaContextByTarget[target.key]?.activeDatabase ??
+    (target.kind === "connection" ? target.connection.database : "main") ??
+    null
+  );
+});
+
+const toolbarActiveSchema = computed<string | null>(() => {
+  const target = activeTarget.value;
+  if (!target || target.engine !== "postgres") return null;
+  const tab = activeTab.value;
+  if (tab && tab.targetKey === target.key) {
+    if (tab.kind === "sql" || tab.kind === "browse" || tab.kind === "structure") {
+      if (tab.schema) return tab.schema;
+    } else if (
+      tab.kind === "table-designer" ||
+      tab.kind === "view-designer" ||
+      tab.kind === "routine-designer" ||
+      tab.kind === "user-designer" ||
+      tab.kind === "er-diagram"
+    ) {
+      if (tab.target.schema) return tab.target.schema;
+    }
+  }
+  return schemaContextByTarget[target.key]?.activeSchema ?? "public";
 });
 
 const hasRelationalTarget = computed<boolean>(
@@ -301,11 +369,29 @@ function setSidebarCollapsed(next: boolean, manual = true): void {
   }
 }
 
+function handleToggleActivity(activity: DbSidebarActivityId): void {
+  if (!sidebarCollapsed.value && activeSidebarActivity.value === activity) {
+    setSidebarCollapsed(true, true);
+    return;
+  }
+  activeSidebarActivity.value = activity;
+  setSidebarCollapsed(false, true);
+  void client.storage
+    .set(SIDEBAR_ACTIVITY_STORAGE_KEY, activity, { ttlMs: null })
+    .catch(() => undefined);
+  if (activity === "queries") {
+    void nextTick(() => {
+      void queriesSidebarRef.value?.reload();
+    });
+  }
+}
+
 async function hydrateSidebarState(): Promise<void> {
   try {
-    const [widthEntry, collapsedEntry] = await Promise.all([
+    const [widthEntry, collapsedEntry, activityEntry] = await Promise.all([
       client.storage.get<string | number>(SIDEBAR_WIDTH_STORAGE_KEY),
       client.storage.get<string>(SIDEBAR_COLLAPSED_STORAGE_KEY),
+      client.storage.get<string>(SIDEBAR_ACTIVITY_STORAGE_KEY),
     ]);
     const val = Number(widthEntry?.value);
     if (Number.isFinite(val) && val >= MIN_SIDEBAR_WIDTH && val <= MAX_SIDEBAR_WIDTH) {
@@ -314,6 +400,15 @@ async function hydrateSidebarState(): Promise<void> {
     if (collapsedEntry?.value === "1" || collapsedEntry?.value === "0") {
       manualCollapseOverride = collapsedEntry.value === "1";
       sidebarCollapsed.value = manualCollapseOverride;
+    }
+    const savedAct = activityEntry?.value;
+    if (
+      savedAct === "explorer" ||
+      savedAct === "queries" ||
+      savedAct === "tools" ||
+      savedAct === "tabs"
+    ) {
+      activeSidebarActivity.value = savedAct;
     }
   } catch {
     // Keep defaults when host storage is unavailable.
@@ -362,134 +457,222 @@ function endSidebarResize(event: PointerEvent): void {
     .catch(() => undefined);
 }
 
-async function hydrateSqlCatalogContext(
+function autocompleteCacheKey(
+  targetKey: string,
+  database?: string | null,
+  schema?: string | null,
+): string {
+  return `${targetKey}::${database ?? ""}::${schema ?? ""}`;
+}
+
+function invalidateAutocompleteCache(targetKey: string): void {
+  const prefix = `${targetKey}::`;
+  for (const key of Array.from(autocompleteColumnsCache.keys())) {
+    if (key.startsWith(prefix)) {
+      autocompleteColumnsCache.delete(key);
+    }
+  }
+}
+
+function mergeColumnsIntoSchemaContext(
+  targetKey: string,
+  engine: RelationalDbEngine,
+  activeDatabase: string | null,
+  activeSchema: string | null,
+  columnsByTable: Record<string, RichTableColumnMeta[]>,
+): void {
+  const existing = schemaContextByTarget[targetKey];
+  const existingTables = existing?.tables ?? [];
+  const tableMap = new Map<string, SqlCatalogTableItem>();
+
+  for (const tbl of existingTables) {
+    const tblSchema = tbl.schema ?? activeSchema;
+    const cols =
+      (tblSchema ? columnsByTable[`${tblSchema}.${tbl.name}`] : undefined) ??
+      columnsByTable[tbl.name] ??
+      tbl.columns;
+    tableMap.set(tbl.name, {
+      ...tbl,
+      ...(cols ? { columns: cols } : {}),
+    });
+  }
+
+  for (const [key, cols] of Object.entries(columnsByTable)) {
+    if (key.includes(".")) continue;
+    if (!tableMap.has(key)) {
+      tableMap.set(key, {
+        name: key,
+        schema: activeSchema,
+        kind: "table",
+        columns: cols,
+      });
+    }
+  }
+
+  schemaContextByTarget[targetKey] = {
+    engine,
+    activeDatabase: activeDatabase ?? existing?.activeDatabase ?? null,
+    activeSchema: activeSchema ?? existing?.activeSchema ?? null,
+    schemas: existing?.schemas ?? availableSchemasByTarget[targetKey] ?? [],
+    tables: Array.from(tableMap.values()),
+    columnsByTable: {
+      ...(existing?.columnsByTable ?? {}),
+      ...columnsByTable,
+    },
+    functions: existing?.functions ?? [],
+  };
+}
+
+function handleCatalogHydrated(ev: CatalogHydratedEvent): void {
+  if (ev.databases.length > 0) {
+    availableDatabasesByTarget[ev.targetKey] = ev.databases;
+  }
+  if (ev.schemas.length > 0) {
+    availableSchemasByTarget[ev.targetKey] = ev.schemas;
+  }
+
+  const existing = schemaContextByTarget[ev.targetKey];
+  const columnsByTable: Record<string, readonly RichTableColumnMeta[]> = {
+    ...(existing?.columnsByTable ?? {}),
+  };
+
+  if (!ev.items) {
+    schemaContextByTarget[ev.targetKey] = {
+      engine: ev.engine,
+      activeDatabase: ev.activeDatabase ?? existing?.activeDatabase ?? null,
+      activeSchema: ev.activeSchema ?? existing?.activeSchema ?? null,
+      schemas: ev.schemas.length > 0 ? ev.schemas : (existing?.schemas ?? []),
+      tables: existing?.tables ?? [],
+      columnsByTable,
+      functions: existing?.functions ?? [],
+    };
+    return;
+  }
+
+  const tables: SqlCatalogTableItem[] = ev.items
+    .filter(
+      (item) => item.kind === "table" || item.kind === "view" || item.kind === "materializedView",
+    )
+    .map((item) => {
+      const itemSchema = item.schema ?? ev.activeSchema;
+      const itemCols =
+        (itemSchema ? columnsByTable[`${itemSchema}.${item.name}`] : undefined) ??
+        columnsByTable[item.name];
+      return {
+        name: item.name,
+        schema: itemSchema,
+        kind:
+          item.kind === "materializedView"
+            ? "materializedView"
+            : item.kind === "view"
+              ? "view"
+              : "table",
+        comment: item.comment,
+        estimatedRows: item.estimatedRows,
+        ...(itemCols ? { columns: itemCols } : {}),
+      };
+    });
+
+  const functions = ev.items
+    .filter((item) => item.kind === "function" || item.kind === "procedure")
+    .map((item) => ({
+      name: item.name,
+      schema: item.schema ?? ev.activeSchema,
+      signature: item.argumentSignature,
+      returnType: item.returnType,
+      comment: item.comment,
+    }));
+
+  schemaContextByTarget[ev.targetKey] = {
+    engine: ev.engine,
+    activeDatabase: ev.activeDatabase,
+    activeSchema: ev.activeSchema,
+    schemas: ev.schemas.length > 0 ? ev.schemas : (existing?.schemas ?? []),
+    tables,
+    columnsByTable,
+    functions,
+  };
+}
+
+/**
+ * Lazily fetches lightweight column & comment metadata via `POST /v2/catalog/autocomplete-columns`
+ * strictly when opening or switching context in a SQL query tab (with memory cache & deduplication).
+ */
+async function ensureAutocompleteColumnsLoaded(
   target: ActiveDbTarget,
   preferredDb?: string | null,
   preferredSchema?: string | null,
+  force = false,
 ): Promise<void> {
   if (!ENGINE_META[target.engine].isRelational) return;
   const relEngine = toRelationalEngine(target.engine);
-  try {
-    const hierarchy = await schemaApi.fetchCatalogHierarchy(
-      toSchemaTarget(target, preferredDb, preferredSchema),
-      relEngine,
-    );
-    const dbNames = hierarchy.databases.map((d) => d.name);
-    availableDatabasesByTarget[target.key] = dbNames;
-    const activeDb =
-      preferredDb ||
-      hierarchy.currentDatabase ||
-      hierarchy.databases.find((d) => d.isCurrent)?.name ||
-      dbNames[0] ||
-      (relEngine === "sqlite" ? "main" : null);
-    const dbNode = hierarchy.databases.find((d) => d.name === activeDb) ?? hierarchy.databases[0];
-    const schemaNames =
-      relEngine === "postgres"
-        ? (dbNode?.schemas.map((s) => s.name) ?? ["public"])
-        : relEngine === "sqlite"
-          ? ["main"]
-          : dbNames;
-    availableSchemasByTarget[target.key] = schemaNames;
+  const schemaRef = toSchemaTarget(target, preferredDb, preferredSchema);
+  const cKey = autocompleteCacheKey(target.key, schemaRef.database, schemaRef.schema);
 
-    const activeSchema =
-      preferredSchema ||
-      hierarchy.currentSchema ||
-      (relEngine === "postgres" ? "public" : relEngine === "sqlite" ? "main" : activeDb);
-    const [objectsOutcome, erOutcome] = await Promise.allSettled([
-      schemaApi.listCatalogObjects(toSchemaTarget(target, activeDb, activeSchema)),
-      schemaApi.fetchErDiagram(toSchemaTarget(target, activeDb, activeSchema)),
-    ]);
+  if (!force) {
+    const cached = autocompleteColumnsCache.get(cKey);
+    if (cached) {
+      mergeColumnsIntoSchemaContext(
+        target.key,
+        relEngine,
+        schemaRef.database ?? null,
+        schemaRef.schema ?? null,
+        cached,
+      );
+      return;
+    }
+    const pending = autocompleteInFlight.get(cKey);
+    if (pending) {
+      await pending;
+      return;
+    }
+  }
 
-    const columnsByTable: Record<string, RichTableColumnMeta[]> = {};
-    if (erOutcome.status === "fulfilled") {
-      const erData = erOutcome.value;
-      const fkBySource = new Map<
-        string,
-        { targetSchema: string | null; targetTable: string; targetColumn: string | null }
-      >();
-      for (const rel of erData.relations) {
-        const srcSchema = (rel.sourceSchema ?? activeSchema ?? "").toLowerCase();
-        const srcTbl = rel.sourceTable.toLowerCase();
-        rel.sourceColumns.forEach((srcCol, colIdx) => {
-          fkBySource.set(`${srcSchema}.${srcTbl}.${srcCol.toLowerCase()}`, {
-            targetSchema: rel.targetSchema ?? null,
-            targetTable: rel.targetTable,
-            targetColumn: rel.targetColumns[colIdx] ?? rel.targetColumns[0] ?? null,
-          });
-        });
-      }
-
-      for (const erTbl of erData.tables) {
-        const tblSchema = erTbl.schema ?? activeSchema ?? null;
-        const schemaLower = (tblSchema ?? "").toLowerCase();
-        const tblLower = erTbl.name.toLowerCase();
-        const richCols: RichTableColumnMeta[] = erTbl.columns.map((col) => {
-          const fk = fkBySource.get(`${schemaLower}.${tblLower}.${col.name.toLowerCase()}`);
-          return {
-            name: col.name,
-            dataType: col.dataType,
-            comment: col.comment ?? null,
-            isPrimaryKey: col.isPrimaryKey,
-            isForeignKey: col.isForeignKey || Boolean(fk),
-            fkTargetSchema: fk?.targetSchema ?? null,
-            fkTargetTable: fk?.targetTable ?? null,
-            fkTargetColumn: fk?.targetColumn ?? null,
-            nullable: col.nullable,
-          };
-        });
-        columnsByTable[erTbl.name] = richCols;
-        if (tblSchema) {
-          columnsByTable[`${tblSchema}.${erTbl.name}`] = richCols;
+  const task = (async () => {
+    try {
+      const res = await schemaApi.fetchAutocompleteColumns(schemaRef);
+      const effectiveSchema = res.schema ?? schemaRef.schema ?? null;
+      const columnsByTable: Record<string, RichTableColumnMeta[]> = {};
+      for (const col of res.columns) {
+        const meta: RichTableColumnMeta = {
+          name: col.column,
+          dataType: col.dataType,
+          comment: col.comment ?? null,
+          isPrimaryKey: col.isPrimaryKey,
+        };
+        const list = columnsByTable[col.table];
+        if (list) {
+          list.push(meta);
+        } else {
+          columnsByTable[col.table] = [meta];
+        }
+        if (effectiveSchema) {
+          const qualified = `${effectiveSchema}.${col.table}`;
+          const qList = columnsByTable[qualified];
+          if (qList) {
+            qList.push(meta);
+          } else {
+            columnsByTable[qualified] = [meta];
+          }
         }
       }
+      autocompleteColumnsCache.set(cKey, columnsByTable);
+      mergeColumnsIntoSchemaContext(
+        target.key,
+        relEngine,
+        res.database ?? schemaRef.database ?? null,
+        effectiveSchema,
+        columnsByTable,
+      );
+    } catch {
+      // Autocomplete enrichment is non-blocking for typing SQL.
+    } finally {
+      autocompleteInFlight.delete(cKey);
     }
+  })();
 
-    const objectsItems = objectsOutcome.status === "fulfilled" ? objectsOutcome.value.items : [];
-    const tables: SqlCatalogTableItem[] = objectsItems
-      .filter(
-        (item) => item.kind === "table" || item.kind === "view" || item.kind === "materializedView",
-      )
-      .map((item) => {
-        const itemSchema = item.schema ?? activeSchema;
-        const itemCols =
-          (itemSchema ? columnsByTable[`${itemSchema}.${item.name}`] : undefined) ??
-          columnsByTable[item.name];
-        return {
-          name: item.name,
-          schema: itemSchema,
-          kind:
-            item.kind === "materializedView"
-              ? "materializedView"
-              : item.kind === "view"
-                ? "view"
-                : "table",
-          comment: item.comment,
-          estimatedRows: item.estimatedRows,
-          ...(itemCols ? { columns: itemCols } : {}),
-        };
-      });
-    const functions = objectsItems
-      .filter((item) => item.kind === "function" || item.kind === "procedure")
-      .map((item) => ({
-        name: item.name,
-        schema: item.schema ?? activeSchema,
-        signature: item.argumentSignature,
-        returnType: item.returnType,
-        comment: item.comment,
-      }));
-
-    schemaContextByTarget[target.key] = {
-      engine: target.engine,
-      activeDatabase: activeDb,
-      activeSchema,
-      schemas: schemaNames,
-      tables,
-      columnsByTable,
-      functions,
-    };
-  } catch {
-    // Non-blocking enrichment for SQL IntelliSense & wizard table dropdowns.
-  }
+  autocompleteInFlight.set(cKey, task);
+  await task;
 }
 
 async function loadConnections(): Promise<void> {
@@ -502,40 +685,6 @@ async function loadConnections(): Promise<void> {
   }
 }
 
-async function loadObjectTree(target: ActiveDbTarget, force = false): Promise<void> {
-  if (!ENGINE_META[target.engine].isRelational) return;
-  const existing = objectTrees[target.key];
-  if (existing?.loading) return;
-  if (existing?.loaded && !force) return;
-
-  objectTrees[target.key] = {
-    loading: true,
-    loaded: existing?.loaded ?? false,
-    failed: false,
-    schemas: existing?.schemas ?? [],
-    items: existing?.items ?? [],
-  };
-
-  try {
-    const res = await api.listObjects(toDbTarget(target));
-    objectTrees[target.key] = {
-      loading: false,
-      loaded: true,
-      failed: false,
-      schemas: res.schemas,
-      items: res.items,
-    };
-  } catch {
-    objectTrees[target.key] = {
-      loading: false,
-      loaded: false,
-      failed: true,
-      schemas: [],
-      items: [],
-    };
-  }
-}
-
 function selectConnection(conn: DesktopDbConnection): void {
   const key = `conn:${conn.id}`;
   activeTargetKey.value = key;
@@ -543,19 +692,6 @@ function selectConnection(conn: DesktopDbConnection): void {
     sidebarRef.value?.setTargetExpanded(key, true);
   });
   openPendingScript();
-  if (ENGINE_META[conn.engine].isRelational) {
-    const target: ActiveDbTarget = {
-      kind: "connection",
-      key,
-      connectionId: conn.id,
-      name: conn.name,
-      engine: conn.engine,
-      readOnly: conn.readOnly,
-      connection: conn,
-    };
-    void loadObjectTree(target, false);
-    void hydrateSqlCatalogContext(target);
-  }
 }
 
 function selectAdhoc(entry: AdhocSqliteEntry): void {
@@ -564,19 +700,6 @@ function selectAdhoc(entry: AdhocSqliteEntry): void {
     sidebarRef.value?.setTargetExpanded(entry.key, true);
   });
   openPendingScript();
-  const target: ActiveDbTarget = {
-    kind: "adhoc-sqlite",
-    key: entry.key,
-    filePath: entry.filePath,
-    fileName: entry.fileName,
-    sizeBytes: entry.sizeBytes,
-    writableByProcess: entry.writableByProcess,
-    existingConnectionId: entry.existingConnectionId,
-    engine: "sqlite",
-    readOnly: true,
-  };
-  void loadObjectTree(target, false);
-  void hydrateSqlCatalogContext(target);
 }
 
 async function inspectAndMountSqliteFile(filePath: string): Promise<void> {
@@ -599,23 +722,29 @@ async function inspectAndMountSqliteFile(filePath: string): Promise<void> {
     adhocFiles.value.unshift(entry);
   }
 
-  objectTrees[key] = {
-    loading: false,
-    loaded: true,
-    failed: false,
+  availableDatabasesByTarget[key] = ["main"];
+  availableSchemasByTarget[key] = ["main"];
+  schemaContextByTarget[key] = {
+    engine: "sqlite",
+    activeDatabase: "main",
+    activeSchema: "main",
     schemas: ["main"],
-    items: inspected.tables,
+    tables: inspected.tables
+      .filter((it) => it.kind === "table" || it.kind === "view")
+      .map((it) => ({
+        name: it.name,
+        schema: "main",
+        kind: it.kind === "view" ? "view" : "table",
+        estimatedRows: it.estimatedRows,
+      })),
   };
 
   activeTargetKey.value = key;
+  activeSidebarActivity.value = "explorer";
   setSidebarCollapsed(false, false);
   await nextTick();
   sidebarRef.value?.setTargetExpanded(key, true);
   openPendingScript();
-  const target = resolveTargetByKey(key);
-  if (target) {
-    void hydrateSqlCatalogContext(target);
-  }
 }
 
 async function handleAdhocModalSubmit(token: string): Promise<void> {
@@ -634,7 +763,7 @@ async function handleAdhocModalSubmit(token: string): Promise<void> {
 
 function removeAdhocFile(key: string): void {
   adhocFiles.value = adhocFiles.value.filter((item) => item.key !== key);
-  delete objectTrees[key];
+  invalidateAutocompleteCache(key);
   delete availableDatabasesByTarget[key];
   delete availableSchemasByTarget[key];
   delete schemaContextByTarget[key];
@@ -732,7 +861,7 @@ async function confirmDeleteConnection(): Promise<void> {
   try {
     await api.deleteConnection(target.id, target.version);
     const key = `conn:${target.id}`;
-    delete objectTrees[key];
+    invalidateAutocompleteCache(key);
     delete testResults[target.id];
     delete availableDatabasesByTarget[key];
     delete availableSchemasByTarget[key];
@@ -793,11 +922,19 @@ async function handleTestConnection(conn: DesktopDbConnection): Promise<void> {
 async function handleCatalogChanged(targetKey?: string): Promise<void> {
   const key = targetKey || activeTargetKey.value;
   if (!key) return;
+  invalidateAutocompleteCache(key);
   await sidebarRef.value?.reloadHierarchy(key);
+  if (activeSidebarActivity.value === "queries") {
+    void queriesSidebarRef.value?.reload();
+  }
   const resolved = resolveTargetByKey(key);
   if (resolved && ENGINE_META[resolved.engine].isRelational) {
-    void loadObjectTree(resolved, true);
-    void hydrateSqlCatalogContext(resolved);
+    const openSqlTabs = tabs.value.filter(
+      (tab): tab is SqlQueryTab => tab.kind === "sql" && tab.targetKey === key,
+    );
+    for (const sqlTab of openSqlTabs) {
+      void ensureAutocompleteColumnsLoaded(resolved, sqlTab.database, sqlTab.schema, true);
+    }
   }
 }
 
@@ -815,6 +952,9 @@ async function refreshAll(): Promise<void> {
           await handleCatalogChanged(current.key);
         }
       }
+      if (activeSidebarActivity.value === "queries") {
+        await queriesSidebarRef.value?.reload();
+      }
     }, t("正在刷新连接与对象…"));
   } catch (error) {
     await feedback.notifyError(error, t("刷新 Harbor DB 状态失败"));
@@ -831,7 +971,12 @@ function openSqlQueryTab(
 ): void {
   if (!ENGINE_META[target.engine].isRelational) return;
   const seq = ++tabSeq;
-  const schemaRef = toSchemaTarget(target, context?.database, context?.schema);
+  const activeCtx = schemaContextByTarget[target.key];
+  const schemaRef = toSchemaTarget(
+    target,
+    context?.database ?? activeCtx?.activeDatabase,
+    context?.schema ?? activeCtx?.activeSchema,
+  );
   const tab: SqlQueryTab = {
     id: `tab_${seq}`,
     kind: "sql",
@@ -853,6 +998,65 @@ function openSqlQueryTab(
   tabs.value.push(tab);
   activeTabId.value = tab.id;
   activeTargetKey.value = target.key;
+  void ensureAutocompleteColumnsLoaded(target, tab.database, tab.schema);
+}
+
+function handleOpenSavedQueryFromSidebar(sq: SavedQueryItem): void {
+  const target =
+    (sq.connectionId ? resolveTargetByKey(`conn:${sq.connectionId}`) : null) ??
+    resolveFirstRelationalTarget();
+  if (!target) {
+    notify(t("当前没有可用的关系型数据库连接"), "warning");
+    return;
+  }
+  openSqlQueryTab(target, sq.sqlText, sq.name, {
+    database: sq.database,
+    schema: sq.schema,
+    exactTitle: sq.name,
+  });
+}
+
+function handleOpenHistoryFromSidebar(item: QueryHistoryItem): void {
+  const target =
+    (item.connectionId ? resolveTargetByKey(`conn:${item.connectionId}`) : null) ??
+    resolveFirstRelationalTarget();
+  if (!target) {
+    notify(t("当前没有可用的关系型数据库连接"), "warning");
+    return;
+  }
+  openSqlQueryTab(target, item.sqlText, t("SQL 查询"), {
+    database: item.database,
+    schema: item.schema,
+  });
+}
+
+function handleSelectRelationalTab(tabId: string, switchTargetFromRedis = false): void {
+  const found = tabs.value.find((tItem) => tItem.id === tabId);
+  if (!found) {
+    activeTabId.value = tabId;
+    return;
+  }
+  activeTabId.value = found.id;
+  if (switchTargetFromRedis && (!activeTarget.value || activeTarget.value.engine === "redis")) {
+    activeTargetKey.value = found.targetKey;
+  }
+  if (found.kind === "sql") {
+    const resolved = resolveTargetByKey(found.targetKey);
+    if (resolved) {
+      void ensureAutocompleteColumnsLoaded(resolved, found.database, found.schema);
+    }
+  }
+}
+
+function handleSelectTabFromSidebar(tabId: string): void {
+  handleSelectRelationalTab(tabId, true);
+}
+
+async function handleCloseCleanTabs(): Promise<void> {
+  const cleanIds = tabs.value.filter((tab) => !dirtyTabIds[tab.id]).map((tab) => tab.id);
+  for (const id of cleanIds) {
+    await closeRelationalTab(id);
+  }
 }
 
 function openBrowseTableTab(
@@ -914,7 +1118,12 @@ function openTableDesignerTab(
 ): void {
   if (!ENGINE_META[target.engine].isRelational) return;
   const relEngine = toRelationalEngine(target.engine);
-  const schemaRef = toSchemaTarget(target, options.database, options.schema);
+  const activeCtx = schemaContextByTarget[target.key];
+  const schemaRef = toSchemaTarget(
+    target,
+    options.database ?? activeCtx?.activeDatabase,
+    options.schema ?? activeCtx?.activeSchema,
+  );
   const isNew = Boolean(options.isNew || !options.tableName);
   const subTab = options.initialSubTab ?? "columns";
 
@@ -1122,12 +1331,16 @@ function openUserDesignerTab(
 }
 
 function openStructureSyncTab(sourceTarget?: ActiveDbTarget | null, sourceRef?: SchemaTargetRef) {
-  const resolved = sourceTarget ?? resolveFirstRelationalTarget();
+  const resolved =
+    sourceTarget && ENGINE_META[sourceTarget.engine].isRelational
+      ? sourceTarget
+      : resolveFirstRelationalTarget();
   if (!resolved) {
     notify(t("当前没有可用的关系型数据库连接"), "warning");
     return;
   }
   const relEngine = toRelationalEngine(resolved.engine);
+  const activeCtx = schemaContextByTarget[resolved.key];
   const seq = ++tabSeq;
   tabs.value.push({
     id: `tab_${seq}`,
@@ -1136,7 +1349,8 @@ function openStructureSyncTab(sourceTarget?: ActiveDbTarget | null, sourceRef?: 
     targetKey: resolved.key,
     targetLabel: targetDisplayLabel(resolved),
     engine: relEngine,
-    initialSource: sourceRef ?? toSchemaTarget(resolved),
+    initialSource:
+      sourceRef ?? toSchemaTarget(resolved, activeCtx?.activeDatabase, activeCtx?.activeSchema),
   });
   activeTabId.value = `tab_${seq}`;
   if (!activeTarget.value || activeTarget.value.engine === "redis") {
@@ -1145,12 +1359,16 @@ function openStructureSyncTab(sourceTarget?: ActiveDbTarget | null, sourceRef?: 
 }
 
 function openDataSyncTab(sourceTarget?: ActiveDbTarget | null, sourceRef?: SchemaTargetRef) {
-  const resolved = sourceTarget ?? resolveFirstRelationalTarget();
+  const resolved =
+    sourceTarget && ENGINE_META[sourceTarget.engine].isRelational
+      ? sourceTarget
+      : resolveFirstRelationalTarget();
   if (!resolved) {
     notify(t("当前没有可用的关系型数据库连接"), "warning");
     return;
   }
   const relEngine = toRelationalEngine(resolved.engine);
+  const activeCtx = schemaContextByTarget[resolved.key];
   const seq = ++tabSeq;
   tabs.value.push({
     id: `tab_${seq}`,
@@ -1159,7 +1377,8 @@ function openDataSyncTab(sourceTarget?: ActiveDbTarget | null, sourceRef?: Schem
     targetKey: resolved.key,
     targetLabel: targetDisplayLabel(resolved),
     engine: relEngine,
-    initialSource: sourceRef ?? toSchemaTarget(resolved),
+    initialSource:
+      sourceRef ?? toSchemaTarget(resolved, activeCtx?.activeDatabase, activeCtx?.activeSchema),
   });
   activeTabId.value = `tab_${seq}`;
   if (!activeTarget.value || activeTarget.value.engine === "redis") {
@@ -1174,7 +1393,12 @@ function openErDiagramTab(
 ) {
   if (!ENGINE_META[target.engine].isRelational) return;
   const relEngine = toRelationalEngine(target.engine);
-  const schemaRef = toSchemaTarget(target, database, schema);
+  const activeCtx = schemaContextByTarget[target.key];
+  const schemaRef = toSchemaTarget(
+    target,
+    database ?? activeCtx?.activeDatabase,
+    schema ?? activeCtx?.activeSchema,
+  );
   const existing = tabs.value.find(
     (tab): tab is ErDiagramTab =>
       tab.kind === "er-diagram" &&
@@ -1215,6 +1439,7 @@ function openServerMonitorTab(target: ActiveDbTarget, database?: string | null):
     return;
   }
   const seq = ++tabSeq;
+  const activeCtx = schemaContextByTarget[target.key];
   tabs.value.push({
     id: `tab_${seq}`,
     kind: "server-monitor",
@@ -1222,7 +1447,7 @@ function openServerMonitorTab(target: ActiveDbTarget, database?: string | null):
     targetKey: target.key,
     targetLabel: targetDisplayLabel(target),
     engine: toRelationalEngine(target.engine),
-    target: toSchemaTarget(target, database),
+    target: toSchemaTarget(target, database ?? activeCtx?.activeDatabase),
     readOnlyTarget: target.readOnly,
   });
   activeTabId.value = `tab_${seq}`;
@@ -1241,16 +1466,21 @@ function openImportExportWizard(
 ): void {
   if (!ENGINE_META[target.engine].isRelational) return;
   const relEngine = toRelationalEngine(target.engine);
-  const schemaRef = toSchemaTarget(target, options.database, options.schema);
+  const activeCtx = schemaContextByTarget[target.key];
+  const schemaRef = toSchemaTarget(
+    target,
+    options.database ?? activeCtx?.activeDatabase,
+    options.schema ?? activeCtx?.activeSchema,
+  );
   const ctxTables =
-    schemaContextByTarget[target.key]?.tables
-      .filter((tbl) => tbl.kind === "table")
-      .map((tbl) => tbl.name) ?? [];
-  const legacyTables =
-    objectTrees[target.key]?.items
-      .filter((item) => item.kind === "table")
-      .map((item) => item.name) ?? [];
-  const tableSet = Array.from(new Set([...ctxTables, ...legacyTables]));
+    activeCtx?.tables.filter((tbl) => tbl.kind === "table").map((tbl) => tbl.name) ?? [];
+  const adhocEntry =
+    target.kind === "adhoc-sqlite"
+      ? adhocFiles.value.find((entry) => entry.key === target.key)
+      : undefined;
+  const adhocTables =
+    adhocEntry?.initialTables.filter((it) => it.kind === "table").map((it) => it.name) ?? [];
+  const tableSet = Array.from(new Set([...ctxTables, ...adhocTables]));
 
   wizardState.targetKey = target.key;
   wizardState.engine = relEngine;
@@ -1439,6 +1669,8 @@ async function closeRelationalTab(tabId: string): Promise<void> {
   const idx = tabs.value.findIndex((tab) => tab.id === tabId);
   if (idx < 0) return;
   tabs.value.splice(idx, 1);
+  delete busyTabIds[tabId];
+  delete dirtyTabIds[tabId];
   if (activeTabId.value === tabId) {
     const fallback = tabs.value[idx] ?? tabs.value[idx - 1] ?? null;
     activeTabId.value = fallback?.id ?? null;
@@ -1810,6 +2042,8 @@ onBeforeUnmount(() => {
     pendingWriteResolver(false);
     pendingWriteResolver = null;
   }
+  autocompleteColumnsCache.clear();
+  autocompleteInFlight.clear();
   rootResizeObserver?.disconnect();
   rootResizeObserver = undefined;
   stopCommands?.();
@@ -1826,100 +2060,134 @@ onBeforeUnmount(() => {
   <main ref="rootRef" class="db-studio-root" data-testid="db-studio-app">
     <template v-if="ready">
       <DbTopToolbar
-        :sidebar-collapsed="sidebarCollapsed"
         :active-target="activeTarget"
+        :active-database="toolbarActiveDatabase"
+        :active-schema="toolbarActiveSchema"
         :can-query="true"
         :can-write="true"
         :can-manage="true"
         :refresh-busy="refreshBusy"
         :redis-tab-mode="redisTabMode"
-        :has-relational-target="hasRelationalTarget"
-        @toggle-sidebar="setSidebarCollapsed(!sidebarCollapsed)"
         @open-create-connection="openCreateConnectionModal"
         @open-adhoc-sqlite="adhocModalOpen = true"
-        @save-adhoc-as-connection="
-          activeTarget?.kind === 'adhoc-sqlite' &&
-          openSaveAdhocModal({
-            key: activeTarget.key,
-            filePath: activeTarget.filePath,
-            fileName: activeTarget.fileName,
-            sizeBytes: activeTarget.sizeBytes,
-            writableByProcess: activeTarget.writableByProcess,
-            existingConnectionId: activeTarget.existingConnectionId,
-            initialTables: [],
-          })
-        "
         @new-sql-tab="activeTarget && openSqlQueryTab(activeTarget)"
-        @new-table-tab="activeTarget && openTableDesignerTab(activeTarget, { isNew: true })"
-        @open-import-export="activeTarget && openImportExportWizard(activeTarget)"
-        @open-structure-sync="openStructureSyncTab(activeTarget)"
-        @open-data-sync="openDataSyncTab(activeTarget)"
-        @open-user-manager="activeTarget && openUserDesignerTab(activeTarget)"
-        @open-server-monitor="activeTarget && openServerMonitorTab(activeTarget)"
         @update:redis-tab-mode="redisTabMode = $event"
         @refresh="refreshAll"
       />
 
       <div class="db-main-body">
-        <DbCollapsedRail
-          v-if="sidebarCollapsed"
-          :connections="connections"
-          :adhoc-files="adhocFiles"
-          :active-target-key="activeTargetKey"
-          :can-manage="true"
-          @expand-sidebar="setSidebarCollapsed(false)"
-          @open-create-connection="openCreateConnectionModal"
-          @open-adhoc-sqlite="adhocModalOpen = true"
-          @select-connection="selectConnection"
-          @select-adhoc="selectAdhoc"
+        <DbActivityRail
+          :active-activity="activeSidebarActivity"
+          :sidebar-collapsed="sidebarCollapsed"
+          :open-tabs-count="tabs.length"
+          :dirty-tabs-count="dirtyTabsCount"
+          @toggle="handleToggleActivity"
         />
 
-        <template v-else>
-          <div class="db-sidebar-host" :style="{ width: `${sidebarWidth}px` }">
-            <NavicatObjectTree
-              ref="sidebarRef"
-              :connections="connections"
-              :adhoc-files="adhocFiles"
-              :active-target-key="activeTargetKey"
-              :schema-api="schemaApi"
-              :object-trees="objectTrees"
-              :test-results="testResults"
-              :testing-ids="testingIds"
-              :can-manage="true"
-              :can-query="true"
-              :can-write="true"
-              :run-confirmed-write="runConfirmedWriteAdapter"
-              @select-connection="selectConnection"
-              @test-connection="handleTestConnection"
-              @edit-connection="openEditConnectionModal"
-              @delete-connection="openDeleteConnectionModal"
-              @select-adhoc="selectAdhoc"
-              @save-adhoc="openSaveAdhocModal"
-              @remove-adhoc="removeAdhocFile"
-              @reload-objects="handleCatalogChanged($event.key)"
-              @browse-table="
-                openBrowseTableTab($event.target, $event.item.schema, $event.item.name, {
-                  database: $event.database,
-                })
-              "
-              @describe-table="handleDescribeFromTree"
-              @generate-select="handleGenerateSelectFromTree"
-              @schema-action="handleNavicatTreeAction"
-              @notify="notify"
-            />
-          </div>
-
-          <div
-            class="db-splitter"
-            role="separator"
-            aria-orientation="vertical"
-            :aria-label="t('调整连接树侧边栏宽度')"
-            @pointerdown="beginSidebarResize"
-            @pointermove="moveSidebarResize"
-            @pointerup="endSidebarResize"
-            @pointercancel="endSidebarResize"
+        <div
+          v-show="!sidebarCollapsed"
+          class="db-sidebar-host"
+          :style="{ width: `${sidebarWidth}px` }"
+        >
+          <NavicatObjectTree
+            v-show="activeSidebarActivity === 'explorer'"
+            ref="sidebarRef"
+            :connections="connections"
+            :adhoc-files="adhocFiles"
+            :active-target-key="activeTargetKey"
+            :schema-api="schemaApi"
+            :test-results="testResults"
+            :testing-ids="testingIds"
+            :can-manage="true"
+            :can-query="true"
+            :can-write="true"
+            :run-confirmed-write="runConfirmedWriteAdapter"
+            @collapse-panel="setSidebarCollapsed(true)"
+            @select-connection="selectConnection"
+            @test-connection="handleTestConnection"
+            @edit-connection="openEditConnectionModal"
+            @delete-connection="openDeleteConnectionModal"
+            @select-adhoc="selectAdhoc"
+            @save-adhoc="openSaveAdhocModal"
+            @remove-adhoc="removeAdhocFile"
+            @reload-objects="handleCatalogChanged($event.key)"
+            @catalog-hydrated="handleCatalogHydrated"
+            @browse-table="
+              openBrowseTableTab($event.target, $event.item.schema, $event.item.name, {
+                database: $event.database,
+              })
+            "
+            @describe-table="handleDescribeFromTree"
+            @generate-select="handleGenerateSelectFromTree"
+            @schema-action="handleNavicatTreeAction"
+            @notify="notify"
           />
-        </template>
+
+          <DbQueriesSidebarPane
+            v-show="activeSidebarActivity === 'queries'"
+            ref="queriesSidebarRef"
+            :active-target="activeTarget"
+            :data-api="dataApi"
+            :can-query="true"
+            @collapse-panel="setSidebarCollapsed(true)"
+            @new-sql-tab="activeTarget && openSqlQueryTab(activeTarget)"
+            @open-saved-query="handleOpenSavedQueryFromSidebar"
+            @open-history-sql="handleOpenHistoryFromSidebar"
+            @saved-queries-changed="handleCatalogChanged()"
+            @notify="notify"
+          />
+
+          <DbToolsSidebarPane
+            v-if="activeSidebarActivity === 'tools'"
+            :active-target="activeTarget"
+            :has-relational-target="hasRelationalTarget"
+            :can-write="true"
+            @collapse-panel="setSidebarCollapsed(true)"
+            @open-structure-sync="openStructureSyncTab(activeTarget)"
+            @open-data-sync="openDataSyncTab(activeTarget)"
+            @open-import-wizard="
+              activeTarget && openImportExportWizard(activeTarget, { mode: 'import' })
+            "
+            @open-export-wizard="
+              activeTarget && openImportExportWizard(activeTarget, { mode: 'export' })
+            "
+            @open-run-sql-file="
+              activeTarget && openImportExportWizard(activeTarget, { mode: 'sqlFile' })
+            "
+            @new-table-tab="activeTarget && openTableDesignerTab(activeTarget, { isNew: true })"
+            @open-er-diagram="activeTarget && openErDiagramTab(activeTarget)"
+            @open-user-manager="activeTarget && openUserDesignerTab(activeTarget)"
+            @open-server-monitor="activeTarget && openServerMonitorTab(activeTarget)"
+          />
+
+          <DbOpenTabsSidebarPane
+            v-if="activeSidebarActivity === 'tabs'"
+            :tabs="tabs"
+            :active-tab-id="activeTabId"
+            :busy-tab-ids="busyTabIds"
+            :dirty-tab-ids="dirtyTabIds"
+            :can-open-new-sql="
+              Boolean(activeTarget && ENGINE_META[activeTarget.engine].isRelational)
+            "
+            @collapse-panel="setSidebarCollapsed(true)"
+            @select-tab="handleSelectTabFromSidebar"
+            @close-tab="closeRelationalTab"
+            @close-clean-tabs="handleCloseCleanTabs"
+            @new-sql-tab="activeTarget && openSqlQueryTab(activeTarget)"
+          />
+        </div>
+
+        <div
+          v-show="!sidebarCollapsed"
+          class="db-splitter"
+          role="separator"
+          aria-orientation="vertical"
+          :aria-label="t('调整连接树侧边栏宽度')"
+          @pointerdown="beginSidebarResize"
+          @pointermove="moveSidebarResize"
+          @pointerup="endSidebarResize"
+          @pointercancel="endSidebarResize"
+        />
 
         <div class="db-workspace-host">
           <AppPageTransition :page-key="workspaceViewKey" direction="fade">
@@ -1966,13 +2234,25 @@ onBeforeUnmount(() => {
               :schema-context-by-target="schemaContextByTarget"
               :run-confirmed-write="runConfirmedWriteAdapter"
               :request-tab-write-confirmation="requestTabWriteConfirmation"
-              @select-tab="activeTabId = $event"
+              @select-tab="handleSelectRelationalTab"
               @close-tab="closeRelationalTab"
               @new-sql-tab="activeTarget && openSqlQueryTab(activeTarget)"
               @new-table-tab="activeTarget && openTableDesignerTab(activeTarget, { isNew: true })"
               @open-structure-sync="openStructureSyncTab(activeTarget)"
               @open-create-connection="openCreateConnectionModal"
               @open-adhoc-sqlite="adhocModalOpen = true"
+              @tab-busy-change="
+                ({ tabId, busy }) => {
+                  if (busy) busyTabIds[tabId] = true;
+                  else delete busyTabIds[tabId];
+                }
+              "
+              @tab-dirty-change="
+                ({ tabId, dirty }) => {
+                  if (dirty) dirtyTabIds[tabId] = true;
+                  else delete dirtyTabIds[tabId];
+                }
+              "
               @update-sql="
                 ({ tabId, sql }) => {
                   const found = tabs.find(
@@ -1990,7 +2270,7 @@ onBeforeUnmount(() => {
                     found.database = database;
                     found.schema = schema;
                     const resolved = resolveTargetByKey(found.targetKey);
-                    if (resolved) void hydrateSqlCatalogContext(resolved, database, schema);
+                    if (resolved) void ensureAutocompleteColumnsLoaded(resolved, database, schema);
                   }
                 }
               "

@@ -27,9 +27,11 @@ public sealed class MySqlDataStudioDriver : IDataStudioDriver
         var sw = Stopwatch.StartNew();
         try
         {
-            await using (var connection = CreateConnection(settings, DataStudioLimits.DefaultTimeoutSeconds))
+            await using (var connection = await RelationalConnectionPool.OpenMySqlConnectionAsync(
+                             settings,
+                             DataStudioLimits.DefaultTimeoutSeconds,
+                             cancellationToken))
             {
-                await connection.OpenAsync(cancellationToken);
                 await using (var cmd = connection.CreateCommand())
                 {
                     cmd.CommandText = "SELECT VERSION();";
@@ -70,9 +72,11 @@ public sealed class MySqlDataStudioDriver : IDataStudioDriver
         string? schema,
         CancellationToken cancellationToken)
     {
-        await using (var connection = CreateConnection(settings, DataStudioLimits.DefaultTimeoutSeconds))
+        await using (var connection = await RelationalConnectionPool.OpenMySqlConnectionAsync(
+                         settings,
+                         DataStudioLimits.DefaultTimeoutSeconds,
+                         cancellationToken))
         {
-            await connection.OpenAsync(cancellationToken);
             await StartReadOnlyTransactionAsync(connection, cancellationToken);
             try
             {
@@ -173,9 +177,11 @@ public sealed class MySqlDataStudioDriver : IDataStudioDriver
         var effectiveSchema = ResolveEffectiveSchema(settings, schema);
         var cleanTable = table.Trim();
 
-        await using (var connection = CreateConnection(settings, DataStudioLimits.DefaultTimeoutSeconds))
+        await using (var connection = await RelationalConnectionPool.OpenMySqlConnectionAsync(
+                         settings,
+                         DataStudioLimits.DefaultTimeoutSeconds,
+                         cancellationToken))
         {
-            await connection.OpenAsync(cancellationToken);
             await StartReadOnlyTransactionAsync(connection, cancellationToken);
             try
             {
@@ -306,9 +312,11 @@ public sealed class MySqlDataStudioDriver : IDataStudioDriver
         using (timeoutCts)
         {
             var sw = Stopwatch.StartNew();
-            await using (var connection = CreateConnection(settings, timeoutSeconds))
+            await using (var connection = await RelationalConnectionPool.OpenMySqlConnectionAsync(
+                             settings,
+                             timeoutSeconds,
+                             timeoutCts.Token))
             {
-                await connection.OpenAsync(timeoutCts.Token);
                 await StartReadOnlyTransactionAsync(connection, timeoutCts.Token);
                 try
                 {
@@ -402,9 +410,11 @@ public sealed class MySqlDataStudioDriver : IDataStudioDriver
         using (timeoutCts)
         {
             var sw = Stopwatch.StartNew();
-            await using (var connection = CreateConnection(settings, timeoutSeconds))
+            await using (var connection = await RelationalConnectionPool.OpenMySqlConnectionAsync(
+                             settings,
+                             timeoutSeconds,
+                             timeoutCts.Token))
             {
-                await connection.OpenAsync(timeoutCts.Token);
 
                 var allSets = new List<DataStudioResultSet>(statements.Count);
                 long totalAffected = 0;
@@ -517,45 +527,5 @@ public sealed class MySqlDataStudioDriver : IDataStudioDriver
         catch (Exception)
         {
         }
-    }
-
-    /// <summary>
-    /// 按连接参数构造禁用长驻连接池与本地文件导入的 MySqlConnection
-    /// </summary>
-    /// <param name="settings">连接参数</param>
-    /// <param name="timeoutSeconds">命令超时秒数</param>
-    /// <returns>未打开的 MySqlConnection</returns>
-    private static MySqlConnection CreateConnection(DataStudioConnectionSettings settings, int timeoutSeconds)
-    {
-        if (string.IsNullOrWhiteSpace(settings.Host))
-        {
-            throw new DataStudioException(400, "db_host_required", "MySQL 连接必须指定主机地址");
-        }
-
-        var sslMode = settings.SslMode?.Trim().ToLowerInvariant() switch
-        {
-            "disable" or "none" => MySqlSslMode.None,
-            "require" => MySqlSslMode.Required,
-            "verify-ca" => MySqlSslMode.VerifyCA,
-            "verify-full" => MySqlSslMode.VerifyFull,
-            _ => MySqlSslMode.Preferred,
-        };
-
-        var builder = new MySqlConnectionStringBuilder
-        {
-            Server = settings.Host.Trim(),
-            Port = settings.Port is > 0 ? (uint)settings.Port.Value : 3306u,
-            Database = string.IsNullOrWhiteSpace(settings.Database) ? string.Empty : settings.Database.Trim(),
-            UserID = string.IsNullOrWhiteSpace(settings.Username) ? "root" : settings.Username.Trim(),
-            Password = settings.Password ?? string.Empty,
-            SslMode = sslMode,
-            Pooling = false,
-            AllowLoadLocalInfile = false,
-            AllowUserVariables = true,
-            ConnectionTimeout = (uint)Math.Min(15, timeoutSeconds),
-            DefaultCommandTimeout = (uint)timeoutSeconds,
-            ApplicationName = "Harbor.DataStudio",
-        };
-        return new MySqlConnection(builder.ConnectionString);
     }
 }

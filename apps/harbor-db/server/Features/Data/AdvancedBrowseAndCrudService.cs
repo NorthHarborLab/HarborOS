@@ -77,7 +77,7 @@ internal sealed class AdvancedBrowseAndCrudService(
             }
 
             var resolved = await studio.ResolveAsync(owner, input.ConnectionId, input.SqliteFilePath, input.Database, timeoutCts.Token);
-            await using (var managed = await TransactionSessionManager.OpenRelationalConnectionAsync(
+            await using (var managed = await RelationalConnectionPool.OpenRelationalConnectionAsync(
                              resolved,
                              timeoutSeconds,
                              forceReadOnly: true,
@@ -119,7 +119,7 @@ internal sealed class AdvancedBrowseAndCrudService(
             }
 
             var resolved = await studio.ResolveAsync(owner, input.ConnectionId, input.SqliteFilePath, input.Database, timeoutCts.Token);
-            await using (var managed = await TransactionSessionManager.OpenRelationalConnectionAsync(
+            await using (var managed = await RelationalConnectionPool.OpenRelationalConnectionAsync(
                              resolved,
                              timeoutSeconds,
                              forceReadOnly: true,
@@ -162,7 +162,7 @@ internal sealed class AdvancedBrowseAndCrudService(
             }
 
             var resolved = await studio.ResolveAsync(owner, input.ConnectionId, input.SqliteFilePath, input.Database, timeoutCts.Token);
-            await using (var managed = await TransactionSessionManager.OpenRelationalConnectionAsync(
+            await using (var managed = await RelationalConnectionPool.OpenRelationalConnectionAsync(
                              resolved,
                              timeoutSeconds,
                              forceReadOnly: true,
@@ -237,7 +237,7 @@ internal sealed class AdvancedBrowseAndCrudService(
                 await studio.AuthorizeWriteAsync(owner, input.ConnectionId, resolved, input.ConfirmWrite, "table.mutate.authorize", timeoutCts.Token);
             }
 
-            await using (var managed = await TransactionSessionManager.OpenRelationalConnectionAsync(
+            await using (var managed = await RelationalConnectionPool.OpenRelationalConnectionAsync(
                              resolved,
                              timeoutSeconds,
                              forceReadOnly: input.PreviewOnly,
@@ -310,7 +310,7 @@ internal sealed class AdvancedBrowseAndCrudService(
             }
 
             var resolved = await studio.ResolveAsync(owner, input.ConnectionId, input.SqliteFilePath, input.Database, timeoutCts.Token);
-            await using (var managed = await TransactionSessionManager.OpenRelationalConnectionAsync(
+            await using (var managed = await RelationalConnectionPool.OpenRelationalConnectionAsync(
                              resolved,
                              timeoutSeconds,
                              forceReadOnly: true,
@@ -384,7 +384,7 @@ internal sealed class AdvancedBrowseAndCrudService(
                 resolved = resolved with { ReadOnly = true };
             }
 
-            await using (var managed = await TransactionSessionManager.OpenRelationalConnectionAsync(
+            await using (var managed = await RelationalConnectionPool.OpenRelationalConnectionAsync(
                              resolved,
                              timeoutSeconds,
                              forceReadOnly: resolved.ReadOnly,
@@ -470,7 +470,7 @@ internal sealed class AdvancedBrowseAndCrudService(
                 await studio.AuthorizeWriteAsync(owner, input.ConnectionId, resolved, input.ConfirmWrite, "sql.explain_analyze.authorize", timeoutCts.Token);
             }
 
-            await using (var managed = await TransactionSessionManager.OpenRelationalConnectionAsync(
+            await using (var managed = await RelationalConnectionPool.OpenRelationalConnectionAsync(
                              resolved,
                              timeoutSeconds,
                              forceReadOnly: !requiresWrite,
@@ -519,7 +519,7 @@ internal sealed class AdvancedBrowseAndCrudService(
                 input.Table,
                 ct);
 
-            var columnTypes = BuildColumnTypeMap(columns);
+            var columnTypes = BuildColumnTypeMap(settings.Engine, columns);
             var compiled = FilterTreeCompiler.Compile(settings.Engine, input.FilterTree, input.Sorts, columnTypes);
             var qualifiedTable = FormatQualifiedTable(settings, input.Schema, input.Table);
 
@@ -662,7 +662,7 @@ internal sealed class AdvancedBrowseAndCrudService(
         try
         {
             var (columns, _, _) = await InspectTableMetadataAsync(connection, transaction, settings, input.Schema, input.Table, ct);
-            var compiled = FilterTreeCompiler.Compile(settings.Engine, input.FilterTree, null, BuildColumnTypeMap(columns));
+            var compiled = FilterTreeCompiler.Compile(settings.Engine, input.FilterTree, null, BuildColumnTypeMap(settings.Engine, columns));
             var qualifiedTable = FormatQualifiedTable(settings, input.Schema, input.Table);
 
             await using (var cmd = connection.CreateCommand())
@@ -711,9 +711,9 @@ internal sealed class AdvancedBrowseAndCrudService(
         try
         {
             var (columns, _, _) = await InspectTableMetadataAsync(connection, transaction, settings, input.Schema, input.Table, ct);
-            var colMap = columns.ToDictionary(static c => c.Name, StringComparer.OrdinalIgnoreCase);
-            var targetColName = input.Column.Trim();
-            var targetMeta = colMap.GetValueOrDefault(targetColName);
+            var colMap = BuildColumnMetaMap(settings.Engine, columns);
+            var targetMeta = ResolveColumnMeta(colMap, columns, input.Column);
+            var targetColName = targetMeta?.Name ?? input.Column.Trim();
             var quote = GetIdentifierQuoter(settings.Engine);
             var qualifiedTable = FormatQualifiedTable(settings, input.Schema, input.Table);
 
@@ -741,14 +741,14 @@ internal sealed class AdvancedBrowseAndCrudService(
                 foreach (var pair in input.PrimaryKey!)
                 {
                     DataStudioDriverHelpers.ValidateIdentifier(pair.Key);
-                    var quotedKey = quote(pair.Key);
+                    var keyMeta = ResolveColumnMeta(colMap, columns, pair.Key);
+                    var quotedKey = quote(keyMeta?.Name ?? pair.Key);
                     if (pair.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
                     {
                         predicates.Add($"{quotedKey} IS NULL");
                     }
                     else
                     {
-                        var keyMeta = colMap.GetValueOrDefault(pair.Key);
                         var dbVal = ConvertJsonElementForColumn(pair.Value, keyMeta?.DataType, settings.Engine);
                         if (dbVal is string strVal && strVal.Contains("…[truncated ", StringComparison.Ordinal))
                         {
@@ -968,7 +968,7 @@ internal sealed class AdvancedBrowseAndCrudService(
     {
         var quote = GetIdentifierQuoter(settings.Engine);
         var qualifiedTable = FormatQualifiedTable(settings, schema, table);
-        var colMap = columns.ToDictionary(static c => c.Name, StringComparer.OrdinalIgnoreCase);
+        var colMap = BuildColumnMetaMap(settings.Engine, columns);
         var pkColumns = columns
             .Where(static c => c.IsPrimaryKey)
             .OrderBy(static c => c.PrimaryKeyOrder)
@@ -1004,8 +1004,8 @@ internal sealed class AdvancedBrowseAndCrudService(
                 foreach (var pair in row)
                 {
                     DataStudioDriverHelpers.ValidateIdentifier(pair.Key);
-                    colNames.Add(quote(pair.Key));
-                    var meta = colMap.GetValueOrDefault(pair.Key);
+                    var meta = ResolveColumnMeta(colMap, columns, pair.Key);
+                    colNames.Add(quote(meta?.Name ?? pair.Key));
                     var dbVal = ConvertJsonElementForColumn(pair.Value, meta?.DataType, settings.Engine);
                     var pName = $"@p_i{idx++}";
                     placeholders.Add(pName);
@@ -1036,8 +1036,8 @@ internal sealed class AdvancedBrowseAndCrudService(
                 foreach (var change in item.Changes)
                 {
                     DataStudioDriverHelpers.ValidateIdentifier(change.Key);
-                    var quotedCol = quote(change.Key);
-                    var meta = colMap.GetValueOrDefault(change.Key);
+                    var meta = ResolveColumnMeta(colMap, columns, change.Key);
+                    var quotedCol = quote(meta?.Name ?? change.Key);
                     var dbVal = ConvertJsonElementForColumn(change.Value, meta?.DataType, settings.Engine);
                     var pName = $"@p_u{pIdx++}";
                     setClauses.Add($"{quotedCol} = {pName}");
@@ -1049,6 +1049,7 @@ internal sealed class AdvancedBrowseAndCrudService(
                     settings.Engine,
                     qualifiedTable,
                     pkColumns,
+                    columns,
                     colMap,
                     quote,
                     item.Keys,
@@ -1078,6 +1079,7 @@ internal sealed class AdvancedBrowseAndCrudService(
                     settings.Engine,
                     qualifiedTable,
                     pkColumns,
+                    columns,
                     colMap,
                     quote,
                     item.Keys,
@@ -1101,6 +1103,7 @@ internal sealed class AdvancedBrowseAndCrudService(
     /// <param name="engine">数据库引擎标识</param>
     /// <param name="qualifiedTable">转义后的表全名</param>
     /// <param name="pkColumns">主键列名数组</param>
+    /// <param name="columns">完整列元数据数组</param>
     /// <param name="colMap">列元数据字典</param>
     /// <param name="quote">标识符转义委托</param>
     /// <param name="keys">可选主键键值字典</param>
@@ -1113,6 +1116,7 @@ internal sealed class AdvancedBrowseAndCrudService(
         string engine,
         string qualifiedTable,
         string[] pkColumns,
+        TableColumnRichMeta[] columns,
         IReadOnlyDictionary<string, TableColumnRichMeta> colMap,
         Func<string, string> quote,
         Dictionary<string, JsonElement>? keys,
@@ -1143,7 +1147,7 @@ internal sealed class AdvancedBrowseAndCrudService(
                 }
                 else
                 {
-                    var meta = colMap.GetValueOrDefault(pkCol);
+                    var meta = ResolveColumnMeta(colMap, columns, pkCol);
                     var dbVal = ConvertJsonElementForColumn(pkElem, meta?.DataType, engine);
                     var pName = $"@p_k{pIdx++}";
                     pkClauses.Add($"{quotedPk} = {pName}");
@@ -1165,7 +1169,8 @@ internal sealed class AdvancedBrowseAndCrudService(
         foreach (var pair in originalRow)
         {
             DataStudioDriverHelpers.ValidateIdentifier(pair.Key);
-            var quotedCol = quote(pair.Key);
+            var meta = ResolveColumnMeta(colMap, columns, pair.Key);
+            var quotedCol = quote(meta?.Name ?? pair.Key);
             if (pair.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
             {
                 matchClauses.Add($"{quotedCol} IS NULL");
@@ -1173,7 +1178,6 @@ internal sealed class AdvancedBrowseAndCrudService(
             }
             else
             {
-                var meta = colMap.GetValueOrDefault(pair.Key);
                 var dbVal = ConvertJsonElementForColumn(pair.Value, meta?.DataType, engine);
                 if (dbVal is string s && s.Contains("…[truncated ", StringComparison.Ordinal))
                 {
@@ -1336,7 +1340,7 @@ internal sealed class AdvancedBrowseAndCrudService(
         try
         {
             var (columns, _, _) = await InspectTableMetadataAsync(connection, transaction, settings, input.Schema, input.Table, ct);
-            var compiled = FilterTreeCompiler.Compile(settings.Engine, input.FilterTree, null, BuildColumnTypeMap(columns));
+            var compiled = FilterTreeCompiler.Compile(settings.Engine, input.FilterTree, null, BuildColumnTypeMap(settings.Engine, columns));
             var qualifiedTable = FormatQualifiedTable(settings, input.Schema, input.Table);
             var quote = GetIdentifierQuoter(settings.Engine);
 
@@ -2970,19 +2974,83 @@ internal sealed class AdvancedBrowseAndCrudService(
         };
 
     /// <summary>
-    /// 构造列名到数据库声明类型的不区分大小写映射字典
+    /// 按引擎大小写语义构造列名到数据库声明类型的映射字典, 防止 PostgreSQL 大小写同名异列冲突
     /// </summary>
+    /// <param name="engine">数据库引擎标识</param>
     /// <param name="columns">富列元数据数组</param>
     /// <returns>列类型字典</returns>
-    private static Dictionary<string, string> BuildColumnTypeMap(TableColumnRichMeta[] columns)
+    internal static Dictionary<string, string> BuildColumnTypeMap(string engine, TableColumnRichMeta[] columns)
     {
-        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var comparer = engine == DataStudioEngines.Postgres
+            ? StringComparer.Ordinal
+            : StringComparer.OrdinalIgnoreCase;
+        var map = new Dictionary<string, string>(columns.Length, comparer);
         foreach (var col in columns)
         {
             map[col.Name] = col.DataType;
         }
 
         return map;
+    }
+
+    /// <summary>
+    /// 按引擎大小写语义构造列名到富列元数据的安全映射字典, 避免 ToDictionary 在大小写异列时抛出重复键异常
+    /// </summary>
+    /// <param name="engine">数据库引擎标识</param>
+    /// <param name="columns">富列元数据数组</param>
+    /// <returns>列元数据字典</returns>
+    internal static Dictionary<string, TableColumnRichMeta> BuildColumnMetaMap(string engine, TableColumnRichMeta[] columns)
+    {
+        var comparer = engine == DataStudioEngines.Postgres
+            ? StringComparer.Ordinal
+            : StringComparer.OrdinalIgnoreCase;
+        var map = new Dictionary<string, TableColumnRichMeta>(columns.Length, comparer);
+        foreach (var col in columns)
+        {
+            map[col.Name] = col;
+        }
+
+        return map;
+    }
+
+    /// <summary>
+    /// 优先按精确大小写匹配列元数据, 未命中且仅存在唯一不区分大小写候选列时安全回退至真实列名元数据
+    /// </summary>
+    /// <param name="colMap">预构建列元数据字典</param>
+    /// <param name="columns">完整列元数据数组</param>
+    /// <param name="columnName">请求传入列名</param>
+    /// <returns>匹配的列元数据或空值</returns>
+    internal static TableColumnRichMeta? ResolveColumnMeta(
+        IReadOnlyDictionary<string, TableColumnRichMeta> colMap,
+        TableColumnRichMeta[] columns,
+        string? columnName)
+    {
+        if (string.IsNullOrWhiteSpace(columnName))
+        {
+            return null;
+        }
+
+        var trimmed = columnName.Trim();
+        if (colMap.TryGetValue(trimmed, out var exact))
+        {
+            return exact;
+        }
+
+        TableColumnRichMeta? fallback = null;
+        foreach (var col in columns)
+        {
+            if (string.Equals(col.Name, trimmed, StringComparison.OrdinalIgnoreCase))
+            {
+                if (fallback is not null)
+                {
+                    return null;
+                }
+
+                fallback = col;
+            }
+        }
+
+        return fallback;
     }
 
     /// <summary>

@@ -172,6 +172,43 @@ internal sealed class CatalogExplorerService(Studio studio, IHarborKernelSdkClie
     }
 
     /// <summary>
+    /// 使用单条极速目录查询一次性拉取指定模式下的表与视图列名, 声明类型, 注释及主键标记以供 SQL 智能补全
+    /// </summary>
+    /// <param name="owner">当前桌面账号标识</param>
+    /// <param name="request">轻量级补全列元数据查询请求</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>当前数据库与模式下的智能补全列元数据集合</returns>
+    public async Task<AutocompleteColumnsResponse> ListAutocompleteColumnsAsync(
+        long owner,
+        AutocompleteColumnsRequest request,
+        CancellationToken ct)
+    {
+        var settings = await SchemaConnectionHelper.ResolveRelationalAsync(
+            studio,
+            owner,
+            request.ConnectionId,
+            request.SqliteFilePath,
+            request.Database,
+            ct);
+        var (effectiveDb, effectiveSchema) = SchemaConnectionHelper.ResolveNamespace(settings, request.Database, request.Schema);
+
+        var columns = settings.Engine switch
+        {
+            DataStudioEngines.Postgres => await ListPostgresAutocompleteColumnsAsync(
+                settings with { Database = effectiveDb },
+                effectiveSchema,
+                ct),
+            DataStudioEngines.MySql => await ListMySqlAutocompleteColumnsAsync(
+                settings with { Database = effectiveDb },
+                effectiveDb!,
+                ct),
+            _ => await ListSqliteAutocompleteColumnsAsync(settings, ct),
+        };
+
+        return new AutocompleteColumnsResponse(effectiveDb, effectiveSchema, columns);
+    }
+
+    /// <summary>
     /// 按账号上下文解析连接并完整内省单表全量设计 AST 与子特性集合
     /// </summary>
     /// <param name="owner">当前桌面账号标识</param>
@@ -267,7 +304,7 @@ internal sealed class CatalogExplorerService(Studio studio, IHarborKernelSdkClie
     }
 
     /// <summary>
-    /// 查询 PostgreSQL 实例下全部非模板数据库及目标选中数据库下的全部用户 Schema
+    /// 查询 PostgreSQL 实例下全部非模板数据库及目标选中数据库下的全部用户 Schema, 目标库与初始库一致时复用同一连接
     /// </summary>
     /// <param name="baseSettings">基础连接参数</param>
     /// <param name="requestedDatabase">请求展开的目标数据库名</param>
@@ -280,78 +317,63 @@ internal sealed class CatalogExplorerService(Studio studio, IHarborKernelSdkClie
         EngineFeatureCapabilities capabilities,
         CancellationToken ct)
     {
+        var initialDb = string.IsNullOrWhiteSpace(baseSettings.Database)
+            ? "postgres"
+            : baseSettings.Database.Trim();
         var targetDb = !string.IsNullOrWhiteSpace(requestedDatabase)
             ? requestedDatabase.Trim()
-            : !string.IsNullOrWhiteSpace(baseSettings.Database)
-                ? baseSettings.Database.Trim()
-                : "postgres";
+            : initialDb;
 
         var dbRows = new List<(string Name, string? Owner, string? Encoding, string? Collate)>();
-        await using (var source = SchemaConnectionHelper.CreatePostgresSource(baseSettings))
+        List<CatalogSchemaNode>? schemas = null;
+
+        await using (var conn = await SchemaConnectionHelper.OpenPostgresConnectionAsync(baseSettings, 20, ct))
         {
-            await using (var conn = source.CreateConnection())
+            await using (var cmd = conn.CreateCommand())
             {
-                await conn.OpenAsync(ct);
-                await using (var cmd = conn.CreateCommand())
+                cmd.CommandText = """
+                                  SELECT d.datname,
+                                         pg_catalog.pg_get_userbyid(d.datdba) AS owner_name,
+                                         pg_catalog.pg_encoding_to_char(d.encoding) AS encoding_name,
+                                         d.datcollate
+                                  FROM pg_catalog.pg_database d
+                                  WHERE NOT d.datistemplate
+                                    AND d.datallowconn
+                                  ORDER BY CASE WHEN d.datname = @target THEN 0 ELSE 1 END, d.datname;
+                                  """;
+                DataStudioDriverHelpers.AddParameter(cmd, "@target", targetDb);
+                await using (var reader = await cmd.ExecuteReaderAsync(ct))
                 {
-                    cmd.CommandText = """
-                                      SELECT d.datname,
-                                             pg_catalog.pg_get_userbyid(d.datdba) AS owner_name,
-                                             pg_catalog.pg_encoding_to_char(d.encoding) AS encoding_name,
-                                             d.datcollate
-                                      FROM pg_catalog.pg_database d
-                                      WHERE NOT d.datistemplate
-                                        AND d.datallowconn
-                                      ORDER BY CASE WHEN d.datname = @target THEN 0 ELSE 1 END, d.datname;
-                                      """;
-                    DataStudioDriverHelpers.AddParameter(cmd, "@target", targetDb);
-                    await using (var reader = await cmd.ExecuteReaderAsync(ct))
+                    while (await reader.ReadAsync(ct))
                     {
-                        while (await reader.ReadAsync(ct))
-                        {
-                            dbRows.Add((
-                                reader.GetString(0),
-                                reader.IsDBNull(1) ? null : reader.GetString(1),
-                                reader.IsDBNull(2) ? null : reader.GetString(2),
-                                reader.IsDBNull(3) ? null : reader.GetString(3)));
-                        }
+                        dbRows.Add((
+                            reader.GetString(0),
+                            reader.IsDBNull(1) ? null : reader.GetString(1),
+                            reader.IsDBNull(2) ? null : reader.GetString(2),
+                            reader.IsDBNull(3) ? null : reader.GetString(3)));
                     }
                 }
             }
-        }
 
-        if (dbRows.Count > 0 && !dbRows.Any(d => string.Equals(d.Name, targetDb, StringComparison.Ordinal)))
-        {
-            targetDb = dbRows[0].Name;
-        }
-
-        var schemas = new List<CatalogSchemaNode>();
-        await using (var targetSource = SchemaConnectionHelper.CreatePostgresSource(baseSettings with { Database = targetDb }))
-        {
-            await using (var targetConn = targetSource.CreateConnection())
+            if (dbRows.Count > 0 && !dbRows.Any(d => string.Equals(d.Name, targetDb, StringComparison.Ordinal)))
             {
-                await targetConn.OpenAsync(ct);
-                await using (var schemaCmd = targetConn.CreateCommand())
-                {
-                    schemaCmd.CommandText = """
-                                            SELECT n.nspname,
-                                                   pg_catalog.pg_get_userbyid(n.nspowner) AS owner_name
-                                            FROM pg_catalog.pg_namespace n
-                                            WHERE n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
-                                              AND n.nspname NOT LIKE 'pg_temp_%'
-                                              AND n.nspname NOT LIKE 'pg_toast_temp_%'
-                                            ORDER BY CASE WHEN n.nspname = 'public' THEN 0 ELSE 1 END, n.nspname;
-                                            """;
-                    await using (var reader = await schemaCmd.ExecuteReaderAsync(ct))
-                    {
-                        while (await reader.ReadAsync(ct))
-                        {
-                            var name = reader.GetString(0);
-                            var owner = reader.IsDBNull(1) ? null : reader.GetString(1);
-                            schemas.Add(new CatalogSchemaNode(name, owner, string.Equals(name, "public", StringComparison.Ordinal)));
-                        }
-                    }
-                }
+                targetDb = dbRows[0].Name;
+            }
+
+            if (string.Equals(targetDb, initialDb, StringComparison.Ordinal))
+            {
+                schemas = await ReadPostgresSchemasAsync(conn, ct);
+            }
+        }
+
+        if (schemas is null)
+        {
+            await using (var targetConn = await SchemaConnectionHelper.OpenPostgresConnectionAsync(
+                             baseSettings with { Database = targetDb },
+                             20,
+                             ct))
+            {
+                schemas = await ReadPostgresSchemasAsync(targetConn, ct);
             }
         }
 
@@ -383,6 +405,42 @@ internal sealed class CatalogExplorerService(Studio studio, IHarborKernelSdkClie
     }
 
     /// <summary>
+    /// 在已打开的 PostgreSQL 连接上查询当前数据库的全部可见用户 Schema 列表
+    /// </summary>
+    /// <param name="connection">已打开的池化 PostgreSQL 连接</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>按 public 优先与名称排序的 Schema 节点列表</returns>
+    private static async Task<List<CatalogSchemaNode>> ReadPostgresSchemasAsync(
+        NpgsqlConnection connection,
+        CancellationToken ct)
+    {
+        var schemas = new List<CatalogSchemaNode>();
+        await using (var schemaCmd = connection.CreateCommand())
+        {
+            schemaCmd.CommandText = """
+                                    SELECT n.nspname,
+                                           pg_catalog.pg_get_userbyid(n.nspowner) AS owner_name
+                                    FROM pg_catalog.pg_namespace n
+                                    WHERE n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+                                      AND n.nspname NOT LIKE 'pg_temp_%'
+                                      AND n.nspname NOT LIKE 'pg_toast_temp_%'
+                                    ORDER BY CASE WHEN n.nspname = 'public' THEN 0 ELSE 1 END, n.nspname;
+                                    """;
+            await using (var reader = await schemaCmd.ExecuteReaderAsync(ct))
+            {
+                while (await reader.ReadAsync(ct))
+                {
+                    var name = reader.GetString(0);
+                    var owner = reader.IsDBNull(1) ? null : reader.GetString(1);
+                    schemas.Add(new CatalogSchemaNode(name, owner, string.Equals(name, "public", StringComparison.Ordinal)));
+                }
+            }
+        }
+
+        return schemas;
+    }
+
+    /// <summary>
     /// 查询 MySQL 实例下全部可见用户数据库及其默认字符集与排序规则
     /// </summary>
     /// <param name="baseSettings">基础连接参数</param>
@@ -401,9 +459,8 @@ internal sealed class CatalogExplorerService(Studio studio, IHarborKernelSdkClie
             : baseSettings.Database?.Trim();
 
         var dbs = new List<(string Name, string? Charset, string? Collation)>();
-        await using (var conn = SchemaConnectionHelper.CreateMySqlConnection(baseSettings with { Database = string.Empty }))
+        await using (var conn = await SchemaConnectionHelper.OpenMySqlConnectionAsync(baseSettings with { Database = string.Empty }, 20, ct))
         {
-            await conn.OpenAsync(ct);
             await using (var cmd = conn.CreateCommand())
             {
                 cmd.CommandText = """
@@ -699,9 +756,8 @@ internal sealed class CatalogExplorerService(Studio studio, IHarborKernelSdkClie
         var items = new List<CatalogRichObjectItem>();
         await using (var source = SchemaConnectionHelper.CreatePostgresSource(settings))
         {
-            await using (var conn = source.CreateConnection())
+            await using (var conn = await source.OpenConnectionAsync(ct))
             {
-                await conn.OpenAsync(ct);
                 await using (var tx = await conn.BeginTransactionAsync(ct))
                 {
                     try
@@ -836,9 +892,8 @@ internal sealed class CatalogExplorerService(Studio studio, IHarborKernelSdkClie
         CancellationToken ct)
     {
         var items = new List<CatalogRichObjectItem>();
-        await using (var conn = SchemaConnectionHelper.CreateMySqlConnection(settings))
+        await using (var conn = await SchemaConnectionHelper.OpenMySqlConnectionAsync(settings, 30, ct))
         {
-            await conn.OpenAsync(ct);
             await using (var roCmd = conn.CreateCommand())
             {
                 roCmd.CommandText = "START TRANSACTION READ ONLY;";
@@ -1181,9 +1236,8 @@ internal sealed class CatalogExplorerService(Studio studio, IHarborKernelSdkClie
     {
         await using (var source = SchemaConnectionHelper.CreatePostgresSource(settings))
         {
-            await using (var conn = source.CreateConnection())
+            await using (var conn = await source.OpenConnectionAsync(ct))
             {
-                await conn.OpenAsync(ct);
                 await using (var tx = await conn.BeginTransactionAsync(ct))
                 {
                     try
@@ -1726,9 +1780,8 @@ internal sealed class CatalogExplorerService(Studio studio, IHarborKernelSdkClie
         string table,
         CancellationToken ct)
     {
-        await using (var conn = SchemaConnectionHelper.CreateMySqlConnection(settings))
+        await using (var conn = await SchemaConnectionHelper.OpenMySqlConnectionAsync(settings, 30, ct))
         {
-            await conn.OpenAsync(ct);
             await using (var roCmd = conn.CreateCommand())
             {
                 roCmd.CommandText = "START TRANSACTION READ ONLY;";
@@ -2508,9 +2561,8 @@ internal sealed class CatalogExplorerService(Studio studio, IHarborKernelSdkClie
     {
         await using (var source = SchemaConnectionHelper.CreatePostgresSource(settings))
         {
-            await using (var conn = source.CreateConnection())
+            await using (var conn = await source.OpenConnectionAsync(ct))
             {
-                await conn.OpenAsync(ct);
                 await using (var tx = await conn.BeginTransactionAsync(ct))
                 {
                     try
@@ -2670,9 +2722,8 @@ internal sealed class CatalogExplorerService(Studio studio, IHarborKernelSdkClie
         string database,
         CancellationToken ct)
     {
-        await using (var conn = SchemaConnectionHelper.CreateMySqlConnection(settings))
+        await using (var conn = await SchemaConnectionHelper.OpenMySqlConnectionAsync(settings, 30, ct))
         {
-            await conn.OpenAsync(ct);
             await using (var roCmd = conn.CreateCommand())
             {
                 roCmd.CommandText = "START TRANSACTION READ ONLY;";
@@ -3121,5 +3172,218 @@ internal sealed class CatalogExplorerService(Studio studio, IHarborKernelSdkClie
         var whereText = string.IsNullOrWhiteSpace(match.Groups["where"].Value) ? null : match.Groups["where"].Value.Trim();
         var cmdText = match.Groups["cmd"].Value.Trim();
         return (whereText, cmdText);
+    }
+
+    /// <summary>
+    /// 使用单条目录 SQL 拉取 PostgreSQL 指定 Schema 下全部表与视图的列名, 类型, 注释及主键标记
+    /// </summary>
+    /// <param name="settings">目标库连接参数</param>
+    /// <param name="schema">模式名称</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>原样保留大小写的轻量补全列元数据数组</returns>
+    private static async Task<AutocompleteColumnItem[]> ListPostgresAutocompleteColumnsAsync(
+        DataStudioConnectionSettings settings,
+        string schema,
+        CancellationToken ct)
+    {
+        var items = new List<AutocompleteColumnItem>(128);
+        await using (var conn = await SchemaConnectionHelper.OpenPostgresConnectionAsync(settings, 20, ct))
+        {
+            await using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandTimeout = 20;
+                cmd.CommandText = """
+                                  SELECT c.relname AS table_name,
+                                         a.attname AS column_name,
+                                         pg_catalog.format_type(a.atttypid, a.atttypmod) AS data_type,
+                                         pg_catalog.col_description(c.oid, a.attnum) AS col_comment,
+                                         EXISTS (
+                                             SELECT 1
+                                             FROM pg_catalog.pg_index ix
+                                             WHERE ix.indrelid = c.oid
+                                               AND ix.indisprimary
+                                               AND a.attnum = ANY(ix.indkey)
+                                         ) AS is_pk
+                                  FROM pg_catalog.pg_class c
+                                  JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+                                  JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid
+                                  WHERE n.nspname = @schema
+                                    AND c.relkind IN ('r', 'p', 'f', 'v', 'm')
+                                    AND NOT c.relispartition
+                                    AND a.attnum > 0
+                                    AND NOT a.attisdropped
+                                  ORDER BY c.relname, a.attnum;
+                                  """;
+                DataStudioDriverHelpers.AddParameter(cmd, "@schema", schema);
+                await using (var reader = await cmd.ExecuteReaderAsync(ct))
+                {
+                    while (await reader.ReadAsync(ct))
+                    {
+                        items.Add(new AutocompleteColumnItem(
+                            Table: reader.GetString(0),
+                            Column: reader.GetString(1),
+                            DataType: reader.GetString(2),
+                            Comment: reader.IsDBNull(3) ? null : reader.GetString(3),
+                            IsPrimaryKey: reader.GetBoolean(4)));
+                    }
+                }
+            }
+        }
+
+        return items.ToArray();
+    }
+
+    /// <summary>
+    /// 使用单条目录 SQL 拉取 MySQL 指定数据库下全部表与视图的列名, 类型, 注释及主键标记
+    /// </summary>
+    /// <param name="settings">目标库连接参数</param>
+    /// <param name="database">数据库名称</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>轻量补全列元数据数组</returns>
+    private static async Task<AutocompleteColumnItem[]> ListMySqlAutocompleteColumnsAsync(
+        DataStudioConnectionSettings settings,
+        string database,
+        CancellationToken ct)
+    {
+        var items = new List<AutocompleteColumnItem>(128);
+        await using (var conn = await SchemaConnectionHelper.OpenMySqlConnectionAsync(settings, 20, ct))
+        {
+            await using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandTimeout = 20;
+                cmd.CommandText = """
+                                  SELECT TABLE_NAME,
+                                         COLUMN_NAME,
+                                         COLUMN_TYPE,
+                                         COLUMN_COMMENT,
+                                         COLUMN_KEY
+                                  FROM information_schema.COLUMNS
+                                  WHERE TABLE_SCHEMA = @db
+                                  ORDER BY TABLE_NAME, ORDINAL_POSITION;
+                                  """;
+                DataStudioDriverHelpers.AddParameter(cmd, "@db", database);
+                await using (var reader = await cmd.ExecuteReaderAsync(ct))
+                {
+                    while (await reader.ReadAsync(ct))
+                    {
+                        var comment = reader.IsDBNull(3) || string.IsNullOrWhiteSpace(reader.GetString(3))
+                            ? null
+                            : reader.GetString(3);
+                        var isPk = !reader.IsDBNull(4) &&
+                                   string.Equals(reader.GetString(4), "PRI", StringComparison.OrdinalIgnoreCase);
+                        items.Add(new AutocompleteColumnItem(
+                            Table: reader.GetString(0),
+                            Column: reader.GetString(1),
+                            DataType: reader.GetString(2),
+                            Comment: comment,
+                            IsPrimaryKey: isPk));
+                    }
+                }
+            }
+        }
+
+        return items.ToArray();
+    }
+
+    /// <summary>
+    /// 使用单条表值 PRAGMA 目录 SQL 一次性提取 SQLite 全部表与视图的列名, 类型, 建表行内注释及主键标记
+    /// </summary>
+    /// <param name="settings">SQLite 连接参数</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>轻量补全列元数据数组</returns>
+    private static async Task<AutocompleteColumnItem[]> ListSqliteAutocompleteColumnsAsync(
+        DataStudioConnectionSettings settings,
+        CancellationToken ct)
+    {
+        var fileInfo = SqliteFileProbe.Inspect(settings.SqliteFilePath);
+        if (fileInfo.SizeBytes == 0)
+        {
+            return [];
+        }
+
+        await using (var conn = await SchemaConnectionHelper.OpenSqliteConnectionAsync(settings, readOnly: true, 15, ct))
+        {
+            try
+            {
+                return await QuerySqliteAutocompleteColumnsCoreAsync(conn, includeViews: true, ct);
+            }
+            catch (SqliteException)
+            {
+                return await QuerySqliteAutocompleteColumnsCoreAsync(conn, includeViews: false, ct);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 在已打开的只读 SQLite 连接上通过单条 sqlite_master JOIN pragma_table_info 查询收集全部列定义
+    /// </summary>
+    /// <param name="conn">只读 SQLite 连接</param>
+    /// <param name="includeViews">是否同时包含视图列, 存在失效视图时可回退仅查物理表</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>轻量补全列元数据数组</returns>
+    private static async Task<AutocompleteColumnItem[]> QuerySqliteAutocompleteColumnsCoreAsync(
+        SqliteConnection conn,
+        bool includeViews,
+        CancellationToken ct)
+    {
+        var items = new List<AutocompleteColumnItem>(64);
+        var commentCache = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+
+        await using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = includeViews
+                ? """
+                  SELECT m.name,
+                         p.name,
+                         COALESCE(NULLIF(p.type, ''), 'ANY'),
+                         m.sql,
+                         p.pk
+                  FROM sqlite_master m
+                  JOIN pragma_table_info(m.name) p
+                  WHERE m.type IN ('table', 'view')
+                    AND m.name NOT LIKE 'sqlite_%'
+                  ORDER BY m.name, p.cid;
+                  """
+                : """
+                  SELECT m.name,
+                         p.name,
+                         COALESCE(NULLIF(p.type, ''), 'ANY'),
+                         m.sql,
+                         p.pk
+                  FROM sqlite_master m
+                  JOIN pragma_table_info(m.name) p
+                  WHERE m.type = 'table'
+                    AND m.name NOT LIKE 'sqlite_%'
+                  ORDER BY m.name, p.cid;
+                  """;
+
+            await using (var reader = await cmd.ExecuteReaderAsync(ct))
+            {
+                while (await reader.ReadAsync(ct))
+                {
+                    var tableName = reader.GetString(0);
+                    var colName = reader.GetString(1);
+                    var dataType = reader.GetString(2);
+                    var ddl = reader.IsDBNull(3) ? null : reader.GetString(3);
+                    var isPk = !reader.IsDBNull(4) && reader.GetInt32(4) > 0;
+
+                    if (!commentCache.TryGetValue(tableName, out var colComments))
+                    {
+                        colComments = SqliteDdlParser.ParseCreateTable(ddl).ColumnComments;
+                        commentCache[tableName] = colComments;
+                    }
+
+                    colComments.TryGetValue(colName, out var comment);
+                    items.Add(new AutocompleteColumnItem(
+                        Table: tableName,
+                        Column: colName,
+                        DataType: dataType,
+                        Comment: comment,
+                        IsPrimaryKey: isPk));
+                }
+            }
+        }
+
+        return items.ToArray();
     }
 }

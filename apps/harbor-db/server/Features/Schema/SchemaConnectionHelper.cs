@@ -410,87 +410,51 @@ internal static class SchemaConnectionHelper
     }
 
     /// <summary>
-    /// 按连接参数构造禁用长驻连接池的 PostgreSQL 精简数据源
+    /// 从全局连接池借用共享 PostgreSQL 数据源的非拥有租约句柄
     /// </summary>
     /// <param name="settings">已解析连接参数</param>
     /// <param name="timeoutSeconds">命令超时秒数</param>
-    /// <returns>支持 TLS 与数组类型的 NpgsqlDataSource</returns>
-    public static NpgsqlDataSource CreatePostgresSource(DataStudioConnectionSettings settings, int timeoutSeconds = 30)
+    /// <returns>不会销毁全局共享数据源的池化租约</returns>
+    public static PooledPostgresSourceLease CreatePostgresSource(DataStudioConnectionSettings settings, int timeoutSeconds = 30)
     {
-        if (string.IsNullOrWhiteSpace(settings.Host))
-        {
-            throw new DataStudioException(400, "db_host_required", "PostgreSQL 连接必须指定主机地址");
-        }
-
-        var sslMode = settings.SslMode?.Trim().ToLowerInvariant() switch
-        {
-            "disable" or "none" => SslMode.Disable,
-            "require" => SslMode.Require,
-            "verify-ca" => SslMode.VerifyCA,
-            "verify-full" => SslMode.VerifyFull,
-            _ => SslMode.Prefer,
-        };
-
-        var builder = new NpgsqlConnectionStringBuilder
-        {
-            Host = settings.Host.Trim(),
-            Port = settings.Port is > 0 ? settings.Port.Value : 5432,
-            Database = string.IsNullOrWhiteSpace(settings.Database) ? "postgres" : settings.Database.Trim(),
-            Username = string.IsNullOrWhiteSpace(settings.Username) ? "postgres" : settings.Username.Trim(),
-            Password = settings.Password,
-            SslMode = sslMode,
-            Pooling = false,
-            Timeout = Math.Min(15, timeoutSeconds),
-            CommandTimeout = timeoutSeconds,
-            ApplicationName = "Harbor.DataStudio",
-        };
-
-        return new NpgsqlSlimDataSourceBuilder(builder.ConnectionString)
-            .EnableTransportSecurity()
-            .EnableArrays()
-            .Build();
+        _ = timeoutSeconds;
+        return RelationalConnectionPool.BorrowPostgresSource(settings);
     }
 
     /// <summary>
-    /// 按连接参数构造禁用连接池与本地文件读取的 MySqlConnection
+    /// 从全局连接池异步打开一条 PostgreSQL 连接并具备瞬断自动清池重试保护
     /// </summary>
     /// <param name="settings">已解析连接参数</param>
     /// <param name="timeoutSeconds">命令超时秒数</param>
-    /// <returns>未打开的 MySqlConnection 实例</returns>
-    public static MySqlConnection CreateMySqlConnection(DataStudioConnectionSettings settings, int timeoutSeconds = 30)
-    {
-        if (string.IsNullOrWhiteSpace(settings.Host))
-        {
-            throw new DataStudioException(400, "db_host_required", "MySQL 连接必须指定主机地址");
-        }
+    /// <param name="ct">取消令牌</param>
+    /// <returns>已打开的池化 NpgsqlConnection</returns>
+    public static Task<NpgsqlConnection> OpenPostgresConnectionAsync(
+        DataStudioConnectionSettings settings,
+        int timeoutSeconds = 30,
+        CancellationToken ct = default) =>
+        RelationalConnectionPool.OpenPostgresConnectionAsync(settings, timeoutSeconds, ct);
 
-        var sslMode = settings.SslMode?.Trim().ToLowerInvariant() switch
-        {
-            "disable" or "none" => MySqlSslMode.None,
-            "require" => MySqlSslMode.Required,
-            "verify-ca" => MySqlSslMode.VerifyCA,
-            "verify-full" => MySqlSslMode.VerifyFull,
-            _ => MySqlSslMode.Preferred,
-        };
+    /// <summary>
+    /// 按连接参数构造启用连接池与会话自动重置的未打开 MySqlConnection
+    /// </summary>
+    /// <param name="settings">已解析连接参数</param>
+    /// <param name="timeoutSeconds">命令超时秒数</param>
+    /// <returns>未打开的池化 MySqlConnection 实例</returns>
+    public static MySqlConnection CreateMySqlConnection(DataStudioConnectionSettings settings, int timeoutSeconds = 30) =>
+        RelationalConnectionPool.CreateMySqlConnection(settings, timeoutSeconds);
 
-        var builder = new MySqlConnectionStringBuilder
-        {
-            Server = settings.Host.Trim(),
-            Port = settings.Port is > 0 ? (uint)settings.Port.Value : 3306u,
-            Database = string.IsNullOrWhiteSpace(settings.Database) ? string.Empty : settings.Database.Trim(),
-            UserID = string.IsNullOrWhiteSpace(settings.Username) ? "root" : settings.Username.Trim(),
-            Password = settings.Password ?? string.Empty,
-            SslMode = sslMode,
-            Pooling = false,
-            AllowLoadLocalInfile = false,
-            AllowUserVariables = true,
-            ConnectionTimeout = (uint)Math.Min(15, timeoutSeconds),
-            DefaultCommandTimeout = (uint)timeoutSeconds,
-            ApplicationName = "Harbor.DataStudio",
-        };
-
-        return new MySqlConnection(builder.ConnectionString);
-    }
+    /// <summary>
+    /// 从连接池异步打开一条 MySQL 连接并具备瞬断自动清池重试保护
+    /// </summary>
+    /// <param name="settings">已解析连接参数</param>
+    /// <param name="timeoutSeconds">命令超时秒数</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>已打开的池化 MySqlConnection 实例</returns>
+    public static Task<MySqlConnection> OpenMySqlConnectionAsync(
+        DataStudioConnectionSettings settings,
+        int timeoutSeconds = 30,
+        CancellationToken ct = default) =>
+        RelationalConnectionPool.OpenMySqlConnectionAsync(settings, timeoutSeconds, ct);
 
     /// <summary>
     /// 通过 ProfileStore.CreateConnection 门控创建已打开并挂载单文件授权回调的 SQLite 连接
@@ -568,21 +532,16 @@ internal static class SchemaConnectionHelper
 
         if (settings.Engine == DataStudioEngines.Postgres)
         {
-            await using (var source = CreatePostgresSource(settings))
+            await using (var conn = await OpenPostgresConnectionAsync(settings, 30, ct))
             {
-                await using (var conn = source.CreateConnection())
-                {
-                    await conn.OpenAsync(ct);
-                    return await RunDbStatementsAsync(conn, statements, useTransaction, "PostgreSQL", ct);
-                }
+                return await RunDbStatementsAsync(conn, statements, useTransaction, "PostgreSQL", ct);
             }
         }
 
         if (settings.Engine == DataStudioEngines.MySql)
         {
-            await using (var conn = CreateMySqlConnection(settings))
+            await using (var conn = await OpenMySqlConnectionAsync(settings, 30, ct))
             {
-                await conn.OpenAsync(ct);
                 // MySQL DDL 自带隐式提交, 关闭外层事务包裹以避免无意义空回滚报错
                 return await RunDbStatementsAsync(conn, statements, false, "MySQL", ct);
             }

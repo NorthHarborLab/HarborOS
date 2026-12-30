@@ -297,6 +297,58 @@ internal sealed class SecretVaultService(SqliteDatabase database, byte[] key)
     }
 
     /// <summary>
+    /// 为获准应用按显式 personal:/service: 前缀或服务优先回退在途用户个人分区解析已授权密钥
+    /// </summary>
+    /// <param name="reference">请求的密钥引用键名</param>
+    /// <param name="callerAppId">调用应用标识</param>
+    /// <param name="personalOwnerScope">经内核核验的在途用户个人分区键, 无在途用户时为空</param>
+    /// <param name="ct">取消信号</param>
+    /// <returns>匹配并授权通过的解密结果或空值</returns>
+    internal async Task<SecretRevealDto?> ResolveAppSecretAsync(
+        string reference,
+        string callerAppId,
+        string? personalOwnerScope,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(reference))
+        {
+            return null;
+        }
+
+        var trimmed = reference.Trim();
+        if (trimmed.StartsWith("personal:", StringComparison.Ordinal))
+        {
+            var keyName = trimmed["personal:".Length..].Trim();
+            if (keyName.Length == 0 || string.IsNullOrWhiteSpace(personalOwnerScope))
+            {
+                return null;
+            }
+
+            var personal = await Resolve(keyName, null, callerAppId, ct, personalOwnerScope);
+            return personal is null ? null : personal with { SecretKey = $"personal:{personal.SecretKey}" };
+        }
+
+        if (trimmed.StartsWith("service:", StringComparison.Ordinal))
+        {
+            var keyName = trimmed["service:".Length..].Trim();
+            return keyName.Length == 0 ? null : await Resolve(keyName, null, callerAppId, ct, "service");
+        }
+
+        var fromService = await Resolve(trimmed, null, callerAppId, ct, "service");
+        if (fromService is not null)
+        {
+            return fromService;
+        }
+
+        if (!string.IsNullOrWhiteSpace(personalOwnerScope))
+        {
+            return await Resolve(trimmed, null, callerAppId, ct, personalOwnerScope);
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// 按分区唯一键或记录编号解密
     /// </summary>
     /// <param name="name">密钥名</param>
@@ -338,9 +390,14 @@ internal sealed class SecretVaultService(SqliteDatabase database, byte[] key)
     /// <returns>解密响应或空值</returns>
     private SecretRevealDto? MapReveal(SqliteRow row, string? caller)
     {
-        if (caller != null && !row.GetString(3).Split(',', StringSplitOptions.RemoveEmptyEntries).Contains(caller))
+        if (caller != null)
         {
-            return null;
+            var allowedApps = row.GetString(3).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (!allowedApps.Contains(caller, StringComparer.Ordinal) &&
+                !allowedApps.Contains("*", StringComparer.Ordinal))
+            {
+                return null;
+            }
         }
 
         var rowScope = row.GetString(1);

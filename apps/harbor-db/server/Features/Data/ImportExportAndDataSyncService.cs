@@ -93,7 +93,7 @@ internal sealed class ImportExportAndDataSyncService(
                 }
             }
 
-            await using (var managed = await TransactionSessionManager.OpenRelationalConnectionAsync(
+            await using (var managed = await RelationalConnectionPool.OpenRelationalConnectionAsync(
                              settings,
                              timeoutSeconds,
                              forceReadOnly: true,
@@ -271,7 +271,7 @@ internal sealed class ImportExportAndDataSyncService(
                 throw new DataStudioException(400, "db_import_no_columns", "请至少保留一列有效的导入字段映射");
             }
 
-            await using (var managed = await TransactionSessionManager.OpenRelationalConnectionAsync(
+            await using (var managed = await RelationalConnectionPool.OpenRelationalConnectionAsync(
                              settings,
                              timeoutSeconds,
                              forceReadOnly: false,
@@ -305,8 +305,8 @@ internal sealed class ImportExportAndDataSyncService(
                         timeoutCts.Token);
                 }
 
-                var colMetaMap = existingCols.ToDictionary(static c => c.Name, StringComparer.OrdinalIgnoreCase);
-                var keyTargets = ResolveImportKeyColumns(activeMappings, existingCols, mode);
+                var colMetaMap = AdvancedBrowseAndCrudService.BuildColumnMetaMap(settings.Engine, existingCols);
+                var keyTargets = ResolveImportKeyColumns(settings.Engine, activeMappings, existingCols, mode);
                 var qualifiedTable = AdvancedBrowseAndCrudService.FormatQualifiedTable(settings, input.Schema, input.TargetTable);
                 var quote = AdvancedBrowseAndCrudService.GetIdentifierQuoter(settings.Engine);
 
@@ -533,7 +533,7 @@ internal sealed class ImportExportAndDataSyncService(
 
             using (sqlReader)
             {
-                await using (var managed = await TransactionSessionManager.OpenRelationalConnectionAsync(
+                await using (var managed = await RelationalConnectionPool.OpenRelationalConnectionAsync(
                                  settings,
                                  timeoutSeconds,
                                  forceReadOnly: false,
@@ -700,9 +700,9 @@ internal sealed class ImportExportAndDataSyncService(
                 input.Tables,
                 timeoutCts.Token);
 
-            await using (var srcManaged = await TransactionSessionManager.OpenRelationalConnectionAsync(srcSettings, timeoutSeconds, forceReadOnly: true, timeoutCts.Token))
+            await using (var srcManaged = await RelationalConnectionPool.OpenRelationalConnectionAsync(srcSettings, timeoutSeconds, forceReadOnly: true, timeoutCts.Token))
             {
-                await using (var tgtManaged = await TransactionSessionManager.OpenRelationalConnectionAsync(tgtSettings, timeoutSeconds, forceReadOnly: true, timeoutCts.Token))
+                await using (var tgtManaged = await RelationalConnectionPool.OpenRelationalConnectionAsync(tgtSettings, timeoutSeconds, forceReadOnly: true, timeoutCts.Token))
                 {
                     var summaries = new List<DataSyncTableSummary>(tablePairs.Count);
                     long totalSame = 0;
@@ -787,9 +787,9 @@ internal sealed class ImportExportAndDataSyncService(
                 timeoutCts.Token);
 
             var rawPlan = new List<(string TargetTable, string[] CommonCols, int PkCount, List<SyncRowAction> Actions, string[] ParentTables)>();
-            await using (var srcManaged = await TransactionSessionManager.OpenRelationalConnectionAsync(srcSettings, timeoutSeconds, forceReadOnly: true, timeoutCts.Token))
+            await using (var srcManaged = await RelationalConnectionPool.OpenRelationalConnectionAsync(srcSettings, timeoutSeconds, forceReadOnly: true, timeoutCts.Token))
             {
-                await using (var tgtReadManaged = await TransactionSessionManager.OpenRelationalConnectionAsync(tgtSettings, timeoutSeconds, forceReadOnly: true, timeoutCts.Token))
+                await using (var tgtReadManaged = await RelationalConnectionPool.OpenRelationalConnectionAsync(tgtSettings, timeoutSeconds, forceReadOnly: true, timeoutCts.Token))
                 {
                     foreach (var (srcTable, tgtTable) in tablePairs)
                     {
@@ -816,12 +816,18 @@ internal sealed class ImportExportAndDataSyncService(
                                 input.TargetSchema,
                                 tgtTable,
                                 timeoutCts.Token);
+                            var sameTableComparer = tgtSettings.Engine == DataStudioEngines.Postgres
+                                ? StringComparison.Ordinal
+                                : StringComparison.OrdinalIgnoreCase;
+                            var parentDistinctComparer = tgtSettings.Engine == DataStudioEngines.Postgres
+                                ? StringComparer.Ordinal
+                                : StringComparer.OrdinalIgnoreCase;
                             var parents = tgtCols
                                 .Where(c => c.IsForeignKey &&
                                             !string.IsNullOrWhiteSpace(c.FkTargetTable) &&
-                                            !string.Equals(c.FkTargetTable, tgtTable, StringComparison.OrdinalIgnoreCase))
+                                            !string.Equals(c.FkTargetTable, tgtTable, sameTableComparer))
                                 .Select(static c => c.FkTargetTable!.Trim())
-                                .Distinct(StringComparer.OrdinalIgnoreCase)
+                                .Distinct(parentDistinctComparer)
                                 .ToArray();
                             rawPlan.Add((tgtTable, summary.Columns, summary.PrimaryKeys.Length, actions, parents));
                         }
@@ -829,7 +835,7 @@ internal sealed class ImportExportAndDataSyncService(
                 }
             }
 
-            var orderedForward = SortSyncPlansTopologically(rawPlan);
+            var orderedForward = SortSyncPlansTopologically(tgtSettings.Engine, rawPlan);
             var orderedReverse = orderedForward.AsEnumerable().Reverse().ToList();
 
             var quote = AdvancedBrowseAndCrudService.GetIdentifierQuoter(tgtSettings.Engine);
@@ -907,7 +913,7 @@ internal sealed class ImportExportAndDataSyncService(
                     DurationMs: Math.Max(1, sw.ElapsedMilliseconds));
             }
 
-            await using (var tgtWriteManaged = await TransactionSessionManager.OpenRelationalConnectionAsync(
+            await using (var tgtWriteManaged = await RelationalConnectionPool.OpenRelationalConnectionAsync(
                              tgtSettings,
                              timeoutSeconds,
                              forceReadOnly: false,
@@ -1065,15 +1071,18 @@ internal sealed class ImportExportAndDataSyncService(
             return (new DataSyncTableSummary(srcTable, tgtTable, [], [], "源表或目标表不存在", 0, 0, 0, 0, []), actions);
         }
 
+        var colComparer = srcSettings.Engine == DataStudioEngines.Postgres
+            ? StringComparer.Ordinal
+            : StringComparer.OrdinalIgnoreCase;
         var srcPks = srcCols.Where(static c => c.IsPrimaryKey).OrderBy(static c => c.PrimaryKeyOrder).ToArray();
         var tgtPks = tgtCols.Where(static c => c.IsPrimaryKey).OrderBy(static c => c.PrimaryKeyOrder).ToArray();
         if (srcPks.Length == 0 || srcPks.Length != tgtPks.Length ||
-            !srcPks.Select(static p => p.Name).SequenceEqual(tgtPks.Select(static p => p.Name), StringComparer.OrdinalIgnoreCase))
+            !srcPks.Select(static p => p.Name).SequenceEqual(tgtPks.Select(static p => p.Name), colComparer))
         {
             return (new DataSyncTableSummary(srcTable, tgtTable, [], [], "源表与目标表必须具备相同的主键列集合", 0, 0, 0, 0, []), actions);
         }
 
-        var tgtColSet = tgtCols.ToDictionary(static c => c.Name, StringComparer.OrdinalIgnoreCase);
+        var tgtColSet = AdvancedBrowseAndCrudService.BuildColumnMetaMap(tgtSettings.Engine, tgtCols);
         var pkNames = srcPks.Select(static p => p.Name).ToArray();
         var nonPkCommon = srcCols
             .Where(c => !c.IsPrimaryKey && tgtColSet.ContainsKey(c.Name))
@@ -1611,10 +1620,13 @@ internal sealed class ImportExportAndDataSyncService(
         var driver = Studio.Driver(srcSettings);
         var srcObjects = await driver.ListObjectsAsync(srcSettings, srcSchema, ct);
         var tgtObjects = await driver.ListObjectsAsync(tgtSettings, tgtSchema, ct);
+        var tableComparer = srcSettings.Engine == DataStudioEngines.Postgres
+            ? StringComparer.Ordinal
+            : StringComparer.OrdinalIgnoreCase;
         var tgtTableNames = tgtObjects.Items
             .Where(static i => i.Kind == "table")
             .Select(static i => i.Name)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            .ToHashSet(tableComparer);
 
         foreach (var item in srcObjects.Items)
         {
@@ -1667,6 +1679,9 @@ internal sealed class ImportExportAndDataSyncService(
         if (!string.IsNullOrWhiteSpace(input.CustomSql))
         {
             var outTable = string.IsNullOrWhiteSpace(input.Table) ? "exported_rows" : input.Table.Trim();
+            var qualifiedOutTable = !string.IsNullOrWhiteSpace(input.Schema)
+                ? AdvancedBrowseAndCrudService.FormatQualifiedTable(settings, input.Schema, outTable)
+                : quote(outTable);
             await using (var cmd = conn.CreateCommand())
             {
                 cmd.Transaction = tx;
@@ -1674,7 +1689,7 @@ internal sealed class ImportExportAndDataSyncService(
                 cmd.CommandText = input.CustomSql;
                 await using (var reader = await cmd.ExecuteReaderAsync(ct))
                 {
-                    totalRows += await AppendReaderAsSqlInsertsAsync(reader, settings.Engine, quote(outTable), quote, sb, maxRows, ct);
+                    totalRows += await AppendReaderAsSqlInsertsAsync(reader, settings.Engine, qualifiedOutTable, quote, sb, maxRows, ct);
                 }
             }
 
@@ -2099,7 +2114,7 @@ internal sealed class ImportExportAndDataSyncService(
         CancellationToken ct)
     {
         var (columns, _, _) = await AdvancedBrowseAndCrudService.InspectTableMetadataAsync(conn, tx, settings, input.Schema, table, ct);
-        var colTypeMap = columns.ToDictionary(static c => c.Name, static c => c.DataType, StringComparer.OrdinalIgnoreCase);
+        var colTypeMap = AdvancedBrowseAndCrudService.BuildColumnTypeMap(settings.Engine, columns);
         var compiled = FilterTreeCompiler.Compile(settings.Engine, input.FilterTree, input.Sorts, colTypeMap);
         var quote = AdvancedBrowseAndCrudService.GetIdentifierQuoter(settings.Engine);
         var qualifiedTable = AdvancedBrowseAndCrudService.FormatQualifiedTable(settings, input.Schema, table);
@@ -2657,23 +2672,28 @@ internal sealed class ImportExportAndDataSyncService(
     /// <summary>
     /// 解析 update 与 upsert 导入模式所需的主键匹配列名集合
     /// </summary>
+    /// <param name="engine">目标数据库引擎标识</param>
     /// <param name="mappings">有效列映射</param>
     /// <param name="existingCols">目标表列元数据</param>
     /// <param name="mode">导入模式</param>
     /// <returns>主键匹配目标列名集合</returns>
     private static HashSet<string> ResolveImportKeyColumns(
+        string engine,
         List<(int SourceIndex, string TargetColumn, string TargetType, bool IsKey)> mappings,
         TableColumnRichMeta[] existingCols,
         string mode)
     {
+        var colComparer = engine == DataStudioEngines.Postgres
+            ? StringComparer.Ordinal
+            : StringComparer.OrdinalIgnoreCase;
         var keys = mappings
             .Where(static m => m.IsKey)
             .Select(static m => m.TargetColumn)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            .ToHashSet(colComparer);
 
         if (keys.Count == 0)
         {
-            var mappedSet = mappings.Select(static m => m.TargetColumn).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var mappedSet = mappings.Select(static m => m.TargetColumn).ToHashSet(colComparer);
             foreach (var col in existingCols)
             {
                 if (col.IsPrimaryKey && mappedSet.Contains(col.Name))
@@ -2887,9 +2907,11 @@ internal sealed class ImportExportAndDataSyncService(
     /// <summary>
     /// 按目标表外键引用依赖进行拓扑排序, 输出父表在前子表在后的确定性同步序列
     /// </summary>
+    /// <param name="engine">目标数据库引擎标识</param>
     /// <param name="plans">待排序的单表同步执行计划集合</param>
     /// <returns>按外键父到子顺序排列的同步计划列表</returns>
     private static List<(string TargetTable, string[] CommonCols, int PkCount, List<SyncRowAction> Actions)> SortSyncPlansTopologically(
+        string engine,
         List<(string TargetTable, string[] CommonCols, int PkCount, List<SyncRowAction> Actions, string[] ParentTables)> plans)
     {
         var count = plans.Count;
@@ -2898,7 +2920,10 @@ internal sealed class ImportExportAndDataSyncService(
             return plans.Select(static p => (p.TargetTable, p.CommonCols, p.PkCount, p.Actions)).ToList();
         }
 
-        var indexByTable = new Dictionary<string, int>(count, StringComparer.OrdinalIgnoreCase);
+        var tableComparer = engine == DataStudioEngines.Postgres
+            ? StringComparer.Ordinal
+            : StringComparer.OrdinalIgnoreCase;
+        var indexByTable = new Dictionary<string, int>(count, tableComparer);
         for (var i = 0; i < count; i++)
         {
             indexByTable.TryAdd(plans[i].TargetTable, i);

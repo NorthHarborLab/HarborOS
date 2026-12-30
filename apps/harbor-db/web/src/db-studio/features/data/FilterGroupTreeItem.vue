@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { Brackets, Plus, Trash2, X } from "lucide-vue-next";
-import { reactive } from "vue";
+import { Brackets, ChevronDown, Plus, Search, X } from "lucide-vue-next";
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
+import { resolveSemanticTypeBadge } from "./cellCodecAndMagic";
 import { dt } from "./dataLocale";
 import type {
   FilterConditionNode,
@@ -9,7 +10,7 @@ import type {
   RichTableColumnMeta,
 } from "./dataTypes";
 import {
-  FILTER_OPERATORS,
+  FILTER_OPERATOR_GROUPS,
   getFilterOperatorMeta,
   getLocalizedOperatorLabel,
   parseCommaSeparatedListValues,
@@ -36,24 +37,93 @@ const emit = defineEmits<{
   "add-condition": [groupId: string];
   "add-subgroup": [groupId: string];
   "remove-node": [nodeId: string];
+  "quick-apply": [];
   change: [];
 }>();
 
+const vTokenFocus = {
+  mounted(el: HTMLElement) {
+    el.focus({ preventScroll: true });
+    if (el instanceof HTMLInputElement) {
+      el.select();
+    }
+  },
+};
+
+const activePopover = ref<{ condId: string; kind: "column" | "operator" } | null>(null);
+const columnSearchQuery = ref("");
+const editingValueCondId = ref<string | null>(null);
 const listDraftByCondId = reactive<Record<string, string>>({});
 
-function handleOperatorChange(cond: FilterConditionNode, nextCode: string): void {
-  const code = nextCode as FilterOperatorCode;
+const filteredColumns = computed<readonly RichTableColumnMeta[]>(() => {
+  const kw = columnSearchQuery.value.trim().toLowerCase();
+  if (!kw) return props.columns;
+  return props.columns.filter(
+    (col) =>
+      col.name.toLowerCase().includes(kw) ||
+      col.dataType.toLowerCase().includes(kw) ||
+      (col.comment ?? "").toLowerCase().includes(kw),
+  );
+});
+
+function closePopovers(): void {
+  activePopover.value = null;
+  columnSearchQuery.value = "";
+}
+
+function toggleColumnPopover(condId: string): void {
+  if (activePopover.value?.condId === condId && activePopover.value.kind === "column") {
+    closePopovers();
+    return;
+  }
+  columnSearchQuery.value = "";
+  activePopover.value = { condId, kind: "column" };
+}
+
+function toggleOperatorPopover(condId: string): void {
+  if (activePopover.value?.condId === condId && activePopover.value.kind === "operator") {
+    closePopovers();
+    return;
+  }
+  activePopover.value = { condId, kind: "operator" };
+}
+
+function selectColumn(cond: FilterConditionNode, colName: string): void {
+  cond.column = colName;
+  closePopovers();
+  emit("change");
+}
+
+function selectOperator(cond: FilterConditionNode, code: FilterOperatorCode): void {
   cond.operator = code;
   const meta = getFilterOperatorMeta(code);
   if (meta.inputMode === "none") {
     cond.value = "";
     cond.secondValue = "";
     cond.values = [];
+    editingValueCondId.value = null;
   } else if (meta.inputMode === "list" && cond.values.length === 0 && cond.value.trim()) {
     cond.values = parseCommaSeparatedListValues(cond.value);
     cond.value = "";
+    editingValueCondId.value = null;
+  } else if (meta.inputMode === "single" && !cond.value) {
+    editingValueCondId.value = cond.id;
   }
+  closePopovers();
   emit("change");
+}
+
+function openSingleValueInput(cond: FilterConditionNode): void {
+  closePopovers();
+  editingValueCondId.value = cond.id;
+}
+
+function confirmSingleValueInput(triggerApply = false): void {
+  editingValueCondId.value = null;
+  emit("change");
+  if (triggerApply) {
+    emit("quick-apply");
+  }
 }
 
 function commitListDraftItem(cond: FilterConditionNode): void {
@@ -87,18 +157,51 @@ function removeListTag(cond: FilterConditionNode, idx: number): void {
   cond.values.splice(idx, 1);
   emit("change");
 }
+
+function findColumnMeta(colName: string): RichTableColumnMeta | undefined {
+  return props.columns.find((c) => c.name === colName);
+}
+
+function handleDocumentPointerDown(event: MouseEvent): void {
+  if (!activePopover.value) return;
+  const target = event.target as HTMLElement | null;
+  if (target?.closest(".dw-token-anchor")) return;
+  closePopovers();
+}
+
+function handleDocumentKeydown(event: KeyboardEvent): void {
+  if (event.key === "Escape" && activePopover.value) {
+    closePopovers();
+  }
+}
+
+onMounted(() => {
+  if (typeof document !== "undefined") {
+    document.addEventListener("mousedown", handleDocumentPointerDown);
+    document.addEventListener("keydown", handleDocumentKeydown);
+  }
+});
+
+onBeforeUnmount(() => {
+  if (typeof document !== "undefined") {
+    document.removeEventListener("mousedown", handleDocumentPointerDown);
+    document.removeEventListener("keydown", handleDocumentKeydown);
+  }
+});
 </script>
 
 <template>
   <div
     class="dw-filter-group"
     :class="{
+      'is-root': props.isRoot,
       'is-or': props.group.logic === 'OR',
       'is-disabled': !props.group.enabled,
     }"
     :data-testid="props.isRoot ? 'filter-root-group' : 'filter-sub-group'"
   >
-    <div class="dw-filter-group-head">
+    <!-- Subgroup Bracket Header (or Empty Root Starter Bar) -->
+    <div v-if="!props.isRoot || props.group.children.length === 0" class="dw-filter-group-head">
       <div class="dw-toolbar-group">
         <input
           type="checkbox"
@@ -125,22 +228,28 @@ function removeListTag(cond: FilterConditionNode, idx: number): void {
           {{ props.group.logic }}
         </button>
 
+        <span v-if="props.group.children.length === 0" class="db-muted-text dw-empty-filter-hint">
+          {{ dt("暂无筛选条件，点击“+ 添加条件”构建过滤规则") }}
+        </span>
+
         <button
           type="button"
-          class="button db-toolbar-btn"
+          class="dw-token-action-btn"
+          data-testid="btn-filter-add-condition"
           @click="emit('add-condition', props.group.id)"
         >
           <Plus :size="14" />
-          <span>{{ dt("新增条件") }}</span>
+          <span>{{ dt("添加条件") }}</span>
         </button>
 
         <button
           type="button"
-          class="button db-toolbar-btn"
+          class="dw-token-action-btn"
+          data-testid="btn-filter-add-subgroup"
           @click="emit('add-subgroup', props.group.id)"
         >
           <Brackets :size="14" />
-          <span>{{ dt("()+ 新增括号分组") }}</span>
+          <span>{{ dt("()+ 添加括号组") }}</span>
         </button>
       </div>
 
@@ -152,12 +261,13 @@ function removeListTag(cond: FilterConditionNode, idx: number): void {
         :title="dt('删除分组')"
         @click="emit('remove-node', props.group.id)"
       >
-        <Trash2 :size="14" />
+        <X :size="14" />
       </button>
     </div>
 
+    <!-- Navicat 18 Compact Token-Pill Condition Rows -->
     <div v-if="props.group.children.length > 0" class="dw-filter-children">
-      <template v-for="node in props.group.children" :key="node.id">
+      <template v-for="(node, childIdx) in props.group.children" :key="node.id">
         <FilterGroupTreeItem
           v-if="node.kind === 'group'"
           :group="node"
@@ -168,15 +278,17 @@ function removeListTag(cond: FilterConditionNode, idx: number): void {
           @add-condition="(gid) => emit('add-condition', gid)"
           @add-subgroup="(gid) => emit('add-subgroup', gid)"
           @remove-node="(nid) => emit('remove-node', nid)"
+          @quick-apply="emit('quick-apply')"
           @change="emit('change')"
         />
 
         <div
           v-else
-          class="dw-filter-row"
+          class="dw-filter-row dw-navicat-token-row"
           :class="{ 'is-disabled': !node.enabled }"
           data-testid="filter-condition-row"
         >
+          <!-- 1. Enable Checkbox -->
           <input
             v-model="node.enabled"
             type="checkbox"
@@ -185,62 +297,180 @@ function removeListTag(cond: FilterConditionNode, idx: number): void {
             @change="emit('change')"
           />
 
-          <select
-            v-model="node.column"
-            class="db-compact-select dw-mono"
-            :aria-label="dt('选择字段')"
-            @change="emit('change')"
+          <!-- 2. Clickable AND / OR Logic Pill -->
+          <button
+            type="button"
+            class="dw-logic-btn"
+            :class="{ 'is-or': props.group.logic === 'OR' }"
+            :aria-label="dt('切换逻辑与或关系')"
+            :title="dt('切换逻辑与或关系')"
+            @click="emit('toggle-group-logic', props.group.id)"
           >
-            <option value="">{{ dt("选择字段") }}</option>
-            <option v-for="col in props.columns" :key="col.name" :value="col.name">
-              {{ col.name }} ({{ col.dataType }})
-            </option>
-          </select>
+            {{ props.group.logic }}
+          </button>
 
-          <select
-            :value="node.operator"
-            class="db-compact-select"
-            :aria-label="dt('选择运算符')"
-            @change="handleOperatorChange(node, ($event.target as HTMLSelectElement).value)"
-          >
-            <option v-for="op in FILTER_OPERATORS" :key="op.code" :value="op.code">
-              {{ getLocalizedOperatorLabel(op) }}
-            </option>
-          </select>
+          <!-- 3. Column Token Pill with Searchable Type + Comment Popover -->
+          <div class="dw-token-anchor">
+            <button
+              type="button"
+              class="dw-token-pill is-column dw-mono"
+              :class="{
+                'is-empty': !node.column,
+                'is-open': activePopover?.condId === node.id && activePopover?.kind === 'column',
+              }"
+              :aria-label="dt('选择字段')"
+              :title="findColumnMeta(node.column)?.comment || node.column || dt('选择字段')"
+              data-testid="filter-token-column"
+              @click.stop="toggleColumnPopover(node.id)"
+            >
+              <span v-if="node.column && findColumnMeta(node.column)" class="dw-type-symbol">
+                {{ resolveSemanticTypeBadge(findColumnMeta(node.column)!.dataType).symbol }}
+              </span>
+              <span class="dw-token-text">
+                {{ node.column || dt("选择字段") }}
+              </span>
+              <ChevronDown :size="14" class="db-muted-icon" />
+            </button>
 
-          <!-- Dynamic Value Input: Single -->
-          <input
-            v-if="getFilterOperatorMeta(node.operator).inputMode === 'single'"
-            v-model="node.value"
-            type="text"
-            class="db-compact-input dw-mono"
-            :placeholder="dt('输入筛选值…')"
-            :aria-label="dt('输入筛选值…')"
-            @input="emit('change')"
-          />
+            <div
+              v-if="activePopover?.condId === node.id && activePopover?.kind === 'column'"
+              class="dw-token-popover is-column-menu"
+              @click.stop
+            >
+              <div class="db-composite-search">
+                <Search :size="14" class="db-search-icon" />
+                <input
+                  v-token-focus
+                  v-model="columnSearchQuery"
+                  type="text"
+                  class="db-composite-input"
+                  :placeholder="dt('搜索字段名、类型或注释…')"
+                  :aria-label="dt('搜索字段名、类型或注释…')"
+                />
+              </div>
 
-          <!-- Dynamic Value Input: Range (Between / Not Between) -->
+              <div class="dw-token-menu-scroll">
+                <button
+                  v-for="col in filteredColumns"
+                  :key="col.name"
+                  type="button"
+                  class="dw-col-option-item"
+                  :class="{ 'is-active': node.column === col.name }"
+                  @click="selectColumn(node, col.name)"
+                >
+                  <div class="dw-col-option-main">
+                    <span class="dw-type-symbol">
+                      {{ resolveSemanticTypeBadge(col.dataType).symbol }}
+                    </span>
+                    <span class="dw-col-option-name dw-mono">{{ col.name }}</span>
+                    <span class="dw-col-option-type dw-mono">{{ col.dataType }}</span>
+                  </div>
+                  <span v-if="col.comment" class="dw-col-option-comment">
+                    {{ col.comment }}
+                  </span>
+                </button>
+
+                <div v-if="filteredColumns.length === 0" class="db-muted-text dw-token-empty">
+                  {{ dt("未找到匹配的字段") }}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4. Operator Token Pill with Grouped 22-Operator Popover -->
+          <div class="dw-token-anchor">
+            <button
+              type="button"
+              class="dw-token-pill is-operator"
+              :class="{
+                'is-open': activePopover?.condId === node.id && activePopover?.kind === 'operator',
+              }"
+              :aria-label="dt('选择运算符')"
+              data-testid="filter-token-operator"
+              @click.stop="toggleOperatorPopover(node.id)"
+            >
+              <span>{{ getLocalizedOperatorLabel(getFilterOperatorMeta(node.operator)) }}</span>
+              <ChevronDown :size="14" class="db-muted-icon" />
+            </button>
+
+            <div
+              v-if="activePopover?.condId === node.id && activePopover?.kind === 'operator'"
+              class="dw-token-popover is-operator-menu"
+              @click.stop
+            >
+              <div class="dw-token-menu-scroll">
+                <div v-for="grp in FILTER_OPERATOR_GROUPS" :key="grp.id" class="dw-op-group">
+                  <div class="dw-op-group-title">{{ dt(grp.zhTitle, grp.enTitle) }}</div>
+                  <button
+                    v-for="op in grp.operators"
+                    :key="op.code"
+                    type="button"
+                    class="dw-menu-item"
+                    :class="{ 'is-active': node.operator === op.code }"
+                    @click="selectOperator(node, op.code)"
+                  >
+                    <span>{{ dt(op.zhLabel, op.enLabel) }}</span>
+                    <span class="dw-op-symbol dw-mono">{{ op.symbol }}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 5. Dynamic Value Token Pill / Input (Hidden automatically when inputMode === 'none') -->
+          <template v-if="getFilterOperatorMeta(node.operator).inputMode === 'single'">
+            <input
+              v-if="editingValueCondId === node.id"
+              v-token-focus
+              v-model="node.value"
+              type="text"
+              class="dw-token-inline-input dw-mono"
+              :placeholder="dt('输入筛选值（回车确认）…')"
+              :aria-label="dt('输入筛选值…')"
+              data-testid="filter-value-inline-input"
+              @input="emit('change')"
+              @keydown.enter.prevent="confirmSingleValueInput($event.ctrlKey || $event.metaKey)"
+              @keydown.esc.prevent="editingValueCondId = null"
+              @blur="confirmSingleValueInput(false)"
+            />
+            <button
+              v-else
+              type="button"
+              class="dw-token-pill is-value dw-mono"
+              :class="{ 'is-placeholder': node.value.length === 0 }"
+              :title="dt('点击输入筛选值')"
+              :aria-label="dt('点击输入筛选值')"
+              data-testid="filter-token-value"
+              @click="openSingleValueInput(node)"
+            >
+              <span>{{ node.value.length > 0 ? node.value : "<?>" }}</span>
+            </button>
+          </template>
+
+          <!-- Range: Two Side-by-Side Value Boxes -->
           <template v-else-if="getFilterOperatorMeta(node.operator).inputMode === 'range'">
             <input
               v-model="node.value"
               type="text"
-              class="db-compact-input dw-mono"
-              :placeholder="dt('起始值')"
+              class="dw-token-inline-input is-range dw-mono"
+              :placeholder="`<?> ${dt('起始值')}`"
               :aria-label="dt('起始值')"
               @input="emit('change')"
+              @keydown.enter.prevent="emit('quick-apply')"
             />
             <span class="db-muted-text">{{ dt("与") }}</span>
             <input
               v-model="node.secondValue"
               type="text"
-              class="db-compact-input dw-mono"
-              :placeholder="dt('结束值')"
+              class="dw-token-inline-input is-range dw-mono"
+              :placeholder="`<?> ${dt('结束值')}`"
               :aria-label="dt('结束值')"
               @input="emit('change')"
+              @keydown.enter.prevent="emit('quick-apply')"
             />
           </template>
 
-          <!-- Dynamic Value Input: List (In List / Not In List) -->
+          <!-- List: Multi-Value Chips / Comma Input -->
           <div
             v-else-if="getFilterOperatorMeta(node.operator).inputMode === 'list'"
             class="dw-list-tags-box"
@@ -264,33 +494,56 @@ function removeListTag(cond: FilterConditionNode, idx: number): void {
               v-model="listDraftByCondId[node.id]"
               type="text"
               class="dw-list-inline-input dw-mono"
-              :placeholder="dt('输入列表项（回车或逗号添加）…')"
+              :placeholder="
+                node.values.length === 0
+                  ? `<?> ${dt('输入列表项（回车或逗号添加）…')}`
+                  : dt('输入列表项（回车或逗号添加）…')
+              "
               :aria-label="dt('输入列表项（回车或逗号添加）…')"
               @keydown="handleListInputKeydown($event, node)"
               @blur="commitListDraftItem(node)"
             />
           </div>
 
-          <!-- Dynamic Value Input: None (IS NULL / IS NOT NULL / IS EMPTY / IS NOT EMPTY) -->
-          <span v-else class="db-stat-chip">
-            {{ dt("无需输入参数值") }}
-          </span>
+          <!-- 6. Inline Trailing Actions: [+ 添加条件] [()+ 添加括号组] [× 删除] -->
+          <div class="dw-token-row-actions">
+            <button
+              v-if="childIdx === props.group.children.length - 1"
+              type="button"
+              class="dw-token-action-btn"
+              :title="dt('添加条件')"
+              data-testid="btn-filter-add-condition"
+              @click="emit('add-condition', props.group.id)"
+            >
+              <Plus :size="14" />
+              <span>{{ dt("添加条件") }}</span>
+            </button>
 
-          <button
-            type="button"
-            class="db-mini-icon-btn is-danger"
-            :aria-label="dt('删除条件')"
-            :title="dt('删除条件')"
-            @click="emit('remove-node', node.id)"
-          >
-            <Trash2 :size="14" />
-          </button>
+            <button
+              v-if="childIdx === props.group.children.length - 1"
+              type="button"
+              class="dw-token-action-btn"
+              :title="dt('()+ 添加括号组')"
+              data-testid="btn-filter-add-subgroup"
+              @click="emit('add-subgroup', props.group.id)"
+            >
+              <Brackets :size="14" />
+              <span>{{ dt("()+ 添加括号组") }}</span>
+            </button>
+
+            <button
+              type="button"
+              class="db-mini-icon-btn is-danger"
+              :aria-label="dt('删除条件')"
+              :title="dt('删除条件')"
+              data-testid="btn-filter-remove-condition"
+              @click="emit('remove-node', node.id)"
+            >
+              <X :size="14" />
+            </button>
+          </div>
         </div>
       </template>
-    </div>
-
-    <div v-else class="db-muted-text">
-      {{ dt("暂无筛选条件，点击“新增条件”构建参数化过滤规则。") }}
     </div>
   </div>
 </template>

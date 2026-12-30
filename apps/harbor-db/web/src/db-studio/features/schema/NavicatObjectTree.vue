@@ -7,7 +7,6 @@ import {
   ChevronRight,
   Clock,
   Code2,
-  Columns3,
   Copy,
   Database,
   Download,
@@ -15,15 +14,16 @@ import {
   FileCode2,
   FileSpreadsheet,
   Folder,
-  FolderKanban,
+  FolderOpen,
   GitCompareArrows,
   HardDrive,
   Hash,
   KeyRound,
   Layers,
-  ListChecks,
+  Loader2,
   MoreHorizontal,
   Network,
+  PanelLeftClose,
   Pencil,
   Play,
   Plus,
@@ -67,6 +67,7 @@ import {
 import { st } from "./schemaLocale";
 import type {
   CatalogHierarchyResult,
+  CatalogHydratedEvent,
   CatalogObjectSummary,
   DatabaseUserSummary,
   NamespaceManageAction,
@@ -108,6 +109,7 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{
+  "collapse-panel": [];
   "select-connection": [conn: SchemaConnectionProfile];
   "test-connection": [conn: SchemaConnectionProfile];
   "edit-connection": [conn: SchemaConnectionProfile];
@@ -116,6 +118,7 @@ const emit = defineEmits<{
   "save-adhoc": [entry: AdhocSqliteEntry];
   "remove-adhoc": [key: string];
   "reload-objects": [target: ActiveDbTarget];
+  "catalog-hydrated": [event: CatalogHydratedEvent];
   "browse-table": [
     payload: { target: ActiveDbTarget; item: DesktopDbObjectItem; database?: string | null },
   ];
@@ -142,6 +145,7 @@ interface HierarchyState {
   loading: boolean;
   loaded: boolean;
   failed: boolean;
+  errorMessage: string | null;
   data: CatalogHierarchyResult | null;
 }
 
@@ -149,20 +153,28 @@ interface NamespaceObjectsState {
   loading: boolean;
   loaded: boolean;
   failed: boolean;
+  errorMessage: string | null;
   items: CatalogObjectSummary[];
   savedQueries: SavedQuerySummary[];
   users: DatabaseUserSummary[];
+  usersLoading?: boolean;
+  usersLoaded?: boolean;
+  usersFailed?: boolean;
+  usersError?: string | null;
 }
 
 interface TableSubfeatureState {
   loading: boolean;
   loaded: boolean;
+  failed: boolean;
+  errorMessage: string | null;
   ast: TableDesignAst | null;
 }
 
 const hierarchies = reactive<Record<string, HierarchyState>>({});
 const namespaceObjects = reactive<Record<string, NamespaceObjectsState>>({});
 const tableSubfeatures = reactive<Record<string, TableSubfeatureState>>({});
+const loadingCategoryKeys = reactive<Record<string, boolean>>({});
 
 const normalizedFilter = computed(() => filterText.value.trim().toLowerCase());
 
@@ -260,6 +272,7 @@ async function ensureHierarchyLoaded(target: ActiveDbTarget, force = false): Pro
     loading: true,
     loaded: existing?.loaded ?? false,
     failed: false,
+    errorMessage: null,
     data: existing?.data ?? null,
   };
 
@@ -270,12 +283,39 @@ async function ensureHierarchyLoaded(target: ActiveDbTarget, force = false): Pro
       loading: false,
       loaded: true,
       failed: false,
+      errorMessage: null,
       data: res,
     };
 
-    // Auto-expand current/first database & public/main schema
     const defaultDb =
       res.databases.find((d) => d.isCurrent || d.name === res.currentDatabase) ?? res.databases[0];
+    const dbNames = res.databases.map((d) => d.name);
+    const defaultSchemas =
+      relEngine === "postgres"
+        ? (defaultDb?.schemas.map((s) => s.name) ?? ["public"])
+        : relEngine === "sqlite"
+          ? ["main"]
+          : dbNames;
+    const activeDbName = defaultDb?.name ?? res.currentDatabase ?? null;
+    const activeSchemaName =
+      relEngine === "postgres"
+        ? (defaultDb?.schemas.find((s) => s.name === (res.currentSchema || "public"))?.name ??
+          defaultDb?.schemas[0]?.name ??
+          "public")
+        : relEngine === "sqlite"
+          ? "main"
+          : activeDbName;
+
+    emit("catalog-hydrated", {
+      targetKey: target.key,
+      engine: relEngine,
+      activeDatabase: activeDbName,
+      activeSchema: activeSchemaName,
+      databases: dbNames,
+      schemas: defaultSchemas,
+    });
+
+    // Auto-expand current/first database & public/main schema
     if (defaultDb) {
       const dbNodeKey = `${target.key}::db::${defaultDb.name}`;
       expandedNodes[dbNodeKey] = true;
@@ -293,54 +333,16 @@ async function ensureHierarchyLoaded(target: ActiveDbTarget, force = false): Pro
         void ensureNamespaceObjectsLoaded(target, defaultDb.name, schName, force);
       }
     }
-  } catch {
-    // Graceful fallback using legacy objectTrees if /v2/catalog/hierarchy fails on older stub
-    const legacy = props.objectTrees[target.key];
-    if (legacy?.loaded) {
-      const dbName =
-        target.kind === "connection" ? target.connection.database || "default" : "main";
-      const schemas =
-        legacy.schemas.length > 0
-          ? legacy.schemas.map((name) => ({ name }))
-          : [{ name: relEngine === "postgres" ? "public" : "main" }];
-      hierarchies[target.key] = {
-        loading: false,
-        loaded: true,
-        failed: false,
-        data: {
-          engine: relEngine,
-          currentDatabase: dbName,
-          currentSchema: schemas[0]?.name ?? null,
-          capabilities: {
-            databases: relEngine !== "sqlite",
-            schemas: relEngine === "postgres",
-            materializedViews: relEngine === "postgres",
-            sequences: relEngine === "postgres",
-            types: relEngine === "postgres",
-            excludes: relEngine === "postgres",
-            rules: relEngine === "postgres",
-            roles: relEngine !== "sqlite",
-            users: relEngine !== "sqlite",
-            events: relEngine === "mysql",
-            partitions: relEngine !== "sqlite",
-            physicalColumnReorder: relEngine === "mysql",
-            engines: relEngine === "mysql",
-            charsets: relEngine === "mysql",
-            pragma: relEngine === "sqlite",
-            tableRebuild: relEngine === "sqlite",
-            sessionsMonitor: relEngine !== "sqlite",
-          },
-          databases: [{ name: dbName, isCurrent: true, schemas }],
-        },
-      };
-    } else {
-      hierarchies[target.key] = {
-        loading: false,
-        loaded: false,
-        failed: true,
-        data: null,
-      };
-    }
+  } catch (error) {
+    const errMsg = extractErrorMessage(error, st("加载层级目录失败"));
+    hierarchies[target.key] = {
+      loading: false,
+      loaded: false,
+      failed: true,
+      errorMessage: errMsg,
+      data: null,
+    };
+    emit("notify", errMsg, "error");
   }
 }
 
@@ -359,20 +361,23 @@ async function ensureNamespaceObjectsLoaded(
     loading: true,
     loaded: existing?.loaded ?? false,
     failed: false,
+    errorMessage: null,
     items: existing?.items ?? [],
     savedQueries: existing?.savedQueries ?? [],
     users: existing?.users ?? [],
+    usersLoading: existing?.usersLoading ?? false,
+    usersLoaded: existing?.usersLoaded ?? false,
+    usersFailed: existing?.usersFailed ?? false,
+    usersError: existing?.usersError ?? null,
   };
 
   const relEngine = toRelationalEngine(target.engine);
-  const refTarget = toTargetRef(
-    target,
-    dbName,
-    relEngine === "postgres" ? schemaName : relEngine === "sqlite" ? "main" : dbName,
-  );
+  const effectiveSchema =
+    relEngine === "postgres" ? schemaName : relEngine === "sqlite" ? "main" : dbName;
+  const refTarget = toTargetRef(target, dbName, effectiveSchema);
 
   try {
-    const [objRes, sqRes, usersRes] = await Promise.all([
+    const [objRes, sqOutcome] = await Promise.all([
       props.schemaApi.listCatalogObjects(refTarget),
       props.schemaApi
         .listSavedQueries({
@@ -380,34 +385,102 @@ async function ensureNamespaceObjectsLoaded(
           database: dbName,
           schema: relEngine === "postgres" ? schemaName : null,
         })
-        .catch(() => [] as SavedQuerySummary[]),
-      relEngine !== "sqlite"
-        ? props.schemaApi.listDatabaseUsers(refTarget).catch(() => [] as DatabaseUserSummary[])
-        : Promise.resolve([] as DatabaseUserSummary[]),
+        .then((items) => ({ ok: true as const, items }))
+        .catch((err: unknown) => ({ ok: false as const, err })),
     ]);
 
     namespaceObjects[nsKey] = {
       loading: false,
       loaded: true,
       failed: false,
+      errorMessage: null,
       items: objRes.items,
-      savedQueries: sqRes,
-      users: usersRes,
+      savedQueries: sqOutcome.ok ? sqOutcome.items : (existing?.savedQueries ?? []),
+      users: existing?.users ?? [],
+      usersLoading: existing?.usersLoading ?? false,
+      usersLoaded: existing?.usersLoaded ?? false,
+      usersFailed: existing?.usersFailed ?? false,
+      usersError: existing?.usersError ?? null,
     };
-    // Default open Tables category when first loaded
+
     const tablesCatKey = `${nsKey}::cat::tables`;
     if (expandedNodes[tablesCatKey] === undefined) {
       expandedNodes[tablesCatKey] = true;
     }
-  } catch {
+
+    const hData = hierarchies[target.key]?.data;
+    const dbNames = hData?.databases.map((d) => d.name) ?? [dbName];
+    const dbNode = hData?.databases.find((d) => d.name === dbName);
+    const schemaNames =
+      relEngine === "postgres"
+        ? (dbNode?.schemas.map((s) => s.name) ?? [schemaName])
+        : relEngine === "sqlite"
+          ? ["main"]
+          : dbNames;
+
+    emit("catalog-hydrated", {
+      targetKey: target.key,
+      engine: relEngine,
+      activeDatabase: dbName,
+      activeSchema: effectiveSchema,
+      databases: dbNames,
+      schemas: schemaNames,
+      items: objRes.items,
+    });
+
+    if (expandedNodes[`${nsKey}::cat::users`] && relEngine !== "sqlite") {
+      void ensureDatabaseUsersLoaded(target, dbName, schemaName, force);
+    }
+  } catch (error) {
+    const errMsg = extractErrorMessage(error, st("加载对象列表失败"));
     namespaceObjects[nsKey] = {
       loading: false,
       loaded: false,
       failed: true,
+      errorMessage: errMsg,
       items: [],
       savedQueries: [],
       users: [],
+      usersLoading: false,
+      usersLoaded: false,
+      usersFailed: false,
+      usersError: null,
     };
+    emit("notify", errMsg, "error");
+  }
+}
+
+async function ensureDatabaseUsersLoaded(
+  target: ActiveDbTarget,
+  dbName: string,
+  schemaName: string,
+  force = false,
+): Promise<void> {
+  const relEngine = toRelationalEngine(target.engine);
+  if (relEngine === "sqlite") return;
+  const nsKey = namespaceKey(target.key, dbName, schemaName);
+  const state = namespaceObjects[nsKey];
+  if (!state) return;
+  if (state.usersLoading) return;
+  if (state.usersLoaded && !force) return;
+
+  state.usersLoading = true;
+  state.usersFailed = false;
+  state.usersError = null;
+
+  const refTarget = toTargetRef(target, dbName, relEngine === "postgres" ? schemaName : dbName);
+  try {
+    state.users = await props.schemaApi.listDatabaseUsers(refTarget);
+    state.usersLoaded = true;
+    state.usersFailed = false;
+    state.usersError = null;
+  } catch (error) {
+    const errMsg = extractErrorMessage(error, st("加载用户列表失败"));
+    state.usersFailed = true;
+    state.usersError = errMsg;
+    emit("notify", errMsg, "error");
+  } finally {
+    state.usersLoading = false;
   }
 }
 
@@ -426,6 +499,8 @@ async function ensureTableSubfeaturesLoaded(
   tableSubfeatures[key] = {
     loading: true,
     loaded: existing?.loaded ?? false,
+    failed: false,
+    errorMessage: null,
     ast: existing?.ast ?? null,
   };
 
@@ -445,14 +520,20 @@ async function ensureTableSubfeaturesLoaded(
     tableSubfeatures[key] = {
       loading: false,
       loaded: true,
+      failed: false,
+      errorMessage: null,
       ast,
     };
-  } catch {
+  } catch (error) {
+    const errMsg = extractErrorMessage(error, st("加载表结构子特性失败"));
     tableSubfeatures[key] = {
       loading: false,
       loaded: false,
+      failed: true,
+      errorMessage: errMsg,
       ast: null,
     };
+    emit("notify", errMsg, "error");
   }
 }
 
@@ -572,9 +653,53 @@ function toggleCategoryNode(
   const catKey = `${nsKey}::cat::${cat}`;
   const next = !isNodeExpanded(catKey, false);
   expandedNodes[catKey] = next;
-  if (next && !namespaceObjects[nsKey]?.loaded) {
-    void ensureNamespaceObjectsLoaded(target, dbName, schemaName, false);
+  if (next) {
+    if (!namespaceObjects[nsKey]?.loaded || namespaceObjects[nsKey]?.failed) {
+      loadingCategoryKeys[catKey] = true;
+      void ensureNamespaceObjectsLoaded(target, dbName, schemaName, false).finally(() => {
+        delete loadingCategoryKeys[catKey];
+      });
+    } else if (cat === "users") {
+      void ensureDatabaseUsersLoaded(target, dbName, schemaName, false);
+    }
   }
+}
+
+function isDatabaseNodeLoading(
+  targetKey: string,
+  engine: RelationalDbEngine,
+  dbName: string,
+  schemas: { name: string }[],
+): boolean {
+  if (engine === "postgres") {
+    const defaultSch = schemas.find((s) => s.name === "public")?.name ?? schemas[0]?.name;
+    if (!defaultSch) return false;
+    const ns = namespaceObjects[namespaceKey(targetKey, dbName, defaultSch)];
+    return Boolean(ns?.loading && !ns.loaded);
+  }
+  const schName = engine === "sqlite" ? "main" : dbName;
+  return Boolean(namespaceObjects[namespaceKey(targetKey, dbName, schName)]?.loading);
+}
+
+function isCategoryNodeLoading(
+  targetKey: string,
+  dbName: string,
+  schemaName: string,
+  cat: NavicatCategoryKey,
+  defaultOpen = false,
+): boolean {
+  const nsKey = namespaceKey(targetKey, dbName, schemaName);
+  const catKey = `${nsKey}::cat::${cat}`;
+  const ns = namespaceObjects[nsKey];
+  if (cat === "users" && ns?.usersLoading) return true;
+  if (loadingCategoryKeys[catKey]) return true;
+  return Boolean(ns?.loading && isNodeExpanded(catKey, defaultOpen));
+}
+
+function schemaObjectTotal(targetKey: string, dbName: string, schemaName: string): number | null {
+  const ns = namespaceObjects[namespaceKey(targetKey, dbName, schemaName)];
+  if (!ns?.loaded) return null;
+  return ns.items.length + ns.savedQueries.length;
 }
 
 function toggleTableExpand(
@@ -1762,8 +1887,9 @@ async function refreshMaintainPreview(): Promise<void> {
       previewOnly: true,
     });
     maintainModal.previewSql = res.sqlStatements.join(";\n");
-  } catch {
+  } catch (error) {
     maintainModal.previewSql = `${maintainModal.action.toUpperCase()} ${maintainModal.table}`;
+    emit("notify", extractErrorMessage(error, st("表维护操作失败")), "warning");
   }
 }
 
@@ -1818,6 +1944,21 @@ async function submitMaintainModal(): Promise<void> {
 
 <template>
   <aside class="db-sidebar" :aria-label="t('数据库连接与对象树')">
+    <header class="db-sidebar-pane-head">
+      <strong>{{ t("资源管理器") }}</strong>
+      <div class="db-sidebar-pane-actions">
+        <button
+          type="button"
+          class="db-mini-icon-btn"
+          :aria-label="t('折叠侧栏面板')"
+          :title="t('折叠侧栏面板')"
+          @click="emit('collapse-panel')"
+        >
+          <PanelLeftClose :size="14" />
+        </button>
+      </div>
+    </header>
+
     <div class="db-sidebar-search-wrap">
       <form role="search" class="db-composite-search" @submit.prevent>
         <Search :size="14" class="db-search-icon" />
@@ -1841,7 +1982,7 @@ async function submitMaintainModal(): Promise<void> {
     </div>
 
     <div class="db-tree-scroll">
-      <!-- 临时打开的 SQLite 文件区（main -> 分类目录 -> 表下钻子特性树） -->
+      <!-- 临时打开的 SQLite 文件区（main -> 分类目录文件夹 -> 表下钻子特性文件夹树） -->
       <section
         v-if="filteredAdhocFiles.length > 0"
         class="db-tree-section"
@@ -1864,7 +2005,8 @@ async function submitMaintainModal(): Promise<void> {
             @click="handleAdhocClick(entry)"
           >
             <span class="db-chevron">
-              <ChevronDown v-if="isTargetExpanded(entry.key)" :size="14" />
+              <Loader2 v-if="hierarchies[entry.key]?.loading" :size="14" class="db-spin" />
+              <ChevronDown v-else-if="isTargetExpanded(entry.key)" :size="14" />
               <ChevronRight v-else :size="14" />
             </span>
             <HardDrive :size="14" class="db-node-icon" />
@@ -1901,13 +2043,28 @@ async function submitMaintainModal(): Promise<void> {
 
           <!-- SQLite main 命名空间 -->
           <div v-if="isTargetExpanded(entry.key)" class="db-objects-container">
+            <div v-if="hierarchies[entry.key]?.failed" class="db-tree-retry-row">
+              <span>{{ hierarchies[entry.key]?.errorMessage || t("未能读取对象列表") }}</span>
+              <button type="button" class="table-row-action" @click="reloadHierarchy(entry.key)">
+                {{ t("重试") }}
+              </button>
+            </div>
+
             <div
               class="ns-tree-row ns-indent-1"
               @click="toggleDatabaseNode(toAdhocTarget(entry), 'main', [{ name: 'main' }])"
               @contextmenu.prevent="openDatabaseMenu($event, toAdhocTarget(entry), 'main')"
             >
               <span class="db-chevron">
-                <ChevronDown v-if="isNodeExpanded(`${entry.key}::db::main`, true)" :size="14" />
+                <Loader2
+                  v-if="isDatabaseNodeLoading(entry.key, 'sqlite', 'main', [{ name: 'main' }])"
+                  :size="14"
+                  class="db-spin"
+                />
+                <ChevronDown
+                  v-else-if="isNodeExpanded(`${entry.key}::db::main`, true)"
+                  :size="14"
+                />
                 <ChevronRight v-else :size="14" />
               </span>
               <Database :size="14" class="db-node-icon" />
@@ -1929,6 +2086,25 @@ async function submitMaintainModal(): Promise<void> {
             </div>
 
             <template v-if="isNodeExpanded(`${entry.key}::db::main`, true)">
+              <div
+                v-if="namespaceObjects[namespaceKey(entry.key, 'main', 'main')]?.failed"
+                class="db-tree-retry-row"
+              >
+                <span>
+                  {{
+                    namespaceObjects[namespaceKey(entry.key, "main", "main")]?.errorMessage ||
+                    st("加载对象列表失败")
+                  }}
+                </span>
+                <button
+                  type="button"
+                  class="table-row-action"
+                  @click="ensureNamespaceObjectsLoaded(toAdhocTarget(entry), 'main', 'main', true)"
+                >
+                  {{ t("重试") }}
+                </button>
+              </div>
+
               <template
                 v-for="cat in getEngineCategoryKeys('sqlite')"
                 :key="`${entry.key}::main::${cat}`"
@@ -1941,8 +2117,13 @@ async function submitMaintainModal(): Promise<void> {
                   "
                 >
                   <span class="db-chevron">
+                    <Loader2
+                      v-if="isCategoryNodeLoading(entry.key, 'main', 'main', cat, cat === 'tables')"
+                      :size="14"
+                      class="db-spin"
+                    />
                     <ChevronDown
-                      v-if="
+                      v-else-if="
                         isNodeExpanded(
                           `${namespaceKey(entry.key, 'main', 'main')}::cat::${cat}`,
                           cat === 'tables',
@@ -1952,11 +2133,17 @@ async function submitMaintainModal(): Promise<void> {
                     />
                     <ChevronRight v-else :size="14" />
                   </span>
-                  <Table2 v-if="cat === 'tables'" :size="14" class="db-node-icon" />
-                  <Eye v-else-if="cat === 'views'" :size="14" class="db-node-icon" />
-                  <KeyRound v-else-if="cat === 'indexes'" :size="14" class="db-node-icon" />
-                  <Zap v-else-if="cat === 'triggers'" :size="14" class="db-node-icon" />
-                  <FileCode2 v-else :size="14" class="db-node-icon" />
+                  <FolderOpen
+                    v-if="
+                      isNodeExpanded(
+                        `${namespaceKey(entry.key, 'main', 'main')}::cat::${cat}`,
+                        cat === 'tables',
+                      )
+                    "
+                    :size="14"
+                    class="db-node-icon ns-folder-icon"
+                  />
+                  <Folder v-else :size="14" class="db-node-icon ns-folder-icon" />
                   <span class="ns-tree-label">{{ categoryLabel("sqlite", cat) }}</span>
                   <span class="db-count-pill db-tabular">
                     {{
@@ -2040,8 +2227,16 @@ async function submitMaintainModal(): Promise<void> {
                             toggleTableExpand(toAdhocTarget(entry), 'main', 'main', item.name)
                           "
                         >
-                          <ChevronDown
+                          <Loader2
                             v-if="
+                              tableSubfeatures[tableSubKey(entry.key, 'main', 'main', item.name)]
+                                ?.loading
+                            "
+                            :size="14"
+                            class="db-spin"
+                          />
+                          <ChevronDown
+                            v-else-if="
                               isNodeExpanded(
                                 tableSubKey(entry.key, 'main', 'main', item.name),
                                 false,
@@ -2096,7 +2291,7 @@ async function submitMaintainModal(): Promise<void> {
                         </div>
                       </div>
 
-                      <!-- SQLite 表节点展开子特性树 -->
+                      <!-- SQLite 表节点展开子特性文件夹树 -->
                       <template
                         v-if="
                           item.kind === 'table' &&
@@ -2106,59 +2301,129 @@ async function submitMaintainModal(): Promise<void> {
                         <div
                           v-if="
                             tableSubfeatures[tableSubKey(entry.key, 'main', 'main', item.name)]
-                              ?.loading
+                              ?.failed
                           "
-                          class="db-tree-empty-hint"
+                          class="db-tree-retry-row"
                         >
-                          {{ st("加载子特性…") }}
-                        </div>
-                        <template v-else>
-                          <div
-                            v-for="subKind in getTableSubfeatureKinds('sqlite', false)"
-                            :key="`${item.name}:${subKind}`"
-                            class="ns-tree-row ns-indent-4"
+                          <span>
+                            {{
+                              tableSubfeatures[tableSubKey(entry.key, "main", "main", item.name)]
+                                ?.errorMessage || st("加载表结构子特性失败")
+                            }}
+                          </span>
+                          <button
+                            type="button"
+                            class="table-row-action"
                             @click="
-                              emitSchemaAction(toAdhocTarget(entry), 'designTable', {
-                                target: toTargetRef(toAdhocTarget(entry), 'main', 'main'),
-                                objectName: item.name,
-                                objectKind: 'table',
-                                initialSubTab: subKind,
-                              })
+                              ensureTableSubfeaturesLoaded(
+                                toAdhocTarget(entry),
+                                'main',
+                                'main',
+                                item.name,
+                                true,
+                              )
                             "
                           >
-                            <Columns3
-                              v-if="subKind === 'columns'"
-                              :size="14"
-                              class="db-node-icon"
-                            />
-                            <KeyRound
-                              v-else-if="subKind === 'indexes' || subKind === 'uniqueKeys'"
-                              :size="14"
-                              class="db-node-icon"
-                            />
-                            <Network
-                              v-else-if="subKind === 'foreignKeys'"
-                              :size="14"
-                              class="db-node-icon"
-                            />
-                            <ListChecks
-                              v-else-if="subKind === 'checks'"
-                              :size="14"
-                              class="db-node-icon"
-                            />
-                            <Zap v-else :size="14" class="db-node-icon" />
-                            <span class="ns-tree-label">{{ subfeatureLabel(subKind) }}</span>
-                            <span class="ns-tree-meta">
-                              {{
-                                subfeatureItemsSummary(
+                            {{ t("重试") }}
+                          </button>
+                        </div>
+                        <template
+                          v-else-if="
+                            tableSubfeatures[tableSubKey(entry.key, 'main', 'main', item.name)]
+                              ?.loaded
+                          "
+                        >
+                          <template
+                            v-for="subKind in getTableSubfeatureKinds('sqlite', false)"
+                            :key="`${item.name}:${subKind}`"
+                          >
+                            <div
+                              class="ns-tree-row ns-indent-4"
+                              @click="
+                                emitSchemaAction(toAdhocTarget(entry), 'designTable', {
+                                  target: toTargetRef(toAdhocTarget(entry), 'main', 'main'),
+                                  objectName: item.name,
+                                  objectKind: 'table',
+                                  initialSubTab: subKind,
+                                })
+                              "
+                            >
+                              <span
+                                class="db-chevron"
+                                @click.stop="
+                                  expandedNodes[
+                                    `${tableSubKey(entry.key, 'main', 'main', item.name)}::${subKind}`
+                                  ] =
+                                    !expandedNodes[
+                                      `${tableSubKey(entry.key, 'main', 'main', item.name)}::${subKind}`
+                                    ]
+                                "
+                              >
+                                <ChevronDown
+                                  v-if="
+                                    expandedNodes[
+                                      `${tableSubKey(entry.key, 'main', 'main', item.name)}::${subKind}`
+                                    ]
+                                  "
+                                  :size="14"
+                                />
+                                <ChevronRight v-else :size="14" />
+                              </span>
+                              <FolderOpen
+                                v-if="
+                                  expandedNodes[
+                                    `${tableSubKey(entry.key, 'main', 'main', item.name)}::${subKind}`
+                                  ]
+                                "
+                                :size="14"
+                                class="db-node-icon ns-folder-icon"
+                              />
+                              <Folder v-else :size="14" class="db-node-icon ns-folder-icon" />
+                              <span class="ns-tree-label">{{ subfeatureLabel(subKind) }}</span>
+                              <span class="db-count-pill db-tabular">
+                                {{
+                                  subfeatureItemsSummary(
+                                    tableSubfeatures[
+                                      tableSubKey(entry.key, "main", "main", item.name)
+                                    ]?.ast ?? null,
+                                    subKind,
+                                  ).length
+                                }}
+                              </span>
+                            </div>
+
+                            <template
+                              v-if="
+                                expandedNodes[
+                                  `${tableSubKey(entry.key, 'main', 'main', item.name)}::${subKind}`
+                                ]
+                              "
+                            >
+                              <div
+                                v-for="subItem in subfeatureItemsSummary(
                                   tableSubfeatures[
-                                    tableSubKey(entry.key, "main", "main", item.name)
+                                    tableSubKey(entry.key, 'main', 'main', item.name)
                                   ]?.ast ?? null,
                                   subKind,
-                                ).length
-                              }}
-                            </span>
-                          </div>
+                                )"
+                                :key="subItem.key"
+                                class="ns-tree-row ns-indent-5"
+                                @click="
+                                  emitSchemaAction(toAdhocTarget(entry), 'designTable', {
+                                    target: toTargetRef(toAdhocTarget(entry), 'main', 'main'),
+                                    objectName: item.name,
+                                    objectKind: 'table',
+                                    initialSubTab: subKind,
+                                  })
+                                "
+                              >
+                                <span class="ns-tree-label db-mono">{{ subItem.label }}</span>
+                                <span v-if="subItem.badge" class="ns-tree-meta db-mono">
+                                  {{ subItem.badge }}
+                                </span>
+                              </div>
+                            </template>
+                          </template>
                         </template>
                       </template>
                     </template>
@@ -2195,7 +2460,8 @@ async function submitMaintainModal(): Promise<void> {
           >
             <ChevronDown v-if="isGroupExpanded(group.groupKey)" :size="14" />
             <ChevronRight v-else :size="14" />
-            <Folder :size="14" />
+            <FolderOpen v-if="isGroupExpanded(group.groupKey)" :size="14" class="ns-folder-icon" />
+            <Folder v-else :size="14" class="ns-folder-icon" />
             <span class="ns-group-title">{{ group.groupName }}</span>
             <span class="db-count-pill db-tabular">{{ group.items.length }}</span>
           </div>
@@ -2213,11 +2479,20 @@ async function submitMaintainModal(): Promise<void> {
                 :data-env="normalizeEnvColor(conn.envColor)"
                 @click="handleConnectionClick(conn)"
               >
-                <span v-if="ENGINE_META[conn.engine].isRelational" class="db-chevron">
-                  <ChevronDown v-if="isTargetExpanded(`conn:${conn.id}`)" :size="14" />
-                  <ChevronRight v-else :size="14" />
+                <span class="db-chevron">
+                  <Loader2
+                    v-if="
+                      Boolean(testingIds[conn.id]) ||
+                      Boolean(hierarchies[`conn:${conn.id}`]?.loading)
+                    "
+                    :size="14"
+                    class="db-spin"
+                  />
+                  <template v-else-if="ENGINE_META[conn.engine].isRelational">
+                    <ChevronDown v-if="isTargetExpanded(`conn:${conn.id}`)" :size="14" />
+                    <ChevronRight v-else :size="14" />
+                  </template>
                 </span>
-                <span v-else class="db-chevron" />
 
                 <Database :size="14" class="db-node-icon" />
                 <div class="db-conn-meta">
@@ -2281,7 +2556,8 @@ async function submitMaintainModal(): Promise<void> {
                     :aria-label="t('测试连接连通性与延迟')"
                     @click="emit('test-connection', conn)"
                   >
-                    <Activity :size="14" />
+                    <Loader2 v-if="testingIds[conn.id]" :size="14" class="db-spin" />
+                    <Activity v-else :size="14" />
                   </button>
                   <button
                     v-if="canManage"
@@ -2309,11 +2585,10 @@ async function submitMaintainModal(): Promise<void> {
                 v-if="ENGINE_META[conn.engine].isRelational && isTargetExpanded(`conn:${conn.id}`)"
                 class="db-objects-container"
               >
-                <div v-if="hierarchies[`conn:${conn.id}`]?.loading" class="db-tree-empty-hint">
-                  {{ st("加载层级目录…") }}
-                </div>
-                <div v-else-if="hierarchies[`conn:${conn.id}`]?.failed" class="db-tree-retry-row">
-                  <span>{{ t("未能读取对象列表") }}</span>
+                <div v-if="hierarchies[`conn:${conn.id}`]?.failed" class="db-tree-retry-row">
+                  <span>
+                    {{ hierarchies[`conn:${conn.id}`]?.errorMessage || t("未能读取对象列表") }}
+                  </span>
                   <button
                     type="button"
                     class="table-row-action"
@@ -2345,15 +2620,33 @@ async function submitMaintainModal(): Promise<void> {
                       "
                     >
                       <span class="db-chevron">
+                        <Loader2
+                          v-if="
+                            isDatabaseNodeLoading(
+                              `conn:${conn.id}`,
+                              toRelationalEngine(conn.engine),
+                              dbNode.name,
+                              dbNode.schemas,
+                            )
+                          "
+                          :size="14"
+                          class="db-spin"
+                        />
                         <ChevronDown
-                          v-if="isNodeExpanded(`conn:${conn.id}::db::${dbNode.name}`, false)"
+                          v-else-if="isNodeExpanded(`conn:${conn.id}::db::${dbNode.name}`, false)"
                           :size="14"
                         />
                         <ChevronRight v-else :size="14" />
                       </span>
                       <Database :size="14" class="db-node-icon" />
                       <span class="ns-tree-label is-strong db-mono">{{ dbNode.name }}</span>
-                      <span v-if="dbNode.charset" class="ns-tree-meta db-mono">
+                      <span
+                        v-if="conn.engine === 'postgres' && dbNode.schemas.length > 0"
+                        class="db-count-pill db-tabular"
+                      >
+                        {{ dbNode.schemas.length }}
+                      </span>
+                      <span v-else-if="dbNode.charset" class="ns-tree-meta db-mono">
                         {{ dbNode.charset }}
                       </span>
                       <div class="ns-tree-actions" @click.stop>
@@ -2404,7 +2697,7 @@ async function submitMaintainModal(): Promise<void> {
                     </div>
 
                     <template v-if="isNodeExpanded(`conn:${conn.id}::db::${dbNode.name}`, false)">
-                      <!-- PostgreSQL 专属 Schema 层；MySQL/SQLite 直接进入分类目录（通过单虚拟元素统一复用模板） -->
+                      <!-- PostgreSQL 专属 Schema 文件夹层；MySQL/SQLite 直接进入分类目录 -->
                       <template
                         v-for="schNode in conn.engine === 'postgres'
                           ? dbNode.schemas.length > 0
@@ -2429,8 +2722,17 @@ async function submitMaintainModal(): Promise<void> {
                           "
                         >
                           <span class="db-chevron">
-                            <ChevronDown
+                            <Loader2
                               v-if="
+                                namespaceObjects[
+                                  namespaceKey(`conn:${conn.id}`, dbNode.name, schNode.name)
+                                ]?.loading
+                              "
+                              :size="14"
+                              class="db-spin"
+                            />
+                            <ChevronDown
+                              v-else-if="
                                 isNodeExpanded(
                                   `conn:${conn.id}::db::${dbNode.name}::sch::${schNode.name}`,
                                   false,
@@ -2440,8 +2742,27 @@ async function submitMaintainModal(): Promise<void> {
                             />
                             <ChevronRight v-else :size="14" />
                           </span>
-                          <FolderKanban :size="14" class="db-node-icon" />
+                          <FolderOpen
+                            v-if="
+                              isNodeExpanded(
+                                `conn:${conn.id}::db::${dbNode.name}::sch::${schNode.name}`,
+                                false,
+                              )
+                            "
+                            :size="14"
+                            class="db-node-icon ns-folder-icon"
+                          />
+                          <Folder v-else :size="14" class="db-node-icon ns-folder-icon" />
                           <span class="ns-tree-label is-strong db-mono">{{ schNode.name }}</span>
+                          <span
+                            v-if="
+                              schemaObjectTotal(`conn:${conn.id}`, dbNode.name, schNode.name) !==
+                              null
+                            "
+                            class="db-count-pill db-tabular"
+                          >
+                            {{ schemaObjectTotal(`conn:${conn.id}`, dbNode.name, schNode.name) }}
+                          </span>
                           <div class="ns-tree-actions" @click.stop>
                             <button
                               type="button"
@@ -2477,7 +2798,7 @@ async function submitMaintainModal(): Promise<void> {
                           </div>
                         </div>
 
-                        <!-- 分类目录层 -->
+                        <!-- 分类文件夹目录层 -->
                         <template
                           v-if="
                             conn.engine !== 'postgres' ||
@@ -2491,11 +2812,31 @@ async function submitMaintainModal(): Promise<void> {
                             v-if="
                               namespaceObjects[
                                 namespaceKey(`conn:${conn.id}`, dbNode.name, schNode.name)
-                              ]?.loading
+                              ]?.failed
                             "
-                            class="db-tree-empty-hint"
+                            class="db-tree-retry-row"
                           >
-                            {{ st("加载对象列表…") }}
+                            <span>
+                              {{
+                                namespaceObjects[
+                                  namespaceKey(`conn:${conn.id}`, dbNode.name, schNode.name)
+                                ]?.errorMessage || st("加载对象列表失败")
+                              }}
+                            </span>
+                            <button
+                              type="button"
+                              class="table-row-action"
+                              @click="
+                                ensureNamespaceObjectsLoaded(
+                                  toConnectionTarget(conn),
+                                  dbNode.name,
+                                  schNode.name,
+                                  true,
+                                )
+                              "
+                            >
+                              {{ t("重试") }}
+                            </button>
                           </div>
 
                           <template
@@ -2524,8 +2865,21 @@ async function submitMaintainModal(): Promise<void> {
                               "
                             >
                               <span class="db-chevron">
-                                <ChevronDown
+                                <Loader2
                                   v-if="
+                                    isCategoryNodeLoading(
+                                      `conn:${conn.id}`,
+                                      dbNode.name,
+                                      schNode.name,
+                                      cat,
+                                      false,
+                                    )
+                                  "
+                                  :size="14"
+                                  class="db-spin"
+                                />
+                                <ChevronDown
+                                  v-else-if="
                                     isNodeExpanded(
                                       `${namespaceKey(`conn:${conn.id}`, dbNode.name, schNode.name)}::cat::${cat}`,
                                       false,
@@ -2535,41 +2889,17 @@ async function submitMaintainModal(): Promise<void> {
                                 />
                                 <ChevronRight v-else :size="14" />
                               </span>
-                              <Table2 v-if="cat === 'tables'" :size="14" class="db-node-icon" />
-                              <Eye v-else-if="cat === 'views'" :size="14" class="db-node-icon" />
-                              <Layers
-                                v-else-if="cat === 'materializedViews'"
+                              <FolderOpen
+                                v-if="
+                                  isNodeExpanded(
+                                    `${namespaceKey(`conn:${conn.id}`, dbNode.name, schNode.name)}::cat::${cat}`,
+                                    false,
+                                  )
+                                "
                                 :size="14"
-                                class="db-node-icon"
+                                class="db-node-icon ns-folder-icon"
                               />
-                              <Code2
-                                v-else-if="cat === 'routines'"
-                                :size="14"
-                                class="db-node-icon"
-                              />
-                              <Clock v-else-if="cat === 'events'" :size="14" class="db-node-icon" />
-                              <FileCode2
-                                v-else-if="cat === 'queries'"
-                                :size="14"
-                                class="db-node-icon"
-                              />
-                              <Hash
-                                v-else-if="cat === 'sequences'"
-                                :size="14"
-                                class="db-node-icon"
-                              />
-                              <Sparkles
-                                v-else-if="cat === 'types'"
-                                :size="14"
-                                class="db-node-icon"
-                              />
-                              <KeyRound
-                                v-else-if="cat === 'indexes'"
-                                :size="14"
-                                class="db-node-icon"
-                              />
-                              <Zap v-else-if="cat === 'triggers'" :size="14" class="db-node-icon" />
-                              <Users v-else :size="14" class="db-node-icon" />
+                              <Folder v-else :size="14" class="db-node-icon ns-folder-icon" />
 
                               <span class="ns-tree-label">
                                 {{ categoryLabel(toRelationalEngine(conn.engine), cat) }}
@@ -2667,6 +2997,37 @@ async function submitMaintainModal(): Promise<void> {
                               <!-- 用户 / 角色节点 -->
                               <template v-else-if="cat === 'users'">
                                 <div
+                                  v-if="
+                                    namespaceObjects[
+                                      namespaceKey(`conn:${conn.id}`, dbNode.name, schNode.name)
+                                    ]?.usersFailed
+                                  "
+                                  class="db-tree-retry-row"
+                                >
+                                  <span>
+                                    {{
+                                      namespaceObjects[
+                                        namespaceKey(`conn:${conn.id}`, dbNode.name, schNode.name)
+                                      ]?.usersError || st("加载用户列表失败")
+                                    }}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    class="table-row-action"
+                                    @click="
+                                      ensureDatabaseUsersLoaded(
+                                        toConnectionTarget(conn),
+                                        dbNode.name,
+                                        schNode.name,
+                                        true,
+                                      )
+                                    "
+                                  >
+                                    {{ t("重试") }}
+                                  </button>
+                                </div>
+
+                                <div
                                   v-for="usr in (
                                     namespaceObjects[
                                       namespaceKey(`conn:${conn.id}`, dbNode.name, schNode.name)
@@ -2747,8 +3108,22 @@ async function submitMaintainModal(): Promise<void> {
                                         )
                                       "
                                     >
-                                      <ChevronDown
+                                      <Loader2
                                         v-if="
+                                          tableSubfeatures[
+                                            tableSubKey(
+                                              `conn:${conn.id}`,
+                                              dbNode.name,
+                                              schNode.name,
+                                              obj.name,
+                                            )
+                                          ]?.loading
+                                        "
+                                        :size="14"
+                                        class="db-spin"
+                                      />
+                                      <ChevronDown
+                                        v-else-if="
                                           isNodeExpanded(
                                             tableSubKey(
                                               `conn:${conn.id}`,
@@ -2917,7 +3292,7 @@ async function submitMaintainModal(): Promise<void> {
                                     </div>
                                   </div>
 
-                                  <!-- 表节点展开下钻子特性树（点击直接打开 TableDesignerPane 对应子标签页） -->
+                                  <!-- 表节点展开下钻子特性文件夹树 -->
                                   <template
                                     v-if="
                                       obj.kind === 'table' &&
@@ -2941,13 +3316,50 @@ async function submitMaintainModal(): Promise<void> {
                                             schNode.name,
                                             obj.name,
                                           )
-                                        ]?.loading
+                                        ]?.failed
                                       "
-                                      class="db-tree-empty-hint"
+                                      class="db-tree-retry-row"
                                     >
-                                      {{ st("加载子特性…") }}
+                                      <span>
+                                        {{
+                                          tableSubfeatures[
+                                            tableSubKey(
+                                              `conn:${conn.id}`,
+                                              dbNode.name,
+                                              schNode.name,
+                                              obj.name,
+                                            )
+                                          ]?.errorMessage || st("加载表结构子特性失败")
+                                        }}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        class="table-row-action"
+                                        @click="
+                                          ensureTableSubfeaturesLoaded(
+                                            toConnectionTarget(conn),
+                                            dbNode.name,
+                                            schNode.name,
+                                            obj.name,
+                                            true,
+                                          )
+                                        "
+                                      >
+                                        {{ t("重试") }}
+                                      </button>
                                     </div>
-                                    <template v-else>
+                                    <template
+                                      v-else-if="
+                                        tableSubfeatures[
+                                          tableSubKey(
+                                            `conn:${conn.id}`,
+                                            dbNode.name,
+                                            schNode.name,
+                                            obj.name,
+                                          )
+                                        ]?.loaded
+                                      "
+                                    >
                                       <template
                                         v-for="subKind in getTableSubfeatureKinds(
                                           toRelationalEngine(conn.engine),
@@ -3021,46 +3433,25 @@ async function submitMaintainModal(): Promise<void> {
                                             />
                                             <ChevronRight v-else :size="14" />
                                           </span>
-                                          <Columns3
-                                            v-if="subKind === 'columns'"
-                                            :size="14"
-                                            class="db-node-icon"
-                                          />
-                                          <KeyRound
-                                            v-else-if="
-                                              subKind === 'indexes' || subKind === 'uniqueKeys'
+                                          <FolderOpen
+                                            v-if="
+                                              expandedNodes[
+                                                `${tableSubKey(`conn:${conn.id}`, dbNode.name, schNode.name, obj.name)}::${subKind}`
+                                              ]
                                             "
                                             :size="14"
-                                            class="db-node-icon"
+                                            class="db-node-icon ns-folder-icon"
                                           />
-                                          <Network
-                                            v-else-if="subKind === 'foreignKeys'"
+                                          <Folder
+                                            v-else
                                             :size="14"
-                                            class="db-node-icon"
+                                            class="db-node-icon ns-folder-icon"
                                           />
-                                          <ListChecks
-                                            v-else-if="
-                                              subKind === 'checks' || subKind === 'excludes'
-                                            "
-                                            :size="14"
-                                            class="db-node-icon"
-                                          />
-                                          <Code2
-                                            v-else-if="subKind === 'rules'"
-                                            :size="14"
-                                            class="db-node-icon"
-                                          />
-                                          <Layers
-                                            v-else-if="subKind === 'partitions'"
-                                            :size="14"
-                                            class="db-node-icon"
-                                          />
-                                          <Zap v-else :size="14" class="db-node-icon" />
 
                                           <span class="ns-tree-label">
                                             {{ subfeatureLabel(subKind) }}
                                           </span>
-                                          <span class="ns-tree-meta">
+                                          <span class="db-count-pill db-tabular">
                                             {{
                                               subfeatureItemsSummary(
                                                 tableSubfeatures[

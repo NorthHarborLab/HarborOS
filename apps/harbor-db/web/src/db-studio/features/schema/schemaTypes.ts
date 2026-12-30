@@ -137,6 +137,30 @@ export interface CatalogObjectListResult {
   items: CatalogObjectSummary[];
 }
 
+export interface AutocompleteColumnItem {
+  table: string;
+  column: string;
+  dataType: string;
+  comment?: string | null;
+  isPrimaryKey: boolean;
+}
+
+export interface AutocompleteColumnsResult {
+  database: string | null;
+  schema: string | null;
+  columns: AutocompleteColumnItem[];
+}
+
+export interface CatalogHydratedEvent {
+  targetKey: string;
+  engine: RelationalDbEngine;
+  activeDatabase: string | null;
+  activeSchema: string | null;
+  databases: string[];
+  schemas: string[];
+  items?: CatalogObjectSummary[];
+}
+
 export interface SavedQuerySummary {
   id: string;
   connectionId?: string | null;

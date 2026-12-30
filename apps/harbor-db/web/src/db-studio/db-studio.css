@@ -165,11 +165,25 @@ body.db-resizing {
 }
 
 .db-active-name {
-  max-width: 240px;
+  max-width: 220px;
   overflow: hidden;
   font-size: 13px;
   font-weight: 600;
   color: var(--text-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.db-breadcrumb-sep {
+  color: var(--text-subtle);
+  flex: none;
+}
+
+.db-breadcrumb-seg {
+  max-width: 140px;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--text-muted);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -458,7 +472,460 @@ button.primary:disabled {
   min-width: 0;
   min-height: 0;
   background: var(--surface);
+  border-right: 1px solid var(--border);
   flex: none;
+}
+
+/* 44px Harbor Code 风格垂直图标活动栏 */
+.db-activity-rail {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 44px;
+  min-width: 44px;
+  min-height: 0;
+  padding: 4px 0;
+  background: var(--canvas);
+  border-right: 1px solid var(--border);
+  flex: none;
+  user-select: none;
+}
+
+.db-activity-tools {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.db-activity-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 44px;
+  padding: 0;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  cursor: pointer;
+  flex: none;
+  line-height: 1;
+  transition:
+    background-color var(--motion-fast) var(--motion-ease-standard),
+    color var(--motion-fast) var(--motion-ease-standard);
+}
+
+.db-activity-icon > svg {
+  display: block;
+  flex: none;
+  pointer-events: none;
+}
+
+.db-activity-icon:hover {
+  color: var(--text-strong);
+  background: var(--control-hover);
+}
+
+.db-activity-icon:active {
+  background: var(--control-active);
+}
+
+.db-activity-icon:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.db-activity-icon[aria-pressed="true"] {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+}
+
+.db-activity-icon::before {
+  content: "";
+  position: absolute;
+  inset: 8px auto 8px 0;
+  width: 3px;
+  background: var(--accent);
+  border-radius: 2px;
+  transform: scaleY(0);
+  transform-origin: center;
+  opacity: 0;
+  transition:
+    transform var(--motion-normal) var(--motion-ease-standard),
+    opacity var(--motion-fast) var(--motion-ease-standard);
+}
+
+.db-activity-icon[aria-pressed="true"]::before {
+  transform: scaleY(1);
+  opacity: 1;
+}
+
+.db-activity-badge {
+  position: absolute;
+  right: 3px;
+  bottom: 4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  color: var(--on-accent);
+  background: var(--accent);
+  border-radius: 999px;
+  pointer-events: none;
+}
+
+.db-activity-badge[data-dirty="true"] {
+  color: var(--text-strong);
+  background: var(--warning-soft);
+  border: 1px solid var(--warning);
+  line-height: 14px;
+}
+
+.db-activity-dirty-dot {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 7px;
+  height: 7px;
+  background: var(--warning);
+  border-radius: 999px;
+  pointer-events: none;
+}
+
+/* 侧栏活动面板统一头部与分区内容样式 */
+.db-sidebar-pane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 8px 0 12px;
+  background: var(--surface-muted);
+  border-bottom: 1px solid var(--border);
+  flex: none;
+  user-select: none;
+}
+
+.db-sidebar-pane-head > strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.db-sidebar-pane-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.db-sidebar-subbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  background: var(--surface-muted);
+  border-bottom: 1px solid var(--border);
+}
+
+.db-segmented-full {
+  display: flex;
+  width: 100%;
+}
+
+.db-segmented-full > .db-segment-btn {
+  flex: 1;
+}
+
+.db-queries-filter-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.db-scope-toggle-chip {
+  height: 24px;
+  padding: 0 8px;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  background: var(--control);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.db-scope-toggle-chip:hover {
+  color: var(--text-strong);
+  background: var(--control-hover);
+}
+
+.db-scope-toggle-chip.is-active {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  font-weight: 600;
+}
+
+.db-sidebar-loading-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.db-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+}
+
+.db-history-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  padding: 8px 10px;
+  text-align: left;
+  color: var(--text);
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.db-history-card:hover {
+  background: var(--control-hover);
+  border-color: var(--border-strong);
+}
+
+.db-history-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.db-history-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.db-history-sql {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--text-strong);
+  word-break: break-all;
+}
+
+.db-history-err {
+  font-size: 11px;
+  color: var(--danger);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.db-tools-context-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 12px;
+  font-size: 12px;
+  color: var(--text-muted);
+  background: var(--surface-subtle);
+  border-bottom: 1px solid var(--border);
+}
+
+.db-tools-context-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.db-tools-scroll {
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.db-tools-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.db-tools-group-title {
+  margin: 0;
+  padding: 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.db-tools-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.db-tool-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  text-align: left;
+  color: var(--text);
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--motion-ease-standard),
+    border-color var(--motion-fast) var(--motion-ease-standard);
+}
+
+.db-tool-card:hover:not(:disabled) {
+  background: var(--control-hover);
+  border-color: var(--accent-border);
+}
+
+.db-tool-card:active:not(:disabled) {
+  background: var(--control-active);
+}
+
+.db-tool-card:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.db-tool-card-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border-radius: 6px;
+  flex: none;
+}
+
+.db-tool-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.db-tool-card-body > strong {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--text-strong);
+}
+
+.db-tool-card-body > small {
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--text-muted);
+}
+
+.db-open-tabs-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 32px;
+  padding: 0 10px;
+  background: var(--surface-subtle);
+  border-bottom: 1px solid var(--border);
+}
+
+.db-open-tabs-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.db-open-tab-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 8px 4px 12px;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.db-open-tab-row:hover {
+  background: var(--control-hover);
+}
+
+.db-open-tab-row.is-active {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.db-open-tab-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  flex: 1;
+  min-width: 0;
+}
+
+.db-open-tab-title-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.db-open-tab-title {
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.db-open-tab-sub {
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* 52px 可折叠仅图标侧栏导航轨 */
@@ -944,6 +1411,14 @@ button.primary:disabled {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.db-tab-dirty-dot {
+  width: 7px;
+  height: 7px;
+  background: var(--warning);
+  border-radius: 999px;
+  flex: none;
 }
 
 .db-tab-target {
@@ -1912,6 +2387,69 @@ input.square-switch-input {
   color: var(--text-muted);
 }
 
+/* 双模式连接密码配置 */
+.db-password-mode-box {
+  padding: 10px 12px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  gap: 8px;
+}
+
+.db-password-mode-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.db-password-mode-head > span {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.db-password-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.db-password-input-wrap > input {
+  flex: 1;
+  min-width: 0;
+}
+
+.db-bound-secret-note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.db-bound-secret-note > code {
+  padding: 1px 6px;
+  font-size: 11px;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  border-radius: 4px;
+}
+
+.db-secret-quick-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.db-secret-quick-row > select {
+  flex: 1;
+  min-width: 0;
+}
+
 .db-confirm-note {
   display: flex;
   flex-direction: column;
@@ -1989,6 +2527,9 @@ input.square-switch-input {
 @media (prefers-reduced-motion: reduce) {
   .button,
   .db-icon-btn,
+  .db-activity-icon,
+  .db-activity-icon::before,
+  .db-tool-card,
   .db-rail-btn,
   .db-rail-item,
   .db-rail-indicator,

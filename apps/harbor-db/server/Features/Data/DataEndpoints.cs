@@ -25,6 +25,9 @@ internal static class DataEndpoints
         var browseAndCrud = new AdvancedBrowseAndCrudService(studio, store, txManager);
         var ioAndSync = new ImportExportAndDataSyncService(studio, sdk);
 
+        app.MapGet("/v2/secrets", (CancellationToken ct) =>
+            sdk.ListSecretsAsync(ct));
+
         var txGroup = app.MapGroup("/v2/transactions");
         txGroup.MapGet("", (HttpContext ctx, CancellationToken _) =>
             txManager.ListAsync(ctx.GetHarborCaller().AccountId));

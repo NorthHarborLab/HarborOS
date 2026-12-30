@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { DesktopDbResultSet } from "@harbor/desktop-sdk";
-import { Copy, FileCode2, Play, RefreshCw, Save } from "lucide-vue-next";
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { AlertTriangle, Copy, FileCode2, Loader2, Play, RefreshCw, Save } from "lucide-vue-next";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import SqlMonacoEditor from "../../components/SqlMonacoEditor.vue";
 import { ENGINE_META } from "../../definitions/constants";
 import { extractErrorMessage } from "../../helpers/writeConfirmation";
@@ -42,6 +42,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   saved: [viewName: string];
   "open-sql": [sql: string];
+  "loading-change": [busy: boolean];
   notify: [message: string, kind?: "success" | "error" | "warning" | "info"];
 }>();
 
@@ -57,8 +58,15 @@ const monacoLang = computed(() => ENGINE_META[relEngine.value].monacoLanguage);
 const isNewMode = ref(Boolean(props.isNew || !props.viewName));
 const activeSubTab = ref<ViewSubTab>("definition");
 const loading = ref(false);
+const loadError = ref<string | null>(null);
 const saving = ref(false);
 const previewRunning = ref(false);
+
+watch(
+  () => loading.value || saving.value || previewRunning.value,
+  (busy) => emit("loading-change", busy),
+  { immediate: true },
+);
 
 const originalAst = ref<ViewDesignAst | null>(null);
 const draft = ref<ViewDesignAst>(
@@ -82,6 +90,7 @@ const previewSqlText = computed(() =>
 );
 
 async function loadViewAst(): Promise<void> {
+  loadError.value = null;
   if (isNewMode.value || !props.viewName) {
     originalAst.value = null;
     draft.value = createEmptyViewDesignDraft(
@@ -105,7 +114,9 @@ async function loadViewAst(): Promise<void> {
     originalAst.value = { ...ast };
     draft.value = { ...ast };
   } catch (error) {
-    emit("notify", extractErrorMessage(error, st("加载视图定义失败")), "error");
+    const msg = extractErrorMessage(error, st("加载视图定义失败"));
+    loadError.value = msg;
+    emit("notify", msg, "error");
   } finally {
     loading.value = false;
   }
@@ -223,6 +234,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", handleKeydown);
+  emit("loading-change", false);
 });
 </script>
 
@@ -319,163 +331,192 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="ns-designer-body">
-      <div v-if="activeSubTab === 'definition'" class="ns-split-vertical">
-        <div style="padding: 6px 12px; border-bottom: 1px solid var(--border)">
-          <span class="db-muted-text">
-            {{ st("在此编写视图的 SELECT 查询定义（不含 CREATE VIEW 头部）") }}
-          </span>
-        </div>
-
-        <div :style="{ flex: trialResultSet ? '1 1 55%' : '1 1 auto', minHeight: '180px' }">
-          <SqlMonacoEditor
-            v-model="draft.selectSql"
-            :language="monacoLang"
-            :read-only="readOnly"
-            @execute-shortcut="runTrialPreview"
-          />
-        </div>
-
-        <div
-          v-if="trialResultSet"
-          style="flex: 1 1 45%; min-height: 150px; border-top: 1px solid var(--border)"
-          class="ns-split-vertical"
-        >
-          <div class="db-resultset-bar">
-            <strong class="db-tabular">
-              {{ st("试运行结果预览") }} ({{ trialResultSet.rows.length }})
-            </strong>
-            <button type="button" class="table-row-action" @click="trialResultSet = null">
-              {{ st("关闭") }}
-            </button>
-          </div>
-          <div class="ns-grid-scroll">
-            <table class="ns-data-table">
-              <thead>
-                <tr>
-                  <th v-for="col in trialResultSet.columns" :key="col.name" class="db-mono">
-                    {{ col.name }}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="(row, rIdx) in trialResultSet.rows" :key="rIdx">
-                  <td v-for="(cell, cIdx) in row" :key="cIdx" class="db-mono">
-                    <span v-if="cell === null" class="db-null-badge">NULL</span>
-                    <span v-else>{{ cell }}</span>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
+      <div
+        v-if="loading"
+        class="ns-loading-overlay"
+        role="status"
+        aria-busy="true"
+        aria-live="polite"
+      >
+        <Loader2 :size="16" class="db-spin" />
+        <span>{{ st("正在加载视图结构…") }}</span>
       </div>
 
-      <div v-else-if="activeSubTab === 'options'" class="ns-form-pad">
-        <div class="ns-section-card">
-          <div class="ns-form-grid">
-            <label v-if="relEngine === 'postgres'" class="db-field">
-              <span>{{ st("视图类型") }}</span>
-              <select v-model="draft.isMaterialized" :disabled="readOnly || !isNewMode">
-                <option :value="false">{{ st("普通视图") }}</option>
-                <option :value="true">{{ st("PostgreSQL 物化视图") }}</option>
-              </select>
-            </label>
-
-            <label v-if="!draft.isMaterialized && relEngine !== 'sqlite'" class="db-field">
-              <span>{{ st("检查选项 (WITH CHECK OPTION)") }}</span>
-              <select v-model="draft.checkOption" :disabled="readOnly">
-                <option value="NONE">NONE</option>
-                <option value="LOCAL">LOCAL</option>
-                <option value="CASCADED">CASCADED</option>
-              </select>
-            </label>
-
-            <template v-if="relEngine === 'postgres' && draft.isMaterialized">
-              <label class="db-field">
-                <span>{{ st("表空间") }}</span>
-                <input v-model="draft.tablespace" type="text" class="db-mono" />
-              </label>
-
-              <div class="db-field">
-                <span>{{ st("创建时填充数据 (WITH DATA)") }}</span>
-                <label class="square-switch-row">
-                  <input
-                    v-model="draft.withData"
-                    type="checkbox"
-                    class="square-switch-input"
-                    :disabled="readOnly"
-                  />
-                  <strong>{{ draft.withData ? t("已开启") : t("已关闭") }}</strong>
-                </label>
-              </div>
-            </template>
-
-            <template v-if="relEngine === 'mysql'">
-              <label class="db-field">
-                <span>{{ st("MySQL 视图算法") }}</span>
-                <select v-model="draft.algorithm" :disabled="readOnly">
-                  <option value="UNDEFINED">UNDEFINED</option>
-                  <option value="MERGE">MERGE</option>
-                  <option value="TEMPTABLE">TEMPTABLE</option>
-                </select>
-              </label>
-
-              <label class="db-field">
-                <span>{{ st("SQL 安全上下文") }}</span>
-                <select v-model="draft.sqlSecurity" :disabled="readOnly">
-                  <option value="DEFINER">DEFINER</option>
-                  <option value="INVOKER">INVOKER</option>
-                </select>
-              </label>
-
-              <label class="db-field">
-                <span>{{ st("定义者") }}</span>
-                <input
-                  v-model="draft.definer"
-                  type="text"
-                  class="db-mono"
-                  placeholder="CURRENT_USER"
-                />
-              </label>
-            </template>
-          </div>
-        </div>
-      </div>
-
-      <div v-else-if="activeSubTab === 'comment'" class="ns-form-pad">
-        <div class="ns-section-card">
-          <label class="db-field">
-            <span>{{ st("视图注释") }}</span>
-            <textarea v-model="draft.comment" rows="5" :readonly="readOnly" />
-          </label>
-        </div>
-      </div>
-
-      <div v-else class="ns-split-vertical">
-        <div class="db-ddl-toolbar">
-          <button type="button" class="button db-toolbar-btn" @click="refreshSqlPreview">
+      <div v-else-if="loadError" class="ns-error-overlay" role="alert">
+        <div class="ns-error-card">
+          <AlertTriangle :size="16" class="ns-error-icon" />
+          <strong>{{ st("加载视图定义失败") }}</strong>
+          <p>{{ loadError }}</p>
+          <button type="button" class="button primary" @click="loadViewAst">
             <RefreshCw :size="14" />
-            <span>{{ st("生成SQL预览") }}</span>
+            <span>{{ t("重试") }}</span>
           </button>
-          <div class="db-export-group">
-            <button type="button" class="button db-toolbar-btn" @click="copySql">
-              <Copy :size="14" />
-              <span>{{ st("复制SQL") }}</span>
-            </button>
-            <button
-              type="button"
-              class="button db-toolbar-btn"
-              @click="emit('open-sql', previewSqlText)"
-            >
-              <FileCode2 :size="14" />
-              <span>{{ t("在 SQL 标签打开") }}</span>
-            </button>
-          </div>
-        </div>
-        <div style="flex: 1; min-height: 0">
-          <SqlMonacoEditor :model-value="previewSqlText" :language="monacoLang" :read-only="true" />
         </div>
       </div>
+
+      <template v-if="!loadError">
+        <div v-if="activeSubTab === 'definition'" class="ns-split-vertical">
+          <div style="padding: 6px 12px; border-bottom: 1px solid var(--border)">
+            <span class="db-muted-text">
+              {{ st("在此编写视图的 SELECT 查询定义（不含 CREATE VIEW 头部）") }}
+            </span>
+          </div>
+
+          <div :style="{ flex: trialResultSet ? '1 1 55%' : '1 1 auto', minHeight: '180px' }">
+            <SqlMonacoEditor
+              v-model="draft.selectSql"
+              :language="monacoLang"
+              :read-only="readOnly"
+              @execute-shortcut="runTrialPreview"
+            />
+          </div>
+
+          <div
+            v-if="trialResultSet"
+            style="flex: 1 1 45%; min-height: 150px; border-top: 1px solid var(--border)"
+            class="ns-split-vertical"
+          >
+            <div class="db-resultset-bar">
+              <strong class="db-tabular">
+                {{ st("试运行结果预览") }} ({{ trialResultSet.rows.length }})
+              </strong>
+              <button type="button" class="table-row-action" @click="trialResultSet = null">
+                {{ st("关闭") }}
+              </button>
+            </div>
+            <div class="ns-grid-scroll">
+              <table class="ns-data-table">
+                <thead>
+                  <tr>
+                    <th v-for="col in trialResultSet.columns" :key="col.name" class="db-mono">
+                      {{ col.name }}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="(row, rIdx) in trialResultSet.rows" :key="rIdx">
+                    <td v-for="(cell, cIdx) in row" :key="cIdx" class="db-mono">
+                      <span v-if="cell === null" class="db-null-badge">NULL</span>
+                      <span v-else>{{ cell }}</span>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div v-else-if="activeSubTab === 'options'" class="ns-form-pad">
+          <div class="ns-section-card">
+            <div class="ns-form-grid">
+              <label v-if="relEngine === 'postgres'" class="db-field">
+                <span>{{ st("视图类型") }}</span>
+                <select v-model="draft.isMaterialized" :disabled="readOnly || !isNewMode">
+                  <option :value="false">{{ st("普通视图") }}</option>
+                  <option :value="true">{{ st("PostgreSQL 物化视图") }}</option>
+                </select>
+              </label>
+
+              <label v-if="!draft.isMaterialized && relEngine !== 'sqlite'" class="db-field">
+                <span>{{ st("检查选项 (WITH CHECK OPTION)") }}</span>
+                <select v-model="draft.checkOption" :disabled="readOnly">
+                  <option value="NONE">NONE</option>
+                  <option value="LOCAL">LOCAL</option>
+                  <option value="CASCADED">CASCADED</option>
+                </select>
+              </label>
+
+              <template v-if="relEngine === 'postgres' && draft.isMaterialized">
+                <label class="db-field">
+                  <span>{{ st("表空间") }}</span>
+                  <input v-model="draft.tablespace" type="text" class="db-mono" />
+                </label>
+
+                <div class="db-field">
+                  <span>{{ st("创建时填充数据 (WITH DATA)") }}</span>
+                  <label class="square-switch-row">
+                    <input
+                      v-model="draft.withData"
+                      type="checkbox"
+                      class="square-switch-input"
+                      :disabled="readOnly"
+                    />
+                    <strong>{{ draft.withData ? t("已开启") : t("已关闭") }}</strong>
+                  </label>
+                </div>
+              </template>
+
+              <template v-if="relEngine === 'mysql'">
+                <label class="db-field">
+                  <span>{{ st("MySQL 视图算法") }}</span>
+                  <select v-model="draft.algorithm" :disabled="readOnly">
+                    <option value="UNDEFINED">UNDEFINED</option>
+                    <option value="MERGE">MERGE</option>
+                    <option value="TEMPTABLE">TEMPTABLE</option>
+                  </select>
+                </label>
+
+                <label class="db-field">
+                  <span>{{ st("SQL 安全上下文") }}</span>
+                  <select v-model="draft.sqlSecurity" :disabled="readOnly">
+                    <option value="DEFINER">DEFINER</option>
+                    <option value="INVOKER">INVOKER</option>
+                  </select>
+                </label>
+
+                <label class="db-field">
+                  <span>{{ st("定义者") }}</span>
+                  <input
+                    v-model="draft.definer"
+                    type="text"
+                    class="db-mono"
+                    placeholder="CURRENT_USER"
+                  />
+                </label>
+              </template>
+            </div>
+          </div>
+        </div>
+
+        <div v-else-if="activeSubTab === 'comment'" class="ns-form-pad">
+          <div class="ns-section-card">
+            <label class="db-field">
+              <span>{{ st("视图注释") }}</span>
+              <textarea v-model="draft.comment" rows="5" :readonly="readOnly" />
+            </label>
+          </div>
+        </div>
+
+        <div v-else class="ns-split-vertical">
+          <div class="db-ddl-toolbar">
+            <button type="button" class="button db-toolbar-btn" @click="refreshSqlPreview">
+              <RefreshCw :size="14" />
+              <span>{{ st("生成SQL预览") }}</span>
+            </button>
+            <div class="db-export-group">
+              <button type="button" class="button db-toolbar-btn" @click="copySql">
+                <Copy :size="14" />
+                <span>{{ st("复制SQL") }}</span>
+              </button>
+              <button
+                type="button"
+                class="button db-toolbar-btn"
+                @click="emit('open-sql', previewSqlText)"
+              >
+                <FileCode2 :size="14" />
+                <span>{{ t("在 SQL 标签打开") }}</span>
+              </button>
+            </div>
+          </div>
+          <div style="flex: 1; min-height: 0">
+            <SqlMonacoEditor
+              :model-value="previewSqlText"
+              :language="monacoLang"
+              :read-only="true"
+            />
+          </div>
+        </div>
+      </template>
     </div>
 
     <SchemaLocalConfirmModal

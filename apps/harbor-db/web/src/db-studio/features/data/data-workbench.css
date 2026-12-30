@@ -1,6 +1,6 @@
 /* ============================================================================
- * Harbor DB 2.0 — Core Data Workbench, Filter Tree, 4-in-1 Cell Editor,
- * Data Analysis Drawer & Enhanced SQL Query Workbench Styles
+ * Harbor DB 2.1 — Core Data Workbench, Navicat Token Filter Bar, Direct Sort,
+ * Fluent Loading Overlays, 4-in-1 Cell Editor & Enhanced SQL Query Styles
  * 100% Windows 11 Fluent Dual-Mode CSS Tokens (Zero hardcoded hex colors)
  * ============================================================================ */
 
@@ -114,7 +114,7 @@
   background: color-mix(in srgb, var(--danger) 18%, var(--surface));
 }
 
-/* Floating Anchored Popovers (Profiles, Columns, Row Limit, Tools) */
+/* Floating Anchored Popovers (More / Profiles / Row Limit) */
 .dw-popover-anchor {
   position: relative;
   display: inline-flex;
@@ -125,7 +125,7 @@
   position: absolute;
   top: calc(100% + 6px);
   left: 0;
-  z-index: 40;
+  z-index: 45;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -219,7 +219,119 @@
   white-space: nowrap;
 }
 
-/* Column Config & Dual-Track Drag Reorder List */
+/* Fluent Semi-Transparent Loading Overlay & Error Recovery Cards */
+.dw-results-host {
+  position: relative;
+}
+
+.dw-loading-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: color-mix(in srgb, var(--surface) 74%, transparent);
+  backdrop-filter: blur(4px);
+}
+
+.dw-loading-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 18px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-strong);
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: var(--shadow-elevated);
+}
+
+.dw-loading-spinner {
+  color: var(--accent);
+  flex: none;
+}
+
+.dw-loading-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dw-loading-meta > strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.dw-loading-meta > span {
+  font-size: 12px;
+}
+
+.dw-error-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 22;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--canvas);
+}
+
+.dw-error-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: 440px;
+  padding: 22px 24px;
+  text-align: center;
+  background: var(--surface-elevated);
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border-strong));
+  border-radius: 8px;
+  box-shadow: var(--shadow-soft);
+}
+
+.dw-error-card.is-inline {
+  flex-direction: row;
+  align-items: center;
+  max-width: none;
+  padding: 10px 14px;
+  text-align: left;
+}
+
+.dw-error-inline-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.dw-error-icon {
+  color: var(--danger);
+  flex: none;
+}
+
+.dw-error-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.dw-error-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-muted);
+  word-break: break-word;
+}
+
+/* Column Config, Drag Reorder & Direct Sort Drawer List */
 .dw-col-config-section {
   display: flex;
   flex-direction: column;
@@ -230,6 +342,7 @@
   font-size: 11px;
   font-weight: 600;
   color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .dw-check-line {
@@ -246,7 +359,7 @@
 .dw-col-order-list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   max-height: 230px;
   overflow-y: auto;
   padding: 4px;
@@ -255,12 +368,18 @@
   border-radius: 6px;
 }
 
+.dw-col-order-list.is-drawer-list {
+  flex: 1;
+  max-height: none;
+  min-height: 180px;
+}
+
 .dw-col-order-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  min-height: 28px;
+  min-height: 30px;
   padding: 2px 6px;
   font-size: 12px;
   background: var(--surface);
@@ -278,7 +397,40 @@
   background: var(--accent-soft);
 }
 
-/* Three-Line Configurable Rich Table Header */
+.dw-drawer-col-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.dw-drawer-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--text-muted);
+  background: var(--control);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.dw-drawer-sort-btn:hover {
+  color: var(--text-strong);
+  background: var(--control-hover);
+  border-color: var(--border-strong);
+}
+
+.dw-drawer-sort-btn.is-active {
+  color: var(--on-accent);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+/* Three-Line Configurable Rich Table Header + Direct Sort Button */
 .dw-rich-th {
   display: flex;
   flex-direction: column;
@@ -288,6 +440,7 @@
   min-width: 0;
   cursor: grab;
   user-select: none;
+  text-transform: none;
 }
 
 .dw-rich-th.is-drag-over {
@@ -303,14 +456,98 @@
   font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 600;
-  line-height: 16px;
+  line-height: 18px;
   color: var(--text-strong);
+  text-transform: none;
 }
 
 .dw-th-col-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  text-transform: none;
+}
+
+.dw-th-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 22px;
+  height: 20px;
+  margin-left: auto;
+  padding: 0 3px;
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-subtle);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+  flex: none;
+}
+
+.dw-th-sort-idle {
+  opacity: 0.48;
+}
+
+.dw-rich-th:hover .dw-th-sort-idle,
+.dw-th-sort-btn:hover .dw-th-sort-idle {
+  opacity: 1;
+}
+
+.dw-th-sort-btn:hover {
+  color: var(--text-strong);
+  background: var(--control-hover);
+  border-color: var(--border-strong);
+}
+
+.dw-th-sort-btn.is-sorted {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+
+.dw-th-sort-num {
+  font-size: 10px;
+  line-height: 1;
+}
+
+.dw-sort-priority-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border-radius: 999px;
+  flex: none;
+}
+
+/* Verbatim SQL Query Result Column Header (Zero text-transform) */
+.dw-result-col-header {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  text-transform: none;
+}
+
+.dw-result-col-name {
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-transform: none;
 }
 
 .dw-key-badge {
@@ -351,7 +588,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 14px;
+  height: 15px;
   padding: 0 4px;
   font-family: var(--font-mono);
   font-size: 10px;
@@ -360,6 +597,7 @@
   background: var(--accent-soft);
   border-radius: 4px;
   flex: none;
+  text-transform: none;
 }
 
 .dw-th-type-text {
@@ -408,6 +646,11 @@
   overflow: hidden;
 }
 
+.dw-data-stage:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .dw-grid-container {
   flex: 1;
   min-width: 0;
@@ -415,7 +658,7 @@
   overflow: hidden;
 }
 
-/* Grid Row & Cell Semantic Dirty States */
+/* Grid Row & Cell Semantic Dirty States + Smooth In-Place Direct Cell Editor */
 .dw-row-inserted {
   background: color-mix(in srgb, var(--success) 10%, var(--surface));
 }
@@ -440,7 +683,7 @@
   justify-content: space-between;
   gap: 6px;
   width: 100%;
-  min-height: 24px;
+  min-height: 26px;
   padding: 0 4px;
   border-radius: 3px;
   min-width: 0;
@@ -456,6 +699,11 @@
   outline-offset: -1px;
 }
 
+.dw-cell-box.is-editing {
+  padding: 0;
+  outline: none;
+}
+
 .dw-cell-val {
   flex: 1;
   min-width: 0;
@@ -464,16 +712,68 @@
   white-space: nowrap;
 }
 
-.dw-cell-inline-input {
+.dw-inline-edit-wrap {
+  display: flex;
+  align-items: center;
+  gap: 2px;
   width: 100%;
-  height: 24px;
-  padding: 0 6px;
+  height: 26px;
+  padding: 1px 2px;
+  background: var(--surface-elevated);
+  border: 1.5px solid var(--accent);
+  border-radius: 4px;
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+.dw-cell-inline-input,
+.dw-cell-inline-input:focus-visible {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  height: 22px;
+  padding: 0 5px;
   font-family: var(--font-mono);
   font-size: 12px;
   color: var(--text-strong);
+  background: transparent;
+  border: 0;
+  outline: none;
+}
+
+.dw-cell-inline-select,
+.dw-cell-inline-select:focus-visible {
+  width: 100%;
+  height: 22px;
+  padding: 0 4px;
+  font-size: 12px;
+  color: var(--text-strong);
   background: var(--control);
-  border: 1px solid var(--accent);
-  border-radius: 4px;
+  border: 0;
+  border-radius: 3px;
+  outline: none;
+}
+
+.dw-inline-null-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 19px;
+  padding: 0 5px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  cursor: pointer;
+  flex: none;
+}
+
+.dw-inline-null-btn:hover,
+.dw-inline-null-btn.is-active {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
 }
 
 .dw-fk-jump-btn {
@@ -592,7 +892,7 @@
 .dw-form-card-actions {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   flex: none;
 }
 
@@ -699,14 +999,16 @@
   font-weight: 600;
 }
 
-/* Filter & Sort Tree Builder Panel */
+/* Navicat 18 Compact Token-Pill Filter & Synced Multi-Column Sort Panel */
 .dw-filter-panel {
+  position: relative;
+  z-index: 28;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  max-height: 310px;
-  padding: 10px 12px;
-  overflow-y: auto;
+  gap: 8px;
+  max-height: 340px;
+  padding: 8px 12px;
+  overflow: visible;
   background: var(--surface-muted);
   border-bottom: 1px solid var(--border);
   flex: none;
@@ -716,11 +1018,15 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 8px 10px;
+  padding: 6px 8px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-left: 3px solid var(--accent);
   border-radius: 6px;
+}
+
+.dw-filter-group.is-root {
+  padding: 4px 6px;
 }
 
 .dw-filter-group.is-or {
@@ -739,7 +1045,14 @@
   flex-wrap: wrap;
 }
 
+.dw-empty-filter-hint {
+  font-size: 12px;
+}
+
 .dw-logic-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   height: 24px;
   padding: 0 8px;
   font-family: var(--font-mono);
@@ -748,7 +1061,7 @@
   color: var(--accent-text);
   background: var(--accent-soft);
   border: 1px solid var(--accent-border);
-  border-radius: 4px;
+  border-radius: 999px;
   cursor: pointer;
 }
 
@@ -761,7 +1074,10 @@
 .dw-filter-children {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
+}
+
+.dw-filter-group:not(.is-root) > .dw-filter-children {
   padding-left: 10px;
 }
 
@@ -776,17 +1092,255 @@
   opacity: 0.55;
 }
 
+.dw-token-anchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.dw-token-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  font-size: 12px;
+  color: var(--text-strong);
+  background: var(--control);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--motion-fast) var(--motion-ease-standard),
+    border-color var(--motion-fast) var(--motion-ease-standard);
+}
+
+.dw-token-pill:hover,
+.dw-token-pill.is-open {
+  background: var(--control-hover);
+  border-color: var(--accent-border);
+}
+
+.dw-token-pill.is-column {
+  color: var(--accent-text);
+  background: var(--accent-subtle);
+  border-color: var(--accent-border);
+  font-weight: 600;
+}
+
+.dw-token-pill.is-column.is-empty {
+  color: var(--text-muted);
+  background: var(--control);
+  border-style: dashed;
+}
+
+.dw-token-pill.is-operator {
+  color: var(--text);
+  background: var(--surface-subtle);
+}
+
+.dw-token-pill.is-value {
+  min-width: 54px;
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 10%, var(--surface));
+  border-color: color-mix(in srgb, var(--success) 32%, var(--border));
+}
+
+.dw-token-pill.is-value.is-placeholder {
+  color: var(--info);
+  background: var(--info-soft);
+  border-color: color-mix(in srgb, var(--info) 35%, var(--border));
+  font-weight: 600;
+}
+
+.dw-token-text {
+  max-width: 210px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dw-token-inline-input {
+  height: 26px;
+  min-width: 150px;
+  padding: 0 8px;
+  font-size: 12px;
+  color: var(--text-strong);
+  background: var(--control);
+  border: 1.5px solid var(--accent);
+  border-radius: 6px;
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+.dw-token-inline-input.is-range {
+  min-width: 112px;
+  width: 124px;
+  border-width: 1px;
+  border-color: var(--border-strong);
+  box-shadow: none;
+}
+
+.dw-token-inline-input.is-range:focus-visible {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.dw-token-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.dw-token-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 24px;
+  padding: 0 8px;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--accent-text);
+  background: transparent;
+  border: 1px dashed var(--accent-border);
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.dw-token-action-btn:hover {
+  background: var(--accent-soft);
+}
+
+.dw-token-popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: var(--shadow-elevated);
+}
+
+.dw-token-popover.is-column-menu {
+  width: 320px;
+}
+
+.dw-token-popover.is-operator-menu {
+  width: 280px;
+}
+
+.dw-token-menu-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.dw-col-option-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 5px 8px;
+  text-align: left;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.dw-col-option-item:hover {
+  background: var(--control-hover);
+}
+
+.dw-col-option-item.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+
+.dw-col-option-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dw-col-option-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dw-col-option-type {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.dw-col-option-comment {
+  font-size: 11px;
+  color: var(--text-subtle);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dw-token-empty {
+  padding: 10px 8px;
+  font-size: 12px;
+  text-align: center;
+}
+
+.dw-op-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-bottom: 4px;
+}
+
+.dw-op-group + .dw-op-group {
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+.dw-op-group-title {
+  padding: 2px 8px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-subtle);
+}
+
+.dw-op-symbol {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
 .dw-list-tags-box {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 4px;
-  min-width: 200px;
+  min-width: 190px;
   flex: 1;
+  min-height: 26px;
   padding: 2px 6px;
   background: var(--control);
   border: 1px solid var(--border-strong);
-  border-radius: 4px;
+  border-radius: 6px;
 }
 
 .dw-list-tag {
@@ -814,12 +1368,66 @@
   outline: none;
 }
 
+/* Compact Multi-Column ORDER BY Strip inside FilterSortBuilder */
 .dw-sort-section {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding-top: 8px;
+  gap: 4px;
+  padding-top: 4px;
   border-top: 1px solid var(--border);
+}
+
+.dw-sort-inline-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.dw-sort-pill-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 2px 6px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+}
+
+.dw-sort-pill-item.is-disabled {
+  opacity: 0.55;
+}
+
+.dw-sort-pill-select {
+  height: 22px;
+  padding: 0 4px;
+  font-size: 12px;
+  color: var(--text-strong);
+  background: transparent;
+  border: 0;
+}
+
+.dw-sort-dir-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 20px;
+  padding: 0 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.dw-sort-dir-pill.is-desc {
+  color: var(--warning);
+  background: var(--warning-soft);
+  border-color: color-mix(in srgb, var(--warning) 35%, var(--border));
 }
 
 .dw-filter-footer {
@@ -833,6 +1441,9 @@
 }
 
 .dw-sql-preview-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -1024,7 +1635,7 @@
   border: 0;
 }
 
-/* Slide-Over Drawers (Data Analysis & SQL Execution History) */
+/* Slide-Over Drawers (Columns & Sort, Data Analysis & SQL Execution History) */
 .dw-drawer {
   position: absolute;
   top: 0;
@@ -1353,7 +1964,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dw-h-splitter {
+  .dw-h-splitter,
+  .dw-token-pill {
     transition: none;
   }
 }
@@ -1362,8 +1974,11 @@
   .dw-cell-box.is-dirty,
   .dw-cell-box.is-active-cell,
   .dw-popover,
+  .dw-token-popover,
   .dw-context-menu,
-  .dw-drawer {
+  .dw-drawer,
+  .dw-loading-card,
+  .dw-error-card {
     border: 1px solid CanvasText;
   }
 }

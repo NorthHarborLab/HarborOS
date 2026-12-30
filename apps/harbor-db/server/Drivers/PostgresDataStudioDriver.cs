@@ -28,24 +28,23 @@ public sealed class PostgresDataStudioDriver : IDataStudioDriver
         var sw = Stopwatch.StartNew();
         try
         {
-            await using (var source = CreateSource(settings, DataStudioLimits.DefaultTimeoutSeconds))
+            await using (var connection = await RelationalConnectionPool.OpenPostgresConnectionAsync(
+                             settings,
+                             DataStudioLimits.DefaultTimeoutSeconds,
+                             cancellationToken))
             {
-                await using (var connection = source.CreateConnection())
+                await using (var cmd = connection.CreateCommand())
                 {
-                    await connection.OpenAsync(cancellationToken);
-                    await using (var cmd = connection.CreateCommand())
-                    {
-                        cmd.CommandText = "SHOW server_version;";
-                        var version = Convert.ToString(await cmd.ExecuteScalarAsync(cancellationToken), CultureInfo.InvariantCulture);
-                        sw.Stop();
-                        return new DataStudioTestResult(
-                            Reachable: true,
-                            Engine: Engine,
-                            ServerVersion: string.IsNullOrWhiteSpace(version) ? connection.PostgreSqlVersion.ToString() : $"PostgreSQL {version}",
-                            LatencyMs: Math.Max(1, sw.ElapsedMilliseconds),
-                            ReadOnly: settings.ReadOnly,
-                            Message: settings.ReadOnly ? "PostgreSQL 只读连接测试成功" : "PostgreSQL 读写连接测试成功");
-                    }
+                    cmd.CommandText = "SHOW server_version;";
+                    var version = Convert.ToString(await cmd.ExecuteScalarAsync(cancellationToken), CultureInfo.InvariantCulture);
+                    sw.Stop();
+                    return new DataStudioTestResult(
+                        Reachable: true,
+                        Engine: Engine,
+                        ServerVersion: string.IsNullOrWhiteSpace(version) ? connection.PostgreSqlVersion.ToString() : $"PostgreSQL {version}",
+                        LatencyMs: Math.Max(1, sw.ElapsedMilliseconds),
+                        ReadOnly: settings.ReadOnly,
+                        Message: settings.ReadOnly ? "PostgreSQL 只读连接测试成功" : "PostgreSQL 读写连接测试成功");
                 }
             }
         }
@@ -74,107 +73,106 @@ public sealed class PostgresDataStudioDriver : IDataStudioDriver
         string? schema,
         CancellationToken cancellationToken)
     {
-        await using (var source = CreateSource(settings, DataStudioLimits.DefaultTimeoutSeconds))
+        await using (var connection = await RelationalConnectionPool.OpenPostgresConnectionAsync(
+                         settings,
+                         DataStudioLimits.DefaultTimeoutSeconds,
+                         cancellationToken))
         {
-            await using (var connection = source.CreateConnection())
+            await using (var tx = await connection.BeginTransactionAsync(cancellationToken))
             {
-                await connection.OpenAsync(cancellationToken);
-                await using (var tx = await connection.BeginTransactionAsync(cancellationToken))
+                try
                 {
-                    try
-                    {
-                        await SetReadOnlyTransactionAsync(connection, tx, cancellationToken);
+                    await SetReadOnlyTransactionAsync(connection, tx, cancellationToken);
 
-                        var schemas = new List<string>();
-                        await using (var schemaCmd = connection.CreateCommand())
+                    var schemas = new List<string>();
+                    await using (var schemaCmd = connection.CreateCommand())
+                    {
+                        schemaCmd.Transaction = tx;
+                        schemaCmd.CommandText = """
+                                                SELECT nspname
+                                                FROM pg_namespace
+                                                WHERE nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+                                                  AND nspname NOT LIKE 'pg_temp_%'
+                                                  AND nspname NOT LIKE 'pg_toast_temp_%'
+                                                ORDER BY CASE WHEN nspname = 'public' THEN 0 ELSE 1 END, nspname;
+                                                """;
+                        await using (var reader = await schemaCmd.ExecuteReaderAsync(cancellationToken))
                         {
-                            schemaCmd.Transaction = tx;
-                            schemaCmd.CommandText = """
-                                                    SELECT nspname
-                                                    FROM pg_namespace
-                                                    WHERE nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
-                                                      AND nspname NOT LIKE 'pg_temp_%'
-                                                      AND nspname NOT LIKE 'pg_toast_temp_%'
-                                                    ORDER BY CASE WHEN nspname = 'public' THEN 0 ELSE 1 END, nspname;
-                                                    """;
-                            await using (var reader = await schemaCmd.ExecuteReaderAsync(cancellationToken))
+                            while (await reader.ReadAsync(cancellationToken))
                             {
-                                while (await reader.ReadAsync(cancellationToken))
-                                {
-                                    schemas.Add(reader.GetString(0));
-                                }
+                                schemas.Add(reader.GetString(0));
                             }
                         }
+                    }
 
-                        var filterSchema = string.IsNullOrWhiteSpace(schema) ? null : schema.Trim();
-                        var items = new List<DataStudioObjectItem>();
-                        await using (var objCmd = connection.CreateCommand())
+                    var filterSchema = string.IsNullOrWhiteSpace(schema) ? null : schema.Trim();
+                    var items = new List<DataStudioObjectItem>();
+                    await using (var objCmd = connection.CreateCommand())
+                    {
+                        objCmd.Transaction = tx;
+                        objCmd.CommandText = """
+                                             SELECT s.nspname AS schema_name,
+                                                    c.relname AS object_name,
+                                                    CASE c.relkind
+                                                        WHEN 'r' THEN 'table'
+                                                        WHEN 'p' THEN 'table'
+                                                        WHEN 'v' THEN 'view'
+                                                        WHEN 'm' THEN 'view'
+                                                        WHEN 'i' THEN 'index'
+                                                        WHEN 'I' THEN 'index'
+                                                        ELSE 'table'
+                                                    END AS object_kind,
+                                                    CASE WHEN c.relkind IN ('r', 'p') AND c.reltuples >= 0
+                                                         THEN CAST(c.reltuples AS bigint)
+                                                         ELSE NULL
+                                                    END AS estimated_rows
+                                             FROM pg_class c
+                                             JOIN pg_namespace s ON s.oid = c.relnamespace
+                                             WHERE c.relkind IN ('r', 'p', 'v', 'm', 'i', 'I')
+                                               AND s.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+                                               AND s.nspname NOT LIKE 'pg_temp_%'
+                                               AND (@schema IS NULL OR s.nspname = @schema)
+                                             UNION ALL
+                                             SELECT s.nspname AS schema_name,
+                                                    p.proname AS object_name,
+                                                    'function' AS object_kind,
+                                                    NULL AS estimated_rows
+                                             FROM pg_proc p
+                                             JOIN pg_namespace s ON s.oid = p.pronamespace
+                                             WHERE s.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+                                               AND (@schema IS NULL OR s.nspname = @schema)
+                                             UNION ALL
+                                             SELECT s.nspname AS schema_name,
+                                                    t.tgname AS object_name,
+                                                    'trigger' AS object_kind,
+                                                    NULL AS estimated_rows
+                                             FROM pg_trigger t
+                                             JOIN pg_class c ON c.oid = t.tgrelid
+                                             JOIN pg_namespace s ON s.oid = c.relnamespace
+                                             WHERE NOT t.tgisinternal
+                                               AND s.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+                                               AND (@schema IS NULL OR s.nspname = @schema)
+                                             ORDER BY 1, 3, 2;
+                                             """;
+                        objCmd.Parameters.Add("@schema", NpgsqlTypes.NpgsqlDbType.Text).Value = (object?)filterSchema ?? DBNull.Value;
+                        await using (var reader = await objCmd.ExecuteReaderAsync(cancellationToken))
                         {
-                            objCmd.Transaction = tx;
-                            objCmd.CommandText = """
-                                                 SELECT s.nspname AS schema_name,
-                                                        c.relname AS object_name,
-                                                        CASE c.relkind
-                                                            WHEN 'r' THEN 'table'
-                                                            WHEN 'p' THEN 'table'
-                                                            WHEN 'v' THEN 'view'
-                                                            WHEN 'm' THEN 'view'
-                                                            WHEN 'i' THEN 'index'
-                                                            WHEN 'I' THEN 'index'
-                                                            ELSE 'table'
-                                                        END AS object_kind,
-                                                        CASE WHEN c.relkind IN ('r', 'p') AND c.reltuples >= 0
-                                                             THEN CAST(c.reltuples AS bigint)
-                                                             ELSE NULL
-                                                        END AS estimated_rows
-                                                 FROM pg_class c
-                                                 JOIN pg_namespace s ON s.oid = c.relnamespace
-                                                 WHERE c.relkind IN ('r', 'p', 'v', 'm', 'i', 'I')
-                                                   AND s.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
-                                                   AND s.nspname NOT LIKE 'pg_temp_%'
-                                                   AND (@schema IS NULL OR s.nspname = @schema)
-                                                 UNION ALL
-                                                 SELECT s.nspname AS schema_name,
-                                                        p.proname AS object_name,
-                                                        'function' AS object_kind,
-                                                        NULL AS estimated_rows
-                                                 FROM pg_proc p
-                                                 JOIN pg_namespace s ON s.oid = p.pronamespace
-                                                 WHERE s.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
-                                                   AND (@schema IS NULL OR s.nspname = @schema)
-                                                 UNION ALL
-                                                 SELECT s.nspname AS schema_name,
-                                                        t.tgname AS object_name,
-                                                        'trigger' AS object_kind,
-                                                        NULL AS estimated_rows
-                                                 FROM pg_trigger t
-                                                 JOIN pg_class c ON c.oid = t.tgrelid
-                                                 JOIN pg_namespace s ON s.oid = c.relnamespace
-                                                 WHERE NOT t.tgisinternal
-                                                   AND s.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
-                                                   AND (@schema IS NULL OR s.nspname = @schema)
-                                                 ORDER BY 1, 3, 2;
-                                                 """;
-                            objCmd.Parameters.Add("@schema", NpgsqlTypes.NpgsqlDbType.Text).Value = (object?)filterSchema ?? DBNull.Value;
-                            await using (var reader = await objCmd.ExecuteReaderAsync(cancellationToken))
+                            while (await reader.ReadAsync(cancellationToken))
                             {
-                                while (await reader.ReadAsync(cancellationToken))
-                                {
-                                    items.Add(new DataStudioObjectItem(
-                                        Name: reader.GetString(1),
-                                        Schema: reader.GetString(0),
-                                        Kind: reader.GetString(2),
-                                        EstimatedRows: reader.IsDBNull(3) ? null : reader.GetInt64(3)));
-                                }
+                                items.Add(new DataStudioObjectItem(
+                                    Name: reader.GetString(1),
+                                    Schema: reader.GetString(0),
+                                    Kind: reader.GetString(2),
+                                    EstimatedRows: reader.IsDBNull(3) ? null : reader.GetInt64(3)));
                             }
                         }
+                    }
 
-                        return new DataStudioObjectList(Engine, schemas.ToArray(), items.ToArray());
-                    }
-                    finally
-                    {
-                        await tx.RollbackAsync(CancellationToken.None);
-                    }
+                    return new DataStudioObjectList(Engine, schemas.ToArray(), items.ToArray());
+                }
+                finally
+                {
+                    await tx.RollbackAsync(CancellationToken.None);
                 }
             }
         }
@@ -198,117 +196,116 @@ public sealed class PostgresDataStudioDriver : IDataStudioDriver
         var effectiveSchema = string.IsNullOrWhiteSpace(schema) ? "public" : schema.Trim();
         var cleanTable = table.Trim();
 
-        await using (var source = CreateSource(settings, DataStudioLimits.DefaultTimeoutSeconds))
+        await using (var connection = await RelationalConnectionPool.OpenPostgresConnectionAsync(
+                         settings,
+                         DataStudioLimits.DefaultTimeoutSeconds,
+                         cancellationToken))
         {
-            await using (var connection = source.CreateConnection())
+            await using (var tx = await connection.BeginTransactionAsync(cancellationToken))
             {
-                await connection.OpenAsync(cancellationToken);
-                await using (var tx = await connection.BeginTransactionAsync(cancellationToken))
+                try
                 {
-                    try
-                    {
-                        await SetReadOnlyTransactionAsync(connection, tx, cancellationToken);
+                    await SetReadOnlyTransactionAsync(connection, tx, cancellationToken);
 
-                        var columns = new List<DataStudioColumnInfo>();
-                        await using (var colCmd = connection.CreateCommand())
+                    var columns = new List<DataStudioColumnInfo>();
+                    await using (var colCmd = connection.CreateCommand())
+                    {
+                        colCmd.Transaction = tx;
+                        colCmd.CommandText = """
+                                             SELECT a.attname AS column_name,
+                                                    pg_catalog.format_type(a.atttypid, a.atttypmod) AS data_type,
+                                                    NOT a.attnotnull AS is_nullable,
+                                                    pg_catalog.pg_get_expr(d.adbin, d.adrelid) AS column_default,
+                                                    EXISTS (
+                                                        SELECT 1
+                                                        FROM pg_index ix
+                                                        WHERE ix.indrelid = c.oid
+                                                          AND ix.indisprimary
+                                                          AND a.attnum = ANY(ix.indkey)
+                                                    ) AS is_pk
+                                             FROM pg_class c
+                                             JOIN pg_namespace n ON n.oid = c.relnamespace
+                                             JOIN pg_attribute a ON a.attrelid = c.oid
+                                             LEFT JOIN pg_attrdef d ON d.adrelid = c.oid AND d.adnum = a.attnum
+                                             WHERE n.nspname = @schema
+                                               AND c.relname = @table
+                                               AND a.attnum > 0
+                                               AND NOT a.attisdropped
+                                             ORDER BY a.attnum;
+                                             """;
+                        DataStudioDriverHelpers.AddParameter(colCmd, "@schema", effectiveSchema);
+                        DataStudioDriverHelpers.AddParameter(colCmd, "@table", cleanTable);
+                        await using (var reader = await colCmd.ExecuteReaderAsync(cancellationToken))
                         {
-                            colCmd.Transaction = tx;
-                            colCmd.CommandText = """
-                                                 SELECT a.attname AS column_name,
-                                                        pg_catalog.format_type(a.atttypid, a.atttypmod) AS data_type,
-                                                        NOT a.attnotnull AS is_nullable,
-                                                        pg_catalog.pg_get_expr(d.adbin, d.adrelid) AS column_default,
-                                                        EXISTS (
-                                                            SELECT 1
-                                                            FROM pg_index ix
-                                                            WHERE ix.indrelid = c.oid
-                                                              AND ix.indisprimary
-                                                              AND a.attnum = ANY(ix.indkey)
-                                                        ) AS is_pk
-                                                 FROM pg_class c
-                                                 JOIN pg_namespace n ON n.oid = c.relnamespace
-                                                 JOIN pg_attribute a ON a.attrelid = c.oid
-                                                 LEFT JOIN pg_attrdef d ON d.adrelid = c.oid AND d.adnum = a.attnum
-                                                 WHERE n.nspname = @schema
-                                                   AND c.relname = @table
-                                                   AND a.attnum > 0
-                                                   AND NOT a.attisdropped
-                                                 ORDER BY a.attnum;
-                                                 """;
-                            DataStudioDriverHelpers.AddParameter(colCmd, "@schema", effectiveSchema);
-                            DataStudioDriverHelpers.AddParameter(colCmd, "@table", cleanTable);
-                            await using (var reader = await colCmd.ExecuteReaderAsync(cancellationToken))
+                            while (await reader.ReadAsync(cancellationToken))
                             {
-                                while (await reader.ReadAsync(cancellationToken))
+                                columns.Add(new DataStudioColumnInfo(
+                                    Name: reader.GetString(0),
+                                    DataType: reader.GetString(1),
+                                    Nullable: reader.GetBoolean(2),
+                                    IsPrimaryKey: reader.GetBoolean(4),
+                                    DefaultValue: reader.IsDBNull(3) ? null : reader.GetString(3)));
+                            }
+                        }
+                    }
+
+                    if (columns.Count == 0)
+                    {
+                        throw new DataStudioException(404, "db_table_not_found", $"未找到目标表或视图: {effectiveSchema}.{cleanTable}");
+                    }
+
+                    var indexes = new List<DataStudioIndexInfo>();
+                    var indexDefs = new List<string>();
+                    await using (var idxCmd = connection.CreateCommand())
+                    {
+                        idxCmd.Transaction = tx;
+                        idxCmd.CommandText = """
+                                             SELECT ic.relname AS index_name,
+                                                    ix.indisunique AS is_unique,
+                                                    ARRAY(
+                                                        SELECT pg_get_indexdef(ix.indexrelid, k + 1, true)
+                                                        FROM generate_subscripts(ix.indkey, 1) AS k
+                                                        ORDER BY k
+                                                    ) AS index_columns,
+                                                    pg_get_indexdef(ix.indexrelid) AS index_ddl
+                                             FROM pg_class t
+                                             JOIN pg_namespace n ON n.oid = t.relnamespace
+                                             JOIN pg_index ix ON ix.indrelid = t.oid
+                                             JOIN pg_class ic ON ic.oid = ix.indexrelid
+                                             WHERE n.nspname = @schema
+                                               AND t.relname = @table
+                                             ORDER BY ix.indisprimary DESC, ic.relname;
+                                             """;
+                        DataStudioDriverHelpers.AddParameter(idxCmd, "@schema", effectiveSchema);
+                        DataStudioDriverHelpers.AddParameter(idxCmd, "@table", cleanTable);
+                        await using (var reader = await idxCmd.ExecuteReaderAsync(cancellationToken))
+                        {
+                            while (await reader.ReadAsync(cancellationToken))
+                            {
+                                var cols = reader.IsDBNull(2) ? [] : reader.GetFieldValue<string[]>(2);
+                                indexes.Add(new DataStudioIndexInfo(
+                                    Name: reader.GetString(0),
+                                    Unique: reader.GetBoolean(1),
+                                    Columns: cols));
+                                if (!reader.IsDBNull(3))
                                 {
-                                    columns.Add(new DataStudioColumnInfo(
-                                        Name: reader.GetString(0),
-                                        DataType: reader.GetString(1),
-                                        Nullable: reader.GetBoolean(2),
-                                        IsPrimaryKey: reader.GetBoolean(4),
-                                        DefaultValue: reader.IsDBNull(3) ? null : reader.GetString(3)));
+                                    indexDefs.Add(reader.GetString(3) + ";");
                                 }
                             }
                         }
-
-                        if (columns.Count == 0)
-                        {
-                            throw new DataStudioException(404, "db_table_not_found", $"未找到目标表或视图: {effectiveSchema}.{cleanTable}");
-                        }
-
-                        var indexes = new List<DataStudioIndexInfo>();
-                        var indexDefs = new List<string>();
-                        await using (var idxCmd = connection.CreateCommand())
-                        {
-                            idxCmd.Transaction = tx;
-                            idxCmd.CommandText = """
-                                                 SELECT ic.relname AS index_name,
-                                                        ix.indisunique AS is_unique,
-                                                        ARRAY(
-                                                            SELECT pg_get_indexdef(ix.indexrelid, k + 1, true)
-                                                            FROM generate_subscripts(ix.indkey, 1) AS k
-                                                            ORDER BY k
-                                                        ) AS index_columns,
-                                                        pg_get_indexdef(ix.indexrelid) AS index_ddl
-                                                 FROM pg_class t
-                                                 JOIN pg_namespace n ON n.oid = t.relnamespace
-                                                 JOIN pg_index ix ON ix.indrelid = t.oid
-                                                 JOIN pg_class ic ON ic.oid = ix.indexrelid
-                                                 WHERE n.nspname = @schema
-                                                   AND t.relname = @table
-                                                 ORDER BY ix.indisprimary DESC, ic.relname;
-                                                 """;
-                            DataStudioDriverHelpers.AddParameter(idxCmd, "@schema", effectiveSchema);
-                            DataStudioDriverHelpers.AddParameter(idxCmd, "@table", cleanTable);
-                            await using (var reader = await idxCmd.ExecuteReaderAsync(cancellationToken))
-                            {
-                                while (await reader.ReadAsync(cancellationToken))
-                                {
-                                    var cols = reader.IsDBNull(2) ? [] : reader.GetFieldValue<string[]>(2);
-                                    indexes.Add(new DataStudioIndexInfo(
-                                        Name: reader.GetString(0),
-                                        Unique: reader.GetBoolean(1),
-                                        Columns: cols));
-                                    if (!reader.IsDBNull(3))
-                                    {
-                                        indexDefs.Add(reader.GetString(3) + ";");
-                                    }
-                                }
-                            }
-                        }
-
-                        var ddl = BuildSynthesizedPostgresDdl(effectiveSchema, cleanTable, columns, indexDefs);
-                        return new DataStudioTableDescription(
-                            Schema: effectiveSchema,
-                            Table: cleanTable,
-                            Ddl: ddl,
-                            Columns: columns.ToArray(),
-                            Indexes: indexes.ToArray());
                     }
-                    finally
-                    {
-                        await tx.RollbackAsync(CancellationToken.None);
-                    }
+
+                    var ddl = BuildSynthesizedPostgresDdl(effectiveSchema, cleanTable, columns, indexDefs);
+                    return new DataStudioTableDescription(
+                        Schema: effectiveSchema,
+                        Table: cleanTable,
+                        Ddl: ddl,
+                        Columns: columns.ToArray(),
+                        Indexes: indexes.ToArray());
+                }
+                finally
+                {
+                    await tx.RollbackAsync(CancellationToken.None);
                 }
             }
         }
@@ -334,81 +331,80 @@ public sealed class PostgresDataStudioDriver : IDataStudioDriver
         using (timeoutCts)
         {
             var sw = Stopwatch.StartNew();
-            await using (var source = CreateSource(settings, timeoutSeconds))
+            await using (var connection = await RelationalConnectionPool.OpenPostgresConnectionAsync(
+                             settings,
+                             timeoutSeconds,
+                             timeoutCts.Token))
             {
-                await using (var connection = source.CreateConnection())
+                await using (var tx = await connection.BeginTransactionAsync(timeoutCts.Token))
                 {
-                    await connection.OpenAsync(timeoutCts.Token);
-                    await using (var tx = await connection.BeginTransactionAsync(timeoutCts.Token))
+                    try
                     {
-                        try
+                        await SetReadOnlyTransactionAsync(connection, tx, timeoutCts.Token);
+
+                        var qualifiedTable =
+                            $"{DataStudioDriverHelpers.QuoteDoubleQuote(effectiveSchema)}.{DataStudioDriverHelpers.QuoteDoubleQuote(request.Table)}";
+                        var (whereSql, hasParam, paramVal) = DataStudioDriverHelpers.BuildParameterizedFilter(
+                            request.FilterColumn,
+                            request.FilterOperator,
+                            request.FilterValue,
+                            DataStudioDriverHelpers.QuoteDoubleQuote,
+                            "@p_filter",
+                            castColumnAsTextForLike: true);
+                        var orderSql = DataStudioDriverHelpers.BuildOrderByClause(
+                            request.SortColumn,
+                            request.SortOrder,
+                            DataStudioDriverHelpers.QuoteDoubleQuote);
+
+                        long total;
+                        await using (var countCmd = connection.CreateCommand())
                         {
-                            await SetReadOnlyTransactionAsync(connection, tx, timeoutCts.Token);
-
-                            var qualifiedTable =
-                                $"{DataStudioDriverHelpers.QuoteDoubleQuote(effectiveSchema)}.{DataStudioDriverHelpers.QuoteDoubleQuote(request.Table)}";
-                            var (whereSql, hasParam, paramVal) = DataStudioDriverHelpers.BuildParameterizedFilter(
-                                request.FilterColumn,
-                                request.FilterOperator,
-                                request.FilterValue,
-                                DataStudioDriverHelpers.QuoteDoubleQuote,
-                                "@p_filter",
-                                castColumnAsTextForLike: true);
-                            var orderSql = DataStudioDriverHelpers.BuildOrderByClause(
-                                request.SortColumn,
-                                request.SortOrder,
-                                DataStudioDriverHelpers.QuoteDoubleQuote);
-
-                            long total;
-                            await using (var countCmd = connection.CreateCommand())
+                            countCmd.Transaction = tx;
+                            countCmd.CommandTimeout = timeoutSeconds;
+                            countCmd.CommandText = $"SELECT COUNT(*) FROM {qualifiedTable}{whereSql};";
+                            if (hasParam)
                             {
-                                countCmd.Transaction = tx;
-                                countCmd.CommandTimeout = timeoutSeconds;
-                                countCmd.CommandText = $"SELECT COUNT(*) FROM {qualifiedTable}{whereSql};";
-                                if (hasParam)
-                                {
-                                    DataStudioDriverHelpers.AddParameter(countCmd, "@p_filter", paramVal);
-                                }
-
-                                total = Convert.ToInt64(await countCmd.ExecuteScalarAsync(timeoutCts.Token), CultureInfo.InvariantCulture);
+                                DataStudioDriverHelpers.AddParameter(countCmd, "@p_filter", paramVal);
                             }
 
-                            await using (var dataCmd = connection.CreateCommand())
+                            total = Convert.ToInt64(await countCmd.ExecuteScalarAsync(timeoutCts.Token), CultureInfo.InvariantCulture);
+                        }
+
+                        await using (var dataCmd = connection.CreateCommand())
+                        {
+                            dataCmd.Transaction = tx;
+                            dataCmd.CommandTimeout = timeoutSeconds;
+                            dataCmd.CommandText = $"SELECT * FROM {qualifiedTable}{whereSql}{orderSql} LIMIT @p_limit OFFSET @p_offset;";
+                            if (hasParam)
                             {
-                                dataCmd.Transaction = tx;
-                                dataCmd.CommandTimeout = timeoutSeconds;
-                                dataCmd.CommandText = $"SELECT * FROM {qualifiedTable}{whereSql}{orderSql} LIMIT @p_limit OFFSET @p_offset;";
-                                if (hasParam)
-                                {
-                                    DataStudioDriverHelpers.AddParameter(dataCmd, "@p_filter", paramVal);
-                                }
+                                DataStudioDriverHelpers.AddParameter(dataCmd, "@p_filter", paramVal);
+                            }
 
-                                DataStudioDriverHelpers.AddParameter(dataCmd, "@p_limit", pageSize);
-                                DataStudioDriverHelpers.AddParameter(dataCmd, "@p_offset", offset);
+                            DataStudioDriverHelpers.AddParameter(dataCmd, "@p_limit", pageSize);
+                            DataStudioDriverHelpers.AddParameter(dataCmd, "@p_offset", offset);
 
-                                await using (var reader = await dataCmd.ExecuteReaderAsync(timeoutCts.Token))
-                                {
-                                    var (sets, _) = await DataStudioDriverHelpers.ReadResultSetsAsync(reader, request.Table, pageSize, timeoutCts.Token);
-                                    sw.Stop();
-                                    var first = sets.FirstOrDefault();
-                                    return new DataStudioTablePage(
-                                        Columns: first?.Columns ?? [],
-                                        Rows: first?.Rows ?? [],
-                                        Total: total,
-                                        Page: page,
-                                        PageSize: pageSize,
-                                        DurationMs: Math.Max(1, sw.ElapsedMilliseconds));
-                                }
+                            await using (var reader = await dataCmd.ExecuteReaderAsync(timeoutCts.Token))
+                            {
+                                var (sets, _) = await DataStudioDriverHelpers.ReadResultSetsAsync(reader, request.Table, pageSize, timeoutCts.Token);
+                                sw.Stop();
+                                var first = sets.FirstOrDefault();
+                                return new DataStudioTablePage(
+                                    Columns: first?.Columns ?? [],
+                                    Rows: first?.Rows ?? [],
+                                    Total: total,
+                                    Page: page,
+                                    PageSize: pageSize,
+                                    DurationMs: Math.Max(1, sw.ElapsedMilliseconds));
                             }
                         }
-                        catch (PostgresException ex)
-                        {
-                            throw new DataStudioException(400, "db_query_failed", ex.MessageText, ex);
-                        }
-                        finally
-                        {
-                            await tx.RollbackAsync(CancellationToken.None);
-                        }
+                    }
+                    catch (PostgresException ex)
+                    {
+                        throw new DataStudioException(400, "db_query_failed", ex.MessageText, ex);
+                    }
+                    finally
+                    {
+                        await tx.RollbackAsync(CancellationToken.None);
                     }
                 }
             }
@@ -439,70 +435,68 @@ public sealed class PostgresDataStudioDriver : IDataStudioDriver
         using (timeoutCts)
         {
             var sw = Stopwatch.StartNew();
-            await using (var source = CreateSource(settings, timeoutSeconds))
+            await using (var connection = await RelationalConnectionPool.OpenPostgresConnectionAsync(
+                             settings,
+                             timeoutSeconds,
+                             timeoutCts.Token))
             {
-                await using (var connection = source.CreateConnection())
+                var allSets = new List<DataStudioResultSet>(statements.Count);
+                long totalAffected = 0;
+
+                NpgsqlTransaction? readOnlyTx = null;
+                try
                 {
-                    await connection.OpenAsync(timeoutCts.Token);
-
-                    var allSets = new List<DataStudioResultSet>(statements.Count);
-                    long totalAffected = 0;
-
-                    NpgsqlTransaction? readOnlyTx = null;
-                    try
+                    if (settings.ReadOnly)
                     {
-                        if (settings.ReadOnly)
-                        {
-                            readOnlyTx = await connection.BeginTransactionAsync(timeoutCts.Token);
-                            await SetReadOnlyTransactionAsync(connection, readOnlyTx, timeoutCts.Token);
-                        }
+                        readOnlyTx = await connection.BeginTransactionAsync(timeoutCts.Token);
+                        await SetReadOnlyTransactionAsync(connection, readOnlyTx, timeoutCts.Token);
+                    }
 
-                        for (var index = 0; index < statements.Count; index++)
+                    for (var index = 0; index < statements.Count; index++)
+                    {
+                        var stmt = statements[index];
+                        await using (var command = connection.CreateCommand())
                         {
-                            var stmt = statements[index];
-                            await using (var command = connection.CreateCommand())
+                            command.Transaction = readOnlyTx;
+                            command.CommandTimeout = timeoutSeconds;
+                            command.CommandText = stmt.Text;
+
+                            await using (var reader = await command.ExecuteReaderAsync(timeoutCts.Token))
                             {
-                                command.Transaction = readOnlyTx;
-                                command.CommandTimeout = timeoutSeconds;
-                                command.CommandText = stmt.Text;
-
-                                await using (var reader = await command.ExecuteReaderAsync(timeoutCts.Token))
-                                {
-                                    var (sets, affected) = await DataStudioDriverHelpers.ReadResultSetsAsync(
-                                        reader,
-                                        $"语句 {index + 1} ({stmt.Keyword})",
-                                        maxRows,
-                                        timeoutCts.Token);
-                                    allSets.AddRange(sets);
-                                    totalAffected += affected;
-                                }
+                                var (sets, affected) = await DataStudioDriverHelpers.ReadResultSetsAsync(
+                                    reader,
+                                    $"语句 {index + 1} ({stmt.Keyword})",
+                                    maxRows,
+                                    timeoutCts.Token);
+                                allSets.AddRange(sets);
+                                totalAffected += affected;
                             }
                         }
                     }
-                    catch (PostgresException ex) when (string.Equals(ex.SqlState, "25006", StringComparison.Ordinal))
-                    {
-                        throw new DataStudioException(403, "db_connection_readonly", $"PostgreSQL 只读事务拒绝写入操作: {ex.MessageText}", ex);
-                    }
-                    catch (PostgresException ex)
-                    {
-                        throw new DataStudioException(400, "db_query_failed", ex.MessageText, ex);
-                    }
-                    finally
-                    {
-                        if (readOnlyTx is not null)
-                        {
-                            await readOnlyTx.RollbackAsync(CancellationToken.None);
-                            await readOnlyTx.DisposeAsync();
-                        }
-                    }
-
-                    sw.Stop();
-                    return new DataStudioExecutionResult(
-                        Classification: classification,
-                        DurationMs: Math.Max(1, sw.ElapsedMilliseconds),
-                        TotalAffectedRows: totalAffected,
-                        ResultSets: allSets.ToArray());
                 }
+                catch (PostgresException ex) when (string.Equals(ex.SqlState, "25006", StringComparison.Ordinal))
+                {
+                    throw new DataStudioException(403, "db_connection_readonly", $"PostgreSQL 只读事务拒绝写入操作: {ex.MessageText}", ex);
+                }
+                catch (PostgresException ex)
+                {
+                    throw new DataStudioException(400, "db_query_failed", ex.MessageText, ex);
+                }
+                finally
+                {
+                    if (readOnlyTx is not null)
+                    {
+                        await readOnlyTx.RollbackAsync(CancellationToken.None);
+                        await readOnlyTx.DisposeAsync();
+                    }
+                }
+
+                sw.Stop();
+                return new DataStudioExecutionResult(
+                    Classification: classification,
+                    DurationMs: Math.Max(1, sw.ElapsedMilliseconds),
+                    TotalAffectedRows: totalAffected,
+                    ResultSets: allSets.ToArray());
             }
         }
     }
@@ -525,47 +519,6 @@ public sealed class PostgresDataStudioDriver : IDataStudioDriver
             roCmd.CommandText = "SET TRANSACTION READ ONLY;";
             await roCmd.ExecuteNonQueryAsync(cancellationToken);
         }
-    }
-
-    /// <summary>
-    /// 按连接参数构造禁用长驻连接池的 NpgsqlConnection
-    /// </summary>
-    /// <param name="settings">连接参数</param>
-    /// <param name="timeoutSeconds">命令超时秒数</param>
-    /// <returns>支持传输加密与数组的精简数据源</returns>
-    private static NpgsqlDataSource CreateSource(DataStudioConnectionSettings settings, int timeoutSeconds)
-    {
-        if (string.IsNullOrWhiteSpace(settings.Host))
-        {
-            throw new DataStudioException(400, "db_host_required", "PostgreSQL 连接必须指定主机地址");
-        }
-
-        var sslMode = settings.SslMode?.Trim().ToLowerInvariant() switch
-        {
-            "disable" or "none" => SslMode.Disable,
-            "require" => SslMode.Require,
-            "verify-ca" => SslMode.VerifyCA,
-            "verify-full" => SslMode.VerifyFull,
-            _ => SslMode.Prefer,
-        };
-
-        var builder = new NpgsqlConnectionStringBuilder
-        {
-            Host = settings.Host.Trim(),
-            Port = settings.Port is > 0 ? settings.Port.Value : 5432,
-            Database = string.IsNullOrWhiteSpace(settings.Database) ? "postgres" : settings.Database.Trim(),
-            Username = string.IsNullOrWhiteSpace(settings.Username) ? "postgres" : settings.Username.Trim(),
-            Password = settings.Password,
-            SslMode = sslMode,
-            Pooling = false,
-            Timeout = Math.Min(15, timeoutSeconds),
-            CommandTimeout = timeoutSeconds,
-            ApplicationName = "Harbor.DataStudio",
-        };
-        return new NpgsqlSlimDataSourceBuilder(builder.ConnectionString)
-            .EnableTransportSecurity()
-            .EnableArrays()
-            .Build();
     }
 
     /// <summary>

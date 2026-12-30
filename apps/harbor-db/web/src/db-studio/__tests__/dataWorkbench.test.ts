@@ -5,6 +5,8 @@ import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 import { parse as parseSfc } from "vue/compiler-sfc";
 import type { HarborDesktopClient } from "../api";
+import { buildDynamicResultColumns } from "../definitions/columns";
+import { quoteSqlIdentifierIfNeeded } from "../helpers/sqlGenerator";
 import { isWriteConfirmationRequiredError } from "../helpers/writeConfirmation";
 import { locale } from "../locale";
 import {
@@ -30,6 +32,7 @@ import {
   formatRowAsInsertSql,
   formatRowAsJson,
   formatRowAsUpdateSql,
+  isBooleanColumnType,
 } from "../features/data/dirtyChangeset";
 import {
   addConditionToGroupById,
@@ -37,12 +40,16 @@ import {
   createEmptyFilterGroup,
   createFilterCondition,
   createSortRule,
+  cycleColumnSortRule,
   evaluateFilterNodeOnRecord,
+  FILTER_OPERATOR_GROUPS,
   FILTER_OPERATORS,
   formatFilterTreeSummary,
+  getColumnSortState,
   removeNodeFromGroupById,
   serializeFilterGroupForApi,
   serializeSortRulesForApi,
+  toggleColumnSortDirection,
   toggleGroupLogicById,
 } from "../features/data/filterTreeUtils";
 import {
@@ -59,8 +66,8 @@ import {
 const currentDir = fileURLToPath(new URL(".", import.meta.url));
 const dataFeatureDir = resolve(currentDir, "../features/data");
 
-describe("筛选树逻辑、嵌套分组与 22 项完整参数化运算符 (FilterTree)", () => {
-  it("完整覆盖全部 22 个运算符代码与中英文标签", () => {
+describe("筛选树逻辑、嵌套分组、算子分组与列头/抽屉三处直接排序同步 (FilterTree & DirectSort)", () => {
+  it("完整覆盖全部 22 个运算符代码、4 大菜单分组与中英文标签", () => {
     expect(FILTER_OPERATORS).toHaveLength(22);
     const codes = FILTER_OPERATORS.map((o) => o.code);
     expect(codes).toEqual([
@@ -87,6 +94,10 @@ describe("筛选树逻辑、嵌套分组与 22 项完整参数化运算符 (Filt
       "inList",
       "notInList",
     ]);
+
+    const groupedCodes = FILTER_OPERATOR_GROUPS.flatMap((g) => g.operators.map((o) => o.code));
+    expect(groupedCodes).toHaveLength(22);
+    expect(new Set(groupedCodes)).toEqual(new Set(codes));
   });
 
   it("精确求值全部 22 个比较、包含、大小写无关、空值、空串、区间与列表运算符", () => {
@@ -164,7 +175,7 @@ describe("筛选树逻辑、嵌套分组与 22 项完整参数化运算符 (Filt
     expect(evaluateFilterNodeOnRecord(notInListCond, sample)).toBe(true);
   });
 
-  it("支持嵌套 AND/OR 括号分组、单条停用过滤、摘要预览与服务端契约序列化", () => {
+  it("支持嵌套 AND/OR 括号分组、PG 大小写敏感 WHERE 预览与服务端契约序列化", () => {
     const root = createEmptyFilterGroup("AND");
     addConditionToGroupById(root, root.id, "status");
     const firstCond = root.children[0]!;
@@ -198,6 +209,10 @@ describe("筛选树逻辑、嵌套分组与 22 项完整参数化运算符 (Filt
     const summary = formatFilterTreeSummary(root);
     expect(summary).toContain("status = 'active' AND (age >= '18' OR vip = 'true')");
 
+    const pgMixedGroup = createEmptyFilterGroup("AND");
+    pgMixedGroup.children.push(createFilterCondition("ParentId", "eq", "100"));
+    expect(formatFilterTreeSummary(pgMixedGroup, "postgres")).toBe("\"ParentId\" = '100'");
+
     const serialized = serializeFilterGroupForApi(root);
     expect(serialized).not.toBeNull();
     expect(serialized?.logic).toBe("AND");
@@ -217,6 +232,69 @@ describe("筛选树逻辑、嵌套分组与 22 项完整参数化运算符 (Filt
     ];
     expect(serializeSortRulesForApi(sorts)).toEqual([
       { enabled: true, column: "created_at", direction: "DESC" },
+    ]);
+  });
+
+  it("支持表头点击升序/降序/取消循环、Shift 多列叠加排序序号徽标与抽屉一键切换同步", () => {
+    // 1. Single-column click cycling: ASC -> DESC -> None
+    let sorts = cycleColumnSortRule([], "CreatedTime", false);
+    expect(getColumnSortState(sorts, "CreatedTime")).toEqual({
+      direction: "asc",
+      priority: 1,
+      totalActive: 1,
+    });
+
+    sorts = cycleColumnSortRule(sorts, "CreatedTime", false);
+    expect(getColumnSortState(sorts, "CreatedTime")).toEqual({
+      direction: "desc",
+      priority: 1,
+      totalActive: 1,
+    });
+
+    sorts = cycleColumnSortRule(sorts, "CreatedTime", false);
+    expect(sorts).toEqual([]);
+    expect(getColumnSortState(sorts, "CreatedTime").direction).toBeNull();
+
+    // 2. Shift+click multi-column sort stacking (↑1, ↓2)
+    sorts = cycleColumnSortRule([], "ParentId", false);
+    sorts = cycleColumnSortRule(sorts, "SortOrder", true);
+    expect(getColumnSortState(sorts, "ParentId")).toEqual({
+      direction: "asc",
+      priority: 1,
+      totalActive: 2,
+    });
+    expect(getColumnSortState(sorts, "SortOrder")).toEqual({
+      direction: "asc",
+      priority: 2,
+      totalActive: 2,
+    });
+
+    // Shift+click second column again -> switches to DESC while keeping priority 2
+    sorts = cycleColumnSortRule(sorts, "SortOrder", true);
+    expect(serializeSortRulesForApi(sorts)).toEqual([
+      { enabled: true, column: "ParentId", direction: "ASC" },
+      { enabled: true, column: "SortOrder", direction: "DESC" },
+    ]);
+
+    // Shift+click first column twice -> DESC then removed, promoting SortOrder to priority 1
+    sorts = cycleColumnSortRule(sorts, "ParentId", true);
+    sorts = cycleColumnSortRule(sorts, "ParentId", true);
+    expect(getColumnSortState(sorts, "SortOrder")).toEqual({
+      direction: "desc",
+      priority: 1,
+      totalActive: 1,
+    });
+
+    // 3. Columns & Sort Drawer direct ↑ / ↓ toggle buttons
+    sorts = toggleColumnSortDirection(sorts, "Id", "asc", true);
+    expect(serializeSortRulesForApi(sorts)).toEqual([
+      { enabled: true, column: "SortOrder", direction: "DESC" },
+      { enabled: true, column: "Id", direction: "ASC" },
+    ]);
+    // Clicking active direction again toggles it off
+    sorts = toggleColumnSortDirection(sorts, "Id", "asc", true);
+    expect(serializeSortRulesForApi(sorts)).toEqual([
+      { enabled: true, column: "SortOrder", direction: "DESC" },
     ]);
   });
 });
@@ -287,7 +365,6 @@ describe("SQL 多语句切分与光标所在语句精准定位 (sqlStatementSpli
     expect(segments[3]!.sql).toContain("END CASE;\nEND;");
     expect(segments[4]!.sql).toBe("COMMIT;");
 
-    // Cursor inside trigger body must select the entire CREATE TRIGGER ... END; statement
     const cursorInsideTrigger = compoundSql.indexOf("UPDATE items SET qty");
     const picked = findSqlStatementAtCursor(compoundSql, cursorInsideTrigger);
     expect(picked?.index).toBe(3);
@@ -338,12 +415,17 @@ describe("十六进制虚拟切片、图像魔数嗅探、语义类型徽标与�
     expect(isCellLikelyTruncated("a".repeat(CELL_TRUNCATION_THRESHOLD_BYTES))).toBe(true);
   });
 
-  it("映射语义字段类型图标并校验格式化 JSON / XML / SQL", () => {
+  it("映射语义字段类型图标、识别布尔列并校验格式化 JSON / XML / SQL", () => {
     expect(resolveSemanticTypeBadge("bigint").symbol).toBe("#");
     expect(resolveSemanticTypeBadge("varchar(255)").symbol).toBe("ABC");
     expect(resolveSemanticTypeBadge("timestamptz").symbol).toBe("◷");
     expect(resolveSemanticTypeBadge("boolean").symbol).toBe("⊙");
     expect(resolveSemanticTypeBadge("jsonb").symbol).toBe("{}");
+
+    expect(isBooleanColumnType("bool")).toBe(true);
+    expect(isBooleanColumnType("BOOLEAN")).toBe(true);
+    expect(isBooleanColumnType("bit(1)")).toBe(true);
+    expect(isBooleanColumnType("varchar(16)")).toBe(false);
 
     const jsonOk = formatAndValidateCellText('{"b":1,"a":[true]}', "json");
     expect(jsonOk.ok).toBe(true);
@@ -371,7 +453,7 @@ describe("网格行内增删改脏数据变更集与 INSERT/UPDATE/JSON/CSV 导�
     },
   ];
 
-  it("准确构造 inserts / updates / deletes 变更集、无主键整行保护与方言预览 SQL", () => {
+  it("准确构造 inserts / updates / deletes 变更集、totalDirtyCount、无主键整行保护与方言预览 SQL", () => {
     const rows = createWorkbenchRowsFromPositional(
       cols,
       [
@@ -382,18 +464,14 @@ describe("网格行内增删改脏数据变更集与 INSERT/UPDATE/JSON/CSV 导�
       ["ctid_1", "ctid_2"],
     );
 
-    // Update row 0
     rows[0]!.currentValues.email = "alice+new@harbor.local";
-    // Mark row 1 deleted
     rows[1]!.isDeleted = true;
-    // Add inserted row
     const ins = createInsertedWorkbenchRow(cols);
     ins.currentValues.id = 3;
     ins.currentValues.email = "carol@harbor.local";
     ins.currentValues.org_id = 10;
     rows.push(ins);
 
-    // Add an inserted row that is immediately deleted (should be ignored)
     const cancelledIns = createInsertedWorkbenchRow(cols);
     cancelledIns.isDeleted = true;
     rows.push(cancelledIns);
@@ -403,6 +481,7 @@ describe("网格行内增删改脏数据变更集与 INSERT/UPDATE/JSON/CSV 导�
     expect(changeset.insertedCount).toBe(1);
     expect(changeset.updatedCount).toBe(1);
     expect(changeset.deletedCount).toBe(1);
+    expect(changeset.totalDirtyCount).toBe(3);
 
     expect(changeset.updates[0]).toEqual({
       keys: { id: 1 },
@@ -425,7 +504,6 @@ describe("网格行内增删改脏数据变更集与 INSERT/UPDATE/JSON/CSV 导�
     );
     expect(preview[2]).toBe("DELETE FROM `members` WHERE `id` = 2;");
 
-    // Row copy helpers
     expect(
       formatRowAsInsertSql({
         engine: "postgres",
@@ -455,15 +533,33 @@ describe("网格行内增删改脏数据变更集与 INSERT/UPDATE/JSON/CSV 导�
       org_id: 10,
     });
     expect(formatRowAsCsv(cols, rows[0]!.currentValues)).toContain("1,alice+new@harbor.local,10");
+
+    // PG mixed-case table & column SQL preview generation
+    const pgCols: RichTableColumnMeta[] = [
+      { name: "Id", dataType: "uuid", isPrimaryKey: true, nullable: false },
+      { name: "ParentId", dataType: "uuid", nullable: true },
+    ];
+    const pgRows = createWorkbenchRowsFromPositional(pgCols, [["u1", "p0"]]);
+    pgRows[0]!.currentValues.ParentId = "p2";
+    const pgChangeset = buildMutationChangeset(pgCols, pgRows);
+    const pgPreview = buildClientPreviewSql({
+      engine: "postgres",
+      schema: "public",
+      table: "BasePermissions",
+      changeset: pgChangeset,
+    });
+    expect(pgPreview).toEqual([
+      'UPDATE "public"."BasePermissions" SET "ParentId" = \'p2\' WHERE "Id" = \'u1\';',
+    ]);
   });
 });
 
-describe("SQL 智能补全（表别名解析 + 字段类型与中文注释提示）与 v2 API 客户端契约", () => {
+describe("PostgreSQL 大小写敏感智能补全、结果集原样列头与在途请求 AbortController 取消", () => {
   const schemaCtx: SqlCatalogSchemaContext = {
     engine: "postgres",
     activeDatabase: "harbor",
     activeSchema: "public",
-    schemas: ["public", "audit"],
+    schemas: ["public", "audit", "CoreAuth"],
     tables: [
       {
         name: "users",
@@ -476,6 +572,26 @@ describe("SQL 智能补全（表别名解析 + 字段类型与中文注释提示
         ],
       },
       {
+        name: "BasePermissions",
+        schema: "public",
+        kind: "table",
+        comment: "权限树节点表",
+        columns: [
+          { name: "Id", dataType: "uuid", isPrimaryKey: true, comment: "主键标识" },
+          { name: "ParentId", dataType: "uuid", comment: "父节点标识" },
+          { name: "CreatedTime", dataType: "timestamptz", comment: "创建时间" },
+          { name: "order", dataType: "int4", comment: "排序权重" },
+          { name: "tenant_code", dataType: "varchar(32)", comment: "租户编码" },
+        ],
+      },
+      {
+        name: "RoleGrants",
+        schema: "CoreAuth",
+        kind: "table",
+        comment: "角色授权表",
+        columns: [{ name: "RoleId", dataType: "uuid", comment: "角色ID" }],
+      },
+      {
         name: "login_logs",
         schema: "audit",
         kind: "table",
@@ -484,6 +600,81 @@ describe("SQL 智能补全（表别名解析 + 字段类型与中文注释提示
       },
     ],
   };
+
+  it("quoteSqlIdentifierIfNeeded 对 PG/SQLite 含大写字母、保留字或特殊字符自动包裹双引号，全小写安全标识符保持原样", () => {
+    expect(quoteSqlIdentifierIfNeeded("id", "postgres")).toBe("id");
+    expect(quoteSqlIdentifierIfNeeded("tenant_code", "postgres")).toBe("tenant_code");
+    expect(quoteSqlIdentifierIfNeeded("public", "postgres")).toBe("public");
+
+    expect(quoteSqlIdentifierIfNeeded("Id", "postgres")).toBe('"Id"');
+    expect(quoteSqlIdentifierIfNeeded("ParentId", "postgres")).toBe('"ParentId"');
+    expect(quoteSqlIdentifierIfNeeded("CreatedTime", "sqlite")).toBe('"CreatedTime"');
+    expect(quoteSqlIdentifierIfNeeded("order", "postgres")).toBe('"order"');
+    expect(quoteSqlIdentifierIfNeeded("user", "postgres")).toBe('"user"');
+    expect(quoteSqlIdentifierIfNeeded("123col", "postgres")).toBe('"123col"');
+    expect(quoteSqlIdentifierIfNeeded('col"quote', "postgres")).toBe('"col""quote"');
+
+    // MySQL only wraps reserved words, leading digits, or special characters in backticks
+    expect(quoteSqlIdentifierIfNeeded("ParentId", "mysql")).toBe("ParentId");
+    expect(quoteSqlIdentifierIfNeeded("order", "mysql")).toBe("`order`");
+    expect(quoteSqlIdentifierIfNeeded("key", "mysql")).toBe("`key`");
+    expect(quoteSqlIdentifierIfNeeded("order-id", "mysql")).toBe("`order-id`");
+  });
+
+  it('PG 智能补全对 bp. 后含大写字母或保留字的列名自动输出双引号 insertText（bp."ParentId"）', () => {
+    const sql = 'SELECT bp. FROM "BasePermissions" bp';
+    const aliases = extractSqlTableAliases(sql);
+    expect(aliases.get("bp")).toEqual({ schema: null, table: "BasePermissions" });
+
+    const completions = buildSqlCompletionCandidates("SELECT bp.", sql, schemaCtx);
+    expect(completions).toHaveLength(5);
+
+    const parentIdItem = completions.find((c) => c.label === "ParentId");
+    expect(parentIdItem?.insertText).toBe('"ParentId"');
+    expect(parentIdItem?.detail).toContain("父节点标识");
+
+    const idItem = completions.find((c) => c.label === "Id");
+    expect(idItem?.insertText).toBe('"Id"');
+
+    const orderItem = completions.find((c) => c.label === "order");
+    expect(orderItem?.insertText).toBe('"order"');
+
+    const tenantItem = completions.find((c) => c.label === "tenant_code");
+    expect(tenantItem?.insertText).toBe("tenant_code");
+
+    // Also supports completion when user already typed an opening quote after dot (`bp."Par`)
+    const quotedPrefixCompletions = buildSqlCompletionCandidates('SELECT bp."Par', sql, schemaCtx);
+    expect(quotedPrefixCompletions.find((c) => c.label === "ParentId")?.insertText).toBe(
+      '"ParentId"',
+    );
+
+    // Unqualified table & cross-schema mixed-case table completions
+    const unqualified = buildSqlCompletionCandidates("SELECT * FROM ", "SELECT * FROM ", schemaCtx);
+    expect(unqualified.find((c) => c.label === "BasePermissions")?.insertText).toBe(
+      '"BasePermissions"',
+    );
+    expect(unqualified.find((c) => c.label === "RoleGrants")?.insertText).toBe(
+      '"CoreAuth"."RoleGrants"',
+    );
+    expect(unqualified.find((c) => c.label === "users")?.insertText).toBe("users");
+  });
+
+  it("buildDynamicResultColumns 100% 保留后端原始列名大小写并绑定 colHeader 插槽", () => {
+    const cols = buildDynamicResultColumns(
+      [
+        { name: "Id", dataType: "uuid" },
+        { name: "ParentId", dataType: "uuid" },
+        { name: "CreatedTime", dataType: "timestamptz" },
+      ],
+      false,
+    );
+
+    expect(cols).toHaveLength(4); // seq + 3 data columns
+    expect(cols[1]?.title).toBe("Id");
+    expect(cols[2]?.title).toBe("ParentId");
+    expect(cols[3]?.title).toBe("CreatedTime");
+    expect(cols[2]?.slots).toEqual({ header: "colHeader", default: "cell" });
+  });
 
   it("解析 FROM / JOIN 表别名并在补全项中附带字段类型与中文注释", () => {
     const sql = "SELECT u. FROM public.users u JOIN audit.login_logs AS l ON u.id = l.user_id";
@@ -494,17 +685,45 @@ describe("SQL 智能补全（表别名解析 + 字段类型与中文注释提示
     const aliasCompletions = buildSqlCompletionCandidates("SELECT u.", sql, schemaCtx);
     expect(aliasCompletions).toHaveLength(2);
     expect(aliasCompletions[0]?.label).toBe("id");
+    expect(aliasCompletions[0]?.insertText).toBe("id");
     expect(aliasCompletions[0]?.detail).toContain("bigint");
     expect(aliasCompletions[0]?.detail).toContain("用户雪花主键");
-    expect(aliasCompletions[0]?.documentation).toContain("用户雪花主键");
 
     const schemaCompletions = buildSqlCompletionCandidates("SELECT * FROM audit.", sql, schemaCtx);
     expect(schemaCompletions.some((c) => c.label === "login_logs")).toBe(true);
   });
 
-  it("dataApi 严格携带 Accept-Language、保留 HTTP 428 错误并支持 AbortController 取消", async () => {
+  it("dataApi 默认 includeTotalCount=false 秒开，支持 browseRowsV2 在途请求 AbortController 中止与 428 保留", async () => {
     locale.value = "en-US";
-    const requestSpy = vi.fn(async (req: { path: string; method?: string }) => {
+    const requestSpy = vi.fn(async (req: { path: string; body?: unknown }) => {
+      if (req.path === "/v2/table-configs/get") {
+        return {
+          status: 200,
+          bodyText: JSON.stringify({
+            content: { rowLimit: 1000, pageSize: 100 },
+          }),
+        };
+      }
+      if (req.path === "/v2/tables/rows") {
+        const body = req.body as { page?: number };
+        if (body.page === 1) {
+          // Simulate slow in-flight page 1 request that gets cancelled by fast page 2 click
+          await new Promise((r) => setTimeout(r, 80));
+        }
+        return {
+          status: 200,
+          bodyText: JSON.stringify({
+            columns: [{ name: "ParentId", dataType: "uuid" }],
+            rows: [[`row_page_${body.page ?? 1}`]],
+            estimatedTotal: 50000,
+            totalIsExact: false,
+            hasMore: true,
+            page: body.page ?? 1,
+            pageSize: 100,
+            durationMs: 3,
+          }),
+        };
+      }
       if (req.path === "/v2/tables/mutate") {
         return {
           status: 428,
@@ -535,6 +754,31 @@ describe("SQL 智能补全（表别名解析 + 字段类型与中文注释提示
     } as unknown as HarborDesktopClient;
 
     const dataApi = createDataWorkbenchApi(mockClient);
+
+    // Default includeTotalCount must normalize to false when omitted in saved config
+    const cfg = await dataApi.getTableConfig({ connectionId: "c1", table: "BasePermissions" });
+    expect(cfg?.includeTotalCount).toBe(false);
+
+    // Fast consecutive browse requests: page 1 aborted immediately when page 2 fires
+    const page1Abort = new AbortController();
+    const page2Abort = new AbortController();
+    const page1Promise = dataApi.browseRowsV2(
+      { connectionId: "c1", table: "BasePermissions", page: 1, includeTotalCount: false },
+      page1Abort.signal,
+    );
+    page1Abort.abort();
+    const page2Promise = dataApi.browseRowsV2(
+      { connectionId: "c1", table: "BasePermissions", page: 2, includeTotalCount: false },
+      page2Abort.signal,
+    );
+
+    await expect(page1Promise).rejects.toThrow(/aborted/i);
+    const page2Result = await page2Promise;
+    expect(page2Result.page).toBe(2);
+    expect(page2Result.totalIsExact).toBe(false);
+    expect(page2Result.total).toBe(50000);
+    expect(page2Result.columns[0]?.name).toBe("ParentId");
+
     const tx = await dataApi.beginTransaction({ connectionId: "c1" });
     expect(tx.transactionId).toBe("tx_1001");
     expect(requestSpy).toHaveBeenCalledWith(
@@ -562,7 +806,7 @@ describe("SQL 智能补全（表别名解析 + 字段类型与中文注释提示
   });
 });
 
-describe("工程红线自检：双语词条 100% 覆盖、零硬编码色值、零违规浏览器 API、严格空 sandbox", () => {
+describe("工程红线自检：双语词条 100% 覆盖、零硬编码色值、偶数图标尺寸、零违规浏览器 API、严格空 sandbox", () => {
   const files = readdirSync(dataFeatureDir).filter(
     (f) => f.endsWith(".ts") || f.endsWith(".vue") || f.endsWith(".css"),
   );
@@ -587,6 +831,7 @@ describe("工程红线自检：双语词条 100% 覆盖、零硬编码色值、�
 
     locale.value = "en-US";
     expect(dt("开始事务")).toBe("Begin Transaction");
+    expect(dt("保存修改")).toBe("Save Changes");
     locale.value = "zh-CN";
     expect(dt("开始事务")).toBe("开始事务");
   });
@@ -595,6 +840,23 @@ describe("工程红线自检：双语词条 100% 覆盖、零硬编码色值、�
     const css = readFileSync(join(dataFeatureDir, "data-workbench.css"), "utf8");
     const hexColorMatches = css.match(/#[0-9a-fA-F]{3,8}\b/g);
     expect(hexColorMatches).toBeNull();
+  });
+
+  it("features/data 下所有 Lucide 图标 :size 属性 100% 为偶数像素尺寸", () => {
+    const oddSizes: string[] = [];
+    const sizePattern = /:size="(\d+)"/g;
+    for (const file of files) {
+      if (!file.endsWith(".vue")) continue;
+      const src = readFileSync(join(dataFeatureDir, file), "utf8");
+      let match: RegExpExecArray | null;
+      while ((match = sizePattern.exec(src)) !== null) {
+        const px = Number(match[1]);
+        if (px % 2 !== 0) {
+          oddSizes.push(`${file}: :size="${px}"`);
+        }
+      }
+    }
+    expect(oddSizes).toEqual([]);
   });
 
   it("零裸调 crypto.randomUUID / navigator.clipboard.writeText / window.alert / confirm，且 iframe 严格空 sandbox", () => {

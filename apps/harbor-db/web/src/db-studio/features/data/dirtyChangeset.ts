@@ -26,6 +26,11 @@ export interface BuiltMutationChangeset {
   insertedCount: number;
   updatedCount: number;
   deletedCount: number;
+  totalDirtyCount: number;
+}
+
+export function isBooleanColumnType(dataType: string): boolean {
+  return /\b(bool|boolean)\b|^bit(\(1\))?$/i.test(dataType.trim());
 }
 
 export function createWorkbenchRowsFromPositional(
@@ -211,15 +216,17 @@ export function buildMutationChangeset(
   const insertedCount = inserts.length;
   const updatedCount = updates.length;
   const deletedCount = deletes.length;
+  const totalDirtyCount = insertedCount + updatedCount + deletedCount;
 
   return {
     inserts,
     updates,
     deletes,
-    hasChanges: insertedCount + updatedCount + deletedCount > 0,
+    hasChanges: totalDirtyCount > 0,
     insertedCount,
     updatedCount,
     deletedCount,
+    totalDirtyCount,
   };
 }
 

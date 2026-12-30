@@ -1,7 +1,9 @@
 import { createFallbackUuid } from "@harbor/desktop-sdk";
+import { quoteSqlIdentifierIfNeeded } from "../../helpers/sqlGenerator";
 import { dt } from "./dataLocale";
 import type {
   DesktopDbCellValue,
+  DesktopDbEngine,
   DesktopDbSortOrder,
   FilterConditionNode,
   FilterGroupNode,
@@ -146,6 +148,57 @@ export const FILTER_OPERATORS: readonly FilterOperatorMeta[] = [
   },
 ] as const;
 
+export interface FilterOperatorGroup {
+  id: string;
+  zhTitle: string;
+  enTitle: string;
+  operators: readonly FilterOperatorMeta[];
+}
+
+export const FILTER_OPERATOR_GROUPS: readonly FilterOperatorGroup[] = [
+  {
+    id: "comparison",
+    zhTitle: "比较运算",
+    enTitle: "Comparison",
+    operators: FILTER_OPERATORS.filter((op) =>
+      ["eq", "neq", "lt", "lte", "gt", "gte"].includes(op.code),
+    ),
+  },
+  {
+    id: "pattern",
+    zhTitle: "文本匹配",
+    enTitle: "Pattern Matching",
+    operators: FILTER_OPERATORS.filter((op) =>
+      [
+        "contains",
+        "icontains",
+        "notContains",
+        "notIcontains",
+        "startsWith",
+        "notStartsWith",
+        "endsWith",
+        "notEndsWith",
+      ].includes(op.code),
+    ),
+  },
+  {
+    id: "rangeAndSet",
+    zhTitle: "区间与列表",
+    enTitle: "Range & List",
+    operators: FILTER_OPERATORS.filter((op) =>
+      ["between", "notBetween", "inList", "notInList"].includes(op.code),
+    ),
+  },
+  {
+    id: "nullAndEmpty",
+    zhTitle: "空值与空串",
+    enTitle: "NULL & Empty",
+    operators: FILTER_OPERATORS.filter((op) =>
+      ["isNull", "isNotNull", "isEmpty", "isNotEmpty"].includes(op.code),
+    ),
+  },
+] as const;
+
 export function getFilterOperatorMeta(code: FilterOperatorCode): FilterOperatorMeta {
   return FILTER_OPERATORS.find((op) => op.code === code) ?? FILTER_OPERATORS[0]!;
 }
@@ -213,6 +266,122 @@ export function cloneFilterGroup(group: FilterGroupNode): FilterGroupNode {
 
 export function cloneSortRules(sorts: readonly SortRuleItem[]): SortRuleItem[] {
   return sorts.map((s) => ({ ...s }));
+}
+
+export interface ColumnSortIndicator {
+  direction: DesktopDbSortOrder | null;
+  priority: number | null;
+  totalActive: number;
+}
+
+export function getColumnSortState(
+  sorts: readonly SortRuleItem[],
+  columnName: string,
+): ColumnSortIndicator {
+  const active = sorts.filter((s) => s.enabled && s.column.trim().length > 0);
+  const idx = active.findIndex((s) => s.column.trim() === columnName);
+  if (idx < 0) {
+    return {
+      direction: null,
+      priority: null,
+      totalActive: active.length,
+    };
+  }
+  const rule = active[idx]!;
+  return {
+    direction: rule.direction.toLowerCase() === "desc" ? "desc" : "asc",
+    priority: idx + 1,
+    totalActive: active.length,
+  };
+}
+
+/**
+ * Cycles column sort order on header click: `asc` -> `desc` -> `none`.
+ * When `multiSort` (`Shift`+click) is true, stacks or updates the column within existing active sorts.
+ */
+export function cycleColumnSortRule(
+  sorts: readonly SortRuleItem[],
+  columnName: string,
+  multiSort = false,
+): SortRuleItem[] {
+  const cleanCol = columnName.trim();
+  if (!cleanCol) return cloneSortRules(sorts);
+
+  const active = sorts
+    .filter((s) => s.enabled && s.column.trim().length > 0)
+    .map((s) => ({
+      ...s,
+      column: s.column.trim(),
+      direction: (s.direction.toLowerCase() === "desc" ? "desc" : "asc") as DesktopDbSortOrder,
+    }));
+
+  const existingIdx = active.findIndex((s) => s.column === cleanCol);
+  const currentDir = existingIdx >= 0 ? active[existingIdx]!.direction : null;
+  const nextDir: DesktopDbSortOrder | null =
+    currentDir === null ? "asc" : currentDir === "asc" ? "desc" : null;
+
+  if (!multiSort) {
+    return nextDir ? [createSortRule(cleanCol, nextDir)] : [];
+  }
+
+  if (nextDir === null) {
+    active.splice(existingIdx, 1);
+    return active;
+  }
+
+  if (existingIdx >= 0) {
+    active[existingIdx] = {
+      ...active[existingIdx]!,
+      direction: nextDir,
+    };
+    return active;
+  }
+
+  return [...active, createSortRule(cleanCol, nextDir)];
+}
+
+/**
+ * Toggles an explicit sort direction (`asc` or `desc`) from the `Columns & Sort` drawer:
+ * clicking an already-active direction removes it; clicking the opposite direction switches it;
+ * clicking an unsorted column appends (when `preserveOthers` is true) or sets it.
+ */
+export function toggleColumnSortDirection(
+  sorts: readonly SortRuleItem[],
+  columnName: string,
+  targetDirection: DesktopDbSortOrder,
+  preserveOthers = true,
+): SortRuleItem[] {
+  const cleanCol = columnName.trim();
+  if (!cleanCol) return cloneSortRules(sorts);
+
+  const active = sorts
+    .filter((s) => s.enabled && s.column.trim().length > 0)
+    .map((s) => ({
+      ...s,
+      column: s.column.trim(),
+      direction: (s.direction.toLowerCase() === "desc" ? "desc" : "asc") as DesktopDbSortOrder,
+    }));
+
+  const existingIdx = active.findIndex((s) => s.column === cleanCol);
+  if (existingIdx >= 0) {
+    if (active[existingIdx]!.direction === targetDirection) {
+      active.splice(existingIdx, 1);
+      return preserveOthers ? active : [];
+    }
+    if (!preserveOthers) {
+      return [createSortRule(cleanCol, targetDirection)];
+    }
+    active[existingIdx] = {
+      ...active[existingIdx]!,
+      direction: targetDirection,
+    };
+    return active;
+  }
+
+  if (!preserveOthers) {
+    return [createSortRule(cleanCol, targetDirection)];
+  }
+  return [...active, createSortRule(cleanCol, targetDirection)];
 }
 
 export function parseCommaSeparatedListValues(raw: string): string[] {
@@ -387,7 +556,10 @@ export function serializeSortRulesForApi(
     }));
 }
 
-export function formatFilterTreeSummary(group: FilterGroupNode | null | undefined): string {
+export function formatFilterTreeSummary(
+  group: FilterGroupNode | null | undefined,
+  engine?: DesktopDbEngine,
+): string {
   if (!group || !group.enabled) return "";
   const parts: string[] = [];
 
@@ -396,7 +568,8 @@ export function formatFilterTreeSummary(group: FilterGroupNode | null | undefine
     if (child.kind === "condition") {
       if (!isConditionActionable(child)) continue;
       const meta = getFilterOperatorMeta(child.operator);
-      const col = child.column.trim();
+      const rawCol = child.column.trim();
+      const col = engine ? quoteSqlIdentifierIfNeeded(rawCol, engine) : rawCol;
       if (meta.inputMode === "none") {
         parts.push(`${col} ${meta.symbol}`);
       } else if (meta.inputMode === "range") {
@@ -409,7 +582,7 @@ export function formatFilterTreeSummary(group: FilterGroupNode | null | undefine
         parts.push(`${col} ${meta.symbol} '${child.value}'`);
       }
     } else {
-      const subText = formatFilterTreeSummary(child);
+      const subText = formatFilterTreeSummary(child, engine);
       if (subText) {
         parts.push(`(${subText})`);
       }

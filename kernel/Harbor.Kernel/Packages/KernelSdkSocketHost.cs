@@ -440,7 +440,11 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
                     HarborAppSdkJsonContext.Default.HarborSdkSecretResponse);
         }
 
-        var record = await secretVault.Resolve(key, null, identity.AppId, context.RequestAborted);
+        var activeCaller = supervisor.ResolveCaller(identity.AppId, context.Request.Headers);
+        var personalScope = activeCaller is { AccountId: > 0 }
+            ? "account:" + activeCaller.AccountId.ToString(CultureInfo.InvariantCulture)
+            : null;
+        var record = await secretVault.ResolveAppSecretAsync(key, identity.AppId, personalScope, context.RequestAborted);
         return record == null ? Error(context, 404, "not_found") :
             Results.Json(new HarborSdkSecretResponse(record.SecretKey, record.Plaintext), HarborAppSdkJsonContext.Default.HarborSdkSecretResponse);
     }

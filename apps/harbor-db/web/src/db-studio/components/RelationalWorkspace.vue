@@ -12,6 +12,7 @@ import {
   FolderOpen,
   GitCompareArrows,
   Info,
+  Loader2,
   Network,
   Plus,
   Table2,
@@ -19,7 +20,7 @@ import {
   Wrench,
   X,
 } from "lucide-vue-next";
-import { computed } from "vue";
+import { computed, reactive, shallowRef, watch, watchEffect } from "vue";
 import type { DbStudioApi } from "../api";
 import type {
   ActiveDbTarget,
@@ -108,6 +109,8 @@ const emit = defineEmits<{
     payload: { tab: ErDiagramTab; tableName: string; schema?: string | null },
   ];
   "catalog-changed": [targetKey: string];
+  "tab-busy-change": [payload: { tabId: string; busy: boolean }];
+  "tab-dirty-change": [payload: { tabId: string; dirty: boolean }];
   notify: [message: string, kind?: "success" | "error" | "warning" | "info"];
 }>();
 
@@ -115,11 +118,64 @@ const activeTab = computed(
   () => props.tabs.find((tab) => tab.id === props.activeTabId) ?? props.tabs[0] ?? null,
 );
 
+const busyByTabId = reactive<Record<string, boolean>>({});
+const dirtyByTabId = reactive<Record<string, boolean>>({});
+
+function setTabBusy(tabId: string, busy: boolean): void {
+  const next = Boolean(busy);
+  if (Boolean(busyByTabId[tabId]) === next) return;
+  if (next) {
+    busyByTabId[tabId] = true;
+  } else {
+    delete busyByTabId[tabId];
+  }
+  emit("tab-busy-change", { tabId, busy: next });
+}
+
+function setTabDirty(tabId: string, dirty: boolean): void {
+  const next = Boolean(dirty);
+  if (Boolean(dirtyByTabId[tabId]) === next) return;
+  if (next) {
+    dirtyByTabId[tabId] = true;
+  } else {
+    delete dirtyByTabId[tabId];
+  }
+  emit("tab-dirty-change", { tabId, dirty: next });
+}
+
+function isTabBusy(tab: RelationalWorkspaceTab): boolean {
+  return Boolean(busyByTabId[tab.id] || (tab.kind === "sql" && tab.executing));
+}
+
+function isTabDirty(tabId: string): boolean {
+  return Boolean(dirtyByTabId[tabId]);
+}
+
+watch(
+  () => props.tabs.map((tItem) => tItem.id),
+  (ids) => {
+    const alive = new Set(ids);
+    for (const id of Object.keys(busyByTabId)) {
+      if (!alive.has(id)) {
+        delete busyByTabId[id];
+      }
+    }
+    for (const id of Object.keys(dirtyByTabId)) {
+      if (!alive.has(id)) {
+        delete dirtyByTabId[id];
+      }
+    }
+  },
+);
+
 interface ClosablePaneHandle {
   confirmBeforeClose: () => Promise<boolean>;
+  hasUncommittedState?: () => boolean;
+  hasUncommittedTransaction?: () => boolean;
 }
 
 const closablePanes = new Map<string, ClosablePaneHandle>();
+const activeClosablePane = shallowRef<{ tabId: string; pane: ClosablePaneHandle } | null>(null);
 
 function bindClosablePane(tabId: string, instance: unknown): void {
   if (
@@ -127,11 +183,25 @@ function bindClosablePane(tabId: string, instance: unknown): void {
     typeof instance === "object" &&
     typeof (instance as { confirmBeforeClose?: unknown }).confirmBeforeClose === "function"
   ) {
-    closablePanes.set(tabId, instance as ClosablePaneHandle);
+    const pane = instance as ClosablePaneHandle;
+    closablePanes.set(tabId, pane);
+    activeClosablePane.value = { tabId, pane };
   } else {
     closablePanes.delete(tabId);
+    if (activeClosablePane.value?.tabId === tabId) {
+      activeClosablePane.value = null;
+    }
   }
 }
+
+watchEffect(() => {
+  const current = activeClosablePane.value;
+  if (!current) return;
+  const dirty = Boolean(
+    current.pane.hasUncommittedState?.() || current.pane.hasUncommittedTransaction?.(),
+  );
+  setTabDirty(current.tabId, dirty);
+});
 
 function makeClosablePaneRef(tabId: string): (instance: unknown) => void {
   return (instance: unknown) => bindClosablePane(tabId, instance);
@@ -164,13 +234,21 @@ defineExpose({ confirmBeforeCloseTab });
           :key="tab.id"
           role="tab"
           class="db-tab-item"
-          :class="{ 'is-active': activeTab?.id === tab.id }"
+          :class="{ 'is-active': activeTab?.id === tab.id, 'is-busy': isTabBusy(tab) }"
           :aria-selected="activeTab?.id === tab.id"
+          :aria-busy="isTabBusy(tab)"
           tabindex="0"
+          data-testid="workspace-tab-item"
           @click="emit('select-tab', tab.id)"
           @keydown.enter.prevent="emit('select-tab', tab.id)"
         >
-          <FileCode2 v-if="tab.kind === 'sql'" :size="14" class="db-tab-icon" />
+          <Loader2
+            v-if="isTabBusy(tab)"
+            :size="14"
+            class="db-tab-icon db-spin"
+            data-testid="workspace-tab-spinner"
+          />
+          <FileCode2 v-else-if="tab.kind === 'sql'" :size="14" class="db-tab-icon" />
           <FileSpreadsheet v-else-if="tab.kind === 'browse'" :size="14" class="db-tab-icon" />
           <Wrench v-else-if="tab.kind === 'table-designer'" :size="14" class="db-tab-icon" />
           <Eye v-else-if="tab.kind === 'view-designer'" :size="14" class="db-tab-icon" />
@@ -188,6 +266,12 @@ defineExpose({ confirmBeforeCloseTab });
           <span class="db-tab-title">
             {{ tab.title }}
           </span>
+          <span
+            v-if="isTabDirty(tab.id)"
+            class="db-tab-dirty-dot"
+            :title="t('未保存')"
+            aria-hidden="true"
+          />
           <small class="db-tab-target">{{ tab.targetLabel }}</small>
           <button
             type="button"
@@ -232,6 +316,7 @@ defineExpose({ confirmBeforeCloseTab });
           :available-schemas="availableSchemasByTarget[activeTab.targetKey] ?? []"
           :schema-context="schemaContextByTarget[activeTab.targetKey]"
           :request-write-confirmation="makeTabWriteConfirmation(activeTab)"
+          @loading-change="setTabBusy(activeTab.id, $event)"
           @update:sql="emit('update-sql', { tabId: activeTab.id, sql: $event })"
           @update:context="emit('update-sql-context', { tabId: activeTab.id, ...$event })"
           @saved-queries-changed="emit('catalog-changed', activeTab.targetKey)"
@@ -258,6 +343,7 @@ defineExpose({ confirmBeforeCloseTab });
           :initial-filter-column="activeTab.initialFilterColumn"
           :initial-filter-value="activeTab.initialFilterValue"
           :request-write-confirmation="makeTabWriteConfirmation(activeTab)"
+          @loading-change="setTabBusy(activeTab.id, $event)"
           @open-select-sql="emit('open-select-from-tab', { tab: activeTab, columnNames: $event })"
           @open-export-wizard="emit('open-export-from-tab', { tab: activeTab, ...$event })"
           @open-import-wizard="emit('open-import-from-tab', { tab: activeTab, ...$event })"
@@ -277,6 +363,7 @@ defineExpose({ confirmBeforeCloseTab });
           :initial-sub-tab="activeTab.initialSubTab"
           :read-only="activeTab.readOnlyTarget || !canWrite"
           :run-confirmed-write="runConfirmedWrite"
+          @loading-change="setTabBusy(activeTab.id, $event)"
           @saved="emit('designer-saved', { tab: activeTab, objectName: $event })"
           @browse-table="emit('browse-from-designer', { tab: activeTab, tableName: $event })"
           @open-sql="emit('open-ddl-from-tab', { tab: activeTab, ddl: $event })"
@@ -295,6 +382,7 @@ defineExpose({ confirmBeforeCloseTab });
           :is-new="activeTab.isNew"
           :read-only="activeTab.readOnlyTarget || !canWrite"
           :run-confirmed-write="runConfirmedWrite"
+          @loading-change="setTabBusy(activeTab.id, $event)"
           @saved="emit('designer-saved', { tab: activeTab, objectName: $event })"
           @open-sql="emit('open-ddl-from-tab', { tab: activeTab, ddl: $event })"
           @notify="(msg, kind) => emit('notify', msg, kind)"
@@ -312,6 +400,7 @@ defineExpose({ confirmBeforeCloseTab });
           :is-new="activeTab.isNew"
           :read-only="activeTab.readOnlyTarget || !canWrite"
           :run-confirmed-write="runConfirmedWrite"
+          @loading-change="setTabBusy(activeTab.id, $event)"
           @saved="emit('designer-saved', { tab: activeTab, objectName: $event })"
           @open-sql="emit('open-ddl-from-tab', { tab: activeTab, ddl: $event })"
           @notify="(msg, kind) => emit('notify', msg, kind)"
@@ -329,6 +418,7 @@ defineExpose({ confirmBeforeCloseTab });
           :is-new="activeTab.isNew"
           :read-only="activeTab.readOnlyTarget || !canWrite"
           :run-confirmed-write="runConfirmedWrite"
+          @loading-change="setTabBusy(activeTab.id, $event)"
           @saved="emit('designer-saved', { tab: activeTab, objectName: $event })"
           @open-sql="emit('open-ddl-from-tab', { tab: activeTab, ddl: $event })"
           @notify="(msg, kind) => emit('notify', msg, kind)"
@@ -343,6 +433,7 @@ defineExpose({ confirmBeforeCloseTab });
           :initial-engine="activeTab.engine"
           :schema-api="schemaApi"
           :run-confirmed-write="runConfirmedWrite"
+          @loading-change="setTabBusy(activeTab.id, $event)"
           @deployed="emit('catalog-changed', activeTab.targetKey)"
           @notify="(msg, kind) => emit('notify', msg, kind)"
         />
@@ -356,6 +447,7 @@ defineExpose({ confirmBeforeCloseTab });
           :initial-engine="activeTab.engine"
           :schema-api="schemaApi"
           :run-confirmed-write="runConfirmedWrite"
+          @loading-change="setTabBusy(activeTab.id, $event)"
           @deployed="emit('catalog-changed', activeTab.targetKey)"
           @notify="(msg, kind) => emit('notify', msg, kind)"
         />
@@ -366,6 +458,7 @@ defineExpose({ confirmBeforeCloseTab });
           :target="activeTab.target"
           :target-label="activeTab.targetLabel"
           :schema-api="schemaApi"
+          @loading-change="setTabBusy(activeTab.id, $event)"
           @design-table="emit('design-table-from-er', { tab: activeTab, ...$event })"
           @notify="(msg, kind) => emit('notify', msg, kind)"
         />
@@ -379,6 +472,7 @@ defineExpose({ confirmBeforeCloseTab });
           :schema-api="schemaApi"
           :read-only="activeTab.readOnlyTarget || !canWrite"
           :run-confirmed-write="runConfirmedWrite"
+          @loading-change="setTabBusy(activeTab.id, $event)"
           @notify="(msg, kind) => emit('notify', msg, kind)"
         />
 
@@ -388,6 +482,7 @@ defineExpose({ confirmBeforeCloseTab });
           :tab="activeTab"
           :api="api"
           :can-query="canQuery"
+          @loading-change="setTabBusy(activeTab.id, $event)"
           @browse-table="emit('browse-from-structure-tab', activeTab)"
           @open-select-sql="emit('open-select-from-tab', { tab: activeTab, columnNames: $event })"
           @open-ddl-in-sql="emit('open-ddl-from-tab', { tab: activeTab, ddl: $event })"

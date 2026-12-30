@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { t } from "../locale";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { FolderOpen } from "lucide-vue-next";
+import { Eye, EyeOff, FolderOpen, KeyRound, Loader2, ShieldCheck } from "lucide-vue-next";
 import type { DbStudioApi } from "../api";
 import { computed, ref, watch } from "vue";
 import AdhocSqliteModal from "./AdhocSqliteModal.vue";
 import { ENGINE_META, ENV_COLOR_OPTIONS, SSL_MODE_OPTIONS } from "../definitions/constants";
 import type {
   ConnectionFormDraft,
+  ConnectionPasswordMode,
   DbEnvColor,
+  DesktopDbAvailableSecret,
   DesktopDbConnectionInput,
   DesktopDbEngine,
 } from "../definitions/types";
@@ -34,6 +36,9 @@ const emit = defineEmits<{
 
 const draft = ref<ConnectionFormDraft>(createEmptyConnectionDraft());
 const pickerOpen = ref(false);
+const showPassword = ref(false);
+const availableSecrets = ref<DesktopDbAvailableSecret[]>([]);
+const loadingSecrets = ref(false);
 let snapshot: ConnectionFormDraft = createEmptyConnectionDraft();
 
 const selectedFile = ref("");
@@ -43,13 +48,45 @@ function selectFile(token: string, name: string): void {
   pickerOpen.value = false;
 }
 
+const activePasswordMode = computed<ConnectionPasswordMode>(
+  () => draft.value.passwordMode ?? "direct",
+);
+
+function setPasswordMode(mode: ConnectionPasswordMode): void {
+  draft.value.passwordMode = mode;
+  if (mode === "secret" && availableSecrets.value.length === 0 && !loadingSecrets.value) {
+    void loadAvailableSecrets();
+  }
+}
+
+async function loadAvailableSecrets(): Promise<void> {
+  if (typeof props.api.listSecrets !== "function" || loadingSecrets.value) return;
+  loadingSecrets.value = true;
+  try {
+    availableSecrets.value = await props.api.listSecrets();
+  } catch {
+    availableSecrets.value = [];
+  } finally {
+    loadingSecrets.value = false;
+  }
+}
+
 async function pickSecret(): Promise<void> {
   try {
     const selected = await props.api.pickSecret();
-    if (selected) draft.value.passwordSecretReference = selected.secretKey;
+    if (selected) {
+      draft.value.passwordMode = "secret";
+      draft.value.passwordSecretReference = selected.secretKey;
+      void loadAvailableSecrets();
+    }
   } catch {
     emit("error", t("无法打开系统密钥库"));
   }
+}
+
+function handleQuickSecretSelect(value: string): void {
+  if (!value) return;
+  draft.value.passwordSecretReference = value;
 }
 
 const visibleFieldCount = computed(() => countVisibleConnectionFormFields(draft.value.engine));
@@ -57,8 +94,14 @@ const useTwoColumns = computed(() => visibleFieldCount.value > 6);
 
 function loadSnapshot(source: ConnectionFormDraft): void {
   selectedFile.value = source.sqliteFilePath ? t("已授权文件") : "";
-  snapshot = { ...source };
-  draft.value = { ...source };
+  showPassword.value = false;
+  const normalized: ConnectionFormDraft = {
+    ...source,
+    passwordMode: source.passwordMode ?? "direct",
+    password: source.password ?? "",
+  };
+  snapshot = { ...normalized };
+  draft.value = { ...normalized };
 }
 
 watch(
@@ -66,6 +109,9 @@ watch(
   (isOpen) => {
     if (isOpen) {
       loadSnapshot(props.initial);
+      if (draft.value.engine !== "sqlite") {
+        void loadAvailableSecrets();
+      }
     }
   },
   { immediate: true },
@@ -79,6 +125,9 @@ function handleEngineChange(nextEngine: DesktopDbEngine): void {
     draft.value.port = String(defaultPort);
     if (!draft.value.host.trim()) {
       draft.value.host = "127.0.0.1";
+    }
+    if (availableSecrets.value.length === 0 && !loadingSecrets.value) {
+      void loadAvailableSecrets();
     }
   }
 }
@@ -103,6 +152,14 @@ function handleSubmit(): void {
     version: draft.value.version,
     input: check.payload,
   });
+}
+
+function formatSecretOptionLabel(sec: DesktopDbAvailableSecret): string {
+  const scopePrefix = sec.scope === "personal" ? `[${t("个人")}]` : `[${t("服务")}]`;
+  const cleanName = sec.name.replace(/^(?:个人\s*·\s*|Personal\s*·\s*)/i, "");
+  return cleanName && cleanName !== sec.secretKey
+    ? `${scopePrefix} ${cleanName} (${sec.secretKey})`
+    : `${scopePrefix} ${sec.secretKey}`;
 }
 </script>
 
@@ -274,28 +331,140 @@ function handleSubmit(): void {
           />
         </label>
 
-        <div class="db-field">
-          <span>{{ t("密码密钥引用（密钥库）") }}</span>
-          <div class="db-file-tools">
-            <input
-              readonly
-              :value="draft.passwordSecretReference"
-              :placeholder="t('无密码')"
-              class="db-mono"
-            />
-            <button type="button" class="button" :disabled="busy" @click="pickSecret">
-              {{ t("选择…") }}
-            </button>
-            <button
-              v-if="draft.passwordSecretReference"
-              type="button"
-              class="button"
-              :disabled="busy"
-              @click="draft.passwordSecretReference = ''"
-            >
-              {{ t("清除") }}
-            </button>
+        <div class="db-field desktop-form-field-full db-password-mode-box">
+          <div class="db-password-mode-head">
+            <span>{{ t("密码认证方式") }}</span>
+            <div class="db-segmented" role="tablist" :aria-label="t('密码认证方式')">
+              <button
+                type="button"
+                role="tab"
+                class="db-segment-btn"
+                :class="{ 'is-active': activePasswordMode === 'direct' }"
+                :aria-selected="activePasswordMode === 'direct'"
+                :disabled="busy"
+                data-testid="conn-pwd-mode-direct"
+                @click="setPasswordMode('direct')"
+              >
+                <KeyRound :size="14" />
+                <span>{{ t("直接输入密码") }}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="db-segment-btn"
+                :class="{ 'is-active': activePasswordMode === 'secret' }"
+                :aria-selected="activePasswordMode === 'secret'"
+                :disabled="busy"
+                data-testid="conn-pwd-mode-secret"
+                @click="setPasswordMode('secret')"
+              >
+                <ShieldCheck :size="14" />
+                <span>{{ t("引用密钥库条目") }}</span>
+              </button>
+            </div>
           </div>
+
+          <template v-if="activePasswordMode === 'direct'">
+            <div class="db-password-input-wrap">
+              <input
+                v-model="draft.password"
+                :type="showPassword ? 'text' : 'password'"
+                maxlength="1024"
+                :disabled="busy"
+                autocomplete="new-password"
+                data-testid="conn-input-password"
+                :placeholder="
+                  editing && draft.passwordSecretReference
+                    ? t('留空则保持原已绑定密钥不变，输入新密码则更新')
+                    : t('输入数据库密码（自动加密托管至系统密钥库，留空表示无密码）')
+                "
+              />
+              <button
+                type="button"
+                class="db-icon-btn"
+                :disabled="busy"
+                :aria-label="showPassword ? t('隐藏密码') : t('显示密码')"
+                :title="showPassword ? t('隐藏密码') : t('显示密码')"
+                data-testid="conn-btn-toggle-password"
+                @click="showPassword = !showPassword"
+              >
+                <EyeOff v-if="showPassword" :size="14" />
+                <Eye v-else :size="14" />
+              </button>
+            </div>
+
+            <div
+              v-if="editing && draft.passwordSecretReference && !draft.password"
+              class="db-bound-secret-note"
+            >
+              <span>{{ t("已绑定密钥引用") }}:</span>
+              <code class="db-mono">{{ draft.passwordSecretReference }}</code>
+              <button
+                type="button"
+                class="table-row-action"
+                :disabled="busy"
+                @click="draft.passwordSecretReference = ''"
+              >
+                {{ t("清除已绑定密钥") }}
+              </button>
+            </div>
+          </template>
+
+          <template v-else>
+            <div v-if="availableSecrets.length > 0 || loadingSecrets" class="db-secret-quick-row">
+              <select
+                :value="
+                  availableSecrets.some((s) => s.secretKey === draft.passwordSecretReference)
+                    ? draft.passwordSecretReference
+                    : ''
+                "
+                :disabled="busy || loadingSecrets"
+                :aria-label="t('从已授权密钥快速选取（可选）')"
+                data-testid="conn-select-authorized-secret"
+                @change="handleQuickSecretSelect(($event.target as HTMLSelectElement).value)"
+              >
+                <option value="">
+                  {{ loadingSecrets ? t("正在读取可用密钥…") : t("— 从已授权密钥列表选取 —") }}
+                </option>
+                <option v-for="sec in availableSecrets" :key="sec.secretKey" :value="sec.secretKey">
+                  {{ formatSecretOptionLabel(sec) }}
+                </option>
+              </select>
+              <Loader2 v-if="loadingSecrets" :size="14" class="db-spin db-muted-icon" />
+            </div>
+
+            <div class="db-file-tools">
+              <input
+                v-model="draft.passwordSecretReference"
+                type="text"
+                maxlength="512"
+                :disabled="busy"
+                autocomplete="off"
+                class="db-mono"
+                data-testid="conn-input-secret-ref"
+                :placeholder="t('填写密钥键名（如 personal:db-pwd 或 db-prod）')"
+              />
+              <button
+                type="button"
+                class="button"
+                :disabled="busy"
+                data-testid="conn-btn-pick-secret"
+                @click="pickSecret"
+              >
+                <KeyRound :size="14" />
+                <span>{{ t("选择系统密钥…") }}</span>
+              </button>
+              <button
+                v-if="draft.passwordSecretReference"
+                type="button"
+                class="button"
+                :disabled="busy"
+                @click="draft.passwordSecretReference = ''"
+              >
+                {{ t("清除") }}
+              </button>
+            </div>
+          </template>
         </div>
 
         <label class="db-field">
@@ -332,7 +501,11 @@ function handleSubmit(): void {
     </div>
 
     <p v-if="draft.engine !== 'sqlite'" class="db-form-help">
-      {{ t("密码由系统密钥库保管，连接档案只保存密钥引用。") }}
+      {{
+        t(
+          "直接输入的密码将由后端自动加密存入系统密钥库，连接档案仅保存密钥引用；也可直接引用个人密钥（personal:）或服务密钥。",
+        )
+      }}
     </p>
   </FormModal>
   <AdhocSqliteModal

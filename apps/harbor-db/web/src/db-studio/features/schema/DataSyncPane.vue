@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { ArrowLeftRight, Eye, GitCompareArrows, Play } from "lucide-vue-next";
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { ENGINE_META } from "../../definitions/constants";
 import type { AdhocSqliteEntry } from "../../definitions/types";
 import { extractErrorMessage } from "../../helpers/writeConfirmation";
@@ -39,6 +39,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   deployed: [];
+  "loading-change": [busy: boolean];
   notify: [message: string, kind?: "success" | "error" | "warning" | "info"];
 }>();
 
@@ -98,6 +99,16 @@ const targetSel = reactive<EndpointSelection>({
 
 const comparing = ref(false);
 const deploying = ref(false);
+
+watch(
+  () => comparing.value || deploying.value,
+  (busy) => emit("loading-change", busy),
+  { immediate: true },
+);
+
+onBeforeUnmount(() => {
+  emit("loading-change", false);
+});
 const compareResult = ref<DataSyncCompareResult | null>(null);
 const selectedTableName = ref<string | null>(null);
 const tableOps = reactive<Record<string, DataSyncTableDeploySelection>>({});

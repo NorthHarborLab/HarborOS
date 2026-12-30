@@ -1,6 +1,17 @@
 <script setup lang="ts">
-import { Copy, FileCode2, Plus, RefreshCw, Save, Search, Trash2, Users } from "lucide-vue-next";
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import {
+  AlertTriangle,
+  Copy,
+  FileCode2,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Save,
+  Search,
+  Trash2,
+  Users,
+} from "lucide-vue-next";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import SqlMonacoEditor from "../../components/SqlMonacoEditor.vue";
 import { ENGINE_META } from "../../definitions/constants";
 import { extractErrorMessage } from "../../helpers/writeConfirmation";
@@ -47,6 +58,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   saved: [username: string];
   "open-sql": [sql: string];
+  "loading-change": [busy: boolean];
   notify: [message: string, kind?: "success" | "error" | "warning" | "info"];
 }>();
 
@@ -61,7 +73,15 @@ const usersList = ref<DatabaseUserSummary[]>([]);
 const filterKeyword = ref("");
 const listLoading = ref(false);
 const detailLoading = ref(false);
+const loadError = ref<string | null>(null);
+const lastSelectedTarget = ref<{ username: string; host?: string | null } | null>(null);
 const saving = ref(false);
+
+watch(
+  () => listLoading.value || detailLoading.value || saving.value,
+  (busy) => emit("loading-change", busy),
+  { immediate: true },
+);
 
 const isNewMode = ref(Boolean(props.isNew || !props.initialUsername));
 const activeSubTab = ref<UserSubTab>("general");
@@ -102,10 +122,13 @@ const availableScopes = computed<{ value: PrivilegeScopeKind; label: string }[]>
 
 async function loadUsersList(): Promise<void> {
   listLoading.value = true;
+  loadError.value = null;
   try {
     usersList.value = await props.schemaApi.listDatabaseUsers(props.target);
   } catch (error) {
-    emit("notify", extractErrorMessage(error, st("加载用户列表失败")), "error");
+    const msg = extractErrorMessage(error, st("加载用户列表失败"));
+    loadError.value = msg;
+    emit("notify", msg, "error");
   } finally {
     listLoading.value = false;
   }
@@ -113,6 +136,8 @@ async function loadUsersList(): Promise<void> {
 
 async function selectExistingUser(username: string, host?: string | null): Promise<void> {
   detailLoading.value = true;
+  loadError.value = null;
+  lastSelectedTarget.value = { username, host };
   isNewMode.value = false;
   try {
     const ast = await props.schemaApi.inspectDatabaseUser(
@@ -129,9 +154,18 @@ async function selectExistingUser(username: string, host?: string | null): Promi
       await refreshSqlPreview();
     }
   } catch (error) {
-    emit("notify", extractErrorMessage(error, st("加载用户详情失败")), "error");
+    const msg = extractErrorMessage(error, st("加载用户详情失败"));
+    loadError.value = msg;
+    emit("notify", msg, "error");
   } finally {
     detailLoading.value = false;
+  }
+}
+
+async function retryLoadUserPane(): Promise<void> {
+  await loadUsersList();
+  if (!loadError.value && lastSelectedTarget.value) {
+    await selectExistingUser(lastSelectedTarget.value.username, lastSelectedTarget.value.host);
   }
 }
 
@@ -330,6 +364,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", handleKeydown);
+  emit("loading-change", false);
 });
 </script>
 
@@ -382,7 +417,30 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div class="ns-split-horizontal">
+    <div class="ns-split-horizontal ns-relative-stage">
+      <div
+        v-if="listLoading || detailLoading"
+        class="ns-loading-overlay"
+        role="status"
+        aria-busy="true"
+        aria-live="polite"
+      >
+        <Loader2 :size="16" class="db-spin" />
+        <span>{{ st("正在加载用户与权限…") }}</span>
+      </div>
+
+      <div v-else-if="loadError" class="ns-error-overlay" role="alert">
+        <div class="ns-error-card">
+          <AlertTriangle :size="16" class="ns-error-icon" />
+          <strong>{{ st("加载用户列表失败") }}</strong>
+          <p>{{ loadError }}</p>
+          <button type="button" class="button primary" @click="retryLoadUserPane">
+            <RefreshCw :size="14" />
+            <span>{{ t("重试") }}</span>
+          </button>
+        </div>
+      </div>
+
       <!-- 左侧账号目录列表 -->
       <div class="ns-left-rail">
         <div class="db-sidebar-search-wrap">

@@ -24,6 +24,7 @@ internal static class Program
         var studio = new Studio(store, sdk);
         var txManager = new TransactionSessionManager();
         app.Lifetime.ApplicationStopping.Register(txManager.RollbackAll);
+        app.Lifetime.ApplicationStopping.Register(RelationalConnectionPool.DisposeAll);
 
         app.UseHarborGateway();
         app.Use(async (ctx, next) =>
@@ -51,7 +52,7 @@ internal static class Program
             }
         });
 
-        app.MapGet("/status", () => new RuntimeStatus("ok", "2.0.0"));
+        app.MapGet("/status", () => new RuntimeStatus("ok", "2.1.0"));
         app.MapDataEndpoints(studio, store, sdk, txManager);
         app.MapSchemaEndpoints(studio, sdk);
         app.MapGet("/connections", (HttpContext ctx) =>
@@ -66,11 +67,7 @@ internal static class Program
         app.MapPut("/connections/{id}", (HttpContext ctx, string id, ProfileInput input, CancellationToken ct) =>
             studio.SaveAsync(ctx.GetHarborCaller().AccountId, id, input, ct));
         app.MapDelete("/connections/{id}", (HttpContext ctx, string id, int? version) =>
-        {
-            var owner = ctx.GetHarborCaller().AccountId;
-            store.Change(owner, id, version ?? store.Get(owner, id).Version, null);
-            return new DeleteResult(true);
-        });
+            studio.Delete(ctx.GetHarborCaller().AccountId, id, version));
         app.MapPost("/connections/{id}/test", (HttpContext ctx, string id, CancellationToken ct) =>
             studio.TestAsync(ctx.GetHarborCaller().AccountId, id, ct));
         app.MapPost("/sqlite/inspect", (HttpContext ctx, GrantInput input, CancellationToken ct) =>
@@ -232,6 +229,7 @@ internal static class Program
         "script_invalid" => "Select a valid .sql script file",
         "script_too_large" => "SQL script file exceeds the size limit",
         "secret_invalid" => "Invalid secret reference",
+        "secret_not_accessible" => "Cannot access the selected secret. Authorize it for Harbor DB in Secret Vault or re-enter the password directly",
         "sqlite_authorizer" => "Could not enable SQLite file sandbox protection",
         "sqlite_file_io_error" => "Could not read the SQLite database file",
         "sqlite_file_not_found" => "The specified SQLite file does not exist",

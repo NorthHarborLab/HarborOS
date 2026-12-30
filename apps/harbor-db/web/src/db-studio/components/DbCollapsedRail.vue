@@ -181,7 +181,7 @@ function handleTabKeydown(event: KeyboardEvent, currentIndex: number): void {
         @keydown="handleTabKeydown($event, index)"
       >
         <span class="db-rail-indicator" aria-hidden="true" />
-        <AppIcon :name="item.icon" :size="18" />
+        <AppIcon :name="item.icon" :size="16" />
         <span
           v-if="item.envColor !== 'none'"
           class="db-rail-env-dot"

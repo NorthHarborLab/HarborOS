@@ -1,15 +1,15 @@
-# Harbor DB 2.0.0
+# Harbor DB 2.1.0
 
-HarborOS 独立数据库管理与开发工作台软件包（版本 `2.0.0`），包含 Vue 3、Monaco Editor、`vxe-table` 虚拟网格和 `.NET 11` Linux x64 Native AOT 服务端。应用通过桌面 SDK（`@harbor/desktop-sdk 1.2.2`）访问自身后端，后端通过 `Harbor.AppSdk 0.3.0` 受控调用内核密钥库、单文件授权、通知与脱敏审计能力。
+HarborOS 独立数据库管理与开发工作台软件包（版本 `2.1.0`），包含 Vue 3、Monaco Editor、`vxe-table` 虚拟网格和 `.NET 11` Linux x64 Native AOT 服务端。应用通过桌面 SDK（`@harbor/desktop-sdk 1.2.2`）访问自身后端，后端通过 `Harbor.AppSdk 0.3.0` 受控调用内核密钥库、单文件授权、通知与脱敏审计能力。
 
-## 核心能力（2.0.0）
+## 核心能力（2.1.0）
 
-- **连接分组、环境警示色与安全锁**：支持 SQLite、PostgreSQL、MySQL/MariaDB 与 Redis 连接档案，提供目录分组（`groupName`）、环境语义警示色（开发绿 / 预发橙 / 生产红）与连接级只读安全锁。
-- **多引擎差异化分层对象树**：原生呈现 PostgreSQL `Database -> Schema -> 分类目录`、MySQL `Database -> 分类目录` 与 SQLite `main -> 分类目录` 层级，支持表节点下钻展开字段、索引、外键、唯一键、检查约束、PG 排除约束/规则、触发器与分区子特性节点。
-- **可视化设计器矩阵与 SQLite 智能表重建**：提供三引擎表设计器（含 SQLite 事务性智能表重建迁移器、MySQL 物理列重排 `MODIFY COLUMN ... FIRST/AFTER`、PostgreSQL 表注释/分区/规则/排除约束及 DDL 实时预览）、视图与物化视图设计器、函数/存储过程/MySQL 定时事件设计器（含参数化一键运行器）以及 PostgreSQL 角色/MySQL `user@host` 多级用户与权限矩阵设计器。
-- **高密度数据网格与表配置文件**：支持三行可配置表头（字段名、数据类型/主外键徽标、字段注释）与双轨列拖拽排序（表头直接拖拽与配置面板编排），提供单页最高 `50,000` 行虚拟滚动浏览与大表按需 `COUNT(*)` 精确计数，支持 22 类运算符的参数化 `AND`/`OR` 嵌套组合筛选树、多列排序与按账号持久化的表配置文件（Table Profiles）及列级统计画像抽屉。
-- **四合一单元格停靠编辑器、行内 CRUD/表单视图与有状态事务**：内置文本/JSON 格式化、十六进制视图、图像魔数识别预览与 `<iframe sandbox="">` 零权限网页预览四合一停靠式编辑器（支持最大 8 MiB 原始大字段按需读取）；支持网格行内增删改与单行表单视图无缝切换、脏变更集参数化 SQL 预览，以及跨请求有状态交互式事务（`BEGIN` / `COMMIT` / `ROLLBACK`、五档隔离级别、会话级串行锁、5 分钟空闲超时与进程退出自动回滚）。
-- **智能 SQL 工作台与可视化执行计划**：支持多标签手动临时查询与命名保存 SQL（`saved_queries` 文件夹归档与最近 200 条 `query_history` 执行历史）、融合表/视图/字段类型与列注释的上下文 SQL 智能补全（IntelliSense）、多语句切分与选中执行、多结果集输出及可视化 `EXPLAIN` 执行计划树。
+- **分区活动栏工作台与按需折叠布局**：对标 Harbor Code 采用精简顶部上下文栏（面包屑、环境警示胶囊与高频新建/刷新操作）与左侧 44px 垂直图标活动栏（`资源管理器`、`查询与历史`、`同步与工具箱`、`已打开标签`，点击展开面板、再点平滑折叠），数据工作台内部筛选栏、`列与排序` 抽屉、单元格编辑器与统计画像抽屉均按需展开互不拥挤。
+- **连接分组、环境警示色与双模式密码/个人密钥支持**：支持 SQLite、PostgreSQL、MySQL/MariaDB 与 Redis 连接档案，提供目录分组（`groupName`）、环境语义警示色（开发绿 / 预发橙 / 生产红）与连接级只读安全锁；连接密码支持**直接输入自动加密托管至系统密钥库**与**引用已有密钥库条目**（含 `personal:` 个人密钥与服务密钥，配合桌面系统密钥选择器 `?scope=all` 授权即用）。
+- **文件夹树形资源管理器与全链路加载反馈**：分组、数据库、模式、分类目录（表、视图、物化视图、函数、查询、序列、类型、用户）及表下钻子特性目录统一呈现 IDE 文件夹树（`Folder` / `FolderOpen` 图标、树引导线与数量徽标），展开节点或测试连接时直接在左侧折叠箭头处渲染原位旋转加载圆圈；打开表、设计器或执行 SQL 时工作区标签页图标与主画布同步展示 Fluent 加载动画遮罩，失败时提供显式错误提示与重试按钮。
+- **后端连接池与大表秒开性能架构**：服务端内置线程安全 `RelationalConnectionPool`（PostgreSQL 按连接指纹复用 `NpgsqlDataSource` 连接池、MySQL 启用连接池并支持瞬断自动清池重试 1 次、连接更新/删除与进程退出自动清池释放）；点击连接按需懒加载目录层级，打开表默认跳过阻塞式全表计数（`includeTotalCount: false`，状态栏提供按需 `精确计数`）并支持 `AbortController` 自动中止在途旧请求，SQL 标签按需懒加载单语句轻量列元数据接口 `/v2/catalog/autocomplete-columns`。
+- **词条式组合筛选、三处直接排序与单元格原地直编 SQL 提交**：提供三行可配置表头（字段名、数据类型/主外键徽标、字段注释）、单页最高 `50,000` 行虚拟滚动、Navicat 紧凑词条式（Token Pill）22 类参数化 `AND`/`OR` 组合筛选栏（附带实时 `WHERE` 预览）以及表头排序按钮（支持 `Shift` 多列叠加）、`列与排序` 抽屉与筛选栏三处双向同步排序；双击单元格（或按 `Enter` / `F2`）即可原地聚焦直编（含布尔下拉与 `NULL` 置空），点击工具栏 `保存修改 (N)` 直接生成方言转义的参数化 `INSERT / UPDATE / DELETE` SQL 提交，并支持四合一停靠式大字段编辑器（上限 8 MiB）与跨请求有状态交互式事务（5 分钟空闲自动回滚）。
+- **PostgreSQL 大小写敏感智能 SQL 工作台与可视化执行计划**：支持文件夹归档的命名保存 SQL（`saved_queries`）与最近 200 条执行历史（`query_history`）；`sqlIntelliSense` 自动识别 PostgreSQL / SQLite 混合大小写标识符（如 `Id`、`ParentId`）补全双引号并注入字段类型与中文注释，SQL 生成器与多结果集表头 100% 原样保留大小写，同时支持可视化 `EXPLAIN` 执行计划树。
 - **结构同步、外键拓扑数据同步与流式导入导出**：支持同引擎跨连接/跨库/跨模式结构同步（Monaco DiffEditor 并排 DDL 对比与外键拓扑部署）及外键拓扑数据同步（主键游标流式分块比对、按外键依赖拓扑顺序生成插入/更新/删除脚本并分批执行）；提供 7 种格式流式导出（CSV、TSV、JSON、NDJSON、SQL 转储、Markdown 与零反射 OpenXML `.xlsx`）、五步数据导入向导以及大型 `.sql` 脚本文件流式分句运行。
 - **逆向 ER 图、会话监控与 Redis 工作台**：提供交互式 SVG 逆向 ER 关系图（外键拓扑连线与缩放漫游）、数据库活跃会话监控与受控终止连接，以及带 8 MiB 响应预算和 `require` / `verify-full` TLS 证书校验的 Redis UTF-8 键值工作台。
 
@@ -24,15 +24,15 @@ bash scripts/verify/csharp-style.sh --roots apps/harbor-db
 bash scripts/verify/aot-boundary.sh --roots apps/harbor-db
 bash apps/harbor-db/build-hpkg.sh
 bash scripts/verify/forge-sandbox-verify.sh apps/harbor-db/stage
-(cd apps/harbor-db/web && pnpm run typecheck && pnpm run lint && pnpm run test)
+(cd apps/harbor-db/web && pnpm run format:check && pnpm run typecheck && pnpm run lint && pnpm run test)
 ```
 
 无参数构建产出干净的未签名 `apps/harbor-db/stage/` 目录，其中 `server/linux-x64/` 同时包含 Native AOT 可执行文件 `harbor-db-server` 与必需的 `libe_sqlite3.so`。
 
 ## 运行与安全审计约束
 
-- 由 HarborOS 网关按需唤醒服务并注入应用套接字、私有目录、内核 SDK 套接字、实例令牌和显式在途账号上下文。`GET /status` 返回运行版本 `"2.0.0"`。
-- 连接档案（`profiles`）、单表视图配置（`table_configs`）、命名保存 SQL（`saved_queries`）与最近 200 条执行历史（`query_history`）统一保存在 `$HARBOR_APP_DATA_DIR/db-studio.db`（WAL 模式），对 1.x 旧库幂等向后兼容且严格按桌面账号隔离。更新与删除连接档案采用乐观版本号并发校验；删除档案保留系统密钥库条目与目标业务数据库。
+- 由 HarborOS 网关按需唤醒服务并注入应用套接字、私有目录、内核 SDK 套接字、实例令牌和显式在途账号上下文。`GET /status` 返回运行版本 `"2.1.0"`。
+- 连接档案（`profiles`）、单表视图配置（`table_configs`）、命名保存 SQL（`saved_queries`）与最近 200 条执行历史（`query_history`）统一保存在 `$HARBOR_APP_DATA_DIR/db-studio.db`（WAL 模式），对 1.x / 2.0 旧库幂等向后兼容且严格按桌面账号隔离。更新与删除连接档案采用乐观版本号并发校验并自动清理对应连接池缓存；删除档案保留系统密钥库条目与目标业务数据库。
 - SQLite 连接沿用 `sqliteFilePath` 单文件授权令牌契约，不信任客户端裸路径；每次打开均重新向内核解析有效授权并挂载 `sqlite3_set_authorizer` 阻断 `ATTACH`、`DETACH` 与 `PRAGMA writable_schema` 越界。临时文件关联打开强制只读；大型 `.sql` 文件通过 `/v2/io/sql-file/execute` 流式分句执行。
-- PostgreSQL、MySQL 与 Redis 密码仅在系统密钥库加密保管，档案只存密钥引用（支持引用已有密钥或在保存时直接转交密钥库创建）。
-- 所有写 SQL、行内/表单 CRUD、设计器 DDL、结构与数据同步部署、数据导入、数据库会话终止及 Redis 写操作均强制执行三道防线：先核验连接只读锁（`403` 拒绝），再对未确认请求返回 `HTTP 428` 触发前端二次确认，确认后**先向内核写入脱敏审计记录再执行变更**。有状态交互式事务通过会话级串行锁隔离并发请求，空闲满 5 分钟或后端停止时自动安全回滚。
+- PostgreSQL、MySQL 与 Redis 密码仅在系统密钥库加密保管，档案只存密钥引用（支持直接输入密码由服务端加密托管入库，或通过 `GET /v2/secrets` / 系统密钥选择器借用已向 `harbor-db` 授权的服务密钥与 `personal:` 个人密钥）。
+- 所有写 SQL、行内/表单 CRUD、设计器 DDL、结构与数据同步部署、数据导入、数据库会话终止及 Redis 写操作均强制执行三道防线：先核验连接只读锁（`403` 拒绝），再对未确认请求返回 `HTTP 428` 触发前端二次确认，确认后**先向内核写入脱敏审计记录再执行变更**。有状态交互式事务通过会话级串行锁隔离并发请求，空闲满 5 分钟或后端停止时自动安全回滚，`ApplicationStopping` 同时释放全部连接池资源。

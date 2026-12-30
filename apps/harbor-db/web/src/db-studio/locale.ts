@@ -363,9 +363,22 @@ const baseEnglish: Record<string, string> = {
   当前没有可用的关系型数据库连接: "Add or open a relational database connection first",
 };
 
+let mergedEnglishMessages: Record<string, string> | null = null;
+
+function getEnglishMessages(): Record<string, string> {
+  if (!mergedEnglishMessages) {
+    mergedEnglishMessages = {
+      ...SCHEMA_EN_MESSAGES,
+      ...DATA_EN_MESSAGES,
+      ...baseEnglish,
+    };
+  }
+  return mergedEnglishMessages;
+}
+
 export function t(zh: string, en?: string): string {
   if (!locale.value.toLowerCase().startsWith("en")) {
     return zh;
   }
-  return en ?? baseEnglish[zh] ?? DATA_EN_MESSAGES[zh] ?? SCHEMA_EN_MESSAGES[zh] ?? zh;
+  return en ?? getEnglishMessages()[zh] ?? zh;
 }

@@ -218,9 +218,16 @@ internal static class FilterTreeCompiler
         var columnName = item.Column.Trim();
         DataStudioDriverHelpers.ValidateIdentifier(columnName);
         string? declaredType = null;
-        if (columnTypes != null)
+        if (columnTypes != null && !columnTypes.TryGetValue(columnName, out declaredType))
         {
-            columnTypes.TryGetValue(columnName, out declaredType);
+            foreach (var pair in columnTypes)
+            {
+                if (string.Equals(pair.Key, columnName, StringComparison.OrdinalIgnoreCase))
+                {
+                    declaredType = pair.Value;
+                    break;
+                }
+            }
         }
 
         var quotedCol = quote(columnName);

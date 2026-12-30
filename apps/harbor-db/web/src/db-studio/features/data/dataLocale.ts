@@ -1,7 +1,7 @@
 import { t } from "../../locale";
 
 /**
- * Complete zh-CN -> en-US dictionary for Harbor DB 2.0 Data Workbench, Filter Tree,
+ * Complete zh-CN -> en-US dictionary for Harbor DB 2.1 Data Workbench, Navicat Token Filter Bar,
  * Cell Editor Dock, Data Analysis Drawer, Transaction Bar, and Enhanced SQL Query Workbench.
  */
 export const DATA_EN_MESSAGES: Record<string, string> = {
@@ -29,19 +29,31 @@ export const DATA_EN_MESSAGES: Record<string, string> = {
   在列表: "In list",
   不在列表: "Not in list",
 
-  // Filter & Sort Builder
+  // Operator Groups & Navicat Token Filter Bar
+  比较运算: "Comparison",
+  文本匹配: "Pattern Matching",
+  区间与列表: "Range & List",
+  空值与空串: "NULL & Empty",
+  筛选: "Filter",
   "筛选 & 排序": "Filter & Sort",
   筛选条件树: "Filter Conditions",
   启用或停用此条件组: "Enable or disable condition group",
   启用或停用此条件: "Enable or disable condition",
   切换逻辑与或关系: "Toggle AND / OR logic",
   新增条件: "Add Condition",
+  添加条件: "Add Condition",
   "()+ 新增括号分组": "()+ Add Group",
+  "()+ 添加括号组": "()+ Add Group",
   删除分组: "Remove Group",
   删除条件: "Remove Condition",
   选择字段: "Select column",
+  "搜索字段名、类型或注释…": "Search column name, type, or comment…",
+  未找到匹配的字段: "No matching columns found",
   选择运算符: "Select operator",
+  点击输入筛选值: "Click to enter filter value",
+  空串: "'' (Empty)",
   "输入筛选值…": "Enter value…",
+  "输入筛选值（回车确认）…": "Enter value (Enter to confirm)…",
   起始值: "Start value",
   结束值: "End value",
   与: "and",
@@ -49,22 +61,50 @@ export const DATA_EN_MESSAGES: Record<string, string> = {
   添加列表项: "Add item",
   移除此项: "Remove item",
   无需输入参数值: "No value required",
+  "暂无筛选条件，点击“+ 添加条件”构建过滤规则":
+    'No filter rules yet. Click "+ Add Condition" to add a rule.',
   "暂无筛选条件，点击“新增条件”构建参数化过滤规则。":
     'No filter rules yet. Click "Add Condition" to build parameterized filters.',
   排序方式: "Sort Order",
   新增排序: "Add Sort",
+  添加排序: "Add Sort",
+  清除排序: "Clear Sort",
   启用或停用此排序规则: "Enable or disable sort rule",
   "升序 (ASC)": "Ascending (ASC)",
   "降序 (DESC)": "Descending (DESC)",
+  升序排列: "Sort Ascending",
+  降序排列: "Sort Descending",
+  取消此列排序: "Clear Column Sort",
+  "点击切换升序/降序/取消排序（按住 Shift 点击叠加多列排序）":
+    "Click to cycle ASC / DESC / None (Shift+Click for multi-column sort)",
   上移排序优先级: "Move sort rule up",
   下移排序优先级: "Move sort rule down",
   删除排序规则: "Remove sort rule",
   "暂无自定义排序，默认按数据库物理或主键顺序返回。":
     "No custom sort rules. Rows return in natural or primary key order.",
-  条件预览: "Filter Preview",
+  "可点击表头排序按钮、右侧“列与排序”抽屉或在此添加多列排序":
+    "Click column header sort icons, the Columns & Sort drawer, or add rules here",
+  条件预览: "WHERE Preview",
   无活动筛选条件: "No active filters",
   应用: "Apply",
+  应用筛选: "Apply Filter",
+  清空: "Clear",
   重置筛选与排序: "Reset All",
+
+  // Loading Overlays, Error States & Exact Count
+  "正在打开表并读取数据…": "Opening table and reading rows…",
+  "正在应用筛选与排序…": "Applying filter and sort…",
+  "正在加载分页数据…": "Loading page rows…",
+  "正在刷新表数据…": "Refreshing table rows…",
+  "正在生成 SQL 并提交变更…": "Generating SQL and committing changes…",
+  "正在执行 SQL 查询…": "Executing SQL query…",
+  "正在生成执行计划…": "Generating execution plan…",
+  停止执行: "Stop Execution",
+  重新加载: "Reload",
+  重新执行: "Retry Execution",
+  约: "~",
+  精确计数: "Exact Count",
+  "统计中…": "Counting…",
 
   // Table Data Workbench Top Toolbar & Profiles
   数据浏览工作台: "Table Data Workbench",
@@ -82,7 +122,7 @@ export const DATA_EN_MESSAGES: Record<string, string> = {
   请输入配置文件名称: "Enter a profile name",
   关闭配置文件面板: "Close profiles popover",
 
-  // Transactions
+  // Transactions & Staged Dirty Toolbar Actions
   开始事务: "Begin Transaction",
   事务隔离级别: "Isolation Level",
   数据库默认: "Engine Default",
@@ -91,8 +131,13 @@ export const DATA_EN_MESSAGES: Record<string, string> = {
   可重复读: "Repeatable Read",
   串行化: "Serializable",
   事务进行中: "In Transaction",
+  事务中: "In Tx",
   提交: "Commit",
   回滚: "Rollback",
+  保存修改: "Save Changes",
+  "保存修改 (Ctrl+S)": "Save Changes (Ctrl+S)",
+  "预览 SQL": "Preview SQL",
+  放弃: "Discard",
   已开启交互式事务: "Interactive transaction started",
   事务已成功提交: "Transaction committed",
   事务已安全回滚: "Transaction rolled back",
@@ -106,15 +151,17 @@ export const DATA_EN_MESSAGES: Record<string, string> = {
   回滚并关闭: "Rollback & Close",
   保持打开: "Keep Open",
 
-  // Toolbar toggles & Column configuration drawer
+  // Toolbar toggles & Columns + Sort Slide-Over Drawer
   单元格编辑器: "Cell Editor",
   列: "Columns",
-  列显示与三行表头配置: "Columns & Header Settings",
+  列与排序: "Columns & Sort",
+  关闭列与排序抽屉: "Close columns & sort drawer",
+  列显示与三行表头配置: "Columns, Header & Sort Settings",
   表头信息行显示: "Rich Header Rows",
   "字段名（含主键/外键标识）": "Field Name (with PK / FK icons)",
   "字段类型（含语义类型图标）": "Field Type (with semantic badge)",
   "字段说明 / 注释": "Field Comment / Description",
-  字段显隐与拖拽排序: "Visibility & Drag Reorder",
+  字段显隐与拖拽排序: "Visibility, Drag Order & Sort",
   全选显示: "Show All",
   恢复默认列序: "Reset Order",
   "拖拽调整列顺序（自动持久化至本地表配置）":
@@ -129,6 +176,8 @@ export const DATA_EN_MESSAGES: Record<string, string> = {
   当前引擎不支持物理重排表字段顺序: "This engine does not support physical column reordering",
   数据分析: "Data Analysis",
   工具: "Tools",
+  更多: "More",
+  数据导入与导出: "Import, Export & SQL",
   导出当前表数据: "Export Table Data",
   导出当前页为CSV: "Export Page as CSV",
   导出当前页为JSON: "Export Page as JSON",
@@ -143,7 +192,8 @@ export const DATA_EN_MESSAGES: Record<string, string> = {
   已截断大字段: "Truncated >64KiB",
   二进制数据: "BLOB / Binary",
   空字符串: "EMPTY",
-  双击编辑单元格: "Double-click to edit cell",
+  双击编辑单元格: "Double-click (or Enter / F2) to edit cell",
+  选择布尔值或NULL: "Select boolean value or NULL",
 
   // Context Menu & Quick Actions
   单元格与行快捷操作: "Cell & Row Actions",
@@ -186,7 +236,7 @@ export const DATA_EN_MESSAGES: Record<string, string> = {
   最后一页: "Last page",
   第: "Page",
   页: "",
-  共: "of",
+  共: "Total",
   估算约: "Est. ~",
   条记录: "rows",
   计算精确总行数: "Count Exact Total",
@@ -198,7 +248,7 @@ export const DATA_EN_MESSAGES: Record<string, string> = {
   "单次最多数据量（上限 50,000）": "Max Rows Cap (up to 50,000)",
   自动统计精确总行数: "Include Exact COUNT(*)",
   "大表建议关闭自动 COUNT(*)，按需点击“计算精确总行数”以避免慢查询。":
-    "Turn off auto COUNT(*) on huge tables and click Count Exact Total on demand.",
+    "Turn off auto COUNT(*) on huge tables and click Exact Count on demand.",
   应用行数设置: "Apply Limit",
   视图模式切换: "Switch Grid / Form View",
   网格视图: "Grid View",

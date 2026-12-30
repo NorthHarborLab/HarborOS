@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { RefreshCw, Search, X } from "lucide-vue-next";
+import { AlertTriangle, Loader2, RefreshCw, Search, X } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ENGINE_META } from "../../definitions/constants";
 import { extractErrorMessage } from "../../helpers/writeConfirmation";
@@ -32,6 +32,7 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{
+  "loading-change": [busy: boolean];
   notify: [message: string, kind?: "success" | "error" | "warning" | "info"];
 }>();
 
@@ -41,6 +42,9 @@ const { promptState, approvePrompt, cancelPrompt, runConfirmed } = useSchemaWrit
 
 const relEngine = computed(() => toRelationalEngine(props.engine));
 const loading = ref(false);
+const loadError = ref<string | null>(null);
+
+watch(loading, (busy) => emit("loading-change", busy), { immediate: true });
 const actingPid = ref<string | null>(null);
 const sessions = ref<ServerSessionItem[]>([]);
 const filterKeyword = ref("");
@@ -70,10 +74,13 @@ const filteredSessions = computed(() => {
 async function loadSessions(): Promise<void> {
   if (relEngine.value === "sqlite" || loading.value) return;
   loading.value = true;
+  loadError.value = null;
   try {
     sessions.value = await props.schemaApi.listServerSessions(props.target);
   } catch (error) {
-    emit("notify", extractErrorMessage(error, st("加载服务器会话失败")), "error");
+    const msg = extractErrorMessage(error, st("加载服务器会话失败"));
+    loadError.value = msg;
+    emit("notify", msg, "error");
   } finally {
     loading.value = false;
   }
@@ -138,6 +145,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   stopTimer();
+  emit("loading-change", false);
 });
 </script>
 
@@ -189,87 +197,112 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div v-if="relEngine === 'sqlite'" class="db-pane-placeholder">
-      {{ st("当前引擎不支持实时服务器会话进程监控") }}
-    </div>
+    <div class="ns-designer-body">
+      <div
+        v-if="loading && sessions.length === 0"
+        class="ns-loading-overlay"
+        role="status"
+        aria-busy="true"
+        aria-live="polite"
+      >
+        <Loader2 :size="16" class="db-spin" />
+        <span>{{ st("正在加载服务器会话…") }}</span>
+      </div>
 
-    <div v-else-if="filteredSessions.length === 0 && !loading" class="db-pane-placeholder">
-      {{ st("暂无匹配的服务器会话") }}
-    </div>
+      <div v-else-if="loadError" class="ns-error-overlay" role="alert">
+        <div class="ns-error-card">
+          <AlertTriangle :size="16" class="ns-error-icon" />
+          <strong>{{ st("加载服务器会话失败") }}</strong>
+          <p>{{ loadError }}</p>
+          <button type="button" class="button primary" @click="loadSessions">
+            <RefreshCw :size="14" />
+            <span>{{ t("重试") }}</span>
+          </button>
+        </div>
+      </div>
 
-    <div v-else class="ns-grid-scroll">
-      <table class="ns-data-table">
-        <thead>
-          <tr>
-            <th style="width: 84px">{{ st("会话ID") }}</th>
-            <th style="width: 120px">{{ st("用户") }}</th>
-            <th style="width: 136px">{{ st("客户端主机") }}</th>
-            <th style="width: 116px">{{ st("数据库") }}</th>
-            <th style="width: 110px">{{ st("当前状态") }}</th>
-            <th style="width: 88px" class="db-tabular">{{ st("持续秒数") }}</th>
-            <th style="width: 150px">{{ st("等待事件或阻塞源") }}</th>
-            <th>{{ st("正在执行SQL") }}</th>
-            <th style="width: 148px">{{ t("操作") }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="sess in filteredSessions" :key="sess.pid">
-            <td class="db-mono db-tabular">{{ sess.pid }}</td>
-            <td class="db-mono">{{ sess.user }}</td>
-            <td class="db-mono db-muted-text">{{ sess.host || "—" }}</td>
-            <td class="db-mono">{{ sess.database || "—" }}</td>
-            <td>
-              <span
-                class="db-pill"
-                :data-tone="
-                  sess.blockingPid
-                    ? 'danger'
-                    : sess.state.toLowerCase().includes('active') ||
-                        sess.state.toLowerCase().includes('query')
-                      ? 'success'
-                      : 'neutral'
-                "
-              >
-                {{ sess.state }}
-              </span>
-            </td>
-            <td class="db-mono db-tabular">{{ sess.durationSeconds }}s</td>
-            <td>
-              <span v-if="sess.blockingPid" class="db-pill" data-tone="danger">
-                PID {{ sess.blockingPid }}
-              </span>
-              <span v-else-if="sess.waitEvent" class="db-mono db-muted-text">
-                {{ sess.waitEvent }}
-              </span>
-              <span v-else class="db-muted-text">—</span>
-            </td>
-            <td>
-              <code class="db-mono">{{ sess.query || "—" }}</code>
-            </td>
-            <td>
-              <div class="table-row-actions">
-                <button
-                  type="button"
-                  class="table-row-action"
-                  :disabled="readOnly || actingPid === sess.pid"
-                  @click="handleKillSession(sess, true)"
+      <div v-else-if="relEngine === 'sqlite'" class="db-pane-placeholder">
+        {{ st("当前引擎不支持实时服务器会话进程监控") }}
+      </div>
+
+      <div v-else-if="filteredSessions.length === 0 && !loading" class="db-pane-placeholder">
+        {{ st("暂无匹配的服务器会话") }}
+      </div>
+
+      <div v-else class="ns-grid-scroll">
+        <table class="ns-data-table">
+          <thead>
+            <tr>
+              <th style="width: 84px">{{ st("会话ID") }}</th>
+              <th style="width: 120px">{{ st("用户") }}</th>
+              <th style="width: 136px">{{ st("客户端主机") }}</th>
+              <th style="width: 116px">{{ st("数据库") }}</th>
+              <th style="width: 110px">{{ st("当前状态") }}</th>
+              <th style="width: 88px" class="db-tabular">{{ st("持续秒数") }}</th>
+              <th style="width: 150px">{{ st("等待事件或阻塞源") }}</th>
+              <th>{{ st("正在执行SQL") }}</th>
+              <th style="width: 148px">{{ t("操作") }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="sess in filteredSessions" :key="sess.pid">
+              <td class="db-mono db-tabular">{{ sess.pid }}</td>
+              <td class="db-mono">{{ sess.user }}</td>
+              <td class="db-mono db-muted-text">{{ sess.host || "—" }}</td>
+              <td class="db-mono">{{ sess.database || "—" }}</td>
+              <td>
+                <span
+                  class="db-pill"
+                  :data-tone="
+                    sess.blockingPid
+                      ? 'danger'
+                      : sess.state.toLowerCase().includes('active') ||
+                          sess.state.toLowerCase().includes('query')
+                        ? 'success'
+                        : 'neutral'
+                  "
                 >
-                  {{ st("取消查询") }}
-                </button>
-                <button
-                  type="button"
-                  class="table-row-action"
-                  data-danger="true"
-                  :disabled="readOnly || actingPid === sess.pid"
-                  @click="handleKillSession(sess, false)"
-                >
-                  {{ st("终止会话") }}
-                </button>
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+                  {{ sess.state }}
+                </span>
+              </td>
+              <td class="db-mono db-tabular">{{ sess.durationSeconds }}s</td>
+              <td>
+                <span v-if="sess.blockingPid" class="db-pill" data-tone="danger">
+                  PID {{ sess.blockingPid }}
+                </span>
+                <span v-else-if="sess.waitEvent" class="db-mono db-muted-text">
+                  {{ sess.waitEvent }}
+                </span>
+                <span v-else class="db-muted-text">—</span>
+              </td>
+              <td>
+                <code class="db-mono">{{ sess.query || "—" }}</code>
+              </td>
+              <td>
+                <div class="table-row-actions">
+                  <button
+                    type="button"
+                    class="table-row-action"
+                    :disabled="readOnly || actingPid === sess.pid"
+                    @click="handleKillSession(sess, true)"
+                  >
+                    {{ st("取消查询") }}
+                  </button>
+                  <button
+                    type="button"
+                    class="table-row-action"
+                    data-danger="true"
+                    :disabled="readOnly || actingPid === sess.pid"
+                    @click="handleKillSession(sess, false)"
+                  >
+                    {{ st("终止会话") }}
+                  </button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
 
     <SchemaLocalConfirmModal

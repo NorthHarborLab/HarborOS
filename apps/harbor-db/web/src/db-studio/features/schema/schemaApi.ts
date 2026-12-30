@@ -17,6 +17,8 @@ import {
   toRelationalEngine,
 } from "./schemaHelpers";
 import type {
+  AutocompleteColumnItem,
+  AutocompleteColumnsResult,
   CatalogDatabaseNode,
   CatalogHierarchyResult,
   CatalogObjectKind,
@@ -629,6 +631,35 @@ export function createSchemaApi(client: HarborDesktopClient) {
     ): Promise<TableDesignAst> {
       const raw = await request<UnknownRecord>("/v2/catalog/table-subfeatures", input);
       return normalizeTableAst(raw, fallbackEngine);
+    },
+
+    async fetchAutocompleteColumns(input: SchemaTargetRef): Promise<AutocompleteColumnsResult> {
+      const raw = await request<UnknownRecord>("/v2/catalog/autocomplete-columns", input);
+      const colsRaw = Array.isArray(raw.columns)
+        ? raw.columns
+        : Array.isArray(raw.items)
+          ? raw.items
+          : [];
+      const columns: AutocompleteColumnItem[] = colsRaw
+        .map((entry): AutocompleteColumnItem | null => {
+          const c = isRecord(entry) ? entry : {};
+          const table = asString(c.table ?? c.tableName);
+          const column = asString(c.column ?? c.columnName ?? c.name);
+          if (!table || !column) return null;
+          return {
+            table,
+            column,
+            dataType: asString(c.dataType ?? c.type, "text"),
+            comment: asNullableString(c.comment ?? c.description),
+            isPrimaryKey: asBoolean(c.isPrimaryKey ?? c.primaryKey, false),
+          };
+        })
+        .filter((item): item is AutocompleteColumnItem => item !== null);
+      return {
+        database: asNullableString(raw.database) ?? input.database ?? null,
+        schema: asNullableString(raw.schema) ?? input.schema ?? null,
+        columns,
+      };
     },
 
     async fetchErDiagram(input: SchemaTargetRef): Promise<ErDiagramData> {

@@ -114,7 +114,9 @@ internal sealed class Studio(ProfileStore store, IHarborKernelSdkClient sdk)
         {
             throw new DataStudioException(400, "db_invalid", "请检查名称, 主机地址, 端口和连接参数");
         }
-        var secretKey = local || string.IsNullOrWhiteSpace(input.PasswordSecretReference) ? null : input.PasswordSecretReference;
+        var secretKey = local || string.IsNullOrWhiteSpace(input.PasswordSecretReference)
+            ? null
+            : input.PasswordSecretReference.Trim();
         if (local)
         {
             var file = await FileAsync(input.SqliteFilePath, ct);
@@ -125,14 +127,29 @@ internal sealed class Studio(ProfileStore store, IHarborKernelSdkClient sdk)
         }
         else if (!string.IsNullOrEmpty(input.Password))
         {
-            secretKey = $"harbor-db-{Guid.NewGuid():N}";
-            await sdk.PutSecretAsync(secretKey, new(input.Name, input.Password, "database"), ct);
+            var secretPayload = new HarborSdkSecretPutRequest(input.Name.Trim(), input.Password, "database");
+            if (!string.IsNullOrWhiteSpace(old?.PasswordSecretReference) &&
+                old.PasswordSecretReference.StartsWith("harbor-db-", StringComparison.Ordinal))
+            {
+                try
+                {
+                    secretKey = old.PasswordSecretReference;
+                    await sdk.PutSecretAsync(secretKey, secretPayload, ct);
+                }
+                catch (HarborSdkException ex) when (ex.StatusCode == 403)
+                {
+                    secretKey = $"harbor-db-{Guid.NewGuid():N}";
+                    await sdk.PutSecretAsync(secretKey, secretPayload, ct);
+                }
+            }
+            else
+            {
+                secretKey = $"harbor-db-{Guid.NewGuid():N}";
+                await sdk.PutSecretAsync(secretKey, secretPayload, ct);
+            }
         }
 
-        if (secretKey is "." or ".." || secretKey?.Any(char.IsControl) == true)
-        {
-            throw new DataStudioException(400, "secret_invalid", "密钥引用无效");
-        }
+        ValidateSecretReference(secretKey);
         var groupName = string.IsNullOrWhiteSpace(input.GroupName) ? null : input.GroupName.Trim();
         if (groupName != null && (groupName.Length > 64 || groupName.Any(char.IsControl)))
         {
@@ -151,7 +168,67 @@ internal sealed class Studio(ProfileStore store, IHarborKernelSdkClient sdk)
             local ? null : input.SslMode ?? "prefer", input.ReadOnly, (old?.Version ?? 0) + 1, old?.CreatedAt ?? now, now,
             groupName, envColor);
         store.Change(owner, profile.Id, profile.Version - 1, profile);
+        if (old != null)
+        {
+            RelationalConnectionPool.InvalidateProfile(old);
+            RelationalConnectionPool.InvalidateProfile(profile);
+        }
         return profile;
+    }
+
+    /// <summary>
+    /// 删除指定账号名下的连接档案并清理关联的物理连接池缓存
+    /// </summary>
+    /// <param name="owner">账号标识</param>
+    /// <param name="id">档案标识</param>
+    /// <param name="version">可选乐观锁版本</param>
+    /// <returns>删除处理结果</returns>
+    internal DeleteResult Delete(long owner, string id, int? version)
+    {
+        var old = store.Get(owner, id);
+        store.Change(owner, id, version ?? old.Version, null);
+        RelationalConnectionPool.InvalidateProfile(old);
+        return new DeleteResult(true);
+    }
+
+    /// <summary>
+    /// 校验密钥引用格式合法且支持服务密钥, 个人密钥前缀与目录分组路径
+    /// </summary>
+    /// <param name="secretKey">可选密钥引用文本</param>
+    private static void ValidateSecretReference(string? secretKey)
+    {
+        if (secretKey is null)
+        {
+            return;
+        }
+
+        if (secretKey.Length == 0 ||
+            secretKey.Length > 512 ||
+            secretKey is "." or ".." ||
+            secretKey.Contains('\\', StringComparison.Ordinal) ||
+            secretKey.Any(char.IsControl))
+        {
+            throw new DataStudioException(400, "secret_invalid", "密钥引用无效");
+        }
+
+        var rawPath = secretKey.StartsWith("personal:", StringComparison.Ordinal)
+            ? secretKey["personal:".Length..]
+            : secretKey.StartsWith("service:", StringComparison.Ordinal)
+                ? secretKey["service:".Length..]
+                : secretKey;
+
+        if (string.IsNullOrWhiteSpace(rawPath) || rawPath.StartsWith('/') || rawPath.EndsWith('/'))
+        {
+            throw new DataStudioException(400, "secret_invalid", "密钥引用无效");
+        }
+
+        foreach (var segment in rawPath.Split('/'))
+        {
+            if (string.IsNullOrWhiteSpace(segment) || segment is "." or "..")
+            {
+                throw new DataStudioException(400, "secret_invalid", "密钥引用无效");
+            }
+        }
     }
 
     /// <summary>
@@ -171,7 +248,24 @@ internal sealed class Studio(ProfileStore store, IHarborKernelSdkClient sdk)
             return new("sqlite", null, null, null, null, null, file.FilePath, null, null,
                 p == null || p.ReadOnly || !file.WritableByProcess);
         }
-        var password = p.PasswordSecretReference == null ? null : (await sdk.GetSecretAsync(p.PasswordSecretReference, ct)).Plaintext;
+
+        string? password = null;
+        if (!string.IsNullOrWhiteSpace(p.PasswordSecretReference))
+        {
+            try
+            {
+                password = (await sdk.GetSecretAsync(p.PasswordSecretReference, ct)).Plaintext;
+            }
+            catch (HarborSdkException ex) when (ex.StatusCode is 403 or 404)
+            {
+                throw new DataStudioException(
+                    400,
+                    "secret_not_accessible",
+                    "无法读取所选密钥，请确认已在密钥管理中将该密钥授权给 Harbor DB，或直接重新输入密码",
+                    ex);
+            }
+        }
+
         return new(p.Engine, p.Host, p.Port, p.Database, p.Username, password, null, p.RedisDatabase, p.SslMode, p.ReadOnly);
     }
 

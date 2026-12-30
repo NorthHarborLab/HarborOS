@@ -30,17 +30,32 @@ import type {
 
 export type DbEnvColor = "none" | "dev" | "staging" | "prod";
 
+export type DbSidebarActivityId = "explorer" | "queries" | "tools" | "tabs";
+
+export type ConnectionPasswordMode = "direct" | "secret";
+
+export interface DesktopDbAvailableSecret {
+  secretKey: string;
+  name: string;
+  category: string;
+  description: string;
+  updatedAtMs: number;
+  scope: "personal" | "service";
+}
+
 export interface DesktopDbConnection extends SdkDesktopDbConnection {
   groupName?: string | null;
   envColor?: DbEnvColor | string | null;
 }
 
 export interface DesktopDbConnectionInput extends SdkDesktopDbConnectionInput {
+  password?: string | null;
   groupName?: string | null;
   envColor?: DbEnvColor | null;
 }
 
 export interface DesktopDbConnectionUpdateInput extends SdkDesktopDbConnectionUpdateInput {
+  password?: string | null;
   groupName?: string | null;
   envColor?: DbEnvColor | null;
 }
@@ -329,6 +344,8 @@ export interface ConnectionFormDraft {
   port: string;
   database: string;
   username: string;
+  passwordMode?: ConnectionPasswordMode;
+  password?: string;
   passwordSecretReference: string;
   sqliteFilePath: string;
   redisDatabase: string;

@@ -21,6 +21,7 @@ import type {
   DesktopRedisSaveKeyInput,
 } from "@harbor/desktop-sdk";
 import type {
+  DesktopDbAvailableSecret,
   DesktopDbConnection,
   DesktopDbConnectionInput,
   DesktopDbConnectionUpdateInput,
@@ -62,6 +63,40 @@ export function createDbStudioApi(client: HarborDesktopClient) {
   return {
     copyText: (text: string) => client.clipboard.writeText(text),
     pickSecret: () => client.dialogs.pickSecret?.({ allowCreate: true }),
+    async listSecrets(): Promise<DesktopDbAvailableSecret[]> {
+      const raw = await request<unknown>("/v2/secrets", undefined, "GET");
+      const list = Array.isArray(raw)
+        ? raw
+        : raw && typeof raw === "object" && Array.isArray((raw as { items?: unknown }).items)
+          ? ((raw as { items: unknown[] }).items ?? [])
+          : [];
+      return list
+        .map((entry): DesktopDbAvailableSecret | null => {
+          if (!entry || typeof entry !== "object") return null;
+          const rec = entry as Record<string, unknown>;
+          const secretKey = typeof rec.secretKey === "string" ? rec.secretKey.trim() : "";
+          if (!secretKey) return null;
+          const name =
+            typeof rec.name === "string" && rec.name.trim() ? rec.name.trim() : secretKey;
+          const category = typeof rec.category === "string" ? rec.category : "app";
+          const description = typeof rec.description === "string" ? rec.description : "";
+          const updatedAtMs =
+            typeof rec.updatedAtMs === "number" && Number.isFinite(rec.updatedAtMs)
+              ? rec.updatedAtMs
+              : 0;
+          const scope =
+            rec.scope === "personal" || secretKey.startsWith("personal:") ? "personal" : "service";
+          return {
+            secretKey,
+            name,
+            category,
+            description,
+            updatedAtMs,
+            scope,
+          };
+        })
+        .filter((item): item is DesktopDbAvailableSecret => item !== null);
+    },
     pickSqlite: () => client.dialogs.openFile({ accept: [".db", ".sqlite", ".sqlite3"] }),
     readScript: (grantToken: string) => request<{ text: string }>("/sql/script", { grantToken }),
     listConnections: () =>

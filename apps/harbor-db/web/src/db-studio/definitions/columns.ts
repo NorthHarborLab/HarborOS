@@ -10,9 +10,18 @@ import type {
 
 export type GridColumns<Row extends object> = NonNullable<VxeTableGridOptions<Row>["columns"]>;
 
+export interface BuildDynamicResultColumnsOptions {
+  /**
+   * Custom header slot name (defaults to `"colHeader"` so `ResultGrid` renders
+   * 100% verbatim backend column case `col.name` + dataType badge without CSS text-transform).
+   */
+  headerSlot?: string | false;
+}
+
 export function buildDynamicResultColumns(
   columns: readonly DesktopDbResultColumn[],
   sortable: boolean,
+  options?: BuildDynamicResultColumnsOptions,
 ): GridColumns<GridFlatRow> {
   if (columns.length === 0) {
     return [
@@ -23,6 +32,7 @@ export function buildDynamicResultColumns(
       },
     ];
   }
+  const headerSlot = options?.headerSlot === undefined ? "colHeader" : options.headerSlot;
   return [
     {
       type: "seq",
@@ -32,13 +42,18 @@ export function buildDynamicResultColumns(
     },
     ...columns.map((col, idx) => {
       const field = columnFieldKey(idx);
-      const title = col.dataType ? `${col.name} (${col.dataType})` : col.name;
+      const dataTypeLen = col.dataType ? col.dataType.length * 7 + 16 : 0;
       return {
         field,
-        title,
-        minWidth: Math.min(280, Math.max(128, col.name.length * 10 + 48)),
+        // Preserve 100% exact original case of backend column name (zero case folding).
+        title: col.name,
+        params: {
+          rawColumnName: col.name,
+          dataType: col.dataType ?? null,
+        },
+        minWidth: Math.min(320, Math.max(132, col.name.length * 9 + dataTypeLen + 42)),
         sortable,
-        slots: { default: "cell" },
+        slots: headerSlot ? { header: headerSlot, default: "cell" } : { default: "cell" },
       };
     }),
   ];

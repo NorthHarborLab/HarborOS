@@ -1,6 +1,15 @@
 <script setup lang="ts">
-import { Maximize2, RefreshCw, Search, X, ZoomIn, ZoomOut } from "lucide-vue-next";
-import { computed, onMounted, ref } from "vue";
+import {
+  AlertTriangle,
+  Loader2,
+  Maximize2,
+  RefreshCw,
+  Search,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-vue-next";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { extractErrorMessage } from "../../helpers/writeConfirmation";
 import { t } from "../../locale";
 import type { SchemaApi } from "./schemaApi";
@@ -16,10 +25,14 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   "design-table": [payload: { tableName: string; schema?: string | null }];
+  "loading-change": [busy: boolean];
   notify: [message: string, kind?: "success" | "error" | "warning" | "info"];
 }>();
 
 const loading = ref(false);
+const loadError = ref<string | null>(null);
+
+watch(loading, (busy) => emit("loading-change", busy), { immediate: true });
 const filterKeyword = ref("");
 const diagramData = ref<ErDiagramData>({
   tables: [],
@@ -155,11 +168,14 @@ function endPan(ev: PointerEvent): void {
 async function loadErDiagram(): Promise<void> {
   if (loading.value) return;
   loading.value = true;
+  loadError.value = null;
   try {
     diagramData.value = await props.schemaApi.fetchErDiagram(props.target);
     resetViewport();
   } catch (error) {
-    emit("notify", extractErrorMessage(error, st("加载逆向ER图失败")), "error");
+    const msg = extractErrorMessage(error, st("加载逆向ER图失败"));
+    loadError.value = msg;
+    emit("notify", msg, "error");
   } finally {
     loading.value = false;
   }
@@ -167,6 +183,10 @@ async function loadErDiagram(): Promise<void> {
 
 onMounted(() => {
   void loadErDiagram();
+});
+
+onBeforeUnmount(() => {
+  emit("loading-change", false);
 });
 </script>
 
@@ -239,160 +259,194 @@ onMounted(() => {
       </div>
     </div>
 
-    <div v-if="layout.nodes.length === 0 && !loading" class="db-pane-placeholder">
-      {{ st("当前数据库或模式暂无可展示的表对象") }}
-    </div>
+    <div class="ns-designer-body">
+      <div
+        v-if="loading"
+        class="ns-loading-overlay"
+        role="status"
+        aria-busy="true"
+        aria-live="polite"
+      >
+        <Loader2 :size="16" class="db-spin" />
+        <span>{{ st("正在加载逆向 ER 关系图…") }}</span>
+      </div>
 
-    <div
-      v-else
-      class="ns-er-stage"
-      :class="{ 'is-panning': panning }"
-      @wheel.prevent="handleWheel"
-      @pointerdown="beginPan"
-      @pointermove="movePan"
-      @pointerup="endPan"
-      @pointercancel="endPan"
-    >
-      <svg class="ns-er-svg" :aria-label="st('逆向ER关系图工作台')">
-        <defs>
-          <marker
-            id="ns-er-arrow"
-            viewBox="0 0 10 10"
-            refX="9"
-            refY="5"
-            markerWidth="6"
-            markerHeight="6"
-            orient="auto-start-reverse"
-          >
-            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--border-strong)" />
-          </marker>
-          <marker
-            id="ns-er-arrow-active"
-            viewBox="0 0 10 10"
-            refX="9"
-            refY="5"
-            markerWidth="6"
-            markerHeight="6"
-            orient="auto-start-reverse"
-          >
-            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)" />
-          </marker>
-        </defs>
+      <div v-else-if="loadError" class="ns-error-overlay" role="alert">
+        <div class="ns-error-card">
+          <AlertTriangle :size="16" class="ns-error-icon" />
+          <strong>{{ st("加载逆向ER图失败") }}</strong>
+          <p>{{ loadError }}</p>
+          <button type="button" class="button primary" @click="loadErDiagram">
+            <RefreshCw :size="14" />
+            <span>{{ t("重试") }}</span>
+          </button>
+        </div>
+      </div>
 
-        <g :transform="`translate(${panX}, ${panY}) scale(${scale})`">
-          <!-- 外键关系贝塞尔曲线 -->
-          <g v-for="edge in layout.edges" :key="edge.id">
-            <path
-              :d="edge.pathD"
-              class="ns-er-edge"
-              :class="{
-                'is-highlighted': isEdgeHighlighted(edge),
-                'is-dimmed': isEdgeDimmed(edge),
-              }"
-              :marker-end="
-                isEdgeHighlighted(edge) ? 'url(#ns-er-arrow-active)' : 'url(#ns-er-arrow)'
-              "
-              @pointerenter="hoveredEdgeId = edge.id"
-              @pointerleave="hoveredEdgeId = null"
+      <div v-else-if="layout.nodes.length === 0" class="db-pane-placeholder">
+        {{ st("当前数据库或模式暂无可展示的表对象") }}
+      </div>
+
+      <div
+        v-else
+        class="ns-er-stage"
+        :class="{ 'is-panning': panning }"
+        @wheel.prevent="handleWheel"
+        @pointerdown="beginPan"
+        @pointermove="movePan"
+        @pointerup="endPan"
+        @pointercancel="endPan"
+      >
+        <svg class="ns-er-svg" :aria-label="st('逆向ER关系图工作台')">
+          <defs>
+            <marker
+              id="ns-er-arrow"
+              viewBox="0 0 10 10"
+              refX="9"
+              refY="5"
+              markerWidth="6"
+              markerHeight="6"
+              orient="auto-start-reverse"
             >
-              <title>
-                {{ edge.relation.constraintName }}: {{ edge.relation.sourceTable }}({{
-                  edge.relation.sourceColumns.join(", ")
-                }}) → {{ edge.relation.targetTable }}({{ edge.relation.targetColumns.join(", ") }})
-              </title>
-            </path>
-          </g>
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--border-strong)" />
+            </marker>
+            <marker
+              id="ns-er-arrow-active"
+              viewBox="0 0 10 10"
+              refX="9"
+              refY="5"
+              markerWidth="6"
+              markerHeight="6"
+              orient="auto-start-reverse"
+            >
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)" />
+            </marker>
+          </defs>
 
-          <!-- 表实体卡片节点 -->
-          <g
-            v-for="node in layout.nodes"
-            :key="node.key"
-            class="ns-er-node"
-            :class="{
-              'is-highlighted': isNodeHighlighted(node),
-              'is-dimmed': isNodeDimmed(node),
-            }"
-            :transform="`translate(${node.x}, ${node.y})`"
-            @pointerenter="hoveredNodeKey = node.key"
-            @pointerleave="hoveredNodeKey = null"
-            @dblclick.stop="
-              emit('design-table', {
-                tableName: node.table.name,
-                schema: node.table.schema ?? target.schema ?? null,
-              })
-            "
-          >
-            <rect
-              x="0"
-              y="0"
-              :width="node.width"
-              :height="node.height"
-              rx="6"
-              ry="6"
-              class="ns-er-node-rect"
-            />
-            <rect
-              x="1"
-              y="1"
-              :width="node.width - 2"
-              height="32"
-              rx="5"
-              ry="5"
-              class="ns-er-node-header"
-            />
-            <line x1="0" y1="34" :x2="node.width" y2="34" stroke="var(--border)" stroke-width="1" />
+          <g :transform="`translate(${panX}, ${panY}) scale(${scale})`">
+            <!-- 外键关系贝塞尔曲线 -->
+            <g v-for="edge in layout.edges" :key="edge.id">
+              <path
+                :d="edge.pathD"
+                class="ns-er-edge"
+                :class="{
+                  'is-highlighted': isEdgeHighlighted(edge),
+                  'is-dimmed': isEdgeDimmed(edge),
+                }"
+                :marker-end="
+                  isEdgeHighlighted(edge) ? 'url(#ns-er-arrow-active)' : 'url(#ns-er-arrow)'
+                "
+                @pointerenter="hoveredEdgeId = edge.id"
+                @pointerleave="hoveredEdgeId = null"
+              >
+                <title>
+                  {{ edge.relation.constraintName }}: {{ edge.relation.sourceTable }}({{
+                    edge.relation.sourceColumns.join(", ")
+                  }}) → {{ edge.relation.targetTable }}({{
+                    edge.relation.targetColumns.join(", ")
+                  }})
+                </title>
+              </path>
+            </g>
 
-            <text x="10" y="21" class="ns-er-title-text">
-              {{
-                node.table.name.length > 21 ? `${node.table.name.slice(0, 20)}…` : node.table.name
-              }}
-            </text>
-
-            <text
-              :x="node.width - 10"
-              y="21"
-              text-anchor="end"
-              class="ns-er-action-text"
-              @pointerdown.stop
-              @click.stop="
+            <!-- 表实体卡片节点 -->
+            <g
+              v-for="node in layout.nodes"
+              :key="node.key"
+              class="ns-er-node"
+              :class="{
+                'is-highlighted': isNodeHighlighted(node),
+                'is-dimmed': isNodeDimmed(node),
+              }"
+              :transform="`translate(${node.x}, ${node.y})`"
+              @pointerenter="hoveredNodeKey = node.key"
+              @pointerleave="hoveredNodeKey = null"
+              @dblclick.stop="
                 emit('design-table', {
                   tableName: node.table.name,
                   schema: node.table.schema ?? target.schema ?? null,
                 })
               "
             >
-              {{ st("设计表") }}
-            </text>
+              <rect
+                x="0"
+                y="0"
+                :width="node.width"
+                :height="node.height"
+                rx="6"
+                ry="6"
+                class="ns-er-node-rect"
+              />
+              <rect
+                x="1"
+                y="1"
+                :width="node.width - 2"
+                height="32"
+                rx="5"
+                ry="5"
+                class="ns-er-node-header"
+              />
+              <line
+                x1="0"
+                y1="34"
+                :x2="node.width"
+                y2="34"
+                stroke="var(--border)"
+                stroke-width="1"
+              />
 
-            <!-- 字段行 -->
-            <g
-              v-for="(col, colIdx) in node.table.columns.slice(0, 18)"
-              :key="col.name"
-              :transform="`translate(0, ${34 + colIdx * 24})`"
-            >
-              <text v-if="col.isPrimaryKey" x="8" y="16" class="ns-er-badge-pk">PK</text>
-              <text v-else-if="col.isForeignKey" x="8" y="16" class="ns-er-badge-fk">FK</text>
-
-              <text x="32" y="16" class="ns-er-col-name">
-                {{ col.name.length > 17 ? `${col.name.slice(0, 16)}…` : col.name }}
+              <text x="10" y="21" class="ns-er-title-text">
+                {{
+                  node.table.name.length > 21 ? `${node.table.name.slice(0, 20)}…` : node.table.name
+                }}
               </text>
 
-              <text :x="node.width - 8" y="16" text-anchor="end" class="ns-er-col-type">
-                {{ col.dataType.length > 12 ? `${col.dataType.slice(0, 11)}…` : col.dataType }}
+              <text
+                :x="node.width - 10"
+                y="21"
+                text-anchor="end"
+                class="ns-er-action-text"
+                @pointerdown.stop
+                @click.stop="
+                  emit('design-table', {
+                    tableName: node.table.name,
+                    schema: node.table.schema ?? target.schema ?? null,
+                  })
+                "
+              >
+                {{ st("设计表") }}
+              </text>
+
+              <!-- 字段行 -->
+              <g
+                v-for="(col, colIdx) in node.table.columns.slice(0, 18)"
+                :key="col.name"
+                :transform="`translate(0, ${34 + colIdx * 24})`"
+              >
+                <text v-if="col.isPrimaryKey" x="8" y="16" class="ns-er-badge-pk">PK</text>
+                <text v-else-if="col.isForeignKey" x="8" y="16" class="ns-er-badge-fk">FK</text>
+
+                <text x="32" y="16" class="ns-er-col-name">
+                  {{ col.name.length > 17 ? `${col.name.slice(0, 16)}…` : col.name }}
+                </text>
+
+                <text :x="node.width - 8" y="16" text-anchor="end" class="ns-er-col-type">
+                  {{ col.dataType.length > 12 ? `${col.dataType.slice(0, 11)}…` : col.dataType }}
+                </text>
+              </g>
+
+              <text
+                v-if="node.table.columns.length > 18"
+                x="12"
+                :y="34 + 18 * 24 + 16"
+                class="ns-er-col-type"
+              >
+                +{{ node.table.columns.length - 18 }} …
               </text>
             </g>
-
-            <text
-              v-if="node.table.columns.length > 18"
-              x="12"
-              :y="34 + 18 * 24 + 16"
-              class="ns-er-col-type"
-            >
-              +{{ node.table.columns.length - 18 }} …
-            </text>
           </g>
-        </g>
-      </svg>
+        </svg>
+      </div>
     </div>
   </section>
 </template>

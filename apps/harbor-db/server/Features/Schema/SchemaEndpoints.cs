@@ -34,6 +34,9 @@ internal static class SchemaEndpoints
         app.MapPost("/v2/catalog/objects", (HttpContext ctx, CatalogObjectsRequest req, CancellationToken ct) =>
             catalog.ListRichObjectsAsync(ctx.GetHarborCaller().AccountId, req, ct));
 
+        app.MapPost("/v2/catalog/autocomplete-columns", (HttpContext ctx, AutocompleteColumnsRequest req, CancellationToken ct) =>
+            catalog.ListAutocompleteColumnsAsync(ctx.GetHarborCaller().AccountId, req, ct));
+
         app.MapPost("/v2/catalog/table-subfeatures", (HttpContext ctx, TableSubfeaturesRequest req, CancellationToken ct) =>
             catalog.InspectTableSubfeaturesAsync(ctx.GetHarborCaller().AccountId, req, ct));
 

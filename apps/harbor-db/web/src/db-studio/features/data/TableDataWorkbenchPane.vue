@@ -1,7 +1,12 @@
 <script setup lang="ts">
+import { createFallbackUuid } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { useVbenVxeGrid, type VxeTableGridOptions } from "@harbor/desktop-sdk/ui/grid";
 import {
+  AlertCircle,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   ArrowUpRight,
   BarChart3,
   Bookmark,
@@ -18,15 +23,17 @@ import {
   GripVertical,
   LayoutGrid,
   LayoutList,
+  Loader2,
   Minus,
+  MoreHorizontal,
   PanelBottomOpen,
   Plus,
   RefreshCw,
   RotateCcw,
+  Save,
   Settings,
   Trash2,
   Upload,
-  Wrench,
   X,
 } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
@@ -38,7 +45,6 @@ import {
   triggerTextFileDownload,
 } from "../../helpers/exportAndGrid";
 import { executeWithWriteConfirmation, extractErrorMessage } from "../../helpers/writeConfirmation";
-import { createFallbackUuid } from "@harbor/desktop-sdk";
 import { isCellLikelyTruncated, resolveSemanticTypeBadge } from "./cellCodecAndMagic";
 import CellEditorDock from "./CellEditorDock.vue";
 import DataAnalysisDrawer from "./DataAnalysisDrawer.vue";
@@ -49,6 +55,7 @@ import type {
   CellEditorSelection,
   DesktopDbCellValue,
   DesktopDbEngine,
+  DesktopDbSortOrder,
   DesktopDbTarget,
   FilterGroupNode,
   FilterOperatorCode,
@@ -71,6 +78,7 @@ import {
   formatRowAsInsertSql,
   formatRowAsJson,
   formatRowAsUpdateSql,
+  isBooleanColumnType,
   isWorkbenchCellDirty,
   isWorkbenchRowModified,
   type WorkbenchRowState,
@@ -83,17 +91,42 @@ import {
   countActiveSortRules,
   createEmptyFilterGroup,
   createFilterCondition,
+  cycleColumnSortRule,
+  getColumnSortState,
   serializeFilterGroupForApi,
   serializeSortRulesForApi,
+  toggleColumnSortDirection,
+  type ColumnSortIndicator,
 } from "./filterTreeUtils";
 
 const ROW_LIMIT_PRESETS = [50, 100, 500, 1000, 5000, 10000] as const;
 const MAX_ROW_LIMIT_CAP = 50_000;
+const TABLE_CONFIG_LOAD_TIMEOUT_MS = 3000;
+
+type BrowseLoadingStage = "open" | "filter" | "sort" | "page" | "refresh" | "mutate";
 
 interface WorkbenchGridFlatRow extends Record<string, unknown> {
   __rowKey: string;
   __rowIndex: number;
 }
+
+interface InlineEditingCellState {
+  rowKey: string;
+  columnName: string;
+  draft: string;
+  isNull: boolean;
+  isBoolean: boolean;
+  boolSelect: "true" | "false" | "__NULL__";
+}
+
+const vInlineFocus = {
+  mounted(el: HTMLElement) {
+    el.focus({ preventScroll: true });
+    if (el instanceof HTMLInputElement) {
+      el.select();
+    }
+  },
+};
 
 const props = withDefaults(
   defineProps<{
@@ -139,25 +172,37 @@ const emit = defineEmits<{
     payload: { database: string | null; schema: string | null; table: string },
   ];
   "navigate-foreign-key": [payload: ForeignKeyDrilldownEvent];
+  "loading-change": [busy: boolean];
   notify: [message: string, kind?: "success" | "error" | "warning" | "info"];
 }>();
 
-// Columns & Row State
+const stageRef = ref<HTMLElement | null>(null);
+const inlineInputEl = ref<HTMLInputElement | HTMLSelectElement | null>(null);
+
+// Columns, Row State, Request Cancellation & Error State
 const columnsMeta = ref<RichTableColumnMeta[]>([]);
 const rowsState = ref<WorkbenchRowState[]>([]);
-const loadingRows = ref(false);
+const loadingRows = ref(true);
+const loadingStage = ref<BrowseLoadingStage>("open");
+const hasLoadedOnce = ref(false);
+const loadError = ref<string | null>(null);
 const durationMs = ref(0);
+let browseRequestSeq = 0;
+let activeBrowseAbortController: AbortController | null = null;
+let configLoadAbortController: AbortController | null = null;
+let lastGridColumnsSignature = "";
 
-// Pagination & Row Limit State
+// Pagination & Row Limit State (Default skip blocking full-table COUNT(*) for instant open!)
 const currentPage = ref(1);
 const limitConfig = reactive({
   limitEnabled: true,
   pageSize: 100,
   maxRows: 1000,
-  includeTotalCount: true,
+  includeTotalCount: false,
 });
 const totalRows = ref(0);
-const totalIsExact = ref(true);
+const totalIsExact = ref(false);
+const hasMoreRows = ref(false);
 const countingExact = ref(false);
 
 // Three-Line Rich Header & Column Order / Visibility Config
@@ -180,21 +225,20 @@ const sortsDraft = ref<SortRuleItem[]>([]);
 const appliedFilterTree = ref<FilterGroupNode>(createEmptyFilterGroup("AND"));
 const appliedSorts = ref<SortRuleItem[]>([]);
 
-// Toolbar Popovers & Drawers
-const profilesPopoverOpen = ref(false);
-const columnsPopoverOpen = ref(false);
-const toolsPopoverOpen = ref(false);
-const limitPopoverOpen = ref(false);
+// Toolbar Popovers & Independent Slide-Over Drawers
 const filterPanelOpen = ref(false);
+const columnsDrawerOpen = ref(false);
 const analysisDrawerOpen = ref(false);
 const cellDockOpen = ref(false);
 const cellDockPlacement = ref<CellEditorDockPlacement>("bottom");
+const moreMenuOpen = ref(false);
+const limitPopoverOpen = ref(false);
 const viewMode = ref<WorkbenchViewMode>("grid");
 
 // Selection & Inline Editing State
 const selectedRowKey = ref<string | null>(null);
 const selectedColumnName = ref<string | null>(null);
-const editingCell = ref<{ rowKey: string; columnName: string; draft: string } | null>(null);
+const editingCell = ref<InlineEditingCellState | null>(null);
 const formRecordIndex = ref(0);
 
 // Drag-and-Drop Column Reorder State
@@ -237,6 +281,32 @@ let fallbackConfirmResolver: ((ok: boolean) => void) | null = null;
 const closeGuardOpen = ref(false);
 let closeGuardResolver: ((allow: boolean) => void) | null = null;
 
+const isWorkbenchBusy = computed(() => loadingRows.value || mutateBusy.value);
+
+watch(
+  isWorkbenchBusy,
+  (busy) => {
+    emit("loading-change", busy);
+  },
+  { immediate: true },
+);
+
+const loadingOverlayText = computed(() => {
+  if (mutateBusy.value) {
+    return dt("正在生成 SQL 并提交变更…");
+  }
+  if (!hasLoadedOnce.value || loadingStage.value === "open") {
+    return dt("正在打开表并读取数据…");
+  }
+  if (loadingStage.value === "filter" || loadingStage.value === "sort") {
+    return dt("正在应用筛选与排序…");
+  }
+  if (loadingStage.value === "page") {
+    return dt("正在加载分页数据…");
+  }
+  return dt("正在刷新表数据…");
+});
+
 const orderedAllColumns = computed<RichTableColumnMeta[]>(() => {
   const map = new Map(columnsMeta.value.map((c) => [c.name, c]));
   const result: RichTableColumnMeta[] = [];
@@ -269,10 +339,26 @@ const columnByFieldKey = computed<Map<string, RichTableColumnMeta>>(() => {
 
 const changeset = computed(() => buildMutationChangeset(columnsMeta.value, rowsState.value));
 
-const activeFilterAndSortCount = computed(
-  () =>
-    countActiveFilterConditions(appliedFilterTree.value) + countActiveSortRules(appliedSorts.value),
-);
+const activeFilterCount = computed(() => countActiveFilterConditions(appliedFilterTree.value));
+const activeSortCount = computed(() => countActiveSortRules(appliedSorts.value));
+
+const sortIndicatorByColumn = computed<Map<string, ColumnSortIndicator>>(() => {
+  const map = new Map<string, ColumnSortIndicator>();
+  for (const col of columnsMeta.value) {
+    map.set(col.name, getColumnSortState(appliedSorts.value, col.name));
+  }
+  return map;
+});
+
+function getColSort(colName: string): ColumnSortIndicator {
+  return (
+    sortIndicatorByColumn.value.get(colName) ?? {
+      direction: null,
+      priority: null,
+      totalActive: activeSortCount.value,
+    }
+  );
+}
 
 const effectivePageSize = computed(() =>
   limitConfig.limitEnabled
@@ -282,10 +368,11 @@ const effectivePageSize = computed(() =>
 
 const totalPages = computed(() => {
   if (!limitConfig.limitEnabled) return 1;
-  return Math.max(
+  const basePages = Math.max(
     1,
     Math.ceil(Math.max(totalRows.value, rowsState.value.length) / effectivePageSize.value),
   );
+  return hasMoreRows.value ? Math.max(basePages, currentPage.value + 1) : basePages;
 });
 
 const selectedRowState = computed<WorkbenchRowState | null>(() => {
@@ -337,6 +424,11 @@ const activeProfileName = computed(() => {
 
 const serializedAppliedFilter = computed(() => serializeFilterGroupForApi(appliedFilterTree.value));
 
+function computeGridColumnsSignature(): string {
+  const flags = `${headerDisplay.showFieldName ? 1 : 0}${headerDisplay.showDataType ? 1 : 0}${headerDisplay.showComment ? 1 : 0}`;
+  return `${flags}|${visibleColumns.value.map((c) => `${c.name}:${c.dataType}:${c.comment ?? ""}`).join("|")}`;
+}
+
 function buildGridColumns(): NonNullable<VxeTableGridOptions<WorkbenchGridFlatRow>["columns"]> {
   const cols = visibleColumns.value;
   if (cols.length === 0) {
@@ -358,7 +450,7 @@ function buildGridColumns(): NonNullable<VxeTableGridOptions<WorkbenchGridFlatRo
     ...cols.map((col, idx) => ({
       field: columnFieldKey(idx),
       title: col.name,
-      minWidth: Math.min(300, Math.max(146, col.name.length * 10 + 72)),
+      minWidth: Math.min(310, Math.max(154, col.name.length * 10 + 82)),
       slots: {
         header: "colHeader",
         default: "cell",
@@ -424,14 +516,38 @@ const [DataGrid, gridApi] = useVbenVxeGrid<WorkbenchGridFlatRow>({
   },
 });
 
-async function refreshGridDisplay(): Promise<void> {
+async function refreshGridDisplay(forceColumnsRebuild = false): Promise<void> {
   if (!gridApi.isMounted) return;
-  gridApi.setGridOptions({
-    columns: buildGridColumns(),
-  });
-  await nextTick();
+  const nextSig = computeGridColumnsSignature();
+  if (forceColumnsRebuild || nextSig !== lastGridColumnsSignature) {
+    lastGridColumnsSignature = nextSig;
+    gridApi.setGridOptions({
+      columns: buildGridColumns(),
+    });
+    await nextTick();
+  }
   if (gridApi.isMounted) {
     await gridApi.reload();
+  }
+}
+
+function closeFloatingPopovers(): void {
+  closeContextMenu();
+  moreMenuOpen.value = false;
+  limitPopoverOpen.value = false;
+}
+
+function toggleColumnsDrawer(): void {
+  columnsDrawerOpen.value = !columnsDrawerOpen.value;
+  if (columnsDrawerOpen.value) {
+    analysisDrawerOpen.value = false;
+  }
+}
+
+function toggleAnalysisDrawer(): void {
+  analysisDrawerOpen.value = !analysisDrawerOpen.value;
+  if (analysisDrawerOpen.value) {
+    columnsDrawerOpen.value = false;
   }
 }
 
@@ -463,15 +579,29 @@ function resolveFallbackConfirm(ok: boolean): void {
   r?.(ok);
 }
 
+/**
+ * Loads saved table view config with a 3-second timeout fallback so slow storage/backend
+ * never blocks first-paint table row rendering.
+ */
 async function loadSavedTableConfig(): Promise<void> {
+  configLoadAbortController?.abort();
+  const controller = new AbortController();
+  configLoadAbortController = controller;
+  const timeoutHandle = window.setTimeout(() => {
+    controller.abort();
+  }, TABLE_CONFIG_LOAD_TIMEOUT_MS);
+
   try {
-    const cfg = await props.dataApi.getTableConfig({
-      ...props.target,
-      database: props.database ?? null,
-      schema: props.schema ?? null,
-      table: props.table,
-    });
-    if (!cfg) return;
+    const cfg = await props.dataApi.getTableConfig(
+      {
+        ...props.target,
+        database: props.database ?? null,
+        schema: props.schema ?? null,
+        table: props.table,
+      },
+      controller.signal,
+    );
+    if (!cfg || controller.signal.aborted) return;
 
     headerDisplay.showFieldName = cfg.showFieldName;
     headerDisplay.showDataType = cfg.showDataType;
@@ -483,11 +613,16 @@ async function loadSavedTableConfig(): Promise<void> {
     limitConfig.limitEnabled = cfg.limitEnabled;
     limitConfig.maxRows = Math.max(1, Math.min(MAX_ROW_LIMIT_CAP, cfg.rowLimit));
     limitConfig.pageSize = Math.max(1, Math.min(MAX_ROW_LIMIT_CAP, cfg.pageSize));
-    limitConfig.includeTotalCount = cfg.includeTotalCount;
+    limitConfig.includeTotalCount = Boolean(cfg.includeTotalCount);
     profiles.value = [...cfg.profiles];
     activeProfileId.value = cfg.activeProfileId;
   } catch {
-    // Table config is optional convenience metadata; proceed with defaults if unavailable.
+    // Proceed immediately with fast defaults (includeTotalCount: false) on timeout or absence.
+  } finally {
+    window.clearTimeout(timeoutHandle);
+    if (configLoadAbortController === controller) {
+      configLoadAbortController = null;
+    }
   }
 }
 
@@ -515,27 +650,44 @@ async function persistTableConfig(): Promise<void> {
   }
 }
 
-async function fetchTableRows(): Promise<void> {
-  if (loadingRows.value) return;
+/**
+ * Fetches table rows with monotonic request sequence & AbortController:
+ * automatically cancels any in-flight request when user rapidly paginates, sorts, or filters.
+ */
+async function fetchTableRows(stage: BrowseLoadingStage = "refresh"): Promise<void> {
+  const seq = ++browseRequestSeq;
+  activeBrowseAbortController?.abort();
+  const controller = new AbortController();
+  activeBrowseAbortController = controller;
+
+  loadingStage.value = stage;
   loadingRows.value = true;
+  loadError.value = null;
   editingCell.value = null;
   closeContextMenu();
 
   try {
-    const res = await props.dataApi.browseRowsV2({
-      ...props.target,
-      database: props.database ?? null,
-      schema: props.schema ?? null,
-      table: props.table,
-      transactionId: activeTx.value?.transactionId ?? null,
-      page: limitConfig.limitEnabled ? currentPage.value : 1,
-      pageSize: effectivePageSize.value,
-      limitEnabled: limitConfig.limitEnabled,
-      maxRows: Math.max(1, Math.min(MAX_ROW_LIMIT_CAP, limitConfig.maxRows)),
-      includeTotalCount: limitConfig.includeTotalCount,
-      filterTree: serializeFilterGroupForApi(appliedFilterTree.value),
-      sorts: serializeSortRulesForApi(appliedSorts.value),
-    });
+    const res = await props.dataApi.browseRowsV2(
+      {
+        ...props.target,
+        database: props.database ?? null,
+        schema: props.schema ?? null,
+        table: props.table,
+        transactionId: activeTx.value?.transactionId ?? null,
+        page: limitConfig.limitEnabled ? currentPage.value : 1,
+        pageSize: effectivePageSize.value,
+        limitEnabled: limitConfig.limitEnabled,
+        maxRows: Math.max(1, Math.min(MAX_ROW_LIMIT_CAP, limitConfig.maxRows)),
+        includeTotalCount: limitConfig.includeTotalCount,
+        filterTree: serializeFilterGroupForApi(appliedFilterTree.value),
+        sorts: serializeSortRulesForApi(appliedSorts.value),
+      },
+      controller.signal,
+    );
+
+    if (seq !== browseRequestSeq || controller.signal.aborted) {
+      return;
+    }
 
     columnsMeta.value = res.columns;
     if (columnOrder.value.length === 0) {
@@ -557,7 +709,9 @@ async function fetchTableRows(): Promise<void> {
     );
     totalRows.value = res.total;
     totalIsExact.value = res.totalIsExact;
+    hasMoreRows.value = res.hasMore;
     durationMs.value = res.durationMs;
+    hasLoadedOnce.value = true;
 
     if (rowsState.value.length > 0) {
       selectedRowKey.value = rowsState.value[0]!.rowKey;
@@ -572,9 +726,23 @@ async function fetchTableRows(): Promise<void> {
 
     await refreshGridDisplay();
   } catch (err) {
-    emit("notify", extractErrorMessage(err, dt("读取表数据失败")), "error");
+    if (
+      controller.signal.aborted ||
+      (err instanceof Error && err.name === "AbortError") ||
+      seq !== browseRequestSeq
+    ) {
+      return;
+    }
+    const errMsg = extractErrorMessage(err, dt("读取表数据失败"));
+    loadError.value = errMsg;
+    emit("notify", errMsg, "error");
   } finally {
-    loadingRows.value = false;
+    if (seq === browseRequestSeq) {
+      if (activeBrowseAbortController === controller) {
+        activeBrowseAbortController = null;
+      }
+      loadingRows.value = false;
+    }
   }
 }
 
@@ -613,19 +781,19 @@ async function toggleColumnVisibility(colName: string, visible: boolean): Promis
     set.add(colName);
   }
   hiddenColumns.value = [...set];
-  await refreshGridDisplay();
+  await refreshGridDisplay(true);
   void persistTableConfig();
 }
 
 async function showAllColumns(): Promise<void> {
   hiddenColumns.value = [];
-  await refreshGridDisplay();
+  await refreshGridDisplay(true);
   void persistTableConfig();
 }
 
 async function resetDefaultColumnOrder(): Promise<void> {
   columnOrder.value = columnsMeta.value.map((c) => c.name);
-  await refreshGridDisplay();
+  await refreshGridDisplay(true);
   void persistTableConfig();
 }
 
@@ -654,7 +822,7 @@ async function handleColDrop(targetColName: string): Promise<void> {
   order.splice(toIdx, 0, src);
   columnOrder.value = order;
 
-  await refreshGridDisplay();
+  await refreshGridDisplay(true);
   void persistTableConfig();
 }
 
@@ -667,8 +835,39 @@ async function handleHeaderDisplayToggle(): Promise<void> {
   if (!headerDisplay.showFieldName && !headerDisplay.showDataType && !headerDisplay.showComment) {
     headerDisplay.showFieldName = true;
   }
-  await refreshGridDisplay();
+  await refreshGridDisplay(true);
   void persistTableConfig();
+}
+
+// 3-Way Direct Column Sorting (Table Header <-> Columns & Sort Drawer <-> FilterSortBuilder)
+async function applySortRulesImmediate(nextSorts: SortRuleItem[]): Promise<void> {
+  const prevSerialized = JSON.stringify(serializeSortRulesForApi(appliedSorts.value));
+  sortsDraft.value = cloneSortRules(nextSorts);
+  appliedSorts.value = cloneSortRules(nextSorts);
+  const nextSerialized = JSON.stringify(serializeSortRulesForApi(appliedSorts.value));
+  if (prevSerialized === nextSerialized) {
+    return;
+  }
+  currentPage.value = 1;
+  await fetchTableRows("sort");
+}
+
+function handleHeaderSortClick(event: MouseEvent, colName: string): void {
+  const nextSorts = cycleColumnSortRule(appliedSorts.value, colName, event.shiftKey);
+  void applySortRulesImmediate(nextSorts);
+}
+
+function handleDrawerSortToggle(colName: string, direction: DesktopDbSortOrder): void {
+  const nextSorts = toggleColumnSortDirection(appliedSorts.value, colName, direction, true);
+  void applySortRulesImmediate(nextSorts);
+}
+
+function handleClearAllSorts(): void {
+  void applySortRulesImmediate([]);
+}
+
+function handleBuilderSortSync(nextSorts: SortRuleItem[]): void {
+  void applySortRulesImmediate(nextSorts);
 }
 
 // MySQL Physical Column Order Persistence (`ALTER TABLE ... MODIFY COLUMN ... FIRST/AFTER`)
@@ -689,7 +888,6 @@ async function openMysqlPhysicalReorderPreview(): Promise<void> {
       return;
     }
     mysqlReorderSqlList.value = res.statements;
-    columnsPopoverOpen.value = false;
     mysqlReorderModalOpen.value = true;
   } catch (err) {
     emit("notify", extractErrorMessage(err, dt("操作执行失败")), "error");
@@ -725,7 +923,7 @@ async function confirmMysqlPhysicalReorder(): Promise<void> {
     if (!outcome.confirmed) return;
     mysqlReorderModalOpen.value = false;
     emit("notify", dt("已将字段顺序物理保存至数据库表结构"), "success");
-    await fetchTableRows();
+    await fetchTableRows("refresh");
   } catch (err) {
     emit("notify", extractErrorMessage(err, dt("操作执行失败")), "error");
   } finally {
@@ -733,7 +931,7 @@ async function confirmMysqlPhysicalReorder(): Promise<void> {
   }
 }
 
-// Table Profiles Management
+// Table Profiles Management (housed cleanly under `更多` menu)
 async function handleSaveNewProfile(): Promise<void> {
   const cleanName = newProfileName.value.trim();
   if (!cleanName) {
@@ -782,10 +980,10 @@ async function handleSwitchProfile(profile: TableViewProfile | null): Promise<vo
     hiddenColumns.value = [...profile.hiddenColumns];
   }
 
-  profilesPopoverOpen.value = false;
+  moreMenuOpen.value = false;
   currentPage.value = 1;
   void persistTableConfig();
-  await fetchTableRows();
+  await fetchTableRows("filter");
   emit("notify", dt("已切换表配置文件"), "info");
 }
 
@@ -803,7 +1001,7 @@ async function handleApplyFilterAndSort(): Promise<void> {
   appliedFilterTree.value = cloneFilterGroup(filterTreeDraft.value);
   appliedSorts.value = cloneSortRules(sortsDraft.value);
   currentPage.value = 1;
-  await fetchTableRows();
+  await fetchTableRows("filter");
 }
 
 async function handleResetFilterAndSort(): Promise<void> {
@@ -812,7 +1010,7 @@ async function handleResetFilterAndSort(): Promise<void> {
   appliedFilterTree.value = createEmptyFilterGroup("AND");
   appliedSorts.value = [];
   currentPage.value = 1;
-  await fetchTableRows();
+  await fetchTableRows("filter");
 }
 
 async function quickFilterByCellValue(
@@ -830,67 +1028,208 @@ async function quickFilterByCellValue(
   await handleApplyFilterAndSort();
 }
 
-// Cell Selection & Inline CRUD
-function selectCell(rowKey: string, columnName: string): void {
+// Cell Selection & Smooth In-Place Direct Editing
+function selectCell(rowKey: string, columnName: string, focusStage = false): void {
   selectedRowKey.value = rowKey;
   selectedColumnName.value = columnName;
   const idx = rowsState.value.findIndex((r) => r.rowKey === rowKey);
   if (idx >= 0) {
     formRecordIndex.value = idx;
   }
+  if (focusStage && !editingCell.value) {
+    stageRef.value?.focus({ preventScroll: true });
+  }
 }
 
 function startInlineCellEdit(row: WorkbenchRowState, columnName: string): void {
   if (props.readOnly || row.isDeleted) return;
-  selectCell(row.rowKey, columnName);
+  const col = columnsMeta.value.find((c) => c.name === columnName);
+  if (!col) return;
+
+  selectCell(row.rowKey, columnName, false);
   const val = row.currentValues[columnName];
+  const isBool = isBooleanColumnType(col.dataType);
+  const isNullVal = val === null || val === undefined;
+  const normalizedBool: "true" | "false" | "__NULL__" = isNullVal
+    ? "__NULL__"
+    : val === true || String(val).toLowerCase() === "true" || String(val) === "1"
+      ? "true"
+      : "false";
+
   editingCell.value = {
     rowKey: row.rowKey,
     columnName,
-    draft: val === null || val === undefined ? "" : String(val),
+    draft: isNullVal ? "" : String(val),
+    isNull: isNullVal,
+    isBoolean: isBool,
+    boolSelect: normalizedBool,
   };
+
+  void nextTick(() => {
+    const el = inlineInputEl.value;
+    if (el) {
+      el.focus({ preventScroll: true });
+      if (el instanceof HTMLInputElement) {
+        el.select();
+      }
+    }
+  });
 }
 
-async function commitInlineCellEdit(): Promise<void> {
+function commitInlineCellEditSync(returnFocusToStage = false): void {
   const active = editingCell.value;
   if (!active) return;
   editingCell.value = null;
+
   const row = rowsState.value.find((r) => r.rowKey === active.rowKey);
   const col = columnsMeta.value.find((c) => c.name === active.columnName);
   if (!row || !col) return;
 
-  row.currentValues[col.name] = coerceEditedTextToCellValue(active.draft, col);
-  await refreshGridDisplay();
+  if (active.isBoolean) {
+    if (active.boolSelect === "__NULL__") {
+      row.currentValues[col.name] = null;
+    } else {
+      row.currentValues[col.name] = active.boolSelect === "true";
+    }
+  } else if (active.isNull) {
+    row.currentValues[col.name] = null;
+  } else {
+    row.currentValues[col.name] = coerceEditedTextToCellValue(active.draft, col);
+  }
+
+  if (returnFocusToStage) {
+    void nextTick(() => {
+      stageRef.value?.focus({ preventScroll: true });
+    });
+  }
+}
+
+function commitInlineCellNull(): void {
+  const active = editingCell.value;
+  if (!active) return;
+  editingCell.value = null;
+  const row = rowsState.value.find((r) => r.rowKey === active.rowKey);
+  if (row) {
+    row.currentValues[active.columnName] = null;
+  }
+  void nextTick(() => {
+    stageRef.value?.focus({ preventScroll: true });
+  });
 }
 
 function cancelInlineCellEdit(): void {
   editingCell.value = null;
+  void nextTick(() => {
+    stageRef.value?.focus({ preventScroll: true });
+  });
 }
 
-async function applyCellValueByKey(
-  rowKey: string,
-  columnName: string,
-  value: DesktopDbCellValue,
-): Promise<void> {
+function handleInlineEditTab(reverse: boolean): void {
+  const active = editingCell.value;
+  if (!active) return;
+  const currentRowIdx = rowsState.value.findIndex((r) => r.rowKey === active.rowKey);
+  const currentColIdx = visibleColumns.value.findIndex((c) => c.name === active.columnName);
+  commitInlineCellEditSync(false);
+
+  if (currentRowIdx < 0 || currentColIdx < 0 || visibleColumns.value.length === 0) {
+    return;
+  }
+
+  let nextRowIdx = currentRowIdx;
+  let nextColIdx = currentColIdx + (reverse ? -1 : 1);
+
+  if (nextColIdx >= visibleColumns.value.length) {
+    nextColIdx = 0;
+    nextRowIdx += 1;
+    while (nextRowIdx < rowsState.value.length && rowsState.value[nextRowIdx]?.isDeleted) {
+      nextRowIdx += 1;
+    }
+  } else if (nextColIdx < 0) {
+    nextColIdx = visibleColumns.value.length - 1;
+    nextRowIdx -= 1;
+    while (nextRowIdx >= 0 && rowsState.value[nextRowIdx]?.isDeleted) {
+      nextRowIdx -= 1;
+    }
+  }
+
+  const nextRow = rowsState.value[nextRowIdx];
+  const nextCol = visibleColumns.value[nextColIdx];
+  if (nextRow && nextCol && !nextRow.isDeleted) {
+    void nextTick(() => {
+      startInlineCellEdit(nextRow, nextCol.name);
+    });
+  }
+}
+
+function handleWorkbenchKeydown(event: KeyboardEvent): void {
+  // Ctrl+S / Cmd+S: Commit active cell edit and directly trigger Save Changes (SQL commit)
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+    event.preventDefault();
+    if (editingCell.value) {
+      commitInlineCellEditSync(false);
+    }
+    if (changeset.value.hasChanges && !props.readOnly && !mutateBusy.value) {
+      void handleApplyMutations();
+    }
+    return;
+  }
+
+  if (editingCell.value) return;
+
+  const targetEl = event.target as HTMLElement | null;
+  if (
+    targetEl &&
+    (targetEl.tagName === "INPUT" ||
+      targetEl.tagName === "TEXTAREA" ||
+      targetEl.tagName === "SELECT" ||
+      targetEl.isContentEditable)
+  ) {
+    return;
+  }
+
+  // Enter / F2 on selected cell: immediately enter in-place cell editing
+  if (
+    (event.key === "Enter" || event.key === "F2") &&
+    viewMode.value === "grid" &&
+    !props.readOnly &&
+    selectedRowState.value &&
+    selectedColumnName.value
+  ) {
+    if (targetEl?.tagName === "BUTTON") return;
+    event.preventDefault();
+    startInlineCellEdit(selectedRowState.value, selectedColumnName.value);
+  }
+}
+
+function applyCellValueByKey(rowKey: string, columnName: string, value: DesktopDbCellValue): void {
   if (props.readOnly) return;
   const row = rowsState.value.find((r) => r.rowKey === rowKey);
   if (!row) return;
   row.currentValues[columnName] = value;
-  await refreshGridDisplay();
 }
 
 async function handleInsertNewRow(): Promise<void> {
   if (props.readOnly || columnsMeta.value.length === 0) return;
+  if (editingCell.value) {
+    commitInlineCellEditSync(false);
+  }
   const newRow = createInsertedWorkbenchRow(columnsMeta.value);
   rowsState.value.unshift(newRow);
   selectedRowKey.value = newRow.rowKey;
   formRecordIndex.value = 0;
-  selectedColumnName.value = visibleColumns.value[0]?.name ?? null;
+  const firstCol = visibleColumns.value[0]?.name ?? null;
+  selectedColumnName.value = firstCol;
   await refreshGridDisplay();
+  if (viewMode.value === "grid" && firstCol) {
+    startInlineCellEdit(newRow, firstCol);
+  }
 }
 
 async function handleToggleDeleteSelectedRow(): Promise<void> {
   if (props.readOnly) return;
+  if (editingCell.value) {
+    commitInlineCellEditSync(false);
+  }
   const targetRow = viewMode.value === "form" ? formCurrentRow.value : selectedRowState.value;
   if (!targetRow) return;
 
@@ -908,6 +1247,9 @@ async function handleToggleDeleteSelectedRow(): Promise<void> {
 }
 
 async function handleDiscardChanges(): Promise<void> {
+  editingCell.value = null;
+  const hadInserted = rowsState.value.some((r) => r.isInserted);
+  const hadDeleted = rowsState.value.some((r) => r.isDeleted);
   rowsState.value = rowsState.value
     .filter((r) => !r.isInserted)
     .map((r) => ({
@@ -915,64 +1257,48 @@ async function handleDiscardChanges(): Promise<void> {
       isDeleted: false,
       currentValues: { ...r.originalValues },
     }));
-  editingCell.value = null;
-  await refreshGridDisplay();
+  if (hadInserted || hadDeleted) {
+    await refreshGridDisplay();
+  }
   emit("notify", dt("已放弃所有未提交的行内修改"), "info");
 }
 
 async function handleOpenMutateSqlPreview(): Promise<void> {
+  if (editingCell.value) {
+    commitInlineCellEditSync(false);
+  }
   if (!changeset.value.hasChanges) {
     emit("notify", dt("没有待提交的修改"), "info");
     return;
   }
-  mutateBusy.value = true;
-  try {
-    const res = await props.dataApi.mutateTableRows({
-      ...props.target,
-      database: props.database ?? null,
-      schema: props.schema ?? null,
-      table: props.table,
-      transactionId: activeTx.value?.transactionId ?? null,
-      inserts: changeset.value.inserts,
-      updates: changeset.value.updates,
-      deletes: changeset.value.deletes,
-      previewOnly: true,
-    });
-    mutatePreviewSqlList.value =
-      res.previewStatements.length > 0
-        ? res.previewStatements
-        : buildClientPreviewSql({
-            engine: props.engine,
-            schema: props.schema,
-            table: props.table,
-            changeset: changeset.value,
-          });
-    mutatePreviewOpen.value = true;
-  } catch {
-    mutatePreviewSqlList.value = buildClientPreviewSql({
-      engine: props.engine,
-      schema: props.schema,
-      table: props.table,
-      changeset: changeset.value,
-    });
-    mutatePreviewOpen.value = true;
-  } finally {
-    mutateBusy.value = false;
-  }
+  mutatePreviewSqlList.value = buildClientPreviewSql({
+    engine: props.engine,
+    schema: props.schema,
+    table: props.table,
+    changeset: changeset.value,
+  });
+  mutatePreviewOpen.value = true;
 }
 
+/**
+ * Generates dialect-escaped parameterized INSERT / UPDATE / DELETE SQL from dirty changeset,
+ * passes live SQL preview directly to `requestWriteConfirmation` (or commits immediately inside
+ * an active transaction / confirmed context), then refreshes current page and notifies affected rows.
+ */
 async function handleApplyMutations(): Promise<void> {
+  if (editingCell.value) {
+    commitInlineCellEditSync(false);
+  }
   if (!changeset.value.hasChanges || mutateBusy.value || props.readOnly) return;
+
   mutateBusy.value = true;
-  const previewText =
-    mutatePreviewSqlList.value.length > 0
-      ? mutatePreviewSqlList.value.join("\n")
-      : buildClientPreviewSql({
-          engine: props.engine,
-          schema: props.schema,
-          table: props.table,
-          changeset: changeset.value,
-        }).join("\n");
+  const generatedSqlList = buildClientPreviewSql({
+    engine: props.engine,
+    schema: props.schema,
+    table: props.table,
+    changeset: changeset.value,
+  });
+  const previewText = generatedSqlList.join("\n");
 
   try {
     const outcome = await executeWithWriteConfirmation({
@@ -1000,8 +1326,11 @@ async function handleApplyMutations(): Promise<void> {
 
     if (!outcome.confirmed) return;
     mutatePreviewOpen.value = false;
-    emit("notify", dt("已应用数据变更"), "success");
-    await fetchTableRows();
+    const affected =
+      outcome.value.totalAffectedRows ||
+      outcome.value.insertedCount + outcome.value.updatedCount + outcome.value.deletedCount;
+    emit("notify", `${dt("已应用数据变更")} (${dt("影响行数")}: ${affected})`, "success");
+    await fetchTableRows("mutate");
   } catch (err) {
     emit("notify", extractErrorMessage(err, dt("应用数据变更失败")), "error");
   } finally {
@@ -1141,7 +1470,7 @@ async function handleCommitTransaction(): Promise<void> {
     activeTx.value = null;
     stopTxTimer();
     emit("notify", dt("事务已成功提交"), "success");
-    await fetchTableRows();
+    await fetchTableRows("refresh");
   } catch (err) {
     emit("notify", extractErrorMessage(err, dt("提交事务失败")), "error");
   } finally {
@@ -1158,7 +1487,7 @@ async function handleRollbackTransaction(): Promise<void> {
     activeTx.value = null;
     stopTxTimer();
     emit("notify", dt("事务已安全回滚"), "info");
-    await fetchTableRows();
+    await fetchTableRows("refresh");
   } catch (err) {
     emit("notify", extractErrorMessage(err, dt("回滚事务失败")), "error");
   } finally {
@@ -1166,12 +1495,12 @@ async function handleRollbackTransaction(): Promise<void> {
   }
 }
 
-// Pagination & Limit Popover
+// Pagination & Limit Popover (Allows immediate page jumps cancelling in-flight requests!)
 async function goToPage(nextPage: number): Promise<void> {
   const clamped = Math.max(1, Math.min(nextPage, totalPages.value));
-  if (clamped === currentPage.value) return;
+  if (clamped === currentPage.value && !loadError.value) return;
   currentPage.value = clamped;
-  await fetchTableRows();
+  await fetchTableRows("page");
 }
 
 async function applyLimitSettings(): Promise<void> {
@@ -1186,7 +1515,7 @@ async function applyLimitSettings(): Promise<void> {
   limitPopoverOpen.value = false;
   currentPage.value = 1;
   void persistTableConfig();
-  await fetchTableRows();
+  await fetchTableRows("page");
 }
 
 function selectLimitPreset(preset: number): void {
@@ -1198,7 +1527,7 @@ function selectLimitPreset(preset: number): void {
 }
 
 function exportCurrentPageLocal(format: "csv" | "json"): void {
-  toolsPopoverOpen.value = false;
+  moreMenuOpen.value = false;
   const cols = visibleColumns.value;
   if (cols.length === 0) return;
   const posRows = rowsState.value.map((r) => cols.map((c) => r.currentValues[c.name] ?? null));
@@ -1247,7 +1576,7 @@ function handleKeepOpen(): void {
 defineExpose({
   hasUncommittedState: () => Boolean(activeTx.value || changeset.value.hasChanges),
   confirmBeforeClose,
-  reload: fetchTableRows,
+  reload: () => fetchTableRows("refresh"),
 });
 
 watch(
@@ -1267,12 +1596,19 @@ watch(
 );
 
 onMounted(async () => {
+  loadingStage.value = "open";
+  loadingRows.value = true;
   await loadSavedTableConfig();
-  await fetchTableRows();
+  await fetchTableRows("open");
 });
 
 onBeforeUnmount(() => {
+  configLoadAbortController?.abort();
+  activeBrowseAbortController?.abort();
   stopTxTimer();
+  if (isWorkbenchBusy.value) {
+    emit("loading-change", false);
+  }
   if (activeTx.value) {
     void props.dataApi
       .rollbackTransaction({ transactionId: activeTx.value.transactionId })
@@ -1286,32 +1622,198 @@ onBeforeUnmount(() => {
     class="dw-root"
     :aria-label="dt('数据浏览工作台')"
     data-testid="table-data-workbench-pane"
-    @click="closeContextMenu"
+    @click="closeFloatingPopovers"
+    @keydown="handleWorkbenchKeydown"
   >
-    <!-- 1. Top Compact Navicat 18 Workbench Toolbar -->
+    <!-- 1. Cleanly Partitioned Top Workbench Toolbar -->
     <div class="dw-toolbar">
+      <!-- Left Core Status & Action Zone: Transaction + Save Changes (N) / Preview SQL / Discard -->
       <div class="dw-toolbar-group">
-        <!-- Table Profiles Popover -->
+        <template v-if="!activeTx">
+          <select
+            v-model="txIsolation"
+            class="db-compact-select"
+            :disabled="props.readOnly || txBusy"
+            :aria-label="dt('事务隔离级别')"
+          >
+            <option value="default">{{ dt("数据库默认") }}</option>
+            <option value="readCommitted">{{ dt("读已提交") }}</option>
+            <option value="repeatableRead">{{ dt("可重复读") }}</option>
+            <option value="serializable">{{ dt("串行化") }}</option>
+            <option value="readUncommitted">{{ dt("读未提交") }}</option>
+          </select>
+
+          <button
+            type="button"
+            class="button db-toolbar-btn"
+            :disabled="props.readOnly || txBusy"
+            data-testid="btn-begin-transaction"
+            @click="handleBeginTransaction"
+          >
+            <span>{{ dt("开始事务") }}</span>
+          </button>
+        </template>
+
+        <div v-else class="dw-tx-strip dw-tabular" data-testid="tx-active-badge">
+          <span class="dw-tx-badge">
+            <span class="dw-tx-dot" />
+            <span>{{ dt("事务中") }} {{ txTimerFormatted }}</span>
+          </span>
+
+          <button
+            type="button"
+            class="button db-toolbar-btn dw-btn-commit"
+            :disabled="txBusy || mutateBusy"
+            data-testid="btn-commit-transaction"
+            @click="handleCommitTransaction"
+          >
+            <Check :size="14" />
+            <span>{{ dt("提交") }}</span>
+          </button>
+
+          <button
+            type="button"
+            class="button db-toolbar-btn dw-btn-rollback"
+            :disabled="txBusy || mutateBusy"
+            data-testid="btn-rollback-transaction"
+            @click="handleRollbackTransaction"
+          >
+            <RotateCcw :size="14" />
+            <span>{{ dt("回滚") }}</span>
+          </button>
+        </div>
+
+        <!-- Staged Inline Edits Prominent Primary Save CTA + SQL Preview + Discard -->
+        <template v-if="changeset.hasChanges">
+          <span class="dw-divider" />
+
+          <button
+            type="button"
+            class="button db-toolbar-btn primary dw-tabular"
+            :disabled="props.readOnly || mutateBusy"
+            :title="dt('保存修改 (Ctrl+S)')"
+            data-testid="btn-toolbar-save-changes"
+            @click="handleApplyMutations"
+          >
+            <Loader2 v-if="mutateBusy" :size="14" class="db-spin" />
+            <Save v-else :size="14" />
+            <span>{{ dt("保存修改") }} ({{ changeset.totalDirtyCount }})</span>
+          </button>
+
+          <button
+            type="button"
+            class="button db-toolbar-btn"
+            :disabled="mutateBusy"
+            data-testid="btn-toolbar-preview-sql"
+            @click="handleOpenMutateSqlPreview"
+          >
+            <FileCode2 :size="14" />
+            <span>{{ dt("预览 SQL") }}</span>
+          </button>
+
+          <button
+            type="button"
+            class="button db-toolbar-btn"
+            :disabled="mutateBusy"
+            data-testid="btn-toolbar-discard-changes"
+            @click="handleDiscardChanges"
+          >
+            <X :size="14" />
+            <span>{{ dt("放弃") }}</span>
+          </button>
+        </template>
+      </div>
+
+      <!-- Right On-Demand Panel Switch Zone -->
+      <div class="dw-toolbar-group">
+        <!-- Filter Toggle -->
+        <button
+          type="button"
+          class="button db-toolbar-btn dw-toggle-btn"
+          :class="{ 'is-active': filterPanelOpen || activeFilterCount > 0 }"
+          data-testid="btn-toggle-filter-sort"
+          @click="filterPanelOpen = !filterPanelOpen"
+        >
+          <Filter :size="14" />
+          <span>{{ dt("筛选") }}</span>
+          <span v-if="activeFilterCount > 0" class="db-count-pill">
+            {{ activeFilterCount }}
+          </span>
+        </button>
+
+        <!-- Columns & Sort Right Slide-Over Drawer Toggle -->
+        <button
+          type="button"
+          class="button db-toolbar-btn dw-toggle-btn"
+          :class="{ 'is-active': columnsDrawerOpen || activeSortCount > 0 }"
+          data-testid="btn-toggle-columns-config"
+          @click="toggleColumnsDrawer"
+        >
+          <Columns3 :size="14" />
+          <span>{{ dt("列与排序") }}</span>
+          <span v-if="activeSortCount > 0" class="db-count-pill">
+            {{ activeSortCount }}
+          </span>
+          <span v-else-if="hiddenColumns.length > 0" class="db-count-pill">
+            {{ visibleColumns.length }}/{{ columnsMeta.length }}
+          </span>
+        </button>
+
+        <!-- Cell Editor Dock Toggle -->
+        <button
+          type="button"
+          class="button db-toolbar-btn dw-toggle-btn"
+          :class="{ 'is-active': cellDockOpen }"
+          data-testid="btn-toggle-cell-editor"
+          @click="cellDockOpen = !cellDockOpen"
+        >
+          <PanelBottomOpen :size="14" />
+          <span>{{ dt("单元格编辑器") }}</span>
+        </button>
+
+        <!-- Data Analysis Right Drawer Toggle -->
+        <button
+          type="button"
+          class="button db-toolbar-btn dw-toggle-btn"
+          :class="{ 'is-active': analysisDrawerOpen }"
+          data-testid="btn-toggle-data-analysis"
+          @click="toggleAnalysisDrawer"
+        >
+          <BarChart3 :size="14" />
+          <span>{{ dt("数据分析") }}</span>
+        </button>
+
+        <!-- More Menu (Table Profiles / Import / Export / Generate SELECT) -->
         <div class="dw-popover-anchor">
           <button
             type="button"
             class="button db-toolbar-btn dw-toggle-btn"
-            :class="{ 'is-active': profilesPopoverOpen || Boolean(activeProfileId) }"
-            data-testid="btn-table-profiles"
-            @click.stop="profilesPopoverOpen = !profilesPopoverOpen"
+            :class="{ 'is-active': moreMenuOpen || Boolean(activeProfileId) }"
+            data-testid="btn-toggle-more-tools"
+            @click.stop="
+              limitPopoverOpen = false;
+              moreMenuOpen = !moreMenuOpen;
+            "
           >
-            <Bookmark :size="14" />
-            <span>{{ dt("表配置文件") }}: {{ activeProfileName }}</span>
+            <MoreHorizontal :size="14" />
+            <span>{{ dt("更多") }}</span>
+            <span v-if="activeProfileId" class="db-count-pill">
+              {{ activeProfileName }}
+            </span>
           </button>
 
-          <div v-if="profilesPopoverOpen" class="dw-popover" @click.stop>
+          <div v-if="moreMenuOpen" class="dw-popover is-right" @click.stop>
+            <!-- Table Profiles Section -->
             <div class="dw-popover-head">
-              <span class="dw-popover-title">{{ dt("表配置文件") }}</span>
+              <span class="dw-popover-title">
+                <Bookmark :size="14" style="display: inline; vertical-align: -2px" />
+                {{ dt("表配置文件") }} ({{ activeProfileName }})
+              </span>
               <button
                 type="button"
                 class="db-mini-icon-btn"
                 :aria-label="dt('关闭配置文件面板')"
-                @click="profilesPopoverOpen = false"
+                @click="moreMenuOpen = false"
               >
                 <X :size="14" />
               </button>
@@ -1352,7 +1854,6 @@ onBeforeUnmount(() => {
             </div>
 
             <div class="dw-col-config-section">
-              <span class="dw-section-caption">{{ dt("保存当前视图为配置文件") }}</span>
               <div class="dw-toolbar-group">
                 <input
                   v-model="newProfileName"
@@ -1372,251 +1873,36 @@ onBeforeUnmount(() => {
                 </button>
               </div>
             </div>
-          </div>
-        </div>
 
-        <span class="dw-divider" />
+            <div class="dw-context-sep" />
 
-        <!-- Stateful Interactive Transaction Controls -->
-        <template v-if="!activeTx">
-          <select
-            v-model="txIsolation"
-            class="db-compact-select"
-            :disabled="props.readOnly || txBusy"
-            :aria-label="dt('事务隔离级别')"
-          >
-            <option value="default">{{ dt("数据库默认") }}</option>
-            <option value="readCommitted">{{ dt("读已提交") }}</option>
-            <option value="repeatableRead">{{ dt("可重复读") }}</option>
-            <option value="serializable">{{ dt("串行化") }}</option>
-            <option value="readUncommitted">{{ dt("读未提交") }}</option>
-          </select>
-
-          <button
-            type="button"
-            class="button db-toolbar-btn"
-            :disabled="props.readOnly || txBusy"
-            data-testid="btn-begin-transaction"
-            @click="handleBeginTransaction"
-          >
-            <span>{{ dt("开始事务") }}</span>
-          </button>
-        </template>
-
-        <div v-else class="dw-tx-strip dw-tabular" data-testid="tx-active-badge">
-          <span class="dw-tx-badge">
-            <span class="dw-tx-dot" />
-            <span>{{ dt("事务进行中") }} · {{ txTimerFormatted }}</span>
-          </span>
-
-          <button
-            type="button"
-            class="button db-toolbar-btn dw-btn-commit"
-            :disabled="txBusy || mutateBusy"
-            data-testid="btn-commit-transaction"
-            @click="handleCommitTransaction"
-          >
-            <Check :size="14" />
-            <span>{{ dt("提交") }}</span>
-          </button>
-
-          <button
-            type="button"
-            class="button db-toolbar-btn dw-btn-rollback"
-            :disabled="txBusy || mutateBusy"
-            data-testid="btn-rollback-transaction"
-            @click="handleRollbackTransaction"
-          >
-            <RotateCcw :size="14" />
-            <span>{{ dt("回滚") }}</span>
-          </button>
-        </div>
-      </div>
-
-      <div class="dw-toolbar-group">
-        <!-- Cell Editor Toggle -->
-        <button
-          type="button"
-          class="button db-toolbar-btn dw-toggle-btn"
-          :class="{ 'is-active': cellDockOpen }"
-          data-testid="btn-toggle-cell-editor"
-          @click="cellDockOpen = !cellDockOpen"
-        >
-          <PanelBottomOpen :size="14" />
-          <span>{{ dt("单元格编辑器") }}</span>
-        </button>
-
-        <!-- Filter & Sort Toggle -->
-        <button
-          type="button"
-          class="button db-toolbar-btn dw-toggle-btn"
-          :class="{ 'is-active': filterPanelOpen || activeFilterAndSortCount > 0 }"
-          data-testid="btn-toggle-filter-sort"
-          @click="filterPanelOpen = !filterPanelOpen"
-        >
-          <Filter :size="14" />
-          <span>{{ dt("筛选 & 排序") }}</span>
-          <span v-if="activeFilterAndSortCount > 0" class="db-count-pill">
-            {{ activeFilterAndSortCount }}
-          </span>
-        </button>
-
-        <!-- Columns & 3-Line Rich Header Config Popover -->
-        <div class="dw-popover-anchor">
-          <button
-            type="button"
-            class="button db-toolbar-btn dw-toggle-btn"
-            :class="{ 'is-active': columnsPopoverOpen }"
-            data-testid="btn-toggle-columns-config"
-            @click.stop="columnsPopoverOpen = !columnsPopoverOpen"
-          >
-            <Columns3 :size="14" />
-            <span>{{ dt("列") }}</span>
-            <span class="db-count-pill">
-              {{ visibleColumns.length }}/{{ columnsMeta.length }}
-            </span>
-          </button>
-
-          <div v-if="columnsPopoverOpen" class="dw-popover is-right" @click.stop>
-            <div class="dw-popover-head">
-              <span class="dw-popover-title">{{ dt("列显示与三行表头配置") }}</span>
-              <button
-                type="button"
-                class="db-mini-icon-btn"
-                :aria-label="dt('关闭配置文件面板')"
-                @click="columnsPopoverOpen = false"
-              >
-                <X :size="14" />
-              </button>
-            </div>
-
-            <!-- 3-Line Header Independent Toggles -->
-            <div class="dw-col-config-section">
-              <span class="dw-section-caption">{{ dt("表头信息行显示") }}</span>
-              <label class="dw-check-line">
-                <input
-                  v-model="headerDisplay.showFieldName"
-                  type="checkbox"
-                  class="square-switch-input"
-                  @change="handleHeaderDisplayToggle"
-                />
-                <span>{{ dt("字段名（含主键/外键标识）") }}</span>
-              </label>
-              <label class="dw-check-line">
-                <input
-                  v-model="headerDisplay.showDataType"
-                  type="checkbox"
-                  class="square-switch-input"
-                  @change="handleHeaderDisplayToggle"
-                />
-                <span>{{ dt("字段类型（含语义类型图标）") }}</span>
-              </label>
-              <label class="dw-check-line">
-                <input
-                  v-model="headerDisplay.showComment"
-                  type="checkbox"
-                  class="square-switch-input"
-                  @change="handleHeaderDisplayToggle"
-                />
-                <span>{{ dt("字段说明 / 注释") }}</span>
-              </label>
-            </div>
-
-            <!-- Visibility & Drag Reorder List -->
-            <div class="dw-col-config-section">
-              <div class="dw-filter-group-head">
-                <span class="dw-section-caption">{{ dt("字段显隐与拖拽排序") }}</span>
-                <div class="table-row-actions">
-                  <button type="button" class="table-row-action" @click="showAllColumns">
-                    {{ dt("全选显示") }}
-                  </button>
-                  <button type="button" class="table-row-action" @click="resetDefaultColumnOrder">
-                    {{ dt("恢复默认列序") }}
-                  </button>
-                </div>
-              </div>
-
-              <div class="dw-col-order-list">
-                <div
-                  v-for="col in orderedAllColumns"
-                  :key="col.name"
-                  class="dw-col-order-row"
-                  :class="{ 'is-drag-over': dragOverColName === col.name }"
-                  draggable="true"
-                  :title="dt('拖拽调整列顺序（自动持久化至本地表配置）')"
-                  @dragstart="handleColDragStart(col.name)"
-                  @dragover.prevent="handleColDragOver(col.name)"
-                  @drop.prevent="handleColDrop(col.name)"
-                  @dragend="handleColDragEnd"
-                >
-                  <label class="dw-check-line" style="min-width: 0; flex: 1">
-                    <GripVertical :size="14" class="db-muted-icon" />
-                    <input
-                      type="checkbox"
-                      class="square-switch-input"
-                      :checked="isColumnVisible(col.name)"
-                      @change="
-                        toggleColumnVisibility(
-                          col.name,
-                          ($event.target as HTMLInputElement).checked,
-                        )
-                      "
-                    />
-                    <span class="dw-th-col-text dw-mono">{{ col.name }}</span>
-                  </label>
-                  <span class="dw-type-symbol">
-                    {{ resolveSemanticTypeBadge(col.dataType).symbol }}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <!-- MySQL Physical Column Order Save Button -->
-            <button
-              v-if="props.engine === 'mysql'"
-              type="button"
-              class="button db-toolbar-btn primary"
-              :disabled="props.readOnly || mysqlReorderBusy"
-              data-testid="btn-mysql-physical-reorder"
-              @click="openMysqlPhysicalReorderPreview"
-            >
-              <Database :size="14" />
-              <span>{{ dt("将字段顺序保存至数据库表结构") }}</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Data Analysis Drawer Toggle -->
-        <button
-          type="button"
-          class="button db-toolbar-btn dw-toggle-btn"
-          :class="{ 'is-active': analysisDrawerOpen }"
-          data-testid="btn-toggle-data-analysis"
-          @click="analysisDrawerOpen = !analysisDrawerOpen"
-        >
-          <BarChart3 :size="14" />
-          <span>{{ dt("数据分析") }}</span>
-        </button>
-
-        <!-- Tools Quick Menu -->
-        <div class="dw-popover-anchor">
-          <button
-            type="button"
-            class="button db-toolbar-btn dw-toggle-btn"
-            :class="{ 'is-active': toolsPopoverOpen }"
-            @click.stop="toolsPopoverOpen = !toolsPopoverOpen"
-          >
-            <Wrench :size="14" />
-            <span>{{ dt("工具") }}</span>
-          </button>
-
-          <div v-if="toolsPopoverOpen" class="dw-popover is-right" @click.stop>
+            <!-- Import / Export / Generate SELECT Section -->
+            <span class="dw-section-caption">{{ dt("数据导入与导出") }}</span>
             <div class="dw-menu-list">
               <button
                 type="button"
                 class="dw-menu-item"
+                :disabled="props.readOnly"
                 @click="
-                  toolsPopoverOpen = false;
+                  moreMenuOpen = false;
+                  emit('open-import-wizard', {
+                    database: props.database ?? null,
+                    schema: props.schema ?? null,
+                    table: props.table,
+                  });
+                "
+              >
+                <span class="dw-menu-item-left">
+                  <Upload :size="14" />
+                  <span>{{ dt("导入数据到此表") }}</span>
+                </span>
+              </button>
+
+              <button
+                type="button"
+                class="dw-menu-item"
+                @click="
+                  moreMenuOpen = false;
                   emit('open-export-wizard', {
                     database: props.database ?? null,
                     schema: props.schema ?? null,
@@ -1647,27 +1933,8 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 class="dw-menu-item"
-                :disabled="props.readOnly"
                 @click="
-                  toolsPopoverOpen = false;
-                  emit('open-import-wizard', {
-                    database: props.database ?? null,
-                    schema: props.schema ?? null,
-                    table: props.table,
-                  });
-                "
-              >
-                <span class="dw-menu-item-left">
-                  <Upload :size="14" />
-                  <span>{{ dt("导入数据到此表") }}</span>
-                </span>
-              </button>
-
-              <button
-                type="button"
-                class="dw-menu-item"
-                @click="
-                  toolsPopoverOpen = false;
+                  moreMenuOpen = false;
                   emit(
                     'open-select-sql',
                     visibleColumns.map((c) => c.name),
@@ -1685,29 +1952,68 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- 2. Collapsible Navicat 18 Filter Tree & Multi-Column Sort Builder -->
+    <!-- 2. Collapsible Navicat 18 Token-Pill Filter & Synced Multi-Column Sort Bar -->
     <FilterSortBuilder
       v-if="filterPanelOpen"
       :filter-tree="filterTreeDraft"
       :sorts="sortsDraft"
       :columns="orderedAllColumns"
-      :busy="loadingRows"
+      :engine="props.engine"
+      :busy="mutateBusy"
       @update:filter-tree="filterTreeDraft = $event"
       @update:sorts="sortsDraft = $event"
+      @sort-change="handleBuilderSortSync"
       @apply="handleApplyFilterAndSort"
       @reset="handleResetFilterAndSort"
     />
 
-    <!-- 3. Main Split Workspace: Grid / Form View + 4-in-1 Cell Editor Dock + Analysis Drawer -->
+    <!-- 3. Main Split Workspace: Data Stage + 4-in-1 Cell Editor Dock + Slide-Over Drawers -->
     <div
       class="dw-body-split"
       :class="cellDockPlacement === 'right' ? 'is-dock-right' : 'is-dock-bottom'"
     >
-      <div class="dw-data-stage">
-        <!-- Mode A: Virtualized Data Grid with 3-Line Configurable Rich Header -->
+      <div ref="stageRef" class="dw-data-stage" tabindex="-1">
+        <!-- Prominent Fluent Semi-Transparent Loading Overlay -->
+        <div
+          v-if="loadingRows || mutateBusy"
+          class="dw-loading-overlay"
+          role="status"
+          aria-busy="true"
+          aria-live="polite"
+          data-testid="table-loading-overlay"
+        >
+          <div class="dw-loading-card">
+            <Loader2 :size="20" class="db-spin dw-loading-spinner" />
+            <span>{{ loadingOverlayText }}</span>
+          </div>
+        </div>
+
+        <!-- Centered Error Card when Loading Fails with No Data (Never Blank!) -->
+        <div
+          v-else-if="loadError && columnsMeta.length === 0 && rowsState.length === 0"
+          class="dw-error-stage"
+          role="alert"
+          data-testid="table-load-error-card"
+        >
+          <div class="dw-error-card">
+            <AlertCircle :size="24" class="dw-error-icon" />
+            <strong class="dw-error-title">{{ dt("读取表数据失败") }}</strong>
+            <p class="dw-error-desc">{{ loadError }}</p>
+            <button
+              type="button"
+              class="button primary"
+              data-testid="btn-retry-load-table"
+              @click="fetchTableRows('open')"
+            >
+              <RefreshCw :size="14" />
+              <span>{{ dt("重新加载") }}</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Mode A: Virtualized Data Grid with 3-Line Configurable Rich Header + Direct Header Sort -->
         <div v-show="viewMode === 'grid'" class="dw-grid-container">
           <DataGrid>
-            <!-- Three-Line Configurable Rich Header + Drag-and-Drop Column Reorder -->
             <template #colHeader="{ column }">
               <div
                 v-if="columnByFieldKey.get(column.field)"
@@ -1722,32 +2028,75 @@ onBeforeUnmount(() => {
                 @drop.prevent="handleColDrop(columnByFieldKey.get(column.field)!.name)"
                 @dragend="handleColDragEnd"
               >
-                <!-- Line 1: Field Name + PK 🔑 / FK 🔗 Badges -->
-                <div v-if="headerDisplay.showFieldName" class="dw-th-line-name">
-                  <span
-                    v-if="columnByFieldKey.get(column.field)!.isPrimaryKey"
-                    class="dw-key-badge is-pk"
-                    :title="dt('主键字段')"
+                <!-- Line 1: Field Name + PK / FK Badges + Dedicated Direct Sort Button -->
+                <div class="dw-th-line-name">
+                  <template v-if="headerDisplay.showFieldName">
+                    <span
+                      v-if="columnByFieldKey.get(column.field)!.isPrimaryKey"
+                      class="dw-key-badge is-pk"
+                      :title="dt('主键字段')"
+                    >
+                      🔑{{
+                        columnByFieldKey.get(column.field)!.primaryKeyOrder
+                          ? columnByFieldKey.get(column.field)!.primaryKeyOrder
+                          : ""
+                      }}
+                    </span>
+                    <span
+                      v-if="columnByFieldKey.get(column.field)!.isForeignKey"
+                      class="dw-key-badge is-fk"
+                      :title="`${dt('外键引用')}: ${columnByFieldKey.get(column.field)!.fkTargetTable ?? ''}.${columnByFieldKey.get(column.field)!.fkTargetColumn ?? ''}`"
+                    >
+                      🔗
+                    </span>
+                    <span class="dw-th-col-text" :title="columnByFieldKey.get(column.field)!.name">
+                      {{ columnByFieldKey.get(column.field)!.name }}
+                    </span>
+                  </template>
+
+                  <button
+                    type="button"
+                    class="dw-th-sort-btn dw-tabular"
+                    :class="{
+                      'is-sorted':
+                        getColSort(columnByFieldKey.get(column.field)!.name).direction !== null,
+                    }"
+                    draggable="false"
+                    :aria-label="dt('排序方式')"
+                    :title="dt('点击切换升序/降序/取消排序（按住 Shift 点击叠加多列排序）')"
+                    data-testid="btn-col-header-sort"
+                    @mousedown.stop
+                    @dragstart.stop.prevent
+                    @click.stop="
+                      handleHeaderSortClick($event, columnByFieldKey.get(column.field)!.name)
+                    "
                   >
-                    🔑{{
-                      columnByFieldKey.get(column.field)!.primaryKeyOrder
-                        ? columnByFieldKey.get(column.field)!.primaryKeyOrder
-                        : ""
-                    }}
-                  </span>
-                  <span
-                    v-if="columnByFieldKey.get(column.field)!.isForeignKey"
-                    class="dw-key-badge is-fk"
-                    :title="`${dt('外键引用')}: ${columnByFieldKey.get(column.field)!.fkTargetTable ?? ''}.${columnByFieldKey.get(column.field)!.fkTargetColumn ?? ''}`"
-                  >
-                    🔗
-                  </span>
-                  <span class="dw-th-col-text" :title="columnByFieldKey.get(column.field)!.name">
-                    {{ columnByFieldKey.get(column.field)!.name }}
-                  </span>
+                    <ArrowUp
+                      v-if="
+                        getColSort(columnByFieldKey.get(column.field)!.name).direction === 'asc'
+                      "
+                      :size="14"
+                    />
+                    <ArrowDown
+                      v-else-if="
+                        getColSort(columnByFieldKey.get(column.field)!.name).direction === 'desc'
+                      "
+                      :size="14"
+                    />
+                    <ArrowUpDown v-else :size="14" class="dw-th-sort-idle" />
+                    <span
+                      v-if="
+                        getColSort(columnByFieldKey.get(column.field)!.name).priority !== null &&
+                        getColSort(columnByFieldKey.get(column.field)!.name).totalActive > 1
+                      "
+                      class="dw-th-sort-num"
+                    >
+                      {{ getColSort(columnByFieldKey.get(column.field)!.name).priority }}
+                    </span>
+                  </button>
                 </div>
 
-                <!-- Line 2: Semantic Type Icon (# / ABC / ◷ / ⊙ / {}) + Data Type -->
+                <!-- Line 2: Semantic Type Icon + Data Type -->
                 <div v-if="headerDisplay.showDataType" class="dw-th-line-type">
                   <span class="dw-type-symbol">
                     {{
@@ -1762,7 +2111,7 @@ onBeforeUnmount(() => {
                   </span>
                 </div>
 
-                <!-- Line 3: Column Description / Comment with Full Tooltip -->
+                <!-- Line 3: Column Description / Comment -->
                 <div
                   v-if="headerDisplay.showComment && columnByFieldKey.get(column.field)!.comment"
                   class="dw-th-line-comment"
@@ -1774,7 +2123,7 @@ onBeforeUnmount(() => {
               <span v-else>{{ column.title }}</span>
             </template>
 
-            <!-- Grid Data Cell: Dirty Semantic State, Inline Edit, FK Drill-Down, Context Menu -->
+            <!-- Grid Data Cell: Reactive In-Place Direct Edit, Bool Select, NULL Quick Btn, FK Drill-Down -->
             <template #cell="{ row, column }">
               <div
                 v-if="rowsState[row.__rowIndex] && columnByFieldKey.get(column.field)"
@@ -1787,10 +2136,13 @@ onBeforeUnmount(() => {
                   'is-active-cell':
                     selectedRowKey === row.__rowKey &&
                     selectedColumnName === columnByFieldKey.get(column.field)!.name,
+                  'is-editing':
+                    editingCell?.rowKey === row.__rowKey &&
+                    editingCell?.columnName === columnByFieldKey.get(column.field)!.name,
                 }"
                 :title="props.readOnly ? undefined : dt('双击编辑单元格')"
-                @click="selectCell(row.__rowKey, columnByFieldKey.get(column.field)!.name)"
-                @dblclick="
+                @click="selectCell(row.__rowKey, columnByFieldKey.get(column.field)!.name, true)"
+                @dblclick.stop="
                   startInlineCellEdit(
                     rowsState[row.__rowIndex]!,
                     columnByFieldKey.get(column.field)!.name,
@@ -1804,46 +2156,122 @@ onBeforeUnmount(() => {
                   )
                 "
               >
-                <input
+                <!-- Smooth In-Place Editor -->
+                <div
                   v-if="
                     editingCell &&
                     editingCell.rowKey === row.__rowKey &&
                     editingCell.columnName === columnByFieldKey.get(column.field)!.name
                   "
-                  v-model="editingCell.draft"
-                  type="text"
-                  class="dw-cell-inline-input"
-                  autofocus
-                  @keydown.enter.prevent="commitInlineCellEdit"
-                  @keydown.esc.prevent="cancelInlineCellEdit"
-                  @blur="commitInlineCellEdit"
+                  class="dw-inline-edit-wrap"
+                  @mousedown.stop
                   @click.stop
-                />
+                  @dblclick.stop
+                >
+                  <!-- Boolean Column Intuitive Dropdown (true / false / NULL) -->
+                  <select
+                    v-if="editingCell.isBoolean"
+                    ref="inlineInputEl"
+                    v-inline-focus
+                    v-model="editingCell.boolSelect"
+                    class="dw-cell-inline-select dw-mono"
+                    :aria-label="dt('选择布尔值或NULL')"
+                    data-testid="inline-cell-bool-select"
+                    @keydown.enter.prevent.stop="commitInlineCellEditSync(true)"
+                    @keydown.esc.prevent.stop="cancelInlineCellEdit"
+                    @keydown.tab.prevent.stop="handleInlineEditTab($event.shiftKey)"
+                    @keydown.stop
+                    @blur="commitInlineCellEditSync(false)"
+                  >
+                    <option value="true">true</option>
+                    <option value="false">false</option>
+                    <option value="__NULL__">NULL</option>
+                  </select>
 
+                  <!-- Regular Column Input + Compact NULL Clear Button -->
+                  <template v-else>
+                    <input
+                      ref="inlineInputEl"
+                      v-inline-focus
+                      v-model="editingCell.draft"
+                      type="text"
+                      class="dw-cell-inline-input"
+                      :placeholder="editingCell.isNull ? 'NULL' : ''"
+                      :aria-label="columnByFieldKey.get(column.field)!.name"
+                      data-testid="inline-cell-input"
+                      @input="editingCell.isNull = false"
+                      @keydown.enter.prevent.stop="commitInlineCellEditSync(true)"
+                      @keydown.esc.prevent.stop="cancelInlineCellEdit"
+                      @keydown.tab.prevent.stop="handleInlineEditTab($event.shiftKey)"
+                      @keydown.stop
+                      @blur="commitInlineCellEditSync(false)"
+                    />
+                    <button
+                      type="button"
+                      class="dw-inline-null-btn dw-mono"
+                      :class="{ 'is-active': editingCell.isNull }"
+                      :title="dt('设为 NULL')"
+                      :aria-label="dt('设为 NULL')"
+                      data-testid="btn-inline-cell-null"
+                      @mousedown.prevent.stop="commitInlineCellNull"
+                    >
+                      NULL
+                    </button>
+                  </template>
+                </div>
+
+                <!-- Standard Cell Display (Reads directly from reactive rowsState!) -->
                 <template v-else>
                   <div class="dw-cell-val">
                     <span
-                      v-if="row[column.field] === null || row[column.field] === undefined"
+                      v-if="
+                        rowsState[row.__rowIndex]!.currentValues[
+                          columnByFieldKey.get(column.field)!.name
+                        ] === null ||
+                        rowsState[row.__rowIndex]!.currentValues[
+                          columnByFieldKey.get(column.field)!.name
+                        ] === undefined
+                      "
                       class="db-null-badge dw-mono"
                     >
                       NULL
                     </span>
                     <span
                       v-else-if="
-                        typeof row[column.field] === 'number' ||
-                        typeof row[column.field] === 'boolean'
+                        typeof rowsState[row.__rowIndex]!.currentValues[
+                          columnByFieldKey.get(column.field)!.name
+                        ] === 'number' ||
+                        typeof rowsState[row.__rowIndex]!.currentValues[
+                          columnByFieldKey.get(column.field)!.name
+                        ] === 'boolean'
                       "
                       class="dw-mono dw-tabular"
                     >
-                      {{ String(row[column.field]) }}
+                      {{
+                        String(
+                          rowsState[row.__rowIndex]!.currentValues[
+                            columnByFieldKey.get(column.field)!.name
+                          ],
+                        )
+                      }}
                     </span>
                     <span v-else class="db-cell-text">
-                      {{ row[column.field] }}
+                      {{
+                        rowsState[row.__rowIndex]!.currentValues[
+                          columnByFieldKey.get(column.field)!.name
+                        ]
+                      }}
                     </span>
                   </div>
 
                   <span
-                    v-if="isCellLikelyTruncated(row[column.field] as DesktopDbCellValue)"
+                    v-if="
+                      isCellLikelyTruncated(
+                        rowsState[row.__rowIndex]!.currentValues[
+                          columnByFieldKey.get(column.field)!.name
+                        ] ?? null,
+                      )
+                    "
                     class="db-tag"
                     data-tone="warning"
                   >
@@ -1855,8 +2283,12 @@ onBeforeUnmount(() => {
                     v-if="
                       columnByFieldKey.get(column.field)!.isForeignKey &&
                       columnByFieldKey.get(column.field)!.fkTargetTable &&
-                      row[column.field] !== null &&
-                      row[column.field] !== undefined
+                      rowsState[row.__rowIndex]!.currentValues[
+                        columnByFieldKey.get(column.field)!.name
+                      ] !== null &&
+                      rowsState[row.__rowIndex]!.currentValues[
+                        columnByFieldKey.get(column.field)!.name
+                      ] !== undefined
                     "
                     type="button"
                     class="dw-fk-jump-btn"
@@ -1866,7 +2298,9 @@ onBeforeUnmount(() => {
                     @click.stop="
                       handleForeignKeyDrilldown(
                         columnByFieldKey.get(column.field)!,
-                        row[column.field] as DesktopDbCellValue,
+                        rowsState[row.__rowIndex]!.currentValues[
+                          columnByFieldKey.get(column.field)!.name
+                        ] ?? null,
                       )
                     "
                   >
@@ -2009,7 +2443,37 @@ onBeforeUnmount(() => {
 
                 <p v-if="col.comment" class="dw-form-comment">{{ col.comment }}</p>
 
+                <select
+                  v-if="isBooleanColumnType(col.dataType)"
+                  class="db-compact-select dw-mono"
+                  :disabled="props.readOnly || formCurrentRow.isDeleted"
+                  :aria-label="col.name"
+                  :value="
+                    formCurrentRow.currentValues[col.name] === null ||
+                    formCurrentRow.currentValues[col.name] === undefined
+                      ? '__NULL__'
+                      : formCurrentRow.currentValues[col.name] === true ||
+                          String(formCurrentRow.currentValues[col.name]).toLowerCase() === 'true'
+                        ? 'true'
+                        : 'false'
+                  "
+                  @change="
+                    applyCellValueByKey(
+                      formCurrentRow.rowKey,
+                      col.name,
+                      ($event.target as HTMLSelectElement).value === '__NULL__'
+                        ? null
+                        : ($event.target as HTMLSelectElement).value === 'true',
+                    )
+                  "
+                >
+                  <option value="true">true</option>
+                  <option value="false">false</option>
+                  <option value="__NULL__">NULL</option>
+                </select>
+
                 <input
+                  v-else
                   type="text"
                   class="db-compact-input dw-mono"
                   :value="
@@ -2057,7 +2521,175 @@ onBeforeUnmount(() => {
         @notify="(m, k) => emit('notify', m, k)"
       />
 
-      <!-- 5. Data Analysis Slide-Over Drawer -->
+      <!-- 5. Independent Right Slide-Over Drawer: Columns, Rich Header & Direct Column Sort -->
+      <aside
+        v-if="columnsDrawerOpen"
+        class="dw-drawer"
+        :aria-label="dt('列与排序')"
+        data-testid="columns-sort-drawer"
+        @click.stop
+      >
+        <div class="dw-drawer-header">
+          <div class="dw-toolbar-group">
+            <Columns3 :size="16" />
+            <h3 class="dw-drawer-title">{{ dt("列与排序") }}</h3>
+            <span class="db-count-pill">
+              {{ visibleColumns.length }}/{{ columnsMeta.length }}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            class="db-icon-btn"
+            :aria-label="dt('关闭列与排序抽屉')"
+            @click="columnsDrawerOpen = false"
+          >
+            <X :size="14" />
+          </button>
+        </div>
+
+        <div class="dw-drawer-scroll">
+          <!-- 3-Line Rich Header Independent Toggles -->
+          <div class="dw-col-config-section">
+            <span class="dw-section-caption">{{ dt("表头信息行显示") }}</span>
+            <label class="dw-check-line">
+              <input
+                v-model="headerDisplay.showFieldName"
+                type="checkbox"
+                class="square-switch-input"
+                @change="handleHeaderDisplayToggle"
+              />
+              <span>{{ dt("字段名（含主键/外键标识）") }}</span>
+            </label>
+            <label class="dw-check-line">
+              <input
+                v-model="headerDisplay.showDataType"
+                type="checkbox"
+                class="square-switch-input"
+                @change="handleHeaderDisplayToggle"
+              />
+              <span>{{ dt("字段类型（含语义类型图标）") }}</span>
+            </label>
+            <label class="dw-check-line">
+              <input
+                v-model="headerDisplay.showComment"
+                type="checkbox"
+                class="square-switch-input"
+                @change="handleHeaderDisplayToggle"
+              />
+              <span>{{ dt("字段说明 / 注释") }}</span>
+            </label>
+          </div>
+
+          <!-- Visibility, Drag Reorder & Direct ASC/DESC Sort Toggles -->
+          <div class="dw-col-config-section" style="flex: 1; min-height: 0">
+            <div class="dw-filter-group-head">
+              <span class="dw-section-caption">{{ dt("字段显隐与拖拽排序") }}</span>
+              <div class="table-row-actions">
+                <button
+                  v-if="activeSortCount > 0"
+                  type="button"
+                  class="table-row-action"
+                  @click="handleClearAllSorts"
+                >
+                  {{ dt("清除排序") }}
+                </button>
+                <button type="button" class="table-row-action" @click="showAllColumns">
+                  {{ dt("全选显示") }}
+                </button>
+                <button type="button" class="table-row-action" @click="resetDefaultColumnOrder">
+                  {{ dt("恢复默认列序") }}
+                </button>
+              </div>
+            </div>
+
+            <div class="dw-col-order-list is-drawer-list">
+              <div
+                v-for="col in orderedAllColumns"
+                :key="col.name"
+                class="dw-col-order-row"
+                :class="{ 'is-drag-over': dragOverColName === col.name }"
+                draggable="true"
+                :title="dt('拖拽调整列顺序（自动持久化至本地表配置）')"
+                data-testid="drawer-column-row"
+                @dragstart="handleColDragStart(col.name)"
+                @dragover.prevent="handleColDragOver(col.name)"
+                @drop.prevent="handleColDrop(col.name)"
+                @dragend="handleColDragEnd"
+              >
+                <label class="dw-check-line" style="min-width: 0; flex: 1">
+                  <GripVertical :size="14" class="db-muted-icon" />
+                  <input
+                    type="checkbox"
+                    class="square-switch-input"
+                    :checked="isColumnVisible(col.name)"
+                    @change="
+                      toggleColumnVisibility(col.name, ($event.target as HTMLInputElement).checked)
+                    "
+                  />
+                  <span class="dw-th-col-text dw-mono" :title="col.comment || col.name">
+                    {{ col.name }}
+                  </span>
+                </label>
+
+                <div class="dw-drawer-col-right">
+                  <span class="dw-type-symbol" :title="col.dataType">
+                    {{ resolveSemanticTypeBadge(col.dataType).symbol }}
+                  </span>
+
+                  <span
+                    v-if="
+                      getColSort(col.name).priority !== null && getColSort(col.name).totalActive > 1
+                    "
+                    class="dw-sort-priority-badge dw-tabular"
+                  >
+                    {{ getColSort(col.name).priority }}
+                  </span>
+
+                  <button
+                    type="button"
+                    class="dw-drawer-sort-btn"
+                    :class="{ 'is-active': getColSort(col.name).direction === 'asc' }"
+                    :aria-label="dt('升序排列')"
+                    :title="dt('升序排列')"
+                    data-testid="btn-drawer-sort-asc"
+                    @click.stop="handleDrawerSortToggle(col.name, 'asc')"
+                  >
+                    <ArrowUp :size="14" />
+                  </button>
+
+                  <button
+                    type="button"
+                    class="dw-drawer-sort-btn"
+                    :class="{ 'is-active': getColSort(col.name).direction === 'desc' }"
+                    :aria-label="dt('降序排列')"
+                    :title="dt('降序排列')"
+                    data-testid="btn-drawer-sort-desc"
+                    @click.stop="handleDrawerSortToggle(col.name, 'desc')"
+                  >
+                    <ArrowDown :size="14" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- MySQL Physical Column Order Save Button -->
+          <button
+            v-if="props.engine === 'mysql'"
+            type="button"
+            class="button db-toolbar-btn primary"
+            :disabled="props.readOnly || mysqlReorderBusy"
+            data-testid="btn-mysql-physical-reorder"
+            @click="openMysqlPhysicalReorderPreview"
+          >
+            <Database :size="14" />
+            <span>{{ dt("将字段顺序保存至数据库表结构") }}</span>
+          </button>
+        </div>
+      </aside>
+
+      <!-- 6. Data Analysis Slide-Over Drawer -->
       <DataAnalysisDrawer
         :open="analysisDrawerOpen"
         :data-api="props.dataApi"
@@ -2073,7 +2705,7 @@ onBeforeUnmount(() => {
       />
     </div>
 
-    <!-- 6. Bottom Navicat 18 CRUD Bar, Pagination, Limit Popover & Grid/Form Switcher -->
+    <!-- 7. Bottom Navicat 18 CRUD Bar, Pagination, Estimated/Exact Count & Grid/Form Switcher -->
     <footer class="dw-bottom-bar dw-tabular">
       <div class="dw-bottom-left">
         <button
@@ -2139,11 +2771,11 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="dw-crud-btn"
-          :disabled="loadingRows"
+          :disabled="mutateBusy"
           :aria-label="dt('刷新数据')"
           :title="dt('刷新数据')"
           data-testid="btn-crud-refresh"
-          @click="fetchTableRows"
+          @click="fetchTableRows('refresh')"
         >
           <RefreshCw :size="14" :class="{ 'db-spin': loadingRows }" />
         </button>
@@ -2156,12 +2788,12 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="dw-bottom-right">
-        <!-- Pagination Navigation -->
+        <!-- Pagination Navigation (Cancels in-flight request immediately on click!) -->
         <template v-if="limitConfig.limitEnabled">
           <button
             type="button"
             class="db-icon-btn"
-            :disabled="currentPage <= 1 || loadingRows"
+            :disabled="currentPage <= 1"
             :aria-label="dt('第一页')"
             @click="goToPage(1)"
           >
@@ -2170,7 +2802,7 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="db-icon-btn"
-            :disabled="currentPage <= 1 || loadingRows"
+            :disabled="currentPage <= 1"
             :aria-label="dt('上一页')"
             @click="goToPage(currentPage - 1)"
           >
@@ -2188,13 +2820,15 @@ onBeforeUnmount(() => {
               :aria-label="dt('第')"
               @change="goToPage(Number(($event.target as HTMLInputElement).value))"
             />
-            <span>{{ dt("页") }} / {{ totalPages }}</span>
+            <span
+              >{{ dt("页") }} / {{ totalPages }}{{ !totalIsExact && hasMoreRows ? "+" : "" }}</span
+            >
           </span>
 
           <button
             type="button"
             class="db-icon-btn"
-            :disabled="currentPage >= totalPages || loadingRows"
+            :disabled="currentPage >= totalPages && !hasMoreRows"
             :aria-label="dt('下一页')"
             @click="goToPage(currentPage + 1)"
           >
@@ -2203,7 +2837,7 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="db-icon-btn"
-            :disabled="currentPage >= totalPages || loadingRows"
+            :disabled="currentPage >= totalPages"
             :aria-label="dt('最后一页')"
             @click="goToPage(totalPages)"
           >
@@ -2211,9 +2845,9 @@ onBeforeUnmount(() => {
           </button>
         </template>
 
-        <!-- Exact / Estimated Total Row Count + On-Demand Exact Count Button -->
-        <span class="db-stat-chip">
-          {{ totalIsExact ? dt("总计") : dt("估算约") }} {{ totalRows }} {{ dt("条记录") }} ·
+        <!-- Estimated (`约 N 行`) / Exact Total Row Count + On-Demand Spinning `精确计数` Button -->
+        <span class="db-stat-chip" data-testid="table-row-count-chip">
+          {{ totalIsExact ? dt("共") : dt("约") }} {{ totalRows }} {{ dt("行") }} ·
           {{ durationMs }} ms
         </span>
 
@@ -2222,13 +2856,15 @@ onBeforeUnmount(() => {
           type="button"
           class="button db-toolbar-btn"
           :disabled="countingExact"
+          :title="dt('计算精确总行数')"
           data-testid="btn-count-exact-total"
           @click="handleCountExactTotal"
         >
-          <span>{{ countingExact ? dt("正在计算精确总行数…") : dt("计算精确总行数") }}</span>
+          <Loader2 v-if="countingExact" :size="14" class="db-spin" />
+          <span>{{ countingExact ? dt("统计中…") : dt("精确计数") }}</span>
         </button>
 
-        <!-- Row Limit / Max Data Cap ⚙ Configuration Popover -->
+        <!-- Row Limit / Max Data Cap Configuration Popover -->
         <div class="dw-popover-anchor">
           <button
             type="button"
@@ -2236,7 +2872,10 @@ onBeforeUnmount(() => {
             :class="{ 'is-active': limitPopoverOpen }"
             :title="dt('限制记录 / 最多数据量')"
             data-testid="btn-limit-settings"
-            @click.stop="limitPopoverOpen = !limitPopoverOpen"
+            @click.stop="
+              moreMenuOpen = false;
+              limitPopoverOpen = !limitPopoverOpen;
+            "
           >
             <Settings :size="14" />
             <span>
@@ -2331,7 +2970,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <!-- Grid View ↔ Form View One-Click Switcher -->
+        <!-- Grid View <-> Form View One-Click Switcher -->
         <div
           class="db-segmented"
           role="group"
@@ -2471,7 +3110,7 @@ onBeforeUnmount(() => {
       </div>
     </FormModal>
 
-    <!-- Modal 2: MySQL Physical Column Order Reorder Preview (`ALTER TABLE ... MODIFY COLUMN ... FIRST/AFTER`) -->
+    <!-- Modal 2: MySQL Physical Column Order Reorder Preview -->
     <FormModal
       :open="mysqlReorderModalOpen"
       :busy="mysqlReorderBusy"

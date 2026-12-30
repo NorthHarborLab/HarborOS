@@ -1,8 +1,16 @@
 <script setup lang="ts">
 import { t } from "../locale";
 import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
-import { Copy, FileCode2, FileSpreadsheet, KeyRound, RefreshCw } from "lucide-vue-next";
-import { computed, nextTick, onMounted, ref } from "vue";
+import {
+  AlertTriangle,
+  Copy,
+  FileCode2,
+  FileSpreadsheet,
+  KeyRound,
+  Loader2,
+  RefreshCw,
+} from "lucide-vue-next";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { DbStudioApi } from "../api";
 import {
   buildTableIndexColumns,
@@ -27,13 +35,21 @@ const emit = defineEmits<{
   "open-select-sql": [columnNames: string[]];
   "open-ddl-in-sql": [ddl: string];
   "query-by-column": [columnName: string];
+  "loading-change": [busy: boolean];
   notify: [message: string, kind?: "success" | "error"];
 }>();
 
 type SectionMode = "columns" | "indexes" | "ddl";
 const activeSection = ref<SectionMode>("columns");
 const loading = ref(false);
+const loadError = ref<string | null>(null);
 const description = ref<DesktopDbTableDescription | null>(null);
+
+watch(loading, (busy) => emit("loading-change", busy), { immediate: true });
+
+onBeforeUnmount(() => {
+  emit("loading-change", false);
+});
 
 const primaryKeyColumns = computed(() =>
   (description.value?.columns ?? []).filter((c) => c.isPrimaryKey).map((c) => c.name),
@@ -103,6 +119,7 @@ const [IndexesGrid, indexesGridApi] = useVbenVxeGrid<TableIndexRow>({
 async function loadStructure(): Promise<void> {
   if (loading.value) return;
   loading.value = true;
+  loadError.value = null;
   try {
     const result = await props.api.describeTable({
       ...props.tab.target,
@@ -114,14 +131,12 @@ async function loadStructure(): Promise<void> {
     if (columnsGridApi.isMounted) await columnsGridApi.reload();
     if (indexesGridApi.isMounted) await indexesGridApi.reload();
   } catch (error) {
-    emit(
-      "notify",
-      extractErrorMessage(
-        error,
-        t(`读取表 ${props.tab.table} 结构失败`, `Could not read structure of ${props.tab.table}`),
-      ),
-      "error",
+    const msg = extractErrorMessage(
+      error,
+      t(`读取表 ${props.tab.table} 结构失败`, `Could not read structure of ${props.tab.table}`),
     );
+    loadError.value = msg;
+    emit("notify", msg, "error");
   } finally {
     loading.value = false;
   }
@@ -190,7 +205,7 @@ async function copyText(text: string, label: string): Promise<void> {
         </div>
 
         <span v-if="primaryKeyColumns.length > 0" class="db-pill" data-tone="info">
-          <KeyRound :size="12" />
+          <KeyRound :size="14" />
           <span class="db-mono">PK: {{ primaryKeyColumns.join(", ") }}</span>
         </span>
       </div>
@@ -235,92 +250,117 @@ async function copyText(text: string, label: string): Promise<void> {
       </div>
     </div>
 
-    <div v-show="activeSection === 'columns'" class="db-browse-grid-host">
-      <ColumnsGrid>
-        <template #name="{ row }">
-          <strong class="db-mono">{{ row.name }}</strong>
-        </template>
-        <template #dataType="{ row }">
-          <code class="db-mono">{{ row.dataType }}</code>
-        </template>
-        <template #pk="{ row }">
-          <span v-if="row.isPrimaryKey" class="db-pill" data-tone="info">{{ t("主键") }}</span>
-          <span v-else class="db-muted-text">—</span>
-        </template>
-        <template #nullable="{ row }">
-          <span class="db-pill" :data-tone="row.nullable ? 'neutral' : 'warning'">
-            {{ row.nullable ? "YES" : "NOT NULL" }}
-          </span>
-        </template>
-        <template #defaultValue="{ row }">
-          <code v-if="row.defaultValue !== null" class="db-mono">{{ row.defaultValue }}</code>
-          <span v-else class="db-null-badge db-mono">NULL</span>
-        </template>
-        <template #actions="{ row }">
-          <div class="table-row-actions">
-            <button
-              type="button"
-              class="table-row-action"
-              @click="copyText(row.name, t(`列名 ${row.name}`, `column ${row.name}`))"
-            >
-              {{ t("复制列名") }}
-            </button>
-            <button
-              type="button"
-              class="table-row-action"
-              :disabled="!canQuery"
-              @click="emit('query-by-column', row.name)"
-            >
-              {{ t("按列查询") }}
-            </button>
-          </div>
-        </template>
-      </ColumnsGrid>
-    </div>
+    <div class="ns-designer-body">
+      <div
+        v-if="loading"
+        class="ns-loading-overlay"
+        role="status"
+        aria-busy="true"
+        aria-live="polite"
+      >
+        <Loader2 :size="16" class="db-spin" />
+        <span>{{ t("正在加载表结构…") }}</span>
+      </div>
 
-    <div v-show="activeSection === 'indexes'" class="db-browse-grid-host">
-      <IndexesGrid>
-        <template #name="{ row }">
-          <strong class="db-mono">{{ row.name }}</strong>
-        </template>
-        <template #unique="{ row }">
-          <span class="db-pill" :data-tone="row.unique ? 'success' : 'neutral'">
-            {{ row.unique ? "UNIQUE" : t("普通索引") }}
-          </span>
-        </template>
-        <template #columnsText="{ row }">
-          <code class="db-mono">{{ row.columnsText }}</code>
-        </template>
-      </IndexesGrid>
-    </div>
-
-    <div v-if="activeSection === 'ddl'" class="db-ddl-box">
-      <div class="db-ddl-toolbar">
-        <span class="db-muted-text">{{ t("源库逆向或元数据提取的建表/视图定义") }}</span>
-        <div class="db-export-group">
-          <button
-            type="button"
-            class="button db-toolbar-btn"
-            :disabled="!description?.ddl"
-            @click="description?.ddl && copyText(description.ddl, t('DDL 语句'))"
-          >
-            <Copy :size="14" />
-            <span>{{ t("复制 DDL") }}</span>
-          </button>
-          <button
-            type="button"
-            class="button db-toolbar-btn"
-            :disabled="!description?.ddl || !canQuery"
-            @click="description?.ddl && emit('open-ddl-in-sql', description.ddl)"
-          >
-            <FileCode2 :size="14" />
-            <span>{{ t("在 SQL 标签打开") }}</span>
+      <div v-else-if="loadError" class="ns-error-overlay" role="alert">
+        <div class="ns-error-card">
+          <AlertTriangle :size="16" class="ns-error-icon" />
+          <strong>{{ t("加载表设计器失败") }}</strong>
+          <p>{{ loadError }}</p>
+          <button type="button" class="button primary" @click="loadStructure">
+            <RefreshCw :size="14" />
+            <span>{{ t("重试") }}</span>
           </button>
         </div>
       </div>
-      <pre class="db-ddl-pre db-mono">{{
-        description?.ddl || t("（当前对象未提供 DDL 文本）")
-      }}</pre>
+
+      <div v-show="!loadError && activeSection === 'columns'" class="db-browse-grid-host">
+        <ColumnsGrid>
+          <template #name="{ row }">
+            <strong class="db-mono">{{ row.name }}</strong>
+          </template>
+          <template #dataType="{ row }">
+            <code class="db-mono">{{ row.dataType }}</code>
+          </template>
+          <template #pk="{ row }">
+            <span v-if="row.isPrimaryKey" class="db-pill" data-tone="info">{{ t("主键") }}</span>
+            <span v-else class="db-muted-text">—</span>
+          </template>
+          <template #nullable="{ row }">
+            <span class="db-pill" :data-tone="row.nullable ? 'neutral' : 'warning'">
+              {{ row.nullable ? "YES" : "NOT NULL" }}
+            </span>
+          </template>
+          <template #defaultValue="{ row }">
+            <code v-if="row.defaultValue !== null" class="db-mono">{{ row.defaultValue }}</code>
+            <span v-else class="db-null-badge db-mono">NULL</span>
+          </template>
+          <template #actions="{ row }">
+            <div class="table-row-actions">
+              <button
+                type="button"
+                class="table-row-action"
+                @click="copyText(row.name, t(`列名 ${row.name}`, `column ${row.name}`))"
+              >
+                {{ t("复制列名") }}
+              </button>
+              <button
+                type="button"
+                class="table-row-action"
+                :disabled="!canQuery"
+                @click="emit('query-by-column', row.name)"
+              >
+                {{ t("按列查询") }}
+              </button>
+            </div>
+          </template>
+        </ColumnsGrid>
+      </div>
+
+      <div v-show="!loadError && activeSection === 'indexes'" class="db-browse-grid-host">
+        <IndexesGrid>
+          <template #name="{ row }">
+            <strong class="db-mono">{{ row.name }}</strong>
+          </template>
+          <template #unique="{ row }">
+            <span class="db-pill" :data-tone="row.unique ? 'success' : 'neutral'">
+              {{ row.unique ? "UNIQUE" : t("普通索引") }}
+            </span>
+          </template>
+          <template #columnsText="{ row }">
+            <code class="db-mono">{{ row.columnsText }}</code>
+          </template>
+        </IndexesGrid>
+      </div>
+
+      <div v-if="!loadError && activeSection === 'ddl'" class="db-ddl-box">
+        <div class="db-ddl-toolbar">
+          <span class="db-muted-text">{{ t("源库逆向或元数据提取的建表/视图定义") }}</span>
+          <div class="db-export-group">
+            <button
+              type="button"
+              class="button db-toolbar-btn"
+              :disabled="!description?.ddl"
+              @click="description?.ddl && copyText(description.ddl, t('DDL 语句'))"
+            >
+              <Copy :size="14" />
+              <span>{{ t("复制 DDL") }}</span>
+            </button>
+            <button
+              type="button"
+              class="button db-toolbar-btn"
+              :disabled="!description?.ddl || !canQuery"
+              @click="description?.ddl && emit('open-ddl-in-sql', description.ddl)"
+            >
+              <FileCode2 :size="14" />
+              <span>{{ t("在 SQL 标签打开") }}</span>
+            </button>
+          </div>
+        </div>
+        <pre class="db-ddl-pre db-mono">{{
+          description?.ddl || t("（当前对象未提供 DDL 文本）")
+        }}</pre>
+      </div>
     </div>
   </section>
 </template>

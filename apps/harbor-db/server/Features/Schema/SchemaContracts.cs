@@ -760,6 +760,45 @@ internal sealed record TableDesignAst(
 }
 
 /// <summary>
+/// 请求指定数据库与模式下的轻量级智能补全表与视图列元数据
+/// </summary>
+/// <param name="ConnectionId">已保存连接标识</param>
+/// <param name="SqliteFilePath">SQLite 文件授权令牌</param>
+/// <param name="Database">可选目标数据库名称</param>
+/// <param name="Schema">可选目标模式名称</param>
+internal sealed record AutocompleteColumnsRequest(
+    string? ConnectionId = null,
+    string? SqliteFilePath = null,
+    string? Database = null,
+    string? Schema = null);
+
+/// <summary>
+/// 表示智能补全目录中的单列轻量级元数据条目
+/// </summary>
+/// <param name="Table">所属表名或视图名, 原样保留大小写</param>
+/// <param name="Column">列名, 原样保留大小写</param>
+/// <param name="DataType">数据库声明类型</param>
+/// <param name="Comment">可选字段注释说明</param>
+/// <param name="IsPrimaryKey">是否属于主键列</param>
+internal sealed record AutocompleteColumnItem(
+    string Table,
+    string Column,
+    string DataType,
+    string? Comment,
+    bool IsPrimaryKey);
+
+/// <summary>
+/// 返回单次极速目录查询提取的当前模式全量智能补全列集合
+/// </summary>
+/// <param name="Database">生效数据库名称</param>
+/// <param name="Schema">生效模式名称</param>
+/// <param name="Columns">表与视图的轻量列元数据数组</param>
+internal sealed record AutocompleteColumnsResponse(
+    string? Database,
+    string? Schema,
+    AutocompleteColumnItem[] Columns);
+
+/// <summary>
 /// 请求提取指定库或模式下全量表节点与外键关系的逆向 ER 图数据
 /// </summary>
 /// <param name="ConnectionId">连接标识</param>
@@ -1817,6 +1856,10 @@ internal sealed record StructureSyncDeployResponse(
 [JsonSerializable(typeof(CatalogObjectsRequest))]
 [JsonSerializable(typeof(CatalogRichObjectItem))]
 [JsonSerializable(typeof(CatalogObjectsResponse))]
+[JsonSerializable(typeof(AutocompleteColumnsRequest))]
+[JsonSerializable(typeof(AutocompleteColumnItem))]
+[JsonSerializable(typeof(AutocompleteColumnItem[]))]
+[JsonSerializable(typeof(AutocompleteColumnsResponse))]
 [JsonSerializable(typeof(TableSubfeaturesRequest))]
 [JsonSerializable(typeof(TableColumnDesign))]
 [JsonSerializable(typeof(TableIndexColumnDesign))]

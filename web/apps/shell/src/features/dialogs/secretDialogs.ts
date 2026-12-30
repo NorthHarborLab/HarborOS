@@ -2,6 +2,8 @@ import { shallowRef } from "vue";
 import type { DesktopPickedSecret, DesktopSecretPickerOptions } from "@desktop/contracts";
 import { request } from "../auth/api";
 
+export type SecretScope = "service" | "personal";
+
 export interface SecretSummaryRow {
   id: string;
   secretKey: string;
@@ -10,6 +12,7 @@ export interface SecretSummaryRow {
   description: string;
   allowedAppIds: string[];
   updatedAtMs: number;
+  scope?: SecretScope;
 }
 
 export interface SecretDialogSession {
@@ -24,8 +27,17 @@ export interface SecretDialogSession {
     category: string;
     description: string;
     plaintext: string;
+    scope?: SecretScope;
   }): Promise<void>;
   cancel(): void;
+}
+
+function formatPickedSecretKey(secretKey: string, scope?: SecretScope): string {
+  const clean = secretKey.trim();
+  if (scope === "personal") {
+    return clean.startsWith("personal:") ? clean : `personal:${clean}`;
+  }
+  return clean;
 }
 
 export function createSecretDialogs() {
@@ -56,15 +68,21 @@ export function createSecretDialogs() {
           cancel,
           async list() {
             check();
-            const res = await request<{ items: SecretSummaryRow[] }>("/api/system/secrets", {
-              method: "GET",
-              signal: sessionSignal,
-            });
-            return res.items ?? [];
+            const res = await request<{ items: SecretSummaryRow[] }>(
+              "/api/system/secrets?scope=all",
+              {
+                method: "GET",
+                signal: sessionSignal,
+              },
+            );
+            return (res.items ?? []).map((item) => ({
+              ...item,
+              scope: item.scope === "personal" ? "personal" : "service",
+            }));
           },
           async selectExisting(row) {
             check();
-            if (!row.allowedAppIds.includes(appId)) {
+            if (!row.allowedAppIds.includes(appId) && !row.allowedAppIds.includes("*")) {
               await request(`/api/system/secrets/${encodeURIComponent(row.id)}/grant-app`, {
                 method: "POST",
                 signal: sessionSignal,
@@ -72,10 +90,15 @@ export function createSecretDialogs() {
               });
             }
             check();
-            finish({ secretKey: row.secretKey, name: row.name, category: row.category });
+            finish({
+              secretKey: formatPickedSecretKey(row.secretKey, row.scope),
+              name: row.name,
+              category: row.category,
+            });
           },
           async createAndGrant(input) {
             check();
+            const targetScope: SecretScope = input.scope === "personal" ? "personal" : "service";
             const created = await request<SecretSummaryRow>("/api/system/secrets", {
               method: "POST",
               signal: sessionSignal,
@@ -86,11 +109,14 @@ export function createSecretDialogs() {
                 description: input.description.trim(),
                 plaintext: input.plaintext,
                 allowedAppIds: [appId],
+                ...(targetScope === "personal" ? { scope: "personal" } : {}),
               }),
             });
             check();
+            const effectiveScope: SecretScope =
+              created.scope === "personal" || targetScope === "personal" ? "personal" : "service";
             finish({
-              secretKey: created.secretKey,
+              secretKey: formatPickedSecretKey(created.secretKey, effectiveScope),
               name: created.name,
               category: created.category,
             });

@@ -2,6 +2,15 @@
 
 按[维护变更日志](https://keepachangelog.com/zh-CN/1.1.0/)的方式记录用户和维护者关心的变更。发版时将已交付内容移到对应版本和日期下，注明影响组件、兼容性及迁移要求。历史提交不在此追溯推定为正式版本。
 
+## 2026-12-29 Harbor DB 2.1.0
+
+- **[Harbor DB 2.1.0](apps/harbor-db/README.md) 体验、连接池性能与个人密钥借用升级**：
+  - **Harbor Code 分区工作台与文件夹树形资源管理器**：精简顶部上下文工具栏，新增左侧 44px 垂直图标活动栏（`资源管理器`、`查询与历史`、`同步与工具箱`、`已打开标签`，点击展开、再点平滑折叠）；资源管理器分组、模式、分类目录与表子特性统一采用 `Folder` / `FolderOpen` 文件夹层级与树引导线，展开树节点或打开表/设计器/执行 SQL 时分别在折叠箭头、工作区标签页图标及主内容区呈现旋转加载遮罩与显式错误重试反馈。
+  - **后端连接池与大表秒开优化**：新增 `RelationalConnectionPool` 连接池管理器（PostgreSQL `NpgsqlDataSource` 按连接指纹池化复用、MySQL 连接池化、瞬断自动清池重试及连接变更/进程退出自动释放），消除远程数据库重复 TCP/TLS/SCRAM 握手与点击连接时的冗余全库查询；打开表默认跳过阻塞式全表计数（`includeTotalCount: false` 秒开，支持按需 `精确计数` 与 `AbortController` 取消在途旧请求），新增单语句轻量补全列元数据接口 `POST /v2/catalog/autocomplete-columns`。
+  - **词条式筛选、三处直接排序、单元格直编 SQL 提交与 PG 大小写保护**：筛选栏升级为 Navicat 紧凑词条式（Token Pill）交互并附带实时 `WHERE` 预览；三行表头新增直接排序按钮（支持 `Shift` 多列叠加），与右侧 `列与排序` 抽屉及筛选栏双向实时同步；双击单元格（或 `Enter` / `F2`）原地顺滑聚焦直编，点击 `保存修改 (N)` 直接生成方言转义参数化 `INSERT / UPDATE / DELETE` SQL 提交；`sqlIntelliSense` 对含大写字母的 PostgreSQL / SQLite 标识符自动补全双引号，SQL 生成器与结果集列头 100% 保留原始大小写。
+  - **个人密钥借用打通与连接密码双模式录入**：修复内核 SDK `SecretVaultService`、`KernelSdkSocketHost.SecretAsync` 与 `SdkPlatformServices.ListSecretsAsync` 在显式在途用户上下文（Zero Ambient Authority）下对已授权 `personal:<key>` 个人密钥的枚举与读取支持；桌面 Shell `SecretPickerModal` / `secretDialogs.ts` 支持 `?scope=all` 筛选与新建个人密钥；Harbor DB 连接弹窗新增直接输入密码自动加密托管与 `GET /v2/secrets` / 系统密钥选择器双模式录入。
+- **向后兼容、零权限扩大与本地软件源上架**：`manifest.json` 能力集合保持原有 5 项权限与 `sqlite3` 依赖零扩大，私有库 `db-studio.db` 原位兼容既有档案；已签名并通过洁净室复核的 `harbor-db-2.1.0.hpkg`（`publisherKeyId: 3338d56a435b36c3`）已上架本机 `/var/lib/harbor-os/package-repo/` 并刷新 `index.json`（未自动安装，保留既有已安装版本与授权不变）。
+
 ## 2026-12-29 Harbor DB 2.0.0
 
 - **[Harbor DB 2.0.0](apps/harbor-db/README.md) 全栈数据库工作台升级**：
