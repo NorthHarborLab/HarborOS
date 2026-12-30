@@ -9,6 +9,9 @@
   <ItemGroup Condition="'$(HARBOR_OFFLINE_STAGE)' != ''">
     <Compile Include="../../scripts/verify/OfflineInstall.cs" Link="OfflineInstall.cs" />
   </ItemGroup>
+  <ItemGroup Condition="'$(HARBOR_MIND_TEST_STAGE)' != ''">
+    <Compile Include="../../scripts/verify/MindIntegration.cs" Link="MindIntegration.cs" />
+  </ItemGroup>
   <ItemGroup Condition="'$(HARBOR_PHOTO_TEST_STAGE)' != ''">
     <Compile Include="../../scripts/verify/PhotosIntegration.cs" Link="PhotosIntegration.cs" />
     <Compile Include="../../scripts/verify/PhotoBackupIntegration.cs" Link="PhotoBackupIntegration.cs" />

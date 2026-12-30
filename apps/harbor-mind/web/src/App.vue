@@ -8,7 +8,6 @@ import {
   copyTextToClipboard,
   createDesktopClient,
   createFallbackUuid,
-  isDesktopChoreographyPlan,
   useAppFeedback,
   useAppLoading,
   useHarborDesktop,
@@ -16,6 +15,25 @@ import {
 } from "@harbor/desktop-sdk";
 import {
   Activity,
+  Images,
+  PanelsTopLeft,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUpRight,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  MessageCircleMore,
+  Layers,
+  SquarePen,
+  Settings,
+  Star,
+  Circle,
+  ToggleLeft,
+  ToggleRight,
+  AudioLines,
+  CircleAlert,
+  LoaderCircle,
   Copy,
   FileAudio,
   LayoutPanelLeft,
@@ -23,7 +41,7 @@ import {
   MicOff,
   Plus,
   RefreshCw,
-  Send,
+  ArrowUp,
   SlidersHorizontal,
   Sparkles,
   Square,
@@ -32,14 +50,16 @@ import {
   VolumeX,
   X,
 } from "lucide-vue-next";
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
   blobToBase64,
   canUseLiveVoiceRecognition,
   createAcousticController,
   isSecureVoiceContext,
 } from "./acousticEngine";
-import CoronaOrbCanvas from "./components/CoronaOrbCanvas.vue";
+import ChatViewport from "./components/ChatViewport.vue";
+import VoiceRibbon from "./components/VoiceRibbon.vue";
+import { deliverCard, tools, resetChannels, turnFrames, updateChannel } from "./activity";
 import { t } from "./i18n";
 import {
   parseOverviewResponse,
@@ -63,7 +83,7 @@ import {
   type VoiceVisualState,
 } from "./types";
 
-type ActiveTab = "console" | "soma" | "memory" | "persona";
+type ActiveTab = "console" | "soma" | "memory" | "persona" | "settings";
 
 const fullClient = createDesktopClient();
 const desktop = useHarborDesktop({ client: fullClient });
@@ -72,17 +92,26 @@ const loading = useAppLoading({ delayMs: 100 });
 const acoustic = createAcousticController();
 
 const activeTab = ref<ActiveTab>("console");
+const navIcons = {
+  console: MessageCircleMore,
+  soma: Activity,
+  memory: Layers,
+  persona: SquarePen,
+  settings: Settings,
+};
+const connectionsOpen = ref(true);
+const playingTurn = ref("");
 const sidebarCollapsed = ref(false);
-const orbCompact = ref(false);
+const compactWave = ref(false);
 const voiceState = ref<VoiceVisualState>("idle");
 const micLevel = ref(0);
+const voiceLevel = ref(0);
 const isListening = ref(false);
 const isStreamingTurn = ref(false);
 const isDragOver = ref(false);
 
 const draftText = ref("");
 const attachedRefs = ref<MindReferenceChipDto[]>([]);
-const chatScrollRef = ref<HTMLElement | null>(null);
 const audioFileInputRef = ref<HTMLInputElement | null>(null);
 
 const persona = ref<MindPersonaProfileDto | null>(null);
@@ -116,53 +145,50 @@ let unsubInvalidate: (() => void) | null = null;
 let unsubWidgetVis: (() => void) | null = null;
 let unsubIntents: (() => void) | null = null;
 let widgetHidden = false;
-let drillCounter = 1;
+const channels = ref(resetChannels());
+const transmitting = ref(false);
+const lastDelta = ref("");
+let outputTimer: number | undefined;
+function stopTransmission() {
+  window.clearTimeout(outputTimer);
+  transmitting.value = false;
+  lastDelta.value = "";
+}
+const reading = computed(() => tools.some((key) => channels.value[key] === "running"));
+const received = computed(
+  () => !reading.value && tools.some((key) => ["success", "empty"].includes(channels.value[key])),
+);
+const outputState = computed(() =>
+  voiceState.value === "speaking" ? "speaking" : transmitting.value ? "writing" : voiceState.value,
+);
+const canInterrupt = computed(
+  () => isStreamingTurn.value || voiceState.value === "prelude" || voiceState.value === "speaking",
+);
+const currentReply = computed(() => playingTurn.value || turns.value[turns.value.length - 1]?.turnId);
 
 const secureVoiceReady = computed(() => isSecureVoiceContext() || canUseLiveVoiceRecognition());
 
 const navItems = computed<readonly AppNavItem[]>(() => [
-  {
-    id: "console",
-    label: t("navConsole"),
-    icon: "lucide:sparkles",
-    group: t("navGroup"),
-  },
-  {
-    id: "soma",
-    label: t("navSoma"),
-    icon: "lucide:activity",
-    badge: modulators.value.filter((m) => m.value >= m.breakdownThreshold).length || undefined,
-    group: t("navGroup"),
-  },
-  {
-    id: "memory",
-    label: t("navMemory"),
-    icon: "lucide:gem",
-    badge: memories.value.length || undefined,
-    group: t("navGroup"),
-  },
-  {
-    id: "persona",
-    label: t("navPersona"),
-    icon: "lucide:sliders-horizontal",
-    group: t("navGroup"),
-  },
+  { id: "console", label: t("navConsole") },
+  { id: "soma", label: t("navSoma") },
+  { id: "memory", label: t("navMemory") },
+  { id: "persona", label: t("navPersona") },
+  { id: "settings", label: t("settings") },
 ]);
 
-const vitalFluxPercent = computed(
-  () => modulators.value.find((m) => m.key === "VitalFlux")?.percent ?? 86,
-);
+const vitalFluxPercent = computed(() => modulators.value.find((m) => m.key === "VitalFlux")?.percent ?? 86);
 
 const syncResonancePercent = computed(
   () => modulators.value.find((m) => m.key === "SyncResonance")?.percent ?? 90,
 );
 
-const orbStatusLabel = computed(() => {
-  if (voiceState.value === "listening") return t("orbStatusListening");
-  if (voiceState.value === "thinking") return t("orbStatusThinking");
-  if (voiceState.value === "prelude") return t("orbStatusPrelude");
-  if (voiceState.value === "speaking") return t("orbStatusSpeaking");
-  return t("orbStatusIdle");
+const outputLabel = computed(() => {
+  if (voiceState.value === "speaking") return t("voiceStatusSpeaking");
+  if (transmitting.value) return t("transmitting");
+  if (voiceState.value === "listening") return t("voiceStatusListening");
+  if (voiceState.value === "thinking") return t("voiceStatusThinking");
+  if (voiceState.value === "prelude") return t("voiceStatusPrelude");
+  return t("voiceStatusIdle");
 });
 
 const filteredMemories = computed(() => {
@@ -197,11 +223,13 @@ async function loadOverview(silent = false, forceRefresh = false): Promise<void>
   const hour = new Date().getHours();
   const refreshParam = forceRefresh ? "&refresh=true" : "";
   const task = async () => {
-    const raw = await fullClient.appBackend.getJson<unknown>(
-      `/overview?localHour=${hour}${refreshParam}`,
-    );
-    applyOverview(parseOverviewResponse(raw));
-    await scrollChatToBottom();
+    const raw = await fullClient.appBackend.getJson<unknown>(`/overview?localHour=${hour}${refreshParam}`);
+    if (isStreamingTurn.value) return;
+    const next = parseOverviewResponse(raw);
+    if (next.activeConversation.conversationId !== activeConversation.value?.conversationId) {
+      channels.value = resetChannels();
+    }
+    applyOverview(next);
   };
   try {
     if (silent) {
@@ -213,14 +241,6 @@ async function loadOverview(silent = false, forceRefresh = false): Promise<void>
     if (!silent) {
       feedback.notifyError(err, t("errTurnFailed"));
     }
-  }
-}
-
-async function scrollChatToBottom(): Promise<void> {
-  await nextTick();
-  const el = chatScrollRef.value;
-  if (el) {
-    el.scrollTop = el.scrollHeight;
   }
 }
 
@@ -277,8 +297,9 @@ async function toggleVoiceReply(): Promise<void> {
   if (!persona.value) return;
   const nextEnabled = !persona.value.voiceEnabled;
   if (!nextEnabled) {
+    playingTurn.value = "";
     acoustic.interruptPlayback();
-    voiceState.value = "idle";
+    if (!isListening.value && !isStreamingTurn.value) voiceState.value = "idle";
   }
   try {
     const updated = await fullClient.appBackend.putJson<MindPersonaProfileDto>("/persona", {
@@ -290,10 +311,19 @@ async function toggleVoiceReply(): Promise<void> {
   }
 }
 
+function quickTurn(text: string) {
+  if (isStreamingTurn.value || isListening.value) return;
+  activeTab.value = "console";
+  void sendTurn(text);
+}
+
 async function createNewThread(): Promise<void> {
+  activeTab.value = "console";
   try {
     const created = await fullClient.appBackend.postJson<MindConversationDto>("/conversations", {});
     conversations.value = [created, ...conversations.value];
+    interruptAll();
+    channels.value = resetChannels();
     activeConversation.value = created;
     turns.value = [];
   } catch (err) {
@@ -310,8 +340,9 @@ async function switchConversation(event: Event): Promise<void> {
     );
     const match = conversations.value.find((c) => c.conversationId === cid) ?? null;
     if (match) activeConversation.value = match;
+    interruptAll();
+    channels.value = resetChannels();
     turns.value = list;
-    await scrollChatToBottom();
   } catch (err) {
     feedback.notifyError(err, t("errTurnFailed"));
   }
@@ -321,6 +352,7 @@ async function sendTurn(textOverride?: string, modality: InputModality = "text")
   const content = (textOverride ?? draftText.value).trim();
   if (!content || isStreamingTurn.value) return;
 
+  playingTurn.value = "";
   acoustic.interruptPlayback();
   if (!textOverride) {
     draftText.value = "";
@@ -365,8 +397,9 @@ async function sendTurn(textOverride?: string, modality: InputModality = "text")
       createdAtMs: now + 1,
     },
   ];
-  await scrollChatToBottom();
 
+  channels.value = resetChannels();
+  stopTransmission();
   isStreamingTurn.value = true;
   voiceState.value = "thinking";
   activeTurnAbort = new AbortController();
@@ -385,32 +418,35 @@ async function sendTurn(textOverride?: string, modality: InputModality = "text")
   let completedViaStream = false;
 
   try {
-    for await (const rawEvent of fullClient.appBackend.streamSse("/turns/stream", {
-      method: "POST",
-      body: payload,
-      signal: activeTurnAbort.signal,
-    })) {
-      const parsed = parseStreamFrame(
-        typeof rawEvent.data === "string" ? JSON.parse(rawEvent.data) : rawEvent.data,
-      );
+    const frames =
+      import.meta.env.DEV && window.parent === window
+        ? (await import("./previewMock")).previewFrames(
+            content,
+            () => fullClient.appBackend.postJson<MindTurnResultResponse>("/turns", payload),
+            activeTurnAbort.signal,
+          )
+        : turnFrames(fullClient.appBackend, payload, activeTurnAbort);
+    for await (const rawEvent of frames) {
+      activeTurnAbort.signal.throwIfAborted();
+      const parsed = parseStreamFrame(rawEvent);
       if (!parsed) continue;
 
-      if (parsed.type === "prelude") {
+      if (parsed.type === "tool") {
+        updateChannel(channels.value, parsed);
+      } else if (parsed.type === "prelude") {
         playedPrelude = true;
         voiceState.value = "prelude";
         void acoustic.playBreathPrelude(460);
       } else if (parsed.type === "delta" && parsed.deltaText) {
+        transmitting.value = true;
+        lastDelta.value = parsed.deltaText;
         turns.value = turns.value.map((item) =>
-          item.turnId === tempAssistantId
-            ? { ...item, content: item.content + parsed.deltaText }
-            : item,
+          item.turnId === tempAssistantId ? { ...item, content: item.content + parsed.deltaText } : item,
         );
-        await scrollChatToBottom();
       } else if (parsed.type === "cards" && parsed.cards) {
         turns.value = turns.value.map((item) =>
           item.turnId === tempAssistantId ? { ...item, screenCards: parsed.cards ?? [] } : item,
         );
-        await scrollChatToBottom();
       } else if (parsed.type === "done" && parsed.result) {
         completedViaStream = true;
         finalizeTurnResult(tempUserId, tempAssistantId, parsed.result, playedPrelude);
@@ -419,30 +455,32 @@ async function sendTurn(textOverride?: string, modality: InputModality = "text")
       }
     }
 
-    if (!completedViaStream) {
-      const fallbackRes = await fullClient.appBackend.postJson<MindTurnResultResponse>(
-        "/turns",
-        payload,
-      );
-      finalizeTurnResult(tempUserId, tempAssistantId, fallbackRes, playedPrelude);
-    }
+    if (!completedViaStream) throw new Error(t("errTurnFailed"));
   } catch (err) {
-    if (!activeTurnAbort?.signal.aborted) {
-      try {
-        const fallbackRes = await fullClient.appBackend.postJson<MindTurnResultResponse>(
-          "/turns",
-          payload,
-        );
-        finalizeTurnResult(tempUserId, tempAssistantId, fallbackRes, playedPrelude);
-      } catch (innerErr) {
-        turns.value = turns.value.filter(
-          (item) => item.turnId !== tempUserId && item.turnId !== tempAssistantId,
-        );
-        voiceState.value = "idle";
-        feedback.notifyError(innerErr ?? err, t("errTurnFailed"));
-      }
+    if (!completedViaStream) {
+      turns.value = turns.value.filter(
+        (item) => item.turnId !== tempUserId && item.turnId !== tempAssistantId,
+      );
+      if (!draftText.value) draftText.value = content;
+      if (!attachedRefs.value.length) attachedRefs.value = currentRefs;
+      if (
+        !activeTurnAbort?.signal.aborted ||
+        (activeTurnAbort.signal.reason === err && !(err instanceof DOMException && err.name === "AbortError"))
+      )
+        feedback.notifyError(err, t("errTurnFailed"));
+      voiceState.value = "idle";
     }
   } finally {
+    // Keep the output pulse visible when a local answer arrives in a single frame.
+    if (completedViaStream && transmitting.value) {
+      outputTimer = window.setTimeout(stopTransmission, 400);
+    } else {
+      stopTransmission();
+    }
+    for (const key of tools) {
+      if (channels.value[key] === "running")
+        channels.value[key] = activeTurnAbort?.signal.aborted ? "cancelled" : "failed";
+    }
     isStreamingTurn.value = false;
     activeTurnAbort = null;
     if (voiceState.value === "thinking") {
@@ -472,8 +510,8 @@ function finalizeTurnResult(
     if (item.turnId === tempAssistantId) return res.assistantTurn;
     return item;
   });
-  void scrollChatToBottom();
 
+  if (!res.assistantTurn.content.endsWith(lastDelta.value)) lastDelta.value = "";
   const brief = res.assistantTurn.spokenBrief;
   const shouldSpeak =
     Boolean(persona.value?.voiceEnabled) &&
@@ -481,13 +519,19 @@ function finalizeTurnResult(
     (res.preludeRequired || Boolean(res.audioBase64));
 
   if (shouldSpeak && brief) {
+    voiceLevel.value = 0;
+    playingTurn.value = res.assistantTurn.turnId;
     void acoustic.playReplyVoice({
       spokenBrief: brief,
       audioBase64: res.audioBase64,
       mimeType: res.audioMimeType,
       locale: desktop.locale.value,
       withPrelude: !alreadyPlayedPrelude,
+      onLevel: (level) => {
+        voiceLevel.value = level;
+      },
       onStateChange: (st) => {
+        if (st === "idle") playingTurn.value = "";
         voiceState.value = st;
       },
     });
@@ -497,7 +541,7 @@ function finalizeTurnResult(
 }
 
 function onComposerKeydown(event: KeyboardEvent): void {
-  if (event.isComposing) return;
+  if (event.isComposing || isListening.value) return;
   if (event.key === "Enter" && !event.shiftKey) {
     event.preventDefault();
     void sendTurn(undefined, "text");
@@ -515,10 +559,17 @@ async function toggleVoiceListening(): Promise<void> {
     return;
   }
 
+  interruptAll();
   isListening.value = true;
   voiceState.value = "listening";
   const started = await acoustic.startVoiceCapture({
     locale: desktop.locale.value,
+    onEnd: () => {
+      if (isListening.value) {
+        isListening.value = false;
+        voiceState.value = "idle";
+      }
+    },
     onInterimText: (txt) => {
       draftText.value = txt;
     },
@@ -558,7 +609,7 @@ async function toggleVoiceListening(): Promise<void> {
     },
   });
 
-  if (!started) {
+  if (!started && isListening.value) {
     isListening.value = false;
     voiceState.value = "idle";
   }
@@ -569,6 +620,8 @@ async function onAudioFileChosen(event: Event): Promise<void> {
   const file = input.files?.[0];
   input.value = "";
   if (!file) return;
+  activeTab.value = "console";
+  interruptAll();
   voiceState.value = "thinking";
   try {
     const audioBase64 = await blobToBase64(file);
@@ -579,6 +632,8 @@ async function onAudioFileChosen(event: Event): Promise<void> {
     });
     if (out.text?.trim()) {
       await sendTurn(out.text.trim(), "voice");
+    } else {
+      voiceState.value = "idle";
     }
   } catch (err) {
     voiceState.value = "idle";
@@ -587,22 +642,29 @@ async function onAudioFileChosen(event: Event): Promise<void> {
 }
 
 function interruptAll(): void {
+  stopTransmission();
   activeTurnAbort?.abort();
+  micLevel.value = 0;
+  playingTurn.value = "";
   acoustic.interruptPlayback();
   if (isListening.value) {
-    acoustic.stopVoiceCapture();
+    acoustic.stopVoiceCapture(true);
     isListening.value = false;
   }
   voiceState.value = "idle";
 }
 
 function replayTurnBrief(turn: MindTurnDto): void {
+  stopTransmission();
+  voiceLevel.value = 0;
+  playingTurn.value = turn.turnId;
   const brief = turn.spokenBrief || turn.content.slice(0, 110);
   void acoustic.playReplyVoice({
     spokenBrief: brief,
     locale: desktop.locale.value,
     withPrelude: true,
     onStateChange: (st) => {
+      if (st === "idle") playingTurn.value = "";
       voiceState.value = st;
     },
   });
@@ -618,29 +680,11 @@ async function copyTurnContent(text: string): Promise<void> {
 }
 
 async function executeCardChoreography(card: MindScreenCardDto): Promise<void> {
-  if (card.choreographyJson) {
-    try {
-      const parsed: unknown = JSON.parse(card.choreographyJson);
-      if (isDesktopChoreographyPlan(parsed)) {
-        await fullClient.desktop.choreograph(parsed);
-        feedback.tip.success(t("arrangedSuccess"));
-        return;
-      }
-    } catch (err) {
-      feedback.notifyError(err, t("errTurnFailed"));
-      return;
-    }
-  }
-  if (card.targetAppId && card.targetIntent) {
-    try {
-      await fullClient.intents.send({
-        appId: card.targetAppId,
-        intent: card.targetIntent,
-        payload: card.targetReference ? { reference: card.targetReference } : {},
-      });
-    } catch (err) {
-      feedback.notifyError(err, t("errTurnFailed"));
-    }
+  try {
+    await deliverCard(card, fullClient);
+    feedback.tip.success(t("arrangedSuccess"));
+  } catch {
+    feedback.tip.error(t("layoutError"));
   }
 }
 
@@ -659,19 +703,16 @@ async function groundModulator(modKey: string, dedupeKey?: string | null): Promi
 }
 
 async function injectSimulatedPulse(topic: string, step: number): Promise<void> {
-  drillCounter += 1;
   try {
     const res = await fullClient.appBackend.postJson<MindSomaEvaluationResponse>("/soma/events", {
-      eventId: Date.now() + drillCounter,
+      eventId: 0,
       topic,
       dedupeKey: `drill:${topic}`,
       severityStep: step,
       metricValue: 1.4,
       summary: topic,
     });
-    modulators.value = res.modulators;
-    physicalGate.value = res.physicalGate;
-    feedback.tip.info(t("simOutcomeToast", { outcome: res.outcome }));
+    feedback.tip.info(res.outcome === "threshold" ? t("previewThreshold") : t("previewBelow"));
   } catch (err) {
     feedback.notifyError(err, t("errTurnFailed"));
   }
@@ -889,215 +930,220 @@ onBeforeUnmount(() => {
     </button>
   </div>
 
-  <!-- Full Window Mode: Scheme A Silicon Corona Resonance Orb Studio -->
+  <!-- Desktop workspace -->
   <div v-else class="mind-root">
     <AppSidebarLayout
       v-model="activeTab"
       v-model:collapsed="sidebarCollapsed"
       :items="navItems"
       :aria-label="t('navGroup')"
-      :sidebar-width="204"
-      :collapsed-width="52"
+      :sidebar-width="288"
+      :auto-collapse-width="800"
+      :content-padding="false"
+      :collapsed-width="60"
       :collapsible="true"
       persistence-key="harbor-mind-sidebar"
       :loading="loading.visible.value"
       :loading-text="loading.text.value || t('loadingMind')"
     >
-      <template #toolbar>
-        <div class="mind-toolbar">
-          <div class="mind-toolbar-group">
-            <span class="mind-mood-pill">
-              <Sparkles :size="14" />
-              <span>{{ persona?.moodPhrase ?? t("orbStatusIdle") }}</span>
-            </span>
-
-            <select
-              class="mind-select"
-              :aria-label="t('coreLabel')"
-              :value="persona?.brainCoreMode ?? 'hybrid'"
-              @change="switchBrainCore"
-            >
-              <option value="hybrid">{{ t("coreHybrid") }}</option>
-              <option value="api">{{ t("coreApi") }}</option>
-              <option value="cli">{{ t("coreCli") }}</option>
-              <option value="offline">{{ t("coreOffline") }}</option>
-            </select>
-
-            <select
-              v-if="
-                (persona?.brainCoreMode ?? 'hybrid') !== 'cli' &&
-                (persona?.brainCoreMode ?? 'hybrid') !== 'offline' &&
-                (systemPulse?.availableApiModels?.length ?? 0) > 0
-              "
-              class="mind-select"
-              data-testid="mind-api-model-select"
-              :aria-label="t('apiModelLabel')"
-              :title="t('apiModelLabel')"
-              :value="persona?.apiModelName ?? ''"
-              @change="switchApiModel"
-            >
-              <option value="">
-                {{ t("apiModelAuto", { model: systemPulse?.availableApiModels[0] ?? "default" }) }}
-              </option>
-              <option
-                v-for="modelName in systemPulse?.availableApiModels ?? []"
-                :key="modelName"
-                :value="modelName"
-              >
-                {{ modelName }}
-              </option>
-            </select>
-
-            <select
-              v-if="
-                (persona?.brainCoreMode ?? 'hybrid') !== 'api' &&
-                (persona?.brainCoreMode ?? 'hybrid') !== 'offline'
-              "
-              class="mind-select"
-              data-testid="mind-cli-engine-select"
-              :aria-label="t('cliEngineLabel')"
-              :title="t('cliEngineLabel')"
-              :value="persona?.cliEngine ?? 'agy'"
-              @change="switchCliEngine"
-            >
-              <option value="agy">{{ t("cliEngineAgy") }}</option>
-              <option value="codex">{{ t("cliEngineCodex") }}</option>
-            </select>
-
-            <select
-              v-if="activeTab === 'console' && conversations.length > 0"
-              class="mind-select"
-              :aria-label="t('selectConversation')"
-              :value="activeConversation?.conversationId ?? ''"
-              @change="switchConversation"
-            >
-              <option
-                v-for="conv in conversations"
-                :key="conv.conversationId"
-                :value="conv.conversationId"
-              >
-                {{ conv.title }}
-              </option>
-            </select>
-
+      <template #sidebar-header="{ collapsed }">
+        <div class="mind-brand">
+          <img src="/icon.svg" alt="" /><strong v-if="!collapsed">{{ t("brand") }}</strong>
+        </div>
+        <button
+          type="button"
+          class="mind-new"
+          :title="t('newConversation')"
+          :aria-label="t('newConversation')"
+          :disabled="isStreamingTurn || isListening"
+          @click="createNewThread"
+        >
+          <Plus :size="20" /><span v-if="!collapsed">{{ t("newConversation") }}</span>
+        </button>
+      </template>
+      <template #item="{ item, collapsed }">
+        <component :is="navIcons[item.id as ActiveTab]" :size="20" />
+        <span v-if="!collapsed">{{ item.label }}</span>
+      </template>
+      <template #sidebar-footer="{ collapsed }">
+        <div class="mind-connections">
+          <button
+            v-if="!collapsed"
+            type="button"
+            class="mind-connection-toggle"
+            :aria-expanded="connectionsOpen"
+            @click="connectionsOpen = !connectionsOpen"
+          >
+            {{ t("mcp") }} <span>{{ t("toolProtocol") }}</span>
+            <component :is="connectionsOpen ? ChevronDown : ChevronRight" :size="17" />
+          </button>
+          <div v-show="connectionsOpen || collapsed" aria-live="polite">
             <button
-              v-if="activeTab === 'console'"
+              v-for="key in tools"
+              :key="key"
               type="button"
-              class="button secondary"
-              @click="createNewThread"
+              class="mind-service"
+              :disabled="isStreamingTurn || isListening"
+              :data-phase="channels[key]"
+              :title="key + ' · ' + t(channels[key])"
+              :aria-label="t(key === 'media.search' ? 'photos' : 'board') + ' · ' + t(channels[key])"
+              @click="quickTurn(key === 'media.search' ? t('quickPhoto') : t('quickPromptBoard'))"
             >
-              <Plus :size="14" />
-              <span>{{ t("newConversation") }}</span>
+              <component
+                :is="key === 'media.search' ? Images : PanelsTopLeft"
+                class="mind-service-icon"
+                :size="26"
+              />
+              <span v-if="!collapsed">{{ key === "media.search" ? t("photos") : t("board") }}</span>
+              <small>
+                <LoaderCircle v-if="channels[key] === 'running'" :size="15" class="link-spinner" />
+                <Check v-else-if="channels[key] === 'success'" :size="16" />
+                <CircleAlert v-else-if="channels[key] === 'failed'" :size="15" />
+                <template v-if="!collapsed">{{ t(channels[key]) }}</template>
+              </small>
             </button>
-          </div>
-
-          <div class="mind-toolbar-group">
-            <button
-              v-if="activeTab === 'console'"
-              type="button"
-              class="button secondary"
-              :aria-pressed="Boolean(persona?.voiceEnabled)"
-              @click="toggleVoiceReply"
+            <div
+              v-if="!collapsed"
+              class="mind-flow"
+              :class="{ active: reading, received }"
+              aria-hidden="true"
             >
-              <Volume2 v-if="persona?.voiceEnabled" :size="14" />
-              <VolumeX v-else :size="14" />
-              <span>{{ persona?.voiceEnabled ? t("voiceReplyOn") : t("voiceReplyMuted") }}</span>
-            </button>
-
-            <button
-              v-if="activeTab === 'console'"
-              type="button"
-              class="button secondary"
-              @click="orbCompact = !orbCompact"
-            >
-              <Activity :size="14" />
-              <span>{{ orbCompact ? t("toggleOrbExpand") : t("toggleOrbCompact") }}</span>
-            </button>
-
-            <button
-              type="button"
-              class="button secondary"
-              :aria-label="t('refresh')"
-              :title="t('refresh')"
-              @click="loadOverview(false, true)"
-            >
-              <RefreshCw :size="14" />
-            </button>
+              <Star :size="17" fill="currentColor" />
+              <Circle
+                v-for="i in 13"
+                :key="i"
+                :size="5"
+                fill="currentColor"
+                :style="{ animationDelay: (13 - i) * 80 + 'ms' }"
+              />
+            </div>
           </div>
         </div>
       </template>
-
-      <!-- TAB 1: Silicon Corona Multimodal Text + Voice Studio -->
-      <div v-if="activeTab === 'console'" class="mind-console-grid">
-        <section class="mind-stage-col">
-          <CoronaOrbCanvas
-            :state="voiceState"
-            :audio-level="micLevel"
-            :vital-flux-percent="vitalFluxPercent"
-            :compact="orbCompact"
-            :status-text="orbStatusLabel"
-          />
-
-          <div
-            v-if="physicalGate?.acousticCurfewActive || !secureVoiceReady"
-            class="mind-status-strip"
+      <template #toolbar="{ collapsed, toggleCollapsed }">
+        <div class="mind-top">
+          <button
+            type="button"
+            class="mind-plain"
+            :aria-label="t(collapsed ? 'expand' : 'collapse')"
+            @click="toggleCollapsed"
           >
-            <span v-if="physicalGate?.acousticCurfewActive">{{ t("curfewNotice") }}</span>
-            <span v-else>{{ t("httpVoiceNotice") }}</span>
-          </div>
-
-          <!-- Multimodal Text & Rich Card Conversation History -->
-          <div ref="chatScrollRef" class="mind-chat-scroll" data-testid="mind-chat-scroll">
-            <article
-              v-for="turn in turns"
-              :key="turn.turnId"
-              class="mind-turn-item"
-              :class="turn.role === 'user' ? 'is-user' : 'is-assistant'"
+            <component :is="collapsed ? ArrowRight : ArrowLeft" :size="21" />
+          </button>
+          <template v-if="activeTab === 'console'">
+            <label class="mind-thread">
+              <strong>{{ activeConversation?.title || t("newConversation") }}</strong>
+              <select
+                v-if="conversations.length > 0"
+                class="mind-select"
+                :aria-label="t('selectConversation')"
+                :value="activeConversation?.conversationId ?? ''"
+                :disabled="isStreamingTurn || isListening"
+                @change="switchConversation"
+              >
+                <option v-for="conv in conversations" :key="conv.conversationId" :value="conv.conversationId">
+                  {{ conv.title }}
+                </option>
+              </select>
+            </label>
+            <button
+              type="button"
+              class="mind-voice-switch"
+              :aria-pressed="Boolean(persona?.voiceEnabled)"
+              :aria-label="persona?.voiceEnabled ? t('voiceReplyOn') : t('voiceReplyMuted')"
+              @click="toggleVoiceReply"
             >
-              <div class="mind-turn-meta">
-                <strong>{{ turn.role === "user" ? t("roleUser") : t("roleMind") }}</strong>
-                <span class="mind-badge">{{
-                  turn.inputModality === "voice" ? t("modVoice") : t("modText")
-                }}</span>
-                <span v-if="turn.role === 'assistant'" class="mind-badge">{{
-                  turn.brainCoreUsed
-                }}</span>
-              </div>
+              <component :is="persona?.voiceEnabled ? Volume2 : VolumeX" :size="17" />
+              <span>{{ persona?.voiceEnabled ? t("voiceReplyOn") : t("voiceReplyMuted") }}</span>
+              <component :is="persona?.voiceEnabled ? ToggleRight : ToggleLeft" :size="26" />
+            </button>
+          </template>
+          <strong v-else>{{ navItems.find((item) => item.id === activeTab)?.label }}</strong>
+        </div>
+      </template>
 
-              <div v-if="turn.references.length > 0" class="mind-chip-strip">
-                <span v-for="chip in turn.references" :key="chip.id" class="mind-ref-chip">
-                  {{ chip.kind }}:{{ chip.label }}
+      <section v-if="activeTab === 'console'" class="mind-stage-col">
+        <ChatViewport :key="activeConversation?.conversationId" :streaming="isStreamingTurn">
+          <template #background>
+            <VoiceRibbon
+              :state="outputState"
+              :audio-level="isListening ? micLevel : voiceLevel"
+              :compact="compactWave"
+            />
+          </template>
+          <div v-if="!turns.length" class="mind-empty">
+            <strong>{{ outputLabel }}</strong>
+          </div>
+          <article
+            v-for="turn in turns"
+            :key="turn.turnId"
+            class="mind-turn-item"
+            :class="turn.role === 'user' ? 'is-user' : 'is-assistant'"
+          >
+            <template v-if="turn.role === 'assistant'">
+              <div class="mind-turn-meta">
+                <img src="/icon.svg" alt="" /><strong>{{ t("roleMind") }}</strong>
+                <span
+                  v-if="turn.turnId === currentReply && outputState !== 'idle'"
+                  role="status"
+                  :data-phase="outputState"
+                >
+                  <AudioLines v-if="outputState === 'speaking' || outputState === 'listening'" :size="20" />
+                  <LoaderCircle v-else class="link-spinner" :size="16" />{{ outputLabel }}
                 </span>
               </div>
+            </template>
+            <div v-if="turn.references.length > 0" class="mind-chip-strip">
+              <span v-for="chip in turn.references" :key="chip.id" class="mind-ref-chip">
+                {{ chip.kind }}:{{ chip.label }}
+              </span>
+            </div>
 
-              <div class="mind-turn-bubble">{{ turn.content }}</div>
+            <div class="mind-turn-bubble" :class="{ writing: transmitting && turn.turnId === currentReply }">
+              <template v-if="transmitting && turn.turnId === currentReply && lastDelta"
+                >{{ turn.content.slice(0, -lastDelta.length)
+                }}<span :key="turn.content.length" class="mind-delta">{{ lastDelta }}</span></template
+              >
+              <template v-else>{{ turn.content }}</template>
+            </div>
 
-              <div v-if="turn.role === 'assistant' && turn.content" class="mind-turn-actions">
+            <div
+              v-if="turn.role === 'assistant' && turn.content && !(isStreamingTurn && turn.turnId === currentReply)"
+              class="mind-turn-actions"
+            >
+              <button
+                type="button"
+                class="button secondary"
+                :disabled="isStreamingTurn || isListening"
+                :title="t('replayVoice')"
+                @click="replayTurnBrief(turn)"
+              >
+                <Volume2 :size="14" />
+                <span class="assist-label">{{ t("replayVoice") }}</span>
+              </button>
+              <button
+                type="button"
+                class="button secondary"
+                :title="t('copyReply')"
+                @click="copyTurnContent(turn.content)"
+              >
+                <Copy :size="14" />
+                <span class="assist-label">{{ t("copyReply") }}</span>
+              </button>
+            </div>
+
+            <!-- Structured Screen Cards (Separated from concise spoken brief) -->
+            <div v-if="turn.screenCards.length > 0" class="mind-cards-grid">
+              <div v-for="card in turn.screenCards" :key="card.cardId" class="mind-rich-card">
                 <button
+                  v-if="card.cardType === 'photos' || card.cardType === 'board'"
                   type="button"
-                  class="button secondary"
-                  @click="replayTurnBrief(turn)"
+                  class="mind-result-link"
+                  @click="executeCardChoreography(card)"
                 >
-                  <Volume2 :size="14" />
-                  <span>{{ t("replayVoice") }}</span>
+                  {{ t(card.cardType === "photos" ? "openPhotos" : "openBoard") }}<ArrowUpRight :size="17" />
                 </button>
-                <button
-                  type="button"
-                  class="button secondary"
-                  @click="copyTurnContent(turn.content)"
-                >
-                  <Copy :size="14" />
-                  <span>{{ t("copyReply") }}</span>
-                </button>
-              </div>
-
-              <!-- Structured Screen Cards (Separated from concise spoken brief) -->
-              <div v-if="turn.screenCards.length > 0" class="mind-cards-grid">
-                <div
-                  v-for="card in turn.screenCards"
-                  :key="card.cardId"
-                  class="mind-rich-card"
-                >
+                <template v-else>
                   <div class="mind-rich-card-head">
                     <strong>{{ card.title }}</strong>
                     <span v-if="card.badge" class="mind-badge">{{ card.badge }}</span>
@@ -1114,9 +1160,7 @@ onBeforeUnmount(() => {
                       @click="executeCardChoreography(card)"
                     >
                       <LayoutPanelLeft :size="14" />
-                      <span>{{
-                        card.choreographyJson ? t("arrangeWorkspace") : t("openTargetApp")
-                      }}</span>
+                      <span>{{ card.choreographyJson ? t("arrangeWorkspace") : t("openTargetApp") }}</span>
                     </button>
                     <button
                       type="button"
@@ -1126,169 +1170,190 @@ onBeforeUnmount(() => {
                       <span>{{ t("groundTare") }}</span>
                     </button>
                   </div>
-                </div>
+                </template>
               </div>
-            </article>
+            </div>
+          </article>
+        </ChatViewport>
+
+        <!-- First-Class Multimodal Text Input + Voice Composer Dock -->
+        <footer
+          class="mind-composer-dock"
+          :class="{ 'is-dragover': isDragOver }"
+          @dragover="onDockDragOver"
+          @dragleave="onDockDragLeave"
+          @drop="onDockDrop"
+        >
+          <div v-if="attachedRefs.length > 0" class="mind-chip-strip">
+            <span v-for="chip in attachedRefs" :key="chip.id" class="mind-ref-chip">
+              <span>{{ chip.kind }}:{{ chip.label }}</span>
+              <button
+                type="button"
+                class="icon-button"
+                :aria-label="t('removeChip')"
+                @click="removeChip(chip.id)"
+              >
+                <X :size="14" />
+              </button>
+            </span>
           </div>
 
-          <!-- First-Class Multimodal Text Input + Voice Composer Dock -->
-          <footer
-            class="mind-composer-dock"
-            :class="{ 'is-dragover': isDragOver }"
-            @dragover="onDockDragOver"
-            @dragleave="onDockDragLeave"
-            @drop="onDockDrop"
+          <div class="mind-input-row">
+            <textarea
+              v-model="draftText"
+              class="mind-textarea"
+              rows="1"
+              data-testid="mind-text-input"
+              :placeholder="t('composerPlaceholder')"
+              :aria-label="t('composerPlaceholder')"
+              @keydown="onComposerKeydown"
+            />
+
+            <div class="mind-composer-actions">
+              <button
+                type="button"
+                class="mind-mic"
+                :aria-pressed="isListening"
+                data-testid="mind-voice-btn"
+                :aria-label="isListening ? t('stopListening') : t('holdOrClickTalk')"
+                :title="
+                  !secureVoiceReady
+                    ? t('httpVoiceNotice')
+                    : isListening
+                      ? t('stopListening')
+                      : t('holdOrClickTalk')
+                "
+                :disabled="!secureVoiceReady || isStreamingTurn"
+                @click="toggleVoiceListening"
+              >
+                <component :is="isListening ? MicOff : Mic" :size="20" />
+              </button>
+              <button
+                v-if="canInterrupt"
+                type="button"
+                class="mind-send"
+                :aria-label="t('interruptSpeech')"
+                @click="interruptAll"
+              >
+                <Square :size="15" fill="currentColor" />
+              </button>
+              <button
+                v-else
+                type="button"
+                class="mind-send"
+                data-testid="mind-send-btn"
+                :aria-label="t('sendText')"
+                :disabled="!draftText.trim() || isListening"
+                @click="sendTurn()"
+              >
+                <ArrowUp :size="22" />
+              </button>
+            </div>
+          </div>
+        </footer>
+      </section>
+
+      <div v-else-if="activeTab === 'settings'" class="mind-page-scroll">
+        <section class="mind-section-card mind-preferences">
+          <h2 class="mind-section-title">{{ t("coreLabel") }}</h2>
+          <select
+            class="mind-select"
+            :aria-label="t('coreLabel')"
+            :value="persona?.brainCoreMode ?? 'hybrid'"
+            @change="switchBrainCore"
           >
-            <div class="mind-quick-bar">
-              <div class="mind-quick-pills">
-                <button
-                  type="button"
-                  class="mind-quick-pill"
-                  @click="sendTurn(t('quickPromptPulse'), 'text')"
-                >
-                  {{ t("quickPromptPulse") }}
-                </button>
-                <button
-                  type="button"
-                  class="mind-quick-pill"
-                  @click="sendTurn(t('quickPromptSplit'), 'text')"
-                >
-                  {{ t("quickPromptSplit") }}
-                </button>
-                <button
-                  type="button"
-                  class="mind-quick-pill"
-                  @click="sendTurn(t('quickPromptDiag'), 'text')"
-                >
-                  {{ t("quickPromptDiag") }}
-                </button>
-                <button
-                  type="button"
-                  class="mind-quick-pill"
-                  @click="sendTurn(t('quickPromptBoard'), 'text')"
-                >
-                  {{ t("quickPromptBoard") }}
-                </button>
-              </div>
-              <span class="soma-meter-sub">{{ t("dropHint") }}</span>
-            </div>
+            <option value="hybrid">{{ t("coreHybrid") }}</option>
+            <option value="api">{{ t("coreApi") }}</option>
+            <option value="cli">{{ t("coreCli") }}</option>
+            <option value="offline">{{ t("coreOffline") }}</option>
+          </select>
 
-            <div v-if="attachedRefs.length > 0" class="mind-chip-strip">
-              <span v-for="chip in attachedRefs" :key="chip.id" class="mind-ref-chip">
-                <span>{{ chip.kind }}:{{ chip.label }}</span>
-                <button
-                  type="button"
-                  class="icon-button"
-                  :aria-label="t('removeChip')"
-                  @click="removeChip(chip.id)"
-                >
-                  <X :size="14" />
-                </button>
-              </span>
-            </div>
+          <select
+            v-if="
+              (persona?.brainCoreMode ?? 'hybrid') !== 'cli' &&
+              (persona?.brainCoreMode ?? 'hybrid') !== 'offline' &&
+              (systemPulse?.availableApiModels?.length ?? 0) > 0
+            "
+            class="mind-select"
+            data-testid="mind-api-model-select"
+            :aria-label="t('apiModelLabel')"
+            :title="t('apiModelLabel')"
+            :value="persona?.apiModelName ?? ''"
+            @change="switchApiModel"
+          >
+            <option value="">
+              {{ t("apiModelAuto", { model: systemPulse?.availableApiModels[0] ?? "default" }) }}
+            </option>
+            <option
+              v-for="modelName in systemPulse?.availableApiModels ?? []"
+              :key="modelName"
+              :value="modelName"
+            >
+              {{ modelName }}
+            </option>
+          </select>
 
-            <div class="mind-input-row">
-              <textarea
-                v-model="draftText"
-                class="mind-textarea"
-                rows="2"
-                data-testid="mind-text-input"
-                :placeholder="t('composerPlaceholder')"
-                :aria-label="t('composerPlaceholder')"
-                @keydown="onComposerKeydown"
-              />
+          <select
+            v-if="
+              (persona?.brainCoreMode ?? 'hybrid') !== 'api' &&
+              (persona?.brainCoreMode ?? 'hybrid') !== 'offline'
+            "
+            class="mind-select"
+            data-testid="mind-cli-engine-select"
+            :aria-label="t('cliEngineLabel')"
+            :title="t('cliEngineLabel')"
+            :value="persona?.cliEngine ?? 'agy'"
+            @change="switchCliEngine"
+          >
+            <option value="agy">{{ t("cliEngineAgy") }}</option>
+            <option value="codex">{{ t("cliEngineCodex") }}</option>
+          </select>
 
-              <div class="mind-composer-actions">
-                <input
-                  ref="audioFileInputRef"
-                  type="file"
-                  accept="audio/*"
-                  hidden
-                  @change="onAudioFileChosen"
-                />
-
-                <button
-                  v-if="voiceState === 'speaking' || voiceState === 'prelude' || isStreamingTurn"
-                  type="button"
-                  class="button secondary"
-                  @click="interruptAll"
-                >
-                  <Square :size="14" />
-                  <span>{{ t("interruptSpeech") }}</span>
-                </button>
-
-                <button
-                  type="button"
-                  class="button secondary"
-                  :aria-pressed="isListening"
-                  data-testid="mind-voice-btn"
-                  @click="toggleVoiceListening"
-                >
-                  <MicOff v-if="isListening" :size="16" />
-                  <Mic v-else :size="16" />
-                  <span>{{ isListening ? t("stopListening") : t("holdOrClickTalk") }}</span>
-                </button>
-
-                <button
-                  type="button"
-                  class="button secondary"
-                  :aria-label="t('uploadAudio')"
-                  :title="t('uploadAudio')"
-                  @click="audioFileInputRef?.click()"
-                >
-                  <FileAudio :size="16" />
-                </button>
-
-                <button
-                  type="button"
-                  class="button primary"
-                  data-testid="mind-send-btn"
-                  :disabled="!draftText.trim() || isStreamingTurn"
-                  @click="sendTurn(undefined, 'text')"
-                >
-                  <Send :size="16" />
-                  <span>{{ t("sendText") }}</span>
-                </button>
-              </div>
-            </div>
-          </footer>
+          <button type="button" class="button secondary" @click="compactWave = !compactWave">
+            <Activity :size="16" />{{ compactWave ? t("toggleWaveExpand") : t("toggleWaveCompact") }}
+          </button>
+          <p v-if="physicalGate?.acousticCurfewActive">{{ t("curfewNotice") }}</p>
+          <p v-if="!secureVoiceReady">{{ t("httpVoiceNotice") }}</p>
         </section>
-
-        <!-- Right Soma Bus Live Telemetry Rail -->
-        <aside class="mind-soma-rail">
-          <div class="soma-meter-list">
-            <div class="mind-rich-card-head">
-              <strong>{{ t("somaTitle") }}</strong>
-              <span class="mind-badge">{{ t("somaGateLabel") }}</span>
-            </div>
-
-            <div v-for="mod in modulators" :key="mod.key" class="soma-meter-item">
-              <div class="soma-meter-head tabular-nums">
-                <span>{{ mod.label }}</span>
-                <span class="mind-badge">{{ mod.percent }}%</span>
-              </div>
-              <div class="soma-meter-track">
-                <div
-                  class="soma-meter-fill"
-                  :data-status="mod.statusCode"
-                  :style="{ transform: `scaleX(${Math.min(1, mod.value)})` }"
-                />
-                <span class="soma-threshold-mark" />
-              </div>
-              <div class="mind-rich-card-head">
-                <span class="soma-meter-sub">{{ mod.summary }}</span>
-                <button
-                  v-if="mod.tareable && mod.percent > 15"
-                  type="button"
-                  class="mind-quick-pill"
-                  @click="groundModulator(mod.key)"
-                >
-                  {{ t("tareShort") }}
-                </button>
-              </div>
-            </div>
+        <section class="mind-section-card">
+          <h2 class="mind-section-title">{{ t("shortcuts") }}</h2>
+          <div class="mind-card-btns">
+            <button
+              v-for="prompt in [
+                t('quickPromptPulse'),
+                t('quickPromptSplit'),
+                t('quickPromptDiag'),
+                t('quickPromptBoard'),
+              ]"
+              :key="prompt"
+              type="button"
+              class="button secondary"
+              :disabled="isStreamingTurn || isListening"
+              @click="quickTurn(prompt)"
+            >
+              {{ prompt }}
+            </button>
+            <button
+              type="button"
+              class="button secondary"
+              :disabled="isStreamingTurn || isListening"
+              @click="audioFileInputRef?.click()"
+            >
+              <FileAudio :size="16" />{{ t("uploadAudio") }}
+            </button>
           </div>
+        </section>
+      </div>
 
+      <!-- TAB 2: Soma 4-Layer Neuroanatomy & Offline Pulse Drill -->
+      <div v-else-if="activeTab === 'soma'" class="mind-page-scroll">
+        <section class="mind-section-card">
+          <div class="mind-toolbar">
+            <h2 class="mind-section-title">{{ t("diagnostics") }}</h2>
+            <button type="button" class="button secondary" @click="loadOverview(false, true)">
+              <RefreshCw :size="16" />{{ t("refresh") }}
+            </button>
+          </div>
           <div class="pulse-box tabular-nums">
             <strong>{{ t("pulseTitle") }}</strong>
             <span>{{
@@ -1310,12 +1375,6 @@ onBeforeUnmount(() => {
               })
             }}</span>
           </div>
-        </aside>
-      </div>
-
-      <!-- TAB 2: Soma 4-Layer Neuroanatomy & Offline Pulse Drill -->
-      <div v-else-if="activeTab === 'soma'" class="mind-page-scroll">
-        <section class="mind-section-card">
           <h2 class="mind-section-title">{{ t("somaLayerTitle") }}</h2>
           <div class="soma-meter-list">
             <div class="pulse-box">{{ t("layer3Desc") }}</div>
@@ -1367,11 +1426,7 @@ onBeforeUnmount(() => {
               </div>
               <p>{{ mod.summary }}</p>
               <div v-if="mod.tareable" class="mind-card-btns">
-                <button
-                  type="button"
-                  class="button secondary"
-                  @click="groundModulator(mod.key)"
-                >
+                <button type="button" class="button secondary" @click="groundModulator(mod.key)">
                   <span>{{ t("groundTare") }}</span>
                 </button>
               </div>
@@ -1406,11 +1461,7 @@ onBeforeUnmount(() => {
               <p>{{ mem.content }}</p>
               <div class="mind-rich-card-head">
                 <span class="mind-badge">{{ mem.sensitivity }}</span>
-                <button
-                  type="button"
-                  class="button secondary"
-                  @click="forgetMemoryItem(mem.memoryId)"
-                >
+                <button type="button" class="button secondary" @click="forgetMemoryItem(mem.memoryId)">
                   <Trash2 :size="14" />
                   <span>{{ t("forgetMemory") }}</span>
                 </button>
@@ -1449,10 +1500,7 @@ onBeforeUnmount(() => {
 
           <h2 class="mind-section-title">{{ t("acousticCardTitle") }}</h2>
           <div class="mind-toolbar">
-            <SquareSwitch
-              v-model="editCurfew"
-              :label="t('fieldCurfewSwitch')"
-            />
+            <SquareSwitch v-model="editCurfew" :label="t('fieldCurfewSwitch')" />
             <span class="mind-badge tabular-nums">
               {{ t("fieldTrustStake") }}: {{ persona?.trustStake ?? 92 }} / 100
             </span>
@@ -1481,6 +1529,7 @@ onBeforeUnmount(() => {
         </section>
       </div>
     </AppSidebarLayout>
+    <input ref="audioFileInputRef" type="file" accept="audio/*" hidden @change="onAudioFileChosen" />
 
     <!-- Compact Non-Maximizable FormModal for Adding Memory Crystal -->
     <FormModal

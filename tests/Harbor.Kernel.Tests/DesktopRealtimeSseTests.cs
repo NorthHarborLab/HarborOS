@@ -55,7 +55,13 @@ public sealed class DesktopRealtimeSseTests : IAsyncDisposable
         {
             o.DataDirectory = directory;
             o.WebRootDirectory = Path.Combine(directory, "shell");
-        }, false, b => b.WebHost.UseTestServer());
+        }, false, b =>
+        {
+            b.WebHost.UseTestServer();
+            // 此组断言监控广播不写事件库, 固定宿主压力避免混入独立的持久告警
+            b.Services.AddSingleton<Harbor.HostBridge.ITidalExecutionGate>(
+                new Harbor.HostBridge.TidalExecutionGate(telemetryOverride: () => (10, 40)));
+        });
         await app.StartAsync();
         adminClient = CreateClient();
         var boot = await SendJsonAsync(adminClient, HttpMethod.Post, "auth/bootstrap", AdminPayload);

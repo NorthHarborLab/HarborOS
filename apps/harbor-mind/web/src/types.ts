@@ -174,7 +174,10 @@ export interface MindTurnResultResponse {
 }
 
 export interface MindStreamFrameDto {
-  type: "prelude" | "delta" | "cards" | "audio" | "done" | "error";
+  streamId?: string;
+  type: "ready" | "prelude" | "delta" | "cards" | "tool" | "audio" | "done" | "error";
+  tool?: "media.search" | "board.workspaces.match";
+  phase?: "running" | "success" | "failed" | "empty";
   deltaText?: string | null;
   spokenBrief?: string | null;
   audioBase64?: string | null;

@@ -204,7 +204,12 @@ internal sealed partial class CoreApi
         }
 
         var accountId = SnowflakeId.Parse(User.Profile.Id);
-        var proposalId = TargetId;
+        // 伴生提议使用 cmp_ 前缀的字符串编号, 不能按用户雪花编号解析
+        var proposalId = context.Request.RouteValues["id"] as string;
+        if (string.IsNullOrWhiteSpace(proposalId) || proposalId.Length > 128)
+        {
+            return Error(404, "not_found");
+        }
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var updated = await opsDb.ExecuteWriteAsync("""
             UPDATE companion_proposals

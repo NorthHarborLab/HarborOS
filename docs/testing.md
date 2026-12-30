@@ -135,6 +135,41 @@ pnpm test:browser tests/desktop.spec.ts --grep 'HTTP desktop starts' --workers=1
 - 在隔离构建环境执行 `bash scripts/verify/verify-harbor-os.sh`。该脚本会替换构建输出、导出 SDK 并调用应用构建脚本。它没有涵盖上述全部检查，按独立包名和进程退出码核验结果。
 - 依据[打包规范](packaging.md)分别核验无网静态报告、签名、生命周期与实际运行，按[部署手册](deployment.md)记录回退点。涉及外部系统或硬件的步骤若无法执行，明确标为未验证并说明上线前置条件。
 
+## 主脑对话工作台验收
+
+分别在 `web/` 和 `apps/harbor-mind/web/` 安装锁定依赖。回到仓库根目录，执行以下检查。浏览器测试启动独立的本地 Vite 预览，默认使用 `/opt/google/chrome/chrome`，其他路径可设置 `HARBOR_TEST_CHROME`。
+
+```bash
+dotnet test apps/harbor-mind/tests -c Release
+(cd apps/harbor-mind/web && pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run build)
+node apps/harbor-mind/tests/chat-viewport.mjs
+```
+
+浏览器用例在深色和浅色窗口分别注入 32 行模拟回复，检查生成中、生成结束和缩小窗口后的滚动位置，再检查翻阅历史时背景固定、发送下一轮时重新跟随。详见[设计验收](../apps/harbor-mind/design-qa.md)。此用例不访问真实模型或私人数据，跨应用交付按下节单独验收。
+
+## 主脑原生跨应用验收
+
+从仓库根目录执行，先完成 SDK 导出与根解决方案锁定还原。仅使用自己构建并审核的候选目录。[集成用例](../scripts/verify/MindIntegration.cs)只在设置 `HARBOR_MIND_TEST_STAGE` 时编译。每个用例启动独立测试内核，用临时密钥签名安装主脑和工具提供方。文件管理仅登记服务契约，由内核处理短期引用确认，不授权用户目录。
+
+```bash
+export HARBOR_STAGE_PARENT="$(mktemp -d)"
+for app in harbor-board harbor-photos harbor-mind; do
+  bash "apps/$app/build-hpkg.sh" || exit 1
+done
+mkdir "$HARBOR_STAGE_PARENT/local-files"
+cp apps/system/local-files/manifest.json "$HARBOR_STAGE_PARENT/local-files/"
+export HARBOR_MIND_TEST_STAGE="$HARBOR_STAGE_PARENT"
+dotnet build tests/Harbor.Kernel.Tests -c Release --no-restore -o "$HARBOR_STAGE_PARENT/integration"
+bwrap --unshare-net --die-with-parent --ro-bind / / --dev /dev --proc /proc \
+  --tmpfs /tmp --ro-bind "$HARBOR_STAGE_PARENT" "$HARBOR_STAGE_PARENT" \
+  --setenv TMPDIR /tmp --setenv DOTNET_CLI_HOME /tmp --setenv DOTNET_CLI_TELEMETRY_OPTOUT 1 \
+  -- dotnet vstest "$HARBOR_STAGE_PARENT/integration/Harbor.Kernel.Tests.dll" \
+  --TestCaseFilter:FullyQualifiedName~NativeMindRoundTrip
+unset HARBOR_MIND_TEST_STAGE HARBOR_STAGE_PARENT
+```
+
+验收应观察到两条白板与后台事件路径和一条空图库路径。跨源读票据只打开通道，同一通道的第二次提交必须失败。核对进程终止前后同一张待办的编号、拒绝后相同信号不再提议、接受事件过期后快照恢复、撤权清理和手动记忆保留。相册引用仅可兑换一次。测试固定背景压力采样，仍由内核实际发布存储告警。另运行 `dotnet test apps/harbor-mind/tests -c Release` 和 `cd apps/harbor-mind/web && pnpm run test` 检查迁移回滚、丢失回执、动效状态和桌面投递。语音设备、真实图库和正式签名部署另验。
+
 ## 相册原生双进程验收
 
 在隔离的 Linux 测试账号下运行。先按上文完成 SDK 导出，测试账号需要可写主目录。测试只在随机新建的目录中操作文件。下列命令直接使用已审核的本地候选二进制，勿传入不受信任的目录。

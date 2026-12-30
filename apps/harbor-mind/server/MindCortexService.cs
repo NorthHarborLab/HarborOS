@@ -346,7 +346,7 @@ internal sealed partial class MindCortexService
             prefersEnglish,
             ct).ConfigureAwait(false);
 
-        var cards = await BuildContextualScreenCardsAsync(
+        var cards = explicitMemoryReply is not null ? Array.Empty<MindScreenCardDto>() : await BuildContextualScreenCardsAsync(
             traceId,
             userText,
             refs,
@@ -354,6 +354,7 @@ internal sealed partial class MindCortexService
             modulators,
             gate,
             prefersEnglish,
+            onFrame,
             ct).ConfigureAwait(false);
         if (cards.Length > 0 && onFrame is not null)
         {
@@ -474,6 +475,27 @@ internal sealed partial class MindCortexService
         return result;
     }
 
+    /// <summary>
+    /// 构建流式与普通请求共用的对话参数, 让模型使用自身支持的默认采样温度
+    /// </summary>
+    /// <param name="text">当前用户输入</param>
+    /// <param name="model">路由选中的逻辑模型</param>
+    /// <param name="systemPrompt">系统提示词</param>
+    /// <param name="history">当前会话近期历史</param>
+    /// <param name="maxTokens">物理门控允许的输出上限</param>
+    /// <returns>不覆盖采样温度的模型请求</returns>
+    internal static HarborSdkAiChatRequest BuildChatRequest(
+        string text, string model, string systemPrompt, MindTurnDto[] history, int maxTokens)
+    {
+        var messages = history
+            .Where(static t => t.BrainCoreUsed != "offline")
+            .TakeLast(8)
+            .Select(static t => new HarborSdkAiMessage(t.Role == "user" ? "user" : "assistant", t.Content))
+            .ToList();
+        return new HarborSdkAiChatRequest(
+            Prompt: text, ModelLogicalName: model, SystemPrompt: systemPrompt, Messages: messages, MaxTokens: maxTokens);
+    }
+
  /// <summary>
  /// 按选定脑核模式 (API / CLI 统帅洁净室 / Hybrid / Offline) 生成符合硅基共生表达美学的回复
  /// </summary>
@@ -508,7 +530,8 @@ internal sealed partial class MindCortexService
         Func<MindStreamFrameDto, Task>? onFrame,
         CancellationToken ct)
     {
-        var systemPrompt = BuildSiliconSystemPrompt(persona, pulse, modulators, gate, memories, refs, cards, en);
+        var selected = SelectContext(memories, userText);
+        var systemPrompt = BuildSiliconSystemPrompt(persona, pulse, modulators, gate, selected, refs, cards, en);
         var scopedSdk = !string.IsNullOrWhiteSpace(traceId) ? _sdk.WithCallerTrace(traceId) : _sdk;
         string? apiFailureCode = null;
         string? cliFailureReason = null;
@@ -522,18 +545,7 @@ internal sealed partial class MindCortexService
                 : pulse.AvailableApiModels.FirstOrDefault();
             if (!string.IsNullOrWhiteSpace(targetModel))
             {
-                var chatMessages = history
-                    .Where(static t => t.BrainCoreUsed != "offline" || t.Role == "user")
-                    .TakeLast(8)
-                    .Select(static t => new HarborSdkAiMessage(t.Role == "user" ? "user" : "assistant", t.Content))
-                    .ToList();
-                var req = new HarborSdkAiChatRequest(
-                    Prompt: userText,
-                    SystemPrompt: systemPrompt,
-                    ModelLogicalName: targetModel,
-                    MaxTokens: gate.EffectiveMaxOutputTokens,
-                    Temperature: 0.55,
-                    Messages: chatMessages);
+                var req = BuildChatRequest(userText, targetModel, systemPrompt, history, gate.EffectiveMaxOutputTokens);
 
                 var sb = new StringBuilder();
                 try
@@ -745,7 +757,7 @@ internal sealed partial class MindCortexService
         var sb = new StringBuilder(systemPrompt.Length + userText.Length + 512);
         sb.AppendLine(systemPrompt);
         var recent = history
-            .Where(static t => t.BrainCoreUsed != "offline" || t.Role == "user")
+            .Where(static t => t.BrainCoreUsed != "offline")
             .TakeLast(6)
             .ToArray();
         if (recent.Length > 0)
@@ -892,6 +904,7 @@ internal sealed partial class MindCortexService
  /// <param name="modulators">调质水位</param>
  /// <param name="gate">物理门控状态</param>
  /// <param name="en">是否偏好英文</param>
+ /// <param name="onFrame">受控调用状态通知</param>
  /// <param name="ct">取消令牌</param>
  /// <returns>推上屏幕展示的结构化富交互卡片数组</returns>
     private async Task<MindScreenCardDto[]> BuildContextualScreenCardsAsync(
@@ -902,6 +915,7 @@ internal sealed partial class MindCortexService
         MindModulatorDto[] modulators,
         MindPhysicalGateDto gate,
         bool en,
+        Func<MindStreamFrameDto, Task>? onFrame,
         CancellationToken ct)
     {
         var cards = new List<MindScreenCardDto>();
@@ -910,7 +924,15 @@ internal sealed partial class MindCortexService
         // 1. 跨模态寻图意图: 若用户提到照片/相册/找图, 尝试通过单次静态 MCP 票据调用 media.search, 并生成右半屏相册编排卡
         if (ContainsAny(lower, ["相册", "照片", "找图", "图片", "photo", "album", "picture"]))
         {
+            if (onFrame is not null)
+            {
+                await onFrame(new MindStreamFrameDto("tool", Tool: "media.search", Phase: "running"));
+            }
             var photoRef = await TrySearchPhotosViaMcpAsync(traceId, ExtractPhotoQuery(userText), ct).ConfigureAwait(false);
+            if (onFrame is not null)
+            {
+                await onFrame(new MindStreamFrameDto("tool", Tool: "media.search", Phase: photoRef is null ? "failed" : "success"));
+            }
             var choreo = """{"steps":[{"appId":"harbor-mind","slot":"left"},{"appId":"harbor-photos","slot":"right","focus":true}],"rollbackOnFailure":true}""";
             cards.Add(new MindScreenCardDto(
                 CardId: MindStore.NewId("card"),
@@ -929,7 +951,20 @@ internal sealed partial class MindCortexService
         // 2. 个人白板任务协同意图
         if (ContainsAny(lower, ["白板", "待办", "任务", "泳道", "看板", "board", "kanban", "todo"]))
         {
-            var boardSummary = await TryInspectBoardViaMcpAsync(traceId, ct).ConfigureAwait(false);
+            if (onFrame is not null)
+            {
+                await onFrame(new MindStreamFrameDto("tool", Tool: "board.workspaces.match", Phase: "running"));
+            }
+            var board = await TryInspectBoardViaMcpAsync(traceId, ct).ConfigureAwait(false);
+            if (onFrame is not null)
+            {
+                await onFrame(new MindStreamFrameDto("tool", Tool: "board.workspaces.match",
+                    Phase: board is null ? "failed" : board["matches"] is JsonArray { Count: > 0 } ? "success" : "empty"));
+            }
+            var match = board?["matches"] is JsonArray { Count: > 0 } rows ? rows[0] as JsonObject : null;
+            var workspaceId = match?["workspaceId"]?.ToString();
+            var boardSummary = workspaceId is null ? null :
+                (en ? $"Open workspace {match?["name"]} alongside this conversation." : $"打开工作空间「{match?["name"]}」，与当前对话并排显示。");
             var choreo = """{"steps":[{"appId":"harbor-mind","slot":"left"},{"appId":"harbor-board","slot":"right","focus":true}],"rollbackOnFailure":true}""";
             cards.Add(new MindScreenCardDto(
                 CardId: MindStore.NewId("card"),
@@ -941,7 +976,8 @@ internal sealed partial class MindCortexService
                 Badge: "board.*",
                 ChoreographyJson: choreo,
                 TargetAppId: "harbor-board",
-                TargetIntent: "open-workspace"));
+                TargetIntent: workspaceId is null ? null : "open-workspace",
+                TargetReference: workspaceId));
         }
 
         // 3. 研发验收或代码/工作树意图
@@ -1059,7 +1095,7 @@ internal sealed partial class MindCortexService
  /// <param name="traceId">前台追踪标识</param>
  /// <param name="ct">取消令牌</param>
  /// <returns>成功时返回白板匹配摘要, 未安装或未授权时返回空值</returns>
-    private async Task<string?> TryInspectBoardViaMcpAsync(string? traceId, CancellationToken ct)
+    private async Task<JsonObject?> TryInspectBoardViaMcpAsync(string? traceId, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(traceId))
         {
@@ -1071,7 +1107,7 @@ internal sealed partial class MindCortexService
             var client = _sdk.WithCallerTrace(traceId);
             var argsObj = new JsonObject
             {
-                ["provider"] = "harbor-board",
+                ["limit"] = 1,
             };
             var canonicalArgs = argsObj.ToJsonString();
             var digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonicalArgs)));
@@ -1105,12 +1141,9 @@ internal sealed partial class MindCortexService
 
             var text = rpc.Result?["content"]?[0]?["text"]?.ToString();
             if (!string.IsNullOrWhiteSpace(text) && JsonNode.Parse(text) is JsonObject payload &&
-                payload["matches"] is JsonArray { Count: > 0 } matches &&
-                matches[0] is JsonObject first)
+                payload["matches"] is JsonArray)
             {
-                var wsName = first["name"]?.ToString() ?? "Inbox";
-                var activeCount = first["activeTaskCount"]?.GetValue<int>() ?? 0;
-                return $"已联通白板工作空间「{wsName}」（当前活跃任务 {activeCount} 项），点击卡片可一键双屏排布。";
+                return payload;
             }
         }
         catch (Exception ex) when (ex is HarborSdkException or HttpRequestException or IOException or InvalidOperationException or System.Text.Json.JsonException)
@@ -1118,6 +1151,34 @@ internal sealed partial class MindCortexService
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// 只选与本轮明确相关且允许外发的记忆, 保留锁定和时序次序并限制上下文体积
+    /// </summary>
+    /// <param name="items">未过期的本账号记忆</param>
+    /// <param name="text">本轮输入</param>
+    /// <returns>可供推理渠道使用的有界子集</returns>
+    internal static MindMemoryItemDto[] SelectContext(MindMemoryItemDto[] items, string text)
+    {
+        var result = new List<MindMemoryItemDto>();
+        var remaining = 2400;
+        foreach (var item in items)
+        {
+            if (item.Sensitivity != "normal" || item.Content.Length + item.Title.Length > remaining ||
+                !(text.Contains(item.Title, StringComparison.OrdinalIgnoreCase) ||
+                  text.Length >= 2 && item.Content.Contains(text, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+            remaining -= item.Content.Length + item.Title.Length;
+            result.Add(item);
+            if (result.Count == 8)
+            {
+                break;
+            }
+        }
+        return result.ToArray();
     }
 
  /// <summary>
@@ -1167,7 +1228,7 @@ internal sealed partial class MindCortexService
         if (memories.Length > 0)
         {
             sb.AppendLine("<recalled_memory>");
-            foreach (var mem in memories.Take(8))
+            foreach (var mem in memories)
             {
                 sb.AppendLine($"- [{mem.Kind}] {mem.Title}: {mem.Content}");
             }

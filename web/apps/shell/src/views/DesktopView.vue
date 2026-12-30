@@ -106,25 +106,28 @@ async function openMindStudio() {
   }
 }
 async function runMindCard(card: MindCompanionScreenCardDto) {
-  if (card.choreographyJson) {
-    try {
-      const parsed: unknown = JSON.parse(card.choreographyJson);
-      if (isDesktopChoreographyPlan(parsed)) {
-        await desktop.choreograph(parsed);
-        return;
-      }
-    } catch {
-      // Fall through to targetAppId open when choreography JSON is malformed.
+  try {
+    if (card.choreographyJson) {
+      const plan: unknown = JSON.parse(card.choreographyJson);
+      if (!isDesktopChoreographyPlan(plan)) throw new Error("invalid_plan");
+      const result = await desktop.choreograph(plan);
+      if (!result.ok || result.rejectedAppIds.length) throw new Error("layout_failed");
+      if (!card.targetReference) return;
     }
-  }
-  if (card.targetAppId) {
-    const target = availableApps.value.find((app) => app.id === card.targetAppId);
-    if (target) {
-      await desktop.open(
-        target,
-        card.targetIntent ? { intent: card.targetIntent } : undefined,
-      );
+    if (card.targetAppId && card.targetIntent && card.targetReference) {
+      await desktop.sendDesktopIntent({
+        appId: card.targetAppId,
+        intent: card.targetIntent,
+        payload: card.targetAppId === "harbor-board"
+          ? { workspaceId: card.targetReference }
+          : { reference: card.targetReference },
+      });
+    } else {
+      const target = availableApps.value.find((app) => app.id === card.targetAppId);
+      if (target) await desktop.open(target);
     }
+  } catch {
+    void feedback.tip({ type: "error", content: govLabels.value.actionError });
   }
 }
 const menuOpen = ref(false),

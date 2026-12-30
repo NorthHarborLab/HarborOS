@@ -194,6 +194,27 @@ internal sealed partial class MindStore
         }, ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// 只在本次响应中推演信号变化, 不更新游标, 冷却或投递状态
+    /// </summary>
+    /// <param name="mods">请求账号私有快照</param>
+    /// <param name="gate">实际门控</param>
+    /// <param name="input">演练输入</param>
+    /// <returns>演练预测结果</returns>
+    internal static MindSomaEvaluationResponse PreviewPulse(MindModulatorDto[] mods, MindPhysicalGateDto gate,
+        MindSomaEventInput input)
+    {
+        var key = MapTopicToModulator(input.Topic ?? "");
+        var item = mods.Single(m => m.Key == key);
+        var value = Math.Min(SaturationCeilingValue, item.Value +
+            ComputeEventChargeDelta(key, Math.Clamp(input.SeverityStep, 1, 5), input.MetricValue, 0));
+        var projected = mods.Select(m => m.Key == key
+            ? m with { Value = value, Percent = (int)Math.Round(value * 100) }
+            : m).ToArray();
+        return new MindSomaEvaluationResponse(value >= BreakdownThresholdValue ? "threshold" : "below",
+            null, null, key, projected, gate);
+    }
+
  /// <summary>
  /// 在单个 SQLite WAL 写事务内原子处理一条系统事件: 推进游标, 校验去重, 核对接地去皮与受体不应期, 积分并执行上报泄压 70% 阀门
  /// </summary>
@@ -201,12 +222,14 @@ internal sealed partial class MindStore
  /// <param name="evt">输入事件信封</param>
  /// <param name="prefersEnglish">语言偏好</param>
  /// <param name="ct">取消令牌</param>
+ /// <param name="decision">内核提议编号与决定</param>
  /// <returns>事件评估结论与最新调质门控状态</returns>
     public async Task<MindSomaEvaluationResponse> EvaluateAndCommitEventAsync(
         long accountId,
         MindSomaEventInput evt,
         bool prefersEnglish,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        (string Id, string Status)? decision = null)
     {
         if (string.IsNullOrWhiteSpace(evt.Topic) || string.IsNullOrWhiteSpace(evt.DedupeKey))
         {
@@ -224,20 +247,6 @@ internal sealed partial class MindStore
 
         var evalTuple = await _db.ExecuteInWriteTransactionAsync<(string Outcome, string? Title, string? Summary)>(async (tx, token) =>
         {
-            // 1. 幂等重放拦截: 已消费过的事件绝不重复积分或打扰
-            var alreadyProcessed = await tx.QueryScalarInt64Async(
-                "SELECT count(*) FROM mind_event_receipts WHERE account_id = $acc AND event_key = $ek;",
-                p =>
-                {
-                    p.AddWithValue("$acc", accountId);
-                    p.AddWithValue("$ek", eventKey);
-                },
-                token).ConfigureAwait(false);
-            if (alreadyProcessed > 0)
-            {
-                return ("duplicate_ignored", (string?)null, (string?)null);
-            }
-
             // 推进该主题持久游标
             if (evt.EventId > 0)
             {
@@ -254,6 +263,30 @@ internal sealed partial class MindStore
                     p.AddWithValue("$eid", evt.EventId);
                     p.AddWithValue("$now", now);
                 }, token).ConfigureAwait(false);
+            }
+
+            // 1. 幂等重放拦截: 已消费过的事件绝不重复积分或打扰
+            var alreadyProcessed = await tx.QueryScalarInt64Async(
+                "SELECT count(*) FROM mind_event_receipts WHERE account_id = $acc AND event_key = $ek;",
+                p =>
+                {
+                    p.AddWithValue("$acc", accountId);
+                    p.AddWithValue("$ek", eventKey);
+                },
+                token).ConfigureAwait(false);
+            if (alreadyProcessed > 0)
+            {
+                return ("duplicate_ignored", (string?)null, (string?)null);
+            }
+
+            if (evt.MetricValue <= 0)
+            {
+                if (decision.HasValue)
+                {
+                    await ApplyDecisionAsync(tx, accountId, decision.Value.Id, decision.Value.Status, token);
+                }
+                await RecordEventReceiptInTxAsync(tx, accountId, eventKey, evt.EventId, topic, decision?.Status ?? "ignored", now, token);
+                return ("acknowledged", (string?)null, (string?)null);
             }
 
             // 2. 物理阀门三 (电子秤去皮 Ground/Tare): 若读数未超过用户上次去皮设定的新零点基线则静默跳过
@@ -329,6 +362,18 @@ internal sealed partial class MindStore
 
                 var (pTitle, pSummary) = BuildSiliconProposalCopy(targetModulator, topic, evt.Summary, prefersEnglish);
                 await RecordEventReceiptInTxAsync(tx, accountId, eventKey, evt.EventId, topic, "breakdown_proposed", now, token).ConfigureAwait(false);
+                await tx.ExecuteAsync("""
+                    INSERT INTO mind_delivery(account_id,event_id,signal,metric,title,summary)
+                    VALUES($acc,$eid,$signal,$metric,$title,$summary);
+                    """, p =>
+                {
+                    p.AddWithValue("$acc", accountId);
+                    p.AddWithValue("$eid", evt.EventId);
+                    p.AddWithValue("$signal", dedupeKey);
+                    p.AddWithValue("$metric", evt.MetricValue);
+                    p.AddWithValue("$title", pTitle);
+                    p.AddWithValue("$summary", pSummary);
+                }, token);
                 return ("breakdown_proposed", pTitle, pSummary);
             }
 
@@ -381,75 +426,59 @@ internal sealed partial class MindStore
 
         await _db.ExecuteInWriteTransactionAsync(async (tx, token) =>
         {
-            await tx.ExecuteAsync("""
-                UPDATE mind_soma_modulators
-                SET current_value = baseline_value, status_code = 'grounded', updated_at_ms = $now
-                WHERE account_id = $acc AND modulator_key = $mk;
-                INSERT INTO mind_tare_baselines(account_id, dedupe_key, modulator_key, baseline_value, grounded_at_ms, note)
-                VALUES($acc, $dk, $mk, $base, $now, $note)
-                ON CONFLICT(account_id, dedupe_key) DO UPDATE SET
-                    modulator_key = $mk,
-                    baseline_value = MAX(baseline_value, $base),
-                    grounded_at_ms = $now,
-                    note = $note;
-                """, p =>
-            {
-                p.AddWithValue("$now", now);
-                p.AddWithValue("$acc", accountId);
-                p.AddWithValue("$mk", spec.Key);
-                p.AddWithValue("$dk", dedupeKey);
-                p.AddWithValue("$base", baselineMetric);
-                p.AddWithValue("$note", (object?)request.Note?.Trim() ?? DBNull.Value);
-            }, token).ConfigureAwait(false);
-
-            // 后天性格阻尼演化: 用户明确拒绝/去皮时主动度微幅收敛, 严格限制在 [-0.35, +0.35] 内保护 60% 先天骨气
-            await tx.ExecuteAsync("""
-                UPDATE mind_persona_profiles
-                SET drift_proactivity = MAX(-0.35, drift_proactivity - 0.02),
-                    updated_at_ms = $now
-                WHERE account_id = $acc;
-                """, p =>
-            {
-                p.AddWithValue("$now", now);
-                p.AddWithValue("$acc", accountId);
-            }, token).ConfigureAwait(false);
+            await GroundInTransactionAsync(tx, accountId, spec.Key, dedupeKey, baselineMetric, request.Note, now, token);
             return 0;
         }, ct).ConfigureAwait(false);
 
         return await GetSomaSnapshotAsync(accountId, prefersEnglish, ct: ct).ConfigureAwait(false);
     }
 
- /// <summary>
- /// 在授权被撤销或代次轮换时递增账号代次并立即清除旧代次记忆, 随笔引用与待处理缓存
- /// </summary>
- /// <param name="accountId">被撤权账号标识</param>
- /// <param name="newGeneration">内核最新授权代次 (若小于等于旧代次则自动 +1)</param>
- /// <param name="ct">取消令牌</param>
- /// <returns>异步清理完成任务</returns>
-    public Task RevokeAndAdvanceGenerationAsync(long accountId, int newGeneration, CancellationToken ct = default)
+    /// <summary>
+    /// 在同一事务内保存手动或桌面拒绝基线并降低主动度
+    /// </summary>
+    /// <param name="tx">写会话</param>
+    /// <param name="accountId">受托账号</param>
+    /// <param name="key">调质键</param>
+    /// <param name="dedupeKey">信号键</param>
+    /// <param name="baselineMetric">基线</param>
+    /// <param name="note">决定备注</param>
+    /// <param name="now">当前毫秒时间戳</param>
+    /// <param name="token">取消令牌</param>
+    /// <returns>基线写入任务</returns>
+    private static async Task GroundInTransactionAsync(SqliteWriteSession tx, long accountId, string key, string dedupeKey,
+        double baselineMetric, string? note, long now, CancellationToken token)
     {
-        var now = NowMs();
-        return _db.ExecuteInWriteTransactionAsync(async (tx, token) =>
+        await tx.ExecuteAsync("""
+            UPDATE mind_soma_modulators
+            SET current_value = baseline_value, status_code = 'grounded', updated_at_ms = $now
+            WHERE account_id = $acc AND modulator_key = $mk;
+            INSERT INTO mind_tare_baselines(account_id, dedupe_key, modulator_key, baseline_value, grounded_at_ms, note)
+            VALUES($acc, $dk, $mk, $base, $now, $note)
+            ON CONFLICT(account_id, dedupe_key) DO UPDATE SET
+                modulator_key = $mk,
+                baseline_value = MAX(baseline_value, $base),
+                grounded_at_ms = $now,
+                note = $note;
+            """, p =>
         {
-            var oldGen = await tx.QuerySingleOrDefaultAsync(
-                "SELECT auth_generation FROM mind_accounts WHERE account_id = $acc;",
-                static r => r.GetInt32(0),
-                p => p.AddWithValue("$acc", accountId),
-                token).ConfigureAwait(false);
-            var targetGen = Math.Max(oldGen + 1, newGeneration);
-
-            await tx.ExecuteAsync("""
-                UPDATE mind_accounts SET auth_generation = $gen, updated_at_ms = $now WHERE account_id = $acc;
-                DELETE FROM mind_memories WHERE account_id = $acc AND auth_generation < $gen AND source_ref IS NOT NULL;
-                DELETE FROM mind_sanctuary_notes WHERE account_id = $acc AND auth_generation < $gen AND source_ref IS NOT NULL;
-                """, p =>
-            {
-                p.AddWithValue("$gen", targetGen);
-                p.AddWithValue("$now", now);
-                p.AddWithValue("$acc", accountId);
-            }, token).ConfigureAwait(false);
-            return 0;
-        }, ct);
+            p.AddWithValue("$now", now);
+            p.AddWithValue("$acc", accountId);
+            p.AddWithValue("$mk", key);
+            p.AddWithValue("$dk", dedupeKey);
+            p.AddWithValue("$base", baselineMetric);
+            p.AddWithValue("$note", (object?)note?.Trim() ?? DBNull.Value);
+        }, token).ConfigureAwait(false);
+        // 后天性格阻尼演化: 用户明确拒绝/去皮时主动度微幅收敛, 严格限制在 [-0.35, +0.35] 内保护 60% 先天骨气
+        await tx.ExecuteAsync("""
+            UPDATE mind_persona_profiles
+            SET drift_proactivity = MAX(-0.35, drift_proactivity - 0.02),
+                updated_at_ms = $now
+            WHERE account_id = $acc;
+            """, p =>
+        {
+            p.AddWithValue("$now", now);
+            p.AddWithValue("$acc", accountId);
+        }, token).ConfigureAwait(false);
     }
 
  /// <summary>

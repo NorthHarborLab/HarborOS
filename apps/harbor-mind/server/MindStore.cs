@@ -703,7 +703,7 @@ internal sealed partial class MindStore
         var sensitivity = string.Equals(input.Sensitivity, "local_only", StringComparison.OrdinalIgnoreCase)
             ? "local_only"
             : "normal";
-        var (gen, _) = await EnsureAccountInitializedAsync(accountId, prefersEnglish, ct).ConfigureAwait(false);
+        await EnsureAccountInitializedAsync(accountId, prefersEnglish, ct).ConfigureAwait(false);
         var now = NowMs();
         long? expiresAt = input.TtlHours is > 0
             ? now + Math.Clamp(input.TtlHours.Value, 1, 24 * 365) * 3600_000L
@@ -711,6 +711,9 @@ internal sealed partial class MindStore
 
         return await _db.ExecuteInWriteTransactionAsync(async (tx, token) =>
         {
+            var gen = checked((int)await tx.QueryScalarInt64Async(
+                "SELECT auth_generation FROM mind_accounts WHERE account_id=$acc;",
+                p => p.AddWithValue("$acc", accountId), token));
             var existing = await tx.QuerySingleOrDefaultAsync("""
                 SELECT memory_id, locked, version
                 FROM mind_memories

@@ -86,6 +86,7 @@ internal static class MindEndpoints
         MindCortexService cortex,
         IMindSpeechBridge speech)
     {
+        MindTurnStream.Map(app, cortex);
         app.MapGet("/overview", async (HttpContext ctx, CancellationToken ct) =>
         {
             var caller = ctx.GetHarborCaller();
@@ -209,15 +210,13 @@ internal static class MindEndpoints
                 MindJsonContext.Default.MindSomaEvaluationResponse);
         });
 
+        // 演练只计算快照, 不使用调用方提供的事件编号或写入真实积分
         app.MapPost("/soma/events", async (HttpContext ctx, MindSomaEventInput body, CancellationToken ct) =>
         {
-            var caller = ctx.GetHarborCaller();
-            var res = await store.EvaluateAndCommitEventAsync(
-                caller.AccountId,
-                body,
-                MindLocalizer.PrefersEnglish(ctx),
-                ct).ConfigureAwait(false);
-            return Results.Json(res, MindJsonContext.Default.MindSomaEvaluationResponse);
+            var (mods, gate) = await store.GetSomaSnapshotAsync(ctx.GetHarborCaller().AccountId,
+                MindLocalizer.PrefersEnglish(ctx), ct: ct);
+            var preview = MindStore.PreviewPulse(mods, gate, body);
+            return Results.Json(preview, MindJsonContext.Default.MindSomaEvaluationResponse);
         });
 
         app.MapGet("/memories", async (HttpContext ctx, CancellationToken ct) =>

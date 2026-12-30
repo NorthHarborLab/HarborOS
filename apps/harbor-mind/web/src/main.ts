@@ -14,8 +14,10 @@ async function bootstrap(): Promise<void> {
     const initialLocale = paramsUrl.get("locale") === "en-US" ? "en-US" : "zh-CN";
     const initialMode = paramsUrl.get("mode") === "widget" ? "widget" : "window";
     const mock = createMindPreviewBackend();
+    document.body.classList.add("mind-preview");
     const preview = startDesktopPreview({
       enabled: import.meta.env.DEV,
+      toolbarCollapsed: true,
       appId: "harbor-mind",
       appName: "Harbor Mind",
       theme: initialTheme,
@@ -25,6 +27,7 @@ async function bootstrap(): Promise<void> {
     });
     import.meta.hot?.dispose(() => {
       preview.dispose();
+      document.body.classList.remove("mind-preview");
     });
   }
   createApp(App).mount("#app");

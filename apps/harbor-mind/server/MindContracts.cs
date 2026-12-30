@@ -307,6 +307,8 @@ public sealed record MindTurnResultResponse(
 /// <param name="Result">最终完成回执快照 (仅 done 帧携带)</param>
 /// <param name="ErrorCode">失败时的稳定错误码 (仅 error 帧携带)</param>
 /// <param name="ErrorMessage">失败时的本地化消息</param>
+/// <param name="Tool">正在使用的受控只读工具</param>
+/// <param name="Phase">工具的执行阶段</param>
 public sealed record MindStreamFrameDto(
     [property: JsonPropertyName("type")] string Type,
     [property: JsonPropertyName("deltaText")] string? DeltaText = null,
@@ -316,7 +318,9 @@ public sealed record MindStreamFrameDto(
     [property: JsonPropertyName("cards")] MindScreenCardDto[]? Cards = null,
     [property: JsonPropertyName("result")] MindTurnResultResponse? Result = null,
     [property: JsonPropertyName("errorCode")] string? ErrorCode = null,
-    [property: JsonPropertyName("errorMessage")] string? ErrorMessage = null);
+    [property: JsonPropertyName("errorMessage")] string? ErrorMessage = null,
+    [property: JsonPropertyName("tool")] string? Tool = null,
+    [property: JsonPropertyName("phase")] string? Phase = null);
 
 /// <summary>
 /// 描述对指定累积电荷池或提议去重键执行电子秤去皮归零的请求

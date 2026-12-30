@@ -3,7 +3,7 @@
   "id": "harbor-mind",
   "name": "Harbor Mind",
   "description": "硅基共生主脑中枢：集成 Soma 四层神经门控、文字与语音双模全双工对话、API/CLI 统帅洁净室三档脑核与桌面空间编排",
-  "version": "0.1.2",
+  "version": "0.1.6",
   "icon": "harbor:harbor-mind",
   "webEntry": "index.html",
   "defaultSize": { "width": 1340, "height": 840 },
@@ -35,15 +35,15 @@
     {
       "id": "open-voice-console",
       "name": "打开主脑对话舱",
-      "description": "打开硅基星冕文字与语音共生对话工作台",
+      "description": "打开文字与语音对话工作台",
       "locales": {
         "zh-CN": {
           "name": "打开主脑对话舱",
-          "description": "打开硅基星冕文字与语音共生对话工作台"
+          "description": "打开文字与语音对话工作台"
         },
         "en-US": {
           "name": "Open Mind Console",
-          "description": "Open the Silicon Corona text and voice symbiosis studio"
+          "description": "Open the text and voice workspace"
         }
       }
     },
@@ -102,15 +102,15 @@
     {
       "id": "ask-mind",
       "title": "与主脑文字或语音对话",
-      "keywords": ["mind", "ai", "voice", "chat", "soma", "主脑", "语音", "对话", "星冕"],
+      "keywords": ["mind", "ai", "voice", "chat", "soma", "主脑", "语音", "对话", "波形"],
       "locales": {
         "zh-CN": {
           "name": "与主脑文字或语音对话",
-          "description": "启动 Harbor Mind 硅基星冕多模态工作台进行文字输入或语音交流"
+          "description": "启动 Harbor Mind 对话工作台进行文字输入或语音交流"
         },
         "en-US": {
           "name": "Chat or Talk with Harbor Mind",
-          "description": "Launch the Harbor Mind Silicon Corona studio for text or voice conversation"
+          "description": "Launch the Harbor Mind workspace for text or voice conversation"
         }
       }
     }

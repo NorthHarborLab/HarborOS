@@ -859,6 +859,9 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
             configureBuilder: b =>
             {
                 b.WebHost.UseTestServer();
+                // 从零游标订阅 os.* 时, 仅让用例自己产生首条告警
+                b.Services.AddSingleton<Harbor.HostBridge.ITidalExecutionGate>(
+                    new Harbor.HostBridge.TidalExecutionGate(telemetryOverride: () => (10, 40)));
                 b.Services.AddSingleton<Harbor.HostBridge.IHarborHostBridge>(new McpReadOnlyBridge());
             });
 

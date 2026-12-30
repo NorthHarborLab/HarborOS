@@ -1,8 +1,10 @@
+using System.Text.Json;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Harbor.AppSdk;
+using Harbor.Sqlite;
 using Harbor.AppSdk.Testing;
 using Harbor.Mind.Server;
 using Microsoft.AspNetCore.Builder;
@@ -247,6 +249,112 @@ public sealed class MindServerTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// 验证旧库备份恢复, 迁移中断回滚, 重启核验和历史演练游标修复
+    /// </summary>
+    /// <returns>私库升级与恢复任务</returns>
+    [Fact]
+    public async Task UpgradeFromFirstSchema_IsAtomicAndRestorable()
+    {
+        var path = Path.Combine(_dataDir, "upgrade.db");
+        var backup = Path.Combine(_dataDir, "backup.db");
+        var migrations = SqliteEmbeddedMigrations.LoadFromAssembly(typeof(MindStore).Assembly, "Harbor.Mind.Server.Migrations.");
+        await using (var original = new SqliteDatabase(path))
+        {
+            await original.ApplyMigrationsAsync([migrations[0]]);
+            await original.ExecuteWriteAsync("""
+                INSERT INTO mind_accounts(account_id,auth_generation,created_at_ms,updated_at_ms) VALUES(101,9,1,1);
+                INSERT INTO mind_memories(memory_id,account_id,kind,title,content,source_ref,created_at_ms,updated_at_ms)
+                    VALUES('mine',101,'fact','manual','saved','manual-crystal',1,1);
+                INSERT INTO mind_soma_cursors VALUES(101,'os.health.storage',1800000000000,1);
+                """);
+        }
+        File.Copy(path, backup);
+        await using (var upgrade = new SqliteDatabase(path))
+        {
+            var broken = migrations[1] with { Sql = migrations[1].Sql + " INSERT INTO absent_table VALUES (1);" };
+            await Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() => upgrade.ApplyMigrationsAsync([migrations[0], broken]));
+            Assert.Equal(1, await upgrade.QueryScalarInt64Async("SELECT count(*) FROM mind_soma_cursors"));
+            await upgrade.ApplyMigrationsAsync(migrations);
+            await upgrade.ApplyMigrationsAsync(migrations);
+            Assert.Equal(0, await upgrade.QueryScalarInt64Async("SELECT count(*) FROM mind_soma_cursors"));
+            Assert.Equal("saved", Assert.Single(await new MindStore(upgrade).ListMemoriesAsync(101, false)).Content);
+        }
+        await using var restored = new SqliteDatabase(backup);
+        await restored.ApplyMigrationsAsync([migrations[0]]);
+        Assert.Equal(1, await restored.QueryScalarInt64Async("SELECT count(*) FROM mind_memories WHERE auth_generation=1"));
+    }
+
+    /// <summary>
+    /// 核对断连前后投递键稳定, 快照和决定事件重复到达只影响一次主动度
+    /// </summary>
+    /// <returns>持久队列与游标恢复验证任务</returns>
+    [Fact]
+    public async Task LostProposalResponseAndExpiredCursor_ReconcileOnce()
+    {
+        var db = _app.Services.GetRequiredService<SqliteDatabase>();
+        var store = _app.Services.GetRequiredService<MindStore>();
+        var id = Alice.AccountId;
+        var ct = CancellationToken.None;
+        var alarm = new MindSomaEventInput(89, "os.health.storage", "os.health.storage", 3, 3);
+        await store.EvaluateAndCommitEventAsync(id, alarm, false);
+        var first = Assert.Single(await store.PendingAsync(id, ct));
+        Assert.Equal("soma:89", first.Request.DedupeKey);
+        var restarted = new MindStore(db, () => _now);
+        Assert.Equal(first, Assert.Single(await restarted.PendingAsync(id, ct)));
+        var proposal = new HarborSdkCompanionProposalDto("cmp_a", "harbor-mind", first.Request.DedupeKey,
+            "warning", "title", "summary", null, null, "pending", null, 0, 1234, null);
+        await restarted.ConfirmAsync(id, 89, proposal, ct);
+        Assert.Empty(await restarted.PendingAsync(id, ct));
+        await restarted.RecoverAsync(id, [proposal with { Status = "rejected" }], ct);
+        var replay = await restarted.EvaluateAndCommitEventAsync(id, alarm, false);
+        Assert.Equal("duplicate_ignored", replay.Outcome);
+        Assert.Equal(89, replay.PhysicalGate.LastEventCursor);
+        var decided = await restarted.EvaluateAndCommitEventAsync(id,
+            new MindSomaEventInput(90, "os.companion.decided", "decision", 0, 0), false, ct, ("cmp_a", "rejected"));
+        Assert.Equal(90, decided.PhysicalGate.LastEventCursor);
+        Assert.Equal(1, await db.QueryScalarInt64Async("SELECT count(*) FROM mind_persona_profiles WHERE abs(drift_proactivity+0.02)<0.001"));
+        _now = _now.AddHours(2);
+        var repeat = await restarted.EvaluateAndCommitEventAsync(id, alarm with { EventId = 91 }, false);
+        Assert.Equal("grounded_suppressed", repeat.Outcome);
+        Assert.Empty(await restarted.PendingAsync(id, ct));
+    }
+
+    /// <summary>
+    /// 模拟事件不污染正式游标, 撤权只清派生数据且多次拒绝不反复递增代次
+    /// </summary>
+    /// <returns>授权和上下文筛选验证任务</returns>
+    [Fact]
+    public async Task Revocation_PreservesOriginalsAndExcludesPrivateContext()
+    {
+        var store = _app.Services.GetRequiredService<MindStore>();
+        var id = Alice.AccountId;
+        await SendJsonAsync(HttpMethod.Post, "/soma/events", new JsonObject
+        {
+            ["eventId"] = _now.ToUnixTimeMilliseconds(), ["topic"] = "os.health.storage",
+            ["dedupeKey"] = "drill", ["severityStep"] = 3,
+        });
+        var ct = CancellationToken.None;
+        Assert.Equal(0, (await store.GetSomaSnapshotAsync(id, false)).Gate.LastEventCursor);
+        Assert.Empty(await store.PendingAsync(id, ct));
+        await store.SyncLeaseAsync(id, 1, ct);
+        await store.UpsertMemoryAsync(id, new("fact", "manual", "mine"), "manual-crystal", false);
+        await store.UpsertMemoryAsync(id, new("fact", "private", "secret", "local_only"), "explicit-chat", false);
+        await store.UpsertMemoryAsync(id, new("fact", "derived", "source"), "media:asset", false);
+        await store.SyncLeaseAsync(id, -1, ct);
+        await store.SyncLeaseAsync(id, -1, ct);
+        Assert.Equal(2, (await store.EnsureAccountInitializedAsync(id, false)).Generation);
+        var items = await store.ListMemoriesAsync(id, false);
+        Assert.Equal(2, items.Length);
+        var command = await SendJsonAsync(HttpMethod.Post, "/turns", new JsonObject
+        {
+            ["text"] = "记住：白板照片仅供本人使用", ["inputModality"] = "text",
+        });
+        Assert.Empty(command["assistantTurn"]!["screenCards"]!.AsArray());
+        Assert.Empty(MindCortexService.SelectContext(items, "unrelated"));
+        Assert.Equal("mine", Assert.Single(MindCortexService.SelectContext(items, "manual private")).Content);
+    }
+
+    /// <summary>
     /// 验证离线零模型条件下 Soma 事件游标去重, 击穿后 70% 报告释压, 受体不应期, 去皮归零与撤权代次清理
     /// </summary>
     /// <returns>验证完成的异步任务</returns>
@@ -256,16 +364,11 @@ public sealed class MindServerTests : IAsyncLifetime
         var overview = await SendJsonAsync(HttpMethod.Get, "/overview?localHour=14");
         Assert.Equal(101L, overview["accountId"]!.GetValue<long>());
 
+        var store = _app.Services.GetRequiredService<MindStore>();
         // 1. 首次注入高阶存储异常事件: 击穿 75% 动作电位并立刻执行 70% 报告释压
-        var first = await SendJsonAsync(HttpMethod.Post, "/soma/events", new JsonObject
-        {
-            ["eventId"] = 501,
-            ["topic"] = "os.health.storage",
-            ["dedupeKey"] = "disk:nvme0n1",
-            ["severityStep"] = 3,
-            ["metricValue"] = 1.2,
-            ["summary"] = "SMART wear warning",
-        });
+        var first = JsonSerializer.SerializeToNode(await store.EvaluateAndCommitEventAsync(
+            Alice.AccountId, new MindSomaEventInput(501, "os.health.storage", "disk:nvme0n1", 3, 1.2, "SMART wear warning"), false),
+            MindJsonContext.Default.MindSomaEvaluationResponse)!;
         Assert.Equal("breakdown_proposed", first["outcome"]!.GetValue<string>());
         Assert.Equal(501L, first["physicalGate"]!["lastEventCursor"]!.GetValue<long>());
 
@@ -275,25 +378,15 @@ public sealed class MindServerTests : IAsyncLifetime
         Assert.True(faultAfterRelief["value"]!.GetValue<double>() < 0.75);
 
         // 2. 相同或更旧 eventId 回放: 原子幂等丢弃, 绝不二次累加调质
-        var replay = await SendJsonAsync(HttpMethod.Post, "/soma/events", new JsonObject
-        {
-            ["eventId"] = 501,
-            ["topic"] = "os.health.storage",
-            ["dedupeKey"] = "disk:nvme0n1",
-            ["severityStep"] = 3,
-            ["metricValue"] = 1.2,
-        });
+        var replay = JsonSerializer.SerializeToNode(await store.EvaluateAndCommitEventAsync(
+            Alice.AccountId, new MindSomaEventInput(501, "os.health.storage", "disk:nvme0n1", 3, 1.2), false),
+            MindJsonContext.Default.MindSomaEvaluationResponse)!;
         Assert.Equal("duplicate_ignored", replay["outcome"]!.GetValue<string>());
 
         // 3. 20 分钟不应期内同阶梯新事件: 推进游标但受不应期静默抑制
-        var refractory = await SendJsonAsync(HttpMethod.Post, "/soma/events", new JsonObject
-        {
-            ["eventId"] = 502,
-            ["topic"] = "os.health.storage",
-            ["dedupeKey"] = "disk:nvme0n1",
-            ["severityStep"] = 3,
-            ["metricValue"] = 1.25,
-        });
+        var refractory = JsonSerializer.SerializeToNode(await store.EvaluateAndCommitEventAsync(
+            Alice.AccountId, new MindSomaEventInput(502, "os.health.storage", "disk:nvme0n1", 3, 1.25), false),
+            MindJsonContext.Default.MindSomaEvaluationResponse)!;
         Assert.Equal("cooldown_suppressed", refractory["outcome"]!.GetValue<string>());
         Assert.Equal(502L, refractory["physicalGate"]!["lastEventCursor"]!.GetValue<long>());
 
@@ -307,19 +400,13 @@ public sealed class MindServerTests : IAsyncLifetime
         Assert.Equal("grounded", grounded["outcome"]!.GetValue<string>());
 
         _now = _now.AddMinutes(30);
-        var taredSuppress = await SendJsonAsync(HttpMethod.Post, "/soma/events", new JsonObject
-        {
-            ["eventId"] = 503,
-            ["topic"] = "os.health.storage",
-            ["dedupeKey"] = "disk:nvme0n1",
-            ["severityStep"] = 3,
-            ["metricValue"] = 1.0,
-        });
+        var taredSuppress = JsonSerializer.SerializeToNode(await store.EvaluateAndCommitEventAsync(
+            Alice.AccountId, new MindSomaEventInput(503, "os.health.storage", "disk:nvme0n1", 3, 1.0), false),
+            MindJsonContext.Default.MindSomaEvaluationResponse)!;
         Assert.Equal("grounded_suppressed", taredSuppress["outcome"]!.GetValue<string>());
 
         // 5. 撤销授权并递增代次: 立即剥离随笔引用标签且递增 auth_generation
-        var store = _app.Services.GetRequiredService<MindStore>();
-        await store.RevokeAndAdvanceGenerationAsync(Alice.AccountId, newGeneration: 0);
+        await store.SyncLeaseAsync(Alice.AccountId, -1, CancellationToken.None);
         var (nextGen, _) = await store.EnsureAccountInitializedAsync(Alice.AccountId, prefersEnglish: false);
         Assert.Equal(2, nextGen);
     }
@@ -432,6 +519,23 @@ public sealed class MindServerTests : IAsyncLifetime
         });
         var afterForget = await SendJsonAsync(HttpMethod.Get, "/overview?localHour=15", caller: Alice);
         Assert.Empty(afterForget["memories"]!.AsArray());
+    }
+
+    /// <summary>
+    /// 验证主脑不覆盖模型默认采样温度, 且继续保留模型, 对话上下文和单次输出上限
+    /// </summary>
+    [Fact]
+    public void ChatRequestUsesModelDefaultTemperature()
+    {
+        var turn = new MindTurnDto("1", "chat", "user", "text", "previous", null, [], [], "api:test", 0, "0", 0, 1);
+        var request = MindCortexService.BuildChatRequest("hello", "gpt-6.3-astra", "system",
+            [turn, turn with { BrainCoreUsed = "offline", Content = "ignored" }], 256);
+        Assert.Null(request.Temperature);
+        Assert.Equal("gpt-6.3-astra", request.ModelLogicalName);
+        Assert.Equal("hello", request.Prompt);
+        Assert.Equal("system", request.SystemPrompt);
+        Assert.Equal("previous", Assert.Single(request.Messages!).Content);
+        Assert.Equal(256, request.MaxTokens);
     }
 
     /// <summary>

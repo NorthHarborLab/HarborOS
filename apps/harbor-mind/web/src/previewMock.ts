@@ -3,7 +3,7 @@ import type {
   DesktopAppBackendWireRequest,
   DesktopMethod,
 } from "@harbor/desktop-sdk";
-import type { MindOverviewResponse, MindTurnDto } from "./types";
+import type { MindMemoryItemDto, MindOverviewResponse, MindTurnDto, MindTurnResultResponse, MindStreamFrameDto } from "./types";
 
 export function createMindPreviewBackend() {
   const now = Date.now();
@@ -13,22 +13,9 @@ export function createMindPreviewBackend() {
       conversationId: "conv_preview",
       role: "assistant",
       inputModality: "text",
-      content:
-        "硅基星冕工作台已就绪。支持直接在下方输入框打字交流、拖入桌面文件或窗口芯片，或点击麦克风开启全双工语音对话。",
-      spokenBrief: "硅基星冕已就绪，支持文字输入与语音对话。",
-      screenCards: [
-        {
-          cardId: "card_split_1",
-          cardType: "diff",
-          title: "研发双屏验收台 · Harbor Code + Agent",
-          summary: "鉴权模块烙印阻抗 41%，已在隔离工作树完成补丁验证，点击可一键铺开双屏验收。",
-          badge: "Worktree Verified",
-          choreographyJson:
-            '{"steps":[{"appId":"harbor-code","slot":"left"},{"appId":"harbor-agent","slot":"right","focus":true}],"rollbackOnFailure":true}',
-          targetAppId: "harbor-code",
-          metrics: ["ScarImpedance 41%", "+48 / -12"],
-        },
-      ],
+      content: "主脑已就绪。你可以查看系统状态、搜索照片，或读取个人白板上的任务。",
+      spokenBrief: "主脑已就绪，你想从哪里开始？",
+      screenCards: [],
       references: [],
       brainCoreUsed: "hybrid",
       tokenCount: 42,
@@ -178,8 +165,50 @@ export function createMindPreviewBackend() {
         return {
           status: 200,
           headers: { "content-type": "application/json" },
-          bodyText: JSON.stringify(overview),
+          bodyText: JSON.stringify({
+            ...overview, turns: turns.filter(item => item.conversationId === overview.activeConversation.conversationId),
+          }),
         };
+      }
+      if (method === "POST" && path === "/memories") {
+        const body = (typeof req.body === "string" ? JSON.parse(req.body) : req.body) as MindMemoryItemDto;
+        const item = { ...body, memoryId: "preview-" + Date.now(), version: 1, updatedAtMs: Date.now() };
+        overview.memories.unshift(item);
+        return { status: 201, headers: {}, bodyText: JSON.stringify(item) };
+      }
+      if (method === "DELETE" && path.startsWith("/memories/")) {
+        overview.memories = overview.memories.filter(item => item.memoryId !== path.split("/")[2]);
+        return { status: 204, headers: {}, bodyText: "" };
+      }
+      if (method === "POST" && path.startsWith("/soma/")) {
+        const body = (typeof req.body === "string" ? JSON.parse(req.body) : req.body) as {
+          modulatorKey?: string; severityStep?: number;
+        };
+        const meter = overview.modulators.find(item => item.key === body.modulatorKey);
+        if (meter && path === "/soma/ground" && meter.tareable) {
+          Object.assign(meter, { value: 0, percent: 0, statusCode: "grounded" });
+        }
+        return { status: 200, headers: {}, bodyText: JSON.stringify({
+          outcome: meter ? "grounded" : (body.severityStep ?? 0) >= 3 ? "threshold" : "below",
+          modulators: overview.modulators, physicalGate: overview.physicalGate,
+        }) };
+      }
+      if (method === "PUT" && path === "/persona") {
+        const change = typeof req.body === "string" ? JSON.parse(req.body) as Partial<MindOverviewResponse["persona"]> : req.body;
+        Object.assign(overview.persona, change);
+        return { status: 200, headers: {}, bodyText: JSON.stringify(overview.persona) };
+      }
+      if (method === "POST" && path === "/conversations") {
+        const conv = { ...overview.activeConversation, conversationId: "preview-" + Date.now(), title: "新会话" };
+        overview.activeConversation = conv;
+        overview.conversations.unshift(conv);
+        return { status: 201, headers: {}, bodyText: JSON.stringify(conv) };
+      }
+      if (method === "GET" && path.endsWith("/turns")) {
+        const id = path.split("/")[2];
+        const conv = overview.conversations.find(c => c.conversationId === id);
+        if (conv) overview.activeConversation = conv;
+        return { status: 200, headers: {}, bodyText: JSON.stringify(turns.filter(item => item.conversationId === id)) };
       }
       if (method === "POST" && path === "/turns") {
         const bodyObj =
@@ -208,7 +237,11 @@ export function createMindPreviewBackend() {
           conversationId: overview.activeConversation.conversationId,
           role: "assistant",
           inputModality: bodyObj.inputModality ?? "text",
-          content: `已收到你的${bodyObj.inputModality === "voice" ? "语音" : "文字"}指令：“${bodyObj.text ?? ""}”。当前燃值 86%，已准备好协同执行。`,
+          content: /白板|任务|board/i.test(userTurn.content)
+            ? "预览白板中有两项任务待处理，分别是核对本周发布清单和整理产品截图。"
+            : /照片|相册|photo/i.test(userTurn.content)
+              ? "相册预览中找到了 3 张照片。本地预览使用示例数据，没有访问你的图库。"
+              : "当前示例主机的 CPU 占用率为 16.4%，可用内存为 12,480 MiB。主脑正在待命。",
           spokenBrief: "已收到指令，当前燃值充沛，随时可铺开桌面协同执行。",
           screenCards: [],
           references: [],
@@ -242,4 +275,28 @@ export function createMindPreviewBackend() {
   };
 
   return { handlers };
+}
+
+// Isolated DEV host has no stream-ticket issuer. Exercise the same frame renderer locally.
+export async function* previewFrames(
+  text: string,
+  run: () => Promise<MindTurnResultResponse>,
+  signal: AbortSignal,
+): AsyncGenerator<MindStreamFrameDto> {
+  const wait = async (ms: number) => {
+    await new Promise<void>(resolve => window.setTimeout(resolve, ms));
+    signal.throwIfAborted();
+  };
+  for (const tool of ["media.search", "board.workspaces.match"] as const) {
+    if (!(tool === "media.search" ? /照片|相册|photo/i : /白板|任务|board/i).test(text)) continue;
+    yield { type: "tool", tool, phase: "running" };
+    await wait(1300);
+    yield { type: "tool", tool, phase: "success" };
+  }
+  const result = await run();
+  for (const part of result.assistantTurn.content.match(/.{1,3}/gu) ?? []) {
+    await wait(70);
+    yield { type: "delta", deltaText: part };
+  }
+  yield { type: "done", result };
 }

@@ -7,12 +7,12 @@ import { parseOverviewResponse, parseStreamFrame } from "../types";
 
 const appVueSource = readFileSync(new URL("../App.vue", import.meta.url), "utf8");
 const orbVueSource = readFileSync(
-  new URL("../components/CoronaOrbCanvas.vue", import.meta.url),
+  new URL("../components/VoiceRibbon.vue", import.meta.url),
   "utf8",
 );
 
-describe("Harbor Mind Phase 1 Silicon Corona Studio", () => {
-  it("compiles App.vue and CoronaOrbCanvas.vue with zero template Chinese literals or inline alerts", () => {
+describe("Harbor Mind Conversation workspace", () => {
+  it("compiles App.vue and VoiceRibbon.vue with zero template Chinese literals or inline alerts", () => {
     const appParsed = parse(appVueSource);
     const orbParsed = parse(orbVueSource);
     expect(appParsed.errors).toEqual([]);

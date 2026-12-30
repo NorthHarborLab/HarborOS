@@ -119,56 +119,36 @@ internal sealed class MindSomaBackgroundDispatcher(
                         TtlSeconds: 60),
                     ct).ConfigureAwait(false);
 
+                await store.SyncLeaseAsync(accountId, lease.Generation, ct);
                 var delegated = sdk.WithDelegatedTask(lease.DelegatedTaskToken);
-                var (_, gateBefore) = await store.GetSomaSnapshotAsync(accountId, prefersEnglish: false, ct: ct)
-                    .ConfigureAwait(false);
-
-                var polled = await delegated.PollEventsAsync("os.*", gateBefore.LastEventCursor, limit: 32, ct)
-                    .ConfigureAwait(false);
-
-                foreach (var evt in polled.Items)
+                var (_, gate) = await store.GetSomaSnapshotAsync(accountId, false, ct: ct);
+                HarborSdkEventPollResponse page;
+                try
                 {
-                    // 响应用户在桌面浮层做出的拒绝或接地去皮决定
-                    if (string.Equals(evt.Topic, "os.companion.decided", StringComparison.OrdinalIgnoreCase))
-                    {
-                        await HandleCompanionDecisionPayloadAsync(accountId, evt.PayloadJson, ct).ConfigureAwait(false);
-                        continue;
-                    }
-
-                    var eval = await store.EvaluateAndCommitEventAsync(
-                        accountId,
-                        new MindSomaEventInput(
-                            evt.Id,
-                            evt.Topic,
-                            DedupeKey: $"{evt.Topic}:{evt.Id / 10}",
-                            SeverityStep: evt.Topic.Contains("health", StringComparison.OrdinalIgnoreCase) ? 2 : 1,
-                            MetricValue: 1.0,
-                            Summary: evt.Topic),
-                        prefersEnglish: false,
-                        ct).ConfigureAwait(false);
-
-                    if (eval.Outcome == "breakdown_proposed" &&
-                        !string.IsNullOrWhiteSpace(eval.ProposalTitle) &&
-                        !string.IsNullOrWhiteSpace(eval.ProposalSummary))
-                    {
-                        await delegated.SubmitCompanionProposalAsync(
-                            new HarborSdkCompanionProposalRequest(
-                                DedupeKey: eval.DedupeKey,
-                                Kind: evt.Topic.Contains("health", StringComparison.OrdinalIgnoreCase) ? "warning" : "proposal",
-                                Title: eval.ProposalTitle!,
-                                Summary: eval.ProposalSummary!,
-                                TtlSeconds: 3600),
-                            lease.DelegatedTaskToken,
-                            ct).ConfigureAwait(false);
-                    }
+                    page = await delegated.PollEventsAsync("os.*", gate.LastEventCursor, 32, ct);
+                }
+                catch (HarborSdkException ex) when (ex.StatusCode == 410 && ex.ErrorCode == "event_cursor_expired")
+                {
+                    var snapshot = await sdk.ListCompanionProposalsAsync(lease.DelegatedTaskToken, ct);
+                    await store.RecoverAsync(accountId, snapshot.Items, ct);
+                    page = await delegated.PollEventsAsync("os.*", 0, 32, ct);
                 }
 
+                // 先补发上轮未确认的提议, 确保同一页的决定可以按内核编号关联
+                await FlushAsync(lease, ct);
+                foreach (var evt in page.Items)
+                {
+                    var (step, decision) = Classify(evt);
+                    await store.EvaluateAndCommitEventAsync(accountId,
+                        new MindSomaEventInput(evt.Id, evt.Topic, evt.Topic, step, step, evt.Topic),
+                        false, ct, decision);
+                }
+                await FlushAsync(lease, ct);
                 syncedCount++;
             }
-            catch (HarborSdkException ex) when (ex.StatusCode == 403)
+            catch (HarborSdkException ex) when (ex.StatusCode == 403 && ex.ErrorCode == "delegation_denied")
             {
-                // 用户暂停或撤销后台委托时立即递增代次清理衍生引用, 绝不越权继续消费
-                await store.RevokeAndAdvanceGenerationAsync(accountId, newGeneration: 0, ct).ConfigureAwait(false);
+                await store.SyncLeaseAsync(accountId, -1, ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -183,40 +163,75 @@ internal sealed class MindSomaBackgroundDispatcher(
         return syncedCount;
     }
 
- /// <summary>
- /// 解析 os.companion.decided 事件载荷并在用户选择 ground 或 reject 时同步写入电子秤去皮基线
- /// </summary>
- /// <param name="accountId">账号标识</param>
- /// <param name="payloadJson">事件 JSON 文本</param>
- /// <param name="ct">取消令牌</param>
- /// <returns>异步处理任务</returns>
-    private async Task HandleCompanionDecisionPayloadAsync(long accountId, string? payloadJson, CancellationToken ct)
+    /// <summary>
+    /// 在实际外发前复查委托代次, 断连后以相同投递键重试
+    /// </summary>
+    /// <param name="lease">本轮委托</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>本批投递任务</returns>
+    private async Task FlushAsync(HarborSdkBackgroundDelegationLeaseResponse lease, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(payloadJson))
+        var pending = await store.PendingAsync(lease.AccountId, ct);
+        if (pending.Count == 0)
         {
             return;
         }
+        var current = await sdk.LeaseBackgroundDelegationAsync(
+            new HarborSdkBackgroundDelegationLeaseRequest(lease.AccountId, $"soma-send-{lease.AccountId}", "mind.soma.digest", 60), ct);
+        if (current.Generation != lease.Generation)
+        {
+            await store.SyncLeaseAsync(lease.AccountId, current.Generation, ct);
+            throw new InvalidOperationException("delegation_changed");
+        }
+        foreach (var item in pending)
+        {
+            try
+            {
+                var proposal = await sdk.SubmitCompanionProposalAsync(item.Request, current.DelegatedTaskToken, ct);
+                await store.ConfirmAsync(lease.AccountId, item.Id, proposal, ct);
+            }
+            catch (HarborSdkException ex) when (ex.StatusCode == 429)
+            {
+                // 内核队列已满时保留原投递键, 继续消费可能释放队列的决定
+                return;
+            }
+        }
+    }
 
+    /// <summary>
+    /// 只让真实告警触发提议, 忽略恢复信号及伴生自身广播, 仅采纳本应用的决定
+    /// </summary>
+    /// <param name="evt">内核授权可见事件</param>
+    /// <returns>告警阶梯和可选决定</returns>
+    private static (int Step, (string Id, string Status)? Decision) Classify(HarborSdkEvent evt)
+    {
         try
         {
-            if (JsonNode.Parse(payloadJson) is JsonObject obj)
+            if (JsonNode.Parse(evt.PayloadJson) is JsonObject payload)
             {
-                var decision = obj["decision"]?.ToString();
-                var dedupeKey = obj["dedupeKey"]?.ToString();
-                if (decision is "ground" or "reject" && !string.IsNullOrWhiteSpace(dedupeKey))
+                if (evt.Topic == "os.companion.decided" && payload["appId"]?.ToString() == "harbor-mind" &&
+                    payload["proposalId"]?.ToString() is { Length: > 0 } id &&
+                    payload["decision"]?.ToString() is string status && status is "accepted" or "rejected" or "grounded")
                 {
-                    await store.GroundModulatorAsync(
-                        accountId,
-                        new MindGroundRequest("EntropyCharge", dedupeKey, $"decision:{decision}"),
-                        baselineMetric: 1.0,
-                        prefersEnglish: false,
-                        ct).ConfigureAwait(false);
+                    return (0, (id, status));
                 }
+                var step = evt.Topic switch
+                {
+                    "os.health.storage" => payload["level"]?.ToString() switch { "critical" => 3, "warning" => 2, _ => 0 },
+                    "os.resources.pressure" when payload["paused"]?.ToString() == "true" &&
+                        payload["reason"]?.ToString() is not ("foreground" or "cooldown") => 2,
+                    "os.health.governance" when int.TryParse(payload["unresolvedOperations"]?.ToString(), out var ops) && ops > 0 ||
+                        int.TryParse(payload["unconfirmedAi"]?.ToString(), out var bills) && bills > 0 => 2,
+                    _ => 0
+                };
+                return (step, null);
             }
         }
         catch (JsonException)
         {
+            // 畸形载荷只推进游标, 不进入下一层
         }
+        return (0, null);
     }
 }
 

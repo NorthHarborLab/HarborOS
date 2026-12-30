@@ -43,9 +43,9 @@ export function isSecureVoiceContext(): boolean {
   if (typeof window === "undefined") return false;
   return Boolean(
     window.isSecureContext &&
-      typeof navigator !== "undefined" &&
-      navigator.mediaDevices &&
-      typeof navigator.mediaDevices.getUserMedia === "function",
+    typeof navigator !== "undefined" &&
+    navigator.mediaDevices &&
+    typeof navigator.mediaDevices.getUserMedia === "function",
   );
 }
 
@@ -74,6 +74,7 @@ export interface AcousticController {
     locale: string;
     withPrelude: boolean;
     onStateChange?: (state: VoiceVisualState) => void;
+    onLevel?: (level: number) => void;
   }): Promise<void>;
   interruptPlayback(): void;
   startVoiceCapture(options: {
@@ -83,13 +84,15 @@ export interface AcousticController {
     onAudioBlob?: (blob: Blob, mimeType: string) => void;
     onLevel?: (rms: number) => void;
     onError?: () => void;
+    onEnd?: () => void;
   }): Promise<boolean>;
-  stopVoiceCapture(): void;
+  stopVoiceCapture(discard?: boolean): void;
   dispose(): void;
 }
 
 export function createAcousticController(): AcousticController {
   let audioCtx: AudioContext | null = null;
+  let finishPlayback: (() => void) | undefined;
   let activeAudioEl: HTMLAudioElement | null = null;
   let activeAudioUrl: string | null = null;
   let activeRecognition: BrowserSpeechRecognition | null = null;
@@ -97,14 +100,13 @@ export function createAcousticController(): AcousticController {
   let activeRecorder: MediaRecorder | null = null;
   let levelRafId: number | null = null;
   let playbackGeneration = 0;
+  let captureGeneration = 0;
 
   function ensureAudioContext(): AudioContext | null {
     if (typeof window === "undefined") return null;
     const Ctor =
       window.AudioContext ??
-      ((window as unknown as Record<string, unknown>).webkitAudioContext as
-        | typeof AudioContext
-        | undefined);
+      ((window as unknown as Record<string, unknown>).webkitAudioContext as typeof AudioContext | undefined);
     if (!Ctor) return null;
     if (!audioCtx || audioCtx.state === "closed") {
       audioCtx = new Ctor();
@@ -115,7 +117,38 @@ export function createAcousticController(): AcousticController {
     return audioCtx;
   }
 
+  let releaseMeter: (() => void) | undefined;
+
+  // Keep native playback intact when Web Audio is suspended or not available.
+  function meterPlayback(el: HTMLAudioElement, report: (level: number) => void) {
+    const ctx = ensureAudioContext();
+    if (!ctx || ctx.state !== "running") return;
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 256;
+    const source = ctx.createMediaElementSource(el);
+    source.connect(ctx.destination);
+    source.connect(analyser);
+    const samples = new Uint8Array(analyser.fftSize);
+    let frame: number;
+    const tick = () => {
+      analyser.getByteTimeDomainData(samples);
+      let energy = 0;
+      for (const sample of samples) energy += ((sample - 128) / 128) ** 2;
+      report(Math.min(1, Math.sqrt(energy / samples.length) * 4));
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    releaseMeter = () => {
+      cancelAnimationFrame(frame);
+      source.disconnect();
+      analyser.disconnect();
+      report(0);
+    };
+  }
+
   function cleanupAudioElement(): void {
+    releaseMeter?.();
+    releaseMeter = undefined;
     if (activeAudioEl) {
       activeAudioEl.pause();
       activeAudioEl.src = "";
@@ -129,6 +162,8 @@ export function createAcousticController(): AcousticController {
 
   function interruptPlayback(): void {
     playbackGeneration += 1;
+    finishPlayback?.();
+    finishPlayback = undefined;
     cleanupAudioElement();
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       try {
@@ -191,16 +226,14 @@ export function createAcousticController(): AcousticController {
     locale: string;
     withPrelude: boolean;
     onStateChange?: (state: VoiceVisualState) => void;
+    onLevel?: (level: number) => void;
   }): Promise<void> {
     interruptPlayback();
     const myGen = playbackGeneration;
     if (options.withPrelude) {
       options.onStateChange?.("prelude");
       await playBreathPrelude(460);
-      if (myGen !== playbackGeneration) {
-        options.onStateChange?.("idle");
-        return;
-      }
+      if (myGen !== playbackGeneration) return;
     }
 
     if (options.audioBase64) {
@@ -214,13 +247,24 @@ export function createAcousticController(): AcousticController {
         activeAudioUrl = URL.createObjectURL(blob);
         const el = new Audio(activeAudioUrl);
         activeAudioEl = el;
-        options.onStateChange?.("speaking");
+        if (options.onLevel) {
+          try {
+            meterPlayback(el, options.onLevel);
+          } catch {
+            /* State-only animation fallback. */
+          }
+        }
+        el.onplaying = () => {
+          if (myGen === playbackGeneration) options.onStateChange?.("speaking");
+        };
         await new Promise<void>((resolve) => {
+          finishPlayback = resolve;
           el.onended = () => resolve();
           el.onerror = () => resolve();
           void el.play().catch(() => resolve());
         });
         if (myGen === playbackGeneration) {
+          finishPlayback = undefined;
           cleanupAudioElement();
           options.onStateChange?.("idle");
         }
@@ -236,11 +280,14 @@ export function createAcousticController(): AcousticController {
       "speechSynthesis" in window &&
       typeof SpeechSynthesisUtterance !== "undefined"
     ) {
-      options.onStateChange?.("speaking");
       await new Promise<void>((resolve) => {
+        finishPlayback = resolve;
         const utter = new SpeechSynthesisUtterance(options.spokenBrief);
         utter.lang = options.locale === "en-US" ? "en-US" : "zh-CN";
         utter.rate = 1.04;
+        utter.onstart = () => {
+          if (myGen === playbackGeneration) options.onStateChange?.("speaking");
+        };
         utter.onend = () => resolve();
         utter.onerror = () => resolve();
         try {
@@ -252,6 +299,7 @@ export function createAcousticController(): AcousticController {
     }
 
     if (myGen === playbackGeneration) {
+      finishPlayback = undefined;
       options.onStateChange?.("idle");
     }
   }
@@ -269,9 +317,14 @@ export function createAcousticController(): AcousticController {
     }
   }
 
-  function stopVoiceCapture(): void {
+  function stopVoiceCapture(discard = false): void {
+    captureGeneration += 1;
+    if (discard && activeRecorder) activeRecorder.onstop = null;
     if (activeRecognition) {
       try {
+        activeRecognition.onresult = null;
+        activeRecognition.onend = null;
+        activeRecognition.onerror = null;
         activeRecognition.stop();
       } catch {
         // Ignore stop race.
@@ -284,9 +337,9 @@ export function createAcousticController(): AcousticController {
       } catch {
         // Ignore recorder stop race.
       }
-    } else {
-      stopMicStream();
     }
+    if (discard) activeRecorder = null;
+    stopMicStream();
   }
 
   async function startVoiceCapture(options: {
@@ -296,18 +349,24 @@ export function createAcousticController(): AcousticController {
     onAudioBlob?: (blob: Blob, mimeType: string) => void;
     onLevel?: (rms: number) => void;
     onError?: () => void;
+    onEnd?: () => void;
   }): Promise<boolean> {
     // 开口即打断 (Barge-in): 一旦用户启动语音输入, 立即切断主脑当前播报
     interruptPlayback();
-    stopVoiceCapture();
+    stopVoiceCapture(true);
+    const capture = captureGeneration;
 
-    // 优先开启麦克风电平监测用于驱动星冕球声波; 若存在 MediaRecorder 且无原生识别器则录制音频走后端转写
+    // 优先开启麦克风电平监测用于驱动语音波形; 若存在 MediaRecorder 且无原生识别器则录制音频走后端转写
     const RecognitionCtor = getSpeechRecognitionCtor();
     if (isSecureVoiceContext()) {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: { echoCancellation: true, noiseSuppression: true },
         });
+        if (capture !== captureGeneration) {
+          for (const track of stream.getTracks()) track.stop();
+          return false;
+        }
         activeMediaStream = stream;
         const ctx = ensureAudioContext();
         if (ctx && options.onLevel) {
@@ -340,6 +399,7 @@ export function createAcousticController(): AcousticController {
             if (ev.data.size > 0) chunks.push(ev.data);
           };
           recorder.onstop = () => {
+            if (activeRecorder !== recorder) return;
             activeRecorder = null;
             stopMicStream();
             if (chunks.length > 0) {
@@ -350,6 +410,7 @@ export function createAcousticController(): AcousticController {
           return true;
         }
       } catch {
+        if (capture !== captureGeneration) return false;
         stopMicStream();
       }
     }
@@ -385,6 +446,7 @@ export function createAcousticController(): AcousticController {
         rec.onend = () => {
           activeRecognition = null;
           stopMicStream();
+          options.onEnd?.();
         };
         rec.start();
         return true;
@@ -394,13 +456,14 @@ export function createAcousticController(): AcousticController {
       }
     }
 
+    stopMicStream();
     options.onError?.();
     return false;
   }
 
   function dispose(): void {
     interruptPlayback();
-    stopVoiceCapture();
+    stopVoiceCapture(true);
     if (audioCtx && audioCtx.state !== "closed") {
       void audioCtx.close().catch(() => {});
       audioCtx = null;

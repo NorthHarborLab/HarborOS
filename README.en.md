@@ -86,7 +86,7 @@ Install individual apps from Software Center. Each manifest lists the required p
 
 | App | Highlights |
 | --- | --- |
-| **[Harbor Mind](apps/harbor-mind/README.md)** | Silicon Symbiosis Mastermind (Phase 1): Silicon Corona multimodal studio & desktop spatial voice-text HUD supporting text and full-duplex voice conversation, Soma 4-layer physical neural gating, API / CLI cleanroom / offline brain cores, transparent Memory Crystal Wall & spatial window choreography |
+| **[Harbor Mind](apps/harbor-mind/README.md)** | Harbor Mind 0.1.6 supports text and voice chat in light and dark themes. The sidebar shows MCP activity for Photos and Board. The conversation follows streamed replies over a fixed waveform background. Supports API, isolated CLI and offline modes. |
 | **Harbor Code** | Full-stack code studio: Monaco multi-tab editor, shared workspace write locks, full-text search & Git |
 | **Harbor Agent** | AI coding workbench: integrates with OS AI routing & CLI agents, reviews diffs, manages Git & terminals |
 | **Harbor Board** | Personal whiteboard & task canvas: multi-workspace infinite board, status-bound swimlanes with drag-to-status sync, image attachments, start/due/reminder scheduling, dependency edges, desktop widget & controlled MCP service |
