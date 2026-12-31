@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
+using Harbor.AppSdk.Testing;
 using Harbor.Browser.Server;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -12,6 +13,27 @@ namespace Harbor.Browser.Tests;
 /// </summary>
 public sealed partial class BrowserEndpointTests
 {
+    /// <summary>
+    /// 验证合法分享在请求体边界可以写入, 多一个字节时拒绝解析
+    /// </summary>
+    /// <param name="path">桌面或移动分享接口</param>
+    /// <returns>请求体限额验证任务</returns>
+    [Theory]
+    [InlineData("/scout")]
+    [InlineData("/scout/share")]
+    public async Task ScoutBodyLimitAppliesBeforeBinding(string path)
+    {
+        const string body = """{"action":"share","kind":"text","text":"boundary"}""";
+        foreach (var length in new[] { 768 * 1024, 768 * 1024 + 1 })
+        {
+            using var request = HarborTestCallerHeaders.ApplyCallerHeaders(new HttpRequestMessage(HttpMethod.Post, path), Caller);
+            request.Content = new StringContent(body.PadRight(length), Encoding.UTF8, "application/json");
+            using var response = await _http.SendAsync(request);
+            Assert.Equal(length == 768 * 1024 ? 200 : 413, (int)response.StatusCode);
+        }
+        Assert.Single((await RequestAsync("/scout"))["journal"]!["inbox"]!.AsArray());
+    }
+
     /// <summary>
     /// 记录被授权的读取次数
     /// </summary>

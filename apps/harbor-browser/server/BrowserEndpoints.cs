@@ -8,6 +8,17 @@ namespace Harbor.Browser.Server;
 internal static class BrowserEndpoints
 {
     /// <summary>
+    /// 在绑定请求体前限制探索舱与移动分享的报文长度
+    /// </summary>
+    private sealed class ScoutBodyLimit : Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata
+    {
+        /// <summary>
+        /// 以字节为单位为截图编码和说明预留 768 KiB
+        /// </summary>
+        public long? MaxRequestBodySize => 768 * 1024;
+    }
+
+    /// <summary>
     /// 仅允许内核直接发送无账号的关机回调, 将业务拒绝转为双语错误且不暴露内部路径
     /// </summary>
     /// <param name="ctx">经过 SDK 网关解析的请求上下文</param>
@@ -89,10 +100,10 @@ internal static class BrowserEndpoints
             }
             await sessions.ScoutAsync(ctx.GetHarborCaller(), body, ct);
             return new ScoutShareReceipt(true);
-        }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(768 * 1024));
+        }).WithMetadata(new ScoutBodyLimit());
         scout.MapPost("", (HttpContext ctx, ScoutCommand body, CancellationToken ct) =>
             sessions.ScoutAsync(ctx.GetHarborCaller(), body, ct))
-            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(768 * 1024));
+            .WithMetadata(new ScoutBodyLimit());
 
         app.MapGet("/state", (HttpContext ctx, CancellationToken ct) =>
             sessions.GetStateAsync(ctx.GetHarborCaller(), English(ctx), ct));

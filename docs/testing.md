@@ -118,6 +118,13 @@ TMPDIR="/run/user/$(id -u)" DOTNET_PROCESSOR_COUNT=3 DOTNET_GCConserveMemory=7 \
 
 桌面类型检查、Lint、1017 项单测、39 项工程测试、4 项 SDK 测试、20 项打包测试、模块边界和 Shell 构建通过。系统包白名单与 23 个实际目录一致。浏览器矩阵列出 319 项，该命令只做发现。上文的 Chrome 记录只覆盖列出的实机操作。
 
+#### 推送后复核与打包修正
+
+- 同机 Chrome 159 使用独立测试配置，运行 `ai-budgets.spec.ts`、`governance-and-companion.spec.ts`、`mobile-share.spec.ts` 和 `window-settings.spec.ts` 共 18 项通过。移动测试指定了实际 Browser 暂存目录。授权和会话使用夹具。主脑四组浏览器脚本及 16 项原生联调与 CLI 测试通过。
+- 0.1.10 的签名归档和源码检查要分开记录。归档不含 C# 源文件，不能覆盖打包器对源码里的 MVC 引用检查。`harbor-packager check apps/harbor-browser` 复现失败。0.1.11 候选在两个入口改用 HTTP 请求大小元数据。[边界用例](../apps/harbor-browser/tests/BrowserEndpointTests.Scout.cs)分别发送 786432 和 786433 字节的合法 JSON，检查前者写入、后者被拒绝，收件箱最终只有一条。
+- 修正后，Browser 通过源码检查、100 项后端测试、29 项前端测试、探索舱 Chrome 测试及相对 0.1.10 的沙箱基线校验。34 个应用分批通过单应用验收，其中 Browser 使用 0.1.11 候选，其余应用沿用本轮通过的结果。整套脚本未在一次运行中全部通过。
+- 当前 SDK 导出只生成 AppSdk 0.4.0。若旧应用仍锁定 0.3.0，干净构建需先将经锁文件摘要核验的原版 `Harbor.AppSdk.0.3.0.nupkg` 放入 `.artifacts/sdk/nuget/`。没有 Git 元数据的导出目录使用 `GOFLAGS=-buildvcs=false` 运行 Browser 媒体依赖清单生成。并行复测中出现过截图入箱、重定向交还及代码编辑器用例超时，均在保留原断言和时限的复测中通过。
+
 ### 2026-12-29 桌面与应用验收记录
 
 - 交付前在 Linux x64 使用 .NET 11.0.100、Node 24.22.1、pnpm 10.26.0 构建。七个应用共通过 158 项前端测试，其中 25 项覆盖首屏与挂载时序。桌面工作区通过 993 项单测。上方两组 Chromium 用例分别通过 11 项和 1 项。
