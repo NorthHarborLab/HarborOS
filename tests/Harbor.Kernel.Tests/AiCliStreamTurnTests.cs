@@ -73,6 +73,15 @@ public sealed class AiCliStreamTurnTests : IAsyncLifetime
             if "--version" in args:
                 print("agy 1.9.9-test")
                 sys.exit(0)
+            if args == ["usage", "--json"]:
+                with open(__file__ + ".calls", "a") as f:
+                    f.write("x")
+                if os.path.exists(__file__ + ".transient"):
+                    print("Error: timeout", file=sys.stderr)
+                else:
+                    print("Error: Eligibility check failed: Your current account is not eligible for Antigravity, "
+                          "because it is not currently available in your location.", file=sys.stderr)
+                sys.exit(1)
             if "acp" in args:
                 selected_model = "gemini-default"
                 for raw in sys.stdin:
@@ -218,6 +227,20 @@ public sealed class AiCliStreamTurnTests : IAsyncLifetime
                 new AiCliEngineConfigItem("agy", "Fake Agy", true, fakeAgy, now),
                 new AiCliEngineConfigItem("codex", "Fake Codex", true, fakeCodex, now),
             ], CancellationToken.None);
+
+            var denied = Assert.Single((await aiCli.QuotasAsync(301, currentUid, false, "agy", false, default)).Engines);
+            Assert.Equal(TimeSpan.FromMinutes(5), AiCliService.QuotaLifetime(denied));
+            Assert.Equal(TimeSpan.FromSeconds(5), AiCliService.QuotaLifetime(denied with { Warnings = ["timeout"] }));
+            Assert.Same(denied, AiCliService.SelectQuotaSnapshot(denied,
+                denied with { Quotas = [new("weekly", 80, null)] }, DateTimeOffset.UtcNow));
+            Assert.True(Assert.Single((await aiCli.QuotasAsync(301, currentUid, false, "agy", false, default)).Engines).FromCache);
+            Assert.Equal("x", await File.ReadAllTextAsync(fakeAgy + ".calls"));
+            await aiCli.QuotasAsync(301, currentUid, false, "agy", true, default);
+            Assert.Equal("xx", await File.ReadAllTextAsync(fakeAgy + ".calls"));
+            await File.WriteAllTextAsync(fakeAgy + ".transient", "");
+            var transient = Assert.Single((await aiCli.QuotasAsync(301, currentUid, false, "agy", true, default)).Engines);
+            Assert.Equal(TimeSpan.FromSeconds(5), AiCliService.QuotaLifetime(transient));
+            Assert.Equal("xxxx", await File.ReadAllTextAsync(fakeAgy + ".calls"));
 
             await opsDb.ExecuteWriteAsync("""
                 INSERT INTO sdk_workspaces(id,name,root_path,owner_account_id,linux_uid,created_at_ms,updated_at_ms)

@@ -58,6 +58,7 @@ try {
       if (body.action === "allow") assert.equal(body.kind, "page");
       calls.push(body.action);
     }
+    const started = performance.now();
     const response = await fetch(base + path, {
       method,
       headers: {
@@ -68,11 +69,15 @@ try {
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
+    const bodyText = await response.text();
+    if (path === "/scout" && body) {
+      console.log("scout", body.action, body.kind ?? "-", response.status, Math.round(performance.now() - started), "ms");
+    }
     if (!response.ok) errors.push([path, response.status]);
     return {
       status: response.status,
       headers: { "content-type": "application/json" },
-      bodyText: await response.text(),
+      bodyText,
     };
   });
   await page.route("**/*", (route) => {
@@ -148,6 +153,14 @@ try {
   await expect(f.locator(".scout form img")).toHaveAttribute("src", /^data:image\/jpeg;base64,/);
   await click("保存到本机");
   await expect(f.locator(".scout article img")).toBeVisible();
+  await Promise.all([
+    page.waitForEvent("framenavigated", (frame) => frame.url().startsWith("http://browser.test/")),
+    page.locator("iframe").evaluate((frame) => { frame.src = frame.src; }),
+  ]);
+  await f.getByRole("tab", { name: "探索舱" }).click();
+  await click("主动分享");
+  await expect(f.locator(".scout article img")).toBeVisible();
+  await expect(f.locator(".scout article")).toHaveCount(3);
   await click("来源与复核");
   await f.locator(".scout input[type=url]").fill("https://public.test/selected");
   await f.locator(".scout select").selectOption("page");

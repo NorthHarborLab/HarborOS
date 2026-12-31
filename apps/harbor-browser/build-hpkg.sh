@@ -45,7 +45,7 @@ mkdir -p "$stage/server/linux-x64/sandbox-ro"
   chmod 755 "$stage/server/linux-x64/harbor-browser-media"
   {
     cat "$(go env GOROOT)/LICENSE"
-    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go list -mod=readonly -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' . |
+    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go list -mod=readonly -buildvcs=false -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' . |
       LC_ALL=C sort -u | while read -r module version dir; do
         printf '\n%s %s\n' "$module" "$version"
         cat "$dir/LICENSE"

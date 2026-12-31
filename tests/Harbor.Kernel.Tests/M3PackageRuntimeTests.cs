@@ -66,6 +66,35 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// 桌面事件流仍在线时关闭内核, 核验真实的按需进程和套接字均被收回
+    /// </summary>
+    /// <returns>内核停机回归任务</returns>
+    [Fact]
+    public async Task ShutdownWithLiveStreamReapsBackend()
+    {
+        await StartKernelAsync();
+        await SendJsonAsync("auth/sudo", """{"password":"password123"}""");
+        var (pub, priv) = PackageSigner.GenerateKeyPair();
+        var archive = Convert.ToBase64String(BuildPythonUdsFullStackHpkg(priv, pub));
+        await SendJsonAsync("system/apps/publishers", JsonSerializer.Serialize(
+            new TrustPublisherInput("Shutdown Test", pub), KernelJsonContext.Default.TrustPublisherInput), 201);
+        await SendJsonAsync("system/apps/install",
+            $$"""{"fileName":"hello-uds-1.0.0.hpkg","contentBase64":"{{archive}}","grantedCapabilities":["notifications.send"]}""", 201);
+        var supervisor = _app!.Services.GetRequiredService<AppProcessSupervisor>();
+        var session = await supervisor.EnsureRunningAsync("hello-uds");
+        using var child = System.Diagnostics.Process.GetProcessById(session.Pid);
+        using var response = await _client!.GetAsync("system/events/stream", HttpCompletionOption.ResponseHeadersRead);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(File.Exists(session.SocketPath));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await _app.StopAsync(deadline.Token);
+        await response.Content.CopyToAsync(Stream.Null, deadline.Token);
+        Assert.True(child.HasExited);
+        Assert.False(File.Exists(session.SocketPath));
+        Assert.Null(supervisor.GetSessionSnapshot("hello-uds"));
+    }
+
+    /// <summary>
     /// 验证未信任签名拦截, 信任发布者后安装全栈 .hpkg, 按需唤醒 UDS 后端, 借用 kernel-sdk.sock 能力与动态撤权/授权及干净卸载
     /// </summary>
     /// <returns>异步测试任务</returns>

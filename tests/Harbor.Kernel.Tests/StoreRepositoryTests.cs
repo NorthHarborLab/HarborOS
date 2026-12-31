@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -5,7 +6,9 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Harbor.Crypto;
 using Harbor.Kernel.Contracts;
+using Harbor.Kernel.Packages;
 using Harbor.Packager;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Harbor.Kernel.Tests;
@@ -123,6 +126,55 @@ public sealed partial class DesktopOverhaulApiTests
             ["signatureVerified"] = true
         };
         return (new JsonObject { ["schemaVersion"] = 1, ["name"] = "Test", ["packages"] = new JsonArray(entry) }, archive);
+    }
+
+    /// <summary>
+    /// 并发请求共用完整的已验签索引, 不复用不同公钥的信任结论, 不发布损坏条目
+    /// </summary>
+    /// <returns>本地源并发和校验回归任务</returns>
+    [Fact]
+    public async Task LocalCatalogCoalescesScansAndRejectsTamperedEntries()
+    {
+        await StartAsync();
+        var (metadata, archive) = await CreateRepositoryAsync();
+        var key = metadata["packages"]![0]!["publisherKeyId"]!.GetValue<string>();
+        var root = Directory.CreateDirectory(Path.Combine(_directory, "package-repo")).FullName;
+        foreach (var file in new[] { "z.hpkg", "a.hpkg", "bad.hpkg" })
+        {
+            await File.WriteAllBytesAsync(Path.Combine(root, file), archive);
+        }
+
+        using (var edited = ZipFile.Open(Path.Combine(root, "bad.hpkg"), ZipArchiveMode.Update))
+        {
+            var entry = edited.GetEntry("web/index.html")!;
+            using var content = entry.Open();
+            content.WriteByte((byte)'!');
+        }
+
+        var installer = _app!.Services.GetRequiredService<HpkgPackageInstaller>();
+        var scans = await Task.WhenAll(Enumerable.Range(0, 6)
+            .Select(_ => installer.ScanCatalogPackagesAsync(null, null, default)));
+        foreach (var scan in scans)
+        {
+            Assert.Same(scans[0].Index, scan.Index);
+            Assert.Equal(["a.hpkg", "z.hpkg"], scan.Index.Packages.Select(item => item.FileName));
+            Assert.True(scan.Trusted.SetEquals(["a.hpkg", "z.hpkg"]));
+        }
+
+        var (other, _) = PackageSigner.GenerateKeyPair();
+        var changed = await installer.ScanCatalogPackagesAsync(null, new Dictionary<string, string> { [key] = other }, default);
+        Assert.Empty(changed.Trusted);
+        var original = await installer.ScanCatalogPackagesAsync(null, null, default);
+        Assert.Equal(2, original.Trusted.Count);
+        var forced = await installer.ScanCatalogPackagesAsync(null, null, default, force: true);
+        Assert.NotSame(original.Index, forced.Index);
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            installer.ScanCatalogPackagesAsync(null, null, cancelled.Token, force: true));
+        Assert.Same(forced.Index, (await installer.ScanCatalogPackagesAsync(null, null, default)).Index);
+        File.Delete(Path.Combine(root, "a.hpkg"));
+        Assert.Equal("z.hpkg", Assert.Single((await installer.ScanCatalogPackagesAsync(null, null, default)).Index.Packages).FileName);
     }
 
     /// <summary>

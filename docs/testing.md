@@ -123,7 +123,20 @@ TMPDIR="/run/user/$(id -u)" DOTNET_PROCESSOR_COUNT=3 DOTNET_GCConserveMemory=7 \
 - 同机 Chrome 159 使用独立测试配置，运行 `ai-budgets.spec.ts`、`governance-and-companion.spec.ts`、`mobile-share.spec.ts` 和 `window-settings.spec.ts` 共 18 项通过。移动测试指定了实际 Browser 暂存目录。授权和会话使用夹具。主脑四组浏览器脚本及 16 项原生联调与 CLI 测试通过。
 - 0.1.10 的签名归档和源码检查要分开记录。归档不含 C# 源文件，不能覆盖打包器对源码里的 MVC 引用检查。`harbor-packager check apps/harbor-browser` 复现失败。0.1.11 候选在两个入口改用 HTTP 请求大小元数据。[边界用例](../apps/harbor-browser/tests/BrowserEndpointTests.Scout.cs)分别发送 786432 和 786433 字节的合法 JSON，检查前者写入、后者被拒绝，收件箱最终只有一条。
 - 修正后，Browser 通过源码检查、100 项后端测试、29 项前端测试、探索舱 Chrome 测试及相对 0.1.10 的沙箱基线校验。34 个应用分批通过单应用验收，其中 Browser 使用 0.1.11 候选，其余应用沿用本轮通过的结果。整套脚本未在一次运行中全部通过。
-- 当前 SDK 导出只生成 AppSdk 0.4.0。若旧应用仍锁定 0.3.0，干净构建需先将经锁文件摘要核验的原版 `Harbor.AppSdk.0.3.0.nupkg` 放入 `.artifacts/sdk/nuget/`。没有 Git 元数据的导出目录使用 `GOFLAGS=-buildvcs=false` 运行 Browser 媒体依赖清单生成。并行复测中出现过截图入箱、重定向交还及代码编辑器用例超时，均在保留原断言和时限的复测中通过。
+- 首轮在缺少 AppSdk 0.3.0 的干净目录里还原失败。导出脚本现支持按[工程手册](engineering.md)校验缓存或从固定历史源码重建。Browser 的 Go 构建及依赖清单均明确指定 `-buildvcs=false`。此前截图入箱、探索舱授权及代码编辑器用例曾在并行构建时超时，均在保留原断言和时限的复测中通过。
+
+#### 本机性能与停机回归
+
+- 从仓库根目录执行锁定还原和 Release 构建后，按本节的受限并发配置运行 `dotnet test HarborOS.slnx -c Release --no-build`。首轮 273 项中动态订阅测试超时，同一时段可见多个线程等待硬件驱动。合并并发温度读数并增加可取消等待后，274 项同批通过。测试包含命名管道模拟慢设备、两条 SSE 路径的停机信号及真实子进程与套接字回收。
+- [CLI 联调](../tests/Harbor.Kernel.Tests/AiCliStreamTurnTests.cs)使用本机看到的地区拒绝提示作为模拟 CLI 输出。地区拒绝只执行一次，五分钟内复用结果，不沿用旧余额。手动刷新立即重新采样，瞬时超时仍重试一次。没有验证外部服务恢复。
+- [本地源测试](../tests/Harbor.Kernel.Tests/StoreRepositoryTests.cs)覆盖并发、文件变动、同一标识下更换公钥、归档内容损坏、强制刷新和取消。已启用的内置本地源若存在索引文件，正式监听模式启动时会在后台重新校验归档一次。索引文件只用于判断是否预热，安装始终重新验签。
+- 在 `web/` 运行 `pnpm test:browser tests/store-index.spec.ts tests/ai-budgets.spec.ts --workers=1 --timeout=45000`，本机 Chrome 159 使用测试会话和模拟接口，21 项通过。Browser 独立验收通过 100 项后端及 29 项前端测试，探索舱使用隔离的 Native AOT 后端，重新加载应用后检查截图和三条分享仍可见。白板独立还原使用重建的历史包，32 项测试通过。
+
+#### 本机服务切换与浏览器入库
+
+2026-12-31，Linux x64，.NET 11.0.100。更新内核与 Host Agent 的 Native AOT 程序，保留原有 Shell、服务单元、数据库结构和应用安装版本。部署前已将 21 个 SQLite 库的备份逐一恢复到隔离环境并检查完整性。旧内核停机等待上限临时延长到 90 秒，切换后恢复 15 秒。两项服务的运行程序摘要与发布产物一致，就绪检查、本机及局域网三源地址、未登录访问拒绝、套接字归属和令牌权限检查通过。33 个应用的版本、发布者、启用状态、能力授权及 AI 预算和路由策略均与部署前一致。
+
+[Harbor Browser 0.1.11](../apps/harbor-browser/README.md#0111-探索舱分享修正) 已通过工程检查、暂存目录及签名归档沙箱检查和独立公钥验签。对比 0.1.10 的签名归档，清单仅版本变化，4 项宿主依赖满足要求。使用 Chrome 159 打开已部署桌面，软件中心显示 1 项待升级，当前版本为 0.1.10，可选版本为 0.1.11。此次仅入库，未执行用户环境中的升级或升级后验收。
 
 ### 2026-12-29 桌面与应用验收记录
 

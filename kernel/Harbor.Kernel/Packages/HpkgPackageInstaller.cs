@@ -237,16 +237,21 @@ public sealed partial class HpkgPackageInstaller
     /// 进程内复用内置目录的已验签快照, 不接受外部 JSON 声明的信任状态
     /// </summary>
     /// <param name="Files">归档路径, 长度和修改时间</param>
-    /// <param name="Publishers">扫描时信任的密钥标识</param>
+    /// <param name="Publishers">扫描时信任的密钥标识及公钥内容</param>
     /// <param name="Index">从实际归档生成的索引</param>
     /// <param name="Trusted">已经验签的文件名</param>
-    private sealed record CatalogSnapshot((string Path, long Size, long Modified)[] Files, string[] Publishers,
+    private sealed record CatalogSnapshot((string Path, long Size, long Modified)[] Files, KeyValuePair<string, string>[] Publishers,
         HarborRepositoryIndexDto Index, HashSet<string> Trusted);
 
     /// <summary>
     /// 当前内置仓库快照, 完整生成后整体替换
     /// </summary>
-    private volatile CatalogSnapshot? _catalogSnapshot;
+    private CatalogSnapshot? _catalogSnapshot;
+
+    /// <summary>
+    /// 仅串行化内置仓库的快照构建, 等待者入锁后重新检查目录与信任集合
+    /// </summary>
+    private readonly SemaphoreSlim _catalogGate = new(1, 1);
 
     /// <summary>
     /// 校验索引的软件标识与清单使用相同的字符集和长度
@@ -266,6 +271,33 @@ public sealed partial class HpkgPackageInstaller
     internal async Task<(HarborRepositoryIndexDto Index, HashSet<string> Trusted)> ScanCatalogPackagesAsync(
         string? directory, IReadOnlyDictionary<string, string>? publishers, CancellationToken ct, bool force = false)
     {
+        if (directory != null)
+        {
+            return await BuildCatalogAsync(directory, publishers, ct, force);
+        }
+
+        await _catalogGate.WaitAsync(ct);
+        try
+        {
+            return await BuildCatalogAsync(null, publishers, ct, force);
+        }
+        finally
+        {
+            _catalogGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// 有界并发核验独立归档, 按原始文件名顺序发布完整快照
+    /// </summary>
+    /// <param name="directory">外部路径或已持有扫描锁的内置目录</param>
+    /// <param name="publishers">受信任的发布者及其公钥</param>
+    /// <param name="ct">取消时不发布部分结果</param>
+    /// <param name="force">是否强制重新核验所有文件</param>
+    /// <returns>已核验的索引和可信文件集合</returns>
+    private async Task<(HarborRepositoryIndexDto Index, HashSet<string> Trusted)> BuildCatalogAsync(
+        string? directory, IReadOnlyDictionary<string, string>? publishers, CancellationToken ct, bool force)
+    {
         var root = directory ?? _options.PackagesCatalogDirectory;
         if (directory == null)
         {
@@ -278,57 +310,61 @@ public sealed partial class HpkgPackageInstaller
             .Where(f => f.LinkTarget == null && ValidPackageName(f.Name))
             .OrderBy(f => f.Name, StringComparer.Ordinal)
             .Select(f => (Path: f.FullName, Size: f.Length, Modified: f.LastWriteTimeUtc.Ticks)).ToArray();
-        var keys = publishers?.Keys.Order(StringComparer.Ordinal).ToArray() ?? [];
+        var keys = publishers?.OrderBy(pair => pair.Key, StringComparer.Ordinal).ToArray() ?? [];
         if (directory == null && !force && _catalogSnapshot is { } saved && files.SequenceEqual(saved.Files)
             && keys.SequenceEqual(saved.Publishers) && File.Exists(Path.Combine(root, "index.json")))
         {
             return (saved.Index, saved.Trusted);
         }
 
-        var packages = new List<HarborRepositoryPackageItemDto>();
-        var trusted = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (path, _, _) in files)
+        var items = new HarborRepositoryPackageItemDto?[files.Length];
+        var verified = new bool[files.Length];
+        var options = new ParallelOptions { MaxDegreeOfParallelism = Math.Min(3, Environment.ProcessorCount), CancellationToken = ct };
+        await Parallel.ForEachAsync(Enumerable.Range(0, files.Length), options, async (i, token) =>
         {
-            ct.ThrowIfCancellationRequested();
+            var path = files[i].Path;
             var name = Path.GetFileName(path);
             try
             {
                 if (!ValidPackageName(name) || File.ResolveLinkTarget(path, false) != null)
                 {
-                    continue;
+                    return;
                 }
 
                 await using var file = File.OpenRead(path);
                 if (file.Length > MaxTotalBytes)
                 {
-                    continue;
+                    return;
                 }
 
-                var (_, sig, manifest) = ParseAndVerifyArchiveStructure(file);
+                var (_, sig, manifest, _) = VerifyArchive(file, false, token);
                 file.Position = 0;
-                var hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(file, ct));
+                var hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(file, token));
                 if (publishers != null && publishers.TryGetValue(sig.KeyId, out var pem) &&
                     PackageSigner.VerifyDetached(BuildCanonicalDigestPayload(sig.Files), sig.Signature, pem))
                 {
-                    trusted.Add(name);
+                    verified[i] = true;
                 }
 
                 var iconUrl = directory == null && ValidCatalogId(manifest.Id) &&
                     File.Exists(Path.Combine(_options.WebRootDirectory, "store-icons", manifest.Id + ".svg"))
                     ? "/store-icons/" + manifest.Id + ".svg" : null;
-                packages.Add(new(manifest.Id, manifest.Name, manifest.Description, manifest.Version, manifest.Icon,
+                items[i] = new(manifest.Id, manifest.Name, manifest.Description, manifest.Version, manifest.Icon,
                     manifest.Backend != null, name, Uri.EscapeDataString(name), file.Length, hash, sig.KeyId,
                     manifest.Capabilities.ToArray(), manifest.AptDependencies?.ToArray() ?? [],
-                    manifest.Widgets?.ToArray() ?? [], manifest.FileHandlers?.ToArray() ?? [], manifest.Locales, "apps", iconUrl));
+                    manifest.Widgets?.ToArray() ?? [], manifest.FileHandlers?.ToArray() ?? [], manifest.Locales, "apps", iconUrl);
             }
             catch (Exception ex) when (ex is HpkgInstallException or IOException or InvalidDataException or
                 UnauthorizedAccessException or FormatException or CryptographicException)
             {
                 // 单个损坏的归档不应阻断其他软件包的同步
             }
-        }
-
-        var index = new HarborRepositoryIndexDto(1, "Harbor", "", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), packages.ToArray());
+        });
+        ct.ThrowIfCancellationRequested();
+        var packages = items.OfType<HarborRepositoryPackageItemDto>().ToArray();
+        var trusted = items.Where((item, i) => item != null && verified[i])
+            .Select(item => item!.FileName).ToHashSet(StringComparer.Ordinal);
+        var index = new HarborRepositoryIndexDto(1, "Harbor", "", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), packages);
         if (directory == null)
         {
             var temp = Path.Combine(root, Path.GetRandomFileName());
@@ -339,6 +375,7 @@ public sealed partial class HpkgPackageInstaller
                     await JsonSerializer.SerializeAsync(output, index, KernelJsonContext.Default.HarborRepositoryIndexDto, ct);
                 }
 
+                ct.ThrowIfCancellationRequested();
                 File.Move(temp, Path.Combine(root, "index.json"), true);
                 _catalogSnapshot = new CatalogSnapshot(files, keys, index, trusted);
             }
@@ -1114,8 +1151,20 @@ public sealed partial class HpkgPackageInstaller
     /// <param name="hpkgStream">归档流</param>
     /// <returns>条目字典, 签名对象, 清单对象与无头服务标记元组</returns>
     internal static (SortedDictionary<string, byte[]> Entries, HarborPackageSignature Sig, HarborPackageManifest Manifest, bool IsHeadless)
-        ParseAndVerifyArchiveStructureWithMetadata(Stream hpkgStream)
+        ParseAndVerifyArchiveStructureWithMetadata(Stream hpkgStream) =>
+        VerifyArchive(hpkgStream, true, CancellationToken.None);
+
+    /// <summary>
+    /// 安装和目录扫描共用路径, 长度, 摘要及清单校验, 扫描只保留两个元数据文件
+    /// </summary>
+    /// <param name="hpkgStream">归档输入流</param>
+    /// <param name="extract">安装时保留完整文件内容</param>
+    /// <param name="ct">目录扫描取消信号</param>
+    /// <returns>保留的文件, 签名, 清单与无头标记</returns>
+    private static (SortedDictionary<string, byte[]>, HarborPackageSignature, HarborPackageManifest, bool)
+        VerifyArchive(Stream hpkgStream, bool extract, CancellationToken ct)
     {
+        var digests = new Dictionary<string, (long Length, string Hash)>(StringComparer.Ordinal);
         SortedDictionary<string, byte[]> entries;
         HarborPackageSignature sigDoc;
         HarborPackageManifest manifest;
@@ -1132,23 +1181,47 @@ public sealed partial class HpkgPackageInstaller
             entries = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
             long totalBytes = 0;
 
+            var buffer = extract ? null : new byte[64 * 1024];
             foreach (var entry in archive.Entries)
             {
+                ct.ThrowIfCancellationRequested();
                 ValidateEntryPath(entry.FullName);
-                if (entry.Length < 0 || entry.Length > MaxSingleFileBytes || entries.ContainsKey(entry.FullName))
+                if (entry.Length < 0 || entry.Length > MaxSingleFileBytes || digests.ContainsKey(entry.FullName) ||
+                    (totalBytes += entry.Length) > MaxTotalBytes)
                 {
                     throw new HpkgInstallException(400, "hpkg_invalid_package", $"Invalid entry: {entry.FullName}");
                 }
 
                 using var es = entry.Open();
-                var bytes = ReadBounded(es, MaxSingleFileBytes);
-                totalBytes += bytes.LongLength;
-                if (totalBytes > MaxTotalBytes)
+                byte[] hash;
+                if (extract || entry.FullName is "signature.json" or "manifest.json")
                 {
-                    throw new HpkgInstallException(400, "hpkg_invalid_package", "Archive exceeds 64 MiB limit");
+                    var bytes = new byte[entry.Length];
+                    es.ReadExactly(bytes);
+                    entries.Add(entry.FullName, bytes);
+                    hash = SHA256.HashData(bytes);
+                }
+                else
+                {
+                    using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                    for (var remaining = entry.Length; remaining > 0;)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        var chunk = buffer.AsSpan(0, (int)Math.Min(remaining, buffer!.Length));
+                        es.ReadExactly(chunk);
+                        hasher.AppendData(chunk);
+                        remaining -= chunk.Length;
+                    }
+
+                    hash = hasher.GetHashAndReset();
                 }
 
-                entries[entry.FullName] = bytes;
+                if (es.ReadByte() != -1)
+                {
+                    throw new InvalidDataException("Unexpected entry length");
+                }
+
+                digests.Add(entry.FullName, (entry.Length, Convert.ToHexStringLower(hash)));
             }
 
             if (!entries.TryGetValue("signature.json", out var sigBytes) ||
@@ -1163,14 +1236,14 @@ public sealed partial class HpkgPackageInstaller
                        ?? throw new HpkgInstallException(400, "hpkg_invalid_package", "Malformed manifest.json");
             isHeadless = ReadHeadlessFlag(manifestBytes);
         }
-        catch (Exception ex) when (ex is InvalidDataException or JsonException)
+        catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException or JsonException)
         {
             throw new HpkgInstallException(400, "hpkg_invalid_package", ex.Message);
         }
 
         if (!string.Equals(sigDoc.Algorithm, "ecdsa-p256-sha256", StringComparison.Ordinal) ||
             string.IsNullOrWhiteSpace(sigDoc.KeyId) || string.IsNullOrWhiteSpace(sigDoc.Signature) ||
-            sigDoc.Files == null || sigDoc.Files.Count != entries.Count - 1)
+            sigDoc.Files == null || sigDoc.Files.Count != digests.Count - 1)
         {
             throw new HpkgInstallException(400, "hpkg_invalid_package", "Signature metadata mismatch");
         }
@@ -1179,15 +1252,15 @@ public sealed partial class HpkgPackageInstaller
         foreach (var digest in sigDoc.Files)
         {
             if (digest == null || string.IsNullOrEmpty(digest.Path) || digest.Path == "signature.json" ||
-                !covered.Add(digest.Path) || !entries.TryGetValue(digest.Path, out var actual) ||
-                actual.LongLength != digest.SizeBytes ||
-                !string.Equals(Convert.ToHexStringLower(SHA256.HashData(actual)), digest.Sha256, StringComparison.Ordinal))
+                !covered.Add(digest.Path) || !digests.TryGetValue(digest.Path, out var actual) ||
+                actual.Length != digest.SizeBytes ||
+                !string.Equals(actual.Hash, digest.Sha256, StringComparison.Ordinal))
             {
                 throw new HpkgInstallException(400, "hpkg_invalid_package", $"Digest mismatch: {digest?.Path}");
             }
         }
 
-        ValidateManifest(manifest, entries, isHeadless);
+        ValidateManifest(manifest, digests, isHeadless);
         return (entries, sigDoc, manifest, isHeadless);
     }
 
@@ -1199,7 +1272,7 @@ public sealed partial class HpkgPackageInstaller
     /// <param name="entries">安装时归档内容</param>
     /// <returns>扩展定义是否合法</returns>
     internal static bool ValidExtensions(IReadOnlyList<HarborWidgetDefinition>? widgets,
-        IReadOnlyList<HarborFileHandlerDefinition>? handlers, SortedDictionary<string, byte[]>? entries = null)
+        IReadOnlyList<HarborFileHandlerDefinition>? handlers, IReadOnlyDictionary<string, (long Length, string Hash)>? entries = null)
     {
         var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var widget in widgets ?? [])
@@ -1253,7 +1326,7 @@ public sealed partial class HpkgPackageInstaller
     /// <param name="isHeadless">是否声明为 headless 无界面后台服务包</param>
     private static void ValidateManifest(
         HarborPackageManifest manifest,
-        SortedDictionary<string, byte[]> entries,
+        IReadOnlyDictionary<string, (long Length, string Hash)> entries,
         bool isHeadless = false)
     {
         if (manifest.SchemaVersion != 1 || manifest.Version == "." ||
@@ -1379,37 +1452,6 @@ public sealed partial class HpkgPackageInstaller
                 throw new HpkgInstallException(400, "hpkg_invalid_package", $"Path traversal segment in {entryPath}");
             }
         }
-    }
-
-    /// <summary>
-    /// 按字节上限安全读取压缩流
-    /// </summary>
-    /// <param name="stream">输入流</param>
-    /// <param name="maxBytes">最大字节数</param>
-    /// <returns>字节数组</returns>
-    private static byte[] ReadBounded(Stream stream, long maxBytes)
-    {
-        using var ms = new MemoryStream();
-        var buf = new byte[16 * 1024];
-        long total = 0;
-        while (true)
-        {
-            var read = stream.Read(buf, 0, buf.Length);
-            if (read <= 0)
-            {
-                break;
-            }
-
-            total += read;
-            if (total > maxBytes)
-            {
-                throw new HpkgInstallException(400, "hpkg_invalid_package", "File exceeds 32 MiB limit");
-            }
-
-            ms.Write(buf, 0, read);
-        }
-
-        return ms.ToArray();
     }
 
     /// <summary>

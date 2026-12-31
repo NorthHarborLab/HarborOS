@@ -146,6 +146,11 @@ public static class KernelApplication
             sp.GetRequiredService<ILogger<SystemHealthEventMonitor>>()));
         builder.Services.AddHostedService(sp => sp.GetRequiredService<SystemHealthEventMonitor>());
         builder.Services.AddSingleton<HpkgPackageInstaller>();
+        if (bindKestrelPorts)
+        {
+            builder.Services.AddHostedService<CatalogWarmup>();
+        }
+
         builder.Services.AddSingleton<SystemPackageSeeder>();
 
         var app = builder.Build();

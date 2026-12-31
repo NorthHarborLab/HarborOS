@@ -193,6 +193,25 @@ public sealed class DesktopRealtimeSseTests : IAsyncDisposable
     }
 
     /// <summary>
+    /// 桌面未主动断开时停机通知应结束事件流, 给应用回收留出时间
+    /// </summary>
+    /// <param name="path">桌面或系统事件流路径</param>
+    /// <returns>等待读取到服务端的流结束标记</returns>
+    [Theory]
+    [InlineData("system/events/stream")]
+    [InlineData("desktop/events/stream")]
+    public async Task ShutdownEndsOpenDesktopStream(string path)
+    {
+        await StartAsync();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var response = await adminClient.GetAsync(path, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token);
+        app.Lifetime.StopApplication();
+        await stream.CopyToAsync(Stream.Null, deadline.Token);
+    }
+
+    /// <summary>
     /// 验证统一 SSE 流声明能力头, 推送标准化宿主机监控帧且不会向 os_event_log 产生任何 SQLite 写入
     /// </summary>
     /// <returns>异步测试任务</returns>

@@ -83,28 +83,32 @@ internal sealed partial class BrowserStore
     /// <returns>独立的可修改副本</returns>
     internal async Task<ScoutJournal> ReadScoutAsync(long account, CancellationToken ct)
     {
-        var rows = await _db.QueryListAsync("SELECT content FROM browser_scout WHERE account_id = $account;",
-            static row => row.GetString(0), p => p.AddWithValue("$account", account), ct);
-        return rows.Count == 0 ? new ScoutJournal([], []) :
-            JsonSerializer.Deserialize(rows.Single(), BrowserJsonContext.Default.ScoutJournal)
+        var content = await _db.QueryScalarStringAsync("SELECT content FROM browser_scout WHERE account_id = $account;",
+            p => p.AddWithValue("$account", account), ct);
+        return content is null ? new ScoutJournal([], []) :
+            JsonSerializer.Deserialize(content, BrowserJsonContext.Default.ScoutJournal)
                 ?? throw new InvalidDataException("探索资料损坏");
     }
 
     /// <summary>
-    /// 在一次写入中保存额度预扣或最新证据
+    /// 在账号锁内完成截图与资料序列化, 避免占用全库写事务
     /// </summary>
     /// <param name="account">网关核验的账号</param>
     /// <param name="journal">有界的私有资料</param>
     /// <param name="ct">取消信号</param>
     /// <returns>数据库写入任务</returns>
-    internal Task SaveScoutAsync(long account, ScoutJournal journal, CancellationToken ct) =>
-        _db.ExecuteWriteAsync(
+    internal Task SaveScoutAsync(long account, ScoutJournal journal, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var content = JsonSerializer.Serialize(journal, BrowserJsonContext.Default.ScoutJournal);
+        return _db.ExecuteWriteAsync(
             """
             INSERT INTO browser_scout (account_id, content) VALUES ($account, $content)
             ON CONFLICT(account_id) DO UPDATE SET content = excluded.content;
             """, p =>
             {
                 p.AddWithValue("$account", account);
-                p.AddWithValue("$content", JsonSerializer.Serialize(journal, BrowserJsonContext.Default.ScoutJournal));
+                p.AddWithValue("$content", content);
             }, ct);
+    }
 }

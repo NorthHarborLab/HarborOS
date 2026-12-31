@@ -224,7 +224,10 @@ internal sealed partial class CoreApi
             return;
         }
 
-        var ct = context.RequestAborted;
+        // Kestrel 先等待在途请求结束, 桌面仍打开时不能只等待客户端主动断开
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted,
+            context.RequestServices.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping);
+        var ct = lifetime.Token;
         var cursorText = context.Request.Query["cursor"].ToString();
         long.TryParse(cursorText, out var lastSequence);
         if (lastSequence < 0)

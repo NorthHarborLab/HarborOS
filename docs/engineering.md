@@ -126,6 +126,8 @@ bash scripts/sdk/export-sdk-artifacts.sh
 
 [导出脚本](../scripts/sdk/export-sdk-artifacts.sh)从项目版本构建 Harbor.AppSdk、Harbor.Sqlite、Harbor.Vector、Harbor.Inference 与桌面 SDK，保留已有包源与用户缓存。NuGet 在未签名阶段规范化归档条目和时间。仅需后端时可追加 `--nuget-only`。同名制品仅接受字节一致的结果，内容变更须升级版本并核验消费者锁。导出包的版本取自四个 csproj 与桌面 SDK 的 package.json。归档与签名必须分阶段执行。
 
+独立应用仍有锁定 Harbor.AppSdk 0.3.0 的消费方。导出脚本先核对本地源中的原版归档，缺失时检查 NuGet 用户缓存。两处均未找到时，完整克隆可以从固定提交 `9ea2eccd08b72cb657a071fbbe19118b136b7fd0` 在临时目录重建。三条路径都核对发布时的 SHA-512，摘要不一致时停止。浅克隆或无 Git 目录需要能访问该提交，或提前提供原版 `.artifacts/sdk/nuget/Harbor.AppSdk.0.3.0.nupkg` 或相应的 NuGet 缓存。当前版 0.4.0 与历史版并存，不改消费方的锁文件。
+
 **仅在有意升级依赖时重算锁文件。** 先将已核验的制品放到消费方配置的本地源，并更新明确版本。以下以系统备份后端为例，其他应用替换项目路径。日常验证只执行最后的锁定还原。遇到 `NU1403` 先比对来源、版本和内容哈希，未查明原因前不得刷新锁。
 
 ```bash

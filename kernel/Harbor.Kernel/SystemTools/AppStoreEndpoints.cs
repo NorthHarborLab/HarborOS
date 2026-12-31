@@ -125,29 +125,7 @@ internal sealed partial class CoreApi
         var installedList = await LoadInstalledAppDtosAsync(locale, pubNameMap);
         var installedVerMap = installedList.ToDictionary(a => a.AppId, a => a.ActiveVersion, StringComparer.Ordinal);
         var sources = await LoadSources();
-        var builtinLocal = sources.FirstOrDefault(s =>
-            s.Source is { Id: "local-default", Enabled: true, Kind: "local", Url: "local://package-repo", IndexKeyId: null });
-        if (builtinLocal.Source is { } localSource)
-        {
-            try
-            {
-                var (scanned, _) = await Installer.ScanCatalogPackagesAsync(null, null, Ct);
-                if (builtinLocal.Index is null ||
-                    builtinLocal.Index.Packages.Length != scanned.Packages.Length ||
-                    localSource.LastSyncedAtMs != scanned.UpdatedAtMs)
-                {
-                    if (await CacheIndex(localSource, scanned))
-                    {
-                        sources = await LoadSources();
-                    }
-                }
-            }
-            catch (Exception ex) when (SourceFailure(ex))
-            {
-                // 内置目录瞬时读取异常时保留已有索引快照
-            }
-        }
-
+        // SourceCatalog 统一扫描并回写内置索引, 避免同一请求重复读取仓库
         var catalog = await SourceCatalog(sources, pubPemMap, installedVerMap, locale);
 
         return Results.Json(

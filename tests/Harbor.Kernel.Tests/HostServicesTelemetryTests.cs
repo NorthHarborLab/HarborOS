@@ -18,6 +18,42 @@ public sealed class HostServicesTelemetryTests : IDisposable
     private readonly string _tempDir = Directory.CreateTempSubdirectory("harbor-hs-telemetry-").FullName;
 
     /// <summary>
+    /// 用命名管道模拟阻塞的驱动读数, 验证取消采样后摘要请求仍可继续
+    /// </summary>
+    /// <returns>模拟设备采样任务</returns>
+    [Fact]
+    public async Task BlockedSensorDoesNotHoldMonitorGateAfterCancellation()
+    {
+        var chip = Directory.CreateDirectory(Path.Combine(_tempDir, "class", "hwmon", "hwmon0"));
+        var path = Path.Combine(chip.FullName, "temp1_input");
+        using var fifo = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("/usr/bin/mkfifo")
+        {
+            ArgumentList = { path }
+        })!;
+        await fifo.WaitForExitAsync();
+        Assert.Equal(0, fifo.ExitCode);
+
+        var monitor = new HostResourceMonitor(sysRoot: _tempDir);
+        var query = new HostMonitorSnapshotQuery(SummaryOnly: true, IncludeSensors: true);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        using var stop = new CancellationTokenSource();
+        using (var writer = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
+        {
+            var reading = monitor.GetSnapshotAsync(query, cancellationToken: stop.Token);
+            while (Directory.EnumerateFiles("/proc/self/fd").Count(file => new FileInfo(file).LinkTarget == path) < 2)
+            {
+                await Task.Delay(10, deadline.Token);
+            }
+
+            await stop.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => reading.WaitAsync(TimeSpan.FromSeconds(2)));
+            var summary = await monitor.GetSnapshotAsync(query with { IncludeSensors = false }, cancellationToken: deadline.Token);
+            Assert.Null(summary.Sensors);
+            writer.Write("42000"u8);
+        }
+    }
+
+    /// <summary>
     /// 清理临时目录
     /// </summary>
     public void Dispose()

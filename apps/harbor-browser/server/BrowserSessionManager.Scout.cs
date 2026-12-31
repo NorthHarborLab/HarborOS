@@ -176,7 +176,7 @@ internal sealed partial class BrowserSessionManager
             {
                 throw TooLarge();
             }
-            var bytes = new byte[512 * 1024];
+            var bytes = new byte[Math.Min(512 * 1024, image.Length / 4 * 3)];
             if (!Convert.TryFromBase64String(image, bytes, out var count) || count < 16 ||
                 bytes[0] != 255 || bytes[1] != 216 || bytes[2] != 255 || bytes[count - 2] != 255 || bytes[count - 1] != 217)
             {

@@ -14,6 +14,52 @@ namespace Harbor.HostBridge;
 public sealed class HostResourceMonitor
 {
     /// <summary>
+    /// 仅合并同一台主机尚未返回的物理读数, 不复用上一次已完成的温度
+    /// </summary>
+    private static readonly SensorProbe HostSensors = new("/sys");
+
+    /// <summary>
+    /// 自定义挂载点使用独立采样器, 不共享其他主机的数据
+    /// </summary>
+    private readonly SensorProbe _sensors;
+
+    /// <summary>
+    /// 隔离不可取消的驱动属性读取, 单个订阅取消时仅终止自身等待
+    /// </summary>
+    /// <param name="root">传感器挂载目录</param>
+    private sealed class SensorProbe(string root)
+    {
+        /// <summary>
+        /// 保护共享任务的创建和替换, 不在锁内等待驱动
+        /// </summary>
+        private readonly object _gate = new();
+
+        /// <summary>
+        /// 当前仍在采集的温度与显卡数据
+        /// </summary>
+        private Task<HostSensorMetrics>? _pending;
+
+        /// <summary>
+        /// 合并历史记录与实时监控的并发请求, 允许停机时提前返回
+        /// </summary>
+        /// <param name="ct">单次订阅或后台服务的取消信号</param>
+        /// <returns>本轮实际传感器读数</returns>
+        internal Task<HostSensorMetrics> ReadAsync(CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            lock (_gate)
+            {
+                if (_pending is null || _pending.IsCompleted)
+                {
+                    _pending = Task.Run(() => LinuxSensorReader.Read(root), CancellationToken.None);
+                }
+
+                return _pending.WaitAsync(ct);
+            }
+        }
+    }
+
+    /// <summary>
     /// 定义首次冷启动采样时用于生成真实首屏 CPU 与吞吐差分的快速微采样等待毫秒数常量
     /// </summary>
     public const int ColdStartMicroSampleDelayMilliseconds = 80;
@@ -140,6 +186,7 @@ public sealed class HostResourceMonitor
         _passwdReader = passwdReader ?? new LinuxPasswdReader();
         _procRoot = procRoot;
         _sysRoot = sysRoot;
+        _sensors = sysRoot == "/sys" ? HostSensors : new SensorProbe(sysRoot);
         _clockTicksPerSecond = Math.Max(1L, Sysconf(2));
         var sysPageSize = Environment.SystemPageSize;
         _pageSizeBytes = sysPageSize > 0 ? sysPageSize : 4096L;
@@ -237,7 +284,8 @@ public sealed class HostResourceMonitor
                     raw = CaptureRawSample(hardware);
                 }
 
-                computed = ComputeSample(previous, raw, hardware, includeSensors);
+                var sensors = includeSensors ? await _sensors.ReadAsync(cancellationToken).ConfigureAwait(false) : null;
+                computed = ComputeSample(previous, raw, hardware, sensors);
                 if (hardware)
                 {
                     _previousHardware = raw;
@@ -583,13 +631,13 @@ public sealed class HostResourceMonitor
     /// <param name="previous">前一次原始快照</param>
     /// <param name="current">当前最新原始快照</param>
     /// <param name="summaryOnly">摘要模式跳过进程差分</param>
-    /// <param name="includeSensors">是否采集温度与显卡传感器</param>
+    /// <param name="sensors">当前温度与显卡传感器读数, 未订阅时为空</param>
     /// <returns>已完成差分计算的整机快照</returns>
     private ComputedSystemSample ComputeSample(
         RawSystemSample previous,
         RawSystemSample current,
         bool summaryOnly,
-        bool includeSensors)
+        HostSensorMetrics? sensors)
     {
         var elapsedSeconds = Math.Max(0.001, ElapsedSeconds(previous.StopwatchTimestamp, current.StopwatchTimestamp));
         var elapsedMs = elapsedSeconds * 1000.0;
@@ -782,7 +830,7 @@ public sealed class HostResourceMonitor
             Memory: current.Memory,
             Disks: disks,
             Networks: networks,
-            Sensors: includeSensors ? LinuxSensorReader.Read(_sysRoot) : null,
+            Sensors: sensors,
             Users: users,
             AllProcesses: allProcesses,
             ProcessRates: processRates);

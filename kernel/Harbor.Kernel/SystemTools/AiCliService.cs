@@ -521,7 +521,7 @@ public sealed partial class AiCliService
                 {
                     _lastGoodQuotas[cacheKey] = status;
                 }
-                else if (!status.Enabled || !status.Available || status.LoginRequired)
+                else if (!status.Enabled || !status.Available || status.LoginRequired || IsRegionDenied(status))
                 {
                     _lastGoodQuotas.TryRemove(cacheKey, out _);
                 }
@@ -530,8 +530,7 @@ public sealed partial class AiCliService
                     ? lastGood
                     : cached?.Status;
                 var selected = SelectQuotaSnapshot(status, previous, completed);
-                var retry = status.Enabled && status.Available && !status.LoginRequired && status.Quotas.Length == 0;
-                _quotaCache[cacheKey] = new CachedQuotaEntry(selected, completed.Add(retry ? TimeSpan.FromSeconds(5) : QuotaCacheTtl));
+                _quotaCache[cacheKey] = new CachedQuotaEntry(selected, completed.Add(QuotaLifetime(status)));
                 return selected;
             }
             finally
@@ -599,7 +598,7 @@ public sealed partial class AiCliService
         AiCliEngineQuotaStatusDto current, AiCliEngineQuotaStatusDto? previous, DateTimeOffset now)
     {
         if (previous is null || current.Engine != previous.Engine || !current.Enabled || !current.Available ||
-            current.LoginRequired || current.Quotas.Length != 0 || previous.Quotas.Length == 0 ||
+            current.LoginRequired || IsRegionDenied(current) || current.Quotas.Length != 0 || previous.Quotas.Length == 0 ||
             (current.AccountType is not null && current.AccountType != previous.AccountType) ||
             !DateTimeOffset.TryParse(previous.CapturedAt, CultureInfo.InvariantCulture, DateTimeStyles.None, out var captured) ||
             now - captured >= QuotaStaleFallbackTtl)
@@ -1640,6 +1639,50 @@ public sealed partial class AiCliService
     }
 
     /// <summary>
+    /// 地区拒绝使用固定摘要, 避免透传命令行中可能包含的账号信息
+    /// </summary>
+    private const string AgyRegionDenied = "Antigravity is not available in your region";
+
+    /// <summary>
+    /// 仅识别明确的地区限制, 不把普通超时或登录失败判为长期拒绝
+    /// </summary>
+    /// <param name="text">命令的标准输出或错误流</param>
+    /// <returns>是否已确定当前地区不可用</returns>
+    private static bool HasRegionDenial(string text) =>
+        text.Contains("not currently available in your location", StringComparison.OrdinalIgnoreCase) ||
+        text.Contains("region not eligible", StringComparison.OrdinalIgnoreCase) ||
+        text.Contains("region is not eligible", StringComparison.OrdinalIgnoreCase) ||
+        text.Contains("not available in your region", StringComparison.OrdinalIgnoreCase) ||
+        text.Contains("not available in your current location", StringComparison.OrdinalIgnoreCase) ||
+        text.Contains("not available in your country", StringComparison.OrdinalIgnoreCase) ||
+        text.Contains("not supported in your region", StringComparison.OrdinalIgnoreCase) ||
+        text.Contains("unsupported_country_region_territory", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 仅对无窗口的 Antigravity 地区拒绝应用退避
+    /// </summary>
+    /// <param name="status">本次实际采样</param>
+    /// <returns>是否应禁止旧窗口回填</returns>
+    private static bool IsRegionDenied(AiCliEngineQuotaStatusDto status) =>
+        status.Engine == EngineAgy && status.Quotas.Length == 0 && status.Warnings.Contains(AgyRegionDenied);
+
+    /// <summary>
+    /// 地区拒绝等待五分钟, 瞬态失败五秒后可重试, 手动刷新仍可绕过缓存
+    /// </summary>
+    /// <param name="status">本次实际采样</param>
+    /// <returns>当前账号和引擎的缓存期限</returns>
+    internal static TimeSpan QuotaLifetime(AiCliEngineQuotaStatusDto status)
+    {
+        if (IsRegionDenied(status))
+        {
+            return TimeSpan.FromMinutes(5);
+        }
+
+        return status.Enabled && status.Available && !status.LoginRequired && status.Quotas.Length == 0
+            ? TimeSpan.FromSeconds(5) : QuotaCacheTtl;
+    }
+
+    /// <summary>
     /// 采集 Antigravity 实时配额状态, 遇到瞬时错误或空窗口时自动重试一次并保留可读错误摘要
     /// </summary>
     /// <param name="actor">目标 Linux 用户</param>
@@ -1690,7 +1733,16 @@ public sealed partial class AiCliService
                     {
                         break;
                     }
+                }
 
+                if (HasRegionDenial(stderr) || HasRegionDenial(stdout))
+                {
+                    lastWarning = AgyRegionDenied;
+                    break;
+                }
+
+                if (exit == 0)
+                {
                     lastWarning = SummarizeCliWarning(stderr, stdout, "Antigravity 未返回有效配额窗口");
                 }
                 else if (stderr.Contains("login", StringComparison.OrdinalIgnoreCase) ||
