@@ -615,22 +615,21 @@ public sealed partial class AiCliService
     /// <summary>
     /// 非阻塞读取进程内已缓存的本机 CLI 引擎配额快照, 避免在心跳或后台只读查询时拉起子进程
     /// </summary>
-    /// <returns>按引擎代码去重后的最新缓存配额快照列表</returns>
-    internal AiCliEngineQuotaStatusDto[] GetCachedQuotasSnapshot()
+    /// <param name="accountId">经授权的调用账号</param>
+    /// <param name="ct">读取当前本机身份的取消令牌</param>
+    /// <returns>当前账号及绑定身份的有效缓存配额快照列表</returns>
+    internal async Task<AiCliEngineQuotaStatusDto[]> GetCachedQuotasSnapshotAsync(long accountId, CancellationToken ct)
     {
-        var byEngine = new Dictionary<string, (AiCliEngineQuotaStatusDto Status, DateTimeOffset ExpiresAt)>(StringComparer.OrdinalIgnoreCase);
-        foreach (var entry in _quotaCache.Values)
+        if (accountId <= 0 || _quotaCache.IsEmpty)
         {
-            var code = entry.Status.Engine;
-            if (!byEngine.TryGetValue(code, out var current) || entry.ExpiresAt > current.ExpiresAt)
-            {
-                byEngine[code] = (entry.Status with { FromCache = true }, entry.ExpiresAt);
-            }
+            return [];
         }
-
-        return byEngine.Values
-            .OrderBy(item => item.Status.Engine, StringComparer.OrdinalIgnoreCase)
-            .Select(item => item.Status)
+        var actor = await ResolveActorAsync(accountId, null, false, ct).ConfigureAwait(false);
+        var prefix = $"{accountId}|{actor.LinuxUid}|";
+        var now = DateTimeOffset.UtcNow;
+        return _quotaCache.Where(pair => pair.Key.StartsWith(prefix, StringComparison.Ordinal) && pair.Value.ExpiresAt > now)
+            .OrderBy(pair => pair.Value.Status.Engine, StringComparer.OrdinalIgnoreCase)
+            .Select(pair => pair.Value.Status with { FromCache = true })
             .ToArray();
     }
 

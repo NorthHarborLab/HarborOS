@@ -111,7 +111,7 @@ internal sealed class FakeMindSpeechBridge : IMindSpeechBridge
 /// <summary>
 /// 通过真实回环宿主与嵌入式 SQLite 验证主脑一期离线零模型神经门控, 多模态文字语音对话, 立即遗忘与跨账号隔离
 /// </summary>
-public sealed class MindServerTests : IAsyncLifetime
+public sealed partial class MindServerTests : IAsyncLifetime
 {
     /// <summary>
     /// 当前测试用例独占的临时私有 mind.db 目录路径
@@ -543,7 +543,7 @@ public sealed class MindServerTests : IAsyncLifetime
     /// </summary>
     /// <returns>验证完成的异步任务</returns>
     [Fact]
-    public async Task CliEngineOrderingAndPersonaModelSelection_PersistAndOrderFailoverCleanly()
+    public async Task CliEngineSelectionNeverSwitchesSubscription()
     {
         var updated = await SendJsonAsync(HttpMethod.Put, "/persona", new JsonObject
         {
@@ -556,6 +556,7 @@ public sealed class MindServerTests : IAsyncLifetime
         Assert.Equal("codex", updated["cliEngine"]!.GetValue<string>());
 
         var ordered = MindCortexService.BuildOrderedCliCandidates("codex", ["agy", "codex"]);
-        Assert.Equal(["codex", "agy"], ordered);
+        Assert.Equal(["codex"], ordered);
+        Assert.Empty(MindCortexService.BuildOrderedCliCandidates("codex", ["agy"]));
     }
 }

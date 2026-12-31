@@ -93,6 +93,35 @@ const {
   storageRows,
 } = desktop;
 const mindApp = computed(() => availableApps.value.find((app) => app.id === "harbor-mind"));
+// Use the existing authorized, origin-checked window. No new session or public upload route.
+const shareApp = computed(() =>
+  availableApps.value.find(
+    (app) =>
+      app.id === "harbor-browser" &&
+      app.hpkgBackend &&
+      app.intents?.some((item) => item.id === "mobile-share"),
+  ),
+);
+const shareWindowId = ref<string>();
+const openingShare = ref(false);
+const shareWindow = computed(() =>
+  windows.find(
+    (item) =>
+      item.id === shareWindowId.value &&
+      !item.minimized &&
+      item.app.id === shareApp.value?.id &&
+      item.app.version === shareApp.value?.version,
+  ),
+);
+async function openMobileShare() {
+  if (!shareApp.value || openingShare.value) return;
+  openingShare.value = true;
+  try {
+    shareWindowId.value = (await desktop.open(shareApp.value, { intent: "mobile-share" }))?.id;
+  } finally {
+    openingShare.value = false;
+  }
+}
 const mindEnabled = computed(() => status.value === "ready" && Boolean(mindApp.value));
 const mindHudVisible = computed(
   () =>
@@ -455,6 +484,13 @@ function openFromMenu(app: AppManifest) {
   menuOpen.value = false;
 }
 const t = createTranslator({
+  share: { "zh-CN": "分享到探索舱", "en-US": "Share to Scout" },
+  leaveShare: { "zh-CN": "退出分享", "en-US": "Close sharing" },
+  desktopSize: {
+    "zh-CN": "将窗口扩大至至少 1024 × 640，以使用完整桌面。",
+    "en-US": "Use a window of at least 1024 × 640 for the full desktop.",
+  },
+  desktopOnly: { "zh-CN": "请使用电脑浏览器", "en-US": "Use a desktop browser" },
   elevate: { "zh-CN": "申请 Sudo 提权", "en-US": "Request Sudo elevation" },
   revoke: { "zh-CN": "取消 Sudo 提权", "en-US": "Revoke Sudo elevation" },
   countdown: { "zh-CN": "Sudo {time}", "en-US": "Sudo {time}" },
@@ -879,6 +915,7 @@ const commandEntries = computed<CommandEntry[]>(() => {
       @close="budgetOpen = false"
     />
     <DesktopWindows
+      :share-window-id="shareWindow?.id"
       :desktop="desktop"
       :memos="memoReminders.items.value"
       :current-time="currentTime"
@@ -1192,14 +1229,31 @@ const commandEntries = computed<CommandEntry[]>(() => {
         />
       </div>
     </FormModal>
-    <div class="small-screen">
-      <img
-        class="small-screen-mark"
-        src="/login-assets/harbor-mark.png"
-        alt="Harbor Desktop Logo"
-      />
-      <h2>请使用电脑浏览器</h2>
-      <p>将窗口扩大至至少 1024 × 640，以使用完整桌面。</p>
+    <div class="small-screen" :class="{ 'is-sharing': shareWindow }">
+      <div v-if="shareWindow" class="share-header">
+        <strong>{{ t("share") }}</strong>
+        <button type="button" class="button" @click="desktop.close(shareWindow)">
+          {{ t("leaveShare") }}
+        </button>
+      </div>
+      <template v-else>
+        <img
+          class="small-screen-mark"
+          src="/login-assets/harbor-mark.png"
+          alt="Harbor Desktop Logo"
+        />
+        <h2>{{ shareApp ? shareApp.name : t("desktopOnly") }}</h2>
+        <button
+          v-if="shareApp"
+          type="button"
+          class="button primary"
+          :disabled="openingShare || status !== 'ready'"
+          @click="openMobileShare"
+        >
+          {{ t("share") }}
+        </button>
+        <p>{{ t("desktopSize") }}</p>
+      </template>
     </div>
   </main>
 </template>

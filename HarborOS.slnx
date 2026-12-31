@@ -8,6 +8,7 @@
   </Folder>
   <Folder Name="/sdk/">
     <Project Path="sdk/Harbor.AppSdk/Harbor.AppSdk.csproj" />
+    <Project Path="sdk/Harbor.Ark/Harbor.Ark.csproj" />
     <Project Path="sdk/Harbor.McpBridge/Harbor.McpBridge.csproj" />
     <Project Path="sdk/Harbor.Packager/Harbor.Packager.csproj" />
     <Project Path="sdk/Harbor.Inference/Harbor.Inference.csproj" />

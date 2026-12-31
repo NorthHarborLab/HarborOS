@@ -29,7 +29,7 @@ public sealed class TidalBenchmarks(ITestOutputHelper log)
     /// 记录前台任务执行时长
     /// </summary>
     /// <returns>经过的毫秒数</returns>
-    private static double Foreground()
+    internal static double Foreground()
     {
         var start = Stopwatch.GetTimestamp();
         for (var block = 0; block < 10; block++)

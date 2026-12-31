@@ -28,7 +28,7 @@ internal sealed partial class CoreApi
         }
         var rows = await Ai.QueryListAsync("SELECT policy_json FROM ai_candidate_policies ORDER BY scope",
             r => JsonSerializer.Deserialize(r.GetString(0), KernelJsonContext.Default.AiCandidatePolicy)!, cancellationToken: Ct);
-        return Results.Json(new AiRoutingSnapshot(rows.ToArray(), CandidateHost.CandidateChannels, User.Profile.Id),
+        return Results.Json(new AiRoutingSnapshot(rows.ToArray(), await CandidateHost.CandidateChannelsAsync(Ct), User.Profile.Id),
             KernelJsonContext.Default.AiRoutingSnapshot);
     }
 
@@ -43,6 +43,8 @@ internal sealed partial class CoreApi
             return Error(403, "sudo_elevation_required");
         }
         var policy = await Read(KernelJsonContext.Default.AiCandidatePolicy);
+        var catalog = await CandidateHost.CandidateChannelsAsync(Ct);
+        var approvals = policy.Online ?? [];
         if (!AiCandidateRouter.Key(policy.AppId) || !HpkgPackageInstaller.ValidCatalogId(policy.AppId) ||
             !AiCandidateRouter.Key(policy.Purpose) || policy.Capability is not ("decision" or "rerank") ||
             !long.TryParse(policy.AccountId, NumberStyles.None, CultureInfo.InvariantCulture, out var account) ||
@@ -51,8 +53,12 @@ internal sealed partial class CoreApi
             policy.Priority is not ("order" or "cost" or "speed" or "quality") ||
             policy.Channels is not { Length: > 0 and <= 3 } ||
             policy.Channels.Distinct(StringComparer.Ordinal).Count() != policy.Channels.Length ||
+            approvals.Length > 3 || approvals.Any(a => a is null || a.MaximumUsd is < 0 or > 1000 ||
+                !policy.Channels.Contains(a.Key) || policy.Enabled && !catalog.Any(c => c.Key == a.Key && c.Protocol is not null)) ||
+            approvals.DistinctBy(a => a.Key).Count() != approvals.Length ||
             policy.Channels.Any(k => k is not { Length: > 0 and <= 200 } ||
-                policy.Enabled && !CandidateHost.CandidateChannels.Any(c => c.Key == k && c.Capability == policy.Capability)))
+                policy.Enabled && !catalog.Any(c => c.Key == k && c.Capability == policy.Capability && c.Supports(policy.Purpose) &&
+                    (c.Protocol is null || approvals.Any(a => a.Key == k)))))
         {
             return Error();
         }

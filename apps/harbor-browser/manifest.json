@@ -3,7 +3,7 @@
   "id": "harbor-browser",
   "name": "Harbor Browser",
   "description": "面向人机同屏协同与主脑受控自动化的零信任沙箱浏览器，支持断网出站代理守卫、隐私幕布与加密会话仓",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "icon": "harbor:harbor-browser",
   "webEntry": "index.html",
   "defaultSize": { "width": 1240, "height": 800 },
@@ -52,6 +52,15 @@
     }
   ],
   "intents": [
+    {
+      "id": "mobile-share",
+      "name": "分享到探索舱",
+      "description": "在已登录的小屏设备上选择文字、链接或截图并主动保存",
+      "locales": {
+        "zh-CN": { "name": "分享到探索舱", "description": "在已登录的小屏设备上选择文字、链接或截图并主动保存" },
+        "en-US": { "name": "Share to Scout", "description": "Choose text, a link or a screenshot on a signed-in small screen" }
+      }
+    },
     {
       "id": "open-url",
       "name": "在 Harbor Browser 中打开网址",

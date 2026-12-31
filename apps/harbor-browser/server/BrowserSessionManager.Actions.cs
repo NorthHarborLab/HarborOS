@@ -64,6 +64,10 @@ internal sealed partial class BrowserSessionManager
         HarborCallerIdentity caller, string id, BrowserNavigateRequest request, CancellationToken ct = default) =>
         RunAsync(Find(caller, id), async session =>
         {
+            if (session.Proxy.Scout is { } scope && !string.Equals(scope.Url, request.Url, StringComparison.Ordinal))
+            {
+                throw ScoutReader.Invalid();
+            }
             await session.Cdp.NavigateAsync(ValidateUrl(request.Url, request.Url?.Trim() == "about:blank"), ct);
             return session.Update();
         }, ct);
@@ -93,6 +97,10 @@ internal sealed partial class BrowserSessionManager
                     await cdp.ReloadAsync(ct);
                     break;
                 case "new-tab":
+                    if (session.Proxy.Scout is not null)
+                    {
+                        throw ScoutReader.Invalid();
+                    }
                     await cdp.CreateTabAsync(ValidateUrl(request.Url, allowBlank: true), ct);
                     break;
                 case "switch-tab":
@@ -144,6 +152,11 @@ internal sealed partial class BrowserSessionManager
     /// <returns>发布的接管状态快照</returns>
     private static BrowserSessionDto ChangeTakeover(Session session, bool active, string? reason)
     {
+        if (!active && session.Proxy.Scout is not null)
+        {
+            throw new BrowserApiException(409, "scout_return_required", "请到探索舱核对来源后交还",
+                "Review the source and return control from Scout Pod");
+        }
         if (active)
         {
             session.Snapshot = null;

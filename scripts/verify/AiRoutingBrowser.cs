@@ -20,8 +20,22 @@ public sealed partial class M3PackageRuntimeTests
     [Fact]
     public async Task CandidateRoutingBrowser()
     {
-        await StartKernelAsync(tidalGate: new TidalExecutionGate(telemetryOverride: () => (5, 30)));
-        await SendJsonAsync("auth/sudo", """{"password":"password123"}""");
+        var cpu = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("HARBOR_DECISION_STAGE"));
+        if (cpu)
+        {
+            StageDecisionModels();
+        }
+        var online = Environment.GetEnvironmentVariable("HARBOR_ONLINE_DECISION") == "1";
+        await using var server = online ? new DecisionServer() : null;
+        if (server is not null)
+        {
+            await StartOnlineAsync(server);
+        }
+        else
+        {
+            await StartKernelAsync(tidalGate: new TidalExecutionGate(telemetryOverride: () => (5, 30)));
+            await SendJsonAsync("auth/sudo", """{"password":"password123"}""");
+        }
         var socket = Path.Combine(Directory.CreateTempSubdirectory("routing-").FullName, "bridge.sock");
         try
         {
@@ -78,8 +92,17 @@ public sealed partial class M3PackageRuntimeTests
                 }
             }
             var row = Assert.Single((await SendJsonAsync("system/ai/routing/usage")).EnumerateArray());
-            Assert.Equal("ai_abstained", row.GetProperty("error").GetString());
-            Assert.Equal("0", row.GetProperty("cost").GetString());
+            Assert.Equal(online ? "sample" : cpu ? "local.scope-zh" : "local.exact", row.GetProperty("model").GetString());
+            if (server is not null)
+            {
+                Assert.Equal(1, server.Calls);
+                Assert.Equal("online", row.GetProperty("location").GetString());
+            }
+            else if (!cpu)
+            {
+                Assert.Equal("ai_abstained", row.GetProperty("error").GetString());
+            }
+            Assert.Equal(online ? "0.000116" : "0", row.GetProperty("cost").GetString());
             var snapshot = await SendJsonAsync("system/ai/routing");
             Assert.False(Assert.Single(snapshot.GetProperty("policies").EnumerateArray()).GetProperty("enabled").GetBoolean());
         }

@@ -234,9 +234,11 @@ internal sealed partial class MindStore
             SELECT brain_core_mode, api_model_name, cli_engine, voice_enabled, voice_model_name, voice_id,
                    curfew_enabled, curfew_start_hour, curfew_end_hour,
                    candor, dry_humor, anti_entropy, empathy, proactivity,
-                   drift_candor, drift_humor, drift_entropy, drift_empathy, drift_proactivity,
-                   mood_code, trust_stake, updated_at_ms
-            FROM mind_persona_profiles
+                   drift_candor, drift_humor, drift_entropy,
+                   min(0.35,max(-0.35,drift_empathy-min(0,CASE WHEN mood_until>$now THEN mood_delta ELSE 0 END))),
+                   min(0.35,max(-0.35,drift_proactivity+CASE WHEN mood_until>$now THEN mood_delta ELSE 0 END)),
+                   mood_code, trust_stake, mind_persona_profiles.updated_at_ms
+            FROM mind_persona_profiles JOIN mind_accounts USING(account_id)
             WHERE account_id = $acc;
             """,
             r => new MindPersonaProfileDto(
@@ -263,7 +265,11 @@ internal sealed partial class MindStore
                 FormatMoodPhrase(r.GetString(19), prefersEnglish),
                 r.GetInt32(20),
                 r.GetInt64(21)),
-            p => p.AddWithValue("$acc", accountId),
+            p =>
+            {
+                p.AddWithValue("$acc", accountId);
+                p.AddWithValue("$now", NowMs());
+            },
             ct).ConfigureAwait(false);
 
         return row!;
@@ -459,12 +465,13 @@ internal sealed partial class MindStore
         }
 
         var rows = await _db.QueryListAsync("""
-            SELECT turn_id, conversation_id, role, input_modality, content, spoken_brief,
-                   screen_cards_json, references_json, brain_core_used, token_count, cost_decimal, duration_ms, created_at_ms
+            SELECT * FROM (SELECT turn_id, conversation_id, role, input_modality, content, spoken_brief,
+                   screen_cards_json, references_json, brain_core_used, token_count, cost_decimal, duration_ms, created_at_ms,
+                   project_id, context_generation IS NOT NULL AND context_generation =
+                   (SELECT auth_generation FROM mind_accounts WHERE account_id=$acc), rowid AS position
             FROM mind_turns
             WHERE account_id = $acc AND conversation_id = $cid
-            ORDER BY created_at_ms ASC, turn_id ASC
-            LIMIT $lim;
+            ORDER BY rowid DESC LIMIT $lim) ORDER BY position ASC;
             """,
             MapTurnRow,
             p =>
@@ -494,6 +501,13 @@ internal sealed partial class MindStore
  /// <param name="costDecimal">成本字符串</param>
  /// <param name="durationMs">耗时毫秒数</param>
  /// <param name="ct">取消令牌</param>
+ /// <param name="generation">开始本轮时的授权代次</param>
+ /// <param name="projectId">两轮共同的项目范围, 空串为个人</param>
+ /// <param name="canReuse">是否允许后续同渠道问题复用这对消息</param>
+ /// <param name="billed">是否有本轮结算凭据</param>
+ /// <param name="executor">当时可核对的执行者版本</param>
+ /// <param name="sourceTurnId">用于追溯记忆来源的预分配用户轮次编号</param>
+ /// <param name="routeReason">实际选路说明, 空值表示禁止从该问题续接</param>
  /// <returns>更新后的会话, 用户轮次与主脑轮次元组</returns>
     public async Task<(MindConversationDto Conversation, MindTurnDto UserTurn, MindTurnDto AssistantTurn)> AppendTurnPairAsync(
         long accountId,
@@ -508,11 +522,12 @@ internal sealed partial class MindStore
         int tokenCount,
         string costDecimal,
         long durationMs,
-        CancellationToken ct = default)
+        CancellationToken ct = default, string? routeReason = null, int generation = 0,
+        string projectId = "", bool canReuse = false, string? sourceTurnId = null, bool billed = false, string? executor = null)
     {
         var userNow = NowMs();
         var assistantNow = userNow + 1;
-        var userTurnId = NewId("turn");
+        var userTurnId = sourceTurnId ?? NewId("turn");
         var assistantTurnId = NewId("turn");
         var modality = string.Equals(inputModality, "voice", StringComparison.OrdinalIgnoreCase) ? "voice" : "text";
         var refsJson = JsonSerializer.Serialize(references, MindJsonContext.Default.MindReferenceChipDtoArray);
@@ -562,6 +577,13 @@ internal sealed partial class MindStore
             }, token).ConfigureAwait(false);
 
             await tx.ExecuteAsync("""
+                UPDATE mind_turns SET resume_generation=(SELECT auth_generation FROM mind_accounts WHERE account_id=$acc)
+                    WHERE account_id=$acc AND turn_id=$user AND $reason IS NOT NULL AND $gen=(SELECT auth_generation FROM mind_accounts WHERE account_id=$acc);
+                UPDATE mind_soma_modulators SET current_value=0.85,updated_at_ms=$now
+                    WHERE account_id=$acc AND modulator_key='OverclockSurge';
+                UPDATE mind_turns SET project_id=$project,context_generation=$context
+                    WHERE account_id=$acc AND turn_id IN ($user,$reply);
+                UPDATE mind_turns SET billed=$billed,executor=$executor,rating_generation=$gen,route_reason=$reason WHERE account_id=$acc AND turn_id=$reply;
                 UPDATE mind_conversations
                 SET updated_at_ms = $now,
                     title = CASE
@@ -575,6 +597,14 @@ internal sealed partial class MindStore
             {
                 p.AddWithValue("$now", assistantNow);
                 p.AddWithValue("$derived", derivedTitle);
+                p.AddWithValue("$user", userTurnId);
+                p.AddWithValue("$reply", assistantTurnId);
+                p.AddWithValue("$gen", generation);
+                p.AddWithValue("$project", projectId);
+                p.AddWithValue("$billed", billed ? 1 : 0);
+                p.AddWithValue("$executor", (object?)executor ?? DBNull.Value);
+                p.AddWithValue("$context", canReuse ? generation : DBNull.Value);
+                p.AddWithValue("$reason", (object?)routeReason ?? DBNull.Value);
                 p.AddWithValue("$cid", conversationId);
                 p.AddWithValue("$acc", accountId);
             }, token).ConfigureAwait(false);
@@ -606,7 +636,7 @@ internal sealed partial class MindStore
             0,
             "0",
             0,
-            userNow);
+            userNow, projectId, canReuse);
         var assistantDto = new MindTurnDto(
             assistantTurnId,
             conversationId,
@@ -620,226 +650,13 @@ internal sealed partial class MindStore
             tokenCount,
             costDecimal,
             durationMs,
-            assistantNow);
+            assistantNow, projectId, canReuse);
 
         return (updatedConv ?? new MindConversationDto(conversationId, derivedTitle, userNow, assistantNow), userDto, assistantDto);
     }
 
  /// <summary>
- /// 列出指定账号在当前有效授权代次下的全部未过期记忆条目
- /// </summary>
- /// <param name="accountId">账号标识</param>
- /// <param name="prefersEnglish">语言偏好</param>
- /// <param name="ct">取消令牌</param>
- /// <returns>按更新时间降序排列的记忆条目数组</returns>
-    public async Task<MindMemoryItemDto[]> ListMemoriesAsync(
-        long accountId,
-        bool prefersEnglish,
-        CancellationToken ct = default)
-    {
-        var (gen, _) = await EnsureAccountInitializedAsync(accountId, prefersEnglish, ct).ConfigureAwait(false);
-        var now = NowMs();
-        var items = await _db.QueryListAsync("""
-            SELECT memory_id, kind, title, content, source_ref, sensitivity, locked, version, expires_at_ms, updated_at_ms
-            FROM mind_memories
-            WHERE account_id = $acc
-              AND auth_generation = $gen
-              AND (expires_at_ms IS NULL OR expires_at_ms > $now)
-            ORDER BY locked DESC, updated_at_ms DESC
-            LIMIT 200;
-            """,
-            static r => new MindMemoryItemDto(
-                r.GetString(0),
-                r.GetString(1),
-                r.GetString(2),
-                r.GetString(3),
-                r.GetNullableString(4),
-                r.GetString(5),
-                r.GetInt32(6) != 0,
-                r.GetInt32(7),
-                r.GetNullableInt64(8),
-                r.GetInt64(9)),
-            p =>
-            {
-                p.AddWithValue("$acc", accountId);
-                p.AddWithValue("$gen", gen);
-                p.AddWithValue("$now", now);
-            },
-            ct).ConfigureAwait(false);
-        return items.ToArray();
-    }
-
- /// <summary>
- /// 新增或按标题更新账号记忆条目, 同时将待归并债微幅递增以反映新记忆写入
- /// </summary>
- /// <param name="accountId">账号标识</param>
- /// <param name="input">记忆内容请求</param>
- /// <param name="sourceRef">可选来源标识</param>
- /// <param name="prefersEnglish">语言偏好</param>
- /// <param name="ct">取消令牌</param>
- /// <returns>持久化后的记忆条目</returns>
-    public async Task<MindMemoryItemDto> UpsertMemoryAsync(
-        long accountId,
-        MindUpsertMemoryRequest input,
-        string? sourceRef,
-        bool prefersEnglish,
-        CancellationToken ct = default)
-    {
-        var title = (input.Title ?? string.Empty).Trim();
-        var content = (input.Content ?? string.Empty).Trim();
-        if (title.Length is 0 or > 120 || content.Length is 0 or > 2000)
-        {
-            throw new MindApiException(400, "invalid_request", "记忆标题与内容不能为空且不可超出长度上限", "Memory title and content must be non-empty and within length limits");
-        }
-
-        var kind = input.Kind?.Trim().ToLowerInvariant() switch
-        {
-            "preference" => "preference",
-            "fact" => "fact",
-            "episodic" => "episodic",
-            "ephemeral" => "ephemeral",
-            _ => "fact",
-        };
-        var sensitivity = string.Equals(input.Sensitivity, "local_only", StringComparison.OrdinalIgnoreCase)
-            ? "local_only"
-            : "normal";
-        await EnsureAccountInitializedAsync(accountId, prefersEnglish, ct).ConfigureAwait(false);
-        var now = NowMs();
-        long? expiresAt = input.TtlHours is > 0
-            ? now + Math.Clamp(input.TtlHours.Value, 1, 24 * 365) * 3600_000L
-            : (kind == "ephemeral" ? now + 48 * 3600_000L : null);
-
-        return await _db.ExecuteInWriteTransactionAsync(async (tx, token) =>
-        {
-            var gen = checked((int)await tx.QueryScalarInt64Async(
-                "SELECT auth_generation FROM mind_accounts WHERE account_id=$acc;",
-                p => p.AddWithValue("$acc", accountId), token));
-            var existing = await tx.QuerySingleOrDefaultAsync("""
-                SELECT memory_id, locked, version
-                FROM mind_memories
-                WHERE account_id = $acc AND auth_generation = $gen AND title = $title;
-                """,
-                static r => (Id: r.GetNullableString(0), Locked: r.GetInt32(1) != 0, Version: r.GetInt32(2)),
-                p =>
-                {
-                    p.AddWithValue("$acc", accountId);
-                    p.AddWithValue("$gen", gen);
-                    p.AddWithValue("$title", title);
-                },
-                token).ConfigureAwait(false);
-
-            string memoryId;
-            int version;
-            if (!string.IsNullOrEmpty(existing.Id))
-            {
-                memoryId = existing.Id!;
-                version = existing.Version + 1;
-                await tx.ExecuteAsync("""
-                    UPDATE mind_memories
-                    SET kind = $kind,
-                        content = $content,
-                        source_ref = $src,
-                        sensitivity = $sens,
-                        locked = $locked,
-                        expires_at_ms = $exp,
-                        version = $ver,
-                        updated_at_ms = $now
-                    WHERE memory_id = $id AND account_id = $acc;
-                    """, p =>
-                {
-                    p.AddWithValue("$kind", kind);
-                    p.AddWithValue("$content", content);
-                    p.AddWithValue("$src", (object?)sourceRef ?? DBNull.Value);
-                    p.AddWithValue("$sens", sensitivity);
-                    p.AddWithValue("$locked", input.Locked ? 1 : 0);
-                    p.AddWithValue("$exp", (object?)expiresAt ?? DBNull.Value);
-                    p.AddWithValue("$ver", version);
-                    p.AddWithValue("$now", now);
-                    p.AddWithValue("$id", memoryId);
-                    p.AddWithValue("$acc", accountId);
-                }, token).ConfigureAwait(false);
-            }
-            else
-            {
-                var count = await tx.QueryScalarInt64Async(
-                    "SELECT count(*) FROM mind_memories WHERE account_id = $acc;",
-                    p => p.AddWithValue("$acc", accountId),
-                    token).ConfigureAwait(false);
-                if (count >= MaxMemoriesPerAccount)
-                {
-                    throw new MindApiException(429, "memory_limit_reached", "记忆条目数量已达上限", "Memory capacity limit reached");
-                }
-
-                memoryId = NewId("mem");
-                version = 1;
-                await tx.ExecuteAsync("""
-                    INSERT INTO mind_memories(
-                        memory_id, account_id, kind, title, content, source_ref, sensitivity,
-                        locked, auth_generation, expires_at_ms, version, created_at_ms, updated_at_ms)
-                    VALUES($id, $acc, $kind, $title, $content, $src, $sens, $locked, $gen, $exp, 1, $now, $now);
-                    """, p =>
-                {
-                    p.AddWithValue("$id", memoryId);
-                    p.AddWithValue("$acc", accountId);
-                    p.AddWithValue("$kind", kind);
-                    p.AddWithValue("$title", title);
-                    p.AddWithValue("$content", content);
-                    p.AddWithValue("$src", (object?)sourceRef ?? DBNull.Value);
-                    p.AddWithValue("$sens", sensitivity);
-                    p.AddWithValue("$locked", input.Locked ? 1 : 0);
-                    p.AddWithValue("$gen", gen);
-                    p.AddWithValue("$exp", (object?)expiresAt ?? DBNull.Value);
-                    p.AddWithValue("$now", now);
-                }, token).ConfigureAwait(false);
-            }
-
-            return new MindMemoryItemDto(
-                memoryId,
-                kind,
-                title,
-                content,
-                sourceRef,
-                sensitivity,
-                input.Locked,
-                version,
-                expiresAt,
-                now);
-        }, ct).ConfigureAwait(false);
-    }
-
- /// <summary>
- /// 立即物理遗忘并删除指定记忆条目及私人随笔中的关联引用, 确保已删除内容绝不复活
- /// </summary>
- /// <param name="accountId">账号标识</param>
- /// <param name="memoryId">待遗忘的记忆标识</param>
- /// <param name="ct">取消令牌</param>
- /// <returns>存在并成功删除时返回真</returns>
-    public Task<bool> ForgetMemoryAsync(long accountId, string memoryId, CancellationToken ct = default)
-    {
-        return _db.ExecuteInWriteTransactionAsync(async (tx, token) =>
-        {
-            var deleted = await tx.ExecuteAsync(
-                "DELETE FROM mind_memories WHERE memory_id = $id AND account_id = $acc;",
-                p =>
-                {
-                    p.AddWithValue("$id", memoryId);
-                    p.AddWithValue("$acc", accountId);
-                },
-                token).ConfigureAwait(false);
-            await tx.ExecuteAsync(
-                "DELETE FROM mind_sanctuary_notes WHERE account_id = $acc AND source_ref = $src;",
-                p =>
-                {
-                    p.AddWithValue("$acc", accountId);
-                    p.AddWithValue("$src", $"memory:{memoryId}");
-                },
-                token).ConfigureAwait(false);
-            return deleted > 0;
-        }, ct);
-    }
-
- /// <summary>
- /// 列出账号当前授权代次下的私人自留地观察随笔列表
+ /// 列出当前授权代次的私人随笔, 水位不可核或来源过期时隐藏相应派生内容
  /// </summary>
  /// <param name="accountId">账号标识</param>
  /// <param name="prefersEnglish">语言偏好</param>
@@ -850,28 +667,29 @@ internal sealed partial class MindStore
         bool prefersEnglish,
         CancellationToken ct = default)
     {
-        var (gen, _) = await EnsureAccountInitializedAsync(accountId, prefersEnglish, ct).ConfigureAwait(false);
-        var rows = await _db.QueryListAsync("""
-            SELECT note_id, category, title, body, source_ref, created_at_ms
-            FROM mind_sanctuary_notes
-            WHERE account_id = $acc AND auth_generation = $gen
-            ORDER BY created_at_ms DESC
-            LIMIT 50;
-            """,
-            static r => new MindSanctuaryNoteDto(
-                r.GetString(0),
-                r.GetString(1),
-                r.GetString(2),
-                r.GetString(3),
-                r.GetNullableString(4),
-                r.GetInt64(5)),
-            p =>
-            {
-                p.AddWithValue("$acc", accountId);
-                p.AddWithValue("$gen", gen);
-            },
-            ct).ConfigureAwait(false);
-        return rows.ToArray();
+        await EnsureAccountInitializedAsync(accountId, prefersEnglish, ct);
+        return await _db.ExecuteInWriteTransactionAsync(async (tx, token) =>
+        {
+            var valid = await CheckMemoryFenceAsync(tx, accountId, token);
+            var rows = await tx.QueryListAsync("""
+                SELECT n.note_id,n.category,n.title,n.body,n.source_ref,n.created_at_ms
+                FROM mind_sanctuary_notes n JOIN mind_accounts a USING(account_id)
+                WHERE n.account_id=$acc AND n.auth_generation=a.auth_generation
+                    AND (n.source_ref IS NULL OR ($valid=1 AND (n.source_ref NOT GLOB 'memory:*' OR EXISTS(
+                        SELECT 1 FROM mind_memories m WHERE m.account_id=n.account_id AND m.auth_generation=n.auth_generation
+                            AND m.memory_id=substr(n.source_ref,8) AND m.status='active'
+                            AND (m.expires_at_ms IS NULL OR m.expires_at_ms>$now)))))
+                ORDER BY n.created_at_ms DESC LIMIT 50;
+                """, static r => new MindSanctuaryNoteDto(
+                    r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetNullableString(4), r.GetInt64(5)),
+                p =>
+                {
+                    p.AddWithValue("$acc", accountId);
+                    p.AddWithValue("$valid", valid ? 1 : 0);
+                    p.AddWithValue("$now", NowMs());
+                }, token);
+            return rows.ToArray();
+        }, ct);
     }
 
  /// <summary>
@@ -920,7 +738,7 @@ internal sealed partial class MindStore
             r.GetInt32(9),
             r.GetString(10),
             r.GetInt64(11),
-            r.GetInt64(12));
+            r.GetInt64(12), r.GetString(13), r.GetInt32(14) != 0);
     }
 
  /// <summary>

@@ -1,9 +1,9 @@
 <script setup lang="ts">
+import { vFormLabels } from "./formLabels";
 import {
   AppSidebarLayout,
-  EmptyState,
   FormModal,
-  SearchBox,
+  desktopLocale,
   SquareSwitch,
   copyTextToClipboard,
   createDesktopClient,
@@ -15,6 +15,10 @@ import {
 } from "@harbor/desktop-sdk";
 import {
   Activity,
+  ListChecks,
+  NotebookTabs,
+  FlaskConical,
+  Sprout,
   Images,
   PanelsTopLeft,
   ArrowLeft,
@@ -45,7 +49,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Square,
-  Trash2,
+  FolderOpen,
   Volume2,
   VolumeX,
   X,
@@ -73,7 +77,6 @@ import {
   type MindPersonaProfileDto,
   type MindPhysicalGateDto,
   type MindReferenceChipDto,
-  type MindSanctuaryNoteDto,
   type MindScreenCardDto,
   type MindSomaEvaluationResponse,
   type MindSpeechCatalogDto,
@@ -83,7 +86,24 @@ import {
   type VoiceVisualState,
 } from "./types";
 
-type ActiveTab = "console" | "soma" | "memory" | "persona" | "settings";
+import MindMemory from "./components/MindMemory.vue";
+import { validProject } from "./memory";
+import MindOperations from "./components/MindOperations.vue";
+
+import MindCompanion from "./components/MindCompanion.vue";
+import MindGrowth from "./components/MindGrowth.vue";
+import MindWorkshop from "./components/MindWorkshop.vue";
+
+type ActiveTab =
+  | "companion"
+  | "growth"
+  | "workshop"
+  | "operations"
+  | "console"
+  | "soma"
+  | "memory"
+  | "persona"
+  | "settings";
 
 const fullClient = createDesktopClient();
 const desktop = useHarborDesktop({ client: fullClient });
@@ -94,6 +114,10 @@ const acoustic = createAcousticController();
 const activeTab = ref<ActiveTab>("console");
 const navIcons = {
   console: MessageCircleMore,
+  operations: ListChecks,
+  companion: NotebookTabs,
+  growth: Sprout,
+  workshop: FlaskConical,
   soma: Activity,
   memory: Layers,
   persona: SquarePen,
@@ -123,15 +147,56 @@ const activeConversation = ref<MindConversationDto | null>(null);
 const conversations = ref<MindConversationDto[]>([]);
 const turns = ref<MindTurnDto[]>([]);
 const memories = ref<MindMemoryItemDto[]>([]);
-const sanctuaryNotes = ref<MindSanctuaryNoteDto[]>([]);
+const latestOverview = ref<MindOverviewResponse | null>(null);
+const currentOverview = computed(
+  () =>
+    latestOverview.value && {
+      ...latestOverview.value,
+      memories: memories.value,
+      persona: persona.value ?? latestOverview.value.persona,
+    },
+);
 
-const memoryQuery = ref("");
-const memoryModalOpen = ref(false);
-const newMemKind = ref<"preference" | "fact" | "episodic" | "ephemeral">("preference");
-const newMemTitle = ref("");
-const newMemContent = ref("");
-const newMemSensitivity = ref<"normal" | "local_only">("normal");
-const newMemLocked = ref(true);
+const projectId = ref("");
+const projectDraft = ref("");
+const choosingProject = ref(false);
+const projects = computed(() => [
+  ...new Set(memories.value.map((m) => m.projectId).filter(Boolean)),
+]);
+const projectLabel = computed(() => projectId.value || t("personalMemory"));
+const memoryBusy = ref(false);
+let memoryRevision = 0;
+
+function chooseProject() {
+  projectDraft.value = projectId.value;
+  choosingProject.value = true;
+}
+
+function applyProject() {
+  if (!validProject(projectDraft.value) || isStreamingTurn.value || isListening.value) return;
+  projectId.value = projectDraft.value.trim();
+  choosingProject.value = false;
+}
+
+async function refreshMemories() {
+  const revision = ++memoryRevision;
+  memoryBusy.value = true;
+  try {
+    const list = await fullClient.appBackend.getJson<MindMemoryItemDto[]>("/memories");
+    if (revision === memoryRevision) memories.value = list;
+  } catch (err) {
+    if (revision === memoryRevision) {
+      memories.value = [];
+      feedback.notifyError(err, t("memoryError"));
+    }
+  } finally {
+    if (revision === memoryRevision) memoryBusy.value = false;
+  }
+}
+
+watch([activeTab, isStreamingTurn], ([tab, running]) => {
+  if (["memory", "workshop", "companion", "growth"].includes(tab) && !running) void refreshMemories();
+});
 
 const editCandor = ref(0.72);
 const editHumor = ref(0.58);
@@ -164,19 +229,27 @@ const outputState = computed(() =>
 const canInterrupt = computed(
   () => isStreamingTurn.value || voiceState.value === "prelude" || voiceState.value === "speaking",
 );
-const currentReply = computed(() => playingTurn.value || turns.value[turns.value.length - 1]?.turnId);
+const currentReply = computed(
+  () => playingTurn.value || turns.value[turns.value.length - 1]?.turnId,
+);
 
 const secureVoiceReady = computed(() => isSecureVoiceContext() || canUseLiveVoiceRecognition());
 
 const navItems = computed<readonly AppNavItem[]>(() => [
   { id: "console", label: t("navConsole") },
+  { id: "operations", label: t("operations") },
   { id: "soma", label: t("navSoma") },
   { id: "memory", label: t("navMemory") },
+  { id: "growth", label: t("navGrowth") },
+  { id: "companion", label: t("navCompanion") },
   { id: "persona", label: t("navPersona") },
+  { id: "workshop", label: t("navWorkshop") },
   { id: "settings", label: t("settings") },
 ]);
 
-const vitalFluxPercent = computed(() => modulators.value.find((m) => m.key === "VitalFlux")?.percent ?? 86);
+const vitalFluxPercent = computed(
+  () => modulators.value.find((m) => m.key === "VitalFlux")?.percent ?? 86,
+);
 
 const syncResonancePercent = computed(
   () => modulators.value.find((m) => m.key === "SyncResonance")?.percent ?? 90,
@@ -191,15 +264,7 @@ const outputLabel = computed(() => {
   return t("voiceStatusIdle");
 });
 
-const filteredMemories = computed(() => {
-  const q = memoryQuery.value.trim().toLowerCase();
-  if (!q) return memories.value;
-  return memories.value.filter(
-    (m) => m.title.toLowerCase().includes(q) || m.content.toLowerCase().includes(q),
-  );
-});
-
-function applyOverview(data: MindOverviewResponse): void {
+function applyOverview(data: MindOverviewResponse, revision: number): void {
   persona.value = data.persona;
   modulators.value = data.modulators;
   physicalGate.value = data.physicalGate;
@@ -208,8 +273,16 @@ function applyOverview(data: MindOverviewResponse): void {
   activeConversation.value = data.activeConversation;
   conversations.value = data.conversations;
   turns.value = data.turns;
-  memories.value = data.memories;
-  sanctuaryNotes.value = data.sanctuaryNotes;
+  if (revision === memoryRevision && !memoryBusy.value) memories.value = data.memories;
+  if (
+    !desktop.isWidget.value &&
+    data.drillState &&
+    data.drillState !== latestOverview.value?.drillState &&
+    !["none", "waiting", "passed"].includes(data.drillState)
+  ) {
+    feedback.tip.warning(t("drillAttention"));
+  }
+  latestOverview.value = data;
 
   editCandor.value = data.persona.candor;
   editHumor.value = data.persona.dryHumor;
@@ -223,13 +296,16 @@ async function loadOverview(silent = false, forceRefresh = false): Promise<void>
   const hour = new Date().getHours();
   const refreshParam = forceRefresh ? "&refresh=true" : "";
   const task = async () => {
-    const raw = await fullClient.appBackend.getJson<unknown>(`/overview?localHour=${hour}${refreshParam}`);
+    const revision = memoryRevision;
+    const raw = await fullClient.appBackend.getJson<unknown>(
+      `/overview?localHour=${hour}${refreshParam}`,
+    );
     if (isStreamingTurn.value) return;
     const next = parseOverviewResponse(raw);
     if (next.activeConversation.conversationId !== activeConversation.value?.conversationId) {
       channels.value = resetChannels();
     }
-    applyOverview(next);
+    applyOverview(next, revision);
   };
   try {
     if (silent) {
@@ -348,7 +424,25 @@ async function switchConversation(event: Event): Promise<void> {
   }
 }
 
-async function sendTurn(textOverride?: string, modality: InputModality = "text"): Promise<void> {
+function resumeQuestion(question: MindTurnDto, channel: string) {
+  if (
+    (question.projectId ?? "") !== projectId.value ||
+    isStreamingTurn.value ||
+    question.conversationId !== activeConversation.value?.conversationId
+  )
+    return;
+  activeTab.value = "console";
+  void sendTurn(question.content, "text", {
+    resumeTurnId: question.turnId,
+    brainCoreOverride: channel,
+  });
+}
+
+async function sendTurn(
+  textOverride?: string,
+  modality: InputModality = "text",
+  resume?: { resumeTurnId: string; brainCoreOverride: string },
+): Promise<void> {
   const content = (textOverride ?? draftText.value).trim();
   if (!content || isStreamingTurn.value) return;
 
@@ -357,8 +451,8 @@ async function sendTurn(textOverride?: string, modality: InputModality = "text")
   if (!textOverride) {
     draftText.value = "";
   }
-  const currentRefs = [...attachedRefs.value];
-  attachedRefs.value = [];
+  const currentRefs = resume ? [] : [...attachedRefs.value];
+  if (!resume) attachedRefs.value = [];
 
   const tempUserId = `temp_u_${createFallbackUuid()}`;
   const tempAssistantId = `temp_a_${createFallbackUuid()}`;
@@ -406,6 +500,8 @@ async function sendTurn(textOverride?: string, modality: InputModality = "text")
 
   const wantVoice = Boolean(persona.value?.voiceEnabled && modality === "voice");
   const payload = {
+    ...resume,
+    projectId: projectId.value,
     text: content,
     conversationId: convId || undefined,
     inputModality: modality,
@@ -441,7 +537,9 @@ async function sendTurn(textOverride?: string, modality: InputModality = "text")
         transmitting.value = true;
         lastDelta.value = parsed.deltaText;
         turns.value = turns.value.map((item) =>
-          item.turnId === tempAssistantId ? { ...item, content: item.content + parsed.deltaText } : item,
+          item.turnId === tempAssistantId
+            ? { ...item, content: item.content + parsed.deltaText }
+            : item,
         );
       } else if (parsed.type === "cards" && parsed.cards) {
         turns.value = turns.value.map((item) =>
@@ -461,11 +559,12 @@ async function sendTurn(textOverride?: string, modality: InputModality = "text")
       turns.value = turns.value.filter(
         (item) => item.turnId !== tempUserId && item.turnId !== tempAssistantId,
       );
-      if (!draftText.value) draftText.value = content;
+      if (!resume && !draftText.value) draftText.value = content;
       if (!attachedRefs.value.length) attachedRefs.value = currentRefs;
       if (
         !activeTurnAbort?.signal.aborted ||
-        (activeTurnAbort.signal.reason === err && !(err instanceof DOMException && err.name === "AbortError"))
+        (activeTurnAbort.signal.reason === err &&
+          !(err instanceof DOMException && err.name === "AbortError"))
       )
         feedback.notifyError(err, t("errTurnFailed"));
       voiceState.value = "idle";
@@ -718,38 +817,6 @@ async function injectSimulatedPulse(topic: string, step: number): Promise<void> 
   }
 }
 
-async function submitNewMemory(): Promise<void> {
-  if (!newMemTitle.value.trim() || !newMemContent.value.trim()) return;
-  try {
-    const created = await fullClient.appBackend.postJson<MindMemoryItemDto>("/memories", {
-      kind: newMemKind.value,
-      title: newMemTitle.value.trim(),
-      content: newMemContent.value.trim(),
-      sensitivity: newMemSensitivity.value,
-      locked: newMemLocked.value,
-    });
-    memories.value = [created, ...memories.value.filter((m) => m.memoryId !== created.memoryId)];
-    memoryModalOpen.value = false;
-    newMemTitle.value = "";
-    newMemContent.value = "";
-    feedback.tip.success(t("memoryCreatedSuccess"));
-  } catch (err) {
-    feedback.notifyError(err, t("errTurnFailed"));
-  }
-}
-
-async function forgetMemoryItem(memoryId: string): Promise<void> {
-  const confirmed = await feedback.message.question(t("forgetConfirm"));
-  if (!confirmed) return;
-  try {
-    await fullClient.appBackend.deleteJson(`/memories/${encodeURIComponent(memoryId)}`);
-    memories.value = memories.value.filter((m) => m.memoryId !== memoryId);
-    feedback.tip.success(t("forgottenSuccess"));
-  } catch (err) {
-    feedback.notifyError(err, t("errTurnFailed"));
-  }
-}
-
 async function savePersonaSettings(): Promise<void> {
   try {
     const updated = await fullClient.appBackend.putJson<MindPersonaProfileDto>("/persona", {
@@ -829,7 +896,12 @@ function removeChip(id: string): void {
 }
 
 function onDocVisibility(): void {
-  if (typeof document !== "undefined" && !document.hidden && !widgetHidden && desktop.isReady.value) {
+  if (
+    typeof document !== "undefined" &&
+    !document.hidden &&
+    !widgetHidden &&
+    desktop.isReady.value
+  ) {
     void loadOverview(true);
   }
 }
@@ -960,6 +1032,18 @@ onBeforeUnmount(() => {
         >
           <Plus :size="20" /><span v-if="!collapsed">{{ t("newConversation") }}</span>
         </button>
+        <button
+          type="button"
+          class="mind-project"
+          :disabled="isStreamingTurn || isListening"
+          :title="t('memoryScope') + ' · ' + projectLabel"
+          :aria-label="t('memoryScope') + ' · ' + projectLabel"
+          @click="chooseProject"
+        >
+          <FolderOpen :size="18" />
+          <span v-if="!collapsed">{{ projectLabel }}</span>
+          <ChevronDown v-if="!collapsed" :size="15" />
+        </button>
       </template>
       <template #item="{ item, collapsed }">
         <component :is="navIcons[item.id as ActiveTab]" :size="20" />
@@ -986,7 +1070,9 @@ onBeforeUnmount(() => {
               :disabled="isStreamingTurn || isListening"
               :data-phase="channels[key]"
               :title="key + ' · ' + t(channels[key])"
-              :aria-label="t(key === 'media.search' ? 'photos' : 'board') + ' · ' + t(channels[key])"
+              :aria-label="
+                t(key === 'media.search' ? 'photos' : 'board') + ' · ' + t(channels[key])
+              "
               @click="quickTurn(key === 'media.search' ? t('quickPhoto') : t('quickPromptBoard'))"
             >
               <component
@@ -1041,7 +1127,11 @@ onBeforeUnmount(() => {
                 :disabled="isStreamingTurn || isListening"
                 @change="switchConversation"
               >
-                <option v-for="conv in conversations" :key="conv.conversationId" :value="conv.conversationId">
+                <option
+                  v-for="conv in conversations"
+                  :key="conv.conversationId"
+                  :value="conv.conversationId"
+                >
                   {{ conv.title }}
                 </option>
               </select>
@@ -1088,7 +1178,10 @@ onBeforeUnmount(() => {
                   role="status"
                   :data-phase="outputState"
                 >
-                  <AudioLines v-if="outputState === 'speaking' || outputState === 'listening'" :size="20" />
+                  <AudioLines
+                    v-if="outputState === 'speaking' || outputState === 'listening'"
+                    :size="20"
+                  />
                   <LoaderCircle v-else class="link-spinner" :size="16" />{{ outputLabel }}
                 </span>
               </div>
@@ -1099,16 +1192,25 @@ onBeforeUnmount(() => {
               </span>
             </div>
 
-            <div class="mind-turn-bubble" :class="{ writing: transmitting && turn.turnId === currentReply }">
+            <div
+              class="mind-turn-bubble"
+              :class="{ writing: transmitting && turn.turnId === currentReply }"
+            >
               <template v-if="transmitting && turn.turnId === currentReply && lastDelta"
                 >{{ turn.content.slice(0, -lastDelta.length)
-                }}<span :key="turn.content.length" class="mind-delta">{{ lastDelta }}</span></template
+                }}<span :key="turn.content.length" class="mind-delta">{{
+                  lastDelta
+                }}</span></template
               >
               <template v-else>{{ turn.content }}</template>
             </div>
 
             <div
-              v-if="turn.role === 'assistant' && turn.content && !(isStreamingTurn && turn.turnId === currentReply)"
+              v-if="
+                turn.role === 'assistant' &&
+                turn.content &&
+                !(isStreamingTurn && turn.turnId === currentReply)
+              "
               class="mind-turn-actions"
             >
               <button
@@ -1141,7 +1243,8 @@ onBeforeUnmount(() => {
                   class="mind-result-link"
                   @click="executeCardChoreography(card)"
                 >
-                  {{ t(card.cardType === "photos" ? "openPhotos" : "openBoard") }}<ArrowUpRight :size="17" />
+                  {{ t(card.cardType === "photos" ? "openPhotos" : "openBoard")
+                  }}<ArrowUpRight :size="17" />
                 </button>
                 <template v-else>
                   <div class="mind-rich-card-head">
@@ -1160,7 +1263,9 @@ onBeforeUnmount(() => {
                       @click="executeCardChoreography(card)"
                     >
                       <LayoutPanelLeft :size="14" />
-                      <span>{{ card.choreographyJson ? t("arrangeWorkspace") : t("openTargetApp") }}</span>
+                      <span>{{
+                        card.choreographyJson ? t("arrangeWorkspace") : t("openTargetApp")
+                      }}</span>
                     </button>
                     <button
                       type="button"
@@ -1253,6 +1358,18 @@ onBeforeUnmount(() => {
         </footer>
       </section>
 
+      <MindOperations
+        v-else-if="activeTab === 'operations'"
+        :backend="fullClient.appBackend"
+        :question="
+          turns
+            .filter((item) => item.role === 'user' && (item.projectId ?? '') === projectId)
+            .at(-1)
+        "
+        :feedback="feedback"
+        :streaming="isStreamingTurn"
+        @resume="resumeQuestion"
+      />
       <div v-else-if="activeTab === 'settings'" class="mind-page-scroll">
         <section class="mind-section-card mind-preferences">
           <h2 class="mind-section-title">{{ t("coreLabel") }}</h2>
@@ -1310,7 +1427,9 @@ onBeforeUnmount(() => {
           </select>
 
           <button type="button" class="button secondary" @click="compactWave = !compactWave">
-            <Activity :size="16" />{{ compactWave ? t("toggleWaveExpand") : t("toggleWaveCompact") }}
+            <Activity :size="16" />{{
+              compactWave ? t("toggleWaveExpand") : t("toggleWaveCompact")
+            }}
           </button>
           <p v-if="physicalGate?.acousticCurfewActive">{{ t("curfewNotice") }}</p>
           <p v-if="!secureVoiceReady">{{ t("httpVoiceNotice") }}</p>
@@ -1435,41 +1554,49 @@ onBeforeUnmount(() => {
         </section>
       </div>
 
-      <!-- TAB 3: Transparent Memory Crystal Wall -->
-      <div v-else-if="activeTab === 'memory'" class="mind-page-scroll">
-        <section class="mind-section-card">
-          <div class="mind-toolbar">
-            <SearchBox
-              v-model="memoryQuery"
-              :placeholder="t('memorySearchPlaceholder')"
-              :aria-label="t('memorySearchPlaceholder')"
-            />
-            <button type="button" class="button primary" @click="memoryModalOpen = true">
-              <Plus :size="14" />
-              <span>{{ t("addMemory") }}</span>
-            </button>
-          </div>
+      <MindMemory
+        v-else-if="activeTab === 'memory'"
+        :key="projectId"
+        :items="memories"
+        :project-id="projectId"
+        :busy="memoryBusy || isStreamingTurn || isListening"
+        :backend="fullClient.appBackend"
+        :feedback="feedback"
+        :refresh="refreshMemories"
+        @choose-project="chooseProject"
+      />
 
-          <EmptyState v-if="filteredMemories.length === 0" :description="t('memoryEmpty')" />
-
-          <div v-else class="memory-list-grid">
-            <article v-for="mem in filteredMemories" :key="mem.memoryId" class="mind-rich-card">
-              <div class="mind-rich-card-head">
-                <strong>{{ mem.title }}</strong>
-                <span class="mind-badge">v{{ mem.version }} · {{ mem.kind }}</span>
-              </div>
-              <p>{{ mem.content }}</p>
-              <div class="mind-rich-card-head">
-                <span class="mind-badge">{{ mem.sensitivity }}</span>
-                <button type="button" class="button secondary" @click="forgetMemoryItem(mem.memoryId)">
-                  <Trash2 :size="14" />
-                  <span>{{ t("forgetMemory") }}</span>
-                </button>
-              </div>
-            </article>
-          </div>
-        </section>
-      </div>
+      <MindGrowth
+        v-else-if="activeTab === 'growth' && currentOverview"
+        :key="projectId"
+        :backend="fullClient.appBackend"
+        :feedback="feedback"
+        :overview="currentOverview"
+        :project-id="projectId"
+        @project="chooseProject"
+        @memory="activeTab = 'memory'"
+        @refresh="loadOverview(true)"
+      />
+      <MindCompanion
+        v-else-if="activeTab === 'companion' && currentOverview"
+        :key="projectId"
+        :backend="fullClient.appBackend"
+        :feedback="feedback"
+        @memory="activeTab = 'memory'"
+        :overview="currentOverview"
+        :project-id="projectId"
+        @refresh="loadOverview(true)"
+      />
+      <MindWorkshop
+        v-else-if="activeTab === 'workshop' && currentOverview"
+        :key="projectId"
+        :backend="fullClient.appBackend"
+        :feedback="feedback"
+        @memory="activeTab = 'memory'"
+        :overview="currentOverview"
+        :project-id="projectId"
+        @refresh="loadOverview(true)"
+      />
 
       <!-- TAB 4: 5D Persona Anchor, Acoustic Policy & mind-sanctuary -->
       <div v-else class="mind-page-scroll">
@@ -1518,7 +1645,11 @@ onBeforeUnmount(() => {
           <h2 class="mind-section-title">{{ t("sanctuaryTitle") }}</h2>
           <p class="soma-meter-sub">{{ t("sanctuaryHint") }}</p>
           <div class="memory-list-grid">
-            <article v-for="note in sanctuaryNotes" :key="note.noteId" class="mind-rich-card">
+            <article
+              v-for="note in currentOverview?.sanctuaryNotes"
+              :key="note.noteId"
+              class="mind-rich-card"
+            >
               <div class="mind-rich-card-head">
                 <strong>{{ note.title }}</strong>
                 <span class="mind-badge">{{ note.category }}</span>
@@ -1529,45 +1660,46 @@ onBeforeUnmount(() => {
         </section>
       </div>
     </AppSidebarLayout>
-    <input ref="audioFileInputRef" type="file" accept="audio/*" hidden @change="onAudioFileChosen" />
+    <input
+      ref="audioFileInputRef"
+      type="file"
+      accept="audio/*"
+      hidden
+      @change="onAudioFileChosen"
+    />
 
-    <!-- Compact Non-Maximizable FormModal for Adding Memory Crystal -->
     <FormModal
-      :open="memoryModalOpen"
-      :title="t('memoryModalTitle')"
+      v-form-labels="desktopLocale"
+      :busy-text="t('formSaving')"
+      :open="choosingProject"
+      :title="t('memoryScope')"
       :maximizable="false"
       :show-reset="false"
-      :confirm-disabled="!newMemTitle.trim() || !newMemContent.trim()"
-      @confirm="submitNewMemory"
-      @cancel="memoryModalOpen = false"
+      :confirm-disabled="!validProject(projectDraft) || isStreamingTurn || isListening"
+      :confirm-text="t('applyScope')"
+      @confirm="applyProject"
+      @cancel="choosingProject = false"
     >
-      <div class="soma-meter-list">
-        <label class="field">
-          <span>{{ t("fieldMemoryKind") }}</span>
-          <select v-model="newMemKind" class="mind-select">
-            <option value="preference">{{ t("kindPreference") }}</option>
-            <option value="fact">{{ t("kindFact") }}</option>
-            <option value="episodic">{{ t("kindEpisodic") }}</option>
-            <option value="ephemeral">{{ t("kindEphemeral") }}</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>{{ t("fieldMemoryTitle") }}</span>
-          <input v-model="newMemTitle" type="text" maxlength="120" />
-        </label>
-        <label class="field">
-          <span>{{ t("fieldMemoryContent") }}</span>
-          <textarea v-model="newMemContent" class="mind-textarea" rows="3" maxlength="2000" />
-        </label>
-        <label class="field">
-          <span>{{ t("fieldMemorySensitivity") }}</span>
-          <select v-model="newMemSensitivity" class="mind-select">
-            <option value="normal">{{ t("sensNormal") }}</option>
-            <option value="local_only">{{ t("sensLocalOnly") }}</option>
-          </select>
-        </label>
-        <SquareSwitch v-model="newMemLocked" :label="t('fieldMemoryLocked')" />
-      </div>
+      <label class="field">
+        <span>{{ t("projectName") }}</span>
+        <input
+          v-model="projectDraft"
+          type="text"
+          data-testid="project-name"
+          maxlength="64"
+          list="mind-projects"
+          :placeholder="t('personalMemory')"
+          :aria-invalid="!validProject(projectDraft)"
+          aria-describedby="project-hint"
+        />
+        <datalist id="mind-projects">
+          <option v-for="project in projects" :key="project" :value="project" />
+        </datalist>
+      </label>
+      <p id="project-hint">{{ t("scopeHint") }}</p>
+      <button v-if="projectDraft" type="button" class="button secondary" @click="projectDraft = ''">
+        {{ t("usePersonal") }}
+      </button>
     </FormModal>
   </div>
 </template>

@@ -865,3 +865,97 @@ body.mind-preview #app {
     animation: mind-packet 1s linear 1 both;
   }
 }
+
+.mind-root .mind-new {
+  margin-bottom: 6px;
+}
+.mind-root .mind-project {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 96%;
+  margin: 0 2% 8px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 13px var(--font-sans);
+  cursor: pointer;
+}
+.mind-project span {
+  flex: 1;
+  text-align: start;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.mind-project:hover:enabled {
+  background: var(--selected);
+}
+
+/* The isolated app supplies the layout around the SDK dialog's title, fields and actions. */
+.mind-root .form-modal {
+  width: min(540px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  font-size: 14px;
+}
+.mind-root .form-modal-form {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-height: calc(100dvh - 34px);
+}
+.mind-root .form-modal :is(.modal-title, .modal-footer) {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 12px 8px 18px;
+}
+.mind-root .form-modal .modal-title h2 {
+  font-size: 16px;
+  margin: 0;
+}
+.mind-root .form-modal .modal-footer {
+  justify-content: flex-end;
+  padding: 12px 18px;
+}
+.mind-root .modal-body {
+  padding: 16px 18px;
+  overflow-y: auto;
+  border-block: 1px solid var(--border);
+}
+.mind-root .modal-body .field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.mind-root .modal-body .field :is(input:not([type="checkbox"]), select, textarea) {
+  display: block;
+  background: var(--control);
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 8px;
+  font: inherit;
+  color: var(--text);
+}
+.mind-root .modal-body .field :is(input, select, textarea):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.mind-root #project-hint {
+  font-size: 13px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+.mind-root .form-modal .button,
+.mind-root .mind-page-scroll .button {
+  border-radius: 4px;
+  gap: 6px;
+}

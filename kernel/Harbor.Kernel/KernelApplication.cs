@@ -123,6 +123,16 @@ public static class KernelApplication
         builder.Services.AddSingleton<FileGrantStore>();
         builder.Services.AddSingleton<TelegramNotificationService>();
         builder.Services.AddSingleton<AiCliService>();
+        var decisionDirectory = Path.Combine(Path.GetFullPath(options.DataDirectory), "decision-models");
+        if (Directory.Exists(decisionDirectory))
+        {
+            builder.Services.AddSingleton<CpuDecisionWorkers>();
+            foreach (var version in new[] { "1", "2" })
+            {
+                builder.Services.AddSingleton<IAiCandidateAdapter>(sp => new CpuDecisionAdapter(decisionDirectory, version,
+                    sp.GetRequiredService<CpuDecisionWorkers>(), sp.GetRequiredService<ITidalExecutionGate>()));
+            }
+        }
         builder.Services.AddSingleton<KernelSdkSocketHost>();
         builder.Services.AddSingleton(sp => sp.GetRequiredService<KernelSdkSocketHost>().EventBus);
         builder.Services.AddHostedService(sp => sp.GetRequiredService<KernelSdkSocketHost>());

@@ -5,12 +5,13 @@ using System.Globalization;
 namespace Harbor.Kernel.Packages;
 
 /// <summary>
-/// 适配器只消费已获准的最小输入, 不获得账号身份或备用渠道
+/// 适配器只消费获准输入, 本地进程池独占账号分区键, 不得向工作器传递该键
 /// </summary>
 /// <param name="Query">任务片段</param>
 /// <param name="Candidates">候选编号和标签</param>
 /// <param name="Limit">返回上限</param>
-internal sealed record CandidateInput(string Query, HarborAiCandidate[] Candidates, int Limit);
+/// <param name="LocalAccount">仅本地进程池可用的分区键, 其他渠道为零</param>
+internal sealed record CandidateInput(string Query, HarborAiCandidate[] Candidates, int Limit, long LocalAccount = 0);
 
 /// <summary>
 /// 可信适配器的有限回执, 不允许回传自由文本或工具动作
@@ -19,7 +20,10 @@ internal sealed record CandidateInput(string Query, HarborAiCandidate[] Candidat
 /// <param name="Abstained">拒判标志</param>
 /// <param name="CostUsd">已确认的实际费用</param>
 /// <param name="Scores">可选的已校准分数</param>
-internal sealed record CandidateReceipt(string[] Ids, bool Abstained, decimal CostUsd, double[]? Scores = null);
+/// <param name="PromptTokens">经核对的输入用量, 非令牌计价为零</param>
+/// <param name="CompletionTokens">经核对的输出用量, 非令牌计价为零</param>
+internal sealed record CandidateReceipt(string[] Ids, bool Abstained, decimal CostUsd, double[]? Scores = null,
+    int PromptTokens = 0, int CompletionTokens = 0);
 
 /// <summary>
 /// 每个实例只负责一个固定版本的渠道, 禁止内部选路和重试
@@ -35,6 +39,12 @@ internal interface IAiCandidateAdapter
     /// 派发前的本地可用性检查, 不得调用外部服务
     /// </summary>
     bool Available { get; }
+
+    /// <summary>
+    /// 提供派发前的固定故障原因, 不允许暴露渠道响应原文
+    /// </summary>
+    /// <returns>渠道可用时返回空引用</returns>
+    string? UnavailableReason() => Available ? null : "unavailable";
 
     /// <summary>
     /// 执行一次已获准的候选判断
@@ -175,10 +185,12 @@ internal static class AiCandidateRouter
                 reason ??= "price_limit";
                 continue;
             }
-            if (c.LatencyMs > request.TimeoutMs || (pressure && c.Location == "local") || !a.Available)
+            var issue = !c.Supports(request.Purpose) ? "unsupported_purpose" :
+                c.LatencyMs > request.TimeoutMs ? "deadline" :
+                pressure && c.Location == "local" ? "pressure" : a.UnavailableReason();
+            if (issue is not null)
             {
-                reason ??= c.LatencyMs > request.TimeoutMs ? "deadline" :
-                    pressure && c.Location == "local" ? "pressure" : "unavailable";
+                reason ??= issue;
                 continue;
             }
             if (c.PriceUsd > 0 && (eligible.Count == 0 || eligible[0].Channel.Key != policy.Channels[0]) &&

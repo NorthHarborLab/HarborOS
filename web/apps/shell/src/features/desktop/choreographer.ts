@@ -218,6 +218,23 @@ export async function executeChoreography(
     };
   }
 
+  const strict = plan.rollbackOnFailure === true;
+  const checkAccess = () => {
+    for (const step of plan.steps) {
+      const app = deps.availableApps().find((candidate) => candidate.id === step.appId);
+      if (app && deps.canOpen(app)) continue;
+      rejectedAppIds.push(step.appId);
+      outcomes.push({
+        appId: step.appId,
+        slot: step.slot,
+        status: "rejected",
+        reason: app ? "permission_denied" : "app_unavailable",
+      });
+    }
+    return rejectedAppIds.length === 0;
+  };
+  if (strict && !checkAccess()) return abortWithRollback("layout_access_denied");
+
   for (const step of plan.steps) {
     const app = deps.availableApps().find((entry) => entry.id === step.appId);
     if (!app || !deps.canOpen(app)) {
@@ -228,6 +245,7 @@ export async function executeChoreography(
         status: "rejected",
         reason: app ? "permission_denied" : "app_unavailable",
       });
+      if (strict) return abortWithRollback("layout_access_denied");
       continue;
     }
 
@@ -266,6 +284,7 @@ export async function executeChoreography(
       if (!win) throw new Error("open_failed");
       if (!snapshots.has(win.id) && !touchedIds.has(win.id)) openedIds.push(win.id);
       touchedIds.add(win.id);
+      if (strict && !checkAccess()) return abortWithRollback("layout_access_denied");
 
       if (!win.maximized && !win.snapped) {
         win.restoreBounds = { ...win.bounds };

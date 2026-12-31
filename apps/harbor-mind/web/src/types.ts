@@ -35,6 +35,10 @@ export interface MindSystemPulseDto {
   availableCliEngines: string[];
   presenceState: string;
   collectedAtMs: number;
+  diskCount?: number | null;
+  diskAlerts?: number | null;
+  budgetKnown?: boolean;
+  cliVersions?: string[];
 }
 
 export interface MindPersonaProfileDto {
@@ -93,6 +97,7 @@ export interface MindConversationDto {
 
 export interface MindTurnDto {
   turnId: string;
+  projectId?: string;
   conversationId: string;
   role: "user" | "assistant";
   inputModality: InputModality;
@@ -109,6 +114,12 @@ export interface MindTurnDto {
 
 export interface MindMemoryItemDto {
   memoryId: string;
+  projectId: string;
+  status: "active" | "pending";
+  purpose: "chat" | "journal";
+  evidenceCount: number;
+  relatedIds?: string[] | null;
+  conflictWith?: string | null;
   kind: "preference" | "fact" | "episodic" | "ephemeral";
   title: string;
   content: string;
@@ -147,6 +158,7 @@ export interface MindSpeechCatalogDto {
 }
 
 export interface MindOverviewResponse {
+  drillState?: string;
   accountId: number;
   username: string;
   persona: MindPersonaProfileDto;

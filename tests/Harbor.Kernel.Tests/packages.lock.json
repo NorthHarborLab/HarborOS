@@ -142,6 +142,13 @@
           "xunit.extensibility.core": "[2.9.3]"
         }
       },
+      "harbor-ark": {
+        "type": "Project",
+        "dependencies": {
+          "Harbor.Crypto": "[1.0.0, )",
+          "Harbor.Sqlite": "[0.3.0, )"
+        }
+      },
       "harbor-host-agent": {
         "type": "Project",
         "dependencies": {
@@ -151,17 +158,17 @@
       "harbor-kernel": {
         "type": "Project",
         "dependencies": {
-          "Harbor.AppSdk": "[0.2.0-dev.5, )",
+          "Harbor.AppSdk": "[0.4.0, )",
           "Harbor.Crypto": "[1.0.0, )",
           "Harbor.HostBridge": "[1.0.0, )",
-          "Harbor.Inference": "[0.1.0-dev.3, )",
-          "Harbor.Sqlite": "[0.2.0-dev.2, )"
+          "Harbor.Inference": "[0.2.0, )",
+          "Harbor.Sqlite": "[0.3.0, )"
         }
       },
       "harbor-packager": {
         "type": "Project",
         "dependencies": {
-          "Harbor.AppSdk": "[0.2.0-dev.5, )",
+          "Harbor.AppSdk": "[0.4.0, )",
           "Harbor.Crypto": "[1.0.0, )"
         }
       },

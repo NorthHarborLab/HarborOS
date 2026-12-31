@@ -672,8 +672,10 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
     /// <param name="restart">是否关闭前一实例并复用原始数据目录</param>
     /// <param name="tidalGate">测试专用的可控资源状态采样</param>
     /// <param name="candidateAdapters">仅用于隔离用例的候选渠道替身</param>
+    /// <param name="upstream">仅信任本轮回环测试服务的客户端</param>
     /// <returns>异步启动任务</returns>
-    private async Task StartKernelAsync(IHarborHostBridge? customHostBridge = null, bool restart = false, ITidalExecutionGate? tidalGate = null, IAiCandidateAdapter[]? candidateAdapters = null)
+    private async Task StartKernelAsync(IHarborHostBridge? customHostBridge = null, bool restart = false, ITidalExecutionGate? tidalGate = null, IAiCandidateAdapter[]? candidateAdapters = null,
+        HttpClient? upstream = null)
     {
         if (restart)
         {
@@ -693,6 +695,10 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
             configureBuilder: b =>
             {
                 b.WebHost.UseTestServer();
+                if (upstream is not null)
+                {
+                    b.Services.AddSingleton(upstream);
+                }
                 foreach (var adapter in candidateAdapters ?? [])
                 {
                     b.Services.AddSingleton(adapter);
@@ -728,6 +734,8 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
         {
             ["git"] = "1:2.43.0-1",
             ["ffmpeg"] = "6.1.1",
+            ["bubblewrap"] = "0.10.0",
+            ["python3"] = "3.12.3",
             ["nodejs"] = "22.0.0",
             ["tesseract-ocr"] = "5.3.4",
             ["tesseract-ocr-chi-sim"] = "4.1.0",
@@ -767,6 +775,20 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
             JsonTypeInfo<TResult> resultTypeInfo,
             CancellationToken cancellationToken = default)
         {
+            if (operation == "host.sdk.exec")
+            {
+                var command = JsonSerializer.Deserialize(payloadJson!, HostBridgeJsonContext.Default.HostSdkExecPayload)!;
+                Assert.Equal("git", Path.GetFileName(command.Executable));
+                Assert.Contains("status", command.Arguments);
+                Assert.Contains("--porcelain=v2", command.Arguments);
+                Assert.Equal("repository", Path.GetFileName(command.WorkingDirectory));
+                var output = "# branch.oid aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n# branch.head main\n";
+                if (File.Exists(Path.Combine(command.WorkingDirectory, "unexpected.txt")))
+                {
+                    output += "? unexpected.txt\n";
+                }
+                return Task.FromResult((TResult)(object)new HostSdkExecResult(0, output, "", false, false));
+            }
             if (operation == "host.files.exec")
             {
                 var file = JsonSerializer.Deserialize(payloadJson!, HostBridgeJsonContext.Default.HostFileOperationRequest)!;

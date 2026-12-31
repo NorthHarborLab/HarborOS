@@ -67,6 +67,10 @@ public sealed record MindPhysicalGateDto(
 /// <param name="AvailableCliEngines">本机探测可用的订阅 CLI 引擎列表</param>
 /// <param name="PresenceState">桌面聚合在场状态 (active, idle 或 locked)</param>
 /// <param name="CollectedAtMs">采样 UTC 毫秒时间戳</param>
+/// <param name="DiskCount">已采样磁盘数量</param>
+/// <param name="DiskAlerts">活动磁盘警报数</param>
+/// <param name="BudgetKnown">可否读取用量</param>
+/// <param name="CliVersions">已启用引擎的版本摘要</param>
 public sealed record MindSystemPulseDto(
     [property: JsonPropertyName("cpuPercent")] double CpuPercent,
     [property: JsonPropertyName("memoryAvailableMb")] long MemoryAvailableMb,
@@ -76,7 +80,11 @@ public sealed record MindSystemPulseDto(
     [property: JsonPropertyName("availableApiModels")] string[] AvailableApiModels,
     [property: JsonPropertyName("availableCliEngines")] string[] AvailableCliEngines,
     [property: JsonPropertyName("presenceState")] string PresenceState,
-    [property: JsonPropertyName("collectedAtMs")] long CollectedAtMs);
+    [property: JsonPropertyName("collectedAtMs")] long CollectedAtMs,
+    [property: JsonPropertyName("diskCount")] int? DiskCount = null,
+    [property: JsonPropertyName("diskAlerts")] int? DiskAlerts = null,
+    [property: JsonPropertyName("budgetKnown")] bool BudgetKnown = false,
+    [property: JsonPropertyName("cliVersions")] string[]? CliVersions = null);
 
 /// <summary>
 /// 描述账号级主脑性格底色, 脑核选路偏好与声学礼仪配置
@@ -238,6 +246,8 @@ public sealed record MindCreateConversationRequest(
 /// <param name="CostDecimal">结算成本十进制字符串</param>
 /// <param name="DurationMs">执行耗时毫秒数</param>
 /// <param name="CreatedAtMs">创建 UTC 毫秒时间戳</param>
+/// <param name="ProjectId">该轮所属项目, 空串为个人范围</param>
+/// <param name="CanReuse">仅在授权代次相同且本轮未引用记忆时允许进入后续模型上下文</param>
 public sealed record MindTurnDto(
     [property: JsonPropertyName("turnId")] string TurnId,
     [property: JsonPropertyName("conversationId")] string ConversationId,
@@ -251,7 +261,9 @@ public sealed record MindTurnDto(
     [property: JsonPropertyName("tokenCount")] int TokenCount,
     [property: JsonPropertyName("costDecimal")] string CostDecimal,
     [property: JsonPropertyName("durationMs")] long DurationMs,
-    [property: JsonPropertyName("createdAtMs")] long CreatedAtMs);
+    [property: JsonPropertyName("createdAtMs")] long CreatedAtMs,
+    [property: JsonPropertyName("projectId")] string ProjectId = "",
+    [property: JsonIgnore] bool CanReuse = false);
 
 /// <summary>
 /// 描述用户通过文字输入框或语音转写向主脑发送一轮交流的请求载荷
@@ -263,6 +275,8 @@ public sealed record MindTurnDto(
 /// <param name="BrainCoreOverride">可选单轮临时指定脑核模式</param>
 /// <param name="ClientLocalHour">客户端当前时区小时数 (0-23), 用于声学宵禁核验</param>
 /// <param name="References">可选拖拽挂载的文件或窗口引用芯片列表</param>
+/// <param name="ResumeTurnId">用户明确选择续接的最新问题编号, 不复用工具或引用</param>
+/// <param name="ProjectId">用户选择的项目, 空值表示个人范围</param>
 public sealed record MindSendTurnRequest(
     [property: JsonPropertyName("text")] string Text,
     [property: JsonPropertyName("conversationId")] string? ConversationId = null,
@@ -270,7 +284,9 @@ public sealed record MindSendTurnRequest(
     [property: JsonPropertyName("speakReply")] bool SpeakReply = false,
     [property: JsonPropertyName("brainCoreOverride")] string? BrainCoreOverride = null,
     [property: JsonPropertyName("clientLocalHour")] int? ClientLocalHour = null,
-    [property: JsonPropertyName("references")] MindReferenceChipDto[]? References = null);
+    [property: JsonPropertyName("references")] MindReferenceChipDto[]? References = null,
+    [property: JsonPropertyName("resumeTurnId")] string? ResumeTurnId = null,
+    [property: JsonPropertyName("projectId")] string? ProjectId = null);
 
 /// <summary>
 /// 描述一轮同步或流式对话完成后的完整结果快照
@@ -380,6 +396,13 @@ public sealed record MindSomaEvaluationResponse(
 /// <param name="Version">修订版本号</param>
 /// <param name="ExpiresAtMs">可选短期状态到期时间戳</param>
 /// <param name="UpdatedAtMs">最后更新 UTC 毫秒时间戳</param>
+/// <param name="ProjectId">限定项目, 空字符串表示个人范围</param>
+/// <param name="Status">生效状态, 待确认条目不能用于对话</param>
+/// <param name="Purpose">允许的使用场景, chat 或 journal</param>
+/// <param name="EvidenceCount">当前版本的独立来源数量</param>
+/// <param name="RelatedIds">同范围内仍有效的双向一跳关联</param>
+/// <param name="ConflictWith">等待确认时要替换的现行记录标识</param>
+/// <param name="CreatedAtMs">当前版本生效或进入待确认的时间戳, 单位毫秒</param>
 public sealed record MindMemoryItemDto(
     [property: JsonPropertyName("memoryId")] string MemoryId,
     [property: JsonPropertyName("kind")] string Kind,
@@ -390,7 +413,14 @@ public sealed record MindMemoryItemDto(
     [property: JsonPropertyName("locked")] bool Locked,
     [property: JsonPropertyName("version")] int Version,
     [property: JsonPropertyName("expiresAtMs")] long? ExpiresAtMs,
-    [property: JsonPropertyName("updatedAtMs")] long UpdatedAtMs);
+    [property: JsonPropertyName("updatedAtMs")] long UpdatedAtMs,
+    [property: JsonPropertyName("projectId")] string ProjectId = "",
+    [property: JsonPropertyName("status")] string Status = "active",
+    [property: JsonPropertyName("purpose")] string Purpose = "chat",
+    [property: JsonPropertyName("evidenceCount")] int EvidenceCount = 1,
+    [property: JsonPropertyName("relatedIds")] string[]? RelatedIds = null,
+    [property: JsonPropertyName("conflictWith")] string? ConflictWith = null,
+    [property: JsonPropertyName("createdAtMs")] long CreatedAtMs = 0);
 
 /// <summary>
 /// 描述用户手动创建或修正单条主脑记忆的请求载荷
@@ -401,13 +431,25 @@ public sealed record MindMemoryItemDto(
 /// <param name="Sensitivity">敏感级别 (normal 或 local_only)</param>
 /// <param name="Locked">是否手动锁定保护</param>
 /// <param name="TtlHours">可选短期记忆有效小时数</param>
+/// <param name="ProjectId">所属项目, 空值默认使用个人范围</param>
+/// <param name="MemoryId">纠错或确认的条目编号</param>
+/// <param name="ExpectedVersion">编辑或确认时读取的版本号</param>
+/// <param name="Action">默认新增, 纠错用 correct, 确认用 confirm</param>
+/// <param name="RelatedIds">要关联的现行记忆编号, 省略时保留现有关系</param>
+/// <param name="Purpose">用途 chat 或 journal, 默认 chat</param>
 public sealed record MindUpsertMemoryRequest(
     [property: JsonPropertyName("kind")] string Kind,
     [property: JsonPropertyName("title")] string Title,
     [property: JsonPropertyName("content")] string Content,
     [property: JsonPropertyName("sensitivity")] string Sensitivity = "normal",
     [property: JsonPropertyName("locked")] bool Locked = false,
-    [property: JsonPropertyName("ttlHours")] int? TtlHours = null);
+    [property: JsonPropertyName("ttlHours")] int? TtlHours = null,
+    [property: JsonPropertyName("projectId")] string? ProjectId = null,
+    [property: JsonPropertyName("memoryId")] string? MemoryId = null,
+    [property: JsonPropertyName("expectedVersion")] int? ExpectedVersion = null,
+    [property: JsonPropertyName("action")] string? Action = null,
+    [property: JsonPropertyName("relatedIds")] string[]? RelatedIds = null,
+    [property: JsonPropertyName("purpose")] string? Purpose = null);
 
 /// <summary>
 /// 描述主脑私人自留地 mind-sanctuary 中的单篇观察随笔或审美收藏
@@ -534,6 +576,7 @@ public sealed record MindAudioTranscribeOutput(
 /// <param name="Turns">当前活跃会话的消息轮次列表</param>
 /// <param name="Memories">透明记忆水晶墙条目列表</param>
 /// <param name="SanctuaryNotes">随笔自留地文章列表</param>
+/// <param name="DrillState">最近一次恢复演练状态, 不含备份内容</param>
 public sealed record MindOverviewResponse(
     [property: JsonPropertyName("accountId")] long AccountId,
     [property: JsonPropertyName("username")] string Username,
@@ -546,7 +589,8 @@ public sealed record MindOverviewResponse(
     [property: JsonPropertyName("conversations")] MindConversationDto[] Conversations,
     [property: JsonPropertyName("turns")] MindTurnDto[] Turns,
     [property: JsonPropertyName("memories")] MindMemoryItemDto[] Memories,
-    [property: JsonPropertyName("sanctuaryNotes")] MindSanctuaryNoteDto[] SanctuaryNotes);
+    [property: JsonPropertyName("sanctuaryNotes")] MindSanctuaryNoteDto[] SanctuaryNotes,
+    [property: JsonPropertyName("drillState")] string DrillState = "none");
 
 /// <summary>
 /// 为 Harbor Mind 独立后端全部请求与响应契约生成零反射 Native AOT 序列化上下文
@@ -591,4 +635,6 @@ public sealed record MindOverviewResponse(
 [JsonSerializable(typeof(MindAudioTranscribeInput))]
 [JsonSerializable(typeof(MindAudioTranscribeOutput))]
 [JsonSerializable(typeof(MindOverviewResponse))]
+[JsonSerializable(typeof(System.Text.Json.Nodes.JsonObject))]
+[JsonSerializable(typeof(MindPlanAction))]
 internal sealed partial class MindJsonContext : JsonSerializerContext;

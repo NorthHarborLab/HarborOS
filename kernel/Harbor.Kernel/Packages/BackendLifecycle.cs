@@ -34,7 +34,7 @@ public sealed partial class AppProcessSupervisor
         var token = headers[HarborAppHost.HeaderDelegatedTaskToken].ToString();
         return ResolveCaller(app, headers) is { AccountId: > 0 } &&
             delegatedCallers.TryGetValue((app, token), out var entry) && entry.TaskId is { Length: > 0 } id
-            ? $"task:{app}:{id}" : null;
+            && id.StartsWith($"task:{app}:", StringComparison.Ordinal) ? id : null;
     }
 
     /// <summary>

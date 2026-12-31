@@ -87,6 +87,20 @@ internal static class MindEndpoints
         IMindSpeechBridge speech)
     {
         MindTurnStream.Map(app, cortex);
+        MindCompanionEndpoints.Map(app, store, cortex);
+        MindWorkshopEndpoints.Map(app, store, cortex);
+        MindGrowth.Map(app, store, cortex);
+        app.MapGet("/operations", async (HttpContext ctx, CancellationToken ct) =>
+        {
+            var account = ctx.GetHarborCaller().AccountId;
+            await store.EnsureAccountInitializedAsync(account, MindLocalizer.PrefersEnglish(ctx), ct);
+            return Results.Json(await cortex.OperationsAsync(account, ctx.Request.Headers[HarborAppHost.HeaderTraceId].ToString(), ct), MindJsonContext.Default.JsonObject);
+        });
+        app.MapPost("/plans", async (HttpContext ctx, MindPlanAction action, CancellationToken ct) =>
+        {
+            await cortex.PlanAsync(ctx.GetHarborCaller().AccountId, ctx.Request.Headers[HarborAppHost.HeaderTraceId].ToString(), action, ct);
+            return Results.NoContent();
+        });
         app.MapGet("/overview", async (HttpContext ctx, CancellationToken ct) =>
         {
             var caller = ctx.GetHarborCaller();
@@ -230,6 +244,10 @@ internal static class MindEndpoints
         app.MapPost("/memories", async (HttpContext ctx, MindUpsertMemoryRequest body, CancellationToken ct) =>
         {
             var caller = ctx.GetHarborCaller();
+            if (body.Action is not (null or "upsert" or "correct" or "confirm"))
+            {
+                throw new MindApiException(400, "invalid_request", "无效的记忆操作", "Invalid memory action");
+            }
             var item = await store.UpsertMemoryAsync(
                 caller.AccountId,
                 body,
@@ -239,10 +257,14 @@ internal static class MindEndpoints
             return Results.Json(item, MindJsonContext.Default.MindMemoryItemDto, statusCode: StatusCodes.Status201Created);
         });
 
-        app.MapDelete("/memories/{memoryId}", async (HttpContext ctx, string memoryId, CancellationToken ct) =>
+        app.MapDelete("/memories/{memoryId}", async (HttpContext ctx, string memoryId, int? version, CancellationToken ct) =>
         {
             var caller = ctx.GetHarborCaller();
-            var removed = await store.ForgetMemoryAsync(caller.AccountId, memoryId, ct).ConfigureAwait(false);
+            var removed = await store.ForgetMemoryAsync(caller.AccountId, memoryId, ct, version).ConfigureAwait(false);
+            if (!removed && version.HasValue)
+            {
+                throw new MindApiException(409, "memory_conflict", "记忆已变化，请刷新后重试", "Memory changed. Refresh and retry.");
+            }
             if (!removed)
             {
                 throw new MindApiException(404, "not_found", "未找到该记忆条目", "Memory entry not found");

@@ -242,7 +242,7 @@ public sealed partial class KernelSdkSocketHost
         var headers = ctx.Request.Headers;
         if (input.AllowedTools is not { Count: > 0 and <= 30 } ||
             headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken) &&
-            supervisor.BillingTask(identity.AppId, headers) != $"task:{identity.AppId}:{input.BatchId}")
+            (supervisor.BillingTask(identity.AppId, headers) is not { } batch || batch != input.BatchId))
         {
             return Error(ctx, 400, "invalid_request");
         }

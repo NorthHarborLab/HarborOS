@@ -14,7 +14,7 @@ internal sealed partial class BrowserSessionManager
     /// <param name="session">当前账号的目标会话</param>
     private static void RequireMindAccess(Session session)
     {
-        if (session.State.TakeoverActive)
+        if (session.Proxy.Scout is not null || session.State.TakeoverActive)
         {
             throw new BrowserApiException(423, "privacy_curtain_active",
                 "当前会话已开启人工接管与隐私幕布, 禁止主脑截图, 读取语义树或执行交互",
@@ -294,6 +294,10 @@ internal sealed partial class BrowserSessionManager
         HarborCallerIdentity caller, McpTakeoverRequestDto request, CancellationToken ct = default) =>
         RunAsync(Find(caller, request.SessionId), async session =>
         {
+            if (session.Proxy.Scout is not null)
+            {
+                throw MissingSession();
+            }
             var state = ChangeTakeover(session, true, request.Reason);
             var reason = state.TakeoverReason!;
             var sdk = _sdk.WithCallerTrace(caller.TraceId);

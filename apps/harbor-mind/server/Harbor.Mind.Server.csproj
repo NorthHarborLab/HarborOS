@@ -10,6 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Harbor.Mind.Tests" />
+    <EmbeddedResource Include="Micro/*" LogicalName="Harbor.Mind.Micro.%(Filename)%(Extension)" WithCulture="false" />
     <EmbeddedResource Include="Migrations/*.sql" LogicalName="Harbor.Mind.Server.Migrations.%(Filename)%(Extension)" WithCulture="false" />
     <PackageReference Include="Harbor.AppSdk" Version="0.4.0" />
     <PackageReference Include="Harbor.Sqlite" Version="0.3.0" />

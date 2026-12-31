@@ -3,6 +3,13 @@ using System.Text.Json.Serialization;
 namespace Harbor.Kernel.Contracts;
 
 /// <summary>
+/// 管理员已验证该版本协议和用途并确认每次派发的最高费用
+/// </summary>
+/// <param name="Key">绑定供应商和模型配置的渠道版本键</param>
+/// <param name="MaximumUsd">经核实的单次价格上界, 零仅用于免费渠道</param>
+public sealed record AiOnlineApproval(string Key, decimal MaximumUsd);
+
+/// <summary>
 /// 限定一个账号应用及用途的候选推理策略, 默认不允许委托或收费
 /// </summary>
 /// <param name="AppId">获准应用</param>
@@ -16,8 +23,10 @@ namespace Harbor.Kernel.Contracts;
 /// <param name="Enabled">是否启用</param>
 /// <param name="Revision">提交前读取的版本, 新建为零</param>
 /// <param name="AllowTasks">是否另行允许经授权的委托任务</param>
+/// <param name="Online">已明确确认的线上渠道, 缺省禁止使用动态模型</param>
 public sealed record AiCandidatePolicy(string AppId, string AccountId, string Capability, string Purpose, string[] Channels,
-    string Priority, bool AllowRemote, decimal MaximumUsd, bool Enabled, long Revision, bool AllowTasks = false);
+    string Priority, bool AllowRemote, decimal MaximumUsd, bool Enabled, long Revision, bool AllowTasks = false,
+    AiOnlineApproval[]? Online = null);
 
 /// <summary>
 /// 由受信适配器发布的能力, 不接收应用提供的价格或位置
@@ -30,9 +39,20 @@ public sealed record AiCandidatePolicy(string AppId, string AccountId, string Ca
 /// <param name="Unit">按次或按候选计费</param>
 /// <param name="LatencyMs">可选的实测延迟毫秒</param>
 /// <param name="Quality">可选的同任务校准质量</param>
+/// <param name="Purposes">渠道已校准的用途白名单, 空引用表示通用渠道</param>
+/// <param name="Protocol">待管理员确认的决策协议, 为空表示静态渠道</param>
+/// <param name="Destination">管理员核对的供应商和上游模型, 不含密钥引用</param>
 public sealed record AiCandidateChannel(string Model, string Version, string Capability, string Location,
-    decimal PriceUsd, string Unit, int? LatencyMs = null, decimal? Quality = null)
+    decimal PriceUsd, string Unit, int? LatencyMs = null, decimal? Quality = null, string[]? Purposes = null,
+    string? Protocol = null, string? Destination = null)
 {
+    /// <summary>
+    /// 限制单任务分类器仅用于已校准目的, 保留通用渠道原有行为
+    /// </summary>
+    /// <param name="purpose">当前请求或策略的用途</param>
+    /// <returns>该渠道是否支持指定用途</returns>
+    public bool Supports(string purpose) => Purposes is null || Purposes.Contains(purpose, StringComparer.Ordinal);
+
     /// <summary>
     /// 固定提供方及版本的授权键, 变更版本需管理员重新选择
     /// </summary>

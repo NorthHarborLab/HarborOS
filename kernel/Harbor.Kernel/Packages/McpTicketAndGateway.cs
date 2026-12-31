@@ -252,7 +252,7 @@ internal sealed class McpTicketManager
 
         var requestedTools = request.AllowedTools?.Distinct(StringComparer.Ordinal).ToArray() ?? [];
         if (requestedTools.Length is 0 or > 30 ||
-            requestedTools.Any(t => !parentTools.Contains(t, StringComparer.Ordinal)))
+            requestedTools.Any(t => t == "agent.tasks.create" || !parentTools.Contains(t, StringComparer.Ordinal)))
         {
             return (null, "tool_not_allowed");
         }

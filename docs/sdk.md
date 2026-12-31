@@ -42,6 +42,12 @@ Harbor Agent 1.1.0 使用 `Harbor.AppSdk 0.2.0-dev.4`。旧 `dev.3` 的 Agent �
 
 ## 候选路由
 
+[本地重排](adr/0049-local-rerank.md)使用 `rerank/local/local.lexical/1`。按标签进行 BM25 排序，返回命中编号的稳定子集。无交集时返回空集。调用方应保留未命中候选的相对顺序，交付前重新核权。主脑的 `card-order` 与试验场的 `playground` 需要分别授权。
+
+[主脑只读派工](adr/0050-mind-readonly.md)限前台单次工具调用。不可子委托 `agent.tasks.create`。后台令牌绑定的标准批次与预算范围均为 `task:{appId}:{taskId}`，前缀只加一次。可选 `decision/local/local.wake/1` 仅接受 `soma-wake` 用途和有序候选 `notify`、`defer`，输入依次为普通提醒等级 1–3、最近五分钟有无提醒、燃值是否低于 25%。后两项取 0 或 1。须配置运行中任务、任务预算及允许委托的策略。不会提高权限或解除静音。
+
+可选的[中文偏好范围分类器](offline-decision.md)使用同一 SDK 0.4.0。版本 1 为 FP32，版本 2 为 INT8。管理端渠道描述可返回 `purposes` 数组，缺省表示通用渠道。业务用途 `preference-scope` 只接收「仅本轮」「项目偏好」「待确认」的无重复子集。试验场使用 `playground`，不会继承其他应用策略。下方 `card-order` 样例仍由规则处理。
+
 [ADR 0046](adr/0046-ai-capability-routing.md) 与 [Harbor.AppSdk 0.4.0 契约](../sdk/Harbor.AppSdk/AiCandidates.cs)适用于应用后端。使用 `WithCallerTrace` 或有效委托绑定身份，再调用 `RouteCandidatesAsync`。UDS 端点为 `POST /sdk/v1/ai/candidates`，要求已批准的 `ai.invoke`。旧版 SDK 仍走原接口。新版客户端遇到旧内核的 404 返回 `unsupported`。主脑单独更新锁文件，其他应用保留原归档与哈希，构建前应保留对应的历史 NuGet 包。
 
 请求示例使用临时编号。同一业务请求保留同一 UUID。每次独立试验生成新 UUID。
@@ -70,7 +76,7 @@ Harbor Agent 1.1.0 使用 `Harbor.AppSdk 0.2.0-dev.4`。旧 `dev.3` 的 Agent �
 | `invalid_response`、`revoked`、`expired` | 丢弃结果。授权变化或过期不抹去已产生的费用 |
 | `duplicate`、`unconfirmed`、断连 | 不更换请求号重发。按账号、应用和请求号核对原账。已派发且费用未知的预占继续计入限额 |
 
-策略按应用、账号、能力和用途匹配，固定最多三个渠道版本。显式委托还需要任务授权和任务预算。按顺序、成本、速度或质量选择，缺少可比较测量时保留配置顺序。仅本地、费用上限、预算与权限一起生效。不会在首选失效时自动切到收费备用渠道。派发前可跳过不可用项，一次请求至多实际派发一次。内置规则无渠道费，按次计量。真实 CPU 和线上模型需另外接入。
+策略按应用、账号、能力和用途匹配，固定最多三个渠道版本。显式委托还需要任务授权和任务预算。按顺序、成本、速度或质量选择，缺少可比较测量时保留配置顺序。仅本地、费用上限、预算与权限一起生效。不会在首选失效时自动切到收费备用渠道。派发前可跳过不可用项，一次请求至多实际派发一次。内置规则无渠道费，按次计量。可按需导入离线权重或[明确授权线上决策](online-decision.md)。线上渠道要求策略中的版本确认、外发许可和单次预占均有效。仅本地请求始终禁止外发。
 
 新版 Shell 通过 `ai.routing.open` 让受支持的管理应用打开各自的侧栏操作。旧 Shell 不提供该入口。管理员可读取 `/api/system/ai/routing` 和 `/usage` 子路径。保存策略需提权，首次修订号为 0，冲突返回 409。试验场的 `POST /api/system/ai/routing/test?preview=1` 只解释策略和预计上限，不占额度或保证实际派发成功。实际运行去掉预览参数，仅能用当前管理员的 `ai-playground` 和 `playground` 用途。线上或非零费用上限另需提权。
 

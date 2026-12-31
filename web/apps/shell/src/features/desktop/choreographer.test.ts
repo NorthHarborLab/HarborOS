@@ -127,6 +127,34 @@ describe("desktop choreographer", () => {
     expect(topology.find((w) => w.appId === "g")?.title).toBe("Center Console");
   });
 
+  it("checks strict access before opening and rolls back if access changes", async () => {
+    const plan = {
+      rollbackOnFailure: true,
+      steps: [
+        { appId: "editor", slot: "left" },
+        { appId: "terminal", slot: "right" },
+      ],
+    } as const;
+    const denied = makeHarness({ allowed: ["editor"] });
+    expect(
+      await executeChoreography({ ...plan, steps: [...plan.steps] }, denied.deps),
+    ).toMatchObject({
+      ok: false,
+      rejectedAppIds: ["terminal"],
+    });
+    expect(denied.openApp).not.toHaveBeenCalled();
+    const batch = makeHarness({});
+    batch.deps.canOpen = (app) => app.id !== "terminal" || !batch.windows.length;
+    expect(
+      await executeChoreography({ ...plan, steps: [...plan.steps] }, batch.deps),
+    ).toMatchObject({
+      ok: false,
+      rolledBack: true,
+    });
+    expect(batch.windows).toHaveLength(0);
+    expect(batch.deliverIntent).not.toHaveBeenCalled();
+  });
+
   it("rejects unauthorized or unavailable apps cleanly without crashing the batch", async () => {
     const harness = makeHarness({ allowed: ["editor"] });
 

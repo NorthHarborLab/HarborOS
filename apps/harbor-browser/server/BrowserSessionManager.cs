@@ -76,6 +76,7 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
     /// <param name="egressConnector">可选的代理连接实现</param>
     /// <param name="idleTimeout">无观看者时的空闲期限, 默认五分钟</param>
     /// <param name="clock">可选的统一时间源</param>
+    /// <param name="scoutHandler">仅由离线测试宿主注入的传输工厂</param>
     public BrowserSessionManager(
         HarborAppRuntime runtime,
         BrowserStore store,
@@ -84,8 +85,10 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
         Func<string, ICdpSessionController>? cdpFactory = null,
         IEgressUpstreamConnector? egressConnector = null,
         TimeSpan? idleTimeout = null,
-        Func<DateTimeOffset>? clock = null)
+        Func<DateTimeOffset>? clock = null,
+        Func<HttpMessageHandler>? scoutHandler = null)
     {
+        _scoutHandler = scoutHandler;
         _runtime = runtime;
         _store = store;
         _sdk = sdk;
@@ -184,9 +187,11 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
     /// <param name="profile">已核验归属的会话仓</param>
     /// <param name="request">会话启动配置</param>
     /// <param name="ct">启动取消信号, 不取消失败回收</param>
+    /// <param name="scout">可选的临时人工浏览范围</param>
     /// <returns>已注册的会话</returns>
     private async Task<Session> StartUnitAsync(
-        HarborCallerIdentity caller, StoredBrowserProfile profile, BrowserCreateSessionRequest request, CancellationToken ct)
+        HarborCallerIdentity caller, StoredBrowserProfile profile, BrowserCreateSessionRequest request, CancellationToken ct,
+        ScoutSource? scout = null)
     {
         if (_stopping)
         {
@@ -250,7 +255,7 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
             }
 
             proxy = new EgressProxyServer(Path.Combine(bridge, "egress-proxy.sock"), caller.AccountId,
-                profile.Id, profile.UpstreamProxyUrl, _store, scoped, _egressConnector);
+                profile.Id, profile.UpstreamProxyUrl, _store, scoped, _egressConnector, scout);
             proxy.Start();
             starting = true;
             await _sandboxClient.StartUnitAsync(new IsolatedUnitStartRequest(
@@ -271,7 +276,14 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
                 : new SimulatedCdpSessionController());
             var session = new Session(id, unitId, profile, bridge, cdp, proxy, width, height, _clock);
             await cdp.InitializeAsync(width, height, url, session.PublishFrame, session.PublishTabs, ct);
-            session.Update();
+            if (scout is not null)
+            {
+                ChangeTakeover(session, true, "Harbor Scout Pod");
+            }
+            else
+            {
+                session.Update();
+            }
             if (!_sessions.TryAdd((caller.AccountId, id), session))
             {
                 throw new InvalidOperationException("会话标识冲突");
@@ -364,7 +376,8 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
 
         try
         {
-            if (idleOnly && (session.HasViewers || _clock() - session.LastActivity < _idleTimeout))
+            var expired = session.Proxy.Scout is { } scope && scope.ExpiresAt <= _store.NowMs();
+            if (idleOnly && !expired && (session.HasViewers || _clock() - session.LastActivity < _idleTimeout))
             {
                 return;
             }
@@ -377,6 +390,7 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
             session.Closed = true;
             try
             {
+                await session.Proxy.DisconnectScoutAsync();
                 await session.CloseViewersAsync();
                 await StopResourcesAsync(session.Cdp, session.Proxy, session.UnitId);
                 if (profile.Kind == "authenticated")

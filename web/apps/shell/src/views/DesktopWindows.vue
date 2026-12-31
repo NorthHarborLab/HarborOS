@@ -8,6 +8,7 @@ import type { StoredMemo } from "../features/builtins/memos/memoStore";
 
 const props = defineProps<{
   desktop: ReturnType<typeof useDesktop>;
+  shareWindowId?: string;
   memos: readonly StoredMemo[];
   currentTime: () => Date;
 }>();
@@ -37,6 +38,7 @@ const windowLeave = (element: Element, done: () => void) => {
     ><WindowFrame
       v-for="item in desktop.windows"
       :key="item.id"
+      :class="{ 'mobile-share-window': item.id === shareWindowId }"
       :item="item"
       :media-policy="desktop.mediaPolicy(item)"
       :src="desktop.source(item)"

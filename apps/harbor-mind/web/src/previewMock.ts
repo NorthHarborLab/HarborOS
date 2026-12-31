@@ -1,3 +1,6 @@
+import { previewGrowth } from "./growthMock";
+import { companionPreview } from "./companionMock";
+import { workshopPreview } from "./workshopMock";
 import type {
   DesktopAppBackendResponse,
   DesktopAppBackendWireRequest,
@@ -154,6 +157,13 @@ export function createMindPreviewBackend() {
     ],
   };
 
+  const growth = previewGrowth(overview.systemPulse);
+  const procedures = [{
+    id: "sample-check", version: 3, workspace: "example", engine: "codex", template: "Check dependencies",
+    stage: "eligible", reason: "verified", successes: 3, comparisons: 1, failures: 0, uses: 0,
+    dependency: "preview", expiresAtMs: now + 86400_000, reuseMs: 0, baselineMs: 1500,
+  }];
+  const plans: {id:string; path:string; goal:string;engine:string;workspace:string; stage:string;step:number}[] = [];
   const handlers: Partial<
     Record<DesktopMethod, (params: unknown) => unknown | Promise<unknown>>
   > = {
@@ -161,6 +171,58 @@ export function createMindPreviewBackend() {
       const req = (raw ?? {}) as DesktopAppBackendWireRequest;
       const method = (req.method ?? "GET").toUpperCase();
       const path = req.path ?? "/";
+      if (path.split("?")[0] === "/growth") {
+        const body = typeof req.body === "string" ? JSON.parse(req.body) : req.body ?? {};
+        const result = growth(method, path, body);
+        return { status: result ? 200 : 204, headers: {"content-type":"application/json"}, bodyText: result ? JSON.stringify(result) : "" };
+      }
+      const handler = path.split("?")[0] === "/companion" ? companionPreview :
+        path.split("?")[0] === "/workshop" ? workshopPreview : undefined;
+      if (handler) {
+        const body = (typeof req.body === "string" ? JSON.parse(req.body) : req.body ?? {}) as Record<string, unknown>;
+        return { status: 200, headers: {"content-type":"application/json"}, bodyText: JSON.stringify(handler(method, path, body)) };
+      }
+      if (method === "GET" && path === "/operations") {
+        return {
+          status: 200,
+          headers: { "content-type": "application/json" },
+          bodyText: JSON.stringify({
+            plans,
+            procedures,
+            procedureMetrics: procedures.flatMap(p => [
+              {procedureId:p.id,version:p.version,engine:p.engine,dependency:p.dependency,path:"manual",
+                samples:2,approved:2,rework:0,failed:0,elapsedMs:1000,tokens:null,costUsd:null},
+              {procedureId:p.id,version:p.version,engine:p.engine,dependency:p.dependency,path:"compare",
+                samples:1,approved:1,rework:0,failed:0,elapsedMs:500,tokens:null,costUsd:null},
+            ]),
+            resumable: turns.filter(item => item.role === "user").map(item => item.turnId),
+            reviews: [],
+            turns: [],
+            samples: overview.modulators.map(m => ({
+              key: m.key, value: m.value, minute: Math.floor(now / 60000),
+            })),
+          }),
+        };
+      }
+      if (method === "POST" && path === "/plans") {
+        const body = (typeof req.body === "string" ? JSON.parse(req.body) : req.body) as {
+          action:string; procedureId?:string; version?:number; workspace:string; engine:string; goal:string; replan?:boolean;
+        };
+        const item = procedures.find(p => p.id === body.procedureId && p.version === body.version);
+        if (body.action === "draft") {
+          const reused = procedures.some(p => p.workspace === body.workspace && p.engine === body.engine && p.template === body.goal && p.stage === "enabled");
+          plans.unshift({id: String(Date.now()), workspace:body.workspace,goal:body.goal,engine:body.engine,
+            path:body.replan ? "replan" : reused ? "reuse" : "manual", stage:"closed",step:0});
+        } else if (!item) {
+          return { status: 409, headers: {}, bodyText: "" };
+        } else if (body.action === "forget") {
+          procedures.splice(procedures.indexOf(item),1);
+        } else {
+          item.stage = body.action === "enable" ? "enabled" : "paused";
+          item.reason = body.action === "correct" ? "corrected" : item.stage;
+        }
+        return { status: 204, headers: {}, bodyText: "" };
+      }
       if (method === "GET" && path.startsWith("/overview")) {
         return {
           status: 200,
@@ -170,14 +232,36 @@ export function createMindPreviewBackend() {
           }),
         };
       }
+      if (method === "GET" && path === "/memories") {
+        return { status:200,headers:{},bodyText:JSON.stringify(overview.memories) };
+      }
       if (method === "POST" && path === "/memories") {
-        const body = (typeof req.body === "string" ? JSON.parse(req.body) : req.body) as MindMemoryItemDto;
-        const item = { ...body, memoryId: "preview-" + Date.now(), version: 1, updatedAtMs: Date.now() };
+        const body = (typeof req.body === "string" ? JSON.parse(req.body) : req.body) as MindMemoryItemDto & { action:string; expectedVersion?: number };
+        const previous = overview.memories.find(m => m.memoryId === body.memoryId);
+        if (body.memoryId && (!previous || body.expectedVersion !== previous.version)) {
+          return {status:409,headers:{},bodyText:""};
+        }
+        const current = overview.memories.find(m => m.status === "active" && m.projectId === body.projectId &&
+          m.purpose === body.purpose && m.title === body.title);
+        const conflict = !previous && current;
+        const target = body.action === "confirm" ? current : previous;
+        const item: MindMemoryItemDto = { ...body, sourceRef:"manual-crystal", memoryId: target?.memoryId ?? "preview-" + Date.now(),
+          conflictWith: conflict ? current.memoryId : undefined, status: conflict ? "pending" : "active",
+          evidenceCount:1, version: (target?.version ?? 0)+1, updatedAtMs:Date.now() };
+        overview.memories = overview.memories.filter(m => m !== previous && m !== target);
         overview.memories.unshift(item);
         return { status: 201, headers: {}, bodyText: JSON.stringify(item) };
       }
       if (method === "DELETE" && path.startsWith("/memories/")) {
-        overview.memories = overview.memories.filter(item => item.memoryId !== path.split("/")[2]);
+        const [route, query] = path.split("?", 2);
+        const id = decodeURIComponent(route?.slice("/memories/".length) ?? "");
+        const version = new URLSearchParams(query).get("version");
+        const current = overview.memories.find(item => item.memoryId === id);
+        if (!current) return { status: 404, headers: {}, bodyText: "" };
+        if (version !== null && version !== String(current.version)) {
+          return { status: 409, headers: {}, bodyText: "" };
+        }
+        overview.memories = overview.memories.filter(item => item !== current && item.conflictWith !== id);
         return { status: 204, headers: {}, bodyText: "" };
       }
       if (method === "POST" && path.startsWith("/soma/")) {
@@ -211,16 +295,15 @@ export function createMindPreviewBackend() {
         return { status: 200, headers: {}, bodyText: JSON.stringify(turns.filter(item => item.conversationId === id)) };
       }
       if (method === "POST" && path === "/turns") {
-        const bodyObj =
-          typeof req.body === "string"
-            ? (JSON.parse(req.body || "{}") as {
-                text?: string;
-                inputModality?: "text" | "voice";
-              })
-            : ((req.body ?? {}) as { text?: string; inputModality?: "text" | "voice" });
+        const bodyObj = (typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body ?? {}) as {
+          text?:string;
+          projectId?: string;
+          inputModality?: "text" | "voice";
+        };
         const userTurn: MindTurnDto = {
           turnId: `turn_u_${Date.now()}`,
           conversationId: overview.activeConversation.conversationId,
+          projectId:bodyObj.projectId,
           role: "user",
           inputModality: bodyObj.inputModality ?? "text",
           content: bodyObj.text ?? "",
@@ -235,6 +318,7 @@ export function createMindPreviewBackend() {
         const assistantTurn: MindTurnDto = {
           turnId: `turn_a_${Date.now() + 1}`,
           conversationId: overview.activeConversation.conversationId,
+          projectId:bodyObj.projectId,
           role: "assistant",
           inputModality: bodyObj.inputModality ?? "text",
           content: /白板|任务|board/i.test(userTurn.content)

@@ -40,7 +40,10 @@ public sealed partial class KernelSdkSocketHost
     /// <summary>
     /// 只向管理端提供无密钥的只读描述
     /// </summary>
-    internal AiCandidateChannel[] CandidateChannels => candidateAdapters.Values.Select(a => a.Channel).ToArray();
+    /// <param name="ct">查询取消信号</param>
+    /// <returns>本地渠道和待明确确认的线上候选, 枚举不会外发</returns>
+    internal async Task<AiCandidateChannel[]> CandidateChannelsAsync(CancellationToken ct) =>
+        [.. candidateAdapters.Values.Select(a => a.Channel), .. (await OnlineTargetsAsync(ct)).Select(t => t.Channel)];
 
     /// <summary>
     /// 建立可信渠道表, 重复版本或非法计价拒绝启动
@@ -49,7 +52,7 @@ public sealed partial class KernelSdkSocketHost
     /// <returns>按授权键索引的渠道</returns>
     private static Dictionary<string, IAiCandidateAdapter> CreateAdapters(IEnumerable<IAiCandidateAdapter> extras)
     {
-        IAiCandidateAdapter[] rules = [new ExactCandidateRule("decision"), new ExactCandidateRule("rerank")];
+        IAiCandidateAdapter[] rules = [new ExactCandidateRule("decision"), new ExactCandidateRule("rerank"), new LexicalReranker(), new WakeDecision()];
         var result = rules.Concat(extras).ToDictionary(a => a.Channel.Key, StringComparer.Ordinal);
         foreach (var a in result.Values)
         {
@@ -141,10 +144,28 @@ public sealed partial class KernelSdkSocketHost
             {
                 return new("no_route", [], Reason: "policy");
             }
-            var (adapter, reason) = AiCandidateRouter.Select(policy, request, candidateAdapters, tidalGate.SampleNow().Inhibited);
+            var adapters = candidateAdapters;
+            if (request.Capability == "decision" && policy.Online is { Length: > 0 } approvals)
+            {
+                var scoped = new Dictionary<string, IAiCandidateAdapter>(candidateAdapters, StringComparer.Ordinal);
+                foreach (var target in await OnlineTargetsAsync(token))
+                {
+                    if (approvals.FirstOrDefault(a => a.Key == target.Channel.Key) is { } approved)
+                    {
+                        scoped.Add(approved.Key, new OnlineDecisionAdapter(target, approved.MaximumUsd, externalHttp, secretVault));
+                    }
+                }
+                adapters = scoped;
+            }
+            var (adapter, reason) = AiCandidateRouter.Select(policy, request, adapters, tidalGate.SampleNow().Inhibited);
             if (adapter is null)
             {
                 return new("no_route", [], PolicyVersion: policy.Revision, Reason: reason);
+            }
+            if (adapter is CpuDecisionAdapter && !preview &&
+                await permitQueue.SampleAsync(app, tidalGate, token) is not { Inhibited: false })
+            {
+                return new("no_route", [], PolicyVersion: policy.Revision, Reason: "pressure");
             }
             var channel = adapter.Channel;
             var ceiling = AiCandidateRouter.Ceiling(channel, request);
@@ -162,7 +183,9 @@ public sealed partial class KernelSdkSocketHost
             {
                 return new(gate.ErrorCode ?? "denied", [], PolicyVersion: policy.Revision);
             }
-            return await DispatchCandidateAsync(gate, scope, route, adapter, request, ceiling, authorized, clock, token);
+            var input = new CandidateInput(request.Query, request.Candidates, request.Limit,
+                adapter is CpuDecisionAdapter ? account : 0);
+            return await DispatchCandidateAsync(gate, scope, route, adapter, request, input, ceiling, authorized, clock, token);
         }
         catch (OperationCanceledException)
         {
@@ -182,13 +205,14 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="route">已记账的路由</param>
     /// <param name="adapter">唯一适配器</param>
     /// <param name="request">候选任务</param>
+    /// <param name="input">按渠道隔离账号后的执行输入</param>
     /// <param name="ceiling">最高费用</param>
     /// <param name="authorized">调用方实时核权</param>
     /// <param name="clock">本次计时器</param>
     /// <param name="ct">截止信号</param>
     /// <returns>不包含任意错误正文的调用结果</returns>
     private async Task<HarborAiCandidateResult> DispatchCandidateAsync(AiBudgetGateResult gate, string scope,
-        CandidateReservation route, IAiCandidateAdapter adapter, HarborAiCandidateRequest request, decimal ceiling,
+        CandidateReservation route, IAiCandidateAdapter adapter, HarborAiCandidateRequest request, CandidateInput input, decimal ceiling,
         Func<Task<bool>> authorized, Stopwatch clock, CancellationToken ct)
     {
         var id = gate.InvocationId!.Value;
@@ -197,16 +221,28 @@ public sealed partial class KernelSdkSocketHost
         string? failure = "ai_revoked";
         try
         {
-            if (!await authorized() || !adapter.Available ||
-                adapter.Channel.Location == "local" && tidalGate.SampleNow().Inhibited ||
+            if (adapter.UnavailableReason() is { } problem)
+            {
+                failure = "ai_" + problem;
+                return result with { Status = "no_route", Reason = problem };
+            }
+            if (adapter.Channel.Location == "local" && tidalGate.SampleNow().Inhibited)
+            {
+                failure = "ai_pressure";
+                return result with { Status = "no_route", Reason = "pressure" };
+            }
+            using var prepared = adapter is OnlineDecisionAdapter online
+                ? await online.PrepareAsync(input, gate.MaxOutputTokens, ct) : null;
+            if (!await authorized() ||
+                adapter is OnlineDecisionAdapter remote && !(await OnlineTargetsAsync(ct)).Contains(remote.Target) ||
                 gate.Revalidate is null || !await gate.Revalidate(ct) ||
                 (await CandidatePolicyAsync(scope, ct))?.Revision != route.Revision)
             {
                 return result;
             }
-            await MarkDispatchedAsync(gate, ct, scope, route.Revision);
-            var input = new CandidateInput(request.Query, request.Candidates, request.Limit);
-            var receipt = await adapter.InvokeAsync(input, ct).WaitAsync(ct);
+            await MarkDispatchedAsync(gate, ct, scope, route.Revision, (adapter as OnlineDecisionAdapter)?.Target);
+            var pending = adapter.InvokeAsync(input, ct);
+            var receipt = adapter is CpuDecisionAdapter ? await pending : await pending.WaitAsync(ct);
             ct.ThrowIfCancellationRequested();
             if (!AiCandidateRouter.Accept(request, receipt, ceiling))
             {
@@ -215,11 +251,14 @@ public sealed partial class KernelSdkSocketHost
             }
             var status = receipt.Abstained ? "abstained" : "success";
             var settled = await aiDb.ExecuteWriteAsync("""
-                UPDATE ai_invocations SET status='success',cost_decimal=$cost,duration_ms=$ms,error_message=$error
+                UPDATE ai_invocations SET status='success',cost_decimal=$cost,duration_ms=$ms,error_message=$error,
+                  prompt_tokens=$prompt,completion_tokens=$completion
                 WHERE id=$id AND dispatched=1 AND status='reserved'
                 """, p =>
             {
                 p.AddWithValue("$id", id);
+                p.AddWithValue("$prompt", receipt.PromptTokens);
+                p.AddWithValue("$completion", receipt.CompletionTokens);
                 p.AddWithValue("$cost", receipt.CostUsd.ToString(CultureInfo.InvariantCulture));
                 p.AddWithValue("$ms", clock.ElapsedMilliseconds);
                 p.AddWithValue("$error", receipt.Abstained ? "ai_abstained" : DBNull.Value);
@@ -229,7 +268,9 @@ public sealed partial class KernelSdkSocketHost
             {
                 return result with { Status = "unconfirmed" };
             }
-            if (!await authorized() || (await CandidatePolicyAsync(scope, CancellationToken.None))?.Revision != route.Revision ||
+            if (!await authorized() || adapter is CpuDecisionAdapter && !adapter.Available ||
+                adapter is OnlineDecisionAdapter sent && !(await OnlineTargetsAsync(CancellationToken.None)).Contains(sent.Target) ||
+                (await CandidatePolicyAsync(scope, CancellationToken.None))?.Revision != route.Revision ||
                 ct.IsCancellationRequested)
             {
                 var rejected = ct.IsCancellationRequested ? "expired" : "revoked";
@@ -245,6 +286,32 @@ public sealed partial class KernelSdkSocketHost
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
+            if (adapter is OnlineDecisionAdapter && !gate.Dispatched && ex is InvalidDataException)
+            {
+                failure = "ai_online_config";
+                return result with { Status = "no_route", Reason = "online_config", DurationMs = clock.ElapsedMilliseconds };
+            }
+            if (adapter is CpuDecisionAdapter && gate.Dispatched && failure is not null)
+            {
+                var reason = ex switch
+                {
+                    Harbor.Inference.InferenceResourceLimitException => "pressure",
+                    OperationCanceledException => "timeout",
+                    _ => "cpu_worker_failed"
+                };
+                failure = "ai_" + reason;
+                // 固定本地模型无外部费用, 取消后仍保留原编号去重, 不遗留待对账的预占
+                await aiDb.ExecuteWriteAsync("""
+                    UPDATE ai_invocations SET status='cancelled',cost_decimal='0',error_message=$error,duration_ms=$ms
+                    WHERE id=$id AND status='reserved'
+                    """, p =>
+                {
+                    p.AddWithValue("$error", failure);
+                    p.AddWithValue("$ms", clock.ElapsedMilliseconds);
+                    p.AddWithValue("$id", id);
+                }, CancellationToken.None);
+                return result with { Status = reason, Reason = reason, CostUsd = 0, DurationMs = clock.ElapsedMilliseconds };
+            }
             failure = AiFailureCode(ex, false);
             return result with { Status = gate.Dispatched ? "unconfirmed" : "cancelled", Reason = failure, DurationMs = clock.ElapsedMilliseconds };
         }

@@ -1,4 +1,10 @@
-export type BrowserSectionId = "live" | "profiles" | "downloads" | "intranet" | "bookmarks";
+export type BrowserSectionId =
+  | "live"
+  | "scout"
+  | "profiles"
+  | "downloads"
+  | "intranet"
+  | "bookmarks";
 
 export type BrowserProfileKind = "anonymous" | "authenticated";
 

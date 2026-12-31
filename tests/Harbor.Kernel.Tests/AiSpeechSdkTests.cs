@@ -211,7 +211,7 @@ public sealed class AiSpeechSdkTests : IDisposable
  /// <param name="appId">测试应用标识</param>
  /// <param name="capabilities">授予的能力列表</param>
  /// <returns>真实软件实例 Bearer 令牌</returns>
-    private static async Task<string> StartStubAppAsync(
+    internal static async Task<string> StartStubAppAsync(
         KernelOptions opts,
         SqliteDatabase coreDb,
         AppProcessSupervisor supervisor,

@@ -48,6 +48,12 @@ public sealed partial class KernelSdkSocketHost
             case "agent.tasks.create":
             {
                 var mode = call.Arguments["mode"]?.GetValue<string>()?.Trim() ?? string.Empty;
+                if (identity.AppId == provider || ctx.Request.Headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken) ||
+                    identity.AppId == "harbor-mind" && mode != "read-only-analysis")
+                {
+                    throw new UnauthorizedAccessException();
+                }
+
                 if (mode is not ("read-only-analysis" or "isolated-worktree"))
                 {
                     throw new ArgumentException("Unsupported dispatch mode");

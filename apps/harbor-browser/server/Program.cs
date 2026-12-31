@@ -43,7 +43,8 @@ internal static class Program
         builder.Services.AddSingleton(sp => new BrowserSessionManager(
             sp.GetRequiredService<HarborAppRuntime>(), sp.GetRequiredService<BrowserStore>(),
             sp.GetRequiredService<IHarborKernelSdkClient>(), sp.GetRequiredService<ISandboxUnitClient>(),
-            sp.GetService<Func<string, ICdpSessionController>>(), clock: sp.GetService<Func<DateTimeOffset>>()));
+            sp.GetService<Func<string, ICdpSessionController>>(), clock: sp.GetService<Func<DateTimeOffset>>(),
+            scoutHandler: sp.GetService<Func<HttpMessageHandler>>()));
         builder.Services.AddHostedService<BrowserIdleReaper>();
 
         var app = builder.Build();

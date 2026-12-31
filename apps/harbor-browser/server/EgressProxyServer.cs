@@ -327,6 +327,27 @@ internal sealed class EgressProxyServer : IAsyncDisposable
     public string SocketPath => _socketPath;
 
     /// <summary>
+    /// 临时人工浏览绑定的唯一来源和结束时限
+    /// </summary>
+    internal ScoutSource? Scout { get; }
+
+    /// <summary>
+    /// 禁止新连接并等待所有现有传输结束, 用于离线核对前的网络切断
+    /// </summary>
+    /// <returns>所有隧道结束时完成的任务</returns>
+    internal async Task DisconnectScoutAsync()
+    {
+        if (Scout is not null)
+        {
+            await _shutdown.CancelAsync();
+            if (_acceptTask is not null)
+            {
+                await _acceptTask;
+            }
+        }
+    }
+
+    /// <summary>
     /// 创建绑定特定账号与会话仓的出站正向代理服务实例
     /// </summary>
     /// <param name="socketPath">监听 Unix 域套接字路径 (桥接目录/egress-proxy.sock)</param>
@@ -336,6 +357,7 @@ internal sealed class EgressProxyServer : IAsyncDisposable
     /// <param name="store">浏览器私库存储</param>
     /// <param name="sdk">内核 SDK 客户端 (已绑定适当调用追踪上下文)</param>
     /// <param name="connector">可选自定义上游连接器 (测试注入)</param>
+    /// <param name="scout">可选临时探索会话范围</param>
     public EgressProxyServer(
         string socketPath,
         long accountId,
@@ -343,7 +365,8 @@ internal sealed class EgressProxyServer : IAsyncDisposable
         string? upstreamProxyUrl,
         BrowserStore store,
         IHarborKernelSdkClient sdk,
-        IEgressUpstreamConnector? connector = null)
+        IEgressUpstreamConnector? connector = null,
+        ScoutSource? scout = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(socketPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(profileId);
@@ -361,6 +384,11 @@ internal sealed class EgressProxyServer : IAsyncDisposable
         _store = store;
         _sdk = sdk;
         _connector = connector ?? new SocketEgressUpstreamConnector();
+        Scout = scout;
+        if (scout is not null)
+        {
+            _shutdown.CancelAfter(TimeSpan.FromMilliseconds(Math.Max(0, scout.ExpiresAt - store.NowMs())));
+        }
     }
 
     /// <summary>
@@ -470,6 +498,11 @@ internal sealed class EgressProxyServer : IAsyncDisposable
                 return;
             }
 
+            if (Scout is not null)
+            {
+                await WriteProxyResponseAsync(clientStream, "403 Forbidden", "HTTPS only", cancellationToken);
+                return;
+            }
             await HandlePlainHttpRequestAsync(clientStream, method, rawTarget, lines, bodyRemainder, cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -723,6 +756,11 @@ internal sealed class EgressProxyServer : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         var cleanHost = host.Trim().Trim('[', ']').ToLowerInvariant();
+        if (Scout is not null && (port != 443 || Scout.ExpiresAt <= _store.NowMs() || _shutdown.IsCancellationRequested ||
+            !cleanHost.Equals(new Uri(Scout.Url).IdnHost, StringComparison.OrdinalIgnoreCase)))
+        {
+            return (null, "scout_scope_denied");
+        }
         if (cleanHost is "localhost" || cleanHost.EndsWith(".localhost", StringComparison.Ordinal))
         {
             await TryAuditEgressAsync("egress.ssrf_blocked", sanitizedAuditTarget, "denied", cancellationToken)
@@ -751,7 +789,7 @@ internal sealed class EgressProxyServer : IAsyncDisposable
         {
             string? currentGrantId = null;
             var decision = IpSecurityGuard.EvaluateEndpoint(ip, port);
-            if (decision.ReasonCode == "intranet_grant_required")
+            if (Scout is null && decision.ReasonCode == "intranet_grant_required")
             {
                 currentGrantId = await _store.MatchActiveIntranetGrantAsync(
                     _accountId, _profileId, cleanHost, ip, port, cancellationToken).ConfigureAwait(false);

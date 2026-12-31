@@ -1,3 +1,4 @@
+import type { ScoutCommand, ScoutState } from "./scout";
 import type { DesktopAppBackend } from "@harbor/desktop-sdk";
 import type {
   BrowserBookmark,
@@ -286,6 +287,8 @@ export type BrowserBackendTransport = Pick<
 
 export interface BrowserApiClient {
   getState(): Promise<BrowserStateSnapshot>;
+  scout(command?: ScoutCommand): Promise<ScoutState>;
+  shareToScout(command: Extract<ScoutCommand, { action: "share" }>): Promise<void>;
   createProfile(input: CreateProfileInput): Promise<BrowserProfile>;
   deleteProfile(profileId: string): Promise<void>;
   launchSession(input: LaunchSessionInput): Promise<BrowserSession>;
@@ -310,6 +313,16 @@ export interface BrowserApiClient {
 
 export function createBrowserApi(backend: BrowserBackendTransport): BrowserApiClient {
   return {
+    async shareToScout(command) {
+      const receipt = await backend.postJson<{ saved: boolean }>("/scout/share", command);
+      if (!receipt.saved) throw new Error("share_failed");
+    },
+    async scout(command) {
+      const result = command
+        ? await backend.postJson<ScoutState>("/scout", command)
+        : await backend.getJson<ScoutState>("/scout");
+      return { journal: result.journal, session: normalizeSession(result.session) };
+    },
     async getState() {
       const raw = await backend.getJson<unknown>("/state");
       return normalizeBrowserState(raw);

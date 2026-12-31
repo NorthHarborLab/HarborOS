@@ -388,8 +388,10 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ct">取消信号</param>
     /// <param name="scope">候选策略范围</param>
     /// <param name="revision">预占时的路由版本</param>
+    /// <param name="target">线上决策目标, 在同一写事务内检查模型与供应商修订</param>
     /// <returns>已成功持久化的派发许可</returns>
-    internal async Task MarkDispatchedAsync(AiBudgetGateResult gate, CancellationToken ct, string? scope = null, long revision = 0)
+    internal async Task MarkDispatchedAsync(AiBudgetGateResult gate, CancellationToken ct, string? scope = null, long revision = 0,
+        OnlineTarget? target = null)
     {
         ct.ThrowIfCancellationRequested();
         if (!gate.Allowed || gate.Dispatched)
@@ -399,11 +401,18 @@ public sealed partial class KernelSdkSocketHost
         if (gate.InvocationId is { } id && await aiDb.ExecuteWriteAsync("""
             UPDATE ai_invocations SET dispatched=1 WHERE id=$id AND status='reserved' AND dispatched=0
               AND ($scope IS NULL OR EXISTS(SELECT 1 FROM ai_candidate_policies WHERE scope=$scope AND revision=$revision))
+              AND ($modelId IS NULL OR EXISTS(SELECT 1 FROM ai_models m JOIN ai_providers p ON m.provider_id=p.id
+                WHERE m.enabled=1 AND p.enabled=1 AND m.id=$modelId AND p.id=$providerId
+                AND m.updated_at_ms=$modelRevision AND p.updated_at_ms=$providerRevision))
             """, p =>
         {
             p.AddWithValue("$id", id);
             p.AddWithValue("$scope", (object?)scope ?? DBNull.Value);
             p.AddWithValue("$revision", revision);
+            p.AddWithValue("$modelId", (object?)target?.ModelId ?? DBNull.Value);
+            p.AddWithValue("$providerId", (object?)target?.ProviderId ?? DBNull.Value);
+            p.AddWithValue("$modelRevision", (object?)target?.ModelRevision ?? DBNull.Value);
+            p.AddWithValue("$providerRevision", (object?)target?.ProviderRevision ?? DBNull.Value);
         }, ct) != 1)
         {
             throw new InvalidOperationException();
@@ -999,7 +1008,7 @@ public sealed partial class KernelSdkSocketHost
         var cliQuotas = new List<HarborSdkAiCliQuotaEntry>();
         if (aiCli is not null)
         {
-            foreach (var entry in aiCli.GetCachedQuotasSnapshot())
+            foreach (var entry in await aiCli.GetCachedQuotasSnapshotAsync(accountId, ct).ConfigureAwait(false))
             {
                 var windows = entry.Quotas
                     .Select(w => new HarborSdkAiCliQuotaWindow(w.Label, w.RemainingPercent, w.ResetsAt))

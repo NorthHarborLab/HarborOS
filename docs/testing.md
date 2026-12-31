@@ -86,6 +86,38 @@ pnpm test:browser tests/store-index.spec.ts --workers=1
 pnpm test:browser tests/desktop.spec.ts --grep 'HTTP desktop starts' --workers=1
 ```
 
+### 2026-12-31 主脑配套升级复核
+
+Linux x64 主机先切换内核，再切换桌面 Shell。三个应用均从本地软件源经 Chrome 软件中心升级。旧页面保存工作后需重载桌面。部署步骤见[部署手册](deployment.md#切换与冒烟)，界面复测见[主脑验收](../apps/harbor-mind/design-qa.md#0111-实机复测)。
+
+| 应用 | 升级路径 | 复核结果 |
+| --- | --- | --- |
+| Harbor Agent | 1.6.4 → 1.6.5 | 原有 15 项授权不变。CLI 桥接就绪，界面显示只读规划。未实际派发付费任务 |
+| Harbor Browser | 0.1.9 → 0.1.10 | 原有 8 项授权不变。匿名仓能新建与切换空白标签，缩放后画布尺寸改变。关闭后无活动会话。未验证外网内容 |
+| Harbor Mind | 0.1.7 → 0.1.11 | 仅增加应用任务写入能力 `tasks.write`。宿主机已具备 Bubblewrap 和 Python 3。九个页面、五个成长子页可切换。未启用后台委托 |
+
+- 三个目录和三个签名归档均通过禁网检查。升级后核对仓库摘要、安装文件与活动套接字对应进程，软件中心无待升级项。33 个应用的启用状态与发布者保持不变，AI 预算、路由策略未变。两套离线模型自检通过。
+- 首次停机超过 15 秒，脚本恢复旧服务。复核恢复点后仅在重试期间将等待上限延长到 90 秒，切换完成后恢复 15 秒。按版本、父进程和实际服务套接字核对后，正常退出 4 个本次残留实例和 8 个历史主脑及浏览器实例。停机超时的根因仍待排查。
+- 升级前对 21 个 SQLite 库验证备份恢复，升级后再次检查全部库的完整性。未在生产数据上演练应用降级。回退时需同时恢复匹配版本的程序、私库、授权和校验文件，详见[主脑迁移说明](../apps/harbor-mind/README.md#0111-成长与资料)。
+- 配套部署前通过 25 项内核相关测试和 1017 项桌面工作区单测。本次实机检查未覆盖真实模型流式回复、麦克风、跨日任务、外部供应商计费或异机恢复。Ark 仍是独立工具。
+
+#### 提交前复测环境
+
+在独立源码目录使用 .NET 11.0.100、Node 22.22.1 和 pnpm 10.26.0。运行 `bash scripts/verify/verify-harbor-os.sh`。扩展扫描覆盖 kernel、sdk、tests、apps、scripts 下的 665 个 C# 文件，注释、样式、AOT 和 SQLite 边界检查通过。锁定还原与 Release 构建通过。
+
+内核首轮通过 268/269，本地嵌入用例触发进程树内存上限，单独复测通过。使用 `/dev/shm` 时两项文件授权返回拒绝。嵌套 Bubblewrap 环境另有一项隔离用例失败。磁盘目录重跑遇到认证超时和取消，停止了该轮。并行排查时观察到多个测试线程等待 hwmon 读取，尚未确认因果关系。
+
+最终在同一份构建产物上按以下方式整批复测，269 项通过，0 跳过。命令从仓库根目录执行，需要当前用户拥有的可执行运行时目录，不改变内核内存限制、测试断言或授权规则。
+
+```bash
+TMPDIR="/run/user/$(id -u)" DOTNET_PROCESSOR_COUNT=3 DOTNET_GCConserveMemory=7 \
+  dotnet test HarborOS.slnx -c Release --no-build
+```
+
+后续阶段分开运行，未取得一键脚本单次全绿。内核、Host Agent、打包器和 Ark 的 Linux x64 Native AOT 发布及 SDK 导出通过。以已安装的同版 Agent 二进制运行隔离冒烟，验证 Git 工作区、派工、流式回执和重启。测试使用临时仓库和模拟 SDK。
+
+桌面类型检查、Lint、1017 项单测、39 项工程测试、4 项 SDK 测试、20 项打包测试、模块边界和 Shell 构建通过。系统包白名单与 23 个实际目录一致。浏览器矩阵列出 319 项，该命令只做发现。上文的 Chrome 记录只覆盖列出的实机操作。
+
 ### 2026-12-29 桌面与应用验收记录
 
 - 交付前在 Linux x64 使用 .NET 11.0.100、Node 24.22.1、pnpm 10.26.0 构建。七个应用共通过 158 项前端测试，其中 25 项覆盖首屏与挂载时序。桌面工作区通过 993 项单测。上方两组 Chromium 用例分别通过 11 项和 1 项。
@@ -163,7 +195,7 @@ unset HARBOR_DESKTOP_PORT HARBOR_TEST_BASE_URL HARBOR_TEST_WEB_SERVER_COMMAND
 1. 在「AI 配置 → 能力路由」选择 `ai-playground`、当前账号、`decision`、用途 `playground`，首选 `decision/local/local.exact/1`。保持单次上限为 0、关闭线上渠道和委托任务，启用后保存。若已有预算明确禁止调用，应先核对限额。
 2. 在「AI 测试 → 路由试验」选择「这次用英文」。预览应显示本地规则和费用上限，不新增账目。运行该样例时没有完全匹配的标签，结果为拒判。再选「仅本轮」运行，结果应为 `once`。
 3. 在「调用与用量 → 路由记录」筛选 Decision。按调用 ID 确认两次运行各有一笔零费记录。拒判对应 `ai_abstained`，不计作已采纳的选择。
-4. 停用刚才新增的测试策略，重跑应返回 `no_route`，历史记录仍可查到。主脑排序使用另一条[本地策略](../apps/harbor-mind/README.md#017-只读卡片顺序)，不会继承试验场授权。
+4. 停用刚才新增的测试策略，重跑应返回 `no_route`，历史记录仍可查到。主脑排序使用独立的[本地策略](../apps/harbor-mind/README.md#018-运行记录)，不会继承试验场授权。
 
 ### 2026-12-30 配套升级复核
 
@@ -173,6 +205,30 @@ unset HARBOR_DESKTOP_PORT HARBOR_TEST_BASE_URL HARBOR_TEST_WEB_SERVER_COMMAND
 - 本轮开发验收通过 7 项 Chromium 交互回归、1 项真实内核浏览器联调和 4 项签名主脑禁网联调。分环境验证采用本地规则与可计数的模拟适配器，未请求真实线上模型或加载 CPU 权重。
 - 本机内核和 Shell 切换前，21 个 SQLite 库完成备份恢复校验，AI 库副本验证迁移前后原账目一致。切换后 AI 库为 0006，内核与 HostAgent 均运行正常，三源配置与未登录拒绝路径通过。内核切换没有更改应用版本或授权。
 - 四个归档分别通过签名和无网校验。本地源从 154 个包增至 158 个，保留历史版本。软件中心升级后复核四个[目标版本](deployment.md#候选路由配套升级)均已激活，入口页面与已验证候选一致，应用能力授权集合未变。未在生产账号上创建试验策略。
+
+## 离线分类验收
+
+[导入与复测步骤](offline-decision.md#复测)覆盖可重建的 FP32 和 INT8 归档、真实 ONNX Runtime 禁网执行及两个浏览器场景。离线导入完成前，默认内核测试不会载入这些可选制品。检查测试总数和输出中的两个版本、独立样本及前台耗时记录，不能把只跑无权重用例计为真实推理通过。
+
+- [内核集成](../scripts/verify/CpuDecisionIntegration.cs)验证当前账号和真实 SDK 套接字上的实例令牌、缺失在途身份、重复调用、在途撤销 `ai.invoke`、过期、停用、零费结算和空候选。测试端使用独立临时数据库和应用桩，CPU 执行实际权重。损坏测试只写临时副本。前台探针用模拟门控信号触发真实进程退出。
+- [Chromium 联调](../web/tests/ai-budgets.spec.ts)在原有三个应用中分别走本地规则和 INT8 分支。查询「这次用英文」应分别得到拒判和 `once`，预览不入账，执行一次只产生一笔零费记录，停用后再次执行没有匹配渠道。主脑的卡片排序不能选用偏好分类模型。
+- 校准集、36 条回归样本和 24 条独立复核样本分开。每种权重均要求两组错误采纳为零，正确数分别至少为 24 和 16，组内原版与量化版的结果差异不超过 1 条。冷请求 20 次，每次卸载工作器，热请求 36 次。交错测量 20 次前台读策略接口。另沿用[固定计算探针](../scripts/verify/TidalBenchmarks.cs)，30 组对照的前台 P95 增幅须不超过 10%，停发信号和在途退出 P95 分别不超过 1 秒和 2 秒。工作器组采样 RSS 不超过 160 MiB。常规与单核受限结果分别记录。低功耗设备的实测另列，模拟门控和单核受限测试不能替代实机测量。
+
+## 线上决策验收
+
+按[渠道协议](online-decision.md)核对费用上限和外发边界。先完成[候选路由验收](#候选路由验收)中的依赖和三个应用构建。使用权限为 0700 的短临时目录，Linux 下过长的套接字路径会导致无关测试启动失败。以下测试只使用隔离库、合成凭据和绑定回环随机端口的临时 HTTPS 服务，测试客户端仅信任本轮证书。无需生产密钥或真实账单。
+
+```bash
+dotnet restore HarborOS.slnx --locked-mode
+dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore --filter 'FullyQualifiedName~OnlineDecision|FullyQualifiedName~CandidateRouting'
+HARBOR_DESKTOP_PORT=25785 HARBOR_TEST_BASE_URL=http://127.0.0.1:25785 \
+HARBOR_TEST_WEB_SERVER_COMMAND="corepack pnpm run dev" HARBOR_ROUTING_BROWSER=1 HARBOR_ONLINE_DECISION=1 \
+  dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore --filter FullyQualifiedName~CandidateRoutingBrowser
+```
+
+- [内核与真实 SDK](../tests/Harbor.Kernel.Tests/OnlineDecisionTests.cs)验证未授权不发送、逐项撤销外发与收费、临时编号、凭据保管、两种计费、拒判与无效编号、重复属性、工具动作、重定向、响应上限、超时、重放和应用在途撤权。无效上游回执保留预占，准备失败释放预占，已知费用在撤权后保留。
+- [浏览器](../web/tests/ai-budgets.spec.ts)通过[测试桥](../scripts/verify/AiRoutingBrowser.cs)串联 AI 配置、AI 测试和调用与用量。未确认结构化协议时不能保存。预览不派发，运行得到 `once` 和 0.000116 USD 合成费用。按相同调用 ID 核对，停用后无渠道，全程上游收到一次请求。
+- 按[离线导入](offline-decision.md#离线导入)准备模型，设置 `HARBOR_DECISION_STAGE` 为该目录的绝对路径。执行 `dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore --filter FullyQualifiedName~OnlineDecisionMixedChannels --logger 'console;verbosity=detailed'`。测试在副本中切换本地规则、真实 INT8 和两个 HTTPS 接口。每种配置 20 次，输出 P50、P95、进程峰值及模拟单价。移除权重后不得自动转付费。模拟响应固定选第一个编号，只验证传输和结算，不能推断供应商分类准确率。
 
 ## 桌面主脑工作条验收
 
@@ -188,6 +244,19 @@ HARBOR_TEST_WEB_SERVER_COMMAND="corepack pnpm run dev" pnpm run test:browser gov
 3. 手动复查切换焦点和多个窗口的情况。只要还有主脑窗口未最小化，工作条就保持隐藏。
 4. 语音单测分别模拟收音中断和授权迟到，检查中止识别时不发送临时文本、迟到的音轨被释放。实机另查工作条与伴生侧栏共用麦克风的行为。
 
+## 主脑只读计划与重排验收
+
+- 运行 `dotnet test tests/Harbor.Kernel.Tests -c Release --filter 'FullyQualifiedName~Rerank|FullyQualifiedName~McpSubdelegation'`。覆盖试验场和应用 UDS、空命中、重复、未知编号、超时、撤权、运行任务与预算范围，以及派工工具禁止再委托。真实应用的后台策略按下文另验。
+- 运行下文主脑测试，核对续接时账号、会话、问题正文和授权代次，检查分步审批、工作区不一致、变更计数非零、返工上限、回执丢失再核对。Agent 回执由 SDK 测试桩提供。事件矩阵使用可控时钟检查优先顺序、反馈、累计和脉冲半衰期。
+- 在 `web` 执行 `pnpm run test` 和 `pnpm run test:browser ai-budgets.spec.ts window-settings.spec.ts --workers=1`。检查严格布局遇到缺失应用、权限变化、视口不足时的恢复，以及允许堆叠时的降级。浏览器使用测试目录和窗口，生产三源场景单独验收。
+
+## 主脑记忆与流程验收
+
+- 在仓库根目录运行 `dotnet test apps/harbor-mind/tests -c Release`。覆盖一次要求、待确认建议、锁定纠错、版本删除、跨项目续接隔离、双向一跳关系、预算、排序超时和在途撤权。旧数据库的恢复测试保留较新的独立核对文件。整个数据目录同时恢复的情况需外部对账。
+- 在 `apps/harbor-mind/web` 依次运行 `pnpm run typecheck`、`pnpm run lint`、`pnpm run test`、`pnpm run build` 和 `node ../tests/chat-viewport.mjs`。新用例在中文深色和英文浅色中验证记忆项目、冲突、改版、启停、按版本对照与重新规划。预览使用模拟接口。
+- [原生联调](#主脑原生跨应用验收)使用临时发布者、真实主脑和 Agent 子进程、内核签票和流式 SDK。隔离 CLI 响应和 Git 状态由测试夹具提供。先独立批准两次，只对照第三次，手动启用后核对第四次的最新结果及独立任务号。第五次在派工与取回之间模拟 Git 变化，预期拒绝交付、暂停、成功数不变。另用 [Agent 原生 smoke](../apps/harbor-agent/tests/smoke.mjs) 检查真实临时 Git 仓库与模拟网关拒绝。
+- `NativeMindRoundTripMemory` 对比关闭和启用本地重排的顺序。若还要验证真实离线 CPU 决策，先按[导入方法](offline-decision.md#离线导入)将制品放到 `$HARBOR_STAGE_PARENT/decision-models`，仅在下方 `bwrap` 中增加 `--setenv HARBOR_DECISION_STAGE "$HARBOR_STAGE_PARENT/decision-models"`。本轮偏好只产生待确认项，计费记录应为零。此路径要求宿主允许嵌套创建命名空间。若已单独验证外层禁止嵌套，可再加 `--setenv HARBOR_MIND_EXPECT_CPU_DENIED 1`，专门断言启动失败、调用取消、费用为零且规则仍能保留待确认项。该反例不能代替成功分类验收。
+
 ## 主脑对话工作台验收
 
 分别在 `web/` 和 `apps/harbor-mind/web/` 安装锁定依赖。回到仓库根目录，执行以下检查。浏览器测试启动独立的本地 Vite 预览，默认使用 `/opt/google/chrome/chrome`，其他路径可设置 `HARBOR_TEST_CHROME`。
@@ -200,28 +269,65 @@ node apps/harbor-mind/tests/chat-viewport.mjs
 
 浏览器用例在深色和浅色窗口分别注入 32 行模拟回复，检查生成中、生成结束和缩小窗口后的滚动位置，再检查翻阅历史时背景固定、发送下一轮时重新跟随。详见[设计验收](../apps/harbor-mind/design-qa.md)。此用例不访问真实模型或私人数据，跨应用交付按下节单独验收。
 
-## 主脑原生跨应用验收
+## 工作台与离线交接验收
 
-从仓库根目录执行，先完成 SDK 导出与根解决方案锁定还原。仅使用自己构建并审核的候选目录。[集成用例](../scripts/verify/MindIntegration.cs)只在设置 `HARBOR_MIND_TEST_STAGE` 时编译。每个用例启动独立测试内核，用临时密钥签名安装主脑和工具提供方。文件管理仅登记服务契约，由内核处理短期引用确认，不授权用户目录。
+从仓库根目录按[工程手册](engineering.md)准备 .NET 11、静态 SDK、前端依赖、Chrome 和 bubblewrap。下列命令只使用测试生成的合成数据。需要本机允许回环、用户命名空间和禁网挂载。执行期间保持测试目录私有。
 
 ```bash
-export HARBOR_STAGE_PARENT="$(mktemp -d)"
-for app in harbor-board harbor-photos harbor-mind; do
+dotnet test tests/Harbor.Kernel.Tests -c Release --filter FullyQualifiedName~ArkTests
+dotnet publish sdk/Harbor.Ark -c Release -r linux-x64 --no-restore
+export HARBOR_MIND_FIXTURES="$(mktemp -d)"
+dotnet test apps/harbor-mind/tests -c Release
+bash scripts/verify/mind-ark-offline.sh
+node apps/harbor-mind/tests/companion.mjs
+node apps/harbor-mind/tests/workshop.mjs
+```
+
+- 主脑服务覆盖独立审议、别名重复拒绝、额度停止、单渠道回退、拒绝跨账号或失效版本、提交与事故重演、纠错、预测密钥缺失和退出。恢复演练要验证未闲置时不运行、摘要损坏、查询不一致、取消、过期、撤权和完成后不再有备份正文。
+- [离线演练脚本](../scripts/verify/mind-ark-offline.sh) 在 15 分钟内处理三种 HTTP 明文清单。使用两个禁网环境，恢复端只挂载系统运行库、工具和两张分片及加密归档。核对中文搜索、只读恢复、密钥轮换和身份错配。脚本要求采用合并 `/usr` 目录布局的 Linux x64。更换真实设备、分持人以及审查旧介质另按 [Ark 手册](../sdk/Harbor.Ark/README.md) 操作。
+- [探索舱验收](../apps/harbor-browser/README.md#本地检查) 分别覆盖来源授权、限频、撤权、接管、交还与手机投递。回环模拟环境不代替真实站点或登录验证。
+
+**微应用交付**先在主脑服务测试生成的两个合成样本上分别运行审阅。再按[交付说明](../apps/harbor-mind/README.md#交付微应用)对比两版并批准完整摘要。改动内容、文件名或摘要必须被拒绝。导出的目录不接触发布密钥。
+
+```bash
+python3 scripts/verify/mind-candidate.py "$HARBOR_MIND_FIXTURES/candidate-0.json"
+python3 scripts/verify/mind-candidate.py "$HARBOR_MIND_FIXTURES/candidate-1.json" \
+  --baseline "$HARBOR_MIND_FIXTURES/candidate-0.json"
+```
+
+若要在下节联调中核对 Forge 的产物，先创建 `HARBOR_STAGE_PARENT`，在其下将两个已复核目录分别命名为 `candidate-0`、`candidate-1`，导出 `HARBOR_MIND_VERIFIED_CANDIDATES="$HARBOR_STAGE_PARENT"`。此时重新运行 `node apps/harbor-mind/tests/workshop.mjs` 还会用离线 Chrome 加载核对清单、处理纯文本输入并验证重开时重置。原生测试会逐文件比对两个版本，核对同发布者安装、升级、未经确认回退被拒及明确确认后的回退。完成后取消这两个测试变量及 `HARBOR_MIND_FIXTURES`，按测试环境规则清理合成数据。
+
+## 主脑成长与资料验收
+
+- 运行 `dotnet test apps/harbor-mind/tests -c Release`，检查前台身份、账号与项目边界、过期和重复决定、归档恢复、锁定保护、按日预算、七日趋势、撤权清理和实际提议队列。三分钟等待及跨日由可控测试时钟推进。
+- 本机已装 Bubblewrap、Python 3、Tesseract 和中英文语言包时，执行 `MIND_REQUIRE_GYM=1 MIND_REQUIRE_OCR=1 dotnet test apps/harbor-mind/tests -c Release --filter FullyQualifiedName~Growth`。强制要求三个回滚场景和合成文字识别成功，不接受隔离不可用。另检查未复现、无效像素和不自动保存。
+- 在 `apps/harbor-mind/web` 运行 `pnpm typecheck && pnpm test && pnpm lint && pnpm build`。回仓库根目录运行 `node apps/harbor-mind/tests/growth.mjs`。使用预览数据核对中英文、深浅色、窄窗与宽窗，以及摘录选择、反馈、调整限额和驳回。
+- 下方原生用例中，模拟 API 续接后提交一次评价，重复提交应拒绝。核对日志、终端和端口预览的意图参数。相册首次兑换时由内核复核原票据，第二次失败。派工逐次回收票据。将测试过滤条件改为 `'--TestCaseFilter:FullyQualifiedName~NativeMindRoundTrip|FullyQualifiedName~AiCliTests'` 可同时核对 CLI 配额缓存的账号隔离。实际订阅、实机三源窗口、跨日真实活动和家庭资料质量另验。
+
+## 主脑原生跨应用验收
+
+从仓库根目录执行，先完成 SDK 导出与根解决方案锁定还原。仅使用自己构建并审核的候选目录。[集成用例](../scripts/verify/MindIntegration.cs)只在设置 `HARBOR_MIND_TEST_STAGE` 时编译。每个用例启动独立测试内核，用临时密钥签名安装主脑和工具提供方。文件管理、相册和主脑使用临时账号及单个合成图片目录。不访问真实图库。仅在下述只读根目录、隔离网络和临时文件系统中运行。
+
+```bash
+export HARBOR_STAGE_PARENT="${HARBOR_STAGE_PARENT:-$(mktemp -d)}"
+for app in harbor-board harbor-photos harbor-mind harbor-agent system/local-files; do
   bash "apps/$app/build-hpkg.sh" || exit 1
 done
-mkdir "$HARBOR_STAGE_PARENT/local-files"
-cp apps/system/local-files/manifest.json "$HARBOR_STAGE_PARENT/local-files/"
+printf 'root:x:0:0:root:/root:/bin/false\nmindfixture:x:54999:54999:Fixture:/tmp:/bin/false\n' > "$HARBOR_STAGE_PARENT/passwd"
+printf 'mindrunner:x:%s:%s:Runner:/tmp:/bin/false\n' "$(id -u)" "$(id -g)" >> "$HARBOR_STAGE_PARENT/passwd"
 export HARBOR_MIND_TEST_STAGE="$HARBOR_STAGE_PARENT"
 dotnet build tests/Harbor.Kernel.Tests -c Release --no-restore -o "$HARBOR_STAGE_PARENT/integration"
 bwrap --unshare-net --die-with-parent --ro-bind / / --dev /dev --proc /proc \
+  --tmpfs /run/user --setenv XDG_RUNTIME_DIR /tmp --setenv HOME /tmp \
   --tmpfs /tmp --ro-bind "$HARBOR_STAGE_PARENT" "$HARBOR_STAGE_PARENT" \
+  --ro-bind "$HARBOR_STAGE_PARENT/passwd" /etc/passwd \
   --setenv TMPDIR /tmp --setenv DOTNET_CLI_HOME /tmp --setenv DOTNET_CLI_TELEMETRY_OPTOUT 1 \
   -- dotnet vstest "$HARBOR_STAGE_PARENT/integration/Harbor.Kernel.Tests.dll" \
   --TestCaseFilter:FullyQualifiedName~NativeMindRoundTrip
 unset HARBOR_MIND_TEST_STAGE HARBOR_STAGE_PARENT
 ```
 
-验收应观察到两条白板与后台事件路径和一条空图库路径。跨源读票据只打开通道，同一通道的第二次提交必须失败。核对进程终止前后同一张待办的编号、拒绝后相同信号不再提议、接受事件过期后快照恢复、撤权清理和手动记忆保留。相册引用仅可兑换一次。测试固定背景压力采样，仍由内核实际发布存储告警。另运行 `dotnet test apps/harbor-mind/tests -c Release` 和 `cd apps/harbor-mind/web && pnpm run test` 检查迁移回滚、丢失回执、动效状态和桌面投递。语音设备、真实图库和正式签名部署另验。
+验收共九条路径，包括接受与拒绝、单选与重排、受托 CPU 提醒判断、切换到模拟 API、非空相册、项目记忆、只读流程和决策工作台。工作台使用两个模拟上游、前台资料选择、真实委托巡检和临时签名安装。跨源读票据只打开通道，同一通道的第二次提交必须失败。核对进程终止前后同一张待办的编号、拒绝后相同信号不再提议、接受事件过期后快照恢复、撤权清理和手动记忆保留。相册引用仅可兑换一次，结果仅有一张合成图片的授权键，不包含原始路径。测试固定背景压力采样，仍由内核实际发布存储告警。另运行 `dotnet test apps/harbor-mind/tests -c Release` 和 `cd apps/harbor-mind/web && pnpm run test` 检查迁移回滚、丢失回执、动效状态和桌面投递。语音设备、真实图库和正式签名部署另验。
 
 ## 相册原生双进程验收
 

@@ -3,11 +3,14 @@
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
-  <ItemGroup Condition="'$(HARBOR_TIDAL_BENCHMARK)' == '1'">
+  <ItemGroup Condition="'$(HARBOR_TIDAL_BENCHMARK)' == '1' Or '$(HARBOR_DECISION_STAGE)' != ''">
     <Compile Include="../../scripts/verify/TidalBenchmarks.cs" Link="TidalBenchmarks.cs" />
   </ItemGroup>
   <ItemGroup Condition="'$(HARBOR_OFFLINE_STAGE)' != ''">
     <Compile Include="../../scripts/verify/OfflineInstall.cs" Link="OfflineInstall.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(HARBOR_DECISION_STAGE)' != ''">
+    <Compile Include="../../scripts/verify/CpuDecisionIntegration.cs" Link="CpuDecisionIntegration.cs" />
   </ItemGroup>
   <ItemGroup Condition="'$(HARBOR_ROUTING_BROWSER)' == '1'">
     <Compile Include="../../scripts/verify/AiRoutingBrowser.cs" Link="AiRoutingBrowser.cs" />
@@ -34,6 +37,7 @@
     <ProjectReference Include="../../kernel/Harbor.HostAgent/Harbor.HostAgent.csproj" />
     <ProjectReference Include="../../kernel/Harbor.Kernel/Harbor.Kernel.csproj" />
     <ProjectReference Include="../../sdk/Harbor.AppSdk/Harbor.AppSdk.csproj" />
+    <ProjectReference Include="../../sdk/Harbor.Ark/Harbor.Ark.csproj" />
     <ProjectReference Include="../../sdk/Harbor.Packager/Harbor.Packager.csproj" />
   </ItemGroup>
 </Project>

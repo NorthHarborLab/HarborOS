@@ -70,6 +70,30 @@ internal static class BrowserEndpoints
     /// <param name="store">应用私有库的写门控访问层</param>
     internal static void Map(WebApplication app, BrowserSessionManager sessions, BrowserStore store)
     {
+        var scout = app.MapGroup("/scout");
+        scout.AddEndpointFilter((context, next) =>
+        {
+            if (context.HttpContext.Request.Headers.ContainsKey("X-Harbor-Browser-Mcp"))
+            {
+                throw new BrowserApiException(403, "scout_frontend_only", "仅允许前台用户操作", "Foreground users only");
+            }
+            return next(context);
+        });
+        scout.MapGet("", (HttpContext ctx, CancellationToken ct) =>
+            sessions.ScoutAsync(ctx.GetHarborCaller(), new ScoutCommand("list"), ct));
+        scout.MapPost("/share", async (HttpContext ctx, ScoutCommand body, CancellationToken ct) =>
+        {
+            if (body.Action != "share")
+            {
+                throw ScoutReader.Invalid();
+            }
+            await sessions.ScoutAsync(ctx.GetHarborCaller(), body, ct);
+            return new ScoutShareReceipt(true);
+        }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(768 * 1024));
+        scout.MapPost("", (HttpContext ctx, ScoutCommand body, CancellationToken ct) =>
+            sessions.ScoutAsync(ctx.GetHarborCaller(), body, ct))
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(768 * 1024));
+
         app.MapGet("/state", (HttpContext ctx, CancellationToken ct) =>
             sessions.GetStateAsync(ctx.GetHarborCaller(), English(ctx), ct));
         app.MapPost("/profiles", (HttpContext ctx, BrowserCreateProfileRequest body, CancellationToken ct) =>

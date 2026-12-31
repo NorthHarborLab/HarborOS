@@ -62,6 +62,10 @@ internal sealed partial class BrowserSessionManager
         HarborCallerIdentity caller, string id, BrowserUploadRequest request, CancellationToken ct) =>
         RunAsync(Find(caller, id), async session =>
         {
+            if (session.Proxy.Scout is not null)
+            {
+                throw ScoutReader.Invalid();
+            }
             var sdk = _sdk.WithCallerTrace(caller.TraceId);
             var info = await RequireFileAsync(sdk, request.FileGrantToken, false, ct);
             if (info.SizeBytes is null or < 0 or > TransferLimit)
@@ -164,6 +168,10 @@ internal sealed partial class BrowserSessionManager
         HarborCallerIdentity caller, string id, string downloadId, BrowserDownloadExportRequest request, CancellationToken ct) =>
         RunAsync(Find(caller, id), async session =>
         {
+            if (session.Proxy.Scout is not null)
+            {
+                throw ScoutReader.Invalid();
+            }
             var item = (await ScanDownloadsAsync(session, ct)).Items.FirstOrDefault(f => f.Id == downloadId)
                 ?? throw new BrowserApiException(404, "download_not_found", "检疫文件不存在或已变更",
                     "Download was not found or has changed");

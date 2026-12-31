@@ -22,7 +22,7 @@ export async function deliverCard(
   if (card.choreographyJson) {
     const plan: unknown = JSON.parse(card.choreographyJson);
     if (!isDesktopChoreographyPlan(plan)) throw new Error("invalid_plan");
-    const result = await client.desktop.choreograph(plan);
+    const result = await client.desktop.choreograph({ ...plan, rollbackOnFailure: true });
     if (!result.ok || result.rejectedAppIds.length) throw new Error("layout_failed");
     if (!card.targetReference) return;
   }

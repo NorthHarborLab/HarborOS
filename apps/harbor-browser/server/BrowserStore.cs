@@ -28,7 +28,7 @@ internal sealed record StoredBrowserProfile(
 /// <summary>
 /// 通过 Harbor.Sqlite 写门控管理账号级隔离的浏览器会话仓, 书签与限时内网授权数据
 /// </summary>
-internal sealed class BrowserStore
+internal sealed partial class BrowserStore
 {
     /// <summary>
     /// 受写门控保护的软件私有嵌入式 SQLite 数据库实例

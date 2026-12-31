@@ -7,6 +7,111 @@ import {
 import { computed, type ComputedRef } from "vue";
 
 export const BROWSER_MESSAGES = {
+  navScout: { "zh-CN": "探索舱", "en-US": "Scout Pod" },
+  scoutSaved: {
+    "zh-CN": "已保存到探索舱的主动分享收件箱。",
+    "en-US": "Saved in your Scout inbox.",
+  },
+  scoutFailed: {
+    "zh-CN": "未保存，请检查收件箱容量、内容和连接后重试。",
+    "en-US": "Not saved. Check your inbox limits, content and connection before trying again.",
+  },
+  scoutIntro: {
+    "zh-CN": "只读取你授权的来源，资料保存在当前账号。",
+    "en-US": "Only approved sources are read. Items stay in your account.",
+  },
+  scoutSources: { "zh-CN": "来源与复核", "en-US": "Sources & review" },
+  scoutInbox: { "zh-CN": "主动分享", "en-US": "Share inbox" },
+  scoutReturn: { "zh-CN": "返回探索舱", "en-US": "Back to Scout" },
+  scoutAddress: { "zh-CN": "公开 HTTPS 地址", "en-US": "Public HTTPS URL" },
+  scoutType: { "zh-CN": "类型", "en-US": "Type" },
+  scoutFeed: { "zh-CN": "RSS / Atom", "en-US": "RSS / Atom" },
+  scoutApi: { "zh-CN": "JSON 接口", "en-US": "JSON API" },
+  scoutPage: { "zh-CN": "隔离浏览", "en-US": "Isolated browser" },
+  scoutInterval: { "zh-CN": "最短间隔（分钟）", "en-US": "Min. interval (minutes)" },
+  scoutBudget: { "zh-CN": "最多尝试次数", "en-US": "Attempt limit" },
+  scoutAllow: { "zh-CN": "授权 24 小时", "en-US": "Allow for 24 hours" },
+  scoutDns: {
+    "zh-CN":
+      "授权后仅在你点击读取或打开时联网。若本机仅返回虚拟地址，浏览器会向 1.1.1.1 补查该域名。",
+    "en-US":
+      "Access starts only when you fetch or open. If local DNS returns only virtual addresses, Browser asks 1.1.1.1 to resolve this host.",
+  },
+  scoutReadNote: {
+    "zh-CN": "限公开、无参数、无凭据的地址。手动读取，每次最多 256 KiB，不跟随跳转。失败也计次。",
+    "en-US":
+      "Use a public URL without credentials or query parameters. Manual reads only, up to 256 KiB. No redirects. Failed attempts count.",
+  },
+  scoutPageNote: {
+    "zh-CN":
+      "你将接管一个仅允许访问该主机的临时窗口。一次打开计一次，最长 10 分钟。登录或验证由你处理，关闭即清除。",
+    "en-US":
+      "You control an isolated session limited to this host. Each launch counts once and lasts up to 10 minutes. Handle any prompts yourself. Closing clears the session.",
+  },
+  scoutEvidenceNote: {
+    "zh-CN":
+      "外部资料仅供核对。SHA-256 比对接口或订阅的完整响应、网页的可见文字，摘要相同也不能证明内容真实。",
+    "en-US":
+      "External data is untrusted. SHA-256 compares complete API or feed responses, or visible page text. Matching digests do not establish accuracy.",
+  },
+  scoutUsage: {
+    "zh-CN": "剩余 {count} 次 · 间隔 {minutes} 分钟 · {expires} 到期",
+    "en-US": "{count} left · Every {minutes} min · Expires {expires}",
+  },
+  scoutNext: { "zh-CN": "最早可再次访问时间为 {time}", "en-US": "Next access from {time}" },
+  scoutRead: { "zh-CN": "读取一次", "en-US": "Read once" },
+  scoutReading: { "zh-CN": "正在读取…", "en-US": "Reading…" },
+  scoutVerify: { "zh-CN": "重新读取并复核", "en-US": "Fetch and compare" },
+  scoutBaseline: { "zh-CN": "已保存首次记录", "en-US": "Baseline saved" },
+  scoutLatest: { "zh-CN": "最近复核", "en-US": "Latest review" },
+  scoutFirst: { "zh-CN": "首次读取", "en-US": "First read" },
+  scoutMatching: { "zh-CN": "摘要一致", "en-US": "Digests match" },
+  scoutConflict: {
+    "zh-CN": "摘要有变化，请核对原文",
+    "en-US": "Digest changed. Check the original.",
+  },
+  scoutOpen: { "zh-CN": "开启人工浏览", "en-US": "Open manual session" },
+  scoutRevoke: { "zh-CN": "撤权并清除", "en-US": "Revoke and clear" },
+  scoutRevokeNote: {
+    "zh-CN": "这会停止当前来源的读取和临时浏览，并删除其本地记录。",
+    "en-US":
+      "This stops reads and temporary browsing for this source and deletes its local records.",
+  },
+  scoutHandoff: { "zh-CN": "你正在接管此来源", "en-US": "You control this session" },
+  scoutCollectNote: {
+    "zh-CN":
+      "请先回到授权地址。交还时将断网，核对地址，摘录可见静态文字并关闭窗口。地址不符也会关闭窗口。",
+    "en-US":
+      "Return to the approved URL first. Handing back disconnects the session, checks the URL, saves visible static text and closes the window. The session also closes if the URL differs.",
+  },
+  scoutResume: { "zh-CN": "继续接管", "en-US": "Resume session" },
+  scoutCollect: { "zh-CN": "交还并提取文字", "en-US": "Hand back and extract text" },
+  scoutText: { "zh-CN": "文字", "en-US": "Text" },
+  scoutLink: { "zh-CN": "链接", "en-US": "Link" },
+  scoutImage: { "zh-CN": "截图", "en-US": "Screenshot" },
+  scoutCurrent: { "zh-CN": "填入当前网页链接", "en-US": "Insert current page URL" },
+  scoutChoose: {
+    "zh-CN": "选择截图（PNG、JPEG 或 WebP，最多 8 MiB）",
+    "en-US": "Choose a PNG, JPEG or WebP screenshot up to 8 MiB",
+  },
+  scoutImageFailed: {
+    "zh-CN": "无法处理这张截图，请缩小图片或更换格式。",
+    "en-US": "Cannot process this screenshot. Try a smaller image or another format.",
+  },
+  scoutCaption: { "zh-CN": "添加说明（可选）", "en-US": "Optional caption" },
+  scoutPaste: { "zh-CN": "粘贴你选中的文字或链接", "en-US": "Paste the text or link you selected" },
+  scoutShareNote: {
+    "zh-CN":
+      "保存前请检查隐私信息。截图会在设备上压缩，链接不会自动打开。收件箱最多保存 24 条，其中截图最多 4 张。",
+    "en-US":
+      "Check for sensitive details before saving. Screenshots are compressed on this device. Links stay unopened. The inbox holds 24 items, including up to 4 screenshots.",
+  },
+  scoutSave: { "zh-CN": "保存到本机", "en-US": "Save locally" },
+  scoutForget: { "zh-CN": "删除资料", "en-US": "Delete item" },
+  scoutForgetNote: {
+    "zh-CN": "从本机删除这条分享资料？",
+    "en-US": "Delete this shared item from this device?",
+  },
   sidebarAriaLabel: {
     "zh-CN": "浏览器功能导航",
     "en-US": "Browser sections",

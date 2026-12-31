@@ -51,6 +51,13 @@
 - [0044 打包预检与系统包权限基线](0044-packager-system-policy.md)
 - [0045 主脑事件恢复与只读交付](0045-mind-reliable-delivery.md)
 - [0046 按能力选择 AI 渠道与核算调用](0046-ai-capability-routing.md)
+- [0047 离线中文偏好范围分类](0047-offline-decision.md)
+- [0048 按渠道授权线上决策](0048-online-decision.md)
+- [0049 有界本地候选重排](0049-local-rerank.md)
+- [0050 主脑只读任务与交付](0050-mind-readonly.md)
+- [0051 主脑记忆与只读流程复用](0051-mind-memory.md)
+- [0052 主脑受控执行与离线传承](0052-mind-local-workflows.md)
+- [0053 主脑成长、资料整理和提醒审批](0053-mind-evolution.md)
 
 ## 新建记录
 

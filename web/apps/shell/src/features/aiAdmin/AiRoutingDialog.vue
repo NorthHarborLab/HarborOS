@@ -9,7 +9,12 @@ import { useDesktopFeedbackStore } from "../feedback/store";
 import { useSudoStore } from "../sudo/store";
 import { scopeKey } from "./budgets";
 
+interface Approval {
+  key: string;
+  maximumUsd: number;
+}
 interface Policy {
+  online?: Approval[] | null;
   appId: string;
   accountId: string;
   capability: string;
@@ -23,6 +28,9 @@ interface Policy {
   allowTasks: boolean;
 }
 interface Channel {
+  protocol?: string | null;
+  destination?: string | null;
+  purposes?: string[] | null;
   key: string;
   capability: string;
   priceUsd: number;
@@ -81,9 +89,20 @@ const vActionLabels = { mounted: localizeActions, updated: localizeActions };
 function describe(code?: string) {
   const labels: Record<string, string> = {
     policy: t("无可用策略", "No active policy"),
+    online_config: t(
+      "请核对凭据、片段长度和渠道预占",
+      "Check credentials, input length and channel reservation",
+    ),
     local_only: t("禁止外发", "Local only"),
     unavailable: t("渠道不可用", "Unavailable"),
     pressure: t("本机忙", "Host busy"),
+    weights_missing: t("未安装本地权重", "Local weights missing"),
+    weights_invalid: t("权重校验失败", "Weight verification failed"),
+    cpu_runtime_missing: t("离线运行环境不可用", "Offline runtime unavailable"),
+    unsupported_isa: t("处理器或平台不支持", "Unsupported CPU or platform"),
+    unsupported_purpose: t("模型不支持该用途", "Unsupported model purpose"),
+    cpu_worker_failed: t("离线工作器失败", "Offline worker failed"),
+    timeout: t("已超时", "Timed out"),
     paid_fallback: t("需明确指定收费备用渠道", "Name the paid fallback explicitly"),
     price_limit: t("超过单次上限", "Above price limit"),
     deadline: t("时限不足", "Deadline too short"),
@@ -103,7 +122,8 @@ function describe(code?: string) {
     no_route: t("无匹配渠道", "No matching channel"),
   };
   if (!code) return "";
-  return labels[code] ? labels[code] + " (" + code + ")" : code;
+  const label = labels[code] ?? (code.startsWith("ai_") ? labels[code.slice(3)] : undefined);
+  return label ? label + " (" + code + ")" : code;
 }
 const settings = props.view === "settings";
 const trial = props.view === "playground";
@@ -149,7 +169,33 @@ const apps = computed(() => [
   ...new Set(["ai-playground", "harbor-mind", ...props.apps.map((a) => a.id), draft.value.appId]),
 ]);
 const channels = computed(() =>
-  snapshot.value.channels.filter((c) => c.capability === draft.value.capability),
+  snapshot.value.channels.filter(
+    (c) =>
+      c.capability === draft.value.capability &&
+      (!c.purposes || c.purposes.includes(draft.value.purpose)),
+  ),
+);
+const online = computed(() =>
+  channels.value.filter((c) => c.protocol && draft.value.channels.includes(c.key)),
+);
+const confirmations = ref<string[]>([]);
+const ceilings = ref<Record<string, number>>({});
+function channelName(c: Channel) {
+  if (!c.protocol) return c.key + " · " + c.priceUsd + " USD / " + c.unit;
+  const kind =
+    c.protocol === "decision"
+      ? t("专用决策 API", "Decision API")
+      : t("结构化输出", "Structured output");
+  return kind + " · " + c.destination + " · " + c.key.split("/")[2];
+}
+watch(online, (current) => {
+  confirmations.value = confirmations.value.filter((key) => current.some((c) => c.key === key));
+});
+watch(
+  () => [draft.value.accountId, draft.value.appId, draft.value.purpose],
+  (scope, old) => {
+    if (!draft.value.revision && old.some((v, i) => v !== scope[i])) confirmations.value = [];
+  },
 );
 const valid = computed(() => {
   const p = draft.value;
@@ -162,7 +208,17 @@ const valid = computed(() => {
         /^[a-zA-Z0-9._-]{1,80}$/.test(p.purpose) &&
         p.channels.length > 0 &&
         new Set(p.channels).size === p.channels.length &&
-        (!p.enabled || p.channels.every((key) => channels.value.some((c) => c.key === key)))))
+        (!p.enabled ||
+          (p.channels.every((key) => channels.value.some((c) => c.key === key)) &&
+            online.value.every((c) => {
+              const amount = ceilings.value[c.key];
+              return (
+                confirmations.value.includes(c.key) &&
+                typeof amount === "number" &&
+                amount >= 0 &&
+                amount <= 1000
+              );
+            })))))
   );
 });
 function resetChannels() {
@@ -171,6 +227,8 @@ function resetChannels() {
 function choose() {
   const p = snapshot.value.policies[selected.value];
   draft.value = p ? { ...p, channels: p.channels.slice() } : defaults();
+  confirmations.value = p?.online?.map((a) => a.key) ?? [];
+  ceilings.value = Object.fromEntries((p?.online ?? []).map((a) => [a.key, a.maximumUsd]));
   if (!p) resetChannels();
 }
 watch(
@@ -220,7 +278,17 @@ async function submit(preview = false) {
       }
     }
     if (settings) {
-      await request<Policy>(path, { method: "PUT", signal, body: JSON.stringify(p) });
+      const approvals = online.value
+        .filter((c) => confirmations.value.includes(c.key))
+        .map((c) => ({
+          key: c.key,
+          maximumUsd: ceilings.value[c.key],
+        }));
+      await request<Policy>(path, {
+        method: "PUT",
+        signal,
+        body: JSON.stringify({ ...p, online: approvals }),
+      });
       emit("close");
       void feedback.tip({ type: "success", content: t("路由策略已保存", "Routing policy saved") });
     } else {
@@ -237,7 +305,7 @@ async function submit(preview = false) {
           limit: p.capability === "decision" ? 1 : 3,
           localOnly: !p.allowRemote,
           maximumUsd: p.maximumUsd,
-          timeoutMs: 2000,
+          timeoutMs: p.allowRemote ? 10000 : 2000,
         }),
       });
     }
@@ -351,7 +419,7 @@ onBeforeUnmount(() => controller.abort());
               :value="c.key"
               :disabled="c.key !== key && draft.channels.includes(c.key)"
             >
-              {{ c.key }} · {{ c.priceUsd }} USD / {{ c.unit }}
+              {{ channelName(c) }}
             </option>
           </select></label
         >
@@ -363,6 +431,34 @@ onBeforeUnmount(() => controller.abort());
         >
           {{ t("添加备用渠道", "Add fallback") }}
         </button>
+        <article v-for="c in online" :key="c.key" class="wide approval">
+          <strong>{{ channelName(c) }}</strong>
+          <small>{{ c.key }}</small>
+          <label
+            >{{ t("渠道单次预占 (USD)", "Channel reservation (USD)") }}
+            <input v-model.number="ceilings[c.key]" type="number" min="0" max="1000" step="any" />
+          </label>
+          <small>{{
+            t(
+              "按供应商报价填写费用上界。仅免费服务填 0。启用线上后将发送查询和候选标签。",
+              "Enter the provider's maximum charge. Use 0 only for free services. Online requests send the query and candidate labels.",
+            )
+          }}</small>
+          <label class="check">
+            <input type="checkbox" v-model="confirmations" :value="c.key" />
+            {{
+              c.protocol === "structured"
+                ? t(
+                    "已验证该模型的严格结构化输出并确认用途和计价",
+                    "I verified strict schema support, purpose and pricing",
+                  )
+                : t(
+                    "已验证专用决策协议并确认用途和计价",
+                    "I verified the decision API, purpose and pricing",
+                  )
+            }}
+          </label>
+        </article>
         <label
           >{{ t("优先依据", "Priority")
           }}<select v-model="draft.priority">
@@ -473,7 +569,8 @@ fieldset {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 353px), 1fr));
   gap: 14px 16px;
 }
-label {
+label,
+.approval {
   display: grid;
   gap: 6px;
   min-width: 0;

@@ -4,6 +4,7 @@ using Harbor.Kernel.Contracts;
 using Harbor.Kernel.SystemTools;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Harbor.Kernel.Tests;
@@ -207,6 +208,11 @@ public sealed class AiCliTests : IAsyncDisposable
         Assert.Equal("AGY Local", updatedCli[0].GetProperty("displayName").GetString());
         Assert.Equal("/usr/bin/agy", updatedCli[0].GetProperty("executablePath").GetString());
         Assert.False(updatedCli[1].GetProperty("enabled").GetBoolean());
+        var service = app.Services.GetRequiredService<AiCliService>();
+        await service.QuotasAsync(123, null, false, "codex", true, default);
+        Assert.Single(await service.GetCachedQuotasSnapshotAsync(123, default));
+        Assert.Empty(await service.GetCachedQuotasSnapshotAsync(12, default));
+        Assert.Empty(await service.GetCachedQuotasSnapshotAsync(0, default));
     }
 
     /// <summary>

@@ -103,6 +103,7 @@ internal sealed class MindSomaBackgroundDispatcher(
  /// <returns>本轮成功完成委托核权与对账的账号数</returns>
     public async Task<int> ExecutePulseSweepOnceAsync(CancellationToken ct = default)
     {
+        await store.ExpireDrillsAsync(ct);
         var accounts = await store.ListKnownAccountIdsAsync(ct).ConfigureAwait(false);
         var syncedCount = 0;
 
@@ -135,7 +136,10 @@ internal sealed class MindSomaBackgroundDispatcher(
                 }
 
                 // 先补发上轮未确认的提议, 确保同一页的决定可以按内核编号关联
-                await FlushAsync(lease, ct);
+                if (page.Items.Any(e => e.Topic == "os.companion.decided"))
+                {
+                    await FlushAsync(lease, ct);
+                }
                 foreach (var evt in page.Items)
                 {
                     var (step, decision) = Classify(evt);
@@ -145,6 +149,8 @@ internal sealed class MindSomaBackgroundDispatcher(
                 }
                 await FlushAsync(lease, ct);
                 syncedCount++;
+                await store.DrillIfIdleAsync(accountId, delegated, lease.DelegatedTaskToken, ct);
+                await store.GrowthIdleAsync(accountId, delegated, lease.DelegatedTaskToken, ct);
             }
             catch (HarborSdkException ex) when (ex.StatusCode == 403 && ex.ErrorCode == "delegation_denied")
             {
@@ -176,8 +182,9 @@ internal sealed class MindSomaBackgroundDispatcher(
         {
             return;
         }
+        var wakeTask = await store.WakeTaskAsync(lease.AccountId, ct);
         var current = await sdk.LeaseBackgroundDelegationAsync(
-            new HarborSdkBackgroundDelegationLeaseRequest(lease.AccountId, $"soma-send-{lease.AccountId}", "mind.soma.digest", 60), ct);
+            new HarborSdkBackgroundDelegationLeaseRequest(lease.AccountId, wakeTask ?? $"soma-send-{lease.AccountId}", "mind.soma.digest", 60), ct);
         if (current.Generation != lease.Generation)
         {
             await store.SyncLeaseAsync(lease.AccountId, current.Generation, ct);
@@ -187,6 +194,10 @@ internal sealed class MindSomaBackgroundDispatcher(
         {
             try
             {
+                if (wakeTask is not null && await store.DeferAsync(lease.AccountId, item.Id, sdk.WithDelegatedTask(current.DelegatedTaskToken), ct))
+                {
+                    continue;
+                }
                 var proposal = await sdk.SubmitCompanionProposalAsync(item.Request, current.DelegatedTaskToken, ct);
                 await store.ConfirmAsync(lease.AccountId, item.Id, proposal, ct);
             }
@@ -217,6 +228,8 @@ internal sealed class MindSomaBackgroundDispatcher(
                 }
                 var step = evt.Topic switch
                 {
+                    "os.sources.changed" when payload["action"]?.ToString() == "granted" => 1,
+                    "os.tasks.completed" when payload["version"]?.ToString() == "1" => 1,
                     "os.health.storage" => payload["level"]?.ToString() switch { "critical" => 3, "warning" => 2, _ => 0 },
                     "os.resources.pressure" when payload["paused"]?.ToString() == "true" &&
                         payload["reason"]?.ToString() is not ("foreground" or "cooldown") => 2,

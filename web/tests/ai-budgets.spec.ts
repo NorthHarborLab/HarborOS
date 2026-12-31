@@ -277,7 +277,16 @@ test("能力路由保存、回读及版本冲突不覆盖变更", async ({ page 
     if (route.request().method() === "GET")
       return json(route, {
         accountId: "9007199254740993",
-        channels: [{ key, capability: "decision", priceUsd: 0, unit: "call" }],
+        channels: [
+          { key, capability: "decision", priceUsd: 0, unit: "call" },
+          {
+            key: "decision/local/local.scope-zh/2",
+            capability: "decision",
+            purposes: ["playground", "preference-scope"],
+            priceUsd: 0,
+            unit: "call",
+          },
+        ],
         policies: saved ? [saved] : [],
       });
     const p = route.request().postDataJSON();
@@ -288,7 +297,10 @@ test("能力路由保存、回读及版本冲突不覆盖变更", async ({ page 
   const frame = await openAiWindow(page, true, true, true);
   const tab = frame.getByRole("tab", { name: "能力路由" });
   await tab.click();
+  const choices = page.getByRole("combobox", { name: "首选渠道" }).locator("option");
+  await expect(choices).toHaveCount(2);
   await page.getByRole("combobox", { name: "应用", exact: true }).selectOption("harbor-mind");
+  await expect(choices).toHaveCount(1);
   await expect(page.getByLabel("用途", { exact: true })).toHaveValue("card-order");
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect
@@ -384,7 +396,7 @@ test("用量侧栏按能力过滤未确认费用", async ({ page }) => {
 });
 
 if (process.env.HARBOR_ROUTING_SOCKET) {
-  test("CandidateRoutingBrowser 三个系统应用共享真实内核的同一条零费回执", async ({ context }) => {
+  test("CandidateRoutingBrowser 三个系统应用共享真实内核的同一条决策回执", async ({ context }) => {
     await context.route("**/api/system/ai/routing**", async (route) => {
       const r = route.request();
       const url = new URL(r.url());
@@ -427,15 +439,46 @@ if (process.env.HARBOR_ROUTING_SOCKET) {
     await expect(settings.getByRole("combobox", { name: "首选渠道" })).toHaveValue(
       "decision/local/local.exact/1",
     );
+    const online = process.env.HARBOR_ONLINE_DECISION === "1";
+    const cpu = !!process.env.HARBOR_DECISION_STAGE && !online;
+    if (online) {
+      const primary = settings.getByRole("combobox", { name: "首选渠道" });
+      const option = primary.locator("option").filter({ hasText: "结构化输出" });
+      await primary.selectOption((await option.getAttribute("value"))!);
+      const save = settings.getByRole("button", { name: "保存", exact: true });
+      await expect(save).toBeDisabled();
+      await settings.getByLabel("渠道单次预占").fill("0.1");
+      await settings.getByLabel("单次上限").fill("0.1");
+      await settings.getByLabel("允许线上渠道").check();
+      await expect(save).toBeDisabled();
+      await settings.getByLabel("已验证该模型").check();
+      await expect(save).toBeEnabled();
+    } else if (cpu) {
+      await settings
+        .getByRole("combobox", { name: "首选渠道" })
+        .selectOption("decision/local/local.scope-zh/2");
+    }
     await savePolicy(true);
     const playground = await context.newPage();
     const sample = await openAiWindow(playground, true, true, false, true);
     await sample.getByRole("tab", { name: "路由试验" }).click();
+    if (online) {
+      await playground.getByLabel("允许线上渠道").check();
+      await playground.getByLabel("单次上限").fill("0.1");
+    }
     await playground.getByRole("button", { name: "预览选路" }).click();
     const output = playground.getByRole("dialog").locator("output");
     await expect(output).toContainText("preview");
     await playground.getByRole("button", { name: "运行样例" }).click();
-    await expect(output).toContainText("abstained");
+    await expect(output).toContainText(cpu || online ? "success" : "abstained");
+    if (online) {
+      await expect(output).toContainText("once");
+      await expect(output).toContainText("online sample structured-");
+      await expect(output).toContainText("0.000116 USD");
+    } else if (cpu) {
+      await expect(output).toContainText("once");
+      await expect(output).toContainText("local.scope-zh 2");
+    }
     const id = (await output.innerText()).match(/\d{10,}/)?.[0];
     expect(id).toBeTruthy();
     const inv = await context.newPage();
@@ -444,7 +487,9 @@ if (process.env.HARBOR_ROUTING_SOCKET) {
     const record = inv.getByRole("dialog").locator("article");
     await expect(record).toHaveCount(1);
     await expect(record).toContainText(id!);
-    await expect(record).toContainText("ai_abstained");
+    await expect(record).toContainText(
+      online ? "sample structured-" : cpu ? "local.scope-zh 2" : "ai_abstained",
+    );
     await tab.click();
     await settings.getByRole("combobox", { name: "策略", exact: true }).selectOption("0");
     await settings.getByLabel("启用策略").uncheck();

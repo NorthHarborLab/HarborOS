@@ -109,6 +109,13 @@ public sealed partial class KernelBusMcpAndSdkTests
             TtlSeconds: 120);
         var parent = await tickets.IssueTicketAsync("harbor-mind", 42, parentReq, binding: "mind-trace");
 
+        var dispatch = await tickets.IssueTicketAsync("harbor-mind", 42, new HarborSdkMcpTicketIssueRequest(
+            "mind-dispatch", ["agent.tasks.create"], """{"purpose":"agent.tasks.create","argumentDigest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}""",
+            MaxCalls: 1, TtlSeconds: 60), binding: "mind-trace");
+        var denied = await tickets.SubdelegateTicketAsync("harbor-mind", 42, "mind-trace", "1.4.0",
+            new HarborSdkMcpSubdelegateRequest(dispatch.SignedToken, "harbor-agent", ["agent.tasks.create"], "{}", 1, 30));
+        Assert.Equal("tool_not_allowed", denied.ErrorCode);
+
         // 越权扩工具必须拒绝
         var expanded = await tickets.SubdelegateTicketAsync(
             "harbor-mind",

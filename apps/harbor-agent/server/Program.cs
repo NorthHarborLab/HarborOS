@@ -75,7 +75,7 @@ internal static class Program
                 }));
                 app.MapGet("/status", (RequestDelegate)(async ctx =>
                 {
-                    await Reply(ctx, new JsonObject { ["id"] = "harbor-agent", ["version"] = "1.6.0", ["accountId"] = Service(ctx).Owner });
+                    await Reply(ctx, new JsonObject { ["id"] = "harbor-agent", ["version"] = "1.6.5", ["accountId"] = Service(ctx).Owner });
                 }));
                 app.MapPost("/dispatch/tasks", (RequestDelegate)(async ctx =>
                 {
@@ -87,7 +87,7 @@ internal static class Program
                 app.MapGet("/dispatch/tasks/{id}", (RequestDelegate)(async ctx =>
                 {
                     ctx.Response.Headers.CacheControl = "no-store";
-                    await Reply(ctx, Service(ctx).GetDispatchTask(Id(ctx)));
+                    await Reply(ctx, await Service(ctx).GetDispatchTaskAsync(Id(ctx)));
                 }));
                 app.MapGet("/dispatch/tasks/{id}/rework", (RequestDelegate)(async ctx =>
                 {

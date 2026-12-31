@@ -21,6 +21,7 @@ import {
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { createBrowserApi } from "./api";
 import { buildViewportStreamMessage } from "./viewportProtocol";
+import ScoutPod from "./components/ScoutPod.vue";
 import BrowserViewportCanvas from "./components/BrowserViewportCanvas.vue";
 import { createBrowserEnumDictionaries, t } from "./i18n";
 import {
@@ -47,7 +48,7 @@ import type {
 } from "./types";
 
 const appClient = createAppClient();
-const { client, isWidget, isReady } = useHarborDesktop({
+const { client, isWidget, isReady, params } = useHarborDesktop({
   client: appClient,
   destroyOnDispose: true,
 });
@@ -58,6 +59,7 @@ const formatters = useDesktopFormatters();
 const enumDictionaries = createBrowserEnumDictionaries();
 const api = createBrowserApi(client.appBackend);
 
+const shareOnly = computed(() => params?.value?.intent === "mobile-share");
 const activeSection = ref<BrowserSectionId>("live");
 const sidebarCollapsed = ref(false);
 
@@ -145,6 +147,7 @@ const navItems = computed<readonly AppNavItem[]>(() => [
     icon: "lucide:globe",
     badge: sessions.value.length > 0 ? sessions.value.length : undefined,
   },
+  { id: "scout", label: t("navScout"), icon: "lucide:compass" },
   {
     id: "profiles",
     label: t("navProfiles"),
@@ -194,8 +197,19 @@ const securitySummary = computed(() => {
   return [...new Set([labels[badge], labels[vaultBadge]])].join(" · ");
 });
 
+const scoutActive = computed(() => activeSession.value?.profileId.startsWith("scout_"));
+function showScoutSession(session: BrowserSession): void {
+  upsertSession(session);
+  activeSessionId.value = session.id;
+  activeSection.value = "live";
+}
+
 const takeoverLabel = computed(() =>
-  activeSession.value?.takeoverActive ? t("takeoverReleaseBtn") : t("takeoverEnableBtn"),
+  scoutActive.value
+    ? t("scoutReturn")
+    : activeSession.value?.takeoverActive
+      ? t("takeoverReleaseBtn")
+      : t("takeoverEnableBtn"),
 );
 
 watch(
@@ -236,7 +250,9 @@ const compactActions = computed(() => [
     run: toggleCurrentPageBookmark,
   },
   { icon: "lucide:clipboard-paste", label: t("explicitPasteBtn"), run: openExplicitPasteModal },
-  { icon: "lucide:upload", label: t("uploadFileBtn"), run: triggerGrantedFileUpload },
+  ...(scoutActive.value
+    ? []
+    : [{ icon: "lucide:upload", label: t("uploadFileBtn"), run: triggerGrantedFileUpload }]),
 ]);
 
 const filteredBookmarks = computed<BrowserBookmark[]>(() => {
@@ -544,6 +560,10 @@ async function confirmCloseActiveSession(): Promise<void> {
 async function toggleHumanTakeover(autoTriggered = false): Promise<void> {
   const session = activeSession.value;
   if (!session) {
+    return;
+  }
+  if (scoutActive.value) {
+    if (!autoTriggered) activeSection.value = "scout";
     return;
   }
   const nextActive = autoTriggered ? true : !session.takeoverActive;
@@ -909,7 +929,7 @@ const stopCommandListener = client.on("command-executed", (payload: unknown) => 
         : "";
   if (cmdId === "new-tab") {
     activeSection.value = "live";
-    if (activeSession.value) {
+    if (activeSession.value && !scoutActive.value) {
       void runToolbarAction("new-tab");
     } else {
       void quickLaunchAnonymousSession();
@@ -941,9 +961,9 @@ watch([activeSection, downloadsSessionId], ([section, sid]) => {
 });
 
 watch(
-  isReady,
-  async (ready) => {
-    if (!ready) {
+  [isReady, shareOnly],
+  async ([ready, sharing]) => {
+    if (!ready || sharing) {
       return;
     }
     await refreshState(false);
@@ -980,6 +1000,7 @@ onBeforeUnmount(() => {
     </div>
   </section>
 
+  <ScoutPod v-else-if="shareOnly" share-only :api="api" :confirm-danger="confirmDangerAction" />
   <AppSidebarLayout
     v-else
     v-model="activeSection"
@@ -1047,7 +1068,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <button
-            v-if="activeSession"
+            v-if="activeSession && !scoutActive"
             type="button"
             class="icon-btn"
             :aria-label="t('newTab')"
@@ -1128,6 +1149,7 @@ onBeforeUnmount(() => {
 
             <input
               v-model="omniboxInput"
+              :readonly="scoutActive"
               type="text"
               class="omnibox-input"
               :placeholder="t('urlPlaceholder')"
@@ -1203,6 +1225,7 @@ onBeforeUnmount(() => {
               <span>{{ t("explicitPasteBtn") }}</span>
             </button>
             <button
+              v-if="!scoutActive"
               type="button"
               class="button compact"
               :title="t('uploadFileBtn')"
@@ -1239,7 +1262,11 @@ onBeforeUnmount(() => {
                 :size="14"
               />
               <span>{{
-                activeSession.takeoverActive ? t("handBackShort") : t("takeOverShort")
+                scoutActive
+                  ? t("scoutReturn")
+                  : activeSession.takeoverActive
+                    ? t("handBackShort")
+                    : t("takeOverShort")
               }}</span>
             </button>
             <button
@@ -1356,6 +1383,11 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
+      <div v-else-if="activeSection === 'scout'" class="context-row">
+        <AppIcon name="lucide:compass" :size="16" />
+        <strong>{{ t("navScout") }}</strong>
+        <span class="field-hint">{{ t("scoutIntro") }}</span>
+      </div>
       <!-- 5. Bookmarks Context Toolbar -->
       <div v-else class="context-row">
         <div class="context-row__grow">
@@ -1423,6 +1455,15 @@ onBeforeUnmount(() => {
         </EmptyState>
       </div>
 
+      <ScoutPod
+        v-else-if="activeSection === 'scout'"
+        :api="api"
+        :confirm-danger="confirmDangerAction"
+        :page-link="activeSession?.currentUrl"
+        @open="showScoutSession"
+        @changed="refreshState()"
+        @error="(error) => feedback.notifyError(error, t('loadStateFailed'))"
+      />
       <!-- SECTION 2: Profiles & Proxy -->
       <div v-else-if="activeSection === 'profiles'" ref="workspace" class="section-page">
         <div class="security-cards-grid">

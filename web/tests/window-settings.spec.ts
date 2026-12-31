@@ -393,6 +393,18 @@ for (const locale of ["zh-CN", "en-US"]) {
           { appId: "builtin-memos", slot: "right" },
         ],
       };
+      expect(
+        await call("desktop.choreograph", {
+          plan: {
+            ...plan,
+            steps: [plan.steps[0], { appId: "unavailable-app", slot: "right" }],
+          },
+        }),
+      ).toMatchObject({
+        ok: true,
+        result: { ok: false, rejectedAppIds: ["unavailable-app"], topology: [{ appId }] },
+      });
+      await expect(page.locator(".desktop-window")).toHaveCount(1);
       expect(await call("desktop.choreograph", { plan })).toMatchObject({
         ok: true,
         result: {

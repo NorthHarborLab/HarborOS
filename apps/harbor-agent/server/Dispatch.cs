@@ -15,7 +15,7 @@ internal sealed partial class Agent
     private static readonly ConcurrentDictionary<string, CancellationTokenSource> DispatchRunning = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// 按操作号幂等创建受控分析或独立工作树派工任务并异步启动执行, 绝不直接写入主工作分支
+    /// 只读分析在当前请求内完成授权握手, 独立工作树继续异步启动, 相同操作号只创建一次
     /// </summary>
     /// <param name="input">派工创建请求体</param>
     /// <returns>任务快照 (含 replayed 标记)</returns>
@@ -82,12 +82,24 @@ internal sealed partial class Agent
             ["updatedAtMs"] = nowMs
         };
 
-        db.Atomic(() =>
+        var prior = db.Atomic(() =>
         {
+            if (mode == "read-only-analysis" && db.Find(owner, "dispatch-op", operationId) is { } existingOp)
+            {
+                return db.Find(owner, "dispatch-task", existingOp.Need("taskId")) ?? throw new KeyNotFoundException();
+            }
             db.Save(owner, "dispatch-task", taskId, record);
             db.Save(owner, "dispatch-op", operationId, new JsonObject { ["taskId"] = taskId });
-            return true;
+            return null;
         });
+        if (prior is not null)
+        {
+            return ProjectDispatchTask(prior, replayed: true);
+        }
+        if (mode == "read-only-analysis")
+        {
+            return await StartReadOnlyAsync(workspace, record).ConfigureAwait(false);
+        }
 
         var cts = new CancellationTokenSource(TimeSpan.FromMinutes(15));
         DispatchRunning[taskId] = cts;
@@ -328,13 +340,18 @@ internal sealed partial class Agent
     }
 
     /// <summary>
-    /// 查询当前账号下指定受控派工任务的实时脱敏状态
+    /// 查询当前账号派工状态, 首次领取只读结果时重新检查工作区与版本控制状态
     /// </summary>
     /// <param name="taskId">派工任务编号</param>
     /// <returns>任务状态快照</returns>
-    internal JsonObject GetDispatchTask(string taskId)
+    internal async Task<JsonObject> GetDispatchTaskAsync(string taskId)
     {
         var record = db.Find(owner, "dispatch-task", taskId) ?? throw new KeyNotFoundException();
+        if (record.Str("mode") == "read-only-analysis" && record.Str("status") == "running" && record["pendingReply"] is not null)
+        {
+            await VerifyReadOnlyAsync(record).ConfigureAwait(false);
+            record = db.Find(owner, "dispatch-task", taskId) ?? throw new KeyNotFoundException();
+        }
         return ProjectDispatchTask(record, replayed: false);
     }
 
@@ -373,6 +390,8 @@ internal sealed partial class Agent
             }
 
             record["status"] = "cancelled";
+            record.Remove("pendingReply");
+            record.Remove("baseline");
             record["summary"] = "Cancelled by caller";
             record["updatedAtMs"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             db.Save(owner, "dispatch-task", taskId, record);

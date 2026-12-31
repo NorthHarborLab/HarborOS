@@ -1,0 +1,9 @@
+:root { color-scheme: light dark; font: 14px/1.5 system-ui, sans-serif; color: CanvasText; background: Canvas; }
+main { margin: 24px auto; max-width: 42rem; padding: 0 20px; overflow-wrap: anywhere; }
+h1 { font-size: 22px; }
+p { opacity: .8; }
+label { display: flex; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid color-mix(in srgb, CanvasText 15%, transparent); }
+input { font: inherit; padding: 4px; accent-color: Highlight; }
+input[type=number] { width: 36%; }
+input[type=checkbox] { width: 18px; height: 18px; }
+output { display: block; margin-top: 18px; font-size: 20px; font-variant-numeric: tabular-nums; }

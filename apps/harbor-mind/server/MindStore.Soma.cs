@@ -103,6 +103,15 @@ internal sealed partial class MindStore
             p => p.AddWithValue("$acc", accountId),
             ct).ConfigureAwait(false);
 
+        var lastSample = await _db.QueryScalarInt64Async(
+            "SELECT COUNT(*) FROM mind_samples WHERE account_id=$a AND bucket=$t;", p =>
+            {
+                p.AddWithValue("$a", accountId);
+                p.AddWithValue("$t", now / 60000);
+            }, ct) == 0;
+        var debt = await _db.QueryScalarInt64Async("""
+            SELECT count(*) FROM mind_plans WHERE account_id=$a AND stage IN ('tracking','review','unknown','failed','sending');
+            """, p => p.AddWithValue("$a", accountId), ct);
         var byKey = rows.ToDictionary(static x => x.Key, StringComparer.Ordinal);
         var list = new List<MindModulatorDto>(DefaultModulators.Length);
         foreach (var spec in DefaultModulators)
@@ -117,6 +126,10 @@ internal sealed partial class MindStore
                 updatedAt = row.UpdatedAt;
             }
 
+            if (spec.Key == "ConsolidationDebt")
+            {
+                rawVal = debt * 0.2;
+            }
             rawVal = Math.Clamp(rawVal, 0.0, SaturationCeilingValue);
             var computedStatus = ComputeModulatorStatus(spec.Key, rawVal, status);
             list.Add(new MindModulatorDto(
@@ -133,6 +146,30 @@ internal sealed partial class MindStore
         }
 
         var modulators = list.ToArray();
+        if (lastSample && modulators.Length > 0)
+        {
+            await _db.ExecuteInWriteTransactionAsync(async (tx, token) =>
+            {
+                foreach (var mod in modulators)
+                {
+                    await tx.ExecuteAsync("""
+                        INSERT INTO mind_samples(account_id,bucket,modulator,value) VALUES($a,$t,$k,$v)
+                        ON CONFLICT(account_id,bucket,modulator) DO UPDATE SET value=excluded.value;
+                        """, p =>
+                    {
+                        p.AddWithValue("$a", accountId);
+                        p.AddWithValue("$t", now / 60000);
+                        p.AddWithValue("$k", mod.Key);
+                        p.AddWithValue("$v", mod.Value);
+                    }, token);
+                }
+                return await tx.ExecuteAsync("DELETE FROM mind_samples WHERE account_id=$a AND bucket<$old;", p =>
+                {
+                    p.AddWithValue("$a", accountId);
+                    p.AddWithValue("$old", now / 60000 - 59);
+                }, token);
+            }, ct);
+        }
         var gate = ComputePhysicalGate(modulators, persona, presenceState, localHour ?? _clock().LocalDateTime.Hour, maxCursor);
         return (modulators, gate);
     }
@@ -323,8 +360,12 @@ internal sealed partial class MindStore
 
             // 4. 积分并遵守 S 型 150% 饱和天花板
             var currentVal = await tx.QuerySingleOrDefaultAsync(
-                "SELECT current_value FROM mind_soma_modulators WHERE account_id = $acc AND modulator_key = $mk;",
-                static r => r.GetNullableDouble(0) ?? 0.0,
+                """
+                SELECT current_value,baseline_value,updated_at_ms,dynamics_kind FROM mind_soma_modulators
+                WHERE account_id = $acc AND modulator_key = $mk;
+                """,
+                r => ApplyExponentialDampingIfSurge(r.GetString(3), r.GetNullableDouble(0) ?? 0,
+                    r.GetNullableDouble(1) ?? 0, now - r.GetInt64(2)),
                 p =>
                 {
                     p.AddWithValue("$acc", accountId);
@@ -363,13 +404,15 @@ internal sealed partial class MindStore
                 var (pTitle, pSummary) = BuildSiliconProposalCopy(targetModulator, topic, evt.Summary, prefersEnglish);
                 await RecordEventReceiptInTxAsync(tx, accountId, eventKey, evt.EventId, topic, "breakdown_proposed", now, token).ConfigureAwait(false);
                 await tx.ExecuteAsync("""
-                    INSERT INTO mind_delivery(account_id,event_id,signal,metric,title,summary)
-                    VALUES($acc,$eid,$signal,$metric,$title,$summary);
+                    INSERT INTO mind_delivery(account_id,event_id,signal,metric,title,summary,priority,queued_at)
+                    VALUES($acc,$eid,$signal,$metric,$title,$summary,$priority,$now);
                     """, p =>
                 {
                     p.AddWithValue("$acc", accountId);
                     p.AddWithValue("$eid", evt.EventId);
                     p.AddWithValue("$signal", dedupeKey);
+                    p.AddWithValue("$priority", NoticePriority(targetModulator));
+                    p.AddWithValue("$now", now);
                     p.AddWithValue("$metric", evt.MetricValue);
                     p.AddWithValue("$title", pTitle);
                     p.AddWithValue("$summary", pSummary);
@@ -567,9 +610,9 @@ internal sealed partial class MindStore
         var bestPriority = -1;
         foreach (var mod in modulators)
         {
-            if (mod.Value >= BreakdownThresholdValue)
+            if (mod.Key is not ("VitalFlux" or "ScarImpedance" or "ConsolidationDebt") && mod.Value >= BreakdownThresholdValue)
             {
-                var prio = DefaultModulators.FirstOrDefault(s => s.Key == mod.Key)?.Priority ?? 0;
+                var prio = NoticePriority(mod.Key);
                 if (prio > bestPriority)
                 {
                     bestPriority = prio;
@@ -613,6 +656,22 @@ internal sealed partial class MindStore
  /// <returns>目标调质键名</returns>
     private static string MapTopicToModulator(string topic)
     {
+        if (topic == "os.sources.changed")
+        {
+            return "EnigmaCharge";
+        }
+        if (topic == "os.tasks.completed")
+        {
+            return "EntropyCharge";
+        }
+        if (topic == "mind.user.request")
+        {
+            return "OverclockSurge";
+        }
+        if (topic == "mind.care")
+        {
+            return "SyncResonance";
+        }
         if (topic.StartsWith("os.health.", StringComparison.OrdinalIgnoreCase) ||
             topic.StartsWith("os.resources.pressure", StringComparison.OrdinalIgnoreCase))
         {
@@ -633,6 +692,20 @@ internal sealed partial class MindStore
 
         return "EnigmaCharge";
     }
+
+    /// <summary>
+    /// 从故障到整理按五档优先级排队
+    /// </summary>
+    /// <param name="key">调质键</param>
+    /// <returns>数值越高越优先</returns>
+    internal static int NoticePriority(string key) => key switch
+    {
+        "FaultSpike" => 5,
+        "OverclockSurge" => 4,
+        "EnigmaCharge" => 3,
+        "SyncResonance" => 2,
+        _ => 1
+    };
 
  /// <summary>
  /// 根据严重度阶梯与超出基线的增量计算单次事件注入电荷值

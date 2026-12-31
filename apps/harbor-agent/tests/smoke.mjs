@@ -32,6 +32,10 @@ const interrupted = new Promise((ready) => {
   interruptStarted = ready;
 });
 let version = 1;
+let readOnlyRequests = 0;
+const handshake = Promise.withResolvers();
+const sendHeaders = Promise.withResolvers();
+const sendReply = Promise.withResolvers();
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, "http://sdk");
   const path = url.pathname.slice("/sdk/v1".length);
@@ -162,7 +166,26 @@ const server = createServer(async (req, res) => {
     case "/ai/cli/turns/stream": {
       assert.ok(workspaces.some((w) => w.id === body.workspaceId));
       assert.equal(body.executionMode, "workspace");
-      res.setHeader("content-type", "text/event-stream");
+      if (body.scene === "harbor-agent-dispatch" && body.mode === "plan") {
+        readOnlyRequests++;
+        assert.equal(req.headers["x-harbor-trace-id"], "dispatch-create");
+        assert.equal(req.headers["x-harbor-delegated-task-token"], undefined);
+        if (body.prompt === "budget denied") {
+          res.statusCode = 403;
+          return json({ code: "ai_budget_required", message: "private-budget-error" });
+        }
+        if (body.prompt === "read only check") {
+          handshake.resolve();
+          await sendHeaders.promise;
+          res.setHeader("content-type", "text/event-stream");
+          res.write(": started\n\n");
+          await sendReply.promise;
+        }
+        if (body.prompt === "workspace change") {
+          writeFileSync(cwd + "/unplanned.md", "unexpected");
+        }
+      }
+      if (!res.headersSent) res.setHeader("content-type", "text/event-stream");
       const emit = (evt) => res.write("data: " + JSON.stringify(evt) + "\n\n");
       const extId = body.externalSessionId || body.engine + "-ext-1";
       emit({ kind: "session", externalSessionId: extId });
@@ -228,6 +251,9 @@ const server = createServer(async (req, res) => {
       assert.equal(body.executable, "git");
       assert.ok(workspaces.some((w) => w.rootPath === body.workingDirectory));
       assert.equal(body.runAsCallerUid, true);
+      if (body.arguments.includes("core.fsmonitor=false")) {
+        assert.match(req.headers["x-harbor-trace-id"], /^dispatch-(create|status)$/);
+      }
       const result = spawnSync("git", body.arguments, {
         cwd: body.workingDirectory, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
       });
@@ -288,6 +314,8 @@ function call(path, body, status = 200, account = "1", trace = true) {
     if (path.startsWith("/checks/") && trace) headers["X-Harbor-Trace-Id"] = "check-test";
     if (path === "/tasks/workspace-check" && trace) headers["X-Harbor-Trace-Id"] = "workspace-check";
     if (path.startsWith("/libraries/")) headers["X-Harbor-Trace-Id"] = "library-test";
+    if (body?.mode === "read-only-analysis") headers["X-Harbor-Trace-Id"] = "dispatch-create";
+    if (path.startsWith("/dispatch/tasks/") && !body) headers["X-Harbor-Trace-Id"] = "dispatch-status";
     const out = request(
       { socketPath: app, method: body ? "POST" : "GET", path, headers },
       (res) => {
@@ -324,7 +352,7 @@ async function start() {
     stdio: "inherit",
   });
   for (let i = 0; i < 100 && !existsSync(app); i++) await delay(25);
-  assert.equal((await call("/status")).version, "1.6.0");
+  assert.equal((await call("/status")).version, JSON.parse(readFileSync(root + "/manifest.json", "utf8")).version);
 }
 async function stop() {
   if (child?.exitCode === null && child.kill()) await once(child, "exit");
@@ -615,13 +643,23 @@ try {
     operationId: "d".repeat(32),
   }, 200);
   assert.equal(cancelledAfterDone.status, "completed");
-  const roDispatch = await call("/dispatch/tasks", {
+  let createdBeforeHeaders = false;
+  const readOnly = call("/dispatch/tasks", {
     workspaceId: "w",
     mode: "read-only-analysis",
     prompt: "read only check",
     operationId: cancelOpId,
     callerAppId: "harbor-mind",
   }, 201);
+  readOnly.then(() => { createdBeforeHeaders = true; });
+  await Promise.race([handshake.promise, delay(1500).then(() => assert.fail("missing CLI handshake"))]);
+  await delay(50);
+  assert.equal(createdBeforeHeaders, false);
+  sendHeaders.resolve();
+  const roDispatch = await readOnly;
+  assert.equal(roDispatch.status, "running");
+  assert.equal((await call("/dispatch/tasks/" + roDispatch.taskId)).status, "running");
+  sendReply.resolve();
   let settledRo = roDispatch;
   for (let i = 0; i < 60 && (settledRo.status === "queued" || settledRo.status === "running"); i++) {
     await delay(100);
@@ -629,6 +667,23 @@ try {
   }
   assert.equal(settledRo.status, "completed");
   assert.equal(settledRo.mode, "read-only-analysis");
+  assert.match(settledRo.summary, /cli:codex/);
+  assert.equal(settledRo.changedFilesCount, 0);
+  const deniedInput = { workspaceId: "w", mode: "read-only-analysis", prompt: "budget denied", operationId: "1".repeat(32) };
+  const deniedTask = await call("/dispatch/tasks", deniedInput, 201);
+  assert.equal(deniedTask.status, "failed");
+  assert.doesNotMatch(JSON.stringify(deniedTask), /private-budget-error/);
+  assert.equal((await call("/dispatch/tasks", deniedInput)).taskId, deniedTask.taskId);
+  const altered = await call("/dispatch/tasks", { ...deniedInput, operationId: "2".repeat(32), prompt: "workspace change" }, 201);
+  assert.equal(altered.status, "running");
+  let changedTask = altered;
+  for (let i = 0; i < 30 && changedTask.status === "running"; i++) {
+    await delay(30);
+    changedTask = await call("/dispatch/tasks/" + altered.taskId);
+  }
+  assert.equal(changedTask.status, "failed");
+  assert.doesNotMatch(JSON.stringify(changedTask), /cli:codex|unplanned.md/);
+  assert.equal(readOnlyRequests, 3);
   console.log(
     "Native UDS smoke passed: Photos search, libraries, projects, models, Git, files, checkpoints, lock, reviews, stream, queue, interrupt, CLI, PTY, preview, dispatch, reporting and restart",
   );
