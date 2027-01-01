@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <RuntimeIdentifiers>linux-x64</RuntimeIdentifiers>
+    <Version>1.2.0</Version>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Description>Harbor AI Runtime 本机引擎目录与用户配置同步</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Tomlyn" Version="2.11.6" />
+    <InternalsVisibleTo Include="harbor-ai-runtime" />
+    <InternalsVisibleTo Include="Harbor.AiRuntime.Tests" />
+  </ItemGroup>
+</Project>

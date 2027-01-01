@@ -35,8 +35,7 @@ function nav(key: string, name: string, icon: string, categorySort: number, appS
 
 function toKernelCatalogItem(manifest: RawPackageManifest, isSystem: boolean) {
   const hasBackend = manifest.backend != null;
-  const legacyShellCaps =
-    isSystem && !hasBackend ? manifest.capabilities.filter((cap) => cap.includes("/")) : [];
+  const legacyShellCaps = isSystem ? manifest.capabilities.filter((cap) => cap.includes("/")) : [];
   const base: Record<string, unknown> = {
     id: manifest.id,
     name: manifest.locales?.["zh-CN"]?.name ?? manifest.name,
@@ -250,6 +249,11 @@ describe("seeded system .hpkg manifests", () => {
       expect(app?.hpkgBackend).toBe(true);
       expect(app?.permissions).toEqual([]);
     }
+
+    const ai = parsed.find((entry) => entry.id === "ai-settings");
+    expect(ai?.hpkgBackend).toBe(true);
+    expect(ai?.permissions).toEqual(["ai.settings/read"]);
+    expect(ai?.optionalPermissions).toEqual(["ai.settings/edit", "ai.model/read"]);
 
     const store = parsed.find((entry) => entry.id === "harbor-store");
     expect(store?.navigation?.visible).toBe(false);

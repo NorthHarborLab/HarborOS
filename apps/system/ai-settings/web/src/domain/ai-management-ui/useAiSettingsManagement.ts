@@ -112,6 +112,7 @@ export function useAiSettingsManagement() {
       }
       return true;
     } catch (probeError) {
+      cliProbe.value = undefined;
       await feedback.notifyError(probeError, t("cliProbeFailed"));
       return false;
     } finally {
@@ -136,6 +137,9 @@ export function useAiSettingsManagement() {
       }
       return true;
     } catch (discoverError) {
+      const catalogs = { ...cliCatalogs.value };
+      delete catalogs[engine];
+      cliCatalogs.value = catalogs;
       await feedback.notifyError(discoverError, t("cliCatalogFailed"));
       return false;
     } finally {
@@ -383,6 +387,9 @@ export function useAiSettingsManagement() {
     reload,
     loadCliEngines,
     loadCliCatalog,
+    clearCatalogs: () => {
+      cliCatalogs.value = {};
+    },
     persist,
     persistCliEngines,
     persistProviderRemoval,

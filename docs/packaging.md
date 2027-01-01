@@ -40,6 +40,7 @@ harbor-packager check ./my-app
 - **首次锁文件初始化与开发联调**：新建含后端的包后，首次运行 `dotnet restore server -r linux-x64` 与 `(cd web && pnpm install)` 生成 `packages.lock.json` 和 `pnpm-lock.yaml`，审阅并运行 `harbor-packager check <project-dir>` 核验清单、前后端入口、锁文件存在性及常见越界配置后，再执行 `./build-hpkg.sh` 产出未签名 `stage/`。无窗口包可以省略 Web 目录与尺寸，但必须提供非空的 `server/linux-x64/<entrypoint>`。日常联调可使用 `harbor-packager dev <project-dir>` 接入内核 `:83` 单次票据预览代理；若需脱离内核单独调试后端，可在未设置 `HARBOR_APP_SOCKET` 与 `HARBOR_APP_INSTANCE_TOKEN` 的前提下显式指定 `HARBOR_DEV_LISTEN_HTTP=http://127.0.0.1:5080`（仅允许 `127.0.0.1` / `localhost` 回环地址）。
 - [相册](../apps/harbor-photos/manifest.json) 有桌面窗口，独立安装，后端常驻。文件服务提供只读元数据和另行授权的在途预览，相册维护私库。系统包集合包含 23 项桌面应用和 1 项无窗口运行时。
 - [Harbor AI Runtime](../apps/system/ai-runtime/README.md) 使用受保护的标识 `ai-runtime`，启动方式为 `daemon`，能力列表为空。首次从受信工厂包播种。后续允许同一发布者签名的兼容更新。独立签发时使用 `--only ai-runtime`。
+- [AI 配置](../apps/system/ai-settings/web/README.md) 从 1.2.0 起提供按需启动的后端。与 1.1.4 相比新增 `audit.write`。可用 `--only ai-runtime,ai-settings` 一起签发。先按 [ADR 0057](adr/0057-ai-settings-management.md) 核验内核能够保留后端系统包的桌面权限，再把 AI 配置放到软件库根目录。Runtime 可以独立上架。保留旧版受信归档，回退内核前先回退 AI 配置。
 - [系统备份](../apps/system/host-backup/manifest.json) 只收录本地 SQLite 和所选文件。外部数据库目标或不支持的归档条目会明确失败，默认安装无需外部数据库客户端。
 
 ## 构建与信任边界

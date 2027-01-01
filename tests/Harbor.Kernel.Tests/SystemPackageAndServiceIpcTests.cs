@@ -255,7 +255,15 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
         {
             var id = item.GetProperty("id").GetString()!;
             var perms = item.GetProperty("permissions").EnumerateArray().Select(static p => p.GetString()!).ToArray();
-            if (fullStackIds.Contains(id))
+            if (id == "ai-settings")
+            {
+                Assert.True(item.GetProperty("hpkgBackend").GetBoolean());
+                Assert.Equal("settings", item.GetProperty("aiManagement").GetString());
+                Assert.Equal(["ai.settings/read"], perms);
+                Assert.Equal(["ai.settings/edit", "ai.model/read"],
+                    item.GetProperty("optionalPermissions").EnumerateArray().Select(static permission => permission.GetString()!).ToArray());
+            }
+            else if (fullStackIds.Contains(id))
             {
                 Assert.True(item.GetProperty("hpkgBackend").GetBoolean());
                 Assert.Empty(perms);

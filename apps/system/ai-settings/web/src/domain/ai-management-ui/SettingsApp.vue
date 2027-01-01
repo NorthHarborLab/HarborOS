@@ -44,6 +44,9 @@ import type { DeletingState, EditorState, SettingsRow } from "./definitions/type
 import { t } from "./i18n";
 import { useAiSettingsManagement } from "./useAiSettingsManagement";
 import "./style.css";
+import RuntimeCenter from "./runtime/RuntimeCenter.vue";
+import { isSection, type Section } from "./runtime/profile";
+import { t as runtimeText } from "./runtime/labels";
 
 interface ProviderDirectoryEntry {
   code: string;
@@ -55,7 +58,7 @@ interface ProviderDirectoryEntry {
 }
 
 const manager = useAiSettingsManagement();
-const activeSection = ref<"providers" | "cli">("providers");
+const activeSection = ref<"providers" | "cli" | Section>("providers");
 const sidebarCollapsed = ref(false);
 const selectedProviderCode = ref("");
 const selectedCliCode = ref<DesktopAiCliEngineCode>("agy");
@@ -160,8 +163,11 @@ const routingTarget = { appId: "builtin-ai-routing", intent: "ai.routing.open" }
 async function discoverRouting() {
   try {
     const entries = await manager.client.intents.list(routingTarget.intent);
-    routingAvailable.value = entries.some((entry) =>
-      !entry.isPackage && entry.appId === routingTarget.appId && entry.intentId === routingTarget.intent,
+    routingAvailable.value = entries.some(
+      (entry) =>
+        !entry.isPackage &&
+        entry.appId === routingTarget.appId &&
+        entry.intentId === routingTarget.intent,
     );
   } catch {
     routingAvailable.value = false;
@@ -196,7 +202,7 @@ async function discoverLimits() {
 
 async function selectSection(id: string) {
   if (id === "routing") return openRouting();
-  if (id === "providers" || id === "cli") {
+  if (id === "providers" || id === "cli" || isSection(id)) {
     activeSection.value = id;
     return;
   }
@@ -220,12 +226,13 @@ const sidebarItems = computed<readonly AppNavItem[]>(() => {
     });
   }
   if (cliEnginesReadable.value) {
-    items.push({
-      id: "cli",
-      label: t("navCli"),
-      icon: "lucide:terminal",
-      badge: manager.cliEngineSettings.value.length,
-    });
+    items.push(
+      { id: "engines", label: runtimeText("engines"), icon: "lucide:cpu" },
+      { id: "skills", label: runtimeText("skills"), icon: "lucide:book-open" },
+      { id: "mcp", label: runtimeText("mcp"), icon: "lucide:plug" },
+      { id: "sync", label: runtimeText("sync"), icon: "lucide:arrow-right-left" },
+      { id: "auth", label: runtimeText("auth"), icon: "lucide:key-round" },
+    );
   }
   if (routingAvailable.value)
     items.push({ id: "routing", label: t("navRouting"), icon: "lucide:route" });
@@ -267,9 +274,14 @@ watch(
 );
 
 watch(sidebarItems, (items) => {
-  if (items.length > 0 && !items.some((item) => item.id === activeSection.value)) {
+  if (
+    items.length > 0 &&
+    !items.some(
+      (item) => item.id === (activeSection.value === "cli" ? "engines" : activeSection.value),
+    )
+  ) {
     const first = items[0]?.id;
-    if (first === "providers" || first === "cli") {
+    if (first === "providers" || isSection(first)) {
       activeSection.value = first;
     }
   }
@@ -295,6 +307,10 @@ function selectCliEngine(code: DesktopAiCliEngineCode, openDetail?: () => void):
 }
 
 function applyOpenParams(params?: DesktopOpenParams): void {
+  if (cliEnginesReadable.value && isSection(params?.section)) {
+    activeSection.value = params.section;
+    return;
+  }
   const requestedEngine = params?.engine;
   if (
     cliEnginesReadable.value &&
@@ -501,7 +517,7 @@ onBeforeUnmount(manager.destroy);
 
     <AppSidebarLayout
       v-else
-      :model-value="activeSection"
+      :model-value="activeSection === 'cli' ? 'engines' : activeSection"
       @update:model-value="selectSection"
       v-model:collapsed="sidebarCollapsed"
       :items="sidebarItems"
@@ -772,7 +788,9 @@ onBeforeUnmount(manager.destroy);
           <div class="split-list-header">
             <div class="provider-sidebar-title">
               <Terminal :size="16" />
-              <strong>{{ t("navCli") }}</strong>
+              <button type="button" class="table-row-action" @click="selectSection('engines')">
+                ← {{ runtimeText("engines") }}
+              </button>
               <span class="count-pill tabular-nums">{{
                 manager.cliEngineSettings.value.length
               }}</span>
@@ -848,6 +866,14 @@ onBeforeUnmount(manager.destroy);
           </AppPageTransition>
         </template>
       </AppSplitPaneLayout>
+      <RuntimeCenter
+        v-else-if="isSection(activeSection) && cliEnginesReadable"
+        :section="activeSection"
+        :manager="manager"
+        @section="selectSection"
+        @engine="selectCliEngine"
+        @provider="beginEditProvider"
+      />
     </AppSidebarLayout>
 
     <SettingsEditor

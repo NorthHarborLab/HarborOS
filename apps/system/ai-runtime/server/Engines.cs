@@ -12,13 +12,9 @@ internal sealed partial class RuntimeSession
     /// <summary>
     /// 声明静态引擎适配器, 仅分派已明确支持的操作
     /// </summary>
-    /// <param name="Id">引擎稳定标识</param>
-    /// <param name="Transport">原生协议</param>
-    /// <param name="Skills">用户技能目录</param>
-    /// <param name="Mcp">原生配置格式</param>
-    /// <param name="Features">附加能力</param>
+    /// <param name="Definition">共享的引擎协议与能力定义</param>
     /// <param name="Handlers">操作到处理函数的静态映射</param>
-    internal sealed record EngineAdapter(string Id, string Transport, string? Skills, McpFormat? Mcp, string[] Features,
+    internal sealed record EngineAdapter(EngineDefinition Definition,
         IReadOnlyDictionary<string, Func<RuntimeSession, JsonObject, CancellationToken, Task<JsonObject>>> Handlers);
 
     /// <summary>
@@ -26,8 +22,7 @@ internal sealed partial class RuntimeSession
     /// </summary>
     internal static readonly EngineAdapter[] Engines =
     [
-        new("codex", "app-server", ".codex/skills", new CodexMcp(),
-            ["workspace", "cleanroom", "resume", "history", "archive", "fork", "steer", "interrupt", "approval", "userInput", "tools", "plugins", "hooks"],
+        new(EngineDefinition.Resolve("codex"),
             new Dictionary<string, Func<RuntimeSession, JsonObject, CancellationToken, Task<JsonObject>>>
             {
                 ["turn"] = static (s, input, ct) => s.CodexTurnAsync(input, ct),
@@ -38,8 +33,7 @@ internal sealed partial class RuntimeSession
                 ["quotas"] = static (s, input, ct) => s.CodexQuotaAsync(ct),
                 ["extensions"] = static (s, input, ct) => s.ExtensionsAsync(input, ct)
             }),
-        new("agy", "stream-json/acp", ".gemini/config/skills", new AgyMcp(),
-            ["workspace", "cleanroom", "resume", "availableCommands", "modes", "plugins", "hooks.read"],
+        new(EngineDefinition.Resolve("agy"),
             new Dictionary<string, Func<RuntimeSession, JsonObject, CancellationToken, Task<JsonObject>>>
             {
                 ["turn"] = static (s, input, ct) => s.AgyTurnAsync(input, ct),
@@ -47,7 +41,7 @@ internal sealed partial class RuntimeSession
                 ["discovery"] = static (s, input, ct) => DiscoverAsync(input, s.DiscoverAgyAsync, ct),
                 ["quotas"] = static (_, input, _) => Task.FromResult(QuotaResult(AiCliParsers.ParseAgyUsage(input["usage"]!.ToString()), null, false, null))
             }),
-        new("api", "openai-compatible", null, null, ["stream", "tools", "explicitMessages"],
+        new(EngineDefinition.Resolve("api"),
             new Dictionary<string, Func<RuntimeSession, JsonObject, CancellationToken, Task<JsonObject>>>
             {
                 ["chat"] = static (s, input, ct) => s.ChatAsync(input, ct),
@@ -63,18 +57,17 @@ internal sealed partial class RuntimeSession
     /// <param name="id">受控引擎名称</param>
     /// <returns>已注册的原生适配器</returns>
     internal static EngineAdapter Resolve(string id) =>
-        Engines.FirstOrDefault(engine => engine.Id == id) ?? throw new ArgumentException("unsupported_engine");
+        Engines.FirstOrDefault(engine => engine.Definition.Id == id) ?? throw new ArgumentException("unsupported_engine");
 
     /// <summary>
     /// 为管理工具提供与实际分派一致的能力清单
     /// </summary>
     /// <returns>公开的协议和配置范围</returns>
-    internal static JsonArray Capabilities() => new(Engines.Select(engine => new JsonObject
+    internal static JsonArray Capabilities() => new(Engines.Select(engine =>
     {
-        ["id"] = engine.Id, ["protocol"] = engine.Transport, ["skills"] = engine.Skills,
-        ["mcp"] = engine.Mcp?.Path, ["bearerTokenEnv"] = engine.Mcp?.Bearer ?? false,
-        ["operations"] = new JsonArray(engine.Handlers.Keys.Select(item => (JsonNode)item).ToArray()),
-        ["features"] = new JsonArray(engine.Features.Select(item => (JsonNode)item).ToArray())
+        var entry = engine.Definition.Describe();
+        entry["operations"] = new JsonArray(engine.Handlers.Keys.Select(item => (JsonNode)item).ToArray());
+        return entry;
     }).ToArray());
 
     /// <summary>

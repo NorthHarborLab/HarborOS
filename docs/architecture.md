@@ -38,6 +38,7 @@ flowchart LR
 - [进程监管器](../kernel/Harbor.Kernel/Packages/AppProcessSupervisor.cs)负责应用实例与代理。应用调用 [SDK 网关](../kernel/Harbor.Kernel/Packages/KernelSdkSocketHost.cs)时，分别校验实例、能力和所需的用户或任务身份。跨应用 RPC 走[服务总线](../kernel/Harbor.Kernel/Packages/SdkAppServices.cs)，不得直连目标进程或读取其私有库。
 - [事件总线](../kernel/Harbor.Kernel/Packages/KernelEventBus.cs)负责持久化与重放。[MCP 网关](../kernel/Harbor.Kernel/Packages/McpTicketAndGateway.cs)使用静态工具表与任务票据。新增入口必须复用[授权与审计规则](security.md)。
 - [AI 运行时](../apps/system/ai-runtime/README.md) 将模型和编程协议与内核分离。内核保留实际调用身份、预算、密钥和进程执行。安装器与控制请求共享升级互斥机制。引擎适配与用户主动同步的范围见 [ADR 0055](adr/0055-ai-runtime.md) 和 [ADR 0056](adr/0056-runtime-engine-adapters.md)。
+- [AI 配置的本机管理](adr/0057-ai-settings-management.md) 通过受信网关和账号绑定调用版本化管理库。应用不向常驻服务或模型开放文件写入。
 
 ## 变更审阅
 

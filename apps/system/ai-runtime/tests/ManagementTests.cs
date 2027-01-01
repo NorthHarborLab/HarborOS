@@ -249,8 +249,8 @@ public sealed class ManagementTests : IDisposable
     {
         var request = RuntimeSession.ChatMessages(new HarborSdkAiChatRequest("hi"));
         Assert.True(JsonNode.DeepEquals(Profile.Parse("""{"messages":[{"role":"user","content":"hi"}]}"""), request));
-        Assert.Null(RuntimeSession.Resolve("api").Mcp);
-        Assert.Null(RuntimeSession.Resolve("api").Skills);
+        Assert.Null(RuntimeSession.Resolve("api").Definition.Mcp);
+        Assert.Null(RuntimeSession.Resolve("api").Definition.Skills);
         Assert.True(RuntimeSession.Resolve("codex").Handlers.ContainsKey("control"));
         Assert.False(RuntimeSession.Resolve("agy").Handlers.ContainsKey("control"));
         Assert.Throws<ArgumentException>(() => RuntimeSession.Resolve("deepseek-cli"));

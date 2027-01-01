@@ -14,7 +14,9 @@ publish_once() {
   fi
 }
 
-for project in sdk/Harbor.AppSdk kernel/Harbor.Sqlite sdk/Harbor.Vector sdk/Harbor.Inference; do
+management=apps/system/ai-runtime/management
+dotnet restore "$management" --locked-mode
+for project in sdk/Harbor.AppSdk kernel/Harbor.Sqlite sdk/Harbor.Vector sdk/Harbor.Inference "$management"; do
   dotnet pack "$project" -c Release --no-restore -o "$work" \
     -p:EnableSourceControlManagerQueries=false -p:IncludeSourceRevisionInInformationalVersion=false \
     -p:PathMap="$PWD=/_/HarborOS" -v quiet

@@ -61,6 +61,7 @@
 - [0054 工作区 Codex 双向交互](0054-codex-interactions.md)
 - [0055 独立的 Harbor AI Runtime 系统服务](0055-ai-runtime.md)
 - [0056 引擎适配、手动激活与本机配置同步](0056-runtime-engine-adapters.md)
+- [0057 在 AI 配置中管理本机引擎](0057-ai-settings-management.md)
 
 ## 新建记录
 

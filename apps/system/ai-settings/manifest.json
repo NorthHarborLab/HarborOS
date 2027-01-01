@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "id": "ai-settings",
   "name": "AI 配置",
-  "description": "接入 AI 供应商并统一管理模型路由与计费规则",
-  "version": "1.1.4",
+  "description": "管理模型与编程引擎、技能、MCP、跨平台同步和认证",
+  "version": "1.2.0",
   "icon": "harbor:ai-settings",
   "webEntry": "index.html",
   "defaultSize": {
@@ -17,17 +17,21 @@
   "capabilities": [
     "ai.settings/read",
     "ai.settings/edit",
-    "ai.model/read"
+    "ai.model/read",
+    "audit.write"
   ],
-  "backend": null,
+  "backend": {
+    "entrypoint": "harbor-ai-settings",
+    "idleTimeoutSeconds": 600
+  },
   "locales": {
     "zh-CN": {
       "name": "AI 配置",
-      "description": "接入 AI 供应商并统一管理模型路由与计费规则"
+      "description": "管理模型与编程引擎、技能、MCP、跨平台同步和认证"
     },
     "en-US": {
       "name": "AI Settings",
-      "description": "AI providers, model routes and pricing rules"
+      "description": "Manage models, coding engines, skills, MCP, sync and authentication"
     }
   }
 }

@@ -5,7 +5,7 @@
   "name": "AI 配置",
   "description": "接入 AI 供应商与本机 CLI 引擎，统一管理模型、能力、计费规则及 CLI 扩展",
   "icon": "harbor:ai-settings",
-  "version": "1.1.4",
+  "version": "1.2.0",
   "entry": "index.html",
   "protocolVersion": 1,
   "permissions": ["ai.settings/read"],

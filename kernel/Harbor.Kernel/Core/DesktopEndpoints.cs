@@ -141,7 +141,8 @@ internal sealed partial class CoreApi
 
             var text = manifest.Locales?.GetValueOrDefault(locale);
             var url = $"{origin}/packages/{package.Id}/{package.Version}/{manifest.WebEntry.TrimStart('/')}";
-            var legacyShellCaps = isSystem && !package.HasBackend
+            // 桌面入口能力与应用后端可同时存在, 不将点分 SDK 能力提升为桌面权限
+            var legacyShellCaps = isSystem
                 ? manifest.Capabilities.Where(static c => c.Contains('/')).ToArray()
                 : [];
             var sysPermissions = legacyShellCaps.Length > 0

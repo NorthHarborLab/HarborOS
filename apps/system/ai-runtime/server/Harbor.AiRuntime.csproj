@@ -9,7 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Harbor.AppSdk" Version="0.5.0" />
-    <PackageReference Include="Tomlyn" Version="2.11.6" />
+    <ProjectReference Include="../management/Harbor.AiRuntime.Management.csproj" />
     <InternalsVisibleTo Include="Harbor.AiRuntime.Tests" />
   </ItemGroup>
 </Project>

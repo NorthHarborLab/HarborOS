@@ -39,6 +39,8 @@ dotnet publish kernel/Harbor.HostAgent/Harbor.HostAgent.csproj -c Release -r lin
 dotnet publish sdk/Harbor.Packager/Harbor.Packager.csproj -c Release -r linux-x64 --no-restore
 ```
 
+内核测试会在 `TMPDIR` 下创建临时数据库和用户主目录。磁盘延迟较高时可在当前账号的 `XDG_RUNTIME_DIR` 下创建短路径私有目录，确认可用空间并记录复测环境。请避开 `/dev/shm`，其路径位于[本地文件服务禁止访问的目录](../kernel/Harbor.HostBridge/HostLocalFileExecutor.cs)内，会导致文件对话框和文件授权用例返回 403。
+
 根解决方案不包含独立应用测试。先准备匹配锁文件的 SDK 制品，在 Bash 中运行以下补查。无匹配工程、测试数为零、构建警告及测试失败均不得计作通过。检查每个测试程序集的摘要与跳过原因。
 
 ```bash
@@ -660,3 +662,37 @@ node apps/harbor-agent/tests/smoke.mjs "$HARBOR_STAGE_PARENT/harbor-agent/server
 - [内核联调](../tests/Harbor.Kernel.Tests/AiCliStreamTurnTests.cs)运行模拟 CLI 和真实 SDK 套接字，检查工作区边界、过期轮次、重复回答、原生中断、只读拒绝、可写审批、历史分叉和目录过滤。
 - [原生应用冒烟](../apps/harbor-agent/tests/smoke.mjs)使用模拟网关及临时 Git 仓库，检查项目置顶版本、导入排重、确认与回答、跨账号拒绝、搜索和终态。浏览器另验断线补读、审批按钮、历史预览、MCP 选择器及项目过滤。
 - 生产账号登录、真实服务副作用、外网权限、真实三源桌面以及升级回退需在获授权的独立环境验收。
+
+## AI 配置的本机管理
+
+使用非 root Linux 身份，在完成根项目构建、原生发布和桌面 SDK 准备后，从仓库根目录执行。先将 `HARBOR_AI_SETTINGS_BASELINE_STAGE` 设为已复核的旧版 AI 配置单包目录。浏览器测试依赖已构建的 AI 试验场与调用记录应用。
+
+```bash
+bash scripts/sdk/export-sdk-artifacts.sh --nuget-only
+export HARBOR_STAGE_PARENT="$(mktemp -d)"
+for app in ai-runtime ai-settings; do
+  bash scripts/verify/verify-app.sh "apps/system/$app/manifest.json"
+done
+export HARBOR_AI_SETTINGS_STAGE="$HARBOR_STAGE_PARENT/ai-settings"
+bash scripts/verify/ai-settings-native.sh
+export HARBOR_DESKTOP_PORT=25785 HARBOR_TEST_BASE_URL=http://127.0.0.1:25785
+export HARBOR_TEST_WEB_SERVER_COMMAND="pnpm run dev"
+(cd web && pnpm run test:browser ai-settings-runtime.spec.ts ai-budgets.spec.ts --workers=1)
+```
+
+[原生脚本](../scripts/verify/ai-settings-native.sh)使用临时发布者和无网账号目录，验证从纯前端版升级、清单版本、一次确认、双端落盘、能力撤销及出厂回退。[浏览器测试](../web/tests/ai-settings-runtime.spec.ts)使用实际应用构建产物和模拟服务，覆盖平台变体、地址校验、移除提示、重复审核、英文暗色界面及只读状态。真实外部认证和服务调用另行验收。
+
+可将 `HARBOR_KERNEL_DIR` 指向待验收的原生内核发布目录。在临时环境中对照以下结果，再按[部署手册](deployment.md#ai-配置-120-升级与回退)决定是否开放升级。
+
+| 检查项 | 预期结果 |
+| --- | --- |
+| 桌面目录 | 1.1.4 的纯前端入口升级后保留 `ai.settings/read` 及可选的 `ai.settings/edit`、`ai.model/read`，并出现 `hpkgBackend=true`。权限数组为空时停止上架。 |
+| 技能和 MCP | 保存通用正文、agy 专用正文和测试服务，预览前后平台文件不变。确认同步后两端正文各自正确，服务地址相同，再次预览无变更。 |
+| 授权与冲突 | 撤销编辑授权后保存被拒绝。过期版本、重复提交或预览后修改文件均不得覆盖原内容。 |
+| 回退 | 恢复纯前端包后入口仍能打开，已同步的主目录文件保持不变。 |
+
+以下为无网测试账号的界面对照。旧入口中的引擎详情仍可通过「引擎管理 → 配置引擎」访问。新版本可在确认前同时查看两个平台的文件变化。
+
+| 1.1.4 本机 CLI 引擎 | 1.2.0 跨平台同步 |
+| --- | --- |
+| ![升级前的引擎列表和账号级扩展](screenshots/ai-settings-legacy.png) | ![升级后的跨平台同步预览](screenshots/ai-settings-sync.png) |

@@ -34,9 +34,13 @@
     "capabilities": [
       "ai.settings/read",
       "ai.settings/edit",
-      "ai.model/read"
+      "ai.model/read",
+      "audit.write"
     ],
-    "backend": null,
+    "backend": {
+      "entrypoint": "harbor-ai-settings",
+      "idleTimeoutSeconds": 600
+    },
     "aptDependencies": null,
     "headless": false
   },

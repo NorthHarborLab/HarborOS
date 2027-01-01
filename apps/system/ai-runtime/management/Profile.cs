@@ -80,9 +80,21 @@ internal sealed class Profile
     /// <returns>验证后的目标文件和服务集合</returns>
     internal static Profile Load(string path)
     {
-        var result = new Profile();
         var file = Path.GetFullPath(path);
         var root = Parse(UserFiles.Read(file) ?? throw new FileNotFoundException());
+        return Create(root, relative => UserFiles.Read(Path.Combine(Path.GetDirectoryName(file)!, relative))
+            ?? throw new FileNotFoundException());
+    }
+
+    /// <summary>
+    /// 从受控文件读取器或应用提供的内存文本构建统一配置
+    /// </summary>
+    /// <param name="root">完整声明</param>
+    /// <param name="read">按受限相对路径读取内容的函数</param>
+    /// <returns>校验后的配置</returns>
+    internal static Profile Create(JsonObject root, Func<string, string> read)
+    {
+        var result = new Profile();
         CheckKeys(root, "schema", "skills", "mcp");
         if (root["schema"]?.GetValue<int>() != 1)
         {
@@ -106,7 +118,7 @@ internal sealed class Profile
                 var seen = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var target in targets)
                 {
-                    var engine = RuntimeSession.Resolve(target?.GetValue<string>() ?? "");
+                    var engine = EngineDefinition.Resolve(target?.GetValue<string>() ?? "");
                     if (!seen.Add(engine.Id) || (kind == "mcp" ? engine.Mcp is null : engine.Skills is null))
                     {
                         throw new ArgumentException("unsupported_or_duplicate_target");
@@ -123,7 +135,7 @@ internal sealed class Profile
                     }
                     else
                     {
-                        result.AddSkill(item, engine, name, Path.GetDirectoryName(file)!);
+                        result.AddSkill(item, engine, name, read);
                     }
                 }
             }
@@ -151,8 +163,8 @@ internal sealed class Profile
     /// <param name="item">技能声明</param>
     /// <param name="engine">平台适配器</param>
     /// <param name="name">技能短名</param>
-    /// <param name="root">用户清单目录</param>
-    private void AddSkill(JsonObject item, RuntimeSession.EngineAdapter engine, string name, string root)
+    /// <param name="read">限定来源的文本读取器</param>
+    private void AddSkill(JsonObject item, EngineDefinition engine, string name, Func<string, string> read)
     {
         CheckKeys(item, "name", "source", "targets", "variants", "files");
         var relative = Text(item, "source");
@@ -172,8 +184,7 @@ internal sealed class Profile
         {
             throw new ArgumentException("invalid_skill_source");
         }
-        var source = Path.Combine(root, relative);
-        var body = UserFiles.Read(source) ?? throw new FileNotFoundException();
+        var body = read(relative);
         var lines = body.ReplaceLineEndings("\n").Split('\n');
         var end = Array.IndexOf(lines, "---", 1);
         if (body.Length > 65536 || lines[0] != "---" || end < 3 || string.IsNullOrWhiteSpace(string.Join("\n", lines.Skip(end + 1))))
@@ -199,7 +210,7 @@ internal sealed class Profile
             {
                 throw new ArgumentException("invalid_skill_asset");
             }
-            var text = UserFiles.Read(Path.Combine(Path.GetDirectoryName(source)!, asset)) ?? throw new FileNotFoundException();
+            var text = read(Path.Combine(Path.GetDirectoryName(relative)!, asset));
             if (text.Length > 262144 || text.Contains('\0') || text.Contains("PRIVATE KEY-----", StringComparison.Ordinal) ||
                 !Skills.TryAdd(prefix + asset, text))
             {

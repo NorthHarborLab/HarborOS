@@ -124,7 +124,7 @@ dotnet restore HarborOS.slnx --locked-mode
 bash scripts/sdk/export-sdk-artifacts.sh
 ```
 
-[导出脚本](../scripts/sdk/export-sdk-artifacts.sh)从项目版本构建 Harbor.AppSdk、Harbor.Sqlite、Harbor.Vector、Harbor.Inference 与桌面 SDK，保留已有包源与用户缓存。NuGet 在未签名阶段规范化归档条目和时间。仅需后端时可追加 `--nuget-only`。同名制品仅接受字节一致的结果，内容变更须升级版本并核验消费者锁。导出包的版本取自四个 csproj 与桌面 SDK 的 package.json。归档与签名必须分阶段执行。
+[导出脚本](../scripts/sdk/export-sdk-artifacts.sh)从项目版本构建 Harbor.AppSdk、Harbor.Sqlite、Harbor.Vector、Harbor.Inference、[Runtime 管理库](sdk.md#ai-服务兼容性)与桌面 SDK，保留已有包源与用户缓存。管理库位于独立应用内，脚本单独锁定还原，再导出供 AI 配置后端使用。NuGet 在未签名阶段规范化归档条目和时间。仅需后端时可追加 `--nuget-only`。同名制品仅接受字节一致的结果，内容变更须升级版本并核验消费者锁。版本取自各自的 csproj 与桌面 SDK 的 package.json。归档与签名必须分阶段执行。
 
 Harbor.AppSdk 当前版为 0.5.0。独立应用仍有锁定 0.3.0 与 0.4.0 的消费方。导出脚本先核对本地源，再查 NuGet 缓存。缺失时从固定提交 `9ea2eccd08b72cb657a071fbbe19118b136b7fd0`（0.3.0）或 `2f37814e4ec7f0d3b89b250f85dd5bc2d38db82f`（0.4.0）在临时目录重建。三条路径均校验发布时的 SHA-512。浅克隆或无 Git 目录时应在 `.artifacts/sdk/nuget/` 或 NuGet 缓存预置相应原版归档。只更新选择升级的应用锁文件。
 

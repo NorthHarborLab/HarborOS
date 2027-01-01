@@ -14,6 +14,8 @@ if [[ -n "${HARBOR_STAGE_PARENT:-}" ]]; then
   mkdir "$stage"
 fi
 
+dotnet restore "$root/server/Harbor.AiSettings.csproj" --locked-mode -r linux-x64
+dotnet publish "$root/server/Harbor.AiSettings.csproj" -c Release -r linux-x64 --no-restore
 (
   cd "$root/web"
   pnpm install --frozen-lockfile --prefer-offline --ignore-scripts
@@ -23,6 +25,7 @@ fi
 if [[ "$stage" == "$root/stage" ]]; then
   rm -rf -- "$stage"
 fi
-mkdir -p "$stage"
+mkdir -p "$stage/server/linux-x64"
+install -m 755 "$root/server/bin/Release/net11.0/linux-x64/publish/harbor-ai-settings" "$stage/server/linux-x64/"
 cp -R "$root/web/dist" "$stage/web"
 cp "$root/manifest.json" "$stage/manifest.json"

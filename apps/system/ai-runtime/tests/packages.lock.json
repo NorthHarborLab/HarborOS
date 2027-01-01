@@ -106,7 +106,13 @@
       "harbor-ai-runtime": {
         "type": "Project",
         "dependencies": {
-          "Harbor.AppSdk": "[0.5.0, )",
+          "Harbor.AiRuntime.Management": "[1.2.0, )",
+          "Harbor.AppSdk": "[0.5.0, )"
+        }
+      },
+      "harbor.airuntime.management": {
+        "type": "Project",
+        "dependencies": {
           "Tomlyn": "[2.11.6, )"
         }
       }

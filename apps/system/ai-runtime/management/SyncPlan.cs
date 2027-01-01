@@ -27,7 +27,7 @@ internal sealed class SyncPlan
         var raw = UserFiles.Read(Path.Combine(home, Registry));
         var state = raw is null ? new JsonObject() : Profile.Parse(raw);
         var mcp = new JsonObject();
-        foreach (var engine in RuntimeSession.Engines.Where(e => e.Mcp is not null))
+        foreach (var engine in EngineDefinition.Engines.Where(e => e.Mcp is not null))
         {
             var prior = state["mcp"]?[engine.Id];
             mcp[engine.Id] = prior?["names"]?.DeepClone() ??
@@ -60,7 +60,7 @@ internal sealed class SyncPlan
         var owned = previous["skills"]?.AsObject() ?? [];
         foreach (var key in profile.Skills.Keys.Union(owned.Select(p => p.Key)).Order(StringComparer.Ordinal))
         {
-            var root = RuntimeSession.Engines.FirstOrDefault(e => e.Skills is not null &&
+            var root = EngineDefinition.Engines.FirstOrDefault(e => e.Skills is not null &&
                 key.StartsWith(e.Skills + "/", StringComparison.Ordinal))?.Skills ?? throw new InvalidDataException("invalid_owned_skill");
             var parts = key[(root.Length + 1)..].Split('/', 2);
             if (parts.Length != 2 || !Profile.ValidName(parts[0]) ||
@@ -83,7 +83,7 @@ internal sealed class SyncPlan
             }
             files.Add((file, before, after));
         }
-        foreach (var engine in RuntimeSession.Engines)
+        foreach (var engine in EngineDefinition.Engines)
         {
             if (engine.Mcp is not { } format)
             {

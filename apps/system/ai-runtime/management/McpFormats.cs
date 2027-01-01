@@ -1,5 +1,5 @@
 using System.Text;
-using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.Json.Nodes;
 using Tomlyn.Parsing;
 using Tomlyn.Syntax;
@@ -248,6 +248,13 @@ internal sealed record AgyMcp() : McpFormat(".gemini/config/mcp_config.json", fa
             entries[name] = Profile.Hash(projected.ToJsonString());
         }
         next["entries"] = entries;
-        return root.ToJsonString(new JsonSerializerOptions { WriteIndented = true, TypeInfoResolver = Harbor.AppSdk.HarborAppSdkJsonContext.Default }) + "\n";
+        return root.ToJsonString(ManagementJson.Default.Options) + "\n";
     }
 }
+
+/// <summary>
+/// 按照原生平台格式写出带缩进的 JSON 文档
+/// </summary>
+[JsonSourceGenerationOptions(WriteIndented = true)]
+[JsonSerializable(typeof(JsonObject))]
+internal sealed partial class ManagementJson : JsonSerializerContext;

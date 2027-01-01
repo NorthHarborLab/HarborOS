@@ -1,0 +1,287 @@
+.runtime-center {
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  container-type: inline-size;
+}
+.runtime-content {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  padding: 18px 24px 28px;
+}
+.runtime-content,
+.runtime-group,
+.runtime-form,
+.runtime-commands {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.runtime-content > * {
+  flex: none;
+}
+.runtime-content > .runtime-group + .runtime-group {
+  margin-top: 10px;
+}
+.runtime-line,
+.runtime-title,
+.runtime-meta,
+.runtime-tabs,
+.runtime-destination {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+}
+.runtime-title,
+.runtime-meta,
+.runtime-destination,
+.runtime-toolbar {
+  flex-wrap: wrap;
+  gap: 6px 9px;
+}
+.runtime-header {
+  padding: 18px 24px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.runtime-grow,
+.runtime-line > h3 {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.runtime-header h2,
+.runtime-group h3,
+.runtime-group p,
+.runtime-header p,
+.runtime-form p {
+  margin: 0;
+}
+.runtime-header h2 {
+  font-size: 20px;
+  font-weight: 600;
+}
+.runtime-header p,
+.runtime-card p,
+.runtime-meta {
+  margin-top: 4px;
+}
+.runtime-group h3 {
+  font-weight: 600;
+  font-size: 15px;
+}
+.runtime-card {
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.runtime-card strong {
+  font-weight: 600;
+}
+.runtime-symbol {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  display: grid;
+  place-items: center;
+}
+.runtime-engine-detail,
+.runtime-commands {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+  margin-top: 12px;
+}
+.runtime-engine-detail {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 16px;
+  font-size: 13px;
+}
+.runtime-engine-detail code {
+  flex-basis: 100%;
+}
+.runtime-commands span {
+  min-width: 94px;
+}
+.runtime-commands code,
+.runtime-change code,
+.runtime-destination code {
+  font-size: 12px;
+  user-select: text;
+}
+.runtime-commands .icon-button {
+  width: 32px;
+  padding: 0;
+}
+.runtime-toolbar {
+  justify-content: space-between;
+}
+.runtime-tabs {
+  padding: 3px;
+  border-radius: 6px;
+  background: var(--surface-muted);
+  gap: 2px;
+  border: 1px solid var(--border);
+}
+.runtime-tabs button {
+  padding: 5px 10px;
+  font: inherit;
+  font-size: 13px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.runtime-tabs button:hover {
+  background: var(--control);
+  color: var(--text);
+}
+.runtime-tabs button[aria-pressed="true"] {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.runtime-tabs button:focus-visible,
+.runtime-group summary:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.runtime-center .table-row-action,
+.split-list-header .table-row-action {
+  background: transparent;
+  border: 0;
+  padding: 5px;
+  cursor: pointer;
+  color: var(--accent-text);
+  font: inherit;
+  font-size: 13px;
+}
+.runtime-center .table-row-action:hover,
+.split-list-header .table-row-action:hover {
+  text-decoration: underline;
+}
+.runtime-center .table-row-action.danger,
+.runtime-error {
+  color: var(--danger);
+}
+.runtime-warning,
+p.runtime-error {
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: 13px;
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+p.runtime-error {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.runtime-platforms {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.runtime-destination {
+  margin-top: 12px;
+}
+.runtime-destination code {
+  width: 100%;
+}
+.runtime-change {
+  padding: 8px 0;
+}
+.runtime-change + .runtime-change {
+  border-top: 1px solid var(--border);
+}
+.runtime-group .protocol-badge {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.runtime-group code {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.runtime-form {
+  gap: 14px;
+}
+.runtime-form input:not([type="checkbox"]),
+.runtime-form textarea,
+.runtime-form select {
+  width: 100%;
+  min-width: 0;
+}
+.runtime-form textarea {
+  resize: vertical;
+  min-height: 68px;
+  font-family: var(--font-mono, monospace);
+  font-size: 13px;
+}
+.runtime-form summary {
+  cursor: pointer;
+}
+.runtime-targets {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.runtime-targets legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+.runtime-targets label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.runtime-targets input {
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+.runtime-file {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 38px;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.runtime-file textarea {
+  grid-column: 1/-1;
+}
+@container (max-width: 700px) {
+  .runtime-platforms {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .runtime-content,
+  .runtime-header {
+    padding: 14px;
+  }
+  .runtime-line {
+    gap: 7px;
+  }
+  .runtime-engine-detail {
+    flex-direction: column;
+  }
+  .runtime-engine-detail code {
+    flex-basis: auto;
+  }
+}

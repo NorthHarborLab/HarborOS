@@ -103,6 +103,7 @@
 - **文件与存储**：`文件管理 (Harbor File)`（应用注册的文件库、本地目录树、归档解压与云桶统一挂载）、`对象存储`（S3 / R2 / MinIO / OSS 供应商与逻辑桶）、`磁盘管理 (Harbor Disks)`（分区、挂载、SMART 健康、LUKS2 与 RAID）、`系统备份 (Harbor Backup)`（五库在线加密归档与校验）
 - **宿主机运维与网络**：`终端 (Harbor Terminal)`（本机/SSH 伪终端 + SFTP）、`资源监控 (Harbor Resources)`、`系统服务 (Harbor Services)`（systemd 单元与日志）、`软件包管理 (Harbor Apt)`、`Harbor FW`（iptables 防火墙 + 30 秒防失联自动回滚）、`网关管理 (Harbor Gateway)`（反向代理）、`网络端口 (Harbor Net)`（端口巡检与 `:83` 开发预览）、`系统日志`
 - [Harbor AI Runtime](apps/system/ai-runtime/README.md) 在后台处理 Codex、agy 和模型协议。首次配套安装后可独立升级，桌面内核继续运行。
+- [AI 配置](apps/system/ai-settings/web/README.md) 可检查引擎和认证状态，管理技能、MCP 服务及平台专用正文，预览并确认同步到 Codex 和 agy。首次升级至 1.2.0 前请核对[内核兼容性和安装顺序](docs/deployment.md#ai-配置-120-升级与回退)。
 - **AI 与自动化**：`AI 配置`（多供应商计费、能力路由与[可选离线分类](docs/offline-decision.md)、[线上决策授权](docs/online-decision.md)及[本地重排](docs/adr/0049-local-rerank.md)）、`AI 测试`（多模态演练、选路预览和合成样例）、`调用与用量`（路由记录、限额与桌面余量小组件）、`任务管理`（Cron 定时调度器）
 - **平台治理与安全**：`软件中心`、`用户管理`（账号、Sudo 提权与软件授权开关）、`密钥管理`（加密保管库与软件借用白名单）、`系统审计`（按月滚动审计库与导出）、`通知中心`、`通知配置`（Webhook / SMTP / Telegram 分级路由）
 - **桌面原生小工具**：`计算器`、`日历（含农历）`、`备忘列表（带定时提醒）`
