@@ -1,4 +1,12 @@
 <script setup lang="ts">
+import {
+  directNotice,
+  routeOf,
+  routeName,
+  selectRoute,
+  type EngineRoute,
+} from "../helpers/engineRoutes";
+import { tAgent } from "../agentLocale";
 import { agentFeedback } from "../agentFeedback";
 import { handleEnter } from "../helpers/keyboard";
 import AttachmentPicker from "./AttachmentPicker.vue";
@@ -8,7 +16,7 @@ import { RefreshCw, Send, Square, X } from "lucide-vue-next";
 import type { DesktopDevSession, DesktopDevEngineKind } from "@harbor/desktop-sdk";
 import type { SideChatState } from "../useSideChat";
 import { quoteSize, type QuoteApi, type DraftQuote } from "../helpers/messageQuotes";
-import { formatEngineLabel, formatSessionStatusMeta } from "../definitions/constants";
+import { formatSessionStatusMeta } from "../definitions/constants";
 import AgentMarkdown from "./AgentMarkdown.vue";
 import MessageQuoteModal from "./MessageQuoteModal.vue";
 
@@ -97,6 +105,9 @@ function add(item: DraftQuote) {
     quotes.value = [...quotes.value, item];
   picking.value = undefined;
 }
+function setRoute(event: Event) {
+  params.value = selectRoute((event.target as HTMLSelectElement).value as EngineRoute);
+}
 function select(event: Event) {
   props.state.select((event.target as HTMLSelectElement).value || null, params.value.engine);
 }
@@ -122,7 +133,7 @@ function submit(event: KeyboardEvent) {
       >
         <option value="">新建侧聊</option>
         <option v-for="item in other" :key="item.id" :value="item.id">
-          {{ formatEngineLabel(item.engine) }} · {{ item.title }}
+          {{ routeName(routeOf(item)) }} · {{ item.title }}
         </option>
       </select>
       <button
@@ -150,20 +161,15 @@ function submit(event: KeyboardEvent) {
     <div class="dw-side-controls">
       <select
         class="dw-compact-select"
-        v-model="params.engine"
+        :value="routeOf(params)"
         aria-label="侧聊引擎"
         :disabled="!!id || busy || !!quotes.length || !!attachments.length"
-        @change="params.model = ''"
+        @change="setRoute"
       >
         <option value="codex">Codex</option>
         <option value="agy">Antigravity</option>
-        <option
-          v-if="canCustom || params.engine === 'custom'"
-          value="custom"
-          :disabled="!canCustom"
-        >
-          自定义 AI
-        </option>
+        <option value="assistant" :disabled="!canCustom">{{ routeName("assistant") }}</option>
+        <option value="direct" :disabled="!canCustom">{{ routeName("direct") }}</option>
       </select>
       <select
         v-model="params.model"
@@ -178,7 +184,9 @@ function submit(event: KeyboardEvent) {
         "
       >
         <option value="" :disabled="params.engine === 'custom'">
-          {{ params.engine === "custom" ? "选择场景与模型" : "默认模型" }}
+          {{
+            params.engine === "custom" ? tAgent("选择 API 模型", "Choose API model") : "默认模型"
+          }}
         </option>
         <option v-for="item in discovery.catalog.value?.models" :key="item.id" :value="item.id">
           {{ item.name }}
@@ -187,8 +195,14 @@ function submit(event: KeyboardEvent) {
     </div>
     <p class="dw-artifact-hint">
       <template v-if="params.engine === 'custom'">
-        {{ discovery.selected.value?.name || "自定义 AI" }} ·
-        仅对话，可能计费。发送本轮内容、所选材料和近期对话正文。
+        {{ discovery.selected.value?.name || "API" }} ·
+        <template v-if="params.apiMode === 'direct'">{{ directNotice() }}</template>
+        <template v-else>{{
+          tAgent(
+            "编程指令与近期完整问答将发送给模型，可能计费。",
+            "Coding instructions and recent exchanges will be included. Charges may apply.",
+          )
+        }}</template>
         {{ discovery.catalog.value?.quotas[0]?.name }}
         {{ discovery.catalog.value?.warnings.join("、") }}
         <span v-if="state.lastCharge.value">上次调用 · {{ state.lastCharge.value }}</span>
@@ -207,7 +221,7 @@ function submit(event: KeyboardEvent) {
       </button>
       <article v-for="item in messages.slice(-shown)" :key="item.id">
         <strong
-          >{{ item.kind === "user" ? "你" : formatEngineLabel(params.engine) }} · #{{
+          >{{ item.kind === "user" ? "你" : routeName(routeOf(params)) }} · #{{
             item.startSequence
           }}</strong
         >
@@ -227,6 +241,7 @@ function submit(event: KeyboardEvent) {
     </div>
     <div class="dw-side-controls">
       <AttachmentPicker
+        v-if="params.apiMode !== 'direct'"
         ref="picker"
         :can-media="canMedia"
         :draft-text="prompt"
@@ -243,7 +258,7 @@ function submit(event: KeyboardEvent) {
         @change="attachments = $event"
       />
       <button
-        v-if="sessions.length"
+        v-if="params.apiMode !== 'direct' && sessions.length"
         type="button"
         class="button"
         :disabled="busy || loading || quotes.length >= 4"

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { KeyRound } from "lucide-vue-next";
+import { routeName, selectRoute, type EngineRoute } from "../helpers/engineRoutes";
 import { computed } from "vue";
 import {
   EFFORT_OPTIONS,
@@ -10,7 +11,6 @@ import {
 } from "../definitions/constants";
 import type {
   DesktopDevEffortLevel,
-  DesktopDevEngineKind,
   DesktopDevGitAuthMode,
   DesktopDevProject,
   DesktopDevSessionMode,
@@ -71,6 +71,18 @@ const gitSecretSelectOptions = computed(() => {
     missingCurrent: current && !hasCurrent ? current : null,
   };
 });
+
+function setEngine(event: Event) {
+  const next = selectRoute((event.target as HTMLSelectElement).value as EngineRoute);
+  emit("update:draft", {
+    ...props.draft,
+    defaultEngine: next.engine,
+    defaultApiMode: next.apiMode,
+    defaultModel: "",
+    defaultMode: next.mode,
+    defaultEffort: next.effort,
+  });
+}
 
 function updateField<K extends keyof ProjectFormDraft>(key: K, value: ProjectFormDraft[K]): void {
   emit("update:draft", {
@@ -135,16 +147,12 @@ function onGitAuthModeChange(event: Event): void {
         <span class="dw-field-label">默认引擎 <em>*</em></span>
         <select
           :disabled="busy"
-          :value="draft.defaultEngine"
+          :value="draft.defaultEngine === 'custom' ? draft.defaultApiMode : draft.defaultEngine"
           data-testid="project-engine-select"
-          @change="
-            updateField(
-              'defaultEngine',
-              ($event.target as HTMLSelectElement).value as DesktopDevEngineKind,
-            )
-          "
+          @change="setEngine"
         >
-          <option value="custom">HarborOS AI</option>
+          <option value="assistant">{{ routeName("assistant") }}</option>
+          <option value="direct">{{ routeName("direct") }}</option>
           <option v-for="eng in ENGINE_OPTIONS" :key="eng.value" :value="eng.value">
             {{ eng.label }}
           </option>
@@ -191,7 +199,7 @@ function onGitAuthModeChange(event: Event): void {
         </datalist>
       </label>
 
-      <label class="dw-field">
+      <label v-if="draft.defaultEngine !== 'custom'" class="dw-field">
         <span class="dw-field-label">默认推理强度</span>
         <select
           :disabled="busy"
@@ -210,7 +218,7 @@ function onGitAuthModeChange(event: Event): void {
         </select>
       </label>
 
-      <label class="dw-field">
+      <label v-if="draft.defaultEngine !== 'custom'" class="dw-field">
         <span class="dw-field-label">默认执行模式</span>
         <select
           :disabled="busy"

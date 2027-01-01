@@ -1,3 +1,4 @@
+export type ApiMode = "direct" | "assistant";
 import type {
   DesktopAppIntent,
   DesktopDevEffortLevel,
@@ -96,6 +97,7 @@ export interface ProjectFormDraft {
   name: string;
   rootPath: string;
   defaultEngine: DesktopDevEngineKind;
+  defaultApiMode?: ApiMode;
   defaultModel: string;
   defaultEffort: DesktopDevEffortLevel;
   defaultMode: DesktopDevSessionMode;
@@ -127,6 +129,7 @@ export interface WorkspaceFormErrors {
 }
 
 export interface ComposerParameters {
+  apiMode?: ApiMode;
   serviceTier?: string;
   projectKey?: boolean;
   workspaceTools?: boolean;

@@ -7,7 +7,8 @@ import { pinProject } from "../../agentBackendClient";
 import { agentFeedback } from "../agentFeedback";
 import { tAgent } from "../agentLocale";
 import { projectDirectoryColumns } from "../definitions/columns";
-import { formatEngineLabel, formatModeLabel } from "../definitions/constants";
+import { apiMode, routeName } from "../helpers/engineRoutes";
+import { formatModeLabel } from "../definitions/constants";
 import type { DesktopDevProject } from "../definitions/types";
 
 const props = defineProps<{
@@ -50,6 +51,8 @@ async function togglePin(row: DesktopDevProject) {
 }
 const keyword = ref("");
 const projects = shallowRef<DesktopDevProject[]>();
+const projectRoute = (row: DesktopDevProject) =>
+  row.defaultEngine === "custom" ? apiMode(row) : row.defaultEngine;
 const engine = ref("");
 watch([keyword, engine], () => {
   if (gridApi.isMounted) void gridApi.reload();
@@ -79,7 +82,7 @@ const [ProjectGrid, gridApi] = useVbenVxeGrid<DesktopDevProject>({
           const filter = keyword.value.toLowerCase().trim();
           const all = projects.value.filter(
             (row) =>
-              (!engine.value || engine.value === row.defaultEngine) &&
+              (!engine.value || engine.value === projectRoute(row)) &&
               [row.name, row.rootPath, row.defaultModel].some((value) =>
                 value?.toLowerCase().includes(filter),
               ),
@@ -148,8 +151,12 @@ function handleConfirm(): void {
       />
       <select v-model="engine" :aria-label="tAgent('按引擎筛选', 'Filter by engine')">
         <option value="">{{ tAgent("全部引擎", "All engines") }}</option>
-        <option v-for="key in ['codex', 'agy', 'custom'] as const" :key="key" :value="key">
-          {{ formatEngineLabel(key) }}
+        <option
+          v-for="key in ['codex', 'agy', 'assistant', 'direct'] as const"
+          :key="key"
+          :value="key"
+        >
+          {{ routeName(key) }}
         </option>
       </select>
       <button type="button" class="button" :disabled="busy" @click="reloadIfMounted">
@@ -187,7 +194,7 @@ function handleConfirm(): void {
         </template>
 
         <template #engine="{ row }">
-          <span class="dw-tag" data-tone="info">{{ formatEngineLabel(row.defaultEngine) }}</span>
+          <span class="dw-tag" data-tone="info">{{ routeName(projectRoute(row)) }}</span>
         </template>
 
         <template #strategy="{ row }">

@@ -2,6 +2,15 @@
   "version": 1,
   "dependencies": {
     "net11.0": {
+      "Harbor.AiRuntime.Management": {
+        "type": "Direct",
+        "requested": "[1.2.0, )",
+        "resolved": "1.2.0",
+        "contentHash": "oEZtG6CPOD1pKqZsKXCJAHEZW0TCDPxnPFW+cRYl8/kOBtt8CTJ06gqf5CGWH1e2jmsdURX0Q/ahIuQWCUIUiA==",
+        "dependencies": {
+          "Tomlyn": "2.11.6"
+        }
+      },
       "Harbor.AppSdk": {
         "type": "Direct",
         "requested": "[0.5.0, )",
@@ -73,6 +82,11 @@
         "dependencies": {
           "SQLitePCLRaw.core": "3.0.5"
         }
+      },
+      "Tomlyn": {
+        "type": "Transitive",
+        "resolved": "2.11.6",
+        "contentHash": "WWnd+AHvYU/aK5TbzeQHU6BW8NrdKI7woVUIVBFZoD2Ril+2lpDBCzj8K98Xo8FcAhYKiFfJBaCanA1lzTb0cA=="
       }
     },
     "net11.0/linux-x64": {

@@ -2,6 +2,7 @@ import {
   createDesktopClient,
   type DesktopAppBackendRequest,
   type DesktopDevSessionStreamEvent,
+  type DesktopDevSession,
   type DesktopDevHistoryPage,
 } from "@harbor/desktop-sdk";
 import { createRequestId } from "./dev-workbench/helpers/turnSubmission";
@@ -173,6 +174,23 @@ export function createAgentClient(client = createDesktopClient()): Client {
     request<T>(client, { path, method: "POST", body });
   const session = (id: string) => "/sessions/" + segment(id);
 
+  async function submit(path: string, input: unknown) {
+    const row = await post<DesktopDevSession & { turnKey?: string }>(path, input);
+    if (row?.engine === "custom" && row.status === "running" && row.turnKey) {
+      // The POST keeps the verified caller alive for every model and tool round.
+      // Session events carry progress and the terminal state even if the window changes sessions.
+      void request(client, {
+        method: "POST",
+        path: session(row.id) + "/run",
+        body: { turnKey: row.turnKey },
+        timeoutMs: 30 * 60_000,
+      }).catch(() => {
+        // Never replay a billable request. An unclaimed turn expires on the server.
+      });
+    }
+    return row;
+  }
+
   const workbench: Partial<Workbench> = {
     engines: (options) =>
       get("/engines", options?.refresh !== undefined ? { refresh: options.refresh } : undefined),
@@ -200,15 +218,15 @@ export function createAgentClient(client = createDesktopClient()): Client {
     deleteWorkspace: (id) =>
       request(client, { path: "/workspaces/" + segment(id), method: "DELETE" }),
     sessions: (workspaceId) => get("/sessions", { workspaceId }),
-    createSession: (workspaceId, input) => post("/sessions", { ...input, workspaceId }),
+    createSession: (workspaceId, input) => submit("/sessions", { ...input, workspaceId }),
     sessionDetail: (id) => get(session(id)),
     sessionEvents: (id, afterSeq = 0) => get(session(id) + "/events", { afterSeq }),
-    sendTurn: (id, body) => post(session(id) + "/turns", body),
+    sendTurn: (id, body) => submit(session(id) + "/turns", body),
     organizeSession: (id, body) => post(session(id) + "/organize", body),
     interruptSession: (id) => post(session(id) + "/interrupt"),
     turnQueue: (id, body) => post(session(id) + "/queue", body),
     dispatchQueuedTurn: (id, clientRequestId, queueRevision, expectedSequence) =>
-      post(session(id) + "/dispatch", { clientRequestId, queueRevision, expectedSequence }),
+      submit(session(id) + "/dispatch", { clientRequestId, queueRevision, expectedSequence }),
     onSessionStream(listener) {
       subscribers.add(listener);
       return () => {

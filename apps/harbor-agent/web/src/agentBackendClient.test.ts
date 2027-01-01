@@ -28,6 +28,36 @@ describe("package transport", () => {
     vi.clearAllMocks();
     vi.unstubAllGlobals();
   });
+  it("executes each accepted model turn in an authenticated POST without resending text", async () => {
+    const row = { status: "running", engine: "custom", id: "s", turnKey: "2" };
+    const response = { status: 200, bodyText: JSON.stringify(row) };
+    const input = {
+      engine: "custom",
+      apiMode: "direct",
+      model: "route",
+      initialPrompt: "  first ",
+    } as const;
+    api.request.mockResolvedValueOnce(response);
+    await client.devWorkbench.createSession("w", input);
+    api.request.mockResolvedValueOnce(response);
+    await client.devWorkbench.sendTurn("s", { prompt: "next" });
+    api.request.mockResolvedValueOnce(response);
+    await client.devWorkbench.dispatchQueuedTurn("s", "q", 1, 1);
+    expect(api.request.mock.calls[0]![0].body).toEqual({ ...input, workspaceId: "w" });
+    expect(api.request.mock.calls.map(([req]) => req.path)).toEqual([
+      "/sessions",
+      "/sessions/s/run",
+      "/sessions/s/turns",
+      "/sessions/s/run",
+      "/sessions/s/dispatch",
+      "/sessions/s/run",
+    ]);
+    for (const index of [1, 3, 5])
+      expect(api.request.mock.calls[index]![0]).toMatchObject({
+        method: "POST",
+        body: { turnKey: "2" },
+      });
+  });
   it("routes workspace, editor and repository calls through the package", async () => {
     await expect(client.permissions.can("dev.project", "read")).resolves.toBe(true);
     await client.devWorkbench.createSession("w", { engine: "custom", initialPrompt: "inspect" });

@@ -927,6 +927,7 @@ onBeforeUnmount(() => {
             :active-workspace-id="wb.activeWorkspaceId.value"
             :can-manage-project="wb.canManageProject.value"
             @refresh-engines="wb.refreshCli"
+            @manage-engines="wb.openAiSettings('engines')"
             @select-project="wb.selectProject"
             @create-project="wb.openCreateProject()"
             @edit-project="wb.openEditProject()"
@@ -1087,7 +1088,8 @@ onBeforeUnmount(() => {
               @interrupt="wb.interruptCurrentTurn"
               @approve="wb.submitApproval"
               @switch-engine-new-session="wb.startNewSessionDraft($event)"
-              @open-cli-settings="wb.openInAiSettingsCli($event)"
+              @open-cli-settings="wb.openAiSettings('cli', $event)"
+              @manage-ai="wb.openAiSettings($event)"
               @copy-code="wb.copyText($event, '代码片段')"
           /></AppPageTransition> </template
         ><template #side>
@@ -1108,6 +1110,7 @@ onBeforeUnmount(() => {
               wb.sources.value.reduce((total, item) => total + item.size, 0)
             "
             :allow-return="
+              wb.composerParams.value.apiMode !== 'direct' &&
               !wb.composerParams.value.projectKey &&
               !wb.sendingTurn.value &&
               !wb.sessionLoading.value &&

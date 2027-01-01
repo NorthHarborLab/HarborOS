@@ -123,6 +123,7 @@ internal sealed partial class Agent
                     var turn = input["turn"]?.AsObject() ?? throw new ArgumentException();
                     var key = turn.Need("clientRequestId");
                     turn.Need("prompt");
+                    ValidateTurn(session, turn);
                     Check(items.Count < 100 && !items.Any(i => i!.Str("clientRequestId") == key));
                     items.Add(turn.DeepClone());
                     break;
@@ -154,7 +155,7 @@ internal sealed partial class Agent
     });
 
     /// <summary>
-    /// 原子接收新轮次并在请求结束后继续运行
+    /// 原子接收新轮次, 原生会话先建立流, 模型轮次由窗口单独领取
     /// </summary>
     /// <param name="id">现有会话标识或空串</param>
     /// <param name="input">轮次参数</param>
@@ -166,13 +167,14 @@ internal sealed partial class Agent
         var workspace = await Resolve(isNew ? input.Need("workspaceId") : Get("session", id).Need("workspaceId"));
         var request = (isNew ? workspace.Id + "/new" : id) + "/" + input.Str("clientRequestId", NewId);
         var launch = false;
+        var prompt = "";
         if (isNew)
         {
             id = NewId;
         }
         var projectId = Workspace(workspace).Need("projectId");
         var project = db.Find(owner, "project", projectId);
-        var engine = isNew ? input.Str("engine", project?.Str("defaultEngine", "custom") ?? "custom") : Get("session", id).Need("engine");
+        var engine = isNew ? input.Str("engine", project?.Str("defaultEngine", "codex") ?? "codex") : Get("session", id).Need("engine");
         string? selectedTool = null;
         if (input["mcpTool"] is JsonObject selection)
         {
@@ -189,7 +191,9 @@ internal sealed partial class Agent
         {
             if (db.Find(owner, "receipt", request) is { } receipt)
             {
-                return Get("session", receipt.Need("id"));
+                var prior = Get("session", receipt.Need("id"));
+                Check(prior.Str("engine") == engine && prior.Str("apiMode") == input.Str("apiMode", dispatch ? prior.Str("apiMode") : ""));
+                return prior;
             }
             var session = isNew ? new JsonObject
             {
@@ -198,7 +202,8 @@ internal sealed partial class Agent
                 ["title"] = input.Str("title", "Harbor Agent"), ["createdAt"] = Now, ["updatedAt"] = Now,
                 ["status"] = "idle", ["mode"] = "plan",
                 ["model"] = engine == project?.Str("defaultEngine") ? project?["defaultModel"]?.DeepClone() : null,
-                ["effort"] = project?["defaultEffort"]?.DeepClone(),
+                ["apiMode"] = engine == "custom" ? input.Need("apiMode") : null,
+                ["effort"] = engine == "custom" ? null : project?["defaultEffort"]?.DeepClone(),
                 ["latestSequence"] = 0, ["lastSequence"] = 0, ["externalSessionId"] = null, ["pendingApproval"] = null,
                 ["organizationRevision"] = 0, ["organizationEdits"] = Strings("title", "favorite", "archived")
             } : Get("session", id);
@@ -220,19 +225,28 @@ internal sealed partial class Agent
             {
                 throw new NotSupportedException();
             }
-            if (session.Str("engine") is not ("codex" or "agy" or "custom"))
+            ValidateTurn(session, input);
+            if (engine == "custom")
             {
-                throw new NotSupportedException();
+                session["model"] = input.Str("model", session.Str("model"));
+                session["mode"] = input.Str("mode", "plan");
             }
-            foreach (var key in new[] { "model", "mode", "effort" })
+            else
             {
-                if (input.ContainsKey(key))
+                foreach (var key in new[] { "model", "mode", "effort" })
                 {
-                    session[key] = input[key]?.DeepClone();
+                    if (input.ContainsKey(key))
+                    {
+                        session[key] = input[key]?.DeepClone();
+                    }
                 }
             }
             db.Save(owner, "receipt", request, new JsonObject { ["id"] = id });
-            var prompt = input.Str("initialPrompt", input.Str("prompt")).Trim();
+            prompt = input.Str(isNew ? "initialPrompt" : "prompt");
+            if (session.Str("apiMode") != "direct")
+            {
+                prompt = prompt.Trim();
+            }
             if (isNew && prompt.Length == 0)
             {
                 return db.Save(owner, "session", id, session);
@@ -248,6 +262,10 @@ internal sealed partial class Agent
             session["turnKey"] = (session.Num("latestSequence") + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
             session["approvals"] = new JsonArray();
             var payload = new JsonObject { ["turnId"] = session.Str("turnKey"), ["mcpTool"] = selectedTool };
+            if (session.Str("apiMode") == "assistant")
+            {
+                payload["policyVersion"] = PolicyVersion;
+            }
             if (engine == "codex" && prompt == "/compact")
             {
                 Check(!string.IsNullOrWhiteSpace(session.Str("externalSessionId")));
@@ -259,55 +277,51 @@ internal sealed partial class Agent
         {
             var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(30));
             Running[id] = cancellation;
-            HarborSdkAiCliTurnStream? cliStream = null;
-            if (accepted.Str("engine") != "custom")
+            if (engine == "custom")
             {
-                var controlId = engine == "codex" ? NewId : null;
-                if (controlId is not null)
-                {
-                    Controls[(owner, id)] = controlId;
-                }
-                var turnRequest = new HarborSdkAiCliTurnRequest(
-                    Engine: accepted.Need("engine"),
-                    Prompt: (selectedTool is null ? "" : $"Use the configured MCP tool {selectedTool} for this request.\n") +
-                        input.Str("initialPrompt", input.Str("prompt")).Trim(),
-                    Model: accepted.Str("model") is { Length: > 0 } m ? m : null,
-                    Mode: accepted.Str("mode", "plan"),
-                    Effort: accepted.Str("effort") is { Length: > 0 } eff ? eff : null,
-                    ExternalSessionId: accepted.Str("externalSessionId") is { Length: > 0 } ext ? ext : null,
-                    ExecutionMode: "workspace",
-                    WorkspaceId: workspace.Id,
-                    Scene: "harbor-agent", ControlId: controlId);
-                try
-                {
-                    cliStream = await sdk.OpenAiCliTurnStreamAsync(turnRequest, cancellation.Token);
-                }
-                catch (Exception ex)
-                {
-                    Controls.TryRemove((owner, id), out _);
-                    Running.TryRemove(id, out _);
-                    cancellation.Dispose();
-                    return db.Atomic(() =>
-                    {
-                        var current = Get("session", id);
-                        current["status"] = "failed";
-                        current["lastError"] = ex.Message;
-                        return db.Append(current, "error", ex.Message);
-                    });
-                }
+                PrepareModel(new(accepted, workspace, prompt, input.Flag("workspaceTools"), cancellation));
+                return accepted;
             }
 
-            if (cliStream is not null)
+            HarborSdkAiCliTurnStream cliStream;
+            var controlId = engine == "codex" ? NewId : null;
+            if (controlId is not null)
             {
-                // 后台仅消费已建立的流, 不捕获即将释放的前台 HTTP 请求上下文
-                using (ExecutionContext.SuppressFlow())
-                {
-                    _ = Task.Run(() => ExecuteTurn(accepted, workspace, false, cancellation, cliStream));
-                }
+                Controls[(owner, id)] = controlId;
             }
-            else
+            var turnRequest = new HarborSdkAiCliTurnRequest(
+                Engine: accepted.Need("engine"),
+                Prompt: (selectedTool is null ? "" : $"Use the configured MCP tool {selectedTool} for this request.\n") +
+                    prompt,
+                Model: accepted.Str("model") is { Length: > 0 } m ? m : null,
+                Mode: accepted.Str("mode", "plan"),
+                Effort: accepted.Str("effort") is { Length: > 0 } eff ? eff : null,
+                ExternalSessionId: accepted.Str("externalSessionId") is { Length: > 0 } ext ? ext : null,
+                ExecutionMode: "workspace",
+                WorkspaceId: workspace.Id,
+                Scene: "harbor-agent", ControlId: controlId);
+            try
             {
-                _ = Task.Run(() => ExecuteTurn(accepted, workspace, input.Flag("workspaceTools"), cancellation));
+                cliStream = await sdk.OpenAiCliTurnStreamAsync(turnRequest, cancellation.Token);
+            }
+            catch (Exception ex)
+            {
+                Controls.TryRemove((owner, id), out _);
+                Running.TryRemove(id, out _);
+                cancellation.Dispose();
+                return db.Atomic(() =>
+                {
+                    var current = Get("session", id);
+                    current["status"] = "failed";
+                    current["lastError"] = ex.Message;
+                    return db.Append(current, "error", ex.Message);
+                });
+            }
+
+            // 后台仅消费已建立的流, 不捕获即将释放的前台 HTTP 请求上下文
+            using (ExecutionContext.SuppressFlow())
+            {
+                _ = Task.Run(() => ExecuteTurn(accepted, workspace, prompt, false, cancellation, cliStream));
             }
         }
         return accepted;

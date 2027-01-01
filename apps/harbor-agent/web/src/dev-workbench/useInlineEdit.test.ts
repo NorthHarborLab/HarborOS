@@ -177,6 +177,7 @@ describe("编辑器提议", () => {
     expect(editingModel(params, catalog, false)).toBeUndefined();
     expect(editingModel({ ...params, model: "" }, catalog, true)).toBeUndefined();
     const custom = editingModel(params, catalog, true)!;
+    expect(editingModel({ ...params, apiMode: "direct" }, catalog, true)).toBeUndefined();
     catalog.quotas.push({ name: "zero", remainingPercent: 0, resetsAt: null });
     expect(editingModel(params, catalog, true)).toBeUndefined();
     const f = setup();
@@ -184,6 +185,7 @@ describe("编辑器提议", () => {
     expect(input).toEqual({
       mode: "plan",
       engine: "custom",
+      apiMode: "assistant",
       model: "route",
       native: true,
       title: "AI 编辑选区",

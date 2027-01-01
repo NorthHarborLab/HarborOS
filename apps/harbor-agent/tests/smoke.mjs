@@ -24,6 +24,7 @@ const workspace = {
 };
 const workspaces = [workspace];
 const actions = [];
+const chats = [];
 const tasks = new Map();
 const expiredId = "6".repeat(32);
 let revokeAfterTree = false;
@@ -142,6 +143,8 @@ const server = createServer(async (req, res) => {
         ],
       });
     case "/ai/chat/stream": {
+      assert.equal(req.headers["x-harbor-trace-id"], "model-test");
+      chats.push(body);
       res.setHeader("content-type", "text/event-stream");
       const emit = (chunk) => res.write("data: " + JSON.stringify(chunk) + "\n\n");
       const last = body.messages.at(-1);
@@ -149,7 +152,7 @@ const server = createServer(async (req, res) => {
         emit({ delta: "waiting" });
         return;
       }
-      if (body.tools && last.role === "user") {
+      if (last.content === "unexpected tool" || (body.tools && last.role === "user")) {
         emit({ toolCalls: [{ id: "r", name: "read_file", argumentsJson: '{"path":"demo.md"}' }] });
       } else if (last.toolCallId === "r") {
         emit({
@@ -351,10 +354,20 @@ const server = createServer(async (req, res) => {
       throw Error(path);
   }
 });
-function call(path, body, status = 200, account = "1", trace = true) {
+const runs = [];
+async function call(path, body, status = 200, account = "1", trace = true) {
+  const row = await transport(path, body, status, account, trace);
+  if (body && (path === "/sessions" || path.endsWith("/turns") || path.endsWith("/dispatch")) &&
+      row.engine === "custom" && row.status === "running") {
+    runs.push(transport("/sessions/" + row.id + "/run", { turnKey: row.turnKey }));
+  }
+  return row;
+}
+function transport(path, body, status = 200, account = "1", trace = true) {
   return new Promise((ok, fail) => {
     const headers = account ? { "X-Harbor-Account-Id": account } : {};
     if ((path === "/photos/search" || path.startsWith("/receipts/")) && trace) headers["X-Harbor-Trace-Id"] = "photos-test";
+    if (path.endsWith("/run") && trace) headers["X-Harbor-Trace-Id"] = "model-test";
     if (path.startsWith("/checks/") && trace) headers["X-Harbor-Trace-Id"] = "check-test";
     if (path === "/tasks/workspace-check" && trace) headers["X-Harbor-Trace-Id"] = "workspace-check";
     if (path.startsWith("/libraries/")) headers["X-Harbor-Trace-Id"] = "library-test";
@@ -464,9 +477,22 @@ try {
   await call(search, invalid, 400);
   assert.equal((await call("/receipts/" + invalid.requestId)).reason, "invalid_request");
   assert.equal(actions.length, 8);
-  assert.equal((await call("/engines")).engines.length, 3);
-  assert.equal((await call("/engines?engine=custom")).models[0].id, "model");
-  assert.equal((await call("/projects", workspace)).id, "w");
+  const engines = (await call("/engines")).engines;
+  assert.deepEqual(engines.map((e) => e.runtime.id), ["codex", "agy", "api"]);
+  assert.ok(engines[0].runtime.features.includes("steer"));
+  assert.ok(engines[1].runtime.features.includes("availableCommands"));
+  const beforeCatalog = actions.length;
+  const models = await call("/engines?engine=custom");
+  assert.equal(models.models[0].id, "model");
+  assert.match(models.models[0].name, /test.*up/);
+  assert.equal(models.runtime.skills, null);
+  assert.equal(models.runtime.mcp, null);
+  assert.equal(models.runtime.protocol, "openai-compatible");
+  assert.deepEqual(actions.slice(beforeCatalog).filter((a) => a.startsWith("/ai/") || a.includes("secrets")), ["/ai/models"]);
+  await call("/projects", { ...workspace, defaultEngine: "custom" }, 400);
+  const createdProject = await call("/projects", { ...workspace, defaultEngine: "custom", defaultApiMode: "direct" });
+  assert.equal(createdProject.id, "w");
+  assert.equal((await call("/projects"))[0].defaultApiMode, "direct");
   assert.equal((await call("/projects"))[0].rootPath, cwd);
   assert.equal((await call("/workspaces?projectId=w"))[0].worktreePath, cwd);
   const ws = { workspaceId: "w" };
@@ -508,6 +534,7 @@ try {
   const [cp] = await post("/checkpoints/create", { paths: ["demo.md"], label: "before" });
   const input = {
     engine: "custom",
+    apiMode: "assistant",
     initialPrompt: "edit",
     clientRequestId: "create",
     model: "model",
@@ -566,7 +593,10 @@ try {
   await call("/reviews/thread", invited, 404, "3");
   await post("/reviews/thread", { reviewId: review.reviewId, action: "revoke", revision: 2 });
   await call("/reviews/thread", invited, 404, "2");
-  const turn = { clientRequestId: "next", prompt: "more" };
+  assert.equal(chats[0].systemPrompt, models.assistantPolicy.systemPrompt);
+  assert.match(chats[0].systemPrompt, /coding assistant/);
+  assert.deepEqual(chats[0].tools.map((t) => t.name), ["read_file", "list_files", "write_file"]);
+  const turn = { clientRequestId: "next", prompt: "more", apiMode: "assistant" };
   const queue = await call(path + "/queue", { action: "enqueue", revision: 0, turn });
   await call(path + "/queue", { action: "pause", revision: 0 }, 409);
   await call(path + "/dispatch", {
@@ -576,11 +606,77 @@ try {
   });
   await call(path + "/stream");
   assert.equal((await call(path + "/queue", { action: "snapshot" })).items.length, 0);
-  await call(path + "/turns", { prompt: "wait", mode: "plan" });
+  assert.deepEqual(chats.at(-1).messages.map((m) => [m.role, m.content]), [
+    ["user", "edit"], ["assistant", "hello world"], ["user", "more"],
+  ]);
+  assert.equal(chats.at(-1).tools ?? null, null);
+  await call(path + "/turns", { prompt: "wait", mode: "plan", apiMode: "assistant" });
   await delay(100);
   await call(path + "/interrupt", {});
   await call(path + "/stream");
   assert.equal((await call(path)).session.status, "interrupted");
+  await call(path + "/turns", { prompt: "resume", apiMode: "assistant" });
+  await call(path + "/stream");
+  assert.deepEqual(chats.at(-1).messages.map((m) => m.content),
+    ["edit", "hello world", "more", "hello world", "resume"]);
+  await call(path + "/turns", { prompt: "x".repeat(63999), apiMode: "assistant" });
+  await call(path + "/stream");
+  assert.equal(chats.at(-1).messages.length, 1);
+  await call(path + "/turns", { prompt: "wait", apiMode: "assistant" });
+  await delay(100);
+  await call(path + "/interrupt", {});
+  await call(path + "/stream");
+  const raw = { engine: "custom", model: "model", apiMode: "direct", native: true, mode: "plan" };
+  const firstText = "  only my message\n  ";
+  const directStart = actions.length;
+  const startCount = chats.length;
+  await call("/sessions", { ...ws, ...raw, apiMode: undefined, initialPrompt: "missing" }, 400);
+  await call("/sessions", { ...ws, ...raw, engine: "agy", initialPrompt: "bad" }, 400);
+  await call(path + "/turns", { ...raw, prompt: "change" }, 400);
+  const direct = await transport("/sessions", { ...ws, ...raw, initialPrompt: firstText });
+  const directPath = "/sessions/" + direct.id;
+  const launch = { turnKey: direct.turnKey };
+  await transport(directPath + "/run", launch, 401, "1", false);
+  await transport(directPath + "/run", launch, 404, "2");
+  await transport(directPath + "/run", {turnKey:"wrong"}, 409);
+  assert.equal(chats.length, startCount);
+  await Promise.all([call(directPath + "/run", launch), call(directPath + "/run", launch)]);
+  assert.equal(chats.length, startCount + 1);
+  await call(directPath + "/stream");
+  const snapshot = await call(directPath);
+  assert.equal(snapshot.session.apiMode, "direct");
+  assert.equal(snapshot.events[0].content, firstText);
+  const checkDirect = (text) => {
+    const body = chats.at(-1);
+    assert.equal(body.modelLogicalName, "model");
+    assert.ok(!body.systemPrompt && !body.prompt && !body.tools);
+    assert.deepEqual(body.messages.map((m) => [m.role, m.content]), [["user", text]]);
+  };
+  checkDirect(firstText);
+  for (const invalid of [{ workspaceTools: true }, { mode: "accept-edits" }, { systemPrompt: "inject" },
+    { apiMode: "assistant" }, { apiMode: undefined }, { model: null }, { model: "other" }, { segment: "hidden" }, { effort: "high" }]) {
+    await call(directPath + "/turns", { ...raw, prompt: "bad", ...invalid }, 400);
+  }
+  const queued = { apiMode: "direct", prompt: "  /compact\n", clientRequestId: "direct-queue" };
+  await call(directPath + "/queue", { action: "enqueue", revision: 0, turn: { ...queued, workspaceTools: true } }, 400);
+  const directQueue = await call(directPath + "/queue", { action: "enqueue", revision: 0, turn: queued });
+  await call(directPath + "/dispatch", {
+    clientRequestId: queued.clientRequestId,
+    queueRevision: directQueue.revision,
+    expectedSequence: snapshot.latestSequence,
+  });
+  await call(directPath + "/stream");
+  checkDirect(queued.prompt);
+  await call(directPath + "/turns", { apiMode: "direct", prompt: "unexpected tool" });
+  await call(directPath + "/stream");
+  assert.equal((await call(directPath)).session.status, "failed");
+  await Promise.all(runs);
+  const abandoned = await transport("/sessions", { ...ws, ...raw, initialPrompt: "abandoned" });
+  await call("/sessions/" + abandoned.id + "/interrupt", {});
+  const abortedModel = await call("/sessions/" + abandoned.id + "/run", { turnKey: abandoned.turnKey });
+  assert.equal(abortedModel.status, "interrupted");
+  assert.equal(chats.length, startCount + 3);
+  assert.ok(!actions.slice(directStart).some((a) => a.includes("cli") || a.includes("read-file")));
   for (const engine of ["agy", "codex"]) {
     const cli = await post("/sessions", { engine, initialPrompt: "hello" });
     assert.match(await call("/sessions/" + cli.id + "/stream"), new RegExp(`cli:${engine}:${engine}-ext-1`));
@@ -681,6 +777,7 @@ try {
   await stop();
   await start();
   assert.deepEqual(await call(restartPath), recovered);
+  assert.equal((await call(directPath)).session.apiMode, "direct");
   assert.deepEqual(await call(target), receipt);
   assert.deepEqual(await call(search, query), reference);
   assert.equal(actions.filter((x) => x === "/tickets/issue").length, ticketCount);
@@ -773,7 +870,7 @@ try {
   assert.doesNotMatch(JSON.stringify(changedTask), /cli:codex|unplanned.md/);
   assert.equal(readOnlyRequests, 3);
   console.log(
-    "Native UDS smoke passed: Photos search, libraries, projects, models, Git, files, checkpoints, lock, reviews, stream, queue, interrupt, CLI, PTY, preview, dispatch, reporting and restart",
+    "Native UDS smoke passed: Photos search, libraries, projects, direct and assistant model turns, Git, files, checkpoints, lock, reviews, stream, queue, interrupt, CLI, PTY, preview, dispatch, reporting and restart",
   );
 } finally {
   await stop();

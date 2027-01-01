@@ -6,11 +6,13 @@ import {
   Layers,
   Pencil,
   Plus,
+  Settings2,
   RefreshCw,
   Trash2,
   XCircle,
 } from "lucide-vue-next";
 import { computed } from "vue";
+import { apiMode, routeName } from "../helpers/engineRoutes";
 import { tAgent } from "../agentLocale";
 
 import type {
@@ -31,6 +33,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   "refresh-engines": [];
+  "manage-engines": [];
   "select-project": [projectId: string | null];
   "create-project": [];
   "edit-project": [];
@@ -43,7 +46,7 @@ const emit = defineEmits<{
 const normalizedEngines = computed(() =>
   props.engines.map((engine) => ({
     ...engine,
-    shortLabel: engine.engine === "custom" ? "OS AI" : engine.engine,
+    shortLabel: engine.engine === "custom" ? "API" : engine.engine,
   })),
 );
 
@@ -56,7 +59,7 @@ function onProjectSelectChange(event: Event): void {
 <template>
   <aside class="dw-left-pane" aria-label="项目和工作区">
     <!-- 顶部引擎探测状态徽标 -->
-    <section class="dw-engine-strip" aria-label="本机 CLI 引擎探测状态">
+    <section class="dw-engine-strip" :aria-label="tAgent('引擎状态', 'Engine status')">
       <div
         v-for="item in normalizedEngines"
         :key="item.engine"
@@ -71,10 +74,21 @@ function onProjectSelectChange(event: Event): void {
           {{
             item.available
               ? item.version || tAgent("已就绪", "Ready")
-              : tAgent("未安装", "Not installed")
+              : item.engine === "custom"
+                ? tAgent("未配置", "Unconfigured")
+                : tAgent("不可用", "Unavailable")
           }}
         </span>
       </div>
+      <button
+        type="button"
+        class="dw-icon-action"
+        data-testid="manage-engines-btn"
+        :aria-label="tAgent('打开 AI 引擎管理', 'Manage AI engines')"
+        @click="emit('manage-engines')"
+      >
+        <Settings2 :size="14" />
+      </button>
       <button
         type="button"
         class="dw-icon-action"
@@ -139,7 +153,9 @@ function onProjectSelectChange(event: Event): void {
           @change="onProjectSelectChange"
         >
           <option v-for="proj in projects" :key="proj.id" :value="proj.id">
-            {{ proj.name }} ({{ proj.defaultEngine }})
+            {{ proj.name }} ({{
+              routeName(proj.defaultEngine === "custom" ? apiMode(proj) : proj.defaultEngine)
+            }})
           </option>
         </select>
         <p v-if="activeProject" class="dw-project-path dw-mono">

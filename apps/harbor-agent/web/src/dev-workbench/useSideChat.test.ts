@@ -118,6 +118,7 @@ describe("侧聊与引用", () => {
     api.discoverEngine.mockResolvedValue(catalog);
     api.createSession.mockRejectedValueOnce(new Error("服务不可用"));
     state.select(null, "custom");
+    state.params.value.apiMode = "assistant";
     state.prompt.value = "只聊天";
     expect(state.canSend.value).toBe(false);
     customAllowed.value = true;
@@ -129,6 +130,7 @@ describe("侧聊与引用", () => {
       model: "model",
       engine: "custom",
       initialPrompt: "只聊天",
+      apiMode: "assistant",
       mode: "plan",
       native: true,
       clientRequestId: expect.any(String),
@@ -136,6 +138,33 @@ describe("侧聊与引用", () => {
     customAllowed.value = false;
     expect(state.canSend.value).toBe(false);
     expect(state.discovery.catalog.value).toBeUndefined();
+    scope.stop();
+  });
+  it("直连侧聊保留原文并拒绝引用或隐式指令", async () => {
+    const { state, scope, api, customAllowed } = await setup();
+    const catalog = createCatalog("custom");
+    catalog.models[0]!.efforts = [];
+    api.discoverEngine.mockResolvedValue(catalog);
+    api.createSession.mockRejectedValueOnce(new Error("offline"));
+    customAllowed.value = true;
+    state.select(null, "custom");
+    state.params.value.apiMode = "direct";
+    state.params.value.model = "model";
+    state.prompt.value = "  /compact\n";
+    await nextTick();
+    state.quotes.value = [{ ...quote, destination: "custom" }];
+    expect(state.canSend.value).toBe(false);
+    state.quotes.value = [];
+    await state.send();
+    expect(api.createSession).toHaveBeenCalledWith("ws", {
+      model: "model",
+      engine: "custom",
+      apiMode: "direct",
+      mode: "plan",
+      native: true,
+      initialPrompt: "  /compact\n",
+      clientRequestId: expect.any(String),
+    });
     scope.stop();
   });
   it("将 textarea 选区还原到 UTF16 原文坐标，跳过畸形历史数据", () => {

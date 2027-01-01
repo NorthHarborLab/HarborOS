@@ -43,7 +43,9 @@ export function segmentRequest(
     sourceEngine: item.sourceEngine,
     engine: item.destination,
     model: item.target.model,
-    ...(item.destination === "custom" ? {} : { effort: item.target.effort }),
+    ...(item.destination === "custom"
+      ? { apiMode: "assistant" as const }
+      : { effort: item.target.effort }),
     prompt: item.prompt.trim(),
     reference: item.reference,
     expectedSequence: latest,
@@ -123,6 +125,7 @@ export function useHandoff(source: () => HandoffSource | undefined) {
       return;
     return {
       engine: engine.value,
+      ...(engine.value === "custom" ? { apiMode: "assistant" as const } : {}),
       model: chosen.id,
       mode: "plan",
       effort: chosen.defaultEffort ?? chosen.efforts[0] ?? "medium",

@@ -9,7 +9,7 @@
 | `Harbor.Sqlite` | [SQLite 访问层](../kernel/Harbor.Sqlite/) | 内核与带私库的独立后端 | 当前基线 `0.3.0`，唯一允许实例化 `SqliteConnection` / `SqliteCommand` 的写门控制品 |
 | `Harbor.Vector` | [向量计算](../sdk/Harbor.Vector/) | 相册等本机计算后端 | 当前基线 `0.2.0`，只提供定长小端 Float32 计算，持久化归应用 |
 | `Harbor.Inference` | [推理进程池](../sdk/Harbor.Inference/) | 相册与本机 CPU 推理后端 | 当前基线 `0.2.0`，按账号与用途隔离进程树并强制物理内存硬上限 |
-| `Harbor.AiRuntime.Management` | [引擎与本机同步](../apps/system/ai-runtime/management/) | AI 配置后端 | 当前基线 `1.2.0`，以 NuGet 锁定，适用范围见 [AI 服务兼容性](#ai-服务兼容性) |
+| `Harbor.AiRuntime.Management` | [引擎与本机同步](../apps/system/ai-runtime/management/) | AI 配置与 Agent 后端 | 当前基线 `1.2.0`，以 NuGet 锁定，适用范围见 [AI 服务兼容性](#ai-服务兼容性) |
 | 应用清单 | [HarborPackageManifest](../sdk/Harbor.AppSdk/HarborPackageManifest.cs) | Packager、内核、应用 | `manifest.json`（`schemaVersion: 1`，Schema 见 `docs/schemas/manifest.schema.json`）与应用 `version` |
 | UDS、HTTP、事件与工具 | [后端客户端](../sdk/Harbor.AppSdk/HarborKernelSdkClient.cs)、[桌面协议](../web/packages/contracts/) | 内核、Shell、应用 | 对外路径、字段、权限、错误码和行为的兼容性测试 |
 
@@ -480,7 +480,7 @@ public static class Program
 
 ## AI 服务兼容性
 
-[Runtime 管理库](../apps/system/ai-runtime/management/Harbor.AiRuntime.Management.csproj) 独立导出为 `Harbor.AiRuntime.Management 1.2.0`。在完整仓库完成根还原、构建后执行 `bash scripts/sdk/export-sdk-artifacts.sh --nuget-only`，再锁定还原 AI 配置后端。管理库使用与 CLI 相同的目标、所有权和预览算法。更新库需递增制品版本、消费方引用与锁文件，不覆盖旧包。桌面适配器使用 [ADR 0057](adr/0057-ai-settings-management.md) 所述的应用私有路由。调用 AI 的其他应用不依赖该制品。
+[Runtime 管理库](../apps/system/ai-runtime/management/Harbor.AiRuntime.Management.csproj) 独立导出为 `Harbor.AiRuntime.Management 1.2.0`。在完整仓库完成根还原、构建后执行 `bash scripts/sdk/export-sdk-artifacts.sh --nuget-only`，再锁定还原 AI 配置和 Harbor Agent 后端。管理库使用与 CLI 相同的目标、所有权和预览算法。更新库需递增制品版本、消费方引用与锁文件，不覆盖旧包。桌面适配器使用 [ADR 0057](adr/0057-ai-settings-management.md) 所述的应用私有路由。仅调用模型且不使用能力目录的应用无需依赖此制品。
 
 仅调用 AI 的应用继续使用既有内核 SDK 路由和身份票据，无需新增能力或直连运行时。普通对话、流式输出、CLI 轮次和控制请求保持原有数据契约。宿主需随首次内核升级预置 [Harbor AI Runtime](../apps/system/ai-runtime/README.md)。服务断线时已派发的调用可能进入待核对状态，调用方应检查原调用回执，避免重复计费。
 
@@ -492,6 +492,15 @@ AI 配置 1.2.0 通过 `client.appBackend.request` 调用[本应用后端](../ap
 | `POST /management/save` | 提交 `version` 和完整 `profile`，返回新快照。旧版本返回 409，刷新后重新核对改动。 |
 | `POST /management/plan` | 提交当前 `version`，返回变更列表、托管项及 `reviewId`。同账号的新预览会使旧预览失效。 |
 | `POST /management/apply` | 提交 `version` 和 `reviewId`。五分钟内限用一次，执行前重新检查目标文件。超时或断连后重新预览，避免重放写入。 |
+
+## Harbor Agent 模型轮次
+
+[Agent 1.8.0](../apps/harbor-agent/README.md#选择会话引擎) 使用 Runtime 管理库读取能力，不读取用户目录。以下字段和路由由应用自身定义，见 [ADR 0058](adr/0058-agent-api-modes.md)。
+
+- 项目选择逻辑模型时使用 `defaultEngine=custom` 和 `defaultApiMode`。模型会话的 `apiMode` 必须是 `direct` 或 `assistant`。创建、续发和入队都要显式传入该策略，后端派发时按已保存的会话复核，拒绝切换策略和跨引擎参数。
+- 创建会话、续发或派发队首后，窗口取得运行中模型会话的 `id` 和 `turnKey`。窗口立即通过应用代理发起 `POST /sessions/{id}/run`，请求体仅需 `turnKey`。该请求保持前台账号有效，直到完成本轮模型调用、工具执行及上报。事件仍走会话流。
+- 核验在途身份和会话归属后按账号、会话和轮次原子领取。重复领取相同轮次只返回状态。未领取 30 秒后标记为中断，执行最长 30 分钟。停止操作或执行请求断开会取消本轮。传输异常时读取已有事件，不自动重发。中断不会撤销已发生的费用或文件变更。
+- 直连只构造 `Messages=[{role:"user",content:原文}]`，保留模型路由和系统预算。编程助手通过 `GET /engines?engine=custom` 返回 `assistantPolicy` 供核对。CLI 会话由各自原生协议管理，无需领取模型轮次。
 
 ## Codex 工作区交互
 

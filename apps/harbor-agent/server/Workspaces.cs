@@ -108,6 +108,7 @@ internal sealed partial class Agent
     public async Task<JsonObject> Register(JsonObject input, string? id = null)
     {
         if (input.Need("name").Trim().Length > 120 || input.Str("defaultEngine", "codex") is not ("codex" or "custom" or "agy") ||
+            input.Str("defaultEngine") == "custom" && input.Str("defaultApiMode") is not ("direct" or "assistant") ||
             input.Str("defaultMode", "plan") is not ("plan" or "accept-edits" or "default" or "auto" or "sandbox"))
         {
             throw new ArgumentException();
@@ -134,6 +135,10 @@ internal sealed partial class Agent
                 {
                     project[key] = input[key]?.DeepClone();
                 }
+            }
+            if (input.ContainsKey("defaultEngine"))
+            {
+                project["defaultApiMode"] = input.Str("defaultEngine") == "custom" ? input.Need("defaultApiMode") : null;
             }
             project["version"] = project.Num("version") + 1;
             return db.Save(owner, "project", w.Id, project);
@@ -182,7 +187,7 @@ internal sealed partial class Agent
     }
 
     /// <summary>
-    /// 列出系统逻辑模型和本机 CLI 引擎探测结果或发现指定引擎完整目录
+    /// 按 Runtime 定义列出平台, 单引擎查询只读取选定目录和实际协议
     /// </summary>
     /// <param name="workspaceId">可选的工作区标识用于发现工作区级技能</param>
     /// <param name="engine">可选的目标引擎</param>
@@ -190,8 +195,99 @@ internal sealed partial class Agent
     /// <returns>总览或模型目录</returns>
     public async Task<JsonObject> Engines(string workspaceId, string engine, bool refresh = false)
     {
-        IReadOnlyList<HarborSdkAiCliEngineInfo> cli;
+        var platforms = Harbor.AiRuntime.LocalProfile.Engines().OfType<JsonObject>()
+            .ToDictionary(item => item.Need("id"), StringComparer.Ordinal);
+        if (engine is "agy" or "codex")
+        {
+            var rootPath = string.IsNullOrWhiteSpace(workspaceId) ? null : (await Resolve(workspaceId)).RootPath;
+            var discovered = await sdk.DiscoverAiCliEngineAsync(new(engine, rootPath, refresh), ct);
+            return new JsonObject
+            {
+                ["engine"] = discovered.Engine,
+                ["runtime"] = platforms[engine].DeepClone(),
+                ["protocol"] = discovered.Protocol,
+                ["accountType"] = discovered.AccountType,
+                ["loginRequired"] = discovered.LoginRequired,
+                ["modes"] = Strings(discovered.Modes.ToArray()),
+                ["commands"] = new JsonArray(discovered.Commands.Select(cmd => (JsonNode)new JsonObject
+                {
+                    ["name"] = cmd.Name,
+                    ["description"] = cmd.Description,
+                    ["inputHint"] = cmd.InputHint,
+                    ["scope"] = cmd.Scope,
+                }).ToArray()),
+                ["quotas"] = new JsonArray(discovered.Quotas.Select(q => (JsonNode)new JsonObject
+                {
+                    ["label"] = q.Label,
+                    ["remainingPercent"] = q.RemainingPercent,
+                    ["resetsAt"] = q.ResetsAt,
+                }).ToArray()),
+                ["warnings"] = Strings(discovered.Warnings.ToArray()),
+                ["capturedAt"] = discovered.CapturedAt,
+                ["models"] = new JsonArray(discovered.Models.Select(m => (JsonNode)new JsonObject
+                {
+                    ["id"] = m.Id,
+                    ["name"] = m.DisplayName,
+                    ["isDefault"] = m.IsDefault,
+                    ["efforts"] = Strings(m.Efforts.ToArray()),
+                    ["defaultEffort"] = m.DefaultEffort,
+                    ["inputs"] = Strings(m.InputModalities.ToArray()),
+                    ["serviceTiers"] = Strings(m.ServiceTiers.ToArray()),
+                    ["workspaceTools"] = false,
+                }).ToArray()),
+            };
+        }
+        if (engine is not ("" or "custom"))
+        {
+            throw new ArgumentException();
+        }
         IReadOnlyList<HarborSdkAiModelInfo> models;
+        try
+        {
+            models = (await sdk.ListAiModelsAsync(ct)).Items;
+        }
+        catch (HarborSdkException ex) when (engine == "" && ex.StatusCode is 403 or 404 or 503)
+        {
+            models = [];
+        }
+
+        var api = platforms["api"];
+        var features = api["features"]!.AsArray().Select(item => item!.ToString()).ToHashSet();
+        var canChat = features.Contains("stream") && features.Contains("explicitMessages");
+        var canUseTools = features.Contains("tools");
+        var modes = canUseTools ? Strings("plan", "accept-edits") : Strings("plan");
+        if (engine == "custom")
+        {
+            Check(canChat);
+            return new JsonObject
+            {
+                ["engine"] = engine,
+                ["protocol"] = api.Need("protocol"),
+                ["runtime"] = api.DeepClone(),
+                ["assistantPolicy"] = new JsonObject
+                {
+                    ["version"] = PolicyVersion, ["systemPrompt"] = CodingPrompt,
+                    ["contextChars"] = ContextChars, ["historyTurns"] = HistoryTurns,
+                },
+                ["modes"] = modes,
+                ["commands"] = new JsonArray(),
+                ["quotas"] = new JsonArray(),
+                ["warnings"] = models.Count > 0 ? new JsonArray() : Strings("engine_unavailable"),
+                ["capturedAt"] = Now,
+                ["models"] = new JsonArray(models.Select(model => (JsonNode)new JsonObject
+                {
+                    ["id"] = model.LogicalName,
+                    ["name"] = $"{model.LogicalName} · {model.ProviderName} / {model.UpstreamModel}",
+                    ["isDefault"] = model.IsDefault,
+                    ["efforts"] = new JsonArray(),
+                    ["inputs"] = Strings("text"),
+                    ["serviceTiers"] = new JsonArray(),
+                    ["workspaceTools"] = canUseTools,
+                }).ToArray()),
+            };
+        }
+
+        IReadOnlyList<HarborSdkAiCliEngineInfo> cli;
         IReadOnlyList<HarborSdkSecretMetadata> secrets;
         try
         {
@@ -203,127 +299,37 @@ internal sealed partial class Agent
         }
         try
         {
-            models = (await sdk.ListAiModelsAsync(ct)).Items;
-        }
-        catch (HarborSdkException ex) when (ex.StatusCode is 403 or 404 or 503)
-        {
-            models = [];
-        }
-        try
-        {
             secrets = (await sdk.ListSecretsAsync(ct)).Items;
         }
         catch (HarborSdkException)
         {
             secrets = [];
         }
-
-        if (engine is "agy" or "codex")
-        {
-            string? rootPath = null;
-            if (!string.IsNullOrWhiteSpace(workspaceId))
-            {
-                try
-                {
-                    rootPath = (await Resolve(workspaceId)).RootPath;
-                }
-                catch (KeyNotFoundException)
-                {
-                }
-            }
-
-            try
-            {
-                var discovered = await sdk.DiscoverAiCliEngineAsync(new(engine, rootPath, refresh), ct);
-                return new JsonObject
-                {
-                    ["engine"] = discovered.Engine,
-                    ["protocol"] = discovered.Protocol,
-                    ["accountType"] = discovered.AccountType,
-                    ["loginRequired"] = discovered.LoginRequired,
-                    ["modes"] = Strings(discovered.Modes.ToArray()),
-                    ["commands"] = new JsonArray(discovered.Commands.Select(cmd => (JsonNode)new JsonObject
-                    {
-                        ["name"] = cmd.Name,
-                        ["description"] = cmd.Description,
-                        ["inputHint"] = cmd.InputHint,
-                        ["scope"] = cmd.Scope,
-                    }).ToArray()),
-                    ["quotas"] = new JsonArray(discovered.Quotas.Select(q => (JsonNode)new JsonObject
-                    {
-                        ["label"] = q.Label,
-                        ["remainingPercent"] = q.RemainingPercent,
-                        ["resetsAt"] = q.ResetsAt,
-                    }).ToArray()),
-                    ["warnings"] = Strings(discovered.Warnings.ToArray()),
-                    ["capturedAt"] = discovered.CapturedAt,
-                    ["models"] = new JsonArray(discovered.Models.Select(m => (JsonNode)new JsonObject
-                    {
-                        ["id"] = m.Id,
-                        ["name"] = m.DisplayName,
-                        ["isDefault"] = m.IsDefault,
-                        ["efforts"] = Strings(m.Efforts.ToArray()),
-                        ["defaultEffort"] = m.DefaultEffort,
-                        ["inputs"] = Strings(m.InputModalities.ToArray()),
-                        ["serviceTiers"] = Strings(m.ServiceTiers.ToArray()),
-                        ["workspaceTools"] = false,
-                    }).ToArray()),
-                };
-            }
-            catch (HarborSdkException ex) when (ex.StatusCode is 403 or 404 or 502 or 503)
-            {
-                // 降级返回基础引擎元数据
-            }
-        }
-
         var catalog = new JsonArray();
-        foreach (var name in new[] { "codex", "agy", "custom" })
+        foreach (var (name, platform) in platforms)
         {
-            var info = cli.FirstOrDefault(e => e.Engine == name);
-            var custom = name == "custom";
-            var available = custom ? models.Count > 0 : info?.Available == true;
-            var names = custom ? models.Select(m => m.LogicalName).ToArray() : new[] { "default" };
-            var modes = info?.SupportedModes is { Count: > 0 } mList
-                ? Strings(mList.ToArray())
-                : custom ? Strings("plan", "accept-edits") : Strings("plan");
-            var efforts = info?.SupportedEfforts is { Count: > 0 } eList
-                ? Strings(eList.ToArray())
-                : new JsonArray();
-            if (name == engine)
+            if (name == "api")
             {
-                return new JsonObject
+                catalog.Add((JsonNode)new JsonObject
                 {
-                    ["engine"] = name,
-                    ["protocol"] = custom ? "harbor-ai" : name == "agy" ? "acp" : "app-server",
-                    ["accountType"] = null,
-                    ["modes"] = modes,
-                    ["commands"] = new JsonArray(),
-                    ["quotas"] = new JsonArray(),
-                    ["warnings"] = available ? new JsonArray() : Strings("engine_unavailable"),
-                    ["capturedAt"] = Now,
-                    ["models"] = new JsonArray(names.Select(n => (JsonNode)new JsonObject
-                    {
-                        ["id"] = n,
-                        ["name"] = custom ? n : "CLI default",
-                        ["isDefault"] = !custom || models.Any(m => m.LogicalName == n && m.IsDefault),
-                        ["efforts"] = efforts.DeepClone(),
-                        ["defaultEffort"] = name == "codex" ? "medium" : name == "agy" ? "medium" : null,
-                        ["inputs"] = Strings("text"),
-                        ["serviceTiers"] = new JsonArray(),
-                        ["workspaceTools"] = custom,
-                    }).ToArray()),
-                };
+                    ["engine"] = "custom", ["displayName"] = "Harbor API",
+                    ["runtime"] = platform.DeepClone(), ["available"] = canChat && models.Count > 0,
+                    ["supportedModes"] = modes, ["supportedEfforts"] = new JsonArray(),
+                    ["models"] = Strings(models.Select(model => model.LogicalName)),
+                });
+                continue;
             }
+            var info = cli.FirstOrDefault(item => item.Engine == name);
             catalog.Add((JsonNode)new JsonObject
             {
-                ["engine"] = name,
-                ["available"] = available,
-                ["displayName"] = custom ? "HarborOS AI" : info?.DisplayName ?? name,
+                ["engine"] = name, ["runtime"] = platform.DeepClone(),
+                ["available"] = info?.Available == true,
+                ["displayName"] = info?.DisplayName ?? name,
                 ["version"] = info?.Version,
                 ["executablePath"] = info?.ExecutablePath,
-                ["supportedModes"] = modes,
-                ["supportedEfforts"] = efforts,
-                ["models"] = Strings(names),
+                ["supportedModes"] = Strings(info?.SupportedModes ?? []),
+                ["supportedEfforts"] = Strings(info?.SupportedEfforts ?? []),
+                ["models"] = Strings("default"),
             });
         }
         return new JsonObject

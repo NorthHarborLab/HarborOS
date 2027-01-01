@@ -1,0 +1,222 @@
+using System.Collections.Concurrent;
+
+namespace Harbor.Agent.Server;
+
+/// <summary>
+/// 分离当前消息直连和有界编程上下文, 保持模型凭据在系统网关内
+/// </summary>
+internal sealed partial class Agent
+{
+    /// <summary>
+    /// 暂存提交时已校验的模型入参, 不持有原请求或调用身份
+    /// </summary>
+    /// <param name="Session">轮次快照</param>
+    /// <param name="Workspace">系统工作区</param>
+    /// <param name="Prompt">本轮原文</param>
+    /// <param name="Tools">本轮工作区工具授权</param>
+    /// <param name="Source">等待执行和运行期间共用的取消源</param>
+    private sealed record ModelTurn(JsonObject Session, HarborSdkSharedWorkspace Workspace, string Prompt, bool Tools, CancellationTokenSource Source);
+
+    /// <summary>
+    /// 按账号, 会话和轮次隔离待执行的请求, 原子领取防止重复计费
+    /// </summary>
+    private static readonly ConcurrentDictionary<(string Owner, string Id, string Turn), ModelTurn> PendingModels = new();
+
+    /// <summary>
+    /// 提交后等待窗口开启前台执行请求, 关闭窗口或未领取不会自动调用模型
+    /// </summary>
+    /// <param name="turn">已接收的模型轮次</param>
+    private void PrepareModel(ModelTurn turn)
+    {
+        var id = turn.Session.Need("id");
+        var key = (Owner: owner, Id: id, Turn: turn.Session.Need("turnKey"));
+        Check(PendingModels.TryAdd(key, turn));
+        var store = db;
+        turn.Source.CancelAfter(TimeSpan.FromSeconds(30));
+        turn.Source.Token.UnsafeRegister(state =>
+        {
+            if (!PendingModels.TryRemove(key, out var pending))
+            {
+                return;
+            }
+            Running.TryRemove(id, out _);
+            store.Atomic(() =>
+            {
+                var current = store.Find(key.Owner, "session", id) ?? throw new KeyNotFoundException();
+                current["status"] = "interrupted";
+                return store.Append(current, "status", "interrupted");
+            });
+            pending.Source.Dispose();
+        }, null);
+    }
+
+    /// <summary>
+    /// 在有效前台请求中完成模型推理及后续工具轮次, 由内核逐次核验账号和预算
+    /// </summary>
+    /// <param name="id">会话标识</param>
+    /// <param name="turnKey">本轮用户事件序号</param>
+    /// <returns>本轮的执行状态</returns>
+    public async Task<JsonObject> RunModel(string id, string turnKey)
+    {
+        var session = Get("session", id);
+        Check(session.Str("engine") == "custom" && session.Str("turnKey") == turnKey);
+        if (PendingModels.TryRemove((owner, id, turnKey), out var turn))
+        {
+            turn.Source.CancelAfter(TimeSpan.FromMinutes(30));
+            using (ct.Register(() =>
+            {
+                lock (turn.Source)
+                {
+                    if (Running.TryGetValue(id, out var active) && active == turn.Source)
+                    {
+                        active.Cancel();
+                    }
+                }
+            }))
+            {
+                await ExecuteTurn(turn.Session, turn.Workspace, turn.Prompt, turn.Tools, turn.Source);
+            }
+        }
+        return new JsonObject { ["status"] = Get("session", id).Str("status") };
+    }
+
+    /// <summary>
+    /// 供用户审阅和轮次追踪的编程策略版本
+    /// </summary>
+    private const string PolicyVersion = "harbor-code-v1";
+
+    /// <summary>
+    /// 唯一注入模型编程会话的系统指令
+    /// </summary>
+    private const string CodingPrompt = "You are Harbor Agent, a coding assistant. Use relative workspace paths. Inspect files before editing. Only report edits and test results confirmed by tools. If no tools are available, provide suggestions and state what remains unverified.";
+
+    /// <summary>
+    /// 单轮文本以及编程助手对话上下文的字符上限
+    /// </summary>
+    private const int ContextChars = 64000;
+
+    /// <summary>
+    /// 可回放的最近成功轮次数上限
+    /// </summary>
+    private const int HistoryTurns = 12;
+
+    /// <summary>
+    /// 校验创建, 续发和排队时的策略及本轮授权, 禁止通过隐含参数扩展直连请求
+    /// </summary>
+    /// <param name="session">服务端持有的会话策略</param>
+    /// <param name="turn">待提交的轮次</param>
+    private static void ValidateTurn(JsonObject session, JsonObject turn)
+    {
+        var engine = session.Need("engine");
+        if (turn.Str("engine", engine) != engine || engine is not ("codex" or "agy" or "custom"))
+        {
+            throw new ArgumentException();
+        }
+        if (engine != "custom")
+        {
+            if (turn["apiMode"] is not null || turn.Flag("workspaceTools"))
+            {
+                throw new ArgumentException();
+            }
+            return;
+        }
+
+        var policy = session.Need("apiMode");
+        var model = turn.ContainsKey("model") ? turn.Need("model") : session.Need("model");
+        var mode = turn.Str("mode", "plan");
+        var tools = turn.Flag("workspaceTools");
+        if (turn.Need("apiMode") != policy || policy is not ("direct" or "assistant") ||
+            mode is not ("plan" or "accept-edits") || mode == "accept-edits" && !tools ||
+            turn.Str("initialPrompt").Length > ContextChars || turn.Str("prompt").Length > ContextChars ||
+            turn.ContainsKey("initialPrompt") && turn.ContainsKey("prompt") ||
+            session.Num("latestSequence") > 0 && model != session.Str("model"))
+        {
+            throw new ArgumentException();
+        }
+        if (policy == "direct" && (tools || turn.Any(field => field.Key is not
+            ("engine" or "apiMode" or "model" or "mode" or "initialPrompt" or "prompt" or "title" or
+             "workspaceId" or "clientRequestId" or "expectedSequence" or "native" or "workspaceTools"))))
+        {
+            throw new ArgumentException();
+        }
+    }
+
+    /// <summary>
+    /// 仅发送本轮原文, 不读取历史或执行模型发出的工具请求
+    /// </summary>
+    /// <param name="model">明确选择的逻辑模型</param>
+    /// <param name="prompt">已接受的用户原文</param>
+    /// <param name="emit">事件提交回调</param>
+    /// <param name="token">轮次取消信号</param>
+    /// <returns>流式调用任务</returns>
+    private async Task Direct(string model, string prompt, Action<string, string, string?> emit, CancellationToken token)
+    {
+        var request = new HarborSdkAiChatRequest(ModelLogicalName: model, Messages: [new("user", prompt)]);
+        await foreach (var chunk in sdk.StreamChatCompletionAsync(request, token))
+        {
+            if (chunk.ToolCalls is { Count: > 0 })
+            {
+                throw new InvalidOperationException("direct_tool_call_rejected");
+            }
+            if (!string.IsNullOrEmpty(chunk.Delta))
+            {
+                emit("assistant", chunk.Delta, null);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 从最近的事件中倒序选取完整成功轮次, 不拼接中断回复或工具输出
+    /// </summary>
+    /// <param name="session">包含当前用户事件序号的会话快照</param>
+    /// <param name="prompt">本轮用户输入</param>
+    /// <returns>按时间顺序排列的历史问答和本轮消息</returns>
+    private List<HarborSdkAiMessage> CodingMessages(JsonObject session, string prompt)
+    {
+        var current = session.Num("latestSequence");
+        var entries = db.Events(owner, session.Need("id"), Math.Max(0, current - 2048));
+        var messages = new List<HarborSdkAiMessage>();
+        var remaining = ContextChars - prompt.Length;
+        var answer = new Stack<string>();
+        var completed = false;
+        for (var i = entries.Count - 1; i >= 0 && messages.Count < HistoryTurns * 2; i--)
+        {
+            var entry = entries[i];
+            if (entry.Num("sequence") >= current)
+            {
+                continue;
+            }
+            var text = entry.Str("content");
+            switch (entry.Str("kind"))
+            {
+                case "status":
+                    completed = text == "completed";
+                    break;
+                case "assistant" when completed:
+                    answer.Push(text);
+                    break;
+                case "user":
+                    if (completed && answer.Count > 0)
+                    {
+                        var reply = string.Concat(answer);
+                        remaining -= text.Length + reply.Length;
+                        if (remaining >= 0)
+                        {
+                            messages.Add(new("assistant", reply));
+                            messages.Add(new("user", text));
+                        }
+                    }
+                    completed = false;
+                    answer.Clear();
+                    break;
+            }
+            if (remaining < 0)
+            {
+                break;
+            }
+        }
+        messages.Reverse();
+        messages.Add(new("user", prompt));
+        return messages;
+    }
+}

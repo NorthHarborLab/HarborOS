@@ -13,7 +13,13 @@ export function editingModel(
   allowCustom: boolean,
 ) {
   const { engine, effort } = params;
-  if (params.projectKey || !catalog || catalog.engine !== engine || !catalog.modes.includes("plan"))
+  if (
+    params.apiMode === "direct" ||
+    params.projectKey ||
+    !catalog ||
+    catalog.engine !== engine ||
+    !catalog.modes.includes("plan")
+  )
     return;
   const custom = engine === "custom";
   if (custom && (!allowCustom || catalog.quotas.some((item) => item.remainingPercent === 0)))
@@ -59,6 +65,7 @@ export function editInput(
   return {
     engine,
     model,
+    ...(engine === "custom" ? { apiMode: "assistant" } : {}),
     ...(effort ? { effort } : {}),
     native: true,
     mode: "plan",

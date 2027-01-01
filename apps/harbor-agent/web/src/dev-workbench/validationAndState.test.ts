@@ -86,6 +86,7 @@ describe("Approval state judgment, form validation, and inline approval renderin
       running = true,
       engine: "agy" | "codex" | "custom" = "codex",
       hooks?: "agy" | "codex",
+      apiMode: "assistant" | "direct" = "assistant",
     ) =>
       renderToString(
         createSSRApp({
@@ -137,6 +138,7 @@ describe("Approval state judgment, form validation, and inline approval renderin
               composerParams: {
                 projectKey,
                 engine,
+                apiMode: engine === "custom" ? apiMode : undefined,
                 model: "gpt-5.4",
                 effort: "high",
                 mode: "plan",
@@ -164,7 +166,15 @@ describe("Approval state judgment, form validation, and inline approval renderin
     }
     const custom = await renderPane(false, true, false, false, false, "custom", "agy");
     expect(custom).not.toContain("engine-extensions");
-    expect(custom).toContain("自定义 AI 不接入本机钩子");
+    expect(custom).toContain("Harbor 编程助手");
+    expect(custom).toContain("近期完整问答");
+    const direct = await renderPane(false, true, false, true, false, "custom", undefined, "direct");
+    expect(direct).toContain("API 直连");
+    expect(direct).toContain("仅发送本轮原文");
+    expect(direct).not.toContain("近期完整问答");
+    expect(direct).not.toContain("dw-template-btn");
+    expect(direct).not.toContain("workspace-tools-toggle");
+    expect(direct).not.toContain("项目 MCP");
     expect(await renderPane(false, true)).toContain("engine-extensions");
     expect(await renderPane(false, true, true)).not.toContain("engine-extensions");
     const authorizedHtml = await renderPane(true);

@@ -680,6 +680,19 @@
   border-top: 1px solid var(--border);
   font: 12px/18px var(--font-sans);
 }
+.dw-options .dw-policy {
+  padding: 6px 10px;
+  font: 12px/18px var(--font-sans);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.dw-options .dw-policy summary {
+  color: var(--text-strong);
+  cursor: pointer;
+}
+.dw-options .dw-policy p {
+  margin: 6px 0 0;
+}
 .dw-option-list:not(:empty) {
   margin-top: 5px;
   border-top: 1px solid var(--border);

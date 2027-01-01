@@ -1,3 +1,4 @@
+import { tAgent } from "./agentLocale";
 import type { DesktopDevEngineCatalog, DesktopDevEngineKind } from "@harbor/desktop-sdk";
 import { computed, ref, shallowRef, watch, type Ref } from "vue";
 import type { ComposerParameters } from "./definitions/types";
@@ -59,12 +60,23 @@ export function useEngineCatalog(
 
   const issue = computed(() => {
     const custom = params.value.engine === "custom";
+    if (custom && !params.value.apiMode)
+      return tAgent(
+        "请新建会话并选择 API 直连或编程助手",
+        "Start a new session and choose Direct API or coding assistant",
+      );
+    if (
+      params.value.apiMode === "direct" &&
+      (params.value.workspaceTools || params.value.mode !== "plan")
+    )
+      return tAgent("API 直连不授权工作区工具", "Direct API does not authorize workspace tools");
     if (params.value.projectKey) return custom ? "自定义 AI 不使用项目密钥" : "";
     if (loading.value) return custom ? "正在读取 AI 场景…" : "正在读取本机引擎…";
     if (!catalog.value) return error.value || "请刷新引擎目录";
     if (custom && catalog.value.quotas.some((q) => q.remainingPercent === 0))
       return "今日额度不足或费用待结算，请核对后刷新";
-    if (custom && !params.value.model) return "请选择接收消息的场景和模型";
+    if (custom && !params.value.model)
+      return tAgent("请选择接收消息的 API 模型", "Choose an API model for this message");
     if (custom && !selected.value) return "模型或策略已变化，请重新选择或新建会话";
     if (!selected.value) return "当前模型不可用，请重新选择";
     if (custom && params.value.mode === "sandbox" && !params.value.workspaceTools)

@@ -32,6 +32,7 @@ internal sealed partial class Agent
     /// </summary>
     /// <param name="session">请求接收时的会话</param>
     /// <param name="workspace">内核确认的工作区</param>
+    /// <param name="prompt">接收事务确认的本轮原文</param>
     /// <param name="tools">本轮是否授权工作区工具</param>
     /// <param name="source">独立于浏览器请求的取消源</param>
     /// <param name="cliStream">CLI 引擎在请求上下文内预先建立的内核流式会话句柄</param>
@@ -39,6 +40,7 @@ internal sealed partial class Agent
     private async Task ExecuteTurn(
         JsonObject session,
         HarborSdkSharedWorkspace workspace,
+        string prompt,
         bool tools,
         CancellationTokenSource source,
         HarborSdkAiCliTurnStream? cliStream = null)
@@ -58,24 +60,16 @@ internal sealed partial class Agent
         var started = Report(t => sdk.UpsertTaskAsync(new(taskId, title, "running", 0), t));
         try
         {
-            var history = db.Events(owner, id, Math.Max(0, session.Num("latestSequence") - 500))
-                .Where(e => e.Str("kind") is "assistant" or "user").ToList();
-            var messages = new List<HarborSdkAiMessage>();
-            foreach (var entry in history)
+            if (engine == "custom")
             {
-                var role = entry.Str("kind");
-                if (messages.Count > 0 && role == "assistant" && messages[^1].Role == role)
+                if (session.Need("apiMode") == "direct")
                 {
-                    messages[^1] = new(role, messages[^1].Content + entry.Str("content"));
+                    await Direct(session.Need("model"), prompt, Emit, source.Token);
                 }
                 else
                 {
-                    messages.Add(new(role, entry.Str("content")));
+                    await Chat(session, CodingMessages(session, prompt), tools, Emit, source.Token);
                 }
-            }
-            if (engine == "custom")
-            {
-                await Chat(session, messages, tools, Emit, source.Token);
             }
             else
             {
@@ -156,32 +150,22 @@ internal sealed partial class Agent
         }
         for (var round = 0; round < 12; round++)
         {
-            var request = new HarborSdkAiChatRequest(ModelLogicalName: session["model"]?.ToString(),
-                SystemPrompt: "You are Harbor Agent. Use relative paths. Only report edits confirmed by tools.",
+            var request = new HarborSdkAiChatRequest(ModelLogicalName: session.Need("model"),
+                SystemPrompt: CodingPrompt,
                 Messages: messages, Tools: tools ? definitions : null);
             var answer = new StringBuilder();
             var calls = new List<HarborSdkAiToolCall>();
-            try
+            await foreach (var chunk in sdk.StreamChatCompletionAsync(request, token))
             {
-                await foreach (var chunk in sdk.StreamChatCompletionAsync(request, token))
+                if (!string.IsNullOrEmpty(chunk.Delta))
                 {
-                    if (!string.IsNullOrEmpty(chunk.Delta))
-                    {
-                        answer.Append(chunk.Delta);
-                        emit("assistant", chunk.Delta, null);
-                    }
-                    if (chunk.ToolCalls is { } batch)
-                    {
-                        calls.AddRange(batch);
-                    }
+                    answer.Append(chunk.Delta);
+                    emit("assistant", chunk.Delta, null);
                 }
-            }
-            catch (HarborSdkException ex) when (ex.StatusCode is 404 or 405 or 501 && answer.Length == 0 && calls.Count == 0)
-            {
-                var result = await sdk.ChatCompletionAsync(request, token);
-                answer.Append(result.Reply);
-                emit("assistant", result.Reply, null);
-                calls.AddRange(result.ToolCalls ?? []);
+                if (chunk.ToolCalls is { } batch)
+                {
+                    calls.AddRange(batch);
+                }
             }
             if (calls.Count == 0)
             {

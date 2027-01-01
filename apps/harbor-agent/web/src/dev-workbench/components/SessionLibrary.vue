@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { routeName, routeOf } from "../helpers/engineRoutes";
 import { isCompositionKey } from "../helpers/keyboard";
 import type { DesktopDevSession } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
@@ -142,7 +143,7 @@ function toggle(row: DesktopDevSession, field: "favorite" | "archived") {
           </span>
           <span v-if="match" class="excerpt">#{{ match.sequence }} · {{ match.excerpt }}</span>
           <span class="dw-session-row-meta">
-            <span class="dw-engine-pill dw-mono">{{ session.engine }}</span>
+            <span class="dw-engine-pill dw-mono">{{ routeName(routeOf(session)) }}</span>
             <span class="dw-num dw-mono">#{{ session.latestSequence }}</span>
             <span class="dw-spacer" />
             <time class="dw-num">{{ formatShortTime(session.updatedAt) }}</time>

@@ -48,6 +48,7 @@ describe("原生引擎目录", () => {
   it("自定义模型必须明确声明工作区工具能力", async () => {
     const params = ref<ComposerParameters>({
       engine: "custom",
+      apiMode: "assistant",
       model: "model",
       mode: "plan",
       effort: "high",
@@ -180,6 +181,7 @@ describe("跨引擎交接", () => {
     state.model.value = "model";
     expect(state.target.value).toEqual({
       engine: "custom",
+      apiMode: "assistant",
       mode: "plan",
       model: "model",
       effort: "high",
@@ -228,6 +230,7 @@ describe("跨引擎交接", () => {
     const next = { ...item, sourceEngine: session.engine, prompt: " go ", expectedSequence: 4 };
     expect(segmentRequest(next, session, true, 4)).toEqual({
       engine: "custom",
+      apiMode: "assistant",
       sourceEngine: "agy",
       model: "model",
       prompt: "go",

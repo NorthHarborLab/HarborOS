@@ -4,6 +4,12 @@
 
 ## 未发布
 
+### Harbor Agent 1.8.0
+
+- [七阶段计划与实际进度](docs/ai-roadmap.md)统一开发顺序，区分已验证的能力和待补缺口。
+- [主会话、侧聊和项目默认值](apps/harbor-agent/README.md#选择会话引擎)区分 Codex、Antigravity、API 直连与 Harbor 编程助手。直连只发本轮文本。助手提供可查看的编程指令和有限历史，逐轮授权工作区工具。
+- Agent 接入 Runtime 1.2.0 的能力目录和 AI 配置 1.2.0 的管理入口。模型执行使用独立的前台请求供内核核验归属和预算，重复领取不会重复执行。没有新增安装授权。旧的自定义模型会话未声明策略，需新建会话。
+
 ### AI 配置与 Harbor AI Runtime 1.2.0
 
 - [AI 配置](apps/system/ai-settings/web/README.md) 新增引擎管理、Skill 中心、MCP 中心、跨平台同步和认证管理。可为 Codex 和 agy 共用一份技能，也可单独覆盖某个平台的正文。登录、退出和 OAuth 仍由用户在终端完成。

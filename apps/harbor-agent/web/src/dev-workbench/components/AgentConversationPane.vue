@@ -77,11 +77,18 @@ import {
   X,
 } from "lucide-vue-next";
 import { computed, defineAsyncComponent, nextTick, ref, watch } from "vue";
+import {
+  directNotice,
+  routeName,
+  routeOf,
+  selectRoute,
+  type AiSection,
+  type EngineRoute,
+} from "../helpers/engineRoutes";
 import { tAgent } from "../agentLocale";
 import {
   EFFORT_OPTIONS,
   chatEngineName,
-  formatEngineLabel,
   formatModeLabel,
   formatSessionStatusMeta,
   MODE_OPTIONS,
@@ -89,7 +96,6 @@ import {
 import type {
   CoalescedSessionBlock,
   ComposerParameters,
-  DesktopDevEngineKind,
   DesktopDevPendingApproval,
   DesktopDevProject,
   DesktopDevSession,
@@ -192,7 +198,8 @@ const emit = defineEmits<{
     expectedApprovalId?: string,
     decision?: KnowledgeDecision | DocumentDecision,
   ];
-  "switch-engine-new-session": [engine: DesktopDevEngineKind];
+  "switch-engine-new-session": [route: EngineRoute];
+  "manage-ai": [section: AiSection];
   "open-cli-settings": [engine: "agy" | "codex"];
   "copy-code": [code: string];
 }>();
@@ -221,6 +228,7 @@ const QUICK_TEMPLATES = computed<ReadonlyArray<{ title: string; prompt: string }
   },
 ]);
 
+const direct = computed(() => routeOf(props.composerParams) === "direct");
 const custom = computed(() => props.composerParams.engine === "custom");
 const model = computed(() =>
   props.catalog?.models.find((entry) =>
@@ -481,6 +489,7 @@ const composerPlaceholder = computed(() => {
       "当前账号仅可只读浏览会话记录（缺少 dev.session/execute 权限）",
       "Read-only mode (missing dev.session/execute permission)",
     );
+  if (direct.value) return tAgent("输入要原样发送给模型的文本…", "Enter the exact text to send…");
   if (queueNext.value)
     return steerTarget.value
       ? tAgent(
@@ -618,26 +627,27 @@ const taskEnabled = computed(
   () =>
     custom.value && props.composerParams.workspaceTools && props.composerParams.mode === "sandbox",
 );
-const canOfferBrowser = computed(() => {
-  const params = props.composerParams;
-  if (!props.canUseBrowser || queueNext.value || params.mode === "auto") return false;
-  return (
-    !custom.value ||
-    (props.canCustom &&
-      model.value?.workspaceTools &&
-      params.mode === "plan" &&
-      !params.workspaceTools)
-  );
-});
+const canOfferBrowser = computed(
+  () =>
+    !custom.value &&
+    props.canUseBrowser &&
+    !queueNext.value &&
+    props.composerParams.mode !== "auto",
+);
 const customNotice = computed(() => {
-  if (props.browserEnabled) return "仅可申请 1 次浏览器预览，确认后回传统计，最多 2 次推理。";
   if (taskEnabled.value)
     return "可申请检索知识、只读工具和 1 次离线运行。运行和回传分别确认，最多 3 次操作和 4 次推理。";
   if (editEnabled.value)
-    return "本轮模型可直接读取、创建和修改工作区文件。写入时会获取协作锁，无需再次确认。";
+    return tAgent(
+      "本轮可读写工作区文件，写入无需再次确认。",
+      "Workspace reads and writes are allowed this turn without further confirmation. ",
+    );
   return props.composerParams.workspaceTools
-    ? "本轮模型可列出目录并读取工作区文件，文件内容会发送给所选模型。"
-    : "仅对话，";
+    ? tAgent(
+        "本轮可列目录、读取文件并将内容发给模型。",
+        "This turn can list directories and send file contents to the model. ",
+      )
+    : tAgent("仅对话。", "Chat only. ");
 });
 const canOfferTask = computed(
   () =>
@@ -853,20 +863,15 @@ function updateParam<K extends keyof ComposerParameters>(
   });
 }
 
-function onEngineChange(nextEngine: DesktopDevEngineKind): void {
-  if (props.session && props.session.engine !== nextEngine) {
-    emit("switch-engine-new-session", nextEngine);
+function onEngineChange(route: EngineRoute): void {
+  if (route === routeOf(props.composerParams)) return;
+  if (props.session) {
+    emit("switch-engine-new-session", route);
     return;
   }
-  emit("update:composerParams", {
-    ...props.composerParams,
-    engine: nextEngine,
-    ...(nextEngine === "custom" ? { mode: "plan" as const } : {}),
-    workspaceTools: false,
-    serviceTier: undefined,
-    projectKey: false,
-    model: "",
-  });
+  emit("update:mcpTool", undefined);
+  emit("update:browserEnabled", false);
+  emit("update:composerParams", selectRoute(route));
 }
 
 const recalled = ref<{ position: number; original: string; items: string[] }>();
@@ -1034,6 +1039,21 @@ watch(
           <span>{{ tAgent("正在恢复持久会话事件流…", "Restoring session event stream…") }}</span>
         </div>
 
+        <div v-else-if="direct && blocks.length === 0" class="dw-canvas-welcome">
+          <div class="dw-welcome-card">
+            <Bot :size="36" :stroke-width="1.5" />
+            <h2>{{ routeName("direct") }}</h2>
+            <p>{{ model?.name ?? tAgent("请在下方选择 API 模型", "Choose an API model below") }}</p>
+            <p>
+              {{
+                tAgent(
+                  "每条消息独立发送。需要上下文时，请把相关内容写在同一条消息里。",
+                  "Messages are independent. Include any context you need in the same message.",
+                )
+              }}
+            </p>
+          </div>
+        </div>
         <div v-else-if="blocks.length === 0" class="dw-canvas-welcome">
           <div class="dw-welcome-card">
             <Bot :size="36" :stroke-width="1.5" />
@@ -1046,7 +1066,8 @@ watch(
               }}
             </h2>
             <p>
-              {{ workspace.branchName }} · {{ formatEngineLabel(composerParams.engine) }} ·
+              <template v-if="workspace.branchName">{{ workspace.branchName }} · </template>
+              {{ routeName(routeOf(composerParams)) }} ·
               {{ formatModeLabel(composerParams.mode) }}
             </p>
             <div v-if="canExecuteSession" class="dw-template-grid">
@@ -1160,12 +1181,15 @@ watch(
                     <Bot :size="14" />
                     <strong>{{
                       session
-                        ? chatEngineName(replyOrigins.get(block.startSequence) ?? session.engine)
+                        ? session.engine === "custom"
+                          ? routeName(routeOf(session))
+                          : chatEngineName(replyOrigins.get(block.startSequence) ?? session.engine)
                         : "Agent 回复"
                     }}</strong>
                   </span>
                   <button
                     v-if="
+                      !direct &&
                       handoffApi &&
                       session &&
                       quoteApi &&
@@ -1577,7 +1601,9 @@ watch(
       <AgentTurnQueue
         v-if="session && canExecuteSession"
         :key="session.id"
-        :custom-model="custom ? model?.name || '自定义 AI 模型已失效' : undefined"
+        :custom-model="
+          custom ? model?.name || tAgent('API 模型不可用', 'API model unavailable') : undefined
+        "
         :state="queue"
         :automatic="queueAutomatic"
         :busy="queueBusy"
@@ -1592,9 +1618,17 @@ watch(
         <span v-if="mcpTool">项目 MCP · {{ mcpTool.name }}</span>
         <span v-if="goal?.automatic.value">目标续发中</span>
         <span v-if="custom" role="status" class="dw-catalog-note">
-          {{ running || waitingApproval ? "下一条消息 · " : "" }}{{ model?.name || "自定义 AI" }} ·
-          {{ customNotice }}可能计费。发送本轮内容、所选材料和近期对话正文。自定义 AI
-          不接入本机钩子。
+          <strong>{{ routeName(routeOf(composerParams)) }}</strong> ·
+          <template v-if="direct">{{ directNotice() }}</template>
+          <template v-else
+            >{{ customNotice
+            }}{{
+              tAgent(
+                "发送编程指令、本轮内容和近期完整问答。可能计费。",
+                "Sends coding instructions, this message and recent complete exchanges. Charges may apply.",
+              )
+            }}</template
+          >
         </span>
         <span v-if="browserEnabled" class="dw-catalog-note"
           >仅本轮 · 可提示模型调用 run_approved_preview，执行前需确认</span
@@ -1719,7 +1753,7 @@ watch(
         </button>
       </div>
       <ComposerSuggestions
-        v-if="workspace && !composerParams.projectKey && canExecuteSession"
+        v-if="!direct && workspace && !composerParams.projectKey && canExecuteSession"
         :key="workspace.id + '/' + session?.id"
         ref="suggestions"
         :workspace-id="workspace.id"
@@ -1758,9 +1792,9 @@ watch(
 
         <div class="dw-composer-controls">
           <div class="dw-chat-actions" v-if="workspace && canExecuteSession">
-            <template v-if="!composerParams.projectKey">
+            <template v-if="!direct && !composerParams.projectKey">
               <AttachmentPicker
-                v-if="attachmentApi"
+                v-if="!direct && attachmentApi"
                 ref="picker"
                 :key="session?.id ?? 'new'"
                 :can-media="canMedia"
@@ -1785,7 +1819,7 @@ watch(
               :codex="composerParams.engine === 'codex'"
               @choose="updateParam('mode', $event)"
             />
-            <template v-if="!composerParams.projectKey">
+            <template v-if="!direct && !composerParams.projectKey">
               <button
                 v-if="quoteApi && sessions?.length"
                 type="button"
@@ -1812,6 +1846,8 @@ watch(
               :catalog="catalog"
               :engine="composerParams.engine"
               :has-session="!!session"
+              :api-mode="composerParams.apiMode"
+              @manage="emit('manage-ai', $event)"
               :can-custom="canCustom"
               :engine-locked="accountLocked || queueNext"
               :account-available="!!(!custom && project?.apiKeySecretReference && !imported)"
@@ -1827,7 +1863,7 @@ watch(
             >
               <template #default="{ close }">
                 <button
-                  v-if="custom && canWorkspaceTools && model?.workspaceTools"
+                  v-if="!direct && custom && canWorkspaceTools && model?.workspaceTools"
                   data-testid="workspace-tools-toggle"
                   type="button"
                   aria-label="本轮工作区工具"
@@ -1843,7 +1879,7 @@ watch(
                   }}
                 </button>
                 <button
-                  v-if="canOfferEdit"
+                  v-if="!direct && canOfferEdit"
                   data-testid="workspace-edit-toggle"
                   type="button"
                   :aria-pressed="!!editEnabled"
@@ -1855,7 +1891,7 @@ watch(
                   {{ editEnabled ? "本轮直接编辑已开启" : "允许本轮直接编辑" }}
                 </button>
                 <button
-                  v-if="canOfferTask"
+                  v-if="!direct && canOfferTask"
                   data-testid="workspace-task-toggle"
                   type="button"
                   :aria-pressed="!!taskEnabled"
@@ -1891,7 +1927,7 @@ watch(
                   <ChevronRight :size="14" />
                 </button>
                 <button
-                  v-if="goal && session"
+                  v-if="!direct && goal && session"
                   type="button"
                   data-testid="goal-open"
                   :aria-pressed="!!goal.automatic.value"
@@ -1909,7 +1945,7 @@ watch(
                   <ChevronRight :size="14" />
                 </button>
                 <button
-                  v-if="knowledgeApi && workspace && !composerParams.projectKey"
+                  v-if="!direct && knowledgeApi && workspace && !composerParams.projectKey"
                   type="button"
                   data-testid="project-knowledge"
                   :disabled="locked"
@@ -1974,7 +2010,11 @@ watch(
               :manual-value="composerParams.model"
               :fallback="
                 composerParams.model ||
-                (custom ? '选择场景与模型' : composerParams.projectKey ? '项目默认' : '选择模型')
+                (custom
+                  ? tAgent('选择 API 模型', 'Choose API model')
+                  : composerParams.projectKey
+                    ? '项目默认'
+                    : '选择模型')
               "
               :efforts="efforts"
               :effort="composerParams.effort"

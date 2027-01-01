@@ -20,6 +20,8 @@
 | 开发或验收主脑 | [工作台与语音](../apps/harbor-mind/README.md) · [事件恢复与只读交付](adr/0045-mind-reliable-delivery.md) | [滚动与波形](testing.md#主脑对话工作台验收) · [原生跨应用](testing.md#主脑原生跨应用验收) |
 | 开发或验收相册 | [相册使用与研发进度](harbor-photos.md) · [整理与受控检索](adr/0008-photo-workflows.md) · [私密相册](adr/0009-photo-privacy.md) · [本地搜图](adr/0010-photo-semantic.md) · [模型下载](adr/0013-photo-model-download.md) · [原件写回](adr/0011-photo-writeback.md) · [手机备份](../apps/harbor-photos/mobile/README.md) | [相册浏览、归类和共享](testing.md#相册浏览归类和共享) |
 | 开发、签名、升级应用 | [软件包生命周期](packaging.md) | 实际包集合、能力差异、无网报告与验签 |
+| 规划 AI 能力与核对进度 | [七阶段开发计划](ai-roadmap.md) | [基线核对](ai-roadmap.md#基线核对) |
+| 选择编程助手或 API 直连 | [Harbor Agent](../apps/harbor-agent/README.md#选择会话引擎) · [模型轮次](sdk.md#harbor-agent-模型轮次) | [交互验收](testing.md#harbor-agent-工作区交互验收) |
 | 管理 AI 引擎与跨平台同步 | [AI 配置](../apps/system/ai-settings/web/README.md) · [Runtime 命令](../apps/system/ai-runtime/management.md) | [升级与回退](deployment.md#ai-配置-120-升级与回退) · [权限边界](adr/0057-ai-settings-management.md) · [验收](testing.md#ai-配置的本机管理) |
 | 安装或验证 Harbor Browser | [浏览器运行条件](../apps/harbor-browser/README.md) · [隔离与接管](adr/0038-harbor-browser-sandbox-and-mind-governance.md) | [升级流程](deployment.md#桌面与独立浏览器升级)与真实画面流 |
 | 订阅或发布软件仓库 | [JSON 包源与优化计划](software-repositories.md) · [包源决策](adr/0016-store-json-index.md) | [元数据、图标、地址与签名安装](testing.md#软件中心-json-包源) |

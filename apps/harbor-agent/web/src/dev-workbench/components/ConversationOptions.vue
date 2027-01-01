@@ -6,6 +6,12 @@ import {
   ArrowLeft,
   Check,
   Cpu,
+  Cable,
+  Workflow,
+  Settings2,
+  Server,
+  RefreshCcw,
+  ExternalLink,
   Info,
   KeyRound,
   Orbit,
@@ -19,17 +25,20 @@ import {
   Sparkles,
   Terminal,
 } from "lucide-vue-next";
-import { chatEngineName } from "../definitions/constants";
 import {
-  formatUtcToDesktopDateTime,
-  type DesktopDevEngineCatalog,
-  type DesktopDevEngineKind,
-} from "@harbor/desktop-sdk";
+  routeName,
+  type EngineRoute,
+  type ApiMode,
+  type AgentCatalog,
+  type AiSection,
+} from "../helpers/engineRoutes";
+import { formatUtcToDesktopDateTime, type DesktopDevEngineKind } from "@harbor/desktop-sdk";
 import { quotaWindowName } from "../helpers/quotaWindow";
 import ComposerPopover from "./ComposerPopover.vue";
 
 const props = defineProps<{
-  catalog?: DesktopDevEngineCatalog;
+  catalog?: AgentCatalog;
+  apiMode?: ApiMode;
   engine: DesktopDevEngineKind;
   hasSession: boolean;
   canCustom?: boolean;
@@ -44,19 +53,34 @@ const props = defineProps<{
 const emit = defineEmits<{
   refresh: [];
   insert: [command: string];
-  engine: [engine: DesktopDevEngineKind];
+  engine: [route: EngineRoute];
+  manage: [section: AiSection];
   account: [projectKey: boolean];
 }>();
 const custom = computed(() => props.engine === "custom");
-const engineIcons = { codex: SquareTerminal, agy: Orbit, custom: Cpu };
-const engines = computed<DesktopDevEngineKind[]>(() =>
-  props.canCustom || custom.value ? ["codex", "agy", "custom"] : ["codex", "agy"],
+const current = computed(() => (props.engine === "custom" ? props.apiMode : props.engine));
+const engineIcons = { codex: SquareTerminal, agy: Orbit, assistant: Cpu, direct: Cable };
+const engines: EngineRoute[] = ["codex", "agy", "assistant", "direct"];
+const manageTrigger = ref<HTMLButtonElement>();
+const management = computed(
+  () =>
+    [
+      { id: "engines", icon: Cpu, text: tAgent("引擎管理", "Engines") },
+      { id: "providers", icon: Server, text: tAgent("供应商与模型", "Providers and models") },
+      { id: "skills", icon: Sparkles, text: tAgent("Skill 中心", "Skill center") },
+      { id: "mcp", icon: Workflow, text: tAgent("MCP 中心", "MCP center") },
+      { id: "sync", icon: RefreshCcw, text: tAgent("跨平台同步", "Cross-platform sync") },
+      { id: "auth", icon: KeyRound, text: tAgent("认证管理", "Authentication") },
+    ] as const,
 );
+function needsModel(route: EngineRoute) {
+  return route === "direct" || route === "assistant";
+}
 const accounts = [
   { key: false, label: "本机 CLI", icon: Terminal },
   { key: true, label: "项目密钥", icon: KeyRound },
 ];
-type Picker = "engine" | "account";
+type Picker = "engine" | "account" | "management";
 const view = ref<"main" | "commands" | Picker>("main");
 const engineTrigger = ref<HTMLButtonElement>();
 const accountTrigger = ref<HTMLButtonElement>();
@@ -71,9 +95,9 @@ async function openPicker(picker: Picker) {
     list.querySelector<HTMLButtonElement>("button:enabled")
   )?.focus();
 }
-function chooseEngine(engine: DesktopDevEngineKind, close: () => void) {
-  if (props.engineLocked || (engine === "custom" && !props.canCustom)) return;
-  if (engine === props.engine) return back();
+function chooseEngine(engine: EngineRoute, close: () => void) {
+  if (props.engineLocked || (needsModel(engine) && !props.canCustom)) return;
+  if (engine === current.value) return back();
   close();
   emit("engine", engine);
 }
@@ -136,11 +160,13 @@ function browse() {
 }
 function back() {
   const trigger =
-    view.value === "engine"
-      ? engineTrigger
-      : view.value === "account"
-        ? accountTrigger
-        : commandTrigger;
+    view.value === "management"
+      ? manageTrigger
+      : view.value === "engine"
+        ? engineTrigger
+        : view.value === "account"
+          ? accountTrigger
+          : commandTrigger;
   view.value = "main";
   void nextTick(() => trigger.value?.focus());
 }
@@ -182,11 +208,15 @@ watch(
 );
 </script>
 <template>
-  <ComposerPopover label="更多对话选项" test-id="conversation-options" @open="reset">
+  <ComposerPopover
+    :label="tAgent('更多对话选项', 'Conversation options')"
+    test-id="conversation-options"
+    @open="reset"
+  >
     <template #button><SlidersHorizontal :size="16" /></template>
     <template #default="{ close }">
       <div
-        v-if="view === 'engine' || view === 'account'"
+        v-if="view === 'engine' || view === 'account' || view === 'management'"
         class="dw-options dw-option-picker"
         @keydown.esc.stop.prevent="back"
       >
@@ -194,7 +224,13 @@ watch(
           <button type="button" aria-label="返回对话选项" @click="back">
             <ArrowLeft :size="16" />
           </button>
-          <strong>{{ view === "engine" ? "选择引擎" : "凭据来源" }}</strong>
+          <strong>{{
+            view === "management"
+              ? tAgent("AI 配置", "AI settings")
+              : view === "engine"
+                ? tAgent("选择引擎", "Select engine")
+                : "凭据来源"
+          }}</strong>
         </div>
         <div ref="choices" class="dw-option-list" @keydown="navigateChoices">
           <template v-if="view === 'engine'">
@@ -202,13 +238,29 @@ watch(
               v-for="item in engines"
               :key="item"
               type="button"
-              :aria-pressed="item === engine"
-              :disabled="engineLocked || (item === 'custom' && !canCustom)"
+              :aria-pressed="item === current"
+              :disabled="engineLocked || (needsModel(item) && !canCustom)"
               @click="chooseEngine(item, close)"
             >
               <component :is="engineIcons[item]" :size="18" />
-              {{ chatEngineName(item) }}
-              <Check v-if="item === engine" :size="16" />
+              {{ routeName(item) }}
+              <Check v-if="item === current" :size="16" />
+            </button>
+          </template>
+          <template v-else-if="view === 'management'">
+            <button
+              v-for="link in management"
+              :key="link.id"
+              type="button"
+              :data-testid="'ai-settings-' + link.id"
+              @click="
+                close();
+                emit('manage', link.id);
+              "
+            >
+              <component :is="link.icon" :size="16" />
+              {{ link.text }}
+              <ExternalLink :size="14" />
             </button>
           </template>
           <template v-else>
@@ -226,7 +278,21 @@ watch(
             </button>
           </template>
         </div>
-        <p v-if="view === 'account' || hasSession" class="dw-picker-note">
+        <p v-if="view === 'management'" class="dw-picker-note">
+          <Info :size="14" />
+          {{
+            catalog?.runtime?.skills && catalog.runtime.mcp
+              ? tAgent(
+                  "在 AI 配置中预览并确认同步。返回后刷新目录。",
+                  "Preview and confirm sync in AI settings. Refresh when you return.",
+                )
+              : tAgent(
+                  "Skill 和 MCP 由本机引擎加载，API 会话不自动接入。",
+                  "Native engines load Skills and MCP. API sessions do not import them.",
+                )
+          }}
+        </p>
+        <p v-else-if="view === 'account' || hasSession" class="dw-picker-note">
           <Info :size="14" />
           {{
             view === "account"
@@ -285,20 +351,28 @@ watch(
             ref="engineTrigger"
             data-testid="composer-engine-select"
             class="dw-engine-trigger"
-            :aria-label="'选择研发引擎，当前为' + chatEngineName(engine)"
+            :aria-label="
+              tAgent('选择研发引擎，当前为', 'Select engine, current: ') + routeName(current)
+            "
             :disabled="engineLocked"
             @click="openPicker('engine')"
           >
-            <span class="dw-option-emblem"><component :is="engineIcons[engine]" :size="20" /></span>
+            <span class="dw-option-emblem"
+              ><component :is="current ? engineIcons[current] : Cpu" :size="20"
+            /></span>
             <span class="dw-engine-meta">
               <span class="dw-engine-choice"
-                >{{ chatEngineName(engine) }}<ChevronRight v-if="!engineLocked" :size="14"
+                >{{ routeName(current) }}<ChevronRight v-if="!engineLocked" :size="14"
               /></span>
               <small v-if="projectKey">项目密钥 · 兼容模式</small>
               <small v-else-if="loading" role="status">正在刷新引擎目录…</small>
               <small v-else-if="catalog">
                 {{
-                  catalog.accountType === "chatgpt" ? "ChatGPT" : catalog.accountType || "本机配置"
+                  custom
+                    ? "Harbor API"
+                    : catalog.accountType === "chatgpt"
+                      ? "ChatGPT"
+                      : catalog.accountType || "本机配置"
                 }}
                 · {{ catalog.protocol }}
               </small>
@@ -314,6 +388,31 @@ watch(
             <RefreshCw :size="15" />
           </button>
         </header>
+        <div class="dw-option-list">
+          <button
+            type="button"
+            ref="manageTrigger"
+            data-testid="ai-settings-menu"
+            @click="openPicker('management')"
+          >
+            <Settings2 :size="16" />{{ tAgent("AI 配置", "AI settings")
+            }}<small>Skill · MCP · {{ tAgent("认证", "Auth") }}</small
+            ><ChevronRight :size="14" />
+          </button>
+          <details v-if="apiMode === 'assistant' && catalog?.assistantPolicy" class="dw-policy">
+            <summary>
+              {{ tAgent("查看编程指令", "View coding instructions") }} ·
+              {{ catalog.assistantPolicy.version }}
+            </summary>
+            <p>
+              {{ tAgent("最多回看", "Up to") }} {{ catalog.assistantPolicy.historyTurns }}
+              {{ tAgent("轮完整问答，含本轮输入最多", "prior exchanges, up to") }}
+              {{ catalog.assistantPolicy.contextChars.toLocaleString() }}
+              {{ tAgent("字符。", "characters including your message.") }}
+            </p>
+            <p lang="en">{{ catalog.assistantPolicy.systemPrompt }}</p>
+          </details>
+        </div>
         <div v-if="accountAvailable" class="dw-option-list">
           <button
             type="button"

@@ -12,7 +12,8 @@ import type { DesktopNotification } from "@harbor/desktop-sdk";
 import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
 import { computed, onMounted, ref, nextTick, watch } from "vue";
 import { taskColumns } from "../definitions/columns";
-import { formatEngineLabel, formatSessionStatusMeta } from "../definitions/constants";
+import { routeName, routeOf } from "../helpers/engineRoutes";
+import { formatSessionStatusMeta } from "../definitions/constants";
 import { agentFeedback, tFeedback } from "../agentFeedback";
 import { formatErrorMessage } from "../helpers/validationAndState";
 import { goalLabels } from "../useSessionGoal";
@@ -192,7 +193,7 @@ function time(task: DesktopDevTask) {
         </template>
         <template #status="{ row }">
           <div class="dw-grid-project-cell">
-            <span>{{ formatEngineLabel(row.engine) }}</span>
+            <span>{{ routeName(routeOf(row)) }}</span>
             <span class="dw-muted">{{ formatSessionStatusMeta(row.status).label }}</span>
           </div>
         </template>

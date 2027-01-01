@@ -1,3 +1,4 @@
+import { apiMode, routeOf, userMessage } from "./helpers/engineRoutes";
 import type {
   DesktopDevSession,
   DesktopDevWorkbench,
@@ -118,6 +119,7 @@ export function useSideChat(
       sequence = merged.latestSequence;
       params.value = {
         engine: detail.session.engine,
+        apiMode: apiMode(detail.session),
         model: detail.session.model ?? "",
         mode: "plan",
         effort:
@@ -180,6 +182,7 @@ export function useSideChat(
     issue.value = "";
     params.value = {
       engine: attachments.value[0]?.destination ?? quotes.value[0]?.destination ?? engine,
+      apiMode: engine === "custom" ? params.value.apiMode : undefined,
       model: "",
       mode: "plan",
       effort:
@@ -232,8 +235,10 @@ export function useSideChat(
       (!id.value || (session.value?.id === id.value && !session.value.archived)) &&
       !discovery.issue.value &&
       !!prompt.value.trim() &&
-      prompt.value.trim().length <= 64000 &&
-      prompt.value.trim() !== "/compact" &&
+      userMessage(prompt.value, params.value).length <= 64000 &&
+      (routeOf(params.value) === "direct"
+        ? !quotes.value.length && !attachments.value.length
+        : prompt.value.trim() !== "/compact") &&
       !attachmentIssue.value &&
       quotes.value.every((item) => item.destination === params.value.engine),
   );
@@ -241,7 +246,8 @@ export function useSideChat(
     const ws = workspace.value;
     const model = discovery.selected.value;
     if (!ws || !model || !canSend.value) return;
-    const text = prompt.value.trim();
+    const draft = prompt.value;
+    const text = userMessage(draft, params.value);
     const selected = quotes.value;
     const files = attachments.value;
     const sid = id.value;
@@ -250,7 +256,9 @@ export function useSideChat(
       native: true,
       mode: "plan" as const,
       model: model.id,
-      ...(params.value.engine === "custom" ? {} : { effort: params.value.effort }),
+      ...(params.value.engine === "custom"
+        ? { apiMode: params.value.apiMode }
+        : { effort: params.value.effort }),
       ...(files.length ? { attachments: files.map((item) => item.reference) } : {}),
       ...(selected.length ? { quotes: selected.map((item) => item.reference) } : {}),
     };
@@ -270,7 +278,7 @@ export function useSideChat(
         : await api.createSession(ws, { ...first, clientRequestId: receipt.clientRequestId });
       if (current !== generation || row.workspaceId !== ws) return;
       receipts.clear(scope, receipt.clientRequestId);
-      if (prompt.value.trim() === text) prompt.value = "";
+      if (prompt.value === draft) prompt.value = "";
       if (attachments.value === files) attachments.value = [];
       if (quotes.value === selected) quotes.value = [];
       id.value = row.id;

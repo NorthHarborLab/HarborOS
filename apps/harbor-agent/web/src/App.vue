@@ -2,6 +2,7 @@
 import { onBeforeUnmount, ref, shallowRef } from "vue";
 import { useAppFeedback, type DesktopDevSession } from "@harbor/desktop-sdk";
 import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
+import { routeOf, routeName } from "./dev-workbench/helpers/engineRoutes";
 import { agentClient as client } from "./agentBackendClient";
 import { isAgentEnglish, setAgentLocale, tAgent } from "./dev-workbench/agentLocale";
 import DevWorkbenchApp from "./dev-workbench/DevWorkbenchApp.vue";
@@ -59,7 +60,11 @@ void client
       stopTheme = theme.stop;
       stopInvalidation = client.on("data-invalidated", (rawEvent) => {
         const resource = Reflect.get(Object(rawEvent), "resource");
-        if (typeof resource === "string" && resource.startsWith("app.harbor-agent") && !document.hidden) {
+        if (
+          typeof resource === "string" &&
+          resource.startsWith("app.harbor-agent") &&
+          !document.hidden
+        ) {
           void refresh();
         }
       });
@@ -127,7 +132,7 @@ onBeforeUnmount(() => {
       "
     >
       <span>{{ item.title }}</span
-      ><small>{{ item.engine }} · {{ item.status }}</small>
+      ><small>{{ routeName(routeOf(item)) }} · {{ item.status }}</small>
     </button>
   </section>
 </template>

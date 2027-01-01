@@ -1,3 +1,12 @@
+import { tAgent } from "./agentLocale";
+import {
+  apiMode,
+  routeOf,
+  selectRoute,
+  userMessage,
+  type AiSection,
+  type EngineRoute,
+} from "./helpers/engineRoutes";
 import { agentClient, preview } from "../agentBackendClient";
 import { provideExtensions } from "@harbor/dev-editor/extension-center";
 import {
@@ -1004,6 +1013,7 @@ export function useDevWorkbench() {
     if (!project) return;
     composerParams.value = {
       engine: project.defaultEngine,
+      apiMode: apiMode(project),
       model: project.defaultModel ?? "",
       effort: project.defaultEffort,
       mode: project.defaultEngine === "custom" ? "plan" : project.defaultMode,
@@ -1057,6 +1067,7 @@ export function useDevWorkbench() {
       latestSequence.value = Math.max(merged.latestSequence, detail.latestSequence);
       composerParams.value = {
         engine: detail.session.engine,
+        apiMode: apiMode(detail.session),
         model: detail.session.model ?? "",
         effort: detail.session.effort ?? activeProject.value?.defaultEffort ?? "medium",
         mode: detail.session.engine === "custom" ? "plan" : detail.session.mode,
@@ -1334,6 +1345,7 @@ export function useDevWorkbench() {
       engines.value.find((e) => e.available && ["codex", "agy", "custom"].includes(e.engine))
         ?.engine ?? "agy";
     snap.defaultEngine = firstAvailableEngine;
+    if (firstAvailableEngine === "custom") snap.defaultApiMode = "direct";
     if (prefill?.name) snap.name = prefill.name;
     if (prefill?.rootPath) snap.rootPath = prefill.rootPath;
     projectInitialSnapshot.value = { ...snap };
@@ -1351,6 +1363,7 @@ export function useDevWorkbench() {
       name: target.name,
       rootPath: target.rootPath,
       defaultEngine: target.defaultEngine,
+      defaultApiMode: apiMode(target),
       defaultModel: target.defaultModel ?? "",
       defaultEffort: target.defaultEffort,
       defaultMode: target.defaultMode,
@@ -1400,7 +1413,6 @@ export function useDevWorkbench() {
         projectModalOpen.value = false;
         notifySuccess(`已绑定研发项目「${created.name}」`);
         await refreshProjects(created.id);
-        await selectProject(created.id);
       }
       return true;
     } catch (error) {
@@ -1590,17 +1602,12 @@ export function useDevWorkbench() {
     quotes.value = [item];
     notifySuccess("交接片段已放入新会话，请填写指令并核对接收方后发送");
   }
-  async function startNewSessionDraft(overrideEngine?: DesktopDevEngineKind): Promise<void> {
+  async function startNewSessionDraft(overrideEngine?: EngineRoute): Promise<void> {
     await selectSession(null);
     if (overrideEngine && !quotes.value.some((item) => item.target)) {
-      composerParams.value = {
-        ...composerParams.value,
-        engine: overrideEngine,
-        ...(overrideEngine === "custom"
-          ? { mode: "plan", projectKey: false, serviceTier: undefined }
-          : {}),
-        model: "",
-      };
+      composerParams.value = selectRoute(overrideEngine);
+      browserEnabled.value = false;
+      mcpTool.value = undefined;
     }
   }
 
@@ -1706,10 +1713,11 @@ export function useDevWorkbench() {
   }
   async function sendPrompt(enqueue = false): Promise<void> {
     const ws = activeWorkspace.value;
-    const prompt = promptDraft.value.trim();
+    const draft = promptDraft.value;
+    const prompt = userMessage(draft, composerParams.value);
     if (
       !ws ||
-      !prompt ||
+      !prompt.trim() ||
       sendingTurn.value ||
       activeSession.value?.archived ||
       (!enqueue && sessionRunning.value) ||
@@ -1721,6 +1729,26 @@ export function useDevWorkbench() {
 
     const params = composerParams.value;
     const selectedTool = mcpTool.value;
+    if (
+      routeOf(params) === "direct" &&
+      (selectedTool ||
+        browserEnabled.value ||
+        params.workspaceTools ||
+        params.serviceTier ||
+        knowledge.value ||
+        sources.value.length ||
+        attachments.value.length ||
+        quotes.value.length ||
+        loadedSegment.value)
+    ) {
+      notifyError(
+        tAgent(
+          "API 直连只接受本轮文本，请移除附加内容。",
+          "Direct API accepts only this message. Remove other context.",
+        ),
+      );
+      return;
+    }
     if (
       selectedTool &&
       (!canMcp.value ||
@@ -1859,7 +1887,7 @@ export function useDevWorkbench() {
       ...(excerpts.length ? { quotes: excerpts.map((item) => item.reference) } : {}),
       ...(attached.length ? { references: attached.map((item) => item.reference) } : {}),
       model: normalizedModel,
-      ...(params.engine === "custom" ? {} : { effort: params.effort }),
+      ...(params.engine === "custom" ? { apiMode: params.apiMode } : { effort: params.effort }),
       mode: params.mode,
     };
     const input = currentId
@@ -1890,7 +1918,7 @@ export function useDevWorkbench() {
         if (knowledge.value === reviewed) knowledge.value = undefined;
         if (quotes.value === excerpts) quotes.value = [];
         if (sources.value === attached) sources.value = [];
-        if (promptDraft.value.trim() === prompt) promptDraft.value = "";
+        if (promptDraft.value === draft) promptDraft.value = "";
         return;
       }
       if (!currentId) {
@@ -1915,7 +1943,7 @@ export function useDevWorkbench() {
         if (knowledge.value === reviewed) knowledge.value = undefined;
         if (quotes.value === excerpts) quotes.value = [];
         if (sources.value === attached) sources.value = [];
-        if (promptDraft.value.trim() === prompt) promptDraft.value = "";
+        if (promptDraft.value === draft) promptDraft.value = "";
         ++selection;
         sessions.value = [created, ...sessions.value.filter((s) => s.id !== created.id)];
         loadedSegment.value = undefined;
@@ -1948,7 +1976,7 @@ export function useDevWorkbench() {
         if (knowledge.value === reviewed) knowledge.value = undefined;
         if (quotes.value === excerpts) quotes.value = [];
         if (sources.value === attached) sources.value = [];
-        if (promptDraft.value.trim() === prompt) promptDraft.value = "";
+        if (promptDraft.value === draft) promptDraft.value = "";
         void refreshSessions(false);
         await onDispatched(updated);
       }
@@ -2731,10 +2759,13 @@ export function useDevWorkbench() {
     }
   }
 
-  async function openInAiSettingsCli(engine?: "agy" | "codex"): Promise<void> {
+  async function openAiSettings(
+    section: AiSection | "cli",
+    engine?: "agy" | "codex",
+  ): Promise<void> {
     try {
       await client.window.open("ai-settings", {
-        section: "cli",
+        section,
         ...(engine ? { engine } : {}),
       });
     } catch (error) {
@@ -2860,6 +2891,7 @@ export function useDevWorkbench() {
       autoDraft.defaultEngine =
         engines.value.find((e) => e.available && ["codex", "agy", "custom"].includes(e.engine))
           ?.engine ?? "agy";
+      if (autoDraft.defaultEngine === "custom") autoDraft.defaultApiMode = "direct";
       autoDraft.name = prefill.name;
       autoDraft.rootPath = prefill.rootPath;
       try {
@@ -3246,7 +3278,7 @@ export function useDevWorkbench() {
     openInCodeStudio,
     openInHostTerminal,
     openInHostPorts,
-    openInAiSettingsCli,
+    openAiSettings,
     handleIncomingOpenParams,
     copyText,
   };
