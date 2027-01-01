@@ -74,10 +74,25 @@ bash switch-kernel.sh --check
 
 1. **核对发布集合**。核对受保护的 24 个包及其签名。采用手动激活时，23 个桌面包在顶层，AI Runtime 基线在单独的手动安装目录。独立应用按安装清单分别核对。软件仓库中的可选应用不计入已安装数量。记录当前版本、摘要和授权，并保存内核、Host Agent、桌面、应用及数据的同一恢复点。
 2. **切换服务与桌面**。按上文流程更新配套的 Host Agent、内核和桌面。确认旧进程已退出、就绪接口正常，再核对软件中心的已安装版本。保留仍在使用的旧静态资源。若原有页面仍显示旧标题，保存工作后重载整个桌面，再打开软件中心检查。
-3. **按需安装 Harbor Browser**。宿主机需提供可运行的 Chromium 或 Google Chrome。核对[清单](../apps/harbor-browser/manifest.json)中的 `ca-certificates`、`xvfb`、`fonts-noto-cjk` 与八项能力，在软件中心完成验签、依赖检查和审批。0.1.0 升至 0.1.1 不增加能力。保留旧归档供回退。
+3. **按需安装 Harbor Browser**。宿主机需提供可运行的 Chromium 或 Google Chrome。核对[清单](../apps/harbor-browser/manifest.json)中的 `ca-certificates`、`xvfb`、`fonts-noto-cjk` 与本次升级涉及的能力差异，在软件中心完成验签、依赖检查和审批。保留旧归档供回退。
 4. **检查真实会话**。打开匿名仓，确认加载遮罩消失且能看到画面。新建、切换标签并调整窗口大小，检查画面继续更新，再关闭测试会话。桌面可以打开而站点访问失败时，分别检查宿主机 DNS 解析结果和出站拒绝记录。代理返回的保留地址可能触发限制。详见[浏览器运行与接口边界](../apps/harbor-browser/README.md#运行与接口边界)。
 
-若内核退出时报数据库锁等待超时，在替换文件前中止切换。核对服务状态和残留进程的归属，确认原版本可用并重新校验恢复点。升级后的应用验收见[桌面首屏验收](testing.md#桌面首屏验收)。
+停机后、替换文件前，检查 `systemctl show harbor-kernel.service -p Result -p ExecMainCode -p ExecMainStatus -p MainPID` 和本次停机日志。即使主进程已经退出，也要确认 `Result=success` 并核对残留进程。遇到异常退出或数据库锁等待超时，立即中止切换。核对服务状态和残留进程的归属，确认原版本可用并重新校验恢复点。升级后的应用验收见[桌面首屏验收](testing.md#桌面首屏验收)。
+
+## Agent 开发页面验证升级
+
+适用于[第五阶段](ai-roadmap.md#第五阶段的本机部署记录)。已部署第四阶段[轮次与输入契约](adr/0059-ai-input-and-turns.md)的主机可以单独更新应用。旧主机先按[切换与冒烟](#切换与冒烟)补齐内核，待应用任务结束再升级。
+
+| 顺序 | 本机验证版本 | 升级时核对 |
+| --- | --- | --- |
+| 1 | Harbor AI Runtime 1.3.0 | 在软件中心确认常驻服务已激活，等待在途调用结束 |
+| 2 | AI 配置 1.3.0 | 核对设置、模型读取及审计权限，检查管理入口 |
+| 3 | Harbor Browser 0.1.12 | 需要系统沙箱、Chrome 或 Chromium 及 Xvfb。相对 0.1.11 新增 `workspaces.read` 和 `preview.ticket` |
+| 4 | Harbor Agent 1.11.0 | 核对 `service.harbor-browser.dev-verify` 授权和工具栏中的「页面验证」 |
+
+使用其他 Browser 版本时，先确认清单已声明 `dev-verify`，保留所在版本线的引擎与权限。缺少该服务时应在对应版本线集成并重新发包，避免跨版本线降级。
+
+将验签后的归档放在[本地源顶层](software-repositories.md#内置源和自定义源)，由内核生成索引。核对文件名、哈希和大小后，在软件中心按表中顺序升级需要更新的应用。分别检查「已安装」中的版本、启用状态和授权。用测试工作区[验证页面](../apps/harbor-agent/README.md#验证开发页面)，按[验收矩阵](testing.md#harbor-agent-工作区交互验收)检查取消、隔离和记录。回退时先恢复 Agent，再按依赖逆序恢复相应应用及其授权，涉及数据变更时使用同一恢复点。
 
 ## 候选路由配套升级
 

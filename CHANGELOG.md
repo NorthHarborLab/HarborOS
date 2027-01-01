@@ -3,12 +3,13 @@
 按[维护变更日志](https://keepachangelog.com/zh-CN/1.1.0/)的方式记录用户和维护者关心的变更。发版时将已交付内容移到对应版本和日期下，注明影响组件、兼容性及迁移要求。历史提交不在此追溯推定为正式版本。
 
 ## 未发布
-### Harbor Agent 1.11.0 和 Harbor Browser 开发页面验证
+
+### Harbor Agent 1.11.0 和 Harbor Browser 0.1.12
 
 - 在工作区[验证开发页面](apps/harbor-agent/README.md#验证开发页面)。手工编排步骤，或让编程助手建议步骤。用户核对并确认后，临时浏览器执行检查，展示操作前后的截图、分步结果和错误计数。
 - 按账号与工作区保留最近 24 条摘要。手动添加的截图沿用输入区附件流程。API 直连保持纯文本。
 - Browser 新增 `workspaces.read` 和 `preview.ticket`，Agent 新增 `service.harbor-browser.dev-verify`。先更新带该服务的 Browser，再更新 Agent。已有第四阶段基础环境无需升级内核或迁移数据库。
-- 使用双引擎时应在该分支合入验证服务并按新版本打包。0.1.12 仅供使用 0.1 系列的环境升级。
+- 2027-01-01 已在本机核对四个应用的激活状态和新增权限，详见[部署记录](docs/ai-roadmap.md#第五阶段的本机部署记录)。使用其他浏览器版本线时按[升级说明](docs/deployment.md#agent-开发页面验证升级)确认验证服务。
 
 ### Harbor Agent 1.10.0
 

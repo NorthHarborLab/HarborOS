@@ -23,6 +23,7 @@
 | 规划 AI 能力与核对进度 | [七阶段开发计划](ai-roadmap.md) | [当前交付核对](ai-roadmap.md#当前交付核对) |
 | 选择编程助手或 API 直连 | [Harbor Agent](../apps/harbor-agent/README.md#选择会话引擎) · [模型轮次](sdk.md#harbor-agent-模型轮次) | [交互验收](testing.md#harbor-agent-工作区交互验收) |
 | 管理 AI 引擎与跨平台同步 | [AI 配置](../apps/system/ai-settings/web/README.md) · [Runtime 命令](../apps/system/ai-runtime/management.md) | [升级与回退](deployment.md#ai-配置-120-升级与回退) · [权限边界](adr/0057-ai-settings-management.md) · [验收](testing.md#ai-配置的本机管理) |
+| 使用 Agent 验证开发页面 | [操作步骤](../apps/harbor-agent/README.md#验证开发页面) · [审阅与隔离](adr/0061-agent-browser-verification.md) | [升级顺序与权限](deployment.md#agent-开发页面验证升级) · [本机部署记录](ai-roadmap.md#第五阶段的本机部署记录) |
 | 安装或验证 Harbor Browser | [浏览器运行条件](../apps/harbor-browser/README.md) · [隔离与接管](adr/0038-harbor-browser-sandbox-and-mind-governance.md) | [升级流程](deployment.md#桌面与独立浏览器升级)与真实画面流 |
 | 订阅或发布软件仓库 | [JSON 包源与优化计划](software-repositories.md) · [包源决策](adr/0016-store-json-index.md) | [元数据、图标、地址与签名安装](testing.md#软件中心-json-包源) |
 | 修改授权、代理或高危操作 | [安全开发与评审](security.md) | 失败与撤销路径、审计及敏感数据隔离 |

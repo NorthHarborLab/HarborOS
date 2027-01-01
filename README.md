@@ -88,12 +88,12 @@
 | --- | --- |
 | **[Harbor Mind](apps/harbor-mind/README.md)** | [主脑 0.1.11](docs/testing.md#2026-12-31-主脑配套升级复核) 增加成长与资料、七日趋势、战绩反馈和提醒审批。支持独立审议、微应用、历史复盘、闲时演练和 [Ark 离线交接](sdk/Harbor.Ark/README.md)。支持按项目确认、纠错和遗忘记忆。经独立复核的只读流程可手动启用，每次仍需核权。可按[本地策略](docs/sdk.md#候选路由)调整只读卡片顺序，支持文字与语音对话。左侧显示相册、个人白板的 MCP 调用状态，右侧跟随流式回复滚动。波形固定在对话区背景，适配深浅主题。支持 API、隔离 CLI 和离线模式。 |
 | **Harbor Code** | 独立全栈代码工作台：Monaco 多标签编辑、共享工作区文件锁、全文检索、LSP/语言支持与 Git 集成 |
-| **Harbor Agent** | AI 编程工作台，对接系统 AI 路由与 CLI 工具，在共享工作区审阅变更、管理 Git 和终端，并通过 Harbor Browser [验证开发页面](apps/harbor-agent/README.md#验证开发页面) |
+| **Harbor Agent** | AI 编程工作台，对接系统 AI 路由与 CLI 工具，在共享工作区审阅变更、管理 Git 和终端，并通过 Harbor Browser [验证开发页面](apps/harbor-agent/README.md#验证开发页面)。参见[升级顺序与权限](docs/deployment.md#agent-开发页面验证升级) |
 | **Harbor Board** | 个人白板与任务画布：多工作空间、双向状态绑定泳道（拖拽自动流转状态）、任务图片附件、开始/截止/提醒时间管理、依赖连线、桌面小组件与受控 MCP 任务服务 |
 | **Harbor Docker** | 容器与 Compose 管理：容器/镜像/网络/数据卷全生命周期控制、实时日志流与交互式 Exec 终端 |
 | **[Harbor DB](apps/harbor-db/README.md)** | 多引擎数据库开发工作台（2.1.0）：管理 SQLite、PostgreSQL、MySQL 与 Redis，采用分区活动栏与文件夹树形资源管理器、后端连接池与大表秒开、可视化设计器、单元格原地直编 SQL 提交、词条式 22 类组合筛选与表头直接排序、PG 大小写敏感智能补全与 EXPLAIN、结构/数据同步、7 格式流式导入导出、个人密钥双模录入及键值编辑 |
 | **Harbor ApiMan** | 接口调试工作台：集合与环境变量管理，支持 HTTP、SSE 与 WebSocket 调试及 `.http` 导入导出 |
-| **[Harbor Browser](apps/harbor-browser/README.md)** | 0.1.10 增加探索舱与登录后的手机分享入口，可按授权复核公开来源。在服务器隔离环境中运行 Chromium 或 Chrome，通过桌面查看实时画面、切换标签或接管会话。人工接管期间，自动化工具无法观察或操作页面。 |
+| **[Harbor Browser](apps/harbor-browser/README.md)** | 0.1.12 为 Agent 提供[开发页面验证服务](apps/harbor-browser/README.md#开发页面验证)，每次使用临时沙箱。探索舱可按授权复核公开来源，支持从已登录的手机分享内容。在服务器隔离环境中运行 Chromium 或 Chrome，通过桌面查看实时画面、切换标签或接管会话。人工接管期间，自动化工具无法观察或操作页面。 |
 | **Harbor Ladder** | 宿主机应用分流编排：策略规则集、节点订阅、DNS 探测与受控 TUN 代理编排 |
 | **[Harbor Photos](docs/harbor-photos.md)** | 按日、月、年浏览多个授权目录的照片和视频。媒体分析和目录扫描可分别设置并发数。支持后台缩略图与本机人物、场景、地点分类，手动和条件相册，可向指定账号动态共享手动相册。文件管理的“相册”库聚合各来源。支持离线隐私检查、独立口令加密、中文搜图、单张 JPEG 元数据写回和 Android 定时投递。搜图模型可按需下载或离线导入。 |
 | **Harbor DevKit** | 官方全栈 SDK 示例包：演示私有数据持久化、桌面小组件、文件关联与系统能力桥接 |
