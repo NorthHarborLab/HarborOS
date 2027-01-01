@@ -503,6 +503,12 @@ html[data-desktop-dragging="move"] .desktop-window.is-dragging .window-titlebar 
   background: var(--surface);
   overflow: hidden;
 }
+.desktop-window.is-headerless .window-content {
+  border-radius: inherit;
+}
+.desktop-window.is-headerless .resize-n {
+  height: 3px;
+}
 .window-content iframe {
   border: 0;
   height: 100%;

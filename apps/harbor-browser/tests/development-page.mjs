@@ -28,6 +28,7 @@ const site = createServer((req, res) => {
 site.listen(0, "127.0.0.1");
 await once(site, "listening");
 const units = new Map();
+const browserExits = [];
 const sdk = createServer(async (req, res) => {
   assert.equal(req.headers.authorization, "Bearer fixture");
   let text = "";
@@ -92,6 +93,8 @@ const sdk = createServer(async (req, res) => {
       ],
       { stdio: ["ignore", "ignore", "inherit", "pipe", "pipe"] },
     );
+    // Chrome may still be flushing its profile after the unit has been removed.
+    browserExits.push(once(chrome, "exit"));
     const bridge = unixServer((socket) => {
       socket.on("error", () => {});
       chrome.stdio[3].on("error", () => {});
@@ -214,5 +217,6 @@ try {
   }
   sdk.close();
   site.close();
+  await Promise.all(browserExits);
   rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
 }

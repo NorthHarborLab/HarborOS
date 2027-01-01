@@ -13,57 +13,42 @@ namespace Harbor.Browser.Tests;
 public sealed partial class BrowserEndpointTests
 {
     /// <summary>
-    /// 只有提权后可签发授权, 匹配必须同时满足账号, 会话仓, 网段, 端口与有效期
+    /// 内网仅在当前会话内生效, 同仓协作与之后重开的个人会话均不继承
     /// </summary>
-    /// <returns>真实存储与出站代理的联动验证任务</returns>
+    /// <returns>前台授权, 撤销, 销毁及内网边界检查任务</returns>
     [Fact]
-    public async Task IntranetGrantRequiresSudoAndExpiresAtExactDeadline()
+    public async Task IntranetAccessEndsWithSession()
     {
         var profile = await ProfileAsync();
-        var admin = Caller with { IsAdmin = true };
-        var sudo = admin with { SudoActive = true };
-        var input = new JsonObject
-        {
-            ["profileId"] = profile, ["hostOrCidr"] = "100.64.0.0/10",
-            ["allowedPorts"] = new JsonArray(8443, 443, 443), ["ttlMinutes"] = 1, ["reason"] = "Lab host",
-        };
-        const string route = "/intranet-grants";
-        var denied = await RequestAsync(route, input, 403, admin);
-        Assert.Equal("sudo_elevation_required", denied["code"]!.ToString());
-        Assert.Empty((await RequestAsync("/state"))["intranetGrants"]!.AsArray());
-        foreach (var invalid in new[] { 0, 1441 })
-        {
-            input["ttlMinutes"] = invalid;
-            var error = await RequestAsync(route, input, 400, sudo);
-            Assert.Equal("invalid_grant_ttl", error["code"]!.ToString());
-        }
-        input["ttlMinutes"] = 1;
-        var grant = await RequestAsync(route, input, caller: sudo);
-        Assert.Equal("[443,8443]", grant["allowedPorts"]!.ToJsonString());
+        var id = await StartAsync(profile);
+        var peer = await StartAsync(profile, "collaboration");
+        var path = "/sessions/" + id;
+        var sudo = Caller with { SudoActive = true };
+        await RequestAsync(path + "/intranet", new JsonObject(), 403);
+        await RequestAsync(path + "/intranet", new JsonObject(), 403, sudo, dispatch: true);
+        Assert.True((await RequestAsync(path + "/intranet", new JsonObject(), caller: sudo))["intranetAllowed"]!.GetValue<bool>());
+        Assert.False((await RequestAsync("/sessions/" + peer))["intranetAllowed"]!.GetValue<bool>());
+        await RequestAsync(path + "/intranet", status: 404, caller: Other, delete: true);
+        Assert.False((await RequestAsync(path + "/intranet", delete: true))["intranetAllowed"]!.GetValue<bool>());
+        await RequestAsync(path + "/intranet", new JsonObject(), caller: sudo);
+        await RequestAsync(path, delete: true);
+        var fresh = await StartAsync(profile);
+        Assert.False((await RequestAsync("/sessions/" + fresh))["intranetAllowed"]!.GetValue<bool>());
         var store = _app.Services.GetRequiredService<BrowserStore>();
-        var ip = IPAddress.Parse("100.93.15.2");
-        Assert.Null(await store.MatchActiveIntranetGrantAsync(Other.AccountId, profile, "test", ip, 443));
-        Assert.Null(await store.MatchActiveIntranetGrantAsync(Caller.AccountId, "wrong", "test", ip, 443));
-        Assert.Null(await store.MatchActiveIntranetGrantAsync(Caller.AccountId, profile, "test", ip, 80));
-        Assert.Null(await store.MatchActiveIntranetGrantAsync(Caller.AccountId, profile, "test", IPAddress.Parse("10.0.0.1"), 443));
         await using var proxy = new EgressProxyServer(Path.Combine(_root, "test.sock"), Caller.AccountId, profile, null, store, _sdk);
-        var allowed = await proxy.ResolveAndAuthorizeTargetAsync(ip.ToString(), 8443, "test", default);
-        Assert.Equal(ip, allowed.ValidatedIp);
-        var blocked = await proxy.ResolveAndAuthorizeTargetAsync("100.100.100.200", 443, "test", default);
-        Assert.Null(blocked.ValidatedIp);
-        Assert.Equal("ssrf_blocked_address", blocked.ReasonCode);
-        _now = _now.AddMilliseconds(59999);
-        Assert.Equal(grant["id"]!.ToString(), await store.MatchActiveIntranetGrantAsync(Caller.AccountId, profile, "test", ip, 443));
-        _now = _now.AddMilliseconds(1);
-        Assert.Null((await proxy.ResolveAndAuthorizeTargetAsync(ip.ToString(), 443, "test", default)).ValidatedIp);
-        Assert.Empty((await RequestAsync("/state"))["intranetGrants"]!.AsArray());
-        input["ttlMinutes"] = 1440;
-        var fresh = await RequestAsync(route, input, caller: sudo);
-        await RequestAsync(route + "/" + fresh["id"], status: 404, caller: Other, delete: true);
-        await RequestAsync(route + "/" + fresh["id"], delete: true);
-        Assert.Null(await store.MatchActiveIntranetGrantAsync(Caller.AccountId, profile, "test", ip, 443));
+        proxy.SetIntranet(true);
+        foreach (var ip in new[] { "10.8.1.19", "192.168.0.2", "172.16.2.1", "fd00::2" })
+        {
+            Assert.NotNull((await proxy.ResolveAndAuthorizeTargetAsync(ip, 19872, "test", default)).ValidatedIp);
+        }
+        foreach (var ip in new[] { "127.0.0.1", "169.254.169.254", "100.100.100.200", "::1" })
+        {
+            Assert.Null((await proxy.ResolveAndAuthorizeTargetAsync(ip, 443, "test", default)).ValidatedIp);
+        }
+        Assert.Null((await proxy.ResolveAndAuthorizeTargetAsync("10.0.0.1", 22, "test", default)).ValidatedIp);
+        proxy.SetIntranet(false);
+        Assert.Null((await proxy.ResolveAndAuthorizeTargetAsync("10.0.0.1", 80, "test", default)).ValidatedIp);
         Assert.Contains(_sdk.AuditEntries, item => item.Action == "egress.intranet_authorized");
-        Assert.DoesNotContain(_sdk.AuditEntries, item => item.Detail?.Contains("Lab host", StringComparison.Ordinal) == true);
     }
 
     /// <summary>
@@ -115,7 +100,7 @@ public sealed partial class BrowserEndpointTests
     }
 
     /// <summary>
-    /// 个人仓独占运行, 空闲回收时加密并清理明文, 主脑按仓恢复后删除时同时移除密文
+    /// 登录仓按模式独占运行, 空闲回收后分开恢复个人与协作密文, 删除仓时清理两份归档
     /// </summary>
     /// <returns>受控时钟下的封存与恢复验证任务</returns>
     [Fact]
@@ -153,9 +138,23 @@ public sealed partial class BrowserEndpointTests
         }, dispatch: true);
         Assert.Equal(profileId, observation["profileId"]!.ToString());
         Assert.NotEqual(id, observation["sessionId"]!.ToString());
-        var reopened = Sandbox.GetBridgePath(Sandbox.RecordedStartRequests.Last().UnitId);
-        Assert.Equal("test-cookie", await File.ReadAllTextAsync(Path.Combine(reopened, "profile", "Cookies")));
+        var reopened = Sandbox.GetBridgePath(Assert.Single(Sandbox.RecordedStartRequests).UnitId);
+        Assert.False(File.Exists(Path.Combine(reopened, "profile", "Cookies")));
+        await File.WriteAllTextAsync(Path.Combine(reopened, "profile", "Cookies"), "collaboration-cookie");
+        await RequestAsync("/sessions", launch);
+        var personal = Sandbox.RecordedStartRequests.Select(item => Sandbox.GetBridgePath(item.UnitId)).Single(path => path != reopened);
+        Assert.Equal("test-cookie", await File.ReadAllTextAsync(Path.Combine(personal, "profile", "Cookies")));
+        await RequestAsync("/sessions/" + observation["sessionId"], delete: true);
+        var collabVault = Path.Combine(_root, "vaults", Caller.AccountId.ToString(), profileId + ".collaboration.vault");
+        Assert.True(File.Exists(collabVault));
+        launch["mode"] = "collaboration";
+        await RequestAsync("/sessions", launch);
+        var restored = Sandbox.RecordedStartRequests.Select(item => Sandbox.GetBridgePath(item.UnitId)).Single(path => path != personal);
+        Assert.Equal("collaboration-cookie", await File.ReadAllTextAsync(Path.Combine(restored, "profile", "Cookies")));
         await RequestAsync("/profiles/" + profileId, delete: true);
+        Assert.False(File.Exists(collabVault));
+        Assert.False(Directory.Exists(restored));
+        Assert.False(Directory.Exists(personal));
         Assert.False(Directory.Exists(reopened));
         Assert.False(File.Exists(vault));
     }

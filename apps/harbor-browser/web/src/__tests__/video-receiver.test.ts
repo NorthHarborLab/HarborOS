@@ -101,3 +101,113 @@ it("never requests WebCodecs on a plain HTTP desktop", async () => {
   new SelkiesVideo(request, vi.fn()).start();
   expect(request).not.toHaveBeenCalled();
 });
+
+it("starts desktop RTC immediately on HTTP, cancels on timeout and can reconnect", async () => {
+  const { receiver, sent } = motion();
+  vi.stubGlobal("isSecureContext", false);
+  const { SelkiesVideo } = await import("../selkiesVideo");
+  const stream = new SelkiesVideo(vi.fn(), vi.fn(), () => receiver.begin(true));
+  stream.start();
+  expect(sent).toEqual([{ type: "rtc-start", text: "192.0.2.1" }]);
+  vi.advanceTimersByTime(7600);
+  expect(sent.at(-1)?.type).toBe("rtc-stop");
+  receiver.begin(true);
+  expect(sent).toHaveLength(2);
+  receiver.reset();
+  receiver.begin(true);
+  expect(sent.at(-1)?.type).toBe("rtc-start");
+  stream.close();
+  receiver.stop();
+});
+
+it("adjusts the desktop rate from recent RTC loss and waits for sustained recovery", async () => {
+  motion();
+  const tune = vi.fn();
+  let present!: VideoFrameRequestCallback;
+  const video = {
+    play: async () => {},
+    classList: { add: vi.fn(), remove: vi.fn() },
+    requestVideoFrameCallback(callback: VideoFrameRequestCallback) {
+      present = callback;
+      return 1;
+    },
+    cancelVideoFrameCallback: vi.fn(),
+  } as unknown as HTMLVideoElement;
+  const receiver = new VideoReceiver(() => video, vi.fn(), undefined, tune);
+  let count = 0;
+  vi.stubGlobal("MediaStream", class {});
+  vi.stubGlobal(
+    "RTCPeerConnection",
+    class {
+      ontrack?: (event: unknown) => void;
+      close = vi.fn();
+      async setRemoteDescription() {
+        this.ontrack?.({ track: { kind: "video" }, receiver: {} });
+      }
+      async createAnswer() {
+        return {
+          sdp: "a=recvonly\r\na=setup:active\r\na=ice-ufrag:abcd\r\na=ice-pwd:pwd\r\na=fingerprint:sha-256 test",
+        };
+      }
+      async setLocalDescription() {}
+      async getStats() {
+        count++;
+        return [
+          {
+            type: "inbound-rtp",
+            kind: "video",
+            bytesReceived: count * 100000,
+            framesDropped: 1,
+            packetsLost: 7,
+            packetsReceived: count * 100,
+          },
+          {
+            type: "candidate-pair",
+            state: "succeeded",
+            nominated: true,
+            currentRoundTripTime: 0.015,
+          },
+        ];
+      }
+    },
+  );
+  receiver.begin(true);
+  await receiver.offer("test");
+  present(0, {} as VideoFrameCallbackMetadata);
+  expect(await receiver.stats()).toEqual({ bytes: 100000, dropped: 1, rttMs: 15 });
+  expect(tune).toHaveBeenCalledWith(true);
+  for (let i = 0; i < 5; i++) await receiver.stats();
+  expect(tune).toHaveBeenCalledTimes(1);
+  expect(await receiver.stats()).toEqual({ bytes: 100000, dropped: 0, rttMs: 15 });
+  expect(tune).toHaveBeenLastCalledWith(false);
+  receiver.stop();
+  expect(await receiver.stats()).toBeUndefined();
+});
+
+it("reports presented frames and keeps JPEG coalescing out of video drop counts", async () => {
+  vi.useFakeTimers();
+  const { StreamMetrics } = await import("../streamMetrics");
+  const sample = new StreamMetrics();
+  sample.receive(1000000);
+  sample.drop();
+  sample.present("JPEG");
+  sample.decode(2);
+  vi.advanceTimersByTime(1000);
+  expect(sample.sample()).toMatchObject({ path: "JPEG", fps: 1, mbps: 8, dropped: 1, decodeMs: 2 });
+  sample.drop();
+  sample.present("H.264 · WebRTC", 1280, 720);
+  sample.decode(3);
+  vi.advanceTimersByTime(1000);
+  expect(sample.sample({ bytes: 375000, dropped: 0, rttMs: 11 })).toMatchObject({
+    path: "H.264 · WebRTC",
+    fps: 1,
+    mbps: 3,
+    dropped: 0,
+    rttMs: 11,
+    decodeMs: 3,
+    width: 1280,
+    height: 720,
+  });
+  vi.advanceTimersByTime(1000);
+  expect(sample.sample()).toMatchObject({ fps: 0, mbps: 0, decodeMs: undefined });
+});

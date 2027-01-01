@@ -60,6 +60,27 @@ if [[ ! -S "/sandbox/cdp.sock" ]]; then
   exit 1
 fi
 
+if [[ "${5:-}" == desktop ]]; then
+  cp /sandbox-ro/harbor-browser-portal /tmp/harbor-browser-portal
+  chmod 0755 /tmp/harbor-browser-portal
+  # An isolated session bus with no host socket or service activation.
+  export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/browser-bus"
+  cat >"$XDG_RUNTIME_DIR/session.conf" <<'BUS'
+  <busconfig><type>session</type><listen>unix:tmpdir=/tmp</listen><auth>EXTERNAL</auth><policy context="default">
+  <allow user="*"/><allow own="*"/><allow send_destination="*"/><allow receive_sender="*"/>
+  </policy></busconfig>
+BUS
+  dbus-daemon --config-file="$XDG_RUNTIME_DIR/session.conf" --address="$DBUS_SESSION_BUS_ADDRESS" --nopidfile --fork
+  /tmp/harbor-browser-portal &
+  portal=$!
+  for i in {1..200}; do
+    if [[ -S /sandbox/portal.sock ]]; then break; fi
+    kill -0 "$portal"
+    sleep 0.05
+  done
+  [[ -S /sandbox/portal.sock ]]
+fi
+
 "$BROWSER_BIN" \
   --remote-debugging-pipe \
   --proxy-server=http://127.0.0.1:18080 \

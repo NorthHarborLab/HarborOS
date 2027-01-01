@@ -1,5 +1,5 @@
 // One authenticated viewer per process. stdin is one line of ICE/DTLS
-// credentials followed by the MJPEG stream. stdout carries the offer only.
+// credentials followed by MJPEG or length-prefixed Annex B video.
 package main
 
 import (
@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/pion/ice/v4"
+	"github.com/pion/rtcp"
 	"github.com/pion/webrtc/v4"
 )
 
@@ -52,7 +53,8 @@ func run() error {
 	settings.SetIncludeLoopbackCandidate(true)
 	// An IP literal from the desktop may only select an existing local interface.
 	var local net.IP
-	if len(os.Args) == 2 {
+	desktop := len(os.Args) == 3 && os.Args[2] == "desktop"
+	if len(os.Args) >= 2 {
 		local = net.ParseIP(os.Args[1])
 	}
 	settings.SetIPFilter(func(ip net.IP) bool {
@@ -90,10 +92,23 @@ func run() error {
 		return err
 	}
 	sender := transceiver.Sender()
+	refresh := make(chan struct{}, 1)
 	go func() {
 		for {
-			if _, _, err := sender.ReadRTCP(); err != nil {
+			packets, _, err := sender.ReadRTCP()
+			if err != nil {
 				return
+			}
+			if desktop {
+				for _, pkt := range packets {
+					switch pkt.(type) {
+					case *rtcp.PictureLossIndication, *rtcp.FullIntraRequest:
+						select {
+						case refresh <- struct{}{}:
+						default:
+						}
+					}
+				}
 			}
 		}
 	}()
@@ -135,6 +150,25 @@ func run() error {
 		return ctx.Err()
 	case <-time.After(5 * time.Second):
 		return context.DeadlineExceeded
+	}
+	if desktop {
+		// Signal readiness before switching the upstream encoder. Never queue
+		// dependent frames during ICE negotiation or feed them to FFmpeg.
+		if _, err = fmt.Println("ready"); err != nil {
+			return err
+		}
+		go func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-refresh:
+					fmt.Println("key")
+					time.Sleep(500 * time.Millisecond)
+				}
+			}
+		}()
+		return relayDesktop(ctx, input, track)
 	}
 	return encode(ctx, input, track)
 }

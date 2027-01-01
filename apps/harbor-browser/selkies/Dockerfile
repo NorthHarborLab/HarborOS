@@ -3,7 +3,7 @@ FROM debian:trixie-slim
 COPY google-chrome.deb /tmp/google-chrome.deb
 COPY selkies.whl /tmp/selkies.whl
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      /tmp/google-chrome.deb xvfb x11-xserver-utils fonts-noto-cjk ca-certificates \
+      /tmp/google-chrome.deb xvfb x11-xserver-utils pulseaudio pulseaudio-utils fonts-noto-cjk ca-certificates \
       libicu76 libssl3t64 libxtst6 libxfixes3 libxdamage1 libxrandr2 unzip \
     && echo '58dbd798a36d83e8ffeb5902ef590e82ec3c1bdba43768294439b0654a3e4182  /tmp/selkies.whl' | sha256sum -c - \
     && unzip -p /tmp/selkies.whl selkies-2.3.2.data/scripts/selkies >/usr/local/bin/selkies \

@@ -2,14 +2,34 @@ using System.Buffers.Binary;
 using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Text;
+using System.Text.Json;
 
 namespace Harbor.Browser.Server;
 
 /// <summary>
-/// 连接单个观看者的私有 Selkies 2.3.2 通道, 仅允许桌面图像与显式键鼠输入
+/// 连接单个观看者的私有 Selkies 2.3.2 通道, 仅允许桌面图像, 按需输出的声音, 显式键鼠输入和单次文本传递
 /// </summary>
-internal sealed class SelkiesStream : IDisposable
+/// <param name="resized">上游已应用的实际分辨率通知</param>
+internal sealed class SelkiesStream(Action<int, int>? resized = null) : IDisposable
 {
+    /// <summary>
+    /// 同一条设置消息中的宽高必须成对更新, 包括编码器切换时
+    /// </summary>
+    private volatile string _dimensions = "";
+
+    /// <summary>
+    /// 当前观看窗口最近一次同步的最大化状态
+    /// </summary>
+    internal bool? Maximized { get; set; }
+
+    /// <summary>
+    /// 每次更新设置均保留最新的目标尺寸
+    /// </summary>
+    /// <param name="width">目标屏幕宽度</param>
+    /// <param name="height">目标屏幕高度</param>
+    private void SetDimensions(int width, int height) =>
+        _dimensions = $"\"initialClientWidth\":{width},\"initialClientHeight\":{height}";
+
     /// <summary>
     /// 仅在会话桥接目录上升级的 WebSocket
     /// </summary>
@@ -19,6 +39,26 @@ internal sealed class SelkiesStream : IDisposable
     /// 串行发送输入和流量确认, 避免并发写入破坏帧边界
     /// </summary>
     private readonly SemaphoreSlim _write = new(1, 1);
+
+    /// <summary>
+    /// 限制观看者切换码率的频率, 避免重复重置上游编码器
+    /// </summary>
+    private long _nextRate;
+
+    /// <summary>
+    /// 仅允许主动开启声音的当前观看者接收会话音频
+    /// </summary>
+    private volatile bool _audio;
+
+    /// <summary>
+    /// 本连接的文本传递状态, 不跨观看者共享请求或内容
+    /// </summary>
+    private readonly SelkiesClipboard _clipboard = new();
+
+    /// <summary>
+    /// 本连接已经发送给原生浏览器的控制键状态, 菜单粘贴时临时补齐
+    /// </summary>
+    private bool _control;
 
     /// <summary>
     /// 当前连接按下的鼠标按钮掩码, 拖动时保留
@@ -57,7 +97,8 @@ internal sealed class SelkiesStream : IDisposable
         _socket.Options.AddSubProtocol("selkies");
         _socket.Options.SetRequestHeader("Origin", "http://localhost");
         await _socket.ConnectAsync(new Uri("ws://localhost/api/websockets"), http, ct);
-        await SendAsync($$"""SETTINGS,{"initialClientWidth":{{width}},"initialClientHeight":{{height}},"tabId":"harbor","encoder":"jpeg","framerate":30,"jpeg_quality":80}""", ct);
+        SetDimensions(width, height);
+        await SendAsync($$"""SETTINGS,{"tabId":"harbor",{{_dimensions}},"encoder":"jpeg","framerate":30,"jpeg_quality":74,"rate_control_mode":"cbr","video_bitrate":4500}""", ct);
     }
 
     /// <summary>
@@ -65,8 +106,10 @@ internal sealed class SelkiesStream : IDisposable
     /// </summary>
     /// <param name="write">具有背压的已认证下游写入</param>
     /// <param name="ct">同屏连接结束信号</param>
+    /// <param name="notify">仅向当前观看者投递显式文本结果, 缺省时不投递</param>
     /// <returns>读取至上游关闭或下游取消的任务</returns>
-    internal async Task PumpAsync(Func<byte[], CancellationToken, Task> write, CancellationToken ct)
+    internal async Task PumpAsync(Func<byte[], CancellationToken, Task> write, CancellationToken ct,
+        Action<BrowserDesktopGestureDto>? notify = null)
     {
         var buffer = new byte[2 * 1024 * 1024];
         while (_socket.State == WebSocketState.Open)
@@ -93,6 +136,25 @@ internal sealed class SelkiesStream : IDisposable
                 {
                     await SendAsync("pong", ct);
                 }
+                else if (length is > 0 and <= 1024 && buffer[0] == '{' && resized is not null)
+                {
+                    ReadResolution(buffer.AsMemory(0, length));
+                }
+                else if (notify is not null && buffer.AsSpan(0, length).StartsWith("clipboard"u8) &&
+                    _clipboard.Receive(buffer.AsSpan(0, length)) is { } resultMessage)
+                {
+                    notify(resultMessage);
+                }
+                else if (_audio && buffer.AsSpan(0, length).SequenceEqual("AUDIO_STARTED"u8))
+                {
+                    await write([1, 0], ct);
+                }
+                continue;
+            }
+            // 未协商 RED, 仅接受单个 Opus 包, 最高位表示静音前的尾帧
+            if (_audio && length is > 2 and <= 1277 && buffer[0] == 1 && (buffer[1] & 127) == 0)
+            {
+                await write(buffer[..length], ct);
                 continue;
             }
             if ((length >= 8 && buffer[0] == 3 && buffer[6] == 0xff && buffer[7] == 0xd8) ||
@@ -106,6 +168,13 @@ internal sealed class SelkiesStream : IDisposable
     }
 
     /// <summary>
+    /// 仅为已建立的桌面视频流请求新的独立画面
+    /// </summary>
+    /// <param name="ct">视频通道终止信号</param>
+    /// <returns>发送请求的任务</returns>
+    internal Task RefreshAsync(CancellationToken ct) => SendAsync("REQUEST_KEYFRAME", ct);
+
+    /// <summary>
     /// 在会话接管锁内把已验证的输入转换成 Selkies 文本协议
     /// </summary>
     /// <param name="msg">标准浏览器键鼠或输入法事件</param>
@@ -113,10 +182,76 @@ internal sealed class SelkiesStream : IDisposable
     /// <returns>输入发送任务, 未识别的键不下发</returns>
     internal async Task InputAsync(BrowserWsClientMessageDto msg, CancellationToken ct)
     {
-        if (msg.Type == "desktop-video" && msg.Text is "jpeg" or "h264")
+        if (msg.Type == "viewport")
+        {
+            var width = Math.Clamp(msg.Width & ~1, 640, 2560);
+            var height = Math.Clamp(msg.Height & ~1, 480, 1440);
+            SetDimensions(width, height);
+            await SendAsync($"r,{width}x{height}", ct);
+        }
+        else if (msg.Type == "desktop-audio" && msg.Text is "on" or "off")
+        {
+            var enabled = msg.Text == "on";
+            if (_audio != enabled)
+            {
+                _audio = enabled;
+                await SendAsync(enabled ? "START_AUDIO" : "STOP_AUDIO", ct);
+            }
+        }
+        else if (msg.Type == "desktop-video" && msg.Text is "jpeg" or "h264")
         {
             var encoder = msg.Text == "h264" ? "h264enc" : "jpeg";
-            await SendAsync($$"""SETTINGS,{"tabId":"harbor","encoder":"{{encoder}}","picked":["encoder"]}""", ct);
+            await SendAsync($$"""SETTINGS,{"tabId":"harbor",{{_dimensions}},"encoder":"{{encoder}}","video_bitrate":4500,"framerate":30,"picked":["encoder","video_bitrate","framerate"]}""", ct);
+        }
+        else if (msg.Type == "desktop-rate" && msg.Text is "low" or "normal" && Environment.TickCount64 >= _nextRate)
+        {
+            _nextRate = Environment.TickCount64 + 1000;
+            var low = msg.Text == "low";
+            await SendAsync($$"""SETTINGS,{"tabId":"harbor",{{_dimensions}},"video_bitrate":{{(low ? 2200 : 4500)}},"framerate":{{(low ? 20 : 30)}},"picked":["video_bitrate","framerate"]}""", ct);
+        }
+        else if (msg is { Type: "desktop-address", Gesture: > 0, Text: "copy" })
+        {
+            // 仅由用户触发地址栏复制, 只接收本次快捷键带来的单个纯文本变化
+            await ChordAsync(108, ct);
+            await Task.Delay(40, ct);
+            _clipboard.Begin(msg.Gesture);
+            await ChordAsync(99, ct);
+            await TapAsync(65307, ct);
+        }
+        else if (msg is { Type: "desktop-history", Text: "back" or "forward" })
+        {
+            await SendAsync("kd,65513", ct);
+            await TapAsync(msg.Text == "back" ? 0xff51 : 0xff53, ct);
+            await SendAsync("ku,65513", ct);
+        }
+        else if (msg.Type == "desktop-open")
+        {
+            // 在独立新标签的地址栏打开用户选择的书签, 不覆盖当前页面输入
+            if (msg.Text != "about:blank" && (!IpSecurityGuard.TryValidateHttpUrl(msg.Text, out _) ||
+                msg.Text is null || msg.Text.Any(char.IsControl) || Encoding.UTF8.GetByteCount(msg.Text) > SelkiesClipboard.TextLimit))
+            {
+                throw new JsonException();
+            }
+            await ChordAsync(116, ct);
+            if (msg.Text != "about:blank")
+            {
+                await Task.Delay(100, ct);
+                await ChordAsync(108, ct);
+                await InputAsync(new("desktop-paste", Text: msg.Text), ct);
+                await TapAsync(65293, ct);
+            }
+        }
+        else if (msg.Type == "desktop-paste")
+        {
+            _clipboard.Begin(0);
+            if (string.IsNullOrEmpty(msg.Text) || msg.Text.Contains('\0') ||
+                Encoding.UTF8.GetByteCount(msg.Text) > SelkiesClipboard.TextLimit)
+            {
+                throw new JsonException();
+            }
+            // 先写入本次明确粘贴的纯文本, 再让原生地址栏或网页处理唯一一次快捷键
+            await SendAsync("cw," + Convert.ToBase64String(Encoding.UTF8.GetBytes(msg.Text)), ct);
+            await ChordAsync(118, ct);
         }
         else if (msg.Type == "ime" && !string.IsNullOrEmpty(msg.Text))
         {
@@ -124,6 +259,14 @@ internal sealed class SelkiesStream : IDisposable
         }
         else if (msg.Type == "key" && msg.EventType is "keyDown" or "keyUp" && KeySym(msg.Key) is int key)
         {
+            if (key == 0xffe3)
+            {
+                _control = msg.EventType == "keyDown";
+            }
+            if (_control && msg is { EventType: "keyDown", Key: "c" or "x", Modifiers: 2, Gesture: > 0 })
+            {
+                _clipboard.Begin(msg.Gesture);
+            }
             await SendAsync((msg.EventType == "keyDown" ? "kd," : "ku,") + key, ct);
         }
         else if (msg.Type == "mouse" && msg.EventType is "mousePressed" or "mouseReleased" or "mouseMoved" or "mouseWheel")
@@ -145,6 +288,62 @@ internal sealed class SelkiesStream : IDisposable
                 await SendAsync($"{point}{_buttons | bit},{count}", ct);
             }
             await SendAsync($"{point}{_buttons},0", ct);
+        }
+    }
+
+    /// <summary>
+    /// 只接受主显示器已确认的尺寸, 不转发上游任意文本或预测尚未完成的调整
+    /// </summary>
+    /// <param name="message">有长度限制的上游控制帧</param>
+    private void ReadResolution(ReadOnlyMemory<byte> message)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(message);
+            var frame = document.RootElement;
+            if (frame.TryGetProperty("type", out var type) && type.ToString() == "stream_resolution" &&
+                frame.TryGetProperty("displayId", out var display) && display.ToString() == "primary" &&
+                frame.TryGetProperty("width", out var w) && w.ValueKind == JsonValueKind.Number && w.TryGetInt32(out var width) &&
+                frame.TryGetProperty("height", out var h) && h.ValueKind == JsonValueKind.Number && h.TryGetInt32(out var height) &&
+                width is >= 640 and <= 2560 && height is >= 480 and <= 1440)
+            {
+                resized?.Invoke(width, height);
+            }
+        }
+        catch (JsonException)
+        {
+            // 非分辨率消息不参与会话更新
+        }
+    }
+
+    /// <summary>
+    /// 发送单个 X11 按键, 确保在同一输入队列中释放
+    /// </summary>
+    /// <param name="key">受信任的内部键值</param>
+    /// <param name="ct">观看连接取消令牌</param>
+    /// <returns>按下与释放任务</returns>
+    private async Task TapAsync(int key, CancellationToken ct)
+    {
+        await SendAsync($"kd,{key}", ct);
+        await SendAsync($"ku,{key}", ct);
+    }
+
+    /// <summary>
+    /// 使用 Chrome 原生组合键, 保留用户已经按下的控制键
+    /// </summary>
+    /// <param name="key">组合键的字母键值</param>
+    /// <param name="ct">观看连接取消令牌</param>
+    /// <returns>完整组合键发送任务</returns>
+    private async Task ChordAsync(int key, CancellationToken ct)
+    {
+        if (!_control)
+        {
+            await SendAsync("kd,65507", ct);
+        }
+        await TapAsync(key, ct);
+        if (!_control)
+        {
+            await SendAsync("ku,65507", ct);
         }
     }
 

@@ -312,6 +312,40 @@ internal sealed class EgressProxyServer : IAsyncDisposable
     private readonly CancellationTokenSource _shutdown = new();
 
     /// <summary>
+    /// 会话本地授权, 撤销时切断使用本次授权的长连接
+    /// </summary>
+    private volatile CancellationTokenSource? _intranet;
+
+    /// <summary>
+    /// 为当前会话创建独立授权周期, 禁止探索舱扩大网络范围
+    /// </summary>
+    /// <param name="allow">允许访问受限内网段</param>
+    internal void SetIntranet(bool allow)
+    {
+        var old = Interlocked.Exchange(ref _intranet, allow && Scout is null ? new CancellationTokenSource() : null);
+        old?.Cancel();
+    }
+
+    /// <summary>
+    /// 对已核验的目标或上游代理绑定本次内网授权, 撤销后拒绝复用旧隧道
+    /// </summary>
+    /// <param name="ip">单次解析后固定的目标地址</param>
+    /// <param name="proxy">已固定地址的代理</param>
+    /// <param name="ct">当前连接的关闭信号</param>
+    /// <returns>仅内网通道需要附加的生命周期</returns>
+    private CancellationTokenSource? RouteLifetime(IPAddress ip, string? proxy, CancellationToken ct)
+    {
+        if (IpSecurityGuard.ClassifyAddress(ip, out _) != IpAccessClassification.IntranetRestricted &&
+            (proxy is null || IpSecurityGuard.ClassifyAddress(IPAddress.Parse(new Uri(proxy).IdnHost), out _) != IpAccessClassification.IntranetRestricted))
+        {
+            return null;
+        }
+        var permission = _intranet?.Token ?? new CancellationToken(true);
+        permission.ThrowIfCancellationRequested();
+        return CancellationTokenSource.CreateLinkedTokenSource(ct, permission);
+    }
+
+    /// <summary>
     /// Unix 域监听套接字句柄
     /// </summary>
     private Socket? _listener;
@@ -543,6 +577,8 @@ internal sealed class EgressProxyServer : IAsyncDisposable
             return;
         }
 
+        using var lifetime = RouteLifetime(allowedIp, proxy, cancellationToken);
+        cancellationToken = lifetime?.Token ?? cancellationToken;
         Stream upstreamStream;
         try
         {
@@ -620,6 +656,8 @@ internal sealed class EgressProxyServer : IAsyncDisposable
             return;
         }
 
+        using var lifetime = RouteLifetime(allowedIp, proxy, cancellationToken);
+        cancellationToken = lifetime?.Token ?? cancellationToken;
         Stream upstreamStream;
         try
         {
@@ -791,8 +829,7 @@ internal sealed class EgressProxyServer : IAsyncDisposable
             var decision = IpSecurityGuard.EvaluateEndpoint(ip, port);
             if (Scout is null && decision.ReasonCode == "intranet_grant_required")
             {
-                currentGrantId = await _store.MatchActiveIntranetGrantAsync(
-                    _accountId, _profileId, cleanHost, ip, port, cancellationToken).ConfigureAwait(false);
+                currentGrantId = _intranet is { IsCancellationRequested: false } ? $"session:{_accountId}" : null;
                 decision = IpSecurityGuard.EvaluateEndpoint(ip, port, (_, _) => currentGrantId is not null);
             }
 
@@ -1048,6 +1085,7 @@ internal sealed class EgressProxyServer : IAsyncDisposable
     /// <returns>释放完成任务</returns>
     public async ValueTask DisposeAsync()
     {
+        SetIntranet(false);
         await _shutdown.CancelAsync().ConfigureAwait(false);
         if (_listener is not null)
         {

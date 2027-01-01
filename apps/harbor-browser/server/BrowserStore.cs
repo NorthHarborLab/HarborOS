@@ -1,7 +1,5 @@
 using System.Globalization;
-using System.Net;
 using System.Security.Cryptography;
-using System.Text.Json;
 using Harbor.Sqlite;
 
 namespace Harbor.Browser.Server;
@@ -16,6 +14,7 @@ namespace Harbor.Browser.Server;
 /// <param name="UpstreamProxyUrl">可选上游代理地址</param>
 /// <param name="SealedArchiveName">加密封存文件名 (未封存时为空)</param>
 /// <param name="CreatedAtMs">创建 UTC 毫秒时间戳</param>
+/// <param name="CollaborationArchiveName">单独封存的协作环境文件名</param>
 internal sealed record StoredBrowserProfile(
     string Id,
     long AccountId,
@@ -23,10 +22,11 @@ internal sealed record StoredBrowserProfile(
     string Kind,
     string? UpstreamProxyUrl,
     string? SealedArchiveName,
-    long CreatedAtMs);
+    long CreatedAtMs,
+    string? CollaborationArchiveName = null);
 
 /// <summary>
-/// 通过 Harbor.Sqlite 写门控管理账号级隔离的浏览器会话仓, 书签与限时内网授权数据
+/// 通过 Harbor.Sqlite 写门控管理账号级隔离的浏览器会话仓, 书签及代理配置
 /// </summary>
 internal sealed partial class BrowserStore
 {
@@ -112,7 +112,7 @@ internal sealed partial class BrowserStore
 
         return _db.QuerySingleOrDefaultAsync(
             """
-            SELECT id, account_id, name, kind, upstream_proxy_url, sealed_archive_name, created_at_ms
+            SELECT id, account_id, name, kind, upstream_proxy_url, sealed_archive_name, created_at_ms, collaboration_archive_name
             FROM browser_profiles
             WHERE id = $id AND account_id = $account;
             """,
@@ -232,12 +232,14 @@ internal sealed partial class BrowserStore
     /// </summary>
     /// <param name="accountId">归属账号标识</param>
     /// <param name="profileId">会话仓标识</param>
+    /// <param name="collaboration">仅更新协作独立归档时为真</param>
     /// <param name="sealedArchiveName">封存文件名</param>
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>更新完成任务</returns>
     public Task MarkProfileSealedAsync(
         long accountId,
         string profileId,
+        bool collaboration,
         string sealedArchiveName,
         CancellationToken cancellationToken = default)
     {
@@ -245,11 +247,14 @@ internal sealed partial class BrowserStore
         return _db.ExecuteWriteAsync(
             """
             UPDATE browser_profiles
-            SET sealed_archive_name = $archive, updated_at_ms = $now
+            SET sealed_archive_name = CASE WHEN $collab = 0 THEN $archive ELSE sealed_archive_name END,
+                collaboration_archive_name = CASE WHEN $collab = 1 THEN $archive ELSE collaboration_archive_name END,
+                updated_at_ms = $now
             WHERE id = $id AND account_id = $account AND kind = 'authenticated';
             """,
             p =>
             {
+                p.AddWithValue("$collab", collaboration ? 1 : 0);
                 p.AddWithValue("$archive", sealedArchiveName);
                 p.AddWithValue("$now", now);
                 p.AddWithValue("$id", profileId);
@@ -291,15 +296,6 @@ internal sealed partial class BrowserStore
             {
                 return (false, (string?)null);
             }
-
-            await tx.ExecuteAsync(
-                "DELETE FROM intranet_grants WHERE profile_id = $id AND account_id = $account;",
-                p =>
-                {
-                    p.AddWithValue("$id", cleanId);
-                    p.AddWithValue("$account", accountId);
-                },
-                token).ConfigureAwait(false);
 
             var removed = await tx.ExecuteAsync(
                 "DELETE FROM browser_profiles WHERE id = $id AND account_id = $account;",
@@ -425,230 +421,42 @@ internal sealed partial class BrowserStore
     }
 
     /// <summary>
-    /// 列出指定账号当前未过期的内网访问授权记录并顺带清理已过期条目
+    /// 仅同步实际写入 Chrome 的网页书签, 去重并限定修改与移除只能影响同仓同模式导入的记录
     /// </summary>
-    /// <param name="accountId">已认证账号标识</param>
-    /// <param name="cancellationToken">取消令牌</param>
-    /// <returns>活跃内网访问授权 DTO 列表</returns>
-    public async Task<IReadOnlyList<BrowserIntranetGrantDto>> ListActiveIntranetGrantsAsync(
-        long accountId,
-        CancellationToken cancellationToken = default)
+    /// <param name="profile">当前桌面的所属仓</param>
+    /// <param name="collaboration">当前会话是否为主脑协作</param>
+    /// <param name="guid">Chrome 生成的书签编号</param>
+    /// <param name="change">来自隔离单元的原生书签事件</param>
+    /// <returns>是否需要刷新收藏夹</returns>
+    internal async Task<bool> SyncChromeBookmarkAsync(StoredBrowserProfile profile, bool collaboration, Guid guid, PortalEvent change)
     {
-        var now = NowMs();
-        await _db.ExecuteWriteAsync(
-                "DELETE FROM intranet_grants WHERE account_id = $account AND expires_at_ms <= $now;",
-                p =>
-                {
-                    p.AddWithValue("$account", accountId);
-                    p.AddWithValue("$now", now);
-                },
-                cancellationToken)
-            .ConfigureAwait(false);
-
-        var rows = await _db.QueryListAsync(
-                """
-                SELECT id, profile_id, host_or_cidr, allowed_ports_json, ttl_minutes, reason, created_at_ms, expires_at_ms
-                FROM intranet_grants
-                WHERE account_id = $account AND expires_at_ms > $now
-                ORDER BY created_at_ms DESC;
-                """,
-                static row =>
-                {
-                    var ports = JsonSerializer.Deserialize(row.GetString(3), BrowserJsonContext.Default.Int32Array) ?? [];
-                    return new BrowserIntranetGrantDto(
-                        row.GetString(0),
-                        row.GetString(1),
-                        row.GetString(2),
-                        ports,
-                        row.GetInt32(4),
-                        row.GetString(5),
-                        FormatIso(row.GetInt64(6)),
-                        FormatIso(row.GetInt64(7)));
-                },
-                p =>
-                {
-                    p.AddWithValue("$account", accountId);
-                    p.AddWithValue("$now", now);
-                },
-                cancellationToken)
-            .ConfigureAwait(false);
-        return rows;
-    }
-
-    /// <summary>
-    /// 校验目标会话仓归属, 内网范围与 TTL 边界后持久化新建 Sudo 内网访问授权
-    /// </summary>
-    /// <param name="accountId">已通过 Sudo 核验的账号标识</param>
-    /// <param name="request">内网授权创建载荷</param>
-    /// <param name="cancellationToken">取消令牌</param>
-    /// <returns>新建的内网访问授权 DTO</returns>
-    public async Task<BrowserIntranetGrantDto> CreateIntranetGrantAsync(
-        long accountId,
-        BrowserCreateIntranetGrantRequest request,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        var profile = await GetStoredProfileAsync(accountId, request.ProfileId, cancellationToken).ConfigureAwait(false);
-        if (profile is null)
-        {
-            throw new BrowserApiException(
-                404,
-                "profile_not_found",
-                "授权绑定的会话仓不存在",
-                "Target browser profile for intranet grant does not exist");
-        }
-
-        if (request.TtlMinutes is < 1 or > 1440)
-        {
-            throw new BrowserApiException(
-                400,
-                "invalid_grant_ttl",
-                "内网授权有效时长须介于 1 至 1440 分钟之间",
-                "Intranet grant TTL must be between 1 and 1440 minutes");
-        }
-
-        var reason = (request.Reason ?? string.Empty).Trim();
-        if (reason.Length is < 2 or > 240)
-        {
-            throw new BrowserApiException(
-                400,
-                "invalid_grant_reason",
-                "请填写 2 到 240 字的内网访问授权审计原因",
-                "Intranet grant reason must be between 2 and 240 characters");
-        }
-
-        var distinctPorts = (request.AllowedPorts ?? [])
-            .Distinct()
-            .OrderBy(static p => p)
-            .ToArray();
-        if (!IpSecurityGuard.TryValidateIntranetGrantTarget(
-                request.HostOrCidr,
-                distinctPorts,
-                out var normalizedTarget,
-                out var errorReason))
-        {
-            throw new BrowserApiException(
-                400,
-                "invalid_intranet_target",
-                $"内网授权目标校验未通过: {errorReason}",
-                "Invalid or forbidden intranet grant target or ports");
-        }
-
-        var id = "ing_" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
-        var now = NowMs();
-        var expiresAt = now + (request.TtlMinutes * 60_000L);
-        var portsJson = JsonSerializer.Serialize(distinctPorts, BrowserJsonContext.Default.Int32Array);
-
-        await _db.ExecuteWriteAsync(
-                """
-                INSERT INTO intranet_grants (id, account_id, profile_id, host_or_cidr, allowed_ports_json, ttl_minutes, reason, created_at_ms, expires_at_ms)
-                VALUES ($id, $account, $profile, $target, $ports, $ttl, $reason, $now, $expires);
-                """,
-                p =>
-                {
-                    p.AddWithValue("$id", id);
-                    p.AddWithValue("$account", accountId);
-                    p.AddWithValue("$profile", profile.Id);
-                    p.AddWithValue("$target", normalizedTarget);
-                    p.AddWithValue("$ports", portsJson);
-                    p.AddWithValue("$ttl", request.TtlMinutes);
-                    p.AddWithValue("$reason", reason);
-                    p.AddWithValue("$now", now);
-                    p.AddWithValue("$expires", expiresAt);
-                },
-                cancellationToken)
-            .ConfigureAwait(false);
-
-        return new BrowserIntranetGrantDto(
-            id,
-            profile.Id,
-            normalizedTarget,
-            distinctPorts,
-            request.TtlMinutes,
-            reason,
-            FormatIso(now),
-            FormatIso(expiresAt));
-    }
-
-    /// <summary>
-    /// 立即吊销删除归属当前账号的指定内网访问授权记录
-    /// </summary>
-    /// <param name="accountId">已认证账号标识</param>
-    /// <param name="grantId">授权记录标识</param>
-    /// <param name="cancellationToken">取消令牌</param>
-    /// <returns>命中并吊销时返回 true</returns>
-    public async Task<bool> DeleteIntranetGrantAsync(
-        long accountId,
-        string grantId,
-        CancellationToken cancellationToken = default)
-    {
-        if (string.IsNullOrWhiteSpace(grantId))
+        if (!IpSecurityGuard.TryValidateHttpUrl(change.Url, out var url) || url.AbsoluteUri.Length > 8192)
         {
             return false;
         }
-
-        var removed = await _db.ExecuteWriteAsync(
-                "DELETE FROM intranet_grants WHERE id = $id AND account_id = $account;",
-                p =>
-                {
-                    p.AddWithValue("$id", grantId.Trim());
-                    p.AddWithValue("$account", accountId);
-                },
-                cancellationToken)
-            .ConfigureAwait(false);
-        return removed > 0;
-    }
-
-    /// <summary>
-    /// 核验指定 (accountId, profileId) 在当前时刻是否拥有精确匹配目标主机/CIDR 与端口的未过期内网授权
-    /// </summary>
-    /// <param name="accountId">会话归属账号标识</param>
-    /// <param name="profileId">会话绑定的会话仓标识</param>
-    /// <param name="requestHost">出站请求原始主机名或 IP</param>
-    /// <param name="resolvedIp">单次解析得到的目标 IPAddress</param>
-    /// <param name="port">目标 TCP 端口</param>
-    /// <param name="cancellationToken">取消令牌</param>
-    /// <returns>存在有效匹配授权时返回匹配的授权 ID, 否则返回 null</returns>
-    public async Task<string?> MatchActiveIntranetGrantAsync(
-        long accountId,
-        string profileId,
-        string requestHost,
-        IPAddress resolvedIp,
-        int port,
-        CancellationToken cancellationToken = default)
-    {
-        var now = NowMs();
-        var candidates = await _db.QueryListAsync(
-                """
-                SELECT id, host_or_cidr, allowed_ports_json
-                FROM intranet_grants
-                WHERE account_id = $account AND profile_id = $profile AND expires_at_ms > $now;
-                """,
-                static row => (Id: row.GetString(0), HostOrCidr: row.GetString(1), PortsJson: row.GetString(2)),
-                p =>
-                {
-                    p.AddWithValue("$account", accountId);
-                    p.AddWithValue("$profile", profileId);
-                    p.AddWithValue("$now", now);
-                },
-                cancellationToken)
-            .ConfigureAwait(false);
-
-        foreach (var candidate in candidates)
+        var scopedId = $"chrome_{profile.Id}_{(collaboration ? "c" : "p")}_{guid:N}";
+        if (change.Kind == "removed")
         {
-            var ports = JsonSerializer.Deserialize(candidate.PortsJson, BrowserJsonContext.Default.Int32Array);
-            if (ports is null || !ports.Contains(port))
-            {
-                continue;
-            }
-
-            if (IpSecurityGuard.MatchesHostOrCidr(candidate.HostOrCidr, requestHost, resolvedIp))
-            {
-                return candidate.Id;
-            }
+            return await DeleteBookmarkAsync(profile.AccountId, scopedId);
         }
-
-        return null;
+        var title = string.IsNullOrWhiteSpace(change.Title) ? url.Host : change.Title.Trim();
+        var updated = await _db.ExecuteWriteAsync(
+            """
+            INSERT INTO browser_bookmarks(id, account_id, title, url, created_at_ms)
+            SELECT $id, $account, $title, $url, $now
+            WHERE NOT EXISTS (SELECT 1 FROM browser_bookmarks WHERE account_id = $account AND url = $url AND id <> $id)
+            ON CONFLICT(id) DO UPDATE SET title = excluded.title, url = excluded.url
+            WHERE browser_bookmarks.account_id = excluded.account_id;
+            """,
+            p =>
+            {
+                p.AddWithValue("$id", scopedId);
+                p.AddWithValue("$account", profile.AccountId);
+                p.AddWithValue("$title", title[..Math.Min(160, title.Length)]);
+                p.AddWithValue("$url", url.AbsoluteUri);
+                p.AddWithValue("$now", NowMs());
+            });
+        return updated > 0;
     }
 
     /// <summary>
@@ -662,7 +470,7 @@ internal sealed partial class BrowserStore
         CancellationToken cancellationToken) =>
         _db.QueryListAsync(
             """
-            SELECT id, account_id, name, kind, upstream_proxy_url, sealed_archive_name, created_at_ms
+            SELECT id, account_id, name, kind, upstream_proxy_url, sealed_archive_name, created_at_ms, collaboration_archive_name
             FROM browser_profiles
             WHERE account_id = $account
             ORDER BY created_at_ms ASC;
@@ -684,7 +492,8 @@ internal sealed partial class BrowserStore
             row.GetString(3),
             row.GetNullableString(4),
             row.GetNullableString(5),
-            row.GetInt64(6));
+            row.GetInt64(6),
+            row.GetNullableString(7));
 
     /// <summary>
     /// 将内部会话仓记录转换为对外 DTO

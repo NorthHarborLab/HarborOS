@@ -5,6 +5,10 @@ export interface ShellLabels {
   aiLimits: string;
   aiLimitsDetail: string;
   frameError: string;
+  moveToolbar: string;
+  showToolbar: string;
+  pinToolbar: string;
+  unpinToolbar: string;
   frameProtocol: string;
   frameCredentials: string;
   frameIsolation: string;
@@ -47,6 +51,10 @@ export interface ShellLabels {
 }
 
 const ZH: ShellLabels = {
+  moveToolbar: "拖动菜单栏，双击复位，按住 Shift 拖动窗口",
+  showToolbar: "显示菜单栏",
+  pinToolbar: "固定菜单栏",
+  unpinToolbar: "取消固定，自动隐藏",
   aiLimits: "设置限额",
   aiLimitsDetail: "设置每日预算、单次输出 Token 和最大并发数",
   frameError: "应用来源未通过安全校验",
@@ -106,6 +114,10 @@ const ZH: ShellLabels = {
 };
 
 const EN: ShellLabels = {
+  moveToolbar: "Drag toolbar, double-click to reset. Shift-drag to move window",
+  showToolbar: "Show toolbar",
+  pinToolbar: "Pin toolbar",
+  unpinToolbar: "Unpin and auto-hide",
   aiLimits: "Set limits",
   aiLimitsDetail: "Daily budget, output tokens and concurrent calls",
   frameError: "App origin check failed",

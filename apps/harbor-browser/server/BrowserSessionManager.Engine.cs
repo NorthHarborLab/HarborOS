@@ -13,9 +13,10 @@ internal sealed partial class BrowserSessionManager
     /// <param name="caller">内核校验的前台身份</param>
     /// <param name="preference">仅含引擎选择的配置</param>
     /// <param name="ct">配置取消信号</param>
+    /// <param name="expected">刚通过验收的镜像编号, 直接授权已有镜像时为空</param>
     /// <returns>已保存的引擎选择</returns>
     public async Task<EnginePreference> ConfigureEngineAsync(
-        HarborCallerIdentity caller, EnginePreference preference, CancellationToken ct)
+        HarborCallerIdentity caller, EnginePreference preference, CancellationToken ct, string? expected = null)
     {
         if (preference.Engine is not ("native" or "selkies"))
         {
@@ -32,11 +33,26 @@ internal sealed partial class BrowserSessionManager
         try
         {
             var scoped = _sdk.WithCallerTrace(caller.TraceId);
-            var spec = enable ? (await _selkies.ResolveAsync(scoped, ct)).Fingerprint(caller.AccountId) : null;
+            if (expected is not null && Interlocked.Read(ref _buildingAccount) != caller.AccountId)
+            {
+                throw new BrowserApiException(409, "selkies_preference_changed",
+                    "构建期间已更改引擎设置，保留最新选择", "Engine settings changed during the build. Your latest choice was kept");
+            }
+            var template = enable ? await _selkies.ResolveAsync(scoped, ct) : null;
+            if (expected is not null && template?.Matches(expected) != true)
+            {
+                throw new BrowserApiException(409, "selkies_image_changed",
+                    "镜像在验收后已变更，请重新检查", "Image changed after verification. Check again");
+            }
+            var spec = template?.Fingerprint(caller.AccountId);
             var action = enable ? "browser.authorize" : "browser.revoke";
             await scoped.WriteAuditAsync(new("host.docker", action, $"account:{caller.AccountId}",
                 Detail: spec ?? "native"), ct);
             await _store.SetEngineAsync(caller.AccountId, spec, ct);
+            if (expected is null)
+            {
+                Interlocked.CompareExchange(ref _buildingAccount, -1, caller.AccountId);
+            }
             return preference;
         }
         finally

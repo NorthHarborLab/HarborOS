@@ -28,7 +28,7 @@ public sealed record CdpTabStateSnapshot(
 /// <summary>
 /// 定义零主世界 JS 污染 的浏览器管道控制器契约
 /// </summary>
-internal interface ICdpSessionController : IAsyncDisposable
+internal interface ICdpSessionController : ISessionTransport
 {
     /// <summary>
     /// 连接沙箱 CDP 管道, 绑定目标页面并开启实时画面推流
@@ -200,7 +200,7 @@ internal interface ICdpSessionController : IAsyncDisposable
 /// <summary>
 /// 经沙箱桥接目录 Unix 域套接字连接 Chromium --remote-debugging-pipe (空字节分隔帧) 的零污染控制器
 /// </summary>
-internal sealed partial class CdpPipeClient : ICdpSessionController
+internal sealed partial class CdpPipeClient : ICdpSessionController, IDesktopWindow
 {
     /// <summary>
     /// 单条 CDP 消息允许缓冲的最大字节上限 (16 MiB, 容纳高分辨率截图帧)
@@ -251,6 +251,16 @@ internal sealed partial class CdpPipeClient : ICdpSessionController
     /// 后台逐帧解析循环任务
     /// </summary>
     private Task? _readLoopTask;
+
+    /// <summary>
+    /// 完成管道清理后唤醒会话管理器
+    /// </summary>
+    private readonly TaskCompletionSource _disconnected = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>
+    /// 控制管道终止时完成, 不受观看者重连影响
+    /// </summary>
+    public Task Disconnected => _disconnected.Task;
 
     /// <summary>
     /// 自增 JSON-RPC 命令编号
@@ -1353,6 +1363,7 @@ internal sealed partial class CdpPipeClient : ICdpSessionController
         }
         finally
         {
+            _disconnected.TrySetResult();
             ArrayPool<byte>.Shared.Return(readBuf);
             foreach (var kv in _pending)
             {
@@ -1546,6 +1557,16 @@ internal sealed partial class CdpPipeClient : ICdpSessionController
 internal sealed class SimulatedCdpSessionController : ICdpSessionController
 {
     /// <summary>
+    /// 模拟当前浏览器控制管道的结束
+    /// </summary>
+    private TaskCompletionSource _disconnected = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>
+    /// 提供当前模拟会话独立的关闭信号
+    /// </summary>
+    public Task Disconnected => _disconnected.Task;
+
+    /// <summary>
     /// 最小有效 1x1 JPEG 占位帧字节数组, 供同屏画布与截图端点验证二进制传输
     /// </summary>
     private static readonly byte[] MinimalJpegFrame =
@@ -1650,6 +1671,7 @@ internal sealed class SimulatedCdpSessionController : ICdpSessionController
         Action onStateChanged,
         CancellationToken cancellationToken = default)
     {
+        _disconnected = new(TaskCreationOptions.RunContinuationsAsynchronously);
         cancellationToken.ThrowIfCancellationRequested();
         _onScreencastFrame = onScreencastFrame;
         _onStateChanged = onStateChanged;
@@ -2025,5 +2047,9 @@ internal sealed class SimulatedCdpSessionController : ICdpSessionController
     /// 释放模拟控制器资源
     /// </summary>
     /// <returns>已完成任务</returns>
-    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    public ValueTask DisposeAsync()
+    {
+        _disconnected.TrySetResult();
+        return ValueTask.CompletedTask;
+    }
 }

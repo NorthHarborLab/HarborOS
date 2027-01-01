@@ -74,7 +74,7 @@ bash switch-kernel.sh --check
 
 1. **核对发布集合**。核对受保护的 24 个包及其签名。采用手动激活时，23 个桌面包在顶层，AI Runtime 基线在单独的手动安装目录。独立应用按安装清单分别核对。软件仓库中的可选应用不计入已安装数量。记录当前版本、摘要和授权，并保存内核、Host Agent、桌面、应用及数据的同一恢复点。
 2. **切换服务与桌面**。按上文流程更新配套的 Host Agent、内核和桌面。确认旧进程已退出、就绪接口正常，再核对软件中心的已安装版本。保留仍在使用的旧静态资源。若原有页面仍显示旧标题，保存工作后重载整个桌面，再打开软件中心检查。
-3. **按需安装 Harbor Browser**。宿主机需提供可运行的 Chromium 或 Google Chrome。核对[清单](../apps/harbor-browser/manifest.json)中的 `ca-certificates`、`xvfb`、`fonts-noto-cjk` 与本次升级涉及的能力差异，在软件中心完成验签、依赖检查和审批。保留旧归档供回退。
+3. **按需安装 Harbor Browser**。宿主机需提供可运行的 Chromium 或 Google Chrome。核对[清单](../apps/harbor-browser/manifest.json)中的 `ca-certificates`、`xvfb`、`dbus-daemon`、`ffmpeg`、`fonts-noto-cjk` 与本次升级涉及的能力差异，在软件中心完成验签、依赖检查和审批。保留旧归档供回退。
 4. **检查真实会话**。打开匿名仓，确认加载遮罩消失且能看到画面。新建、切换标签并调整窗口大小，检查画面继续更新，再关闭测试会话。桌面可以打开而站点访问失败时，分别检查宿主机 DNS 解析结果和出站拒绝记录。代理返回的保留地址可能触发限制。详见[浏览器运行与接口边界](../apps/harbor-browser/README.md#运行与接口边界)。
 
 停机后、替换文件前，检查 `systemctl show harbor-kernel.service -p Result -p ExecMainCode -p ExecMainStatus -p MainPID` 和本次停机日志。即使主进程已经退出，也要确认 `Result=success` 并核对残留进程。遇到异常退出或数据库锁等待超时，立即中止切换。核对服务状态和残留进程的归属，确认原版本可用并重新校验恢复点。升级后的应用验收见[桌面首屏验收](testing.md#桌面首屏验收)。
@@ -96,12 +96,24 @@ bash switch-kernel.sh --check
 
 ## 浏览器双引擎与主脑升级
 
+### 升级到 Browser 0.2.12
+
+1. 结束全部浏览器会话，等待登录仓封存。备份应用私库、加密归档、授权记录和上一版软件包。仅关闭桌面窗口可能保留后台会话。
+2. 已支持桌面 SDK 1.5.0 的 Shell 与 Mind 0.1.12 均可沿用。需要更新 Shell 时，先备份 `wwwroot`，校验并补齐构建中的哈希资源，保留旧资源和本机配置，最后原子替换 `index.html`。核对入口和资源响应后刷新整个桌面，静态更新无需重启服务。旧版 Shell 可使用应用内工具栏。
+3. 从软件中心升级 Browser。系统沙箱新增 `dbus-daemon` 依赖。从 0.2.10 或更早版本升级时，迁移 `0005` 将原有登录数据保留给[个人浏览](../apps/harbor-browser/README.md#浏览模式)，协作会话首次使用需要单独登录。迁移 `0006` 清除旧的按仓内网授权。
+4. Docker 沿用 `harbor-browser-selkies:0.2.2`。两种模式都只读挂载文件与收藏服务，个人模式额外挂载窗口桥。首次启动时由前台用户点「一键授权并重试」，一次确认两种启动规格。更换镜像或修改启动规格后需要重新确认。缺少镜像时可在[引擎设置](../apps/harbor-browser/README.md#切换浏览器引擎)构建。
+5. 按[界面对照与验收](../apps/harbor-browser/design-qa.md)检查浏览器页、文件选择和悬浮条。网络图标只为当前会话开通内网访问，所有标签页共享此次授权。关闭会话后重新打开应恢复默认限制。详见[会话授权决策](adr/0067-browser-desktop-portal.md)。
+
+回退 Browser 时恢复同一备份中的应用包、私库和归档。回退 Shell 静态资源时恢复已备份的入口并刷新桌面。
+
+### 从早期版本接入双引擎
+
 从 Browser 0.1.12 和 Mind 0.1.11 升级前，关闭浏览器会话，备份应用私库、旧包和授权记录。确认内核、HostAgent 与 Docker 正常，内核支持 Docker 代理、隔离单元和浏览器 MCP。已具备这些能力的主机可单独升级应用。Browser 私库迁移 `0003` 和 `0004` 保存账号的引擎偏好与授权摘要，未配置的账号继续使用系统沙箱。
 
-1. 按[镜像准备步骤](../apps/harbor-browser/README.md#准备镜像和授权)在目标 Docker 主机预置 `harbor-browser-selkies:0.2.0`。保留宿主 Chrome 和 Xvfb，供探索舱及 Agent 的开发页面验证使用。
-2. 将验签后的两个包放入[本地源](software-repositories.md#内置源和自定义源)，核对索引中的版本、大小和 SHA-256。入库后仍需在软件中心分别升级。先升级 **Browser 0.2.0**，确认新增的 `host.docker`，保留原有的 `workspaces.read`、`preview.ticket` 和 `dev-verify` 服务。再升级 **Mind 0.1.12**，批准 `service.harbor-browser.browser-mcp`。
-3. 用同一账号打开 Browser，在 **会话仓与代理 → 新会话的浏览器引擎** 选择 **Docker + Selkies**，按提示授权一次。详见[切换浏览器引擎](../apps/harbor-browser/README.md#切换浏览器引擎)。更换镜像或隔离规格后需要重新授权。
-4. 确认测试账号没有可复用的匿名会话，等待提权到期。在主脑发送[浏览器指令](../apps/harbor-mind/README.md#0112-浏览器指令)，打开允许访问的长网页，核对新会话引擎、滚动和人工接管。按[验收步骤](../apps/harbor-browser/README.md#验证和回退)确认容器隔离与回收。
+1. 按[镜像准备步骤](../apps/harbor-browser/README.md#准备镜像和授权)确认 Docker BuildKit 和下载网络可用，或预置 `harbor-browser-selkies:0.2.2`。保留宿主 Chrome 和 Xvfb，供探索舱及 Agent 的开发页面验证使用。
+2. 将验签后的两个包放入[本地源](software-repositories.md#内置源和自定义源)，核对索引中的版本、大小和 SHA-256。入库后仍需在软件中心分别升级。先升级 **Browser 0.2.12**，确认新增的 `host.docker`，保留原有的 `workspaces.read`、`preview.ticket` 和 `dev-verify` 服务。再升级 **Mind 0.1.12**，批准 `service.harbor-browser.browser-mcp`。
+3. 用同一账号打开 Browser，在 **浏览器 → 会话仓与代理 → 新会话的浏览器引擎** 选择 **Docker + Selkies**，缺少镜像时点击 **构建并授权**，已有镜像时按提示授权一次。详见[切换浏览器引擎](../apps/harbor-browser/README.md#切换浏览器引擎)。更换镜像或隔离规格后需要重新授权。
+4. 确认测试账号没有可复用的匿名协作会话，手动开一个匿名个人会话，等待提权到期。在主脑发送[浏览器指令](../apps/harbor-mind/README.md#0112-浏览器指令)，打开允许访问的长网页，确认主脑创建了独立的协作会话，核对引擎、滚动和人工接管。按[验收步骤](../apps/harbor-browser/README.md#验证和回退)确认容器隔离与回收。
 
 仅停用容器时，先关闭容器会话，再切回系统沙箱以清除该账号的授权。需要回退应用时，先恢复 Mind，再恢复 Browser，核对原有权限与私库，必要时从同一恢复点还原。
 

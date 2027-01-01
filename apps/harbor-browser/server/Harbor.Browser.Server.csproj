@@ -11,6 +11,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Harbor.Browser.Tests" />
     <EmbeddedResource Include="Migrations/*.sql" LogicalName="Harbor.Browser.Server.Migrations.%(Filename)%(Extension)" WithCulture="false" />
+    <EmbeddedResource Include="../selkies/entrypoint.sh" LogicalName="Harbor.Browser.Server.SelkiesStartup" WithCulture="false" />
     <Content Remove="SandboxAssets/**" />
     <Content Include="SandboxAssets/**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="Harbor.AppSdk" Version="0.3.0" />

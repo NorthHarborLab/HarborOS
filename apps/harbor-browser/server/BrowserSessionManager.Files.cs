@@ -51,6 +51,19 @@ internal sealed partial class BrowserSessionManager
     }
 
     /// <summary>
+    /// 两种文件来源均只接受安全的单段文件名
+    /// </summary>
+    /// <param name="name">用户选择的原始文件名</param>
+    private static void ValidateUploadName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name is "." or ".." || name.Contains('/') ||
+            name.Contains('\\') || name.Any(char.IsControl) || Encoding.UTF8.GetByteCount(name) > 255)
+        {
+            throw new BrowserApiException(400, "invalid_file_name", "文件名无效", "Invalid file name");
+        }
+    }
+
+    /// <summary>
     /// 将单个授权文件独占写入当前会话的上传槽, 同名文件不覆盖
     /// </summary>
     /// <param name="caller">拥有会话与文件授权的用户</param>
@@ -73,11 +86,7 @@ internal sealed partial class BrowserSessionManager
                 throw TooLarge();
             }
             var name = info.Name;
-            if (string.IsNullOrWhiteSpace(name) || name is "." or ".." || name.Contains('/') ||
-                name.Contains('\\') || name.Any(char.IsControl) || Encoding.UTF8.GetByteCount(name) > 255)
-            {
-                throw new BrowserApiException(400, "invalid_file_name", "文件名无效", "Invalid file name");
-            }
+            ValidateUploadName(name);
             var bytes = await sdk.ReadFileGrantBytesAsync(request.FileGrantToken, cancellationToken: ct);
             if (bytes.Length > TransferLimit)
             {

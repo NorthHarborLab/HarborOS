@@ -437,3 +437,63 @@ for (const locale of ["zh-CN", "en-US"]) {
     },
   );
 }
+
+test("an app can own its frame without losing the iframe or the user's recovery path", async ({
+  page,
+}) => {
+  await installSession(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.route(packageOrigin + "/", (route) =>
+    route.fulfill({
+      contentType: "text/html; charset=utf-8",
+      body: appHtml("plain"),
+      headers: {
+        "Cross-Origin-Resource-Policy": "cross-origin",
+        "Cross-Origin-Embedder-Policy": "require-corp",
+      },
+    }),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "开始菜单", exact: true }).click();
+  await page.locator(".start-app").filter({ hasText: "桌面实验室" }).click();
+  const win = page.locator('.desktop-window[aria-label="桌面实验室"]');
+  const title = win.locator(".window-titlebar");
+  const task = page.locator('.task-app[aria-label="桌面实验室"]');
+  await expect(win.frameLocator("iframe").locator("body")).toHaveAttribute("data-ready", "true");
+  const frame = page.frames().find((f) => f.url().startsWith(packageOrigin))!;
+  const request = (method: string, params: unknown = {}) =>
+    directCall(frame, "window." + method, params);
+  const normal = await win.boundingBox();
+  const compact = { header: false, compactSize: { width: 612, height: 54 } };
+  expect(await request("setFrame", compact)).toMatchObject({
+    ok: true,
+    result: { header: false, compact: true, maximized: false },
+  });
+  await expect(title).toHaveCount(0);
+  await expect(win.locator(".resize-handle")).toHaveCount(0);
+  await expect(win).toHaveCSS("height", "54px");
+  expect((await request("moveBy", { dx: 9999, dy: -9999 })).ok).toBeTruthy();
+  await expect(win).toHaveCSS("top", "0px");
+  await expect(win).toHaveCSS("left", page.viewportSize()!.width - 612 + "px");
+  expect((await request("minimize")).ok).toBeTruthy();
+  await expect(win).toHaveClass(/is-minimized/);
+  await task.click();
+  await expect(win).not.toHaveClass(/is-minimized/);
+  expect((await request("setFrame", { header: false })).ok).toBeTruthy();
+  expect(await win.boundingBox()).toEqual(normal);
+  await expect(win.locator(".resize-se")).toBeVisible();
+  for (let i = 0; i < 2; i++) expect((await request("maximize")).ok).toBeTruthy();
+  await expect(win).toHaveClass(/is-maximized/);
+  expect((await request("snap", { side: "restore" })).ok).toBeTruthy();
+  expect(await win.boundingBox()).toEqual(normal);
+  expect((await request("setFrame", compact)).ok).toBeTruthy();
+  await expect(win).toHaveCSS("top", "0px");
+  await task.click({ button: "right" });
+  await expect(title).toBeVisible();
+  expect(await request("setFrame", compact)).toMatchObject({
+    ok: true,
+    result: { header: true, compact: false },
+  });
+  expect(await win.boundingBox()).toEqual(normal);
+  expect(frame.isDetached()).toBe(false);
+});

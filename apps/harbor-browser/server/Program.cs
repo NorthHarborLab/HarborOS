@@ -44,7 +44,8 @@ internal static class Program
             sp.GetRequiredService<HarborAppRuntime>(), sp.GetRequiredService<BrowserStore>(),
             sp.GetRequiredService<IHarborKernelSdkClient>(), sp.GetRequiredService<ISandboxUnitClient>(),
             sp.GetService<Func<string, ICdpSessionController>>(), clock: sp.GetService<Func<DateTimeOffset>>(),
-            scoutHandler: sp.GetService<Func<HttpMessageHandler>>(), selkies: sp.GetService<ISelkiesRuntime>()));
+            scoutHandler: sp.GetService<Func<HttpMessageHandler>>(), selkies: sp.GetService<ISelkiesRuntime>(),
+            logger: sp.GetService<ILogger<BrowserSessionManager>>()));
         builder.Services.AddHostedService<BrowserIdleReaper>();
 
         var app = builder.Build();

@@ -212,11 +212,12 @@ watch(motion.reduced, (reduced) => {
     Object.assign(visualBounds, props.item.bounds);
   }
 });
+const displayBounds = computed(() => props.item.compactBounds ?? visualBounds);
 const style = computed(() => ({
-  left: `${visualBounds.x}px`,
-  top: `${visualBounds.y}px`,
-  width: `${visualBounds.width}px`,
-  height: `${visualBounds.height}px`,
+  left: `${displayBounds.value.x}px`,
+  top: `${displayBounds.value.y}px`,
+  width: `${displayBounds.value.width}px`,
+  height: `${displayBounds.value.height}px`,
   zIndex: windowZIndex(props.item),
 }));
 const edges: ResizeEdge[] = ["n", "ne", "e", "se", "s", "sw", "w", "nw"];
@@ -313,7 +314,8 @@ onBeforeUnmount(() => {
     ref="windowElement"
     class="desktop-window"
     :class="{
-      'is-maximized': item.maximized,
+      'is-maximized': item.maximized && !item.compactBounds,
+      'is-headerless': item.headerless,
       'is-dragging': dragging,
       'is-minimized': !visible,
     }"
@@ -323,7 +325,12 @@ onBeforeUnmount(() => {
     :aria-label="item.title"
     @pointerdown="emit('focus')"
   >
-    <header class="window-titlebar" @pointerdown="start($event)" @dblclick="maximizeFromTitlebar">
+    <header
+      v-if="!item.headerless"
+      class="window-titlebar"
+      @pointerdown="start($event)"
+      @dblclick="maximizeFromTitlebar"
+    >
       <AppIcon
         :app-id="item.app.id"
         :name="item.app.icon"
@@ -386,7 +393,7 @@ onBeforeUnmount(() => {
     </header>
     <MotionTransition
       ><div
-        v-if="layoutOpen"
+        v-if="layoutOpen && !item.headerless"
         class="window-layout-menu"
         role="group"
         aria-label="窗口布局选项"
@@ -411,7 +418,10 @@ onBeforeUnmount(() => {
       </div></MotionTransition
     >
     <MotionTransition
-      ><ModuleInfo v-if="informationOpen" :app="item.app" @close="informationOpen = false"
+      ><ModuleInfo
+        v-if="informationOpen && !item.headerless"
+        :app="item.app"
+        @close="informationOpen = false"
     /></MotionTransition>
     <div class="window-content">
       <slot
@@ -445,7 +455,7 @@ onBeforeUnmount(() => {
         <button class="button primary" @click="emit('reload')"><RotateCw :size="16" />重试</button>
       </div>
     </div>
-    <template v-if="!item.maximized"
+    <template v-if="!item.maximized && !item.compactBounds"
       ><div
         v-for="edge in edges"
         :key="edge"

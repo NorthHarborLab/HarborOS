@@ -136,8 +136,7 @@ onMounted(() => {
         v-for="tab in ['sources', 'inbox'] as const"
         :key="tab"
         type="button"
-        class="button"
-        :class="{ primary: panel === tab }"
+        class="button scout-view"
         :aria-pressed="panel === tab"
         @click="panel = tab"
       >
@@ -173,11 +172,15 @@ onMounted(() => {
         </div>
       </div>
       <form
-        class="security-card"
+        class="security-card source-form"
         @submit.prevent="run({ action: 'allow', url, kind: sourceKind, budget, intervalMinutes })"
       >
-        <div class="scout-row">
-          <label class="grow"
+        <header>
+          <h2>{{ t("scoutAddSource") }}</h2>
+          <span class="field-hint">{{ t("scoutIntro") }}</span>
+        </header>
+        <div class="source-fields">
+          <label class="source-url"
             >{{ t("scoutAddress") }}
             <input
               v-model.trim="url"
@@ -198,8 +201,6 @@ onMounted(() => {
               </option>
             </select>
           </label>
-        </div>
-        <div class="scout-row">
           <label
             >{{ t("scoutInterval")
             }}<input
@@ -221,16 +222,21 @@ onMounted(() => {
               class="fluent-input"
           /></label>
           <button
-            class="button primary push"
+            class="button primary"
             type="submit"
             :disabled="busy || !url || state.journal.sources.length >= 8"
           >
             {{ t("scoutAllow") }}
           </button>
         </div>
-        <p class="field-hint">
-          {{ t(sourceKind === "page" ? "scoutPageNote" : "scoutReadNote") }} {{ t("scoutDns") }}
-        </p>
+        <aside class="field-hint source-limits">
+          <AppIcon name="lucide:shield-check" :size="16" />
+          <div>
+            <strong>{{ t("scoutLimits") }}</strong>
+            <p>{{ t(sourceKind === "page" ? "scoutPageNote" : "scoutReadNote") }}</p>
+            <p>{{ t("scoutDns") }}</p>
+          </div>
+        </aside>
       </form>
       <p class="field-hint">{{ t("scoutEvidenceNote") }}</p>
       <article v-for="source in state.journal.sources" :key="source.id" class="security-card">
@@ -395,6 +401,64 @@ onMounted(() => {
   font-size: 13px;
   line-height: 1.5;
   overflow-wrap: anywhere;
+}
+.scout-view[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+.scout .source-form {
+  gap: 16px;
+  background-color: var(--surface-elevated);
+  padding: 18px 20px;
+}
+.source-form h2 {
+  font-size: 18px;
+  font-weight: 600;
+  margin: 0 0 3px;
+}
+.source-fields {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+}
+.source-url {
+  grid-column: span 2;
+}
+.source-fields :is(input, select, button) {
+  min-width: 0;
+  width: 100%;
+  height: 36px;
+}
+.source-limits {
+  display: flex;
+  gap: 8px;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+.source-limits strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.source-limits :deep(svg) {
+  flex: none;
+  color: var(--accent-text);
+}
+.source-limits p {
+  margin: 4px 0 0;
+}
+@container manager-content (max-width: 540px) {
+  .source-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .source-fields > :is(label:nth-child(2), button) {
+    grid-column: span 2;
+  }
+  .scout .source-form {
+    padding: 14px;
+  }
 }
 .share-only {
   height: 100%;

@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import {
   AppIcon,
-  AppPageTransition,
-  AppSidebarLayout,
+  AppSinglePageLayout,
   EmptyState,
   EnumTag,
   FormModal,
   SearchBox,
   SquareSwitch,
+  WindowControls,
   copyTextToClipboard,
   createFallbackUuid,
   useAppFeedback,
@@ -16,21 +16,26 @@ import {
   useHarborDesktop,
   useWindowIntent,
   type AppNavItem,
+  type DesktopWindowToolbarItem,
+  type DesktopWindowDrag,
 } from "@harbor/desktop-sdk";
-import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { createBrowserApi } from "./api";
 import { buildViewportStreamMessage } from "./viewportProtocol";
+import { useBrowserWindow } from "./useBrowserWindow";
+import BrowserManager from "./components/BrowserManager.vue";
+import BrowserLauncher from "./components/BrowserLauncher.vue";
+import BrowserMenuBar from "./components/BrowserMenuBar.vue";
 import ScoutPod from "./components/ScoutPod.vue";
+import BrowserFilePicker from "./components/BrowserFilePicker.vue";
 import BrowserViewportCanvas from "./components/BrowserViewportCanvas.vue";
 import { createBrowserEnumDictionaries, t } from "./i18n";
 import {
   classifyUrlSecurity,
-  isIntranetGrantExpired,
   normalizeNavigableUrl,
   parseBrowserIntentEnvelope,
   parseBrowserLaunchIntent,
   resolveCoBrowseMode,
-  validateIntranetGrantDraft,
   validateUpstreamProxyUrl,
 } from "./security";
 import type {
@@ -38,17 +43,18 @@ import type {
   BrowserEngine,
   BrowserDownload,
   BrowserDownloadsSnapshot,
-  BrowserIntranetGrant,
   BrowserLaunchIntent,
+  BrowserMode,
+  LaunchSessionInput,
   BrowserProfile,
   BrowserProfileKind,
   BrowserSectionId,
   BrowserSession,
   BrowserTab,
 } from "./types";
-
-const { client, isWidget, isReady, params } = useHarborDesktop();
+const { client, isWidget, isReady, params, context } = useHarborDesktop();
 const feedback = useAppFeedback(client);
+
 // 首次状态请求与后续刷新共用 withLoading, 避免留下无人释放的初始计数。
 const appLoading = useAppLoading({ delayMs: 100 });
 const formatters = useDesktopFormatters();
@@ -56,16 +62,72 @@ const enumDictionaries = createBrowserEnumDictionaries();
 const api = createBrowserApi(client.appBackend);
 
 const shareOnly = computed(() => params?.value?.intent === "mobile-share");
-const activeSection = ref<BrowserSectionId>("live");
-const sidebarCollapsed = ref(false);
+const activeSection = ref<BrowserSectionId>("sessions");
+const managerSection = ref<BrowserSectionId>("sessions");
+const viewing = ref(false);
 
+const managing = computed(() => activeSection.value !== "live");
+
+watch(
+  activeSection,
+  (section) => {
+    if (section === "live") viewing.value = true;
+    else managerSection.value = section;
+  },
+  { flush: "sync" },
+);
+const {
+  custom,
+  launcher,
+  controls,
+  desktopWindow,
+  moveFromChrome,
+  grip,
+  move,
+  connect,
+  expand,
+  collapse,
+} = useBrowserWindow(
+  client.window,
+  activeSection,
+  (error) => void feedback.notifyError(error, t("windowFailed")),
+);
+const starting = ref(true);
+const connectingFrame = ref(false);
+const opening = ref(false);
 const profiles = ref<BrowserProfile[]>([]);
 const sessions = ref<BrowserSession[]>([]);
 const bookmarks = ref<BrowserBookmark[]>([]);
-const intranetGrants = ref<BrowserIntranetGrant[]>([]);
 const runtimeAvailable = ref(true);
 const engine = ref<BrowserEngine>("native");
 const savingEngine = ref(false);
+const buildingImage = ref(false);
+const desktopImage = ref<{ image: string; ready: boolean }>();
+
+async function checkImage() {
+  const result = await api.imageState();
+  desktopImage.value = result;
+  return result;
+}
+
+async function inspectImage() {
+  if (savingEngine.value) return;
+  savingEngine.value = true;
+  try {
+    await checkImage();
+  } catch (error) {
+    desktopImage.value = undefined;
+    await feedback.notifyError(error, t("engineFailed"));
+  } finally {
+    savingEngine.value = false;
+  }
+}
+const showPerformance = ref(false);
+const viewport = ref<InstanceType<typeof BrowserViewportCanvas>>();
+const soundOn = ref(false);
+
+const isPersonal = computed(() => activeSession.value?.mode === "personal" && !scoutActive.value);
+
 const isDesktop = computed(() => activeSession.value?.engine === "selkies");
 
 async function selectEngine(event: Event): Promise<void> {
@@ -74,30 +136,55 @@ async function selectEngine(event: Event): Promise<void> {
   select.value = engine.value;
 }
 
-async function saveEngine(value: BrowserEngine): Promise<void> {
-  if (savingEngine.value) return;
+async function saveEngine(value: BrowserEngine, retrying = false): Promise<boolean> {
+  if (savingEngine.value) return false;
   savingEngine.value = true;
   try {
     if (value === "selkies") {
-      const status = await client.sudo.requestElevation(t("engineElevation"));
-      if (!status.elevated) return;
+      const local = await checkImage();
+      if (!local.ready) {
+        const result = await feedback.message.confirm({
+          type: "question",
+          title: t("buildImageTitle"),
+          content: t("buildImageHint", { image: local.image }),
+          buttons: [
+            { id: "cancel", label: t("cancelBtn"), variant: "secondary" },
+            { id: "build", label: t("buildImage"), variant: "primary" },
+          ],
+        });
+        if (result.buttonId !== "build") return false;
+      }
+      const status = await client.sudo.requestElevation(
+        t(local.ready ? "engineElevation" : "buildElevation"),
+      );
+      if (!status.elevated) return false;
+      if (!local.ready) {
+        buildingImage.value = true;
+        await api.buildImage();
+        desktopImage.value = { ...local, ready: true };
+      } else {
+        await api.setEngine(value);
+      }
+    } else {
+      await api.setEngine(value);
     }
-    await api.setEngine(value);
     engine.value = value;
-    await feedback.tip.success(t("engineSaved"));
+    if (!retrying) await feedback.tip.success(t("engineSaved"));
+    return true;
   } catch (error) {
     await feedback.notifyError(error, t("engineFailed"));
+    return false;
   } finally {
+    buildingImage.value = false;
     savingEngine.value = false;
   }
 }
-
 const browserBinary = ref<string | null>(null);
 const xvfbAvailable = ref(true);
-
 const workspace = ref<HTMLElement>();
 const tabStrip = ref<HTMLElement>();
 const activeSessionId = ref("");
+
 const personalProfiles = computed(() =>
   profiles.value.filter((profile) => profile.kind === "authenticated"),
 );
@@ -111,10 +198,6 @@ const downloadsSnapshot = ref<BrowserDownloadsSnapshot>({
 const bookmarkQuery = ref("");
 
 // Modal states
-const pasteModalOpen = ref(false);
-const pasteBusy = ref(false);
-const pasteText = ref("");
-
 const createProfileModalOpen = ref(false);
 const createProfileBusy = ref(false);
 let initialProfileKind: BrowserProfileKind = "anonymous";
@@ -131,24 +214,12 @@ const profileDraft = reactive<{
   upstreamProxyUrl: "",
   autoLaunch: true,
 });
-
-const intranetModalOpen = ref(false);
-const intranetBusy = ref(false);
-const intranetDraft = reactive({
-  profileId: "",
-  hostOrCidr: "",
-  allowedPortsText: "80, 443",
-  ttlMinutes: 30,
-  reason: "",
-});
-
 const bookmarkModalOpen = ref(false);
 const bookmarkBusy = ref(false);
 const bookmarkDraft = reactive({
   title: "",
   url: "",
 });
-
 const pendingLaunchIntent = ref<BrowserLaunchIntent | null>(null);
 
 const activeSession = computed<BrowserSession | null>(() => {
@@ -160,36 +231,20 @@ const activeSession = computed<BrowserSession | null>(() => {
   );
 });
 
-const activeIntranetGrantsCount = computed(
-  () => intranetGrants.value.filter((g) => !isIntranetGrantExpired(g)).length,
-);
-
-const navItems = computed<readonly AppNavItem[]>(() => [
+const navItems = computed<readonly (AppNavItem & { id: BrowserSectionId })[]>(() => [
   {
-    id: "live",
-    label: t("navLive"),
+    id: "sessions",
+    label: t("sessionHome"),
     icon: "lucide:globe",
     badge: sessions.value.length > 0 ? sessions.value.length : undefined,
   },
   { id: "scout", label: t("navScout"), icon: "lucide:compass" },
-  {
-    id: "profiles",
-    label: t("navProfiles"),
-    icon: "lucide:shield",
-    badge: profiles.value.length > 0 ? profiles.value.length : undefined,
-  },
   {
     id: "downloads",
     label: t("navDownloads"),
     icon: "lucide:download",
     badge:
       downloadsSnapshot.value.items.length > 0 ? downloadsSnapshot.value.items.length : undefined,
-  },
-  {
-    id: "intranet",
-    label: t("navIntranet"),
-    icon: "lucide:network",
-    badge: activeIntranetGrantsCount.value > 0 ? activeIntranetGrantsCount.value : undefined,
   },
   {
     id: "bookmarks",
@@ -202,11 +257,7 @@ const navItems = computed<readonly AppNavItem[]>(() => [
 const activeCoBrowseMode = computed(() => resolveCoBrowseMode(activeSession.value));
 
 const activeUrlSecurity = computed(() =>
-  classifyUrlSecurity(
-    activeSession.value?.currentUrl ?? "",
-    activeSession.value,
-    intranetGrants.value,
-  ),
+  classifyUrlSecurity(activeSession.value?.currentUrl ?? "", activeSession.value),
 );
 
 const securitySummary = computed(() => {
@@ -222,10 +273,11 @@ const securitySummary = computed(() => {
 });
 
 const scoutActive = computed(() => activeSession.value?.profileId.startsWith("scout_"));
+
 function showScoutSession(session: BrowserSession): void {
   upsertSession(session);
   activeSessionId.value = session.id;
-  activeSection.value = "live";
+  void expand();
 }
 
 const takeoverLabel = computed(() =>
@@ -262,23 +314,6 @@ const activeBookmarkMatch = computed<BrowserBookmark | null>(() => {
   return bookmarks.value.find((item) => item.url === currentUrl) ?? null;
 });
 
-const compactActions = computed(() => [
-  {
-    icon: "lucide:copy",
-    label: t("copyUrl"),
-    run: () => activeSession.value && copyUrlToHostClipboard(activeSession.value.currentUrl),
-  },
-  {
-    icon: "lucide:star",
-    label: activeBookmarkMatch.value ? t("toggleBookmarkRemove") : t("toggleBookmarkAdd"),
-    run: toggleCurrentPageBookmark,
-  },
-  { icon: "lucide:clipboard-paste", label: t("explicitPasteBtn"), run: openExplicitPasteModal },
-  ...(scoutActive.value
-    ? []
-    : [{ icon: "lucide:upload", label: t("uploadFileBtn"), run: triggerGrantedFileUpload }]),
-]);
-
 const filteredBookmarks = computed<BrowserBookmark[]>(() => {
   const needle = bookmarkQuery.value.trim().toLowerCase();
   if (!needle) {
@@ -305,7 +340,6 @@ function upsertSession(updated: BrowserSession): void {
         profileKind: boundProfile.kind,
       }
     : updated;
-
   const idx = sessions.value.findIndex((item) => item.id === enriched.id);
   if (idx >= 0) {
     const next = sessions.value.slice();
@@ -346,12 +380,10 @@ async function refreshState(notifySuccess = false): Promise<void> {
       profiles.value = snapshot.profiles;
       sessions.value = snapshot.sessions;
       bookmarks.value = snapshot.bookmarks;
-      intranetGrants.value = snapshot.intranetGrants;
       engine.value = snapshot.engine ?? "native";
       runtimeAvailable.value = snapshot.runtimeAvailable;
       browserBinary.value = snapshot.browserBinary;
       xvfbAvailable.value = snapshot.xvfbAvailable;
-
       if (
         snapshot.sessions.length > 0 &&
         !snapshot.sessions.some((s) => s.id === activeSessionId.value)
@@ -362,8 +394,8 @@ async function refreshState(notifySuccess = false): Promise<void> {
         }
       } else if (snapshot.sessions.length === 0) {
         activeSessionId.value = "";
+        await endViewing();
       }
-
       if (activeSession.value) {
         omniboxInput.value =
           activeSession.value.currentUrl === "about:blank" ? "" : activeSession.value.currentUrl;
@@ -377,11 +409,9 @@ async function refreshState(notifySuccess = false): Promise<void> {
         omniboxInput.value = "";
         downloadsSessionId.value = "";
       }
-
       if (downloadsSessionId.value) {
         await refreshDownloads(downloadsSessionId.value);
       }
-
       if (notifySuccess) {
         await feedback.tip.success(t("refreshedTip"));
       }
@@ -406,71 +436,141 @@ async function ensureAnonymousProfile(): Promise<BrowserProfile> {
 }
 
 function initialViewport() {
-  const area = workspace.value;
-  if (!area?.clientWidth || !area.clientHeight) {
-    return {};
+  const area =
+    workspace.value?.closest<HTMLElement>(".harbor-single-page-layout") ??
+    workspace.value ??
+    (typeof document !== "undefined" ? document.documentElement : undefined);
+  // The management window has its own bounds. The browser reports its viewport on connection.
+  if (launcher.value || !area?.clientWidth || area.clientHeight < 240) {
+    return { viewportWidth: 1280, viewportHeight: 720 };
   }
-  const { width, height } = buildViewportStreamMessage(area.clientWidth, area.clientHeight);
+  const { width, height } = buildViewportStreamMessage(
+    area.clientWidth,
+    area.clientHeight,
+    engine.value === "selkies",
+  );
   return { viewportWidth: width, viewportHeight: height };
 }
 
-async function quickLaunchAnonymousSession(initialUrl?: string): Promise<void> {
-  await appLoading.withLoading(async () => {
-    try {
-      const anonProfile = await ensureAnonymousProfile();
-      const created = await api.launchSession({
-        profileId: anonProfile.id,
-        ...(initialUrl ? { initialUrl } : {}),
-        ...initialViewport(),
-      });
-      upsertSession(created);
-      activeSessionId.value = created.id;
-      downloadsSessionId.value = created.id;
-      activeSection.value = "live";
-      await feedback.tip.success(t("sessionLaunchedTip"));
-    } catch (error) {
-      await feedback.notifyError(error, t("loadStateFailed"));
+async function launchWithApproval(input: LaunchSessionInput) {
+  try {
+    return await api.launchSession(input);
+  } catch (error) {
+    if (
+      !(error instanceof Error) ||
+      !("code" in error) ||
+      (error.code !== "selkies_approval_required" && error.code !== "selkies_image_missing")
+    ) {
+      throw error;
     }
-  }, t("loadingState"));
+    if (error.code === "selkies_image_missing") {
+      if (!(await saveEngine("selkies", true))) return;
+      return api.launchSession(input);
+    }
+    const choice = await feedback.message.confirm({
+      type: "question",
+      title: t("engineReauthorize"),
+      content: t("engineRetryHint"),
+      buttons: [
+        { id: "cancel", label: t("cancelBtn"), variant: "secondary" },
+        { id: "confirm", label: t("engineRetry"), variant: "primary" },
+      ],
+    });
+    if (choice.buttonId !== "confirm" || !(await saveEngine("selkies", true))) return;
+    // Retry exactly once with the original profile, address and viewport.
+    return api.launchSession(input);
+  }
+}
+
+async function launchFromManager(
+  profile: BrowserProfile | undefined,
+  address: string,
+  mode: BrowserMode,
+) {
+  if (opening.value) return;
+  const url = address ? normalizeNavigableUrl(address) : undefined;
+  if (address && !url) {
+    await feedback.tip.warning(t("invalidUrlTip"));
+    return;
+  }
+  opening.value = true;
+  try {
+    await startSession(profile, url || undefined, mode);
+  } finally {
+    opening.value = false;
+  }
+}
+
+async function resumeSession(id: string) {
+  if (!sessions.value.some((entry) => entry.id === id)) return;
+  activeSessionId.value = id;
+  downloadsSessionId.value = id;
+  await expand();
+}
+
+function navigateSection(section: BrowserSectionId) {
+  if (section === "live") {
+    if (activeSession.value) void expand();
+  } else activeSection.value = section;
+}
+
+async function quickLaunchAnonymousSession(initialUrl?: string): Promise<void> {
+  await startSession(undefined, initialUrl);
 }
 
 async function launchProfileSession(profile: BrowserProfile, initialUrl?: string): Promise<void> {
-  const existing = sessions.value.find((s) => s.profileId === profile.id);
+  const existing = sessions.value.find((s) => s.profileId === profile.id && s.mode === "personal");
   if (existing && !initialUrl) {
-    activeSessionId.value = existing.id;
-    activeSection.value = "live";
+    await resumeSession(existing.id);
     return;
   }
+  await startSession(profile, initialUrl);
+}
+
+async function startSession(
+  profile?: BrowserProfile,
+  initialUrl?: string,
+  mode: BrowserMode = "personal",
+): Promise<void> {
   await appLoading.withLoading(async () => {
     try {
-      const created = await api.launchSession({
-        profileId: profile.id,
+      const selected = profile ?? (await ensureAnonymousProfile());
+      const created = await launchWithApproval({
+        mode,
+        profileId: selected.id,
         ...(initialUrl ? { initialUrl } : {}),
         ...initialViewport(),
       });
+      if (!created) return;
       upsertSession(created);
       activeSessionId.value = created.id;
       downloadsSessionId.value = created.id;
-      activeSection.value = "live";
-      await feedback.tip.success(t("sessionLaunchedTip"));
+      await expand();
+      if (!custom.value) await feedback.tip.success(t("sessionLaunchedTip"));
     } catch (error) {
       await feedback.notifyError(error, t("loadStateFailed"));
     }
   }, t("loadingState"));
 }
 
-async function openUrlInActiveOrNewSession(rawUrl: string): Promise<void> {
+async function openUrlInActiveOrNewSession(rawUrl: string, external = false): Promise<void> {
   const normalized = normalizeNavigableUrl(rawUrl);
   if (!normalized) {
     await feedback.tip.warning(t("invalidUrlTip"));
     return;
   }
-  if (!activeSession.value) {
+  if (!activeSession.value || ((external || managing.value) && !isPersonal.value)) {
     await quickLaunchAnonymousSession(normalized);
     return;
   }
-  activeSection.value = "live";
+  await expand();
   try {
+    if (isDesktop.value && isPersonal.value) {
+      await nextTick();
+      if (!viewport.value?.openAddress(normalized))
+        await feedback.tip.warning(t("viewportDisconnected"));
+      return;
+    }
     const updated = await api.navigate(activeSession.value.id, normalized);
     upsertSession(updated);
     omniboxInput.value = updated.currentUrl === "about:blank" ? "" : updated.currentUrl;
@@ -494,6 +594,11 @@ async function runToolbarAction(action: "back" | "forward" | "reload" | "new-tab
     return;
   }
   try {
+    if (action === "new-tab" && isDesktop.value && isPersonal.value) {
+      if (!viewport.value?.openAddress("about:blank"))
+        await feedback.tip.warning(t("viewportDisconnected"));
+      return;
+    }
     const updated = await api.performAction(session.id, { action });
     upsertSession(updated);
   } catch (error) {
@@ -554,17 +659,53 @@ async function confirmDangerAction(
   return result.buttonId === "confirm";
 }
 
+async function removeSession(id: string) {
+  if (!sessions.value.some((entry) => entry.id === id)) return;
+  sessions.value = sessions.value.filter((entry) => entry.id !== id);
+  if (activeSessionId.value === id) activeSessionId.value = sessions.value[0]?.id ?? "";
+  if (downloadsSessionId.value === id) downloadsSessionId.value = activeSessionId.value;
+  if (!sessions.value.length) await endViewing();
+}
+
+async function endViewing() {
+  if (!viewing.value) return;
+  viewing.value = false;
+  if (!managing.value) activeSection.value = "sessions";
+  await collapse();
+}
+
+function streamSession(updated: BrowserSession) {
+  if (updated.id !== activeSession.value?.id) return;
+  if (updated.status === "closed") void removeSession(updated.id);
+  else upsertSession(updated);
+}
+let disconnectTimer: number | undefined;
+
+function checkDisconnected(id: string) {
+  // Selkies may disconnect before the independent Chrome control pipe closes.
+  window.clearTimeout(disconnectTimer);
+  disconnectTimer = window.setTimeout(async () => {
+    if (id !== activeSession.value?.id) return;
+    try {
+      await api.getSession(id);
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "session_not_found")
+        await removeSession(id);
+    }
+  }, 650);
+}
+
 async function confirmCloseActiveSession(): Promise<void> {
-  const session = activeSession.value;
-  if (!session) {
-    return;
-  }
+  if (activeSession.value) await confirmCloseSession(activeSession.value);
+}
+
+async function confirmCloseSession(session: BrowserSession): Promise<void> {
   const confirmed = await confirmDangerAction(
     t("closeSessionConfirmTitle"),
     t("closeSessionConfirmBody", {
       name: session.profileName || session.id,
     }),
-    t("closeSession"),
+    t(managing.value ? "closeSelected" : "closeSession"),
   );
   if (!confirmed) {
     return;
@@ -572,9 +713,7 @@ async function confirmCloseActiveSession(): Promise<void> {
   await appLoading.withLoading(async () => {
     try {
       await api.closeSession(session.id);
-      sessions.value = sessions.value.filter((s) => s.id !== session.id);
-      activeSessionId.value = sessions.value[0]?.id ?? "";
-      downloadsSessionId.value = activeSessionId.value;
+      await removeSession(session.id);
       await feedback.tip.success(t("sessionClosedTip"));
     } catch (error) {
       await feedback.notifyError(error, t("loadStateFailed"));
@@ -610,52 +749,6 @@ async function toggleHumanTakeover(autoTriggered = false): Promise<void> {
   }
 }
 
-function openExplicitPasteModal(): void {
-  pasteText.value = "";
-  pasteModalOpen.value = true;
-}
-
-async function submitExplicitPaste(): Promise<void> {
-  const session = activeSession.value;
-  if (!session || !pasteText.value) {
-    return;
-  }
-  pasteBusy.value = true;
-  try {
-    const updated = await api.performAction(session.id, {
-      action: "paste",
-      text: pasteText.value,
-    });
-    upsertSession(updated);
-    pasteModalOpen.value = false;
-    pasteText.value = "";
-    await feedback.tip.success(t("explicitPasteDoneTip"));
-  } catch (error) {
-    await feedback.notifyError(error, t("loadStateFailed"));
-  } finally {
-    pasteBusy.value = false;
-  }
-}
-
-async function triggerGrantedFileUpload(): Promise<void> {
-  const session = activeSession.value;
-  if (!session) {
-    return;
-  }
-  try {
-    const picked = await client.dialogs.openFile({
-      title: t("uploadDialogTitle"),
-    });
-    if (!picked || !picked.grantToken) {
-      return;
-    }
-    const uploaded = await api.uploadGrantedFile(session.id, picked.grantToken);
-    await feedback.tip.success(t("uploadSuccessTip", { name: uploaded.fileName || picked.name }));
-  } catch (error) {
-    await feedback.notifyError(error, t("uploadFailedTip"));
-  }
-}
-
 async function copyUrlToHostClipboard(url: string): Promise<void> {
   if (!url) {
     return;
@@ -668,14 +761,57 @@ async function copyUrlToHostClipboard(url: string): Promise<void> {
   }
 }
 
-async function toggleCurrentPageBookmark(): Promise<void> {
+async function currentPage() {
   const session = activeSession.value;
-  if (!session || !session.currentUrl || session.currentUrl === "about:blank") {
-    return;
+  if (session?.engine !== "selkies") return session;
+  if (session.mode === "personal") {
+    const url = await viewport.value?.readAddress();
+    if (session.id !== activeSession.value?.id || managing.value) return;
+    if (!url || !normalizeNavigableUrl(url)) {
+      await feedback.tip.warning(t("addressUnavailable"));
+      return;
+    }
+    return { ...session, currentUrl: url, title: url };
   }
+  const updated = await api.performAction(session.id, { action: "current-page" });
+  if (session.id !== activeSession.value?.id || managing.value) return;
+  upsertSession(updated);
+  return updated;
+}
+
+async function copyCurrentPageUrl() {
   try {
-    if (activeBookmarkMatch.value) {
-      const targetId = activeBookmarkMatch.value.id;
+    const session = await currentPage();
+    if (session) {
+      if (session.engine === "selkies") viewport.value?.focusImeTextarea();
+      await copyUrlToHostClipboard(session.currentUrl);
+      if (
+        session.id === activeSession.value?.id &&
+        !managing.value &&
+        document.activeElement === document.body
+      )
+        viewport.value?.focusImeTextarea();
+    }
+  } catch (error) {
+    await feedback.notifyError(error, t("loadStateFailed"));
+  }
+}
+
+function toggleCurrentPageBookmark() {
+  return saveCurrentPage(activeBookmarkMatch.value?.id);
+}
+let savingPage = false;
+
+async function saveCurrentPage(removeId?: string): Promise<void> {
+  if (savingPage) return;
+  savingPage = true;
+  try {
+    const session = await currentPage();
+    if (!session || !/^https?:\/\//i.test(session.currentUrl)) return;
+    const existing = bookmarks.value.find((item) => item.url === session.currentUrl);
+    if (existing) {
+      if (removeId !== existing.id) return;
+      const targetId = existing.id;
       await api.deleteBookmark(targetId);
       bookmarks.value = bookmarks.value.filter((item) => item.id !== targetId);
       await feedback.tip.info(t("bookmarkRemovedTip"));
@@ -689,10 +825,13 @@ async function toggleCurrentPageBookmark(): Promise<void> {
     }
   } catch (error) {
     await feedback.notifyError(error, t("loadStateFailed"));
+  } finally {
+    savingPage = false;
   }
 }
 
 // Profiles CRUD
+
 function resetProfileDraft(): void {
   profileDraft.name = "";
   profileDraft.kind = initialProfileKind;
@@ -722,7 +861,6 @@ async function submitCreateProfile(): Promise<void> {
     }
     upstreamProxyUrl = proxyCheck.normalized;
   }
-
   createProfileBusy.value = true;
   try {
     const created = await api.createProfile({
@@ -757,7 +895,6 @@ async function confirmDeleteProfile(profile: BrowserProfile): Promise<void> {
       await api.deleteProfile(profile.id);
       profiles.value = profiles.value.filter((item) => item.id !== profile.id);
       sessions.value = sessions.value.filter((item) => item.profileId !== profile.id);
-      intranetGrants.value = intranetGrants.value.filter((item) => item.profileId !== profile.id);
       if (!sessions.value.some((s) => s.id === activeSessionId.value)) {
         activeSessionId.value = sessions.value[0]?.id ?? "";
       }
@@ -769,6 +906,7 @@ async function confirmDeleteProfile(profile: BrowserProfile): Promise<void> {
 }
 
 // Quarantined Downloads export
+
 async function exportQuarantinedDownload(item: BrowserDownload): Promise<void> {
   const sid = item.sessionId || downloadsSessionId.value || activeSession.value?.id;
   if (!sid) {
@@ -789,40 +927,35 @@ async function exportQuarantinedDownload(item: BrowserDownload): Promise<void> {
     await feedback.notifyError(error, t("downloadExportFailedTip"));
   }
 }
+const intranetBusy = ref(false);
 
-// Intranet Access Grants CRUD
-function resetIntranetDraft(): void {
-  intranetDraft.profileId = activeSession.value?.profileId ?? profiles.value[0]?.id ?? "";
-  intranetDraft.hostOrCidr = "";
-  intranetDraft.allowedPortsText = "80, 443";
-  intranetDraft.ttlMinutes = 30;
-  intranetDraft.reason = "";
-}
+const networkLabel = computed(() =>
+  t(activeSession.value?.intranetAllowed ? "disableNetwork" : "navIntranet"),
+);
 
-function openIntranetModal(): void {
-  resetIntranetDraft();
-  intranetModalOpen.value = true;
-}
-
-async function submitIntranetGrant(): Promise<void> {
-  const validation = validateIntranetGrantDraft({
-    profileId: intranetDraft.profileId,
-    hostOrCidr: intranetDraft.hostOrCidr,
-    allowedPortsText: intranetDraft.allowedPortsText,
-    ttlMinutes: Number(intranetDraft.ttlMinutes),
-    reason: intranetDraft.reason,
-  });
-  if (!validation.valid) {
-    await feedback.tip.warning(t(validation.reasonKey));
-    return;
-  }
-
+async function toggleIntranet() {
+  const target = activeSession.value;
+  if (!target || scoutActive.value || intranetBusy.value) return;
+  const enable = !target.intranetAllowed;
   intranetBusy.value = true;
   try {
-    const created = await api.createIntranetGrant(validation.payload);
-    intranetGrants.value = [created, ...intranetGrants.value];
-    intranetModalOpen.value = false;
-    await feedback.tip.success(t("grantCreatedTip"));
+    const result = await feedback.message.confirm({
+      type: enable ? "warning" : "question",
+      title: networkLabel.value,
+      content: t(enable ? "networkScope" : "networkRevoke", {
+        name: target.profileName || target.id,
+      }),
+      buttons: [
+        { id: "cancel", label: t("cancelBtn"), variant: "secondary" },
+        { id: "confirm", label: t(enable ? "allowNetwork" : "disableNetwork"), variant: "primary" },
+      ],
+    });
+    if (result.buttonId !== "confirm" || activeSession.value?.id !== target.id) return;
+    if (enable && !(await client.sudo.requestElevation(t("networkElevation"))).elevated) return;
+    if (activeSession.value?.id !== target.id || managing.value) return;
+    const state = await api.setIntranet(target.id, enable);
+    if (sessions.value.some((s) => s.id === target.id)) upsertSession(state);
+    await feedback.tip.success(t(enable ? "networkEnabled" : "networkDisabled"));
   } catch (error) {
     await feedback.notifyError(error, t("loadStateFailed"));
   } finally {
@@ -830,27 +963,27 @@ async function submitIntranetGrant(): Promise<void> {
   }
 }
 
-async function confirmRevokeGrant(grant: BrowserIntranetGrant): Promise<void> {
-  const confirmed = await confirmDangerAction(
-    t("revokeGrantConfirmTitle"),
-    t("revokeGrantConfirmBody", { target: grant.hostOrCidr }),
-    t("actionRevokeGrant"),
-  );
-  if (!confirmed) {
-    return;
+async function refreshBookmarks() {
+  try {
+    bookmarks.value = await client.appBackend.getJson<BrowserBookmark[]>("/bookmarks");
+  } catch (error) {
+    await feedback.notifyError(error, t("loadStateFailed"));
   }
-  await appLoading.withLoading(async () => {
-    try {
-      await api.revokeIntranetGrant(grant.id);
-      intranetGrants.value = intranetGrants.value.filter((item) => item.id !== grant.id);
-      await feedback.tip.success(t("grantRevokedTip"));
-    } catch (error) {
-      await feedback.notifyError(error, t("loadStateFailed"));
-    }
-  }, t("workingBusy"));
 }
 
+watch(managerSection, (section) => {
+  if (section === "bookmarks") void refreshBookmarks();
+});
+
+watch(
+  () => activeSession.value?.bookmarkRevision,
+  (next) => {
+    if (next) void refreshBookmarks();
+  },
+);
+
 // Bookmarks CRUD
+
 function resetBookmarkDraft(): void {
   bookmarkDraft.title = "";
   bookmarkDraft.url = "";
@@ -902,32 +1035,26 @@ async function confirmDeleteBookmark(bookmark: BrowserBookmark): Promise<void> {
   }
 }
 
-function resolveProfileName(profileId: string): string {
-  return profiles.value.find((p) => p.id === profileId)?.name || profileId;
-}
-
 function isProfileRunning(profileId: string): boolean {
-  return sessions.value.some((s) => s.profileId === profileId);
+  return sessions.value.some((s) => s.profileId === profileId && s.mode === "personal");
 }
 
 async function applyBrowserLaunchIntent(intent: BrowserLaunchIntent): Promise<void> {
-  if (!isReady.value) {
+  if (!isReady.value || starting.value) {
     pendingLaunchIntent.value = intent;
     return;
   }
   if (intent.kind === "open-url") {
-    await openUrlInActiveOrNewSession(intent.url);
+    await openUrlInActiveOrNewSession(intent.url, true);
     return;
   }
   if (intent.extractedUrl) {
-    await openUrlInActiveOrNewSession(intent.extractedUrl);
+    await openUrlInActiveOrNewSession(intent.extractedUrl, true);
     return;
   }
-  activeSection.value = "live";
   const fileName = intent.filePath.split(/[\\/]/).pop() || intent.filePath;
   await feedback.tip.info(t("fileHandlerBlockedTip", { name: fileName }));
 }
-
 useWindowIntent<BrowserLaunchIntent>(client, {
   parse: parseBrowserLaunchIntent,
   onIntent: (intent) => {
@@ -941,6 +1068,88 @@ useWindowIntent<BrowserLaunchIntent>(client, {
   },
 });
 
+function trackDrag(point: DesktopWindowDrag) {
+  void client.window.drag(point).catch(() => {
+    // A closing app may already have lost its desktop connection.
+  });
+}
+const toolbarFailed = ref(false);
+
+const externalBar = computed(
+  () =>
+    !!context?.value?.windowToolbar &&
+    !toolbarFailed.value &&
+    custom.value &&
+    !launcher.value &&
+    activeSection.value === "live" &&
+    isDesktop.value &&
+    !activeSession.value?.pickerId &&
+    !shareOnly.value,
+);
+
+const toolbar = computed(() => {
+  const items: DesktopWindowToolbarItem[] = [];
+  const actions = new Map<string, () => unknown>();
+  const session = activeSession.value;
+  if (externalBar.value && session) {
+    function command(id: string, title: string, run: () => unknown) {
+      const key = "browser-bar:" + id;
+      actions.set(key, run);
+      return { id: key, title: title.slice(0, 100) };
+    }
+    items.push({
+      ...command("manager", t("openManager"), () => navigateSection(managerSection.value)),
+      label: t("manageShort"),
+      icon: "panels-top-left",
+    });
+    if (!scoutActive.value)
+      items.push({
+        ...command("intranet", networkLabel.value, toggleIntranet),
+        icon: "network",
+        pressed: !!session.intranetAllowed,
+      });
+    items.push({
+      ...command("audio", t(soundOn.value ? "muteAudio" : "enableAudio"), () =>
+        viewport.value?.toggleAudio(),
+      ),
+      icon: soundOn.value ? "volume-2" : "volume-x",
+      pressed: soundOn.value,
+    });
+    items.push({
+      ...command("performance", t("performance"), () => {
+        showPerformance.value = !showPerformance.value;
+      }),
+      icon: "activity",
+      pressed: showPerformance.value,
+    });
+    if (!isPersonal.value)
+      items.push({
+        ...command("takeover", takeoverLabel.value, () => toggleHumanTakeover(false)),
+        icon: session.takeoverActive ? "bot" : "shield-alert",
+        label: scoutActive.value
+          ? t("scoutReturn")
+          : t(session.takeoverActive ? "handBackShort" : "takeOverShort"),
+        pressed: session.takeoverActive,
+      });
+    items.push({ ...command("copy", t("copyUrl"), copyCurrentPageUrl), icon: "copy" });
+    items.push({ ...command("close", t("closeBrowser"), confirmCloseActiveSession), icon: "x" });
+  }
+  return { items, actions };
+});
+
+watch(
+  () => JSON.stringify(toolbar.value.items),
+  async () => {
+    if (!context?.value?.windowToolbar || toolbarFailed.value) return;
+    try {
+      await client.window.setToolbar(toolbar.value.items);
+    } catch {
+      // The Shell can be rolled back independently. Keep the in-app bar usable.
+      toolbarFailed.value = true;
+    }
+  },
+);
+let pendingCommand: string | undefined;
 const stopCommandListener = client.on("command-executed", (payload: unknown) => {
   const cmdId =
     typeof payload === "string"
@@ -952,9 +1161,20 @@ const stopCommandListener = client.on("command-executed", (payload: unknown) => 
               "",
           )
         : "";
+  const action = toolbar.value.actions.get(cmdId);
+  if (action) {
+    void action();
+    return;
+  }
+  if (cmdId !== "new-tab" && cmdId !== "new-anonymous-session") return;
+  if (starting.value) pendingCommand = cmdId;
+  else void runCommand(cmdId);
+});
+
+async function runCommand(cmdId: string) {
   if (cmdId === "new-tab") {
-    activeSection.value = "live";
-    if (activeSession.value && !scoutActive.value) {
+    if (activeSession.value && isPersonal.value) {
+      await expand();
       void runToolbarAction("new-tab");
     } else {
       void quickLaunchAnonymousSession();
@@ -962,9 +1182,10 @@ const stopCommandListener = client.on("command-executed", (payload: unknown) => 
   } else if (cmdId === "new-anonymous-session") {
     void quickLaunchAnonymousSession();
   }
-});
+}
 
 // Title, activity and takeover updates must not overwrite an address being edited.
+
 watch(
   [
     () => activeSession.value?.id,
@@ -991,7 +1212,20 @@ watch(
     if (!ready || sharing) {
       return;
     }
+    if (!isWidget.value && context?.value?.windowFrame) {
+      connectingFrame.value = true;
+      await connect(
+        !pendingLaunchIntent.value && !pendingCommand && !parseBrowserLaunchIntent(params.value),
+      );
+      connectingFrame.value = false;
+    }
     await refreshState(false);
+    starting.value = false;
+    if (pendingCommand) {
+      const command = pendingCommand;
+      pendingCommand = undefined;
+      await runCommand(command);
+    }
     if (pendingLaunchIntent.value) {
       const queued = pendingLaunchIntent.value;
       pendingLaunchIntent.value = null;
@@ -1000,12 +1234,11 @@ watch(
   },
   { immediate: true },
 );
-
 onBeforeUnmount(() => {
+  window.clearTimeout(disconnectTimer);
   stopCommandListener();
 });
 </script>
-
 <template>
   <section v-if="isWidget" class="browser-widget">
     <div class="browser-widget__header">
@@ -1024,38 +1257,35 @@ onBeforeUnmount(() => {
       {{ runtimeAvailable ? t("widgetRuntimeReady") : t("widgetRuntimeMissing") }}
     </div>
   </section>
-
   <ScoutPod v-else-if="shareOnly" share-only :api="api" :confirm-danger="confirmDangerAction" />
-  <AppSidebarLayout
-    v-else
-    v-model="activeSection"
-    v-model:collapsed="sidebarCollapsed"
-    :items="navItems"
-    :animated="false"
-    :content-padding="false"
+  <AppSinglePageLayout
+    v-else-if="isReady && !connectingFrame"
+    :padded="false"
+    :scrollable="false"
     :loading="appLoading.visible.value"
     :loading-text="appLoading.text.value"
-    :aria-label="t('sidebarAriaLabel')"
-    persistence-key="harbor-browser:sidebar"
   >
-    <template #toolbar>
-      <!-- The live view uses the SDK toolbar for both tabs and navigation. -->
+    <BrowserMenuBar
+      v-if="!managing && !externalBar && !activeSession?.pickerId"
+      :session="activeSession"
+      :window-grip="custom ? grip : undefined"
+      @copy="copyCurrentPageUrl"
+      @manage="navigateSection(managerSection)"
+    >
+      <template #window>
+        <WindowControls
+          v-if="custom && isDesktop && activeSection === 'live'"
+          :maximized="false"
+          :maximizable="false"
+          :close-label="t('closeBrowser')"
+          @close="confirmCloseActiveSession"
+        />
+        <WindowControls v-else-if="custom" v-bind="controls" />
+      </template>
       <div v-if="activeSection === 'live'" class="context-row live-toolbar">
-        <div class="context-row__grow">
-          <select
-            v-if="sessions.length > 0"
-            v-model="activeSessionId"
-            class="session-picker"
-            :title="activeSession?.profileName"
-            :aria-label="t('toolbarSessionLabel')"
-          >
-            <option v-for="sess in sessions" :key="sess.id" :value="sess.id">
-              {{ sess.profileName || sess.id }}
-            </option>
-          </select>
-
+        <div v-if="!isDesktop" class="context-row__grow">
           <div
-            v-if="activeSession && !isDesktop"
+            v-if="activeSession"
             ref="tabStrip"
             class="tab-strip"
             @wheel="scrollTabs"
@@ -1092,9 +1322,8 @@ onBeforeUnmount(() => {
               </button>
             </div>
           </div>
-          <span v-if="isDesktop" class="security-card__status">{{ t("selkiesEngine") }}</span>
           <button
-            v-if="activeSession && !scoutActive && !isDesktop"
+            v-if="activeSession && !scoutActive"
             type="button"
             class="icon-btn"
             :aria-label="t('newTab')"
@@ -1104,9 +1333,8 @@ onBeforeUnmount(() => {
             <AppIcon name="lucide:plus" :size="16" />
           </button>
         </div>
-
-        <template v-if="activeSession">
-          <div v-if="!isDesktop" class="omnibox-nav-group">
+        <template v-if="activeSession && !isDesktop">
+          <div class="omnibox-nav-group">
             <button
               type="button"
               class="icon-btn"
@@ -1137,8 +1365,7 @@ onBeforeUnmount(() => {
               <AppIcon name="lucide:rotate-cw" :size="16" />
             </button>
           </div>
-
-          <form v-if="!isDesktop" class="omnibox-form" @submit.prevent="submitOmnibox">
+          <form class="omnibox-form" @submit.prevent="submitOmnibox">
             <span
               class="compact-security"
               role="img"
@@ -1172,7 +1399,6 @@ onBeforeUnmount(() => {
                 :unavailable-label="t('enumUnavailable')"
               />
             </div>
-
             <input
               v-model="omniboxInput"
               :readonly="scoutActive"
@@ -1183,7 +1409,6 @@ onBeforeUnmount(() => {
               autocomplete="off"
               spellcheck="false"
             />
-
             <div class="omnibox-inline-actions">
               <button
                 type="button"
@@ -1208,66 +1433,55 @@ onBeforeUnmount(() => {
               </button>
             </div>
           </form>
-
-          <button
-            type="button"
-            class="icon-btn more-tools"
-            popovertarget="browser-tools"
-            :aria-label="t('moreTools')"
-            :title="t('moreTools')"
-          >
-            <AppIcon name="lucide:ellipsis" :size="16" />
-          </button>
-          <div
-            id="browser-tools"
-            class="toolbar-popover"
-            popover="auto"
-            role="group"
-            :aria-label="t('moreTools')"
-          >
-            <button
-              v-for="action in compactActions"
-              :key="action.icon"
-              class="button"
-              type="button"
-              popovertarget="browser-tools"
-              popovertargetaction="hide"
-              @click="action.run()"
-            >
-              <AppIcon :name="action.icon" :size="15" />
-              {{ action.label }}
-            </button>
-          </div>
-
-          <div class="omnibox-tools">
-            <button
-              type="button"
-              class="button compact"
-              :title="t('explicitPasteBtn')"
-              :aria-label="t('explicitPasteBtn')"
-              @click="openExplicitPasteModal"
-            >
-              <AppIcon name="lucide:clipboard-paste" :size="14" />
-              <span>{{ t("explicitPasteBtn") }}</span>
-            </button>
-            <button
-              v-if="!scoutActive"
-              type="button"
-              class="button compact"
-              :title="t('uploadFileBtn')"
-              :aria-label="t('uploadFileBtn')"
-              @click="triggerGrantedFileUpload"
-            >
-              <AppIcon name="lucide:upload" :size="14" />
-              <span>{{ t("uploadFileBtn") }}</span>
-            </button>
-          </div>
         </template>
-
         <div class="context-row__right">
+          <button
+            v-if="activeSession && !scoutActive"
+            type="button"
+            class="icon-btn"
+            :aria-label="networkLabel"
+            :title="networkLabel"
+            :aria-pressed="!!activeSession.intranetAllowed"
+            :disabled="intranetBusy"
+            @click="toggleIntranet"
+          >
+            <AppIcon name="lucide:network" :size="16" />
+          </button>
+          <button
+            v-if="isDesktop && activeSection === 'live'"
+            type="button"
+            class="icon-btn"
+            :class="{ 'is-active': soundOn }"
+            :aria-pressed="soundOn"
+            :aria-label="t(soundOn ? 'muteAudio' : 'enableAudio')"
+            :title="t(soundOn ? 'muteAudio' : 'enableAudio')"
+            @click="viewport?.toggleAudio()"
+          >
+            <AppIcon :name="soundOn ? 'lucide:volume-2' : 'lucide:volume-x'" :size="16" />
+          </button>
+          <button
+            v-if="activeSession"
+            type="button"
+            class="icon-btn"
+            :class="{ 'is-active': showPerformance }"
+            :aria-pressed="showPerformance"
+            :aria-label="t('performance')"
+            :title="t('performance')"
+            @click="showPerformance = !showPerformance"
+          >
+            <AppIcon name="lucide:activity" :size="16" />
+          </button>
           <div v-if="activeSession" class="cobrowse-cluster" :data-mode="activeCoBrowseMode">
+            <span v-if="isPersonal" class="personal-label" :title="t('personalModeHint')">{{
+              t("personalMode")
+            }}</span>
             <EnumTag
-              v-if="!activeSession.takeoverActive"
+              v-if="
+                !isPersonal &&
+                !activeSession.takeoverActive &&
+                !activeSession.mindActive &&
+                !isDesktop
+              "
               class="cobrowse-status"
               :dictionaries="enumDictionaries"
               dictionary="browser.cobrowse"
@@ -1275,6 +1489,7 @@ onBeforeUnmount(() => {
               :unavailable-label="t('enumUnavailable')"
             />
             <button
+              v-if="!isPersonal"
               type="button"
               class="button compact takeover-button"
               :title="takeoverLabel"
@@ -1296,6 +1511,7 @@ onBeforeUnmount(() => {
               }}</span>
             </button>
             <button
+              v-if="!isDesktop"
               type="button"
               class="icon-btn"
               :aria-label="t('closeSession')"
@@ -1305,193 +1521,136 @@ onBeforeUnmount(() => {
               <AppIcon name="lucide:power" :size="16" />
             </button>
           </div>
-          <button
-            v-else
-            type="button"
-            class="button primary compact"
-            @click="quickLaunchAnonymousSession()"
-          >
-            <AppIcon name="lucide:zap" :size="14" />
-            <span>{{ t("quickLaunchAnonymous") }}</span>
-          </button>
         </div>
       </div>
-
-      <!-- 2. Profiles & Proxy Context Toolbar -->
-      <div v-else-if="activeSection === 'profiles'" class="context-row">
-        <div class="context-row__grow">
-          <button type="button" class="button primary" @click="openCreateProfileModal()">
-            <AppIcon name="lucide:plus" :size="14" />
-            <span>{{ t("createProfileBtn") }}</span>
-          </button>
-          <button type="button" class="button" @click="quickLaunchAnonymousSession()">
-            <AppIcon name="lucide:zap" :size="14" />
-            <span>{{ t("launchQuickAnonBtn") }}</span>
-          </button>
-        </div>
-        <div class="context-row__right">
-          <button
-            type="button"
-            class="button"
-            :disabled="appLoading.isLoading.value"
-            @click="refreshState(true)"
-          >
-            <AppIcon name="lucide:refresh-cw" :size="14" />
-            <span>{{ t("refresh") }}</span>
-          </button>
-        </div>
-      </div>
-
-      <!-- 3. Quarantined Downloads Context Toolbar -->
-      <div v-else-if="activeSection === 'downloads'" class="context-row">
-        <div class="context-row__grow">
-          <select
-            v-model="downloadsSessionId"
-            class="session-picker"
-            :aria-label="t('toolbarSessionLabel')"
-            :disabled="sessions.length === 0"
-          >
-            <option v-if="sessions.length === 0" value="">
-              {{ t("noActiveSessionOption") }}
-            </option>
-            <option v-for="sess in sessions" :key="sess.id" :value="sess.id">
-              {{ sess.profileName || sess.id }}
-            </option>
-          </select>
-          <span class="quota-pill">
-            <AppIcon name="lucide:hard-drive" :size="14" />
-            <span>
-              {{
-                t("downloadsQuotaSummary", {
-                  used: formatters.formatBytes(downloadsSnapshot.usedBytes),
-                  limit: formatters.formatBytes(downloadsSnapshot.limitBytes),
-                })
-              }}
-            </span>
-          </span>
-        </div>
-        <div class="context-row__right">
-          <button
-            type="button"
-            class="button"
-            :disabled="!downloadsSessionId"
-            @click="refreshDownloads()"
-          >
-            <AppIcon name="lucide:refresh-cw" :size="14" />
-            <span>{{ t("refresh") }}</span>
-          </button>
-        </div>
-      </div>
-
-      <!-- 4. Intranet Access Grants Context Toolbar -->
-      <div v-else-if="activeSection === 'intranet'" class="context-row">
-        <div class="context-row__grow">
-          <button
-            type="button"
-            class="button primary"
-            :disabled="profiles.length === 0"
-            @click="openIntranetModal"
-          >
-            <AppIcon name="lucide:shield-check" :size="14" />
-            <span>{{ t("newIntranetGrantBtn") }}</span>
-          </button>
-        </div>
-        <div class="context-row__right">
-          <button
-            type="button"
-            class="button"
-            :disabled="appLoading.isLoading.value"
-            @click="refreshState(true)"
-          >
-            <AppIcon name="lucide:refresh-cw" :size="14" />
-            <span>{{ t("refresh") }}</span>
-          </button>
-        </div>
-      </div>
-
-      <div v-else-if="activeSection === 'scout'" class="context-row">
-        <AppIcon name="lucide:compass" :size="16" />
-        <strong>{{ t("navScout") }}</strong>
-        <span class="field-hint">{{ t("scoutIntro") }}</span>
-      </div>
-      <!-- 5. Bookmarks Context Toolbar -->
-      <div v-else class="context-row">
-        <div class="context-row__grow">
-          <SearchBox
-            v-model="bookmarkQuery"
-            compact
-            :placeholder="t('searchBookmarksPlaceholder')"
-            :aria-label="t('searchBookmarksPlaceholder')"
-          />
-        </div>
-        <div class="context-row__right">
-          <button type="button" class="button primary" @click="openAddBookmarkModal">
-            <AppIcon name="lucide:plus" :size="14" />
-            <span>{{ t("addBookmarkBtn") }}</span>
-          </button>
-        </div>
-      </div>
-    </template>
-
-    <AppPageTransition :page-key="activeSection" direction="vertical">
-      <!-- SECTION 1: Live Browser -->
-      <div v-if="activeSection === 'live'" ref="workspace" class="live-workspace">
-        <template v-if="activeSession">
-          <BrowserViewportCanvas
-            :session="activeSession"
-            :create-stream-ticket="api.createSessionStreamTicket"
-            @session-updated="upsertSession"
-            @stream-error="(err) => feedback.tip.error(err.message || t('loadStateFailed'))"
-            @auto-takeover="toggleHumanTakeover(true)"
-          />
-        </template>
-
-        <EmptyState
-          v-else
-          icon="lucide:globe"
-          :title="t('noSessionEmptyTitle')"
-          :description="t('noSessionEmptyDesc')"
-        >
-          <button
-            v-if="personalProfiles.length === 0"
-            type="button"
-            class="button primary"
-            @click="openCreateProfileModal('authenticated')"
-          >
-            <AppIcon name="lucide:lock-keyhole" :size="14" />
-            <span>{{ t("createPersonal") }}</span>
-          </button>
-          <button
-            v-else-if="personalProfiles.length === 1"
-            type="button"
-            class="button primary"
-            @click="launchProfileSession(personalProfiles[0]!)"
-          >
-            <AppIcon name="lucide:lock-keyhole" :size="14" />
-            <span>{{ t("resumePersonal", { name: personalProfiles[0]!.name }) }}</span>
-          </button>
-          <button type="button" class="button" @click="quickLaunchAnonymousSession()">
-            <AppIcon name="lucide:zap" :size="14" />
-            <span>{{ t("quickLaunchAnonymous") }}</span>
-          </button>
-          <button type="button" class="button" @click="activeSection = 'profiles'">
-            <AppIcon name="lucide:shield" :size="14" />
-            <span>{{ t("manageProfilesBtn") }}</span>
-          </button>
-        </EmptyState>
-      </div>
-
-      <ScoutPod
-        v-else-if="activeSection === 'scout'"
-        :api="api"
-        :confirm-danger="confirmDangerAction"
-        :page-link="activeSession?.currentUrl"
-        @open="showScoutSession"
-        @changed="refreshState()"
-        @error="(error) => feedback.notifyError(error, t('loadStateFailed'))"
+    </BrowserMenuBar>
+    <div
+      v-if="viewing && activeSession"
+      ref="workspace"
+      class="live-workspace"
+      :inert="managing || !!activeSession.pickerId"
+      :aria-hidden="managing"
+    >
+      <BrowserViewportCanvas
+        ref="viewport"
+        @audio-change="soundOn = $event"
+        :show-performance="showPerformance"
+        :session="activeSession"
+        :create-stream-ticket="api.createSessionStreamTicket"
+        :maximized="controls.maximized"
+        :inactive="managing || !!activeSession.pickerId"
+        :track-drag="custom && context?.windowDrag ? trackDrag : undefined"
+        @move-window="moveFromChrome"
+        @bookmark-page="saveCurrentPage()"
+        @history="runToolbarAction($event)"
+        @desktop-window="desktopWindow"
+        @disconnected="checkDisconnected"
+        @session-updated="streamSession"
+        @stream-error="(err) => feedback.tip.error(err.message || t('loadStateFailed'))"
+        @auto-takeover="toggleHumanTakeover(true)"
       />
-      <!-- SECTION 2: Profiles & Proxy -->
-      <div v-else-if="activeSection === 'profiles'" ref="workspace" class="section-page">
+      <div v-if="activeCoBrowseMode === 'mind-active'" role="status" class="mind-active-label">
+        <AppIcon name="lucide:bot" :size="16" />
+        {{ t("coBrowseMindActive") }}
+      </div>
+    </div>
+    <BrowserManager
+      :visible="managing"
+      :custom="custom"
+      :section="managerSection"
+      :items="navItems"
+      :over-browser="viewing && !!activeSession"
+      @navigate="navigateSection"
+      @return="navigateSection('live')"
+    >
+      <template #title>
+        <button
+          type="button"
+          class="manager-caption"
+          :title="t('moveWindow')"
+          :aria-label="t('moveWindow')"
+          v-on="grip"
+          @dblclick="controls.onMaximize"
+          @keydown.left.prevent="move(-20, 0)"
+          @keydown.right.prevent="move(20, 0)"
+          @keydown.up.prevent="move(0, -20)"
+          @keydown.down.prevent="move(0, 20)"
+        >
+          <AppIcon name="lucide:compass" :size="18" />{{ t("managerName") }}
+        </button>
+        <WindowControls v-bind="controls" />
+      </template>
+      <template #toolbar>
+        <!-- 3. Quarantined Downloads Context Toolbar -->
+        <div v-if="managerSection === 'downloads'" class="context-row">
+          <div class="context-row__grow">
+            <select
+              v-model="downloadsSessionId"
+              class="session-picker"
+              :aria-label="t('toolbarSessionLabel')"
+              :disabled="sessions.length === 0"
+            >
+              <option v-if="sessions.length === 0" value="">
+                {{ t("noActiveSessionOption") }}
+              </option>
+              <option v-for="sess in sessions" :key="sess.id" :value="sess.id">
+                {{ sess.profileName || sess.id }}
+              </option>
+            </select>
+            <span class="quota-pill">
+              <AppIcon name="lucide:hard-drive" :size="14" />
+              <span>
+                {{
+                  t("downloadsQuotaSummary", {
+                    used: formatters.formatBytes(downloadsSnapshot.usedBytes),
+                    limit: formatters.formatBytes(downloadsSnapshot.limitBytes),
+                  })
+                }}
+              </span>
+            </span>
+          </div>
+          <div class="context-row__right">
+            <button
+              type="button"
+              class="button"
+              :disabled="!downloadsSessionId"
+              @click="refreshDownloads()"
+            >
+              <AppIcon name="lucide:refresh-cw" :size="14" />
+              <span>{{ t("refresh") }}</span>
+            </button>
+          </div>
+        </div>
+        <!-- 5. Bookmarks Context Toolbar -->
+        <div v-else class="context-row">
+          <div class="context-row__grow">
+            <SearchBox
+              v-model="bookmarkQuery"
+              compact
+              :placeholder="t('searchBookmarksPlaceholder')"
+              :aria-label="t('searchBookmarksPlaceholder')"
+            />
+          </div>
+          <div class="context-row__right">
+            <button type="button" class="button primary" @click="openAddBookmarkModal">
+              <AppIcon name="lucide:plus" :size="14" />
+              <span>{{ t("addBookmarkBtn") }}</span>
+            </button>
+          </div>
+        </div>
+      </template>
+      <BrowserLauncher
+        v-if="managerSection === 'sessions'"
+        :current="viewing ? activeSession?.id : undefined"
+        :engine="engine"
+        :sessions="sessions"
+        :profiles="personalProfiles"
+        :busy="starting || opening || appLoading.isLoading.value"
+        @refresh="refreshState(true)"
+        @resume="resumeSession"
+        @close="confirmCloseSession"
+        @launch="launchFromManager"
+      >
         <div class="security-card">
           <label for="browser-engine" class="security-card__title">{{ t("engineLabel") }}</label>
           <select
@@ -1505,44 +1664,44 @@ onBeforeUnmount(() => {
             <option value="selkies">{{ t("selkiesEngine") }}</option>
           </select>
           <small>{{ t("engineHint") }}</small>
-          <button
-            v-if="engine === 'selkies'"
-            type="button"
-            class="button"
-            :disabled="savingEngine"
-            @click="saveEngine('selkies')"
+          <div class="image-actions">
+            <button type="button" class="button" :disabled="savingEngine" @click="inspectImage">
+              <AppIcon name="lucide:package-search" :size="14" />
+              {{ t("inspectImage") }}
+            </button>
+            <button
+              v-if="engine === 'selkies' || desktopImage?.ready === false"
+              type="button"
+              class="button"
+              :class="{ primary: desktopImage?.ready === false }"
+              :disabled="savingEngine"
+              @click="saveEngine('selkies')"
+            >
+              {{ t(desktopImage?.ready === false ? "buildImage" : "engineReauthorize") }}
+            </button>
+            <small v-if="desktopImage" role="status">
+              {{ desktopImage.image }} ·
+              {{
+                t(
+                  buildingImage
+                    ? "imageBuilding"
+                    : desktopImage.ready
+                      ? "imageReady"
+                      : "imageMissing",
+                )
+              }}
+            </small>
+          </div>
+        </div>
+        <div class="context-row">
+          <small class="profile-status"
+            >{{ runtimeAvailable ? t("runtimeReadyBadge") : t("runtimeDegradedBadge") }} ·
+            {{ runtimeStatusDescription }}</small
           >
-            {{ t("engineReauthorize") }}
+          <button type="button" class="button" @click="openCreateProfileModal()">
+            <AppIcon name="lucide:plus" :size="14" />{{ t("createProfileBtn") }}
           </button>
         </div>
-        <div class="security-cards-grid">
-          <article class="security-card">
-            <div class="security-card__top">
-              <h2 class="security-card__title">{{ t("securityTierAnonTitle") }}</h2>
-              <span class="security-card__status">{{ t("securityTierAnonState") }}</span>
-            </div>
-            <small>{{ t("securityTierAnonDesc") }}</small>
-          </article>
-
-          <article class="security-card">
-            <div class="security-card__top">
-              <h2 class="security-card__title">{{ t("securityTierAuthTitle") }}</h2>
-              <span class="security-card__status">{{ t("securityTierAuthState") }}</span>
-            </div>
-            <small>{{ t("securityTierAuthDesc") }}</small>
-          </article>
-
-          <article class="security-card">
-            <div class="security-card__top">
-              <h2 class="security-card__title">{{ t("runtimeStatusTitle") }}</h2>
-              <span class="security-card__status">
-                {{ runtimeAvailable ? t("runtimeReadyBadge") : t("runtimeDegradedBadge") }}
-              </span>
-            </div>
-            <small>{{ runtimeStatusDescription }}</small>
-          </article>
-        </div>
-
         <div v-if="profiles.length > 0" class="data-card">
           <div class="table-scroll">
             <table class="fluent-table">
@@ -1622,11 +1781,19 @@ onBeforeUnmount(() => {
             <AppIcon name="lucide:plus" :size="14" />
             <span>{{ t("createProfileBtn") }}</span>
           </button>
-        </EmptyState>
-      </div>
-
+        </EmptyState></BrowserLauncher
+      >
+      <ScoutPod
+        v-else-if="managerSection === 'scout'"
+        :api="api"
+        :confirm-danger="confirmDangerAction"
+        :page-link="activeSession?.currentUrl"
+        @open="showScoutSession"
+        @changed="refreshState()"
+        @error="(error) => feedback.notifyError(error, t('loadStateFailed'))"
+      />
       <!-- SECTION 3: Quarantined Downloads -->
-      <div v-else-if="activeSection === 'downloads'" ref="workspace" class="section-page">
+      <div v-else-if="managerSection === 'downloads'" class="section-page">
         <article class="security-card">
           <div class="security-card__top">
             <h2 class="security-card__title">{{ t("navDownloads") }}</h2>
@@ -1634,19 +1801,16 @@ onBeforeUnmount(() => {
           </div>
           <small>{{ t("downloadsPolicyNote") }}</small>
         </article>
-
         <EmptyState
           v-if="!downloadsSessionId"
           icon="lucide:download"
           :title="t('downloadsNoSessionTitle')"
           :description="t('downloadsEmptyDesc')"
         >
-          <button type="button" class="button primary" @click="quickLaunchAnonymousSession()">
-            <AppIcon name="lucide:zap" :size="14" />
-            <span>{{ t("quickLaunchAnonymous") }}</span>
+          <button type="button" class="button" @click="navigateSection('sessions')">
+            {{ t("sessionHome") }}
           </button>
         </EmptyState>
-
         <div v-else-if="downloadsSnapshot.items.length > 0" class="data-card">
           <div class="table-scroll">
             <table class="fluent-table">
@@ -1697,7 +1861,6 @@ onBeforeUnmount(() => {
             </table>
           </div>
         </div>
-
         <EmptyState
           v-else
           icon="lucide:inbox"
@@ -1705,87 +1868,8 @@ onBeforeUnmount(() => {
           :description="t('downloadsEmptyDesc')"
         />
       </div>
-
-      <!-- SECTION 4: Intranet Access Grants -->
-      <div v-else-if="activeSection === 'intranet'" ref="workspace" class="section-page">
-        <article class="security-card">
-          <div class="security-card__top">
-            <h2 class="security-card__title">{{ t("intranetBaselineTitle") }}</h2>
-            <span class="security-card__status">{{ t("intranetBaselineState") }}</span>
-          </div>
-          <small>{{ t("intranetBaselineDesc") }}</small>
-        </article>
-
-        <div v-if="intranetGrants.length > 0" class="data-card">
-          <div class="table-scroll">
-            <table class="fluent-table">
-              <thead>
-                <tr>
-                  <th>{{ t("colHostOrCidr") }}</th>
-                  <th>{{ t("colAllowedPorts") }}</th>
-                  <th>{{ t("colProfileName") }}</th>
-                  <th>{{ t("colReason") }}</th>
-                  <th>{{ t("colExpiresAt") }}</th>
-                  <th>{{ t("colStatus") }}</th>
-                  <th>{{ t("colActions") }}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="grant in intranetGrants" :key="grant.id">
-                  <td class="mono-cell cell-strong">{{ grant.hostOrCidr }}</td>
-                  <td class="mono-cell tabular-cell">
-                    {{ grant.allowedPorts.join(", ") }}
-                  </td>
-                  <td>{{ resolveProfileName(grant.profileId) }}</td>
-                  <td>{{ grant.reason }}</td>
-                  <td class="tabular-cell">
-                    {{ formatters.formatDateTime(grant.expiresAt) }}
-                  </td>
-                  <td>
-                    <EnumTag
-                      :dictionaries="enumDictionaries"
-                      dictionary="browser.grantStatus"
-                      :value="isIntranetGrantExpired(grant) ? 'expired' : 'active'"
-                      :unavailable-label="t('enumUnavailable')"
-                    />
-                  </td>
-                  <td>
-                    <div class="table-row-actions">
-                      <button
-                        type="button"
-                        class="table-row-action is-danger"
-                        @click="confirmRevokeGrant(grant)"
-                      >
-                        {{ t("actionRevokeGrant") }}
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <EmptyState
-          v-else
-          icon="lucide:network"
-          :title="t('intranetEmptyTitle')"
-          :description="t('intranetEmptyDesc')"
-        >
-          <button
-            v-if="profiles.length > 0"
-            type="button"
-            class="button primary"
-            @click="openIntranetModal"
-          >
-            <AppIcon name="lucide:shield-check" :size="14" />
-            <span>{{ t("newIntranetGrantBtn") }}</span>
-          </button>
-        </EmptyState>
-      </div>
-
       <!-- SECTION 5: Bookmarks -->
-      <div v-else ref="workspace" class="section-page">
+      <div v-else class="section-page">
         <div v-if="filteredBookmarks.length > 0" class="data-card">
           <div class="table-scroll">
             <table class="fluent-table">
@@ -1834,7 +1918,6 @@ onBeforeUnmount(() => {
             </table>
           </div>
         </div>
-
         <EmptyState
           v-else
           icon="lucide:bookmark"
@@ -1847,35 +1930,17 @@ onBeforeUnmount(() => {
           </button>
         </EmptyState>
       </div>
-    </AppPageTransition>
-  </AppSidebarLayout>
-
-  <!-- Explicit One-Way Paste Modal -->
-  <FormModal
-    :open="pasteModalOpen"
-    :title="t('explicitPasteTitle')"
-    :busy="pasteBusy"
-    :busy-text="t('workingBusy')"
-    :confirm-text="t('explicitPasteConfirm')"
-    :confirm-disabled="!pasteText"
-    :maximizable="false"
-    :show-reset="false"
-    @cancel="pasteModalOpen = false"
-    @confirm="submitExplicitPaste"
-  >
-    <div class="form-stack">
-      <p class="field-hint">{{ t("explicitPasteDesc") }}</p>
-      <label class="field">
-        <span class="field-label">{{ t("explicitPasteLabel") }}</span>
-        <textarea
-          v-model="pasteText"
-          class="fluent-textarea"
-          :placeholder="t('explicitPastePlaceholder')"
-        />
-      </label>
-    </div>
-  </FormModal>
-
+    </BrowserManager>
+  </AppSinglePageLayout>
+  <BrowserFilePicker
+    :client="client"
+    v-if="activeSession?.pickerId && !managing && !scoutActive"
+    :key="activeSession.id + activeSession.pickerId"
+    :session-id="activeSession.id"
+    :request="activeSession.pickerId"
+    :multiple="!!activeSession.pickerMultiple"
+    @completed="viewport?.focusImeTextarea()"
+  />
   <!-- Create Profile Vault Modal -->
   <FormModal
     :open="createProfileModalOpen"
@@ -1899,7 +1964,6 @@ onBeforeUnmount(() => {
           maxlength="64"
         />
       </label>
-
       <label class="field">
         <span class="field-label">{{ t("fieldProfileKind") }}</span>
         <select v-model="profileDraft.kind" class="fluent-select">
@@ -1907,11 +1971,9 @@ onBeforeUnmount(() => {
           <option value="authenticated">{{ t("profileKindAuthenticated") }}</option>
         </select>
       </label>
-
       <div class="field">
         <SquareSwitch v-model="profileDraft.useProxy" :label="t('fieldBindProxySwitch')" />
       </div>
-
       <label v-if="profileDraft.useProxy" class="field">
         <span class="field-label">{{ t("fieldProxyUrl") }}</span>
         <input
@@ -1921,79 +1983,11 @@ onBeforeUnmount(() => {
           :placeholder="t('fieldProxyUrlPlaceholder')"
         />
       </label>
-
       <div class="field">
         <SquareSwitch v-model="profileDraft.autoLaunch" :label="t('fieldAutoLaunchSwitch')" />
       </div>
     </div>
   </FormModal>
-
-  <!-- Issue Intranet Access Grant Modal -->
-  <FormModal
-    :open="intranetModalOpen"
-    :title="t('intranetModalTitle')"
-    :busy="intranetBusy"
-    :busy-text="t('workingBusy')"
-    :confirm-text="t('intranetModalConfirm')"
-    :maximizable="false"
-    @cancel="intranetModalOpen = false"
-    @reset="resetIntranetDraft"
-    @confirm="submitIntranetGrant"
-  >
-    <div class="form-stack">
-      <label class="field">
-        <span class="field-label">{{ t("fieldBoundProfile") }}</span>
-        <select v-model="intranetDraft.profileId" class="fluent-select">
-          <option v-for="prof in profiles" :key="prof.id" :value="prof.id">
-            {{ prof.name }}
-          </option>
-        </select>
-      </label>
-
-      <label class="field">
-        <span class="field-label">{{ t("fieldHostOrCidr") }}</span>
-        <input
-          v-model="intranetDraft.hostOrCidr"
-          type="text"
-          class="fluent-input is-mono"
-          :placeholder="t('fieldHostOrCidrPlaceholder')"
-        />
-      </label>
-
-      <label class="field">
-        <span class="field-label">{{ t("fieldAllowedPorts") }}</span>
-        <input
-          v-model="intranetDraft.allowedPortsText"
-          type="text"
-          class="fluent-input is-mono"
-          :placeholder="t('fieldAllowedPortsPlaceholder')"
-        />
-      </label>
-
-      <label class="field">
-        <span class="field-label">{{ t("fieldTtlMinutes") }}</span>
-        <input
-          v-model.number="intranetDraft.ttlMinutes"
-          type="number"
-          min="1"
-          max="1440"
-          class="fluent-input"
-        />
-      </label>
-
-      <label class="field">
-        <span class="field-label">{{ t("fieldGrantReason") }}</span>
-        <input
-          v-model="intranetDraft.reason"
-          type="text"
-          class="fluent-input"
-          :placeholder="t('fieldGrantReasonPlaceholder')"
-          maxlength="240"
-        />
-      </label>
-    </div>
-  </FormModal>
-
   <!-- Add Bookmark Modal -->
   <FormModal
     :open="bookmarkModalOpen"
@@ -2017,7 +2011,6 @@ onBeforeUnmount(() => {
           maxlength="120"
         />
       </label>
-
       <label class="field">
         <span class="field-label">{{ t("fieldBookmarkUrl") }}</span>
         <input

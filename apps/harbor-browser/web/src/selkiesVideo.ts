@@ -3,16 +3,19 @@
 export class SelkiesVideo {
   private decoder?: VideoDecoder;
   private deadline?: ReturnType<typeof setTimeout>;
+  private closed = false;
   private ready = false;
   private keySeen = false;
 
   constructor(
     private readonly request: (codec: "jpeg" | "h264") => void,
     private readonly draw: (frame: VideoFrame) => void,
+    private readonly alternate?: () => void,
   ) {}
 
   start(): void {
-    if (!globalThis.isSecureContext || typeof VideoDecoder === "undefined") return;
+    if (!globalThis.isSecureContext || typeof VideoDecoder === "undefined")
+      return this.alternate?.();
     try {
       this.decoder = new VideoDecoder({
         output: (frame) => {
@@ -55,17 +58,23 @@ export class SelkiesVideo {
     }
   }
 
+  get pending(): boolean {
+    return !!this.decoder;
+  }
+
   get playing(): boolean {
     return this.ready;
   }
 
   private fallback(): void {
-    if (!this.decoder) return;
+    if (this.closed) return;
     this.close();
     this.request("jpeg");
+    this.alternate?.();
   }
 
   close(): void {
+    this.closed = true;
     clearTimeout(this.deadline);
     if (this.decoder && this.decoder.state !== "closed") this.decoder.close();
     this.decoder = undefined;

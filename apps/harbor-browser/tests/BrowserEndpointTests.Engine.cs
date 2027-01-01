@@ -1,5 +1,7 @@
+using System.Net.Sockets;
 using System.Text.Json.Nodes;
 using Harbor.AppSdk;
+using Harbor.AppSdk.Testing;
 using Harbor.Browser.Server;
 using Harbor.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,6 +14,29 @@ namespace Harbor.Browser.Tests;
 /// </summary>
 public sealed partial class BrowserEndpointTests
 {
+    /// <summary>
+    /// 控制管道结束后回收容器会话并允许复用原会话仓
+    /// </summary>
+    /// <returns>验证独立关闭和再次启动的任务</returns>
+    [Fact]
+    public async Task DesktopExitReleasesSession()
+    {
+        await RequestAsync("/engine", new JsonObject { ["engine"] = "selkies" },
+            caller: Caller with { IsAdmin = true, SudoActive = true });
+        var profile = await ProfileAsync();
+        var id = await StartAsync(profile, "collaboration");
+        await _cdp.DisposeAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        while ((await RequestAsync("/state"))["sessions"]!.AsArray().Count != 0)
+        {
+            await Task.Delay(10, timeout.Token);
+        }
+        await RequestAsync("/sessions/" + id, status: 404);
+        var next = await StartAsync(profile, "collaboration");
+        Assert.NotEqual(id, next);
+        await RequestAsync("/sessions/" + next, delete: true);
+    }
+
     /// <summary>
     /// 独立于真实宿主的镜像与启动记录
     /// </summary>
@@ -28,9 +53,36 @@ public sealed partial class BrowserEndpointTests
         public string Image { get; set; } = "first";
 
         /// <summary>
+        /// 由文件选择测试提供的私有桌面监听器
+        /// </summary>
+        internal Socket? Portal { get; set; }
+
+        /// <summary>
         /// 已完成授权校验的启动次数
         /// </summary>
         public int Starts { get; private set; }
+
+        /// <summary>
+        /// 由测试控制构建完成时间和结果
+        /// </summary>
+        public TaskCompletionSource<string> Build { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>
+        /// 记录实际进入构建流程的次数
+        /// </summary>
+        public int Builds { get; private set; }
+
+        /// <summary>
+        /// 用可控的异步结果代替真实构建
+        /// </summary>
+        /// <param name="scoped">请求身份</param>
+        /// <param name="ct">客户端取消信号</param>
+        /// <returns>模拟验收的镜像编号</returns>
+        public async Task<string> BuildAsync(IHarborKernelSdkClient scoped, CancellationToken ct)
+        {
+            Builds++;
+            return await Build.Task.WaitAsync(ct);
+        }
 
         /// <summary>
         /// 返回当前测试镜像对应的固定规格
@@ -39,7 +91,9 @@ public sealed partial class BrowserEndpointTests
         /// <param name="ct">查询取消信号</param>
         /// <returns>模拟规格</returns>
         public Task<SelkiesContainer.Template> ResolveAsync(IHarborKernelSdkClient scoped, CancellationToken ct) =>
-            Task.FromResult(new SelkiesContainer.Template(Image, "[]"));
+            Image.Length == 0
+                ? throw new BrowserApiException(503, "selkies_image_missing", "缺少镜像", "Missing image")
+                : Task.FromResult(new SelkiesContainer.Template(Image, "[]"));
 
         /// <summary>
         /// 记录启动的容器会话且不访问真实 Docker
@@ -55,8 +109,96 @@ public sealed partial class BrowserEndpointTests
             string bridge, int width, int height, CancellationToken ct)
         {
             Starts++;
+            Portal?.Bind(new UnixDomainSocketEndPoint(Path.Combine(bridge, "portal.sock")));
+            Portal?.Listen(1);
+            if (container.Personal)
+            {
+                var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+                listener.Bind(new UnixDomainSocketEndPoint(Path.Combine(bridge, "window.sock")));
+                listener.Listen(1);
+                _ = ServeWindowAsync(listener);
+            }
             return Task.CompletedTask;
         }
+
+        /// <summary>
+        /// 只提供几何响应, 无调试套接字或浏览器页面能力
+        /// </summary>
+        /// <param name="listener">测试专属监听器</param>
+        /// <returns>个人窗口连接结束任务</returns>
+        private static async Task ServeWindowAsync(Socket listener)
+        {
+            using var owner = listener;
+            using var socket = await listener.AcceptAsync();
+            using var stream = new NetworkStream(socket);
+            var buffer = new byte[5];
+            var reply = new byte[9];
+            reply[0] = 1;
+            while (await stream.ReadAtLeastAsync(buffer, 5, false) == 5)
+            {
+                await stream.WriteAsync(reply);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 拒绝后台构建, 已有镜像不重建, 同时只允许一项构建, 标签被替换时不授权
+    /// </summary>
+    /// <param name="replace">验收后是否模拟被其他进程替换</param>
+    /// <param name="revoke">构建期间是否主动切回系统沙箱</param>
+    /// <returns>前台配置和互斥验证任务</returns>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task BuildOnlyFromElevatedForeground(bool replace, bool revoke)
+    {
+        const string path = "/engine/build";
+        var caller = Caller with { SudoActive = true };
+        await RequestAsync(path, new(), 403, caller, dispatch: true);
+        await RequestAsync("/engine/image", status: 403, caller: caller, dispatch: true);
+        await RequestAsync(path, new(), 403);
+        await RequestAsync(path, new(), 409, caller);
+        Assert.Equal(0, _desktop.Builds);
+        _desktop.Image = "";
+        var state = await RequestAsync("/engine/image");
+        Assert.False(state["ready"]!.GetValue<bool>());
+        Assert.Equal(SelkiesContainer.Image, state["image"]!.GetValue<string>());
+        await RequestAsync("/engine", new JsonObject { ["engine"] = "selkies" }, 503, caller);
+        Assert.Equal(0, _desktop.Builds);
+        using var request = HarborTestCallerHeaders.ApplyCallerHeaders(new HttpRequestMessage(HttpMethod.Post, path), caller);
+        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        Assert.True(response.IsSuccessStatusCode);
+        await RequestAsync(path, new(), 409, caller);
+        Assert.Equal("native", (await RequestAsync("/state"))["engine"]!.ToString());
+        if (revoke)
+        {
+            await RequestAsync("/engine", new JsonObject { ["engine"] = "native" });
+        }
+        _desktop.Image = replace ? "replacement" : "verified";
+        _desktop.Build.SetResult("verified");
+        var result = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+        Assert.Equal(1, _desktop.Builds);
+        var expected = revoke ? "selkies_preference_changed" : replace ? "selkies_image_changed" : "selkies";
+        Assert.Equal(expected, result[replace || revoke ? "code" : "engine"]!.ToString());
+        Assert.Equal(replace || revoke ? "native" : "selkies", (await RequestAsync("/state"))["engine"]!.ToString());
+        Assert.Equal("native", (await RequestAsync("/state", caller: Other))["engine"]!.ToString());
+    }
+
+    /// <summary>
+    /// 验收失败只写失败审计, 不保存引擎或授权
+    /// </summary>
+    /// <returns>构建失败验证任务</returns>
+    [Fact]
+    public async Task FailedImageBuildPreservesEngine()
+    {
+        _desktop.Image = "";
+        _desktop.Build.SetException(SelkiesImageBuilder.Failed());
+        var result = await RequestAsync("/engine/build", new(), caller: Caller with { SudoActive = true });
+        Assert.Equal("selkies_build_failed", result["code"]!.ToString());
+        Assert.Equal("native", (await RequestAsync("/state"))["engine"]!.ToString());
+        Assert.DoesNotContain(_sdk.AuditEntries, entry => entry.Action == "browser.authorize");
+        Assert.Contains(_sdk.AuditEntries, entry => entry.Action == "browser.build" && entry.Outcome == "failed");
     }
 
     /// <summary>
@@ -68,7 +210,7 @@ public sealed partial class BrowserEndpointTests
     {
         Assert.Equal("native", (await RequestAsync("/state"))["engine"]!.ToString());
         var profile = await ProfileAsync();
-        var id = await StartAsync(profile);
+        var id = await StartAsync(profile, "collaboration");
         await RequestAsync("/engine", new JsonObject { ["engine"] = "other" }, 400);
         var settings = new JsonObject { ["engine"] = "selkies" };
         await RequestAsync("/engine", settings, 403, dispatch: true);

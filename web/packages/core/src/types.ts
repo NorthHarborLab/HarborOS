@@ -100,6 +100,9 @@ export interface DesktopWindow {
   title: string;
   bounds: Bounds;
   restoreBounds: Bounds;
+  /** Owned by this iframe connection and excluded from saved layouts. */
+  headerless?: boolean;
+  compactBounds?: Bounds;
   minimized: boolean;
   maximized: boolean;
   snapped?: SnapSide;

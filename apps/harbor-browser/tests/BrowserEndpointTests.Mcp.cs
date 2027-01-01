@@ -45,7 +45,7 @@ public sealed partial class BrowserEndpointTests
     public async Task PrivacyCurtainBlocksAllMindAccessUntilHumanRelease()
     {
         var profile = await ProfileAsync();
-        var id = await StartAsync(profile);
+        var id = await StartAsync(profile, "collaboration");
         var observe = Observe(profile, id);
         var direct = await RequestAsync("/mcp-service/observe", observe, 403);
         Assert.Equal("mcp_dispatch_required", direct["code"]!.ToString());
@@ -95,7 +95,7 @@ public sealed partial class BrowserEndpointTests
     public async Task InteractionRechecksDigestBackendAndHitTargetBeforeTyping()
     {
         var profile = await ProfileAsync();
-        var id = await StartAsync(profile);
+        var id = await StartAsync(profile, "collaboration");
         var observe = Observe(profile, id, "navigate");
         observe["url"] = "https://docs.harbor.test/forms?key=private";
         var result = await RequestAsync("/mcp-service/observe", observe, dispatch: true);
@@ -131,7 +131,7 @@ public sealed partial class BrowserEndpointTests
     public async Task SensitiveClickRequiresKernelApprovalAndCannotUsePlainProxy()
     {
         var profile = await ProfileAsync();
-        var id = await StartAsync(profile);
+        var id = await StartAsync(profile, "collaboration");
         _cdp.SetSimulatedAxNodes([new RawAxNodeInput("pay", "button", "Delete", null, 1, 1, 80, 20, false, false, false, 301)]);
         var result = await RequestAsync("/mcp-service/observe", Observe(profile, id), dispatch: true);
         var command = Interact(id, result["refs"]![0]!, "click");
@@ -159,7 +159,7 @@ public sealed partial class BrowserEndpointTests
     public async Task ViewportStreamSendsBinaryFramesAndTurnsHumanInputIntoTakeover(string input)
     {
         var profile = await ProfileAsync();
-        var id = await StartAsync(profile);
+        var id = await StartAsync(profile, "collaboration");
         await RequestAsync("/mcp-service/observe", Observe(profile, id), dispatch: true);
         var path = "/_stream/sessions/" + id;
         await RequestAsync(path, status: 400);

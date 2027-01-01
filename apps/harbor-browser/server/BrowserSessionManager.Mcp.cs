@@ -14,6 +14,10 @@ internal sealed partial class BrowserSessionManager
     /// <param name="session">当前账号的目标会话</param>
     private static void RequireMindAccess(Session session)
     {
+        if (!session.Collaboration && session.Proxy.Scout is null)
+        {
+            throw MissingSession();
+        }
         if (session.Proxy.Scout is not null || session.State.TakeoverActive)
         {
             throw new BrowserApiException(423, "privacy_curtain_active",
@@ -47,7 +51,7 @@ internal sealed partial class BrowserSessionManager
         try
         {
             var profile = await _store.ResolveProfileForMcpAsync(caller.AccountId, request.ProfileId, request.ProfileKind, ct);
-            var current = _sessions.Values.Where(s => s.Profile.AccountId == caller.AccountId && s.Profile.Id == profile.Id)
+            var current = _sessions.Values.Where(s => s.Collaboration && s.Profile.AccountId == caller.AccountId && s.Profile.Id == profile.Id)
                 .OrderByDescending(s => s.State.LastActiveAt, StringComparer.Ordinal).FirstOrDefault();
             if (current is not null)
             {
@@ -62,7 +66,7 @@ internal sealed partial class BrowserSessionManager
             {
                 throw InvalidMindAction();
             }
-            return await StartUnitAsync(caller, profile, new BrowserCreateSessionRequest(profile.Id), ct);
+            return await StartUnitAsync(caller, profile, new BrowserCreateSessionRequest(profile.Id, Mode: "collaboration"), ct);
         }
         finally
         {
@@ -317,7 +321,7 @@ internal sealed partial class BrowserSessionManager
         HarborCallerIdentity caller, McpTakeoverRequestDto request, CancellationToken ct = default) =>
         RunAsync(Find(caller, request.SessionId), async session =>
         {
-            if (session.Proxy.Scout is not null)
+            if (!session.Collaboration || session.Proxy.Scout is not null)
             {
                 throw MissingSession();
             }

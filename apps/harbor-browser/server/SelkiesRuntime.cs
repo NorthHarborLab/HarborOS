@@ -16,6 +16,14 @@ internal interface ISelkiesRuntime
     Task<SelkiesContainer.Template> ResolveAsync(IHarborKernelSdkClient scoped, CancellationToken ct);
 
     /// <summary>
+    /// 仅在前台确认后执行签名包中的构建和自检
+    /// </summary>
+    /// <param name="scoped">当前已提权请求的内核客户端</param>
+    /// <param name="ct">前台请求取消信号</param>
+    /// <returns>通过自检的本机镜像编号</returns>
+    Task<string> BuildAsync(IHarborKernelSdkClient scoped, CancellationToken ct);
+
+    /// <summary>
     /// 仅在授权匹配后实例化当前会话
     /// </summary>
     /// <param name="container">仅管理单个会话的容器资源</param>
@@ -45,6 +53,17 @@ internal sealed class SelkiesRuntime(ISandboxUnitClient sandbox) : ISelkiesRunti
         sandbox.IsRealKernelSandbox
             ? SelkiesContainer.ResolveAsync(scoped.ProxyDockerAsync, ct)
             : Task.FromResult(new SelkiesContainer.Template("preview", "[]"));
+
+    /// <summary>
+    /// 使用受控 Docker 代理执行构建, 拒绝从回环开发环境调用真实引擎
+    /// </summary>
+    /// <param name="scoped">已绑定追踪标识的客户端</param>
+    /// <param name="ct">操作取消信号</param>
+    /// <returns>通过验收的本机镜像编号</returns>
+    public Task<string> BuildAsync(IHarborKernelSdkClient scoped, CancellationToken ct) =>
+        sandbox.IsRealKernelSandbox
+            ? new SelkiesImageBuilder(scoped.ProxyDockerAsync, scoped.OpenDockerStreamAsync).BuildAsync(ct)
+            : throw SelkiesContainer.Unavailable();
 
     /// <summary>
     /// 拒绝在模拟桥接目录中创建实际容器

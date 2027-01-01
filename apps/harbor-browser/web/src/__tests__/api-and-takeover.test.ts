@@ -39,7 +39,6 @@ describe("Browser API client contracts and Privacy Curtain takeover workflow", (
               },
             ],
             bookmarks: [{ id: "b-1", title: "Harbor", url: "https://harbor.io/" }],
-            intranetGrants: [],
             runtimeAvailable: true,
             browserBinary: "/usr/bin/chromium",
             xvfbAvailable: true,
@@ -103,15 +102,8 @@ describe("Browser API client contracts and Privacy Curtain takeover workflow", (
           const input = body as { title: string; url: string };
           return { id: "b-2", title: input.title, url: input.url } as unknown as T;
         }
-        if (path === "/intranet-grants") {
-          const input = body as Record<string, unknown>;
-          return {
-            id: "g-1",
-            ...input,
-            createdAt: "2026-12-29T00:00:00Z",
-            expiresAt: "2026-12-29T00:30:00Z",
-          } as unknown as T;
-        }
+        if (path.endsWith("/intranet"))
+          return { id: "s-1", profileId: "p-auth", intranetAllowed: true } as T;
         return {
           id: "s-1",
           profileId: "p-auth",
@@ -126,6 +118,8 @@ describe("Browser API client contracts and Privacy Curtain takeover workflow", (
       },
       async deleteJson<T = unknown>(path: string): Promise<T> {
         calls.push({ method: "DELETE", path });
+        if (path.endsWith("/intranet"))
+          return { id: "s-1", profileId: "p-auth", intranetAllowed: false } as T;
         return { ok: true } as unknown as T;
       },
       createStreamTicket: vi.fn(async ({ path }) => ({
@@ -182,17 +176,10 @@ describe("Browser API client contracts and Privacy Curtain takeover workflow", (
       body: { saveGrantToken: "save-grant-xyz" },
     });
 
-    // Intranet grant creation & revocation
-    const grant = await api.createIntranetGrant({
-      profileId: "p-auth",
-      hostOrCidr: "100.64.12.5",
-      allowedPorts: [443, 8443],
-      ttlMinutes: 30,
-      reason: "Tailscale node console",
-    });
-    expect(grant.hostOrCidr).toBe("100.64.12.5");
-    await api.revokeIntranetGrant(grant.id);
-    expect(calls).toContainEqual({ method: "DELETE", path: "/intranet-grants/g-1" });
+    expect((await api.setIntranet("s-1", true)).intranetAllowed).toBe(true);
+    expect((await api.setIntranet("s-1", false)).intranetAllowed).toBe(false);
+    expect(calls).toContainEqual({ method: "POST", path: "/sessions/s-1/intranet", body: {} });
+    expect(calls).toContainEqual({ method: "DELETE", path: "/sessions/s-1/intranet" });
 
     // Stream ticket URL
     const ticket = await api.createSessionStreamTicket("s-1");

@@ -94,6 +94,20 @@ async function refresh() {
 
 ---
 
+### 应用绘制标题栏（1.3.0）
+
+握手后先检查 `context.windowFrame`。缺少该值时沿用桌面标题栏。仅当应用已准备好提供关闭入口时才隐藏系统控件。可用 SDK 的 `WindowControls` 组件绑定窗口操作。
+
+```ts
+if (context.windowFrame) {
+  const stop = client.window.onFrameChanged(renderFrame)
+  renderFrame(await client.window.setFrame({ header: false, compactSize: { width: 600, height: 56 } }))
+  // 卸载时执行 stop()
+}
+```
+
+省略 `compactSize` 回到常规尺寸，传入 `{ header: true }` 恢复系统标题栏。调用 `minimize()`、`maximize()`、`restore()`、`moveBy(dx, dy)` 和 `close()` 仅作用于当前窗口。根据状态的 `header`、`compact`、`maximized` 切换界面，用户可从任务栏恢复标题栏。窗口关闭仍由桌面处理未保存确认。
+
 ## 3. 强类型 `client.appBackend` 与双语格式化
 
 - **`client.appBackend`**：
@@ -127,3 +141,11 @@ pnpm test:sdk
 ```
 
 构建产物位于 `web/.artifacts/sdk/harbor-desktop-sdk-1.2.1.tgz`（正式跨层导出统一执行仓库根目录 `bash scripts/sdk/export-sdk-artifacts.sh` 写入 `.artifacts/sdk/npm/`，同名同版本归档严格不可变，保留既有 `1.2.0` 归档）。
+
+### 桌面浮动工具栏（1.4.0）
+
+普通无标题栏窗口先检查 `context.windowToolbar`。调用 `client.window.setToolbar(items)` 替换工具栏，传入空数组移除。每项有唯一的 id、title、本地图标名 icon，可选 label、pressed 及一层 menu（id 和 title）。最多 8 个按钮，每个菜单最多 32 项。使用 `client.commands.onExecute` 接收所属窗口的命令。桌面负责移动、固定、隐藏及最小化时的可见性。旧 Shell 可继续在应用内绘制。
+
+### 跨窗口拖动（1.5.0）
+
+无标题栏应用可在 `context.windowDrag` 为真时调用 `client.window.drag({phase, pointerId, screenX, screenY, x, y})`。坐标使用整数 CSS 像素，`x` 和 `y` 是最初按下时的应用内位置。主指针按下时发送 `prepare`，确认属于窗口拖动后按帧发送 `move`，抬起时发送 `finish`，不移动时发送 `cancel`。屏幕坐标取对应事件的当前位置。Shell 可以接续越过应用边界的输入，只移动该窗口，不回传桌面指针信息。旧桌面使用 `moveBy`。

@@ -7,6 +7,115 @@ import {
 import { computed, type ComputedRef } from "vue";
 
 export const BROWSER_MESSAGES = {
+  networkScope: {
+    "zh-CN":
+      "允许「{name}」的所有网页访问内网？授权覆盖全部可用内网地址和端口，仅限当前会话，关闭浏览器后失效。回环地址、云元数据及高风险端口仍受限。",
+    "en-US":
+      "Allow all pages in “{name}” to access intranet addresses and ports until this session closes? Loopback, cloud metadata and high-risk ports remain blocked.",
+  },
+  networkRevoke: {
+    "zh-CN": "立即断开「{name}」的内网连接并撤销授权？",
+    "en-US": "Disconnect intranet connections and revoke access for “{name}”?",
+  },
+  networkElevation: {
+    "zh-CN": "为当前浏览器会话开启内网访问",
+    "en-US": "Enable intranet access for the current browser session",
+  },
+  allowNetwork: { "zh-CN": "允许访问", "en-US": "Allow access" },
+  disableNetwork: { "zh-CN": "撤销内网访问", "en-US": "Revoke intranet access" },
+  networkEnabled: {
+    "zh-CN": "已允许当前会话访问内网",
+    "en-US": "Intranet access enabled for this session",
+  },
+  networkDisabled: { "zh-CN": "已撤销内网访问", "en-US": "Intranet access revoked" },
+  chooseUpload: { "zh-CN": "选择上传文件", "en-US": "Choose files to upload" },
+  fromHarbor: { "zh-CN": "HarborOS 文件", "en-US": "HarborOS files" },
+  fromDevice: { "zh-CN": "此设备", "en-US": "This device" },
+  uploadOne: {
+    "zh-CN": "从 HarborOS 文件管理器或此设备选择一个文件交给当前网页。",
+    "en-US": "Choose a file from HarborOS or this device to share with the current page.",
+  },
+  uploadMany: {
+    "zh-CN": "从 HarborOS 文件管理器或此设备选择文件交给当前网页，每次最多 16 个。",
+    "en-US": "Share up to 16 files from HarborOS or this device with the current page.",
+  },
+  selectionLimit: {
+    "zh-CN": "每次最多选择 16 个文件，单个文件不超过 128 MiB，每个会话累计不超过 256 MiB。",
+    "en-US": "Select up to 16 files, 128 MiB per file and 256 MiB per session.",
+  },
+  managerName: { "zh-CN": "Harbor Browser", "en-US": "Harbor Browser" },
+  manageShort: { "zh-CN": "管理", "en-US": "Manage" },
+  openManager: { "zh-CN": "展开管理窗口", "en-US": "Open browser manager" },
+  sessionHome: { "zh-CN": "浏览器", "en-US": "Browser" },
+  startHeading: { "zh-CN": "新建会话", "en-US": "New session" },
+  browsingMode: { "zh-CN": "浏览模式", "en-US": "Browsing mode" },
+  personalMode: { "zh-CN": "个人浏览", "en-US": "Personal" },
+  collaborationMode: { "zh-CN": "主脑协作", "en-US": "Mind collaboration" },
+  personalModeHint: {
+    "zh-CN": "仅你可操作，主脑无法查看或接管。",
+    "en-US": "Only you can browse. Mind cannot view or control this session.",
+  },
+  collaborationHint: {
+    "zh-CN": "主脑可查看和操作网页。登录前请先接管。登录状态与个人浏览分开保存。",
+    "en-US":
+      "Mind can view and control pages. Take over before signing in. Personal sign-ins stay separate.",
+  },
+  personalWindow: { "zh-CN": "个人浏览窗口", "en-US": "Personal browser window" },
+  addressUnavailable: {
+    "zh-CN": "未取得网页地址，请在 Chrome 地址栏复制完整网址。",
+    "en-US": "Could not read the page URL. Copy the full address from Chrome.",
+  },
+  launchProfile: { "zh-CN": "会话仓", "en-US": "Profile" },
+  startUrl: { "zh-CN": "起始网址", "en-US": "Start URL" },
+  startUrlHint: { "zh-CN": "输入网址，留空打开空白页", "en-US": "Enter a URL or leave blank" },
+  anonymousHint: {
+    "zh-CN": "匿名会话关闭后，浏览记录和登录状态会被清除。",
+    "en-US": "History and sign-ins are cleared when the anonymous session ends.",
+  },
+  personalHint: {
+    "zh-CN": "关闭会话时，登录状态会加密保存到个人仓。",
+    "en-US": "Sign-ins are encrypted and saved to your profile when the session ends.",
+  },
+  noWindows: { "zh-CN": "暂无运行中的会话", "en-US": "No active sessions" },
+  noWindowsHint: {
+    "zh-CN": "打开浏览器后，点击浮动条上的「管理」即可回到这里。",
+    "en-US": "After opening the browser, choose Manage on the floating toolbar to return here.",
+  },
+  emptyTab: { "zh-CN": "空白页", "en-US": "Blank page" },
+  currentBrowser: { "zh-CN": "当前", "en-US": "Current" },
+  scoutAddSource: { "zh-CN": "添加来源", "en-US": "Add source" },
+  scoutLimits: { "zh-CN": "读取限制", "en-US": "Read limits" },
+  runningSessions: { "zh-CN": "运行中的会话", "en-US": "Running sessions" },
+  newAnonymous: { "zh-CN": "新建匿名会话", "en-US": "New anonymous session" },
+  openBrowser: { "zh-CN": "打开浏览器", "en-US": "Open browser" },
+  resumeBrowser: { "zh-CN": "继续浏览", "en-US": "Resume" },
+
+  minimizeWindow: { "zh-CN": "最小化窗口", "en-US": "Minimize window" },
+  maximizeWindow: { "zh-CN": "最大化窗口", "en-US": "Maximize window" },
+  restoreWindow: { "zh-CN": "还原窗口", "en-US": "Restore window" },
+  closeBrowser: { "zh-CN": "关闭浏览器", "en-US": "Close browser" },
+  closeSelected: { "zh-CN": "关闭此会话", "en-US": "Close this session" },
+  closeWindow: { "zh-CN": "关闭窗口，保留会话", "en-US": "Close window and keep sessions" },
+  moveWindow: { "zh-CN": "移动窗口", "en-US": "Move window" },
+  moveBarAndWindow: {
+    "zh-CN": "左右拖动菜单栏，双击复位。按住 Shift 拖动窗口",
+    "en-US": "Drag the bar horizontally, double-click to reset. Shift-drag to move the window",
+  },
+  windowFailed: { "zh-CN": "无法调整浏览器窗口", "en-US": "Could not update the browser window" },
+  enableAudio: { "zh-CN": "开启会话声音", "en-US": "Play session audio" },
+  muteAudio: { "zh-CN": "关闭会话声音", "en-US": "Mute session audio" },
+  audioUnavailable: {
+    "zh-CN": "声音连接失败，请确认容器镜像已更新后重试。",
+    "en-US": "Audio unavailable. Check the container image and try again.",
+  },
+  performance: { "zh-CN": "实时性能", "en-US": "Live performance" },
+  streamRate: { "zh-CN": "接收码率", "en-US": "Receive rate" },
+  streamDecode: { "zh-CN": "解码耗时", "en-US": "Decode time" },
+  streamDelay: { "zh-CN": "往返延迟", "en-US": "Round trip" },
+  streamDrops: { "zh-CN": "丢帧 / 秒", "en-US": "Drops / s" },
+  stripeDrops: { "zh-CN": "合并分条 / 秒", "en-US": "Merged strips / s" },
+  streamView: { "zh-CN": "画面尺寸", "en-US": "Frame size" },
+  streamWaiting: { "zh-CN": "正在采样…", "en-US": "Sampling…" },
   navScout: { "zh-CN": "探索舱", "en-US": "Scout Pod" },
   scoutSaved: {
     "zh-CN": "已保存到探索舱的主动分享收件箱。",
@@ -112,13 +221,18 @@ export const BROWSER_MESSAGES = {
     "zh-CN": "从本机删除这条分享资料？",
     "en-US": "Delete this shared item from this device?",
   },
-  sidebarAriaLabel: {
+  moveBar: {
+    "zh-CN": "左右拖动菜单栏，双击复位",
+    "en-US": "Drag horizontally, double-click to reset",
+  },
+  pinBar: { "zh-CN": "固定菜单栏", "en-US": "Pin toolbar" },
+  unpinBar: { "zh-CN": "取消固定，自动隐藏", "en-US": "Unpin and auto-hide" },
+  hideBar: { "zh-CN": "收起菜单栏并自动隐藏", "en-US": "Collapse and auto-hide toolbar" },
+  showBar: { "zh-CN": "显示菜单栏", "en-US": "Show toolbar" },
+  backToBrowser: { "zh-CN": "返回浏览器", "en-US": "Back to browser" },
+  sectionsLabel: {
     "zh-CN": "浏览器功能导航",
     "en-US": "Browser sections",
-  },
-  navLive: {
-    "zh-CN": "浏览视口",
-    "en-US": "Live Browser",
   },
   navProfiles: {
     "zh-CN": "会话仓与代理",
@@ -130,7 +244,7 @@ export const BROWSER_MESSAGES = {
   },
   navIntranet: {
     "zh-CN": "内网访问授权",
-    "en-US": "Intranet Grants",
+    "en-US": "Intranet access",
   },
   navBookmarks: {
     "zh-CN": "书签收藏",
@@ -242,15 +356,6 @@ export const BROWSER_MESSAGES = {
     "zh-CN": "已阻断/失败",
     "en-US": "Blocked / Failed",
   },
-  grantStatusActive: {
-    "zh-CN": "生效中",
-    "en-US": "Active",
-  },
-  grantStatusExpired: {
-    "zh-CN": "已过期",
-    "en-US": "Expired",
-  },
-  // Live Browser toolbar & tabs
   toolbarSessionLabel: {
     "zh-CN": "当前会话",
     "en-US": "Active session",
@@ -328,6 +433,10 @@ export const BROWSER_MESSAGES = {
     "zh-CN": "网址已复制到剪贴板",
     "en-US": "URL copied to clipboard",
   },
+  clipboardPlainText: {
+    "zh-CN": "未传递剪贴板内容，请选择不超过 8 KiB 的纯文本",
+    "en-US": "Clipboard not transferred. Select up to 8 KiB of plain text.",
+  },
   clipboardUnavailableTip: {
     "zh-CN": "当前环境无法写入系统剪贴板，请手动复制",
     "en-US": "System clipboard unavailable in this context; please copy manually",
@@ -340,61 +449,16 @@ export const BROWSER_MESSAGES = {
     "zh-CN": "取消收藏当前页面",
     "en-US": "Remove bookmark for this page",
   },
-  explicitPasteBtn: {
-    "zh-CN": "单向粘贴",
-    "en-US": "Explicit Paste",
-  },
-  explicitPasteTitle: {
-    "zh-CN": "单向显式粘贴至沙箱焦点控件",
-    "en-US": "One-Way Explicit Paste into Sandbox",
-  },
-  explicitPasteDesc: {
-    "zh-CN": "沙箱已彻底禁用网页静默读取宿主机剪贴板。在此输入的文本仅单向注入当前焦点输入框。",
-    "en-US":
-      "Webpages inside the sandbox cannot read your host clipboard. Text entered here is injected one-way into the focused input.",
-  },
-  explicitPasteLabel: {
-    "zh-CN": "待粘贴文本",
-    "en-US": "Text to paste",
-  },
-  explicitPastePlaceholder: {
-    "zh-CN": "粘贴或输入需要注入网页焦点框的内容…",
-    "en-US": "Enter text to inject into the focused webpage field…",
-  },
-  explicitPasteConfirm: {
-    "zh-CN": "单向注入",
-    "en-US": "Inject Text",
-  },
-  explicitPasteDoneTip: {
-    "zh-CN": "文本已单向注入当前页面焦点区域",
-    "en-US": "Text injected one-way into the active page",
-  },
-  uploadFileBtn: {
-    "zh-CN": "授权上传",
-    "en-US": "Upload File",
-  },
-  uploadDialogTitle: {
-    "zh-CN": "选择单个授权上传至沙箱的文件",
-    "en-US": "Select a Single File to Grant for Upload",
-  },
-  uploadSuccessTip: {
-    "zh-CN": "单文件“{name}”已拷入沙箱临时只读上传槽",
-    "en-US": 'Granted file "{name}" staged into sandbox read-only upload slot',
-  },
   uploadFailedTip: {
-    "zh-CN": "授权文件上传失败",
-    "en-US": "Failed to upload granted file",
-  },
-  moreTools: {
-    "zh-CN": "更多工具",
-    "en-US": "More tools",
+    "zh-CN": "文件上传失败",
+    "en-US": "Failed to upload file",
   },
   takeOverShort: {
-    "zh-CN": "人工接管",
+    "zh-CN": "接管",
     "en-US": "Take over",
   },
   handBackShort: {
-    "zh-CN": "交还主脑",
+    "zh-CN": "交还",
     "en-US": "Hand back",
   },
   takeoverEnableBtn: {
@@ -481,23 +545,6 @@ export const BROWSER_MESSAGES = {
     "zh-CN": "新建会话仓",
     "en-US": "New Profile Vault",
   },
-  launchQuickAnonBtn: {
-    "zh-CN": "新建并启动匿名仓",
-    "en-US": "Launch Ephemeral Vault",
-  },
-  securityTierAnonTitle: {
-    "zh-CN": "匿名无状态公开仓（Anonymous Ephemeral）",
-    "en-US": "Anonymous Ephemeral Vault",
-  },
-  securityTierAnonState: {
-    "zh-CN": "退出即焚",
-    "en-US": "Wiped on Exit",
-  },
-  securityTierAnonDesc: {
-    "zh-CN": "零持久化 Cookie 与存储，每次会话独立内存目录，关闭后整组 cgroup 与临时目录原子清空。",
-    "en-US":
-      "Zero persistent cookies or storage. Runs in a fresh ephemeral directory and wipes all state when closed.",
-  },
   securityTierAuthTitle: {
     "zh-CN": "加密持久个人仓（Authenticated Vault）",
     "en-US": "Authenticated Personal Vault",
@@ -520,6 +567,33 @@ export const BROWSER_MESSAGES = {
       "允许本账号的桌面和主脑使用当前 Docker 镜像与固定规格新建 Chrome 会话，切回系统沙箱可撤销。",
     "en-US":
       "Allow this account and Mind to start Chrome sessions with the current Docker image and fixed settings. Switch to the system sandbox to revoke.",
+  },
+  inspectImage: { "zh-CN": "检查容器镜像", "en-US": "Check container image" },
+  buildImageTitle: { "zh-CN": "准备 Docker + Selkies", "en-US": "Set up Docker + Selkies" },
+  buildImage: { "zh-CN": "构建并授权", "en-US": "Build and authorize" },
+  buildImageHint: {
+    "zh-CN":
+      "本机缺少 {image}。Docker 将联网下载 Debian、Chrome 和 Selkies，使用本机磁盘构建镜像。自检通过后，桌面和主脑将按当前账号使用该引擎。请保持窗口打开，预计需要几分钟。",
+    "en-US":
+      "The host needs {image}. Docker will download Debian, Chrome and Selkies and build the image on local disk. After verification, this account and Mind will use it. Keep this window open for a few minutes.",
+  },
+  buildElevation: {
+    "zh-CN": "允许构建并验证本机 Docker 镜像，同时授权本账号的桌面和主脑使用它创建浏览器会话。",
+    "en-US":
+      "Build and verify the local Docker image and allow this account and Mind to use it for browser sessions.",
+  },
+  imageReady: { "zh-CN": "镜像已就绪", "en-US": "Image ready" },
+  imageMissing: { "zh-CN": "本机缺少镜像", "en-US": "Image missing" },
+  imageBuilding: {
+    "zh-CN": "正在构建并自检，请保持窗口打开",
+    "en-US": "Building and verifying. Keep the window open.",
+  },
+  engineRetry: { "zh-CN": "一键授权并重试", "en-US": "Authorize and retry" },
+  engineRetryHint: {
+    "zh-CN":
+      "当前镜像和容器配置需要授权。确认后，本账号的桌面和主脑可以使用该配置，浏览器会自动重试刚才的新建会话操作。",
+    "en-US":
+      "The current image and container settings need approval. Allow this account and Mind to use them and retry opening this session.",
   },
   engineReauthorize: {
     "zh-CN": "重新授权 Docker + Selkies",
@@ -746,138 +820,6 @@ export const BROWSER_MESSAGES = {
     "zh-CN": "导出检疫区文件失败",
     "en-US": "Failed to export quarantined file",
   },
-  // Intranet Access Grants view
-  newIntranetGrantBtn: {
-    "zh-CN": "新增内网授权（需 Sudo）",
-    "en-US": "New Intranet Grant (Sudo)",
-  },
-  intranetBaselineTitle: {
-    "zh-CN": "零 TOCTOU 出站代理防 SSRF 基线",
-    "en-US": "Zero-TOCTOU Egress SSRF Guard Baseline",
-  },
-  intranetBaselineState: {
-    "zh-CN": "默认全阻断",
-    "en-US": "Blocked by Default",
-  },
-  intranetBaselineDesc: {
-    "zh-CN":
-      "永久硬阻断本机回环（127.0.0.0/8、::1）、链路本地与云元数据（169.254.0.0/16、100.100.100.200、fe80::/10）；默认阻断私网 RFC 1918（10/8、172.16/12、192.168/16）、IPv6 ULA（fc00::/7）与 Tailscale/CGNAT（100.64.0.0/10），仅按短时 Sudo 授权单精确放行目标与端口。",
-    "en-US":
-      "Permanently blocks loopback (127.0.0.0/8, ::1) and cloud metadata/link-local (169.254.0.0/16, 100.100.100.200, fe80::/10). Blocks RFC 1918, IPv6 ULA (fc00::/7), and Tailscale/CGNAT (100.64.0.0/10) unless matched by an active Sudo-approved TTL grant.",
-  },
-  intranetEmptyTitle: {
-    "zh-CN": "当前无生效或历史内网访问授权单",
-    "en-US": "No Intranet Access Grants Configured",
-  },
-  intranetEmptyDesc: {
-    "zh-CN":
-      "所有私网与 Tailscale 组网地址当前均处于物理隔离拦截态。需要访问内网管理面板时可由管理员提权签发限时票据。",
-    "en-US":
-      "All RFC 1918 and Tailscale addresses are currently airgapped. Sudo-elevated admins can issue scoped TTL grants when needed.",
-  },
-  colHostOrCidr: {
-    "zh-CN": "授权主机 / CIDR",
-    "en-US": "Host / CIDR",
-  },
-  colAllowedPorts: {
-    "zh-CN": "允许端口",
-    "en-US": "Allowed Ports",
-  },
-  colReason: {
-    "zh-CN": "审计事由",
-    "en-US": "Audit Reason",
-  },
-  colExpiresAt: {
-    "zh-CN": "到期时间",
-    "en-US": "Expires At",
-  },
-  actionRevokeGrant: {
-    "zh-CN": "撤销授权",
-    "en-US": "Revoke",
-  },
-  intranetModalTitle: {
-    "zh-CN": "签发限时内网访问授权单（Sudo 门控）",
-    "en-US": "Issue Scoped Intranet Access Grant (Sudo Gated)",
-  },
-  intranetModalConfirm: {
-    "zh-CN": "签发授权单",
-    "en-US": "Authorize Grant",
-  },
-  fieldBoundProfile: {
-    "zh-CN": "绑定目标会话仓",
-    "en-US": "Target Profile Vault",
-  },
-  fieldHostOrCidr: {
-    "zh-CN": "内网主机名、IP 或 CIDR 网段",
-    "en-US": "Intranet Hostname, IP, or CIDR",
-  },
-  fieldHostOrCidrPlaceholder: {
-    "zh-CN": "例如：192.168.1.10、10.0.0.0/24 或 nas.tailnet.ts.net",
-    "en-US": "e.g., 192.168.1.10, 10.0.0.0/24, or nas.tailnet.ts.net",
-  },
-  fieldAllowedPorts: {
-    "zh-CN": "允许访问端口（逗号分隔）",
-    "en-US": "Allowed Ports (comma-separated)",
-  },
-  fieldAllowedPortsPlaceholder: {
-    "zh-CN": "例如：80, 443, 8080, 8443",
-    "en-US": "e.g., 80, 443, 8080, 8443",
-  },
-  fieldTtlMinutes: {
-    "zh-CN": "授权有效时长（分钟，1–1440）",
-    "en-US": "Grant TTL (minutes, 1–1440)",
-  },
-  fieldGrantReason: {
-    "zh-CN": "授权事由（写入防篡改审计链）",
-    "en-US": "Audit Reason (recorded in hash-chained audit log)",
-  },
-  fieldGrantReasonPlaceholder: {
-    "zh-CN": "例如：临时登录路由器管理后台核查端口映射",
-    "en-US": "e.g., Temporary router admin console inspection",
-  },
-  grantErrProfileRequired: {
-    "zh-CN": "请先选择需要绑定授权的会话仓",
-    "en-US": "Please select a target profile vault",
-  },
-  grantErrPermanentlyBlocked: {
-    "zh-CN": "本机回环（127.0.0.0/8、::1）与云元数据/链路本地地址被永久硬阻断，禁止签发放行票据",
-    "en-US":
-      "Loopback (127.0.0.0/8, ::1) and cloud metadata/link-local addresses are permanently blocked and cannot be granted",
-  },
-  grantErrInvalidHostOrCidr: {
-    "zh-CN": "请输入合法的内网主机名、IP 地址或 CIDR 掩码",
-    "en-US": "Enter a valid hostname, IP address, or CIDR prefix",
-  },
-  grantErrInvalidPorts: {
-    "zh-CN": "请输入 1–65535 之间的有效端口号（多个端口以逗号分隔）",
-    "en-US": "Enter one or more valid ports between 1 and 65535 (comma-separated)",
-  },
-  grantErrInvalidTtl: {
-    "zh-CN": "授权有效时长须为 1 至 1440 分钟之间的整数",
-    "en-US": "TTL must be an integer between 1 and 1440 minutes",
-  },
-  grantErrReasonRequired: {
-    "zh-CN": "请填写不少于 2 个字符的审计事由",
-    "en-US": "Please provide an audit reason (at least 2 characters)",
-  },
-  grantCreatedTip: {
-    "zh-CN": "内网访问授权单已签发并记入审计日志",
-    "en-US": "Intranet access grant issued and recorded in audit log",
-  },
-  revokeGrantConfirmTitle: {
-    "zh-CN": "撤销内网访问授权",
-    "en-US": "Revoke Intranet Access Grant",
-  },
-  revokeGrantConfirmBody: {
-    "zh-CN": "确认立即撤销对“{target}”的内网放行票据？代理层将即刻恢复阻断。",
-    "en-US":
-      'Immediately revoke intranet access to "{target}"? The egress proxy will block new connections right away.',
-  },
-  grantRevokedTip: {
-    "zh-CN": "内网访问授权单已撤销",
-    "en-US": "Intranet access grant revoked",
-  },
-  // Bookmarks view
   searchBookmarksPlaceholder: {
     "zh-CN": "按标题或网址搜索书签…",
     "en-US": "Search bookmarks by title or URL…",
@@ -1003,15 +945,6 @@ export function createBrowserEnumDictionaries(): ComputedRef<DesktopEnumDictiona
           { value: "quarantined", label: t("dlStatusQuarantined"), color: "warning" },
           { value: "exported", label: t("dlStatusExported"), color: "success" },
           { value: "failed", label: t("dlStatusFailed"), color: "danger" },
-        ],
-      },
-      "browser.grantStatus": {
-        key: "browser.grantStatus",
-        name: "Browser Intranet Grant Status",
-        version,
-        items: [
-          { value: "active", label: t("grantStatusActive"), color: "success" },
-          { value: "expired", label: t("grantStatusExpired"), color: "neutral" },
         ],
       },
     };

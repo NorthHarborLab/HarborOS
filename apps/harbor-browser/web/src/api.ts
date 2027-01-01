@@ -6,14 +6,12 @@ import type {
   BrowserDownload,
   BrowserDownloadStatus,
   BrowserDownloadsSnapshot,
-  BrowserIntranetGrant,
   BrowserProfile,
   BrowserProfileKind,
   BrowserSession,
   BrowserStateSnapshot,
   BrowserTab,
   CreateBookmarkInput,
-  CreateIntranetGrantInput,
   CreateProfileInput,
   ExportDownloadResult,
   LaunchSessionInput,
@@ -112,6 +110,14 @@ export function normalizeSession(raw: unknown): BrowserSession | null {
 
   return {
     id,
+    intranetAllowed: record.intranetAllowed === true,
+    ...(typeof record.pickerId === "string" && /^[0-9a-f]{32}$/.test(record.pickerId)
+      ? { pickerId: record.pickerId }
+      : {}),
+    pickerMultiple: record.pickerMultiple === true,
+    bookmarkRevision: typeof record.bookmarkRevision === "number" ? record.bookmarkRevision : 0,
+    // A legacy server cannot promise personal session isolation.
+    mode: record.mode === "personal" ? "personal" : "collaboration",
     engine: record.engine === "selkies" ? "selkies" : "native",
     profileId: asString(record.profileId),
     profileName: asString(record.profileName),
@@ -150,34 +156,6 @@ export function normalizeBookmark(raw: unknown): BrowserBookmark | null {
     title: asString(record.title).trim() || url,
     url,
     createdAt: asString(record.createdAt, ""),
-  };
-}
-
-export function normalizeIntranetGrant(raw: unknown): BrowserIntranetGrant | null {
-  const outer = asRecord(raw);
-  const record = (outer?.grant ? asRecord(outer.grant) : null) ?? outer;
-  if (!record) {
-    return null;
-  }
-  const id = asString(record.id).trim();
-  const hostOrCidr = asString(record.hostOrCidr).trim();
-  if (!id || !hostOrCidr) {
-    return null;
-  }
-  const portsRaw = Array.isArray(record.allowedPorts) ? record.allowedPorts : [];
-  const allowedPorts = portsRaw
-    .map((item) => (typeof item === "number" ? item : Number(item)))
-    .filter((port) => Number.isInteger(port) && port >= 1 && port <= 65535);
-
-  return {
-    id,
-    profileId: asString(record.profileId),
-    hostOrCidr,
-    allowedPorts,
-    ttlMinutes: asNumber(record.ttlMinutes, 30),
-    reason: asString(record.reason),
-    createdAt: asString(record.createdAt, ""),
-    expiresAt: asString(record.expiresAt, ""),
   };
 }
 
@@ -267,15 +245,10 @@ export function normalizeBrowserState(raw: unknown): BrowserStateSnapshot {
     .map((entry) => normalizeBookmark(entry))
     .filter((entry): entry is BrowserBookmark => entry !== null);
 
-  const intranetGrants = (Array.isArray(record?.intranetGrants) ? record.intranetGrants : [])
-    .map((entry) => normalizeIntranetGrant(entry))
-    .filter((entry): entry is BrowserIntranetGrant => entry !== null);
-
   return {
     profiles,
     sessions,
     bookmarks,
-    intranetGrants,
     engine: record?.engine === "selkies" ? "selkies" : "native",
     runtimeAvailable: asBoolean(record?.runtimeAvailable, true),
     browserBinary: asNullableString(record?.browserBinary),
@@ -289,6 +262,8 @@ export type BrowserBackendTransport = Pick<
 >;
 
 export interface BrowserApiClient {
+  imageState(): Promise<{ image: string; ready: boolean }>;
+  buildImage(): Promise<void>;
   setEngine(engine: BrowserEngine): Promise<void>;
   getState(): Promise<BrowserStateSnapshot>;
   scout(command?: ScoutCommand): Promise<ScoutState>;
@@ -310,8 +285,7 @@ export interface BrowserApiClient {
   ): Promise<ExportDownloadResult>;
   createBookmark(input: CreateBookmarkInput): Promise<BrowserBookmark>;
   deleteBookmark(bookmarkId: string): Promise<void>;
-  createIntranetGrant(input: CreateIntranetGrantInput): Promise<BrowserIntranetGrant>;
-  revokeIntranetGrant(grantId: string): Promise<void>;
+  setIntranet(id: string, enabled: boolean): Promise<BrowserSession>;
   createSessionStreamTicket(sessionId: string): Promise<{ wsUrl: string; directUrl: string }>;
 }
 
@@ -326,6 +300,17 @@ export function createBrowserApi(backend: BrowserBackendTransport): BrowserApiCl
         ? await backend.postJson<ScoutState>("/scout", command)
         : await backend.getJson<ScoutState>("/scout");
       return { journal: result.journal, session: normalizeSession(result.session) };
+    },
+    async imageState() {
+      return backend.getJson<{ image: string; ready: boolean }>("/engine/image");
+    },
+    async buildImage() {
+      const result = await backend.postJson<{ engine?: string; message?: string }>(
+        "/engine/build",
+        {},
+        { timeoutMs: 930000 },
+      );
+      if (result.engine !== "selkies") throw new Error(result.message);
     },
     async setEngine(engine) {
       await backend.postJson("/engine", { engine });
@@ -440,16 +425,13 @@ export function createBrowserApi(backend: BrowserBackendTransport): BrowserApiCl
     async deleteBookmark(bookmarkId) {
       await backend.deleteJson(`/bookmarks/${encodeURIComponent(bookmarkId)}`);
     },
-    async createIntranetGrant(input) {
-      const raw = await backend.postJson<unknown>("/intranet-grants", input);
-      const parsed = normalizeIntranetGrant(raw);
-      if (!parsed) {
-        throw new Error("Invalid intranet grant payload returned by backend");
-      }
-      return parsed;
-    },
-    async revokeIntranetGrant(grantId) {
-      await backend.deleteJson(`/intranet-grants/${encodeURIComponent(grantId)}`);
+    async setIntranet(id, enabled) {
+      const path = "/sessions/" + encodeURIComponent(id) + "/intranet";
+      const updated = normalizeSession(
+        enabled ? await backend.postJson(path, {}) : await backend.deleteJson(path),
+      );
+      if (!updated) throw new Error("invalid_session");
+      return updated;
     },
     async createSessionStreamTicket(sessionId) {
       const ticket = await backend.createStreamTicket({

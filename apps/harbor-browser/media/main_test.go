@@ -34,3 +34,19 @@ func TestFrameBoundaries(t *testing.T) {
 		t.Fatalf("got %d frames", count)
 	}
 }
+
+func TestDesktopBoundaries(t *testing.T) {
+	frame := []byte{0, 0, 0, 1, 103, 7, 0, 0, 1, 101, 6}
+	record := append([]byte{0, 0, 0, byte(len(frame))}, frame...)
+	r := bytes.NewReader(bytes.Repeat(record, 2))
+	for i := 0; i < 2; i++ {
+		if got, err := readDesktop(r); err != nil || !bytes.Equal(got, frame) {
+			t.Fatal("lost access unit")
+		}
+	}
+	for _, invalid := range [][]byte{record[:8], {0, 0, 0, 0}, {255, 255, 255, 255}, {0, 0, 0, 5, 1, 2, 3, 4, 5}} {
+		if _, err := readDesktop(bytes.NewReader(invalid)); err == nil {
+			t.Fatal("invalid access unit accepted")
+		}
+	}
+}

@@ -71,6 +71,11 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
     private bool _stopping;
 
     /// <summary>
+    /// 仅记录后台关闭失败的类别, 不记录会话内容
+    /// </summary>
+    private readonly ILogger<BrowserSessionManager>? _logger;
+
+    /// <summary>
     /// 绑定应用级依赖, 仅在明确的模拟沙箱模式下默认使用模拟控制器
     /// </summary>
     /// <param name="runtime">应用私有数据目录与托管模式</param>
@@ -83,6 +88,7 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
     /// <param name="clock">可选的统一时间源</param>
     /// <param name="scoutHandler">仅由离线测试宿主注入的传输工厂</param>
     /// <param name="selkies">可选容器运行环境, 默认根据真实宿主类型创建</param>
+    /// <param name="logger">后台回收错误记录器</param>
     public BrowserSessionManager(
         HarborAppRuntime runtime,
         BrowserStore store,
@@ -92,8 +98,10 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
         IEgressUpstreamConnector? egressConnector = null,
         TimeSpan? idleTimeout = null,
         Func<DateTimeOffset>? clock = null,
-        Func<HttpMessageHandler>? scoutHandler = null, ISelkiesRuntime? selkies = null)
+        Func<HttpMessageHandler>? scoutHandler = null, ISelkiesRuntime? selkies = null,
+        ILogger<BrowserSessionManager>? logger = null)
     {
+        _logger = logger;
         _scoutHandler = scoutHandler;
         _runtime = runtime;
         _store = store;
@@ -121,7 +129,7 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
         var sessions = _sessions.Values.Where(s => s.Profile.AccountId == account)
             .Select(s => s.State).OrderByDescending(s => s.LastActiveAt, StringComparer.Ordinal).ToArray();
         return new BrowserStateDto(profiles, sessions,
-            await _store.ListBookmarksAsync(account, ct), await _store.ListActiveIntranetGrantsAsync(account, ct),
+            await _store.ListBookmarksAsync(account, ct),
             !_sandboxClient.IsRealKernelSandbox || probe.RuntimeAvailable, probe.BrowserBinary,
             !_sandboxClient.IsRealKernelSandbox || probe.XvfbAvailable, (await _store.GetEngineAsync(account, ct)).Engine);
     }
@@ -158,12 +166,22 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
         new(404, "profile_not_found", "未找到指定会话仓", "Browser profile was not found");
 
     /// <summary>
+    /// 保留旧归档归属个人模式, 协作使用独立路径及加密关联标识
+    /// </summary>
+    /// <param name="profile">已校验账号的规范会话仓</param>
+    /// <param name="collaboration">是否为主脑协作</param>
+    /// <returns>与归档关联的稳定标识</returns>
+    private static string VaultId(StoredBrowserProfile profile, bool collaboration) =>
+        collaboration ? profile.Id + ".collaboration" : profile.Id;
+
+    /// <summary>
     /// 仅由私库中的规范标识构造归档路径
     /// </summary>
     /// <param name="profile">经过账号校验的会话仓</param>
+    /// <param name="collaboration">是否为主脑协作</param>
     /// <returns>账号专属加密文件绝对路径</returns>
-    private string VaultPath(StoredBrowserProfile profile) =>
-        Path.Combine(_runtime.DataDir, "vaults", profile.AccountId.ToString(CultureInfo.InvariantCulture), profile.Id + ".vault");
+    private string VaultPath(StoredBrowserProfile profile, bool collaboration) =>
+        Path.Combine(_runtime.DataDir, "vaults", profile.AccountId.ToString(CultureInfo.InvariantCulture), VaultId(profile, collaboration) + ".vault");
 
     /// <summary>
     /// 在获取生命周期锁后复核会话仓归属, 防止与删除并发
@@ -205,7 +223,13 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
             throw new BrowserApiException(503, "shutting_down", "浏览器正在停止", "Browser is shutting down");
         }
 
-        if (profile.Kind == "authenticated" && _sessions.Values.Any(s => s.Profile.Id == profile.Id))
+        if (request.Mode is not ("personal" or "collaboration"))
+        {
+            throw new BrowserApiException(400, "invalid_session_mode", "不支持的浏览模式", "Unsupported browsing mode");
+        }
+        var collaboration = request.Mode == "collaboration" && scout is null;
+        if (profile.Kind == "authenticated" && _sessions.Values.Any(s => s.Profile.Id == profile.Id &&
+            s.Profile.AccountId == profile.AccountId && s.Collaboration == collaboration))
         {
             throw new BrowserApiException(409, "profile_in_use", "已登录会话仓正在使用中", "Authenticated profile is already in use");
         }
@@ -216,11 +240,12 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
         var unitId = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12));
         var id = "ses_" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
         var scoped = _sdk.WithCallerTrace(caller.TraceId);
-        ICdpSessionController? cdp = null;
+        Portal? portal = null;
+        ISessionTransport? transport = null;
         EgressProxyServer? proxy = null;
         var template = scout is null ? await ApprovedTemplateAsync(caller.AccountId, scoped, ct) : null;
         var desktop = template is not null;
-        var container = desktop ? new SelkiesContainer(_sdk.ProxyDockerAsync, unitId) : null;
+        var container = desktop ? new SelkiesContainer(_sdk.ProxyDockerAsync, unitId, personal: !collaboration) : null;
         if (desktop)
         {
             width = Math.Clamp(width & ~1, 640, 2560);
@@ -247,17 +272,18 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
                 }
             }
 
-            if (profile.SealedArchiveName is not null && !File.Exists(VaultPath(profile)))
+            var archive = VaultPath(profile, collaboration);
+            if ((collaboration ? profile.CollaborationArchiveName : profile.SealedArchiveName) is not null && !File.Exists(archive))
             {
                 throw new BrowserApiException(409, "vault_missing", "会话仓归档缺失", "Profile archive is missing");
             }
-            if (profile.Kind == "authenticated" && File.Exists(VaultPath(profile)))
+            if (profile.Kind == "authenticated" && File.Exists(archive))
             {
                 var key = await ProfileVaultCrypto.GetOrCreateMasterKeyAsync(scoped, ct, allowCreate: false);
                 try
                 {
                     await ProfileVaultCrypto.UnsealFileToDirectoryAsync(
-                        VaultPath(profile), directory, key, caller.AccountId, profile.Id, ct);
+                        archive, directory, key, caller.AccountId, VaultId(profile, collaboration), ct);
                 }
                 catch (Exception ex) when (ex is CryptographicException or InvalidDataException)
                 {
@@ -276,6 +302,15 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
             {
                 try
                 {
+                    if (container.Personal && url != "about:blank")
+                    {
+                        var path = Path.Combine(bridge, "launch.url");
+                        await File.WriteAllTextAsync(path, url + "\n", ct);
+                        if (OperatingSystem.IsLinux())
+                        {
+                            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.GroupRead);
+                        }
+                    }
                     await _selkies.StartAsync(container, template, bridge, width, height, ct);
                 }
                 catch
@@ -291,7 +326,7 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
                 await _sandboxClient.StartUnitAsync(new IsolatedUnitStartRequest(
                     unitId, "/bin/bash",
                     ["/sandbox-ro/harbor-browser-sandbox-init.sh", probe.BrowserBinary ?? "/usr/bin/chromium",
-                        width.ToString(CultureInfo.InvariantCulture), height.ToString(CultureInfo.InvariantCulture), url],
+                        width.ToString(CultureInfo.InvariantCulture), height.ToString(CultureInfo.InvariantCulture), url, scout is null ? "desktop" : "scout"],
                     BridgeSubdir: null, ReadOnlyBindSource: BrowserRuntimeProbe.ResolveReadOnlySandboxAssetsDirectory(),
                     Environment: new Dictionary<string, string>
                     {
@@ -302,16 +337,21 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
                     MemoryHighMb: 640, MemoryMaxMb: 896, CpuQuotaPercent: 250, TasksMax: 256), ct);
             }
 
-            cdp = _cdpFactory?.Invoke(bridge) ?? (_sandboxClient.IsRealKernelSandbox
-                ? new CdpPipeClient(Path.Combine(bridge, "cdp.sock"), desktop)
-                : new SimulatedCdpSessionController());
-            var session = new Session(id, unitId, profile, bridge, cdp, proxy, width, height, _clock, container);
             using var startup = CancellationTokenSource.CreateLinkedTokenSource(ct);
             if (desktop)
             {
                 startup.CancelAfter(TimeSpan.FromSeconds(45));
             }
-            await cdp.InitializeAsync(width, height, url, session.PublishFrame, session.PublishTabs, startup.Token);
+            transport = container is { Personal: true }
+                ? await PersonalDesktop.ConnectAsync(bridge, startup.Token)
+                : _cdpFactory?.Invoke(bridge) ?? (_sandboxClient.IsRealKernelSandbox
+                    ? new CdpPipeClient(Path.Combine(bridge, "cdp.sock"), desktop)
+                    : new SimulatedCdpSessionController());
+            var session = new Session(id, unitId, profile, bridge, transport, proxy, width, height, _clock, container, collaboration);
+            if (transport is ICdpSessionController cdp)
+            {
+                await cdp.InitializeAsync(width, height, url, session.PublishFrame, session.PublishTabs, startup.Token);
+            }
             if (scout is not null)
             {
                 ChangeTakeover(session, true, "Harbor Scout Pod");
@@ -320,17 +360,30 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
             {
                 session.Update();
             }
+            var portalPath = Path.Combine(bridge, "portal.sock");
+            if (scout is null && (_sandboxClient.IsRealKernelSandbox || File.Exists(portalPath)))
+            {
+                portal = new Portal();
+                await portal.Channel.ConnectAsync(new System.Net.Sockets.UnixDomainSocketEndPoint(portalPath), startup.Token);
+                session.Portal = portal;
+                session.PortalEvents = WatchPortalAsync(session, portal);
+            }
             if (!_sessions.TryAdd((caller.AccountId, id), session))
             {
                 throw new InvalidOperationException("会话标识冲突");
+            }
+            if (desktop)
+            {
+                _ = CloseOnDesktopExitAsync(session);
             }
             return session;
         }
         catch (Exception failure)
         {
+            portal?.Dispose();
             try
             {
-                await StopResourcesAsync(cdp, proxy, starting ? unitId : null, container);
+                await StopResourcesAsync(transport, proxy, starting ? unitId : null, container);
             }
             finally
             {
@@ -338,6 +391,12 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
             }
             if (desktop && !ct.IsCancellationRequested && failure is not BrowserApiException)
             {
+                if (transport is not null)
+                {
+                    throw new BrowserApiException(503, "selkies_chrome_unavailable",
+                        "容器已启动，但未能连接 Chrome，请检查容器内的音频服务和 Chrome 沙箱",
+                        "The container started but Chrome did not connect. Check the audio service and Chrome sandbox");
+                }
                 throw SelkiesContainer.Unavailable();
             }
             throw;
@@ -347,18 +406,18 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
     /// <summary>
     /// 停止管道与网络代理, 即使释放异常也通知宿主机停止写入
     /// </summary>
-    /// <param name="cdp">已创建的管道控制器, 可能为空</param>
+    /// <param name="transport">已创建的会话连接, 可能为空</param>
     /// <param name="proxy">已创建的出站代理, 可能为空</param>
     /// <param name="unitId">已尝试启动的单元编号, 未启动时为空</param>
     /// <param name="container">可选的会话专属容器, 与系统单元互斥</param>
     /// <returns>保留桥接文件供安全封存的停止任务</returns>
-    private async Task StopResourcesAsync(ICdpSessionController? cdp, EgressProxyServer? proxy, string? unitId, SelkiesContainer? container)
+    private async Task StopResourcesAsync(ISessionTransport? transport, EgressProxyServer? proxy, string? unitId, SelkiesContainer? container)
     {
         try
         {
-            if (cdp is not null)
+            if (transport is not null)
             {
-                await cdp.DisposeAsync();
+                await transport.DisposeAsync();
             }
         }
         finally
@@ -386,6 +445,32 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
     }
 
     /// <summary>
+    /// 浏览器进程结束时串行回收对应实例, 与手动关闭和停机共用同一条清理路径
+    /// </summary>
+    /// <param name="session">已注册的容器会话</param>
+    /// <returns>结束信号与最终清理的任务</returns>
+    private async Task CloseOnDesktopExitAsync(Session session)
+    {
+        await session.Transport.Disconnected;
+        await _lifecycle.WaitAsync();
+        try
+        {
+            if (_sessions.TryGetValue((session.Profile.AccountId, session.Id), out var current) && current == session)
+            {
+                await CloseLockedAsync(session, false, CancellationToken.None);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError("浏览器退出后清理会话失败 {ErrorType}", ex.GetType().Name);
+        }
+        finally
+        {
+            _lifecycle.Release();
+        }
+    }
+
+    /// <summary>
     /// 关闭所属会话, 同时到达的关闭请求只会执行一次清理
     /// </summary>
     /// <param name="caller">已验证调用方</param>
@@ -405,6 +490,30 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
             _lifecycle.Release();
         }
     }
+
+    /// <summary>
+    /// 仅在当前账号正在运行的普通会话内启用或撤销内网, 不改变同仓其他实例
+    /// </summary>
+    /// <param name="caller">前台用户身份</param>
+    /// <param name="id">本次操作绑定的会话</param>
+    /// <param name="allow">是否开启内网</param>
+    /// <param name="ct">取消本次授权的信号</param>
+    /// <returns>授权生效后的会话状态</returns>
+    public Task<BrowserSessionDto> SetIntranetAsync(HarborCallerIdentity caller, string id, bool allow, CancellationToken ct) =>
+        RunAsync(Find(caller, id), async session =>
+        {
+            if (session.Proxy.Scout is not null || (allow && !caller.SudoActive))
+            {
+                throw new BrowserApiException(403, "intranet_denied", "无法授权此会话访问内网", "Intranet access denied");
+            }
+            if (session.State.IntranetAllowed != allow)
+            {
+                await _sdk.WithCallerTrace(caller.TraceId).WriteAuditAsync(
+                    new HarborSdkAuditWriteRequest("browser.intranet", allow ? "create" : "revoke", id), ct);
+                session.Proxy.SetIntranet(allow);
+            }
+            return session.Update(state => state with { IntranetAllowed = allow });
+        }, ct);
 
     /// <summary>
     /// 在生命周期锁内等待操作完成, 先停机再封存并始终清理明文目录
@@ -436,18 +545,19 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
             session.Closed = true;
             try
             {
+                session.Proxy.SetIntranet(false);
                 await session.Proxy.DisconnectScoutAsync();
                 await session.CloseViewersAsync();
-                await StopResourcesAsync(session.Cdp, session.Proxy, session.UnitId, session.Container);
+                await StopResourcesAsync(session.Transport, session.Proxy, session.UnitId, session.Container);
                 if (profile.Kind == "authenticated")
                 {
-                    var vault = VaultPath(profile);
+                    var vault = VaultPath(profile, session.Collaboration);
                     var key = await ProfileVaultCrypto.GetOrCreateMasterKeyAsync(_sdk, allowCreate: !File.Exists(vault));
                     try
                     {
                         await ProfileVaultCrypto.SealDirectoryToFileAsync(Path.Combine(session.Bridge, "profile"),
-                            vault, key, profile.AccountId, profile.Id);
-                        await _store.MarkProfileSealedAsync(profile.AccountId, profile.Id, Path.GetFileName(vault));
+                            vault, key, profile.AccountId, VaultId(profile, session.Collaboration));
+                        await _store.MarkProfileSealedAsync(profile.AccountId, profile.Id, session.Collaboration, Path.GetFileName(vault));
                     }
                     finally
                     {
@@ -457,7 +567,15 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
             }
             finally
             {
-                await _sandboxClient.DeleteUnitAsync(session.UnitId, CancellationToken.None);
+                try
+                {
+                    session.Portal?.Dispose();
+                    await session.PortalEvents;
+                }
+                finally
+                {
+                    await _sandboxClient.DeleteUnitAsync(session.UnitId, CancellationToken.None);
+                }
             }
         }
         finally
@@ -484,10 +602,12 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
                 await CloseLockedAsync(session, false, ct);
             }
 
-            var vault = VaultPath(profile);
-            if (File.Exists(vault))
+            foreach (var vault in new[] { VaultPath(profile, false), VaultPath(profile, true) })
             {
-                File.Delete(vault);
+                if (File.Exists(vault))
+                {
+                    File.Delete(vault);
+                }
             }
             var result = await _store.DeleteProfileAsync(caller.AccountId, profile.Id);
             return new BrowserDeleteResultDto(result.Deleted, profile.Id);
