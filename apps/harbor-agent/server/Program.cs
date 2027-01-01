@@ -48,7 +48,7 @@ internal static class Program
                         {
                             UnauthorizedAccessException => (401, "caller_required", en ? "Open from HarborOS" : "请从桌面打开"),
                             KeyNotFoundException => (404, "not_found", en ? "Item not found" : "目标不存在"),
-                            ArgumentException or JsonException or FormatException => (400, "invalid_request", en ? "Check request parameters" : "请核对请求参数"),
+                            ArgumentException or JsonException or FormatException or InvalidDataException or System.Xml.XmlException => (400, "invalid_request", en ? "Check request parameters" : "请核对请求参数"),
                             HarborSdkException { ErrorCode: "state_changed" } => (409, "state_changed", en ? "State changed, refresh and retry" : "状态已变化, 请刷新后重试"),
                             HarborSdkException e => (e.StatusCode, e.ErrorCode, e.Message),
                             NotSupportedException => (501, "unsupported", en ? "Unavailable in this package" : "当前软件包不支持此操作"),
@@ -75,7 +75,7 @@ internal static class Program
                 }));
                 app.MapGet("/status", (RequestDelegate)(async ctx =>
                 {
-                    await Reply(ctx, new JsonObject { ["id"] = "harbor-agent", ["version"] = "1.8.0", ["accountId"] = Service(ctx).Owner });
+                    await Reply(ctx, new JsonObject { ["id"] = "harbor-agent", ["version"] = "1.9.0", ["accountId"] = Service(ctx).Owner });
                 }));
                 app.MapPost("/dispatch/tasks", (RequestDelegate)(async ctx =>
                 {

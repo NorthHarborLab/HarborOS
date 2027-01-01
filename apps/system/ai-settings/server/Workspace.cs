@@ -159,13 +159,18 @@ internal sealed class Workspace(string directory, TimeProvider clock)
             if (operation == "plan")
             {
                 reviews.Remove(key);
-                var plan = local.Preview(home);
+                var plan = local.Review(home);
+                plan["inventory"] = LocalProfile.Inventory(home);
+                if (plan["blocked"]!.GetValue<bool>())
+                {
+                    plan.Remove("revision");
+                    return plan;
+                }
                 var review = new Review(Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(24)),
                     version, plan["revision"]!.GetValue<string>(), clock.GetUtcNow().AddMinutes(5));
                 reviews[key] = review;
                 plan.Remove("revision");
                 plan["reviewId"] = review.Id;
-                plan["inventory"] = LocalProfile.Inventory(home);
                 return plan;
             }
             if (operation != "apply" || !reviews.Remove(key, out var ticket) ||
@@ -176,7 +181,13 @@ internal sealed class Workspace(string directory, TimeProvider clock)
             await sdk.WriteAuditAsync(new("ai.settings", "sync.requested", key), ct);
             ct.ThrowIfCancellationRequested();
             local.Apply(home, ticket.Revision);
-            return new JsonObject { ["applied"] = true };
+            var confirmed = local.Review(home);
+            if (confirmed["blocked"]!.GetValue<bool>() || confirmed["changes"]!.AsArray().Count != 0)
+            {
+                throw new InvalidOperationException("concurrent_edit");
+            }
+            await sdk.WriteAuditAsync(new("ai.settings", "sync.applied", key), ct);
+            return new JsonObject { ["applied"] = true, ["resources"] = confirmed["resources"]!.DeepClone() };
         }
         finally
         {

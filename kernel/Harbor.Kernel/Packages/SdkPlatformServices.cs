@@ -799,6 +799,33 @@ public sealed partial class KernelSdkSocketHost
     }
 
     /// <summary>
+    /// 提取管理员明确配置的模型输入类型, 不泄露上游协议元数据
+    /// </summary>
+    /// <param name="metadata">模型配置</param>
+    /// <returns>可公开的输入类型</returns>
+    private static string[] ModelInputs(string? metadata)
+    {
+        if (!string.IsNullOrWhiteSpace(metadata))
+        {
+            try
+            {
+                using var document = JsonDocument.Parse(metadata);
+                if (document.RootElement.ValueKind == JsonValueKind.Object &&
+                    document.RootElement.TryGetProperty("capabilities", out var capabilities) && capabilities.ValueKind == JsonValueKind.String &&
+                    capabilities.GetString()!.Split(',', StringSplitOptions.TrimEntries).Contains("Vision", StringComparer.OrdinalIgnoreCase))
+                {
+                    return ["text", "image"];
+                }
+            }
+            catch (JsonException)
+            {
+                // 元数据无效时不授予额外的输入能力
+            }
+        }
+        return ["text"];
+    }
+
+    /// <summary>
     /// 列出系统 AI 底座当前启用的逻辑模型列表
     /// </summary>
     /// <param name="ctx">HTTP 上下文</param>
@@ -808,7 +835,7 @@ public sealed partial class KernelSdkSocketHost
     {
         _ = identity;
         var items = await aiDb.QueryListAsync("""
-            SELECT m.logical_name,m.upstream_model,p.name,p.protocol,m.is_default,m.input_price_per_1m,m.output_price_per_1m
+            SELECT m.logical_name,m.upstream_model,p.name,p.protocol,m.is_default,m.input_price_per_1m,m.output_price_per_1m,m.metadata_json
             FROM ai_models m JOIN ai_providers p ON p.id=m.provider_id
             WHERE m.enabled=1 AND p.enabled=1
             ORDER BY m.is_default DESC,m.logical_name ASC
@@ -819,7 +846,7 @@ public sealed partial class KernelSdkSocketHost
                 r.GetString(3),
                 r.GetBoolean(4),
                 r.GetString(5),
-                r.GetString(6)), cancellationToken: ctx.RequestAborted).ConfigureAwait(false);
+                r.GetString(6), ModelInputs(r.GetNullableString(7))), cancellationToken: ctx.RequestAborted).ConfigureAwait(false);
         return Results.Json(new HarborSdkAiModelListResponse(items), Sdk.HarborSdkAiModelListResponse);
     }
 
@@ -911,7 +938,7 @@ public sealed partial class KernelSdkSocketHost
             catalog.Quotas.Select(q => new HarborSdkAiCliQuotaWindow(q.Label, q.RemainingPercent, q.ResetsAt)).ToArray(),
             catalog.CapturedAt,
             catalog.FromCache,
-            catalog.Warnings);
+            catalog.Warnings, catalog.SessionOperations);
         return Results.Json(mapped, Sdk.HarborSdkAiCliCatalogResponse);
     }
 
@@ -1110,10 +1137,15 @@ public sealed partial class KernelSdkSocketHost
             resolvedWorkspaceRoot = workspace.RootPath;
         }
 
+        if (input.Images is { Count: > 0 } images && (prepared.ExecutionMode != "workspace" || hasDelegatedHeader ||
+            !HarborSdkAiImage.Valid(images)))
+        {
+            return Error(ctx, 400, "invalid_image_input");
+        }
         SystemTools.AiCliService.ControlKey? control = null;
         if (input.ControlId is { } controlId)
         {
-            if (hasDelegatedHeader || billingTask is not null || prepared.Engine != "codex" ||
+            if (hasDelegatedHeader || billingTask is not null || prepared.Engine is not ("codex" or "agy") ||
                 resolvedWorkspaceRoot is null || !Guid.TryParseExact(controlId, "N", out _))
             {
                 return Error(ctx, 403, "capability_denied");

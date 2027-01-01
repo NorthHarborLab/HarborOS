@@ -18,6 +18,7 @@ import {
   isConflictError,
   isForbiddenError,
 } from "./helpers/validationAndState";
+import type { DraftSource } from "./helpers/composerSources";
 import { checkAttachments, type DraftAttachment } from "./helpers/attachments";
 import { quoteSize, type DraftQuote } from "./helpers/messageQuotes";
 
@@ -43,6 +44,8 @@ export function useSideChat(
   const session = shallowRef<DesktopDevSession>();
   const prompt = usePromptDrafts(workspace, id, allowed);
   const attachments = useScopedDrafts<DraftAttachment[]>(workspace, id, allowed, []);
+  const sources = useScopedDrafts<DraftSource[]>(workspace, id, allowed, []);
+  const sourceSize = computed(() => sources.value.reduce((sum, item) => sum + item.size, 0));
   const quotes = useScopedDrafts<DraftQuote[]>(workspace, id, allowed, []);
   const params = ref<ComposerParameters>({
     engine: "codex",
@@ -223,7 +226,7 @@ export function useSideChat(
       params.value.engine,
       discovery.selected.value?.id,
       discovery.selected.value?.inputs,
-      quoteSize(quotes.value),
+      quoteSize(quotes.value) + sourceSize.value,
     ),
   );
   const canSend = computed(
@@ -237,7 +240,7 @@ export function useSideChat(
       !!prompt.value.trim() &&
       userMessage(prompt.value, params.value).length <= 64000 &&
       (routeOf(params.value) === "direct"
-        ? !quotes.value.length && !attachments.value.length
+        ? !quotes.value.length && !attachments.value.length && !sources.value.length
         : prompt.value.trim() !== "/compact") &&
       !attachmentIssue.value &&
       quotes.value.every((item) => item.destination === params.value.engine),
@@ -250,6 +253,7 @@ export function useSideChat(
     const text = userMessage(draft, params.value);
     const selected = quotes.value;
     const files = attachments.value;
+    const referenced = sources.value;
     const sid = id.value;
     const current = generation;
     const options = {
@@ -258,7 +262,10 @@ export function useSideChat(
       model: model.id,
       ...(params.value.engine === "custom"
         ? { apiMode: params.value.apiMode }
-        : { effort: params.value.effort }),
+        : model.efforts.includes(params.value.effort)
+          ? { effort: params.value.effort }
+          : {}),
+      ...(referenced.length ? { references: referenced.map((item) => item.reference) } : {}),
       ...(files.length ? { attachments: files.map((item) => item.reference) } : {}),
       ...(selected.length ? { quotes: selected.map((item) => item.reference) } : {}),
     };
@@ -279,6 +286,7 @@ export function useSideChat(
       if (current !== generation || row.workspaceId !== ws) return;
       receipts.clear(scope, receipt.clientRequestId);
       if (prompt.value === draft) prompt.value = "";
+      if (sources.value === referenced) sources.value = [];
       if (attachments.value === files) attachments.value = [];
       if (quotes.value === selected) quotes.value = [];
       id.value = row.id;
@@ -319,6 +327,8 @@ export function useSideChat(
     session,
     prompt,
     attachments,
+    sources,
+    sourceSize,
     attachmentIssue,
     quotes,
     params,

@@ -23,6 +23,11 @@ public sealed partial class KernelSdkSocketHost
             return Error(ctx, 403, "capability_denied");
         }
         var input = await Input(ctx, Sdk.HarborSdkCodexRequest);
+        if (input.Engine is not ("codex" or "agy") ||
+            input.Engine == "agy" && input.Action is not ("list" or "read" or "fork" or "interrupt" or "approve" or "decline"))
+        {
+            return Error(ctx, 400, "unsupported_operation");
+        }
         using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted))
         {
             timeout.CancelAfter(TimeSpan.FromSeconds(45));
@@ -49,7 +54,7 @@ public sealed partial class KernelSdkSocketHost
                         return Error(ctx, 403, "capability_denied");
                     }
                     var prepared = await aiCli.PrepareTurnAsync(caller.AccountId, caller.LinuxUid, false,
-                        new HarborSdkAiCliTurnRequest("codex", input.Action, WorkspaceId: workspace.Id), ct);
+                        new HarborSdkAiCliTurnRequest(input.Engine, input.Action, WorkspaceId: workspace.Id), ct);
                     if (!prepared.Ok)
                     {
                         return Error(ctx, prepared.ErrorStatus, prepared.ErrorCode ?? "invalid_request");

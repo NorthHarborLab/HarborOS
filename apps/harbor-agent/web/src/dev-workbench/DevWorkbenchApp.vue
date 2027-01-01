@@ -1096,6 +1096,7 @@ onBeforeUnmount(() => {
           <SideChat
             v-if="wb.canQuote.value && wb.activeWorkspaceId.value"
             :can-media="wb.canMedia.value"
+            :can-reference="wb.canReference.value"
             :state="side"
             :workspace-id="wb.activeWorkspaceId.value"
             :api="wb.cliWorkbenchApi"

@@ -1887,7 +1887,11 @@ export function useDevWorkbench() {
       ...(excerpts.length ? { quotes: excerpts.map((item) => item.reference) } : {}),
       ...(attached.length ? { references: attached.map((item) => item.reference) } : {}),
       model: normalizedModel,
-      ...(params.engine === "custom" ? { apiMode: params.apiMode } : { effort: params.effort }),
+      ...(params.engine === "custom"
+        ? { apiMode: params.apiMode }
+        : !native || discovery.selected.value?.efforts.includes(params.effort)
+          ? { effort: params.effort }
+          : {}),
       mode: params.mode,
     };
     const input = currentId

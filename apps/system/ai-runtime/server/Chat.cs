@@ -25,6 +25,23 @@ internal sealed partial class RuntimeSession
         foreach (var message in input.Messages ?? [])
         {
             var item = new JsonObject { ["role"] = message.Role, ["content"] = message.Content };
+            if (message.Images is { Count: > 0 } images)
+            {
+                if (message.Role != "user" || !HarborSdkAiImage.Valid(images))
+                {
+                    throw new InvalidDataException();
+                }
+                var parts = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = message.Content });
+                foreach (var image in images)
+                {
+                    parts.Add((JsonNode)new JsonObject
+                    {
+                        ["type"] = "image_url",
+                        ["image_url"] = new JsonObject { ["url"] = $"data:{image.MimeType};base64,{image.Data}" }
+                    });
+                }
+                item["content"] = parts;
+            }
             if (message.ToolCallId != null)
             {
                 item["tool_call_id"] = message.ToolCallId;
@@ -73,6 +90,7 @@ internal sealed partial class RuntimeSession
         string? reason = null;
         string? delta = null;
         var more = false;
+        var finished = false;
         do
         {
             if (more)
@@ -85,6 +103,7 @@ internal sealed partial class RuntimeSession
             var raw = packet["data"]?.ToString();
             if (raw is null || (more && raw.Trim() == "data: [DONE]"))
             {
+                finished = raw is not null;
                 break;
             }
             if (more && (!raw.StartsWith("data:", StringComparison.Ordinal) || raw[5..].Trim().Length == 0))
@@ -92,6 +111,10 @@ internal sealed partial class RuntimeSession
                 continue;
             }
             var data = JsonNode.Parse(more ? raw[5..] : raw);
+            if (data?["error"] != null)
+            {
+                throw new InvalidDataException("upstream_error");
+            }
             if (data?["usage"] is JsonObject stats)
             {
                 usage = stats;
@@ -122,7 +145,8 @@ internal sealed partial class RuntimeSession
             }
         } while (more);
 
-        if (reply.Length == 0 && calls.Count == 0 && reason == null)
+        if (more && !finished && reason is null || reason is "error" or "length" or "content_filter" ||
+            reply.Length == 0 && calls.Count == 0 && reason == null)
         {
             throw new InvalidDataException();
         }

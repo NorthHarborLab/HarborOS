@@ -6,6 +6,11 @@ namespace Harbor.Agent.Server;
 internal sealed partial class Agent
 {
     /// <summary>
+    /// 串行保护涉及系统目录和本地项目版本的短时写入
+    /// </summary>
+    private static readonly SemaphoreSlim ProjectGate = new(1, 1);
+
+    /// <summary>
     /// 从系统读取当前可用的共享根目录
     /// </summary>
     /// <param name="id">工作区标识</param>
@@ -107,6 +112,25 @@ internal sealed partial class Agent
     /// <returns>当前项目</returns>
     public async Task<JsonObject> Register(JsonObject input, string? id = null)
     {
+        await ProjectGate.WaitAsync(ct);
+        try
+        {
+            return await SaveProject(input, id);
+        }
+        finally
+        {
+            ProjectGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// 在更新系统目录前核实项目版本, 同一根目录不能通过重复创建覆盖
+    /// </summary>
+    /// <param name="input">项目名称和引擎偏好</param>
+    /// <param name="id">待编辑的项目编号</param>
+    /// <returns>保存后的项目</returns>
+    private async Task<JsonObject> SaveProject(JsonObject input, string? id)
+    {
         if (input.Need("name").Trim().Length > 120 || input.Str("defaultEngine", "codex") is not ("codex" or "custom" or "agy") ||
             input.Str("defaultEngine") == "custom" && input.Str("defaultApiMode") is not ("direct" or "assistant") ||
             input.Str("defaultMode", "plan") is not ("plan" or "accept-edits" or "default" or "auto" or "sandbox"))
@@ -122,13 +146,19 @@ internal sealed partial class Agent
         if (original is not null)
         {
             var version = Project(original).Num("version");
-            Check(original.RootPath == root && input.Num("version", version) == version);
+            Check(original.RootPath == root && input.Num("version", -1) == version && db.Find(owner, "worktree", original.Id) is null);
         }
-        var w = await sdk.RegisterSharedWorkspaceAsync(new(root, input.Need("name")), ct);
+        else
+        {
+            var known = (await sdk.ListSharedWorkspacesAsync(ct)).Items.FirstOrDefault(item =>
+                Path.TrimEndingDirectorySeparator(item.RootPath) == Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)));
+            Check(known is null || db.Find(owner, "project", known.Id) is null && db.Find(owner, "worktree", known.Id) is null);
+        }
+        var w = await sdk.RegisterSharedWorkspaceAsync(new(root, input.Need("name").Trim()), ct);
         return db.Atomic(() =>
         {
             var project = Project(w);
-            Check(id is null || input.Num("version", project.Num("version")) == project.Num("version"));
+            Check(id is null ? project.Num("version") == 0 : w.Id == id && input.Num("version", -1) == project.Num("version"));
             foreach (var key in new[] { "defaultEngine", "defaultModel", "defaultEffort", "defaultMode", "apiKeySecretReference", "gitAuthMode", "gitSshKeyName", "gitSecretReference" })
             {
                 if (input.ContainsKey(key))
@@ -179,7 +209,7 @@ internal sealed partial class Agent
         }
         else
         {
-            Check(!db.List(owner, "worktree").Any(t => t.Str("projectId") == id));
+            Check(db.Find(owner, "worktree", id) is null && !db.List(owner, "worktree").Any(t => t.Str("projectId") == id));
         }
         await sdk.DeleteSharedWorkspaceAsync(id, ct);
         db.Delete(owner, primary ? "project" : "worktree", id);
@@ -206,6 +236,7 @@ internal sealed partial class Agent
                 ["engine"] = discovered.Engine,
                 ["runtime"] = platforms[engine].DeepClone(),
                 ["protocol"] = discovered.Protocol,
+                ["sessionOperations"] = Strings(discovered.SessionOperations?.ToArray() ?? []),
                 ["accountType"] = discovered.AccountType,
                 ["loginRequired"] = discovered.LoginRequired,
                 ["modes"] = Strings(discovered.Modes.ToArray()),
@@ -280,7 +311,7 @@ internal sealed partial class Agent
                     ["name"] = $"{model.LogicalName} · {model.ProviderName} / {model.UpstreamModel}",
                     ["isDefault"] = model.IsDefault,
                     ["efforts"] = new JsonArray(),
-                    ["inputs"] = Strings("text"),
+                    ["inputs"] = Strings(model.InputModalities?.ToArray() ?? ["text"]),
                     ["serviceTiers"] = new JsonArray(),
                     ["workspaceTools"] = canUseTools,
                 }).ToArray()),

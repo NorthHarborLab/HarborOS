@@ -63,19 +63,7 @@ internal sealed partial class RuntimeSession
                 return Task.CompletedTask;
             },
             ct);
-        _ = await rpc.RequestAsync("initialize", w =>
-        {
-            w.WriteStartObject();
-            w.WriteNumber("protocolVersion", 1);
-            w.WriteStartObject("clientCapabilities");
-            w.WriteEndObject();
-            w.WriteStartObject("clientInfo");
-            w.WriteString("name", "harbor-os");
-            w.WriteString("version", "1.0.0");
-            w.WriteEndObject();
-            w.WriteEndObject();
-        }, ct).ConfigureAwait(false);
-
+        var capabilities = await InitializeAcpAsync(rpc, ct);
         var session = await rpc.RequestAsync("session/new", w =>
         {
             w.WriteStartObject();
@@ -86,10 +74,12 @@ internal sealed partial class RuntimeSession
         }, ct).ConfigureAwait(false);
 
         var (models, modes) = AiCliParsers.ParseAgySession(session);
+        var inputs = AcpInputs(capabilities);
+        models = models.Select(model => model with { InputModalities = inputs }).ToArray();
         lock (discoveredCommands)
         {
             return new("agy", "acp", models.Length == 0 ? null : "antigravity", models.Length == 0, models,
-                modes, discoveredCommands.ToArray(), [], captured, false, []);
+                modes, discoveredCommands.ToArray(), [], captured, false, [], AcpOperations(capabilities));
         }
     }
 
@@ -183,7 +173,7 @@ internal sealed partial class RuntimeSession
         }
 
         return new("codex", "app-server", accountType, loginRequired, models.ToArray(), ["plan", "accept-edits", "auto"],
-            commands, quotas, captured, false, warnings.ToArray());
+            commands, quotas, captured, false, warnings.ToArray(), ["list", "load", "resume", "fork", "archive", "unarchive"]);
     }
 
     /// <summary>

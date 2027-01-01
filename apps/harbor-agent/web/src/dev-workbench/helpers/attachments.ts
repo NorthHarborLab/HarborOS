@@ -90,8 +90,8 @@ export function checkAttachments(
     return "目标模型已变化，请移除并重新确认附件";
   if (files.some((file) => file.reference.kind === "image") && !inputs?.includes("image"))
     return "请选择支持图片的模型";
-  if (files.reduce((sum, file) => sum + file.imageBytes, 0) > 4194304)
-    return "图片合计不能超过 4 MiB";
+  if (files.reduce((sum, file) => sum + Math.ceil(file.imageBytes / 3) * 4, 0) > 4194304)
+    return "图片合计不能超过 3 MiB";
   if (attachmentSize(files) + characters > 32000)
     return "附件文本与其他引用合计不能超过 32000 个字符";
   return "";

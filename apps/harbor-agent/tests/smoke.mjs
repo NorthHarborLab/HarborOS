@@ -1,4 +1,5 @@
 // Run after build-hpkg.sh. Keep the kernel, account data and Git fixture isolated.
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { createServer, request } from "node:http";
@@ -133,6 +134,7 @@ const server = createServer(async (req, res) => {
         items: [
           {
             logicalName: "model",
+            inputModalities: ["text","image"],
             upstreamModel: "up",
             providerName: "test",
             protocol: "test",
@@ -148,6 +150,11 @@ const server = createServer(async (req, res) => {
       res.setHeader("content-type", "text/event-stream");
       const emit = (chunk) => res.write("data: " + JSON.stringify(chunk) + "\n\n");
       const last = body.messages.at(-1);
+      if (last.content === "partial" || last.content === "upstream error") {
+        emit({delta:"partial content"});
+        if (last.content === "upstream error") emit({done:true, finishReason:"error"});
+        return res.end();
+      }
       if (last.content === "wait") {
         emit({ delta: "waiting" });
         return;
@@ -165,7 +172,7 @@ const server = createServer(async (req, res) => {
         await delay(60);
         emit({ delta: "world" });
       }
-      emit({ done: true });
+      emit({ done: true, promptTokens: 14, completionTokens: 3 });
       return res.end();
     }
     case "/ai/cli/codex": {
@@ -408,7 +415,12 @@ async function start() {
     },
     stdio: "inherit",
   });
-  for (let i = 0; i < 100 && !existsSync(app); i++) await delay(25);
+  const until = Date.now()+15000;
+  while (!existsSync(app)) {
+    assert.equal(child.exitCode, null, "server exited before opening socket");
+    assert.ok(Date.now() < until, "server did not open socket");
+    await delay(25);
+  }
   assert.equal((await call("/status")).version, JSON.parse(readFileSync(root + "/manifest.json", "utf8")).version);
 }
 async function stop() {
@@ -686,6 +698,116 @@ try {
     assert.match(await call("/sessions/" + cli.id + "/stream"), new RegExp(`cli:${engine}:${engine}-ext-1`));
   }
   const work = (name,...args) => call("/workbench/" + name,{args});
+  const upload = async (relativePath, bytes) => {
+    const sha256 = createHash("sha256").update(bytes).digest("hex").toUpperCase();
+    const row = await work("beginAttachment", "w", {relativePath, size: bytes.length, sha256});
+    const id = row.attachmentId;
+    for (let offset = 0; offset < bytes.length; offset += row.partSize) {
+      const content = bytes.subarray(offset, offset + row.partSize).toString("base64");
+      await work("uploadAttachmentPart", "w", id, offset / row.partSize, content);
+      await work("uploadAttachmentPart", "w", id, offset / row.partSize, content);
+    }
+    assert.equal((await work("completeAttachment", "w", id)).ready, true);
+    assert.equal((await work("beginAttachment", "w", {relativePath, size: bytes.length, sha256})).attachmentId, id);
+    return id;
+  };
+  const binary = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aVYAAAAASUVORK5CYII=", "base64");
+  const photo = await upload("demo.png", binary);
+  const photoPreview = await work("previewAttachment", "w", {attachmentId: photo, kind:"image"});
+  assert.equal(photoPreview.mimeType, "image/png");
+  const download = await work("downloadAttachmentPart", "w", photo, 0);
+  assert.equal(download.content, binary.toString("base64"));
+  await call("/workbench/downloadAttachmentPart",{args:["w",photo,0]},404,"2");
+  const note = await upload("folder/demo.txt", Buffer.from("first\nexact text\n" + "x".repeat(262144)));
+  const excerpt = await work("previewAttachment","w",{attachmentId:note,kind:"text",startLine:2,endLine:2});
+  assert.equal(excerpt.content,"exact text");
+  await call("/workbench/previewAttachment",{args:["w",{attachmentId:note,kind:"image"}]},400);
+  const fixture = (files) => execFileSync("python3", ["-c", [
+    "import io, json, sys, zipfile",
+    "f = io.BytesIO()",
+    "with zipfile.ZipFile(f, 'w') as z:",
+    "    for name, data in json.loads(sys.argv[1]).items(): z.writestr(name, data)",
+    "sys.stdout.buffer.write(f.getvalue())",
+  ].join("\n"), JSON.stringify(files)]);
+  const pdfFile = () => {
+    const text = "BT /F1 12 Tf 20 50 Td (Harbor PDF) Tj ET";
+    const objects = [
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+      "<< /Length "+text.length+" >>\nstream\n"+text+"\nendstream",
+    ];
+    let pdf="%PDF-1.4\n", table="xref\n0 6\n0000000000 65535 f \n";
+    for(const [i,value] of objects.entries()){
+      table+=String(pdf.length).padStart(10,"0")+" 00000 n \n";
+      pdf+=(i+1)+" 0 obj\n"+value+"\nendobj\n";
+    }
+    return Buffer.from(pdf+table+"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n"+pdf.length+"\n%%EOF\n");
+  };
+  const pdf = await upload("sample.pdf", pdfFile());
+  assert.equal((await work("inspectAttachment","w",pdf)).count,1);
+  assert.match((await work("previewAttachment","w",{attachmentId:pdf,kind:"pdf",startLine:1,endLine:1})).content,/Harbor PDF/);
+  const word = await upload("demo.docx",fixture({"word/document.xml":"<doc><p><t>one</t></p><p><t>two</t></p></doc>"}));
+  assert.equal((await work("inspectAttachment","w",word)).count,2);
+  assert.equal((await work("previewAttachment","w",{attachmentId:word,kind:"word",startLine:2,endLine:2})).content,"two");
+  const book = await upload("book.xlsx",fixture({
+    "xl/_rels/workbook.xml.rels":'<rels><Relationship Id="r1" Target="worksheets/sheet1.xml"/></rels>',
+    "xl/workbook.xml":'<workbook><sheet id="r1" name="demo"/></workbook>',
+    "xl/worksheets/sheet1.xml":'<worksheet><row><c r="A1"><v>7</v></c></row><row hidden="1"><c r="A2"><v>hidden</v></c></row></worksheet>'
+  }));
+  assert.equal((await work("previewAttachment","w",{attachmentId:book,kind:"sheet",section:"demo",cells:"A1:A2"})).content,"A1\t7");
+  const zip = await upload("files.zip",fixture({"example.txt":"first\nsecond"}));
+  assert.equal((await work("previewAttachment","w",{attachmentId:zip,kind:"archive",section:"example.txt",startLine:1,endLine:1})).content,"first");
+  const unsafe = await upload("bad.zip",fixture({"../outside":"no"}));
+  await call("/workbench/inspectAttachment",{args:["w",unsafe]},400);
+  const sourceTarget = {kind:"file",path:"demo.md",startLine:1,endLine:1};
+  const quote = await work("previewQuote","w",{sessionId:id,startSequence:first,endSequence:first+1,offset:1,length:4});
+  assert.equal(quote.content,"ello");
+  const staleSource = await work("previewSource","w",sourceTarget);
+  version++;
+  const code = await work("previewSource","w",sourceTarget);
+  const multimodal = { ...ws, model:"model", apiMode:"assistant", engine:"custom", initialPrompt:"explain",
+    attachments:[photoPreview.reference,excerpt.reference], quotes:[quote.reference], references:[code.reference] };
+  await call("/sessions",{...multimodal,references:[staleSource.reference]},409);
+  await call("/sessions",{...multimodal,apiMode:"direct"},400);
+  await call("/sessions",{...multimodal,model:"unknown"},409);
+  const attached = await call("/sessions",multimodal);
+  const attachedPath = "/sessions/"+attached.id;
+  await call(attachedPath+"/stream");
+  const attachedEvents = (await call(attachedPath)).events;
+  assert.equal(attachedEvents[0].content,"explain");
+  assert.equal(attachedEvents[0].payload.attachments[0].relativePath,"demo.png");
+  assert.ok(!JSON.stringify(attachedEvents).includes(binary.toString("base64")));
+  assert.ok(attachedEvents.every(row=>row.metadata.schema==="harbor.turn.v1" && row.metadata.turnId==="1"));
+  assert.equal(attachedEvents.filter(row=>row.metadata.terminal).length,1);
+  assert.equal(attachedEvents.at(-1).metadata.status,"completed");
+  assert.ok(attachedEvents.some(row=>row.metadata.type==="usage"));
+  const delivered = chats.at(-1).messages.at(-1);
+  assert.equal(delivered.images[0].data,binary.toString("base64"));
+  for (const value of ["exact text","demo.md","ello"]) assert.ok(delivered.content.includes(value));
+  const savedTurn = { apiMode:"assistant",clientRequestId:"stale",prompt:"repeat",references:[code.reference] };
+  const pendingContext = await call(attachedPath+"/queue",{action:"enqueue", revision:0,turn:savedTurn});
+  version++;
+  await call(attachedPath+"/dispatch",{clientRequestId:"stale",queueRevision:pendingContext.revision,
+    expectedSequence:attachedEvents.at(-1).sequence},409);
+  assert.equal((await call(attachedPath+"/queue",{action:"snapshot"})).items.length,1);
+  await call(attachedPath+"/queue",{action:"cancel",revision:pendingContext.revision,clientRequestId:"stale"});
+  await work("cancelAttachment","w",photo);
+  await call("/workbench/downloadAttachmentPart",{args:["w",photo,0]},404);
+  await call(attachedPath+"/organize",{revision:0, field:"title",value:"Saved context"});
+  await call(attachedPath+"/organize",{revision:0, field:"title",value:"stale"},409);
+  await call(attachedPath+"/organize",{revision:1, field:"archived",value:true});
+  await call(attachedPath+"/turns",{apiMode:"assistant",prompt:"blocked"},409);
+  await call(attachedPath+"/organize",{revision:2, field:"archived",value:false});
+  assert.equal((await call(attachedPath)).session.title,"Saved context");
+  for (const prompt of ["partial", "upstream error"]) {
+    await call(attachedPath+"/turns",{apiMode:"assistant",prompt});
+    await call(attachedPath+"/stream");
+    const failedTurn = await call(attachedPath);
+    assert.equal(failedTurn.session.status,"failed");
+    assert.equal(failedTurn.events.at(-1).metadata.status,"failed");
+  }
   const project = (await call("/projects"))[0];
   const pinned = await work("pinProject","w",project.version,true);
   assert.equal(pinned.pinned,true);
@@ -757,6 +879,8 @@ try {
   const lost = assert.rejects(call(search, restart), /socket hang up|ECONNRESET|aborted/);
   await Promise.race([interrupted, delay(4000, null, { ref: false })]);
   assert.equal((await call(restartPath)).status, "running");
+  const orphan = await transport(attachedPath+"/turns",{apiMode:"assistant",prompt:"awaiting claim"});
+  assert.equal(orphan.status,"running");
   const exited = once(child, "exit");
   assert.ok(child.kill("SIGKILL"));
   await exited;
@@ -778,6 +902,12 @@ try {
   await start();
   assert.deepEqual(await call(restartPath), recovered);
   assert.equal((await call(directPath)).session.apiMode, "direct");
+  const reopened = await call(attachedPath);
+  assert.equal(reopened.session.title,"Saved context");
+  assert.equal(reopened.session.status,"interrupted");
+  assert.equal(reopened.events.at(-1).metadata.status,"interrupted");
+  assert.equal(reopened.events.filter(event => event.metadata.turnId===orphan.turnKey && event.metadata.terminal).length,1);
+  assert.equal(reopened.events[0].payload.attachments[0].relativePath,"demo.png");
   assert.deepEqual(await call(target), receipt);
   assert.deepEqual(await call(search, query), reference);
   assert.equal(actions.filter((x) => x === "/tickets/issue").length, ticketCount);
@@ -870,7 +1000,7 @@ try {
   assert.doesNotMatch(JSON.stringify(changedTask), /cli:codex|unplanned.md/);
   assert.equal(readOnlyRequests, 3);
   console.log(
-    "Native UDS smoke passed: Photos search, libraries, projects, direct and assistant model turns, Git, files, checkpoints, lock, reviews, stream, queue, interrupt, CLI, PTY, preview, dispatch, reporting and restart",
+    "Native UDS smoke passed: multimodal context, code ranges, quotes, PNG, ZIP, XLSX, DOCX, PDF, event lifecycle, Photos search, libraries, projects, direct and assistant model turns, Git, files, checkpoints, lock, reviews, stream, queue, interrupt, CLI, PTY, preview, dispatch, reporting and restart",
   );
 } finally {
   await stop();

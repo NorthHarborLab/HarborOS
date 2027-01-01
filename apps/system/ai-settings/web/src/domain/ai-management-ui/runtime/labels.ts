@@ -1,6 +1,22 @@
 import { createTranslator } from "@harbor/desktop-sdk";
 
 export const t = createTranslator({
+  resourceState: { "zh-CN": "配置授权与本机文件", "en-US": "Configuration grants and local files" },
+  grantsNote: {
+    "zh-CN": "仅核对当前系统用户的配置文件。登录状态和工具执行审批由各平台单独管理。",
+    "en-US":
+      "Checks files for this OS user. Sign-in and tool approvals are handled separately by each platform.",
+  },
+  grant: { "zh-CN": "待授权写入", "en-US": "Pending grant" },
+  revoke: { "zh-CN": "待撤销", "en-US": "Pending removal" },
+  conflict: { "zh-CN": "文件冲突", "en-US": "File conflict" },
+  unchanged: { "zh-CN": "已核对", "en-US": "Verified" },
+  blockedSync: {
+    "zh-CN":
+      "本机文件已被其他程序修改或存在同名配置。请检查冲突文件并重新预览，本次未写入任何平台。",
+    "en-US":
+      "A local file changed or contains a conflicting entry. Check the file and preview again. No platform was modified.",
+  },
   engines: {
     "zh-CN": "引擎管理",
     "en-US": "Engines",

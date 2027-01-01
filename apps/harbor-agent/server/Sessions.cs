@@ -76,7 +76,7 @@ internal sealed partial class Agent
     {
         var session = Get("session", id);
         var field = input.Need("field");
-        Check(input.Num("revision") == session.Num("organizationRevision"));
+        Check(input.Num("revision", -1) == session.Num("organizationRevision"));
         if (field is not ("title" or "archived" or "favorite"))
         {
             throw new ArgumentException();
@@ -85,12 +85,14 @@ internal sealed partial class Agent
         {
             Check(session.Str("status") is not ("running" or "waiting-approval") && Pending(id)["items"] is JsonArray { Count: 0 });
         }
-        if (field == "title" && input.Need("value").Length > 160)
+        if (field == "title" ? input["value"]?.GetValueKind() != JsonValueKind.String || input.Need("value").Trim().Length > 160
+            : input["value"]?.GetValueKind() is not (JsonValueKind.True or JsonValueKind.False))
         {
             throw new ArgumentException();
         }
-        session[field] = field == "title" ? JsonValue.Create(input.Need("value")) : JsonValue.Create(input.Flag("value"));
+        session[field] = field == "title" ? JsonValue.Create(input.Need("value").Trim()) : JsonValue.Create(input.Flag("value"));
         session["organizationRevision"] = input.Num("revision") + 1;
+        session["updatedAt"] = Now;
         return db.Save(owner, "session", id, session);
     });
 
@@ -123,6 +125,7 @@ internal sealed partial class Agent
                     var turn = input["turn"]?.AsObject() ?? throw new ArgumentException();
                     var key = turn.Need("clientRequestId");
                     turn.Need("prompt");
+                    Check(!session.Flag("archived"));
                     ValidateTurn(session, turn);
                     Check(items.Count < 100 && !items.Any(i => i!.Str("clientRequestId") == key));
                     items.Add(turn.DeepClone());
@@ -187,6 +190,20 @@ internal sealed partial class Agent
             var catalog = await sdk.ControlCodexAsync(new(workspace.Id, "tools"), ct);
             Check(catalog.Data["items"]!.AsArray().Any(x => x!.Str("name") == selectedTool && x!.Str("revision") == revision));
         }
+        if (db.Find(owner, "receipt", request) is { } saved)
+        {
+            var existing = Get("session", saved.Need("id"));
+            Check(existing.Str("engine") == engine && existing.Str("apiMode") == input.Str("apiMode", dispatch ? existing.Str("apiMode") : ""));
+            return existing;
+        }
+        var queued = dispatch ? Pending(id)["items"]!.AsArray().FirstOrDefault()?.AsObject() : null;
+        var selectionInput = queued ?? input;
+        var recipient = selectionInput.Str("model", isNew ? project?.Str("defaultModel") ?? "" : Get("session", id).Str("model"));
+        if (!isNew && Get("session", id).Str("apiMode") == "direct")
+        {
+            ValidateTurn(Get("session", id), selectionInput);
+        }
+        var context = await ContextFor(workspace.Id, selectionInput, engine, recipient);
         var accepted = db.Atomic(() =>
         {
             if (db.Find(owner, "receipt", request) is { } receipt)
@@ -203,7 +220,7 @@ internal sealed partial class Agent
                 ["status"] = "idle", ["mode"] = "plan",
                 ["model"] = engine == project?.Str("defaultEngine") ? project?["defaultModel"]?.DeepClone() : null,
                 ["apiMode"] = engine == "custom" ? input.Need("apiMode") : null,
-                ["effort"] = engine == "custom" ? null : project?["defaultEffort"]?.DeepClone(),
+                ["effort"] = engine == "codex" ? project?["defaultEffort"]?.DeepClone() : null,
                 ["latestSequence"] = 0, ["lastSequence"] = 0, ["externalSessionId"] = null, ["pendingApproval"] = null,
                 ["organizationRevision"] = 0, ["organizationEdits"] = Strings("title", "favorite", "archived")
             } : Get("session", id);
@@ -214,17 +231,17 @@ internal sealed partial class Agent
                 var items = queue["items"]!.AsArray();
                 Check(!queue.Flag("paused") && input.Num("queueRevision") == queue.Num("revision") && items.Count > 0 &&
                     items[0]!.Str("clientRequestId") == input.Need("clientRequestId"));
+                Check(JsonNode.DeepEquals(items[0], queued));
                 input = items[0]!.AsObject();
                 items.RemoveAt(0);
                 queue["revision"] = queue.Num("revision") + 1;
                 db.Save(owner, "queue", id, queue);
             }
-            if (input["browserPreview"] is not null || (input["mcpTool"] is not null && selectedTool is null) || input["knowledge"] is not null ||
-                input["quotes"] is JsonArray { Count: > 0 } || input["references"] is JsonArray { Count: > 0 } ||
-                input["attachments"] is JsonArray { Count: > 0 })
+            if (input["browserPreview"] is not null || (input["mcpTool"] is not null && selectedTool is null) || input["knowledge"] is not null)
             {
                 throw new NotSupportedException();
             }
+            Check(!session.Flag("archived"));
             ValidateTurn(session, input);
             if (engine == "custom")
             {
@@ -233,6 +250,10 @@ internal sealed partial class Agent
             }
             else
             {
+                if (engine == "agy" && !input.ContainsKey("effort"))
+                {
+                    session["effort"] = null;
+                }
                 foreach (var key in new[] { "model", "mode", "effort" })
                 {
                     if (input.ContainsKey(key))
@@ -246,6 +267,11 @@ internal sealed partial class Agent
             if (session.Str("apiMode") != "direct")
             {
                 prompt = prompt.Trim();
+            }
+            if (context.Text.Length != 0 && (prompt.Length == 0 || prompt == "/compact" || prompt.Length + context.Text.Length > ContextChars ||
+                session.Str("model") != recipient))
+            {
+                throw new ArgumentException();
             }
             if (isNew && prompt.Length == 0)
             {
@@ -261,7 +287,9 @@ internal sealed partial class Agent
             launch = true;
             session["turnKey"] = (session.Num("latestSequence") + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
             session["approvals"] = new JsonArray();
-            var payload = new JsonObject { ["turnId"] = session.Str("turnKey"), ["mcpTool"] = selectedTool };
+            var payload = context.Sources;
+            payload["turnId"] = session.Str("turnKey");
+            payload["mcpTool"] = selectedTool;
             if (session.Str("apiMode") == "assistant")
             {
                 payload["policyVersion"] = PolicyVersion;
@@ -275,20 +303,18 @@ internal sealed partial class Agent
         });
         if (launch)
         {
+            prompt += context.Text;
             var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(30));
             Running[id] = cancellation;
             if (engine == "custom")
             {
-                PrepareModel(new(accepted, workspace, prompt, input.Flag("workspaceTools"), cancellation));
+                PrepareModel(new(accepted, workspace, prompt, input.Flag("workspaceTools"), cancellation, context.Images));
                 return accepted;
             }
 
             HarborSdkAiCliTurnStream cliStream;
-            var controlId = engine == "codex" ? NewId : null;
-            if (controlId is not null)
-            {
-                Controls[(owner, id)] = controlId;
-            }
+            var controlId = NewId;
+            Controls[(owner, id)] = controlId;
             var turnRequest = new HarborSdkAiCliTurnRequest(
                 Engine: accepted.Need("engine"),
                 Prompt: (selectedTool is null ? "" : $"Use the configured MCP tool {selectedTool} for this request.\n") +
@@ -299,7 +325,7 @@ internal sealed partial class Agent
                 ExternalSessionId: accepted.Str("externalSessionId") is { Length: > 0 } ext ? ext : null,
                 ExecutionMode: "workspace",
                 WorkspaceId: workspace.Id,
-                Scene: "harbor-agent", ControlId: controlId);
+                Scene: "harbor-agent", ControlId: controlId, Images: context.Images.Count == 0 ? null : context.Images);
             try
             {
                 cliStream = await sdk.OpenAiCliTurnStreamAsync(turnRequest, cancellation.Token);
@@ -344,7 +370,7 @@ internal sealed partial class Agent
                     timeout.CancelAfter(TimeSpan.FromSeconds(3));
                     try
                     {
-                        await sdk.ControlCodexAsync(new(session.Need("workspaceId"), "interrupt", control), timeout.Token);
+                        await sdk.ControlCodexAsync(new(session.Need("workspaceId"), "interrupt", control, Engine: session.Need("engine")), timeout.Token);
                         lock (source)
                         {
                             if (Running.TryGetValue(id, out var active) && active == source)

@@ -173,6 +173,7 @@ public sealed record HarborSdkPreviewTicketResponse(
 /// <param name="IsDefault">是否为系统默认模型</param>
 /// <param name="InputPricePer1M">每百万输入 Token 单价</param>
 /// <param name="OutputPricePer1M">每百万输出 Token 单价</param>
+/// <param name="InputModalities">模型在系统中显式声明的输入类型</param>
 public sealed record HarborSdkAiModelInfo(
     string LogicalName,
     string UpstreamModel,
@@ -180,7 +181,8 @@ public sealed record HarborSdkAiModelInfo(
     string Protocol,
     bool IsDefault,
     string InputPricePer1M,
-    string OutputPricePer1M);
+    string OutputPricePer1M,
+    IReadOnlyList<string>? InputModalities = null);
 
 /// <summary>
 /// 描述系统 AI 逻辑模型列表响应
@@ -284,6 +286,7 @@ public sealed record HarborSdkAiCliQuotaWindow(
 /// <param name="CapturedAt">采样时间</param>
 /// <param name="FromCache">是否命中缓存</param>
 /// <param name="Warnings">警告信息列表</param>
+/// <param name="SessionOperations">已协商的原生会话操作</param>
 public sealed record HarborSdkAiCliCatalogResponse(
     string Engine,
     string Protocol,
@@ -295,7 +298,7 @@ public sealed record HarborSdkAiCliCatalogResponse(
     IReadOnlyList<HarborSdkAiCliQuotaWindow> Quotas,
     string CapturedAt,
     bool FromCache,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings, IReadOnlyList<string>? SessionOperations = null);
 
 /// <summary>
 /// 描述经本机 CLI 执行无状态只读纯文本生成的请求
@@ -340,6 +343,7 @@ public sealed record HarborSdkAiCliCompleteResponse(
 /// <param name="McpSignedTicket">洁净室模式下可选挂载的单轮受限 MCP 签名票据</param>
 /// <param name="McpServerName">洁净室模式下可选注册的受控 MCP 服务名</param>
 /// <param name="ControlId">前台工作区 Codex 单轮随机标识, 缺省关闭交互</param>
+/// <param name="Images">用户选择的内联图片</param>
 public sealed record HarborSdkAiCliTurnRequest(
     string Engine,
     string Prompt,
@@ -354,7 +358,8 @@ public sealed record HarborSdkAiCliTurnRequest(
     string? SystemInstructions = null,
     string? McpSignedTicket = null,
     string? McpServerName = null,
-    string? ControlId = null);
+    string? ControlId = null,
+    IReadOnlyList<HarborSdkAiImage>? Images = null);
 
 /// <summary>
 /// 限定工作区中的交互操作, 不允许调用方指定任意 RPC 方法或路径
@@ -368,10 +373,11 @@ public sealed record HarborSdkAiCliTurnRequest(
 /// <param name="ThreadId">原生线程编号</param>
 /// <param name="Revision">原生历史预览版本</param>
 /// <param name="ThroughTurnId">分叉保留的最后一个轮次编号</param>
+/// <param name="Engine">原生控制所属的引擎</param>
 public sealed record HarborSdkCodexRequest(
     string WorkspaceId, string Action, string? ControlId = null, string? RequestId = null,
     string? Text = null, string[][]? Answers = null, string? ThreadId = null,
-    string? Revision = null, string? ThroughTurnId = null);
+    string? Revision = null, string? ThroughTurnId = null, string Engine = "codex");
 
 /// <summary>
 /// 返回已过滤的交互确认, 历史预览或工具目录

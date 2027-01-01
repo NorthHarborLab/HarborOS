@@ -541,6 +541,12 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
             return Error(context, 404, "not_found");
         }
 
+        if (input.Messages is { } messages && messages.Any(message => message.Images is { Count: > 0 }) &&
+            (!ModelInputs(route.Metadata).Contains("image") || messages.Any(m => m.Images is { Count: > 0 } && m.Role != "user") ||
+             !HarborSdkAiImage.Valid(messages.SelectMany(m => m.Images ?? []).ToArray())))
+        {
+            return Error(context, 400, "invalid_image_input");
+        }
         var accountId = supervisor.ResolveAttributionAccountId(identity.AppId, context.Request.Headers);
         var mock = route.Protocol == "mock" || route.Url.StartsWith("mock://", StringComparison.OrdinalIgnoreCase);
         var task = supervisor.BillingTask(identity.AppId, context.Request.Headers);
@@ -639,6 +645,7 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
                 await SendChunk(context, new(result.Reply), ct);
             }
             await SendChunk(context, new(Done: true, ToolCalls: calls,
+                PromptTokens: result?.PromptTokens, CompletionTokens: result?.CompletionTokens,
                 FinishReason: result == null ? "error" : reason ?? (calls?.Count > 0 ? "tool_calls" : "stop")), ct);
             return Results.Empty;
         }

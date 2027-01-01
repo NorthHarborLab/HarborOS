@@ -128,7 +128,8 @@ async function save(value?: Entry) {
   }
 }
 async function apply() {
-  if (!state.value || !plan.value || busy.value || !editable.value) return;
+  if (!state.value || !plan.value?.reviewId || plan.value.blocked || busy.value || !editable.value)
+    return;
   const id = ++generation;
   busy.value = true;
   const { reviewId } = plan.value;

@@ -103,8 +103,8 @@ internal static class AiCliParsers
             }
         }
 
-        var finalEfforts = efforts.Count > 0 ? efforts.ToArray() : new[] { "low", "medium", "high" };
-        var finalDefaultEffort = !string.IsNullOrWhiteSpace(defaultEffort) ? defaultEffort : "medium";
+        var finalEfforts = efforts.ToArray();
+        var finalDefaultEffort = defaultEffort;
 
         foreach (var opt in session.GetItems("configOptions"))
         {
@@ -176,7 +176,7 @@ internal static class AiCliParsers
 
         if (modes.Count == 0)
         {
-            modes.AddRange(["plan", "accept-edits", "auto", "default"]);
+            modes.Add("plan");
         }
 
         return (models.ToArray(), modes.ToArray());

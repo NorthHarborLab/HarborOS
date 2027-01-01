@@ -7,7 +7,7 @@
 | 通道 | 执行和会话 | 本机管理 |
 |---|---|---|
 | Codex | App Server，模型和额度、技能、历史、归档、分叉、续接、追加消息、中断、审批及工具目录 | `~/.codex/skills` 和 `~/.codex/config.toml`，HTTP 可引用令牌环境变量 |
-| agy | 工作区 stream-json 与会话续接，洁净室和发现使用 ACP，支持命令、模式、模型与用量 | `~/.gemini/config/skills` 和 `~/.gemini/config/mcp_config.json` |
+| agy | 工作区、洁净室与发现统一使用 ACP，支持按能力续接、历史、分叉、审批、取消、命令、模式、模型与用量 | `~/.gemini/config/skills` 和 `~/.gemini/config/mcp_config.json` |
 | 原生 API | 内核已配置的 OpenAI 兼容模型，支持流式响应和工具调用 | 只使用本次请求显式提供的消息和工具，不加载 CLI 配置、技能或 MCP，不追加默认提示词 |
 
 `engines` 列出静态支持范围。具体模型、权限和可用性仍依赖本机安装与登录。结构化分类是独立的显式操作。兼容 API 的其他厂商可以走已有供应商及模型路由，需分别验证实际字段、用量和限额。未实现 Cursor 和 DeepSeek 专属 CLI。引擎入口在 [Engines.cs](server/Engines.cs)，配置格式在 [McpFormats.cs](management/McpFormats.cs)。新实现按操作注册处理函数。新增受特权约束的执行器须单独核验宿主身份和启动策略。
@@ -19,7 +19,7 @@
 从仓库根目录复制[示例目录](examples/)到自己的私有配置目录。示例使用保留的无效域名，实际应用前必须替换为自己信任的地址，或将 `mcp` 设为空数组。保留这份配置作为后续更新的一处来源。工具不在后台轮询文件。
 
 ```bash
-runtime=/var/lib/harbor-os/private-apps/ai-runtime/1.2.0/linux-x64/harbor-ai-runtime
+runtime=/var/lib/harbor-os/private-apps/ai-runtime/1.3.0/linux-x64/harbor-ai-runtime
 "$runtime" engines | jq
 "$runtime" list | jq
 config="$(mktemp -d "$HOME/harbor-ai.XXXXXXXX")"

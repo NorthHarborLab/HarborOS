@@ -15,16 +15,21 @@ import { computed, ref, watch, nextTick } from "vue";
 import { RefreshCw, Send, Square, X } from "lucide-vue-next";
 import type { DesktopDevSession, DesktopDevEngineKind } from "@harbor/desktop-sdk";
 import type { SideChatState } from "../useSideChat";
-import { quoteSize, type QuoteApi, type DraftQuote } from "../helpers/messageQuotes";
+import ComposerSuggestions from "./ComposerSuggestions.vue";
+import { sourceLabel, eventSources, type SourceApi } from "../helpers/composerSources";
+import { eventQuotes, quoteSize, type QuoteApi, type DraftQuote } from "../helpers/messageQuotes";
 import { formatSessionStatusMeta } from "../definitions/constants";
 import AgentMarkdown from "./AgentMarkdown.vue";
 import MessageQuoteModal from "./MessageQuoteModal.vue";
 
+const input = ref<HTMLTextAreaElement>();
+const suggestions = ref<InstanceType<typeof ComposerSuggestions>>();
 const picker = ref<InstanceType<typeof AttachmentPicker>>();
 const props = defineProps<{
   state: SideChatState;
   workspaceId: string;
-  api: QuoteApi & AttachmentApi;
+  api: QuoteApi & AttachmentApi & SourceApi;
+  canReference?: boolean;
   sessions: DesktopDevSession[];
   mainId: string | null;
   mainEngine: DesktopDevEngineKind;
@@ -48,6 +53,8 @@ const {
   prompt,
   attachments,
   attachmentIssue,
+  sources,
+  sourceSize: sideSourceSize,
   quotes,
   loading,
   busy,
@@ -112,6 +119,7 @@ function select(event: Event) {
   props.state.select((event.target as HTMLSelectElement).value || null, params.value.engine);
 }
 function submit(event: KeyboardEvent) {
+  if (suggestions.value?.keydown(event)) return;
   if (event.ctrlKey || event.metaKey) handleEnter(event, () => void props.state.send());
 }
 </script>
@@ -232,7 +240,14 @@ function submit(event: KeyboardEvent) {
         />
         <div v-else class="dw-side-user">
           {{ item.content }}
-          <div v-for="label in eventAttachments(item.payload?.attachments)" :key="label">
+          <div
+            v-for="label in [
+              ...eventAttachments(item.payload?.attachments),
+              ...eventQuotes(item.payload?.quotes),
+              ...eventSources(item.payload?.references),
+            ]"
+            :key="label"
+          >
             {{ label }}
           </div>
         </div>
@@ -254,7 +269,7 @@ function submit(event: KeyboardEvent) {
         :destination="params.engine"
         :model="discovery.selected.value?.id"
         :inputs="discovery.selected.value?.inputs"
-        :characters="quoteSize(quotes)"
+        :characters="quoteSize(quotes) + sideSourceSize"
         @change="attachments = $event"
       />
       <button
@@ -290,14 +305,53 @@ function submit(event: KeyboardEvent) {
         ><X :size="14" />
       </button>
     </div>
+    <div v-if="sources.length" class="dw-source-chips">
+      <button
+        v-for="(source, index) in sources"
+        :key="source.reference.revision"
+        class="button"
+        type="button"
+        :disabled="busy"
+        :aria-label="'移除 ' + sourceLabel(source.reference)"
+        @click="sources = sources.filter((_, i) => i !== index)"
+      >
+        <span class="dw-truncate dw-mono">{{ sourceLabel(source.reference) }}</span
+        ><X :size="14" />
+      </button>
+    </div>
+    <ComposerSuggestions
+      v-if="canReference && params.apiMode !== 'direct'"
+      ref="suggestions"
+      :key="workspaceId + '/' + id"
+      :workspace-id="workspaceId"
+      :existing="sources"
+      :quote-size="quoteSize(quotes) + attachmentSize(attachments)"
+      :api="api"
+      :input="input"
+      :locked="busy || loading"
+      :compact="false"
+      :draft="prompt"
+      @edit="prompt = $event"
+      @add="sources = [...sources, $event]"
+    />
     <textarea
+      ref="input"
       v-model="prompt"
+      @input="suggestions?.track()"
+      @click="suggestions?.track()"
+      @blur="suggestions?.blur()"
+      @keyup.left="suggestions?.track()"
+      @keyup.right="suggestions?.track()"
       class="dw-prompt-textarea"
       rows="3"
       maxlength="64000"
       aria-label="侧聊指令"
       :disabled="busy || loading"
-      placeholder="独立提问，Ctrl+Enter 发送"
+      :placeholder="
+        canReference && params.apiMode !== 'direct'
+          ? '输入 @ 引用文件，Ctrl+Enter 发送'
+          : '独立提问，Ctrl+Enter 发送'
+      "
       @keydown="submit"
     />
     <button v-if="running" type="button" class="button" :disabled="busy" @click="state.interrupt">
@@ -314,7 +368,7 @@ function submit(event: KeyboardEvent) {
       :preferred="(picking === 'main' ? id : mainId) ?? undefined"
       :destination="picking === 'main' ? mainEngine : params.engine"
       :existing="picking === 'main' ? mainQuotes : quotes"
-      :source-size="picking === 'main' ? sourceSize : attachmentSize(attachments)"
+      :source-size="picking === 'main' ? sourceSize : attachmentSize(attachments) + sideSourceSize"
       @confirm="add"
       @cancel="picking = undefined"
     />

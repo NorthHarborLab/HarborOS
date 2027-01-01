@@ -47,7 +47,16 @@ public sealed partial class AiCliStreamTurnTests
             Assert.Equal("bound-model", body.GetProperty("model").GetString());
             Assert.Equal(400, body.GetProperty("max_completion_tokens").GetInt32());
             Assert.Equal("system", body.GetProperty("messages")[0].GetProperty("role").GetString());
-            Assert.Equal("hello", body.GetProperty("messages")[1].GetProperty("content").GetString());
+            var content = body.GetProperty("messages")[1].GetProperty("content");
+            if (content.ValueKind == JsonValueKind.Array)
+            {
+                Assert.Equal("hello", content[0].GetProperty("text").GetString());
+                Assert.Equal("data:image/png;base64,iVBORw0KGgo=", content[1].GetProperty("image_url").GetProperty("url").GetString());
+            }
+            else
+            {
+                Assert.Equal("hello", content.GetString());
+            }
             Assert.Equal("search", body.GetProperty("tools")[0].GetProperty("function").GetProperty("name").GetString());
             var stream = body.GetProperty("stream").GetBoolean();
             return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
@@ -89,6 +98,16 @@ public sealed partial class AiCliStreamTurnTests
         Assert.Equal("plain", reply.Reply);
         Assert.Equal(11, reply.PromptTokens);
         Assert.Equal(3, reply.CompletionTokens);
+        var visual = input with
+        {
+            Prompt = "", Messages = [new("user", "hello", Images: [new("image/png", "iVBORw0KGgo=")])]
+        };
+        var missing = await Assert.ThrowsAsync<HarborSdkException>(() => sdk.ChatCompletionAsync(visual));
+        Assert.Equal(400, missing.StatusCode);
+        await db.ExecuteWriteAsync("""
+            UPDATE ai_models SET metadata_json=json_set(metadata_json,'$.capabilities','Text, Vision, ToolCalls') WHERE id=9002;
+            """);
+        Assert.Equal("plain", (await sdk.ChatCompletionAsync(visual)).Reply);
         var chunks = new List<HarborSdkAiStreamChunk>();
         await foreach (var chunk in sdk.StreamChatCompletionAsync(input))
         {
@@ -97,6 +116,8 @@ public sealed partial class AiCliStreamTurnTests
         Assert.Equal(["a", "b"], chunks.Where(c => !c.Done).Select(c => c.Delta));
         var last = Assert.Single(chunks, c => c.Done);
         Assert.Equal("tool_calls", last.FinishReason);
+        Assert.Equal(13, last.PromptTokens);
+        Assert.Equal(7, last.CompletionTokens);
         Assert.Equal(new HarborSdkAiToolCall("id1", "search", "{}"), Assert.Single(last.ToolCalls!));
         var vectors = await sdk.CreateEmbeddingsAsync(new(["first", "second"], "runtime-model"));
         Assert.Equal(12, vectors.PromptTokens);

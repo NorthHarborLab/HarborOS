@@ -36,6 +36,7 @@ internal sealed partial class Agent
     /// <param name="tools">本轮是否授权工作区工具</param>
     /// <param name="source">独立于浏览器请求的取消源</param>
     /// <param name="cliStream">CLI 引擎在请求上下文内预先建立的内核流式会话句柄</param>
+    /// <param name="images">本轮用户确认的图片</param>
     /// <returns>轮次结束任务</returns>
     private async Task ExecuteTurn(
         JsonObject session,
@@ -43,7 +44,7 @@ internal sealed partial class Agent
         string prompt,
         bool tools,
         CancellationTokenSource source,
-        HarborSdkAiCliTurnStream? cliStream = null)
+        HarborSdkAiCliTurnStream? cliStream = null, List<HarborSdkAiImage>? images = null)
     {
         var id = session.Need("id");
         var engine = session.Need("engine");
@@ -64,11 +65,11 @@ internal sealed partial class Agent
             {
                 if (session.Need("apiMode") == "direct")
                 {
-                    await Direct(session.Need("model"), prompt, Emit, source.Token);
+                    await Direct(session, prompt, Emit, source.Token);
                 }
                 else
                 {
-                    await Chat(session, CodingMessages(session, prompt), tools, Emit, source.Token);
+                    await Chat(session, CodingMessages(session, prompt, images), tools, Emit, source.Token);
                 }
             }
             else
@@ -95,7 +96,14 @@ internal sealed partial class Agent
         {
             if (cliStream is not null)
             {
-                await cliStream.DisposeAsync();
+                try
+                {
+                    await cliStream.DisposeAsync();
+                }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine($"CLI stream cleanup failed: {ex.GetType().Name}");
+                }
             }
 
             Controls.TryRemove((owner, id), out _);
@@ -155,7 +163,7 @@ internal sealed partial class Agent
                 Messages: messages, Tools: tools ? definitions : null);
             var answer = new StringBuilder();
             var calls = new List<HarborSdkAiToolCall>();
-            await foreach (var chunk in sdk.StreamChatCompletionAsync(request, token))
+            await foreach (var chunk in ModelStream(session, request, token))
             {
                 if (!string.IsNullOrEmpty(chunk.Delta))
                 {
@@ -174,48 +182,58 @@ internal sealed partial class Agent
             messages.Add(new("assistant", answer.ToString(), ToolCalls: calls));
             foreach (var call in calls)
             {
-                var args = Decode(call.ArgumentsJson);
-                var path = args.Str("path");
-                if (path.Length > 0 || call.Name != "list_files")
-                {
-                    Relative(path);
-                }
+                ToolState(session, call, "running", call.Name);
+                string path;
                 string output;
-                switch (call.Name)
+                try
                 {
-                    case "list_files" when tools:
-                        var tree = await sdk.GetSharedWorkspaceTreeAsync(workspace, path, false, token);
-                        output = string.Join("\n", tree.Items.Select(f => f.RelativePath + (f.IsDirectory ? "/" : "")));
-                        break;
-                    case "read_file" when tools:
-                        var read = await sdk.ReadSharedWorkspaceFileAsync(workspace, path, token);
-                        Check(!read.IsBinary);
-                        versions[path] = read.Etag;
-                        output = read.Content;
-                        break;
-                    case "write_file" when edit:
-                        if (!versions.ContainsKey(path))
-                        {
-                            try
+                    var args = Decode(call.ArgumentsJson);
+                    path = args.Str("path");
+                    if (path.Length > 0 || call.Name != "list_files")
+                    {
+                        Relative(path);
+                    }
+                    switch (call.Name)
+                    {
+                        case "list_files" when tools:
+                            var tree = await sdk.GetSharedWorkspaceTreeAsync(workspace, path, false, token);
+                            output = string.Join("\n", tree.Items.Select(f => f.RelativePath + (f.IsDirectory ? "/" : "")));
+                            break;
+                        case "read_file" when tools:
+                            var read = await sdk.ReadSharedWorkspaceFileAsync(workspace, path, token);
+                            Check(!read.IsBinary);
+                            versions[path] = read.Etag;
+                            output = read.Content;
+                            break;
+                        case "write_file" when edit:
+                            if (!versions.ContainsKey(path))
                             {
-                                await sdk.ReadSharedWorkspaceFileAsync(workspace, path, token);
-                                output = "Read the existing file before editing";
-                                break;
+                                try
+                                {
+                                    await sdk.ReadSharedWorkspaceFileAsync(workspace, path, token);
+                                    output = "Read the existing file before editing";
+                                    break;
+                                }
+                                catch (HarborSdkException ex) when (ex.StatusCode == 404)
+                                {
+                                    // 新文件没有旧版本
+                                }
                             }
-                            catch (HarborSdkException ex) when (ex.StatusCode == 404)
-                            {
-                                // 新文件没有旧版本
-                            }
-                        }
-                        var saved = await Write(workspace, path, args["content"]?.GetValue<string>() ?? throw new ArgumentException(), versions.GetValueOrDefault(path), token, createOnly: !versions.ContainsKey(path));
-                        versions[path] = saved.Etag;
-                        output = "Saved " + saved.RelativePath;
-                        await Report(t => sdk.WriteAuditAsync(new("agent", "write_file", workspace + "/" + path), t));
-                        break;
-                    default:
-                        throw new UnauthorizedAccessException("Tool not authorized");
+                            var saved = await Write(workspace, path, args["content"]?.GetValue<string>() ?? throw new ArgumentException(), versions.GetValueOrDefault(path), token, createOnly: !versions.ContainsKey(path));
+                            versions[path] = saved.Etag;
+                            output = "Saved " + saved.RelativePath;
+                            await Report(t => sdk.WriteAuditAsync(new("agent", "write_file", workspace + "/" + path), t));
+                            break;
+                        default:
+                            throw new UnauthorizedAccessException("Tool not authorized");
+                    }
                 }
-                emit("tool", path, call.Name);
+                catch (Exception)
+                {
+                    ToolState(session, call, token.IsCancellationRequested ? "interrupted" : "failed", call.Name);
+                    throw;
+                }
+                ToolState(session, call, "completed", path);
                 messages.Add(new("tool", output, call.Id));
             }
         }

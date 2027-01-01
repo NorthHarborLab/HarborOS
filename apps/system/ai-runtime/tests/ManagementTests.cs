@@ -252,8 +252,45 @@ public sealed class ManagementTests : IDisposable
         Assert.Null(RuntimeSession.Resolve("api").Definition.Mcp);
         Assert.Null(RuntimeSession.Resolve("api").Definition.Skills);
         Assert.True(RuntimeSession.Resolve("codex").Handlers.ContainsKey("control"));
-        Assert.False(RuntimeSession.Resolve("agy").Handlers.ContainsKey("control"));
+        Assert.True(RuntimeSession.Resolve("agy").Handlers.ContainsKey("control"));
         Assert.Throws<ArgumentException>(() => RuntimeSession.Resolve("deepseek-cli"));
         Assert.Equal(3, RuntimeSession.Capabilities().Count);
+    }
+
+    /// <summary>
+    /// 拒绝未知输入与长期权限, 工具事件只暴露可展示字段
+    /// </summary>
+    [Fact]
+    public void AcpLimitsGrantsAndMetadata()
+    {
+        using var document = System.Text.Json.JsonDocument.Parse("""
+            {"options":[{"kind":"allow_always","optionId":"permanent"}],
+             "sessionUpdate":"tool_call_update","rawInput":{"password":"secret"},"status":"completed"}
+            """);
+        var frame = document.RootElement;
+        Assert.Equal(["text"], RuntimeSession.AcpInputs(frame));
+        Assert.Empty(RuntimeSession.AcpOperations(frame));
+        Assert.Null(RuntimeSession.LiveTurn.OnceOption(frame, "allow_once"));
+        var size = 1024;
+        var activity = RuntimeSession.AcpEvent(frame, ref size);
+        Assert.DoesNotContain("secret", activity!.Content);
+        Assert.Contains("completed", activity.Content);
+        size = 0;
+        Assert.Null(RuntimeSession.AcpEvent(frame, ref size));
+    }
+
+    /// <summary>
+    /// 图片只能通过显式用户消息的结构化输入进入模型协议
+    /// </summary>
+    [Fact]
+    public void InlineImagesAreTyped()
+    {
+        var image = new HarborSdkAiImage("image/png", "iVBORw0KGgo=");
+        Assert.False(HarborSdkAiImage.Valid([image with { MimeType = "image/jpeg" }]));
+        Assert.False(HarborSdkAiImage.Valid([image with { Data = "https://example.invalid" }]));
+        var body = RuntimeSession.ChatMessages(new HarborSdkAiChatRequest(Messages: [new("user", "read", Images: [image])]));
+        Assert.Equal("data:image/png;base64,iVBORw0KGgo=", body["messages"]![0]!["content"]![1]!["image_url"]!["url"]!.ToString());
+        Assert.Throws<InvalidDataException>(() =>
+            RuntimeSession.ChatMessages(new HarborSdkAiChatRequest(Messages: [new("system", "read", Images: [image])])));
     }
 }

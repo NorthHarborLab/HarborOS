@@ -110,6 +110,27 @@ async function setup() {
   return { scope, api, workspace, main, allowed, visible, publish, state, customAllowed };
 }
 describe("侧聊与引用", () => {
+  it("侧聊只提交已确认的代码范围，成功后清空草稿", async () => {
+    const { state, api, scope } = await setup();
+    const reference = {
+      kind: "file" as const,
+      path: "src/main.ts",
+      startLine: 2,
+      endLine: 3,
+      revision: "A".repeat(64),
+    };
+    state.sources.value = [{ reference, size: 20 }];
+    state.prompt.value = "review";
+    await state.refresh();
+    expect(state.sourceSize.value).toBe(20);
+    await state.send();
+    expect(api.createSession).toHaveBeenCalledWith(
+      "ws",
+      expect.objectContaining({ references: [reference] }),
+    );
+    expect(state.sources.value).toEqual([]);
+    scope.stop();
+  });
   it("自定义 AI 须明确选择场景，忽略默认模型，不发送本机参数，撤权即停", async () => {
     const { state, scope, api, customAllowed } = await setup();
     const catalog = createCatalog("custom");

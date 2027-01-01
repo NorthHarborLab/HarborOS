@@ -66,7 +66,7 @@ public sealed partial class AiCliStreamTurnTests : IAsyncLifetime
         Directory.CreateDirectory(binDir);
 
         var fakeAgy = Path.Combine(binDir, "fake-agy.py");
-        await File.WriteAllTextAsync(fakeAgy, $$$$"""
+        await File.WriteAllTextAsync(fakeAgy, $$$$$$"""
             #!/usr/bin/env python3
             import json, os, sys, time
             args = sys.argv[1:]
@@ -82,70 +82,73 @@ public sealed partial class AiCliStreamTurnTests : IAsyncLifetime
                     print("Error: Eligibility check failed: Your current account is not eligible for Antigravity, "
                           "because it is not currently available in your location.", file=sys.stderr)
                 sys.exit(1)
-            if "acp" in args:
-                selected_model = "gemini-default"
-                for raw in sys.stdin:
-                    line = raw.strip()
-                    if not line:
+            assert "acp" in args and "--sandbox" in args
+            selected_model = "gemini-default"
+            sid = "agy-conv-42"
+            def send(data):
+                print(json.dumps({"jsonrpc":"2.0", **data}), flush=True)
+            def update(kind, **fields):
+                send({"method":"session/update","params":{"sessionId":sid,"update":{"sessionUpdate":kind, **fields}}})
+            def session():
+                return {"sessionId":sid, "configOptions":[
+                    {"id":"model","currentValue":selected_model,"options":[{"value":"gemini-default"},{"value":"gemini-4-neon-high"}]},
+                    {"id":"mode","currentValue":"default","options":[{"value":"plan"},{"value":"default"}]}]}
+            for raw in sys.stdin:
+                msg = json.loads(raw)
+                method, req_id, params = msg.get("method"), msg.get("id"), msg.get("params") or {}
+                if method == "initialize":
+                    result = {"protocolVersion":1,"agentCapabilities":{"loadSession":True,"promptCapabilities":{"image":True},
+                        "sessionCapabilities":{"list":{},"fork":{},"resume":{}}}}
+                elif method == "session/list":
+                    result = {"sessions":[{"sessionId":sid,"title":"ACP entry","cwd":os.getcwd()},
+                        {"sessionId":"foreign","cwd":"/other"}]}
+                elif method == "session/load":
+                    update("user_message_chunk", content={"text":"first"})
+                    update("agent_message_chunk", content={"text":"previous"})
+                    result = session()
+                elif method == "session/fork":
+                    result = {"sessionId":"acp-fork"}
+                elif method in ("session/new","session/resume"):
+                    result = session()
+                elif method == "session/set_config_option":
+                    if params["configId"] == "model":
+                        selected_model = params["value"]
+                    result = session()
+                elif method == "session/prompt":
+                    prompt = params["prompt"][0]["text"]
+                    assert params["sessionId"] == sid
+                    if prompt == "hang":
+                        with open({{{{{{JsonSerializer.Serialize(pidFile, HarborAppSdkJsonContext.Default.String)}}}}}}, "w", encoding="utf-8") as f:
+                            f.write(str(os.getpid()))
+                        update("agent_message_chunk", content={"text":"holding"})
+                        time.sleep(30)
+                    if prompt == "cancel":
+                        update("agent_message_chunk", content={"text":"waiting"})
+                        notice = json.loads(next(sys.stdin))
+                        assert notice["method"] == "session/cancel" and "id" not in notice
+                        assert notice["params"] == {"sessionId":sid}
+                        send({"id":req_id,"result":{"stopReason":"cancelled"}})
                         continue
-                    msg = json.loads(line)
-                    method = msg.get("method", "")
-                    req_id = msg.get("id")
-                    params = msg.get("params") or {}
-                    if method == "initialize":
-                        print(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"protocolVersion": 1}}), flush=True)
-                    elif method == "session/new":
-                        print(json.dumps({
-                            "jsonrpc": "2.0",
-                            "id": req_id,
-                            "result": {
-                                "sessionId": "acp-sess-1",
-                                "configOptions": [
-                                    {"id": "model", "currentValue": selected_model, "options": [{"value": "gemini-default"}, {"value": "gemini-4-neon-high"}]},
-                                    {"id": "mode", "currentValue": "default", "options": [{"value": "plan"}, {"value": "default"}]}
-                                ]
-                            }
-                        }), flush=True)
-                    elif method == "session/set_config_option":
-                        if params.get("configId") == "model":
-                            selected_model = params.get("value") or selected_model
-                        print(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"sessionId": "acp-sess-1", "configOptions": []}}), flush=True)
-                    elif method == "session/prompt":
-                        p_text = (params.get("prompt") or [{}])[0].get("text", "")
-                        print(json.dumps({
-                            "jsonrpc": "2.0",
-                            "method": "session/update",
-                            "params": {
-                                "update": {
-                                    "sessionUpdate": "agent_message_chunk",
-                                    "content": {"text": "  draft-agy:" + selected_model + ":" + p_text + "  "}
-                                }
-                            }
-                        }), flush=True)
-                        print(json.dumps({
-                            "jsonrpc": "2.0",
-                            "id": req_id,
-                            "result": {"usage": {"input_tokens": 19, "output_tokens": 7}}
-                        }), flush=True)
-                sys.exit(0)
-            prompt = ""
-            conv = ""
-            for i, a in enumerate(args):
-                if a == "-p" and i + 1 < len(args):
-                    prompt = args[i + 1]
-                elif a == "--conversation" and i + 1 < len(args):
-                    conv = args[i + 1]
-            if prompt == "hang":
-                with open({{{{JsonSerializer.Serialize(pidFile, HarborAppSdkJsonContext.Default.String)}}}}, "w", encoding="utf-8") as f:
-                    f.write(str(os.getpid()))
-                print(json.dumps({"event": "assistant", "delta": "holding"}), flush=True)
-                time.sleep(30)
-                sys.exit(0)
-            out_conv = conv or "agy-conv-42"
-            print(json.dumps({"event": "step_update", "step_update": {"conversation_id": out_conv, "step_type": "thinking", "delta": "think-agy"}}), flush=True)
-            print(json.dumps({"event": "step_update", "step_update": {"conversation_id": out_conv, "step_type": "agent_response", "delta": "reply-agy:" + prompt}}), flush=True)
-            print(json.dumps({"event": "tool_use", "tool_name": "read_file", "summary": "README.md"}), flush=True)
-            print(json.dumps({"event": "result", "result": {"conversation_id": out_conv, "status": "SUCCESS", "usage": {"input_tokens": 11, "output_tokens": 17}}}), flush=True)
+                    if prompt == "image":
+                        assert params["prompt"][1] == {"type":"image","mimeType":"image/png","data":"iVBORw0KGgo="}
+                    if prompt in ("permission", "decline"):
+                        send({"method":"session/request_permission","id":"permit","params":{"sessionId":sid,
+                            "toolCall":{"toolCallId":"one","title":"touch README.md","kind":"edit"},
+                            "options":[{"optionId":"always","kind":"allow_always"},{"optionId":"once","kind":"allow_once"},
+                                       {"optionId":"no","kind":"reject_once"}]}})
+                        decision = json.loads(next(sys.stdin))
+                        expected = "once" if prompt == "permission" else "no"
+                        assert decision["id"] == "permit"
+                        assert decision["result"]["outcome"] == {"outcome":"selected","optionId":expected}
+                    update("agent_thought_chunk", content={"text":"think-agy"})
+                    update("tool_call", toolCallId="read", title="read_file", status="in_progress")
+                    update("tool_call_update", toolCallId="read", title="read_file", status="completed")
+                    draft = prompt == "fix-diff"
+                    update("agent_message_chunk", content={"text": "  draft-agy:"+selected_model+":"+prompt+"  " if draft else "reply-agy:"+prompt})
+                    result = {"stopReason":"end_turn", "usage":{"input_tokens":19 if draft else 11,"output_tokens":7 if draft else 17}}
+                else:
+                    raise ValueError(method)
+                send({"id":req_id,"result":result})
             """);
 
         var fakeCodex = Path.Combine(binDir, "fake-codex.py");
@@ -304,6 +307,8 @@ public sealed partial class AiCliStreamTurnTests : IAsyncLifetime
 
             var agyCatalog = await aiCli.DiscoverEngineAsync(301, currentUid, false, "agy", workspaceDir, true, default);
             Assert.Contains(agyCatalog.Models, model => model.Id == "gemini-default");
+            Assert.Contains("image", agyCatalog.Models[0].InputModalities);
+            Assert.Contains("resume", agyCatalog.SessionOperations!);
             var codexCatalog = await aiCli.DiscoverEngineAsync(301, currentUid, false, "codex", workspaceDir, true, default);
             Assert.Equal("test-model", Assert.Single(codexCatalog.Models).Id);
             Assert.Equal("test-skill", Assert.Single(codexCatalog.Commands).Name);
@@ -450,7 +455,7 @@ public sealed partial class AiCliStreamTurnTests : IAsyncLifetime
                         Assert.Contains(agyEvents, e => e.Kind == "session" && e.ExternalSessionId == "agy-conv-42");
                         Assert.Contains(agyEvents, e => e.Kind == "thinking" && e.Content == "think-agy");
                         Assert.Contains(agyEvents, e => e.Kind == "assistant" && e.Content == "reply-agy:hello-world");
-                        Assert.Contains(agyEvents, e => e.Kind == "tool" && e.ToolName == "read_file");
+                        Assert.Contains(agyEvents, e => e.Kind == "activity" && e.ToolName == "read_file" && e.Content!.Contains("completed"));
                         var agyDone = Assert.Single(agyEvents, e => e.Kind == "done");
                         Assert.Equal(11, agyDone.PromptTokens);
                         Assert.Equal(17, agyDone.CompletionTokens);
@@ -632,6 +637,58 @@ public sealed partial class AiCliStreamTurnTests : IAsyncLifetime
                                 Assert.True(done);
                                 Assert.Equal(editable, approved);
                             }
+                            var listing = await sdkClient.ControlCodexAsync(new("ws-alice", "list", Engine: "agy"));
+                            Assert.Single(listing.Data["items"]!.AsArray());
+                            var read = new HarborSdkCodexRequest("ws-alice", "read", ThreadId: "agy-conv-42", Engine: "agy");
+                            var history = await sdkClient.ControlCodexAsync(read);
+                            Assert.Equal(2, history.Data["messages"]!.AsArray().Count);
+                            var cloned = await sdkClient.ControlCodexAsync(read with { Action = "fork", Revision = history.Data["revision"]!.ToString() });
+                            Assert.Equal("acp-fork", cloned.Data["entry"]!["externalId"]!.ToString());
+                            var deniedHistory = await Assert.ThrowsAsync<HarborSdkException>(() =>
+                                sdkClient.ControlCodexAsync(read with { ThreadId = "foreign" }));
+                            Assert.Equal(403, deniedHistory.StatusCode);
+                            foreach (var prompt in new[] { "permission", "decline" })
+                            {
+                                var acpKey = Guid.NewGuid().ToString("N");
+                                var decisions = 0;
+                                await foreach (var evt in sdkClient.StreamAiCliTurnAsync(
+                                    new("agy", prompt, Mode: "default", WorkspaceId: "ws-alice", ExternalSessionId: "agy-conv-42", ControlId: acpKey), reviewTimeout.Token))
+                                {
+                                    if (evt.Kind == "approval")
+                                    {
+                                        using var details = JsonDocument.Parse(evt.Content!);
+                                        var approval = new HarborSdkCodexRequest("ws-alice", prompt == "permission" ? "approve" : "decline", acpKey,
+                                            details.RootElement.GetProperty("approvalId").GetString(), Engine: "agy");
+                                        await sdkClient.ControlCodexAsync(approval);
+                                        var duplicate = await Assert.ThrowsAsync<HarborSdkException>(() => sdkClient.ControlCodexAsync(approval));
+                                        Assert.Equal(409, duplicate.StatusCode);
+                                        decisions++;
+                                    }
+                                    Assert.NotEqual("error", evt.Kind);
+                                }
+                                Assert.Equal(1, decisions);
+                            }
+
+                            var cancelKey = Guid.NewGuid().ToString("N");
+                            events.Clear();
+                            await foreach (var evt in sdkClient.StreamAiCliTurnAsync(
+                                new("agy", "cancel", WorkspaceId: "ws-alice", ControlId: cancelKey), reviewTimeout.Token))
+                            {
+                                events.Add(evt.Kind);
+                                if (evt.Kind == "assistant")
+                                {
+                                    await sdkClient.ControlCodexAsync(new("ws-alice", "interrupt", cancelKey, Engine: "agy"), reviewTimeout.Token);
+                                }
+                            }
+                            Assert.Equal(["session", "assistant", "interrupted", "done"], events);
+                            var receivedImage = false;
+                            await foreach (var evt in sdkClient.StreamAiCliTurnAsync(
+                                new("agy", "image", WorkspaceId: "ws-alice", Images: [new("image/png", "iVBORw0KGgo=")]), reviewTimeout.Token))
+                            {
+                                Assert.NotEqual("error", evt.Kind);
+                                receivedImage |= evt.Content == "reply-agy:image";
+                            }
+                            Assert.True(receivedImage);
                             var revision = preview.Data["revision"]!.ToString();
                             var fork = new HarborSdkCodexRequest("ws-alice", "fork", ThreadId: "one", Revision: revision, ThroughTurnId: "t1");
                             var outdated = await Assert.ThrowsAsync<HarborSdkException>(() =>

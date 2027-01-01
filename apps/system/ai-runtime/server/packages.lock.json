@@ -4,9 +4,9 @@
     "net11.0": {
       "Harbor.AppSdk": {
         "type": "Direct",
-        "requested": "[0.5.0, )",
-        "resolved": "0.5.0",
-        "contentHash": "1JzGEBMIidze7tmcYTqZMp5wURZkloFF+OKcPnS92ZAGyvzZEQKT1dKfBMrWIEk0gKs+rWbEILaFfR0hB1vmXw=="
+        "requested": "[0.6.0, )",
+        "resolved": "0.6.0",
+        "contentHash": "UKsQEUbl1dwyPtIJS7U0cez8vXQjc5/DM5aWSfkwQ5NEU1GOXxS4ZjbXXGyNhxbE0GVVkw9lXW18FOtKP86iuQ=="
       },
       "Microsoft.DotNet.ILCompiler": {
         "type": "Direct",

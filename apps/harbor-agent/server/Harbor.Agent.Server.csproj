@@ -9,8 +9,9 @@
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Harbor.AiRuntime.Management" Version="1.2.0" />
-    <PackageReference Include="Harbor.AppSdk" Version="0.5.0" />
+    <PackageReference Include="Harbor.AiRuntime.Management" Version="1.3.0" />
+    <PackageReference Include="Harbor.AppSdk" Version="0.6.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
+    <PackageReference Include="PdfPig" Version="0.1.16" />
   </ItemGroup>
 </Project>

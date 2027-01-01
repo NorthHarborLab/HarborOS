@@ -46,13 +46,29 @@ function apply() {
     </div>
     <p class="muted">{{ t("writeNote") }}</p>
     <template v-if="plan">
+      <div v-if="plan.resources?.length" class="runtime-card">
+        <h3>{{ t("resourceState") }}</h3>
+        <p class="muted">{{ t("grantsNote") }}</p>
+        <div
+          v-for="row in plan.resources"
+          :key="[row.target, row.kind, row.name, row.file].join('/')"
+          class="runtime-line runtime-change"
+        >
+          <span>{{ names[row.target] }} · {{ t(row.kind) }}</span>
+          <code class="runtime-grow">{{ row.name }}{{ row.file ? "/" + row.file : "" }}</code>
+          <span class="protocol-badge" :class="{ 'runtime-error': row.state === 'conflict' }">
+            {{ t(row.state === "synced" ? "unchanged" : row.state) }}
+          </span>
+        </div>
+      </div>
       <div v-if="removed.length" class="runtime-warning">
         <strong>{{ t("removeWarning") }}</strong>
         <div v-for="row in removed" :key="row.target + row.kind + row.name">
           {{ names[row.target] }} · {{ t(row.kind) }} · {{ row.name }}
         </div>
       </div>
-      <div v-if="plan.changes.length" class="runtime-group">
+      <p v-if="plan.blocked" class="runtime-warning" role="alert">{{ t("blockedSync") }}</p>
+      <div v-else-if="plan.changes.length" class="runtime-group">
         <div class="runtime-line">
           <h3>{{ t("changeCount", { count: plan.changes.length }) }}</h3>
           <button

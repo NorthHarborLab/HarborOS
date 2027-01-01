@@ -227,29 +227,23 @@ public sealed partial class AiCliService
             {
                 ["operation"] = "turn", ["engine"] = prepared.Engine, ["model"] = prepared.Model,
                 ["mode"] = prepared.Mode, ["cleanroom"] = cleanroom, ["cwd"] = cleanroom ? "/workspace" : workingDirectory,
+                ["images"] = request.Images is { Count: > 0 } images ? new JsonArray(images.Select(image =>
+                    new JsonObject { ["mimeType"] = image.MimeType, ["data"] = image.Data }).ToArray()) : null,
                 ["thread"] = request.ExternalSessionId, ["effort"] = request.Effort, ["prompt"] = request.Prompt,
                 ["instructions"] = cleanroom ? request.SystemInstructions : null, ["mcp"] = mcpDescriptor?.ServerName,
                 ["key"] = control is null ? null : ControlBinding(control)
             };
-            JsonObject reply;
-            if (prepared.Engine == EngineAgy && !cleanroom)
-            {
-                reply = await AgyLinesAsync(command, actor, effectiveExe, workingDirectory, emit, effectiveCt, onDispatched);
-            }
-            else
-            {
-                string[] cliArgs = prepared.Engine == EngineAgy
-                    ? ["acp", "--stdio", "--disable-telemetry", "--sandbox"]
-                    : cleanroom && mcpDescriptor is not null
-                    ? [
-                        "-c", $"mcp_servers.{mcpDescriptor.ServerName}.command=\"/run/harbor-mcp/bin/harbor-mcp-bridge\"",
-                        "-c", $"mcp_servers.{mcpDescriptor.ServerName}.args=[\"--socket\",\"/run/harbor-mcp/sock/mcp.sock\"]",
-                        "app-server", "--stdio"
-                    ]
-                    : ["app-server", "--stdio"];
-                reply = await RpcAsync(command, actor, effectiveExe, [.. bwrapPrefix ?? [], .. cliArgs],
-                    workingDirectory, effectiveCt, emit, onDispatched);
-            }
+            string[] cliArgs = prepared.Engine == EngineAgy
+                ? ["acp", "--stdio", "--disable-telemetry", "--sandbox"]
+                : cleanroom && mcpDescriptor is not null
+                ? [
+                    "-c", $"mcp_servers.{mcpDescriptor.ServerName}.command=\"/run/harbor-mcp/bin/harbor-mcp-bridge\"",
+                    "-c", $"mcp_servers.{mcpDescriptor.ServerName}.args=[\"--socket\",\"/run/harbor-mcp/sock/mcp.sock\"]",
+                    "app-server", "--stdio"
+                ]
+                : ["app-server", "--stdio"];
+            var reply = await RpcAsync(command, actor, effectiveExe, [.. bwrapPrefix ?? [], .. cliArgs],
+                workingDirectory, effectiveCt, emit, onDispatched);
             var promptTokens = reply["promptTokens"]!.GetValue<int>();
             var completionTokens = reply["completionTokens"]!.GetValue<int>();
             var externalSessionId = reply["session"]?.ToString();

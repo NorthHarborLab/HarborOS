@@ -574,6 +574,7 @@ public sealed record AiCliQuotaWindowDto(
 /// <param name="CapturedAt">采样时间</param>
 /// <param name="FromCache">是否命中缓存</param>
 /// <param name="Warnings">非致命警告列表</param>
+/// <param name="SessionOperations">原生协议声明的会话操作</param>
 public sealed record AiCliCatalogDto(
     string Engine,
     string Protocol,
@@ -585,7 +586,7 @@ public sealed record AiCliCatalogDto(
     AiCliQuotaWindowDto[] Quotas,
     string CapturedAt,
     bool FromCache,
-    string[] Warnings);
+    string[] Warnings, string[]? SessionOperations = null);
 
 /// <summary>
 /// 单个 CLI 引擎的订阅余量状态摘要

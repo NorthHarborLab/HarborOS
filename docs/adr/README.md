@@ -63,6 +63,7 @@
 - [0056 引擎适配、手动激活与本机配置同步](0056-runtime-engine-adapters.md)
 - [0057 在 AI 配置中管理本机引擎](0057-ai-settings-management.md)
 - [0058 在 Agent 中分开模型直连和编程助手](0058-agent-api-modes.md)
+- [0059 统一轮次与显式上下文](0059-ai-input-and-turns.md)
 
 ## 新建记录
 

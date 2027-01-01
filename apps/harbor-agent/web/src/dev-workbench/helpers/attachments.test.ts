@@ -196,7 +196,7 @@ describe("私有附件", () => {
       label: "x",
       destination: "codex",
       model: "second",
-      imageBytes: 4194304,
+      imageBytes: 3145728,
       characters: 0,
     };
     expect(checkAttachments([draft], "codex", "other", ["image"], 0)).toContain("模型已变化");

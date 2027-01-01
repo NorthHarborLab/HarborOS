@@ -37,6 +37,8 @@ internal sealed partial class RuntimeSession
             new Dictionary<string, Func<RuntimeSession, JsonObject, CancellationToken, Task<JsonObject>>>
             {
                 ["turn"] = static (s, input, ct) => s.AgyTurnAsync(input, ct),
+                ["control"] = static (s, input, ct) => s.ControlAsync(input, ct),
+                ["catalog"] = static (s, input, ct) => s.AgyCatalogAsync(input, ct),
                 ["complete"] = static (s, input, ct) => CompleteTextAsync(input, s.RunAgyTextAsync, ct),
                 ["discovery"] = static (s, input, ct) => DiscoverAsync(input, s.DiscoverAgyAsync, ct),
                 ["quotas"] = static (_, input, _) => Task.FromResult(QuotaResult(AiCliParsers.ParseAgyUsage(input["usage"]!.ToString()), null, false, null))

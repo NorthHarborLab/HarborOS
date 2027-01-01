@@ -115,6 +115,13 @@ public sealed class LocalProfile
     public JsonObject Preview(string home) => new SyncPlan(home, profile).Preview();
 
     /// <summary>
+    /// 逐平台核对授权与磁盘结果, 冲突时不签发可提交的摘要
+    /// </summary>
+    /// <param name="home">当前用户主目录</param>
+    /// <returns>包含资源状态的只读预览</returns>
+    public JsonObject Review(string home) => new SyncPlan(home, profile, true).Preview();
+
+    /// <summary>
     /// 从文件重新计算预览并在摘要匹配时提交
     /// </summary>
     /// <param name="home">已绑定的主目录</param>

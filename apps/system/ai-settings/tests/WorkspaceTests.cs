@@ -52,7 +52,7 @@ public sealed class WorkspaceTests : IDisposable
     /// </summary>
     private readonly FakeHarborKernelSdkClient sdk = new()
     {
-        Context = new("ai-settings", "1.2.0", ["ai.settings/read", "ai.settings/edit", "audit.write"], "/data")
+        Context = new("ai-settings", "1.3.0", ["ai.settings/read", "ai.settings/edit", "audit.write"], "/data")
     };
 
     /// <summary>
@@ -103,6 +103,7 @@ public sealed class WorkspaceTests : IDisposable
         Assert.Equal(saved.ToJsonString(), (await Run("read")).ToJsonString());
         var preview = await Run("plan", saved);
         Assert.DoesNotContain("instructions", preview.ToJsonString());
+        Assert.All(preview["resources"]!.AsArray(), item => Assert.Equal("grant", item!["state"]!.ToString()));
         var dir = root.FullName;
         Assert.False(Directory.Exists(Path.Combine(dir, ".codex")));
         await Run("apply", saved, preview);
@@ -116,10 +117,34 @@ public sealed class WorkspaceTests : IDisposable
         var empty = await Run("save", saved, body: start["profile"]!.ToJsonString());
         var remove = await Run("plan", empty);
         Assert.Contains("docs", remove["inventory"]!.ToJsonString());
+        Assert.All(remove["resources"]!.AsArray(), item => Assert.Equal("revoke", item!["state"]!.ToString()));
         await Run("apply", empty, remove);
         Assert.False(File.Exists(Path.Combine(dir, ".codex/skills/review/SKILL.md")));
-        Assert.Equal(4, sdk.AuditEntries.Count);
+        Assert.Equal(6, sdk.AuditEntries.Count);
+        Assert.Empty((await Run("plan", empty))["resources"]!.AsArray());
         Assert.All(sdk.AuditEntries, log => Assert.Equal("1-1234", log.Target));
+    }
+
+    /// <summary>
+    /// 外部修改使整批同步不可提交, 其余平台保留独立状态
+    /// </summary>
+    /// <returns>冲突拒绝验证</returns>
+    [Fact]
+    public async Task ChangedResourceBlocksAllWrites()
+    {
+        var saved = await Run("save", await Run("read"), body: Content);
+        var first = await Run("plan", saved);
+        await Run("apply", saved, first);
+        var path = Path.Combine(root.FullName, ".codex/skills/review/SKILL.md");
+        File.AppendAllText(path, "private-change");
+        var plan = await Run("plan", saved);
+        Assert.True(plan["blocked"]!.GetValue<bool>());
+        Assert.Null(plan["reviewId"]);
+        Assert.DoesNotContain("private-change", plan.ToJsonString());
+        Assert.Single(plan["resources"]!.AsArray(), row => row!["state"]!.ToString() == "conflict");
+        Assert.Contains(plan["resources"]!.AsArray(), row => row!["target"]!.ToString() == "agy" && row["state"]!.ToString() == "synced");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Run("apply", saved, first));
+        Assert.EndsWith("private-change", File.ReadAllText(path));
     }
 
     /// <summary>

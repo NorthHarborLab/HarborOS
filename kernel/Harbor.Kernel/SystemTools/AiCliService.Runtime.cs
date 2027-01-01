@@ -41,7 +41,7 @@ public sealed partial class AiCliService
     {
         return _supervisor.InvokeRuntimeAsync(new JsonObject
         {
-            ["operation"] = "control", ["key"] = ControlBinding(key), ["canWrite"] = canWrite,
+            ["operation"] = "control", ["engine"] = request.Engine, ["key"] = ControlBinding(key), ["canWrite"] = canWrite,
             ["request"] = JsonSerializer.SerializeToNode(request, HarborAppSdkJsonContext.Default.HarborSdkCodexRequest)
         }, null, ct);
     }
@@ -58,9 +58,10 @@ public sealed partial class AiCliService
     {
         return RpcAsync(new JsonObject
         {
-            ["operation"] = "catalog", ["cwd"] = root,
+            ["operation"] = "catalog", ["engine"] = prepared.Engine, ["cwd"] = root,
             ["request"] = JsonSerializer.SerializeToNode(input, HarborAppSdkJsonContext.Default.HarborSdkCodexRequest)
-        }, prepared.Actor!, prepared.ExecutablePath!, ["app-server", "--stdio"], root, ct);
+        }, prepared.Actor!, prepared.ExecutablePath!, prepared.Engine == EngineAgy
+            ? ["acp", "--stdio", "--disable-telemetry", "--sandbox"] : ["app-server", "--stdio"], root, ct);
     }
 
     /// <summary>
@@ -129,69 +130,4 @@ public sealed partial class AiCliService
         }, ct);
     }
 
-    /// <summary>
-    /// 使用限定的参数启动工作区进程, 逐行等待运行时消费以控制背压
-    /// </summary>
-    /// <param name="command">受限的运行时输入</param>
-    /// <param name="actor">执行身份</param>
-    /// <param name="executable">经内核核验的绝对路径</param>
-    /// <param name="cwd">受信执行目录</param>
-    /// <param name="emit">流式事件回调</param>
-    /// <param name="ct">取消信号</param>
-    /// <param name="dispatch">实际派发前的预算登记</param>
-    /// <returns>本次执行的结果</returns>
-    private Task<JsonObject> AgyLinesAsync(JsonObject command, AiCliActor actor, string executable, string cwd,
-        Func<HarborSdkAiCliTurnEvent, CancellationToken, Task> emit, CancellationToken ct, Func<Task>? dispatch)
-    {
-        var externalSessionId = command["thread"]?.ToString();
-        var mode = command["mode"]!.ToString();
-        var model = command["model"]!.ToString();
-        var effort = command["effort"]?.ToString();
-        var prompt = command["prompt"]!.ToString();
-        var args = new List<string> { "-p", prompt, "--output-format", "stream-json" };
-        if (!string.IsNullOrWhiteSpace(externalSessionId))
-        {
-            args.Add("--conversation");
-            args.Add(externalSessionId.Trim());
-        }
-
-        if (!string.IsNullOrWhiteSpace(mode))
-        {
-            args.Add("--mode");
-            args.Add(mode);
-        }
-
-        if (!string.IsNullOrWhiteSpace(model) && !string.Equals(model, "default", StringComparison.OrdinalIgnoreCase))
-        {
-            args.Add("--model");
-            args.Add(model);
-        }
-
-        var normalizedEffort = (effort ?? string.Empty).Trim().ToLowerInvariant();
-        if (normalizedEffort is "low" or "medium" or "high" or "xhigh" or "max")
-        {
-            args.Add("--effort");
-            args.Add(normalizedEffort);
-        }
-
-        return _supervisor.InvokeRuntimeAsync(command, async channel =>
-        {
-            if (dispatch is not null)
-            {
-                await dispatch();
-            }
-            var (code, error) = await AiCliRpcClient.StreamLinesAsync(_options.HostAgentSocketPath, actor,
-                executable, args.ToArray(), cwd, async (line, token) =>
-                {
-                    await channel.SendAsync(new JsonObject { ["line"] = line }, token);
-                    JsonObject frame;
-                    while ((frame = await channel.ReadAsync(token))["next"] is null)
-                    {
-                        await ForwardEventAsync(frame, emit, token);
-                    }
-                }, ct);
-            await channel.SendAsync(new JsonObject { ["code"] = code, ["stderr"] = error }, ct);
-            return await channel.ResultAsync(ct);
-        }, ct);
-    }
 }

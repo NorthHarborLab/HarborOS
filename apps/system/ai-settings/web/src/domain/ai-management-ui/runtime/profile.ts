@@ -48,7 +48,17 @@ export interface Snapshot {
   canWrite: boolean;
 }
 export interface Plan {
-  reviewId: string;
+  reviewId?: string;
+  blocked?: boolean;
+  resources?: {
+    target: Target;
+    name: string;
+    kind: Kind;
+    file?: string;
+    authorized: boolean;
+    managed: boolean;
+    state: "grant" | "revoke" | "update" | "synced" | "conflict";
+  }[];
   changes: { file: string; action: "create" | "remove" | "update" }[];
   inventory: { skills: string[]; mcp: Record<Target, string[]> };
 }

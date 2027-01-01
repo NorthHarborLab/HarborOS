@@ -101,7 +101,7 @@ internal sealed partial class Agent
             {
                 Check(session["pendingApproval"]?.Str("approvalId") == key);
             }
-            await sdk.ControlCodexAsync(new(session.Need("workspaceId"), action, control, key, text, rows), ct);
+            await sdk.ControlCodexAsync(new(session.Need("workspaceId"), action, control, key, text, rows, Engine: session.Need("engine")), ct);
             return db.Atomic(() =>
             {
                 var current = Get("session", id);
@@ -140,20 +140,21 @@ internal sealed partial class Agent
     /// <returns>历史页, 预览或已持久化的本地会话</returns>
     private async Task<JsonObject> History(string operation, JsonArray args)
     {
-        if (args.Count < 2 || args[1]?.ToString() != "codex")
+        if (args.Count < 2 || args[1]?.ToString() is not ("codex" or "agy"))
         {
             throw new NotSupportedException();
         }
         var workspace = await Resolve(args[0]!.GetValue<string>());
+        var engine = args[1]!.ToString();
         if (operation == "nativeHistory")
         {
-            return (await sdk.ControlCodexAsync(new(workspace.Id, "list", Text: args.Count > 2 ? args[2]?.ToString() : null), ct)).Data;
+            return (await sdk.ControlCodexAsync(new(workspace.Id, "list", Engine: engine, Text: args.Count > 2 ? args[2]?.ToString() : null), ct)).Data;
         }
         var selection = args[2]?.AsObject() ?? throw new ArgumentException();
         var externalId = selection.Need("externalId");
         if (operation == "previewHistory")
         {
-            return (await sdk.ControlCodexAsync(new(workspace.Id, "read", ThreadId: externalId), ct)).Data;
+            return (await sdk.ControlCodexAsync(new(workspace.Id, "read", Engine: engine, ThreadId: externalId), ct)).Data;
         }
         var action = selection.Need("action");
         if (action is not ("import" or "fork"))
@@ -170,14 +171,14 @@ internal sealed partial class Agent
             }
             var revision = selection.Need("revision");
             var preview = (await sdk.ControlCodexAsync(new(workspace.Id, action == "fork" ? "fork" : "read",
-                ThreadId: externalId, Revision: revision, ThroughTurnId: selection["throughTurnId"]?.ToString()), ct)).Data;
+                ThreadId: externalId, Engine: engine, Revision: revision, ThroughTurnId: selection["throughTurnId"]?.ToString()), ct)).Data;
             Check(action == "fork" || revision == preview.Need("revision"));
             var entry = preview["entry"]!;
             return db.Atomic(() =>
             {
                 var thread = entry.Need("externalId");
                 var existing = db.List(owner, "session").FirstOrDefault(row => row.Str("workspaceId") == workspace.Id &&
-                    row.Str("engine") == "codex" && row.Str("externalSessionId") == thread);
+                    row.Str("engine") == engine && row.Str("externalSessionId") == thread);
                 var id = existing?.Need("id") ?? NewId;
                 db.Save(owner, "receipt", receipt, new JsonObject { ["id"] = id });
                 if (existing is not null)
@@ -187,7 +188,7 @@ internal sealed partial class Agent
                 var session = new JsonObject
                 {
                     ["id"] = id, ["ownerAccountId"] = owner, ["workspaceId"] = workspace.Id,
-                    ["projectId"] = Workspace(workspace).Need("projectId"), ["engine"] = "codex",
+                    ["projectId"] = Workspace(workspace).Need("projectId"), ["engine"] = engine,
                     ["title"] = entry.Need("title"), ["createdAt"] = Now, ["updatedAt"] = Now,
                     ["status"] = "idle", ["mode"] = "plan", ["model"] = null, ["effort"] = null,
                     ["latestSequence"] = 0, ["lastSequence"] = 0, ["externalSessionId"] = thread, ["pendingApproval"] = null,

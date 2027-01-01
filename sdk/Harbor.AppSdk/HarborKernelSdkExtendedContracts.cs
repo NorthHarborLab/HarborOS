@@ -263,11 +263,13 @@ public sealed record HarborSdkCacheProvisionResponse(
 /// <param name="Content">消息内容</param>
 /// <param name="ToolCallId">工具结果对应的调用标识</param>
 /// <param name="ToolCalls">助手发起的工具调用列表</param>
+/// <param name="Images">用户显式选择的内联图片</param>
 public sealed record HarborSdkAiMessage(
     string Role,
     string Content,
     string? ToolCallId = null,
-    IReadOnlyList<HarborSdkAiToolCall>? ToolCalls = null);
+    IReadOnlyList<HarborSdkAiToolCall>? ToolCalls = null,
+    IReadOnlyList<HarborSdkAiImage>? Images = null);
 
 /// <summary>
 /// 描述模型可调用的工具
@@ -298,11 +300,15 @@ public sealed record HarborSdkAiToolCall(
 /// <param name="Done">是否结束</param>
 /// <param name="ToolCalls">工具调用列表</param>
 /// <param name="FinishReason">结束原因</param>
+/// <param name="PromptTokens">实际报告的输入用量</param>
+/// <param name="CompletionTokens">实际报告的输出用量</param>
 public sealed record HarborSdkAiStreamChunk(
     string? Delta = null,
     bool Done = false,
     IReadOnlyList<HarborSdkAiToolCall>? ToolCalls = null,
-    string? FinishReason = null);
+    string? FinishReason = null,
+    int? PromptTokens = null,
+    int? CompletionTokens = null);
 
 /// <summary>
 /// 描述文本向量化请求

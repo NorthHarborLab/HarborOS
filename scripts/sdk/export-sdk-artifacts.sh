@@ -26,6 +26,7 @@ done
 declare -A legacy_hashes=(
   [Harbor.AppSdk.0.3.0.nupkg]=e2262d07448de627bf1df956cd23a7f4b2ff71240144fe17d64abd5251d7f7fde892b5d9f03a4ac85b56b5d9b0e620187e48fa6b1d3e987a5cbd8abc79bed267
   [Harbor.AppSdk.0.4.0.nupkg]=41854c6d99b6a64b4d1e1cb5b3c06fab1b098b8b7530b02b2135700077dea74db93666743b03fde9e58bf1b7cd9d4fcd1620cb23a9190c48c6ca9eb6bc4829d1
+  [Harbor.AppSdk.0.5.0.nupkg]=d49cc610130889dcdeeed99c613a99329e70511664968145f8e29c3e74bdd99006cafcd9110293d5d29f04cad620493480ab3ead66c420b6857d1d21075be65f
 )
 verify_legacy() {
   printf '%s  %s\n' "${legacy_hashes[${1##*/}]}" "$1" | sha512sum --check --status || {
@@ -63,6 +64,7 @@ restore_legacy_sdk() {
 }
 restore_legacy_sdk 0.3.0 9ea2eccd08b72cb657a071fbbe19118b136b7fd0
 restore_legacy_sdk 0.4.0 2f37814e4ec7f0d3b89b250f85dd5bc2d38db82f
+restore_legacy_sdk 0.5.0 942dae88c8af291657e5d067fecc0e34772eba11
 
 
 # 仅处理刚构建的未签名包, 消除打包时钟及平台 ZIP 属性差异

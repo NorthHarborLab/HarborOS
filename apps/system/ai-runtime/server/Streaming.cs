@@ -37,7 +37,7 @@ internal sealed partial class RuntimeSession
         var instructions = input["instructions"]?.ToString();
         var mcp = input["mcp"]?.ToString();
         var (used, generated, session) = await StreamCodexTurnAsync(cwd, cleanroom, model, mode, effort, thread,
-            prompt, instructions, EmitAsync, ct, mcp, input["key"]?.ToString());
+            prompt, instructions, EmitAsync, ct, mcp, input["key"]?.ToString(), input["images"] as JsonArray);
         return new JsonObject { ["promptTokens"] = used, ["completionTokens"] = generated, ["session"] = session };
     }
 
@@ -47,354 +47,8 @@ internal sealed partial class RuntimeSession
     /// <param name="input">受信的轮次参数</param>
     /// <param name="ct">取消信号</param>
     /// <returns>模型用量和最新的会话标识</returns>
-    private async Task<JsonObject> AgyTurnAsync(JsonObject input, CancellationToken ct)
-    {
-        var prompt = input["prompt"]!.ToString();
-        var (used, generated, session) = input["cleanroom"]!.GetValue<bool>()
-            ? await StreamAgyCleanroomTurnAsync(input["cwd"]!.ToString(), input["model"]!.ToString(), prompt,
-                input["instructions"]?.ToString(), EmitAsync, ct, input["mcp"]?.ToString())
-            : await StreamAgyWorkspaceTurnAsync(input["thread"]?.ToString(), prompt, EmitAsync, ct);
-        return new JsonObject { ["promptTokens"] = used, ["completionTokens"] = generated, ["session"] = session };
-    }
-
-    /// <summary>
-    /// 通过 agy stream-json 运行一轮工作区流式会话并持续推送归一化事件
-    /// </summary>
-    /// <param name="externalSessionId">可选已有 conversation_id</param>
-    /// <param name="prompt">用户输入</param>
-    /// <param name="emit">事件推送回调</param>
-    /// <param name="ct">取消令牌</param>
-    /// <returns>输入输出令牌统计与最新会话标识</returns>
-    private async Task<(int PromptTokens, int CompletionTokens, string? ExternalSessionId)> StreamAgyWorkspaceTurnAsync(
-        string? externalSessionId,
-        string prompt,
-        Func<HarborSdkAiCliTurnEvent, CancellationToken, Task> emit,
-        CancellationToken ct)
-    {
-        var streamedAssistant = false;
-        var promptTokens = EstimateTokenCount(prompt);
-        var completionTokens = 0;
-        var latestSessionId = string.IsNullOrWhiteSpace(externalSessionId) ? null : externalSessionId.Trim();
-
-        async Task RecordSessionAsync(string? convId, CancellationToken token)
-        {
-            if (string.IsNullOrWhiteSpace(convId))
-            {
-                return;
-            }
-
-            var trimmed = convId.Trim();
-            if (string.Equals(latestSessionId, trimmed, StringComparison.Ordinal))
-            {
-                return;
-            }
-
-            latestSessionId = trimmed;
-            await emit(new HarborSdkAiCliTurnEvent("session", ExternalSessionId: trimmed), token).ConfigureAwait(false);
-        }
-
-        async Task HandleLineAsync(string rawLine, CancellationToken token)
-        {
-            var line = rawLine.Trim();
-            if (line.Length == 0)
-            {
-                return;
-            }
-
-            if (!line.StartsWith('{'))
-            {
-                streamedAssistant = true;
-                completionTokens += Math.Max(1, line.Length / 4);
-                await emit(new HarborSdkAiCliTurnEvent("assistant", Content: line + "\n"), token).ConfigureAwait(false);
-                return;
-            }
-
-            JsonNode? parsed;
-            try
-            {
-                parsed = JsonNode.Parse(line);
-            }
-            catch (JsonException)
-            {
-                streamedAssistant = true;
-                await emit(new HarborSdkAiCliTurnEvent("assistant", Content: rawLine + "\n"), token).ConfigureAwait(false);
-                return;
-            }
-
-            if (parsed is not JsonObject data)
-            {
-                return;
-            }
-
-            await RecordSessionAsync(ReadJsonString(data, "conversation_id", ReadJsonString(data, "session_id")), token).ConfigureAwait(false);
-            var kind = ReadJsonString(data, "event", ReadJsonString(data, "type")).ToLowerInvariant();
-            if (kind is "init" or "system")
-            {
-                return;
-            }
-
-            if (kind == "step_update")
-            {
-                var step = data["step_update"] as JsonObject ?? data;
-                await RecordSessionAsync(ReadJsonString(step, "conversation_id"), token).ConfigureAwait(false);
-                UpdateTokenCounters(step["usage"] as JsonObject, ref promptTokens, ref completionTokens);
-
-                var stepType = ReadJsonString(step, "step_type").ToLowerInvariant();
-                var delta = ReadJsonString(step, "text_delta", ReadJsonString(step, "thinking_delta", ReadJsonString(step, "delta")));
-                if (stepType is "thought" or "thinking" or "reasoning")
-                {
-                    if (delta.Length > 0)
-                    {
-                        await emit(new HarborSdkAiCliTurnEvent("thinking", Content: delta), token).ConfigureAwait(false);
-                    }
-                }
-                else if (stepType is "agent_response" or "assistant" or "message" or "")
-                {
-                    if (delta.Length > 0)
-                    {
-                        streamedAssistant = true;
-                        completionTokens += Math.Max(1, delta.Length / 4);
-                        await emit(new HarborSdkAiCliTurnEvent("assistant", Content: delta), token).ConfigureAwait(false);
-                    }
-                }
-                else if (ReadJsonString(step, "state").Equals("DONE", StringComparison.OrdinalIgnoreCase))
-                {
-                    var toolLabel = ReadJsonString(step, "tool_name", ReadJsonString(step, "summary", stepType));
-                    await emit(new HarborSdkAiCliTurnEvent("tool", Content: toolLabel, ToolName: stepType), token).ConfigureAwait(false);
-                }
-
-                return;
-            }
-
-            if (kind is "thinking" or "thought" or "reasoning")
-            {
-                var text = ReadJsonString(data, "thinking", ReadJsonString(data, "text", ReadJsonString(data, "delta", ReadJsonString(data, "content"))));
-                if (text.Length > 0)
-                {
-                    await emit(new HarborSdkAiCliTurnEvent("thinking", Content: text), token).ConfigureAwait(false);
-                }
-
-                return;
-            }
-
-            if (kind is "assistant" or "assistant_delta" or "message" or "text" or "content_block_delta")
-            {
-                var text = ReadJsonString(data, "text", ReadJsonString(data, "delta", ReadJsonString(data, "content", ReadJsonString(data, "response"))));
-                if (text.Length > 0)
-                {
-                    streamedAssistant = true;
-                    completionTokens += Math.Max(1, text.Length / 4);
-                    await emit(new HarborSdkAiCliTurnEvent("assistant", Content: text), token).ConfigureAwait(false);
-                }
-
-                return;
-            }
-
-            if (kind is "tool" or "tool_call" or "tool_use" or "tool_result" or "step" or "command_result")
-            {
-                var toolName = ReadJsonString(data, "tool_name", ReadJsonString(data, "tool", ReadJsonString(data, "name", kind)));
-                var summary = ReadJsonString(data, "summary", ReadJsonString(data, "output", ReadJsonString(data, "text", toolName)));
-                await emit(new HarborSdkAiCliTurnEvent("tool", Content: summary, ToolName: toolName), token).ConfigureAwait(false);
-                return;
-            }
-
-            if (kind == "error")
-            {
-                var err = ReadJsonString(data, "error", ReadJsonString(data, "message", line));
-                throw new InvalidOperationException(err);
-            }
-
-            if (kind == "result")
-            {
-                var resObj = data["result"] as JsonObject ?? data;
-                await RecordSessionAsync(ReadJsonString(resObj, "conversation_id"), token).ConfigureAwait(false);
-                UpdateTokenCounters(resObj["usage"] as JsonObject, ref promptTokens, ref completionTokens);
-
-                var status = ReadJsonString(resObj, "status", "SUCCESS");
-                var err = ReadJsonString(resObj, "error");
-                if (string.Equals(status, "ERROR", StringComparison.OrdinalIgnoreCase) || !string.IsNullOrWhiteSpace(err))
-                {
-                    throw new InvalidOperationException(string.IsNullOrWhiteSpace(err) ? "agy returned ERROR" : err);
-                }
-
-                var finalReply = ReadJsonString(resObj, "response");
-                if (!streamedAssistant && finalReply.Length > 0)
-                {
-                    streamedAssistant = true;
-                    completionTokens += Math.Max(1, finalReply.Length / 4);
-                    await emit(new HarborSdkAiCliTurnEvent("assistant", Content: finalReply), token).ConfigureAwait(false);
-                }
-            }
-        }
-
-        JsonObject frame;
-        while ((frame = await ReadAsync(ct))["line"] is JsonValue line)
-        {
-            await HandleLineAsync(line.ToString(), ct);
-            await SendAsync(new JsonObject { ["next"] = true }, ct);
-        }
-        var exitCode = frame["code"]!.GetValue<int>();
-        var stderr = frame["stderr"]?.ToString();
-
-        if (exitCode != 0 && !streamedAssistant)
-        {
-            throw new InvalidOperationException(string.IsNullOrWhiteSpace(stderr) ? $"agy exited with code {exitCode}" : stderr);
-        }
-
-        return (promptTokens, completionTokens, latestSessionId);
-    }
-
-    /// <summary>
-    /// 通过 agy acp 洁净室模式流式执行一轮只读推理并拒绝原生写或终端权限请求
-    /// </summary>
-    /// <param name="rpcCwd">执行器可见的洁净室目录</param>
-    /// <param name="model">模型标识</param>
-    /// <param name="prompt">用户输入</param>
-    /// <param name="systemInstructions">可选统帅洁净室系统指令前缀</param>
-    /// <param name="emit">事件推送回调</param>
-    /// <param name="ct">取消令牌</param>
-    /// <param name="mcpDescriptor">可选洁净室 MCP 桥接挂载描述符</param>
-    /// <returns>输入输出令牌统计与会话标识</returns>
-    private async Task<(int PromptTokens, int CompletionTokens, string? ExternalSessionId)> StreamAgyCleanroomTurnAsync(
-        string rpcCwd,
-        string model,
-        string prompt,
-        string? systemInstructions,
-        Func<HarborSdkAiCliTurnEvent, CancellationToken, Task> emit,
-        CancellationToken ct,
-        string? mcpDescriptor = null)
-    {
-        int? reportedPrompt = null;
-        int? reportedCompletion = null;
-        var completionTokens = 0;
-        AiCliRpcClient? clientRef = null;
-        var effectivePrompt = string.IsNullOrWhiteSpace(systemInstructions)
-            ? prompt
-            : $"<harbor_commander_instructions>\n{systemInstructions.Trim()}\n</harbor_commander_instructions>\n\n{prompt}";
-
-        using (var rpc = new AiCliRpcClient(this,
-            async (frame, token) =>
-            {
-                var method = frame.GetString("method");
-                if (method == "session/request_permission" &&
-                    frame.TryGetProperty("id", out var reqId) &&
-                    clientRef is not null)
-                {
-                    await clientRef.SendFrameAsync(w =>
-                    {
-                        w.WriteStartObject();
-                        w.WriteString("jsonrpc", "2.0");
-                        w.WritePropertyName("id");
-                        reqId.WriteTo(w);
-                        w.WriteStartObject("result");
-                        w.WriteStartObject("outcome");
-                        w.WriteString("outcome", "cancelled");
-                        w.WriteEndObject();
-                        w.WriteEndObject();
-                        w.WriteEndObject();
-                    }, token).ConfigureAwait(false);
-                    return;
-                }
-
-                if (method == "session/update")
-                {
-                    var update = frame.GetField("params").GetField("update");
-                    ExtractReportedTokenUsage(update, ref reportedPrompt, ref reportedCompletion);
-                    var kind = update.GetString("sessionUpdate");
-                    var text = update.GetField("content").GetString("text") ?? update.GetString("text");
-                    if (kind == "agent_thought_chunk" && !string.IsNullOrEmpty(text))
-                    {
-                        await emit(new HarborSdkAiCliTurnEvent("thinking", Content: text), token).ConfigureAwait(false);
-                    }
-                    else if (kind == "agent_message_chunk" && !string.IsNullOrEmpty(text))
-                    {
-                        completionTokens += Math.Max(1, text.Length / 4);
-                        await emit(new HarborSdkAiCliTurnEvent("assistant", Content: text), token).ConfigureAwait(false);
-                    }
-                }
-            },
-            ct))
-        {
-            clientRef = rpc;
-            _ = await rpc.RequestAsync("initialize", w =>
-            {
-                w.WriteStartObject();
-                w.WriteNumber("protocolVersion", 1);
-                w.WriteStartObject("clientCapabilities");
-                w.WriteEndObject();
-                w.WriteStartObject("clientInfo");
-                w.WriteString("name", "harbor-ai");
-                w.WriteString("version", "1.0.0");
-                w.WriteEndObject();
-                w.WriteEndObject();
-            }, ct).ConfigureAwait(false);
-
-            var session = await rpc.RequestAsync("session/new", w =>
-            {
-                w.WriteStartObject();
-                w.WriteString("cwd", rpcCwd);
-                w.WriteStartArray("mcpServers");
-                if (mcpDescriptor is not null)
-                {
-                    w.WriteStartObject();
-                    w.WriteString("name", mcpDescriptor);
-                    w.WriteString("command", "/run/harbor-mcp/bin/harbor-mcp-bridge");
-                    w.WriteStartArray("args");
-                    w.WriteStringValue("--socket");
-                    w.WriteStringValue("/run/harbor-mcp/sock/mcp.sock");
-                    w.WriteEndArray();
-                    w.WriteStartArray("env");
-                    w.WriteEndArray();
-                    w.WriteEndObject();
-                }
-                w.WriteEndArray();
-                w.WriteEndObject();
-            }, ct).ConfigureAwait(false);
-            var sessionId = session.GetString("sessionId") ?? throw new InvalidOperationException("ACP session missing");
-            await emit(new HarborSdkAiCliTurnEvent("session", ExternalSessionId: sessionId), ct).ConfigureAwait(false);
-
-            foreach (var (configId, value) in new[] { ("model", model), ("mode", "plan") })
-            {
-                if (string.IsNullOrWhiteSpace(value) || string.Equals(value, "default", StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                var opt = session.GetItems("configOptions").FirstOrDefault(item => item.GetString("id") == configId);
-                if (opt.ValueKind != JsonValueKind.Undefined &&
-                    opt.GetString("currentValue") != value &&
-                    opt.GetItems("options").Any(item => item.GetString("value") == value))
-                {
-                    session = await rpc.RequestAsync("session/set_config_option", w =>
-                    {
-                        w.WriteStartObject();
-                        w.WriteString("sessionId", sessionId);
-                        w.WriteString("configId", configId);
-                        w.WriteString("value", value);
-                        w.WriteEndObject();
-                    }, ct).ConfigureAwait(false);
-                }
-            }
-
-            var promptResult = await rpc.RequestAsync("session/prompt", w =>
-            {
-                w.WriteStartObject();
-                w.WriteString("sessionId", sessionId);
-                w.WriteStartArray("prompt");
-                w.WriteStartObject();
-                w.WriteString("type", "text");
-                w.WriteString("text", effectivePrompt);
-                w.WriteEndObject();
-                w.WriteEndArray();
-                w.WriteEndObject();
-            }, ct).ConfigureAwait(false);
-            ExtractReportedTokenUsage(promptResult, ref reportedPrompt, ref reportedCompletion);
-
-            var finalPrompt = reportedPrompt is > 0 ? reportedPrompt.Value : EstimateTokenCount(effectivePrompt);
-            var finalCompletion = reportedCompletion is > 0 ? reportedCompletion.Value : completionTokens;
-            return (finalPrompt, finalCompletion, sessionId);
-        }
-    }
+    private Task<JsonObject> AgyTurnAsync(JsonObject input, CancellationToken ct) =>
+        RunAcpAsync(input, EmitAsync, ct);
 
     /// <summary>
     /// 通过 Codex app-server 双向 JSON-RPC 流式执行工作区或洁净室轮次并支持 thread 续接
@@ -409,6 +63,7 @@ internal sealed partial class RuntimeSession
     /// <param name="systemInstructions">可选洁净室系统指令覆写</param>
     /// <param name="emit">事件推送回调</param>
     /// <param name="ct">取消令牌</param>
+    /// <param name="images">内联图片列表</param>
     /// <param name="control">已校验的前台轮次标识</param>
     /// <param name="mcpDescriptor">可选洁净室 MCP 桥接挂载描述符</param>
     /// <returns>输入输出令牌统计与最新线程标识</returns>
@@ -424,7 +79,8 @@ internal sealed partial class RuntimeSession
         Func<HarborSdkAiCliTurnEvent, CancellationToken, Task> emit,
         CancellationToken ct,
         string? mcpDescriptor,
-        string? control)
+        string? control,
+        JsonArray? images)
     {
         var sandbox = cleanroom || mode == "plan" ? "read-only" : "workspace-write";
 
@@ -701,6 +357,13 @@ internal sealed partial class RuntimeSession
                     w.WriteStartArray("text_elements");
                     w.WriteEndArray();
                     w.WriteEndObject();
+                    foreach (var image in images ?? [])
+                    {
+                        w.WriteStartObject();
+                        w.WriteString("type", "image");
+                        w.WriteString("url", $"data:{image!["mimeType"]};base64,{image["data"]}");
+                        w.WriteEndObject();
+                    }
                     w.WriteEndArray();
                     w.WriteEndObject();
                 }, ct).ConfigureAwait(false);

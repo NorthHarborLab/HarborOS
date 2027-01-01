@@ -122,16 +122,41 @@ internal sealed partial class Agent
         var args = input["args"]?.AsArray() ?? throw new ArgumentException();
         switch (operation)
         {
+            case "listAttachments" or "beginAttachment" or "uploadAttachmentPart" or "completeAttachment" or
+                "cancelAttachment" or "downloadAttachmentPart":
+                return Transfer((await Resolve(args[0]!.GetValue<string>())).Id, operation, args);
+            case "previewAttachment":
+                return PreviewAttachment((await Resolve(args[0]!.GetValue<string>())).Id, args[1]!, out _);
+            case "inspectAttachment":
+                var upload = Upload((await Resolve(args[0]!.GetValue<string>())).Id, args[1]!.GetValue<string>());
+                Check(upload.Flag("ready") && upload.Num("size") <= 4194304);
+                return DocumentIndex(UploadBytes(upload), upload.Need("relativePath"));
+            case "previewSource":
+                return await PreviewSource((await Resolve(args[0]!.GetValue<string>())).Id, args[1]!);
+            case "previewQuote":
+                return PreviewQuote((await Resolve(args[0]!.GetValue<string>())).Id, args[1]!);
+            case "sourceCandidates":
+                return await SourceCandidates(await Resolve(args[0]!.GetValue<string>()), args[1]!.ToString(), args[2]!.GetValue<bool>());
+            case "inspectWorkspaceFile" or "downloadWorkspacePart":
+                return await WorkspaceTransfer(await Resolve(args[0]!.GetValue<string>()), operation, args);
             case "pinProject":
-                var root = await Resolve(args[0]!.GetValue<string>());
-                return db.Atomic(() =>
+                await ProjectGate.WaitAsync(ct);
+                try
                 {
-                    var project = Project(root);
-                    Check(project.Num("version") == args[1]!.GetValue<int>() && db.Find(owner, "worktree", root.Id) is null);
-                    project["pinned"] = args[2]!.GetValue<bool>();
-                    project["version"] = project.Num("version") + 1;
-                    return db.Save(owner, "project", root.Id, project);
-                });
+                    var root = await Resolve(args[0]!.GetValue<string>());
+                    return db.Atomic(() =>
+                    {
+                        var project = Project(root);
+                        Check(project.Num("version") == args[1]!.GetValue<int>() && db.Find(owner, "worktree", root.Id) is null);
+                        project["pinned"] = args[2]!.GetValue<bool>();
+                        project["version"] = project.Num("version") + 1;
+                        return db.Save(owner, "project", root.Id, project);
+                    });
+                }
+                finally
+                {
+                    ProjectGate.Release();
+                }
             case "archivedHistory":
                 return (await sdk.ControlCodexAsync(new(args[0]!.GetValue<string>(), "archived",
                     Text: args.Count > 1 ? args[1]?.ToString() : null), ct)).Data;

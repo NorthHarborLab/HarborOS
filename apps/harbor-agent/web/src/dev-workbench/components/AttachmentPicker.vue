@@ -373,7 +373,7 @@ useValidationFeedback(warning);
   >
     <div class="dw-single-form-stack" @dragover.prevent @drop.prevent="receive" @paste="receive">
       <p class="dw-modal-lead">
-        上传后仅在当前账号和工作区内可见，完成后保留 7 天。加入指令并发送后，{{
+        上传后仅在当前账号和工作区内可见，自开始上传起 24 小时有效。加入指令并发送后，{{
           formatEngineLabel(destination)
         }}
         {{ model || "（尚未选择模型）" }} 将收到所选内容和文件名。请先检查隐私、密钥和图片元数据。
@@ -411,7 +411,7 @@ useValidationFeedback(warning);
         <button v-else type="button" class="button" @click="refresh">刷新</button>
       </div>
       <p class="dw-modal-lead">
-        可粘贴截图或拖入文件。单文件最多 32 MiB，账号共 128 项、256 MiB。24
+        可粘贴截图或拖入文件。单文件最多 32 MiB，账号共 64 项、128 MiB。24
         小时内重选同路径原件可续传。
       </p>
       <div v-if="pending.length" class="dw-attachment-pending">
@@ -502,7 +502,7 @@ useValidationFeedback(warning);
             </template>
             <template v-else>
               <p class="dw-modal-lead">
-                可预览 PNG、JPEG、UTF-8 文本、XLSX、DOCX、PDF 和
+                图片合计最多 3 MiB。可预览 PNG、JPEG、WebP、UTF-8 文本、XLSX、DOCX、PDF 和
                 ZIP。文本留空行号可查看全文，每次最多 16000 个字符。
               </p>
               <div class="dw-source-range">

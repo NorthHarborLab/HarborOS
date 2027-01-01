@@ -18,6 +18,11 @@ internal sealed class SyncPlan
     private readonly List<(string File, string? Before, string? After)> files = [];
 
     /// <summary>
+    /// 按资源和目标记录实际检查结果, 不包含原文件或凭据
+    /// </summary>
+    private readonly JsonArray resources = [];
+
+    /// <summary>
     /// 列出本机已托管资源, 不输出配置内容或摘要
     /// </summary>
     /// <param name="home">当前用户主目录</param>
@@ -45,7 +50,8 @@ internal sealed class SyncPlan
     /// </summary>
     /// <param name="home">实际登录用户目录</param>
     /// <param name="profile">完整期望状态</param>
-    internal SyncPlan(string home, Profile profile)
+    /// <param name="inspect">仅供界面诊断冲突, 禁止提交</param>
+    internal SyncPlan(string home, Profile profile, bool inspect = false)
     {
         var registry = Path.Combine(home, Registry);
         var raw = UserFiles.Read(registry);
@@ -60,8 +66,9 @@ internal sealed class SyncPlan
         var owned = previous["skills"]?.AsObject() ?? [];
         foreach (var key in profile.Skills.Keys.Union(owned.Select(p => p.Key)).Order(StringComparer.Ordinal))
         {
-            var root = EngineDefinition.Engines.FirstOrDefault(e => e.Skills is not null &&
-                key.StartsWith(e.Skills + "/", StringComparison.Ordinal))?.Skills ?? throw new InvalidDataException("invalid_owned_skill");
+            var target = EngineDefinition.Engines.FirstOrDefault(e => e.Skills is not null &&
+                key.StartsWith(e.Skills + "/", StringComparison.Ordinal)) ?? throw new InvalidDataException("invalid_owned_skill");
+            var root = target.Skills!;
             var parts = key[(root.Length + 1)..].Split('/', 2);
             if (parts.Length != 2 || !Profile.ValidName(parts[0]) ||
                 (parts[1] != "SKILL.md" && !Profile.AllowedAsset(parts[1])))
@@ -70,10 +77,11 @@ internal sealed class SyncPlan
             }
             var file = Path.Combine(home, key);
             var before = UserFiles.Read(file);
-            if (owned.ContainsKey(key)
+            var conflict = owned.ContainsKey(key)
                 ? before is null || Profile.Hash(before) != owned[key]?.ToString()
                 : before is not null || (parts[1] == "SKILL.md" && Directory.Exists(Path.GetDirectoryName(file)) &&
-                    Directory.EnumerateFiles(Path.GetDirectoryName(file)!).Any()))
+                    Directory.EnumerateFiles(Path.GetDirectoryName(file)!).Any());
+            if (conflict && !inspect)
             {
                 throw new InvalidDataException("skill_conflict");
             }
@@ -81,6 +89,12 @@ internal sealed class SyncPlan
             {
                 skills[key] = Profile.Hash(after);
             }
+            resources.Add((JsonNode)new JsonObject
+            {
+                ["target"] = target.Id, ["kind"] = "skills", ["name"] = parts[0], ["file"] = parts[1],
+                ["authorized"] = after is not null, ["managed"] = owned.ContainsKey(key),
+                ["state"] = conflict ? "conflict" : before is null ? "grant" : after is null ? "revoke" : before != after ? "update" : "synced"
+            });
             files.Add((file, before, after));
         }
         foreach (var engine in EngineDefinition.Engines)
@@ -97,7 +111,40 @@ internal sealed class SyncPlan
             var file = Path.Combine(home, format.Path);
             var before = UserFiles.Read(file);
             var next = new JsonObject();
-            var after = format.Merge(before ?? "", prior ?? [], servers ?? new(StringComparer.Ordinal), next);
+            var after = before;
+            var conflict = false;
+            servers ??= new(StringComparer.Ordinal);
+            try
+            {
+                after = format.Merge(before ?? "", prior ?? [], servers, next);
+            }
+            catch (InvalidDataException) when (inspect)
+            {
+                conflict = true;
+            }
+            var definitions = new JsonObject();
+            var names = prior?["names"]?.AsArray().Select(node => node!.ToString()) ??
+                (prior?["entries"]?.AsObject() ?? []).Select(entry => entry.Key);
+            foreach (var name in servers.Keys.Union(names).Order(StringComparer.Ordinal))
+            {
+                var managed = names.Contains(name);
+                var authorized = servers.TryGetValue(name, out var server);
+                var definition = server?.DeepClone().AsObject();
+                definition?.Remove("targets");
+                var digest = definition is null ? null : Profile.Hash(definition.ToJsonString());
+                if (authorized)
+                {
+                    definitions[name] = digest;
+                }
+                var changed = prior?["definitions"]?[name]?.ToString() != digest;
+                resources.Add((JsonNode)new JsonObject
+                {
+                    ["target"] = engine.Id, ["kind"] = "mcp", ["name"] = name,
+                    ["authorized"] = authorized, ["managed"] = managed,
+                    ["state"] = conflict ? "conflict" : !managed ? "grant" : !authorized ? "revoke" : changed ? "update" : "synced"
+                });
+            }
+            next["definitions"] = definitions;
             if (servers?.Count > 0)
             {
                 mcp[engine.Id] = next;
@@ -129,7 +176,12 @@ internal sealed class SyncPlan
                 });
             }
         }
-        return new JsonObject { ["changes"] = rows, ["revision"] = Profile.Hash(evidence.ToJsonString()) };
+        var blocked = resources.Any(row => row!["state"]!.ToString() == "conflict");
+        return new JsonObject
+        {
+            ["changes"] = blocked ? new JsonArray() : rows, ["resources"] = resources.DeepClone(),
+            ["blocked"] = blocked, ["revision"] = blocked ? null : Profile.Hash(evidence.ToJsonString())
+        };
     }
 
     /// <summary>
@@ -138,7 +190,7 @@ internal sealed class SyncPlan
     /// <param name="revision">用户已复核的预览摘要</param>
     internal void Commit(string revision)
     {
-        if (!OperatingSystem.IsLinux() || Preview()["revision"]!.ToString() != revision)
+        if (!OperatingSystem.IsLinux() || Preview()["revision"]?.ToString() != revision)
         {
             throw new InvalidOperationException("stale_preview");
         }

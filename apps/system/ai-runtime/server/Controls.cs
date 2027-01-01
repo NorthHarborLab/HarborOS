@@ -20,7 +20,8 @@ internal sealed partial class RuntimeSession
     /// </summary>
     /// <param name="rpc">当前流拥有的双向客户端</param>
     /// <param name="editable">是否具有工作区写授权</param>
-    internal sealed class LiveTurn(AiCliRpcClient rpc, bool editable)
+    /// <param name="acp">是否使用 ACP 原生控制协议</param>
+    internal sealed class LiveTurn(AiCliRpcClient rpc, bool editable, bool acp = false)
     {
         /// <summary>
         /// 待用户决定的请求, 保存原始编号防止重复或跨轮次回复
@@ -56,7 +57,24 @@ internal sealed partial class RuntimeSession
             var id = Guid.NewGuid().ToString("N");
             var data = new JsonObject { ["inputId"] = id, ["method"] = method };
             var question = method == "item/tool/requestUserInput";
-            if (question && args.GetField("questions") is { ValueKind: JsonValueKind.Array } questions &&
+            if (acp)
+            {
+                var tool = args.GetField("toolCall");
+                var title = tool.GetString("title");
+                if (!editable || method != "session/request_permission" || Target is not { } session ||
+                    args.GetString("sessionId") != session.Item1 || string.IsNullOrWhiteSpace(title) || title.Length > 4096 ||
+                    OnceOption(args, "allow_once") is null)
+                {
+                    await RejectAsync(rpc, frame, ct);
+                    return null;
+                }
+                data["approvalId"] = id;
+                data["kind"] = "agy";
+                data["command"] = title;
+                data["description"] = tool.GetString("kind");
+                data["requestedAt"] = DateTimeOffset.UtcNow.ToString("O");
+            }
+            else if (question && args.GetField("questions") is { ValueKind: JsonValueKind.Array } questions &&
                 questions.GetArrayLength() is > 0 and <= 16 && !questions.EnumerateArray().Any(q =>
                     string.IsNullOrWhiteSpace(q.GetString("id")) ||
                     (q.GetField("options") is { ValueKind: JsonValueKind.Array } choices && choices.GetArrayLength() > 32)))
@@ -119,6 +137,20 @@ internal sealed partial class RuntimeSession
         }
 
         /// <summary>
+        /// 仅选择唯一且不与长期授权复用编号的一次性选项
+        /// </summary>
+        /// <param name="args">权限请求参数</param>
+        /// <param name="kind">一次性选项类型</param>
+        /// <returns>安全选项编号或空值</returns>
+        internal static string? OnceOption(JsonElement args, string kind)
+        {
+            var options = args.GetItems("options").ToArray();
+            var matches = options.Where(item => item.GetString("kind") == kind).ToArray();
+            return matches.Length == 1 && matches[0].GetString("optionId") is { Length: > 0 } id &&
+                options.Count(item => item.GetString("optionId") == id) == 1 ? id : null;
+        }
+
+        /// <summary>
         /// 安全拒绝无人值守, 超范围及未知的服务端请求
         /// </summary>
         /// <param name="client">所属客户端</param>
@@ -128,6 +160,7 @@ internal sealed partial class RuntimeSession
         internal static Task RejectAsync(AiCliRpcClient client, JsonElement frame, CancellationToken ct) =>
             RespondAsync(client, frame, frame.GetString("method") switch
             {
+                "session/request_permission" => new JsonObject { ["outcome"] = new JsonObject { ["outcome"] = "cancelled" } },
                 "item/commandExecution/requestApproval" or "item/fileChange/requestApproval" => new JsonObject { ["decision"] = "decline" },
                 "item/permissions/requestApproval" => new JsonObject { ["permissions"] = new JsonObject(), ["scope"] = "turn" },
                 "mcpServer/elicitation/request" => new JsonObject { ["action"] = "decline", ["content"] = null },
@@ -162,6 +195,20 @@ internal sealed partial class RuntimeSession
         /// <returns>协议确认任务</returns>
         internal async Task ApplyAsync(HarborSdkCodexRequest input, CancellationToken ct)
         {
+            if (input.Engine != (acp ? "agy" : "codex"))
+            {
+                throw new InvalidOperationException();
+            }
+            if (acp && input.Action == "interrupt")
+            {
+                var session = Target ?? throw new InvalidOperationException();
+                await rpc.SendFrameAsync(w => new JsonObject
+                {
+                    ["jsonrpc"] = "2.0", ["method"] = "session/cancel",
+                    ["params"] = new JsonObject { ["sessionId"] = session.Item1 }
+                }.WriteTo(w), ct);
+                return;
+            }
             if (input.Action is "steer" or "interrupt")
             {
                 var target = Target ?? throw new InvalidOperationException();
@@ -216,7 +263,13 @@ internal sealed partial class RuntimeSession
             }
             else if (input.Action is "approve" or "decline")
             {
-                if (frame.GetString("method") == "item/permissions/requestApproval")
+                if (acp)
+                {
+                    var option = OnceOption(frame.GetField("params"), input.Action == "approve" ? "allow_once" : "reject_once");
+                    result["outcome"] = option is null ? new JsonObject { ["outcome"] = "cancelled" }
+                        : new JsonObject { ["outcome"] = "selected", ["optionId"] = option };
+                }
+                else if (frame.GetString("method") == "item/permissions/requestApproval")
                 {
                     result["scope"] = "turn";
                     result["permissions"] = input.Action == "approve"

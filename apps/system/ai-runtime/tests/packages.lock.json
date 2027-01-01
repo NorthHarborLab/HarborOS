@@ -37,8 +37,8 @@
       },
       "Harbor.AppSdk": {
         "type": "Transitive",
-        "resolved": "0.5.0",
-        "contentHash": "1JzGEBMIidze7tmcYTqZMp5wURZkloFF+OKcPnS92ZAGyvzZEQKT1dKfBMrWIEk0gKs+rWbEILaFfR0hB1vmXw=="
+        "resolved": "0.6.0",
+        "contentHash": "UKsQEUbl1dwyPtIJS7U0cez8vXQjc5/DM5aWSfkwQ5NEU1GOXxS4ZjbXXGyNhxbE0GVVkw9lXW18FOtKP86iuQ=="
       },
       "Microsoft.CodeCoverage": {
         "type": "Transitive",
@@ -106,8 +106,8 @@
       "harbor-ai-runtime": {
         "type": "Project",
         "dependencies": {
-          "Harbor.AiRuntime.Management": "[1.2.0, )",
-          "Harbor.AppSdk": "[0.5.0, )"
+          "Harbor.AiRuntime.Management": "[1.3.0, )",
+          "Harbor.AppSdk": "[0.6.0, )"
         }
       },
       "harbor.airuntime.management": {

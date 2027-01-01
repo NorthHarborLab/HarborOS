@@ -19,8 +19,8 @@ internal sealed record EngineDefinition(string Id, string Transport, string? Ski
     [
         new("codex", "app-server", ".codex/skills", new CodexMcp(),
             ["workspace", "cleanroom", "resume", "history", "archive", "fork", "steer", "interrupt", "approval", "userInput", "tools", "plugins", "hooks"]),
-        new("agy", "stream-json/acp", ".gemini/config/skills", new AgyMcp(),
-            ["workspace", "cleanroom", "resume", "availableCommands", "modes", "plugins", "hooks.read"]),
+        new("agy", "acp", ".gemini/config/skills", new AgyMcp(),
+            ["workspace", "cleanroom", "resume", "history", "fork", "interrupt", "approval", "availableCommands", "modes", "plugins", "hooks.read"]),
         new("api", "openai-compatible", null, null, ["stream", "tools", "explicitMessages"])
     ];
 

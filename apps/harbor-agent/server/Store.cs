@@ -136,13 +136,27 @@ internal sealed class Store : IDisposable
                 owner TEXT, kind TEXT, id TEXT, body TEXT, PRIMARY KEY(owner,kind,id));
             CREATE TABLE IF NOT EXISTS session_events(
                 owner TEXT, session TEXT, sequence INTEGER, body TEXT, PRIMARY KEY(owner,session,sequence));
+            DELETE FROM documents WHERE kind='part' AND EXISTS(
+                SELECT 1 FROM documents a WHERE a.kind='attachment' AND a.owner=documents.owner
+                AND a.id=substr(documents.id,1,32) AND unixepoch(json_extract(a.body,'$.expiresAt'))<=unixepoch());
+            DELETE FROM documents WHERE kind='attachment' AND unixepoch(json_extract(body,'$.expiresAt'))<=unixepoch();
             UPDATE documents SET body=json_set(body,'$.status','failed','$.reason','server_restarted','$.finishedAt',strftime('%Y-%m-%dT%H:%M:%fZ','now'))
                 WHERE kind='operation' AND json_extract(body,'$.status')='running';
             UPDATE documents SET body=json_remove(body,'$.reference','$.summary','$.workspace','$.workspaceCreated')
                 WHERE kind='operation' AND json_extract(body,'$.expiresAtMs')<=unixepoch('subsec')*1000;
-            UPDATE documents SET body=json_set(body,'$.status','interrupted','$.pendingApproval',NULL,'$.approvals',json('[]'),'$.lastError','server_restarted')
-                WHERE kind='session' AND json_extract(body,'$.status') IN ('running','waiting-approval');
             """);
+        Atomic(() =>
+        {
+            foreach (var session in Execute("SELECT body FROM documents WHERE kind='session' AND json_extract(body,'$.status') IN ('running','waiting-approval')"))
+            {
+                session["status"] = "interrupted";
+                session["pendingApproval"] = null;
+                session["approvals"] = new JsonArray();
+                session["lastError"] = "server_restarted";
+                Append(session, "status", "interrupted");
+            }
+            return true;
+        });
     }
 
     /// <summary>
@@ -273,11 +287,34 @@ internal sealed class Store : IDisposable
         var id = session.Need("id");
         var owner = session.Need("ownerAccountId");
         var seq = session.Num("latestSequence") + 1;
+        var type = payload?.Str("type");
+        var terminal = kind == "error" || kind == "status" && text is "completed" or "interrupted" or "failed";
+        var state = payload?.Str("status");
+        var metadata = new JsonObject
+        {
+            ["schema"] = "harbor.turn.v1", ["engine"] = session.Str("engine"), ["turnId"] = session.Str("turnKey"),
+            ["type"] = kind switch
+            {
+                _ when terminal => "turn.end",
+                "user" => "turn.start",
+                "assistant" => "message.delta",
+                "thinking" => "reasoning.delta",
+                "approval" => "permission.request",
+                "tool" when type == "usage_update" => "usage",
+                "tool" when type == "plan" => "plan",
+                "tool" => "tool.update",
+                _ => string.IsNullOrEmpty(type) ? "status" : type
+            },
+            ["terminal"] = terminal,
+            ["status"] = terminal ? kind == "error" ? "failed" : text : state,
+            ["operation"] = payload?["method"]?.DeepClone(),
+            ["toolId"] = (payload?["itemId"] ?? payload?["toolCallId"])?.DeepClone()
+        };
         var entry = new JsonObject
         {
             ["sessionId"] = id, ["sequence"] = seq, ["kind"] = kind, ["content"] = text,
             ["role"] = kind is "assistant" or "user" ? kind : null, ["toolName"] = tool,
-            ["payload"] = payload?.DeepClone(), ["metadata"] = null, ["approvalId"] = payload?["approvalId"]?.DeepClone(), ["createdAt"] = Now
+            ["payload"] = payload?.DeepClone(), ["metadata"] = metadata, ["approvalId"] = payload?["approvalId"]?.DeepClone(), ["createdAt"] = Now
         };
         Execute("INSERT INTO session_events VALUES(@p0,@p1,@p2,@p3)", owner, id, seq, Encode(entry));
         session["latestSequence"] = seq;
@@ -285,6 +322,17 @@ internal sealed class Store : IDisposable
         session["updatedAt"] = Now;
         return Save(owner, "session", id, session);
     }
+
+    /// <summary>
+    /// 只读取用户选中的消息范围, 不扫描后续历史
+    /// </summary>
+    /// <param name="owner">当前账号</param>
+    /// <param name="id">来源会话</param>
+    /// <param name="first">起始序号</param>
+    /// <param name="last">结束序号</param>
+    /// <returns>有序事件</returns>
+    public List<JsonObject> EventRange(string owner, string id, int first, int last) =>
+        Execute("SELECT body FROM session_events WHERE owner=@p0 AND session=@p1 AND sequence BETWEEN @p2 AND @p3 ORDER BY sequence", owner, id, first, last);
 
     /// <summary>
     /// 按游标增量读取事件

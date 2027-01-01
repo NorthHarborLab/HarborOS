@@ -650,10 +650,22 @@ bash scripts/verify/forge-sandbox-verify.sh --build-source apps/harbor-devkit --
 
 ## Harbor Agent 工作区交互验收
 
+按[七阶段计划](ai-roadmap.md)核对以下场景。生产账号、外部 OAuth 和真实模型费用单独验收。
+
+| 范围 | 操作与预期 |
+| --- | --- |
+| 模型网关 | 逻辑模型缺少图片理解时拒绝图片。启用后，上游收到结构化内容。核对结束用量、流断开、失败及唯一终态。 |
+| 原生 CLI | 使用测试进程经真实内核和 Runtime 交换 ACP 与 App Server 帧。核对目录过滤、历史重放、分叉、单次审批、重复响应、断线清理和升级互斥。 |
+| 跨平台同步 | 运行 Runtime 和 AI 配置的测试，核对写入、撤回、过期、账号不符、外部修改阻断和复核后无差异。 |
+| 上下文 | 运行 Agent 套接字测试，覆盖多片续传、哈希、图片、文档、代码、摘录、工作区隔离、重新打开、撤销和队首版本失效。主区和侧聊分别核对草稿、删除和发送。 |
+| 项目和会话 | 两个窗口用相同版本提交，仅第一次成功。归档前处理队列，恢复后可继续发送。模拟进程重启，仅补一个中断终态。 |
+
 在根目录完成锁定还原与 SDK 导出后，运行以下命令。测试使用隔离目录，避免改动真实 Codex 历史及账号配置。打包器也会检查源码目录。如果本地 `.local/` 含证书或私钥，请在不含这些文件的干净源码副本中验收，保留原文件和打包检查。
 
 ```bash
-dotnet test tests/Harbor.Kernel.Tests -c Release --filter FullyQualifiedName~AiCliStreamTurnTests
+dotnet test tests/Harbor.Kernel.Tests -c Release --filter 'FullyQualifiedName~AiCliStreamTurnTests|FullyQualifiedName~AiRuntimeChatTests'
+dotnet test apps/system/ai-runtime/tests -c Release
+dotnet test apps/system/ai-settings/tests -c Release
 export HARBOR_STAGE_PARENT="$(mktemp -d)"
 bash scripts/verify/verify-app.sh apps/harbor-agent/manifest.json
 node apps/harbor-agent/tests/smoke.mjs "$HARBOR_STAGE_PARENT/harbor-agent/server/linux-x64/harbor-agent-server"

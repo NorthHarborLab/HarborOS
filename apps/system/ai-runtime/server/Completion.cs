@@ -42,118 +42,18 @@ internal sealed partial class RuntimeSession
         CancellationToken ct)
     {
         var buffer = new StringBuilder();
-        int? reportedPrompt = null;
-        int? reportedCompletion = null;
-        AiCliRpcClient? clientRef = null;
-
-        using var rpc = new AiCliRpcClient(this,
-            async (frame, token) =>
+        var result = await RunAcpAsync(new JsonObject
+        {
+            ["cwd"] = rpcCwd, ["model"] = model, ["prompt"] = prompt, ["mode"] = "plan", ["cleanroom"] = true
+        }, (item, _) =>
+        {
+            if (item.Kind == "assistant")
             {
-                var method = frame.GetString("method");
-                if (method == "session/request_permission" &&
-                    frame.TryGetProperty("id", out var reqId) &&
-                    clientRef is not null)
-                {
-                    await clientRef.SendFrameAsync(w =>
-                    {
-                        w.WriteStartObject();
-                        w.WriteString("jsonrpc", "2.0");
-                        w.WritePropertyName("id");
-                        reqId.WriteTo(w);
-                        w.WriteStartObject("result");
-                        w.WriteStartObject("outcome");
-                        w.WriteString("outcome", "cancelled");
-                        w.WriteEndObject();
-                        w.WriteEndObject();
-                        w.WriteEndObject();
-                    }, token).ConfigureAwait(false);
-                    return;
-                }
-
-                if (method == "session/update")
-                {
-                    var update = frame.GetField("params").GetField("update");
-                    ExtractReportedTokenUsage(update, ref reportedPrompt, ref reportedCompletion);
-                    if (update.GetString("sessionUpdate") == "agent_message_chunk")
-                    {
-                        var chunk = update.GetField("content").GetString("text") ?? update.GetString("text");
-                        if (!string.IsNullOrEmpty(chunk))
-                        {
-                            lock (buffer)
-                            {
-                                buffer.Append(chunk);
-                            }
-                        }
-                    }
-                }
-            },
-            ct);
-        clientRef = rpc;
-
-        _ = await rpc.RequestAsync("initialize", w =>
-        {
-            w.WriteStartObject();
-            w.WriteNumber("protocolVersion", 1);
-            w.WriteStartObject("clientCapabilities");
-            w.WriteEndObject();
-            w.WriteStartObject("clientInfo");
-            w.WriteString("name", "harbor-ai");
-            w.WriteString("version", "1.0.0");
-            w.WriteEndObject();
-            w.WriteEndObject();
-        }, ct).ConfigureAwait(false);
-
-        var session = await rpc.RequestAsync("session/new", w =>
-        {
-            w.WriteStartObject();
-            w.WriteString("cwd", rpcCwd);
-            w.WriteStartArray("mcpServers");
-            w.WriteEndArray();
-            w.WriteEndObject();
-        }, ct).ConfigureAwait(false);
-        var sessionId = session.GetString("sessionId") ?? throw new InvalidOperationException("ACP session missing");
-
-        foreach (var (configId, value) in new[] { ("model", model), ("mode", "plan") })
-        {
-            if (string.IsNullOrWhiteSpace(value) || value == "default")
-            {
-                continue;
+                buffer.Append(item.Content);
             }
-
-            var opt = session.GetItems("configOptions").FirstOrDefault(item => item.GetString("id") == configId);
-            if (opt.ValueKind != JsonValueKind.Undefined &&
-                opt.GetString("currentValue") != value &&
-                opt.GetItems("options").Any(item => item.GetString("value") == value))
-            {
-                session = await rpc.RequestAsync("session/set_config_option", w =>
-                {
-                    w.WriteStartObject();
-                    w.WriteString("sessionId", sessionId);
-                    w.WriteString("configId", configId);
-                    w.WriteString("value", value);
-                    w.WriteEndObject();
-                }, ct).ConfigureAwait(false);
-            }
-        }
-
-        var promptResult = await rpc.RequestAsync("session/prompt", w =>
-        {
-            w.WriteStartObject();
-            w.WriteString("sessionId", sessionId);
-            w.WriteStartArray("prompt");
-            w.WriteStartObject();
-            w.WriteString("type", "text");
-            w.WriteString("text", prompt);
-            w.WriteEndObject();
-            w.WriteEndArray();
-            w.WriteEndObject();
-        }, ct).ConfigureAwait(false);
-        ExtractReportedTokenUsage(promptResult, ref reportedPrompt, ref reportedCompletion);
-
-        lock (buffer)
-        {
-            return (buffer.ToString(), reportedPrompt, reportedCompletion);
-        }
+            return Task.CompletedTask;
+        }, ct);
+        return (buffer.ToString(), result["promptTokens"]!.GetValue<int>(), result["completionTokens"]!.GetValue<int>());
     }
 
     /// <summary>

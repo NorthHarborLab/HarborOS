@@ -15,7 +15,8 @@ internal sealed partial class Agent
     /// <param name="Prompt">本轮原文</param>
     /// <param name="Tools">本轮工作区工具授权</param>
     /// <param name="Source">等待执行和运行期间共用的取消源</param>
-    private sealed record ModelTurn(JsonObject Session, HarborSdkSharedWorkspace Workspace, string Prompt, bool Tools, CancellationTokenSource Source);
+    /// <param name="Images">本轮用户确认的图片</param>
+    private sealed record ModelTurn(JsonObject Session, HarborSdkSharedWorkspace Workspace, string Prompt, bool Tools, CancellationTokenSource Source, List<HarborSdkAiImage> Images);
 
     /// <summary>
     /// 按账号, 会话和轮次隔离待执行的请求, 原子领取防止重复计费
@@ -74,7 +75,7 @@ internal sealed partial class Agent
                 }
             }))
             {
-                await ExecuteTurn(turn.Session, turn.Workspace, turn.Prompt, turn.Tools, turn.Source);
+                await ExecuteTurn(turn.Session, turn.Workspace, turn.Prompt, turn.Tools, turn.Source, images: turn.Images);
             }
         }
         return new JsonObject { ["status"] = Get("session", id).Str("status") };
@@ -144,15 +145,15 @@ internal sealed partial class Agent
     /// <summary>
     /// 仅发送本轮原文, 不读取历史或执行模型发出的工具请求
     /// </summary>
-    /// <param name="model">明确选择的逻辑模型</param>
+    /// <param name="session">明确选择的逻辑模型会话</param>
     /// <param name="prompt">已接受的用户原文</param>
     /// <param name="emit">事件提交回调</param>
     /// <param name="token">轮次取消信号</param>
     /// <returns>流式调用任务</returns>
-    private async Task Direct(string model, string prompt, Action<string, string, string?> emit, CancellationToken token)
+    private async Task Direct(JsonObject session, string prompt, Action<string, string, string?> emit, CancellationToken token)
     {
-        var request = new HarborSdkAiChatRequest(ModelLogicalName: model, Messages: [new("user", prompt)]);
-        await foreach (var chunk in sdk.StreamChatCompletionAsync(request, token))
+        var request = new HarborSdkAiChatRequest(ModelLogicalName: session.Need("model"), Messages: [new("user", prompt)]);
+        await foreach (var chunk in ModelStream(session, request, token))
         {
             if (chunk.ToolCalls is { Count: > 0 })
             {
@@ -170,8 +171,9 @@ internal sealed partial class Agent
     /// </summary>
     /// <param name="session">包含当前用户事件序号的会话快照</param>
     /// <param name="prompt">本轮用户输入</param>
+    /// <param name="images">仅本轮提供的图片</param>
     /// <returns>按时间顺序排列的历史问答和本轮消息</returns>
-    private List<HarborSdkAiMessage> CodingMessages(JsonObject session, string prompt)
+    private List<HarborSdkAiMessage> CodingMessages(JsonObject session, string prompt, List<HarborSdkAiImage>? images)
     {
         var current = session.Num("latestSequence");
         var entries = db.Events(owner, session.Need("id"), Math.Max(0, current - 2048));
@@ -216,7 +218,7 @@ internal sealed partial class Agent
             }
         }
         messages.Reverse();
-        messages.Add(new("user", prompt));
+        messages.Add(new("user", prompt, Images: images is { Count: > 0 } ? images : null));
         return messages;
     }
 }
